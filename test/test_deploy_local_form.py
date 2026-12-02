@@ -222,6 +222,15 @@ def make_ctx(
 # --------------------------------------------------------------------------- #
 # Logique pure
 # --------------------------------------------------------------------------- #
+class TestTargetText(unittest.TestCase):
+    def test_engine_local_reads_this_machine(self):
+        for target in ("local", "", None):
+            self.assertEqual(form.tr("this machine"), form.target_text(target))
+        self.assertEqual(
+            "ssh:exemple@hote-demo", form.target_text("ssh:exemple@hote-demo")
+        )
+
+
 class TestDefaults(unittest.TestCase):
     def test_workspace_skips_a_discovered_one(self):
         records = [WorkspaceRecord(path="/home/exemple/erplibre_1")]
@@ -1362,13 +1371,13 @@ class TestChecklistHelpers(unittest.TestCase):
         web = form.t(probe.SECTION_LABELS["web"])
         index = lines.index("❌ " + web)
         self.assertTrue(lines[index + 1].startswith("   ❌ "))
-        self.assertTrue(lines[index + 2].startswith("   ✍️ "))
+        self.assertTrue(lines[index + 2].startswith("   📝 "))
         self.assertEqual("   …", lines[index + 4])
         branch = form.t(probe.SECTION_LABELS["branch"])
         self.assertIn("➖ " + branch, lines)
         full = form.overview_lines(checklist, limit=None)
         self.assertIn(
-            "   ⚠️ " + form.tr("nginx is not installed on the host"), full
+            "   🔶 " + form.tr("nginx is not installed on the host"), full
         )
         strip = form.overview_strip(checklist)
         self.assertIn("❌ " + web, strip)
@@ -1390,7 +1399,7 @@ class TestChecklistHelpers(unittest.TestCase):
         self.assertEqual(
             ("✅", form.t("Host"), "host.arch", "s390x", ""), rows[0]
         )
-        self.assertEqual("⚠️", rows[1][0])
+        self.assertEqual("🔶", rows[1][0])
         self.assertIn("900", rows[1][4])
         self.assertEqual([], form.report_rows(None))
 
@@ -1535,6 +1544,28 @@ class TestOverviewScreen(unittest.TestCase):
         run_app(make_ctx(), empty, checklist=fake_checklist())
         self.assertEqual(0, seen["empty"])
         self.assertEqual(form.tr("No probe report"), seen["note"])
+
+    def test_target_this_machine_never_shows_the_engine_value(self):
+        """The header line and the probes note name this machine the way
+        the submenu header does, never with the engine's raw "local"."""
+        ctx = make_ctx()
+        ctx["report"] = probe.ProbeReport(target="local")
+        seen = {}
+
+        async def gestes(app, pilot):
+            seen["header"] = text_of(app.query_one("#targetline"))
+            seen["note"] = text_of(app.query_one("#probes_note"))
+
+        run_app(ctx, gestes, checklist=fake_checklist())
+        machine = form.tr("this machine")
+        self.assertEqual(
+            form.tr("Target: {target}", target=machine), seen["header"]
+        )
+        self.assertEqual(
+            form.tr("Probes of {target}", target=machine), seen["note"]
+        )
+        for texte in seen.values():
+            self.assertNotRegex(texte, r"\blocal\b")
 
     def test_branch_select_and_free_input(self):
         seen = {}
@@ -1704,7 +1735,7 @@ class TestOverviewScreen(unittest.TestCase):
         self.assertEqual((0, 38), seen["pane"])
         self.assertGreaterEqual(seen["tabs_x"], 38)
         self.assertEqual(0, seen["strip"])
-        self.assertIn("✍️ " + form.tr("Domain missing"), seen["text"])
+        self.assertIn("📝 " + form.tr("Domain missing"), seen["text"])
 
     @staticmethod
     async def _choose(app, pilot, wid, index):
@@ -1727,7 +1758,7 @@ class TestAvecAssessReel(unittest.TestCase):
 
     def test_overview_follows_the_domain_field(self):
         seen = {}
-        missing = "✍️ " + form.tr("Domain missing")
+        missing = "📝 " + form.tr("Domain missing")
 
         async def gestes(app, pilot):
             from textual.widgets import Checkbox, Input
@@ -1800,6 +1831,420 @@ class TestAvecAssessReel(unittest.TestCase):
         self.assertEqual("git", seen["mode"])
         self.assertEqual("18.0_s390x", seen["branch"])
         self.assertEqual(probe.COMPLETE, seen["checklist"])
+
+
+# --------------------------------------------------------------------------- #
+# Installations proposées par l'assistant
+# --------------------------------------------------------------------------- #
+def bare_facts(os_id="debian", **kw):
+    """Un hôte où nginx et certbot sont sondés absents."""
+    values = dict(
+        os_id=os_id,
+        commands={"nginx": False, "certbot": False, "systemctl": True},
+    )
+    values.update(kw)
+    return make_facts(**values)
+
+
+def bare_security():
+    """Un hôte sans aucun outil de pare-feu ni fail2ban ; apt y choisit
+    ufw."""
+    return HostSecurity(
+        firewall=firewall.FirewallFacts(
+            privileged=False,
+            ssh_client="192.0.2.10",
+            sshd_ports=[22],
+            systemd_run=True,
+        ),
+        fail2ban=fail2ban.Fail2banFacts(privileged=False, installed=False),
+        backend="ufw",
+        active=False,
+    )
+
+
+def security_report(security):
+    """Le rapport des sondes de l'état `security` : ses items de la
+    catégorie sécurité, ceux que `probe_host` y ajoute."""
+    report = probe.ProbeReport(target="local")
+    for item in probe._security_items(security):
+        report.add(
+            item.category, item.key, item.value, item.status, item.message
+        )
+    return report
+
+
+class TestInstallNotes(unittest.TestCase):
+    def values(self, **kw):
+        v = form.initial_values(make_ctx())
+        v.update(nginx=True, domains="erp.example.test")
+        v.update(kw)
+        return v
+
+    def test_answer_reaches_the_config_and_the_checklist(self):
+        ctx = make_ctx(facts=bare_facts())
+        v = self.values()
+        self.assertTrue(v["install_nginx"])
+        self.assertTrue(form.config_from_form(v, ctx).install_nginx)
+        v["install_nginx"] = False
+        self.assertFalse(form.config_from_form(v, ctx).install_nginx)
+        values = form.assess_values(v, ctx)
+        self.assertFalse(values["install_nginx"])
+        self.assertEqual("auto", values["fw_backend"])
+
+    def test_nginx_note(self):
+        ctx = make_ctx(facts=bare_facts())
+        self.assertEqual(
+            form.tr(
+                "The plan installs nginx with {manager} before writing the"
+                " vhost",
+                manager="apt",
+            ),
+            form.nginx_install_note(self.values(), ctx),
+        )
+        self.assertIn(
+            form.tr(
+                "nginx is not installed on the host: enable Install nginx"
+                " in the Web tab"
+            ),
+            form.nginx_install_note(self.values(install_nginx=False), ctx),
+        )
+        unknown = make_ctx(facts=bare_facts("inconnu"))
+        self.assertIn("nginx", form.nginx_install_note(self.values(), unknown))
+        self.assertEqual(
+            "", form.nginx_install_note(self.values(), make_ctx())
+        )
+        self.assertEqual(
+            "", form.nginx_install_note(self.values(nginx=False), ctx)
+        )
+
+    def test_certbot_note(self):
+        ctx = make_ctx(facts=bare_facts())
+        v = self.values(ssl_mode="certbot_dns")
+        self.assertEqual(
+            form.tr(
+                "certbot and its {plugin} plugin will be installed by the"
+                " plan",
+                plugin="dns-cloudflare",
+            ),
+            form.certbot_install_note(v, ctx),
+        )
+        self.assertEqual(
+            "", form.certbot_install_note(self.values(ssl_mode="none"), ctx)
+        )
+        self.assertEqual("", form.certbot_install_note(v, make_ctx()))
+
+    def test_security_notes_name_the_backend(self):
+        ctx = make_ctx(facts=bare_facts(), security=bare_security())
+        v = self.values()
+        fw_note, f2b_note = form.security_install_notes(v, ctx)
+        self.assertEqual(
+            form.tr(
+                "{backend} is not installed: tick the box to install and"
+                " enable it",
+                backend="ufw",
+            ),
+            fw_note,
+        )
+        self.assertEqual(
+            form.tr(
+                "fail2ban is not installed: tick the box to install and"
+                " enable it"
+            ),
+            f2b_note,
+        )
+        v.update(fw=True, f2b=True)
+        self.assertEqual(
+            (
+                form.tr(
+                    "{backend} will be installed and enabled by the plan",
+                    backend="ufw",
+                ),
+                form.tr("fail2ban will be installed and enabled by the plan"),
+            ),
+            form.security_install_notes(v, ctx),
+        )
+        v["fw_backend"] = "nftables"
+        self.assertIn("nftables", form.security_install_notes(v, ctx)[0])
+        # Outils présents et actifs : aucune note.
+        v["fw_backend"] = "auto"
+        ctx = make_ctx(facts=bare_facts(), security=make_security())
+        self.assertEqual(("", ""), form.security_install_notes(v, ctx))
+        self.assertEqual(("", ""), form.security_install_notes(v, make_ctx()))
+
+
+@unittest.skipUnless(TEXTUAL, "Textual absent")
+class TestInstallsOnScreen(unittest.TestCase):
+    """La case « Installer nginx » n'apparaît que si nginx manque, et la
+    vue d'ensemble suit les cases d'installation."""
+
+    def test_install_nginx_checkbox_only_when_missing(self):
+        seen = {}
+
+        async def gestes(app, pilot):
+            from textual.widgets import Checkbox, Input
+
+            box = app.query_one("#f_install_nginx", Checkbox)
+            seen["off"] = box.display
+            app.query_one("#f_nginx", Checkbox).value = True
+            app.query_one("#f_domains", Input).value = "erp.example.test"
+            await pilot.pause()
+            seen["on"] = box.display
+
+        run_app(make_ctx(facts=bare_facts()), gestes)
+        self.assertEqual((False, True), (seen["off"], seen["on"]))
+        seen.clear()
+        run_app(make_ctx(facts=make_facts(commands={"nginx": True})), gestes)
+        self.assertEqual((False, False), (seen["off"], seen["on"]))
+
+    def test_toggling_install_nginx_updates_the_overview(self):
+        seen = {}
+        info = "✅ " + form.tr("nginx will be installed by the plan")
+        warn = "🔶 " + form.tr(
+            "nginx is not installed on the host: enable Install nginx in"
+            " the Web tab"
+        )
+
+        async def gestes(app, pilot):
+            from textual.widgets import Checkbox, Input, Static
+
+            app.query_one("#f_nginx", Checkbox).value = True
+            app.query_one("#f_domains", Input).value = "erp.example.test"
+            await pilot.pause()
+            seen["on"] = text_of(app.query_one("#overview"))
+            seen["note"] = text_of(
+                app.query_one("#nginx_install_note", Static)
+            )
+            app.query_one("#f_install_nginx", Checkbox).value = False
+            await pilot.pause()
+            seen["off"] = text_of(app.query_one("#overview"))
+            seen["cfg"] = form.config_from_form(app.values(), app_ctx)
+
+        app_ctx = make_ctx(facts=bare_facts())
+        run_app(app_ctx, gestes)
+        self.assertIn(info, seen["on"])
+        self.assertNotIn(warn, seen["on"])
+        self.assertIn("apt", seen["note"])
+        self.assertIn(warn, seen["off"])
+        self.assertNotIn(info, seen["off"])
+        self.assertFalse(seen["cfg"].install_nginx)
+
+    def test_security_switches_update_the_overview(self):
+        seen = {}
+        security = bare_security()
+        ctx = make_ctx(facts=bare_facts(), security=security)
+        ctx["report"] = security_report(security)
+        fw_warn = "🔶 " + form.tr(
+            "No active firewall on the host: enable it in the Security tab"
+        )
+        fw_info = "✅ " + form.tr(
+            "{backend} will be installed and enabled by the plan",
+            backend="ufw",
+        )
+        f2b_info = "✅ " + form.tr(
+            "fail2ban will be installed and enabled by the plan"
+        )
+
+        async def gestes(app, pilot):
+            from textual.widgets import Checkbox, Static
+
+            seen["before"] = text_of(app.query_one("#overview_detail"))
+            app.query_one("#f_fw", Checkbox).value = True
+            app.query_one("#f_f2b", Checkbox).value = True
+            await pilot.pause()
+            seen["after"] = text_of(app.query_one("#overview_detail"))
+            seen["fw_note"] = text_of(
+                app.query_one("#fw_install_note", Static)
+            )
+            seen["f2b_note"] = text_of(
+                app.query_one("#f2b_install_note", Static)
+            )
+
+        run_app(ctx, gestes)
+        self.assertIn(fw_warn, seen["before"])
+        self.assertNotIn(fw_warn, seen["after"])
+        self.assertIn(fw_info, seen["after"])
+        self.assertIn(f2b_info, seen["after"])
+        self.assertEqual(fw_info[2:], seen["fw_note"])
+        self.assertEqual(f2b_info[2:], seen["f2b_note"])
+
+    def test_plan_from_the_screen_installs_nginx_first(self):
+        seen = {}
+
+        async def gestes(app, pilot):
+            from textual.widgets import Checkbox, Input, TabbedContent
+
+            app.query_one("#f_nginx", Checkbox).value = True
+            app.query_one("#f_domains", Input).value = "erp.example.test"
+            await pilot.pause()
+            app.query_one(TabbedContent).active = "tab_plan"
+            await pilot.pause()
+            await pilot.pause()
+            seen["ids"] = [s.id for s in app.plan.steps] if app.plan else None
+            seen["table"] = table_text(app.query_one("#plan_table"))
+
+        run_app(make_ctx(facts=bare_facts()), gestes)
+        self.assertEqual(
+            ["nginx-install", "nginx-enable", "nginx-test-before"],
+            seen["ids"][:3],
+        )
+        self.assertIn(
+            form.tr("Install {packages}", packages="nginx"), seen["table"]
+        )
+
+
+# --------------------------------------------------------------------------- #
+# Dépendances système de compilation (make install_os)
+# --------------------------------------------------------------------------- #
+def build_ctx(gcc=True, make=True, pyh=True, **kw):
+    """Un contexte dont le rapport des sondes ne porte que host.build,
+    lu par `probe._build_item` ; None : indéterminé."""
+    flag = {True: "1", False: "0", None: "?"}
+    ctx = make_ctx(**kw)
+    report = probe.ProbeReport(target="local")
+    item = probe._build_item(
+        {"b_gcc": flag[gcc], "b_make": flag[make], "b_pyh": flag[pyh]}
+    )
+    report.add(item.category, item.key, item.value, item.status, item.message)
+    ctx["report"] = report
+    return ctx
+
+
+BUILD_INFO = "{tools} will be installed by the plan (make install_os)"
+BUILD_WARN = (
+    "The install compiles, and needs {tools}: enable Install the system"
+    " build dependencies in the Git clone tab"
+)
+
+
+class TestInstallOs(unittest.TestCase):
+    def test_default_follows_the_probe(self):
+        self.assertTrue(
+            form.initial_values(build_ctx(pyh=False))["install_os"]
+        )
+        self.assertFalse(form.initial_values(build_ctx())["install_os"])
+        self.assertTrue(
+            form.initial_values(build_ctx(None, None, None))["install_os"]
+        )
+        self.assertTrue(form.initial_values(make_ctx())["install_os"])
+
+    def test_bound_to_the_target(self):
+        ctx = build_ctx()
+        ctx["kept_values"] = {"install_os": True}
+        ctx["kept_target"] = "ssh:hote-demo"
+        self.assertFalse(form.initial_values(ctx)["install_os"])
+        ctx["kept_target"] = "local"
+        self.assertTrue(form.initial_values(ctx)["install_os"])
+
+    def test_answer_reaches_the_config_and_the_checklist(self):
+        ctx = build_ctx(pyh=False)
+        v = form.initial_values(ctx)
+        v.update(mode="git", install=True, install_os=True)
+        self.assertTrue(form.config_from_form(v, ctx).install_os)
+        self.assertTrue(form.assess_values(v, ctx)["install_os"])
+        v["install"] = False
+        self.assertFalse(form.config_from_form(v, ctx).install_os)
+        v.update(mode="docker", install=True)
+        self.assertFalse(form.config_from_form(v, ctx).install_os)
+
+    def test_note(self):
+        ctx = build_ctx(gcc=False, pyh=False)
+        v = form.initial_values(ctx)
+        v.update(mode="git", install=True, install_os=True)
+        self.assertEqual(
+            form.tr(BUILD_INFO, tools="gcc, python3_headers"),
+            form.build_install_note(v, ctx),
+        )
+        v["install_os"] = False
+        self.assertEqual(
+            form.tr(BUILD_WARN, tools="gcc, python3_headers"),
+            form.build_install_note(v, ctx),
+        )
+        v["install"] = False
+        self.assertEqual("", form.build_install_note(v, ctx))
+        v.update(install=True, mode="docker")
+        self.assertEqual("", form.build_install_note(v, ctx))
+        v["mode"] = "git"
+        self.assertEqual("", form.build_install_note(v, build_ctx()))
+        self.assertEqual("", form.build_install_note(v, make_ctx()))
+
+
+@unittest.skipUnless(TEXTUAL, "Textual absent")
+class TestInstallOsOnScreen(unittest.TestCase):
+    @staticmethod
+    async def git_mode(app, pilot):
+        buttons = list(app.query("#f_mode RadioButton"))
+        buttons[1].value = True
+        await pilot.pause()
+
+    def test_checkbox_only_in_git_mode_with_install(self):
+        seen = {}
+
+        async def gestes(app, pilot):
+            from textual.widgets import Checkbox
+
+            box = app.query_one("#f_install_os", Checkbox)
+            seen["docker"] = box.display
+            seen["value"] = box.value
+            await self.git_mode(app, pilot)
+            seen["git"] = box.display
+            app.query_one("#f_install", Checkbox).value = False
+            await pilot.pause()
+            seen["no_install"] = box.display
+
+        run_app(build_ctx(pyh=False), gestes)
+        self.assertEqual(
+            (False, True, False),
+            (seen["docker"], seen["git"], seen["no_install"]),
+        )
+        self.assertTrue(seen["value"])
+        seen.clear()
+        run_app(build_ctx(), gestes)
+        self.assertFalse(seen["value"])
+
+    def test_toggling_updates_the_overview(self):
+        seen = {}
+        info = "✅ " + form.tr(BUILD_INFO, tools="python3_headers")
+        warn = "🔶 " + form.tr(BUILD_WARN, tools="python3_headers")
+
+        async def gestes(app, pilot):
+            from textual.widgets import Checkbox
+
+            await self.git_mode(app, pilot)
+            seen["on"] = text_of(app.query_one("#overview_detail"))
+            seen["note_on"] = text_of(app.query_one("#build_install_note"))
+            app.query_one("#f_install_os", Checkbox).value = False
+            await pilot.pause()
+            seen["off"] = text_of(app.query_one("#overview_detail"))
+            seen["note_off"] = text_of(app.query_one("#build_install_note"))
+            seen["cfg"] = form.config_from_form(app.values(), ctx)
+
+        ctx = build_ctx(pyh=False)
+        run_app(ctx, gestes)
+        self.assertIn(info, seen["on"])
+        self.assertNotIn(warn, seen["on"])
+        self.assertEqual(info[2:], seen["note_on"])
+        self.assertIn(warn, seen["off"])
+        self.assertNotIn(info, seen["off"])
+        self.assertEqual(warn[2:], seen["note_off"])
+        self.assertFalse(seen["cfg"].install_os)
+
+    def test_plan_from_the_screen_runs_install_os_before_install(self):
+        seen = {}
+
+        async def gestes(app, pilot):
+            from textual.widgets import TabbedContent
+
+            await self.git_mode(app, pilot)
+            app.query_one(TabbedContent).active = "tab_plan"
+            await pilot.pause()
+            await pilot.pause()
+            seen["ids"] = [s.id for s in app.plan.steps] if app.plan else None
+
+        run_app(build_ctx(pyh=False), gestes)
+        self.assertIsNotNone(seen["ids"])
+        self.assertLess(
+            seen["ids"].index("install-os"), seen["ids"].index("install")
+        )
 
 
 if __name__ == "__main__":

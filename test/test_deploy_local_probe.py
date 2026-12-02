@@ -697,7 +697,7 @@ class TestRapport(unittest.TestCase):
         report.add("ai", "ai.claude", True)
         lignes = report.lines(lambda k: k.upper(), category="host")
         self.assertEqual(1, len(lignes))
-        debut = "⚠️ host.disk: free_mb=10, path="
+        debut = "🔶 host.disk: free_mb=10, path="
         self.assertTrue(lignes[0].startswith(debut))
         self.assertNotIn("input", lignes[0])
         self.assertIn("LITTLE FREE DISK SPACE FOR", lignes[0])
@@ -1680,8 +1680,8 @@ class TestAssessGeneral(unittest.TestCase):
         self.assertEqual({"count": 2}, plan_.missing[0].params)
         self.assertEqual(2, checklist.missing_count())
         lignes = checklist.lines(lambda k: k)
-        self.assertIn("✍️ Target", lignes)
-        self.assertIn("    ✍️ Workspace directory missing", lignes)
+        self.assertIn("📝 Target", lignes)
+        self.assertIn("    📝 Workspace directory missing", lignes)
 
     def test_values_from_config(self):
         cfg = plan.DeployConfig(
@@ -1898,13 +1898,183 @@ class TestAssessMode(unittest.TestCase):
         self.assertIn("{tool} is not installed on the host", cles)
         self.assertIn(
             "No prebuilt wheels for {arch}: the install compiles, and needs"
-            " {tools}",
+            " {tools}: enable Install the system build dependencies in the"
+            " Git clone tab",
             cles,
         )
         self.assertEqual(
             ["git", "python3"],
             [m.params["tool"] for m in etat.warnings if "tool" in m.params],
         )
+
+
+def build_report(gcc=True, make=True, pyh=True):
+    """Un rapport dont seul l'item host.build est rempli, par
+    `_build_item` comme la sonde de l'hôte ; None : indéterminé."""
+    flag = {True: "1", False: "0", None: "?"}
+    item = probe._build_item(
+        {"b_gcc": flag[gcc], "b_make": flag[make], "b_pyh": flag[pyh]}
+    )
+    report = rapport()
+    report._put(item)
+    return report
+
+
+class TestAssessBuildTools(unittest.TestCase):
+    """Outils de compilation absents en mode git : posés par le plan
+    (make install_os) ou signalés avec la case à cocher."""
+
+    INFO = "{tools} will be installed by the plan (make install_os)"
+    S390X_WARN = (
+        "No prebuilt wheels for {arch}: the install compiles, and needs"
+        " {tools}: enable Install the system build dependencies in the"
+        " Git clone tab"
+    )
+    WARN = (
+        "The install compiles, and needs {tools}: enable Install the"
+        " system build dependencies in the Git clone tab"
+    )
+    NO_WHEELS = (
+        "No prebuilt wheels for {arch}: the install compiles, and needs"
+        " {tools}"
+    )
+
+    def section(self, values, report, arch="amd64"):
+        return probe.assess(values, report, facts=faits(arch=arch)).get("mode")
+
+    def test_manquants_et_case_cochee_info_sans_avertissement(self):
+        for arch in ("s390x", "amd64"):
+            etat = self.section(
+                reponses(install_os=True), build_report(pyh=False), arch
+            )
+            self.assertEqual([self.INFO], messages(etat, "infos"), arch)
+            self.assertEqual([], messages(etat, "warnings"), arch)
+            self.assertEqual("python3_headers", etat.infos[0].params["tools"])
+
+    def test_manquants_case_decochee_s390x_sans_wheel(self):
+        etat = self.section(
+            reponses(install_os=False),
+            build_report(gcc=False, pyh=False),
+            "s390x",
+        )
+        self.assertEqual([self.S390X_WARN], messages(etat, "warnings"))
+        self.assertEqual(
+            {"arch": "s390x", "tools": "gcc, python3_headers"},
+            etat.warnings[0].params,
+        )
+        self.assertEqual([], messages(etat, "infos"))
+
+    def test_manquants_case_decochee_x86_64_message_generique(self):
+        etat = self.section(reponses(), build_report(make=False), "amd64")
+        self.assertEqual([self.WARN], messages(etat, "warnings"))
+        self.assertEqual("make", etat.warnings[0].params["tools"])
+
+    def test_tous_presents_rien(self):
+        for install_os in (True, False):
+            etat = self.section(
+                reponses(install_os=install_os), build_report(), "s390x"
+            )
+            self.assertEqual([], messages(etat, "warnings"))
+            self.assertEqual([], messages(etat, "infos"))
+
+    def test_sonde_inconnue_rien(self):
+        for report in (None, build_report(None, None, None)):
+            etat = self.section(reponses(install_os=False), report, "s390x")
+            self.assertEqual([], messages(etat, "warnings"))
+            self.assertEqual([], messages(etat, "infos"))
+
+    def test_sans_installation_seule_l_arch_sans_wheel_avertit(self):
+        etat = self.section(
+            reponses(install=False), build_report(pyh=False), "s390x"
+        )
+        self.assertEqual([self.NO_WHEELS], messages(etat, "warnings"))
+        etat = self.section(
+            reponses(install=False), build_report(pyh=False), "amd64"
+        )
+        self.assertEqual([], messages(etat, "warnings"))
+
+    def test_hors_mode_git_rien(self):
+        etat = self.section(
+            reponses(mode="docker", image="technolibre/erplibre:1"),
+            build_report(gcc=False),
+        )
+        self.assertNotIn(self.WARN, messages(etat, "warnings"))
+        self.assertEqual([], messages(etat, "infos"))
+
+    def test_valeurs_de_la_config(self):
+        cfg = plan.DeployConfig(workspace=WS, mode="git")
+        self.assertFalse(probe.values_from_config(cfg)["install_os"])
+        cfg.install_os = True
+        self.assertTrue(probe.values_from_config(cfg)["install_os"])
+        self.assertIn("install_os", probe.ASSESS_KEYS)
+
+
+class TestInstallOsDefault(unittest.TestCase):
+    def test_regle(self):
+        absent = {"gcc": True, "make": True, "python3_headers": False}
+        present = {"gcc": True, "make": True, "python3_headers": True}
+        partiel = {"gcc": True, "make": None, "python3_headers": True}
+        self.assertTrue(probe.install_os_default(absent))
+        self.assertFalse(probe.install_os_default(present))
+        self.assertTrue(probe.install_os_default(partiel))
+        self.assertTrue(probe.install_os_default(None))
+
+    def test_outils_manquants(self):
+        self.assertEqual(
+            ["gcc", "python3_headers"],
+            probe.missing_build_tools(
+                {"python3_headers": False, "make": True, "gcc": False}
+            ),
+        )
+        self.assertEqual([], probe.missing_build_tools(None))
+
+
+class TestSondeDesOutilsDeCompilation(unittest.TestCase):
+    """BUILD_PROBE_SCRIPT : les trois lignes b_* de la sonde de l'hôte,
+    seules, par un aller-retour court."""
+
+    class Runner:
+        def __init__(self, out, rc=0):
+            self.out, self.rc, self.calls = out, rc, []
+
+        def capture(self, argv, **kw):
+            self.calls.append((argv, kw))
+            return self.rc, self.out
+
+    def test_sortie_lue(self):
+        runner = self.Runner("b_gcc=1\nb_make=1\nb_pyh=0\n")
+        item = probe.probe_build_tools(runner)
+        self.assertEqual(
+            {"gcc": True, "make": True, "python3_headers": False}, item.value
+        )
+        self.assertEqual(probe.WARN, item.status)
+        argv, kw = runner.calls[0]
+        self.assertEqual(["sh", "-s"], argv)
+        self.assertEqual(probe.BUILD_PROBE_SCRIPT, kw["stdin"])
+
+    def test_cible_muette(self):
+        item = probe.probe_build_tools(self.Runner("", rc=255))
+        self.assertIsNone(item.value)
+        self.assertEqual(probe.UNKNOWN, item.status)
+
+    @unittest.skipUnless(shutil.which("sh"), "sh absent")
+    def test_le_script_tourne_dans_sh(self):
+        out = subprocess.run(
+            ["sh", "-s"],
+            input=probe.BUILD_PROBE_SCRIPT,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        ).stdout
+        raw = probe.parse_host_probe(out)
+        for key in ("b_gcc", "b_make", "b_pyh"):
+            self.assertIn(raw.get(key), ("0", "1", "?"), key)
+
+    def test_meme_sonde_que_l_hote(self):
+        self.assertIn(probe._BUILD_CHECKS, probe.HOST_PROBE_SCRIPT)
+        self.assertEqual(1, probe.HOST_PROBE_SCRIPT.count('echo "b_pyh=1"'))
+        for key in ("b_gcc", "b_make", "b_pyh"):
+            self.assertIn(key + "=", probe.BUILD_PROBE_SCRIPT)
 
 
 class TestAssessBranche(unittest.TestCase):
@@ -2131,11 +2301,11 @@ class TestAssessWorkersWeb(unittest.TestCase):
             report,
         ).get("web")
         self.assertEqual(
-            [
-                "{tool} is not installed on the host",
-                "The database manager is open without a master password",
-            ],
+            ["The database manager is open without a master password"],
             messages(etat, "warnings"),
+        )
+        self.assertEqual(
+            ["nginx will be installed by the plan"], messages(etat, "infos")
         )
         etat = probe.assess(
             reponses(list_db=True, admin_passwd_set=True), None
@@ -2298,18 +2468,26 @@ class TestAssessSslDns(unittest.TestCase):
             ),
         )
         etat = self.section(
-            nginx_dns(), report, facts=faits(certbot_timer=None)
+            nginx_dns(),
+            report,
+            facts=faits(certbot_timer=None, certbot_plugins=["nginx"]),
         )
         self.assertEqual(
             ["No Cloudflare zone for {name}"], messages(etat, "blocks")
         )
-        self.assertIn(
-            "The certbot dns-cloudflare plugin is not installed on the host",
-            messages(etat, "warnings"),
+        self.assertEqual(
+            ["The certbot {plugin} plugin will be installed by the plan"],
+            messages(etat, "infos"),
         )
         self.assertIn(
             "No certbot renewal timer: certificates will not renew by"
             " themselves",
+            messages(etat, "warnings"),
+        )
+        # Sans faits, l'item de la sonde reste un avertissement.
+        etat = self.section(nginx_dns(), report, facts=None)
+        self.assertIn(
+            "The certbot dns-cloudflare plugin is not installed on the host",
             messages(etat, "warnings"),
         )
 
@@ -2437,8 +2615,10 @@ class TestAssessSecurite(unittest.TestCase):
         etat = self.section(reponses(), report)
         self.assertEqual(
             [
-                "No active firewall on the host",
-                "fail2ban is not running on the host",
+                "No active firewall on the host: enable it in the Security"
+                " tab",
+                "fail2ban is not running on the host: enable it in the"
+                " Security tab",
                 "SSH accepts password logins",
                 "Automatic security updates are not enabled",
             ],
@@ -2477,6 +2657,222 @@ class TestAssessSecurite(unittest.TestCase):
 # --------------------------------------------------------------------------- #
 # Corrections de revue : sondes qui ne lèvent pas, réglages lus juste
 # --------------------------------------------------------------------------- #
+class TestAssessInstallations(unittest.TestCase):
+    """Ce qui manque sur l'hôte devient une info quand le plan l'installe,
+    reste un avertissement qui dit où l'activer quand la réponse le
+    refuse, et bloque quand aucun gestionnaire de paquets ne le peut."""
+
+    SANS_NGINX = {"nginx": False, "certbot": False}
+
+    def web(self, facts, **values):
+        values.setdefault("nginx", True)
+        values.setdefault("domains", "erp.example.test")
+        return probe.assess(reponses(**values), None, facts=facts)
+
+    def test_nginx_installe_par_le_plan(self):
+        facts = faits(commands=self.SANS_NGINX, nginx_version=None)
+        etat = self.web(facts).get("web")
+        self.assertEqual(probe.COMPLETE, etat.state)
+        self.assertEqual(
+            ["nginx will be installed by the plan"], messages(etat, "infos")
+        )
+        self.assertEqual([], etat.warnings)
+
+    def test_nginx_refuse_reste_un_avertissement(self):
+        facts = faits(commands=self.SANS_NGINX, nginx_version=None)
+        etat = self.web(facts, install_nginx=False).get("web")
+        self.assertEqual(
+            [
+                "nginx is not installed on the host: enable Install nginx"
+                " in the Web tab"
+            ],
+            messages(etat, "warnings"),
+        )
+        self.assertEqual([], etat.infos)
+
+    def test_nginx_sans_gestionnaire_bloque(self):
+        facts = faits(
+            commands=self.SANS_NGINX, nginx_version=None, os_id="inconnu"
+        )
+        checklist = self.web(facts)
+        etat = checklist.get("web")
+        self.assertEqual(probe.BLOCK, etat.state)
+        self.assertEqual({"tool": "nginx"}, etat.blocks[0].params)
+        self.assertIn("install it on the host", etat.blocks[0].key)
+        self.assertTrue(checklist.blocked)
+
+    def test_sans_vhost_ni_nginx_present_aucun_message(self):
+        facts = faits(commands=self.SANS_NGINX, nginx_version=None)
+        etat = self.web(facts, nginx=False, domains="").get("web")
+        self.assertEqual(
+            ([], [], []), (etat.warnings, etat.infos, etat.blocks)
+        )
+        etat = self.web(faits()).get("web")
+        self.assertEqual(([], []), (etat.warnings, etat.infos))
+
+    def test_certbot_et_son_greffon(self):
+        facts = faits(
+            commands=self.SANS_NGINX,
+            nginx_version=None,
+            certbot_path=None,
+            certbot_version=None,
+            certbot_plugins=[],
+            certbot_timer=None,
+        )
+        etat = self.web(
+            facts, ssl_mode="certbot_nginx", cert_email="admin@example.test"
+        ).get("ssl_dns")
+        self.assertEqual(
+            ["certbot and its {plugin} plugin will be installed by the plan"],
+            messages(etat, "infos"),
+        )
+        self.assertEqual({"plugin": "nginx"}, etat.infos[0].params)
+        # Le paquet Debian pose un minuteur que le plan active.
+        self.assertEqual([], etat.warnings)
+        facts.os_id = "inconnu"
+        etat = self.web(
+            facts, ssl_mode="certbot_nginx", cert_email="admin@example.test"
+        ).get("ssl_dns")
+        self.assertEqual(probe.BLOCK, etat.state)
+        self.assertEqual(
+            {"tool": "certbot certbot-nginx"}, etat.blocks[0].params
+        )
+
+    @staticmethod
+    def securite(fw_value=None, f2b_value=None):
+        items = []
+        if fw_value is not None:
+            items.append(
+                (
+                    "security",
+                    "security.firewall",
+                    fw_value,
+                    probe.OK if fw_value.get("active") else probe.WARN,
+                    Message("No active firewall on the host"),
+                )
+            )
+        if f2b_value is not None:
+            items.append(
+                (
+                    "security",
+                    "security.fail2ban",
+                    f2b_value,
+                    probe.OK if f2b_value.get("running") else probe.WARN,
+                    Message("fail2ban is not running on the host"),
+                )
+            )
+        return rapport(*items)
+
+    def section(self, report, facts=None, **values):
+        return probe.assess(
+            reponses(**values), report, facts=facts or faits()
+        ).get("security")
+
+    def test_pare_feu(self):
+        absent = self.securite(
+            {"backend": "ufw", "active": False, "tools": []}
+        )
+        etat = self.section(absent)
+        self.assertEqual(
+            ["No active firewall on the host: enable it in the Security tab"],
+            messages(etat, "warnings"),
+        )
+        etat = self.section(absent, fw=True)
+        self.assertEqual([], etat.warnings)
+        self.assertEqual(
+            ["{backend} will be installed and enabled by the plan"],
+            messages(etat, "infos"),
+        )
+        self.assertEqual({"backend": "ufw"}, etat.infos[0].params)
+        # L'outil forcé dans les réponses l'emporte sur celui de la sonde.
+        etat = self.section(absent, fw=True, fw_backend="nftables")
+        self.assertEqual({"backend": "nftables"}, etat.infos[0].params)
+        inactif = self.securite(
+            {"backend": "ufw", "active": False, "tools": ["ufw"]}
+        )
+        etat = self.section(inactif, fw=True)
+        self.assertEqual(
+            ["{backend} will be enabled by the plan"], messages(etat, "infos")
+        )
+        actif = self.securite(
+            {"backend": "ufw", "active": True, "tools": ["ufw"]}
+        )
+        etat = self.section(actif, fw=True)
+        self.assertEqual(([], []), (etat.warnings, etat.infos))
+
+    def test_pare_feu_sans_gestionnaire_bloque(self):
+        report = self.securite({"backend": None, "active": False, "tools": []})
+        etat = self.section(report, faits(os_id="inconnu"), fw=True)
+        self.assertEqual(
+            [
+                "No firewall tool on the host and none can be installed:"
+                " install ufw, firewalld or nftables"
+            ],
+            messages(etat, "blocks"),
+        )
+        etat = self.section(report, faits(os_id="inconnu"))
+        self.assertEqual([], etat.blocks)
+
+    def test_fail2ban(self):
+        absent = self.securite(
+            f2b_value={"installed": False, "running": None, "jails": []}
+        )
+        etat = self.section(absent)
+        self.assertEqual(
+            [
+                "fail2ban is not running on the host: enable it in the"
+                " Security tab"
+            ],
+            messages(etat, "warnings"),
+        )
+        etat = self.section(absent, f2b=True)
+        self.assertEqual(
+            ["fail2ban will be installed and enabled by the plan"],
+            messages(etat, "infos"),
+        )
+        arrete = self.securite(
+            f2b_value={"installed": True, "running": False, "jails": []}
+        )
+        etat = self.section(arrete, f2b=True)
+        self.assertEqual(
+            ["fail2ban will be enabled by the plan"], messages(etat, "infos")
+        )
+        etat = self.section(absent, faits(os_id="inconnu"), f2b=True)
+        self.assertEqual({"tool": "fail2ban"}, etat.blocks[0].params)
+
+    def test_lignes_et_dict(self):
+        facts = faits(commands=self.SANS_NGINX, nginx_version=None)
+        checklist = self.web(facts, list_db=True)
+        lines = checklist.lines()
+        web = lines.index("🔶 Web")
+        self.assertEqual(
+            [
+                "    🔶 The database manager is open without a master"
+                " password",
+                "    ✅ nginx will be installed by the plan",
+            ],
+            lines[web + 1 : web + 3],
+        )
+        section = checklist.to_dict()["sections"][probe.SECTIONS.index("web")]
+        self.assertEqual(
+            "nginx will be installed by the plan", section["infos"][0]["key"]
+        )
+
+    def test_valeurs_d_une_config(self):
+        cfg = plan.DeployConfig(
+            workspace=WS,
+            nginx=True,
+            install_nginx=False,
+            firewall=firewall.FirewallConfig(backend="firewalld"),
+        )
+        values = probe.values_from_config(cfg)
+        self.assertFalse(values["install_nginx"])
+        self.assertEqual("firewalld", values["fw_backend"])
+        values = probe.values_from_config(plan.DeployConfig(workspace=WS))
+        self.assertTrue(values["install_nginx"])
+        self.assertEqual("auto", values["fw_backend"])
+
+
 class TestCloudflareReponseInvalide(unittest.TestCase):
     def test_une_reponse_qui_n_est_pas_du_http_devient_inconnue(self):
         def opener(request, timeout=None):

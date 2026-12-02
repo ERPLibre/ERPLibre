@@ -30,10 +30,11 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Callable, Dict, List, Optional, Tuple
 
-from . import nginx_vhost
+from . import firewall, nginx_vhost
 from .common import (
     HostFacts,
     Message,
+    MissingDependency,
     ProbeError,
     Secret,
     ValidationError,
@@ -648,7 +649,12 @@ def version_tuple(text: Optional[str]) -> Optional[Tuple[int, ...]]:
 # Avertissements et commandes d'installation, selon la distribution
 # --------------------------------------------------------------------------- #
 def certbot_warnings(facts: HostFacts, mode: str) -> List[Message]:
-    """Ce qui empêchera certbot d'émettre ou de renouveler en `mode`."""
+    """Ce qui empêchera certbot d'émettre ou de renouveler en `mode`.
+
+    Le minuteur absent n'est pas signalé quand certbot est sondé absent et
+    que son paquet en installe un connu (`renewal_timer`) : le plan qui
+    installe certbot l'active.
+    """
     if mode not in nginx_vhost.CERTBOT_MODES:
         return []
     warnings: List[Message] = []
@@ -666,7 +672,10 @@ def certbot_warnings(facts: HostFacts, mode: str) -> List[Message]:
                 {"version": version_text},
             )
         )
-    if not getattr(facts, "certbot_timer", None):
+    planned = "certbot" in certbot_missing(facts, ()) and bool(
+        renewal_timer(facts)
+    )
+    if not getattr(facts, "certbot_timer", None) and not planned:
         warnings.append(
             Message(
                 "No certbot renewal timer: certificates will not renew by"
@@ -676,115 +685,159 @@ def certbot_warnings(facts: HostFacts, mode: str) -> List[Message]:
     return warnings
 
 
-def _family(facts: HostFacts) -> Optional[str]:
-    """« debian », « fedora », « arch », « suse », ou None."""
-    ids = [(facts.os_id or "").lower()] + [
-        x.lower() for x in (facts.os_like or [])
-    ]
-    for value in ids:
-        if value in ("debian", "ubuntu"):
-            return "debian"
-        if value in ("fedora", "rhel", "centos", "rocky", "almalinux"):
-            return "fedora"
-        if value == "arch":
-            return "arch"
-        if value in ("suse", "sles") or value.startswith("opensuse"):
-            return "suse"
-    return None
+# Le greffon certbot de chaque mode SSL qui en demande un.
+SSL_PLUGINS = {"certbot_nginx": "nginx", "certbot_dns": "dns-cloudflare"}
+NGINX_PACKAGE = "nginx"
 
 
 def _is_snap_certbot(facts: HostFacts) -> bool:
+    """certbot vient-il de snap ? Seul son chemin (`/snap/bin/certbot`) le
+    dit : la commande snap seule ne prouve rien, Ubuntu l'embarque à côté
+    d'un certbot installé par apt ou pip, qui ne voit pas les greffons
+    snap et a besoin des paquets de la distribution."""
     path = getattr(facts, "certbot_path", None) or ""
-    commands = getattr(facts, "commands", None) or {}
-    return path.startswith("/snap/") or bool(commands.get("snap"))
+    return path.startswith("/snap/")
 
 
+# Le paquet de chaque pièce de certbot, par gestionnaire de paquets
+# (`firewall.package_manager`).
 _PACKAGES = {
-    "debian": {
+    "apt": {
         "certbot": "certbot",
         "nginx": "python3-certbot-nginx",
         "dns-cloudflare": "python3-certbot-dns-cloudflare",
-        "server": "nginx",
     },
-    "fedora": {
+    "dnf": {
         "certbot": "certbot",
         "nginx": "python3-certbot-nginx",
         "dns-cloudflare": "python3-certbot-dns-cloudflare",
-        "server": "nginx",
     },
-    "arch": {
+    "pacman": {
         "certbot": "certbot",
         "nginx": "certbot-nginx",
         "dns-cloudflare": "certbot-dns-cloudflare",
-        "server": "nginx",
     },
-    "suse": {
+    "zypper": {
         "certbot": "python3-certbot",
         "nginx": "python3-certbot-nginx",
         "dns-cloudflare": "python3-certbot-dns-cloudflare",
-        "server": "nginx",
     },
 }
 
-_INSTALL = {
-    "debian": ["apt-get", "install", "-y"],
-    "fedora": ["dnf", "install", "-y"],
-    "arch": ["pacman", "-S", "--needed", "--noconfirm"],
-    "suse": ["zypper", "--non-interactive", "install"],
-}
+
+def _known_absent(facts: Optional[HostFacts], command: str, *fields) -> bool:
+    """`command` est-il sondé absent de l'hôte ?
+
+    Faux quand la commande n'a pas été sondée (clé absente de
+    `facts.commands` : « indéterminé », jamais « non ») ou quand l'un des
+    champs `fields` de `facts` la dit présente.
+    """
+    if facts is None:
+        return False
+    commands = getattr(facts, "commands", None) or {}
+    if command not in commands or commands[command]:
+        return False
+    return not any(getattr(facts, name, None) for name in fields)
+
+
+def nginx_missing(facts: Optional[HostFacts]) -> bool:
+    """nginx est-il sondé absent de l'hôte ? Faux s'il est là ou inconnu."""
+    return _known_absent(facts, "nginx", "nginx_version")
+
+
+def certbot_missing(facts: Optional[HostFacts], plugins) -> List[str]:
+    """Ce qui manque à certbot pour servir `plugins`, dans cet ordre :
+    « certbot » s'il est sondé absent (et alors chaque greffon), sinon les
+    greffons absents de `facts.certbot_plugins`. [] quand rien ne manque
+    ou que certbot n'a pas été sondé."""
+    if _known_absent(facts, "certbot", "certbot_path", "certbot_version"):
+        return ["certbot"] + list(plugins)
+    if facts is None:
+        return []
+    present = (
+        facts.has("certbot")
+        or getattr(facts, "certbot_path", None)
+        or getattr(facts, "certbot_version", None)
+    )
+    if not present:
+        return []
+    have = set(getattr(facts, "certbot_plugins", None) or [])
+    return [p for p in plugins if p not in have]
+
+
+def certbot_install(
+    facts: HostFacts, plugins=("nginx", "dns-cloudflare")
+) -> Tuple[List[List[str]], List[str]]:
+    """(argv à lancer avec sudo, paquets de la distribution) qui installent
+    ce que `certbot_missing` signale.
+
+    Le certbot de snap embarque le greffon nginx et reçoit celui de
+    Cloudflare par snap (aucun paquet de la distribution) ; sinon certbot
+    et les greffons manquants viennent du gestionnaire de paquets, par
+    `firewall.install_argv`. ([], []) quand rien ne manque. Lève
+    MissingDependency quand il manque quelque chose et qu'aucun
+    gestionnaire connu ne peut l'installer.
+    """
+    missing = certbot_missing(facts, plugins)
+    if not missing:
+        return [], []
+    if "certbot" not in missing and _is_snap_certbot(facts):
+        if "dns-cloudflare" not in missing:
+            return [], []
+        return [
+            ["snap", "set", "certbot", "trust-plugin-with-root=ok"],
+            ["snap", "install", "certbot-dns-cloudflare"],
+            ["snap", "connect", "certbot:plugin", "certbot-dns-cloudflare"],
+        ], []
+    manager = firewall.package_manager(facts)
+    if manager is None:
+        raise MissingDependency(
+            "{packages} not installed and no known package manager:"
+            " install it first",
+            packages=" ".join(
+                p if p == "certbot" else "certbot-" + p for p in missing
+            ),
+        )
+    names = _PACKAGES[manager]
+    packages = [names["certbot"]] + [
+        names[p] for p in missing if p != "certbot"
+    ]
+    return [firewall.install_argv(facts, packages)], packages
 
 
 def install_hint(
     facts: HostFacts, plugins=("nginx", "dns-cloudflare")
 ) -> Optional[List[List[str]]]:
-    """Les argv (à lancer avec sudo) qui installent les greffons manquants.
-
-    Seuls les greffons de `plugins` absents de `facts.certbot_plugins`
-    comptent, et certbot lui-même quand il manque. Le certbot de snap
-    embarque le greffon nginx et reçoit celui de Cloudflare par snap ;
-    sinon le paquet de la distribution. Rien à installer, ou une
-    distribution inconnue : None (le menu affiche alors « Install certbot
-    and its {plugins} plugin »).
-    """
-    have = set(getattr(facts, "certbot_plugins", None) or [])
-    missing = [p for p in plugins if p not in have]
-    certbot_missing = not facts.has("certbot")
-    if not missing and not certbot_missing:
+    """Les argv de `certbot_install`, ou None quand rien ne manque ou
+    qu'aucun gestionnaire de paquets connu ne peut l'installer."""
+    try:
+        argvs, _packages = certbot_install(facts, plugins)
+    except MissingDependency:
         return None
-    if not certbot_missing and _is_snap_certbot(facts):
-        if "dns-cloudflare" not in missing:
-            return None
-        return [
-            ["snap", "set", "certbot", "trust-plugin-with-root=ok"],
-            ["snap", "install", "certbot-dns-cloudflare"],
-            ["snap", "connect", "certbot:plugin", "certbot-dns-cloudflare"],
-        ]
-    family = _family(facts)
-    if family is None:
-        return None
-    names = _PACKAGES[family]
-    packages = [names["certbot"]] + [names[p] for p in missing]
-    return [_INSTALL[family] + packages]
+    return argvs or None
 
 
 def nginx_install_hint(facts: HostFacts) -> Optional[List[List[str]]]:
-    """L'argv (sudo) qui installe nginx ; None s'il est là ou si la
-    distribution est inconnue."""
-    if facts.has("nginx"):
+    """L'argv (sudo) qui installe nginx ; None s'il est là, s'il n'a pas
+    été sondé ou si le gestionnaire de paquets est inconnu."""
+    if not nginx_missing(facts) or firewall.package_manager(facts) is None:
         return None
-    family = _family(facts)
-    if family is None:
-        return None
-    return [_INSTALL[family] + [_PACKAGES[family]["server"]]]
+    return [firewall.install_argv(facts, [NGINX_PACKAGE])]
 
 
-# Le minuteur de renouvellement que le paquet de chaque famille installe,
-# sans toujours l'activer.
+# Le minuteur de renouvellement que le paquet certbot de chaque
+# gestionnaire installe, sans toujours l'activer.
 _TIMERS = {
-    "debian": "certbot.timer",
-    "fedora": "certbot-renew.timer",
-    "suse": "certbot-renew.timer",
+    "apt": "certbot.timer",
+    "dnf": "certbot-renew.timer",
+    "zypper": "certbot-renew.timer",
 }
+
+
+def renewal_timer(facts: HostFacts) -> Optional[str]:
+    """Le minuteur de renouvellement du paquet certbot de cette
+    distribution, ou None quand il n'en installe aucun de connu."""
+    return _TIMERS.get(firewall.package_manager(facts) or "")
 
 
 def timer_hint(facts: HostFacts) -> Optional[List[str]]:
@@ -803,7 +856,7 @@ def timer_hint(facts: HostFacts) -> Optional[List[str]]:
     if _is_snap_certbot(facts):
         return None
     units = list(getattr(facts, "certbot_timer_units", None) or [])
-    unit = units[0] if units else _TIMERS.get(_family(facts) or "")
+    unit = units[0] if units else renewal_timer(facts)
     if not unit:
         return None
     return ["systemctl", "enable", "--now", unit]

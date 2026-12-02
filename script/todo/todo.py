@@ -1360,7 +1360,7 @@ class TODO(
         "prompt_execute_update": "Update",
         "prompt_execute_deploy": "Deploy",
         "prompt_execute_deploy_ssh": "SSH",
-        "prompt_execute_deploy_local": "Local deploy",
+        "prompt_execute_deploy_local": "Automatic deployment",
         "_deploy_local_workspace_menu": "Workspace",
         "_deploy_local_firewall": "Firewall",
         "_deploy_local_fail2ban": "fail2ban",

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # © 2026 TechnoLibre (http://www.technolibre.ca)
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
-"""Menu du déploiement automatique : TODO › Execute › Deploy › Local deploy.
+"""Menu du déploiement automatique : TODO › Execute › Deploy › Automatic
+deployment.
 
 Chaque entrée pose ses seules questions, avec un défaut, construit un plan
 par le moteur (script/deploy_local), l'affiche caviardé, demande une
@@ -11,14 +12,18 @@ compose aucune commande : il recueille des réponses et choisit le
 constructeur de plan. Les étapes, les validations et les conflits sont
 ceux du moteur, les mêmes que la CLI `python3 -m script.deploy_local`.
 
-La cible vaut pour la session (`_deploy_local_target`). Le choix d'un hôte
-SSH prend un alias de ~/.ssh/config ou reprend les questions du sous-menu
-SSH (`_get_ssh_params`), et ouvre la connexion maîtresse tout de suite,
-dans le terminal, pour qu'un mot de passe se tape une fois. Quitter le
-menu ferme cette connexion ; y revenir la rouvre.
+La cible vaut pour la session (`_deploy_local_target`) et se demande en
+entrant dans le menu, avant ses entrées : cette machine ou un hôte distant,
+et la cible SSH courante quand la session en a une. Le choix d'un hôte SSH
+prend un alias de ~/.ssh/config ou reprend les questions du sous-menu SSH
+(`_get_ssh_params`), et ouvre la connexion maîtresse tout de suite, dans le
+terminal, pour qu'un mot de passe se tape une fois. L'entrée « Changer de
+cible » repose la même question sans quitter le menu. Quitter le menu ferme
+cette connexion ; y revenir redemande la cible.
 
-L'assistant choisit sa cible DANS LE TERMINAL, avant d'ouvrir Textual :
-une invite de mot de passe SSH ou sudo casserait l'écran. Les sondes
+L'assistant reprend la cible de la session ; tout ce qui demande un mot de
+passe se fait DANS LE TERMINAL, avant d'ouvrir Textual : une invite de mot
+de passe SSH ou sudo casserait l'écran. Les sondes
 (`probe.probe_host`, `probe.probe_local`) tournent ensuite dans le terminal,
 progression affichée, et leur rapport entre dans le contexte de l'écran.
 « Relancer les sondes » et « Changer de cible » ferment l'écran, refont la
@@ -76,6 +81,13 @@ CARRY_KEYS = (
     " see",
     "fail2ban jail {jail} is kept for {path}, which this search does not see",
 )
+
+# Les issues d'une question de cible (`_dl_ask_target`) : la cible est
+# prise ; la réponse n'a pas abouti (connexion refusée, hôte SSH non donné)
+# et la question se repose ; l'opérateur abandonne (Ctrl+C, Ctrl+D).
+TARGET_OK = "ok"
+TARGET_ERROR = "error"
+TARGET_ABORTED = "aborted"
 
 # « Argument non donné », distinct de None (« lecture échouée ») : un état
 # de sécurité None se passe tel quel et ne se relit jamais.
@@ -286,73 +298,71 @@ class DeployLocalMixin:
     # Menu
     # ------------------------------------------------------------------ #
     def prompt_execute_deploy_local(self):
-        """Sous-menu : déployer et configurer un workspace, ici ou en SSH."""
+        """Sous-menu : déployer et configurer un workspace, ici ou en SSH.
+
+        La cible se demande d'abord (`_deploy_local_choose_target`) ; un
+        abandon revient au menu parent sans afficher les entrées.
+        """
         print(
             "🤖 "
             + t(
                 "Deploy ERPLibre automatically on this machine or an SSH host!"
             )
         )
+        if not self._deploy_local_choose_target():
+            self._dl_close_runner()
+            return False
         choices = [
             {"section": t("Workspaces")},
             {
                 "prompt_description": t(
-                    "Local deploy - Assistant (all-in-one, plan before"
-                    " running)"
+                    "Deploy - Assistant (all-in-one, plan before running)"
                 )
             },
-            {"prompt_description": t("Local deploy - View workspaces")},
+            {"prompt_description": t("Deploy - View workspaces")},
             {
                 "prompt_description": t(
-                    "Local deploy - Choose target (this machine or SSH host)"
+                    "Deploy - Change target (this machine or SSH host)"
                 )
             },
             {"section": t("Deploy")},
+            {"prompt_description": t("Deploy - New workspace with Docker")},
+            {"prompt_description": t("Deploy - New workspace with git clone")},
             {
                 "prompt_description": t(
-                    "Local deploy - New workspace with Docker"
-                )
-            },
-            {
-                "prompt_description": t(
-                    "Local deploy - New workspace with git clone"
-                )
-            },
-            {
-                "prompt_description": t(
-                    "Local deploy - Docker image (Docker Hub tag history)"
+                    "Deploy - Docker image (Docker Hub tag history)"
                 )
             },
             {"section": t("Configure")},
-            {"prompt_description": t("Local deploy - Ports")},
-            {"prompt_description": t("Local deploy - Workers and queue_job")},
+            {"prompt_description": t("Deploy - Ports")},
+            {"prompt_description": t("Deploy - Workers and queue_job")},
             {
                 "prompt_description": t(
-                    "Local deploy - Database filter and database manager"
+                    "Deploy - Database filter and database manager"
                 )
             },
-            {"prompt_description": t("Local deploy - Firewall")},
-            {"prompt_description": t("Local deploy - fail2ban")},
+            {"prompt_description": t("Deploy - Firewall")},
+            {"prompt_description": t("Deploy - fail2ban")},
             {"section": t("Web & SSL")},
-            {"prompt_description": t("Local deploy - nginx vhost")},
-            {"prompt_description": t("Local deploy - SSL certificate")},
-            {"prompt_description": t("Local deploy - Cloudflare API key")},
-            {"prompt_description": t("Local deploy - Cloudflare DNS record")},
-            {"prompt_description": t("Local deploy - Renew certificates")},
+            {"prompt_description": t("Deploy - nginx vhost")},
+            {"prompt_description": t("Deploy - SSL certificate")},
+            {"prompt_description": t("Deploy - Cloudflare API key")},
+            {"prompt_description": t("Deploy - Cloudflare DNS record")},
+            {"prompt_description": t("Deploy - Renew certificates")},
             {"section": t("Service")},
-            {"prompt_description": t("Local deploy - Start")},
-            {"prompt_description": t("Local deploy - Stop")},
-            {"prompt_description": t("Local deploy - Restart")},
-            {"prompt_description": t("Local deploy - Status")},
-            {"prompt_description": t("Local deploy - Logs")},
+            {"prompt_description": t("Deploy - Start")},
+            {"prompt_description": t("Deploy - Stop")},
+            {"prompt_description": t("Deploy - Restart")},
+            {"prompt_description": t("Deploy - Status")},
+            {"prompt_description": t("Deploy - Logs")},
             {
                 "prompt_description": t(
-                    "Local deploy - Install systemd service (git clone)"
+                    "Deploy - Install systemd service (git clone)"
                 )
             },
             {"section": t("Checks")},
-            {"prompt_description": t("Local deploy - Inspect host (probes)")},
-            {"prompt_description": t("Local deploy - Check external access")},
+            {"prompt_description": t("Deploy - Inspect host (probes)")},
+            {"prompt_description": t("Deploy - Check external access")},
         ]
         help_info = self.fill_help_info(choices)
 
@@ -418,29 +428,25 @@ class DeployLocalMixin:
         """Détail d'un workspace puis ses actions ; « j » montre le JSON."""
         m = _moteur()
         choices = [
-            {"prompt_description": t("Local deploy - Start")},
-            {"prompt_description": t("Local deploy - Stop")},
-            {"prompt_description": t("Local deploy - Restart")},
-            {"prompt_description": t("Local deploy - Status")},
-            {"prompt_description": t("Local deploy - Logs")},
-            {"prompt_description": t("Local deploy - Ports")},
-            {"prompt_description": t("Local deploy - Workers and queue_job")},
+            {"prompt_description": t("Deploy - Start")},
+            {"prompt_description": t("Deploy - Stop")},
+            {"prompt_description": t("Deploy - Restart")},
+            {"prompt_description": t("Deploy - Status")},
+            {"prompt_description": t("Deploy - Logs")},
+            {"prompt_description": t("Deploy - Ports")},
+            {"prompt_description": t("Deploy - Workers and queue_job")},
             {
                 "prompt_description": t(
-                    "Local deploy - Database filter and database manager"
+                    "Deploy - Database filter and database manager"
                 )
             },
-            {"prompt_description": t("Local deploy - nginx vhost")},
-            {"prompt_description": t("Local deploy - SSL certificate")},
-            {"prompt_description": t("Local deploy - Renew certificates")},
-            {
-                "prompt_description": t(
-                    "Local deploy - Reconfigure in the assistant"
-                )
-            },
-            {"prompt_description": t("Local deploy - Firewall")},
-            {"prompt_description": t("Local deploy - fail2ban")},
-            {"prompt_description": t("Local deploy - Check external access")},
+            {"prompt_description": t("Deploy - nginx vhost")},
+            {"prompt_description": t("Deploy - SSL certificate")},
+            {"prompt_description": t("Deploy - Renew certificates")},
+            {"prompt_description": t("Deploy - Reconfigure in the assistant")},
+            {"prompt_description": t("Deploy - Firewall")},
+            {"prompt_description": t("Deploy - fail2ban")},
+            {"prompt_description": t("Deploy - Check external access")},
         ]
         help_info = self.fill_help_info(choices)
         help_info += f"[j] {t('JSON of the workspace record')}\n"
@@ -501,9 +507,13 @@ class DeployLocalMixin:
     # ------------------------------------------------------------------ #
     # Cible, exécuteur, sonde
     # ------------------------------------------------------------------ #
-    def _dl_target_text(self):
-        """« this machine » ou « ssh:user@hôte », pour l'en-tête du menu."""
-        target = getattr(self, "_deploy_local_target", None) or "local"
+    def _dl_target_text(self, target=None):
+        """« this machine » ou « ssh:user@hôte » : `target`, sinon la cible
+        de la session, telle que l'utilisateur la lit. La valeur brute
+        « local » du moteur ne s'affiche jamais."""
+        if target is None:
+            target = getattr(self, "_deploy_local_target", None)
+        target = target or "local"
         return t("this machine") if target == "local" else target
 
     def _dl_make_runner(self):
@@ -514,7 +524,13 @@ class DeployLocalMixin:
         if not params:
             return m.runner.LocalRunner()
         runner = m.runner.SshRunner.from_params(params)
-        runner.open()
+        try:
+            runner.open()
+        except BaseException:
+            # Le constructeur a créé le répertoire de contrôle : il part
+            # avec l'échec, l'exécuteur n'étant gardé par personne.
+            runner.close()
+            raise
         return runner
 
     def _dl_runner(self):
@@ -615,13 +631,19 @@ class DeployLocalMixin:
             return False
         return True
 
-    def _dl_assistant_target(self):
-        """La cible de l'assistant, choisie dans le terminal.
+    def _dl_ask_target(self):
+        """Une question de cible, dans le terminal : TARGET_OK,
+        TARGET_ERROR ou TARGET_ABORTED.
 
-        Garder la cible SSH courante (défaut quand il y en a une), cette
-        machine (défaut sinon), ou un hôte SSH (`_dl_ask_ssh_params`). La
-        cible choisie devient celle de la session. Faux sur abandon ou
-        connexion refusée : la cible précédente reste.
+        Options : garder la cible SSH courante (seulement quand la session
+        en a une), cette machine, ou un hôte distant (`_dl_ask_ssh_params` :
+        saisie manuelle ou alias de ~/.ssh/config). Le défaut est la
+        première. La connexion maîtresse s'ouvre ici, par `_dl_set_target`,
+        ou se vérifie quand la cible SSH est gardée : un mot de passe se
+        tape dans le terminal. TARGET_ERROR, après le message affiché, pour
+        une connexion refusée, une erreur système ou un hôte SSH non donné ;
+        TARGET_ABORTED pour Ctrl+C, Ctrl+D ou l'abandon d'une invite click.
+        Dans ces deux cas la cible précédente reste.
         """
         m = _moteur()
         courante = getattr(self, "_deploy_local_target", None) or "local"
@@ -632,48 +654,42 @@ class DeployLocalMixin:
                     target=self._dl_target_text()
                 )
             )
-        options += [t("This machine"), t("An SSH host")]
+        options += [t("This machine"), t("A remote host (SSH)")]
         try:
-            choix = self._dl_choice(t("Deployment target"), options, 1)
+            choix = self._dl_choice(t("Which machine to run on?"), options, 1)
+            # 1 : cette machine, 2 : un hôte distant, 0 : garder.
             choix -= len(options) - 2
-            if choix == 1:
+            if choix == 0:
+                if not self._dl_open_connection():
+                    return TARGET_ERROR
+            elif choix == 1:
                 self._dl_set_target(None)
-            elif choix == 2:
+            else:
                 params = self._dl_ask_ssh_params()
                 if not params:
-                    return False
+                    return TARGET_ERROR
                 self._dl_set_target(params)
         except m.common.DeployLocalError as err:
             print(f"❌ {err.render(t)}")
-            return False
+            return TARGET_ERROR
+        except OSError as err:
+            print(f"❌ {t('Error: {error}').format(error=err)}")
+            return TARGET_ERROR
         except (KeyboardInterrupt, EOFError, click.exceptions.Abort):
             print()
             print(t("Cancelled."))
-            return False
-        print(
-            f"🎯 {t('Target: {target}').format(target=self._dl_target_text())}"
-        )
-        return True
+            return TARGET_ABORTED
+        return TARGET_OK
 
-    @_sans_trace
     def _deploy_local_choose_target(self):
-        """Cette machine, ou un hôte SSH : alias de ~/.ssh/config ou saisie
-        manuelle (`_dl_ask_ssh_params`)."""
-        choix = self._dl_choice(
-            t("Where to deploy?"),
-            [t("This machine"), t("An SSH host")],
-            default=1,
-        )
-        if choix == 1:
-            self._dl_set_target(None)
-        else:
-            params = self._dl_ask_ssh_params()
-            if not params:
-                return
-            self._dl_set_target(params)
-        print(
-            f"🎯 {t('Target: {target}').format(target=self._dl_target_text())}"
-        )
+        """La cible de la session, redemandée tant que la réponse n'aboutit
+        pas (`_dl_ask_target`). Vrai quand une cible est prise ou gardée,
+        faux sur abandon. Sert à l'entrée du menu, à son entrée « Changer
+        de cible » et au changement de cible de l'assistant."""
+        while True:
+            issue = self._dl_ask_target()
+            if issue != TARGET_ERROR:
+                return issue == TARGET_OK
 
     def _dl_ask_ssh_params(self):
         """Les paramètres SSH de la cible, au format de `_get_ssh_params`.
@@ -939,7 +955,7 @@ class DeployLocalMixin:
     def _dl_show_plan(self, built):
         runner = self._dl_runner()
         print()
-        print(f"📋 {t(built.title)} — {runner.target}")
+        print(f"📋 {t(built.title)} — {self._dl_target_text(runner.target)}")
         for line in built.display_lines(t):
             print(f"   {line}")
         for warning in built.warnings:
@@ -1244,26 +1260,14 @@ class DeployLocalMixin:
         self._dl_run_plan(built, confirm=False)
         self._dl_facts(refresh=True)
 
-    def _dl_offer_nginx(self, facts):
-        hint = _moteur().certificate.nginx_install_hint(facts)
-        if hint:
-            self._dl_offer_commands(hint, t("nginx is not installed."))
-
     def _dl_offer_certbot(self, facts, ssl_mode):
-        """Greffon certbot manquant, puis minuteur de renouvellement."""
+        """Le minuteur de renouvellement d'un certbot déjà installé. nginx,
+        certbot et son greffon manquants ne se proposent pas ici : le plan
+        web les installe (`plan.web_install_steps`), et le montre avant de
+        rien lancer."""
         certificate = _moteur().certificate
         if ssl_mode not in ("certbot_nginx", "certbot_dns"):
             return
-        plugin = "nginx" if ssl_mode == "certbot_nginx" else "dns-cloudflare"
-        hint = certificate.install_hint(facts, plugins=(plugin,))
-        if hint:
-            self._dl_offer_commands(
-                hint,
-                t("certbot or its {plugin} plugin is missing.").format(
-                    plugin=plugin
-                ),
-            )
-            facts = self._dl_facts()
         timer = certificate.timer_hint(facts)
         if timer:
             self._dl_offer_commands(
@@ -1685,6 +1689,14 @@ class DeployLocalMixin:
             cfg.install = self._dl_confirm(
                 t("Install Odoo after the clone (make install)?"), True
             )
+            if cfg.install:
+                cfg.install_os = self._dl_confirm(
+                    t(
+                        "Install the system build dependencies (make"
+                        " install_os)?"
+                    ),
+                    self._dl_install_os_default(),
+                )
         cfg.ports = self._dl_ask_ports(facts, others)
         if self._dl_confirm(t("Compute the workers now?"), True):
             cfg.tuning = self._dl_ask_tuning(
@@ -1693,9 +1705,6 @@ class DeployLocalMixin:
                 others=len(m.workspace.managed(records)),
             )
         if self._dl_confirm(t("Put nginx in front (domain, SSL)?"), False):
-            if not facts.has("nginx"):
-                self._dl_offer_nginx(facts)
-                facts = self._dl_facts()
             cfg.nginx = True
             cfg.domains = self._dl_ask_domains([])
             self._dl_ask_ssl(cfg, facts)
@@ -1709,6 +1718,16 @@ class DeployLocalMixin:
         self._dl_ask_database(cfg)
         built = self._dl_build_deploy(cfg, facts, probe, records)
         self._dl_run_plan(built, self._dl_apply_secrets(built, cfg))
+
+    def _dl_install_os_default(self):
+        """Le défaut de la question « make install_os » : les outils de
+        compilation de la cible, lus par `probe.probe_build_tools` (un
+        aller-retour court), passés à `probe.install_os_default` — oui
+        quand l'un manque ou que la cible ne répond pas, non quand tous
+        sont présents."""
+        m = _moteur()
+        item = m.probe.probe_build_tools(self._dl_runner())
+        return m.probe.install_os_default(item.value)
 
     def _dl_ask_branch(self, git_url, arch, odoo_version):
         """La branche d'un clone git, ou None pour celle par défaut.
@@ -1898,13 +1917,15 @@ class DeployLocalMixin:
     def _deploy_local_assistant(self, record=None):
         """L'assistant Textual « tout en un ».
 
-        Tout ce qui peut demander un mot de passe ou le réseau se fait
-        AVANT d'ouvrir l'écran, dans le terminal : la cible (sauf pour
-        reconfigurer `record`), la connexion, puis les sondes. L'écran rend
-        None, ("done", cfg), ("terminal", cfg), ("reprobe", gardées) ou
+        La cible est celle de la session, prise à l'entrée du menu : rien
+        ne la redemande avant les sondes. Tout ce qui peut demander un mot
+        de passe ou le réseau se fait AVANT d'ouvrir l'écran, dans le
+        terminal : la connexion, puis les sondes. L'écran rend None,
+        ("done", cfg), ("terminal", cfg), ("reprobe", gardées) ou
         ("retarget", gardées) ; les deux derniers referment l'écran, refont
-        la sonde ou la cible ici, et le rouvrent avec les réponses gardées
-        (`kept`) et la cible pour laquelle elles ont été tapées.
+        la sonde ou la cible ici (`_dl_retarget`), et le rouvrent avec les
+        réponses gardées (`kept`) et la cible pour laquelle elles ont été
+        tapées. Un workspace reconfiguré (`record`) garde son hôte.
         """
         if importlib.util.find_spec("script.todo.deploy_local_form") is None:
             print(
@@ -1917,8 +1938,6 @@ class DeployLocalMixin:
         from script.todo import deploy_local_form, textual_setup
 
         if not textual_setup.ensure():
-            return
-        if record is None and not self._dl_assistant_target():
             return
         kept, kept_target = None, None
         while True:
@@ -2024,11 +2043,12 @@ class DeployLocalMixin:
         return report, records, security, facts
 
     def _dl_retarget(self, record):
-        """La cible redemandée dans le terminal ; rend `record`, ou None
+        """La cible redemandée dans le terminal, par la question de l'entrée
+        du menu (`_deploy_local_choose_target`) ; rend `record`, ou None
         quand la cible a changé (un workspace de l'ancien hôte n'a plus
         de sens). Un abandon garde la cible et `record`."""
         avant = getattr(self, "_deploy_local_target", None)
-        self._dl_assistant_target()
+        self._deploy_local_choose_target()
         if getattr(self, "_deploy_local_target", None) != avant:
             return None
         return record
@@ -2261,7 +2281,8 @@ class DeployLocalMixin:
 
         values = dict(values or {})
         runner = self._dl_runner()
-        print("🔎 " + t("Probing {target}…").format(target=runner.target))
+        texte = t("Probing {target}…")
+        print("🔎 " + texte.format(target=self._dl_target_text(runner.target)))
         token, source = self._dl_probe_token(values)
 
         def progress(message):
@@ -2638,18 +2659,14 @@ class DeployLocalMixin:
         l'hôte : `record` (menu d'un workspace) ne restreint rien.
         L'entrée [4] reste toujours listée, pour une numérotation stable."""
         choices = [
-            {"prompt_description": t("Local deploy - Firewall - Configure")},
-            {"prompt_description": t("Local deploy - Firewall - Status")},
+            {"prompt_description": t("Deploy - Firewall - Configure")},
+            {"prompt_description": t("Deploy - Firewall - Status")},
             {
                 "prompt_description": t(
-                    "Local deploy - Firewall - Remove the ERPLibre rules"
+                    "Deploy - Firewall - Remove the ERPLibre rules"
                 )
             },
-            {
-                "prompt_description": t(
-                    "Local deploy - Firewall - Roll back now"
-                )
-            },
+            {"prompt_description": t("Deploy - Firewall - Roll back now")},
         ]
         help_info = self.fill_help_info(choices)
         while True:
@@ -2909,16 +2926,16 @@ class DeployLocalMixin:
         """Sous-menu fail2ban de la cible ; comme le pare-feu, il vaut pour
         l'hôte et `record` ne restreint rien."""
         choices = [
-            {"prompt_description": t("Local deploy - fail2ban - Configure")},
+            {"prompt_description": t("Deploy - fail2ban - Configure")},
             {
                 "prompt_description": t(
-                    "Local deploy - fail2ban - Status and banned IPs"
+                    "Deploy - fail2ban - Status and banned IPs"
                 )
             },
-            {"prompt_description": t("Local deploy - fail2ban - Unban an IP")},
+            {"prompt_description": t("Deploy - fail2ban - Unban an IP")},
             {
                 "prompt_description": t(
-                    "Local deploy - fail2ban - Remove the ERPLibre jails"
+                    "Deploy - fail2ban - Remove the ERPLibre jails"
                 )
             },
         ]
@@ -3127,8 +3144,6 @@ class DeployLocalMixin:
         if record is None:
             return
         facts, probe, _records, _others, _names = self._dl_context(record.path)
-        self._dl_offer_nginx(facts)
-        facts = self._dl_facts()
         cfg = self._dl_config(record)
         cfg.nginx = True
         cfg.domains = self._dl_ask_domains(record.domains)

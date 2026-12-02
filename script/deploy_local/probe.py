@@ -118,7 +118,13 @@ CATEGORY_LABELS = {
 }
 OK, WARN, BLOCK, UNKNOWN = "ok", "warn", "block", "unknown"
 STATUSES = (OK, WARN, BLOCK, UNKNOWN)
-STATUS_ICONS = {OK: "✅", WARN: "⚠️", BLOCK: "❌", UNKNOWN: "❔"}
+# Chaque icône est UN caractère de chasse double (East Asian Width « W »)
+# sans sélecteur de variante : rich et un terminal wcwidth lui donnent tous
+# deux 2 cases. « ⚠️ » (U+26A0 + U+FE0F) vaut 2 cases pour rich et 1 pour la
+# plupart des terminaux, ce qui décale d'une colonne le reste de la ligne
+# dans le formulaire Textual. 🔶 et 📝 datent d'Unicode 6.0 : même une
+# vieille table wcwidth les compte larges.
+STATUS_ICONS = {OK: "✅", WARN: "🔶", BLOCK: "❌", UNKNOWN: "❔"}
 # Rang de gravité : `worst` rend le statut de rang le plus haut.
 _SEVERITY = {OK: 0, UNKNOWN: 1, WARN: 2, BLOCK: 3}
 
@@ -147,7 +153,7 @@ SECTION_LABELS = {
 }
 COMPLETE, MISSING = "complete", "missing"
 STATES = (COMPLETE, MISSING, WARN, BLOCK)
-STATE_ICONS = {COMPLETE: "✅", MISSING: "✍️", WARN: "⚠️", BLOCK: "❌"}
+STATE_ICONS = {COMPLETE: "✅", MISSING: "📝", WARN: "🔶", BLOCK: "❌"}
 NOT_APPLICABLE_ICON = "➖"
 
 STANDARD_ARCHES = ("amd64", "arm64")
@@ -422,13 +428,15 @@ def _append_once(messages: List[Message], message: Message) -> None:
 class SectionState:
     """L'état d'une section de l'assistant : ce qui manque, avertit ou
     bloque. Une section non applicable (branche hors git, SSL/DNS sans
-    nginx) est complète."""
+    nginx) est complète. `infos` : ce que le plan fera de lui-même (un
+    paquet qu'il installe), sans effet sur l'état."""
 
     section: str
     applicable: bool = True
     missing: List[Message] = field(default_factory=list)
     warnings: List[Message] = field(default_factory=list)
     blocks: List[Message] = field(default_factory=list)
+    infos: List[Message] = field(default_factory=list)
 
     @property
     def state(self) -> str:
@@ -451,6 +459,9 @@ class SectionState:
     def block(self, message: Message) -> None:
         _append_once(self.blocks, message)
 
+    def note(self, message: Message) -> None:
+        _append_once(self.infos, message)
+
     def to_dict(self) -> dict:
         return {
             "section": self.section,
@@ -459,6 +470,7 @@ class SectionState:
             "missing": [m.to_dict() for m in self.missing],
             "warnings": [m.to_dict() for m in self.warnings],
             "blocks": [m.to_dict() for m in self.blocks],
+            "infos": [m.to_dict() for m in self.infos],
         }
 
 
@@ -500,7 +512,7 @@ class Checklist:
 
     def lines(self, translate=None) -> List[str]:
         """« <icône> <section> » puis « <icône> <message> » en retrait,
-        bloquants, manquants puis avertissements."""
+        bloquants, manquants, avertissements puis infos (icône ✅)."""
         tr = translate or (lambda text: text)
         out = []
         for state in self.sections:
@@ -513,6 +525,7 @@ class Checklist:
                 (STATE_ICONS[BLOCK], state.blocks),
                 (STATE_ICONS[MISSING], state.missing),
                 (STATE_ICONS[WARN], state.warnings),
+                (STATE_ICONS[COMPLETE], state.infos),
             ):
                 for message in messages:
                     out.append("    %s %s" % (icon, message.render(translate)))
@@ -584,14 +597,36 @@ inc() {
   done
 }
 """
-HOST_PROBE_SCRIPT = (
-    _SCRIPT_HEAD
-    + r"""if command -v timeout >/dev/null 2>/dev/null
+# `t` lance une commande bornée à 5 s (rend 125 sans `timeout`) ; `has`
+# dit si une commande existe.
+_SCRIPT_FUNCS = r"""if command -v timeout >/dev/null 2>/dev/null
 then t() { timeout 5 "$@"; }
 else t() { return 125; }
 fi
 has() { command -v "$1" >/dev/null 2>/dev/null; }
-first() { sed -n '1{s/[[:cntrl:]]//g;p;}' 2>/dev/null; }
+"""
+# Les outils de compilation de BUILD_TOOLS : b_gcc, b_make, b_pyh, à
+# 1 (présent), 0 (absent) ou ? (indéterminé). Communs à HOST_PROBE_SCRIPT
+# et à BUILD_PROBE_SCRIPT, sur `t` et `has` de _SCRIPT_FUNCS.
+_BUILD_CHECKS = r"""if has gcc; then echo "b_gcc=1"; else echo "b_gcc=0"; fi
+if has make; then echo "b_make=1"; else echo "b_make=0"; fi
+if has python3; then
+  i=$(t python3 -c 'import sysconfig
+print(sysconfig.get_paths()["include"])' 2>/dev/null)
+  if [ -z "$i" ]; then echo "b_pyh=?"
+  elif [ -r "$i/Python.h" ]; then echo "b_pyh=1"
+  else echo "b_pyh=0"; fi
+else echo "b_pyh=0"
+fi
+"""
+# Les seuls outils de compilation, sans le reste de l'hôte : le menu du
+# terminal, qui n'a pas de rapport des sondes, en tire son défaut.
+BUILD_PROBE_SCRIPT = _SCRIPT_HEAD + _SCRIPT_FUNCS + _BUILD_CHECKS
+BUILD_TIMEOUT = 30
+HOST_PROBE_SCRIPT = (
+    _SCRIPT_HEAD
+    + _SCRIPT_FUNCS
+    + r"""first() { sed -n '1{s/[[:cntrl:]]//g;p;}' 2>/dev/null; }
 ws=$1; ini=$2
 case $ws in "~") ws=$HOME;; "~/"*) ws=$HOME/${ws#"~/"};; esac
 echo "probe=1"
@@ -628,9 +663,9 @@ for f in /proc/net/tcp /proc/net/tcp6; do
 done
 f=/sys/module/apparmor/parameters/enabled
 if [ -r $f ]; then echo "apparmor=$(first < $f 2>/dev/null)"; fi
-if has gcc; then echo "b_gcc=1"; else echo "b_gcc=0"; fi
-if has make; then echo "b_make=1"; else echo "b_make=0"; fi
-if has wget; then echo "c_wget=1"; else echo "c_wget=0"; fi
+"""
+    + _BUILD_CHECKS
+    + r"""if has wget; then echo "c_wget=1"; else echo "c_wget=0"; fi
 uid=$(id -u 2>/dev/null)
 if [ "$uid" = 0 ]; then S=
 elif t sudo -n true >/dev/null 2>/dev/null; then S="sudo -n"
@@ -722,14 +757,6 @@ echo "v_git=$(v git --version 2>/dev/null)"
 echo "v_docker=$(v docker --version 2>/dev/null)"
 echo "v_podman=$(v podman --version 2>/dev/null)"
 echo "v_fail2ban=$(v fail2ban-client --version 2>/dev/null)"
-if has python3; then
-  i=$(t python3 -c 'import sysconfig
-print(sysconfig.get_paths()["include"])' 2>/dev/null)
-  if [ -z "$i" ]; then echo "b_pyh=?"
-  elif [ -r "$i/Python.h" ]; then echo "b_pyh=1"
-  else echo "b_pyh=0"; fi
-else echo "b_pyh=0"
-fi
 H='Chassis|Virtualization|Hardware (Vendor|Model)|Firmware Version'
 if has hostnamectl; then
   o=$(t hostnamectl status 2>/dev/null); rc=$?
@@ -1245,6 +1272,41 @@ def _build_item(raw) -> ProbeItem:
     if any(v is None for v in value.values()):
         return ProbeItem("host", "host.build", value, UNKNOWN)
     return ProbeItem("host", "host.build", value, OK)
+
+
+def probe_build_tools(runner) -> ProbeItem:
+    """L'item host.build de la cible, lu par BUILD_PROBE_SCRIPT seul.
+
+    Ne lève jamais : une cible qui ne répond pas donne un item UNKNOWN de
+    valeur None, comme une sonde complète muette.
+    """
+    _rc, out = runner.capture(
+        ["sh", "-s"], stdin=BUILD_PROBE_SCRIPT, timeout=BUILD_TIMEOUT
+    )
+    return _build_item(parse_host_probe(out))
+
+
+def install_os_default(build) -> bool:
+    """Le défaut de « Install the system build dependencies (make
+    install_os) » pour la valeur `build` de l'item host.build (dict outil
+    -> True / False / None).
+
+    Vrai dès qu'un outil de BUILD_TOOLS est sondé absent ; faux quand tous
+    sont sondés présents ; vrai quand la sonde ne dit rien (`build` None
+    ou un outil indéterminé) : l'étape est idempotente, la compilation
+    qui échoue faute d'en-têtes ne l'est pas.
+    """
+    if not isinstance(build, dict):
+        return True
+    return not all(build.get(name) is True for name in BUILD_TOOLS)
+
+
+def missing_build_tools(build) -> List[str]:
+    """Les outils de BUILD_TOOLS que la valeur `build` de host.build
+    donne absents, dans l'ordre de BUILD_TOOLS ; [] sans valeur."""
+    if not isinstance(build, dict):
+        return []
+    return [name for name in BUILD_TOOLS if build.get(name) is False]
 
 
 def _ports_item(raw, facts: HostFacts) -> ProbeItem:
@@ -2860,16 +2922,22 @@ ASSESS_KEYS = (
     "dns_ipv4",
     "dns_ipv6",
     "fw",
+    "fw_backend",
     "fw_ssh_restrict",
     "fw_ssh_allow",
     "f2b",
+    "install_nginx",
+    "install_os",
     "tuning_error",
     "tuning_notes",
 )
 # Les valeurs ne portent jamais de mot de passe : admin_passwd_set est un
 # booléen. tuning_error : Optional[Message] ; tuning_notes : List[Message].
+# install_nginx absent vaut vrai, install_os absent vaut faux, fw_backend
+# vide vaut « auto ».
 _BOOL_KEYS = (
     "build_local",
+    "install_os",
     "nginx",
     "list_db",
     "admin_passwd_set",
@@ -2894,6 +2962,7 @@ _TEXT_KEYS = (
     "cf_env",
     "dns_ipv4",
     "dns_ipv6",
+    "fw_backend",
 )
 
 
@@ -2949,9 +3018,12 @@ def values_from_config(cfg: "plan.DeployConfig") -> Dict[str, object]:
         "dns_ipv4": cfg.dns_ipv4 or "",
         "dns_ipv6": cfg.dns_ipv6 or "",
         "fw": fw is not None,
+        "fw_backend": fw.backend if fw is not None else "auto",
         "fw_ssh_restrict": bool(fw is not None and fw.ssh_allow),
         "fw_ssh_allow": list(fw.ssh_allow) if fw is not None else [],
         "f2b": cfg.fail2ban is not None,
+        "install_nginx": bool(cfg.install_nginx),
+        "install_os": bool(cfg.install_os),
         "tuning_error": None,
         "tuning_notes": list(tun.notes) if tun is not None else [],
     }
@@ -3002,9 +3074,11 @@ def _normalize(values, facts, report) -> Dict[str, object]:
     for name in _BOOL_KEYS:
         v[name] = bool(v.get(name))
     v["install"] = bool(v.get("install", True))
+    v["install_nginx"] = bool(v.get("install_nginx", True))
     for name in _TEXT_KEYS:
         value = v.get(name)
         v[name] = "" if value is None else str(value).strip()
+    v["fw_backend"] = v["fw_backend"] or "auto"
     notes = v.get("tuning_notes") or []
     v["tuning_notes"] = list(notes) if isinstance(notes, (list, tuple)) else []
     return v
@@ -3078,6 +3152,14 @@ class _Rules:
                 "Changed since the probes ({what}): re-run probes",
                 {"what": what},
             )
+        )
+
+    def cannot_install(self) -> bool:
+        """Aucun gestionnaire de paquets connu sur la cible ? Faux sans
+        faits : rien ne permet alors de le dire."""
+        return (
+            self.facts is not None
+            and firewall.package_manager(self.facts) is None
         )
 
     def tool_warning(self, tool) -> Optional[Message]:
@@ -3213,25 +3295,66 @@ def _rule_mode(r: _Rules) -> None:
             message = r.tool_warning(tool)
             if message is not None:
                 s.warn(message)
-        build = r.item("host.build")
-        if needs_arch_branch(r.arch) and build is not None and build.value:
-            missing = [
-                name for name in BUILD_TOOLS if build.value.get(name) is False
-            ]
-            if missing:
-                s.warn(
-                    Message(
-                        "No prebuilt wheels for {arch}: the install"
-                        " compiles, and needs {tools}",
-                        {"arch": r.arch, "tools": ", ".join(missing)},
-                    )
-                )
+        _rule_build_tools(r, s)
     elif v["mode"]:
         s.block(
             Message("Unknown deployment mode: {mode}", {"mode": v["mode"]})
         )
     else:
         s.miss(Message("Deployment mode missing"))
+
+
+def _rule_build_tools(r: _Rules, s: SectionState) -> None:
+    """Outils de compilation sondés absents (host.build), en mode git.
+
+    Installation demandée : avec `install_os`, le plan les pose (make
+    install_os), une info ; sans, un avertissement qui nomme la case de
+    l'onglet Git clone. Sans installation, seule une arch sans wheel
+    publié en garde un avertissement : la compilation y est certaine. La
+    raison citée est l'absence de wheel sur une telle arch, la
+    compilation elle-même ailleurs.
+    """
+    build = r.item("host.build")
+    missing = missing_build_tools(build.value if build is not None else None)
+    if not missing:
+        return
+    params = {"arch": r.arch, "tools": ", ".join(missing)}
+    no_wheels = needs_arch_branch(r.arch)
+    if not r.v["install"]:
+        if no_wheels:
+            s.warn(
+                Message(
+                    "No prebuilt wheels for {arch}: the install compiles,"
+                    " and needs {tools}",
+                    params,
+                )
+            )
+        return
+    if r.v["install_os"]:
+        s.note(
+            Message(
+                "{tools} will be installed by the plan (make install_os)",
+                params,
+            )
+        )
+        return
+    if no_wheels:
+        s.warn(
+            Message(
+                "No prebuilt wheels for {arch}: the install compiles, and"
+                " needs {tools}: enable Install the system build"
+                " dependencies in the Git clone tab",
+                params,
+            )
+        )
+    else:
+        s.warn(
+            Message(
+                "The install compiles, and needs {tools}: enable Install"
+                " the system build dependencies in the Git clone tab",
+                params,
+            )
+        )
 
 
 def _rule_branch(r: _Rules) -> None:
@@ -3412,12 +3535,93 @@ def _rule_web(r: _Rules) -> None:
                 s.block(
                     Message("Invalid domain: {domain}", {"domain": domain})
                 )
-        message = r.tool_warning("nginx")
-        if message is not None:
-            s.warn(message)
+        _rule_nginx_install(r, s)
     if v["list_db"] and not v["admin_passwd_set"]:
         s.warn(
             Message("The database manager is open without a master password")
+        )
+
+
+def _rule_nginx_install(r: _Rules, s: SectionState) -> None:
+    """nginx absent (sonde ou faits) : le plan l'installe, ou l'utilisateur
+    l'a refusé, ou rien ne peut l'installer."""
+    if r.tool_warning("nginx") is None and not certificate.nginx_missing(
+        r.facts
+    ):
+        return
+    if not r.v["install_nginx"]:
+        s.warn(
+            Message(
+                "nginx is not installed on the host: enable Install nginx"
+                " in the Web tab"
+            )
+        )
+    elif r.cannot_install():
+        s.block(
+            Message(
+                "{tool} is missing and no known package manager can install"
+                " it: install it on the host, then re-run probes",
+                {"tool": "nginx"},
+            )
+        )
+    else:
+        s.note(Message("nginx will be installed by the plan"))
+
+
+def _rule_certbot_install(r: _Rules, s: SectionState, mode: str) -> None:
+    """certbot ou le greffon du mode manquants : le plan les installe, ou
+    rien ne peut les installer. Sans faits, l'item de la sonde du greffon
+    Cloudflare reste un avertissement."""
+    plugin = certificate.SSL_PLUGINS.get(mode)
+    if plugin is None:
+        return
+    if r.facts is None:
+        if (
+            mode == "certbot_dns"
+            and r.tool_warning("certbot_dns_cloudflare") is not None
+        ):
+            s.warn(
+                Message(
+                    "The certbot dns-cloudflare plugin is not installed on"
+                    " the host"
+                )
+            )
+        return
+    missing = certificate.certbot_missing(r.facts, (plugin,))
+    if not missing:
+        return
+    try:
+        argvs, _packages = certificate.certbot_install(r.facts, (plugin,))
+    except DeployLocalError:
+        s.block(
+            Message(
+                "{tool} is missing and no known package manager can install"
+                " it: install it on the host, then re-run probes",
+                {
+                    "tool": " ".join(
+                        p if p == "certbot" else "certbot-" + p
+                        for p in missing
+                    )
+                },
+            )
+        )
+        return
+    if not argvs:
+        return
+    if "certbot" in missing:
+        s.note(
+            Message(
+                "certbot and its {plugin} plugin will be installed by the"
+                " plan",
+                {"plugin": plugin},
+            )
+        )
+    else:
+        s.note(
+            Message(
+                "The certbot {plugin} plugin will be installed by the plan",
+                {"plugin": plugin},
+            )
         )
 
 
@@ -3444,14 +3648,7 @@ def _rule_ssl_dns(r: _Rules) -> None:
     if mode in nginx_vhost.CERTBOT_MODES and r.facts is not None:
         for message in certificate.certbot_warnings(r.facts, mode):
             s.warn(message)
-    if mode == "certbot_dns":
-        if r.tool_warning("certbot_dns_cloudflare") is not None:
-            s.warn(
-                Message(
-                    "The certbot dns-cloudflare plugin is not installed on"
-                    " the host"
-                )
-            )
+    _rule_certbot_install(r, s, mode)
     names = [d for d in v["domains"] if is_valid_domain(d)]
     if mode == "certbot_dns" or v["dns_record"]:
         _rule_cloudflare(r, s, names)
@@ -3552,6 +3749,92 @@ def _rule_dns_record(r: _Rules, s: SectionState) -> None:
         )
 
 
+def _rule_firewall(r: _Rules, s: SectionState) -> None:
+    """Pare-feu inactif ou absent : ce que le plan installe et active
+    quand la case est cochée, sinon l'avertissement et où l'activer.
+
+    L'outil est celui forcé dans les réponses, sinon celui que
+    `detect_backend` a retenu à la sonde (le gestionnaire de paquets le
+    choisit sur un hôte qui n'en a aucun) ; « installé » se lit dans les
+    outils présents de l'item.
+    """
+    item = r.item("security.firewall")
+    if item is None:
+        return
+    if not r.v["fw"]:
+        if item.status == WARN:
+            s.warn(
+                Message(
+                    "No active firewall on the host: enable it in the"
+                    " Security tab"
+                )
+            )
+        return
+    value = item.value if isinstance(item.value, dict) else {}
+    if not value:
+        return
+    tools = list(value.get("tools") or [])
+    forced = r.v["fw_backend"]
+    backend = forced if forced in firewall.BACKENDS else value.get("backend")
+    if backend is None:
+        if not tools and r.cannot_install():
+            s.block(
+                Message(
+                    "No firewall tool on the host and none can be"
+                    " installed: install ufw, firewalld or nftables"
+                )
+            )
+        return
+    if backend not in tools:
+        s.note(
+            Message(
+                "{backend} will be installed and enabled by the plan",
+                {"backend": backend},
+            )
+        )
+    elif item.status == WARN:
+        s.note(
+            Message(
+                "{backend} will be enabled by the plan", {"backend": backend}
+            )
+        )
+
+
+def _rule_fail2ban(r: _Rules, s: SectionState) -> None:
+    """fail2ban arrêté ou absent : même logique que `_rule_firewall`."""
+    item = r.item("security.fail2ban")
+    if item is None:
+        return
+    if not r.v["f2b"]:
+        if item.status == WARN:
+            s.warn(
+                Message(
+                    "fail2ban is not running on the host: enable it in the"
+                    " Security tab"
+                )
+            )
+        return
+    value = item.value if isinstance(item.value, dict) else {}
+    if not value:
+        return
+    if not value.get("installed"):
+        if r.cannot_install():
+            s.block(
+                Message(
+                    "{tool} is missing and no known package manager can"
+                    " install it: install it on the host, then re-run"
+                    " probes",
+                    {"tool": "fail2ban"},
+                )
+            )
+        else:
+            s.note(
+                Message("fail2ban will be installed and enabled by the plan")
+            )
+    elif value.get("running") is False:
+        s.note(Message("fail2ban will be enabled by the plan"))
+
+
 def _rule_security(r: _Rules) -> None:
     s = r.section("security")
     v = r.v
@@ -3563,9 +3846,9 @@ def _rule_security(r: _Rules) -> None:
                 firewall.check_cidr(value)
             except DeployLocalError as err:
                 s.block(Message(err.key, err.params))
+    _rule_firewall(r, s)
+    _rule_fail2ban(r, s)
     checks = (
-        ("security.firewall", not v["fw"]),
-        ("security.fail2ban", not v["f2b"]),
         ("security.sshd", True),
         ("security.selinux", v["nginx"]),
         ("security.updates", True),

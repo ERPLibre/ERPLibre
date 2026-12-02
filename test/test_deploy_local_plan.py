@@ -10,6 +10,7 @@ d'adresses de documentation).
 """
 
 import json
+import pathlib
 import unittest
 from unittest import mock
 
@@ -929,6 +930,81 @@ class TestGitSteps(unittest.TestCase):
             ["systemctl", "enable", "--now", "erplibre_erplibre_git"],
         )
 
+    def test_install_os_runs_after_the_clone_before_the_install(self):
+        cfg = git_cfg(git_branch="18.0_s390x", install_os=True)
+        plan = P.plan_deploy(cfg, make_facts())
+        order = ids(plan.steps)
+        self.assertLess(order.index("git-clone"), order.index("git-switch"))
+        self.assertLess(order.index("git-switch"), order.index("install-os"))
+        self.assertLess(order.index("install-os"), order.index("install"))
+        step = {s.id: s for s in plan.steps}["install-os"]
+        self.assertEqual(
+            ["python3", "./script/version/update_env_version.py", "--install"],
+            step.argv,
+        )
+        self.assertEqual("/home/exemple/erplibre_git", step.cwd)
+        self.assertTrue(step.interactive)
+        self.assertIsNone(step.timeout)
+        self.assertFalse(step.needs_sudo)
+        self.assertEqual(
+            "Install the system build dependencies (make install_os)",
+            step.description,
+        )
+        # Sans branche : directement après le clone.
+        order = ids(
+            P.plan_deploy(git_cfg(install_os=True), make_facts()).steps
+        )
+        self.assertEqual(
+            ["git-clone", "install-os", "install"],
+            [i for i in order if i in ("git-clone", "install-os", "install")],
+        )
+
+    def test_install_os_runs_the_make_target_command_without_make(self):
+        # make fait partie des outils que l'étape pose : la commande est
+        # celle de la cible install_os, appelée sans make, et aucune étape
+        # jusqu'à « install-os » n'en dépend sur un hôte qui n'a pas make.
+        makefile = (
+            pathlib.Path(__file__).resolve().parent.parent
+            / "conf"
+            / "make.installation.Makefile"
+        ).read_text()
+        recipe = makefile.split("\ninstall_os:\n", 1)[1].split("\n\n", 1)[0]
+        lines = [
+            line.strip()
+            for line in recipe.splitlines()
+            if line.strip() and not line.strip().startswith("#")
+        ]
+        self.assertEqual([" ".join(P.INSTALL_OS_ARGV[1:])], lines)
+        facts = make_facts(commands={"systemctl": True, "make": False})
+        steps = P.plan_deploy(git_cfg(install_os=True), facts).steps
+        order = ids(steps)
+        upto = steps[: order.index("install-os") + 1]
+        self.assertNotIn("make", [s.argv[0] for s in upto if s.argv])
+        self.assertEqual("python3", steps[order.index("install-os")].argv[0])
+        # « install » (make install_odoo_N) vient après : make est posé.
+        self.assertEqual("make", steps[order.index("install")].argv[0])
+        self.assertLess(order.index("install-os"), order.index("install"))
+
+    def test_install_os_absent_by_default_or_without_install(self):
+        for cfg in (
+            git_cfg(),
+            git_cfg(install_os=False),
+            git_cfg(install_os=True, install=False),
+        ):
+            self.assertNotIn(
+                "install-os", ids(P.plan_deploy(cfg, make_facts()).steps)
+            )
+
+    def test_install_os_survives_the_json_round_trip(self):
+        cfg = git_cfg(install_os=True)
+        data = json.loads(json.dumps(cfg.to_dict()))
+        self.assertTrue(data["install_os"])
+        again = P.DeployConfig.from_dict(data)
+        self.assertTrue(again.install_os)
+        self.assertFalse(
+            P.DeployConfig.from_dict({"workspace": WS}).install_os
+        )
+
     def test_foreground_has_hint_and_no_unit(self):
         plan = P.plan_deploy(
             git_cfg(run_mode="foreground", install=False), make_facts()
@@ -1188,13 +1264,18 @@ class TestWebSteps(unittest.TestCase):
 
     def test_web_warnings(self):
         facts = make_facts(
-            commands={"certbot": True, "systemctl": True},
+            commands={"nginx": False, "certbot": True, "systemctl": True},
             os_id="debian",
             certbot_timer=None,
+            nginx_version=None,
         )
         cfg = docker_cfg(
             nginx=True, domains=["example.test"], ssl_mode="internal_ca"
         )
+        keys = [w.key for w in P.web_warnings(cfg.normalized(facts), facts)]
+        # Le plan installe nginx : rien à signaler.
+        self.assertNotIn("nginx is not installed: {command}", keys)
+        cfg.install_nginx = False
         keys = [w.key for w in P.web_warnings(cfg.normalized(facts), facts)]
         self.assertIn("nginx is not installed: {command}", keys)
         self.assertTrue(any("Import {path}" in k for k in keys))
@@ -1750,6 +1831,223 @@ class TestWebSafety(unittest.TestCase):
             ids(plan.steps)[:3],
             ["nginx-test-before", "cf-ini-check", "ws-mkdir"],
         )
+
+
+APT_PREFIX = ["sh", "-c"]
+
+
+class TestWebInstalls(unittest.TestCase):
+    """nginx, certbot et son greffon sondés absents s'installent dans le
+    plan, avant leur premier usage ; rien ne s'installe de ce qui est là
+    ou n'a pas été sondé ; aucun gestionnaire connu : refus."""
+
+    BARE = {"nginx": False, "certbot": False, "systemctl": True}
+
+    def bare(self, os_id="debian", **kw):
+        values = dict(
+            commands=dict(self.BARE),
+            os_id=os_id,
+            nginx_version=None,
+            nginx_layout=None,
+            certbot_plugins=[],
+            certbot_timer=None,
+        )
+        values.update(kw)
+        return make_facts(**values)
+
+    def web_cfg(self, **kw):
+        values = {"nginx": True, "domains": ["example.test"]}
+        values.update(kw)
+        return docker_cfg(**values)
+
+    def test_each_package_manager_installs_nginx(self):
+        expected = {
+            "debian": ("sh", "nginx"),
+            "fedora": ("dnf", "nginx"),
+            "arch": ("pacman", "nginx"),
+            "opensuse-leap": ("zypper", "nginx"),
+        }
+        for os_id, (program, package) in expected.items():
+            with self.subTest(os_id=os_id):
+                steps = P.plan_web(self.web_cfg(), self.bare(os_id))
+                by = {s.id: s for s in steps}
+                self.assertEqual(
+                    ["nginx-install", "nginx-enable", "nginx-test-before"],
+                    ids(steps)[:3],
+                )
+                install = by["nginx-install"]
+                self.assertEqual(program, install.argv[0])
+                self.assertEqual(package, install.argv[-1])
+                self.assertTrue(install.needs_sudo)
+                self.assertEqual({"packages": "nginx"}, install.params)
+                self.assertEqual(
+                    ["systemctl", "enable", "nginx"], by["nginx-enable"].argv
+                )
+        # apt rafraîchit sa liste et n'attend aucune réponse.
+        argv = P.plan_web(self.web_cfg(), self.bare())[0].argv
+        self.assertEqual(APT_PREFIX, argv[:2])
+        self.assertIn("apt-get update -qq", argv[2])
+        self.assertIn("DEBIAN_FRONTEND=noninteractive", argv[2])
+
+    def test_certbot_and_its_plugin_before_certbot_runs(self):
+        cases = {
+            "certbot_nginx": ["certbot", "python3-certbot-nginx"],
+            "certbot_dns": ["certbot", "python3-certbot-dns-cloudflare"],
+        }
+        for mode, packages in cases.items():
+            with self.subTest(mode=mode):
+                steps = P.plan_web(
+                    self.web_cfg(ssl_mode=mode, cert_email="a@example.test"),
+                    self.bare(),
+                )
+                order = ids(steps)
+                by = {s.id: s for s in steps}
+                self.assertEqual(packages, by["certbot-install"].argv[-2:])
+                self.assertLess(
+                    order.index("certbot-install"), order.index("certbot")
+                )
+                self.assertLess(
+                    order.index("nginx-install"),
+                    order.index("nginx-test-before"),
+                )
+                # Le paquet Debian pose certbot.timer ; le plan l'active.
+                self.assertEqual(
+                    ["systemctl", "enable", "--now", "certbot.timer"],
+                    by["certbot-timer"].argv,
+                )
+
+    def test_only_the_missing_plugin(self):
+        facts = self.bare(
+            "fedora",
+            commands={"nginx": True, "certbot": True, "systemctl": True},
+            nginx_version="1.24.0",
+            certbot_plugins=["nginx"],
+        )
+        steps = P.plan_web(
+            self.web_cfg(ssl_mode="certbot_dns", cert_email="a@example.test"),
+            facts,
+        )
+        by = {s.id: s for s in steps}
+        self.assertNotIn("nginx-install", by)
+        self.assertNotIn("certbot-timer", by)
+        self.assertEqual(
+            ["dnf", "install", "-y", "certbot"]
+            + ["python3-certbot-dns-cloudflare"],
+            by["certbot-install"].argv,
+        )
+
+    def test_snap_certbot_gets_the_plugin_from_snap(self):
+        facts = self.bare(
+            commands={"nginx": True, "certbot": True, "snap": True},
+            nginx_version="1.24.0",
+            certbot_path="/snap/bin/certbot",
+            certbot_plugins=["nginx"],
+        )
+        steps = P.plan_web(
+            self.web_cfg(ssl_mode="certbot_dns", cert_email="a@example.test"),
+            facts,
+        )
+        self.assertEqual(
+            ["certbot-install", "certbot-install-2", "certbot-install-3"],
+            [s.id for s in steps if s.id.startswith("certbot-install")],
+        )
+
+    def test_apt_certbot_beside_snap_gets_the_plugin_from_apt(self):
+        facts = self.bare(
+            commands={"nginx": True, "certbot": True, "snap": True},
+            os_id="ubuntu",
+            nginx_version="1.24.0",
+            certbot_path="/usr/bin/certbot",
+            certbot_plugins=["nginx"],
+        )
+        steps = P.plan_web(
+            self.web_cfg(ssl_mode="certbot_dns", cert_email="a@example.test"),
+            facts,
+        )
+        installs = [s for s in steps if s.id.startswith("certbot-install")]
+        self.assertEqual(["certbot-install"], [s.id for s in installs])
+        self.assertNotIn("snap", installs[0].argv)
+        self.assertIn("python3-certbot-dns-cloudflare", installs[0].argv)
+
+    def test_nothing_installed_when_present_or_unprobed(self):
+        for facts in (make_facts(), make_facts(commands={}, os_id="debian")):
+            with self.subTest(commands=facts.commands):
+                steps = P.plan_web(
+                    self.web_cfg(
+                        ssl_mode="certbot_nginx", cert_email="a@example.test"
+                    ),
+                    facts,
+                )
+                self.assertFalse(
+                    [s.id for s in steps if s.id.startswith(P.WEB_INSTALLS)]
+                )
+
+    def test_install_nginx_off_keeps_the_warning(self):
+        cfg = self.web_cfg(install_nginx=False)
+        steps = P.plan_web(cfg, self.bare())
+        self.assertNotIn("nginx-install", ids(steps))
+        plan = P.plan_deploy(cfg, self.bare())
+        self.assertIn("nginx is not installed: {command}", keys_of(plan))
+
+    def test_unknown_package_manager_is_refused(self):
+        with self.assertRaises(common.MissingDependency) as err:
+            P.plan_web(self.web_cfg(), self.bare("inconnu"))
+        self.assertEqual({"packages": "nginx"}, err.exception.params)
+        facts = self.bare(
+            "inconnu",
+            commands={"nginx": True, "certbot": False},
+            nginx_version="1.24.0",
+        )
+        with self.assertRaises(common.MissingDependency):
+            P.plan_web(
+                self.web_cfg(
+                    ssl_mode="certbot_nginx", cert_email="a@example.test"
+                ),
+                facts,
+            )
+
+    def test_deploy_installs_before_the_workspace(self):
+        cfg = self.web_cfg(
+            domains=["*.example.test", "example.test"],
+            ssl_mode="certbot_dns",
+        )
+        plan = P.plan_deploy(cfg, self.bare())
+        self.assertEqual(
+            [
+                "nginx-install",
+                "nginx-enable",
+                "certbot-install",
+                "certbot-timer",
+                "nginx-test-before",
+                "cf-ini-check",
+                "ws-mkdir",
+            ],
+            ids(plan.steps)[:7],
+        )
+
+    def test_install_notes(self):
+        facts = self.bare("rhel")
+        plan = P.plan_deploy(
+            self.web_cfg(
+                ssl_mode="certbot_nginx", cert_email="a@example.test"
+            ),
+            facts,
+        )
+        self.assertIn(
+            "On RHEL, {packages} comes from EPEL: enable EPEL first if"
+            " the install fails",
+            keys_of(plan),
+        )
+        # Le nginx.conf d'Arch n'inclut pas le répertoire des vhosts.
+        plan = P.plan_deploy(self.web_cfg(), self.bare("arch"))
+        self.assertIn(
+            "nginx.conf includes neither {a} nor {b}: add the include line",
+            keys_of(plan),
+        )
+
+
+def keys_of(plan):
+    return [w.key for w in plan.warnings]
 
 
 class TestRenewSafety(unittest.TestCase):

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # © 2026 TechnoLibre (http://www.technolibre.ca)
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
-"""Assistant Textual « tout en un » du déploiement local.
+"""Assistant Textual « tout en un » du déploiement automatique.
 
 Un seul écran à onglets pose toutes les questions d'un déploiement — cible
 et mode, image Docker ou clone git, ports, workers et queue_job, nginx,
@@ -30,7 +30,7 @@ Deux chemins d'exécution :
 Une vue d'ensemble reste visible à côté des onglets (en bandeau sous
 NARROW_WIDTH colonnes) : la liste de contrôle de `probe.assess`, recalculée
 à chaque saisie sur les sondes de `ctx["report"]`, donne à chaque section
-son état (✅ complet, ✍️ à remplir, ⚠️ avertissement, ❌ bloquant) et ce qui
+son état (✅ complet, 📝 à remplir, 🔶 avertissement, ❌ bloquant) et ce qui
 reste à faire. Tant qu'un ❌ subsiste, le plan n'est pas construit. Un
 onglet « Sondes » montre le rapport brut. « Relancer les sondes » et
 « Changer de cible » ferment Textual et rendent les seules réponses
@@ -126,7 +126,7 @@ FREE_KEYS = tuning.OPTION_KEYS
 KEPT_EXCLUDED = ("admin_passwd",)
 # Réponses qui décrivent l'hôte visé : gardées seulement si la cible n'a
 # pas changé, sinon recalculées depuis les faits de la nouvelle cible.
-TARGET_BOUND_KEYS = ("q_cpu", "q_ram", "dns_ipv4", "dns_ipv6")
+TARGET_BOUND_KEYS = ("q_cpu", "q_ram", "dns_ipv4", "dns_ipv6", "install_os")
 # L'onglet de chaque section de la vue d'ensemble ; None pour le mode, qui
 # vit dans l'onglet Docker ou git selon le mode choisi.
 OVERVIEW_TABS = {
@@ -161,6 +161,14 @@ RADIO_KEYS = {
 def tr(key, **params) -> str:
     """La clé traduite puis remplie ; un champ manquant rend la clé brute."""
     return Message(key, params).render(t)
+
+
+def target_text(target) -> str:
+    """La cible telle que l'utilisateur la lit : « this machine » pour la
+    valeur « local » du moteur (ou une cible absente), sinon
+    « ssh:user@hôte » tel quel."""
+    target = target or "local"
+    return tr("this machine") if target == "local" else target
 
 
 def _probe():
@@ -673,6 +681,156 @@ def security_messages(v, ctx):
     return errors, unique
 
 
+def nginx_install_note(v, ctx) -> str:
+    """La ligne de l'onglet Web sous « Install nginx » : comment le plan
+    installe nginx, ou ce qui l'en empêche. Vide quand le vhost n'est pas
+    demandé ou que nginx n'est pas sondé absent
+    (`certificate.nginx_missing`)."""
+    facts = ctx.get("facts")
+    if not v.get("nginx") or not certificate.nginx_missing(facts):
+        return ""
+    if not v.get("install_nginx", True):
+        return tr(
+            "nginx is not installed on the host: enable Install nginx"
+            " in the Web tab"
+        )
+    manager = firewall.package_manager(facts)
+    if manager is None:
+        return tr(
+            "{tool} is missing and no known package manager can install"
+            " it: install it on the host, then re-run probes",
+            tool="nginx",
+        )
+    return tr(
+        "The plan installs nginx with {manager} before writing the vhost",
+        manager=manager,
+    )
+
+
+def install_os_start(ctx) -> bool:
+    """La case « make install_os » au départ : `probe.install_os_default`
+    sur la valeur host.build du rapport `ctx["report"]`. Cochée quand un
+    outil de compilation est sondé absent ou que rien n'est sondé,
+    décochée quand tous sont présents."""
+    report = ctx.get("report")
+    build = report.value("host.build") if report is not None else None
+    return _probe().install_os_default(build)
+
+
+def build_install_note(v, ctx) -> str:
+    """La ligne de l'onglet Git clone sous « make install_os » : les
+    outils de compilation sondés absents que le plan pose, ou qu'il
+    faudrait poser. Vide sans installation, hors du mode git, ou quand
+    aucun outil n'est sondé absent."""
+    if v.get("mode") != "git" or not v.get("install", True):
+        return ""
+    report = ctx.get("report")
+    build = report.value("host.build") if report is not None else None
+    missing = _probe().missing_build_tools(build)
+    if not missing:
+        return ""
+    tools = ", ".join(missing)
+    if v.get("install_os"):
+        return tr(
+            "{tools} will be installed by the plan (make install_os)",
+            tools=tools,
+        )
+    return tr(
+        "The install compiles, and needs {tools}: enable Install the"
+        " system build dependencies in the Git clone tab",
+        tools=tools,
+    )
+
+
+def certbot_install_note(v, ctx) -> str:
+    """La ligne de l'onglet SSL : certbot ou le greffon du mode choisi
+    que le plan installe (`certificate.certbot_install`), ou ce qui l'en
+    empêche. Vide quand rien ne manque."""
+    plugin = certificate.SSL_PLUGINS.get(v.get("ssl_mode") or "none")
+    facts = ctx.get("facts")
+    if not v.get("nginx") or plugin is None:
+        return ""
+    missing = certificate.certbot_missing(facts, (plugin,))
+    if not missing:
+        return ""
+    try:
+        argvs, _packages = certificate.certbot_install(facts, (plugin,))
+    except DeployLocalError:
+        return tr(
+            "{tool} is missing and no known package manager can install"
+            " it: install it on the host, then re-run probes",
+            tool=" ".join(
+                p if p == "certbot" else "certbot-" + p for p in missing
+            ),
+        )
+    if not argvs:
+        return ""
+    if "certbot" in missing:
+        return tr(
+            "certbot and its {plugin} plugin will be installed by the plan",
+            plugin=plugin,
+        )
+    return tr(
+        "The certbot {plugin} plugin will be installed by the plan",
+        plugin=plugin,
+    )
+
+
+def security_install_notes(v, ctx):
+    """(note du pare-feu, note de fail2ban) de l'onglet Sécurité : l'outil
+    que le plan installe et active, case cochée, ou que la case
+    installerait, case décochée. L'outil du pare-feu est celui que
+    `firewall.detect_backend` retient pour le choix du moment ; une
+    détection qui échoue ne donne aucune note (l'erreur est celle de
+    `security_messages`). Rien sans état de sécurité."""
+    security = ctx.get("security")
+    if security is None:
+        return "", ""
+    facts = ctx.get("facts")
+    fw = security.firewall
+    fw_note = ""
+    try:
+        backend, _notes = firewall.detect_backend(
+            fw, facts, v.get("fw_backend") or "auto"
+        )
+    except DeployLocalError:
+        backend = None
+    if backend is not None and not firewall.installed(fw, backend):
+        fw_note = (
+            tr(
+                "{backend} will be installed and enabled by the plan",
+                backend=backend,
+            )
+            if v.get("fw")
+            else tr(
+                "{backend} is not installed: tick the box to install and"
+                " enable it",
+                backend=backend,
+            )
+        )
+    elif backend is not None and v.get("fw") and security.active is False:
+        fw_note = tr("{backend} will be enabled by the plan", backend=backend)
+    f2b = security.fail2ban
+    f2b_note = ""
+    if not getattr(f2b, "installed", False):
+        if firewall.package_manager(facts) is None:
+            f2b_note = tr(
+                "{tool} is missing and no known package manager can install"
+                " it: install it on the host, then re-run probes",
+                tool="fail2ban",
+            )
+        elif v.get("f2b"):
+            f2b_note = tr("fail2ban will be installed and enabled by the plan")
+        else:
+            f2b_note = tr(
+                "fail2ban is not installed: tick the box to install and"
+                " enable it"
+            )
+    elif v.get("f2b") and getattr(f2b, "running", None) is False:
+        f2b_note = tr("fail2ban will be enabled by the plan")
+    return fw_note, f2b_note
+
+
 def config_from_form(v, ctx) -> dl_plan.DeployConfig:
     """La DeployConfig des réponses `v` (valeurs brutes des widgets).
 
@@ -710,6 +868,7 @@ def config_from_form(v, ctx) -> dl_plan.DeployConfig:
         cfg.run_mode = v.get("run_mode") or "systemd"
         cfg.service_name = str(v.get("service_name") or "").strip() or None
         cfg.install = bool(v.get("install", True))
+        cfg.install_os = cfg.install and bool(v.get("install_os"))
     cfg.db_name = str(v.get("db_name") or "").strip() or None
     cfg.ports = ports_from_form(v)
     cfg.tuning = tuning_from_form(v, version)
@@ -721,6 +880,7 @@ def config_from_form(v, ctx) -> dl_plan.DeployConfig:
     cfg.firewall = firewall_from_form(v, ctx)
     cfg.fail2ban = fail2ban_from_form(v)
     cfg.nginx = bool(v.get("nginx"))
+    cfg.install_nginx = bool(v.get("install_nginx", True))
     record = ctx.get("record")
     if record is not None and cfg.nginx != bool(
         getattr(record, "nginx", None)
@@ -839,6 +999,7 @@ def _computed_values(ctx):
         "run_mode": cfg.run_mode,
         "service_name": cfg.service_name or "",
         "install": cfg.install,
+        "install_os": install_os_start(ctx),
         "db_name": cfg.db_name or "",
         "http": str(cfg.ports.http),
         "longpolling": str(cfg.ports.longpolling),
@@ -855,6 +1016,7 @@ def _computed_values(ctx):
         "queue_job": True,
         "qj_channels": "",
         "nginx": cfg.nginx,
+        "install_nginx": cfg.install_nginx,
         "domains": ", ".join(dl_plan.suggest_domains(cfg.domains)),
         "dbfilter": cfg.dbfilter or "",
         "list_db": cfg.database_list(),
@@ -1167,6 +1329,7 @@ def assess_values(v, ctx):
         "git_url": text("git_url") or DEFAULT_GIT_URL,
         "git_branch": resolve_branch(v),
         "install": bool(v.get("install", True)),
+        "install_os": bool(v.get("install_os")),
         "http": v.get("http"),
         "longpolling": v.get("longpolling"),
         "xmlrpcs": v.get("xmlrpcs") if v.get("advanced_ports") else None,
@@ -1186,9 +1349,11 @@ def assess_values(v, ctx):
         "dns_ipv4": text("dns_ipv4"),
         "dns_ipv6": text("dns_ipv6").lower(),
         "fw": bool(v.get("fw")),
+        "fw_backend": v.get("fw_backend") or "auto",
         "fw_ssh_restrict": bool(v.get("fw_ssh_restrict")),
         "fw_ssh_allow": v.get("fw_ssh_allow") or "",
         "f2b": bool(v.get("f2b")),
+        "install_nginx": bool(v.get("install_nginx", True)),
         "tuning_error": tuning_error,
         "tuning_notes": tuning_notes,
     }
@@ -1210,9 +1375,10 @@ def checklist_of(v, ctx):
 
 def overview_lines(checklist, limit=3):
     """La vue d'ensemble : « <icône> <section> » par section, suivie d'au
-    plus `limit` éléments (bloquants, manquants puis avertissements) et de
-    « … » s'il en reste ; `limit` None les montre tous. Une section qui
-    ne s'applique pas : « ➖ <section> », sans détail."""
+    plus `limit` éléments (bloquants, manquants, avertissements, puis ce
+    que le plan fera de lui-même sous ✅) et de « … » s'il en reste ;
+    `limit` None les montre tous. Une section qui ne s'applique pas :
+    « ➖ <section> », sans détail."""
     probe = _probe()
     out = []
     for state in checklist.sections:
@@ -1225,6 +1391,7 @@ def overview_lines(checklist, limit=3):
             [(probe.STATE_ICONS[probe.BLOCK], m) for m in state.blocks]
             + [(probe.STATE_ICONS[probe.MISSING], m) for m in state.missing]
             + [(probe.STATE_ICONS[probe.WARN], m) for m in state.warnings]
+            + [(probe.STATE_ICONS[probe.COMPLETE], m) for m in state.infos]
         )
         shown = items if limit is None else items[:limit]
         for icon, message in shown:
@@ -1489,12 +1656,14 @@ def run_deploy_local_form(ctx: dict, run_app: bool = True):
     checks = {
         "f_build_local": "build_local",
         "f_install": "install",
+        "f_install_os": "install_os",
         "f_advanced_ports": "advanced_ports",
         "f_q_db_same": "q_db_same",
         "f_q_long": "q_long",
         "f_free_tuning": "free_tuning",
         "f_queue_job": "queue_job",
         "f_nginx": "nginx",
+        "f_install_nginx": "install_nginx",
         "f_list_db": "list_db",
         "f_cert_staging": "cert_staging",
         "f_dns_record": "dns_record",
@@ -1672,7 +1841,7 @@ def run_deploy_local_form(ctx: dict, run_app: bool = True):
                 self.app.exit(("done", self.cfg))
 
     class DeployLocalForm(App):
-        TITLE = t("Local deploy - Assistant")
+        TITLE = t("Deploy - Assistant")
         BINDINGS = [
             ("f5", "show_plan", t("Plan")),
             ("ctrl+s", "save", t("Save config JSON")),
@@ -1690,8 +1859,8 @@ def run_deploy_local_form(ctx: dict, run_app: bool = True):
         }
         #overview_scroll { height: 1fr; }
         #overview_strip { display: none; width: 1fr; height: 3; }
-        #overview_buttons { height: auto; }
-        #overview_buttons Button { margin: 0 1 0 0; min-width: 14; }
+        #overview_buttons { height: auto; layout: vertical; }
+        #overview_buttons Button { width: 1fr; margin: 0; min-width: 14; }
         #overview_full { display: none; height: 1fr; width: 1fr; }
         #main.narrow { layout: vertical; }
         #main.narrow #overview_pane {
@@ -1701,7 +1870,10 @@ def run_deploy_local_form(ctx: dict, run_app: bool = True):
         #main.narrow #overview_title { display: none; }
         #main.narrow #overview_scroll { display: none; }
         #main.narrow #overview_strip { display: block; }
-        #main.narrow #overview_buttons { width: auto; }
+        #main.narrow #overview_buttons { width: auto; layout: horizontal; }
+        #main.narrow #overview_buttons Button {
+            width: auto; margin: 0 1 0 0;
+        }
         #main.detail #tabs { display: none; }
         #main.detail #overview_pane { display: none; }
         #main.detail.narrow #overview_pane { display: block; }
@@ -1784,7 +1956,7 @@ def run_deploy_local_form(ctx: dict, run_app: bool = True):
         def compose(self) -> ComposeResult:
             yield Header()
             yield Static(
-                tr("Target: {target}", target=ctx.get("target") or "local"),
+                tr("Target: {target}", target=target_text(ctx.get("target"))),
                 id="targetline",
             )
             with Container(id="main"):
@@ -1909,6 +2081,16 @@ def run_deploy_local_form(ctx: dict, run_app: bool = True):
                         yield self._check(
                             "f_install", tr("Install ERPLibre after the clone")
                         )
+                        yield self._check(
+                            "f_install_os",
+                            tr(
+                                "Install the system build dependencies"
+                                " (make install_os)"
+                            ),
+                        )
+                        yield Static(
+                            "", id="build_install_note", classes="note"
+                        )
                         yield Static(tr("Run mode"), classes="grouptitle")
                         yield self._radios(
                             "f_runmode",
@@ -1978,6 +2160,13 @@ def run_deploy_local_form(ctx: dict, run_app: bool = True):
                 with TabPane(tr("Web"), id="tab_web"):
                     with VerticalScroll(classes="pane"):
                         yield self._check("f_nginx", tr("nginx vhost"))
+                        yield self._check(
+                            "f_install_nginx",
+                            tr("Install nginx (missing on the host)"),
+                        )
+                        yield Static(
+                            "", id="nginx_install_note", classes="note"
+                        )
                         yield self._input(
                             "f_domains",
                             tr("Domains (comma)"),
@@ -2011,6 +2200,9 @@ def run_deploy_local_form(ctx: dict, run_app: bool = True):
                                 allow_blank=False,
                                 id="f_ssl",
                             ),
+                        )
+                        yield Static(
+                            "", id="certbot_install_note", classes="note"
                         )
                         yield self._input(
                             "f_cert_email",
@@ -2094,6 +2286,7 @@ def run_deploy_local_form(ctx: dict, run_app: bool = True):
             yield Static("", id="security_off", classes="error")
             yield Static(tr("Firewall"), classes="grouptitle")
             yield self._check("f_fw", tr("Configure the firewall"))
+            yield Static("", id="fw_install_note", classes="note")
             with Vertical(id="fw_box"):
                 yield self._row(
                     tr("Firewall tool"),
@@ -2129,6 +2322,7 @@ def run_deploy_local_form(ctx: dict, run_app: bool = True):
                 )
             yield Static("fail2ban", classes="grouptitle")
             yield self._check("f_f2b", tr("Configure fail2ban"))
+            yield Static("", id="f2b_install_note", classes="note")
             with Vertical(id="f2b_box"):
                 yield self._check("f_f2b_sshd", tr("sshd jail"))
                 yield self._check("f_f2b_odoo", tr("Odoo login jail"))
@@ -2232,13 +2426,14 @@ def run_deploy_local_form(ctx: dict, run_app: bool = True):
             for row in report_rows(report):
                 table.add_row(*[Text(cell) for cell in row])
             note.update(
-                tr("Probes of {target}", target=report.target or "local")
+                tr("Probes of {target}", target=target_text(report.target))
             )
 
         def refresh_all(self) -> None:
             self._sync_mode()
             self._sync_docker()
             self._sync_branch()
+            self._sync_build()
             self._sync_ports()
             self._sync_tuning()
             self._sync_web()
@@ -2338,6 +2533,17 @@ def run_deploy_local_form(ctx: dict, run_app: bool = True):
                 "erplibre_" + slug(name)
             )
 
+        def _sync_build(self) -> None:
+            """La case « make install_os » et sa ligne : en mode git,
+            installation cochée seulement."""
+            v = self.values()
+            shown = v["mode"] == "git" and bool(v["install"])
+            self.query_one("#f_install_os").display = shown
+            note = self.query_one("#build_install_note", Static)
+            text = build_install_note(v, ctx) if shown else ""
+            note.update(text)
+            note.display = bool(text)
+
         def _sync_docker(self) -> None:
             v = self.values()
             build = bool(v["build_local"])
@@ -2405,6 +2611,11 @@ def run_deploy_local_form(ctx: dict, run_app: bool = True):
             nginx = bool(v["nginx"])
             for wid in ("f_domains",):
                 self._show_field(wid, nginx)
+            missing = nginx and certificate.nginx_missing(ctx.get("facts"))
+            self.query_one("#f_install_nginx").display = missing
+            install_note = self.query_one("#nginx_install_note", Static)
+            install_note.update(nginx_install_note(v, ctx))
+            install_note.display = missing
             domains = parse_domains(v["domains"])
             wildcard = any(is_wildcard(d) for d in domains)
             dbfilter = self.query_one("#f_dbfilter", Input)
@@ -2475,6 +2686,9 @@ def run_deploy_local_form(ctx: dict, run_app: bool = True):
                 else tr("Enable the nginx vhost in the Web tab first.")
             )
             self.query_one("#f_ssl", Select).disabled = not nginx
+            self.query_one("#certbot_install_note", Static).update(
+                certbot_install_note(v, ctx)
+            )
             certbot = nginx and mode in ("certbot_dns", "certbot_nginx")
             self._show_field("f_cert_email", certbot)
             self.query_one("#f_cert_staging").display = certbot
@@ -2535,6 +2749,9 @@ def run_deploy_local_form(ctx: dict, run_app: bool = True):
             self.query_one("#fw_ssh_note", Static).update(
                 "\n".join(ssh_note_lines(ctx))
             )
+            fw_note, f2b_note = security_install_notes(v, ctx)
+            self.query_one("#fw_install_note", Static).update(fw_note)
+            self.query_one("#f2b_install_note", Static).update(f2b_note)
             errors, warnings = security_messages(v, ctx)
             note = self.query_one("#security_note", Static)
             if errors:
@@ -2700,6 +2917,7 @@ def run_deploy_local_form(ctx: dict, run_app: bool = True):
             if wid == "f_mode":
                 self._sync_mode()
                 self._sync_docker()
+                self._sync_build()
                 self._sync_web()
             elif wid == "f_method":
                 self._sync_docker()
@@ -2732,7 +2950,9 @@ def run_deploy_local_form(ctx: dict, run_app: bool = True):
                 "f_q_long",
             ):
                 self._sync_tuning()
-            elif wid in ("f_nginx", "f_list_db"):
+            elif wid in ("f_install", "f_install_os"):
+                self._sync_build()
+            elif wid in ("f_nginx", "f_list_db", "f_install_nginx"):
                 self._sync_web()
                 self._sync_ssl()
             elif wid in ("f_dns_record",):

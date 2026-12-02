@@ -735,8 +735,12 @@ class HostFacts:
 # aller-retour suffit ainsi à décrire un hôte distant, sans rien y
 # installer : ni python, ni le dépôt. Il part sur stdin (`sh -s`), jamais
 # en argument. Chaque sonde est bornée par `timeout` quand il existe, et
-# aucune ne demande de mot de passe (sudo -n).
+# aucune ne demande de mot de passe (sudo -n). Le PATH reçoit les
+# répertoires sbin et /snap/bin : nginx vit dans /usr/sbin, absent du PATH
+# d'un utilisateur ordinaire comme de celui d'une session ssh non
+# interactive, et `command -v nginx` l'y dirait absent alors qu'il tourne.
 FACTS_SCRIPT = r"""
+PATH="$PATH:/usr/local/sbin:/usr/sbin:/sbin:/snap/bin"; export PATH
 t() { if command -v timeout >/dev/null 2>&1; then timeout 5 "$@"; else "$@"; fi; }
 t10() { if command -v timeout >/dev/null 2>&1; then timeout 10 "$@"; else "$@"; fi; }
 has() { command -v "$1" >/dev/null 2>&1; }
