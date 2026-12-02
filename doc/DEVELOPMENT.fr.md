@@ -326,16 +326,14 @@ git commit -am "[#ticket] subject: short sentence"
 
 ## Python
 
-Utilisez [black](https://github.com/psf/black)
+Un dépôt d'addons est formaté selon la norme qu'il déclare (`.pre-commit-config.yaml`,
+configuration ruff), à la version d'outil qu'il fige. Un dépôt qui n'en déclare aucune
+n'est formaté que sur ses lignes modifiées, par le profil OCA `conf/ruff.addons.toml`.
+`--explain` dit quelle règle s'applique, `--check` n'écrit rien.
 
 ```bash
-./script/maintenance/black.sh ./addons/TechnoLibre_odoo-code-generator
-```
-
-Ou si vous préférez [oca-autopep8](https://github.com/psf/black)
-
-```bash
-./script/maintenance/autopep8.sh ./addons/TechnoLibre_odoo-code-generator
+./.venv.erplibre/bin/python ./script/maintenance/format_addon.py --explain ./addons/TechnoLibre_odoo-code-generator
+./.venv.erplibre/bin/python ./script/maintenance/format_addon.py ./addons/TechnoLibre_odoo-code-generator
 ```
 
 ## HTML et css

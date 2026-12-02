@@ -2,8 +2,11 @@
 
 Le formatage et le lint sont entièrement décrits par les fichiers de
 configuration du dépôt — les lire plutôt que de supposer : `.flake8`,
-`.editorconfig`, et les sections `[tool.black]` / `[tool.isort]` de
-`pyproject.toml`. `make format` applique l'ensemble.
+`.editorconfig` et `.ruff.toml`, qui règle ruff pour l'outillage. Un dépôt
+d'addons suit la norme qu'IL déclare, à la version d'outil qu'il fige :
+`script/maintenance/format_addon.py --explain <dépôt>` la décrit, et le
+profil OCA `conf/ruff.addons.toml` sert à qui n'en déclare aucune.
+`make format` applique l'ensemble.
 
 Prettier (via npm) formate XML/JSON/YAML ; `.editorconfig` donne les
 indentations par type de fichier.

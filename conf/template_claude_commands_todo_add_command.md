@@ -142,7 +142,8 @@ Add a new command to the todo.py menu system. The user will describe what they w
 
 - Keep menu numbering sequential — update all `elif` branches if inserting
 - Group i18n keys with a `# Section name` comment
-- Match existing code style (Black, 79 char lines for Odoo modules)
+- Match existing code style: ruff format with the root `.ruff.toml`, 88 columns
+  (`make format`)
 - Do not break existing menu entries or their numbering
 - Test that `fill_help_info` and `execute_from_configuration` handle the new entry
 

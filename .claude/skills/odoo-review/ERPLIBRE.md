@@ -43,8 +43,11 @@ No target is Odoo's master: core and addons track a series branch (`18.0`,
 `18.0_dev`, `ERPLibre/18.0`); the ERPLibre root's `develop`/`master` are its
 own. By class:
 
-- `odoo`: the stable policy as written. In `odoo` and `oca` repos, ERPLibre's
-  `make format` run over upstream files is a finding.
+- `odoo`: the stable policy as written. Reformatted core Python is a finding:
+  `make format` leaves it as is (only `--check` lints it), and formats core
+  JavaScript with Odoo's own `addons/web/tooling` (eslint and prettier). In
+  `oca` repos, `make format` applies the repo's own pre-commit norm at its
+  pinned version; reformatting upstream lines beyond it is a finding.
 - `oca`: fixes and backward-compatible features land on the series branch;
   the repo's style and pre-commit config win. Version `18.0.x.y.z` (x: data
   model or views, y: feature, z: fix); a breaking change ships its migration

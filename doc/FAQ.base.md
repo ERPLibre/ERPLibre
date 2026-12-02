@@ -151,16 +151,20 @@ git config --global difftool.prompt false
 <!-- [en] -->
 ### Retroactively applying format code to existing branches
 
-Adapt this command to your situation, this is an example:
+Adapt this command to your situation, this is an example. The repository must declare
+its norm (a `.ruff.toml`, for instance): without one, `format_addon.py` only formats
+modified lines, and a commit leaves none.
 
 <!-- [fr] -->
 ### Appliquer rétroactivement le formatage du code sur des branches existantes
 
-Adaptez cette commande à votre situation, ceci est un exemple :
+Adaptez cette commande à votre situation, ceci est un exemple. Le dépôt doit déclarer
+sa norme (un `.ruff.toml`, par exemple) : sans elle, `format_addon.py` ne formate que
+les lignes modifiées, et un commit n'en laisse aucune.
 
 <!-- [common] -->
 ```bash
-git rebase --strategy-option=theirs --exec 'cd ../../ && ./script/maintenance/black.sh ./addons/ERPLibre_erplibre_theme_addons/website_snippet_all/ && cd - && git add --all && git commit --amend --no-edit' HEAD~47
+git rebase --strategy-option=theirs --exec 'cd ../../ && ./.venv.erplibre/bin/python ./script/maintenance/format_addon.py ./addons/ERPLibre_erplibre_theme_addons/website_snippet_all/ && cd - && git add --all && git commit --amend --no-edit' HEAD~47
 ```
 
 <!-- [en] -->

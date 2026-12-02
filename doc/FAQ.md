@@ -78,10 +78,12 @@ git config --global difftool.prompt false
 
 ### Retroactively applying format code to existing branches
 
-Adapt this command to your situation, this is an example:
+Adapt this command to your situation, this is an example. The repository must declare
+its norm (a `.ruff.toml`, for instance): without one, `format_addon.py` only formats
+modified lines, and a commit leaves none.
 
 ```bash
-git rebase --strategy-option=theirs --exec 'cd ../../ && ./script/maintenance/black.sh ./addons/ERPLibre_erplibre_theme_addons/website_snippet_all/ && cd - && git add --all && git commit --amend --no-edit' HEAD~47
+git rebase --strategy-option=theirs --exec 'cd ../../ && ./.venv.erplibre/bin/python ./script/maintenance/format_addon.py ./addons/ERPLibre_erplibre_theme_addons/website_snippet_all/ && cd - && git add --all && git commit --amend --no-edit' HEAD~47
 ```
 
 ### Unshallow git
