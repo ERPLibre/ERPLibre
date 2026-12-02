@@ -1829,6 +1829,8 @@ CSS = """
 --accent:#7ea0ff;--ok:#4cc27e;--warn:#e0a03a;--bad:#ff7b6b;--add:#16301f;
 --del:#3a1c1a;--chip:#262b35;--shadow:none}}
 *{box-sizing:border-box}[hidden]{display:none!important}
+:root{color-scheme:light dark}:root[data-theme="light"]{color-scheme:light}
+a{color:var(--accent)}a:visited{color:var(--accent)}
 body{margin:0;background:var(--bg);color:var(--ink);
 font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 header.top{background:var(--card);border-bottom:1px solid var(--line);
@@ -1933,7 +1935,7 @@ document.addEventListener('click', function(e){
     var card = t.closest('.page');
     card.querySelectorAll('.tabs button').forEach(function(b){
       b.setAttribute('aria-pressed', b === t ? 'true' : 'false');});
-    card.querySelectorAll('[data-size]').forEach(function(s){
+    card.querySelectorAll('.shots[data-size]').forEach(function(s){
       s.hidden = s.dataset.size !== t.dataset.size;});
     card.classList.toggle('mobile', t.dataset.size === 'mobile');
   }

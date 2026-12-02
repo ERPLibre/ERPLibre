@@ -844,6 +844,24 @@ class TestTheBackOffice(unittest.TestCase):
         self.assertIn("--no-backoffice", sortie)
 
 
+class TestTheReportReadsInBothThemes(unittest.TestCase):
+    def test_a_link_takes_the_accent_of_the_theme(self):
+        # Sans règle, un lien garde le bleu foncé du navigateur, illisible
+        # sur le fond sombre.
+        self.assertIn("a{color:var(--accent)}", report.CSS)
+        self.assertIn("color-scheme:light dark", report.CSS)
+
+    def test_the_size_tabs_hide_only_the_screenshots(self):
+        # Les boutons portent eux aussi data-size : les viser les cacherait,
+        # et l'onglet Bureau disparaîtrait au premier clic sur Mobile.
+        self.assertIn("querySelectorAll('.shots[data-size]')", report.JS)
+        carte = report.page_card(
+            {"state": "modified", "path": "/x"}, 0, "12", "19", True
+        )
+        self.assertIn("<button data-size='desktop'", carte)
+        self.assertIn("<div class='shots' data-size='mobile' hidden>", carte)
+
+
 class TestTheEndOfMigrationOffersIt(unittest.TestCase):
     def offre(self, reponse):
         from script.todo.todo_upgrade import TodoUpgrade
