@@ -1014,6 +1014,7 @@ def main(argv=None):
 
     from smoke_public_url import (
         DEFAULT_PORT,
+        free_port,
         port_is_taken,
         read_log,
         start_server,
@@ -1021,7 +1022,7 @@ def main(argv=None):
         wait_ready,
     )
 
-    port = config.port or DEFAULT_PORT
+    port = config.port or free_port(DEFAULT_PORT)
     etat = user_state(config.database, config.login)
     if etat == "unknown":
         # Ne PAS dire « pas neutralisée » : on ne le sait pas. Le dire

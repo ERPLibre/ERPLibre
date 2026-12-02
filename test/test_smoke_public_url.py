@@ -214,6 +214,46 @@ class TestTheServerIsAlwaysStopped(unittest.TestCase):
         self.assertNotEqual(smoke.DEFAULT_PORT, 8069)
 
 
+class TestAParallelMigrationGetsItsOwnPort(unittest.TestCase):
+    """Deux migrations en parallèle démarrent chacune leur Odoo."""
+
+    def test_the_usual_port_when_it_is_free(self):
+        import socket
+
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            libre = sock.getsockname()[1]
+        self.assertEqual(smoke.free_port(libre), libre)
+
+    def test_another_one_when_it_is_taken(self):
+        import socket
+
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            sock.listen()
+            pris = sock.getsockname()[1]
+            autre = smoke.free_port(pris)
+            self.assertNotEqual(autre, pris)
+            self.assertFalse(smoke.port_is_taken(autre))
+
+    def test_every_tool_asks_for_one(self):
+        dossier = os.path.join(
+            os.path.dirname(__file__), "..", "script", "odoo", "migration"
+        )
+        for nom, attendu in (
+            ("report_migration.py", 3),
+            ("smoke_internal_ui.py", 1),
+            ("smoke_public_url.py", 1),
+        ):
+            with open(os.path.join(dossier, nom), encoding="utf-8") as f:
+                source = f.read()
+            self.assertEqual(
+                source.count("free_port(") - source.count("def free_port("),
+                attendu,
+                nom,
+            )
+
+
 class TestTheSitemapIsRecomputed(unittest.TestCase):
     """Une base dupliquée hérite du sitemap en cache de la version d'avant :
     le relire testait les URL de cette version-là, jamais les nouvelles."""

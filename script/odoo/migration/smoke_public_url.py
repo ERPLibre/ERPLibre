@@ -822,6 +822,22 @@ def stop_server(server):
         handle.close()
 
 
+def free_port(prefer, host="127.0.0.1"):
+    """prefer s'il est libre, sinon un port libre que donne le système.
+
+    Deux migrations en parallèle, dans deux checkouts de travail, testent
+    chacune sa base sur son propre serveur : un port fixe ferait refuser le
+    second. Le port reste celui d'habitude tant qu'il est libre. Entre ce
+    choix et l'écoute d'Odoo, un autre processus peut encore le prendre ;
+    start_server le voit alors par port_is_taken et refuse.
+    """
+    if not port_is_taken(prefer, host):
+        return prefer
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind((host, 0))
+        return sock.getsockname()[1]
+
+
 def port_is_taken(port, host="127.0.0.1"):
     """Quelqu'un écoute-t-il déjà là ?
 
@@ -843,7 +859,8 @@ def main(argv=None):
     )
     parser.add_argument("-d", "--database", required=True)
     parser.add_argument("-c", "--config", default="./config.conf")
-    parser.add_argument("-p", "--port", type=int, default=DEFAULT_PORT)
+    # Sans -p : DEFAULT_PORT s'il est libre, sinon un autre (free_port).
+    parser.add_argument("-p", "--port", type=int, default=None)
     parser.add_argument(
         "--limit", type=int, default=None, help="test only the first N URLs"
     )
@@ -893,6 +910,8 @@ def main(argv=None):
         help="portal paths opened while signed in (comma separated, empty to skip)",
     )
     config = parser.parse_args(argv)
+    if config.port is None:
+        config.port = free_port(DEFAULT_PORT)
 
     print(f"⧖ {t('Starting Odoo on')} '{config.database}' ({t('port')} {config.port})…")
     interactive = not config.report_only and can_ask()

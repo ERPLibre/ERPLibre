@@ -764,7 +764,7 @@ class TestLEtatDuCompteTest(unittest.TestCase):
 class TestLePointDEntreeDuBackOffice(EnAnglais):
     """Les sorties de `main` qui précèdent le démarrage du serveur."""
 
-    def lancer(self, etat, mismatch=None, pris=False):
+    def lancer(self, etat, mismatch=None, pris=False, argv=()):
         sortie = io.StringIO()
         with (
             mock.patch.object(ui, "user_state", return_value=etat) as etat_mock,
@@ -787,7 +787,7 @@ class TestLePointDEntreeDuBackOffice(EnAnglais):
             ),
             contextlib.redirect_stdout(sortie),
         ):
-            code = ui.main(["-d", "demo_base", "--login", "demo_login"])
+            code = ui.main(["-d", "demo_base", "--login", "demo_login", *argv])
         self.garde, self.port, self.etat = garde, port, etat_mock
         return code, sortie.getvalue()
 
@@ -806,13 +806,22 @@ class TestLePointDEntreeDuBackOffice(EnAnglais):
         self.garde.assert_not_called()
 
     def test_une_autre_version_d_odoo_est_refusee(self):
-        code, texte = self.lancer("present", mismatch="18.0 contre 12.0")
+        # -p : sans lui, free_port interroge le port avant la garde.
+        code, texte = self.lancer(
+            "present",
+            mismatch="18.0 contre 12.0",
+            argv=["-p", str(smoke_public_url.DEFAULT_PORT)],
+        )
         self.assertEqual(code, 2)
         self.assertIn("18.0 contre 12.0", texte)
         self.port.assert_not_called()
 
-    def test_un_port_deja_pris_est_refuse(self):
-        code, texte = self.lancer("present", pris=True)
+    def test_un_port_demande_deja_pris_est_refuse(self):
+        # Sans -p, un port pris est remplacé par un libre (free_port) ;
+        # seul un port demandé explicitement est refusé.
+        code, texte = self.lancer(
+            "present", pris=True, argv=["-p", str(smoke_public_url.DEFAULT_PORT)]
+        )
         self.assertEqual(code, 2)
         self.port.assert_called_once_with(smoke_public_url.DEFAULT_PORT)
         self.assertIn(str(smoke_public_url.DEFAULT_PORT), texte)
