@@ -1,13 +1,14 @@
 
-# Automatic local deployment (deploy_local)
+# Automatic deployment (deploy_local)
 
 `script/deploy_local` deploys and configures ERPLibre workspaces on this
 machine or on an SSH host: Docker or git clone, ports, workers and
 queue_job, database filter, nginx vhost, SSL certificate and Cloudflare DNS
 record. The same engine serves three front ends:
 
-- **TODO › Execute › Deploy › Local › Automatic deployment**: a click menu,
-  one action per entry, questions with defaults;
+- **TODO › Execute › Deploy › Automatic deployment**: a click menu that
+  first asks which machine to run on, then offers one action per entry,
+  questions with defaults;
 - the **Assistant** entry of that menu: a Textual form, all questions on
   tabs, then the plan before anything runs;
 - the command line `python3 -m script.deploy_local`.
@@ -45,6 +46,17 @@ are detected.
 
 **git clone** — clones ERPLibre, runs `make install_odoo_<version>`, then
 Odoo runs either under a systemd unit per workspace or in the foreground.
+**Install the system build dependencies (make install_os)** adds a step
+between the clone and the install that runs the `make install_os` command
+(`script/version/update_env_version.py --install`) through `python3`, without
+make, which it sets up itself: the distribution's scripts of `script/install/` set up the compiler, the Python
+headers and the libraries pip builds against, which an arch without
+prebuilt wheels (s390x) cannot do without. The step runs in the terminal,
+sudo asking its password there. The box is ticked by default when the
+probes find gcc, make or the Python headers missing, or cannot tell, and
+unticked when all three are present; unticked with a tool missing, the
+overview keeps a 🔶 naming it. The terminal menu asks the same question,
+its default read from the target by a short probe.
 
 ### Two configuration methods (Docker)
 
@@ -110,6 +122,15 @@ vhost is restored and tested again. A **wildcard** domain proposes
 free and the database list on or off. With the list on, a master password
 is asked and stored as a pbkdf2-sha512 hash.
 
+A host where nginx is missing gets it from the plan, before the first
+`nginx -t`: apt (after `apt-get update`, without questions), dnf, pacman or
+zypper, then `systemctl enable nginx`. The assistant's **Web** tab shows
+**Install nginx** only when the probes find nginx missing, ticked by
+default; unticked, the plan leaves nginx out and the overview keeps a 🔶.
+Arch's packaged `nginx.conf` includes no vhost directory: the plan says to
+add the include line. With no known package manager, the overview blocks
+and the plan is refused.
+
 ## SSL certificates
 
 | Mode | How |
@@ -123,8 +144,12 @@ is asked and stored as a pbkdf2-sha512 hash.
 certbot only **obtains** certificates (`certbot certonly`, deploy hook
 `systemctl reload nginx`): the vhost template alone writes the TLS lines, so
 a later re-render never loses them. HSTS stays off for self-signed and
-internal-authority certificates. A missing certbot, plugin or renewal timer
-is reported with the install command for the distribution, offered to run.
+internal-authority certificates. A missing certbot or plugin of the chosen
+mode is installed by the plan before the first certbot step (the snap
+certbot receives the Cloudflare plugin by snap; the RHEL family takes them
+from EPEL), and a certbot the plan installs gets its renewal timer enabled.
+A missing renewal timer of a certbot already there is reported with its
+command, offered to run.
 **Renew certificates** runs `certbot renew`.
 
 The Cloudflare DNS record entry creates or updates the A (and optionally
@@ -188,8 +213,13 @@ defaults. The assistant saves it in `private/deploy_local/<workspace>.json`
 
 ## SSH host
 
-From the menu, **Choose target** switches the session to the SSH host of
-the SSH menu. With make:
+On entry, the menu asks which machine to run on: this machine or a remote
+host (SSH), typed by hand or picked among the aliases of `~/.ssh/config`
+(the default when the file declares one), plus the current SSH target when
+the session has one. The SSH master connection opens there, in the
+terminal; a refused connection asks again, Ctrl+C returns to the Deploy
+menu. **Change target** (entry 3) asks the same question without leaving the
+menu; there, Ctrl+C keeps the current target. With make:
 
 ```bash
 make ssh_deploy_local_workspaces SSH_HOST=hote.example.test
@@ -233,7 +263,7 @@ hash are erased. Run **Ports** and **Workers** again afterwards;
 
 ## Security: firewall and fail2ban
 
-**Configure › Local deploy - Firewall** and **Local deploy - fail2ban** (also
+**Configure › Deploy - Firewall** and **Deploy - fail2ban** (also
 from a workspace's detail, the assistant's **Security** tab and the `firewall`
 and `fail2ban` commands) configure the host, not one workspace. Every plan
 shows the rules and the files before anything runs; applying it again changes
@@ -243,7 +273,10 @@ nothing.
 
 The tool is detected: ufw (Debian, Ubuntu), firewalld (Fedora, RHEL), or
 nftables with a dedicated table (Arch, or failing the others); one of the three
-can be forced, and a missing package is installed. Incoming traffic is denied
+can be forced, and a missing package is installed. On a host with none of
+them, the package manager picks it: apt → ufw, dnf → firewalld, pacman and
+zypper → nftables. In the assistant's **Security** tab, a line under each
+switch names the tool the plan will install and enable. Incoming traffic is denied
 by default (ufw `default deny incoming`, a `drop` policy in our nftables
 chain, the default zone's own reject with firewalld). Only what is needed is
 opened: SSH, 80/443 when nginx serves a workspace, the Odoo ports of a
@@ -386,12 +419,12 @@ in front of it.
 
 ### Assistant on this machine or an SSH host
 
-The **Assistant** asks for its target in the terminal, before Textual opens
-(an SSH or sudo password prompt would break the screen): keep the session's
-target, this machine, or an SSH host — an alias of `~/.ssh/config` by
-default, manual entry offered. The SSH master connection opens there, and the
-chosen target becomes the session's. Reconfiguring a workspace keeps its
-host: **Change target** is then disabled.
+The **Assistant** works on the session's target, chosen on entering the
+menu or through **Change target**: the question, the SSH master connection
+and any password happen in the terminal, before Textual opens (an SSH or
+sudo password prompt would break the screen). Its own **Change target**
+button asks the same question in the terminal. Reconfiguring a workspace
+keeps its host: **Change target** is then disabled.
 
 The probes then run in the terminal, one progress line per step, and the
 form opens with their results. Each probe is bounded in time, never asks a
@@ -436,10 +469,15 @@ that follows reinstalls for the new branch.
 
 An **Overview** pane, always visible, gives each section (target, mode,
 branch, ports, workers, web, SSL/DNS, security, plan) a state and what is
-left to fill: ✅ complete, ✍️ missing data, ⚠️ warning, ❌ blocking, ➖ not
+left to fill: ✅ complete, 📝 missing data, 🔶 warning, ❌ blocking, ➖ not
 applicable. It follows every typed answer. While a ❌ remains, the plan is
 not built and **Run** stays disabled. The **Probes** tab lists every probe
 result.
+
+What the plan installs by itself shows as a ✅ line under its section:
+nginx (Web), certbot and its plugin (SSL/DNS), the firewall tool and
+fail2ban (Security). A missing tool whose box is unticked stays a 🔶 that
+says where to tick it; ticking it turns the line into a ✅ at once.
 
 Under 120 columns, the overview becomes a one-line strip above the tabs,
 which keep the full width; the `o` key shows or hides the detailed overview
@@ -471,8 +509,8 @@ by default yes when the directory no longer exists.
 
 ### Menu entries and command line
 
-**Local deploy - Inspect host (probes)** (entry 23) prints the probes of the
-session's target; **Local deploy - Check external access** (entry 24, and
+**Deploy - Inspect host (probes)** (entry 23) prints the probes of the
+session's target; **Deploy - Check external access** (entry 24, and
 entry 15 of a workspace's detail) checks from this machine that HTTPS
 answers, the Odoo ports are closed and SSH is reachable — a closed cloud
 security group shows there. After a deployment with nginx and a domain, the
