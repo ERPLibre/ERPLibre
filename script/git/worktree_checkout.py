@@ -397,6 +397,13 @@ def add_version(version, racine=".", venv=None, runner=subprocess.run):
         repo_argv(principal) + ["list", "-g", groupe, "-p"], racine
     ).split()
     _sync(principal, racine, lst_chemin, runner)
+    # Dossier d'addons locaux de la version, cité par config.conf
+    # (generate_config.sh) : l'installation le crée, le lien non. Sans lui,
+    # Odoo s'arrête au premier listage de ses addons.
+    os.makedirs(
+        os.path.join(racine, f"odoo{version}", "addons", "addons"),
+        exist_ok=True,
+    )
     nom_venv = f".venv.{cle}"
     if venv == "link":
         source = os.path.join(principal, nom_venv)

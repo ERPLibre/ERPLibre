@@ -187,6 +187,11 @@ class TestAddVersion(Base):
             ),
             os.path.join(self.principal, ".venv.odoo18.0_python3.12.16"),
         )
+        self.assertTrue(
+            os.path.isdir(
+                os.path.join(self.chemin, "odoo18.0", "addons", "addons")
+            )
+        )
         with open(os.path.join(self.chemin, wt.INSTALLED)) as fichier:
             self.assertEqual(fichier.read().split(), ["odoo18.0"])
         with open(os.path.join(self.chemin, wt.STATE_FILE)) as fichier:
