@@ -206,6 +206,19 @@ class TestAddVersion(Base):
         wt.add_version("18", racine=self.chemin, runner=runner)
         self.assertFalse(runner.avec("make"))
 
+    def test_only_the_projects_of_the_new_version_are_synced(self):
+        runner = Runner()
+        with mock.patch.object(
+            wt, "_git_out", return_value="odoo18.0/odoo\nodoo18.0/addons/a"
+        ) as liste:
+            wt.add_version("18", racine=self.chemin, runner=runner)
+        self.assertIn(
+            ["list", "-g", "odoo18.0", "-p"],
+            [c.args[0][2:] for c in liste.call_args_list],
+        )
+        (sync,) = runner.avec("sync")
+        self.assertEqual(sync[-2:], ["odoo18.0/odoo", "odoo18.0/addons/a"])
+
     def test_twice_does_not_repeat_the_group(self):
         wt.add_version("18", racine=self.chemin, runner=Runner())
         runner = Runner()
