@@ -187,6 +187,13 @@ def declared_view_shape(module_dir, template_id):
     template to « inherit_id + primary="True" » keeps mode='primary' on both
     sides while its arch shape has to change.
     """
+    # Un module déclare sa vue « contactus » ou « website.contactus » :
+    # même xmlid. Ne lire que la forme courte prend la seconde pour une vue
+    # disparue, et la page de site qui la copie pour une page à détacher.
+    lst_id = (
+        template_id,
+        f"{os.path.basename(os.path.normpath(module_dir))}.{template_id}",
+    )
     pattern = os.path.join(module_dir, "**", "*.xml")
     for file_path in sorted(glob.glob(pattern, recursive=True)):
         try:
@@ -194,7 +201,7 @@ def declared_view_shape(module_dir, template_id):
         except ET.ParseError:
             continue
         for element in root.iter():
-            if element.get("id") != template_id:
+            if element.get("id") not in lst_id:
                 continue
             if element.tag == "template":
                 inherits = bool(element.get("inherit_id"))
