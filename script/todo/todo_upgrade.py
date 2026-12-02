@@ -2,7 +2,10 @@
 # © 2021-2026 TechnoLibre (http://www.technolibre.ca)
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
 
+import contextlib
 import datetime
+import fcntl
+import functools
 import json
 import logging
 import os
@@ -46,6 +49,7 @@ _logger = logging.getLogger(__name__)
 
 PYTHON_BIN = ".venv.erplibre/bin/python3"
 UPGRADE_DATABASE_CONFIG_LOG = ".venv.erplibre/odoo_database_migration_log.json"
+UPGRADE_LOCK = ".venv.erplibre/odoo_database_migration.lock"
 # UPGRADE_MODULE_CONFIG_LOG = ".venv.erplibre/odoo_module_migration_log.json"
 VENV_NAME_MODULE_MIGRATOR = ".venv"
 LST_PATH_OCA_ODOO_MODULE_MIGRATOR = ["script", "OCA_odoo-module-migrator"]
@@ -168,6 +172,57 @@ class MigrationRewind(Exception):
     """
 
 
+class MigrationBusy(Exception):
+    """Une autre migration tient le verrou du checkout ; args[0] dit qui."""
+
+
+@contextlib.contextmanager
+def migration_lock(path=UPGRADE_LOCK):
+    """Le verrou d'un checkout pour une migration, non bloquant.
+
+    Un checkout n'a qu'une version d'Odoo active (`.odoo-version`,
+    `config.conf`), que chaque palier rebascule, et qu'un fichier de
+    progression : deux migrations s'y changeraient l'Odoo l'une sous
+    l'autre et s'écraseraient leur état. « fcntl.flock » : le noyau relâche
+    le verrou à la fermeture du fichier, y compris quand le processus meurt,
+    donc aucun verrou orphelin à nettoyer. Le descripteur n'est pas hérité
+    par les commandes lancées (PEP 446). Le fichier porte le PID et l'heure
+    du détenteur, pour le message de refus. Lève MigrationBusy si pris.
+    """
+    dossier = os.path.dirname(path)
+    if dossier:
+        os.makedirs(dossier, exist_ok=True)
+    fh = open(path, "a+")
+    try:
+        try:
+            fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            fh.seek(0)
+            raise MigrationBusy(fh.read().strip()) from None
+        fh.seek(0)
+        fh.truncate()
+        fh.write(f"{os.getpid()} {datetime.datetime.now():%Y-%m-%d %H:%M:%S}")
+        fh.flush()
+        yield
+    finally:
+        fh.close()
+
+
+def under_migration_lock(methode):
+    """Décore une méthode de TodoUpgrade : elle tourne sous migration_lock.
+
+    Passe par self.run_locked, qui refuse en le disant quand une autre
+    migration tient le checkout. functools.wraps garde le nom et le source
+    de la méthode, que lisent inspect et les tests.
+    """
+
+    @functools.wraps(methode)
+    def enveloppe(self, *args, **kwargs):
+        return self.run_locked(lambda: methode(self, *args, **kwargs))
+
+    return enveloppe
+
+
 # Le pilote suffixe le nom choisi : « _neutralize » à l'étape 1, puis
 # « _upgrade_<version> » à chaque palier. PostgreSQL tronque un
 # identifiant à 63 octets — deux paliers finiraient alors sur le MÊME
@@ -188,8 +243,6 @@ SIGNATURES_PG18_DISCUSS_CHANNEL = (
     'relation "discuss_channel" does not exist',
     "discuss_channel_member_channel_id_fkey",
 )
-
-
 
 
 def http_off_option(version):
@@ -334,6 +387,24 @@ def migration_file_problem(chemin):
     if not zipfile.is_zipfile(chemin):
         return f"{t('This backup file is not a zip archive:')} {chemin}"
     return None
+
+
+def names_written_by_migration(database_name, start_version, end_version):
+    """Les bases que la migration de database_name crée, en les écrasant.
+
+    L'étape 1 restaure database_name, ou database_name_neutralize quand on
+    neutralise ; chaque palier N supprime puis recrée <base>_upgrade_N. Le
+    choix de neutraliser vient APRÈS le nom : les deux branches sont
+    rendues, dans l'ordre où la migration les écrit.
+    """
+    lst = []
+    for base in (database_name, f"{database_name}_neutralize"):
+        lst.append(base)
+        lst += [
+            f"{base}_upgrade_{v}"
+            for v in range(start_version + 1, end_version + 1)
+        ]
+    return lst
 
 
 def database_name_from_file(chemin, defaut="test", limite=NOM_BASE_MAX):
@@ -1143,6 +1214,8 @@ class TodoUpgrade:
         self.dir_path = dir_path
         todo_file_browser.exit_program()
 
+    # Partage le fichier de progression : même verrou que la base.
+    @under_migration_lock
     def execute_module_upgrade(self):
         print("Welcome to Odoo module upgrade processus with ERPLibre 🤖")
 
@@ -1447,6 +1520,27 @@ class TodoUpgrade:
                     f"💬 {t('Check the migrated code, press to continue')} (17) : "
                 )
 
+    def run_locked(self, fonction):
+        """Exécute fonction sous migration_lock ; Faux si le verrou est pris.
+
+        Les exceptions de fonction, MigrationRewind comprise, remontent
+        après la libération du verrou.
+        """
+        try:
+            with migration_lock():
+                fonction()
+        except MigrationBusy as exc:
+            print(
+                f"⛔ {t('Another migration is already running in this checkout')}"
+                f" ({t('process and start')} : {exc.args[0] or '?'})."
+            )
+            print(
+                f"   {t('One checkout runs one migration at a time: use another checkout to migrate in parallel.')}"
+            )
+            return False
+        return True
+
+    @under_migration_lock
     def execute_odoo_upgrade(self):
         # TODO update dev environment for git project
         # TODO Redeploy new production after upgrade
@@ -1758,25 +1852,10 @@ class TodoUpgrade:
 
         database_name = self.dct_progression.get("config_database_name")
         if not database_name:
-            for _essai in range(3):
-                database_name = (
-                    self.ask(
-                        f"💬 {t('Which database name do you want to work with?')}"
-                        f" {t('Default')} ({default_database_name}) : "
-                    ).strip()
-                    or default_database_name
-                )
-                lst_pris = self.names_on_system_server(database_name)
-                if not lst_pris:
-                    break
-                print(
-                    f"⚠️ {t('The system server already holds')}"
-                    f" {', '.join(lst_pris)} :"
-                    f" {t('both servers share the filestore by database name,')}"
-                    f" {t('and restoring here would delete its files.')}"
-                    f" {t('Choose another name.')}"
-                )
-            else:
+            database_name = self.ask_database_name(
+                default_database_name, start_version, end_version
+            )
+            if not database_name:
                 return
             self.dct_progression["config_database_name"] = database_name
             self.write_config()
@@ -4507,6 +4586,93 @@ print({fin!r})
             f" ({os.environ['PGHOST']}, {t('port')} {os.environ['PGPORT']})"
         )
         return True
+
+    def ask_database_name(self, default, start_version, end_version):
+        """Le nom de la base de travail, ou None après trois refus.
+
+        Deux contrôles. Sur le serveur du système, quand la migration
+        tourne sur son cluster, un nom déjà pris est refusé : le filestore
+        est commun par nom de base. Sur le serveur de la migration, les
+        bases qu'elle écraserait (names_written_by_migration) sont listées,
+        puis Entrée les écrase — le défaut, que prend l'auto-exécution — ou
+        un autre nom est proposé et contrôlé à son tour.
+        """
+        reponse = ""
+        refus = 0
+        while True:
+            nom = reponse or (
+                self.ask(
+                    f"💬 {t('Which database name do you want to work with?')}"
+                    f" {t('Default')} ({default}) : "
+                ).strip()
+                or default
+            )
+            reponse = ""
+            lst_pris = self.names_on_system_server(nom)
+            if lst_pris:
+                print(
+                    f"⚠️ {t('The system server already holds')}"
+                    f" {', '.join(lst_pris)} :"
+                    f" {t('both servers share the filestore by database name,')}"
+                    f" {t('and restoring here would delete its files.')}"
+                    f" {t('Choose another name.')}"
+                )
+                refus += 1
+                if refus >= 3:
+                    return None
+                continue
+            lst_ecrase = self.existing_databases(
+                names_written_by_migration(nom, start_version, end_version)
+            )
+            if not lst_ecrase:
+                return nom
+            print(
+                f"⚠️ {t('These databases already exist and the migration will drop and recreate them')} :"
+            )
+            for base in lst_ecrase:
+                print(f"   - {base}")
+            reponse = self.ask(
+                f"💬 {t('Enter = overwrite them, or type another database name')} : "
+            ).strip()
+            if not reponse:
+                return nom
+
+    @staticmethod
+    def existing_databases(lst_nom):
+        """Ceux de lst_nom qui existent sur le serveur de la migration.
+
+        Le serveur est celui de l'environnement (PGHOST, PGPORT), donc le
+        cluster de migration quand il est branché. Rend [] quand le serveur
+        ne répond pas : l'avertissement manque alors, la migration non.
+        Garde l'ordre de lst_nom.
+        """
+        lst_nom = [
+            nom for nom in lst_nom if re.fullmatch(r"[A-Za-z0-9_-]+", nom)
+        ]
+        if not lst_nom:
+            return []
+        liste = ",".join(f"'{nom}'" for nom in lst_nom)
+        try:
+            done = subprocess.run(
+                [
+                    "psql",
+                    "-X",
+                    "-w",
+                    "-d",
+                    "postgres",
+                    "-tAc",
+                    f"SELECT datname FROM pg_database WHERE datname IN ({liste})",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+        except (OSError, subprocess.SubprocessError):
+            return []
+        if done.returncode:
+            return []
+        lst_existe = set(done.stdout.split())
+        return [nom for nom in lst_nom if nom in lst_existe]
 
     def names_on_system_server(self, database_name):
         """Les bases du serveur du système nommées database_name ou

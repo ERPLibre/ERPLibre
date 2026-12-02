@@ -309,9 +309,14 @@ class TestTheMigrationUsesThatName(unittest.TestCase):
 
         source = inspect.getsource(TodoUpgrade.execute_odoo_upgrade)
         pose = source.index("database_name_from_file(")
-        invite = source.index("Which database name do you want to work with?")
+        # L'invite vit dans ask_database_name, qui reçoit le défaut.
+        invite = source.index("self.ask_database_name(")
         # Il faut le calculer AVANT de le proposer.
         self.assertLess(pose, invite)
+        self.assertIn(
+            "Which database name do you want to work with?",
+            inspect.getsource(TodoUpgrade.ask_database_name),
+        )
 
     def test_a_remote_download_keeps_the_name_the_server_gave(self):
         # Le serveur sait mieux que le nom du fichier téléchargé.
