@@ -197,7 +197,7 @@ class TestTraductionsDuDeploiementLocal(unittest.TestCase):
         # Une table dont la valeur est un couple (id d'étape, clé).
         self.assertIn("Write the host fail2ban jails", self.cles)
         # Les entrées de l'assistant et les libellés des sondes.
-        self.assertIn("Local deploy - Inspect host (probes)", self.cles)
+        self.assertIn("Deploy - Inspect host (probes)", self.cles)
         self.assertIn("Probing {target}…", self.cles)
         self.assertTrue(set(CATEGORY_LABELS.values()) <= set(self.cles))
         self.assertTrue(set(SECTION_LABELS.values()) <= set(self.cles))
@@ -231,14 +231,23 @@ class TestTraductionsDuDeploiementLocal(unittest.TestCase):
         """L'icône précède le libellé dans les deux langues, comme les
         entrées du menu SSH voisin."""
         for cle in self.cles:
-            if not cle.startswith("Local deploy - ") or cle == (
-                "Local deploy - Assistant"
+            if not cle.startswith("Deploy - ") or cle == (
+                "Deploy - Assistant"
             ):
                 continue
             entree = TRANSLATIONS[cle]
             icone = entree["fr"].split(" ", 1)[0]
             self.assertFalse(icone[:1].isalnum(), cle)
             self.assertEqual(icone + " " + cle, entree["en"], cle)
+
+    def test_les_entrees_du_menu_ne_disent_pas_local(self):
+        """Le menu sert cette machine comme un hôte distant : ni ses
+        entrées ni le titre de l'assistant ne le qualifient de local."""
+        entrees = [c for c in self.cles if c.startswith("Deploy - ")]
+        self.assertGreater(len(entrees), 30)
+        for cle in entrees:
+            for langue, texte in TRANSLATIONS[cle].items():
+                self.assertNotIn("local", texte.lower(), (cle, langue))
 
 
 if __name__ == "__main__":

@@ -210,7 +210,13 @@ def package_manager(facts: HostFacts) -> Optional[str]:
 # Le nom d'un paquet quand une distribution le nomme autrement.
 PACKAGE_NAMES = {"python3-systemd": {"pacman": "python-systemd"}}
 # Paquets qui viennent d'EPEL sur la famille RHEL.
-EPEL_PACKAGES = ("fail2ban", "ufw")
+EPEL_PACKAGES = (
+    "fail2ban",
+    "ufw",
+    "certbot",
+    "python3-certbot-nginx",
+    "python3-certbot-dns-cloudflare",
+)
 # Ces distributions livrent epel-release dans leurs propres dépôts.
 EPEL_OS = ("rocky", "almalinux", "centos", "ol")
 

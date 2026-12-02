@@ -471,6 +471,14 @@ class TestHostHints(unittest.TestCase):
         for mode in ("selfsigned", "internal_ca", "existing", "none"):
             self.assertEqual(certificate.certbot_warnings(_facts(), mode), [])
 
+    APT = [
+        "sh",
+        "-c",
+        "apt-get update -qq && DEBIAN_FRONTEND=noninteractive"
+        ' apt-get install -y "$@"',
+        "sh",
+    ]
+
     def test_install_hint_debian(self):
         facts = _facts(
             os_id="ubuntu",
@@ -478,11 +486,11 @@ class TestHostHints(unittest.TestCase):
             commands={"certbot": True},
             certbot_plugins=["nginx"],
         )
+        # apt rafraîchit sa liste avant d'installer, sans question.
         self.assertEqual(
             certificate.install_hint(facts),
-            [["apt-get", "install", "-y", "certbot",
-              "python3-certbot-dns-cloudflare"]],
-        )  # fmt: skip
+            [self.APT + ["certbot", "python3-certbot-dns-cloudflare"]],
+        )
         self.assertIsNone(certificate.install_hint(facts, plugins=("nginx",)))
 
     def test_install_hint_without_certbot(self):
@@ -494,22 +502,52 @@ class TestHostHints(unittest.TestCase):
             "opensuse-leap": ["zypper", "--non-interactive", "install",
                               "python3-certbot", "python3-certbot-nginx",
                               "python3-certbot-dns-cloudflare"],
-            "debian": ["apt-get", "install", "-y", "certbot",
-                       "python3-certbot-nginx", "python3-certbot-dns-cloudflare"],
+            "debian": self.APT + ["certbot", "python3-certbot-nginx",
+                                  "python3-certbot-dns-cloudflare"],
         }  # fmt: skip
         for os_id, argv in expected.items():
             with self.subTest(os_id=os_id):
-                self.assertEqual(
-                    certificate.install_hint(_facts(os_id=os_id)), [argv]
-                )
-        rocky = _facts(os_id="rocky", os_like=["rhel", "centos", "fedora"])
-        self.assertEqual(certificate.install_hint(rocky)[0][0], "dnf")
-        self.assertIsNone(certificate.install_hint(_facts(os_id="inconnu")))
+                facts = _facts(os_id=os_id, commands={"certbot": False})
+                self.assertEqual(certificate.install_hint(facts), [argv])
+        # certbot vient d'EPEL sur la famille RHEL.
+        rocky = _facts(
+            os_id="rocky",
+            os_like=["rhel", "centos", "fedora"],
+            commands={"certbot": False},
+        )
+        self.assertIn("epel-release", certificate.install_hint(rocky)[0][2])
+        self.assertIsNone(
+            certificate.install_hint(
+                _facts(os_id="inconnu", commands={"certbot": False})
+            )
+        )
+        # Une commande que la sonde n'a pas lue n'est pas « absente ».
+        self.assertIsNone(certificate.install_hint(_facts(os_id="debian")))
+
+    def test_certbot_install_names_packages_and_refuses_unknown(self):
+        facts = _facts(os_id="arch", commands={"certbot": False})
+        argvs, packages = certificate.certbot_install(facts, ("nginx",))
+        self.assertEqual(["certbot", "certbot-nginx"], packages)
+        self.assertEqual(argvs[0][-2:], packages)
+        self.assertEqual(
+            ["certbot", "nginx"],
+            certificate.certbot_missing(facts, ("nginx",)),
+        )
+        present = _facts(os_id="arch", commands={"certbot": True},
+                         certbot_plugins=["nginx"])  # fmt: skip
+        self.assertEqual(
+            ([], []), certificate.certbot_install(present, ("nginx",))
+        )
+        with self.assertRaises(common.MissingDependency):
+            certificate.certbot_install(
+                _facts(os_id="inconnu", commands={"certbot": False})
+            )
 
     def test_install_hint_snap(self):
         facts = _facts(
             os_id="ubuntu",
             commands={"certbot": True, "snap": True},
+            certbot_path="/snap/bin/certbot",
             certbot_plugins=["nginx"],
         )
         self.assertEqual(
@@ -526,10 +564,56 @@ class TestHostHints(unittest.TestCase):
             ],
         )
 
+    def test_apt_certbot_beside_snap_gets_apt_plugins(self):
+        # La commande snap seule ne fait pas de certbot un snap : un
+        # certbot d'apt reçoit ses greffons d'apt, et son minuteur.
+        facts = _facts(
+            os_id="ubuntu",
+            commands={"certbot": True, "snap": True, "systemctl": True},
+            certbot_path="/usr/bin/certbot",
+            certbot_plugins=["nginx"],
+        )
+        argvs, packages = certificate.certbot_install(
+            facts, ("dns-cloudflare",)
+        )
+        self.assertEqual(
+            ["certbot", "python3-certbot-dns-cloudflare"], packages
+        )
+        self.assertFalse([a for a in argvs if a[0] == "snap"])
+        facts.certbot_plugins = []
+        self.assertEqual(
+            ["certbot", "python3-certbot-nginx"],
+            certificate.certbot_install(facts, ("nginx",))[1],
+        )
+        self.assertEqual(
+            ["systemctl", "enable", "--now", "certbot.timer"],
+            certificate.timer_hint(facts),
+        )
+
     def test_nginx_install_hint(self):
         self.assertEqual(
-            certificate.nginx_install_hint(_facts(os_id="debian")),
-            [["apt-get", "install", "-y", "nginx"]],
+            certificate.nginx_install_hint(
+                _facts(os_id="debian", commands={"nginx": False})
+            ),
+            [self.APT + ["nginx"]],
+        )
+        self.assertEqual(
+            certificate.nginx_install_hint(
+                _facts(os_id="fedora", commands={"nginx": False})
+            ),
+            [["dnf", "install", "-y", "nginx"]],
+        )
+        self.assertIsNone(
+            certificate.nginx_install_hint(
+                _facts(
+                    os_id="debian",
+                    commands={"nginx": False},
+                    nginx_version="1.24.0",
+                )
+            )
+        )
+        self.assertIsNone(
+            certificate.nginx_install_hint(_facts(os_id="debian"))
         )
         self.assertIsNone(
             certificate.nginx_install_hint(
@@ -537,7 +621,9 @@ class TestHostHints(unittest.TestCase):
             )
         )
         self.assertIsNone(
-            certificate.nginx_install_hint(_facts(os_id="inconnu"))
+            certificate.nginx_install_hint(
+                _facts(os_id="inconnu", commands={"nginx": False})
+            )
         )
 
     def test_timer_hint(self):
