@@ -13887,6 +13887,47 @@ TRANSLATIONS = {
         "fr": "défaut d'Odoo",
         "en": "Odoo default",
     },
+    # Formulaire de la page « Contactez-nous » (contactus_form_*.py)
+    "The contact page already has its form.": {
+        "fr": "La page « Contactez-nous » a déjà son formulaire.",
+        "en": "The contact page already has its form.",
+    },
+    "Contact page": {
+        "fr": "Page « Contactez-nous »",
+        "en": "Contact page",
+    },
+    "form": {
+        "fr": "formulaire",
+        "en": "form",
+    },
+    "key restored": {
+        "fr": "clé rendue",
+        "en": "key restored",
+    },
+    "Duplicate page removed": {
+        "fr": "Page en double retirée",
+        "en": "Duplicate page removed",
+    },
+    "Dry-run. Add --apply to repair": {
+        "fr": "Simulation. Ajouter --apply pour réparer",
+        "en": "Dry-run. Add --apply to repair",
+    },
+    "Contact page repaired in": {
+        "fr": "Page « Contactez-nous » réparée dans",
+        "en": "Contact page repaired in",
+    },
+    "The contact form repair needs Odoo 16 or later:": {
+        "fr": "La réparation du formulaire de contact demande Odoo 16 ou plus :",
+        "en": "The contact form repair needs Odoo 16 or later:",
+    },
+    "Dry-run. Add --apply to write the form into the page of": {
+        "fr": "Simulation. Ajouter --apply pour inscrire le formulaire dans la page de",
+        "en": "Dry-run. Add --apply to write the form into the page of",
+    },
+    "Form written into the contact page of": {
+        "fr": "Formulaire inscrit dans la page « Contactez-nous » de",
+        "en": "Form written into the contact page of",
+    },
     "Palette written to": {
         "fr": "Palette écrite dans",
         "en": "Palette written to",

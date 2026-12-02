@@ -2782,6 +2782,17 @@ class TodoUpgrade:
                 # forced: their arch is a real customization.
                 self.neutralize_cow_views(database_name_upgrade, next_version)
 
+                # La 15 retire l'extension qui met le formulaire dans la
+                # page « Contactez-nous » du site : l'inscrire dans la page
+                # tant que la base est en 14 (contactus_form_bake.py).
+                if next_version == 15:
+                    self.todo_upgrade_execute(
+                        f"{PYTHON_BIN}"
+                        " ./script/odoo/migration/contactus_form_bake.py"
+                        f" -d {database_name_upgrade} --apply",
+                        wait_at_error=False,
+                    )
+
                 # wait_at_error=False on purpose: the generic « [1] to redo the
                 # command » would replay OpenUpgrade on a database it has just
                 # half migrated, which never recovers. The failure is handled

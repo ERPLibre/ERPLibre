@@ -439,6 +439,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Fixed
 
+- The migration keeps the website contact page's lead form past Odoo 15: before OpenUpgrade 15, `contactus_form_bake.py` writes into the site's copy of `/contactus` the form that the `website_form` and `website_crm` extensions put there up to 14, with their translations, instead of leaving the « Send us an email » button. A page detached by mistake no longer makes the upgrade create a second `/contactus-1` page; `contactus_form_repair.py` repairs a database already migrated to 16+
 - `RESTART_AFTER_GAME` in `streamdeck.conf` accepts `yes` or `no` and nothing else: `Yes` left the deck service down after a game without a word. The handover says so on stderr with the command that restarts the service, Diagnosis and the doctor (`restart_after_game_invalid`) name the installer option that rewrites it, and the TODO install question has no default until an explicit answer
 - The TODO games menu describes a game without `GAME_META` by the first line of its module docstring, where `CONTRACT.md` puts it, instead of the next non-blank line
 - The ERPLibre Home installer copies a manifest `<remote>` written over several lines whole; it copied the first line only, which left the local manifest malformed and every later `repo` call failing

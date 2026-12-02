@@ -900,6 +900,7 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## Corrigé
 <!-- [en] -->
 
+- The migration keeps the website contact page's lead form past Odoo 15: before OpenUpgrade 15, `contactus_form_bake.py` writes into the site's copy of `/contactus` the form that the `website_form` and `website_crm` extensions put there up to 14, with their translations, instead of leaving the « Send us an email » button. A page detached by mistake no longer makes the upgrade create a second `/contactus-1` page; `contactus_form_repair.py` repairs a database already migrated to 16+
 - `RESTART_AFTER_GAME` in `streamdeck.conf` accepts `yes` or `no` and nothing else: `Yes` left the deck service down after a game without a word. The handover says so on stderr with the command that restarts the service, Diagnosis and the doctor (`restart_after_game_invalid`) name the installer option that rewrites it, and the TODO install question has no default until an explicit answer
 - The TODO games menu describes a game without `GAME_META` by the first line of its module docstring, where `CONTRACT.md` puts it, instead of the next non-blank line
 - The ERPLibre Home installer copies a manifest `<remote>` written over several lines whole; it copied the first line only, which left the local manifest malformed and every later `repo` call failing
@@ -1130,6 +1131,7 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 <!-- [fr] -->
 
+- La migration garde le formulaire de piste de la page « Contactez-nous » du site au-delà d'Odoo 15 : avant OpenUpgrade 15, `contactus_form_bake.py` inscrit dans la copie de site de `/contactus` le formulaire qu'y mettaient jusqu'en 14 les extensions `website_form` et `website_crm`, avec leurs traductions, au lieu de laisser le bouton « Envoyez-nous un email ». Une page détachée à tort ne fait plus créer par la montée une seconde page `/contactus-1` ; `contactus_form_repair.py` répare une base déjà migrée en 16+
 - `RESTART_AFTER_GAME` dans `streamdeck.conf` accepte `yes` ou `no` et rien d'autre : `Yes` laissait le service du deck arrêté après un jeu sans un mot. La passation le dit sur stderr avec la commande qui relance le service, le diagnostic et le docteur (`restart_after_game_invalid`) nomment l'option de l'installateur qui le réécrit, et la question d'installation de TODO n'a pas de défaut jusqu'à une réponse explicite
 - Le menu des jeux de TODO décrit un jeu sans `GAME_META` par la première ligne de la docstring de son module, où `CONTRACT.md` la place, au lieu de la ligne non vide suivante
 - L'installateur d'ERPLibre Home copie en entier un `<remote>` de manifeste écrit sur plusieurs lignes ; il n'en copiait que la première, ce qui laissait le manifeste local mal formé et faisait échouer chaque appel à `repo` ensuite

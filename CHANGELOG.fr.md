@@ -444,6 +444,7 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Corrigé
 
+- La migration garde le formulaire de piste de la page « Contactez-nous » du site au-delà d'Odoo 15 : avant OpenUpgrade 15, `contactus_form_bake.py` inscrit dans la copie de site de `/contactus` le formulaire qu'y mettaient jusqu'en 14 les extensions `website_form` et `website_crm`, avec leurs traductions, au lieu de laisser le bouton « Envoyez-nous un email ». Une page détachée à tort ne fait plus créer par la montée une seconde page `/contactus-1` ; `contactus_form_repair.py` répare une base déjà migrée en 16+
 - `RESTART_AFTER_GAME` dans `streamdeck.conf` accepte `yes` ou `no` et rien d'autre : `Yes` laissait le service du deck arrêté après un jeu sans un mot. La passation le dit sur stderr avec la commande qui relance le service, le diagnostic et le docteur (`restart_after_game_invalid`) nomment l'option de l'installateur qui le réécrit, et la question d'installation de TODO n'a pas de défaut jusqu'à une réponse explicite
 - Le menu des jeux de TODO décrit un jeu sans `GAME_META` par la première ligne de la docstring de son module, où `CONTRACT.md` la place, au lieu de la ligne non vide suivante
 - L'installateur d'ERPLibre Home copie en entier un `<remote>` de manifeste écrit sur plusieurs lignes ; il n'en copiait que la première, ce qui laissait le manifeste local mal formé et faisait échouer chaque appel à `repo` ensuite
