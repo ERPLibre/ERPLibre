@@ -628,7 +628,7 @@ class TodoUpgrade:
                 f"{item['label']:<44} {item['detail']}"
             )
         print()
-        print(f"   [c] {t('Continue where it stopped')}")
+        print(f"   [c] {t('Continue where it stopped')} *")
         print(
             f"   [0-4] {t('Replay from that step')}"
             f" ({t('erases the progression of that step and the next ones')})"
@@ -760,7 +760,11 @@ class TodoUpgrade:
             answer = self.resume_tui(ctx)
         if answer is None:
             self.print_resume(ctx)
-            answer = input(f"💬 {t('Your choice')} : ")
+            # `self.ask` et non input() : en auto-exécution, la reprise
+            # attendait une frappe indéfiniment. Le défaut est de continuer.
+            answer = self.ask(
+                f"💬 {t('Your choice')} ({t('Enter = c')}) : ", default="c"
+            )
         return self.apply_resume_answer(old_dct_progression, answer, ctx)
 
     @staticmethod
@@ -2158,6 +2162,11 @@ class TodoUpgrade:
         msg = "2 - Succeed update all addons"
         self.print_step(msg)
         self.add_comment_progression(msg)
+        # Les étapes 2 et 3 ouvrent la base d'origine. Une reprise après un
+        # arrêt en plein palier trouve le checkout sur la version de ce
+        # palier, et les outils refusent alors la base ; chaque palier
+        # rebascule ensuite sur sa propre version.
+        self.switch_odoo(odoo_actual_version)
 
         if self.needs_update_all(self.dct_progression, already_update_state_1):
             status, cmd_executed = self.todo_upgrade_execute(
