@@ -591,6 +591,7 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## Modifié
 <!-- [en] -->
 
+- The migration offers ERPLibre's default Odoo version as its default target ("default" in `conf/supported_version_erplibre.json`, 18), no longer the highest reachable one: a migration in auto mode no longer went to 19. A higher target stays a choice, and a database already at that version or above still targets the highest reachable one
 - TODO › ERPLibre Home › Status and Diagnosis say how long the deck lock has been held (`for 2 h 05 min`): a game forgotten in a terminal keeps the deck, and the service down, and now shows its age next to the command that closes it
 - TODO › ERPLibre Home › Plugins on/off asks before restarting a running deck service, Enter accepting; a refusal keeps the setting, which applies at the next start of the deck
 - The ERPLibre Home installer warns, without stopping, when the shell's `XDG_CONFIG_HOME` differs from the one `systemctl --user show-environment` gives: the unit would land where systemd --user does not look, and the service would read its default settings. Diagnosis and the doctor (`config_home_mismatch`) name both paths and the fix, `~/.config/environment.d/*.conf`
@@ -746,6 +747,7 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 <!-- [fr] -->
 
+- La migration propose par défaut la version d'Odoo par défaut d'ERPLibre (« default » dans `conf/supported_version_erplibre.json`, la 18) et non plus la plus haute atteignable : une migration en auto-exécution n'allait plus en 19. Viser plus haut reste au choix, et une base déjà à cette version ou au-delà vise toujours la plus haute atteignable
 - TODO › ERPLibre Home › État et Diagnostic disent depuis combien de temps le verrou du deck est tenu (`for 2 h 05 min`) : un jeu oublié dans un terminal garde le deck, et le service arrêté, et montre désormais son âge à côté de la commande qui le ferme
 - TODO › ERPLibre Home › Plugins on/off demande avant de redémarrer un service du deck en marche, Entrée acceptant ; un refus garde le réglage, appliqué au prochain démarrage du deck
 - L'installateur d'ERPLibre Home prévient, sans s'arrêter, quand le `XDG_CONFIG_HOME` du shell diffère de celui que donne `systemctl --user show-environment` : l'unité irait là où systemd --user ne regarde pas, et le service lirait ses réglages par défaut. Le diagnostic et le docteur (`config_home_mismatch`) nomment les deux chemins et le remède, `~/.config/environment.d/*.conf`
@@ -906,6 +908,9 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## Corrigé
 <!-- [en] -->
 
+- The Odoo 12 core is in the manifest's `odoo12.0` group, like versions 13 to 19: a checkout that syncs by version gets Odoo itself, not only its addons
+- The migration's test servers (report, public URLs, back office) take a free port when theirs (8169 to 8174) is taken instead of refusing to start: two migrations in parallel no longer block each other; `-p` still forces a port
+- The migration's resume screen takes its default answer, continue, in auto mode instead of waiting forever; a resume after a stop in the middle of a hop switches the checkout back to the database's version before steps 2 and 3, whose tools otherwise refused it
 - The migration keeps the website contact page's lead form past Odoo 15: before OpenUpgrade 15, `contactus_form_bake.py` writes into the site's copy of `/contactus` the form that the `website_form` and `website_crm` extensions put there up to 14, with their translations, instead of leaving the « Send us an email » button. A page detached by mistake no longer makes the upgrade create a second `/contactus-1` page; `contactus_form_repair.py` repairs a database already migrated to 16+
 - `RESTART_AFTER_GAME` in `streamdeck.conf` accepts `yes` or `no` and nothing else: `Yes` left the deck service down after a game without a word. The handover says so on stderr with the command that restarts the service, Diagnosis and the doctor (`restart_after_game_invalid`) name the installer option that rewrites it, and the TODO install question has no default until an explicit answer
 - The TODO games menu describes a game without `GAME_META` by the first line of its module docstring, where `CONTRACT.md` puts it, instead of the next non-blank line
@@ -1137,6 +1142,9 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 <!-- [fr] -->
 
+- Le cœur d'Odoo 12 est dans le groupe `odoo12.0` du manifeste, comme les versions 13 à 19 : un checkout qui synchronise par version reçoit Odoo lui-même et pas seulement ses addons
+- Les serveurs de test de la migration (rapport, URL publiques, back-office) prennent un port libre quand le leur (8169 à 8174) est pris, au lieu de refuser de démarrer : deux migrations en parallèle ne se bloquent plus ; `-p` force toujours un port
+- L'écran de reprise d'une migration prend sa réponse par défaut, continuer, en auto-exécution au lieu d'attendre indéfiniment ; une reprise après un arrêt en plein palier rebascule le checkout sur la version de la base avant les étapes 2 et 3, que leurs outils refusaient sinon
 - La migration garde le formulaire de piste de la page « Contactez-nous » du site au-delà d'Odoo 15 : avant OpenUpgrade 15, `contactus_form_bake.py` inscrit dans la copie de site de `/contactus` le formulaire qu'y mettaient jusqu'en 14 les extensions `website_form` et `website_crm`, avec leurs traductions, au lieu de laisser le bouton « Envoyez-nous un email ». Une page détachée à tort ne fait plus créer par la montée une seconde page `/contactus-1` ; `contactus_form_repair.py` répare une base déjà migrée en 16+
 - `RESTART_AFTER_GAME` dans `streamdeck.conf` accepte `yes` ou `no` et rien d'autre : `Yes` laissait le service du deck arrêté après un jeu sans un mot. La passation le dit sur stderr avec la commande qui relance le service, le diagnostic et le docteur (`restart_after_game_invalid`) nomment l'option de l'installateur qui le réécrit, et la question d'installation de TODO n'a pas de défaut jusqu'à une réponse explicite
 - Le menu des jeux de TODO décrit un jeu sans `GAME_META` par la première ligne de la docstring de son module, où `CONTRACT.md` la place, au lieu de la ligne non vide suivante

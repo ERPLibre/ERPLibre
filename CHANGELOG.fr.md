@@ -291,6 +291,7 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Modifié
 
+- La migration propose par défaut la version d'Odoo par défaut d'ERPLibre (« default » dans `conf/supported_version_erplibre.json`, la 18) et non plus la plus haute atteignable : une migration en auto-exécution n'allait plus en 19. Viser plus haut reste au choix, et une base déjà à cette version ou au-delà vise toujours la plus haute atteignable
 - TODO › ERPLibre Home › État et Diagnostic disent depuis combien de temps le verrou du deck est tenu (`for 2 h 05 min`) : un jeu oublié dans un terminal garde le deck, et le service arrêté, et montre désormais son âge à côté de la commande qui le ferme
 - TODO › ERPLibre Home › Plugins on/off demande avant de redémarrer un service du deck en marche, Entrée acceptant ; un refus garde le réglage, appliqué au prochain démarrage du deck
 - L'installateur d'ERPLibre Home prévient, sans s'arrêter, quand le `XDG_CONFIG_HOME` du shell diffère de celui que donne `systemctl --user show-environment` : l'unité irait là où systemd --user ne regarde pas, et le service lirait ses réglages par défaut. Le diagnostic et le docteur (`config_home_mismatch`) nomment les deux chemins et le remède, `~/.config/environment.d/*.conf`
@@ -447,6 +448,9 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Corrigé
 
+- Le cœur d'Odoo 12 est dans le groupe `odoo12.0` du manifeste, comme les versions 13 à 19 : un checkout qui synchronise par version reçoit Odoo lui-même et pas seulement ses addons
+- Les serveurs de test de la migration (rapport, URL publiques, back-office) prennent un port libre quand le leur (8169 à 8174) est pris, au lieu de refuser de démarrer : deux migrations en parallèle ne se bloquent plus ; `-p` force toujours un port
+- L'écran de reprise d'une migration prend sa réponse par défaut, continuer, en auto-exécution au lieu d'attendre indéfiniment ; une reprise après un arrêt en plein palier rebascule le checkout sur la version de la base avant les étapes 2 et 3, que leurs outils refusaient sinon
 - La migration garde le formulaire de piste de la page « Contactez-nous » du site au-delà d'Odoo 15 : avant OpenUpgrade 15, `contactus_form_bake.py` inscrit dans la copie de site de `/contactus` le formulaire qu'y mettaient jusqu'en 14 les extensions `website_form` et `website_crm`, avec leurs traductions, au lieu de laisser le bouton « Envoyez-nous un email ». Une page détachée à tort ne fait plus créer par la montée une seconde page `/contactus-1` ; `contactus_form_repair.py` répare une base déjà migrée en 16+
 - `RESTART_AFTER_GAME` dans `streamdeck.conf` accepte `yes` ou `no` et rien d'autre : `Yes` laissait le service du deck arrêté après un jeu sans un mot. La passation le dit sur stderr avec la commande qui relance le service, le diagnostic et le docteur (`restart_after_game_invalid`) nomment l'option de l'installateur qui le réécrit, et la question d'installation de TODO n'a pas de défaut jusqu'à une réponse explicite
 - Le menu des jeux de TODO décrit un jeu sans `GAME_META` par la première ligne de la docstring de son module, où `CONTRACT.md` la place, au lieu de la ligne non vide suivante
