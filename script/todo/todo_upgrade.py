@@ -961,7 +961,7 @@ class TodoUpgrade:
             ]
         return dct_kept
 
-    AUTO_DELAY = 5
+    AUTO_DELAY = 10
     MAX_ERROR_RETRY = 3
     MAX_ERROR_TURNS = 8
 
