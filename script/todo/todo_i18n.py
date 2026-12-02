@@ -13907,6 +13907,14 @@ TRANSLATIONS = {
         "fr": "Écrire cette palette, et désactiver les",
         "en": "Write this palette, and turn off the",
     },
+    "No custom theme palette in": {
+        "fr": "Aucune palette de thème personnalisée dans",
+        "en": "No custom theme palette in",
+    },
+    "Dry-run. Add --apply to write the palette of": {
+        "fr": "Simulation. Ajouter --apply pour écrire la palette de",
+        "en": "Dry-run. Add --apply to write the palette of",
+    },
     "header of": {
         "fr": "l'en-tête de",
         "en": "header of",

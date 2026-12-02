@@ -2904,7 +2904,23 @@ class TodoUpgrade:
                         f" -d {database_name_upgrade} --apply"
                     )
 
-                print(f"✅ -> {t('Database upgrade done for Odoo')}{next_version}")
+                # À chaque palier depuis la 14, après la mise à jour des
+                # modules : la 14 numérote les couleurs du thème sans que
+                # la conversion reporte la palette, et les paliers suivants
+                # changent l'endroit où elle est rangée. Lue dans la base
+                # source, réécrite à l'identique : la rejouer est sans effet.
+                if next_version >= 14:
+                    self.run_captured(
+                        f"{PYTHON_BIN}"
+                        " ./script/odoo/migration/theme_palette_repair.py"
+                        f" -s {database_name} -d {database_name_upgrade}"
+                        " --apply"
+                    )
+
+                print(
+                    f"✅ -> {t('Database upgrade done for Odoo')}"
+                    f"{next_version}"
+                )
 
                 # Une migration peut charger tous ses modules et servir
                 # quand même un 500 sur une page que personne n'ouvre. Mesuré
