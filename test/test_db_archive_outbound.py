@@ -164,6 +164,21 @@ class TestTheMigrationOffersIt(unittest.TestCase):
         bloc = source.split("self.prompt_archive_outbound(database_name)")[0]
         self.assertIn('"_neutralize" not in database_name', bloc[-400:])
 
+    def test_the_neutralize_prompt_says_how_to_refuse(self):
+        cle = "Neutralize the database? Enter = yes, n = no"
+        self.assertIn("n = non", todo_i18n.TRANSLATIONS[cle]["fr"])
+        chemin = os.path.join(
+            os.path.dirname(__file__),
+            "..",
+            "script",
+            "todo",
+            "todo_upgrade.py",
+        )
+        with open(chemin, encoding="utf-8") as fichier:
+            source = fichier.read()
+        self.assertIn(f't("{cle}")', source)
+        self.assertIn('not in ("n", "non", "no", "1")', source)
+
 
 class TestTheMessagesAreTranslated(unittest.TestCase):
     def test_every_key_exists_in_both_languages(self):

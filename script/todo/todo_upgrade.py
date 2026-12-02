@@ -1783,17 +1783,17 @@ class TodoUpgrade:
 
         do_neutralize = False
         if not self.dct_progression.get("state_1_neutralize_database"):
-            print(f"[1] {t('Ignore the database neutralization')}")
+            # « n » refuse ; « 1 » aussi, l'ancienne réponse, gardée.
             wait_continue = (
                 self.ask_gate(
                     "💬 "
-                    + t("Neutralize database, press to continue")
+                    + t("Neutralize the database? Enter = yes, n = no")
                     + f" {t('(b = go back a step, t = show the migration state)')} : "
                 )
                 .strip()
                 .lower()
             )
-            if wait_continue != "1":
+            if wait_continue not in ("n", "non", "no", "1"):
                 do_neutralize = True
                 database_name += "_neutralize"
                 self.dct_progression["config_database_name"] = database_name
