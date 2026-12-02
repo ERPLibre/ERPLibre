@@ -18115,6 +18115,10 @@ TRANSLATIONS = {
         "fr": "(b = revenir à une étape précédente)",
         "en": "(b = go back to a previous step)",
     },
+    "Enter = c": {
+        "fr": "Entrée = c",
+        "en": "Enter = c",
+    },
     # Checkouts de travail (script/git/worktree_checkout.py)
     "Odoo itself was not synced:": {
         "fr": "Odoo lui-même n'a pas été synchronisé :",
