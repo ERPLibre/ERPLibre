@@ -1897,6 +1897,13 @@ class TodoUpgrade:
             self.dct_progression["state_1_neutralize_database"] = True
             self.write_config()
 
+        # Le nom porte « _neutralize » dès qu'elle a été choisie : à la
+        # reprise, `do_neutralize` est faux même pour une base neutralisée.
+        if "_neutralize" not in database_name and not self.dct_progression.get(
+            "state_1_archive_outbound"
+        ):
+            self.prompt_archive_outbound(database_name)
+
         if not self.dct_progression.get("state_1_theme_uninstalled"):
             self.prompt_uninstall_theme(database_name)
             self.dct_progression["state_1_theme_uninstalled"] = True
@@ -3019,6 +3026,35 @@ class TodoUpgrade:
         status = self.ask(f"💬 {t('Test the migration, press y/Y')} : ")
         if status.lower().strip() == "y":
             self.todo.prompt_execute_selenium_and_run_db(database_name_upgrade)
+
+    def prompt_archive_outbound(self, database_name):
+        """Proposer, sans neutralisation, d'archiver ce qui sort de la copie.
+
+        Une copie non neutralisée garde les serveurs de courriel, les
+        sauvegardes planifiées et les fournisseurs de paiement de la
+        production : démarrée pour la migration, elle écrirait aux clients.
+        Archivés, ils restent en base et se réactivent d'un clic. Oui par
+        défaut : l'auto-exécution prend alors le parti sûr.
+        """
+        answer = (
+            self.ask(
+                f"💬 {t('Without neutralization, archive the mail servers, backups and')}"
+                f" {t('payment providers of the copy?')} (Y/n) : ",
+                default="y",
+            )
+            .strip()
+            .lower()
+        )
+        if answer in ("", "y"):
+            status, _cmd = self.todo_upgrade_execute(
+                "./script/database/db_archive_outbound.py"
+                f" -d {database_name} --apply",
+                single_source_odoo=True,
+            )
+            if status:
+                return
+        self.dct_progression["state_1_archive_outbound"] = True
+        self.write_config()
 
     def prompt_migration_report(self, source, target):
         """Proposer le rapport HTML du site, première et dernière version.

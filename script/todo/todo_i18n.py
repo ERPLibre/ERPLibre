@@ -14855,6 +14855,55 @@ TRANSLATIONS = {
         "fr": "Avec quel nom de base voulez-vous travailler ?",
         "en": "Which database name do you want to work with?",
     },
+    # Archivage des sorties d'une copie de base (db_archive_outbound.py)
+    "Outgoing mail servers": {
+        "fr": "Serveurs de courriel sortant",
+        "en": "Outgoing mail servers",
+    },
+    "Incoming mail servers": {
+        "fr": "Serveurs de courriel entrant",
+        "en": "Incoming mail servers",
+    },
+    "Scheduled backups": {
+        "fr": "Sauvegardes planifiées",
+        "en": "Scheduled backups",
+    },
+    "Payment providers": {
+        "fr": "Fournisseurs de paiement",
+        "en": "Payment providers",
+    },
+    "nothing active": {
+        "fr": "rien d'actif",
+        "en": "nothing active",
+    },
+    "to archive": {
+        "fr": "à archiver",
+        "en": "to archive",
+    },
+    "No mail server, backup or payment provider.": {
+        "fr": "Aucun serveur de courriel, sauvegarde ni fournisseur de paiement.",
+        "en": "No mail server, backup or payment provider.",
+    },
+    "archived item(s)": {
+        "fr": "archivé(s)",
+        "en": "archived",
+    },
+    "Archived in": {
+        "fr": "Archivé dans",
+        "en": "Archived in",
+    },
+    "Dry-run. Add --apply to archive them in": {
+        "fr": "Simulation. Ajouter --apply pour les archiver dans",
+        "en": "Dry-run. Add --apply to archive them in",
+    },
+    "Without neutralization, archive the mail servers, backups and": {
+        "fr": "Sans neutralisation, archiver les serveurs de courriel, les sauvegardes et",
+        "en": "Without neutralization, archive the mail servers, backups and",
+    },
+    "payment providers of the copy?": {
+        "fr": "les fournisseurs de paiement de la copie ?",
+        "en": "payment providers of the copy?",
+    },
     "Ignore the database neutralization": {
         "fr": "Ignorer la neutralisation de la base",
         "en": "Ignore the database neutralization",

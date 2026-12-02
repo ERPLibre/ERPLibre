@@ -56,3 +56,19 @@ eval "$(./.venv.erplibre/bin/python script/database/migration_cluster.py env)"
 ./.venv.erplibre/bin/python script/database/migration_cluster.py dump-version image_db/<backup>.zip
 ./.venv.erplibre/bin/python script/database/migration_cluster.py stop
 ```
+
+<!-- [en] -->
+## Archive what a database copy sends out
+
+A restored production copy keeps its outgoing and incoming mail servers, its scheduled backups and its payment providers: started, it writes to customers, polls the production mailbox and takes real payments. `db_archive_outbound.py` archives them through `odoo shell`, from Odoo 8 to 19, without installing a module: mail servers become inactive, OCA `auto_backup`'s scheduled actions are archived (`db.backup` has no `active` field), payment providers are disabled or put in test mode and unpublished. Nothing is deleted, so each one comes back with a click. Without `--apply` it only reports. The migration offers it when the neutralization is skipped.
+
+<!-- [fr] -->
+## Archiver ce qu'une copie de base envoie au-dehors
+
+Une copie de production restaurée garde ses serveurs de courriel sortant et entrant, ses sauvegardes planifiées et ses fournisseurs de paiement : démarrée, elle écrit aux clients, relève la boîte de production et encaisse pour de vrai. `db_archive_outbound.py` les archive par `odoo shell`, d'Odoo 8 à 19, sans installer de module : les serveurs de courriel deviennent inactifs, les actions planifiées d'OCA `auto_backup` sont archivées (`db.backup` n'a pas de champ `active`), les fournisseurs de paiement sont désactivés ou mis en mode test et dépubliés. Rien n'est supprimé : chacun revient d'un clic. Sans `--apply`, il ne fait que rapporter. La migration le propose quand la neutralisation est ignorée.
+
+<!-- [common] -->
+```bash
+./script/database/db_archive_outbound.py -d <database>
+./script/database/db_archive_outbound.py -d <database> --apply
+```

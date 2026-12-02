@@ -28,3 +28,12 @@ eval "$(./.venv.erplibre/bin/python script/database/migration_cluster.py env)"
 ./.venv.erplibre/bin/python script/database/migration_cluster.py dump-version image_db/<backup>.zip
 ./.venv.erplibre/bin/python script/database/migration_cluster.py stop
 ```
+
+## Archiver ce qu'une copie de base envoie au-dehors
+
+Une copie de production restaurée garde ses serveurs de courriel sortant et entrant, ses sauvegardes planifiées et ses fournisseurs de paiement : démarrée, elle écrit aux clients, relève la boîte de production et encaisse pour de vrai. `db_archive_outbound.py` les archive par `odoo shell`, d'Odoo 8 à 19, sans installer de module : les serveurs de courriel deviennent inactifs, les actions planifiées d'OCA `auto_backup` sont archivées (`db.backup` n'a pas de champ `active`), les fournisseurs de paiement sont désactivés ou mis en mode test et dépubliés. Rien n'est supprimé : chacun revient d'un clic. Sans `--apply`, il ne fait que rapporter. La migration le propose quand la neutralisation est ignorée.
+
+```bash
+./script/database/db_archive_outbound.py -d <database>
+./script/database/db_archive_outbound.py -d <database> --apply
+```
