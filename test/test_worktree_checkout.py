@@ -60,8 +60,26 @@ class Base(unittest.TestCase):
             ),
             "w",
         ) as fichier:
-            fichier.write("<manifest/>")
+            fichier.write(
+                "<manifest>"
+                '<project name="m.git" path="script/OCA_migrator"'
+                ' groups="odoo"/>'
+                '<project name="odoo.git" path="odoo18.0/odoo"'
+                ' groups="odoo,odoo18.0"/>'
+                '<project name="a.git" path="odoo18.0/addons/a"'
+                ' groups="addons,odoo18.0"/>'
+                "</manifest>"
+            )
         os.makedirs(os.path.join(self.principal, ".venv.erplibre"))
+        os.makedirs(os.path.join(self.principal, "conf"))
+        with open(os.path.join(self.principal, wt.VERSIONS_FILE), "w") as f:
+            json.dump(
+                {
+                    "odoo18.0_python3.12.16": {"odoo_version": "18.0"},
+                    "odoo12.0_python3.7.17": {"odoo_version": "12.0"},
+                },
+                f,
+            )
         os.makedirs(os.path.join(self.principal, "private", "odoo"))
         subprocess.run(
             ["git", "init", "-q", "-b", "dev", self.principal], check=True
@@ -110,7 +128,9 @@ class TestCreate(Base):
         )
         (init,) = runner.avec("init")
         self.assertIn(f"--reference={self.principal}", init)
-        self.assertEqual(init[init.index("-g") + 1], "base")
+        self.assertEqual(
+            init[init.index("-g") + 1], "base,path:script/OCA_migrator"
+        )
         self.assertEqual(init[init.index("-b") + 1], "dev")
         self.assertTrue(runner.avec("sync"))
 
@@ -154,13 +174,6 @@ class TestCreate(Base):
 class TestAddVersion(Base):
     def setUp(self):
         super().setUp()
-        os.makedirs(os.path.join(self.principal, "conf"))
-        with open(
-            os.path.join(self.principal, wt.VERSIONS_FILE), "w"
-        ) as fichier:
-            json.dump(
-                {"odoo18.0_python3.12.16": {"odoo_version": "18.0"}}, fichier
-            )
         os.makedirs(
             os.path.join(self.principal, ".venv.odoo18.0_python3.12.16")
         )
@@ -179,7 +192,10 @@ class TestAddVersion(Base):
         runner = Runner()
         wt.add_version("18", racine=self.chemin, runner=runner)
         (init,) = runner.avec("init")
-        self.assertEqual(init[init.index("-g") + 1], "base,odoo18.0")
+        self.assertEqual(
+            init[init.index("-g") + 1],
+            "base,path:script/OCA_migrator,odoo18.0",
+        )
         self.assertIn("-m", init)
         self.assertEqual(
             os.readlink(

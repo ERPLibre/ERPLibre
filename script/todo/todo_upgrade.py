@@ -1985,7 +1985,10 @@ class TodoUpgrade:
             )
             if wait_continue not in ("n", "non", "no", "1"):
                 do_neutralize = True
-                database_name += "_neutralize"
+                # Une reprise après une restauration manquée repose la
+                # question : le nom porte alors déjà le suffixe.
+                if not database_name.endswith("_neutralize"):
+                    database_name += "_neutralize"
                 self.dct_progression["config_database_name"] = database_name
                 self.write_config()
 

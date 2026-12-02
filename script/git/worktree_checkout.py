@@ -293,7 +293,7 @@ def create(
             manifeste,
             f"--reference={source_objets}",
             "-g",
-            "base",
+            repo_groups(["base"], principal),
             f"--repo-url={os.path.join(principal, '.repo', 'repo')}",
             "--repo-rev="
             + (
@@ -310,6 +310,43 @@ def create(
     )
     _sync(principal, dest, [], runner)
     return dest
+
+
+def shared_tool_paths(principal):
+    """Les chemins des projets du groupe « odoo » sans groupe de version.
+
+    Ce sont les outils hors des dossiers de version, comme le migrateur de
+    modules d'OCA. Le groupe « odoo » porte aussi le cœur d'Odoo de TOUTES
+    les versions : on les nomme donc un à un (`path:<chemin>`), d'après les
+    manifestes locaux du principal.
+    """
+    import glob
+    import xml.etree.ElementTree as ET
+
+    lst = []
+    motif = os.path.join(principal, ".repo", "local_manifests", "*.xml")
+    for chemin in sorted(glob.glob(motif)):
+        try:
+            racine = ET.parse(chemin).getroot()
+        except ET.ParseError:
+            continue
+        for projet in racine.iter("project"):
+            groupes = (projet.get("groups") or "").split(",")
+            if "odoo" in groupes and not any(
+                re.match(r"^odoo\d+\.0$", g) for g in groupes
+            ):
+                lst.append(projet.get("path") or projet.get("name"))
+    return sorted(set(lst))
+
+
+def repo_groups(groupes, principal):
+    """Les groupes de `repo init` d'un checkout de travail : « base », les
+    outils communs (shared_tool_paths) et les versions ajoutées."""
+    return ",".join(
+        ["base"]
+        + [f"path:{p}" for p in shared_tool_paths(principal)]
+        + [g for g in groupes if g != "base"]
+    )
 
 
 def venv_key(version, principal):
@@ -384,7 +421,7 @@ def add_version(version, racine=".", venv=None, runner=subprocess.run):
                 "-m",
                 marker.get("manifest") or DEFAULT_MANIFEST,
                 "-g",
-                ",".join(groupes),
+                repo_groups(groupes, principal),
             ],
             racine,
             runner,
