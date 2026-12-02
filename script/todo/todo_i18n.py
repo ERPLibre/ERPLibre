@@ -14904,10 +14904,6 @@ TRANSLATIONS = {
         "fr": "les fournisseurs de paiement de la copie ?",
         "en": "payment providers of the copy?",
     },
-    "Ignore the database neutralization": {
-        "fr": "Ignorer la neutralisation de la base",
-        "en": "Ignore the database neutralization",
-    },
     "Working with database": {
         "fr": "Travail sur la base",
         "en": "Working with database",
@@ -18078,9 +18074,9 @@ TRANSLATIONS = {
         "fr": "(b = revenir à une étape précédente)",
         "en": "(b = go back to a previous step)",
     },
-    "Neutralize database, press to continue": {
-        "fr": "Neutraliser la base, appuyez pour continuer",
-        "en": "Neutralize database, press to continue",
+    "Neutralize the database? Enter = yes, n = no": {
+        "fr": "Neutraliser la base ? Entrée = oui, n = non",
+        "en": "Neutralize the database? Enter = yes, n = no",
     },
     "Replay from which step? (empty to cancel)": {
         "fr": "Rejouer à partir de quelle étape ? (vide pour annuler)",
