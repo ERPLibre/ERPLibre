@@ -1,6 +1,6 @@
 services:
   ERPLibre:
-    image: technolibre/erplibre:1.8.0_odoo_18.0_d3e5b5ad
+    image: technolibre/erplibre:1.8.0_odoo_18.0_53b93066
     ports:
       - 8069:8069
       - 8071:8071
