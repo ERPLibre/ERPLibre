@@ -367,7 +367,23 @@ def openupgrade_declared(version, racine="."):
         return False
 
 
-def default_target_index(lst_version, actuelle, declared=None):
+def erplibre_default_version(
+    chemin=os.path.join("conf", "supported_version_erplibre.json"),
+):
+    """La version d'Odoo par défaut d'ERPLibre (« default »: true), en
+    entier, ou None si le fichier ne la déclare pas."""
+    try:
+        with open(chemin) as fichier:
+            donnees = json.load(fichier)
+    except (OSError, ValueError):
+        return None
+    for valeur in donnees.values():
+        if valeur.get("default"):
+            return int(float(valeur["odoo_version"]))
+    return None
+
+
+def default_target_index(lst_version, actuelle, declared=None, plafond=None):
     """Rang (base 1) de la cible proposée par défaut, ou None si vide.
 
     `lst_version` : les versions affichées, chaînes « 19.0 », dans l'ordre
@@ -385,7 +401,17 @@ def default_target_index(lst_version, actuelle, declared=None):
     nombres = [int(float(v)) for v in lst_version]
     atteinte = None
     version = int(float(actuelle))
-    while version + 1 in nombres and declared(version + 1):
+    # plafond : la version par défaut d'ERPLibre. Une base en dessous ne la
+    # dépasse pas par défaut ; viser plus haut reste un choix à l'écran.
+    while (
+        version + 1 in nombres
+        and declared(version + 1)
+        and (
+            plafond is None
+            or int(float(actuelle)) >= plafond
+            or version + 1 <= plafond
+        )
+    ):
         version += 1
         atteinte = version
     if atteinte is None:
@@ -1759,6 +1785,7 @@ class TodoUpgrade:
             default_index = default_target_index(
                 [v.get("prompt_description") for v in lst_odoo_version],
                 odoo_actual_version,
+                plafond=erplibre_default_version(),
             )
             default_version = (
                 lst_odoo_version[default_index - 1].get("prompt_description")
