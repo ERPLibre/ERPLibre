@@ -18116,6 +18116,10 @@ TRANSLATIONS = {
         "en": "(b = go back to a previous step)",
     },
     # Checkouts de travail (script/git/worktree_checkout.py)
+    "Sync failed, trying once more": {
+        "fr": "La synchronisation a échoué, nouvel essai",
+        "en": "Sync failed, trying once more",
+    },
     'A migration is running in': {
         "fr": 'Une migration tourne dans',
         "en": 'A migration is running in',

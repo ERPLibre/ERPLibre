@@ -219,6 +219,19 @@ class TestAddVersion(Base):
         (sync,) = runner.avec("sync")
         self.assertEqual(sync[-2:], ["odoo18.0/odoo", "odoo18.0/addons/a"])
 
+    def test_a_failed_sync_is_tried_once_more(self):
+        class UneFois(Runner):
+            def __call__(self, argv, cwd=None):
+                fait = super().__call__(argv, cwd)
+                if "sync" in argv and len(self.avec("sync")) == 1:
+                    return subprocess.CompletedProcess(argv, 1)
+                return fait
+
+        runner = UneFois()
+        wt.add_version("18", racine=self.chemin, runner=runner)
+        self.assertEqual(len(runner.avec("sync")), 2)
+        self.assertIn("--retry-fetches=3", runner.avec("sync")[0])
+
     def test_twice_does_not_repeat_the_group(self):
         wt.add_version("18", racine=self.chemin, runner=Runner())
         runner = Runner()

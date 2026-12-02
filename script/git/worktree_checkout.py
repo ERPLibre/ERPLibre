@@ -165,6 +165,30 @@ def _git_out(argv, cwd):
     return done.stdout.strip() if not done.returncode else ""
 
 
+def _sync(principal, racine, lst_chemin, runner):
+    """`repo sync` des projets lst_chemin (tous si vide), réessayé.
+
+    Le fetch passe par le réseau même quand les objets sont empruntés, et
+    un serveur git répond parfois 5xx un instant : repo réessaie chaque
+    fetch (--retry-fetches), puis la commande entière est rejouée une fois.
+    """
+    argv = (
+        repo_argv(principal)
+        + [
+            "sync",
+            "-c",
+            "-j8",
+            "--retry-fetches=3",
+        ]
+        + list(lst_chemin)
+    )
+    try:
+        return _run(argv, racine, runner)
+    except subprocess.CalledProcessError:
+        print(f"⟳ {t('Sync failed, trying once more')}", flush=True)
+        return _run(argv, racine, runner)
+
+
 def manifest_settings(principal):
     """(branche ou commit, nom du manifeste) du checkout principal."""
     revision = _git_out(["git", "branch", "--show-current"], principal) or (
@@ -284,7 +308,7 @@ def create(
         dest,
         runner,
     )
-    _run(repo_argv(principal) + ["sync", "-c", "-j8"], dest, runner)
+    _sync(principal, dest, [], runner)
     return dest
 
 
@@ -372,11 +396,7 @@ def add_version(version, racine=".", venv=None, runner=subprocess.run):
     lst_chemin = _git_out(
         repo_argv(principal) + ["list", "-g", groupe, "-p"], racine
     ).split()
-    _run(
-        repo_argv(principal) + ["sync", "-c", "-j8"] + lst_chemin,
-        racine,
-        runner,
-    )
+    _sync(principal, racine, lst_chemin, runner)
     nom_venv = f".venv.{cle}"
     if venv == "link":
         source = os.path.join(principal, nom_venv)
