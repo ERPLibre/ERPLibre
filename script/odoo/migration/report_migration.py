@@ -1444,13 +1444,16 @@ import json
 
 data = json.loads(%(data)r)
 site = env["website"].search([], limit=1)
-Assets = env["website.assets"].with_context(website_id=site.id)
+# web_editor.assets jusqu'à la 18, website.assets depuis la 19.
+modele = "website.assets" if "website.assets" in env else "web_editor.assets"
+Assets = env[modele].with_context(website_id=site.id)
 resultat = {"palette": False, "views": []}
 if data["plan"]:
     Assets.make_scss_customization(data["url"], data["plan"])
     resultat["palette"] = True
 Vue = env["ir.ui.view"].with_context(active_test=False, website_id=site.id)
-for vue in Vue.search([("key", "like", "website.header_%%")]):
+headers = Vue.search([("key", "like", "website.header_%%")])
+for vue in headers if data["placeholders"] else []:
     texte = str(vue.arch_db or "")
     if vue.active and any(f in texte for f in data["placeholders"]):
         vue.write({"active": False})
@@ -1458,6 +1461,35 @@ for vue in Vue.search([("key", "like", "website.header_%%")]):
 env.cr.commit()
 print("ERPLIBRE_THEME " + json.dumps(resultat))
 """
+
+
+def apply_theme(database, version, plan, settings, headers=False):
+    """Écrire <plan> dans la palette de <database>, par l'Odoo <version>.
+
+    `headers` éteint aussi, pour le site, les options d'en-tête qui
+    n'affichent qu'un contenu de démonstration. Rend {"palette": bool,
+    "views": [clés]}, ou None si le shell échoue — son erreur affichée.
+    """
+    script = THEME_SCRIPT % {
+        "data": json.dumps(
+            {
+                "plan": plan,
+                "url": PALETTE_URL,
+                "placeholders": list(PLACEHOLDERS) if headers else [],
+            }
+        )
+    }
+    done = subprocess.run(
+        shell_argv(version, database, settings),
+        input=script,
+        capture_output=True,
+        text=True,
+    )
+    for ligne in done.stdout.splitlines():
+        if ligne.startswith("ERPLIBRE_THEME "):
+            return json.loads(ligne[len("ERPLIBRE_THEME ") :])
+    print(f"❌ {(done.stderr or done.stdout).strip()[-800:]}")
+    return None
 
 
 def restore_theme(report_path, apply=False, config_path=None):
@@ -1477,27 +1509,10 @@ def restore_theme(report_path, apply=False, config_path=None):
             f" {t('header of')} '{cible['database']}'."
         )
         return 1
-    script = THEME_SCRIPT % {
-        "data": json.dumps(
-            {
-                "plan": plan,
-                "url": PALETTE_URL,
-                "placeholders": list(PLACEHOLDERS),
-            }
-        )
-    }
-    done = subprocess.run(
-        shell_argv(cible["version"], cible["database"], settings),
-        input=script,
-        capture_output=True,
-        text=True,
+    resultat = apply_theme(
+        cible["database"], cible["version"], plan, settings, headers=True
     )
-    resultat = None
-    for ligne in done.stdout.splitlines():
-        if ligne.startswith("ERPLIBRE_THEME "):
-            resultat = json.loads(ligne[len("ERPLIBRE_THEME ") :])
     if resultat is None:
-        print(f"❌ {(done.stderr or done.stdout).strip()[-800:]}")
         return 2
     if resultat["palette"]:
         print(f"✅ -> {t('Palette written to')} '{cible['database']}'.")
