@@ -18116,6 +18116,10 @@ TRANSLATIONS = {
         "en": "(b = go back to a previous step)",
     },
     # Checkouts de travail (script/git/worktree_checkout.py)
+    "Odoo itself was not synced:": {
+        "fr": "Odoo lui-même n'a pas été synchronisé :",
+        "en": "Odoo itself was not synced:",
+    },
     "Sync failed, trying once more": {
         "fr": "La synchronisation a échoué, nouvel essai",
         "en": "Sync failed, trying once more",

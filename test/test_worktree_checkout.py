@@ -187,6 +187,7 @@ class TestAddVersion(Base):
                 fichier,
             )
         self.chemin, _ = self.creer()
+        os.makedirs(os.path.join(self.chemin, "odoo18.0", "odoo"))
 
     def test_link_mode_syncs_the_group_and_links_the_venv(self):
         runner = Runner()
@@ -234,7 +235,7 @@ class TestAddVersion(Base):
         ) as liste:
             wt.add_version("18", racine=self.chemin, runner=runner)
         self.assertIn(
-            ["list", "-g", "odoo18.0", "-p"],
+            ["list", "-a", "-g", "odoo18.0", "-p"],
             [c.args[0][2:] for c in liste.call_args_list],
         )
         (sync,) = runner.avec("sync")
@@ -269,6 +270,14 @@ class TestAddVersion(Base):
             os.path.lexists(
                 os.path.join(self.chemin, ".venv.odoo18.0_python3.12.16")
             )
+        )
+
+    def test_a_version_without_its_core_is_not_marked_installed(self):
+        os.rmdir(os.path.join(self.chemin, "odoo18.0", "odoo"))
+        with self.assertRaises(wt.Refused):
+            wt.add_version("18", racine=self.chemin, runner=Runner())
+        self.assertFalse(
+            os.path.exists(os.path.join(self.chemin, wt.INSTALLED))
         )
 
     def test_an_unknown_version_is_refused(self):
