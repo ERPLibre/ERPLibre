@@ -41,8 +41,9 @@ those declared by the other workspaces.
 `docker-compose.yml`); **Docker image** lists the tags of
 `technolibre/erplibre` on Docker Hub, newest first, a tag of another
 architecture being marked. A local build from the checkout's
-`docker/Dockerfile` is also offered. Docker and podman (rootless included)
-are detected.
+`docker/Dockerfile` is also offered; on an SSH host it asks for an existing
+ERPLibre checkout on that host, which is not the workspace directory. Docker
+and podman (rootless included) are detected.
 
 **git clone** — clones ERPLibre, runs `make install_odoo_<version>`, then
 Odoo runs either under a systemd unit per workspace or in the foreground.
@@ -219,7 +220,8 @@ host (SSH), typed by hand or picked among the aliases of `~/.ssh/config`
 the session has one. The SSH master connection opens there, in the
 terminal; a refused connection asks again, Ctrl+C returns to the Deploy
 menu. **Change target** (entry 3) asks the same question without leaving the
-menu; there, Ctrl+C keeps the current target. With make:
+menu; there, Ctrl+C keeps the current target. Choosing the host asks for no
+path. With make:
 
 ```bash
 make ssh_deploy_local_workspaces SSH_HOST=hote.example.test

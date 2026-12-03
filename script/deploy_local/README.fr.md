@@ -43,8 +43,9 @@ déclarés par les autres workspaces.
 du checkout) ; **Image Docker** liste les étiquettes de
 `technolibre/erplibre` sur Docker Hub, la plus récente d'abord, une
 étiquette d'une autre architecture étant marquée. Une construction locale
-depuis le `docker/Dockerfile` du checkout est aussi proposée. Docker et
-podman (rootless compris) sont détectés.
+depuis le `docker/Dockerfile` du checkout est aussi proposée ; sur un hôte
+SSH, elle demande un checkout ERPLibre existant de cet hôte, qui n'est pas le
+répertoire du workspace. Docker et podman (rootless compris) sont détectés.
 
 **git clone** — clone ERPLibre, lance `make install_odoo_<version>`, puis
 Odoo tourne soit sous une unité systemd propre au workspace, soit au premier
@@ -224,7 +225,8 @@ une machine distante (SSH), saisie à la main ou choisie parmi les alias de
 courante quand la session en a une. La connexion SSH maîtresse s'y ouvre,
 dans le terminal ; une connexion refusée repose la question, Ctrl+C revient
 au menu Déployer. **Changer de cible** (entrée 3) pose la même question sans
-quitter le menu ; là, Ctrl+C garde la cible courante. Avec make :
+quitter le menu ; là, Ctrl+C garde la cible courante. Choisir l'hôte ne
+demande aucun chemin. Avec make :
 
 ```bash
 make ssh_deploy_local_workspaces SSH_HOST=hote.example.test

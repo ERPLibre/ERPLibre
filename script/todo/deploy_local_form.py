@@ -219,6 +219,21 @@ def default_workspace(home: str, records) -> str:
     return "~/erplibre_%d" % number
 
 
+def is_local_target(ctx) -> bool:
+    return (ctx.get("target") or "local") == "local"
+
+
+def checkout_root_of(v, ctx):
+    """Le checkout ERPLibre d'où construire l'image : celui du moteur en
+    local (`ctx["checkout_root"]`) ; sur SSH, le champ « Checkout sur
+    l'hôte », « ~ » développé par le HOME de l'hôte, None s'il est vide.
+    Un chemin relatif passe tel quel : le plan le refuse."""
+    if is_local_target(ctx):
+        return ctx.get("checkout_root") or None
+    home = getattr(ctx.get("facts"), "home", "") or ""
+    return expand_home(str(v.get("checkout_root") or ""), home) or None
+
+
 def free_ports(facts, others, own=None) -> Ports:
     """La première paire http/longpolling sans conflit, à partir de
     8069/8072 et par pas de PORT_STEP. La paire par défaut si aucune."""
@@ -861,7 +876,7 @@ def config_from_form(v, ctx) -> dl_plan.DeployConfig:
             )
             cfg.image = image or None
         cfg.config_method = v.get("config_method") or "compose"
-        cfg.checkout_root = ctx.get("checkout_root") or None
+        cfg.checkout_root = checkout_root_of(v, ctx)
     else:
         cfg.git_url = str(v.get("git_url") or "").strip() or DEFAULT_GIT_URL
         cfg.git_branch = str(v.get("git_branch") or "").strip() or None
@@ -993,6 +1008,11 @@ def _computed_values(ctx):
         or FREE,
         "image_free": "",
         "build_local": cfg.build_local,
+        "checkout_root": (
+            ""
+            if is_local_target(ctx)
+            else cfg.checkout_root or ctx.get("checkout_root") or ""
+        ),
         "config_method": cfg.config_method,
         "git_url": cfg.git_url,
         "git_branch": cfg.git_branch or "",
@@ -1622,6 +1642,7 @@ def run_deploy_local_form(ctx: dict, run_app: bool = True):
     inputs = {
         "f_workspace": "workspace",
         "f_image_free": "image_free",
+        "f_checkout_root": "checkout_root",
         "f_git_url": "git_url",
         "f_git_branch_free": "git_branch_free",
         "f_service": "service_name",
@@ -2038,6 +2059,11 @@ def run_deploy_local_form(ctx: dict, run_app: bool = True):
                         yield self._check(
                             "f_build_local",
                             tr("Build the image locally (docker/Dockerfile)"),
+                        )
+                        yield self._input(
+                            "f_checkout_root",
+                            tr("Checkout on the host"),
+                            tr("existing ERPLibre checkout, e.g. ~/erplibre"),
                         )
                         yield Static(
                             tr("Configuration method"), classes="grouptitle"
@@ -2548,6 +2574,9 @@ def run_deploy_local_form(ctx: dict, run_app: bool = True):
             v = self.values()
             build = bool(v["build_local"])
             self.query_one("#f_image", Select).disabled = build
+            self._show_field(
+                "f_checkout_root", build and not is_local_target(ctx)
+            )
             self.query_one("#f_image_free", Input).display = (
                 not build and v["image_choice"] == FREE
             )

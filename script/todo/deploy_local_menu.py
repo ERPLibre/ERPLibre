@@ -698,22 +698,27 @@ class DeployLocalMixin:
         sous-menu SSH (hôte, utilisateur, port, clé, chemin), ou un alias de
         ~/.ssh/config — le choix par défaut dès que le fichier déclare un
         hôte. L'alias passe SEUL à ssh (SSH_FROM_CONFIG) : son User, son
-        Port, son IdentityFile et son ProxyJump s'appliquent, et seul le
-        chemin du checkout sur l'hôte reste à demander. Sans hôte déclaré,
-        la question n'a qu'une réponse et n'est pas posée.
+        Port, son IdentityFile et son ProxyJump s'appliquent. Sans hôte
+        déclaré, la question n'a qu'une réponse et n'est pas posée.
+
+        Aucun chemin n'est demandé ici : SSH_PATH reste vide. Le seul
+        chemin que le déploiement lit sur l'hôte, un checkout ERPLibre d'où
+        construire l'image, se demande au choix de la construction locale
+        (`_dl_checkout_root`), et ne se confond pas avec le répertoire du
+        workspace.
 
         Rend None si l'on renonce.
         """
         entries = self._ssh_config_entries(os.path.expanduser("~/.ssh/config"))
         if not entries:
             print(f"\n{t('No SSH hosts found in ~/.ssh/config')}")
-            return self._get_ssh_params()
+            return self._get_ssh_params(ask_path=False)
         print(f"\n{t('SSH address input method')}")
         print(f"[1] {t('Manual entry')}")
         print(f"[2] {t('From ~/.ssh/config')}")
         choix = input(t("Your choice (1/2, default 2): ")).strip()
         if choix == "1":
-            return self._get_ssh_params()
+            return self._get_ssh_params(ask_path=False)
         if choix not in ("", "2"):
             print(t("Invalid selection!"))
             return None
@@ -721,16 +726,12 @@ class DeployLocalMixin:
         if not picked:
             return None
         alias, _info = picked
-        chemin = self._dl_ask(
-            t("Path of the ERPLibre checkout on the host"),
-            "~/erplibre_deploy_2",
-        )
         return {
             "SSH_HOST": alias,
             "SSH_USER": "",
             "SSH_PORT": "",
             "SSH_KEY": "",
-            "SSH_PATH": chemin,
+            "SSH_PATH": "",
             "SSH_FROM_CONFIG": "1",
         }
 
@@ -1523,9 +1524,11 @@ class DeployLocalMixin:
     def _dl_checkout_root(self, ask=False):
         """Le checkout ERPLibre de la cible, pour une construction locale.
 
-        En local, celui du moteur. Sur SSH, le « chemin distant » donné en
-        choisissant l'hôte, « ~ » développé par le HOME de l'hôte ;
-        `ask` le fait confirmer ou changer.
+        En local, celui du moteur. Sur SSH, SSH_PATH des paramètres de la
+        cible, vide tant qu'on ne l'a pas donné, « ~ » développé par le
+        HOME de l'hôte ; `ask` le demande, et la réponse reste dans les
+        paramètres pour la construction suivante. Rend None sans chemin
+        absolu : le plan refuse alors la construction locale.
         """
         m = _moteur()
         if self._dl_is_local():
@@ -1534,8 +1537,13 @@ class DeployLocalMixin:
         chemin = (params.get("SSH_PATH") or "").strip()
         if ask:
             chemin = self._dl_ask(
-                t("Path of the ERPLibre checkout on the host"), chemin
+                t("ERPLibre checkout on the host to build the image from"),
+                chemin,
             )
+            if isinstance(
+                getattr(self, "_deploy_local_ssh_params", None), dict
+            ):
+                self._deploy_local_ssh_params["SSH_PATH"] = chemin
         if chemin == "~" or chemin.startswith("~/"):
             home = (self._dl_facts().home or "").rstrip("/")
             chemin = home + chemin[1:] if home else chemin

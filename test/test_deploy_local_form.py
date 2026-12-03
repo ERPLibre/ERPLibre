@@ -468,6 +468,52 @@ class TestConfig(unittest.TestCase):
         )
 
 
+class TestCheckoutRoot(unittest.TestCase):
+    """Le checkout d'où construire l'image : celui du moteur en local ; sur
+    SSH, le champ « Checkout sur l'hôte », sans rapport avec le répertoire
+    du workspace."""
+
+    def ssh_ctx(self, checkout_root=None):
+        ctx = make_ctx()
+        ctx.update(target="ssh:hote-demo", checkout_root=checkout_root)
+        return ctx
+
+    def test_local_target_uses_the_engine_checkout(self):
+        ctx = make_ctx()
+        v = form.initial_values(ctx)
+        v.update(build_local=True, checkout_root="~/autre")
+        self.assertEqual("", form.initial_values(ctx)["checkout_root"])
+        self.assertEqual(
+            dl_plan.ENGINE_ROOT, form.config_from_form(v, ctx).checkout_root
+        )
+
+    def test_ssh_field_expands_home_and_stays_apart_from_workspace(self):
+        ctx = self.ssh_ctx()
+        v = form.initial_values(ctx)
+        self.assertEqual("", v["checkout_root"])
+        v.update(build_local=True, checkout_root="~/erplibre")
+        cfg = form.config_from_form(v, ctx)
+        self.assertEqual("/home/exemple/erplibre", cfg.checkout_root)
+        self.assertNotEqual(cfg.workspace, cfg.checkout_root)
+
+    def test_ssh_field_empty_is_none_and_the_plan_says_why(self):
+        ctx = self.ssh_ctx()
+        v = form.initial_values(ctx)
+        v["build_local"] = True
+        cfg = form.config_from_form(v, ctx)
+        self.assertIsNone(cfg.checkout_root)
+        facts = make_facts(target="ssh:hote-demo", container_runtime="docker")
+        with self.assertRaises(ValidationError) as err:
+            cfg.normalized(facts).validate(facts)
+        self.assertIn("ERPLibre checkout", err.exception.key)
+
+    def test_ssh_field_starts_from_a_known_checkout(self):
+        ctx = self.ssh_ctx("/srv/erplibre")
+        self.assertEqual(
+            "/srv/erplibre", form.initial_values(ctx)["checkout_root"]
+        )
+
+
 class TestSecurity(unittest.TestCase):
     """L'onglet Sécurité, sans écran : réponses → FirewallConfig et
     Fail2banConfig, défauts, avertissements calculés."""
@@ -769,6 +815,28 @@ class TestScreen(unittest.TestCase):
         await pilot.pause()
         await pilot.pause()
 
+
+    def test_checkout_field_only_for_a_local_build_over_ssh(self):
+        def scenario(target):
+            seen = {}
+
+            async def gestes(app, pilot):
+                from textual.widgets import Checkbox
+
+                seen["start"] = app._row_of("f_checkout_root").display
+                app.query_one("#f_build_local", Checkbox).value = True
+                await pilot.pause()
+                seen["build"] = app._row_of("f_checkout_root").display
+
+            ctx = make_ctx()
+            ctx["target"] = target
+            self._run(ctx, gestes)
+            return seen
+
+        self.assertEqual(
+            {"start": False, "build": True}, scenario("ssh:hote-demo")
+        )
+        self.assertEqual({"start": False, "build": False}, scenario("local"))
     def test_mode_toggles_docker_and_git_tabs(self):
         seen = {}
 
