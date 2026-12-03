@@ -254,6 +254,10 @@ make version
 ```
 
 
+En plus de Python, Odoo et Poetry, elle liste les composants d'ERPLibre Home clonés dans le checkout — extension GNOME, programme et jeux du Stream Deck, mobile — en `vX.Y.HASH` (version du contrat et commit), avec la version du contrat qu'exige ERPLibre et la position par rapport au `freeze-revision` du manifeste ; un composant absent se lit `not installed`.
+
+
+
 Prêt à exécuter :
 
 
