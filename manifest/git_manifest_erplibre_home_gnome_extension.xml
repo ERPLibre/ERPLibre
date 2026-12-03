@@ -17,7 +17,7 @@
         path="script/gnome-extension/erplibre_home"
         remote="TechnoLibre"
         revision="main"
-        freeze-revision="45b300debbbc000a6913c58e09d5985f4c3dcd02"
+        freeze-revision="41c44133e3d2e6e11d1c38d450db5a2d9371a55b"
         groups="erplibre_home"
     />
 </manifest>

@@ -125,6 +125,44 @@ MAJOR or a lower MINOR than `deck_contract`, it exits 5 before stopping
 anything, naming both versions. The GNOME extension looks for the deck
 program in `script/stream_deck/deck/` first (its contract 1.5).
 
+## What the deck runs of ERPLibre
+
+Contract 1.2 adds two files of the checkout that the deck program uses.
+
+`script/todo/erplibre_home_doctor.py` is the catalogue of known problems of
+ERPLibre Home, with their probes and repairs, shared with TODO › ERPLibre
+Home › Diagnosis. Its problem and repair ids are stable: the deck keeps them
+in its alert history. The deck runs it with `.venv.erplibre/bin/python`,
+from the root of the checkout:
+
+```
+.venv.erplibre/bin/python script/todo/erplibre_home_doctor.py
+.venv.erplibre/bin/python script/todo/erplibre_home_doctor.py --json
+.venv.erplibre/bin/python script/todo/erplibre_home_doctor.py --repair-command <repair_id>
+.venv.erplibre/bin/python script/todo/erplibre_home_doctor.py --run-repair <repair_id>
+```
+
+Without option, it prints each open problem and its repairs, as TODO does.
+`--json` prints the whole catalogue, each problem with `probe_ok` true,
+false, or null when it is not probed or only the deck sees it, and its
+repairs with their `kind`. `--repair-command` prints the exact command of a
+repair of kind `terminal`; `--run-repair` shows it, asks for confirmation,
+then runs it with bash from the root, in the terminal the deck opened: a
+sudo password is typed there and nowhere else. Both refuse, with exit code
+2, an id that is not a `terminal` repair of the catalogue; nothing goes
+through pkexec.
+
+`script/todo/system_resources.py` reads the workstation's metrics (CPU,
+memory, disks, network, IO, temperatures, graphics card) from `/proc` and
+`/sys`, standard library only. The deck's Resources page imports it from
+the checkout, and `todo_telemetry` uses it for TODO. Each metric carries its
+value and the bounds of its gauge; `fraction()` and `level()` give the
+filled share and the colour, green below 60 %, orange below 85 %, red
+beyond; a temperature is measured against its critical limit, kept even
+once the value has passed it. The two reads that run a command,
+`nvidia_metrics()` (nvidia-smi) and `internet_metric()` (nmcli), are meant
+for a slow thread of their own.
+
 ## Changing the deck program
 
 A commit pushed to `main` of erplibre_streamdeck reaches every checkout at
@@ -172,6 +210,45 @@ MAJEURE ou une MINEURE plus basse que `deck_contract`, elle sort en 5 avant
 d'arrêter quoi que ce soit, en nommant les deux versions. L'extension GNOME
 cherche le programme du deck d'abord dans `script/stream_deck/deck/` (son
 contrat 1.5).
+
+## Ce que le deck lance d'ERPLibre
+
+Le contrat 1.2 ajoute deux fichiers du checkout dont se sert le programme
+du deck.
+
+`script/todo/erplibre_home_doctor.py` est le catalogue des problèmes connus
+d'ERPLibre Home, avec leurs sondes et leurs réparations, partagé avec TODO ›
+ERPLibre Home › Diagnostic. Ses identifiants de problèmes et de réparations
+sont stables : le deck les garde dans son historique d'alertes. Le deck le
+lance avec `.venv.erplibre/bin/python`, depuis la racine du checkout :
+
+```
+.venv.erplibre/bin/python script/todo/erplibre_home_doctor.py
+.venv.erplibre/bin/python script/todo/erplibre_home_doctor.py --json
+.venv.erplibre/bin/python script/todo/erplibre_home_doctor.py --repair-command <repair_id>
+.venv.erplibre/bin/python script/todo/erplibre_home_doctor.py --run-repair <repair_id>
+```
+
+Sans option, il affiche chaque problème ouvert et ses réparations, comme
+TODO. `--json` rend tout le catalogue, chaque problème avec `probe_ok` vrai,
+faux, ou null quand il n'est pas sondé ou que seul le deck le voit, et ses
+réparations avec leur `kind`. `--repair-command` affiche la commande exacte
+d'une réparation de kind `terminal` ; `--run-repair` la montre, demande
+confirmation, puis la lance par bash depuis la racine, dans le terminal que
+le deck a ouvert : un mot de passe sudo se tape là, et nulle part ailleurs.
+Les deux refusent, avec le code de sortie 2, un identifiant qui n'est pas
+celui d'une réparation `terminal` du catalogue ; rien ne passe par pkexec.
+
+`script/todo/system_resources.py` lit les mesures du poste (processeur,
+mémoire, disques, réseau, E/S, températures, carte graphique) dans `/proc`
+et `/sys`, bibliothèque standard seulement. La page Resources du deck
+l'importe depuis le checkout, et `todo_telemetry` s'en sert pour TODO.
+Chaque mesure porte sa valeur et les bornes de sa jauge ; `fraction()` et
+`level()` donnent la part remplie et la couleur, vert sous 60 %, orange
+sous 85 %, rouge au-delà ; une température se mesure à sa limite critique,
+gardée même quand la valeur l'a dépassée. Les deux lectures qui lancent une
+commande, `nvidia_metrics()` (nvidia-smi) et `internet_metric()` (nmcli),
+sont faites pour un fil lent, à part.
 
 ## Modifier le programme du deck
 
