@@ -524,6 +524,49 @@ def new_entry(row, item, principal=None):
     }
 
 
+# L'outillage que la migration exécute. Un checkout de travail le prend au
+# dernier commit du principal : ce qui n'y est pas commité n'y est pas.
+TOOLING_PATHS = ("script", "conf", "manifest", "Makefile", "todo.sh")
+# Marque de l'outillage qui comprend les préréglages de « run » ; sans elle,
+# `./todo.sh migration` ignore --file, --target… et repose chaque question.
+PRESET_MARK = "def parse_migration_args"
+
+
+def tooling_drift(principal=None):
+    """Chemins de l'outillage modifiés ou non suivis dans le principal,
+    absents donc d'un checkout de travail créé maintenant ; [] si git ne
+    répond pas."""
+    principal = worktree_checkout.main_root(principal or ".")
+    try:
+        sortie = subprocess.run(
+            ["git", "status", "--porcelain", "--", *TOOLING_PATHS],
+            cwd=principal,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return []
+    return [ligne[3:] for ligne in sortie.splitlines() if ligne.strip()]
+
+
+def drift_warning(drift):
+    """L'avertissement qui va avec tooling_drift, ou "" sans écart."""
+    if not drift:
+        return ""
+    return f"{len(drift)} {t('tooling files are modified or uncommitted in this checkout; working checkouts start from the last commit and will not have them. Commit them first.')}"
+
+
+def supports_presets(chemin):
+    """L'outillage du checkout chemin comprend-il les préréglages ?"""
+    fichier = os.path.join(chemin, "script", "todo", "todo_upgrade.py")
+    try:
+        with open(fichier, encoding="utf-8") as fh:
+            return PRESET_MARK in fh.read()
+    except OSError:
+        return False
+
+
 def run_argv(entry, principal=None):
     """La commande que la session exécute, depuis le checkout principal."""
     principal = worktree_checkout.main_root(principal or ".")
@@ -730,6 +773,11 @@ def run(argv=None, execv=os.execv):
     parser.add_argument("--worktree-name", default="")
     args = parser.parse_args(argv)
     principal = worktree_checkout.main_root(".")
+    avertissement = (
+        "" if args.here else drift_warning(tooling_drift(principal))
+    )
+    if avertissement:
+        print(f"⚠ {avertissement}", flush=True)
     if args.here:
         cwd = principal
     else:
@@ -742,6 +790,15 @@ def run(argv=None, execv=os.execv):
             print(f"❌ {exc}", flush=True)
             return 2
         update(args.session, principal, worktree=cwd)
+        if not supports_presets(cwd):
+            # Lancer l'ancien outillage poserait toutes ses questions,
+            # auto-réponse et fichier compris, sans rien dire du pourquoi.
+            print(
+                f"⛔ {t('This working checkout comes from a commit whose migration does not take the batch presets: commit the tooling of the main checkout, then launch again.')}"
+                f" ({cwd})",
+                flush=True,
+            )
+            return 3
     os.environ[ENV_AUTO_FILE] = args.auto_file
     os.environ[ENV_PROMPT_FILE] = args.prompt_file
     print(
