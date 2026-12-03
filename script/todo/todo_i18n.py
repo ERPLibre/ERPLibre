@@ -4299,6 +4299,38 @@ TRANSLATIONS = {
         "fr": "Branches des dépôts",
         "en": "Repo branches",
     },
+    "Open terminals on": {
+        "fr": "Ouvrir terminaux sur",
+        "en": "Open terminals on",
+    },
+    "Tabs opened in": {
+        "fr": "Onglets ouverts dans",
+        "en": "Tabs opened in",
+    },
+    "Repositories to open in a terminal tab:": {
+        "fr": "Dépôts à ouvrir dans un onglet du terminal :",
+        "en": "Repositories to open in a terminal tab:",
+    },
+    "No terminal tab can be opened here. Go there with:": {
+        "fr": "Aucun onglet de terminal ne peut s'ouvrir ici. S'y rendre par :",
+        "en": "No terminal tab can be opened here. Go there with:",
+    },
+    "These tabs did not open. Go there with:": {
+        "fr": "Ces onglets ne se sont pas ouverts. S'y rendre par :",
+        "en": "These tabs did not open. Go there with:",
+    },
+    "No repository carries commits ahead: no tab to open.": {
+        "fr": "Aucun dépôt ne porte de commits en avance : aucun onglet à ouvrir.",
+        "en": "No repository carries commits ahead: no tab to open.",
+    },
+    "HEAD carries commits its freeze or its manifest target lacks: a terminal tab opens on each of these repositories.": {
+        "fr": "HEAD porte des commits que son gel ou sa cible du manifeste n'a pas : un onglet du terminal s'ouvre sur chacun de ces dépôts.",
+        "en": "HEAD carries commits its freeze or its manifest target lacks: a terminal tab opens on each of these repositories.",
+    },
+    "A local branch carries commits HEAD lacks: a terminal tab opens on each of these repositories.": {
+        "fr": "Une branche locale porte des commits que HEAD n'a pas : un onglet du terminal s'ouvre sur chacun de ces dépôts.",
+        "en": "A local branch carries commits HEAD lacks: a terminal tab opens on each of these repositories.",
+    },
     "Show the modified files:": {
         "fr": "Voir les fichiers modifiés :",
         "en": "Show the modified files:",

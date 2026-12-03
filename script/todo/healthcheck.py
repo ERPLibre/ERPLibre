@@ -50,6 +50,7 @@ from script.git import freeze_resolution
 from script.poetry import poetry_venv_drift as drift
 from script.todo import (
     container_runtime,
+    onglets_terminal,
     todo_couleur,
     todo_etat,
     todo_journal,
@@ -119,12 +120,15 @@ class Resolution:
     `freeze_resolution`) ; None pour une résolution qui ne fait qu'expliquer
     ce qui reste à faire à la main. `libelle` est l'entrée du menu,
     `lignes` l'explication du rapport, `depots` les entrées de
-    `repo_state` visées."""
+    `repo_state` visées. Une résolution `permanente` a sa propre entrée
+    dans le menu, hors de la section « Résolution » : le menu ne l'y
+    ajoute pas."""
 
     cle: object
     libelle: str
     lignes: list
     depots: list = field(default_factory=list)
+    permanente: bool = False
 
     @property
     def actionnable(self):
@@ -1250,9 +1254,60 @@ def verifier_manifeste(ctx):
                 vises,
             ),
         )
+    en_avance = [
+        d for d in depots if _porte_des_commits(d, verifier_cible=d not in perimes)
+    ]
+    if en_avance:
+        resolutions.append(
+            resolution_terminaux(
+                verifier_manifeste,
+                en_avance,
+                t(
+                    "HEAD carries commits its freeze or its manifest target lacks: a terminal tab opens on each of these repositories."
+                ),
+            )
+        )
     if details:
         return Resultat(nom, ALERTE, resume, _limiter(details), resolutions=resolutions)
     return Resultat(nom, OK, resume, resolutions=resolutions)
+
+
+def _porte_des_commits(depot, verifier_cible=True):
+    """Vrai quand HEAD de `depot` porte des commits que son gel n'a pas
+    (en avance ou décalé du gel), ou, si `verifier_cible`, que sa cible du
+    manifeste local n'a pas. La cible d'un manifeste local périmé ne dit
+    rien de vrai : l'appelant ne la fait pas compter."""
+    gel = depot.get("freeze") or {}
+    if gel.get("ahead") or gel.get("alignment") in ("en_avance", "decale"):
+        return True
+    return bool(
+        verifier_cible and depot.get("state") in ETATS_MESURES and depot.get("ahead")
+    )
+
+
+OUVRIR_TERMINAUX = "ouvrir_terminaux"
+
+
+# L'icône des entrées « Ouvrir terminaux sur (…) ».
+ICONE_TERMINAUX = "💻"
+
+
+def libelle_terminaux(verification):
+    """« 💻 Ouvrir terminaux sur (<icône> <titre>) » : l'entrée du menu
+    qui ouvre les onglets des dépôts que `verification` trouve en avance."""
+    return f"{ICONE_TERMINAUX} {t('Open terminals on')} ({titre(verification)})"
+
+
+def resolution_terminaux(verification, depots, explication):
+    """La résolution permanente OUVRIR_TERMINAUX sur `depots`, expliquée
+    par `explication` suivie d'un chemin par ligne."""
+    return Resolution(
+        OUVRIR_TERMINAUX,
+        libelle_terminaux(verification),
+        [explication] + [f"   {d['path']}" for d in depots],
+        depots,
+        permanente=True,
+    )
 
 
 REGENERER = "regenerer"
@@ -1508,10 +1563,14 @@ def verifier_branches(ctx):
 
     rendus = ctx.en_parallele(examiner, depots)
     avec_travail, en_retard = [], []
+    a_ouvrir = []
     for depot, ecarts in zip(depots, rendus):
         extraite = _branche_extraite(depot)
         for branche, plus, moins, non_pousses in ecarts:
             fin = extraite + _marque_non_pousses(non_pousses)
+            if plus is None or plus:
+                if depot not in a_ouvrir:
+                    a_ouvrir.append(depot)
             if plus is None:
                 avec_travail.append(f"{depot['path']} : {branche}{fin}")
             elif plus:
@@ -1531,11 +1590,23 @@ def verifier_branches(ctx):
         morceaux.append(f"{len(avec_travail)} {t('with commits HEAD lacks')}")
     if en_retard:
         morceaux.append(f"{len(en_retard)} {t('behind HEAD')}")
+    resolutions = []
+    if a_ouvrir:
+        resolutions.append(
+            resolution_terminaux(
+                verifier_branches,
+                a_ouvrir,
+                t(
+                    "A local branch carries commits HEAD lacks: a terminal tab opens on each of these repositories."
+                ),
+            )
+        )
     return Resultat(
         nom,
         ALERTE if avec_travail else INFO,
         " · ".join(morceaux),
         _limiter(avec_travail + en_retard),
+        resolutions=resolutions,
     )
 
 
@@ -2397,7 +2468,7 @@ def rendre_resolutions(resolutions):
         lignes += [f"   {ligne}" for ligne in resolution.lignes]
         if resolution.actionnable:
             lignes.append(f"   → {t('Menu entry:')} {resolution.libelle}")
-    if any(r.actionnable for r in resolutions):
+    if any(r.actionnable and not r.permanente for r in resolutions):
         lignes.append(
             f"   {t('These entries now appear in the menu, under Resolution.')}"
         )
@@ -2461,6 +2532,8 @@ def executer_resolution(
     `rebatir_cache_qemu()` est l'installation du cache de TODO, avec ses
     questions et sa confirmation."""
     demander = demander or input
+    if resolution.cle == OUVRIR_TERMINAUX:
+        return _ouvrir_terminaux(ctx, resolution.depots, demander, sortie)
     if resolution.cle == CACHE_QEMU:
         return _rebatir_cache_qemu(sortie, rebatir_cache_qemu)
     if resolution.cle == HOOKS_GIT:
@@ -2490,6 +2563,61 @@ def executer_resolution(
     if resolution.cle == freeze_resolution.MAJ_GEL:
         return _mettre_a_jour_gel(ctx, resolution.depots, demander, sortie)
     return False
+
+
+def _ouvrir_terminaux(ctx, depots, demander, sortie, ouvrir=None):
+    """Ouvre un onglet du terminal courant sur chacun des dépôts choisis
+    parmi `depots`, son dossier pour dossier courant. Sans terminal qui
+    sache ouvrir d'onglet ici, ou pour un onglet qui n'a pas démarré,
+    affiche le `cd` à taper. `ouvrir(chemins, noter=…)` est
+    `onglets_terminal.ouvrir_onglets` par défaut. Rend toujours False :
+    rien ne change dans les dépôts."""
+    sortie(t("Repositories to open in a terminal tab:"))
+    choisis = choisir_depots(depots, demander, sortie, decrire=lambda d: d["path"])
+    if not choisis:
+        sortie(t("Nothing changed."))
+        return False
+    ouvrir = ouvrir or onglets_terminal.ouvrir_onglets
+    chemins = [os.path.join(ctx.racine, d["path"]) for d in choisis]
+    terminal, rates = ouvrir(
+        chemins, noter=lambda argv: sortie(f"   $ {shlex.join(argv)}")
+    )
+    if terminal and len(rates) < len(chemins):
+        sortie(f"✅ {t('Tabs opened in')} {terminal} : {len(chemins) - len(rates)}")
+    if rates:
+        sortie(
+            t("No terminal tab can be opened here. Go there with:")
+            if terminal is None
+            else t("These tabs did not open. Go there with:")
+        )
+        for chemin in rates:
+            sortie(f"   cd {shlex.quote(chemin)}")
+    return False
+
+
+# Les vérifications qui ont une entrée « Ouvrir terminaux sur (…) » dans le
+# menu, une fois passées, dans l'ordre de leurs entrées.
+VERIFICATIONS_TERMINAUX = (verifier_manifeste, verifier_branches)
+
+
+def ouvrir_terminaux(ctx, verification, demander=None, sortie=print):
+    """L'entrée « Ouvrir terminaux sur (…) » de `verification` :
+    passe la vérification sans afficher son rapport, puis lance sa
+    résolution OUVRIR_TERMINAUX ; sans dépôt en avance, le dit. Rend le
+    Resultat, que le menu retient comme celui d'une passe."""
+    sortie(f"{titre(verification)}…")
+    resultat = executer(ctx.pour_verification(), verification)
+    if resultat.statut == ECHEC:
+        sortie(f"❌ {resultat.titre} : {resultat.resume}")
+        return resultat
+    resolution = next(
+        (r for r in resultat.resolutions if r.cle == OUVRIR_TERMINAUX), None
+    )
+    if resolution is None:
+        sortie(t("No repository carries commits ahead: no tab to open."))
+        return resultat
+    executer_resolution(ctx, resolution, demander=demander, sortie=sortie)
+    return resultat
 
 
 def _rebatir_cache_qemu(sortie, rebatir):
