@@ -74,6 +74,12 @@ def code_writer_deep_xml(nodes):
         elif node.nodeType == Node.TEXT_NODE:
             if size_nodes == 1:
                 return node.data
+            # Mixed content: a text beside elements is kept as a plain
+            # string. Only indentation is dropped: blank text holding a line
+            # break. A space between two inline elements, or a no-break
+            # space, which str.strip() would also take for blank, is text.
+            if node.data.strip(" \t\r\n") or "\n" not in node.data:
+                lst_result.append(node.data)
     return lst_result
 
 
@@ -86,12 +92,20 @@ class GenerateCode:
         return self._result
 
     def generate_code(self, lst_in):
-        if type(lst_in) is list:
+        if type(lst_in) is str:
+            # code_writer_deep_xml returns the text itself for an element
+            # whose only child is a text, the root element included.
+            self._result += repr(lst_in.strip())
+        elif type(lst_in) is list:
             i = 1
             max = len(lst_in)
             for tpl_in in lst_in:
-                self._result += f"\n{tpl_in[0]}\n"
-                self.generate_code(tpl_in[1])
+                if type(tpl_in) is str:
+                    # lxml.builder.E takes a string child as text or tail
+                    self._result += f"\n{tpl_in!r}"
+                else:
+                    self._result += f"\n{tpl_in[0]}\n"
+                    self.generate_code(tpl_in[1])
                 if i != max:
                     self._result += ","
                 i += 1
@@ -99,7 +113,7 @@ class GenerateCode:
             if lst_in[1]:
                 self._result += f"{lst_in[0][:-1]}, "
                 if type(lst_in[1]) is str:
-                    self._result += f"'{lst_in[1].strip()}'"
+                    self._result += repr(lst_in[1].strip())
                 else:
                     self.generate_code(lst_in[1])
                 self._result += ")"
@@ -190,42 +204,6 @@ def main():
             file.write(output)
     else:
         print(output)
-
-
-def add_line(
-    cw, line, no_line, nb_indent, no_indent, init_no_intend, nb_space
-):
-    """
-    Recursive check indent and write line
-    :param cw: code_writer module
-    :param line: line to write
-    :param line: actual position of line, useful for debug
-    :param nb_indent: number of indent to support
-    :param no_indent: actual indentation
-    :param init_no_intend: initial indentation, can detect if new indent or use the last
-    :param nb_space: more space to add
-    :return: the actual no_indent
-    """
-    max_indent = 19
-    if nb_indent > max_indent:
-        print(f"Do not support more than {max_indent} indent.")
-        sys.exit(-1)
-
-    if nb_indent == -1:
-        cw.emit('cw.emit("")')
-        return 0
-    elif nb_indent == no_indent:
-        if nb_indent == 0:
-            cw.emit(f'cw.emit("{line}")')
-            return 0
-        elif nb_indent == 1:
-            if no_indent != init_no_intend:
-                cw.emit(f"with cw.indent({4 + nb_space if nb_space else ''}):")
-            with cw.indent():
-                cw.emit(f'cw.emit("{line}")')
-        elif nb_indent == 2:
-            if nb_indent - 1 > init_no_intend:
-                cw.emit(f"with cw.indent():")
 
 
 if __name__ == "__main__":

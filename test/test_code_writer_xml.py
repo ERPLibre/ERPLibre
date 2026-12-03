@@ -424,85 +424,57 @@ class TestMainXml(_AvecDossier):
         self.assertEqual(type(erreur.exception).__name__, "ExpatError")
         self.assertFalse(os.path.exists(sortie))
 
-    @unittest.expectedFailure
     def test_apostrophe_dans_un_texte(self):
-        """DÉFAUT : un texte est mis entre apostrophes sans échappement.
-        « L'exemple » devient le littéral 'L'exemple', et le programme
-        produit n'est pas du Python valide. Le français en porte
-        partout."""
-        programme = self.convertir(
-            '<odoo><record id="demo_a" model="demo.modele">'
-            '<field name="nom">L\'exemple</field></record></odoo>\n'
-        )
-        compile(programme, "<produit>", "exec")
-
-    @unittest.expectedFailure
-    def test_texte_mele_aux_elements(self):
-        """DÉFAUT : dans un élément qui a aussi des enfants, le texte est
-        perdu (`code_writer_deep_xml` ne garde un texte que s'il est seul).
-        Un gabarit QWeb comme « <p>Bonjour <b>demo</b></p> » revient sans
-        « Bonjour »."""
+        """Un texte est rendu en littéral Python échappé : « L'exemple »
+        donne un programme valide, qui réimprime le texte intact. Le
+        français porte des apostrophes partout."""
         imprime = self.executer(
             self.convertir(
-                '<odoo><template id="demo_t"><p>Bonjour <b>demo</b></p>'
+                '<odoo><record id="demo_a" model="demo.modele">'
+                '<field name="nom">L\'exemple</field></record></odoo>\n'
+            )
+        )
+        racine = etree.fromstring(imprime.encode("utf-8"))
+        self.assertEqual(racine.find("record/field").text, "L'exemple")
+
+    def test_texte_mele_aux_elements(self):
+        """Dans un élément qui a aussi des enfants, le texte est gardé à sa
+        place, blancs compris : un gabarit QWeb comme
+        « <p>Bonjour <b>demo</b> fin</p> » revient identique."""
+        imprime = self.executer(
+            self.convertir(
+                '<odoo><template id="demo_t"><p>Bonjour <b>demo</b> fin</p>'
                 "</template></odoo>\n"
             )
         )
-        self.assertIn("Bonjour", imprime)
+        self.assertIn("<p>Bonjour <b>demo</b> fin</p>", imprime)
 
-
-class TestAddLine(unittest.TestCase):
-    def setUp(self):
-        self.cw = FauxCodeWriter()
-
-    def test_ligne_vide(self):
-        """Une indentation -1 émet une ligne vide et rend 0."""
-        self.assertEqual(xml_cw.add_line(self.cw, "x", 1, -1, 0, 0, 0), 0)
-        self.assertEqual(self.cw.render(), 'cw.emit("")\n')
-
-    def test_niveau_zero(self):
-        """Au niveau 0, la ligne est émise sans bloc d'indentation."""
-        self.assertEqual(xml_cw.add_line(self.cw, "a = 1", 1, 0, 0, 0, 0), 0)
-        self.assertEqual(self.cw.render(), 'cw.emit("a = 1")\n')
-
-    def test_niveau_un_ouvre_un_bloc(self):
-        """Au niveau 1, partant d'une autre indentation initiale, un bloc
-        `with cw.indent():` s'ouvre et la ligne y est émise."""
-        xml_cw.add_line(self.cw, "a = 1", 1, 1, 1, 0, 0)
-        self.assertEqual(
-            self.cw.render(),
-            'with cw.indent():\n    cw.emit("a = 1")\n',
+    def test_une_racine_au_seul_texte_le_garde(self):
+        """Un élément racine dont l'unique enfant est un texte : le texte
+        revient dans l'élément, au lieu d'un élément vide."""
+        imprime = self.executer(
+            self.convertir(
+                '<odoo><template id="demo_t">Bonjour demo</template></odoo>\n'
+            )
         )
+        racine = etree.fromstring(imprime.encode("utf-8"))
+        self.assertEqual(racine.find("template").text, "Bonjour demo")
 
-    def test_niveau_un_avec_espaces_supplementaires(self):
-        """Des espaces en plus élargissent le bloc de 4 + nb_space."""
-        xml_cw.add_line(self.cw, "a", 1, 1, 1, 0, 2)
-        self.assertEqual(
-            self.cw.render().splitlines()[0], "with cw.indent(6):"
+    def test_un_espace_entre_deux_elements_en_ligne_est_garde(self):
+        """Seule l'indentation, un blanc qui porte un retour à la ligne, est
+        retirée : l'espace entre deux éléments en ligne et l'espace
+        insécable sont du texte."""
+        imprime = self.executer(
+            self.convertir(
+                '<odoo><template id="demo_t">'
+                "<p><b>un</b> <i>deux</i>\u00a0<u>trois</u></p>"
+                "</template></odoo>\n"
+            )
         )
-
-    def test_niveau_un_meme_bloc(self):
-        """Au niveau 1 déjà ouvert, la ligne est émise sans rouvrir de
-        bloc."""
-        xml_cw.add_line(self.cw, "a", 1, 1, 1, 1, 0)
-        self.assertEqual(self.cw.render(), '    cw.emit("a")\n')
-
-    def test_trop_d_indentation(self):
-        """Au-delà de 19 niveaux, le script s'arrête en code -1."""
-        with contextlib.redirect_stdout(io.StringIO()) as sortie:
-            with self.assertRaises(SystemExit) as arret:
-                xml_cw.add_line(self.cw, "a", 1, 20, 20, 0, 0)
-        self.assertEqual(arret.exception.code, -1)
-        self.assertIn("19", sortie.getvalue())
-        self.assertEqual(self.cw.render(), "")
-
-    @unittest.expectedFailure
-    def test_niveau_deux_emet_la_ligne(self):
-        """DÉFAUT : au niveau 2, seul `with cw.indent():` est émis, la
-        ligne elle-même jamais. La fonction est inachevée (aucun appelant
-        dans le dépôt)."""
-        xml_cw.add_line(self.cw, "a = 1", 1, 2, 2, 0, 0)
-        self.assertIn('cw.emit("a = 1")', self.cw.render())
+        racine = etree.fromstring(imprime.encode("utf-8"))
+        p = racine.find(".//p")
+        self.assertEqual(p.find("b").tail, " ")
+        self.assertEqual(p.find("i").tail, "\u00a0")
 
 
 # ---------------------------------------------------------------------------
@@ -593,6 +565,18 @@ class TestGetValueFromField(unittest.TestCase):
         message = str(erreur.exception)
         self.assertIn("groups_id", message)
         self.assertIn("demo_page", message)
+
+    def test_message_du_champ_absent(self):
+        """Le message cite la balise manquante en XML bien formé, la valeur
+        entre deux apostrophes."""
+        with self.assertRaises(ValueError) as erreur:
+            page.get_value_from_field(
+                self.CHAMPS, "@name", "groups_id", "demo_page", "@eval"
+            )
+        self.assertEqual(
+            str(erreur.exception),
+            "Missing <field name='groups_id'/> from record demo_page",
+        )
 
 
 class TestGetConfigPage(_AvecDossier):
@@ -733,11 +717,10 @@ class TestMainPage(_AvecDossier):
                 with self.assertRaisesRegex(ValueError, balise):
                     self.lancer(corps)
 
-    @unittest.expectedFailure
     def test_plusieurs_blocs_data(self):
-        """DÉFAUT : deux blocs <data> (par exemple l'un en noupdate) font de
-        `odoo.data` une liste ; `.get("record")` lève AttributeError au
-        lieu de traiter les pages des deux blocs."""
+        """Deux blocs <data> (par exemple l'un en noupdate), qui font de
+        `odoo.data` une liste, sont lus tous les deux : chacun donne ses
+        pages."""
         _code, sortie = self.lancer(
             "<odoo><data>"
             + _page("demo_p1", "/un", "demo_vue_1")
@@ -746,6 +729,18 @@ class TestMainPage(_AvecDossier):
             + "</data></odoo>\n"
         )
         self.assertEqual(sorted(self.methodes(sortie)), ["get_deux", "get_un"])
+
+    def test_un_bloc_data_vide_parmi_d_autres(self):
+        """Un bloc <data/> vide à côté d'un autre est ignoré ; s'ils sont
+        tous vides, l'absence de <record> est signalée."""
+        _code, sortie = self.lancer(
+            "<odoo><data/><data>"
+            + _page("demo_p1", "/un", "demo_vue_1")
+            + "</data></odoo>\n"
+        )
+        self.assertEqual(list(self.methodes(sortie)), ["get_un"])
+        with self.assertRaisesRegex(ValueError, "<record>"):
+            self.lancer("<odoo><data/><data/></odoo>\n")
 
 
 if __name__ == "__main__":

@@ -117,14 +117,20 @@ def search_and_replace(
     if t_index == -1:
         _logger.error(f"Cannot find {search_word} in file {hooks_file_path}")
         return -1
-    t_index_equation = f_lines.index("=", t_index + 1)
+    t_index_equation = f_lines.find("=", t_index + 1)
     if t_index_equation == -1:
         _logger.error(f"Cannot find {search_word} = in file {hooks_file_path}")
         return -1
     # find next character
     i = 1
-    while f_lines[t_index_equation + i] in (" ", "\n"):
+    while t_index_equation + i < len(f_lines) and f_lines[
+        t_index_equation + i
+    ] in (" ", "\n"):
         i += 1
+    if t_index_equation + i >= len(f_lines):
+        # « = » ends the file: no value follows it.
+        _logger.error(f"Cannot find {search_word} value in {hooks_file_path}")
+        return -1
     first_char = f_lines[t_index_equation + i]
     if first_char == "(":
         second_char = ")"
@@ -134,13 +140,13 @@ def search_and_replace(
     else:
         second_char = first_char
     # t_index_first_quote = f_lines.index(first_char, t_index + 1)
-    t_index_second_quote = f_lines.index(first_char, t_index_equation + i)
+    t_index_second_quote = f_lines.find(first_char, t_index_equation + i)
     if t_index_second_quote == -1:
         _logger.error(
             f'Cannot find {search_word} = "##" in file {hooks_file_path}'
         )
         return -1
-    t_index_third_quote = f_lines.index(second_char, t_index_second_quote + 1)
+    t_index_third_quote = f_lines.find(second_char, t_index_second_quote + 1)
     if t_index_third_quote == -1:
         _logger.error(f"Cannot find third quote in file {hooks_file_path}")
         return -1
@@ -186,18 +192,18 @@ def fill_search_field(ast_obj, var_name="", py_filename=""):
         # Support -> fields.Date.context_today
         parent_node = ast_obj
         lst_call_lambda = []
-        if hasattr(parent_node, "id") or hasattr(parent_node, "attr"):
-            while hasattr(parent_node, "value"):
-                lst_call_lambda.insert(0, parent_node.attr)
-                parent_node = parent_node.value
+        while type(parent_node) is ast.Attribute:
+            lst_call_lambda.insert(0, parent_node.attr)
+            parent_node = parent_node.value
+        if type(parent_node) is ast.Name:
             lst_call_lambda.insert(0, parent_node.id)
             result = ".".join(lst_call_lambda)
         else:
-            # default=uuid.uuid4().hex
+            # default=uuid.uuid4().hex: the chain starts on an ast.Call
             _logger.warning(
                 f"Cannot support keyword of variable {var_name} type"
                 f" {ast_obj_type} in filename {py_filename}, because"
-                " parent_node is type ast.Call."
+                f" parent_node is type ast.{type(parent_node).__name__}."
             )
     elif ast_obj_type is ast.List:
         result = [
@@ -334,9 +340,15 @@ def main():
                                 for sequence, node in enumerate(
                                     find_children.body
                                 ):
+                                    # Only fields.Xxx(...) is a field; a bare
+                                    # call such as _("...") is skipped
                                     if (
                                         type(node) is ast.Assign
                                         and type(node.value) is ast.Call
+                                        and type(node.value.func)
+                                        is ast.Attribute
+                                        and type(node.value.func.value)
+                                        is ast.Name
                                         and node.value.func.value.id
                                         == "fields"
                                     ):
@@ -425,17 +437,19 @@ def main():
 
         with open(hooks_file_path, "r") as source:
             f_lines = source.read()
-            # Throw exception if not found
             new_file_content = search_and_replace(
                 f_lines, hooks_file_path, models_name
             )
-            if models_inherit_name:
+            if models_inherit_name and new_file_content != -1:
                 new_file_content = search_and_replace(
                     new_file_content,
                     hooks_file_path,
                     models_inherit_name,
                     search_word="template_inherit_model_name",
                 )
+        # -1 means a key is missing, already logged: hooks.py stays intact
+        if new_file_content == -1:
+            return -1
 
         with open(hooks_file_path, "w") as source:
             source.write(new_file_content)

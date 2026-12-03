@@ -142,12 +142,10 @@ class TestNewProjectImport(_AvecDossier):
             "TechnoLibre_odoo-code-generator-template/",
         )
 
-    @unittest.expectedFailure
     def test_version_suivie_d_un_saut_de_ligne(self):
-        """Défaut : la version est lue par readline() sans strip(). Un
-        `.odoo-version` terminé par un saut de ligne, comme l'écrivent la
-        plupart des éditeurs, glisse ce saut de ligne dans tous les chemins
-        composés, et code_generator_demo devient introuvable."""
+        """Un `.odoo-version` terminé par un saut de ligne, comme l'écrivent
+        la plupart des éditeurs, donne une version sans ce saut de ligne :
+        il n'entre dans aucun des chemins composés."""
         self.ecrire(".odoo-version", VERSION_ODOO + "\n")
         module = _charger("cg_outils_np_saut", "new_project.py", self.tmp)
         self.assertNotIn("\n", module.CODE_GENERATOR_DIRECTORY)
@@ -364,10 +362,11 @@ class TestUpdateConfig(_AvecDossier):
         )
         mkstemp = tempfile.mkstemp
         dossier = self.tmp
+        self.descripteurs = []
 
         def _mkstemp():
             fd, chemin = mkstemp(dir=dossier)
-            self.addCleanup(os.close, fd)
+            self.descripteurs.append(fd)
             return fd, chemin
 
         patcher = mock.patch.object(
@@ -409,6 +408,17 @@ class TestUpdateConfig(_AvecDossier):
         )
         _, chemins = self.chemins(projet.update_config())
         self.assertEqual(chemins, ["/invalid/addons", self.depot])
+
+    def test_descripteur_de_la_copie_ferme(self):
+        """Le descripteur rendu par mkstemp est fermé une fois la copie
+        écrite : update_config() ne laisse aucun fichier ouvert."""
+        projet = np_mod.ProjectManagement(
+            "demo_article", self.depot, odoo_config=self.config
+        )
+        projet.update_config()
+        self.assertEqual(len(self.descripteurs), 1)
+        with self.assertRaises(OSError):
+            os.fstat(self.descripteurs[0])
 
 
 DEMO_HOOKS = """\
@@ -480,13 +490,15 @@ class TestGenerateModule(_AvecDossier):
             self.CG: (self.chemin_module, None),
         }
         self.commandes = []
+        self.configs_lues = []
 
         mkstemp = tempfile.mkstemp
         dossier = self.tmp
+        self.descripteurs = []
 
         def _mkstemp():
             fd, chemin = mkstemp(dir=dossier)
-            self.addCleanup(os.close, fd)
+            self.descripteurs.append(fd)
             return fd, chemin
 
         self.statuts = {}
@@ -516,6 +528,7 @@ class TestGenerateModule(_AvecDossier):
         self.commandes.append(commande)
         morceaux = commande.split()
         if morceaux[0].endswith("install_addons_dev.sh"):
+            self.configs_lues.append(self.lire(morceaux[-1]))
             produit = self.produits.get(morceaux[2])
             if produit:
                 chemin, hooks = produit
@@ -573,7 +586,9 @@ class TestGenerateModule(_AvecDossier):
             )
         config_copiee = self.commandes[1].split()[-1]
         self.assertEqual(os.path.dirname(config_copiee), self.tmp)
-        self.assertIn(self.depot, self.lire(config_copiee))
+        self.assertEqual(len(self.configs_lues), 3)
+        for contenu in self.configs_lues:
+            self.assertIn(self.depot, contenu)
         self.repo.return_value.git.restore.assert_called_once_with(
             "code_generator_demo/hooks.py"
         )
@@ -604,9 +619,25 @@ class TestGenerateModule(_AvecDossier):
         )
 
     def test_garder_les_bases(self):
-        """keep_bd_alive ne supprime aucune base."""
+        """keep_bd_alive ne supprime aucune base, ni la configuration
+        temporaire qui situe leurs modules."""
         self.assertTrue(self.generer(self.projet(keep_bd_alive=True)))
         self.assertFalse([c for c in self.commandes if "db drop" in c])
+        self.assertTrue(os.path.exists(self.commandes[1].split()[-1]))
+
+    def test_configuration_temporaire_supprimee(self):
+        """La configuration temporaire disparaît au retour d'une génération
+        réussie."""
+        self.assertTrue(self.generer(self.projet()))
+        self.assertFalse(os.path.exists(self.commandes[1].split()[-1]))
+
+    def test_configuration_temporaire_supprimee_sur_echec(self):
+        """Une génération qui échoue après avoir écrit la configuration
+        temporaire la supprime aussi."""
+        del self.produits[self.CG]
+        with self.assertLogs(np_mod._logger, "ERROR"):
+            self.assertFalse(self.projet().generate_module())
+        self.assertFalse(os.path.exists(self.commandes[1].split()[-1]))
 
     def test_module_existant_installe_avant_le_gabarit(self):
         """Un module déjà présent voit ses modèles relevés dans le gabarit,
@@ -686,13 +717,10 @@ class TestGenerateModule(_AvecDossier):
         self.assertNotIn("disable_generate_menu", cg)
         self.assertNotIn("disable_generate_access", cg)
 
-    @unittest.expectedFailure
     def test_assistant_du_gabarit_active_sans_configuration(self):
-        """Défaut : le remplacement qui active enable_template_wizard_view
-        n'est appliqué que dans la branche « configuration fournie ». Sans
-        --config, le gabarit garde son assistant désactivé, alors que la
-        liste de remplacements est construite hors de cette branche et que
-        le remplacement s'appliquait toujours avant l'ajout de --config."""
+        """Sans --config, le gabarit reçoit quand même son assistant :
+        enable_template_wizard_view passe à True, que des modèles soient
+        fournis ou non."""
         self.assertTrue(self.generer(self.projet()))
         gabarit = self.lire(os.path.join(self.chemin_gabarit, "hooks.py"))
         self.assertIn('value["enable_template_wizard_view"] = True', gabarit)
@@ -1124,12 +1152,10 @@ class TestSearchClassModelMain(_AvecDossier):
                 self.assertEqual(code, -1)
         self.systeme.assert_not_called()
 
-    @unittest.expectedFailure
     def test_hooks_sans_cle_preserve(self):
-        """Défaut : quand hooks.py ne porte pas template_model_name,
-        search_and_replace() rend -1, que main() écrit tel quel : le fichier
-        est ouvert en écriture, donc vidé, puis write(-1) lève TypeError. Le
-        hooks.py du gabarit est perdu au lieu d'un retour -1."""
+        """Quand hooks.py ne porte pas template_model_name, main() rend -1
+        sans rouvrir le fichier en écriture : le hooks.py du gabarit reste
+        intact et n'est pas confié au formateur."""
         hooks = self.ecrire("demo_gabarit/hooks.py", 'value["autre"] = ""\n')
         with self.assertLogs(scm._logger, "ERROR"):
             code, _ = self.lancer(
@@ -1137,23 +1163,45 @@ class TestSearchClassModelMain(_AvecDossier):
             )
         self.assertEqual(code, -1)
         self.assertEqual(self.lire(hooks), 'value["autre"] = ""\n')
+        self.systeme.assert_not_called()
 
-    @unittest.expectedFailure
+    def test_hooks_sans_cle_d_heritage_preserve(self):
+        """Avec --with_inherit, un hooks.py sans template_inherit_model_name
+        reste intact lui aussi, même si template_model_name y est."""
+        contenu = 'value["template_model_name"] = ""\n'
+        hooks = self.ecrire("demo_gabarit/hooks.py", contenu)
+        with self.assertLogs(scm._logger, "ERROR"):
+            code, _ = self.lancer(
+                self.module,
+                "-q",
+                "--with_inherit",
+                "-t",
+                os.path.dirname(hooks),
+            )
+        self.assertEqual(code, -1)
+        self.assertEqual(self.lire(hooks), contenu)
+        self.systeme.assert_not_called()
+
     def test_appel_de_fonction_dans_la_classe(self):
-        """Défaut : toute affectation de classe dont la valeur est un appel
-        est prise pour un champ, et `node.value.func.value.id` est lu sans
-        vérifier la forme de l'appel. Un appel nu comme `_("…")` lève
-        AttributeError et interrompt toute l'analyse du module."""
+        """Seul un appel `fields.Xxx(...)` est pris pour un champ. Un appel
+        nu comme `_("…")`, ou un appel sur une expression comme
+        `a.b.c()`, est ignoré et l'analyse du module continue."""
         self.ecrire(
             "demo_module/models/traduit.py",
             "class DemoTraduit(models.Model):\n"
             '    _name = "demo.traduit"\n'
-            '    _description = _("Traduit")\n',
+            '    _description = _("Traduit")\n'
+            "    _order = demo.ordre.calcul()\n"
+            '    titre = fields.Char("Titre")\n',
         )
         with self.assertLogs(scm._logger, "WARNING"):
             code, sortie = self.lancer(self.module)
         self.assertEqual(code, 0)
         self.assertIn("demo.traduit", sortie)
+        with self.assertLogs(scm._logger, "WARNING"):
+            _, sortie = self.lancer(self.module, "--json")
+        champs = json.loads(sortie)["model"]["demo.traduit"]["fields"]
+        self.assertEqual(list(champs), ["titre"])
 
 
 def _expr(source):
@@ -1179,17 +1227,23 @@ class TestSearchAndReplaceHooks(unittest.TestCase):
             'x = """a\nb"""\nt = "m"\nz = 1\n',
         )
 
-    @unittest.expectedFailure
     def test_mot_sans_affectation(self):
-        """Défaut : la recherche du « = » passe par str.index, qui lève
-        ValueError au lieu de rendre -1 ; le message « Cannot find … = »
-        n'est jamais émis et l'appelant reçoit une exception au lieu du
-        code -1 prévu."""
+        """Un mot cherché présent sans « = » qui le suive est journalisé
+        (« Cannot find … = ») et rend -1, sans lever d'exception."""
         with self.assertLogs(scm._logger, "ERROR"):
             resultat = scm.search_and_replace(
                 "# template_model_name vide\n", "hooks.py", "m"
             )
         self.assertEqual(resultat, -1)
+
+    def test_egal_en_fin_de_fichier(self):
+        """Un « = » qui termine le fichier, ou que ne suivent que des
+        blancs, n'a pas de valeur : -1 et un message, pas d'IndexError."""
+        for texte in ("template_model_name =", "template_model_name = \n "):
+            with self.subTest(texte=texte):
+                with self.assertLogs(scm._logger, "ERROR"):
+                    resultat = scm.search_and_replace(texte, "hooks.py", "m")
+                self.assertEqual(resultat, -1)
 
 
 class TestFillSearchFieldCas(unittest.TestCase):
@@ -1214,14 +1268,19 @@ class TestFillSearchFieldCas(unittest.TestCase):
             "lambda s: (s, 1)",
         )
 
-    @unittest.expectedFailure
     def test_attribut_d_un_appel(self):
-        """Défaut : la branche prévue pour `default=uuid.uuid4().hex`
-        (avertir et rendre None) n'est jamais atteinte, car un ast.Attribute
-        a toujours `attr`. La remontée s'arrête sur l'ast.Call, dont `.id`
-        lève AttributeError et interrompt l'analyse du module."""
-        with self.assertLogs(scm._logger, "WARNING"):
-            self.assertIsNone(scm.fill_search_field(_expr("uuid.uuid4().hex")))
+        """Une chaîne d'attributs qui part d'un appel, comme
+        `default=uuid.uuid4().hex`, ou d'une constante, n'est pas
+        reconstituée : un avertissement nomme le nœud de départ et la
+        valeur est None."""
+        for source, noeud in (
+            ("uuid.uuid4().hex", "ast.Call"),
+            ('"a".upper', "ast.Constant"),
+        ):
+            with self.subTest(source=source):
+                with self.assertLogs(scm._logger, "WARNING") as journal:
+                    self.assertIsNone(scm.fill_search_field(_expr(source)))
+                self.assertIn(noeud, journal.output[0])
 
 
 if __name__ == "__main__":

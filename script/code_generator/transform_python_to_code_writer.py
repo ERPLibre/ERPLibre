@@ -3,6 +3,8 @@
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
 
 import argparse
+import contextlib
+import shlex
 import subprocess
 import sys
 import uuid
@@ -72,10 +74,13 @@ def main():
     last_nb_tab = 0
     nb_tab = 0
     no_tab = 0
+    block_spaces = {}
 
-    # Validate file format
+    # Validate file format, with the interpreter running this script; the
+    # quoted path reaches tabnanny as one argument, spaces included
     out = subprocess.run(
-        f"python -m tabnanny {config.file}",
+        f"{shlex.quote(sys.executable)} -m tabnanny"
+        f" {shlex.quote(config.file)}",
         shell=True,
         capture_output=True,
         text=True,
@@ -95,6 +100,7 @@ def main():
     unique_str = f"#{uuid.uuid4().hex}#"
 
     no_line = 1
+    line = ""
     with open(config.file, "r") as file:
         for line in file.readlines():
             nb_tab, nb_space = count_space_tab(line)
@@ -109,7 +115,14 @@ def main():
             new_line = new_line.replace('\\"\\"\\"', unique_str)
 
             status_no_tab = add_line(
-                cw, new_line, no_line, nb_tab, no_tab, no_tab, nb_space
+                cw,
+                new_line,
+                no_line,
+                nb_tab,
+                no_tab,
+                no_tab,
+                nb_space,
+                block_spaces=block_spaces,
             )
             if status_no_tab >= 0:
                 no_tab = status_no_tab
@@ -117,8 +130,8 @@ def main():
             last_nb_tab = nb_tab
             no_line += 1
     argument_print = ""
-    if line[-1] != "\n":
-        # Remove last endline if missing
+    if not line.endswith("\n"):
+        # Remove last endline if missing, or if the file is empty
         argument_print = ", end=''"
     # Ignore last character, it's an empty space
     # TODO find another technique to support """, instead of using uuid
@@ -144,16 +157,21 @@ def add_line(
     init_no_intend,
     nb_space,
     deindent=False,
+    block_spaces=None,
 ):
     """
-    Recursive check indent and write line
+    Write in cw the generator statements that emit one line
     :param cw: code_writer module
     :param line: line to write
-    :param line: actual position of line, useful for debug
-    :param nb_indent: number of indent to support
+    :param no_line: actual position of line, useful for debug
+    :param nb_indent: number of indent to support, -1 for an empty line
     :param no_indent: actual indentation
     :param init_no_intend: initial indentation, can detect if new indent or use the last
     :param nb_space: more space to add
+    :param deindent: the line comes back from a deeper level
+    :param block_spaces: dict level -> extra spaces of the block open at
+    that level in the generator, read and updated; shared across the lines
+    of one file, empty by default
     :return: the actual no_indent
     """
     max_indent = 19
@@ -163,1054 +181,44 @@ def add_line(
 
     if nb_indent == -1:
         if no_indent > 0:
-            cw.emit_raw(" " * no_indent * 4 + f"cw.emit()\n")
+            cw.emit_raw(" " * no_indent * 4 + "cw.emit()\n")
             return no_indent
         else:
             cw.emit("cw.emit()")
             return 0
-    elif nb_indent == no_indent:
-        if nb_indent == 0:
-            cw.emit(f'cw.emit("{line}")')
-            return 0
-        elif nb_indent == 1:
-            if no_indent != init_no_intend and not deindent:
-                cw.emit(f"with cw.indent({4 + nb_space if nb_space else ''}):")
+    if block_spaces is None:
+        block_spaces = {}
+    if no_indent != nb_indent:
+        deindent = no_indent > nb_indent
+        no_indent = nb_indent
+    if nb_indent == 0:
+        if nb_space:
+            cw.emit(f"with cw.indent({nb_space}):")
             with cw.indent():
                 cw.emit(f'cw.emit("{line}")')
-        elif nb_indent == 2:
-            if nb_indent - 1 > init_no_intend:
-                cw.emit(f"with cw.indent():")
-            # TODO support indent with cw.emit_raw
-            with cw.indent():
-                if no_indent != init_no_intend and not deindent:
-                    cw.emit(
-                        f"with cw.indent({4 + nb_space if nb_space else ''}):"
-                    )
-                with cw.indent():
-                    cw.emit(f'cw.emit("{line}")')
-        elif nb_indent == 3:
-            if nb_indent - 1 > init_no_intend:
-                cw.emit(f"with cw.indent():")
-            with cw.indent():
-                if nb_indent - 1 > init_no_intend:
-                    cw.emit(f"with cw.indent():")
-                with cw.indent():
-                    if no_indent != init_no_intend and not deindent:
-                        cw.emit(
-                            "with"
-                            f" cw.indent({4 + nb_space if nb_space else ''}):"
-                        )
-                    with cw.indent():
-                        cw.emit(f'cw.emit("{line}")')
-        elif nb_indent == 4:
-            if nb_indent - 1 > init_no_intend:
-                cw.emit(f"with cw.indent():")
-            with cw.indent():
-                if nb_indent - 1 > init_no_intend:
-                    cw.emit(f"with cw.indent():")
-                with cw.indent():
-                    if nb_indent - 1 > init_no_intend:
-                        cw.emit(f"with cw.indent():")
-                    with cw.indent():
-                        if no_indent != init_no_intend and not deindent:
-                            cw.emit(
-                                "with"
-                                f" cw.indent({4 + nb_space if nb_space else ''}):"
-                            )
-                        with cw.indent():
-                            cw.emit(f'cw.emit("{line}")')
-        elif nb_indent == 5:
-            if nb_indent - 1 > init_no_intend:
-                cw.emit(f"with cw.indent():")
-            with cw.indent():
-                if nb_indent - 1 > init_no_intend:
-                    cw.emit(f"with cw.indent():")
-                with cw.indent():
-                    if nb_indent - 1 > init_no_intend:
-                        cw.emit(f"with cw.indent():")
-                    with cw.indent():
-                        if nb_indent - 1 > init_no_intend:
-                            cw.emit(f"with cw.indent():")
-                        with cw.indent():
-                            if no_indent != init_no_intend and not deindent:
-                                cw.emit(
-                                    "with"
-                                    f" cw.indent({4 + nb_space if nb_space else ''}):"
-                                )
-                            with cw.indent():
-                                cw.emit(f'cw.emit("{line}")')
-        elif nb_indent == 6:
-            if nb_indent - 1 > init_no_intend:
-                cw.emit(f"with cw.indent():")
-            with cw.indent():
-                if nb_indent - 1 > init_no_intend:
-                    cw.emit(f"with cw.indent():")
-                with cw.indent():
-                    if nb_indent - 1 > init_no_intend:
-                        cw.emit(f"with cw.indent():")
-                    with cw.indent():
-                        if nb_indent - 1 > init_no_intend:
-                            cw.emit(f"with cw.indent():")
-                        with cw.indent():
-                            if nb_indent - 1 > init_no_intend:
-                                cw.emit(f"with cw.indent():")
-                            with cw.indent():
-                                if (
-                                    no_indent != init_no_intend
-                                    and not deindent
-                                ):
-                                    cw.emit(
-                                        "with"
-                                        f" cw.indent({4 + nb_space if nb_space else ''}):"
-                                    )
-                                with cw.indent():
-                                    cw.emit(f'cw.emit("{line}")')
-        elif nb_indent == 7:
-            if nb_indent - 1 > init_no_intend:
-                cw.emit(f"with cw.indent():")
-            with cw.indent():
-                if nb_indent - 1 > init_no_intend:
-                    cw.emit(f"with cw.indent():")
-                with cw.indent():
-                    if nb_indent - 1 > init_no_intend:
-                        cw.emit(f"with cw.indent():")
-                    with cw.indent():
-                        if nb_indent - 1 > init_no_intend:
-                            cw.emit(f"with cw.indent():")
-                        with cw.indent():
-                            if nb_indent - 1 > init_no_intend:
-                                cw.emit(f"with cw.indent():")
-                            with cw.indent():
-                                if nb_indent - 1 > init_no_intend:
-                                    cw.emit(f"with cw.indent():")
-                                with cw.indent():
-                                    if (
-                                        no_indent != init_no_intend
-                                        and not deindent
-                                    ):
-                                        cw.emit(
-                                            "with"
-                                            f" cw.indent({4 + nb_space if nb_space else ''}):"
-                                        )
-                                    with cw.indent():
-                                        cw.emit(f'cw.emit("{line}")')
-        elif nb_indent == 8:
-            if nb_indent - 1 > init_no_intend:
-                cw.emit(f"with cw.indent():")
-            with cw.indent():
-                if nb_indent - 1 > init_no_intend:
-                    cw.emit(f"with cw.indent():")
-                with cw.indent():
-                    if nb_indent - 1 > init_no_intend:
-                        cw.emit(f"with cw.indent():")
-                    with cw.indent():
-                        if nb_indent - 1 > init_no_intend:
-                            cw.emit(f"with cw.indent():")
-                        with cw.indent():
-                            if nb_indent - 1 > init_no_intend:
-                                cw.emit(f"with cw.indent():")
-                            with cw.indent():
-                                if nb_indent - 1 > init_no_intend:
-                                    cw.emit(f"with cw.indent():")
-                                with cw.indent():
-                                    if nb_indent - 1 > init_no_intend:
-                                        cw.emit(f"with cw.indent():")
-                                    with cw.indent():
-                                        if (
-                                            no_indent != init_no_intend
-                                            and not deindent
-                                        ):
-                                            cw.emit(
-                                                "with"
-                                                f" cw.indent({4 + nb_space if nb_space else ''}):"
-                                            )
-                                        with cw.indent():
-                                            cw.emit(f'cw.emit("{line}")')
-        elif nb_indent == 9:
-            if nb_indent - 1 > init_no_intend:
-                cw.emit(f"with cw.indent():")
-            with cw.indent():
-                if nb_indent - 1 > init_no_intend:
-                    cw.emit(f"with cw.indent():")
-                with cw.indent():
-                    if nb_indent - 1 > init_no_intend:
-                        cw.emit(f"with cw.indent():")
-                    with cw.indent():
-                        if nb_indent - 1 > init_no_intend:
-                            cw.emit(f"with cw.indent():")
-                        with cw.indent():
-                            if nb_indent - 1 > init_no_intend:
-                                cw.emit(f"with cw.indent():")
-                            with cw.indent():
-                                if nb_indent - 1 > init_no_intend:
-                                    cw.emit(f"with cw.indent():")
-                                with cw.indent():
-                                    if nb_indent - 1 > init_no_intend:
-                                        cw.emit(f"with cw.indent():")
-                                    with cw.indent():
-                                        if nb_indent - 1 > init_no_intend:
-                                            cw.emit(f"with cw.indent():")
-                                        with cw.indent():
-                                            if (
-                                                no_indent != init_no_intend
-                                                and not deindent
-                                            ):
-                                                cw.emit(
-                                                    "with"
-                                                    f" cw.indent({4 + nb_space if nb_space else ''}):"
-                                                )
-                                            with cw.indent():
-                                                cw.emit(f'cw.emit("{line}")')
-        elif nb_indent == 10:
-            if nb_indent - 1 > init_no_intend:
-                cw.emit(f"with cw.indent():")
-            with cw.indent():
-                if nb_indent - 1 > init_no_intend:
-                    cw.emit(f"with cw.indent():")
-                with cw.indent():
-                    if nb_indent - 1 > init_no_intend:
-                        cw.emit(f"with cw.indent():")
-                    with cw.indent():
-                        if nb_indent - 1 > init_no_intend:
-                            cw.emit(f"with cw.indent():")
-                        with cw.indent():
-                            if nb_indent - 1 > init_no_intend:
-                                cw.emit(f"with cw.indent():")
-                            with cw.indent():
-                                if nb_indent - 1 > init_no_intend:
-                                    cw.emit(f"with cw.indent():")
-                                with cw.indent():
-                                    if nb_indent - 1 > init_no_intend:
-                                        cw.emit(f"with cw.indent():")
-                                    with cw.indent():
-                                        if nb_indent - 1 > init_no_intend:
-                                            cw.emit(f"with cw.indent():")
-                                        with cw.indent():
-                                            if nb_indent - 1 > init_no_intend:
-                                                cw.emit(f"with cw.indent():")
-                                            with cw.indent():
-                                                if (
-                                                    no_indent != init_no_intend
-                                                    and not deindent
-                                                ):
-                                                    cw.emit(
-                                                        "with"
-                                                        f" cw.indent({4 + nb_space if nb_space else ''}):"
-                                                    )
-                                                with cw.indent():
-                                                    cw.emit(
-                                                        f'cw.emit("{line}")'
-                                                    )
-        elif nb_indent == 11:
-            if nb_indent - 1 > init_no_intend:
-                cw.emit(f"with cw.indent():")
-            with cw.indent():
-                if nb_indent - 1 > init_no_intend:
-                    cw.emit(f"with cw.indent():")
-                with cw.indent():
-                    if nb_indent - 1 > init_no_intend:
-                        cw.emit(f"with cw.indent():")
-                    with cw.indent():
-                        if nb_indent - 1 > init_no_intend:
-                            cw.emit(f"with cw.indent():")
-                        with cw.indent():
-                            if nb_indent - 1 > init_no_intend:
-                                cw.emit(f"with cw.indent():")
-                            with cw.indent():
-                                if nb_indent - 1 > init_no_intend:
-                                    cw.emit(f"with cw.indent():")
-                                with cw.indent():
-                                    if nb_indent - 1 > init_no_intend:
-                                        cw.emit(f"with cw.indent():")
-                                    with cw.indent():
-                                        if nb_indent - 1 > init_no_intend:
-                                            cw.emit(f"with cw.indent():")
-                                        with cw.indent():
-                                            if nb_indent - 1 > init_no_intend:
-                                                cw.emit(f"with cw.indent():")
-                                            with cw.indent():
-                                                if (
-                                                    nb_indent - 1
-                                                    > init_no_intend
-                                                ):
-                                                    cw.emit(
-                                                        f"with cw.indent():"
-                                                    )
-                                                with cw.indent():
-                                                    if (
-                                                        no_indent
-                                                        != init_no_intend
-                                                    ):
-                                                        cw.emit(
-                                                            "with"
-                                                            f" cw.indent({4 + nb_space if nb_space else ''}):"
-                                                        )
-                                                    with cw.indent():
-                                                        cw.emit(
-                                                            f'cw.emit("{line}")'
-                                                        )
-        elif nb_indent == 12:
-            if nb_indent - 1 > init_no_intend:
-                cw.emit(f"with cw.indent():")
-            with cw.indent():
-                if nb_indent - 1 > init_no_intend:
-                    cw.emit(f"with cw.indent():")
-                with cw.indent():
-                    if nb_indent - 1 > init_no_intend:
-                        cw.emit(f"with cw.indent():")
-                    with cw.indent():
-                        if nb_indent - 1 > init_no_intend:
-                            cw.emit(f"with cw.indent():")
-                        with cw.indent():
-                            if nb_indent - 1 > init_no_intend:
-                                cw.emit(f"with cw.indent():")
-                            with cw.indent():
-                                if nb_indent - 1 > init_no_intend:
-                                    cw.emit(f"with cw.indent():")
-                                with cw.indent():
-                                    if nb_indent - 1 > init_no_intend:
-                                        cw.emit(f"with cw.indent():")
-                                    with cw.indent():
-                                        if nb_indent - 1 > init_no_intend:
-                                            cw.emit(f"with cw.indent():")
-                                        with cw.indent():
-                                            if nb_indent - 1 > init_no_intend:
-                                                cw.emit(f"with cw.indent():")
-                                            with cw.indent():
-                                                if (
-                                                    nb_indent - 1
-                                                    > init_no_intend
-                                                ):
-                                                    cw.emit(
-                                                        f"with cw.indent():"
-                                                    )
-                                                with cw.indent():
-                                                    if (
-                                                        nb_indent - 1
-                                                        > init_no_intend
-                                                    ):
-                                                        cw.emit(
-                                                            f"with"
-                                                            f" cw.indent():"
-                                                        )
-                                                    with cw.indent():
-                                                        if (
-                                                            no_indent
-                                                            != init_no_intend
-                                                        ):
-                                                            cw.emit(
-                                                                "with"
-                                                                f" cw.indent({4 + nb_space if nb_space else ''}):"
-                                                            )
-                                                        with cw.indent():
-                                                            cw.emit(
-                                                                f'cw.emit("{line}")'
-                                                            )
-        elif nb_indent == 13:
-            if nb_indent - 1 > init_no_intend:
-                cw.emit(f"with cw.indent():")
-            with cw.indent():
-                if nb_indent - 1 > init_no_intend:
-                    cw.emit(f"with cw.indent():")
-                with cw.indent():
-                    if nb_indent - 1 > init_no_intend:
-                        cw.emit(f"with cw.indent():")
-                    with cw.indent():
-                        if nb_indent - 1 > init_no_intend:
-                            cw.emit(f"with cw.indent():")
-                        with cw.indent():
-                            if nb_indent - 1 > init_no_intend:
-                                cw.emit(f"with cw.indent():")
-                            with cw.indent():
-                                if nb_indent - 1 > init_no_intend:
-                                    cw.emit(f"with cw.indent():")
-                                with cw.indent():
-                                    if nb_indent - 1 > init_no_intend:
-                                        cw.emit(f"with cw.indent():")
-                                    with cw.indent():
-                                        if nb_indent - 1 > init_no_intend:
-                                            cw.emit(f"with cw.indent():")
-                                        with cw.indent():
-                                            if nb_indent - 1 > init_no_intend:
-                                                cw.emit(f"with cw.indent():")
-                                            with cw.indent():
-                                                if (
-                                                    nb_indent - 1
-                                                    > init_no_intend
-                                                ):
-                                                    cw.emit(
-                                                        f"with cw.indent():"
-                                                    )
-                                                with cw.indent():
-                                                    if (
-                                                        nb_indent - 1
-                                                        > init_no_intend
-                                                    ):
-                                                        cw.emit(
-                                                            f"with"
-                                                            f" cw.indent():"
-                                                        )
-                                                    with cw.indent():
-                                                        if (
-                                                            nb_indent - 1
-                                                            > init_no_intend
-                                                        ):
-                                                            cw.emit(
-                                                                f"with"
-                                                                f" cw.indent():"
-                                                            )
-                                                        with cw.indent():
-                                                            if (
-                                                                no_indent
-                                                                != init_no_intend
-                                                            ):
-                                                                cw.emit(
-                                                                    "with"
-                                                                    f" cw.indent({4 + nb_space if nb_space else ''}):"
-                                                                )
-                                                            with cw.indent():
-                                                                cw.emit(
-                                                                    f'cw.emit("{line}")'
-                                                                )
-        elif nb_indent == 14:
-            if nb_indent - 1 > init_no_intend:
-                cw.emit(f"with cw.indent():")
-            with cw.indent():
-                if nb_indent - 1 > init_no_intend:
-                    cw.emit(f"with cw.indent():")
-                    if nb_indent - 1 > init_no_intend:
-                        cw.emit(f"with cw.indent():")
-                with cw.indent():
-                    if nb_indent - 1 > init_no_intend:
-                        cw.emit(f"with cw.indent():")
-                    with cw.indent():
-                        if nb_indent - 1 > init_no_intend:
-                            cw.emit(f"with cw.indent():")
-                        with cw.indent():
-                            if nb_indent - 1 > init_no_intend:
-                                cw.emit(f"with cw.indent():")
-                            with cw.indent():
-                                if nb_indent - 1 > init_no_intend:
-                                    cw.emit(f"with cw.indent():")
-                                with cw.indent():
-                                    if nb_indent - 1 > init_no_intend:
-                                        cw.emit(f"with cw.indent():")
-                                    with cw.indent():
-                                        if nb_indent - 1 > init_no_intend:
-                                            cw.emit(f"with cw.indent():")
-                                        with cw.indent():
-                                            if nb_indent - 1 > init_no_intend:
-                                                cw.emit(f"with cw.indent():")
-                                            with cw.indent():
-                                                if (
-                                                    nb_indent - 1
-                                                    > init_no_intend
-                                                ):
-                                                    cw.emit(
-                                                        f"with cw.indent():"
-                                                    )
-                                                with cw.indent():
-                                                    if (
-                                                        nb_indent - 1
-                                                        > init_no_intend
-                                                    ):
-                                                        cw.emit(
-                                                            f"with"
-                                                            f" cw.indent():"
-                                                        )
-                                                    with cw.indent():
-                                                        if (
-                                                            nb_indent - 1
-                                                            > init_no_intend
-                                                        ):
-                                                            cw.emit(
-                                                                f"with"
-                                                                f" cw.indent():"
-                                                            )
-                                                        with cw.indent():
-                                                            if (
-                                                                nb_indent - 1
-                                                                > init_no_intend
-                                                            ):
-                                                                cw.emit(
-                                                                    f"with"
-                                                                    f" cw.indent():"
-                                                                )
-                                                            with cw.indent():
-                                                                if (
-                                                                    no_indent
-                                                                    != init_no_intend
-                                                                ):
-                                                                    cw.emit(
-                                                                        "with"
-                                                                        f" cw.indent({4 + nb_space if nb_space else ''}):"
-                                                                    )
-                                                                with (
-                                                                    cw.indent()
-                                                                ):
-                                                                    cw.emit(
-                                                                        f'cw.emit("{line}")'
-                                                                    )
-        elif nb_indent == 15:
-            if nb_indent - 1 > init_no_intend:
-                cw.emit(f"with cw.indent():")
-            with cw.indent():
-                if nb_indent - 1 > init_no_intend:
-                    cw.emit(f"with cw.indent():")
-                with cw.indent():
-                    if nb_indent - 1 > init_no_intend:
-                        cw.emit(f"with cw.indent():")
-                    with cw.indent():
-                        if nb_indent - 1 > init_no_intend:
-                            cw.emit(f"with cw.indent():")
-                        with cw.indent():
-                            if nb_indent - 1 > init_no_intend:
-                                cw.emit(f"with cw.indent():")
-                                if nb_indent - 1 > init_no_intend:
-                                    cw.emit(f"with cw.indent():")
-                            with cw.indent():
-                                if nb_indent - 1 > init_no_intend:
-                                    cw.emit(f"with cw.indent():")
-                                with cw.indent():
-                                    if nb_indent - 1 > init_no_intend:
-                                        cw.emit(f"with cw.indent():")
-                                    with cw.indent():
-                                        if nb_indent - 1 > init_no_intend:
-                                            cw.emit(f"with cw.indent():")
-                                        with cw.indent():
-                                            if nb_indent - 1 > init_no_intend:
-                                                cw.emit(f"with cw.indent():")
-                                            with cw.indent():
-                                                if (
-                                                    nb_indent - 1
-                                                    > init_no_intend
-                                                ):
-                                                    cw.emit(
-                                                        f"with cw.indent():"
-                                                    )
-                                                with cw.indent():
-                                                    if (
-                                                        nb_indent - 1
-                                                        > init_no_intend
-                                                    ):
-                                                        cw.emit(
-                                                            f"with"
-                                                            f" cw.indent():"
-                                                        )
-                                                    with cw.indent():
-                                                        if (
-                                                            nb_indent - 1
-                                                            > init_no_intend
-                                                        ):
-                                                            cw.emit(
-                                                                f"with"
-                                                                f" cw.indent():"
-                                                            )
-                                                        with cw.indent():
-                                                            if (
-                                                                nb_indent - 1
-                                                                > init_no_intend
-                                                            ):
-                                                                cw.emit(
-                                                                    f"with"
-                                                                    f" cw.indent():"
-                                                                )
-                                                            with cw.indent():
-                                                                if (
-                                                                    nb_indent
-                                                                    - 1
-                                                                    > init_no_intend
-                                                                ):
-                                                                    cw.emit(
-                                                                        f"with"
-                                                                        f" cw.indent():"
-                                                                    )
-                                                                with (
-                                                                    cw.indent()
-                                                                ):
-                                                                    if (
-                                                                        no_indent
-                                                                        != init_no_intend
-                                                                    ):
-                                                                        cw.emit(
-                                                                            "with"
-                                                                            f" cw.indent({4 + nb_space if nb_space else ''}):"
-                                                                        )
-                                                                    with cw.indent():
-                                                                        cw.emit(
-                                                                            f'cw.emit("{line}")'
-                                                                        )
-        elif nb_indent == 16:
-            if nb_indent - 1 > init_no_intend:
-                cw.emit(f"with cw.indent():")
-            with cw.indent():
-                if nb_indent - 1 > init_no_intend:
-                    cw.emit(f"with cw.indent():")
-                with cw.indent():
-                    if nb_indent - 1 > init_no_intend:
-                        cw.emit(f"with cw.indent():")
-                    with cw.indent():
-                        if nb_indent - 1 > init_no_intend:
-                            cw.emit(f"with cw.indent():")
-                        with cw.indent():
-                            if nb_indent - 1 > init_no_intend:
-                                cw.emit(f"with cw.indent():")
-                            with cw.indent():
-                                if nb_indent - 1 > init_no_intend:
-                                    cw.emit(f"with cw.indent():")
-                                with cw.indent():
-                                    if nb_indent - 1 > init_no_intend:
-                                        cw.emit(f"with cw.indent():")
-                                    with cw.indent():
-                                        if nb_indent - 1 > init_no_intend:
-                                            cw.emit(f"with cw.indent():")
-                                        with cw.indent():
-                                            if nb_indent - 1 > init_no_intend:
-                                                cw.emit(f"with cw.indent():")
-                                            with cw.indent():
-                                                if (
-                                                    nb_indent - 1
-                                                    > init_no_intend
-                                                ):
-                                                    cw.emit(
-                                                        f"with cw.indent():"
-                                                    )
-                                                with cw.indent():
-                                                    if (
-                                                        nb_indent - 1
-                                                        > init_no_intend
-                                                    ):
-                                                        cw.emit(
-                                                            f"with"
-                                                            f" cw.indent():"
-                                                        )
-                                                    with cw.indent():
-                                                        if (
-                                                            nb_indent - 1
-                                                            > init_no_intend
-                                                        ):
-                                                            cw.emit(
-                                                                f"with"
-                                                                f" cw.indent():"
-                                                            )
-                                                        with cw.indent():
-                                                            if (
-                                                                nb_indent - 1
-                                                                > init_no_intend
-                                                            ):
-                                                                cw.emit(
-                                                                    f"with"
-                                                                    f" cw.indent():"
-                                                                )
-                                                            with cw.indent():
-                                                                if (
-                                                                    nb_indent
-                                                                    - 1
-                                                                    > init_no_intend
-                                                                ):
-                                                                    cw.emit(
-                                                                        f"with"
-                                                                        f" cw.indent():"
-                                                                    )
-                                                                with (
-                                                                    cw.indent()
-                                                                ):
-                                                                    if (
-                                                                        nb_indent
-                                                                        - 1
-                                                                        > init_no_intend
-                                                                    ):
-                                                                        cw.emit(
-                                                                            f"with"
-                                                                            f" cw.indent():"
-                                                                        )
-                                                                    with cw.indent():
-                                                                        if (
-                                                                            no_indent
-                                                                            != init_no_intend
-                                                                        ):
-                                                                            cw.emit(
-                                                                                f"with cw.indent({4 + nb_space if nb_space else ''}):"
-                                                                            )
-                                                                        with cw.indent():
-                                                                            cw.emit(
-                                                                                f'cw.emit("{line}")'
-                                                                            )
-        elif nb_indent == 17:
-            if nb_indent - 1 > init_no_intend:
-                cw.emit(f"with cw.indent():")
-            with cw.indent():
-                if nb_indent - 1 > init_no_intend:
-                    cw.emit(f"with cw.indent():")
-                with cw.indent():
-                    if nb_indent - 1 > init_no_intend:
-                        cw.emit(f"with cw.indent():")
-                    with cw.indent():
-                        if nb_indent - 1 > init_no_intend:
-                            cw.emit(f"with cw.indent():")
-                        with cw.indent():
-                            if nb_indent - 1 > init_no_intend:
-                                cw.emit(f"with cw.indent():")
-                            with cw.indent():
-                                if nb_indent - 1 > init_no_intend:
-                                    cw.emit(f"with cw.indent():")
-                                with cw.indent():
-                                    if nb_indent - 1 > init_no_intend:
-                                        cw.emit(f"with cw.indent():")
-                                    with cw.indent():
-                                        if nb_indent - 1 > init_no_intend:
-                                            cw.emit(f"with cw.indent():")
-                                        with cw.indent():
-                                            if nb_indent - 1 > init_no_intend:
-                                                cw.emit(f"with cw.indent():")
-                                            with cw.indent():
-                                                if (
-                                                    nb_indent - 1
-                                                    > init_no_intend
-                                                ):
-                                                    cw.emit(
-                                                        f"with cw.indent():"
-                                                    )
-                                                with cw.indent():
-                                                    if (
-                                                        nb_indent - 1
-                                                        > init_no_intend
-                                                    ):
-                                                        cw.emit(
-                                                            f"with"
-                                                            f" cw.indent():"
-                                                        )
-                                                    with cw.indent():
-                                                        if (
-                                                            nb_indent - 1
-                                                            > init_no_intend
-                                                        ):
-                                                            cw.emit(
-                                                                f"with"
-                                                                f" cw.indent():"
-                                                            )
-                                                        with cw.indent():
-                                                            if (
-                                                                nb_indent - 1
-                                                                > init_no_intend
-                                                            ):
-                                                                cw.emit(
-                                                                    f"with"
-                                                                    f" cw.indent():"
-                                                                )
-                                                            with cw.indent():
-                                                                if (
-                                                                    nb_indent
-                                                                    - 1
-                                                                    > init_no_intend
-                                                                ):
-                                                                    cw.emit(
-                                                                        f"with"
-                                                                        f" cw.indent():"
-                                                                    )
-                                                                with (
-                                                                    cw.indent()
-                                                                ):
-                                                                    if (
-                                                                        nb_indent
-                                                                        - 1
-                                                                        > init_no_intend
-                                                                    ):
-                                                                        cw.emit(
-                                                                            f"with"
-                                                                            f" cw.indent():"
-                                                                        )
-                                                                    with cw.indent():
-                                                                        if (
-                                                                            nb_indent
-                                                                            - 1
-                                                                            > init_no_intend
-                                                                        ):
-                                                                            cw.emit(
-                                                                                f"with cw.indent():"
-                                                                            )
-                                                                        with cw.indent():
-                                                                            if (
-                                                                                no_indent
-                                                                                != init_no_intend
-                                                                            ):
-                                                                                cw.emit(
-                                                                                    f"with cw.indent({4 + nb_space if nb_space else ''}):"
-                                                                                )
-                                                                            with cw.indent():
-                                                                                cw.emit(
-                                                                                    f'cw.emit("{line}")'
-                                                                                )
-        elif nb_indent == 18:
-            if nb_indent - 1 > init_no_intend:
-                cw.emit(f"with cw.indent():")
-                if nb_indent - 1 > init_no_intend:
-                    cw.emit(f"with cw.indent():")
-            with cw.indent():
-                if nb_indent - 1 > init_no_intend:
-                    cw.emit(f"with cw.indent():")
-                with cw.indent():
-                    if nb_indent - 1 > init_no_intend:
-                        cw.emit(f"with cw.indent():")
-                    with cw.indent():
-                        if nb_indent - 1 > init_no_intend:
-                            cw.emit(f"with cw.indent():")
-                        with cw.indent():
-                            if nb_indent - 1 > init_no_intend:
-                                cw.emit(f"with cw.indent():")
-                            with cw.indent():
-                                if nb_indent - 1 > init_no_intend:
-                                    cw.emit(f"with cw.indent():")
-                                with cw.indent():
-                                    if nb_indent - 1 > init_no_intend:
-                                        cw.emit(f"with cw.indent():")
-                                    with cw.indent():
-                                        if nb_indent - 1 > init_no_intend:
-                                            cw.emit(f"with cw.indent():")
-                                        with cw.indent():
-                                            if nb_indent - 1 > init_no_intend:
-                                                cw.emit(f"with cw.indent():")
-                                            with cw.indent():
-                                                if (
-                                                    nb_indent - 1
-                                                    > init_no_intend
-                                                ):
-                                                    cw.emit(
-                                                        f"with cw.indent():"
-                                                    )
-                                                with cw.indent():
-                                                    if (
-                                                        nb_indent - 1
-                                                        > init_no_intend
-                                                    ):
-                                                        cw.emit(
-                                                            f"with"
-                                                            f" cw.indent():"
-                                                        )
-                                                    with cw.indent():
-                                                        if (
-                                                            nb_indent - 1
-                                                            > init_no_intend
-                                                        ):
-                                                            cw.emit(
-                                                                f"with"
-                                                                f" cw.indent():"
-                                                            )
-                                                        with cw.indent():
-                                                            if (
-                                                                nb_indent - 1
-                                                                > init_no_intend
-                                                            ):
-                                                                cw.emit(
-                                                                    f"with"
-                                                                    f" cw.indent():"
-                                                                )
-                                                            with cw.indent():
-                                                                if (
-                                                                    nb_indent
-                                                                    - 1
-                                                                    > init_no_intend
-                                                                ):
-                                                                    cw.emit(
-                                                                        f"with"
-                                                                        f" cw.indent():"
-                                                                    )
-                                                                with (
-                                                                    cw.indent()
-                                                                ):
-                                                                    if (
-                                                                        nb_indent
-                                                                        - 1
-                                                                        > init_no_intend
-                                                                    ):
-                                                                        cw.emit(
-                                                                            f"with"
-                                                                            f" cw.indent():"
-                                                                        )
-                                                                    with cw.indent():
-                                                                        if (
-                                                                            nb_indent
-                                                                            - 1
-                                                                            > init_no_intend
-                                                                        ):
-                                                                            cw.emit(
-                                                                                f"with cw.indent():"
-                                                                            )
-                                                                        with cw.indent():
-                                                                            if (
-                                                                                nb_indent
-                                                                                - 1
-                                                                                > init_no_intend
-                                                                            ):
-                                                                                cw.emit(
-                                                                                    f"with cw.indent():"
-                                                                                )
-                                                                            with cw.indent():
-                                                                                if (
-                                                                                    no_indent
-                                                                                    != init_no_intend
-                                                                                ):
-                                                                                    cw.emit(
-                                                                                        f"with cw.indent({4 + nb_space if nb_space else ''}):"
-                                                                                    )
-                                                                                with cw.indent():
-                                                                                    cw.emit(
-                                                                                        f'cw.emit("{line}")'
-                                                                                    )
-        elif nb_indent == 19:
-            if nb_indent - 1 > init_no_intend:
-                cw.emit(f"with cw.indent():")
-                if nb_indent - 1 > init_no_intend:
-                    cw.emit(f"with cw.indent():")
-                    if nb_indent - 1 > init_no_intend:
-                        cw.emit(f"with cw.indent():")
-            with cw.indent():
-                if nb_indent - 1 > init_no_intend:
-                    cw.emit(f"with cw.indent():")
-                with cw.indent():
-                    if nb_indent - 1 > init_no_intend:
-                        cw.emit(f"with cw.indent():")
-                    with cw.indent():
-                        if nb_indent - 1 > init_no_intend:
-                            cw.emit(f"with cw.indent():")
-                        with cw.indent():
-                            if nb_indent - 1 > init_no_intend:
-                                cw.emit(f"with cw.indent():")
-                            with cw.indent():
-                                if nb_indent - 1 > init_no_intend:
-                                    cw.emit(f"with cw.indent():")
-                                with cw.indent():
-                                    if nb_indent - 1 > init_no_intend:
-                                        cw.emit(f"with cw.indent():")
-                                    with cw.indent():
-                                        if nb_indent - 1 > init_no_intend:
-                                            cw.emit(f"with cw.indent():")
-                                        with cw.indent():
-                                            if nb_indent - 1 > init_no_intend:
-                                                cw.emit(f"with cw.indent():")
-                                            with cw.indent():
-                                                if (
-                                                    nb_indent - 1
-                                                    > init_no_intend
-                                                ):
-                                                    cw.emit(
-                                                        f"with cw.indent():"
-                                                    )
-                                                with cw.indent():
-                                                    if (
-                                                        nb_indent - 1
-                                                        > init_no_intend
-                                                    ):
-                                                        cw.emit(
-                                                            f"with"
-                                                            f" cw.indent():"
-                                                        )
-                                                    with cw.indent():
-                                                        if (
-                                                            nb_indent - 1
-                                                            > init_no_intend
-                                                        ):
-                                                            cw.emit(
-                                                                f"with"
-                                                                f" cw.indent():"
-                                                            )
-                                                        with cw.indent():
-                                                            if (
-                                                                nb_indent - 1
-                                                                > init_no_intend
-                                                            ):
-                                                                cw.emit(
-                                                                    f"with"
-                                                                    f" cw.indent():"
-                                                                )
-                                                            with cw.indent():
-                                                                if (
-                                                                    nb_indent
-                                                                    - 1
-                                                                    > init_no_intend
-                                                                ):
-                                                                    cw.emit(
-                                                                        f"with"
-                                                                        f" cw.indent():"
-                                                                    )
-                                                                with (
-                                                                    cw.indent()
-                                                                ):
-                                                                    if (
-                                                                        nb_indent
-                                                                        - 1
-                                                                        > init_no_intend
-                                                                    ):
-                                                                        cw.emit(
-                                                                            f"with"
-                                                                            f" cw.indent():"
-                                                                        )
-                                                                    with cw.indent():
-                                                                        if (
-                                                                            nb_indent
-                                                                            - 1
-                                                                            > init_no_intend
-                                                                        ):
-                                                                            cw.emit(
-                                                                                f"with cw.indent():"
-                                                                            )
-                                                                        with cw.indent():
-                                                                            if (
-                                                                                nb_indent
-                                                                                - 1
-                                                                                > init_no_intend
-                                                                            ):
-                                                                                cw.emit(
-                                                                                    f"with cw.indent():"
-                                                                                )
-                                                                            with cw.indent():
-                                                                                if (
-                                                                                    nb_indent
-                                                                                    - 1
-                                                                                    > init_no_intend
-                                                                                ):
-                                                                                    cw.emit(
-                                                                                        f"with cw.indent():"
-                                                                                    )
-                                                                                with cw.indent():
-                                                                                    if (
-                                                                                        no_indent
-                                                                                        != init_no_intend
-                                                                                    ):
-                                                                                        cw.emit(
-                                                                                            f"with cw.indent({4 + nb_space if nb_space else ''}):"
-                                                                                        )
-                                                                                    with cw.indent():
-                                                                                        cw.emit(
-                                                                                            f'cw.emit("{line}")'
-                                                                                        )
-        return nb_indent
-    else:
-        if no_indent > nb_indent:
-            # deindent
-            return add_line(
-                cw,
-                line,
-                no_line,
-                nb_indent,
-                no_indent - 1,
-                init_no_intend,
-                nb_space,
-                deindent=True,
-            )
         else:
-            # indent
-            return add_line(
-                cw,
-                line,
-                no_line,
-                nb_indent,
-                no_indent + 1,
-                init_no_intend,
-                nb_space,
-            )
-    print("BUG")
-    return -1
+            cw.emit(f'cw.emit("{line}")')
+        return 0
+    # The generator code of level n sits under n - 1 blocks of this cw. A
+    # jump of more than one level reopens every block from the margin; the
+    # last block takes the extra spaces of the line. A line that stays on
+    # its level, or comes back to it, reopens the block when its extra
+    # spaces differ from the ones the open block already adds.
+    with contextlib.ExitStack() as blocks:
+        for level in range(1, nb_indent):
+            if nb_indent - 1 > init_no_intend:
+                cw.emit("with cw.indent():")
+                block_spaces[level] = 0
+            blocks.enter_context(cw.indent())
+        entered = no_indent != init_no_intend and not deindent
+        if entered or block_spaces.get(nb_indent, 0) != nb_space:
+            # The parent block already adds its own extra spaces
+            width = 4 + nb_space - block_spaces.get(nb_indent - 1, 0)
+            cw.emit(f"with cw.indent({width if width != 4 else ''}):")
+            block_spaces[nb_indent] = nb_space
+        with cw.indent():
+            cw.emit(f'cw.emit("{line}")')
+    return nb_indent
 
 
 if __name__ == "__main__":

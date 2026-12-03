@@ -193,7 +193,7 @@ class TestCountSpaceTab(unittest.TestCase):
         self.assertEqual(tp.count_space_tab("\t\t  x\n"), (2, 2))
 
     def test_blank_and_whitespace_only_lines_are_marked_minus_one(self):
-        for ligne in ("\n", "\r\n", "        \n", "\t\n"):
+        for ligne in ("\n", "\r", "\r\n", "        \n", "\t\n"):
             with self.subTest(ligne=ligne):
                 self.assertEqual(tp.count_space_tab(ligne), (-1, 0))
 
@@ -404,15 +404,15 @@ class TestMain(CasTransformation):
 
 
 class TestDefautsConnus(CasTransformation):
-    """Défauts du transformateur, laissés tels quels : chaque
-    test dit le comportement attendu et échoue tant que le défaut reste."""
+    """Bords du transformateur : sous-indentation, saut de plusieurs
+    niveaux, fichier vide, chemin qui contient une espace."""
 
-    @unittest.expectedFailure
     def test_sub_indentation_on_the_same_level_is_kept(self):
-        """Défaut : au niveau ≥ 1, les espaces en surplus d'un multiple de 4
-        ne sont rendus que lorsque le niveau change. Une ligne qui reste au
-        même niveau que la précédente (texte décalé dans une docstring) ou
-        qui y revient par une désindentation perd ses espaces en trop."""
+        """Au niveau ≥ 1, une ligne garde ses espaces en surplus d'un
+        multiple de 4, qu'elle reste au niveau de la précédente (texte
+        décalé dans une docstring) ou qu'elle y revienne par une
+        désindentation ; la ligne suivante sans surplus revient au
+        multiple de 4."""
         source = (
             "def f():\n"
             '    """Résumé.\n'
@@ -422,62 +422,74 @@ class TestDefautsConnus(CasTransformation):
             '    """\n'
         )
         self.assertEqual(self.aller_retour(source), source)
+        source = (
+            "def f():\n"
+            "    x = g(\n"
+            "          1,\n"
+            "          2,\n"
+            "        h(\n"
+            "            3),\n"
+            "      4)\n"
+            "    return x\n"
+        )
+        self.assertEqual(self.aller_retour(source), source)
 
-    @unittest.expectedFailure
     def test_extra_spaces_at_top_level_are_kept(self):
-        """Défaut : au niveau 0, la branche `nb_indent == 0` d'add_line
-        ignore nb_space ; une continuation indentée de moins de 4 espaces
-        revient collée à la marge."""
+        """Au niveau 0, une continuation indentée de moins de 4 espaces
+        garde ses espaces, et la ligne suivante revient à la marge."""
         source = "x = (\n  1)\ny = 2\n"
         self.assertEqual(self.aller_retour(source), source)
 
+    def test_a_block_under_extra_spaces_adds_only_its_own(self):
+        """Un niveau ouvert sous une ligne qui porte des espaces en
+        surplus garde le retrait de la source : son bloc ne rajoute pas
+        le surplus de son parent."""
+        for source in (
+            "x = f(\n      a(\n          b))\n",
+            'def f():\n    """Résumé.\n\n      décalé\n'
+            '          plus_decale\n    """\n',
+        ):
+            with self.subTest(source=source):
+                self.assertEqual(self.aller_retour(source), source)
+
     def verifier_saut(self, arrivee):
-        """Défaut : pour les profondeurs 14, 15, 18 et 19, add_line émet
-        deux `with cw.indent():` au même retrait quand la ligne arrive de
-        plus d'un niveau plus haut. Le générateur produit ne compile pas
-        (IndentationError). Une méthode par profondeur : sous
-        expectedFailure, le premier subTest en échec arrêterait les
-        suivants."""
+        """Une ligne qui arrive de deux niveaux plus haut ouvre un seul
+        `with cw.indent():` par niveau traversé, et le générateur compile.
+        Une méthode par profondeur : chacune nomme la sienne en échec."""
         source = saut(arrivee - 2, arrivee)
         self.assertEqual(self.aller_retour(source), source)
 
-    @unittest.expectedFailure
     def test_a_two_level_jump_to_depth_14_compiles(self):
-        """Défaut : voir verifier_saut."""
+        """Voir verifier_saut."""
         self.verifier_saut(14)
 
-    @unittest.expectedFailure
     def test_a_two_level_jump_to_depth_15_compiles(self):
-        """Défaut : voir verifier_saut."""
+        """Voir verifier_saut."""
         self.verifier_saut(15)
 
-    @unittest.expectedFailure
     def test_a_two_level_jump_to_depth_18_compiles(self):
-        """Défaut : voir verifier_saut."""
+        """Voir verifier_saut."""
         self.verifier_saut(18)
 
-    @unittest.expectedFailure
     def test_a_two_level_jump_to_depth_19_compiles(self):
-        """Défaut : voir verifier_saut."""
+        """Voir verifier_saut."""
         self.verifier_saut(19)
 
-    @unittest.expectedFailure
     def test_an_empty_file_gives_an_empty_generator_output(self):
-        """Défaut : main() lit `line` après la boucle sur les lignes ; un
-        fichier vide la laisse non définie et lève UnboundLocalError au
-        lieu de produire un générateur qui n'imprime rien."""
+        """Un fichier vide produit un générateur qui n'imprime rien, pas
+        même un saut de ligne."""
         self.assertEqual(self.aller_retour(""), "")
 
-    @unittest.expectedFailure
     def test_a_path_with_a_space_reaches_tabnanny_as_one_argument(self):
-        """Défaut : la commande tabnanny est une chaîne passée au shell
-        sans citation du chemin. Un chemin qui contient une espace arrive
-        en deux arguments ; tabnanny se plaint d'un fichier introuvable et
-        main() s'arrête."""
+        """La commande tabnanny, passée au shell, cite le chemin : un
+        chemin qui contient une espace arrive en un seul argument. Elle
+        lance l'interpréteur courant, et non le `python` du PATH."""
         entree = self.ecrire("x = 1\n", nom="dossier demo.py")
         _, faux_subprocess = self.lancer_main(["-f", entree])
         commande = faux_subprocess.run.call_args.args[0]
-        self.assertEqual(shlex.split(commande)[-1], entree)
+        self.assertEqual(
+            shlex.split(commande), [sys.executable, "-m", "tabnanny", entree]
+        )
 
 
 if __name__ == "__main__":

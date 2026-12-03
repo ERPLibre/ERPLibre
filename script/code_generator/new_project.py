@@ -29,7 +29,7 @@ if not os.path.isfile(filename_odoo_version):
     _logger.error(f"Missing file {filename_odoo_version}")
     sys.exit(1)
 with open(filename_odoo_version, "r") as f:
-    odoo_version = f.readline()
+    odoo_version = f.readline().strip()
 
 CODE_GENERATOR_DIRECTORY = (
     f"./odoo{odoo_version}/addons/TechnoLibre_odoo-code-generator-template/"
@@ -276,6 +276,20 @@ class ProjectManagement:
         git_repo.git.restore(relative_path)
 
     def generate_module(self):
+        """Generate the template, the code_generator, then the module.
+
+        The temporary Odoo configuration written by update_config() is
+        removed on return, success or not. keep_bd_alive keeps it with the
+        databases, whose addons_path it holds.
+        """
+        self.temp_config_path = ""
+        try:
+            return self._generate_module()
+        finally:
+            if self.temp_config_path and not self.keep_bd_alive:
+                os.remove(self.temp_config_path)
+
+    def _generate_module(self):
         # TODO copy directory in temp workspace file before update it
         module_path = os.path.join(self.module_directory, self.module_name)
         if not self.force and not self.validate_path_ready_to_be_override(
@@ -361,7 +375,7 @@ class ProjectManagement:
             )
         ):
             return False
-        config_path = self.update_config()
+        config_path = self.temp_config_path = self.update_config()
 
         bd_name_demo = f"new_project_code_generator_demo_{uuid.uuid4()}"[:63]
         cmd = f"./script/database/db_restore.py --database {bd_name_demo}"
@@ -414,10 +428,10 @@ class ProjectManagement:
             new_str = f'value["template_model_name"] = "{str_lst_model}"'
             lst_template_hooks_py_replace.append((old_str, new_str))
 
-            self.search_and_replace_file(
-                template_hooks_py,
-                lst_template_hooks_py_replace,
-            )
+        self.search_and_replace_file(
+            template_hooks_py,
+            lst_template_hooks_py_replace,
+        )
 
         # Execute all
         bd_name_template = (
@@ -574,7 +588,7 @@ class ProjectManagement:
         if has_change:
             config.set("options", "addons_path", ",".join(lst_addons_path))
         fd_i, temp_file = tempfile.mkstemp()
-        with open(temp_file, "w") as configfile:
+        with os.fdopen(fd_i, "w") as configfile:
             config.write(configfile)
         _logger.info(f"Create temporary config file: {temp_file}")
         return temp_file
