@@ -28802,6 +28802,38 @@ TRANSLATIONS = {
         "fr": "Checkout ERPLibre de l'hôte d'où construire l'image",
         "en": "ERPLibre checkout on the host to build the image from",
     },
+    "API token": {
+        "fr": "Jeton API",
+        "en": "API token",
+    },
+    "empty = the .ini file already exists": {
+        "fr": "vide = le fichier .ini existe déjà",
+        "en": "empty = the .ini file already exists",
+    },
+    "token": {
+        "fr": "jeton",
+        "en": "token",
+    },
+    "certbot rereads this file at each renewal. It holds one line:": {
+        "fr": "certbot relit ce fichier à chaque renouvellement. Il contient une ligne :",
+        "en": "certbot rereads this file at each renewal. It holds one line:",
+    },
+    "The token is a Cloudflare API token with the Zone > DNS > Edit permission (dash.cloudflare.com > My Profile > API Tokens).": {
+        "fr": "Le jeton est un jeton API Cloudflare avec la permission Zone > DNS > Modifier (dash.cloudflare.com > Mon profil > Jetons API).",
+        "en": "The token is a Cloudflare API token with the Zone > DNS > Edit permission (dash.cloudflare.com > My Profile > API Tokens).",
+    },
+    "The plan writes the file (root, 600) with the typed token; an existing file is replaced.": {
+        "fr": "Le plan écrit le fichier (root, 600) avec le jeton tapé ; un fichier existant est remplacé.",
+        "en": "The plan writes the file (root, 600) with the typed token; an existing file is replaced.",
+    },
+    "Type the token to have the plan create the file (root, 600); empty, the plan checks that it exists before deploying anything.": {
+        "fr": "Tapez le jeton pour que le plan crée le fichier (root, 600) ; vide, le plan vérifie qu'il existe avant de déployer quoi que ce soit.",
+        "en": "Type the token to have the plan create the file (root, 600); empty, the plan checks that it exists before deploying anything.",
+    },
+    "The plan writes {path} (root, 600) with the typed token": {
+        "fr": "Le plan écrit {path} (root, 600) avec le jeton tapé",
+        "en": "The plan writes {path} (root, 600) with the typed token",
+    },
     "Checkout on the host": {
         "fr": "Checkout sur l'hôte",
         "en": "Checkout on the host",
@@ -28813,10 +28845,6 @@ TRANSLATIONS = {
     "Tag number or image reference": {
         "fr": "Numéro d'étiquette ou référence d'image",
         "en": "Tag number or image reference",
-    },
-    "The .ini file (root, 600) must already exist; certbot rereads it at each renewal. Create it with the menu entry Cloudflare API key; the plan checks it before deploying anything.": {
-        "fr": "Le fichier .ini (root, 600) doit déjà exister ; certbot le relit à chaque renouvellement. Le créer par l'entrée de menu clé API Cloudflare ; le plan le vérifie avant de rien déployer.",
-        "en": "The .ini file (root, 600) must already exist; certbot rereads it at each renewal. Create it with the menu entry Cloudflare API key; the plan checks it before deploying anything.",
     },
     "The database manager would be reachable with the default master password: set a master password or disable the database list": {
         "fr": "Le gestionnaire de bases serait joignable avec le mot de passe maître par défaut : définir un mot de passe maître ou désactiver la liste des bases",

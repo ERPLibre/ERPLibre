@@ -2448,6 +2448,14 @@ class TestAssessSslDns(unittest.TestCase):
             nginx_dns(cf_source="ini", cf_ini="/root/autre.ini"), report
         )
         self.assertEqual({"what": "Cloudflare .ini"}, etat.warnings[0].params)
+        etat = self.section(
+            nginx_dns(cf_source="ini", cf_token_set=True), report
+        )
+        self.assertEqual([], messages(etat, "missing"))
+        self.assertEqual(
+            ["The plan writes {path} (root, 600) with the typed token"],
+            messages(etat, "infos"),
+        )
 
     def test_zone_et_plugin(self):
         report = rapport(

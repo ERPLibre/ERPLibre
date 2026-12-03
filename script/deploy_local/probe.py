@@ -2918,6 +2918,7 @@ ASSESS_KEYS = (
     "cf_ini",
     "cf_kdbx",
     "cf_env",
+    "cf_token_set",
     "dns_record",
     "dns_ipv4",
     "dns_ipv6",
@@ -2941,6 +2942,7 @@ _BOOL_KEYS = (
     "nginx",
     "list_db",
     "admin_passwd_set",
+    "cf_token_set",
     "dns_record",
     "fw",
     "fw_ssh_restrict",
@@ -3014,6 +3016,7 @@ def values_from_config(cfg: "plan.DeployConfig") -> Dict[str, object]:
         "cf_ini": cred.ini_path,
         "cf_kdbx": cred.kdbx_entry,
         "cf_env": cred.env_var,
+        "cf_token_set": cfg.cloudflare_token is not None,
         "dns_record": bool(cfg.dns_record),
         "dns_ipv4": cfg.dns_ipv4 or "",
         "dns_ipv6": cfg.dns_ipv6 or "",
@@ -3697,6 +3700,14 @@ def _rule_cloudflare(r: _Rules, s: SectionState, names) -> None:
             path = (ini.value or {}).get("path") if ini.value else None
             if path != v["cf_ini"]:
                 r.stale(s, "Cloudflare .ini")
+            elif v["cf_token_set"]:
+                s.note(
+                    Message(
+                        "The plan writes {path} (root, 600) with the typed"
+                        " token",
+                        {"path": v["cf_ini"]},
+                    )
+                )
             elif ini.status == WARN and ini.message:
                 s.miss(ini.message)
     for name in names:

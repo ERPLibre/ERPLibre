@@ -1067,6 +1067,38 @@ class TestContexteDeLAssistant(Banc):
         with self.assertRaises(ValidationError):
             ctx["resolve_secrets"](self.config_dns_kdbx())
 
+    def test_un_jeton_tape_sert_sans_lire_le_ini(self):
+        from script.deploy_local.common import Secret
+
+        todo, ctx = self.contexte()
+        cfg = self.config_dns_kdbx()
+        cfg.cloudflare.source = "ini"
+        cfg.dns_record = True
+        cfg.cloudflare_token = Secret("jeton-invente-42", label="cloudflare")
+        todo._dl_cloudflare_token = mock.Mock(
+            side_effect=AssertionError("le .ini ne se lit pas")
+        )
+        secrets = ctx["resolve_secrets"](cfg)
+        self.assertEqual("jeton-invente-42", secrets["cloudflare"].reveal())
+        with self.reponses():
+            plan = ctx["build_plan"](cfg)
+        ids = [s.id for s in plan.all_steps()]
+        self.assertIn("cf-ini-write", ids)
+        self.assertNotIn("cf-ini-check", ids)
+        self.assertFalse(
+            any("jeton-invente-42" in line for line in plan.display_lines())
+        )
+
+    def test_le_ini_absent_dit_ce_qu_il_contient(self):
+        from script.deploy_local.certificate import CloudflareCredential
+
+        todo, _ctx = self.contexte()
+        todo._dl_sudo_ticket = lambda: None
+        with self.reponses(confirms=[False]) as sortie:
+            todo._dl_offer_cloudflare_ini(CloudflareCredential())
+        self.assertIn("dns_cloudflare_api_token = <", sortie.getvalue())
+        self.assertIn("Zone > DNS", sortie.getvalue())
+
     def test_l_apercu_sans_jeton_verifie_le_ini(self):
         todo, ctx = self.contexte()
         with self.reponses():

@@ -165,7 +165,10 @@ Trois sources, la première par défaut :
 
 1. **fichier `.ini`**, `/etc/letsencrypt/erplibre/cloudflare.ini`, root:root
    0600, au format de `certbot-dns-cloudflare`, relu par certbot à chaque
-   renouvellement ;
+   renouvellement. Il porte une ligne, `dns_cloudflare_api_token = <jeton>`,
+   pour un jeton API doté de la permission Zone › DNS › Modifier. Un jeton
+   tapé dans l'assistant (champ masqué) ou au terminal quand le fichier
+   manque le fait écrire par le plan ; vide, le plan vérifie qu'il existe ;
 2. **KeePass** : une entrée du coffre du TODO (`cloudflare_api_token` par
    défaut), écrite dans le `.ini` au moment de demander le certificat ;
 3. **variable d'environnement** `CLOUDFLARE_API_TOKEN`, retirée de
