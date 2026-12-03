@@ -24,6 +24,13 @@ BLEU_POUDRE_256 = "\x1b[38;5;152m"
 # distingue du bleu poudre comme du rouge d'une erreur.
 ORANGE_VRAI = "\x1b[38;2;255;165;0m"
 ORANGE_256 = "\x1b[38;5;214m"
+# Vert (#5FAF00, 256 couleurs 70) et magenta (#D75FD7, 256 couleurs 170) : deux
+# mesures côte à côte sur une même ligne, assez saturées pour un fond clair
+# comme sombre, et distinctes du bleu poudre, de l'orange et du rouge.
+VERT_VRAI = "\x1b[38;2;95;175;0m"
+VERT_256 = "\x1b[38;5;70m"
+MAGENTA_VRAI = "\x1b[38;2;215;95;215m"
+MAGENTA_256 = "\x1b[38;5;170m"
 FIN = "\x1b[0m"
 
 
@@ -58,6 +65,16 @@ def bleu_poudre(texte, flux=None, environ=None):
 def orange(texte, flux=None, environ=None):
     """`texte` en orange, ou tel quel quand la couleur ne s'affiche pas."""
     return _teinter(texte, ORANGE_VRAI, ORANGE_256, flux, environ)
+
+
+def vert(texte, flux=None, environ=None):
+    """`texte` en vert, ou tel quel quand la couleur ne s'affiche pas."""
+    return _teinter(texte, VERT_VRAI, VERT_256, flux, environ)
+
+
+def magenta(texte, flux=None, environ=None):
+    """`texte` en magenta, ou tel quel quand la couleur ne s'affiche pas."""
+    return _teinter(texte, MAGENTA_VRAI, MAGENTA_256, flux, environ)
 
 
 def retour(libelle=None, flux=None, environ=None):

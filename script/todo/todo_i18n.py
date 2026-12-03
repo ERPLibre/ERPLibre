@@ -4007,12 +4007,20 @@ TRANSLATIONS = {
         "fr": "écarts",
         "en": "differences",
     },
+    "difference": {
+        "fr": "écart",
+        "en": "difference",
+    },
     "to update": {
         "fr": "à mettre à jour",
         "en": "to update",
     },
     "unreadable": {
         "fr": "illisibles",
+        "en": "unreadable",
+    },
+    "unreadable (one)": {
+        "fr": "illisible",
         "en": "unreadable",
     },
     "installed but required by nothing": {
@@ -4123,6 +4131,46 @@ TRANSLATIONS = {
         "fr": "commits non poussés",
         "en": "unpushed commits",
     },
+    "conflicted file": {
+        "fr": "fichier en conflit",
+        "en": "conflicted file",
+    },
+    "file": {
+        "fr": "fichier",
+        "en": "file",
+    },
+    "commit": {
+        "fr": "commit",
+        "en": "commit",
+    },
+    "Python file": {
+        "fr": "fichier Python",
+        "en": "Python file",
+    },
+    "file checked": {
+        "fr": "fichier vérifié",
+        "en": "file checked",
+    },
+    "file to regenerate": {
+        "fr": "fichier à régénérer",
+        "en": "file to regenerate",
+    },
+    "doc up to date": {
+        "fr": "doc à jour",
+        "en": "doc up to date",
+    },
+    "unpushed commit": {
+        "fr": "commit non poussé",
+        "en": "unpushed commit",
+    },
+    "stale local manifests": {
+        "fr": "manifestes locaux périmés",
+        "en": "stale local manifests",
+    },
+    "log": {
+        "fr": "journal",
+        "en": "log",
+    },
     "Plan in progress": {
         "fr": "Plan en cours",
         "en": "Plan in progress",
@@ -4148,6 +4196,10 @@ TRANSLATIONS = {
         "en": "Odoo uses",
     },
     "obsolete": {
+        "fr": "obsolètes",
+        "en": "obsolete",
+    },
+    "obsolete (one)": {
         "fr": "obsolète",
         "en": "obsolete",
     },
@@ -4265,6 +4317,10 @@ TRANSLATIONS = {
         "fr": "dépôts ne sont pas sur leur gel dans le manifeste local.",
         "en": "repositories are not on their freeze in the local manifest.",
     },
+    "repository is not on its freeze in the local manifest.": {
+        "fr": "dépôt n'est pas sur son gel dans le manifeste local.",
+        "en": "repository is not on its freeze in the local manifest.",
+    },
     "In a frozen checkout, the local manifest lets repositories frozen in manifest/ follow their branch, and they are off their freeze: it was generated without that freeze. Git repository › Repo › Switch to production writes it again from manifest/ and puts them back on their frozen commit, without changing the freeze; a repository with modified files makes the sync fail without being overwritten.": {
         "fr": (
             "En checkout gelé, le manifeste local laisse des dépôts gelés dans"
@@ -4298,6 +4354,58 @@ TRANSLATIONS = {
     "Repo branches": {
         "fr": "Branches des dépôts",
         "en": "Repo branches",
+    },
+    "Open terminals on": {
+        "fr": "Ouvrir terminaux sur",
+        "en": "Open terminals on",
+    },
+    "Tabs opened in": {
+        "fr": "Onglets ouverts dans",
+        "en": "Tabs opened in",
+    },
+    "Repositories to open in a terminal tab:": {
+        "fr": "Dépôts à ouvrir dans un onglet du terminal :",
+        "en": "Repositories to open in a terminal tab:",
+    },
+    "No terminal tab can be opened here. Go there with:": {
+        "fr": "Aucun onglet de terminal ne peut s'ouvrir ici. S'y rendre par :",
+        "en": "No terminal tab can be opened here. Go there with:",
+    },
+    "These tabs did not open. Go there with:": {
+        "fr": "Ces onglets ne se sont pas ouverts. S'y rendre par :",
+        "en": "These tabs did not open. Go there with:",
+    },
+    "No repository carries commits ahead: no tab to open.": {
+        "fr": "Aucun dépôt ne porte de commits en avance : aucun onglet à ouvrir.",
+        "en": "No repository carries commits ahead: no tab to open.",
+    },
+    "HEAD carries commits its freeze or its manifest target lacks: a terminal tab opens on each of these repositories.": {
+        "fr": "HEAD porte des commits que son gel ou sa cible du manifeste n'a pas : un onglet du terminal s'ouvre sur chacun de ces dépôts.",
+        "en": "HEAD carries commits its freeze or its manifest target lacks: a terminal tab opens on each of these repositories.",
+    },
+    "A local branch carries commits HEAD lacks, or HEAD or a branch carries commits the freeze lacks: a terminal tab opens on each of these repositories.": {
+        "fr": "Une branche locale porte des commits que HEAD n'a pas, ou HEAD ou une branche porte des commits que le gel n'a pas : un onglet du terminal s'ouvre sur chacun de ces dépôts.",
+        "en": "A local branch carries commits HEAD lacks, or HEAD or a branch carries commits the freeze lacks: a terminal tab opens on each of these repositories.",
+    },
+    "Legend": {
+        "fr": "Légende",
+        "en": "Legend",
+    },
+    "branch against HEAD, in green when it carries commits HEAD lacks": {
+        "fr": "branche face à HEAD, en vert quand elle porte des commits que HEAD n'a pas",
+        "en": "branch against HEAD, in green when it carries commits HEAD lacks",
+    },
+    "against the freeze commit of manifest/": {
+        "fr": "face au commit gelé de manifest/",
+        "en": "against the freeze commit of manifest/",
+    },
+    "ahead of HEAD": {
+        "fr": "en avance sur HEAD",
+        "en": "ahead of HEAD",
+    },
+    "ahead of freeze": {
+        "fr": "en avance sur le gel",
+        "en": "ahead of freeze",
     },
     "Show the modified files:": {
         "fr": "Voir les fichiers modifiés :",
@@ -4398,6 +4506,10 @@ TRANSLATIONS = {
     "Freeze updated in:": {
         "fr": "Gel mis à jour dans :",
         "en": "Freeze updated in:",
+    },
+    "No manifest file carries the current freeze of:": {
+        "fr": "Aucun fichier manifeste ne porte le gel actuel de :",
+        "en": "No manifest file carries the current freeze of:",
     },
     "Checking that the sync discards no local commit…": {
         "fr": "Vérification que la synchronisation n'abandonne aucun commit local…",
@@ -4654,6 +4766,10 @@ TRANSLATIONS = {
     "files to reformat": {
         "fr": "fichiers à reformater",
         "en": "files to reformat",
+    },
+    "file to reformat": {
+        "fr": "fichier à reformater",
+        "en": "file to reformat",
     },
     "files to regenerate": {
         "fr": "fichiers à régénérer",

@@ -1518,7 +1518,14 @@ class TODO(
         valent pour la durée du menu.
 
         « Une seule vérification » ouvre la liste des vérifications ; celle
-        qu'on choisit tourne seule, puis le menu revient. Les résolutions
+        qu'on choisit tourne seule, puis le menu revient. « Ouvrir terminaux
+        sur (…) », une entrée par vérification de
+        `healthcheck.VERIFICATIONS_TERMINAUX`, la passe sans afficher son
+        rapport et ouvre un onglet du terminal sur chaque dépôt qu'elle
+        trouve en avance ; une telle entrée n'apparaît qu'une fois sa
+        vérification passée dans ce menu, puis y reste, qu'il y ait des
+        dépôts en avance ou non. Les numéros des entrées qui suivent se
+        décalent d'autant. Les résolutions
         qu'une vérification propose deviennent des entrées de la section
         « Résolution », juste après. Chaque vérification garde les siennes
         jusqu'à sa prochaine passe ; une résolution lancée repasse sa
@@ -1534,6 +1541,8 @@ class TODO(
         portee_depots = 0
         # {titre de vérification: [Resolution actionnables]}
         resolutions = {}
+        # Les titres des vérifications passées dans ce menu.
+        analysees = set()
 
         def contexte(fichiers, depots):
             return healthcheck.Contexte(
@@ -1546,8 +1555,11 @@ class TODO(
 
         def retenir(resultats):
             for resultat in resultats or []:
+                analysees.add(resultat.titre)
                 resolutions[resultat.titre] = [
-                    r for r in resultat.resolutions if r.actionnable
+                    r
+                    for r in resultat.resolutions
+                    if r.actionnable and not r.permanente
                 ]
 
         retenir(
@@ -1563,9 +1575,20 @@ class TODO(
                 healthcheck.PORTEES_FICHIERS[portee_fichiers],
                 healthcheck.PORTEES_DEPOTS[portee_depots],
             )
+            # Une entrée « Ouvrir terminaux sur (…) » par vérification
+            # déjà passée.
+            terminaux = [
+                v
+                for v in healthcheck.VERIFICATIONS_TERMINAUX
+                if healthcheck.titre(v) in analysees
+            ]
             choices = [
                 {"prompt_description": t("Run every check")},
                 {"prompt_description": f"🔎 {t('One check')}"},
+                *[
+                    {"prompt_description": healthcheck.libelle_terminaux(v)}
+                    for v in terminaux
+                ],
                 {"section": t("Scope")},
                 {
                     "prompt_description": (
@@ -1581,7 +1604,8 @@ class TODO(
                 },
             ]
             seules = list(healthcheck.VERIFICATIONS)
-            premiere_resolution = 5
+            premiere_portee = 3 + len(terminaux)
+            premiere_resolution = premiere_portee + 2
             # Dans l'ordre des vérifications qui les ont proposées.
             offertes = [
                 (verification, r)
@@ -1606,11 +1630,13 @@ class TODO(
                 choisie = self._healthcheck_une_verification(seules)
                 if choisie:
                     retenir(healthcheck.lancer(ctx, [choisie]))
-            elif numero == 3:
+            elif 3 <= numero < premiere_portee:
+                retenir([healthcheck.ouvrir_terminaux(ctx, terminaux[numero - 3])])
+            elif numero == premiere_portee:
                 portee_fichiers = (portee_fichiers + 1) % len(
                     healthcheck.PORTEES_FICHIERS
                 )
-            elif numero == 4:
+            elif numero == premiere_portee + 1:
                 portee_depots = (portee_depots + 1) % len(healthcheck.PORTEES_DEPOTS)
             elif premiere_resolution <= numero < premiere_resolution + len(offertes):
                 verification, resolution = offertes[numero - premiere_resolution]

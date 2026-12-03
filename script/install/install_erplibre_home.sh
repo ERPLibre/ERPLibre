@@ -844,6 +844,9 @@ repo_manifest_has() {
 # (le deck d'une base relancée) et les révisions figées d'un checkout
 # complet restent. Un fichier absent est créé ; un fichier sans
 # </manifest> (<manifest/>) arrête l'installation sans être touché.
+# « freeze-revision » et « fork-upstream-freeze-revision » ne sont pas
+# recopiés : le gel se lit dans manifest/, et une copie locale resterait
+# sur le commit du jour de l'ajout quand manifest/ avance.
 repo_manifest_add() {
     local chemin="$1" manifeste="$2" texte bloc remote ligne avant apres
     repo_manifest_has "${chemin}" && return 0
@@ -861,6 +864,8 @@ repo_manifest_add() {
     esac
     bloc="$(repo_project_lines "${manifeste}" "${chemin}")" \
         || die "pas de projet ${chemin} dans ${manifeste}"
+    bloc="$(sed -E -e 's/[[:space:]]*(fork-upstream-)?freeze-revision="[^"]*"//g' \
+        -e '/^[[:space:]]*$/d' <<<"${bloc}")"
     remote="$(xml_attribute remote "$(tr '\n' ' ' <<<"${bloc}")")"
     if ! tr '\n\r\t' '   ' <<<"${texte}" \
         | grep -q "<remote [^>]*name=\"${remote}\""; then

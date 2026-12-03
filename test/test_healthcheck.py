@@ -98,6 +98,77 @@ class TestChemin(unittest.TestCase):
                 self.assertEqual(h.chemin_status(ligne), attendu)
 
 
+class TestAccord(unittest.TestCase):
+    """« n <nom> » : singulier pour 1, et pour 0 en français seulement."""
+
+    def compter(self, langue, n):
+        # `_compte` choisit la forme, `t` la traduit : les deux lisent la
+        # langue, chacun par son propre nom.
+        accord = mock.patch.object(h, "get_lang", return_value=langue)
+        traduction = mock.patch("script.todo.todo_i18n.get_lang", return_value=langue)
+        with accord, traduction:
+            return h._compte(n, "unpushed commit", "unpushed commits")
+
+    def test_french_puts_zero_and_one_in_the_singular(self):
+        self.assertEqual(self.compter("fr", 0), "0 commit non poussé")
+        self.assertEqual(self.compter("fr", 1), "1 commit non poussé")
+        self.assertEqual(self.compter("fr", 2), "2 commits non poussés")
+
+    def test_english_puts_only_one_in_the_singular(self):
+        self.assertEqual(self.compter("en", 0), "0 unpushed commits")
+        self.assertEqual(self.compter("en", 1), "1 unpushed commit")
+        self.assertEqual(self.compter("en", 2), "2 unpushed commits")
+
+    def accorder(self, langue, n, singulier, pluriel):
+        accord = mock.patch.object(h, "get_lang", return_value=langue)
+        traduction = mock.patch("script.todo.todo_i18n.get_lang", return_value=langue)
+        with accord, traduction:
+            return h._compte(n, singulier, pluriel)
+
+    def test_venv_counts_agree_in_french(self):
+        cas = {
+            ("obsolete (one)", "obsolete"): ("obsolète", "obsolètes"),
+            ("unreadable (one)", "unreadable"): ("illisible", "illisibles"),
+            ("difference", "differences"): ("écart", "écarts"),
+            ("file to reformat", "files to reformat"): (
+                "fichier à reformater",
+                "fichiers à reformater",
+            ),
+            (
+                "repository is not on its freeze in the local manifest.",
+                "repositories are not on their freeze in the local manifest.",
+            ): (
+                "dépôt n'est pas sur son gel dans le manifeste local.",
+                "dépôts ne sont pas sur leur gel dans le manifeste local.",
+            ),
+        }
+        for (singulier, pluriel), (un, plusieurs) in cas.items():
+            with self.subTest(singulier=singulier):
+                for n, nom in ((0, un), (1, un), (2, plusieurs)):
+                    self.assertEqual(
+                        self.accorder("fr", n, singulier, pluriel),
+                        f"{n} {nom}",
+                    )
+
+    def test_one_repository_off_its_freeze_is_singular(self):
+        lignes = []
+        h._regenerer_manifeste(
+            h.Contexte(tempfile.gettempdir()),
+            [{"path": "A/x"}],
+            demander=lambda _q: "n",
+            sortie=lignes.append,
+            en_danger=lambda: [],
+        )
+        self.assertIn(
+            "1 " + t("repository is not on its freeze in the local manifest."),
+            lignes,
+        )
+
+    def test_the_marker_of_one_unpushed_commit_is_singular(self):
+        with mock.patch.object(h.todo_couleur, "orange", lambda x: x):
+            self.assertEqual(h._marque_non_pousses(1), f" · 1 {t('unpushed commit')}")
+
+
 @unittest.skipUnless(shutil.which("git"), "git absent")
 class DepotJetable(unittest.TestCase):
     """Un dépôt « master » avec un commit, isolé de la config du compte."""
@@ -194,9 +265,12 @@ class TestVerificationsGit(DepotJetable):
         git(self.racine, "commit", "-q", "--allow-empty", "-m", "seule")
         resultat = h.verifier_non_pousses(self.ctx())
         self.assertEqual(resultat.statut, h.ALERTE)
-        self.assertIn("ERPLibre : master +1 commits", resultat.details)
+        self.assertIn(f"ERPLibre : master +1 {t('commit')}", resultat.details)
         self.assertTrue(
-            any(d.startswith("ERPLibre : dev/seule +2") for d in resultat.details)
+            any(
+                d.startswith(f"ERPLibre : dev/seule +2 {t('commits')}")
+                for d in resultat.details
+            )
         )
 
 
@@ -248,6 +322,8 @@ class TestFormatage(DepotJetable):
         self.assertNotIn("odoo18.0/addons/depot/m/models.py", par_outil["/bin/ruff"])
         self.assertEqual(resultat.statut, h.ALERTE)
         self.assertIn("ruff : odoo18.0/addons/depot/m/models.py", resultat.details)
+        # Le nom s'accorde au nombre de fichiers à reformater, pas au total.
+        self.assertEqual(resultat.resume, f"1 / 2 {t('file to reformat')}")
 
     def test_the_odoo_core_goes_to_format_addon(self):
         """Le cœur odoo<v>/odoo, addons compris, est jugé par
@@ -338,7 +414,7 @@ class TestFormatage(DepotJetable):
             resultat = h.verifier_formatage(ctx)
         self.assertEqual(resultat.statut, h.OK)
         self.assertEqual(
-            resultat.resume, f"1 {h.t('files checked')}, 1 {h.t('not examined')}"
+            resultat.resume, f"1 {h.t('file checked')}, 1 {h.t('not examined')}"
         )
         self.assertIn(ligne, resultat.details)
 
@@ -611,6 +687,13 @@ class TestCacheQemu(unittest.TestCase):
         racine = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         with open(os.path.join(racine, h.CACHE_QEMU_SOURCE)) as fh:
             self.assertRegex(fh.read(), h._VERSION_GO)
+
+
+def correctives(resultat):
+    """Les résolutions de `resultat` sans les permanentes : « Ouvrir
+    terminaux sur (…) » accompagne tout dépôt en avance, et les tests qui
+    portent sur les corrections du gel la mettent de côté."""
+    return [r for r in resultat.resolutions if not r.permanente]
 
 
 class TestManifeste(unittest.TestCase):
@@ -1016,7 +1099,7 @@ class TestManifeste(unittest.TestCase):
         proposer « Passer en production » avant « Mettre à jour le gel »."""
         depot = self.depot_non_epingle()
         resultat = h.verifier_manifeste(self.ctx_gele([depot]))
-        premiere, *autres = resultat.resolutions
+        premiere, *autres = correctives(resultat)
         self.assertEqual(premiere.cle, h.REGENERER)
         self.assertEqual(premiere.depots, [depot])
         self.assertEqual(
@@ -1040,10 +1123,10 @@ class TestManifeste(unittest.TestCase):
         depot = self.depot_branche_extraite()
         resultat = h.verifier_manifeste(self.ctx_gele([depot]))
         self.assertEqual(
-            [r.cle for r in resultat.resolutions],
+            [r.cle for r in correctives(resultat)],
             [h.freeze_resolution.REMETTRE, h.freeze_resolution.MAJ_GEL],
         )
-        self.assertEqual(resultat.resolutions[0].depots, [depot])
+        self.assertEqual(correctives(resultat)[0].depots, [depot])
 
     def depot_decale(self, alignement="decale"):
         # Épinglé sur son gel, puis une branche de travail qui a divergé.
@@ -1060,7 +1143,7 @@ class TestManifeste(unittest.TestCase):
         d'y revenir, et garde la commande qui compare les deux côtés."""
         depot = self.depot_decale()
         resultat = h.verifier_manifeste(self.ctx_gele([depot]))
-        remettre, comparer = resultat.resolutions
+        remettre, comparer = correctives(resultat)
         self.assertEqual(remettre.cle, h.freeze_resolution.REMETTRE)
         self.assertEqual(remettre.depots, [depot])
         self.assertFalse(comparer.actionnable)
@@ -1081,7 +1164,7 @@ class TestManifeste(unittest.TestCase):
         resultat = h.verifier_manifeste(
             self.ctx_gele([self.depot_decale()], mode="branches")
         )
-        (comparer,) = resultat.resolutions
+        (comparer,) = correctives(resultat)
         self.assertFalse(comparer.actionnable)
         self.assertEqual(
             comparer.lignes[0],
@@ -1096,7 +1179,7 @@ class TestManifeste(unittest.TestCase):
         resultat = h.verifier_manifeste(
             self.ctx_gele([self.depot_decale("indetermine")])
         )
-        (comparer,) = resultat.resolutions
+        (comparer,) = correctives(resultat)
         self.assertFalse(comparer.actionnable)
         self.assertEqual(
             comparer.lignes[0],
@@ -1110,7 +1193,7 @@ class TestManifeste(unittest.TestCase):
             self.ctx_gele([self.depot_branche_extraite()], mode="branches")
         )
         self.assertEqual(
-            [r.cle for r in resultat.resolutions],
+            [r.cle for r in correctives(resultat)],
             [h.freeze_resolution.MAJ_GEL],
         )
 
@@ -1245,9 +1328,23 @@ class TestBranches(unittest.TestCase):
         # comptent comme poussés, sans réseau ni dépôt distant.
         g("update-ref", "refs/remotes/origin/18.0", "HEAD")
 
-    def verifier(self, branche=None):
+    def verifier(self, branche=None, gel=None, alignement=None):
+        """La vérification sur le dépôt ; `gel`, un commit, en fait le
+        « freeze-revision », et son écart à HEAD se compte comme
+        `repo_state` le ferait, sauf `alignement` imposé."""
         ctx = h.Contexte(self.racine)
         depot = {"path": self.chemin, "head": self.head, "branch": branche}
+        if gel:
+            seul_gel, seul_head = map(
+                int,
+                self.g("rev-list", "--left-right", "--count", f"{gel}...HEAD").split(),
+            )
+            depot["freeze_revision"] = gel
+            depot["freeze"] = {
+                "ahead": seul_head,
+                "behind": seul_gel,
+                "alignment": alignement or ("en_avance" if seul_head else "conforme"),
+            }
         ctx.snapshot = lambda: ({"repos": [depot]}, "")
         return h.verifier_branches(ctx)
 
@@ -1267,7 +1364,7 @@ class TestBranches(unittest.TestCase):
             resultat.details,
             [
                 f"{self.chemin} : travail (+1 −0) · HEAD 18.0"
-                f" · 1 {t('unpushed commits')}",
+                f" · 1 {t('unpushed commit')}",
                 f"{self.chemin} : vieille (+0 −1) · HEAD 18.0",
             ],
         )
@@ -1291,7 +1388,7 @@ class TestBranches(unittest.TestCase):
         ):
             ligne = self.verifier(branche="18.0").details[0]
         marque = (
-            f" · {todo_couleur.ORANGE_VRAI}1 {t('unpushed commits')}{todo_couleur.FIN}"
+            f" · {todo_couleur.ORANGE_VRAI}1 {t('unpushed commit')}{todo_couleur.FIN}"
         )
         self.assertTrue(ligne.endswith(marque))
         self.assertIn(f"HEAD 18.0{todo_couleur.FIN}{marque}", ligne)
@@ -1303,7 +1400,7 @@ class TestBranches(unittest.TestCase):
         with mock.patch.object(todo_couleur, "couleurs_actives", return_value=False):
             ligne = self.verifier(branche="18.0").details[0]
         self.assertNotIn("\x1b", ligne)
-        self.assertTrue(ligne.endswith(f" · 1 {t('unpushed commits')}"))
+        self.assertTrue(ligne.endswith(f" · 1 {t('unpushed commit')}"))
 
     def test_each_line_names_the_checked_out_branch(self):
         self.g("branch", "vieille", "HEAD~1")
@@ -1328,7 +1425,7 @@ class TestBranches(unittest.TestCase):
         resultat = self.verifier()
         self.assertEqual(resultat.statut, h.ALERTE)
         self.assertIn(
-            f"{self.chemin} : travail (+1 −0) · 1 {t('unpushed commits')}",
+            f"{self.chemin} : travail (+1 −0) · 1 {t('unpushed commit')}",
             resultat.details,
         )
         self.assertIn(f"{self.chemin} : vieille (+0 −1)", resultat.details)
@@ -1338,6 +1435,322 @@ class TestBranches(unittest.TestCase):
         resultat = self.verifier()
         self.assertEqual(resultat.statut, h.INFO)
         self.assertEqual(resultat.details, [f"{self.chemin} : vieille (+0 −1)"])
+        # Rien en avance : aucun onglet à proposer.
+        self.assertEqual(resultat.resolutions, [])
+
+    def test_a_branch_ahead_offers_terminals_once_per_repository(self):
+        self.branche_en_avance("travail")
+        self.branche_en_avance("autre")
+        resultat = self.verifier()
+        (resolution,) = resultat.resolutions
+        self.assertEqual(resolution.cle, h.OUVRIR_TERMINAUX)
+        self.assertTrue(resolution.permanente)
+        self.assertEqual([d["path"] for d in resolution.depots], [self.chemin])
+        self.assertEqual(
+            resolution.libelle,
+            f"💻 {t('Open terminals on')} ({h.titre(h.verifier_branches)})",
+        )
+        self.assertIn(f"   {self.chemin} · {t('ahead of HEAD')}", resolution.lignes)
+
+    def test_head_ahead_of_the_freeze_is_information_with_a_legend(self):
+        gel = self.g("rev-parse", "HEAD~1")
+        resultat = self.verifier(branche="18.0", gel=gel)
+        self.assertEqual(resultat.statut, h.INFO)
+        self.assertEqual(
+            resultat.details,
+            [
+                h.legende_branches(),
+                f"{self.chemin} : HEAD · {t('freeze')} +1 −0 · HEAD 18.0",
+            ],
+        )
+        self.assertIn(f"1 {t('repository')} {t('ahead of freeze')}", resultat.resume)
+        (resolution,) = resultat.resolutions
+        self.assertEqual(
+            resolution.decrire(resolution.depots[0]),
+            f"{self.chemin} · {t('ahead of freeze')}",
+        )
+
+    def test_a_branch_shows_both_measures(self):
+        gel = self.g("rev-parse", "HEAD~1")
+        self.branche_en_avance()
+        self.g("update-ref", "refs/remotes/origin/travail", "travail")
+        resultat = self.verifier(gel=gel)
+        self.assertEqual(resultat.statut, h.ALERTE)
+        self.assertEqual(
+            resultat.details,
+            [
+                h.legende_branches(),
+                f"{self.chemin} : travail (+1 −0) · {t('freeze')} +2 −0",
+                f"{self.chemin} : HEAD · {t('freeze')} +1 −0",
+            ],
+        )
+        (resolution,) = resultat.resolutions
+        self.assertEqual(
+            resolution.decrire(resolution.depots[0]),
+            f"{self.chemin} · {t('ahead of HEAD')} · {t('ahead of freeze')}",
+        )
+
+    def test_a_branch_on_the_freeze_carries_no_freeze_marker(self):
+        self.g("branch", "vieille", "HEAD~1")
+        resultat = self.verifier(gel=self.head)
+        self.assertEqual(resultat.details, [f"{self.chemin} : vieille (+0 −1)"])
+        self.assertEqual(resultat.resolutions, [])
+
+    def test_a_branch_behind_head_does_not_repeat_the_head_freeze_gap(self):
+        # 18.0, en retard d'un commit sur HEAD, porte un commit que le gel
+        # n'a pas mais que HEAD a : seule la ligne de HEAD le compte.
+        gel = self.g("rev-parse", "HEAD~1")
+        self.g("checkout", "-q", "--detach")
+        ecrire(os.path.join(self.racine, self.chemin), "trois.txt", "trois")
+        self.g("add", ".")
+        self.g("commit", "-q", "-m", "trois")
+        self.head = self.g("rev-parse", "HEAD")
+        self.g("update-ref", "refs/remotes/origin/18.0", "HEAD")
+        resultat = self.verifier(gel=gel)
+        self.assertEqual(resultat.statut, h.INFO)
+        self.assertEqual(
+            resultat.details,
+            [
+                h.legende_branches(),
+                f"{self.chemin} : HEAD · {t('freeze')} +2 −0",
+                f"{self.chemin} : 18.0 (+0 −1)",
+            ],
+        )
+
+    def test_an_unmeasurable_freeze_is_not_measured(self):
+        self.branche_en_avance()
+        self.g("update-ref", "refs/remotes/origin/travail", "travail")
+        resultat = self.verifier(
+            gel=self.g("rev-parse", "HEAD~1"), alignement="indetermine"
+        )
+        self.assertEqual(resultat.details, [f"{self.chemin} : travail (+1 −0)"])
+
+    def test_head_is_green_and_the_freeze_magenta_on_a_terminal(self):
+        from script.todo import todo_couleur
+
+        gel = self.g("rev-parse", "HEAD~1")
+        self.branche_en_avance()
+        self.g("update-ref", "refs/remotes/origin/travail", "travail")
+        with (
+            mock.patch.object(todo_couleur, "couleurs_actives", return_value=True),
+            mock.patch.dict(os.environ, {"COLORTERM": "truecolor"}),
+        ):
+            resultat = self.verifier(gel=gel)
+            decrite = resultat.resolutions[0].decrire(resultat.resolutions[0].depots[0])
+        vert, magenta, fin = (
+            todo_couleur.VERT_VRAI,
+            todo_couleur.MAGENTA_VRAI,
+            todo_couleur.FIN,
+        )
+        legende, branche, head = resultat.details
+        self.assertNotIn(vert, legende)
+        self.assertIn(
+            t("branch against HEAD, in green when it carries commits HEAD lacks"),
+            legende,
+        )
+        self.assertIn(f"{magenta}{t('freeze')} +n −m{fin}", legende)
+        self.assertEqual(
+            branche,
+            f"{self.chemin} : travail {vert}(+1 −0){fin}"
+            f" · {magenta}{t('freeze')} +2 −0{fin}",
+        )
+        self.assertEqual(
+            head, f"{self.chemin} : HEAD · {magenta}{t('freeze')} +1 −0{fin}"
+        )
+        self.assertEqual(
+            decrite,
+            f"{self.chemin} · {vert}{t('ahead of HEAD')}{fin}"
+            f" · {magenta}{t('ahead of freeze')}{fin}",
+        )
+
+    def test_the_choice_list_marks_each_repository(self):
+        gel = self.g("rev-parse", "HEAD~1")
+        resultat = self.verifier(gel=gel)
+        lignes = []
+        h.executer_resolution(
+            h.Contexte(self.racine),
+            resultat.resolutions[0],
+            demander=lambda _q: "0",
+            sortie=lignes.append,
+        )
+        self.assertIn(f"   [1] {self.chemin} · {t('ahead of freeze')}", lignes)
+
+
+class TestOuvrirTerminaux(unittest.TestCase):
+    """« Ouvrir terminaux sur (…) » : les dépôts en avance, leurs onglets,
+    le repli sur les `cd`. Aucun terminal ne s'ouvre : `ouvrir` est une
+    doublure."""
+
+    def setUp(self):
+        sans_couleur = mock.patch.object(
+            h.todo_couleur, "couleurs_actives", return_value=False
+        )
+        sans_couleur.start()
+        self.addCleanup(sans_couleur.stop)
+        self.ctx = h.Contexte(tempfile.gettempdir())
+
+    def depot(self, chemin, state="conforme", ahead=None, gel=None):
+        return {
+            "path": chemin,
+            "state": state,
+            "head": "a" * 40,
+            "ahead": ahead,
+            "behind": 0,
+            "freeze_revision": "b" * 40 if gel else None,
+            "freeze": gel,
+        }
+
+    def manifeste(self, depots):
+        ctx = h.Contexte(tempfile.gettempdir())
+        sortie = json.dumps({"local_manifest": True, "mode": None, "repos": depots})
+        ctx.lancer = lambda args, *a, **k: subprocess.CompletedProcess(
+            args, 0, "0\n" if "--remotes" in args else sortie, ""
+        )
+        return h.verifier_manifeste(ctx)
+
+    def terminaux(self, resultat):
+        return [r for r in resultat.resolutions if r.cle == h.OUVRIR_TERMINAUX]
+
+    def test_the_manifest_check_offers_repositories_ahead_only(self):
+        en_avance_gel = self.depot(
+            "A/gel",
+            gel={"ahead": 2, "behind": 0, "alignment": "en_avance"},
+        )
+        en_avance_cible = self.depot("A/cible", state="en_avance", ahead=1)
+        en_retard = self.depot(
+            "A/retard",
+            gel={"ahead": 0, "behind": 3, "alignment": "en_retard"},
+        )
+        conforme = self.depot("A/conforme")
+        (resolution,) = self.terminaux(
+            self.manifeste([en_avance_gel, en_avance_cible, en_retard, conforme])
+        )
+        self.assertEqual([d["path"] for d in resolution.depots], ["A/gel", "A/cible"])
+        self.assertTrue(resolution.permanente)
+        self.assertEqual(
+            resolution.libelle,
+            f"💻 {t('Open terminals on')} ({h.titre(h.verifier_manifeste)})",
+        )
+        self.assertEqual(self.terminaux(self.manifeste([en_retard, conforme])), [])
+
+    def test_the_label_is_the_french_menu_entry(self):
+        with mock.patch("script.todo.todo_i18n.get_lang", return_value="fr"):
+            self.assertEqual(
+                h.libelle_terminaux(h.verifier_manifeste),
+                "💻 Ouvrir terminaux sur (🧩 Addons face au manifeste)",
+            )
+            self.assertEqual(
+                h.libelle_terminaux(h.verifier_branches),
+                "💻 Ouvrir terminaux sur (🌿 Branches des dépôts)",
+            )
+
+    def test_the_report_does_not_announce_it_under_resolution(self):
+        res = h.resolution_terminaux(
+            h.verifier_branches, [{"path": "A/x"}], "explication"
+        )
+        texte = h.rendre_resolutions([res])
+        self.assertIn(f"{t('Menu entry:')} {res.libelle}", texte)
+        self.assertNotIn(
+            t("These entries now appear in the menu, under Resolution."), texte
+        )
+
+    def ouvrir(self, reponse, rendu):
+        """Lance la résolution sur deux dépôts, `reponse` au choix, et
+        `ouvrir` doublé pour rendre `rendu(chemins)`."""
+        res = h.resolution_terminaux(
+            h.verifier_manifeste, [{"path": "A/un"}, {"path": "A/deux"}], ""
+        )
+        appels, lignes = [], []
+
+        def ouvrir(chemins, noter):
+            appels.append(chemins)
+            terminal, rates = rendu(chemins)
+            for chemin in chemins:
+                noter(["ptyxis", "--tab", f"--working-directory={chemin}"])
+            return terminal, rates
+
+        with mock.patch.object(
+            h.onglets_terminal, "ouvrir_onglets", side_effect=ouvrir
+        ):
+            change = h.executer_resolution(
+                self.ctx,
+                res,
+                demander=lambda _q: reponse,
+                sortie=lignes.append,
+            )
+        self.assertFalse(change)
+        return appels, lignes
+
+    def test_tabs_open_on_the_chosen_repositories(self):
+        appels, lignes = self.ouvrir("a", lambda _c: ("ptyxis", []))
+        un = os.path.join(self.ctx.racine, "A/un")
+        deux = os.path.join(self.ctx.racine, "A/deux")
+        self.assertEqual(appels, [[un, deux]])
+        self.assertIn(f"   $ ptyxis --tab --working-directory={un}", lignes)
+        self.assertIn(f"✅ {t('Tabs opened in')} ptyxis : 2", lignes)
+        self.assertFalse(any(l.startswith("   cd ") for l in lignes))
+
+    def test_without_a_terminal_the_cd_commands_are_printed(self):
+        appels, lignes = self.ouvrir("2", lambda c: (None, list(c)))
+        deux = os.path.join(self.ctx.racine, "A/deux")
+        self.assertEqual(appels, [[deux]])
+        self.assertIn(t("No terminal tab can be opened here. Go there with:"), lignes)
+        self.assertIn(f"   cd {deux}", lignes)
+
+    def test_a_tab_that_failed_is_given_its_cd(self):
+        _appels, lignes = self.ouvrir("a", lambda c: ("tmux", c[1:]))
+        self.assertIn(f"✅ {t('Tabs opened in')} tmux : 1", lignes)
+        self.assertIn(t("These tabs did not open. Go there with:"), lignes)
+        self.assertIn(f"   cd {os.path.join(self.ctx.racine, 'A/deux')}", lignes)
+
+    def test_going_back_opens_nothing(self):
+        appels, lignes = self.ouvrir("0", lambda _c: ("ptyxis", []))
+        self.assertEqual(appels, [])
+        self.assertIn(t("Nothing changed."), lignes)
+
+    def test_the_default_opener_spawns_the_terminal_argv(self):
+        res = h.resolution_terminaux(h.verifier_manifeste, [{"path": "A/un"}], "")
+        with (
+            mock.patch.object(h.onglets_terminal, "detecter", return_value="ptyxis"),
+            mock.patch.object(
+                h.onglets_terminal, "_lancer_detache", return_value=True
+            ) as lancer,
+        ):
+            h.executer_resolution(
+                self.ctx, res, demander=lambda _q: "1", sortie=lambda _l: None
+            )
+        lancer.assert_called_once_with(
+            [
+                "ptyxis",
+                "--tab",
+                f"--working-directory={os.path.join(self.ctx.racine, 'A/un')}",
+            ]
+        )
+
+    def test_the_fixed_entry_runs_its_check_then_opens(self):
+        res = h.resolution_terminaux(h.verifier_branches, [], "")
+
+        # Le titre se lit au nom de la fonction : la doublure porte celui
+        # de la vraie vérification.
+        def verifier_branches(_ctx):
+            return h.Resultat("B", h.ALERTE, "", resolutions=[res])
+
+        lignes = []
+        with mock.patch.object(h, "executer_resolution") as executer:
+            resultat = h.ouvrir_terminaux(
+                self.ctx, verifier_branches, sortie=lignes.append
+            )
+            executer.assert_called_once()
+            self.assertIs(executer.call_args.args[1], res)
+            self.assertEqual(resultat.resolutions, [res])
+
+            def verifier_branches(_ctx):  # noqa: F811
+                return h.Resultat("B", h.OK, "")
+
+            executer.reset_mock()
+            h.ouvrir_terminaux(self.ctx, verifier_branches, sortie=lignes.append)
+            executer.assert_not_called()
+        self.assertIn(t("No repository carries commits ahead: no tab to open."), lignes)
 
 
 class TestResolutions(unittest.TestCase):
@@ -1542,6 +1955,61 @@ class TestResolutions(unittest.TestCase):
         self.assertEqual(maj.call_args_list[-1].args[1], [publie])
         self.assertIn("git push x", "\n".join(lignes))
 
+    def test_freeze_update_names_repositories_no_manifest_carries(self):
+        """Un dépôt dont aucun fichier manifeste ne porte l'ancien gel est
+        nommé, au lieu d'un seul « Rien n'a changé »."""
+        ecrit = {
+            "name": "e.git",
+            "path": "A/ecrit",
+            "freeze_revision": "a" * 40,
+        }
+        orphelin = {
+            "name": "o.git",
+            "path": "A/orphelin",
+            "freeze_revision": "a" * 40,
+        }
+        for d in (ecrit, orphelin):
+            d["freeze"] = {"alignment": "en_avance"}
+        for changes, nommes in (
+            ({"manifest/m.xml": ["e.git+A/ecrit"]}, ["A/orphelin"]),
+            ({}, ["A/ecrit", "A/orphelin"]),
+        ):
+            change_attendu = bool(changes)
+            with self.subTest(change_attendu=change_attendu):
+                res = self.resolution(h.freeze_resolution.MAJ_GEL, [ecrit, orphelin])
+                lignes = []
+                with (
+                    mock.patch.object(
+                        h.freeze_resolution,
+                        "publication",
+                        return_value=(True, "main"),
+                    ),
+                    mock.patch.object(
+                        h.freeze_resolution,
+                        "mettre_a_jour_gel",
+                        return_value=(changes, []),
+                    ),
+                ):
+                    change = h.executer_resolution(
+                        h.Contexte(tempfile.gettempdir()),
+                        res,
+                        demander=lambda _q: "a",
+                        sortie=lignes.append,
+                    )
+                self.assertEqual(change, change_attendu)
+                titre = lignes.index(
+                    t("No manifest file carries the current freeze of:")
+                )
+                self.assertEqual(
+                    lignes[titre + 1 : titre + 1 + len(nommes)],
+                    [f"   ⚠️  {chemin}" for chemin in nommes],
+                )
+                self.assertEqual(
+                    len(nommes),
+                    sum(ligne.startswith("   ⚠️  A/") for ligne in lignes),
+                )
+                self.assertEqual(t("Nothing changed.") in lignes, not change_attendu)
+
     def en_parallele_dans_l_ordre(self, cle, fonction, rendu, verdict):
         """Lance la résolution `cle` sur deux dépôts, `fonction` de
         freeze_resolution remplacée. La barrière ne s'ouvre que si les deux
@@ -1720,7 +2188,7 @@ class TestDependancesVenvs(unittest.TestCase):
         self.venvs[0] = dict(self.venvs[0], venv=f".venv.{ancien}", version=ancien)
         resultat = self.verifier(self.simulation(""), self.ANALYSE_OK)
         self.assertEqual(resultat.statut, h.ALERTE)
-        self.assertIn(f"1 {t('obsolete')}", resultat.resume)
+        self.assertIn(f"1 {t('obsolete (one)')}", resultat.resume)
         self.assertNotIn(t("unreadable"), resultat.resume)
         (resolution,) = resultat.resolutions
         self.assertEqual(resolution.cle, h.VENVS_OBSOLETES)
@@ -2352,8 +2820,9 @@ class TestMenu(unittest.TestCase):
                 )
             ]
 
-        # Juste après l'entrée « Une seule vérification ».
-        entree = "5"
+        # Juste après les deux entrées de portée, que précède l'entrée
+        # « Ouvrir terminaux sur » du manifeste, analysé par « 1 ».
+        entree = "6"
         with (
             mock.patch.object(self.TODO, "fill_help_info", return_value=""),
             mock.patch(
@@ -2417,6 +2886,58 @@ class TestMenu(unittest.TestCase):
         # Le second « 5 » ne trouve plus d'entrée : les hooks sont posés.
         self.assertEqual(appels, [[hooks]])
 
+    def test_entries_3_and_4_open_terminals_on_their_check(self):
+        """Absentes avant toute analyse, [3] et [4] suivent « Une seule
+        vérification » une fois le manifeste et les branches passés ;
+        chacune passe sa vérification et en ouvre les onglets. Sa
+        résolution permanente ne s'ajoute pas à la section « Résolution »."""
+        obj = self.TODO.__new__(self.TODO)
+        obj._claude_context_root = lambda: tempfile.gettempdir()
+        menus, ouvertes = [], []
+        permanente = h.resolution_terminaux(h.verifier_branches, [], "")
+
+        def ouvrir(ctx, verification):
+            ouvertes.append(verification)
+            return h.Resultat(
+                h.titre(verification), h.ALERTE, "", resolutions=[permanente]
+            )
+
+        with (
+            mock.patch.object(
+                self.TODO,
+                "fill_help_info",
+                side_effect=lambda choix: menus.append(choix) or "",
+            ),
+            mock.patch(
+                "script.todo.todo.click.prompt",
+                side_effect=["1", "3", "4", "0"],
+            ),
+            mock.patch.object(
+                h,
+                "lancer",
+                return_value=[
+                    h.Resultat(h.titre(v), h.OK, "") for v in h.VERIFICATIONS_TERMINAUX
+                ],
+            ),
+            mock.patch.object(h, "ouvrir_terminaux", side_effect=ouvrir),
+            mock.patch.object(h, "verifier_en_silence", return_value=[]),
+            mock.patch("builtins.print"),
+        ):
+            obj.prompt_healthcheck()
+        self.assertEqual(ouvertes, [h.verifier_manifeste, h.verifier_branches])
+        avant = [c["prompt_description"] for c in menus[0] if "section" not in c]
+        self.assertEqual(len(avant), 4, "aucune entrée avant l'analyse")
+        entrees = [c["prompt_description"] for c in menus[-1] if "section" not in c]
+        self.assertEqual(
+            entrees[2:4],
+            [
+                h.libelle_terminaux(h.verifier_manifeste),
+                h.libelle_terminaux(h.verifier_branches),
+            ],
+        )
+        self.assertEqual(len(entrees), 6)
+        self.assertNotIn({"section": t("Resolution")}, menus[-1], "aucune résolution")
+
     def test_one_check_lists_every_check_in_its_own_menu(self):
         obj = self.TODO.__new__(self.TODO)
         menus = []
@@ -2442,7 +2963,8 @@ class TestMenu(unittest.TestCase):
             mock.patch.object(self.TODO, "fill_help_info", return_value=""),
             mock.patch(
                 "script.todo.todo.click.prompt",
-                # 3 et 4 font tourner les portées ; 2 ouvre la liste des
+                # 3 et 4 font tourner les portées (aucune vérification à
+                # terminaux n'est passée) ; 2 ouvre la liste des
                 # vérifications, 1 y choisit la première, 0 revient sans
                 # rien lancer.
                 side_effect=[

@@ -491,3 +491,19 @@ def mettre_a_jour_gel(racine, depots, ecrire=True):
             with open(fichier, "w") as fh:
                 fh.write(neuf)
     return changes, sorted(set(sans_base))
+
+
+def sans_fichier(changes, depots):
+    """Les dépôts de `depots` dont aucun fichier de `changes` (le premier
+    rendu de `mettre_a_jour_gel`) n'a changé le gel alors qu'ils en ont
+    un : aucun fichier de `fichiers_manifeste` ne porte ce gel. Un dépôt
+    sans gel (SANS_GEL) n'y figure pas : hors des fichiers de version, rien
+    ne lui en donne un, et il n'a pas de gel à retrouver. Rend les dépôts
+    dans leur ordre."""
+    ecrites = {cle for cles in changes.values() for cle in cles}
+    return [
+        d
+        for d in depots
+        if d.get("freeze_revision")
+        and manifest_freeze.project_key(d.get("name"), d["path"]) not in ecrites
+    ]
