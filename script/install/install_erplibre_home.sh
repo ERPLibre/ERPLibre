@@ -1114,6 +1114,10 @@ check_checkout_path() {
 # l'arrêt finit alors en SIGKILL au bout de 10 s au lieu des 90 s par
 # défaut, que la passation attendrait avant le jeu. PYTHONUNBUFFERED : la
 # sortie va au journal ligne par ligne, et non par blocs à la sortie.
+# ExecReload : « systemctl --user reload » envoie SIGHUP au programme, que
+# le tiler recharge à chaud dans le même processus (le PID ne change pas)
+# et que le contrôleur ignore ; $MAINPID est un argument, que systemd
+# développe.
 unit_content() {
     local dir entry
     dir="${RACINE//%/%%}"
@@ -1132,6 +1136,7 @@ unit_content() {
         "Environment=PYTHONUNBUFFERED=1" \
         "ExecCondition=${entry} --check" \
         "ExecStart=${entry}" \
+        "ExecReload=/bin/kill -HUP \$MAINPID" \
         "Restart=on-failure" \
         "RestartSec=3" \
         "RestartPreventExitStatus=2 3" \

@@ -3159,6 +3159,7 @@ WorkingDirectory=/srv/depot de test 100%%
 Environment=PYTHONUNBUFFERED=1
 ExecCondition="/srv/depot de test 100%%/script/install/erplibre_home_deck.sh" --check
 ExecStart="/srv/depot de test 100%%/script/install/erplibre_home_deck.sh"
+ExecReload=/bin/kill -HUP $MAINPID
 Restart=on-failure
 RestartSec=3
 RestartPreventExitStatus=2 3
@@ -3199,6 +3200,18 @@ class TestUniteDuService(unittest.TestCase):
         fait = sourcer('RACINE="/srv/exemple"\nunit_content\n')
         self.assertEqual(fait.returncode, 0, fait.stderr)
         self.assertIn("TimeoutStopSec=10", fait.stdout.splitlines())
+
+    def test_a_reload_sends_sighup_to_the_deck_program(self):
+        """systemctl --user reload envoie SIGHUP au processus principal :
+        erplibre_home_deck.sh fait exec, c'est donc le programme du deck,
+        qui se recharge à chaud (hot_reload) sans changer de PID."""
+        fait = sourcer('RACINE="/srv/exemple"\nunit_content\n')
+        self.assertEqual(fait.returncode, 0, fait.stderr)
+        self.assertIn("ExecReload=/bin/kill -HUP $MAINPID", fait.stdout.splitlines())
+        entree = (RACINE / "script/install/erplibre_home_deck.sh").read_text(
+            encoding="utf-8"
+        )
+        self.assertRegex(entree, r'(?m)^exec "\$\{VENV_PYTHON\}"')
 
     def test_a_dollar_in_the_checkout_is_written_as_is(self):
         """systemd ne développe les variables que dans les ARGUMENTS d'une
