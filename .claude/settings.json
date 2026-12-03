@@ -14,6 +14,11 @@
           {
             "type": "command",
             "command": "python3 \"$CLAUDE_PROJECT_DIR/script/claude/session_start.py\""
+          },
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/script/claude/sync_odoo_skills.sh\" --hook",
+            "timeout": 90
           }
         ]
       },
@@ -23,6 +28,11 @@
           {
             "type": "command",
             "command": "python3 \"$CLAUDE_PROJECT_DIR/script/claude/session_start.py\""
+          },
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/script/claude/sync_odoo_skills.sh\" --hook",
+            "timeout": 90
           }
         ]
       },

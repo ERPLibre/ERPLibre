@@ -99,3 +99,7 @@ private/todo/todo_override_private.json
 # L'ancien emplacement des sauvegardes des jeux, qu'un checkout garde tant
 # que les jeux ne les ont pas déplacées dans games/save/.
 script/stream_deck/save/
+# Odoo's agent skills, installed by script/claude/sync_odoo_skills.sh and never
+# versioned here; only ERPLibre's ERPLIBRE.md overrides are.
+.claude/skills/odoo-*/*
+!.claude/skills/odoo-*/ERPLIBRE.md
