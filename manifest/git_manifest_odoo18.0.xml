@@ -341,7 +341,7 @@
     <project
         name="development.git"
         revision="18.0"
-        freeze-revision="3d65d1c9d79db2b38bf216927a8fc8623f66f573"
+        freeze-revision="86082b31a83da21d485dd58e46e626068ff21997"
         path="odoo18.0/addons/MathBenTech_development"
         remote="ERPLibre_origin_MathBenTech"
         fork-upstream-remote="MathBenTech"
@@ -367,7 +367,7 @@
     <project
         name="erplibre_addons.git"
         revision="18.0"
-        freeze-revision="ce31697c716ca31f380d9acf38e947738e38880a"
+        freeze-revision="f86d6c5b83293fbdbc5891d701bc83992089e046"
         path="odoo18.0/addons/ERPLibre_erplibre_addons"
         remote="ERPLibre"
         groups="addons,base,odoo18.0"
@@ -576,7 +576,7 @@
         remote="ERPLibre_origin_TechnoLibre"
         fork-upstream-remote="TechnoLibre"
         revision="18.0"
-        freeze-revision="8989877bdd7a7003958963954e70c6c5776199fb"
+        freeze-revision="80a8913fb7d431302497c1f953f283af070a303a"
         groups="addons,odoo18.0,code_generator,image_db"
     />
     <project
@@ -585,7 +585,7 @@
         remote="ERPLibre_origin_TechnoLibre"
         fork-upstream-remote="TechnoLibre"
         revision="18.0"
-        freeze-revision="5b2b275fbb2f2da4dffc9f3167baade22aee7ca2"
+        freeze-revision="7d2535137f4c1fcbf834397a118a11a57f9a07f8"
         groups="addons,odoo18.0,code_generator,image_db"
     />
     <!-- L'amont novacode-nl/odoo-formio n'est plus publié : le fork
