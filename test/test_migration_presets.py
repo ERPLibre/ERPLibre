@@ -216,7 +216,7 @@ class TestThePrompts(unittest.TestCase):
             ):
                 self.assertIsNone(obj.prompt_resume({"a": 1}, use_tui=True))
             app.assert_not_called()
-            self.assertEqual(obj.pending_tui, ecran)
+            self.assertEqual(obj.pending_tui, dict(ecran, auto=False))
 
     def nommer(self, preset, existe=(), pris=()):
         obj = upgrade(preset)
@@ -251,14 +251,24 @@ class TestThePrompts(unittest.TestCase):
 
 class TestThePendingTui(unittest.TestCase):
     def test_tui_without_progression_opens_prepare(self):
+        self.ouvrir(False)
+
+    def test_the_auto_answer_given_before_becomes_the_tui_default(self):
+        self.ouvrir(True)
+
+    def ouvrir(self, auto):
         obj = upgrade({"ui": "tui"})
+
+        def accepter(self_):
+            self_.auto_execute = auto
+
         with (
             mock.patch.object(
                 todo_upgrade,
                 "migration_lock",
                 return_value=contextlib.nullcontext(),
             ),
-            mock.patch.object(TodoUpgrade, "prompt_auto_execute"),
+            mock.patch.object(TodoUpgrade, "prompt_auto_execute", accepter),
             mock.patch.object(
                 todo_upgrade,
                 "UPGRADE_DATABASE_CONFIG_LOG",
@@ -269,7 +279,7 @@ class TestThePendingTui(unittest.TestCase):
         ):
             obj.execute_odoo_upgrade()
         ask.assert_not_called()
-        self.assertEqual(obj.pending_tui, {"screen": "prepare"})
+        self.assertEqual(obj.pending_tui, {"screen": "prepare", "auto": auto})
 
 
 class TestTodoRunsItAfterTheLock(unittest.TestCase):
