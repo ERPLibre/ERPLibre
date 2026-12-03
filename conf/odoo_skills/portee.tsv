@@ -2,3 +2,4 @@ odoo-git	In ERPLibre, only where script/git/commit_convention.py classifies the 
 odoo-review	In ERPLibre, only when the change touches an Odoo addon (a directory holding a __manifest__.py).
 odoo-security	In ERPLibre, only for the code of an Odoo addon.
 odoo-web-guidelines	In ERPLibre, not for the mobile app under mobile/, which is not an addon.
+odoo-stable-policy	In ERPLibre, only for an Odoo addon or the core under odoo<ver>/odoo, never for ERPLibre tooling; its ERPLIBRE.md applies the policy by repository class.

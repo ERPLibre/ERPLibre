@@ -9,6 +9,11 @@ written. First find the checkout's Odoo version (`.odoo-version` at the ERPLibre
 else the `odoo<ver>/` directory in use) and confirm any API in that version's sources
 (`odoo<ver>/odoo`), not from memory. Odoo 12-15 are not covered: verify every API there.
 
+## [Put code in the module that owns its concern](guidelines/architecture.md#put-code-in-the-module-that-owns-its-concern)
+
+- "On a released version, new modules are not added" holds for the `odoo` class only:
+  `oca` and `erplibre` repos add modules on their series branch.
+
 ## [Module structure and file naming](guidelines/module_structure.md#module-structure-and-file-naming)
 
 - In 16-18: access rows go in `security/ir.model.access.csv` (model `ir.model.access`;
@@ -97,6 +102,14 @@ says which. By [repo class](#repository-classes-and-scope):
 - No `models.Constraint`, `models.Index` or `models.UniqueIndex` in 16-18. One column:
   field `index=`; several: `init()` (see [Fields](#fields)) or `unique(...)` above.
 
+## [Raw SQL: flush, invalidate, recompute](guidelines/orm.md#raw-sql-flush-invalidate-recompute)
+
+- In 18: `query.table` is the alias string, with no attribute per field. Name a field
+  with `SQL.identifier(alias, fname, to_flush=Model._fields[fname])` or
+  `Model._field_to_sql(alias, fname, query)`: `env.execute_query` flushes what they
+  name. `invalidate_recordset`, `invalidate_model` and `modified(fnames, before=True)`
+  are as upstream.
+
 ## [Fields](guidelines/fields.md#fields)
 
 - In 16-18: a multi-column or custom index is made in the model's `init()`:
@@ -147,6 +160,18 @@ whole section is replaced by two separate mechanisms.
   dict, the many2one value an `(id, name)` tuple: `{g['author_id'][0]: g['author_id_count']
   for g in Book.read_group([('author_id', 'in', authors.ids)], ['author_id'], ['author_id'])}`.
 
+## [Use search_fetch when the domain and the rules are simple](guidelines/performance.md#use-search_fetch-when-the-domain-and-the-rules-are-simple)
+
+- In 18 the field list is required (`search_fetch(domain, field_names, ...)`), and an
+  empty one fetches no field: there is no "leave it out". When the fields read are not
+  known, keep `search`.
+
+## [Do not read an x2many that grows without bound](guidelines/performance.md#do-not-read-an-x2many-that-grows-without-bound)
+
+- In 18 there is no `bypass_search_access` (`auto_join` only changes how a search
+  joins): reading a one2many runs `search_fetch` on the comodel as the current user,
+  its record rules applied. Query the comodel without `sudo()`.
+
 ## [Tests](guidelines/tests.md#tests)
 
 - In 16-18 the default tags are `standard` and `at_install`. A test needing the full
@@ -161,6 +186,46 @@ whole section is replaced by two separate mechanisms.
   inherited `test_*` methods (no `allow_inherited_tests_method`); no `expectUnloadPage`.
 - "runbot" is the repo's CI (OCA: GitHub Actions, fail on an ERROR log; ERPLibre: the
   `erplibre-commands` skill); no parallelization concern.
+- In 18 there is no `CrossModule`: `WebSuite` is a class of `web`, so
+  `/<module>:WebSuite` selects nothing for another module. A module's Hoot tests run
+  with `--test-tags '/web:WebSuite.test_unit_desktop[@<module>]'`. The post-install
+  suite loads the tests of the modules the run installs or updates (of every installed
+  module when it does neither), so `web` must be among them: `-i <module>` on a new
+  database, `-u web,<module>`, or no `-i`/`-u`. A `-u <module>` alone runs no Hoot
+  test, and no warning says so once the module's Python tests run: read Hoot's
+  `Passed N tests` line.
+
+## [Freeze the cursor time with mock_datetime_and_now](guidelines/tests.md#freeze-the-cursor-time-with-mock_datetime_and_now)
+
+- In 18 no base test class has `mock_datetime_and_now`: mail's `MockEmail`
+  (`odoo.addons.mail.tests.common`) and sms's `MockSMS` (`odoo.addons.sms.tests.common`)
+  do, and a few module test classes copy it. Elsewhere write `with freeze_time(dt),
+  patch.object(self.env.cr, 'now', lambda: dt):`. In both, `dt` is a `datetime`, not
+  the upstream string: `cr.now()` returns it unparsed.
+
+## [Check a JSON-RPC call by its result, never by its status](guidelines/tests.md#check-a-json-rpc-call-by-its-result-never-by-its-status)
+
+- In 18 the JSON-RPC route type is `'json'` (see [Controllers](#controllers)), and
+  there is no `json2`. `make_jsonrpc_request` and `JsonRpcException` are as upstream.
+
+## [Run the postcommit hooks a test depends on](guidelines/tests.md#run-the-postcommit-hooks-a-test-depends-on)
+
+- In 18 the commit of a test cursor drops the postcommit hooks: neither
+  `self.registry.cursor()` nor an `HttpCase` request runs them, and
+  `method_direct_trigger()` does not commit. There is no `registry_test_mode()`:
+  `self.registry.enter_test_mode(self.cr)` then
+  `self.addCleanup(self.registry.leave_test_mode)` (an `HttpCase` is in it already).
+- Run them on the test's own cursor, as upstream's second paragraph says:
+  `self.env.cr.flush()`, `self.env.transaction.clear()`,
+  `self.env.cr.postcommit.run()`.
+
+## [Clear the cache before acting as a restricted user](guidelines/tests.md#clear-the-cache-before-acting-as-a-restricted-user)
+
+- In 18 field `groups` are checked when a value is loaded from the database
+  (`_fetch_field`, `fetch`, `search_fetch`), by `read()`, and when a domain or an
+  order uses the field. A value already in cache is returned by `record.field` without
+  that check, so `self.env.invalidate_all()` before the restricted step is needed for
+  `groups` too.
 
 ## [Plain ASCII punctuation in comments and messages](guidelines/comments.md#plain-ascii-punctuation-in-comments-and-messages)
 
@@ -170,23 +235,11 @@ whole section is replaced by two separate mechanisms.
   French comments of ERPLibre-owned code, the `--- FR ---` commit section, `msgstr`.
 - Core 16-18 strings still hold curly quotes: leave existing text alone.
 
-## [Changes in a stable version](guidelines/stable.md#changes-in-a-stable-version)
+## [No comment unless the code cannot show why](guidelines/comments.md#no-comment-unless-the-code-cannot-show-why)
 
-Every ERPLibre target is a released series: decide by repo class, not by branch.
-
-- `odoo` (a patch to `odoo<ver>/odoo`): stable.md in full. There is no master to fix a
-  term in, and an English-to-English translation cannot replace a Python code term
-  (`_()` returns the source unchanged for `en_US`): leave the term.
-- `oca`: fixes and backward-compatible features go on the series branch with a version
-  bump, plus `migrations/<new version>/` when existing data must change. Keep
-  translatable terms and XML ids. A public method signature changes only as a
-  deliberate break: an `x` bump, and every override and caller found in the manifest's
-  repos updated in the same change set. Do not edit `.po` (Weblate) nor `.pot` (the OCA
-  bot regenerates it); a new module may ship its own `.po`.
-- `erplibre`: features are allowed. Bump the version, add `migrations/<version>/` for
-  any data-model change, and update `i18n/<module>.pot` (`./odoo_bin.sh -d <db>
-  --modules=<module> --i18n-export=<file>.pot`) and `i18n/fr_CA.po` in the same change.
-  A public method signature change follows the `oca` rule above.
+- `odoo` and `oca` classes: as written. `erplibre` class:
+  `.claude/rules/04-code-conventions.md` governs, which also lets a comment state what a
+  function takes and returns, an invariant or a side effect. See [Comments](#comments).
 
 ## Repository classes and scope
 
@@ -197,6 +250,8 @@ Every ERPLibre target is a released series: decide by repo class, not by branch.
 - Commits: `odoo`/`oca` follow the odoo-git skill and its ERPLIBRE.md; `erplibre`
   follows `/commit` (`conf/template_claude_commands_commit.md`). In every class: an
   `Assisted-by:` trailer, no AI in `Co-authored-by:`, nothing identifying.
+- A change to a released series: the `odoo-stable-policy` skill, read with its
+  `ERPLIBRE.md`, which decides by repo class.
 
 ## Comments
 

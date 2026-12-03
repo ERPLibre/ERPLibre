@@ -24,12 +24,14 @@ Odoo 12-15 are not covered: there, verify every API in the active sources.
   under `odoo<ver>/addons/<org>_<repo>`; another `odoo<ver>/` is another
   version, never a source. Repo class (`odoo`, `oca`, `erplibre`), which
   drives Stable vs master: `python3 script/git/commit_convention.py <repo> --explain`.
+  `odoo/release.py` says `FINAL` on every ERPLibre series: the class decides,
+  as `../odoo-stable-policy/ERPLIBRE.md` says.
 - **Scope, other half.** No enterprise: any same-named branch in the manifest
   projects (`manifest/*.xml`) plus the ERPLibre root:
   `for d in odoo<ver>/odoo odoo<ver>/addons/*/ .; do git -C "$d" branch -a --list '*<branch>' | sed "s|^|$d: |"; done`
-- **Map.** Sections are read with their skill's `ERPLIBRE.md`. Changes in a
-  stable version: every file in `odoo` repos; in `oca` repos a bug fix only
-  (else Stable vs master, `oca`); never in `erplibre` repos.
+- **Map.** Sections are read with their skill's `ERPLIBRE.md`. The
+  odoo-stable-policy skill: every file in `odoo` repos; in `oca` repos a bug
+  fix only (else Stable vs master, `oca`); never in `erplibre` repos.
 - **Merits pass.** Fresh database: `./odoo_bin.sh db drop --if-exists <db>`,
   then `./test.sh -d <db> --db-filter <db> -i <module>`. `make test` is
   ERPLibre's fixed suite, not the module. OCA CI: its GitHub Actions job.
@@ -79,6 +81,12 @@ own. By class:
 - A signature change is no bug on its own in `oca` (breaking: x bump,
   migration notes or script) and `erplibre`; every override and caller found
   changes in the same change set.
+- Names left without a user: the master rule (remove in the same change)
+  holds in `erplibre`; `odoo` and an `oca` fix keep the name. ERPLibre runs no
+  upgrade repository (`odoo<ver>/odoo/odoo/upgrade/` holds only `__init__.py`):
+  instead of `util.remove_field`/`util.remove_model`, a removed stored field or
+  model is cleaned in the module's `migrations/<version>/` script
+  (`openupgradelib` is in ERPLibre's dependencies).
 
 ## ERPLibre: commits and identifying data
 

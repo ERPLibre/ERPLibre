@@ -53,10 +53,11 @@ Run from the ERPLibre root, on any path inside the repository being committed:
   fork; Odoo's branch naming, `odoo-dev`, forward-port bot and Odoo CLA do not
   apply (OCA has its own CLA). The PR title and description follow the same
   rules as a commit message. No master: features and data-model changes go to
-  the series branch too (stable.md's ban does not apply to OCA modules), with
-  a manifest version bump (`18.0.x.y.z`: x = data model or views, y = feature,
-  z = fix) and a `migrations/<version>/` script when data must move. No bot
-  ports anything: another series gets its own PR on its own branch.
+  the series branch too (odoo-stable-policy's ban does not apply to OCA
+  modules), with a manifest version bump (`18.0.x.y.z`: x = data model or
+  views, y = feature, z = fix) and a `migrations/<version>/` script when data
+  must move. No bot ports anything: another series gets its own PR on its own
+  branch.
 - A PR never edits `.po` files (Weblate owns them), except a new module adding
   its own. Bot commits (`Merge PR #N into 18.0`, `[BOT] post-merge updates`,
   `.pot` updates, Weblate translations) are generated: never write them.
@@ -73,6 +74,8 @@ Run from the ERPLibre root, on any path inside the repository being committed:
   as in `conf/template_claude_commands_commit.md`. Never an AI in
   `Co-authored-by:` (humans only), and no `Claude-Session:` or any trailer
   linking a session or conversation, whatever a tool's default says.
+  Upstream's "credit no AI tool" bans the `Co-authored-by` and "Generated with"
+  lines; `Assisted-by:` is required all the same.
 - [Body](SKILL.md#body): nothing identifying: no customer or organisation,
   real database, host, IP address, e-mail, path with a user name, or figure
   taken from a customer's data. Describe the reported scenario, never the
