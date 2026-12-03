@@ -55,7 +55,7 @@ from script.todo import (
     todo_etat,
     todo_journal,
 )
-from script.todo.todo_i18n import t
+from script.todo.todo_i18n import get_lang, t
 
 OK = "ok"
 INFO = "info"
@@ -566,9 +566,22 @@ def _nom_depot(depot):
     return "ERPLibre" if depot == "." else depot
 
 
+def _accord(n, singulier, pluriel):
+    """Le nom accordé au nombre `n`, traduit ; `singulier` et `pluriel` sont
+    des clés de traduction. Le singulier vaut pour 1, et pour 0 en français
+    qui l'y met aussi ; l'anglais dit « 0 commits »."""
+    seul = n == 1 or (n == 0 and get_lang() == "fr")
+    return t(singulier if seul else pluriel)
+
+
+def _compte(n, singulier, pluriel):
+    """« n <nom> », le nom accordé au nombre (`_accord`)."""
+    return f"{n} {_accord(n, singulier, pluriel)}"
+
+
 def _depots(n):
     """« n dépôt(s) », accordé au nombre."""
-    return f"{n} {t('repository') if n == 1 else t('repositories')}"
+    return _compte(n, "repository", "repositories")
 
 
 def _decompte_depots(ctx):
@@ -609,7 +622,12 @@ def verifier_conflits(ctx):
             texte = ", ".join(operations) or t("conflicted files")
             details.append(
                 f"{_nom_depot(depot)} : {texte}"
-                + (f" — {len(conflits)} {t('conflicted files')}" if conflits else "")
+                + (
+                    " — "
+                    + _compte(len(conflits), "conflicted file", "conflicted files")
+                    if conflits
+                    else ""
+                )
             )
             details += [f"   {c}" for c in conflits[:5]]
     if details:
@@ -641,7 +659,7 @@ def verifier_non_commites(ctx):
         if not lignes:
             continue
         sales += 1
-        details.append(f"{_nom_depot(depot)} : {len(lignes)} {t('files')}")
+        details.append(f"{_nom_depot(depot)} : {_compte(len(lignes), 'file', 'files')}")
         if not ctx.plusieurs_depots() or len(lignes) <= 5:
             for ligne in lignes[:10]:
                 marque, chemin = chemin_status(ligne)
@@ -706,7 +724,8 @@ def verifier_non_pousses(ctx):
         for nom, n, amont in branches:
             total += 1
             sans = "" if amont else f" — {t('no upstream')}"
-            details.append(f"{_nom_depot(depot)} : {nom} +{n} {t('commits')}{sans}")
+            commits = _compte(n, "commit", "commits")
+            details.append(f"{_nom_depot(depot)} : {nom} +{commits}{sans}")
     note = t("compared with the known remote refs, without git fetch")
     if not total:
         return Resultat(
@@ -718,7 +737,7 @@ def verifier_non_pousses(ctx):
     return Resultat(
         titre(verifier_non_pousses),
         ALERTE,
-        f"{total} {t('branches')}",
+        _compte(total, "branch", "branches"),
         _limiter(details) + [note],
     )
 
@@ -835,7 +854,7 @@ def _verifier_addons(ctx, fichiers, fautifs, absents, problemes, non_examines):
                 *OPTIONS_FORMAT_ADDON,
                 *lot,
             ],
-            forme=f"{forme} <{len(fichiers)} {t('Python files')}>",
+            forme=f"{forme} <{_compte(len(fichiers), 'Python file', 'Python files')}>",
             delai=DELAI_OUTIL,
         )
         for chemin, outils in addons_fautifs(sortie, ctx.racine).items():
@@ -902,10 +921,11 @@ def verifier_formatage(ctx):
             absents.add(outil)
             continue
         forme = shlex.join([ctx.relatif(binaire), *options])
+        compte = _compte(len(fichiers), "Python file", "Python files")
         for lot in _par_lots(fichiers):
             sortie = ctx.lancer(
                 [binaire, *options, *lot],
-                forme=f"{forme} <{len(fichiers)} {t('Python files')}>",
+                forme=f"{forme} <{compte}>",
                 delai=DELAI_OUTIL,
             )
             for chemin in fichiers_fautifs(outil, sortie, ctx.racine):
@@ -928,13 +948,15 @@ def verifier_formatage(ctx):
         return Resultat(
             titre(verifier_formatage),
             ALERTE,
-            f"{len(fautifs)} / {examines} {t('files to reformat')}{ecartes}",
+            f"{len(fautifs)} / {examines} "
+            + _accord(len(fautifs), "file to reformat", "files to reformat")
+            + ecartes,
             details,
         )
     return Resultat(
         titre(verifier_formatage),
         ALERTE if manques or absents or problemes else OK,
-        f"{examines} {t('files checked')}{ecartes}",
+        _compte(examines, "file checked", "files checked") + ecartes,
         details,
     )
 
@@ -956,7 +978,7 @@ def verifier_hygiene(ctx):
     sortie = ctx.lancer(
         [python, script, "--json", "--no-color", *fichiers],
         forme=f"{ctx.relatif(python)} {script} --json --no-color"
-        f" <{len(fichiers)} {t('files')}>",
+        f" <{_compte(len(fichiers), 'file', 'files')}>",
         delai=DELAI_OUTIL,
     )
     try:
@@ -970,7 +992,11 @@ def verifier_hygiene(ctx):
         )
     trouvailles = donnees.get("findings") or []
     if not trouvailles:
-        return Resultat(nom, OK, f"{donnees.get('scanned', 0)} {t('files checked')}")
+        return Resultat(
+            nom,
+            OK,
+            _compte(donnees.get("scanned", 0), "file checked", "files checked"),
+        )
     identifiants = [f for f in trouvailles if f.get("kind") == "identifiant"]
     details = [
         f"{'🔴' if f.get('kind') == 'identifiant' else '🟡'}"
@@ -1060,10 +1086,11 @@ def verifier_docs(ctx):
         return Resultat(
             nom,
             ALERTE,
-            f"{len(ecarts)} {t('files to regenerate')} — make doc_markdown",
+            _compte(len(ecarts), "file to regenerate", "files to regenerate")
+            + " — make doc_markdown",
             _limiter(ecarts),
         )
-    return Resultat(nom, OK, f"{len(bases)} {t('docs up to date')}")
+    return Resultat(nom, OK, _compte(len(bases), "doc up to date", "docs up to date"))
 
 
 # Le libellé, clé de traduction, de chaque « freeze.alignment » de
@@ -1168,7 +1195,7 @@ def _marque_non_pousses(nombre):
     de la ligne sans déplacer ce qui la précède."""
     if not nombre:
         return ""
-    texte = f"{nombre} {t('unpushed commits')}"
+    texte = _compte(nombre, "unpushed commit", "unpushed commits")
     return f" · {todo_couleur.orange(texte)}"
 
 
@@ -1220,7 +1247,9 @@ def verifier_manifeste(ctx):
             hors_gel.append(ligne)
     resume = " · ".join(f"{n} {etat}" for etat, n in sorted(comptes.items()))
     if perimes:
-        resume += f" · {len(perimes)} {t('stale local manifest')}"
+        resume += " · " + _compte(
+            len(perimes), "stale local manifest", "stale local manifests"
+        )
         details += [
             f"{t('stale local manifest')} : {d.get('path')} —"
             f" {t('local target')} {d['revision'][:10]},"
@@ -1714,7 +1743,7 @@ def verifier_branches(ctx):
         return Resultat(
             nom,
             OK,
-            f"{len(depots)} {t('repositories')}, {t('no local branch off HEAD')}",
+            f"{_depots(len(depots))}, {t('no local branch off HEAD')}",
         )
     morceaux = []
     if avec_travail:
@@ -1960,8 +1989,9 @@ def verifier_dependances_venvs(ctx):
         ]
         if rendu["ecarts"]:
             details.append(
-                f"{choix['venv']} : {len(rendu['ecarts'])}"
-                f" {t('differences')} — {', '.join(rendu['ecarts'][:6])}"
+                f"{choix['venv']} : "
+                + _compte(len(rendu["ecarts"]), "difference", "differences")
+                + f" — {', '.join(rendu['ecarts'][:6])}"
                 + (" …" if len(rendu["ecarts"]) > 6 else "")
             )
             choix = dict(choix, resume=details[-1].split(" : ", 1)[1])
@@ -1973,9 +2003,9 @@ def verifier_dependances_venvs(ctx):
     if a_jour:
         resume += f" · {len(a_jour)} {t('to update')}"
     if obsoletes:
-        resume += f" · {len(obsoletes)} {t('obsolete')}"
+        resume += " · " + _compte(len(obsoletes), "obsolete (one)", "obsolete")
     if erreurs:
-        resume += f" · {erreurs} {t('unreadable')}"
+        resume += " · " + _compte(erreurs, "unreadable (one)", "unreadable")
     resolutions = []
     if a_jour:
         resolutions.append(
@@ -2417,7 +2447,7 @@ def verifier_journaux(ctx):
         return Resultat(nom, INFO, f"{t('no log yet')} · {affiche}")
     journaux.sort()
     poids = sum(fiche.st_size for _, _, fiche in journaux)
-    resume = f"{len(journaux)} {t('logs')}, {_poids(poids)} · {affiche}"
+    resume = f"{_compte(len(journaux), 'log', 'logs')}, {_poids(poids)} · {affiche}"
     details = [
         f"{t('newest:')} {journaux[-1][1]} ({_poids(journaux[-1][2].st_size)})",
         f"{t('oldest:')} {journaux[0][1]}",
@@ -2975,7 +3005,11 @@ def _regenerer_manifeste(ctx, depots, demander, sortie, lancer=None, en_danger=N
         sortie(t("Nothing changed."))
         return False
     sortie(
-        f"{len(depots)} {t('repositories are not on their freeze in the local manifest.')}"
+        _compte(
+            len(depots),
+            "repository is not on its freeze in the local manifest.",
+            "repositories are not on their freeze in the local manifest.",
+        )
     )
     try:
         reponse = demander(

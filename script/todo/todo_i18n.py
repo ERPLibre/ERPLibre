@@ -4007,12 +4007,20 @@ TRANSLATIONS = {
         "fr": "écarts",
         "en": "differences",
     },
+    "difference": {
+        "fr": "écart",
+        "en": "difference",
+    },
     "to update": {
         "fr": "à mettre à jour",
         "en": "to update",
     },
     "unreadable": {
         "fr": "illisibles",
+        "en": "unreadable",
+    },
+    "unreadable (one)": {
+        "fr": "illisible",
         "en": "unreadable",
     },
     "installed but required by nothing": {
@@ -4123,6 +4131,46 @@ TRANSLATIONS = {
         "fr": "commits non poussés",
         "en": "unpushed commits",
     },
+    "conflicted file": {
+        "fr": "fichier en conflit",
+        "en": "conflicted file",
+    },
+    "file": {
+        "fr": "fichier",
+        "en": "file",
+    },
+    "commit": {
+        "fr": "commit",
+        "en": "commit",
+    },
+    "Python file": {
+        "fr": "fichier Python",
+        "en": "Python file",
+    },
+    "file checked": {
+        "fr": "fichier vérifié",
+        "en": "file checked",
+    },
+    "file to regenerate": {
+        "fr": "fichier à régénérer",
+        "en": "file to regenerate",
+    },
+    "doc up to date": {
+        "fr": "doc à jour",
+        "en": "doc up to date",
+    },
+    "unpushed commit": {
+        "fr": "commit non poussé",
+        "en": "unpushed commit",
+    },
+    "stale local manifests": {
+        "fr": "manifestes locaux périmés",
+        "en": "stale local manifests",
+    },
+    "log": {
+        "fr": "journal",
+        "en": "log",
+    },
     "Plan in progress": {
         "fr": "Plan en cours",
         "en": "Plan in progress",
@@ -4148,6 +4196,10 @@ TRANSLATIONS = {
         "en": "Odoo uses",
     },
     "obsolete": {
+        "fr": "obsolètes",
+        "en": "obsolete",
+    },
+    "obsolete (one)": {
         "fr": "obsolète",
         "en": "obsolete",
     },
@@ -4264,6 +4316,10 @@ TRANSLATIONS = {
     "repositories are not on their freeze in the local manifest.": {
         "fr": "dépôts ne sont pas sur leur gel dans le manifeste local.",
         "en": "repositories are not on their freeze in the local manifest.",
+    },
+    "repository is not on its freeze in the local manifest.": {
+        "fr": "dépôt n'est pas sur son gel dans le manifeste local.",
+        "en": "repository is not on its freeze in the local manifest.",
     },
     "In a frozen checkout, the local manifest lets repositories frozen in manifest/ follow their branch, and they are off their freeze: it was generated without that freeze. Git repository › Repo › Switch to production writes it again from manifest/ and puts them back on their frozen commit, without changing the freeze; a repository with modified files makes the sync fail without being overwritten.": {
         "fr": (
@@ -4710,6 +4766,10 @@ TRANSLATIONS = {
     "files to reformat": {
         "fr": "fichiers à reformater",
         "en": "files to reformat",
+    },
+    "file to reformat": {
+        "fr": "fichier à reformater",
+        "en": "file to reformat",
     },
     "files to regenerate": {
         "fr": "fichiers à régénérer",

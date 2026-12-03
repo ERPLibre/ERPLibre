@@ -98,6 +98,77 @@ class TestChemin(unittest.TestCase):
                 self.assertEqual(h.chemin_status(ligne), attendu)
 
 
+class TestAccord(unittest.TestCase):
+    """« n <nom> » : singulier pour 1, et pour 0 en français seulement."""
+
+    def compter(self, langue, n):
+        # `_compte` choisit la forme, `t` la traduit : les deux lisent la
+        # langue, chacun par son propre nom.
+        accord = mock.patch.object(h, "get_lang", return_value=langue)
+        traduction = mock.patch("script.todo.todo_i18n.get_lang", return_value=langue)
+        with accord, traduction:
+            return h._compte(n, "unpushed commit", "unpushed commits")
+
+    def test_french_puts_zero_and_one_in_the_singular(self):
+        self.assertEqual(self.compter("fr", 0), "0 commit non poussé")
+        self.assertEqual(self.compter("fr", 1), "1 commit non poussé")
+        self.assertEqual(self.compter("fr", 2), "2 commits non poussés")
+
+    def test_english_puts_only_one_in_the_singular(self):
+        self.assertEqual(self.compter("en", 0), "0 unpushed commits")
+        self.assertEqual(self.compter("en", 1), "1 unpushed commit")
+        self.assertEqual(self.compter("en", 2), "2 unpushed commits")
+
+    def accorder(self, langue, n, singulier, pluriel):
+        accord = mock.patch.object(h, "get_lang", return_value=langue)
+        traduction = mock.patch("script.todo.todo_i18n.get_lang", return_value=langue)
+        with accord, traduction:
+            return h._compte(n, singulier, pluriel)
+
+    def test_venv_counts_agree_in_french(self):
+        cas = {
+            ("obsolete (one)", "obsolete"): ("obsolète", "obsolètes"),
+            ("unreadable (one)", "unreadable"): ("illisible", "illisibles"),
+            ("difference", "differences"): ("écart", "écarts"),
+            ("file to reformat", "files to reformat"): (
+                "fichier à reformater",
+                "fichiers à reformater",
+            ),
+            (
+                "repository is not on its freeze in the local manifest.",
+                "repositories are not on their freeze in the local manifest.",
+            ): (
+                "dépôt n'est pas sur son gel dans le manifeste local.",
+                "dépôts ne sont pas sur leur gel dans le manifeste local.",
+            ),
+        }
+        for (singulier, pluriel), (un, plusieurs) in cas.items():
+            with self.subTest(singulier=singulier):
+                for n, nom in ((0, un), (1, un), (2, plusieurs)):
+                    self.assertEqual(
+                        self.accorder("fr", n, singulier, pluriel),
+                        f"{n} {nom}",
+                    )
+
+    def test_one_repository_off_its_freeze_is_singular(self):
+        lignes = []
+        h._regenerer_manifeste(
+            h.Contexte(tempfile.gettempdir()),
+            [{"path": "A/x"}],
+            demander=lambda _q: "n",
+            sortie=lignes.append,
+            en_danger=lambda: [],
+        )
+        self.assertIn(
+            "1 " + t("repository is not on its freeze in the local manifest."),
+            lignes,
+        )
+
+    def test_the_marker_of_one_unpushed_commit_is_singular(self):
+        with mock.patch.object(h.todo_couleur, "orange", lambda x: x):
+            self.assertEqual(h._marque_non_pousses(1), f" · 1 {t('unpushed commit')}")
+
+
 @unittest.skipUnless(shutil.which("git"), "git absent")
 class DepotJetable(unittest.TestCase):
     """Un dépôt « master » avec un commit, isolé de la config du compte."""
@@ -194,9 +265,12 @@ class TestVerificationsGit(DepotJetable):
         git(self.racine, "commit", "-q", "--allow-empty", "-m", "seule")
         resultat = h.verifier_non_pousses(self.ctx())
         self.assertEqual(resultat.statut, h.ALERTE)
-        self.assertIn("ERPLibre : master +1 commits", resultat.details)
+        self.assertIn(f"ERPLibre : master +1 {t('commit')}", resultat.details)
         self.assertTrue(
-            any(d.startswith("ERPLibre : dev/seule +2") for d in resultat.details)
+            any(
+                d.startswith(f"ERPLibre : dev/seule +2 {t('commits')}")
+                for d in resultat.details
+            )
         )
 
 
@@ -248,6 +322,8 @@ class TestFormatage(DepotJetable):
         self.assertNotIn("odoo18.0/addons/depot/m/models.py", par_outil["/bin/ruff"])
         self.assertEqual(resultat.statut, h.ALERTE)
         self.assertIn("ruff : odoo18.0/addons/depot/m/models.py", resultat.details)
+        # Le nom s'accorde au nombre de fichiers à reformater, pas au total.
+        self.assertEqual(resultat.resume, f"1 / 2 {t('file to reformat')}")
 
     def test_the_odoo_core_goes_to_format_addon(self):
         """Le cœur odoo<v>/odoo, addons compris, est jugé par
@@ -338,7 +414,7 @@ class TestFormatage(DepotJetable):
             resultat = h.verifier_formatage(ctx)
         self.assertEqual(resultat.statut, h.OK)
         self.assertEqual(
-            resultat.resume, f"1 {h.t('files checked')}, 1 {h.t('not examined')}"
+            resultat.resume, f"1 {h.t('file checked')}, 1 {h.t('not examined')}"
         )
         self.assertIn(ligne, resultat.details)
 
@@ -1288,7 +1364,7 @@ class TestBranches(unittest.TestCase):
             resultat.details,
             [
                 f"{self.chemin} : travail (+1 −0) · HEAD 18.0"
-                f" · 1 {t('unpushed commits')}",
+                f" · 1 {t('unpushed commit')}",
                 f"{self.chemin} : vieille (+0 −1) · HEAD 18.0",
             ],
         )
@@ -1312,7 +1388,7 @@ class TestBranches(unittest.TestCase):
         ):
             ligne = self.verifier(branche="18.0").details[0]
         marque = (
-            f" · {todo_couleur.ORANGE_VRAI}1 {t('unpushed commits')}{todo_couleur.FIN}"
+            f" · {todo_couleur.ORANGE_VRAI}1 {t('unpushed commit')}{todo_couleur.FIN}"
         )
         self.assertTrue(ligne.endswith(marque))
         self.assertIn(f"HEAD 18.0{todo_couleur.FIN}{marque}", ligne)
@@ -1324,7 +1400,7 @@ class TestBranches(unittest.TestCase):
         with mock.patch.object(todo_couleur, "couleurs_actives", return_value=False):
             ligne = self.verifier(branche="18.0").details[0]
         self.assertNotIn("\x1b", ligne)
-        self.assertTrue(ligne.endswith(f" · 1 {t('unpushed commits')}"))
+        self.assertTrue(ligne.endswith(f" · 1 {t('unpushed commit')}"))
 
     def test_each_line_names_the_checked_out_branch(self):
         self.g("branch", "vieille", "HEAD~1")
@@ -1349,7 +1425,7 @@ class TestBranches(unittest.TestCase):
         resultat = self.verifier()
         self.assertEqual(resultat.statut, h.ALERTE)
         self.assertIn(
-            f"{self.chemin} : travail (+1 −0) · 1 {t('unpushed commits')}",
+            f"{self.chemin} : travail (+1 −0) · 1 {t('unpushed commit')}",
             resultat.details,
         )
         self.assertIn(f"{self.chemin} : vieille (+0 −1)", resultat.details)
@@ -2112,7 +2188,7 @@ class TestDependancesVenvs(unittest.TestCase):
         self.venvs[0] = dict(self.venvs[0], venv=f".venv.{ancien}", version=ancien)
         resultat = self.verifier(self.simulation(""), self.ANALYSE_OK)
         self.assertEqual(resultat.statut, h.ALERTE)
-        self.assertIn(f"1 {t('obsolete')}", resultat.resume)
+        self.assertIn(f"1 {t('obsolete (one)')}", resultat.resume)
         self.assertNotIn(t("unreadable"), resultat.resume)
         (resolution,) = resultat.resolutions
         self.assertEqual(resolution.cle, h.VENVS_OBSOLETES)
