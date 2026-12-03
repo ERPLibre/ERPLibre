@@ -2095,6 +2095,102 @@ class TestCommandesClaude(unittest.TestCase):
         )
 
 
+class TestSkillsOdoo(unittest.TestCase):
+    """Les skills d'Odoo pour Claude : l'état vient de
+    `sync_odoo_skills.sh --status`, ici une doublure qui rend le code et
+    les lignes voulus ; seules les skills manquantes s'installent par la
+    résolution."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.racine = tmp.name
+        present = mock.patch.object(
+            h, "claude_code_present", return_value=True
+        )
+        present.start()
+        self.addCleanup(present.stop)
+
+    def doublure(self, status, lignes, install=0):
+        """Le faux script : --status rend `status` après `lignes`, sans
+        option il note son passage et rend `install`."""
+        ecrire(
+            self.racine,
+            h.SCRIPT_SKILLS_ODOO,
+            "#!/bin/bash\n"
+            'if [ "$1" = --status ]; then\n'
+            + "".join(f"  echo '{ligne}'\n" for ligne in lignes)
+            + f"  exit {status}\n"
+            "fi\n"
+            "echo installé > installe.txt\n"
+            "echo 'Skills Odoo installées au commit 01234567'\n"
+            f"exit {install}\n",
+        )
+
+    def test_skipped_without_the_script_or_claude_code(self):
+        resultat = h.verifier_skills_odoo(h.Contexte(self.racine))
+        self.assertEqual(resultat.statut, h.SAUTE)
+        self.doublure(0, ["ok"])
+        with mock.patch.object(h, "claude_code_present", return_value=False):
+            resultat = h.verifier_skills_odoo(h.Contexte(self.racine))
+        self.assertEqual(resultat.statut, h.SAUTE)
+
+    def test_installed_is_ok_with_the_script_line(self):
+        self.doublure(0, ["Skills Odoo installées au commit 3864bdc3"])
+        resultat = h.verifier_skills_odoo(h.Contexte(self.racine))
+        self.assertEqual(resultat.statut, h.OK)
+        self.assertIn("3864bdc3", resultat.resume)
+        self.assertEqual(resultat.resolutions, [])
+
+    def test_missing_offers_the_install_and_it_runs(self):
+        self.doublure(1, ["Non installée : odoo-review", "Installer : x"])
+        resultat = h.verifier_skills_odoo(h.Contexte(self.racine))
+        self.assertEqual(resultat.statut, h.ALERTE)
+        self.assertIn("Non installée : odoo-review", resultat.details)
+        (resolution,) = resultat.resolutions
+        self.assertEqual(resolution.cle, h.SKILLS_ODOO)
+        lu = []
+        self.assertTrue(
+            h.executer_resolution(
+                h.Contexte(self.racine), resolution, lambda _q: "", lu.append
+            )
+        )
+        self.assertTrue(
+            os.path.isfile(os.path.join(self.racine, "installe.txt"))
+        )
+        self.assertIn("   Skills Odoo installées au commit 01234567", lu)
+
+    def test_a_failed_install_says_so(self):
+        self.doublure(1, ["Non installée : odoo-git"], install=1)
+        (resolution,) = h.verifier_skills_odoo(
+            h.Contexte(self.racine)
+        ).resolutions
+        lu = []
+        self.assertFalse(
+            h.executer_resolution(
+                h.Contexte(self.racine), resolution, lambda _q: "", lu.append
+            )
+        )
+        self.assertTrue(any(ligne.startswith("❌") for ligne in lu))
+
+    def test_references_without_target_warn_without_install(self):
+        ligne = "odoo-git/ERPLIBRE.md:2 : SKILL.md#x : section absente"
+        self.doublure(3, [ligne])
+        resultat = h.verifier_skills_odoo(h.Contexte(self.racine))
+        self.assertEqual(resultat.statut, h.ALERTE)
+        self.assertEqual(resultat.details, [ligne])
+        self.assertEqual(resultat.resolutions, [])
+
+    def test_a_usage_error_fails(self):
+        self.doublure(2, ["Option inconnue"])
+        resultat = h.verifier_skills_odoo(h.Contexte(self.racine))
+        self.assertEqual(resultat.statut, h.ECHEC)
+
+    def test_it_is_an_immediate_check_on_the_real_script(self):
+        self.assertIn(h.verifier_skills_odoo, h.VERIFICATIONS_IMMEDIATES)
+        self.assertTrue((RACINE_DEPOT / h.SCRIPT_SKILLS_ODOO).is_file())
+
+
 class TestTraductions(unittest.TestCase):
     """Chaque libellé du healthcheck a sa traduction : une clé absente
     s'afficherait en anglais dans un TODO en français."""

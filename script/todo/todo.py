@@ -1372,6 +1372,7 @@ class TODO(
         "_healthcheck_une_verification": "One check",
         "prompt_execute_claude_plugins": "Plugins",
         "prompt_claude_sessions": "Claude Code",
+        "prompt_execute_skills_odoo": "Odoo skills",
         "prompt_execute_process": "Process",
         "prompt_execute_uninstall": "Uninstall",
         "prompt_execute_image_db": "Image Odoo",
@@ -4936,6 +4937,11 @@ class TODO(
                 )
             },
             {"prompt_description": t("Claude Code - local sessions")},
+            {
+                "prompt_description": t(
+                    "Odoo skills for Claude - install, check upstream"
+                )
+            },
         ]
         help_info = self.fill_help_info(choices)
 
@@ -4956,6 +4962,63 @@ class TODO(
                 self.prompt_execute_claude_plugins()
             elif status == "6":
                 self.prompt_claude_sessions()
+            elif status == "7":
+                self.prompt_execute_skills_odoo()
+            else:
+                print(t("Command not found !"))
+
+    def prompt_execute_skills_odoo(self):
+        """Les skills d'agent d'Odoo de .claude/skills/odoo-* : chaque
+        entrée lance script/claude/sync_odoo_skills.sh, dont
+        conf/odoo_skills/README.md décrit la mise à niveau. Seul --upgrade
+        écrit un fichier versionné (conf/odoo_skills/UPSTREAM), et demande
+        un oui d'abord."""
+        print(f"🧠 {t('Odoo agent skills for Claude Code!')}")
+        choices = [
+            {"prompt_description": t("Status of the installed copy")},
+            {"prompt_description": t("Install at the noted commit")},
+            {
+                "prompt_description": t(
+                    "Check upstream: changes and references without target"
+                )
+            },
+            {
+                "prompt_description": t(
+                    "Upgrade to the head of the followed branch"
+                )
+            },
+        ]
+        help_info = self.fill_help_info(choices)
+        script = "./script/claude/sync_odoo_skills.sh"
+
+        while True:
+            status = click.prompt(help_info)
+            print()
+            if status == "0":
+                return False
+            elif status == "1":
+                self.execute.exec_command_live(
+                    f"{script} --status", source_erplibre=False
+                )
+            elif status == "2":
+                self.execute.exec_command_live(script, source_erplibre=False)
+            elif status == "3":
+                self.execute.exec_command_live(
+                    f"{script} --check", source_erplibre=False
+                )
+            elif status == "4":
+                print(
+                    t(
+                        "The upgrade notes the new commit in conf/odoo_skills/UPSTREAM: review the upstream diff against each ERPLIBRE.md, then commit it with them."
+                    )
+                )
+                reponse = input(f"💬 {t('Upgrade? (y/N): ')}").strip().lower()
+                if reponse in ("y", "yes", "o", "oui"):
+                    self.execute.exec_command_live(
+                        f"{script} --upgrade", source_erplibre=False
+                    )
+                else:
+                    print(t("Nothing changed."))
             else:
                 print(t("Command not found !"))
 

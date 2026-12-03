@@ -40,6 +40,12 @@ script/claude/sync_odoo_skills.sh --status    # l'état de la copie installée, 
 `--status` rend 0 quand tout est en place, 1 quand une skill manque ou porte
 un autre commit, 3 quand seul un renvoi d'un `ERPLIBRE.md` n'a plus de cible.
 
+Les mêmes gestes sont dans TODO, sous **Execute › GPT code › Skills Odoo pour
+Claude** : état, installation, vérification de l'amont, mise à niveau. Le
+**Bilan de santé** passe `--status` à son ouverture (« Skills Odoo pour
+Claude ») et offre l'installation quand une skill manque ; il saute la
+vérification sans Claude Code.
+
 ## Ce qui appartient à qui
 
 | Fichier | Rôle |
