@@ -25,6 +25,7 @@ new_path = os.path.normpath(
 sys.path.append(new_path)
 
 from script.git import worktree_checkout as wt  # noqa: E402
+from script.todo.container_runtime import lire_selection  # noqa: E402
 from script.todo.todo_i18n import t  # noqa: E402
 
 
@@ -103,24 +104,51 @@ class WorktreeCheckoutMenuMixin:
         ]
         return subprocess.call(argv, cwd=ckt["path"])
 
+    def _wt_checkout_choisir_plusieurs(self):
+        """Les checkouts désignés par « 1 3 », « 1,3 », « 2-5 » ou « a »
+        (tous) ; [] si la saisie est vide. Une saisie fautive est redemandée
+        plutôt que réduite à la partie lisible : la suite efface."""
+        lst = self._wt_checkout_lister()
+        if not lst:
+            return []
+        while True:
+            saisie = input(
+                t("Numbers (1 3, 2-5, a = all; Enter to cancel): ")
+            ).strip()
+            if not saisie:
+                return []
+            if saisie.lower() == "a":
+                saisie = "all"
+            rangs = lire_selection(saisie, len(lst))
+            if rangs is not None:
+                return [lst[rang] for rang in rangs]
+            print(f"⚠ {t('Invalid selection:')} {saisie}")
+
     def _wt_checkout_retirer(self):
-        """Retire un checkout de travail, après un oui ; ses bases restent."""
-        ckt = self._wt_checkout_choisir()
-        if not ckt:
-            return None
+        """Retire un ou plusieurs checkouts de travail après UN oui ; leurs
+        bases restent. Un checkout qu'une migration tient est refusé seul,
+        les autres partent. Rend les chemins retirés."""
+        lst = self._wt_checkout_choisir_plusieurs()
+        if not lst:
+            return []
+        for ckt in lst:
+            print(f"  🗑  {ckt['path']}")
         reponse = input(
-            f"{t('Remove the working checkout')} {ckt['path']} ?"
-            f" {t('Its databases stay.')} (y/N) : "
+            f"{t('Remove these working checkouts?')} ({len(lst)})"
+            f" {t('Their databases stay.')} (y/N) : "
         )
         if reponse.strip().lower() not in ("y", "o", "yes", "oui"):
-            return None
-        try:
-            wt.remove(ckt["path"])
-        except (wt.Refused, subprocess.CalledProcessError) as exc:
-            print(f"⛔ {exc}")
-            return None
-        print(f"✅ {t('Working checkout removed:')} {ckt['path']}")
-        return ckt["path"]
+            return []
+        retires = []
+        for ckt in lst:
+            try:
+                wt.remove(ckt["path"])
+            except (wt.Refused, subprocess.CalledProcessError) as exc:
+                print(f"⛔ {exc}")
+                continue
+            print(f"✅ {t('Working checkout removed:')} {ckt['path']}")
+            retires.append(ckt["path"])
+        return retires
 
     def _wt_checkout_miroir(self):
         """Crée ou met à jour le miroir dédié ; le choisir comme source des

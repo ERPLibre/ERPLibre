@@ -30272,6 +30272,22 @@ TRANSLATIONS = {
         "fr": "Nettoyé :",
         "en": "Cleaned",
     },
+    "Numbers (1 3, 2-5, a = all; Enter to cancel): ": {
+        "fr": "Numéros (1 3, 2-5, a = tous ; Entrée pour annuler) : ",
+        "en": "Numbers (1 3, 2-5, a = all; Enter to cancel): ",
+    },
+    "Invalid selection:": {
+        "fr": "Sélection invalide :",
+        "en": "Invalid selection:",
+    },
+    "Remove these working checkouts?": {
+        "fr": "Retirer ces checkouts de travail ?",
+        "en": "Remove these working checkouts?",
+    },
+    "Their databases stay.": {
+        "fr": "Leurs bases restent.",
+        "en": "Their databases stay.",
+    },
     "Refresh the files": {
         "fr": "Rafraîchir les fichiers",
         "en": "Refresh the files",
