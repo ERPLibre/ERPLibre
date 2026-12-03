@@ -30913,6 +30913,126 @@ TRANSLATIONS = {
         "fr": "faire défiler pour tout lire",
         "en": "scroll to read them all",
     },
+    "Action": {
+        "fr": "Action",
+        "en": "Action",
+    },
+    "Column": {
+        "fr": "Colonne",
+        "en": "Column",
+    },
+    "Declared by Odoo, missing in": {
+        "fr": "Déclarées par Odoo, absentes de",
+        "en": "Declared by Odoo, missing in",
+    },
+    "Foreign keys repaired": {
+        "fr": "Clés étrangères réparées",
+        "en": "Foreign keys repaired",
+    },
+    "No declared foreign key is missing": {
+        "fr": "Aucune clé étrangère déclarée ne manque",
+        "en": "No declared foreign key is missing",
+    },
+    "On delete": {
+        "fr": "À la suppression",
+        "en": "On delete",
+    },
+    "Orphan rows": {
+        "fr": "Lignes orphelines",
+        "en": "Orphan rows",
+    },
+    "PostgreSQL: orphan rows handled per the declared": {
+        "fr": "PostgreSQL : lignes orphelines traitées selon le",
+        "en": "PostgreSQL: orphan rows handled per the declared",
+    },
+    "ondelete, then the key created.": {
+        "fr": "ondelete déclaré, puis la clé créée.",
+        "en": "ondelete, then the key created.",
+    },
+    "Repair them? (Y/n)": {
+        "fr": "Les réparer ? (O/n)",
+        "en": "Repair them? (Y/n)",
+    },
+    "Use --apply to repair them.": {
+        "fr": "Utiliser --apply pour les réparer.",
+        "en": "Use --apply to repair them.",
+    },
+    "foreign key(s) declared by Odoo are missing": {
+        "fr": "clé(s) étrangère(s) déclarée(s) par Odoo sont absentes",
+        "en": "foreign key(s) declared by Odoo are missing",
+    },
+    "foreign key(s) declared by Odoo missing": {
+        "fr": "clé(s) étrangère(s) déclarée(s) par Odoo absente(s)",
+        "en": "foreign key(s) declared by Odoo missing",
+    },
+    "in PostgreSQL": {
+        "fr": "dans PostgreSQL",
+        "en": "in PostgreSQL",
+    },
+    "key created, no orphan": {
+        "fr": "clé créée, aucune orpheline",
+        "en": "key created, no orphan",
+    },
+    "left as is, to decide": {
+        "fr": "laissé tel quel, à trancher",
+        "en": "left as is, to decide",
+    },
+    "orphan references emptied": {
+        "fr": "références orphelines vidées",
+        "en": "orphan references emptied",
+    },
+    "orphan row(s)": {
+        "fr": "ligne(s) orpheline(s)",
+        "en": "orphan row(s)",
+    },
+    "orphan rows deleted": {
+        "fr": "lignes orphelines supprimées",
+        "en": "orphan rows deleted",
+    },
+    "references another table": {
+        "fr": "pointe vers une autre table",
+        "en": "references another table",
+    },
+    "repair declined": {
+        "fr": "réparation refusée",
+        "en": "repair declined",
+    },
+    "repair failed": {
+        "fr": "réparation échouée",
+        "en": "repair failed",
+    },
+    "row(s) changed": {
+        "fr": "ligne(s) modifiée(s)",
+        "en": "row(s) changed",
+    },
+    "still missing after the repair": {
+        "fr": "toujours absente après la réparation",
+        "en": "still missing after the repair",
+    },
+    "the column references another table": {
+        "fr": "la colonne pointe vers une autre table",
+        "en": "the column references another table",
+    },
+    "wizard": {
+        "fr": "assistant",
+        "en": "wizard",
+    },
+    "ambiguous target": {
+        "fr": "cible ambiguë",
+        "en": "ambiguous target",
+    },
+    "Cannot check the foreign keys of": {
+        "fr": "Impossible de contrôler les clés étrangères de",
+        "en": "Cannot check the foreign keys of",
+    },
+    "see the command output above": {
+        "fr": "voir la sortie de la commande ci-dessus",
+        "en": "see the command output above",
+    },
+    "check failed, keys not verified": {
+        "fr": "contrôle échoué, clés non vérifiées",
+        "en": "check failed, keys not verified",
+    },
     "Refresh the files": {
         "fr": "Rafraîchir les fichiers",
         "en": "Refresh the files",

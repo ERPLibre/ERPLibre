@@ -132,6 +132,10 @@ GLOBAL_PROGRESSION_KEY = frozenset(
 # `state_1_update_all` est l'exception inverse : son nom dit 1, son travail
 # est celui de l'étape 2 — c'est la mise à jour précoce, offerte avant la
 # neutralisation quand la base vient d'une vieille version.
+#
+# `foreign_keys_repaired` naît à l'étape 1, juste après la restauration, et
+# s'enrichit à chaque palier : rejouer l'étape 1 refait la base et l'efface,
+# rejouer un palier écrase seulement l'entrée de la base qu'il clone.
 STEP_OWNED_KEY = {
     0: (
         "dct_module_exist",
@@ -145,6 +149,7 @@ STEP_OWNED_KEY = {
         "module_renamed",
         "modules_reinstalled",
     ),
+    1: ("foreign_keys_repaired",),
     2: ("state_1_update_all",),
 }
 
@@ -2426,6 +2431,17 @@ class TodoUpgrade:
                 self.write_config()
 
         print(f"✅ -> {t('Restore the database')}")
+        # Avant toute mise à jour : une clé étrangère absente de la
+        # sauvegarde laisse des orphelines qu'Odoo 17 refuse au chargement
+        # du registre, plusieurs paliers plus loin.
+        if self.dct_progression.get(
+            "state_1_restore_database"
+        ) and not self.dct_progression.get("state_1_foreign_keys"):
+            # Un contrôle qui n'a pas pu lire la base n'est pas fait : il
+            # sera relancé à la reprise plutôt que tenu pour acquis.
+            if self.repair_missing_foreign_keys(database_name) is not False:
+                self.dct_progression["state_1_foreign_keys"] = True
+                self.write_config()
         already_update_state_1 = False
 
         if not self.dct_progression.get("state_1_update_all"):
@@ -2769,6 +2785,11 @@ class TodoUpgrade:
                     f" {t('from')} '{database_name}'"
                     f" {t('to')} '{database_name_upgrade}'."
                 )
+                # La base clonée doit porter toutes ses clés : un palier
+                # précédent a pu en laisser une absente, et le registre de
+                # la version suivante échouerait sur ses orphelines.
+                self.repair_missing_foreign_keys(last_database_name)
+
                 # Delete if exist database
                 self.todo_upgrade_execute(
                     f"./script/database/db_restore.py -d {database_name_upgrade} --only_drop",
@@ -4773,6 +4794,156 @@ class TodoUpgrade:
         lst_done[index] = True
         self.dct_progression["state_4_post_repair_odoo_lst"] = lst_done
         self.write_config()
+
+    def foreign_keys_report(self, database_name, apply=False):
+        """Le rapport JSON de `repair_missing_foreign_keys.py`, ou None.
+
+        Lecture seule sans `apply`. Le fichier est retiré avant le
+        lancement : un rapport resté d'un passage précédent serait lu
+        comme celui-ci si l'outil tombait avant d'écrire.
+        """
+        outil = os.path.join(
+            PATH_MIGRATION_GLOBAL, "repair_missing_foreign_keys.py"
+        )
+        if not os.path.isfile(outil):
+            return None
+        chemin = os.path.join(
+            "private", "migration", f"foreign_keys_{database_name}.json"
+        )
+        if os.path.exists(chemin):
+            os.remove(chemin)
+        cmd = f"{PYTHON_BIN} ./{outil} -d {database_name} --json {chemin}"
+        if apply:
+            status = self.run_tool(
+                "repair_missing_foreign_keys", f"{cmd} --apply"
+            )
+        else:
+            # Pas `run_tool` : le code 1 (« il en manque ») n'est pas un
+            # échec, et l'apply qui suit le retient déjà.
+            status = self.run_captured(cmd)
+        try:
+            with open(chemin, encoding="utf-8") as fichier:
+                return json.load(fichier)
+        except (OSError, ValueError):
+            if not apply:
+                # Sans JSON, l'outil est tombé (code 2) : l'événement
+                # le garde, l'apply ne passera pas pour le noter.
+                self.record_event(
+                    "test", "repair_missing_foreign_keys", status or 2, cmd
+                )
+            return None
+
+    def repair_missing_foreign_keys(self, database_name):
+        """Les clés étrangères déclarées par Odoo et absentes de la base.
+
+        Odoo jusqu'à 16 échoue en silence à les recréer quand des lignes
+        orphelines les en empêchent ; Odoo 17 lève une erreur au chargement
+        du registre et le palier meurt. Les orphelines sont traitées selon
+        le `ondelete` déclaré, puis la clé est créée — voir l'outil.
+
+        La question vaut oui par défaut : refuser laisse la base dans
+        l'état qui fera échouer un palier. Chaque clé traitée est gardée
+        dans `foreign_keys_repaired[base]` pour le rapport de migration ;
+        un refus y est gardé aussi, action « declined ».
+
+        Rend la liste inscrite, None quand rien n'est absent, et False
+        quand l'outil n'a pas pu lire la base : le contrôle n'a alors pas
+        eu lieu, et une ligne « check_failed » le dit dans le rapport
+        plutôt que de laisser croire qu'aucune clé ne manquait.
+        """
+        rapport = self.foreign_keys_report(database_name)
+        if rapport is None:
+            print(
+                f"⚠️ {t('Cannot check the foreign keys of')}"
+                f" '{database_name}' — {t('see the command output above')}"
+            )
+            dct = dict(self.dct_progression.get("foreign_keys_repaired") or {})
+            dct[database_name] = [
+                {
+                    "table": "",
+                    "column": "",
+                    "target": "",
+                    "ondelete": "",
+                    "orphans": 0,
+                    "removed": 0,
+                    "action": "check_failed",
+                    "applied": False,
+                }
+            ]
+            self.dct_progression["foreign_keys_repaired"] = dct
+            self.lst_command_executed.append(
+                f"# Foreign keys on {database_name}: check failed"
+            )
+            self.dct_progression["command_executed"] = (
+                self.lst_command_executed
+            )
+            self.write_config()
+            return False
+        if not rapport.get("missing"):
+            return None
+        absentes = rapport["missing"]
+        orphelines = sum(fk.get("orphans") or 0 for fk in absentes)
+        print(
+            f"🔗 {len(absentes)}"
+            f" {t('foreign key(s) declared by Odoo missing')}"
+            f" {t('in PostgreSQL')} — '{database_name}'"
+        )
+        for fk in absentes[:20]:
+            print(
+                f"   {fk['table']}.{fk['column']} → {fk['target']}"
+                f" [{fk['ondelete']}] : {fk.get('orphans') or 0}"
+                f" {t('orphan row(s)')}"
+            )
+        if len(absentes) > 20:
+            print(f"   … {len(absentes) - 20} {t('more')}")
+        reponse = (
+            self.ask(
+                f"💬 {len(absentes)}"
+                f" {t('foreign key(s) declared by Odoo are missing')}"
+                f" ({orphelines} {t('orphan row(s)')})."
+                f" {t('Repair them? (Y/n)')} : ",
+                default="y",
+            )
+            .strip()
+            .lower()
+        )
+        if reponse in ("n", "no", "non"):
+            for fk in absentes:
+                fk["action"] = "declined"
+                fk["applied"] = False
+        else:
+            applique = self.foreign_keys_report(database_name, apply=True)
+            if applique is None:
+                for fk in absentes:
+                    fk["action"] = "failed"
+                    fk["applied"] = False
+            else:
+                absentes = applique.get("missing") or []
+        lst = [
+            {
+                "table": fk["table"],
+                "column": fk["column"],
+                "target": fk["target"],
+                "ondelete": fk["ondelete"],
+                "orphans": fk.get("orphans") or 0,
+                "removed": fk.get("removed") or 0,
+                "action": fk.get("action") or "",
+                "applied": bool(fk.get("applied")),
+            }
+            for fk in absentes
+        ]
+        dct = dict(self.dct_progression.get("foreign_keys_repaired") or {})
+        dct[database_name] = lst
+        self.dct_progression["foreign_keys_repaired"] = dct
+        crees = sum(1 for fk in lst if fk["applied"])
+        commentaire = (
+            f"# Foreign keys on {database_name}: {crees}/{len(lst)} created,"
+            f" {sum(fk['removed'] for fk in lst)} orphan row(s) changed"
+        )
+        self.lst_command_executed.append(commentaire)
+        self.dct_progression["command_executed"] = self.lst_command_executed
+        self.write_config()
+        return lst
 
     def repair_cow_render(self, database_name):
         """Les copies de site qui passent le palier et rendent 500 après.
