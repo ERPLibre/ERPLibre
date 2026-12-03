@@ -3189,6 +3189,36 @@ def failed_events(progression):
     ]
 
 
+def foreign_key_rows(progression):
+    """Les clés étrangères réparées, une ligne par clé et par base.
+
+    `foreign_keys_repaired` est écrit par le pilote juste après la
+    restauration puis avant chaque clone de palier : {base: [clé, …]}.
+    """
+    lignes = []
+    dct = progression.get("foreign_keys_repaired") or {}
+    if not isinstance(dct, dict):
+        return lignes
+    for base, lst in dct.items():
+        for fk in lst or []:
+            if not isinstance(fk, dict):
+                continue
+            lignes.append(
+                {
+                    "database": base,
+                    "table": fk.get("table") or "",
+                    "column": fk.get("column") or "",
+                    "target": fk.get("target") or "",
+                    "ondelete": fk.get("ondelete") or "",
+                    "orphans": fk.get("orphans") or 0,
+                    "removed": fk.get("removed") or 0,
+                    "action": fk.get("action") or "",
+                    "applied": bool(fk.get("applied")),
+                }
+            )
+    return lignes
+
+
 def decisions(
     progression,
     answers,
@@ -3247,6 +3277,7 @@ def decisions(
         "header_warnings": avertissements,
         "lost_with_code": code_at_target(lost, target_version, racine),
         "failed_events": failed_events(progression),
+        "foreign_keys": foreign_key_rows(progression),
         "answers": [
             {
                 "time": (a.get("time") or "")[:19],
@@ -3934,6 +3965,36 @@ ANSWER_HOW = {
 }
 
 
+# Ce que `repair_missing_foreign_keys.py` a fait de chaque clé.
+FOREIGN_KEY_ACTION = {
+    "create": "key created, no orphan",
+    "delete": "orphan rows deleted",
+    "set_null": "orphan references emptied",
+    "report": "left as is, to decide",
+    "mismatch": "references another table",
+    "failed": "repair failed",
+    "declined": "repair declined",
+    "check_failed": "check failed, keys not verified",
+}
+
+
+def foreign_key_row_html(cle):
+    """Une ligne du tableau des clés ; non créée, elle est surlignée."""
+    action = t(FOREIGN_KEY_ACTION.get(cle["action"], cle["action"]))
+    classe = "" if cle["applied"] else " class='s-modified'"
+    # Un contrôle tombé n'a pas de colonne : toute la base est en cause.
+    colonne = (
+        f"{esc(cle['table'])}.{esc(cle['column'])}" if cle["table"] else "—"
+    )
+    return (
+        f"<tr{classe}><td><code>{esc(cle['database'])}</code></td>"
+        f"<td><code>{colonne}</code></td>"
+        f"<td><code>{esc(cle['target'])}</code></td>"
+        f"<td>{esc(cle['ondelete'])}</td><td>{esc(cle['orphans'])}</td>"
+        f"<td>{esc(action)}{' ✅' if cle['applied'] else ''}</td></tr>"
+    )
+
+
 def decisions_html(report):
     """La section des décisions : ce que la migration a choisi ou fait, et
     chaque question posée avec sa réponse, dans l'ordre."""
@@ -4022,6 +4083,21 @@ def decisions_html(report):
                 for w in d.get("header_warnings") or []
             )
             + "</ul>"
+        )
+    cles = d.get("foreign_keys") or []
+    if cles:
+        out.append(
+            f"<h3>{esc(t('Foreign keys repaired'))} ({len(cles)})</h3>"
+            f"<p class='sub'>{esc(t('Declared by Odoo, missing in'))}"
+            f" {esc(t('PostgreSQL: orphan rows handled per the declared'))}"
+            f" {esc(t('ondelete, then the key created.'))}</p>"
+            f"<table><tr><th>{esc(t('Database'))}</th>"
+            f"<th>{esc(t('Column'))}</th><th>{esc(t('Target'))}</th>"
+            f"<th>{esc(t('On delete'))}</th>"
+            f"<th>{esc(t('Orphan rows'))}</th><th>{esc(t('Action'))}</th>"
+            "</tr>"
+            + "".join(foreign_key_row_html(c) for c in cles)
+            + "</table>"
         )
     echecs = d.get("failed_events") or []
     if echecs:
