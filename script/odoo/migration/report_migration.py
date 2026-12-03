@@ -32,12 +32,24 @@ Une page est :
                images cassés diffèrent ;
 - inchangée  : rien de cela.
 
+Chaque page est capturée dans chaque langue des sites, et comparée à la
+même page de la même langue. Le back-office est parcouru par l'utilisateur
+test : chaque application capturée, chaque menu ouvert par RPC.
+
+--snapshot-source photographie la source seule, avant que la migration ne
+lui retire son thème et ses modules ; le rapport final relit cette
+photographie au lieu de parcourir une source déjà modifiée. Le rapport lit
+aussi la progression et le journal des réponses de la migration : modules
+réinstallés, décisions, questions répondues.
+
 Sortie : <dossier>/index.html, les captures dans <dossier>/images/, et les
 données dans <dossier>/report.json, que relit --apply-redirects.
 
 Écritures : le sitemap en cache des deux bases est effacé, et Odoo, en
-servant les pages, peut régénérer ses fichiers d'assets. --apply-redirects
-crée des redirections 301 dans la base cible ; rien d'autre n'est écrit.
+servant les pages, peut régénérer ses fichiers d'assets. Une base
+neutralisée sans utilisateur test le reçoit (`ensure_test_user`).
+--apply-redirects crée des redirections 301 dans la base cible ; rien
+d'autre n'est écrit.
 """
 
 import argparse
@@ -112,6 +124,10 @@ PLACEHOLDERS = (
 )
 MAX_DIFF_LINES = 40
 MAX_LINKS_CHECKED = 400
+# La photographie de la source prise avant que la migration n'y touche
+# (thème désinstallé, modules retirés) : rangée dans le dossier du
+# rapport, relue par `build` à la place d'un nouveau parcours.
+SNAPSHOT_FILE = "source_snapshot.json"
 
 STATE_ORDER = (
     "error",
@@ -440,15 +456,79 @@ def slug(path):
     return propre[:80]
 
 
-def new_driver():
-    """Firefox sans écran : il sait capturer la page ENTIÈRE."""
+def accept_languages(lang):
+    """La préférence `intl.accept_languages` qui demande <lang> : « fr-ca, fr ».
+
+    `lang` est un code Odoo (« fr_CA ») ; la langue seule suit en repli,
+    comme un navigateur réglé sur cette langue. "" sans langue.
+    """
+    if not lang:
+        return ""
+    tiret = lang.replace("_", "-").lower()
+    seule = tiret.split("-")[0]
+    return tiret if seule == tiret else f"{tiret}, {seule}"
+
+
+def new_driver(lang=None):
+    """Firefox sans écran : il sait capturer la page ENTIÈRE.
+
+    `lang` (code Odoo) règle la langue que le navigateur demande : sans
+    elle, Firefox demande l'anglais, et un site dont l'anglais n'est pas
+    la langue par défaut redirige vers sa version anglaise.
+    """
     from selenium import webdriver
 
     options = webdriver.FirefoxOptions()
     options.add_argument("--headless")
+    if lang:
+        options.set_preference("intl.accept_languages", accept_languages(lang))
     driver = webdriver.Firefox(options=options)
     driver.set_page_load_timeout(90)
     return driver
+
+
+def set_lang_cookie(driver, base_url, lang):
+    """Poser le cookie `frontend_lang` du site, que la langue soit servie.
+
+    Odoo suit ce cookie avant l'en-tête du navigateur : une URL sans
+    préfixe redirige vers la version de cette langue. Un cookie ne se pose
+    que sur une page du domaine, d'où le passage par /robots.txt, qui ne
+    rend aucun gabarit.
+    """
+    if not lang:
+        return
+    try:
+        driver.get(base_url + "/robots.txt")
+        driver.add_cookie(
+            {"name": "frontend_lang", "value": lang, "path": "/"}
+        )
+    except Exception:
+        pass
+
+
+def website_languages(database):
+    """[code] des langues des sites, la langue par défaut du premier d'abord.
+
+    Chaque code n'apparaît qu'une fois, même porté par plusieurs sites. []
+    quand la base ne se lit pas ou n'a pas de site.
+    """
+    rows = smoke.run_psql(
+        database,
+        "SELECT l.code FROM website w"
+        " JOIN website_lang_rel r ON r.website_id = w.id"
+        " JOIN res_lang l ON l.id = r.lang_id"
+        " ORDER BY w.id, (l.id = w.default_lang_id) DESC, l.code",
+    )
+    lst = []
+    for row in rows:
+        if row and row[0] and row[0] not in lst:
+            lst.append(row[0])
+    return lst
+
+
+def page_key(page):
+    """(langue, chemin) : une page se compare à la même page de sa langue."""
+    return ((page or {}).get("lang"), (page or {}).get("path"))
 
 
 def scroll_through(driver):
@@ -480,16 +560,24 @@ def save_screenshot(png, path):
     return image.width, image.height, coupe
 
 
-def capture(driver, base_url, path, out_dir, side, mobile=True):
-    """Tout ce qui se sait d'une page, captures comprises."""
+def capture(driver, base_url, path, out_dir, side, mobile=True, lang=None):
+    """Tout ce qui se sait d'une page, captures comprises.
+
+    `lang` (code Odoo) : la page est demandée dans cette langue, par les
+    en-têtes de `smoke.fetch` ; le navigateur, lui, l'a reçue de
+    `new_driver` et de `set_lang_cookie`. Le nom des captures la porte.
+    """
     url = base_url + path
-    status, _body, final = smoke.fetch(url)
+    status, _body, final = smoke._fetch(url, lang=lang)
     page = {
         "path": path,
         "status": status,
         "final": normalize_path(final) if final else path,
         "shots": {},
     }
+    if lang:
+        page["lang"] = lang
+    suffixe = f"_{lang}" if lang else ""
     if not status or status >= 400:
         return page
     tailles = [("desktop", DESKTOP)] + ([("mobile", MOBILE)] if mobile else [])
@@ -500,7 +588,9 @@ def capture(driver, base_url, path, out_dir, side, mobile=True):
             scroll_through(driver)
             if nom == "desktop":
                 page.update(driver.execute_script(JS_EXTRACT))
-            fichier = os.path.join("images", side, f"{slug(path)}_{nom}.jpg")
+            fichier = os.path.join(
+                "images", side, f"{slug(path)}{suffixe}_{nom}.jpg"
+            )
             largeur_img, hauteur_img, coupe = save_screenshot(
                 driver.get_full_page_screenshot_as_png(),
                 os.path.join(out_dir, fichier),
@@ -534,13 +624,158 @@ return d ? d.innerText.slice(0, 300) : '';
 """
 
 
-def crawl_backoffice(driver, base_url, database, version, out_dir, side, log):
+# Le shell Odoo crée l'utilisateur test d'une base neutralisée qui n'en a
+# pas, avec les groupes de l'administrateur : `user_test`, qui le crée à la
+# neutralisation, peut ne pas l'avoir laissé. `groups_id` devient
+# `group_ids` en 19. `no_reset_password` : aucune invitation par courriel.
+TEST_USER_SCRIPT = """
+login = %(login)r
+Users = env["res.users"].with_context(active_test=False, no_reset_password=True)
+champ = "group_ids" if "group_ids" in Users._fields else "groups_id"
+admin = env.ref("base.user_admin", raise_if_not_found=False) or Users.browse(2)
+groupes = admin[champ] | env.ref("base.group_system")
+user = Users.search([("login", "=", login)], limit=1)
+if user:
+    # Un compte archivé porte déjà ce login : c'est celui de quelqu'un, il
+    # n'est ni réactivé, ni regroupé, ni doté du mot de passe connu.
+    print("ERPLIBRE_TEST_USER_TAKEN " + str(user.id))
+else:
+    user = Users.create({"name": login, "login": login})
+    user.write({"password": %(password)r, champ: [(6, 0, groupes.ids)]})
+    env.cr.commit()
+    print("ERPLIBRE_TEST_USER " + str(user.id))
+"""
+
+
+def is_neutralized(database):
+    """Vrai pour une base neutralisée : la seule où l'utilisateur test,
+    au mot de passe connu, a le droit d'exister."""
+    return "_neutralize" in (database or "")
+
+
+def ensure_test_user(version, database, settings, log, racine="."):
+    """Créer l'utilisateur test d'une base neutralisée qui ne l'a pas.
+
+    Rend True quand l'utilisateur est là, avant ou après. Un compte
+    archivé qui porte déjà le login n'est pas repris : il appartient à
+    quelqu'un. Ne crée rien sur une base non neutralisée — un compte au mot de passe connu sur une
+    copie de production serait une porte ouverte —, ni avant Odoo 9, qui
+    n'a pas de commande `shell`, ni quand la base ne se lit pas.
+    """
+    etat = internal.user_state(database, run_psql=smoke.run_psql)
+    if etat == "present":
+        return True
+    if etat != "absent" or not is_neutralized(database):
+        return False
+    if int(version.split(".")[0]) < 9:
+        return False
+    script = TEST_USER_SCRIPT % {
+        "login": internal.DEFAULT_LOGIN,
+        "password": internal.DEFAULT_PASSWORD,
+    }
+    try:
+        done = subprocess.run(
+            shell_argv(version, database, settings, racine),
+            input=script,
+            capture_output=True,
+            text=True,
+            timeout=600,
+        )
+    except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
+        log(f"   ⚠ {t('The test user could not be created:')} {exc}")
+        return False
+    if "ERPLIBRE_TEST_USER_TAKEN " in done.stdout:
+        log(
+            f"   ⚠ {t('An archived user already holds the test login:')}"
+            f" '{database}', {t('left as is.')}"
+        )
+        return False
+    if "ERPLIBRE_TEST_USER " not in done.stdout:
+        log(
+            f"   ⚠ {t('The test user could not be created:')}"
+            f" {(done.stderr or done.stdout).strip()[-300:]}"
+        )
+        return False
+    log(f"   ✅ {t('Test user created in')} '{database}'")
+    return True
+
+
+def error_text(error):
+    """Le message d'une erreur RPC, d'une ligne : dict, texte ou rien."""
+    if not error:
+        return ""
+    if isinstance(error, dict):
+        nom = error.get("name") or ""
+        message = error.get("message") or ""
+        return f"{nom} {message}".strip()[:300]
+    return str(error)[:300]
+
+
+def check_backoffice_menus(session):
+    """Chaque menu qui porte une action, ouvert par RPC, et /my.
+
+    Rend {"visited": n, "failures": [{app, menu, stage, error}]} : la
+    même vérification que le test du back-office, sur TOUS les menus et
+    non la seule première page de chaque application que capture le
+    navigateur.
+    """
+    try:
+        lst_result, lst_failure = internal.crawl(session, every_menu=True)
+    except Exception as exc:
+        return {
+            "visited": 0,
+            "failures": [
+                {"app": "", "menu": "", "stage": "menus", "error": str(exc)}
+            ],
+        }
+    return {
+        "visited": len(lst_result),
+        "failures": [
+            {
+                "app": item.get("app") or "",
+                "menu": item.get("menu") or "",
+                "stage": item.get("stage") or "",
+                "error": error_text(item.get("error")),
+            }
+            for item in lst_failure
+        ],
+    }
+
+
+def compare_backoffice_checks(old, new):
+    """Les échecs de la cible, chacun dit présent ou non dans la source.
+
+    Un menu qui échouait déjà avant la migration n'est pas un dégât de la
+    migration : le rapport le garde, marqué « déjà en échec ».
+    """
+    vieux = {
+        (f.get("app"), f.get("menu"))
+        for f in (old or {}).get("failures") or []
+    }
+    lst = []
+    for echec in (new or {}).get("failures") or []:
+        lst.append(
+            dict(echec, before=(echec.get("app"), echec.get("menu")) in vieux)
+        )
+    return {
+        "visited_old": (old or {}).get("visited", 0),
+        "visited_new": (new or {}).get("visited", 0),
+        "failures": lst,
+    }
+
+
+def crawl_backoffice(
+    driver, base_url, database, version, out_dir, side, log, checks=None
+):
     """La première page de chaque application, vue par l'utilisateur test.
 
     La liste vient du même calcul que le test du back-office : les menus
     racines que l'utilisateur voit, et pour chacun le premier menu qui
     porte une action. Une base qui n'a pas d'utilisateur test — elle n'a
     pas été neutralisée — n'a pas de section, et le rapport le dit.
+
+    `checks`, un dict, reçoit en plus le résultat de
+    `check_backoffice_menus` : chaque menu ouvert par RPC.
     """
     session = internal.Session(base_url)
     ok, raison = session.log_in(
@@ -553,6 +788,9 @@ def crawl_backoffice(driver, base_url, database, version, out_dir, side, log):
     if erreur:
         log(f"   ⏭ {t('Back office skipped')} : {erreur.get('message')}")
         return []
+    if checks is not None:
+        log(f"   {t('Opening every back-office menu')}…")
+        checks.update(check_backoffice_menus(session))
     # Le cookie de la session HTTP déjà ouverte, plutôt que le formulaire :
     # selon la version, le champ de connexion n'est pas atteignable au
     # clavier quand la page vient de se charger.
@@ -662,15 +900,30 @@ def crawl(
     extra=(),
     backoffice=True,
     only=None,
+    languages=None,
 ):
     """Servir <database>, en capturer les pages, l'arrêter. Rend le côté.
 
     `only` remplace la collecte : les paliers intermédiaires ne capturent
     que les pages que la première ou la dernière version connaissent.
+
+    Chaque page est capturée dans chaque langue des sites
+    (`website_languages`), la langue par défaut d'abord ; `languages`
+    restreint cette liste. Un navigateur par langue : la langue demandée
+    se règle à son lancement. Le back-office, lui, est parcouru une fois,
+    après la création de l'utilisateur test s'il manque
+    (`ensure_test_user`).
     """
     os.makedirs(os.path.join(out_dir, "images", side), exist_ok=True)
     if not smoke.forget_cached_sitemap(database):
         log(f"⚠ {t('The cached sitemap could not be cleared:')} {database}")
+    if backoffice:
+        ensure_test_user(version, database, settings, log)
+    lst_lang = website_languages(database)
+    if languages:
+        lst_lang = [lang for lang in lst_lang if lang in languages]
+    # Une base sans site, ou illisible : une passe, sans langue demandée.
+    lst_passe = lst_lang or [None]
     log_path = os.path.join(
         tempfile.gettempdir(), f"erplibre_report_{database}_{port}.log"
     )
@@ -688,25 +941,52 @@ def crawl(
             lst_path = list(only)
         else:
             lst_path = collect_paths(database, base_url, extra)
-        log(f"   {len(lst_path)} {t('page(s) to capture')}")
-        driver = new_driver()
+        log(
+            f"   {len(lst_path)} {t('page(s) to capture')}"
+            + (f" × {', '.join(lst_lang)}" if lst_lang else "")
+        )
         lst_page = []
-        for index, path in enumerate(lst_path, start=1):
-            log(f"   [{index}/{len(lst_path)}] {path}")
-            lst_page.append(
-                capture(driver, base_url, path, out_dir, side, mobile=mobile)
-            )
+        for lang in lst_passe:
+            driver = new_driver(lang)
+            set_lang_cookie(driver, base_url, lang)
+            for index, path in enumerate(lst_path, start=1):
+                log(f"   [{lang or '-'} {index}/{len(lst_path)}] {path}")
+                lst_page.append(
+                    capture(
+                        driver,
+                        base_url,
+                        path,
+                        out_dir,
+                        side,
+                        mobile=mobile,
+                        lang=lang,
+                    )
+                )
+            if lang != lst_passe[-1]:
+                driver.quit()
+                driver = None
         check_links(base_url, lst_page)
-        apps = []
+        apps, checks = [], {}
         if backoffice:
+            if driver is None:
+                driver = new_driver()
             apps = crawl_backoffice(
-                driver, base_url, database, version, out_dir, side, log
+                driver,
+                base_url,
+                database,
+                version,
+                out_dir,
+                side,
+                log,
+                checks=checks,
             )
         return {
             "version": version,
             "database": database,
+            "languages": lst_lang,
             "pages": lst_page,
             "apps": apps,
+            "backoffice_checks": checks,
             "menus": read_menus(database),
             "modules": installed_modules(database),
         }
@@ -787,18 +1067,18 @@ def add_timeline(entries, source, hops, target, out_dir):
     Chaque palier est comparé au précédent : le premier qui diffère est
     celui où chercher la cause, plutôt que dans toute la migration.
     """
-    pages_de = [(source["version"], {p["path"]: p for p in source["pages"]})]
+    pages_de = [(source["version"], {page_key(p): p for p in source["pages"]})]
     pages_de += [
-        (h["version"], {p["path"]: p for p in h["pages"]}) for h in hops
+        (h["version"], {page_key(p): p for p in h["pages"]}) for h in hops
     ]
     pages_de.append(
-        (target["version"], {p["path"]: p for p in target["pages"]})
+        (target["version"], {page_key(p): p for p in target["pages"]})
     )
     for item in entries:
-        path = item["path"]
+        cle = (item.get("lang"), item["path"])
         serie, precedente = [], None
         for version, pages in pages_de:
-            page = pages.get(path)
+            page = pages.get(cle)
             changes = hop_changes(precedente, page, out_dir) if page else []
             shot = ((page or {}).get("shots") or {}).get("desktop")
             serie.append(
@@ -877,7 +1157,7 @@ def compare_pages(source_pages, target_pages):
             pris.add(path)
         final = new.get("final") if new else None
         if is_ok(new) and final and strip_lang(final) != path:
-            moved_to = tgt.get(new["final"]) or new
+            moved_to = tgt.get(strip_lang(new["final"])) or new
             pris.add(new["final"])
             entries.append(entry("moved", old, moved_to, via="redirect"))
             continue
@@ -919,6 +1199,49 @@ def compare_pages(source_pages, target_pages):
         key=lambda e: (STATE_ORDER.index(e["state"]), e["path"] or "")
     )
     return entries
+
+
+def compare_by_lang(source_pages, target_pages, lst_lang=()):
+    """`compare_pages` langue par langue. Chaque entrée porte sa langue.
+
+    Une page ne se compare qu'à elle-même dans la même langue : l'anglais
+    d'une version contre le français de l'autre ferait de chaque page une
+    page modifiée. `lst_lang` donne l'ordre des langues (la langue par
+    défaut d'abord) ; une langue présente d'un seul côté se compare quand
+    même — ses pages sont alors toutes supprimées, ou toutes ajoutées.
+    Des pages sans langue (une base sans site) forment leur propre groupe.
+    """
+    ordre = list(lst_lang)
+    for page in list(source_pages) + list(target_pages):
+        if page.get("lang") not in ordre:
+            ordre.append(page.get("lang"))
+    entries = []
+    for lang in ordre:
+        lst = compare_pages(
+            [p for p in source_pages if p.get("lang") == lang],
+            [p for p in target_pages if p.get("lang") == lang],
+        )
+        for item in lst:
+            if lang:
+                item["lang"] = lang
+        entries.extend(lst)
+    entries.sort(
+        key=lambda e: (
+            STATE_ORDER.index(e["state"]),
+            e["path"] or "",
+            ordre.index(e.get("lang")),
+        )
+    )
+    return entries
+
+
+def primary_entries(entries, lang):
+    """Les entrées de la langue <lang>, et celles qui n'en portent pas.
+
+    Une redirection ou une page à recréer vaut pour une ADRESSE, pas pour
+    chacune de ses langues : seule la langue par défaut les propose.
+    """
+    return [e for e in entries if not e.get("lang") or e["lang"] == lang]
 
 
 def entry(state, old, new, **extra):
@@ -1370,6 +1693,44 @@ BACKGROUND_PRESET = {
 }
 RE_SCSS_COLOR = re.compile(r"'([\w-]+)'\s*:\s*(#[0-9A-Fa-f]{3,8}|\d+)")
 PALETTE_URL = "/website/static/src/scss/options/colors/user_color_palette.scss"
+# Les réglages du thème (taille du logo, gabarits d'en-tête et de pied de
+# page, polices) : une ligne « 'clé': valeur, » par réglage, la valeur
+# recopiée telle quelle, guillemets compris.
+USER_VALUES_URL = "/website/static/src/scss/options/user_values.scss"
+RE_SCSS_VALUE = re.compile(r"^\s*'([\w-]+)'\s*:\s*(.+?),\s*$", re.M)
+# Réglages qui déclenchent un effet de bord dans make_scss_customization
+# (remise à zéro de la palette, téléchargement de polices, suppression de
+# pièce jointe) : ils ne sont jamais rejoués.
+VALUES_SKIPPED = (
+    "color-palettes-name",
+    "google-local-fonts",
+    "delete-font-attachment-id",
+)
+# Les emplacements où ranger `primary` quand o-color-1 garde alpha, dans
+# l'ordre d'essai. o-color-4 n'en est pas : c'est le fond des pages.
+FREE_SLOTS = ("o-color-2", "o-color-3", "o-color-5")
+# Les zones dont la couleur se règle par un préréglage (nombre o_ccN) ;
+# depuis la 15, une couleur libre va dans la clé « <zone>-custom ».
+ZONES = ("menu", "footer", "copyright", "header-boxed")
+FIRST_CUSTOM_ZONE = 15
+# Une classe de couleur alpha dans le contenu : la page dépend alors de la
+# couleur alpha, qui doit rester o-color-1 (expression régulière PostgreSQL).
+RE_ALPHA_CLASS = r"(bg|text|btn|btn-outline|border)-alpha([^a-z0-9_-]|$)"
+# Les gabarits d'en-tête retirés en 17, et le gabarit de 17 qui prend leur
+# place : le même choix que fix_website_header_demo.py fait pour la vue
+# d'en-tête active, pour que le style suive la vue. Le menu plein écran
+# devient le hamburger, les autres le défaut. Les gabarits qui existent
+# encore en 17 gardent leur nom.
+FIRST_HEADERS_17 = 17
+HEADER_TEMPLATES_17 = {
+    "centered_logo": "default",
+    "contact": "default",
+    "image": "default",
+    "magazine": "default",
+    "slogan": "default",
+    "hamburger_full": "hamburger",
+    "minimalist": "default",
+}
 
 
 def attachment_text(database, row, settings):
@@ -1403,9 +1764,19 @@ def read_palette(database, settings, custom_only=False):
     """
     palette = {}
     # `custom_only` : la palette que la version 14 et suivantes lisent
-    # vraiment ; les fichiers d'avant y restent, sans plus servir.
+    # vraiment — le format `/_custom/` de la 17, ou un fichier qu'une
+    # règle ir.asset charge ; les autres fichiers y restent sans servir.
     condition = "url LIKE '/_custom/%/user_color_palette.scss'"
-    if not custom_only:
+    if custom_only:
+        if psql_rows(
+            database,
+            "SELECT 1 AS un WHERE to_regclass('ir_asset') IS NOT NULL",
+        ):
+            condition += (
+                " OR (url ~ '/user_color_palette[.]custom[.].*scss$'"
+                " AND url IN (SELECT path FROM ir_asset WHERE active))"
+            )
+    else:
         condition += (
             " OR url ~ '/(user_theme_color_palette|user_color_palette)"
             "[.]custom[.].*scss$'"
@@ -1422,89 +1793,518 @@ def read_palette(database, settings, custom_only=False):
     return palette
 
 
-def theme_plan(source_palette):
-    """{clé: valeur} à écrire dans la palette de la cible."""
+def read_user_values(database, settings):
+    """{clé: valeur brute} des réglages du thème personnalisés du site.
+
+    Le fichier `user_values` de chaque format d'URL, du plus ancien au plus
+    récent : la dernière valeur lue l'emporte. Les valeurs « null » — un
+    réglage remis à son défaut — ne sont pas rendues.
+    """
+    valeurs = {}
+    for row in psql_rows(
+        database,
+        "SELECT url, store_fname, encode(db_datas, 'base64') AS db_datas"
+        " FROM ir_attachment WHERE url ~ '/user_values[.]custom[.].*scss$'"
+        " OR url LIKE '/_custom/%/user_values.scss' ORDER BY id",
+    ):
+        for nom, valeur in RE_SCSS_VALUE.findall(
+            attachment_text(database, row, settings)
+        ):
+            if valeur.strip() == "null":
+                valeurs.pop(nom, None)
+            else:
+                valeurs[nom] = valeur.strip()
+    return valeurs
+
+
+def uses_alpha_classes(database):
+    """Vrai si un contenu du site porte une classe de couleur alpha.
+
+    Lit les vues écrites en base (pages, copies propres au site) et non les
+    vues chargées d'un fichier de module : la bibliothèque de blocs d'Odoo
+    en porte, sans qu'aucune page ne les affiche.
+    """
+    return bool(
+        psql_rows(
+            database,
+            "SELECT id FROM ir_ui_view WHERE (arch_fs IS NULL OR"
+            " website_id IS NOT NULL) AND arch_db::text ~"
+            f" {sql_literal(RE_ALPHA_CLASS)} LIMIT 1",
+        )
+    )
+
+
+def major(version):
+    """Le numéro majeur d'une version « 15.0 », ou None."""
+    try:
+        return int(str(version).split(".")[0])
+    except (TypeError, ValueError):
+        return None
+
+
+def zone_colour(plan, zone, couleur, target_version):
+    """Ranger la couleur <couleur> de l'en-tête, du pied… dans <plan>.
+
+    Une couleur égale à une couleur du plan prend le préréglage o_ccN dont
+    elle est le fond ; une autre est une couleur libre, rangée dans
+    « <zone>-custom » depuis la 15 — la 14 la lit dans « <zone> » même.
+    """
+    for nom, valeur in plan.items():
+        if nom in BACKGROUND_PRESET and str(valeur).lower() == couleur.lower():
+            plan[zone] = str(BACKGROUND_PRESET[nom])
+            return
+    cible = major(target_version)
+    if cible is not None and cible < FIRST_CUSTOM_ZONE:
+        plan[zone] = couleur
+    else:
+        plan[f"{zone}-custom"] = couleur
+
+
+def theme_plan(source_palette, alpha_used=False, target_version=None):
+    """{clé: valeur} à écrire dans la palette de la cible.
+
+    Une palette numérotée (source 14 et plus) passe telle quelle : chaque
+    o-color-N, et chaque zone. Une palette 12-13 nomme ses couleurs alpha
+    à epsilon, plus `primary` (boutons et liens) : depuis la 14, boutons et
+    liens prennent o-color-1. `primary` y va donc, sauf quand une page
+    porte une classe alpha — o-color-1 garde alors alpha, que la conversion
+    des classes y a envoyée, et `primary` prend un emplacement libre. Sans
+    réglage de pied de page, le pied 12-13 suivait le fond des pages :
+    `'footer': 1` le garde clair, là où la 14 le passerait au foncé.
+    """
+    couleurs = {
+        cle: valeur
+        for cle, valeur in source_palette.items()
+        if str(valeur).startswith("#")
+    }
     plan = {}
+    if any(cle.startswith("o-color-") for cle in couleurs):
+        for cle, valeur in source_palette.items():
+            if cle.startswith("o-color-"):
+                plan[cle] = valeur
+        for cle, valeur in source_palette.items():
+            if cle in ZONES and str(valeur).startswith("#"):
+                zone_colour(plan, cle, valeur, target_version)
+            elif cle in ZONES or (
+                cle.endswith("-custom") and cle[: -len("-custom")] in ZONES
+            ):
+                plan[cle] = valeur
+        return plan
     for ancien, nouveau in THEME_COLORS.items():
-        if source_palette.get(ancien, "").startswith("#"):
-            plan[nouveau] = source_palette[ancien]
-    for zone in ("menu", "footer"):
+        if ancien in couleurs:
+            plan[nouveau] = couleurs[ancien]
+    if "secondary" in couleurs and "o-color-2" not in plan:
+        plan["o-color-2"] = couleurs["secondary"]
+    primary = couleurs.get("primary")
+    if primary and primary.lower() != plan.get("o-color-1", "").lower():
+        if not alpha_used or "o-color-1" not in plan:
+            plan["o-color-1"] = primary
+        else:
+            libre = next((s for s in FREE_SLOTS if s not in plan), None)
+            if libre:
+                plan[libre] = primary
+    for zone in ZONES:
         couleur = source_palette.get(zone, "")
-        if not couleur.startswith("#"):
-            continue
-        for nom, valeur in plan.items():
-            if valeur.lower() == couleur.lower() and nom in BACKGROUND_PRESET:
-                plan[zone] = str(BACKGROUND_PRESET[nom])
-                break
+        if str(couleur).startswith("#"):
+            zone_colour(plan, zone, couleur, target_version)
+        elif str(couleur).isdigit():
+            plan[zone] = couleur
+    if plan and "footer" not in plan and "footer-custom" not in plan:
+        plan["footer"] = "1"
     return plan
 
 
+def values_plan(user_values, target_version=None):
+    """{clé: valeur} des réglages du thème à écrire dans la cible.
+
+    Chaque réglage passe tel quel, sauf ceux de VALUES_SKIPPED. Depuis la
+    17, un gabarit d'en-tête retiré prend son plus proche équivalent
+    (HEADER_TEMPLATES_17) : le nom retiré ne correspond plus à aucun style.
+    """
+    plan = {}
+    cible = major(target_version)
+    for cle, valeur in user_values.items():
+        if cle in VALUES_SKIPPED or valeur == "null":
+            continue
+        if cle == "header-template" and (
+            cible is None or cible >= FIRST_HEADERS_17
+        ):
+            nom = valeur.strip("'\"")
+            valeur = f"'{HEADER_TEMPLATES_17.get(nom, nom)}'"
+        plan[cle] = valeur
+    return plan
+
+
+def header_template_17(nom):
+    """Le gabarit d'en-tête de 17 qui remplace <nom> (sans préfixe)."""
+    return HEADER_TEMPLATES_17.get(nom, nom)
+
+
+def source_theme(source, settings, source_version, target_version):
+    """La palette et les réglages de <source>, et ce qu'en reçoit la cible.
+
+    Rend {"source", "values", "alpha_used", "plan", "values_plan"}. Les
+    réglages ne sont repris que d'une source 14 et plus : avant, leurs
+    clés ne désignent pas les mêmes gabarits.
+    """
+    palette = read_palette(source, settings)
+    alpha = bool(palette.get("alpha")) and uses_alpha_classes(source)
+    valeurs = {}
+    if (major(source_version) or 0) >= 14:
+        valeurs = read_user_values(source, settings)
+    return {
+        "source": palette,
+        "values": valeurs,
+        "alpha_used": alpha,
+        "plan": theme_plan(palette, alpha, target_version),
+        "values_plan": values_plan(valeurs, target_version),
+    }
+
+
+# Le paramètre où le correctif de palier 14 → 15 dépose les vues
+# `web_editor.scss_*` et `js_*` de la 14, avant que la 15 ne les supprime :
+# [{"path": URL de la copie, "target": URL d'origine, "website_id": id}].
+VIEW_ASSETS_KEY = "erplibre.migration.view_assets"
+# Les fichiers d'options du thème : des tables « 'clé': valeur » que
+# l'éditeur fusionne, seules copies reprises actives d'une version à l'autre.
+THEME_OPTIONS_PREFIX = "/website/static/src/scss/options/"
+
 THEME_SCRIPT = """
+import base64
+import inspect
 import json
 
 data = json.loads(%(data)r)
-site = env["website"].search([], limit=1)
-# web_editor.assets jusqu'à la 18, website.assets depuis la 19.
-modele = "website.assets" if "website.assets" in env else "web_editor.assets"
-Assets = env[modele].with_context(website_id=site.id)
-resultat = {"palette": False, "views": [], "stale": []}
-# Une palette écrite par une version antérieure garde le format d'URL de
-# cette version (`.custom.<bundle>.scss` jusqu'à la 16, `/_custom/` depuis
-# la 17) : sa règle « replace » survit à la montée et, à côté de celle que
-# l'éditeur crée, en fait chercher la cible dans le mauvais bundle — toutes
-# les pages répondent 500. Toute règle sur la palette qui n'a pas l'URL et
-# le bundle que cette version écrirait part, avec son fichier, et
-# l'éditeur la recrée.
-if (
-    data["plan"]
-    and "ir.asset" in env
-    and hasattr(Assets, "_make_custom_asset_url")
-):
-    IrAsset = env["ir.asset"].sudo().with_context(active_test=False)
-    regles = IrAsset.search([("target", "=", data["url"])])
+FRONTEND = "web.assets_frontend"
+resultat = {
+    "palette": False,
+    "values": False,
+    "views": [],
+    "stale": [],
+    "assets": [],
+    "loaded": {},
+    "skipped": "",
+}
+
+
+def contenu(url, website_id=None):
+    # Les octets de la pièce jointe servie à <url>, ou None. Chaque site
+    # range sa copie à la même URL : celle du site <website_id> passe
+    # avant la copie commune (website_id vide), jamais celle d'un autre.
+    Piece = env["ir.attachment"].sudo()
+    domaine = [("url", "=", url)]
+    if "website_id" in Piece._fields:
+        domaine.append(("website_id", "in", [website_id or False, False]))
+    piece = Piece.search(domaine, order="website_id, id desc", limit=1)
+    if not piece or not piece.datas:
+        return None
+    return base64.b64decode(piece.datas)
+
+
+def est_carte(cible):
+    # Les fichiers d'options du thème (palette, réglages) sont des tables
+    # que make_scss_customization fusionne : leur copie passe d'une version
+    # à l'autre. Toute autre copie est un fichier entier de l'ancienne
+    # version, qui remplacerait celui de la nouvelle.
+    return cible.startswith(data["maps_prefix"])
+
+
+def url_perso(Assets, url):
+    # L'URL où l'éditeur de cette version range sa copie de <url> :
+    # `/_custom/<bundle>/…` depuis la 17, `.custom.<bundle>.scss` avant ;
+    # jusqu'à la 15, les variables du site vont dans web.assets_common.
+    if hasattr(Assets, "_make_custom_asset_url"):
+        return Assets._make_custom_asset_url(url, FRONTEND)
+    return Assets.make_custom_asset_file_url(url, "web.assets_common")
+
+
+def bundle_lie(IrAsset, cible, regles, site):
+    # (bundle qui déclare <cible>, <cible> déclarée ?), les règles
+    # « replace » de <regles> éteintes le temps de la recherche : remplacée,
+    # la cible n'est plus dans la liste. Une cible absente du bundle fait
+    # échouer la construction du bundle tant qu'une règle la remplace.
     actives = regles.filtered("active")
     actives.write({"active": False})
-    attendu = IrAsset._get_related_bundle(data["url"], "web.assets_frontend")
-    actives.write({"active": True})
-    url_custom = Assets._make_custom_asset_url(
-        data["url"], "web.assets_frontend"
+    try:
+        presente = cible.lstrip("/") in declares(site)
+        return IrAsset._get_related_bundle(cible, FRONTEND), presente
+    finally:
+        actives.write({"active": True})
+
+
+def creer_regle(IrAsset, chemin, cible, website_id, actif=True):
+    # La règle que l'éditeur de la 15 crée quand il copie un fichier :
+    # <chemin> remplace <cible> dans le bundle qui déclare <cible>.
+    valeurs = {
+        "name": "%%s: replace %%s" %% (FRONTEND, chemin.rsplit("/", 1)[-1]),
+        "path": chemin,
+        "target": cible,
+        "directive": "replace",
+        "bundle": IrAsset._get_related_bundle(cible, FRONTEND),
+        "active": actif,
+    }
+    if "website_id" in IrAsset._fields and website_id:
+        valeurs["website_id"] = website_id
+    with env.cr.savepoint():
+        return IrAsset.create(valeurs)
+
+
+def regles_du_chemin(IrAsset, chemin, website_id):
+    # Les règles « replace » de <chemin> pour ce site : deux sites
+    # partagent l'URL de leur copie et ne se distinguent que par website_id.
+    domaine = [("path", "=", chemin), ("directive", "=", "replace")]
+    if "website_id" in IrAsset._fields:
+        domaine.append(("website_id", "=", website_id or False))
+    return IrAsset.search(domaine)
+
+
+def reprendre_vues(IrAsset, sites):
+    # Chaque vue de copie de la 14 devient une règle « replace » sur la
+    # même pièce jointe : sans elle, plus rien ne charge la copie. Une
+    # copie d'options du thème est chargée ; toute autre reçoit une règle
+    # éteinte, à relire avant de l'activer, et rien si sa cible a quitté le
+    # bundle. Le dépôt ne garde que les entrées en erreur, à reprendre au
+    # passage suivant.
+    Param = env["ir.config_parameter"].sudo()
+    brut = Param.get_param(data["stash_key"])
+    if not brut:
+        return
+    defaut = sites[:1]
+    declares_par_site = {}
+    a_reprendre = []
+    for entree in json.loads(brut):
+        chemin, cible = entree["path"], entree["target"]
+        wid = entree.get("website_id") or False
+        site = sites.filtered(lambda s: s.id == wid) or defaut
+        if contenu(chemin, wid) is None:
+            resultat["assets"].append([chemin, "missing"])
+            continue
+        if regles_du_chemin(IrAsset, chemin, wid):
+            resultat["assets"].append([chemin, "exists"])
+            continue
+        carte = est_carte(cible)
+        try:
+            if not carte:
+                if site.id not in declares_par_site:
+                    declares_par_site[site.id] = declares(site)
+                if cible.lstrip("/") not in declares_par_site[site.id]:
+                    resultat["assets"].append(
+                        [chemin, "not carried: %%s left the bundle" %% cible]
+                    )
+                    continue
+            creer_regle(IrAsset, chemin, cible, wid, actif=carte)
+            etat = "created" if carte else "created inactive, to review"
+            resultat["assets"].append([chemin, etat])
+        except Exception as exc:
+            resultat["assets"].append([chemin, "error: " + str(exc)[:200]])
+            a_reprendre.append(entree)
+    Param.set_param(
+        data["stash_key"], json.dumps(a_reprendre) if a_reprendre else False
     )
-    perimees = regles.filtered(
-        lambda r: r.path != url_custom or r.bundle != attendu
+
+
+def retirer_pieces(regles):
+    # Les pièces jointes de <regles>, chacune pour le site de sa règle :
+    # l'URL seule désignerait aussi la copie d'un autre site.
+    Piece = env["ir.attachment"].sudo()
+    par_site = "website_id" in Piece._fields
+    for regle in regles:
+        domaine = [("url", "=", regle.path)]
+        if par_site:
+            wid = "website_id" in regle._fields and regle.website_id.id
+            domaine.append(("website_id", "=", wid or False))
+        Piece.search(domaine).unlink()
+
+
+def normaliser(Assets, IrAsset, site, communes=False):
+    # Une copie écrite par une version antérieure garde le format d'URL de
+    # cette version : sa règle survit à la montée et, à côté de celle que
+    # l'éditeur crée à la retouche suivante, fait chercher la cible dans le
+    # mauvais bundle — toutes les pages répondent 500. Chaque règle active
+    # qui n'a pas l'URL et le bundle de cette version part avec sa pièce
+    # jointe ; son contenu passe, par save_asset, à l'URL de cette version.
+    # Une règle éteinte attend une relecture et reste telle quelle. Une
+    # cible qui a quitté le bundle voit ses règles éteintes, pièces gardées.
+    # <communes> ajoute les règles sans site, traitées une seule fois.
+    sites_ids = [site.id, False] if communes else [site.id]
+    regles = IrAsset.search(
+        [
+            ("directive", "=", "replace"),
+            ("active", "=", True),
+            ("website_id", "in", sites_ids),
+            "|",
+            ("path", "=like", "/_custom/%%"),
+            ("path", "like", ".custom."),
+        ]
     )
-    if perimees:
-        resultat["stale"] = perimees.mapped("path")
-        env["ir.attachment"].sudo().search(
-            [("url", "in", perimees.mapped("path"))]
-        ).unlink()
+    Site = Assets.with_context(website_id=site.id)
+    groupes = {}
+    for regle in regles.filtered("target"):
+        groupes.setdefault(regle.target, regle.browse())
+        groupes[regle.target] |= regle
+    for cible, groupe in sorted(groupes.items()):
+        try:
+            attendu, presente = bundle_lie(IrAsset, cible, groupe, site)
+        except Exception as exc:
+            resultat["assets"].append([cible, "error: " + str(exc)[:200]])
+            continue
+        if not presente:
+            groupe.write({"active": False})
+            resultat["assets"].append(
+                [cible, "deactivated: the target left the bundle"]
+            )
+            continue
+        url_custom = url_perso(Site, cible)
+        bonnes = groupe.filtered(
+            lambda r: r.path == url_custom and r.bundle == attendu
+        )
+        perimees = groupe - bonnes
+        if not perimees:
+            continue
+        reprise = None
+        if not bonnes:
+            for regle in perimees.sorted("id", reverse=True):
+                reprise = contenu(regle.path, site.id)
+                if reprise is not None:
+                    break
+        resultat["stale"].extend(perimees.mapped("path"))
+        retirer_pieces(perimees)
         perimees.unlink()
-if data["plan"]:
-    Assets.make_scss_customization(data["url"], data["plan"])
-    resultat["palette"] = True
-Vue = env["ir.ui.view"].with_context(active_test=False, website_id=site.id)
-headers = Vue.search([("key", "like", "website.header_%%")])
-for vue in headers if data["placeholders"] else []:
-    texte = str(vue.arch_db or "")
-    if vue.active and any(f in texte for f in data["placeholders"]):
-        vue.write({"active": False})
-        resultat["views"].append(vue.key)
-env.cr.commit()
+        if reprise is not None:
+            genre = "js" if cible.endswith(".js") else "scss"
+            Site.save_asset(
+                cible, FRONTEND, reprise.decode("utf-8", "replace"), genre
+            )
+            resultat["assets"].append([cible, "moved"])
+
+
+def declares(site):
+    # Les fichiers que le bundle du site déclare vraiment, règles
+    # appliquées : la signature change en 17 (assets_params).
+    IrAsset = env["ir.asset"].with_context(website_id=site.id)
+    if "assets_params" in inspect.signature(IrAsset._get_asset_paths).parameters:
+        chemins = IrAsset._get_asset_paths(FRONTEND, {"website_id": site.id})
+    else:
+        chemins = IrAsset._get_asset_paths(FRONTEND, css=True, js=True)
+    return {c[0].lstrip("/") for c in chemins}
+
+
+def verifier(Assets, site, ecrits):
+    # Pour chaque fichier écrit : la copie que la version charge contient-
+    # elle chaque réglage ? En 14 une vue la charge, depuis la 15 une règle
+    # ir.asset, que le bundle du site doit déclarer.
+    liste = None
+    for url, plan in ecrits:
+        if "ir.asset" in env:
+            regles = (
+                env["ir.asset"]
+                .sudo()
+                .search(
+                    [
+                        ("target", "=", url),
+                        ("directive", "=", "replace"),
+                        ("website_id", "in", [site.id, False]),
+                    ],
+                    order="website_id, id desc",
+                )
+            )
+            chemin = regles[:1].path or ""
+            if liste is None:
+                liste = declares(site)
+            charge = bool(chemin) and chemin.lstrip("/") in liste
+        else:
+            chemin = url_perso(Assets, url)
+            charge = bool(Assets._get_custom_view(chemin).filtered("active"))
+        texte = (contenu(chemin, site.id) or b"").decode("utf-8", "replace")
+        manque = [
+            cle for cle, valeur in plan.items()
+            if "'%%s': %%s," %% (cle, valeur) not in texte
+        ]
+        resultat["loaded"][url] = {
+            "path": chemin,
+            "declared": charge,
+            "missing": manque,
+            "ok": charge and not manque,
+        }
+
+
+def principal():
+    # La palette et les réglages de la source vont au premier site ; les
+    # copies déjà en place sont reprises et déplacées pour chaque site.
+    sites = env["website"].search([])
+    site = sites[:1]
+    # web_editor.assets jusqu'à la 18, website.assets depuis la 19.
+    modele = "website.assets" if "website.assets" in env else "web_editor.assets"
+    Assets = env[modele].with_context(website_id=site.id)
+    IrAsset = None
+    if "ir.asset" in env:
+        IrAsset = env["ir.asset"].sudo().with_context(active_test=False)
+        reprendre_vues(IrAsset, sites)
+        if hasattr(Assets, "_make_custom_asset_url"):
+            for autre in sites:
+                normaliser(Assets, IrAsset, autre, communes=autre == site)
+    ecrits = []
+    # Les réglages d'abord : la palette passe ensuite, sur ce qu'ils posent.
+    for url, plan, cle in (
+        (data["values_url"], data["values"], "values"),
+        (data["url"], data["plan"], "palette"),
+    ):
+        if not plan:
+            continue
+        Assets.make_scss_customization(url, plan)
+        resultat[cle] = True
+        ecrits.append((url, plan))
+        # La 15 range sa copie à l'URL de la 14 : si la pièce jointe y est
+        # déjà, elle la réécrit sans créer la règle qui la charge.
+        chemin = url_perso(Assets, url)
+        if (
+            IrAsset is not None
+            and not hasattr(Assets, "_make_custom_asset_url")
+            and contenu(chemin, site.id) is not None
+            and not regles_du_chemin(IrAsset, chemin, site.id)
+        ):
+            creer_regle(IrAsset, chemin, url, site.id)
+            resultat["assets"].append([chemin, "created"])
+    Vue = env["ir.ui.view"].with_context(active_test=False, website_id=site.id)
+    headers = Vue.search([("key", "like", "website.header_%%")])
+    for vue in headers if data["placeholders"] else []:
+        texte = str(vue.arch_db or "")
+        if vue.active and any(f in texte for f in data["placeholders"]):
+            vue.write({"active": False})
+            resultat["views"].append(vue.key)
+    env.cr.commit()
+    verifier(Assets, site, ecrits)
+
+
+if "website" in env:
+    principal()
+else:
+    resultat["skipped"] = "website"
 print("ERPLIBRE_THEME " + json.dumps(resultat))
 """
 
 
-def apply_theme(database, version, plan, settings, headers=False):
+def apply_theme(database, version, plan, settings, headers=False, values=None):
     """Écrire <plan> dans la palette de <database>, par l'Odoo <version>.
 
-    `headers` éteint aussi, pour le site, les options d'en-tête qui
-    n'affichent qu'un contenu de démonstration. Rend {"palette": bool,
-    "views": [clés]}, ou None si le shell échoue — son erreur affichée.
+    `values` : les réglages du thème (values_plan), écrits avant la
+    palette. `headers` éteint aussi, pour le site, les options d'en-tête
+    qui n'affichent qu'un contenu de démonstration. Avant d'écrire, les
+    copies de la 14 déposées par le correctif de palier 14 → 15 reçoivent
+    leur règle ir.asset, et une copie à l'URL d'une version antérieure
+    passe à celle de la version. Rend {"palette", "values": bool, "views",
+    "stale", "assets", "loaded": {url: {"ok", "declared", "missing",
+    "path"}}}, ou None si le shell échoue — son erreur affichée.
     """
     script = THEME_SCRIPT % {
         "data": json.dumps(
             {
                 "plan": plan,
                 "url": PALETTE_URL,
+                "values": values or {},
+                "values_url": USER_VALUES_URL,
+                "stash_key": VIEW_ASSETS_KEY,
+                "maps_prefix": THEME_OPTIONS_PREFIX,
                 "placeholders": list(PLACEHOLDERS) if headers else [],
             }
         )
@@ -1522,16 +2322,72 @@ def apply_theme(database, version, plan, settings, headers=False):
     return None
 
 
+def theme_pending(database):
+    """Vrai s'il reste des copies de fichiers à raccrocher dans <database>.
+
+    Le dépôt du correctif 14 → 15, ou une règle « replace » sur une copie
+    de l'éditeur, qu'une version postérieure peut devoir déplacer.
+    """
+    return bool(
+        psql_rows(
+            database,
+            "SELECT key FROM ir_config_parameter WHERE key = "
+            f"{sql_literal(VIEW_ASSETS_KEY)}",
+        )
+    ) or bool(
+        psql_rows(
+            database,
+            "SELECT id FROM ir_asset WHERE directive = 'replace' AND active"
+            " AND (path LIKE '/_custom/%' OR path LIKE '%.custom.%') LIMIT 1",
+        )
+    )
+
+
+def report_theme_result(database, resultat):
+    """Afficher le résultat de apply_theme ; rend 0 si tout est chargé.
+
+    « Palette écrite » n'est affiché que si le bundle du site déclare la
+    copie et qu'elle porte chaque réglage ; sinon l'URL et ce qui manque.
+    """
+    code = 0
+    for chemin, etat in resultat.get("assets", []):
+        print(f"   ir.asset {etat}: {chemin}")
+    for chemin in resultat.get("stale", []):
+        print(f"   {t('Stale copy removed:')} {chemin}")
+    for url, etat in (resultat.get("loaded") or {}).items():
+        if url == PALETTE_URL:
+            quoi = t("Palette written and loaded by the site bundle:")
+        else:
+            quoi = t("Theme settings written and loaded by the site bundle:")
+        if etat.get("ok"):
+            print(f"✅ -> {quoi} '{database}'.")
+            continue
+        code = 2
+        if not etat.get("declared"):
+            print(
+                f"❌ -> {t('Written, but the site bundle does not load it:')}"
+                f" {etat.get('path') or url}"
+            )
+        if etat.get("missing"):
+            print(
+                f"❌ -> {t('Settings missing from the loaded file:')}"
+                f" {', '.join(etat['missing'])}"
+            )
+    return code
+
+
 def restore_theme(report_path, apply=False, config_path=None):
     """Reporter dans la cible la palette de la source, et retirer de son
     en-tête les options qui n'affichent qu'un contenu de démonstration."""
     with open(report_path, encoding="utf-8") as fichier:
         rapport = json.load(fichier)
     settings = read_settings(config_path or "./config.conf")
-    source = rapport["source"]["database"]
+    source = rapport["source"]
     cible = rapport["target"]
-    plan = theme_plan(read_palette(source, settings))
-    for cle, valeur in plan.items():
+    theme = source_theme(
+        source["database"], settings, source.get("version"), cible["version"]
+    )
+    for cle, valeur in {**theme["values_plan"], **theme["plan"]}.items():
         print(f"   {cle}: {valeur}")
     if not apply:
         print(
@@ -1540,15 +2396,19 @@ def restore_theme(report_path, apply=False, config_path=None):
         )
         return 1
     resultat = apply_theme(
-        cible["database"], cible["version"], plan, settings, headers=True
+        cible["database"],
+        cible["version"],
+        theme["plan"],
+        settings,
+        headers=True,
+        values=theme["values_plan"],
     )
     if resultat is None:
         return 2
-    if resultat["palette"]:
-        print(f"✅ -> {t('Palette written to')} '{cible['database']}'.")
+    code = report_theme_result(cible["database"], resultat)
     for cle in resultat["views"]:
         print(f"✅ -> {t('Header option turned off for the site:')} {cle}")
-    return 0
+    return code
 
 
 # --------------------------------------------------------------------------
@@ -1857,6 +2717,553 @@ def apply_redirects(report_path, include_removed=False):
 
 
 # --------------------------------------------------------------------------
+# La photographie de la source
+# --------------------------------------------------------------------------
+
+
+def database_oid(database):
+    """L'oid de <database> dans PostgreSQL, ou None.
+
+    Une base supprimée puis restaurée sous le même nom en reçoit un
+    nouveau : c'est ce qui distingue une photographie de la base qu'on a
+    encore de celle d'une tentative précédente.
+    """
+    rows = smoke.run_psql(
+        database,
+        "SELECT oid FROM pg_database WHERE datname = current_database()",
+    )
+    return rows[0][0] if rows and rows[0] and rows[0][0] else None
+
+
+def snapshot_source(config, log=print):
+    """Parcourir la source et ranger le résultat dans le dossier du rapport.
+
+    Lancée avant que la migration ne retire le thème et les modules, elle
+    garde la référence que `build` relit (`load_snapshot`) : un rapport
+    fait après coup comparerait sinon la cible à une source déjà privée de
+    son thème. Rend le chemin du fichier écrit.
+    """
+    settings = read_settings(config.config)
+    database = config.snapshot_source
+    version = database_version(database)
+    if not version:
+        raise RuntimeError(
+            f"{t('Cannot read the Odoo version of')} '{database}'"
+        )
+    out_dir = config.output or default_output(database)
+    os.makedirs(out_dir, exist_ok=True)
+    side = crawl_source(config, database, version, settings, out_dir, log)
+    chemin = os.path.join(out_dir, SNAPSHOT_FILE)
+    with open(chemin, "w", encoding="utf-8") as fichier:
+        json.dump(
+            {
+                "database": database,
+                "oid": database_oid(database),
+                "taken": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
+                "side": side,
+            },
+            fichier,
+            ensure_ascii=False,
+            indent=1,
+        )
+    return chemin
+
+
+def crawl_source(config, database, version, settings, out_dir, log):
+    """Le parcours de la source, le même pour la photographie et pour un
+    rapport qui n'en a pas."""
+    return crawl(
+        "source",
+        version,
+        database,
+        smoke.free_port(PORT_SOURCE),
+        settings,
+        out_dir,
+        not config.no_mobile,
+        log,
+        backoffice=not config.no_backoffice,
+        languages=languages_option(config),
+    )
+
+
+def load_snapshot(out_dir, database):
+    """(côté source, date) de la photographie de <database>, ou (None, None).
+
+    Refusée quand elle vient d'une autre base, ou de la même base
+    supprimée et recréée depuis (son oid a changé).
+    """
+    chemin = os.path.join(out_dir, SNAPSHOT_FILE)
+    try:
+        with open(chemin, encoding="utf-8") as fichier:
+            data = json.load(fichier)
+    except (OSError, ValueError):
+        return None, None
+    if data.get("database") != database or not data.get("side"):
+        return None, None
+    if data.get("oid") and data["oid"] != database_oid(database):
+        return None, None
+    return data["side"], data.get("taken")
+
+
+def languages_option(config):
+    """La liste de --languages, ou None : toutes les langues des sites."""
+    brut = getattr(config, "languages", None) or ""
+    lst = [lang.strip() for lang in brut.split(",") if lang.strip()]
+    return lst or None
+
+
+# --------------------------------------------------------------------------
+# L'état de la migration : modules réinstallés, décisions, réponses
+# --------------------------------------------------------------------------
+
+PROGRESSION_FILE = os.path.join(
+    "private", "migration", "odoo_database_migration_log.json"
+)
+ANSWERS_FILE = os.path.join("private", "migration", "answers.jsonl")
+HEADER_DEMO_FILE = os.path.join(
+    "private", "migration", "website_header_demo_{database}.json"
+)
+MAX_ANSWERS = 400
+
+
+def read_json(path):
+    """Le contenu d'un fichier JSON, ou {} s'il manque ou ne se lit pas."""
+    try:
+        with open(path, encoding="utf-8") as fichier:
+            data = json.load(fichier)
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def read_answers(path):
+    """Les lignes du journal des réponses, dans l'ordre. [] sans journal.
+
+    Une ligne illisible (écriture interrompue) est sautée, pas fatale.
+    """
+    lst = []
+    try:
+        with open(path, encoding="utf-8") as fichier:
+            for ligne in fichier:
+                try:
+                    data = json.loads(ligne)
+                except ValueError:
+                    continue
+                if isinstance(data, dict):
+                    lst.append(data)
+    except OSError:
+        return []
+    return lst[-MAX_ANSWERS:]
+
+
+def checkouts(racine="."):
+    """Le checkout courant, puis les checkouts de travail du principal."""
+    lst = [os.path.abspath(racine)]
+    try:
+        from script.git import worktree_checkout
+
+        for item in worktree_checkout.list_worktrees(racine):
+            chemin = os.path.abspath(item["path"])
+            if chemin not in lst:
+                lst.append(chemin)
+    except Exception:
+        pass
+    return lst
+
+
+def migration_state(source_database, racine=".", checkout=None):
+    """(progression, réponses, chemin de la progression) de la migration
+    dont <source_database> est la base de départ.
+
+    La migration a pu tourner dans un checkout de travail : chaque
+    checkout est essayé, et seule une progression dont la base est
+    <source_database> est retenue. À défaut, la dernière progression
+    archivée de cette base, avec son journal de réponses. ({}, [], None)
+    quand rien ne correspond.
+    """
+    lst_dossier = (
+        [os.path.abspath(checkout)] if checkout else checkouts(racine)
+    )
+    for dossier in lst_dossier:
+        chemin = os.path.join(dossier, PROGRESSION_FILE)
+        progression = read_json(chemin)
+        if progression.get("config_database_name") == source_database:
+            return (
+                progression,
+                read_answers(os.path.join(dossier, ANSWERS_FILE)),
+                chemin,
+            )
+    for dossier in lst_dossier:
+        motif = os.path.join(
+            dossier,
+            "private",
+            "odoo",
+            "migration",
+            source_database,
+            "migration_log",
+            "*.json",
+        )
+        lst = sorted(glob.glob(motif), key=os.path.getmtime)
+        if lst:
+            chemin = lst[-1]
+            return (
+                read_json(chemin),
+                read_answers(os.path.splitext(chemin)[0] + ".answers.jsonl"),
+                chemin,
+            )
+    return {}, [], None
+
+
+def reinstalled_rows(progression, target_modules=()):
+    """Les modules retirés faute de code en chemin, une ligne chacun.
+
+    Lus de `modules_reinstalled` et `module_renamed` de la progression :
+    {module, removed_at, reason, reinstalled_at, status, detail, replaces,
+    installed}. `installed` dit si la cible le porte au moment du rapport.
+    """
+    remplace = {
+        nouveau: ancien
+        for ancien, nouveau in (
+            progression.get("module_renamed") or {}
+        ).items()
+    }
+    installes = set(target_modules)
+    lst = []
+    for module, info in sorted(
+        (progression.get("modules_reinstalled") or {}).items()
+    ):
+        info = info if isinstance(info, dict) else {}
+        lst.append(
+            {
+                "module": module,
+                "removed_at": info.get("removed_at") or "",
+                "reason": info.get("reason") or "",
+                "reinstalled_at": info.get("reinstalled_at") or "",
+                "status": info.get("status") or "",
+                "detail": info.get("detail") or "",
+                "replaces": remplace.get(module, ""),
+                "installed": module in installes,
+            }
+        )
+    return lst
+
+
+def list_reasons(path):
+    """{module: raison} d'une liste de modules à désinstaller. {} sans elle."""
+    dct = {}
+    try:
+        with open(path, encoding="utf-8") as fichier:
+            for ligne in fichier:
+                contenu, _diese, raison = ligne.partition("#")
+                for jeton in contenu.replace(",", " ").split():
+                    if not jeton.startswith("if_installed="):
+                        dct.setdefault(jeton, raison.strip())
+    except OSError:
+        return {}
+    return dct
+
+
+def uninstall_reasons(database, majeure, racine="."):
+    """{module: raison} des listes à retirer avant <majeure> → <majeure+1>.
+
+    La liste propre à la base d'abord, puis celle du dépôt : le même ordre
+    que la migration.
+    """
+    nom = (
+        f"uninstall_module_list_odoo{majeure * 10}"
+        f"_to_odoo{(majeure + 1) * 10}.txt"
+    )
+    dct = {}
+    for chemin in (
+        os.path.join(racine, "private", "odoo", "migration", database, nom),
+        os.path.join(racine, "script", "odoo", "migration", nom),
+    ):
+        for module, raison in list_reasons(chemin).items():
+            dct.setdefault(module, raison)
+    return dct
+
+
+def removed_reason(module, avant, apres, contexte):
+    """Pourquoi <module> manque à la version <apres>, d'une phrase.
+
+    `contexte` : {"lists": {majeure: {module: raison}}, "reinstalled":
+    {module: info}, "missing": set, "successors": {module: successeur},
+    "modules_after": set}. Le premier motif connu l'emporte.
+    """
+    majeure = int(str(avant).split(".")[0])
+    raison = (contexte["lists"].get(majeure) or {}).get(module)
+    if raison is not None:
+        return (
+            f"{t('uninstall list')}: {raison}"
+            if raison
+            else t("uninstall list")
+        )
+    info = contexte["reinstalled"].get(module)
+    if isinstance(info, dict) and info.get("reason"):
+        return info["reason"]
+    if module in contexte["missing"]:
+        return t("no code in this version")
+    suite = contexte["successors"].get(module)
+    if suite and suite in contexte["modules_after"]:
+        return f"{t('renamed or merged into')} {suite}"
+    return t("removed by the migration")
+
+
+def uninstalled_per_step(chain, progression, database, racine="."):
+    """Les modules qui disparaissent d'une étape à la suivante, motivés.
+
+    `chain` : [(libellé, version, [modules], base)] dans l'ordre de la
+    migration — la source photographiée, la source, chaque palier, la
+    cible. Rend [{"step": libellé, "version", "module", "reason"}].
+    """
+    missing = set(progression.get("lst_module_missing") or []) | set(
+        progression.get("state_4_lst_module_missing") or []
+    )
+    lst = []
+    for precedente, suivante in zip(chain, chain[1:]):
+        _l, v_avant, avant = precedente[:3]
+        libelle, v_apres, apres = suivante[:3]
+        if not avant or not apres:
+            continue
+        majeure = int(str(v_avant).split(".")[0])
+        contexte = {
+            "lists": {majeure: uninstall_reasons(database, majeure, racine)},
+            "reinstalled": progression.get("modules_reinstalled") or {},
+            "missing": missing,
+            "successors": (
+                successors(v_avant, v_apres, racine)
+                if v_avant != v_apres
+                else {}
+            ),
+            "modules_after": set(apres),
+        }
+        for module in sorted(set(avant) - set(apres)):
+            lst.append(
+                {
+                    "step": libelle,
+                    "version": v_apres,
+                    "module": module,
+                    "reason": removed_reason(
+                        module, v_avant, v_apres, contexte
+                    ),
+                }
+            )
+    return lst
+
+
+def code_at_target(modules, version, racine="."):
+    """Ceux des <modules> dont le code existe pour l'Odoo <version>."""
+    try:
+        _python, _exe, lst_path = odoo_layout(version, racine)
+    except RuntimeError:
+        return []
+    lst = []
+    for module in modules:
+        for dossier in lst_path:
+            if any(
+                os.path.isfile(os.path.join(dossier, module, nom))
+                for nom in ("__manifest__.py", "__openerp__.py")
+            ):
+                lst.append(module)
+                break
+    return lst
+
+
+def cow_resets(databases, racine="."):
+    """Les copies de site réinitialisées, d'après leurs sauvegardes.
+
+    `reset_stale_cow_views.py` écrit une sauvegarde par copie avant de la
+    réécrire, sous private/odoo/migration/<base>/cow_reset/ : chacune dit
+    la clé, l'heure, et les retouches que la réinitialisation a retirées.
+    """
+    lst = []
+    for database in databases:
+        motif = os.path.join(
+            racine,
+            "private",
+            "odoo",
+            "migration",
+            database,
+            "cow_reset",
+            "*.json",
+        )
+        for chemin in sorted(glob.glob(motif)):
+            data = read_json(chemin)
+            lst.append(
+                {
+                    "database": database,
+                    "key": data.get("key") or os.path.basename(chemin),
+                    "saved_at": data.get("saved_at") or "",
+                    "removed_edits": len(data.get("removed_edits") or []),
+                    "file": os.path.abspath(chemin),
+                }
+            )
+    return lst
+
+
+def header_demo_warning(alerte):
+    """Une ligne lisible pour un avertissement de fix_website_header_demo.
+
+    L'outil écrit {site, warning, key} ; tout autre forme passe en texte.
+    """
+    if not isinstance(alerte, dict):
+        return str(alerte)
+    return (
+        f"{t('Website')} {alerte.get('site', '')} : "
+        f"{alerte.get('warning', '')} {alerte.get('key', '')}"
+    ).strip()
+
+
+def header_demo_leftover(reste):
+    """Une ligne pour un contenu de démonstration encore affiché."""
+    ou = reste.get("url") or reste.get("key") or reste.get("view") or ""
+    return (
+        f"{t('Demo content still shown')} ({t('website')}"
+        f" {reste.get('site', '')}, {ou}) : "
+        f"{', '.join(str(f) for f in reste.get('found') or [])}"
+    )
+
+
+def header_demo_actions(database, racine="."):
+    """Ce que la réparation de l'en-tête a fait dans <database>, à plat.
+
+    Lu du JSON de `fix_website_header_demo.py` : ([{database, site, action,
+    key, reason}], [lignes d'avertissement et de démo restante]), ou None
+    sans fichier.
+    """
+    chemin = os.path.join(racine, HEADER_DEMO_FILE.format(database=database))
+    if not os.path.exists(chemin):
+        return None
+    data = read_json(chemin)
+    actions = []
+    for site in data.get("sites") or []:
+        for action in site.get("actions") or []:
+            actions.append(
+                {
+                    "database": database,
+                    "site": site.get("name") or site.get("site") or "",
+                    "action": action.get("action") or "",
+                    "key": action.get("key") or "",
+                    "reason": action.get("reason") or "",
+                }
+            )
+    lignes = [header_demo_warning(w) for w in data.get("warnings") or []]
+    lignes += [
+        header_demo_leftover(r)
+        for r in data.get("placeholders") or []
+        if isinstance(r, dict)
+    ]
+    return actions, lignes
+
+
+def header_demo_chain(lst_database, racine="."):
+    """Les actions de la réparation de l'en-tête sur chaque base du chemin.
+
+    L'outil tourne à chaque palier depuis la 17 et écrit un fichier par
+    base : le travail se fait au premier palier, les suivants n'ont plus
+    rien à faire. Les actions de chaque base s'additionnent ; les
+    avertissements sont ceux de la dernière base qui a un fichier, l'état
+    qui reste à la fin.
+    """
+    actions, avertissements = [], []
+    for base in lst_database:
+        lu = header_demo_actions(base, racine)
+        if lu is None:
+            continue
+        actions += lu[0]
+        avertissements = lu[1]
+    return actions, avertissements
+
+
+def failed_events(progression):
+    """Les outils et commandes qui ont échoué pendant la migration."""
+    return [
+        {
+            "at": (e.get("at") or "")[:19],
+            "step": e.get("step") or "",
+            "name": e.get("name") or "",
+            "status": e.get("status"),
+        }
+        for e in progression.get("lst_event") or []
+        if isinstance(e, dict) and e.get("status") not in (0, None)
+    ]
+
+
+def decisions(
+    progression,
+    answers,
+    chain,
+    source_database,
+    target_database,
+    target_version,
+    lost,
+    racine=".",
+    snapshot=False,
+):
+    """Les décisions de la migration, en un dict que lit `decisions_html`.
+
+    La cible, la neutralisation, les thèmes retirés, chaque module disparu
+    avec son motif, les copies de site réinitialisées et leur sauvegarde,
+    ce que la réparation de l'en-tête a fait, les modules perdus qui ont
+    pourtant du code à la cible, les échecs enregistrés, et les questions
+    répondues dans l'ordre.
+
+    Les thèmes retirés ne se lisent que d'une photographie (`snapshot`) :
+    elle seule porte la source d'avant leur désinstallation, et `chain`
+    commence alors par elle.
+    """
+    themes = []
+    if snapshot and len(chain) > 1:
+        themes = sorted(
+            m
+            for m in set(chain[0][2]) - set(chain[1][2])
+            if m.startswith("theme_") and m != "theme_default"
+        )
+    bases = []
+    for etape in chain:
+        if etape[3] and etape[3] not in bases:
+            bases.append(etape[3])
+    actions, avertissements = header_demo_chain(
+        bases + [b for b in [target_database] if b and b not in bases], racine
+    )
+    return {
+        "target_version": progression.get("target_odoo_version")
+        or target_version,
+        "database": progression.get("config_database_name") or "",
+        "migration_file": os.path.basename(
+            progression.get("migration_file") or ""
+        ),
+        "neutralized": is_neutralized(source_database)
+        and bool(progression.get("state_1_neutralize_database", True)),
+        "theme_uninstalled": bool(
+            progression.get("state_1_theme_uninstalled")
+        ),
+        "themes_removed": themes,
+        "uninstalled": uninstalled_per_step(
+            chain, progression, source_database, racine
+        ),
+        "cow_resets": cow_resets(bases, racine),
+        "header_demo": actions,
+        "header_warnings": avertissements,
+        "lost_with_code": code_at_target(lost, target_version, racine),
+        "failed_events": failed_events(progression),
+        "answers": [
+            {
+                "time": (a.get("time") or "")[:19],
+                "prompt": re.sub(r"\s+", " ", str(a.get("prompt") or ""))
+                .strip()
+                .rstrip(":")
+                .strip(),
+                "default": str(a.get("default") or ""),
+                "answer": str(a.get("answer") or ""),
+                "how": a.get("how") or "",
+            }
+            for a in answers
+        ],
+    }
+
+
+# --------------------------------------------------------------------------
 # Le HTML
 # --------------------------------------------------------------------------
 
@@ -1990,6 +3397,29 @@ refresh();
 """
 
 
+def entry_key(item, index, default_lang=None):
+    """La clé d'une page pour la case « Revue » : son chemin, préfixé de sa
+    langue quand ce n'est pas la langue par défaut.
+
+    La langue par défaut garde le chemin nu, la clé d'avant les langues :
+    ce qu'un navigateur a déjà coché le reste.
+    """
+    cle = item.get("path") or item.get("new_path") or str(index)
+    lang = item.get("lang")
+    if lang and lang != default_lang:
+        cle = f"{lang}:{cle}"
+    return cle
+
+
+def lang_html(item, default_lang=None):
+    """L'étiquette de la langue d'une page. Vide quand le rapport n'a
+    qu'une langue : `default_lang` n'est alors pas donné."""
+    lang = item.get("lang")
+    if not lang or (default_lang is None):
+        return ""
+    return f" <span class='badge lang'>{esc(lang)}</span>"
+
+
 def shot_html(page, size, version_label):
     legende = esc(version_label)
     if not page:
@@ -2059,14 +3489,20 @@ def timeline_html(item):
     )
 
 
-def page_card(item, index, label_old, label_new, mobile):
+def page_card(item, index, label_old, label_new, mobile, default_lang=None):
+    """La carte d'une page. `default_lang` n'est donné que pour un rapport
+    à plusieurs langues : chaque carte porte alors l'étiquette de la
+    sienne."""
     state = item["state"]
     titre = esc(item["path"])
     if item.get("new_path") and item["new_path"] != item["path"]:
         titre += f" → {esc(item['new_path'])}"
-    cle = esc(item["path"] or item.get("new_path") or index)
+    titre += lang_html(item, default_lang)
+    cle = esc(entry_key(item, index, default_lang))
+    lang = esc(item.get("lang") or "")
     parties = [
-        f"<article class='page' id='p{index}' data-state='{state}'>",
+        f"<article class='page' id='p{index}' data-state='{state}'"
+        f" data-lang='{lang}'>",
     ]
     if state in STATE_TO_REVIEW:
         parties.append(
@@ -2256,13 +3692,38 @@ def app_shot_html(app, legende):
     )
 
 
+def plan_origin(avant, cle, valeur):
+    """(nom, valeur) de la source dont vient l'entrée <cle> du plan.
+
+    La clé elle-même, son ancien nom (alpha…), sinon la couleur de même
+    valeur — `primary` rangée dans o-color-1, une zone en « -custom ».
+    """
+    if cle in avant:
+        return cle, avant[cle]
+    ancien = {v: k for k, v in THEME_COLORS.items()}.get(cle)
+    if ancien in avant and str(avant[ancien]).lower() == str(valeur).lower():
+        return ancien, avant[ancien]
+    if cle.endswith("-custom") and cle[: -len("-custom")] in avant:
+        return cle[: -len("-custom")], avant[cle[: -len("-custom")]]
+    for nom, couleur in avant.items():
+        if str(couleur).lower() == str(valeur).lower():
+            return nom, couleur
+    return "", None
+
+
 def theme_html(report, label_old, label_new):
-    """La palette de la source, ce qu'en garde la cible, et la reprise."""
+    """La palette de la source, ce qu'en garde la cible, et la reprise.
+
+    La section paraît dès que la source a une palette ou des réglages du
+    thème, même quand rien n'est à reprendre : une couleur de la source
+    sans place dans le plan y est listée comme non reprise.
+    """
     theme = report.get("theme") or {}
     plan = theme.get("plan") or {}
-    if not plan:
-        return ""
     avant = theme.get("source") or {}
+    reglages = theme.get("values") or {}
+    if not (plan or avant or reglages):
+        return ""
     apres = theme.get("target") or {}
 
     def pastille(valeur):
@@ -2274,31 +3735,108 @@ def theme_html(report, label_old, label_new):
             f"background:{esc(valeur)}'></span> <code>{esc(valeur)}</code>"
         )
 
-    inverse = {v: k for k, v in THEME_COLORS.items()}
-    lignes = "".join(
-        f"<tr><td><code>{esc(cle)}</code></td>"
-        f"<td>{pastille(avant.get(inverse.get(cle, cle)))}</td>"
-        f"<td>{pastille(apres.get(cle))}</td>"
-        f"<td>{pastille(valeur)}</td></tr>"
-        for cle, valeur in plan.items()
-    )
-    return (
+    lignes, repris = [], set()
+    for cle, valeur in plan.items():
+        nom, origine = plan_origin(avant, cle, valeur)
+        repris.add(nom)
+        etiquette = (
+            f" <small>({esc(nom)})</small>" if nom and nom != cle else ""
+        )
+        lignes.append(
+            f"<tr><td><code>{esc(cle)}</code>{etiquette}</td>"
+            f"<td>{pastille(origine)}</td>"
+            f"<td>{pastille(apres.get(cle))}</td>"
+            f"<td>{pastille(valeur)}</td></tr>"
+        )
+    for nom, valeur in avant.items():
+        if nom not in repris and nom not in plan and valeur != "null":
+            lignes.append(
+                f"<tr><td><code>{esc(nom)}</code></td><td>{pastille(valeur)}"
+                f"</td><td></td><td>{esc(t('Not carried'))}</td></tr>"
+            )
+    if theme.get("alpha_used"):
+        lignes.append(
+            f"<tr><td colspan='4'>{esc(t('Pages use the alpha colour classes:'))}"
+            f" {esc(t('o-color-1 keeps alpha, primary takes a free slot.'))}"
+            "</td></tr>"
+        )
+    sortie = [
         f"<h3>{esc(t('Theme colours'))}</h3>"
         f"<p class='sub'>{esc(t('The migration converts the colour classes'))}"
         f" {esc(t('of the blocks, not the colours themselves: without a'))}"
         f" {esc(t('palette, the default Odoo colours fill them.'))}</p>"
         f"<table><tr><th></th><th>{esc(label_old)}</th>"
         f"<th>{esc(label_new)}</th><th>{esc(t('Proposed'))}</th></tr>"
-        f"{lignes}</table><p>{esc(t('Write this palette, and turn off the'))}"
+        f"{''.join(lignes)}</table>"
+    ]
+    proposes = theme.get("values_plan") or {}
+    if reglages:
+        cible = theme.get("target_values") or {}
+        sortie.append(
+            f"<h3>{esc(t('Theme settings'))}</h3>"
+            f"<table><tr><th></th><th>{esc(label_old)}</th>"
+            f"<th>{esc(label_new)}</th><th>{esc(t('Proposed'))}</th></tr>"
+            + "".join(
+                f"<tr><td><code>{esc(cle)}</code></td>"
+                f"<td><code>{esc(valeur)}</code></td>"
+                f"<td><code>{esc(cible.get(cle, ''))}</code></td>"
+                f"<td><code>{esc(proposes.get(cle, t('Not carried')))}</code>"
+                "</td></tr>"
+                for cle, valeur in reglages.items()
+            )
+            + "</table>"
+        )
+    sortie.append(
+        f"<p>{esc(t('Write this palette, and turn off the'))}"
         f" {esc(t('header options showing Odoo demo content, with:'))}<br>"
         f"<code>{esc(report.get('command_theme', ''))}</code></p>"
     )
+    return "".join(sortie)
+
+
+def backoffice_checks_html(checks):
+    """Les menus du back-office qui ont échoué dans la cible, ouverts par
+    RPC ; chacun dit s'il échouait déjà avant la migration."""
+    checks = checks or {}
+    if not checks.get("visited_new"):
+        return ""
+    echecs = checks.get("failures") or []
+    out = [
+        f"<h3>{esc(t('Every menu opened'))}</h3>"
+        f"<p class='sub'>{esc(checks['visited_new'])}"
+        f" {esc(t('menu(s) and portal page(s) opened in the new version,'))}"
+        f" {esc(checks.get('visited_old') or 0)}"
+        f" {esc(t('in the old one.'))}</p>"
+    ]
+    if not echecs:
+        out.append(f"<p>{esc(t('No error in the back-office menus.'))}</p>")
+        return "".join(out)
+    out.append(
+        f"<table><tr><th>{esc(t('Application'))}</th>"
+        f"<th>{esc(t('Menu'))}</th><th>{esc(t('Stage'))}</th>"
+        f"<th>{esc(t('Error'))}</th></tr>"
+    )
+    for echec in echecs:
+        avant = (
+            f" <span class='badge'>{esc(t('already failing before'))}</span>"
+            if echec.get("before")
+            else ""
+        )
+        out.append(
+            f"<tr><td>{esc(echec.get('app'))}</td>"
+            f"<td>{esc(echec.get('menu'))}{avant}</td>"
+            f"<td>{esc(echec.get('stage'))}</td>"
+            f"<td class='s-error'>{esc(echec.get('error'))}</td></tr>"
+        )
+    out.append("</table>")
+    return "".join(out)
 
 
 def backoffice_html(report, label_old, label_new):
     """La section du back-office : chaque application, avant et après."""
     apps = report.get("apps") or []
     out = [f"<h2 id='backoffice'>{esc(t('Back office'))}</h2>"]
+    out.append(backoffice_checks_html(report.get("backoffice_checks")))
     if not apps:
         out.append(
             f"<p>{esc(t('No back-office screenshot: the databases have no'))}"
@@ -2334,14 +3872,240 @@ def backoffice_html(report, label_old, label_new):
     return "\n".join(out)
 
 
+REINSTALL_STATUS = {
+    "ok": ("added", "reinstalled"),
+    "failed": ("error", "reinstall failed"),
+    "no_code_at_target": ("removed", "no code at the target"),
+    "pending": ("modified", "not reinstalled yet"),
+}
+
+
+def reinstalled_html(report):
+    """La section des modules retirés faute de code à un palier et
+    réinstallés à la cible : un tableau, une ligne par module."""
+    lst = report.get("reinstalled") or []
+    out = [f"<h2 id='reinstalled'>{esc(t('Modules reinstalled'))}</h2>"]
+    if not lst:
+        out.append(
+            f"<p>{esc(t('No module was removed for lack of code on the way.'))}"
+            "</p>"
+        )
+        return "\n".join(out)
+    out.append(
+        f"<p class='sub'>{esc(t('Removed at an intermediate version that'))}"
+        f" {esc(t('had no code for them, then reinstalled at the target'))}"
+        f" {esc(t('with the settings they had.'))}</p>"
+        f"<table><tr><th>{esc(t('Module'))}</th>"
+        f"<th>{esc(t('Removed at'))}</th><th>{esc(t('Reason'))}</th>"
+        f"<th>{esc(t('Reinstalled at'))}</th><th>{esc(t('Status'))}</th>"
+        f"<th>{esc(t('Installed in the target'))}</th></tr>"
+    )
+    for ligne in lst:
+        classe, libelle = REINSTALL_STATUS.get(
+            ligne.get("status"), ("modified", ligne.get("status") or "?")
+        )
+        module = f"<code>{esc(ligne['module'])}</code>"
+        if ligne.get("replaces"):
+            module += (
+                f"<br><span class='sub'>{esc(t('replaces'))}"
+                f" <code>{esc(ligne['replaces'])}</code></span>"
+            )
+        detail = (
+            f"<br><span class='sub'>{esc(ligne['detail'])}</span>"
+            if ligne.get("detail")
+            else ""
+        )
+        out.append(
+            f"<tr><td>{module}</td><td>{esc(ligne.get('removed_at'))}</td>"
+            f"<td>{esc(ligne.get('reason'))}</td>"
+            f"<td>{esc(ligne.get('reinstalled_at'))}</td>"
+            f"<td class='s-{classe}'>{esc(t(libelle))}{detail}</td>"
+            f"<td>{esc(t('yes') if ligne.get('installed') else t('no'))}"
+            "</td></tr>"
+        )
+    out.append("</table>")
+    return "\n".join(out)
+
+
+ANSWER_HOW = {
+    "typed": "typed",
+    "enter": "Enter (default)",
+    "auto": "automatic (default)",
+}
+
+
+def decisions_html(report):
+    """La section des décisions : ce que la migration a choisi ou fait, et
+    chaque question posée avec sa réponse, dans l'ordre."""
+    d = report.get("decisions") or {}
+    out = [
+        f"<h2 id='decisions'>{esc(t('Decisions and answered questions'))}</h2>"
+    ]
+    oui, non = t("yes"), t("no")
+    lignes = [
+        (t("Target version"), d.get("target_version")),
+        (t("Migrated database"), d.get("database")),
+        (t("Backup restored"), d.get("migration_file")),
+        (t("Neutralized"), oui if d.get("neutralized") else non),
+        (
+            t("Themes uninstalled before migrating"),
+            ", ".join(d.get("themes_removed") or [])
+            or (oui if d.get("theme_uninstalled") else non),
+        ),
+        (
+            t("Source photographed before the migration changed it"),
+            (report.get("source") or {}).get("snapshot") or non,
+        ),
+    ]
+    out.append(
+        "<table>"
+        + "".join(
+            f"<tr><th>{esc(cle)}</th><td>{esc(valeur)}</td></tr>"
+            for cle, valeur in lignes
+            if valeur
+        )
+        + "</table>"
+    )
+    retires = d.get("uninstalled") or []
+    if retires:
+        out.append(
+            f"<h3>{esc(t('Modules gone at each step'))} ({len(retires)})</h3>"
+            f"<table><tr><th>{esc(t('Version'))}</th>"
+            f"<th>{esc(t('Module'))}</th><th>{esc(t('Reason'))}</th></tr>"
+            + "".join(
+                f"<tr><td>{esc(r['step'])}</td>"
+                f"<td><code>{esc(r['module'])}</code></td>"
+                f"<td>{esc(r['reason'])}</td></tr>"
+                for r in retires
+            )
+            + "</table>"
+        )
+    avec_code = d.get("lost_with_code") or []
+    if avec_code:
+        out.append(
+            f"<h3 class='s-modified'>{esc(t('Lost modules that have code at'))}"
+            f" {esc(t('the target'))} ({len(avec_code)})</h3>"
+            f"<p class='sub'>{esc(t('Installed before, absent after, yet'))}"
+            f" {esc(t('installable in the new version: to reinstall if'))}"
+            f" {esc(t('their features are still needed.'))}</p><p>"
+            + ", ".join(f"<code>{esc(m)}</code>" for m in avec_code)
+            + "</p>"
+        )
+    resets = d.get("cow_resets") or []
+    if resets:
+        out.append(
+            f"<h3>{esc(t('Website copies reset'))} ({len(resets)})</h3>"
+            f"<table><tr><th>{esc(t('Database'))}</th><th>{esc(t('Copy'))}</th>"
+            f"<th>{esc(t('Edits removed'))}</th><th>{esc(t('Backup'))}</th>"
+            "</tr>"
+            + "".join(
+                f"<tr><td><code>{esc(r['database'])}</code></td>"
+                f"<td><code>{esc(r['key'])}</code></td>"
+                f"<td>{esc(r['removed_edits'])}</td>"
+                f"<td><code>{esc(r['file'])}</code></td></tr>"
+                for r in resets
+            )
+            + "</table>"
+        )
+    entete = d.get("header_demo") or []
+    if entete or d.get("header_warnings"):
+        out.append(
+            f"<h3>{esc(t('Website header and demo content'))}</h3><ul>"
+            + "".join(
+                f"<li><code>{esc(a.get('database', ''))}</code>"
+                f" {esc(a['site'])} — {esc(a['action'])}"
+                f" <code>{esc(a['key'])}</code> {esc(a['reason'])}</li>"
+                for a in entete
+            )
+            + "".join(
+                f"<li class='s-modified'>{esc(w)}</li>"
+                for w in d.get("header_warnings") or []
+            )
+            + "</ul>"
+        )
+    echecs = d.get("failed_events") or []
+    if echecs:
+        out.append(
+            f"<h3 class='s-error'>{esc(t('Failures recorded'))}"
+            f" ({len(echecs)})</h3>"
+            f"<table><tr><th>{esc(t('When'))}</th><th>{esc(t('Step'))}</th>"
+            f"<th>{esc(t('Tool or command'))}</th><th>{esc(t('Status'))}</th>"
+            "</tr>"
+            + "".join(
+                f"<tr><td>{esc(e['at'])}</td><td>{esc(e['step'])}</td>"
+                f"<td><code>{esc(e['name'])}</code></td>"
+                f"<td>{esc(e['status'])}</td></tr>"
+                for e in echecs
+            )
+            + "</table>"
+        )
+    reponses = d.get("answers") or []
+    out.append(f"<h3>{esc(t('Answered questions'))} ({len(reponses)})</h3>")
+    if not reponses:
+        out.append(f"<p>{esc(t('No answer journal for this migration.'))}</p>")
+        return "\n".join(out)
+    out.append(
+        f"<table><tr><th>{esc(t('When'))}</th>"
+        f"<th>{esc(t('Question asked'))}</th>"
+        f"<th>{esc(t('Answer'))}</th><th>{esc(t('How'))}</th></tr>"
+    )
+    for r in reponses:
+        reponse = r["answer"] or r["default"]
+        out.append(
+            f"<tr><td>{esc(r['time'])}</td><td>{esc(r['prompt'])}</td>"
+            f"<td><code>{esc(reponse)}</code></td>"
+            f"<td>{esc(t(ANSWER_HOW.get(r['how'], 'typed')))}</td></tr>"
+        )
+    out.append("</table>")
+    return "\n".join(out)
+
+
+def languages_html(report):
+    """Les langues comparées et, à plusieurs, les comptes par langue."""
+    lst_lang = report.get("languages") or []
+    if not lst_lang:
+        return ""
+    out = [
+        f"<p class='sub'>{esc(t('Languages compared:'))}"
+        f" {esc(', '.join(lst_lang))}</p>"
+    ]
+    if len(lst_lang) < 2:
+        return "".join(out)
+    out.append(
+        f"<table><tr><th>{esc(t('Language'))}</th>"
+        + "".join(
+            f"<th>{esc(t(STATE_LABEL[state]))}</th>" for state in STATE_ORDER
+        )
+        + "</tr>"
+    )
+    for lang in lst_lang:
+        compte = {state: 0 for state in STATE_ORDER}
+        for item in report["entries"]:
+            if item.get("lang") == lang:
+                compte[item["state"]] += 1
+        out.append(
+            f"<tr><td>{esc(lang)}</td>"
+            + "".join(
+                f"<td class='s-{state}'>{compte[state]}</td>"
+                for state in STATE_ORDER
+            )
+            + "</tr>"
+        )
+    out.append("</table>")
+    return "".join(out)
+
+
 def changes_by_hop_html(report):
     """Les pages qui changent à chaque palier : où chercher une cause."""
     par_version = {}
     for item in report["entries"]:
         for etape in (item.get("timeline") or [])[1:]:
             if etape["changes"]:
+                chemin = item["path"]
+                if item.get("lang") and len(report.get("languages") or []) > 1:
+                    chemin = f"{chemin} ({item['lang']})"
                 par_version.setdefault(etape["version"], []).append(
-                    (item["path"], etape["changes"])
+                    (chemin, etape["changes"])
                 )
     if not report.get("hops"):
         return ""
@@ -2406,6 +4170,8 @@ def render(report):
         f"<a href='#menus'>{esc(t('Menus'))}</a>"
         f"<a href='#backoffice'>{esc(t('Back office'))}</a>"
         f"<a href='#redirects'>{esc(t('Redirects'))}</a>"
+        f"<a href='#reinstalled'>{esc(t('Modules reinstalled'))}</a>"
+        f"<a href='#decisions'>{esc(t('Decisions'))}</a>"
         f"<a href='#migration'>{esc(t('Migration details'))}</a>"
         "</div></nav>",
         "<main class='wrap'>",
@@ -2429,6 +4195,7 @@ def render(report):
         f"<div class='tile'><span>{esc(t('Reviewed'))}</span>"
         "<b id='progress'>0</b></div></div>"
     )
+    out.append(languages_html(report))
     out.append(
         f"<p class='sub'>{esc(t('Screenshots cover the whole page, header'))}"
         f" {esc(t('and footer included. Click one to open it full size.'))}"
@@ -2467,12 +4234,16 @@ def render(report):
 
     out.append(theme_html(report, label_old, label_new))
 
+    # Plusieurs langues : chaque page porte la sienne.
+    lst_lang = report.get("languages") or []
+    defaut = lst_lang[0] if len(lst_lang) > 1 else None
+
     # À revoir
     out.append(f"<h2 id='todo'>{esc(t('To review'))}</h2><ol class='todo'>")
     for index, item in enumerate(entries):
         if item["state"] not in STATE_TO_REVIEW:
             continue
-        cle = esc(item["path"] or item.get("new_path") or index)
+        cle = esc(entry_key(item, index, defaut))
         cible = (
             f" → {esc(item['new_path'])}"
             if item.get("new_path") and item["new_path"] != item["path"]
@@ -2481,7 +4252,8 @@ def render(report):
         out.append(
             f"<li data-page='{cle}'><span class='badge s-{item['state']}'>"
             f"{esc(t(STATE_LABEL[item['state']]))}</span>"
-            f" <a href='#p{index}'>{esc(item['path'])}{cible}</a></li>"
+            f" <a href='#p{index}'>{esc(item['path'])}{cible}</a>"
+            f"{lang_html(item, defaut)}</li>"
         )
     out.append("</ol>")
 
@@ -2499,7 +4271,9 @@ def render(report):
             )
     out.append("</div>")
     for index, item in enumerate(entries):
-        out.append(page_card(item, index, label_old, label_new, mobile))
+        out.append(
+            page_card(item, index, label_old, label_new, mobile, defaut)
+        )
 
     out.append(backoffice_html(report, label_old, label_new))
 
@@ -2561,6 +4335,9 @@ def render(report):
             f"{esc(t('Add --include-removed to also send the removed pages'))}"
             f" {esc(t('to the home page.'))}</p>"
         )
+
+    out.append(reinstalled_html(report))
+    out.append(decisions_html(report))
 
     # Migration
     perdus, remplaces, nouveaux = report["modules"]
@@ -2672,17 +4449,19 @@ def build(config, log=print):
     out_dir = config.output or default_output(config.source)
     os.makedirs(out_dir, exist_ok=True)
     mobile = not config.no_mobile
-    source = crawl(
-        "source",
-        versions["source"],
-        config.source,
-        smoke.free_port(PORT_SOURCE),
-        settings,
-        out_dir,
-        mobile,
-        log,
-        backoffice=not config.no_backoffice,
-    )
+    langues = languages_option(config)
+    source, photo = None, None
+    if not getattr(config, "fresh_source", False):
+        source, photo = load_snapshot(out_dir, config.source)
+    if source is not None:
+        log(
+            f"✅ {t('Source taken from the snapshot made before the')}"
+            f" {t('migration changed it:')} {photo}"
+        )
+    else:
+        source = crawl_source(
+            config, config.source, versions["source"], settings, out_dir, log
+        )
     target = crawl(
         "target",
         versions["target"],
@@ -2692,17 +4471,27 @@ def build(config, log=print):
         out_dir,
         mobile,
         log,
-        extra=[p["path"] for p in source["pages"] if is_ok(p)],
+        extra=list(
+            dict.fromkeys(p["path"] for p in source["pages"] if is_ok(p))
+        ),
         backoffice=not config.no_backoffice,
+        languages=langues,
     )
-    entries = compare_pages(source["pages"], target["pages"])
+    lst_lang = list(source.get("languages") or [])
+    lst_lang += [
+        lang for lang in target.get("languages") or [] if lang not in lst_lang
+    ]
+    entries = compare_by_lang(source["pages"], target["pages"], lst_lang)
     add_visual(entries, out_dir)
-    hops = []
+    hops, hop_modules = [], []
     if not config.no_hops:
         paths = sorted({e["path"] for e in entries if e.get("path")})
         for version, database in intermediate_databases(
             config.source, config.target
         ):
+            hop_modules.append(
+                (version, version, installed_modules(database), database)
+            )
             try:
                 hops.append(
                     crawl(
@@ -2716,37 +4505,103 @@ def build(config, log=print):
                         log,
                         backoffice=False,
                         only=paths,
+                        languages=langues,
                     )
                 )
             except RuntimeError as exc:
                 log(f"⚠ {database} : {exc}")
+    else:
+        hop_modules = [
+            (version, version, installed_modules(database), database)
+            for version, database in intermediate_databases(
+                config.source, config.target
+            )
+        ]
     add_timeline(entries, source, hops, target, out_dir)
     sitewide = split_sitewide(entries)
     report_path = os.path.join(out_dir, "report.json")
     script = "./script/odoo/migration/report_migration.py"
+    defaut = lst_lang[0] if lst_lang else None
+    modules = compare_modules(
+        source["modules"],
+        target["modules"],
+        successors(versions["source"], versions["target"]),
+    )
+    # Les modules de chaque étape : la source photographiée (avant le
+    # retrait du thème et des modules de l'étape 1), la source telle
+    # qu'elle est, chaque palier, la cible.
+    chain = []
+    if photo:
+        chain.append(
+            (
+                f"{versions['source']} ({t('snapshot')})",
+                versions["source"],
+                source["modules"],
+                config.source,
+            )
+        )
+    chain.append(
+        (
+            versions["source"],
+            versions["source"],
+            installed_modules(config.source),
+            config.source,
+        )
+    )
+    chain += hop_modules
+    chain.append(
+        (
+            versions["target"],
+            versions["target"],
+            target["modules"],
+            config.target,
+        )
+    )
+    progression, answers, progression_path = migration_state(
+        config.source, checkout=getattr(config, "checkout", None)
+    )
     report = {
         "generated": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
         "mobile": mobile,
-        "source": {k: source[k] for k in ("version", "database")},
+        "source": {
+            **{k: source[k] for k in ("version", "database")},
+            "snapshot": photo,
+        },
         "target": {k: target[k] for k in ("version", "database")},
+        "languages": lst_lang,
         "entries": entries,
         "hops": [h["version"] for h in hops],
         "sitewide": sitewide,
         "menus": compare_menus(source["menus"], target["menus"]),
         "apps": compare_apps(source.get("apps"), target.get("apps")),
-        "modules": compare_modules(
-            source["modules"],
-            target["modules"],
-            successors(versions["source"], versions["target"]),
+        "backoffice_checks": compare_backoffice_checks(
+            source.get("backoffice_checks"), target.get("backoffice_checks")
         ),
+        "modules": modules,
+        "reinstalled": reinstalled_rows(progression, target["modules"]),
+        "decisions": decisions(
+            progression,
+            answers,
+            chain,
+            config.source,
+            config.target,
+            versions["target"],
+            modules[0],
+            snapshot=bool(photo),
+        ),
+        "progression": progression_path,
         "cow_history": cow_history(config.target),
         "put_aside": put_aside_views(config.target),
-        "redirects": proposed_redirects(entries),
-        "restorable": mark_restorable(entries, config.source, report_path),
+        "redirects": proposed_redirects(primary_entries(entries, defaut)),
+        "restorable": mark_restorable(
+            primary_entries(entries, defaut), config.source, report_path
+        ),
         "theme": {
-            "source": read_palette(config.source, settings),
+            **source_theme(
+                config.source, settings, versions["source"], versions["target"]
+            ),
             "target": read_palette(config.target, settings, custom_only=True),
-            "plan": theme_plan(read_palette(config.source, settings)),
+            "target_values": read_user_values(config.target, settings),
         },
         "command_theme": f"{script} --restore-theme {report_path} --apply",
         "command": f"{script} -s {config.source} -t {config.target}",
@@ -2786,6 +4641,27 @@ def main(argv=None):
         "--no-backoffice",
         action="store_true",
         help="skip the back-office screenshots made as the test user",
+    )
+    parser.add_argument(
+        "--languages",
+        help="comma-separated Odoo language codes to crawl (default: every"
+        " language of the websites)",
+    )
+    parser.add_argument(
+        "--snapshot-source",
+        metavar="DATABASE",
+        help="crawl only this source database and keep it as the report's"
+        " reference, before the migration changes it (theme, modules)",
+    )
+    parser.add_argument(
+        "--fresh-source",
+        action="store_true",
+        help="crawl the source again even when a snapshot of it exists",
+    )
+    parser.add_argument(
+        "--checkout",
+        help="checkout where the migration ran, to read its progression and"
+        " answers (default: this one, then the working checkouts)",
     )
     parser.add_argument(
         "--apply-redirects",
@@ -2828,6 +4704,14 @@ def main(argv=None):
         )
     if config.apply_redirects:
         return apply_redirects(config.apply_redirects, config.include_removed)
+    if config.snapshot_source:
+        try:
+            chemin = snapshot_source(config)
+        except RuntimeError as exc:
+            print(f"❌ {exc}")
+            return 2
+        print(f"✅ -> {t('Source snapshot written:')} {chemin}")
+        return 0
     if not (config.source and config.target):
         parser.error("--source and --target are required")
     try:
