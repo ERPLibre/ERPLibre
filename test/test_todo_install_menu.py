@@ -19,6 +19,7 @@ import builtins
 import contextlib
 import io
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -40,11 +41,22 @@ QUESTION_SYSTEME_OUI = todo_module.t(
     "First system installation? Installs the system packages first (Y/n): "
 ).strip()
 QUESTION_SUITE = todo_module.t("Rest of the installation:")
+QUESTION_ARCH = todo_module.t("Arch Linux options, none is installed unless chosen:")
+QUESTION_PAYS = todo_module.t(
+    "Country of the mirrors (e.g. France or FR, Enter: keep the current mirror list): "
+).strip()
+SYSTEME = "./script/version/update_env_version.py --install"
+
+
+def arch_env(options, pays=""):
+    """L'environnement qu'exec_command_live reçoit pour l'étape système."""
+    return {"EL_ARCH_OPTIONS": options, "EL_ARCH_MIRROR_COUNTRY": pays}
 
 
 # La vraie sonde, gardée avant que setUpModule la remplace.
 SONDE_REELLE = TODO.__dict__["_systeme_manquant"].__func__
 PRESENTES_REELLE = TODO.__dict__["_versions_installees_presentes"].__func__
+EST_ARCH_REELLE = TODO.__dict__["_est_arch"].__func__
 
 
 #: Ce que setUpModule pose, défait par tearDownModule dans l'ordre inverse.
@@ -59,6 +71,11 @@ def setUpModule():
     with contextlib.ExitStack() as pile:
         pile.enter_context(
             mock.patch.object(TODO, "_systeme_manquant", staticmethod(lambda: []))
+        )
+        # Hors d'Arch Linux, quel que soit l'hôte : les options Arch ont
+        # leurs propres tests.
+        pile.enter_context(
+            mock.patch.object(TODO, "_est_arch", staticmethod(lambda: False))
         )
         # Aucune version installée sur disque, quoi que l'hôte ait : la
         # question « Mise à jour ou Installation » a ses propres tests.
@@ -80,11 +97,16 @@ SANS_INTERACTION = "EL_NON_INTERACTIVE=1 EL_INSTALL_MISE=1 "
 
 
 class ExecuteFactice:
+    """Note chaque commande, et dans `envs` l'environnement ajouté
+    (new_env), None s'il n'y en a pas."""
+
     def __init__(self):
         self.commandes = []
+        self.envs = []
 
     def exec_command_live(self, cmd, **kwargs):
         self.commandes.append(cmd)
+        self.envs.append(kwargs.get("new_env"))
         return 0
 
 
@@ -138,6 +160,7 @@ class Banc(unittest.TestCase):
             self.code = todo.prompt_install()
             self.environ_apres = dict(os.environ)
         self.listes = [c for c in lances if isinstance(c, list)]
+        self.envs = todo.execute.envs
         commandes = todo.execute.commandes + [c for c in lances if isinstance(c, str)]
         return questions, commandes
 
@@ -303,6 +326,162 @@ class TestOrdreDesQuestions(Banc):
         questions, commandes = self.jouer(["m", "n"])
         self.assertEqual(len(questions), 2)
         self.assertEqual(commandes, ["./mobile/install_and_run.sh"])
+
+
+class TestOptionsArch(Banc):
+    """Sur Arch Linux, après un oui à l'étape système : les options Arch,
+    rien de coché, avant la suite et avant sudo."""
+
+    def jouer(self, reponses, **kwargs):
+        with mock.patch.object(TODO, "_est_arch", staticmethod(lambda: True)):
+            return super().jouer(reponses, **kwargs)
+
+    def test_asked_after_the_system_question_enter_chooses_none(self):
+        questions, commandes = self.jouer(["1", "1", "1", "y", "", "1"])
+        self.assertIn(QUESTION_SYSTEME, questions[3])
+        self.assertIn(QUESTION_ARCH, questions[4])
+        self.assertIn("0: ", questions[4])
+        self.assertIn(QUESTION_SUITE, questions[5])
+        self.assertEqual(commandes[0], SYSTEME)
+        self.assertEqual(self.envs[0], arch_env(""))
+        # La commande principale ne porte pas les options.
+        self.assertNotIn("EL_ARCH_OPTIONS", commandes[-1])
+
+    def test_not_asked_without_the_system_step(self):
+        questions, commandes = self.jouer(["1", "1", "1", "n", "1"])
+        self.assertFalse(any(QUESTION_ARCH in q for q in questions))
+        self.assertFalse(any("EL_ARCH_OPTIONS" in c for c in commandes))
+        self.assertEqual([e for e in self.envs if e], [])
+
+    def test_not_asked_outside_arch(self):
+        questions, commandes = Banc.jouer(self, ["1", "1", "1", "y", "1"])
+        self.assertFalse(any(QUESTION_ARCH in q for q in questions))
+        self.assertEqual(commandes[0], SYSTEME)
+        self.assertIsNone(self.envs[0])
+
+    def test_mirrors_then_country(self):
+        questions, commandes = self.jouer(["1", "1", "1", "y", "5 2", "France", "1"])
+        self.assertIn(QUESTION_PAYS, questions[5])
+        self.assertEqual(commandes[0], SYSTEME)
+        self.assertEqual(self.envs[0], arch_env("zram,mirrors", "France"))
+
+    def test_country_with_a_space_travels_in_the_environment(self):
+        _, commandes = self.jouer(["1", "1", "1", "y", "5", "United States", "1"])
+        self.assertEqual(commandes[0], SYSTEME)
+        self.assertEqual(self.envs[0], arch_env("mirrors", "United States"))
+
+    def test_country_enter_keeps_the_mirrorlist(self):
+        _, commandes = self.jouer(["1", "1", "1", "y", "5", "", "1"])
+        self.assertEqual(commandes[0], SYSTEME)
+        self.assertEqual(self.envs[0], arch_env("mirrors"))
+
+    def test_no_country_question_without_mirrors(self):
+        questions, _ = self.jouer(["1", "1", "1", "y", "1,3", "1"])
+        self.assertFalse(any(QUESTION_PAYS in q for q in questions))
+
+    def test_back_installs_nothing(self):
+        questions, commandes = self.jouer(["1", "1", "1", "y", "0"], sudo=0)
+        self.assertEqual(len(questions), 5)
+        self.assertIsNone(self.code)
+        self.assertEqual(commandes, [])
+        self.assertNotIn(["sudo", "-v"], self.listes)
+
+    def test_unknown_value_asks_again(self):
+        questions, commandes = self.jouer(["1", "1", "1", "y", "6", "1", "1"])
+        self.assertIn(QUESTION_ARCH, questions[5])
+        self.assertEqual(self.envs[0], arch_env("aur"))
+
+    def test_unattended_keeps_both_prefixes(self):
+        _, commandes = self.jouer(["1", "1", "1", "y", "3", "2"])
+        self.assertEqual(commandes[0], SANS_INTERACTION + SYSTEME)
+        self.assertEqual(self.envs[0], arch_env("comfort"))
+        self.assertNotIn("EL_ARCH_OPTIONS", commandes[-1])
+
+
+class TestCommandeEnveloppee(unittest.TestCase):
+    """L'étape système passe par le vrai Execute : la commande finale,
+    enveloppée dans « gnome-terminal -- bash -c '...' » ou lancée dans ce
+    terminal, reste du bash valide, et le pays des miroirs, même avec une
+    espace, arrive entier par l'environnement. Popen lance « true » à la
+    place de la commande notée."""
+
+    def lancer(self, non_interactif, terminal):
+        lances = []
+        popen_reel = subprocess.Popen
+
+        def popen(commande, **kwargs):
+            lances.append((commande, kwargs["env"]))
+            return popen_reel("true", **kwargs)
+
+        def which(nom):
+            return "/usr/bin/gnome-terminal" if terminal == nom else None
+
+        with mock.patch.object(todo_module.execute.shutil, "which", which):
+            executeur = todo_module.execute.Execute()
+        todo = TODO.__new__(TODO)
+        todo.execute = executeur
+        env = install_non_interactif.environnement_arch(["mirrors"], "United States")
+        with (
+            mock.patch.object(todo_module.execute.subprocess, "Popen", popen),
+            mock.patch.object(
+                todo_module.subprocess,
+                "run",
+                lambda cmd, *a, **k: subprocess.CompletedProcess(cmd, 1),
+            ),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            code = todo._install_system_step(
+                systeme=True, non_interactif=non_interactif, env=env
+            )
+        self.assertEqual(code, 0)
+        self.assertEqual(len(lances), 1)
+        commande, environ = lances[0]
+        self.assertEqual(environ["EL_ARCH_OPTIONS"], "mirrors")
+        self.assertEqual(environ["EL_ARCH_MIRROR_COUNTRY"], "United States")
+        self.assertNotIn("United States", commande)
+        return commande
+
+    def bash_valide(self, commande):
+        fait = subprocess.run(
+            ["bash", "-n", "-c", commande], capture_output=True, text=True
+        )
+        self.assertEqual(fait.returncode, 0, fait.stderr)
+
+    def test_gnome_terminal(self):
+        commande = self.lancer(False, "gnome-terminal")
+        self.bash_valide(commande)
+        mots = shlex.split(commande)
+        self.assertEqual(mots[:4], ["gnome-terminal", "--", "bash", "-c"])
+        self.assertEqual(len(mots), 5, mots)
+        self.bash_valide(mots[4])
+        self.assertTrue(mots[4].endswith(";" + SYSTEME), mots[4])
+
+    def test_meme_terminal(self):
+        for non_interactif in (False, True):
+            commande = self.lancer(non_interactif, None)
+            self.bash_valide(commande)
+            self.assertTrue(commande.endswith(SYSTEME), commande)
+
+
+class TestEstArch(unittest.TestCase):
+    def ecrire(self, contenu):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        chemin = Path(tmp.name, "os-release")
+        chemin.write_text(contenu, encoding="utf-8")
+        return str(chemin)
+
+    def est_arch(self, chemin):
+        return EST_ARCH_REELLE(chemin)
+
+    def test_arch(self):
+        self.assertTrue(self.est_arch(self.ecrire('NAME="Arch Linux"\nID=arch\n')))
+
+    def test_derivee_non(self):
+        self.assertFalse(self.est_arch(self.ecrire("ID=manjaro\nID_LIKE=arch\n")))
+
+    def test_fichier_absent(self):
+        self.assertFalse(self.est_arch("/chemin/inexistant/os-release"))
 
 
 class TestSuiteSansInteraction(Banc):
@@ -514,6 +693,7 @@ class ExecuteNote(ExecuteFactice):
 
     def exec_command_live(self, cmd, **kwargs):
         self.commandes.append(cmd)
+        self.envs.append(kwargs.get("new_env"))
         self.options.append(kwargs)
         for motif, code in self.echec.items():
             if motif in cmd:
@@ -744,6 +924,27 @@ class TestInstallCli(unittest.TestCase):
             commandes[-1].startswith("EL_NON_INTERACTIVE=1 EL_INSTALL_MISE=0 "),
             commandes,
         )
+
+    def test_options_arch_donnees_sans_question(self):
+        with mock.patch.object(TODO, "_est_arch", staticmethod(lambda: True)):
+            code, commandes, questions, _ = self.lancer(
+                self.TOUT + ["--arch-options", "aur,zram"]
+            )
+        self.assertEqual((code, questions), (0, []))
+        self.assertEqual(commandes[0], SYSTEME)
+        self.assertEqual(self.todo.execute.envs[0], arch_env("aur,zram"))
+
+    def test_options_arch_absentes_aucune_posee(self):
+        with mock.patch.object(TODO, "_est_arch", staticmethod(lambda: True)):
+            code, commandes, questions, _ = self.lancer(self.TOUT)
+        self.assertEqual((code, questions), (0, []))
+        self.assertEqual(commandes[0], SYSTEME)
+        self.assertEqual(self.todo.execute.envs[0], arch_env(""))
+
+    def test_options_arch_ignorees_hors_arch(self):
+        code, commandes, _, _ = self.lancer(self.TOUT + ["--arch-options", "aur"])
+        self.assertEqual(code, 0)
+        self.assertEqual(commandes[0], SYSTEME)
 
     def test_sans_mode_les_reponses_absentes_sont_demandees(self):
         # La cible est donnée, l'environnement et le reste sont demandés.

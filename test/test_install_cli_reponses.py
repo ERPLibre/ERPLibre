@@ -123,6 +123,64 @@ class TestReponses(unittest.TestCase):
         self.assertEqual(reponses["git_courriel"], "fictif@example.invalid")
 
 
+class TestOptionsArch(unittest.TestCase):
+    """Les options Arch Linux : facultatives, une valeur inconnue
+    refusée, le pays lu avec « mirrors » seulement."""
+
+    def lire(self, argv, **env):
+        return ni.lire_reponses(argv, environnement(**env))[0]
+
+    def test_option_et_variable(self):
+        self.assertEqual(
+            self.lire(["--arch-options", "zram, AUR,zram"])["arch_options"],
+            ["aur", "zram"],
+        )
+        self.assertEqual(
+            self.lire([], EL_ARCH_OPTIONS="mirrors,comfort")["arch_options"],
+            ["comfort", "mirrors"],
+        )
+
+    def test_l_option_l_emporte_sur_la_variable(self):
+        reponses = self.lire(["--arch-options", "none"], EL_ARCH_OPTIONS="aur")
+        self.assertEqual(reponses["arch_options"], [])
+
+    def test_valeur_inconnue_refusee(self):
+        with self.assertRaises(ni.ReponsesInvalides) as e:
+            self.lire([], EL_ARCH_OPTIONS="zram,nvidia")
+        self.assertIn("nvidia", e.exception.messages[0])
+
+    def test_pays_invalide_refuse(self):
+        with self.assertRaises(ni.ReponsesInvalides):
+            self.lire(["--arch-mirror-country", "France; reboot"])
+        self.assertEqual(
+            self.lire([], EL_ARCH_MIRROR_COUNTRY=" United States ")["arch_pays"],
+            "United States",
+        )
+
+    def test_jamais_requises_en_mode_non_interactif(self):
+        self.assertEqual(
+            ni.manquantes({"cible": "q", "systeme": True}, mise_absent=False),
+            [],
+        )
+
+    def test_environnement(self):
+        self.assertEqual(
+            ni.environnement_arch([]),
+            {"EL_ARCH_OPTIONS": "", "EL_ARCH_MIRROR_COUNTRY": ""},
+        )
+        self.assertEqual(
+            ni.environnement_arch(["zram"], "France"),
+            {"EL_ARCH_OPTIONS": "zram", "EL_ARCH_MIRROR_COUNTRY": ""},
+        )
+        self.assertEqual(
+            ni.environnement_arch(["aur", "mirrors"], "United States"),
+            {
+                "EL_ARCH_OPTIONS": "aur,mirrors",
+                "EL_ARCH_MIRROR_COUNTRY": "United States",
+            },
+        )
+
+
 class TestManquantes(unittest.TestCase):
     def test_une_version_demande_tout(self):
         self.assertEqual(

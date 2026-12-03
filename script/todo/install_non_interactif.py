@@ -20,8 +20,16 @@ preparer() rend le dictionnaire des réponses, aux clés :
 - « environnement » : « dev » ou « prod » ;
 - « type » : « standard » ou « extra » ;
 - « systeme », « mise » : True ou False ;
-- « git_nom », « git_courriel » : chaînes.
+- « git_nom », « git_courriel » : chaînes ;
+- « arch_options » : liste des options Arch Linux choisies, dans l'ordre de
+  OPTIONS_ARCH, vide pour « none » ;
+- « arch_pays » : pays des miroirs, lu avec l'option « mirrors » seulement.
 Une réponse absente vaut None.
+
+Les options Arch Linux sont facultatives, même en mode non interactif :
+absentes, aucune n'est posée. Elles ne servent que sur Arch Linux
+(script/install/lib_arch_options.sh), mais une valeur inconnue est refusée
+partout.
 
 Ce module ne dépend que de la bibliothèque standard et de todo_i18n :
 install.sh et l'amorçage de todo.py le lancent sous le Python du système,
@@ -57,9 +65,16 @@ QUESTIONS = {
     "mise": ("--mise", "EL_INSTALL_MISE", {"no": "0", "yes": "1"}),
     "git_nom": ("--git-name", "EL_GIT_NAME", None),
     "git_courriel": ("--git-email", "EL_GIT_EMAIL", None),
+    "arch_options": ("--arch-options", "EL_ARCH_OPTIONS", None),
+    "arch_pays": ("--arch-mirror-country", "EL_ARCH_MIRROR_COUNTRY", None),
 }
 BOOLEENS = ("systeme", "mise")
 COURRIEL = re.compile(r"[^@\s]+@[^@\s]+")
+# Les options de script/install/lib_arch_options.sh, dans l'ordre du menu.
+OPTIONS_ARCH = ("aur", "zram", "comfort", "desktop", "mirrors")
+# Un ou plusieurs noms ou codes de pays de reflector, séparés par des
+# virgules : la valeur passe dans une commande shell, rien d'autre n'entre.
+PAYS = re.compile(r"[A-Za-z][A-Za-z ,_-]*")
 
 
 class ReponsesInvalides(Exception):
@@ -97,7 +112,40 @@ def analyseur():
     )
     p.add_argument("--git-name")
     p.add_argument("--git-email")
+    p.add_argument(
+        "--arch-options",
+        help=t(
+            "Arch Linux only: comma list among aur, zram, comfort, desktop, mirrors, or none."
+        ),
+    )
+    p.add_argument(
+        "--arch-mirror-country",
+        help=t("Arch Linux only, with mirrors: the country of the mirrors."),
+    )
     return p
+
+
+def options_arch(brute):
+    """La liste des options Arch de `brute`, « aur,zram » par exemple,
+    dans l'ordre de OPTIONS_ARCH et sans doublon ; « none » ou une chaîne
+    vide rend une liste vide. Lève ReponsesInvalides sur une valeur
+    inconnue."""
+    noms = {n.strip().lower() for n in brute.split(",") if n.strip()}
+    noms.discard("none")
+    inconnues = sorted(noms - set(OPTIONS_ARCH))
+    if inconnues:
+        raise ReponsesInvalides(
+            [
+                f"{t('Unknown Arch option:')} {', '.join(inconnues)}"
+                f" ({t('expected')} {', '.join(OPTIONS_ARCH)}, none)"
+            ]
+        )
+    return [n for n in OPTIONS_ARCH if n in noms]
+
+
+def pays_valide(pays):
+    """Vrai si `pays` est un nom ou code de pays admis pour reflector."""
+    return bool(PAYS.fullmatch(pays.strip()))
 
 
 def _depuis_variable(cle, environ):
@@ -132,6 +180,8 @@ def lire_reponses(argv, environ):
         "mise": args.mise,
         "git_nom": args.git_name,
         "git_courriel": args.git_email,
+        "arch_options": args.arch_options,
+        "arch_pays": args.arch_mirror_country,
     }
     reponses, erreurs = {}, []
     for cle, valeur in depuis_option.items():
@@ -152,6 +202,16 @@ def lire_reponses(argv, environ):
         erreurs.append(t("Git identity: give both the name and the email, or neither."))
     if courriel and not COURRIEL.fullmatch(courriel):
         erreurs.append(f"{t('Invalid email:')} '{courriel}'")
+    if reponses.get("arch_options") is not None:
+        try:
+            reponses["arch_options"] = options_arch(reponses["arch_options"])
+        except ReponsesInvalides as e:
+            erreurs.extend(e.messages)
+    pays = reponses.get("arch_pays")
+    if pays is not None:
+        if pays.strip() and not pays_valide(pays):
+            erreurs.append(f"{t('Invalid mirror country:')} '{pays}'")
+        reponses["arch_pays"] = pays.strip() or None
     if erreurs:
         raise ReponsesInvalides(erreurs)
     non_interactif = args.non_interactive or environ.get(NON_INTERACTIF) == "1"
@@ -243,6 +303,22 @@ def preparer(argv, environ):
         erreurs += [f"   {message_manquante(cle)}" for cle in absentes]
         return reponses, True, erreurs
     return reponses, True, []
+
+
+def environnement_arch(options, pays=None):
+    """Les variables d'environnement qui portent les options Arch
+    `options` et le pays `pays` jusqu'à
+    script/install/install_arch_linux.sh, à passer en environnement
+    (exec_command_live(new_env=...)) et non en texte : un pays à espace
+    (« United States ») cité dans la commande fermerait les guillemets du
+    « bash -c '...' » qui l'enveloppe dans un nouveau terminal. Les deux
+    variables sont toujours écrites, vides s'il n'y a rien : une valeur
+    héritée du shell ne passe pas derrière une réponse donnée. Le pays
+    n'est écrit qu'avec « mirrors »."""
+    return {
+        "EL_ARCH_OPTIONS": ",".join(options),
+        "EL_ARCH_MIRROR_COUNTRY": (pays if "mirrors" in options and pays else ""),
+    }
 
 
 def exporter(reponses, non_interactif, environ):

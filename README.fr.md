@@ -161,6 +161,8 @@ make install_non_interactive EL_INSTALL_TARGET=18.0 FREEZE=0 EL_WITH_EXTRA=0 EL_
 | paquets du système d'abord | `--system yes\|no` | `EL_INSTALL_SYSTEM=0\|1` |
 | poser mise plutôt que compiler Python (quand mise est absent) | `--mise yes\|no` | `EL_INSTALL_MISE=0\|1` |
 | identité git, facultative | `--git-name`, `--git-email` | `EL_GIT_NAME`, `EL_GIT_EMAIL` |
+| options Arch Linux, facultatives | `--arch-options aur,zram,comfort,desktop,mirrors\|none` | `EL_ARCH_OPTIONS` |
+| pays des miroirs, avec `mirrors` seulement | `--arch-mirror-country` | `EL_ARCH_MIRROR_COUNTRY` |
 
 Une option l'emporte sur sa variable. Aucune de ces réponses n'a de défaut :
 une réponse manquante arrête l'installation avant qu'elle commence — avant
@@ -190,6 +192,36 @@ pas. Sans interaction, chaque question suivante prend sa réponse par défaut
 `--mise no` ou `EL_INSTALL_MISE=0`, PyCharm n'est pas proposé — et, si
 l'étape système a été choisie, sudo demande son mot de passe à ce moment,
 une seule fois, tant que quelqu'un est là.
+
+Sur Arch Linux, un oui à la question système est suivi des **Options Arch
+Linux**, rien de coché : Entrée n'en pose aucune, `0` revient en arrière et
+n'installe rien. En mode non interactif, elles ne sont jamais exigées et
+aucune n'est posée sans `--arch-options` ; une valeur inconnue est refusée
+partout, et la réponse est ignorée hors d'Arch. Chaque option est
+idempotente et un échec n'arrête jamais l'installation
+(`script/install/lib_arch_options.sh`) :
+
+- `aur` : l'assistant AUR yay, construit depuis `yay-bin` par makepkg en
+  utilisateur, jamais en root ; il pose ensuite `wkhtmltopdf-bin` quand
+  wkhtmltopdf est demandé. Un AUR injoignable la saute
+- `zram` : swap compressé en mémoire par zram-generator (le quart de la RAM,
+  32 Gio au plus, zstd) et ses réglages sysctl ; une configuration
+  zram-generator présente ou un zram actif sont laissés tels quels, un swap
+  disque reste
+- `comfort` : bash-completion, pacman-contrib et `paccache.timer`
+- `desktop` : polices, impression CUPS, GNOME et gdm seulement sans bureau
+  présent — aucun gestionnaire de session activé, aucun `startx`
+  (`xorg-xinit` ou `~/.xinitrc`), aucun bureau ni gestionnaire de fenêtres
+  connu comme i3 ou sway — (gdm s'ouvre au prochain démarrage), `LANG` seulement s'il n'est
+  pas réglé (`EL_ARCH_LOCALE`, `en_US.UTF-8` par défaut) et `KEYMAP`
+  seulement s'il n'est pas réglé et que `EL_ARCH_KEYMAP` le donne
+- `mirrors` : reflector, avant la mise à jour complète du système ; avec un
+  pays, la liste de miroirs d'avant reflector est copiée une fois dans
+  `mirrorlist.erplibre-avant-reflector`, puis générée pour ce pays (x86_64
+  seulement) ; sans pays, elle est gardée
+
+Disques, chiffrement, chargeur d'amorçage, Secure Boot, TPM, noyaux et
+pilotes graphiques ne sont jamais touchés.
 
 
 ### Manuellement

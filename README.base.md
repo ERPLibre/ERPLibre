@@ -314,6 +314,8 @@ make install_non_interactive EL_INSTALL_TARGET=18.0 FREEZE=0 EL_WITH_EXTRA=0 EL_
 | system packages first | `--system yes\|no` | `EL_INSTALL_SYSTEM=0\|1` |
 | install mise rather than compile Python (when mise is absent) | `--mise yes\|no` | `EL_INSTALL_MISE=0\|1` |
 | git identity, optional | `--git-name`, `--git-email` | `EL_GIT_NAME`, `EL_GIT_EMAIL` |
+| Arch Linux options, optional | `--arch-options aur,zram,comfort,desktop,mirrors\|none` | `EL_ARCH_OPTIONS` |
+| mirror country, with `mirrors` only | `--arch-mirror-country` | `EL_ARCH_MIRROR_COUNTRY` |
 
 An option wins over its variable. None of these answers has a default: a
 missing one stops the installation before it starts — before even the tools
@@ -342,6 +344,35 @@ identity is written, mise is installed when absent unless `--mise no` or
 system step was chosen, sudo asks for its password at that moment, once,
 while someone is still there.
 
+On Arch Linux, a yes to the system question is followed by **Arch Linux
+options**, nothing checked: Enter installs none, `0` goes back and installs
+nothing. In non-interactive mode they are never required and none is
+installed without `--arch-options`; an unknown value is refused everywhere,
+and the answer is ignored outside Arch. Each option is idempotent and a
+failed one never stops the installation
+(`script/install/lib_arch_options.sh`):
+
+- `aur`: the AUR helper yay, built from `yay-bin` by makepkg as the user,
+  never as root; it then installs `wkhtmltopdf-bin` when wkhtmltopdf is
+  asked. An unreachable AUR skips it
+- `zram`: compressed swap in memory by zram-generator (a quarter of the RAM,
+  32 GiB at most, zstd) and its sysctl settings; an existing zram-generator
+  configuration or an active zram is left alone, a disk swap stays
+- `comfort`: bash-completion, pacman-contrib and `paccache.timer`
+- `desktop`: fonts, CUPS printing, GNOME and gdm only when no desktop is
+  present — no display manager enabled, no `startx` setup (`xorg-xinit`
+  or `~/.xinitrc`), no known desktop or window manager such as i3 or
+  sway — (gdm starts at the next boot), `LANG` only when unset
+  (`EL_ARCH_LOCALE`, `en_US.UTF-8` by default) and `KEYMAP` only when unset
+  and given by `EL_ARCH_KEYMAP`
+- `mirrors`: reflector, before the full system upgrade; with a country,
+  the mirrorlist before reflector is copied once to
+  `mirrorlist.erplibre-avant-reflector`, then generated for that country
+  (x86_64 only); without one, it is kept
+
+Disks, encryption, boot loader, Secure Boot, TPM, kernels and graphics
+drivers are never touched.
+
 <!-- [fr] -->
 
 | Réponse | Option | Variable |
@@ -352,6 +383,8 @@ while someone is still there.
 | paquets du système d'abord | `--system yes\|no` | `EL_INSTALL_SYSTEM=0\|1` |
 | poser mise plutôt que compiler Python (quand mise est absent) | `--mise yes\|no` | `EL_INSTALL_MISE=0\|1` |
 | identité git, facultative | `--git-name`, `--git-email` | `EL_GIT_NAME`, `EL_GIT_EMAIL` |
+| options Arch Linux, facultatives | `--arch-options aur,zram,comfort,desktop,mirrors\|none` | `EL_ARCH_OPTIONS` |
+| pays des miroirs, avec `mirrors` seulement | `--arch-mirror-country` | `EL_ARCH_MIRROR_COUNTRY` |
 
 Une option l'emporte sur sa variable. Aucune de ces réponses n'a de défaut :
 une réponse manquante arrête l'installation avant qu'elle commence — avant
@@ -381,6 +414,36 @@ pas. Sans interaction, chaque question suivante prend sa réponse par défaut
 `--mise no` ou `EL_INSTALL_MISE=0`, PyCharm n'est pas proposé — et, si
 l'étape système a été choisie, sudo demande son mot de passe à ce moment,
 une seule fois, tant que quelqu'un est là.
+
+Sur Arch Linux, un oui à la question système est suivi des **Options Arch
+Linux**, rien de coché : Entrée n'en pose aucune, `0` revient en arrière et
+n'installe rien. En mode non interactif, elles ne sont jamais exigées et
+aucune n'est posée sans `--arch-options` ; une valeur inconnue est refusée
+partout, et la réponse est ignorée hors d'Arch. Chaque option est
+idempotente et un échec n'arrête jamais l'installation
+(`script/install/lib_arch_options.sh`) :
+
+- `aur` : l'assistant AUR yay, construit depuis `yay-bin` par makepkg en
+  utilisateur, jamais en root ; il pose ensuite `wkhtmltopdf-bin` quand
+  wkhtmltopdf est demandé. Un AUR injoignable la saute
+- `zram` : swap compressé en mémoire par zram-generator (le quart de la RAM,
+  32 Gio au plus, zstd) et ses réglages sysctl ; une configuration
+  zram-generator présente ou un zram actif sont laissés tels quels, un swap
+  disque reste
+- `comfort` : bash-completion, pacman-contrib et `paccache.timer`
+- `desktop` : polices, impression CUPS, GNOME et gdm seulement sans bureau
+  présent — aucun gestionnaire de session activé, aucun `startx`
+  (`xorg-xinit` ou `~/.xinitrc`), aucun bureau ni gestionnaire de fenêtres
+  connu comme i3 ou sway — (gdm s'ouvre au prochain démarrage), `LANG` seulement s'il n'est
+  pas réglé (`EL_ARCH_LOCALE`, `en_US.UTF-8` par défaut) et `KEYMAP`
+  seulement s'il n'est pas réglé et que `EL_ARCH_KEYMAP` le donne
+- `mirrors` : reflector, avant la mise à jour complète du système ; avec un
+  pays, la liste de miroirs d'avant reflector est copiée une fois dans
+  `mirrorlist.erplibre-avant-reflector`, puis générée pour ce pays (x86_64
+  seulement) ; sans pays, elle est gardée
+
+Disques, chiffrement, chargeur d'amorçage, Secure Boot, TPM, noyaux et
+pilotes graphiques ne sont jamais touchés.
 
 <!-- [en] -->
 

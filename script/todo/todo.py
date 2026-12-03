@@ -591,6 +591,76 @@ class TODO(
         )
 
     @staticmethod
+    def _est_arch(chemin="/etc/os-release"):
+        """Vrai sur Arch Linux : ID=arch dans `chemin`, le test même
+        d'install_dev.sh pour lancer install_arch_linux.sh. Une dérivée
+        (ID_LIKE=arch) n'y passe pas et n'a donc pas d'options Arch."""
+        try:
+            with open(chemin, encoding="utf-8") as fichier:
+                lignes = fichier.read().splitlines()
+        except OSError:
+            return False
+        return any(ligne.strip() in ("ID=arch", 'ID="arch"') for ligne in lignes)
+
+    def _choisir_options_arch(self, options=None, pays=None, non_interactif=False):
+        """Les options Arch Linux de l'étape système
+        (script/install/lib_arch_options.sh) ; rend (options, pays), ou
+        None sur « 0: Back ».
+
+        `options` et `pays`, donnés d'avance, ne sont pas demandés. En mode
+        `non_interactif`, rien n'est demandé : sans réponse, aucune option.
+        Rien n'est coché d'avance : Entrée n'en pose aucune. Le pays des
+        miroirs n'est demandé qu'avec « mirrors » ; Entrée garde la
+        mirrorlist."""
+        noms = install_non_interactif.OPTIONS_ARCH
+        if options is None and non_interactif:
+            options = []
+        if options is None:
+            libelles = {
+                "aur": t("AUR helper yay (also installs wkhtmltopdf from the AUR)"),
+                "zram": t("zram: compressed swap in memory"),
+                "comfort": t(
+                    "Comfort: bash completion, pacman-contrib, weekly package cache cleaning"
+                ),
+                "desktop": t(
+                    "Desktop: fonts, CUPS printing, GNOME if no desktop is present, language if unset"
+                ),
+                "mirrors": t("Mirrors: fastest mirrors of a country, by reflector"),
+            }
+            lignes = [f"{i}: {libelles[n]}" for i, n in enumerate(noms, 1)]
+            lignes.append(bleu_poudre(f"0: {t('Back')}"))
+            while options is None:
+                saisie = input(
+                    f"💬 {t('Arch Linux options, none is installed unless chosen:')}\n\t"
+                    + "\n\t".join(lignes)
+                    + f"\n{t('Numbers separated by spaces, Enter for none: ')}"
+                )
+                numeros = saisie.replace(",", " ").split()
+                if numeros == ["0"]:
+                    return None
+                fautifs = [
+                    n for n in numeros if not (n.isdigit() and 1 <= int(n) <= len(noms))
+                ]
+                if fautifs:
+                    print(
+                        f"{t('Error, cannot understand value')} '{' '.join(fautifs)}'"
+                    )
+                    continue
+                choisis = {noms[int(n) - 1] for n in numeros}
+                options = [n for n in noms if n in choisis]
+        if "mirrors" not in options:
+            return options, None
+        while pays is None and not non_interactif:
+            saisie = input(
+                f"💬 {t('Country of the mirrors (e.g. France or FR, Enter: keep the current mirror list): ')}"
+            ).strip()
+            if not saisie or install_non_interactif.pays_valide(saisie):
+                pays = saisie
+            else:
+                print(f"{t('Invalid mirror country:')} '{saisie}'")
+        return options, pays or None
+
+    @staticmethod
     def _systeme_manquant():
         """Rend ce que l'étape système poserait et qui manque, dans une
         liste vide quand tout est là. Sondé sans rien installer, pour tous
@@ -687,13 +757,17 @@ class TODO(
         print(f"❌ {t('sudo refused: nothing was installed.')}")
         return False
 
-    def _install_system_step(self, systeme=None, non_interactif=False, prefixe=""):
+    def _install_system_step(
+        self, systeme=None, non_interactif=False, prefixe="", env=None
+    ):
         """Installe la pile de l'OS pour Odoo si l'utilisateur le demande,
         et propose d'ouvrir PyCharm.
 
         `systeme` (True/False) répond d'avance à la question, posée par
         _demander_systeme sinon. `prefixe`, des affectations de variables
-        terminées par une espace, précède la commande. En mode non
+        terminées par une espace, précède la commande ; `env`, un
+        dictionnaire, s'ajoute à son environnement sans passer par le texte
+        de la commande, qu'un nouveau terminal cite. En mode non
         interactif, l'installation système tourne dans ce terminal et
         l'appelant attend sa fin, au lieu d'une fenêtre à part ; PyCharm
         n'est pas proposé. Rend le code de l'installation système, 0 quand
@@ -704,13 +778,16 @@ class TODO(
             cmd = prefixe + "./script/version/update_env_version.py --install"
             if non_interactif:
                 code = self.execute.exec_command_live(
-                    cmd, source_erplibre=False, single_source_erplibre=True
+                    cmd,
+                    source_erplibre=False,
+                    single_source_erplibre=True,
+                    new_env=env,
                 )
                 if code:
                     print(f"❌ {t('The system installation failed with code')} {code}.")
                     return code
             else:
-                self.execute.exec_command_live(cmd, source_erplibre=True)
+                self.execute.exec_command_live(cmd, source_erplibre=True, new_env=env)
                 print(
                     t("Wait for the system installation to finish before continuing.")
                 )
@@ -836,11 +913,12 @@ class TODO(
         `reponses`, ne voit jamais cette question.
 
         L'ordre : la cible, l'environnement et le type pour une version
-        d'Odoo, l'étape système, puis, hors du mode `non_interactif`, la
-        suite : sans interaction par défaut, ses valeurs par défaut
-        prises, ou interactive (_choisir_suite). La cible « m » n'offre pas ce
-        choix : sa dernière étape fait choisir un appareil Android au
-        clavier."""
+        d'Odoo, l'étape système, les options Arch Linux sur Arch quand
+        l'étape système est choisie (_choisir_options_arch), puis, hors du
+        mode `non_interactif`, la suite : sans interaction par défaut, ses
+        valeurs par défaut prises, ou interactive (_choisir_suite). La
+        cible « m » n'offre pas ce choix : sa dernière étape fait choisir un
+        appareil Android au clavier."""
         depuis_cli = reponses is not None
         reponses = reponses or {}
         key_i = 0
@@ -980,6 +1058,18 @@ class TODO(
         systeme = reponses.get("systeme")
         if systeme is None:
             systeme = self._demander_systeme()
+        # Les options Arch, avant la suite et sudo : un retour n'a rien
+        # lancé.
+        env_systeme = None
+        if systeme and self._est_arch():
+            choix_arch = self._choisir_options_arch(
+                reponses.get("arch_options"),
+                reponses.get("arch_pays"),
+                non_interactif,
+            )
+            if choix_arch is None:
+                return None
+            env_systeme = install_non_interactif.environnement_arch(*choix_arch)
         # La suite sans interaction, choisie au menu, passe aux commandes
         # par leur préfixe et non par os.environ : TODO, relancé après un
         # échec, refuserait son menu sous EL_NON_INTERACTIVE=1.
@@ -1014,7 +1104,10 @@ class TODO(
                 non_interactif=sans_interaction,
             )
         code = self._install_system_step(
-            systeme=systeme, non_interactif=sans_interaction, prefixe=prefixe
+            systeme=systeme,
+            non_interactif=sans_interaction,
+            prefixe=prefixe,
+            env=env_systeme,
         )
         if code:
             return code

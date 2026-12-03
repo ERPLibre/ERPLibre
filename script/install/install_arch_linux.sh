@@ -2,33 +2,50 @@
 # © 2021-2026 TechnoLibre (http://www.technolibre.ca)
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
 #
-# Dépendances système ERPLibre pour Arch Linux (pacman). Réécrit pour les
-# images cloud Arch : l'ancien script utilisait « yay » (helper AUR ABSENT
-# d'une image cloud et qui refuse de tourner en root) et n'installait jamais
-# « base-devel » -> pas de compilateur C -> échec de la compilation de Python
-# par pyenv. On passe tout par pacman (dépôts officiels) ; l'AUR (wkhtmltopdf)
-# est best-effort et ne bloque pas.
+# Dépendances système ERPLibre pour Arch Linux (pacman). Tout passe par les
+# dépôts officiels : un helper AUR est absent d'une image cloud et refuse de
+# tourner en root, et « base-devel » fournit le compilateur C sans lequel
+# pyenv ne compile pas Python. L'AUR (yay, wkhtmltopdf) n'est touché qu'avec
+# l'option aur de lib_arch_options.sh, et ne bloque jamais.
 
 . ./env_var.sh
 
 EL_USER=${USER}
 
+# Options facultatives : EL_ARCH_OPTIONS, EL_ARCH_MIRROR_COUNTRY.
+. ./script/install/lib_arch_options.sh
+el_arch_options_verifier
+
 # pacman résilient : --needed saute ce qui est déjà là, --noconfirm en non
 # interactif.
 PAC="sudo pacman -S --needed --noconfirm"
-# Miroirs canadiens EN TÊTE de la mirrorlist. Mesuré depuis Montreal sur
-# extra.db : quantum5 2,0 s, xenyth 7,1 s, contre 8,0 s pour
-# geo.mirror.pkgbuild.com — le miroir « geographique » officiel n'est donc pas
-# le meilleur ici. Les deux ne servent que x86_64 (Arch Linux ARM a ses propres
-# miroirs), d'où la garde. On les AJOUTE en tete sans effacer l'existant : les
-# miroirs deja configures restent en repli.
+# Deux miroirs ajoutés EN TÊTE de la mirrorlist : le miroir « géographique »
+# officiel (geo.mirror.pkgbuild.com) n'est pas toujours le plus rapide pour
+# la région que sert ce dépôt. Ils ne servent que x86_64 (Arch Linux ARM a
+# ses propres miroirs), d'où la garde. Ils s'AJOUTENT sans effacer
+# l'existant : les miroirs déjà configurés restent en repli. L'option
+# mirrors avec un pays (lib_arch_options.sh) remplace ce bloc par la liste
+# que reflector génère.
 if [ "$(uname -m)" = "x86_64" ] \
+  && ! { el_arch_option mirrors && [ -n "${EL_ARCH_MIRROR_COUNTRY}" ]; } \
   && ! grep -q "mirror.quantum5.ca" /etc/pacman.d/mirrorlist 2> /dev/null; then
-  echo -e "\n---- Miroirs pacman canadiens ----"
+  echo -e "\n---- Miroirs pacman ajoutés en tête ----"
   printf 'Server = https://mirror.quantum5.ca/archlinux/$repo/os/$arch\nServer = https://mirror.xenyth.net/archlinux/$repo/os/$arch\n' \
     | sudo tee /etc/pacman.d/mirrorlist.el > /dev/null
   sudo sh -c 'cat /etc/pacman.d/mirrorlist >> /etc/pacman.d/mirrorlist.el \
     && mv /etc/pacman.d/mirrorlist.el /etc/pacman.d/mirrorlist'
+fi
+
+# Avant la mise à jour complète : elle et tout le reste de l'installation
+# téléchargent déjà depuis les miroirs choisis. reflector s'installe depuis
+# la base de paquets déjà synchronisée ; la mise à jour qui suit force alors
+# le rechargement des bases (-Syyu) depuis la nouvelle mirrorlist, sans
+# « -Sy » à part qui laisserait une mise à jour partielle.
+EL_ARCH_SYNC="-Syu"
+if el_arch_option mirrors; then
+  echo -e "\n---- Option Arch : miroirs ----"
+  el_arch_mirrors "${EL_ARCH_MIRROR_COUNTRY}"
+  EL_ARCH_SYNC="-Syyu"
 fi
 
 # Mise à jour COMPLÈTE obligatoire : Arch est en rolling release et NE SUPPORTE
@@ -36,7 +53,7 @@ fi
 # ancienne, un « pacman -S <paquet récent> » lie le binaire à une glibc plus
 # récente que celle installée -> « /usr/bin/postgres: GLIBC_2.44 not found ».
 # « -Syu » met à jour glibc (et tout le système) pour rester cohérent.
-sudo pacman -Syu --noconfirm || true
+sudo pacman "${EL_ARCH_SYNC}" --noconfirm || true
 
 #--------------------------------------------------
 # Outils de compilation — CRITIQUE (build Python via pyenv, extensions Python)
@@ -133,15 +150,38 @@ if [ "${EL_INSTALL_NGINX}" = "True" ]; then
 fi
 
 #--------------------------------------------------
+# Options Arch facultatives (lib_arch_options.sh) : aucune n'arrête
+# l'installation.
+#--------------------------------------------------
+if el_arch_option aur; then
+  echo -e "\n---- Option Arch : assistant AUR yay ----"
+  el_arch_aur_helper
+fi
+if el_arch_option zram; then
+  echo -e "\n---- Option Arch : zram ----"
+  el_arch_zram
+fi
+if el_arch_option comfort; then
+  echo -e "\n---- Option Arch : confort ----"
+  el_arch_comfort
+fi
+if el_arch_option desktop; then
+  echo -e "\n---- Option Arch : bureau, impression, langue ----"
+  el_arch_desktop
+fi
+
+#--------------------------------------------------
 # wkhtmltopdf (optionnel) — uniquement dans l'AUR sur Arch (pas de paquet
-# officiel). Sur une image cloud sans helper AUR, on saute proprement.
+# officiel) : posé par yay avec l'option aur, sauté sans elle.
 #--------------------------------------------------
 if [ "${EL_INSTALL_WKHTMLTOPDF}" = "True" ]; then
-  if ! command -v wkhtmltopdf >/dev/null 2>&1; then
-    echo "wkhtmltopdf : disponible seulement via l'AUR sur Arch, ignoré"
-    echo "  (installez-le manuellement avec un helper AUR si nécessaire)."
-  else
+  if command -v wkhtmltopdf >/dev/null 2>&1; then
     echo -e "\n---- Already installed wkhtml ----"
+  elif el_arch_option aur; then
+    el_arch_aur_install wkhtmltopdf-bin
+  else
+    echo "wkhtmltopdf : disponible seulement via l'AUR sur Arch, ignoré"
+    echo "  (l'option Arch aur le pose par yay)."
   fi
 fi
 
