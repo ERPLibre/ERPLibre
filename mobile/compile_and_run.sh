@@ -63,6 +63,22 @@
 #
 #   BUNDLE_PARALLEL=4 ./mobile/compile_and_run.sh
 #
+# ── 6. Choose the device ─────────────────────────────────────────────────
+# CAP_TARGET holds an adb serial (`adb devices`). With it, gradle builds
+# the APK and `adb -s` installs and launches it, as under --lan-cleartext:
+# `npx cap run android` is left out, because its deployer, native-run,
+# lists the devices itself and runs `adb shell getprop` on every line of
+# `adb devices -l` at once, so one entry that does not answer (offline,
+# unauthorized, a stale Wi-Fi entry) drops every phone from its list, and
+# --target then stops on "Invalid target ID". Without a serial, adb refuses
+# as soon as it sees two devices, the same phone over USB and Wi-Fi
+# included. adb comes from the PATH, then from platform-tools under
+# $ANDROID_SDK_ROOT, $ANDROID_HOME and ~/Android/Sdk, the order the TODO
+# follows. TODO › Run › Mobile asks for the device and sets it; without
+# CAP_TARGET, `npx cap run android` shows its own target menu.
+#
+#   CAP_TARGET=<serial> ./mobile/compile_and_run.sh
+#
 # ── Combos pratiques ─────────────────────────────────────────────────────
 # Emulator dev (every ABI for x86_64 host):
 #
@@ -136,21 +152,47 @@ fi
 
 npx cap sync || exit 1
 
-if [[ -n "${LAN_CLEARTEXT}" ]]; then
-  # `cap run` ne sait pas passer une propriete a gradle : on construit et on
-  # pose nous-memes, puis on ouvre l'application comme il l'aurait fait.
-  echo
-  echo "  ⚠️  APK de DEMONSTRATION : le HTTP en clair est tolere par le"
-  echo "      systeme. Numeros et corps des messages circulent alors en"
-  echo "      clair sur le reseau. A ne pas laisser sur un appareil qui"
-  echo "      sert autre chose qu'une demonstration."
-  echo
-  (cd android && ./gradlew :app:assembleDebug -PlanCleartext) || exit 1
-  adb install -r android/app/build/outputs/apk/debug/app-debug.apk || exit 1
-  adb shell monkey -p ca.erplibre.home \
-    -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
+# Sans --lan-cleartext ni CAP_TARGET, `cap run` construit, installe et
+# lance, après avoir montré son menu des cibles. Sinon gradle construit et
+# adb pose puis ouvre l'application comme `cap run` l'aurait fait : `cap
+# run` ne sait pas passer une propriété à gradle, et son déployeur ne voit
+# pas toujours l'appareil que CAP_TARGET désigne (section 6 de l'en-tête).
+if [[ -z "${LAN_CLEARTEXT}" && -z "${CAP_TARGET:-}" ]]; then
+  npx cap run android || exit 1
 else
-  npx cap run android
+  GRADLE_ARGS=(:app:assembleDebug)
+  if [[ -n "${LAN_CLEARTEXT}" ]]; then
+    echo
+    echo "  ⚠️  APK de DEMONSTRATION : le HTTP en clair est tolere par le"
+    echo "      systeme. Numeros et corps des messages circulent alors en"
+    echo "      clair sur le reseau. A ne pas laisser sur un appareil qui"
+    echo "      sert autre chose qu'une demonstration."
+    echo
+    GRADLE_ARGS+=(-PlanCleartext)
+  fi
+  (cd android && ./gradlew "${GRADLE_ARGS[@]}") || exit 1
+  ADB="$(command -v adb)"
+  if [[ -z "${ADB}" ]]; then
+    for SDK in "${ANDROID_SDK_ROOT:-}" "${ANDROID_HOME:-}" "${HOME}/Android/Sdk"; do
+      if [[ -n "${SDK}" && -x "${SDK}/platform-tools/adb" ]]; then
+        ADB="${SDK}/platform-tools/adb"
+        break
+      fi
+    done
+  fi
+  if [[ -z "${ADB}" ]]; then
+    echo "adb introuvable : ni dans le PATH, ni sous platform-tools du SDK Android."
+    exit 1
+  fi
+  "${ADB}" ${CAP_TARGET:+-s "$CAP_TARGET"} install -r \
+    android/app/build/outputs/apk/debug/app-debug.apk || exit 1
+  # Le paquet installé est l'applicationId de build.gradle, que
+  # rename_android.sh réécrit ; ca.erplibre.home quand il n'en déclare pas.
+  APP_ID="$(sed -nE "s/^[[:space:]]*applicationId[[:space:]]*=?[[:space:]]*[\"']([A-Za-z][A-Za-z0-9_.]*)[\"'].*/\\1/p" \
+    android/app/build.gradle 2>/dev/null | head -n 1)"
+  APP_ID="${APP_ID:-ca.erplibre.home}"
+  "${ADB}" ${CAP_TARGET:+-s "$CAP_TARGET"} shell monkey -p "${APP_ID}" \
+    -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
 fi
 
 cd - || exit 1

@@ -28419,6 +28419,34 @@ TRANSLATIONS = {
         "fr": "Manifeste réduit : {path}",
         "en": "Reduced manifest: {path}",
     },
+    "adb is not installed: Capacitor will choose the target itself.": {
+        "fr": "adb n'est pas installé : Capacitor choisira lui-même la cible.",
+        "en": "adb is not installed: Capacitor will choose the target itself.",
+    },
+    "Target:": {
+        "fr": "Cible :",
+        "en": "Target:",
+    },
+    "Several devices are ready, install on:": {
+        "fr": "Plusieurs appareils sont prêts, installer sur :",
+        "en": "Several devices are ready, install on:",
+    },
+    "Device number, Enter for {number}, 0 to cancel: ": {
+        "fr": "Numéro de l'appareil, Entrée pour {number}, 0 pour annuler : ",
+        "en": "Device number, Enter for {number}, 0 to cancel: ",
+    },
+    "No device ready to install the APK.": {
+        "fr": "Aucun appareil prêt pour installer l'APK.",
+        "en": "No device ready to install the APK.",
+    },
+    "Continue without a target? Capacitor will list its emulators (y/N): ": {
+        "fr": "Continuer sans cible ? Capacitor listera ses émulateurs (o/N) : ",
+        "en": "Continue without a target? Capacitor will list its emulators (y/N): ",
+    },
+    "Build cancelled.": {
+        "fr": "Compilation annulée.",
+        "en": "Build cancelled.",
+    },
 }
 
 

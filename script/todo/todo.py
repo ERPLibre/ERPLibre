@@ -8164,12 +8164,18 @@ class TODO(
             commande = "./mobile/compile_and_run.sh"
             if do_lan_cleartext:
                 commande += " --lan-cleartext"
+        # L'appareil se choisit après les questions, juste avant la
+        # compilation : adb voit alors un téléphone branché entre-temps.
+        cible, poursuivre = self._ask_mobile_build_target()
+        if not poursuivre:
+            return
         env_prefix = mobile_build.env_prefix(
             sources,
             manifest_path=manifeste_reduit,
             skip_whisper=do_skip_whisper,
             all_abis=do_all_abis,
             include_erplibre=avec_erplibre,
+            target=cible,
         )
         status = self.execute.exec_command_live(
             f"{env_prefix}{commande}", source_erplibre=False

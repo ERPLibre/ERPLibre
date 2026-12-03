@@ -8,7 +8,8 @@ configuré par le câble ou appairé sans câble (Android 11+), ce qui libère
 l'unique port USB du téléphone pour un Stream Deck en OTG ; les journaux du
 téléphone, lus par USB ou par Wi-Fi, filtrés sur le Stream Deck ou sur
 l'application ERPLibre Home, et copiés au fil de l'eau dans
-`private/mobile/` sur demande.
+`private/mobile/` sur demande. Hors du menu, TODO › Run › Mobile y choisit
+l'appareil où la compilation installe l'APK.
 
 Chaque commande adb vient de mobile_adb, qui ne contient aucune phrase :
 ce fichier pose les questions, traduit et affiche. Sans adb, chaque entrée
@@ -119,20 +120,100 @@ class MobileMenuMixin:
             if conseil:
                 print(f"  ⚠ {a.serial} ({a.state}) : {t(conseil)}")
 
-    def _mobile_choose(self, appareils):
+    def _mobile_choose(self, appareils, defaut=None):
         """L'appareil choisi parmi `appareils` : le seul d'office, sinon par
-        son numéro. None sur Entrée, 0 ou une réponse hors liste."""
+        son numéro. None sur Entrée, 0 ou une réponse hors liste.
+
+        Avec `defaut`, un des `appareils`, l'invite donne son numéro et
+        Entrée le rend ; 0 seul annule, et une réponse hors liste fait
+        reposer la question."""
         if len(appareils) == 1:
             print(f"  {t('Device:')} {self._mobile_label(appareils[0])}")
             return appareils[0]
         for i, a in enumerate(appareils, 1):
             print(f"  [{i}] {self._mobile_label(a)}")
-        reponse = input(t("Device number, Enter to cancel: ")).strip()
+        if defaut is None:
+            reponse = input(t("Device number, Enter to cancel: ")).strip()
+            return self._mobile_number(appareils, reponse)
+        numero = str(appareils.index(defaut) + 1)
+        invite = t("Device number, Enter for {number}, 0 to cancel: ")
+        while True:
+            reponse = input(invite.format(number=numero)).strip() or numero
+            if reponse == "0":
+                return None
+            appareil = self._mobile_number(appareils, reponse)
+            if appareil is not None:
+                return appareil
+            print(t("Unknown choice: {choice}").format(choice=reponse))
+
+    @staticmethod
+    def _mobile_number(appareils, reponse):
+        """L'appareil dont `reponse` donne le numéro, compté depuis 1 ;
+        None pour une réponse qui n'en désigne aucun."""
         if reponse.isascii() and reponse.isdigit():
             numero = int(reponse)
             if 1 <= numero <= len(appareils):
                 return appareils[numero - 1]
         return None
+
+    def _ask_mobile_build_target(self):
+        """L'appareil où la compilation installe l'APK : rend (série ou
+        None, poursuivre).
+
+        La série devient CAP_TARGET : compile_and_run.sh installe alors par
+        `adb -s`, et compile_and_run_livereload.sh la passe à `npx cap run
+        android --target`. Sans elle, Capacitor ouvre son propre menu, qui
+        liste aussi les émulateurs.
+
+        Un seul appareil prêt est pris d'office. Plusieurs — le même
+        téléphone par USB et par Wi-Fi en fait deux — se choisissent par
+        numéro : Entrée prend le premier en USB, 0 annule. Chaque entrée
+        pas prête est nommée avec son geste à côté de la cible : le
+        déployeur de `cap run`, que le livereload emploie, perd tous les
+        téléphones dès qu'une entrée de `adb devices` ne répond pas. Sans
+        adb, la compilation part sans série et Capacitor choisit. Sans appareil
+        prêt, chaque appareil vu est affiché avec le geste qui le rend prêt,
+        et la compilation ne part sans série que sur un oui."""
+        adb = mobile_adb.adb_path()
+        if not adb:
+            print(
+                f"  {t('adb is not installed: Capacitor will choose the target itself.')}"
+            )
+            return None, True
+        appareils = mobile_adb.devices(adb)
+        prets = [a for a in appareils if a.pret]
+        if prets:
+            self._mobile_advice([a for a in appareils if not a.pret])
+        if len(prets) == 1:
+            print(f"📱 {t('Target:')} {self._mobile_label(prets[0])}")
+            return prets[0].serial, True
+        if prets:
+            print(f"📱 {t('Several devices are ready, install on:')}")
+            usb = [a for a in prets if a.transport == "usb"]
+            appareil = self._mobile_choose(prets, defaut=(usb or prets)[0])
+            if appareil is None:
+                print(t("Build cancelled."))
+                return None, False
+            return appareil.serial, True
+        if appareils:
+            print(f"  {t('No device ready to install the APK.')}")
+            for a in appareils:
+                print(f"  {self._mobile_label(a)} ({a.state})")
+            self._mobile_advice(appareils)
+        else:
+            print(
+                f"  {t('No device found. Check the cable carries data (some only charge), that USB debugging is enabled in the Developer options, and that the phone is unlocked.')}"
+            )
+        if self._is_yes(
+            input(
+                t(
+                    "Continue without a target? Capacitor will list its emulators (y/N): "
+                )
+            )
+        ):
+            return None, True
+        print(t("Build cancelled."))
+        return None, False
 
     def _mobile_devices(self):
         adb = self._mobile_adb()

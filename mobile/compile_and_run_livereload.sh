@@ -33,6 +33,18 @@
 #       ./mobile/compile_and_run_livereload.sh
 #       Stack overrides as expected.
 #
+#   CAP_TARGET=<serial>        ./mobile/compile_and_run_livereload.sh
+#       Install on this adb serial (`adb devices`) through --target,
+#       instead of the Capacitor target menu, which also lists the
+#       emulators (AVDs). TODO › Run › Mobile asks for the device and sets
+#       it. Live reload needs `cap run`, hence its deployer, native-run,
+#       which lists the devices itself: it runs `adb shell getprop` on every
+#       line of `adb devices -l` at once, so one entry that does not answer
+#       (offline, unauthorized, a stale Wi-Fi entry) drops every phone, and
+#       --target then stops on "Invalid target ID". The script first asks
+#       Capacitor for its targets and, when the serial is not among them,
+#       says so and stops before the dev server starts.
+#
 # Trade-offs vs compile_and_run.sh:
 #   ✓ ~500 ms iteration on TS / SCSS / template changes
 #   ✗ Native code changes (Java, Gradle, AndroidManifest, migrations)
@@ -61,9 +73,24 @@ if [[ "$HOST" == "auto" ]]; then
   fi
 fi
 
+if [[ -n "${CAP_TARGET:-}" ]]; then
+  # `--list --json` prints the targets as Capacitor's deployer sees them,
+  # one {"name", "api", "id"} object each, without spaces.
+  TARGETS="$(npx cap run android --list --json 2>/dev/null)"
+  if ! grep -qF "\"id\":\"${CAP_TARGET}\"" <<<"$TARGETS"; then
+    echo "[livereload] Capacitor's deployer (native-run) does not list ${CAP_TARGET}."
+    echo "             It reads every line of 'adb devices -l', and one entry that"
+    echo "             does not answer (offline, unauthorized, a stale Wi-Fi entry)"
+    echo "             hides every phone: disconnect or unplug that entry, or build"
+    echo "             with ./mobile/compile_and_run.sh, which installs through adb -s."
+    echo "             Targets it lists: ${TARGETS:-none}"
+    exit 1
+  fi
+fi
+
 if [[ "$HOST" == "localhost" || "$HOST" == "127.0.0.1" ]]; then
   echo "[livereload] USB tethering mode: phone reaches dev server via 'adb reverse'."
-  exec npx cap run android \
+  exec npx cap run android ${CAP_TARGET:+--target "$CAP_TARGET"} \
     --live-reload \
     --host="$HOST" \
     --port="$PORT" \
@@ -71,7 +98,7 @@ if [[ "$HOST" == "localhost" || "$HOST" == "127.0.0.1" ]]; then
 else
   echo "[livereload] WiFi mode: phone reaches dev server at http://${HOST}:${PORT}"
   echo "             Make sure phone and this machine share the same network."
-  exec npx cap run android \
+  exec npx cap run android ${CAP_TARGET:+--target "$CAP_TARGET"} \
     --live-reload \
     --host="$HOST" \
     --port="$PORT"

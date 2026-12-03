@@ -161,9 +161,17 @@ def env_prefix(
     skip_whisper=False,
     all_abis=False,
     include_erplibre=True,
+    target=None,
 ):
     """Le préfixe placé devant `compile_and_run.sh`, terminé par une espace ;
     "" s'il n'y a rien à poser.
+
+    `target`, le numéro de série adb de l'appareil choisi, pose CAP_TARGET :
+    compile_and_run.sh construit alors par gradle et installe par `adb -s`,
+    compile_and_run_livereload.sh le passe à `npx cap run android --target`.
+    Il vaut dans les deux modes. None laisse Capacitor choisir sa cible, et
+    `env -u` retire alors un CAP_TARGET hérité du shell de TODO : il
+    désignerait un appareil que TODO n'a pas choisi.
 
     `sources` vaut une des CHOICES, ou None quand la question ne s'applique
     pas (le mode livereload sert `src/` depuis le serveur Vite et ne lit pas
@@ -196,15 +204,20 @@ def env_prefix(
     if sources is not None and not include_erplibre:
         poses["BUNDLE_SKIP_ERPLIBRE"] = "1"
     morceaux = []
+    retires = []
     if sources is not None:
         retires = [v for v in SOURCE_VARIABLES if v not in poses]
-        if retires:
-            morceaux.append("env " + " ".join(f"-u {v}" for v in retires))
+    if not target:
+        retires.append("CAP_TARGET")
+    if retires:
+        morceaux.append("env " + " ".join(f"-u {v}" for v in retires))
     morceaux += [f"{v}={poses[v]}" for v in SOURCE_VARIABLES if v in poses]
     if skip_whisper:
         morceaux.append("BUNDLE_SKIP_WHISPER=1")
     if all_abis:
         morceaux.append("ALL_ABIS=1")
+    if target:
+        morceaux.append(f"CAP_TARGET={shlex.quote(target)}")
     return "".join(m + " " for m in morceaux)
 
 

@@ -4,10 +4,11 @@
 """TODO › Exécution › Run › Mobile : les sources du code que l'APK embarque.
 
 Aucun npm, npx, gradle ni adb ne part : la commande finale de la compilation
-passe par un exécuteur remplacé, et `compile_and_run.sh` tourne dans un
-workspace temporaire où npm, npx et le vérificateur sont des bouchons qui
-notent leurs arguments. Les noms de dépôts, de remotes et d'URL sont
-inventés.
+passe par un exécuteur remplacé, les appareils adb sont doublés, et les
+scripts de compilation tournent dans un workspace temporaire où npm, npx,
+adb, gradlew et le vérificateur sont des bouchons qui notent leurs
+arguments. Les noms de dépôts, de remotes, d'URL et les numéros de série
+sont inventés.
 
 Ce que ces tests gardent :
 
@@ -23,7 +24,14 @@ Ce que ces tests gardent :
   « 0 » ou sur Entrée sans jeu de test, et l'ancienne question de la
   personnalisation a disparu ;
 - `compile_and_run.sh` saute le vérificateur sous BUNDLE_SKIP_REPOS=1 et
-  l'abaisse à un fichier sous ERPLIBRE_MANIFEST_PATH.
+  l'abaisse à un fichier sous ERPLIBRE_MANIFEST_PATH ;
+- l'appareil prêt, seul ou choisi, devient CAP_TARGET ; 0, ou un non quand
+  aucun appareil n'est prêt, annule la compilation, et sans adb elle part
+  sans cible ; une entrée pas prête à côté de la cible est nommée ;
+- avec CAP_TARGET, `compile_and_run.sh` construit par gradle et installe
+  par `adb -s`, sans `cap run`, adb pris du PATH ou du SDK ; le livereload
+  passe la série à `cap run android --target` après l'avoir trouvée dans la
+  liste des cibles de Capacitor, et s'arrête en le disant sinon.
 """
 
 import contextlib
@@ -43,6 +51,7 @@ RACINE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RACINE))
 sys.argv = ["todo.py"]
 
+from script.todo import mobile_adb  # noqa: E402
 from script.todo import mobile_build  # noqa: E402
 from script.todo import todo_i18n  # noqa: E402
 from script.todo import todo as todo_module  # noqa: E402
@@ -66,6 +75,14 @@ MANIFESTE = """<?xml version="1.0" encoding="UTF-8"?>
 
 OUTIL = "script/outil_factice"
 ADDONS = "odoo17.0/addons/Factice_addons"
+
+ADB = "/opt/invented/platform-tools/adb"
+SERIE_USB = "MOBTEST0001"
+SERIE_WIFI = "192.0.2.10:5555"
+TELEPHONE_USB = mobile_adb.Appareil(SERIE_USB, "device", "usb", "TESTPHONE_A")
+TELEPHONE_WIFI = mobile_adb.Appareil(
+    SERIE_WIFI, "device", "wifi", "TESTPHONE_A"
+)
 
 
 class LeManifesteReduit(unittest.TestCase):
@@ -181,22 +198,24 @@ class LePrefixeDEnvironnement(unittest.TestCase):
         attendus = {
             mobile_build.NONE: (
                 "env -u ORG_GRADLE_PROJECT_slimApk -u ERPLIBRE_MANIFEST_PATH"
-                " -u BUNDLE_SKIP_ERPLIBRE BUNDLE_SKIP_REPOS=1 "
+                " -u BUNDLE_SKIP_ERPLIBRE -u CAP_TARGET BUNDLE_SKIP_REPOS=1 "
             ),
             mobile_build.APP: (
                 "env -u ERPLIBRE_MANIFEST_PATH -u BUNDLE_SKIP_ERPLIBRE"
+                " -u CAP_TARGET"
                 " BUNDLE_SKIP_REPOS=1 ORG_GRADLE_PROJECT_slimApk=false "
             ),
             mobile_build.ALL: (
                 "env -u BUNDLE_SKIP_REPOS -u ERPLIBRE_MANIFEST_PATH"
-                " -u BUNDLE_SKIP_ERPLIBRE ORG_GRADLE_PROJECT_slimApk=false "
+                " -u BUNDLE_SKIP_ERPLIBRE -u CAP_TARGET"
+                " ORG_GRADLE_PROJECT_slimApk=false "
             ),
         }
         for choix, attendu in attendus.items():
             with self.subTest(choix=choix):
                 self.assertEqual(attendu, mobile_build.env_prefix(choix))
         self.assertEqual(
-            "env -u BUNDLE_SKIP_REPOS -u BUNDLE_SKIP_ERPLIBRE"
+            "env -u BUNDLE_SKIP_REPOS -u BUNDLE_SKIP_ERPLIBRE -u CAP_TARGET"
             " ORG_GRADLE_PROJECT_slimApk=false"
             " ERPLIBRE_MANIFEST_PATH='/espace factice/m.xml' ",
             mobile_build.env_prefix(
@@ -215,7 +234,8 @@ class LePrefixeDEnvironnement(unittest.TestCase):
                 self.assertIn(" BUNDLE_SKIP_ERPLIBRE=1 ", " " + prefixe)
                 self.assertNotIn("-u BUNDLE_SKIP_ERPLIBRE", prefixe)
         self.assertEqual(
-            "", mobile_build.env_prefix(None, include_erplibre=False)
+            "env -u CAP_TARGET ",
+            mobile_build.env_prefix(None, include_erplibre=False),
         )
 
     def test_an_inherited_variable_never_contradicts_the_choice(self):
@@ -271,15 +291,59 @@ class LePrefixeDEnvironnement(unittest.TestCase):
                     mobile_build.env_prefix(mobile_build.SELECTED, chemin)
 
     def test_livereload_gets_no_bundle_variable(self):
-        self.assertEqual("", mobile_build.env_prefix(None))
+        self.assertEqual("env -u CAP_TARGET ", mobile_build.env_prefix(None))
         self.assertEqual(
-            "BUNDLE_SKIP_WHISPER=1 ALL_ABIS=1 ",
+            "env -u CAP_TARGET BUNDLE_SKIP_WHISPER=1 ALL_ABIS=1 ",
             mobile_build.env_prefix(None, skip_whisper=True, all_abis=True),
         )
 
     def test_an_unknown_choice_raises(self):
         with self.assertRaises(ValueError):
             mobile_build.env_prefix("9")
+
+    def test_the_target_closes_the_prefix_in_both_modes(self):
+        self.assertEqual(
+            "env -u ORG_GRADLE_PROJECT_slimApk -u ERPLIBRE_MANIFEST_PATH"
+            " -u BUNDLE_SKIP_ERPLIBRE BUNDLE_SKIP_REPOS=1"
+            f" CAP_TARGET={SERIE_WIFI} ",
+            mobile_build.env_prefix(mobile_build.NONE, target=SERIE_WIFI),
+        )
+        self.assertEqual(
+            f"ALL_ABIS=1 CAP_TARGET={SERIE_USB} ",
+            mobile_build.env_prefix(None, all_abis=True, target=SERIE_USB),
+        )
+        self.assertEqual(
+            "CAP_TARGET='serie factice' ",
+            mobile_build.env_prefix(None, target="serie factice"),
+        )
+
+    def test_no_target_drops_an_inherited_cap_target(self):
+        """Sans cible choisie, un CAP_TARGET exporté dans le shell de TODO
+        n'atteint pas le script : il désignerait un appareil que TODO n'a
+        pas choisi. Une cible choisie l'emporte sur la valeur héritée."""
+        environ = dict(os.environ, CAP_TARGET="serie-heritee")
+        for prefixe, attendu in (
+            (mobile_build.env_prefix(None), []),
+            (mobile_build.env_prefix(mobile_build.NONE), []),
+            (
+                mobile_build.env_prefix(None, target=SERIE_USB),
+                [f"CAP_TARGET={SERIE_USB}"],
+            ),
+        ):
+            with self.subTest(prefixe=prefixe):
+                fini = subprocess.run(
+                    ["bash", "-c", prefixe + "env"],
+                    env=environ,
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                )
+                vu = [
+                    ligne
+                    for ligne in fini.stdout.splitlines()
+                    if ligne.startswith("CAP_TARGET=")
+                ]
+                self.assertEqual(attendu, vu)
 
 
 def _workspace(d, version="17.0", sur_disque=(OUTIL, ADDONS)):
@@ -421,38 +485,54 @@ class LaCommandeDuMenu(unittest.TestCase):
         todo_i18n._current_lang = "en"
         self.addCleanup(setattr, todo_i18n, "_current_lang", None)
 
-    def _lancer(self, reponses):
+    def _lancer(self, reponses, adb=None, appareils=()):
+        """(commande finale, input doublé, sortie). La commande vaut None
+        quand la compilation ne part pas : seul le renommage a tourné. Par
+        défaut adb manque, et la compilation part sans cible."""
         todo = TODO.__new__(TODO)
         todo.execute = mock.Mock()
+        sortie = io.StringIO()
         with (
             mock.patch.object(todo_module.dotenv, "find_dotenv"),
             mock.patch.object(todo_module.dotenv, "get_key", return_value=""),
             mock.patch.object(todo_module.dotenv, "set_key"),
             mock.patch.object(todo_module, "STRINGS_FILE", "/nulle/part"),
+            mock.patch.object(mobile_adb, "adb_path", return_value=adb),
+            mock.patch.object(
+                mobile_adb, "devices", return_value=list(appareils)
+            ) as lister,
             mock.patch("builtins.input", side_effect=reponses) as entree,
-            contextlib.redirect_stdout(io.StringIO()),
+            contextlib.redirect_stdout(sortie),
         ):
             todo.callback_make_mobile_home({})
-        commande = todo.execute.exec_command_live.call_args_list[-1][0][0]
-        return commande, entree
+        if adb:
+            lister.assert_called_once_with(adb)
+        else:
+            lister.assert_not_called()
+        appels = todo.execute.exec_command_live.call_args_list
+        self.assertIn("npx cap init", appels[0][0][0])
+        commande = appels[-1][0][0] if len(appels) > 1 else None
+        return commande, entree, sortie.getvalue()
 
     def test_the_choice_reaches_compile_and_run(self):
         # Pas de personnalisation, source seule, Bundle › ERPLibre gardé,
         # pas de HTTP en clair.
-        commande, entree = self._lancer(["", "2", "", ""])
+        commande, entree, sortie = self._lancer(["", "2", "", ""])
         self.assertEqual(
             "env -u ERPLIBRE_MANIFEST_PATH -u BUNDLE_SKIP_ERPLIBRE"
+            " -u CAP_TARGET"
             " BUNDLE_SKIP_REPOS=1 ORG_GRADLE_PROJECT_slimApk=false"
             " ./mobile/compile_and_run.sh",
             commande,
         )
         self.assertEqual(4, entree.call_count)
+        self.assertIn("Capacitor will choose the target itself", sortie)
 
     def test_no_to_the_erplibre_bundle_reaches_compile_and_run(self):
-        commande, _ = self._lancer(["", "1", "n", ""])
+        commande, _, _ = self._lancer(["", "1", "n", ""])
         self.assertEqual(
             "env -u ORG_GRADLE_PROJECT_slimApk -u ERPLIBRE_MANIFEST_PATH"
-            " BUNDLE_SKIP_REPOS=1 BUNDLE_SKIP_ERPLIBRE=1"
+            " -u CAP_TARGET BUNDLE_SKIP_REPOS=1 BUNDLE_SKIP_ERPLIBRE=1"
             " ./mobile/compile_and_run.sh",
             commande,
         )
@@ -461,12 +541,104 @@ class LaCommandeDuMenu(unittest.TestCase):
         # Personnalisation : nom, paquet, site, sujet, débogage, whisper,
         # ABI, livereload, image. Aucune question des sources ne suit.
         reponses = ["y", "", "", "", "", "", "y", "", "y", ""]
-        commande, entree = self._lancer(reponses)
+        commande, entree, _ = self._lancer(reponses)
         self.assertEqual(
-            "BUNDLE_SKIP_WHISPER=1 ./mobile/compile_and_run_livereload.sh",
+            "env -u CAP_TARGET BUNDLE_SKIP_WHISPER=1"
+            " ./mobile/compile_and_run_livereload.sh",
             commande,
         )
         self.assertEqual(len(reponses), entree.call_count)
+
+    def test_the_only_ready_device_is_the_target(self):
+        """Un appareil prêt est pris sans question ; celui qui ne l'est pas
+        ne compte pas."""
+        non_autorise = mobile_adb.Appareil(
+            "MOBTEST0002", "unauthorized", "usb"
+        )
+        commande, entree, sortie = self._lancer(
+            ["", "1", "", ""], ADB, [non_autorise, TELEPHONE_USB]
+        )
+        self.assertEqual(
+            "env -u ORG_GRADLE_PROJECT_slimApk -u ERPLIBRE_MANIFEST_PATH"
+            " -u BUNDLE_SKIP_ERPLIBRE BUNDLE_SKIP_REPOS=1"
+            f" CAP_TARGET={SERIE_USB} ./mobile/compile_and_run.sh",
+            commande,
+        )
+        self.assertEqual(4, entree.call_count)
+        self.assertIn(f"📱 Target: {SERIE_USB} [USB] TESTPHONE A", sortie)
+        self.assertIn("⚠ MOBTEST0002 (unauthorized) : ", sortie)
+
+    def test_usb_and_wifi_ask_and_enter_takes_usb(self):
+        """Le même téléphone par USB et par Wi-Fi : deux appareils prêts.
+        L'invite donne le numéro du premier en USB, que prend Entrée."""
+        commande, entree, sortie = self._lancer(
+            ["", "1", "", "", ""], ADB, [TELEPHONE_WIFI, TELEPHONE_USB]
+        )
+        self.assertTrue(
+            commande.endswith(
+                f" CAP_TARGET={SERIE_USB} ./mobile/compile_and_run.sh"
+            ),
+            commande,
+        )
+        self.assertEqual(
+            "Device number, Enter for 2, 0 to cancel: ",
+            entree.call_args_list[-1][0][0],
+        )
+        self.assertIn(f"[1] {SERIE_WIFI} [Wi-Fi]", sortie)
+        self.assertIn(f"[2] {SERIE_USB} [USB]", sortie)
+
+    def test_a_number_picks_the_wifi_device(self):
+        commande, _, sortie = self._lancer(
+            ["", "1", "", "", "7", "2"], ADB, [TELEPHONE_USB, TELEPHONE_WIFI]
+        )
+        self.assertIn(f" CAP_TARGET={SERIE_WIFI} ", commande)
+        self.assertIn("Unknown choice: 7", sortie)
+
+    def test_zero_cancels_the_build(self):
+        commande, _, sortie = self._lancer(
+            ["", "1", "", "", "0"], ADB, [TELEPHONE_USB, TELEPHONE_WIFI]
+        )
+        self.assertIsNone(commande)
+        self.assertIn("Build cancelled.", sortie)
+
+    def test_none_ready_and_no_cancels_the_build(self):
+        non_autorise = mobile_adb.Appareil(SERIE_USB, "unauthorized", "usb")
+        for reponse in ("", "n"):
+            with self.subTest(reponse=reponse):
+                commande, entree, sortie = self._lancer(
+                    ["", "1", "", "", reponse], ADB, [non_autorise]
+                )
+                self.assertIsNone(commande)
+                self.assertIn(f"{SERIE_USB} [USB] (unauthorized)", sortie)
+                self.assertIn("RSA key fingerprint", sortie)
+                self.assertIn("Build cancelled.", sortie)
+                self.assertEqual(
+                    "Continue without a target? Capacitor will list its"
+                    " emulators (y/N): ",
+                    entree.call_args_list[-1][0][0],
+                )
+
+    def test_no_device_and_yes_builds_without_a_target(self):
+        commande, _, sortie = self._lancer(["", "1", "", "", "y"], ADB, [])
+        self.assertEqual(
+            "env -u ORG_GRADLE_PROJECT_slimApk -u ERPLIBRE_MANIFEST_PATH"
+            " -u BUNDLE_SKIP_ERPLIBRE -u CAP_TARGET BUNDLE_SKIP_REPOS=1"
+            " ./mobile/compile_and_run.sh",
+            commande,
+        )
+        self.assertIn("No device found.", sortie)
+
+    def test_livereload_gets_the_target(self):
+        # Personnalisation avec livereload, puis Entrée au choix de
+        # l'appareil.
+        reponses = ["y", "", "", "", "", "", "", "", "y", "", ""]
+        commande, _, _ = self._lancer(
+            reponses, ADB, [TELEPHONE_WIFI, TELEPHONE_USB]
+        )
+        self.assertEqual(
+            f"CAP_TARGET={SERIE_USB} ./mobile/compile_and_run_livereload.sh",
+            commande,
+        )
 
     def test_the_old_personalization_question_is_gone(self):
         """Une seule source de vérité : les variables des dépôts ne
@@ -478,29 +650,66 @@ class LaCommandeDuMenu(unittest.TestCase):
         self.assertNotIn("BUNDLE_SKIP_REPOS", source)
 
 
+# Sur `--list`, le bouchon rend BOUCHON_LISTE : la liste des cibles que
+# `npx cap run android --list --json` imprime.
 BOUCHON = """#!/usr/bin/env bash
 echo "$(basename "$0") $*" >> "{journal}"
+if [[ " $* " == *" --list "* ]]; then
+  printf '%s\\n' "${{BOUCHON_LISTE:-[]}}"
+fi
+if [[ -n "${{BOUCHON_ECHEC:-}}" && "$(basename "$0") $*" == "$BOUCHON_ECHEC"* ]]; then
+  exit 3
+fi
 """
 
 
-class LeScriptDeCompilation(unittest.TestCase):
-    """compile_and_run.sh dans un workspace factice : npm, npx et le
-    vérificateur sont des bouchons qui notent leurs arguments."""
+class BancDeScript(unittest.TestCase):
+    """Un script de `mobile/` dans un workspace factice : npm, npx, adb,
+    gradlew et le vérificateur sont des bouchons qui notent leurs
+    arguments. SCRIPT nomme le script ; la classe ne porte aucun test.
 
-    def _lancer(self, env):
+    `bin_systeme`, une liste de dossiers, remplace le PATH hérité derrière
+    les bouchons, et `sans_adb` retire le bouchon adb de `bin/` ; `sdk`,
+    un chemin relatif au workspace, y reçoit `platform-tools/adb` en
+    bouchon et devient ANDROID_SDK_ROOT. `gradle` est le texte de
+    `android/app/build.gradle`, absent sinon. `code` est le code de sortie
+    attendu."""
+
+    SCRIPT = None
+
+    def _lancer(
+        self,
+        env,
+        arguments=(),
+        code=0,
+        bin_systeme=None,
+        sans_adb=False,
+        sdk=None,
+        gradle=None,
+    ):
         with tempfile.TemporaryDirectory() as d:
             racine = Path(d)
             journal = racine / "journal"
-            (racine / "mobile" / "erplibre_home_mobile").mkdir(parents=True)
+            mobile = racine / "mobile" / "erplibre_home_mobile"
+            mobile.mkdir(parents=True)
+            if gradle is not None:
+                fichier = mobile / "android" / "app" / "build.gradle"
+                fichier.parent.mkdir(parents=True)
+                fichier.write_text(gradle)
             shutil.copy(
-                RACINE / "mobile" / "compile_and_run.sh",
-                racine / "mobile" / "compile_and_run.sh",
+                RACINE / "mobile" / self.SCRIPT,
+                racine / "mobile" / self.SCRIPT,
             )
             bouchons = [
                 racine / "bin" / "npm",
                 racine / "bin" / "npx",
+                mobile / "android" / "gradlew",
                 racine / "script" / "mobile" / "check_bundle_transfer.py",
             ]
+            if not sans_adb:
+                bouchons.append(racine / "bin" / "adb")
+            if sdk:
+                bouchons.append(racine / sdk / "platform-tools" / "adb")
             for bouchon in bouchons:
                 bouchon.parent.mkdir(parents=True, exist_ok=True)
                 bouchon.write_text(BOUCHON.format(journal=journal))
@@ -508,21 +717,45 @@ class LeScriptDeCompilation(unittest.TestCase):
             environ = {
                 k: v
                 for k, v in os.environ.items()
-                if k not in ("BUNDLE_SKIP_REPOS", "ERPLIBRE_MANIFEST_PATH")
+                if k
+                not in (
+                    "BUNDLE_SKIP_REPOS",
+                    "ERPLIBRE_MANIFEST_PATH",
+                    "CAP_TARGET",
+                    "LIVERELOAD_HOST",
+                    "LIVERELOAD_PORT",
+                    "ANDROID_SDK_ROOT",
+                    "ANDROID_HOME",
+                    "BOUCHON_LISTE",
+                    "BOUCHON_ECHEC",
+                )
             }
             environ.update(env)
-            environ["PATH"] = f"{racine / 'bin'}{os.pathsep}{environ['PATH']}"
+            # HOME pointe dans le workspace : ~/Android/Sdk n'y existe pas.
+            environ["HOME"] = str(racine)
+            if sdk:
+                environ["ANDROID_SDK_ROOT"] = str(racine / sdk)
+            chemin = (
+                environ["PATH"]
+                if bin_systeme is None
+                else os.pathsep.join(bin_systeme)
+            )
+            environ["PATH"] = f"{racine / 'bin'}{os.pathsep}{chemin}"
             fini = subprocess.run(
-                ["bash", "mobile/compile_and_run.sh"],
+                ["bash", f"mobile/{self.SCRIPT}", *arguments],
                 cwd=racine,
                 env=environ,
                 capture_output=True,
                 text=True,
                 timeout=60,
             )
-            self.assertEqual(0, fini.returncode, fini.stderr + fini.stdout)
+            self.assertEqual(code, fini.returncode, fini.stderr + fini.stdout)
             lignes = journal.read_text().splitlines()
         return lignes, fini.stdout
+
+
+class LeScriptDeCompilation(BancDeScript):
+    SCRIPT = "compile_and_run.sh"
 
     def _verificateur(self, lignes):
         return [
@@ -550,6 +783,180 @@ class LeScriptDeCompilation(unittest.TestCase):
         self.assertNotIn("--min-files", ligne)
         self.assertIn("--workspace", ligne)
 
+    def test_the_app_launches_under_the_package_of_build_gradle(self):
+        """rename_android.sh réécrit applicationId : monkey lance ce
+        paquet-là, et ca.erplibre.home quand build.gradle n'en dit rien."""
+        for gradle, paquet in (
+            (
+                'android {\n    applicationId "org.example.renamed"\n}\n',
+                "org.example.renamed",
+            ),
+            (None, "ca.erplibre.home"),
+        ):
+            lignes, _ = self._lancer(
+                {"BUNDLE_SKIP_REPOS": "1", "CAP_TARGET": SERIE_USB},
+                gradle=gradle,
+            )
+            monkey = [l for l in lignes if " shell monkey " in l]
+            self.assertEqual(1, len(monkey), lignes)
+            self.assertIn(f" monkey -p {paquet} ", monkey[0])
+
+    def test_cap_target_installs_through_adb_without_cap_run(self):
+        """Le déployeur de `cap run` relit `adb devices` lui-même et peut
+        perdre l'appareil que le TODO a vu prêt : avec une série, gradle
+        construit et `adb -s` installe, sans `cap run`."""
+        lignes, sortie = self._lancer(
+            {"BUNDLE_SKIP_REPOS": "1", "CAP_TARGET": SERIE_WIFI}
+        )
+        self.assertIn("gradlew :app:assembleDebug", lignes)
+        adb = [ligne for ligne in lignes if ligne.startswith("adb ")]
+        self.assertEqual(2, len(adb), lignes)
+        self.assertTrue(
+            adb[0].startswith(f"adb -s {SERIE_WIFI} install -r "), adb[0]
+        )
+        self.assertTrue(
+            adb[1].startswith(f"adb -s {SERIE_WIFI} shell monkey "), adb[1]
+        )
+        self.assertFalse(
+            any(ligne.startswith("npx cap run") for ligne in lignes)
+        )
+        self.assertNotIn("DEMONSTRATION", sortie)
+
+    def test_adb_outside_the_path_comes_from_the_sdk(self):
+        """Comme mobile_adb.adb_path : le PATH d'abord, puis platform-tools
+        sous $ANDROID_SDK_ROOT."""
+        systeme = ["/usr/bin", "/bin"]
+        if shutil.which("adb", path=os.pathsep.join(systeme)):
+            self.skipTest("adb is installed in /usr/bin or /bin")
+        lignes, _ = self._lancer(
+            {"BUNDLE_SKIP_REPOS": "1", "CAP_TARGET": SERIE_USB},
+            bin_systeme=systeme,
+            sans_adb=True,
+            sdk="sdk_factice",
+        )
+        adb = [ligne for ligne in lignes if ligne.startswith("adb ")]
+        self.assertEqual(2, len(adb), lignes)
+        self.assertTrue(
+            adb[0].startswith(f"adb -s {SERIE_USB} install -r "), adb[0]
+        )
+
+    def test_without_any_adb_the_script_stops_and_says_so(self):
+        systeme = ["/usr/bin", "/bin"]
+        if shutil.which("adb", path=os.pathsep.join(systeme)):
+            self.skipTest("adb is installed in /usr/bin or /bin")
+        lignes, sortie = self._lancer(
+            {"BUNDLE_SKIP_REPOS": "1", "CAP_TARGET": SERIE_USB},
+            code=1,
+            bin_systeme=systeme,
+            sans_adb=True,
+        )
+        self.assertIn("adb introuvable", sortie)
+        self.assertIn("gradlew :app:assembleDebug", lignes)
+
+    def test_a_failing_cap_run_fails_the_script(self):
+        """L'échec de `npx cap run android` est le code de sortie du
+        script : TODO ne l'annonce pas comme réussi."""
+        lignes, _ = self._lancer(
+            {"BUNDLE_SKIP_REPOS": "1", "BOUCHON_ECHEC": "npx cap run"},
+            code=1,
+        )
+        self.assertIn("npx cap run android", lignes)
+
+    def test_without_cap_target_capacitor_chooses(self):
+        lignes, _ = self._lancer({"BUNDLE_SKIP_REPOS": "1"})
+        self.assertIn("npx cap run android", lignes)
+        self.assertFalse(any("--target" in ligne for ligne in lignes))
+
+    def test_lan_cleartext_sends_adb_to_the_target(self):
+        """Sous --lan-cleartext, la pose et le lancement passent par
+        `adb -s` : adb refuse sans série dès qu'il voit deux appareils."""
+        lignes, _ = self._lancer(
+            {"BUNDLE_SKIP_REPOS": "1", "CAP_TARGET": SERIE_USB},
+            ["--lan-cleartext"],
+        )
+        adb = [ligne for ligne in lignes if ligne.startswith("adb ")]
+        self.assertEqual(2, len(adb), lignes)
+        self.assertTrue(
+            adb[0].startswith(f"adb -s {SERIE_USB} install -r "), adb[0]
+        )
+        self.assertTrue(
+            adb[1].startswith(f"adb -s {SERIE_USB} shell monkey "), adb[1]
+        )
+        self.assertIn("gradlew :app:assembleDebug -PlanCleartext", lignes)
+        self.assertFalse(
+            any(ligne.startswith("npx cap run") for ligne in lignes)
+        )
+
+    def test_lan_cleartext_without_target_keeps_plain_adb(self):
+        lignes, _ = self._lancer(
+            {"BUNDLE_SKIP_REPOS": "1"}, ["--lan-cleartext"]
+        )
+        adb = [ligne for ligne in lignes if ligne.startswith("adb ")]
+        self.assertTrue(adb[0].startswith("adb install -r "), adb)
+        self.assertTrue(adb[1].startswith("adb shell monkey "), adb)
+
+
+# `npx cap run android --list --json` : un objet par cible, sans espace.
+LISTE_CAPACITOR = (
+    f'[{{"name":"TESTPHONE A","api":"API 30","id":"{SERIE_USB}"}},'
+    '{"name":"Emulator (emulator)","api":"API 35","id":"AVD_T"}]'
+)
+
+
+class LeScriptDeLivereload(BancDeScript):
+    SCRIPT = "compile_and_run_livereload.sh"
+
+    def test_cap_target_reaches_both_modes(self):
+        for hote, attendu in (
+            ("localhost", "--forwardPorts=5173:5173"),
+            ("192.0.2.20", "--host=192.0.2.20 --port=5173"),
+        ):
+            with self.subTest(hote=hote):
+                lignes, _ = self._lancer(
+                    {
+                        "CAP_TARGET": SERIE_USB,
+                        "LIVERELOAD_HOST": hote,
+                        "BOUCHON_LISTE": LISTE_CAPACITOR,
+                    }
+                )
+                self.assertIn("npx cap run android --list --json", lignes)
+                (ligne,) = [
+                    ligne
+                    for ligne in lignes
+                    if ligne.startswith("npx ") and "--list" not in ligne
+                ]
+                self.assertTrue(
+                    ligne.startswith(
+                        f"npx cap run android --target {SERIE_USB}"
+                        " --live-reload "
+                    ),
+                    ligne,
+                )
+                self.assertTrue(ligne.endswith(attendu), ligne)
+
+    def test_a_target_capacitor_does_not_list_stops_before_cap_run(self):
+        """Le déployeur de `cap run` perd tous les téléphones dès qu'une
+        entrée de `adb devices` ne répond pas : la série absente de sa
+        liste arrête le script, qui le dit, avant le serveur de dev."""
+        autre = '[{"name":"Emulator (emulator)","api":"API 35","id":"AVD_T"}]'
+        lignes, sortie = self._lancer(
+            {"CAP_TARGET": SERIE_USB, "BOUCHON_LISTE": autre}, code=1
+        )
+        self.assertEqual(
+            ["npx cap run android --list --json"],
+            [ligne for ligne in lignes if ligne.startswith("npx ")],
+        )
+        self.assertIn(f"does not list {SERIE_USB}", sortie)
+        self.assertIn("compile_and_run.sh", sortie)
+        self.assertIn(autre, sortie)
+
+    def test_without_cap_target_no_target(self):
+        lignes, _ = self._lancer({})
+        (ligne,) = [ligne for ligne in lignes if ligne.startswith("npx ")]
+        self.assertTrue(
+            ligne.startswith("npx cap run android --live-reload "), ligne
+        )
+
 
 class LesTraductions(unittest.TestCase):
     def test_every_new_label_has_both_languages(self):
@@ -573,6 +980,16 @@ class LesTraductions(unittest.TestCase):
             "Not on disk: {paths}",
             "No manifest to reduce: {path}",
             "Reduced manifest: {path}",
+            "adb is not installed: Capacitor will choose the target itself.",
+            "Target:",
+            "Several devices are ready, install on:",
+            "Device number, Enter for {number}, 0 to cancel: ",
+            "No device ready to install the APK.",
+            (
+                "Continue without a target? Capacitor will list its"
+                " emulators (y/N): "
+            ),
+            "Build cancelled.",
         ]
         for cle in cles:
             with self.subTest(cle=cle):
