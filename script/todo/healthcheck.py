@@ -913,7 +913,9 @@ def verifier_formatage(ctx):
     # pas compté vérifié : il est dit non examiné, avec sa cause.
     ecartes = sum(nombre for nombre, _ in non_examines)
     examines -= ecartes
-    ecartes = f", {ecartes} {t('not examined')}" if ecartes else ""
+    ecartes = (
+        f", {_compte(ecartes, 'not examined (one)', 'not examined')}" if ecartes else ""
+    )
     fichiers = par_contexte["outillage"]
     for outil, options in FORMATEURS_OUTILLAGE if fichiers else ():
         binaire = ctx.outil(outil)

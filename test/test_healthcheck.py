@@ -129,6 +129,10 @@ class TestAccord(unittest.TestCase):
         cas = {
             ("obsolete (one)", "obsolete"): ("obsolète", "obsolètes"),
             ("unreadable (one)", "unreadable"): ("illisible", "illisibles"),
+            ("not examined (one)", "not examined"): (
+                "non examiné",
+                "non examinés",
+            ),
             ("difference", "differences"): ("écart", "écarts"),
             ("file to reformat", "files to reformat"): (
                 "fichier à reformater",
@@ -414,7 +418,8 @@ class TestFormatage(DepotJetable):
             resultat = h.verifier_formatage(ctx)
         self.assertEqual(resultat.statut, h.OK)
         self.assertEqual(
-            resultat.resume, f"1 {h.t('file checked')}, 1 {h.t('not examined')}"
+            resultat.resume,
+            f"1 {h.t('file checked')}, 1 {h.t('not examined (one)')}",
         )
         self.assertIn(ligne, resultat.details)
 
