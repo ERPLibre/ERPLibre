@@ -485,10 +485,12 @@ class TestWiring(unittest.TestCase):
             self.source.index("self.reinstall_modules_at_target("),
         )
 
-    def test_dms_is_forced_only_with_muk_dms_in_the_database(self):
-        debut = self.source.index('"dms" in lst_module_to_analyse')
-        bloc = self.source[debut : debut + 600]
-        self.assertIn("self.modules_of_database(last_database_name)", bloc)
+    def test_merges_are_decided_from_the_graph_not_a_hard_coded_dms(self):
+        # Les fusions vers un module non installé passent par
+        # prepare_hop_modules, qui lit le graphe de la base ; plus aucun
+        # cas « dms » écrit en dur.
+        self.assertNotIn('"dms" in lst_module_to_analyse', self.source)
+        self.assertIn("self.prepare_hop_modules(", self.source)
 
     def test_every_step_four_list_reads_its_condition_in_the_clone(self):
         for appel in self.source.split("self.uninstall_list_for(")[1:]:

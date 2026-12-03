@@ -3219,6 +3219,43 @@ def foreign_key_rows(progression):
     return lignes
 
 
+# Ce que l'outil a fait d'un module, sans question : le code de l'action
+# inscrite par le pilote dans `module_actions`, et son libellé.
+MODULE_ACTION_LABEL = {
+    "updated_at_source": "Updated at the source version, its code was ahead"
+    " of the database",
+    "not_loaded": "Installed module not loaded at the source version",
+    "update_failed": "Update failed at the source version, the module stays"
+    " at its version",
+    "merge_orphan_uninstalled": "Uninstalled: merged by OpenUpgrade into a"
+    " module that is not installed, nothing to carry",
+    "merge_target_installed": "Installed at the source version: target of an"
+    " OpenUpgrade merge",
+    "no_code_uninstalled": "Uninstalled before the hop: no code in the next"
+    " version",
+}
+
+
+def module_action_rows(progression):
+    """Les modules que l'outil a mis à jour, désinstallés ou installés de
+    lui-même, lus de `module_actions` : une ligne par entrée."""
+    lignes = []
+    for entree in progression.get("module_actions") or []:
+        if not isinstance(entree, dict):
+            continue
+        action = entree.get("action") or ""
+        lignes.append(
+            {
+                "step": entree.get("step") or "",
+                "module": entree.get("module") or "",
+                "action": action,
+                "label": MODULE_ACTION_LABEL.get(action, action),
+                "detail": entree.get("detail") or "",
+            }
+        )
+    return lignes
+
+
 def decisions(
     progression,
     answers,
@@ -3278,6 +3315,7 @@ def decisions(
         "lost_with_code": code_at_target(lost, target_version, racine),
         "failed_events": failed_events(progression),
         "foreign_keys": foreign_key_rows(progression),
+        "module_actions": module_action_rows(progression),
         "answers": [
             {
                 "time": (a.get("time") or "")[:19],
@@ -4097,6 +4135,24 @@ def decisions_html(report):
             f"<th>{esc(t('Orphan rows'))}</th><th>{esc(t('Action'))}</th>"
             "</tr>"
             + "".join(foreign_key_row_html(c) for c in cles)
+            + "</table>"
+        )
+    actions = d.get("module_actions") or []
+    if actions:
+        out.append(
+            f"<h3>{esc(t('Modules handled by the migration tool'))}"
+            f" ({len(actions)})</h3>"
+            f"<table><tr><th>{esc(t('Version'))}</th>"
+            f"<th>{esc(t('Module'))}</th><th>{esc(t('Action'))}</th>"
+            f"<th>{esc(t('Detail'))}</th></tr>"
+            + "".join(
+                f"<tr{' class=s-error' if a['action'] == 'not_loaded' else ''}>"
+                f"<td>{esc(a['step'])}</td>"
+                f"<td><code>{esc(a['module'])}</code></td>"
+                f"<td>{esc(t(a['label']))}</td>"
+                f"<td>{esc(a['detail'])}</td></tr>"
+                for a in actions
+            )
             + "</table>"
         )
     echecs = d.get("failed_events") or []
