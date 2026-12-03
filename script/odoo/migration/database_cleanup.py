@@ -24,6 +24,19 @@ The loop stops when a full pass repairs nothing new. Whatever remains is
 reported as a warning, not as a failure: a database can carry leftovers that
 nothing can remove, and refusing to move on would help no one.
 
+What a module of the database owns is never purged
+--------------------------------------------------
+A model, table, column or data entry owned by a module in state installed,
+to upgrade or to install stays, whether the registry loaded that module or
+not. A module whose code needs a dependency the database lacks is not
+loaded: the wizards then see its models and tables as obsolete, and purging
+them destroys data that its own migration still expects. Such entries are
+listed as kept, with their module. Such a module is not uninstalled either,
+even when its code is missing: uninstalling a module without code belongs to
+the migration tool, which records it. A table is matched to its model by
+name, by many2many relation, or, for a model with its own table name, by its
+columns all being fields of that model.
+
 Exit codes: 0 nothing left, 1 leftovers remain, 2 the tool failed.
 """
 
@@ -128,6 +141,148 @@ def note(label, name, exc):
     report["failed"].append([label, name, texte(exc, 200)])
 
 
+# Ce qu'un module de la base possède ne part jamais, chargé ou non. Un
+# module « installed » que le registre ne charge pas — son code exige une
+# dépendance absente de la base — n'a plus ses modèles dans le registre :
+# l'assistant voit alors ses modèles, ses tables, ses colonnes et ses
+# xmlid comme obsolètes, et les purger détruit des données que le palier
+# suivant, ou sa propre migration, attend encore. Les modules eux-mêmes
+# en sont : la purge OCA des modules désinstalle tout module installé dont
+# le code manque, et ses tables partaient alors à la passe suivante, sans
+# plus aucun propriétaire. Désinstaller un module sans code est l'affaire
+# de l'outil de migration, qui le consigne.
+KEPT_STATES = "('installed', 'to upgrade', 'to install')"
+KEPT_KINDS = ("models", "modules", "columns", "tables", "data")
+# Colonnes que l'ORM ajoute à toute table : elles ne disent pas à quel
+# modèle une table appartient.
+MAGIC_COLUMNS = set(["id", "create_uid", "create_date", "write_uid",
+                     "write_date"])
+report["kept"] = []
+
+
+def lignes(sql):
+    env.cr.execute(sql)
+    return env.cr.fetchall() or []
+
+
+def colonne_existe(table, colonne):
+    return bool(lignes(
+        "SELECT 1 FROM information_schema.columns WHERE table_name = '%%s'"
+        " AND column_name = '%%s'" %% (table, colonne)))
+
+
+def ownership():
+    # {modèles, tables, colonnes, modules} que possède un module de la
+    # base, lus en SQL : ce qui n'est pas chargé n'existe pas pour l'ORM.
+    # Rend None quand la lecture échoue ; on ne purge alors rien de ce que
+    # cette lecture devait protéger.
+    try:
+        modules = set(r[0] for r in lignes(
+            "SELECT name FROM ir_module_module WHERE state IN "
+            + KEPT_STATES))
+        models = {}
+        for model, module in lignes(
+                "SELECT m.model, d.module FROM ir_model m"
+                " JOIN ir_model_data d ON d.model = 'ir.model'"
+                " AND d.res_id = m.id"
+                " JOIN ir_module_module mm ON mm.name = d.module"
+                " WHERE mm.state IN " + KEPT_STATES):
+            models.setdefault(model, module)
+        tables = {}
+        for model, module in models.items():
+            tables.setdefault(model.replace(".", "_"), module)
+        relation = (", f.relation_table"
+                    if colonne_existe("ir_model_fields", "relation_table")
+                    else ", NULL")
+        columns = {}
+        fields = {}
+        for model, name, module, rel in lignes(
+                "SELECT f.model, f.name, d.module" + relation
+                + " FROM ir_model_fields f"
+                " JOIN ir_model_data d ON d.model = 'ir.model.fields'"
+                " AND d.res_id = f.id"
+                " JOIN ir_module_module mm ON mm.name = d.module"
+                " WHERE mm.state IN " + KEPT_STATES):
+            columns.setdefault((model, name), module)
+            if model in models:
+                fields.setdefault(model, set()).add(name)
+            if rel:
+                tables.setdefault(rel, module)
+        for name, module in lignes(
+                "SELECT r.name, mm.name FROM ir_model_relation r"
+                " JOIN ir_module_module mm ON mm.id = r.module"
+                " WHERE mm.state IN " + KEPT_STATES):
+            tables.setdefault(name, module)
+        # Un modèle qui déclare son propre _table n'a pas la table que son
+        # nom laisse deviner : on garde ses champs pour reconnaître sa
+        # table à ses colonnes.
+        existing = set(r[0] for r in lignes(
+            "SELECT table_name FROM information_schema.tables"
+            " WHERE table_schema = 'public'"))
+        unresolved = dict(
+            (model, (models[model], names))
+            for model, names in fields.items()
+            if model.replace(".", "_") not in existing)
+        return {"modules": modules, "models": models, "tables": tables,
+                "columns": columns, "unresolved": unresolved}
+    except Exception:
+        recover()
+        return None
+
+
+def owner(label, line, name, owned):
+    # Le module de la base qui possède l'entrée, ou None.
+    try:
+        if label == "models":
+            return owned["models"].get(name)
+        if label == "modules":
+            return name if name in owned["modules"] else None
+        if label == "tables":
+            return owned["tables"].get(name) or table_owner(
+                name, owned["unresolved"])
+        if label == "columns":
+            model = getattr(getattr(line, "model_id", None), "model", None)
+            return owned["columns"].get((model, name))
+        if label == "data":
+            module = getattr(getattr(line, "data_id", None), "module", None)
+            return module if module in owned["modules"] else None
+    except Exception:
+        return None
+    return None
+
+
+def table_owner(table, unresolved):
+    # Le module d'un modèle protégé dont la table n'est pas celle que son
+    # nom laisse deviner, reconnue à ses colonnes : toutes sont des champs
+    # de ce modèle. Rend None sinon.
+    if not unresolved:
+        return None
+    cols = set(r[0] for r in lignes(
+        "SELECT column_name FROM information_schema.columns"
+        " WHERE table_schema = 'public' AND table_name = '%%s'"
+        %% table)) - MAGIC_COLUMNS
+    if not cols:
+        return None
+    for model in sorted(unresolved):
+        module, names = unresolved[model]
+        if cols <= names:
+            return module
+    return None
+
+
+def loaded_modules():
+    try:
+        return set(getattr(env.registry, "_init_modules", None) or ())
+    except Exception:
+        return set()
+
+
+def keep(label, name, module, loaded):
+    entry = [label, name, module, module in loaded]
+    if entry not in report["kept"]:
+        report["kept"].append(entry)
+
+
 def step(label, name, index=0, total=0):
     # Dire ce qu'on fait PENDANT qu'on le fait. Sans cela l'outil se taisait
     # jusqu'au rapport final : mesuré, dix-sept minutes de silence complet
@@ -166,6 +321,12 @@ try:
         this_round = []
         purged_this_round = 0
         step("pass", str(index + 1), index + 1, MAX_ROUND)
+        # Relu à chaque passe, et la liste des entrées gardées repart de
+        # zéro : le rapport dit ce qui reste gardé à la DERNIÈRE passe, pas
+        # ce qu'une passe antérieure a gardé puis vu partir.
+        owned = ownership()
+        report["kept"] = []
+        loaded = loaded_modules()
         for label, model in ORDER:
             if model not in env:
                 if label not in report["missing"]:
@@ -195,6 +356,23 @@ try:
                 recover()
                 note(label, "-", exc)
                 continue
+            # Écartées par la LIGNE et non par le nom : deux modèles portent
+            # souvent une colonne du même nom.
+            kept = []
+            if label in KEPT_KINDS:
+                if owned is None:
+                    if todo:
+                        note(label, "-", "ownership of the entries"
+                             " unreadable: nothing purged")
+                    kept = list(todo)
+                else:
+                    for line, n in todo:
+                        module = owner(label, line, n, owned)
+                        if module:
+                            keep(label, n, module, loaded)
+                            kept.append((line, n))
+                todo = [(ligne, n) for ligne, n in todo
+                        if not any(ligne is k for k, _n in kept)]
             last = previous.pop(label, set())
             back = [n for _line, n in todo if n in last]
             if back and not DRY_RUN:
@@ -224,9 +402,10 @@ try:
                 # lorsqu'il sert vraiment, c'est-à-dire après un échec.
                 step(label, t_all, 0, len(todo))
                 try:
-                    if back:
-                        # Les revenants écartés, le lot n'est plus celui
-                        # de l'assistant : chaque ligne restante, une à une.
+                    if back or kept:
+                        # Les revenants ou les lignes gardées écartés, le
+                        # lot n'est plus celui de l'assistant : chaque ligne
+                        # restante, une à une.
                         for ligne, _name in todo:
                             ligne.purge()
                     else:
@@ -511,8 +690,35 @@ def leftovers(report):
     return lst
 
 
+def kept_lines(report):
+    """Les lignes qui disent ce qu'un module de la base a gardé.
+
+    Une entrée gardée n'est pas un reste : son module est dans la base. Un
+    module installé que le registre ne charge pas est nommé comme tel,
+    c'est la panne à corriger avant le palier suivant.
+    """
+    lst = report.get("kept") or []
+    if not lst:
+        return []
+    lines = [
+        f"🛡 {len(lst)} {t('entries kept, owned by a module of the database')}"
+        " :"
+    ]
+    for kind, name, module, loaded in lst[:30]:
+        motif = (
+            f"{t('installed module')}: {module}"
+            if loaded
+            else f"{t('installed module not loaded')}: {module}"
+        )
+        lines.append(f"   - [{kind}] {name} — {motif}")
+    if len(lst) > 30:
+        lines.append(f"   … {len(lst) - 30} {t('more')}")
+    return lines
+
+
 def render(report, database):
     lines = [f"🧹 {t('Database cleanup on')} '{database}'"]
+    lines.extend(kept_lines(report))
     # La simulation ne répare rien : la présenter comme un échec ferait
     # croire à 585 refus là où il n'y a que 585 candidats.
     lst_would = [

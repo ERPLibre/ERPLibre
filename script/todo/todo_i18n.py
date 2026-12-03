@@ -31033,6 +31033,114 @@ TRANSLATIONS = {
         "fr": "contrôle échoué, clés non vérifiées",
         "en": "check failed, keys not verified",
     },
+    "entries kept, owned by a module of the database": {
+        "fr": "entrées gardées, possédées par un module de la base",
+        "en": "entries kept, owned by a module of the database",
+    },
+    "installed module": {
+        "fr": "module installé",
+        "en": "installed module",
+    },
+    "installed module not loaded": {
+        "fr": "module installé non chargé",
+        "en": "installed module not loaded",
+    },
+    "Cannot compare the code with the database": {
+        "fr": "Impossible de comparer le code à la base",
+        "en": "Cannot compare the code with the database",
+    },
+    "installed module(s) whose code is ahead of the database": {
+        "fr": "module(s) installé(s) dont le code devance la base",
+        "en": "installed module(s) whose code is ahead of the database",
+    },
+    "updated at the source version": {
+        "fr": "mis à jour à la version source",
+        "en": "updated at the source version",
+    },
+    "No code in Odoo": {
+        "fr": "Sans code en Odoo",
+        "en": "No code in Odoo",
+    },
+    "uninstalled before the hop": {
+        "fr": "désinstallés avant le palier",
+        "en": "uninstalled before the hop",
+    },
+    "Merged by OpenUpgrade into a module that is not": {
+        "fr": "Fusionnés par OpenUpgrade dans un module non",
+        "en": "Merged by OpenUpgrade into a module that is not",
+    },
+    "installed, nothing to carry": {
+        "fr": "installé, rien à porter",
+        "en": "installed, nothing to carry",
+    },
+    "Installed at the source version, target of an": {
+        "fr": "Installé à la version source, cible d'une",
+        "en": "Installed at the source version, target of an",
+    },
+    "OpenUpgrade merge": {
+        "fr": "fusion d'OpenUpgrade",
+        "en": "OpenUpgrade merge",
+    },
+    "OpenUpgrade would merge an installed module into a": {
+        "fr": "OpenUpgrade fusionnerait un module installé dans un",
+        "en": "OpenUpgrade would merge an installed module into a",
+    },
+    "module that has no model in the database: its migration": {
+        "fr": "module qui n'a aucun modèle dans la base : ses scripts de",
+        "en": "module that has no model in the database: its migration",
+    },
+    "scripts would run against tables that do not exist.": {
+        "fr": "migration tourneraient contre des tables qui n'existent pas.",
+        "en": "scripts would run against tables that do not exist.",
+    },
+    "Install the target at the source version, or uninstall": {
+        "fr": "Installer la cible à la version source, ou désinstaller",
+        "en": "Install the target at the source version, or uninstall",
+    },
+    "the merged modules, then relaunch.": {
+        "fr": "les modules fusionnés, puis relancer.",
+        "en": "the merged modules, then relaunch.",
+    },
+    "is left as it is.": {
+        "fr": "est laissée telle quelle.",
+        "en": "is left as it is.",
+    },
+    "Modules handled by the migration tool": {
+        "fr": "Modules traités par l'outil de migration",
+        "en": "Modules handled by the migration tool",
+    },
+    "Updated at the source version, its code was ahead of the database": {
+        "fr": "Mis à jour à la version source, son code devançait la base",
+        "en": "Updated at the source version, its code was ahead of the database",
+    },
+    "Installed module not loaded at the source version": {
+        "fr": "Module installé non chargé à la version source",
+        "en": "Installed module not loaded at the source version",
+    },
+    "Uninstalled: merged by OpenUpgrade into a module that is not installed, nothing to carry": {
+        "fr": "Désinstallé : fusionné par OpenUpgrade dans un module non installé, rien à porter",
+        "en": "Uninstalled: merged by OpenUpgrade into a module that is not installed, nothing to carry",
+    },
+    "Installed at the source version: target of an OpenUpgrade merge": {
+        "fr": "Installé à la version source : cible d'une fusion d'OpenUpgrade",
+        "en": "Installed at the source version: target of an OpenUpgrade merge",
+    },
+    "Uninstalled before the hop: no code in the next version": {
+        "fr": "Désinstallé avant le palier : sans code dans la version suivante",
+        "en": "Uninstalled before the hop: no code in the next version",
+    },
+    "update failed at the source version": {
+        "fr": "mise à jour échouée à la version source",
+        "en": "update failed at the source version",
+    },
+    "Update failed at the source version, the module stays at its version": {
+        "fr": "Mise à jour échouée à la version source, le module reste à sa version",
+        "en": "Update failed at the source version, the module stays at its version",
+    },
+    "Kept by an earlier answer, still without code:": {
+        "fr": "Gardés par une réponse antérieure, toujours sans code :",
+        "en": "Kept by an earlier answer, still without code:",
+    },
     "Refresh the files": {
         "fr": "Rafraîchir les fichiers",
         "en": "Refresh the files",

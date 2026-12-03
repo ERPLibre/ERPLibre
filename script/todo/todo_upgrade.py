@@ -136,6 +136,9 @@ GLOBAL_PROGRESSION_KEY = frozenset(
 # `foreign_keys_repaired` naît à l'étape 1, juste après la restauration, et
 # s'enrichit à chaque palier : rejouer l'étape 1 refait la base et l'efface,
 # rejouer un palier écrase seulement l'entrée de la base qu'il clone.
+# `code_ahead_updated` et `module_actions` suivent la même règle : nés à
+# l'étape 1 sur la base restaurée, enrichis avant chaque palier, une
+# entrée par module et par action.
 STEP_OWNED_KEY = {
     0: (
         "dct_module_exist",
@@ -149,7 +152,7 @@ STEP_OWNED_KEY = {
         "module_renamed",
         "modules_reinstalled",
     ),
-    1: ("foreign_keys_repaired",),
+    1: ("foreign_keys_repaired", "code_ahead_updated", "module_actions"),
     2: ("state_1_update_all",),
 }
 
@@ -360,6 +363,192 @@ def split_removable(lst_missing, dct_dependents):
         else:
             proposables.append(module)
     return proposables, gardes
+
+
+def version_key(version):
+    """Une clé de tri pour « 12.0.2.2.2 » : les parties numériques en
+    entiers, les autres en texte, rangées après les nombres."""
+    return tuple(
+        (0, int(p)) if p.isdigit() else (1, p)
+        for p in str(version or "").strip().split(".")
+    )
+
+
+def adapt_manifest_version(version, serie):
+    """La version d'un manifeste telle qu'Odoo l'inscrit en base.
+
+    Odoo préfixe la série (« 12.0 ») à une version qui ne la porte pas :
+    « 2.2.2 » devient « 12.0.2.2.2 ». Sans clé version, « 1.0 ».
+    """
+    version = str(version or "1.0").strip()
+    if version == serie or not version.startswith(serie + "."):
+        version = f"{serie}.{version}"
+    return version
+
+
+def read_manifest(chemin_module):
+    """Le manifeste de chemin_module en dict, ou None.
+
+    __manifest__.py, ou __openerp__.py seul lu par 8 et 9 ; lu par
+    ast.literal_eval, sans exécuter le fichier.
+    """
+    import ast
+
+    for nom in ("__manifest__.py", "__openerp__.py"):
+        chemin = os.path.join(chemin_module, nom)
+        if not os.path.isfile(chemin):
+            continue
+        try:
+            with open(chemin, encoding="utf-8") as fichier:
+                manifeste = ast.literal_eval(fichier.read())
+        except (OSError, ValueError, SyntaxError):
+            return None
+        return manifeste if isinstance(manifeste, dict) else None
+    return None
+
+
+def code_ahead_of_database(dct_database, dct_manifest, serie, lst_known):
+    """Les modules dont le code source est en avance sur la base.
+
+    dct_database : {module: latest_version} des modules installés ;
+    dct_manifest : {module: manifeste du code source} ; lst_known : les
+    modules que la base porte (installed, to upgrade, to install).
+    Un module est en avance quand la version de son manifeste dépasse
+    latest_version, ou quand son manifeste dépend d'un module que la base
+    ne porte pas : Odoo refuse alors de le charger, et ses modèles
+    sortent du registre. Rend {module: {"db_version", "code_version",
+    "missing_depends"}}.
+    """
+    connus = set(lst_known)
+    dct = {}
+    for module, version_base in sorted(dct_database.items()):
+        manifeste = dct_manifest.get(module)
+        if not manifeste:
+            continue
+        version_code = adapt_manifest_version(manifeste.get("version"), serie)
+        manquants = sorted(
+            d for d in manifeste.get("depends") or [] if d not in connus
+        )
+        en_avance = bool(version_base) and version_key(
+            version_code
+        ) > version_key(version_base)
+        if en_avance or manquants:
+            dct[module] = {
+                "db_version": version_base or "",
+                "code_version": version_code,
+                "missing_depends": manquants,
+            }
+    return dct
+
+
+def classify_merges(
+    dct_merged, set_installed, dct_before, dct_after, set_application
+):
+    """Les fusions d'OpenUpgrade vers un module que la base ne porte pas.
+
+    dct_merged : {module fusionné: module cible} (apriori.merged_modules) ;
+    set_installed : les modules que porte la base du palier ; dct_before et
+    dct_after : {module: dépendants que porte la base} avant et après les
+    désinstallations du palier, en attente compris (None : la base n'a pas
+    répondu) ; set_application : les modules marqués application.
+
+    La fusion copie l'état du module fusionné sur la cible : la cible
+    passe « to upgrade » avec la version du fusionné, et ses scripts de
+    migration tournent contre des tables qu'elle n'a jamais créées. Chaque
+    module d'un groupe est rangé ainsi :
+    - tête : une application — c'est ce que la base utilise, et la
+      migration de la cible est écrite pour reprendre ses données ;
+    - orphelin : aucun de ses dépendants ne reste hors des orphelins, tous
+      groupes confondus, une fois les désinstallations du palier faites —
+      il n'a plus rien à porter ;
+    - auxiliaire : un dépendant que la base garde en a encore besoin.
+    Un graphe d'avant illisible range le module en tête, un graphe d'après
+    illisible en auxiliaire : dans le doute, rien n'est retiré. Rend
+    [{"target", "heads", "orphans", "helpers"}] par cible.
+    """
+    groupes = {}
+    for module in sorted(set_installed):
+        cible = dct_merged.get(module)
+        if cible and cible != module and cible not in set_installed:
+            groupes.setdefault(cible, []).append(module)
+    dct_tetes = {
+        cible: [
+            m
+            for m in membres
+            if m in set_application or dct_before.get(m) is None
+        ]
+        for cible, membres in groupes.items()
+    }
+    # Le point fixe porte sur tous les groupes à la fois : un dépendant
+    # orphelin d'une autre cible ne retient pas un module.
+    candidats = {
+        m
+        for cible, membres in groupes.items()
+        for m in membres
+        if m not in dct_tetes[cible]
+    }
+    orphelins = set(candidats)
+    change = True
+    while change:
+        change = False
+        for module in sorted(orphelins):
+            apres = dct_after.get(module)
+            if apres is None or set(apres) - orphelins:
+                orphelins.discard(module)
+                change = True
+    lst = []
+    for cible, membres in sorted(groupes.items()):
+        tetes = dct_tetes[cible]
+        reste = set(membres) - set(tetes)
+        lst.append(
+            {
+                "target": cible,
+                "heads": sorted(tetes),
+                "orphans": sorted(reste & orphelins),
+                "helpers": sorted(reste - orphelins),
+            }
+        )
+    return lst
+
+
+def blocking_merges(lst_group, set_target_with_models):
+    """Les fusions que le palier ne peut pas passer.
+
+    set_target_with_models : les modules, cibles et têtes, qui possèdent au
+    moins un modèle dans la base. Une fusion vers une cible sans modèle ne
+    passe que si une tête en possède : la migration de la cible reprend
+    alors les tables de la tête. Sinon les scripts de migration de la cible
+    tournent contre des tables qui n'existent pas.
+    """
+    return [
+        g
+        for g in lst_group
+        if (g["heads"] or g["orphans"] or g["helpers"])
+        and g["target"] not in set_target_with_models
+        and not set(g["heads"]) & set(set_target_with_models)
+    ]
+
+
+PENDING_STATES = ("to upgrade", "to install")
+
+
+def pending_to_restore(dct_before, dct_after):
+    """Les modules qu'une commande a laissés en attente : {module: état}.
+
+    dct_before et dct_after : {module: état} de ir_module_module avant et
+    après la commande. Un module que la commande a passé « to upgrade » ou
+    « to install » et qui y est resté retrouve son état d'avant (un module
+    absent d'avant était « uninstalled »). Sans cela, la commande suivante
+    le charge sans l'avoir demandé, et un module sans code reste en
+    attente : aucune désinstallation ne le voit plus, il arrive ainsi au
+    palier.
+    """
+    return {
+        module: dct_before.get(module, "uninstalled")
+        for module, etat in sorted(dct_after.items())
+        if etat in PENDING_STATES
+        and dct_before.get(module, "uninstalled") not in PENDING_STATES
+    }
 
 
 # Un module retiré faute de code, et son remplaçant quand le module ne
@@ -2442,6 +2631,18 @@ class TodoUpgrade:
             if self.repair_missing_foreign_keys(database_name) is not False:
                 self.dct_progression["state_1_foreign_keys"] = True
                 self.write_config()
+        # Avant la neutralisation et le nettoyage : un module dont le code
+        # source devance la base ne se charge pas, et le nettoyage purgerait
+        # ses tables. Obligatoire, sans question.
+        if self.dct_progression.get(
+            "state_1_restore_database"
+        ) and not self.dct_progression.get("state_1_code_ahead"):
+            if (
+                self.update_code_ahead(database_name, start_version)
+                is not None
+            ):
+                self.dct_progression["state_1_code_ahead"] = True
+                self.write_config()
         already_update_state_1 = False
 
         if not self.dct_progression.get("state_1_update_all"):
@@ -2572,6 +2773,10 @@ class TodoUpgrade:
                 )
 
             if lst_module_to_uninstall:
+                # « module uninstall » ne voit que l'état « installed ».
+                self.settle_pending_modules(
+                    database_name, lst_module_to_uninstall
+                )
                 self.uninstall_from_database(
                     lst_module_to_uninstall, database_name, start_version
                 )
@@ -2866,29 +3071,10 @@ class TodoUpgrade:
                 [False] * len(lst_next_version),
             )
 
-            # Special case to install module to fix migration. « dms » entre
-            # dans la liste par les renommages d'OpenUpgrade 13, qui y
-            # versent aussi muk_utils, muk_web_utils et muk_autovacuum,
-            # dépendances du seul thème MuK : sans muk_dms dans la base, ce
-            # serait installer une application DMS vide.
-            if (
-                next_version == 13
-                and "dms" in lst_module_to_analyse
-                and "muk_dms"
-                not in self.dct_progression.get("dct_module_exist", {}).keys()
-                and "muk_dms"
-                in (
-                    self.modules_of_database(last_database_name)
-                    or self.dct_module_per_version.get(next_version - 1)
-                    or []
-                )
-            ):
-                # Force install dms into odoo 12
-                if not config_state_4_install_module[index]:
-                    config_state_4_install_module[index] = ["dms"]
-                elif "dms" not in config_state_4_install_module[index]:
-                    config_state_4_install_module[index].append("dms")
-
+            # Les fusions d'OpenUpgrade vers un module que la base ne porte
+            # pas sont traitées juste avant le palier, par
+            # prepare_hop_modules : c'est là que les désinstallations du
+            # palier sont faites et que le graphe réel se lit.
             if not lst_module_install_module[index]:
                 lst_module_to_install = config_state_4_install_module[index]
                 if not lst_module_to_install:
@@ -3113,6 +3299,16 @@ class TodoUpgrade:
                             ]
                             lst_module_to_delete.extend(lst_to_extend)
 
+                    # Ce que la réponse garde, pour que le retrait d'avant
+                    # le palier dise qu'il passe outre.
+                    dct_garde = dict(
+                        self.dct_progression.get("state_4_missing_kept") or {}
+                    )
+                    dct_garde[str(next_version)] = sorted(
+                        set(lst_module_missing_next_version)
+                        - set(lst_module_to_delete)
+                    )
+                    self.dct_progression["state_4_missing_kept"] = dct_garde
                     if lst_module_to_delete:
                         msg = f"4.{index}.{chr(option_comment + 65)}.option - Choose delete missing module"
                         self.add_comment_progression(msg)
@@ -3322,6 +3518,24 @@ class TodoUpgrade:
                 )
 
             option_comment += 1
+            msg = (
+                f"4.{index}.{chr(option_comment + 65)} - Check the modules"
+                " before the hop"
+            )
+            self.add_comment_progression(msg)
+            # Sans drapeau : la vérification relit la base du palier et ne
+            # trouve plus rien une fois faite. Une reprise, un clone refait
+            # ou une réponse « n » à la question des modules sans code y
+            # repassent donc tous.
+            if not lst_upgrade_odoo[index] and not self.prepare_hop_modules(
+                last_database_name,
+                database_name_upgrade,
+                next_version,
+                end_version,
+            ):
+                return
+
+            option_comment += 1
             msg = f"4.{index}.{chr(option_comment + 65)} - Fix migrate code"
             self.add_comment_progression(msg)
 
@@ -3522,6 +3736,13 @@ class TodoUpgrade:
                     lst_module_install_module[index] = False
                     self.dct_progression["state_4_install_module"] = (
                         lst_module_install_module
+                    )
+                    # La recherche des modules sans code aussi : le clone
+                    # neuf les porte de nouveau, et la sauter les ferait
+                    # monter « to upgrade » sans code au palier.
+                    lst_module_search_missing_module[index] = False
+                    self.dct_progression["state_4_search_missing_module"] = (
+                        lst_module_search_missing_module
                     )
                     self.write_config()
                     print(
@@ -4005,7 +4226,13 @@ class TodoUpgrade:
             return
         print(f"✅ {efface} {t('attachment row(s) deleted.')}")
 
-    def get_rename_module(self, lst_module, next_version):
+    def read_apriori(self, next_version):
+        """Les renommages, fusions et suppressions d'OpenUpgrade vers
+        next_version : {"renamed", "merged", "deleted"}, ou None quand
+        apriori.py est introuvable. Lu une fois par version."""
+        cache = self.__dict__.setdefault("_apriori", {})
+        if next_version in cache:
+            return cache[next_version]
         path_search = f"odoo{next_version}.0/OCA_OpenUpgrade/"
         status, cmd_executed, lst_output = self.todo_upgrade_execute(
             f"find {path_search} -name apriori.py",
@@ -4016,7 +4243,7 @@ class TodoUpgrade:
             _logger.error(
                 f"Cannot find renamed module script apriori.py into path '{path_search}'"
             )
-            return lst_module
+            return None
         apriory_py = lst_output[0].strip()
 
         with open(apriory_py, "r") as f:
@@ -4024,11 +4251,22 @@ class TodoUpgrade:
 
         data_vars = {}
         exec(file_content, data_vars)
-        renamed_modules = dict(data_vars.get("renamed_modules", {}))
         # Jusqu'à OpenUpgrade 10.0, merged_modules est une liste de couples
         # (ancien, nouveau) ; un dictionnaire depuis 11.0. dict() lit les deux.
-        merged_modules = dict(data_vars.get("merged_modules", {}))
-        deleted_modules = data_vars.get("deleted_modules", [])
+        cache[next_version] = {
+            "renamed": dict(data_vars.get("renamed_modules", {})),
+            "merged": dict(data_vars.get("merged_modules", {})),
+            "deleted": list(data_vars.get("deleted_modules", [])),
+        }
+        return cache[next_version]
+
+    def get_rename_module(self, lst_module, next_version):
+        apriori = self.read_apriori(next_version)
+        if apriori is None:
+            return lst_module
+        renamed_modules = apriori["renamed"]
+        merged_modules = apriori["merged"]
+        deleted_modules = apriori["deleted"]
 
         lst_index_to_delete = []
         for index, module in enumerate(lst_module):
@@ -4209,22 +4447,29 @@ class TodoUpgrade:
             return list(lst_missing)
         return [module for module in lst_missing if module in lst_present]
 
-    def installed_dependents(self, database_name, module):
+    def installed_dependents(self, database_name, module, with_pending=False):
         """Les modules installés qui dépendent, directement ou non, de module.
 
+        with_pending compte aussi les modules « to upgrade » et « to
+        install » : la désinstallation d'Odoo les emporte comme les autres.
         Rend None quand la base ne répond pas, ou pour un nom qui n'est pas
         un identifiant de module : il entre tel quel dans la requête.
         """
         if not re.fullmatch(r"[A-Za-z0-9_]+", module or ""):
             return None
+        etats = (
+            "m.state IN ('installed', 'to upgrade', 'to install')"
+            if with_pending
+            else "m.state = 'installed'"
+        )
         status, _cmd, output = self.todo_upgrade_execute(
             f'psql -X -w -d {database_name} -tAc "WITH RECURSIVE dep(name) AS ('
             " SELECT m.name FROM ir_module_module m JOIN"
             " ir_module_module_dependency d ON d.module_id = m.id"
-            f" WHERE d.name = '{module}' AND m.state = 'installed'"
+            f" WHERE d.name = '{module}' AND {etats}"
             " UNION SELECT m.name FROM ir_module_module m JOIN"
             " ir_module_module_dependency d ON d.module_id = m.id"
-            " JOIN dep ON d.name = dep.name WHERE m.state = 'installed')"
+            f" JOIN dep ON d.name = dep.name WHERE {etats})"
             ' SELECT name FROM dep ORDER BY name;"',
             get_output=True,
             wait_at_error=False,
@@ -4944,6 +5189,614 @@ class TodoUpgrade:
         self.dct_progression["command_executed"] = self.lst_command_executed
         self.write_config()
         return lst
+
+    def note_module_action(self, step, action, module, detail=""):
+        """Inscrit dans `module_actions` ce que l'outil a fait d'un module.
+
+        Une entrée par (étape, action, module) : une reprise qui refait la
+        même action ne la double pas. Le rapport de migration la reprend
+        dans ses décisions.
+        """
+        lst = list(self.dct_progression.get("module_actions") or [])
+        entree = {
+            "step": step,
+            "action": action,
+            "module": module,
+            "detail": detail,
+        }
+        lst = [
+            e
+            for e in lst
+            if (e.get("step"), e.get("action"), e.get("module"))
+            != (step, action, module)
+        ]
+        lst.append(entree)
+        self.dct_progression["module_actions"] = lst
+        self.write_config()
+
+    def source_manifests(self, lst_module, version):
+        """{module: manifeste} du code de Odoo version, lu sur le disque."""
+        lst_dir = addons_dirs_of_version(version)
+        dct = {}
+        for module in lst_module:
+            for dossier in lst_dir:
+                manifeste = read_manifest(os.path.join(dossier, module))
+                if manifeste is not None:
+                    dct[module] = manifeste
+                    break
+        return dct
+
+    def code_ahead(self, database_name, start_version):
+        """Les modules installés dont le code source devance la base.
+
+        Rend code_ahead_of_database sur la base et le code de
+        start_version, ou None quand la base ne répond pas.
+        """
+        lignes = self.psql_lines(
+            database_name,
+            "SELECT name, state, coalesce(latest_version, '')"
+            " FROM ir_module_module WHERE state IN"
+            " ('installed', 'to upgrade', 'to install')",
+        )
+        if lignes is None:
+            return None
+        lst_known = []
+        dct_database = {}
+        for ligne in lignes:
+            nom, _sep, reste = ligne.partition("|")
+            etat, _sep, version = reste.partition("|")
+            lst_known.append(nom)
+            if etat in ("installed", "to upgrade"):
+                dct_database[nom] = version
+        serie = f"{int(float(start_version))}.0"
+        return code_ahead_of_database(
+            dct_database,
+            self.source_manifests(sorted(dct_database), start_version),
+            serie,
+            lst_known,
+        )
+
+    def module_states(self, database_name):
+        """{module: état} de ir_module_module, ou None quand la base ne
+        répond pas."""
+        lignes = self.psql_lines(
+            database_name, "SELECT name, state FROM ir_module_module"
+        )
+        if lignes is None:
+            return None
+        dct = {}
+        for ligne in lignes:
+            nom, _sep, etat = ligne.partition("|")
+            dct[nom] = etat
+        return dct
+
+    def restore_pending(self, database_name, dct_before):
+        """Remet à leur état d'avant les modules qu'une commande a laissés
+        en attente (pending_to_restore). Rend {module: état remis}, vide
+        quand rien n'est à remettre ou que la base ne répond pas."""
+        if dct_before is None:
+            return {}
+        dct_after = self.module_states(database_name)
+        if dct_after is None:
+            return {}
+        dct = pending_to_restore(dct_before, dct_after)
+        par_etat = {}
+        for module, etat in dct.items():
+            if re.fullmatch(r"[A-Za-z0-9_]+", module) and re.fullmatch(
+                r"[a-z ]+", etat
+            ):
+                par_etat.setdefault(etat, []).append(module)
+        for etat, lst in sorted(par_etat.items()):
+            liste = ", ".join(f"'{m}'" for m in lst)
+            self.psql_lines(
+                database_name,
+                f"UPDATE ir_module_module SET state = '{etat}'"
+                f" WHERE name IN ({liste}) AND state IN"
+                " ('to upgrade', 'to install') RETURNING name",
+            )
+        return dct
+
+    def settle_pending_modules(self, database_name, lst_module):
+        """Ramène à un état stable ceux de lst_module laissés en attente.
+
+        « module uninstall » ne cherche que l'état « installed » : un module
+        resté « to upgrade » ou « to remove » passerait à travers, et un
+        module « to install » n'est pas dans la base. Le premier redevient
+        « installed », le second « uninstalled ». Rend les noms ramenés,
+        vide quand la base ne répond pas.
+        """
+        noms = sorted(
+            {m for m in lst_module if re.fullmatch(r"[A-Za-z0-9_]+", m or "")}
+        )
+        if not noms:
+            return []
+        liste = ", ".join(f"'{nom}'" for nom in noms)
+        return (
+            self.psql_lines(
+                database_name,
+                "UPDATE ir_module_module SET state = CASE state"
+                " WHEN 'to install' THEN 'uninstalled' ELSE 'installed' END"
+                f" WHERE name IN ({liste}) AND state IN"
+                " ('to upgrade', 'to install', 'to remove') RETURNING name",
+            )
+            or []
+        )
+
+    def update_code_ahead(self, database_name, start_version):
+        """Met à jour, à la version source, les modules dont le code
+        devance la base.
+
+        Le code d'un module peut être plus récent que la base : une
+        version de manifeste plus haute que latest_version, ou une
+        dépendance nouvelle que la base n'a pas. Odoo ne charge pas un tel
+        module, et le nettoyage verrait ses tables comme obsolètes. Un
+        « -u » de ces seuls modules fait ce qu'Odoo fait à la mise à jour :
+        button_upgrade installe les dépendances nouvelles, et les
+        migrations du module à la version source tournent (un renommage de
+        table, par exemple). Un module dont une dépendance n'a pas de code
+        à la version source ne peut pas être mis à jour : il est signalé.
+
+        « -u » passe aussi « to upgrade » les dépendants installés, et une
+        commande qui échoue les y laisse : chaque commande rend ensuite aux
+        modules qu'elle a laissés en attente leur état d'avant
+        (restore_pending), pour que la suivante ne touche que les siens et
+        qu'un module sans code ne reste pas en attente. Ceux-là, hors des
+        modules en avance, sont signalés « not_loaded ».
+
+        Chaque module traité entre dans `code_ahead_updated` et dans
+        `module_actions`. Rend ce dict, ou None quand la base ne répond
+        pas : l'étape sera refaite à la reprise.
+        """
+        version = f"{int(float(start_version))}.0"
+        dct_ahead = self.code_ahead(database_name, start_version)
+        if dct_ahead is None:
+            print(
+                f"⚠️ {t('Cannot compare the code with the database')}"
+                f" '{database_name}'"
+            )
+            return None
+        if not dct_ahead:
+            return {}
+        lst_dep = sorted(
+            {d for v in dct_ahead.values() for d in v["missing_depends"]}
+        )
+        dct_code = module_code_versions(lst_dep, [start_version])
+        sans_code = {d for d in lst_dep if not dct_code.get(d)}
+        dct_result = {}
+        lst_update = []
+        print(
+            f"⬆ {len(dct_ahead)}"
+            f" {t('installed module(s) whose code is ahead of the database')}"
+            f" — Odoo {version} :"
+        )
+        for module, info in sorted(dct_ahead.items()):
+            bloque = sorted(set(info["missing_depends"]) & sans_code)
+            # Le détail gardé reste en anglais, comme les autres motifs de
+            # la progression : le rapport le montre tel quel, sa langue
+            # vient du libellé de l'action.
+            detail = f"{info['db_version'] or '?'} → {info['code_version']}"
+            if info["missing_depends"]:
+                detail += f", needs {', '.join(info['missing_depends'])}"
+            print(f"   {module} : {detail}")
+            entree = dict(info, detail=detail)
+            if bloque:
+                entree["status"] = "blocked"
+                entree["detail"] = (
+                    f"{detail}; dependency without code at Odoo {version}:"
+                    f" {', '.join(bloque)}"
+                )
+            else:
+                entree["status"] = "pending"
+                lst_update.append(module)
+            dct_result[module] = entree
+        commande = (
+            f"./run.sh {http_off_option(int(float(start_version)))}"
+            f" --stop-after-init -d {database_name} -u"
+        )
+        dct_remis = {}
+
+        def lancer(modules):
+            avant = self.module_states(database_name)
+            status, _cmd = self.todo_upgrade_execute(
+                f"{commande} {modules}",
+                single_source_odoo=True,
+                wait_at_error=False,
+            )
+            for module, etat in self.restore_pending(
+                database_name, avant
+            ).items():
+                dct_remis.setdefault(module, etat)
+            return status
+
+        if lst_update:
+            status = lancer(",".join(lst_update))
+            # Un seul module dont la vue ou la migration échoue fait tomber
+            # le lot entier ; Odoo garde ce qui a été validé module par
+            # module. Ceux qui restent en avance sont repris un par un : un
+            # « -u » seul ne touche que le module et ses dépendants.
+            if status:
+                for module in sorted(
+                    set(lst_update)
+                    & set(self.code_ahead(database_name, start_version) or {})
+                ):
+                    print(f"⧖ {t('Retrying alone:')} {module}")
+                    lancer(module)
+        dct_after = self.code_ahead(database_name, start_version) or {}
+        for module, entree in dct_result.items():
+            reste = dct_after.get(module)
+            if entree["status"] == "pending":
+                if reste is None:
+                    entree["status"] = "updated"
+                elif reste["missing_depends"]:
+                    # Une dépendance toujours absente : Odoo ne charge pas
+                    # le module, et ses modèles sortent du registre.
+                    entree["status"] = "not_loaded"
+                    entree["detail"] = (
+                        f"still not loaded, needs"
+                        f" {', '.join(reste['missing_depends'])}"
+                    )
+                else:
+                    # Il se charge, à l'ancienne version : sa mise à jour a
+                    # échoué, la sortie de la commande dit pourquoi.
+                    entree["status"] = "failed"
+                    entree["detail"] = (
+                        f"update failed, still {reste['db_version'] or '?'}"
+                        f" → {reste['code_version']}"
+                    )
+            action = {
+                "updated": "updated_at_source",
+                "failed": "update_failed",
+            }.get(entree["status"], "not_loaded")
+            self.note_module_action(version, action, module, entree["detail"])
+            if entree["status"] == "updated":
+                print(f"✅ {module} : {t('updated at the source version')}")
+            elif entree["status"] == "failed":
+                print(
+                    f"⚠️ {module} : {t('update failed at the source version')}"
+                    f" — {entree['detail']}"
+                )
+            else:
+                print(
+                    f"❌ {module} : {t('installed module not loaded')} —"
+                    f" {entree['detail']}"
+                )
+        for module, etat in sorted(dct_remis.items()):
+            # Une dépendance nouvelle remise « uninstalled » n'est pas dans
+            # la base : le module qui la réclame le dit déjà.
+            if module in dct_result or etat != "installed":
+                continue
+            # Un dépendant, ou une dépendance nouvelle, que la commande a
+            # laissé en attente : sans code ou sans chargement possible.
+            entree = {
+                "status": "not_loaded",
+                "detail": f"left pending by the update, put back {etat}",
+            }
+            dct_result[module] = entree
+            self.note_module_action(
+                version, "not_loaded", module, entree["detail"]
+            )
+            print(
+                f"❌ {module} : {t('installed module not loaded')} —"
+                f" {entree['detail']}"
+            )
+        self.dct_progression["code_ahead_updated"] = dct_result
+        self.write_config()
+        return dct_result
+
+    def module_applications(self, database_name, lst_module):
+        """Parmi lst_module, les applications ; vide quand la base ne
+        répond pas."""
+        noms = sorted(
+            {m for m in lst_module if re.fullmatch(r"[A-Za-z0-9_]+", m or "")}
+        )
+        if not noms:
+            return set()
+        liste = ", ".join(f"'{nom}'" for nom in noms)
+        lignes = self.psql_lines(
+            database_name,
+            f"SELECT name FROM ir_module_module WHERE name IN ({liste})"
+            " AND application",
+        )
+        return set(lignes or [])
+
+    def targets_with_models(self, database_name, lst_module):
+        """Parmi lst_module, ceux qui possèdent au moins un modèle dans la
+        base ; None quand la base ne répond pas."""
+        noms = sorted(
+            {m for m in lst_module if re.fullmatch(r"[A-Za-z0-9_]+", m or "")}
+        )
+        if not noms:
+            return set()
+        liste = ", ".join(f"'{nom}'" for nom in noms)
+        lignes = self.psql_lines(
+            database_name,
+            "SELECT DISTINCT module FROM ir_model_data"
+            f" WHERE model = 'ir.model' AND module IN ({liste})",
+        )
+        return None if lignes is None else set(lignes)
+
+    def merge_groups(self, last_database_name, database_name, merged):
+        """classify_merges sur la base du palier, dépendants lus dans la
+        base d'avant le palier et dans celle du palier ; None quand la base
+        du palier ne répond pas."""
+        lst_base = self.modules_of_database(database_name)
+        if lst_base is None:
+            return None
+        set_installed = set(lst_base)
+        lst_source = [
+            m
+            for m in sorted(set_installed)
+            if merged.get(m)
+            and merged[m] != m
+            and merged[m] not in set_installed
+        ]
+        if not lst_source:
+            return []
+        dct_before = {
+            m: self.installed_dependents(
+                last_database_name, m, with_pending=True
+            )
+            for m in lst_source
+        }
+        dct_after = {
+            m: self.installed_dependents(database_name, m, with_pending=True)
+            for m in lst_source
+        }
+        return classify_merges(
+            merged,
+            set_installed,
+            dct_before,
+            dct_after,
+            self.module_applications(database_name, lst_source),
+        )
+
+    def uninstall_no_code_before_hop(
+        self, last_database_name, database_name, next_version, end_version
+    ):
+        """Retire de la base du palier les modules sans code à next_version.
+
+        La liste vient de la base elle-même, nom porté par OpenUpgrade
+        compris (renommage ou fusion) : un module ne se cherche pas sous un
+        nom qu'il n'aura pas. Un module qu'apriori supprime est laissé à
+        OpenUpgrade. Un module dont un dépendant a du code à next_version
+        est gardé (split_removable). Le retrait se fait à la version
+        source, où le code existe : Odoo désinstalle aussi les dépendants.
+        Chaque module retiré est inscrit pour la cible et dans
+        `module_actions`. Rend la liste retirée, ou None quand la base ne
+        répond pas.
+        """
+        lst_base = self.modules_of_database(database_name)
+        if lst_base is None:
+            return None
+        apriori = self.read_apriori(next_version) or {
+            "renamed": {},
+            "merged": {},
+            "deleted": [],
+        }
+        dct_nom = {}
+        for module in lst_base:
+            if module in apriori["deleted"]:
+                continue
+            dct_nom[module] = (
+                apriori["renamed"].get(module)
+                or apriori["merged"].get(module)
+                or module
+            )
+        if not dct_nom:
+            return []
+        self.switch_odoo(next_version)
+        lst_missing, _dup = self.check_addons_exist(
+            sorted(set(dct_nom.values()))
+        )
+        set_missing = set(lst_missing or [])
+        lst_sans_code = sorted(
+            m for m, nom in dct_nom.items() if nom in set_missing
+        )
+        if not lst_sans_code:
+            return []
+        dct_dependents = {
+            module: self.installed_dependents(
+                database_name, module, with_pending=True
+            )
+            for module in lst_sans_code
+        }
+        lst_retrait, dct_gardes = split_removable(
+            lst_sans_code, dct_dependents
+        )
+        for module, survivants in dct_gardes.items():
+            print(
+                f"🛡 {module} : {t('kept, uninstalling it would remove')}"
+                f" {', '.join(survivants or ['?'])}"
+            )
+        if not lst_retrait:
+            return []
+        print(
+            f"🧹 {t('No code in Odoo')}{next_version},"
+            f" {t('uninstalled before the hop')} : {', '.join(lst_retrait)}"
+        )
+        # Une réponse antérieure a pu garder ces modules, en attendant que
+        # leur code soit migré : il ne l'a pas été, et OpenUpgrade ne
+        # chargerait rien pour eux.
+        lst_garde = (
+            self.dct_progression.get("state_4_missing_kept") or {}
+        ).get(str(next_version)) or []
+        lst_contre = sorted(set(lst_retrait) & set(lst_garde))
+        if lst_contre:
+            print(
+                f"⚠️ {t('Kept by an earlier answer, still without code:')}"
+                f" {', '.join(lst_contre)}"
+            )
+        self.note_removed_without_code(
+            database_name, lst_retrait, next_version, end_version
+        )
+        # « module uninstall » ne voit que l'état « installed ».
+        self.settle_pending_modules(database_name, lst_retrait)
+        self.switch_odoo(next_version - 1)
+        self.uninstall_from_database(
+            lst_retrait, database_name, next_version - 1
+        )
+        self.forget_modules(database_name, lst_retrait)
+        self.switch_odoo(next_version)
+        lst_reste = self.still_installed(database_name, lst_retrait) or []
+        for module in lst_retrait:
+            if module in lst_reste:
+                continue
+            self.note_module_action(
+                f"{next_version}.0",
+                "no_code_uninstalled",
+                module,
+                f"no code in Odoo {next_version}.0",
+            )
+        return [m for m in lst_retrait if m not in lst_reste]
+
+    def handle_apriori_merges(
+        self, last_database_name, database_name, next_version
+    ):
+        """Traite les fusions d'OpenUpgrade vers un module non installé.
+
+        Voir classify_merges. Les orphelins sont désinstallés à la version
+        source : sans eux, la fusion n'allume pas la cible. Une cible dont
+        le groupe n'a que des auxiliaires est installée à la version
+        source, pour que ses tables existent quand ses scripts de
+        migration tournent. Un groupe qui a une tête est laissé à la
+        fusion : la migration de la cible reprend les données de la tête,
+        sauf quand une tête n'a pas de code à la version source — la cible
+        y est alors installée, comme pour des auxiliaires. Un renommage
+        n'est pas examiné : c'est le même module sous un autre nom, et ses
+        tables viennent avec lui.
+
+        Puis la garde : rend False, avec un message, quand une fusion
+        copierait encore un état installé sur une cible sans aucun modèle
+        dans la base, sans tête qui en ait ; True sinon.
+        """
+        apriori = self.read_apriori(next_version)
+        if not apriori or not apriori["merged"]:
+            return True
+        merged = apriori["merged"]
+        lst_group = self.merge_groups(
+            last_database_name, database_name, merged
+        )
+        if not lst_group:
+            return True
+        version_source = f"{next_version - 1}.0"
+        lst_orphan = sorted(m for g in lst_group for m in g["orphans"])
+        lst_head = sorted(m for g in lst_group for m in g["heads"])
+        dct_code_head = (
+            module_code_versions(lst_head, [next_version - 1])
+            if lst_head
+            else {}
+        )
+        lst_target = sorted(
+            g["target"]
+            for g in lst_group
+            if (not g["heads"] and g["helpers"])
+            or any(not dct_code_head.get(m) for m in g["heads"])
+        )
+        if lst_orphan or lst_target:
+            self.switch_odoo(next_version - 1)
+        if lst_orphan:
+            print(
+                f"🧹 {t('Merged by OpenUpgrade into a module that is not')}"
+                f" {t('installed, nothing to carry')} :"
+                f" {', '.join(lst_orphan)}"
+            )
+            self.uninstall_from_database(
+                lst_orphan, database_name, next_version - 1
+            )
+            lst_reste = self.still_installed(database_name, lst_orphan) or []
+            for groupe in lst_group:
+                for module in groupe["orphans"]:
+                    if module in lst_reste:
+                        continue
+                    self.note_module_action(
+                        version_source,
+                        "merge_orphan_uninstalled",
+                        module,
+                        f"merged into {groupe['target']}, not installed:"
+                        " nothing to carry",
+                    )
+        if lst_target:
+            dct_code = module_code_versions(lst_target, [next_version - 1])
+            lst_installable = [m for m in lst_target if dct_code.get(m)]
+            if lst_installable:
+                print(
+                    f"⧖ {t('Installed at the source version, target of an')}"
+                    f" {t('OpenUpgrade merge')} : {', '.join(lst_installable)}"
+                )
+                self.install_from_database(
+                    lst_installable, database_name, next_version - 1
+                )
+            lst_ok = self.installed_among(database_name, lst_installable) or []
+            for groupe in lst_group:
+                if groupe["target"] in lst_ok:
+                    self.note_module_action(
+                        version_source,
+                        "merge_target_installed",
+                        groupe["target"],
+                        f"{', '.join(groupe['heads'] + groupe['helpers'])}"
+                        f" merged into it at Odoo {next_version}.0",
+                    )
+        if lst_orphan or lst_target:
+            self.switch_odoo(next_version)
+
+        lst_group = self.merge_groups(
+            last_database_name, database_name, merged
+        )
+        if not lst_group:
+            return True
+        avec_modeles = self.targets_with_models(
+            database_name,
+            [g["target"] for g in lst_group]
+            + [m for g in lst_group for m in g["heads"]],
+        )
+        lst_bloque = blocking_merges(lst_group, avec_modeles or set())
+        if not lst_bloque:
+            return True
+        print(
+            f"\n❌ {t('OpenUpgrade would merge an installed module into a')}"
+            f" {t('module that has no model in the database: its migration')}"
+            f" {t('scripts would run against tables that do not exist.')}"
+        )
+        for groupe in lst_bloque:
+            print(
+                "   "
+                + ", ".join(
+                    groupe["heads"] + groupe["orphans"] + groupe["helpers"]
+                )
+                + f" → {groupe['target']}"
+            )
+        print(
+            f"   {t('Install the target at the source version, or uninstall')}"
+            f" {t('the merged modules, then relaunch.')}"
+            f" '{database_name}' {t('is left as it is.')}"
+        )
+        self.record_event(
+            "test",
+            "apriori_merge_guard",
+            1,
+            "; ".join(
+                ",".join(g["heads"] + g["orphans"] + g["helpers"])
+                + f"->{g['target']}"
+                for g in lst_bloque
+            ),
+        )
+        return False
+
+    def prepare_hop_modules(
+        self, last_database_name, database_name, next_version, end_version
+    ):
+        """Ce que la base du palier doit être juste avant OpenUpgrade.
+
+        D'abord les modules sans code à next_version, retirés avec leurs
+        dépendants ; puis les fusions d'apriori vers un module non
+        installé. Rend False quand la garde refuse le palier.
+        """
+        self.uninstall_no_code_before_hop(
+            last_database_name, database_name, next_version, end_version
+        )
+        return self.handle_apriori_merges(
+            last_database_name, database_name, next_version
+        )
 
     def repair_cow_render(self, database_name):
         """Les copies de site qui passent le palier et rendent 500 après.

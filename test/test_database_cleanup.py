@@ -101,8 +101,22 @@ class FakeCursor:
     le fait échouer tout de suite.
     """
 
-    def __init__(self, journal):
+    def __init__(self, journal, rows=None):
         self.journal = journal
+        # Les réponses SQL de la lecture des propriétaires, par fragment de
+        # requête : vide par défaut, aucun module de la base ne possède rien.
+        self.rows = rows or {}
+        self._last = []
+
+    def execute(self, sql):
+        self._last = []
+        for fragment, rows in self.rows.items():
+            if fragment in sql:
+                self._last = list(rows)
+                break
+
+    def fetchall(self):
+        return self._last
 
     def commit(self):
         self.journal.append(("commit", None))
@@ -1092,6 +1106,202 @@ class TestItRefusesTheWrongOdooVersion(unittest.TestCase):
         cleanup.checkout_version = lambda: None
         self.addCleanup(setattr, cleanup, "checkout_version", original_checkout)
         self.assertIsNone(cleanup.require_matching_version("db"))
+
+
+def ligne_de(nom, **attributs):
+    """Une ligne d'assistant avec les champs que lit la protection."""
+    import types
+
+    line = FakeLine(nom)
+    for cle, valeur in attributs.items():
+        setattr(line, cle, types.SimpleNamespace(**valeur))
+    return line
+
+
+# Un module installé que le registre ne charge pas (x_lot_edit) et un
+# module chargé (x_dossier_lot) qui ajoute une colonne à un modèle tiers.
+PROPRIETAIRES = {
+    "SELECT name FROM ir_module_module": [("x_lot_edit",), ("x_dossier_lot",)],
+    "FROM ir_model m": [("x.lot.edit", "x_lot_edit")],
+    "information_schema.columns": [(1,)],
+    "FROM ir_model_fields f": [
+        ("x.dossier", "lot_edit_id", "x_dossier_lot", None),
+        ("x.lot.edit", "group_ids", "x_lot_edit", "x_lot_edit_group_rel"),
+    ],
+    "FROM ir_model_relation r": [("x_lot_edit_field_rel", "x_lot_edit")],
+}
+
+
+class TestWhatAModuleOfTheDatabaseOwnsStays(unittest.TestCase):
+    """Un module installé mais non chargé garde ses modèles, ses tables,
+    ses colonnes et ses xmlid : les purger détruit les données que sa
+    propre migration attend au palier suivant."""
+
+    def lancer(self, models, rows=PROPRIETAIRES, dry_run=False):
+        import json
+
+        journal = []
+        cursor = FakeCursor(journal, rows=rows)
+        env = FakeEnv(models, journal, cursor=cursor)
+        env.registry = type("R", (), {"_init_modules": {"x_dossier_lot"}})()
+        namespace = {"env": env}
+        exec(cleanup.build_script(1, dry_run), namespace)  # noqa: S102
+        return json.loads(json.dumps(namespace["report"]))
+
+    def test_models_tables_columns_and_data_of_owned_modules_stay(self):
+        lignes = {
+            "models": [ligne_de("x.lot.edit"), ligne_de("x.orphelin")],
+            "tables": [
+                ligne_de("x_lot_edit"),
+                ligne_de("x_lot_edit_field_rel"),
+                ligne_de("x_lot_edit_group_rel"),
+                ligne_de("x_table_morte"),
+            ],
+            "columns": [
+                ligne_de("lot_edit_id", model_id={"model": "x.dossier"}),
+                # Même nom de colonne, autre modèle : elle part.
+                ligne_de("lot_edit_id", model_id={"model": "x.autre"}),
+            ],
+            "data": [
+                ligne_de(
+                    "x_lot_edit.action", data_id={"module": "x_lot_edit"}
+                ),
+                ligne_de("x_parti.vue", data_id={"module": "x_parti"}),
+            ],
+        }
+        models = {
+            model: FakeModel(lignes[kind])
+            for kind, model in cleanup.ORDER
+            if kind in lignes
+        }
+        report = self.lancer(models)
+        purge = {
+            kind: [line.name for line in lignes[kind] if line.purged]
+            for kind in lignes
+        }
+        self.assertEqual(purge["models"], ["x.orphelin"])
+        self.assertEqual(purge["tables"], ["x_table_morte"])
+        self.assertEqual(purge["columns"], ["lot_edit_id"])
+        self.assertFalse(lignes["columns"][0].purged)
+        self.assertTrue(lignes["columns"][1].purged)
+        self.assertEqual(purge["data"], ["x_parti.vue"])
+        gardes = {(k, n): (m, charge) for k, n, m, charge in report["kept"]}
+        self.assertEqual(
+            gardes[("models", "x.lot.edit")], ("x_lot_edit", False)
+        )
+        self.assertEqual(
+            gardes[("columns", "lot_edit_id")], ("x_dossier_lot", True)
+        )
+        self.assertIn(("tables", "x_lot_edit_group_rel"), gardes)
+        self.assertIn(("tables", "x_lot_edit_field_rel"), gardes)
+        self.assertEqual(len(report["kept"]), 6)
+
+    def test_kept_entries_are_not_announced_in_a_dry_run(self):
+        models = {
+            "cleanup.purge.wizard.table": FakeModel(
+                [ligne_de("x_lot_edit"), ligne_de("x_table_morte")]
+            )
+        }
+        report = self.lancer(models, dry_run=True)
+        would = [n for e in report["rounds"][0] for n in e["would"]]
+        self.assertEqual(would, ["x_table_morte"])
+
+    def test_unreadable_ownership_purges_nothing_it_protects(self):
+        class Muet(FakeCursor):
+            def execute(self, sql):
+                raise RuntimeError("relation absente")
+
+        lignes = [ligne_de("x_table_morte")]
+        journal = []
+        env = FakeEnv(
+            {"cleanup.purge.wizard.table": FakeModel(lignes)},
+            journal,
+            cursor=Muet(journal),
+        )
+        namespace = {"env": env}
+        exec(cleanup.build_script(1, False), namespace)  # noqa: S102
+        self.assertFalse(lignes[0].purged)
+        self.assertTrue(namespace["report"]["failed"])
+
+    def test_an_installed_module_without_code_is_not_uninstalled(self):
+        # La purge OCA des modules désinstalle un module installé sans
+        # code ; ses tables partaient alors à la passe suivante.
+        lignes = [ligne_de("x_lot_edit"), ligne_de("x_parti")]
+        report = self.lancer(
+            {"cleanup.purge.wizard.module": FakeModel(lignes)}
+        )
+        self.assertFalse(lignes[0].purged)
+        self.assertTrue(lignes[1].purged)
+        self.assertEqual(
+            report["kept"], [["modules", "x_lot_edit", "x_lot_edit", False]]
+        )
+
+    def test_the_kept_list_is_the_one_of_the_last_pass(self):
+        # Une entrée gardée à une passe puis purgée à la suivante ne reste
+        # pas annoncée comme gardée.
+        import json
+
+        class Changeant(FakeCursor):
+            passes = 0
+
+            def execute(self, sql):
+                if "SELECT name FROM ir_module_module" in sql:
+                    Changeant.passes += 1
+                rows = self.rows if Changeant.passes < 2 else {}
+                self._last = []
+                for fragment, valeur in rows.items():
+                    if fragment in sql:
+                        self._last = list(valeur)
+                        break
+
+        lignes = [ligne_de("x_lot_edit"), ligne_de("x_table_morte")]
+        journal = []
+        env = FakeEnv(
+            {"cleanup.purge.wizard.table": FakeModel(lignes)},
+            journal,
+            cursor=Changeant(journal, rows=PROPRIETAIRES),
+        )
+        env.registry = type("R", (), {"_init_modules": set()})()
+        namespace = {"env": env}
+        exec(cleanup.build_script(3, False), namespace)  # noqa: S102
+        report = json.loads(json.dumps(namespace["report"]))
+        self.assertTrue(lignes[0].purged)
+        self.assertEqual(report["kept"], [])
+
+    def test_a_table_with_its_own_name_is_known_by_its_columns(self):
+        # Un modèle protégé dont la table ne porte pas le nom deviné : la
+        # table se reconnaît à ses colonnes, toutes des champs du modèle.
+        rows = dict(PROPRIETAIRES)
+        rows["FROM ir_model_fields f"] = [
+            ("x.lot.edit", "name", "x_lot_edit", None),
+            ("x.lot.edit", "lot_id", "x_lot_edit", None),
+        ]
+        rows["information_schema.columns"] = [
+            ("id",),
+            ("name",),
+            ("lot_id",),
+            ("create_uid",),
+        ]
+        lignes = [ligne_de("x_ancien_nom")]
+        report = self.lancer(
+            {"cleanup.purge.wizard.table": FakeModel(lignes)}, rows=rows
+        )
+        self.assertFalse(lignes[0].purged)
+        self.assertEqual(
+            report["kept"],
+            [["tables", "x_ancien_nom", "x_lot_edit", False]],
+        )
+
+    def test_the_render_names_the_module_not_loaded(self):
+        report = {
+            "rounds": [[]],
+            "missing": [],
+            "failed": [],
+            "kept": [["tables", "x_lot_edit", "x_lot_edit", False]],
+        }
+        texte = cleanup.render(report, "db")
+        self.assertIn("x_lot_edit", texte)
+        self.assertIn(cleanup.t("installed module not loaded"), texte)
 
 
 if __name__ == "__main__":
