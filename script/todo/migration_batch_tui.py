@@ -28,6 +28,7 @@ pour continuer la migration en ligne de commande dans ce checkout.
 import datetime
 import os
 import re
+import shutil
 import subprocess
 import sys
 
@@ -58,6 +59,19 @@ CAPTURE_LINES = 1000
 # Période de rafraîchissement du tableau de bord, en secondes.
 REFRESH = 1.0
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*\x07|\r")
+
+# Volet latéral de chaque écran (+ / - / 0) : largeur par défaut, en
+# colonnes. Le CSS en est GÉNÉRÉ (voir `_PANE_CSS`) : « 0 » revient donc
+# exactement à la largeur que la feuille de style donnerait seule.
+PANE_DEFAULT = {"prepare": 44, "dashboard": 62}
+# Plancher du volet latéral, et ce qu'il laisse au volet principal : un
+# volet élargi jusqu'au bord ne laisserait plus rien à lire de l'autre côté.
+PANE_MIN = 20
+MAIN_MIN = 40
+PANE_STEP = 4
+# La préférence qui garde la largeur choisie, une entrée par écran ; une
+# entrée absente veut dire « la largeur par défaut ».
+PANE_PREF = "migration_batch_pane_widths"
 
 STATUS_LABEL = {
     migration_batch.STATUS_RUNNING: ("▶", "Running"),
@@ -297,12 +311,113 @@ def first_here_default():
         return False
 
 
+def clamp_width(value, total=None):
+    """La largeur `value` du volet latéral, bornée : jamais sous PANE_MIN,
+    et, quand `total` (la largeur que se partagent les deux volets) est
+    connu et positif, jamais au point de laisser moins de MAIN_MIN au
+    volet principal. `total` vaut 0 tant que l'écran n'est pas rendu : seul
+    le plancher s'applique alors."""
+    largeur = max(PANE_MIN, int(value))
+    if total and total > 0:
+        largeur = min(largeur, max(PANE_MIN, total - MAIN_MIN))
+    return largeur
+
+
+def _pane_prefs():
+    """Le dict de la préférence PANE_PREF, copié ; {} s'il est absent,
+    d'un autre type, ou si les préférences sont illisibles."""
+    try:
+        from script.todo import todo_prefs
+
+        valeur = todo_prefs.get(PANE_PREF)
+    except Exception:  # pragma: no cover - préférences illisibles
+        return {}
+    return dict(valeur) if isinstance(valeur, dict) else {}
+
+
+def stored_width(screen):
+    """La largeur gardée du volet latéral de `screen` (« prepare » ou
+    « dashboard »), ou sa largeur par défaut. Une valeur qui n'est pas un
+    entier positif (un booléen en est un pour Python) est ignorée."""
+    valeur = _pane_prefs().get(screen)
+    if isinstance(valeur, int) and not isinstance(valeur, bool) and valeur > 0:
+        return valeur
+    return PANE_DEFAULT[screen]
+
+
+def store_width(screen, width):
+    """Garde la largeur du volet de `screen` ; None ou la largeur par
+    défaut retirent l'entrée. Une préférence impossible à écrire ne lève
+    pas : la largeur vaut alors pour cette session seulement."""
+    dct = _pane_prefs()
+    if width is None or width == PANE_DEFAULT[screen]:
+        dct.pop(screen, None)
+    else:
+        dct[screen] = int(width)
+    try:
+        from script.todo import todo_prefs
+
+        todo_prefs.set(PANE_PREF, dct)
+    except Exception:  # pragma: no cover - disque plein, dossier refusé
+        pass
+
+
+def next_waiting(entries, statuses, session):
+    """La session suivante, après `session` et en bouclant, qui attend une
+    réponse ; celle-ci même si elle est la seule ; None si aucune."""
+    sessions = [e["session"] for e in entries]
+    attente = [
+        i
+        for i, st in enumerate(statuses)
+        if st["status"] == migration_batch.STATUS_WAITING
+    ]
+    if not attente:
+        return None
+    courant = sessions.index(session) if session in sessions else -1
+    suivantes = [i for i in attente if i > courant]
+    return sessions[(suivantes or attente)[0]]
+
+
+def matches_filter(entry, texte):
+    """Vrai quand le nom de base de `entry` contient `texte`, sans égard à
+    la casse ; un filtre vide garde tout."""
+    texte = (texte or "").strip().lower()
+    return not texte or texte in (entry.get("database") or "").lower()
+
+
+def report_path(entry, principal):
+    """Le rapport HTML de la migration de `entry` : là où
+    report_migration.default_output l'écrit, relatif au checkout où la
+    migration tourne (son checkout de travail, ou le principal)."""
+    racine = entry.get("worktree") or principal
+    return os.path.join(
+        racine,
+        "private",
+        "odoo",
+        "migration",
+        entry["database"],
+        "report_migration",
+        "index.html",
+    )
+
+
+def pager_argv(chemin):
+    """La commande qui ouvre le journal `chemin` dans un pager, à la fin :
+    `less -R +G` (garde les couleurs), sinon `more` ; None sans l'un ni
+    l'autre."""
+    if shutil.which("less"):
+        return ["less", "-R", "+G", chemin]
+    if shutil.which("more"):
+        return ["more", chemin]
+    return None
+
+
 # --- Application Textual ----------------------------------------------------
 
 CSS = """
 #resources { height: auto; padding: 0 1; background: $panel; }
 #prep_body { height: 1fr; }
-#picker { width: 44; border-right: solid $accent; }
+#picker { border-right: solid $accent; }
 #path { margin: 0 0 1 0; }
 #b_reload { width: 100%; margin: 0 0 1 0; }
 #right { width: 1fr; }
@@ -314,7 +429,13 @@ CSS = """
 #edit Select { width: 16; }
 #messages { height: auto; max-height: 8; padding: 0 1; }
 #dash_body { height: 1fr; }
-#entries { width: 62; height: 100%; border-right: solid $accent; }
+#side { height: 100%; border-right: solid $accent; }
+#entries { height: 1fr; }
+#filter { display: none; }
+#filter.shown { display: block; }
+#main { width: 1fr; }
+#modes { height: auto; color: $text-muted; padding: 0 1; }
+.fullscreen .side_pane, .fullscreen .chrome { display: none; }
 #tabs { height: 1fr; }
 #tabs TabPane { height: 1fr; padding: 0; }
 #out_scroll, #state_scroll { height: 1fr; }
@@ -325,6 +446,22 @@ CSS = """
 #confirm { width: 60; height: auto; padding: 1 2; border: thick $error;
     background: $surface; }
 ConfirmScreen { align: center middle; }
+HelpScreen { align: center middle; }
+#help { width: 84; max-width: 100%; height: 90%; padding: 1 2;
+    border: thick $accent; background: $surface; }
+#help_body { height: 1fr; }
+#help_close { height: auto; color: $text-muted; padding: 1 0 0 0; }
+"""
+
+# GÉNÉRÉ depuis les constantes, jamais recopié : une largeur en dur ici
+# dériverait du jour où PANE_DEFAULT change, et « 0 » ne ramènerait plus à
+# la largeur que dessine la feuille de style. Le volet principal n'a PAS de
+# min-width : elle le pousserait au-delà du bord droit quand le volet latéral
+# et elle dépassent le terminal. Son plancher, MAIN_MIN, vient de
+# clamp_width, appliqué au rendu et à chaque redimensionnement.
+_PANE_CSS = f"""
+#picker {{ width: {PANE_DEFAULT["prepare"]}; }}
+#side {{ width: {PANE_DEFAULT["dashboard"]}; }}
 """
 
 
@@ -333,6 +470,7 @@ def build_app(pending, principal=None):
     reste importable, et ses fonctions testables, sans lui."""
     from rich.text import Text
     from textual.app import App, ComposeResult
+    from textual.binding import Binding
     from textual.containers import Horizontal, Vertical, VerticalScroll
     from textual.screen import ModalScreen, Screen
     from textual.widgets import (
@@ -391,13 +529,252 @@ def build_app(pending, principal=None):
             event.stop()
             self.dismiss(event.button.id == "c_yes")
 
-    class PrepareScreen(Screen):
-        """Choisir les sauvegardes, corriger le tableau, lancer."""
+    class HelpScreen(ModalScreen):
+        """Touche h : les raccourcis de l'écran qui l'ouvre, par groupe.
+
+        `groups` est une liste de (titre, [(touches, description)]),
+        engendrée depuis les BINDINGS de l'écran (PaneScreen.help_groups) :
+        une liste recopiée à la main dériverait à la première touche
+        ajoutée. Un second h ne rouvre rien : sous un écran modal, Textual
+        ne consulte plus les liaisons sans priorité des écrans dessous.
+        """
 
         BINDINGS = [
-            ("escape", "cancel", t("Cancel")),
-            ("ctrl+l", "launch", t("Launch in the TUI")),
-            ("f5", "reload_tree", t("Refresh the files")),
+            Binding("escape,h,q", "close_help", t("Close"), show=False),
+        ]
+
+        def __init__(self, title, groups):
+            super().__init__()
+            self.title_text = title
+            self.groups = groups
+
+        def compose(self) -> ComposeResult:
+            from rich.table import Table
+
+            table = Table.grid(padding=(0, 2))
+            table.add_column(style="bold", no_wrap=True)
+            table.add_column()
+            for titre, lignes in self.groups:
+                table.add_row(Text(titre, style="underline"), "")
+                for touches, description in lignes:
+                    table.add_row(touches, Text(description))
+                table.add_row("", "")
+            with Vertical(id="help"):
+                yield Static(Text(self.title_text, style="bold"))
+                with VerticalScroll(id="help_body"):
+                    yield Static(table, id="help_keys")
+                # Hors du bloc qui défile : la façon de sortir et la règle
+                # des champs de saisie restent visibles sans défiler.
+                yield Static(
+                    Text(
+                        t("Escape, h or q closes this help.")
+                        + "\n"
+                        + t(
+                            "In a text field, letters are typed into it:"
+                            " leave the field (Tab or a click) to use"
+                            " them as shortcuts."
+                        )
+                    ),
+                    id="help_close",
+                )
+
+        def action_close_help(self):
+            self.dismiss(None)
+
+    class PaneScreen(Screen):
+        """Ce que les deux écrans partagent : l'aide (h), la largeur du
+        volet latéral (+, -, 0, gardée dans les préférences) et le plein
+        écran du volet principal (z).
+
+        Chaque sous-classe nomme PANE_KEY (« prepare » ou « dashboard »,
+        la clé de PANE_DEFAULT et de la préférence), PANE_ID (le volet
+        latéral, classe CSS « side_pane ») et BODY_ID (le conteneur que les
+        deux volets se partagent), et HELP_GROUPS : (titre, [actions]).
+        Le plein écran est la classe « fullscreen » de l'écran : elle
+        masque `.side_pane` et `.chrome` (bandeaux et boutons).
+
+        Les lettres sont liées SANS priority=True : avec la priorité,
+        Textual les chercherait aussi sous un écran modal (h rouvrirait
+        l'aide par-dessus elle-même, z basculerait sous une confirmation).
+        Sans elle, un champ de saisie focalisé garde ses caractères
+        imprimables (Input.check_consume_key retire leurs liaisons de la
+        chaîne), et taper une réponse ne déclenche aucune action.
+        Échap n'est PAS liée ici : chaque écran la garde pour sa sortie,
+        et sa méthode quitte d'abord le plein écran (leave_fullscreen).
+        """
+
+        PANE_KEY = ""
+        PANE_ID = ""
+        BODY_ID = ""
+        HELP_GROUPS = []
+        # Le widget qui reçoit le focus en entrant en plein écran
+        # (main_focus, MAIN_FOCUS par défaut) et en en sortant
+        # (SIDE_FOCUS). Aucun des deux ne garde les lettres : un champ de
+        # saisie les avalerait, et z ne rendrait plus la main.
+        MAIN_FOCUS = ""
+        SIDE_FOCUS = ""
+
+        # h EN PREMIER : le pied d'écran montre les liaisons dans l'ordre,
+        # et c'est elle qui explique les autres quand la place manque.
+        BINDINGS = [
+            Binding("h", "show_help", t("Help")),
+            Binding("plus", "grow_pane", t("Widen the side pane")),
+            Binding("minus", "shrink_pane", t("Narrow the side pane")),
+            Binding(
+                "0",
+                "reset_pane",
+                t("Default width of the side pane"),
+                show=False,
+            ),
+            Binding("z", "toggle_fullscreen", t("Full screen")),
+        ]
+
+        def __init__(self):
+            super().__init__()
+            # pane_wanted : la largeur demandée (préférence, +, -), bornée
+            # par le seul plancher. pane_width : celle qui est posée, bornée
+            # aussi par le terminal. Un terminal rétréci puis rélargi
+            # retrouve ainsi la largeur demandée.
+            self.pane_wanted = stored_width(self.PANE_KEY)
+            self.pane_width = self.pane_wanted
+
+        def apply_stored_width(self):
+            """Pose la largeur gardée à l'ouverture de l'écran, puis la
+            borne au premier rendu, quand la largeur du conteneur est
+            connue : une largeur gardée sur un terminal plus large ne
+            masque pas le volet principal."""
+            self.query_one(self.PANE_ID).styles.width = self.pane_width
+            self.call_after_refresh(self.fit_pane_width)
+
+        def fit_pane_width(self):
+            """Borne la largeur demandée sur la largeur actuelle du
+            conteneur, sans toucher à la préférence."""
+            self.set_pane_width(self.pane_wanted, persist=False)
+
+        def on_resize(self, event) -> None:
+            self.call_after_refresh(self.fit_pane_width)
+
+        # -- volet latéral ---------------------------------------------- #
+        def set_pane_width(self, largeur, persist=True):
+            """Pose la largeur du volet latéral, bornée par clamp_width sur
+            la largeur actuelle du conteneur ; la garde si `persist`."""
+            total = self.query_one(self.BODY_ID).size.width
+            self.pane_wanted = clamp_width(largeur)
+            self.pane_width = clamp_width(largeur, total)
+            self.query_one(self.PANE_ID).styles.width = self.pane_width
+            if persist:
+                self.pane_wanted = self.pane_width
+                store_width(self.PANE_KEY, self.pane_width)
+
+        def action_grow_pane(self):
+            self.set_pane_width(self.pane_width + PANE_STEP)
+
+        def action_shrink_pane(self):
+            self.set_pane_width(self.pane_width - PANE_STEP)
+
+        def action_reset_pane(self):
+            self.set_pane_width(PANE_DEFAULT[self.PANE_KEY], persist=False)
+            store_width(self.PANE_KEY, None)
+
+        # -- plein écran ------------------------------------------------ #
+        def action_toggle_fullscreen(self):
+            if self.leave_fullscreen():
+                return
+            self.add_class("fullscreen")
+            # Le focus quitte le volet masqué : Textual le donnerait sinon
+            # au premier widget focalisable restant, un champ de saisie
+            # masqué lui aussi, où les lettres suivantes se taperaient.
+            focus = self.focused
+            volet = self.query_one(self.PANE_ID)
+            if focus is None or volet in focus.ancestors_with_self:
+                self.query_one(self.main_focus()).focus()
+
+        def main_focus(self):
+            """Le sélecteur du widget du volet principal qui reçoit le
+            focus en plein écran."""
+            return self.MAIN_FOCUS
+
+        def leave_fullscreen(self):
+            """Quitte le plein écran et rend le focus au volet latéral ;
+            True s'il était actif (Échap s'arrête alors là, sans quitter
+            l'écran)."""
+            if not self.has_class("fullscreen"):
+                return False
+            self.remove_class("fullscreen")
+            self.query_one(self.SIDE_FOCUS).focus()
+            return True
+
+        # -- aide ------------------------------------------------------- #
+        def help_groups(self):
+            """Les groupes de l'aide : pour chaque (titre, actions) de
+            HELP_GROUPS, les touches de chaque action prises dans les
+            BINDINGS de la classe et de ses parents, dans cet ordre."""
+            liaisons = []
+            for cls in type(self).__mro__:
+                for liaison in cls.__dict__.get("BINDINGS", []):
+                    if not isinstance(liaison, Binding):
+                        liaison = Binding(*liaison)
+                    liaisons.append(liaison)
+            groupes = []
+            for titre, actions in self.HELP_GROUPS:
+                lignes = []
+                for action in actions:
+                    trouvees = [b for b in liaisons if b.action == action]
+                    if not trouvees:
+                        continue
+                    touches = " / ".join(
+                        self.app.get_key_display(Binding(k.strip(), action))
+                        for b in trouvees
+                        for k in b.key.split(",")
+                    )
+                    lignes.append((touches, trouvees[0].description))
+                if lignes:
+                    groupes.append((titre, lignes))
+            return groupes
+
+        def action_show_help(self):
+            self.app.push_screen(
+                HelpScreen(
+                    f"{t('Keyboard shortcuts')} — {self.app.title}",
+                    self.help_groups(),
+                )
+            )
+
+    class PrepareScreen(PaneScreen):
+        """Choisir les sauvegardes, corriger le tableau, lancer."""
+
+        PANE_KEY = "prepare"
+        PANE_ID = "#picker"
+        BODY_ID = "#prep_body"
+        MAIN_FOCUS = "#rows"
+        SIDE_FOCUS = "#tree"
+        # L'arbre d'abord, pas le champ chemin : une lettre tapée dans un
+        # champ y reste, et les raccourcis de l'écran ne répondraient pas
+        # avant qu'on en sorte.
+        AUTO_FOCUS = "#tree"
+        BINDINGS = [
+            Binding("escape", "cancel", t("Cancel")),
+            Binding("ctrl+l", "launch", t("Launch in the TUI")),
+            Binding("f5", "reload_tree", t("Refresh the files")),
+            Binding("a", "toggle_all_auto", t("Auto-answer on every row")),
+            Binding("delete,x", "remove_row", t("Remove the selected row")),
+        ]
+        HELP_GROUPS = [
+            (
+                t("Batch"),
+                ["launch", "reload_tree", "cancel"],
+            ),
+            (t("Rows"), ["toggle_all_auto", "remove_row"]),
+            (
+                t("Display"),
+                [
+                    "grow_pane",
+                    "shrink_pane",
+                    "reset_pane",
+                    "toggle_fullscreen",
+                    "show_help",
+                ],
+            ),
         ]
 
         def __init__(self, back_to_dashboard=False):
@@ -417,9 +794,9 @@ def build_app(pending, principal=None):
 
         def compose(self) -> ComposeResult:
             yield Header()
-            yield Static("", id="resources")
+            yield Static("", id="resources", classes="chrome")
             with Horizontal(id="prep_body"):
-                with Vertical(id="picker"):
+                with Vertical(id="picker", classes="side_pane"):
                     yield Input(
                         placeholder=t(
                             "Path of a zip or a folder, Enter = add"
@@ -441,7 +818,7 @@ def build_app(pending, principal=None):
                         yield Select([], prompt=t("Target"), id="target")
                         yield Checkbox(t("Auto-answer"), id="row_auto")
                         yield Button(t("Remove"), id="b_remove")
-                    with Horizontal(id="options"):
+                    with Horizontal(id="options", classes="chrome"):
                         yield Button(
                             t("Apply the target to all"), id="b_apply_all"
                         )
@@ -450,7 +827,7 @@ def build_app(pending, principal=None):
                             id="first_here",
                         )
                     yield Static("", id="messages")
-                    with Horizontal(id="prep_buttons"):
+                    with Horizontal(id="prep_buttons", classes="chrome"):
                         yield Button(
                             t("Launch in the TUI"),
                             variant="primary",
@@ -463,6 +840,7 @@ def build_app(pending, principal=None):
 
         def on_mount(self) -> None:
             self.app.title = t("Prepare a migration batch")
+            self.apply_stored_width()
             table = self.query_one("#rows", DataTable)
             table.add_columns(
                 t("File"),
@@ -669,10 +1047,7 @@ def build_app(pending, principal=None):
             if bouton == "b_reload":
                 self.action_reload_tree()
             elif bouton == "b_remove":
-                index, row = self.current()
-                if row is not None:
-                    del self.rows[index]
-                    self.refresh_view()
+                self.action_remove_row()
             elif bouton == "b_apply_all":
                 self.apply_to_all()
             elif bouton == "b_launch":
@@ -683,6 +1058,25 @@ def build_app(pending, principal=None):
                 self.app.switch_screen(DashboardScreen())
             elif bouton == "b_cancel":
                 self.action_cancel()
+
+        def action_remove_row(self):
+            """Retire la ligne sous le curseur ; le curseur reste à sa
+            place, sur la ligne qui la suit."""
+            index, row = self.current()
+            if row is not None:
+                del self.rows[index]
+                self.refresh_view(select=index)
+
+        def action_toggle_all_auto(self):
+            """Coche l'auto-réponse de toutes les lignes, ou les décoche
+            toutes quand elles l'étaient déjà."""
+            if not self.rows:
+                return
+            valeur = not all(r.get("auto") for r in self.rows)
+            for row in self.rows:
+                row["auto"] = valeur
+            index, _row = self.current()
+            self.refresh_view(select=index)
 
         def action_reload_tree(self):
             """Relit le dossier de l'arbre : une sauvegarde déposée après
@@ -783,18 +1177,77 @@ def build_app(pending, principal=None):
             self.app.exit()
 
         def action_cancel(self):
+            if self.leave_fullscreen():
+                return
             if self.back_to_dashboard:
                 self.app.switch_screen(DashboardScreen())
                 return
             self.app.result = None
             self.app.exit()
 
-    class DashboardScreen(Screen):
+    class DashboardScreen(PaneScreen):
         """Les sessions du lot, et la vue de celle qu'on choisit."""
 
+        PANE_KEY = "dashboard"
+        PANE_ID = "#side"
+        BODY_ID = "#dash_body"
+        SIDE_FOCUS = "#entries"
+        # La liste, nommée : le filtre la précède dans l'arbre, et le
+        # premier focus de Textual tombe sur lui avant que sa règle
+        # « display: none » ne l'en écarte ; ses lettres s'y taperaient.
+        AUTO_FOCUS = "#entries"
+        # Lettres libres : DataTable, TabbedContent, Checkbox et Button ne
+        # lient aucune lettre nue dans Textual 8.2.8, et le champ de réponse
+        # garde les siennes (voir PaneScreen). show=False : dans l'aide,
+        # pas dans un pied d'écran qui n'a pas la largeur de tout montrer.
         BINDINGS = [
-            ("escape", "leave", t("Quit, the migrations keep running")),
-            ("ctrl+o", "attach", t("Open in CLI")),
+            Binding("escape", "leave", t("Quit, the migrations keep running")),
+            Binding("ctrl+o", "attach", t("Open in CLI")),
+            Binding("w", "next_waiting", t("Next waiting migration")),
+            Binding("e", "answer_default", t("Answer with the default")),
+            Binding(
+                "a", "toggle_auto", t("Toggle the auto-answer"), show=False
+            ),
+            Binding(
+                "A",
+                "auto_all",
+                t("Auto-answer for every running migration"),
+                show=False,
+            ),
+            Binding("t", "switch_tab", t("Output / State")),
+            Binding("f", "toggle_follow", t("Follow the output")),
+            Binding("l", "open_log", t("Open the full log"), show=False),
+            Binding("o", "open_report", t("Open the HTML report"), show=False),
+            Binding("r", "refresh_now", t("Refresh now"), show=False),
+            Binding("slash", "filter", t("Filter by database")),
+        ]
+        HELP_GROUPS = [
+            (
+                t("Selected migration"),
+                [
+                    "answer_default",
+                    "toggle_auto",
+                    "attach",
+                    "open_log",
+                    "open_report",
+                ],
+            ),
+            (
+                t("Batch"),
+                ["next_waiting", "auto_all", "filter", "refresh_now", "leave"],
+            ),
+            (
+                t("Display"),
+                [
+                    "switch_tab",
+                    "toggle_follow",
+                    "grow_pane",
+                    "shrink_pane",
+                    "reset_pane",
+                    "toggle_fullscreen",
+                    "show_help",
+                ],
+            ),
         ]
 
         def __init__(self, launch_here=False):
@@ -803,16 +1256,31 @@ def build_app(pending, principal=None):
             self.entries = []
             self.statuses = []
             self.timings = []
+            # Le lot entier, filtre ignoré : « A » vise toutes les
+            # migrations en cours, pas seulement celles qu'on voit.
+            self.all_entries = []
+            self.all_statuses = []
             self.session = None
             self.last_output = None
+            # Défilement de la sortie jusqu'au bout à chaque nouveauté (f).
+            self.follow = True
+            self.filter_text = ""
 
         def compose(self) -> ComposeResult:
             yield Header()
-            yield Static("", id="resources")
+            yield Static("", id="resources", classes="chrome")
             with Horizontal(id="dash_body"):
-                yield DataTable(id="entries", cursor_type="row")
-                with Vertical():
+                with Vertical(id="side", classes="side_pane"):
+                    yield Input(
+                        placeholder=t(
+                            "Database name, Enter = keep, Escape = clear"
+                        ),
+                        id="filter",
+                    )
+                    yield DataTable(id="entries", cursor_type="row")
+                with Vertical(id="main"):
                     yield Static("", id="elapsed")
+                    yield Static("", id="modes")
                     with TabbedContent(id="tabs"):
                         with TabPane(t("Output"), id="tab_out"):
                             with VerticalScroll(id="out_scroll"):
@@ -827,7 +1295,7 @@ def build_app(pending, principal=None):
                             id="answer",
                         )
                         yield Checkbox(t("Auto-answer"), id="auto")
-            with Horizontal(id="dash_buttons"):
+            with Horizontal(id="dash_buttons", classes="chrome"):
                 yield Button(t("Open in CLI"), id="b_attach")
                 yield Button(t("Stop"), variant="error", id="b_stop")
                 yield Button(t("Remove from the dashboard"), id="b_forget")
@@ -845,11 +1313,13 @@ def build_app(pending, principal=None):
                 )
                 + "  ./todo.sh migration --dashboard",
                 id="hint",
+                classes="chrome",
             )
             yield Footer()
 
         def on_mount(self) -> None:
             self.app.title = t("Migration dashboard")
+            self.apply_stored_width()
             self.query_one("#entries", DataTable).add_columns(
                 t("Database"), t("State"), t("Duration"), t("Step")
             )
@@ -892,8 +1362,17 @@ def build_app(pending, principal=None):
 
         def refresh_all(self):
             """Relit le lot, repeint la liste, puis la session choisie."""
-            self.entries = migration_batch.load(principal)
-            self.statuses = [migration_batch.status(e) for e in self.entries]
+            self.all_entries = migration_batch.load(principal)
+            self.all_statuses = [
+                migration_batch.status(e) for e in self.all_entries
+            ]
+            gardees = [
+                (e, st)
+                for e, st in zip(self.all_entries, self.all_statuses)
+                if matches_filter(e, self.filter_text)
+            ]
+            self.entries = [e for e, _st in gardees]
+            self.statuses = [st for _e, st in gardees]
             self.timings = [
                 migration_batch.timing(e, st)
                 for e, st in zip(self.entries, self.statuses)
@@ -915,7 +1394,23 @@ def build_app(pending, principal=None):
             self.query_one("#resources", Static).update(
                 Text(resource_line(migration_batch.resources(principal)))
             )
+            self.refresh_modes()
             self.refresh_selected()
+
+        def refresh_modes(self):
+            """La ligne des modes : suivi de la sortie, filtre actif."""
+            morceaux = [
+                f"f {t('Follow the output')}: "
+                + (t("on") if self.follow else t("off"))
+            ]
+            if self.filter_text:
+                morceaux.append(
+                    f"/ {t('Filter')}: « {self.filter_text} »"
+                    f" ({len(self.entries)}/{len(self.all_entries)})"
+                )
+            self.query_one("#modes", Static).update(
+                Text("  ·  ".join(morceaux))
+            )
 
         def refresh_selected(self):
             entry, st = self.selected()
@@ -942,11 +1437,9 @@ def build_app(pending, principal=None):
             texte = output_text(entry)
             if texte != self.last_output:
                 self.last_output = texte
-                defile = self.query_one("#out_scroll", VerticalScroll)
-                au_bout = defile.scroll_y >= defile.max_scroll_y - 1
                 sortie.update(Text(texte))
-                if au_bout:
-                    defile.call_after_refresh(defile.scroll_end, animate=False)
+                if self.follow:
+                    self.scroll_output_end()
             prompt = st.get("prompt")
             if prompt:
                 defaut = prompt.get("default") or ""
@@ -983,6 +1476,10 @@ def build_app(pending, principal=None):
                     self.refresh_selected()
 
         def on_input_submitted(self, event) -> None:
+            if event.input.id == "filter":
+                # Entrée garde le filtre et rend la main à la liste.
+                self.query_one("#entries", DataTable).focus()
+                return
             if event.input.id != "answer":
                 return
             entry, _st = self.selected()
@@ -990,6 +1487,12 @@ def build_app(pending, principal=None):
                 return
             tmux_session.send_line(entry["session"], event.value)
             event.input.value = ""
+
+        def on_input_changed(self, event) -> None:
+            if event.input.id == "filter":
+                self.filter_text = event.value.strip()
+                self.last_output = None
+                self.refresh_all()
 
         def on_checkbox_changed(self, event) -> None:
             if event.checkbox.id != "auto":
@@ -1117,11 +1620,194 @@ def build_app(pending, principal=None):
             self.refresh_all()
 
         def action_leave(self):
+            """Échap : quitte d'abord le plein écran, puis efface le
+            filtre, et seulement ensuite la TUI."""
+            if self.leave_fullscreen():
+                return
+            champ = self.query_one("#filter", Input)
+            if champ.has_class("shown") or self.filter_text:
+                self.clear_filter()
+                return
             self.app.result = None
             self.app.exit()
 
+        # -- raccourcis ------------------------------------------------- #
+        def select_session(self, session):
+            """Choisit `session` dans la liste et repeint sa vue."""
+            if session != self.session:
+                self.session = session
+                self.last_output = None
+            self.refresh_all()
+
+        def action_next_waiting(self):
+            session = next_waiting(self.entries, self.statuses, self.session)
+            if session is None:
+                self.notify(t("No migration is waiting for an answer."))
+                return
+            self.select_session(session)
+
+        def action_answer_default(self):
+            """Envoie une ligne vide, l'Entrée qui accepte la réponse par
+            défaut de l'invite ; seulement à une migration qui attend."""
+            entry, st = self.selected()
+            if entry is None or not st.get("prompt"):
+                self.notify(
+                    t("This migration is not waiting for an answer."),
+                    severity="warning",
+                )
+                return
+            tmux_session.send_line(entry["session"], "")
+            defaut = st["prompt"].get("default") or ""
+            self.notify(
+                f"{t('Default answer sent to')} {entry['database']}"
+                + (f" [{defaut}]" if defaut else "")
+            )
+
+        def action_toggle_auto(self):
+            """Même effet que la case : le drapeau que relit auto_ask."""
+            entry, st = self.selected()
+            if entry is None or st["status"] in migration_batch.FINISHED:
+                return
+            valeur = not auto_ask.read_auto(entry.get("auto_file"))
+            auto_ask.set_auto(entry["auto_file"], valeur)
+            self.notify(
+                f"{t('Auto-answer')} {entry['database']}: "
+                + (t("on") if valeur else t("off"))
+            )
+            self.refresh_selected()
+
+        def action_auto_all(self):
+            """Auto-réponse pour toutes les migrations en cours, filtre
+            ignoré, après un oui."""
+            cibles = [
+                e
+                for e, st in zip(self.all_entries, self.all_statuses)
+                if st["status"] not in migration_batch.FINISHED
+            ]
+            if not cibles:
+                self.notify(t("No running migration."))
+                return
+
+            def apres(oui):
+                if not oui:
+                    return
+                for entry in cibles:
+                    auto_ask.set_auto(entry["auto_file"], True)
+                self.notify(
+                    f"{t('Auto-answer turned on for')} {len(cibles)}"
+                    f" {t('migrations')}"
+                )
+                self.refresh_selected()
+
+            self.app.push_screen(
+                ConfirmScreen(
+                    t("Turn the auto-answer on for every running migration?")
+                    + f" ({len(cibles)})",
+                    yes=t("Yes, answer automatically"),
+                    no=t("No, keep asking"),
+                ),
+                apres,
+            )
+
+        def main_focus(self):
+            """Le défilement de l'onglet visible : celui de l'autre onglet
+            est masqué et ne peut pas recevoir le focus."""
+            onglets = self.query_one("#tabs", TabbedContent)
+            if onglets.active == "tab_state":
+                return "#state_scroll"
+            return "#out_scroll"
+
+        def action_switch_tab(self):
+            onglets = self.query_one("#tabs", TabbedContent)
+            # Le défilement focalisé est masqué avec son onglet : le focus
+            # passe à celui du nouvel onglet plutôt qu'au champ de réponse,
+            # qui avalerait les lettres suivantes.
+            avait = self.focused is self.query_one(self.main_focus())
+            onglets.active = (
+                "tab_state" if onglets.active == "tab_out" else "tab_out"
+            )
+            if avait:
+                self.query_one(self.main_focus()).focus()
+
+        def scroll_output_end(self):
+            defile = self.query_one("#out_scroll", VerticalScroll)
+            defile.call_after_refresh(defile.scroll_end, animate=False)
+
+        def action_toggle_follow(self):
+            self.follow = not self.follow
+            if self.follow:
+                self.scroll_output_end()
+            self.refresh_modes()
+
+        def action_open_log(self):
+            """Le journal entier de la session dans un pager, la TUI
+            suspendue le temps de le lire."""
+            entry, _st = self.selected()
+            chemin = entry and entry.get("log")
+            if not chemin or not os.path.isfile(chemin):
+                self.notify(
+                    t("No log for this migration yet."), severity="warning"
+                )
+                return
+            argv = pager_argv(chemin)
+            if argv is None:
+                self.notify(
+                    f"{t('No pager found (less or more):')} {chemin}",
+                    severity="warning",
+                )
+                return
+            with self.app.suspend():
+                subprocess.call(argv)
+            self.refresh_all()
+
+        def action_open_report(self):
+            """Le rapport HTML dans le navigateur par xdg-open ; absent, ou
+            sans xdg-open, son chemin est dit."""
+            entry, _st = self.selected()
+            if entry is None:
+                return
+            chemin = report_path(entry, principal)
+            if not os.path.isfile(chemin):
+                self.notify(
+                    f"{t('No HTML report yet; it is written to')} {chemin}",
+                    severity="warning",
+                )
+                return
+            if not shutil.which("xdg-open"):
+                self.notify(f"{t('HTML report:')} {chemin}")
+                return
+            subprocess.Popen(
+                ["xdg-open", chemin],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+            self.notify(f"{t('Opening the report')} {chemin}")
+
+        def action_refresh_now(self):
+            self.last_output = None
+            self.refresh_all()
+
+        def action_filter(self):
+            # Le filtre est dans le volet latéral : le plein écran le
+            # cacherait pendant qu'on y tape.
+            self.leave_fullscreen()
+            champ = self.query_one("#filter", Input)
+            champ.add_class("shown")
+            champ.focus()
+
+        def clear_filter(self):
+            """Efface et masque le filtre, rend la main à la liste."""
+            champ = self.query_one("#filter", Input)
+            with champ.prevent(Input.Changed):
+                champ.value = ""
+            champ.remove_class("shown")
+            self.filter_text = ""
+            self.query_one("#entries", DataTable).focus()
+            self.refresh_all()
+
     class BatchApp(App):
-        CSS = globals()["CSS"]
+        CSS = globals()["CSS"] + _PANE_CSS
 
         def __init__(self, pending):
             super().__init__()
