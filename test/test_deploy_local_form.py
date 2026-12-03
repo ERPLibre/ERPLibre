@@ -514,6 +514,61 @@ class TestCheckoutRoot(unittest.TestCase):
         )
 
 
+class TestCloudflareIniToken(unittest.TestCase):
+    """Source « .ini » : le jeton tapé fait écrire le fichier par le plan,
+    ne quitte jamais la mémoire (config sauvée, réponses gardées)."""
+
+    TOKEN = "jeton-invente-0123456789"
+
+    def answers(self, **kw):
+        ctx = make_ctx()
+        v = form.initial_values(ctx)
+        v.update(
+            nginx=True,
+            domains="erp.example.test",
+            ssl_mode="certbot_dns",
+            cert_email="exemple@example.test",
+            cf_source="ini",
+        )
+        v.update(kw)
+        return ctx, v
+
+    def test_typed_token_becomes_a_secret_of_the_ini_source_only(self):
+        ctx, v = self.answers(cf_token=" %s " % self.TOKEN)
+        cfg = form.config_from_form(v, ctx)
+        self.assertIsInstance(cfg.cloudflare_token, Secret)
+        self.assertEqual(self.TOKEN, cfg.cloudflare_token.reveal())
+        self.assertTrue(form.assess_values(v, ctx)["cf_token_set"])
+        v["cf_source"] = "kdbx"
+        self.assertIsNone(form.config_from_form(v, ctx).cloudflare_token)
+        self.assertFalse(form.assess_values(v, ctx)["cf_token_set"])
+
+    def test_plan_writes_the_ini_and_hides_the_token(self):
+        ctx, v = self.answers(cf_token=self.TOKEN)
+        plan = ctx["build_plan"](form.config_from_form(v, ctx))
+        ids = [s.id for s in plan.all_steps()]
+        self.assertIn("cf-ini-write", ids)
+        self.assertNotIn("cf-ini-check", ids)
+        self.assertFalse(
+            any(self.TOKEN in line for line in plan.display_lines())
+        )
+
+    def test_token_is_neither_saved_nor_kept(self):
+        ctx, v = self.answers(cf_token=self.TOKEN)
+        cfg = form.config_from_form(v, ctx)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = form.save_config(cfg, os.path.join(tmp, "c.json"))
+            with open(path, encoding="utf-8") as handle:
+                self.assertNotIn(self.TOKEN, handle.read())
+        self.assertNotIn("cf_token", form.kept_values(v, ["cf_token"]))
+
+    def test_help_shows_the_file_content(self):
+        empty = form.cloudflare_ini_help("")
+        typed = form.cloudflare_ini_help("x")
+        self.assertIn("dns_cloudflare_api_token = <", "\n".join(empty))
+        self.assertNotEqual(empty[-1], typed[-1])
+
+
 class TestSecurity(unittest.TestCase):
     """L'onglet Sécurité, sans écran : réponses → FirewallConfig et
     Fail2banConfig, défauts, avertissements calculés."""

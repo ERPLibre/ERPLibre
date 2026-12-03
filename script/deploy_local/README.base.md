@@ -268,7 +268,10 @@ Three sources, the first one by default:
 
 1. **`.ini` file**, `/etc/letsencrypt/erplibre/cloudflare.ini`, root:root
    0600, in the format of `certbot-dns-cloudflare`, read again by certbot at
-   each renewal;
+   each renewal. It holds one line, `dns_cloudflare_api_token = <token>`,
+   for an API token with the Zone › DNS › Edit permission. A token typed in
+   the assistant (hidden field) or in the terminal when the file is missing
+   makes the plan write it; empty, the plan checks that it exists;
 2. **KeePass**: an entry of the TODO's vault (`cloudflare_api_token` by
    default), written into the `.ini` when the certificate is requested;
 3. **environment variable** `CLOUDFLARE_API_TOKEN`, removed from the
@@ -342,7 +345,10 @@ Trois sources, la première par défaut :
 
 1. **fichier `.ini`**, `/etc/letsencrypt/erplibre/cloudflare.ini`, root:root
    0600, au format de `certbot-dns-cloudflare`, relu par certbot à chaque
-   renouvellement ;
+   renouvellement. Il porte une ligne, `dns_cloudflare_api_token = <jeton>`,
+   pour un jeton API doté de la permission Zone › DNS › Modifier. Un jeton
+   tapé dans l'assistant (champ masqué) ou au terminal quand le fichier
+   manque le fait écrire par le plan ; vide, le plan vérifie qu'il existe ;
 2. **KeePass** : une entrée du coffre du TODO (`cloudflare_api_token` par
    défaut), écrite dans le `.ini` au moment de demander le certificat ;
 3. **variable d'environnement** `CLOUDFLARE_API_TOKEN`, retirée de

@@ -123,7 +123,7 @@ FREE_KEYS = tuning.OPTION_KEYS
 
 # Réponses jamais gardées d'un tour de l'assistant au suivant : le mot de
 # passe maître ne survit pas à la fermeture de Textual.
-KEPT_EXCLUDED = ("admin_passwd",)
+KEPT_EXCLUDED = ("admin_passwd", "cf_token")
 # Réponses qui décrivent l'hôte visé : gardées seulement si la cible n'a
 # pas changé, sinon recalculées depuis les faits de la nouvelle cible.
 TARGET_BOUND_KEYS = ("q_cpu", "q_ram", "dns_ipv4", "dns_ipv6", "install_os")
@@ -929,6 +929,9 @@ def config_from_form(v, ctx) -> dl_plan.DeployConfig:
             or defaults.kdbx_entry,
             env_var=str(v.get("cf_env") or "").strip() or defaults.env_var,
         )
+        token = str(v.get("cf_token") or "").strip()
+        if cfg.cloudflare.source == "ini" and token:
+            cfg.cloudflare_token = Secret(token, label="cloudflare")
     return cfg
 
 
@@ -1039,6 +1042,7 @@ def _computed_values(ctx):
         "dbfilter": cfg.dbfilter or "",
         "list_db": cfg.database_list(),
         "admin_passwd": "",
+        "cf_token": "",
         "ssl_mode": cfg.ssl_mode,
         "cert_email": "",
         "cert_staging": False,
@@ -1355,6 +1359,10 @@ def assess_values(v, ctx):
         "domains": v.get("domains") or "",
         "list_db": bool(v.get("list_db")),
         "admin_passwd_set": bool(v.get("admin_passwd")),
+        "cf_token_set": bool(
+            (v.get("cf_source") or "ini") == "ini"
+            and str(v.get("cf_token") or "").strip()
+        ),
         "ssl_mode": v.get("ssl_mode") or "none",
         "cert_email": text("cert_email"),
         "cert_path": text("cert_path"),
@@ -1473,6 +1481,37 @@ def port_messages(v, facts, records, record=None):
     ) == posixpath.normpath(workspace or "/"):
         own = own_ports(record)
     return dl_plan.check_ports(ports, facts, others, own)
+
+
+def cloudflare_ini_help(typed_token):
+    """Les lignes sous la source « .ini » : ce que le fichier contient,
+    puis ce que le plan en fait, selon qu'un jeton est tapé ou non."""
+    lines = [
+        tr(
+            "certbot rereads this file at each renewal. It holds one line:"
+        ),
+        "  %s = <%s>" % (certificate.INI_KEY, tr("token")),
+        tr(
+            "The token is a Cloudflare API token with the Zone > DNS > Edit"
+            " permission (dash.cloudflare.com > My Profile > API Tokens)."
+        ),
+    ]
+    if str(typed_token or "").strip():
+        lines.append(
+            tr(
+                "The plan writes the file (root, 600) with the typed token;"
+                " an existing file is replaced."
+            )
+        )
+    else:
+        lines.append(
+            tr(
+                "Type the token to have the plan create the file (root,"
+                " 600); empty, the plan checks that it exists before"
+                " deploying anything."
+            )
+        )
+    return lines
 
 
 def accepts_token(build_plan) -> bool:
@@ -1660,6 +1699,7 @@ def run_deploy_local_form(ctx: dict, run_app: bool = True):
         "f_cert_email": "cert_email",
         "f_propagation": "propagation",
         "f_cf_ini": "cf_ini",
+        "f_cf_token": "cf_token",
         "f_cf_kdbx": "cf_kdbx",
         "f_cf_env": "cf_env",
         "f_cert_path": "cert_path",
@@ -2258,6 +2298,12 @@ def run_deploy_local_form(ctx: dict, run_app: bool = True):
                             )
                             yield self._input("f_cf_ini", tr(".ini file"))
                             yield self._input(
+                                "f_cf_token",
+                                tr("API token"),
+                                tr("empty = the .ini file already exists"),
+                                password=True,
+                            )
+                            yield self._input(
                                 "f_cf_kdbx", tr("KeePass entry title")
                             )
                             yield self._input(
@@ -2732,6 +2778,7 @@ def run_deploy_local_form(ctx: dict, run_app: bool = True):
             self.query_one("#cf_box").display = cloudflare
             source = v["cf_source"] or "ini"
             self._show_field("f_cf_ini", cloudflare)
+            self._show_field("f_cf_token", cloudflare and source == "ini")
             self._show_field("f_cf_kdbx", cloudflare and source == "kdbx")
             self._show_field("f_cf_env", cloudflare and source == "env")
             note = ""
@@ -2740,12 +2787,7 @@ def run_deploy_local_form(ctx: dict, run_app: bool = True):
                     "KeePass is not unlocked: open it from the menu first."
                 )
             elif source == "ini":
-                note = tr(
-                    "The .ini file (root, 600) must already exist; certbot"
-                    " rereads it at each renewal. Create it with the menu"
-                    " entry Cloudflare API key; the plan checks it before"
-                    " deploying anything."
-                )
+                note = "\n".join(cloudflare_ini_help(v["cf_token"]))
             else:
                 note = tr("The token is written to the .ini file (root, 600).")
             self.query_one("#cf_note", Static).update(note)
@@ -3020,7 +3062,7 @@ def run_deploy_local_form(ctx: dict, run_app: bool = True):
                 self._sync_tuning()
             elif wid == "f_qj_channels":
                 self._sync_tuning()
-            elif wid in ("f_domains", "f_admin_passwd"):
+            elif wid in ("f_domains", "f_admin_passwd", "f_cf_token"):
                 self._sync_web()
             elif wid == "f_git_url":
                 self._sync_branch_options(self.values()["odoo_version"])

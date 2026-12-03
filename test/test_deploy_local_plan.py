@@ -1196,6 +1196,47 @@ class TestWebSteps(unittest.TestCase):
         )
         self.assertEqual(no_token[1].id, "cf-ini-check")
 
+    def test_certbot_dns_ini_source_with_a_typed_token_writes_the_file(self):
+        token = Secret(TOKEN, label="cloudflare")
+        steps = self.web(ssl_mode="certbot_dns", cloudflare_token=token)
+        self.assertEqual(ids(steps)[1:3], ["cf-dir", "cf-ini-write"])
+        ini = steps[2].write
+        self.assertEqual(
+            (ini.path, ini.mode, ini.owner),
+            (CloudflareCredential().ini_path, 0o600, "root:root"),
+        )
+        plan = P.Plan(title="t", target="local", steps=steps).validate()
+        self.assertTrue(
+            all(TOKEN not in line for line in plan.display_lines())
+        )
+        self.assertIn(
+            "dns_cloudflare_api_token = " + TOKEN,
+            plan.secrets()[0].reveal(),
+        )
+
+    def test_typed_token_is_never_serialized(self):
+        cfg = docker_cfg(
+            nginx=True,
+            domains=["example.test"],
+            ssl_mode="certbot_dns",
+            cloudflare_token=Secret(TOKEN, label="cloudflare"),
+        )
+        data = cfg.to_dict()
+        self.assertIsNone(data["cloudflare_token"])
+        self.assertNotIn(TOKEN, json.dumps(common.json_safe(data)))
+        self.assertIsNone(P.DeployConfig.from_dict(data).cloudflare_token)
+        data["cloudflare_token"] = TOKEN
+        with self.assertRaises(ValidationError):
+            P.DeployConfig.from_dict(data)
+
+    def test_typed_token_with_a_blank_is_refused(self):
+        cfg = docker_cfg(
+            cloudflare_token=Secret("deux mots", label="cloudflare")
+        )
+        with self.assertRaises(ValidationError) as err:
+            cfg.validate()
+        self.assertEqual({}, err.exception.params)
+
     def test_dns_steps_before_issuance(self):
         steps = self.web(
             ssl_mode="certbot_nginx",

@@ -1060,6 +1060,17 @@ class DeployLocalMixin:
         print(
             "⚠️  " + t("{path} does not exist yet.").format(path=cred.ini_path)
         )
+        print(
+            t("certbot rereads this file at each renewal. It holds one line:")
+        )
+        print("  %s = <%s>" % (m.certificate.INI_KEY, t("token")))
+        print(
+            t(
+                "The token is a Cloudflare API token with the Zone > DNS >"
+                " Edit permission (dash.cloudflare.com > My Profile > API"
+                " Tokens)."
+            )
+        )
         if not self._dl_confirm(
             t("Type the Cloudflare API token now to create it?"), True
         ):
@@ -1226,6 +1237,8 @@ class DeployLocalMixin:
         processus, le jeton ne quitte jamais la mémoire)."""
         if not any(s.action == "dns.upsert" for s in built.all_steps()):
             return {}
+        if getattr(cfg, "cloudflare_token", None) is not None:
+            return {"cloudflare": cfg.cloudflare_token}
         cred = cfg.cloudflare or self._dl_cloudflare_credential()
         return {"cloudflare": self._dl_cloudflare_token(cred)}
 
@@ -2105,6 +2118,8 @@ class DeployLocalMixin:
         norm = cfg.normalized(facts)
         if not (norm.dns_record or self._dl_needs_plan_token(norm)):
             return {}
+        if norm.cloudflare_token is not None:
+            return {"cloudflare": norm.cloudflare_token}
         cred = norm.cloudflare or getattr(self, "_deploy_local_cf", None)
         if cred is None:
             cred = _moteur().certificate.CloudflareCredential()

@@ -643,6 +643,9 @@ class DeployConfig:
     cert_path: Optional[str] = None
     key_path: Optional[str] = None
     cloudflare: Optional[certificate.CloudflareCredential] = None
+    # jeton tapé pour écrire le .ini d'une source « ini » : le plan crée
+    # (ou remplace) le fichier au lieu de le vérifier. Jamais sérialisé.
+    cloudflare_token: Optional[Secret] = None
     dns_propagation_seconds: int = certificate.PROPAGATION_SECONDS
     dns_record: bool = False
     dns_ipv4: Optional[str] = None
@@ -834,6 +837,10 @@ class DeployConfig:
             raise ValidationError("The master password must be a secret")
         if self.admin_passwd is not None:
             check_line_value(self.admin_passwd.reveal())
+        if self.cloudflare_token is not None:
+            if not isinstance(self.cloudflare_token, Secret):
+                raise ValidationError("Invalid Cloudflare token")
+            certificate.ini_content(self.cloudflare_token)
         self._validate_web(facts, warnings)
         self._validate_exposure(warnings, strict_exposure)
         self._validate_security()
@@ -1056,6 +1063,7 @@ class DeployConfig:
         data["admin_passwd"] = (
             self.admin_passwd.to_ref() if self.admin_passwd else None
         )
+        data["cloudflare_token"] = None
         data["domains"] = list(self.domains)
         data["log_handler"] = (
             None if self.log_handler is None else list(self.log_handler)
@@ -1088,6 +1096,11 @@ class DeployConfig:
                 name="admin_passwd",
             )
         data["admin_passwd"] = (secrets or {}).get("admin_passwd")
+        if data.pop("cloudflare_token", None) is not None:
+            raise ValidationError(
+                "A secret cannot be given in the configuration: {name}",
+                name="cloudflare_token",
+            )
         if "ports" in data:
             data["ports"] = (
                 data["ports"]
@@ -2849,9 +2862,13 @@ def _cloudflare_ini_steps(
 def _credential_steps(
     cfg: DeployConfig, token: Optional[Secret]
 ) -> List[Step]:
-    """certbot DNS : vérifier le .ini (source ini, ou kdbx/env sans jeton
-    fourni : le .ini écrit à la première émission) ou l'écrire."""
+    """certbot DNS : écrire le .ini (jeton tapé `cfg.cloudflare_token`,
+    toute source ; jeton kdbx/env fourni) ou le vérifier (source ini sans
+    jeton tapé, ou kdbx/env sans jeton : le .ini écrit à la première
+    émission)."""
     cred = cfg.cloudflare or certificate.CloudflareCredential()
+    if cfg.cloudflare_token is not None:
+        return _cloudflare_ini_steps(cred, cfg.cloudflare_token)
     if cred.source == "ini" or token is None:
         return [
             Step(
