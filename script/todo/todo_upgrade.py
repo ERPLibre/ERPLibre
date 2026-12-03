@@ -2119,18 +2119,30 @@ class TodoUpgrade:
                 if lst_module_duplicate:
                     print(f"{t('Duplicate module')} :")
                     print(lst_module_duplicate)
+                # Oui par défaut : un module sans code se retire de la base
+                # à l'étape 1, et un doublon se signale ; l'auto-exécution
+                # continue donc sans attendre de réponse.
                 want_continue = self.ask(
                     f"💬 {t('Missing or duplicate module detected at init,')}"
-                    f" {t('do you want to continue?')} (Y/N) : "
+                    f" {t('do you want to continue?')} (Y/n) : ",
+                    default="y",
                 )
-                if want_continue.strip().lower() != "y":
+                if want_continue.strip().lower() not in (
+                    "y",
+                    "o",
+                    "yes",
+                    "oui",
+                ):
                     return
 
             self.dct_progression["state_0_search_missing_module"] = True
             self.write_config()
         else:
-            # TODO fill from config
-            lst_module_missing = []
+            # Reprise : la liste vient de la recherche déjà faite. Vide, elle
+            # ferait sauter à l'étape 1 le retrait des modules sans code.
+            lst_module_missing = (
+                self.dct_progression.get("lst_module_missing") or []
+            )
 
         print(f"✅ -> {t('Search missing modules')}")
 
@@ -2302,6 +2314,20 @@ class TodoUpgrade:
             if config_state_1_uninstall_module:
                 lst_module_to_uninstall = (
                     lst_module_to_uninstall + config_state_1_uninstall_module
+                )
+
+            # Les modules installés dans la sauvegarde mais sans code dans
+            # cette version : uninstall_from_database les retire de la base.
+            # Seuls ceux que la base porte encore entrent dans la liste, pour
+            # qu'une reprise ne relance pas Odoo sur des modules déjà partis.
+            if lst_module_missing:
+                lst_module_to_uninstall = list(
+                    dict.fromkeys(
+                        lst_module_to_uninstall
+                        + self.missing_still_in_base(
+                            database_name, lst_module_missing
+                        )
+                    )
                 )
 
             if lst_module_to_uninstall:
@@ -4585,9 +4611,17 @@ class TodoUpgrade:
             [name for name in lst_module if name in set_missing],
         )
 
-    def prompt_uninstall_missing(self, lst_present, lst_missing):
-        """Ask what to do when part of the list has no code left.
-        Returns the list to actually uninstall (possibly empty)."""
+    def prompt_uninstall_missing(
+        self, lst_present, lst_missing, lst_dependent=()
+    ):
+        """Demande quoi faire quand une partie de la liste n'a plus de code.
+
+        Rend (présents à désinstaller, absents à retirer de la base). Entrée
+        rend les deux listes entières : c'est le défaut que prend
+        l'auto-exécution. lst_dependent nomme les modules installés qui
+        dépendent d'un absent ; Odoo les désinstalle avec lui, et l'invite
+        les montre avant qu'on choisisse.
+        """
         print()
         print(
             f"⚠️  {len(lst_missing)} "
@@ -4595,8 +4629,28 @@ class TodoUpgrade:
         )
         for name in lst_missing:
             print(f"      {name}")
-        print(f"    {t('Odoo cannot uninstall a module whose code is gone;')}")
-        print(f"    {t('one of them fails the whole uninstall command.')}")
+        print(
+            "    "
+            + t("Odoo uninstalls them from the database without their code:")
+        )
+        print(f"    {t('Their views, menus, fields and records go.')}")
+        print(
+            "    "
+            + t(
+                "The tables of their own models stay, left to the database"
+                " cleanup."
+            )
+        )
+        if lst_dependent:
+            print(
+                "    "
+                + t(
+                    "Installed modules that depend on them, uninstalled"
+                    " with them:"
+                )
+            )
+            for name in lst_dependent:
+                print(f"      {name}")
         print()
         if lst_present:
             print(f"    {len(lst_present)} {t('are present and can be uninstalled:')}")
@@ -4606,24 +4660,38 @@ class TodoUpgrade:
             print(f"    {t('No module of the list is present.')}")
         print()
         if lst_present:
-            print(f"    [1] {t('Uninstall the present ones, skip the missing')} *")
-        print(f"    [2] {t('Try the whole list anyway (it will fail)')}")
-        print(f"    [3] {t('Uninstall nothing, continue')}")
-        if lst_present:
-            answer = self.ask(
-                f"💬 {t('Your choice')} ({t('Enter = 1')}) : ", default="1"
+            libelle = t(
+                "Uninstall the present ones, remove the missing ones from"
+                " the database"
             )
         else:
-            # [1] n'est pas offert : Entrée ne désinstalle rien.
-            answer = self.ask(
-                f"💬 {t('Your choice')} ({t('Enter = 3')}) : ", default="3"
+            libelle = t("Remove the missing ones from the database")
+        print(f"    [1] {libelle} *")
+        if lst_present:
+            print(
+                "    [2] "
+                + t(
+                    "Uninstall the present ones, keep the missing ones"
+                    " installed"
+                )
             )
-        answer = answer.strip()
-        if answer == "2":
-            return lst_present + lst_missing
-        if answer == "3" or not lst_present:
-            return []
-        return lst_present
+        print(f"    [3] {t('Uninstall nothing, continue')}")
+        # Seuls les choix affichés sont acceptés : une réponse non offerte
+        # (« 2 » sans module présent, une faute de frappe) repose la
+        # question au lieu de tomber sur [1], qui détruit des données.
+        lst_offert = ["1", "2", "3"] if lst_present else ["1", "3"]
+        while True:
+            answer = self.ask(
+                f"💬 {t('Your choice')} ({t('Enter = 1')}) : ", default="1"
+            ).strip()
+            if answer in ("", "1"):
+                return list(lst_present), list(lst_missing)
+            if answer in lst_offert:
+                break
+            print(f"⚠️  {t('Choice not offered:')} {answer}")
+        if answer == "3":
+            return [], []
+        return list(lst_present), []
 
     def uninstall_list_for(self, next_version, database_name, extra=()):
         """Ce qu'il faut retirer avant `next_version`, liste du palier comprise.
@@ -4714,22 +4782,35 @@ print({fin!r})
             return
         # Sort out what the active code still holds BEFORE calling the script:
         # it aborts on the first missing name and takes the rest down with it.
-        lst_present, lst_missing = self.split_present_missing(lst_module_to_uninstall)
+        lst_present, lst_missing = self.split_present_missing(
+            lst_module_to_uninstall
+        )
+        lst_without_code = []
+        lst_dependent = []
         if lst_missing:
             self.add_comment_progression(
                 "uninstall - no code for: " + ", ".join(lst_missing)
             )
-            lst_module_to_uninstall = self.prompt_uninstall_missing(
-                lst_present, lst_missing
+            lst_dependent = self.dependents_of(
+                database_name, lst_missing, lst_module_to_uninstall
             )
-            if not lst_module_to_uninstall:
+            lst_module_to_uninstall, lst_without_code = (
+                self.prompt_uninstall_missing(
+                    lst_present, lst_missing, lst_dependent
+                )
+            )
+            if not lst_without_code:
+                lst_dependent = []
+            if not lst_module_to_uninstall and not lst_without_code:
                 print(f"⏭  {t('Nothing uninstalled.')}")
                 return
-        uninstall_module = ",".join(lst_module_to_uninstall)
-        self.todo_upgrade_execute(
-            f"./script/addons/uninstall_addons.sh {database_name} {uninstall_module}",
-            single_source_odoo=True,
-        )
+        if lst_module_to_uninstall:
+            uninstall_module = ",".join(lst_module_to_uninstall)
+            self.todo_upgrade_execute(
+                "./script/addons/uninstall_addons.sh"
+                f" {database_name} {uninstall_module}",
+                single_source_odoo=True,
+            )
 
         lst_left = self.still_installed(database_name, lst_module_to_uninstall)
         # UN SEUL nom fautif emporte tout le lot : « module uninstall »
@@ -4743,9 +4824,22 @@ print({fin!r})
         # nomme précisément ce qui résiste.
         if lst_left and len(lst_module_to_uninstall) > 1:
             lst_left = self.uninstall_one_by_one(database_name, lst_left)
-        if lst_left is None:
-            # Base illisible : on ne sait pas. Le dire, plutôt que de trancher.
+
+        # Les absents passent après les présents, par leur propre commande :
+        # celle de uninstall_addons.sh les refuserait tous.
+        lst_left_without_code = []
+        if lst_without_code:
+            lst_left_without_code = self.uninstall_without_code(
+                database_name, lst_without_code, lst_dependent
+            )
+        # Base illisible : on ne sait pas. Le dire, plutôt que de trancher.
+        # Les deux vérifications sont indépendantes : celle qui n'a pas de
+        # réponse ne fait pas oublier ce que l'autre a établi.
+        if lst_left is None or lst_left_without_code is None:
             print(f"⚠️  {t('Could not verify the uninstall.')}")
+        if lst_left_without_code is None:
+            lst_left_without_code = []
+        if lst_left is None:
             lst_left = []
         elif lst_left:
             self.add_comment_progression(
@@ -4755,15 +4849,144 @@ print({fin!r})
             print(f"   {t('Odoo exits 0 even when it removes nothing.')}")
 
         # Update list installed module — only what was REALLY uninstalled, so
-        # a module left in place stays counted as installed.
+        # a module left in place stays counted as installed. Les dépendants
+        # d'un absent partent avec lui : ils sortent aussi du décompte.
+        lst_done = lst_module_to_uninstall + lst_without_code + lst_dependent
+        set_left = set(lst_left) | set(lst_left_without_code)
         self.dct_module_per_version[actual_version] = sorted(
             list(
                 set(self.dct_module_per_version[actual_version])
-                - (set(lst_module_to_uninstall) - set(lst_left))
+                - (set(lst_done) - set_left)
             )
         )
         self.dct_progression["dct_module_per_version"] = self.dct_module_per_version
         self.write_config()
+
+    def dependents_of(self, database_name, lst_module, lst_exclude=()):
+        """Les modules installés qui dépendent de lst_module, hors liste.
+
+        Union, triée, de installed_dependents pour chaque nom, moins
+        lst_exclude : ce qui est déjà dans la liste à désinstaller n'est pas
+        un dépendant à annoncer. Un nom pour lequel la base ne répond pas
+        n'ajoute rien : la liste ne sert qu'à prévenir et à tenir le
+        décompte, la vérification finale relit la base.
+        """
+        trouves = set()
+        for module in lst_module:
+            lst = self.installed_dependents(database_name, module)
+            if lst:
+                trouves.update(lst)
+        return sorted(trouves - set(lst_module) - set(lst_exclude))
+
+    def uninstall_without_code(
+        self, database_name, lst_module, lst_dependent=()
+    ):
+        """Retire de la base des modules sans code dans la version active.
+
+        Appelle « odoo_bin.sh module uninstall » sans passer par
+        uninstall_addons.sh, dont check_addons_exist.py refuse tout nom sans
+        code. La commande de chaque version marque les modules « to remove »
+        avec leurs dépendants installés, puis recharge le registre avec
+        update_module : l'étape de chargement qui traite « to remove »
+        appelle module_uninstall sur les fiches, sans charger le code.
+        _module_data_uninstall retire alors ce que leurs xmlid possèdent :
+        vues, menus, actions, droits, champs et colonnes des modèles
+        chargés, contraintes, tables many2many. Le crochet uninstall_hook
+        est sauté, faute de module Python. Restent la table et les
+        enregistrements de leurs propres modèles, absents du registre, que
+        le nettoyage de la base purge ensuite.
+
+        Odoo 13 à 16 cherchent le modèle de chaque xmlid hors de tout try,
+        sans le garde que portent 12 (try) et 17+ (`model in self.env`) :
+        un seul xmlid vers un modèle absent du registre lève KeyError et
+        annule toute la désinstallation. Ces xmlid sont donc retirés avant,
+        par drop_xmlids_of_unloaded_models, quelle que soit la version : le
+        résultat est alors celui des autres versions.
+
+        Rend les noms que la base porte encore (lst_module et lst_dependent),
+        ou None quand elle ne répond pas.
+        """
+        noms = [m for m in lst_module if re.fullmatch(r"[A-Za-z0-9_]+", m)]
+        rejetes = [m for m in lst_module if m not in noms]
+        if noms:
+            print(
+                f"🧹 {t('Removing from the database, without their code:')}"
+                f" {', '.join(noms)}"
+            )
+            self.drop_xmlids_of_unloaded_models(
+                database_name, noms + list(lst_dependent)
+            )
+            self.todo_upgrade_execute(
+                f"./odoo_bin.sh module uninstall -d {database_name}"
+                f" {','.join(noms)}",
+                single_source_odoo=True,
+                wait_at_error=False,
+            )
+        lst_left = self.still_installed(
+            database_name, noms + list(lst_dependent)
+        )
+        if lst_left is None:
+            return None
+        lst_left = rejetes + lst_left
+        if lst_left:
+            self.add_comment_progression(
+                "uninstall - no code, not removed: " + ", ".join(lst_left)
+            )
+            print(
+                f"❌ {t('Without their code, Odoo did not remove:')}"
+                f" {', '.join(lst_left)}"
+            )
+        return lst_left
+
+    def drop_xmlids_of_unloaded_models(self, database_name, lst_module):
+        """Retire les xmlid de lst_module qui visent un modèle hors registre.
+
+        Un modèle est hors registre quand seuls des modules de lst_module
+        le déclarent (xmlid sur sa fiche ir.model) : sans leur code, aucun
+        module chargé ne le définit. Un modèle aussi déclaré par un module
+        installé hors de la liste, ou créé à la main (state « manual »),
+        reste dans le registre et garde ses xmlid. Les xmlid de la fiche
+        ir.model elle-même restent : leur retrait passe par _drop_table,
+        qui tolère un modèle absent du registre. Les enregistrements et la
+        table restent, pour le nettoyage de la base.
+
+        Rend le nombre de xmlid retirés, ou None quand la base ne répond
+        pas ; la désinstallation est tentée dans les deux cas.
+        """
+        noms = sorted(
+            {m for m in lst_module if re.fullmatch(r"[A-Za-z0-9_]+", m or "")}
+        )
+        if not noms:
+            return 0
+        liste = ", ".join(f"'{nom}'" for nom in noms)
+        status, _cmd, output = self.todo_upgrade_execute(
+            f"psql -X -w -v ON_ERROR_STOP=1 -d {database_name} -tAc"
+            ' "WITH hors_registre AS (SELECT m.model FROM ir_model m'
+            " JOIN ir_model_data d ON d.model = 'ir.model'"
+            f" AND d.res_id = m.id WHERE d.module IN ({liste})"
+            " AND m.state <> 'manual' AND NOT EXISTS (SELECT 1"
+            " FROM ir_model_data d2 JOIN ir_module_module mm"
+            " ON mm.name = d2.module WHERE d2.model = 'ir.model'"
+            f" AND d2.res_id = m.id AND d2.module NOT IN ({liste})"
+            " AND mm.state = 'installed')), retire AS (DELETE FROM"
+            f" ir_model_data WHERE module IN ({liste}) AND model IN"
+            " (SELECT model FROM hors_registre) RETURNING 1)"
+            ' SELECT count(*) FROM retire;"',
+            get_output=True,
+            wait_at_error=False,
+            quiet=True,
+        )
+        if status:
+            print(f"⚠️  {t('Could not drop the xmlids of unloaded models.')}")
+            return None
+        lignes = [line.strip() for line in (output or []) if line.strip()]
+        nombre = int(lignes[-1]) if lignes and lignes[-1].isdigit() else 0
+        if nombre:
+            print(
+                f"🧹 {t('External ids of models without code dropped:')}"
+                f" {nombre}"
+            )
+        return nombre
 
     def uninstall_one_by_one(self, database_name, lst_module):
         """Reprendre module par module, et rendre ce qui résiste encore.

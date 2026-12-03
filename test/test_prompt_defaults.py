@@ -542,11 +542,12 @@ class TestWhatEnterDoesIsWritten(unittest.TestCase):
         self.assertIn("Enter = 1", source)
         self.assertIn('default="1"', source)
 
-    def test_without_a_present_module_enter_uninstalls_nothing(self):
-        # [1] n'est alors pas offert : l'invite ne peut pas l'annoncer.
+    def test_without_a_present_module_enter_still_removes_the_missing(self):
+        # Une seule invite, un seul défaut : sans module présent, [1] retire
+        # encore les absents de la base, et l'auto-exécution y passe.
         source = self.source("prompt_uninstall_missing")
-        self.assertIn("Enter = 3", source)
-        self.assertIn('default="3"', source)
+        self.assertNotIn('default="3"', source)
+        self.assertIn("Remove the missing ones from the database", source)
 
     def test_every_default_has_a_way_to_say_no(self):
         # Un défaut qui agit sans issue n'est plus un défaut, c'est un ordre.
