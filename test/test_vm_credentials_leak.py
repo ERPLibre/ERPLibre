@@ -264,9 +264,9 @@ class _Chaine:
         ctx.update(free_disk=500, total_disk=900, free_ram=64000, host_cpu=8)
         apercu = []
         construire = ctx["build_command"]
-        ctx["build_command"] = lambda vm, spec, dry: apercu.append(
-            construire(vm, spec, dry)
-        ) or (apercu[-1])
+        ctx["build_command"] = lambda vm, spec, dry: (
+            apercu.append(construire(vm, spec, dry)) or (apercu[-1])
+        )
         app = run_deploy_form(ctx, run_app=False)
         cls.form = asyncio.run(
             _remplit(app, cls.COMPTE, cls.SONDE, cls.GARDER, apercu)
@@ -437,7 +437,7 @@ class _Chaine:
         il n'est plus écrit dans le script."""
         self.assertFalse(hasattr(TODO, "QEMU_DESKTOP_RDP_PASSWORD"))
         lectures = (
-            "grdctl --system rdp set-credentials " f'"$1" < {VM_LOGIN_FILE}',
+            f'grdctl --system rdp set-credentials "$1" < {VM_LOGIN_FILE}',
             "grdctl --system rdp set-credentials "
             f'"$1" "$(cat {VM_LOGIN_FILE})"',
         )

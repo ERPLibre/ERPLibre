@@ -413,7 +413,7 @@ class LeJournalSansDroitDeLecture(unittest.TestCase):
             "#!/bin/sh\n"
             'case "$*" in\n'
             "  '--user '*) printf '%s' \"$FAUX_USER\" ;;\n"
-            '  *) printf \'%s\' "$FAUX_ROOT" ;;\n'
+            "  *) printf '%s' \"$FAUX_ROOT\" ;;\n"
             "esac\n"
         )
         sudo = Path(bac) / "sudo"
@@ -508,8 +508,7 @@ class LeJournalSansDroitDeLecture(unittest.TestCase):
 
     def test_el10_expects_gnome_49(self):
         gnomes = {
-            (e["distro"], e["version"]): e["gnome_attendu"]
-            for e in sd.MATRICE
+            (e["distro"], e["version"]): e["gnome_attendu"] for e in sd.MATRICE
         }
         self.assertEqual(gnomes[("almalinux", "10")], "49")
         self.assertEqual(gnomes[("rocky", "10")], "49")
@@ -738,7 +737,7 @@ class LesEtapes(unittest.TestCase):
             "ExecMainStartTimestampMonotonic=0\n",
             "ActiveState=inactive\nResult=start-limit-hit\n"
             "ExecMainStartTimestampMonotonic=0\n",
-            "ActiveState=inactive\n" "ExecMainStartTimestampMonotonic=0\n",
+            "ActiveState=inactive\nExecMainStartTimestampMonotonic=0\n",
             "ActiveState=inactive\nResult=success\n"
             "ExecMainStartTimestampMonotonic=123456\n",
             "ActiveState=inactive\nResult=exec-condition\n"

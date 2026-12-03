@@ -3,6 +3,7 @@
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
 """Recherche sur tout le cache : index FTS5 en clair, balayage déchiffré
 en mode chiffré. Le mode change le COÛT, jamais le résultat."""
+
 import tempfile
 import unittest
 from pathlib import Path

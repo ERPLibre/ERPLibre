@@ -11,6 +11,7 @@ l'enlève sur le MÊME message, d'où une bascule plutôt que deux touches.
 La liste doit porter les deux marques à la fois : un message peut être non
 lu ET suivi, et n'en afficher qu'une en perdrait une.
 """
+
 import os
 import tempfile
 import unittest

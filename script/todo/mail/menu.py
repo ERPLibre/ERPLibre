@@ -131,7 +131,7 @@ def prompt_execute_mail(todo) -> None:
 [3] {t("mail_sync_now")}
 [4] {t("mail_cache_menu")}
 [5] {t("mail_stats_menu")}
-{retour(t('Back'))}"""
+{retour(t("Back"))}"""
         status = click.prompt(help_info)
         print()
         if status == "0":
@@ -293,8 +293,7 @@ def _sync_now(todo) -> None:
         lignes += [f"  {e}" for e in report.errors]
         if report.purged:
             lignes.append(
-                f"  {t('mail_folders_resynced')}"
-                f" {', '.join(report.purged)}"
+                f"  {t('mail_folders_resynced')} {', '.join(report.purged)}"
             )
         return "\n".join(lignes)
 
@@ -328,7 +327,7 @@ def prompt_mail_accounts(todo) -> None:
 [5] {t("mail_account_test")}
 [6] {t("mail_account_token")}
 [7] {t("mail_account_signature")}
-{retour(t('Back'))}"""
+{retour(t("Back"))}"""
         status = click.prompt(help_info)
         print()
         if status == "0":
@@ -761,7 +760,7 @@ def prompt_mail_cache(todo) -> None:
 [1] {t("mail_cache_default_mode")} ({current})
 [2] {t("mail_cache_account_mode")}
 [3] {t("mail_cache_size_purge")}
-{retour(t('Back'))}"""
+{retour(t("Back"))}"""
         status = click.prompt(help_info)
         print()
         if status == "0":

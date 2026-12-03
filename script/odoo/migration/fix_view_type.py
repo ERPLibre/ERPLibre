@@ -236,8 +236,7 @@ def repair_tree_sql(vues, jsonb):
         )
     else:
         remplace = (
-            "replace(replace(arch_db, '<tree', '<list'),"
-            " '</tree>', '</list>')"
+            "replace(replace(arch_db, '<tree', '<list'), '</tree>', '</list>')"
         )
     return f"UPDATE ir_ui_view SET arch_db = {remplace} WHERE id IN ({liste})"
 
@@ -256,8 +255,7 @@ def repair_sql(vues):
     )
     liste = ", ".join(str(vue["id"]) for vue in vues)
     return (
-        f"UPDATE ir_ui_view SET type = CASE id {cas} END"
-        f" WHERE id IN ({liste})"
+        f"UPDATE ir_ui_view SET type = CASE id {cas} END WHERE id IN ({liste})"
     )
 
 

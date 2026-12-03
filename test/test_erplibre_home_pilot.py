@@ -374,8 +374,9 @@ class LeVerdictDuChargeur(unittest.TestCase):
                     entrees = alterer(entrees)
                 return entrees, problemes
 
-            with self.subTest(alteration=nom), mock.patch.object(
-                keymap, "layout_for", altere
+            with (
+                self.subTest(alteration=nom),
+                mock.patch.object(keymap, "layout_for", altere),
             ):
                 verdict, ecarts = verdict_du_chargeur(CAS_POSE)
                 self.assertNotEqual("as_sent", verdict)

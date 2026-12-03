@@ -8,6 +8,7 @@ corbeille : IMAP n'en a pas pour les dossiers. Ce fichier vérifie surtout
 ce qui NE doit pas arriver — une destruction sur une saisie approximative,
 ou un cache qui décrit un état que le serveur n'a pas.
 """
+
 import os
 import tempfile
 import unittest

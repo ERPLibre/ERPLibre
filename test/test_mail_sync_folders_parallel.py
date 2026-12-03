@@ -12,6 +12,7 @@ parallélisme est une affaire de durée, jamais de contenu —, que les liens
 supplémentaires sont refermés, et qu'un fournisseur qui refuse un lien de
 plus n'empêche aucun dossier d'être synchronisé.
 """
+
 import tempfile
 import threading
 import unittest

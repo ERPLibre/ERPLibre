@@ -149,8 +149,9 @@ class TestBaseAmont(DepotsTemporaires):
         base, pointe = self.forker(nos=5, amont_apres=5)
         clone = self.cloner("--depth", "1")
         self.assertTrue(repo_upgrade.est_superficiel(clone))
-        with patch.object(gel, "PROFONDEUR_DEPART", 2), patch.object(
-            gel, "PROFONDEUR_MAX", 16
+        with (
+            patch.object(gel, "PROFONDEUR_DEPART", 2),
+            patch.object(gel, "PROFONDEUR_MAX", 16),
         ):
             constat = self.base_amont(clone, pointe)
         self.assertEqual(constat["base"], base)
@@ -187,8 +188,9 @@ class TestBaseAmont(DepotsTemporaires):
         self.commits(self.amont, "d", 60)
         _git(self.amont, "merge", "-q", "--no-ff", "-m", "fusion", "pr")
         clone = self.cloner("--depth", "10")
-        with patch.object(gel, "PROFONDEUR_DEPART", 2), patch.object(
-            gel, "PROFONDEUR_MAX", 128
+        with (
+            patch.object(gel, "PROFONDEUR_DEPART", 2),
+            patch.object(gel, "PROFONDEUR_MAX", 128),
         ):
             constat = self.base_amont(clone, pointe)
         self.assertEqual(constat["base"], base)
@@ -199,8 +201,9 @@ class TestBaseAmont(DepotsTemporaires):
     def test_clone_superficiel_sans_base_dans_le_plafond(self):
         _base, pointe = self.forker(nos=20, amont_apres=1)
         clone = self.cloner("--depth", "1")
-        with patch.object(gel, "PROFONDEUR_DEPART", 2), patch.object(
-            gel, "PROFONDEUR_MAX", 8
+        with (
+            patch.object(gel, "PROFONDEUR_DEPART", 2),
+            patch.object(gel, "PROFONDEUR_MAX", 8),
         ):
             constat = self.base_amont(clone, pointe)
         self.assertIsNone(constat["base"])
@@ -324,9 +327,10 @@ class TestGelAmont(DepotsTemporaires):
             return fh.read()
 
     def geler(self, *argv):
-        with patch.object(gel, "new_path", self.checkout), patch(
-            "builtins.print"
-        ) as imprime:
+        with (
+            patch.object(gel, "new_path", self.checkout),
+            patch("builtins.print") as imprime,
+        ):
             code = gel.main(list(argv))
         return code, "\n".join(
             " ".join(map(str, a.args)) for a in imprime.mock_calls
@@ -344,8 +348,7 @@ class TestGelAmont(DepotsTemporaires):
                 f'    freeze-revision="{self.pointe}"\n',
             ).replace(
                 '    fork-upstream="principale"\n',
-                '    fork-upstream="principale"\n'
-                f'    {BASE}="{self.base}"\n',
+                f'    fork-upstream="principale"\n    {BASE}="{self.base}"\n',
             ),
         )
         self.assertIn(
@@ -375,9 +378,12 @@ class TestGelAmont(DepotsTemporaires):
         attrs = f'    freeze-revision="{self.pointe}"\n    {BASE}="{SHA_B}"\n'
         texte = self.manifeste(attrs=attrs)
         interdit = AssertionError("réseau sans --upstream")
-        with patch.object(
-            repo_upgrade, "recuperer_amont", side_effect=interdit
-        ), patch.object(repo_upgrade, "git", side_effect=interdit):
+        with (
+            patch.object(
+                repo_upgrade, "recuperer_amont", side_effect=interdit
+            ),
+            patch.object(repo_upgrade, "git", side_effect=interdit),
+        ):
             code, sortie = self.geler()
             self.assertEqual(code, 0)
             self.assertEqual(self.lire(), texte)

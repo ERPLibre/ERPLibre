@@ -226,8 +226,9 @@ class GitSimule:
 
 
 def diagnostiquer_simule(constat, git_simule):
-    with patch.object(repo_upgrade, "git", git_simule), patch(
-        "os.path.isdir", return_value=True
+    with (
+        patch.object(repo_upgrade, "git", git_simule),
+        patch("os.path.isdir", return_value=True),
     ):
         return repo_upgrade.diagnostiquer(constat)
 

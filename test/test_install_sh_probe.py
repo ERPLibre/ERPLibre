@@ -46,7 +46,11 @@ def el_mineure(executable):
 class TestSondeDeVersion(unittest.TestCase):
     def test_un_interpreteur_sain_rend_majeure_mineure(self):
         python = subprocess.run(
-            ["python3", "-c", "import sys; print('%d.%d' % sys.version_info[:2])"],
+            [
+                "python3",
+                "-c",
+                "import sys; print('%d.%d' % sys.version_info[:2])",
+            ],
             capture_output=True,
             text=True,
             check=True,

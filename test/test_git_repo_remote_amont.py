@@ -458,9 +458,14 @@ class TestAjouterRemotes(DepotsAvecManifeste):
         import json
 
         sortie = io.StringIO()
-        with patch.object(
-            repo_upgrade, "ajouter_remotes", side_effect=lambda v, d: self.lst
-        ), contextlib.redirect_stdout(sortie):
+        with (
+            patch.object(
+                repo_upgrade,
+                "ajouter_remotes",
+                side_effect=lambda v, d: self.lst,
+            ),
+            contextlib.redirect_stdout(sortie),
+        ):
             code = repo_upgrade.main(
                 [
                     "--version",
@@ -667,12 +672,14 @@ class TestToutesLesVersions(unittest.TestCase):
             return [{"chemin": f"odoo{version}/odoo", "issue": issue}]
 
         sortie = io.StringIO()
-        with patch.object(
-            repo_upgrade, "versions_installees", return_value=["9.0", "16.0"]
-        ), patch.object(
-            repo_upgrade, "ajouter_remotes", side_effect=ajouter
-        ), contextlib.redirect_stdout(
-            sortie
+        with (
+            patch.object(
+                repo_upgrade,
+                "versions_installees",
+                return_value=["9.0", "16.0"],
+            ),
+            patch.object(repo_upgrade, "ajouter_remotes", side_effect=ajouter),
+            contextlib.redirect_stdout(sortie),
         ):
             code = repo_upgrade.main(
                 [
@@ -694,9 +701,10 @@ class TestToutesLesVersions(unittest.TestCase):
         import contextlib
         import io
 
-        with patch.object(
-            repo_upgrade, "versions_installees", return_value=[]
-        ), contextlib.redirect_stderr(io.StringIO()):
+        with (
+            patch.object(repo_upgrade, "versions_installees", return_value=[]),
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
             code = repo_upgrade.main(
                 [
                     "--manifest-dir",

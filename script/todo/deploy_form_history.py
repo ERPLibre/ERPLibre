@@ -230,8 +230,9 @@ def describe(before, after, info=None):
     names = info.get("names") or {}
     choices = info.get("choices") or {}
     parts = []
-    avant, apres = set(before.get("catalog", ())), set(
-        after.get("catalog", ())
+    avant, apres = (
+        set(before.get("catalog", ())),
+        set(after.get("catalog", ())),
     )
     if apres - avant:
         parts.append(f"+{len(apres - avant)} VM")

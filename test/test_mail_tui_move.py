@@ -12,6 +12,7 @@ Ce que ces tests couvrent d'abord : ce qui NE doit pas être proposé — le
 dossier où le message se trouve déjà —, ce qui ne doit rien faire — Échap —
 et le fait que le cache ne bouge qu'après l'accord du serveur.
 """
+
 import os
 import tempfile
 import unittest

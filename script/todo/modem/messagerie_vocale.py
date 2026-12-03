@@ -18,6 +18,7 @@ Les regles de lecture sont celles du service (`messagerie.go`) : un statut qui
 n'est pas un succes est une ERREUR, jamais une boite vide. Une SIM sans ce
 fichier ne peut rien annoncer, et le taire laisserait croire qu'il n'y a rien.
 """
+
 from __future__ import annotations
 
 import json
@@ -157,7 +158,10 @@ def numero_messagerie(commande_at=None) -> tuple:
         commande_at = device.commande_at
     ok, texte = commande_at([COMMANDE_NUMERO])
     if MARQUE_PORT_TENU in (texte or ""):
-        return "", "port tenu par le service erplibre-sip-go : arretez-le d'abord"
+        return (
+            "",
+            "port tenu par le service erplibre-sip-go : arretez-le d'abord",
+        )
     trouve = _MOTIF_CSVM.search(texte or "")
     if not trouve or trouve.group(1) == "0" or not trouve.group(2):
         return "", "aucun numero de messagerie inscrit sur la SIM"

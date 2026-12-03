@@ -11,6 +11,7 @@ modem des listes le temps qu'il resonde.
 
 Usage : at_direct.py <port> <commande AT> [commande AT...]
 """
+
 import fcntl
 import os
 import select
@@ -82,8 +83,11 @@ def main(argv):
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
         os.close(fd)
-        print(f"{MARQUE_PORT_TENU} : {port} est tenu par un autre programme"
-              " (le service erplibre-sip-go ?)", file=sys.stderr)
+        print(
+            f"{MARQUE_PORT_TENU} : {port} est tenu par un autre programme"
+            " (le service erplibre-sip-go ?)",
+            file=sys.stderr,
+        )
         return CODE_PORT_TENU
     try:
         erreur = False

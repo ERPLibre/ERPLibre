@@ -2331,8 +2331,10 @@ class TestMenu(unittest.TestCase):
             mock.patch.object(
                 h,
                 "lancer",
-                side_effect=lambda ctx, v=None: appels.append(v)
-                or [h.Resultat(h.titre(h.verifier_hooks), h.OK, "")],
+                side_effect=lambda ctx, v=None: (
+                    appels.append(v)
+                    or [h.Resultat(h.titre(h.verifier_hooks), h.OK, "")]
+                ),
             ),
             mock.patch.object(h, "executer_resolution") as executer,
             mock.patch("builtins.print"),

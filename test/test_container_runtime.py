@@ -461,14 +461,19 @@ class TestMultiarch(unittest.TestCase):
     def test_debian_n_appelle_pas_qemu_user_binfmt(self):
         """Il entre en conflit avec le qemu-user-static de bookworm ; celui
         de trixie le tire de lui-même."""
-        self.assertNotIn("qemu-user-binfmt\" ;;", self.bloc)
-        self.assertIn('debian) echo "${buildx} qemu-user-static binfmt-support"', self.bloc)
+        self.assertNotIn('qemu-user-binfmt" ;;', self.bloc)
+        self.assertIn(
+            'debian) echo "${buildx} qemu-user-static binfmt-support"',
+            self.bloc,
+        )
 
     def test_arch_pose_l_inscription_aupres_du_noyau(self):
         self.assertIn("qemu-user-static qemu-user-static-binfmt", self.bloc)
 
     def test_seul_il_ne_pose_que_l_emulation(self):
-        self.assertIn('[ -n "$MOTEUR" ] || [ "$MULTIARCH" = true ]', INSTALLATEUR)
+        self.assertIn(
+            '[ -n "$MOTEUR" ] || [ "$MULTIARCH" = true ]', INSTALLATEUR
+        )
         self.assertIn('    "") ;;', INSTALLATEUR)
 
     def test_podman_est_refuse(self):
@@ -478,7 +483,9 @@ class TestMultiarch(unittest.TestCase):
         """buildx se vérifie auprès d'un Docker déjà posé."""
         self.assertLess(
             INSTALLATEUR.index('case "$MOTEUR" in'),
-            INSTALLATEUR.index("    install_packages \"$FAM\" $(paquets_multiarch"),
+            INSTALLATEUR.index(
+                '    install_packages "$FAM" $(paquets_multiarch'
+            ),
         )
 
 

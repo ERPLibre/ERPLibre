@@ -6,6 +6,7 @@
 Les reponses AT sont celles que rend un EC25 : l'enregistrement 1 d'EF_MWIS,
 drapeau leve puis baisse, et le statut d'un fichier absent.
 """
+
 import fcntl
 import json
 import os
@@ -154,19 +155,22 @@ class TestLecture(unittest.TestCase):
 class TestNumeroDeMessagerie(unittest.TestCase):
     def test_le_numero_inscrit_sur_la_sim_est_rendu(self):
         rep = 'AT+CSVM?\n+CSVM: 1,"+15145550199",145\n\nOK\n'
-        self.assertEqual(mv.numero_messagerie(lambda _c: (True, rep)),
-                         ("+15145550199", ""))
+        self.assertEqual(
+            mv.numero_messagerie(lambda _c: (True, rep)), ("+15145550199", "")
+        )
 
     def test_une_messagerie_desactivee_n_a_pas_de_numero(self):
         numero, raison = mv.numero_messagerie(
-            lambda _c: (True, '+CSVM: 0,"",129\nOK'))
+            lambda _c: (True, '+CSVM: 0,"",129\nOK')
+        )
         self.assertEqual(numero, "")
         self.assertIn("aucun numero", raison)
 
     def test_port_tenu_dit_quoi_arreter(self):
         """Le clavier aurait besoin du meme port : le dire avant de l'ouvrir."""
         numero, raison = mv.numero_messagerie(
-            lambda _c: (False, "PORT_TENU : tenu"))
+            lambda _c: (False, "PORT_TENU : tenu")
+        )
         self.assertEqual(numero, "")
         self.assertIn("erplibre-sip-go", raison)
 

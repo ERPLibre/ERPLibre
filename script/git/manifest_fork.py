@@ -177,7 +177,7 @@ def appliquer(text, name, path, changement):
         )
         if changement["name"] != name:
             tag = re.sub(
-                r'(\sname=")[^"]*(")', rf'\g<1>{changement["name"]}\2', tag
+                r'(\sname=")[^"]*(")', rf"\g<1>{changement['name']}\2", tag
             )
         for attr in changement["retirer"]:
             tag = manifest_freeze._drop_attr(tag, attr)

@@ -69,7 +69,9 @@ def _descendants(racine: int) -> list[int]:
         if not d.name.isdigit():
             continue
         try:
-            lu = DQ.parse_proc_stat((d / "stat").read_text())
+            # Un comm non UTF-8 d'un processus étranger au test ne doit pas
+            # interrompre le parcours : même lecture que deploy_qemu.
+            lu = DQ.parse_proc_stat((d / "stat").read_text(errors="replace"))
         except OSError:
             continue
         if lu:

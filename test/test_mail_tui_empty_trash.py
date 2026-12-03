@@ -11,6 +11,7 @@ Ce que ces tests couvrent d'abord, c'est donc la CONFIRMATION — renoncer,
 se tromper de mot, ne rien taper — parce qu'un vidage déclenché par une
 frappe de trop est le défaut que ce geste ne peut pas se permettre.
 """
+
 import os
 import tempfile
 import unittest

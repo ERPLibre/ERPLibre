@@ -563,7 +563,9 @@ class TestConstructionOdoo(Banc):
 
     def test_toutes_les_lance_dans_l_ordre_du_catalogue(self):
         todo = self._banc()
-        with self.reponses(entrees=["o", "", "n"], prompts=["4", "1", "1", "2"]):
+        with self.reponses(
+            entrees=["o", "", "n"], prompts=["4", "1", "1", "2"]
+        ):
             todo._container_build_odoo()
         self.assertEqual(
             [
@@ -597,7 +599,9 @@ class TestConstructionOdoo(Banc):
 
     def test_le_sans_cache_ne_se_demande_qu_une_fois(self):
         todo = self._banc()
-        with self.reponses(entrees=["o", "", "o"], prompts=["4", "1", "1", "2"]):
+        with self.reponses(
+            entrees=["o", "", "o"], prompts=["4", "1", "1", "2"]
+        ):
             todo._container_build_odoo()
         for cmd in todo.execute.commandes:
             with self.subTest(cmd=cmd):
@@ -608,7 +612,9 @@ class TestConstructionOdoo(Banc):
         with self.reponses(entrees=["1 2", "n"], prompts=["1", "1", "1", "2"]):
             todo._container_build_odoo()
         self.assertEqual(
-            ["./script/docker/docker_build.sh --odoo_18 --platform=amd64,arm64"],
+            [
+                "./script/docker/docker_build.sh --odoo_18 --platform=amd64,arm64"
+            ],
             todo.execute.commandes,
         )
 
@@ -618,7 +624,9 @@ class TestConstructionOdoo(Banc):
         with self.reponses(entrees=["", "n"], prompts=["1", "2", "1", "2"]):
             todo._container_build_odoo()
         self.assertEqual(
-            ["./script/docker/docker_build.sh --odoo_18 --platform=amd64 --push"],
+            [
+                "./script/docker/docker_build.sh --odoo_18 --platform=amd64 --push"
+            ],
             todo.execute.commandes,
         )
 
@@ -659,7 +667,9 @@ class TestConstructionOdoo(Banc):
         todo = self._banc()
         etats = iter([set(), {"amd64", "arm64"}])
         todo._container_plateformes_emulees = lambda prefixe: next(etats)
-        with self.reponses(entrees=["2", "o", "n"], prompts=["1", "1", "1", "2"]):
+        with self.reponses(
+            entrees=["2", "o", "n"], prompts=["1", "1", "1", "2"]
+        ):
             todo._container_build_odoo()
         self.assertEqual(
             [
@@ -746,10 +756,12 @@ class TestPlateformes(Banc):
 
         todo._container_sortie = sortie
         self.assertEqual(
-            ["amd64", "arm64"], todo._container_plateformes_publiees("", "16.0")
+            ["amd64", "arm64"],
+            todo._container_plateformes_publiees("", "16.0"),
         )
         self.assertEqual(
-            ["./script/docker/docker_build.sh --odoo_16 --print-platforms"], vues
+            ["./script/docker/docker_build.sh --odoo_16 --print-platforms"],
+            vues,
         )
 
     def test_un_registre_muet_ne_rend_rien(self):

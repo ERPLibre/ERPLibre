@@ -217,7 +217,7 @@ class TestFedoraCatalogue(unittest.TestCase):
                 self.assertIn(f"/{arbre}/releases/45/Cloud/{a}/images/", url)
                 self.assertTrue(
                     url.endswith(
-                        f"Fedora-Cloud-Base-Generic-45-<build>.{a}" ".qcow2"
+                        f"Fedora-Cloud-Base-Generic-45-<build>.{a}.qcow2"
                     ),
                     url,
                 )
@@ -243,25 +243,32 @@ class TestFedoraCatalogue(unittest.TestCase):
     def test_an_unknown_osinfo_falls_back_to_the_last_known_fedora(self):
         """Un osinfo-db qui ne connaît pas encore fedora45 replie sur
         fedora44, et non sur la détection automatique."""
-        with mock.patch.object(
-            DQ, "osinfo_known", side_effect=lambda i: i == "fedora44"
-        ), contextlib.redirect_stdout(io.StringIO()):
+        with (
+            mock.patch.object(
+                DQ, "osinfo_known", side_effect=lambda i: i == "fedora44"
+            ),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
             self.assertEqual("fedora44", DQ.osinfo_arg("fedora45", "fedora"))
 
     def test_an_osinfo_db_older_than_the_catalogue_takes_the_family(self):
         """Un osinfo-db qui ne connaît AUCUNE version du catalogue Fedora
         replie sur « fedora-unknown » avant la détection automatique."""
-        with mock.patch.object(
-            DQ, "osinfo_known", side_effect=lambda i: i == "fedora-unknown"
-        ), contextlib.redirect_stdout(io.StringIO()):
+        with (
+            mock.patch.object(
+                DQ, "osinfo_known", side_effect=lambda i: i == "fedora-unknown"
+            ),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
             self.assertEqual(
                 "fedora-unknown", DQ.osinfo_arg("fedora45", "fedora")
             )
 
     def test_without_a_family_id_detection_is_the_last_resort(self):
-        with mock.patch.object(
-            DQ, "osinfo_known", return_value=False
-        ), contextlib.redirect_stdout(io.StringIO()):
+        with (
+            mock.patch.object(DQ, "osinfo_known", return_value=False),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
             self.assertEqual(
                 "detect=on,require=off", DQ.osinfo_arg("fedora45", "fedora")
             )

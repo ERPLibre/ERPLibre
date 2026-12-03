@@ -13,6 +13,7 @@ coûterait une frappe de PLUS qu'avant. Et ce qui a été traité cesse d'être
 coché : le garder ferait agir la touche suivante sur des messages déjà
 partis, dont les UID ne valent plus rien dans leur dossier d'origine.
 """
+
 import os
 import tempfile
 import unittest

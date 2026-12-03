@@ -313,9 +313,8 @@ class TestQemu(_Commun, _Base):
         app = self.app
         construire = self.ctx["build_command"]
         lignes = []
-        self.ctx["build_command"] = (
-            lambda vm, spec, dry: lignes.append(construire(vm, spec, dry))
-            or lignes[-1]
+        self.ctx["build_command"] = lambda vm, spec, dry: (
+            lignes.append(construire(vm, spec, dry)) or lignes[-1]
         )
         async with app.run_test(size=(200, 60)) as pilote:
             await self.monte(pilote)

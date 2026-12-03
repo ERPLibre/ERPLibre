@@ -11,6 +11,7 @@ Ce module ne rend jamais le code a l'ecran ni dans un journal. Il dit
 seulement s'il est defini. Le code ne sort du coffre qu'au moment ou
 l'automatisation le compose, et part alors en tonalites sur la ligne.
 """
+
 from __future__ import annotations
 
 import os
@@ -46,7 +47,9 @@ def coffre(todo):
     """
     from script.todo.mail.secrets import SecretStore
 
-    manager = getattr(todo, "kdbx_manager", None) if kdbx_configure(todo) else None
+    manager = (
+        getattr(todo, "kdbx_manager", None) if kdbx_configure(todo) else None
+    )
     return SecretStore(kdbx_manager=manager, use_keyring=True)
 
 
@@ -63,7 +66,9 @@ def reference(store) -> str:
         return REF_KDBX
     if "keyring" in disponibles:
         return REF_KEYRING
-    raise SecretError("aucun coffre chiffre disponible pour le code de messagerie")
+    raise SecretError(
+        "aucun coffre chiffre disponible pour le code de messagerie"
+    )
 
 
 def valider(code: str) -> str:
@@ -72,7 +77,8 @@ def valider(code: str) -> str:
         raise CodeInvalide("le code ne contient que des chiffres")
     if not LONGUEUR_MIN <= len(code) <= LONGUEUR_MAX:
         raise CodeInvalide(
-            "le code compte de %d a %d chiffres" % (LONGUEUR_MIN, LONGUEUR_MAX))
+            "le code compte de %d a %d chiffres" % (LONGUEUR_MIN, LONGUEUR_MAX)
+        )
     return code
 
 
@@ -141,7 +147,9 @@ def coffre_avec_mot_de_passe(mot_de_passe: str, chemin: str = "", config=None):
 
     chemin = chemin or chemin_kdbx(config)
     if not chemin:
-        raise SecretError("aucun fichier KeePass n'est declare dans la configuration")
+        raise SecretError(
+            "aucun fichier KeePass n'est declare dans la configuration"
+        )
     gestionnaire = CoffreOuvert(chemin, mot_de_passe)
     gestionnaire.get_kdbx()
     return SecretStore(kdbx_manager=gestionnaire, use_keyring=True)

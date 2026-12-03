@@ -8,6 +8,7 @@ avancer ensemble transforme des attentes réseau en série en une seule
 attente. Ce qui doit rester vrai : un compte qui échoue n'emporte pas les
 autres, et deux passes ne se chevauchent jamais sur un même compte.
 """
+
 import threading
 import time
 import unittest
@@ -48,14 +49,18 @@ class TestMenuSyncsInParallel(unittest.TestCase):
         import script.todo.mail.menu as menu
 
         sorties = []
-        with patch.object(
-            menu, "_load_accounts", return_value=[s.account for s in sessions]
-        ), patch(
-            "script.todo.mail.tui.open_sessions", return_value=sessions
-        ), patch.object(
-            menu, "secret_store_for", return_value=MagicMock()
-        ), patch(
-            "builtins.print", side_effect=lambda *a: sorties.append(str(a[0]))
+        with (
+            patch.object(
+                menu,
+                "_load_accounts",
+                return_value=[s.account for s in sessions],
+            ),
+            patch("script.todo.mail.tui.open_sessions", return_value=sessions),
+            patch.object(menu, "secret_store_for", return_value=MagicMock()),
+            patch(
+                "builtins.print",
+                side_effect=lambda *a: sorties.append(str(a[0])),
+            ),
         ):
             depart = time.time()
             menu._sync_now(MagicMock())
@@ -125,14 +130,15 @@ class TestTheCapIsRespected(unittest.TestCase):
                 return rapport()
 
         sessions = [Compteuse(f"c{i}") for i in range(SYNC_PARALLELE + 4)]
-        with patch.object(
-            menu, "_load_accounts", return_value=[s.account for s in sessions]
-        ), patch(
-            "script.todo.mail.tui.open_sessions", return_value=sessions
-        ), patch.object(
-            menu, "secret_store_for", return_value=MagicMock()
-        ), patch(
-            "builtins.print"
+        with (
+            patch.object(
+                menu,
+                "_load_accounts",
+                return_value=[s.account for s in sessions],
+            ),
+            patch("script.todo.mail.tui.open_sessions", return_value=sessions),
+            patch.object(menu, "secret_store_for", return_value=MagicMock()),
+            patch("builtins.print"),
         ):
             menu._sync_now(MagicMock())
         self.assertLessEqual(maximum[0], SYNC_PARALLELE)

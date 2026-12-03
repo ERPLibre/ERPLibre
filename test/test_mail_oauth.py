@@ -16,6 +16,7 @@ client doit les distinguer, parce que le remède diffère à chaque fois :
 Les tests parlent à un faux point de jeton sur 127.0.0.1 : rien ne sort de
 la machine, et les pannes sont commandées plutôt qu'attendues.
 """
+
 import json
 import unittest
 
@@ -610,8 +611,10 @@ class LiveSessionCase(unittest.TestCase):
         flush_outbox(
             en_ligne,
             send_fn=lambda a, m, t: ["a@y.ca"],
-            connect_fn=lambda a, secret: vus.append(secret)
-            or type("T", (), {"quit": lambda self: None})(),
+            connect_fn=lambda a, secret: (
+                vus.append(secret)
+                or type("T", (), {"quit": lambda self: None})()
+            ),
         )
         self.assertEqual(vus, ["tout-neuf"])
 

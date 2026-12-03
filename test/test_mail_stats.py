@@ -8,6 +8,7 @@ composition dans `stats.py`. Aucun test ici n'a besoin d'un terminal : une
 erreur de calcul doit se voir comme une erreur de calcul, pas se perdre
 derrière un écran qui ne s'affiche pas.
 """
+
 import tempfile
 import unittest
 from pathlib import Path

@@ -6,6 +6,7 @@
 Le regroupement est une fonction pure sur des métadonnées : il se vérifie
 sans monter d'interface, et une erreur d'ordre doit se lire comme telle.
 """
+
 import unittest
 
 from script.todo.mail.store import MessageMeta

@@ -16,6 +16,7 @@ le code :
 D'où la forme des tests : on CLIQUE sur chaque commande, et on vérifie que
 l'affichage suit l'état publié plutôt qu'une copie locale.
 """
+
 import asyncio
 import os
 import sys
@@ -49,18 +50,40 @@ TOUCHES = tuple(f"#k{ord(c)}" for rangée in tui_mod.TOUCHES for c in rangée)
 #: Hors appel, seul « Appeler » a un sens ; les autres sont cachés.
 COMMANDES_CLAVIER = TOUCHES + ("#appeler", "#veille")
 COMMANDES_AUDIO = (
-    "#sw_micro", "#sw_hp", "#mic_moins", "#mic_plus",
-    "#hp_moins", "#hp_plus", "#qmic_moins", "#qmic_plus",
-    "#deco_moins", "#deco_plus", "#rafraichir",
-    "#dev_entree", "#dev_sortie",
+    "#sw_micro",
+    "#sw_hp",
+    "#mic_moins",
+    "#mic_plus",
+    "#hp_moins",
+    "#hp_plus",
+    "#qmic_moins",
+    "#qmic_plus",
+    "#deco_moins",
+    "#deco_plus",
+    "#rafraichir",
+    "#dev_entree",
+    "#dev_sortie",
 )
-COMMANDES_SIGNAL = ("#clvl_moins", "#clvl_plus", "#sw_fns", "#sw_echo",
-                    "#sw_filtre", "#sw_sonnerie")
+COMMANDES_SIGNAL = (
+    "#clvl_moins",
+    "#clvl_plus",
+    "#sw_fns",
+    "#sw_echo",
+    "#sw_filtre",
+    "#sw_sonnerie",
+)
 #: Le coffre vient EN DERNIER : son formulaire est modal et recouvre la vue,
 #: donc toute cible controlee apres lui serait declaree recouverte.
-COMMANDES_REPONDEUR = ("#sw_effacer", "#recuperer", "#messages", "#ecouter",
-                       "#effacer_local", "#annonce_enregistrer",
-                       "#annonce_ecouter", "#coffre")
+COMMANDES_REPONDEUR = (
+    "#sw_effacer",
+    "#recuperer",
+    "#messages",
+    "#ecouter",
+    "#effacer_local",
+    "#annonce_enregistrer",
+    "#annonce_ecouter",
+    "#coffre",
+)
 
 
 async def attendre(condition, limite=5.0):
@@ -112,8 +135,9 @@ def construire(messagerie=None):
 
     App.run = faux_run
     try:
-        with mock.patch.object(tui_mod, "etat_messagerie",
-                               return_value=dict(messagerie or {})):
+        with mock.patch.object(
+            tui_mod, "etat_messagerie", return_value=dict(messagerie or {})
+        ):
             tui_mod.lancer(0)
     except SystemExit:
         pass
@@ -147,16 +171,18 @@ class PosteTelephonique(unittest.TestCase):
         # passait ou echouait selon ce que la machine avait garde. Aucun
         # message est le cas le plus dur, la liste gardant alors un index qui
         # ne designe plus rien.
-        vide = mock.patch("script.todo.modem.recuperation.lister_messages",
-                          return_value=[])
+        vide = mock.patch(
+            "script.todo.modem.recuperation.lister_messages", return_value=[]
+        )
         vide.start()
         self.addCleanup(vide.stop)
 
         def couvert_par(app, cible):
             """Rend le widget reellement touche au centre de `cible`."""
             région = app.query_one(cible).region
-            dessus, _ = app.get_widget_at(région.x + région.width // 2,
-                                          région.y + région.height // 2)
+            dessus, _ = app.get_widget_at(
+                région.x + région.width // 2, région.y + région.height // 2
+            )
             noeud = dessus
             while noeud is not None:
                 if f"#{getattr(noeud, 'id', None)}" == cible:
@@ -164,8 +190,10 @@ class PosteTelephonique(unittest.TestCase):
                 noeud = noeud.parent
             return dessus
 
-        refus = mock.patch("script.todo.modem.repondeur.demarrer_enregistrement",
-                           return_value=(None, "essai : aucune capture"))
+        refus = mock.patch(
+            "script.todo.modem.repondeur.demarrer_enregistrement",
+            return_value=(None, "essai : aucune capture"),
+        )
         refus.start()
         self.addCleanup(refus.stop)
 
@@ -189,12 +217,15 @@ class PosteTelephonique(unittest.TestCase):
                             écran = app.screen.region
                             région = app.query_one(cible).region
                             self.assertGreater(région.width, 0)
-                            self.assertTrue(écran.contains_region(région),
-                                            "hors de l'écran")
+                            self.assertTrue(
+                                écran.contains_region(région),
+                                "hors de l'écran",
+                            )
                             voleur = couvert_par(app, cible)
                             self.assertIsNone(
                                 voleur,
-                                f"recouvert par {getattr(voleur, 'id', voleur)}")
+                                f"recouvert par {getattr(voleur, 'id', voleur)}",
+                            )
                     for cible in commandes:
                         await pilote.click(cible)
                         await pilote.pause()
@@ -219,8 +250,10 @@ class PosteTelephonique(unittest.TestCase):
                 écran = app.screen.region
                 bas = None
                 for rangée in tui_mod.TOUCHES:
-                    régions = [app.query_one(f"#k{ord(c)}", Button).region
-                               for c in rangée]
+                    régions = [
+                        app.query_one(f"#k{ord(c)}", Button).region
+                        for c in rangée
+                    ]
                     for touche, r in zip(rangée, régions):
                         with self.subTest(touche=touche):
                             self.assertGreater(r.width, 0)
@@ -233,8 +266,8 @@ class PosteTelephonique(unittest.TestCase):
                     haut = régions[0].y
                     if bas is not None:
                         self.assertGreaterEqual(
-                            haut, bas,
-                            "les rangées du clavier se chevauchent")
+                            haut, bas, "les rangées du clavier se chevauchent"
+                        )
                     bas = haut + régions[0].height
 
         asyncio.run(essai())
@@ -245,9 +278,18 @@ class PosteTelephonique(unittest.TestCase):
         app = construire()
 
         def visibles():
-            return {i for i in ("appeler", "veille", "repondre", "ajouter",
-                                "raccrocher", "fusionner")
-                    if app.query_one(f"#{i}", Button).display}
+            return {
+                i
+                for i in (
+                    "appeler",
+                    "veille",
+                    "repondre",
+                    "ajouter",
+                    "raccrocher",
+                    "fusionner",
+                )
+                if app.query_one(f"#{i}", Button).display
+            }
 
         async def essai():
             async with app.run_test(size=TAILLE) as pilote:
@@ -256,24 +298,43 @@ class PosteTelephonique(unittest.TestCase):
 
                 # Le mode veille demarre : rien ne sonne encore.
                 app.pilote = PiloteInerte()
-                app._maj_etat({"type": "etat", "appel_entrant": "",
-                               "en_ligne": False, "echelle_niveau": 8000})
+                app._maj_etat(
+                    {
+                        "type": "etat",
+                        "appel_entrant": "",
+                        "en_ligne": False,
+                        "echelle_niveau": 8000,
+                    }
+                )
                 await pilote.pause()
                 self.assertEqual(visibles(), {"raccrocher"})
 
                 # Le telephone sonne.
-                app._maj_etat({"type": "etat", "appel_entrant": "+15145550142",
-                               "en_ligne": False, "echelle_niveau": 8000})
+                app._maj_etat(
+                    {
+                        "type": "etat",
+                        "appel_entrant": "+15145550142",
+                        "en_ligne": False,
+                        "echelle_niveau": 8000,
+                    }
+                )
                 await pilote.pause()
                 self.assertEqual(visibles(), {"repondre", "raccrocher"})
                 # Le numero passe AVANT ce qu'on etait en train de composer.
-                self.assertIn("5145550142",
-                              str(app.query_one("#numero").render()))
+                self.assertIn(
+                    "5145550142", str(app.query_one("#numero").render())
+                )
 
                 # On prend l'appel.
-                app._maj_etat({"type": "etat", "appel_entrant": "",
-                               "en_ligne": True, "appels_voix": 1,
-                               "echelle_niveau": 8000})
+                app._maj_etat(
+                    {
+                        "type": "etat",
+                        "appel_entrant": "",
+                        "en_ligne": True,
+                        "appels_voix": 1,
+                        "echelle_niveau": 8000,
+                    }
+                )
                 await pilote.pause()
                 self.assertEqual(visibles(), {"ajouter", "raccrocher"})
 
@@ -288,9 +349,11 @@ class PosteTelephonique(unittest.TestCase):
         app = construire()
 
         def visibles():
-            return {i for i in ("appeler", "ajouter", "raccrocher",
-                                "fusionner")
-                    if app.query_one(f"#{i}", Button).display}
+            return {
+                i
+                for i in ("appeler", "ajouter", "raccrocher", "fusionner")
+                if app.query_one(f"#{i}", Button).display
+            }
 
         async def essai():
             async with app.run_test(size=TAILLE) as pilote:
@@ -309,8 +372,9 @@ class PosteTelephonique(unittest.TestCase):
                 app.dernier_etat = {"appels_voix": 2}
                 app._maj_boutons()
                 await pilote.pause()
-                self.assertEqual(visibles(),
-                                 {"ajouter", "raccrocher", "fusionner"})
+                self.assertEqual(
+                    visibles(), {"ajouter", "raccrocher", "fusionner"}
+                )
 
                 # Un compte inconnu ne doit pas proposer la fusion.
                 app.dernier_etat = {"appels_voix": -1}
@@ -375,13 +439,21 @@ class PosteTelephonique(unittest.TestCase):
                 self.assertEqual(app.numero, "1")
 
                 app.pilote = PiloteInerte()
-                app._maj_etat({"type": "etat", "en_ligne": True,
-                               "appels_voix": 1, "echelle_niveau": 8000})
+                app._maj_etat(
+                    {
+                        "type": "etat",
+                        "en_ligne": True,
+                        "appels_voix": 1,
+                        "echelle_niveau": 8000,
+                    }
+                )
                 await pilote.pause()
                 await pilote.press("4")
                 await pilote.click("#k35")
                 await pilote.pause()
-                envoyees = [a[0] for nom, a in app.pilote.recu if nom == "touches"]
+                envoyees = [
+                    a[0] for nom, a in app.pilote.recu if nom == "touches"
+                ]
                 self.assertEqual(envoyees, ["4", "#"])
                 # Le numero garde les chiffres, pour « Ajouter un appel ».
                 self.assertEqual(app.numero, "14#")
@@ -405,15 +477,25 @@ class PosteTelephonique(unittest.TestCase):
                 self.assertNotIn("📭", resume())
                 self.assertNotIn("📬", resume())
 
-                app._maj_etat({"type": "etat", "echelle_niveau": 8000,
-                               "messagerie_connue": True,
-                               "messagerie_attente": True})
+                app._maj_etat(
+                    {
+                        "type": "etat",
+                        "echelle_niveau": 8000,
+                        "messagerie_connue": True,
+                        "messagerie_attente": True,
+                    }
+                )
                 await pilote.pause()
                 self.assertIn("📬", resume())
 
-                app._maj_etat({"type": "etat", "echelle_niveau": 8000,
-                               "messagerie_connue": True,
-                               "messagerie_attente": False})
+                app._maj_etat(
+                    {
+                        "type": "etat",
+                        "echelle_niveau": 8000,
+                        "messagerie_connue": True,
+                        "messagerie_attente": False,
+                    }
+                )
                 await pilote.pause()
                 self.assertIn("📭", resume())
 
@@ -434,8 +516,13 @@ class PosteTelephonique(unittest.TestCase):
                 await pilote.pause()
                 self.assertFalse(visible())
 
-                app._maj_etat({"type": "etat", "echelle_niveau": 8000,
-                               "messagerie_numero": "+15145550199"})
+                app._maj_etat(
+                    {
+                        "type": "etat",
+                        "echelle_niveau": 8000,
+                        "messagerie_numero": "+15145550199",
+                    }
+                )
                 await pilote.pause()
                 self.assertTrue(visible())
 
@@ -451,8 +538,13 @@ class PosteTelephonique(unittest.TestCase):
         """Le binaire ne publie cet etat que PENDANT un appel, et le bouton
         ne s'affiche qu'entre deux : sans lecture directe, il n'apparaitrait
         jamais."""
-        app = construire({"messagerie_connue": True, "messagerie_attente": True,
-                          "messagerie_numero": "+15145550199"})
+        app = construire(
+            {
+                "messagerie_connue": True,
+                "messagerie_attente": True,
+                "messagerie_numero": "+15145550199",
+            }
+        )
 
         async def essai():
             async with app.run_test(size=TAILLE) as pilote:
@@ -465,8 +557,13 @@ class PosteTelephonique(unittest.TestCase):
     def test_un_etat_publie_sans_messagerie_n_efface_pas_ce_qu_on_sait(self):
         """Un binaire plus ancien, ou qui n'a pas encore lu la SIM, ne doit
         pas faire disparaitre le drapeau."""
-        app = construire({"messagerie_connue": True, "messagerie_attente": True,
-                          "messagerie_numero": "+15145550199"})
+        app = construire(
+            {
+                "messagerie_connue": True,
+                "messagerie_attente": True,
+                "messagerie_numero": "+15145550199",
+            }
+        )
 
         async def essai():
             async with app.run_test(size=TAILLE) as pilote:
@@ -480,34 +577,49 @@ class PosteTelephonique(unittest.TestCase):
     def test_la_vue_repondeur_liste_joue_et_efface(self):
         """Ecouter ce qui est deja recupere ne demande ni port ni reseau."""
         app = construire()
-        messages = [{"fichier": "/tmp/m1.wav", "recupere_le": "2026-09-18T01:48:00",
-                     "duree_secondes": 7.1},
-                    {"fichier": "/tmp/m2.wav", "recupere_le": "2026-09-17T09:00:00",
-                     "duree_secondes": 4.9}]
+        messages = [
+            {
+                "fichier": "/tmp/m1.wav",
+                "recupere_le": "2026-09-18T01:48:00",
+                "duree_secondes": 7.1,
+            },
+            {
+                "fichier": "/tmp/m2.wav",
+                "recupere_le": "2026-09-17T09:00:00",
+                "duree_secondes": 4.9,
+            },
+        ]
         efface = []
 
         async def essai():
             async with app.run_test(size=TAILLE) as pilote:
                 await pilote.pause()
-                with mock.patch("script.todo.modem.recuperation.lister_messages",
-                                return_value=messages):
+                with mock.patch(
+                    "script.todo.modem.recuperation.lister_messages",
+                    return_value=messages,
+                ):
                     await pilote.click("#tab_repondeur")
                     await pilote.pause()
                     self.assertEqual(app.vue, "repondeur")
                     # Effacer chez l'operateur est coche par defaut.
                     self.assertTrue(app.query_one("#sw_effacer", Switch).value)
 
-                    with mock.patch("script.todo.modem.repondeur.jouer",
-                                    return_value=(True, "")) as jouer:
+                    with mock.patch(
+                        "script.todo.modem.repondeur.jouer",
+                        return_value=(True, ""),
+                    ) as jouer:
                         await pilote.click("#ecouter")
                         await pilote.pause()
                         await asyncio.sleep(0.05)
                     jouer.assert_called_once_with("/tmp/m1.wav")
 
-                    with mock.patch("script.todo.modem.recuperation.effacer_message",
-                                    side_effect=efface.append):
+                    with mock.patch(
+                        "script.todo.modem.recuperation.effacer_message",
+                        side_effect=efface.append,
+                    ):
                         await pilote.click("#effacer_local")
                         await pilote.pause()
+
         asyncio.run(essai())
         self.assertEqual(efface, [messages[0]])
 
@@ -515,14 +627,21 @@ class PosteTelephonique(unittest.TestCase):
         """Les deux chemins passent par la meme action : une liste relue d'un
         cote et figee de l'autre ferait croire qu'un message manque."""
         app = construire()
-        messages = [{"fichier": "/tmp/m.wav", "recupere_le": "2026-09-18T01:48:00",
-                     "duree_secondes": 4.3}]
+        messages = [
+            {
+                "fichier": "/tmp/m.wav",
+                "recupere_le": "2026-09-18T01:48:00",
+                "duree_secondes": 4.3,
+            }
+        ]
 
         async def essai():
             async with app.run_test(size=TAILLE) as pilote:
                 await pilote.pause()
-                with mock.patch("script.todo.modem.recuperation.lister_messages",
-                                return_value=messages) as lister:
+                with mock.patch(
+                    "script.todo.modem.recuperation.lister_messages",
+                    return_value=messages,
+                ) as lister:
                     await pilote.press("f4")
                     await pilote.pause()
                     self.assertEqual(app.vue, "repondeur")
@@ -544,26 +663,46 @@ class PosteTelephonique(unittest.TestCase):
 
         dossier = tempfile.TemporaryDirectory()
         self.addCleanup(dossier.cleanup)
-        return mock.patch("script.todo.modem.journal_sms.chemin",
-                          return_value=os.path.join(dossier.name, "h.jsonl"))
+        return mock.patch(
+            "script.todo.modem.journal_sms.chemin",
+            return_value=os.path.join(dossier.name, "h.jsonl"),
+        )
 
     def test_f6_liste_les_sms_du_modem(self):
         """La lecture passe par ModemManager, qui tient ses propres ports :
         elle marche meme pendant un appel conduit sur le port AT."""
         app = construire()
-        messages = {"3": {"numero": "+15145550142", "texte": "coucou bobo",
-                          "etat": "received", "horodatage": "2026-09-18T01:00:00"},
-                    "4": {"numero": "+15145550199", "texte": "deuxieme",
-                          "etat": "sent", "horodatage": "2026-09-17T09:00:00"}}
+        messages = {
+            "3": {
+                "numero": "+15145550142",
+                "texte": "coucou bobo",
+                "etat": "received",
+                "horodatage": "2026-09-18T01:00:00",
+            },
+            "4": {
+                "numero": "+15145550199",
+                "texte": "deuxieme",
+                "etat": "sent",
+                "horodatage": "2026-09-17T09:00:00",
+            },
+        }
 
         async def essai():
             async with app.run_test(size=TAILLE) as pilote:
                 await pilote.pause()
-                with self.journal_isole(), \
-                        mock.patch.object(tui_mod.sms_mod, "lister",
-                                          return_value=[("3", "received"), ("4", "sent")]), \
-                        mock.patch.object(tui_mod.sms_mod, "lire",
-                                          side_effect=lambda i: messages[i]):
+                with (
+                    self.journal_isole(),
+                    mock.patch.object(
+                        tui_mod.sms_mod,
+                        "lister",
+                        return_value=[("3", "received"), ("4", "sent")],
+                    ),
+                    mock.patch.object(
+                        tui_mod.sms_mod,
+                        "lire",
+                        side_effect=lambda i: messages[i],
+                    ),
+                ):
                     await pilote.press("f6")
                     await asyncio.sleep(0.1)
                     await pilote.pause()
@@ -583,10 +722,14 @@ class PosteTelephonique(unittest.TestCase):
             async with app.run_test(size=TAILLE) as pilote:
                 await pilote.pause()
                 with mock.patch.object(
-                        tui_mod, "etat_messagerie",
-                        return_value={"messagerie_connue": True,
-                                      "messagerie_attente": True,
-                                      "messagerie_numero": "+15145550199"}) as lire:
+                    tui_mod,
+                    "etat_messagerie",
+                    return_value={
+                        "messagerie_connue": True,
+                        "messagerie_attente": True,
+                        "messagerie_numero": "+15145550199",
+                    },
+                ) as lire:
                     await pilote.press("f5")
                     await asyncio.sleep(0.1)
                     await pilote.pause()
@@ -604,10 +747,15 @@ class PosteTelephonique(unittest.TestCase):
         async def essai():
             async with app.run_test(size=TAILLE) as pilote:
                 await pilote.pause()
-                with mock.patch.object(app, "_relire_messagerie",
-                                       side_effect=lambda: appels.append(1)):
+                with mock.patch.object(
+                    app,
+                    "_relire_messagerie",
+                    side_effect=lambda: appels.append(1),
+                ):
                     # La minuterie posee au montage, avancee a la main.
-                    for minuterie in app._timers if hasattr(app, "_timers") else []:
+                    for minuterie in (
+                        app._timers if hasattr(app, "_timers") else []
+                    ):
                         pass
                     app.action_rafraichir()
                     await pilote.pause()
@@ -628,8 +776,11 @@ class PosteTelephonique(unittest.TestCase):
                 self.assertIsNotNone(premier, "aucune veille posee")
                 app._poser_messagerie({"messagerie_connue": True})
                 await pilote.pause()
-                self.assertIs(app.veille_messagerie, premier,
-                              "une seconde minuterie a ete posee")
+                self.assertIs(
+                    app.veille_messagerie,
+                    premier,
+                    "une seconde minuterie a ete posee",
+                )
 
         asyncio.run(essai())
 
@@ -642,16 +793,19 @@ class PosteTelephonique(unittest.TestCase):
         async def essai():
             async with app.run_test(size=TAILLE) as pilote:
                 await pilote.pause()
-                app._poser_messagerie({"messagerie_numero": "",
-                                       "messagerie_connue": True})
+                app._poser_messagerie(
+                    {"messagerie_numero": "", "messagerie_connue": True}
+                )
                 await pilote.pause()
-                self.assertEqual(app.dernier_etat.get("messagerie_numero"),
-                                 "+15145550199")
+                self.assertEqual(
+                    app.dernier_etat.get("messagerie_numero"), "+15145550199"
+                )
                 # Une SIM qui annonce vraiment un numero le remplace.
                 app._poser_messagerie({"messagerie_numero": "+15145550123"})
                 await pilote.pause()
-                self.assertEqual(app.dernier_etat.get("messagerie_numero"),
-                                 "+15145550123")
+                self.assertEqual(
+                    app.dernier_etat.get("messagerie_numero"), "+15145550123"
+                )
 
         asyncio.run(essai())
 
@@ -660,27 +814,59 @@ class PosteTelephonique(unittest.TestCase):
         n'en lire qu'un laisserait la moitie des messages sans date."""
         app = construire()
         messages = {
-            "3": {"numero": "+15145550142", "texte": "coucou bobo",
-                  "etat": "received", "horodatage": "2026-09-18T01:00:12-04:00"},
-            "4": {"numero": "+15145550199", "texte": "salut",
-                  "etat": "sent", "remis_le": "2026-09-18T02:03:04-04:00"},
+            "3": {
+                "numero": "+15145550142",
+                "texte": "coucou bobo",
+                "etat": "received",
+                "horodatage": "2026-09-18T01:00:12-04:00",
+            },
+            "4": {
+                "numero": "+15145550199",
+                "texte": "salut",
+                "etat": "sent",
+                "remis_le": "2026-09-18T02:03:04-04:00",
+            },
         }
 
         async def essai():
             async with app.run_test(size=TAILLE) as pilote:
                 await pilote.pause()
-                with self.journal_isole(), \
-                        mock.patch.object(tui_mod.sms_mod, "lister",
-                                          return_value=[("3", "received"), ("4", "sent")]), \
-                        mock.patch.object(tui_mod.sms_mod, "lire",
-                                          side_effect=lambda i: messages[i]), \
-                        mock.patch("script.todo.modem.journal_sms.fusionner_du_modem"), \
-                        mock.patch("script.todo.modem.journal_sms.par_correspondant",
-                                   return_value=[("+15145550142", [
-                                       {"sens": "in", "texte": "coucou bobo",
-                                        "horodatage": "2026-09-18T01:00:12"},
-                                       {"sens": "out", "texte": "salut",
-                                        "horodatage": "2026-09-18T02:03:04"}])]):
+                with (
+                    self.journal_isole(),
+                    mock.patch.object(
+                        tui_mod.sms_mod,
+                        "lister",
+                        return_value=[("3", "received"), ("4", "sent")],
+                    ),
+                    mock.patch.object(
+                        tui_mod.sms_mod,
+                        "lire",
+                        side_effect=lambda i: messages[i],
+                    ),
+                    mock.patch(
+                        "script.todo.modem.journal_sms.fusionner_du_modem"
+                    ),
+                    mock.patch(
+                        "script.todo.modem.journal_sms.par_correspondant",
+                        return_value=[
+                            (
+                                "+15145550142",
+                                [
+                                    {
+                                        "sens": "in",
+                                        "texte": "coucou bobo",
+                                        "horodatage": "2026-09-18T01:00:12",
+                                    },
+                                    {
+                                        "sens": "out",
+                                        "texte": "salut",
+                                        "horodatage": "2026-09-18T02:03:04",
+                                    },
+                                ],
+                            )
+                        ],
+                    ),
+                ):
                     await pilote.press("f6")
                     await asyncio.sleep(0.1)
                     await pilote.pause()
@@ -704,14 +890,27 @@ class PosteTelephonique(unittest.TestCase):
             async with app.run_test(size=TAILLE) as pilote:
                 await pilote.pause()
                 journalises = []
-                with self.journal_isole(), \
-                        mock.patch.object(tui_mod.sms_mod, "lister", return_value=[]), \
-                        mock.patch("script.todo.modem.journal_sms.par_correspondant",
-                                   return_value=[]), \
-                        mock.patch("script.todo.modem.journal_sms.ajouter",
-                                   side_effect=lambda *a: journalises.append(a)), \
-                        mock.patch.object(tui_mod.sms_mod, "envoyer",
-                                          side_effect=lambda *a: (envois.append(a), (True, ""))[1]):
+                with (
+                    self.journal_isole(),
+                    mock.patch.object(
+                        tui_mod.sms_mod, "lister", return_value=[]
+                    ),
+                    mock.patch(
+                        "script.todo.modem.journal_sms.par_correspondant",
+                        return_value=[],
+                    ),
+                    mock.patch(
+                        "script.todo.modem.journal_sms.ajouter",
+                        side_effect=lambda *a: journalises.append(a),
+                    ),
+                    mock.patch.object(
+                        tui_mod.sms_mod,
+                        "envoyer",
+                        side_effect=lambda *a: (envois.append(a), (True, ""))[
+                            1
+                        ],
+                    ),
+                ):
                     await pilote.press("f6")
                     await asyncio.sleep(0.1)
                     app.query_one("#sms_pour", Input).value = "5145550142"
@@ -719,13 +918,18 @@ class PosteTelephonique(unittest.TestCase):
                     await pilote.click("#sms_envoyer")
                     await asyncio.sleep(0.15)
                     await pilote.pause()
-                    self.assertEqual(envois, [(0, "+15145550142", "coucou bobo")])
+                    self.assertEqual(
+                        envois, [(0, "+15145550142", "coucou bobo")]
+                    )
                     # Le champ se vide, pour ne pas envoyer deux fois.
-                    self.assertEqual(app.query_one("#sms_corps", Input).value, "")
+                    self.assertEqual(
+                        app.query_one("#sms_corps", Input).value, ""
+                    )
                     # L'envoi entre au journal tout de suite : le modem ne le
                     # date pas, et l'efface parfois avant la relecture.
                     self.assertEqual(
-                        journalises, [("out", "+15145550142", "coucou bobo")])
+                        journalises, [("out", "+15145550142", "coucou bobo")]
+                    )
 
                     # Un numero mal forme n'atteint jamais le modem.
                     envois.clear()
@@ -744,8 +948,10 @@ class PosteTelephonique(unittest.TestCase):
         async def essai():
             async with app.run_test(size=TAILLE) as pilote:
                 await pilote.pause()
-                with mock.patch("script.todo.modem.recuperation.lister_messages",
-                                return_value=[]):
+                with mock.patch(
+                    "script.todo.modem.recuperation.lister_messages",
+                    return_value=[],
+                ):
                     await pilote.press("f4")
                     await pilote.pause()
                 self.assertTrue(app.query_one("#coffre", Button).display)
@@ -764,9 +970,15 @@ class PosteTelephonique(unittest.TestCase):
         async def essai():
             async with app.run_test(size=TAILLE) as pilote:
                 await pilote.pause()
-                with mock.patch("script.todo.modem.recuperation.jouer") as jouer, \
-                        mock.patch("script.todo.modem.recuperation.lister_messages",
-                                   return_value=[]):
+                with (
+                    mock.patch(
+                        "script.todo.modem.recuperation.jouer"
+                    ) as jouer,
+                    mock.patch(
+                        "script.todo.modem.recuperation.lister_messages",
+                        return_value=[],
+                    ),
+                ):
                     await pilote.click("#tab_repondeur")
                     await pilote.pause()
                     await pilote.click("#recuperer")
@@ -784,21 +996,37 @@ class PosteTelephonique(unittest.TestCase):
         # La SIM est relue apres chaque recuperation : sans ce bouchon, l'essai
         # depend de ce que le vrai modem repond, et il ne repond rien quand le
         # service de voix tient le port AT.
-        sim = mock.patch.object(tui_mod, "etat_messagerie",
-                                return_value={"messagerie_numero": "+15145550199",
-                                              "messagerie_connue": True})
+        sim = mock.patch.object(
+            tui_mod,
+            "etat_messagerie",
+            return_value={
+                "messagerie_numero": "+15145550199",
+                "messagerie_connue": True,
+            },
+        )
         sim.start()
         self.addCleanup(sim.stop)
 
         async def essai():
             async with app.run_test(size=TAILLE) as pilote:
                 await pilote.pause()
-                with mock.patch("script.todo.modem.recuperation.lister_messages",
-                                return_value=[]), \
-                        mock.patch("script.todo.modem.recuperation.jouer",
-                                   side_effect=lambda r, *a: (recettes.append(r), ({}, ""))[1]), \
-                        mock.patch("script.todo.modem.recuperation.extraire_message",
-                                   return_value=""):
+                with (
+                    mock.patch(
+                        "script.todo.modem.recuperation.lister_messages",
+                        return_value=[],
+                    ),
+                    mock.patch(
+                        "script.todo.modem.recuperation.jouer",
+                        side_effect=lambda r, *a: (
+                            recettes.append(r),
+                            ({}, ""),
+                        )[1],
+                    ),
+                    mock.patch(
+                        "script.todo.modem.recuperation.extraire_message",
+                        return_value="",
+                    ),
+                ):
                     await pilote.click("#tab_repondeur")
                     await pilote.pause()
                     await pilote.click("#recuperer")
@@ -812,7 +1040,9 @@ class PosteTelephonique(unittest.TestCase):
                     await pilote.pause()
 
         asyncio.run(essai())
-        self.assertEqual(recettes, ["recuperer_un_message", "reperage_code_ecoute"])
+        self.assertEqual(
+            recettes, ["recuperer_un_message", "reperage_code_ecoute"]
+        )
 
     def test_le_numero_initial_est_pose_sans_appeler(self):
         """L'appel reste un geste : on voit le numero avant de composer."""
@@ -853,8 +1083,9 @@ class PosteTelephonique(unittest.TestCase):
                     avant = app.numero
                     await pilote.press("7", "8", "9")
                     await pilote.pause()
-                    self.assertEqual(app.numero, avant,
-                                     f"la vue {vue} a compose un numero")
+                    self.assertEqual(
+                        app.numero, avant, f"la vue {vue} a compose un numero"
+                    )
 
         asyncio.run(essai())
 
@@ -890,8 +1121,10 @@ class PosteTelephonique(unittest.TestCase):
                     await pilote.pause()
                     for autre in ("clavier", "audio", "signal"):
                         self.assertEqual(
-                            app.query_one(f"#{autre}").display, autre == vue,
-                            f"{autre} devrait être {'visible' if autre == vue else 'caché'}")
+                            app.query_one(f"#{autre}").display,
+                            autre == vue,
+                            f"{autre} devrait être {'visible' if autre == vue else 'caché'}",
+                        )
 
         asyncio.run(essai())
 
@@ -918,18 +1151,30 @@ class PosteTelephonique(unittest.TestCase):
                 await pilote.pause()
                 await pilote.click("#tab_signal")
                 await pilote.pause()
-                app._maj_etat({
-                    "type": "etat", "micro": True, "hp": True,
-                    "gain_micro": 100, "gain_hp": 100,
-                    "niveau_micro": 3277, "niveau_hp": 0,
-                    "entree": "", "sortie": "", "echelle_niveau": 8000,
-                    "signal_dbm": -83, "signal_detail": '"LTE",1,2,3,4',
-                    "volume_modem": 5, "bruit_modem": True,
-                    "anti_echo": True, "gain_max": 1000,
-                    "filtre_micro": False,
-                    "gain_micro_modem": 20480, "gain_micro_unite": 8192,
-                    "gain_ecoute_modem": 24576,
-                })
+                app._maj_etat(
+                    {
+                        "type": "etat",
+                        "micro": True,
+                        "hp": True,
+                        "gain_micro": 100,
+                        "gain_hp": 100,
+                        "niveau_micro": 3277,
+                        "niveau_hp": 0,
+                        "entree": "",
+                        "sortie": "",
+                        "echelle_niveau": 8000,
+                        "signal_dbm": -83,
+                        "signal_detail": '"LTE",1,2,3,4',
+                        "volume_modem": 5,
+                        "bruit_modem": True,
+                        "anti_echo": True,
+                        "gain_max": 1000,
+                        "filtre_micro": False,
+                        "gain_micro_modem": 20480,
+                        "gain_micro_unite": 8192,
+                        "gain_ecoute_modem": 24576,
+                    }
+                )
                 await pilote.pause()
                 self.assertIn("-83", str(app.query_one("#s_dbm").render()))
                 self.assertIn("LTE", str(app.query_one("#s_detail").render()))
@@ -989,15 +1234,27 @@ class PosteTelephonique(unittest.TestCase):
                     self.skipTest("aucun peripherique a proposer")
 
                 # L'utilisateur choisit ; le binaire l'accepte.
-                app._maj_etat({"type": "etat", "entree": proposes[0],
-                               "sortie": "", "echelle_niveau": 8000})
+                app._maj_etat(
+                    {
+                        "type": "etat",
+                        "entree": proposes[0],
+                        "sortie": "",
+                        "echelle_niveau": 8000,
+                    }
+                )
                 await pilote.pause()
                 self.assertEqual(liste.value, proposes[0])
 
                 # Le binaire le refuse et revient au systeme : la liste doit
                 # le montrer.
-                app._maj_etat({"type": "etat", "entree": "", "sortie": "",
-                               "echelle_niveau": 8000})
+                app._maj_etat(
+                    {
+                        "type": "etat",
+                        "entree": "",
+                        "sortie": "",
+                        "echelle_niveau": 8000,
+                    }
+                )
                 await pilote.pause()
                 self.assertEqual(liste.value, "")
 
@@ -1050,16 +1307,24 @@ class PosteTelephonique(unittest.TestCase):
                 app.query_one("#rafraichir", Button).active_effect_duration = 0
 
                 # Un micro apparait.
-                await relire(pilote, lambda ex=None: (
-                    vraies(ex) + [("hw:9,0", "hw:9,0  Micro d essai")]))
+                await relire(
+                    pilote,
+                    lambda ex=None: (
+                        vraies(ex) + [("hw:9,0", "hw:9,0  Micro d essai")]
+                    ),
+                )
                 self.assertEqual(len(liste._options), avant + 1)
                 self.assertIn("hw:9,0", [v for _, v in liste._options])
 
                 # On le choisit, puis on relit : le choix DOIT survivre.
                 # Le perdre en pleine conversation couperait le son.
                 liste.value = "hw:9,0"
-                await relire(pilote, lambda ex=None: (
-                    vraies(ex) + [("hw:9,0", "hw:9,0  Micro d essai")]))
+                await relire(
+                    pilote,
+                    lambda ex=None: (
+                        vraies(ex) + [("hw:9,0", "hw:9,0  Micro d essai")]
+                    ),
+                )
                 self.assertEqual(liste.value, "hw:9,0")
 
                 # Il disparait : retour au peripherique du systeme.
@@ -1089,15 +1354,20 @@ class PosteTelephonique(unittest.TestCase):
         app._pas_gain_modem("micro", +1)
         self.assertEqual(envoyés, [8192 + 4096])
         envoyés.clear()
-        app.dernier_etat = {"gain_micro_modem": 20000, "gain_micro_unite": 8192}
+        app.dernier_etat = {
+            "gain_micro_modem": 20000,
+            "gain_micro_unite": 8192,
+        }
         app._pas_gain_modem("micro", -1)
         self.assertEqual(envoyés, [20000 - 4096])
         # Les bornes du modem sont respectees.
         envoyés.clear()
         app.dernier_etat = {"gain_micro_modem": 0, "gain_micro_unite": 8192}
         app._pas_gain_modem("micro", -1)
-        app.dernier_etat = {"gain_micro_modem": tui_mod.QMIC_MAX,
-                            "gain_micro_unite": 8192}
+        app.dernier_etat = {
+            "gain_micro_modem": tui_mod.QMIC_MAX,
+            "gain_micro_unite": 8192,
+        }
         app._pas_gain_modem("micro", +1)
         self.assertEqual(envoyés, [0, tui_mod.QMIC_MAX])
 
@@ -1113,7 +1383,10 @@ class PosteTelephonique(unittest.TestCase):
                 recus.append(("ecoute", v))
 
         app.pilote = PiloteDeux()
-        app.dernier_etat = {"gain_ecoute_modem": 8192, "gain_micro_unite": 8192}
+        app.dernier_etat = {
+            "gain_ecoute_modem": 8192,
+            "gain_micro_unite": 8192,
+        }
         app._pas_gain_modem("ecoute", +1)
         self.assertEqual(recus, [("ecoute", 8192 + 4096)])
 
@@ -1140,12 +1413,20 @@ class PosteTelephonique(unittest.TestCase):
         async def essai():
             async with app.run_test(size=TAILLE) as pilote:
                 await pilote.pause()
-                app._maj_etat({
-                    "type": "etat", "micro": True, "hp": False,
-                    "gain_micro": 140, "gain_hp": 60,
-                    "niveau_micro": 0, "niveau_hp": 0,
-                    "entree": "", "sortie": "", "echelle_niveau": 8000,
-                })
+                app._maj_etat(
+                    {
+                        "type": "etat",
+                        "micro": True,
+                        "hp": False,
+                        "gain_micro": 140,
+                        "gain_hp": 60,
+                        "niveau_micro": 0,
+                        "niveau_hp": 0,
+                        "entree": "",
+                        "sortie": "",
+                        "echelle_niveau": 8000,
+                    }
+                )
                 await pilote.pause()
                 # On est resté sur le clavier : le résumé doit tout de même
                 # porter l'état du son.
@@ -1164,21 +1445,31 @@ class PosteTelephonique(unittest.TestCase):
         async def essai():
             async with app.run_test(size=TAILLE) as pilote:
                 await pilote.pause()
-                app._maj_etat({
-                    "type": "etat", "micro": True, "hp": False,
-                    "gain_micro": 140, "gain_hp": 60,
-                    "niveau_micro": 4000, "niveau_hp": 8000,
-                    "entree": "", "sortie": "", "echelle_niveau": 8000,
-                })
+                app._maj_etat(
+                    {
+                        "type": "etat",
+                        "micro": True,
+                        "hp": False,
+                        "gain_micro": 140,
+                        "gain_hp": 60,
+                        "niveau_micro": 4000,
+                        "niveau_hp": 8000,
+                        "entree": "",
+                        "sortie": "",
+                        "echelle_niveau": 8000,
+                    }
+                )
                 await pilote.pause()
                 self.assertTrue(app.query_one("#sw_micro", Switch).value)
                 self.assertFalse(app.query_one("#sw_hp", Switch).value)
                 self.assertIn("140%", str(app.query_one("#g_micro").render()))
                 self.assertIn("60%", str(app.query_one("#g_hp").render()))
-                self.assertEqual(str(app.query_one("#n_micro").render()),
-                                 "[#####.....]")
-                self.assertEqual(str(app.query_one("#n_hp").render()),
-                                 "[##########]")
+                self.assertEqual(
+                    str(app.query_one("#n_micro").render()), "[#####.....]"
+                )
+                self.assertEqual(
+                    str(app.query_one("#n_hp").render()), "[##########]"
+                )
 
         asyncio.run(essai())
 
@@ -1202,9 +1493,10 @@ class PosteTelephonique(unittest.TestCase):
         app.pilote = PiloteFactice()
         app._pas_gain("micro", +1)
         app._pas_gain("hp", -1)
-        self.assertEqual(envoyés,
-                         [("micro", 140 + tui_mod.PAS_GAIN),
-                          ("hp", 60 - tui_mod.PAS_GAIN)])
+        self.assertEqual(
+            envoyés,
+            [("micro", 140 + tui_mod.PAS_GAIN), ("hp", 60 - tui_mod.PAS_GAIN)],
+        )
 
     def test_le_volume_reste_dans_ses_bornes(self):
         """Plancher a zero, et plafond par defaut tant que rien n'est publie.
@@ -1227,8 +1519,7 @@ class PosteTelephonique(unittest.TestCase):
         app._pas_gain("micro", -1)
         app.dernier_etat = {"gain_micro": tui_mod.GAIN_MAX_DEFAUT}
         app._pas_gain("micro", +1)
-        self.assertEqual(envoyés,
-                         [tui_mod.GAIN_MIN, tui_mod.GAIN_MAX_DEFAUT])
+        self.assertEqual(envoyés, [tui_mod.GAIN_MIN, tui_mod.GAIN_MAX_DEFAUT])
 
     def test_un_numero_invalide_ne_lance_aucun_appel(self):
         """Une erreur de frappe ne doit pas pouvoir sonner chez un inconnu."""
@@ -1255,13 +1546,12 @@ class PosteTelephonique(unittest.TestCase):
                 sans = lister(exclure_carte=0)
                 self.assertTrue(
                     all(not i.startswith("hw:0,") for i, _ in sans),
-                    "la carte exclue reste dans la liste")
+                    "la carte exclue reste dans la liste",
+                )
                 # Le périphérique du système reste TOUJOURS proposé : sans
                 # lui, on ne pourrait plus annuler un choix.
                 self.assertEqual(sans[0][0], "")
                 self.assertLessEqual(len(sans), len(complet))
-
-
 
 
 @unittest.skipUnless(TEXTUAL, "Textual absent")
@@ -1302,30 +1592,43 @@ class EnregistreurDAnnonce(unittest.TestCase):
         async def essai():
             async with app.run_test(size=TAILLE) as pilote:
                 await pilote.pause()
-                with mock.patch("script.todo.modem.repondeur.demarrer_enregistrement",
-                                return_value=(faux, "/tmp/annonce.partiel")), \
-                        mock.patch("script.todo.modem.recuperation.lister_messages",
-                                   return_value=[]):
+                with (
+                    mock.patch(
+                        "script.todo.modem.repondeur.demarrer_enregistrement",
+                        return_value=(faux, "/tmp/annonce.partiel"),
+                    ),
+                    mock.patch(
+                        "script.todo.modem.recuperation.lister_messages",
+                        return_value=[],
+                    ),
+                ):
                     await pilote.click("#tab_repondeur")
                     await pilote.pause()
                     depart = str(app.query_one("#annonce_enregistrer").label)
                     await pilote.click("#annonce_enregistrer")
                     await pilote.pause()
-                    self.assertIsNotNone(app.capture, "la capture n'a pas demarre")
+                    self.assertIsNotNone(
+                        app.capture, "la capture n'a pas demarre"
+                    )
                     pendant = str(app.query_one("#annonce_enregistrer").label)
                     self.assertNotEqual(depart, pendant)
 
-                with mock.patch("script.todo.modem.repondeur.arreter_enregistrement",
-                                return_value=(True, "/tmp/annonce.wav")):
+                with mock.patch(
+                    "script.todo.modem.repondeur.arreter_enregistrement",
+                    return_value=(True, "/tmp/annonce.wav"),
+                ):
                     # `press()` et non un second clic : le pilote de Textual
                     # voit un double-clic quand on clique deux fois de suite au
                     # meme endroit, et le second n'atteint pas le bouton. Deux
                     # clics humains sont separes de secondes.
                     app.query_one("#annonce_enregistrer", Button).press()
                     await pilote.pause()
-                self.assertIsNone(app.capture, "la capture n'a pas ete arretee")
-                self.assertEqual(str(app.query_one("#annonce_enregistrer").label),
-                                 depart)
+                self.assertIsNone(
+                    app.capture, "la capture n'a pas ete arretee"
+                )
+                self.assertEqual(
+                    str(app.query_one("#annonce_enregistrer").label), depart
+                )
 
         asyncio.run(essai())
 
@@ -1338,10 +1641,16 @@ class EnregistreurDAnnonce(unittest.TestCase):
                 await pilote.pause()
                 app.capture = self.FauxProcessus()
                 app.capture_fichier = "/tmp/annonce.partiel"
-                with mock.patch("script.todo.modem.repondeur.duree_captee",
-                                return_value=12.4), \
-                        mock.patch("script.todo.modem.repondeur.niveau_capte",
-                                   return_value=0.5):
+                with (
+                    mock.patch(
+                        "script.todo.modem.repondeur.duree_captee",
+                        return_value=12.4,
+                    ),
+                    mock.patch(
+                        "script.todo.modem.repondeur.niveau_capte",
+                        return_value=0.5,
+                    ),
+                ):
                     app._annonce_etat()
                     await pilote.pause()
                 affiche = str(app.query_one("#annonce_etat").render())
@@ -1360,8 +1669,10 @@ class EnregistreurDAnnonce(unittest.TestCase):
                 with mock.patch("os.path.isfile", return_value=False):
                     app._annonce_etat()
                     await pilote.pause()
-                self.assertIn("aucune",
-                              str(app.query_one("#annonce_etat").render()).lower())
+                self.assertIn(
+                    "aucune",
+                    str(app.query_one("#annonce_etat").render()).lower(),
+                )
 
         asyncio.run(essai())
 
@@ -1371,13 +1682,17 @@ class EnregistreurDAnnonce(unittest.TestCase):
         async def essai():
             async with app.run_test(size=TAILLE) as pilote:
                 await pilote.pause()
-                with mock.patch("script.todo.modem.repondeur.demarrer_enregistrement",
-                                return_value=(None, "arecord absent")):
+                with mock.patch(
+                    "script.todo.modem.repondeur.demarrer_enregistrement",
+                    return_value=(None, "arecord absent"),
+                ):
                     app._annonce_basculer()
                     await pilote.pause()
                 self.assertIsNone(app.capture)
-                self.assertEqual(str(app.query_one("#annonce_enregistrer").label),
-                                 tui_mod.t("modem_tui_ann_record"))
+                self.assertEqual(
+                    str(app.query_one("#annonce_enregistrer").label),
+                    tui_mod.t("modem_tui_ann_record"),
+                )
 
         asyncio.run(essai())
 
@@ -1409,16 +1724,19 @@ class NumeroAnnonce(unittest.TestCase):
         async def essai():
             async with app.run_test(size=TAILLE) as pilote:
                 await pilote.pause()
-                with mock.patch("script.todo.modem.recuperation.lister_messages",
-                                return_value=[self._message()]):
+                with mock.patch(
+                    "script.todo.modem.recuperation.lister_messages",
+                    return_value=[self._message()],
+                ):
                     await pilote.click("#tab_repondeur")
                     await pilote.pause()
                     app._lister_messages()
                     await pilote.pause()
                 liste = app.query_one("#messages")
                 libelles = [str(libelle) for libelle, _ in liste._options]
-                self.assertTrue(any("☎" in libelle for libelle in libelles),
-                                libelles)
+                self.assertTrue(
+                    any("☎" in libelle for libelle in libelles), libelles
+                )
 
         asyncio.run(essai())
         _ = joues
@@ -1431,10 +1749,16 @@ class NumeroAnnonce(unittest.TestCase):
         async def essai():
             async with app.run_test(size=TAILLE) as pilote:
                 await pilote.pause()
-                with mock.patch("script.todo.modem.recuperation.lister_messages",
-                                return_value=[self._message()]), \
-                        mock.patch("script.todo.modem.repondeur.jouer",
-                                   side_effect=lambda c: (joues.append(c), (True, ""))[1]):
+                with (
+                    mock.patch(
+                        "script.todo.modem.recuperation.lister_messages",
+                        return_value=[self._message()],
+                    ),
+                    mock.patch(
+                        "script.todo.modem.repondeur.jouer",
+                        side_effect=lambda c: (joues.append(c), (True, ""))[1],
+                    ),
+                ):
                     await pilote.click("#tab_repondeur")
                     await pilote.pause()
                     app._lister_messages()
@@ -1445,6 +1769,7 @@ class NumeroAnnonce(unittest.TestCase):
                             break
                         await pilote.pause()
                         time.sleep(0.05)
+
         asyncio.run(essai())
         self.assertEqual(joues, ["/tmp/numero-appel.wav"])
 
@@ -1458,16 +1783,23 @@ class NumeroAnnonce(unittest.TestCase):
         async def essai():
             async with app.run_test(size=TAILLE) as pilote:
                 await pilote.pause()
-                with mock.patch("script.todo.modem.recuperation.lister_messages",
-                                return_value=[self._message(avec_numero=False)]), \
-                        mock.patch("script.todo.modem.repondeur.jouer",
-                                   side_effect=lambda c: (joues.append(c), (True, ""))[1]):
+                with (
+                    mock.patch(
+                        "script.todo.modem.recuperation.lister_messages",
+                        return_value=[self._message(avec_numero=False)],
+                    ),
+                    mock.patch(
+                        "script.todo.modem.repondeur.jouer",
+                        side_effect=lambda c: (joues.append(c), (True, ""))[1],
+                    ),
+                ):
                     await pilote.click("#tab_repondeur")
                     await pilote.pause()
                     app._lister_messages()
                     await pilote.pause()
                     app._ecouter_numero()
                     await pilote.pause()
+
         asyncio.run(essai())
         self.assertEqual(joues, [])
 

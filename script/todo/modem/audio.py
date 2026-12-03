@@ -9,6 +9,7 @@ carte muette hors appel.
 
 Ce module pose la regle qui la lui laisse.
 """
+
 import json
 import os
 import re
@@ -19,8 +20,11 @@ NOM_REGLE = "50-erplibre-modem-audio.conf"
 
 #: La regle livree par le depot.
 SOURCE = os.path.join(
-    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
-    "config", NOM_REGLE,
+    os.path.dirname(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    ),
+    "config",
+    NOM_REGLE,
 )
 
 #: Ou WirePlumber lit les surcharges de l'utilisateur.
@@ -44,7 +48,9 @@ def _relancer():
     try:
         r = subprocess.run(
             ["systemctl", "--user", "restart", "wireplumber"],
-            capture_output=True, text=True, timeout=30,
+            capture_output=True,
+            text=True,
+            timeout=30,
         )
     except (subprocess.TimeoutExpired, OSError) as e:
         return False, str(e)
@@ -96,15 +102,32 @@ def carte_libre(carte):
         # donc des que la ligne n'est pas parfaitement silencieuse — une
         # panne qui ne survient qu'une fois sur quelques-unes.
         r = subprocess.run(
-            ["arecord", "-D", carte, "-f", "S16_LE", "-c", "1",
-             "-r", "8000", "-t", "raw", "-d", "1"],
-            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=15,
+            [
+                "arecord",
+                "-D",
+                carte,
+                "-f",
+                "S16_LE",
+                "-c",
+                "1",
+                "-r",
+                "8000",
+                "-t",
+                "raw",
+                "-d",
+                "1",
+            ],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            timeout=15,
         )
     except (subprocess.TimeoutExpired, OSError) as e:
         return False, str(e)
     erreurs = (r.stderr or b"").decode("utf-8", "replace").strip()
     if r.returncode != 0:
-        return False, erreurs.splitlines()[-1] if erreurs else "capture refusee"
+        return False, erreurs.splitlines()[
+            -1
+        ] if erreurs else "capture refusee"
     return True, "carte libre"
 
 
@@ -133,8 +156,13 @@ def _lister(outil, exclure_carte=None):
     if not shutil.which(outil):
         return sortie
     try:
-        r = subprocess.run([outil, "-l"], capture_output=True, text=True,
-                           timeout=10, env={**os.environ, "LC_ALL": "C"})
+        r = subprocess.run(
+            [outil, "-l"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            env={**os.environ, "LC_ALL": "C"},
+        )
     except (subprocess.TimeoutExpired, OSError):
         return sortie
     for ligne in (r.stdout or "").splitlines():
@@ -174,15 +202,27 @@ def _ouvrable(outil, ident):
     # « -s 1 » : un seul echantillon. On veut savoir si le peripherique se
     # laisse prendre, pas enregistrer quoi que ce soit — une duree en
     # secondes ferait attendre autant que de peripheriques libres.
-    args = [outil, "-D", ident, "-f", "S16_LE", "-c", "1", "-r", "8000",
-            "-s", "1", "-t", "raw"]
+    args = [
+        outil,
+        "-D",
+        ident,
+        "-f",
+        "S16_LE",
+        "-c",
+        "1",
+        "-r",
+        "8000",
+        "-s",
+        "1",
+        "-t",
+        "raw",
+    ]
     if outil == "aplay":
         args += ["/dev/zero"]
     else:
         args += ["/dev/null"]
     try:
-        r = subprocess.run(args, capture_output=True,
-                           timeout=ESSAI_OUVERTURE)
+        r = subprocess.run(args, capture_output=True, timeout=ESSAI_OUVERTURE)
     except (subprocess.TimeoutExpired, OSError):
         return False
     return r.returncode == 0
@@ -201,8 +241,9 @@ def _pw_dump():
     if not shutil.which("pw-dump"):
         return []
     try:
-        r = subprocess.run(["pw-dump"], capture_output=True, text=True,
-                           timeout=10)
+        r = subprocess.run(
+            ["pw-dump"], capture_output=True, text=True, timeout=10
+        )
         return json.loads(r.stdout or "[]")
     except (subprocess.TimeoutExpired, OSError, json.JSONDecodeError):
         return []
@@ -253,7 +294,9 @@ def _peripheriques(classe, outil, exclure_carte):
     """
     objets = _pw_dump()
     noeuds = _noeuds_pipewire(objets, classe)
-    par_defaut = _defauts_pipewire(objets)[0 if classe == "Audio/Source" else 1]
+    par_defaut = _defauts_pipewire(objets)[
+        0 if classe == "Audio/Source" else 1
+    ]
 
     # Le libelle du systeme DIT vers quoi il pointe : « systeme » tout court
     # n'apprend rien, et c'est justement ce qu'on cherche a savoir quand un

@@ -10,6 +10,7 @@ S'ETABLIT sans qu'aucun son ne circule. Le correspondant decroche et
 n'entend rien. C'est un etat normal du modem, pas une panne, et l'interface
 doit le dire plutot que de laisser croire a un echec.
 """
+
 import re
 
 from . import device
@@ -60,14 +61,19 @@ def appels_en_cours():
         return []
     appels = []
     for ligne in sortie.splitlines():
-        m = re.match(r"\+CLCC:\s*(\d+),(\d+),(\d+),(\d+),(\d+),\"([^\"]*)\"", ligne.strip())
+        m = re.match(
+            r"\+CLCC:\s*(\d+),(\d+),(\d+),(\d+),(\d+),\"([^\"]*)\"",
+            ligne.strip(),
+        )
         if m:
-            appels.append({
-                "index": int(m.group(1)),
-                "sortant": m.group(2) == "0",
-                "etat": int(m.group(3)),
-                "numero": m.group(6),
-            })
+            appels.append(
+                {
+                    "index": int(m.group(1)),
+                    "sortant": m.group(2) == "0",
+                    "etat": int(m.group(3)),
+                    "numero": m.group(6),
+                }
+            )
     return appels
 
 

@@ -147,9 +147,10 @@ class TestLancement(unittest.TestCase):
 
     def test_https_reprend_le_certificat_existant(self):
         dossier = self.dossier_vide()
-        with patch(
-            "script.reverse_proxy.local_cert.exists", return_value=True
-        ), patch("script.reverse_proxy.local_cert.issue") as mock_issue:
+        with (
+            patch("script.reverse_proxy.local_cert.exists", return_value=True),
+            patch("script.reverse_proxy.local_cert.issue") as mock_issue,
+        ):
             cmd, _ = self.lancer(
                 "",
                 "[options]\nproxy_mode = True\nworkers = 2\n",

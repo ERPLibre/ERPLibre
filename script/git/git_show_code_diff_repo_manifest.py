@@ -92,8 +92,7 @@ def _compare_branch(git_repo, branch_name, organization):
         )
     return (
         "ERROR",
-        f"manifest revision is {branch_name} and actual revision is"
-        f" {value}.",
+        f"manifest revision is {branch_name} and actual revision is {value}.",
     )
 
 

@@ -33,9 +33,7 @@ def _runcmd(*options):
 
 class TestFirstbootReset(unittest.TestCase):
     def test_the_failure_is_cleared_on_s390x(self):
-        self.assertTrue(
-            any(COMMANDE in c for c in _runcmd("--arch", "s390x"))
-        )
+        self.assertTrue(any(COMMANDE in c for c in _runcmd("--arch", "s390x")))
 
     def test_it_is_harmless_elsewhere(self):
         """Sans échec à effacer, la commande ne fait rien et ne fait jamais

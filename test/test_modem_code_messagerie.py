@@ -2,6 +2,7 @@
 # © 2026 TechnoLibre (http://www.technolibre.ca)
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
 """Le code de la boite vocale : rangement dans le coffre, jamais affiche."""
+
 import io
 import os
 import sys
@@ -37,12 +38,16 @@ class TestCode(unittest.TestCase):
     def test_le_kdbx_est_prefere(self):
         """Le meme coffre que le courriel, groupe ERPLibre > Modem."""
         store = CoffreFactice(("kdbx", "keyring"))
-        self.assertEqual(code_mod.enregistrer(store, "1234"), code_mod.REF_KDBX)
+        self.assertEqual(
+            code_mod.enregistrer(store, "1234"), code_mod.REF_KDBX
+        )
         self.assertEqual(code_mod.lire(store), "1234")
 
     def test_le_trousseau_sert_de_repli(self):
         store = CoffreFactice(("keyring",))
-        self.assertEqual(code_mod.enregistrer(store, "1234"), code_mod.REF_KEYRING)
+        self.assertEqual(
+            code_mod.enregistrer(store, "1234"), code_mod.REF_KEYRING
+        )
 
     def test_sans_coffre_chiffre_rien_n_est_ecrit(self):
         """Mieux vaut ne pas enregistrer le code que l'ecrire en clair."""
@@ -80,10 +85,15 @@ class TestCoffreParFormulaire(unittest.TestCase):
     def test_le_coffre_s_ouvre_tout_de_suite(self):
         """Un mot de passe errone doit se voir sur le formulaire, pas plus
         tard sous la forme d'une recuperation qui echoue."""
-        with mock.patch.object(code_mod.CoffreOuvert, "get_kdbx",
-                               side_effect=ValueError("mot de passe errone")):
+        with mock.patch.object(
+            code_mod.CoffreOuvert,
+            "get_kdbx",
+            side_effect=ValueError("mot de passe errone"),
+        ):
             with self.assertRaises(ValueError):
-                code_mod.coffre_avec_mot_de_passe("mauvais", chemin="/coffre.kdbx")
+                code_mod.coffre_avec_mot_de_passe(
+                    "mauvais", chemin="/coffre.kdbx"
+                )
 
 
 class TestCoffreSansKdbx(unittest.TestCase):
@@ -107,10 +117,12 @@ class TestMenu(unittest.TestCase):
 
         store = CoffreFactice()
         sortie = io.StringIO()
-        with mock.patch.object(code_mod, "coffre", return_value=store), \
-                mock.patch("builtins.input", return_value="1"), \
-                mock.patch("getpass.getpass", side_effect=["864209", "864209"]), \
-                redirect_stdout(sortie):
+        with (
+            mock.patch.object(code_mod, "coffre", return_value=store),
+            mock.patch("builtins.input", return_value="1"),
+            mock.patch("getpass.getpass", side_effect=["864209", "864209"]),
+            redirect_stdout(sortie),
+        ):
             menu._repondeur_code(todo=None)
         self.assertEqual(store.contenu[code_mod.REF_KDBX], "864209")
         self.assertNotIn("864209", sortie.getvalue())
@@ -119,10 +131,12 @@ class TestMenu(unittest.TestCase):
         from script.todo.modem import menu
 
         store = CoffreFactice()
-        with mock.patch.object(code_mod, "coffre", return_value=store), \
-                mock.patch("builtins.input", return_value="1"), \
-                mock.patch("getpass.getpass", side_effect=["864209", "864208"]), \
-                redirect_stdout(io.StringIO()):
+        with (
+            mock.patch.object(code_mod, "coffre", return_value=store),
+            mock.patch("builtins.input", return_value="1"),
+            mock.patch("getpass.getpass", side_effect=["864209", "864208"]),
+            redirect_stdout(io.StringIO()),
+        ):
             menu._repondeur_code(todo=None)
         self.assertEqual(store.contenu, {})
 
@@ -226,12 +240,17 @@ class TestRemiseAuService(unittest.TestCase):
         from script.todo.modem import menu
 
         sortie = io.StringIO()
-        with mock.patch("script.todo.modem.code_messagerie.coffre"), \
-                mock.patch("script.todo.modem.code_messagerie.lire",
-                           return_value="864209"), \
-                mock.patch("script.todo.modem.code_messagerie.remettre_au_service",
-                           return_value=(True, "")) as remise, \
-                redirect_stdout(sortie):
+        with (
+            mock.patch("script.todo.modem.code_messagerie.coffre"),
+            mock.patch(
+                "script.todo.modem.code_messagerie.lire", return_value="864209"
+            ),
+            mock.patch(
+                "script.todo.modem.code_messagerie.remettre_au_service",
+                return_value=(True, ""),
+            ) as remise,
+            redirect_stdout(sortie),
+        ):
             menu._repondeur_remettre_code(todo=None)
         self.assertNotIn("864209", sortie.getvalue())
         remise.assert_called_once_with("864209")

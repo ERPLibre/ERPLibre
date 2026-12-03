@@ -117,9 +117,12 @@ class LeClavier(unittest.TestCase):
         for distro, (versions, defaut) in DQ.DISTROS.items():
             if distro == "debian":
                 continue
-            with self.subTest(distro=distro), mock.patch.object(
-                DQ, "image_candidates", wraps=DQ.image_candidates
-            ) as espion:
+            with (
+                self.subTest(distro=distro),
+                mock.patch.object(
+                    DQ, "image_candidates", wraps=DQ.image_candidates
+                ) as espion,
+            ):
                 try:
                     DQ.image_candidates(distro, "", "amd64", defaut, True)
                 except Exception:

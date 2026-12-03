@@ -155,8 +155,7 @@ def database_version_dir(database):
     try:
         out = run_psql(
             database,
-            "SELECT latest_version FROM ir_module_module"
-            " WHERE name = 'base';",
+            "SELECT latest_version FROM ir_module_module WHERE name = 'base';",
         ).strip()
     except RuntimeError:
         return None

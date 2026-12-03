@@ -16,6 +16,7 @@ Deux contraintes ont façonné ce fichier :
   écriture dans l'interface repasse par `call_from_thread` : y toucher
   directement depuis le fil corrompt le rendu.
 """
+
 from __future__ import annotations
 
 from script.todo.sms import menu as menu_mod

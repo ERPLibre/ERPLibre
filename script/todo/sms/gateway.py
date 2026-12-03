@@ -9,6 +9,7 @@ découpage rend le contenu vérifiable sans machine virtuelle — la partie la
 plus facile à casser silencieusement est aussi la seule qu'on peut tester
 en une milliseconde.
 """
+
 from __future__ import annotations
 
 from script.todo.sms.spec import DemoSpec

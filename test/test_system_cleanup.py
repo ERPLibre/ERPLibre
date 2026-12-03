@@ -402,8 +402,9 @@ class TestLaMesureEnParallele(Arbre):
             return len(chemin), 0.0
 
         chemins = ["/a", "/bb", "/ccc"]
-        with mock.patch.object(sc, "mesurer", side_effect=mesure), mock.patch(
-            "os.cpu_count", return_value=8
+        with (
+            mock.patch.object(sc, "mesurer", side_effect=mesure),
+            mock.patch("os.cpu_count", return_value=8),
         ):
             mesures = sc.mesurer_tous(
                 chemins, executeur=futures.ThreadPoolExecutor

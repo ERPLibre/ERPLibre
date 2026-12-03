@@ -13,6 +13,7 @@ Un retrait qui précéderait le dépôt, ou qui suivrait un dépôt non
 confirmé, perdrait le message définitivement : il ne passerait par aucune
 corbeille et aucun serveur ne le rendrait.
 """
+
 import os
 import tempfile
 import unittest

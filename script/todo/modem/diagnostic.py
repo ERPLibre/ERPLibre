@@ -4,6 +4,7 @@ Toute la question de la voix tient dans `AT+QCFG="usbcfg"`. Sa reponse est
 une liste de parametres ; le DERNIER est l'UAC — la carte son USB. Moins de
 sept parametres et le micrologiciel ne sait pas faire de voix par USB.
 """
+
 import re
 
 from . import device
@@ -40,7 +41,8 @@ def sonder():
         if len(params) < 7:
             conclusions.append(
                 "usbcfg a %d parametres : moins de sept, l'UAC n'existe pas"
-                " sur ce micrologiciel. La voix par USB est exclue." % len(params)
+                " sur ce micrologiciel. La voix par USB est exclue."
+                % len(params)
             )
         else:
             actif = params[-1] not in ("0", "0x0")
@@ -59,7 +61,8 @@ def sonder():
     if m:
         conclusions.append(
             "PCM %s — voie materielle, utilisable seulement avec un cablage"
-            " vers une carte son." % ("actif" if m.group(1) != "0" else "eteint")
+            " vers une carte son."
+            % ("actif" if m.group(1) != "0" else "eteint")
         )
     return brut, conclusions
 

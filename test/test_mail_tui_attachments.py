@@ -12,6 +12,7 @@ donnait qu'une.
 enregistre sans rien demander : la question aurait une réponse connue
 d'avance.
 """
+
 import email.message
 import os
 import tempfile

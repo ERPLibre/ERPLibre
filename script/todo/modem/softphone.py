@@ -13,6 +13,7 @@ differer.
 Le rendu est separe de l'execution, comme pour la passerelle SMS : ce qu'on
 envoie a `odoo-bin shell` se verifie alors sans base de donnees.
 """
+
 import os
 import subprocess
 
@@ -73,7 +74,7 @@ def _analyser(sortie):
     trouve = {}
     for ligne in (sortie or "").splitlines():
         if ligne.startswith("RESULTAT_"):
-            cle, _, valeur = ligne[len("RESULTAT_"):].partition("=")
+            cle, _, valeur = ligne[len("RESULTAT_") :].partition("=")
             trouve[cle] = valeur.strip()
     return trouve
 
@@ -100,8 +101,10 @@ def configurer(base, ecoute=None, login="admin", lancer=None):
         return False, trouve["ERREUR"]
     if code != 0 or not trouve.get("PBX"):
         return False, (sortie or "").strip()[-600:]
-    return True, "poste %s sur %s" % (trouve.get("POSTE", "?"),
-                                      trouve.get("WS", "?"))
+    return True, "poste %s sur %s" % (
+        trouve.get("POSTE", "?"),
+        trouve.get("WS", "?"),
+    )
 
 
 def _odoo_shell(base, script):
@@ -116,13 +119,26 @@ def _odoo_shell(base, script):
     if venv is None:
         return 1, "venv Odoo introuvable"
     commande = [
-        str(venv / "bin" / "python"), str(local_mod.odoo_bin()), "shell",
-        "-c", "config.conf", "-d", base, "--no-http", "--log-level=error",
+        str(venv / "bin" / "python"),
+        str(local_mod.odoo_bin()),
+        "shell",
+        "-c",
+        "config.conf",
+        "-d",
+        base,
+        "--no-http",
+        "--log-level=error",
     ]
     try:
-        r = subprocess.run(commande, cwd=str(local_mod.repo_root()),
-                           input=script, capture_output=True, text=True,
-                           timeout=600, env=dict(os.environ))
+        r = subprocess.run(
+            commande,
+            cwd=str(local_mod.repo_root()),
+            input=script,
+            capture_output=True,
+            text=True,
+            timeout=600,
+            env=dict(os.environ),
+        )
     except (subprocess.TimeoutExpired, OSError) as exc:
         return 1, str(exc)
     return r.returncode, (r.stdout or "") + (r.stderr or "")

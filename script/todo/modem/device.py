@@ -5,6 +5,7 @@ gouvernent tout ce fichier : on lui demande l'etat plutot que d'ouvrir un
 port, et toute commande AT exige de l'ecarter le temps de la poser — donc
 sudo, donc un geste explicite et jamais implicite.
 """
+
 import getpass
 import grp
 import json
@@ -86,7 +87,9 @@ def mmcli_present():
 
 def _run(args, timeout=20):
     try:
-        r = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+        r = subprocess.run(
+            args, capture_output=True, text=True, timeout=timeout
+        )
         return r.returncode, (r.stdout or "") + (r.stderr or "")
     except (subprocess.TimeoutExpired, FileNotFoundError, OSError) as e:
         return 1, str(e)
@@ -148,14 +151,16 @@ def appels(index):
     """
     if not mmcli_present() or index is None:
         return []
-    code, sortie = _run(["mmcli", "-m", str(index), "--voice-list-calls", "-J"])
+    code, sortie = _run(
+        ["mmcli", "-m", str(index), "--voice-list-calls", "-J"]
+    )
     if code != 0:
         return []
     try:
         donnees = json.loads(sortie)
     except ValueError:
         return []
-    liste = (donnees.get("modem.voice.call") or [])
+    liste = donnees.get("modem.voice.call") or []
     # ModemManager rend « -- » au lieu d'une liste vide quand il n'y a rien.
     if isinstance(liste, str):
         return []
@@ -179,7 +184,7 @@ def appel(chemin):
         donnees = json.loads(sortie)
     except ValueError:
         return {}
-    proprietes = ((donnees.get("call") or {}).get("properties") or {})
+    proprietes = (donnees.get("call") or {}).get("properties") or {}
 
     def valeur(nom):
         brut = proprietes.get(nom)
@@ -212,8 +217,9 @@ def commande_at(commandes, port=None):
         # Voie directe : la regle udev a deja ecarte ModemManager de ce port.
         # Ni sudo ni arret de service, donc ni coupure de la connexion de
         # donnees ni modem absent des listes pendant qu'il resond.
-        aide = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                            "at_direct.py")
+        aide = os.path.join(
+            os.path.dirname(os.path.abspath(__file__)), "at_direct.py"
+        )
         args = avec_groupe([sys.executable, aide, cible] + list(commandes))
         code, sortie = _run(args, timeout=DELAI_AT + 10)
         return code == 0, sortie.replace("\r", "")
@@ -236,7 +242,9 @@ def commande_at(commandes, port=None):
         subprocess.run(["sudo", "-v"], timeout=120)
     except (subprocess.TimeoutExpired, FileNotFoundError, OSError):
         pass
-    code, sortie = _run(["sudo", "-n", "sh", "-c", script], timeout=DELAI_AT + 20)
+    code, sortie = _run(
+        ["sudo", "-n", "sh", "-c", script], timeout=DELAI_AT + 20
+    )
     if "mot de passe" in sortie or "a password is required" in sortie.lower():
         return False, (
             "sudo n'a pas pu obtenir les droits. Relancez la commande, ou"

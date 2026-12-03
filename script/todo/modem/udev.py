@@ -12,6 +12,7 @@ d'interface USB : la composition des ports change d'une carte a l'autre.
 Toute carte que ModemManager reconnait et qui expose deux ports AT est donc
 candidate, a condition que son vendeur figure dans la regle.
 """
+
 import glob
 import os
 import shlex
@@ -33,8 +34,13 @@ GABARITS_PORTS = ("/dev/ttyUSB*", "/dev/ttyACM*")
 
 def source():
     return os.path.realpath(
-        os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                     "..", "..", "config", NOM)
+        os.path.join(
+            os.path.dirname(os.path.abspath(__file__)),
+            "..",
+            "..",
+            "config",
+            NOM,
+        )
     )
 
 
@@ -51,7 +57,10 @@ def a_jour():
     if not posee():
         return False
     try:
-        with open(source(), encoding="utf-8") as a, open(CIBLE, encoding="utf-8") as b:
+        with (
+            open(source(), encoding="utf-8") as a,
+            open(CIBLE, encoding="utf-8") as b,
+        ):
             return a.read() == b.read()
     except OSError:
         return False
@@ -70,8 +79,12 @@ def port_reserve():
 def _proprietes(chemin):
     """Rend les proprietes udev d'un peripherique, ou un dict vide."""
     try:
-        r = subprocess.run(["udevadm", "info", "-q", "property", "-n", chemin],
-                           capture_output=True, text=True, timeout=10)
+        r = subprocess.run(
+            ["udevadm", "info", "-q", "property", "-n", chemin],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
     except (subprocess.TimeoutExpired, FileNotFoundError, OSError):
         return {}
     if r.returncode != 0:
@@ -92,19 +105,23 @@ def ports_at():
     branche ou qu'aucune regle de ModemManager ne reconnait celui-ci — un
     modem inconnu de lui expose des ports serie dont rien ne dit le role.
     """
-    roles = (("ID_MM_PORT_TYPE_AT_PRIMARY", "primaire"),
-             ("ID_MM_PORT_TYPE_AT_SECONDARY", "secondaire"))
+    roles = (
+        ("ID_MM_PORT_TYPE_AT_PRIMARY", "primaire"),
+        ("ID_MM_PORT_TYPE_AT_SECONDARY", "secondaire"),
+    )
     trouves = []
     for gabarit in GABARITS_PORTS:
         for chemin in sorted(glob.glob(gabarit)):
             props = _proprietes(chemin)
             for cle, role in roles:
                 if props.get(cle) == "1":
-                    trouves.append({
-                        "port": chemin,
-                        "role": role,
-                        "vendeur": props.get("ID_VENDOR_ID", ""),
-                    })
+                    trouves.append(
+                        {
+                            "port": chemin,
+                            "role": role,
+                            "vendeur": props.get("ID_VENDOR_ID", ""),
+                        }
+                    )
     return trouves
 
 
@@ -138,7 +155,8 @@ def cause_absence_lien():
         return (
             "vendeur %s absent de la regle. Elle borne sa portee a une liste"
             " pour ne pas reclamer le port d'un second modem ; ajouter cet"
-            " identifiant a ATTRS{idVendor} suffit." % (inconnus[0]["vendeur"] or "inconnu")
+            " identifiant a ATTRS{idVendor} suffit."
+            % (inconnus[0]["vendeur"] or "inconnu")
         )
     if not posee():
         return "la regle n'est pas posee."
@@ -174,8 +192,12 @@ def poser():
         "systemctl restart ModemManager"
     )
     try:
-        r = subprocess.run(["sudo", "-n", "sh", "-c", script],
-                           capture_output=True, text=True, timeout=60)
+        r = subprocess.run(
+            ["sudo", "-n", "sh", "-c", script],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
     except (subprocess.TimeoutExpired, OSError) as e:
         return False, str(e)
     if r.returncode != 0:
@@ -191,10 +213,18 @@ def retirer():
     try:
         subprocess.run(["sudo", "-v"], timeout=120)
         r = subprocess.run(
-            ["sudo", "-n", "sh", "-c",
-             f"rm -f {shlex.quote(CIBLE)} && udevadm control --reload-rules"
-             " && udevadm trigger --subsystem-match=tty"],
-            capture_output=True, text=True, timeout=60)
+            [
+                "sudo",
+                "-n",
+                "sh",
+                "-c",
+                f"rm -f {shlex.quote(CIBLE)} && udevadm control --reload-rules"
+                " && udevadm trigger --subsystem-match=tty",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
     except (subprocess.TimeoutExpired, FileNotFoundError, OSError) as e:
         return False, str(e)
     return r.returncode == 0, (r.stdout or "") + (r.stderr or "")

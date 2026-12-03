@@ -20,6 +20,7 @@ sur `SUBJECT`. La boîte du bac à sable implémente désormais la recherche
 elle-même — sans quoi ces tests passeraient au vert devant un client qui
 n'envoie rien.
 """
+
 import unittest
 
 try:

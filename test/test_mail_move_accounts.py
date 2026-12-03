@@ -12,6 +12,7 @@ qui précéderait le dépôt, ou qui suivrait un dépôt non confirmé, perdrait
 le message pour de bon — aucun serveur ne le rendrait, et la corbeille
 elle-même ne le verrait jamais passer.
 """
+
 import unittest
 
 try:

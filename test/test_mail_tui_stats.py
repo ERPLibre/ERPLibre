@@ -8,6 +8,7 @@ ne couvre que ce qui exige un écran monté : la touche qui ouvre, celle qui
 ferme, les filtres, et le fait que des adresses tirées des messages
 n'atteignent jamais l'analyseur de balisage.
 """
+
 import os
 import tempfile
 import unittest
@@ -264,10 +265,11 @@ class TestMenuEntry(unittest.TestCase):
 
         import script.todo.mail.menu as menu
 
-        with patch.object(menu, "_show_stats") as mock_stats, patch.object(
-            menu, "_configure_mail_logging"
-        ), patch("click.prompt", side_effect=["5", "0"]), patch(
-            "builtins.print"
+        with (
+            patch.object(menu, "_show_stats") as mock_stats,
+            patch.object(menu, "_configure_mail_logging"),
+            patch("click.prompt", side_effect=["5", "0"]),
+            patch("builtins.print"),
         ):
             menu.prompt_execute_mail(MagicMock())
         mock_stats.assert_called_once()

@@ -160,8 +160,9 @@ class TestPushTeteDetachee(unittest.TestCase):
         async def detachee(_chemin):
             return True
 
-        with patch.object(server, "_run_git", simule), patch.object(
-            server, "_is_detached_head", detachee
+        with (
+            patch.object(server, "_run_git", simule),
+            patch.object(server, "_is_detached_head", detachee),
         ):
             statut = asyncio.run(
                 server._push_single_repo(

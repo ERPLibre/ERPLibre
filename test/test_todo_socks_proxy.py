@@ -164,18 +164,28 @@ class TestLeMenu(unittest.TestCase):
             if not isinstance(noeud, ast.Assign):
                 continue
             cibles = [c.id for c in noeud.targets if isinstance(c, ast.Name)]
-            if "choices" not in cibles or not isinstance(noeud.value, ast.List):
+            if "choices" not in cibles or not isinstance(
+                noeud.value, ast.List
+            ):
                 continue
             libelles = []
             for element in noeud.value.elts:
                 if not isinstance(element, ast.Dict):
                     continue
-                cles = [k.value for k in element.keys if isinstance(k, ast.Constant)]
+                cles = [
+                    k.value
+                    for k in element.keys
+                    if isinstance(k, ast.Constant)
+                ]
                 if "section" in cles:
                     continue
-                textes = [n.value for n in ast.walk(element)
-                          if isinstance(n, ast.Constant) and isinstance(n.value, str)
-                          and not n.value.startswith("prompt_description")]
+                textes = [
+                    n.value
+                    for n in ast.walk(element)
+                    if isinstance(n, ast.Constant)
+                    and isinstance(n.value, str)
+                    and not n.value.startswith("prompt_description")
+                ]
                 libelles.append(" ".join(textes))
             return libelles
         raise AssertionError("aucune liste « choices »")
@@ -188,15 +198,22 @@ class TestLeMenu(unittest.TestCase):
             if not isinstance(noeud, ast.If):
                 continue
             test = noeud.test
-            if not (isinstance(test, ast.Compare)
-                    and isinstance(test.left, ast.Name) and test.left.id == "status"
-                    and len(test.comparators) == 1
-                    and isinstance(test.comparators[0], ast.Constant)):
+            if not (
+                isinstance(test, ast.Compare)
+                and isinstance(test.left, ast.Name)
+                and test.left.id == "status"
+                and len(test.comparators) == 1
+                and isinstance(test.comparators[0], ast.Constant)
+            ):
                 continue
             numero = test.comparators[0].value
             appele = ""
-            for interne in ast.walk(ast.Module(body=noeud.body, type_ignores=[])):
-                if isinstance(interne, ast.Call) and isinstance(interne.func, ast.Attribute):
+            for interne in ast.walk(
+                ast.Module(body=noeud.body, type_ignores=[])
+            ):
+                if isinstance(interne, ast.Call) and isinstance(
+                    interne.func, ast.Attribute
+                ):
                     appele = interne.func.attr
                     break
             trouvees.append((numero, appele))
@@ -210,11 +227,13 @@ class TestLeMenu(unittest.TestCase):
         self.assertIn("0", branches, "le retour n'est pas cable")
         numerotes = [str(n) for n in range(1, len(entrees) + 1)]
         self.assertEqual(
-            sorted(set(numerotes) - set(branches)), [],
+            sorted(set(numerotes) - set(branches)),
+            [],
             "des entrees affichees ne menent nulle part",
         )
         self.assertEqual(
-            sorted(set(branches) - set(numerotes) - {"0"}), [],
+            sorted(set(branches) - set(numerotes) - {"0"}),
+            [],
             "des branches repondent a des numeros que le menu n'affiche pas",
         )
 
@@ -223,8 +242,11 @@ class TestLeMenu(unittest.TestCase):
         entrees = self._entrees(methode)
         branches = dict(self._branches(methode))
 
-        rang = next(i for i, libelle in enumerate(entrees, start=1)
-                    if "SOCKS" in libelle)
+        rang = next(
+            i
+            for i, libelle in enumerate(entrees, start=1)
+            if "SOCKS" in libelle
+        )
         self.assertEqual(rang, 4, "le proxy SOCKS n'est plus le quatrieme")
         self.assertEqual(branches.get(str(rang)), "_deploy_socks_proxy")
 
@@ -233,8 +255,9 @@ class TestLeMenu(unittest.TestCase):
         entrees = self._entrees(methode)
         branches = dict(self._branches(methode))
 
-        rang = next(i for i, libelle in enumerate(entrees, start=1)
-                    if "VPN" in libelle)
+        rang = next(
+            i for i, libelle in enumerate(entrees, start=1) if "VPN" in libelle
+        )
         self.assertEqual(branches.get(str(rang)), "prompt_execute_vpn")
 
 

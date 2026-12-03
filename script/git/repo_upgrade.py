@@ -1288,7 +1288,9 @@ def render(lst, verifie, colour=True):
         genre = (
             "broken"
             if etat in ETATS_A_CORRIGER
-            else "watch" if etat in ("injoignable", "sans_branche") else "ok"
+            else "watch"
+            if etat in ("injoignable", "sans_branche")
+            else "ok"
         )
         titre = f"{t(_TITRES.get(etat, etat))} ({len(groupe)})"
         out.append(paint(titre, genre, colour))

@@ -77,8 +77,11 @@ class TestAlignement(unittest.TestCase):
 
     def test_the_command_line_reads_pip_freeze(self):
         res = subprocess.run(
-            [sys.executable, str(RACINE / "script/poetry/poetry_lock_align.py"),
-             self.chemin],
+            [
+                sys.executable,
+                str(RACINE / "script/poetry/poetry_lock_align.py"),
+                self.chemin,
+            ],
             input="virtualenv==20.39.1\nautre==1.0\n",
             capture_output=True,
             text=True,

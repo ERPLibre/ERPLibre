@@ -28,6 +28,7 @@ Trois invariants gouvernent le code, et chacun protège d'un silence :
   d'expiration pour les appels : un appel réclamé et jamais rapporté reste
   « publié » pour toujours. Voir `SansAppels`.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -201,9 +202,14 @@ class Transport:
 
     def poster(self, route, charge):
         corps = json.dumps(
-            dict(charge, device=self.appareil, ts=int(self.horloge()),
-                 nonce=secrets.token_hex(16)),
-            separators=(",", ":"), ensure_ascii=False,
+            dict(
+                charge,
+                device=self.appareil,
+                ts=int(self.horloge()),
+                nonce=secrets.token_hex(16),
+            ),
+            separators=(",", ":"),
+            ensure_ascii=False,
         ).encode("utf-8")
         entetes = {
             "Content-Type": "application/json",
@@ -223,12 +229,16 @@ class Transport:
 def _extrait(octets, limite=200):
     try:
         return octets.decode("utf-8", "replace")[:limite]
-    except Exception:  # pragma: no cover - une erreur ne doit pas en cacher une
+    except (
+        Exception
+    ):  # pragma: no cover - une erreur ne doit pas en cacher une
         return "<illisible>"
 
 
 def _ouvrir_http(url, corps, entetes):
-    requete = urllib.request.Request(url, data=corps, headers=entetes, method="POST")
+    requete = urllib.request.Request(
+        url, data=corps, headers=entetes, method="POST"
+    )
     try:
         with urllib.request.urlopen(requete, timeout=DELAI_HTTP) as reponse:
             return reponse.status, reponse.read()
@@ -268,15 +278,21 @@ class Etat:
     def enregistrer(self):
         dossier = os.path.dirname(self.chemin) or "."
         os.makedirs(dossier, exist_ok=True)
-        descripteur, provisoire = tempfile.mkstemp(dir=dossier, prefix=".passerelle-")
+        descripteur, provisoire = tempfile.mkstemp(
+            dir=dossier, prefix=".passerelle-"
+        )
         try:
             with os.fdopen(descripteur, "w", encoding="utf-8") as fichier:
-                json.dump({
-                    "sequence": self.sequence,
-                    "travaux": self.travaux,
-                    "entrants_vus": self.entrants_vus,
-                    "appels_vus": self.appels_vus,
-                }, fichier, ensure_ascii=False)
+                json.dump(
+                    {
+                        "sequence": self.sequence,
+                        "travaux": self.travaux,
+                        "entrants_vus": self.entrants_vus,
+                        "appels_vus": self.appels_vus,
+                    },
+                    fichier,
+                    ensure_ascii=False,
+                )
             os.chmod(provisoire, 0o600)
             os.replace(provisoire, self.chemin)
         except Exception:
@@ -327,8 +343,10 @@ class SansAppels:
     separee, ce qui est un autre travail que celui-ci.
     """
 
-    MOTIF = ("Cet agent tient les SMS, pas les appels : composer demande une "
-             "execution separee du cycle d'interrogation.")
+    MOTIF = (
+        "Cet agent tient les SMS, pas les appels : composer demande une "
+        "execution separee du cycle d'interrogation."
+    )
 
     def placer(self, numero):
         return False, self.MOTIF
@@ -373,7 +391,9 @@ class ModemManagerSMS:
             self.index = None
             return False, "Le modem ne repond pas."
         if etat.get("etat") not in ("registered", "connected"):
-            return False, "Modem non enregistre au reseau : %s." % etat.get("etat", "?")
+            return False, "Modem non enregistre au reseau : %s." % etat.get(
+                "etat", "?"
+            )
         return True, etat.get("operateur") or ""
 
     def envoyer(self, numero, texte):
@@ -397,13 +417,15 @@ class ModemManagerSMS:
             message = self.messaging.lire(ident)
             if not message:
                 continue
-            recus.append({
-                "id": _identifiant(message),
-                "interne": ident,
-                "from": message.get("numero") or "",
-                "body": message.get("texte") or "",
-                "at": _epoque(message.get("horodatage")),
-            })
+            recus.append(
+                {
+                    "id": _identifiant(message),
+                    "interne": ident,
+                    "from": message.get("numero") or "",
+                    "body": message.get("texte") or "",
+                    "at": _epoque(message.get("horodatage")),
+                }
+            )
         return recus
 
     def appels_observes(self):
@@ -438,11 +460,13 @@ def _identifiant(message):
     arrivant sur un index libere serait donc jete en silence, alors qu'il porte
     peut-etre un desabonnement.
     """
-    graine = "|".join((
-        message.get("numero") or "",
-        str(message.get("horodatage") or ""),
-        message.get("texte") or "",
-    ))
+    graine = "|".join(
+        (
+            message.get("numero") or "",
+            str(message.get("horodatage") or ""),
+            message.get("texte") or "",
+        )
+    )
     return "modem-" + hashlib.sha256(graine.encode("utf-8")).hexdigest()[:24]
 
 
@@ -516,8 +540,9 @@ class Passerelle:
     passer l'agent pour mort.
     """
 
-    def __init__(self, transport, modem, etat, appels=None,
-                 horloge=None, dormir=None):
+    def __init__(
+        self, transport, modem, etat, appels=None, horloge=None, dormir=None
+    ):
         self.transport = transport
         self.modem = modem
         self.etat = etat
@@ -537,9 +562,12 @@ class Passerelle:
         en_attente = sum(
             1 for t in self.etat.travaux.values() if t.get("etat") == "attente"
         )
-        reponse = self.transport.poster(ROUTE_POLL, {
-            "status": etat_modem(self.modem, en_attente),
-        })
+        reponse = self.transport.poster(
+            ROUTE_POLL,
+            {
+                "status": etat_modem(self.modem, en_attente),
+            },
+        )
         self.intervalle = int(reponse.get("poll_interval") or self.intervalle)
         self.segments_par_minute = int(
             reponse.get("segments_per_minute") or self.segments_par_minute
@@ -552,9 +580,13 @@ class Passerelle:
         appels = self._repondre_aux_appels(reponse.get("calls") or [])
 
         if evenements or appels:
-            self.transport.poster(ROUTE_RAPPORT, {
-                "events": evenements, "calls": appels,
-            })
+            self.transport.poster(
+                ROUTE_RAPPORT,
+                {
+                    "events": evenements,
+                    "calls": appels,
+                },
+            )
         entrants = self._remonter_les_entrants()
         releves = self._ramasser_les_relevements()
         if not releves["echecs"]:
@@ -563,9 +595,12 @@ class Passerelle:
         self.etat.oublier_les_vieux(self.horloge())
         self.etat.enregistrer()
         return {
-            "recus": recus, "rejoues": len(rejoues),
-            "rapportes": len(evenements), "appels": len(appels),
-            "entrants": entrants, "releves": releves,
+            "recus": recus,
+            "rejoues": len(rejoues),
+            "rapportes": len(evenements),
+            "appels": len(appels),
+            "entrants": entrants,
+            "releves": releves,
         }
 
     # ------------------------------------------------------------------
@@ -611,7 +646,9 @@ class Passerelle:
         appels depuis zero apres un redemarrage, et deux appels distincts
         porteraient sinon le meme.
         """
-        suivi = {cle: dict(valeur) for cle, valeur in self.etat.appels_vus.items()}
+        suivi = {
+            cle: dict(valeur) for cle, valeur in self.etat.appels_vus.items()
+        }
         observes = self.modem.appels_observes()
         evenements = []
         maintenant = self.horloge()
@@ -634,8 +671,8 @@ class Passerelle:
                 connu = _reprendre_l_appel(suivi, numero, maintenant)
                 if connu is None:
                     connu = {
-                        "uuid": "modem-%s-%d" % (cle.rsplit("/", 1)[-1],
-                                                 int(maintenant)),
+                        "uuid": "modem-%s-%d"
+                        % (cle.rsplit("/", 1)[-1], int(maintenant)),
                         "etat": "",
                         "parle_a": 0,
                     }
@@ -659,7 +696,9 @@ class Passerelle:
             # connait ne nomme ce service, et en choisir une ferait croire a un
             # chiffre compte autrement.
             if etat == "ended" and connu.get("parle_a"):
-                evenement["duration"] = max(0, int(maintenant - connu["parle_a"]))
+                evenement["duration"] = max(
+                    0, int(maintenant - connu["parle_a"])
+                )
             connu["etat"] = etat
             evenements.append(evenement)
 
@@ -682,9 +721,13 @@ class Passerelle:
         """
         evenements, suivi = self._appels_a_rapporter()
         if evenements:
-            self.transport.poster(ROUTE_RAPPORT, {
-                "events": [], "calls": evenements,
-            })
+            self.transport.poster(
+                ROUTE_RAPPORT,
+                {
+                    "events": [],
+                    "calls": evenements,
+                },
+            )
         self.etat.appels_vus = suivi
         self.etat.enregistrer()
         return len(evenements)
@@ -730,8 +773,10 @@ class Passerelle:
                 connu = self.etat.travaux.get(uuid)
                 if connu is None:
                     self.etat.travaux[uuid] = {
-                        "numero": numero, "texte": texte,
-                        "etat": "attente", "recu_a": maintenant,
+                        "numero": numero,
+                        "texte": texte,
+                        "etat": "attente",
+                        "recu_a": maintenant,
                     }
                     recus += 1
                 elif connu.get("etat") != "attente":
@@ -857,16 +902,26 @@ class Passerelle:
         enregistre est perdu, et c'est la piece justificative d'un
         desabonnement.
         """
-        messages = [m for m in self.modem.entrants()
-                    if m["id"] not in self.etat.entrants_vus]
+        messages = [
+            m
+            for m in self.modem.entrants()
+            if m["id"] not in self.etat.entrants_vus
+        ]
         if not messages:
             return 0
-        self.transport.poster(ROUTE_ENTRANTS, {
-            "messages": [
-                {k: m[k] for k in ("id", "from", "body", "at") if m[k] is not None}
-                for m in messages
-            ],
-        })
+        self.transport.poster(
+            ROUTE_ENTRANTS,
+            {
+                "messages": [
+                    {
+                        k: m[k]
+                        for k in ("id", "from", "body", "at")
+                        if m[k] is not None
+                    }
+                    for m in messages
+                ],
+            },
+        )
         for message in messages:
             self.etat.entrants_vus.append(message["id"])
             self.modem.oublier(message["interne"])
@@ -888,7 +943,9 @@ class Passerelle:
                 rang = min(self._echecs, len(REPOS_APRES_ECHEC) - 1)
                 attente = REPOS_APRES_ECHEC[rang]
                 self._echecs += 1
-                journal("passerelle : %s — nouvel essai dans %s s" % (exc, attente))
+                journal(
+                    "passerelle : %s — nouvel essai dans %s s" % (exc, attente)
+                )
             fait += 1
             if tours is not None and fait >= tours:
                 return fait
@@ -898,14 +955,17 @@ class Passerelle:
 
 def chemin_etat():
     """Fichier d'etat, sous le repertoire d'etat de l'utilisateur."""
-    base = os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
+    base = os.environ.get("XDG_STATE_HOME") or os.path.expanduser(
+        "~/.local/state"
+    )
     return os.path.join(base, "erplibre", "passerelle_modem.json")
 
 
 def depuis_environnement(ouvrir=None):
     """Construit la passerelle a partir de l'environnement. Leve si incomplet."""
     manquants = [
-        nom for nom in (VARIABLE_URL, VARIABLE_APPAREIL, VARIABLE_SECRET)
+        nom
+        for nom in (VARIABLE_URL, VARIABLE_APPAREIL, VARIABLE_SECRET)
         if not os.environ.get(nom)
     ]
     if manquants:
@@ -913,8 +973,10 @@ def depuis_environnement(ouvrir=None):
             "Variables absentes de l'environnement : " + ", ".join(manquants)
         )
     transport = Transport(
-        os.environ[VARIABLE_URL], os.environ[VARIABLE_SECRET],
-        os.environ[VARIABLE_APPAREIL], ouvrir=ouvrir,
+        os.environ[VARIABLE_URL],
+        os.environ[VARIABLE_SECRET],
+        os.environ[VARIABLE_APPAREIL],
+        ouvrir=ouvrir,
     )
     return Passerelle(transport, ModemManagerSMS(), Etat(chemin_etat()))
 
