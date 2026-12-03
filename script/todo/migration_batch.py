@@ -236,9 +236,11 @@ def check_rows(rows, active=()):
                 f" {nom}"
             )
         if row.get("overwrite"):
+            # La sauvegarde et la base nommées d'abord : sur un lot, la
+            # liste seule ne disait pas à quelle ligne elle appartenait.
             avertissements.append(
-                f"{t('Will overwrite existing databases:')}"
-                f" {', '.join(row['overwrite'])}"
+                f"{fichier} → {nom} : {t('Will overwrite existing databases:')}"
+                f" {len(row['overwrite'])} ({', '.join(row['overwrite'])})"
             )
     return erreurs, avertissements
 

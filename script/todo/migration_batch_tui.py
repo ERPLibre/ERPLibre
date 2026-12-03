@@ -122,9 +122,19 @@ def resource_line(res, est=None):
 
 
 def messages_text(errors, warnings):
-    """Les erreurs (⛔, bloquent le départ) puis les avertissements (⚠)."""
+    """Les erreurs (⛔, bloquent le départ) puis les avertissements (⚠),
+    sous une ligne qui les compte : la zone défile, le total dit s'il en
+    reste plus bas."""
     lignes = [f"⛔ {e}" for e in errors] + [f"⚠ {w}" for w in warnings]
-    return "\n".join(lignes)
+    if not lignes:
+        return ""
+    total = (
+        f"⛔ {len(errors)} {t('error(s)')} · ⚠ {len(warnings)}"
+        f" {t('warning(s)')}"
+    )
+    if len(lignes) > 1:
+        total += f"  ({t('scroll to read them all')})"
+    return "\n".join([total, *lignes])
 
 
 def cli_preset(rows):
@@ -427,7 +437,8 @@ CSS = """
 }
 #edit Input { width: 1fr; }
 #edit Select { width: 16; }
-#messages { height: auto; max-height: 8; padding: 0 1; }
+#messages_scroll { height: auto; max-height: 10; }
+#messages { height: auto; padding: 0 1; }
 #dash_body { height: 1fr; }
 #side { height: 100%; border-right: solid $accent; }
 #entries { height: 1fr; }
@@ -826,7 +837,10 @@ def build_app(pending, principal=None):
                             t("First here, the others in working checkouts"),
                             id="first_here",
                         )
-                    yield Static("", id="messages")
+                    # Défilable : un lot de plusieurs bases peut aligner
+                    # plus d'avertissements que la zone n'a de lignes.
+                    with VerticalScroll(id="messages_scroll"):
+                        yield Static("", id="messages")
                     with Horizontal(id="prep_buttons", classes="chrome"):
                         yield Button(
                             t("Launch in the TUI"),
