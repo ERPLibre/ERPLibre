@@ -256,6 +256,23 @@ class Scenario:
 
     # ── étapes ─────────────────────────────────────────────────────────
 
+    def environnement(self):
+        """L'environnement des étapes : celui du lanceur, plus NODE_PATH vers
+        le node_modules de la racine. Un bac vit hors du dépôt ; la
+        configuration Prettier d'un dépôt d'addons y résout ses greffons
+        (require.resolve) sans pouvoir remonter jusqu'à ce node_modules."""
+        env = dict(os.environ)
+        env["NODE_PATH"] = os.pathsep.join(
+            filter(
+                None,
+                [
+                    os.path.join(self.racine, "node_modules"),
+                    env.get("NODE_PATH"),
+                ],
+            )
+        )
+        return env
+
     def commande(self, cmd, etape):
         """Lance `cmd` depuis la racine, sortie et erreur recopiées au
         journal à mesure, puis annonce son issue. Rend son code."""
@@ -264,6 +281,7 @@ class Scenario:
         self.processus = subprocess.Popen(
             cmd,
             cwd=self.racine,
+            env=self.environnement(),
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
         )

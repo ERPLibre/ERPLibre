@@ -576,6 +576,7 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Le convertisseur XML vers code_writer échappe les apostrophes, garde le texte mêlé aux éléments et celui d'un élément racine, lit les pages web de chaque bloc `<data>`, et cite le champ dans son erreur de champ absent
 - `new_project` trouve `code_generator_demo` quand `.odoo-version` finit par un saut de ligne, active l'assistant du gabarit sans `--config`, et supprime sa configuration Odoo temporaire
 - `search_class_model` ne vide plus le `hooks.py` d'un gabarit dont la clé manque, ni ne s'arrête sur un appel de classe qui n'est pas `fields.Xxx()` ou sur une chaîne d'attributs partant d'un appel ; une valeur absente rend -1, comme l'attendent ses appelants
+- Les scénarios du générateur de code donnent à leurs étapes `NODE_PATH` vers le `node_modules` d'ERPLibre : un dépôt d'addons copié dans un bac hors de l'arborescence, comme un dépôt OCA, trouve les greffons Prettier que charge sa configuration
 
 ## Retiré
 
