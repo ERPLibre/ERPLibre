@@ -30220,6 +30220,58 @@ TRANSLATIONS = {
         "fr": "Ce checkout de travail vient d'un commit dont la migration ne prend pas les préréglages du lot : commitez l'outillage du checkout principal, puis relancez.",
         "en": "This working checkout comes from a commit whose migration does not take the batch presets: commit the tooling of the main checkout, then launch again.",
     },
+    "Clean the environment": {
+        "fr": "Nettoyer l'environnement",
+        "en": "Clean the environment",
+    },
+    "Stopped: « Clean the environment » removes its working checkout; its databases stay.": {
+        "fr": "Arrêtée : « Nettoyer l'environnement » retire son checkout de travail ; ses bases restent.",
+        "en": "Stopped: « Clean the environment » removes its working checkout; its databases stay.",
+    },
+    "Also remove its working checkout": {
+        "fr": "Retirer aussi son checkout de travail",
+        "en": "Also remove its working checkout",
+    },
+    "Yes, remove the checkout": {
+        "fr": "Oui, retirer le checkout",
+        "en": "Yes, remove the checkout",
+    },
+    "No, keep it": {
+        "fr": "Non, le garder",
+        "en": "No, keep it",
+    },
+    "its working checkout": {
+        "fr": "son checkout de travail",
+        "en": "its working checkout",
+    },
+    "and": {
+        "fr": "et",
+        "en": "and",
+    },
+    "Clean the environment of": {
+        "fr": "Nettoyer l'environnement de",
+        "en": "Clean the environment of",
+    },
+    "remove": {
+        "fr": "retirer",
+        "en": "remove",
+    },
+    "its dashboard entry": {
+        "fr": "son entrée du tableau de bord",
+        "en": "its dashboard entry",
+    },
+    "Its databases and its log stay.": {
+        "fr": "Ses bases et son journal restent.",
+        "en": "Its databases and its log stay.",
+    },
+    "Yes, clean": {
+        "fr": "Oui, nettoyer",
+        "en": "Yes, clean",
+    },
+    "Cleaned": {
+        "fr": "Nettoyé :",
+        "en": "Cleaned",
+    },
     "Refresh the files": {
         "fr": "Rafraîchir les fichiers",
         "en": "Refresh the files",

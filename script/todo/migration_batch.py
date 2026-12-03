@@ -674,6 +674,52 @@ def launch_all(rows, first_here=False, principal=None):
     ]
 
 
+def clean_entry(entry, principal=None, attente=10.0, sleep=None):
+    """Nettoie l'environnement d'une migration arrêtée ou finie ; rend le
+    chemin du checkout retiré, ou None quand il n'y en avait pas.
+
+    Tue la session si elle reste (panneau mort), retire le checkout de
+    travail (worktree_checkout.remove, qui défait d'abord les liens vers le
+    principal), efface le drapeau et l'invite, puis retire l'entrée du
+    tableau. Les bases, leur filestore et le journal restent. Le checkout
+    principal (« here ») n'est jamais retiré.
+
+    Le verrou de la migration ne part qu'avec son processus : après un
+    arrêt, attente secondes au plus pour qu'il soit libéré. Une session
+    qui tourne encore, ou un checkout toujours verrouillé, lève
+    BatchError sans rien retirer.
+    """
+    import time
+
+    sleep = sleep or time.sleep
+    principal = worktree_checkout.main_root(principal or ".")
+    session = entry["session"]
+    if session_running(session):
+        raise BatchError(f"{t('A migration is running in')} {session}")
+    if tmux_session.exists(session):
+        tmux_session.kill(session)
+    chemin = entry.get("worktree")
+    retire = None
+    if chemin and not entry.get("here") and os.path.isdir(chemin):
+        pas = 0.5
+        for _ in range(int(attente / pas)):
+            if not worktree_checkout.is_busy(chemin):
+                break
+            sleep(pas)
+        try:
+            retire = worktree_checkout.remove(chemin, principal)
+        except worktree_checkout.Refused as exc:
+            raise BatchError(exc.args[0]) from exc
+        except subprocess.CalledProcessError as exc:
+            raise BatchError(str(exc)) from exc
+    for cle in ("auto_file", "prompt_file"):
+        if entry.get(cle):
+            with contextlib.suppress(OSError):
+                os.remove(entry[cle])
+    forget(session, principal)
+    return retire
+
+
 # --- Suivre -----------------------------------------------------------------
 
 

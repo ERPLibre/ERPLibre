@@ -464,6 +464,78 @@ class TestToolingDrift(Base):
         self.assertTrue(mb.drift_warning(["x"]).startswith("1 "))
 
 
+class TestCleanEntry(Base):
+    """Nettoyer : la session, le checkout, les fichiers, l'entrée — jamais
+    les bases ni le journal."""
+
+    def entree(self, **champs):
+        dossier = os.path.join(self.dossier.name, "lot")
+        os.makedirs(dossier, exist_ok=True)
+        entry = {
+            "session": "mig_a",
+            "worktree": os.path.join(self.dossier.name, "wt", "a"),
+            "here": False,
+            "auto_file": os.path.join(dossier, "a.auto"),
+            "prompt_file": os.path.join(dossier, "a.prompt.json"),
+            "log": os.path.join(dossier, "a.log"),
+        }
+        entry.update(champs)
+        for cle in ("auto_file", "prompt_file", "log"):
+            open(entry[cle], "w").close()
+        if entry["worktree"]:
+            os.makedirs(entry["worktree"], exist_ok=True)
+        mb.add(entry, self.principal)
+        return entry
+
+    def test_removes_checkout_files_and_entry_keeps_log(self):
+        entry = self.entree()
+        self.tmux.sessions["mig_a"] = {"alive": False, "dead": True}
+        with mock.patch.object(
+            wt, "is_busy", return_value=False
+        ), mock.patch.object(wt, "remove", return_value="X") as remove:
+            self.assertEqual(mb.clean_entry(entry, self.principal), "X")
+        remove.assert_called_once_with(entry["worktree"], self.principal)
+        self.assertIn("mig_a", self.tmux.killed)
+        self.assertFalse(os.path.exists(entry["auto_file"]))
+        self.assertFalse(os.path.exists(entry["prompt_file"]))
+        self.assertTrue(os.path.exists(entry["log"]))
+        self.assertEqual(mb.load(self.principal), [])
+
+    def test_waits_for_the_lock_of_a_stopped_migration(self):
+        entry = self.entree()
+        sleep = mock.Mock()
+        with mock.patch.object(
+            wt, "is_busy", side_effect=[True, True, False]
+        ), mock.patch.object(wt, "remove", return_value="X"):
+            mb.clean_entry(entry, self.principal, sleep=sleep)
+        self.assertEqual(sleep.call_count, 2)
+
+    def test_a_running_session_is_refused_and_nothing_removed(self):
+        entry = self.entree()
+        self.tmux.sessions["mig_a"] = {"alive": True, "dead": False}
+        with mock.patch.object(wt, "remove") as remove:
+            with self.assertRaises(mb.BatchError):
+                mb.clean_entry(entry, self.principal)
+        remove.assert_not_called()
+        self.assertEqual(len(mb.load(self.principal)), 1)
+
+    def test_a_refused_removal_keeps_the_entry(self):
+        entry = self.entree()
+        with mock.patch.object(
+            wt, "is_busy", return_value=False
+        ), mock.patch.object(wt, "remove", side_effect=wt.Refused("non")):
+            with self.assertRaises(mb.BatchError):
+                mb.clean_entry(entry, self.principal)
+        self.assertEqual(len(mb.load(self.principal)), 1)
+
+    def test_the_main_checkout_is_never_removed(self):
+        entry = self.entree(here=True, worktree=self.principal)
+        with mock.patch.object(wt, "remove") as remove:
+            self.assertIsNone(mb.clean_entry(entry, self.principal))
+        remove.assert_not_called()
+        self.assertEqual(mb.load(self.principal), [])
+
+
 class TestRun(Base):
     def argv(self, *extra):
         return [

@@ -576,5 +576,63 @@ class TestEcranDeReprise(AsyncCase):
                     self.assertIn(reponse, RESUME_TUI_SCREEN)
 
 
+class TestNettoyage(TestTableauDeBord):
+    """Arrêter propose de retirer le checkout ; une migration arrêtée
+    offre « Nettoyer l'environnement »."""
+
+    def setUp(self):
+        super().setUp()
+        self.entries[0]["worktree"] = os.path.join(self.racine, "wt_alpha")
+        migration_batch.save(self.entries, self.racine)
+        patcher = mock.patch.object(migration_batch, "clean_entry")
+        self.clean_entry = patcher.start()
+        self.addCleanup(patcher.stop)
+
+    async def repondre(self, pilot, bouton):
+        await pilot.pause()
+        await pilot.click(bouton)
+        await pilot.pause(0.2)
+
+    async def test_arreter_puis_retirer_le_checkout(self):
+        app = self.app()
+        async with app.run_test(size=(200, 50)) as pilot:
+            await self.repondre(pilot, "#b_stop")
+            await self.repondre(pilot, "#c_yes")
+            self.kill.assert_called_with("mig_alpha")
+            await self.repondre(pilot, "#c_yes")
+            await app.workers.wait_for_complete()
+            await pilot.pause()
+        self.assertEqual(
+            self.clean_entry.call_args[0][0]["session"], "mig_alpha"
+        )
+
+    async def test_arreter_et_garder_le_checkout(self):
+        app = self.app()
+        async with app.run_test(size=(200, 50)) as pilot:
+            await self.repondre(pilot, "#b_stop")
+            await self.repondre(pilot, "#c_yes")
+            await self.repondre(pilot, "#c_no")
+        self.clean_entry.assert_not_called()
+
+    async def test_nettoyer_seulement_une_migration_arretee(self):
+        app = self.app()
+        async with app.run_test(size=(200, 50)) as pilot:
+            await pilot.pause()
+            self.assertTrue(app.screen.query_one("#b_clean").disabled)
+            self.exists.return_value = False
+            app.screen.refresh_all()
+            await pilot.pause()
+            self.assertFalse(app.screen.query_one("#b_clean").disabled)
+            self.assertIn(
+                "Clean the environment",
+                str(app.screen.query_one("#prompt").render()),
+            )
+            await self.repondre(pilot, "#b_clean")
+            await self.repondre(pilot, "#c_yes")
+            await app.workers.wait_for_complete()
+            await pilot.pause()
+        self.clean_entry.assert_called_once()
+
+
 if __name__ == "__main__":
     unittest.main()

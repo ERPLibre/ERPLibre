@@ -791,6 +791,11 @@ def build_app(pending, principal=None):
                 yield Button(t("Open in CLI"), id="b_attach")
                 yield Button(t("Stop"), variant="error", id="b_stop")
                 yield Button(t("Remove from the dashboard"), id="b_forget")
+                yield Button(
+                    t("Clean the environment"),
+                    variant="warning",
+                    id="b_clean",
+                )
                 yield Button(t("New migration"), id="b_new")
                 yield Button(t("Quit"), id="b_quit")
             yield Static(
@@ -866,9 +871,11 @@ def build_app(pending, principal=None):
                 self.query_one(widget_id).disabled = entry is None or (
                     st["status"] in migration_batch.FINISHED
                 )
-            self.query_one("#b_forget", Button).disabled = entry is None or (
-                st["status"] not in migration_batch.FINISHED
+            arretee = entry is not None and (
+                st["status"] in migration_batch.FINISHED
             )
+            self.query_one("#b_forget", Button).disabled = not arretee
+            self.query_one("#b_clean", Button).disabled = not arretee
             if entry is None:
                 sortie.update(t("No migration in the dashboard."))
                 invite.update("")
@@ -889,6 +896,14 @@ def build_app(pending, principal=None):
                     Text(
                         f"⏳ {prompt.get('prompt', '').strip()}"
                         + (f"  [{defaut}]" if defaut else "")
+                    )
+                )
+            elif arretee and entry.get("worktree") and not entry.get("here"):
+                # Une migration arrêtée garde son checkout de travail :
+                # le dire là où l'on regarde, avec le bouton qui le retire.
+                invite.update(
+                    Text(
+                        f"🧹 {t('Stopped: « Clean the environment » removes its working checkout; its databases stay.')}"
                     )
                 )
             else:
@@ -933,6 +948,8 @@ def build_app(pending, principal=None):
                 self.stop()
             elif bouton == "b_forget":
                 self.forget()
+            elif bouton == "b_clean":
+                self.clean()
             elif bouton == "b_new":
                 self.app.switch_screen(PrepareScreen(back_to_dashboard=True))
             elif bouton == "b_quit":
@@ -956,10 +973,28 @@ def build_app(pending, principal=None):
             if entry is None:
                 return
 
-            def apres(oui):
+            def retirer(oui):
                 if oui:
-                    tmux_session.kill(entry["session"])
-                    self.refresh_all()
+                    self.clean_in_background(entry)
+
+            def apres(oui):
+                if not oui:
+                    return
+                tmux_session.kill(entry["session"])
+                self.refresh_all()
+                if entry.get("worktree") and not entry.get("here"):
+                    # Non par défaut : le checkout garde de quoi relancer
+                    # les tests et le rapport.
+                    self.app.push_screen(
+                        ConfirmScreen(
+                            f"{t('Also remove its working checkout')}"
+                            f" {entry['worktree']} ?"
+                            f" {t('Its databases stay.')}",
+                            yes=t("Yes, remove the checkout"),
+                            no=t("No, keep it"),
+                        ),
+                        retirer,
+                    )
 
             self.app.push_screen(
                 ConfirmScreen(
@@ -967,6 +1002,53 @@ def build_app(pending, principal=None):
                 ),
                 apres,
             )
+
+        def clean(self):
+            """Retire le checkout de travail et l'entrée d'une migration
+            arrêtée, après un oui."""
+            entry, st = self.selected()
+            if entry is None or st["status"] not in migration_batch.FINISHED:
+                return
+            quoi = (
+                f"{t('its working checkout')} {entry['worktree']} {t('and')} "
+                if entry.get("worktree") and not entry.get("here")
+                else ""
+            )
+            self.app.push_screen(
+                ConfirmScreen(
+                    f"{t('Clean the environment of')} {entry['database']} :"
+                    f" {t('remove')} {quoi}{t('its dashboard entry')} ?"
+                    f" {t('Its databases and its log stay.')}",
+                    yes=t("Yes, clean"),
+                    no=t("No, keep it"),
+                ),
+                lambda oui: oui and self.clean_in_background(entry),
+            )
+
+        def clean_in_background(self, entry):
+            """migration_batch.clean_entry dans un fil : retirer un checkout
+            de plusieurs Go, et attendre que le verrou d'une migration
+            arrêtée parte, ne doit pas figer l'écran."""
+            self.notify(f"🧹 {t('Cleaning')} {entry['database']}…")
+
+            def travail():
+                try:
+                    chemin = migration_batch.clean_entry(entry, principal)
+                except migration_batch.BatchError as exc:
+                    self.app.call_from_thread(
+                        self.notify, str(exc.args[0]), severity="error"
+                    )
+                else:
+                    self.app.call_from_thread(
+                        self.notify,
+                        f"✅ {t('Cleaned')} {entry['database']}"
+                        + (f" ({chemin})" if chemin else ""),
+                    )
+                if self.session == entry["session"]:
+                    self.session = None
+                self.app.call_from_thread(self.refresh_all)
+
+            self.run_worker(travail, thread=True, exclusive=False)
 
         def forget(self):
             entry, st = self.selected()
