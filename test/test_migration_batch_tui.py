@@ -21,7 +21,7 @@ from unittest import mock
 
 from script.todo import auto_ask, migration_batch
 from script.todo import migration_batch_tui as tui
-from script.todo import migration_state, tmux_session, todo_i18n
+from script.todo import migration_state, tmux_session, todo_i18n, todo_prefs
 from script.todo.todo_upgrade import TodoUpgrade
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -35,6 +35,12 @@ RESSOURCES = {
     "load1": 0.5,
     "disk_free": 100 * 1024**3,
 }
+
+
+def tui_path(chemin):
+    from pathlib import Path
+
+    return Path(chemin)
 
 
 def sauvegarde(chemin, version="12.0"):
@@ -56,6 +62,14 @@ class Isolation:
         todo_i18n._current_lang = "en"
         self.racine = tempfile.mkdtemp(prefix="batch_tui_")
         self.addCleanup(shutil.rmtree, self.racine, ignore_errors=True)
+        # Les préférences (largeur des volets) vivent dans le dossier
+        # temporaire, jamais dans ~/.erplibre.
+        self.prefs = os.path.join(self.racine, "todo_prefs.json")
+        patcher = mock.patch.object(
+            todo_prefs, "_path", lambda: tui_path(self.prefs)
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
         remplacements = [
             (migration_batch, "catalogue_versions", lambda: list(VERSIONS)),
             (migration_batch, "resources", lambda principal=None: RESSOURCES),
@@ -162,6 +176,64 @@ class TestFonctionsPures(Isolation, unittest.TestCase):
         )
         self.assertNotIn("Duration", ligne)
         self.assertIn("2030-05-06 07:08:09", ligne)
+
+
+class TestFonctionsDesRaccourcis(Isolation, unittest.TestCase):
+    def setUp(self):
+        self.isoler()
+
+    def test_clamp_width(self):
+        self.assertEqual(tui.clamp_width(5), tui.PANE_MIN)
+        self.assertEqual(tui.clamp_width(300), 300)
+        self.assertEqual(tui.clamp_width(300, 200), 200 - tui.MAIN_MIN)
+        self.assertEqual(tui.clamp_width(50, 200), 50)
+        # Un conteneur plus étroit que les deux planchers : le volet
+        # latéral garde le sien.
+        self.assertEqual(tui.clamp_width(50, 30), tui.PANE_MIN)
+
+    def test_largeur_gardee_et_retiree(self):
+        self.assertEqual(tui.stored_width("dashboard"), 62)
+        tui.store_width("dashboard", 70)
+        self.assertEqual(tui.stored_width("dashboard"), 70)
+        self.assertEqual(tui.stored_width("prepare"), 44)
+        tui.store_width("dashboard", None)
+        self.assertEqual(todo_prefs.get(tui.PANE_PREF), {})
+        todo_prefs.set(tui.PANE_PREF, {"prepare": True, "dashboard": "x"})
+        self.assertEqual(tui.stored_width("prepare"), 44)
+        self.assertEqual(tui.stored_width("dashboard"), 62)
+
+    def test_next_waiting_boucle(self):
+        entrees = [{"session": s} for s in ("a", "b", "c", "d")]
+        attente = migration_batch.STATUS_WAITING
+        cours = migration_batch.STATUS_RUNNING
+        etats = [{"status": x} for x in (attente, cours, attente, cours)]
+        self.assertEqual(tui.next_waiting(entrees, etats, "a"), "c")
+        self.assertEqual(tui.next_waiting(entrees, etats, "c"), "a")
+        self.assertEqual(tui.next_waiting(entrees, etats, "d"), "a")
+        self.assertEqual(tui.next_waiting(entrees, etats, None), "a")
+        etats = [{"status": cours}] * 4
+        self.assertIsNone(tui.next_waiting(entrees, etats, "a"))
+
+    def test_filtre_et_chemins(self):
+        self.assertTrue(tui.matches_filter({"database": "Alpha"}, "lph"))
+        self.assertFalse(tui.matches_filter({"database": "beta"}, "lph"))
+        self.assertTrue(tui.matches_filter({"database": "beta"}, " "))
+        entree = {"database": "alpha", "worktree": "/wt/alpha"}
+        self.assertEqual(
+            tui.report_path(entree, "/principal"),
+            "/wt/alpha/private/odoo/migration/alpha/report_migration"
+            "/index.html",
+        )
+        entree["worktree"] = None
+        self.assertTrue(
+            tui.report_path(entree, "/principal").startswith("/principal/")
+        )
+        with mock.patch.object(
+            tui.shutil, "which", side_effect=lambda n: n == "more"
+        ):
+            self.assertEqual(tui.pager_argv("/j.log"), ["more", "/j.log"])
+        with mock.patch.object(tui.shutil, "which", return_value=None):
+            self.assertIsNone(tui.pager_argv("/j.log"))
 
 
 class TestTmuxAbsent(Isolation, unittest.TestCase):
@@ -432,6 +504,148 @@ class TestPreparer(Isolation, AsyncCase):
                 await pilot.pause()
                 self.assertTrue(app.screen.query("#entries"))
                 self.assertTrue(app.is_running)
+
+
+class TestPreparerRaccourcis(TestPreparer):
+    """h, + / - / 0, z, a et x sur l'écran « Préparer »."""
+
+    async def test_aide_s_ouvre_et_se_ferme(self):
+        app = self.app()
+        async with app.run_test(size=(200, 50)) as pilot:
+            await pilot.pause()
+            self.assertEqual(app.focused.id, "tree")
+            await pilot.press("h")
+            await pilot.pause()
+            self.assertEqual(type(app.screen).__name__, "HelpScreen")
+            touches = repr(app.screen.groups)
+            for attendu in ("Remove the selected row", "Full screen", "+"):
+                self.assertIn(attendu, touches)
+            # Un second h ferme l'aide, il n'en empile pas une autre.
+            await pilot.press("h")
+            await pilot.pause()
+            self.assertEqual(type(app.screen).__name__, "PrepareScreen")
+            for touche in ("escape", "q"):
+                await pilot.press("h")
+                await pilot.pause()
+                await pilot.press(touche)
+                await pilot.pause()
+                self.assertEqual(type(app.screen).__name__, "PrepareScreen")
+            self.assertTrue(app.is_running)
+
+    async def test_plus_moins_zero_et_preference(self):
+        app = self.app()
+        async with app.run_test(size=(200, 50)) as pilot:
+            await pilot.pause()
+            volet = app.screen.query_one("#picker")
+            self.assertEqual(volet.outer_size.width, 44)
+            await pilot.press("plus", "plus")
+            await pilot.pause()
+            self.assertEqual(volet.outer_size.width, 44 + 2 * tui.PANE_STEP)
+            self.assertEqual(tui.stored_width("prepare"), 52)
+            for _ in range(60):
+                await pilot.press("plus")
+            await pilot.pause()
+            self.assertEqual(volet.outer_size.width, 200 - tui.MAIN_MIN)
+            for _ in range(60):
+                await pilot.press("minus")
+            await pilot.pause()
+            self.assertEqual(volet.outer_size.width, tui.PANE_MIN)
+            await pilot.press("0")
+            await pilot.pause()
+            self.assertEqual(volet.outer_size.width, 44)
+            self.assertEqual(tui.stored_width("prepare"), 44)
+            await pilot.press("plus")
+            await pilot.pause()
+        # La largeur choisie revient à la prochaine ouverture.
+        app = self.app()
+        async with app.run_test(size=(200, 50)) as pilot:
+            await pilot.pause()
+            self.assertEqual(
+                app.screen.query_one("#picker").outer_size.width, 48
+            )
+
+    async def test_z_plein_ecran_et_echap(self):
+        app = self.app()
+        async with app.run_test(size=(200, 50)) as pilot:
+            await pilot.pause()
+            await pilot.press("z")
+            await pilot.pause()
+            self.assertFalse(app.screen.query_one("#picker").display)
+            self.assertTrue(app.screen.has_class("fullscreen"))
+            await pilot.press("escape")
+            await pilot.pause()
+            self.assertFalse(app.screen.has_class("fullscreen"))
+            self.assertTrue(app.screen.query_one("#picker").display)
+            self.assertTrue(app.is_running)
+
+    async def test_z_garde_les_lettres_hors_du_champ_masque(self):
+        """En plein écran, le focus va à la liste des lignes et non au
+        champ chemin masqué : z puis h agissent encore."""
+        app = self.app()
+        async with app.run_test(size=(200, 50)) as pilot:
+            await pilot.pause()
+            await pilot.press("z")
+            await pilot.pause()
+            self.assertEqual(app.focused.id, "rows")
+            await pilot.press("z")
+            await pilot.pause()
+            self.assertFalse(app.screen.has_class("fullscreen"))
+            self.assertEqual(app.focused.id, "tree")
+            await pilot.press("z", "h")
+            await pilot.pause()
+            self.assertEqual(type(app.screen).__name__, "HelpScreen")
+            self.assertEqual(app.screen_stack[-2].query_one("#path").value, "")
+
+    async def test_terminal_etroit_le_volet_principal_reste_visible(self):
+        app = self.app()
+        async with app.run_test(size=(80, 24)) as pilot:
+            await pilot.pause()
+            droite = app.screen.query_one("#right").region
+            self.assertLessEqual(droite.right, 80)
+            self.assertGreaterEqual(droite.width, tui.MAIN_MIN)
+
+    async def test_a_coche_toutes_les_lignes_puis_les_decoche(self):
+        app = self.app()
+        async with app.run_test(size=(200, 50)) as pilot:
+            ecran = app.screen
+            ecran.toggle_file(self.a)
+            ecran.toggle_file(self.b)
+            ecran.rows[0]["auto"] = True
+            await pilot.pause()
+            await pilot.press("a")
+            await pilot.pause()
+            self.assertEqual([r["auto"] for r in ecran.rows], [True, True])
+            await pilot.press("a")
+            await pilot.pause()
+            self.assertEqual([r["auto"] for r in ecran.rows], [False, False])
+
+    async def test_x_et_suppr_retirent_la_ligne(self):
+        app = self.app()
+        async with app.run_test(size=(200, 50)) as pilot:
+            ecran = app.screen
+            ecran.toggle_file(self.a)
+            ecran.toggle_file(self.b)
+            await pilot.pause()
+            ecran.query_one("#rows").focus()
+            ecran.query_one("#rows").move_cursor(row=0)
+            await pilot.press("x")
+            await pilot.pause()
+            self.assertEqual([r["file"] for r in ecran.rows], [self.b])
+            await pilot.press("delete")
+            await pilot.pause()
+            self.assertEqual(ecran.rows, [])
+
+    async def test_une_lettre_dans_le_champ_chemin_s_y_tape(self):
+        app = self.app()
+        async with app.run_test(size=(200, 50)) as pilot:
+            app.screen.toggle_file(self.a)
+            await pilot.pause()
+            await pilot.click("#path")
+            await pilot.press("x", "a", "z", "h")
+            await pilot.pause()
+            self.assertEqual(app.screen.query_one("#path").value, "xazh")
+            self.assertEqual(len(app.screen.rows), 1)
+            self.assertFalse(app.screen.has_class("fullscreen"))
 
 
 class TestTableauDeBord(Isolation, AsyncCase):
@@ -733,6 +947,239 @@ class TestNettoyage(TestTableauDeBord):
             await app.workers.wait_for_complete()
             await pilot.pause()
         self.clean_entry.assert_called_once()
+
+
+class TestTableauDeBordRaccourcis(TestTableauDeBord):
+    """Les raccourcis du tableau de bord ; alpha attend une réponse."""
+
+    async def ouvrir(self, pilot):
+        """L'écran s'ouvre sur la liste : ses lettres sont des raccourcis
+        dès le départ, sans clic."""
+        await pilot.pause()
+        self.assertEqual(pilot.app.focused.id, "entries")
+
+    async def test_aide_s_ouvre_et_se_ferme(self):
+        app = self.app()
+        async with app.run_test(size=(200, 50)) as pilot:
+            await self.ouvrir(pilot)
+            await pilot.press("h")
+            await pilot.pause()
+            self.assertEqual(type(app.screen).__name__, "HelpScreen")
+            touches = repr(app.screen.groups)
+            for attendu in ("Next waiting migration", "Open the full log"):
+                self.assertIn(attendu, touches)
+            await pilot.press("escape")
+            await pilot.pause()
+            self.assertEqual(type(app.screen).__name__, "DashboardScreen")
+            self.assertTrue(app.is_running)
+
+    async def test_plus_moins_zero(self):
+        app = self.app()
+        async with app.run_test(size=(200, 50)) as pilot:
+            await self.ouvrir(pilot)
+            volet = app.screen.query_one("#side")
+            self.assertEqual(volet.outer_size.width, 62)
+            await pilot.press("minus")
+            await pilot.pause()
+            self.assertEqual(volet.outer_size.width, 62 - tui.PANE_STEP)
+            self.assertEqual(tui.stored_width("dashboard"), 58)
+            await pilot.press("0")
+            await pilot.pause()
+            self.assertEqual(volet.outer_size.width, 62)
+            self.assertEqual(todo_prefs.get(tui.PANE_PREF), {})
+
+    async def test_z_plein_ecran_puis_echap_ne_quitte_pas(self):
+        app = self.app()
+        async with app.run_test(size=(200, 50)) as pilot:
+            await self.ouvrir(pilot)
+            await pilot.press("z")
+            await pilot.pause()
+            self.assertFalse(app.screen.query_one("#side").display)
+            self.assertFalse(app.screen.query_one("#dash_buttons").display)
+            self.assertTrue(app.screen.query_one("#answer").display)
+            await pilot.press("escape")
+            await pilot.pause()
+            self.assertTrue(app.screen.query_one("#side").display)
+            self.assertTrue(app.is_running)
+
+    async def test_z_rend_le_focus_et_le_filtre_quitte_le_plein_ecran(self):
+        app = self.app()
+        async with app.run_test(size=(200, 50)) as pilot:
+            await self.ouvrir(pilot)
+            await pilot.press("z")
+            await pilot.pause()
+            self.assertEqual(app.focused.id, "out_scroll")
+            await pilot.press("t")
+            await pilot.pause()
+            self.assertEqual(app.focused.id, "state_scroll")
+            await pilot.press("escape")
+            await pilot.pause()
+            self.assertEqual(app.focused.id, "entries")
+            await pilot.press("z", "slash", "b", "e")
+            await pilot.pause()
+            self.assertFalse(app.screen.has_class("fullscreen"))
+            self.assertTrue(app.screen.query_one("#filter").display)
+            self.assertEqual(app.screen.filter_text, "be")
+
+    async def test_terminal_etroit_et_largeur_gardee_trop_grande(self):
+        """Une largeur gardée sur un terminal large est bornée à
+        l'ouverture sur un terminal étroit, sans perdre la préférence ;
+        elle revient quand le terminal s'élargit."""
+        tui.store_width("dashboard", 150)
+        app = self.app()
+        async with app.run_test(size=(80, 24)) as pilot:
+            await pilot.pause()
+            await pilot.pause()
+            principal = app.screen.query_one("#main").region
+            self.assertLessEqual(principal.right, 80)
+            self.assertGreaterEqual(principal.width, tui.MAIN_MIN)
+            self.assertEqual(tui.stored_width("dashboard"), 150)
+            await pilot.resize_terminal(200, 50)
+            await pilot.pause()
+            await pilot.pause()
+            self.assertEqual(
+                app.screen.query_one("#side").outer_size.width, 150
+            )
+
+    async def test_w_va_a_la_migration_qui_attend(self):
+        app = self.app()
+        async with app.run_test(size=(200, 50)) as pilot:
+            await self.ouvrir(pilot)
+            await pilot.press("down")
+            await pilot.pause()
+            self.assertEqual(app.screen.session, "mig_beta")
+            await pilot.press("w")
+            await pilot.pause()
+            self.assertEqual(app.screen.session, "mig_alpha")
+            self.assertEqual(app.screen.query_one("#entries").cursor_row, 0)
+
+    async def test_e_envoie_entree_a_celle_qui_attend_seulement(self):
+        app = self.app()
+        async with app.run_test(size=(200, 50)) as pilot:
+            await self.ouvrir(pilot)
+            await pilot.press("e")
+            await pilot.pause()
+            self.send_line.assert_called_once_with("mig_alpha", "")
+            await pilot.press("down", "e")
+            await pilot.pause()
+        self.send_line.assert_called_once()
+
+    async def test_a_bascule_l_auto_reponse(self):
+        app = self.app()
+        async with app.run_test(size=(200, 50)) as pilot:
+            await self.ouvrir(pilot)
+            await pilot.press("a")
+            await pilot.pause()
+            self.assertTrue(auto_ask.read_auto(self.entries[0]["auto_file"]))
+            self.assertTrue(app.screen.query_one("#auto").value)
+            await pilot.press("a")
+            await pilot.pause()
+            self.assertFalse(auto_ask.read_auto(self.entries[0]["auto_file"]))
+        self.assertFalse(auto_ask.read_auto(self.entries[1]["auto_file"]))
+
+    async def test_majuscule_a_demande_puis_active_tout(self):
+        app = self.app()
+        async with app.run_test(size=(200, 50)) as pilot:
+            await self.ouvrir(pilot)
+            await pilot.press("A")
+            await pilot.pause()
+            self.assertEqual(type(app.screen).__name__, "ConfirmScreen")
+            await pilot.click("#c_no")
+            await pilot.pause()
+            self.assertFalse(auto_ask.read_auto(self.entries[0]["auto_file"]))
+            await pilot.press("A")
+            await pilot.pause()
+            await pilot.click("#c_yes")
+            await pilot.pause()
+        for entree in self.entries:
+            self.assertTrue(auto_ask.read_auto(entree["auto_file"]))
+
+    async def test_t_change_d_onglet(self):
+        app = self.app()
+        async with app.run_test(size=(200, 50)) as pilot:
+            await self.ouvrir(pilot)
+            onglets = app.screen.query_one("#tabs")
+            self.assertEqual(onglets.active, "tab_out")
+            await pilot.press("t")
+            await pilot.pause()
+            self.assertEqual(onglets.active, "tab_state")
+            await pilot.press("t")
+            await pilot.pause()
+            self.assertEqual(onglets.active, "tab_out")
+
+    async def test_f_suit_ou_non_la_sortie(self):
+        app = self.app()
+        async with app.run_test(size=(200, 50)) as pilot:
+            await self.ouvrir(pilot)
+            self.assertTrue(app.screen.follow)
+            await pilot.press("f")
+            await pilot.pause()
+            self.assertFalse(app.screen.follow)
+            modes = str(app.screen.query_one("#modes").render())
+            self.assertIn("Follow the output: off", modes)
+
+    async def test_slash_filtre_et_echap_efface(self):
+        app = self.app()
+        async with app.run_test(size=(200, 50)) as pilot:
+            await self.ouvrir(pilot)
+            await pilot.press("slash")
+            await pilot.pause()
+            self.assertEqual(app.focused.id, "filter")
+            await pilot.press("b", "e", "t")
+            await pilot.pause()
+            table = app.screen.query_one("#entries")
+            self.assertEqual(table.row_count, 1)
+            self.assertEqual(app.screen.session, "mig_beta")
+            await pilot.press("enter")
+            await pilot.pause()
+            self.assertEqual(app.focused.id, "entries")
+            self.assertEqual(table.row_count, 1)
+            await pilot.press("escape")
+            await pilot.pause()
+            self.assertEqual(table.row_count, 2)
+            self.assertFalse(app.screen.query_one("#filter").display)
+            self.assertTrue(app.is_running)
+
+    async def test_les_lettres_du_champ_reponse_ne_declenchent_rien(self):
+        app = self.app()
+        async with app.run_test(size=(200, 50)) as pilot:
+            await self.ouvrir(pilot)
+            await pilot.click("#answer")
+            touches = ["h", "w", "e", "a", "A", "t", "f", "z", "r", "o"]
+            await pilot.press(*touches, "plus", "minus", "0", "slash")
+            await pilot.pause()
+            ecran = app.screen
+            self.assertEqual(type(ecran).__name__, "DashboardScreen")
+            self.assertEqual(
+                ecran.query_one("#answer").value, "hweaAtfzro+-0/"
+            )
+            self.assertEqual(ecran.query_one("#tabs").active, "tab_out")
+            self.assertTrue(ecran.follow)
+            self.assertFalse(ecran.has_class("fullscreen"))
+            self.assertEqual(ecran.query_one("#side").outer_size.width, 62)
+            self.assertFalse(auto_ask.read_auto(self.entries[0]["auto_file"]))
+            self.send_line.assert_not_called()
+            await pilot.press("enter")
+            await pilot.pause()
+        self.send_line.assert_called_once_with("mig_alpha", "hweaAtfzro+-0/")
+
+    async def test_o_dit_ou_sera_le_rapport(self):
+        app = self.app()
+        with mock.patch.object(tui.subprocess, "Popen") as ouvre:
+            async with app.run_test(size=(200, 50)) as pilot:
+                await self.ouvrir(pilot)
+                await pilot.press("o")
+                await pilot.pause()
+                ouvre.assert_not_called()
+                chemin = tui.report_path(self.entries[0], self.racine)
+                os.makedirs(os.path.dirname(chemin))
+                open(chemin, "w").close()
+                with mock.patch.object(
+                    tui.shutil, "which", return_value="/bin/xdg-open"
+                ):
+                    await pilot.press("o")
+                    await pilot.pause()
+        self.assertEqual(ouvre.call_args.args[0], ["xdg-open", chemin])
 
 
 if __name__ == "__main__":

@@ -30757,6 +30757,150 @@ TRANSLATIONS = {
         "fr": "laissé tel quel.",
         "en": "left as is.",
     },
+    "Answer with the default": {
+        "fr": "Répondre par défaut",
+        "en": "Answer with the default",
+    },
+    "Auto-answer for every running migration": {
+        "fr": "Auto-réponse pour toutes les migrations en cours",
+        "en": "Auto-answer for every running migration",
+    },
+    "Auto-answer on every row": {
+        "fr": "Auto-réponse sur toutes les lignes",
+        "en": "Auto-answer on every row",
+    },
+    "Auto-answer turned on for": {
+        "fr": "Auto-réponse activée pour",
+        "en": "Auto-answer turned on for",
+    },
+    "Batch": {
+        "fr": "Lot",
+        "en": "Batch",
+    },
+    "Database name, Enter = keep, Escape = clear": {
+        "fr": "Nom de base, Entrée = garder, Échap = effacer",
+        "en": "Database name, Enter = keep, Escape = clear",
+    },
+    "Default answer sent to": {
+        "fr": "Réponse par défaut envoyée à",
+        "en": "Default answer sent to",
+    },
+    "Default width of the side pane": {
+        "fr": "Largeur par défaut du volet latéral",
+        "en": "Default width of the side pane",
+    },
+    "Display": {
+        "fr": "Affichage",
+        "en": "Display",
+    },
+    "Escape, h or q closes this help.": {
+        "fr": "Échap, h ou q ferme cette aide.",
+        "en": "Escape, h or q closes this help.",
+    },
+    "Filter by database": {
+        "fr": "Filtrer par base",
+        "en": "Filter by database",
+    },
+    "Follow the output": {
+        "fr": "Suivre la sortie",
+        "en": "Follow the output",
+    },
+    "Full screen": {
+        "fr": "Plein écran",
+        "en": "Full screen",
+    },
+    "In a text field, letters are typed into it: leave the field (Tab or a click) to use them as shortcuts.": {
+        "fr": "Dans un champ de saisie, les lettres s'y tapent : quitter le champ (Tab ou un clic) pour s'en servir comme raccourcis.",
+        "en": "In a text field, letters are typed into it: leave the field (Tab or a click) to use them as shortcuts.",
+    },
+    "Narrow the side pane": {
+        "fr": "Rétrécir le volet latéral",
+        "en": "Narrow the side pane",
+    },
+    "Next waiting migration": {
+        "fr": "Migration suivante en attente",
+        "en": "Next waiting migration",
+    },
+    "No HTML report yet; it is written to": {
+        "fr": "Pas encore de rapport HTML ; il s'écrit dans",
+        "en": "No HTML report yet; it is written to",
+    },
+    "No log for this migration yet.": {
+        "fr": "Pas encore de journal pour cette migration.",
+        "en": "No log for this migration yet.",
+    },
+    "No migration is waiting for an answer.": {
+        "fr": "Aucune migration n'attend de réponse.",
+        "en": "No migration is waiting for an answer.",
+    },
+    "No pager found (less or more):": {
+        "fr": "Aucun pager trouvé (less ou more) :",
+        "en": "No pager found (less or more):",
+    },
+    "No running migration.": {
+        "fr": "Aucune migration en cours.",
+        "en": "No running migration.",
+    },
+    "No, keep asking": {
+        "fr": "Non, continuer à demander",
+        "en": "No, keep asking",
+    },
+    "Open the HTML report": {
+        "fr": "Ouvrir le rapport HTML",
+        "en": "Open the HTML report",
+    },
+    "Open the full log": {
+        "fr": "Ouvrir le journal complet",
+        "en": "Open the full log",
+    },
+    "Opening the report": {
+        "fr": "Ouverture du rapport",
+        "en": "Opening the report",
+    },
+    "Output / State": {
+        "fr": "Sortie / État",
+        "en": "Output / State",
+    },
+    "Refresh now": {
+        "fr": "Rafraîchir maintenant",
+        "en": "Refresh now",
+    },
+    "Remove the selected row": {
+        "fr": "Retirer la ligne choisie",
+        "en": "Remove the selected row",
+    },
+    "Rows": {
+        "fr": "Lignes",
+        "en": "Rows",
+    },
+    "Selected migration": {
+        "fr": "Migration choisie",
+        "en": "Selected migration",
+    },
+    "This migration is not waiting for an answer.": {
+        "fr": "Cette migration n'attend pas de réponse.",
+        "en": "This migration is not waiting for an answer.",
+    },
+    "Toggle the auto-answer": {
+        "fr": "Basculer l'auto-réponse",
+        "en": "Toggle the auto-answer",
+    },
+    "Turn the auto-answer on for every running migration?": {
+        "fr": "Activer l'auto-réponse pour toutes les migrations en cours ?",
+        "en": "Turn the auto-answer on for every running migration?",
+    },
+    "Widen the side pane": {
+        "fr": "Élargir le volet latéral",
+        "en": "Widen the side pane",
+    },
+    "Yes, answer automatically": {
+        "fr": "Oui, répondre automatiquement",
+        "en": "Yes, answer automatically",
+    },
+    "migrations": {
+        "fr": "migrations",
+        "en": "migrations",
+    },
     "Refresh the files": {
         "fr": "Rafraîchir les fichiers",
         "en": "Refresh the files",

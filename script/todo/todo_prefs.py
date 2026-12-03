@@ -40,6 +40,11 @@ DEFAULTS = {
     # migrer la première base du lot dans ce checkout, les autres dans des
     # checkouts de travail ; False donne un checkout de travail à chacune.
     "migration_batch_first_here": False,
+    # Largeur du volet latéral de chaque écran du lot (+ / - / 0), en
+    # colonnes : {"prepare": <n>, "dashboard": <n>}. Une entrée absente
+    # garde la largeur par défaut de l'écran
+    # (migration_batch_tui.PANE_DEFAULT).
+    "migration_batch_pane_widths": {},
     # Multiplexeur des sessions de migration (script/todo/tmux_session.py) :
     # "byobu" (tmux habillé, F6 détache) ou "tmux". byobu absent → tmux.
     "migration_multiplexer": "byobu",
