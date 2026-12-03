@@ -2233,6 +2233,54 @@ TRANSLATIONS = {
         "fr": "Poser mise quand il est absent, plutôt que de compiler Python.",
         "en": "Install mise when it is absent, rather than compile Python.",
     },
+    "Arch Linux only: comma list among aur, zram, comfort, desktop, mirrors, or none.": {
+        "fr": "Arch Linux seulement : liste séparée par des virgules parmi aur, zram, comfort, desktop, mirrors, ou none.",
+        "en": "Arch Linux only: comma list among aur, zram, comfort, desktop, mirrors, or none.",
+    },
+    "Arch Linux only, with mirrors: the country of the mirrors.": {
+        "fr": "Arch Linux seulement, avec mirrors : le pays des miroirs.",
+        "en": "Arch Linux only, with mirrors: the country of the mirrors.",
+    },
+    "Unknown Arch option:": {
+        "fr": "Option Arch inconnue :",
+        "en": "Unknown Arch option:",
+    },
+    "Invalid mirror country:": {
+        "fr": "Pays de miroirs invalide :",
+        "en": "Invalid mirror country:",
+    },
+    "Arch Linux options, none is installed unless chosen:": {
+        "fr": "Options Arch Linux, aucune n'est posée sans être choisie :",
+        "en": "Arch Linux options, none is installed unless chosen:",
+    },
+    "AUR helper yay (also installs wkhtmltopdf from the AUR)": {
+        "fr": "Assistant AUR yay (pose aussi wkhtmltopdf depuis l'AUR)",
+        "en": "AUR helper yay (also installs wkhtmltopdf from the AUR)",
+    },
+    "zram: compressed swap in memory": {
+        "fr": "zram : swap compressé en mémoire",
+        "en": "zram: compressed swap in memory",
+    },
+    "Comfort: bash completion, pacman-contrib, weekly package cache cleaning": {
+        "fr": "Confort : complétion bash, pacman-contrib, nettoyage hebdomadaire du cache des paquets",
+        "en": "Comfort: bash completion, pacman-contrib, weekly package cache cleaning",
+    },
+    "Desktop: fonts, CUPS printing, GNOME if no desktop is present, language if unset": {
+        "fr": "Bureau : polices, impression CUPS, GNOME si aucun bureau n'est présent, langue si non réglée",
+        "en": "Desktop: fonts, CUPS printing, GNOME if no desktop is present, language if unset",
+    },
+    "Mirrors: fastest mirrors of a country, by reflector": {
+        "fr": "Miroirs : les miroirs les plus rapides d'un pays, par reflector",
+        "en": "Mirrors: fastest mirrors of a country, by reflector",
+    },
+    "Numbers separated by spaces, Enter for none: ": {
+        "fr": "Numéros séparés par des espaces, Entrée pour aucun : ",
+        "en": "Numbers separated by spaces, Enter for none: ",
+    },
+    "Country of the mirrors (e.g. France or FR, Enter: keep the current mirror list): ": {
+        "fr": "Pays des miroirs (ex. France ou FR, Entrée : garder la mirrorlist actuelle) : ",
+        "en": "Country of the mirrors (e.g. France or FR, Enter: keep the current mirror list): ",
+    },
     "Target m chooses an Android device at the keyboard: not available in non-interactive mode.": {
         "fr": "La cible m fait choisir un appareil Android au clavier : indisponible en mode non interactif.",
         "en": "Target m chooses an Android device at the keyboard: not available in non-interactive mode.",

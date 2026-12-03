@@ -158,6 +158,8 @@ make install_non_interactive EL_INSTALL_TARGET=18.0 FREEZE=0 EL_WITH_EXTRA=0 EL_
 | system packages first | `--system yes\|no` | `EL_INSTALL_SYSTEM=0\|1` |
 | install mise rather than compile Python (when mise is absent) | `--mise yes\|no` | `EL_INSTALL_MISE=0\|1` |
 | git identity, optional | `--git-name`, `--git-email` | `EL_GIT_NAME`, `EL_GIT_EMAIL` |
+| Arch Linux options, optional | `--arch-options aur,zram,comfort,desktop,mirrors\|none` | `EL_ARCH_OPTIONS` |
+| mirror country, with `mirrors` only | `--arch-mirror-country` | `EL_ARCH_MIRROR_COUNTRY` |
 
 An option wins over its variable. None of these answers has a default: a
 missing one stops the installation before it starts — before even the tools
@@ -185,6 +187,35 @@ identity is written, mise is installed when absent unless `--mise no` or
 `EL_INSTALL_MISE=0` says otherwise, PyCharm is not offered — and, when the
 system step was chosen, sudo asks for its password at that moment, once,
 while someone is still there.
+
+On Arch Linux, a yes to the system question is followed by **Arch Linux
+options**, nothing checked: Enter installs none, `0` goes back and installs
+nothing. In non-interactive mode they are never required and none is
+installed without `--arch-options`; an unknown value is refused everywhere,
+and the answer is ignored outside Arch. Each option is idempotent and a
+failed one never stops the installation
+(`script/install/lib_arch_options.sh`):
+
+- `aur`: the AUR helper yay, built from `yay-bin` by makepkg as the user,
+  never as root; it then installs `wkhtmltopdf-bin` when wkhtmltopdf is
+  asked. An unreachable AUR skips it
+- `zram`: compressed swap in memory by zram-generator (a quarter of the RAM,
+  32 GiB at most, zstd) and its sysctl settings; an existing zram-generator
+  configuration or an active zram is left alone, a disk swap stays
+- `comfort`: bash-completion, pacman-contrib and `paccache.timer`
+- `desktop`: fonts, CUPS printing, GNOME and gdm only when no desktop is
+  present — no display manager enabled, no `startx` setup (`xorg-xinit`
+  or `~/.xinitrc`), no known desktop or window manager such as i3 or
+  sway — (gdm starts at the next boot), `LANG` only when unset
+  (`EL_ARCH_LOCALE`, `en_US.UTF-8` by default) and `KEYMAP` only when unset
+  and given by `EL_ARCH_KEYMAP`
+- `mirrors`: reflector, before the full system upgrade; with a country,
+  the mirrorlist before reflector is copied once to
+  `mirrorlist.erplibre-avant-reflector`, then generated for that country
+  (x86_64 only); without one, it is kept
+
+Disks, encryption, boot loader, Secure Boot, TPM, kernels and graphics
+drivers are never touched.
 
 
 ### Manually
