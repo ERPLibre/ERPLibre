@@ -122,13 +122,15 @@ class Resolution:
     `lignes` l'explication du rapport, `depots` les entrées de
     `repo_state` visées. Une résolution `permanente` a sa propre entrée
     dans le menu, hors de la section « Résolution » : le menu ne l'y
-    ajoute pas."""
+    ajoute pas. `decrire(dépôt)`, quand il est donné, rend la ligne d'un
+    dépôt dans la liste où on le choisit."""
 
     cle: object
     libelle: str
     lignes: list
     depots: list = field(default_factory=list)
     permanente: bool = False
+    decrire: object = None
 
     @property
     def actionnable(self):
@@ -564,9 +566,13 @@ def _nom_depot(depot):
     return "ERPLibre" if depot == "." else depot
 
 
-def _decompte_depots(ctx):
-    n = len(ctx.depots())
+def _depots(n):
+    """« n dépôt(s) », accordé au nombre."""
     return f"{n} {t('repository') if n == 1 else t('repositories')}"
+
+
+def _decompte_depots(ctx):
+    return _depots(len(ctx.depots()))
 
 
 # ── Code ────────────────────────────────────────────────────────────────
@@ -1298,15 +1304,18 @@ def libelle_terminaux(verification):
     return f"{ICONE_TERMINAUX} {t('Open terminals on')} ({titre(verification)})"
 
 
-def resolution_terminaux(verification, depots, explication):
+def resolution_terminaux(verification, depots, explication, decrire=None):
     """La résolution permanente OUVRIR_TERMINAUX sur `depots`, expliquée
-    par `explication` suivie d'un chemin par ligne."""
+    par `explication` suivie d'une ligne par dépôt : `decrire(dépôt)`, son
+    chemin par défaut. La même ligne le décrit dans la liste du choix."""
+    decrire = decrire or (lambda d: d["path"])
     return Resolution(
         OUVRIR_TERMINAUX,
         libelle_terminaux(verification),
-        [explication] + [f"   {d['path']}" for d in depots],
+        [explication] + [f"   {decrire(d)}" for d in depots],
         depots,
         permanente=True,
+        decrire=decrire,
     )
 
 
@@ -1501,16 +1510,78 @@ def resolutions_gel(ctx, depots, gele):
     return resolutions
 
 
+# Les alignements de « freeze » (repo_state.ecart_gel) dont le commit gelé
+# est résolu dans le clone et son historique lisible : l'écart d'une branche
+# au gel s'y mesure. « introuvable », « indetermine » (clone tronqué) et
+# « erreur » ne donneraient qu'un compte faux.
+GEL_MESURABLE = ("conforme", "en_avance", "en_retard", "decale")
+
+
+def _mesure_head(plus, moins):
+    """« (+plus −moins) », l'écart d'une branche à HEAD, en vert quand la
+    branche porte des commits que HEAD n'a pas."""
+    texte = f"(+{plus} −{moins})"
+    return todo_couleur.vert(texte) if plus else texte
+
+
+def _mesure_gel(plus, moins):
+    """« · gel +plus −moins » en magenta, l'écart au commit gelé d'une
+    pointe qui porte `plus` commits qu'il n'a pas ; "" sans avance."""
+    if not plus:
+        return ""
+    texte = f"{t('freeze')} +{plus} −{moins}"
+    return f" · {todo_couleur.magenta(texte)}"
+
+
+def legende_branches():
+    """La ligne qui dit ce que mesure chaque teinte de « Branches des
+    dépôts » : « (+n −m) » l'écart à HEAD, vert seulement quand la branche
+    porte des commits que HEAD n'a pas, comme `_mesure_head` ; le magenta
+    l'écart au commit gelé de `manifest/`."""
+    vert_si_avance = t(
+        "branch against HEAD, in green when it carries commits HEAD lacks"
+    )
+    return (
+        f"{t('Legend')} : (+n −m) {vert_si_avance} · "
+        f"{todo_couleur.magenta(t('freeze') + ' +n −m')}"
+        f" {t('against the freeze commit of manifest/')}"
+    )
+
+
+def _decrire_en_avance(sur_head, sur_gel):
+    """Le `decrire` du choix des onglets : le chemin du dépôt suivi de ce
+    qu'il porte en avance, chaque sorte dans la teinte de sa mesure."""
+
+    def decrire(depot):
+        marques = []
+        if depot["path"] in sur_head:
+            marques.append(todo_couleur.vert(t("ahead of HEAD")))
+        if depot["path"] in sur_gel:
+            marques.append(todo_couleur.magenta(t("ahead of freeze")))
+        return " · ".join([depot["path"]] + marques)
+
+    return decrire
+
+
 def verifier_branches(ctx):
     """Les branches locales des dépôts d'addons dont la pointe n'est pas
-    HEAD. git-repo laisse HEAD détaché : une branche ouverte par
-    « repo start », ou un travail commité sur une branche puis quitté par
-    une synchronisation, reste en dehors de ce que le checkout exécute.
-    Une branche qui porte des commits absents de HEAD est signalée ; une
-    branche seulement en retard sur HEAD est une information. Chaque ligne
-    nomme la branche extraite, celle à qui l'écart se mesure, et se termine
-    en orange sur le nombre de commits de la branche qu'aucune ref distante
-    connue n'a, quand il y en a."""
+    HEAD, et ce que HEAD ou ces branches portent de plus que le
+    « freeze-revision » de `manifest/`. git-repo laisse HEAD détaché : une
+    branche ouverte par « repo start », ou un travail commité sur une
+    branche puis quitté par une synchronisation, reste en dehors de ce que
+    le checkout exécute.
+
+    Deux mesures, deux teintes. Contre HEAD, en vert : une branche qui
+    porte des commits absents de HEAD est signalée ; une branche seulement
+    en retard sur HEAD est une information. Contre le commit gelé, en
+    magenta : HEAD ou une branche en avance sur lui porte du travail qu'un
+    gel n'a pas encore retenu, une information. Une branche ne reçoit cette
+    mesure que si elle porte des commits que ni HEAD ni le gel n'ont : sans
+    eux, son écart au gel ne répète que l'avance de HEAD, déjà sur sa
+    propre ligne. Une ligne de légende ouvre
+    le détail quand la seconde mesure y paraît. Chaque ligne nomme la
+    branche extraite et se termine en orange sur le nombre de commits de la
+    branche qu'aucune ref distante connue n'a, quand il y en a."""
     nom = titre(verifier_branches)
     donnees, erreur = ctx.snapshot()
     if donnees is None:
@@ -1524,6 +1595,55 @@ def verifier_branches(ctx):
     if not depots:
         return Resultat(nom, SAUTE, t("no local manifest"))
 
+    def compter(depot, gauche, droite, forme):
+        """(commits de `gauche` seuls, de `droite` seuls), ou (None, None)
+        quand git ne répond pas."""
+        compte = ctx.lancer(
+            [
+                "git",
+                "-C",
+                depot["path"],
+                "rev-list",
+                "--left-right",
+                "--count",
+                f"{gauche}...{droite}",
+            ],
+            forme=f"git -C <dépôt> rev-list --left-right --count {forme}",
+        )
+        try:
+            seul_gauche, seul_droite = map(int, compte.stdout.split())
+        except ValueError:
+            return None, None
+        return seul_gauche, seul_droite
+
+    def avance_propre(depot, sha, gel):
+        """Le nombre de commits de `sha` que n'ont ni HEAD ni `gel`, 0
+        quand git ne répond pas."""
+        compte = ctx.lancer(
+            [
+                "git",
+                "-C",
+                depot["path"],
+                "rev-list",
+                "--count",
+                sha,
+                "--not",
+                "HEAD",
+                gel,
+            ],
+            forme="git -C <dépôt> rev-list --count <branche> --not HEAD <gel>",
+        )
+        try:
+            return int(compte.stdout.strip())
+        except ValueError:
+            return 0
+
+    def gel_mesurable(depot):
+        gel = depot.get("freeze") or {}
+        if gel.get("alignment") in GEL_MESURABLE:
+            return depot.get("freeze_revision")
+        return None
+
     def examiner(depot):
         refs = ctx.lancer(
             [
@@ -1536,50 +1656,61 @@ def verifier_branches(ctx):
             ],
             forme="git -C <dépôt> for-each-ref refs/heads",
         )
+        gel = gel_mesurable(depot)
         ecarts = []
         for ligne in refs.stdout.splitlines():
             branche, _, sha = ligne.rpartition(" ")
             if not sha or sha == depot["head"]:
                 continue
-            compte = ctx.lancer(
-                [
-                    "git",
-                    "-C",
-                    depot["path"],
-                    "rev-list",
-                    "--left-right",
-                    "--count",
-                    f"HEAD...{sha}",
-                ],
-                forme=("git -C <dépôt> rev-list --left-right --count HEAD...<branche>"),
-            )
-            try:
-                seul_head, seul_branche = map(int, compte.stdout.split())
-            except ValueError:
-                seul_head = seul_branche = None
+            seul_head, seul_branche = compter(depot, "HEAD", sha, "HEAD...<branche>")
+            hors_gel = (None, None)
+            if gel and seul_branche and avance_propre(depot, sha, gel):
+                retard_gel, avance_gel = compter(depot, gel, sha, "<gel>...<branche>")
+                hors_gel = (avance_gel, retard_gel)
             non_pousses = _compter_non_pousses(ctx, depot, sha)
-            ecarts.append((branche, seul_branche, seul_head, non_pousses))
+            ecarts.append((branche, seul_branche, seul_head, hors_gel, non_pousses))
         return ecarts
 
     rendus = ctx.en_parallele(examiner, depots)
-    avec_travail, en_retard = [], []
+    avec_travail, head_hors_gel, en_retard = [], [], []
+    sur_head, sur_gel = set(), set()
     a_ouvrir = []
     for depot, ecarts in zip(depots, rendus):
         extraite = _branche_extraite(depot)
-        for branche, plus, moins, non_pousses in ecarts:
-            fin = extraite + _marque_non_pousses(non_pousses)
+        gel = depot.get("freeze") or {}
+        if gel_mesurable(depot) and gel.get("ahead"):
+            sur_gel.add(depot["path"])
+            head_hors_gel.append(
+                f"{depot['path']} : HEAD"
+                f"{_mesure_gel(gel['ahead'], gel.get('behind') or 0)}"
+                f"{extraite}"
+            )
+        for branche, plus, moins, (
+            avance_gel,
+            retard_gel,
+        ), non_pousses in ecarts:
+            fin = (
+                _mesure_gel(avance_gel, retard_gel)
+                + extraite
+                + _marque_non_pousses(non_pousses)
+            )
+            if avance_gel:
+                sur_gel.add(depot["path"])
             if plus is None or plus:
-                if depot not in a_ouvrir:
-                    a_ouvrir.append(depot)
+                sur_head.add(depot["path"])
             if plus is None:
                 avec_travail.append(f"{depot['path']} : {branche}{fin}")
             elif plus:
                 avec_travail.append(
-                    f"{depot['path']} : {branche} (+{plus} −{moins}){fin}"
+                    f"{depot['path']} : {branche} {_mesure_head(plus, moins)}{fin}"
                 )
             else:
-                en_retard.append(f"{depot['path']} : {branche} (+0 −{moins}){fin}")
-    if not avec_travail and not en_retard:
+                en_retard.append(
+                    f"{depot['path']} : {branche} {_mesure_head(0, moins)}{fin}"
+                )
+        if depot["path"] in sur_head | sur_gel:
+            a_ouvrir.append(depot)
+    if not avec_travail and not en_retard and not head_hors_gel:
         return Resultat(
             nom,
             OK,
@@ -1590,6 +1721,8 @@ def verifier_branches(ctx):
         morceaux.append(f"{len(avec_travail)} {t('with commits HEAD lacks')}")
     if en_retard:
         morceaux.append(f"{len(en_retard)} {t('behind HEAD')}")
+    if sur_gel:
+        morceaux.append(f"{_depots(len(sur_gel))} {t('ahead of freeze')}")
     resolutions = []
     if a_ouvrir:
         resolutions.append(
@@ -1597,15 +1730,19 @@ def verifier_branches(ctx):
                 verifier_branches,
                 a_ouvrir,
                 t(
-                    "A local branch carries commits HEAD lacks: a terminal tab opens on each of these repositories."
+                    "A local branch carries commits HEAD lacks, or HEAD or a branch carries commits the freeze lacks: a terminal tab opens on each of these repositories."
                 ),
+                decrire=_decrire_en_avance(sur_head, sur_gel),
             )
         )
+    details = _limiter(avec_travail + head_hors_gel + en_retard)
+    if sur_gel:
+        details.insert(0, legende_branches())
     return Resultat(
         nom,
         ALERTE if avec_travail else INFO,
         " · ".join(morceaux),
-        _limiter(avec_travail + en_retard),
+        details,
         resolutions=resolutions,
     )
 
@@ -2533,7 +2670,13 @@ def executer_resolution(
     questions et sa confirmation."""
     demander = demander or input
     if resolution.cle == OUVRIR_TERMINAUX:
-        return _ouvrir_terminaux(ctx, resolution.depots, demander, sortie)
+        return _ouvrir_terminaux(
+            ctx,
+            resolution.depots,
+            demander,
+            sortie,
+            decrire=resolution.decrire,
+        )
     if resolution.cle == CACHE_QEMU:
         return _rebatir_cache_qemu(sortie, rebatir_cache_qemu)
     if resolution.cle == HOOKS_GIT:
@@ -2565,15 +2708,18 @@ def executer_resolution(
     return False
 
 
-def _ouvrir_terminaux(ctx, depots, demander, sortie, ouvrir=None):
+def _ouvrir_terminaux(ctx, depots, demander, sortie, ouvrir=None, decrire=None):
     """Ouvre un onglet du terminal courant sur chacun des dépôts choisis
     parmi `depots`, son dossier pour dossier courant. Sans terminal qui
     sache ouvrir d'onglet ici, ou pour un onglet qui n'a pas démarré,
     affiche le `cd` à taper. `ouvrir(chemins, noter=…)` est
-    `onglets_terminal.ouvrir_onglets` par défaut. Rend toujours False :
+    `onglets_terminal.ouvrir_onglets` par défaut ; `decrire(dépôt)` rend
+    sa ligne dans la liste, son chemin par défaut. Rend toujours False :
     rien ne change dans les dépôts."""
     sortie(t("Repositories to open in a terminal tab:"))
-    choisis = choisir_depots(depots, demander, sortie, decrire=lambda d: d["path"])
+    choisis = choisir_depots(
+        depots, demander, sortie, decrire=decrire or (lambda d: d["path"])
+    )
     if not choisis:
         sortie(t("Nothing changed."))
         return False

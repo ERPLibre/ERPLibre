@@ -4327,9 +4327,29 @@ TRANSLATIONS = {
         "fr": "HEAD porte des commits que son gel ou sa cible du manifeste n'a pas : un onglet du terminal s'ouvre sur chacun de ces dépôts.",
         "en": "HEAD carries commits its freeze or its manifest target lacks: a terminal tab opens on each of these repositories.",
     },
-    "A local branch carries commits HEAD lacks: a terminal tab opens on each of these repositories.": {
-        "fr": "Une branche locale porte des commits que HEAD n'a pas : un onglet du terminal s'ouvre sur chacun de ces dépôts.",
-        "en": "A local branch carries commits HEAD lacks: a terminal tab opens on each of these repositories.",
+    "A local branch carries commits HEAD lacks, or HEAD or a branch carries commits the freeze lacks: a terminal tab opens on each of these repositories.": {
+        "fr": "Une branche locale porte des commits que HEAD n'a pas, ou HEAD ou une branche porte des commits que le gel n'a pas : un onglet du terminal s'ouvre sur chacun de ces dépôts.",
+        "en": "A local branch carries commits HEAD lacks, or HEAD or a branch carries commits the freeze lacks: a terminal tab opens on each of these repositories.",
+    },
+    "Legend": {
+        "fr": "Légende",
+        "en": "Legend",
+    },
+    "branch against HEAD, in green when it carries commits HEAD lacks": {
+        "fr": "branche face à HEAD, en vert quand elle porte des commits que HEAD n'a pas",
+        "en": "branch against HEAD, in green when it carries commits HEAD lacks",
+    },
+    "against the freeze commit of manifest/": {
+        "fr": "face au commit gelé de manifest/",
+        "en": "against the freeze commit of manifest/",
+    },
+    "ahead of HEAD": {
+        "fr": "en avance sur HEAD",
+        "en": "ahead of HEAD",
+    },
+    "ahead of freeze": {
+        "fr": "en avance sur le gel",
+        "en": "ahead of freeze",
     },
     "Show the modified files:": {
         "fr": "Voir les fichiers modifiés :",

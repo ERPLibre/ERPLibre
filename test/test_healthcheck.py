@@ -1252,9 +1252,23 @@ class TestBranches(unittest.TestCase):
         # comptent comme poussés, sans réseau ni dépôt distant.
         g("update-ref", "refs/remotes/origin/18.0", "HEAD")
 
-    def verifier(self, branche=None):
+    def verifier(self, branche=None, gel=None, alignement=None):
+        """La vérification sur le dépôt ; `gel`, un commit, en fait le
+        « freeze-revision », et son écart à HEAD se compte comme
+        `repo_state` le ferait, sauf `alignement` imposé."""
         ctx = h.Contexte(self.racine)
         depot = {"path": self.chemin, "head": self.head, "branch": branche}
+        if gel:
+            seul_gel, seul_head = map(
+                int,
+                self.g("rev-list", "--left-right", "--count", f"{gel}...HEAD").split(),
+            )
+            depot["freeze_revision"] = gel
+            depot["freeze"] = {
+                "ahead": seul_head,
+                "behind": seul_gel,
+                "alignment": alignement or ("en_avance" if seul_head else "conforme"),
+            }
         ctx.snapshot = lambda: ({"repos": [depot]}, "")
         return h.verifier_branches(ctx)
 
@@ -1360,7 +1374,130 @@ class TestBranches(unittest.TestCase):
             resolution.libelle,
             f"💻 {t('Open terminals on')} ({h.titre(h.verifier_branches)})",
         )
-        self.assertIn(f"   {self.chemin}", resolution.lignes)
+        self.assertIn(f"   {self.chemin} · {t('ahead of HEAD')}", resolution.lignes)
+
+    def test_head_ahead_of_the_freeze_is_information_with_a_legend(self):
+        gel = self.g("rev-parse", "HEAD~1")
+        resultat = self.verifier(branche="18.0", gel=gel)
+        self.assertEqual(resultat.statut, h.INFO)
+        self.assertEqual(
+            resultat.details,
+            [
+                h.legende_branches(),
+                f"{self.chemin} : HEAD · {t('freeze')} +1 −0 · HEAD 18.0",
+            ],
+        )
+        self.assertIn(f"1 {t('repository')} {t('ahead of freeze')}", resultat.resume)
+        (resolution,) = resultat.resolutions
+        self.assertEqual(
+            resolution.decrire(resolution.depots[0]),
+            f"{self.chemin} · {t('ahead of freeze')}",
+        )
+
+    def test_a_branch_shows_both_measures(self):
+        gel = self.g("rev-parse", "HEAD~1")
+        self.branche_en_avance()
+        self.g("update-ref", "refs/remotes/origin/travail", "travail")
+        resultat = self.verifier(gel=gel)
+        self.assertEqual(resultat.statut, h.ALERTE)
+        self.assertEqual(
+            resultat.details,
+            [
+                h.legende_branches(),
+                f"{self.chemin} : travail (+1 −0) · {t('freeze')} +2 −0",
+                f"{self.chemin} : HEAD · {t('freeze')} +1 −0",
+            ],
+        )
+        (resolution,) = resultat.resolutions
+        self.assertEqual(
+            resolution.decrire(resolution.depots[0]),
+            f"{self.chemin} · {t('ahead of HEAD')} · {t('ahead of freeze')}",
+        )
+
+    def test_a_branch_on_the_freeze_carries_no_freeze_marker(self):
+        self.g("branch", "vieille", "HEAD~1")
+        resultat = self.verifier(gel=self.head)
+        self.assertEqual(resultat.details, [f"{self.chemin} : vieille (+0 −1)"])
+        self.assertEqual(resultat.resolutions, [])
+
+    def test_a_branch_behind_head_does_not_repeat_the_head_freeze_gap(self):
+        # 18.0, en retard d'un commit sur HEAD, porte un commit que le gel
+        # n'a pas mais que HEAD a : seule la ligne de HEAD le compte.
+        gel = self.g("rev-parse", "HEAD~1")
+        self.g("checkout", "-q", "--detach")
+        ecrire(os.path.join(self.racine, self.chemin), "trois.txt", "trois")
+        self.g("add", ".")
+        self.g("commit", "-q", "-m", "trois")
+        self.head = self.g("rev-parse", "HEAD")
+        self.g("update-ref", "refs/remotes/origin/18.0", "HEAD")
+        resultat = self.verifier(gel=gel)
+        self.assertEqual(resultat.statut, h.INFO)
+        self.assertEqual(
+            resultat.details,
+            [
+                h.legende_branches(),
+                f"{self.chemin} : HEAD · {t('freeze')} +2 −0",
+                f"{self.chemin} : 18.0 (+0 −1)",
+            ],
+        )
+
+    def test_an_unmeasurable_freeze_is_not_measured(self):
+        self.branche_en_avance()
+        self.g("update-ref", "refs/remotes/origin/travail", "travail")
+        resultat = self.verifier(
+            gel=self.g("rev-parse", "HEAD~1"), alignement="indetermine"
+        )
+        self.assertEqual(resultat.details, [f"{self.chemin} : travail (+1 −0)"])
+
+    def test_head_is_green_and_the_freeze_magenta_on_a_terminal(self):
+        from script.todo import todo_couleur
+
+        gel = self.g("rev-parse", "HEAD~1")
+        self.branche_en_avance()
+        self.g("update-ref", "refs/remotes/origin/travail", "travail")
+        with (
+            mock.patch.object(todo_couleur, "couleurs_actives", return_value=True),
+            mock.patch.dict(os.environ, {"COLORTERM": "truecolor"}),
+        ):
+            resultat = self.verifier(gel=gel)
+            decrite = resultat.resolutions[0].decrire(resultat.resolutions[0].depots[0])
+        vert, magenta, fin = (
+            todo_couleur.VERT_VRAI,
+            todo_couleur.MAGENTA_VRAI,
+            todo_couleur.FIN,
+        )
+        legende, branche, head = resultat.details
+        self.assertNotIn(vert, legende)
+        self.assertIn(
+            t("branch against HEAD, in green when it carries commits HEAD lacks"),
+            legende,
+        )
+        self.assertIn(f"{magenta}{t('freeze')} +n −m{fin}", legende)
+        self.assertEqual(
+            branche,
+            f"{self.chemin} : travail {vert}(+1 −0){fin}"
+            f" · {magenta}{t('freeze')} +2 −0{fin}",
+        )
+        self.assertEqual(
+            head, f"{self.chemin} : HEAD · {magenta}{t('freeze')} +1 −0{fin}"
+        )
+        self.assertEqual(
+            decrite,
+            f"{self.chemin} · {vert}{t('ahead of HEAD')}{fin}"
+            f" · {magenta}{t('ahead of freeze')}{fin}",
+        )
+
+    def test_the_choice_list_marks_each_repository(self):
+        gel = self.g("rev-parse", "HEAD~1")
+        resultat = self.verifier(gel=gel)
+        lignes = []
+        h.executer_resolution(
+            h.Contexte(self.racine),
+            resultat.resolutions[0],
+            demander=lambda _q: "0",
+            sortie=lignes.append,
+        )
+        self.assertIn(f"   [1] {self.chemin} · {t('ahead of freeze')}", lignes)
 
 
 class TestOuvrirTerminaux(unittest.TestCase):
