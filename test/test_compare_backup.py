@@ -372,21 +372,35 @@ class TestCompareDatabaseApplication(unittest.TestCase):
                 self.assertIn("required", erreur)
                 self.assertEqual(sortie, "")
 
-    @unittest.expectedFailure
     def test_une_cle_absente_de_l_entete_est_refusee(self):
-        """DÉFAUT : une --compare_key absente de l'en-tête des deux CSV
-        donne None pour chaque ligne ; les deux fichiers se résument alors
-        à {None} et le rapport annonce « 1 same », 0 différence, comme si
-        les fichiers étaient identiques. Une faute de frappe dans la clé
-        passe pour un résultat."""
+        """Une --compare_key absente de l'en-tête donnerait None pour chaque
+        ligne : les deux fichiers se résumeraient à {None} et passeraient
+        pour identiques. main() refuse la clé, nomme le fichier fautif et
+        sort avec le code 1 sans rien comparer, que la clé manque aux deux
+        fichiers ou à un seul."""
         csv_1 = self._csv("a.csv", [{"name": "mod_a", "state": "installed"}])
         csv_2 = self._csv("b.csv", [{"name": "mod_b", "state": "installed"}])
-        sortie, _erreur, code = _lancer(
-            compare_database_application,
-            ["--csv_1", csv_1, "--csv_2", csv_2, "--compare_key", "nom"],
+        csv_3 = self._csv(
+            "c.csv", [{"nom": "mod_c", "state": "installed"}], ("nom", "state")
         )
-        self.assertNotIn("{None}", sortie)
-        self.assertNotIn(code, (None, 0))
+        for argv, fautif in (
+            (
+                ["--csv_1", csv_1, "--csv_2", csv_2, "--compare_key", "nom"],
+                csv_1,
+            ),
+            (
+                ["--csv_1", csv_3, "--csv_2", csv_2, "--compare_key", "nom"],
+                csv_2,
+            ),
+        ):
+            with self.subTest(argv=argv):
+                sortie, erreur, code = _lancer(
+                    compare_database_application, argv
+                )
+                self.assertEqual(code, 1)
+                self.assertEqual(sortie, "")
+                self.assertIn("Key nom not in the header of", erreur)
+                self.assertIn(fautif, erreur)
 
 
 class TestGetModuleListFromDatabase(unittest.TestCase):
@@ -449,17 +463,17 @@ class TestGetModuleListFromDatabase(unittest.TestCase):
         self.assertIn("--database", erreur)
         self.assertEqual(faux.appels, [])
 
-    @unittest.expectedFailure
-    def test_un_shell_odoo_en_echec_rend_un_code_non_nul(self):
-        """DÉFAUT : le statut du shell Odoo est ignoré. Une base absente ou
-        un shell qui échoue donne une sortie vide et un code 0, que
-        l'appelant (git_repo_update_group.py) ne distingue pas d'une base
-        sans module : il enchaîne avec une liste de modules vide."""
+    def test_un_shell_odoo_en_echec_rend_son_code(self):
+        """Une base absente ou un shell qui échoue n'imprime aucun module :
+        seul le statut la distingue d'une base sans module. main() le rend
+        comme code de sortie et nomme la base sur stderr."""
         faux = _FauxExecute(statut=1, sortie=["FATAL: database missing"])
-        _sortie, _erreur, code = self._lancer(
+        sortie, erreur, code = self._lancer(
             faux, ["--database", "demo_absente"]
         )
-        self.assertNotIn(code, (None, 0))
+        self.assertEqual(code, 1)
+        self.assertEqual(sortie, "")
+        self.assertIn("demo_absente", erreur)
 
 
 class TestGetRepoFromModuleMain(unittest.TestCase):
@@ -528,18 +542,16 @@ class TestGetRepoFromModuleMain(unittest.TestCase):
             ],
         )
 
-    @unittest.expectedFailure
     def test_sans_module_argparse_refuse_la_commande(self):
-        """DÉFAUT : --module n'est pas obligatoire, mais main() appelle
-        config.module.split(";") sans le vérifier. Sans --module, le script
-        meurt sur un AttributeError (None n'a pas de split) au lieu d'un
-        message d'usage d'argparse."""
+        """--module est obligatoire : sans lui, argparse refuse la commande
+        avec son message d'usage et le code 2, avant toute exécution."""
         faux = _FauxExecute()
         try:
             _sortie, erreur, code = self._lancer(faux, [])
         except AttributeError:
             self.fail("AttributeError au lieu d'un refus d'argparse")
         self.assertEqual(code, 2)
+        self.assertIn("--module", erreur)
         self.assertEqual(faux.appels, [])
 
 

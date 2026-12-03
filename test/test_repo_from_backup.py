@@ -134,6 +134,42 @@ class TestUpdateGroupDepuisSauvegarde(unittest.TestCase):
         self.assertEqual(kwargs["whitelist"], ["odoo18.0/addons/OCA_web"])
 
 
+class TestUpdateGroupDepuisBase(unittest.TestCase):
+    """--database : la liste des modules vient du shell Odoo. Une base
+    absente le fait sortir en erreur, sa sortie est alors le message
+    d'erreur, et rien ne doit être généré sur cette liste fausse."""
+
+    def test_une_base_absente_arrete_la_generation(self):
+        execution = mock.Mock()
+        execution.exec_command_live.return_value = (
+            1,
+            ['psycopg2.OperationalError: database "demo_absente"'],
+        )
+        outil_git = mock.Mock()
+        with (
+            mock.patch.object(
+                git_repo_update_group.execute,
+                "Execute",
+                return_value=execution,
+            ),
+            mock.patch.object(
+                git_repo_update_group, "GitTool", return_value=outil_git
+            ),
+            mock.patch.object(
+                sys,
+                "argv",
+                ["git_repo_update_group.py", "--database", "demo_absente"],
+            ),
+            mock.patch("sys.stderr", new_callable=io.StringIO) as erreur,
+            self.assertRaises(SystemExit) as sortie,
+        ):
+            git_repo_update_group.main()
+        self.assertEqual(sortie.exception.code, 1)
+        self.assertEqual(execution.exec_command_live.call_count, 1)
+        outil_git.generate_generate_config.assert_not_called()
+        self.assertIn("demo_absente", erreur.getvalue())
+
+
 class TestGetRepoFromBackup(unittest.TestCase):
     def setUp(self):
         self.dossier = tempfile.mkdtemp()

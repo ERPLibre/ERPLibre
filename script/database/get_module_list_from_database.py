@@ -60,6 +60,15 @@ def main():
                 print(line.strip())
             if line.strip() == "Installed modules:":
                 has_find = True
+        # A missing database or a failing Odoo shell prints no module: only
+        # the exit status tells it apart from a database without modules.
+        if status:
+            print(
+                f"Odoo shell failed on database {config.database},"
+                f" exit {status}",
+                file=sys.stderr,
+            )
+            sys.exit(status)
 
 
 if __name__ == "__main__":

@@ -34,7 +34,9 @@ def get_config():
         epilog="""\
 """,
     )
-    parser.add_argument("--module", help="Module list separate by ;")
+    parser.add_argument(
+        "--module", required=True, help="Module list separate by ;"
+    )
     parser.add_argument("--debug", action="store_true")
     args = parser.parse_args()
 

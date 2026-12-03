@@ -642,26 +642,29 @@ class DetruireLesBases(unittest.TestCase):
         self.assertEqual("Database NOT deleted :\n", erreur)
         self.assertEqual("", sortie)
 
-    @unittest.expectedFailure
     def test_une_liste_en_echec_ne_detruit_rien(self):
-        """DÉFAUT : main ignore le code de retour de « odoo_bin.sh db
-        list ». Quand la liste échoue, chaque ligne du message d'erreur
-        devient un nom de base passé à « db drop », et la sortie annonce
-        « Database deleted » pour elles. Une liste qu'on n'a pas obtenue
-        devrait arrêter la destruction avec un code non nul."""
-        code, drops, sortie, _ = self.lancer(
+        """Une liste qu'on n'a pas obtenue arrête la destruction avec son
+        code : les lignes du message d'erreur ne deviennent pas des noms de
+        base passés à « db drop », et la cause part sur stderr."""
+        code, drops, sortie, erreur = self.lancer(
             [], "Error: could not connect to server", code_liste=1
         )
         self.assertEqual([], drops)
-        self.assertNotEqual(0, code)
+        self.assertEqual(1, code)
+        self.assertEqual("", sortie)
+        self.assertIn("could not connect", erreur)
 
-    @unittest.expectedFailure
     def test_une_liste_vide_ne_detruit_rien(self):
-        """DÉFAUT : une liste vide se découpe en [""] ; sans filtre, main
-        lance « ./odoo_bin.sh db drop » avec un nom vide et annonce une
-        base détruite sans nom. Aucune base ne devrait être visée."""
-        _, drops, _, _ = self.lancer([], "")
+        """Une liste vide ne vise aucune base : main ne lance pas
+        « ./odoo_bin.sh db drop » avec un nom vide."""
+        code, drops, sortie, erreur = self.lancer([], "")
+        self.assertEqual(0, code)
         self.assertEqual([], drops)
+        self.assertEqual("", sortie + erreur)
+
+    def test_les_lignes_blanches_ne_sont_pas_des_bases(self):
+        _, drops, _, _ = self.lancer([], "\ndemo_a\n  \ndemo_b\n")
+        self.assertEqual(["demo_a", "demo_b"], self.detruites(drops))
 
 
 # ---------------------------------------------------- process_backup_file
@@ -737,6 +740,19 @@ class ReecrireLaSauvegarde(AvecDossier):
         self.assertIn(source, erreur.getvalue())
         self.assertFalse(os.path.exists(sortie))
 
+    def test_une_sortie_impossible_a_ecrire_se_nomme(self):
+        """Un dossier de sortie absent : l'erreur nomme la SORTIE, et non la
+        source, qui existe."""
+        source = self.zip_source([(zipfile.ZipInfo("dump.sql"), "a\n")])
+        sortie = os.path.join(self.tmp, "absent", "sortie.zip")
+        erreur = io.StringIO()
+        with contextlib.redirect_stderr(erreur):
+            with self.assertRaises(SystemExit) as sortie_code:
+                pbf.process_zip(source, sortie, "demo_cle", "dump.sql")
+        self.assertEqual(1, sortie_code.exception.code)
+        self.assertIn(sortie, erreur.getvalue())
+        self.assertNotIn("source introuvable", erreur.getvalue())
+
     def test_un_fichier_vise_non_utf8_sort_en_1(self):
         source = self.zip_source(
             [(zipfile.ZipInfo("dump.sql"), b"caf\xe9 demo\n")]
@@ -754,13 +770,11 @@ class ReecrireLaSauvegarde(AvecDossier):
         self.assertIn("dump.sql", erreur.getvalue())
         self.assertIn("UTF-8", erreur.getvalue())
 
-    @unittest.expectedFailure
     def test_une_reecriture_interrompue_ne_laisse_pas_de_sortie(self):
-        """DÉFAUT : la sortie est ouverte en écriture avant la lecture du
-        fichier visé ; quand celui-ci n'est pas en UTF-8, sys.exit(1) part
-        de l'intérieur du « with » et laisse sur disque un zip valide d'où
-        manque le dump.sql — les entrées qui le précèdent y sont. Une
-        sauvegarde tronquée qui s'ouvre sans erreur se prend pour bonne."""
+        """Le fichier visé se décode avant que la sortie soit ouverte :
+        quand il n'est pas en UTF-8, aucun zip n'est écrit. Un zip valide
+        d'où manquerait le dump.sql, avec les entrées qui le précèdent, se
+        prendrait pour une sauvegarde bonne."""
         source = self.zip_source(
             [
                 (zipfile.ZipInfo("manifest.json"), "{}"),
@@ -796,29 +810,36 @@ class LigneDeCommandeSauvegarde(AvecDossier):
             self.assertEqual(b"a\n", archive.read("dump.sql"))
             self.assertEqual(b"c demo_cle\n", archive.read("autre.sql"))
 
-    @unittest.expectedFailure
-    def test_un_mot_manquant_est_une_erreur_d_usage(self):
-        """DÉFAUT : --word_to_delete n'est pas obligatoire. Sans lui, la
-        réécriture lève TypeError (« 'in <string>' requires string ») au
-        premier fichier visé, après avoir ouvert la sortie, au lieu de
-        l'erreur d'usage d'argparse (SystemExit 2)."""
+    def test_un_argument_manquant_est_une_erreur_d_usage(self):
+        """--path_backup_zip, --path_output_zip et --word_to_delete sont
+        obligatoires : sans l'un d'eux, argparse sort en 2 avant toute
+        lecture ou écriture, au lieu d'un TypeError levé en pleine
+        réécriture."""
         source = os.path.join(self.tmp, "demo_source.zip")
         with zipfile.ZipFile(source, "w") as archive:
             archive.writestr("dump.sql", "a\n")
-        argv = [
-            "process_backup_file.py",
-            "--path_backup_zip",
-            source,
-            "--path_output_zip",
-            os.path.join(self.tmp, "sortie.zip"),
-        ]
-        with (
-            mock.patch.object(sys, "argv", argv),
-            contextlib.redirect_stderr(io.StringIO()),
-        ):
-            with self.assertRaises(SystemExit) as sortie_code:
-                pbf.main()
-        self.assertEqual(2, sortie_code.exception.code)
+        sortie = os.path.join(self.tmp, "sortie.zip")
+        complet = {
+            "--path_backup_zip": source,
+            "--path_output_zip": sortie,
+            "--word_to_delete": "demo_cle",
+        }
+        for manquant in complet:
+            with self.subTest(manquant=manquant):
+                argv = ["process_backup_file.py"]
+                for option, valeur in complet.items():
+                    if option != manquant:
+                        argv += [option, valeur]
+                erreur = io.StringIO()
+                with (
+                    mock.patch.object(sys, "argv", argv),
+                    contextlib.redirect_stderr(erreur),
+                ):
+                    with self.assertRaises(SystemExit) as sortie_code:
+                        pbf.main()
+                self.assertEqual(2, sortie_code.exception.code)
+                self.assertIn(manquant, erreur.getvalue())
+                self.assertFalse(os.path.exists(sortie))
 
 
 if __name__ == "__main__":

@@ -729,15 +729,13 @@ class TestMain(_Dossier):
         self.assertEqual(config.database, "demo_cible")
         self.assertEqual(arg_base, ARG_BASE)
 
-    @unittest.expectedFailure
     def test_une_version_terminee_par_un_saut_de_ligne_donne_la_meme_image(
         self,
     ):
-        """DÉFAUT : « main » lit « .odoo-version » par « readline » sans
-        retirer le saut de ligne. Un fichier qui se termine par « \\n » —
-        ce qu'écrit un éditeur — donne l'image « odoo18.0\\n_base », qu'aucune
-        archive ne porte. « lire_version » d'odoo_db_legacy, lui, fait
-        « strip »."""
+        """« main » retire le saut de ligne de « .odoo-version ». Un fichier
+        qui se termine par « \\n » — ce qu'écrit un éditeur — donnerait sinon
+        l'image « odoo18.0\\n_base », qu'aucune archive ne porte.
+        « lire_version » d'odoo_db_legacy fait le même « strip »."""
         self.ecrire(".odoo-version", "18.0\n")
         self.lancer("-d", "demo_cible")
         self.assertEqual(self.config_passee().image, "odoo18.0_base")
@@ -798,18 +796,26 @@ class TestMain(_Dossier):
         self.assertIn("No master password needed", journal.output[0])
         self.cible.assert_called_once()
 
-    @unittest.expectedFailure
     def test_une_configuration_sans_admin_passwd_n_arrete_pas_main(self):
-        """DÉFAUT : « main » lit « admin_passwd » par
-        « ConfigParser.get » sans valeur de repli. Une configuration qui ne
-        porte pas cette option — Odoo prend alors « admin » — fait lever
-        « NoOptionError » avant toute restauration, là où
-        « pg_connexion.options » traite l'absence comme une valeur vide."""
+        """Une configuration qui ne porte pas « admin_passwd » — Odoo prend
+        alors « admin » — ne demande pas de mot de passe maître et ne lève
+        pas « NoOptionError » avant la restauration. « pg_connexion.options »
+        traite de même l'absence comme une valeur vide."""
         self.configurer("[options]\ndb_host = demo.invalid\n")
         try:
             self.lancer("-d", "demo_cible")
         except configparser.Error as erreur:
             self.fail(f"main lève {type(erreur).__name__}")
+        self.demande.assert_not_called()
+        self.cible.assert_called_once()
+
+    def test_une_configuration_sans_section_options_n_arrete_pas_main(self):
+        self.configurer("[autre]\ndemo = 1\n")
+        try:
+            self.lancer("-d", "demo_cible")
+        except configparser.Error as erreur:
+            self.fail(f"main lève {type(erreur).__name__}")
+        self.demande.assert_not_called()
         self.cible.assert_called_once()
 
     def test_clean_cache_seul_vide_les_caches_sans_cible(self):

@@ -399,14 +399,9 @@ class TestFabricationImage(_DansUnDepot):
         self.assertIn("disabled", journal.output[0])
         self.assertEqual([], self.commandes)
 
-    @unittest.expectedFailure
-    def test_une_etape_en_echec_detruit_quand_meme_la_base_temporaire(self):
-        """Défaut : run_cmd sort par sys.exit au premier échec, avant
-        l'étape de nettoyage. Sans --keep_database, la base temporaire
-        temp_img_create_<image>_<hex> reste sur le serveur à chaque échec
-        d'installation, et chaque relance en crée une nouvelle sous un
-        autre suffixe."""
-        t = self.temp("odoo18.0_base")
+    def _echouer_a_l_installation(self, t):
+        """run_cmd sort en 2 sur l'installation des modules de `t`, comme
+        le vrai run_cmd sur une commande en échec."""
         installer = f"./script/addons/install_addons.sh {t} mod_a,mod_b"
 
         def echouer(cmd, quiet=False, sys_exit=True):
@@ -416,9 +411,37 @@ class TestFabricationImage(_DansUnDepot):
             return 0
 
         I.run_cmd.side_effect = echouer
+
+    def test_une_etape_en_echec_detruit_quand_meme_la_base_temporaire(self):
+        """Sans --keep_database, une étape en échec détruit quand même la
+        base temporaire temp_img_create_<image>_<hex> : chaque relance en
+        crée une nouvelle sous un autre suffixe, qui sinon s'accumulerait
+        sur le serveur. Le code de sortie reste celui de l'étape en échec,
+        et le drop ne sort pas de lui-même s'il échoue à son tour."""
+        t = self.temp("odoo18.0_base")
+        self._echouer_a_l_installation(t)
         code, _ = self.lancer("--image", "odoo18.0_base")
         self.assertEqual(2, code)
-        self.assertIn(f"./odoo_bin.sh db drop {t}", self.cmds())
+        self.assertEqual(
+            (f"./odoo_bin.sh db drop {t}", False, False), self.commandes[-1]
+        )
+        self.assertNotIn(
+            f"./odoo_bin.sh db dump {t} --image odoo18.0_base", self.cmds()
+        )
+
+    def test_keep_database_garde_la_base_d_une_etape_en_echec(self):
+        t = self.temp("odoo18.0_base")
+        self._echouer_a_l_installation(t)
+        code, _ = self.lancer("--image", "odoo18.0_base", "--keep_database")
+        self.assertEqual(2, code)
+        self.assertNotIn(f"./odoo_bin.sh db drop {t}", self.cmds())
+
+    def test_apres_succes_le_drop_en_echec_sort_encore_de_lui_meme(self):
+        self.lancer("--image", "odoo18.0_base")
+        t = self.temp("odoo18.0_base")
+        self.assertEqual(
+            (f"./odoo_bin.sh db drop {t}", False, True), self.commandes[-1]
+        )
 
 
 class TestImageSaBase(_DansUnDepot):
@@ -442,14 +465,14 @@ class TestImageSaBase(_DansUnDepot):
 class TestVersionAvecFinDeLigne(_DansUnDepot):
     odoo_version = "18.0\n"
 
-    @unittest.expectedFailure
     def test_la_fin_de_ligne_de_odoo_version_est_ignoree(self):
-        """Défaut : main() lit `.odoo-version` par f.readline() sans strip.
-        Un fichier terminé par une fin de ligne, ce qu'écrit tout éditeur
-        et `echo 18.0 > .odoo-version`, donne la version « 18.0\\n » : le
-        préfixe « odoo18.0\\n » ne correspond à aucune image, les listes
-        sortent vides et l'image par défaut est introuvable. Les scripts
-        shell du dépôt, eux, lisent ce fichier par xargs, qui la retire."""
+        """main() retire la fin de ligne de `.odoo-version`. Un fichier
+        terminé par une fin de ligne, ce qu'écrit tout éditeur et
+        `echo 18.0 > .odoo-version`, donnerait sinon la version « 18.0\\n » :
+        le préfixe « odoo18.0\\n » ne correspondrait à aucune image, les
+        listes sortiraient vides et l'image par défaut serait introuvable.
+        Les scripts shell du dépôt lisent ce fichier par xargs, qui la
+        retire aussi."""
         code, sortie = self.lancer("--show_list_only")
         self.assertEqual(0, code)
         self.assertIn("odoo18.0_base", sortie.splitlines())

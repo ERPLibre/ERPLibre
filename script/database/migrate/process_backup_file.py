@@ -12,39 +12,52 @@ def process_zip(
 ):
     # Ouvrir le zip d'entrée en lecture
     try:
-        with (
-            zipfile.ZipFile(path_backup_zip, "r") as zin,
-            zipfile.ZipFile(path_output_zip, "w") as zout,
-        ):
-            # Parcourir tous les fichiers du zip
-            for item in zin.infolist():
-                data = zin.read(item.filename)
-                if item.filename == file_to_modify:
-                    try:
-                        # On suppose un fichier texte en UTF-8
-                        text = data.decode("utf-8")
-                    except UnicodeDecodeError:
-                        print(
-                            f"Erreur : impossible de décoder {file_to_modify} en UTF-8",
-                            file=sys.stderr,
-                        )
-                        sys.exit(1)
+        with zipfile.ZipFile(path_backup_zip, "r") as zin:
+            # Les fichiers visés se décodent et se filtrent AVANT que la
+            # sortie soit ouverte : un échec de décodage sort sans laisser
+            # sur disque un zip valide d'où manquerait le fichier visé.
+            dct_new_data = {}
+            for index, item in enumerate(zin.infolist()):
+                if item.filename != file_to_modify:
+                    continue
+                try:
+                    # On suppose un fichier texte en UTF-8
+                    text = zin.read(item).decode("utf-8")
+                except UnicodeDecodeError:
+                    print(
+                        f"Erreur : impossible de décoder {file_to_modify} en UTF-8",
+                        file=sys.stderr,
+                    )
+                    sys.exit(1)
 
-                    # Filtrer les lignes qui NE contiennent PAS le mot à supprimer
-                    lines = text.splitlines(
-                        keepends=True
-                    )  # garder les fins de lignes
-                    filtered_lines = [
-                        line for line in lines if word_to_delete not in line
-                    ]
-                    new_text = "".join(filtered_lines)
-                    new_data = new_text.encode("utf-8")
+                # Filtrer les lignes qui NE contiennent PAS le mot à supprimer
+                lines = text.splitlines(
+                    keepends=True
+                )  # garder les fins de lignes
+                filtered_lines = [
+                    line for line in lines if word_to_delete not in line
+                ]
+                dct_new_data[index] = "".join(filtered_lines).encode("utf-8")
 
-                    # Écrire la version modifiée dans le nouveau zip
-                    zout.writestr(item, new_data)
-                else:
-                    # Pour les autres fichiers, on recopie tel quel
-                    zout.writestr(item, data)
+            # La sortie a sa propre erreur : un dossier de sortie absent ou
+            # non inscriptible ne se confond pas avec une source introuvable.
+            try:
+                zout = zipfile.ZipFile(path_output_zip, "w")
+            except OSError as exc:
+                print(
+                    f"Erreur : zip de sortie impossible à écrire :"
+                    f" {path_output_zip} ({exc.strerror})",
+                    file=sys.stderr,
+                )
+                sys.exit(1)
+            with zout:
+                for index, item in enumerate(zin.infolist()):
+                    if index in dct_new_data:
+                        # Écrire la version modifiée dans le nouveau zip
+                        zout.writestr(item, dct_new_data[index])
+                    else:
+                        # Pour les autres fichiers, on recopie tel quel
+                        zout.writestr(item, zin.read(item))
 
     except FileNotFoundError:
         print(
@@ -59,13 +72,18 @@ def main():
         description="Modifier un fichier dans un zip en supprimant les lignes contenant un mot donné."
     )
     parser.add_argument(
-        "--path_backup_zip", help="Chemin vers le zip original"
+        "--path_backup_zip",
+        required=True,
+        help="Chemin vers le zip original",
     )
     parser.add_argument(
-        "--path_output_zip", help="Chemin vers le nouveau zip à créer"
+        "--path_output_zip",
+        required=True,
+        help="Chemin vers le nouveau zip à créer",
     )
     parser.add_argument(
         "--word_to_delete",
+        required=True,
         help="Mot clé à supprimer (lignes contenant ce mot seront retirées)",
     )
     parser.add_argument(

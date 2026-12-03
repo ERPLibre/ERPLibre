@@ -5,9 +5,10 @@
 
 `script/database/download_remote.py` demande une sauvegarde à
 /web/database/backup et l'écrit sous OUTPUT_FILE_NAME. Il refuse une
-réponse dont le type n'est pas celui d'une archive, ou dont le corps
-commence par « < » (la page HTML qu'Odoo rend avec un code 200 quand il
-refuse la sauvegarde), et quitte alors en code 1 sans écrire de fichier.
+réponse dont le type n'est pas celui d'une archive, dont le corps est
+vide, ou dont le corps commence par « < » (la page HTML qu'Odoo rend avec
+un code 200 quand il refuse la sauvegarde), et quitte alors en code 1 sans
+écrire de fichier.
 Une erreur de requête est journalisée, sans exception qui remonte.
 `test/test_download_remote.py` vise le script shell voisin, d'où l'absence
 de mesure de ce module-ci sans le présent fichier.
@@ -57,7 +58,7 @@ BASE = "demo_sauvegarde"
 MOT_DE_PASSE = "mdp_essai ; & ' \""
 
 # Un début de zip (signature PK) suivi d'assez d'octets pour que le
-# téléchargement lise plusieurs morceaux après le premier de 128 octets.
+# téléchargement lise plusieurs morceaux de 8 192 octets après le premier.
 ZIP = b"PK\x03\x04" + bytes(range(256)) * 80
 
 PAGE_REFUS = (
@@ -91,6 +92,26 @@ class FluxCoupe:
         for debut in range(0, len(self.avant), taille):
             yield self.avant[debut : debut + taille]
         raise urllib3.exceptions.ProtocolError("Connection broken")
+
+
+class FluxFermeAuRamassage:
+    """Le flux d'une réponse en morceaux (chunked) : un générateur de
+    lecture abandonné ferme la connexion quand il est ramassé, et toute
+    lecture suivante ne rend plus rien."""
+
+    def __init__(self, corps):
+        self.corps = corps
+        self.position = 0
+        self.ferme = False
+
+    def stream(self, taille, decode_content=True):
+        try:
+            while not self.ferme and self.position < len(self.corps):
+                morceau = self.corps[self.position : self.position + taille]
+                self.position += len(morceau)
+                yield morceau
+        finally:
+            self.ferme = True
 
 
 class TestTelechargementOdoo(unittest.TestCase):
@@ -156,6 +177,16 @@ class TestTelechargementOdoo(unittest.TestCase):
         self.assertIn("Download successful", journal)
         self.assertIn(str(self.sortie.resolve()), journal)
 
+    def test_une_reponse_en_morceaux_est_ecrite_en_entier(self):
+        """Un générateur de lecture abandonné ferme la connexion d'une
+        réponse en morceaux : lu par deux itérateurs, le corps s'arrêterait
+        après le premier, et l'archive tronquée serait renommée comme
+        complète."""
+        rendu = reponse(b"")
+        rendu.raw = FluxFermeAuRamassage(ZIP)
+        self.telecharger(rendu)
+        self.assertEqual(self.sortie.read_bytes(), ZIP)
+
     def test_un_corps_plus_court_qu_un_morceau_est_ecrit(self):
         corps = b"PK\x05\x06" + bytes(18)
         self.telecharger(reponse(corps))
@@ -187,15 +218,18 @@ class TestTelechargementOdoo(unittest.TestCase):
         journal = self.refuser(reponse(PAGE_REFUS, "application/octet-stream"))
         self.assertIn("HTML page instead of a database file", journal)
 
-    @unittest.expectedFailure
     def test_le_journal_cite_le_debut_de_la_page_refusee(self):
-        """DÉFAUT : l'extrait « Server Response (First 200 chars) » est
-        response.text, lu APRÈS le premier morceau de 128 octets déjà tiré
-        du flux : il commence au 129e octet de la page, et une page plus
-        courte que 128 octets donne un extrait vide. Le message d'Odoo
-        n'apparaît pas dans le journal."""
+        """L'extrait « Server Response (First 200 chars) » part du premier
+        octet de la page, y compris le premier morceau de 128 octets déjà
+        tiré du flux : une page courte y paraît en entier, une page longue
+        y paraît par son début."""
         journal = self.refuser(reponse(PAGE_REFUS, "application/octet-stream"))
         self.assertIn("Access Denied", journal)
+        self.assertIn(PAGE_REFUS.decode(), journal)
+        longue = b"<html>" + b"x" * 400 + b"</html>"
+        journal = self.refuser(reponse(longue, "application/octet-stream"))
+        self.assertIn("<html>" + "x" * 194, journal)
+        self.assertNotIn("x" * 195, journal)
 
     def test_une_erreur_http_est_journalisee_sans_fichier(self):
         """Un code 500 lève dans raise_for_status : l'erreur est
@@ -236,38 +270,50 @@ class TestTelechargementOdoo(unittest.TestCase):
         self.assertIn("Connection broken", journal)
         self.assertNotIn("Download successful", journal)
 
-    @unittest.expectedFailure
     def test_un_transfert_coupe_ne_laisse_pas_d_archive(self):
-        """DÉFAUT : le fichier est ouvert sous son nom final et rempli au
-        fil du flux ; une coupure laisse sous ce nom une archive tronquée,
-        que rien ne distingue d'une sauvegarde complète. Le script shell
-        voisin écrit dans un fichier temporaire et ne renomme qu'au
-        succès."""
+        """Le corps est écrit dans un fichier provisoire voisin, renommé
+        sous le nom final au seul succès : une coupure ne laisse ni archive
+        tronquée sous ce nom, ni fichier provisoire, comme le script shell
+        voisin."""
         rendu = reponse(b"")
         rendu.raw = FluxCoupe(ZIP[:300])
         self.telecharger(rendu)
         self.assertFalse(self.sortie.exists())
+        self.assertEqual([], list(self.dossier.iterdir()))
 
-    @unittest.expectedFailure
+    def test_un_transfert_coupe_garde_la_sauvegarde_deja_la(self):
+        self.sortie.write_bytes(b"ancienne sauvegarde")
+        rendu = reponse(b"")
+        rendu.raw = FluxCoupe(ZIP[:300])
+        self.telecharger(rendu)
+        self.assertEqual(b"ancienne sauvegarde", self.sortie.read_bytes())
+        self.assertEqual([self.sortie], list(self.dossier.iterdir()))
+
+    def test_l_archive_prend_le_mode_du_umask_sans_reste(self):
+        """Le fichier provisoire naît 0600 ; l'archive finale reçoit le
+        mode que le umask donne à tout nouveau fichier."""
+        ancien = os.umask(0o022)
+        self.addCleanup(os.umask, ancien)
+        self.telecharger(reponse(ZIP))
+        self.assertEqual(0o644, self.sortie.stat().st_mode & 0o777)
+        self.assertEqual([self.sortie], list(self.dossier.iterdir()))
+
     def test_un_corps_vide_n_est_pas_une_sauvegarde(self):
-        """DÉFAUT : un code 200 typé application/zip au corps vide passe les
-        deux contrôles (b"" ne commence pas par « < ») ; un fichier de
-        0 octet est écrit et le journal annonce « Download successful »."""
-        with self.assertRaises(SystemExit):
-            self.telecharger(reponse(b""))
-        self.assertFalse(self.sortie.exists())
+        """Un code 200 typé application/zip au corps vide quitte en code 1,
+        sans fichier de 0 octet ni « Download successful »."""
+        journal = self.refuser(reponse(b""))
+        self.assertIn("empty response", journal)
+        self.assertNotIn("Download successful", journal)
+        self.assertEqual([], list(self.dossier.iterdir()))
 
 
 class TestDownloadRemoteCommeScript(unittest.TestCase):
     """Le bloc __main__ de download_remote.py."""
 
-    @unittest.expectedFailure
     def test_un_script_non_regle_s_arrete_avant_toute_requete(self):
-        """DÉFAUT : le garde compare ODOO_URL à « http://localhost:8069 » et
-        DATABASE_NAME à « your_database_name », alors que les deux valent
-        "" dans le fichier : il ne se déclenche jamais. Le script non réglé
-        envoie sa requête à l'URL relative « /web/database/backup »,
-        journalise l'échec et sort en code 0."""
+        """ODOO_URL et DATABASE_NAME valent "" dans le fichier : le garde
+        les trouve vides et quitte en code 1, sans envoyer de requête à
+        l'URL relative « /web/database/backup »."""
         chemin = RACINE / "script/database/download_remote.py"
         with (
             mock.patch.object(logging, "basicConfig"),
@@ -284,7 +330,7 @@ class TestDownloadRemoteCommeScript(unittest.TestCase):
                 code = 0
             except SystemExit as sortie:
                 code = sortie.code
-        self.assertNotEqual(0, code)
+        self.assertEqual(1, code)
         post.assert_not_called()
 
 
@@ -385,12 +431,10 @@ class TestListeBasesCli(unittest.TestCase):
         self.assertEqual("", resultat.stdout)
         self.assertIn("Connection Error: injoignable", resultat.stderr)
 
-    @unittest.expectedFailure
     def test_le_fichier_s_execute_avec_python(self):
-        """DÉFAUT : list_remote.py est exécutable mais sa ligne shebang est
-        « #!/usr/bin/env bash » ; lancé directement (./list_remote.py),
-        bash interprète du Python. L'appel du dépôt passe par python3 et
-        n'est pas touché."""
+        """list_remote.py est exécutable et sa ligne shebang nomme Python :
+        lancé directement (./list_remote.py), c'est Python qui l'interprète.
+        L'appel du dépôt passe par python3 et n'en dépend pas."""
         chemin = RACINE / "script/database/list_remote.py"
         self.assertTrue(os.access(chemin, os.X_OK))
         premiere = chemin.read_text(encoding="utf-8").splitlines()[0]

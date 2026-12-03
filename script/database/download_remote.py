@@ -7,7 +7,9 @@ print(
 )
 
 import logging
+import os
 import sys
+import tempfile
 from pathlib import Path
 
 import requests
@@ -63,8 +65,18 @@ def download_odoo_db():
             )
             sys.exit(1)
 
+        # ONE iterator reads the whole body. An abandoned iter_content
+        # generator closes the connection of a chunked response when it is
+        # collected, and a second one would then end early: the archive
+        # written after it would be truncated yet look complete.
+        flux = response.iter_content(chunk_size=8192)
         # Check if the content is an HTML page (to handle incorrect passwords)
-        first_chunk = next(response.iter_content(chunk_size=128), b"")
+        first_chunk = next(flux, b"")
+        if not first_chunk:
+            logger.error(
+                "ERROR: The server returned an empty response instead of a database file."
+            )
+            sys.exit(1)
         if first_chunk.startswith(b"<"):
             logger.error(
                 "ERROR: It seems the server returned an HTML page instead of a database file."
@@ -73,19 +85,41 @@ def download_odoo_db():
                 "This is often due to an incorrect master password or an invalid request."
             )
             logger.error("Server Response (First 200 chars):")
-            logger.error(response.text[:200])
+            page = first_chunk
+            for chunk in flux:
+                if len(page) >= 200:
+                    break
+                page += chunk
+            logger.error(page[:200].decode("utf-8", errors="replace"))
             sys.exit(1)
 
         # --- DOWNLOAD ---
         logger.info(f"Download started, saving to '{OUTPUT_FILE_NAME}'...")
 
         output_path = Path(OUTPUT_FILE_NAME)
-        with open(output_path, "wb") as f:
-            # Write the content from the first chunk to the file
-            f.write(first_chunk)
-            # Continue writing the rest of the stream in chunks
-            for chunk in response.iter_content(chunk_size=8192):
-                f.write(chunk)
+        # The body goes to a temporary file beside the destination, renamed
+        # only once the stream ends without error: a transfer cut by the
+        # server raises, and leaves neither a truncated archive under the
+        # final name nor a leftover, and a file already there stays intact.
+        descripteur, provisoire = tempfile.mkstemp(
+            prefix=f"{output_path.name}.part.", dir=output_path.parent
+        )
+        try:
+            with os.fdopen(descripteur, "wb") as f:
+                # Write the content from the first chunk to the file
+                f.write(first_chunk)
+                # Continue writing the rest of the SAME stream
+                for chunk in flux:
+                    f.write(chunk)
+            # mkstemp creates its file 0600: the backup gets the mode the
+            # umask gives any new file, as open() did.
+            umask = os.umask(0)
+            os.umask(umask)
+            os.chmod(provisoire, 0o666 & ~umask)
+            os.replace(provisoire, output_path)
+        except BaseException:
+            Path(provisoire).unlink(missing_ok=True)
+            raise
 
         logger.info(
             f"Download successful! File saved at: {output_path.resolve()}"
@@ -104,11 +138,9 @@ if __name__ == "__main__":
     # La journalisation se règle ici et non à l'import : un module qui
     # l'importe garde la sienne.
     logging.basicConfig(level=logging.INFO)
-    # Add a simple check to ensure the user has configured the variables
-    if (
-        ODOO_URL == "http://localhost:8069"
-        and DATABASE_NAME == "your_database_name"
-    ):
+    # The variables ship empty: an unset URL or database name stops the
+    # script before any request.
+    if not ODOO_URL or not DATABASE_NAME:
         logger.error(
             "Please configure the ODOO_URL, DATABASE_NAME, and MASTER_PASSWORD variables at the start of the script."
         )
