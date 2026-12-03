@@ -258,6 +258,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `script/git/commit_convention.py` tells from the manifests whether a repository follows the Odoo, OCA or ERPLibre commit convention; `/commit` checks it first
 - Unit tests for the Odoo migration tools (website copy-on-write views, stale SCSS, duplicate indexes, their full-screen interfaces, the internal UI smoke test), `script/version` and `selenium_lib`: about 500 tests bring most of those files from 0 to 60 % coverage to over 90 %. 34 tests marked expectedFailure show bugs left for their own fixes
 - TODO › Code › Format whole repositories of the local manifest formats one repository chosen from `.repo/local_manifests`, a list, or all of them, by the norm each declares: it first shows what would change for each repository and asks before writing
+- The Stream Deck Resources page gains an FD gauge: among the processes of the current account, read without sudo, the highest share of open file descriptors against the soft limit, with the process name; orange from 60 %, red from 80 %, the point where raising its limit is worth it. Pressing it opens TODO in a terminal on File descriptors › Limit of a process for that process, through the new `./script/todo/source_todo.sh fd-limit <pid>`; prlimit asks for sudo there
 
 ## Changed
 

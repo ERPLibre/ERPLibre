@@ -262,6 +262,7 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `script/git/commit_convention.py` dit, d'après les manifestes, si un dépôt suit la convention de commit d'Odoo, de l'OCA ou d'ERPLibre ; `/commit` la consulte d'abord
 - Tests unitaires des outils de migration Odoo (vues copiées du site web, SCSS périmé, index en double, leurs interfaces plein écran, test smoke de l'interface interne), de `script/version` et de `selenium_lib` : environ 500 tests portent la plupart de ces fichiers de 0 à 60 % de couverture à plus de 90 %. 34 tests marqués expectedFailure montrent des bogues laissés à leurs propres correctifs
 - TODO › Code › Formater en entier des dépôts du manifeste local formate un dépôt choisi dans `.repo/local_manifests`, une liste, ou tous, selon la norme que chacun déclare : il montre d'abord ce qui changerait pour chaque dépôt et demande avant d'écrire
+- La page Resources du Stream Deck gagne une jauge FD : parmi les processus du compte courant, lus sans sudo, la plus haute part de descripteurs de fichiers ouverts sur la limite soft, avec le nom du processus ; orange dès 60 %, rouge dès 80 %, le point où relever sa limite vaut la peine. L'appui ouvre TODO dans un terminal sur Descripteurs de fichiers › Limite d'un processus pour ce processus, par le nouveau `./script/todo/source_todo.sh fd-limit <pid>` ; prlimit y demande sudo
 
 ## Modifié
 

@@ -280,6 +280,12 @@ def _entier(chemin, rang=0):
         return None
 
 
+def nr_open(proc="/proc"):
+    """fs.nr_open, le plafond du noyau pour la limite d'un processus, lu
+    dans <proc>/sys/fs/nr_open ; None quand il ne se lit pas."""
+    return _entier(os.path.join(proc, "sys", "fs", "nr_open"))
+
+
 def lister(proc="/proc", uid=None, detail=False, psutil_ok=True):
     """Les processus de la racine proc, du plus proche de sa limite soft au
     plus loin ; ceux sans limite soft ferment la liste. uid=None prend tous

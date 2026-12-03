@@ -2,7 +2,8 @@
 # © 2026 TechnoLibre (http://www.technolibre.ca)
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
 """Les ressources du poste, en jauges : processeur, mémoire, disques,
-réseau, températures, carte graphique.
+réseau, températures, carte graphique, descripteurs de fichiers (FD) des
+processus du compte.
 
 Partagé par TODO (todo_telemetry.system_snapshot) et par le programme du
 deck (page « Resources »), qui l'importe depuis la racine du dépôt :
@@ -27,6 +28,8 @@ Une métrique est un dict :
 - device : le périphérique ou le point de montage, "" quand il n'y en a
   qu'un.
 
+Une métrique peut porter ses propres seuils de couleur, « warn » et
+« crit » en part de la jauge ; sans eux, WARN et CRIT s'appliquent.
 fraction() et level() donnent la part remplie de la jauge et sa couleur,
 les mêmes pour tous les appelants.
 """
@@ -51,6 +54,7 @@ ORDER = (
     "gpu_mem",
     "gpu_temp",
     "internet",
+    "fd",
     "swap",
     "gpu_power",
 )
@@ -59,6 +63,14 @@ ORDER = (
 # jusqu'à CRIT, rouge au-delà.
 WARN = 0.60
 CRIT = 0.85
+
+# Seuils de la jauge FD, la part de sa limite soft qu'a ouverte le
+# processus le plus chargé du compte : rouge dès FD_CRIT, l'alerte qui
+# invite à relever sa limite. FD_SEC espace deux relevés, chacun lisant le
+# dossier fd/ de tous les processus du compte.
+FD_WARN = 0.60
+FD_CRIT = 0.80
+FD_SEC = 10.0
 
 # Bornes d'une température plausible, en °C : un capteur absent rend 0, un
 # capteur débranché −274 ou 255, une limite critique factice 128 ou plus.
@@ -160,14 +172,17 @@ def fraction(m):
 
 
 def level(m):
-    """« ok », « warn » ou « crit » d'après fraction() et WARN / CRIT ;
+    """« ok », « warn » ou « crit » d'après fraction() et les seuils
+    « warn » / « crit » de `m`, WARN / CRIT quand elle n'en porte pas ;
     « na » quand la jauge ne se remplit pas."""
     part = fraction(m)
     if part is None:
         return "na"
-    if part >= CRIT:
+    crit = m.get("crit")
+    warn = m.get("warn")
+    if part >= (CRIT if crit is None else crit):
         return "crit"
-    if part >= WARN:
+    if part >= (WARN if warn is None else warn):
         return "warn"
     return "ok"
 
@@ -650,6 +665,88 @@ def gpu_metrics(sys="/sys"):
     return res
 
 
+def fd_soft_limit(texte):
+    """La limite soft de la ligne « Max open files » du contenu de
+    /proc/<pid>/limits ; None quand elle est « unlimited », que la ligne
+    manque ou que `texte` est None. La même lecture que
+    system_fd.lire_limites, que ce module n'importe pas pour ne charger
+    que system_diagnostic."""
+    for ligne in (texte or "").splitlines():
+        if ligne.startswith("Max open files"):
+            champs = ligne[len("Max open files") :].split()
+            if champs and champs[0].isdigit():
+                return int(champs[0])
+            return None
+    return None
+
+
+def proc_comm(texte):
+    """Le nom (comm) du contenu de /proc/<pid>/stat, entre la première
+    « ( » et la DERNIÈRE « ) », un nom pouvant contenir l'une et l'autre,
+    comme le lit system_fd.lire_stat ; None quand `texte` n'a pas cette
+    forme."""
+    if not texte:
+        return None
+    debut, fin = texte.find("("), texte.rfind(")")
+    if debut < 0 or fin < debut:
+        return None
+    return texte[debut + 1 : fin]
+
+
+def fd_metric(proc="/proc", uid=None):
+    """La métrique « fd » : parmi les processus de `uid` (par défaut le
+    compte courant) sous la racine `proc`, le plus haut pourcentage de
+    descripteurs ouverts sur sa limite soft (« Max open files » de
+    <proc>/<pid>/limits), borné à 100. Un processus appartient à `uid`
+    quand son dossier <proc>/<pid> en est la propriété. Sont écartés : un
+    processus disparu en cours de lecture, un fd/ illisible, une limite
+    soft illimitée ou nulle. device est le nom (comm) du processus
+    retenu ; pid, opened et soft le décrivent ; warn et crit valent
+    FD_WARN et FD_CRIT. value None (indisponible) quand aucun processus ne
+    se lit. Le premier pid dans l'ordre numérique l'emporte à égalité."""
+    if uid is None:
+        uid = os.getuid()
+    try:
+        pids = sorted(int(n) for n in os.listdir(proc) if n.isdigit())
+    except OSError:
+        pids = []
+    meilleur = None
+    for pid in pids:
+        base = os.path.join(proc, str(pid))
+        try:
+            if os.stat(base).st_uid != uid:
+                continue
+            soft = fd_soft_limit(_read(os.path.join(base, "limits")))
+            if not soft:
+                continue
+            ouverts = len(os.listdir(os.path.join(base, "fd")))
+            nom = proc_comm(_read(os.path.join(base, "stat")))
+        except OSError:
+            continue
+        if nom is None:
+            continue
+        pct = min(100.0, 100.0 * ouverts / soft)
+        if meilleur is None or pct > meilleur[0]:
+            meilleur = (pct, pid, nom, ouverts, soft)
+    seuils = {"warn": FD_WARN, "crit": FD_CRIT}
+    if meilleur is None:
+        return metric(
+            "fd", "fd", "FD", None, pid=None, opened=None, soft=None, **seuils
+        )
+    pct, pid, nom, ouverts, soft = meilleur
+    return metric(
+        "fd",
+        "fd",
+        "FD",
+        pct,
+        device=nom,
+        pid=pid,
+        opened=ouverts,
+        soft=soft,
+        **seuils,
+    )
+
+
 # ------------------------------------------------------------------ #
 # Lectures lentes : un sous-processus chacune, pour un fil à part
 
@@ -780,7 +877,9 @@ class Sampler:
     prend un premier, si bien que le premier sample() a déjà une
     différence. `proc` et `sys` sont les racines lues, `repo_root` le
     dépôt dont system_diagnostic.partitions() marque le disque, `clock`
-    une horloge monotone en secondes. Aucun sous-processus."""
+    une horloge monotone en secondes. La métrique « fd » se relit au plus
+    toutes les FD_SEC secondes de `clock` ; entre deux relevés, sample()
+    rend la dernière. Aucun sous-processus."""
 
     def __init__(
         self,
@@ -799,6 +898,8 @@ class Sampler:
         self._iface = None
         self._t = None
         self._peak = PEAK_FLOOR
+        self._fd = None
+        self._fd_t = None
         self._prime()
 
     def _prime(self):
@@ -826,6 +927,10 @@ class Sampler:
                 metric("cpu_temp", "cpu_temp", "TEMP", temp[0], 0, temp[1], "°C")
             )
         res.extend(gpu_metrics(self.sys))
+        if self._fd is None or maintenant - self._fd_t >= FD_SEC:
+            self._fd = fd_metric(self.proc)
+            self._fd_t = maintenant
+        res.append(dict(self._fd))
         self._t = maintenant
         return sort_metrics(res)
 

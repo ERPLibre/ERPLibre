@@ -24,7 +24,11 @@ Ce que ces tests gardent :
   hors du Sampler ;
 - une source absente ne rend aucune métrique, une source illisible rend
   une métrique indisponible ;
-- level() colore vert, orange, rouge selon WARN et CRIT ;
+- level() colore vert, orange, rouge selon WARN et CRIT, ou selon les
+  seuils « warn » / « crit » que porte la métrique ;
+- la jauge FD rend le plus haut pourcentage ouverts/soft des seuls
+  processus du compte, écarte l'illimité et l'illisible, et le Sampler ne
+  la relit qu'une fois par FD_SEC ;
 - le module ne charge que la bibliothèque standard : le deck l'importe
   avec son propre interpréteur.
 """
@@ -470,6 +474,88 @@ class LesCartesGraphiques(Base):
         )
 
 
+LIMITS = (
+    "Limit                     Soft Limit           Hard Limit           Units\n"
+    "Max cpu time              unlimited            unlimited            seconds\n"
+    "Max open files            %s                 524288               files\n"
+)
+
+
+class LesDescripteurs(Base):
+    def processus(self, pid, nom, ouverts, soft):
+        """Un <proc>/<pid> inventé : `ouverts` fichiers dans fd/, une
+        limite soft `soft` (« unlimited » permis), un stat au nom `nom`."""
+        base = "proc/%d/" % pid
+        self.poste.ecrire(base + "stat", "%d (%s) S 1 %d 0 0\n" % (pid, nom, pid))
+        self.poste.ecrire(base + "limits", LIMITS % soft)
+        fd = self.poste.proc / str(pid) / "fd"
+        fd.mkdir()
+        for i in range(ouverts):
+            (fd / str(i)).write_text("")
+
+    def fd(self, uid=None):
+        return res.fd_metric(str(self.poste.proc), os.getuid() if uid is None else uid)
+
+    def test_highest_percentage_wins(self):
+        self.processus(300, "leger", 10, 1024)
+        self.processus(301, "lourd (bis)", 40, 50)
+        self.processus(302, "moyen", 30, 100)
+        m = self.fd()
+        self.assertEqual(80.0, m["value"])
+        self.assertEqual("80%", m["text"])
+        self.assertEqual("lourd (bis)", m["device"])
+        self.assertEqual((301, 40, 50), (m["pid"], m["opened"], m["soft"]))
+        self.assertEqual(
+            ("fd", "fd", "FD", "%"), (m["id"], m["kind"], m["label"], m["unit"])
+        )
+        self.assertEqual("crit", res.level(m))
+
+    def test_unlimited_and_unreadable_are_skipped(self):
+        self.processus(300, "compte", 5, 100)
+        self.processus(301, "illimite", 900, "unlimited")
+        # Un fd/ qui ne se liste pas : un fichier à sa place.
+        self.poste.ecrire("proc/302/stat", "302 (illisible) S 1 302 0 0\n")
+        self.poste.ecrire("proc/302/limits", LIMITS % 10)
+        self.poste.ecrire("proc/302/fd", "")
+        m = self.fd()
+        self.assertEqual((300, 5.0), (m["pid"], m["value"]))
+        self.assertEqual("ok", res.level(m))
+
+    def test_only_the_processes_of_the_account(self):
+        self.processus(300, "mien", 5, 100)
+        self.processus(301, "autre", 99, 100)
+        vrai = os.stat
+
+        def faux(chemin, *a, **k):
+            st = vrai(chemin, *a, **k)
+            if os.path.basename(chemin) == "301":
+                return mock.Mock(st_uid=st.st_uid + 1)
+            return st
+
+        with mock.patch.object(res.os, "stat", side_effect=faux):
+            m = self.fd()
+        self.assertEqual("mien", m["device"])
+
+    def test_nothing_readable_is_unavailable(self):
+        self.processus(300, "mien", 5, 100)
+        m = self.fd(uid=os.getuid() + 1)
+        self.assertIsNone(m["value"])
+        self.assertFalse(m["available"])
+        self.assertIsNone(m["pid"])
+        self.assertEqual("N/A", m["text"])
+        self.assertEqual("na", res.level(m))
+
+    def test_sampler_rereads_fd_only_every_fd_sec(self):
+        self.processus(300, "mien", 5, 100)
+        s = self.sampler()
+        self.assertEqual(5.0, self.par_id(s.sample())["fd"]["value"])
+        (self.poste.proc / "300/fd/9").write_text("")
+        self.horloge.t += res.FD_SEC - 1
+        self.assertEqual(5.0, self.par_id(s.sample())["fd"]["value"])
+        self.horloge.t += 1
+        self.assertEqual(6.0, self.par_id(s.sample())["fd"]["value"])
+
+
 class LaConnectivite(unittest.TestCase):
     def test_states(self):
         cas = {
@@ -496,6 +582,19 @@ class LaMiseEnForme(unittest.TestCase):
             with self.subTest(valeur=valeur):
                 m = res.metric("x", "cpu", "CPU", valeur)
                 self.assertEqual(couleur, res.level(m))
+
+    def test_levels_follow_the_thresholds_of_the_metric(self):
+        for valeur, couleur in ((59, "ok"), (60, "warn"), (79, "warn"), (80, "crit")):
+            with self.subTest(valeur=valeur):
+                m = res.metric("fd", "fd", "FD", valeur, warn=0.60, crit=0.80)
+                self.assertEqual(couleur, res.level(m))
+        # Sans seuils propres, 80 % reste orange : CRIT vaut 0.85.
+        self.assertEqual("warn", res.level(res.metric("x", "cpu", "CPU", 80)))
+
+    def test_fd_comes_after_internet_before_swap(self):
+        kinds = ["swap", "fd", "internet"]
+        trie = res.sort_metrics([res.metric(k, k, k, 1) for k in kinds])
+        self.assertEqual(["internet", "fd", "swap"], [m["kind"] for m in trie])
 
     def test_order_follows_the_priority(self):
         kinds = ["internet", "gpu", "swap", "cpu", "disk", "ram", "zz"]

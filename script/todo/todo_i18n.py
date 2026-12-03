@@ -26238,6 +26238,10 @@ TRANSLATIONS = {
         "fr": "Équivalent :",
         "en": "Equivalent:",
     },
+    "Usage: todo.py fd-limit <pid>, the number of a running process.": {
+        "fr": "Usage : todo.py fd-limit <pid>, le numéro d'un processus en cours.",
+        "en": "Usage: todo.py fd-limit <pid>, the number of a running process.",
+    },
     "The process is gone.": {
         "fr": "Le processus a disparu.",
         "en": "The process is gone.",

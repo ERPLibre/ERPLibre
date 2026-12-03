@@ -278,6 +278,7 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `script/git/commit_convention.py` tells from the manifests whether a repository follows the Odoo, OCA or ERPLibre commit convention; `/commit` checks it first
 - Unit tests for the Odoo migration tools (website copy-on-write views, stale SCSS, duplicate indexes, their full-screen interfaces, the internal UI smoke test), `script/version` and `selenium_lib`: about 500 tests bring most of those files from 0 to 60 % coverage to over 90 %. 34 tests marked expectedFailure show bugs left for their own fixes
 - TODO › Code › Format whole repositories of the local manifest formats one repository chosen from `.repo/local_manifests`, a list, or all of them, by the norm each declares: it first shows what would change for each repository and asks before writing
+- The Stream Deck Resources page gains an FD gauge: among the processes of the current account, read without sudo, the highest share of open file descriptors against the soft limit, with the process name; orange from 60 %, red from 80 %, the point where raising its limit is worth it. Pressing it opens TODO in a terminal on File descriptors › Limit of a process for that process, through the new `./script/todo/source_todo.sh fd-limit <pid>`; prlimit asks for sudo there
 
 <!-- [fr] -->
 
@@ -532,6 +533,7 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `script/git/commit_convention.py` dit, d'après les manifestes, si un dépôt suit la convention de commit d'Odoo, de l'OCA ou d'ERPLibre ; `/commit` la consulte d'abord
 - Tests unitaires des outils de migration Odoo (vues copiées du site web, SCSS périmé, index en double, leurs interfaces plein écran, test smoke de l'interface interne), de `script/version` et de `selenium_lib` : environ 500 tests portent la plupart de ces fichiers de 0 à 60 % de couverture à plus de 90 %. 34 tests marqués expectedFailure montrent des bogues laissés à leurs propres correctifs
 - TODO › Code › Formater en entier des dépôts du manifeste local formate un dépôt choisi dans `.repo/local_manifests`, une liste, ou tous, selon la norme que chacun déclare : il montre d'abord ce qui changerait pour chaque dépôt et demande avant d'écrire
+- La page Resources du Stream Deck gagne une jauge FD : parmi les processus du compte courant, lus sans sudo, la plus haute part de descripteurs de fichiers ouverts sur la limite soft, avec le nom du processus ; orange dès 60 %, rouge dès 80 %, le point où relever sa limite vaut la peine. L'appui ouvre TODO dans un terminal sur Descripteurs de fichiers › Limite d'un processus pour ce processus, par le nouveau `./script/todo/source_todo.sh fd-limit <pid>` ; prlimit y demande sudo
 
 <!-- [en] -->
 ## Changed
