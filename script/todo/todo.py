@@ -1372,6 +1372,7 @@ class TODO(
         "_healthcheck_une_verification": "One check",
         "prompt_execute_claude_plugins": "Plugins",
         "prompt_claude_sessions": "Claude Code",
+        "prompt_execute_skills_odoo": "Odoo skills",
         "prompt_execute_process": "Process",
         "prompt_execute_uninstall": "Uninstall",
         "prompt_execute_image_db": "Image Odoo",
@@ -4936,6 +4937,11 @@ class TODO(
                 )
             },
             {"prompt_description": t("Claude Code - local sessions")},
+            {
+                "prompt_description": t(
+                    "Odoo skills for Claude - install, check upstream"
+                )
+            },
         ]
         help_info = self.fill_help_info(choices)
 
@@ -4956,8 +4962,106 @@ class TODO(
                 self.prompt_execute_claude_plugins()
             elif status == "6":
                 self.prompt_claude_sessions()
+            elif status == "7":
+                self.prompt_execute_skills_odoo()
             else:
                 print(t("Command not found !"))
+
+    def prompt_execute_skills_odoo(self):
+        """Les skills d'agent d'Odoo de .claude/skills/odoo-* : chaque
+        entrée lance script/claude/sync_odoo_skills.sh, dont
+        conf/odoo_skills/README.md décrit la mise à niveau. Seul --upgrade
+        écrit un fichier versionné (conf/odoo_skills/UPSTREAM), et demande
+        un oui d'abord."""
+        print(f"🧠 {t('Odoo agent skills for Claude Code!')}")
+        choices = [
+            {"prompt_description": t("Status of the installed copy")},
+            {"prompt_description": t("Install at the noted commit")},
+            {
+                "prompt_description": t(
+                    "Check upstream: changes and references without target"
+                )
+            },
+            {
+                "prompt_description": t(
+                    "Upgrade to the head of the followed branch"
+                )
+            },
+        ]
+        help_info = self.fill_help_info(choices)
+        script = "./script/claude/sync_odoo_skills.sh"
+
+        while True:
+            status = click.prompt(help_info)
+            print()
+            if status == "0":
+                return False
+            elif status == "1":
+                self.execute.exec_command_live(
+                    f"{script} --status", source_erplibre=False
+                )
+            elif status == "2":
+                self.execute.exec_command_live(script, source_erplibre=False)
+            elif status == "3":
+                _, lignes = self.execute.exec_command_live(
+                    f"{script} --check",
+                    source_erplibre=False,
+                    return_status_and_output=True,
+                )
+                self._lire_diff_odoo_skills(lignes)
+            elif status == "4":
+                print(
+                    t(
+                        "The upgrade notes the new commit in conf/odoo_skills/UPSTREAM: review the upstream diff against each ERPLIBRE.md, then commit it with them."
+                    )
+                )
+                if self._oui_odoo_skills(f"💬 {t('Upgrade? (y/N): ')}"):
+                    self.execute.exec_command_live(
+                        f"{script} --upgrade", source_erplibre=False
+                    )
+                else:
+                    print(t("Nothing changed."))
+            else:
+                print(t("Command not found !"))
+
+    @staticmethod
+    def _diff_complet_odoo_skills(lignes):
+        """Le chemin du diff complet que `sync_odoo_skills.sh --check` nomme
+        sur sa ligne « Diff complet (N lignes) : <chemin> », ou None."""
+        for ligne in lignes or []:
+            trouve = re.match(
+                r"^Diff complet \(\d+ lignes\) : (.+)$", ligne.strip()
+            )
+            if trouve and os.path.isfile(trouve.group(1)):
+                return trouve.group(1)
+        return None
+
+    def _lire_diff_odoo_skills(self, lignes):
+        """Offre d'ouvrir dans less le diff complet que --check a écrit :
+        l'écran n'en montre que le résumé."""
+        chemin = self._diff_complet_odoo_skills(lignes)
+        if not (
+            chemin
+            and sys.stdout.isatty()
+            and shutil.which("less")
+            and self._oui_odoo_skills(
+                f"💬 {t('Read the full diff in less? (y/N): ')}"
+            )
+        ):
+            return
+        try:
+            subprocess.run(["less", "-R", chemin])
+        except (OSError, KeyboardInterrupt):
+            print()
+
+    def _oui_odoo_skills(self, invite):
+        """Vrai sur un oui à `invite` ; non par défaut, et non sur Ctrl-D ou
+        Ctrl-C, qui ramènent au menu au lieu de quitter TODO."""
+        try:
+            return self._is_yes(input(invite))
+        except (EOFError, KeyboardInterrupt):
+            print()
+            return False
 
     def _prompt_claude_configs(self):
         print(f"🤖 {t('Deploy Claude Code commands!')}")

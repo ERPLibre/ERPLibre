@@ -21454,6 +21454,71 @@ TRANSLATIONS = {
         "fr": "🤖 Claude Code - sessions locales",
         "en": "🤖 Claude Code - local sessions",
     },
+    # GPT code - Odoo agent skills
+    "Odoo skills for Claude - install, check upstream": {
+        "fr": "🧠 Skills Odoo pour Claude - installer, vérifier l'amont",
+        "en": "🧠 Odoo skills for Claude - install, check upstream",
+    },
+    "Odoo agent skills for Claude Code!": {
+        "fr": "Les skills d'agent d'Odoo pour Claude Code!",
+        "en": "Odoo agent skills for Claude Code!",
+    },
+    "Status of the installed copy": {
+        "fr": "📋 État de la copie installée",
+        "en": "📋 Status of the installed copy",
+    },
+    "Install at the noted commit": {
+        "fr": "📥 Installer au commit noté",
+        "en": "📥 Install at the noted commit",
+    },
+    "Check upstream: changes and references without target": {
+        "fr": "🔎 Vérifier l'amont : changements et renvois sans cible",
+        "en": "🔎 Check upstream: changes and references without target",
+    },
+    "Upgrade to the head of the followed branch": {
+        "fr": "⬆️  Mettre à niveau vers la tête de la branche suivie",
+        "en": "⬆️  Upgrade to the head of the followed branch",
+    },
+    "The upgrade notes the new commit in conf/odoo_skills/UPSTREAM: review the upstream diff against each ERPLIBRE.md, then commit it with them.": {
+        "fr": "La mise à niveau note le nouveau commit dans conf/odoo_skills/UPSTREAM : relire le diff amont contre chaque ERPLIBRE.md, puis le committer avec eux.",
+        "en": "The upgrade notes the new commit in conf/odoo_skills/UPSTREAM: review the upstream diff against each ERPLIBRE.md, then commit it with them.",
+    },
+    "Read the full diff in less? (y/N): ": {
+        "fr": "Lire le diff complet dans less ? (o/N) : ",
+        "en": "Read the full diff in less? (y/N): ",
+    },
+    "Upgrade? (y/N): ": {
+        "fr": "Mettre à niveau ? (o/N) : ",
+        "en": "Upgrade? (y/N): ",
+    },
+    "Odoo skills for Claude": {
+        "fr": "Skills Odoo pour Claude",
+        "en": "Odoo skills for Claude",
+    },
+    "references without target in ERPLIBRE.md": {
+        "fr": "renvois sans cible dans les ERPLIBRE.md",
+        "en": "references without target in ERPLIBRE.md",
+    },
+    "missing or out of date": {
+        "fr": "manquantes ou d'un autre commit",
+        "en": "missing or out of date",
+    },
+    "Install the Odoo skills": {
+        "fr": "Installer les skills Odoo",
+        "en": "Install the Odoo skills",
+    },
+    "Fetches skills/ from Odoo's repository at the commit noted in conf/odoo_skills/UPSTREAM, about 8 MB, and installs it under .claude/skills: the ERPLIBRE.md files stay as they are.": {
+        "fr": "Rapatrie skills/ du dépôt d'Odoo au commit noté dans conf/odoo_skills/UPSTREAM, environ 8 Mo, et l'installe sous .claude/skills : les ERPLIBRE.md restent tels quels.",
+        "en": "Fetches skills/ from Odoo's repository at the commit noted in conf/odoo_skills/UPSTREAM, about 8 MB, and installs it under .claude/skills: the ERPLIBRE.md files stay as they are.",
+    },
+    "Odoo skills installed!": {
+        "fr": "Skills Odoo installées!",
+        "en": "Odoo skills installed!",
+    },
+    "Odoo skills not installed.": {
+        "fr": "Skills Odoo non installées.",
+        "en": "Odoo skills not installed.",
+    },
     "List local sessions": {
         "fr": "📋 Lister les sessions locales",
         "en": "📋 List local sessions",

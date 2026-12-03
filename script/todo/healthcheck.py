@@ -163,6 +163,7 @@ TITRES = {
     "verifier_odoo": "Odoo HTTP port",
     "verifier_cache_qemu": "QEMU cache version",
     "verifier_commandes_claude": "Claude commands",
+    "verifier_skills_odoo": "Odoo skills for Claude",
     "verifier_journaux": "TODO session logs",
 }
 
@@ -188,6 +189,7 @@ ICONES_VERIFICATIONS = {
     "verifier_odoo": "🌐",
     "verifier_cache_qemu": "📀",
     "verifier_commandes_claude": "🤖",
+    "verifier_skills_odoo": "🧠",
     "verifier_journaux": "📜",
 }
 
@@ -2061,6 +2063,90 @@ def verifier_commandes_claude(ctx):
 
 CLAUDE = "commandes_claude"
 
+SKILLS_ODOO = "skills_odoo"
+SCRIPT_SKILLS_ODOO = "script/claude/sync_odoo_skills.sh"
+# L'installation rapatrie skills/ d'Odoo : le script se borne lui-même à 45 s
+# par accès réseau, ce délai le couvre.
+DELAI_SKILLS_ODOO = 150
+
+
+def verifier_skills_odoo(ctx):
+    """Les skills d'agent d'Odoo sont-elles installées au commit que note
+    conf/odoo_skills/UPSTREAM, et chaque renvoi des ERPLIBRE.md a-t-il sa
+    cible ?
+
+    Lit la copie installée par `sync_odoo_skills.sh --status`, sans réseau.
+    Une skill manquante ou d'un autre commit est offerte à la résolution
+    « Installer les skills Odoo » ; un renvoi sans cible se corrige à la
+    main, dans l'ERPLIBRE.md. Sautée sur une branche sans le script, ou
+    sans Claude Code."""
+    nom = titre(verifier_skills_odoo)
+    if not os.path.isfile(os.path.join(ctx.racine, SCRIPT_SKILLS_ODOO)):
+        return Resultat(nom, SAUTE, t("not available"))
+    if not claude_code_present():
+        return Resultat(nom, SAUTE, t("Claude Code is not set up"))
+    sortie = ctx.lancer(
+        ["bash", SCRIPT_SKILLS_ODOO, "--status"],
+        forme=f"{SCRIPT_SKILLS_ODOO} --status",
+    )
+    lignes = [
+        ligne
+        for ligne in (sortie.stdout + sortie.stderr).splitlines()
+        if ligne
+    ]
+    if sortie.returncode == 0:
+        return Resultat(nom, OK, lignes[-1] if lignes else t("installed"))
+    if sortie.returncode == 3:
+        return Resultat(
+            nom, ALERTE, t("references without target in ERPLIBRE.md"), lignes
+        )
+    if sortie.returncode != 1:
+        return Resultat(nom, ECHEC, lignes[-1] if lignes else "?", lignes)
+    return Resultat(
+        nom,
+        ALERTE,
+        t("missing or out of date"),
+        lignes,
+        resolutions=[
+            Resolution(
+                SKILLS_ODOO,
+                f"🧠 {t('Install the Odoo skills')}",
+                [
+                    t(
+                        "Fetches skills/ from Odoo's repository at the commit noted in conf/odoo_skills/UPSTREAM, about 8 MB, and installs it under .claude/skills: the ERPLIBRE.md files stay as they are."
+                    )
+                ],
+            )
+        ],
+    )
+
+
+def _installer_skills_odoo(ctx, sortie, lancer=None):
+    """Lance l'installation au commit noté et en recopie la sortie. Rend
+    True si elle a réussi."""
+    lancer = lancer or subprocess.run
+    sortie(f"   $ {SCRIPT_SKILLS_ODOO}")
+    try:
+        fait = lancer(
+            ["bash", SCRIPT_SKILLS_ODOO],
+            cwd=ctx.racine,
+            capture_output=True,
+            text=True,
+            timeout=DELAI_SKILLS_ODOO,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        sortie(f"❌ {t('Odoo skills not installed.')} {exc}")
+        return False
+    for ligne in (fait.stdout + fait.stderr).splitlines():
+        if ligne.strip():
+            sortie(f"   {ligne}")
+    sortie(
+        f"✅ {t('Odoo skills installed!')}"
+        if fait.returncode == 0
+        else f"❌ {t('Odoo skills not installed.')}"
+    )
+    return fait.returncode == 0
+
 
 def _poids(octets):
     """Une taille lisible, à l'unité du disque : « 3.2 Mio »."""
@@ -2163,6 +2249,7 @@ VERIFICATIONS = (
     ("environnement", verifier_odoo),
     ("environnement", verifier_cache_qemu),
     ("environnement", verifier_commandes_claude),
+    ("environnement", verifier_skills_odoo),
     ("environnement", verifier_journaux),
 )
 
@@ -2171,7 +2258,11 @@ VERIFICATIONS = (
 # réglage git ou des fichiers locaux, sans réseau ni outil lent : l'ouverture
 # du menu n'attend pas. Une vérification qui lance un outil (poetry, ruff) ou
 # balaie les dépôts n'a pas sa place ici.
-VERIFICATIONS_IMMEDIATES = (verifier_hooks, verifier_commandes_claude)
+VERIFICATIONS_IMMEDIATES = (
+    verifier_hooks,
+    verifier_commandes_claude,
+    verifier_skills_odoo,
+)
 
 
 def executer(ctx, verification):
@@ -2368,6 +2459,8 @@ def executer_resolution(
         return _rebatir_cache_qemu(sortie, rebatir_cache_qemu)
     if resolution.cle == HOOKS_GIT:
         return _installer_hooks(ctx, demander, sortie)
+    if resolution.cle == SKILLS_ODOO:
+        return _installer_skills_odoo(ctx, sortie)
     if resolution.cle == REDEMARRER_POSTGRESQL:
         return _redemarrer_postgresql(ctx, demander, sortie)
     if resolution.cle == CLAUDE:

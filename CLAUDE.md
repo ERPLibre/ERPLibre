@@ -33,6 +33,10 @@ Version Odoo par défaut : **18.0** (support officiel ERPLibre 1.8.0)
 - La DB PostgreSQL par défaut est sur le port 5432, mot de passe admin : `admin`
 - Port Odoo par défaut : 8069, longpolling : 8072
 - Pour la documentation : modifier les `.base.md`, jamais les `.md` ou `.fr.md` directement
+- Les skills `odoo-*` de `.claude/skills/` sont celles d'Odoo (LGPL-3.0),
+  installées par le hook SessionStart (`script/claude/sync_odoo_skills.sh`)
+  et jamais versionnées : seuls leurs `ERPLIBRE.md` le sont. Voir
+  `conf/odoo_skills/README.md`
 - Outil mmg disponible via `source .venv.erplibre/bin/activate && mmg`
 - Les tests qui créent de VRAIES machines vivent dans `long_test/` et non dans
   `test/` : le lanceur unitaire balaie `test/test_*.py` et doit rester lançable
