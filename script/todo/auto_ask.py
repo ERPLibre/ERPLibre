@@ -18,10 +18,28 @@ implémentation du compte à rebours.
 `select` plutôt qu'un fil ou une alarme : la question est « quelque chose
 est-il LISIBLE maintenant », et il faut pouvoir renoncer. Un fil laisserait
 derrière lui un `input()` toujours bloqué, qui volerait la frappe suivante.
+
+Deux fichiers, quand une interface pilote la migration de l'extérieur (la
+TUI du lot, qui la fait tourner dans une session tmux) :
+
+- `ERPLIBRE_AUTO_FILE` nomme un fichier drapeau. Posé, il fait autorité :
+  `enabled()` le relit à chaque appel, et une invite déjà en attente le
+  relit chaque seconde. Cocher l'auto-réponse dans la TUI répond donc aussi
+  à la question affichée, après le compte à rebours.
+- `ERPLIBRE_PROMPT_FILE` nomme un fichier JSON qui existe tant qu'une
+  invite attend : {prompt, default, since, auto}. Il dit à la TUI « attend
+  une réponse », et quelle réponse vaut Entrée.
+
+Les deux traversent un `fork` comme le reste de l'environnement, et
+`export()` ne les retire jamais : les outils lancés en sous-processus les
+lisent comme le pilote.
 """
 
+import json
 import os
+import re
 import sys
+import time
 
 sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..")))
 
@@ -35,11 +53,74 @@ except Exception:  # pragma: no cover - repli si i18n indisponible
 
 ENV_ENABLED = "ERPLIBRE_AUTO_EXECUTE"
 ENV_DELAY = "ERPLIBRE_AUTO_DELAY"
+ENV_AUTO_FILE = "ERPLIBRE_AUTO_FILE"
+ENV_PROMPT_FILE = "ERPLIBRE_PROMPT_FILE"
 DEFAULT_DELAY = 15
+# Pas de relecture du drapeau pendant une invite : assez court pour qu'une
+# case cochée se voie tout de suite, assez long pour ne rien coûter.
+POLL = 1.0
+
+_ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+
+
+def _write_atomic(path, text):
+    """Écrire `text` dans `path` d'un bloc : tmp voisin puis os.replace.
+
+    Un lecteur concurrent (la TUI) voit l'ancien contenu ou le nouveau,
+    jamais un fichier à moitié écrit. Crée le dossier au besoin.
+    """
+    dossier = os.path.dirname(path)
+    if dossier:
+        os.makedirs(dossier, exist_ok=True)
+    tmp = f"{path}.{os.getpid()}.tmp"
+    with open(tmp, "w") as handle:
+        handle.write(text)
+    os.replace(tmp, path)
+
+
+def set_auto(path, on):
+    """Poser le drapeau d'auto-réponse : « 1 » actif, « 0 » inactif."""
+    _write_atomic(path, "1\n" if on else "0\n")
+
+
+def read_auto(path):
+    """Le drapeau vaut-il « 1 » ? Un fichier absent ou illisible vaut non."""
+    try:
+        with open(path) as handle:
+            return handle.read().strip() == "1"
+    except OSError:
+        return False
+
+
+def read_prompt(path):
+    """L'invite en attente décrite par `path`, en dict, ou None.
+
+    None quand aucune invite n'attend (fichier absent) ou que le fichier ne
+    se lit pas en JSON.
+    """
+    try:
+        with open(path) as handle:
+            data = json.load(handle)
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def auto_file():
+    """Le chemin du drapeau d'auto-réponse, ou "" hors pilotage externe."""
+    return os.environ.get(ENV_AUTO_FILE, "")
 
 
 def enabled():
-    """Le mode auto est-il actif pour CE processus ?"""
+    """Le mode auto est-il actif pour CE processus ?
+
+    Avec `ERPLIBRE_AUTO_FILE`, le fichier drapeau décide et
+    `ERPLIBRE_AUTO_EXECUTE` est ignoré : c'est ce qui permet de basculer
+    en cours de route, y compris dans un sous-processus déjà lancé.
+    """
+    chemin = auto_file()
+    if chemin:
+        return read_auto(chemin)
     return os.environ.get(ENV_ENABLED, "") == "1"
 
 
@@ -60,6 +141,9 @@ def export(on, seconds=None):
     C'est le seul canal qu'un sous-processus partage avec nous. Le retirer
     quand on l'éteint, plutôt que d'y écrire « 0 », évite qu'un reste de
     session précédente décide à notre place.
+
+    `ERPLIBRE_AUTO_FILE` et `ERPLIBRE_PROMPT_FILE` ne sont jamais touchés :
+    ils appartiennent à l'interface qui a lancé la migration.
     """
     if on:
         os.environ[ENV_ENABLED] = "1"
@@ -67,6 +151,37 @@ def export(on, seconds=None):
     else:
         os.environ.pop(ENV_ENABLED, None)
         os.environ.pop(ENV_DELAY, None)
+
+
+def _publish(prompt, default, since, auto):
+    """Écrire l'invite en attente dans `ERPLIBRE_PROMPT_FILE`, s'il est posé.
+
+    Les codes de couleur ANSI sont retirés : le JSON se lit tel quel. Une
+    erreur d'écriture n'empêche jamais de poser la question.
+    """
+    chemin = os.environ.get(ENV_PROMPT_FILE, "")
+    if not chemin:
+        return
+    payload = {
+        "prompt": _ANSI.sub("", str(prompt)),
+        "default": default,
+        "since": since,
+        "auto": auto,
+    }
+    try:
+        _write_atomic(chemin, json.dumps(payload, ensure_ascii=False))
+    except OSError:
+        pass
+
+
+def _withdraw():
+    """Effacer le fichier d'invite en attente : la réponse est arrivée."""
+    chemin = os.environ.get(ENV_PROMPT_FILE, "")
+    if chemin:
+        try:
+            os.remove(chemin)
+        except OSError:
+            pass
 
 
 def ask(prompt, default="", seconds=None):
@@ -77,9 +192,34 @@ def ask(prompt, default="", seconds=None):
     qui permet d'écrire l'attendu dans la question : « (Y/n) » doit dire la
     vérité pour la personne qui appuie sur Entrée, pas seulement pour le
     compte à rebours.
+
+    Avec `ERPLIBRE_AUTO_FILE`, la lecture passe par `_ask_live`, qui relit le
+    drapeau chaque seconde. `ERPLIBRE_PROMPT_FILE` décrit l'invite pendant
+    toute l'attente, dans tous les modes, et disparaît à la réponse.
     """
-    if not enabled():
-        return input(prompt) or default
+    since = time.time()
+    _publish(prompt, default, since, enabled())
+    try:
+        if auto_file():
+            return _ask_live(prompt, default, seconds, since)
+        if not enabled():
+            return input(prompt) or default
+        return _ask_timed(prompt, default, seconds)
+    finally:
+        _withdraw()
+
+
+def _announce_default(default):
+    # « Entrée », parce que c'est ce que l'invite a proposé. Elle annonce
+    # « Entrée = effacer, k = garder » et ne mentionne nulle part « d » :
+    # afficher la valeur brute nommerait une réponse qui n'est pas au
+    # menu. La valeur reste, entre parenthèses, pour qui veut la précision.
+    detail = f" ({default})" if default else ""
+    print(f" ⏱ → {t('Enter')}{detail}")
+
+
+def _ask_timed(prompt, default, seconds):
+    """Le compte à rebours du mode auto par l'environnement."""
     import select
 
     attente = delay() if seconds is None else seconds
@@ -98,17 +238,65 @@ def ask(prompt, default="", seconds=None):
         answer = sys.stdin.readline().rstrip("\n")
         # Une réponse VIDE vaut « prends le défaut » : c'est tout le propos
         # du mode auto. Un stdin fermé — exécution non interactive — est
-        # lisible tout de suite et rend justement une ligne vide ; sans
-        # ceci, le défaut ne servirait jamais là.
+        # lisible tout de suite et rend une ligne vide ; sans ceci, le
+        # défaut ne servirait jamais là.
         return answer or default
-    # « Entrée », parce que c'est ce que l'invite a proposé. Elle annonce
-    # « Entrée = effacer, k = garder » et ne mentionne nulle part « d » :
-    # afficher la valeur brute nommait donc une réponse qui n'était pas au
-    # menu, et l'on se demandait ce que l'outil venait de décider. La
-    # valeur reste, entre parenthèses, pour qui veut la précision.
-    detail = f" ({default})" if default else ""
-    print(f" ⏱ → {t('Enter')}{detail}")
+    _announce_default(default)
     return default
+
+
+def _ask_live(prompt, default, seconds, since):
+    """Lire stdin par tranches de POLL secondes en relisant le drapeau.
+
+    Drapeau actif : compte à rebours de `seconds` (ou `delay()`), puis le
+    défaut. Drapeau qui passe à « 1 » pendant l'attente : le compte à
+    rebours part de là. Drapeau qui repasse à « 0 » : il s'annule et
+    l'invite attend une frappe. Chaque bascule réécrit le fichier d'invite
+    et s'annonce sur la sortie.
+
+    stdin en fin de fichier : le défaut en mode auto, EOFError sinon,
+    comme `input()`.
+    """
+    import select
+
+    attente = delay() if seconds is None else seconds
+    actif = enabled()
+    echeance = time.monotonic() + attente if actif else None
+    marque = f"⏱{attente:g}s " if actif else ""
+    sys.stdout.write(f"{marque}{prompt}")
+    sys.stdout.flush()
+    while True:
+        tranche = POLL
+        if echeance is not None:
+            tranche = max(0.0, min(POLL, echeance - time.monotonic()))
+        try:
+            ready, _, _ = select.select([sys.stdin], [], [], tranche)
+        except (OSError, ValueError):
+            return input("") or default
+        if ready:
+            line = sys.stdin.readline()
+            if not line and not actif:
+                raise EOFError
+            return line.rstrip("\n") or default
+        maintenant = enabled()
+        if maintenant != actif:
+            actif = maintenant
+            _publish(prompt, default, since, actif)
+            if actif:
+                echeance = time.monotonic() + attente
+                sys.stdout.write(
+                    f"\n⏱{attente:g}s {t('Auto-answer on')} : {prompt}"
+                )
+            else:
+                echeance = None
+                sys.stdout.write(
+                    f"\n{t('Auto-answer off, waiting for an answer')} :"
+                    f" {prompt}"
+                )
+            sys.stdout.flush()
+        if echeance is not None and time.monotonic() >= echeance:
+            _announce_default(default)
+            return default
 
 
 def make_ask(default, seconds=None):
