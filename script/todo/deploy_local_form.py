@@ -618,19 +618,17 @@ def fail2ban_from_form(v):
 
 
 def _exposures(cfg, records, facts):
-    """Les workspaces vus par le pare-feu : chaque enregistrement docker
-    ou git, la config déployée `cfg` à la place de celui de même chemin
-    (ou ajoutée à la fin) — la règle de `plan.firewall_steps`."""
-    path = (cfg.workspace or "").rstrip("/")
-    out = []
-    for record in records or []:
-        if getattr(record, "mode", None) not in dl_plan.MODES:
-            continue
-        if str(record.path).rstrip("/") == path:
-            continue
-        out.append(firewall.WorkspaceExposure.from_record(record, facts))
-    out.append(firewall.WorkspaceExposure.from_config(cfg, facts))
-    return out
+    """Les workspaces vus par le pare-feu, choisis par la fonction même du
+    plan (`plan._security_items`) : chaque enregistrement docker ou git
+    GÉRÉ, la config déployée `cfg` à la place de celui de même chemin (ou
+    ajoutée à la fin). Un clone de travail (`managed=False`) n'y entre
+    pas : l'aperçu ne l'avertit pas d'un port que le plan n'ouvre pas."""
+    return [
+        firewall.WorkspaceExposure.from_record(record, facts)
+        if record is not None
+        else firewall.WorkspaceExposure.from_config(conf, facts)
+        for record, conf in dl_plan._security_items(records, cfg)
+    ]
 
 
 def _ports_closed(target, fw, ruleset) -> bool:
