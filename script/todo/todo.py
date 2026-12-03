@@ -3977,8 +3977,12 @@ class TODO(
         print(f"{t('To unmount: ')}fusermount -u {mount_point}")
         print(f"nautilus {mount_point}/home/{user}")
 
-    def _get_ssh_params(self):
-        """Prompt for SSH connection parameters. Returns dict or None on cancel."""
+    def _get_ssh_params(self, ask_path=True):
+        """Prompt for SSH connection parameters. Returns dict or None on cancel.
+
+        `ask_path` False skips the remote checkout path, SSH_PATH then
+        empty: the local deployment asks it only for a local image build.
+        """
         host = click.prompt(
             t("Remote host (user@hostname or hostname): "), prompt_suffix=""
         ).strip()
@@ -3997,13 +4001,15 @@ class TODO(
             t("SSH key path (default: ~/.ssh/id_rsa, empty for none): "),
             prompt_suffix="",
         ).strip()
-        path = (
-            click.prompt(
-                t("Remote path (default: ~/erplibre_deploy_2): "),
-                prompt_suffix="",
-            ).strip()
-            or "~/erplibre_deploy_2"
-        )
+        path = ""
+        if ask_path:
+            path = (
+                click.prompt(
+                    t("Remote path (default: ~/erplibre_deploy_2): "),
+                    prompt_suffix="",
+                ).strip()
+                or "~/erplibre_deploy_2"
+            )
         return {
             "SSH_HOST": host,
             "SSH_USER": user,

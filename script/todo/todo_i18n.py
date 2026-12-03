@@ -33995,9 +33995,17 @@ TRANSLATIONS = {
         "fr": "Aucun certificat à renouveler pour {path}",
         "en": "No certificate to renew for {path}",
     },
-    "Path of the ERPLibre checkout on the host": {
-        "fr": "Chemin du checkout ERPLibre sur l'hôte",
-        "en": "Path of the ERPLibre checkout on the host",
+    "ERPLibre checkout on the host to build the image from": {
+        "fr": "Checkout ERPLibre de l'hôte d'où construire l'image",
+        "en": "ERPLibre checkout on the host to build the image from",
+    },
+    "Checkout on the host": {
+        "fr": "Checkout sur l'hôte",
+        "en": "Checkout on the host",
+    },
+    "existing ERPLibre checkout, e.g. ~/erplibre": {
+        "fr": "checkout ERPLibre existant, ex. ~/erplibre",
+        "en": "existing ERPLibre checkout, e.g. ~/erplibre",
     },
     "Tag number or image reference": {
         "fr": "Numéro d'étiquette ou référence d'image",

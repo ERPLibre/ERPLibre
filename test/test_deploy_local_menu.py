@@ -928,7 +928,7 @@ class TestCible(Banc):
             "SSH_KEY": "",
             "SSH_PATH": "~/erplibre_deploy_2",
         }
-        todo._get_ssh_params = lambda: params
+        todo._get_ssh_params = lambda **_kw: params
         with mock.patch.object(
             runner_mod.SshRunner, "from_params", return_value=distant
         ):
@@ -956,7 +956,7 @@ class TestCibleDepuisSshConfig(Banc):
         todo = self.todo(RunnerFactice())
         todo._ssh_config_entries = lambda path: list(entrees)
         manuel = {"SSH_HOST": "manuel.example.test", "SSH_PATH": "~/x"}
-        todo._get_ssh_params = lambda: dict(manuel)
+        todo._get_ssh_params = lambda **_kw: dict(manuel)
         distant = RunnerFactice(target="ssh:vm_demo")
         with (
             mock.patch.object(
@@ -970,9 +970,7 @@ class TestCibleDepuisSshConfig(Banc):
         return todo, params, sortie.getvalue()
 
     def test_alias_par_defaut(self):
-        todo, params, texte = self.choisir(
-            self.ENTREES, ["", "1"], prompts=["~/erplibre_demo"]
-        )
+        todo, params, texte = self.choisir(self.ENTREES, ["", "1"])
         self.assertIn("~/.ssh/config", texte)
         self.assertIn("vm_demo (192.0.2.10) [exemple]", texte)
         self.assertEqual(
@@ -982,7 +980,7 @@ class TestCibleDepuisSshConfig(Banc):
                 "SSH_USER": "",
                 "SSH_PORT": "",
                 "SSH_KEY": "",
-                "SSH_PATH": "~/erplibre_demo",
+                "SSH_PATH": "",
                 "SSH_FROM_CONFIG": "1",
             },
         )
@@ -2454,7 +2452,7 @@ class TestCibleRefusee(Banc):
                 error="rc 255",
             )
         )
-        todo._get_ssh_params = lambda: {"SSH_HOST": "hote-demo"}
+        todo._get_ssh_params = lambda **_kw: {"SSH_HOST": "hote-demo"}
         with mock.patch.object(
             runner_mod.SshRunner, "from_params", return_value=distant
         ):
@@ -2517,7 +2515,7 @@ class TestEntreeDuSousMenu(Banc):
         todo = self.todo()
         todo._ssh_config_entries = lambda path: list(self.ENTREES)
         retour, texte, fabrique, menu = self.entrer(
-            todo, ["2", "~/erplibre_demo", "0"], saisies=["", "1"]
+            todo, ["2", "0"], saisies=["", "1"]
         )
         self.assertFalse(retour)
         self.assertEqual(
@@ -2527,7 +2525,7 @@ class TestEntreeDuSousMenu(Banc):
                 "SSH_USER": "",
                 "SSH_PORT": "",
                 "SSH_KEY": "",
-                "SSH_PATH": "~/erplibre_demo",
+                "SSH_PATH": "",
                 "SSH_FROM_CONFIG": "1",
             },
         )
@@ -2538,7 +2536,7 @@ class TestEntreeDuSousMenu(Banc):
 
     def test_une_connexion_refusee_repose_la_question(self):
         todo = self.todo()
-        todo._get_ssh_params = lambda: {"SSH_HOST": "hote-demo"}
+        todo._get_ssh_params = lambda **_kw: {"SSH_HOST": "hote-demo"}
         distant = RunnerFactice(target="ssh:exemple@hote-demo")
         distant.open = mock.Mock(
             side_effect=ProbeError(
@@ -2558,7 +2556,7 @@ class TestEntreeDuSousMenu(Banc):
 
     def test_un_hote_non_donne_repose_la_question(self):
         todo = self.todo()
-        todo._get_ssh_params = lambda: None
+        todo._get_ssh_params = lambda **_kw: None
         retour, texte, fabrique, menu = self.entrer(todo, ["2", "1", "0"])
         self.assertFalse(retour)
         fabrique.assert_not_called()
@@ -2587,6 +2585,44 @@ class TestEntreeDuSousMenu(Banc):
         record = workspace_docker()
         self.assertIs(todo._dl_retarget(record), record)
         todo._dl_ask_target.assert_called_once_with()
+
+
+class TestCheckoutDeConstruction(Banc):
+    """Le choix de l'hôte ne demande aucun chemin ; le checkout ERPLibre
+    de l'hôte ne se demande qu'à la construction locale de l'image."""
+
+    def test_saisie_manuelle_sans_chemin(self):
+        todo = self.todo()
+        todo._ssh_config_entries = lambda path: [("vm_demo", {})]
+        todo._get_ssh_params = mock.Mock(return_value={"SSH_HOST": "h"})
+        with mock.patch("builtins.input", side_effect=["1"]):
+            self.assertEqual({"SSH_HOST": "h"}, todo._dl_ask_ssh_params())
+        todo._get_ssh_params.assert_called_once_with(ask_path=False)
+
+    def test_get_ssh_params_sans_chemin(self):
+        todo = self.todo()
+        with mock.patch.object(
+            deploy_local_menu.click,
+            "prompt",
+            side_effect=["hote-demo", "", "", ""],
+        ) as prompt:
+            params = todo._get_ssh_params(ask_path=False)
+        self.assertEqual(4, prompt.call_count)
+        self.assertEqual("", params["SSH_PATH"])
+        self.assertEqual("hote-demo", params["SSH_HOST"])
+
+    def test_construction_locale_demande_le_checkout(self):
+        todo = self.todo(RunnerFactice(target="ssh:hote-demo"))
+        todo._deploy_local_ssh_params = {"SSH_HOST": "hote-demo"}
+        self.assertIsNone(todo._dl_checkout_root())
+        with self.reponses(prompts=["~/erplibre"]) as sortie:
+            chemin = todo._dl_checkout_root(ask=True)
+        self.assertEqual("/home/exemple/erplibre", chemin)
+        self.assertEqual(
+            "~/erplibre", todo._deploy_local_ssh_params["SSH_PATH"]
+        )
+        self.assertEqual("/home/exemple/erplibre", todo._dl_checkout_root())
+        self.assertNotIn("erplibre_deploy_2", sortie.getvalue())
 
 
 class TestGarderUneCibleQuiNeRepondPas(Banc):
