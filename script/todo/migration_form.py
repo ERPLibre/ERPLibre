@@ -9,6 +9,13 @@ et renvoient les MÊMES chaînes de réponse (« c », « n », « r », « q »
 « 0 »..« 4 », « 4.<version> ») que `TodoUpgrade.apply_resume_answer` traduit
 en progression. La décision est donc écrite une seule fois.
 
+Trois réponses n'existent qu'ici, celles de `todo_upgrade.RESUME_TUI_SCREEN`,
+qui quittent le formulaire pour la TUI du lot (migration_batch_tui) sans
+toucher à la progression : « tui_new » (préparer une ou plusieurs bases),
+« tui_continue » (reprendre cette migration dans une session suivie par le
+tableau de bord) et « dashboard » (le tableau de bord seul). « n » reste la
+nouvelle migration en ligne de commande.
+
 - run_resume_tui(ctx, run_app=True) : renvoie la réponse, ou None pour
   retomber sur les invites en ligne.
 
@@ -62,13 +69,16 @@ def run_resume_tui(ctx, run_app: bool = True):
         #steps { height: auto; max-height: 12; border: solid $accent; }
         #bumps { height: auto; max-height: 10; border: solid $panel; }
         .grouptitle { color: $accent; text-style: bold; padding: 1 1 0 1; }
-        #actions { height: auto; padding: 1 1 0 1; }
+        #actions, #tui_actions { height: auto; padding: 1 1 0 1; }
         #hint { height: auto; color: $text-muted; padding: 0 1; }
         """
         BINDINGS = [
             ("c", "cont", t("Continue where it stopped")),
             ("b", "back_step", t("Go back to a step")),
             ("n", "new", t("New migration, erase everything")),
+            ("t", "tui_new", t("New migration in the TUI")),
+            ("u", "tui_continue", t("Continue in the TUI")),
+            ("d", "dashboard", t("Migration dashboard")),
             ("r", "keep_zip", t("Keep the zip only")),
             ("q", "quit_nothing", t("Quit without doing anything")),
             ("escape", "quit_nothing", t("Quit without doing anything")),
@@ -98,10 +108,21 @@ def run_resume_tui(ctx, run_app: bool = True):
                         variant="primary",
                         id="a_cont",
                     )
-                    yield Button(t("New migration"), id="a_new")
+                    yield Button(t("New migration in CLI"), id="a_new")
                     yield Button(t("Go back to a step"), id="a_back")
                     yield Button(t("Keep the zip only"), id="a_keep")
                     yield Button(t("Quit"), id="a_quit")
+                with Horizontal(id="tui_actions"):
+                    yield Button(
+                        t("Continue in the TUI"),
+                        variant="success",
+                        id="a_tui_continue",
+                    )
+                    yield Button(
+                        t("New migration in the TUI (one or more databases)"),
+                        id="a_tui_new",
+                    )
+                    yield Button(t("Migration dashboard"), id="a_dashboard")
                 yield Static(
                     f"  {t('Enter on a step or a version = replay from there')}"
                     f"   ·   b = {t('Go back to a step')}",
@@ -166,6 +187,9 @@ def run_resume_tui(ctx, run_app: bool = True):
                 "a_new": "n",
                 "a_keep": "r",
                 "a_quit": "q",
+                "a_tui_continue": "tui_continue",
+                "a_tui_new": "tui_new",
+                "a_dashboard": "dashboard",
             }
             value = mapping.get(event.button.id)
             if value:
@@ -194,6 +218,15 @@ def run_resume_tui(ctx, run_app: bool = True):
 
         def action_quit_nothing(self) -> None:
             self._answer("q")
+
+        def action_tui_new(self) -> None:
+            self._answer("tui_new")
+
+        def action_tui_continue(self) -> None:
+            self._answer("tui_continue")
+
+        def action_dashboard(self) -> None:
+            self._answer("dashboard")
 
     app = Resume()
     app._result = result  # lecture par les tests headless

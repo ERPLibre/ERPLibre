@@ -419,6 +419,85 @@ def default_target_index(lst_version, actuelle, declared=None, plafond=None):
     return nombres.index(atteinte) + 1
 
 
+# Les réponses de l'écran de reprise TUI qui quittent le formulaire pour la
+# TUI du lot, et l'écran que chacune ouvre (pending_tui). Le formulaire les
+# rend comme les autres choix ; aucune n'a d'équivalent en ligne de commande.
+RESUME_TUI_SCREEN = {
+    "tui_new": {"screen": "prepare"},
+    "tui_continue": {"screen": "dashboard", "launch_here": True},
+    "dashboard": {"screen": "dashboard"},
+}
+
+
+def parse_migration_args(argv):
+    """Les préréglages de `./todo.sh migration`, en dict.
+
+    `argv` : les arguments après « migration ». Ne rend que les clés
+    données : `file`, `database`, `target` (« 18.0 »), `auto` (bool, de
+    --auto / --no-auto), `ui` (« cli » ou « tui »), `resume` (une réponse
+    de l'écran de reprise, « c » pour continuer), `dashboard` (True).
+    Chaque clé présente remplace l'invite correspondante. Un argument
+    inconnu termine par SystemExit(2), comme argparse.
+    """
+    import argparse
+
+    parser = argparse.ArgumentParser(
+        prog="./todo.sh migration",
+        description=t("Migrate a database, with optional presets."),
+    )
+    parser.add_argument("--file", help=t("Zip backup to migrate."))
+    parser.add_argument("--database", help=t("Name of the work database."))
+    parser.add_argument("--target", help=t("Target Odoo version, e.g. 18.0."))
+    auto = parser.add_mutually_exclusive_group()
+    auto.add_argument(
+        "--auto",
+        dest="auto",
+        action="store_const",
+        const=True,
+        help=t("Auto-answer: take each default after the delay."),
+    )
+    auto.add_argument(
+        "--no-auto",
+        dest="auto",
+        action="store_const",
+        const=False,
+        help=t("No auto-answer: wait for each answer."),
+    )
+    parser.add_argument(
+        "--ui", choices=("cli", "tui"), help=t("Interface of the migration.")
+    )
+    parser.add_argument(
+        "--resume", help=t("Answer of the resume screen, c = continue.")
+    )
+    parser.add_argument(
+        "--dashboard",
+        action="store_true",
+        default=None,
+        help=t("Open the migration dashboard, start nothing."),
+    )
+    ns = parser.parse_args(argv)
+    return {cle: val for cle, val in vars(ns).items() if val is not None}
+
+
+def target_from_preset(cible, lst_version):
+    """La version de `lst_version` qui vaut `cible`, ou None.
+
+    Comparaison en nombres : « 18 », « 18.0 » et « 18.00 » désignent la
+    même version, et la valeur rendue est celle de la liste.
+    """
+    try:
+        voulue = float(cible)
+    except (TypeError, ValueError):
+        return None
+    for version in lst_version:
+        try:
+            if float(version) == voulue:
+                return version
+        except (TypeError, ValueError):
+            continue
+    return None
+
+
 def migration_file_problem(chemin):
     """Ce qui empêche `chemin` de servir de sauvegarde, ou None s'il sert.
 
@@ -481,8 +560,18 @@ def database_name_from_file(chemin, defaut="test", limite=NOM_BASE_MAX):
 
 
 class TodoUpgrade:
-    def __init__(self, todo):
+    def __init__(self, todo, preset=None):
         self.file_path = None
+        # Réponses données d'avance (parse_migration_args) : chaque invite
+        # concernée les prend sans demander.
+        self.preset = dict(preset or {})
+        # Écran de la TUI du lot à ouvrir APRÈS la libération du verrou ;
+        # execute_odoo_upgrade le pose et rend la main.
+        self.pending_tui = None
+        # Vrai seulement quand execute_odoo_upgrade atteint l'étape finale :
+        # chaque arrêt anticipé rend la main sans le poser, et le code de
+        # sortie de `./todo.sh migration` en découle.
+        self.finished = False
         self.dir_path = None
         self.todo = todo
         migration_state.adopt_legacy()
@@ -781,9 +870,20 @@ class TodoUpgrade:
         of every step and lets the user replay from any of them.
         """
         ctx = self.resume_context(old_dct_progression)
-        answer = None
-        if use_tui:
+        answer = self.preset_value("resume")
+        if answer is not None:
+            # Réponse donnée d'avance : l'état s'affiche quand même, pour
+            # que la sortie dise d'où la migration repart.
+            self.print_resume(ctx)
+            print(f"💬 {t('Your choice')} : {answer}")
+        elif use_tui:
             answer = self.resume_tui(ctx)
+            ecran = RESUME_TUI_SCREEN.get(answer)
+            if ecran:
+                # La TUI du lot s'ouvre après la libération du verrou :
+                # rien n'est changé ici, la migration n'est pas reprise.
+                self.pending_tui = dict(ecran)
+                return None
         if answer is None:
             self.print_resume(ctx)
             # `self.ask` et non input() : en auto-exécution, la reprise
@@ -794,15 +894,18 @@ class TodoUpgrade:
         return self.apply_resume_answer(old_dct_progression, answer, ctx)
 
     @staticmethod
-    def ask_ui():
+    def ask_ui(preset=None):
         """Interface of the migration: TUI, line-by-line prompts, or the
         read-only statistics screen. Returns None to leave the tool.
 
         The preference can settle it in advance (TODO > Configuration);
         « ask » asks. Same contract as the QEMU deployment — except for
         « stats », which is never a stored default: it does nothing, so
-        landing there every time would only be in the way.
+        landing there every time would only be in the way. A `preset`
+        dict with « ui » decides before the preference.
         """
+        if (preset or {}).get("ui") in ("tui", "cli"):
+            return preset["ui"]
         try:
             from script.todo import todo_prefs
 
@@ -1092,6 +1195,11 @@ class TodoUpgrade:
     MAX_ERROR_RETRY = 3
     MAX_ERROR_TURNS = 8
 
+    def preset_value(self, cle, defaut=None):
+        """Le préréglage `cle`, ou `defaut`. getattr : les tests bâtissent
+        l'objet par __new__, sans passer par __init__."""
+        return (getattr(self, "preset", None) or {}).get(cle, defaut)
+
     def prompt_auto_execute(self):
         """Proposer que les invites prennent leur défaut après un délai.
 
@@ -1107,16 +1215,33 @@ class TodoUpgrade:
         # shell ferait répondre « oui » à la place de quelqu'un — et cette
         # réponse-là engage toutes les suivantes.
         auto_ask.export(False)
-        answer = (
-            auto_ask.ask(
-                f"💬 {t('Auto-run: take the default answer after')}"
-                f" {self.AUTO_DELAY} {t('seconds?')} (y/N) : ",
-                default="n",
+        drapeau = auto_ask.auto_file()
+        preset = self.preset_value("auto")
+        if drapeau and os.path.exists(drapeau):
+            # Piloté de l'extérieur : la case de la TUI a déjà répondu, et
+            # elle peut changer d'avis en cours de route. Le fichier prime
+            # sur le préréglage, qui l'écraserait d'une valeur périmée.
+            self.auto_execute = auto_ask.read_auto(drapeau)
+        elif preset is not None:
+            self.auto_execute = bool(preset)
+            # Le drapeau fait autorité sur l'environnement : le préréglage
+            # y est écrit, sinon il ne vaudrait pour aucune invite.
+            if drapeau:
+                auto_ask.set_auto(drapeau, self.auto_execute)
+        elif drapeau:
+            # Drapeau annoncé mais pas encore posé : il vaut non.
+            self.auto_execute = auto_ask.read_auto(drapeau)
+        else:
+            answer = (
+                auto_ask.ask(
+                    f"💬 {t('Auto-run: take the default answer after')}"
+                    f" {self.AUTO_DELAY} {t('seconds?')} (y/N) : ",
+                    default="n",
+                )
+                .strip()
+                .lower()
             )
-            .strip()
-            .lower()
-        )
-        self.auto_execute = answer == "y"
+            self.auto_execute = answer == "y"
         # Dans l'ENVIRONNEMENT, car c'est le seul canal qu'un sous-processus
         # partage avec nous : la moitié des invites d'une migration sont
         # posées par des outils lancés à part — désinstalleur de thème,
@@ -1687,7 +1812,7 @@ class TodoUpgrade:
         # L'écran de statistiques ne fait rien : on y revient autant de fois
         # qu'on veut, et on repose ensuite le choix d'interface.
         while True:
-            ui = self.ask_ui()
+            ui = self.ask_ui(getattr(self, "preset", None))
             if ui is None:
                 return
             if ui != "stats":
@@ -1695,19 +1820,24 @@ class TodoUpgrade:
             self.show_stats()
         use_tui = ui == "tui"
 
-        if os.path.exists(UPGRADE_DATABASE_CONFIG_LOG):
-            old_dct_progression = self.read_progression()
-            if old_dct_progression:
-                resumed = self.prompt_resume(old_dct_progression, use_tui)
-                if resumed is None:
-                    return
-                self.dct_progression, changed = resumed
-                if changed:
-                    self.write_config()
-            elif use_tui:
-                print(f"ℹ️  {t('No migration in progress to resume.')}")
-        elif use_tui:
+        old_dct_progression = (
+            self.read_progression()
+            if os.path.exists(UPGRADE_DATABASE_CONFIG_LOG)
+            else {}
+        )
+        if old_dct_progression:
+            resumed = self.prompt_resume(old_dct_progression, use_tui)
+            if resumed is None:
+                return
+            self.dct_progression, changed = resumed
+            if changed:
+                self.write_config()
+        elif use_tui and not self.preset_value("file"):
+            # Rien à reprendre : la TUI ouvre l'écran de préparation d'un
+            # lot, une base ou plusieurs, après la libération du verrou.
             print(f"ℹ️  {t('No migration in progress to resume.')}")
+            self.pending_tui = {"screen": "prepare"}
+            return
 
         if "migration_file" in self.dct_progression:
             self.file_path = self.dct_progression["migration_file"]
@@ -1715,7 +1845,7 @@ class TodoUpgrade:
             print("")
             print(t("Select the zip file of your database backup."))
 
-            self.file_path = self.ask(
+            self.file_path = self.preset_value("file") or self.ask(
                 f"💬 {t('Give the path of the file, or empty to use a file')}"
                 f" {t('browser, or type')} 'remote'"
                 f" {t('to download from production')} : "
@@ -1779,6 +1909,20 @@ class TodoUpgrade:
 
         if "target_odoo_version" in self.dct_progression:
             odoo_target_version = self.dct_progression["target_odoo_version"]
+        elif self.preset_value("target"):
+            odoo_target_version = target_from_preset(
+                self.preset_value("target"),
+                [v.get("prompt_description") for v in lst_odoo_version],
+            )
+            if not odoo_target_version:
+                print(
+                    f"❌ {t('Target version not offered for this database')}"
+                    f" : {self.preset_value('target')}"
+                )
+                return
+            print(f"✅ {t('Target version')} {odoo_target_version}")
+            self.dct_progression["target_odoo_version"] = odoo_target_version
+            self.write_config()
         else:
             # Le défaut est un NUMÉRO calculé sur la liste réellement
             # affichée : une version de plus dans le catalogue le déplace.
@@ -3248,6 +3392,7 @@ class TodoUpgrade:
         msg = "6 - Migration finished"
         self.print_step(msg)
         self.add_comment_progression(msg)
+        self.finished = True
 
         cmd_backup_template = f"./odoo_bin.sh db dump {database_name_upgrade} --image"
         cmd_backup = f"{cmd_backup_template} {database_name_upgrade}_finish_{datetime.datetime.now().strftime('%Y%m%d%H%M%S')}"
@@ -4747,7 +4892,11 @@ print({fin!r})
         puis Entrée les écrase — le défaut, que prend l'auto-exécution — ou
         un autre nom est proposé et contrôlé à son tour.
         """
-        reponse = ""
+        # Un nom donné d'avance vaut la première réponse, et l'écrasement
+        # des bases existantes, le défaut, sans le demander. Refusé (nom pris
+        # sur le serveur du système), on retombe sur l'invite.
+        reponse = self.preset_value("database") or ""
+        impose = bool(reponse)
         refus = 0
         while True:
             nom = reponse or (
@@ -4767,6 +4916,7 @@ print({fin!r})
                     f" {t('and restoring here would delete its files.')}"
                     f" {t('Choose another name.')}"
                 )
+                impose = False
                 refus += 1
                 if refus >= 3:
                     return None
@@ -4781,6 +4931,8 @@ print({fin!r})
             )
             for base in lst_ecrase:
                 print(f"   - {base}")
+            if impose:
+                return nom
             reponse = self.ask(
                 f"💬 {t('Enter = overwrite them, or type another database name')} : "
             ).strip()

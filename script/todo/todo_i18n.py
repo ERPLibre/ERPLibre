@@ -14468,10 +14468,6 @@ TRANSLATIONS = {
         "fr": "généré le",
         "en": "generated on",
     },
-    "log": {
-        "fr": "journal",
-        "en": "log",
-    },
     "more line(s)": {
         "fr": "ligne(s) de plus",
         "en": "more line(s)",
@@ -30177,6 +30173,384 @@ TRANSLATIONS = {
     "Cannot restart {service}.": {
         "fr": "Impossible de relancer {service}.",
         "en": "Cannot restart {service}.",
+    },
+    # Migration : lot de bases en TUI, sessions tmux (tmux_session.py,
+    # migration_batch.py, migration_batch_tui.py, auto_ask.py, todo_upgrade.py)
+    "tmux is not installed. Command to install it:": {
+        "fr": "tmux n'est pas installé. Commande pour l'installer :",
+        "en": "tmux is not installed. Command to install it:",
+    },
+    "tmux is not installed and no known package manager was found.": {
+        "fr": "tmux n'est pas installé et aucun gestionnaire de paquets connu n'a été trouvé.",
+        "en": "tmux is not installed and no known package manager was found.",
+    },
+    "tmux installation failed:": {
+        "fr": "L'installation de tmux a échoué :",
+        "en": "tmux installation failed:",
+    },
+    "The migration TUI needs tmux, which is missing. Install:": {
+        "fr": "La TUI de migration a besoin de tmux, qui manque. Installer :",
+        "en": "The migration TUI needs tmux, which is missing. Install:",
+    },
+    "tmux with a status bar; F6 detaches": {
+        "fr": "tmux avec une barre d'état ; F6 détache",
+        "en": "tmux with a status bar; F6 detaches",
+    },
+    "Nothing, stay in CLI": {
+        "fr": "Rien, rester en CLI",
+        "en": "Nothing, stay in CLI",
+    },
+    "Choice (Enter = 1): ": {
+        "fr": "Choix (Entrée = 1) : ",
+        "en": "Choice (Enter = 1): ",
+    },
+    "byobu is only in the AUR here, and neither yay nor paru is installed.": {
+        "fr": "byobu n'est que dans l'AUR ici, et ni yay ni paru n'est installé.",
+        "en": "byobu is only in the AUR here, and neither yay nor paru is installed.",
+    },
+    "Install tmux instead? [y/N] ": {
+        "fr": "Installer tmux à la place ? [y/N] ",
+        "en": "Install tmux instead? [y/N] ",
+    },
+    "Refresh the files": {
+        "fr": "Rafraîchir les fichiers",
+        "en": "Refresh the files",
+    },
+    "To come back to the dashboard, detach with": {
+        "fr": "Pour revenir au tableau de bord, détacher avec",
+        "en": "To come back to the dashboard, detach with",
+    },
+    "Terminal multiplexer of the migration": {
+        "fr": "Multiplexeur de terminal de la migration",
+        "en": "Terminal multiplexer of the migration",
+    },
+    "byobu (tmux with a status bar)": {
+        "fr": "byobu (tmux avec une barre d'état)",
+        "en": "byobu (tmux with a status bar)",
+    },
+    "tmux": {
+        "fr": "tmux",
+        "en": "tmux",
+    },
+    "Install tmux now? [y/N] ": {
+        "fr": "Installer tmux maintenant ? [o/N] ",
+        "en": "Install tmux now? [y/N] ",
+    },
+    "Auto-answer on": {
+        "fr": "Auto-réponse activée",
+        "en": "Auto-answer on",
+    },
+    "Auto-answer off, waiting for an answer": {
+        "fr": "Auto-réponse désactivée, en attente d'une réponse",
+        "en": "Auto-answer off, waiting for an answer",
+    },
+    "Migrate a database, with optional presets.": {
+        "fr": "Migrer une base, avec des réponses données d'avance.",
+        "en": "Migrate a database, with optional presets.",
+    },
+    "Zip backup to migrate.": {
+        "fr": "Sauvegarde zip à migrer.",
+        "en": "Zip backup to migrate.",
+    },
+    "Name of the work database.": {
+        "fr": "Nom de la base de travail.",
+        "en": "Name of the work database.",
+    },
+    "Target Odoo version, e.g. 18.0.": {
+        "fr": "Version d'Odoo cible, p. ex. 18.0.",
+        "en": "Target Odoo version, e.g. 18.0.",
+    },
+    "Auto-answer: take each default after the delay.": {
+        "fr": "Auto-réponse : prendre chaque défaut après le délai.",
+        "en": "Auto-answer: take each default after the delay.",
+    },
+    "No auto-answer: wait for each answer.": {
+        "fr": "Sans auto-réponse : attendre chaque réponse.",
+        "en": "No auto-answer: wait for each answer.",
+    },
+    "Interface of the migration.": {
+        "fr": "Interface de la migration.",
+        "en": "Interface of the migration.",
+    },
+    "Answer of the resume screen, c = continue.": {
+        "fr": "Réponse de l'écran de reprise, c = continuer.",
+        "en": "Answer of the resume screen, c = continue.",
+    },
+    "Open the migration dashboard, start nothing.": {
+        "fr": "Ouvrir le tableau de bord des migrations, sans rien démarrer.",
+        "en": "Open the migration dashboard, start nothing.",
+    },
+    "Target version": {
+        "fr": "Version cible",
+        "en": "Target version",
+    },
+    "Target version not offered for this database": {
+        "fr": "Version cible non proposée pour cette base",
+        "en": "Target version not offered for this database",
+    },
+    "The migration TUI is unavailable": {
+        "fr": "La TUI de migration n'est pas disponible",
+        "en": "The migration TUI is unavailable",
+    },
+    "Continuing the migration in CLI.": {
+        "fr": "La migration continue en ligne de commande.",
+        "en": "Continuing the migration in CLI.",
+    },
+    "No database to migrate.": {
+        "fr": "Aucune base à migrer.",
+        "en": "No database to migrate.",
+    },
+    "No Odoo version found in manifest.json of": {
+        "fr": "Aucune version d'Odoo dans le manifest.json de",
+        "en": "No Odoo version found in manifest.json of",
+    },
+    "Migration of the database": {
+        "fr": "Migration de la base",
+        "en": "Migration of the database",
+    },
+    "Estimated memory need exceeds available memory:": {
+        "fr": "La mémoire estimée dépasse la mémoire disponible :",
+        "en": "Estimated memory need exceeds available memory:",
+    },
+    "Estimated disk need exceeds free disk space:": {
+        "fr": "Le disque estimé dépasse l'espace disque libre :",
+        "en": "Estimated disk need exceeds free disk space:",
+    },
+    "More migrations than CPU cores:": {
+        "fr": "Plus de migrations que de cœurs :",
+        "en": "More migrations than CPU cores:",
+    },
+    "This tmux session already exists:": {
+        "fr": "Cette session tmux existe déjà :",
+        "en": "This tmux session already exists:",
+    },
+    "Creating the working checkout": {
+        "fr": "Création du checkout de travail",
+        "en": "Creating the working checkout",
+    },
+    "Invalid database name": {
+        "fr": "Nom de base invalide",
+        "en": "Invalid database name",
+    },
+    "lowercase letters, digits and _ only": {
+        "fr": "minuscules, chiffres et _ seulement",
+        "en": "lowercase letters, digits and _ only",
+    },
+    "No target version for": {
+        "fr": "Aucune version cible pour",
+        "en": "No target version for",
+    },
+    "Same database name twice in the batch:": {
+        "fr": "Le même nom de base deux fois dans le lot :",
+        "en": "Same database name twice in the batch:",
+    },
+    "A migration of this database is already in the dashboard:": {
+        "fr": "Une migration de cette base est déjà au tableau de bord :",
+        "en": "A migration of this database is already in the dashboard:",
+    },
+    "Will overwrite existing databases:": {
+        "fr": "Écrasera des bases existantes :",
+        "en": "Will overwrite existing databases:",
+    },
+    "Migration dashboard": {
+        "fr": "📊 Tableau de bord des migrations",
+        "en": "📊 Migration dashboard",
+    },
+    "Migration batch: first database in this checkout": {
+        "fr": "🚚 Lot de migrations : première base dans ce checkout",
+        "en": "🚚 Migration batch: first database in this checkout",
+    },
+    "No, a working checkout for each database": {
+        "fr": "Non, un checkout de travail pour chaque base",
+        "en": "No, a working checkout for each database",
+    },
+    "Yes, the others in working checkouts": {
+        "fr": "Oui, les autres dans des checkouts de travail",
+        "en": "Yes, the others in working checkouts",
+    },
+    "New migration in CLI": {
+        "fr": "Nouvelle migration en CLI",
+        "en": "New migration in CLI",
+    },
+    "New migration in the TUI": {
+        "fr": "Nouvelle migration dans la TUI",
+        "en": "New migration in the TUI",
+    },
+    "New migration in the TUI (one or more databases)": {
+        "fr": "Nouvelle migration dans la TUI (une ou plusieurs bases)",
+        "en": "New migration in the TUI (one or more databases)",
+    },
+    "Continue in the TUI": {
+        "fr": "Continuer dans la TUI",
+        "en": "Continue in the TUI",
+    },
+    "Prepare a migration batch": {
+        "fr": "Préparer un lot de migrations",
+        "en": "Prepare a migration batch",
+    },
+    "Estimated need of the batch": {
+        "fr": "Besoin estimé du lot",
+        "en": "Estimated need of the batch",
+    },
+    "free disk": {
+        "fr": "disque libre",
+        "en": "free disk",
+    },
+    "Launch in the TUI": {
+        "fr": "Lancer dans la TUI",
+        "en": "Launch in the TUI",
+    },
+    "Continue in CLI": {
+        "fr": "Continuer en CLI",
+        "en": "Continue in CLI",
+    },
+    "Dashboard": {
+        "fr": "Tableau de bord",
+        "en": "Dashboard",
+    },
+    "Auto-answer": {
+        "fr": "Auto-réponse",
+        "en": "Auto-answer",
+    },
+    "Alert": {
+        "fr": "Alerte",
+        "en": "Alert",
+    },
+    "Source version": {
+        "fr": "Version source",
+        "en": "Source version",
+    },
+    "overwrites": {
+        "fr": "écrase",
+        "en": "overwrites",
+    },
+    "Remove": {
+        "fr": "Retirer",
+        "en": "Remove",
+    },
+    "Apply the target to all": {
+        "fr": "Appliquer la cible à tous",
+        "en": "Apply the target to all",
+    },
+    "First here, the others in working checkouts": {
+        "fr": "La première ici, les autres en checkout de travail",
+        "en": "First here, the others in working checkouts",
+    },
+    "This checkout has a migration in progress or locked.": {
+        "fr": "Ce checkout a une migration en cours ou verrouillée.",
+        "en": "This checkout has a migration in progress or locked.",
+    },
+    "Path of a zip or a folder, Enter = add": {
+        "fr": "Chemin d'un zip ou d'un dossier, Entrée = ajouter",
+        "en": "Path of a zip or a folder, Enter = add",
+    },
+    "No zip file at this path.": {
+        "fr": "Aucun fichier zip à ce chemin.",
+        "en": "No zip file at this path.",
+    },
+    "Target not offered for": {
+        "fr": "Cible non proposée pour",
+        "en": "Target not offered for",
+    },
+    "Fix the errors before launching.": {
+        "fr": "Corrigez les erreurs avant de lancer.",
+        "en": "Fix the errors before launching.",
+    },
+    "The CLI migrates one database at a time.": {
+        "fr": "La ligne de commande migre une base à la fois.",
+        "en": "The CLI migrates one database at a time.",
+    },
+    "Quit, the migrations keep running": {
+        "fr": "Quitter, les migrations continuent",
+        "en": "Quit, the migrations keep running",
+    },
+    "Open in CLI": {
+        "fr": "Ouvrir en CLI",
+        "en": "Open in CLI",
+    },
+    "Output": {
+        "fr": "Sortie",
+        "en": "Output",
+    },
+    "Answer, Enter = send": {
+        "fr": "Réponse, Entrée = envoyer",
+        "en": "Answer, Enter = send",
+    },
+    "Remove from the dashboard": {
+        "fr": "Retirer du tableau de bord",
+        "en": "Remove from the dashboard",
+    },
+    "Quitting stops nothing: each migration keeps running in its tmux session.": {
+        "fr": "Quitter n'arrête rien : chaque migration continue dans sa session tmux.",
+        "en": "Quitting stops nothing: each migration keeps running in its tmux session.",
+    },
+    "No migration in the dashboard.": {
+        "fr": "Aucune migration au tableau de bord.",
+        "en": "No migration in the dashboard.",
+    },
+    "Stop the migration of": {
+        "fr": "Arrêter la migration de",
+        "en": "Stop the migration of",
+    },
+    "Yes, stop it": {
+        "fr": "Oui, l'arrêter",
+        "en": "Yes, stop it",
+    },
+    "No, keep it running": {
+        "fr": "Non, la laisser tourner",
+        "en": "No, keep it running",
+    },
+    "Running": {
+        "fr": "En cours",
+        "en": "Running",
+    },
+    "Waiting for an answer": {
+        "fr": "Attend une réponse",
+        "en": "Waiting for an answer",
+    },
+    "Finished": {
+        "fr": "Terminée",
+        "en": "Finished",
+    },
+    "Failed": {
+        "fr": "Échouée",
+        "en": "Failed",
+    },
+    "Session closed": {
+        "fr": "Session fermée",
+        "en": "Session closed",
+    },
+    "Not a terminal: the migration TUI cannot open.": {
+        "fr": "Pas un terminal : la TUI de migration ne peut pas s'ouvrir.",
+        "en": "Not a terminal: the migration TUI cannot open.",
+    },
+    "tmux is required to follow the migrations in the TUI.": {
+        "fr": "tmux est requis pour suivre les migrations dans la TUI.",
+        "en": "tmux is required to follow the migrations in the TUI.",
+    },
+    "The migrations keep running in tmux. Dashboard:": {
+        "fr": "Les migrations continuent dans tmux. Tableau de bord :",
+        "en": "The migrations keep running in tmux. Dashboard:",
+    },
+    "tmux could not start the session:": {
+        "fr": "tmux n'a pas pu démarrer la session :",
+        "en": "tmux could not start the session:",
+    },
+    "Check the alerts, then launch again.": {
+        "fr": "Vérifiez les alertes, puis relancez.",
+        "en": "Check the alerts, then launch again.",
+    },
+    "A migration is in progress in this checkout. Archive it and start this one in CLI?": {
+        "fr": "Une migration est en cours dans ce checkout. L'archiver et démarrer celle-ci en CLI ?",
+        "en": "A migration is in progress in this checkout. Archive it and start this one in CLI?",
+    },
+    "Yes, archive and start": {
+        "fr": "Oui, archiver et démarrer",
+        "en": "Yes, archive and start",
+    },
+    "No, go back": {
+        "fr": "Non, revenir",
+        "en": "No, go back",
     },
     # Proxmox : mémoire branchée à chaud d'une VM allumée.
     "the balloon stops there; above it, memory hotplug takes over": {

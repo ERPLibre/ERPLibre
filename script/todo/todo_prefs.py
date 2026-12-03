@@ -36,6 +36,13 @@ DEFAULTS = {
     # (cluster de script/database/migration_cluster.py, pour une sauvegarde
     # produite par un PostgreSQL 16 ou plus ancien).
     "migration_postgresql": "system",
+    # Lot de migrations (script/todo/migration_batch_tui.py) : True fait
+    # migrer la première base du lot dans ce checkout, les autres dans des
+    # checkouts de travail ; False donne un checkout de travail à chacune.
+    "migration_batch_first_here": False,
+    # Multiplexeur des sessions de migration (script/todo/tmux_session.py) :
+    # "byobu" (tmux habillé, F6 détache) ou "tmux". byobu absent → tmux.
+    "migration_multiplexer": "byobu",
     # Checkouts de travail (script/git/worktree_checkout.py), un par
     # migration en parallèle : "common" les range sous worktree_root,
     # "beside" à côté du checkout principal, « <checkout>_<nom> ».

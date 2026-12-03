@@ -1690,6 +1690,20 @@ class TODO(
                 ("16", "PostgreSQL 16 cluster of the migration"),
             ),
         ),
+        "migration_batch_first_here": (
+            "Migration batch: first database in this checkout",
+            (
+                (False, "No, a working checkout for each database"),
+                (True, "Yes, the others in working checkouts"),
+            ),
+        ),
+        "migration_multiplexer": (
+            "Terminal multiplexer of the migration",
+            (
+                ("byobu", "byobu (tmux with a status bar)"),
+                ("tmux", "tmux"),
+            ),
+        ),
         "worktree_location": (
             "Location of the working checkouts",
             (
@@ -1954,6 +1968,18 @@ class TODO(
                         f"({self._pref_label('migration_postgresql')})"
                     )
                 },
+                {
+                    "prompt_description": (
+                        f"{t('Migration batch: first database in this checkout')}"
+                        f"  ({self._pref_label('migration_batch_first_here')})"
+                    )
+                },
+                {
+                    "prompt_description": (
+                        f"{t('Terminal multiplexer of the migration')}  "
+                        f"({self._pref_label('migration_multiplexer')})"
+                    )
+                },
                 {"section": t("Working checkouts")},
                 {
                     "prompt_description": (
@@ -1987,14 +2013,18 @@ class TODO(
             elif status == "5":
                 self._pref_edit("migration_postgresql")
             elif status == "6":
-                self._worktree_location_edit()
+                self._pref_edit("migration_batch_first_here")
             elif status == "7":
-                self._pref_edit("worktree_reference")
+                self._pref_edit("migration_multiplexer")
             elif status == "8":
+                self._worktree_location_edit()
+            elif status == "9":
+                self._pref_edit("worktree_reference")
+            elif status == "10":
                 self.execute.exec_command_live(
                     "make todo", source_erplibre=True
                 )
-            elif status == "9":
+            elif status == "11":
                 n = todo_prefs.reset()
                 print(f"✅ {t('Preferences reset')} ({n})")
             else:
@@ -2121,6 +2151,12 @@ class TODO(
         )
         choices.append(
             {
+                "prompt_description": t("Migration dashboard"),
+                "method": "_migration_dashboard",
+            }
+        )
+        choices.append(
+            {
                 "prompt_description": t("Upgrade Poetry - Dependency of Odoo"),
                 "method": "upgrade_poetry",
             }
@@ -2148,9 +2184,25 @@ class TODO(
             if cmd_no_found:
                 print(t("Command not found !"))
 
-    def _update_odoo_migration(self):
-        """La migration d'une base d'une version d'Odoo vers la suivante."""
-        upgrade = todo_upgrade.TodoUpgrade(self)
+    def _update_odoo_migration(self, preset=None):
+        """La migration d'une base d'une version d'Odoo vers la suivante.
+
+        `preset` : les réponses données d'avance
+        (todo_upgrade.parse_migration_args). Quand la migration pose
+        `pending_tui`, la TUI du lot s'ouvre ici, APRÈS la libération du
+        verrou du checkout : une session qu'elle lance dans ce checkout doit
+        le trouver libre.
+
+        Rend True quand la migration a atteint son étape finale, ou quand
+        la TUI a pris la suite (rien n'a échoué ici) ; False sur tout arrêt
+        anticipé. C'est le code de sortie d'une session du lot.
+        """
+        upgrade = todo_upgrade.TodoUpgrade(self, preset=preset)
+        if (preset or {}).get("dashboard"):
+            # Aucune migration ne démarre, donc aucun verrou n'est pris.
+            upgrade.pending_tui = {"screen": "dashboard"}
+            self._run_pending_tui(upgrade)
+            return True
         # La migration peut brancher ce processus sur son cluster
         # PostgreSQL : le reste du menu retrouve le serveur d'avant.
         pg_avant = {cle: os.environ.get(cle) for cle in ("PGHOST", "PGPORT")}
@@ -2171,6 +2223,45 @@ class TODO(
                     os.environ.pop(cle, None)
                 else:
                     os.environ[cle] = valeur
+        if isinstance(getattr(upgrade, "pending_tui", None), dict):
+            return self._run_pending_tui(upgrade)
+        return bool(getattr(upgrade, "finished", False))
+
+    def _migration_dashboard(self):
+        """Le tableau de bord des migrations du lot : rien ne démarre,
+        aucun verrou n'est pris ; `./todo.sh migration --dashboard`."""
+        self._update_odoo_migration(preset={"dashboard": True})
+
+    def _run_pending_tui(self, upgrade):
+        """Ouvrir l'écran `upgrade.pending_tui` de la TUI du lot.
+
+        `migration_batch_tui.run(pending)` rend None quand tout s'est fait
+        dans la TUI, ou un dict de préréglages pour continuer en ligne de
+        commande dans ce checkout : la migration est alors relancée avec
+        ces préréglages, interface « cli » imposée, l'auto-exécution déjà
+        choisie reprise si le dict ne la donne pas. Module absent : l'écran
+        de préparation retombe sur la ligne de commande, le tableau de bord
+        le dit et rend la main. Rend le résultat de la migration relancée,
+        True quand la TUI a tout pris en charge.
+        """
+        pending = upgrade.pending_tui
+        upgrade.pending_tui = None
+        try:
+            from script.todo import migration_batch_tui
+        except ImportError as exc:
+            print(f"⚠️ {t('The migration TUI is unavailable')} : {exc}")
+            if pending.get("screen") == "dashboard":
+                return True
+            suite = {}
+        else:
+            suite = migration_batch_tui.run(pending)
+            if not isinstance(suite, dict):
+                return True
+        suite = dict(suite, ui="cli")
+        if "auto" not in suite and hasattr(upgrade, "auto_execute"):
+            suite["auto"] = upgrade.auto_execute
+        print(f"\n➤ {t('Continuing the migration in CLI.')}")
+        return self._update_odoo_migration(preset=suite)
 
     def prompt_execute_deploy(self):
         print(f"🤖 {t('Deploy ERPLibre to a local directory!')}")
@@ -8626,9 +8717,21 @@ if __name__ == "__main__":
             raise SystemExit(todo.install_cli(sys.argv[2:]))
         # La migration d'une base, sans passer par le menu : c'est ainsi
         # qu'une migration se lance dans un checkout de travail.
+        # Les options (--file, --database, --target, --auto, --ui, --resume,
+        # --dashboard) répondent d'avance aux invites : c'est ainsi que la
+        # TUI du lot lance une migration par base sans rien demander.
+        # Code de sortie : 0 quand la migration atteint son étape finale,
+        # 1 sur un arrêt anticipé, 130 sur une interruption — le tableau de
+        # bord du lot en tire « finie » ou « échouée ».
         if sys.argv[1:2] == ["migration"]:
-            todo._update_odoo_migration()
-            raise SystemExit(0)
+            try:
+                reussi = todo._update_odoo_migration(
+                    preset=todo_upgrade.parse_migration_args(sys.argv[2:])
+                )
+            except (KeyboardInterrupt, click.exceptions.Abort):
+                print(t("Keyboard interrupt"))
+                raise SystemExit(130)
+            raise SystemExit(0 if reussi else 1)
         if sys.argv[1:2] == ["fd-limit"]:
             raise SystemExit(todo.fd_limit_cli(sys.argv[2:]))
         if (

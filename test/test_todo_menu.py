@@ -2316,11 +2316,12 @@ class TestUpdateMenuNumbering(MenuCoherence, unittest.TestCase):
 
     SOURCE = TODO_DIR / "todo.py"
     ENTRY = "def prompt_execute_update(self):"
-    END = "def _update_odoo_migration(self):"
+    END = "def _update_odoo_migration(self"
     MINIMUM = 1
 
     EXPECTED = {
         "Upgrade Odoo - Migration Database": "_update_odoo_migration",
+        "Migration dashboard": "_migration_dashboard",
         "Upgrade Poetry - Dependency of Odoo": "upgrade_poetry",
     }
 
@@ -2407,6 +2408,7 @@ class TestPremiereEntreeJoignable(unittest.TestCase):
         menu.fill_help_info = lambda choices: ""
         menu.execute_from_configuration = mock.Mock()
         menu._update_odoo_migration = mock.Mock()
+        menu._migration_dashboard = mock.Mock()
         menu.upgrade_poetry = mock.Mock()
         with (
             mock.patch.object(module.click, "prompt", side_effect=saisies),
@@ -2422,7 +2424,8 @@ class TestPremiereEntreeJoignable(unittest.TestCase):
         attendus = {
             "1": "execute_from_configuration",
             "2": "_update_odoo_migration",
-            "3": "upgrade_poetry",
+            "3": "_migration_dashboard",
+            "4": "upgrade_poetry",
         }
         for rang, methode in attendus.items():
             with self.subTest(rang=rang):
@@ -2438,7 +2441,7 @@ class TestPremiereEntreeJoignable(unittest.TestCase):
                     )
 
     def test_update_refuse_le_rang_au_dela_de_la_liste(self):
-        menu, rendu, introuvable = self.lancer_update(["4", "0"])
+        menu, rendu, introuvable = self.lancer_update(["5", "0"])
         self.assertIs(rendu, False)
         self.assertTrue(introuvable)
 
