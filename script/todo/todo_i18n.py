@@ -30901,6 +30901,18 @@ TRANSLATIONS = {
         "fr": "migrations",
         "en": "migrations",
     },
+    "error(s)": {
+        "fr": "erreur(s)",
+        "en": "error(s)",
+    },
+    "warning(s)": {
+        "fr": "avertissement(s)",
+        "en": "warning(s)",
+    },
+    "scroll to read them all": {
+        "fr": "faire défiler pour tout lire",
+        "en": "scroll to read them all",
+    },
     "Refresh the files": {
         "fr": "Rafraîchir les fichiers",
         "en": "Refresh the files",

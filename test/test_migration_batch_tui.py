@@ -294,6 +294,30 @@ class TestPreparer(Isolation, AsyncCase):
             await pilot.pause()
             self.assertFalse(app.screen.rows[0]["auto"])
 
+    async def test_beaucoup_d_avertissements_la_zone_defile(self):
+        app = self.app()
+        async with app.run_test(size=(200, 50)) as pilot:
+            ecran = app.screen
+            ecran.toggle_file(self.a)
+            await pilot.pause()
+            ecran.rows[0]["overwrite"] = [f"base_{i}" for i in range(30)]
+            ecran.refresh_view()
+            await pilot.pause()
+            zone = ecran.query_one("#messages_scroll")
+            texte = str(ecran.query_one("#messages").render())
+            # La ligne nomme la sauvegarde et compte les bases.
+            self.assertIn("alpha.zip", texte)
+            self.assertIn("30", texte)
+            self.assertLessEqual(zone.region.height, 10)
+            for _ in range(15):
+                ecran.rows.append(dict(ecran.rows[0], database=f"autre{_}"))
+            ecran.refresh_view()
+            await pilot.pause()
+            self.assertGreater(zone.max_scroll_y, 0)
+            zone.scroll_end(animate=False)
+            await pilot.pause()
+            self.assertGreater(zone.scroll_y, 0)
+
     async def test_les_fichiers_cochés_font_des_lignes(self):
         app = self.app()
         async with app.run_test(size=(200, 50)) as pilot:
