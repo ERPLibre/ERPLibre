@@ -479,6 +479,27 @@ class TestSnapshot(Checkout):
                     },
                 )
 
+    def test_gel_de_manifest_l_emporte_sur_sa_copie_locale(self):
+        """Un manifeste local qui porte une copie ancienne du gel ne masque
+        pas le gel de `manifest/` : le dépôt sur le gel de `manifest/` est
+        conforme, pas en avance sur la copie. Sans fichier source qui
+        déclare le projet, la copie locale reste le gel."""
+        self.local[WEB18]["freeze-revision"] = self.sha["o1"]
+        self.local[WEB18]["fork-upstream-freeze-revision"] = self.sha["u1"]
+        self.local["odoo18.0/addons/R_ahead"]["freeze-revision"] = self.sha["o1"]
+        self.ecrire_local()
+        _code, d = self.lancer()
+        r = self.depots(d)
+        self.assertEqual(r[WEB18]["freeze_revision"], self.sha["o2"])
+        self.assertEqual(
+            r[WEB18]["freeze"],
+            {"ahead": 0, "behind": 0, "alignment": "conforme"},
+        )
+        self.assertEqual(r[WEB18]["upstream"]["freeze_revision"], self.sha["u2"])
+        self.assertEqual(
+            r["odoo18.0/addons/R_ahead"]["freeze_revision"], self.sha["o1"]
+        )
+
     def test_gel_des_fragments_communs_et_des_autres_versions(self):
         """Le gel d'un fragment commun listé dans conf/ compte ; celui
         d'une autre version d'Odoo que l'active, que la fusion ignore,

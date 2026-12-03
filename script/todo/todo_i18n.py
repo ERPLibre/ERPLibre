@@ -4451,6 +4451,10 @@ TRANSLATIONS = {
         "fr": "Gel mis à jour dans :",
         "en": "Freeze updated in:",
     },
+    "No manifest file carries the current freeze of:": {
+        "fr": "Aucun fichier manifeste ne porte le gel actuel de :",
+        "en": "No manifest file carries the current freeze of:",
+    },
     "Checking that the sync discards no local commit…": {
         "fr": "Vérification que la synchronisation n'abandonne aucun commit local…",
         "en": "Checking that the sync discards no local commit…",

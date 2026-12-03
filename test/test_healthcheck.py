@@ -1879,6 +1879,61 @@ class TestResolutions(unittest.TestCase):
         self.assertEqual(maj.call_args_list[-1].args[1], [publie])
         self.assertIn("git push x", "\n".join(lignes))
 
+    def test_freeze_update_names_repositories_no_manifest_carries(self):
+        """Un dépôt dont aucun fichier manifeste ne porte l'ancien gel est
+        nommé, au lieu d'un seul « Rien n'a changé »."""
+        ecrit = {
+            "name": "e.git",
+            "path": "A/ecrit",
+            "freeze_revision": "a" * 40,
+        }
+        orphelin = {
+            "name": "o.git",
+            "path": "A/orphelin",
+            "freeze_revision": "a" * 40,
+        }
+        for d in (ecrit, orphelin):
+            d["freeze"] = {"alignment": "en_avance"}
+        for changes, nommes in (
+            ({"manifest/m.xml": ["e.git+A/ecrit"]}, ["A/orphelin"]),
+            ({}, ["A/ecrit", "A/orphelin"]),
+        ):
+            change_attendu = bool(changes)
+            with self.subTest(change_attendu=change_attendu):
+                res = self.resolution(h.freeze_resolution.MAJ_GEL, [ecrit, orphelin])
+                lignes = []
+                with (
+                    mock.patch.object(
+                        h.freeze_resolution,
+                        "publication",
+                        return_value=(True, "main"),
+                    ),
+                    mock.patch.object(
+                        h.freeze_resolution,
+                        "mettre_a_jour_gel",
+                        return_value=(changes, []),
+                    ),
+                ):
+                    change = h.executer_resolution(
+                        h.Contexte(tempfile.gettempdir()),
+                        res,
+                        demander=lambda _q: "a",
+                        sortie=lignes.append,
+                    )
+                self.assertEqual(change, change_attendu)
+                titre = lignes.index(
+                    t("No manifest file carries the current freeze of:")
+                )
+                self.assertEqual(
+                    lignes[titre + 1 : titre + 1 + len(nommes)],
+                    [f"   ⚠️  {chemin}" for chemin in nommes],
+                )
+                self.assertEqual(
+                    len(nommes),
+                    sum(ligne.startswith("   ⚠️  A/") for ligne in lignes),
+                )
+                self.assertEqual(t("Nothing changed.") in lignes, not change_attendu)
+
     def en_parallele_dans_l_ordre(self, cle, fonction, rendu, verdict):
         """Lance la résolution `cle` sur deux dépôts, `fonction` de
         freeze_resolution remplacée. La barrière ne s'ouvre que si les deux

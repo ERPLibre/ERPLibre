@@ -389,6 +389,29 @@ class TestMettreAJourGel(unittest.TestCase):
         self.depot["freeze_revision"] = "d" * 40
         changes, _ = fr.mettre_a_jour_gel(self.racine, [self.depot])
         self.assertEqual(changes, {})
+        # Aucun fichier ne porte son ancien gel : le dépôt est rendu.
+        self.assertEqual(fr.sans_fichier(changes, [self.depot]), [self.depot])
+
+    def test_sans_fichier_ne_rend_que_les_depots_non_ecrits(self):
+        orphelin = {
+            "path": "odoo18.0/addons/R_copie",
+            "name": "R/copie",
+            "head": self.neuf,
+            "freeze_revision": "d" * 40,
+        }
+        changes, _ = fr.mettre_a_jour_gel(
+            self.racine, [self.depot, orphelin], ecrire=False
+        )
+        self.assertEqual(fr.sans_fichier(changes, [self.depot, orphelin]), [orphelin])
+
+    def test_sans_fichier_ignore_un_depot_sans_gel(self):
+        sans_gel = {
+            "path": "script/outil",
+            "name": "outil",
+            "head": self.neuf,
+            "freeze_revision": None,
+        }
+        self.assertEqual(fr.sans_fichier({}, [sans_gel]), [])
 
     def test_le_manifeste_prive_de_la_version_active_est_mis_a_jour(self):
         """Un dépôt déclaré dans le seul manifeste privé de la version

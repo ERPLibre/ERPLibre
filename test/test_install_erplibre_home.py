@@ -1576,6 +1576,13 @@ class TestPoseParRepo(CopieDuCheckout):
         self.assertEqual("TechnoLibre", projet.get("remote"))
         self.assertEqual("main", projet.get("revision"))
         self.assertEqual("erplibre_home", projet.get("groups"))
+        # Le gel reste dans manifest/ : une copie locale ne suivrait pas
+        # quand le fichier source avance.
+        fichier = "manifest/git_manifest_erplibre_home_gnome_extension.xml"
+        source = ET.parse(self.depot / fichier).getroot()
+        self.assertTrue(source.find("project").get("freeze-revision"))
+        self.assertIsNone(projet.get("freeze-revision"))
+        self.assertNotIn("freeze-revision", texte)
 
     def manifeste_etranger(self, avec_remote):
         """Un .repo déjà initialisé et un manifeste local au format de la

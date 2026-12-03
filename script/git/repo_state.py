@@ -571,16 +571,28 @@ def versions_des_chemins(chemins):
     return versions
 
 
+# Les attributs de gel que les fichiers sources donnent, même quand le
+# manifeste local en porte une copie.
+GEL_DES_SOURCES = (
+    manifest_freeze.FREEZE_ATTR,
+    manifest_freeze.FORK_UPSTREAM_FREEZE_ATTR,
+)
+
+
 def definitions(racine):
     """(projets, remotes, présent) — ce que le checkout déclare.
 
     `projets` est {chemin: attributs} : les attributs du manifeste local,
     complétés par ceux des fichiers sources (`lire_sources`) qu'il ne porte
-    pas (« freeze-revision », « fork-upstream-freeze-revision »). Le
-    manifeste local l'emporte sur le reste : c'est lui que git-repo a
-    appliqué. `présent` est False quand le manifeste local manque ; les
-    projets sont alors ceux des fichiers de `manifest/` de la version
-    active, de son manifeste privé et des fragments communs.
+    pas. Le manifeste local l'emporte pour ce que git-repo applique
+    (« revision », « remote »…). Le gel (« freeze-revision »,
+    « fork-upstream-freeze-revision ») vient des fichiers sources quand
+    l'un d'eux déclare le projet : une copie du gel dans le manifeste
+    local, posée le jour de l'ajout, ne suit pas quand `manifest/` avance.
+    Sans source qui déclare le projet, la copie locale reste.
+    `présent` est False quand le manifeste local manque ; les projets sont
+    alors ceux des fichiers de `manifest/` de la version active, de son
+    manifeste privé et des fragments communs.
     """
     local = lire_manifeste_local(racine)
     if local is None:
@@ -598,8 +610,15 @@ def definitions(racine):
     fusion = {}
     for attrs in projets:
         chemin = chemin_projet(attrs)
-        complet = dict(sources.get(chemin, {}))
+        source = sources.get(chemin)
+        complet = dict(source or {})
         complet.update(attrs)
+        if source is not None:
+            for cle in GEL_DES_SOURCES:
+                if cle in source:
+                    complet[cle] = source[cle]
+                else:
+                    complet.pop(cle, None)
         for cle, valeur in defaut.items():
             if cle in ("remote", "revision"):
                 complet.setdefault(cle, valeur)

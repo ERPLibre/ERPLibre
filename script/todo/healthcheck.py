@@ -3104,6 +3104,11 @@ def _mettre_a_jour_gel(ctx, depots, demander, sortie):
         sortie(t("Nothing changed."))
         return False
     changes, sans_base = freeze_resolution.mettre_a_jour_gel(ctx.racine, publies)
+    orphelins = freeze_resolution.sans_fichier(changes, publies)
+    if orphelins:
+        sortie(t("No manifest file carries the current freeze of:"))
+        for depot in orphelins:
+            sortie(f"   ⚠️  {depot['path']}")
     if not changes:
         sortie(t("Nothing changed."))
         return False
