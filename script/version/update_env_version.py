@@ -42,6 +42,11 @@ except ImportError:
     except ImportError:
         _STATE_AVAILABLE = False
 
+try:
+    from script.version import erplibre_home_versions
+except ImportError:
+    import erplibre_home_versions
+
 logging.basicConfig(level=os.environ.get("LOGLEVEL", "INFO"))
 
 # Le manifeste que git-repo lit, réécrit à chaque reconfiguration : un projet
@@ -861,6 +866,18 @@ def main():
 
     _logger.info("Detect version")
     update.detect_version()
+    # Hors de detect_version : celle-ci s'arrête sur un checkout sans Odoo,
+    # où les composants d'ERPLibre Home peuvent être clonés quand même.
+    # Réservé à la simple lecture des versions : une installation ou un
+    # changement de version n'a pas à lancer git dans chaque clone.
+    if not (
+        update.config.install
+        or update.config.install_dev
+        or update.config.partial_install
+        or update.config.is_in_switch
+        or update.config.force_install
+    ):
+        erplibre_home_versions.log_versions(_logger)
 
     _logger.info("Validate version")
     update.validate_version()
