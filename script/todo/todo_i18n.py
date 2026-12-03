@@ -21483,6 +21483,10 @@ TRANSLATIONS = {
         "fr": "La mise à niveau note le nouveau commit dans conf/odoo_skills/UPSTREAM : relire le diff amont contre chaque ERPLIBRE.md, puis le committer avec eux.",
         "en": "The upgrade notes the new commit in conf/odoo_skills/UPSTREAM: review the upstream diff against each ERPLIBRE.md, then commit it with them.",
     },
+    "Read the full diff in less? (y/N): ": {
+        "fr": "Lire le diff complet dans less ? (o/N) : ",
+        "en": "Read the full diff in less? (y/N): ",
+    },
     "Upgrade? (y/N): ": {
         "fr": "Mettre à niveau ? (o/N) : ",
         "en": "Upgrade? (y/N): ",

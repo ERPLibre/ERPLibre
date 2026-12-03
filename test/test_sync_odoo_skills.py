@@ -26,7 +26,8 @@ Ce que ces tests gardent :
   interrompue ne perd pas d'ERPLIBRE.md et se refait à la suivante ;
 - --status dit, sans réseau, une skill manquante ou d'un autre commit
   (code 1) et un renvoi d'ERPLIBRE.md sans cible (code 3) ;
-- --check n'écrit rien et nomme les renvois sans cible chez la cible ;
+- --check n'écrit qu'un fichier, le diff complet, dans le cache ; l'écran
+  en porte le résumé et les renvois sans cible chez la cible ;
   --upgrade note le nouveau commit, la branche d'un --ref, la date, retire
   un fichier supprimé en amont et n'installe pas une skill nouvelle ; --ref
   refuse un SHA abrégé ;
@@ -42,12 +43,17 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
 from pathlib import Path
 
 RACINE = Path(__file__).resolve().parents[1]
+# Lancé seul (« python3 test/test_sync_odoo_skills.py »), le module trouve
+# script.todo comme sous le lanceur.
+if str(RACINE) not in sys.path:
+    sys.path.insert(0, str(RACINE))
 SCRIPT = RACINE / "script/claude/sync_odoo_skills.sh"
 OUTIL = RACINE / "script/claude/odoo_skills_encart.py"
 RENVOIS = RACINE / "script/claude/odoo_skills_renvois.py"
@@ -176,6 +182,18 @@ class Installation(unittest.TestCase):
             for nom in SKILLS
             if (self.installe(nom) / ".erplibre_commit").exists()
         }
+
+    def diff_complet(self, fait):
+        """Le diff complet qu'un --check a écrit, trouvé comme TODO le
+        trouve."""
+        from script.todo.todo import TODO
+
+        chemin = TODO._diff_complet_odoo_skills(fait.stdout.splitlines())
+        self.assertIsNotNone(chemin, fait.stdout)
+        chemin = Path(chemin)
+        self.assertEqual(chemin.parent, self.tmp / "cache/erplibre")
+        self.assertIn(f"Le lire : less {chemin}", fait.stdout)
+        return chemin
 
     def upstream(self):
         return (self.depot / "conf/odoo_skills/UPSTREAM").read_text()
@@ -493,7 +511,7 @@ class Installation(unittest.TestCase):
         self.assertNotIn(":1 ", fait.stdout)
         self.assertNotIn(":3 ", fait.stdout)
 
-    def test_check_n_ecrit_rien_et_upgrade_note_le_nouveau_commit(self):
+    def test_check_resume_et_upgrade_note_le_nouveau_commit(self):
         self.assertEqual(self.lancer().returncode, 0)
         self.ecrire(
             "skills/odoo-review/SKILL.md", skill_md("odoo-review", "New.")
@@ -510,7 +528,18 @@ class Installation(unittest.TestCase):
         self.assertIn(
             "Nouvelle skill en amont, non installée : odoo-new", fait.stdout
         )
-        self.assertIn("+  New.", fait.stdout)
+        # L'écran porte le résumé ; le diff complet va dans le cache, et la
+        # ligne qui le nomme est celle que TODO lit pour l'ouvrir.
+        self.assertNotIn("+  New.", fait.stdout)
+        self.assertIn("odoo-review/SKILL.md", fait.stdout)
+        diff = self.diff_complet(fait)
+        self.assertIn("+  New.", diff.read_text())
+        self.assertEqual(
+            fait.stdout.count(
+                f"Diff complet ({len(diff.read_text().splitlines())} lignes)"
+            ),
+            1,
+        )
         self.assertIn(
             "odoo-guidelines/ERPLIBRE.md:1 : guidelines/orm.md : fichier"
             " absent",
@@ -542,9 +571,16 @@ class Installation(unittest.TestCase):
         c_branche = self.commit("branche")
         git(self.amont, "switch", "-q", "20.0")
 
+        cache = self.tmp / "cache/erplibre"
+        cache.mkdir(parents=True, exist_ok=True)
+        ancien = cache / "odoo_skills_00000000_11111111.diff"
+        ancien.write_text("ancien\n")
         fait = self.lancer("--check", "--ref", "dev/21.0")
         self.assertEqual(fait.returncode, 0, fait.stderr)
-        self.assertIn("+  Branch.", fait.stdout)
+        diff = self.diff_complet(fait)
+        self.assertIn("+  Branch.", diff.read_text())
+        # Un seul diff garde sa place dans le cache : le précédent part.
+        self.assertEqual(list(cache.glob("odoo_skills_*.diff")), [diff])
 
         fait = self.lancer("--upgrade", "--ref", "dev/21.0")
         self.assertEqual(fait.returncode, 0, fait.stderr)
@@ -555,6 +591,44 @@ class Installation(unittest.TestCase):
         self.assertEqual(fait.returncode, 0, fait.stderr)
         self.assertIn("branch=dev/21.0\n", self.upstream())
         self.assertIn(f"commit={self.c1}\n", self.upstream())
+
+    def test_check_sans_changement_ne_nomme_aucun_diff(self):
+        # Un DIFF hérité de l'environnement (make, shell) ne passe pas pour
+        # le diff complet.
+        env = dict(self.env, DIFF="diff -u", DIFF_COMPLET="diff -u")
+        fait = self.lancer("--check", "--ref", self.c1, env=env)
+        self.assertEqual(fait.returncode, 0, fait.stderr)
+        self.assertIn("Aucun changement en amont", fait.stdout)
+        self.assertNotIn("Diff complet", fait.stdout)
+        self.assertNotIn("less", fait.stdout)
+        self.assertEqual(fait.stderr, "")
+
+    def test_diff_complet_sans_couleur_et_chemin_a_espace(self):
+        self.ecrire(
+            "skills/odoo-review/SKILL.md", skill_md("odoo-review", "New.")
+        )
+        self.commit("amont avance")
+        cache = self.tmp / "ca che"
+        env = dict(
+            self.env,
+            XDG_CACHE_HOME=str(cache),
+            GIT_CONFIG_COUNT="1",
+            GIT_CONFIG_KEY_0="color.ui",
+            GIT_CONFIG_VALUE_0="always",
+        )
+        fait = self.lancer("--check", env=env)
+        self.assertEqual(fait.returncode, 0, fait.stderr)
+        (chemin,) = (cache / "erplibre").glob("odoo_skills_*.diff")
+        self.assertNotIn("\x1b[", chemin.read_text())
+        self.assertIn("+  New.", chemin.read_text())
+        # La commande affichée se colle telle quelle dans un shell.
+        commande = fait.stdout.split("Le lire : ", 1)[1].splitlines()[0]
+        lu = subprocess.run(
+            ["bash", "-c", commande.replace("less ", "cat ", 1)],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(lu.stdout, chemin.read_text())
 
     def test_ref_refusee_hors_upgrade_sans_valeur_ou_abregee(self):
         for args in (
@@ -707,6 +781,45 @@ class Renvois(unittest.TestCase):
         self.assertEqual(
             self.outil.renvois_sans_cible(self.tmp, self.tmp, "odoo-y"), []
         )
+
+
+class MenuTodo(unittest.TestCase):
+    """Les questions du sous-menu des skills Odoo : Ctrl-D et Ctrl-C
+    valent non et ramènent au menu, sans quitter TODO."""
+
+    def test_eof_et_ctrl_c_valent_non(self):
+        from unittest import mock
+
+        from script.todo.todo import TODO
+
+        todo = TODO.__new__(TODO)
+        for erreur in (EOFError, KeyboardInterrupt):
+            with (
+                mock.patch("builtins.input", side_effect=erreur),
+                mock.patch("builtins.print"),
+            ):
+                self.assertFalse(todo._oui_odoo_skills("? "))
+        with mock.patch("builtins.input", return_value="o"):
+            self.assertTrue(todo._oui_odoo_skills("? "))
+
+    def test_le_diff_ne_s_ouvre_que_sur_un_terminal(self):
+        from unittest import mock
+
+        from script.todo.todo import TODO
+
+        todo = TODO.__new__(TODO)
+        with tempfile.NamedTemporaryFile(suffix=".diff") as diff:
+            lignes = [f"Diff complet (3 lignes) : {diff.name}"]
+            self.assertEqual(TODO._diff_complet_odoo_skills(lignes), diff.name)
+            with (
+                mock.patch("sys.stdout.isatty", return_value=False),
+                mock.patch("builtins.input") as demande,
+                mock.patch("subprocess.run") as lance,
+            ):
+                todo._lire_diff_odoo_skills(lignes)
+            demande.assert_not_called()
+            lance.assert_not_called()
+        self.assertIsNone(TODO._diff_complet_odoo_skills(lignes))
 
 
 @unittest.skipUnless(shutil.which("git"), "git absent")

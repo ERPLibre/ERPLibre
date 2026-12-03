@@ -10,8 +10,10 @@
 #   sync_odoo_skills.sh --if-needed     idem, seulement si une skill manque ou diffère
 #   sync_odoo_skills.sh --hook          --if-needed pour le hook SessionStart
 #   sync_odoo_skills.sh --status        l'état de la copie installée, sans réseau
-#   sync_odoo_skills.sh --check         ce qui a changé en amont et les renvois
-#                                       des ERPLIBRE.md sans cible ; n'écrit rien
+#   sync_odoo_skills.sh --check         résumé de ce qui a changé en amont, renvois
+#                                       des ERPLIBRE.md sans cible ; le diff complet
+#                                       va dans un fichier du cache, rien d'autre
+#                                       n'est écrit
 #   sync_odoo_skills.sh --upgrade       note la tête de la branche suivie, et l'installe
 #   sync_odoo_skills.sh --upgrade --ref <branche ou SHA complet>
 #
@@ -97,7 +99,7 @@ while [ $# -gt 0 ]; do
         shift
         ;;
     -h | --help)
-        sed -n '5,16p' "$0" | sed 's/^# \{0,1\}//'
+        sed -n '5,18p' "$0" | sed 's/^# \{0,1\}//'
         exit 0
         ;;
     *) usage_invalide "Option inconnue : $1" ;;
@@ -227,6 +229,7 @@ CACHE="${XDG_CACHE_HOME:-${HOME}/.cache}/erplibre"
 mkdir -p "${CACHE}"
 VERROU_REP=""
 WORK=""
+DIFF_COMPLET=""
 nettoyer() {
     [ -n "${WORK}" ] && rm -rf "${WORK}"
     [ -n "${VERROU_REP}" ] && rmdir "${VERROU_REP}" 2>/dev/null
@@ -299,8 +302,14 @@ if [ "${MODE}" = "check" ] || [ "${MODE}" = "upgrade" ]; then
         echo
         git -C "${SRC}" --no-pager diff --stat "${PINNED}" "${NEW}" -- skills/
         if [ "${MODE}" = "check" ]; then
-            echo
-            git -C "${SRC}" --no-pager diff "${PINNED}" "${NEW}" -- skills/
+            # Le diff complet compte des milliers de lignes : il va dans un
+            # fichier qui survit à l'exécution, le seul de son espèce.
+            # Sans couleur ni outil externe, quelle que soit la configuration
+            # git de l'utilisateur : le fichier se lit et s'applique tel quel.
+            rm -f "${CACHE}"/odoo_skills_*.diff
+            DIFF_COMPLET="${CACHE}/odoo_skills_${PINNED:0:8}_${NEW:0:8}.diff"
+            git -C "${SRC}" --no-pager diff --no-color --no-ext-diff \
+                "${PINNED}" "${NEW}" -- skills/ >"${DIFF_COMPLET}"
         fi
     fi
     echo
@@ -310,7 +319,16 @@ if [ "${MODE}" = "check" ] || [ "${MODE}" = "upgrade" ]; then
         echo "Renvois des ERPLIBRE.md sans cible en ${NEW:0:8} :"
         sed 's/^/  /' "${WORK}/renvois"
     fi
-    [ "${MODE}" = "check" ] && exit 0
+    if [ "${MODE}" = "check" ]; then
+        if [ -n "${DIFF_COMPLET}" ]; then
+            # La première ligne porte le chemin tel quel, pour TODO ; la
+            # seconde, une commande qui se colle dans un shell.
+            echo
+            echo "Diff complet ($(wc -l <"${DIFF_COMPLET}" | tr -d ' ') lignes) : ${DIFF_COMPLET}"
+            printf 'Le lire : less %q\n' "${DIFF_COMPLET}"
+        fi
+        exit 0
+    fi
     INSTALL="${NEW}"
 else
     INSTALL="${PINNED}"

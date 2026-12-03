@@ -86,18 +86,22 @@ chaque lien contre la copie installée.
 
 ## Mettre à niveau
 
-1. **Voir ce qui a changé**, sans rien écrire :
+1. **Voir ce qui a changé**, sans rien installer :
 
    ```bash
    script/claude/sync_odoo_skills.sh --check
    script/claude/sync_odoo_skills.sh --check --ref <branche ou SHA complet>
    ```
 
-   La sortie donne le commit noté et celui de l'amont, les skills apparues
-   en amont, le diff de `skills/` (le résumé puis le détail), et enfin les
+   L'écran porte le résumé : le commit noté et celui de l'amont, les skills
+   apparues en amont, les fichiers de `skills/` qui ont changé, et les
    renvois des `ERPLIBRE.md` qui n'ont plus de cible dans la nouvelle
-   version : « `odoo-guidelines/ERPLIBRE.md:166 : guidelines/stable.md#… :
-   fichier absent` ».
+   version (« `odoo-guidelines/ERPLIBRE.md:166 : guidelines/stable.md#… :
+   fichier absent` »). Le diff complet, trop long pour l'écran, va dans
+   `~/.cache/erplibre/odoo_skills_<noté>_<amont>.diff` (sous
+   `$XDG_CACHE_HOME` s'il est défini) : la sortie se termine sur son chemin,
+   et seul le plus récent est gardé. Depuis TODO,
+   l'entrée « Vérifier l'amont » offre de l'ouvrir dans `less`.
 
 2. **Installer et noter la nouvelle version** :
 
