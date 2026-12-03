@@ -24,6 +24,8 @@ import subprocess
 import time
 from pathlib import Path
 
+from script.todo import system_resources
+
 try:
     from script.todo.todo_i18n import t
 except Exception:  # pragma: no cover - repli si i18n indisponible
@@ -580,56 +582,18 @@ def _is_yes(reponse) -> bool:
 
 def _first_int(path):
     try:
-        return int(open(path).read().strip())
+        with open(path) as fh:
+            return int(fh.read().strip())
     except (OSError, ValueError):
         return None
-
-
-def _cpu_sample():
-    try:
-        with open("/proc/stat") as f:
-            vals = [int(x) for x in f.readline().split()[1:]]
-        idle = vals[3] + (vals[4] if len(vals) > 4 else 0)
-        return idle, sum(vals)
-    except (OSError, ValueError, IndexError):
-        return None
-
-
-def _net_sample():
-    rx = tx = 0
-    try:
-        with open("/proc/net/dev") as f:
-            for line in f.readlines()[2:]:
-                iface, _, rest = line.partition(":")
-                if iface.strip() in ("lo", ""):
-                    continue
-                cols = rest.split()
-                if len(cols) >= 9:
-                    rx += int(cols[0])
-                    tx += int(cols[8])
-    except (OSError, ValueError):
-        return None
-    return rx, tx
-
-
-def _mem():
-    info = {}
-    try:
-        for line in open("/proc/meminfo"):
-            k, _, v = line.partition(":")
-            info[k] = int(v.split()[0]) * 1024
-    except (OSError, ValueError):
-        return None
-    total = info.get("MemTotal", 0)
-    avail = info.get("MemAvailable", info.get("MemFree", 0))
-    return total, total - avail
 
 
 def _battery():
     for base in glob.glob("/sys/class/power_supply/BAT*"):
         cap = _first_int(os.path.join(base, "capacity"))
         try:
-            status = open(os.path.join(base, "status")).read().strip()
+            with open(os.path.join(base, "status")) as fh:
+                status = fh.read().strip()
         except OSError:
             status = ""
         if cap is not None:
@@ -671,26 +635,23 @@ def system_snapshot(prev, full=True):
     """Instantané des métriques système. `prev` = (cpu, net, t) pour calculer
     les taux CPU/réseau par delta. `full=False` saute la température (évite le
     subprocess sensors quand la vue système n'est pas affichée). Renvoie
-    (métriques, nouveau_prev)."""
+    (métriques, nouveau_prev).
+
+    Les lectures viennent de system_resources, partagé avec le deck. Le
+    réseau ne compte que les interfaces physiques : le trafic d'une VM
+    passe par son interface vnet, puis par le pont, puis par la carte, et
+    les additionner le compterait plusieurs fois."""
     now = time.time()
-    cpu, net = _cpu_sample(), _net_sample()
+    cpu = system_resources.read_cpu_times()
+    net = system_resources.net_totals()
     pcpu, pnet, pt = prev or (None, None, None)
-    m = {}
-    if cpu and pcpu and cpu[1] > pcpu[1]:
-        m["cpu"] = max(
-            0,
-            min(
-                100, round(100 * (1 - (cpu[0] - pcpu[0]) / (cpu[1] - pcpu[1])))
-            ),
-        )
-    else:
-        m["cpu"] = None
+    m = {"cpu": system_resources.cpu_percent(pcpu, cpu)}
     if net and pnet and pt and now > pt:
         dt = now - pt
         m["net"] = ((net[0] - pnet[0]) / dt, (net[1] - pnet[1]) / dt)
     else:
         m["net"] = None
-    m["mem"] = _mem()
+    m["mem"] = system_resources.memory_used(system_resources.read_meminfo())
     try:
         du = shutil.disk_usage("/")
         m["disk"] = (du.total, du.used, du.free)
@@ -699,8 +660,9 @@ def system_snapshot(prev, full=True):
     m["battery"] = _battery()
     m["temp"] = read_temperature() if full else None
     try:
-        m["uptime"] = float(open("/proc/uptime").read().split()[0])
-    except (OSError, ValueError):
+        with open("/proc/uptime") as fh:
+            m["uptime"] = float(fh.read().split()[0])
+    except (OSError, ValueError, IndexError):
         m["uptime"] = None
     try:
         m["load"] = os.getloadavg()

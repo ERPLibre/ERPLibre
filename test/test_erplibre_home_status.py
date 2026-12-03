@@ -370,6 +370,8 @@ class LaCollecte(unittest.TestCase):
                 "unit_file": False,
                 "unit_enabled": "",
                 "unit_active": "",
+                "unit_result": "",
+                "reload_copies": [],
                 "settings": {
                     "DECK_PROGRAM": "tiler",
                     "RESTART_AFTER_GAME": "yes",
@@ -407,6 +409,28 @@ class LaCollecte(unittest.TestCase):
         self.assertTrue(recu["unit_file"])
         self.assertEqual("disabled", recu["unit_enabled"])
         self.assertEqual("inactive", recu["unit_active"])
+
+    def test_reload_copies_and_a_failed_unit_result_are_read(self):
+        """Result n'est demandé qu'à une unité en échec ; les copies de
+        rechargement se lisent parmi les extensions activées."""
+        sorties = {
+            ("systemctl", "--user", "is-enabled", UNITE): (0, "enabled\n"),
+            ("systemctl", "--user", "is-active", UNITE): (3, "failed\n"),
+            statut.cmd_unit_property("Result"): (0, "start-limit-hit\n"),
+            statut.CMD_ENABLED_EXTENSIONS: (
+                0,
+                "autre@exemple.org\nerplibre-home-reload-42@technolibre.ca\n",
+            ),
+        }
+        recu = self.collecter(sorties, unite=True)
+        self.assertEqual("start-limit-hit", recu["unit_result"])
+        self.assertEqual(
+            ["erplibre-home-reload-42@technolibre.ca"], recu["reload_copies"]
+        )
+        sorties[("systemctl", "--user", "is-active", UNITE)] = (0, "active\n")
+        self.appels.clear()
+        self.assertEqual("", self.collecter(sorties)["unit_result"])
+        self.assertNotIn(statut.cmd_unit_property("Result"), self.appels)
 
     def test_without_the_deck_clone_the_lock_is_not_read(self):
         """Un checkout sans le clone du deck : rien ne charge deck_lock.py,
@@ -920,6 +944,90 @@ class LeDiagnostic(unittest.TestCase):
                         lock_pids=pids,
                     ),
                 )
+
+    def test_a_hot_reload_copy_is_named_not_an_empty_error(self):
+        """L'état 2 est « inactive » : avec une copie de rechargement
+        active, c'est elle qui l'explique, et HotExit la referme."""
+        copie = "erplibre-home-reload-42@technolibre.ca"
+        f = faits(
+            lock=None,
+            extension={"state": 2.0, "error": ""},
+            reload_copies=[copie],
+        )
+        self.assertEqual(
+            [
+                (
+                    "extension_hot_reload_copy",
+                    "A hot-reload copy of the extension runs: " + copie,
+                    statut.HOT_EXIT,
+                )
+            ],
+            statut.diagnosis(f),
+        )
+        self.assertIn(
+            "Extension: replaced by the hot-reload copy " + copie,
+            statut.status_lines(f),
+        )
+
+    def test_state_two_without_copy_is_disabled(self):
+        f = faits(lock=None, extension={"state": 2.0, "error": ""})
+        self.assertEqual(
+            [
+                (
+                    "The extension is disabled",
+                    "gnome-extensions enable erplibre-home@technolibre.ca",
+                )
+            ],
+            statut.diagnosis_lines(f),
+        )
+        self.assertIn("Extension: disabled", statut.status_lines(f))
+
+    def test_initialized_and_transient_states_are_disabled(self):
+        """6 (installée sans être activée à l'ouverture de la session), 7
+        et 8 (en transition) se réparent par une activation, pas par la
+        lecture du journal."""
+        for etat in (6.0, 7.0, 8.0):
+            with self.subTest(etat=etat):
+                f = faits(lock=None, extension={"state": etat, "error": ""})
+                self.assertEqual(
+                    ["extension_disabled"],
+                    [ident for ident, _t, _f in statut.diagnosis(f)],
+                )
+                self.assertIn("Extension: disabled", statut.status_lines(f))
+
+    def test_an_error_without_message_names_its_state(self):
+        ((probleme, _fix),) = statut.diagnosis_lines(
+            faits(lock=None, extension={"state": 4.0, "error": ""})
+        )
+        self.assertEqual("The extension is in error: state 4", probleme)
+
+    def test_the_start_limit_is_named_with_its_reset(self):
+        self.assertEqual(
+            [
+                (
+                    "unit_start_limit",
+                    "The deck service hit its start limit",
+                    f"systemctl --user reset-failed {UNITE}"
+                    f" && systemctl --user start {UNITE}",
+                )
+            ],
+            statut.diagnosis(
+                faits(
+                    unit_active="failed",
+                    lock=None,
+                    unit_result="start-limit-hit",
+                )
+            ),
+        )
+
+    def test_checked_ids_stop_where_the_list_stops(self):
+        problemes, verifies = statut.diagnosis_checked(faits(venv=False))
+        self.assertEqual(
+            ["streamdeck_level_missing"], [p[0] for p in problemes]
+        )
+        self.assertIn("journal_unreadable", verifies)
+        self.assertNotIn("unit_stopped", verifies)
+        self.assertNotIn("udev_rule_missing", verifies)
 
     def test_a_disabled_unit_is_a_choice_not_a_problem(self):
         self.assertEqual(

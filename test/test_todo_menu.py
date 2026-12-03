@@ -535,6 +535,7 @@ class TestStreamDeckMenuNumbering(MenuCoherence, unittest.TestCase):
         "Install the Stream Deck": "_erplibre_home_streamdeck_install_local",
         "Uninstall everything": "_erplibre_home_uninstall_all",
         "Uninstall the Stream Deck level": "_streamdeck_uninstall",
+        "Suggested GNOME extensions": "_erplibre_home_suggested_extensions",
         "Extension": "_streamdeck_extension",
     }
 

@@ -4,10 +4,11 @@
 """Le menu ERPLibre Home de TODO : extension GNOME, Stream Deck, jeux.
 
 Il réunit sous une entrée d'Exécution les deux niveaux d'ERPLibre Home :
-l'extension GNOME, son installation locale, son rechargement et la
-désinstallation complète ; le Stream Deck, outil de bureau posé par-dessus
-l'extension, son installation, la désinstallation de son seul niveau, le
-service systemd --user erplibre-home-streamdeck.service et ses réglages ;
+l'extension GNOME, son installation locale, son rechargement, la pose des
+extensions GNOME suggérées au développeur et la désinstallation complète ;
+le Stream Deck, outil de bureau posé par-dessus l'extension, son
+installation, la désinstallation de son seul niveau, le service systemd
+--user erplibre-home-streamdeck.service et ses réglages ;
 l'état du poste et son diagnostic ; enfin les jeux, en dernière section.
 
 Les commandes longues ou interactives (systemctl, journalctl -f,
@@ -15,7 +16,8 @@ l'installateur, make) passent par self.execute.exec_command_live, en
 direct et sans récapitulatif : l'annonce du lanceur, ou la question de
 confirmation qui la remplace, est le seul endroit où la commande
 s'affiche. Les sondes muettes passent par _streamdeck_probe, que les
-tests remplacent. L'état et le diagnostic viennent d'erplibre_home_status.
+tests remplacent. L'état vient d'erplibre_home_status, le diagnostic
+d'erplibre_home_doctor.
 Chaque réglage s'écrit par _streamdeck_write, et l'installation Stream
 Deck change DECK_PROGRAM par --deck-program : l'un et l'autre préviennent
 par _streamdeck_warn_locked quand l'Odoo pilote de l'extension verrouille
@@ -24,11 +26,14 @@ la clé changée.
 
 import os
 import shlex
+import shutil
 
 import click
 
+from script.todo import erplibre_home_doctor as docteur
 from script.todo import erplibre_home_service as service
 from script.todo import erplibre_home_status as statut
+from script.todo import gnome_suggested_extensions as suggested
 from script.todo.todo_couleur import retour
 from script.todo.todo_i18n import t
 
@@ -38,6 +43,10 @@ RACINE = os.path.normpath(
 )
 INSTALLER = "./script/install/install_erplibre_home.sh"
 EXTENSION_UUID = "erplibre-home@technolibre.ca"
+# (binaire cherché, clé de _QEMU_GNOME_EXT_PKGS), dans l'ordre où
+# _qemu_gnome_ext_remote_cmd teste les gestionnaires : la liste affichée
+# avant confirmation est celle que le bloc shell installe ensuite.
+GESTIONNAIRES_PAQUETS = suggested.PACKAGE_MANAGERS
 
 
 class StreamDeckMenuMixin:
@@ -50,6 +59,11 @@ class StreamDeckMenuMixin:
             {"section": t("GNOME extension")},
             {"prompt_description": t("Install the GNOME extension (local)")},
             {"prompt_description": t("Extension - Reload or preferences")},
+            {
+                "prompt_description": t(
+                    "Suggested GNOME extensions - Install the developer set"
+                )
+            },
             {
                 "prompt_description": t(
                     "Uninstall everything (extension included)"
@@ -114,28 +128,30 @@ class StreamDeckMenuMixin:
             elif status == "2":
                 self._streamdeck_extension()
             elif status == "3":
-                self._erplibre_home_uninstall_all()
+                self._erplibre_home_suggested_extensions()
             elif status == "4":
-                self._erplibre_home_streamdeck_install_local()
+                self._erplibre_home_uninstall_all()
             elif status == "5":
-                self._streamdeck_uninstall()
+                self._erplibre_home_streamdeck_install_local()
             elif status == "6":
-                self._streamdeck_service()
+                self._streamdeck_uninstall()
             elif status == "7":
-                self._streamdeck_program()
+                self._streamdeck_service()
             elif status == "8":
-                self._streamdeck_autostart()
+                self._streamdeck_program()
             elif status == "9":
-                self._streamdeck_plugins_setting()
+                self._streamdeck_autostart()
             elif status == "10":
-                self._streamdeck_session_refresh_setting()
+                self._streamdeck_plugins_setting()
             elif status == "11":
-                self._streamdeck_status()
+                self._streamdeck_session_refresh_setting()
             elif status == "12":
-                self._streamdeck_diagnosis()
+                self._streamdeck_status()
             elif status == "13":
-                self.prompt_execute_streamdeck_games()
+                self._streamdeck_diagnosis()
             elif status == "14":
+                self.prompt_execute_streamdeck_games()
+            elif status == "15":
                 self._streamdeck_games_setting()
             else:
                 print(t("Command not found !"))
@@ -268,14 +284,15 @@ class StreamDeckMenuMixin:
             print(f"  {ligne}")
 
     def _streamdeck_diagnosis(self):
-        faits = statut.collect(self._streamdeck_probe, RACINE)
-        problemes = statut.diagnosis_lines(faits)
-        if not problemes:
+        """Le diagnostic du docteur d'ERPLibre Home, le même catalogue que
+        celui du deck : chaque problème ouvert, puis ses réparations."""
+        rapport = docteur.diagnose(self._streamdeck_probe, RACINE)
+        lignes = docteur.report_lines(rapport)
+        if not lignes:
             print(f"✅ {t('Nothing to fix.')}")
             return
-        for probleme, correction in problemes:
-            print(f"❌ {probleme}")
-            print(f"   → {correction}")
+        for ligne in lignes:
+            print(ligne)
 
     def _streamdeck_service(self):
         if not self._streamdeck_unit_installed():
@@ -478,6 +495,57 @@ class StreamDeckMenuMixin:
             echec="ERPLibre Home uninstall failed, see the output above.",
             annoncee=True,
         )
+
+    def _erplibre_home_suggested_extensions(self):
+        """Pose sur ce poste les extensions GNOME suggérées au développeur.
+
+        La liste et le bloc shell sont ceux de l'installation d'une VM QEMU :
+        _QEMU_GNOME_EXT_PKGS, _QEMU_GNOME_EXT_UUIDS et
+        _qemu_gnome_ext_remote_cmd, que QemuInstallMixin apporte à la même
+        classe TODO. Rien n'est recopié ici, si bien qu'une extension ajoutée
+        à la liste l'est aux deux endroits.
+
+        Avant de lancer quoi que ce soit, la méthode affiche les paquets du
+        gestionnaire détecté, dans l'ordre où le bloc shell le cherche, puis
+        les UUID tirés d'extensions.gnome.org, et demande confirmation ; sans
+        « oui », rien ne part. Quand un gestionnaire est trouvé, « sudo -v »
+        précède le bloc : le mot de passe se demande une fois, au terminal,
+        avant que chaque paquet ne s'installe sortie masquée, et un refus
+        arrête tout. Ce préfixe n'appartient qu'au menu : le bloc partagé,
+        joué par ssh dans une VM, reste tel quel.
+        """
+        gestionnaire = next(
+            (
+                cle
+                for binaire, cle in GESTIONNAIRES_PAQUETS
+                if shutil.which(binaire)
+            ),
+            None,
+        )
+        print(t("Suggested GNOME extensions"))
+        if gestionnaire is None:
+            print(f"  {t('No known package manager: site extensions only.')}")
+        else:
+            paquets = " ".join(self._QEMU_GNOME_EXT_PKGS[gestionnaire])
+            print(f"  {t('Packages')} ({gestionnaire}) : {paquets}")
+        print(
+            f"  extensions.gnome.org : {' '.join(self._QEMU_GNOME_EXT_UUIDS)}"
+        )
+        if gestionnaire is not None:
+            print(t("sudo asks for its password before installing."))
+        if not self._is_yes(input(t("Confirm? (y/N): "))):
+            return
+        bloc = self._qemu_gnome_ext_remote_cmd()
+        commande = f"sudo -v && {{ {bloc}}}" if gestionnaire else bloc
+        try:
+            code = self.execute.exec_command_live(
+                commande, source_erplibre=False, announce=False, recap=False
+            )
+        except KeyboardInterrupt:
+            print()
+            return
+        if code and gestionnaire:
+            print(t("sudo refused: nothing was installed."))
 
     def _streamdeck_extension(self):
         commande = self._streamdeck_choice(

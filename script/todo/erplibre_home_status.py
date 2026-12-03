@@ -17,6 +17,9 @@ Les faits :
 - journal : {"read": bool, "failed": [id d'indicateur], "visible": bool} ;
 - unit_enabled, unit_active : sortie de systemctl is-enabled / is-active,
   "" quand l'unité n'est pas installée ou que systemctl n'a rien rendu ;
+- unit_result : la propriété Result de l'unité quand elle est « failed »
+  (« start-limit-hit », « exit-code »…), "" sinon ;
+- reload_copies : [uuid] des copies de rechargement à chaud activées ;
 - settings : les réglages du service, défauts compris ;
 - deck_program : bool, le programme du deck est posé ; sans lui, le
   verrou ne se lit pas, et lock vaut None ;
@@ -92,6 +95,36 @@ JOURNAL_HINT = (
     " # or: Storage=persistent in /etc/systemd/journald.conf"
 )
 STREAMDECK_INSTALL = "make erplibre_home_streamdeck_install"
+# Referme une copie de rechargement à chaud (HotExit), efface les copies
+# restées sur disque et réactive l'UUID principal.
+HOT_EXIT = "make erplibre_home_reload_clean"
+# Les copies que « make erplibre_home_reload » charge sous un UUID à part,
+# « erplibre-home-reload-<horodatage>@technolibre.ca ».
+RELOAD_PREFIX = "erplibre-home-reload-"
+CMD_ENABLED_EXTENSIONS = ("gnome-extensions", "list", "--enabled")
+# GetExtensionInfo : 1 active, 2 inactive (désactivée, ou supplantée par
+# une copie de rechargement), 3 en erreur, 4 hors de date pour ce GNOME,
+# 6 initialisée (installée mais pas activée à l'ouverture de la session),
+# 7 et 8 en cours de désactivation et d'activation.
+STATE_ACTIVE = 1.0
+STATE_INACTIVE = 2.0
+STATE_ERRORS = (3.0, 4.0)
+
+
+def state_disabled(state):
+    """Vrai pour un état connu qui n'est ni actif ni en erreur : désactivée,
+    initialisée sans être activée, ou en transition. La même règle que
+    lib/tracker-status.js de l'extension, qui en tire tracker_disabled."""
+    return (
+        state is not None
+        and state != STATE_ACTIVE
+        and state not in STATE_ERRORS
+    )
+
+
+# Le Result d'une unité que systemd ne relance plus : trop de démarrages
+# dans l'intervalle de StartLimitIntervalSec ; reset-failed l'efface.
+RESULT_START_LIMIT = "start-limit-hit"
 
 # Pilote du noyau qui tient l'interface d'un deck resté à l'hôte.
 HOST_HID_DRIVER = "usbhid"
@@ -120,6 +153,29 @@ CMD_DOMAINS = cmd_virsh("list", "--name")
 
 def cmd_unit(verb):
     return ("systemctl", "--user", verb, service.UNIT_NAME)
+
+
+def cmd_unit_property(name):
+    """systemctl --user show, la seule valeur de la propriété `name`."""
+    return (
+        "systemctl",
+        "--user",
+        "show",
+        "-p",
+        name,
+        "--value",
+        service.UNIT_NAME,
+    )
+
+
+def parse_reload_copies(text):
+    """Les UUID des copies de rechargement à chaud dans la sortie de
+    « gnome-extensions list --enabled », triés."""
+    return sorted(
+        ligne.strip()
+        for ligne in (text or "").splitlines()
+        if ligne.strip().startswith(RELOAD_PREFIX)
+    )
 
 
 _ETAT = re.compile(r"'state': <(-?\d+(?:\.\d+)?)>")
@@ -398,6 +454,7 @@ def collect(
     else:
         verrou = lock_path or deck_lock.lock_path(environ)
         tenu = deck_lock.holder(verrou)
+    unit_active = run(cmd_unit("is-active"))[1].strip() if unit_file else ""
     return {
         "extension_linked": os.path.islink(lien),
         "venv": os.access(python, os.X_OK),
@@ -408,9 +465,13 @@ def collect(
         "unit_enabled": (
             run(cmd_unit("is-enabled"))[1].strip() if unit_file else ""
         ),
-        "unit_active": (
-            run(cmd_unit("is-active"))[1].strip() if unit_file else ""
+        "unit_active": unit_active,
+        "unit_result": (
+            run(cmd_unit_property("Result"))[1].strip()
+            if unit_active == "failed"
+            else ""
         ),
+        "reload_copies": parse_reload_copies(run(CMD_ENABLED_EXTENSIONS)[1]),
         "settings": service.read_settings(service.settings_path(environ)),
         "plugin_ids": service.deck_plugin_ids(root, environ),
         "deck_program": deck_lock is not None,
@@ -424,7 +485,7 @@ def collect(
 
 
 def _actif(extension):
-    return extension["state"] == 1 and extension["error"] == ""
+    return extension["state"] == STATE_ACTIVE and extension["error"] == ""
 
 
 def _nom_deck(deck):
@@ -453,10 +514,18 @@ def status_lines(facts):
         LEVEL_STREAM_DECK: t("Level: Stream Deck"),
     }[level_of(facts["extension_linked"], facts["venv"])]
     extension = facts["extension"]
+    copies = facts.get("reload_copies") or []
     if _actif(extension):
         ligne_ext = t("Extension: active")
     elif extension["state"] is None:
         ligne_ext = t("Extension: not loaded in this session")
+    elif state_disabled(extension["state"]) and copies:
+        ligne_ext = "%s %s" % (
+            t("Extension: replaced by the hot-reload copy"),
+            copies[0],
+        )
+    elif state_disabled(extension["state"]):
+        ligne_ext = t("Extension: disabled")
     else:
         ligne_ext = "%s %g, %s %s" % (
             t("Extension: state"),
@@ -549,153 +618,230 @@ def status_lines(facts):
 
 
 def diagnosis_lines(facts):
-    """[(problème, correction)] pour chaque sonde qui n'est pas comme
-    attendu, dans l'ordre où les corriger ; [] quand tout va. Une unité
-    installée mais désactivée n'est pas un problème : l'ouverture
-    automatique est un choix d'installation. Un deck passé à une VM non
-    plus : le service de l'hôte n'a rien à piloter quand tous les decks
-    branchés sont dans une VM. Un état de l'unité que systemctl n'a pas
-    rendu (pas de bus utilisateur, par ssh ou sudo) est dit illisible, non
-    faux. Sans l'extension, ou sans le niveau Stream Deck, la liste
-    s'arrête là : ce qui suit en dépend."""
-    if not facts["extension_linked"]:
-        return [
-            (t("ERPLibre Home is not installed"), "make erplibre_home_install")
-        ]
+    """[(problème, correction)] de diagnosis(), sans les identifiants."""
+    return [(probleme, fix) for _id, probleme, fix in diagnosis(facts)]
+
+
+def diagnosis(facts):
+    """[(identifiant, problème, correction)] pour chaque sonde qui n'est
+    pas comme attendu, dans l'ordre où les corriger ; [] quand tout va.
+    L'identifiant est celui du catalogue d'erplibre_home_doctor."""
+    return diagnosis_checked(facts)[0]
+
+
+def diagnosis_checked(facts):
+    """(problèmes, vérifiés) : les problèmes de diagnosis(), et la liste
+    des identifiants que les faits ont permis de vérifier, en problème ou
+    non. Un identifiant absent de « vérifiés » n'a pas été sondé : la liste
+    s'est arrêtée avant lui.
+
+    Une unité installée mais désactivée n'est pas un problème :
+    l'ouverture automatique est un choix d'installation. Un deck passé à
+    une VM non plus : le service de l'hôte n'a rien à piloter quand tous
+    les decks branchés sont dans une VM. Un état de l'unité que systemctl
+    n'a pas rendu (pas de bus utilisateur, par ssh ou sudo) est dit
+    illisible, non faux. Sans l'extension, ou sans le niveau Stream Deck,
+    la liste s'arrête là : ce qui suit en dépend.
+
+    L'état 2 de l'extension est « inactive », non « en erreur » : une
+    copie de rechargement à chaud active (reload_copies) l'explique, et se
+    referme par HotExit ; sans copie, l'extension est désactivée."""
     problemes = []
-    extension = facts["extension"]
-    if extension["state"] is None:
-        problemes.append(
-            (
-                t("The extension is not loaded in this session"),
-                t("log out and back in"),
-            )
-        )
-    elif not _actif(extension):
-        problemes.append(
-            (
-                "%s %s"
-                % (t("The extension is in error:"), extension["error"]),
-                JOURNAL_GREP,
-            )
-        )
-    journal = facts["journal"]
-    if not journal["read"] and not journal["visible"]:
-        problemes.append(
-            (t("The journal is not readable by this user"), JOURNAL_HINT)
-        )
-    if journal["read"] and journal["failed"]:
-        problemes.append(
-            (
-                "%s %s"
-                % (
-                    t("Indicators failed to mount:"),
-                    ", ".join(journal["failed"]),
-                ),
-                JOURNAL_GREP,
-            )
-        )
-    if not (facts["venv"] and facts["udev_rule"]):
-        problemes.append(
-            (t("The Stream Deck level is not installed"), STREAMDECK_INSTALL)
-        )
-        return problemes
-    if not facts["deck_program"]:
-        problemes.append(
-            (t("The deck program is not installed"), STREAMDECK_INSTALL)
-        )
-        return problemes
-    valeur_jeux = facts["settings"].get("GAMES", "on")
-    if valeur_jeux not in service.GAMES_VALUES:
-        problemes.append(
-            (
-                "%s %r" % (t("Unknown GAMES value:"), valeur_jeux),
-                t("TODO › ERPLibre Home › Games on/off"),
-            )
-        )
-    for identifiant in service.plugins_off(facts["settings"]):
-        if identifiant not in facts["plugin_ids"]:
-            problemes.append(
-                (
-                    "%s %s"
-                    % (t("Unknown plugin in DECK_PLUGINS_OFF:"), identifiant),
-                    t("TODO › ERPLibre Home › Plugins on/off"),
-                )
-            )
-    brut = facts["settings"].get("DECK_SESSION_REFRESH_SEC")
-    if brut is not None and service.parse_session_refresh(brut) is None:
-        problemes.append(
-            (
-                "%s %r" % (t("Invalid DECK_SESSION_REFRESH_SEC:"), brut),
-                t("TODO › ERPLibre Home › Session refresh"),
-            )
-        )
-    if not facts["unit_file"]:
-        problemes.append(
-            (t("The deck service is not installed"), STREAMDECK_INSTALL)
-        )
-        return problemes
-    programme = facts["settings"]["DECK_PROGRAM"]
-    if programme not in service.PROGRAMS:
-        problemes.append(
-            (
-                "%s %s" % (t("Unknown DECK_PROGRAM:"), programme),
-                t("TODO › ERPLibre Home › Deck program"),
-            )
-        )
-    if not facts["decks"]:
-        problemes.append(
-            (t("No Stream Deck plugged in"), t("plug a Stream Deck in"))
-        )
-    elif (
-        not _tous_dans_une_vm(facts["decks"])
-        and programme != "none"
-        and facts["unit_active"]
-        and facts["unit_active"] != "active"
+    verifies = []
+
+    def sonde(identifiant, en_defaut, probleme="", fix=""):
+        verifies.append(identifiant)
+        if en_defaut:
+            problemes.append((identifiant, probleme, fix))
+        return en_defaut
+
+    if sonde(
+        "home_not_installed",
+        not facts["extension_linked"],
+        t("ERPLibre Home is not installed"),
+        "make erplibre_home_install",
     ):
-        if facts["lock"]:
-            pid, detenteur = facts["lock"]
-            # Le PID nommé n'est proposé à « kill » que s'il désigne encore
-            # l'auteur du verrou : parti, il a pu être repris par un autre
-            # processus. Les processus qui tiennent le verrou le remplacent.
-            nomme = [pid] if facts["lock_running"] else []
-            if detenteur == "game":
-                # Fermer le jeu le laisse finir proprement ; le dernier
-                # recours vise chaque processus qui tient le verrou, car
-                # l'enveloppe que le verrou nomme peut être déjà morte.
-                pids = facts["lock_pids"] or nomme
-                ferme = t("close the game")
-                sinon = t("close the game; as a last resort:")
-            else:
-                pids = nomme or facts["lock_pids"]
-                ferme = t("close it")
-                sinon = t("close it, or:")
-            if pids:
-                remede = "%s kill %s" % (
-                    sinon,
-                    " ".join(str(p) for p in pids),
-                )
-            else:
-                remede = ferme
-            problemes.append(
-                (
-                    "%s %s (PID %s)"
-                    % (t("The deck is held by"), detenteur, pid),
-                    remede,
-                )
-            )
-        else:
-            problemes.append(
-                (
-                    t("The deck service is not running"),
-                    "systemctl --user start %s" % service.UNIT_NAME,
-                )
-            )
-    if not (facts["unit_enabled"] and facts["unit_active"]):
-        problemes.append(
-            (
-                t("The deck service state could not be read"),
-                t("run it from the desktop session"),
-            )
-        )
-    return problemes
+        return problemes, verifies
+    extension = facts["extension"]
+    etat = extension["state"]
+    copies = facts.get("reload_copies") or []
+    sonde(
+        "extension_not_loaded",
+        etat is None,
+        t("The extension is not loaded in this session"),
+        t("log out and back in"),
+    )
+    sonde(
+        "extension_hot_reload_copy",
+        etat is not None and bool(copies),
+        "%s %s" % (t("A hot-reload copy of the extension runs:"), copies[0])
+        if copies
+        else "",
+        HOT_EXIT,
+    )
+    sonde(
+        "extension_disabled",
+        state_disabled(etat) and not copies,
+        t("The extension is disabled"),
+        "gnome-extensions enable %s" % EXTENSION_UUID,
+    )
+    sonde(
+        "extension_error",
+        etat is not None
+        and not state_disabled(etat)
+        and not _actif(extension),
+        "%s %s"
+        % (
+            t("The extension is in error:"),
+            extension["error"] or "%s %g" % (t("state"), etat or 0),
+        ),
+        JOURNAL_GREP,
+    )
+    journal = facts["journal"]
+    sonde(
+        "journal_unreadable",
+        not journal["read"] and not journal["visible"],
+        t("The journal is not readable by this user"),
+        JOURNAL_HINT,
+    )
+    sonde(
+        "indicators_failed",
+        journal["read"] and bool(journal["failed"]),
+        "%s %s"
+        % (t("Indicators failed to mount:"), ", ".join(journal["failed"])),
+        JOURNAL_GREP,
+    )
+    if sonde(
+        "streamdeck_level_missing",
+        not facts["venv"],
+        t("The Stream Deck level is not installed"),
+        STREAMDECK_INSTALL,
+    ) or sonde(
+        "udev_rule_missing",
+        not facts["udev_rule"],
+        t("The Stream Deck udev rule is missing"),
+        STREAMDECK_INSTALL,
+    ):
+        return problemes, verifies
+    if sonde(
+        "deck_program_missing",
+        not facts["deck_program"],
+        t("The deck program is not installed"),
+        STREAMDECK_INSTALL,
+    ):
+        return problemes, verifies
+    valeur_jeux = facts["settings"].get("GAMES", "on")
+    sonde(
+        "games_value_invalid",
+        valeur_jeux not in service.GAMES_VALUES,
+        "%s %r" % (t("Unknown GAMES value:"), valeur_jeux),
+        t("TODO › ERPLibre Home › Games on/off"),
+    )
+    inconnus = [
+        i
+        for i in service.plugins_off(facts["settings"])
+        if i not in facts["plugin_ids"]
+    ]
+    sonde(
+        "plugins_off_unknown",
+        bool(inconnus),
+        "%s %s"
+        % (t("Unknown plugin in DECK_PLUGINS_OFF:"), ", ".join(inconnus)),
+        t("TODO › ERPLibre Home › Plugins on/off"),
+    )
+    brut = facts["settings"].get("DECK_SESSION_REFRESH_SEC")
+    sonde(
+        "session_refresh_invalid",
+        brut is not None and service.parse_session_refresh(brut) is None,
+        "%s %r" % (t("Invalid DECK_SESSION_REFRESH_SEC:"), brut),
+        t("TODO › ERPLibre Home › Session refresh"),
+    )
+    if sonde(
+        "unit_missing",
+        not facts["unit_file"],
+        t("The deck service is not installed"),
+        STREAMDECK_INSTALL,
+    ):
+        return problemes, verifies
+    programme = facts["settings"]["DECK_PROGRAM"]
+    sonde(
+        "deck_program_unknown",
+        programme not in service.PROGRAMS,
+        "%s %s" % (t("Unknown DECK_PROGRAM:"), programme),
+        t("TODO › ERPLibre Home › Deck program"),
+    )
+    if not sonde(
+        "no_deck_plugged",
+        not facts["decks"],
+        t("No Stream Deck plugged in"),
+        t("plug a Stream Deck in"),
+    ):
+        _service_arrete(facts, programme, sonde)
+    sonde(
+        "unit_state_unreadable",
+        not (facts["unit_enabled"] and facts["unit_active"]),
+        t("The deck service state could not be read"),
+        t("run it from the desktop session"),
+    )
+    return problemes, verifies
+
+
+def _service_arrete(facts, programme, sonde):
+    """Les sondes d'un service qui devrait tourner et ne tourne pas : deck
+    tenu par un autre programme, limite de démarrage atteinte, service
+    arrêté. Elles ne s'appliquent ni à un deck passé à une VM, ni au
+    programme « none », ni à un état illisible."""
+    if (
+        _tous_dans_une_vm(facts["decks"])
+        or programme == "none"
+        or not facts["unit_active"]
+    ):
+        return
+    arrete = facts["unit_active"] != "active"
+    if sonde("deck_lock_held", arrete and bool(facts["lock"]), *_tenu(facts)):
+        return
+    if sonde(
+        "unit_start_limit",
+        arrete and facts.get("unit_result") == RESULT_START_LIMIT,
+        t("The deck service hit its start limit"),
+        "systemctl --user reset-failed %s && systemctl --user start %s"
+        % (service.UNIT_NAME, service.UNIT_NAME),
+    ):
+        return
+    sonde(
+        "unit_stopped",
+        arrete,
+        t("The deck service is not running"),
+        "systemctl --user start %s" % service.UNIT_NAME,
+    )
+
+
+def _tenu(facts):
+    """(problème, correction) d'un deck dont le verrou est tenu ; ("", "")
+    quand il est libre."""
+    if not facts["lock"]:
+        return "", ""
+    pid, detenteur = facts["lock"]
+    # Le PID nommé n'est proposé à « kill » que s'il désigne encore
+    # l'auteur du verrou : parti, il a pu être repris par un autre
+    # processus. Les processus qui tiennent le verrou le remplacent.
+    nomme = [pid] if facts["lock_running"] else []
+    if detenteur == "game":
+        # Fermer le jeu le laisse finir proprement ; le dernier recours
+        # vise chaque processus qui tient le verrou, car l'enveloppe que le
+        # verrou nomme peut être déjà morte.
+        pids = facts["lock_pids"] or nomme
+        ferme = t("close the game")
+        sinon = t("close the game; as a last resort:")
+    else:
+        pids = nomme or facts["lock_pids"]
+        ferme = t("close it")
+        sinon = t("close it, or:")
+    if pids:
+        remede = "%s kill %s" % (sinon, " ".join(str(p) for p in pids))
+    else:
+        remede = ferme
+    return (
+        "%s %s (PID %s)" % (t("The deck is held by"), detenteur, pid),
+        remede,
+    )

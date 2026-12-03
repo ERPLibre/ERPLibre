@@ -23,9 +23,13 @@ Ce que ces tests gardent :
 - chaque commande lancée s'affiche une seule fois : par l'annonce du
   lanceur, ou par la question de confirmation de la désinstallation, et
   jamais une seconde fois sous « Executed » ;
-- Ctrl-C quitte le journal en direct sans quitter le menu ;
+- Ctrl-C quitte le journal en direct, ou l'invite de sudo des extensions
+  suggérées, sans quitter le menu ;
 - l'extension se recharge par make, ses préférences par gnome-extensions ;
-- l'état et le diagnostic affichent ce que rend erplibre_home_status ;
+- les extensions GNOME suggérées s'affichent avant confirmation, et un
+  « oui » lance une seule fois le bloc partagé avec les VM QEMU ;
+- l'état affiche ce que rend erplibre_home_status, le diagnostic ce que
+  rend erplibre_home_doctor ;
 - chaque libellé a ses deux langues, les valeurs passées aux commandes
   restant celles de systemctl et des réglages ;
 - l'entrée d'Exécution et le sous-menu présentent le Stream Deck comme un
@@ -48,8 +52,7 @@ sys.argv = ["todo.py"]
 
 from script.execute import execute  # noqa: E402
 from script.execute.execute import Execute  # noqa: E402
-from script.todo import streamdeck_menu  # noqa: E402
-from script.todo import todo_i18n  # noqa: E402
+from script.todo import streamdeck_menu, todo_i18n  # noqa: E402
 from script.todo.todo import TODO  # noqa: E402
 
 UNITE = "erplibre-home-streamdeck.service"
@@ -455,6 +458,80 @@ class LaDesinstallation(Menu):
                 self.assertEqual([], commandes)
 
 
+class LesExtensionsSuggerees(Menu):
+    """Le lot d'extensions GNOME du développeur, posé sur ce poste par le
+    bloc shell de l'installation QEMU."""
+
+    def jouer_avec(self, gestionnaires, reponse, execute=None):
+        """Joue l'entrée, `gestionnaires` étant les seuls binaires que
+        shutil.which trouve."""
+
+        def which(nom):
+            return f"/usr/bin/{nom}" if nom in gestionnaires else None
+
+        with mock.patch.object(streamdeck_menu.shutil, "which", which):
+            return self.jouer(
+                "_erplibre_home_suggested_extensions", (reponse,), execute
+            )
+
+    def test_no_confirmation_runs_nothing(self):
+        commandes, sortie, _ = self.jouer_avec({"dnf"}, "")
+        self.assertEqual([], commandes)
+        self.assertIn("gnome-extensions-app", sortie)
+
+    def test_yes_runs_the_shared_block_once_after_sudo(self):
+        commandes, _, _ = self.jouer_avec({"apt-get"}, "y")
+        self.assertEqual(1, len(commandes))
+        todo = TODO.__new__(TODO)
+        self.assertIn(todo._qemu_gnome_ext_remote_cmd(), commandes[0])
+        self.assertTrue(commandes[0].startswith("sudo -v && { "))
+
+    def test_the_list_follows_the_shell_order(self):
+        """apt-get passe avant dnf, comme dans le bloc shell : la liste
+        affichée est celle qui s'installe."""
+        _, sortie, _ = self.jouer_avec({"dnf", "apt-get"}, "")
+        self.assertIn("(apt) :", sortie)
+        self.assertIn("gnome-shell-extension-dashtodock", sortie)
+        self.assertNotIn("(dnf)", sortie)
+        for uuid in TODO._QEMU_GNOME_EXT_UUIDS:
+            self.assertIn(uuid, sortie)
+        self.assertIn("sudo asks for its password", sortie)
+
+    def test_without_package_manager_no_sudo(self):
+        commandes, sortie, _ = self.jouer_avec(set(), "y")
+        self.assertEqual(1, len(commandes))
+        self.assertFalse(commandes[0].startswith("sudo -v"))
+        self.assertIn("site extensions only", sortie)
+        self.assertNotIn("sudo asks", sortie)
+
+    def test_a_refused_sudo_says_so(self):
+        _, sortie, _ = self.jouer_avec({"apt-get"}, "y", ExecuteFactice(1))
+        self.assertIn("sudo refused: nothing was installed.", sortie)
+
+    def test_ctrl_c_at_the_sudo_prompt_stays_in_the_menu(self):
+        """Ctrl-C à l'invite de mot de passe annule l'entrée sans quitter
+        TODO ni annoncer un refus de sudo."""
+        commandes, sortie, _ = self.jouer_avec(
+            {"apt-get"}, "y", ExecuteInterrompu()
+        )
+        self.assertEqual(1, len(commandes))
+        self.assertNotIn("sudo refused", sortie)
+
+    def test_the_submenu_offers_the_entry(self):
+        todo = TODO.__new__(TODO)
+        with (
+            mock.patch.object(
+                TODO, "_erplibre_home_suggested_extensions"
+            ) as entree,
+            mock.patch.object(
+                streamdeck_menu.click, "prompt", side_effect=["3", "0"]
+            ),
+            mock.patch.object(TODO, "fill_help_info", return_value=""),
+        ):
+            todo.prompt_execute_streamdeck()
+        entree.assert_called_once_with()
+
+
 class LExtension(Menu):
     def test_reload_and_preferences(self):
         for reponse, commande in (
@@ -547,28 +624,40 @@ class LEtatEtLeDiagnostic(Menu):
         self.assertEqual("  Level: base\n  Deck lock: free\n", sortie)
         self.assertEqual(streamdeck_menu.RACINE, collect.call_args[0][1])
 
-    def test_diagnosis_prints_each_fix_or_nothing_to_fix(self):
-        with (
-            mock.patch.object(
-                streamdeck_menu.statut, "collect", return_value=self.FAITS
-            ),
-            mock.patch.object(
-                streamdeck_menu.statut,
-                "diagnosis_lines",
-                return_value=[("No Stream Deck plugged in", "plug it in")],
-            ),
-        ):
+    def test_diagnosis_prints_the_doctor_report_or_nothing_to_fix(self):
+        """Le diagnostic est celui du docteur, le catalogue que lit le
+        deck : un problème ouvert et sa réparation, ou rien à corriger."""
+        rapport = {
+            "version": 1,
+            "root": streamdeck_menu.RACINE,
+            "problems": [
+                {
+                    "id": "no_deck_plugged",
+                    "title": "No Stream Deck plugged in",
+                    "detail": "",
+                    "probe_ok": False,
+                    "repairs": [{"label": "Plug", "command": "plug it in"}],
+                },
+                {
+                    "id": "unit_stopped",
+                    "title": "The deck service is not running",
+                    "detail": "",
+                    "probe_ok": True,
+                    "repairs": [],
+                },
+            ],
+        }
+        with mock.patch.object(
+            streamdeck_menu.docteur, "diagnose", return_value=rapport
+        ) as diagnose:
             _, sortie, _ = self.jouer("_streamdeck_diagnosis", ())
         self.assertEqual(
             "❌ No Stream Deck plugged in\n   → plug it in\n", sortie
         )
-        with (
-            mock.patch.object(
-                streamdeck_menu.statut, "collect", return_value=self.FAITS
-            ),
-            mock.patch.object(
-                streamdeck_menu.statut, "diagnosis_lines", return_value=[]
-            ),
+        self.assertEqual(streamdeck_menu.RACINE, diagnose.call_args[0][1])
+        rapport["problems"][0]["probe_ok"] = True
+        with mock.patch.object(
+            streamdeck_menu.docteur, "diagnose", return_value=rapport
         ):
             _, sortie, _ = self.jouer("_streamdeck_diagnosis", ())
         self.assertEqual("✅ Nothing to fix.\n", sortie)
@@ -681,24 +770,29 @@ POSITIONS = (
     ("2", "Extension - ", "_streamdeck_extension"),
     (
         "3",
+        "Suggested GNOME extensions - ",
+        "_erplibre_home_suggested_extensions",
+    ),
+    (
+        "4",
         "Uninstall everything (extension included)",
         "_erplibre_home_uninstall_all",
     ),
     (
-        "4",
+        "5",
         "Install the Stream Deck (adds the extension if needed)",
         "_erplibre_home_streamdeck_install_local",
     ),
-    ("5", "Uninstall the Stream Deck level", "_streamdeck_uninstall"),
-    ("6", "Service - ", "_streamdeck_service"),
-    ("7", "Deck program - ", "_streamdeck_program"),
-    ("8", "Autostart - ", "_streamdeck_autostart"),
-    ("9", "Plugins on/off - ", "_streamdeck_plugins_setting"),
-    ("10", "Session refresh - ", "_streamdeck_session_refresh_setting"),
-    ("11", "Status - ", "_streamdeck_status"),
-    ("12", "Diagnosis - ", "_streamdeck_diagnosis"),
-    ("13", "Games - ", "prompt_execute_streamdeck_games"),
-    ("14", "Games on/off - ", "_streamdeck_games_setting"),
+    ("6", "Uninstall the Stream Deck level", "_streamdeck_uninstall"),
+    ("7", "Service - ", "_streamdeck_service"),
+    ("8", "Deck program - ", "_streamdeck_program"),
+    ("9", "Autostart - ", "_streamdeck_autostart"),
+    ("10", "Plugins on/off - ", "_streamdeck_plugins_setting"),
+    ("11", "Session refresh - ", "_streamdeck_session_refresh_setting"),
+    ("12", "Status - ", "_streamdeck_status"),
+    ("13", "Diagnosis - ", "_streamdeck_diagnosis"),
+    ("14", "Games - ", "prompt_execute_streamdeck_games"),
+    ("15", "Games on/off - ", "_streamdeck_games_setting"),
 )
 
 
@@ -780,7 +874,7 @@ class LeReglageDesJeux(Menu):
         with (
             mock.patch.object(TODO, "_streamdeck_games_setting") as entree,
             mock.patch.object(
-                streamdeck_menu.click, "prompt", side_effect=["14", "0"]
+                streamdeck_menu.click, "prompt", side_effect=["15", "0"]
             ),
             mock.patch.object(TODO, "fill_help_info", return_value=""),
         ):
@@ -858,7 +952,7 @@ class LeReglageDesPlugins(Menu):
         with (
             mock.patch.object(TODO, "_streamdeck_plugins_setting") as entree,
             mock.patch.object(
-                streamdeck_menu.click, "prompt", side_effect=["9", "0"]
+                streamdeck_menu.click, "prompt", side_effect=["10", "0"]
             ),
             mock.patch.object(TODO, "fill_help_info", return_value=""),
         ):
@@ -881,9 +975,11 @@ class LeReglageDeLaPeriode(Menu):
                     "_streamdeck_session_refresh_setting", (" 2 ",)
                 )
                 self.assertIn(
-                    "Rafraîchissement des sessions : 1 s"
-                    if langue == "fr"
-                    else "Session refresh: 1 s",
+                    (
+                        "Rafraîchissement des sessions : 1 s"
+                        if langue == "fr"
+                        else "Session refresh: 1 s"
+                    ),
                     sortie,
                 )
                 self.assertEqual(
@@ -961,7 +1057,7 @@ class LeReglageDeLaPeriode(Menu):
                 TODO, "_streamdeck_session_refresh_setting"
             ) as entree,
             mock.patch.object(
-                streamdeck_menu.click, "prompt", side_effect=["10", "0"]
+                streamdeck_menu.click, "prompt", side_effect=["11", "0"]
             ),
             mock.patch.object(TODO, "fill_help_info", return_value=""),
         ):
