@@ -8145,14 +8145,6 @@ TRANSLATIONS = {
         "fr": "modules de la liste n'ont plus de code dans l'Odoo actif :",
         "en": "modules of the list have no code in the active Odoo:",
     },
-    "Odoo cannot uninstall a module whose code is gone;": {
-        "fr": "Odoo ne peut pas désinstaller un module dont le code a disparu ;",
-        "en": "Odoo cannot uninstall a module whose code is gone;",
-    },
-    "one of them fails the whole uninstall command.": {
-        "fr": "un seul d'entre eux fait échouer toute la désinstallation.",
-        "en": "one of them fails the whole uninstall command.",
-    },
     "are present and can be uninstalled:": {
         "fr": "sont présents et peuvent être désinstallés :",
         "en": "are present and can be uninstalled:",
@@ -8160,14 +8152,6 @@ TRANSLATIONS = {
     "No module of the list is present.": {
         "fr": "Aucun module de la liste n'est présent.",
         "en": "No module of the list is present.",
-    },
-    "Uninstall the present ones, skip the missing": {
-        "fr": "Désinstaller les présents, ignorer les manquants",
-        "en": "Uninstall the present ones, skip the missing",
-    },
-    "Try the whole list anyway (it will fail)": {
-        "fr": "Tout tenter quand même (ça échouera)",
-        "en": "Try the whole list anyway (it will fail)",
     },
     "Uninstall nothing, continue": {
         "fr": "Ne rien désinstaller, continuer",
@@ -30291,6 +30275,57 @@ TRANSLATIONS = {
     "Code": {
         "fr": "Code",
         "en": "Code",
+    },
+    "Odoo uninstalls them from the database without their code:": {
+        "fr": "Odoo les désinstalle de la base sans leur code :",
+        "en": "Odoo uninstalls them from the database without their code:",
+    },
+    "Their views, menus, fields and records go.": {
+        "fr": "Leurs vues, menus, champs et données partent.",
+        "en": "Their views, menus, fields and records go.",
+    },
+    "The tables of their own models stay, left to the database cleanup.": {
+        "fr": "Les tables de leurs propres modèles restent, laissées au"
+        " nettoyage de la base.",
+        "en": "The tables of their own models stay, left to the database"
+        " cleanup.",
+    },
+    "Installed modules that depend on them, uninstalled with them:": {
+        "fr": "Modules installés qui en dépendent, désinstallés avec eux :",
+        "en": "Installed modules that depend on them, uninstalled with them:",
+    },
+    "Uninstall the present ones, remove the missing ones from the database": {
+        "fr": "Désinstaller les présents, retirer les absents de la base",
+        "en": "Uninstall the present ones, remove the missing ones from the"
+        " database",
+    },
+    "Remove the missing ones from the database": {
+        "fr": "Retirer les absents de la base",
+        "en": "Remove the missing ones from the database",
+    },
+    "Uninstall the present ones, keep the missing ones installed": {
+        "fr": "Désinstaller les présents, garder les absents installés",
+        "en": "Uninstall the present ones, keep the missing ones installed",
+    },
+    "Removing from the database, without their code:": {
+        "fr": "Retrait de la base, sans leur code :",
+        "en": "Removing from the database, without their code:",
+    },
+    "Without their code, Odoo did not remove:": {
+        "fr": "Sans leur code, Odoo n'a pas retiré :",
+        "en": "Without their code, Odoo did not remove:",
+    },
+    "Choice not offered:": {
+        "fr": "Choix non offert :",
+        "en": "Choice not offered:",
+    },
+    "Could not drop the xmlids of unloaded models.": {
+        "fr": "Impossible de retirer les xmlid des modèles hors registre.",
+        "en": "Could not drop the xmlids of unloaded models.",
+    },
+    "External ids of models without code dropped:": {
+        "fr": "Identifiants externes de modèles sans code retirés :",
+        "en": "External ids of models without code dropped:",
     },
     "Refresh the files": {
         "fr": "Rafraîchir les fichiers",
