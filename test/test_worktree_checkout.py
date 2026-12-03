@@ -400,7 +400,8 @@ class TestTheMigrationUsesThem(unittest.TestCase):
         bloc = source[source.index('if sys.argv[1:2] == ["migration"]:') :][
             :200
         ]
-        self.assertIn("todo._update_odoo_migration()", bloc)
+        self.assertIn("todo._update_odoo_migration(", bloc)
+        self.assertIn("parse_migration_args(sys.argv[2:])", bloc)
 
 
 if __name__ == "__main__":
