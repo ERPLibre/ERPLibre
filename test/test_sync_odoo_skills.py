@@ -24,13 +24,17 @@ Ce que ces tests gardent :
 - un échec (skill absente en amont, SKILL.md refusé, UPSTREAM mal formé,
   verrou tenu) laisse la copie installée telle quelle ; une installation
   interrompue ne perd pas d'ERPLIBRE.md et se refait à la suivante ;
-- --check n'écrit rien ; --upgrade note le nouveau commit, la branche d'un
-  --ref, la date, retire un fichier supprimé en amont et n'installe pas une
-  skill nouvelle ; --ref refuse un SHA abrégé ;
+- --status dit, sans réseau, une skill manquante ou d'un autre commit
+  (code 1) et un renvoi d'ERPLIBRE.md sans cible (code 3) ;
+- --check n'écrit rien et nomme les renvois sans cible chez la cible ;
+  --upgrade note le nouveau commit, la branche d'un --ref, la date, retire
+  un fichier supprimé en amont et n'installe pas une skill nouvelle ; --ref
+  refuse un SHA abrégé ;
 - l'outil d'encart complète une description en bloc ou simple, et refuse
   toute forme qu'il placerait mal, ou un SKILL.md déjà complété ;
-- le vrai .gitignore exclut le texte d'Odoo et garde les ERPLIBRE.md, et le
-  hook SessionStart de .claude/settings.json lance l'installation.
+- le vrai .gitignore exclut le texte d'Odoo et garde les ERPLIBRE.md, le
+  hook SessionStart de .claude/settings.json lance l'installation, et la
+  Provenance du README nomme le commit d'UPSTREAM.
 """
 
 import importlib.util
@@ -46,6 +50,7 @@ from pathlib import Path
 RACINE = Path(__file__).resolve().parents[1]
 SCRIPT = RACINE / "script/claude/sync_odoo_skills.sh"
 OUTIL = RACINE / "script/claude/odoo_skills_encart.py"
+RENVOIS = RACINE / "script/claude/odoo_skills_renvois.py"
 CONF = RACINE / "conf/odoo_skills"
 SKILLS = [
     "odoo-guidelines",
@@ -88,8 +93,8 @@ def skill_md(nom, phrase="Use when testing."):
     )
 
 
-def charger_outil():
-    spec = importlib.util.spec_from_file_location("odoo_skills_encart", OUTIL)
+def charger_outil(chemin=OUTIL):
+    spec = importlib.util.spec_from_file_location(chemin.stem, chemin)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -122,6 +127,7 @@ class Installation(unittest.TestCase):
         (self.depot / "script/claude").mkdir(parents=True)
         shutil.copy(SCRIPT, self.depot / "script/claude/")
         shutil.copy(OUTIL, self.depot / "script/claude/")
+        shutil.copy(RENVOIS, self.depot / "script/claude/")
         (self.depot / "conf/odoo_skills").mkdir(parents=True)
         for nom in ("encart.md", "portee.tsv"):
             shutil.copy(CONF / nom, self.depot / "conf/odoo_skills/")
@@ -453,6 +459,40 @@ class Installation(unittest.TestCase):
         self.assertEqual(self.marqueurs(), dict.fromkeys(SKILLS, self.c1))
         self.assertFalse(verrou.exists())
 
+    def test_status_sans_reseau_dit_ce_qui_manque(self):
+        self.noter(self.c1, depot=self.tmp / "absent")
+        fait = self.lancer("--status")
+        self.assertEqual(fait.returncode, 1)
+        self.assertIn("Non installée : odoo-review", fait.stdout)
+        self.noter(self.c1)
+        self.assertEqual(self.lancer().returncode, 0)
+        self.noter(self.c1, depot=self.tmp / "absent")
+        fait = self.lancer("--status")
+        self.assertEqual(fait.returncode, 0, fait.stdout)
+        self.assertIn(f"au commit {self.c1[:8]}", fait.stdout)
+        (self.installe("odoo-review") / ".erplibre_commit").write_text(
+            "0" * 40
+        )
+        fait = self.lancer("--status")
+        self.assertEqual(fait.returncode, 1)
+        self.assertIn("Autre commit : odoo-review (00000000", fait.stdout)
+
+    def test_status_renvoi_sans_cible(self):
+        self.assertEqual(self.lancer().returncode, 0)
+        self.erplibre_md.write_text(
+            "## [Body](SKILL.md#odoo-git)\n"
+            "## [Gone](SKILL.md#nulle-part)\n"
+            "[Local](#body)\n"
+        )
+        fait = self.lancer("--status")
+        self.assertEqual(fait.returncode, 3, fait.stdout)
+        self.assertIn(
+            "odoo-git/ERPLIBRE.md:2 : SKILL.md#nulle-part : section absente",
+            fait.stdout,
+        )
+        self.assertNotIn(":1 ", fait.stdout)
+        self.assertNotIn(":3 ", fait.stdout)
+
     def test_check_n_ecrit_rien_et_upgrade_note_le_nouveau_commit(self):
         self.assertEqual(self.lancer().returncode, 0)
         self.ecrire(
@@ -460,6 +500,8 @@ class Installation(unittest.TestCase):
         )
         self.ecrire("skills/odoo-new/SKILL.md", skill_md("odoo-new"))
         (self.amont / "skills/odoo-guidelines/guidelines/orm.md").unlink()
+        guidelines_md = self.installe("odoo-guidelines") / "ERPLIBRE.md"
+        guidelines_md.write_text("[ORM](guidelines/orm.md)\n")
         c2 = self.commit("amont avance")
         date = git(self.amont, "log", "-1", "--format=%cs", c2)
 
@@ -469,6 +511,11 @@ class Installation(unittest.TestCase):
             "Nouvelle skill en amont, non installée : odoo-new", fait.stdout
         )
         self.assertIn("+  New.", fait.stdout)
+        self.assertIn(
+            "odoo-guidelines/ERPLIBRE.md:1 : guidelines/orm.md : fichier"
+            " absent",
+            fait.stdout,
+        )
         self.assertIn(f"commit={self.c1}", self.upstream())
         self.assertEqual(self.marqueurs(), dict.fromkeys(SKILLS, self.c1))
 
@@ -601,6 +648,67 @@ class Encart(unittest.TestCase):
         self.assertIsNone(self.outil.portee_de(f.name, "# x"))
 
 
+class Renvois(unittest.TestCase):
+    def setUp(self):
+        self.outil = charger_outil(RENVOIS)
+        dossier = tempfile.TemporaryDirectory()
+        self.addCleanup(dossier.cleanup)
+        self.tmp = Path(dossier.name)
+        self.skill = self.tmp / "odoo-x"
+        (self.skill / "guidelines").mkdir(parents=True)
+        (self.skill / "SKILL.md").write_text(
+            "# Odoo X\n## Use the ORM, parameterize SQL\n## `eval` is evil\n"
+            "## Notes\n## Notes\n```\n## Not a title\n```\n"
+        )
+        (self.skill / "guidelines/python.md").write_text("## Imports\n")
+
+    def sans_cible(self, texte):
+        (self.skill / "ERPLIBRE.md").write_text(texte)
+        return self.outil.renvois_sans_cible(self.tmp, self.tmp, "odoo-x")
+
+    def test_ancres_a_la_github(self):
+        self.assertEqual(
+            self.outil.ancres(self.skill / "SKILL.md"),
+            {
+                "odoo-x",
+                "use-the-orm-parameterize-sql",
+                "eval-is-evil",
+                "notes",
+                "notes-1",
+            },
+        )
+        self.assertEqual(self.outil.ancre("[Fields](f.md#fields)"), "fields")
+
+    def test_cibles_trouvees(self):
+        self.assertEqual(
+            self.sans_cible(
+                "## [Imports](guidelines/python.md#imports)\n"
+                "[a](SKILL.md#use-the-orm-parameterize-sql) [b](SKILL.md)\n"
+                "[c](SKILL.md#notes-1) [d](#imports) [e](https://x.invalid/y)\n"
+                "```\n[f](absent.md)\n```\n"
+            ),
+            [],
+        )
+
+    def test_cibles_manquantes(self):
+        self.assertEqual(
+            self.sans_cible(
+                "[a](guidelines/stable.md#x)\n[b](SKILL.md#not-a-title)\n"
+                "[c](#nulle-part)\n"
+            ),
+            [
+                (1, "guidelines/stable.md#x", "fichier absent"),
+                (2, "SKILL.md#not-a-title", "section absente"),
+                (3, "#nulle-part", "section absente"),
+            ],
+        )
+
+    def test_sans_erplibre_md_rien_a_verifier(self):
+        self.assertEqual(
+            self.outil.renvois_sans_cible(self.tmp, self.tmp, "odoo-y"), []
+        )
+
+
 @unittest.skipUnless(shutil.which("git"), "git absent")
 class DansLeDepot(unittest.TestCase):
     def ignore(self, chemin):
@@ -648,6 +756,20 @@ class DansLeDepot(unittest.TestCase):
             self.assertIn("--hook", commandes[0]["command"])
             # Le script borne son travail à 80 s.
             self.assertGreater(commandes[0]["timeout"], 80)
+
+    def test_le_readme_nomme_le_commit_d_upstream(self):
+        valeurs = dict(
+            ligne.split("=", 1)
+            for ligne in (CONF / "UPSTREAM").read_text().splitlines()
+        )
+        provenance = (
+            (CONF / "README.md").read_text().split("## Provenance")[1]
+        ).split("\n## ")[0]
+        commit = valeurs["commit"]
+        self.assertIn(f"[`{commit}`]", provenance)
+        self.assertIn(f"/tree/{commit}/skills)", provenance)
+        self.assertIn(f"`{valeurs['branch']}`", provenance)
+        self.assertIn(valeurs["date"], provenance)
 
     def test_portee_ne_nomme_que_des_skills_installees(self):
         for ligne in (CONF / "portee.tsv").read_text().splitlines():

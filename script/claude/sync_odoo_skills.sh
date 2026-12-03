@@ -9,7 +9,9 @@
 #   sync_odoo_skills.sh                 installe le commit noté
 #   sync_odoo_skills.sh --if-needed     idem, seulement si une skill manque ou diffère
 #   sync_odoo_skills.sh --hook          --if-needed pour le hook SessionStart
-#   sync_odoo_skills.sh --check         montre ce qui a changé en amont, n'écrit rien
+#   sync_odoo_skills.sh --status        l'état de la copie installée, sans réseau
+#   sync_odoo_skills.sh --check         ce qui a changé en amont et les renvois
+#                                       des ERPLIBRE.md sans cible ; n'écrit rien
 #   sync_odoo_skills.sh --upgrade       note la tête de la branche suivie, et l'installe
 #   sync_odoo_skills.sh --upgrade --ref <branche ou SHA complet>
 #
@@ -28,9 +30,15 @@
 # écrit le marqueur de chaque skill en dernier : une skill interrompue n'a pas
 # de marqueur, et la prochaine installation la refait.
 #
+# Les renvois des ERPLIBRE.md aux sections d'Odoo se vérifient par
+# odoo_skills_renvois.py : contre la copie installée pour --status, contre la
+# cible pour --check et --upgrade.
+#
 # Codes de retour : 0 ; 1 pour un échec (réseau, verrou, UPSTREAM mal formé,
 # skill absente en amont, SKILL.md de forme inattendue) ; 2 pour un usage
-# invalide. --hook rend toujours 0 et ne parle que s'il installe ou échoue,
+# invalide. --status rend 0 si tout est installé au commit noté et chaque
+# renvoi a sa cible, 1 si une skill manque ou porte un autre commit, 3 si
+# seuls des renvois sont sans cible. --hook rend toujours 0 et ne parle que s'il installe ou échoue,
 # par un « systemMessage » JSON d'une ligne qui porte la cause.
 
 set -euo pipefail
@@ -42,6 +50,7 @@ UPSTREAM_FILE="${CONF}/UPSTREAM"
 ENCART="${CONF}/encart.md"
 PORTEE="${CONF}/portee.tsv"
 COMPLETER="${ROOT}/script/claude/odoo_skills_encart.py"
+RENVOIS="${ROOT}/script/claude/odoo_skills_renvois.py"
 # odoo-git y est : elle porte les conventions de commit des dépôts Odoo et OCA,
 # et sa phrase de portée la limite à ces dépôts. Une skill apparue en amont ne
 # s'installe pas d'office : elle peut contredire une règle d'ERPLibre.
@@ -80,6 +89,7 @@ while [ $# -gt 0 ]; do
     --check) MODE="check" ;;
     --if-needed) MODE="if-needed" ;;
     --hook) MODE="hook" ;;
+    --status) MODE="status" ;;
     --upgrade) MODE="upgrade" ;;
     --ref)
         [ $# -ge 2 ] && [ -n "$2" ] || usage_invalide "--ref attend une branche ou un SHA complet."
@@ -87,7 +97,7 @@ while [ $# -gt 0 ]; do
         shift
         ;;
     -h | --help)
-        sed -n '5,14p' "$0" | sed 's/^# \{0,1\}//'
+        sed -n '5,16p' "$0" | sed 's/^# \{0,1\}//'
         exit 0
         ;;
     *) usage_invalide "Option inconnue : $1" ;;
@@ -177,6 +187,31 @@ if [ "${MODE}" = "hook" ]; then
 fi
 
 lire_upstream || exit 1
+
+if [ "${MODE}" = "status" ]; then
+    manque=0
+    for skill in "${SKILLS[@]}"; do
+        porte="$(cat "${DEST}/${skill}/${MARQUEUR}" 2>/dev/null || true)"
+        if [ ! -f "${DEST}/${skill}/SKILL.md" ] || [ -z "${porte}" ]; then
+            echo "Non installée : ${skill}"
+            manque=1
+        elif [ "${porte}" != "${PINNED}" ]; then
+            echo "Autre commit : ${skill} (${porte:0:8}, noté ${PINNED:0:8})"
+            manque=1
+        fi
+    done
+    if [ "${manque}" = 1 ]; then
+        echo "Installer : script/claude/sync_odoo_skills.sh"
+        exit 1
+    fi
+    if ! python3 "${RENVOIS}" "${DEST}" "${DEST}" "${SKILLS[@]}"; then
+        echo "Renvois sans cible dans les ERPLIBRE.md : les accorder aux titres d'Odoo."
+        exit 3
+    fi
+    echo "Skills Odoo installées au commit ${PINNED:0:8} (${DATE_NOTEE}) : ${SKILLS[*]}"
+    exit 0
+fi
+
 SI_BESOIN=0
 if [ "${MODE}" = "if-needed" ]; then
     a_jour && exit 0
@@ -268,6 +303,13 @@ if [ "${MODE}" = "check" ] || [ "${MODE}" = "upgrade" ]; then
             git -C "${SRC}" --no-pager diff "${PINNED}" "${NEW}" -- skills/
         fi
     fi
+    echo
+    if python3 "${RENVOIS}" "${SRC}/skills" "${DEST}" "${SKILLS[@]}" >"${WORK}/renvois"; then
+        echo "Chaque renvoi des ERPLIBRE.md a sa cible en ${NEW:0:8}."
+    else
+        echo "Renvois des ERPLIBRE.md sans cible en ${NEW:0:8} :"
+        sed 's/^/  /' "${WORK}/renvois"
+    fi
     [ "${MODE}" = "check" ] && exit 0
     INSTALL="${NEW}"
 else
@@ -330,9 +372,10 @@ if [ "${MODE}" = "upgrade" ]; then
         "${REPOSITORY}" "${suivie}" "${INSTALL}" "${NEW_DATE}" >"${WORK}/UPSTREAM"
     cp "${WORK}/UPSTREAM" "${UPSTREAM_FILE}"
     echo
-    echo "Installé et noté : ${INSTALL}. Relire le diff amont contre chaque"
-    echo "ERPLIBRE.md (une règle nouvelle peut ne pas valoir pour Odoo <= 18),"
-    echo "puis committer conf/odoo_skills/UPSTREAM."
+    echo "Installé et noté : ${INSTALL}. Accorder chaque ERPLIBRE.md au diff"
+    echo "amont (une règle nouvelle peut ne pas valoir pour Odoo <= 18) jusqu'à"
+    echo "ce que --status rende 0, mettre à jour la Provenance de"
+    echo "conf/odoo_skills/README.md, puis committer le tout avec UPSTREAM."
 else
     echo "Skills Odoo installées au commit ${INSTALL} : ${SKILLS[*]}"
 fi
