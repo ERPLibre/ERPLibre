@@ -194,7 +194,7 @@ def output_text(entry):
     return log_tail(entry.get("log"))
 
 
-def resume_here_entry(principal=None):
+def resume_here_entry(principal=None, auto=False):
     """L'entrée du tableau pour reprendre la migration du checkout
     principal dans une session tmux, ou None sans progression."""
     principal = worktree_checkout.main_root(principal or ".")
@@ -206,7 +206,7 @@ def resume_here_entry(principal=None):
         "database": database,
         "file": dct.get("migration_file") or principal,
         "target": dct.get("target_odoo_version") or "",
-        "auto": False,
+        "auto": bool(auto),
     }
     item = {
         "session": tmux_session.session_name(database),
@@ -231,14 +231,14 @@ def resume_argv(principal):
     ]
 
 
-def launch_resume_here(principal=None):
+def launch_resume_here(principal=None, auto=False):
     """Démarre la reprise du principal dans une session tmux et l'inscrit
     au tableau ; rend l'entrée. Une session du même nom qui tourne encore
     est rendue telle quelle, sans rien relancer ; une session finie
     (panneau mort) est retirée puis la reprise repart. BatchError quand
     tmux refuse la session."""
     principal = worktree_checkout.main_root(principal or ".")
-    entry = resume_here_entry(principal)
+    entry = resume_here_entry(principal, auto)
     if entry is None:
         return None
     if migration_batch.session_running(entry["session"]):
@@ -458,7 +458,11 @@ def build_app(pending, principal=None):
                     del self.rows[i]
                     self.refresh_view()
                     return
-            self.rows.append(migration_batch.make_row(chemin))
+            row = migration_batch.make_row(chemin)
+            # L'auto-exécution acceptée avant la TUI coche la case de
+            # chaque nouvelle ligne ; elle reste modifiable par ligne.
+            row["auto"] = self.app.default_auto
+            self.rows.append(row)
             self.refresh_view(select=len(self.rows) - 1)
 
         def current(self):
@@ -815,7 +819,9 @@ def build_app(pending, principal=None):
             )
             if self.launch_here:
                 try:
-                    entry = launch_resume_here(principal)
+                    entry = launch_resume_here(
+                        principal, auto=self.app.default_auto
+                    )
                 except migration_batch.BatchError as exc:
                     self.notify(str(exc.args[0]), severity="error")
                 else:
@@ -1069,6 +1075,9 @@ def build_app(pending, principal=None):
             super().__init__()
             self.pending = dict(pending or {})
             self.result = None
+            # Défaut de la case auto-réponse : la réponse donnée à
+            # l'auto-exécution avant d'ouvrir la TUI.
+            self.default_auto = bool(self.pending.get("auto"))
 
         def on_mount(self) -> None:
             if self.pending.get("screen") == "prepare":

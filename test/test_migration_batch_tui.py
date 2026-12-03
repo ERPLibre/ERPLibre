@@ -159,6 +159,27 @@ class TestPreparer(Isolation, AsyncCase):
                 {"screen": "prepare"}, run_app=False, principal=self.racine
             )
 
+    async def test_auto_acceptee_avant_coche_les_nouvelles_lignes(self):
+        with mock.patch.object(tmux_session, "available", return_value=True):
+            app = tui.run(
+                {"screen": "prepare", "auto": True},
+                run_app=False,
+                principal=self.racine,
+            )
+        async with app.run_test(size=(200, 50)) as pilot:
+            ecran = app.screen
+            ecran.toggle_file(self.a)
+            await pilot.pause()
+            self.assertTrue(ecran.rows[0]["auto"])
+            self.assertTrue(app.screen.query_one("#row_auto").value)
+
+    async def test_sans_auto_les_lignes_restent_decochees(self):
+        app = self.app()
+        async with app.run_test(size=(200, 50)) as pilot:
+            app.screen.toggle_file(self.a)
+            await pilot.pause()
+            self.assertFalse(app.screen.rows[0]["auto"])
+
     async def test_les_fichiers_cochés_font_des_lignes(self):
         app = self.app()
         async with app.run_test(size=(200, 50)) as pilot:

@@ -882,7 +882,11 @@ class TodoUpgrade:
             if ecran:
                 # La TUI du lot s'ouvre après la libération du verrou :
                 # rien n'est changé ici, la migration n'est pas reprise.
-                self.pending_tui = dict(ecran)
+                # La réponse d'auto-exécution déjà donnée devient le défaut
+                # des lignes de la TUI : la reposer serait redemander.
+                self.pending_tui = dict(
+                    ecran, auto=bool(getattr(self, "auto_execute", False))
+                )
                 return None
         if answer is None:
             self.print_resume(ctx)
@@ -1836,7 +1840,10 @@ class TodoUpgrade:
             # Rien à reprendre : la TUI ouvre l'écran de préparation d'un
             # lot, une base ou plusieurs, après la libération du verrou.
             print(f"ℹ️  {t('No migration in progress to resume.')}")
-            self.pending_tui = {"screen": "prepare"}
+            self.pending_tui = {
+                "screen": "prepare",
+                "auto": bool(getattr(self, "auto_execute", False)),
+            }
             return
 
         if "migration_file" in self.dct_progression:
