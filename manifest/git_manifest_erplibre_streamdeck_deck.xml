@@ -18,7 +18,7 @@
         path="script/stream_deck/deck"
         remote="TechnoLibre"
         revision="main"
-        freeze-revision="60078453d758d52716b0b36f3b5844b5759f141c"
+        freeze-revision="1a653ba952ed3f6d56424eafd48fddfb477c5d80"
         groups="streamdeck"
     />
 </manifest>
