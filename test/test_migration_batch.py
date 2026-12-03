@@ -9,6 +9,7 @@ PostgreSQL sont remplacés : ces tests vérifient ce qui est demandé et ce
 qui est écrit sur disque, sans session réelle ni base.
 """
 
+import datetime
 import json
 import os
 import subprocess
@@ -410,6 +411,113 @@ class TestStatus(Base):
         dct = mb.status(self.entree(worktree=worktree))
         self.assertEqual(dct["step"], "Etape")
         self.assertIsNone(mb.status(self.entree())["step"])
+
+
+class TestTiming(Base):
+    """Durée d'une migration : du `created` de l'entrée à maintenant tant
+    qu'elle tourne, à la mort de son panneau ou à son journal ensuite."""
+
+    def entree(self, **champs):
+        dct = {
+            "session": "mig_a",
+            "created": "2030-05-06T07:08:09",
+            "log": os.path.join(self.principal, "a.log"),
+        }
+        dct.update(champs)
+        return dct
+
+    def debut(self):
+        return datetime.datetime(2030, 5, 6, 7, 8, 9).timestamp()
+
+    def test_running_and_waiting_are_live(self):
+        for etat in (mb.STATUS_RUNNING, mb.STATUS_WAITING):
+            tps = mb.timing(
+                self.entree(), {"status": etat}, now=self.debut() + 725
+            )
+            self.assertEqual(tps["seconds"], 725)
+            self.assertTrue(tps["live"])
+
+    def test_finished_stops_at_the_dead_pane(self):
+        mort = mock.Mock(return_value=self.debut() + 4980)
+        for etat in (mb.STATUS_DONE, mb.STATUS_FAILED):
+            tps = mb.timing(
+                self.entree(),
+                {"status": etat},
+                now=self.debut() + 99999,
+                dead_time=mort,
+            )
+            self.assertEqual(tps["seconds"], 4980)
+            self.assertFalse(tps["live"])
+        mort.assert_called_with("mig_a")
+
+    def test_without_dead_time_the_log_dates_the_end(self):
+        entree = self.entree()
+        open(entree["log"], "w").close()
+        os.utime(entree["log"], (self.debut() + 60, self.debut() + 60))
+        mort = mock.Mock(return_value=None)
+        tps = mb.timing(entree, {"status": mb.STATUS_DONE}, dead_time=mort)
+        self.assertEqual(tps["seconds"], 60)
+        tps = mb.timing(entree, {"status": mb.STATUS_GONE}, dead_time=mort)
+        self.assertEqual(tps["seconds"], 60)
+        # Une session fermée n'a plus de panneau à interroger.
+        self.assertEqual(mort.call_count, 1)
+
+    def test_unknown_end_or_start(self):
+        mort = mock.Mock(return_value=None)
+        tps = mb.timing(
+            self.entree(log=None), {"status": mb.STATUS_GONE}, dead_time=mort
+        )
+        self.assertIsNone(tps["end"])
+        self.assertIsNone(tps["seconds"])
+        for created in (None, "pas une date"):
+            self.assertIsNone(
+                mb.timing(
+                    self.entree(created=created),
+                    {"status": mb.STATUS_RUNNING},
+                )
+            )
+        self.assertIsNone(
+            mb.timing({"session": "x"}, {"status": mb.STATUS_RUNNING})
+        )
+
+    def test_never_negative(self):
+        tps = mb.timing(
+            self.entree(), {"status": mb.STATUS_RUNNING}, now=self.debut() - 5
+        )
+        self.assertEqual(tps["seconds"], 0)
+
+    def test_human_duration(self):
+        self.assertEqual(mb.human_duration(None), "")
+        self.assertEqual(mb.human_duration(0), "0 s")
+        self.assertEqual(mb.human_duration(45), "45 s")
+        self.assertEqual(mb.human_duration(725), "12 min 05 s")
+        self.assertEqual(mb.human_duration(4980), "1 h 23 min")
+        self.assertEqual(mb.human_duration(30 * 3600 + 59), "30 h 00 min")
+
+    def test_pane_dead_time_reads_tmux(self):
+        reponses = {
+            "1796275262\n": 1796275262,
+            "0\n": None,
+            "\n": None,
+        }
+        for sortie, attendu in reponses.items():
+            resultat = subprocess.CompletedProcess([], 0, sortie, "")
+            with mock.patch.object(
+                mb.tmux_session, "_tmux", return_value=resultat, create=True
+            ), mock.patch.object(
+                mb.tmux_session,
+                "_session_target",
+                lambda n: "=" + n,
+                create=True,
+            ):
+                self.assertEqual(mb.pane_dead_time("mig_a"), attendu)
+        absent = subprocess.CompletedProcess([], 1, "", "no server")
+        with mock.patch.object(
+            mb.tmux_session, "_tmux", return_value=absent, create=True
+        ), mock.patch.object(
+            mb.tmux_session, "_session_target", lambda n: "=" + n, create=True
+        ):
+            self.assertIsNone(mb.pane_dead_time("mig_a"))
 
 
 def outillage(chemin, contenu):

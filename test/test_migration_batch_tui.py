@@ -9,6 +9,7 @@ checkout principal est un dossier temporaire, qui porte ses sauvegardes
 la machine et l'interrogation du serveur PostgreSQL sont remplacés.
 """
 
+import datetime
 import json
 import os
 import shutil
@@ -119,7 +120,48 @@ class TestFonctionsPures(Isolation, unittest.TestCase):
         )
         self.assertEqual(cellules[0], "a")
         self.assertIn("(3)", cellules[1])
-        self.assertEqual(cellules[2], "2 - update")
+        self.assertEqual(cellules[2], "")
+        self.assertEqual(cellules[3], "2 - update")
+        cellules = tui.status_cells(
+            {"database": "a"},
+            {"status": "done", "step": None},
+            {"start": 0, "end": 4980, "seconds": 4980, "live": False},
+        )
+        self.assertEqual(cellules[2], "1 h 23 min")
+        self.assertEqual(cellules[3], "")
+
+    def test_duration_line(self):
+        debut = datetime.datetime(2030, 5, 6, 7, 8, 9).timestamp()
+        self.assertEqual(tui.duration_line(None), "")
+        ligne = tui.duration_line(
+            {"start": debut, "end": debut + 725, "seconds": 725, "live": True}
+        )
+        self.assertIn("Elapsed: 12 min 05 s", ligne)
+        self.assertIn("2030-05-06 07:08:09", ligne)
+        ligne = tui.duration_line(
+            {
+                "start": debut,
+                "end": debut + 4980,
+                "seconds": 4980,
+                "live": False,
+            }
+        )
+        self.assertIn("Duration: 1 h 23 min", ligne)
+        self.assertIn("2030-05-06 07:08:09 → 08:31:09", ligne)
+        ligne = tui.duration_line(
+            {
+                "start": debut,
+                "end": debut + 86400,
+                "seconds": 86400,
+                "live": False,
+            }
+        )
+        self.assertIn("→ 2030-05-07 07:08:09", ligne)
+        ligne = tui.duration_line(
+            {"start": debut, "end": None, "seconds": None, "live": False}
+        )
+        self.assertNotIn("Duration", ligne)
+        self.assertIn("2030-05-06 07:08:09", ligne)
 
 
 class TestTmuxAbsent(Isolation, unittest.TestCase):
@@ -444,6 +486,13 @@ class TestTableauDeBord(Isolation, AsyncCase):
             patcher = mock.patch.object(tmux_session, nom, valeur)
             setattr(self, nom, patcher.start())
             self.addCleanup(patcher.stop)
+        # Le rafraîchissement périodique ne doit jamais interroger le vrai
+        # serveur tmux pour l'heure de mort d'un panneau.
+        patcher = mock.patch.object(
+            migration_batch, "pane_dead_time", mock.Mock(return_value=None)
+        )
+        self.pane_dead_time = patcher.start()
+        self.addCleanup(patcher.stop)
 
     def app(self):
         return tui.run(
@@ -493,6 +542,37 @@ class TestTableauDeBord(Isolation, AsyncCase):
             await pilot.press("n", "enter")
             await pilot.pause()
         self.send_line.assert_called_once_with("mig_beta", "n")
+
+    async def test_la_duree_avance_puis_se_fige(self):
+        """En cours, la colonne et la ligne de la session choisie disent le
+        temps écoulé depuis `created` ; finie, la durée jusqu'à la mort du
+        panneau."""
+        debut = datetime.datetime(2026, 1, 1).timestamp()
+        horloge = mock.Mock(return_value=debut + 725)
+        with mock.patch.object(tui.migration_batch.time, "time", horloge):
+            app = self.app()
+            async with app.run_test(size=(200, 50)) as pilot:
+                await pilot.pause()
+                table = app.screen.query_one("#entries")
+                self.assertEqual(str(table.get_row_at(0)[2]), "12 min 05 s")
+                ligne = str(app.screen.query_one("#elapsed").render())
+                self.assertIn("Elapsed: 12 min 05 s", ligne)
+                horloge.return_value = debut + 4980
+                app.screen.refresh_all()
+                await pilot.pause()
+                self.assertEqual(str(table.get_row_at(0)[2]), "1 h 23 min")
+                self.state.return_value = {
+                    "alive": False,
+                    "dead": True,
+                    "exit_status": 0,
+                }
+                horloge.return_value = debut + 99999
+                self.pane_dead_time.return_value = debut + 3600
+                app.screen.refresh_all()
+                await pilot.pause()
+                self.assertEqual(str(table.get_row_at(0)[2]), "1 h 00 min")
+                ligne = str(app.screen.query_one("#elapsed").render())
+                self.assertIn("Duration: 1 h 00 min", ligne)
 
     async def test_retirer_reste_grise_tant_que_ca_tourne(self):
         app = self.app()
