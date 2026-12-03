@@ -412,6 +412,58 @@ class TestStatus(Base):
         self.assertIsNone(mb.status(self.entree())["step"])
 
 
+def outillage(chemin, contenu):
+    """Un checkout factice dont todo_upgrade.py porte contenu."""
+    os.makedirs(os.path.join(chemin, "script", "todo"), exist_ok=True)
+    with open(
+        os.path.join(chemin, "script", "todo", "todo_upgrade.py"), "w"
+    ) as fh:
+        fh.write(contenu)
+
+
+class TestToolingDrift(Base):
+    """Un checkout de travail part du dernier commit du principal."""
+
+    def test_old_tooling_is_refused_before_it_asks_everything(self):
+        dest = os.path.join(self.dossier.name, "wt", "ancien")
+        execv = mock.Mock()
+        with mock.patch.object(
+            wt, "create", lambda *a, **k: outillage(dest, "x = 1\n") or dest
+        ), mock.patch("sys.stdout"), mock.patch.object(
+            mb, "tooling_drift", return_value=[]
+        ):
+            mb.add({"session": "mig_a", "worktree": None}, self.principal)
+            ancien = os.getcwd()
+            self.addCleanup(os.chdir, ancien)
+            os.chdir(self.principal)
+            code = mb.run(
+                TestRun.argv(None, "--worktree-name", "ancien"), execv=execv
+            )
+        self.assertEqual(code, 3)
+        execv.assert_not_called()
+
+    def test_supports_presets(self):
+        dest = os.path.join(self.dossier.name, "neuf")
+        self.assertFalse(mb.supports_presets(dest))
+        outillage(dest, "def parse_migration_args(argv):\n")
+        self.assertTrue(mb.supports_presets(dest))
+
+    def test_drift_reads_git_status_of_the_tooling(self):
+        sortie = subprocess.CompletedProcess(
+            [], 0, " M script/todo/a.py\n?? script/todo/b.py\n", ""
+        )
+        with mock.patch.object(
+            mb.subprocess, "run", return_value=sortie
+        ) as run:
+            self.assertEqual(
+                mb.tooling_drift(self.principal),
+                ["script/todo/a.py", "script/todo/b.py"],
+            )
+        self.assertIn("script", run.call_args[0][0])
+        self.assertEqual(mb.drift_warning([]), "")
+        self.assertTrue(mb.drift_warning(["x"]).startswith("1 "))
+
+
 class TestRun(Base):
     def argv(self, *extra):
         return [
@@ -448,7 +500,7 @@ class TestRun(Base):
 
         def creer(nom, principal=None, reglages=None):
             appels.append((nom, principal))
-            os.makedirs(dest)
+            outillage(dest, mb.PRESET_MARK)
             return dest
 
         execv = mock.Mock()

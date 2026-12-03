@@ -377,6 +377,9 @@ def build_app(pending, principal=None):
             # id() des lignes dont le nom a changé sans relire les bases
             # existantes : leur alerte d'écrasement est à recalculer.
             self.stale = set()
+            # Écart entre l'outillage du principal et son dernier commit,
+            # relu à l'ouverture et par F5.
+            self.drift = migration_batch.tooling_drift(principal)
 
         def compose(self) -> ComposeResult:
             yield Header()
@@ -502,8 +505,16 @@ def build_app(pending, principal=None):
             res = migration_batch.resources(principal)
             est = migration_batch.estimate(self.rows, res)
             self.errors = erreurs
+            derive = migration_batch.drift_warning(self.drift)
             self.query_one("#messages", Static).update(
-                Text(messages_text(erreurs, avertissements + est["warnings"]))
+                Text(
+                    messages_text(
+                        erreurs,
+                        ([derive] if derive and self.rows else [])
+                        + avertissements
+                        + est["warnings"],
+                    )
+                )
             )
             self.query_one("#resources", Static).update(
                 Text(resource_line(res, est if self.rows else None))
@@ -640,6 +651,8 @@ def build_app(pending, principal=None):
             l'ouverture de l'écran y apparaît, les cases cochées restent
             (elles vivent dans les lignes, pas dans l'arbre)."""
             self.query_one("#tree", ZipTree).reload()
+            self.drift = migration_batch.tooling_drift(principal)
+            self.refresh_view()
 
         def apply_to_all(self):
             """La cible de la ligne courante, à toutes les lignes qui

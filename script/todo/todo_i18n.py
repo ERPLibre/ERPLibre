@@ -30212,6 +30212,14 @@ TRANSLATIONS = {
         "fr": "Installer tmux à la place ? [y/N] ",
         "en": "Install tmux instead? [y/N] ",
     },
+    "tooling files are modified or uncommitted in this checkout; working checkouts start from the last commit and will not have them. Commit them first.": {
+        "fr": "fichiers d'outillage modifiés ou non commités dans ce checkout ; les checkouts de travail partent du dernier commit et ne les auront pas. Commitez-les d'abord.",
+        "en": "tooling files are modified or uncommitted in this checkout; working checkouts start from the last commit and will not have them. Commit them first.",
+    },
+    "This working checkout comes from a commit whose migration does not take the batch presets: commit the tooling of the main checkout, then launch again.": {
+        "fr": "Ce checkout de travail vient d'un commit dont la migration ne prend pas les préréglages du lot : commitez l'outillage du checkout principal, puis relancez.",
+        "en": "This working checkout comes from a commit whose migration does not take the batch presets: commit the tooling of the main checkout, then launch again.",
+    },
     "Refresh the files": {
         "fr": "Rafraîchir les fichiers",
         "en": "Refresh the files",
