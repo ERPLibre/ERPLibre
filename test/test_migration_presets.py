@@ -107,6 +107,7 @@ class TestThePrompts(unittest.TestCase):
                 auto_ask.ENV_ENABLED,
                 auto_ask.ENV_DELAY,
                 auto_ask.ENV_AUTO_FILE,
+                auto_ask.ENV_ANSWERS_FILE,
             )
         }
 
@@ -250,6 +251,10 @@ class TestThePrompts(unittest.TestCase):
 
 
 class TestThePendingTui(unittest.TestCase):
+    def setUp(self):
+        self.dossier = tempfile.mkdtemp(prefix="migration_presets_")
+        self.addCleanup(shutil.rmtree, self.dossier, True)
+
     def test_tui_without_progression_opens_prepare(self):
         self.ouvrir(False)
 
@@ -276,6 +281,15 @@ class TestThePendingTui(unittest.TestCase):
             ),
             mock.patch.object(TodoUpgrade, "ask") as ask,
             mock.patch("builtins.print"),
+            # La migration pose le journal des réponses dans l'environnement
+            # du processus : rendu tel quel après le test, et dirigé hors du
+            # checkout, pour qu'aucune invite d'un autre test n'y écrive.
+            mock.patch.dict(os.environ),
+            mock.patch.object(
+                todo_upgrade,
+                "UPGRADE_ANSWERS_FILE",
+                os.path.join(self.dossier, "answers.jsonl"),
+            ),
         ):
             obj.execute_odoo_upgrade()
         ask.assert_not_called()
@@ -372,6 +386,20 @@ class TestTodoRunsItAfterTheLock(unittest.TestCase):
         self.assertTrue(
             self.todo._update_odoo_migration(preset={"dashboard": True})
         )
+
+    def test_the_answers_journal_does_not_outlive_the_migration(self):
+        # La migration pose le journal ; les invites suivantes du menu ne
+        # doivent plus y écrire.
+        cle = auto_ask.ENV_ANSWERS_FILE
+        with mock.patch.dict(os.environ):
+            os.environ.pop(cle, None)
+            with mock.patch.object(
+                self.module_todo.todo_upgrade.TodoUpgrade,
+                "execute_odoo_upgrade",
+                lambda obj: os.environ.__setitem__(cle, "/journal/invente"),
+            ):
+                self.todo._update_odoo_migration(preset={"ui": "cli"})
+            self.assertNotIn(cle, os.environ)
 
 
 if __name__ == "__main__":

@@ -33,8 +33,16 @@ TUI du lot, qui la fait tourner dans une session tmux) :
 Les deux traversent un `fork` comme le reste de l'environnement, et
 `export()` ne les retire jamais : les outils lancés en sous-processus les
 lisent comme le pilote.
+
+`ERPLIBRE_ANSWERS_FILE` nomme le journal des réponses : chaque invite y
+ajoute une ligne JSON {time, prompt, default, answer, how}, où `how` dit
+d'où vient la réponse — « typed » (une frappe), « enter » (Entrée, donc le
+défaut) ou « auto » (le compte à rebours, ou un stdin fermé en mode auto).
+Il traverse un `fork` comme les deux autres : les invites des outils en
+sous-processus s'y inscrivent à la suite de celles du pilote.
 """
 
+import datetime
 import json
 import os
 import re
@@ -55,6 +63,7 @@ ENV_ENABLED = "ERPLIBRE_AUTO_EXECUTE"
 ENV_DELAY = "ERPLIBRE_AUTO_DELAY"
 ENV_AUTO_FILE = "ERPLIBRE_AUTO_FILE"
 ENV_PROMPT_FILE = "ERPLIBRE_PROMPT_FILE"
+ENV_ANSWERS_FILE = "ERPLIBRE_ANSWERS_FILE"
 DEFAULT_DELAY = 15
 # Pas de relecture du drapeau pendant une invite : assez court pour qu'une
 # case cochée se voie tout de suite, assez long pour ne rien coûter.
@@ -184,6 +193,41 @@ def _withdraw():
             pass
 
 
+def _journal(prompt, default, answer, how):
+    """Ajouter la réponse au journal `ERPLIBRE_ANSWERS_FILE`, s'il est posé.
+
+    Une ligne JSON par invite, en ajout : un journal interrompu au milieu
+    d'une écriture garde toutes ses lignes précédentes. Les codes ANSI sont
+    retirés de l'invite. Une erreur d'écriture n'empêche jamais de rendre
+    la réponse.
+    """
+    chemin = os.environ.get(ENV_ANSWERS_FILE, "")
+    if not chemin:
+        return
+    ligne = {
+        "time": datetime.datetime.now().isoformat(timespec="seconds"),
+        "prompt": _ANSI.sub("", str(prompt)).strip(),
+        "default": "" if default is None else str(default),
+        "answer": "" if answer is None else str(answer),
+        "how": how,
+    }
+    try:
+        dossier = os.path.dirname(chemin)
+        if dossier:
+            os.makedirs(dossier, exist_ok=True)
+        with open(chemin, "a", encoding="utf-8") as handle:
+            handle.write(json.dumps(ligne, ensure_ascii=False) + "\n")
+    except OSError:
+        pass
+
+
+def _typed_or_enter(line, default):
+    """(réponse, how) pour une ligne lue au clavier, fin de ligne retirée."""
+    if line:
+        return line, "typed"
+    return default, "enter"
+
+
 def ask(prompt, default="", seconds=None):
     """Poser la question. Rendre `default` si rien n'arrive à temps.
 
@@ -201,12 +245,15 @@ def ask(prompt, default="", seconds=None):
     _publish(prompt, default, since, enabled())
     try:
         if auto_file():
-            return _ask_live(prompt, default, seconds, since)
-        if not enabled():
-            return input(prompt) or default
-        return _ask_timed(prompt, default, seconds)
+            answer, how = _ask_live(prompt, default, seconds, since)
+        elif not enabled():
+            answer, how = _typed_or_enter(input(prompt), default)
+        else:
+            answer, how = _ask_timed(prompt, default, seconds)
     finally:
         _withdraw()
+    _journal(prompt, default, answer, how)
+    return answer
 
 
 def _announce_default(default):
@@ -219,7 +266,11 @@ def _announce_default(default):
 
 
 def _ask_timed(prompt, default, seconds):
-    """Le compte à rebours du mode auto par l'environnement."""
+    """Le compte à rebours du mode auto par l'environnement.
+
+    Rend (réponse, how) : « auto » quand le délai expire ou que stdin est
+    fermé, sinon ce que dit _typed_or_enter.
+    """
     import select
 
     attente = delay() if seconds is None else seconds
@@ -233,16 +284,19 @@ def _ask_timed(prompt, default, seconds):
         ready, _, _ = select.select([sys.stdin], [], [], attente)
     except (OSError, ValueError):
         # stdin n'est pas sélectionnable : on ne devine pas, on demande.
-        return input("") or default
+        return _typed_or_enter(input(""), default)
     if ready:
-        answer = sys.stdin.readline().rstrip("\n")
+        line = sys.stdin.readline()
         # Une réponse VIDE vaut « prends le défaut » : c'est tout le propos
         # du mode auto. Un stdin fermé — exécution non interactive — est
         # lisible tout de suite et rend une ligne vide ; sans ceci, le
-        # défaut ne servirait jamais là.
-        return answer or default
+        # défaut ne servirait jamais là. Il ne porte aucune frappe : le
+        # journal l'inscrit « auto », comme le compte à rebours.
+        if not line:
+            return default, "auto"
+        return _typed_or_enter(line.rstrip("\n"), default)
     _announce_default(default)
-    return default
+    return default, "auto"
 
 
 def _ask_live(prompt, default, seconds, since):
@@ -255,7 +309,7 @@ def _ask_live(prompt, default, seconds, since):
     et s'annonce sur la sortie.
 
     stdin en fin de fichier : le défaut en mode auto, EOFError sinon,
-    comme `input()`.
+    comme `input()`. Rend (réponse, how), comme _ask_timed.
     """
     import select
 
@@ -272,12 +326,14 @@ def _ask_live(prompt, default, seconds, since):
         try:
             ready, _, _ = select.select([sys.stdin], [], [], tranche)
         except (OSError, ValueError):
-            return input("") or default
+            return _typed_or_enter(input(""), default)
         if ready:
             line = sys.stdin.readline()
-            if not line and not actif:
-                raise EOFError
-            return line.rstrip("\n") or default
+            if not line:
+                if not actif:
+                    raise EOFError
+                return default, "auto"
+            return _typed_or_enter(line.rstrip("\n"), default)
         maintenant = enabled()
         if maintenant != actif:
             actif = maintenant
@@ -296,7 +352,7 @@ def _ask_live(prompt, default, seconds, since):
             sys.stdout.flush()
         if echeance is not None and time.monotonic() >= echeance:
             _announce_default(default)
-            return default
+            return default, "auto"
 
 
 def make_ask(default, seconds=None):

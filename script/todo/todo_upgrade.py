@@ -80,6 +80,9 @@ STEP_LOG_DIR = "step_log"
 # la base : leurs journaux attendent ici, puis rejoignent la migration.
 UNNAMED_MIGRATION = "sans-nom"
 EVENT_FILE = "events.jsonl"
+# Le journal des réponses aux invites (auto_ask.ENV_ANSWERS_FILE), à côté
+# de la progression : il appartient au checkout comme elle.
+UPGRADE_ANSWERS_FILE = os.path.join(migration_state.STATE_DIR, "answers.jsonl")
 # Steps of the migration, in order. What each one owns is declared just below,
 # by GLOBAL_PROGRESSION_KEY and STEP_OWNED_KEY — not by the prefix alone, which
 # lies on some keys and is missing on others. Rewinding to a step drops
@@ -121,6 +124,10 @@ GLOBAL_PROGRESSION_KEY = frozenset(
 # Tout le reste s'auto-décrit : `state_<n>_` et `config_state_<n>_` nomment
 # leur étape. Ces huit-là sont les sorties de la recherche de modules de
 # l'étape 0 ; `dct_module_exist` est ensuite lu par l'étape 4.
+# `modules_reinstalled` et `module_renamed` notent les modules retirés faute
+# de code, aux étapes 1 et 4, pour les réinstaller à la cible : un retour à
+# l'étape 0 les efface, un retour plus loin les garde — les modules retirés
+# avant ce point ne repassent pas par l'inscription.
 #
 # `state_1_update_all` est l'exception inverse : son nom dit 1, son travail
 # est celui de l'étape 2 — c'est la mise à jour précoce, offerte avant la
@@ -135,6 +142,8 @@ STEP_OWNED_KEY = {
         "lst_module_duplicate",
         "lst_module_missing",
         "lst_module_per_version_origin",
+        "module_renamed",
+        "modules_reinstalled",
     ),
     2: ("state_1_update_all",),
 }
@@ -346,6 +355,131 @@ def split_removable(lst_missing, dct_dependents):
         else:
             proposables.append(module)
     return proposables, gardes
+
+
+# Un module retiré faute de code, et son remplaçant quand le module ne
+# revient sous aucune version : (remplaçant, modules que la base doit porter
+# pour qu'il s'applique). erplibre_website_brand ne signe que le site, d'où
+# website.
+MODULE_REPLACEMENT = {
+    "muk_branding": ("erplibre_website_brand", ("website",)),
+}
+
+# Les entrées de dct_progression["modules_reinstalled"] avant que l'étape de
+# la cible ne les tranche ; ok, failed et no_code_at_target la suivent.
+REINSTALL_PENDING = "pending"
+
+
+def addons_dirs_of_version(version, racine="."):
+    """Les dossiers où Odoo <version>.0 cherche ses modules, dans ce checkout.
+
+    Le cœur (odoo/addons, odoo/odoo/addons, odoo/openerp/addons pour 8 et
+    9) puis chaque dépôt de odoo<version>.0/addons/. C'est la forme de
+    l'addons_path que génère config_gen_all, lue sur le disque : la version
+    n'a pas besoin d'être active. Rend [] quand elle n'est pas installée.
+    """
+    base = os.path.join(racine, f"odoo{int(float(version))}.0")
+    if not os.path.isdir(base):
+        return []
+    lst_dir = [
+        os.path.join(base, "odoo", "addons"),
+        os.path.join(base, "odoo", "odoo", "addons"),
+        os.path.join(base, "odoo", "openerp", "addons"),
+    ]
+    racine_depots = os.path.join(base, "addons")
+    if os.path.isdir(racine_depots):
+        lst_dir.extend(
+            os.path.join(racine_depots, nom)
+            for nom in sorted(os.listdir(racine_depots))
+        )
+    return [d for d in lst_dir if os.path.isdir(d)]
+
+
+def module_code_versions(lst_module, lst_version, racine="."):
+    """{module: [versions qui portent son code]}, versions entières triées.
+
+    Un module a du code dans une version quand l'un des dossiers de
+    addons_dirs_of_version contient <module>/__manifest__.py (ou
+    __openerp__.py, seul lu par 8 et 9). Une version absente du checkout ne
+    porte rien. C'est une PRÉVISION : à la cible, check_addons_exist, qui
+    lit la configuration active, tranche.
+    """
+    dct = {module: [] for module in lst_module}
+    for version in sorted({int(float(v)) for v in lst_version}):
+        lst_dir = addons_dirs_of_version(version, racine)
+        for module in lst_module:
+            for dossier in lst_dir:
+                chemin = os.path.join(dossier, module)
+                if any(
+                    os.path.isfile(os.path.join(chemin, nom))
+                    for nom in ("__manifest__.py", "__openerp__.py")
+                ):
+                    dct[module].append(version)
+                    break
+    return dct
+
+
+def back_at_target(lst_module, start_version, end_version, racine="."):
+    """Les modules sans code à un palier, mais avec du code à la cible.
+
+    Rend {module: [versions sans code]} pour chaque module qui a son code
+    dans end_version et qui en manque dans au moins une version de
+    start_version à end_version - 1 : ceux-là sont retirés de la base à ce
+    palier, faute de code, et réinstallés à la cible. Un module sans code à
+    la cible n'y figure pas : rien ne le ramène.
+    """
+    debut, fin = int(float(start_version)), int(float(end_version))
+    lst_version = list(range(debut, fin + 1))
+    dct_code = module_code_versions(lst_module, lst_version, racine)
+    dct = {}
+    for module, versions in dct_code.items():
+        if fin not in versions:
+            continue
+        trous = [v for v in lst_version[:-1] if v not in versions]
+        if trous:
+            dct[module] = trous
+    return dct
+
+
+def manifest_excludes(chemin_module):
+    """La clé « excludes » du manifeste de chemin_module, [] sans elle.
+
+    Lu par ast.literal_eval, sans exécuter le manifeste ; un manifeste
+    illisible rend [].
+    """
+    import ast
+
+    for nom in ("__manifest__.py", "__openerp__.py"):
+        chemin = os.path.join(chemin_module, nom)
+        if not os.path.isfile(chemin):
+            continue
+        try:
+            with open(chemin, encoding="utf-8") as handle:
+                manifeste = ast.literal_eval(handle.read())
+        except (OSError, ValueError, SyntaxError):
+            return []
+        if isinstance(manifeste, dict):
+            return [str(m) for m in manifeste.get("excludes") or []]
+        return []
+    return []
+
+
+def unmet_conditions(dct_condition, lst_installed):
+    """Les modules dont la condition « if_installed= » n'est pas remplie.
+
+    dct_condition donne, pour chaque module d'une liste de paliers, les
+    modules que la base doit porter pour que la ligne s'applique ; il en
+    suffit d'un. lst_installed None (base muette) ne retire rien : la liste
+    s'applique entière, comme avant les conditions. Rend {module: [requis]}.
+    """
+    if lst_installed is None:
+        return {}
+    installes = set(lst_installed)
+    return {
+        module: list(requis)
+        for module, requis in dct_condition.items()
+        if requis and not installes.intersection(requis)
+    }
 
 
 def openupgrade_declared(version, racine="."):
@@ -760,7 +894,7 @@ class TodoUpgrade:
         print(f"   [q] {t('Quit without doing anything')}")
 
     @staticmethod
-    def archive_progression(old_dct_progression, reason):
+    def archive_progression(old_dct_progression, reason, answers_offset=None):
         """Mettre le journal de côté avant qu'une nouvelle migration l'écrase.
 
         Le journal ne vit qu'à un seul endroit et la migration suivante écrit
@@ -815,7 +949,52 @@ class TodoUpgrade:
             print(f"⚠️ {t('Could not archive the previous log')} : {exc}")
             return None
         print(f"📦 {t('Previous migration log kept in')} : {path}")
+        TodoUpgrade.archive_answers(
+            os.path.splitext(path)[0], offset=answers_offset
+        )
         return path
+
+    @staticmethod
+    def answers_size(source=UPGRADE_ANSWERS_FILE):
+        """La taille en octets du journal des réponses, 0 sans journal :
+        ce qui s'y écrit au-delà appartient à la session ouverte."""
+        try:
+            return os.path.getsize(source)
+        except OSError:
+            return 0
+
+    @staticmethod
+    def archive_answers(prefixe, source=UPGRADE_ANSWERS_FILE, offset=None):
+        """Déplace le journal des réponses à côté de la progression archivée.
+
+        <prefixe>.answers.jsonl porte alors les réponses de la migration
+        archivée. `offset` : la taille du journal à l'ouverture de la
+        session (`answers_size`) ; les réponses écrites depuis — choix de
+        l'exécution automatique, de l'interface, de la reprise — sont celles
+        de la migration qui repart, et restent dans le journal. Sans
+        `offset`, tout le journal part. Rend le chemin, ou None quand il
+        n'y avait rien à archiver ou que l'écriture a échoué ; la migration
+        repart dans tous les cas.
+        """
+        if not os.path.isfile(source):
+            return None
+        cible = f"{prefixe}.answers.jsonl"
+        try:
+            if offset is None or offset >= os.path.getsize(source):
+                shutil.move(source, cible)
+                return cible
+            if offset <= 0:
+                return None
+            with open(source, "rb") as handle:
+                contenu = handle.read()
+            with open(cible, "wb") as handle:
+                handle.write(contenu[:offset])
+            with open(source, "wb") as handle:
+                handle.write(contenu[offset:])
+        except OSError as exc:
+            print(f"⚠️ {t('Could not archive the previous log')} : {exc}")
+            return None
+        return cible
 
     def apply_resume_answer(self, old_dct_progression, answer, ctx):
         """Turn the answer into (progression, changed), or None to quit.
@@ -832,11 +1011,18 @@ class TodoUpgrade:
             return None
         # « n » et « r » repartent de zéro : dans les deux cas la progression
         # enregistrée disparaît, donc dans les deux cas on la garde d'abord.
+        offset = getattr(self, "answers_offset", None)
         if answer == "n":
-            self.archive_progression(old_dct_progression, "restart_from_zero")
+            self.archive_progression(
+                old_dct_progression, "restart_from_zero", answers_offset=offset
+            )
             return {}, True
         if answer == "r":
-            self.archive_progression(old_dct_progression, "restart_same_backup")
+            self.archive_progression(
+                old_dct_progression,
+                "restart_same_backup",
+                answers_offset=offset,
+            )
             return {
                 "migration_file": old_dct_progression.get("migration_file"),
                 "date_create": old_dct_progression.get("date_create"),
@@ -1193,6 +1379,9 @@ class TodoUpgrade:
                 (item if i < index else ([] if isinstance(item, list) else False))
                 for i, item in enumerate(value)
             ]
+        # La réinstallation à la cible suit le dernier palier : rejouer un
+        # palier la rejoue aussi, sur la base reconstruite.
+        dct_kept.pop("state_4_reinstall_modules_at_target", None)
         return dct_kept
 
     AUTO_DELAY = 10
@@ -1807,6 +1996,14 @@ class TodoUpgrade:
         # TODO Redeploy new production after upgrade
         # 2 upgrades version = 5 environnement. 0-prod init, 1-dev init, 2-dev01, 3-dev02, 4-prod final
         print(t("Welcome to the Odoo database upgrade with ERPLibre") + " 🤖")
+        # Toujours réécrit, jamais hérité : une session lancée depuis un
+        # autre checkout journaliserait ses réponses dans le sien.
+        os.environ[auto_ask.ENV_ANSWERS_FILE] = os.path.abspath(
+            UPGRADE_ANSWERS_FILE
+        )
+        # Ce qui précède appartient à la migration d'avant : un redémarrage
+        # n'archive que cette part (archive_answers).
+        self.answers_offset = self.answers_size(UPGRADE_ANSWERS_FILE)
         self.prompt_auto_execute()
         self.lst_command_executed = []
         self.dct_module_per_version = {}
@@ -2111,6 +2308,9 @@ class TodoUpgrade:
 
             self.dct_progression["lst_module_duplicate"] = lst_module_duplicate
             self.write_config()
+            self.print_back_at_target(
+                lst_module_to_check, start_version, end_version
+            )
             if lst_module_missing or lst_module_duplicate:
                 print(t("Cannot set up the environment to begin."))
                 if lst_module_missing:
@@ -2292,6 +2492,7 @@ class TodoUpgrade:
             self.prompt_archive_outbound(database_name)
 
         if not self.dct_progression.get("state_1_theme_uninstalled"):
+            self.snapshot_source_report(database_name)
             self.prompt_uninstall_theme(database_name)
             self.dct_progression["state_1_theme_uninstalled"] = True
             self.write_config()
@@ -2307,6 +2508,18 @@ class TodoUpgrade:
             lst_module_to_uninstall, lst_uninstall_reason = (
                 self.read_uninstall_module_list(start_version, database_name)
             )
+            if lst_module_to_uninstall:
+                lst_module_to_uninstall = self.drop_unmet_conditions(
+                    lst_module_to_uninstall,
+                    start_version,
+                    database_name,
+                    database_name,
+                )
+                lst_uninstall_reason = [
+                    d
+                    for d in lst_uninstall_reason
+                    if d[0] in lst_module_to_uninstall
+                ]
             if lst_uninstall_reason:
                 print(f"✨ {t('Modules to uninstall before the migration')} :")
                 self.print_uninstall_reason(lst_uninstall_reason)
@@ -2328,6 +2541,18 @@ class TodoUpgrade:
                             database_name, lst_module_missing
                         )
                     )
+                )
+                # Inscrits AVANT le retrait, pendant que la base porte
+                # encore leur configuration : la cible les réinstalle.
+                self.note_removed_without_code(
+                    database_name,
+                    [
+                        m
+                        for m in lst_module_to_uninstall
+                        if m in lst_module_missing
+                    ],
+                    start_version,
+                    end_version,
                 )
 
             if lst_module_to_uninstall:
@@ -2588,7 +2813,10 @@ class TodoUpgrade:
                 # right before the 13 -> 14 data migration. Without this the
                 # per-bump files existed in name only and were never read.
                 lst_module_to_uninstall = self.uninstall_list_for(
-                    next_version, database_name, lst_module_to_uninstall
+                    next_version,
+                    database_name,
+                    lst_module_to_uninstall,
+                    check_database=database_name_upgrade,
                 )
 
                 if lst_module_to_uninstall:
@@ -2617,12 +2845,22 @@ class TodoUpgrade:
                 [False] * len(lst_next_version),
             )
 
-            # Special case to install module to fix migration
+            # Special case to install module to fix migration. « dms » entre
+            # dans la liste par les renommages d'OpenUpgrade 13, qui y
+            # versent aussi muk_utils, muk_web_utils et muk_autovacuum,
+            # dépendances du seul thème MuK : sans muk_dms dans la base, ce
+            # serait installer une application DMS vide.
             if (
                 next_version == 13
                 and "dms" in lst_module_to_analyse
                 and "muk_dms"
                 not in self.dct_progression.get("dct_module_exist", {}).keys()
+                and "muk_dms"
+                in (
+                    self.modules_of_database(last_database_name)
+                    or self.dct_module_per_version.get(next_version - 1)
+                    or []
+                )
             ):
                 # Force install dms into odoo 12
                 if not config_state_4_install_module[index]:
@@ -2761,13 +2999,24 @@ class TodoUpgrade:
                         f"👹 {t('Missing module error detected, missing in')}"
                         f" Odoo{next_version} :"
                     )
+                    dct_code_cible = module_code_versions(
+                        lst_module_missing_next_version, [end_version]
+                    )
                     for index_missing_module, module_missing in enumerate(
                         lst_module_missing_next_version
                     ):
-                        old_path = self.dct_progression.get("dct_module_exist", {}).get(
-                            module_missing
+                        old_path = self.dct_progression.get(
+                            "dct_module_exist", {}
+                        ).get(module_missing)
+                        retour_cible = (
+                            f"  ↩ {t('reinstalled at')} Odoo{end_version}"
+                            if dct_code_cible.get(module_missing)
+                            else ""
                         )
-                        print(f"[{index_missing_module}] {module_missing} - {old_path}")
+                        print(
+                            f"[{index_missing_module}] {module_missing} - {old_path}"
+                            f"{retour_cible}"
+                        )
                     print(f"[a] {t('All of the list above')}")
                     print(f"[e] {t('Add an extra custom one')}")
 
@@ -2846,6 +3095,19 @@ class TodoUpgrade:
                     if lst_module_to_delete:
                         msg = f"4.{index}.{chr(option_comment + 65)}.option - Choose delete missing module"
                         self.add_comment_progression(msg)
+                        # Inscrits depuis la base du palier précédent, qui
+                        # les porte encore : le clone refait plus bas les
+                        # retire, la cible les réinstalle.
+                        self.note_removed_without_code(
+                            last_database_name,
+                            [
+                                m
+                                for m in lst_module_to_delete
+                                if m in lst_module_missing_next_version
+                            ],
+                            next_version,
+                            end_version,
+                        )
 
                     self.switch_odoo(next_version - 1)
 
@@ -2865,6 +3127,7 @@ class TodoUpgrade:
                                 next_version,
                                 database_name,
                                 lst_module_to_delete,
+                                check_database=database_name_upgrade,
                             ),
                             database_name_upgrade,
                             next_version,
@@ -3328,18 +3591,13 @@ class TodoUpgrade:
                         f" -d {database_name_upgrade} --apply"
                     )
 
-                # À chaque palier depuis la 14, après la mise à jour des
-                # modules : la 14 numérote les couleurs du thème sans que
-                # la conversion reporte la palette, et les paliers suivants
-                # changent l'endroit où elle est rangée. Lue dans la base
-                # source, réécrite à l'identique : la rejouer est sans effet.
-                if next_version >= 14:
-                    self.run_captured(
-                        f"{PYTHON_BIN}"
-                        " ./script/odoo/migration/theme_palette_repair.py"
-                        f" -s {database_name} -d {database_name_upgrade}"
-                        " --apply"
-                    )
+                self.post_upgrade_repairs(
+                    database_name,
+                    database_name_upgrade,
+                    next_version,
+                    index,
+                    len(lst_next_version),
+                )
 
                 print(
                     f"✅ -> {t('Database upgrade done for Odoo')}"
@@ -3407,6 +3665,16 @@ class TodoUpgrade:
                 print(
                     f"✅ -> {t('Database upgrade already done for Odoo')}{next_version}"
                 )
+                # Le palier est marqué fait AVANT la mise à jour des
+                # modules : une coupure entre les deux laisse les
+                # réparations à faire, et la reprise passe par ici.
+                self.post_upgrade_repairs(
+                    database_name,
+                    database_name_upgrade,
+                    next_version,
+                    index,
+                    len(lst_next_version),
+                )
 
         #
         # waiting_input = self.ask("💬 Press any keyboard key to continue...")
@@ -3415,6 +3683,19 @@ class TodoUpgrade:
         msg = "5 - Cleaning up database after upgrade"
         self.print_step(msg)
         self.add_comment_progression(msg)
+
+        if database_name_upgrade and not self.dct_progression.get(
+            "state_4_reinstall_modules_at_target"
+        ):
+            msg = "5.A - Reinstall the modules removed without code"
+            self.print_step(msg)
+            self.add_comment_progression(msg)
+            self.switch_odoo(end_version)
+            self.reinstall_modules_at_target(
+                database_name_upgrade, end_version
+            )
+            self.dct_progression["state_4_reinstall_modules_at_target"] = True
+            self.write_config()
 
         print(
             f"✨ {t('Re-update i18n, purge the data and the tables')}"
@@ -3987,6 +4268,25 @@ class TodoUpgrade:
             return []
         return [nom for nom in installes if nom in journal]
 
+    def snapshot_source_report(self, database_name):
+        """Photographier le site source pour le rapport de migration.
+
+        Prise AVANT la question du retrait du thème, et seulement quand un
+        thème est installé : le rapport final relit cette photographie, à
+        défaut de quoi il compare la cible à une source déjà privée de son
+        thème. Un échec ne bloque pas la migration ; le rapport parcourt
+        alors la source telle qu'elle est.
+        """
+        if not self.installed_theme(database_name):
+            return
+        print(
+            f"📷 {t('Photographing the website before the theme is removed')}"
+        )
+        self.run_captured(
+            f"{PYTHON_BIN} ./script/odoo/migration/report_migration.py"
+            f" --snapshot-source {database_name}"
+        )
+
     def prompt_uninstall_theme(self, database_name):
         """Proposer de retirer les thèmes AVANT de monter de version.
 
@@ -4433,6 +4733,47 @@ class TodoUpgrade:
             f" -d {database_name} --list"
         )
 
+    def post_upgrade_repairs(
+        self, database_name, database_name_upgrade, next_version, index, total
+    ):
+        """Les réparations du site qui suivent la mise à jour des modules
+        d'un palier, une fois par palier.
+
+        Thème depuis la 14 : la 14 numérote les couleurs sans que la
+        conversion reporte la palette, et les paliers suivants changent
+        l'endroit où elle est rangée. En-tête et démo depuis la 17, donc
+        aussi à la cible : la 17 retire des en-têtes et injecte une démo
+        (téléphone, bouton, bloc d'entreprise) que la mise à jour des
+        modules remet. Les deux outils lisent la source et sont sans effet
+        rejoués. `state_4_post_repair_odoo_lst[index]` les marque faits ;
+        la reprise d'un palier déjà mis à niveau les relance tant qu'il ne
+        l'est pas.
+        """
+        lst_done = list(
+            self.dct_progression.get("state_4_post_repair_odoo_lst") or []
+        )
+        lst_done += [False] * (total - len(lst_done))
+        if lst_done[index]:
+            return
+        if next_version >= 14:
+            self.run_captured(
+                f"{PYTHON_BIN}"
+                " ./script/odoo/migration/theme_palette_repair.py"
+                f" -s {database_name} -d {database_name_upgrade}"
+                " --apply"
+            )
+        if next_version >= 17:
+            self.run_captured(
+                f"{PYTHON_BIN}"
+                " ./script/odoo/migration/fix_website_header_demo.py"
+                f" -s {database_name} -d {database_name_upgrade}"
+                " --apply --json ./private/migration/"
+                f"website_header_demo_{database_name_upgrade}.json"
+            )
+        lst_done[index] = True
+        self.dct_progression["state_4_post_repair_odoo_lst"] = lst_done
+        self.write_config()
+
     def repair_cow_render(self, database_name):
         """Les copies de site qui passent le palier et rendent 500 après.
 
@@ -4543,14 +4884,49 @@ class TodoUpgrade:
         The previous parser was « f.readline().split() »: it kept only the FIRST
         line, so a multi-line list was silently truncated, and a comma-separated
         list collapsed into one bogus module name.
+
+        Les conditions « if_installed=… » ne sont pas des modules : voir
+        parse_module_list_entries, qui les rend.
         """
-        lst_module = []
+        return [
+            (module_name, reason)
+            for module_name, reason, _lst_requis in (
+                TodoUpgrade.parse_module_list_entries(file_path)
+            )
+        ]
+
+    @staticmethod
+    def parse_module_list_entries(file_path):
+        """Comme parse_module_list_file, condition comprise : [(module,
+        raison, [requis])].
+
+        Un jeton « if_installed=a|b » sur une ligne vaut pour chaque module
+        de la ligne : elle ne s'applique que si la base porte a ou b.
+
+            web_responsive  if_installed=muk_web_theme  # exclu par MuK en 18
+
+        Sans jeton, [requis] est vide et la ligne s'applique toujours.
+        """
+        lst_entry = []
         with open(file_path, "r", encoding="utf-8") as f:
             for line in f:
                 content, _, reason = line.partition("#")
-                for module_name in content.replace(",", " ").split():
-                    lst_module.append((module_name, reason.strip()))
-        return lst_module
+                lst_requis = []
+                lst_nom = []
+                for jeton in content.replace(",", " ").split():
+                    if jeton.startswith("if_installed="):
+                        lst_requis.extend(
+                            nom
+                            for nom in jeton.split("=", 1)[1].split("|")
+                            if nom
+                        )
+                    else:
+                        lst_nom.append(jeton)
+                for module_name in lst_nom:
+                    lst_entry.append(
+                        (module_name, reason.strip(), list(lst_requis))
+                    )
+        return lst_entry
 
     @staticmethod
     def print_uninstall_reason(lst_detail):
@@ -4595,6 +4971,57 @@ class TodoUpgrade:
                 lst_module.append(module_name)
                 lst_detail.append((module_name, reason, file_path))
         return lst_module, lst_detail
+
+    def uninstall_list_conditions(self, start_version, database_name):
+        """{module: [requis]} des lignes conditionnelles du palier.
+
+        Mêmes fichiers et même ordre que read_uninstall_module_list : la
+        première occurrence d'un module gagne, liste privée d'abord.
+        """
+        file_name = (
+            f"uninstall_module_list_odoo{start_version * 10}"
+            f"_to_odoo{(start_version + 1) * 10}.txt"
+        )
+        dct = {}
+        for file_path in (
+            os.path.join(PATH_MIGRATION_PRIVATE, database_name, file_name),
+            os.path.join(PATH_MIGRATION_GLOBAL, file_name),
+        ):
+            if not os.path.exists(file_path):
+                continue
+            for module_name, _r, lst_requis in self.parse_module_list_entries(
+                file_path
+            ):
+                dct.setdefault(module_name, lst_requis)
+        return dct
+
+    def drop_unmet_conditions(
+        self, lst_module, start_version, database_name, check_database
+    ):
+        """Retire de lst_module les lignes dont la condition manque.
+
+        La condition se lit dans check_database, la base qu'on s'apprête à
+        désinstaller. Chaque module retenu se dit, avec le module absent ;
+        une base muette garde la liste entière.
+        """
+        dct_condition = {
+            module: requis
+            for module, requis in self.uninstall_list_conditions(
+                start_version, database_name
+            ).items()
+            if module in lst_module and requis
+        }
+        if not dct_condition:
+            return list(lst_module)
+        dct_manque = unmet_conditions(
+            dct_condition, self.modules_of_database(check_database)
+        )
+        for module, requis in dct_manque.items():
+            print(
+                f"⏭  {module} : {t('kept, the line applies only with')}"
+                f" {' / '.join(requis)}"
+            )
+        return [m for m in lst_module if m not in dct_manque]
 
     def split_present_missing(self, lst_module):
         """Split a module list into (present, missing) against the ACTIVE code.
@@ -4693,7 +5120,9 @@ class TodoUpgrade:
             return [], []
         return list(lst_present), []
 
-    def uninstall_list_for(self, next_version, database_name, extra=()):
+    def uninstall_list_for(
+        self, next_version, database_name, extra=(), check_database=None
+    ):
         """Ce qu'il faut retirer avant `next_version`, liste du palier comprise.
 
         DEUX endroits bâtissent le clone intermédiaire : l'étape
@@ -4707,10 +5136,18 @@ class TodoUpgrade:
 
         `dict.fromkeys` dédoublonne au passage : la liste choisie porte
         parfois deux fois le même nom.
+
+        check_database, la base qu'on va désinstaller, tranche les lignes
+        « if_installed= » du fichier ; sans elle, elles s'appliquent toutes.
         """
         lst_file, lst_detail = self.read_uninstall_module_list(
             next_version - 1, database_name
         )
+        if check_database and lst_file:
+            lst_file = self.drop_unmet_conditions(
+                lst_file, next_version - 1, database_name, check_database
+            )
+            lst_detail = [d for d in lst_detail if d[0] in lst_file]
         if lst_detail:
             print(f"✨ {t('Modules to uninstall before Odoo')}{next_version} :")
             self.print_uninstall_reason(lst_detail)
@@ -5028,6 +5465,447 @@ print({fin!r})
         )
         self.dct_progression["dct_module_per_version"] = self.dct_module_per_version
         self.write_config()
+
+    def psql_lines(self, database_name, sql):
+        """Les lignes non vides de `psql -tA -c sql`, ou None en échec.
+
+        Sans shell : la requête passe en argument, guillemets compris. psql
+        suit PGHOST et PGPORT, posés par use_migration_cluster.
+        """
+        try:
+            sortie = subprocess.run(
+                ["psql", "-X", "-w", "-d", database_name, "-tAc", sql],
+                capture_output=True,
+                text=True,
+                timeout=600,
+            )
+        except (OSError, subprocess.SubprocessError):
+            return None
+        if sortie.returncode:
+            return None
+        return [ligne for ligne in sortie.stdout.splitlines() if ligne]
+
+    def module_settings_path(self, module):
+        """Où vit la configuration sauvée de module, pour cette migration."""
+        database_name = (
+            self.dct_progression.get("config_database_name") or "unknown"
+        )
+        return os.path.join(
+            PATH_MIGRATION_PRIVATE,
+            database_name,
+            "module_settings",
+            f"{module}.json",
+        )
+
+    def save_module_settings(self, database_name, module):
+        """Sauve ce que module a posé sur les modèles qui lui survivent.
+
+        Deux parts : les valeurs non nulles des champs stockés que module
+        ajoute à un modèle qu'un autre module déclare aussi (un champ de
+        website ou de res.company ; Odoo pose un xmlid ir.model par module
+        qui étend le modèle, d'où « seul module » pour exclure ses propres
+        modèles), et les paramètres système qu'il possède ou qui
+        portent son préfixe « <module>. ». Les champs relationnels multiples
+        et binaires n'en sont pas, ni les modèles transitoires. Les tables
+        de ses propres modèles restent en base jusqu'au nettoyage et ne
+        sont pas copiées. Rend le chemin du JSON écrit, ou None quand la
+        base ne répond pas ou que module n'a rien posé.
+        """
+        if not re.fullmatch(r"[A-Za-z0-9_]+", module or ""):
+            return None
+        lst_champ = self.psql_lines(
+            database_name,
+            "SELECT DISTINCT f.model, f.name FROM ir_model_fields f"
+            " JOIN ir_model_data d ON d.model = 'ir.model.fields'"
+            f" AND d.res_id = f.id AND d.module = '{module}'"
+            " JOIN information_schema.columns c"
+            " ON c.table_schema = current_schema()"
+            " AND c.table_name = replace(f.model, '.', '_')"
+            " AND c.column_name = f.name"
+            " WHERE f.ttype NOT IN ('one2many', 'many2many', 'binary')"
+            " AND f.name NOT IN ('id', 'create_uid', 'create_date',"
+            " 'write_uid', 'write_date')"
+            " AND NOT EXISTS (SELECT 1 FROM ir_model m WHERE"
+            " m.model = f.model AND m.transient)"
+            " AND f.model NOT IN (SELECT m.model FROM ir_model m"
+            " JOIN ir_model_data dm ON dm.model = 'ir.model'"
+            " AND dm.res_id = m.id GROUP BY m.model"
+            f" HAVING bool_and(dm.module = '{module}'))"
+            " ORDER BY 1, 2",
+        )
+        if lst_champ is None:
+            return None
+        lst_select = []
+        for ligne in lst_champ:
+            modele, _, champ = ligne.partition("|")
+            if not re.fullmatch(r"[a-z0-9_.]+", modele) or not re.fullmatch(
+                r"[a-z0-9_]+", champ
+            ):
+                continue
+            table = modele.replace(".", "_")
+            lst_select.append(
+                f"SELECT json_build_object('model', '{modele}', 'field',"
+                f" '{champ}', 'values', (SELECT json_object_agg(id,"
+                f' "{champ}") FROM "{table}" WHERE "{champ}" IS NOT NULL))'
+            )
+        lst_select.append(
+            "SELECT json_build_object('config', (SELECT"
+            " json_object_agg(key, value) FROM ir_config_parameter WHERE"
+            f" key LIKE '{module}.%' OR id IN (SELECT res_id FROM"
+            " ir_model_data WHERE model = 'ir.config_parameter'"
+            f" AND module = '{module}')))"
+        )
+        lst_ligne = self.psql_lines(
+            database_name, " UNION ALL ".join(lst_select)
+        )
+        if lst_ligne is None:
+            return None
+        donnees = {"module": module, "database": database_name, "fields": []}
+        for ligne in lst_ligne:
+            try:
+                bloc = json.loads(ligne)
+            except ValueError:
+                continue
+            if "config" in bloc:
+                donnees["config"] = bloc["config"] or {}
+            elif bloc.get("values"):
+                donnees["fields"].append(bloc)
+        if not donnees["fields"] and not donnees.get("config"):
+            return None
+        chemin = self.module_settings_path(module)
+        try:
+            os.makedirs(os.path.dirname(chemin), exist_ok=True)
+            with open(chemin, "w", encoding="utf-8") as handle:
+                json.dump(donnees, handle, indent=2, ensure_ascii=False)
+        except OSError:
+            return None
+        return chemin
+
+    RESTORE_SETTINGS_SCRIPT = """# -*- coding: utf-8 -*-
+from __future__ import print_function
+import json
+donnees = json.loads({donnees!r})
+rapport = {{"written": 0, "skipped": []}}
+for bloc in donnees.get("fields") or []:
+    modele, champ = bloc["model"], bloc["field"]
+    if modele not in env or champ not in env[modele]._fields:
+        rapport["skipped"].append("%s.%s" % (modele, champ))
+        continue
+    for res_id, valeur in sorted((bloc.get("values") or {{}}).items()):
+        enr = env[modele].browse(int(res_id)).exists()
+        if not enr:
+            continue
+        try:
+            with env.cr.savepoint():
+                if isinstance(valeur, dict):
+                    for lang, texte in sorted(
+                        valeur.items(), key=lambda kv: kv[0] != "en_US"
+                    ):
+                        enr.with_context(lang=lang).write({{champ: texte}})
+                else:
+                    enr.write({{champ: valeur}})
+            rapport["written"] += 1
+        except Exception as exc:
+            rapport["skipped"].append(
+                "%s.%s,%s: %s" % (modele, champ, res_id, exc)
+            )
+for cle, valeur in sorted((donnees.get("config") or {{}}).items()):
+    env["ir.config_parameter"].sudo().set_param(cle, valeur)
+    rapport["written"] += 1
+env.cr.commit()
+print({debut!r})
+print(json.dumps(rapport))
+print({fin!r})
+"""
+
+    def restore_module_settings(self, database_name, chemin):
+        """Réécrit dans database_name la configuration sauvée dans chemin.
+
+        Par l'ORM de la version active : un champ traduit retrouve chaque
+        langue, un paramètre système passe par set_param. Un champ que la
+        cible ne déclare plus, ou une valeur qu'elle refuse, est sauté et
+        compté, sans annuler le reste. Rend {"written": n, "skipped": [...]},
+        ou None quand le shell ne répond pas.
+        """
+        try:
+            with open(chemin, encoding="utf-8") as handle:
+                donnees = handle.read()
+        except OSError:
+            return None
+        from script.odoo.migration import database_cleanup
+
+        script = self.RESTORE_SETTINGS_SCRIPT.format(
+            donnees=donnees,
+            debut=database_cleanup.START,
+            fin=database_cleanup.END,
+        )
+        try:
+            rapport = database_cleanup.run_shell(
+                database_name, "config.conf", script
+            )
+        except RuntimeError as exc:
+            print(f"⚠️  {t('Could not restore the module settings:')} {exc}")
+            return None
+        return rapport
+
+    def print_back_at_target(self, lst_module, start_version, end_version):
+        """Annonce les modules sans code à un palier mais revenus à la cible.
+
+        Une prévision lue sur le disque (back_at_target) : ces modules
+        seront retirés au palier qui n'a pas leur code, puis réinstallés à
+        la cible. Rend {module: [versions sans code]}.
+        """
+        dct = back_at_target(lst_module, start_version, end_version)
+        if dct:
+            print(
+                f"↩  {t('Without code at an intermediate version, back at')}"
+                f" Odoo{int(float(end_version))}"
+                f" ({t('removed there, reinstalled at the target')}) :"
+            )
+            for module, trous in sorted(dct.items()):
+                print(f"      {module} : {', '.join(str(v) for v in trous)}")
+        return dct
+
+    def note_removed_without_code(
+        self, database_name, lst_module, removed_at, end_version
+    ):
+        """Inscrit les modules retirés faute de code, pour la cible.
+
+        Chaque module de lst_module, et chaque module installé qui en
+        dépend et part avec lui, entre dans
+        dct_progression["modules_reinstalled"] : « pending » s'il a du code
+        à end_version (sa configuration est alors sauvée depuis
+        database_name, qui le porte encore), « no_code_at_target » sinon.
+        Un module sans code à la cible qui a un remplaçant
+        (MODULE_REPLACEMENT) y fait entrer le remplaçant, quand la base porte
+        ce qu'il exige, et module_renamed le note. Un module déjà inscrit
+        garde sa première entrée : c'est le palier où il est parti.
+        Rend la liste des modules qui seront réinstallés.
+        """
+        if not lst_module:
+            return []
+        dct = dict(self.dct_progression.get("modules_reinstalled") or {})
+        dct_renomme = dict(self.dct_progression.get("module_renamed") or {})
+        version = f"{int(float(removed_at))}.0"
+        cible = int(float(end_version))
+        lst_dependant = self.dependents_of(database_name, lst_module)
+        lst_remplacant = [
+            MODULE_REPLACEMENT[m][0]
+            for m in lst_module
+            if m in MODULE_REPLACEMENT
+        ]
+        dct_code = module_code_versions(
+            list(lst_module) + lst_dependant + lst_remplacant, [cible]
+        )
+        lst_base = None
+        lst_retour = []
+
+        def inscrire(module, raison, a_du_code):
+            if module in dct:
+                return
+            entree = {
+                "removed_at": version,
+                "reason": raison,
+                "reinstalled_at": None,
+                "status": (
+                    REINSTALL_PENDING if a_du_code else "no_code_at_target"
+                ),
+                "detail": "",
+            }
+            if a_du_code:
+                chemin = self.save_module_settings(database_name, module)
+                if chemin:
+                    entree["settings_file"] = chemin
+                lst_retour.append(module)
+            dct[module] = entree
+
+        for module in lst_module:
+            a_du_code = cible in dct_code.get(module, [])
+            inscrire(module, f"no code in Odoo {version}", a_du_code)
+            if a_du_code or module not in MODULE_REPLACEMENT:
+                continue
+            remplacant, lst_requis = MODULE_REPLACEMENT[module]
+            if cible not in dct_code.get(remplacant, []):
+                continue
+            if lst_base is None:
+                lst_base = self.modules_of_database(database_name) or []
+            if not all(requis in lst_base for requis in lst_requis):
+                continue
+            dct_renomme[module] = remplacant
+            inscrire(
+                remplacant,
+                f"replaces {module}, without code from Odoo {version}",
+                True,
+            )
+        for module in lst_dependant:
+            inscrire(
+                module,
+                "depends on "
+                + ", ".join(sorted(lst_module))
+                + f", removed with it in Odoo {version}",
+                cible in dct_code.get(module, []),
+            )
+
+        self.dct_progression["modules_reinstalled"] = dct
+        self.dct_progression["module_renamed"] = dct_renomme
+        self.write_config()
+        for module in lst_retour:
+            print(
+                f"↩  {module} : {t('removed without its code, reinstalled at')}"
+                f" Odoo{cible} — {dct[module]['reason']}"
+            )
+        return lst_retour
+
+    def installed_among(self, database_name, lst_module):
+        """Parmi lst_module, ceux que la base porte « installed ».
+
+        Rend None quand la base ne répond pas.
+        """
+        noms = sorted(
+            {m for m in lst_module if re.fullmatch(r"[A-Za-z0-9_]+", m or "")}
+        )
+        if not noms:
+            return []
+        liste = ", ".join(f"'{nom}'" for nom in noms)
+        return self.psql_lines(
+            database_name,
+            f"SELECT name FROM ir_module_module WHERE name IN ({liste})"
+            " AND state = 'installed' ORDER BY name",
+        )
+
+    def reinstall_modules_at_target(self, database_name, end_version):
+        """Réinstalle à la cible les modules retirés faute de code en route.
+
+        Lit dct_progression["modules_reinstalled"] et tranche chaque entrée
+        qui n'est pas « no_code_at_target » : le code de la version active
+        (check_addons_exist) confirme ou non la prévision ; un module déjà
+        installé est « ok » ; un module dont le manifeste exclut un module
+        installé n'est pas installé — Odoo refuserait — et le détail nomme
+        lequel. Les autres s'installent ensemble ; un échec de groupe se
+        rejoue un par un, pour que le fautif n'emporte pas les autres. La
+        configuration sauvée se réécrit ensuite. Entrée vaut oui ; « n »
+        n'installe rien et le note. Chaque entrée finit « ok », « failed »
+        ou « no_code_at_target », avec reinstalled_at et detail.
+        """
+        dct = dict(self.dct_progression.get("modules_reinstalled") or {})
+        version = f"{int(float(end_version))}.0"
+        lst_candidat = sorted(
+            m for m, e in dct.items() if e.get("status") != "no_code_at_target"
+        )
+        if not lst_candidat:
+            return []
+
+        def trancher(module, status, detail, reinstalled=False):
+            entree = dict(dct[module])
+            entree["status"] = status
+            entree["detail"] = detail
+            entree["reinstalled_at"] = version if reinstalled else None
+            dct[module] = entree
+
+        lst_manquant, _dup, lst_existe, _err = self.check_addons_exist(
+            lst_candidat, get_all_info=True
+        )
+        for module in lst_manquant or []:
+            if module in dct:
+                trancher(
+                    module, "no_code_at_target", f"no code in Odoo {version}"
+                )
+        dct_chemin = {nom: chemin for nom, chemin in (lst_existe or [])}
+        lst_candidat = [m for m in lst_candidat if m in dct_chemin]
+
+        lst_installe = self.modules_of_database(database_name)
+        if lst_installe is None:
+            lst_installe = []
+        lst_a_installer = []
+        for module in lst_candidat:
+            if module in lst_installe:
+                trancher(module, "ok", "already installed", reinstalled=True)
+                continue
+            lst_exclu = [
+                m
+                for m in manifest_excludes(dct_chemin[module])
+                if m in lst_installe
+            ]
+            if lst_exclu:
+                trancher(
+                    module,
+                    "failed",
+                    "excluded by installed " + ", ".join(lst_exclu),
+                )
+                print(
+                    f"⏭  {module} : {t('not reinstalled, it excludes')}"
+                    f" {', '.join(lst_exclu)}"
+                )
+                continue
+            lst_a_installer.append(module)
+
+        if lst_a_installer:
+            print(
+                f"↩  {t('Modules removed without their code on the way,')}"
+                f" {t('with code in')} Odoo{int(float(end_version))} :"
+            )
+            for module in lst_a_installer:
+                print(
+                    f"      {module} — {dct[module].get('removed_at')}"
+                    f" : {dct[module].get('reason')}"
+                )
+            reponse = (
+                self.ask(
+                    f"💬 {t('Reinstall them now?')} (Y/n) : ", default="y"
+                )
+                .strip()
+                .lower()
+            )
+            if reponse not in ("", "y", "o", "yes", "oui"):
+                for module in lst_a_installer:
+                    trancher(module, "failed", "declined at the prompt")
+                lst_a_installer = []
+
+        if lst_a_installer:
+            self.todo_upgrade_execute(
+                "./script/addons/install_addons.sh"
+                f" {database_name} {','.join(lst_a_installer)}",
+                single_source_odoo=True,
+                wait_at_error=False,
+            )
+            lst_ok = self.installed_among(database_name, lst_a_installer) or []
+            lst_reste = [m for m in lst_a_installer if m not in lst_ok]
+            if lst_reste and len(lst_a_installer) > 1:
+                for module in lst_reste:
+                    self.todo_upgrade_execute(
+                        "./script/addons/install_addons.sh"
+                        f" {database_name} {module}",
+                        single_source_odoo=True,
+                        wait_at_error=False,
+                    )
+                lst_ok = (
+                    self.installed_among(database_name, lst_a_installer) or []
+                )
+            for module in lst_a_installer:
+                if module not in lst_ok:
+                    trancher(module, "failed", "install did not complete")
+                    print(f"❌ {module} : {t('reinstall failed')}")
+                    continue
+                detail = "reinstalled"
+                chemin = dct[module].get("settings_file")
+                if chemin and os.path.isfile(chemin):
+                    rapport = self.restore_module_settings(
+                        database_name, chemin
+                    )
+                    if rapport is None or rapport.get("error"):
+                        detail += ", settings not restored"
+                    else:
+                        detail += (
+                            f", settings restored: {rapport.get('written', 0)}"
+                        )
+                        if rapport.get("skipped"):
+                            detail += f", skipped: {len(rapport['skipped'])}"
+                trancher(module, "ok", detail, reinstalled=True)
+                print(f"✅ {module} : {t('reinstalled')} ({detail})")
+
+        self.dct_progression["modules_reinstalled"] = dct
+        self.write_config()
+        return [m for m, e in dct.items() if e.get("status") == "ok"]
 
     def check_addons_exist(
         self, lst_module_to_check, ignore_error=True, get_all_info=False

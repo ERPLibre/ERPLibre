@@ -2213,8 +2213,14 @@ class TODO(
             self._run_pending_tui(upgrade)
             return True
         # La migration peut brancher ce processus sur son cluster
-        # PostgreSQL : le reste du menu retrouve le serveur d'avant.
-        pg_avant = {cle: os.environ.get(cle) for cle in ("PGHOST", "PGPORT")}
+        # PostgreSQL et y poser son journal des réponses : le reste du menu
+        # retrouve le serveur d'avant, et ses invites ne s'y journalisent pas.
+        from script.todo.auto_ask import ENV_ANSWERS_FILE
+
+        pg_avant = {
+            cle: os.environ.get(cle)
+            for cle in ("PGHOST", "PGPORT", ENV_ANSWERS_FILE)
+        }
         try:
             upgrade.execute_odoo_upgrade()
         except todo_upgrade.MigrationRewind:
