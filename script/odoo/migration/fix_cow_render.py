@@ -128,21 +128,38 @@ def fetch(database, sql):
         return None
 
 
-def cow_copies(database, jsonb):
-    """Les copies faites par le site : website_id posé, aucun fichier.
+def has_arch_updated_column(database):
+    """ir_ui_view porte-t-elle arch_updated ? Absente des plus vieilles."""
+    sortie = run_psql(
+        database,
+        "SELECT column_name FROM information_schema.columns"
+        " WHERE table_name='ir_ui_view' AND column_name='arch_updated'",
+    )
+    return bool(sortie) and "arch_updated" in sortie
 
-    `arch_fs` vide est le discriminant : une copie qui garde un fichier
-    est réécrite par la mise à jour du module, celle qui n'en a pas est
-    du contenu d'utilisateur et ne l'est jamais.
+
+def cow_copies(database, jsonb):
+    """Les copies de site que la mise à jour du module ne réécrit pas.
+
+    Deux sortes : celles qui n'ont aucun fichier (`arch_fs` vide, contenu
+    d'utilisateur pur) et celles que l'éditeur a modifiées
+    (`arch_updated`). Une copie retouchée garde son `arch_fs`, mais la
+    mise à jour du module la saute justement parce qu'elle est retouchée :
+    elle reste figée sur la version où on l'a éditée. Filtrer sur
+    `arch_fs` seul écarte presque toutes les copies d'un site.
+
+    Sans la colonne `arch_updated`, seul le premier critère s'applique.
     """
     # website_id vient du module website : sans lui, aucune copie.
     if not has_website_column(database):
         return []
+    figee = "coalesce(arch_fs, '') = ''"
+    if has_arch_updated_column(database):
+        figee = f"({figee} OR arch_updated)"
     return fetch(
         database,
         f"SELECT id, key, {arch_expr(jsonb)} AS arch FROM ir_ui_view"
-        " WHERE website_id IS NOT NULL AND coalesce(arch_fs, '') = ''"
-        " AND active",
+        f" WHERE website_id IS NOT NULL AND {figee} AND active",
     )
 
 
@@ -162,6 +179,27 @@ def children_of(database, jsonb, lst_id):
     return dct
 
 
+def module_twins(database, jsonb, lst_cle):
+    """{clé: arch} des vues MODULE de ces clés, en une seule requête.
+
+    Une vue module n'a pas de website_id. Quand plusieurs partagent une
+    clé, la plus ancienne l'emporte. None si la base ne répond pas.
+    """
+    lst_cle = sorted({c for c in lst_cle if c})
+    if not lst_cle:
+        return {}
+    cles = ",".join("'" + c.replace("'", "''") + "'" for c in lst_cle)
+    lignes = fetch(
+        database,
+        f"SELECT DISTINCT ON (key) key, {arch_expr(jsonb)} AS arch"
+        f" FROM ir_ui_view WHERE key IN ({cles}) AND website_id IS NULL"
+        " ORDER BY key, id",
+    )
+    if lignes is None:
+        return None
+    return {ligne["key"]: ligne["arch"] for ligne in lignes}
+
+
 def module_twin(database, jsonb, cle):
     """L'arch de la vue MODULE de même clé, celle dont la copie est née."""
     lignes = fetch(
@@ -178,6 +216,38 @@ def known_keys(database):
     if sortie is None:
         return None
     return {ligne.strip() for ligne in sortie.splitlines() if ligne.strip()}
+
+
+def _hasclass(context, *classes):
+    """La fonction XPath `hasclass()` d'Odoo : le nœud porte-t-il toutes
+    ces classes ?
+
+    Même définition que celle qu'Odoo enregistre avec `ir.ui.view` : les
+    classes de l'attribut `class`, séparées par des blancs, contiennent
+    chacune des classes demandées.
+    """
+    presentes = set((context.context_node.get("class") or "").split())
+    return presentes.issuperset(classes)
+
+
+def register_hasclass():
+    """Faire connaître `hasclass()` à lxml, pour tout le processus.
+
+    lxml ignore cette fonction propre à Odoo : sans elle, tout xpath qui
+    l'emploie lève une erreur d'évaluation, que `locates()` compte comme
+    « trouvé », et un ancrage `//div[hasclass('x')]` absent de la copie
+    passe pour présent. L'espace de noms vide est global au processus,
+    comme dans Odoo ; l'appel est idempotent. Rend False sans lxml.
+    """
+    try:
+        from lxml import etree
+    except ImportError:
+        return False
+    etree.FunctionNamespace(None)["hasclass"] = _hasclass
+    return True
+
+
+register_hasclass()
 
 
 def parse(arch):
@@ -347,15 +417,29 @@ def audit(database):
     if copies is None or connus is None:
         return None
     enfants = children_of(database, jsonb, [c["id"] for c in copies])
+    jumelles = module_twins(database, jsonb, [c["key"] for c in copies])
+    if jumelles is None:
+        return None
     rapport = []
     for copie in copies:
         manque = []
         pendants = []
+        jumelle = jumelles.get(copie["key"])
+        arch_jumelle = any_lang(jumelle) if jumelle else None
         for langue, texte in sorted(langs_of(copie["arch"]).items()):
             for enfant in enfants.get(copie["id"], []):
                 # L'enfant a lui aussi ses langues ; une seule suffit à
                 # connaître ses xpath, ils ne sont pas traduits.
                 for expr in anchors_wanted(any_lang(enfant["arch"])):
+                    # Comparaison DIFFÉRENTIELLE quand la vue module
+                    # existe : Odoo résout l'xpath sur l'arch combinée de
+                    # toute la chaîne d'héritage. Un ancrage que la vue
+                    # module n'a pas non plus vit plus haut dans la
+                    # chaîne : la copie n'y est pour rien.
+                    if arch_jumelle is not None and not locates(
+                        arch_jumelle, expr
+                    ):
+                        continue
                     if not locates(texte, expr):
                         manque.append(
                             {
@@ -502,7 +586,13 @@ def render(rapport, gestes):
     ]
     for vue in rapport["views"]:
         lignes.append(f"   [{vue['id']}] {vue['key']}")
+        # Un même ancrage manque dans chaque langue de l'arch : une ligne
+        # par couple (enfant, expression), pas une par langue.
+        vus = set()
         for manque in vue["anchors"]:
+            if (manque["enfant"], manque["expr"]) in vus:
+                continue
+            vus.add((manque["enfant"], manque["expr"]))
             lignes.append(
                 f"      ⚓ {t('anchor missing for view')} {manque['enfant']} :"
                 f" {manque['expr']}"
