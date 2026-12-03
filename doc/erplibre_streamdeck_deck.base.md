@@ -163,10 +163,11 @@ temperature is measured against its critical limit, kept even once the
 value has passed it. The FD gauge is the highest share of open file
 descriptors against the soft limit among the processes of the current
 account, the only ones readable without sudo, read at most every 10
-seconds; it turns red from 80 %. Its key opens `todo.py fd-limit <pid>`,
-TODO's Limit of a process for that process, in a terminal, by the tooling
-venv's python; under 80 % it says there is nothing to change and asks
-before going on. The two reads that run a command,
+seconds; it turns red from 80 %. Only then does its key take a press,
+marked by a white corner like every gauge that opens something: it opens
+`todo.py fd-limit <pid>`, TODO's Limit of a process for that process, in
+a terminal, by the tooling venv's python. Run by hand under 80 %,
+`fd-limit` says there is nothing to change and asks before going on. The two reads that run a command,
 `nvidia_metrics()` (nvidia-smi) and `internet_metric()` (nmcli), are meant
 for a slow thread of their own.
 
@@ -280,10 +281,12 @@ sous 85 %, rouge au-delà, sauf si la mesure porte ses propres seuils
 même quand la valeur l'a dépassée. La jauge FD est la plus haute part de
 descripteurs de fichiers ouverts sur la limite soft parmi les processus du
 compte courant, les seuls lisibles sans sudo, relue au plus toutes les 10
-secondes ; elle passe au rouge dès 80 %. Sa touche ouvre
-`todo.py fd-limit <pid>`, la Limite d'un processus de TODO pour ce
-processus, dans un terminal, par le python du venv d'outillage ; sous
-80 %, elle dit qu'il n'y a rien à changer et demande avant de continuer. Les deux lectures qui lancent une
+secondes ; elle passe au rouge dès 80 %. Alors seulement sa touche prend
+un appui, marquée d'un coin blanc comme toute jauge qui ouvre quelque
+chose : elle ouvre `todo.py fd-limit <pid>`, la Limite d'un processus de
+TODO pour ce processus, dans un terminal, par le python du venv
+d'outillage. Lancé à la main sous 80 %, `fd-limit` dit qu'il n'y a rien à
+changer et demande avant de continuer. Les deux lectures qui lancent une
 commande, `nvidia_metrics()` (nvidia-smi) et `internet_metric()` (nmcli),
 sont faites pour un fil lent, à part.
 
