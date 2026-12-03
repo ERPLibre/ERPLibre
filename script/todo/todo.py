@@ -1521,6 +1521,15 @@ class TODO(
         "prompt_execute_coverage": "Coverage",
         "prompt_execute_shell": "Shell",
         "prompt_execute_git_repo": "Repo",
+        "prompt_execute_git_manifest": "Manifest",
+        "prompt_execute_git_forks": "Forks",
+        "prompt_execute_git_branches": "Branches",
+        "prompt_execute_git_worktrees": "Worktrees",
+        "prompt_execute_git_checkouts": "Working checkouts",
+        "prompt_execute_git_pull_requests": "Pull requests",
+        "prompt_execute_git_settings": "Settings",
+        "prompt_execute_git_tools": "Tools",
+        "prompt_execute_git_server": "Server",
         "prompt_execute_git_local_server": "Git local server",
         "_prompt_git_server_actions": "Actions",
         "prompt_execute_gpt_code": "GPT code",
@@ -4639,12 +4648,38 @@ class TODO(
     # outils : c'est la forme qu'écrit « Ajouter une automatisation ».
     _GIT_MENU_GROUPS = ("repositories", "configuration", "tools")
 
-    def _git_menu_choices(self, config_entries):
-        """La liste du menu Git, sections comprises, dans l'ordre affiché.
+    # Sous-menus du menu Git, dans l'ordre affiché : (clé, titre, méthode
+    # qui l'ouvre). « repositories » reste à plat dans le menu Git : ce sont
+    # les commandes de tous les jours, à un seul chiffre.
+    _GIT_SUBMENUS = (
+        ("manifest", "prompt_execute_git_manifest"),
+        ("forks", "prompt_execute_git_forks"),
+        ("branches", "prompt_execute_git_branches"),
+        ("worktrees", "prompt_execute_git_worktrees"),
+        ("checkouts", "prompt_execute_git_checkouts"),
+        ("pull_requests", "prompt_execute_git_pull_requests"),
+        ("settings", "prompt_execute_git_settings"),
+        ("tools", "prompt_execute_git_tools"),
+        ("server", "prompt_execute_git_server"),
+    )
+    _GIT_SUBMENU_ICONS = {
+        "manifest": "📜",
+        "forks": "🍴",
+        "branches": "🌿",
+        "worktrees": "🗂 ",
+        "checkouts": "🧳",
+        "pull_requests": "📬",
+        "settings": "🪝",
+        "tools": "🧰",
+        "server": "🗄 ",
+    }
+
+    def _git_menu_groups(self, config_entries):
+        """{clé: (titre, entrées)} du menu Git, dans l'ordre affiché.
 
         Chaque entrée codée en dur porte sa destination dans « method » : les
-        entrées de todo.json s'insèrent au milieu des sections, donc aucun
-        rang n'est connu à la lecture du source.
+        entrées de todo.json s'insèrent dans le groupe que nomme leur
+        « menu_group », donc aucun rang n'est connu à la lecture du source.
         """
         groupes = {nom: [] for nom in self._GIT_MENU_GROUPS}
         for entree in config_entries or []:
@@ -4652,8 +4687,7 @@ class TODO(
             if groupe not in groupes:
                 groupe = "tools"
             groupes[groupe].append(entree)
-        return [
-            {"section": t("Repositories")},
+        lst_repositories = [
             {
                 "prompt_description": t("🔃 Update git repo"),
                 "method": "prompt_execute_git_repo",
@@ -4667,7 +4701,8 @@ class TODO(
                 "prompt_description": t("🧊 Freeze one repository on a commit"),
                 "method": "_git_regeler_depot",
             },
-            {"section": t("Manifest")},
+        ]
+        lst_manifest = [
             {
                 "prompt_description": t("➕ Add a repository to a manifest"),
                 "method": "_git_ajouter_depot",
@@ -4682,7 +4717,8 @@ class TODO(
                 "prompt_description": t("➖ Remove a repository from a manifest"),
                 "method": "_git_retirer_depot",
             },
-            {"section": t("Forks")},
+        ]
+        lst_forks = [
             {
                 "prompt_description": t("🍴 Fork a repository for an organisation"),
                 "method": "_git_fork_organisation",
@@ -4707,7 +4743,8 @@ class TODO(
                 ),
                 "method": "_git_verifier_jeton",
             },
-            {"section": t("Branches")},
+        ]
+        lst_branches = [
             {
                 "prompt_description": t("🌿 Create a branch in a repository"),
                 "method": "_git_creer_branche",
@@ -4722,7 +4759,8 @@ class TODO(
                 "prompt_description": t("🧹 Clean the merged branches of a repository"),
                 "method": "_git_nettoyer_branches",
             },
-            {"section": t("Worktrees")},
+        ]
+        lst_worktrees = [
             {
                 "prompt_description": t("🗂  List the worktrees with their path"),
                 "method": "_git_worktree_lister",
@@ -4745,7 +4783,8 @@ class TODO(
                 "prompt_description": t("📍 Find the worktree that holds a branch"),
                 "method": "_git_worktree_branche",
             },
-            {"section": t("Working checkouts")},
+        ]
+        lst_checkouts = [
             {
                 "prompt_description": t(
                     "🧳 List the working checkouts (one per migration)"
@@ -4772,7 +4811,8 @@ class TODO(
                 ),
                 "method": "_wt_checkout_miroir",
             },
-            {"section": t("Pull requests")},
+        ]
+        lst_pull_requests = [
             {
                 "prompt_description": t("📋 List the pull requests of an organisation"),
                 "method": "_git_lister_pull_requests",
@@ -4789,7 +4829,8 @@ class TODO(
                 ),
                 "method": "_git_statut_mes_pull_requests",
             },
-            {"section": t("Settings")},
+        ]
+        lst_settings = [
             {
                 "prompt_description": t("Install git hooks (commit-msg, pre-commit)"),
                 "method": "_git_install_hooks",
@@ -4799,13 +4840,15 @@ class TODO(
                 "method": "_git_set_conflict_style",
             },
             *groupes["configuration"],
-            {"section": t("Tools")},
+        ]
+        lst_tools = [
             {
                 "prompt_description": t("Add a remote to a local repository"),
                 "method": "_git_add_remote",
             },
             *groupes["tools"],
-            {"section": t("Server")},
+        ]
+        lst_server = [
             {
                 "prompt_description": t("Local git server"),
                 "method": "prompt_execute_git_local_server",
@@ -4815,6 +4858,95 @@ class TODO(
                 "method": "process_kill_git_daemon",
             },
         ]
+        return {
+            "repositories": (t("Repositories"), lst_repositories),
+            "manifest": (t("Manifest"), lst_manifest),
+            "forks": (t("Forks"), lst_forks),
+            "branches": (t("Branches"), lst_branches),
+            "worktrees": (t("Worktrees"), lst_worktrees),
+            "checkouts": (t("Working checkouts"), lst_checkouts),
+            "pull_requests": (t("Pull requests"), lst_pull_requests),
+            "settings": (t("Settings"), lst_settings),
+            "tools": (t("Tools"), lst_tools),
+            "server": (t("Server"), lst_server),
+        }
+
+    def _git_menu_choices(self, config_entries):
+        """La liste du menu Git : les dépôts à plat, puis un sous-menu par
+        sujet, avec son nombre d'entrées."""
+        groupes = self._git_menu_groups(config_entries)
+        titre, depots = groupes["repositories"]
+        choices = [{"section": titre}, *depots]
+        for rang, (cle, methode) in enumerate(self._GIT_SUBMENUS):
+            # Deux sections de cinq au plus : le code et ses copies, puis
+            # le partage et l'outillage.
+            if rang == 0:
+                choices.append({"section": t("Code")})
+            elif rang == 5:
+                choices.append({"section": t("Other")})
+            titre, entrees = groupes[cle]
+            choices.append(
+                {
+                    "prompt_description": (
+                        f"{self._GIT_SUBMENU_ICONS[cle]} {titre}"
+                        f" ({len(entrees)})"
+                    ),
+                    "method": methode,
+                }
+            )
+        return choices
+
+    def _git_sous_menu_choices(self, cle):
+        """Les entrées du sous-menu cle du menu Git, sous leur titre."""
+        titre, entrees = self._git_menu_groups(
+            self.config_file.get_config("git_from_makefile")
+        )[cle]
+        return [{"section": titre}, *entrees]
+
+    def prompt_execute_git_manifest(self):
+        choices = self._git_sous_menu_choices("manifest")
+        self._lancer_par_methodes(choices, self.fill_help_info(choices))
+        return False
+
+    def prompt_execute_git_forks(self):
+        choices = self._git_sous_menu_choices("forks")
+        self._lancer_par_methodes(choices, self.fill_help_info(choices))
+        return False
+
+    def prompt_execute_git_branches(self):
+        choices = self._git_sous_menu_choices("branches")
+        self._lancer_par_methodes(choices, self.fill_help_info(choices))
+        return False
+
+    def prompt_execute_git_worktrees(self):
+        choices = self._git_sous_menu_choices("worktrees")
+        self._lancer_par_methodes(choices, self.fill_help_info(choices))
+        return False
+
+    def prompt_execute_git_checkouts(self):
+        choices = self._git_sous_menu_choices("checkouts")
+        self._lancer_par_methodes(choices, self.fill_help_info(choices))
+        return False
+
+    def prompt_execute_git_pull_requests(self):
+        choices = self._git_sous_menu_choices("pull_requests")
+        self._lancer_par_methodes(choices, self.fill_help_info(choices))
+        return False
+
+    def prompt_execute_git_settings(self):
+        choices = self._git_sous_menu_choices("settings")
+        self._lancer_par_methodes(choices, self.fill_help_info(choices))
+        return False
+
+    def prompt_execute_git_tools(self):
+        choices = self._git_sous_menu_choices("tools")
+        self._lancer_par_methodes(choices, self.fill_help_info(choices))
+        return False
+
+    def prompt_execute_git_server(self):
+        choices = self._git_sous_menu_choices("server")
+        self._lancer_par_methodes(choices, self.fill_help_info(choices))
+        return False
 
     def _git_add_remote(self):
         remote_name = (

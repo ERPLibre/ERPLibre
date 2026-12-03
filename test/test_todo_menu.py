@@ -863,10 +863,42 @@ class TestGitMenuSections(unittest.TestCase):
             rangs.append((section, libelle))
         return rangs
 
-    def test_sections_and_order(self):
+    def tous(self, config):
+        """Le menu Git déplié : les dépôts, puis chaque sous-menu, dans
+        l'ordre où le menu les offre."""
+        groupes = self.obj._git_menu_groups(config)
+        cles = ["repositories"] + [c for c, _m in self.TODO._GIT_SUBMENUS]
+        choices = []
+        for cle in cles:
+            titre, entrees = groupes[cle]
+            choices += [{"section": titre}, *entrees]
+        return self.libelles(choices)
+
+    def test_top_menu_offers_the_repositories_then_one_entry_per_subject(
+        self,
+    ):
+        from collections import Counter
+
         from script.todo.todo_i18n import t
 
         rangs = self.libelles(self.obj._git_menu_choices(self.config))
+        self.assertEqual(
+            Counter(section for section, _l in rangs),
+            {t("Repositories"): 5, t("Code"): 5, t("Other"): 4},
+        )
+        self.assertIn((t("Code"), f"🧳 {t('Working checkouts')} (5)"), rangs)
+        methodes = [
+            c["method"]
+            for c in self.obj._git_menu_choices(self.config)
+            if c.get("method", "").startswith("prompt_execute_git_")
+            and c["method"] != "prompt_execute_git_repo"
+        ]
+        self.assertEqual(methodes, [m for _c, m in self.TODO._GIT_SUBMENUS])
+
+    def test_sections_and_order(self):
+        from script.todo.todo_i18n import t
+
+        rangs = self.tous(self.config)
         self.assertEqual(
             rangs,
             [
@@ -955,16 +987,20 @@ class TestGitMenuSections(unittest.TestCase):
         )
 
     def test_no_section_holds_more_than_five_entries(self):
-        """Au-delà de cinq entrées, une section se lit mal : on la coupe."""
+        """Au-delà de cinq entrées, une section se lit mal : on la coupe.
+        Vaut pour le menu Git comme pour chacun de ses sous-menus."""
         from collections import Counter
 
-        rangs = self.libelles(self.obj._git_menu_choices(self.config))
-        trop = {
-            section: nombre
-            for section, nombre in Counter(s for s, _l in rangs).items()
-            if nombre > 5
-        }
-        self.assertEqual(trop, {})
+        for rangs in (
+            self.tous(self.config),
+            self.libelles(self.obj._git_menu_choices(self.config)),
+        ):
+            trop = {
+                section: nombre
+                for section, nombre in Counter(s for s, _l in rangs).items()
+                if nombre > 5
+            }
+            self.assertEqual(trop, {})
 
     def test_an_entry_without_group_lands_in_tools(self):
         """« Ajouter une automatisation » écrit une entrée sans groupe."""
@@ -972,12 +1008,13 @@ class TestGitMenuSections(unittest.TestCase):
 
         ajout = {"prompt_description": "X", "bash_command": "true"}
         inconnu = dict(ajout, prompt_description="Y", menu_group="zzz")
-        rangs = self.libelles(self.obj._git_menu_choices([ajout, inconnu]))
+        rangs = self.tous([ajout, inconnu])
         self.assertIn((t("Tools"), "X"), rangs)
         self.assertIn((t("Tools"), "Y"), rangs)
 
     def test_the_typed_number_skips_the_sections(self):
-        """[32] est l'éditeur vim, après 31 entrées et huit sections."""
+        """[12] ouvre la configuration git (après cinq dépôts et six
+        sujets), où [3] est l'éditeur vim ; [0] revient au menu Git."""
         from unittest import mock
 
         self.obj.config_file = mock.Mock()
@@ -986,7 +1023,8 @@ class TestGitMenuSections(unittest.TestCase):
         with (
             mock.patch.object(self.TODO, "fill_help_info", return_value=""),
             mock.patch(
-                "script.todo.todo.click.prompt", side_effect=["32", "1", "0"]
+                "script.todo.todo.click.prompt",
+                side_effect=["12", "3", "0", "1", "0"],
             ),
             mock.patch.object(
                 self.TODO,

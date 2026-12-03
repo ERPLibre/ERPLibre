@@ -30288,6 +30288,10 @@ TRANSLATIONS = {
         "fr": "Leurs bases restent.",
         "en": "Their databases stay.",
     },
+    "Code": {
+        "fr": "Code",
+        "en": "Code",
+    },
     "Refresh the files": {
         "fr": "Rafraîchir les fichiers",
         "en": "Refresh the files",
