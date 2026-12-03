@@ -2591,8 +2591,8 @@ TRANSLATIONS = {
         ),
     },
     "mobile_lan_cleartext_ask": {
-        "fr": "APK de demonstration, HTTP en clair tolere, defaut Non (Y) : ",
-        "en": "Demonstration APK, plain HTTP tolerated, default No (Y): ",
+        "fr": "APK de démonstration pour passerelle SMS en Wi-Fi (HTTP en clair toléré), défaut Non (Y) : ",
+        "en": "Demonstration APK for the SMS gateway over Wi-Fi (plain HTTP tolerated), default No (Y): ",
     },
     "Mobile - Compile and run software": {
         "fr": "📱 Mobile - Compiler et exécuter le logiciel",
