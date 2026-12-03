@@ -525,9 +525,12 @@ class TestResetToolOpensTheScreen(TuiCase):
         return code, screen, findings
 
     def test_tui_with_a_dry_reset_opens_the_screen(self):
-        """`--tui --reset all` sans `--apply` ouvre l'écran, n'écrit rien."""
+        """`--tui --reset all` sans `--apply` ouvre l'écran, n'écrit rien.
+
+        La copie du fixture porte des retouches : sans `--overwrite-edits`
+        elle serait gardée et la sortie vaudrait EXIT_KEPT."""
         code, screen, findings = self.run_main(
-            "-d", "demo_db", "--tui", "--reset", "all"
+            "-d", "demo_db", "--tui", "--reset", "all", "--overwrite-edits", "all"
         )
         screen.assert_called_once_with(findings, "demo_db")
         self.assertEqual(code, 0)

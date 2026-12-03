@@ -1335,9 +1335,16 @@ class TestLeMainDeReset(CowCase):
 
     def test_une_cle_hors_detection_est_remise_quand_meme(self):
         """Une copie périmée sans enfant cassé échappe à la détection ; la
-        demander par sa clé la remet quand même, après sauvegarde."""
+        demander par sa clé la remet quand même, après sauvegarde. Elle
+        porte des retouches : --overwrite-edits en donne l'accord."""
         del self.vues[3]
-        code, texte = self.lancer_main("--reset", "website.footer", "--apply")
+        code, texte = self.lancer_main(
+            "--reset",
+            "website.footer",
+            "--overwrite-edits",
+            "website.footer",
+            "--apply",
+        )
         self.assertEqual(0, code)
         self.assertIn("found nothing; resetting", texte)
         (update,) = self.updates()

@@ -30335,6 +30335,428 @@ TRANSLATIONS = {
         "fr": "Écoulé",
         "en": "Elapsed",
     },
+    "Not carried": {
+        "fr": "Non reprise",
+        "en": "Not carried",
+    },
+    "Pages use the alpha colour classes:": {
+        "fr": "Des pages portent les classes de couleur alpha :",
+        "en": "Pages use the alpha colour classes:",
+    },
+    "o-color-1 keeps alpha, primary takes a free slot.": {
+        "fr": "o-color-1 garde alpha, primary prend un emplacement libre.",
+        "en": "o-color-1 keeps alpha, primary takes a free slot.",
+    },
+    "Theme settings": {
+        "fr": "Réglages du thème",
+        "en": "Theme settings",
+    },
+    "Palette written and loaded by the site bundle:": {
+        "fr": "Palette écrite et chargée par le bundle du site :",
+        "en": "Palette written and loaded by the site bundle:",
+    },
+    "Theme settings written and loaded by the site bundle:": {
+        "fr": "Réglages du thème écrits et chargés par le bundle du site :",
+        "en": "Theme settings written and loaded by the site bundle:",
+    },
+    "Written, but the site bundle does not load it:": {
+        "fr": "Écrit, mais le bundle du site ne le charge pas :",
+        "en": "Written, but the site bundle does not load it:",
+    },
+    "Settings missing from the loaded file:": {
+        "fr": "Réglages absents du fichier chargé :",
+        "en": "Settings missing from the loaded file:",
+    },
+    "Stale copy removed:": {
+        "fr": "Copie périmée retirée :",
+        "en": "Stale copy removed:",
+    },
+    "the arch cannot be parsed: its edits cannot be listed": {
+        "fr": "l'arch ne s'analyse pas : ses retouches ne peuvent être"
+        " listées",
+        "en": "the arch cannot be parsed: its edits cannot be listed",
+    },
+    "edit(s) the module view does not have; kept.": {
+        "fr": "retouche(s) absente(s) de la vue module ; copie gardée.",
+        "en": "edit(s) the module view does not have; kept.",
+    },
+    "To reset it anyway, re-run with": {
+        "fr": "Pour la réinitialiser malgré tout, relancer avec",
+        "en": "To reset it anyway, re-run with",
+    },
+    "and remove these edits": {
+        "fr": "et retirer ces retouches",
+        "en": "and remove these edits",
+    },
+    "Removed by the reset (saved in the backup)": {
+        "fr": "Retiré par la réinitialisation (conservé dans la sauvegarde)",
+        "en": "Removed by the reset (saved in the backup)",
+    },
+    "copy(ies) kept because they carry edits": {
+        "fr": "copie(s) gardée(s) parce qu'elles portent des retouches",
+        "en": "copy(ies) kept because they carry edits",
+    },
+    "edit(s) a reset would remove": {
+        "fr": "retouche(s) qu'une réinitialisation effacerait",
+        "en": "edit(s) a reset would remove",
+    },
+    "All of the list above, except the copies marked": {
+        "fr": "Toute la liste ci-dessus, sauf les copies marquées",
+        "en": "All of the list above, except the copies marked",
+    },
+    "A copy marked ✋ is reset only when chosen by its": {
+        "fr": "Une copie marquée ✋ n'est réinitialisée que choisie par son",
+        "en": "A copy marked ✋ is reset only when chosen by its",
+    },
+    "number: its edits are then removed (a backup is kept).": {
+        "fr": "numéro : ses retouches sont alors effacées (une sauvegarde est"
+        " gardée).",
+        "en": "number: its edits are then removed (a backup is kept).",
+    },
+    "Every copy carries edits: kept. Nothing was reset.": {
+        "fr": "Chaque copie porte des retouches : gardées. Rien n'a été"
+        " réinitialisé.",
+        "en": "Every copy carries edits: kept. Nothing was reset.",
+    },
+    "Kept, they carry edits a reset would remove": {
+        "fr": "Gardées, elles portent des retouches qu'une réinitialisation"
+        " effacerait",
+        "en": "Kept, they carry edits a reset would remove",
+    },
+    "Website": {
+        "fr": "Site",
+        "en": "Website",
+    },
+    "website": {
+        "fr": "site",
+        "en": "website",
+    },
+    "Demo content still shown": {
+        "fr": "Contenu de démonstration encore affiché",
+        "en": "Demo content still shown",
+    },
+    "The header repair needs Odoo 17 or later:": {
+        "fr": "La réparation de l'en-tête demande Odoo 17 ou plus :",
+        "en": "The header repair needs Odoo 17 or later:",
+    },
+    "Website header and demo content already clean.": {
+        "fr": "En-tête et contenu de démonstration du site déjà propres.",
+        "en": "Website header and demo content already clean.",
+    },
+    "Website header and demo content repaired in": {
+        "fr": "En-tête et contenu de démonstration du site réparés dans",
+        "en": "Website header and demo content repaired in",
+    },
+    "kept, the line applies only with": {
+        "fr": "gardé, la ligne ne s'applique qu'avec",
+        "en": "kept, the line applies only with",
+    },
+    "Could not restore the module settings:": {
+        "fr": "Impossible de rétablir la configuration du module :",
+        "en": "Could not restore the module settings:",
+    },
+    "removed without its code, reinstalled at": {
+        "fr": "retiré faute de code, réinstallé en",
+        "en": "removed without its code, reinstalled at",
+    },
+    "not reinstalled, it excludes": {
+        "fr": "non réinstallé, il exclut",
+        "en": "not reinstalled, it excludes",
+    },
+    "Modules removed without their code on the way,": {
+        "fr": "Modules retirés faute de code en chemin,",
+        "en": "Modules removed without their code on the way,",
+    },
+    "with code in": {
+        "fr": "avec du code en",
+        "en": "with code in",
+    },
+    "Reinstall them now?": {
+        "fr": "Les réinstaller maintenant ?",
+        "en": "Reinstall them now?",
+    },
+    "reinstall failed": {
+        "fr": "échec de la réinstallation",
+        "en": "reinstall failed",
+    },
+    "reinstalled": {
+        "fr": "réinstallé",
+        "en": "reinstalled",
+    },
+    "Without code at an intermediate version, back at": {
+        "fr": "Sans code à une version intermédiaire, de retour en",
+        "en": "Without code at an intermediate version, back at",
+    },
+    "removed there, reinstalled at the target": {
+        "fr": "retirés là, réinstallés à la cible",
+        "en": "removed there, reinstalled at the target",
+    },
+    "reinstalled at": {
+        "fr": "réinstallé en",
+        "en": "reinstalled at",
+    },
+    "Reinstall the modules removed without code": {
+        "fr": "Réinstaller les modules retirés faute de code",
+        "en": "Reinstall the modules removed without code",
+    },
+    "Answer": {
+        "fr": "Réponse",
+        "en": "Answer",
+    },
+    "Answered questions": {
+        "fr": "Questions répondues",
+        "en": "Answered questions",
+    },
+    "Application": {
+        "fr": "Application",
+        "en": "Application",
+    },
+    "Backup restored": {
+        "fr": "Sauvegarde restaurée",
+        "en": "Backup restored",
+    },
+    "Decisions": {
+        "fr": "Décisions",
+        "en": "Decisions",
+    },
+    "Decisions and answered questions": {
+        "fr": "Décisions et questions répondues",
+        "en": "Decisions and answered questions",
+    },
+    "Edits removed": {
+        "fr": "Retouches retirées",
+        "en": "Edits removed",
+    },
+    "Enter (default)": {
+        "fr": "Entrée (défaut)",
+        "en": "Enter (default)",
+    },
+    "Error": {
+        "fr": "Erreur",
+        "en": "Error",
+    },
+    "Every menu opened": {
+        "fr": "Chaque menu ouvert",
+        "en": "Every menu opened",
+    },
+    "Failures recorded": {
+        "fr": "Échecs enregistrés",
+        "en": "Failures recorded",
+    },
+    "How": {
+        "fr": "Comment",
+        "en": "How",
+    },
+    "Installed before, absent after, yet": {
+        "fr": "Installés avant, absents après, et pourtant",
+        "en": "Installed before, absent after, yet",
+    },
+    "Installed in the target": {
+        "fr": "Installé dans la cible",
+        "en": "Installed in the target",
+    },
+    "Language": {
+        "fr": "Langue",
+        "en": "Language",
+    },
+    "Languages compared:": {
+        "fr": "Langues comparées :",
+        "en": "Languages compared:",
+    },
+    "Lost modules that have code at": {
+        "fr": "Modules perdus qui ont du code à",
+        "en": "Lost modules that have code at",
+    },
+    "Migrated database": {
+        "fr": "Base migrée",
+        "en": "Migrated database",
+    },
+    "Module": {
+        "fr": "Module",
+        "en": "Module",
+    },
+    "Modules gone at each step": {
+        "fr": "Modules disparus à chaque étape",
+        "en": "Modules gone at each step",
+    },
+    "Modules reinstalled": {
+        "fr": "Modules réinstallés",
+        "en": "Modules reinstalled",
+    },
+    "Neutralized": {
+        "fr": "Neutralisée",
+        "en": "Neutralized",
+    },
+    "No answer journal for this migration.": {
+        "fr": "Aucun journal des réponses pour cette migration.",
+        "en": "No answer journal for this migration.",
+    },
+    "No error in the back-office menus.": {
+        "fr": "Aucune erreur dans les menus du back-office.",
+        "en": "No error in the back-office menus.",
+    },
+    "No module was removed for lack of code on the way.": {
+        "fr": "Aucun module n'a été retiré faute de code en chemin.",
+        "en": "No module was removed for lack of code on the way.",
+    },
+    "Opening every back-office menu": {
+        "fr": "Ouverture de chaque menu du back-office",
+        "en": "Opening every back-office menu",
+    },
+    "Photographing the website before the theme is removed": {
+        "fr": "Photographie du site avant le retrait du thème",
+        "en": "Photographing the website before the theme is removed",
+    },
+    "Question asked": {
+        "fr": "Question posée",
+        "en": "Question asked",
+    },
+    "Reason": {
+        "fr": "Raison",
+        "en": "Reason",
+    },
+    "Reinstalled at": {
+        "fr": "Réinstallé en",
+        "en": "Reinstalled at",
+    },
+    "Removed at": {
+        "fr": "Retiré en",
+        "en": "Removed at",
+    },
+    "Removed at an intermediate version that": {
+        "fr": "Retirés à une version intermédiaire qui",
+        "en": "Removed at an intermediate version that",
+    },
+    "had no code for them, then reinstalled at the target": {
+        "fr": "n'avait pas leur code, puis réinstallés à la cible",
+        "en": "had no code for them, then reinstalled at the target",
+    },
+    "with the settings they had.": {
+        "fr": "avec la configuration qu'ils avaient.",
+        "en": "with the settings they had.",
+    },
+    "Source photographed before the migration changed it": {
+        "fr": "Source photographiée avant que la migration ne la modifie",
+        "en": "Source photographed before the migration changed it",
+    },
+    "Source snapshot written:": {
+        "fr": "Photographie de la source écrite :",
+        "en": "Source snapshot written:",
+    },
+    "Source taken from the snapshot made before the": {
+        "fr": "Source reprise de la photographie prise avant que la",
+        "en": "Source taken from the snapshot made before the",
+    },
+    "migration changed it:": {
+        "fr": "migration ne la modifie :",
+        "en": "migration changed it:",
+    },
+    "Stage": {
+        "fr": "Étape",
+        "en": "Stage",
+    },
+    "Test user created in": {
+        "fr": "Utilisateur test créé dans",
+        "en": "Test user created in",
+    },
+    "The test user could not be created:": {
+        "fr": "L'utilisateur test n'a pas pu être créé :",
+        "en": "The test user could not be created:",
+    },
+    "Themes uninstalled before migrating": {
+        "fr": "Thèmes désinstallés avant la migration",
+        "en": "Themes uninstalled before migrating",
+    },
+    "Tool or command": {
+        "fr": "Outil ou commande",
+        "en": "Tool or command",
+    },
+    "Website copies reset": {
+        "fr": "Copies de site réinitialisées",
+        "en": "Website copies reset",
+    },
+    "Website header and demo content": {
+        "fr": "En-tête du site et contenu de démonstration",
+        "en": "Website header and demo content",
+    },
+    "When": {
+        "fr": "Quand",
+        "en": "When",
+    },
+    "already failing before": {
+        "fr": "déjà en échec avant",
+        "en": "already failing before",
+    },
+    "automatic (default)": {
+        "fr": "automatique (défaut)",
+        "en": "automatic (default)",
+    },
+    "in the old one.": {
+        "fr": "dans l'ancienne.",
+        "en": "in the old one.",
+    },
+    "installable in the new version: to reinstall if": {
+        "fr": "installables dans la nouvelle version : à réinstaller si",
+        "en": "installable in the new version: to reinstall if",
+    },
+    "their features are still needed.": {
+        "fr": "leurs fonctions servent encore.",
+        "en": "their features are still needed.",
+    },
+    "menu(s) and portal page(s) opened in the new version,": {
+        "fr": "menu(s) et page(s) du portail ouverts dans la nouvelle"
+        " version,",
+        "en": "menu(s) and portal page(s) opened in the new version,",
+    },
+    "no code at the target": {
+        "fr": "pas de code à la cible",
+        "en": "no code at the target",
+    },
+    "no code in this version": {
+        "fr": "pas de code dans cette version",
+        "en": "no code in this version",
+    },
+    "not reinstalled yet": {
+        "fr": "pas encore réinstallé",
+        "en": "not reinstalled yet",
+    },
+    "removed by the migration": {
+        "fr": "retiré par la migration",
+        "en": "removed by the migration",
+    },
+    "renamed or merged into": {
+        "fr": "renommé ou fusionné dans",
+        "en": "renamed or merged into",
+    },
+    "replaces": {
+        "fr": "remplace",
+        "en": "replaces",
+    },
+    "the target": {
+        "fr": "la cible",
+        "en": "the target",
+    },
+    "typed": {
+        "fr": "tapée",
+        "en": "typed",
+    },
+    "uninstall list": {
+        "fr": "liste de désinstallation",
+        "en": "uninstall list",
+    },
+    "edited by hand: removed or moved content cannot be listed": {
+        "fr": "retouchée à la main : un contenu retiré ou déplacé ne peut"
+        " être listé",
+        "en": "edited by hand: removed or moved content cannot be listed",
+    },
+    "An archived user already holds the test login:": {
+        "fr": "Un compte archivé porte déjà le login test :",
+        "en": "An archived user already holds the test login:",
+    },
+    "left as is.": {
+        "fr": "laissé tel quel.",
+        "en": "left as is.",
+    },
     "Refresh the files": {
         "fr": "Rafraîchir les fichiers",
         "en": "Refresh the files",
