@@ -25,6 +25,7 @@ dans la TUI, ou un dict de préréglages (todo_upgrade.parse_migration_args)
 pour continuer la migration en ligne de commande dans ce checkout.
 """
 
+import datetime
 import os
 import re
 import subprocess
@@ -143,13 +144,45 @@ def zip_files(chemin):
     return [chemin] if os.path.isfile(chemin) else []
 
 
-def status_cells(entry, st):
-    """Les cellules d'une ligne du tableau de bord : base, état, étape."""
+def status_cells(entry, st, tps=None):
+    """Les cellules d'une ligne du tableau de bord : base, état, durée,
+    étape. tps est le dict de migration_batch.timing, ou None ; la durée
+    est alors vide."""
     icone, libelle = STATUS_LABEL.get(st["status"], ("?", st["status"]))
     etat = f"{icone} {t(libelle)}"
     if st["status"] == migration_batch.STATUS_FAILED:
         etat += f" ({st.get('exit_status')})"
-    return entry["database"], etat, st.get("step") or ""
+    duree = migration_batch.human_duration(tps and tps["seconds"])
+    return entry["database"], etat, duree, st.get("step") or ""
+
+
+def _clock(epoch, date=True):
+    """Une heure locale lisible, avec ou sans sa date."""
+    forme = "%Y-%m-%d %H:%M:%S" if date else "%H:%M:%S"
+    return datetime.datetime.fromtimestamp(epoch).strftime(forme)
+
+
+def duration_line(tps):
+    """La ligne de durée de la migration choisie, "" sans tps.
+
+    En cours : « ⏱ Elapsed: 12 min 05 s (started …) », qui avance à chaque
+    rafraîchissement. Finie : « ⏱ Duration: 1 h 23 min (début → fin) » ;
+    la date de la fin ne se répète que si elle diffère de celle du début.
+    Fin inconnue : seul le départ est dit.
+    """
+    if not tps:
+        return ""
+    debut = _clock(tps["start"])
+    if tps["live"]:
+        duree = migration_batch.human_duration(tps["seconds"])
+        return f"⏱ {t('Elapsed')}: {duree} ({t('started')} {debut})"
+    if tps["end"] is None:
+        return f"⏱ {t('started')} {debut}"
+    jour = datetime.date.fromtimestamp
+    meme_jour = jour(tps["start"]) == jour(tps["end"])
+    fin = _clock(tps["end"], date=not meme_jour)
+    duree = migration_batch.human_duration(tps["seconds"])
+    return f"⏱ {t('Duration')}: {duree} ({debut} → {fin})"
 
 
 def read_progression(entry):
@@ -281,11 +314,12 @@ CSS = """
 #edit Select { width: 16; }
 #messages { height: auto; max-height: 8; padding: 0 1; }
 #dash_body { height: 1fr; }
-#entries { width: 48; height: 100%; border-right: solid $accent; }
+#entries { width: 62; height: 100%; border-right: solid $accent; }
 #tabs { height: 1fr; }
 #tabs TabPane { height: 1fr; padding: 0; }
 #out_scroll, #state_scroll { height: 1fr; }
 #prompt { height: auto; color: $warning; padding: 0 1; }
+#elapsed { height: auto; padding: 0 1; }
 #answer { width: 1fr; }
 #hint { height: auto; color: $text-muted; padding: 0 1; }
 #confirm { width: 60; height: auto; padding: 1 2; border: thick $error;
@@ -768,6 +802,7 @@ def build_app(pending, principal=None):
             self.launch_here = launch_here
             self.entries = []
             self.statuses = []
+            self.timings = []
             self.session = None
             self.last_output = None
 
@@ -777,6 +812,7 @@ def build_app(pending, principal=None):
             with Horizontal(id="dash_body"):
                 yield DataTable(id="entries", cursor_type="row")
                 with Vertical():
+                    yield Static("", id="elapsed")
                     with TabbedContent(id="tabs"):
                         with TabPane(t("Output"), id="tab_out"):
                             with VerticalScroll(id="out_scroll"):
@@ -815,7 +851,7 @@ def build_app(pending, principal=None):
         def on_mount(self) -> None:
             self.app.title = t("Migration dashboard")
             self.query_one("#entries", DataTable).add_columns(
-                t("Database"), t("State"), t("Step")
+                t("Database"), t("State"), t("Duration"), t("Step")
             )
             if self.launch_here:
                 try:
@@ -847,10 +883,21 @@ def build_app(pending, principal=None):
                     return entry, st
             return None, None
 
+        def selected_timing(self):
+            """Le timing de la session choisie, ou None."""
+            for entry, tps in zip(self.entries, self.timings):
+                if entry["session"] == self.session:
+                    return tps
+            return None
+
         def refresh_all(self):
             """Relit le lot, repeint la liste, puis la session choisie."""
             self.entries = migration_batch.load(principal)
             self.statuses = [migration_batch.status(e) for e in self.entries]
+            self.timings = [
+                migration_batch.timing(e, st)
+                for e, st in zip(self.entries, self.statuses)
+            ]
             sessions = [e["session"] for e in self.entries]
             if self.session not in sessions:
                 self.session = sessions[0] if sessions else None
@@ -859,8 +906,10 @@ def build_app(pending, principal=None):
             # l'utilisateur change la session choisie.
             with table.prevent(DataTable.RowHighlighted):
                 table.clear()
-                for entry, st in zip(self.entries, self.statuses):
-                    table.add_row(*status_cells(entry, st))
+                for entry, st, tps in zip(
+                    self.entries, self.statuses, self.timings
+                ):
+                    table.add_row(*status_cells(entry, st, tps))
                 if self.session in sessions:
                     table.move_cursor(row=sessions.index(self.session))
             self.query_one("#resources", Static).update(
@@ -882,6 +931,9 @@ def build_app(pending, principal=None):
             )
             self.query_one("#b_forget", Button).disabled = not arretee
             self.query_one("#b_clean", Button).disabled = not arretee
+            self.query_one("#elapsed", Static).update(
+                Text(duration_line(self.selected_timing()))
+            )
             if entry is None:
                 sortie.update(t("No migration in the dashboard."))
                 invite.update("")

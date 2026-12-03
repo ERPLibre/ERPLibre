@@ -19,7 +19,8 @@ reste lisible dans la session.
 Suivre : l'état du lot vit dans `private/migration/batch.json` du checkout
 principal, une entrée par session ; `status` combine l'état de la session,
 l'invite en attente (auto_ask) et l'étape lue dans la progression du
-checkout de la migration. Les fichiers propres à une session (drapeau
+checkout de la migration ; `timing` en tire la durée, du départ de la
+session à la mort de son panneau. Les fichiers propres à une session (drapeau
 d'auto-réponse, invite en attente, journal) sont rangés sous
 `private/migration/batch/`.
 """
@@ -34,6 +35,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import zipfile
 
 sys.path.append(
@@ -757,6 +759,79 @@ def status(entry):
         "prompt": prompt,
         "exit_status": exit_status,
     }
+
+
+def pane_dead_time(session):
+    """L'heure (epoch, int) où le processus de la session s'est terminé,
+    lue dans `#{pane_dead_time}` de tmux ; None quand la session n'existe
+    pas, que son processus tourne encore ou que tmux ne répond pas."""
+    result = tmux_session._tmux(
+        "list-panes",
+        "-s",
+        "-t",
+        tmux_session._session_target(session),
+        "-F",
+        "#{pane_dead_time}",
+    )
+    if result.returncode != 0:
+        return None
+    for ligne in result.stdout.splitlines():
+        if ligne.strip().isdigit() and int(ligne.strip()) > 0:
+            return int(ligne.strip())
+    return None
+
+
+def timing(entry, st, now=None, dead_time=None):
+    """{start, end, seconds, live} de entry, ou None sans heure de départ.
+
+    start : `created` de l'entrée (heure locale, écrite par `new_entry`),
+    en epoch. Tant que la session tourne ou attend une réponse, end vaut
+    now et live True : la durée avance à chaque appel. Une session finie
+    prend l'heure de la mort de son panneau (dead_time, pane_dead_time par
+    défaut), sinon la dernière écriture de son journal ; une session
+    fermée, cette dernière seulement. end None : la fin est inconnue,
+    seconds aussi. seconds n'est jamais négatif. Une reprise inscrit une
+    entrée neuve : la durée est celle de la session en cours, sans le
+    temps des sessions précédentes de la même migration.
+    """
+    try:
+        start = datetime.datetime.fromisoformat(entry["created"]).timestamp()
+    except (KeyError, TypeError, ValueError):
+        return None
+    now = time.time() if now is None else now
+    dead_time = dead_time or pane_dead_time
+    live = st["status"] not in FINISHED
+    end = None
+    if live:
+        end = now
+    else:
+        if st["status"] != STATUS_GONE:
+            end = dead_time(entry["session"])
+        if end is None:
+            with contextlib.suppress(OSError, TypeError):
+                end = os.path.getmtime(entry.get("log"))
+    return {
+        "start": start,
+        "end": end,
+        "seconds": None if end is None else max(0, int(end - start)),
+        "live": live,
+    }
+
+
+def human_duration(seconds):
+    """Une durée lisible : « 45 s », « 12 min 05 s », « 1 h 23 min » ;
+    "" quand seconds vaut None. Au-delà d'une heure, les secondes
+    tombent ; les heures ne se convertissent pas en jours."""
+    if seconds is None:
+        return ""
+    seconds = max(0, int(seconds))
+    heures, reste = divmod(seconds, 3600)
+    minutes, secondes = divmod(reste, 60)
+    if heures:
+        return f"{heures} h {minutes:02d} min"
+    if minutes:
+        return f"{minutes} min {secondes:02d} s"
+    return f"{secondes} s"
 
 
 # --- Sous-commande « run », exécutée dans la session ------------------------

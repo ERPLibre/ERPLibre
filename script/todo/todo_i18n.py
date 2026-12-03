@@ -30327,6 +30327,14 @@ TRANSLATIONS = {
         "fr": "Identifiants externes de modèles sans code retirés :",
         "en": "External ids of models without code dropped:",
     },
+    "Duration": {
+        "fr": "Durée",
+        "en": "Duration",
+    },
+    "Elapsed": {
+        "fr": "Écoulé",
+        "en": "Elapsed",
+    },
     "Refresh the files": {
         "fr": "Rafraîchir les fichiers",
         "en": "Refresh the files",
