@@ -40,6 +40,12 @@ class TestTheRepair(unittest.TestCase):
         ), mock.patch.object(
             report, "read_palette", return_value=palette
         ), mock.patch.object(
+            report, "uses_alpha_classes", return_value=False
+        ), mock.patch.object(
+            report, "read_user_values", return_value={}
+        ), mock.patch.object(
+            report, "theme_pending", return_value=False
+        ), mock.patch.object(
             report, "apply_theme", return_value=rendu
         ) as apply_theme:
             code = repair.repair("src", "db", apply=apply)
@@ -87,7 +93,7 @@ class TestTheRepair(unittest.TestCase):
         # bundle, fait répondre 500 à toutes les pages en 17+.
         script = report.THEME_SCRIPT
         self.assertIn("_get_related_bundle(", script)
-        self.assertIn("r.path != url_custom or r.bundle != attendu", script)
+        self.assertIn("r.path == url_custom and r.bundle == attendu", script)
         self.assertLess(
             script.index("perimees.unlink()"),
             script.index("Assets.make_scss_customization("),

@@ -89,6 +89,54 @@ UPDATE ir_sequence s
  WHERE s.id = cible.id
 """
 
+# Odoo 14 charge chaque copie de fichier faite par l'éditeur (palette,
+# réglages du thème, SCSS ou JS personnalisé) par une vue
+# `web_editor.scss_*` ou `web_editor.js_*`, qui remplace dans le bundle
+# l'URL d'origine par celle de la copie. La 15 charge ses copies par des
+# règles ir.asset et supprime ces vues sans en créer : la pièce jointe
+# reste, plus rien ne la charge, et le site perd ses couleurs, son en-tête
+# et son JS. La table ir_asset n'existe pas encore sur ce schéma 14 :
+# chaque copie chargée est déposée dans un paramètre, que
+# theme_palette_repair.py convertit en règle « replace » une fois la base
+# en 15. Une vue inactive ne chargeait rien en 14 et n'est pas reprise.
+VIEW_ASSETS_KEY = "erplibre.migration.view_assets"
+VUES_COPIES_SQL = """
+SELECT arch_db, website_id
+  FROM ir_ui_view
+ WHERE active
+   AND key ~ '^web_editor[.](scss|js)_'
+   AND arch_db LIKE '%.custom.%'
+ ORDER BY id
+"""
+
+
+def copies_des_vues(lignes):
+    """[{"path", "target", "website_id"}] des vues de copie de la 14.
+
+    <lignes> : (arch, website_id) de chaque vue. La cible est l'URL que
+    l'xpath cherche (`@href` d'un lien SCSS, `@src` d'un script), la copie
+    celle que l'attribut écrit ; une vue sans l'une des deux est ignorée.
+    """
+    import re
+
+    copies = []
+    for arch, website_id in lignes:
+        cible = re.search(r"""@(?:href|src)=['"]([^'"]+)['"]""", arch or "")
+        copie = re.search(
+            r"""<attribute name=['"](?:href|src)['"]>\s*([^<\s]+)\s*<""",
+            arch or "",
+        )
+        if cible and copie and ".custom." in copie.group(1):
+            copies.append(
+                {
+                    "path": copie.group(1),
+                    "target": cible.group(1),
+                    "website_id": website_id or False,
+                }
+            )
+    return copies
+
+
 print("Running a script in the Odoo shell!")
 
 i = 0
@@ -115,6 +163,26 @@ if env.cr.fetchone()[0]:
     env.cr.execute(SQL_SEQUENCES_TYPES)
     print(f"   operation type sequences realigned: {env.cr.rowcount}")
     i += 1
+
+env.cr.execute("SELECT to_regclass('ir_asset')")
+if not env.cr.fetchone()[0]:
+    import json
+
+    env.cr.execute(VUES_COPIES_SQL)
+    copies = copies_des_vues(env.cr.fetchall())
+    if copies:
+        print(f"{i}. Keep the editor file copies loaded by 14 views")
+        env.cr.execute(
+            "INSERT INTO ir_config_parameter"
+            " (key, value, create_date, write_date)"
+            " VALUES (%s, %s, now() at time zone 'UTC',"
+            " now() at time zone 'UTC')"
+            " ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
+            (VIEW_ASSETS_KEY, json.dumps(copies)),
+        )
+        for copie in copies:
+            print(f"   {copie['target']} -> {copie['path']}")
+        i += 1
 
 env.cr.commit()
 
