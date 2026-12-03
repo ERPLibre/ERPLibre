@@ -577,6 +577,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `process_backup_file` requires its paths and word, writes no output when the target file is not UTF-8, and names the output when it cannot write it. `compare_database_application` refuses a `--compare_key` missing from a CSV header, `get_repo_from_module` requires `--module`, and `list_remote.py` runs as Python when launched directly
 - The SMS demonstration finds its agent and its local server by a fingerprint in their PID file, the process number and its start time: a number reused by another program is no longer taken for them, nor sent SIGTERM with its whole process group. Stopping sends SIGTERM, then SIGKILL to what remains; a process that survives, or belongs to another account, keeps its PID file, and the local reset stops instead of dropping the database of a server still running
 - `repo_pull` stops its `repo sync` or `poetry install` on Ctrl+C instead of leaving it running, and on timeout sends SIGTERM before SIGKILL, so git can remove its `index.lock`. The database cleanup and the smoke test of a migrated database stop their Odoo server's whole process group, with no risk of signalling a process number already reused
+- Eight TODO labels shown in English whatever the chosen language now have their translation, among them Proxmox, instance state and modem labels; a test requires one for every literal `t()` call under `script/`
 
 ## Removed
 
@@ -586,6 +587,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `script/fork_github_repo/`, a copy of an external fork tool whose only caller was the fork script removed with `source_repo_addons.csv`; **TODO › Execute › Git repository › Fork a repository for an organisation** forks through the API with `requests` instead. The ERPLibre venv no longer installs what nothing imports any more: `agithub` and `giturlparse` (also out of the Docker list), `python-magic`, `unidecode`, `wheel`, and `openupgradelib` and `odoo-module-migrator`, which the Odoo venvs and the migrator's own venv provide. `isort` stays: `make format` and the healthcheck run it on Odoo modules
 - `script/test/run_parallel_test.py`, replaced by `run_odoo_scenarios.sh`, and `aioshutil` from the `.venv.erplibre` requirements; the Odoo 12 to 15 lock files keep it until they are regenerated
 - The unfinished `add_line` of the XML to code_writer converter, which nothing called
+- `aioshutil` from the Odoo 12 to 15 requirements, pyproject files and Poetry locks: only the replaced `run_parallel_test.py` used it
 
 ## Security
 

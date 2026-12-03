@@ -25,17 +25,6 @@ docs = ["Sphinx (>=1.0)", "sphinx-rtd-theme"]
 test = ["pytest", "pytest-xdist", "typing-extensions"]
 
 [[package]]
-name = "aioshutil"
-version = "1.1"
-description = "Asynchronous shutil module."
-optional = false
-python-versions = ">=3.7"
-files = [
-    {file = "aioshutil-1.1-py3-none-any.whl", hash = "sha256:4c17e1da55cf928b4a85bd6ff5e4f1560cf21db7a16b5da5844f8f3edf3e2895"},
-    {file = "aioshutil-1.1.tar.gz", hash = "sha256:d2e8d6baddab13137410b27ce24f39ce9889684cb47503d5af182ea8d038b0f1"},
-]
-
-[[package]]
 name = "alabaster"
 version = "0.7.13"
 description = "A configurable sidebar-enabled Sphinx theme"
@@ -6321,4 +6310,4 @@ files = [
 [metadata]
 lock-version = "2.0"
 python-versions = ">=3.7.16,<3.8"
-content-hash = "613109621116f43cb3ba07b9f444693ff8c29acc5acaba8d5fce5b1bbd88c835"
+content-hash = "1f0891f21113d53786210788317fa2cbc0b76b104ad566f31347677bf9f64d3a"

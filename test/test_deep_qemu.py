@@ -28,15 +28,16 @@ import deep_qemu  # noqa: E402
 
 
 class TestLireCeQueVirshEcrit(unittest.TestCase):
-    """Des sorties RÉELLES, prises sur la machine, pas inventées."""
+    """La forme exacte de ce que virsh écrit — en-tête, colonnes, masque ;
+    l'adresse et la MAC sont inventées."""
 
     def test_the_address_table_has_a_header_and_a_mask(self):
         vrai = (
             " Name       MAC address          Protocol     Address\n"
             "----------------------------------------------------------\n"
-            " vnet3      52:54:00:79:78:a4    ipv4         192.168.123.118/24\n"
+            " vnet3      52:54:00:00:00:01    ipv4         192.0.2.118/24\n"
         )
-        self.assertEqual(deep_qemu.parse_domifaddr(vrai), "192.168.123.118")
+        self.assertEqual(deep_qemu.parse_domifaddr(vrai), "192.0.2.118")
 
     def test_a_domain_without_a_lease_yet_gives_nothing(self):
         vide = (
@@ -111,10 +112,10 @@ class TestUnEtageQuiNeSaitPasHeberger(unittest.TestCase):
 
 
 class TestLesListesAptAvantToute(unittest.TestCase):
-    """Constaté au premier lancement réel : « --setup-host » a échoué en ZÉRO
-    seconde sur « Unable to locate package qemu-system-x86 », alors que le
-    paquet existe. La VM venait de démarrer, ses listes ne portaient que
-    « bookworm-security », et un apt-get update les a complétées d'un coup.
+    """Sur une VM qui vient de démarrer, les listes apt peuvent ne porter que
+    « bookworm-security » : « --setup-host » échouerait alors en ZÉRO seconde
+    sur « Unable to locate package qemu-system-x86 », alors que le paquet
+    existe, et qu'un apt-get update complète les listes d'un coup.
 
     Le message parlait de paquets introuvables, pas de listes vides : c'est
     exactement le genre de diagnostic qui envoie chercher au mauvais endroit.
@@ -172,9 +173,8 @@ class TestLesListesAptAvantToute(unittest.TestCase):
 class TestChaqueEtageSonSousReseau(unittest.TestCase):
     """Le « default » de libvirt sert 192.168.122.0/24 à TOUS les étages.
 
-    Constaté au premier essai réel : l'étage 2, dont l'adresse était
-    192.168.122.45 — servie par le « default » de son parent — a vu son propre
-    « net-start default » refusé net :
+    Un étage dont l'adresse, en 192.168.122.x, est servie par le « default »
+    de son parent voit son propre « net-start default » refusé net :
 
         error: internal error: Network is already in use by interface enp1s0
 
@@ -380,10 +380,10 @@ class TestUneVmEmuleeNestPasUneMesure(unittest.TestCase):
 
 
 class TestLeBailSeFaitAttendre(unittest.TestCase):
-    """Constaté au troisième étage : le domaine était créé, en type='kvm', et
-    « domifaddr » ne rendait rien — l'invité n'avait pas encore demandé son
-    bail. Plus l'étage est profond, plus il démarre lentement, et c'est
-    justement ce qu'on mesure.
+    """Un domaine créé, en type='kvm', peut n'avoir encore aucune adresse :
+    « domifaddr » ne rend rien tant que l'invité n'a pas demandé son bail.
+    Plus l'étage est profond, plus il démarre lentement, et c'est justement
+    ce qu'on mesure.
 
     `deploy_qemu` attend lui-même l'adresse puis rend 0 quand il ne l'a pas
     trouvée : son code de sortie ne prouve rien ici non plus."""

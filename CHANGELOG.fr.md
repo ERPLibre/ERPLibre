@@ -583,6 +583,7 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `process_backup_file` exige ses chemins et son mot, n'écrit aucune sortie quand le fichier visé n'est pas en UTF-8, et nomme la sortie quand il ne peut l'écrire. `compare_database_application` refuse un `--compare_key` absent d'un en-tête CSV, `get_repo_from_module` exige `--module`, et `list_remote.py` tourne en Python lancé directement
 - La démonstration SMS retrouve son agent et son serveur local par une empreinte dans leur fichier PID, le numéro du processus et son instant de démarrage : un numéro réattribué à un autre programme n'est plus pris pour eux, ni ne reçoit SIGTERM avec tout son groupe de processus. L'arrêt envoie SIGTERM, puis SIGKILL à ce qui reste ; un processus qui survit, ou d'un autre compte, garde son fichier PID, et la remise à zéro locale s'arrête au lieu de supprimer la base d'un serveur encore en marche
 - `repo_pull` arrête son `repo sync` ou son `poetry install` sur Ctrl+C au lieu de le laisser tourner, et au délai envoie SIGTERM avant SIGKILL, ce qui laisse à git le temps de retirer son `index.lock`. Le nettoyage de base et le test smoke d'une base migrée arrêtent tout le groupe de processus de leur serveur Odoo, sans risque de signaler un numéro de processus déjà réattribué
+- Huit libellés de TODO affichés en anglais quelle que soit la langue choisie ont maintenant leur traduction, dont des libellés Proxmox, d'état d'instance et du modem ; un test en exige une pour chaque appel littéral de `t()` sous `script/`
 
 ## Retiré
 
@@ -592,6 +593,7 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `script/fork_github_repo/`, copie d'un outil de fork externe dont le seul appelant était le script de fork retiré avec `source_repo_addons.csv` ; **TODO › Exécution › Répertoire git › Forker un dépôt pour une organisation** forke désormais par l'API avec `requests`. Le venv d'ERPLibre n'installe plus ce que plus rien n'importe : `agithub` et `giturlparse` (aussi retirés de la liste Docker), `python-magic`, `unidecode`, `wheel`, ainsi qu'`openupgradelib` et `odoo-module-migrator`, que fournissent les venvs d'Odoo et le venv propre au migrateur. `isort` reste : `make format` et le healthcheck le lancent sur les modules Odoo
 - `script/test/run_parallel_test.py`, remplacé par `run_odoo_scenarios.sh`, et `aioshutil` des requis de `.venv.erplibre` ; les verrous d'Odoo 12 à 15 le gardent jusqu'à leur régénération
 - La fonction `add_line` inachevée du convertisseur XML vers code_writer, que rien n'appelait
+- `aioshutil` des requirements, fichiers pyproject et verrous Poetry d'Odoo 12 à 15 : seul `run_parallel_test.py`, remplacé, l'utilisait
 
 ## Sécurité
 

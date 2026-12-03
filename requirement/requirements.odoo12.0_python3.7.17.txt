@@ -90,7 +90,6 @@ geojson<3.0.0
 olefile==0.47
 
 # asyncio
-aioshutil<1.2
 tqdm
 uvloop
 

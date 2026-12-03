@@ -114,7 +114,6 @@ jira==3.8.0
 paramiko==3.5.1
 
 # asyncio
-aioshutil<1.2
 tqdm
 uvloop
 

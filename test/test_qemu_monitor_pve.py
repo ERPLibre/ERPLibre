@@ -42,11 +42,10 @@ class TestLaLecture(unittest.TestCase):
 
         « /cluster/resources » est bâti par pvestatd ; celui-ci arrêté, l'hôte
         rend une entrée SQUELETTIQUE — ni nom, ni mémoire, ni disque, et
-        « status: unknown ». Indexée par nom, elle disparaissait : la VM
-        passait pour absente du relevé alors que l'hôte venait de la nommer.
-        Trois tours plus tard, 🗑 — état TERMINAL — et le suivi annonçait
-        « 1/1 terminées » au bout de neuf secondes. Vécu sur une VM Arch dans
-        un Proxmox imbriqué."""
+        « status: unknown ». Indexée par nom, elle disparaîtrait : la VM
+        passerait pour absente du relevé alors que l'hôte vient de la nommer,
+        et trois tours plus tard le suivi la marquerait 🗑 — état TERMINAL —
+        et « 1/1 terminées », l'installation à peine commencée."""
         self.assertEqual(list(self.releves), [100])
         self.assertEqual(self.releves[100]["name"], "pve-suivi")
 
@@ -143,10 +142,9 @@ class TestLAppel(unittest.TestCase):
 class TestPasDePoubelleTropTot(unittest.TestCase):
     """« Effacée » est un état TERMINAL : la ligne gèle sur 🗑 pour de bon.
 
-    Rapporté sur une VM Arch déployée sur Proxmox : poubelle dès le premier
-    tour, alors que la VM venait de naître. Un relevé manquant ne prouve
-    rien — l'hôte peut être occupé, la VM en train de démarrer, le relevé en
-    cache d'avant sa création.
+    Une VM qui vient de naître ne doit pas y passer dès le premier tour. Un
+    relevé manquant ne prouve rien — l'hôte peut être occupé, la VM en train
+    de démarrer, le relevé en cache d'avant sa création.
     """
 
     def setUp(self):
@@ -348,15 +346,14 @@ class TestLeRedemarrageQuiFaitPartieDeLInstallation(unittest.TestCase):
 class TestUnHoteQuiNeNommePasSesVm(unittest.TestCase):
     """pvestatd arrêté, l'hôte rend une entrée SQUELETTIQUE par VM.
 
-    Vécu sur une VM Arch dans un Proxmox imbriqué :
+    Elle a cette forme :
 
         {"id":"qemu/100","node":"…","status":"unknown","type":"qemu",
          "vmid":100}
 
-    Le nom manque, donc la VM passait pour absente du relevé — alors que
-    l'hôte venait de la nommer. Trois tours plus tard : 🗑, état TERMINAL, et
-    le suivi annonçait « 1/1 terminées » au bout de neuf secondes sur une
-    installation qui tournait. Une cause, deux symptômes."""
+    Le nom manque : lue par nom, la VM passerait pour absente du relevé
+    alors que l'hôte vient de la nommer, et trois tours plus tard le suivi la
+    marquerait 🗑, état TERMINAL, sur une installation qui tourne."""
 
     SQUELETTE = (
         '[{"id":"qemu/100","node":"n","status":"unknown","type":"qemu",'
@@ -427,11 +424,9 @@ class TestUnHoteQuiNeNommePasSesVm(unittest.TestCase):
 
 
 class TestTroisVmSurUnProxmox(unittest.TestCase):
-    """Rapporté à l'usage : sur trois VM d'un même Proxmox, une seule avait
-    ses colonnes vides — et les deux autres montraient les chiffres d'une
-    AUTRE machine.
-
-    Deux fautes, dont une était le miroir d'un correctif précédent."""
+    """Trois VM d'un même Proxmox : chacune garde ses propres colonnes, et
+    aucune n'affiche les chiffres d'une AUTRE machine, même pendant
+    l'installation, quand Odoo n'écoute pas encore."""
 
     def test_a_reading_stands_even_when_odoo_is_not_up_yet(self):
         # Le code de sortie de la suite distante est celui de son DERNIER
@@ -516,10 +511,9 @@ class TestTroisVmSurUnProxmox(unittest.TestCase):
         self.assertFalse(ok)
 
     def test_a_remote_vm_never_borrows_a_local_namesake(self):
-        # « virsh domstats » indexe par NOM, et un nom se partage. Mesuré :
-        # « erplibre-ubuntu-2604 » sur Proxmox affichait 1,5 Gio sur 12 et
-        # 58 Gio de disque — ceux de la machine locale du même nom — quand la
-        # vraie tournait avec 3 Gio et 25.
+        # « virsh domstats » indexe par NOM, et un nom se partage : une VM
+        # distante qui porte le nom d'un domaine local afficherait la mémoire
+        # et le disque de ce domaine local au lieu des siens.
         locaux = {
             "erplibre-ubuntu-2604": {
                 "ram_used": 1 << 30,
@@ -724,14 +718,12 @@ class TestQuandLeVertRedescend(unittest.TestCase):
 
 
 class TestLaBonneMachine(unittest.TestCase):
-    """Le pire défaut de la série : l'installation partie AILLEURS.
+    """L'installation ne doit jamais partir sur une AUTRE machine.
 
-    Vécu le 24 août 2026. Une VM déployée sur Proxmox sous le nom
-    « erplibre-ubuntu-2604 » — nom déjà porté par un domaine LOCAL. Le
-    lanceur détaché ré-résout l'adresse de la VM à chaque tour par virsh, qui
-    a répondu avec le domaine local : ERPLibre + Odoo se sont installés sur la
-    MAUVAISE machine, et le journal l'affichait sans que rien n'alerte
-    (« → 192.168.123.118 »).
+    Une VM déployée sur Proxmox peut porter le nom d'un domaine LOCAL. Si le
+    lanceur détaché ré-résolvait son adresse par virsh à chaque tour, virsh
+    répondrait avec le domaine local, et ERPLibre + Odoo s'installeraient sur
+    la mauvaise machine, sans que le journal, qui affiche l'adresse, n'alerte.
 
     Pour une VM distante, l'alias ~/.ssh/config est la seule vérité : il
     porte le rebond par l'hôte Proxmox.
@@ -773,10 +765,10 @@ class TestLaBonneMachine(unittest.TestCase):
 class TestLeDisque(unittest.TestCase):
     """La colonne Disque annonçait un disque PLEIN qui ne l'était pas.
 
-    Rapporté : « 6.0G/6.0G » sur une VM dont l'invité disait « 845M utilisés
-    sur 5.8G ». La mesure venait de « du -sb », qui rend la taille APPARENTE :
-    un disque raw creux la donne entière. « du -sB1 » compte les blocs
-    réellement occupés — 1,2 Go, ce qui correspond.
+    « du -sb » rend la taille APPARENTE : un disque raw creux la donne
+    entière, et la colonne afficherait plein un disque dont l'invité n'occupe
+    qu'une petite part. « du -sB1 » compte les blocs réellement occupés, ce
+    qui correspond à ce que l'invité voit.
     """
 
     def test_the_command_counts_real_blocks(self):
@@ -808,7 +800,7 @@ class TestOuVaLaCommande(unittest.TestCase):
     qui ne trompent pas.
     """
 
-    LOCALE = {"name": "vm-a", "ip": "192.168.123.118"}
+    LOCALE = {"name": "vm-a", "ip": "192.0.2.118"}
     DISTANTE = {
         "name": "vm-a",
         "ip": "pve1+vm-a",
@@ -822,9 +814,7 @@ class TestOuVaLaCommande(unittest.TestCase):
     }
 
     def test_ssh_to_a_local_vm_uses_its_address(self):
-        self.assertIn(
-            "erplibre@192.168.123.118", mon.vm_ssh_prefix(self.LOCALE)
-        )
+        self.assertIn("erplibre@192.0.2.118", mon.vm_ssh_prefix(self.LOCALE))
         self.assertNotIn("-J", mon.vm_ssh_prefix(self.LOCALE))
 
     def test_ssh_to_a_remote_vm_goes_through_the_jump(self):

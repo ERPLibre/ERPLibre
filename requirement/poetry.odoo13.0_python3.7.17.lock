@@ -135,17 +135,6 @@ yarl = ">=1.0,<2.0"
 speedups = ["Brotli", "aiodns", "cchardet"]
 
 [[package]]
-name = "aioshutil"
-version = "1.1"
-description = "Asynchronous shutil module."
-optional = false
-python-versions = ">=3.7"
-files = [
-    {file = "aioshutil-1.1-py3-none-any.whl", hash = "sha256:4c17e1da55cf928b4a85bd6ff5e4f1560cf21db7a16b5da5844f8f3edf3e2895"},
-    {file = "aioshutil-1.1.tar.gz", hash = "sha256:d2e8d6baddab13137410b27ce24f39ce9889684cb47503d5af182ea8d038b0f1"},
-]
-
-[[package]]
 name = "aiosignal"
 version = "1.3.1"
 description = "aiosignal: a list of registered asynchronous callbacks"
@@ -6114,4 +6103,4 @@ files = [
 [metadata]
 lock-version = "2.0"
 python-versions = ">=3.7.16,<3.8"
-content-hash = "d21b8cf17b86cd565d1dd635284a6b0da6d0b2f0290e273f12e8e87ec41c5340"
+content-hash = "6db03f82f1600ff072c1b718cc9ea65257fa120d58dd6bf58a6f2157d6711e4b"
