@@ -179,9 +179,7 @@ class TestVirtViewer(_MenuCase):
         self._play_kind5(
             env={"DISPLAY": "", "WAYLAND_DISPLAY": "wayland-0"},
             which=lambda c: "/usr/bin/virt-viewer",
-            popen=lambda cmd, **kw: (
-                spawned.setdefault("cmd", cmd) and mock.Mock()
-            ),
+            popen=lambda cmd, **kw: spawned.setdefault("cmd", cmd) and mock.Mock(),
         )
         self.assertIn("virt-viewer", spawned.get("cmd", []))
 
@@ -210,9 +208,7 @@ class TestEnsureVirtViewer(unittest.TestCase):
         self.todo = TODO.__new__(TODO)
         self.ran = []
         self.todo.execute = mock.Mock()
-        self.todo.execute.exec_command_live = lambda cmd, **kw: (
-            self.ran.append(cmd)
-        )
+        self.todo.execute.exec_command_live = lambda cmd, **kw: self.ran.append(cmd)
 
     def test_present_means_nothing_to_do(self):
         with mock.patch("shutil.which", lambda c: "/usr/bin/virt-viewer"):

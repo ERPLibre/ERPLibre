@@ -60,9 +60,7 @@ class LOption(unittest.TestCase):
             with self.subTest(distro=distro):
                 self.assertEqual(
                     ["nixanywhere"],
-                    TODO._qemu_tools_for(
-                        ("nixanywhere",), "amd64", "", distro
-                    ),
+                    TODO._qemu_tools_for(("nixanywhere",), "amd64", "", distro),
                 )
 
     def test_it_is_bounded_to_the_architectures_nix_builds_for(self):
@@ -77,9 +75,7 @@ class LOption(unittest.TestCase):
         kexec : la VM se remplirait pendant l'installation."""
         self.assertEqual(8, SPEC["disk_gb"])
         sans = TODO._qemu_tools_disk_gb((), "amd64", "", "debian")
-        avec = TODO._qemu_tools_disk_gb(
-            ("nixanywhere",), "amd64", "", "debian"
-        )
+        avec = TODO._qemu_tools_disk_gb(("nixanywhere",), "amd64", "", "debian")
         self.assertEqual(sans + 8, avec)
 
 

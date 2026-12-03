@@ -41,9 +41,7 @@ class TestLesOrphelins(unittest.TestCase):
             mr, "depots_de_tous_les_manifestes", return_value={"org/web"}
         ):
             orphelins, archives = mr.forks_orphelins(client, "Org")
-        self.assertEqual(
-            [d["full_name"] for d in orphelins], ["Org/ancien", "Org/zzz"]
-        )
+        self.assertEqual([d["full_name"] for d in orphelins], ["Org/ancien", "Org/zzz"])
         self.assertEqual(archives, 1)
         client.depots_du_compte.return_value = None
         self.assertIsNone(mr.forks_orphelins(client, "Absent"))

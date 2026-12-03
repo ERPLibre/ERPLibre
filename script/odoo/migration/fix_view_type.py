@@ -235,9 +235,7 @@ def repair_tree_sql(vues, jsonb):
             " FROM jsonb_each_text(arch_db) AS paires(cle, valeur))"
         )
     else:
-        remplace = (
-            "replace(replace(arch_db, '<tree', '<list'), '</tree>', '</list>')"
-        )
+        remplace = "replace(replace(arch_db, '<tree', '<list'), '</tree>', '</list>')"
     return f"UPDATE ir_ui_view SET arch_db = {remplace} WHERE id IN ({liste})"
 
 
@@ -250,13 +248,9 @@ def repair_sql(vues):
     """
     if not vues:
         return ""
-    cas = " ".join(
-        f"WHEN {vue['id']} THEN '{vue['expected']}'" for vue in vues
-    )
+    cas = " ".join(f"WHEN {vue['id']} THEN '{vue['expected']}'" for vue in vues)
     liste = ", ".join(str(vue["id"]) for vue in vues)
-    return (
-        f"UPDATE ir_ui_view SET type = CASE id {cas} END WHERE id IN ({liste})"
-    )
+    return f"UPDATE ir_ui_view SET type = CASE id {cas} END WHERE id IN ({liste})"
 
 
 def render(vues, applique=False):
@@ -350,11 +344,7 @@ def main(argv=None):
     if find(config.database) or (arbres and find_tree(config.database, jsonb)):
         print(f"❌ {t('The correction failed.')}")
         return 2
-    print(
-        "\n".join(
-            render(vues, applique=True) + render_tree(arbres, applique=True)
-        )
-    )
+    print("\n".join(render(vues, applique=True) + render_tree(arbres, applique=True)))
     return 0
 
 

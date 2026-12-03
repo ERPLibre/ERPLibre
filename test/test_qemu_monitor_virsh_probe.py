@@ -83,9 +83,7 @@ class TestRelectureDAdresse(unittest.TestCase):
             (self.bin / nom).write_text(texte)
             (self.bin / nom).chmod(0o755)
 
-    def lance(
-        self, mode, sg_ok=False, bail="10.0.0.5", agent="", newgrp_ok=False
-    ):
+    def lance(self, mode, sg_ok=False, bail="10.0.0.5", agent="", newgrp_ok=False):
         # Le faux sudo REFUSE, comme « sudo -n » sans tty : le PATH ci-dessous
         # perd la doublure du lanceur, la fonction pose la sienne.
         (self.bin / "sudo").write_text("#!/bin/sh\nexit 1\n")
@@ -95,9 +93,7 @@ class TestRelectureDAdresse(unittest.TestCase):
         journal = self.base / "appels"
         journal.write_text("")
         with mock.patch.object(mon.subprocess, "Popen") as popen:
-            mon._launch_one(
-                "10.0.0.5", "true", str(log), name="vm-a", emulated=False
-            )
+            mon._launch_one("10.0.0.5", "true", str(log), name="vm-a", emulated=False)
         commande = popen.call_args[0][0][4]
         env = dict(
             os.environ,
@@ -109,9 +105,7 @@ class TestRelectureDAdresse(unittest.TestCase):
             AGENT=agent,
             JOURNAL=str(journal),
         )
-        subprocess.run(
-            ["bash", "-c", commande], env=env, timeout=60, check=False
-        )
+        subprocess.run(["bash", "-c", commande], env=env, timeout=60, check=False)
         return log.read_text(), journal.read_text()
 
     def avertit(self, texte):

@@ -39,9 +39,7 @@ from __future__ import annotations
 import os
 import sys
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..")))
 
 try:
     from script.todo.todo_i18n import t
@@ -112,8 +110,7 @@ TABLES = (
         "key": "journal",
         "table": "account_journal",
         "title": "Journals",
-        "why": "A journal added by a template reload competes with the"
-        " customer's own.",
+        "why": "A journal added by a template reload competes with the customer's own.",
         "gravity": "watch",
     },
 )
@@ -229,9 +226,7 @@ def inspect(after, before, **kwargs):
                 "table": entree["table"],
                 "before": avant,
                 "after": apres,
-                "delta": (
-                    None if avant is None or apres is None else apres - avant
-                ),
+                "delta": (None if avant is None or apres is None else apres - avant),
             }
         )
 

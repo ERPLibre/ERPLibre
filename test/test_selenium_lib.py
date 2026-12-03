@@ -27,9 +27,7 @@ import types
 import unittest
 from unittest import mock
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..")))
 
 from selenium.common.exceptions import (  # noqa: E402
     ElementClickInterceptedException,
@@ -95,9 +93,7 @@ class BaseOutil(unittest.TestCase):
                 lambda *a, **k: AttenteImmediate(self.delais, *a, **k),
             )
         )
-        self.actions = self.patch(
-            mock.patch.object(selenium_lib, "ActionChains")
-        )
+        self.actions = self.patch(mock.patch.object(selenium_lib, "ActionChains"))
 
     def patch(self, patcheur):
         objet = patcheur.start()
@@ -222,9 +218,7 @@ class TestConfigure(BaseOutil):
         self.firefox = self.patch(mock.patch.object(webdriver, "Firefox"))
         self.remote = self.patch(mock.patch.object(webdriver, "Remote"))
         self.patch(mock.patch.object(webdriver, "FirefoxProfile"))
-        self.subprocess = self.patch(
-            mock.patch.object(selenium_lib, "subprocess")
-        )
+        self.subprocess = self.patch(mock.patch.object(selenium_lib, "subprocess"))
         self.path = self.patch(mock.patch.object(selenium_lib, "Path"))
         self.path.return_value.exists.return_value = True
 
@@ -240,9 +234,7 @@ class TestConfigure(BaseOutil):
         for argument in ("--private", "--width=1280", "--height=720"):
             self.assertIn(argument, options.arguments)
         self.assertIn("--headless", options.arguments)
-        self.assertEqual(
-            options.preferences["browser.download.dir"], self.dossier
-        )
+        self.assertEqual(options.preferences["browser.download.dir"], self.dossier)
         self.assertIs(outil.driver, self.firefox.return_value)
         outil.driver.get.assert_called_once_with(f"{SERVEUR}/web")
         self.remote.assert_not_called()
@@ -336,9 +328,7 @@ class TestConfigure(BaseOutil):
         kwargs = self.remote.call_args.kwargs
         self.assertEqual(kwargs["command_executor"], f"{GRILLE}/wd/hub")
         options = kwargs["options"]
-        self.assertEqual(
-            options.to_capabilities()["se:name"], "ERPLibre selenium"
-        )
+        self.assertEqual(options.to_capabilities()["se:name"], "ERPLibre selenium")
         self.remote.return_value.execute.assert_not_called()
         self.path.assert_not_called()
 
@@ -375,9 +365,7 @@ class TestConfigure(BaseOutil):
         video = types.ModuleType("script.selenium.selenium_video")
         video.VideoRecorder = mock.Mock()
         self.patch(
-            mock.patch.dict(
-                sys.modules, {"script.selenium.selenium_video": video}
-            )
+            mock.patch.dict(sys.modules, {"script.selenium.selenium_video": video})
         )
         outil = self.outil("--record_mode", "--no_dark_mode")
         outil.configure(ignore_open_web=True)
@@ -417,9 +405,7 @@ class TestInstallAddon(BaseOutil):
         self.assertEqual(outil._install_addon(chemin, True), "demo@extension")
         commande, parametres = outil.driver.execute.call_args.args
         self.assertEqual(commande, "INSTALL_ADDON")
-        self.assertEqual(
-            base64.b64decode(parametres["addon"]), b"contenu-demo"
-        )
+        self.assertEqual(base64.b64decode(parametres["addon"]), b"contenu-demo")
         self.assertIs(parametres["allowPrivateBrowsing"], True)
 
     def test_un_geckodriver_qui_refuse_le_champ_installe_sans(self):
@@ -432,24 +418,20 @@ class TestInstallAddon(BaseOutil):
         with self.assertLogs(selenium_lib._logger, "WARNING"):
             resultat = outil._install_addon(chemin, True)
         self.assertEqual(resultat, "demo@extension")
-        outil.driver.install_addon.assert_called_once_with(
-            chemin, temporary=True
-        )
+        outil.driver.install_addon.assert_called_once_with(chemin, temporary=True)
 
 
 class TestCoffreKdbx(BaseOutil):
     def setUp(self):
         super().setUp()
         self.keepass = self.patch(mock.patch.object(selenium_lib, "PyKeePass"))
-        self.getpass = self.patch(
-            mock.patch.object(selenium_lib.getpass, "getpass")
-        )
+        self.getpass = self.patch(mock.patch.object(selenium_lib.getpass, "getpass"))
 
     def outil_avec(self, valeurs):
         outil = self.outil()
         outil.config_file = mock.Mock()
-        outil.config_file.get_config_value.side_effect = lambda cles: (
-            valeurs.get(cles[1])
+        outil.config_file.get_config_value.side_effect = lambda cles: valeurs.get(
+            cles[1]
         )
         return outil
 
@@ -479,9 +461,7 @@ class TestCoffreKdbx(BaseOutil):
         self.getpass.return_value = "demo_saisi"
         outil = self.outil_avec({"path": "/demo/coffre.kdbx"})
         outil.get_kdbx()
-        self.keepass.assert_called_once_with(
-            "/demo/coffre.kdbx", password="demo_saisi"
-        )
+        self.keepass.assert_called_once_with("/demo/coffre.kdbx", password="demo_saisi")
 
     def test_sans_chemin_ni_tkinter_rien_n_est_ouvert(self):
         """Sans chemin et sans tkinter, l'erreur est journalisée."""
@@ -565,18 +545,14 @@ class TestAttentes(BaseOutil):
         outil = self.outil()
         bouton = element()
         outil.driver.find_element.return_value = bouton
-        self.assertIs(
-            outil.get_element(By.NAME, "demo", wait_clickable=True), bouton
-        )
+        self.assertIs(outil.get_element(By.NAME, "demo", wait_clickable=True), bouton)
 
     def test_get_element_present_sans_etre_visible(self):
         """is_visible=False rend l'élément présent, même caché."""
         outil = self.outil()
         cache = element(affiche=False)
         outil.driver.find_element.return_value = cache
-        self.assertIs(
-            outil.get_element(By.NAME, "demo", is_visible=False), cache
-        )
+        self.assertIs(outil.get_element(By.NAME, "demo", is_visible=False), cache)
 
     @unittest.expectedFailure
     def test_attendre_la_disparition_d_un_element(self):
@@ -586,9 +562,7 @@ class TestAttentes(BaseOutil):
         TypeError dès que l'attente réussit."""
         outil = self.outil()
         outil.driver.find_element.side_effect = NoSuchElementException()
-        outil.get_element(
-            By.ID, "demo", is_visible=False, wait_is_invisible=True
-        )
+        outil.get_element(By.ID, "demo", is_visible=False, wait_is_invisible=True)
 
     def test_get_text_from_element(self):
         """Le texte rendu est celui du premier élément visible."""
@@ -650,9 +624,7 @@ class TestAttentes(BaseOutil):
         with mock.patch.object(
             outil, "get_element", side_effect=[TimeoutException(), trouve]
         ):
-            self.assertIs(
-                outil.wait_new_element(By.ID, "x", delay_wait=2), trouve
-            )
+            self.assertIs(outil.wait_new_element(By.ID, "x", delay_wait=2), trouve)
         self.assertEqual(self.sleep.call_args_list, [mock.call(2)] * 2)
 
     def test_wait_add_new_element_attend_un_element_de_plus(self):
@@ -693,9 +665,7 @@ class TestAttentes(BaseOutil):
         nouveau = element()
         with (
             mock.patch.object(outil, "wait_new_element", return_value=nouveau),
-            mock.patch.object(
-                outil, "wait_add_new_element", return_value=nouveau
-            ),
+            mock.patch.object(outil, "wait_add_new_element", return_value=nouveau),
             mock.patch.object(outil, "click_with_mouse_move") as clic,
             mock.patch.object(outil, "inject_cursor") as curseur,
         ):
@@ -784,13 +754,9 @@ class TestClicAvecSouris(BaseOutil):
         outil.driver.find_elements.side_effect = [[bouton], [conteneur]]
         outil.driver.find_element.return_value = bouton
         with mock.patch.object(outil, "scrollto_element") as defile:
-            outil.click_with_mouse_move(
-                By.ID, "demo", viewport_ele_value="conteneur"
-            )
+            outil.click_with_mouse_move(By.ID, "demo", viewport_ele_value="conteneur")
         defile.assert_called_once_with(bouton, viewport_ele=conteneur)
-        self.actions.return_value.move_to_element.assert_called_once_with(
-            bouton
-        )
+        self.actions.return_value.move_to_element.assert_called_once_with(bouton)
         bouton.click.assert_called_once_with()
 
 
@@ -841,9 +807,7 @@ class TestDefilement(BaseOutil):
         """Un conteneur donné sert d'origine au défilement."""
         outil, ele = self.outil_page(0, 800, {"y": 2000, "height": 100})
         conteneur = element()
-        outil.scrollto_element(
-            ele, smooth_scroll=False, viewport_ele=conteneur
-        )
+        outil.scrollto_element(ele, smooth_scroll=False, viewport_ele=conteneur)
         origine = self.actions.return_value.scroll_from_origin.call_args[0][0]
         self.assertIs(origine.origin, conteneur)
 
@@ -882,9 +846,7 @@ class TestActionsDePage(BaseOutil):
         ]
         outil.inject_cursor()
         self.assertEqual(outil.driver.execute_script.call_count, 3)
-        self.assertEqual(
-            self.sleep.call_args_list, [mock.call(1), mock.call(3)]
-        )
+        self.assertEqual(self.sleep.call_args_list, [mock.call(1), mock.call(3)])
 
     def test_saisie_clique_vide_puis_ecrit(self):
         """click_before et clear_before cliquent, vident, recliquent, puis
@@ -927,9 +889,7 @@ class TestActionsDePage(BaseOutil):
         outil.driver.find_elements.return_value = [toile]
         outil.click_canvas_form(By.ID, "toile")
         chaine = self.actions.return_value
-        chaine.move_to_element_with_offset.assert_called_once_with(
-            toile, -50, -50
-        )
+        chaine.move_to_element_with_offset.assert_called_once_with(toile, -50, -50)
         self.assertEqual(
             [c.args for c in chaine.move_by_offset.call_args_list],
             [(50, 0), (0, 50), (-50, 0), (0, -50)],
@@ -1026,9 +986,7 @@ class TestActionsDePage(BaseOutil):
                 "get_french_word_no_space_no_accent",
                 side_effect=["Zzdemo", "Essai", "Zzexemple"],
             ),
-            mock.patch.object(
-                outil, "input_text_with_mouse_move", ordre.saisie
-            ),
+            mock.patch.object(outil, "input_text_with_mouse_move", ordre.saisie),
             mock.patch.object(outil, "click_with_mouse_move", ordre.clic),
             mock.patch.object(outil, "inject_cursor", ordre.curseur),
         ):
@@ -1152,18 +1110,14 @@ class TestSelecteursOdoo(BaseOutil):
             self.clic.assert_called_with(element=lignes[-1])
             self.instance.odoo_web_click_item_list(index=0)
             self.clic.assert_called_with(element=lignes[0])
-        self.assertIn(
-            "@name, 'ref'", lecture.call_args_list[0].kwargs["value"]
-        )
+        self.assertIn("@name, 'ref'", lecture.call_args_list[0].kwargs["value"])
 
     def test_statusbar_retombe_sur_le_texte_exact(self):
         """Si le bouton « contient » échoue, le bouton au texte exact est
         cliqué à sa place."""
         bouton = element()
         self.clic.side_effect = [TimeoutException(), bouton]
-        resultat = self.instance.odoo_web_form_click_statusbar_button_status(
-            "Confirmé"
-        )
+        resultat = self.instance.odoo_web_form_click_statusbar_button_status("Confirmé")
         self.assertIs(resultat, bouton)
         self.assertIn("contains(text(), 'Confirmé')", self.selecteur(0)[1])
         self.assertIn("text()='Confirmé'", self.selecteur(1)[1])
@@ -1171,12 +1125,8 @@ class TestSelecteursOdoo(BaseOutil):
     def test_variantes_de_statusbar(self):
         """La variante flottante vise un span, la variante « plus » le
         texte exact d'un bouton."""
-        self.instance.odoo_web_form_click_statusbar_button_status_floating(
-            "Brouillon"
-        )
-        self.assertIn(
-            "//span[contains(@class, 'o_arrow_button')", self.selecteur()[1]
-        )
+        self.instance.odoo_web_form_click_statusbar_button_status_floating("Brouillon")
+        self.assertIn("//span[contains(@class, 'o_arrow_button')", self.selecteur()[1])
         self.instance.odoo_web_form_click_statusbar_button_status_plus("Fait")
         self.assertIn("text()='Fait'", self.selecteur()[1])
         self.instance.odoo_web_form_click_button_statusbar(
@@ -1199,15 +1149,11 @@ class TestSelecteursOdoo(BaseOutil):
     def test_boutons_par_nom_et_par_classe(self):
         """Les actions de formulaire visent un nom ou une classe."""
         self.instance.odoo_web_form_click_save_action()
-        self.assertEqual(
-            self.selecteur(), (By.CLASS_NAME, "o_form_button_save")
-        )
+        self.assertEqual(self.selecteur(), (By.CLASS_NAME, "o_form_button_save"))
         self.instance.odoo_web_form_click_web_publish_action()
         self.assertEqual(self.selecteur(), (By.NAME, "website_publish_button"))
         self.instance.odoo_web_action_button_new()
-        self.assertEqual(
-            self.selecteur(), (By.CLASS_NAME, "o-kanban-button-new")
-        )
+        self.assertEqual(self.selecteur(), (By.CLASS_NAME, "o-kanban-button-new"))
 
     def test_kanban_onglet_et_recherche(self):
         """Carte kanban, bouton kanban, onglet et recherche visent leur
@@ -1247,9 +1193,7 @@ class TestSelecteursOdoo(BaseOutil):
         self.instance.wait_human_time = True
         liste = element()
         with (
-            mock.patch.object(
-                self.instance, "get_element", return_value=liste
-            ),
+            mock.patch.object(self.instance, "get_element", return_value=liste),
             mock.patch.object(selenium_lib, "Select") as select,
         ):
             self.instance.odoo_web_click_open_search_add_group_custom("demo")
@@ -1286,9 +1230,7 @@ class TestSelecteursOdoo(BaseOutil):
         with mock.patch.object(
             self.instance, "get_element", side_effect=[tour, sombre]
         ):
-            self.instance.odoo_profile_click(
-                enable_dark_mode=True, enable_tour=False
-            )
+            self.instance.odoo_profile_click(enable_dark_mode=True, enable_tour=False)
         valeurs = [self.selecteur(i)[1] for i in range(4)]
         self.assertIn("o_user_menu", valeurs[0])
         self.assertIn("o_user_menu", valeurs[1])
@@ -1340,9 +1282,7 @@ class TestWidgets(BaseOutil):
         outil.odoo_fill_widget_boolean("demo", False)
         case.find_element.assert_called_once_with(By.XPATH, "..")
         case.find_element.return_value.click.assert_called_once_with()
-        outil.driver.find_element.assert_called_with(
-            By.XPATH, "//div[@name='demo']"
-        )
+        outil.driver.find_element.assert_called_with(By.XPATH, "//div[@name='demo']")
 
     def test_many2one_ecrit_puis_valide(self):
         """Un many2one reçoit le texte puis Entrée ; la sélection passe
@@ -1454,9 +1394,7 @@ class TestSelecteurDeDate(BaseOutil):
     def test_en_tete_qui_ne_change_pas_expire(self):
         """Un clic qui ne change pas l'en-tête fait expirer l'attente."""
         with self.assertRaises(TimeoutException):
-            self.choisir(
-                Calendrier(1, 2030, bloque=True), datetime.date(2030, 5, 1)
-            )
+            self.choisir(Calendrier(1, 2030, bloque=True), datetime.date(2030, 5, 1))
 
     def test_lecture_de_l_en_tete_francais(self):
         """L'en-tête est lu sans égard à la casse, accents compris."""
@@ -1539,20 +1477,12 @@ class TestSvg(BaseOutil):
         cible = element()
         chemin = os.path.join(self.dossier, "demo.png")
         with mock.patch.object(outil, "get_element", return_value=cible):
-            self.assertTrue(
-                outil.convertir_svg_en_png_via_selenium("c", chemin)
-            )
+            self.assertTrue(outil.convertir_svg_en_png_via_selenium("c", chemin))
         cible.screenshot.assert_called_once_with(chemin)
-        with mock.patch.object(
-            outil, "get_element", side_effect=TimeoutException()
-        ):
-            self.assertFalse(
-                outil.convertir_svg_en_png_via_selenium("c", chemin)
-            )
+        with mock.patch.object(outil, "get_element", side_effect=TimeoutException()):
+            self.assertFalse(outil.convertir_svg_en_png_via_selenium("c", chemin))
         with mock.patch.object(outil, "get_element", return_value=None):
-            self.assertFalse(
-                outil.convertir_svg_en_png_via_selenium("c", chemin)
-            )
+            self.assertFalse(outil.convertir_svg_en_png_via_selenium("c", chemin))
 
 
 class TestTelechargements(BaseOutil):
@@ -1589,9 +1519,7 @@ class TestTelechargements(BaseOutil):
 
         self.sleep.side_effect = fin_du_telechargement
         documents = {}
-        connus = outil.download_file_unique(
-            {"ancien.pdf"}, set(), documents, "demo"
-        )
+        connus = outil.download_file_unique({"ancien.pdf"}, set(), documents, "demo")
         self.assertEqual(connus, {"rapport_demo.pdf"})
         self.assertEqual(
             documents["demo"], os.path.join(self.dossier, "rapport_demo.pdf")
@@ -1608,9 +1536,7 @@ class TestTelechargements(BaseOutil):
 
         self.sleep.side_effect = second_arrive
         documents = {}
-        connus = outil.download_file_unique(
-            set(), {"premier.pdf"}, documents, "deux"
-        )
+        connus = outil.download_file_unique(set(), {"premier.pdf"}, documents, "deux")
         self.assertEqual(connus, {"premier.pdf", "second.pdf"})
         self.assertTrue(documents["deux"].endswith("second.pdf"))
 
@@ -1640,9 +1566,7 @@ class TestTelechargements(BaseOutil):
         """Les documents s'impriment en JSON entre =DATA= et =ENDDATA=."""
         outil = self.outil()
         outil.print_download_file_unique({"demo": "/demo/a.pdf"}, True)
-        lignes = [
-            c.args[0] if c.args else "" for c in self.print.call_args_list
-        ]
+        lignes = [c.args[0] if c.args else "" for c in self.print.call_args_list]
         debut = lignes.index("=DATA=")
         self.assertEqual(lignes[debut + 2], "=ENDDATA=")
         self.assertEqual(
@@ -1700,9 +1624,7 @@ class TestEnregistrement(BaseOutil):
 
         with (
             mock.patch("builtins.open", mock.mock_open()) as ouvre,
-            mock.patch.object(
-                selenium_lib.os.path, "exists", side_effect=existe
-            ),
+            mock.patch.object(selenium_lib.os.path, "exists", side_effect=existe),
         ):
             outil.start_record()
         ouvre.assert_called_once_with("/tmp/erplibre_sync_temp_fileA", "w")
@@ -1721,9 +1643,7 @@ class TestEnregistrement(BaseOutil):
         self.assertIn("video_demo.webm", conversion)
         self.assertTrue(conversion.endswith("video_demo.mp4"))
         self.assertEqual(lecture, "vlc ./screencasts/video_demo.mp4")
-        self.assertEqual(
-            self.sleep.call_args_list, [mock.call(2), mock.call(5)]
-        )
+        self.assertEqual(self.sleep.call_args_list, [mock.call(2), mock.call(5)])
 
     def test_arret_sans_conversion_lit_le_webm(self):
         """Sans conversion, la lecture porte sur le .webm."""
@@ -1746,15 +1666,11 @@ class TestOnboarding(BaseOutil):
         """La coupure vide l'état de tour puis écrit False."""
         outil = self.outil()
         outil.driver.execute_async_script.return_value = {"ok": True}
-        self.assertEqual(
-            outil.odoo_disable_onboarding(), (True, "Onboarding coupé")
-        )
+        self.assertEqual(outil.odoo_disable_onboarding(), (True, "Onboarding coupé"))
         outil.driver.execute_script.assert_called_once_with(
             selenium_lib._JS_TOUR_ETAT_EFFACE
         )
-        self.assertIs(
-            outil.driver.execute_async_script.call_args.args[1], False
-        )
+        self.assertIs(outil.driver.execute_async_script.call_args.args[1], False)
 
     def test_etat_non_vide_n_ecrit_rien(self):
         """Si l'état de tour ne se vide pas, rien n'est écrit en base."""

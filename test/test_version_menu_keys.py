@@ -52,9 +52,7 @@ def cles_lues_par_le_menu():
 class TestClesDuMenuDesVersions(unittest.TestCase):
     def test_le_menu_ne_lit_que_des_cles_qui_existent(self):
         lues = cles_lues_par_le_menu()
-        self.assertTrue(
-            lues, "aucune lecture trouvée : le test ne mesure rien"
-        )
+        self.assertTrue(lues, "aucune lecture trouvée : le test ne mesure rien")
         inconnues = sorted(lues - cles_du_fichier())
         self.assertEqual(
             inconnues,

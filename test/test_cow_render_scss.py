@@ -28,9 +28,7 @@ import types
 import unittest
 from unittest import mock
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..")))
 
 from script.odoo.migration import check_stale_scss as scss  # noqa: E402
 from script.odoo.migration import fix_cow_render as cow  # noqa: E402
@@ -83,9 +81,7 @@ class EnAnglais(unittest.TestCase):
     def setUp(self):
         from script.todo import todo_i18n
 
-        self.addCleanup(
-            setattr, todo_i18n, "_current_lang", todo_i18n._current_lang
-        )
+        self.addCleanup(setattr, todo_i18n, "_current_lang", todo_i18n._current_lang)
         todo_i18n._current_lang = "en"
 
     def patch(self, cible, attribut, **kw):
@@ -150,9 +146,7 @@ class FausseBaseVues:
         if "information_schema.columns" in sql:
             return "jsonb\n" if self.jsonb else "character varying\n"
         if sql.startswith("SELECT key FROM ir_ui_view"):
-            return "".join(
-                f"{v['key']}\n" for v in self.vues.values() if v.get("key")
-            )
+            return "".join(f"{v['key']}\n" for v in self.vues.values() if v.get("key"))
         interne = RE_FETCH.match(sql).group(1)
         return json.dumps(self.lignes(interne))
 
@@ -167,10 +161,7 @@ class FausseBaseVues:
                 and v.get("active", True)
             ]
         if "inherit_id IN (" in sql:
-            parents = {
-                int(i)
-                for i in re.search(r"IN \(([\d,]+)\)", sql)[1].split(",")
-            }
+            parents = {int(i) for i in re.search(r"IN \(([\d,]+)\)", sql)[1].split(",")}
             return [
                 {
                     "id": v["id"],
@@ -186,9 +177,7 @@ class FausseBaseVues:
             return [
                 {"arch": self.arch(v, sql)}
                 for v in vues
-                if v["key"] == cle
-                and not v.get("website_id")
-                and v.get("arch_fs")
+                if v["key"] == cle and not v.get("website_id") and v.get("arch_fs")
             ][:1]
         vue_id = int(re.search(r"WHERE id = (\d+)", sql)[1])
         return [
@@ -294,9 +283,7 @@ class TestCowRunPsql(unittest.TestCase):
         """`read_only=False` n'impose pas la lecture seule à la session."""
         with (
             mock.patch.dict(os.environ),
-            mock.patch.object(
-                cow.subprocess, "run", return_value=termine()
-            ) as run,
+            mock.patch.object(cow.subprocess, "run", return_value=termine()) as run,
         ):
             os.environ.pop("PGOPTIONS", None)
             cow.run_psql("demo_cow", "UPDATE x", read_only=False)
@@ -353,9 +340,7 @@ class TestCowQueries(unittest.TestCase):
         with mock.patch.object(
             cow, "run_psql", return_value=" website.layout \n\ndemo.a\n"
         ):
-            self.assertEqual(
-                {"website.layout", "demo.a"}, cow.known_keys("demo_cow")
-            )
+            self.assertEqual({"website.layout", "demo.a"}, cow.known_keys("demo_cow"))
         with mock.patch.object(cow, "run_psql", return_value=None):
             self.assertIsNone(cow.known_keys("demo_cow"))
 
@@ -380,9 +365,7 @@ class TestCowQueries(unittest.TestCase):
 
     def test_the_module_twin_is_a_file_backed_view_without_website(self):
         """La jumelle est cherchée par clé, sans website_id, avec arch_fs."""
-        with mock.patch.object(
-            cow, "fetch", return_value=[{"arch": "<t/>"}]
-        ) as fetch:
+        with mock.patch.object(cow, "fetch", return_value=[{"arch": "<t/>"}]) as fetch:
             self.assertEqual("<t/>", cow.module_twin("demo_cow", True, "k.v"))
         sql = fetch.call_args.args[1]
         self.assertIn("key = 'k.v'", sql)
@@ -437,9 +420,7 @@ class TestCowAudit(EnAnglais):
         self.base(jsonb=False)
         rapport = cow.audit("demo_cow")
         self.assertFalse(rapport["jsonb"])
-        self.assertEqual(
-            [""], [m["langue"] for m in rapport["views"][0]["anchors"]]
-        )
+        self.assertEqual([""], [m["langue"] for m in rapport["views"][0]["anchors"]])
 
     def test_a_silent_database_gives_no_report(self):
         """Copies ou clés illisibles : audit rend None, pas un rapport vide."""
@@ -471,9 +452,7 @@ class TestCowAudit(EnAnglais):
 
 
 class TestCowPlan(EnAnglais):
-    def plan(
-        self, en=ARCH_COPIE, fr=ARCH_COPIE, jsonb=True, sans_module=False
-    ):
+    def plan(self, en=ARCH_COPIE, fr=ARCH_COPIE, jsonb=True, sans_module=False):
         vues = parc(en, fr, jsonb=jsonb)
         if sans_module:
             vues = [v for v in vues if v["id"] != 10]
@@ -579,9 +558,7 @@ class TestCowRender(EnAnglais):
         ]
         texte = "\n".join(cow.render(rapport, gestes))
         self.assertIn(f"2 {cow.t('repair(s) available with --apply')}", texte)
-        self.assertIn(
-            f"⚠ 1 {cow.t('cannot be repaired automatically')}", texte
-        )
+        self.assertIn(f"⚠ 1 {cow.t('cannot be repaired automatically')}", texte)
         self.assertIn("demo_cow", texte)
 
 
@@ -677,9 +654,7 @@ class TestCowMain(EnAnglais):
         code, texte = self.main("--apply")
         self.assertEqual(1, code)
         self.assertIn(cow.t("Some copies still cannot render."), texte)
-        self.assertNotIn(
-            "demo_gabarit_disparu", base.vues[11]["arch"]["en_US"]
-        )
+        self.assertNotIn("demo_gabarit_disparu", base.vues[11]["arch"]["en_US"])
 
     def test_a_reread_that_fails_exits_2(self):
         """La relecture muette après écriture rend 2, pas une victoire."""
@@ -703,9 +678,7 @@ class TestCowMain(EnAnglais):
 # check_stale_scss
 # ---------------------------------------------------------------------------
 
-URL_CUSTOM = (
-    "/website/static/src/scss/demo_vars.custom.web.assets_frontend.scss"
-)
+URL_CUSTOM = "/website/static/src/scss/demo_vars.custom.web.assets_frontend.scss"
 SCSS_MODULE = "$o-demo-couleur: red;\n$o-demo-taille: 2px;\n"
 SCSS_CUSTOM = (
     "$o-demo-locale: 1;\n"
@@ -725,12 +698,8 @@ class TestScssPlumbing(EnAnglais):
         ):
             with (
                 self.subTest(stdin=entree, stdout=sortie),
-                mock.patch.object(
-                    scss.sys, "stdin", mock.Mock(isatty=lambda: entree)
-                ),
-                mock.patch.object(
-                    scss.sys, "stdout", mock.Mock(isatty=lambda: sortie)
-                ),
+                mock.patch.object(scss.sys, "stdin", mock.Mock(isatty=lambda: entree)),
+                mock.patch.object(scss.sys, "stdout", mock.Mock(isatty=lambda: sortie)),
             ):
                 self.assertIs(attendu, scss.can_ask())
 
@@ -815,9 +784,7 @@ class TestScssPlumbing(EnAnglais):
             run.call_args.args[0],
         )
         script = run.call_args.kwargs["input"]
-        self.assertIn(
-            "reset_asset('/a/b.scss', 'web.assets_frontend')", script
-        )
+        self.assertIn("reset_asset('/a/b.scss', 'web.assets_frontend')", script)
         self.assertIn("reset_asset('/c/d.scss', 'web.assets_common')", script)
         self.assertTrue(script.rstrip().endswith("env.cr.commit()"))
 
@@ -897,9 +864,7 @@ class TestScssSources(EnAnglais):
             {"o-demo-couleur", "o-demo-taille"},
             scss.defined_in_sources(self.version, {"website"}),
         )
-        self.assertEqual(
-            set(), scss.defined_in_sources(self.version, {"autre"})
-        )
+        self.assertEqual(set(), scss.defined_in_sources(self.version, {"autre"}))
 
     def test_the_module_file_is_found_from_the_url(self):
         """Le premier segment d'URL est le module, le reste son chemin."""
@@ -919,14 +884,10 @@ class TestScssSources(EnAnglais):
             chemin,
         )
         self.assertIsNone(scss.module_file("/seul.scss", self.version))
-        self.assertIsNone(
-            scss.module_file("/website/static/absent.scss", self.version)
-        )
+        self.assertIsNone(scss.module_file("/website/static/absent.scss", self.version))
 
     def fausse_base(self, filestore):
-        with open(
-            os.path.join(filestore, "custom1"), "w", encoding="utf-8"
-        ) as handle:
+        with open(os.path.join(filestore, "custom1"), "w", encoding="utf-8") as handle:
             handle.write(SCSS_CUSTOM)
 
         def run_psql(database, sql):
@@ -951,12 +912,8 @@ class TestScssSources(EnAnglais):
         lot = scss.analyse("demo_scss", self.version, filestore)
         self.assertEqual([41], [f["id"] for f in lot])
         trouve = lot[0]
-        self.assertEqual(
-            ["o-demo-ancienne", "o-demo-hors-base"], trouve["missing"]
-        )
-        self.assertEqual(
-            "/website/static/src/scss/demo_vars.scss", trouve["base_url"]
-        )
+        self.assertEqual(["o-demo-ancienne", "o-demo-hors-base"], trouve["missing"])
+        self.assertEqual("/website/static/src/scss/demo_vars.scss", trouve["base_url"])
         self.assertEqual("web.assets_frontend", trouve["bundle"])
         self.assertEqual(SCSS_MODULE, trouve["module_content"])
         self.assertEqual(SCSS_CUSTOM, trouve["custom"])
@@ -1005,9 +962,7 @@ class TestScssFullScreen(EnAnglais):
             mock.patch.dict(sys.modules, {"check_stale_scss_tui": module}),
             contextlib.redirect_stdout(sortie),
         ):
-            ecrit = scss.prompt(
-                [constat()], "demo_scss", ask=lambda p: next(suite)
-            )
+            ecrit = scss.prompt([constat()], "demo_scss", ask=lambda p: next(suite))
         return ecrit, sortie.getvalue()
 
     def test_w_without_the_tui_says_so_and_asks_again(self):
@@ -1069,9 +1024,7 @@ class TestScssMain(EnAnglais):
         """Répertoire cible absent : code 2, sans interroger la base."""
         sortie = io.StringIO()
         with contextlib.redirect_stdout(sortie):
-            code = scss.main(
-                ["-d", "demo_scss", "-t", "/nonexistent/odoo13.0"]
-            )
+            code = scss.main(["-d", "demo_scss", "-t", "/nonexistent/odoo13.0"])
         self.assertEqual(2, code)
         self.analyse.assert_not_called()
 
@@ -1119,9 +1072,7 @@ class TestScssMain(EnAnglais):
                 self.prompt.return_value = ecrit
                 code, _texte = self.main("-c", "demo.conf")
                 self.assertEqual(attendu, code)
-                self.prompt.assert_called_with(
-                    [constat()], "demo_scss", "demo.conf"
-                )
+                self.prompt.assert_called_with([constat()], "demo_scss", "demo.conf")
 
     def test_diff_prints_what_the_copy_changed_without_asking(self):
         """--diff imprime l'écart, ne pose aucune question, rend 1."""
@@ -1165,9 +1116,7 @@ class TestScssMain(EnAnglais):
         self.assertEqual(0, code, texte)
         nom = "41_" + URL_CUSTOM.strip("/").replace("/", "_")
         self.assertEqual([("sauvegardes", [nom])], self.journal)
-        self.apply_reset.assert_called_once_with(
-            [constat()], "demo_scss", "demo.conf"
-        )
+        self.apply_reset.assert_called_once_with([constat()], "demo_scss", "demo.conf")
         self.assertIn(scss.t("Reset done."), texte)
 
     def test_a_failed_reset_exits_2(self):
@@ -1217,9 +1166,7 @@ class FausseBaseIndex:
             if not self.refuse_drop:
                 noms = set(re.findall(r'DROP INDEX IF EXISTS "([^"]+)";', sql))
                 self.paires = [
-                    p
-                    for p in self.paires
-                    if p["a"] not in noms and p["b"] not in noms
+                    p for p in self.paires if p["a"] not in noms and p["b"] not in noms
                 ]
             return "DROP INDEX\n"
         assert read_only
@@ -1262,9 +1209,7 @@ class TestIndexFind(unittest.TestCase):
             paire("demo_a", "demo_a_k", "demo_a_uniq", b_ctr=True),
             paire("demo_c", "demo_c_z", "demo_c_w", a_size=None),
         ]
-        with mock.patch.object(
-            idx, "run_psql", return_value=json.dumps(paires)
-        ):
+        with mock.patch.object(idx, "run_psql", return_value=json.dumps(paires)):
             lot = idx.find("demo_idx")
         resume = [(v, tbl, g, s, o) for v, tbl, g, s, o, _p in lot]
         self.assertEqual(
@@ -1412,9 +1357,7 @@ class TestIndexMain(EnAnglais):
         base = self.base(self.lot())
         code, texte = self.main("--apply")
         self.assertEqual(0, code, texte)
-        self.assertEqual(
-            ['DROP INDEX IF EXISTS "demo_t_a_index";'], base.ecritures
-        )
+        self.assertEqual(['DROP INDEX IF EXISTS "demo_t_a_index";'], base.ecritures)
         self.assertEqual(2, base.lectures)
         self.assertEqual(["demo_t_k"], [p["a"] for p in base.paires])
         self.assertIn(idx.t("Duplicate indexes dropped."), texte)

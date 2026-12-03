@@ -11,9 +11,7 @@ from colorama import Fore, Style
 from git import Repo
 from git.exc import InvalidGitRepositoryError, NoSuchPathError
 
-new_path = os.path.normpath(
-    os.path.join(os.path.dirname(__file__), "..", "..")
-)
+new_path = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.append(new_path)
 
 from script.git.git_tool import GitTool
@@ -105,9 +103,7 @@ def change_all_remotes(
             skipped.append((repo_path, "directory is missing"))
             continue
         try:
-            changed += change_remote(
-                git_tool, repo_path, upstream_name, git_to_https
-            )
+            changed += change_remote(git_tool, repo_path, upstream_name, git_to_https)
         except InvalidGitRepositoryError:
             reason = "directory exists but holds no git repository"
         except NoSuchPathError:

@@ -47,9 +47,7 @@ def run_psql(database, sql):
         text=True,
     )
     if result.returncode:
-        raise RuntimeError(
-            f"Query failed on '{database}': {result.stderr.strip()}"
-        )
+        raise RuntimeError(f"Query failed on '{database}': {result.stderr.strip()}")
     return result.stdout
 
 
@@ -186,9 +184,7 @@ def collect(database, target_version, current_version=None):
                 "module_id": module_id,
                 "module_arch": module_arch,
                 "decl_current": (
-                    declaration(current_version, key)
-                    if current_version
-                    else None
+                    declaration(current_version, key) if current_version else None
                 ),
                 "decl_target": declaration(target_version, key),
                 "current_version": current_version,
@@ -201,8 +197,7 @@ def collect(database, target_version, current_version=None):
 def render_diff(finding):
     """What the copy changed, compared with the module view it shadows."""
     lines = [
-        f"── id={finding['id']} {finding['key']}"
-        f" (website={finding['website_id']}) ──",
+        f"── id={finding['id']} {finding['key']} (website={finding['website_id']}) ──",
         "",
     ]
     if finding["module_id"] is None:
@@ -229,12 +224,8 @@ def render_diff(finding):
         lines.append(f"  {t('The copy is identical to the module view.')}")
         return "\n".join(lines)
     lines += [f"  {line}" for line in diff]
-    n_plus = sum(
-        1 for x in diff if x.startswith("+") and not x.startswith("+++")
-    )
-    n_minus = sum(
-        1 for x in diff if x.startswith("-") and not x.startswith("---")
-    )
+    n_plus = sum(1 for x in diff if x.startswith("+") and not x.startswith("+++"))
+    n_minus = sum(1 for x in diff if x.startswith("-") and not x.startswith("---"))
     lines += [
         "",
         f"  {n_plus} {t('line(s) added')}, {n_minus} {t('removed')} —"
@@ -364,14 +355,11 @@ def main(argv=None):
 
     if not os.path.isdir(config.target_version):
         print(
-            f"❌ {t('Target version directory not found')} :"
-            f" '{config.target_version}'"
+            f"❌ {t('Target version directory not found')} : '{config.target_version}'"
         )
         return 2
     try:
-        lst_finding = collect(
-            config.database, config.target_version, config.current
-        )
+        lst_finding = collect(config.database, config.target_version, config.current)
     except RuntimeError as exc:
         print(f"❌ {exc}")
         return 2

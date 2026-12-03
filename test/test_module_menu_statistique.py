@@ -43,9 +43,7 @@ class TestLaStatistique(unittest.TestCase):
             mock.patch("builtins.print"),
         ):
             todo.prompt_execute_module_analysis()
-        appels = [
-            c.args[0] for c in todo.execute.exec_command_live.call_args_list
-        ]
+        appels = [c.args[0] for c in todo.execute.exec_command_live.call_args_list]
         return prompt.call_args_list[0].args[0], appels
 
     def test_the_menu_shows_a_statistic_section(self):
@@ -58,9 +56,7 @@ class TestLaStatistique(unittest.TestCase):
         _, appels = self.menu(["3", "0"])
         self.assertEqual(len(appels), 1)
         self.assertIn("script/statistic/show_evolution_module.py", appels[0])
-        attendu = (
-            f"--before_date 2016-01-01 --more_year {module_menu.stat_annees()}"
-        )
+        attendu = f"--before_date 2016-01-01 --more_year {module_menu.stat_annees()}"
         self.assertIn(attendu, appels[0])
         self.assertNotIn("--filter", appels[0])
 

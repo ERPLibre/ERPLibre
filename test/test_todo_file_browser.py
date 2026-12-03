@@ -47,9 +47,7 @@ class TestChoosingClosesTheBrowser(BrowserCase):
         browser = self.browser()
         with self.assertRaises(urwid.ExitMainLoop):
             browser.select_file(self.button(browser, "sauvegarde.zip"))
-        self.assertEqual(
-            self.chosen, [os.path.join(self.directory, "sauvegarde.zip")]
-        )
+        self.assertEqual(self.chosen, [os.path.join(self.directory, "sauvegarde.zip")])
 
     def test_selecting_a_directory_reports_it_and_ends_the_loop(self):
         browser = self.browser(open_dir=True)
@@ -101,9 +99,7 @@ class TestCancelling(BrowserCase):
 class TestListing(BrowserCase):
     def test_files_are_offered_when_picking_a_file(self):
         labels = [
-            w.label
-            for w in self.browser().list_walker
-            if isinstance(w, urwid.Button)
+            w.label for w in self.browser().list_walker if isinstance(w, urwid.Button)
         ]
         self.assertIn("sauvegarde.zip", labels)
         self.assertIn("sous_dossier/", labels)

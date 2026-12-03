@@ -52,9 +52,7 @@ class TestJsonDuDepot(unittest.TestCase):
     def test_hello_world_declares_what_it_touches_on_the_origin(self):
         with open(s.json_par_defaut(RACINE, "18.0"), encoding="utf-8") as fh:
             e = s.entree(s.charger_et_valider(fh.read()), "helloworld_test")
-        self.assertTrue(
-            e["script_coverage"].endswith("coverage_hello_world.sh")
-        )
+        self.assertTrue(e["script_coverage"].endswith("coverage_hello_world.sh"))
         self.assertTrue(
             s.chemins_origine(e)[0].endswith("code_generator_demo/hooks.py")
         )
@@ -125,9 +123,7 @@ class TestSchema(unittest.TestCase):
         )
 
     def test_origin_flag_needs_files(self):
-        self.assertRefuse(
-            _json(_exec(file_to_restore_origin=True)), "file_to_restore"
-        )
+        self.assertRefuse(_json(_exec(file_to_restore_origin=True)), "file_to_restore")
 
     def test_root_shape(self):
         self.assertRefuse("[]", "racine")
@@ -189,9 +185,7 @@ class TestSelection(unittest.TestCase):
     def test_failed_set_and_union(self):
         self.assertEqual(
             self.noms(
-                s.selectionner(
-                    self.entrees, noms=["delta"], echecs={"beta_test"}
-                )
+                s.selectionner(self.entrees, noms=["delta"], echecs={"beta_test"})
             ),
             ["beta_test", "delta"],
         )
@@ -276,9 +270,7 @@ class TestUpdateConfig(unittest.TestCase):
         chemins, _ = self.chemins(
             s.update_config(config, ["odoo99.0/addons/DepotFictif"], [])
         )
-        self.assertEqual(
-            chemins.count("/fictif/odoo99.0/addons/DepotFictif"), 1
-        )
+        self.assertEqual(chemins.count("/fictif/odoo99.0/addons/DepotFictif"), 1)
 
     def test_a_trailing_module_is_cut(self):
         chemins, _ = self.chemins(
@@ -392,9 +384,7 @@ class TestReecrireHooks(unittest.TestCase):
         if os.path.isdir(depot):
             for module in sorted(os.listdir(depot)):
                 hook = os.path.join(depot, module, "hooks.py")
-                if module.startswith("code_generator_") and os.path.exists(
-                    hook
-                ):
+                if module.startswith("code_generator_") and os.path.exists(hook):
                     trouves.append(hook)
         if not trouves:
             self.skipTest("dépôt de gabarits absent de ce checkout")

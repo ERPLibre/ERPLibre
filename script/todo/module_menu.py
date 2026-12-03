@@ -24,9 +24,7 @@ import sys
 
 import click
 
-new_path = os.path.normpath(
-    os.path.join(os.path.dirname(__file__), "..", "..")
-)
+new_path = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.append(new_path)
 
 from script.git import (  # noqa: E402
@@ -63,27 +61,15 @@ class ModuleMenuMixin:
         print(f"🧩 {t('Analyse the Odoo modules of the checkout')}")
         choices = [
             {"section": t("Update")},
-            {
-                "prompt_description": t(
-                    "🔀 Modules that differ from the version branch"
-                )
-            },
+            {"prompt_description": t("🔀 Modules that differ from the version branch")},
             {
                 "prompt_description": t(
                     "🔁 Modules a freeze comparison changed (old → new)"
                 )
             },
             {"section": t("Statistic")},
-            {
-                "prompt_description": t(
-                    "📈 Module evolution per year, every repository"
-                )
-            },
-            {
-                "prompt_description": t(
-                    "📈 Module evolution per year, OCA repositories"
-                )
-            },
+            {"prompt_description": t("📈 Module evolution per year, every repository")},
+            {"prompt_description": t("📈 Module evolution per year, OCA repositories")},
             {
                 "prompt_description": t(
                     "📊 Chart of the module evolution (TUI, from entries 3 and 4)"
@@ -157,9 +143,7 @@ class ModuleMenuMixin:
         from script.statistic import evolution_tui
 
         if not evolution_tui.lire_jeux(STAT_DOSSIER):
-            print(
-                f"  {t('No module statistics yet: run entry 3 or 4 first.')}"
-            )
+            print(f"  {t('No module statistics yet: run entry 3 or 4 first.')}")
             return 0
         from script.todo import textual_setup
 
@@ -175,9 +159,7 @@ class ModuleMenuMixin:
 
         chemins = evolution_csv.exporter(STAT_DOSSIER)
         if not chemins:
-            print(
-                f"  {t('No module statistics yet: run entry 3 or 4 first.')}"
-            )
+            print(f"  {t('No module statistics yet: run entry 3 or 4 first.')}")
         for chemin in chemins:
             print(f"  ✓ {os.path.relpath(chemin, RACINE)}")
         return chemins
@@ -198,9 +180,7 @@ class ModuleMenuMixin:
         for i, chemin in enumerate(depots, 1):
             print(f"  [{i}] {chemin}")
         saisie = input(
-            t(
-                "Numbers separated by commas, all for every one, Enter for none: "
-            )
+            t("Numbers separated by commas, all for every one, Enter for none: ")
         ).strip()
         if not saisie:
             return None
@@ -227,14 +207,10 @@ class ModuleMenuMixin:
     def _module_analysis_choisir(self):
         """(gauche, droite) de la comparaison de gels qui désigne les
         dépôts, ou None pour revenir."""
-        print(
-            f"🔀 {t('Repositories: those this freeze comparison sees changed')}"
-        )
+        print(f"🔀 {t('Repositories: those this freeze comparison sees changed')}")
         print(f"  [1] 💻 {t('Committed freeze → clones (real state)')}")
         print(f"  [2] 📝 {t('Written freeze (manifest/) → clones')}")
-        print(
-            f"  [3] 🚧 {t('Committed freeze → written freeze, not committed')}"
-        )
+        print(f"  [3] 🚧 {t('Committed freeze → written freeze, not committed')}")
         print(f"  [4] ⏪ {t('Previous freeze → last freeze')}")
         print(f"  {retour(t('Back'))}")
         choix = input("  : ").strip()
@@ -275,9 +251,7 @@ class ModuleMenuMixin:
                 f" {t('git repositories, absent from the manifest')}"
             )
             if mode == git_module_diff.MODE_GEL:
-                print(
-                    f"   {t('Outside any freeze, they compare to their branch.')}"
-                )
+                print(f"   {t('Outside any freeze, they compare to their branch.')}")
             if click.confirm(f"  {t('Include them?')}", default=True):
                 depots += [
                     git_module_diff.depot_hors_manifeste(RACINE, d)
@@ -318,9 +292,7 @@ def rendre_auto_install(resultats, racine=RACINE):
                 code, sortie = res[etape]
                 ligne += f" · {etape} {'✓' if not code else '❌'}"
                 if code:
-                    ligne += (
-                        f" ({sortie.splitlines()[-1] if sortie else code})"
-                    )
+                    ligne += f" ({sortie.splitlines()[-1] if sortie else code})"
         lignes.append(ligne)
     total = sum(len(r["fichiers"]) for r in resultats)
     lignes.append(f"📋 {total} {t('manifests changed')}")
@@ -335,13 +307,11 @@ def rendre(resultat, nb_depots, version, mode=git_module_diff.MODE_BRANCHE):
     else:
         contexte = f"{t('repositories compared with')} <remote>/{version}"
     lignes = [
-        f"🔀 {nb_depots} {contexte}"
-        f" {t('(references of the last fetch, no network)')}"
+        f"🔀 {nb_depots} {contexte} {t('(references of the last fetch, no network)')}"
     ]
     for chemin, ref in resultat["repli"]:
         lignes.append(
-            f"↪  {t('No version branch, manifest branch taken:')}"
-            f" {ref} : {chemin}"
+            f"↪  {t('No version branch, manifest branch taken:')} {ref} : {chemin}"
         )
     for chemin, refs in resultat["sans_branche"]:
         lignes.append(f"⚠  {t('No remote branch')} {refs} : {chemin}")
@@ -349,8 +319,7 @@ def rendre(resultat, nb_depots, version, mode=git_module_diff.MODE_BRANCHE):
         lignes.append(f"·  {t('New project, no old commit:')} {chemin}")
     for chemin, sha in resultat["absents"]:
         lignes.append(
-            f"⚠  {t('Commit missing from the clone, fetch it:')}"
-            f" {sha} : {chemin}"
+            f"⚠  {t('Commit missing from the clone, fetch it:')} {sha} : {chemin}"
         )
     for chemin in resultat["echecs"]:
         lignes.append(f"❌ {t('Git failed:')} {chemin}")

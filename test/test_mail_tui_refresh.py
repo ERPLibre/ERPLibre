@@ -80,9 +80,7 @@ class FakeImapTransport:
 
     def fetch_flags(self, uids):
         f = self.folders[self.selected]
-        return [
-            (u, f["messages"][u].flags) for u in uids if u in f["messages"]
-        ]
+        return [(u, f["messages"][u].flags) for u in uids if u in f["messages"]]
 
     def append(self, folder, raw, flags):
         self.appended.append((folder, raw, flags))
@@ -104,9 +102,7 @@ class RefreshCase(AsyncCase):
         self.cache_dir = tempfile.TemporaryDirectory()
         self.account = account_from_preset("perso", "moi@x.ca", "generic")
         self.account.cache_mode = "clear"
-        self.store = Store(
-            self.account, mode="clear", base=Path(self.cache_dir.name)
-        )
+        self.store = Store(self.account, mode="clear", base=Path(self.cache_dir.name))
         self.store.open()
         self.imap = FakeImapTransport()
         self.syncer = Syncer(self.store, self.imap)
@@ -346,26 +342,18 @@ class TestSendRefreshesTheOpenFolder(RefreshCase):
             self.account.sent_folder, self.account.sent_folder, "sent"
         )
         fake_syncer = self._FakeSentSyncOne(self.store, self.imap)
-        session = Session(
-            self.account, self.store, fake_syncer, password="hunter2"
-        )
+        session = Session(self.account, self.store, fake_syncer, password="hunter2")
 
         app = await self._mounted_app(sessions=[session])
         orig_connect, orig_send = smtp_send_mod.connect, smtp_send_mod.send
-        smtp_send_mod.connect = lambda account, password: (
-            self._FakeSMTPTransport()
-        )
-        smtp_send_mod.send = lambda account, msg, transport: [
-            "dest@example.com"
-        ]
+        smtp_send_mod.connect = lambda account, password: self._FakeSMTPTransport()
+        smtp_send_mod.send = lambda account, msg, transport: ["dest@example.com"]
         try:
             async with app.run_test() as pilot:
                 await app.workers.wait_for_complete()
                 await pilot.pause()
 
-                self.assertEqual(
-                    app.current_ref.folder_name, self.account.sent_folder
-                )
+                self.assertEqual(app.current_ref.folder_name, self.account.sent_folder)
                 table = app.query_one("#list", DataTable)
                 self.assertEqual(table.row_count, 0)
 
@@ -379,9 +367,7 @@ class TestSendRefreshesTheOpenFolder(RefreshCase):
                 await pilot.pause()
 
                 self.assertNotIsInstance(app.screen, ModalScreen)
-                self.assertEqual(
-                    fake_syncer.sync_one_calls, [self.account.sent_folder]
-                )
+                self.assertEqual(fake_syncer.sync_one_calls, [self.account.sent_folder])
 
                 table = app.query_one("#list", DataTable)
                 self.assertEqual(table.row_count, 1)

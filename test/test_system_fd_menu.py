@@ -31,9 +31,7 @@ _PILE = contextlib.ExitStack()
 def setUpModule():
     global _PILE
     with contextlib.ExitStack() as pile:
-        pile.callback(
-            setattr, todo_i18n, "_current_lang", todo_i18n._current_lang
-        )
+        pile.callback(setattr, todo_i18n, "_current_lang", todo_i18n._current_lang)
         todo_i18n._current_lang = "fr"
         _PILE = pile.pop_all()
 
@@ -128,9 +126,7 @@ class Banc(unittest.TestCase):
         for patch in (
             mock.patch(
                 "builtins.print",
-                side_effect=lambda *a, **k: self.vus.append(
-                    " ".join(map(str, a))
-                ),
+                side_effect=lambda *a, **k: self.vus.append(" ".join(map(str, a))),
             ),
             mock.patch(
                 "subprocess.run",
@@ -164,10 +160,7 @@ class Banc(unittest.TestCase):
             return getattr(self.todo, methode)(*args, **kw)
 
     def lances(self):
-        return [
-            c.args[0]
-            for c in self.todo.execute.exec_command_live.call_args_list
-        ]
+        return [c.args[0] for c in self.todo.execute.exec_command_live.call_args_list]
 
     def texte(self):
         return "\n".join(self.vus)
@@ -220,9 +213,7 @@ class TestLaNavigation(Banc):
 
 class TestLePalmares(unittest.TestCase):
     def test_top_lines(self):
-        lignes = sfm.lignes_palmares(
-            vue_fabriquee(illisibles=7, hidepid=True), n=15
-        )
+        lignes = sfm.lignes_palmares(vue_fabriquee(illisibles=7, hidepid=True), n=15)
         texte = "\n".join(lignes)
         rang_appli = texte.index("appli")
         rang_demon = texte.index("demon")
@@ -327,8 +318,7 @@ class TestLaVue(Banc):
 
     def test_sudo_trace_is_shown_then_account_view(self):
         trace = "\n".join(
-            ["Traceback (most recent call last):"]
-            + [f"  ligne {i}" for i in range(30)]
+            ["Traceback (most recent call last):"] + [f"  ligne {i}" for i in range(30)]
         )
         self.lister_sudo.side_effect = sfd.ErreurSudo(trace)
         vue = self.lancer("_system_fd_vue", ["o"])
@@ -380,9 +370,7 @@ class TestLaSurveillance(Banc):
         self.patcher(
             sfd,
             "processus",
-            side_effect=lambda pid, **kw: proc(
-                pid, "appli", next(comptes), 1024
-            ),
+            side_effect=lambda pid, **kw: proc(pid, "appli", next(comptes), 1024),
         )
         horloge = iter(float(x) for x in range(0, 1000, 5))
         appels = []
@@ -467,10 +455,7 @@ class TestLaLimiteDunProcessus(Banc):
         )
         self.lancer("_system_fd_prlimit", ["n", "1", "4096", "", "o"])
         self.assertEqual(
-            [
-                c.args[0]
-                for c in self.todo.execute.exec_command_live.call_args_list
-            ],
+            [c.args[0] for c in self.todo.execute.exec_command_live.call_args_list],
             ["prlimit --pid 4242 --nofile=4096:"],
         )
         self.assertEqual(ordre, ["verifie", "lance"])
@@ -496,9 +481,7 @@ class TestLaLimiteDunProcessus(Banc):
         self.assertEqual(self.lances(), [])
         self.meme.assert_not_called()
         self.lancer("_system_fd_prlimit", ["n", "1", "4096", "8192", "o", "o"])
-        self.assertEqual(
-            self.lances(), ["prlimit --pid 4242 --nofile=4096:8192"]
-        )
+        self.assertEqual(self.lances(), ["prlimit --pid 4242 --nofile=4096:8192"])
 
     def test_refusal_is_explained(self):
         # 900 ouverts : 1000 laisse moins de 25 % de marge.
@@ -673,13 +656,9 @@ class TestLesTraductions(unittest.TestCase):
 
     def test_every_message_is_translated(self):
         cles = (
-            self._cles()
-            + list(sfm.RAISONS_FD.values())
-            + list(sfm.ALERTES_FD.values())
+            self._cles() + list(sfm.RAISONS_FD.values()) + list(sfm.ALERTES_FD.values())
         )
-        manquantes = sorted(
-            {c for c in cles if c not in todo_i18n.TRANSLATIONS}
-        )
+        manquantes = sorted({c for c in cles if c not in todo_i18n.TRANSLATIONS})
         self.assertEqual(manquantes, [])
 
     def _codes_du_module(self):
@@ -694,9 +673,7 @@ class TestLesTraductions(unittest.TestCase):
                 "resultat",
             ):
                 for a in n.args:
-                    if isinstance(a, ast.Constant) and isinstance(
-                        a.value, str
-                    ):
+                    if isinstance(a, ast.Constant) and isinstance(a.value, str):
                         raisons.add(a.value)
             if isinstance(n, ast.Dict):
                 for k, v in zip(n.keys, n.values, strict=True):

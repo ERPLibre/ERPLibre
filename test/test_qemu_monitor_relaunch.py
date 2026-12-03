@@ -115,9 +115,7 @@ class TestLaSessionGardeCeQuIlFautRejouer(Base):
 
     def test_sans_identite_la_cle_est_absente(self):
         chemin = self.session([{"name": "vm-a", "ip": "10.0.0.1"}])
-        self.assertNotIn(
-            "identity", json.loads(Path(chemin).read_text())["vms"][0]
-        )
+        self.assertNotIn("identity", json.loads(Path(chemin).read_text())["vms"][0])
 
 
 class TestRelaunchInstall(Base):
@@ -191,9 +189,7 @@ class TestRelaunchInstall(Base):
         self.assertEqual("ssh erplibre@10.0.0.7", entree["ssh"])
 
     def test_une_vm_proxmox_garde_son_alias(self):
-        chemin = self.session(
-            [{"name": "vm-p", "ip": "alias-p", "pve": {"vmid": 101}}]
-        )
+        chemin = self.session([{"name": "vm-p", "ip": "alias-p", "pve": {"vmid": 101}}])
         self.finit(chemin, "vm-p", 1)
         mon.relaunch_install(chemin, "vm-p", ip="10.0.0.7")
         (args, kw) = self.lanceur.appels[-1]
@@ -201,9 +197,7 @@ class TestRelaunchInstall(Base):
         self.assertTrue(kw["pve"])
 
     def test_une_session_hors_ligne_est_refusee(self):
-        chemin = self.session(
-            [{"name": "vm-a", "ip": "10.0.0.1"}], hors_ligne=True
-        )
+        chemin = self.session([{"name": "vm-a", "ip": "10.0.0.1"}], hors_ligne=True)
         self.finit(chemin, "vm-a", 1)
         with self.assertRaises(mon.RelaunchRefused):
             mon.relaunch_install(chemin, "vm-a")
@@ -364,9 +358,7 @@ class TestLaGardeReconnaitLInstallation(unittest.TestCase):
         self.assertIn("installe", res.stdout)
 
     def test_une_installation_finie_ne_bloque_plus(self):
-        premiere = subprocess.Popen(
-            ["bash", "-c", f": {mon.INSTALL_TAG}; true; true"]
-        )
+        premiere = subprocess.Popen(["bash", "-c", f": {mon.INSTALL_TAG}; true; true"])
         premiere.wait()
         self.assertEqual(0, self.relance().returncode)
 

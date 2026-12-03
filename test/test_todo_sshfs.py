@@ -103,12 +103,8 @@ class TestLectureConfig(unittest.TestCase):
         hosts = dict(TODO._ssh_config_entries(self.chemin))
         self.assertIn("erplibre-ubuntu-2604", hosts)
         self.assertIn("erplibre-2604-bis", hosts)
-        self.assertEqual(
-            "192.168.123.165", hosts["erplibre-ubuntu-2604"]["hostname"]
-        )
-        self.assertEqual(
-            hosts["erplibre-ubuntu-2604"], hosts["erplibre-2604-bis"]
-        )
+        self.assertEqual("192.168.123.165", hosts["erplibre-ubuntu-2604"]["hostname"])
+        self.assertEqual(hosts["erplibre-ubuntu-2604"], hosts["erplibre-2604-bis"])
 
     def test_wildcard_patterns_are_left_out(self):
         """« Host * » et « Host web-? » ne désignent aucune machine : les
@@ -355,9 +351,7 @@ class TestFlux(unittest.TestCase):
         todo = self._todo(1, probe=(0, ""))
         # L'alias à « + » est le troisième de la config (après le rebond seul).
         sortie, _c, _r = self._joue(todo, CONFIG, "2")
-        self.assertIn(
-            t("SSH reaches this host: ~/.ssh/config is fine."), sortie
-        )
+        self.assertIn(t("SSH reaches this host: ~/.ssh/config is fine."), sortie)
 
     def test_ssh_failing_sends_to_the_config_or_the_server(self):
         todo = self._todo(
@@ -369,9 +363,7 @@ class TestFlux(unittest.TestCase):
         )
         sortie, _c, _r = self._joue(todo, CONFIG, "2")
         self.assertIn(t("no answer: is the server up and reachable?"), sortie)
-        self.assertIn(
-            t("Update ~/.ssh/config, or check the server is up."), sortie
-        )
+        self.assertIn(t("Update ~/.ssh/config, or check the server is up."), sortie)
 
     def test_the_plus_alias_is_bypassed_before_being_run(self):
         """Le vrai correctif : la commande lancée ne contient plus le « + »."""

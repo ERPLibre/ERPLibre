@@ -90,9 +90,7 @@ class AuthorizeCase(unittest.TestCase):
         self.serveur = FakeTokenEndpoint()
         self.serveur.__enter__()
         self.addCleanup(self.serveur.__exit__)
-        self.compte = account_from_preset(
-            "perso", "moi@x.ca", "gmail", auth="oauth"
-        )
+        self.compte = account_from_preset("perso", "moi@x.ca", "gmail", auth="oauth")
         self.config = {
             ("mail", "oauth", "gmail", "client_id"): "client-de-test",
             ("mail", "oauth", "gmail", "token_url"): self.serveur.url,
@@ -118,9 +116,7 @@ class AuthorizeCase(unittest.TestCase):
         vues = []
 
         def frapper(url):
-            params = dict(
-                urllib.parse.parse_qsl(urllib.parse.urlparse(url).query)
-            )
+            params = dict(urllib.parse.parse_qsl(urllib.parse.urlparse(url).query))
             retour = params["redirect_uri"]
             champs = {"state": etat or params["state"]}
             if erreur:
@@ -214,9 +210,7 @@ class AuthorizeCase(unittest.TestCase):
         vus = []
 
         def noter(url):
-            params = dict(
-                urllib.parse.parse_qsl(urllib.parse.urlparse(url).query)
-            )
+            params = dict(urllib.parse.parse_qsl(urllib.parse.urlparse(url).query))
             vus.append(urllib.parse.urlparse(params["redirect_uri"]).port)
 
         with self.assertRaises(OAuthError):
@@ -236,9 +230,7 @@ class AuthorizeCase(unittest.TestCase):
         vues = []
 
         def noter(url):
-            params = dict(
-                urllib.parse.parse_qsl(urllib.parse.urlparse(url).query)
-            )
+            params = dict(urllib.parse.parse_qsl(urllib.parse.urlparse(url).query))
             vues.append(params["redirect_uri"])
 
         with self.assertRaises(OAuthError):

@@ -339,8 +339,7 @@ class Descente:
         code, sortie = pve.run(hote, remote, delai)
         if code or montrer:
             self.dire(
-                f"      {etiquette} : code {code}"
-                f" en {int(time.time() - debut)} s"
+                f"      {etiquette} : code {code} en {int(time.time() - debut)} s"
             )
         if code:
             for ligne in pve.strip_ssh_noise(sortie).strip().splitlines()[-5:]:
@@ -414,9 +413,7 @@ class Descente:
         debut = time.time()
         while time.time() - debut < self.delai("reboot"):
             time.sleep(20)
-            code, out = pve.run(
-                dict(hote, sudo=""), "uname -r; stat -c %Y /proc/1", 60
-            )
+            code, out = pve.run(dict(hote, sudo=""), "uname -r; stat -c %Y /proc/1", 60)
             lignes = pve.strip_ssh_noise(out).strip().splitlines()
             if code or len(lignes) < 2:
                 continue
@@ -425,9 +422,7 @@ class Descente:
                 continue
             if avant and apres == avant:
                 continue  # elle n'a pas encore redémarré
-            self.dire(
-                f"      noyau {noyau} après {int(time.time() - debut)} s"
-            )
+            self.dire(f"      noyau {noyau} après {int(time.time() - debut)} s")
             return True
         # Une seule reprise, et seulement si le parent peut la donner : la
         # machine est peut-être bloquée dans son micrologiciel, où un
@@ -449,9 +444,7 @@ class Descente:
         if self.dry_run:
             print("      gel cloud-init + /etc/hosts")
             return True
-        _c, out = pve.run(
-            dict(hote, sudo=""), 'printf %s "$SSH_CONNECTION"', 30
-        )
+        _c, out = pve.run(dict(hote, sudo=""), 'printf %s "$SSH_CONNECTION"', 30)
         ip = pve.ssh_server_ip(out)
         if not ip:
             self.dire("      ✗ adresse d'accès inconnue")
@@ -460,9 +453,7 @@ class Descente:
             (pve.cloud_hosts_freeze_cmd(), "gel cloud-init"),
             (pve.hosts_repair_cmd(ip), "/etc/hosts"),
         ):
-            code, sortie = self.executer(
-                hote, cmd, self.delai("reparation"), etiquette
-            )
+            code, sortie = self.executer(hote, cmd, self.delai("reparation"), etiquette)
             if code or "-KO" in pve.strip_ssh_noise(sortie):
                 self.dire(f"      ✗ {etiquette}")
                 return False
@@ -519,9 +510,7 @@ class Descente:
             return None
         self.dire(f"      {nom} : {ip}")
         prive = cle_publique()[:-4] if cle_publique() else None
-        todo._write_ssh_config_entry(
-            [nom], "erplibre", ip, identity_file=prive
-        )
+        todo._write_ssh_config_entry([nom], "erplibre", ip, identity_file=prive)
         return nom
 
     @staticmethod
@@ -753,13 +742,10 @@ class Descente:
         print("")
         if self.dry_run:
             self.dire(
-                f"  plan annoncé sur {len(self.etages)} étage(s) —"
-                " rien n'a été créé"
+                f"  plan annoncé sur {len(self.etages)} étage(s) — rien n'a été créé"
             )
         else:
-            self.dire(
-                f"  profondeur atteinte : {atteint} / {self.plan['demandee']}"
-            )
+            self.dire(f"  profondeur atteinte : {atteint} / {self.plan['demandee']}")
             # Deux causes très différentes rendaient le même « 5 / 10 » : la
             # machine trop petite pour dix, ou un étage tombé en route. La
             # première n'est pas un défaut du code, la seconde si.
@@ -778,9 +764,7 @@ class Descente:
                 marque, detail = "·", "plan"
             else:
                 marque = "✓" if e["ok"] else "✗"
-                detail = (
-                    f"{e.get('secondes', '—')} s" if e["ok"] else e["etape"]
-                )
+                detail = f"{e.get('secondes', '—')} s" if e["ok"] else e["etape"]
             self.dire(f"    {marque} étage {e['niveau']:2d}  {detail}")
         return etat
 
@@ -811,9 +795,7 @@ def _execute_un_script(arguments):
     script sans l'exécuter fait refuser à tort, ce qui coûte un message,
     alors qu'une descente manquée se fait détruire son arbre.
     """
-    if not arguments or not _INTERPRETE.fullmatch(
-        os.path.basename(arguments[0])
-    ):
+    if not arguments or not _INTERPRETE.fullmatch(os.path.basename(arguments[0])):
         return False
     reste = iter(arguments[1:])
     for argument in reste:
@@ -972,14 +954,11 @@ def mener(argv, description, famille, classe, couts=None):
         help="partir d'un hôte existant (alias ssh ou user@adresse)"
         " au lieu de créer une VM de premier étage",
     )
-    parseur.add_argument(
-        "--jump", default="", help="rebond ssh pour joindre --hote"
-    )
+    parseur.add_argument("--jump", default="", help="rebond ssh pour joindre --hote")
     args = parseur.parse_args(argv)
 
     journal = os.path.expanduser(
-        f"~/.erplibre/longtest/{famille.nom_base}"
-        f"-{time.strftime('%Y%m%d-%H%M%S')}.log"
+        f"~/.erplibre/longtest/{famille.nom_base}-{time.strftime('%Y%m%d-%H%M%S')}.log"
     )
     os.makedirs(os.path.dirname(journal), exist_ok=True)
     if args.detruire:
@@ -1004,16 +983,12 @@ def mener(argv, description, famille, classe, couts=None):
     else:
         coeurs, ram, disque = capacite_hote()
     ou = args.hote or "machine locale"
-    print(
-        f"\n  {ou} : {coeurs} cœurs, {ram} Mo disponibles,"
-        f" {disque} Go de disque"
-    )
+    print(f"\n  {ou} : {coeurs} cœurs, {ram} Mo disponibles, {disque} Go de disque")
     plan = nesting.nesting_plan(args.depth, coeurs, ram, disque, couts)
     print(f"\n  {'étage':>5}  {'vCPU':>4}  {'RAM':>9}  {'disque':>8}")
     for n in plan["niveaux"]:
         print(
-            f"  {n['niveau']:>5}  {n['vcpu']:>4}  {n['ram']:>6} Mo"
-            f"  {n['disque']:>5} Go"
+            f"  {n['niveau']:>5}  {n['vcpu']:>4}  {n['ram']:>6} Mo  {n['disque']:>5} Go"
         )
     if plan["arret"]:
         # Les TROIS plafonds, pas seulement celui qui borne : sans eux on
@@ -1037,9 +1012,7 @@ def mener(argv, description, famille, classe, couts=None):
     if args.dry_run:
         print("  --dry-run : rien ne sera créé.\n")
     chemin = journal[:-4] + ("-dryrun.json" if args.dry_run else ".json")
-    descente = classe(
-        plan, journal, args.dry_run, chemin, racine, profondeur_racine
-    )
+    descente = classe(plan, journal, args.dry_run, chemin, racine, profondeur_racine)
     # La racine est-elle en état d'héberger ? Le même contrôle que celui de
     # fin d'étage — un hôte emprunté n'a pas été préparé par nous, et rien ne
     # garantit que sa pile est debout.
@@ -1098,9 +1071,7 @@ def dernier_rapport(outil="", prefixe=""):
     """
     dossier = os.path.expanduser("~/.erplibre/longtest")
     try:
-        fichiers = sorted(
-            f for f in os.listdir(dossier) if f.endswith(".json")
-        )
+        fichiers = sorted(f for f in os.listdir(dossier) if f.endswith(".json"))
     except OSError:
         return {}
     for nom in reversed(fichiers):
@@ -1181,8 +1152,7 @@ def a_defaire(rapport, nom_base=""):
             # Le nom ÉCRIT par la descente. Le déduire du numéro d'étage
             # supposait que nom_etage ne changera jamais — un rapport ancien
             # aurait alors nommé des machines qui ne sont pas les siennes.
-            e.get("nom")
-            or (nom_base and nom_etage(int(e["niveau"]), nom_base)),
+            e.get("nom") or (nom_base and nom_etage(int(e["niveau"]), nom_base)),
         )
         for e in etages
     ]
@@ -1241,26 +1211,18 @@ def detruire_etage1(journal, nom, dry_run=False, attendu=None, cree=True):
             )
             return False
     elif cree:
-        dire(
-            f"    ⚠ {nom} : rapport sans UUID, identifié par son NOM", journal
-        )
+        dire(f"    ⚠ {nom} : rapport sans UUID, identifié par son NOM", journal)
     else:
         # Ni UUID, ni preuve que la machine est à nous : on ne touche à rien.
         # Une descente PARTIE d'un hôte existant n'a jamais d'UUID libvirt
         # local ; le repli par le nom aurait effacé un homonyme, disques
         # compris, avec « --remove-all-storage ».
-        dire(
-            f"    — {nom} : pas créé par cette descente, rien touché", journal
-        )
+        dire(f"    — {nom} : pas créé par cette descente, rien touché", journal)
         return True
     if dry_run:
-        dire(
-            f"    [à blanc] virsh undefine {nom} --remove-all-storage", journal
-        )
+        dire(f"    [à blanc] virsh undefine {nom} --remove-all-storage", journal)
         return True
-    subprocess.run(
-        ["sudo", "virsh", "destroy", nom], capture_output=True, text=True
-    )
+    subprocess.run(["sudo", "virsh", "destroy", nom], capture_output=True, text=True)
     res = subprocess.run(
         [
             "sudo",
@@ -1274,9 +1236,7 @@ def detruire_etage1(journal, nom, dry_run=False, attendu=None, cree=True):
         text=True,
     )
     if res.returncode:
-        dire(
-            f"    ✗ virsh undefine {nom} : {res.stderr.strip()[:160]}", journal
-        )
+        dire(f"    ✗ virsh undefine {nom} : {res.stderr.strip()[:160]}", journal)
         return False
     dire(f"    ✓ {nom} (libvirt)", journal)
     return True
@@ -1341,11 +1301,7 @@ def detruire(famille, journal=None, dry_run=False):
     dire(f"  rapport : {rapport.get('fichier')}", journal)
     dire(
         f"  {len(liste)} VM imbriquée(s) + "
-        + (
-            "l'étage 1 :"
-            if len(racines) == 1
-            else f"{len(racines)} VM d'étage 1 :"
-        ),
+        + ("l'étage 1 :" if len(racines) == 1 else f"{len(racines)} VM d'étage 1 :"),
         journal,
     )
     for niveau, parent_alias, identite, nom in liste:
@@ -1392,8 +1348,7 @@ def detruire(famille, journal=None, dry_run=False):
             etages=[
                 e
                 for e in rapport.get("etages") or []
-                if id(e) not in restant
-                and not (debout and int(e.get("niveau", 0)) > 1)
+                if id(e) not in restant and not (debout and int(e.get("niveau", 0)) > 1)
             ],
         ),
         journal,
@@ -1408,8 +1363,7 @@ def detruire(famille, journal=None, dry_run=False):
         dire(
             f"\n  {total} / {total} défait(s)."
             + (
-                f"  ({reste} injoignable(s), emporté(s) avec le disque de"
-                " l'étage 1.)"
+                f"  ({reste} injoignable(s), emporté(s) avec le disque de l'étage 1.)"
                 if reste
                 else ""
             ),

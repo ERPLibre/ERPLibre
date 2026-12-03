@@ -38,9 +38,7 @@ SORTIE_EGL = (
     " EGL_NOT_INITIALIZED\n"
     "qemu-system-x86_64: egl: render node init failed"
 )
-SORTIE_AUTRE = (
-    "error: Failed to start domain: internal error: qemu unexpectedly closed"
-)
+SORTIE_AUTRE = "error: Failed to start domain: internal error: qemu unexpectedly closed"
 
 ETAT = {
     "name": "vm-a",
@@ -90,9 +88,7 @@ class LeRetrait(unittest.TestCase):
         with mock.patch.object(hw, "hw_state", return_value=dict(ETAT)):
             with mock.patch("builtins.input", return_value=reponse):
                 with mock.patch("builtins.print"):
-                    self.todo._qemu_start_failed(
-                        "vm-a", "virsh start vm-a", sortie
-                    )
+                    self.todo._qemu_start_failed("vm-a", "virsh start vm-a", sortie)
         return self.lances
 
     def test_another_failure_is_left_alone(self):
@@ -209,9 +205,7 @@ class LeDiagnostic(unittest.TestCase):
 
         with (
             mock.patch.object(
-                __import__(
-                    "script.todo.qemu_manage", fromlist=["x"]
-                ).subprocess,
+                __import__("script.todo.qemu_manage", fromlist=["x"]).subprocess,
                 "run",
                 side_effect=faux_run,
             ),
@@ -322,11 +316,7 @@ class LeDiagnostic(unittest.TestCase):
         if tete == "python3":
             return
         if tete == "virsh":
-            sous = [
-                j
-                for j in jetons[1:]
-                if not j.startswith("-") and "://" not in j
-            ]
+            sous = [j for j in jetons[1:] if not j.startswith("-") and "://" not in j]
             self.assertIn(sous[0], self.VIRSH_LECTURE, cmd)
             return
         self.assertIn(tete, self.LECTURE_SEULE, cmd)
@@ -339,9 +329,7 @@ class LeDiagnostic(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             with (
                 mock.patch.object(
-                    __import__(
-                        "script.todo.qemu_manage", fromlist=["x"]
-                    ).subprocess,
+                    __import__("script.todo.qemu_manage", fromlist=["x"]).subprocess,
                     "run",
                     side_effect=sp.TimeoutExpired("x", 30),
                 ),
@@ -465,15 +453,11 @@ class LeConseilAcl(unittest.TestCase):
     def _conseil(self, nodes, acl):
         vus = []
         with (
-            mock.patch.object(
-                self.todo, "_qemu_nvidia_nodes", return_value=nodes
-            ),
+            mock.patch.object(self.todo, "_qemu_nvidia_nodes", return_value=nodes),
             mock.patch.object(self.todo, "_qemu_acl_active", return_value=acl),
             mock.patch(
                 "builtins.print",
-                side_effect=lambda *a, **k: vus.append(
-                    " ".join(str(x) for x in a)
-                ),
+                side_effect=lambda *a, **k: vus.append(" ".join(str(x) for x in a)),
             ),
         ):
             parle = self.todo._qemu_nvidia_acl_advice()
@@ -693,9 +677,7 @@ class La3DParVM(unittest.TestCase):
         todo = TODO.__new__(TODO)
         vus = []
         with (
-            mock.patch.object(
-                TODO, "_qemu_list_domains", lambda s: list(faux)
-            ),
+            mock.patch.object(TODO, "_qemu_list_domains", lambda s: list(faux)),
             mock.patch.object(
                 TODO,
                 "_qemu_dumpxml",
@@ -703,9 +685,7 @@ class La3DParVM(unittest.TestCase):
             ),
             mock.patch(
                 "builtins.print",
-                side_effect=lambda *a, **k: vus.append(
-                    " ".join(str(x) for x in a)
-                ),
+                side_effect=lambda *a, **k: vus.append(" ".join(str(x) for x in a)),
             ),
         ):
             todo._qemu_vm_3d_report()

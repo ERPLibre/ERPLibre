@@ -28,9 +28,7 @@ CONFIG = {
 
 class TestImageDbConfig(unittest.TestCase):
     def test_versions_sorted_numerically_disabled_left_out(self):
-        self.assertEqual(
-            I.versions_with_images(CONFIG), ["9.0", "16.0", "18.0"]
-        )
+        self.assertEqual(I.versions_with_images(CONFIG), ["9.0", "16.0", "18.0"])
 
     def test_images_of_a_version_in_file_order(self):
         self.assertEqual(

@@ -160,9 +160,7 @@ def vm_login_push_cmd(
     )
     redir = f" >> {log_q} 2>&1" if log_q else ""
     echec = t("VM password not delivered; remote desktop login may fail")
-    avert = (
-        f"echo {shlex.quote('   ⚠ ' + echec)}{' >> ' + log_q if log_q else ''}"
-    )
+    avert = f"echo {shlex.quote('   ⚠ ' + echec)}{' >> ' + log_q if log_q else ''}"
     return (
         f'if [ -n "${{{var}-}}" ]; then '
         f"printf '%s\\n' \"${var}\" "
@@ -451,11 +449,7 @@ def _launch_one(
         if name and not pve
         else ""
     )
-    slow = (
-        f"echo {shlex.quote('   ' + msg_slow)} >> {log_q}; "
-        if emulated
-        else ""
-    )
+    slow = f"echo {shlex.quote('   ' + msg_slow)} >> {log_q}; " if emulated else ""
     ssh_fn = (
         f'ssh() {{ command ssh -i {shlex.quote(identity)} "$@"; }}; '
         if identity
@@ -466,7 +460,7 @@ def _launch_one(
     # Le dépôt est gardé par RELAUNCH_GUARD : une relance qui part pendant
     # que l'installation précédente tourne encore n'écrit pas le fichier.
     capture = (
-        f'{VM_LOGIN_SHELL_VAR}="${VM_LOGIN_ENV}"; ' f"unset {VM_LOGIN_ENV}; "
+        f'{VM_LOGIN_SHELL_VAR}="${VM_LOGIN_ENV}"; unset {VM_LOGIN_ENV}; '
         if secret
         else ""
     )
@@ -934,14 +928,10 @@ def relaunch_install(
         if refus:
             raise RelaunchRefused(refus)
         if _claim_alive(vm.get("recreating")):
-            raise RelaunchRefused(
-                t("A recreation of this VM is already under way.")
-            )
+            raise RelaunchRefused(t("A recreation of this VM is already under way."))
         etat, _code = read_status(vm["log"])
         if etat != "failed":
-            raise RelaunchRefused(
-                t("Only a failed install can be relaunched.")
-            )
+            raise RelaunchRefused(t("Only a failed install can be relaunched."))
         if vm.get("uuid") and not vm.get("pve"):
             if local_uuid(name) != vm["uuid"]:
                 raise RelaunchRefused(
@@ -957,9 +947,7 @@ def relaunch_install(
         os.replace(vm["log"], ancien)
         try:
             rang = int(vm.get("relaunches") or 0) + 1
-            note = t("Relaunch {n}; previous log: {path}").format(
-                n=rang, path=ancien
-            )
+            note = t("Relaunch {n}; previous log: {path}").format(n=rang, path=ancien)
             en_tete = dict(vm, notes=list(vm.get("notes") or []) + [note])
             Path(vm["log"]).write_text(
                 _log_header(en_tete, manifest.get("branch") or "", when)
@@ -1041,9 +1029,7 @@ def local_uuid(name: str) -> str:
     base = ["virsh", "--connect", "qemu:///system", "domuuid", name]
     for argv in (base, ["sudo", "-n"] + base):
         try:
-            res = subprocess.run(
-                argv, capture_output=True, text=True, timeout=15
-            )
+            res = subprocess.run(argv, capture_output=True, text=True, timeout=15)
         except (OSError, subprocess.SubprocessError):
             continue
         if res.returncode == 0 and res.stdout.strip():
@@ -1268,31 +1254,25 @@ def scan_log_summary(log_path: str, diag_cap: int = 14) -> dict:
                     continue
                 if nxt.strip() and len(diag) < diag_cap:
                     diag.append(nxt.rstrip())
-            steps.append(
-                {"line": i, "label": match.group(1).strip(), "diag": diag}
-            )
+            steps.append({"line": i, "label": match.group(1).strip(), "diag": diag})
             continue
         if _is_hard_signal(line):
             sig = _error_signature(line)
-            entry = hard.setdefault(
-                sig, {"line": i, "text": line.strip(), "count": 0}
-            )
+            entry = hard.setdefault(sig, {"line": i, "text": line.strip(), "count": 0})
             entry["count"] += 1
             continue
         if "error" in low and not any(ig in line for ig in _LST_IGNORE_ERROR):
             nerr += 1
             key = ("error", _error_signature(line))
-            groups.setdefault(
-                key, {"line": i, "text": line.strip(), "count": 0}
-            )["count"] += 1
-        if "warning" in low and not any(
-            ig in line for ig in _LST_IGNORE_WARNING
-        ):
+            groups.setdefault(key, {"line": i, "text": line.strip(), "count": 0})[
+                "count"
+            ] += 1
+        if "warning" in low and not any(ig in line for ig in _LST_IGNORE_WARNING):
             nwarn += 1
             key = ("warning", _error_signature(line))
-            groups.setdefault(
-                key, {"line": i, "text": line.strip(), "count": 0}
-            )["count"] += 1
+            groups.setdefault(key, {"line": i, "text": line.strip(), "count": 0})[
+                "count"
+            ] += 1
     ordered = sorted(
         ({"kind": k[0], **v} for k, v in groups.items()),
         key=lambda g: (-g["count"], g["line"]),
@@ -1360,9 +1340,7 @@ def scan_log_errors(log_path: str) -> tuple[int, int]:
             continue
         if "error" in low and not any(ig in line for ig in _LST_IGNORE_ERROR):
             nerr += 1
-        if "warning" in low and not any(
-            ig in line for ig in _LST_IGNORE_WARNING
-        ):
+        if "warning" in low and not any(ig in line for ig in _LST_IGNORE_WARNING):
             nwarn += 1
     return nerr, nwarn
 
@@ -1653,10 +1631,7 @@ def _mem_tele(total, avail, sw_total, sw_free) -> str:
         f" · {t('free space')} {_fmt_size(avail)}"
     )
     if sw_total:
-        out += (
-            f" · swap {_fmt_size(max(0, sw_total - sw_free))}"
-            f"/{_fmt_size(sw_total)}"
-        )
+        out += f" · swap {_fmt_size(max(0, sw_total - sw_free))}/{_fmt_size(sw_total)}"
     return out
 
 
@@ -1977,9 +1952,7 @@ def vm_stats_line(name, rec, bps, now, ecrit=None) -> str:
         bits.append(f"{t('total written')} {_fmt_size(ecrit)}")
     ram = ram_pair(rec, now)
     if ram != "-":
-        bits.append(
-            f"🧠 RAM {ram}{fmt_pct(rec['ram_used'], rec['ram_total'])}"
-        )
+        bits.append(f"🧠 RAM {ram}{fmt_pct(rec['ram_used'], rec['ram_total'])}")
     if rec.get("disk_total"):
         bits.append(
             f"💾 {t('disk')} "
@@ -2226,10 +2199,7 @@ def _read_pvestats(vms, now=None):
     # cinq secondes après l'époque tombait dans un cache vide et rendait
     # « l'hôte n'a pas répondu » sans avoir rien demandé. Invisible en
     # production, mais c'est la logique qui est fausse.
-    if (
-        _PVE_CACHE["at"] > 0
-        and maintenant - _PVE_CACHE["at"] < PVE_STATS_INTERVAL
-    ):
+    if _PVE_CACHE["at"] > 0 and maintenant - _PVE_CACHE["at"] < PVE_STATS_INTERVAL:
         return dict(_PVE_CACHE["stats"]), bool(_PVE_CACHE.get("ok"))
     try:
         from script.proxmox import proxmox_deploy as pve
@@ -2247,10 +2217,9 @@ def _read_pvestats(vms, now=None):
             a
             for nom, a in adresses.items()
             if (
-                (
-                    next((v for v in vms if v["name"] == nom), {}).get("pve")
-                    or {}
-                ).get("target")
+                (next((v for v in vms if v["name"] == nom), {}).get("pve") or {}).get(
+                    "target"
+                )
                 == target
             )
         ]
@@ -2332,10 +2301,7 @@ def vm_ssh_prefix(vm, tty=False) -> str:
         # UNE option -J, les rebonds séparés par des virgules : ssh refuse
         # une seconde option -J et s'arrête avant même de se connecter.
         chaine = ",".join(h for h in (info.get("jump"), info["target"]) if h)
-        return (
-            f"{ssh} {SSH_OPTS} -J {shlex.quote(chaine)} "
-            f"{vm_user(vm)}@{adresse}"
-        )
+        return f"{ssh} {SSH_OPTS} -J {shlex.quote(chaine)} {vm_user(vm)}@{adresse}"
     return f"{ssh} {SSH_OPTS} {vm_user(vm)}@{(vm or {}).get('ip')}"
 
 
@@ -2350,12 +2316,9 @@ def pve_host_cmd(info, remote, tty=False) -> str:
     sudo = (info or {}).get("sudo") or ""
     cible = (info or {}).get("target") or ""
     prefixe = f"{sudo}sh -c {shlex.quote(remote)}" if sudo else remote
-    saut = (
-        f"-J {shlex.quote(info['jump'])} " if (info or {}).get("jump") else ""
-    )
+    saut = f"-J {shlex.quote(info['jump'])} " if (info or {}).get("jump") else ""
     return (
-        f"ssh {'-t ' if tty else ''}{saut}{shlex.quote(cible)} "
-        f"{shlex.quote(prefixe)}"
+        f"ssh {'-t ' if tty else ''}{saut}{shlex.quote(cible)} {shlex.quote(prefixe)}"
     )
 
 
@@ -2577,23 +2540,17 @@ def db_restore_cmd(parts, database=DB_RESTORE_NAME, image="base") -> str:
 
     Le code rendu est celui de la restauration, pas celui du redémarrage :
     c'est la restauration qu'on vient lire."""
-    opts = "".join(
-        f" --{key}" for key, _lbl in DB_RESTORE_PARTS if key in parts
-    )
+    opts = "".join(f" --{key}" for key, _lbl in DB_RESTORE_PARTS if key in parts)
     db = shlex.quote(database)
     return (
         "set -u; " + el_dir_cd() + "ver=$(tr -d '[:space:]' < .odoo-version); "
         f'img="odoo${{ver}}_"{shlex.quote(image)}; '
         'if [ ! -f "image_db/$img.zip" ]; then echo "'
-        + _dq(t("No image {img} for this version; available:")).format(
-            img="$img"
-        )
+        + _dq(t("No image {img} for this version; available:")).format(img="$img")
         + '"; ls image_db | sed -n "s/^\\(odoo${ver}_.*\\)\\.zip$/  \\1/p"; '
         "exit 1; fi; "
         'echo "== '
-        + _dq(t("Restoring {db} from {img}")).format(
-            db=_dq(database), img="$img"
-        )
+        + _dq(t("Restoring {db} from {img}")).format(db=_dq(database), img="$img")
         + ' =="; '
         "actif=non; "
         'relance() { if [ "$actif" = oui ]; then actif=fait; '
@@ -2606,9 +2563,7 @@ def db_restore_cmd(parts, database=DB_RESTORE_NAME, image="base") -> str:
         f"{opts}; "
         "rc=$?; "
         "relance; "
-        'echo "== '
-        + _dq(t("Restore finished (code {rc})")).format(rc="$rc")
-        + ' =="; '
+        'echo "== ' + _dq(t("Restore finished (code {rc})")).format(rc="$rc") + ' =="; '
         "exit $rc"
     )
 
@@ -2621,9 +2576,7 @@ def db_restore_lines(parts, database=DB_RESTORE_NAME, image="base") -> list:
     demander. La version de l'image reste « <version> » : elle se lit dans la
     VM, et cet écran ne la connaît pas."""
     lignes = [
-        t("The « {db} » database, if it exists, is DROPPED").format(
-            db=database
-        ),
+        t("The « {db} » database, if it exists, is DROPPED").format(db=database),
         t("then reloaded from the odoo<version>_{image} image of the").format(
             image=image
         ),
@@ -2654,10 +2607,7 @@ def pve_identity_guard(vmid: int, name: str) -> str:
     « $vu » : _dq neutralise ce que la traduction et le nom contiennent."""
     q = shlex.quote(name)
     refus = _dq(
-        t(
-            "REFUSED: VMID {vmid} now carries {seen}, not {name}."
-            " Nothing was deleted."
-        )
+        t("REFUSED: VMID {vmid} now carries {seen}, not {name}. Nothing was deleted.")
     ).format(vmid=int(vmid), seen="$vu", name=_dq(name))
     return (
         f"vu=$(qm config {int(vmid)} 2>/dev/null"
@@ -2697,9 +2647,7 @@ def is_pve_spec(spec) -> bool:
     return bool(((spec or {}).get("host") or {}).get("target"))
 
 
-def recreate_delete_suite_pve(
-    vmid, name, storage="", bridge="", gpu3d=False
-) -> str:
+def recreate_delete_suite_pve(vmid, name, storage="", bridge="", gpu3d=False) -> str:
     """Shell, sur l'hôte Proxmox, qui efface une VM avant sa recréation.
 
     Échoue FERMÉ, et rien n'est détruit avant que tout ait été vérifié :
@@ -2721,20 +2669,19 @@ def recreate_delete_suite_pve(
 
     suite = ""
     if storage:
-        manque = t(
-            "REFUSED: storage {storage} not found. Nothing was deleted."
-        ).format(storage=storage)
+        manque = t("REFUSED: storage {storage} not found. Nothing was deleted.").format(
+            storage=storage
+        )
         suite += (
             f"pvesm status --storage {shlex.quote(storage)} >/dev/null 2>&1 "
             f"|| {refus(manque)}; "
         )
     if bridge:
-        manque = t(
-            "REFUSED: bridge {bridge} not found. Nothing was deleted."
-        ).format(bridge=bridge)
+        manque = t("REFUSED: bridge {bridge} not found. Nothing was deleted.").format(
+            bridge=bridge
+        )
         suite += (
-            f"ip link show {shlex.quote(bridge)} >/dev/null 2>&1 "
-            f"|| {refus(manque)}; "
+            f"ip link show {shlex.quote(bridge)} >/dev/null 2>&1 || {refus(manque)}; "
         )
     if gpu3d:
         manque = t("REFUSED: no render node for 3D. Nothing was deleted.")
@@ -2790,8 +2737,7 @@ def _pve_effacement_lignes(info, verifs, journal, suite) -> list:
     )
     if journal:
         lignes.append(
-            "  "
-            + t("Full command in the session log {log}.").format(log=journal)
+            "  " + t("Full command in the session log {log}.").format(log=journal)
         )
     else:
         lignes.append(f"  {suite}")
@@ -2827,9 +2773,7 @@ def delete_lines_pve(info, name, journal="") -> list:
     quand le nom est connu (delete_suite_pve)."""
     vmid = int((info or {}).get("vmid") or 0)
     verifs = [f"qm config {vmid} = {name}"] if name else []
-    return _pve_effacement_lignes(
-        info, verifs, journal, delete_suite_pve(vmid, name)
-    )
+    return _pve_effacement_lignes(info, verifs, journal, delete_suite_pve(vmid, name))
 
 
 def delete_lines(vm) -> list:
@@ -2872,10 +2816,7 @@ def _refus_autre_domaine(name: str) -> str:
     guillemets doubles : « $vu », l'UUID lu par virsh, s'y développe ; la
     traduction et le nom, neutralisés par _dq, non."""
     return _dq(
-        t(
-            "REFUSED: {name} is no longer the same domain ({seen})."
-            " Nothing was deleted."
-        )
+        t("REFUSED: {name} is no longer the same domain ({seen}). Nothing was deleted.")
     ).format(name=_dq(name), seen="$vu")
 
 
@@ -3021,9 +2962,7 @@ def claim_recreate(session: str, name: str) -> None:
         if vm is None:
             raise RelaunchRefused(t("This VM is not in the session."))
         if _claim_alive(vm.get("recreating")):
-            raise RelaunchRefused(
-                t("A recreation of this VM is already under way.")
-            )
+            raise RelaunchRefused(t("A recreation of this VM is already under way."))
         vm["recreating"] = {"pid": os.getpid(), "since": time.time()}
 
     _rewrite_session(session, marque)
@@ -3105,9 +3044,7 @@ def run_monitor(manifest_path: str, run_app: bool = True, todo=None):
                 )
             with Vertical(id="errbox"):
                 yield Static(f"{head}   ({t('Esc to close')})", id="errtitle")
-                yield RichLog(
-                    id="errlog", highlight=False, markup=False, wrap=True
-                )
+                yield RichLog(id="errlog", highlight=False, markup=False, wrap=True)
 
         def on_mount(self) -> None:
             log = self.query_one("#errlog", RichLog)
@@ -3527,9 +3464,7 @@ def run_monitor(manifest_path: str, run_app: bool = True, todo=None):
             self._cells = {}
             # Historique de durées (ETA) + dossier disque à surveiller.
             self._stats = load_stats()
-            self._disk_dir = (
-                os.path.dirname(vm_disk_path(vms[0])) if vms else "/"
-            )
+            self._disk_dir = os.path.dirname(vm_disk_path(vms[0])) if vms else "/"
             # État libvirt (running/paused/gone), rafraîchi à intervalle LENT.
             self._domstate = {}
             # Statistiques par VM : dernier relevé libvirt, et la fenêtre
@@ -3597,38 +3532,26 @@ def run_monitor(manifest_path: str, run_app: bool = True, todo=None):
             # L'architecture explique à elle seule qu'une installation dure
             # dix fois plus longtemps : s390x et arm64 sont ÉMULÉES sur un
             # hôte amd64. La voir évite de chercher la panne ailleurs.
-            table.add_column(
-                "Arch", key="arch", width=COL_DEFAULT_WIDTHS["arch"]
-            )
+            table.add_column("Arch", key="arch", width=COL_DEFAULT_WIDTHS["arch"])
             table.add_column("⚠", key="err", width=COL_DEFAULT_WIDTHS["err"])
             # width=8 : le plus long libellé restant est « ⏸ pause » (7) —
             # « effacée » (10) est remplacé par l'icône 🗑 (voir plus bas).
-            table.add_column(
-                "État", key="state", width=COL_DEFAULT_WIDTHS["state"]
-            )
+            table.add_column("État", key="state", width=COL_DEFAULT_WIDTHS["state"])
             # « Odoo » : l'UI web répond-elle sur :8069 ? (🟢 up / — down)
-            table.add_column(
-                "Odoo", key="odoo", width=COL_DEFAULT_WIDTHS["odoo"]
-            )
+            table.add_column("Odoo", key="odoo", width=COL_DEFAULT_WIDTHS["odoo"])
             table.add_column(
                 "Durée", key="elapsed", width=COL_DEFAULT_WIDTHS["elapsed"]
             )
             # Statistiques de la VM. « Écrit/s » est une MOYENNE sur dix
             # secondes : le disque d'une installation travaille par rafales,
             # et l'instantané n'y montrait que des 0 et des pics.
-            table.add_column(
-                "Écrit/s", key="wr", width=COL_DEFAULT_WIDTHS["wr"]
-            )
+            table.add_column("Écrit/s", key="wr", width=COL_DEFAULT_WIDTHS["wr"])
             table.add_column("RAM", key="ram", width=COL_DEFAULT_WIDTHS["ram"])
-            table.add_column(
-                "Disque", key="disk", width=COL_DEFAULT_WIDTHS["disk"]
-            )
+            table.add_column("Disque", key="disk", width=COL_DEFAULT_WIDTHS["disk"])
             for i, vm in enumerate(vms, 1):
                 table.add_row(*_cellules_initiales(i, vm), key=vm["name"])
             # max_lines borne la mémoire/rendu (un install verbeux × 30 VM).
-            self._log = RichLog(
-                id="log", highlight=False, markup=False, max_lines=5000
-            )
+            self._log = RichLog(id="log", highlight=False, markup=False, max_lines=5000)
             with Horizontal():
                 yield table
                 yield self._log
@@ -3795,10 +3718,7 @@ def run_monitor(manifest_path: str, run_app: bool = True, todo=None):
                     # début de l'installation) : le qcow2 existe déjà, et
                     # st_blocks dit ce qu'il occupe. Sans total à annoncer.
                     disks[name] = _fmt_size(disk_actual_size(vm_disk_path(vm)))
-                if (
-                    name not in self._final
-                    and self._domstate.get(name) != "gone"
-                ):
+                if name not in self._final and self._domstate.get(name) != "gone":
                     st = read_status(vm["log"])
                     status[name] = st
                     # À la complétion (succès OU échec), on ANALYSE le log
@@ -3898,8 +3818,7 @@ def run_monitor(manifest_path: str, run_app: bool = True, todo=None):
                         # ajoutée ne compte pas le temps passé avant elle.
                         elapsed = max(
                             0.0,
-                            finished_at(vm["log"], now)
-                            - vm.get("started", started),
+                            finished_at(vm["log"], now) - vm.get("started", started),
                         )
                         self._final[name] = (state, code, elapsed)
                         self._final_ino[name] = _inode(vm["log"])
@@ -3915,9 +3834,7 @@ def run_monitor(manifest_path: str, run_app: bool = True, todo=None):
                         self._stats = load_stats()
                         lbl = "✅" if state == "done" else f"❌ ({code})"
                         self._set_cell(table, name, "state", lbl)
-                        self._set_cell(
-                            table, name, "elapsed", self._fmt(elapsed)
-                        )
+                        self._set_cell(table, name, "elapsed", self._fmt(elapsed))
                         # Colonne ⚠ (à gauche d'État) : erreurs détectées dans
                         # le log, y compris pour un « succès ».
                         self._set_cell(
@@ -3927,9 +3844,7 @@ def run_monitor(manifest_path: str, run_app: bool = True, todo=None):
                             self._err_label(self._errcount.get(name)),
                         )
                     elif ds == "paused":
-                        self._set_cell(
-                            table, name, "state", f"⏸ {t('paused')}"
-                        )
+                        self._set_cell(table, name, "state", f"⏸ {t('paused')}")
                     else:
                         self._set_cell(
                             table,
@@ -3942,13 +3857,9 @@ def run_monitor(manifest_path: str, run_app: bool = True, todo=None):
                             debut = vm.get("started", started)
                             remaining.append(max(0, ref - (now - debut)))
                 done = len(self._final)
-                eta = (
-                    f" · ETA ~{_fmt_secs(max(remaining))}" if remaining else ""
-                )
+                eta = f" · ETA ~{_fmt_secs(max(remaining))}" if remaining else ""
                 # Max de durée : la VM TERMINÉE la plus lente (pire cas).
-                max_dur = max(
-                    (el for _s, _c, el in self._final.values()), default=0
-                )
+                max_dur = max((el for _s, _c, el in self._final.values()), default=0)
                 maxd = f" · max {self._fmt(max_dur)}" if max_dur else ""
                 self.sub_title = (
                     f"{done}/{len(vms)} {t('completed')} · "
@@ -4049,9 +3960,7 @@ def run_monitor(manifest_path: str, run_app: bool = True, todo=None):
             name = vm["name"]
             depart = self._offsets.get(name, 0)
             try:
-                new, off = await asyncio.to_thread(
-                    _read_new, vm["log"], depart
-                )
+                new, off = await asyncio.to_thread(_read_new, vm["log"], depart)
             except Exception:
                 return
             # Une relance a remis l'offset à zéro pendant la lecture : ce
@@ -4076,9 +3985,7 @@ def run_monitor(manifest_path: str, run_app: bool = True, todo=None):
             # Une VM posée sur un hôte Proxmox est ABSENTE de « virsh list » :
             # elle passait donc pour EFFACÉE, ce qui éteignait du même coup
             # ses colonnes vivantes. Son état vient de l'hôte.
-            distants, hote_ok = await asyncio.to_thread(
-                read_pvestats_detail, vms
-            )
+            distants, hote_ok = await asyncio.to_thread(read_pvestats_detail, vms)
             for vm in vms:
                 nom = vm["name"]
                 if vm.get("pve"):
@@ -4107,9 +4014,7 @@ def run_monitor(manifest_path: str, run_app: bool = True, todo=None):
                     # création, peut-être vraiment partie. On compte.
                     if not compte:
                         continue
-                    self._pve_absences[nom] = (
-                        self._pve_absences.get(nom, 0) + 1
-                    )
+                    self._pve_absences[nom] = self._pve_absences.get(nom, 0) + 1
                     if self._pve_absences[nom] >= PVE_ABSENCES_AVANT_EFFACEE:
                         self._domstate[nom] = "gone"
                     continue
@@ -4122,9 +4027,7 @@ def run_monitor(manifest_path: str, run_app: bool = True, todo=None):
                     # compte avant de conclure.
                     if not compte:
                         continue
-                    self._pve_absences[nom] = (
-                        self._pve_absences.get(nom, 0) + 1
-                    )
+                    self._pve_absences[nom] = self._pve_absences.get(nom, 0) + 1
                     if self._pve_absences[nom] >= PVE_ABSENCES_AVANT_EFFACEE:
                         self._domstate[nom] = "gone"
                     continue
@@ -4223,9 +4126,7 @@ def run_monitor(manifest_path: str, run_app: bool = True, todo=None):
                 cmd = pve_host_cmd(
                     info, f"qm terminal {int(info.get('vmid') or 0)}", tty=True
                 )
-                titre = (
-                    f"qm terminal {info.get('vmid')} @ {info.get('target')}"
-                )
+                titre = f"qm terminal {info.get('vmid')} @ {info.get('target')}"
                 sortie = "Ctrl+O"
             else:
                 cmd = (
@@ -4260,9 +4161,7 @@ def run_monitor(manifest_path: str, run_app: bool = True, todo=None):
             port = 18069
             argv_tunnel = web_tunnel_argv(vm.get("pve"), port)
             url = (
-                f"http://127.0.0.1:{port}"
-                if argv_tunnel
-                else f"http://{vm['ip']}:8069"
+                f"http://127.0.0.1:{port}" if argv_tunnel else f"http://{vm['ip']}:8069"
             )
             with self.suspend():
                 proc = None
@@ -4310,11 +4209,7 @@ def run_monitor(manifest_path: str, run_app: bool = True, todo=None):
                 for i, b in enumerate(available, 1):
                     print(f"  [{i}] {b}{' *' if i == 1 else ''}")
                 print("  [i] Installer un autre navigateur")
-                sel = (
-                    input(f"Choix (numéro, vide = {available[0]}) : ")
-                    .strip()
-                    .lower()
-                )
+                sel = input(f"Choix (numéro, vide = {available[0]}) : ").strip().lower()
                 if sel == "i":
                     return self._install_cli_browser()
                 if not sel:
@@ -4388,9 +4283,7 @@ def run_monitor(manifest_path: str, run_app: bool = True, todo=None):
                 return
             errs, warns = scan_log_error_lines(vm["log"])
             summary = scan_log_summary(vm["log"])
-            self.push_screen(
-                ErrorLinesScreen(vm["name"], errs, warns, summary)
-            )
+            self.push_screen(ErrorLinesScreen(vm["name"], errs, warns, summary))
 
         def on_click(self, event) -> None:
             # Clic sur le sommaire de stats -> déplie / replie le détail.
@@ -4472,9 +4365,7 @@ def run_monitor(manifest_path: str, run_app: bool = True, todo=None):
             if key is None:
                 return
             col = table.columns[key]
-            width = max(
-                self.COL_MIN, min(self.COL_MAX, (col.width or 0) + delta)
-            )
+            width = max(self.COL_MIN, min(self.COL_MAX, (col.width or 0) + delta))
             if width == col.width:
                 # Butée atteinte : le SEUL cas où il faut le dire, puisque
                 # rien ne bougera à l'écran pour l'expliquer.
@@ -4554,9 +4445,7 @@ def run_monitor(manifest_path: str, run_app: bool = True, todo=None):
                 if kind == "update":
                     self._run_update(vm, parts)
                 elif kind == "restart":
-                    self._run_in_vm(
-                        vm, restart_odoo_cmd(), t("Restarting Odoo")
-                    )
+                    self._run_in_vm(vm, restart_odoo_cmd(), t("Restarting Odoo"))
                 elif kind == "dbrestore":
                     self._ask_db_restore(vm, *parts)
                 elif kind == "delete":
@@ -4581,8 +4470,7 @@ def run_monitor(manifest_path: str, run_app: bool = True, todo=None):
             with self.suspend():
                 print(f"\n=== {title} — {vm['name']} ===")
                 os.system(
-                    f"{avant}{vm_ssh_prefix(vm, tty=True)} {shlex.quote(cmd)}"
-                    " || true"
+                    f"{avant}{vm_ssh_prefix(vm, tty=True)} {shlex.quote(cmd)} || true"
                 )
                 input(f"\n{t('Press Enter to return to the monitor')}… ")
 
@@ -4612,9 +4500,7 @@ def run_monitor(manifest_path: str, run_app: bool = True, todo=None):
             d'identité s'exécute sur son hôte (voir _ask_db_restore)."""
             nom = vm["name"]
             if self._domstate.get(nom) == "gone":
-                return t("{name} was deleted: restore refused.").format(
-                    name=nom
-                )
+                return t("{name} was deleted: restore refused.").format(name=nom)
             if vm.get("pve"):
                 return ""
             if vm.get("uuid") and local_uuid(nom) != vm["uuid"]:
@@ -4665,9 +4551,7 @@ def run_monitor(manifest_path: str, run_app: bool = True, todo=None):
                 garde = (
                     pve_host_cmd(
                         info,
-                        pve_identity_guard(
-                            int(info.get("vmid") or 0), vm["name"]
-                        ),
+                        pve_identity_guard(int(info.get("vmid") or 0), vm["name"]),
                     )
                     if info
                     else ""
@@ -4771,8 +4655,7 @@ def run_monitor(manifest_path: str, run_app: bool = True, todo=None):
                 (
                     r
                     for r in (
-                        relaunch_refusal(manifest, self._vm_by_name(n))
-                        for n in noms
+                        relaunch_refusal(manifest, self._vm_by_name(n)) for n in noms
                     )
                     if r
                 ),
@@ -4848,9 +4731,7 @@ def run_monitor(manifest_path: str, run_app: bool = True, todo=None):
                 self._reset_row(nom, entree)
                 relancees.append(nom)
             if relancees:
-                self.notify(
-                    t("Relaunched: {names}").format(names=", ".join(relancees))
-                )
+                self.notify(t("Relaunched: {names}").format(names=", ".join(relancees)))
             if refus:
                 self.notify("\n".join(refus), severity="warning", timeout=20)
             await self._tick_table()
@@ -4895,9 +4776,7 @@ def run_monitor(manifest_path: str, run_app: bool = True, todo=None):
                 # destruction : une version retirée du catalogue depuis le
                 # déploiement ne se recréerait plus, et la VM serait perdue.
                 try:
-                    todo._pve_vm_commands(
-                        todo._qemu_import_module(), cible, spec
-                    )
+                    todo._pve_vm_commands(todo._qemu_import_module(), cible, spec)
                 except Exception:
                     return t(
                         "The kept parameters no longer build this VM (the"
@@ -4947,8 +4826,7 @@ def run_monitor(manifest_path: str, run_app: bool = True, todo=None):
                 entete,
                 "  "
                 + " ".join(
-                    str(cible.get(k) or "")
-                    for k in ("distro", "version", "arch")
+                    str(cible.get(k) or "") for k in ("distro", "version", "arch")
                 )
                 + f" · {cible.get('ram', '?')} MiB · "
                 f"{cible.get('vcpus', '?')} vCPU · {cible.get('disk', '?')}",
@@ -5099,22 +4977,12 @@ def run_monitor(manifest_path: str, run_app: bool = True, todo=None):
                     if ok:
                         arretes = stop_launchers(vm["log"])
                         if arretes:
-                            print(
-                                t("Previous launcher stopped: {n}").format(
-                                    n=arretes
-                                )
-                            )
+                            print(t("Previous launcher stopped: {n}").format(n=arretes))
                     if not ok:
                         print(
-                            "\n"
-                            + t(
-                                "Deletion refused or failed: nothing"
-                                " recreated."
-                            )
+                            "\n" + t("Deletion refused or failed: nothing recreated.")
                         )
-                        input(
-                            f"\n{t('Press Enter to return to the monitor')}… "
-                        )
+                        input(f"\n{t('Press Enter to return to the monitor')}… ")
                         return False
                     if vm.get("pve"):
                         return True
@@ -5125,9 +4993,7 @@ def run_monitor(manifest_path: str, run_app: bool = True, todo=None):
                     except Exception as exc:  # le ménage n'empêche rien
                         print(f"  ⚠ {exc}")
             except SuspendNotSupported:
-                self.notify(
-                    t("This terminal cannot be handed back."), severity="error"
-                )
+                self.notify(t("This terminal cannot be handed back."), severity="error")
                 return False
             return True
 
@@ -5160,18 +5026,14 @@ def run_monitor(manifest_path: str, run_app: bool = True, todo=None):
                 if ino is None or ino == self._final_ino.get(nom, ino):
                     continue
                 try:
-                    lu = json.loads(
-                        Path(manifest_path).read_text(encoding="utf-8")
-                    )
+                    lu = json.loads(Path(manifest_path).read_text(encoding="utf-8"))
                 except (OSError, ValueError):
                     continue
                 entree = next(
                     (v for v in lu.get("vms", []) if v.get("name") == nom),
                     None,
                 )
-                if entree is None or entree.get("started") == vm.get(
-                    "started"
-                ):
+                if entree is None or entree.get("started") == vm.get("started"):
                     continue
                 self._reset_row(nom, entree)
 
@@ -5460,20 +5322,12 @@ def run_monitor(manifest_path: str, run_app: bool = True, todo=None):
                 sans_ip = list(res.get("no_ip") or [])
                 lignes = [f"{t('Added:')} {ajoutees}"]
                 if recreees:
-                    lignes = [
-                        t("Recreated: {names}").format(
-                            names=", ".join(recreees)
-                        )
-                    ]
+                    lignes = [t("Recreated: {names}").format(names=", ".join(recreees))]
                 if echecs:
-                    lignes.append(
-                        f"{t('Creation failed:')} {', '.join(echecs)}"
-                    )
+                    lignes.append(f"{t('Creation failed:')} {', '.join(echecs)}")
                     # deploy_qemu y a laissé sa sortie complète.
                     for nom in echecs:
-                        lignes.append(
-                            f"  {session_dir() / (nom + '-create.log')}"
-                        )
+                        lignes.append(f"  {session_dir() / (nom + '-create.log')}")
                 if sans_ip:
                     lignes.append(f"{t('no IP:')} {', '.join(sans_ip)}")
                 if erreur:
@@ -5513,9 +5367,7 @@ def run_monitor(manifest_path: str, run_app: bool = True, todo=None):
                     )
                     continue
                 self._offsets[name] = 0
-                table.add_row(
-                    *_cellules_initiales(len(vms) + 1, entry), key=name
-                )
+                table.add_row(*_cellules_initiales(len(vms) + 1, entry), key=name)
                 vms.append(entry)
                 if self._selected is None:
                     self._selected = name
@@ -5558,9 +5410,7 @@ def run_monitor(manifest_path: str, run_app: bool = True, todo=None):
 
             suite = "Creation goes on unseen; reopen the monitor to see it."
             self.push_screen(
-                ConfirmScreen(
-                    t("VMs are being added. Quit?"), [t(suite)], t("Quit")
-                ),
+                ConfirmScreen(t("VMs are being added. Quit?"), [t(suite)], t("Quit")),
                 confirmed,
             )
 

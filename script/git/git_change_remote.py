@@ -10,9 +10,7 @@ import sys
 from git import Repo
 from retrying import retry  # pip install retrying
 
-new_path = os.path.normpath(
-    os.path.join(os.path.dirname(__file__), "..", "..")
-)
+new_path = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.append(new_path)
 
 from script.git.git_tool import GitTool
@@ -139,16 +137,12 @@ def main():
         #     #     print(f"ERROR, missing branch 12.0 for {repo_dir_root}")
 
         _logger.info(
-            f"Fork {url} on dir {repo_dir_root} for organization"
-            f" {organization_name}"
+            f"Fork {url} on dir {repo_dir_root} for organization {organization_name}"
         )
 
         try:
             upstream_remote = cloned_repo.remote(upstream_name)
-            print(
-                'Remote "%s" already exists in %s'
-                % (upstream_name, repo_dir_root)
-            )
+            print('Remote "%s" already exists in %s' % (upstream_name, repo_dir_root))
         except ValueError:
             upstream_remote = retry(
                 wait_exponential_multiplier=1000, stop_max_delay=15000
@@ -162,9 +156,7 @@ def main():
             )()
             print('Remote "%s" fetched' % upstream_name)
         except Exception:
-            print(
-                f"ERROR git {repo_dir_root} remote {upstream_name} not exist."
-            )
+            print(f"ERROR git {repo_dir_root} remote {upstream_name} not exist.")
             upstream_remote.remove(cloned_repo, upstream_name)
 
 

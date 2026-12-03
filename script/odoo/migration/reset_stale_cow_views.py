@@ -81,9 +81,7 @@ def run_psql(database, sql):
         text=True,
     )
     if result.returncode:
-        raise RuntimeError(
-            f"Query failed on '{database}': {result.stderr.strip()}"
-        )
+        raise RuntimeError(f"Query failed on '{database}': {result.stderr.strip()}")
     return result.stdout
 
 
@@ -199,9 +197,7 @@ def analyse(database):
     etree = require_lxml()
     views = fetch_views(database)
     module_by_key = {
-        v["key"]: v
-        for v in views.values()
-        if v["website_id"] is None and v["key"]
+        v["key"]: v for v in views.values() if v["website_id"] is None and v["key"]
     }
     children = {}
     for view in views.values():
@@ -279,8 +275,7 @@ def render_broken(cow_view, module_view, broken):
         )
     else:
         lines.append(
-            f"  {t('These children no longer find their anchor in the copy')}"
-            " :"
+            f"  {t('These children no longer find their anchor in the copy')} :"
         )
         for child_id, expr in broken:
             lines.append(f"      {t('child')} {child_id} : {expr}")
@@ -306,9 +301,7 @@ def backup(database, cow_view, directory):
     """Store the arch about to be replaced, and return the file path."""
     os.makedirs(directory, exist_ok=True)
     stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-    path = os.path.join(
-        directory, f"{cow_view['key']}_{cow_view['id']}_{stamp}.json"
-    )
+    path = os.path.join(directory, f"{cow_view['key']}_{cow_view['id']}_{stamp}.json")
     with open(path, "w", encoding="utf-8") as fh:
         json.dump(
             {
@@ -458,8 +451,7 @@ def main():
         honoured.add(cow_view["key"])
         if not module_view:
             print(
-                f"⏭  {cow_view['key']} :"
-                f" {t('no module view to reset onto, skipped.')}"
+                f"⏭  {cow_view['key']} : {t('no module view to reset onto, skipped.')}"
             )
             continue
         if not config.apply:

@@ -70,9 +70,7 @@ def run_psql(database, sql):
         text=True,
     )
     if result.returncode:
-        raise RuntimeError(
-            f"Query failed on '{database}': {result.stderr.strip()}"
-        )
+        raise RuntimeError(f"Query failed on '{database}': {result.stderr.strip()}")
     return result.stdout
 
 
@@ -112,9 +110,7 @@ def collect(database):
 
 def save(database, label, output_dir):
     """Write a snapshot and return its path."""
-    directory = output_dir or os.path.join(
-        DEFAULT_DIR, database, "cow_snapshots"
-    )
+    directory = output_dir or os.path.join(DEFAULT_DIR, database, "cow_snapshots")
     os.makedirs(directory, exist_ok=True)
     lst_view = collect(database)
     payload = {
@@ -176,9 +172,7 @@ def diff(path_before, path_after):
                         f" {new.get('arch_len')} {t('chars')})"
                     )
                 else:
-                    lst_field.append(
-                        f"{field}: {old.get(field)} -> {new.get(field)}"
-                    )
+                    lst_field.append(f"{field}: {old.get(field)} -> {new.get(field)}")
         if lst_field:
             lst_changed.append((view_id, new.get("key"), lst_field))
 

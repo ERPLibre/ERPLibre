@@ -143,15 +143,19 @@ What it runs underneath, and what to match when writing by hand:
 
 | Kind | Tool and settings |
 |------|-------------------|
-| Python | `isort --profile black -l 79`, then `black -l 79 --preview -t py37` |
+| Python, addons | `script/maintenance/format_addon.py`: the norm the repository declares, at the tool version it pins; none declared, the OCA profile `conf/ruff.addons.toml` on modified lines only, an untracked file in full |
+| Python, tooling | ruff configured by `.ruff.toml` |
 | XML | prettier + `@prettier/plugin-xml`, tab-width 4, print-width 120 |
 | XML under `data/` | same, print-width 999999999 — long data strings stay on one line |
 | js, css, scss, html | prettier, tab-width 4, print-width 120, no bracket spacing |
 | Shell | `shfmt -i 2 -ci -w` |
 
-black and isort run from `.venv.erplibre`, prettier from the repo-pinned
+The tooling's ruff runs from `.venv.erplibre`; format_addon.py runs each
+repository's tool in a venv at its version, under
+`~/.cache/erplibre/format_tools/`; prettier runs from the repo-pinned
 `./node_modules/.bin` — a globally installed prettier is a different version
 and reformats differently. Nothing under `not_supported_files/` is formatted.
+`format_addon.py --explain <repository>` says which rule a repository gets.
 
 **What NOT to run**, each verified absent from this checkout rather than
 assumed:
@@ -168,8 +172,10 @@ assumed:
   `git config core.hooksPath script/git/hooks`.
 
 **A vendored OCA addon** under `odoo<VERSION>/addons/OCA_*` carries its own
-`.pre-commit-config.yaml`: run THAT from its directory instead of the ERPLibre
-format scripts, so the patch matches what upstream will accept.
+`.pre-commit-config.yaml`: `make format` applies its ruff hooks at their
+pinned version; its other hooks (pylint-odoo, prettier, the readme generator)
+run with pre-commit from its directory, so the patch matches what upstream
+will accept.
 
 ### 4. Lint
 

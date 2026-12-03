@@ -115,9 +115,7 @@ class DepotsAvecManifeste(unittest.TestCase):
         return chemin, clone
 
     def projet(self, nom, chemin, **attrs):
-        texte = " ".join(
-            f'{k.replace("_", "-")}="{v}"' for k, v in attrs.items()
-        )
+        texte = " ".join(f'{k.replace("_", "-")}="{v}"' for k, v in attrs.items())
         self.lignes.append(
             f'  <project name="{nom}" path="{chemin}" remote="{REMOTE_FORK}"'
             f' revision="X.0_dev" {texte}/>'
@@ -161,9 +159,7 @@ class TestPreparerRemote(DepotsAvecManifeste):
         self.assertEqual(
             _git(self.clone, "config", "remote.U.url"), self.url("web.git")
         )
-        self.assertEqual(
-            _git(self.clone, "config", "remote.U.tagOpt"), "--no-tags"
-        )
+        self.assertEqual(_git(self.clone, "config", "remote.U.tagOpt"), "--no-tags")
 
     def test_le_remote_ajoute_ne_suit_que_la_branche_declaree(self):
         """Un « git fetch U » sans argument n'amène que la branche amont
@@ -238,9 +234,7 @@ class TestPreparerRemote(DepotsAvecManifeste):
     def test_remote_present_a_la_meme_url(self):
         _git(self.clone, "remote", "add", "U", self.url("web.git"))
         self.assertEqual(
-            repo_upgrade.preparer_remote(
-                self.clone, self.amont_declare("web.git")
-            ),
+            repo_upgrade.preparer_remote(self.clone, self.amont_declare("web.git")),
             ("present", self.url("web.git")),
         )
 
@@ -248,9 +242,7 @@ class TestPreparerRemote(DepotsAvecManifeste):
         ailleurs = "file:///nulle-part/web.git"
         _git(self.clone, "remote", "add", "U", ailleurs)
         self.assertEqual(
-            repo_upgrade.preparer_remote(
-                self.clone, self.amont_declare("web.git")
-            ),
+            repo_upgrade.preparer_remote(self.clone, self.amont_declare("web.git")),
             ("autre_url", ailleurs),
         )
         self.assertEqual(_git(self.clone, "config", "remote.U.url"), ailleurs)
@@ -294,9 +286,7 @@ class TestRecupererParLeRemote(DepotsAvecManifeste):
     def test_la_branche_de_suivi_et_fetch_head_avancent(self):
         _chemin, clone = self.forker("web.git")
         tip = self.commit(self.travail, "amont deux")
-        _git(
-            self.travail, "push", "-q", self.url("web.git"), "HEAD:principale"
-        )
+        _git(self.travail, "push", "-q", self.url("web.git"), "HEAD:principale")
         repo_upgrade.preparer_remote(clone, self.amont_declare("web.git"))
         self.assertTrue(
             repo_upgrade.recuperer_amont(
@@ -372,8 +362,7 @@ class TestAjouterRemotes(DepotsAvecManifeste):
         self.assertEqual(autre["url_en_place"], "file:///nulle-part/autre.git")
         self.assertEqual(
             autre["commande"],
-            f"git -C {autre['chemin']} remote set-url U"
-            f" {self.url('autre.git')}",
+            f"git -C {autre['chemin']} remote set-url U {self.url('autre.git')}",
         )
         clone = os.path.join(self.racine, autre["chemin"])
         self.assertEqual(
@@ -389,9 +378,7 @@ class TestAjouterRemotes(DepotsAvecManifeste):
             lourd["commande"],
             f"git -C {lourd['chemin']} fetch --depth=10 U principale",
         )
-        self.assertEqual(
-            _git(self.superficiel, "for-each-ref", "refs/remotes/U"), ""
-        )
+        self.assertEqual(_git(self.superficiel, "for-each-ref", "refs/remotes/U"), "")
         self.assertEqual(
             _git(self.superficiel, "config", "--get-all", "remote.U.fetch"),
             "+refs/heads/principale:refs/remotes/U/principale",
@@ -400,9 +387,7 @@ class TestAjouterRemotes(DepotsAvecManifeste):
             _git(self.superficiel, "config", "remote.U.skipFetchAll"), "true"
         )
         _git(self.superficiel, "fetch", "-q", "--all")
-        self.assertEqual(
-            _git(self.superficiel, "for-each-ref", "refs/remotes/U"), ""
-        )
+        self.assertEqual(_git(self.superficiel, "for-each-ref", "refs/remotes/U"), "")
 
     def test_la_comparaison_des_gels_saute_le_remote_du_clone_superficiel(
         self,
@@ -419,13 +404,9 @@ class TestAjouterRemotes(DepotsAvecManifeste):
             self.url("lourd.git"),
             "HEAD:principale",
         )
-        self.assertEqual(
-            git_freeze_diff.fetch_commits(self.superficiel, [sha]), [sha]
-        )
+        self.assertEqual(git_freeze_diff.fetch_commits(self.superficiel, [sha]), [sha])
         _git(self.superficiel, "config", "remote.U.skipFetchAll", "false")
-        self.assertEqual(
-            git_freeze_diff.fetch_commits(self.superficiel, [sha]), []
-        )
+        self.assertEqual(git_freeze_diff.fetch_commits(self.superficiel, [sha]), [])
 
     def test_les_forks_sautes_disent_pourquoi(self):
         self.assertEqual(
@@ -441,9 +422,7 @@ class TestAjouterRemotes(DepotsAvecManifeste):
         texte = repo_upgrade.render_remotes(self.lst, VERSION, colour=False)
         for x in self.lst:
             self.assertIn(x["chemin"], texte)
-        self.assertIn(
-            repo_upgrade.t("Skipped: upstream not declared") + " (2)", texte
-        )
+        self.assertIn(repo_upgrade.t("Skipped: upstream not declared") + " (2)", texte)
         self.assertIn(self.par_nom["autre"]["commande"], texte)
         self.assertIn(self.par_nom["lourd"]["commande"], texte)
         self.assertIn(
@@ -485,9 +464,7 @@ class TestDiagnostiquerParLeRemote(DepotsAvecManifeste):
     def test_le_diagnostic_pose_le_remote_et_vise_sa_branche(self):
         chemin, clone = self.forker("web.git")
         self.commit(self.travail, "amont deux")
-        _git(
-            self.travail, "push", "-q", self.url("web.git"), "HEAD:principale"
-        )
+        _git(self.travail, "push", "-q", self.url("web.git"), "HEAD:principale")
         constat = {
             "chemin": chemin,
             "amont": self.amont_declare("web.git"),
@@ -501,9 +478,7 @@ class TestDiagnostiquerParLeRemote(DepotsAvecManifeste):
             _git(self.travail, "rev-parse", "HEAD"),
         )
         # L'état montré s'épingle : le commit amont et HEAD, en entier.
-        self.assertEqual(
-            res["cible_sha"], _git(self.travail, "rev-parse", "HEAD")
-        )
+        self.assertEqual(res["cible_sha"], _git(self.travail, "rev-parse", "HEAD"))
         self.assertEqual(res["head"], _git(clone, "rev-parse", "HEAD"))
 
 
@@ -596,9 +571,7 @@ class TestVerdictsSurDeVraisDepots(DepotsAvecManifeste):
         res = self.diagnostiquer("intact.git", chemin)
         self.assertEqual(res["verdict"], "absorbe", res.get("motif"))
         self.assertEqual(self.etat_local(clone), avant)
-        self.assertEqual(
-            _git(clone, "remote"), "\n".join(sorted([REMOTE_FORK, "U"]))
-        )
+        self.assertEqual(_git(clone, "remote"), "\n".join(sorted([REMOTE_FORK, "U"])))
 
 
 class TestCatalogue(unittest.TestCase):
@@ -647,9 +620,7 @@ class TestToutesLesVersions(unittest.TestCase):
         open(os.path.join(self.racine, "odoo17.0"), "w").close()
         for version in ("9.0", "16.0", "17.0"):
             open(
-                os.path.join(
-                    self.manifestes, f"git_manifest_odoo{version}.xml"
-                ),
+                os.path.join(self.manifestes, f"git_manifest_odoo{version}.xml"),
                 "w",
             ).close()
 
@@ -693,9 +664,7 @@ class TestToutesLesVersions(unittest.TestCase):
         self.assertEqual(["9.0", "16.0"], vues)
         self.assertEqual(1, code)
         charge = json.loads(sortie.getvalue())
-        self.assertEqual(
-            ["9.0", "16.0"], [x["version"] for x in charge["versions"]]
-        )
+        self.assertEqual(["9.0", "16.0"], [x["version"] for x in charge["versions"]])
 
     def test_sans_version_la_cli_sort_en_2(self):
         import contextlib

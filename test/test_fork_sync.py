@@ -23,9 +23,7 @@ class Client:
     def __init__(self, parent="OCA/web", code=200, corps=None):
         self.parent = parent
         self.code = code
-        self.corps = (
-            corps if corps is not None else {"merge_type": "fast-forward"}
-        )
+        self.corps = corps if corps is not None else {"merge_type": "fast-forward"}
         self.synchros = []
 
     def depot(self, proprietaire, nom):
@@ -50,9 +48,7 @@ class TestLesGardes(unittest.TestCase):
             (422, {"message": "non"}, "refus"),
         ):
             self.assertEqual(
-                mr.synchroniser_un_fork(
-                    Client(code=code, corps=corps), *FORK[1:]
-                )[0],
+                mr.synchroniser_un_fork(Client(code=code, corps=corps), *FORK[1:])[0],
                 etat,
             )
 
@@ -65,14 +61,10 @@ class TestLesGardes(unittest.TestCase):
             (Client(parent=None), FORK[1:]),
         )
         for client, entree in cas:
-            self.assertEqual(
-                mr.synchroniser_un_fork(client, *entree)[0], "ignore"
-            )
+            self.assertEqual(mr.synchroniser_un_fork(client, *entree)[0], "ignore")
             self.assertEqual(client.synchros, [])
         client = Client(parent="oca/WEB")
-        self.assertEqual(
-            mr.synchroniser_un_fork(client, *FORK[1:])[0], "avance"
-        )
+        self.assertEqual(mr.synchroniser_un_fork(client, *FORK[1:])[0], "avance")
 
     def test_an_api_error_stays_with_its_fork(self):
         res = mr.synchroniser_forks(Client(code=500), [FORK, FORK])
@@ -99,9 +91,7 @@ class TestLesForks(unittest.TestCase):
         }
         liste = [(fork, "Org", "web"), (autre, "OCA", "tools")]
         with (
-            mock.patch.object(
-                mr, "projets_github", return_value=(remotes, liste)
-            ),
+            mock.patch.object(mr, "projets_github", return_value=(remotes, liste)),
             mock.patch.object(
                 mr.repo_upgrade,
                 "resoudre_amont",
@@ -141,17 +131,13 @@ class TestLeMenu(unittest.TestCase):
         todo = TODO.__new__(TODO)
         client = client or Client()
         with (
-            mock.patch.object(
-                gm.repo_upgrade, "version_active", return_value="18.0"
-            ),
+            mock.patch.object(gm.repo_upgrade, "version_active", return_value="18.0"),
             mock.patch.object(
                 gm.manifest_repo,
                 "forks_du_manifeste",
                 return_value=[FORK, FORK],
             ),
-            mock.patch.object(
-                gm.manifest_repo, "mode_gele", return_value=gele
-            ),
+            mock.patch.object(gm.manifest_repo, "mode_gele", return_value=gele),
             mock.patch.object(TODO, "_git_client", return_value=client),
             mock.patch("builtins.input", return_value=saisie),
             mock.patch("builtins.print") as sortie,

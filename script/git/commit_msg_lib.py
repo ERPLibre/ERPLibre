@@ -130,9 +130,7 @@ def body_of(message: str, trailers: bool = False) -> str:
     """
     gardees = _apres_le_sujet(message)
     if not trailers:
-        gardees = [
-            ligne for ligne in gardees if not TRAILER.match(ligne.strip())
-        ]
+        gardees = [ligne for ligne in gardees if not TRAILER.match(ligne.strip())]
     return "\n".join(gardees)
 
 
@@ -246,10 +244,7 @@ def _check_body(sans_trailers: str, avec_trailers: str) -> list:
     comptes = sorted(set(par_motif.get("compte", [])))
     if comptes:
         problems.append(
-            t(
-                "the body carries an account path: %s….\n"
-                "     Write ~/ or /home/<user>/."
-            )
+            t("the body carries an account path: %s….\n     Write ~/ or /home/<user>/.")
             % comptes[0]
         )
 
@@ -292,10 +287,7 @@ def _check_langues(subject: str, sans_trailers: str) -> list:
             )
             % ("[%s] …" % (tag or "TAG"))
         ]
-    return [
-        t("French subject: %s") % probleme
-        for probleme in _check_subject(titre)
-    ]
+    return [t("French subject: %s") % probleme for probleme in _check_subject(titre)]
 
 
 def check(message: str) -> list:

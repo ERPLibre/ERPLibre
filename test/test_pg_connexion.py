@@ -95,9 +95,7 @@ class TestEnvironnement(Base):
 
     def test_without_a_path_the_config_odoo_reads_is_used(self):
         self.ecrire("config.conf")
-        self.assertEqual(
-            pc.environnement(racine=self.tmp)["PGHOST"], "hote-essai"
-        )
+        self.assertEqual(pc.environnement(racine=self.tmp)["PGHOST"], "hote-essai")
 
 
 class TestLesDeuxAppelants(Base):
@@ -112,9 +110,7 @@ class TestLesDeuxAppelants(Base):
         with mock.patch.object(lib_analyse, "REPO_ROOT", self.tmp):
             self.ecrire("config.conf")
             self.assertEqual(lib_analyse.pg_env()["PGUSER"], "role_essai")
-            self.assertEqual(
-                lib_analyse.read_config()["db_host"], "hote-essai"
-            )
+            self.assertEqual(lib_analyse.read_config()["db_host"], "hote-essai")
 
 
 if __name__ == "__main__":

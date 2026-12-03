@@ -160,9 +160,7 @@ class TestTheTimedRead(EnvCase):
 class TestTheQuestionThatEnablesIt(EnvCase):
     def setUp(self):
         super().setUp()
-        self.addCleanup(
-            setattr, todo_i18n, "_current_lang", todo_i18n._current_lang
-        )
+        self.addCleanup(setattr, todo_i18n, "_current_lang", todo_i18n._current_lang)
         todo_i18n._current_lang = "en"
 
     def answer(self, typed):
@@ -247,15 +245,13 @@ class TestNoPromptEscapesIt(unittest.TestCase):
         target = [
             node
             for node in ast.walk(tree)
-            if isinstance(node, ast.FunctionDef)
-            and node.name == "execute_odoo_upgrade"
+            if isinstance(node, ast.FunctionDef) and node.name == "execute_odoo_upgrade"
         ]
         self.assertEqual(len(target), 1, "fonction introuvable")
         bare = [
             node.lineno
             for node in ast.walk(target[0])
-            if isinstance(node, ast.Call)
-            and getattr(node.func, "id", "") == "input"
+            if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "input"
         ]
         self.assertEqual(bare, [], "invites hors du mode auto")
 

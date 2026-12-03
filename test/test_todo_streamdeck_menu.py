@@ -178,8 +178,7 @@ class LInstallationStreamDeck(Menu):
             (("", "", ""), " --deck-program=tiler --restart-after-game"),
             (
                 ("2", "y", "n"),
-                " --deck-program=controller --autostart"
-                " --no-restart-after-game",
+                " --deck-program=controller --autostart --no-restart-after-game",
             ),
             (
                 ("3", "", ""),
@@ -205,9 +204,7 @@ class LInstallationStreamDeck(Menu):
 
     def test_enter_keeps_the_settings_in_place(self):
         self.reglages.parent.mkdir(parents=True)
-        self.reglages.write_text(
-            "DECK_PROGRAM=controller\nRESTART_AFTER_GAME=no\n"
-        )
+        self.reglages.write_text("DECK_PROGRAM=controller\nRESTART_AFTER_GAME=no\n")
         cas = (
             (
                 ("", "", ""),
@@ -223,9 +220,7 @@ class LInstallationStreamDeck(Menu):
                 commandes, sortie, _ = self.jouer(
                     "_erplibre_home_streamdeck_install_local", reponses
                 )
-                self.assertEqual(
-                    [f"{INSTALLATEUR} --stream-deck{options}"], commandes
-                )
+                self.assertEqual([f"{INSTALLATEUR} --stream-deck{options}"], commandes)
                 self.assertIn("[2] Controller *", sortie)
 
     def test_zero_installs_nothing(self):
@@ -239,9 +234,7 @@ class LInstallationStreamDeck(Menu):
 class LeChoix(Menu):
     def test_an_answer_out_of_the_list_is_asked_again(self):
         self.unite()
-        commandes, sortie, _ = self.jouer(
-            "_streamdeck_service", ("9", "x", "1")
-        )
+        commandes, sortie, _ = self.jouer("_streamdeck_service", ("9", "x", "1"))
         self.assertEqual([f"systemctl --user start {UNITE}"], commandes)
         self.assertEqual(2, sortie.count("Invalid selection!"))
 
@@ -280,18 +273,14 @@ class LeService(Menu):
         with mock.patch.object(
             streamdeck_menu.service, "user_bus_env", return_value=repli
         ):
-            commandes, _, _ = self.jouer(
-                "_streamdeck_service", ("3",), execute
-            )
+            commandes, _, _ = self.jouer("_streamdeck_service", ("3",), execute)
         self.assertEqual([f"systemctl --user restart {UNITE}"], commandes)
         self.assertEqual(repli, execute.options[0].get("new_env"))
 
     def test_ctrl_c_leaves_the_live_log_only(self):
         self.unite()
         execute = ExecuteInterrompu()
-        commandes, _, rendu = self.jouer(
-            "_streamdeck_service", ("4",), execute
-        )
+        commandes, _, rendu = self.jouer("_streamdeck_service", ("4",), execute)
         self.assertEqual([f"journalctl --user -u {UNITE} -f"], commandes)
         self.assertIsNone(rendu)
 
@@ -303,12 +292,8 @@ class LeService(Menu):
         )
         for reponse, verbe in (("1", "enable"), ("2", "disable")):
             with self.subTest(verbe=verbe):
-                commandes, sortie, _ = self.jouer(
-                    "_streamdeck_autostart", (reponse,)
-                )
-                self.assertEqual(
-                    [f"systemctl --user {verbe} {UNITE}"], commandes
-                )
+                commandes, sortie, _ = self.jouer("_streamdeck_autostart", (reponse,))
+                self.assertEqual([f"systemctl --user {verbe} {UNITE}"], commandes)
                 self.assertIn("Autostart: disabled", sortie)
 
 
@@ -320,9 +305,7 @@ class LeProgramme(Menu):
             "active\n",
         )
         commandes, _, _ = self.jouer("_streamdeck_program", ("2",))
-        self.assertEqual(
-            "DECK_PROGRAM=controller\n", self.reglages.read_text()
-        )
+        self.assertEqual("DECK_PROGRAM=controller\n", self.reglages.read_text())
         self.assertEqual([f"systemctl --user restart {UNITE}"], commandes)
 
     def test_a_stopped_unit_stays_stopped(self):
@@ -338,9 +321,7 @@ class LeProgramme(Menu):
         commandes, sortie, _ = self.jouer("_streamdeck_program", ("",))
         self.assertEqual([], commandes)
         self.assertIn("Unchanged.", sortie)
-        self.assertNotIn(
-            ("systemctl", "--user", "is-active", UNITE), self.sondes
-        )
+        self.assertNotIn(("systemctl", "--user", "is-active", UNITE), self.sondes)
 
     def test_a_settings_file_outside_utf8_is_read_and_kept(self):
         """Un fichier de réglages qui n'est pas en UTF-8 montre son
@@ -382,9 +363,7 @@ class LeProgramme(Menu):
         self.assertIn("Invalid selection!", sortie)
         self.assertEqual("DECK_PROGRAM=exemple\n", self.reglages.read_text())
         self.jouer("_streamdeck_program", ("", "2"))
-        self.assertEqual(
-            "DECK_PROGRAM=controller\n", self.reglages.read_text()
-        )
+        self.assertEqual("DECK_PROGRAM=controller\n", self.reglages.read_text())
 
     def test_an_invalid_value_needs_an_explicit_choice_to_install(self):
         self.reglages.parent.mkdir(parents=True)
@@ -396,10 +375,7 @@ class LeProgramme(Menu):
         self.assertNotIn("*", sortie)
         self.assertEqual(1, sortie.count("Invalid selection!"))
         self.assertEqual(
-            [
-                f"{INSTALLATEUR} --stream-deck --deck-program=none"
-                " --restart-after-game"
-            ],
+            [f"{INSTALLATEUR} --stream-deck --deck-program=none --restart-after-game"],
             commandes,
         )
 
@@ -444,9 +420,7 @@ class LaDesinstallation(Menu):
         for methode, options in DESINSTALLATIONS:
             with self.subTest(options=options):
                 commande = f"{INSTALLATEUR} {options}"
-                commandes, sortie, _ = self.jouer(
-                    methode, ("y",), ExecuteBannieres()
-                )
+                commandes, sortie, _ = self.jouer(methode, ("y",), ExecuteBannieres())
                 self.assertEqual([commande], commandes)
                 self.assertEqual(1, sortie.count(commande), sortie)
                 self.assertIn(f"Will execute: {commande}\n", sortie)
@@ -511,21 +485,15 @@ class LesExtensionsSuggerees(Menu):
     def test_ctrl_c_at_the_sudo_prompt_stays_in_the_menu(self):
         """Ctrl-C à l'invite de mot de passe annule l'entrée sans quitter
         TODO ni annoncer un refus de sudo."""
-        commandes, sortie, _ = self.jouer_avec(
-            {"apt-get"}, "y", ExecuteInterrompu()
-        )
+        commandes, sortie, _ = self.jouer_avec({"apt-get"}, "y", ExecuteInterrompu())
         self.assertEqual(1, len(commandes))
         self.assertNotIn("sudo refused", sortie)
 
     def test_the_submenu_offers_the_entry(self):
         todo = TODO.__new__(TODO)
         with (
-            mock.patch.object(
-                TODO, "_erplibre_home_suggested_extensions"
-            ) as entree,
-            mock.patch.object(
-                streamdeck_menu.click, "prompt", side_effect=["3", "0"]
-            ),
+            mock.patch.object(TODO, "_erplibre_home_suggested_extensions") as entree,
+            mock.patch.object(streamdeck_menu.click, "prompt", side_effect=["3", "0"]),
             mock.patch.object(TODO, "fill_help_info", return_value=""),
         ):
             todo.prompt_execute_streamdeck()
@@ -539,9 +507,7 @@ class LExtension(Menu):
             ("2", "gnome-extensions prefs erplibre-home@technolibre.ca"),
         ):
             with self.subTest(commande=commande):
-                commandes, _, _ = self.jouer(
-                    "_streamdeck_extension", (reponse,)
-                )
+                commandes, _, _ = self.jouer("_streamdeck_extension", (reponse,))
                 self.assertEqual([commande], commandes)
 
 
@@ -570,9 +536,7 @@ class LAffichageUnique(Menu):
         )
         for methode, reponses, commande in cas:
             with self.subTest(methode=methode, commande=commande):
-                commandes, sortie, _ = self.jouer(
-                    methode, reponses, ExecuteBannieres()
-                )
+                commandes, sortie, _ = self.jouer(methode, reponses, ExecuteBannieres())
                 self.assertEqual([commande], commandes)
                 self.assertEqual(1, sortie.count(commande + "\n"), sortie)
                 self.assertNotIn("Executed", sortie)
@@ -594,9 +558,7 @@ class LeJeuLanceUneFois(Menu):
                 "_scan_streamdeck_games",
                 return_value=[dict(jeu, description="g")],
             ),
-            mock.patch.object(
-                todo_mod.click, "prompt", side_effect=["1", "0"]
-            ),
+            mock.patch.object(todo_mod.click, "prompt", side_effect=["1", "0"]),
         ):
             commandes, sortie, _ = self.jouer(
                 "prompt_execute_streamdeck_games", (), ExecuteBannieres()
@@ -651,9 +613,7 @@ class LEtatEtLeDiagnostic(Menu):
             streamdeck_menu.docteur, "diagnose", return_value=rapport
         ) as diagnose:
             _, sortie, _ = self.jouer("_streamdeck_diagnosis", ())
-        self.assertEqual(
-            "❌ No Stream Deck plugged in\n   → plug it in\n", sortie
-        )
+        self.assertEqual("❌ No Stream Deck plugged in\n   → plug it in\n", sortie)
         self.assertEqual(streamdeck_menu.RACINE, diagnose.call_args[0][1])
         rapport["problems"][0]["probe_ok"] = True
         with mock.patch.object(
@@ -674,9 +634,7 @@ class LesLibelles(Menu):
         self.assertIn("Programme du deck : Tiler", sortie)
         self.assertIn("[2] Contrôleur", sortie)
         self.assertIn("[3] Aucun programme", sortie)
-        self.assertEqual(
-            "DECK_PROGRAM=controller\n", self.reglages.read_text()
-        )
+        self.assertEqual("DECK_PROGRAM=controller\n", self.reglages.read_text())
         commandes, sortie, _ = self.jouer("_streamdeck_autostart", ("1",))
         self.assertEqual([f"systemctl --user enable {UNITE}"], commandes)
         self.assertIn("[2] Désactiver", sortie)
@@ -692,9 +650,7 @@ def rendre_menus():
     menu est ouvert puis quitté par 0, sans fil d'Ariane."""
     todo = TODO.__new__(TODO)
     with (
-        mock.patch.object(
-            streamdeck_menu.click, "prompt", return_value="0"
-        ) as invite,
+        mock.patch.object(streamdeck_menu.click, "prompt", return_value="0") as invite,
         mock.patch.object(TODO, "_menu_header", return_value=""),
         contextlib.redirect_stdout(io.StringIO()),
     ):
@@ -873,9 +829,7 @@ class LeReglageDesJeux(Menu):
         todo = TODO.__new__(TODO)
         with (
             mock.patch.object(TODO, "_streamdeck_games_setting") as entree,
-            mock.patch.object(
-                streamdeck_menu.click, "prompt", side_effect=["15", "0"]
-            ),
+            mock.patch.object(streamdeck_menu.click, "prompt", side_effect=["15", "0"]),
             mock.patch.object(TODO, "fill_help_info", return_value=""),
         ):
             todo.prompt_execute_streamdeck()
@@ -886,9 +840,7 @@ class LeReglageDesPlugins(Menu):
     def setUp(self):
         super().setUp()
         racine = self.home / "depot"
-        plugins = (
-            racine / "script/stream_deck/deck/erplibre_streamdeck/plugins"
-        )
+        plugins = racine / "script/stream_deck/deck/erplibre_streamdeck/plugins"
         plugins.mkdir(parents=True)
         for nom in ("sound", "tiling"):
             (plugins / f"{nom}.py").write_text("")
@@ -904,20 +856,14 @@ class LeReglageDesPlugins(Menu):
         self.assertIn("[2] tiling: off", sortie)
 
     def test_choosing_an_id_turns_it_off_and_writes_the_setting(self):
-        commandes, sortie, _ = self.jouer(
-            "_streamdeck_plugins_setting", ("2",)
-        )
-        self.assertEqual(
-            "DECK_PLUGINS_OFF=tiling\n", self.reglages.read_text()
-        )
+        commandes, sortie, _ = self.jouer("_streamdeck_plugins_setting", ("2",))
+        self.assertEqual("DECK_PLUGINS_OFF=tiling\n", self.reglages.read_text())
         self.assertIn("tiling: off", sortie)
         self.assertEqual([], commandes)
 
     def test_choosing_an_off_id_turns_it_on_and_keeps_the_others(self):
         self.reglages.parent.mkdir(parents=True)
-        self.reglages.write_text(
-            "GAMES=off\nDECK_PLUGINS_OFF=tiling,ghost,sound\n"
-        )
+        self.reglages.write_text("GAMES=off\nDECK_PLUGINS_OFF=tiling,ghost,sound\n")
         self.jouer("_streamdeck_plugins_setting", ("2",))
         self.assertEqual(
             "GAMES=off\nDECK_PLUGINS_OFF=ghost,sound\n",
@@ -951,9 +897,7 @@ class LeReglageDesPlugins(Menu):
         todo = TODO.__new__(TODO)
         with (
             mock.patch.object(TODO, "_streamdeck_plugins_setting") as entree,
-            mock.patch.object(
-                streamdeck_menu.click, "prompt", side_effect=["10", "0"]
-            ),
+            mock.patch.object(streamdeck_menu.click, "prompt", side_effect=["10", "0"]),
             mock.patch.object(TODO, "fill_help_info", return_value=""),
         ):
             todo.prompt_execute_streamdeck()
@@ -991,9 +935,7 @@ class LeReglageDeLaPeriode(Menu):
     def test_a_decimal_comma_is_read_and_written_with_a_dot(self):
         todo_i18n._current_lang = "fr"
         self.jouer("_streamdeck_session_refresh_setting", ("0,5",))
-        self.assertEqual(
-            "DECK_SESSION_REFRESH_SEC=0.5\n", self.reglages.read_text()
-        )
+        self.assertEqual("DECK_SESSION_REFRESH_SEC=0.5\n", self.reglages.read_text())
 
     def test_entry_refuses_out_of_range(self):
         for langue, bornes in (
@@ -1004,9 +946,7 @@ class LeReglageDeLaPeriode(Menu):
                 with self.subTest(langue=langue, reponse=reponse):
                     todo_i18n._current_lang = langue
                     self.reglages.parent.mkdir(parents=True, exist_ok=True)
-                    self.reglages.write_text(
-                        "GAMES=off\nDECK_SESSION_REFRESH_SEC=3\n"
-                    )
+                    self.reglages.write_text("GAMES=off\nDECK_SESSION_REFRESH_SEC=3\n")
                     commandes, sortie, _ = self.jouer(
                         "_streamdeck_session_refresh_setting", (reponse,)
                     )
@@ -1036,29 +976,19 @@ class LeReglageDeLaPeriode(Menu):
             0,
             "active\n",
         )
-        commandes, _, _ = self.jouer(
-            "_streamdeck_session_refresh_setting", ("0.5",)
-        )
+        commandes, _, _ = self.jouer("_streamdeck_session_refresh_setting", ("0.5",))
         self.assertEqual([f"systemctl --user restart {UNITE}"], commandes)
 
     def test_a_stopped_unit_stays_stopped(self):
-        commandes, _, _ = self.jouer(
-            "_streamdeck_session_refresh_setting", ("0.5",)
-        )
+        commandes, _, _ = self.jouer("_streamdeck_session_refresh_setting", ("0.5",))
         self.assertEqual([], commandes)
-        self.assertEqual(
-            "DECK_SESSION_REFRESH_SEC=0.5\n", self.reglages.read_text()
-        )
+        self.assertEqual("DECK_SESSION_REFRESH_SEC=0.5\n", self.reglages.read_text())
 
     def test_the_submenu_offers_the_entry(self):
         todo = TODO.__new__(TODO)
         with (
-            mock.patch.object(
-                TODO, "_streamdeck_session_refresh_setting"
-            ) as entree,
-            mock.patch.object(
-                streamdeck_menu.click, "prompt", side_effect=["11", "0"]
-            ),
+            mock.patch.object(TODO, "_streamdeck_session_refresh_setting") as entree,
+            mock.patch.object(streamdeck_menu.click, "prompt", side_effect=["11", "0"]),
             mock.patch.object(TODO, "fill_help_info", return_value=""),
         ):
             todo.prompt_execute_streamdeck()

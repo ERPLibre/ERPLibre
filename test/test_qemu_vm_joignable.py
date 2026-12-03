@@ -113,9 +113,7 @@ class LeChoixDuDocument(unittest.TestCase):
         même renderer mais nomme son NIC eth0, que la clé couvre."""
         for distro in ("ubuntu", "debian", "fedora", "arch", "opensuse"):
             with self.subTest(distro=distro):
-                self.assertEqual(
-                    DQ.NETWORK_CONFIG, DQ.network_config_for(distro)
-                )
+                self.assertEqual(DQ.NETWORK_CONFIG, DQ.network_config_for(distro))
 
     def test_the_seed_omits_the_option_when_there_is_no_document(self):
         """cloud-localds appelé avec « --network-config » et un fichier vide
@@ -129,9 +127,7 @@ class LeChoixDuDocument(unittest.TestCase):
             cible = Path(tmp) / "seed.iso"
             with mock.patch.object(DQ.shutil, "which", return_value="/x"):
                 DQ.build_seed("#cloud-config\n", "vm", cible, runner, None)
-                DQ.build_seed(
-                    "#cloud-config\n", "vm", cible, runner, DQ.NETWORK_CONFIG
-                )
+                DQ.build_seed("#cloud-config\n", "vm", cible, runner, DQ.NETWORK_CONFIG)
         sans, avec = lancees[0], lancees[2]
         self.assertNotIn("--network-config", sans)
         self.assertIn("--network-config", avec)
@@ -159,9 +155,7 @@ class LeCloudConfig(unittest.TestCase):
     """Le réglage doit ATTEINDRE le document, pas seulement exister."""
 
     def _config(self, distro):
-        args = DQ.build_parser().parse_args(
-            ["--distro", "fedora", "--hostname", "vm"]
-        )
+        args = DQ.build_parser().parse_args(["--distro", "fedora", "--hostname", "vm"])
         args.distro = distro
         return DQ.build_cloud_config(args, None, ["ssh-ed25519 AAAA essai"])
 

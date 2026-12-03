@@ -46,9 +46,7 @@ class TestGetUrl(unittest.TestCase):
         self.assertEqual(url_git, "git@github.com:OCA/server-tools.git")
 
     def test_git_to_https(self):
-        url, url_https, url_git = GitTool.get_url(
-            "git@github.com:OCA/server-tools.git"
-        )
+        url, url_https, url_git = GitTool.get_url("git@github.com:OCA/server-tools.git")
         self.assertEqual(url_https, "https://github.com/OCA/server-tools.git")
         self.assertEqual(url_git, "git@github.com:OCA/server-tools.git")
 
@@ -201,9 +199,7 @@ class TestStrInsert(unittest.TestCase):
 
 class TestGetProjectConfig(unittest.TestCase):
     def test_reads_github_token(self):
-        content = (
-            '#!/bin/bash\nEL_GITHUB_TOKEN="my_token_123"\nOTHER_VAR="value"\n'
-        )
+        content = '#!/bin/bash\nEL_GITHUB_TOKEN="my_token_123"\nOTHER_VAR="value"\n'
         with tempfile.NamedTemporaryFile(
             mode="w", suffix=".sh", delete=False, dir="/tmp"
         ) as f:
@@ -239,9 +235,7 @@ class TestGetRepoInfoSubmodule(unittest.TestCase):
             with open(gitmodules_path, "w") as f:
                 f.write(gitmodules_content)
 
-            result = gt.get_repo_info_submodule(
-                repo_path=tmpdir, add_root=False
-            )
+            result = gt.get_repo_info_submodule(repo_path=tmpdir, add_root=False)
             self.assertEqual(len(result), 2)
             names = [r["name"] for r in result]
             self.assertIn("addons/OCA_server-tools", names)
@@ -291,9 +285,7 @@ class TestTheRootRepoSurvivesAMissingManifest(unittest.TestCase):
             result = gt.get_repo_info(tmpdir, add_root=True)
         self.assertEqual(len(result), 1)
         self.assertEqual(result[0]["name"], "")
-        self.assertEqual(
-            result[0]["url_git"], "git@github.com:ERPLibre/ERPLibre"
-        )
+        self.assertEqual(result[0]["url_git"], "git@github.com:ERPLibre/ERPLibre")
 
     def test_without_the_root_asked_nothing_is_returned(self):
         """Deux appelants internes lisent le manifeste SANS la racine : le
@@ -332,9 +324,7 @@ class TestTheRootRepoSurvivesAMissingManifest(unittest.TestCase):
             manifeste = os.path.join(tmpdir, "manifest_test.xml")
             with open(manifeste, "w") as fh:
                 fh.write(xml_content)
-            with patch.object(
-                GitTool, "get_manifest_file", return_value=manifeste
-            ):
+            with patch.object(GitTool, "get_manifest_file", return_value=manifeste):
                 result = gt.get_repo_info(tmpdir, add_root=True)
         self.assertEqual([r["name"] for r in result], ["", "addons/OCA_web"])
 
@@ -350,9 +340,7 @@ class TestGetManifestXmlInfo(unittest.TestCase):
 </manifest>
 """
         gt = GitTool()
-        with tempfile.NamedTemporaryFile(
-            mode="w", suffix=".xml", delete=False
-        ) as f:
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".xml", delete=False) as f:
             f.write(xml_content)
             f.flush()
             try:
@@ -370,9 +358,7 @@ class TestGetManifestXmlInfo(unittest.TestCase):
 <manifest/>
 """
         gt = GitTool()
-        with tempfile.NamedTemporaryFile(
-            mode="w", suffix=".xml", delete=False
-        ) as f:
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".xml", delete=False) as f:
             f.write(xml_content)
             f.flush()
             try:

@@ -125,9 +125,7 @@ class TestArgv(unittest.TestCase):
 class TestDates(unittest.TestCase):
     def test_read_date_formats(self):
         now = datetime(2026, 5, 6, 9, 0)
-        self.assertEqual(
-            sj.lire_date("2026-01-02 03:04", now), "2026-01-02 03:04:00"
-        )
+        self.assertEqual(sj.lire_date("2026-01-02 03:04", now), "2026-01-02 03:04:00")
         self.assertEqual(sj.lire_date("03:04", now), "2026-05-06 03:04:00")
         for bad in ("x", "25:00", "2026-13-01 00:00"):
             self.assertIsNone(sj.lire_date(bad, now))
@@ -148,9 +146,7 @@ class TestProbes(unittest.TestCase):
     def test_grep_probe_reads_stderr_not_exit_code(self):
         self.assertTrue(sj.grep_disponible(faux(1, "")))
         self.assertFalse(
-            sj.grep_disponible(
-                faux(1, "Compiled without pattern matching support")
-            )
+            sj.grep_disponible(faux(1, "Compiled without pattern matching support"))
         )
         self.assertFalse(sj.grep_disponible(faux(0, "libpcre2 not found")))
 
@@ -233,11 +229,7 @@ class TestEntries(unittest.TestCase):
             list(sj.filtrer([{"MESSAGE": "a"}], "("))
 
     def test_oom_preset_matches_systemd_unit_line(self):
-        es = [
-            {
-                "MESSAGE": "The kernel OOM killer killed some processes in this unit."
-            }
-        ]
+        es = [{"MESSAGE": "The kernel OOM killer killed some processes in this unit."}]
         self.assertEqual(len(list(sj.filtrer(es, sj.RECHERCHES["oom"]))), 1)
 
 
@@ -311,9 +303,7 @@ class TestPersistance(unittest.TestCase):
         self.assertTrue(sj.persistant(etat_p(dossier=True)))
         self.assertTrue(sj.persistant(etat_p(storage="persistent")))
         self.assertFalse(sj.persistant(etat_p(storage="auto")))
-        self.assertFalse(
-            sj.persistant(etat_p(storage="volatile", dossier=True))
-        )
+        self.assertFalse(sj.persistant(etat_p(storage="volatile", dossier=True)))
 
     def test_plan_volatile_writes_storage_dropin_and_restarts(self):
         r = plan_p(etat_p(storage="volatile"))
@@ -325,9 +315,7 @@ class TestPersistance(unittest.TestCase):
 
     def test_plan_auto_mkdir_tmpfiles_flush(self):
         r = plan_p(etat_p(storage="auto"))
-        self.assertEqual(
-            r["plan"][0], ["sudo", "mkdir", "-p", "/var/log/journal"]
-        )
+        self.assertEqual(r["plan"][0], ["sudo", "mkdir", "-p", "/var/log/journal"])
         self.assertEqual(
             r["plan"][1],
             [
@@ -352,9 +340,7 @@ class TestPersistance(unittest.TestCase):
             ],
         )
         self.assertEqual(r["plan"][-2:], FIN)
-        self.assertEqual(
-            [w["code"] for w in r["warnings"]], ["already-persistent"]
-        )
+        self.assertEqual([w["code"] for w in r["warnings"]], ["already-persistent"])
 
     def test_size_cap_plan_restarts_journald(self):
         # journald ne lit ses drop-ins qu'au démarrage : un plafond seul

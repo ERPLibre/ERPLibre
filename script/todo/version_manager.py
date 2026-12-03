@@ -6,9 +6,7 @@ import json
 import os
 
 VERSION_DATA_FILE = os.path.join("conf", "supported_version_erplibre.json")
-INSTALLED_ODOO_VERSION_FILE = os.path.join(
-    ".repo", "installed_odoo_version.txt"
-)
+INSTALLED_ODOO_VERSION_FILE = os.path.join(".repo", "installed_odoo_version.txt")
 ODOO_VERSION_FILE = ".odoo-version"
 
 
@@ -98,15 +96,11 @@ def planifier_venvs(versions, venvs, sources, complets=None, active=None):
     """
     complets = set(venvs) if complets is None else set(complets)
     plan = []
-    for version in sorted(
-        versions, key=lambda v: v["erplibre_version"], reverse=True
-    ):
+    for version in sorted(versions, key=lambda v: v["erplibre_version"], reverse=True):
         cible = version["erplibre_version"]
         odoo = version.get("odoo_version")
         prefixe = f"odoo{odoo}_python"
-        autres = sorted(
-            v for v in venvs if v.startswith(prefixe) and v != cible
-        )
+        autres = sorted(v for v in venvs if v.startswith(prefixe) and v != cible)
         active_rivale = (
             active
             if active and active.startswith(prefixe) and active != cible

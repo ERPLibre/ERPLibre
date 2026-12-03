@@ -60,9 +60,7 @@ class DepotsTemporaires(unittest.TestCase):
     def setUp(self):
         self.dossier = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.dossier, True)
-        plafond = patch.dict(
-            os.environ, {"GIT_CEILING_DIRECTORIES": self.dossier}
-        )
+        plafond = patch.dict(os.environ, {"GIT_CEILING_DIRECTORIES": self.dossier})
         plafond.start()
         self.addCleanup(plafond.stop)
         self.amont = os.path.join(self.dossier, "amont")
@@ -234,12 +232,8 @@ class TestBaseAmont(DepotsTemporaires):
         _git(self.amont, "checkout", "-q", "b2")
         _git(self.amont, "merge", "-q", "--no-ff", "-m", "c2", b1)
         _git(self.dossier, "init", "-q", "--bare", self.fork)
-        _git(
-            self.amont, "push", "-q", self.fork, f"{c1}:refs/heads/principale"
-        )
-        constat = self.base_amont(
-            self.cloner(), c1, self.amont_declare(branche="b2")
-        )
+        _git(self.amont, "push", "-q", self.fork, f"{c1}:refs/heads/principale")
+        constat = self.base_amont(self.cloner(), c1, self.amont_declare(branche="b2"))
         self.assertEqual(constat["motif"], "ambiguous merge base")
         self.assertIsNone(constat["base"])
 
@@ -249,9 +243,7 @@ class TestBaseAmont(DepotsTemporaires):
         for options in ((), ("--depth", "1")):
             with self.subTest(options=options):
                 clone = self.cloner(*options)
-                constat = self.base_amont(
-                    clone, pointe, self.amont_declare(url=absent)
-                )
+                constat = self.base_amont(clone, pointe, self.amont_declare(url=absent))
                 self.assertEqual(constat["motif"], "upstream unreachable")
                 shutil.rmtree(clone)
 
@@ -259,9 +251,7 @@ class TestBaseAmont(DepotsTemporaires):
         devine = dict(self.amont_declare(), source="convention")
         sans_branche = dict(self.amont_declare(), branche=None)
         inconnu = dict(self.amont_declare(), remote_declare=False, url="")
-        with patch.object(
-            repo_upgrade, "git", side_effect=AssertionError("réseau")
-        ):
+        with patch.object(repo_upgrade, "git", side_effect=AssertionError("réseau")):
             for amont, motif in (
                 (devine, "upstream not declared"),
                 (inconnu, "upstream not declared"),
@@ -318,9 +308,7 @@ class TestGelAmont(DepotsTemporaires):
         return texte
 
     def fichier(self):
-        return os.path.join(
-            self.checkout, "manifest", "git_manifest_odooX.0.xml"
-        )
+        return os.path.join(self.checkout, "manifest", "git_manifest_odooX.0.xml")
 
     def lire(self):
         with open(self.fichier()) as fh:
@@ -332,9 +320,7 @@ class TestGelAmont(DepotsTemporaires):
             patch("builtins.print") as imprime,
         ):
             code = gel.main(list(argv))
-        return code, "\n".join(
-            " ".join(map(str, a.args)) for a in imprime.mock_calls
-        )
+        return code, "\n".join(" ".join(map(str, a.args)) for a in imprime.mock_calls)
 
     def test_upstream_ecrit_la_base_et_la_provenance(self):
         texte = self.manifeste()
@@ -344,8 +330,7 @@ class TestGelAmont(DepotsTemporaires):
             self.lire(),
             texte.replace(
                 '    revision="principale"\n',
-                '    revision="principale"\n'
-                f'    freeze-revision="{self.pointe}"\n',
+                f'    revision="principale"\n    freeze-revision="{self.pointe}"\n',
             ).replace(
                 '    fork-upstream="principale"\n',
                 f'    fork-upstream="principale"\n    {BASE}="{self.base}"\n',
@@ -368,9 +353,7 @@ class TestGelAmont(DepotsTemporaires):
         self.assertIn(f'freeze-revision="{self.pointe}"', texte)
         self.assertNotIn(BASE, texte)
         self.assertIn("WARNING: no upstream base: 1", sortie)
-        self.assertIn(
-            f"  - fork.git+{self.CHEMIN}: upstream unreachable", sortie
-        )
+        self.assertIn(f"  - fork.git+{self.CHEMIN}: upstream unreachable", sortie)
 
     def test_sans_upstream_aucun_reseau(self):
         """Sans --upstream, rien n'interroge l'amont : la base suit seule la
@@ -379,9 +362,7 @@ class TestGelAmont(DepotsTemporaires):
         texte = self.manifeste(attrs=attrs)
         interdit = AssertionError("réseau sans --upstream")
         with (
-            patch.object(
-                repo_upgrade, "recuperer_amont", side_effect=interdit
-            ),
+            patch.object(repo_upgrade, "recuperer_amont", side_effect=interdit),
             patch.object(repo_upgrade, "git", side_effect=interdit),
         ):
             code, sortie = self.geler()
@@ -415,15 +396,11 @@ class TestNosCommitsGeles(DepotsTemporaires):
         }
 
     def test_le_compte_de_nos_commits(self):
-        (ligne,) = repo_upgrade.nos_commits_geles(
-            [self.constat()], self.dossier
-        )
+        (ligne,) = repo_upgrade.nos_commits_geles([self.constat()], self.dossier)
         self.assertEqual(ligne["nos"], 2)
         self.assertIsNone(ligne["motif"])
         self.assertEqual(ligne["dossier"], self.clone)
-        self.assertEqual(
-            (ligne["base"], ligne["gel"]), (self.base, self.pointe)
-        )
+        self.assertEqual((ligne["base"], ligne["gel"]), (self.base, self.pointe))
 
     def test_seuls_les_forks_aux_deux_commits_entrent(self):
         sans_base = dict(self.constat(), base_gelee=None)
@@ -446,9 +423,7 @@ class TestNosCommitsGeles(DepotsTemporaires):
 
     def test_un_commit_absent_du_clone_n_est_pas_recupere(self):
         inconnu = "3" * 40
-        with patch.object(
-            repo_upgrade, "git", wraps=repo_upgrade.git
-        ) as espion:
+        with patch.object(repo_upgrade, "git", wraps=repo_upgrade.git) as espion:
             base, gel = repo_upgrade.nos_commits_geles(
                 [self.constat(base=inconnu), self.constat(gel=inconnu)],
                 self.dossier,
@@ -456,15 +431,13 @@ class TestNosCommitsGeles(DepotsTemporaires):
         self.assertEqual(
             base["motif"],
             repo_upgrade.t(
-                "base absent from the clone: run the freeze with the"
-                " upstream base"
+                "base absent from the clone: run the freeze with the upstream base"
             ),
         )
         self.assertEqual(
             gel["motif"],
             repo_upgrade.t(
-                "frozen commit absent from the clone: synchronize the"
-                " repositories"
+                "frozen commit absent from the clone: synchronize the repositories"
             ),
         )
         self.assertIsNone(base["nos"])
@@ -480,8 +453,7 @@ class TestNosCommitsGeles(DepotsTemporaires):
         self.assertEqual(
             ligne["motif"],
             repo_upgrade.t(
-                "frozen commit absent from the clone: synchronize the"
-                " repositories"
+                "frozen commit absent from the clone: synchronize the repositories"
             ),
         )
 
@@ -493,15 +465,12 @@ class TestNosCommitsGeles(DepotsTemporaires):
         self.assertEqual(
             _git(self.clone, "rev-parse", "--is-shallow-repository"), "true"
         )
-        (ligne,) = repo_upgrade.nos_commits_geles(
-            [self.constat()], self.dossier
-        )
+        (ligne,) = repo_upgrade.nos_commits_geles([self.constat()], self.dossier)
         self.assertIsNone(ligne["nos"])
         self.assertEqual(
             ligne["motif"],
             repo_upgrade.t(
-                "history cut between the base and the frozen commit"
-                " (shallow clone)"
+                "history cut between the base and the frozen commit (shallow clone)"
             ),
         )
 

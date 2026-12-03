@@ -47,9 +47,7 @@ def coffre(todo):
     """
     from script.todo.mail.secrets import SecretStore
 
-    manager = (
-        getattr(todo, "kdbx_manager", None) if kdbx_configure(todo) else None
-    )
+    manager = getattr(todo, "kdbx_manager", None) if kdbx_configure(todo) else None
     return SecretStore(kdbx_manager=manager, use_keyring=True)
 
 
@@ -66,9 +64,7 @@ def reference(store) -> str:
         return REF_KDBX
     if "keyring" in disponibles:
         return REF_KEYRING
-    raise SecretError(
-        "aucun coffre chiffre disponible pour le code de messagerie"
-    )
+    raise SecretError("aucun coffre chiffre disponible pour le code de messagerie")
 
 
 def valider(code: str) -> str:
@@ -147,9 +143,7 @@ def coffre_avec_mot_de_passe(mot_de_passe: str, chemin: str = "", config=None):
 
     chemin = chemin or chemin_kdbx(config)
     if not chemin:
-        raise SecretError(
-            "aucun fichier KeePass n'est declare dans la configuration"
-        )
+        raise SecretError("aucun fichier KeePass n'est declare dans la configuration")
     gestionnaire = CoffreOuvert(chemin, mot_de_passe)
     gestionnaire.get_kdbx()
     return SecretStore(kdbx_manager=gestionnaire, use_keyring=True)

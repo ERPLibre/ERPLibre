@@ -39,9 +39,7 @@ import re
 import subprocess
 import sys
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..")))
 
 try:
     from script.todo.todo_i18n import t
@@ -148,9 +146,7 @@ def checkout_version(racine=None):
         os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     )
     try:
-        with open(
-            os.path.join(base, FICHIER_VERSION), encoding="utf-8"
-        ) as handle:
+        with open(os.path.join(base, FICHIER_VERSION), encoding="utf-8") as handle:
             return int(float(handle.read().strip()))
     except (OSError, ValueError):
         return None
@@ -225,9 +221,7 @@ def event_excerpt(lignes, event, avant=18):
     candidats = [
         rang
         for rang, ligne in enumerate(lignes)
-        if MARQUEUR_COMMANDE in ligne
-        and outil in ligne
-        and (not base or base in ligne)
+        if MARQUEUR_COMMANDE in ligne and outil in ligne and (not base or base in ligne)
     ]
     if not candidats:
         return [], None
@@ -511,9 +505,7 @@ def inspect(database):
     modules = run_psql(
         database, "SELECT name, state FROM ir_module_module ORDER BY name"
     )
-    etat["module"] = {
-        nom: statut for nom, statut in (m[:2] for m in modules or [])
-    }
+    etat["module"] = {nom: statut for nom, statut in (m[:2] for m in modules or [])}
     etat["installed"] = sorted(
         nom for nom, statut in etat["module"].items() if statut == "installed"
     )
@@ -600,8 +592,7 @@ def inspect(database):
 
     stockees = run_psql(
         database,
-        "SELECT DISTINCT store_fname FROM ir_attachment"
-        " WHERE store_fname IS NOT NULL",
+        "SELECT DISTINCT store_fname FROM ir_attachment WHERE store_fname IS NOT NULL",
     )
     absents = missing_files(database, [ligne[0] for ligne in stockees or []])
     etat["attachment_missing"] = None if absents is None else len(absents)
@@ -729,9 +720,7 @@ def render_missing(etat, colour=False, limit=60):
         f"   {etat['database']}",
         "",
     ]
-    detail = missing_detail(
-        etat["database"], etat.get("attachment_missing_list") or []
-    )
+    detail = missing_detail(etat["database"], etat.get("attachment_missing_list") or [])
     if not detail:
         lignes.append(t("Could not read their metadata."))
         return "\n".join(lignes)
@@ -741,12 +730,9 @@ def render_missing(etat, colour=False, limit=60):
         cle = (item["model"], item["field"], item["mimetype"])
         groupe[cle] = groupe.get(cle, 0) + 1
     lignes.append(f"── {t('by model and field')} ──")
-    for (modele, champ, mime), nombre in sorted(
-        groupe.items(), key=lambda x: -x[1]
-    ):
+    for (modele, champ, mime), nombre in sorted(groupe.items(), key=lambda x: -x[1]):
         lignes.append(
-            f"   {nombre:>5}  {paint(modele, 'step', colour):<34}"
-            f" {champ:<22} {mime}"
+            f"   {nombre:>5}  {paint(modele, 'step', colour):<34} {champ:<22} {mime}"
         )
     lignes.append("")
     lignes.append(f"── {t('one by one')} ──")
@@ -1026,8 +1012,7 @@ def overlay_declared(
         # `field_stored` — une base lue par une version antérieure de cet
         # outil — verserait TOUT ici et n'annoncerait plus rien.
         if champs_stockes is not None and (
-            cle.rsplit(".", 1)[-1] in SANS_DONNEE_PROPRE
-            or cle not in champs_stockes
+            cle.rsplit(".", 1)[-1] in SANS_DONNEE_PROPRE or cle not in champs_stockes
         ):
             champs["no_data"].append(cle)
             continue
@@ -1060,8 +1045,7 @@ def render_attachment_kind(connu, colour):
         if not combien:
             continue
         lignes.append(
-            f"             {paint(str(combien).rjust(5), teinte, colour)}"
-            f"  {t(libelle)}"
+            f"             {paint(str(combien).rjust(5), teinte, colour)}  {t(libelle)}"
         )
     return lignes
 
@@ -1230,13 +1214,9 @@ def probable_renames(perdues, gagnees):
     cherche un dégât là où il n'y en a pas.
     """
     disparues = {
-        table: avant
-        for table, avant, apres, _connu in perdues
-        if apres == 0 and avant
+        table: avant for table, avant, apres, _connu in perdues if apres == 0 and avant
     }
-    apparues = {
-        table: apres for table, avant, apres in gagnees if avant == 0 and apres
-    }
+    apparues = {table: apres for table, avant, apres in gagnees if avant == 0 and apres}
     couples = []
     for table, nombre in sorted(disparues.items()):
         for autre, combien in sorted(apparues.items()):
@@ -1406,9 +1386,7 @@ def render_declared(declare, colour, limit=8):
             if table is DECLARE_CHAMPS:
                 groupes_nom = group_by_field_name(plats)
                 for nom, combien, exemple in groupes_nom[:limit]:
-                    suffixe = (
-                        f"  × {combien} {t('model(s)')}" if combien > 1 else ""
-                    )
+                    suffixe = f"  × {combien} {t('model(s)')}" if combien > 1 else ""
                     montre = exemple if combien == 1 else nom
                     lignes.append(f"             {montre}{suffixe}")
                 if len(groupes_nom) > limit:
@@ -1420,9 +1398,7 @@ def render_declared(declare, colour, limit=8):
                 for nom in plats[:limit]:
                     lignes.append(f"             {nom}")
                 if len(plats) > limit:
-                    lignes.append(
-                        f"             … {len(plats) - limit} {t('more')}"
-                    )
+                    lignes.append(f"             … {len(plats) - limit} {t('more')}")
     return lignes
 
 
@@ -1435,9 +1411,7 @@ def render_text(lst_snapshot, colour=None, limit=8):
     lignes = [f"📐 {t('Migration quality, step by step')}"]
     for etat in lst_snapshot:
         if not etat.get("exists"):
-            lignes.append(
-                f"   ⚠️  {etat['database']} : {t('database not found')}"
-            )
+            lignes.append(f"   ⚠️  {etat['database']} : {t('database not found')}")
             continue
         etape = paint(f"{etat['odoo']:<6}", "step", colour)
         lignes.append(
@@ -1551,9 +1525,7 @@ def render_compare(diff, colour, limit=8):
                     # La table est TOUJOURS là : dire « retirée » serait
                     # faux, et cette perte-ci est réelle — les lignes ne
                     # continuent nulle part. Le mot doit le laisser voir.
-                    ou = paint(
-                        t("rows dropped, the table remains"), "warn", colour
-                    )
+                    ou = paint(t("rows dropped, the table remains"), "warn", colour)
                 else:
                     ou = t("retired from the database")
                 lignes.append(f"       {table:<40} {avant:>8} → {apres}  {ou}")
@@ -1565,9 +1537,7 @@ def render_compare(diff, colour, limit=8):
     delta = diff["delta"]
     lignes.append(
         "   "
-        + "  ".join(
-            f"{cle} {valeur:+d}" for cle, valeur in delta.items() if valeur
-        )
+        + "  ".join(f"{cle} {valeur:+d}" for cle, valeur in delta.items() if valeur)
         or "   ="
     )
     return lignes
@@ -1612,8 +1582,7 @@ def main(argv=None):
     manque = [x for x in lst if not x.get("exists")]
     perdu = overall(lst)
     trouvailles = bool(manque) or bool(
-        not perdu.get("unavailable")
-        and (perdu["modules_lost"] or perdu["rows_lost"])
+        not perdu.get("unavailable") and (perdu["modules_lost"] or perdu["rows_lost"])
     )
     return 1 if trouvailles else 0
 

@@ -116,8 +116,7 @@ ECRASE = "Overrides the one from"
 FICHIER_ILLISIBLE = "Unreadable file:"
 NOM_BASE_MD_REFUSE = "A gpt may not be named *.base.md"
 PYYAML_ABSENT = (
-    "PyYAML is missing: the gpt catalogue stays closed, the free question"
-    " works."
+    "PyYAML is missing: the gpt catalogue stays closed, the free question works."
 )
 
 
@@ -319,9 +318,7 @@ def load_all(*, roots=None, read=None, home=None):
         for chemin in _fichiers(racine):
             stem = chemin.name[: -len(SUFFIXE)]
             if chemin.name.endswith(SUFFIXE_INTERDIT):
-                problemes.append(
-                    Probleme(stem, NOM_BASE_MD_REFUSE, chemin.name)
-                )
+                problemes.append(Probleme(stem, NOM_BASE_MD_REFUSE, chemin.name))
                 continue
             try:
                 texte = lecteur(chemin)

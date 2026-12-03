@@ -19,9 +19,7 @@ import subprocess
 import sys
 import unittest
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..")))
 
 RACINE = os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
 SQL = os.path.join(
@@ -40,20 +38,14 @@ class Base(unittest.TestCase):
     def setUpClass(cls):
         if not shutil.which("psql") or not shutil.which("createdb"):
             raise unittest.SkipTest("PostgreSQL absent")
-        subprocess.run(
-            ["dropdb", "--if-exists", cls.BASE], capture_output=True
-        )
-        if subprocess.run(
-            ["createdb", cls.BASE], capture_output=True
-        ).returncode:
+        subprocess.run(["dropdb", "--if-exists", cls.BASE], capture_output=True)
+        if subprocess.run(["createdb", cls.BASE], capture_output=True).returncode:
             raise unittest.SkipTest("createdb impossible")
 
     @classmethod
     def tearDownClass(cls):
         if shutil.which("dropdb"):
-            subprocess.run(
-                ["dropdb", "--if-exists", cls.BASE], capture_output=True
-            )
+            subprocess.run(["dropdb", "--if-exists", cls.BASE], capture_output=True)
 
     def sql(self, requete):
         done = subprocess.run(
@@ -67,12 +59,8 @@ class Base(unittest.TestCase):
     def prepare(self, lignes):
         """lignes = [(arch, a_une_page)]"""
         self.sql("DROP TABLE IF EXISTS website_page, ir_ui_view")
-        self.sql(
-            "CREATE TABLE ir_ui_view (id serial PRIMARY KEY, arch_db text)"
-        )
-        self.sql(
-            "CREATE TABLE website_page (id serial PRIMARY KEY, view_id integer)"
-        )
+        self.sql("CREATE TABLE ir_ui_view (id serial PRIMARY KEY, arch_db text)")
+        self.sql("CREATE TABLE website_page (id serial PRIMARY KEY, view_id integer)")
         for arch, avec_page in lignes:
             vid = self.sql(
                 "INSERT INTO ir_ui_view (arch_db) VALUES ("
@@ -120,9 +108,7 @@ class TestDecodingTheAnchors(Base):
         self.assertEqual(self.arch(), '<a href="#café-thé">x</a>')
 
     def test_several_anchors_in_one_view(self):
-        self.prepare(
-            [('<a href="#a%C3%A9">1</a><a href="#b%C3%A8">2</a>', True)]
-        )
+        self.prepare([('<a href="#a%C3%A9">1</a><a href="#b%C3%A8">2</a>', True)])
         self.applique()
         self.assertIn("#aé", self.arch())
         self.assertIn("#bè", self.arch())
@@ -177,9 +163,7 @@ class TestItLeavesNothingBehind(Base):
         # laisse rien dans la base du client.
         self.prepare([('<a href="#a%C3%A9">x</a>', True)])
         self.applique()
-        reste = self.sql(
-            "SELECT count(*) FROM pg_proc WHERE proname = 'el_url_decode'"
-        )
+        reste = self.sql("SELECT count(*) FROM pg_proc WHERE proname = 'el_url_decode'")
         self.assertEqual(reste, "0")
 
     def test_a_database_without_the_tables_does_not_crash(self):

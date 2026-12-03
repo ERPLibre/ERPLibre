@@ -146,9 +146,7 @@ class OpenvpnDriver(VpnDriver):
 
         self.prepare_dirs(runner)
         if p.get("ovpn_user"):
-            runner.write(
-                self.auth_file, self.auth_body(), mode="0600", secret=True
-            )
+            runner.write(self.auth_file, self.auth_body(), mode="0600", secret=True)
         if not p.get("default_route") and p.get("routes"):
             runner.warn(
                 "Tunnel scindé par --route-nopull : les routes ET le DNS"
@@ -159,8 +157,7 @@ class OpenvpnDriver(VpnDriver):
         code, _ = runner.cmd("lancer openvpn", self.command(), timeout=60)
         if code != 0 and not runner.dry_run:
             runner.fail(
-                "openvpn n'a pas démarré. Le journal dit pourquoi :"
-                f" {self.log_file}"
+                f"openvpn n'a pas démarré. Le journal dit pourquoi : {self.log_file}"
             )
             return False
 
@@ -226,8 +223,7 @@ class OpenvpnDriver(VpnDriver):
             mode = os.stat(config).st_mode
         except OSError:
             runner.warn(
-                f"Fichier de configuration introuvable : {config}."
-                " Le montage échouera."
+                f"Fichier de configuration introuvable : {config}. Le montage échouera."
             )
             return
         if mode & 0o077:
@@ -245,9 +241,7 @@ class OpenvpnDriver(VpnDriver):
         # après un « down » qu'on cherche pourquoi ça n'allait pas. Il est
         # en tmpfs, donc il part au redémarrage de la machine.
         self.clear_state(runner, "iface", "pid")
-        runner.ok(
-            f"Tunnel démonté, secrets effacés. Journal gardé : {self.log_file}"
-        )
+        runner.ok(f"Tunnel démonté, secrets effacés. Journal gardé : {self.log_file}")
         return True
 
     # ------------------------------------------------------------------
@@ -258,9 +252,7 @@ class OpenvpnDriver(VpnDriver):
                 lines = [line.strip() for line in fh if line.strip()]
         except OSError:
             lines = []
-        initialised = any(
-            "Initialization Sequence Completed" in line for line in lines
-        )
+        initialised = any("Initialization Sequence Completed" in line for line in lines)
         extra.append(
             (
                 "initialisation OpenVPN",

@@ -137,9 +137,7 @@ import traceback
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..")))
 
 from script import lib_processus  # noqa: E402
 from script.git import (  # noqa: E402
@@ -573,9 +571,7 @@ def lire_passe(horodatage=None, racine=REPO_ROOT):
     if not MOTIF_HORODATAGE.match(horodatage or ""):
         return None
     try:
-        with open(
-            os.path.join(dossier_passe(horodatage, racine), "passe.json")
-        ) as fh:
+        with open(os.path.join(dossier_passe(horodatage, racine), "passe.json")) as fh:
             return json.load(fh)
     except (OSError, ValueError):
         return None
@@ -592,9 +588,7 @@ def cible_suivie(dossier, branche, attrs):
     dépôt n'a pas de cible. La branche suivie (« @{u} ») l'emporte ; à
     défaut, le remote et la branche que le manifeste donne au chemin.
     """
-    out, _err, code = git(
-        ["rev-parse", "--symbolic-full-name", "@{u}"], dossier
-    )
+    out, _err, code = git(["rev-parse", "--symbolic-full-name", "@{u}"], dossier)
     suivie = out.strip() if code == 0 else ""
     if suivie:
         remote = config(dossier, f"branch.{branche}.remote")
@@ -673,9 +667,7 @@ def date_frontiere(dossier, visibles=None):
     if not frontieres:
         return None
     frontieres = (frontieres & (visibles or set())) or frontieres
-    out, _err, code = git(
-        ["show", "-s", "--format=%ct", *sorted(frontieres)], dossier
-    )
+    out, _err, code = git(["show", "-s", "--format=%ct", *sorted(frontieres)], dossier)
     dates = [int(x) for x in out.split() if x.isdigit()]
     return min(dates) if code == 0 and dates else None
 
@@ -847,10 +839,7 @@ def ecriture_refusee(dossier, delai=DELAI_GIT):
             f"it belongs to {_compte(os.stat(chemin).st_uid)}"
         )
         if os.path.exists("/.dockerenv"):
-            motif += (
-                "; build the image with ERPLIBRE_CODE_OWNER=odoo to pull "
-                "from Odoo"
-            )
+            motif += "; build the image with ERPLIBRE_CODE_OWNER=odoo to pull from Odoo"
         return motif
     return None
 
@@ -885,15 +874,11 @@ def recuperer(dossier, constat, delai=DELAI_GIT):
             args.append(f"--shallow-since={date_borne}")
     refs = []
     if refspec:
-        _out, err, code = recuperer_git(
-            args + [remote, refspec], dossier, delai
-        )
+        _out, err, code = recuperer_git(args + [remote, refspec], dossier, delai)
         if code:
             return premiere_ligne(err, code)
         refs.append(refspec)
-    if manifest_freeze.is_sha(cible) and not repo_state.resoudre(
-        dossier, cible
-    ):
+    if manifest_freeze.is_sha(cible) and not repo_state.resoudre(dossier, cible):
         _out, err, code = recuperer_git(args + [remote, cible], dossier, delai)
         if code and not refspec:
             return premiere_ligne(err, code)
@@ -981,9 +966,7 @@ def constater(
     c.update(head=head, branche=branche, detache=branche is None)
     c["sale"], c["non_suivis"] = etat_arbre(dossier, delai)
     c["superficiel"] = bool(repo_state.est_superficiel(dossier, delai))
-    c["sauvegarde_prefixe"] = nom_sauvegarde(
-        branche_de_sauvegarde(branche, attrs), ""
-    )
+    c["sauvegarde_prefixe"] = nom_sauvegarde(branche_de_sauvegarde(branche, attrs), "")
     operation = operation_en_cours(dossier)
     if operation:
         c.update(verdict="operation_en_cours", operation_en_cours=operation)
@@ -1047,9 +1030,7 @@ def fichiers_ecrases(dossier, head, cible_sha, delai=DELAI_GIT):
     if code:
         return []
     presents = [
-        x
-        for x in out.split("\0")
-        if x and os.path.lexists(os.path.join(dossier, x))
+        x for x in out.split("\0") if x and os.path.lexists(os.path.join(dossier, x))
     ]
     if not presents:
         return []
@@ -1074,9 +1055,7 @@ def classer(dossier, c, strategie, delai=DELAI_GIT, mode_cible="branche"):
     que les remotes n'aient déjà.
     """
     head, cible_sha = c["head"], c["cible_sha"]
-    c["nos"], c["retard"] = repo_state.avance_retard(
-        dossier, cible_sha, head, delai
-    )
+    c["nos"], c["retard"] = repo_state.avance_retard(dossier, cible_sha, head, delai)
     out, _err, code = git(["merge-base", head, cible_sha], dossier, delai)
     c["base"] = out.strip() if code == 0 and out.strip() else None
     if mode_cible == "manifeste" and head != cible_sha:
@@ -1217,9 +1196,7 @@ def predire_manifeste(racine, constat_racine, strategie, regenerer=None):
         if racine_bougera(constat_racine, strategie) and constat_racine.get(
             "cible_sha"
         ):
-            motif = extraire_cible(
-                racine, constat_racine["cible_sha"], temporaire
-            )
+            motif = extraire_cible(racine, constat_racine["cible_sha"], temporaire)
             if motif:
                 manifeste["erreur"] = f"prediction failed: {motif}"
                 return manifeste, None
@@ -1237,9 +1214,7 @@ def predire_manifeste(racine, constat_racine, strategie, regenerer=None):
         manifeste["regenere"] = True
         manifeste["_carte"] = _liste(carte)
         manifeste["_remotes"] = _remotes
-        actuelle = (
-            lire_carte(os.path.join(racine, repo_state.MANIFESTE_LOCAL)) or {}
-        )
+        actuelle = lire_carte(os.path.join(racine, repo_state.MANIFESTE_LOCAL)) or {}
         manifeste["changements"] = changements(actuelle, carte)
         return manifeste, projets
     finally:
@@ -1274,9 +1249,7 @@ def nouveau(racine, chemin, attrs, remotes):
     """L'entrée d'un projet du manifeste prédit qui n'est pas cloné."""
     dossier = os.path.join(racine, chemin)
     occupe = os.path.isdir(dossier) and bool(os.listdir(dossier))
-    occupe = occupe or (
-        os.path.lexists(dossier) and not os.path.isdir(dossier)
-    )
+    occupe = occupe or (os.path.lexists(dossier) and not os.path.isdir(dossier))
     return {
         "chemin": chemin,
         "nom": attrs.get("name"),
@@ -1309,9 +1282,7 @@ def dependances(racine, depart, arrivee):
     cibles = []
     for lien in ("pyproject.toml", "poetry.lock"):
         try:
-            cibles.append(
-                os.path.normpath(os.readlink(os.path.join(racine, lien)))
-            )
+            cibles.append(os.path.normpath(os.readlink(os.path.join(racine, lien))))
         except OSError:
             continue
     if not depart or not arrivee or depart == arrivee:
@@ -1329,16 +1300,13 @@ def dependances(racine, depart, arrivee):
     out, _err, code = git(
         ["diff", "--name-only", depart, arrivee, "--", *suivis], racine
     )
-    fichiers = (
-        sorted(x for x in out.splitlines() if x.strip()) if not code else []
-    )
+    fichiers = sorted(x for x in out.splitlines() if x.strip()) if not code else []
     bloc["fichiers"] = fichiers
     bloc["changement_de_version"] = any(
         x in fichiers for x in ("pyproject.toml", "poetry.lock")
     )
     bloc["a_installer"] = (
-        any(x in fichiers for x in cibles)
-        and not bloc["changement_de_version"]
+        any(x in fichiers for x in cibles) and not bloc["changement_de_version"]
     )
     bloc["venv_erplibre_a_revoir"] = (
         "requirement/erplibre_require-ments.txt" in fichiers
@@ -1454,18 +1422,14 @@ def diagnostic(
                 )
         if manifeste["regenere"]:
             donnees["retires"] = sorted(
-                x["chemin"]
-                for x in manifeste["changements"]
-                if x["genre"] == "retrait"
+                x["chemin"] for x in manifeste["changements"] if x["genre"] == "retrait"
             )
     else:
         mode_cible = "manifeste" if mode == "manifeste" else "branche"
         for chemin in sorted(projets_locaux):
             if chemin == "." or (chemin_seul and chemin != chemin_seul):
                 continue
-            a_constater.append(
-                (chemin, projets_locaux[chemin], mode_cible, None)
-            )
+            a_constater.append((chemin, projets_locaux[chemin], mode_cible, None))
 
     with ThreadPoolExecutor(max_workers=jobs) as pool:
         constats += list(
@@ -1485,9 +1449,7 @@ def diagnostic(
 
     donnees["depots"] = constats
     for c in constats:
-        donnees["counts"][c["verdict"]] = (
-            donnees["counts"].get(c["verdict"], 0) + 1
-        )
+        donnees["counts"][c["verdict"]] = donnees["counts"].get(c["verdict"], 0) + 1
         if c.get("erreur"):
             donnees["errors"].append(f"{c['chemin']}: {c['erreur']}")
     donnees["plan"] = sorted(c["chemin"] for c in constats if c["applicable"])
@@ -1519,9 +1481,7 @@ def diagnostic(
 def public(donnees):
     """Une copie de `donnees` sans les clés internes (préfixe « _ »)."""
     if isinstance(donnees, dict):
-        return {
-            k: public(v) for k, v in donnees.items() if not k.startswith("_")
-        }
+        return {k: public(v) for k, v in donnees.items() if not k.startswith("_")}
     if isinstance(donnees, list):
         return [public(x) for x in donnees]
     return donnees
@@ -1580,9 +1540,7 @@ def approfondir_clone(dossier, constat, res, delai=DELAI_GIT, echeance=None):
         out, err, code = fetch_superficiel(args + pas + refs, dossier, delai)
         if code and len(refs) > 1:
             refs = refs[:1]
-            out, err, code = fetch_superficiel(
-                args + pas + refs, dossier, delai
-            )
+            out, err, code = fetch_superficiel(args + pas + refs, dossier, delai)
         res["sortie"] = joindre(res["sortie"], out, err)
         if code:
             res["motif"] = premiere_ligne(err, code)
@@ -1612,10 +1570,7 @@ def remettre_au_depart(dossier, res, branche_depart, hors_suivi, delai):
     depart = res["depart"]
     sorties = []
     head = repo_apply.sha_de(dossier, "HEAD")
-    if (
-        head != depart
-        or repo_apply.branche_courante(dossier) != branche_depart
-    ):
+    if head != depart or repo_apply.branche_courante(dossier) != branche_depart:
         if branche_depart:
             gestes = [
                 ["checkout", "-f", branche_depart],
@@ -1636,9 +1591,7 @@ def remettre_au_depart(dossier, res, branche_depart, hors_suivi, delai):
             ["ls-tree", "-r", "--name-only", "-z", res["cible_sha"]], dossier
         )
         de_la_cible = set(out.split("\0")) if not code else set()
-    for relatif in sorted(
-        repo_apply.fichiers_hors_suivi(dossier) - hors_suivi
-    ):
+    for relatif in sorted(repo_apply.fichiers_hors_suivi(dossier) - hors_suivi):
         if relatif not in de_la_cible:
             continue
         try:
@@ -1706,17 +1659,12 @@ def amont_de_depart(dossier, constat, head, cible_sha, delai=DELAI_GIT):
     rejoue alors que les commits de HEAD qui ne sont pas sur l'ancienne
     ligne, au lieu de toute l'histoire amont qui les sépare de la nouvelle.
     """
-    ancienne = repo_state.resoudre(
-        dossier, constat.get("_cible_depart"), delai
-    )
+    ancienne = repo_state.resoudre(dossier, constat.get("_cible_depart"), delai)
     if not ancienne or ancienne == cible_sha:
         return None
     out, _err, code = git(["merge-base", head, ancienne], dossier, delai)
     amont = out.strip() if not code else ""
-    if (
-        not amont
-        or repo_apply.est_ancetre(dossier, amont, cible_sha) is not False
-    ):
+    if not amont or repo_apply.est_ancetre(dossier, amont, cible_sha) is not False:
         return None
     return amont
 
@@ -1760,9 +1708,7 @@ def _integrer(
 
     depart = repo_apply.sha_de(dossier, "HEAD")
     branche_depart = repo_apply.branche_courante(dossier)
-    res.update(
-        depart=depart, branche=branche_depart, detache=branche_depart is None
-    )
+    res.update(depart=depart, branche=branche_depart, detache=branche_depart is None)
     if operation_en_cours(dossier):
         return finir("saute_operation")
     verdict = constat.get("verdict")
@@ -1821,8 +1767,7 @@ def _integrer(
             }
         elif etat_arbre(dossier, delai)[0] is not False:
             return abandonner(
-                "modified files that git stash cannot save"
-                " (a moved submodule?)"
+                "modified files that git stash cannot save (a moved submodule?)"
             )
     hors_suivi = repo_apply.fichiers_hors_suivi(dossier)
     copie = None
@@ -1831,11 +1776,7 @@ def _integrer(
         copie = os.path.join(
             dossier_passe(horodatage, racine),
             "ecrases",
-            (
-                res["chemin"].replace("/", "_")
-                if res["chemin"] != "."
-                else "racine"
-            ),
+            (res["chemin"].replace("/", "_") if res["chemin"] != "." else "racine"),
         )
         res["ecrases"] = copier_ecrases(dossier, ecrases, copie)
         res["copie_ecrases"] = os.path.relpath(copie, racine)
@@ -1861,8 +1802,7 @@ def _integrer(
         etat, abandon = "tire", ["rebase", "--abort"]
     else:
         message = (
-            f"Merge {res['cible']} ({cible_sha[:12]})"
-            f" into {branche_depart or 'HEAD'}"
+            f"Merge {res['cible']} ({cible_sha[:12]}) into {branche_depart or 'HEAD'}"
         )
         geste = ["merge", "--no-edit", "-m", message, cible_sha]
         etat, abandon = "tire", ["merge", "--abort"]
@@ -1893,14 +1833,10 @@ def _integrer(
         res["sauvegarde"] = None
 
     if res["stash"]["sha"]:
-        out, err, code = git(
-            ["stash", "pop", "--quiet"], dossier, delai, ecrit=True
-        )
+        out, err, code = git(["stash", "pop", "--quiet"], dossier, delai, ecrit=True)
         noter(out, err)
         if code:
-            out, err, _c = git(
-                ["reset", "--hard", "HEAD"], dossier, delai, ecrit=True
-            )
+            out, err, _c = git(["reset", "--hard", "HEAD"], dossier, delai, ecrit=True)
             noter(out, err)
             if etat in ("avance", "tire"):
                 etat = "stash_garde"
@@ -1931,9 +1867,7 @@ def regenerer_manifeste(racine, donnees, dossier, regenerer=None):
     )
     carte = lire_carte(sortie) if not code else None
     if carte is None:
-        manifeste.update(
-            ecrit=False, erreur=erreur_de_regeneration(texte, code)
-        )
+        manifeste.update(ecrit=False, erreur=erreur_de_regeneration(texte, code))
         return manifeste
     if _liste(carte) != manifeste.get("_carte"):
         manifeste.update(ecrit=False, erreur="manifeste_different")
@@ -1951,9 +1885,7 @@ def poser_manifeste(racine, sortie, dossier, manifeste):
         shutil.copy2(local, copie)
         manifeste["copie_avant"] = os.path.relpath(copie, racine)
     os.makedirs(os.path.dirname(local), exist_ok=True)
-    temporaire = os.path.join(
-        os.path.dirname(local), ".erplibre_manifest.xml.tmp"
-    )
+    temporaire = os.path.join(os.path.dirname(local), ".erplibre_manifest.xml.tmp")
     shutil.copyfile(sortie, temporaire)
     os.replace(temporaire, local)
     manifeste["ecrit"] = True
@@ -2084,9 +2016,7 @@ def _installer(racine, horodatage=None, en_direct=False, echeance=None):
         "error": None,
     }
     if not couple or not os.path.isfile(poetry):
-        charge["error"] = (
-            f"poetry not found: {os.path.relpath(poetry, racine)}"
-        )
+        charge["error"] = f"poetry not found: {os.path.relpath(poetry, racine)}"
         return charge, EXIT_DEPS
     env = {
         k: v
@@ -2124,9 +2054,7 @@ def _installer(racine, horodatage=None, en_direct=False, echeance=None):
     return charge, EXIT_OK
 
 
-def installer_dependances(
-    racine, version=None, horodatage=None, en_direct=False
-):
+def installer_dependances(racine, version=None, horodatage=None, en_direct=False):
     """`_installer` sous le verrou du checkout. Rend (charge, code)."""
     try:
         with verrou(racine):
@@ -2251,9 +2179,7 @@ def _passe(
     if plan != charge["attendus"]:
         charge["error"] = "plan_changed"
         return charge, EXIT_PLAN_CHANGE
-    charge["derives"] = repo_apply.derives(
-        [par_chemin[p] for p in plan], epingles
-    )
+    charge["derives"] = repo_apply.derives([par_chemin[p] for p in plan], epingles)
     if charge["derives"]:
         charge["error"] = "plan_changed"
         return charge, EXIT_PLAN_CHANGE
@@ -2327,9 +2253,7 @@ def _passe(
         return res
 
     inscrire()
-    superficiels_sautes = [
-        p for p in donnees["plan_superficiel"] if p not in plan
-    ]
+    superficiels_sautes = [p for p in donnees["plan_superficiel"] if p not in plan]
     if "." in plan:
         integrer_inscrit(".")
     clones = [p for p in plan if p != "."]
@@ -2389,11 +2313,7 @@ def _passe(
     ]
     bloque = any(r["etat"] == "restauration_echouee" for r in resultats)
     code_deps = EXIT_OK
-    if (
-        approuve["dependances"]
-        and charge["dependances"]["a_installer"]
-        and not bloque
-    ):
+    if approuve["dependances"] and charge["dependances"]["a_installer"] and not bloque:
         if echue(echeance):
             charge["budget_epuise"] = True
         else:
@@ -2401,8 +2321,7 @@ def _passe(
                 racine, horodatage, echeance=echeance
             )
     charge["budget_epuise"] = charge["budget_epuise"] or any(
-        r.get("etat") == "saute_delai"
-        for r in resultats + (charge["clones"] or [])
+        r.get("etat") == "saute_delai" for r in resultats + (charge["clones"] or [])
     )
     inscrire(termine=True)
     return charge, code_deps
@@ -2414,9 +2333,7 @@ def _passe(
 def _cible_lue(chemin, entree):
     """{head, branch, remote} d'une entrée du fichier de cibles. Lève
     ValueError sur un commit incomplet ou un nom qui n'est pas un texte."""
-    if not isinstance(entree, dict) or not manifest_freeze.is_sha(
-        entree.get("head")
-    ):
+    if not isinstance(entree, dict) or not manifest_freeze.is_sha(entree.get("head")):
         raise ValueError(f"--targets: {chemin}: expected a full commit head")
     cible = {"head": entree["head"]}
     for cle in ("branch", "remote"):
@@ -2442,9 +2359,7 @@ def lire_cibles(fichier, racine):
             charge = json.load(fh)
     except (OSError, ValueError) as exc:
         raise ValueError(f"--targets: {exc}") from exc
-    if not isinstance(charge, dict) or not isinstance(
-        charge.get("depots"), dict
-    ):
+    if not isinstance(charge, dict) or not isinstance(charge.get("depots"), dict):
         raise ValueError('--targets: expected {"racine": …, "depots": {…}}')
     cibles = {}
     if charge.get("racine") is not None:
@@ -2473,8 +2388,7 @@ def remotes_du_retour(dossier, cible, branche, attrs):
     autres."""
     candidats = [
         cible.get("remote"),
-        cible.get("branch")
-        and config(dossier, f"branch.{cible['branch']}.remote"),
+        cible.get("branch") and config(dossier, f"branch.{cible['branch']}.remote"),
         branche and config(dossier, f"branch.{branche}.remote"),
         (attrs or {}).get("remote"),
     ]
@@ -2522,15 +2436,11 @@ def recuperer_commit(dossier, c, cible, attrs, delai=DELAI_GIT):
         if not code:
             joignables.append(remote)
     if joignables:
-        return "commit_introuvable", (
-            f"commit not found on {', '.join(joignables)}"
-        )
+        return "commit_introuvable", (f"commit not found on {', '.join(joignables)}")
     return "fetch_echoue", echecs[-1] if echecs else "fetch failed"
 
 
-def constater_retour(
-    racine, chemin, cible, attrs=None, delai=DELAI_GIT, fetch=True
-):
+def constater_retour(racine, chemin, cible, attrs=None, delai=DELAI_GIT, fetch=True):
     """Le constat d'un dépôt face à sa cible d'instantané. Ne lève jamais.
 
     Même forme que `constater`, plus « cible_branche » (None : HEAD
@@ -2574,9 +2484,7 @@ def constater_retour(
     sha = c["cible_sha"]
     if not repo_state.resoudre(dossier, sha, delai):
         if not fetch:
-            c.update(
-                verdict="commit_introuvable", motif="commit not in the clone"
-            )
+            c.update(verdict="commit_introuvable", motif="commit not in the clone")
             return c
         verdict, motif = recuperer_commit(dossier, c, cible, attrs, delai)
         c["fetch"] = "echoue" if verdict else "ok"
@@ -2602,9 +2510,7 @@ def constater_retour(
     return c
 
 
-def diagnostic_retour(
-    racine, cibles, chemin_seul=None, jobs=None, delai=DELAI_GIT
-):
+def diagnostic_retour(racine, cibles, chemin_seul=None, jobs=None, delai=DELAI_GIT):
     """L'essai à sec d'un retour à un instantané : (données, code).
 
     `cibles` est le fichier de cibles lu (voir `lire_cibles`). Même
@@ -2639,9 +2545,7 @@ def diagnostic_retour(
             return donnees, EXIT_CIBLE
     else:
         donnees["hors_instantane"] = [
-            p
-            for p in chemins_du_checkout(racine)
-            if p != "." and p not in cibles
+            p for p in chemins_du_checkout(racine) if p != "." and p not in cibles
         ]
     a_constater = sorted(p for p in cibles if chemin_seul in (None, p))
     with ThreadPoolExecutor(max_workers=jobs or PARALLELE) as pool:
@@ -2655,9 +2559,7 @@ def diagnostic_retour(
         )
     donnees["depots"] = constats
     for c in constats:
-        donnees["counts"][c["verdict"]] = (
-            donnees["counts"].get(c["verdict"], 0) + 1
-        )
+        donnees["counts"][c["verdict"]] = donnees["counts"].get(c["verdict"], 0) + 1
         if c.get("erreur"):
             donnees["errors"].append(f"{c['chemin']}: {c['erreur']}")
     donnees["plan"] = sorted(c["chemin"] for c in constats if c["applicable"])
@@ -2745,9 +2647,7 @@ def _retourner(racine, res, horodatage, delai):
 
     depart = repo_apply.sha_de(dossier, "HEAD")
     branche_depart = repo_apply.branche_courante(dossier)
-    res.update(
-        depart=depart, branche=branche_depart, detache=branche_depart is None
-    )
+    res.update(depart=depart, branche=branche_depart, detache=branche_depart is None)
     if operation_en_cours(dossier):
         return finir("saute_operation")
     sha, branche_cible = res["cible_sha"], res["cible_branche"]
@@ -2758,20 +2658,14 @@ def _retourner(racine, res, horodatage, delai):
         return finir("a_jour")
 
     autre = branche_cible if branche_cible != branche_depart else None
-    pointe = (
-        repo_apply.sha_de(dossier, f"refs/heads/{autre}") if autre else None
-    )
-    sauvegardes = [
-        (nom_retour(branche_depart or "detache", horodatage), depart)
-    ]
+    pointe = repo_apply.sha_de(dossier, f"refs/heads/{autre}") if autre else None
+    sauvegardes = [(nom_retour(branche_depart or "detache", horodatage), depart)]
     if pointe and pointe != sha:
         sauvegardes.append((nom_retour(autre, horodatage), pointe))
     if any(repo_apply.branche_existe(dossier, n) for n, _s in sauvegardes):
         return finir("sauvegarde_existante")
     for rang, (nom, commit) in enumerate(sauvegardes):
-        out, err, code = git(
-            ["branch", nom, commit], dossier, delai, ecrit=True
-        )
+        out, err, code = git(["branch", nom, commit], dossier, delai, ecrit=True)
         noter(out, err)
         if code:
             for posee, _s in sauvegardes[:rang]:
@@ -2813,8 +2707,7 @@ def _retourner(racine, res, horodatage, delai):
         elif etat_arbre(dossier, delai)[0] is not False:
             retirer_sauvegardes()
             res["motif"] = (
-                "modified files that git stash cannot save"
-                " (a moved submodule?)"
+                "modified files that git stash cannot save (a moved submodule?)"
             )
             return finir("erreur")
     hors_suivi = repo_apply.fichiers_hors_suivi(dossier)
@@ -2824,11 +2717,7 @@ def _retourner(racine, res, horodatage, delai):
         copie = os.path.join(
             dossier_passe(horodatage, racine),
             "ecrases",
-            (
-                res["chemin"].replace("/", "_")
-                if res["chemin"] != "."
-                else "racine"
-            ),
+            (res["chemin"].replace("/", "_") if res["chemin"] != "." else "racine"),
         )
         res["ecrases"] = copier_ecrases(dossier, ecrases, copie)
         res["copie_ecrases"] = os.path.relpath(copie, racine)
@@ -2853,9 +2742,7 @@ def _retourner(racine, res, horodatage, delai):
         err, code = "HEAD is not the target commit after the move", 1
 
     res["motif"] = premiere_ligne(err, code)
-    remis, sortie = remettre_au_depart(
-        dossier, res, branche_depart, hors_suivi, delai
-    )
+    remis, sortie = remettre_au_depart(dossier, res, branche_depart, hors_suivi, delai)
     sorties.append(sortie)
     if not remis:
         return finir("restauration_echouee")
@@ -2866,14 +2753,10 @@ def _retourner(racine, res, horodatage, delai):
     retirer_sauvegardes()
     res["branche_arrivee"] = branche_depart
     if res["stash"]["sha"]:
-        out, err, code = git(
-            ["stash", "pop", "--quiet"], dossier, delai, ecrit=True
-        )
+        out, err, code = git(["stash", "pop", "--quiet"], dossier, delai, ecrit=True)
         noter(out, err)
         if code:
-            out, err, _c = git(
-                ["reset", "--hard", "HEAD"], dossier, delai, ecrit=True
-            )
+            out, err, _c = git(["reset", "--hard", "HEAD"], dossier, delai, ecrit=True)
             noter(out, err)
         else:
             res["stash"].update(etat="reapplique", commande=None)
@@ -2999,9 +2882,7 @@ def _passe_retour(
     if plan != charge["attendus"]:
         charge["error"] = "plan_changed"
         return charge, EXIT_PLAN_CHANGE
-    charge["derives"] = repo_apply.derives(
-        [par_chemin[p] for p in plan], epingles
-    )
+    charge["derives"] = repo_apply.derives([par_chemin[p] for p in plan], epingles)
     if charge["derives"]:
         charge["error"] = "plan_changed"
         return charge, EXIT_PLAN_CHANGE
@@ -3041,9 +2922,7 @@ def _passe_retour(
             )
 
     def retourner_inscrit(chemin):
-        res = retourner(
-            racine, par_chemin[chemin], horodatage, delai, echeance
-        )
+        res = retourner(racine, par_chemin[chemin], horodatage, delai, echeance)
         with ecriture:
             resultats.append(res)
         inscrire()
@@ -3069,9 +2948,7 @@ def _passe_retour(
         )
     else:
         charge["dependances"] = dependances(racine, None, None)
-    charge["budget_epuise"] = any(
-        r.get("etat") == "saute_delai" for r in resultats
-    )
+    charge["budget_epuise"] = any(r.get("etat") == "saute_delai" for r in resultats)
     inscrire(termine=True)
     return charge, EXIT_OK
 
@@ -3132,22 +3009,16 @@ def _reappliquer_stash(racine, res, delai):
     if operation or sale is not False:
         res["etat"] = "refuse_sale"
         res["motif"] = (
-            f"{operation} in progress"
-            if operation
-            else "modified tracked files"
+            f"{operation} in progress" if operation else "modified tracked files"
         )
         return res, EXIT_OK
-    out, err, code = git(
-        ["stash", "apply", "--quiet", sha], dossier, delai, ecrit=True
-    )
+    out, err, code = git(["stash", "apply", "--quiet", sha], dossier, delai, ecrit=True)
     if not code:
         res["etat"] = "applique"
         return res, EXIT_OK
     res["motif"] = premiere_ligne(err, code)
     res["conflits"] = repo_apply.fichiers_en_conflit(dossier)
-    _out, err, code = git(
-        ["reset", "--hard", "HEAD"], dossier, delai, ecrit=True
-    )
+    _out, err, code = git(["reset", "--hard", "HEAD"], dossier, delai, ecrit=True)
     if code:
         res["motif"] = joindre(res["motif"], premiere_ligne(err, code))
     res["etat"] = "conflit"
@@ -3204,9 +3075,7 @@ def lister_sauvegardes(racine, chemin_seul=None):
             horodatage = m.group("horodatage")
             if horodatage not in passes_lues:
                 passes_lues[horodatage] = lire_passe(horodatage, racine)
-            record = enregistrement_de(
-                passes_lues[horodatage], chemin, nom.strip()
-            )
+            record = enregistrement_de(passes_lues[horodatage], chemin, nom.strip())
             lst.append(
                 {
                     "chemin": chemin,
@@ -3325,11 +3194,7 @@ def _restaurer(racine, chemin, nom, delai):
             return charge, EXIT_OK
     res.update(etat="revenu", arrivee=sha)
     manifeste = (passe_lue or {}).get("manifeste") or {}
-    if (
-        chemin == "."
-        and manifeste.get("ecrit")
-        and manifeste.get("copie_avant")
-    ):
+    if chemin == "." and manifeste.get("ecrit") and manifeste.get("copie_avant"):
         copie = os.path.join(racine, manifeste["copie_avant"])
         if os.path.isfile(copie):
             local = os.path.join(racine, repo_state.MANIFESTE_LOCAL)
@@ -3344,9 +3209,7 @@ def _restaurer(racine, chemin, nom, delai):
             dict(res, date=repo_state.maintenant())
         )
         _ecrire_json(
-            os.path.join(
-                dossier_passe(m.group("horodatage"), racine), "passe.json"
-            ),
+            os.path.join(dossier_passe(m.group("horodatage"), racine), "passe.json"),
             passe_lue,
         )
     return charge, EXIT_OK
@@ -3400,9 +3263,7 @@ def supprimer_sauvegarde(racine, chemin, nom, delai=DELAI_GIT):
             if repo_apply.branche_courante(dossier) == nom:
                 res["etat"] = "refuse_courante"
                 return charge, EXIT_OK
-            out, err, code = git(
-                ["branch", "-D", nom], dossier, delai, ecrit=True
-            )
+            out, err, code = git(["branch", "-D", nom], dossier, delai, ecrit=True)
             res["etat"] = "erreur" if code else "supprime"
             if code:
                 res["sortie"] = queue(out + err)
@@ -3488,9 +3349,9 @@ def libelle_erreur(code):
         return ""
     prefixe = "regeneration failed: "
     if code.startswith(prefixe):
-        return f"{t('Manifest regeneration failed:')} {code[len(prefixe):]}"
+        return f"{t('Manifest regeneration failed:')} {code[len(prefixe) :]}"
     if code.startswith("poetry not found: "):
-        return f"{t('poetry not found:')} {code[len('poetry not found: '):]}"
+        return f"{t('poetry not found:')} {code[len('poetry not found: ') :]}"
     return t(LIBELLES_ERREUR.get(code, code))
 
 
@@ -3525,9 +3386,7 @@ def render_diagnostic(donnees, colour=True):
         if drapeaux:
             ligne += f"  [{', '.join(drapeaux)}]"
         if c.get("motif") or c.get("erreur"):
-            ligne += (
-                f"  {paint(c.get('motif') or c.get('erreur'), 'dim', colour)}"
-            )
+            ligne += f"  {paint(c.get('motif') or c.get('erreur'), 'dim', colour)}"
         lignes.append(ligne)
         for commit in (c.get("entrants") or [])[:10]:
             lignes.append(
@@ -3535,16 +3394,11 @@ def render_diagnostic(donnees, colour=True):
             )
         if c.get("entrants_total", 0) > 10:
             lignes.append(
-                f"  {'':<{largeur}}    … {c['entrants_total']}"
-                f" {t('Incoming commits')}"
+                f"  {'':<{largeur}}    … {c['entrants_total']} {t('Incoming commits')}"
             )
         if c.get("ecrases"):
-            avis = t(
-                "Ignored local files the target overwrites (copied first):"
-            )
-            lignes.append(
-                f"  {'':<{largeur}}    ⚠  {paint(avis, 'watch', colour)}"
-            )
+            avis = t("Ignored local files the target overwrites (copied first):")
+            lignes.append(f"  {'':<{largeur}}    ⚠  {paint(avis, 'watch', colour)}")
             lignes += [f"  {'':<{largeur}}       {x}" for x in c["ecrases"]]
     manifeste = donnees.get("manifeste") or {}
     if manifeste.get("changements"):
@@ -3571,10 +3425,7 @@ def render_diagnostic(donnees, colour=True):
         for n in donnees["nouveaux"]:
             occupe = f"  ({t('path already occupied')})" if n["occupe"] else ""
             lignes.append(f"    {n['chemin']}  {n.get('url') or ''}{occupe}")
-        avis = t(
-            "Cloned by a repo sync restricted to their paths, only when"
-            " asked."
-        )
+        avis = t("Cloned by a repo sync restricted to their paths, only when asked.")
         lignes.append(f"    {paint(avis, 'dim', colour)}")
     if donnees.get("retires"):
         lignes.append("")
@@ -3602,14 +3453,9 @@ def render_passe(charge, colour=True):
     """Le résultat d'une passe en texte : une ligne par dépôt."""
     lignes = []
     if charge.get("error"):
-        lignes.append(
-            f"⚠  {paint(libelle_erreur(charge['error']), 'broken', colour)}"
-        )
+        lignes.append(f"⚠  {paint(libelle_erreur(charge['error']), 'broken', colour)}")
     for res in charge.get("resultats") or []:
-        ligne = (
-            f"  {res['chemin']:<44} "
-            f"{_libelle(LIBELLES_ETAT, res['etat'], colour)}"
-        )
+        ligne = f"  {res['chemin']:<44} {_libelle(LIBELLES_ETAT, res['etat'], colour)}"
         if res.get("sauvegarde"):
             ligne += f"  [{res['sauvegarde']}]"
         lignes.append(ligne)
@@ -3634,8 +3480,7 @@ def render_passe(charge, colour=True):
         )
     for res in charge.get("clones") or []:
         lignes.append(
-            f"  {res['chemin']:<44} "
-            f"{_libelle(LIBELLES_ETAT, res['etat'], colour)}"
+            f"  {res['chemin']:<44} {_libelle(LIBELLES_ETAT, res['etat'], colour)}"
         )
         if res.get("motif"):
             lignes.append(f"      {res['motif']}")
@@ -3775,9 +3620,7 @@ def executer(args, racine):
     if ecrit and (not version or args.confirm != version):
         return {"version": version, "error": "confirm_mismatch"}, EXIT_USAGE
     if args.list_backups:
-        chemin = (
-            repo_state.normaliser(racine, args.path) if args.path else None
-        )
+        chemin = repo_state.normaliser(racine, args.path) if args.path else None
         return lister_sauvegardes(racine, chemin), EXIT_OK
     instantane = args.mode == "instantane"
     cibles = None
@@ -3902,9 +3745,7 @@ def main(argv=None):
                             "restore-backup"
                             if args.restore_backup
                             else (
-                                "apply-stash"
-                                if args.apply_stash
-                                else "delete-backup"
+                                "apply-stash" if args.apply_stash else "delete-backup"
                             )
                         )
                     )

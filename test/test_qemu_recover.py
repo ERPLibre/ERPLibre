@@ -92,9 +92,7 @@ class LaLectureEstToujoursSeule(unittest.TestCase):
         # Le chemin entier tient dans UNE apostrophe : le « ; » y est du
         # texte, pas un séparateur de commande.
         self.assertIn("'/tmp/x.qcow2; rm -rf /'", cmd)
-        self.assertNotIn(
-            "qcow2; rm", cmd.replace("'/tmp/x.qcow2; rm -rf /'", "")
-        )
+        self.assertNotIn("qcow2; rm", cmd.replace("'/tmp/x.qcow2; rm -rf /'", ""))
 
 
 class LaVmAllumee(unittest.TestCase):
@@ -165,9 +163,7 @@ class LExtraction(unittest.TestCase):
         """guestfish s'arrêterait sur une erreur qui ne dit pas laquelle des
         deux extrémités manque."""
         with (
-            mock.patch.object(
-                qr.os, "makedirs", side_effect=OSError("lecture seule")
-            ),
+            mock.patch.object(qr.os, "makedirs", side_effect=OSError("lecture seule")),
             mock.patch("builtins.print"),
         ):
             ok = self.todo._qemu_recover_copy_out(
@@ -225,9 +221,7 @@ class LeMenu(unittest.TestCase):
 
         # PAS set_lang() : il persiste la langue dans env_var.sh, suivi par
         # git et lu par les autres tests de la suite parallèle.
-        self.addCleanup(
-            setattr, todo_i18n, "_current_lang", todo_i18n._current_lang
-        )
+        self.addCleanup(setattr, todo_i18n, "_current_lang", todo_i18n._current_lang)
         todo_i18n._current_lang = "fr"
         todo = TODO()
         todo._menu_header = lambda: "x"

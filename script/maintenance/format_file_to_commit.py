@@ -3,6 +3,7 @@
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
 
 import os
+import shlex
 import subprocess
 import sys
 
@@ -77,9 +78,7 @@ def get_modified_files():
         if os.path.isfile(".odoo-version"):
             with open(".odoo-version") as txt:
                 odoo_version = txt.read()
-            path_addons = os.path.join(
-                f"odoo{odoo_version}", "addons", "addons"
-            )
+            path_addons = os.path.join(f"odoo{odoo_version}", "addons", "addons")
             if os.path.exists(os.path.join(path_addons, ".git")):
                 # Detected hidden private repository
                 result = subprocess.run(
@@ -112,9 +111,7 @@ def get_modified_files():
                     file_path_space = ""
                     if '"' in line:
                         has_space = True
-                        file_path_space = line[
-                            line.index('"') + 1 : line.rindex('"')
-                        ]
+                        file_path_space = line[line.index('"') + 1 : line.rindex('"')]
                         line = line.replace(f'"{file_path_space}"', "replace")
                     if "->" in line:
                         # Example : M file_01 -> file_02
@@ -123,9 +120,7 @@ def get_modified_files():
                         )
                     else:
                         # Example : M file_01
-                        status, file_path = (
-                            line.strip().replace("  ", " ").split(" ")
-                        )
+                        status, file_path = line.strip().replace("  ", " ").split(" ")
                     if has_space:
                         file_path = file_path_space
                     # Remove ignoring
@@ -163,16 +158,20 @@ def get_modified_files():
         return None
 
 
+def commande_format(fichiers):
+    """La commande qui formate FICHIERS [(statut, chemin)] : UN appel de
+    format.sh pour tous les chemins, qui ne lit ainsi la norme de chaque
+    dépôt d'addons qu'une fois. Les chemins sont cités pour le shell."""
+    chemins = [chemin for _statut, chemin in fichiers]
+    return shlex.join(["./script/maintenance/format.sh", *chemins])
+
+
 if __name__ == "__main__":
-    cmd_format = "parallel ::: "
-    has_file = False
     files = get_modified_files()
     if files:
         for status, path in files:
             print(f"Statut: '{status}', Fichier: {path}")
-            cmd_format += f"\"./script/maintenance/format.sh '{path}'\" "
-            has_file = True
-    if has_file:
+        cmd_format = commande_format(files)
         print(cmd_format)
         status, output = execute_shell(cmd_format)
         if status != 0:

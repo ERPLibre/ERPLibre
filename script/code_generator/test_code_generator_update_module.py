@@ -67,8 +67,7 @@ def main():
             module_path = os.path.join(config.directory, module_name)
         if not os.path.exists(module_path):
             _logger.error(
-                f"Module '{module_name}' not existing in path"
-                f" '{config.directory}'."
+                f"Module '{module_name}' not existing in path '{config.directory}'."
             )
             return -1
         stat = os.stat(module_path)

@@ -71,9 +71,7 @@ class LabelCase(MailSandboxCase):
     def setUp(self):
         self.imap = self.imap_server(etiquettes=True)
         self.dossiers = self.imap.profil_etiquettes()
-        self.originaux = [
-            self.dossiers[TOUS].deliver(courriel(n)) for n in (1, 2, 3)
-        ]
+        self.originaux = [self.dossiers[TOUS].deliver(courriel(n)) for n in (1, 2, 3)]
         for message in self.originaux:
             self.dossiers["INBOX"].etiqueter(message)
         self.dossiers[SUIVIS].etiqueter(self.originaux[0])
@@ -118,9 +116,7 @@ class TestWhatTheServerShows(LabelCase):
         self.assertEqual(len(vus), 1)
 
     def test_the_server_says_it_files_by_label(self):
-        self.assertIn(
-            "X-GM-EXT-1", str(self.transport.client.capabilities).upper()
-        )
+        self.assertIn("X-GM-EXT-1", str(self.transport.client.capabilities).upper())
 
     def test_the_roles_come_from_the_attributes_not_the_names(self):
         """Les noms portent un préfixe et une casse propres au fournisseur,
@@ -143,9 +139,7 @@ class TestWhatTheSyncBringsBack(LabelCase):
         """« Suivis » ne contient que des messages que `\\All` contient
         aussi : le rapporter les paierait une fois de plus chacun."""
         store = self._sync()
-        self.assertNotIn(
-            SUIVIS, {d["display"] or d["name"] for d in store.folders()}
-        )
+        self.assertNotIn(SUIVIS, {d["display"] or d["name"] for d in store.folders()})
 
     def test_the_archive_is_brought_back(self):
         """Le dossier `\\All` RESTE, et c'est ce qui distingue ce tri d'un
@@ -186,9 +180,7 @@ class TestAServerThatDoesNotLabel(MailSandboxCase):
     def setUp(self):
         self.imap = self.imap_server(etiquettes=False)
         self.imap.folder("INBOX").deliver(courriel(1), uid=1)
-        self.imap.folder("Suivis", attributs=["\\Flagged"]).deliver(
-            courriel(2), uid=1
-        )
+        self.imap.folder("Suivis", attributs=["\\Flagged"]).deliver(courriel(2), uid=1)
         self.account = sandbox_account(imap_port=self.imap.port)
         self.transport = self.imap_transport(self.imap, self.account)
 

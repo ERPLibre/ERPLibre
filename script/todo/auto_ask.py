@@ -23,9 +23,7 @@ derrière lui un `input()` toujours bloqué, qui volerait la frappe suivante.
 import os
 import sys
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..")))
 
 try:
     from script.todo.todo_i18n import t
@@ -65,9 +63,7 @@ def export(on, seconds=None):
     """
     if on:
         os.environ[ENV_ENABLED] = "1"
-        os.environ[ENV_DELAY] = str(
-            seconds if seconds is not None else DEFAULT_DELAY
-        )
+        os.environ[ENV_DELAY] = str(seconds if seconds is not None else DEFAULT_DELAY)
     else:
         os.environ.pop(ENV_ENABLED, None)
         os.environ.pop(ENV_DELAY, None)

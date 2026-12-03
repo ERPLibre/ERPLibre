@@ -36,9 +36,7 @@ def get_config():
         required=True,
         help="Path of file to transform to code_writer.",
     )
-    parser.add_argument(
-        "-o", "--output", dest="output", help="The output file."
-    )
+    parser.add_argument("-o", "--output", dest="output", help="The output file.")
     args = parser.parse_args()
     return args
 
@@ -79,8 +77,7 @@ def main():
     # Validate file format, with the interpreter running this script; the
     # quoted path reaches tabnanny as one argument, spaces included
     out = subprocess.run(
-        f"{shlex.quote(sys.executable)} -m tabnanny"
-        f" {shlex.quote(config.file)}",
+        f"{shlex.quote(sys.executable)} -m tabnanny {shlex.quote(config.file)}",
         shell=True,
         capture_output=True,
         text=True,
@@ -136,8 +133,7 @@ def main():
     # Ignore last character, it's an empty space
     # TODO find another technique to support """, instead of using uuid
     cw.emit(
-        f"print(cw.render()[:-1].replace('{unique_str}',"
-        f' \'"""\'){argument_print})'
+        f"print(cw.render()[:-1].replace('{unique_str}', '\"\"\"'){argument_print})"
     )
 
     output = cw.render()

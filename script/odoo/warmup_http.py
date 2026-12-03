@@ -43,9 +43,7 @@ import re
 import sys
 import time
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..")))
 
 from script.analyse import lib_analyse  # noqa: E402
 
@@ -56,9 +54,7 @@ PORT_PAR_DEFAUT = 8069
 HOTE_PAR_DEFAUT = "127.0.0.1"
 
 # « HTTP service (werkzeug) running on 127.0.0.1:8069 »
-MOTIF_JOURNAL = re.compile(
-    r"HTTP service \(werkzeug\) running on ([^:\s]+):(\d+)"
-)
+MOTIF_JOURNAL = re.compile(r"HTTP service \(werkzeug\) running on ([^:\s]+):(\d+)")
 
 
 def port_de_la_ligne(argv):
@@ -113,9 +109,7 @@ def adresse(argv=(), config_path=None, journal=None):
     if port is None:
         # xmlrpc_port : l'ancien nom, qu'écrit script/generate_config.sh et
         # qu'Odoo lit encore comme http_port.
-        brut = str(
-            config.get("http_port") or config.get("xmlrpc_port") or ""
-        ).strip()
+        brut = str(config.get("http_port") or config.get("xmlrpc_port") or "").strip()
         port = int(brut) if brut.isdigit() else PORT_PAR_DEFAUT
 
     if not hote:
@@ -160,9 +154,7 @@ def base_a_reveiller(argv=(), config_path=None):
             return argv[index + 1]
         if argument.startswith("--database="):
             return argument.split("=", 1)[1]
-    valeur = str(
-        lib_analyse.read_config(config_path).get("db_name", "")
-    ).strip()
+    valeur = str(lib_analyse.read_config(config_path).get("db_name", "")).strip()
     return valeur if valeur.lower() not in ("", "false", "none") else None
 
 
@@ -261,9 +253,7 @@ def main(argv=None):
 
     try:
         hote, port = adresse(args.odoo_args, args.config, args.log)
-        database = args.database or base_a_reveiller(
-            args.odoo_args, args.config
-        )
+        database = args.database or base_a_reveiller(args.odoo_args, args.config)
         cible = url(hote, port, database)
         workers = nombre_de_workers(args.odoo_args, args.config)
         if not args.quiet:

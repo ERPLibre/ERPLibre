@@ -42,9 +42,7 @@ PAQUETS = {
     },
     "htop": dict.fromkeys(("apt", "dnf", "pacman", "zypper", "nix"), "htop"),
     "btop": dict.fromkeys(("apt", "dnf", "pacman", "zypper", "nix"), "btop"),
-    "glances": dict.fromkeys(
-        ("apt", "dnf", "pacman", "zypper", "nix"), "glances"
-    ),
+    "glances": dict.fromkeys(("apt", "dnf", "pacman", "zypper", "nix"), "glances"),
 }
 
 # Gestionnaire -> (binaire à détecter, commande d'installation). L'ordre est

@@ -126,9 +126,7 @@ class DatabaseManager:
                 return []
             invalid = [n for n in numbers if n not in valid_choices]
             if not numbers or invalid:
-                print(
-                    f"{t('Invalid choice:')} {' '.join(invalid or [answer])}"
-                )
+                print(f"{t('Invalid choice:')} {' '.join(invalid or [answer])}")
                 continue
             selected = []
             for number in numbers:
@@ -140,19 +138,13 @@ class DatabaseManager:
     def _confirm_drop(self, message: str) -> bool:
         """Ask for an explicit 'oui'/'yes' confirmation, default is no."""
         print(f"⚠️  {message}")
-        answer = (
-            input(t("Type 'oui' to confirm (default: no): ")).strip().lower()
-        )
+        answer = input(t("Type 'oui' to confirm (default: no): ")).strip().lower()
         return answer in ("oui", "yes")
 
     def drop_database(self) -> None:
         print(f"⚠️  {t('Erase databases — irreversible operation!')}")
         choices = [
-            {
-                "prompt_description": t(
-                    "Erase ALL databases (make db_drop_all)"
-                )
-            },
+            {"prompt_description": t("Erase ALL databases (make db_drop_all)")},
             {"prompt_description": t("Erase one or more databases")},
         ]
         help_info = self._fill_help_info(choices)
@@ -201,8 +193,7 @@ class DatabaseManager:
             ).format(database=names[0])
         else:
             message = t(
-                "You are about to erase {count} databases."
-                " This cannot be undone:"
+                "You are about to erase {count} databases. This cannot be undone:"
             ).format(count=len(names))
             message += "".join(f"\n   - {name}" for name in names)
         if not self._confirm_drop(message):
@@ -242,8 +233,7 @@ class DatabaseManager:
             default_database_name = default_database_name[:-4]
 
         database_name = input(
-            f"\U0001f4ac {t('Database name (default=')}"
-            f"{default_database_name}) : "
+            f"\U0001f4ac {t('Database name (default=')}{default_database_name}) : "
         )
         if not database_name:
             database_name = default_database_name
@@ -273,8 +263,7 @@ class DatabaseManager:
         """
         while True:
             nom = input(
-                "\U0001f4ac "
-                + t("Backup file name in image_db (empty to cancel): ")
+                "\U0001f4ac " + t("Backup file name in image_db (empty to cancel): ")
             ).strip()
             if not nom:
                 return ""
@@ -314,42 +303,29 @@ class DatabaseManager:
             )
         )
         neutraliser = not _non(
-            input(
-                "\U0001f4ac "
-                + t("Neutralize the database (Y/n, default: Y)? ")
-            )
+            input("\U0001f4ac " + t("Neutralize the database (Y/n, default: Y)? "))
         )
         if neutraliser:
             avant = _oui(
                 input(
                     "\U0001f4ac "
-                    + t(
-                        "Update all addons before neutralizing"
-                        " (y/N, default: N)? "
-                    )
+                    + t("Update all addons before neutralizing (y/N, default: N)? ")
                 )
             )
             apres = _oui(
                 input(
                     "\U0001f4ac "
-                    + t(
-                        "Update all addons after neutralizing"
-                        " (y/N, default: N)? "
-                    )
+                    + t("Update all addons after neutralizing (y/N, default: N)? ")
                 )
             )
             database_name += "_neutralize"
         else:
             avant = False
             apres = _oui(
-                input(
-                    "\U0001f4ac " + t("Update all addons (y/N, default: N)? ")
-                )
+                input("\U0001f4ac " + t("Update all addons (y/N, default: N)? "))
             )
 
-        restore = (
-            f"python3 ./script/database/db_restore.py -d {database_name} "
-        )
+        restore = f"python3 ./script/database/db_restore.py -d {database_name} "
         if neutraliser and db_duplicate.supporte_neutralisation():
             restore += "--neutralize "
         if not cache:
@@ -361,9 +337,7 @@ class DatabaseManager:
         if avant:
             commandes.append(update_all)
         if neutraliser:
-            commandes.append(
-                f"./script/addons/update_prod_to_dev.sh {database_name}"
-            )
+            commandes.append(f"./script/addons/update_prod_to_dev.sh {database_name}")
         if apres:
             commandes.append(update_all)
         return commandes
@@ -393,9 +367,7 @@ class DatabaseManager:
         cible = cible or defaut
 
         reponse = (
-            input(f"\U0001f4ac {t('Neutralize the copy (Y/n)? ')}")
-            .strip()
-            .lower()
+            input(f"\U0001f4ac {t('Neutralize the copy (Y/n)? ')}").strip().lower()
         )
         neutraliser = reponse != "n"
         if not neutraliser:
@@ -404,9 +376,7 @@ class DatabaseManager:
                 f" {t('outgoing mail and its payment providers.')}"
             )
 
-        commande = (
-            f"python3 ./script/database/db_duplicate.py -s {source} -d {cible}"
-        )
+        commande = f"python3 ./script/database/db_duplicate.py -s {source} -d {cible}"
         if neutraliser:
             commande += " --neutralize"
         status, _ = self._execute.exec_command_live(
@@ -438,13 +408,9 @@ class DatabaseManager:
         except Exception as exc:  # noqa: BLE001 - un rapport, pas le sujet
             print(f"ℹ️  {t('Cannot read the copy back: ')}{exc}")
 
-    def create_backup_from_database(
-        self, show_remote_list: bool = True
-    ) -> None:
+    def create_backup_from_database(self, show_remote_list: bool = True) -> None:
         database_name = self.select_database()
-        backup_name = input(
-            "\U0001f4ac Backup name (default = name+date.zip) : "
-        )
+        backup_name = input("\U0001f4ac Backup name (default = name+date.zip) : ")
         if not backup_name:
             backup_name = (
                 database_name
@@ -489,16 +455,12 @@ class DatabaseManager:
         directory = start or os.path.join(os.getcwd(), "image_db")
         if todo_file_browser is not None and os.path.isdir(directory):
             self._dir_path = ""
-            browser = todo_file_browser.FileBrowser(
-                directory, self._on_dir_selected
-            )
+            browser = todo_file_browser.FileBrowser(directory, self._on_dir_selected)
             browser.run_main_frame()
             if self._dir_path and os.path.isfile(self._dir_path):
                 print(self._dir_path)
                 return self._dir_path
-        answer = input(
-            t("Path to the backup .zip (empty to cancel): ")
-        ).strip()
+        answer = input(t("Path to the backup .zip (empty to cancel): ")).strip()
         if not answer:
             return None
         path = os.path.expanduser(answer)
@@ -526,17 +488,13 @@ class DatabaseManager:
             elif len(output_lines) == 1:
                 database_name = output_lines[0].strip()
             else:
-                database_name = input(
-                    "Cannot read remote database, Database name :\n"
-                )
+                database_name = input("Cannot read remote database, Database name :\n")
         else:
             database_name = input("Database name :\n")
 
         timestamp = datetime.datetime.now().strftime("%Y-%m-%d_%Hh%Mm%Ss")
         default_output_path = f"./image_db/{database_name}_{timestamp}.zip"
-        output_path = input(
-            f"Output path (default: {default_output_path}) : "
-        ).strip()
+        output_path = input(f"Output path (default: {default_output_path}) : ").strip()
         if not output_path:
             output_path = default_output_path
 
@@ -560,9 +518,7 @@ class DatabaseManager:
         try:
             with zipfile.ZipFile(output_path, "r") as zip_ref:
                 zip_ref.getinfo("manifest.json")
-            _logger.info(
-                f"Backup file '{output_path}' is complete and validated."
-            )
+            _logger.info(f"Backup file '{output_path}' is complete and validated.")
         except Exception as e:
             _logger.error(e)
             _logger.error(

@@ -83,9 +83,7 @@ def session_refresh_sec(settings):
     deck_session_refresh_sec du shell : celle que parse_session_refresh
     accepte, 1.0 sinon (clé absente, vide, hors bornes, pas un nombre)."""
     nombre = parse_session_refresh(
-        settings.get(
-            "DECK_SESSION_REFRESH_SEC", DEFAULTS["DECK_SESSION_REFRESH_SEC"]
-        )
+        settings.get("DECK_SESSION_REFRESH_SEC", DEFAULTS["DECK_SESSION_REFRESH_SEC"])
     )
     return 1.0 if nombre is None else nombre
 
@@ -176,9 +174,7 @@ def read_pilot(environ=None):
     ):
         return None
     return {
-        "destination": "".join(
-            c if c.isprintable() else "?" for c in destination
-        ),
+        "destination": "".join(c if c.isprintable() else "?" for c in destination),
         "revision": revision,
         "locked": [
             cle
@@ -189,9 +185,7 @@ def read_pilot(environ=None):
 
 
 def settings_path(environ=None):
-    return os.path.join(
-        config_home(environ), "erplibre-home", "streamdeck.conf"
-    )
+    return os.path.join(config_home(environ), "erplibre-home", "streamdeck.conf")
 
 
 def unit_path(environ=None):
@@ -247,9 +241,7 @@ def _settings_file_text(path):
     """Le texte de `path` sous « surrogateescape », sans traduction des
     fins de ligne ; "" quand il manque."""
     try:
-        with open(
-            path, encoding="utf-8", errors="surrogateescape", newline=""
-        ) as fh:
+        with open(path, encoding="utf-8", errors="surrogateescape", newline="") as fh:
             return fh.read()
     except FileNotFoundError:
         return ""

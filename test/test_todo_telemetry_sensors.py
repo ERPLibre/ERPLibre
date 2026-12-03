@@ -31,13 +31,11 @@ class TestSensorsInstallSteps(unittest.TestCase):
             "dnf": [["sudo", "dnf", "install", "-y", "lm_sensors"]],
             "pacman": [
                 ["sudo", "pacman", "-Syu", "--noconfirm"],
-                ["sudo", "pacman", "-S", "--needed", "--noconfirm"]
-                + ["lm_sensors"],
+                ["sudo", "pacman", "-S", "--needed", "--noconfirm"] + ["lm_sensors"],
             ],
             "zypper": [
                 ["sudo", "zypper", "--non-interactive", "refresh"],
-                ["sudo", "zypper", "--non-interactive", "install"]
-                + ["sensors"],
+                ["sudo", "zypper", "--non-interactive", "install"] + ["sensors"],
             ],
         }
         for famille, etapes in attendu.items():

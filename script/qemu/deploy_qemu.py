@@ -499,8 +499,7 @@ def usb_selector(text: str) -> str:
         ) from exc
     if not lisible:
         raise argparse.ArgumentTypeError(
-            f"« {text} » : attendu VID:PID (ex. 0fd9:0080) ou BUS.DEV"
-            " (ex. 3.5)"
+            f"« {text} » : attendu VID:PID (ex. 0fd9:0080) ou BUS.DEV (ex. 3.5)"
         )
     return text.strip()
 
@@ -561,8 +560,7 @@ def usb_hostdev_args(selectors, devs) -> tuple[list[str], list[str]]:
                 else ""
             )
             lignes.append(
-                f"  USB : {qu.device_label(dev)} [{source}] passé à la"
-                f" VM{note}."
+                f"  USB : {qu.device_label(dev)} [{source}] passé à la VM{note}."
             )
     return args, lignes
 
@@ -626,12 +624,8 @@ ARCH_CLOUD_BASE = "https://geo.mirror.pkgbuild.com/images/latest"
 # celle-ci n'est signée par personne — la somme ci-dessous est donc la nôtre,
 # relevée une fois à la revue, et vérifiée à chaque téléchargement.
 NIXOS_IMAGE_TAG = "2026.01.18-0057"
-NIXOS_IMAGE_BASE = (
-    "https://github.com/cloudnull/nixos-openstack/releases/download"
-)
-NIXOS_IMAGE_SHA256 = (
-    "9c7df1786106b3bcbed514d5c16e05b735a42642d3de0c51a690e7d8aba4ebc4"
-)
+NIXOS_IMAGE_BASE = "https://github.com/cloudnull/nixos-openstack/releases/download"
+NIXOS_IMAGE_SHA256 = "9c7df1786106b3bcbed514d5c16e05b735a42642d3de0c51a690e7d8aba4ebc4"
 
 CLOUD_IMG_BASE = "https://cloud-images.ubuntu.com"
 # Debian : cloud.debian.org est un redirecteur qui, selon le réseau, peut
@@ -654,12 +648,8 @@ FEDORA_BASE_MASTER = "https://dl.fedoraproject.org/pub/fedora/linux/releases"
 # s390x est une architecture SECONDAIRE chez Fedora : ses images ne sont PAS
 # sous /pub/fedora/linux/ mais sous /pub/fedora-secondary/, et seule la
 # version courante y est construite.
-FEDORA_SECONDARY = (
-    "https://download.fedoraproject.org/pub/fedora-secondary/releases"
-)
-FEDORA_SECONDARY_MASTER = (
-    "https://dl.fedoraproject.org/pub/fedora-secondary/releases"
-)
+FEDORA_SECONDARY = "https://download.fedoraproject.org/pub/fedora-secondary/releases"
+FEDORA_SECONDARY_MASTER = "https://dl.fedoraproject.org/pub/fedora-secondary/releases"
 
 # Répertoire de cache par défaut des images cloud (cohérent avec --disk-dir /
 # --seed-dir). L'écriture y nécessite root : le déploiement tourne de toute
@@ -725,9 +715,9 @@ def image_url(
     distro: str, code: str, arch: str, version: str, desktop: bool = False
 ) -> str:
     """URL directe (primaire) de l'image cloud (Ubuntu/Debian)."""
-    return image_candidates(
-        distro, code, arch, version, dry_run=True, desktop=desktop
-    )[0]
+    return image_candidates(distro, code, arch, version, dry_run=True, desktop=desktop)[
+        0
+    ]
 
 
 def image_candidates(
@@ -795,9 +785,7 @@ def image_candidates(
         tag = f"{a}-{a}" if arch == "s390x" else a
         if version == "tumbleweed":
             # Tumbleweed sépare les architectures secondaires sous /ports/.
-            port = {"s390x": "ports/zsystems/", "arm64": "ports/aarch64/"}.get(
-                arch, ""
-            )
+            port = {"s390x": "ports/zsystems/", "arm64": "ports/aarch64/"}.get(arch, "")
             return [
                 f"{OPENSUSE_BASE}/{port}tumbleweed/appliances/"
                 f"openSUSE-Tumbleweed-Minimal-VM.{tag}-Cloud.qcow2"
@@ -827,9 +815,7 @@ def resolve_fedora_url(version: str, arch: str, dry_run: bool) -> str:
     tombée sur un miroir incomplet faisait échouer la VM (« image introuvable »)
     alors que l'image existe bel et bien."""
     a = distro_arch("fedora", arch)
-    pattern = re.compile(
-        rf"Fedora-Cloud-Base-Generic-{version}-[0-9.]+\.{a}\.qcow2"
-    )
+    pattern = re.compile(rf"Fedora-Cloud-Base-Generic-{version}-[0-9.]+\.{a}\.qcow2")
     # Architecture secondaire (s390x, ppc64le) : autre arborescence.
     primary, master = (
         (FEDORA_SECONDARY, FEDORA_SECONDARY_MASTER)
@@ -994,11 +980,7 @@ def list_images() -> None:
         print(f"  {distro}  (défaut : {default})")
         for v, (code, osinfo, ram, disk) in versions.items():
             star = "*" if v == default else " "
-            note = (
-                ""
-                if osinfo_known(osinfo)
-                else "  [osinfo local absent → auto]"
-            )
+            note = "" if osinfo_known(osinfo) else "  [osinfo local absent → auto]"
             print(
                 f"   {star} {v:<7} {code:<10} osinfo={osinfo:<12} "
                 f"RAM≥{ram}Mo disque≥{disk}{note}"
@@ -1087,8 +1069,7 @@ def sudo_lignes(faits) -> list[str]:
             )
     if any(cle == "ecriture" for cle, _v in faits):
         lignes.append(
-            "le groupe libvirt ouvre la socket qemu:///system, pas ce"
-            " répertoire"
+            "le groupe libvirt ouvre la socket qemu:///system, pas ce répertoire"
         )
     else:
         lignes.append("les gestes système du script (service, groupe)")
@@ -1276,12 +1257,10 @@ def stopped_message(
         f"  ⚠ Processus arrêté par le noyau depuis {int(waited)} s :"
         f" pid {pid} ({comm})",
         f"    {cmdline or comm}",
-        "    Cause probable : il a voulu lire le terminal ou en changer les"
-        " réglages",
+        "    Cause probable : il a voulu lire le terminal ou en changer les réglages",
         "    sans en avoir le premier plan (SIGTTIN/SIGTTOU). Il ne reprendra"
         " pas seul,",
-        "    et une reprise sans rendre le terminal le suspend aussitôt de"
-        " nouveau.",
+        "    et une reprise sans rendre le terminal le suspend aussitôt de nouveau.",
     ]
     if background:
         lignes.append(
@@ -1460,9 +1439,7 @@ class Runner:
             print(f"  [dry-run] {printable}")
             return (0, "") if capture else None
         print(f"  $ {printable}")
-        code, sortie = run_watched(
-            cmd, stdin=stdin, capture=capture, label=printable
-        )
+        code, sortie = run_watched(cmd, stdin=stdin, capture=capture, label=printable)
         if capture:
             # La sortie est réaffichée telle quelle : le journal garde tout,
             # et l'appelant peut lire ce que l'outil a dit.
@@ -1598,9 +1575,7 @@ AARCH64_FIRMWARE_PATHS: tuple[str, ...] = (
 
 # Gestionnaires de paquets, dans l'ordre de préférence :
 # (clé TOOL_PACKAGES, binaire à détecter, commande d'installation, sudo, refresh)
-PKG_MANAGERS: tuple[
-    tuple[str, str, list[str], bool, list[str] | None], ...
-] = (
+PKG_MANAGERS: tuple[tuple[str, str, list[str], bool, list[str] | None], ...] = (
     (
         "apt",
         "apt-get",
@@ -1705,9 +1680,7 @@ PACMAN_LOCK = "/var/lib/pacman/db.lck"
 PACMAN_LOCAL_DB = "/var/lib/pacman/local"
 
 
-def detect_pkg_manager() -> (
-    tuple[str, list[str], bool, list[str] | None] | None
-):
+def detect_pkg_manager() -> tuple[str, list[str], bool, list[str] | None] | None:
     """Retourne (clé, cmd d'install, use_sudo, cmd de refresh) ou None."""
     for key, binary, install_cmd, use_sudo, refresh in PKG_MANAGERS:
         if shutil.which(binary):
@@ -1778,9 +1751,7 @@ def ensure_libvirt_service(runner: Runner) -> None:
     if libvirt_ready(runner.use_sudo):
         return
     if shutil.which("systemctl"):
-        print(
-            "  Démarrage du démon libvirt (systemctl enable --now libvirtd)…"
-        )
+        print("  Démarrage du démon libvirt (systemctl enable --now libvirtd)…")
         runner.run(
             ["systemctl", "enable", "--now", "libvirtd"],
             privileged=True,
@@ -1840,9 +1811,7 @@ def ensure_libvirt_group(runner: Runner) -> bool:
         return True
     for group in lst_group:
         print(f"  Ajout de « {user} » au groupe « {group} »…")
-        runner.run(
-            ["usermod", "-aG", group, user], privileged=True, check=False
-        )
+        runner.run(["usermod", "-aG", group, user], privileged=True, check=False)
     return False
 
 
@@ -1892,9 +1861,7 @@ def ensure_ssh_key(runner: Runner) -> None:
     print(f"  Génération d'une clé SSH ed25519 pour « {user} »…")
     # sudo -u : on exécute EN TANT QUE l'utilisateur, pour que la clé et le
     # répertoire lui appartiennent même quand --setup-host tourne sous sudo.
-    prefix = (
-        ["sudo", "-u", user] if os.geteuid() == 0 and user != "root" else []
-    )
+    prefix = ["sudo", "-u", user] if os.geteuid() == 0 and user != "root" else []
     runner.run(prefix + ["mkdir", "-p", "-m", "700", ssh_dir], check=False)
     runner.run(
         prefix
@@ -2100,9 +2067,7 @@ def ensure_tools(
         if not assume_yes and not prompt_yes_no(
             "  Installer ces dépendances maintenant ?"
         ):
-            sys.exit(
-                "  Installation refusée.\n  Commande manuelle : " + printable
-            )
+            sys.exit("  Installation refusée.\n  Commande manuelle : " + printable)
 
         if refresh:
             runner.run(refresh, privileged=use_sudo, check=False)
@@ -2207,11 +2172,7 @@ def _key_file_paths() -> list[str]:
     chemins = []
     for nom in REINSTALL_KEY_FILES:
         trouve = shutil.which(nom) or next(
-            (
-                p
-                for p in (f"/usr/sbin/{nom}", f"/usr/bin/{nom}")
-                if os.path.exists(p)
-            ),
+            (p for p in (f"/usr/sbin/{nom}", f"/usr/bin/{nom}") if os.path.exists(p)),
             None,
         )
         if trouve:
@@ -2237,9 +2198,7 @@ def host_packages(pm_key: str) -> list[str]:
     tools = [*REQUIRED_TOOLS, seed]
     packages = [pkg_map.get(t, t) for t in tools]
     packages += DAEMON_PACKAGES.get(pm_key, [])
-    packages += [
-        p for p in REINSTALL_EXTRA.get(pm_key, []) if package_known(pm_key, p)
-    ]
+    packages += [p for p in REINSTALL_EXTRA.get(pm_key, []) if package_known(pm_key, p)]
     for chemin in _key_file_paths():
         packages += file_owner(pm_key, chemin)
     return list(dict.fromkeys(packages))
@@ -2287,8 +2246,7 @@ def check_pacman_state() -> None:
     if os.path.exists(PACMAN_LOCK):
         if not pacman_lock_stale():
             sys.exit(
-                "  Un pacman est en cours d'exécution : attendez sa fin,"
-                " puis relancez."
+                "  Un pacman est en cours d'exécution : attendez sa fin, puis relancez."
             )
         sys.exit(
             f"  Verrou pacman orphelin : {PACMAN_LOCK}\n"
@@ -2338,21 +2296,15 @@ def reinstall_host_packages(runner: Runner, assume_yes: bool) -> None:
         printable = "sudo " + printable
     print(f"  Gestionnaire détecté : {pm_key}")
     print(f"  Commande de réinstallation : {printable}")
-    if not assume_yes and not prompt_yes_no(
-        "  Réinstaller ces paquets maintenant ?"
-    ):
-        sys.exit(
-            "  Réinstallation refusée.\n  Commande manuelle : " + printable
-        )
+    if not assume_yes and not prompt_yes_no("  Réinstaller ces paquets maintenant ?"):
+        sys.exit("  Réinstallation refusée.\n  Commande manuelle : " + printable)
 
     if pm_key == "apt":
         # Un dpkg interrompu bloque tout apt-get suivant (« dpkg was
         # interrupted ») ; les dépendances à moitié posées se complètent
         # ensuite. Sans échec fatal : la réinstallation qui suit peut réparer
         # le paquet dont le postinst a échoué.
-        runner.run(
-            ["dpkg", "--configure", "-a"], privileged=use_sudo, check=False
-        )
+        runner.run(["dpkg", "--configure", "-a"], privileged=use_sudo, check=False)
         runner.run(
             ["apt-get", "install", "-f", "-y"],
             privileged=use_sudo,
@@ -2399,9 +2351,7 @@ def ensure_emulator(
             "(+ firmware UEFI pour arm64)."
         )
     full_cmd = install_cmd + packages
-    printable = ("sudo " if use_sudo and runner.use_sudo else "") + " ".join(
-        full_cmd
-    )
+    printable = ("sudo " if use_sudo and runner.use_sudo else "") + " ".join(full_cmd)
     print(f"  Émulateur {arch} manquant ({binary}).")
     print(f"  Commande d'installation : {printable}")
     if no_install:
@@ -2662,8 +2612,7 @@ def download_image(
     if not remplace and image_en_cache(dest):
         size_mb = dest.stat().st_size / 1024 / 1024
         print(
-            f"  Image déjà présente ({size_mb:.0f} Mo), téléchargement"
-            f" ignoré : {dest}",
+            f"  Image déjà présente ({size_mb:.0f} Mo), téléchargement ignoré : {dest}",
             flush=True,
         )
         return True
@@ -2806,9 +2755,7 @@ class FichierPartiel:
             self.chemin.replace(self.dest)
             return
         infos = self.dest.parent.stat()
-        self._sudo(
-            ["chown", f"{infos.st_uid}:{infos.st_gid}", "--", str(self.chemin)]
-        )
+        self._sudo(["chown", f"{infos.st_uid}:{infos.st_gid}", "--", str(self.chemin)])
         self._sudo(["mv", "-f", "--", str(self.chemin), str(self.dest)])
 
     def retire(self) -> None:
@@ -2862,9 +2809,7 @@ def _telecharge_miroirs(
         for essai in range(1, REPRISES_MAX + 1):
             depuis = part.taille()
             try:
-                _download_one(
-                    url, part.chemin, timeout, depuis if essai > 1 else 0
-                )
+                _download_one(url, part.chemin, timeout, depuis if essai > 1 else 0)
                 # Jugé AVANT le renommage : refusé, il n'a jamais remplacé
                 # l'image en place. Un autre miroir n'est pas essayé, la
                 # somme publiée étant la même pour tous.
@@ -3533,21 +3478,14 @@ def descripteurs_firmware(
                 code = (mapping.get("executable") or {}).get("filename")
             else:
                 code = mapping.get("filename")
-            cibles = [
-                c for c in brut.get("targets") or [] if isinstance(c, dict)
-            ]
+            cibles = [c for c in brut.get("targets") or [] if isinstance(c, dict)]
             d.update(
                 device=device,
-                mode=str(
-                    mapping.get("mode")
-                    or ("split" if device == "flash" else "")
-                ),
+                mode=str(mapping.get("mode") or ("split" if device == "flash" else "")),
                 executable=str(code or ""),
                 interfaces=[str(i) for i in brut.get("interface-types") or []],
                 archs=[str(c.get("architecture", "")) for c in cibles],
-                machines=[
-                    str(m) for c in cibles for m in c.get("machines") or []
-                ],
+                machines=[str(m) for c in cibles for m in c.get("machines") or []],
                 features=[str(f) for f in brut.get("features") or []],
             )
         except (
@@ -3604,9 +3542,7 @@ def ordre_firmware_lignes(descs: list[dict], arch: str) -> list[str]:
     dossiers lus.
     """
     cible = QEMU_ARCH.get(arch, arch)
-    retenus = [
-        d for d in descs if cible in d.get("archs", ()) and not d.get("masque")
-    ]
+    retenus = [d for d in descs if cible in d.get("archs", ()) and not d.get("masque")]
     if not retenus:
         return [
             f"  (aucun descripteur de firmware pour {arch} dans"
@@ -3786,9 +3722,7 @@ def host_timezone() -> str:
         target = Path("/etc/localtime").resolve()
         parts = target.parts
         if "zoneinfo" in parts:
-            return canonical_timezone(
-                "/".join(parts[parts.index("zoneinfo") + 1 :])
-            )
+            return canonical_timezone("/".join(parts[parts.index("zoneinfo") + 1 :]))
     except OSError:
         pass
     return "UTC"
@@ -4488,11 +4422,7 @@ def erplibre_guide(
         ),
         (
             f"git pull && make {el_make}" if el_make else "git pull",
-            (
-                "mise à jour ERPLibre/Odoo"
-                if el_make
-                else "mettre à jour le dépôt"
-            ),
+            ("mise à jour ERPLibre/Odoo" if el_make else "mettre à jour le dépôt"),
             "update ERPLibre/Odoo" if el_make else "update the checkout",
         ),
         ("http://<ip>:8069", "interface web", "web interface"),
@@ -4568,9 +4498,7 @@ def _lignes_glose(cmd: str, glose: str, col: int) -> list[str]:
     place = MOTD_TEXT_WIDTH - len(tete)
     if place >= MOTD_GLOSE_MIN:
         morceaux = textwrap.wrap(glose, place)
-        return [tete + morceaux[0]] + [
-            " " * len(tete) + m for m in morceaux[1:]
-        ]
+        return [tete + morceaux[0]] + [" " * len(tete) + m for m in morceaux[1:]]
     return [tete.rstrip()] + [
         "      " + m for m in textwrap.wrap(glose, MOTD_TEXT_WIDTH - 6)
     ]
@@ -4651,13 +4579,9 @@ def build_motd(
             gloss_col(DESKTOP_GUIDE),
         )
     body.append("")
-    body += motd_block(
-        _pick(("Système", "System"), lang), sys_rows, lang, narrow
-    )
+    body += motd_block(_pick(("Système", "System"), lang), sys_rows, lang, narrow)
     title = f"ERPLibre · {distro_label(distro, version)} · {arch}"
-    width = max(
-        MOTD_MIN_WIDTH, max([len(line) for line in body] + [len(title)]) + 4
-    )
+    width = max(MOTD_MIN_WIDTH, max([len(line) for line in body] + [len(title)]) + 4)
     head = [
         "╭" + "─" * (width - 2) + "╮",
         "│ " + title.ljust(width - 4) + " │",
@@ -4871,12 +4795,7 @@ def keyboard_files(
     """
     if distro not in DISTROS_CLAVIER_PAR_FICHIER:
         return []
-    contenu = (
-        "XKBMODEL=pc105\n"
-        f"XKBLAYOUT={layout}\n"
-        f"XKBVARIANT={variant}\n"
-        "XKBOPTIONS=\n"
-    )
+    contenu = f"XKBMODEL=pc105\nXKBLAYOUT={layout}\nXKBVARIANT={variant}\nXKBOPTIONS=\n"
     return [("/etc/default/keyboard", "0644", contenu, "")]
 
 
@@ -5061,8 +4980,7 @@ def nix_trust_commands() -> list[str]:
     dossier = NIX_DROPIN.rsplit("/", 1)[0]
     return [
         f"mkdir -p {NIX_CA_DIR} {dossier}",
-        f"cat {NIX_CA_SYSTEME} {NIX_CA_DIR}/{CACHE_CERT_NAME}"
-        f" > {NIX_CA_BUNDLE}",
+        f"cat {NIX_CA_SYSTEME} {NIX_CA_DIR}/{CACHE_CERT_NAME} > {NIX_CA_BUNDLE}",
         f"printf '[Service]\\nEnvironment=NIX_SSL_CERT_FILE=%s\\n"
         f"Environment=CURL_CA_BUNDLE=%s\\n' {NIX_CA_BUNDLE} {NIX_CA_BUNDLE}"
         f" > {NIX_DROPIN}",
@@ -5236,9 +5154,7 @@ def cache_bypass_apply(args: argparse.Namespace, runner: Runner) -> str:
     if not getattr(args, "cache_bypass", False):
         return ""
     if not os.path.isfile(CACHE_BIN):
-        print(
-            "  cache absent de cet hôte : rien n'intercepte, rien à excepter"
-        )
+        print("  cache absent de cet hôte : rien n'intercepte, rien à excepter")
         return ""
     code, _ = runner.run(
         ["systemctl", "is-active", "--quiet", CACHE_SERVICE],
@@ -5451,10 +5367,7 @@ def t_sudoers_manque() -> str:
     crochet font lire au YAML de « runcmd » autre chose qu'un scalaire
     simple. Le message ne les porte donc pas, et un test le vérifie.
     """
-    return (
-        "sudoers non posé — visudo introuvable, "
-        "sudo perdra le faisceau du cache"
-    )
+    return "sudoers non posé — visudo introuvable, sudo perdra le faisceau du cache"
 
 
 def cache_runcmd(args: argparse.Namespace) -> list[str]:
@@ -5535,11 +5448,7 @@ def guide_files(args: argparse.Namespace) -> list[tuple[str, str, str, str]]:
         # « getattr » et non « args.vm_tools » : la voie Proxmox
         # bâtit ses arguments à la main, et un champ qui lui manque
         # ferait avaler le guide par son « except Exception ».
-        tuple(
-            c.strip()
-            for c in getattr(args, "vm_tools", "").split(",")
-            if c.strip()
-        ),
+        tuple(c.strip() for c in getattr(args, "vm_tools", "").split(",") if c.strip()),
     )
     if args.desktop and args.distro != "nixos":
         # Voir « Guide de connexion » : /etc/motd retarderait GDM.
@@ -5560,9 +5469,7 @@ def guide_files(args: argparse.Namespace) -> list[tuple[str, str, str, str]]:
         editor,
     )
     if gitconfig:
-        files.append(
-            (f"/home/{args.user}/.gitconfig", "0644", gitconfig, args.user)
-        )
+        files.append((f"/home/{args.user}/.gitconfig", "0644", gitconfig, args.user))
     return files
 
 
@@ -5616,9 +5523,7 @@ def build_cloud_config(
         )
     distro = getattr(args, "distro", "ubuntu")
     lines += locale_bootcmd_lines(args.locale)
-    lines += keyboard_lines(
-        distro, args.keyboard_layout, args.keyboard_variant
-    )
+    lines += keyboard_lines(distro, args.keyboard_layout, args.keyboard_variant)
     # Guide de connexion et identité git : posés par cloud-init, donc présents
     # dès le PREMIER boot. C'est le point : ils sont là avant l'installation
     # d'ERPLibre, et encore là si elle échoue — le moment où l'on se connecte
@@ -5686,8 +5591,7 @@ def build_cloud_config(
         # ne sert à rien ici — cloud-init pose déjà locale, clavier et fuseau —
         # et ne tourne qu'au premier démarrage : on efface son échec. Sans
         # échec à effacer, la commande ne fait rien.
-        "  - systemctl reset-failed systemd-firstboot.service 2>/dev/null"
-        " || true",
+        "  - systemctl reset-failed systemd-firstboot.service 2>/dev/null || true",
         # qemu-guest-agent : installé APRÈS sshd, et surtout HORS de cloud-init.
         #
         # Son installation tire plusieurs paquets de virtualisation, et sur une
@@ -5877,9 +5781,7 @@ def prepare_disk(
 ) -> None:
     """Convertit l'image cloud en qcow2 de travail puis redimensionne."""
     if disk.exists() and not force:
-        sys.exit(
-            f"Le disque {disk} existe déjà. Utilisez --force pour l'écraser."
-        )
+        sys.exit(f"Le disque {disk} existe déjà. Utilisez --force pour l'écraser.")
     runner.run(
         [
             "qemu-img",
@@ -5956,9 +5858,7 @@ def static_net_plan(
     if use_sudo:
         cmd.insert(0, "sudo")
     try:
-        xml = subprocess.run(
-            cmd, capture_output=True, text=True, timeout=20
-        ).stdout
+        xml = subprocess.run(cmd, capture_output=True, text=True, timeout=20).stdout
     except (OSError, subprocess.SubprocessError):
         return None
     m = re.search(r"<ip address='([\d.]+)' netmask='([\d.]+)'", xml)
@@ -6121,9 +6021,7 @@ def build_preseed(
     if ssh_keys:
         post.append(f"mkdir -p /target/home/{user}/.ssh")
         for key in ssh_keys:
-            post.append(
-                f"echo '{key}' >> /target/home/{user}/.ssh/authorized_keys"
-            )
+            post.append(f"echo '{key}' >> /target/home/{user}/.ssh/authorized_keys")
         post += [
             f"in-target chown -R {user}:{user} /home/{user}/.ssh",
             f"chmod 700 /target/home/{user}/.ssh",
@@ -6281,14 +6179,10 @@ def build_installer_initrd(
     print(f"  preseed embarqué dans {out} ({out.stat().st_size} octets)")
 
 
-def create_blank_disk(
-    disk: Path, size: str, runner: Runner, force: bool
-) -> None:
+def create_blank_disk(disk: Path, size: str, runner: Runner, force: bool) -> None:
     """Disque VIERGE : l'installateur écrit tout, il n'y a rien à convertir."""
     if disk.exists() and not force:
-        sys.exit(
-            f"Le disque {disk} existe déjà. Utilisez --force pour l'écraser."
-        )
+        sys.exit(f"Le disque {disk} existe déjà. Utilisez --force pour l'écraser.")
     runner.run(
         ["qemu-img", "create", "-f", "qcow2", str(disk), size],
         privileged=True,
@@ -6511,9 +6405,7 @@ class Defaire:
         """Remet les gestionnaires d'avant ; None redevient SIG_DFL."""
         for num, ancien in self._signaux.items():
             try:
-                signal.signal(
-                    num, signal.SIG_DFL if ancien is None else ancien
-                )
+                signal.signal(num, signal.SIG_DFL if ancien is None else ancien)
             except (ValueError, OSError):
                 pass
         self._signaux = {}
@@ -6703,9 +6595,7 @@ def cidr_from_network_xml(xml: str) -> str:
     if not m:
         return ""
     try:
-        return str(
-            ipaddress.ip_network(f"{m.group(1)}/{m.group(2)}", strict=False)
-        )
+        return str(ipaddress.ip_network(f"{m.group(1)}/{m.group(2)}", strict=False))
     except ValueError:
         return ""
 
@@ -6831,10 +6721,7 @@ def move_network(name: str, cidr: str, collision: str, runner: Runner) -> str:
     if not libre:
         print("  ⚠ aucun /24 libre en 192.168.x : rien n'est déplacé.")
         return ""
-    print(
-        f"  Le réseau « {name} » sert {cidr}, que l'hôte route déjà"
-        f" ({collision})."
-    )
+    print(f"  Le réseau « {name} » sert {cidr}, que l'hôte route déjà ({collision}).")
     print(
         f"  Déplacé sur {libre}.0/24 : sinon le pont prendrait l'adresse de"
         " la passerelle de cette machine, qui perdrait son accès au réseau"
@@ -6908,9 +6795,7 @@ def ensure_network(name: str | None, runner: Runner) -> None:
         libre = move_network(name, cidr, collision, runner)
         if libre:
             cidr = network_cidr(name, runner.use_sudo)
-            collision = network_collision(
-                cidr, host_networks(exclure_ponts=[pont])
-            )
+            collision = network_collision(cidr, host_networks(exclure_ponts=[pont]))
 
     if active and autostart and not collision:
         print(f"  Réseau libvirt '{name}' déjà actif.")
@@ -7052,10 +6937,7 @@ def sonde_cause(sortie: str) -> str:
     « delai » quand la sonde a marqué un dépassement de délai, '' sinon.
     """
     bas = sortie.lower()
-    if any(
-        m in bas
-        for m in ("virt-aa-helper", "apparmor", "skipped restricted file")
-    ):
+    if any(m in bas for m in ("virt-aa-helper", "apparmor", "skipped restricted file")):
         return "apparmor"
     if any(m in bas for m in ("firmware", "nvram", "loader")):
         return "firmware"
@@ -7093,9 +6975,7 @@ def sonde_firmware(
         return f"\n{SONDE_DEPASSEE}" if code in (124, 137) else ""
 
     try:
-        code, out = lancer(
-            virtinst_env() + sonde_xml_cmd(nom, osinfo, amorcage)
-        )
+        code, out = lancer(virtinst_env() + sonde_xml_cmd(nom, osinfo, amorcage))
         if runner.dry_run:
             return True, ""
         xml = xml_du_domaine(out)
@@ -7110,9 +6990,7 @@ def sonde_firmware(
         if code != 0:
             return False, out + depasse(code)
         # virsh traduit l'état : « running » n'est lisible que sous locale C.
-        code, etat = lancer(
-            ["env", "LC_ALL=C", "LANG=C"] + virsh + ["domstate", nom]
-        )
+        code, etat = lancer(["env", "LC_ALL=C", "LANG=C"] + virsh + ["domstate", nom])
         if code != 0 or etat.strip() not in ("running", "paused"):
             return False, etat + depasse(code)
         return True, ""
@@ -7133,9 +7011,7 @@ def sonde_firmware(
             )
 
 
-def preflight_firmware(
-    args: argparse.Namespace, osinfo: str, runner: Runner
-) -> None:
+def preflight_firmware(args: argparse.Namespace, osinfo: str, runner: Runner) -> None:
     """Prouve, avant tout téléchargement, que libvirt démarre un domaine avec
     les réglages d'amorçage de cette VM ; sinon termine le programme.
 
@@ -7161,8 +7037,7 @@ def preflight_firmware(
     cause = sonde_cause(sortie)
     lignes = [
         "",
-        "  ⚠ ÉCHEC : préflight firmware — libvirt ne démarre pas un domaine"
-        " avec",
+        "  ⚠ ÉCHEC : préflight firmware — libvirt ne démarre pas un domaine avec",
         f"    --boot {UEFI_BOOT}",
         "    Aucune image téléchargée, aucun disque créé.",
     ]
@@ -7173,8 +7048,7 @@ def preflight_firmware(
             " qui convient) :",
             *ordre_firmware_lignes(descripteurs_firmware(), args.arch),
             "",
-            "  Un descripteur de même nom, VIDE, dans /etc/qemu/firmware/ le"
-            " masque.",
+            "  Un descripteur de même nom, VIDE, dans /etc/qemu/firmware/ le masque.",
         ]
     elif cause == "delai":
         lignes.append(f"    La sonde n'a pas répondu en {SONDE_DELAI} s.")
@@ -7262,10 +7136,7 @@ def virt_install(
 ) -> None:
     emulated, kvm_manquant = emulation(args.arch)
     if kvm_manquant:
-        print(
-            "⚠  KVM indisponible (/dev/kvm) : cette VM sera ÉMULÉE, donc TRÈS"
-            " lente."
-        )
+        print("⚠  KVM indisponible (/dev/kvm) : cette VM sera ÉMULÉE, donc TRÈS lente.")
         print(
             "   Cause habituelle : l'hôte est lui-même une VM sans"
             " virtualisation imbriquée."
@@ -7315,9 +7186,7 @@ def virt_install(
     # coûteux qu'on puisse laisser en place sans le dire.
     gpu_node = args.gpu_node or host_gpu_node()
     video_sans_3d = list(video)
-    video, gpu_args, gpu_msg = gpu_apply(
-        video, args.gpu, gpu_node, graphics != "none"
-    )
+    video, gpu_args, gpu_msg = gpu_apply(video, args.gpu, gpu_node, graphics != "none")
     if gpu_msg:
         print(gpu_msg)
     cmd = [
@@ -7443,10 +7312,7 @@ def virt_install(
     if code == 0:
         return
     if not egl_failed(sortie):
-        sys.exit(
-            f"\nÉchec de la commande (code {code}) :\n"
-            f"  {' '.join(log_env + cmd)}"
-        )
+        sys.exit(f"\nÉchec de la commande (code {code}) :\n  {' '.join(log_env + cmd)}")
     # Le repli vaut AUSSI pour « --gpu on ». Une VM qu'on n'a pas est pire
     # qu'une VM sans 3D, et le repli n'est pas silencieux : il le dit, en
     # nommant ce qui a été demandé et ce qui a été obtenu.
@@ -7462,10 +7328,7 @@ def virt_install(
     # ce qu'on avait demandé.
     rendu = [] if not graphics_omis else ["--graphics", graphics]
     cmd_sans_3d = (
-        cmd[:i_gpu]
-        + rendu
-        + video_sans_3d
-        + cmd[i_gpu + len(video) + len(gpu_args) :]
+        cmd[:i_gpu] + rendu + video_sans_3d + cmd[i_gpu + len(video) + len(gpu_args) :]
     )
     # Le domaine défini par l'essai raté doit partir : sans quoi virt-install
     # refuse le nom, et la VM resterait celle qui ne démarre pas.
@@ -7565,10 +7428,7 @@ def ssh_command(user: str, ip: str, has_key: bool) -> str:
     force le mot de passe pour éviter « Too many authentication failures »."""
     if has_key:
         return f"ssh {user}@{ip}"
-    return (
-        f"ssh -o IdentitiesOnly=yes -o PreferredAuthentications=password "
-        f"{user}@{ip}"
-    )
+    return f"ssh -o IdentitiesOnly=yes -o PreferredAuthentications=password {user}@{ip}"
 
 
 # --------------------------------------------------------------------------- #
@@ -7576,8 +7436,7 @@ def ssh_command(user: str, ip: str, has_key: bool) -> str:
 # --------------------------------------------------------------------------- #
 def build_parser() -> argparse.ArgumentParser:
     versions_help = "\n".join(
-        f"    {distro:<7} {default:<7} (défaut)   versions : "
-        + ", ".join(versions)
+        f"    {distro:<7} {default:<7} (défaut)   versions : " + ", ".join(versions)
         for distro, (versions, default) in DISTROS.items()
     )
     p = argparse.ArgumentParser(
@@ -7648,9 +7507,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="Nom de la VM (virsh). Requis pour déployer ; inutile avec "
         "--download-only.",
     )
-    g_vm.add_argument(
-        "--hostname", help="Nom d'hôte interne (défaut : --name)."
-    )
+    g_vm.add_argument("--hostname", help="Nom d'hôte interne (défaut : --name).")
     g_vm.add_argument(
         "--memory",
         type=int,
@@ -7757,9 +7614,7 @@ def build_parser() -> argparse.ArgumentParser:
         "offre alors son menu « USB device selection ». VM graphique x86_64 "
         "seulement ; le VNC reste pour les tunnels SSH.",
     )
-    g_vm.add_argument(
-        "--osinfo", help="Force la valeur --osinfo (sinon déduite)."
-    )
+    g_vm.add_argument("--osinfo", help="Force la valeur --osinfo (sinon déduite).")
     g_vm.add_argument(
         "--attach-console",
         action="store_true",
@@ -8002,8 +7857,7 @@ def build_parser() -> argparse.ArgumentParser:
     g_run.add_argument(
         "--list-images",
         action="store_true",
-        help="Liste les distros/versions disponibles et leurs specs, "
-        "puis quitte.",
+        help="Liste les distros/versions disponibles et leurs specs, puis quitte.",
     )
     return p
 
@@ -8108,8 +7962,7 @@ def main() -> None:
     # par libvirt, autant le dire avant de télécharger quoi que ce soit.
     if args.max_memory is not None and args.max_memory < args.memory:
         parser.error(
-            f"--max-memory ({args.max_memory}) doit être >= --memory"
-            f" ({args.memory})."
+            f"--max-memory ({args.max_memory}) doit être >= --memory ({args.memory})."
         )
     # Mêmes raisons, pour virtio-mem : x86_64 seulement (seule machine
     # vérifiée), et au-dessus de la RAM de démarrage, sans quoi il n'ajoute
@@ -8146,10 +7999,7 @@ def main() -> None:
     # risque couvert est une image substituée sur un miroir.
     do_verify = not args.no_verify and args.distro in SUMS_SOURCE
     if not args.no_verify and not do_verify:
-        print(
-            f"  Note : aucune somme publiée n'est lisible d'ici pour "
-            f"{args.distro}."
-        )
+        print(f"  Note : aucune somme publiée n'est lisible d'ici pour {args.distro}.")
 
     # Chemin de l'image : déduit automatiquement si non fourni.
     if args.image_path is None:
@@ -8170,9 +8020,7 @@ def main() -> None:
         print(f"  Destination : {args.image_path}")
         frais = not image_en_cache(args.image_path)
         download_image(urls, args.image_path, args.dry_run, runner=runner)
-        verify_pinned_sha256(
-            args.distro, args.image_path, args.dry_run, tuple(urls)
-        )
+        verify_pinned_sha256(args.distro, args.image_path, args.dry_run, tuple(urls))
         if do_verify:
             verify_sha256(
                 url,
@@ -8224,9 +8072,7 @@ def main() -> None:
         # QEMU système adéquat (+ firmware UEFI pour arm64) et prévient de la
         # lenteur.
         if args.arch in EMULATOR_BINARY and args.arch != host_arch():
-            ensure_emulator(
-                args.arch, runner, args.assume_yes, args.no_install_deps
-            )
+            ensure_emulator(args.arch, runner, args.assume_yes, args.no_install_deps)
             print(
                 f"  Note : {args.arch} est ÉMULÉ (TCG) sur cet hôte "
                 f"({host_arch()}) — le boot et l'installation seront "
@@ -8236,10 +8082,7 @@ def main() -> None:
     # Avant toute écriture de disque, même avec --force : virt-install
     # refuserait ce nom de toute façon, une fois le disque du domaine écrasé.
     # Un état inconnu (libvirt injoignable) ne bloque pas.
-    if (
-        not args.dry_run
-        and domaine_present(args.name, runner.use_sudo) is True
-    ):
+    if not args.dry_run and domaine_present(args.name, runner.use_sudo) is True:
         sys.exit(
             f"Le domaine « {args.name} » existe déjà : son disque n'est pas"
             f" écrasé.\n  virsh undefine {args.name} (puis --force) pour le"
@@ -8279,9 +8122,7 @@ def main() -> None:
                     f" l'installateur (catalogue : {args.memory})."
                 )
                 args.memory = INSTALLER_MIN_RAM
-            print(
-                f"\n== 1/5 Installateur Debian {args.version} ({code}) s390x =="
-            )
+            print(f"\n== 1/5 Installateur Debian {args.version} ({code}) s390x ==")
             download_image(
                 [INSTALLER_URL.format(code=code, fichier="kernel.debian")],
                 kernel,
@@ -8325,9 +8166,7 @@ def main() -> None:
             )
             installer = (kernel, initrd)
         else:
-            print(
-                f"\n== 1/5 Image cloud ({args.distro} {args.version} / {code}) =="
-            )
+            print(f"\n== 1/5 Image cloud ({args.distro} {args.version} / {code}) ==")
             frais = not image_en_cache(args.image_path)
             download_image(urls, args.image_path, args.dry_run, runner=runner)
             verify_pinned_sha256(
@@ -8346,9 +8185,7 @@ def main() -> None:
 
             print(f"\n== 2-3/5 Disque de travail {disk} ({args.disk_size}) ==")
             defaire.noter(disk)
-            prepare_disk(
-                args.image_path, disk, args.disk_size, runner, args.force
-            )
+            prepare_disk(args.image_path, disk, args.disk_size, runner, args.force)
 
             print(f"\n== 4/5 Seed cloud-init {seed} ==")
             cloud_cfg = build_cloud_config(args, pw_hash, ssh_keys)
@@ -8406,9 +8243,7 @@ def main() -> None:
         print(f"    {ssh_command(args.user, '<IP>', has_key)}")
         return
     if args.no_wait_ip:
-        print(
-            f"\n  Récupérer l'IP : virsh domifaddr {args.name} --source lease"
-        )
+        print(f"\n  Récupérer l'IP : virsh domifaddr {args.name} --source lease")
         return
 
     print(f"\n  Attente de l'IP (bail DHCP, max {args.ip_timeout} s)…")

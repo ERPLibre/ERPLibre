@@ -206,9 +206,7 @@ def fleet(
     """
     persistees = {
         session.session_id: session
-        for session in resumable(
-            projects_root=projects_root, read_head=read_head
-        )
+        for session in resumable(projects_root=projects_root, read_head=read_head)
     }
     # La branche vient de la transcription, que le listage de l'outil ne
     # connaît pas : sans cette reprise, elle paraîtrait pour les sessions
@@ -219,9 +217,7 @@ def fleet(
             session,
             branch=getattr(persistees.get(session.session_id), "branch", ""),
         )
-        for session in live(
-            run=run, read_registry=read_registry, read_stat=read_stat
-        )
+        for session in live(run=run, read_registry=read_registry, read_stat=read_stat)
     ]
     connues = {session.session_id for session in vivantes}
     dormantes = [
@@ -275,18 +271,14 @@ def _agents(lanceur):
     except ValueError:
         return []
     return (
-        [e for e in charge if isinstance(e, dict)]
-        if isinstance(charge, list)
-        else []
+        [e for e in charge if isinstance(e, dict)] if isinstance(charge, list) else []
     )
 
 
 def _lancer(argv):
     """La sortie standard du listage, ou "" quand l'outil manque."""
     try:
-        answer = subprocess.run(
-            argv, capture_output=True, text=True, timeout=DELAI
-        )
+        answer = subprocess.run(argv, capture_output=True, text=True, timeout=DELAI)
     except (OSError, subprocess.SubprocessError):
         return ""
     return answer.stdout if answer.returncode == 0 else ""

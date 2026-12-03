@@ -92,9 +92,7 @@ class TestQemuSshWalkParallel(unittest.TestCase):
         positions = [texte.index(f"{a}:") for a in ("hote-a", "hote-c")]
         self.assertEqual(positions, sorted(positions))
         todo._write_ssh_config_entry.assert_called_once()
-        self.assertEqual(
-            todo._write_ssh_config_entry.call_args.args[0], "hote-b+vm1"
-        )
+        self.assertEqual(todo._write_ssh_config_entry.call_args.args[0], "hote-b+vm1")
 
     def test_key_fallback_runs_in_main_thread_and_in_order(self):
         """Le repli « auth » pose une question : il tourne dans le fil
@@ -243,9 +241,7 @@ class TestQemuSshProbeInterrupt(unittest.TestCase):
         threading.Thread(target=interrompre, daemon=True).start()
         debut = time.monotonic()
         with self.assertRaises(KeyboardInterrupt):
-            with contextlib.closing(
-                _todo()._qemu_ssh_probe_level(aliases)
-            ) as probes:
+            with contextlib.closing(_todo()._qemu_ssh_probe_level(aliases)) as probes:
                 list(probes)
         self.assertLess(time.monotonic() - debut, self.DUREE_SONDE / 3)
 

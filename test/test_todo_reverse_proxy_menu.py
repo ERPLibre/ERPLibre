@@ -93,9 +93,7 @@ class TestLancement(unittest.TestCase):
                 config_path=self.config(contenu),
                 cert_dir=cert_dir or self.dossier_vide(),
             )
-        imprime = " ".join(
-            str(a) for c in mock_print.call_args_list for a in c.args
-        )
+        imprime = " ".join(str(a) for c in mock_print.call_args_list for a in c.args)
         return mock_exec.call_args.args[0], imprime
 
     def test_local_par_defaut_avec_les_ports_du_config(self):
@@ -110,9 +108,7 @@ class TestLancement(unittest.TestCase):
         self.assertIn("--websocket-port 9072", cmd)
 
     def test_reseau_ecoute_sur_toutes_les_interfaces(self):
-        cmd, _ = self.lancer(
-            "2", "[options]\nproxy_mode = True\nworkers = 2\n"
-        )
+        cmd, _ = self.lancer("2", "[options]\nproxy_mode = True\nworkers = 2\n")
         self.assertIn("--listen 0.0.0.0", cmd)
 
     def test_les_reglages_manquants_sont_signales(self):
@@ -161,9 +157,7 @@ class TestLancement(unittest.TestCase):
         self.assertIn("--tls-cert", cmd)
 
     def test_rien_n_est_signale_quand_tout_est_regle(self):
-        _, imprime = self.lancer(
-            "1", "[options]\nproxy_mode = True\nworkers = 2\n"
-        )
+        _, imprime = self.lancer("1", "[options]\nproxy_mode = True\nworkers = 2\n")
         self.assertNotIn("proxy_mode", imprime)
 
 

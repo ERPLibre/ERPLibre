@@ -23,9 +23,7 @@ import os
 import sys
 import unittest
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..")))
 
 from script.odoo.migration import restore_config_defaults as conf  # noqa: E402
 
@@ -53,17 +51,13 @@ class TestWhenAPricelistIsReallyMissing(unittest.TestCase):
     def test_the_feature_is_off_so_the_absence_is_normal(self):
         # Sans le groupe, le menu n'existe pas : signaler l'absence
         # enverrait réparer ce que personne n'utilise.
-        self.assertFalse(
-            conf.pricelist_missing(rapport(pricelist_group=False))
-        )
+        self.assertFalse(conf.pricelist_missing(rapport(pricelist_group=False)))
 
     def test_there_is_already_one(self):
         self.assertFalse(conf.pricelist_missing(rapport(pricelist_before=1)))
 
     def test_the_module_is_not_installed_at_all(self):
-        self.assertFalse(
-            conf.pricelist_missing(rapport(pricelist_absent=True))
-        )
+        self.assertFalse(conf.pricelist_missing(rapport(pricelist_absent=True)))
 
 
 class TestWhenAReconcileModelIsReallyMissing(unittest.TestCase):
@@ -79,9 +73,7 @@ class TestWhenAReconcileModelIsReallyMissing(unittest.TestCase):
         self.assertFalse(conf.reconcile_missing(rapport(reconcile_before=4)))
 
     def test_accounting_is_not_installed(self):
-        self.assertFalse(
-            conf.reconcile_missing(rapport(reconcile_absent=True))
-        )
+        self.assertFalse(conf.reconcile_missing(rapport(reconcile_absent=True)))
 
 
 class TestJudgingBeforeAndAfter(unittest.TestCase):
@@ -123,9 +115,7 @@ class TestTheReport(unittest.TestCase):
             conf.t("Every quotation opens without one: raw price, no rule."),
             texte,
         )
-        self.assertIn(
-            conf.t("Every statement line is matched by hand."), texte
-        )
+        self.assertIn(conf.t("Every statement line is matched by hand."), texte)
 
     def test_it_counts_the_journals_it_found(self):
         texte = "\n".join(conf.render(rapport(cash_journals=3), True))

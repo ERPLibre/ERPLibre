@@ -189,7 +189,8 @@ format_all:
 	parallel ::: "./script/make.sh format_code_generator" "./script/make.sh format_code_generator_template" "./script/make.sh format_script" "./script/make.sh format_test" "./script/make.sh format_erplibre_addons" "./script/make.sh format_supported_addons"
 
 # Les dépôts d'addons sont nommés, jamais leur chemin : il dépend du manifeste,
-# et chaque version d'Odoo n'en rapatrie qu'une partie. Voir format_addons.sh.
+# et chaque version d'Odoo n'en rapatrie qu'une partie. Chacun suit la norme
+# qu'il déclare (format_addon.py) ; voir format_addons.sh.
 .PHONY: format_code_generator
 format_code_generator:
 	./script/maintenance/format_addons.sh --xml TechnoLibre_odoo-code-generator
@@ -209,8 +210,8 @@ format_code_generator_template:
 	./script/maintenance/format_addons.sh TechnoLibre_odoo-code-generator-template
 
 # L'outillage passe par ruff, réglé une fois dans .ruff.toml, qui écarte les
-# dépôts rapatriés sous script/. Les addons gardent black : voir
-# script/maintenance/format_python.sh.
+# dépôts rapatriés sous script/. Les addons suivent la norme de leur dépôt :
+# voir script/maintenance/format_python.sh.
 .PHONY: format_script
 format_script:
 	.venv.erplibre/bin/ruff check --select I --fix ./script/

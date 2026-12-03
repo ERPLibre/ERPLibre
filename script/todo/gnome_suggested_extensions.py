@@ -36,9 +36,7 @@ def package_manager(which=None):
     """La clé de PKGS du premier gestionnaire de PACKAGE_MANAGERS présent
     d'après `which` (shutil.which par défaut, lu à l'appel), ou None."""
     which = which or shutil.which
-    return next(
-        (cle for binaire, cle in PACKAGE_MANAGERS if which(binaire)), None
-    )
+    return next((cle for binaire, cle in PACKAGE_MANAGERS if which(binaire)), None)
 
 
 def local_cmd(tr, which=None):

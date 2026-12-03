@@ -75,9 +75,7 @@ class ArchGuestBootstrap(unittest.TestCase):
         serait comptée en échec."""
         yay = self.todo._qemu_yay_install_cmd()
         script = "set -e\nPATH=/nonexistent\n" + yay + "\necho SURVECU"
-        with tempfile.NamedTemporaryFile(
-            "w", suffix=".sh", delete=False
-        ) as fh:
+        with tempfile.NamedTemporaryFile("w", suffix=".sh", delete=False) as fh:
             fh.write(script)
             chemin = fh.name
         self.addCleanup(os.unlink, chemin)

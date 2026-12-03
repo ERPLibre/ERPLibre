@@ -43,9 +43,7 @@ import tempfile
 import unicodedata
 import zipfile
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..")))
 
 from script.analyse.anonymize import MOTS_PAR_DEFAUT  # noqa: E402
 
@@ -55,16 +53,13 @@ from script.analyse.anonymize import MOTS_PAR_DEFAUT  # noqa: E402
 # CETTE constante contre TRANSLATIONS.
 ERREURS = {
     "format_inconnu": "Format not recognised: ",
-    "illisible_ici": "Recognised format, unreadable here"
-    " — re-save it as .xlsx.",
+    "illisible_ici": "Recognised format, unreadable here — re-save it as .xlsx.",
     "protege": "Protected by a password, or not a workbook — unreadable here.",
     "vide": "Empty file.",
     "droits": "Not readable: check the permissions.",
     "pas_un_fichier": "Not an ordinary file.",
-    "destination_source": "The destination is the source file;"
-    " nothing was written.",
-    "repertoire_non_vide": "The destination directory exists"
-    " and is not empty.",
+    "destination_source": "The destination is the source file; nothing was written.",
+    "repertoire_non_vide": "The destination directory exists and is not empty.",
     "aucune_feuille": "The selection matches no sheet; nothing was written.",
     "tout_exclu": "Nothing was anonymised: every region was excluded.",
     "rien_a_faire": "Nothing to anonymise in this file.",
@@ -72,10 +67,8 @@ ERREURS = {
     "conversion_impossible": "This target cannot hold the source's shape: ",
     "table_source": "The mapping table would overwrite the source"
     " or the copy; nothing was written.",
-    "table_illisible": "The mapping table is unreadable,"
-    " or is not a mapping table: ",
-    "fuite_detectee": "A source value survives in the copy;"
-    " nothing was written: ",
+    "table_illisible": "The mapping table is unreadable, or is not a mapping table: ",
+    "fuite_detectee": "A source value survives in the copy; nothing was written: ",
     "lecture_impossible": "The library here cannot read this file: ",
 }
 
@@ -622,9 +615,7 @@ class Correspondance:
         return {
             "mots": dict(self.mots),
             "nombres": dict(self.nombres),
-            "entetes": {
-                nom: list(lignes) for nom, lignes in self.entetes.items()
-            },
+            "entetes": {nom: list(lignes) for nom, lignes in self.entetes.items()},
         }
 
 
@@ -804,9 +795,7 @@ def _tirer_libre(valeur, rng, bas, haut, entier, pris, calibre=False):
     # à 0,1. Les bornes sont mesurées sur toute la colonne, elles sont le
     # bon repère.
     decimales = (
-        2
-        if entier
-        else max(_decimales(bas), _decimales(haut), _decimales(valeur))
+        2 if entier else max(_decimales(bas), _decimales(haut), _decimales(valeur))
     )
     pas = 1 if entier else 10.0**-decimales
     # Une étendue dont le quotient par le pas dépasse le flottant — un
@@ -822,9 +811,7 @@ def _tirer_libre(valeur, rng, bas, haut, entier, pris, calibre=False):
         # bien trop large pour se faire parcourir.
         etendue = math.inf
     places = (
-        int(round(etendue)) + 1
-        if math.isfinite(etendue)
-        else PLACES_PARCOURUES + 1
+        int(round(etendue)) + 1 if math.isfinite(etendue) else PLACES_PARCOURUES + 1
     )
     interdit = (valeur,)
     for _ in range(ESSAIS_UNICITE):
@@ -855,9 +842,7 @@ def _tirer_libre(valeur, rng, bas, haut, entier, pris, calibre=False):
             if candidat not in pris:
                 return candidat
     if calibre:
-        return _doublon_du_meme_calibre(
-            valeur, rng, bas, haut, entier, decimales
-        )
+        return _doublon_du_meme_calibre(valeur, rng, bas, haut, entier, decimales)
     for palier in range(1, PALIERS_ELARGISSEMENT + 1):
         facteur = 10**palier
         for _ in range(ESSAIS_UNICITE):
@@ -1089,12 +1074,8 @@ def cellule_en_portee(feuille, ligne, colonne, options):
     etiquette = (options.get("etiquettes") or {}).get((feuille, colonne))
     formes = options.get("formes") or {}
     forme = formes.get((feuille, colonne), False)
-    forme_rel = (options.get("formes_relation") or {}).get(
-        (feuille, colonne), False
-    )
-    selection = (options.get("selections") or {}).get(
-        (feuille, colonne), False
-    )
+    forme_rel = (options.get("formes_relation") or {}).get((feuille, colonne), False)
+    selection = (options.get("selections") or {}).get((feuille, colonne), False)
     if colonne_plancher(etiquette, forme, forme_rel, selection):
         return False
     return not colonne_repondue(feuille, colonne, etiquette, options)
@@ -1126,18 +1107,14 @@ def colonne_repondue(feuille, colonne, etiquette, options):
     `_colonnes_saturees` la reprenaient chacune à sa façon, ce qui fait
     trois occasions de divergence.
     """
-    par_index = (options.get("colonnes_intactes_index_par_feuille") or {}).get(
-        feuille
-    )
+    par_index = (options.get("colonnes_intactes_index_par_feuille") or {}).get(feuille)
     if par_index and colonne in par_index:
         return True
     if etiquette is not None and str(etiquette).strip():
         reponse = str(etiquette).strip()
     else:
         reponse = str(colonne)
-    par_feuille = (options.get("colonnes_intactes_par_feuille") or {}).get(
-        feuille
-    )
+    par_feuille = (options.get("colonnes_intactes_par_feuille") or {}).get(feuille)
     if par_feuille and reponse in par_feuille:
         return True
     return reponse in (options.get("colonnes_intactes") or set())
@@ -1329,8 +1306,7 @@ def valeurs_a_verifier(table):
     return {
         valeur
         for valeur in table.mots
-        if isinstance(valeur, str)
-        and len(valeur.strip()) >= LONGUEUR_VERIFIABLE
+        if isinstance(valeur, str) and len(valeur.strip()) >= LONGUEUR_VERIFIABLE
     }
 
 
@@ -1479,9 +1455,7 @@ def _matiere(nom, brut, reductible=True):
     if '""' in brut:
         vues.add(brut.replace('""', '"'))
     if "\\" in brut:
-        vues.add(
-            brut.replace('\\"', '"').replace("\\/", "/").replace("\\\\", "\\")
-        )
+        vues.add(brut.replace('\\"', '"').replace("\\/", "/").replace("\\\\", "\\"))
     tout = _joindre(vues)
     return brut, tout, brut, tout
 
@@ -1697,9 +1671,7 @@ def survivances(chemin, valeurs, tolerees=()):
             # bornes : comparer un compte borné à un compte non borné
             # laisserait l'excuse et l'occurrence parler de choses
             # différentes.
-            socle_vues = (
-                paire_socle[2:] if motif is not None else paire_socle[:2]
-            )
+            socle_vues = paire_socle[2:] if motif is not None else paire_socle[:2]
             excuses += max(_compter(v, valeur, motif) for v in socle_vues)
             if nom not in parties:
                 parties.append(nom)
@@ -1756,9 +1728,7 @@ def verifier_copie(fichiers, table, gardees=()):
     for fichier in fichiers:
         if not fichier or not os.path.isfile(fichier):
             continue
-        for valeur, parties in survivances(
-            fichier, set(candidates), tolerees
-        ).items():
+        for valeur, parties in survivances(fichier, set(candidates), tolerees).items():
             fuites.setdefault(valeur, []).extend(
                 f"{os.path.basename(fichier)}:{p}" for p in parties
             )
@@ -1772,9 +1742,7 @@ def verifier_copie(fichiers, table, gardees=()):
 ACCESS_DATETIME = 8
 ACCESS_MONETAIRE = frozenset({5, 16})
 
-_MOTIF_DATE_ACCESS = re.compile(
-    r"(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})"
-)
+_MOTIF_DATE_ACCESS = re.compile(r"(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})")
 
 
 def normaliser_access(valeur, type_colonne):

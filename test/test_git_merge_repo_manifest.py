@@ -123,21 +123,15 @@ class TestOrdreDeFusion(Banc):
         for seed in ("0", "1", "2", "3", "4", "5"):
             with self.subTest(seed=seed):
                 projets = r.fusionner(seed=seed)
-                self.assertEqual(
-                    projets["dolibarr/dolibarr"].get("revision"), PIN_B
-                )
+                self.assertEqual(projets["dolibarr/dolibarr"].get("revision"), PIN_B)
 
 
 def chemins(manifeste):
-    return sorted(
-        p.get("path") for p in ET.parse(manifeste).getroot().iter("project")
-    )
+    return sorted(p.get("path") for p in ET.parse(manifeste).getroot().iter("project"))
 
 
 class LaVersionDOdoo(unittest.TestCase):
-    def fusionner(
-        self, contenu, jeux=False, options=(), extension=False, deck=False
-    ):
+    def fusionner(self, contenu, jeux=False, options=(), extension=False, deck=False):
         with tempfile.TemporaryDirectory() as dossier:
             for nom in ("conf", "manifest"):
                 shutil.copytree(RACINE / nom, Path(dossier, nom))
@@ -185,9 +179,7 @@ class LeProgrammeDuDeck(unittest.TestCase):
             (None, False, ("--with_streamdeck",), True),
         ):
             with self.subTest(odoo=contenu, deck=deck, options=options):
-                _sortie, projets = self.fusionner(
-                    contenu, options=options, deck=deck
-                )
+                _sortie, projets = self.fusionner(contenu, options=options, deck=deck)
                 self.assertEqual(attendu, self.DECK in projets)
 
 
@@ -227,9 +219,7 @@ class LExtensionGnome(unittest.TestCase):
             (None, False, ("--with_erplibre_home",), True),
             (None, False, ("--with_streamdeck",), False),
         ):
-            with self.subTest(
-                odoo=contenu, extension=extension, options=options
-            ):
+            with self.subTest(odoo=contenu, extension=extension, options=options):
                 _sortie, projets = self.fusionner(
                     contenu, False, options, extension=extension
                 )
@@ -261,9 +251,7 @@ class LeGelDErplibreHome(unittest.TestCase):
         "script/stream_deck/deck": (
             "manifest/git_manifest_erplibre_streamdeck_deck.xml"
         ),
-        "script/stream_deck/games": (
-            "manifest/git_manifest_streamdeck_game.xml"
-        ),
+        "script/stream_deck/games": ("manifest/git_manifest_streamdeck_game.xml"),
     }
 
     def gel_du_fragment(self, fragment):

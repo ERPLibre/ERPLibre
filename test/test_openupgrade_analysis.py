@@ -16,9 +16,7 @@ import sys
 import tempfile
 import unittest
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..")))
 
 from script.analyse import openupgrade_analysis as oa  # noqa: E402
 
@@ -54,9 +52,7 @@ class TestParsing(unittest.TestCase):
         # OpenUpgrade ne note le renommage que sur le nouveau modèle ;
         # l'ancien n'apparaît jamais comme « obsolete ». Sans cette
         # lecture, sa disparition passerait pour une perte sèche.
-        self.assertEqual(
-            self.index["models_renamed"].get("pos.combo"), "product.combo"
-        )
+        self.assertEqual(self.index["models_renamed"].get("pos.combo"), "product.combo")
 
     def test_each_field_lands_in_its_category(self):
         for cle, categorie in (
@@ -79,9 +75,7 @@ class TestParsing(unittest.TestCase):
     def test_pseudo_fields_are_not_fields(self):
         # `_order` n'est pas dans `ir_model_fields` : le compter fausserait
         # le rapprochement avec la base.
-        for cle in list(self.index["fields_other"]) + list(
-            self.index["fields_new"]
-        ):
+        for cle in list(self.index["fields_other"]) + list(self.index["fields_new"]):
             self.assertNotIn("._order", cle)
 
     def test_an_unclassified_change_is_kept_not_dropped(self):
@@ -96,9 +90,7 @@ class TestParsing(unittest.TestCase):
 
 class TestClassify(unittest.TestCase):
     def test_new_with_details_is_still_new(self):
-        self.assertEqual(
-            oa.classify("NEW relation: res.company, required"), "new"
-        )
+        self.assertEqual(oa.classify("NEW relation: res.company, required"), "new")
 
     def test_not_stored_is_not_confused_with_stored(self):
         # « not stored anymore » CONTIENT « stored » : tester par

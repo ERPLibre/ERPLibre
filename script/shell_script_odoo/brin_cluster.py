@@ -55,9 +55,7 @@ RED = "\033[0;31m"
 
 # ── Config ────────────────────────────────────────────────────────────────────
 
-model_name = (
-    globals().get("MODEL") or os.environ.get("MODEL") or "account.move.line"
-)
+model_name = globals().get("MODEL") or os.environ.get("MODEL") or "account.move.line"
 dry_run = bool(globals().get("DRY_RUN") or os.environ.get("DRY_RUN"))
 
 if model_name not in env:
@@ -131,9 +129,7 @@ autocommit(f"ANALYZE {table}")
 print(f"{GREEN}OK{RESET}\n")
 
 size_pretty, row_count = table_size()
-print(
-    f"  Size    : {BOLD}{size_pretty}{RESET}  (~{row_count:,} estimated rows)\n"
-)
+print(f"  Size    : {BOLD}{size_pretty}{RESET}  (~{row_count:,} estimated rows)\n")
 
 # ── Step 2: Check current correlations ───────────────────────────────────────
 
@@ -157,21 +153,15 @@ for col, corr in sorted(correlations.items(), key=lambda x: -abs(x[1])):
 # Note: a column like `date` (user-editable) may never reach ideal correlation
 # regardless of clustering — that's expected and not a reason to cluster.
 suboptimal = {
-    col: corr
-    for col, corr in correlations.items()
-    if abs(corr) < BRIN_IDEAL_THRESHOLD
+    col: corr for col, corr in correlations.items() if abs(corr) < BRIN_IDEAL_THRESHOLD
 }
 ideal = {
-    col: corr
-    for col, corr in correlations.items()
-    if abs(corr) >= BRIN_IDEAL_THRESHOLD
+    col: corr for col, corr in correlations.items() if abs(corr) >= BRIN_IDEAL_THRESHOLD
 }
 
 if suboptimal:
     print(f"\n  {YELLOW}⚠️  Suboptimal columns: {', '.join(suboptimal)}{RESET}")
-    print(
-        f"  {CYAN}Note: columns like 'date' or 'invoice_date' may stay suboptimal"
-    )
+    print(f"  {CYAN}Note: columns like 'date' or 'invoice_date' may stay suboptimal")
     print(
         f"  after clustering if users enter backdated records — that's expected.{RESET}"
     )
@@ -207,9 +197,7 @@ print(
 tmp_index = f"_brin_cluster_tmp_{table}_{cluster_col}"
 
 if index_exists(tmp_index):
-    print(
-        f"  {YELLOW}⚠️  Temporary index already exists, dropping it first...{RESET}"
-    )
+    print(f"  {YELLOW}⚠️  Temporary index already exists, dropping it first...{RESET}")
     if not dry_run:
         autocommit(f'DROP INDEX IF EXISTS "{tmp_index}"')
 
@@ -243,9 +231,7 @@ else:
 
 # ── Step 6: Drop temporary index ─────────────────────────────────────────────
 
-print(
-    f"\n  {YELLOW}⟳  Dropping temporary index...{RESET}", end=" ", flush=True
-)
+print(f"\n  {YELLOW}⟳  Dropping temporary index...{RESET}", end=" ", flush=True)
 if not dry_run:
     autocommit(f'DROP INDEX IF EXISTS "{tmp_index}"')
     print(f"{GREEN}OK{RESET}")
@@ -254,9 +240,7 @@ else:
 
 # ── Step 7: ANALYZE again + report new correlations ──────────────────────────
 
-print(
-    f"\n  {YELLOW}⟳  ANALYZE after clustering...{RESET}", end=" ", flush=True
-)
+print(f"\n  {YELLOW}⟳  ANALYZE after clustering...{RESET}", end=" ", flush=True)
 if not dry_run:
     autocommit(f"ANALYZE {table}")
     print(f"{GREEN}OK{RESET}\n")
@@ -276,9 +260,7 @@ if not dry_run:
         else:
             result = f"{YELLOW}⚠️  still suboptimal{RESET}"
         arrow = "↑" if delta > 0.01 else ("↓" if delta < -0.01 else "→")
-        print(
-            f"  {col:<25} {before:>+8.4f}   {after:>+8.4f} {arrow}  {result}"
-        )
+        print(f"  {col:<25} {before:>+8.4f}   {after:>+8.4f} {arrow}  {result}")
     print("─" * 55)
 else:
     print(f"{CYAN}[DRY RUN]{RESET}")

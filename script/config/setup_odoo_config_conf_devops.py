@@ -112,9 +112,7 @@ def main():
 
         # Load queue_job
         if config_parser.has_option("options", "server_wide_modules"):
-            server_wide_modules = config_parser.get(
-                "options", "server_wide_modules"
-            )
+            server_wide_modules = config_parser.get("options", "server_wide_modules")
             if "queue_job" not in server_wide_modules:
                 config_parser.set(
                     "options",
@@ -122,9 +120,7 @@ def main():
                     server_wide_modules + ",queue_job",
                 )
         else:
-            config_parser.set(
-                "options", "server_wide_modules", "base,web,queue_job"
-            )
+            config_parser.set("options", "server_wide_modules", "base,web,queue_job")
 
         # Support queue_job size channels
         queue_job_channels = ""

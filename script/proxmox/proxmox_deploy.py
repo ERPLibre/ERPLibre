@@ -116,9 +116,7 @@ def strip_ssh_noise(text: str) -> str:
 # Les lignes d'AVANCEMENT : « transferred 1.2 GiB of 3.0 GiB (40%) » répété
 # cent fois par « qm set --import-from », les points de wget. Elles ne disent
 # qu'une chose, et la dernière la dit aussi bien.
-_RE_PROGRES = re.compile(
-    r"^\s*(transferred\s+[\d.]+|\d+K\s+\.|.*\.{10}.*\d+%)"
-)
+_RE_PROGRES = re.compile(r"^\s*(transferred\s+[\d.]+|\d+K\s+\.|.*\.{10}.*\d+%)")
 
 
 def collapse_progress(text: str) -> str:
@@ -164,9 +162,7 @@ def run(host: dict, remote: str, timeout: int = 120) -> tuple:
         return 255, "timeout"
     except (OSError, subprocess.SubprocessError) as exc:
         return 255, str(exc)
-    return res.returncode, strip_ssh_noise(
-        (res.stdout or "") + (res.stderr or "")
-    )
+    return res.returncode, strip_ssh_noise((res.stdout or "") + (res.stderr or ""))
 
 
 # --------------------------------------------------------------------------- #
@@ -186,9 +182,7 @@ def parse_pveversion(text: str) -> str:
 # D'abord le fichier de systemd-resolved, qui porte les serveurs RÉELS :
 # /etc/resolv.conf n'y renvoie qu'un stub sur 127.0.0.53, inutilisable pour un
 # invité. On tente les deux, dans cet ordre.
-RESOLV_CMD = (
-    "cat /run/systemd/resolve/resolv.conf 2>/dev/null || cat /etc/resolv.conf"
-)
+RESOLV_CMD = "cat /run/systemd/resolve/resolv.conf 2>/dev/null || cat /etc/resolv.conf"
 
 
 def parse_nameservers(text: str) -> list:
@@ -650,9 +644,7 @@ def parse_guest_ips(text: str) -> list:
     for iface in data if isinstance(data, list) else []:
         for addr in iface.get("ip-addresses") or []:
             ip = addr.get("ip-address") or ""
-            if addr.get("ip-address-type") == "ipv4" and not ip.startswith(
-                "127."
-            ):
+            if addr.get("ip-address-type") == "ipv4" and not ip.startswith("127."):
                 ips.append(ip)
     return ips
 
@@ -776,11 +768,7 @@ def parse_used_nets(text: str) -> set:
     motif = r"\b(\d{1,3}(?:\.\d{1,3}){3})(?:/(\d{1,2}))?\b"
     for adresse, prefixe in re.findall(motif, text or ""):
         try:
-            nets.add(
-                ipaddress.ip_network(
-                    f"{adresse}/{prefixe or 32}", strict=False
-                )
-            )
+            nets.add(ipaddress.ip_network(f"{adresse}/{prefixe or 32}", strict=False))
         except ValueError:
             continue
     return nets
@@ -897,12 +885,9 @@ def bridge_setup_cmds(
     if uplink:
         regle = f"POSTROUTING -s {reseau} -o {uplink} -j MASQUERADE"
         manuel.append(
-            f"iptables -t nat -C {regle} 2>/dev/null"
-            f" || iptables -t nat -A {regle}"
+            f"iptables -t nat -C {regle} 2>/dev/null || iptables -t nat -A {regle}"
         )
-    cmds.append(
-        f"mkdir -p /run/network; ifup {nom} || {{ " + "; ".join(manuel) + "; }"
-    )
+    cmds.append(f"mkdir -p /run/network; ifup {nom} || {{ " + "; ".join(manuel) + "; }")
     return cmds
 
 
@@ -1004,8 +989,7 @@ def image_fetch_cmd(
             + " | sudo erplibre_go_qemu_cache --oublie"
         )
         cmd += (
-            f" && {{ {somme(cible)} || {{ "
-            f"echo {shlex.quote(aide)} >&2; false; }}; }}"
+            f" && {{ {somme(cible)} || {{ echo {shlex.quote(aide)} >&2; false; }}; }}"
         )
     return cmd
 
@@ -1126,8 +1110,7 @@ def create_cmds(vmid: int, spec: dict) -> list:
         # que l'invité écrit à sa première installation est perdue au
         # redémarrage suivant.
         cmds.append(
-            f"qm set {vmid} --efidisk0"
-            f" {stockage}:0,efitype=4m,pre-enrolled-keys=0"
+            f"qm set {vmid} --efidisk0 {stockage}:0,efitype=4m,pre-enrolled-keys=0"
         )
     # 4. cloud-init. Deux formes, et la première est celle qu'on veut.
     #
@@ -1141,21 +1124,13 @@ def create_cmds(vmid: int, spec: dict) -> list:
     # Le réseau reste à Proxmox (« --ipconfig0 ») : « --cicustom user= » ne
     # remplace que la moitié utilisateur du cloud-init.
     if spec.get("user_data"):
-        cmds.append(
-            snippet_write_cmd(stockage, snippet_name(vmid), spec["user_data"])
-        )
-        ci = (
-            f"qm set {vmid} --cicustom"
-            f" user={stockage}:snippets/{snippet_name(vmid)}"
-        )
+        cmds.append(snippet_write_cmd(stockage, snippet_name(vmid), spec["user_data"]))
+        ci = f"qm set {vmid} --cicustom user={stockage}:snippets/{snippet_name(vmid)}"
     else:
         # La forme d'avant, gardée pour qui n'a pas de user-data à donner.
         # La clé est un FICHIER sur l'hôte — « --sshkeys » n'accepte pas la
         # clé en ligne.
-        ci = (
-            f"qm set {vmid} --ciuser"
-            f" {shlex.quote(spec.get('user') or 'erplibre')}"
-        )
+        ci = f"qm set {vmid} --ciuser {shlex.quote(spec.get('user') or 'erplibre')}"
         if spec.get("sshkey_path"):
             ci += f" --sshkeys {shlex.quote(spec['sshkey_path'])}"
         # L'empreinte SHA-512 crypt, jamais le clair : « qm set » la prend
@@ -1191,8 +1166,7 @@ def destroy_cmds(vmid: int, purge: bool = True) -> list:
     que rien ne réclame plus."""
     return [
         f"qm stop {vmid} --skiplock 1 || true",
-        f"qm destroy {vmid} --purge {1 if purge else 0}"
-        " --destroy-unreferenced-disks 1",
+        f"qm destroy {vmid} --purge {1 if purge else 0} --destroy-unreferenced-disks 1",
     ]
 
 
@@ -1351,9 +1325,7 @@ def usb_host_for(selector, devs) -> str:
 def parse_qm_config_usb(text: str) -> dict:
     """{numéro: valeur} des lignes « usbN: » de « qm config <id> »,
     par exemple {0: "host=0fd9:0080,usb3=1"}."""
-    return {
-        int(m.group(1)): m.group(2) for m in _RE_USB_LIGNE.finditer(text or "")
-    }
+    return {int(m.group(1)): m.group(2) for m in _RE_USB_LIGNE.finditer(text or "")}
 
 
 def usb_host_of(value: str) -> str:
@@ -1373,9 +1345,7 @@ def usb_slots_for(config_usb: dict, selector) -> list:
     cible = usb_host_value(selector)
     if not cible:
         return []
-    return sorted(
-        n for n, v in (config_usb or {}).items() if usb_host_of(v) == cible
-    )
+    return sorted(n for n, v in (config_usb or {}).items() if usb_host_of(v) == cible)
 
 
 def next_usb_slot(used, max_slot: int = USB_SLOTS):
@@ -1406,9 +1376,7 @@ def usb_set_cmd(vmid: int, slot: int, selector, usb3: bool = True) -> str:
     n = int(slot)
     if n < 0:
         raise ValueError(f"USB slot: {slot!r}")
-    return f"qm set {int(vmid)} -usb{n} host={host}" + (
-        ",usb3=1" if usb3 else ""
-    )
+    return f"qm set {int(vmid)} -usb{n} host={host}" + (",usb3=1" if usb3 else "")
 
 
 def usb_del_cmd(vmid: int, slot: int) -> str:
@@ -1526,9 +1494,7 @@ def spice_display(config_text: str) -> bool:
 def spice_usb_slots(config_usb: dict) -> list:
     """Numéros des ports « usbN: spice » de `config_usb`
     (parse_qm_config_usb), triés."""
-    return sorted(
-        n for n, v in (config_usb or {}).items() if usb_host_of(v) == "spice"
-    )
+    return sorted(n for n, v in (config_usb or {}).items() if usb_host_of(v) == "spice")
 
 
 def spice_ready(config_text: str) -> bool:
@@ -1668,9 +1634,7 @@ def spice_tunnel_argv(host: dict, local_port: int, wait=SPICE_TUNNEL_WAIT):
     argv = ssh_argv(host, f"sleep {int(wait)}")
     transfert = f"127.0.0.1:{int(local_port)}:localhost:{SPICE_PROXY_PORT}"
     return (
-        argv[:1]
-        + ["-f", "-o", "ExitOnForwardFailure=yes", "-L", transfert]
-        + argv[1:]
+        argv[:1] + ["-f", "-o", "ExitOnForwardFailure=yes", "-L", transfert] + argv[1:]
     )
 
 
@@ -1692,9 +1656,7 @@ def remote_viewer_argv(vv_path: str, auto_vendors=None) -> list:
         auto_vendors = (qu.DECK_VENDOR,)
     # virt_viewer_argv rend « virt-viewer -c <uri> [options] <cible> » ;
     # remote-viewer prend les mêmes options spice-gtk, sans « -c ».
-    vv = qu.virt_viewer_argv(
-        "", vv_path, usbredir=True, auto_vendors=auto_vendors
-    )
+    vv = qu.virt_viewer_argv("", vv_path, usbredir=True, auto_vendors=auto_vendors)
     return ["remote-viewer", *vv[3:]]
 
 

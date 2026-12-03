@@ -95,11 +95,7 @@ class ContainerMenuMixin:
                     "Diagnostic - engine, service, socket, access without sudo"
                 )
             },
-            {
-                "prompt_description": t(
-                    "Service - start, stop, enable at boot, journal"
-                )
-            },
+            {"prompt_description": t("Service - start, stop, enable at boot, journal")},
             {"prompt_description": t("Install Docker")},
             {"prompt_description": t("Install Podman")},
             {"section": t("Inventory")},
@@ -107,11 +103,7 @@ class ContainerMenuMixin:
             {"prompt_description": t("Containers")},
             {"prompt_description": t("Networks")},
             {"section": t("Cleanup")},
-            {
-                "prompt_description": t(
-                    "Remove unused images, containers and volumes"
-                )
-            },
+            {"prompt_description": t("Remove unused images, containers and volumes")},
             {
                 "prompt_description": t(
                     "By workspace - a compose project and what it holds"
@@ -120,27 +112,15 @@ class ContainerMenuMixin:
             {"prompt_description": t("Images one by one")},
             {"section": t("ERPLibre images")},
             {"prompt_description": t("Build an image for an Odoo version")},
-            {
-                "prompt_description": t(
-                    "Compose - start, stop, logs, processes"
-                )
-            },
+            {"prompt_description": t("Compose - start, stop, logs, processes")},
             {
                 "prompt_description": t(
                     "ERPLibre container - shell, databases, tests, status"
                 )
             },
             {"section": t("ERPLibre databases")},
-            {
-                "prompt_description": t(
-                    "Disk space - engine, container, reclaimable"
-                )
-            },
-            {
-                "prompt_description": t(
-                    "Restore a .zip backup into the container"
-                )
-            },
+            {"prompt_description": t("Disk space - engine, container, reclaimable")},
+            {"prompt_description": t("Restore a .zip backup into the container")},
             {"prompt_description": t("Delete a database of the container")},
         ]
         help_info = self.fill_help_info(choices)
@@ -468,9 +448,7 @@ class ContainerMenuMixin:
                 cmd.insert(1, "--user")
             else:
                 cmd = ["sudo"] + cmd
-            self.execute.exec_command_live(
-                shlex.join(cmd), source_erplibre=False
-            )
+            self.execute.exec_command_live(shlex.join(cmd), source_erplibre=False)
 
     def _container_install(self, moteur):
         """Propose l'installation du moteur, après avoir montré la commande.
@@ -482,9 +460,7 @@ class ContainerMenuMixin:
         if moteur == "docker":
             print(f"\n{t('Docker runs a daemon owned by root.')}")
             print(f"  {t('Two ways to reach it without typing sudo:')}")
-            print(
-                f"\n  1) {t('docker group - ONE shared daemon, still root')}"
-            )
+            print(f"\n  1) {t('docker group - ONE shared daemon, still root')}")
             print(f"     {t('Being in the group opens its socket, which')}")
             print(f"     {t('mounts any host path: it equals being root.')}")
             print(f"\n  2) {t('rootless - ONE daemon per account, no group')}")
@@ -496,9 +472,7 @@ class ContainerMenuMixin:
                 print(f"\n  {t('Where Docker Inc. packages, rootless mode')}")
                 print(f"  {t('needs ITS packages; elsewhere the installer')}")
                 print(f"  {t('takes the route its distribution offers.')}")
-                if self._is_yes(
-                    input(f"💬 {t('Use vendor packages? (Y/N): ')}")
-                ):
+                if self._is_yes(input(f"💬 {t('Use vendor packages? (Y/N): ')}")):
                     cmd.append("--amont")
             else:
                 cmd.append("--groupe")
@@ -595,12 +569,8 @@ class ContainerMenuMixin:
         plan = self._container_choix_architectures(prefixe, cibles, hote)
         if not plan:
             return
-        etrangeres = sorted(
-            {a for archs in plan.values() for a in archs} - {hote}
-        )
-        if etrangeres and not self._container_assure_emulation(
-            prefixe, etrangeres
-        ):
+        etrangeres = sorted({a for archs in plan.values() for a in archs} - {hote})
+        if etrangeres and not self._container_assure_emulation(prefixe, etrangeres):
             return
         sortie = self._container_choix_numerote(
             t("Output:"),
@@ -703,9 +673,7 @@ class ContainerMenuMixin:
 
     def _container_plateformes_emulees(self, prefixe):
         """Les plateformes que buildx sait construire, sans leur variante."""
-        sortie = self._container_sortie(
-            prefixe, "docker buildx inspect default"
-        )
+        sortie = self._container_sortie(prefixe, "docker buildx inspect default")
         emulees = set()
         for ligne in (sortie or "").splitlines():
             if ligne.startswith("Platforms:"):
@@ -777,18 +745,14 @@ class ContainerMenuMixin:
         """Vrai quand buildx émule chacune des architectures. Sinon, propose
         l'installation de buildx et de QEMU, commande montrée d'abord."""
         manquantes = [
-            a
-            for a in archs
-            if a not in self._container_plateformes_emulees(prefixe)
+            a for a in archs if a not in self._container_plateformes_emulees(prefixe)
         ]
         if not manquantes:
             return True
         commande = "sudo bash script/install/install_container.sh --multiarch"
         print(f"\n⚠ {t('No emulation for: %s') % ', '.join(manquantes)}")
         print(f"  {commande}")
-        if not self._is_yes(
-            input(f"💬 {t('Install buildx and QEMU now? (Y/N): ')}")
-        ):
+        if not self._is_yes(input(f"💬 {t('Install buildx and QEMU now? (Y/N): ')}")):
             return False
         self.execute.exec_command_live(commande, source_erplibre=False)
         emulees = self._container_plateformes_emulees(prefixe)
@@ -895,9 +859,7 @@ class ContainerMenuMixin:
         cmd = ["./script/docker/docker_copy_file.sh", source]
         if cible:
             cmd.append(cible)
-        self.execute.exec_command_live(
-            prefixe + shlex.join(cmd), source_erplibre=False
-        )
+        self.execute.exec_command_live(prefixe + shlex.join(cmd), source_erplibre=False)
 
     def _container_exige_docker(self):
         """Le préfixe d'environnement pour les scripts de script/docker/, ou
@@ -946,9 +908,7 @@ class ContainerMenuMixin:
         # en marche ni ce qu'il emploie. Pour effacer un projet VIVANT, c'est
         # l'entrée par espace de travail.
         print(f"  {t('Running containers, and what they use, are kept.')}")
-        cmd = container_runtime.commande(
-            fiche, ["system", "prune", "-a", "--volumes"]
-        )
+        cmd = container_runtime.commande(fiche, ["system", "prune", "-a", "--volumes"])
         print(f"  {t('Will execute:')} {shlex.join(cmd)}")
         if not self._is_yes(input(f"💬 {t('Continue? (Y/N): ')}")):
             print(t("Nothing to do."))
@@ -1063,9 +1023,7 @@ class ContainerMenuMixin:
                     )
             args = ["rmi", "-f", ref] if action == "forcer" else ["rmi", ref]
             cmd = container_runtime.commande(fiche, args)
-            if self.execute.exec_command_live(
-                shlex.join(cmd), source_erplibre=False
-            ):
+            if self.execute.exec_command_live(shlex.join(cmd), source_erplibre=False):
                 echecs.append(ref)
         self._container_bilan(
             len(plan), echecs, t("A container still uses a refused image.")
@@ -1124,14 +1082,9 @@ class ContainerMenuMixin:
         print()
         for rang, nom in enumerate(noms, 1):
             projet = projets[nom]
-            etats = ", ".join(
-                sorted({c["etat"] for c in projet["conteneurs"]})
-            )
+            etats = ", ".join(sorted({c["etat"] for c in projet["conteneurs"]}))
             print(f"  [{rang:>2}] {nom}  —  {projet['dossier'] or '?'}")
-            print(
-                f"       {len(projet['conteneurs'])} {t('containers')}"
-                f" ({etats})"
-            )
+            print(f"       {len(projet['conteneurs'])} {t('containers')} ({etats})")
         rangs = self._container_lire_selection(len(noms))
         if not rangs:
             return
@@ -1154,9 +1107,7 @@ class ContainerMenuMixin:
                 print(f"    {t(etiquette)} : {', '.join(valeurs) or '-'}")
             volumes += ressources["volume"]
         if volumes:
-            print(
-                f"\n⚠ {t('Volumes hold the databases: they do not come back.')}"
-            )
+            print(f"\n⚠ {t('Volumes hold the databases: they do not come back.')}")
         if not self._is_yes(input(f"💬 {t('Remove? (Y/N): ')}")):
             print(t("Nothing to do."))
             return
@@ -1170,9 +1121,7 @@ class ContainerMenuMixin:
         echecs = []
         for args in etapes:
             cmd = container_runtime.commande(fiche, args)
-            if self.execute.exec_command_live(
-                shlex.join(cmd), source_erplibre=False
-            ):
+            if self.execute.exec_command_live(shlex.join(cmd), source_erplibre=False):
                 echecs.append(" ".join(args))
         self._container_bilan(
             len(etapes),
@@ -1211,18 +1160,14 @@ class ContainerMenuMixin:
         # même quand stdout n'est pas un terminal.
         sys.stdout.flush()
         if secret is None:
-            return todo_journal.lancer_journalise(
-                cmd, libelle=libelle, stdin=entree
-            )
+            return todo_journal.lancer_journalise(cmd, libelle=libelle, stdin=entree)
         lecture, ecriture = os.pipe()
         try:
             os.write(ecriture, (secret + "\n").encode())
         finally:
             os.close(ecriture)
         try:
-            return todo_journal.lancer_journalise(
-                cmd, libelle=libelle, stdin=lecture
-            )
+            return todo_journal.lancer_journalise(cmd, libelle=libelle, stdin=lecture)
         finally:
             os.close(lecture)
 
@@ -1300,10 +1245,7 @@ class ContainerMenuMixin:
         if racine:
             try:
                 usage = shutil.disk_usage(racine)
-                print(
-                    f"  {t('free:')} {lisible(usage.free)}"
-                    f" / {lisible(usage.total)}"
-                )
+                print(f"  {t('free:')} {lisible(usage.free)} / {lisible(usage.total)}")
             except OSError as err:
                 print(f"  ⚠ {err}")
         print(f"\n{t('Reclaimable by the engine:')}", flush=True)
@@ -1311,9 +1253,7 @@ class ContainerMenuMixin:
         self.execute.exec_command_live(shlex.join(cmd), source_erplibre=False)
         for conteneur in container_db.conteneurs_erplibre(fiche):
             print(f"\n📦 {conteneur['nom']}")
-            self._container_afficher_sonde(
-                self._container_sonder(fiche, conteneur)
-            )
+            self._container_afficher_sonde(self._container_sonder(fiche, conteneur))
         print(f"\n{t('A web restore writes to /tmp twice the .zip,')}")
         print(f"{t('then its uncompressed content: see [15] instead.')}")
 
@@ -1341,9 +1281,7 @@ class ContainerMenuMixin:
             return
         tailles = container_db.tailles_sauvegarde(chemin)
         if not tailles:
-            print(
-                f"❌ {t('Not an Odoo backup (.zip with dump.sql):')} {chemin}"
-            )
+            print(f"❌ {t('Not an Odoo backup (.zip with dump.sql):')} {chemin}")
             return
         lisible = container_db.lisible
         print(f"\n📦 {conteneur['nom']}")
@@ -1390,9 +1328,7 @@ class ContainerMenuMixin:
                 return
             options.append("-f")
             secret_restauration = self._container_mot_de_passe_maitre()
-        if self._is_yes(
-            input(f"💬 {t('Neutralize (mail servers, crons)? (Y/N): ')}")
-        ):
+        if self._is_yes(input(f"💬 {t('Neutralize (mail servers, crons)? (Y/N): ')}")):
             options.append("-n")
         # Le défaut du gestionnaire web d'Odoo : une copie reçoit un nouvel
         # UUID, et deux bases ne se disputent pas les services qui les
@@ -1400,9 +1336,7 @@ class ContainerMenuMixin:
         print(f"  {t('This database is a copy: it gets a new UUID.')}")
         print(f"  {t('This database was moved: it keeps its original UUID.')}")
         if not self._is_yes_default_yes(
-            input(
-                f"💬 {t('Is this database a copy? If unsure, yes. (Y/n): ')}"
-            )
+            input(f"💬 {t('Is this database a copy? If unsure, yes. (Y/n): ')}")
         ):
             options.append("--move")
         # Une sauvegarde d'une version précédente du code ne se charge pas
@@ -1412,11 +1346,7 @@ class ContainerMenuMixin:
         print(f"  {t('updated: without it, Odoo refuses to load the base.')}")
         question = t("Update every module after the restore (-u all)? (y/N): ")
         mise_a_jour = self._is_yes(input(f"💬 {question}"))
-        script = (
-            container_db.RESTAURER_MAJ
-            if mise_a_jour
-            else container_db.RESTAURER
-        )
+        script = container_db.RESTAURER_MAJ if mise_a_jour else container_db.RESTAURER
         action = (
             f"psql + filestore, odoo-bin -u all {' '.join(options + [nom])}"
             if mise_a_jour
@@ -1472,9 +1402,7 @@ class ContainerMenuMixin:
             print(f"✅ {t('Database restored:')} {nom}")
             return
         if code == 3:
-            print(
-                f"❌ {t('This Odoo has no db command: use the web manager.')}"
-            )
+            print(f"❌ {t('This Odoo has no db command: use the web manager.')}")
             return
         print(f"❌ {t('The restore failed, code')} {code}.")
         if not mise_a_jour:
@@ -1547,8 +1475,6 @@ class ContainerMenuMixin:
         if code == 0:
             print(f"✅ {t('Database deleted:')} {nom}")
         elif code == 3:
-            print(
-                f"❌ {t('This Odoo has no db command: use the web manager.')}"
-            )
+            print(f"❌ {t('This Odoo has no db command: use the web manager.')}")
         else:
             print(f"❌ {t('The deletion failed, code')} {code}.")

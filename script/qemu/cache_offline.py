@@ -113,9 +113,7 @@ def nft_rules(
     """
     if not _NOM_DE_PONT.fullmatch(pont or ""):
         raise ValueError(f"nom de pont refusé : {pont!r}")
-    sortie, transit = (
-        ("reject with tcp reset", "reject") if refus else ("drop", "drop")
-    )
+    sortie, transit = ("reject with tcp reset", "reject") if refus else ("drop", "drop")
     return (
         f"table inet {table} {{\n"
         f"  chain sortie {{\n"
@@ -312,9 +310,7 @@ def chemins_surs(journaux) -> bool:
     laquelle la commande lui arrive. Un refus ramène la levée au « finally »,
     dont le comportement est connu.
     """
-    return all(
-        not any(c in str(j) for c in CARACTERES_REECRITS) for j in journaux
-    )
+    return all(not any(c in str(j) for c in CARACTERES_REECRITS) for j in journaux)
 
 
 def script_attente(marqueur: str, pas: int = PAS_GUET) -> str:
@@ -680,9 +676,7 @@ def miroirs_absents(depots, racine: str = "") -> list:
     import os
     from urllib.parse import urlsplit
 
-    racine = racine or os.path.join(
-        reglage("EL_CACHE_DIR") or CACHE_DIR_DEFAUT, "git"
-    )
+    racine = racine or os.path.join(reglage("EL_CACHE_DIR") or CACHE_DIR_DEFAUT, "git")
     if not os.path.isdir(racine):
         return []
     manque = []
@@ -867,9 +861,7 @@ def lire_runs(racine: str = RUNS) -> list:
             {
                 "label": label,
                 "debut": debut,
-                "hors_ligne": (
-                    hors_ligne if isinstance(hors_ligne, bool) else None
-                ),
+                "hors_ligne": (hors_ligne if isinstance(hors_ligne, bool) else None),
                 "vms": vms,
             }
         )
@@ -985,8 +977,7 @@ def bilan_du_nom(
         dedans = [
             ligne
             for ligne in releve
-            if ligne["client"] == vm["ip"]
-            and run["debut"] <= ligne["t"] <= vm["fin"]
+            if ligne["client"] == vm["ip"] and run["debut"] <= ligne["t"] <= vm["fin"]
         ]
         manques = [l for l in dedans if l["issue"] == ISSUE_MANQUE]
         if dedans and vm["code"] == 0 and run.get("hors_ligne") is True:
@@ -1127,9 +1118,7 @@ def depot_git(url: str) -> str:
     for suffixe in GIT_NEGOCIATION:
         if morceaux.path.endswith(suffixe):
             chemin = morceaux.path[: -len(suffixe)] or "/"
-            return urlunsplit(
-                (morceaux.scheme, morceaux.netloc, chemin, "", "")
-            )
+            return urlunsplit((morceaux.scheme, morceaux.netloc, chemin, "", ""))
     return ""
 
 
@@ -1169,21 +1158,14 @@ def manques_hors_ligne(
         return []
     runs = lire_runs(racine)
     clients = {
-        vm["ip"]
-        for run in runs
-        for vm in run["vms"]
-        if vm["nom"] in noms and vm["ip"]
+        vm["ip"] for run in runs for vm in run["vms"] if vm["nom"] in noms and vm["ip"]
     }
     if not clients:
         return []
     chemin = chemin or journal()
     releve = releve_amont_muet(chemin, clients)
     maintenant = time.time() if maintenant is None else maintenant
-    bilans = [
-        b
-        for b in (bilan_du_nom(runs, n, releve, maintenant) for n in noms)
-        if b
-    ]
+    bilans = [b for b in (bilan_du_nom(runs, n, releve, maintenant) for n in noms) if b]
     if not bilans:
         return []
 
@@ -1203,9 +1185,7 @@ def manques_hors_ligne(
         }
     out = []
     for b in bilans:
-        git, jamais, manquants = _trier_manques(
-            b["manques"], jamais_gardes, tenus
-        )
+        git, jamais, manquants = _trier_manques(b["manques"], jamais_gardes, tenus)
         if manquants:
             out.append(
                 {
@@ -1275,9 +1255,7 @@ def manques_recents(chemin: str, sous_reseau: str = "", depuis: float = 0.0):
             adresse = ipaddress.ip_address(client)
         except ValueError:
             continue
-        if adresse.is_loopback or (
-            reseau is not None and adresse not in reseau
-        ):
+        if adresse.is_loopback or (reseau is not None and adresse not in reseau):
             continue
         quand = instant(d.get("time"))
         if quand is None or quand < depuis:

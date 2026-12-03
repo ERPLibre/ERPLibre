@@ -127,9 +127,7 @@ class TestLAppel(unittest.TestCase):
             mon.read_pvestats(self._vms(1), now=1000.0 + 1)
             self.assertEqual(appel.call_count, 1)
             # Passé l'intervalle, on redemande.
-            mon.read_pvestats(
-                self._vms(1), now=1000.0 + mon.PVE_STATS_INTERVAL + 0.1
-            )
+            mon.read_pvestats(self._vms(1), now=1000.0 + mon.PVE_STATS_INTERVAL + 0.1)
             self.assertEqual(appel.call_count, 2)
 
     def test_a_failing_host_yields_nothing_rather_than_wrong_numbers(self):
@@ -171,9 +169,7 @@ class TestPasDePoubelleTropTot(unittest.TestCase):
         self.assertFalse(ok)
 
     def test_a_host_that_answers_says_so(self):
-        with mock.patch(
-            "script.proxmox.proxmox_deploy.run", return_value=(0, "[]")
-        ):
+        with mock.patch("script.proxmox.proxmox_deploy.run", return_value=(0, "[]")):
             stats, ok = mon.read_pvestats_detail([self._vm()], now=1.0)
         self.assertEqual(stats, {})
         self.assertTrue(ok, "l'hôte a répondu : la VM est vraiment absente")
@@ -193,9 +189,7 @@ class TestPasDePoubelleTropTot(unittest.TestCase):
 
     def test_the_short_reader_still_returns_only_stats(self):
         # `read_pvestats` reste la forme courte pour la boucle des colonnes.
-        with mock.patch(
-            "script.proxmox.proxmox_deploy.run", return_value=(0, "[]")
-        ):
+        with mock.patch("script.proxmox.proxmox_deploy.run", return_value=(0, "[]")):
             self.assertEqual(mon.read_pvestats([self._vm()], now=7.0), {})
 
 
@@ -374,9 +368,7 @@ class TestUnHoteQuiNeNommePasSesVm(unittest.TestCase):
                 "addr": "1.2.3.4",
             },
         }
-        with mock.patch(
-            "script.proxmox.proxmox_deploy.run", return_value=(1, sortie)
-        ):
+        with mock.patch("script.proxmox.proxmox_deploy.run", return_value=(1, sortie)):
             return mon.read_pvestats_detail([vm], now=50.0)
 
     def test_the_vm_is_still_found(self):
@@ -443,13 +435,9 @@ class TestTroisVmSurUnProxmox(unittest.TestCase):
         )
         mon._PVE_CACHE.update({"at": 0.0, "stats": {}, "ok": False})
         vm = {"name": "vm-a", "pve": {"target": "h", "sudo": "", "vmid": 101}}
-        with mock.patch(
-            "script.proxmox.proxmox_deploy.run", return_value=(1, sortie)
-        ):
+        with mock.patch("script.proxmox.proxmox_deploy.run", return_value=(1, sortie)):
             stats, ok = mon.read_pvestats_detail([vm], now=10.0)
-        self.assertTrue(
-            ok, "un code non nul ne réfute pas une réponse lisible"
-        )
+        self.assertTrue(ok, "un code non nul ne réfute pas une réponse lisible")
         self.assertIn("vm-a", stats)
 
     def test_the_odoo_flag_survives_a_partly_closed_fleet(self):
@@ -489,15 +477,11 @@ class TestTroisVmSurUnProxmox(unittest.TestCase):
                 },
             },
         ]
-        with mock.patch(
-            "script.proxmox.proxmox_deploy.run", return_value=(1, sortie)
-        ):
+        with mock.patch("script.proxmox.proxmox_deploy.run", return_value=(1, sortie)):
             stats, ok = mon.read_pvestats_detail(vms, now=30.0)
         self.assertTrue(ok)
         self.assertTrue(stats["vm-a"]["odoo"], "la VM qui répond doit être 🟢")
-        self.assertFalse(
-            stats["pve-imbrique"]["odoo"], "un hyperviseur n'a pas d'Odoo"
-        )
+        self.assertFalse(stats["pve-imbrique"]["odoo"], "un hyperviseur n'a pas d'Odoo")
 
     def test_a_broken_pvesh_is_still_refuted(self):
         # L'autre sens tient toujours : sans liste analysable, pas de réponse.
@@ -554,9 +538,7 @@ class TestEffacerDepuisUnSuiviRouvert(unittest.TestCase):
     machine, à l'instant d'effacer."""
 
     def test_a_proxmox_delete_checks_the_vmid_still_bears_the_name(self):
-        cmd = mon.delete_vm_cmd_pve(
-            {"target": "pve9", "vmid": 101}, name="vm-a"
-        )
+        cmd = mon.delete_vm_cmd_pve({"target": "pve9", "vmid": 101}, name="vm-a")
         self.assertIn("qm config 101", cmd)
         self.assertIn("exit 1", cmd)
         self.assertIn("qm destroy 101", cmd)
@@ -626,9 +608,7 @@ class TestCeQueLaConfirmationPromet(unittest.TestCase):
         # Le nom ne suffit pas : deux VM peuvent le porter, seul le VMID est
         # unique — et il faut savoir SUR QUELLE machine ça se passe.
         texte = " ".join(
-            mon.delete_lines(
-                {"name": "vm-a", "pve": {"target": "pve9", "vmid": 101}}
-            )
+            mon.delete_lines({"name": "vm-a", "pve": {"target": "pve9", "vmid": 101}})
         )
         self.assertIn("pve9", texte)
         self.assertIn("101", texte)
@@ -786,9 +766,7 @@ class TestLeDisque(unittest.TestCase):
         rec = mon.parse_pvestats(texte)[101]
         self.assertEqual(rec["disk_used"], 1268518912)
         self.assertEqual(rec["disk_total"], 6442450944)
-        self.assertEqual(
-            mon.fmt_pair(rec["disk_used"], rec["disk_total"]), "1.2G/6.0G"
-        )
+        self.assertEqual(mon.fmt_pair(rec["disk_used"], rec["disk_total"]), "1.2G/6.0G")
 
 
 class TestOuVaLaCommande(unittest.TestCase):
@@ -836,9 +814,7 @@ class TestOuVaLaCommande(unittest.TestCase):
         self.assertIn("erplibre@pve1+vm-a", mon.vm_ssh_prefix(vm))
 
     def test_the_console_of_a_remote_vm_is_qm_terminal(self):
-        cmd = mon.pve_host_cmd(
-            self.DISTANTE["pve"], "qm terminal 101", tty=True
-        )
+        cmd = mon.pve_host_cmd(self.DISTANTE["pve"], "qm terminal 101", tty=True)
         self.assertIn("ssh -t", cmd)
         self.assertIn("qm terminal 101", cmd)
         self.assertIn("sudo", cmd)
@@ -869,15 +845,11 @@ class TestLaColonneOdoo(unittest.TestCase):
         self.assertEqual(mon.pve_stats_cmd([]), mon.PVE_STATS_CMD)
 
     def test_the_answer_is_read_per_address(self):
-        sortie = (
-            "[]\n---ERPLIBRE-DU---\n---ERPLIBRE-ODOO---\nODOO 10.10.10.151\n"
-        )
+        sortie = "[]\n---ERPLIBRE-DU---\n---ERPLIBRE-ODOO---\nODOO 10.10.10.151\n"
         self.assertEqual(mon.parse_odoo_probe(sortie), {"10.10.10.151"})
 
     def test_a_silent_port_yields_nothing(self):
-        self.assertEqual(
-            mon.parse_odoo_probe("[]\n---ERPLIBRE-DU---\n"), set()
-        )
+        self.assertEqual(mon.parse_odoo_probe("[]\n---ERPLIBRE-DU---\n"), set())
         self.assertEqual(mon.parse_odoo_probe(""), set())
 
     def test_the_du_block_is_not_mistaken_for_a_probe(self):

@@ -26,9 +26,7 @@ import subprocess
 import sys
 import tempfile
 
-DEFAULT_DIR = os.path.join(
-    os.path.expanduser("~/.erplibre"), "reverse_proxy_tls"
-)
+DEFAULT_DIR = os.path.join(os.path.expanduser("~/.erplibre"), "reverse_proxy_tls")
 
 CA_DAYS = 3650
 # Les navigateurs refusent un certificat serveur valide plus de 398 jours.
@@ -100,9 +98,7 @@ def _san(names):
 
 
 def _openssl(*args):
-    subprocess.run(
-        ["openssl", *args], check=True, capture_output=True, text=True
-    )
+    subprocess.run(["openssl", *args], check=True, capture_output=True, text=True)
 
 
 def _private(path):
@@ -180,9 +176,7 @@ def main(argv=None):
         help="Nom ou adresse de plus à couvrir ; répétable.",
     )
     args = parser.parse_args(argv)
-    names = default_names() + [
-        n for n in (args.name or []) if n not in default_names()
-    ]
+    names = default_names() + [n for n in (args.name or []) if n not in default_names()]
     p = issue(args.dir, names)
     print(f"Autorité  : {p['ca_crt']}")
     print(f"Serveur   : {p['server_crt']}")

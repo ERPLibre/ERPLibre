@@ -49,9 +49,7 @@ def libvirt_reachable(force: bool = False) -> bool:
         _CACHE = False
         return _CACHE
     try:
-        probe = subprocess.run(
-            PROBE, capture_output=True, text=True, timeout=15
-        )
+        probe = subprocess.run(PROBE, capture_output=True, text=True, timeout=15)
         _CACHE = probe.returncode == 0
     except (OSError, subprocess.SubprocessError):
         _CACHE = False
@@ -148,8 +146,7 @@ def system_path(path: str = "") -> str:
         ):
             continue
         if any(
-            part.startswith(".venv")
-            for part in os.path.normpath(entree).split(os.sep)
+            part.startswith(".venv") for part in os.path.normpath(entree).split(os.sep)
         ):
             continue
         gardees.append(entree)

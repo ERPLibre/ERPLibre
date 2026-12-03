@@ -149,9 +149,7 @@ class TestEntetes(BaseProxy):
 
     async def test_les_en_tetes_du_mandataire_sont_poses(self):
         await self.monter(self.web, self.ws, forwarded_proto="https")
-        await self.requete(
-            b"GET /web HTTP/1.1\r\nHost: odoo.test:8080\r\n\r\n"
-        )
+        await self.requete(b"GET /web HTTP/1.1\r\nHost: odoo.test:8080\r\n\r\n")
         recus = dict(entetes(self.web.tetes[0]))
         self.assertEqual(recus["x-forwarded-host"], "odoo.test:8080")
         self.assertEqual(recus["x-forwarded-proto"], "https")
@@ -167,12 +165,8 @@ class TestEntetes(BaseProxy):
             b"X-Forwarded-For: 203.0.113.9\r\nX-Real-IP: 203.0.113.9\r\n\r\n"
         )
         recus = entetes(self.web.tetes[0])
-        self.assertEqual(
-            [v for n, v in recus if n == "x-forwarded-for"], ["127.0.0.1"]
-        )
-        self.assertEqual(
-            [v for n, v in recus if n == "x-real-ip"], ["127.0.0.1"]
-        )
+        self.assertEqual([v for n, v in recus if n == "x-forwarded-for"], ["127.0.0.1"])
+        self.assertEqual([v for n, v in recus if n == "x-real-ip"], ["127.0.0.1"])
 
     async def test_une_requete_ordinaire_ferme_sa_connexion_amont(self):
         await self.monter(self.web, self.ws)
@@ -272,9 +266,7 @@ class TestRelais(BaseProxy):
             writer.write(message)
             await writer.drain()
             self.assertEqual(
-                await asyncio.wait_for(
-                    reader.readexactly(len(message)), timeout=10
-                ),
+                await asyncio.wait_for(reader.readexactly(len(message)), timeout=10),
                 message,
             )
         writer.close()
@@ -307,9 +299,7 @@ class TestErreurs(BaseProxy):
         self.addAsyncCleanup(self.web.arreter)
         await self.monter(self.web, self.ws)
         rep = await self.requete(
-            b"GET /web HTTP/1.1\r\nX-Long: "
-            + b"a" * (rp.MAX_HEAD + 10)
-            + b"\r\n\r\n"
+            b"GET /web HTTP/1.1\r\nX-Long: " + b"a" * (rp.MAX_HEAD + 10) + b"\r\n\r\n"
         )
         self.assertTrue(rep.startswith(b"HTTP/1.1 431"), rep[:40])
 
@@ -446,9 +436,7 @@ class TestSondeAuDemarrage(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(web.arreter)
         self.addAsyncCleanup(ws.arreter)
         config = rp.ProxyConfig(web_port=web.port, websocket_port=ws.port)
-        self.assertEqual(
-            rp.startup_warnings(await rp.probe(config), config), []
-        )
+        self.assertEqual(rp.startup_warnings(await rp.probe(config), config), [])
 
 
 class TestConfianceEnAmont(BaseProxy):
@@ -470,15 +458,11 @@ class TestConfianceEnAmont(BaseProxy):
             [v for n, v in recus if n == "x-forwarded-for"],
             ["203.0.113.9, 127.0.0.1"],
         )
-        self.assertEqual(
-            [v for n, v in recus if n == "x-forwarded-proto"], ["https"]
-        )
+        self.assertEqual([v for n, v in recus if n == "x-forwarded-proto"], ["https"])
         self.assertEqual(
             [v for n, v in recus if n == "x-forwarded-host"], ["public.test"]
         )
-        self.assertEqual(
-            [v for n, v in recus if n == "x-real-ip"], ["203.0.113.9"]
-        )
+        self.assertEqual([v for n, v in recus if n == "x-real-ip"], ["203.0.113.9"])
 
 
 @unittest.skipUnless(shutil.which("openssl"), "openssl absent")
@@ -519,9 +503,7 @@ class TestTLS(BaseProxy):
         self.addAsyncCleanup(self._arreter, serveur)
         port = serveur.sockets[0].getsockname()[1]
         client = ssl.create_default_context(cafile=chemins["ca_crt"])
-        reader, writer = await asyncio.open_connection(
-            "127.0.0.1", port, ssl=client
-        )
+        reader, writer = await asyncio.open_connection("127.0.0.1", port, ssl=client)
         writer.write(b"GET /web HTTP/1.1\r\nHost: localhost\r\n\r\n")
         await writer.drain()
         rep = await asyncio.wait_for(reader.read(), timeout=10)
@@ -570,9 +552,7 @@ class TestLectureDeConfig(unittest.TestCase):
 
     def test_les_anciens_noms_servent_de_repli(self):
         # xmlrpc_port et longpolling_port : les anciens noms d'Odoo.
-        chemin = self.ecrire(
-            "[options]\nxmlrpc_port = 7069\nlongpolling_port = 7072\n"
-        )
+        chemin = self.ecrire("[options]\nxmlrpc_port = 7069\nlongpolling_port = 7072\n")
         lu = rp.read_odoo_config(chemin)
         self.assertEqual((lu["web_port"], lu["websocket_port"]), (7069, 7072))
 
@@ -588,9 +568,7 @@ class TestLectureDeConfig(unittest.TestCase):
         )
 
     def test_une_valeur_illisible_garde_le_defaut(self):
-        chemin = self.ecrire(
-            "[options]\nhttp_port = False\nworkers = beaucoup\n"
-        )
+        chemin = self.ecrire("[options]\nhttp_port = False\nworkers = beaucoup\n")
         lu = rp.read_odoo_config(chemin)
         self.assertEqual((lu["web_port"], lu["workers"]), (8069, 0))
 

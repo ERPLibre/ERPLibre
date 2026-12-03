@@ -48,9 +48,7 @@ import subprocess
 import sys
 from xml.sax.saxutils import quoteattr
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..")))
 
 from script.git import (  # noqa: E402
     github_fork,
@@ -80,9 +78,7 @@ def versions_des_manifestes(dossier=None):
 
 def url_du_projet(projet, remotes):
     """L'URL d'où le projet se clone : fetch de son remote + son nom."""
-    return repo_upgrade.url_amont(
-        remotes.get(projet.get("remote")), projet.get("name")
-    )
+    return repo_upgrade.url_amont(remotes.get(projet.get("remote")), projet.get("name"))
 
 
 def projets_github(version, dossier=None):
@@ -115,9 +111,7 @@ def versions_du_depot(proprietaire, depot, dossier=None):
 
 def fichier_du_projet(version, name, path, dossier=None):
     """Le fichier de manifeste de `version` qui déclare name+path, ou None."""
-    for chemin in repo_upgrade.fichiers_manifeste(
-        version, dossier_manifestes(dossier)
-    ):
+    for chemin in repo_upgrade.fichiers_manifeste(version, dossier_manifestes(dossier)):
         with open(chemin, encoding="utf-8") as fh:
             texte = fh.read()
         for _d, _f, attrs in manifest_freeze.iter_projects(texte):
@@ -226,9 +220,7 @@ def plan_ajout(url, version, branche, remotes, chemin=None):
     remote = existant or proprietaire
     homonyme = next((n for n in remotes if n.lower() == remote.lower()), None)
     if not existant and homonyme:
-        raise ValueError(
-            f"remote {homonyme} déjà déclaré vers {remotes[homonyme]}"
-        )
+        raise ValueError(f"remote {homonyme} déjà déclaré vers {remotes[homonyme]}")
     return {
         "name": f"{nom}.git",
         "path": chemin or f"odoo{version}/addons/{proprietaire}_{nom}",
@@ -315,14 +307,10 @@ def ajouter_depot(
     remotes, projets = lire_avec_prive(version, dossier, racine)
     depot = github_fork.depot_github(url)
     if depot and depot_deja_present(depot, version, dossier, racine):
-        raise ValueError(
-            f"{depot[0]}/{depot[1]} est déjà dans le manifeste {version}"
-        )
+        raise ValueError(f"{depot[0]}/{depot[1]} est déjà dans le manifeste {version}")
     plan = plan_ajout(url, version, branche, remotes)
     if any(p.get("path") == plan["path"] for p in projets.values()):
-        raise ValueError(
-            f"{plan['path']} est déjà dans le manifeste {version}"
-        )
+        raise ValueError(f"{plan['path']} est déjà dans le manifeste {version}")
     if verifier:
         if disponibles is None:
             disponibles = repo_upgrade.branches(url)
@@ -330,9 +318,7 @@ def ajouter_depot(
             raise ValueError(f"{url} injoignable")
         if branche not in disponibles:
             proches = ", ".join(sorted(disponibles)[:12]) or "-"
-            raise ValueError(
-                f"branche {branche} absente ; présentes : {proches}"
-            )
+            raise ValueError(f"branche {branche} absente ; présentes : {proches}")
     elif geler:
         raise ValueError("un gel demande de lire la tête sur l'hôte")
     if geler is None:
@@ -347,9 +333,7 @@ def ajouter_depot(
 # ── Manifeste privé, versions installées, clone existant ───────────────
 
 # Le squelette d'un manifeste privé qui n'existe pas encore.
-MANIFESTE_VIDE = (
-    '<?xml version="1.0" encoding="UTF-8" ?>\n<manifest>\n</manifest>\n'
-)
+MANIFESTE_VIDE = '<?xml version="1.0" encoding="UTF-8" ?>\n<manifest>\n</manifest>\n'
 # La liste des fichiers privés que la fusion lit, colonne « filepath » :
 # un manifeste privé qui n'y figure pas n'entre pas dans le checkout.
 CSV_PRIVE = os.path.join("private", "default_git_manifest.csv")
@@ -545,9 +529,7 @@ def ajouter_existant(
         raise ValueError(f"{chemin} est déjà dans le manifeste {version}")
     depot = github_fork.depot_github(infos["url"])
     if depot and depot_deja_present(depot, version, dossier, racine):
-        raise ValueError(
-            f"{depot[0]}/{depot[1]} est déjà dans le manifeste {version}"
-        )
+        raise ValueError(f"{depot[0]}/{depot[1]} est déjà dans le manifeste {version}")
     plan = plan_ajout(infos["url"], version, infos["branche"], remotes, chemin)
     if geler is None:
         geler = gel_par_defaut(version, dossier) and infos["pousse"]
@@ -574,9 +556,7 @@ def mettre_de_cote(chemin, racine=None):
         raise ValueError(f"{chemin} : déjà un clone de repo")
     code, sale = git(absolu, "status", "--porcelain")
     if code or sale:
-        raise ValueError(
-            f"{chemin} : du travail non commité, rien n'est déplacé"
-        )
+        raise ValueError(f"{chemin} : du travail non commité, rien n'est déplacé")
     infos = lire_clone(absolu)
     if not infos["pousse"]:
         raise ValueError(
@@ -605,9 +585,7 @@ def clones_non_declares(racine=None, versions=None, dossier=None):
         if not os.path.isdir(base):
             continue
         _r, projets = lire_avec_prive(version, dossier, racine)
-        declares = {
-            os.path.normpath(p.get("path", "")) for p in projets.values()
-        }
+        declares = {os.path.normpath(p.get("path", "")) for p in projets.values()}
         for dossier_courant, sous, _f in os.walk(base):
             relatif = os.path.relpath(dossier_courant, racine)
             profondeur = relatif.count(os.sep)
@@ -638,24 +616,18 @@ def creer_branche_active(client, nom_complet, proprietaire, depot, projet):
         f"{proprietaire}/{depot}", branche
     )
     if not sha:
-        raise github_fork.ErreurGitHub(
-            f"branche {branche} absente de la source"
-        )
+        raise github_fork.ErreurGitHub(f"branche {branche} absente de la source")
     client.creer_branche(nom_complet, branche, sha)
     return branche, sha
 
 
-def forker(
-    client, proprietaire, depot, organisation, toutes, projet, attendre=True
-):
+def forker(client, proprietaire, depot, organisation, toutes, projet, attendre=True):
     """Fork proprietaire/depot dans `organisation` et, si seule la branche
     active est copiée, l'y pose. Rend (fork, créé, branche posée).
     Refuse l'organisation qui possède déjà le dépôt : GitHub rendrait le
     dépôt lui-même, et le manifeste le prendrait pour son propre fork."""
     if organisation.lower() == proprietaire.lower():
-        raise ValueError(
-            f"{proprietaire}/{depot} appartient déjà à {organisation}"
-        )
+        raise ValueError(f"{proprietaire}/{depot} appartient déjà à {organisation}")
     fork, cree = client.forker(proprietaire, depot, organisation, toutes)
     if cree and attendre and not client.attendre(fork["full_name"]):
         raise github_fork.ErreurGitHub(f"{fork['full_name']} : fork pas prêt")
@@ -765,9 +737,7 @@ def brancher_plusieurs(depots, nom, depart=None, pousser=False, jobs=None):
 
     def un(depot):
         chemin, remote = depot
-        return chemin, brancher(
-            chemin, nom, depart, remote if pousser else None
-        )
+        return chemin, brancher(chemin, nom, depart, remote if pousser else None)
 
     with ThreadPoolExecutor(max_workers=jobs or os.cpu_count() or 4) as ex:
         return list(ex.map(un, depots))
@@ -794,9 +764,7 @@ def ajouter_amont(chemin, projet, remotes):
     # sans borne, le fetch rapatrierait tout l'historique amont.
     profondeur = None
     if repo_upgrade.est_superficiel(chemin):
-        profondeur = (
-            projet.get("clone-depth") or repo_upgrade.PROFONDEUR_MANUELLE
-        )
+        profondeur = projet.get("clone-depth") or repo_upgrade.PROFONDEUR_MANUELLE
     ok = repo_upgrade.recuperer_amont(
         chemin,
         amont["url"],
@@ -804,11 +772,7 @@ def ajouter_amont(chemin, projet, remotes):
         profondeur=profondeur,
         remote=remote,
     )
-    return (
-        (etat, f"{remote}/{amont['branche']}")
-        if ok
-        else ("fetch", amont["url"])
-    )
+    return (etat, f"{remote}/{amont['branche']}") if ok else ("fetch", amont["url"])
 
 
 # ── Branches fusionnées ────────────────────────────────────────────────
@@ -834,8 +798,7 @@ def bases_du_clone(chemin, projet, remotes):
     return [
         r
         for r in dict.fromkeys(refs)
-        if git(chemin, "rev-parse", "--verify", "-q", f"refs/remotes/{r}")[0]
-        == 0
+        if git(chemin, "rev-parse", "--verify", "-q", f"refs/remotes/{r}")[0] == 0
     ]
 
 
@@ -846,9 +809,7 @@ def remotes_de_fork(chemin, projet, remotes):
     exclus = set()
     if not repo_upgrade.est_fork(projet):
         exclus.add(projet.get("remote"))
-    amont = repo_upgrade.remote_amont(
-        repo_upgrade.resoudre_amont(projet, remotes)
-    )
+    amont = repo_upgrade.remote_amont(repo_upgrade.resoudre_amont(projet, remotes))
     if amont:
         exclus.add(amont)
     return [r for r in remotes_du_clone(chemin) if r not in exclus]
@@ -880,9 +841,7 @@ def branches_du_clone(chemin, forks, gardees=()):
     _code, courante = git(chemin, "branch", "--show-current")
 
     def garder(nom):
-        return (
-            nom != courante and nom not in gardees and not PROTEGEES.match(nom)
-        )
+        return nom != courante and nom not in gardees and not PROTEGEES.match(nom)
 
     _code, sortie = git(chemin, "branch", "--format=%(refname:short)")
     locales = {b for b in sortie.split() if garder(b)}
@@ -949,9 +908,7 @@ def fusion_par_github(client, tetes, cibles):
     def chercher(nom):
         for cible in cibles:
             for proprietaire in tetes:
-                for pr in client.pull_requests_de(
-                    cible, f"{proprietaire}:{nom}"
-                ):
+                for pr in client.pull_requests_de(cible, f"{proprietaire}:{nom}"):
                     if pr.get("merged_at"):
                         return f"PR #{pr.get('number')}"
         return None
@@ -971,9 +928,7 @@ def supprimer_branches(chemin, locales=(), distantes=None):
         res.append((None, nom, *git(chemin, "branch", "-D", nom)))
     for remote, noms in (distantes or {}).items():
         for nom in noms:
-            res.append(
-                (remote, nom, *git(chemin, "push", remote, "--delete", nom))
-            )
+            res.append((remote, nom, *git(chemin, "push", remote, "--delete", nom)))
     return res
 
 
@@ -985,9 +940,7 @@ def plan_nettoyage(chemin, projet, remotes, client=None, fetch=False):
     manifeste, l'amont déclaré et les forks eux-mêmes."""
     forks = remotes_de_fork(chemin, projet, remotes)
     if fetch:
-        amont = repo_upgrade.remote_amont(
-            repo_upgrade.resoudre_amont(projet, remotes)
-        )
+        amont = repo_upgrade.remote_amont(repo_upgrade.resoudre_amont(projet, remotes))
         presents = remotes_du_clone(chemin)
         rafraichir(
             chemin,
@@ -1264,9 +1217,7 @@ def statut_pull_requests(client, auteur, depots=None, jobs=8):
 
     def detail(pr):
         numero = pr["numero"]
-        sha = (client.pull_request(pr["depot"], numero).get("head") or {}).get(
-            "sha"
-        )
+        sha = (client.pull_request(pr["depot"], numero).get("head") or {}).get("sha")
         pr["revue"] = etat_revue(client.avis(pr["depot"], numero))
         if sha:
             pr["ci"] = etat_ci(*client.verifications(pr["depot"], sha))
@@ -1308,18 +1259,14 @@ def cibles_pull_request(projet, remotes):
     return res
 
 
-def ouvrir_pull_request(
-    client, chemin, cible, base, titre, corps="", brouillon=False
-):
+def ouvrir_pull_request(client, chemin, cible, base, titre, corps="", brouillon=False):
     """Ouvre, sur le dépôt `cible` vers `base`, la pull request de la
     branche courante du clone `chemin`, telle que poussée vers son remote
     suivi. Refuse une branche non suivie, un remote hors de GitHub, ou une
     branche identique à la base sur le même dépôt."""
     poussee = branche_poussee(chemin)
     if not poussee:
-        raise ValueError(
-            "branche courante non poussée (pas de branche suivie)"
-        )
+        raise ValueError("branche courante non poussée (pas de branche suivie)")
     _branche, remote, distante = poussee
     code, url = git(chemin, "remote", "get-url", remote)
     tete = github_fork.depot_github(url) if not code else None
@@ -1349,9 +1296,7 @@ def resume_commits(chemin, base_ref, limite=20):
 # ── Retirer, synchroniser, regeler ─────────────────────────────────────
 
 
-MANIFESTE_LOCAL = os.path.join(
-    ".repo", "local_manifests", "erplibre_manifest.xml"
-)
+MANIFESTE_LOCAL = os.path.join(".repo", "local_manifests", "erplibre_manifest.xml")
 
 
 def _bloc(texte, debut, fin):
@@ -1417,9 +1362,7 @@ def mode_gele(racine):
     """Vrai si la dernière reconfiguration a posé les commits gelés : le
     manifeste local porte alors des commits dans « revision »."""
     try:
-        with open(
-            os.path.join(racine, MANIFESTE_LOCAL), encoding="utf-8"
-        ) as fh:
+        with open(os.path.join(racine, MANIFESTE_LOCAL), encoding="utf-8") as fh:
             texte = fh.read()
     except OSError:
         return False
@@ -1477,13 +1420,9 @@ def regeler(version, chemin, racine, sha=None, dossier=None):
 
     remotes, projet = trouver_projet(version, chemin, dossier)
     clone = os.path.join(racine, projet["path"])
-    code, sortie = git(
-        clone, "rev-parse", "--verify", f"{sha or 'HEAD'}^{{commit}}"
-    )
+    code, sortie = git(clone, "rev-parse", "--verify", f"{sha or 'HEAD'}^{{commit}}")
     if code:
-        raise ValueError(
-            f"{sha or 'HEAD'} : commit introuvable dans {projet['path']}"
-        )
+        raise ValueError(f"{sha or 'HEAD'} : commit introuvable dans {projet['path']}")
     sha = sortie.split()[-1]
     _c, distantes = git(clone, "branch", "-r", "--contains", sha)
     amont = repo_upgrade.resoudre_amont(projet, remotes)
@@ -1491,9 +1430,7 @@ def regeler(version, chemin, racine, sha=None, dossier=None):
     if amont:
         constat = git_freeze_manifest.base_amont(clone, sha, amont)
         base, motif = constat.get("base"), constat.get("motif")
-    fichier = fichier_du_projet(
-        version, projet["name"], projet["path"], dossier
-    )
+    fichier = fichier_du_projet(version, projet["name"], projet["path"], dossier)
     with open(fichier, encoding="utf-8") as fh:
         texte = fh.read()
     cle = manifest_freeze.project_key(projet["name"], projet["path"])
@@ -1515,9 +1452,7 @@ def regeler(version, chemin, racine, sha=None, dossier=None):
 
 
 def _racine():
-    return os.path.normpath(
-        os.path.join(os.path.dirname(__file__), "..", "..")
-    )
+    return os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
 
 
 def _client(racine):
@@ -1540,24 +1475,18 @@ def main(argv=None):
     p.add_argument("--version")
     p.add_argument("--branch")
     gel = p.add_mutually_exclusive_group()
-    gel.add_argument(
-        "--freeze", dest="geler", action="store_true", default=None
-    )
+    gel.add_argument("--freeze", dest="geler", action="store_true", default=None)
     gel.add_argument("--no-freeze", dest="geler", action="store_false")
     p.add_argument(
         "--private",
         action="store_true",
         help="declare it in private/manifest/ instead of manifest/",
     )
-    p = sous.add_parser(
-        "add-local", help="declare a git clone that already exists"
-    )
+    p = sous.add_parser("add-local", help="declare a git clone that already exists")
     p.add_argument("chemin", help="path from the ERPLibre root")
     p.add_argument("--version")
     gel = p.add_mutually_exclusive_group()
-    gel.add_argument(
-        "--freeze", dest="geler", action="store_true", default=None
-    )
+    gel.add_argument("--freeze", dest="geler", action="store_true", default=None)
     gel.add_argument("--no-freeze", dest="geler", action="store_false")
     p.add_argument(
         "--private",
@@ -1582,9 +1511,7 @@ def main(argv=None):
     man = p.add_mutually_exclusive_group()
     man.add_argument("--manifest", help="versions, separated by commas")
     man.add_argument("--no-manifest", action="store_true")
-    p = sous.add_parser(
-        "branch", help="create a branch in a cloned repository"
-    )
+    p = sous.add_parser("branch", help="create a branch in a cloned repository")
     p.add_argument("chemin")
     p.add_argument("nom")
     p.add_argument("--from", dest="depart")
@@ -1596,9 +1523,7 @@ def main(argv=None):
     p.add_argument("nom")
     p.add_argument("chemins", nargs="+")
     p.add_argument("--from", dest="depart")
-    p.add_argument(
-        "--push", action="store_true", help="push to the project's remote"
-    )
+    p.add_argument("--push", action="store_true", help="push to the project's remote")
     p.add_argument("--version")
     p = sous.add_parser("upstream", help="add and fetch the upstream remote")
     p.add_argument("chemin")
@@ -1611,9 +1536,7 @@ def main(argv=None):
         action="store_true",
         help="regenerate the local manifest; repo then deletes a clean clone",
     )
-    p = sous.add_parser(
-        "sync", help="regenerate the local manifest, sync one repo"
-    )
+    p = sous.add_parser("sync", help="regenerate the local manifest, sync one repo")
     p.add_argument("chemin")
     p.add_argument("--version")
     p = sous.add_parser("refreeze", help="freeze one repository on a commit")
@@ -1623,9 +1546,7 @@ def main(argv=None):
     p = sous.add_parser("pulls", help="list the open pull requests")
     p.add_argument("--organisation", required=True)
     p.add_argument("--version")
-    p = sous.add_parser(
-        "mine", help="status of my pull requests: review, CI, merged"
-    )
+    p = sous.add_parser("mine", help="status of my pull requests: review, CI, merged")
     p.add_argument("--author", help="default: the account of the token")
     p.add_argument(
         "--all-repos",
@@ -1633,9 +1554,7 @@ def main(argv=None):
         help="do not restrict to the repositories of the manifests",
     )
     p.add_argument("--version")
-    p = sous.add_parser(
-        "orphans", help="forks of an organisation no manifest clones"
-    )
+    p = sous.add_parser("orphans", help="forks of an organisation no manifest clones")
     p.add_argument("organisation")
     p.add_argument("--version")
     p = sous.add_parser("token", help="check the scopes of the GitHub token")
@@ -1657,18 +1576,14 @@ def main(argv=None):
         action="store_true",
         help="also ask GitHub for pull requests merged by squash",
     )
-    p.add_argument(
-        "--apply", action="store_true", help="delete the local branches"
-    )
+    p.add_argument("--apply", action="store_true", help="delete the local branches")
     p.add_argument(
         "--remote",
         action="store_true",
         help="with --apply, also delete them on the fork remotes",
     )
     p.add_argument("--version")
-    p = sous.add_parser(
-        "pr", help="open a pull request from the current branch"
-    )
+    p = sous.add_parser("pr", help="open a pull request from the current branch")
     p.add_argument("chemin")
     p.add_argument("--title", required=True)
     p.add_argument("--body", default="")
@@ -1774,18 +1689,14 @@ def main(argv=None):
                     f"{'error' if grave else 'warning'}:"
                     f" {github_fork.TEXTES_JETON[code]}"
                 )
-            return int(
-                bool(set(rapport["codes"]) & github_fork.PROBLEMES_JETON)
-            )
+            return int(bool(set(rapport["codes"]) & github_fork.PROBLEMES_JETON))
         if args.commande == "fork-sync":
             client = _client(racine)
             if not client:
                 return 2
             forks = forks_du_manifeste(version)
             if args.chemins:
-                voulus = {
-                    trouver_projet(version, c)[1]["path"] for c in args.chemins
-                }
+                voulus = {trouver_projet(version, c)[1]["path"] for c in args.chemins}
                 forks = [f for f in forks if f[0] in voulus]
             code_final = 0
             for entree, etat, detail in synchroniser_forks(client, forks):
@@ -1819,9 +1730,7 @@ def main(argv=None):
                 plan["locales"],
                 plan["distantes"] if args.remote else None,
             ):
-                print(
-                    f"{'✓' if code == 0 else '❌'} {remote or 'local'} {nom}"
-                )
+                print(f"{'✓' if code == 0 else '❌'} {remote or 'local'} {nom}")
                 if code:
                     print(f"  {sortie}")
                     code_final = 1
@@ -1846,9 +1755,7 @@ def main(argv=None):
             depots = []
             for c in args.chemins:
                 _r, p = trouver_projet(version, c)
-                depots.append(
-                    (os.path.join(racine, p["path"]), p.get("remote"))
-                )
+                depots.append((os.path.join(racine, p["path"]), p.get("remote")))
             code = 0
             for chemin_c, etapes in brancher_plusieurs(
                 depots, args.nom, args.depart, args.push
@@ -1884,9 +1791,7 @@ def main(argv=None):
         if args.commande == "pr":
             cibles = cibles_pull_request(projet, remotes)
             if args.target not in cibles:
-                raise ValueError(
-                    f"no {args.target} target for {projet['path']}"
-                )
+                raise ValueError(f"no {args.target} target for {projet['path']}")
             client = _client(racine)
             if not client:
                 return 2

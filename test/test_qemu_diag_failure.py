@@ -168,9 +168,7 @@ class LesJournauxDeDeploiement(unittest.TestCase):
             self.assertNotIn(ancien, sortie)
 
     def test_error_lines_and_tail_are_bounded(self):
-        erreur = (
-            "ERROR    erreur interne : ne peut pas charger le profil AppArmor"
-        )
+        erreur = "ERROR    erreur interne : ne peut pas charger le profil AppArmor"
         lignes = []
         for i in range(10_000):
             if i % 200 == 0:
@@ -217,9 +215,7 @@ class LesJournauxDeDeploiement(unittest.TestCase):
         self.assertNotIn(secret, masque)
         self.assertIn("****", masque)
         self.assertIn("--name vm-essai-1", masque)
-        self.assertNotIn(
-            "abc$def", QemuManageMixin._diag_redact("hash $6$abc$def fin")
-        )
+        self.assertNotIn("abc$def", QemuManageMixin._diag_redact("hash $6$abc$def fin"))
         for ligne, fuite in (
             ("deploy_qemu.py --password 'mot-un mot-deux' --name b", "deux"),
             ('deploy_qemu.py --token "jeton-un jeton-deux" --x', "deux"),
@@ -341,9 +337,7 @@ class LesFirmwares(unittest.TestCase):
             [_SB_ENROLLED, _SB, _SEV, _TDX, _PLAIN],
             [d["fichier"] for d in descs],
         )
-        self.assertEqual(
-            _SEV, DQ.firmware_probable(descs, "x86_64")["fichier"]
-        )
+        self.assertEqual(_SEV, DQ.firmware_probable(descs, "x86_64")["fichier"])
         self.assertEqual(
             _PLAIN,
             DQ.firmware_probable(descs, "x86_64", pflash_only=True)["fichier"],
@@ -369,20 +363,15 @@ class LesFirmwares(unittest.TestCase):
         self._ecrire(self.etc, _PLAIN, _flash("/opt/fw-essai/LOCAL.fd"))
         self._ecrire(self.etc, _SEV, "")
         descs = {
-            d["fichier"]: d
-            for d in DQ.descripteurs_firmware((self.etc, self.share))
+            d["fichier"]: d for d in DQ.descripteurs_firmware((self.etc, self.share))
         }
-        self.assertEqual(
-            os.path.join(self.etc, _PLAIN), descs[_PLAIN]["chemin"]
-        )
+        self.assertEqual(os.path.join(self.etc, _PLAIN), descs[_PLAIN]["chemin"])
         self.assertEqual("/opt/fw-essai/LOCAL.fd", descs[_PLAIN]["executable"])
         self.assertTrue(descs[_SEV]["masque"])
         self.assertFalse(descs[_PLAIN]["masque"])
         # Masqué, il ne compte plus : le firmware en flash redevient le choix.
         liste = DQ.descripteurs_firmware((self.etc, self.share))
-        self.assertEqual(
-            _PLAIN, DQ.firmware_probable(liste, "x86_64")["fichier"]
-        )
+        self.assertEqual(_PLAIN, DQ.firmware_probable(liste, "x86_64")["fichier"])
 
     def test_flash_mode_defaults_to_split_and_bad_json_is_a_row(self):
         self._ecrire(self.share, _PLAIN, _flash("/opt/fw-essai/CODE.fd"))
@@ -399,9 +388,7 @@ class LesFirmwares(unittest.TestCase):
         descs = DQ.descripteurs_firmware((self.etc, self.share))
         par_nom = {d["fichier"]: d for d in descs}
         self.assertEqual("split", par_nom[_PLAIN]["mode"])
-        self.assertEqual(
-            "combined", par_nom["20-fw-essai-combine.json"]["mode"]
-        )
+        self.assertEqual("combined", par_nom["20-fw-essai-combine.json"]["mode"])
         self.assertTrue(par_nom["10-fw-essai-casse.json"]["erreur"])
         self.assertEqual(
             "20-fw-essai-combine.json",
@@ -466,9 +453,7 @@ class LesFirmwares(unittest.TestCase):
         self.assertNotIn("    efi", sortie)
         self.assertNotIn("    rom", sortie)
 
-        sortie = self._rapport(
-            lambda cmd, **k: _Res(1, "", "error: connexion refusée")
-        )
+        sortie = self._rapport(lambda cmd, **k: _Res(1, "", "error: connexion refusée"))
         self.assertIn("error: connexion refusée", sortie)
 
         def pend(cmd, **k):
@@ -535,14 +520,10 @@ class LeQemuConf(unittest.TestCase):
             sortie, _ = self._lire(run)
             self.assertIn(t("(read through sudo -n)"), sortie)
             self.assertIn('1:user = "essai-qemu"', sortie)
-            self.assertEqual(
-                ["sudo", "-n", "cat", self.conf], run.call_args.args[0]
-            )
+            self.assertEqual(["sudo", "-n", "cat", self.conf], run.call_args.args[0])
 
             run = mock.Mock(
-                return_value=_Res(
-                    1, "", "sudo: interactive authentication is required"
-                )
+                return_value=_Res(1, "", "sudo: interactive authentication is required")
             )
             sortie, _ = self._lire(run)
         self.assertIn("sudo grep -nE", sortie)
@@ -599,9 +580,7 @@ class LAffichage(unittest.TestCase):
             t("Show the report on screen? (Y/n): "), faux.call_args.args[0]
         )
         self.assertIn("ligne-temoin", sortie)
-        self.assertLess(
-            sortie.index("ligne-temoin"), sortie.index(self.CHEMIN)
-        )
+        self.assertLess(sortie.index("ligne-temoin"), sortie.index(self.CHEMIN))
 
     def test_yes_in_both_languages_shows_it(self):
         for reponse in ("o", "oui", "y", "YES"):

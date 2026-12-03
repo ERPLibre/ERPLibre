@@ -91,9 +91,7 @@ class TestGetConfig(unittest.TestCase):
         return path
 
     def test_get_config_base_only(self):
-        base_path = self._write_json(
-            "base.json", {"instance": [{"name": "test"}]}
-        )
+        base_path = self._write_json("base.json", {"instance": [{"name": "test"}]})
         with (
             patch("script.config.config_file.CONFIG_FILE", base_path),
             patch(

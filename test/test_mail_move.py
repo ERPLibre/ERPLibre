@@ -57,10 +57,7 @@ class TestMovingAMessage(MailSandboxCase):
         self.transport.select("INBOX")
 
     def _sujets(self, boite):
-        return [
-            m.parsed.get("Subject")
-            for m in self.sandbox.folder(boite).messages
-        ]
+        return [m.parsed.get("Subject") for m in self.sandbox.folder(boite).messages]
 
     def test_the_message_arrives_in_the_target(self):
         self.transport.move([1], "Archives")
@@ -120,10 +117,7 @@ class TestAServerWithoutUidplus(MailSandboxCase):
     def test_the_copy_still_arrives(self):
         self.transport.move([1], "Archives")
         self.assertEqual(
-            [
-                m.parsed.get("Subject")
-                for m in self.sandbox.folder("Archives").messages
-            ],
+            [m.parsed.get("Subject") for m in self.sandbox.folder("Archives").messages],
             ["Devis"],
         )
 

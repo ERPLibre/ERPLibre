@@ -40,9 +40,7 @@ class Doublures(unittest.TestCase):
     lanceur qui répond à leur place."""
 
     def setUp(self):
-        self.addCleanup(
-            setattr, todo_i18n, "_current_lang", todo_i18n._current_lang
-        )
+        self.addCleanup(setattr, todo_i18n, "_current_lang", todo_i18n._current_lang)
         todo_i18n._current_lang = "en"
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -77,9 +75,7 @@ class TestVersions(unittest.TestCase):
         self.assertEqual(
             pg_state.version_lisible("18.6 (Debian 18.6-1.pgdg+1)"), "18.6"
         )
-        self.assertEqual(
-            pg_state.version_lisible("postgres (PostgreSQL) 18.7"), "18.7"
-        )
+        self.assertEqual(pg_state.version_lisible("postgres (PostgreSQL) 18.7"), "18.7")
         self.assertIsNone(pg_state.version_lisible(""))
 
     def test_majeure(self):
@@ -95,9 +91,7 @@ class TestVersions(unittest.TestCase):
                 ]
             )
         )
-        self.assertFalse(
-            pg_state.bibliotheque_en_cause(["ERROR:  syntax error"])
-        )
+        self.assertFalse(pg_state.bibliotheque_en_cause(["ERROR:  syntax error"]))
         # Un module Python mal compilé n'est pas l'affaire du serveur.
         self.assertFalse(
             pg_state.bibliotheque_en_cause(
@@ -115,9 +109,7 @@ class TestVersions(unittest.TestCase):
                     "--\n-- Dumped from database version 17.4\n",
                 )
             self.assertEqual(pg_state.version_du_dump(chemin), 17)
-            self.assertIsNone(
-                pg_state.version_du_dump(os.path.join(tmp, "absent.zip"))
-            )
+            self.assertIsNone(pg_state.version_du_dump(os.path.join(tmp, "absent.zip")))
 
     def test_only_a_socket_is_a_local_server(self):
         self.assertTrue(pg_state.serveur_local({}))
@@ -130,9 +122,7 @@ class TestVerifier(Doublures):
         b = self.bindir("18")
         lancer = self.lanceur("18.7", {b: "18.7"})
         self.assertEqual(
-            pg_state.verifier(
-                {}, [b], version_dump=18, cible=19, lancer=lancer
-            ),
+            pg_state.verifier({}, [b], version_dump=18, cible=19, lancer=lancer),
             [],
         )
 
@@ -140,9 +130,7 @@ class TestVerifier(Doublures):
         b = self.bindir("18")
         lancer = self.lanceur("18.6", {b: "18.7"})
         (defaut,) = pg_state.verifier({}, [b], lancer=lancer)
-        self.assertEqual(
-            defaut, (pg_state.ARRET, pg_state.DECALAGE, ("18.6", "18.7"))
-        )
+        self.assertEqual(defaut, (pg_state.ARRET, pg_state.DECALAGE, ("18.6", "18.7")))
 
     def test_another_major_installed_beside_says_nothing(self):
         # Un 17 installé à côté ne dit rien du 18 en marche.
@@ -202,19 +190,13 @@ class TestVerifier(Doublures):
         b = self.bindir("15")
         lancer = self.lanceur("15.8", {b: "15.8"})
         (defaut,) = pg_state.verifier({}, [b], cible=20, lancer=lancer)
-        self.assertEqual(
-            defaut, (pg_state.ARRET, pg_state.TROP_ANCIEN_ODOO_20, (15,))
-        )
-        self.assertEqual(
-            pg_state.verifier({}, [b], cible=19, lancer=lancer), []
-        )
+        self.assertEqual(defaut, (pg_state.ARRET, pg_state.TROP_ANCIEN_ODOO_20, (15,)))
+        self.assertEqual(pg_state.verifier({}, [b], cible=19, lancer=lancer), [])
 
 
 class TestHealthcheck(unittest.TestCase):
     def setUp(self):
-        self.addCleanup(
-            setattr, todo_i18n, "_current_lang", todo_i18n._current_lang
-        )
+        self.addCleanup(setattr, todo_i18n, "_current_lang", todo_i18n._current_lang)
         todo_i18n._current_lang = "en"
 
     def verdict(self, defauts):
@@ -229,30 +211,22 @@ class TestHealthcheck(unittest.TestCase):
             mock.patch.object(
                 healthcheck.shutil, "which", return_value="/usr/bin/pg_isready"
             ),
-            mock.patch.object(
-                healthcheck.pg_state, "verifier", return_value=defauts
-            ),
+            mock.patch.object(healthcheck.pg_state, "verifier", return_value=defauts),
         ):
             return healthcheck.verifier_postgresql(ctx)
 
     def test_a_server_older_than_its_package_is_an_alert(self):
-        resultat = self.verdict(
-            [(pg_state.ARRET, pg_state.DECALAGE, ("18.6", "18.7"))]
-        )
+        resultat = self.verdict([(pg_state.ARRET, pg_state.DECALAGE, ("18.6", "18.7"))])
         self.assertEqual(resultat.statut, healthcheck.ALERTE)
         self.assertIn("running version 18.6", resultat.resume)
         self.assertIn(f"$ {pg_state.COMMANDE_REDEMARRER}", resultat.details)
 
     def test_the_alert_offers_to_restart_postgresql(self):
-        resultat = self.verdict(
-            [(pg_state.ARRET, pg_state.DECALAGE, ("18.6", "18.7"))]
-        )
+        resultat = self.verdict([(pg_state.ARRET, pg_state.DECALAGE, ("18.6", "18.7"))])
         (redemarrer,) = resultat.resolutions
         self.assertEqual(redemarrer.cle, healthcheck.REDEMARRER_POSTGRESQL)
         self.assertTrue(redemarrer.actionnable)
-        self.assertIn(
-            f"   $ {pg_state.COMMANDE_REDEMARRER}", redemarrer.lignes
-        )
+        self.assertIn(f"   $ {pg_state.COMMANDE_REDEMARRER}", redemarrer.lignes)
 
     def redemarrer(self, reponse, code=0):
         lances, lignes = [], []
@@ -271,9 +245,7 @@ class TestHealthcheck(unittest.TestCase):
         self.assertEqual(lances, [])
         change, lances, _ = self.redemarrer("o")
         self.assertTrue(change)
-        self.assertEqual(
-            lances, [["sudo", "systemctl", "restart", "postgresql"]]
-        )
+        self.assertEqual(lances, [["sudo", "systemctl", "restart", "postgresql"]])
 
     def test_a_failed_restart_is_reported(self):
         change, _, lignes = self.redemarrer("y", code=1)
@@ -281,9 +253,7 @@ class TestHealthcheck(unittest.TestCase):
         self.assertTrue(any(ligne.startswith("❌") for ligne in lignes))
 
     def test_the_resolution_is_dispatched(self):
-        res = healthcheck.Resolution(
-            healthcheck.REDEMARRER_POSTGRESQL, "🐘", []
-        )
+        res = healthcheck.Resolution(healthcheck.REDEMARRER_POSTGRESQL, "🐘", [])
         with mock.patch.object(
             healthcheck, "_redemarrer_postgresql", return_value=True
         ) as redemarrer:

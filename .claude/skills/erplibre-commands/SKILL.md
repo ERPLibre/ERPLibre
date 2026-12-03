@@ -100,7 +100,30 @@ que la suite unitaire : délai, Ctrl+C qui supprime les bases du passage,
 ```bash
 make format                  # Fichiers à commiter uniquement
 make format_all              # Tout formater (parallèle)
+make test_format             # Vérifier les dépôts du générateur de code
+
+# Un dépôt d'addons : la norme qu'il déclare, à la version d'outil qu'il fige
+./.venv.erplibre/bin/python script/maintenance/format_addon.py --explain odoo18.0/addons/<dépôt>
+./.venv.erplibre/bin/python script/maintenance/format_addon.py --check <chemin>...
 ```
+
+L'outillage (`script/`, `test/`) suit ruff réglé par `.ruff.toml`. Un dépôt
+d'addons, ou tout dépôt git séparé du checkout (clone Google Repo sous
+`script/` ou `mobile/`), suit son `.pre-commit-config.yaml` (hooks ruff,
+black, isort), sinon sa configuration ruff ; chaque outil tourne dans un venv
+à sa version, sous `~/.cache/erplibre/format_tools/`, installé à la première
+utilisation. Sans norme déclarée, seules les lignes modifiées reçoivent le
+profil OCA (`conf/ruff.addons.toml`). Du cœur d'Odoo, seuls les fichiers
+indexés ou nommés : son Python n'est jamais formaté (lint en `--check`
+seulement), son JavaScript passe par son propre `addons/web/tooling`
+(eslint + prettier, versions de `conf/eslint.coeur.toml`), le reste jamais.
+
+JS, TS, CSS, SCSS, HTML et XML : l'outillage et les dépôts d'addons gardent
+`prettier.sh` et `prettier_xml.sh` (options d'ERPLibre). Un dépôt git
+séparé suit le `.prettierrc*` (ou `prettier.config.*`, ou la clé `prettier`
+de son `package.json`) qu'il déclare, à la version que son `package.json`
+fige, sinon celle de `node_modules` ; sans configuration, rien n'est
+réécrit.
 
 ## Docker
 ```bash

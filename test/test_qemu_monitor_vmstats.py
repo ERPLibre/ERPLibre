@@ -236,9 +236,7 @@ class TestFormats(unittest.TestCase):
             (999 << 30, 1 << 40, "disk"),
             (67263266816, 69793218560, "disk"),
         ):
-            self.assertLessEqual(
-                len(fmt_pair(used, total)), COL_DEFAULT_WIDTHS[cle]
-            )
+            self.assertLessEqual(len(fmt_pair(used, total)), COL_DEFAULT_WIDTHS[cle])
         for bps in (0, 1 << 10, 12.3 * (1 << 20), 2 << 30):
             self.assertLessEqual(len(fmt_rate(bps)), COL_DEFAULT_WIDTHS["wr"])
 

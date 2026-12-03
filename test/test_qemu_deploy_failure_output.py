@@ -55,9 +55,7 @@ class FailureOutput(unittest.TestCase):
             stderr = ""
 
         with (
-            mock.patch(
-                "script.todo.qemu_deploy.subprocess.run", return_value=Res()
-            ),
+            mock.patch("script.todo.qemu_deploy.subprocess.run", return_value=Res()),
             mock.patch.object(self.todo, "_fmt_dur", return_value="1s"),
             mock.patch.object(
                 self.todo, "_qemu_save_failure_log", return_value="/tmp/x.log"
@@ -82,9 +80,7 @@ class FailureOutput(unittest.TestCase):
         rendu = self._lancer(0, SORTIE_ECHEC)
         self.assertNotIn("bruit 0", rendu)
         corps = [
-            ln
-            for ln in rendu.splitlines()
-            if ln.startswith("    ") and ln.strip()
+            ln for ln in rendu.splitlines() if ln.startswith("    ") and ln.strip()
         ]
         self.assertLessEqual(len(corps), 4, corps)
 

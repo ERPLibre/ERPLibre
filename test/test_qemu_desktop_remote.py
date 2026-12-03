@@ -164,8 +164,7 @@ class _Invite:
         self.stub("cinnamon", log=False)
         self.stub(
             "getent",
-            "echo 'gnome-remote-desktop:x:900:900::"
-            f"{self.tmp}/grd:/usr/sbin/nologin'",
+            f"echo 'gnome-remote-desktop:x:900:900::{self.tmp}/grd:/usr/sbin/nologin'",
         )
 
     def sbin(self, nom):
@@ -213,8 +212,7 @@ class _Invite:
             )
         else:
             pose_id = (
-                '[ $# -ge 5 ] && { echo "user=$4" >> "$E"; '
-                'echo "pass=$5" >> "$E"; }'
+                '[ $# -ge 5 ] && { echo "user=$4" >> "$E"; echo "pass=$5" >> "$E"; }'
             )
 
         def pose(sous, action):
@@ -282,9 +280,7 @@ def _indice(lignes, fragment):
     for i, ligne in enumerate(lignes):
         if fragment in ligne:
             return i
-    raise AssertionError(
-        f"{fragment!r} absent du journal :\n" + "\n".join(lignes)
-    )
+    raise AssertionError(f"{fragment!r} absent du journal :\n" + "\n".join(lignes))
 
 
 class TestPackagesPerFamily(unittest.TestCase):
@@ -317,8 +313,7 @@ class TestPackagesPerFamily(unittest.TestCase):
 
     def test_arch_gnome_line(self):
         self.assertIn(
-            "pacman -S --needed --noconfirm gnome gdm "
-            "gnome-remote-desktop openssl;",
+            "pacman -S --needed --noconfirm gnome gdm gnome-remote-desktop openssl;",
             _branche(_cmd("gnome"), "pacman"),
         )
 
@@ -343,9 +338,7 @@ class TestPackagesPerFamily(unittest.TestCase):
         # Le message passe par t(), jamais par un echo codé en dur ; sa
         # traduction française peut commencer par les mêmes mots.
         self.assertNotIn("graphique dnf trouve pour", dnf)
-        self.assertIn(
-            t("No dnf graphical environment could be installed for"), dnf
-        )
+        self.assertIn(t("No dnf graphical environment could be installed for"), dnf)
 
     def test_the_first_login_wizard_is_marked_done_for_gnome(self):
         self.assertIn("gnome-initial-setup-done", _cmd("gnome"))
@@ -378,9 +371,7 @@ class TestAntiSnapList(unittest.TestCase):
         self.assertEqual("", TODO._qemu_apt_store_pkgs("snap", "ubuntu"))
 
     def test_the_old_call_is_unchanged(self):
-        self.assertEqual(
-            TODO._QEMU_APT_NO_SNAP, TODO._qemu_apt_store_pkgs("deb")
-        )
+        self.assertEqual(TODO._QEMU_APT_NO_SNAP, TODO._qemu_apt_store_pkgs("deb"))
 
 
 class TestDesktopsForDistro(unittest.TestCase):
@@ -394,9 +385,7 @@ class TestDesktopsForDistro(unittest.TestCase):
             )
 
     def test_an_unknown_distro_gets_all(self):
-        self.assertEqual(
-            list(TODO._QEMU_DESKTOP), TODO._qemu_desktops_for("inconnue")
-        )
+        self.assertEqual(list(TODO._QEMU_DESKTOP), TODO._qemu_desktops_for("inconnue"))
 
 
 class TestRemoteAccessText(unittest.TestCase):
@@ -451,9 +440,7 @@ class TestArchUpgrade(unittest.TestCase):
         self.assertNotIn("-Syu --noconfirm || true", self.prep)
 
     def test_no_isolated_refresh_and_install(self):
-        self.assertNotIn(
-            "pacman -Sy --needed --noconfirm reflector", self.prep
-        )
+        self.assertNotIn("pacman -Sy --needed --noconfirm reflector", self.prep)
 
     def test_keyring_then_full_upgrade_with_reflector(self):
         self.assertIn(
@@ -561,9 +548,7 @@ class TestItRuns(unittest.TestCase):
         self.assertFalse(any("xrdp" in ligne for ligne in log), log)
         self.assertIn("RDP 3389 (GNOME Remote Desktop)", out)
         self.assertIn(t("password chosen at deployment"), out)
-        self.assertTrue(
-            (self.vm.home / ".config/gnome-initial-setup-done").exists()
-        )
+        self.assertTrue((self.vm.home / ".config/gnome-initial-setup-done").exists())
 
     def test_the_public_default_is_named_a_chosen_one_never(self):
         """L'annonce nomme le défaut public d'après le mot de passe que
@@ -611,9 +596,7 @@ class TestItRuns(unittest.TestCase):
         self.vm.grdctl()
         rc, out, log = self.vm.run(_cmd("gnome"), "fedora")
         self.assertEqual(0, rc, out)
-        self.assertIn(
-            f"grdctl --system rdp set-credentials {self._user()}", log
-        )
+        self.assertIn(f"grdctl --system rdp set-credentials {self._user()}", log)
         self.assertFalse(any(SONDE in ligne for ligne in log), log)
         self.assertIn(f"pass={SONDE}", (self.vm.tmp / "grd-etat").read_text())
         self.assertGreater(
@@ -650,10 +633,7 @@ class TestItRuns(unittest.TestCase):
     def _non_annonce(self, out):
         self.assertNotIn("RDP 3389", out)
         self.assertIn(
-            t(
-                "GNOME Remote Desktop not configured;"
-                " the VM console remains available"
-            ),
+            t("GNOME Remote Desktop not configured; the VM console remains available"),
             out,
         )
 
@@ -705,10 +685,7 @@ class TestItRuns(unittest.TestCase):
         self.assertIn("systemctl disable --now xrdp", log)
         self.assertNotIn("systemctl enable --now xrdp", log)
         self.assertFalse(
-            any(
-                ligne.startswith("apt-get") and "xrdp" in ligne
-                for ligne in log
-            )
+            any(ligne.startswith("apt-get") and "xrdp" in ligne for ligne in log)
         )
         self.assertLess(
             _indice(log, "systemctl disable --now xrdp"),
@@ -774,9 +751,7 @@ class TestItRuns(unittest.TestCase):
         self.vm.grdctl()
         rc, out, log = self.vm.run(_cmd("gnome"), "fedora")
         self.assertEqual(0, rc, out)
-        self.assertIn(
-            t("VM password file absent: RDP credentials left unchanged"), out
-        )
+        self.assertIn(t("VM password file absent: RDP credentials left unchanged"), out)
         self.assertFalse(any("set-credentials" in ligne for ligne in log))
         self._non_annonce(out)
 
@@ -802,9 +777,7 @@ class TestItRuns(unittest.TestCase):
     def test_the_xrdp_fallback_keeps_a_kept_file(self):
         self._apt()
         self.vm.grdctl(systeme=False)
-        rc, out, _log = self.vm.run(
-            _cmd("gnome", distro="debian", keep_login=True)
-        )
+        rc, out, _log = self.vm.run(_cmd("gnome", distro="debian", keep_login=True))
         self.assertEqual(0, rc, out)
         self.assertTrue(self.vm.pw_file.exists())
 
@@ -818,8 +791,7 @@ class TestItRuns(unittest.TestCase):
         self.assertEqual(0, rc, out)
         self.assertTrue(
             any(
-                ligne.startswith("apt-get") and ligne.endswith(" xrdp")
-                for ligne in log
+                ligne.startswith("apt-get") and ligne.endswith(" xrdp") for ligne in log
             ),
             log,
         )
@@ -892,9 +864,7 @@ class TestItRuns(unittest.TestCase):
         rc, out, log = self.vm.run(_cmd("gnome"), "almalinux")
         self.assertEqual(0, rc, out)
         self.assertIn("firewall-offline-cmd --add-service=rdp", log)
-        self.assertFalse(
-            any(ligne.startswith("firewall-cmd") for ligne in log)
-        )
+        self.assertFalse(any(ligne.startswith("firewall-cmd") for ligne in log))
 
     def test_a_refused_firewall_only_warns(self):
         self.vm.stub("dnf")
@@ -931,18 +901,14 @@ class TestItRuns(unittest.TestCase):
         marque = Path(self._tmp.name) / "deja"
         self.vm.stub(
             "pacman",
-            f'if [ "$1" = -Su ] && [ ! -e {marque} ]; then '
-            f"touch {marque}; exit 1; fi",
+            f'if [ "$1" = -Su ] && [ ! -e {marque} ]; then touch {marque}; exit 1; fi',
         )
         self.vm.grdctl()
         rc, out, log = self.vm.run(_cmd("gnome", distro="arch"))
         self.assertEqual(0, rc, out)
+        self.assertIn("pacman -Syy --needed --noconfirm archlinux-keyring", log)
         self.assertIn(
-            "pacman -Syy --needed --noconfirm archlinux-keyring", log
-        )
-        self.assertIn(
-            "pacman -S --needed --noconfirm gnome gdm "
-            "gnome-remote-desktop openssl",
+            "pacman -S --needed --noconfirm gnome gdm gnome-remote-desktop openssl",
             log,
         )
 

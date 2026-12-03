@@ -132,9 +132,7 @@ class Cablage(unittest.TestCase):
 
         todo = TODO()
         with (
-            patch(
-                "script.todo.assistant.fingerprint.collect", return_value={}
-            ),
+            patch("script.todo.assistant.fingerprint.collect", return_value={}),
             patch("script.todo.assistant.servers.load", return_value=[]),
             patch("click.prompt", side_effect=["0"]),
             patch("script.todo.todo_telemetry.record"),
@@ -251,15 +249,11 @@ class Balayage(unittest.TestCase):
         with (
             patch.object(llm_disc, "local_networks", return_value=[]),
             patch.object(llm_disc, "run_ip", return_value=""),
-            patch.object(
-                todo, "_qemu_host_addresses", staticmethod(lambda: set())
-            ),
+            patch.object(todo, "_qemu_host_addresses", staticmethod(lambda: set())),
             patch.object(
                 todo,
                 "_llm_probe_and_keep",
-                lambda adresses, **kw: vus.update(
-                    {"n": len(adresses), "kw": kw}
-                ),
+                lambda adresses, **kw: vus.update({"n": len(adresses), "kw": kw}),
             ),
             patch("click.prompt", side_effect=["198.51.100.0/24", "o"]),
         ):
@@ -279,15 +273,11 @@ class Balayage(unittest.TestCase):
         voisinage = "198.51.100.1 dev lien0 lladdr aa:bb:cc:dd:ee:01 REACHABLE"
         with (
             patch.object(llm_disc, "run_ip", return_value=voisinage),
-            patch.object(
-                todo, "_qemu_host_addresses", staticmethod(lambda: set())
-            ),
+            patch.object(todo, "_qemu_host_addresses", staticmethod(lambda: set())),
             patch.object(
                 todo,
                 "_llm_probe_and_keep",
-                lambda adresses, **kw: vus.update(
-                    {"n": len(adresses), "kw": kw}
-                ),
+                lambda adresses, **kw: vus.update({"n": len(adresses), "kw": kw}),
             ),
             patch("click.prompt", side_effect=["o"]),
         ):
@@ -303,15 +293,11 @@ class Balayage(unittest.TestCase):
         voisinage = "198.51.100.1 dev lien0 lladdr aa:bb:cc:dd:ee:01 REACHABLE"
         with (
             patch.object(llm_disc, "run_ip", return_value=voisinage),
-            patch.object(
-                todo, "_qemu_host_addresses", staticmethod(lambda: set())
-            ),
+            patch.object(todo, "_qemu_host_addresses", staticmethod(lambda: set())),
             patch.object(
                 todo,
                 "_llm_probe_and_keep",
-                lambda adresses, **kw: vus.update(
-                    {"n": len(adresses), "kw": kw}
-                ),
+                lambda adresses, **kw: vus.update({"n": len(adresses), "kw": kw}),
             ),
             patch("click.prompt", side_effect=["v"]),
         ):
@@ -352,9 +338,7 @@ class Balayage(unittest.TestCase):
             redirect_stdout(sortie),
         ):
             todo._llm_probe_and_keep(["198.51.100.1"], cible="198.51.100.0/24")
-        self.assertNotIn(
-            t("Only part of that network was swept."), sortie.getvalue()
-        )
+        self.assertNotIn(t("Only part of that network was swept."), sortie.getvalue())
 
     def _probe_simule(self, touches, collect):
         """La sortie et les trouvailles de `_llm_probe_and_keep` quand le
@@ -372,9 +356,7 @@ class Balayage(unittest.TestCase):
 
         def identifier(corps, port, host):
             logiciel = "" if port == 9 else f"logiciel-{port}"
-            return types.SimpleNamespace(
-                software=logiciel, version="1", models=[]
-            )
+            return types.SimpleNamespace(software=logiciel, version="1", models=[])
 
         todo = self._todo()
         gardes = []
@@ -415,9 +397,7 @@ class Balayage(unittest.TestCase):
 
         texte, gardes = self._probe_simule(touches, collect)
         lignes = [
-            ligne
-            for ligne in texte.splitlines()
-            if ligne.startswith(("  →", "  ⚠"))
+            ligne for ligne in texte.splitlines() if ligne.startswith(("  →", "  ⚠"))
         ]
         self.assertEqual(len(lignes), 3)
         self.assertIn("198.51.100.1:1 · logiciel-1", lignes[0])
@@ -444,13 +424,9 @@ class Balayage(unittest.TestCase):
         todo = self._todo()
         appels = []
         with (
-            patch.object(
-                todo, "_qemu_host_addresses", staticmethod(lambda: set())
-            ),
+            patch.object(todo, "_qemu_host_addresses", staticmethod(lambda: set())),
             patch.object(llm_disc, "run_ip", return_value=""),
-            patch.object(
-                todo, "_llm_probe_and_keep", lambda *a, **k: appels.append(a)
-            ),
+            patch.object(todo, "_llm_probe_and_keep", lambda *a, **k: appels.append(a)),
             patch("click.prompt", side_effect=[]),
         ):
             todo._llm_sweep_cidr("10.0.0.0/8")
@@ -487,9 +463,7 @@ class ReglagesDuBalayage(unittest.TestCase):
         from script.todo.assistant_menu import AssistantMenuMixin
 
         for mauvais in ("beaucoup", None, -1, 0):
-            with patch.object(
-                todo_prefs, "get", lambda cle, defaut=None: mauvais
-            ):
+            with patch.object(todo_prefs, "get", lambda cle, defaut=None: mauvais):
                 reglages = AssistantMenuMixin._llm_sweep_tuning()
             self.assertNotIn("workers", reglages, f"accepté : {mauvais!r}")
             self.assertNotIn("timeout", reglages, f"accepté : {mauvais!r}")
@@ -536,9 +510,7 @@ class SessionsClaudeCode(unittest.TestCase):
     def test_l_etiquette_de_fil_d_ariane_existe(self):
         from script.todo.todo import TODO
 
-        self.assertEqual(
-            TODO._MENU_LABELS.get("prompt_claude_sessions"), "Claude Code"
-        )
+        self.assertEqual(TODO._MENU_LABELS.get("prompt_claude_sessions"), "Claude Code")
 
     def test_six_dispatche_vers_les_sessions_seulement(self):
         """Les deux listes de `prompt_execute_gpt_code` sont tenues à la
@@ -548,9 +520,7 @@ class SessionsClaudeCode(unittest.TestCase):
         todo = TODO()
         with (
             patch.object(TODO, "prompt_claude_sessions") as mock_sessions,
-            patch.object(
-                TODO, "prompt_execute_claude_plugins"
-            ) as mock_plugins,
+            patch.object(TODO, "prompt_execute_claude_plugins") as mock_plugins,
             patch("click.prompt", side_effect=["6", "0"]),
             patch("script.todo.todo_telemetry.record"),
         ):
@@ -564,9 +534,7 @@ class SessionsClaudeCode(unittest.TestCase):
 
         todo = TODO()
         with (
-            patch(
-                "script.todo.assistant.claude_sessions.fleet", return_value=[]
-            ),
+            patch("script.todo.assistant.claude_sessions.fleet", return_value=[]),
             patch("click.prompt", side_effect=["0"]),
             patch("script.todo.todo_telemetry.record"),
         ):

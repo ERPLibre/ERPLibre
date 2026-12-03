@@ -106,14 +106,10 @@ def _jouer(noeud, reponses, appel=None):
 
 class TestAttacher(unittest.TestCase):
     def test_the_first_free_slot_after_confirmation(self):
-        noeud = NoeudFactice(
-            [CLAVIER, MK2], "usb0: host=046d:c31c\nusb2: spice\n"
-        )
+        noeud = NoeudFactice([CLAVIER, MK2], "usb0: host=046d:c31c\nusb2: spice\n")
         # VM 1, attacher, périphérique 1 (le deck, en tête), oui, retour.
         sortie = _jouer(noeud, ["1", "1", "1", "o", "0"])
-        self.assertEqual(
-            ["qm set 101 -usb1 host=0fd9:0080,usb3=1"], noeud.lances
-        )
+        self.assertEqual(["qm set 101 -usb1 host=0fd9:0080,usb3=1"], noeud.lances)
         self.assertIn("qm set 101 -usb1 host=0fd9:0080,usb3=1", sortie)
 
     def test_the_menu_says_it_is_always_persistent(self):
@@ -229,8 +225,7 @@ class TestALaCreation(unittest.TestCase):
         from pathlib import Path
 
         src = (
-            Path(__file__).resolve().parent.parent
-            / "script/todo/proxmox_menu.py"
+            Path(__file__).resolve().parent.parent / "script/todo/proxmox_menu.py"
         ).read_text(encoding="utf-8")
         debut = src.index("    def _pve_form_context(")
         bloc = src[debut : src.index("\n    def ", debut + 1)]
@@ -253,8 +248,7 @@ class TestALaCreation(unittest.TestCase):
         from pathlib import Path
 
         src = (
-            Path(__file__).resolve().parent.parent
-            / "script/todo/proxmox_menu.py"
+            Path(__file__).resolve().parent.parent / "script/todo/proxmox_menu.py"
         ).read_text(encoding="utf-8")
         debut = src.index("    def _pve_vm_commands(")
         bloc = src[debut : src.index("\n    def ", debut + 1)]
@@ -372,23 +366,15 @@ class TestRedirectionSpice(unittest.TestCase):
             mock.patch.object(pve, "run", noeud),
             mock.patch.dict(os.environ, env, clear=True),
             mock.patch("builtins.input", side_effect=reponses),
-            mock.patch.object(
-                TODO, "_qemu_usb_host_devices", return_value=list(decks)
-            ),
+            mock.patch.object(TODO, "_qemu_usb_host_devices", return_value=list(decks)),
             mock.patch.object(
                 TODO,
                 "_qemu_usb_service_state",
                 return_value={"installed": True, "active": service_actif},
             ),
-            mock.patch.object(
-                TODO, "_qemu_usb_exec", side_effect=self.exec.append
-            ),
-            mock.patch.object(
-                TODO, "_qemu_ensure_virt_viewer", return_value=True
-            ),
-            mock.patch.object(
-                shutil, "which", return_value="/usr/bin/remote-viewer"
-            ),
+            mock.patch.object(TODO, "_qemu_usb_exec", side_effect=self.exec.append),
+            mock.patch.object(TODO, "_qemu_ensure_virt_viewer", return_value=True),
+            mock.patch.object(shutil, "which", return_value="/usr/bin/remote-viewer"),
             mock.patch.object(subprocess, "run", run),
             mock.patch.object(subprocess, "Popen", popen),
             mock.patch("atexit.register"),
@@ -433,9 +419,7 @@ class TestRedirectionSpice(unittest.TestCase):
             ),
             sortie,
         )
-        self.assertIn(
-            t("When the viewer is closed, restart the deck service:"), sortie
-        )
+        self.assertIn(t("When the viewer is closed, restart the deck service:"), sortie)
 
     def test_nothing_is_set_without_confirmation(self):
         noeud = NoeudSpice("vga: serial0\n")
@@ -455,9 +439,7 @@ class TestRedirectionSpice(unittest.TestCase):
     def test_one_spice_port_per_deck_of_the_workstation(self):
         autre = dict(DECK_POSTE, sysname="1-5", devnum=10)
         noeud = NoeudSpice("vga: virtio-gl\nusb0: spice\n")
-        self._jouer(
-            noeud, ["1", "3", "o", "o", "0"], decks=(DECK_POSTE, autre)
-        )
+        self._jouer(noeud, ["1", "3", "o", "o", "0"], decks=(DECK_POSTE, autre))
         self.assertEqual("qm set 101 -usb1 spice", noeud.lances[0])
         self.assertNotIn("-vga", noeud.lances[0])
 

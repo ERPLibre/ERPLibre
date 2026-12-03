@@ -45,12 +45,8 @@ class TestLeDetail(unittest.TestCase):
     def test_the_pass_records_each_repository_sorted(self):
         annees = detaillees()["annees"]
         self.assertEqual(annees[0]["par_depot"], {"OCA_web": {"10.0": 4}})
-        self.assertEqual(
-            list(annees[1]["par_depot"]), ["OCA_tools", "OCA_web"]
-        )
-        self.assertEqual(
-            list(annees[1]["par_depot"]["OCA_tools"]), ["9.0", "10.0"]
-        )
+        self.assertEqual(list(annees[1]["par_depot"]), ["OCA_tools", "OCA_web"])
+        self.assertEqual(list(annees[1]["par_depot"]["OCA_tools"]), ["9.0", "10.0"])
         self.assertNotIn("par_depot", donnees()["annees"][0])
 
     def test_the_last_year_biggest_repository_first(self):
@@ -81,9 +77,7 @@ class TestLeCSV(unittest.TestCase):
     def test_one_csv_beside_each_data_file(self):
         with tempfile.TemporaryDirectory() as tmp:
             sem.ecrire_donnees(sem.fichier_donnees("", tmp), detaillees())
-            sem.ecrire_donnees(
-                sem.fichier_donnees("/OCA/", tmp), donnees("/OCA/")
-            )
+            sem.ecrire_donnees(sem.fichier_donnees("/OCA/", tmp), donnees("/OCA/"))
             chemins = ec.exporter(tmp)
             self.assertEqual(
                 [os.path.basename(c) for c in chemins],
@@ -93,21 +87,15 @@ class TestLeCSV(unittest.TestCase):
                 lu = list(csv.reader(fh))
             self.assertEqual(lu[0], ec.ENTETES)
             self.assertEqual(lu[1], ["2017-01-01", "ALL", "10.0", "4"])
-            self.assertEqual(
-                sorted(os.listdir(tmp))[0], "evolution_modules.csv"
-            )
-            self.assertFalse(
-                [f for f in os.listdir(tmp) if f.endswith(".tmp")]
-            )
+            self.assertEqual(sorted(os.listdir(tmp))[0], "evolution_modules.csv")
+            self.assertFalse([f for f in os.listdir(tmp) if f.endswith(".tmp")])
         with tempfile.TemporaryDirectory() as tmp:
             self.assertEqual(ec.exporter(tmp), [])
 
 
 class TestLEcran(unittest.TestCase):
     def test_d_toggles_the_per_repository_table(self):
-        app = ev.build_app(
-            [("/a.json", detaillees()), ("/b.json", donnees("/OCA/"))]
-        )
+        app = ev.build_app([("/a.json", detaillees()), ("/b.json", donnees("/OCA/"))])
 
         async def scenario():
             async with app.run_test(size=(120, 80)) as pilote:
@@ -142,18 +130,14 @@ class TestLEntreeSix(unittest.TestCase):
             mock.patch("builtins.print") as sortie,
         ):
             todo.prompt_execute_module_analysis()
-        return "\n".join(
-            str(c.args[0]) for c in sortie.call_args_list if c.args
-        )
+        return "\n".join(str(c.args[0]) for c in sortie.call_args_list if c.args)
 
     def test_entry_6_exports_or_says_there_is_nothing(self):
         with tempfile.TemporaryDirectory() as tmp:
             self.assertIn("lancez d'abord", self.lancer(tmp).lower())
             sem.ecrire_donnees(sem.fichier_donnees("", tmp), detaillees())
             self.assertIn("evolution_modules.csv", self.lancer(tmp))
-            self.assertTrue(
-                os.path.isfile(os.path.join(tmp, "evolution_modules.csv"))
-            )
+            self.assertTrue(os.path.isfile(os.path.join(tmp, "evolution_modules.csv")))
 
 
 if __name__ == "__main__":

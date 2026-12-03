@@ -36,19 +36,13 @@ class TestSauver(unittest.TestCase):
             ),
         )
         self.assertEqual(stat.S_IMODE(os.stat(chemin).st_mode), 0o600)
-        self.assertEqual(
-            stat.S_IMODE(os.stat(os.path.dirname(chemin)).st_mode), 0o700
-        )
+        self.assertEqual(stat.S_IMODE(os.stat(os.path.dirname(chemin)).st_mode), 0o700)
         with open(chemin, encoding="utf-8") as fh:
             self.assertEqual(fh.read(), "a\nb\n")
 
     def test_same_second_does_not_overwrite(self):
-        un = system_rapport.sauver(
-            "x", ["1"], racine=self.tmp, maintenant=MAINTENANT
-        )
-        deux = system_rapport.sauver(
-            "x", ["2"], racine=self.tmp, maintenant=MAINTENANT
-        )
+        un = system_rapport.sauver("x", ["1"], racine=self.tmp, maintenant=MAINTENANT)
+        deux = system_rapport.sauver("x", ["2"], racine=self.tmp, maintenant=MAINTENANT)
         trois = system_rapport.sauver(
             "x", ["3"], racine=self.tmp, maintenant=MAINTENANT
         )

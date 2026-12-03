@@ -21,9 +21,7 @@ celles des autres fichiers, elles s'appellent donc par « self. ».
 import os
 import sys
 
-new_path = os.path.normpath(
-    os.path.join(os.path.dirname(__file__), "..", "..")
-)
+new_path = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.append(new_path)
 
 from script.git import github_fork, manifest_fork, manifest_repo  # noqa: E402
@@ -99,11 +97,7 @@ class GitForkMenuMixin:
         """Les `elements` dont `texte(e)` contient le filtre tapé, numérotés
         et affichés ; rend celui qu'on choisit, ou None."""
         filtre = (
-            input(
-                t(
-                    "Filter (part of the path or of the repository), Enter for all: "
-                )
-            )
+            input(t("Filter (part of the path or of the repository), Enter for all: "))
             .strip()
             .lower()
         )
@@ -170,9 +164,7 @@ class GitForkMenuMixin:
         if not organisation:
             return 0
         if organisation.lower() == proprietaire.lower():
-            print(
-                f"⚠ {t('The repository already belongs to this organisation.')}"
-            )
+            print(f"⚠ {t('The repository already belongs to this organisation.')}")
             return 2
         mode = self._git_fork_choisir_mode(projet, remotes)
         branche = branche_du_projet(projet)
@@ -198,12 +190,9 @@ class GitForkMenuMixin:
         print(f"  ✓ {libelle} {fork.get('html_url')}")
         if posee:
             print(
-                f"  ✓ {t('Branch created in the fork:')}"
-                f" {posee[0]} @ {posee[1][:12]}"
+                f"  ✓ {t('Branch created in the fork:')} {posee[0]} @ {posee[1][:12]}"
             )
-        if not self._is_yes(
-            input(t("Change the manifest to take this fork? (y/N): "))
-        ):
+        if not self._is_yes(input(t("Change the manifest to take this fork? (y/N): "))):
             return 0
         par_version = versions_du_depot(proprietaire, depot)
         print(
@@ -214,9 +203,7 @@ class GitForkMenuMixin:
             f"{t('Versions to change, separated by commas (Enter: the active one)')}"
             f" [{version}] : "
         ).strip()
-        voulues = [v.strip() for v in saisie.split(",") if v.strip()] or [
-            version
-        ]
+        voulues = [v.strip() for v in saisie.split(",") if v.strip()] or [version]
         resultats = manifest_repo.prendre_le_fork(
             client,
             fork,
@@ -251,18 +238,14 @@ class GitForkMenuMixin:
         amont = manifest_fork.amont_actuel(projet, remotes)
         if not amont:
             return manifest_fork.AMONT_FORK
-        print(
-            f"  {t('This repository is already a fork. Upstream of the new fork:')}"
-        )
+        print(f"  {t('This repository is already a fork. Upstream of the new fork:')}")
         print(f"  [1] {amont} — {t('keep the original upstream (default)')}")
         print(
             f"  [2] {projet.get('remote')} — {t('the current fork becomes the upstream')}"
         )
         saisie = input("  : ").strip()
         return (
-            manifest_fork.AMONT_FORK
-            if saisie == "2"
-            else manifest_fork.AMONT_ORIGINE
+            manifest_fork.AMONT_FORK if saisie == "2" else manifest_fork.AMONT_ORIGINE
         )
 
     def _git_fork_choisir_branches(self, branche):
@@ -289,9 +272,7 @@ class GitForkMenuMixin:
         ).strip()
         version = saisie or defaut
         if version not in versions:
-            print(
-                f"⚠ {version} : {t('not an installed version with a manifest.')}"
-            )
+            print(f"⚠ {version} : {t('not an installed version with a manifest.')}")
             return None
         return version
 
@@ -300,9 +281,7 @@ class GitForkMenuMixin:
         annuler. Aucun défaut : un dépôt de client déclaré par réflexe dans
         le manifeste public partirait avec ERPLibre."""
         print(f"  [1] {t('Public: manifest/, published with ERPLibre.')}")
-        print(
-            f"  [2] {t('Private: private/manifest/, only in a private repository.')}"
-        )
+        print(f"  [2] {t('Private: private/manifest/, only in a private repository.')}")
         choix = input(t("Public or private? (1/2, Enter: cancel): ")).strip()
         if choix not in ("1", "2"):
             return None
@@ -352,15 +331,10 @@ class GitForkMenuMixin:
                 f" · {t('default branch')} : {defaut or '-'}"
             )
         proposee = manifest_repo.branche_proposee(version, disponibles, defaut)
-        branche = (
-            input(f"{t('Branch to follow')} [{proposee}] : ").strip()
-            or proposee
-        )
+        branche = input(f"{t('Branch to follow')} [{proposee}] : ").strip() or proposee
         geler = False
         if verifier:
-            geler = self._git_question_gel(
-                manifest_repo.gel_par_defaut(version)
-            )
+            geler = self._git_question_gel(manifest_repo.gel_par_defaut(version))
         try:
             fichier, plan, gel = manifest_repo.ajouter_depot(
                 url,
@@ -392,9 +366,7 @@ class GitForkMenuMixin:
             return 0
         if self._is_yes(input(t("Fork it for an organisation now? (y/N): "))):
             _remotes, liste = projets_github(version)
-            choix = next(
-                (r for r in liste if r[0].get("path") == plan["path"]), None
-            )
+            choix = next((r for r in liste if r[0].get("path") == plan["path"]), None)
             if choix:
                 return self._git_fork_organisation(version, choix)
         return 0
@@ -436,17 +408,11 @@ class GitForkMenuMixin:
         for i, (version, chemin) in enumerate(candidats, 1):
             print(f"  [{i}] {chemin} (Odoo {version})")
         if not candidats:
-            print(
-                f"  {t('No undeclared git clone under the installed versions.')}"
-            )
+            print(f"  {t('No undeclared git clone under the installed versions.')}")
         if todo_file_browser is None:
-            invite = t(
-                "Number, or a path from the ERPLibre root (Enter: cancel): "
-            )
+            invite = t("Number, or a path from the ERPLibre root (Enter: cancel): ")
         else:
-            invite = t(
-                "Number, or a path from the ERPLibre root (Enter: browse): "
-            )
+            invite = t("Number, or a path from the ERPLibre root (Enter: browse): ")
         saisie = input(invite).strip()
         if not saisie:
             saisie = self._git_parcourir_clone()
@@ -478,9 +444,7 @@ class GitForkMenuMixin:
             return 0
         geler = False
         if infos["pousse"]:
-            geler = self._git_question_gel(
-                manifest_repo.gel_par_defaut(version)
-            )
+            geler = self._git_question_gel(manifest_repo.gel_par_defaut(version))
         else:
             print(
                 f"⚠ {t('HEAD is not pushed: the repository is added without a freeze.')}"
@@ -501,11 +465,7 @@ class GitForkMenuMixin:
             f"  {t('repo sync refuses a clone it did not make: it must be set aside and cloned again by repo.')}"
         )
         if self._is_yes(
-            input(
-                t(
-                    "Set it aside (renamed, kept) and let repo clone it now? (y/N): "
-                )
-            )
+            input(t("Set it aside (renamed, kept) and let repo clone it now? (y/N): "))
         ):
             try:
                 copie = manifest_repo.mettre_de_cote(chemin, RACINE)
@@ -513,9 +473,7 @@ class GitForkMenuMixin:
                 print(f"❌ {exc}")
                 return 2
             print(f"  ✓ {t('Kept as')} {copie}")
-            code = self._git_lancer(
-                manifest_repo.commandes_synchro(RACINE, chemin)
-            )
+            code = self._git_lancer(manifest_repo.commandes_synchro(RACINE, chemin))
             if code:
                 return 2
         else:
@@ -547,9 +505,7 @@ class GitForkMenuMixin:
         etapes = manifest_repo.brancher(chemin, nom, depart or None, pousser)
         for etape, code, sortie in etapes:
             marque = "✓" if not code else "❌"
-            print(
-                f"  {marque} {etape} : {sortie.splitlines()[-1] if sortie else ''}"
-            )
+            print(f"  {marque} {etape} : {sortie.splitlines()[-1] if sortie else ''}")
         return 2 if any(code for _e, code, _s in etapes) else 0
 
     def _git_creer_branche_plusieurs(self):
@@ -569,9 +525,7 @@ class GitForkMenuMixin:
         for i, projet in enumerate(liste, 1):
             print(f"  [{i}] {projet['path']}")
         saisie = input(
-            t(
-                "Numbers separated by commas, all for every one, Enter for none: "
-            )
+            t("Numbers separated by commas, all for every one, Enter for none: ")
         ).strip()
         choisis = choix_numeros(saisie, liste) if saisie else None
         if not choisis:
@@ -580,15 +534,10 @@ class GitForkMenuMixin:
         if not nom:
             return None
         depart = input(t("Start from (Enter: the current commit): ")).strip()
-        pousser = self._is_yes(
-            input(t("Push it to each project's remote? (y/N): "))
-        )
+        pousser = self._is_yes(input(t("Push it to each project's remote? (y/N): ")))
         print(f"  {len(choisis)} {t('repositories, in parallel…')}")
         resultats = manifest_repo.brancher_plusieurs(
-            [
-                (os.path.join(RACINE, p["path"]), p.get("remote"))
-                for p in choisis
-            ],
+            [(os.path.join(RACINE, p["path"]), p.get("remote")) for p in choisis],
             nom,
             depart or None,
             pousser,
@@ -617,9 +566,7 @@ class GitForkMenuMixin:
         """Le remote amont du clone de `chemin_projet`, relu dans le
         manifeste de `version` que le fork vient de changer."""
         try:
-            remotes, projet = manifest_repo.trouver_projet(
-                version, chemin_projet
-            )
+            remotes, projet = manifest_repo.trouver_projet(version, chemin_projet)
         except ValueError as exc:
             print(f"❌ {exc}")
             return 2
@@ -645,9 +592,7 @@ class GitForkMenuMixin:
     def _git_choisir_projet_version(self):
         """(version, projet) choisi parmi les projets du manifeste de la
         version tapée (l'active par défaut), ou None."""
-        version = self._git_choisir_version(
-            repo_upgrade.version_active(RACINE)
-        )
+        version = self._git_choisir_version(repo_upgrade.version_active(RACINE))
         if not version:
             return None
         _remotes, projets = repo_upgrade.lire_manifestes(version)
@@ -669,9 +614,7 @@ class GitForkMenuMixin:
         ):
             return 0
         try:
-            fichier, _p, remote = manifest_repo.retirer_depot(
-                version, projet["path"]
-            )
+            fichier, _p, remote = manifest_repo.retirer_depot(version, projet["path"])
         except ValueError as exc:
             print(f"❌ {exc}")
             return 2
@@ -685,9 +628,7 @@ class GitForkMenuMixin:
                 )
             )
         ):
-            return self._git_lancer(
-                manifest_repo.commandes_synchro(RACINE, local=True)
-            )
+            return self._git_lancer(manifest_repo.commandes_synchro(RACINE, local=True))
         print(f"  {t('Commit manifest/.')}")
         return 0
 
@@ -698,9 +639,7 @@ class GitForkMenuMixin:
         if choix is None:
             return 0
         _version, projet = choix
-        return self._git_lancer(
-            manifest_repo.commandes_synchro(RACINE, projet["path"])
-        )
+        return self._git_lancer(manifest_repo.commandes_synchro(RACINE, projet["path"]))
 
     def _git_regeler_depot(self):
         """Pose le commit gelé d'un projet sur la tête de son clone, ou sur
@@ -712,9 +651,7 @@ class GitForkMenuMixin:
         sha = input(t("Commit to freeze (Enter: HEAD of the clone): ")).strip()
         version = repo_upgrade.version_active(RACINE)
         try:
-            res = manifest_repo.regeler(
-                version, projet["path"], RACINE, sha or None
-            )
+            res = manifest_repo.regeler(version, projet["path"], RACINE, sha or None)
         except ValueError as exc:
             print(f"❌ {exc}")
             return 2
@@ -812,9 +749,7 @@ class GitForkMenuMixin:
             source = f"{amont}:{b_amont}" if amont and b_amont else "-"
             print(f"  [{i}] {chemin} · {fork}:{branche} ← {source}")
         saisie = input(
-            t(
-                "Numbers separated by commas, all for every one, Enter for none: "
-            )
+            t("Numbers separated by commas, all for every one, Enter for none: ")
         ).strip()
         choisis = choix_numeros(saisie, forks) if saisie else None
         if not choisis:
@@ -830,15 +765,12 @@ class GitForkMenuMixin:
             "ignore": "⏭",
         }
         echecs = avances = 0
-        for entree, etat, detail in manifest_repo.synchroniser_forks(
-            client, choisis
-        ):
+        for entree, etat, detail in manifest_repo.synchroniser_forks(client, choisis):
             echecs += etat in ("conflit", "refus", "erreur")
             avances += etat in ("avance", "fusion")
             print(
                 f"  {icones.get(etat, '❌')} {entree[1]}:{entree[2]}"
-                f" · {t(LIBELLES_SYNCHRO[etat])}"
-                + (f" — {detail}" if detail else "")
+                f" · {t(LIBELLES_SYNCHRO[etat])}" + (f" — {detail}" if detail else "")
             )
         if avances and manifest_repo.mode_gele(RACINE):
             print(
@@ -930,9 +862,7 @@ class GitForkMenuMixin:
         fichier graphique au milieu du terminal."""
         config = getattr(self, "config_file", None)
         manager = getattr(self, "kdbx_manager", None)
-        if not (
-            config and manager and config.get_config_value(["kdbx", "path"])
-        ):
+        if not (config and manager and config.get_config_value(["kdbx", "path"])):
             return None
         return manager.get_kdbx()
 
@@ -962,11 +892,7 @@ class GitForkMenuMixin:
         entree = kp.find_entries_by_title(titre, first=True)
         if entree is None:
             groupe = next(
-                (
-                    g
-                    for g in kp.root_group.subgroups
-                    if g.name == GROUPE_COFFRE
-                ),
+                (g for g in kp.root_group.subgroups if g.name == GROUPE_COFFRE),
                 None,
             ) or kp.add_group(kp.root_group, GROUPE_COFFRE)
             entree = kp.add_entry(groupe, titre, "", jeton)
@@ -999,9 +925,7 @@ class GitForkMenuMixin:
         if not jeton:
             return None
         try:
-            rapport = github_fork.verifier_jeton(
-                github_fork.ClientGitHub(jeton)
-            )
+            rapport = github_fork.verifier_jeton(github_fork.ClientGitHub(jeton))
         except github_fork.ErreurGitHub as exc:
             print(f"❌ GitHub : {exc}")
             return None
@@ -1038,9 +962,7 @@ class GitForkMenuMixin:
         print(f"❌ GitHub : {exc}")
         if getattr(exc, "statut", None) in (401, 403):
             print(f"  {t('The token may lack a right for this action.')}")
-            self._git_proposer_assistant(
-                "Configure a GitHub token now? (y/N): "
-            )
+            self._git_proposer_assistant("Configure a GitHub token now? (y/N): ")
 
     def _git_client(self, organisation=None):
         """Le client GitHub du jeton de la session, ou None (et le dit).
@@ -1076,9 +998,7 @@ class GitForkMenuMixin:
             return self._git_client(organisation)
         if "jeton_refuse" in rapport["codes"]:
             return None
-        if problemes and not self._is_yes(
-            input(t("Continue anyway? (y/N): "))
-        ):
+        if problemes and not self._is_yes(input(t("Continue anyway? (y/N): "))):
             return None
         verifies.add(cle)
         return client
@@ -1091,19 +1011,13 @@ class GitForkMenuMixin:
             print(
                 f"  {t('Account')} : {rapport['login']} · {t('scopes')} :"
                 f" {', '.join(portees) if portees is not None else '-'}"
-                + (
-                    f" · {t('role')} : {rapport['role']}"
-                    if rapport["role"]
-                    else ""
-                )
+                + (f" · {t('role')} : {rapport['role']}" if rapport["role"] else "")
             )
         problemes = 0
         for code in rapport["codes"]:
             grave = code in github_fork.PROBLEMES_JETON
             problemes += grave
-            print(
-                f"{'❌' if grave else '⚠'} {t(github_fork.TEXTES_JETON[code])}"
-            )
+            print(f"{'❌' if grave else '⚠'} {t(github_fork.TEXTES_JETON[code])}")
         if not silencieux and not rapport["codes"]:
             print(f"  ✓ {t('The token allows every action of this menu.')}")
         return problemes
@@ -1121,9 +1035,7 @@ class GitForkMenuMixin:
             )
             if not jeton:
                 return None
-        organisation = input(
-            t("Organisation to check (Enter: none): ")
-        ).strip()
+        organisation = input(t("Organisation to check (Enter: none): ")).strip()
         try:
             rapport = github_fork.verifier_jeton(
                 github_fork.ClientGitHub(jeton), organisation or None
@@ -1133,9 +1045,7 @@ class GitForkMenuMixin:
             return None
         problemes = self._git_afficher_jeton(rapport)
         if problemes:
-            self._git_proposer_assistant(
-                "Configure another GitHub token? (y/N): "
-            )
+            self._git_proposer_assistant("Configure another GitHub token? (y/N): ")
         return problemes
 
     def _git_lister_pull_requests(self):
@@ -1180,9 +1090,7 @@ class GitForkMenuMixin:
         print(f"  {t('Querying GitHub for each pull request…')}")
         try:
             auteur = client.utilisateur()
-            depots = (
-                None if tous else manifest_repo.depots_des_manifestes(version)
-            )
+            depots = None if tous else manifest_repo.depots_des_manifestes(version)
             prs = manifest_repo.statut_pull_requests(client, auteur, depots)
         except github_fork.ErreurGitHub as exc:
             self._git_erreur_github(exc)
@@ -1206,38 +1114,26 @@ class GitForkMenuMixin:
             return None
         cibles = manifest_repo.cibles_pull_request(projet, remotes)
         if not cibles:
-            print(
-                f"⚠ {t('No GitHub repository to open the pull request on.')}"
-            )
+            print(f"⚠ {t('No GitHub repository to open the pull request on.')}")
             return None
         cles = [c for c in ("amont", "manifeste") if c in cibles]
         print(f"  {t('Target of the pull request:')}")
         for i, cle in enumerate(cles, 1):
             depot, base = cibles[cle]
             libelle = (
-                t("declared upstream")
-                if cle == "amont"
-                else t("manifest repository")
+                t("declared upstream") if cle == "amont" else t("manifest repository")
             )
             defaut = f" ({t('default')})" if i == 1 else ""
-            print(
-                f"  [{i}] {depot} ← {poussee[2]} → {base} · {libelle}{defaut}"
-            )
+            print(f"  [{i}] {depot} ← {poussee[2]} → {base} · {libelle}{defaut}")
         saisie = input("  : ").strip()
-        cle = (
-            cles[int(saisie) - 1]
-            if saisie in ("1", "2")[: len(cles)]
-            else cles[0]
-        )
+        cle = cles[int(saisie) - 1] if saisie in ("1", "2")[: len(cles)] else cles[0]
         depot, base = cibles[cle]
         sujet, corps_propose = manifest_repo.resume_commits(
             chemin, ref_de_base(chemin, projet, remotes, cle, base)
         )
         titre = input(f"{t('Title')} [{sujet}] : ").strip() or sujet
         corps = (
-            input(
-                f"{t('Description (Enter: the list of commits)')} : "
-            ).strip()
+            input(f"{t('Description (Enter: the list of commits)')} : ").strip()
             or corps_propose
         )
         brouillon = self._is_yes(input(t("Open it as a draft? (y/N): ")))
@@ -1272,11 +1168,7 @@ def ref_de_base(chemin, projet, remotes, cle, base):
         else projet.get("remote")
     )
     ref = f"{remote}/{base}" if remote else ""
-    if (
-        ref
-        and manifest_repo.git(chemin, "rev-parse", "--verify", "-q", ref)[0]
-        == 0
-    ):
+    if ref and manifest_repo.git(chemin, "rev-parse", "--verify", "-q", ref)[0] == 0:
         return ref
     return "HEAD"
 

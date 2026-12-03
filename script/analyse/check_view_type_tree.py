@@ -66,9 +66,7 @@ import os
 import sys
 import warnings
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..")))
 
 try:
     from script.todo.todo_i18n import t
@@ -105,9 +103,7 @@ def paint(texte, genre, colour):
 def version_active(racine=REPO_ROOT):
     """(majeur, mineur) du checkout, ou None si illisible."""
     try:
-        with io.open(
-            os.path.join(racine, FICHIER_VERSION), encoding="utf-8"
-        ) as handle:
+        with io.open(os.path.join(racine, FICHIER_VERSION), encoding="utf-8") as handle:
             brut = handle.read().strip()
     except OSError:
         return None
@@ -299,9 +295,7 @@ def _est_tuple_de_vue(noeud):
     premier, second = noeud.elts
     if not isinstance(second, ast.Constant) or second.value != "tree":
         return False
-    return not (
-        isinstance(premier, ast.Constant) and isinstance(premier.value, str)
-    )
+    return not (isinstance(premier, ast.Constant) and isinstance(premier.value, str))
 
 
 def constats_py(chemin):
@@ -317,9 +311,7 @@ def constats_py(chemin):
     lst = []
     for noeud in ast.walk(arbre):
         if _est_tuple_de_vue(noeud):
-            lst.append(
-                (noeud.lineno, "py_views", "(…, 'tree')", "(…, 'list')")
-            )
+            lst.append((noeud.lineno, "py_views", "(…, 'tree')", "(…, 'list')"))
             continue
         if not isinstance(noeud, ast.Dict):
             continue
@@ -380,9 +372,7 @@ def inspect(racine, sous_dossier="addons"):
         for chemin in charges:
             lst = constats_xml(chemin)
             if lst is None:
-                rapport["unreadable"].append(
-                    (court, os.path.relpath(chemin, racine))
-                )
+                rapport["unreadable"].append((court, os.path.relpath(chemin, racine)))
                 continue
             for ligne, motif, extrait, correction in lst:
                 rapport["findings"].append(
@@ -398,9 +388,7 @@ def inspect(racine, sous_dossier="addons"):
         for chemin in py_atteignables(module):
             lst = constats_py(chemin)
             if lst is None:
-                rapport["unreadable"].append(
-                    (court, os.path.relpath(chemin, racine))
-                )
+                rapport["unreadable"].append((court, os.path.relpath(chemin, racine)))
                 continue
             for ligne, motif, extrait, correction in lst:
                 rapport["findings"].append(
@@ -446,9 +434,7 @@ def render(rapport, colour=True):
         )
     for module in sorted(par_module):
         lst = par_module[module]
-        lignes.append(
-            paint(f"❌ {str(len(lst)).rjust(4)}  {module}", "broken", colour)
-        )
+        lignes.append(paint(f"❌ {str(len(lst)).rjust(4)}  {module}", "broken", colour))
         for chemin, ligne, motif, extrait, correction in sorted(lst):
             lignes.append(paint(f"          {chemin}:{ligne}", "dim", colour))
             lignes.append(f"            {extrait}  →  {correction}")
@@ -490,9 +476,7 @@ def main(argv=None):
             json.dumps(
                 {
                     "odoo": (
-                        "%d.%d" % rapport["version"]
-                        if rapport["version"]
-                        else None
+                        "%d.%d" % rapport["version"] if rapport["version"] else None
                     ),
                     "modules_read": rapport["scanned"],
                     "findings": [
@@ -504,9 +488,7 @@ def main(argv=None):
                             "found": extrait,
                             "replace_with": corr,
                         }
-                        for m, f, ligne, motif, extrait, corr in rapport[
-                            "findings"
-                        ]
+                        for m, f, ligne, motif, extrait, corr in rapport["findings"]
                     ],
                     "missing_files": [f for _m, f in rapport["missing"]],
                     "unparsable_files": [f for _m, f in rapport["unreadable"]],

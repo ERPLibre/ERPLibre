@@ -28,12 +28,7 @@ from pathlib import Path
 
 from script.todo.todo_upgrade import TodoUpgrade
 
-PILOTE = (
-    Path(__file__).resolve().parent.parent
-    / "script"
-    / "todo"
-    / "todo_upgrade.py"
-)
+PILOTE = Path(__file__).resolve().parent.parent / "script" / "todo" / "todo_upgrade.py"
 
 
 def arbre_du_pilote():
@@ -107,9 +102,7 @@ class TestTheyAreActuallyCalled(unittest.TestCase):
         cls.arbre = arbre_du_pilote()
         cls.appels = {}
         for noeud in ast.walk(cls.arbre):
-            if isinstance(noeud, ast.Call) and isinstance(
-                noeud.func, ast.Attribute
-            ):
+            if isinstance(noeud, ast.Call) and isinstance(noeud.func, ast.Attribute):
                 cls.appels.setdefault(noeud.func.attr, []).append(noeud)
 
     def _boucle_des_paliers(self):
@@ -118,11 +111,7 @@ class TestTheyAreActuallyCalled(unittest.TestCase):
                 isinstance(noeud, ast.For)
                 and isinstance(noeud.iter, ast.Call)
                 and getattr(noeud.iter.func, "id", "") == "enumerate"
-                and [
-                    t.id
-                    for t in ast.walk(noeud.target)
-                    if isinstance(t, ast.Name)
-                ]
+                and [t.id for t in ast.walk(noeud.target) if isinstance(t, ast.Name)]
                 == ["index", "next_version"]
             ):
                 return noeud

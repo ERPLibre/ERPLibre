@@ -210,9 +210,7 @@ class TestLaQuestion(BancMise):
         # d'attendre un mot de passe ; pyenv reprend la main.
         self.faux("pacman", "exit 0\n")
         self.faux("sudo", f'echo "sudo $*" >> "{self.trace}"\nexit 1\n')
-        fini = self.lancer(
-            env={"EL_NON_INTERACTIVE": "1", "EL_INSTALL_MISE": "1"}
-        )
+        fini = self.lancer(env={"EL_NON_INTERACTIVE": "1", "EL_INSTALL_MISE": "1"})
         self.assertIn("sudo -n pacman", self.traces(), fini.stderr)
         self.assertIn("sudo demanderait un mot de passe", fini.stderr)
         self.assertNotIn(QUESTION + " (", fini.stderr)
@@ -231,15 +229,11 @@ class TestLaQuestion(BancMise):
                 # sortie de l'installateur sont sur stderr.
                 lignes = fini.stdout.splitlines()
                 self.assertEqual(1, len(lignes), fini.stdout)
-                self.assertTrue(
-                    lignes[0].endswith(f"/{VERSION}/bin/python"), lignes
-                )
+                self.assertTrue(lignes[0].endswith(f"/{VERSION}/bin/python"), lignes)
 
     def test_l_activation_permanente_est_demandee_apres_la_pose(self):
         fini = self.lancer("o\n\n")
-        self.assertLess(
-            fini.stderr.index(QUESTION), fini.stderr.index(PERMANENT)
-        )
+        self.assertLess(fini.stderr.index(QUESTION), fini.stderr.index(PERMANENT))
         self.assertIn(".bashrc", fini.stderr)
         self.assertFalse((self.home / ".bashrc").exists())
 
@@ -251,9 +245,7 @@ class TestActivationPermanente(BancMise):
         ligne = f'eval "$({self.mise_pose} activate bash)"'
         self.assertIn(ligne, bashrc)
         self.lancer(appel="el_mise_rendre_permanent")
-        self.assertEqual(
-            1, (self.home / ".bashrc").read_text().count("mise activate")
-        )
+        self.assertEqual(1, (self.home / ".bashrc").read_text().count("mise activate"))
 
     def test_un_bashrc_existant_garde_son_contenu(self):
         (self.home / ".bashrc").write_text("alias ll='ls -l'\n")
@@ -278,9 +270,7 @@ class TestLeRepli(BancMise):
         )
         fini = self.lancer("o\n")
         self.assertIn("installateur mise impossible", fini.stderr)
-        self.assertIn(
-            "mise n'a pas pu etre pose : pyenv va compiler", fini.stderr
-        )
+        self.assertIn("mise n'a pas pu etre pose : pyenv va compiler", fini.stderr)
         self.assertNotIn(PERMANENT, fini.stderr)
         self.assertIn(f"pyenv {VERSION}", self.traces())
         self.assertEqual("/faux/pyenv/python", fini.stdout.strip())
@@ -362,9 +352,7 @@ class TestCeQueLaRevueAVu(BancMise):
             os.close(ecriture)
         # Le délai écoulé prend le défaut, oui : mise est posé.
         self.assertIn("defaut : O dans 1 s", erreur)
-        self.assertTrue(
-            sortie.strip().endswith(f"/{VERSION}/bin/python"), erreur
-        )
+        self.assertTrue(sortie.strip().endswith(f"/{VERSION}/bin/python"), erreur)
         self.assertNotIn("pyenv", self.traces())
 
     def test_mise_explicite_ignore_le_refus_retenu(self):
@@ -384,9 +372,7 @@ class TestCeQueLaRevueAVu(BancMise):
                 self.refus.unlink(missing_ok=True)
                 if reponses == "o\n":
                     self.faux("curl", "exit 22\n")
-                fini = self.lancer(
-                    reponses, env={"EL_PYTHON_PROVIDER": "mise"}
-                )
+                fini = self.lancer(reponses, env={"EL_PYTHON_PROVIDER": "mise"})
                 self.assertIn(QUESTION, fini.stderr)
                 self.assertNotIn("pyenv va compiler", fini.stderr)
                 self.assertIn("l'installation s'arrete", fini.stderr)
@@ -422,9 +408,7 @@ class TestCeQueLaRevueAVu(BancMise):
         )
         fini = self.lancer("o\no\n")
         self.assertIn("deja active", fini.stderr)
-        self.assertEqual(
-            1, (self.home / ".bashrc").read_text().count("activate")
-        )
+        self.assertEqual(1, (self.home / ".bashrc").read_text().count("activate"))
 
     def test_un_autre_shell_ne_recoit_rien(self):
         fini = self.lancer("o\n", env={"SHELL": "/usr/bin/fish"})
@@ -536,9 +520,7 @@ class TestDerriereUnVraiTerminal(BancMise):
                 morceaux.append(bloc)
                 vu = b"".join(morceaux).decode(errors="replace")
                 # Une frappe par question, une fois la question affichée.
-                if restantes and vu.count("? ") > len(frappes) - len(
-                    restantes
-                ):
+                if restantes and vu.count("? ") > len(frappes) - len(restantes):
                     os.write(maitre, restantes.pop(0).encode())
         finally:
             if proc.poll() is None:

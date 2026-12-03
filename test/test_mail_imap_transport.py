@@ -35,9 +35,7 @@ class TestDecodeHeaderValue(unittest.TestCase):
         )
 
     def test_mixed_parts(self):
-        self.assertEqual(
-            decode_header_value("Re: =?UTF-8?B?ZGV2aXM=?="), "Re: devis"
-        )
+        self.assertEqual(decode_header_value("Re: =?UTF-8?B?ZGV2aXM=?="), "Re: devis")
 
     def test_none_is_empty(self):
         self.assertEqual(decode_header_value(None), "")
@@ -53,9 +51,7 @@ class TestDecodeHeaderValue(unittest.TestCase):
         message ainsi étiqueté faisait échouer toute la synchronisation du
         dossier (`_sync_folder` catch par dossier, donc le dossier entier
         n'était jamais marqué synchronisé)."""
-        self.assertEqual(
-            decode_header_value("=?unknown-8bit?Q?Bonjour?="), "Bonjour"
-        )
+        self.assertEqual(decode_header_value("=?unknown-8bit?Q?Bonjour?="), "Bonjour")
 
 
 class TestDecodeMailbox(unittest.TestCase):
@@ -79,29 +75,21 @@ class TestParseListLine(unittest.TestCase):
         self.assertEqual(info.role, "inbox")
 
     def test_sent_role_from_special_use(self):
-        info = parse_list_line(
-            b'(\\HasNoChildren \\Sent) "/" "[Gmail]/Sent Mail"'
-        )
+        info = parse_list_line(b'(\\HasNoChildren \\Sent) "/" "[Gmail]/Sent Mail"')
         self.assertEqual(info.name, "[Gmail]/Sent Mail")
         self.assertEqual(info.role, "sent")
 
     def test_trash_role(self):
-        self.assertEqual(
-            parse_list_line(b'(\\Trash) "/" "Corbeille"').role, "trash"
-        )
+        self.assertEqual(parse_list_line(b'(\\Trash) "/" "Corbeille"').role, "trash")
 
     def test_drafts_role(self):
-        self.assertEqual(
-            parse_list_line(b'(\\Drafts) "/" "Drafts"').role, "drafts"
-        )
+        self.assertEqual(parse_list_line(b'(\\Drafts) "/" "Drafts"').role, "drafts")
 
     def test_junk_role(self):
         self.assertEqual(parse_list_line(b'(\\Junk) "/" "Spam"').role, "junk")
 
     def test_archive_role(self):
-        self.assertEqual(
-            parse_list_line(b'(\\Archive) "/" "Archive"').role, "archive"
-        )
+        self.assertEqual(parse_list_line(b'(\\Archive) "/" "Archive"').role, "archive")
 
     def test_noselect_containers_are_marked_unselectable(self):
         """« [Gmail] » est un NIVEAU de hiérarchie, pas une boîte : le
@@ -123,9 +111,7 @@ class TestParseListLine(unittest.TestCase):
             self.assertTrue(parse_list_line(ligne).selectable, ligne)
 
     def test_no_special_use_has_no_role(self):
-        self.assertIsNone(
-            parse_list_line(b'(\\HasNoChildren) "/" "Projets"').role
-        )
+        self.assertIsNone(parse_list_line(b'(\\HasNoChildren) "/" "Projets"').role)
 
     def test_unquoted_name(self):
         self.assertEqual(
@@ -184,9 +170,7 @@ class TestParseFetchHeaders(unittest.TestCase):
         self.assertEqual(got.to, "moi@x.ca")
 
     def test_msgid(self):
-        self.assertEqual(
-            parse_fetch_headers([HEADERS_1, b")"])[0].msgid, "<abc@x.ca>"
-        )
+        self.assertEqual(parse_fetch_headers([HEADERS_1, b")"])[0].msgid, "<abc@x.ca>")
 
     def test_raw_8bit_bytes_in_the_date_do_not_lose_the_message(self):
         """Signalé depuis une VRAIE boîte : un `Date:` porteur d'octets 8
@@ -216,9 +200,7 @@ class TestParseFetchHeaders(unittest.TestCase):
         self.assertEqual(infos[0].subject, "essai")
 
     def test_date_is_epoch(self):
-        self.assertEqual(
-            parse_fetch_headers([HEADERS_1, b")"])[0].date, 1785580860
-        )
+        self.assertEqual(parse_fetch_headers([HEADERS_1, b")"])[0].date, 1785580860)
 
     def test_missing_date_is_zero(self):
         self.assertEqual(parse_fetch_headers([HEADERS_2, b")"])[0].date, 0)
@@ -246,9 +228,7 @@ class TestParseFetchHeaders(unittest.TestCase):
         self.assertEqual(got.subject, "Facture")
 
     def test_both_orders_in_one_response(self):
-        got = parse_fetch_headers(
-            [HEADERS_1, b")", HEADERS_TRAILING, TRAILING_ATTRS]
-        )
+        got = parse_fetch_headers([HEADERS_1, b")", HEADERS_TRAILING, TRAILING_ATTRS])
         self.assertEqual([m.uid for m in got], [101, 103])
 
 
@@ -331,9 +311,7 @@ class TestTransport(unittest.TestCase):
             "UIDNEXT": ("OK", [b"103"]),
         }[k]
         info = self.transport.select("INBOX")
-        self.assertEqual(
-            (info.uidvalidity, info.uidnext, info.exists), (7, 103, 42)
-        )
+        self.assertEqual((info.uidvalidity, info.uidnext, info.exists), (7, 103, 42))
 
     def test_select_failure_raises(self):
         self.client.select.return_value = ("NO", [b"pas de boite"])

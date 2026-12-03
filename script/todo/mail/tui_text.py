@@ -25,13 +25,9 @@ from dataclasses import dataclass
 
 from script.todo.mail.charset import decode_bytes
 
-_SCRIPT_STYLE_RE = re.compile(
-    r"<(script|style)\b.*?</\1>", re.IGNORECASE | re.DOTALL
-)
+_SCRIPT_STYLE_RE = re.compile(r"<(script|style)\b.*?</\1>", re.IGNORECASE | re.DOTALL)
 _BR_RE = re.compile(r"<br\s*/?>", re.IGNORECASE)
-_BLOCK_RE = re.compile(
-    r"</(p|div|tr|li|h[1-6]|table|blockquote)>", re.IGNORECASE
-)
+_BLOCK_RE = re.compile(r"</(p|div|tr|li|h[1-6]|table|blockquote)>", re.IGNORECASE)
 _TAG_RE = re.compile(r"<[^>]+>")
 _BLANKS_RE = re.compile(r"\n{3,}")
 
@@ -100,8 +96,7 @@ def extract_body(raw: bytes) -> tuple[str, list[Attachment]]:
                 payload = b""
             attachments.append(
                 Attachment(
-                    filename=part.get_filename()
-                    or f"piece-jointe-{index + 1}",
+                    filename=part.get_filename() or f"piece-jointe-{index + 1}",
                     content_type=ctype,
                     size=len(payload),
                     index=index,
@@ -229,9 +224,7 @@ def filter_messages(metas: list, query: str) -> list:
         return list(metas)
     needle = _fold(query)
     return [
-        m
-        for m in metas
-        if needle in _fold(f"{m.subject} {m.frm} {m.to} {m.snippet}")
+        m for m in metas if needle in _fold(f"{m.subject} {m.frm} {m.to} {m.snippet}")
     ]
 
 
@@ -270,9 +263,7 @@ def group_threads(metas: list) -> list:
     sortie = []
     for racine in racines:
         sortie.append((racine, 0))
-        for enfant in sorted(
-            enfants.get(racine.msgid_hash, []), key=lambda m: m.date
-        ):
+        for enfant in sorted(enfants.get(racine.msgid_hash, []), key=lambda m: m.date):
             sortie.append((enfant, 1))
     return sortie
 

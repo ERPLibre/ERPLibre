@@ -65,9 +65,7 @@ class EnableTargetTest(unittest.TestCase):
                 shutil.which(tool, path=self.env["PATH"]), str(self.dir / tool)
             )
 
-    def run_target(
-        self, enable_rc, enabled="@as []", disabled="@as []", **extra
-    ):
+    def run_target(self, enable_rc, enabled="@as []", disabled="@as []", **extra):
         (self.dir / "enabled-extensions").write_text(enabled + "\n")
         (self.dir / "disabled-extensions").write_text(disabled + "\n")
         env = dict(self.env, FAKE_ENABLE_RC=str(enable_rc), **extra)
@@ -91,9 +89,7 @@ class EnableTargetTest(unittest.TestCase):
     def test_fallback_appends_keeping_order(self):
         r = self.run_target(2, enabled="['a@x', 'b@x']")
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(
-            self.value("enabled-extensions"), f"['a@x', 'b@x', '{UUID}']"
-        )
+        self.assertEqual(self.value("enabled-extensions"), f"['a@x', 'b@x', '{UUID}']")
         self.assertIn("next login", r.stdout)
 
     def test_fallback_from_empty_list(self):
@@ -108,14 +104,10 @@ class EnableTargetTest(unittest.TestCase):
         self.assertIn("next login", r.stdout)
 
     def test_fallback_cleans_disabled(self):
-        r = self.run_target(
-            2, enabled="['a@x']", disabled=f"['z@x', '{UUID}']"
-        )
+        r = self.run_target(2, enabled="['a@x']", disabled=f"['z@x', '{UUID}']")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(self.value("disabled-extensions"), "['z@x']")
-        self.assertEqual(
-            self.value("enabled-extensions"), f"['a@x', '{UUID}']"
-        )
+        self.assertEqual(self.value("enabled-extensions"), f"['a@x', '{UUID}']")
 
     def test_enable_error_first_line_is_shown(self):
         r = self.run_target(2)

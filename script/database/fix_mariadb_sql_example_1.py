@@ -48,12 +48,8 @@ def main():
 
     cr = conn.cursor()
 
-    debug_over_generic(
-        cr, "tbl_droits_admin", "NoMembre", "tbl_membre", "NoMembre"
-    )
-    debug_over_generic(
-        cr, "tbl_type_compte", "NoMembre", "tbl_membre", "NoMembre"
-    )
+    debug_over_generic(cr, "tbl_droits_admin", "NoMembre", "tbl_membre", "NoMembre")
+    debug_over_generic(cr, "tbl_type_compte", "NoMembre", "tbl_membre", "NoMembre")
     debug_over_generic(
         cr,
         "tbl_categorie_sous_categorie",
@@ -488,15 +484,12 @@ def inverse_record(cr):
 
     dct_membre_pointservice = defaultdict(list)
     for tpl_pointservice in lst_pointservice:
-        dct_membre_pointservice[tpl_pointservice[2]].append(
-            tpl_pointservice[0]
-        )
+        dct_membre_pointservice[tpl_pointservice[2]].append(tpl_pointservice[0])
 
     for no_membre, lst_ps_id in dct_membre_pointservice.items():
         if len(lst_ps_id) > 1:
             print(
-                f"Too much value for membre admin {no_membre} point service"
-                f" {lst_ps_id}"
+                f"Too much value for membre admin {no_membre} point service {lst_ps_id}"
             )
             return
         # one_ps_i = lst_ps_id[0]
@@ -515,9 +508,7 @@ def inverse_record(cr):
     pass
 
 
-def _search_id_from_sous_categorie(
-    lst_sous_categorie, no_categorie, no_sous_categorie
-):
+def _search_id_from_sous_categorie(lst_sous_categorie, no_categorie, no_sous_categorie):
     for tpl_sous_categorie in lst_sous_categorie:
         if (
             tpl_sous_categorie[0] == no_sous_categorie
@@ -529,11 +520,11 @@ def _search_id_from_sous_categorie(
 def alter_table(cr):
     print("Alter table")
     # Fix tbl_echange_service NbHeure, transform time to float
-    query_search = (
-        """ALTER TABLE tbl_echange_service modify NbHeure float null;"""
-    )
+    query_search = """ALTER TABLE tbl_echange_service modify NbHeure float null;"""
     cr.execute(query_search)
-    query_search = """alter table tbl_commande_membre modify NoMembre int unsigned null;"""
+    query_search = (
+        """alter table tbl_commande_membre modify NoMembre int unsigned null;"""
+    )
     cr.execute(query_search)
 
     # Fix field for foreign key
@@ -654,7 +645,9 @@ def replace_record(cr):
     # Replace 0 by null
     query_search = """UPDATE `tbl_organization` SET `NoArrondissement` = NULL WHERE NoArrondissement = 0;"""
     cr.execute(query_search)
-    query_search = """UPDATE `tbl_commande_membre` SET `NoMembre` = NULL WHERE NoMembre = 0;"""
+    query_search = (
+        """UPDATE `tbl_commande_membre` SET `NoMembre` = NULL WHERE NoMembre = 0;"""
+    )
     cr.execute(query_search)
     query_search = """UPDATE `tbl_commentaire` SET `NoMembreViser` = NULL WHERE NoMembreViser = 0;"""
     cr.execute(query_search)
@@ -676,25 +669,23 @@ def replace_record(cr):
         """UPDATE `tbl_log_acces` SET `NoMembre` = NULL WHERE NoMembre = 0;"""
     )
     cr.execute(query_search)
-    query_search = (
-        """UPDATE `tbl_membre` SET `NoCartier` = NULL WHERE NoCartier = 0;"""
-    )
+    query_search = """UPDATE `tbl_membre` SET `NoCartier` = NULL WHERE NoCartier = 0;"""
     cr.execute(query_search)
-    query_search = (
-        """UPDATE `tbl_membre` SET `NoCartier` = NULL WHERE NoCartier = 0;"""
-    )
+    query_search = """UPDATE `tbl_membre` SET `NoCartier` = NULL WHERE NoCartier = 0;"""
     cr.execute(query_search)
     query_search = """UPDATE `tbl_membre` SET `NoTypeCommunication` = NULL WHERE NoTypeCommunication = 0;"""
     cr.execute(query_search)
-    query_search = """UPDATE `tbl_membre` SET `NoOccupation` = NULL WHERE NoOccupation = 0;"""
-    cr.execute(query_search)
     query_search = (
-        """UPDATE `tbl_membre` SET `NoOrigine` = NULL WHERE NoOrigine = 0;"""
+        """UPDATE `tbl_membre` SET `NoOccupation` = NULL WHERE NoOccupation = 0;"""
     )
+    cr.execute(query_search)
+    query_search = """UPDATE `tbl_membre` SET `NoOrigine` = NULL WHERE NoOrigine = 0;"""
     cr.execute(query_search)
     query_search = """UPDATE `tbl_membre` SET `NoSituationMaison` = NULL WHERE NoSituationMaison = 0;"""
     cr.execute(query_search)
-    query_search = """UPDATE `tbl_membre` SET `NoProvenance` = NULL WHERE NoProvenance = 0;"""
+    query_search = (
+        """UPDATE `tbl_membre` SET `NoProvenance` = NULL WHERE NoProvenance = 0;"""
+    )
     cr.execute(query_search)
     query_search = """UPDATE `tbl_membre` SET `NoRevenuFamilial` = NULL WHERE NoRevenuFamilial = 0;"""
     cr.execute(query_search)

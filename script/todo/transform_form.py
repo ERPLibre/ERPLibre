@@ -81,9 +81,7 @@ MARQUE_DU_LOT = "="
 # La légende, ici et nulle part ailleurs. Elle était écrite dans
 # `compose` et RECOPIÉE dans son test, qui éprouvait donc sa propre copie :
 # une marque ajoutée sans être expliquée passait au vert.
-TEXTE_LEGENDE = (
-    "[x] untouched · [!] floored · * corrected · = from the batch table"
-)
+TEXTE_LEGENDE = "[x] untouched · [!] floored · * corrected · = from the batch table"
 
 
 def contexte_depuis_rapport(rapport, memoire=None):
@@ -282,9 +280,7 @@ def run_transform_form(ctx, run_app: bool = True):
     # d'en-tête. L'empan part de ce que le moteur a MESURÉ ; les cases de
     # colonne partent vides, une réponse n'étant jamais pré-cochée.
     intactes = {f["nom"]: set() for f in ctx["feuilles"]}
-    entetes = {
-        f["nom"]: set(f["lignes_entete"] or ()) for f in ctx["feuilles"]
-    }
+    entetes = {f["nom"]: set(f["lignes_entete"] or ()) for f in ctx["feuilles"]}
     corrigees = set()
 
     class Perimetre(App):
@@ -337,9 +333,7 @@ def run_transform_form(ctx, run_app: bool = True):
             liste = self.query_one("#feuilles", OptionList)
             for feuille in ctx["feuilles"]:
                 liste.add_option(
-                    Option(
-                        brut(self._resume_feuille(feuille)), id=feuille["nom"]
-                    )
+                    Option(brut(self._resume_feuille(feuille)), id=feuille["nom"])
                 )
             colonnes = self.query_one("#colonnes", DataTable)
             colonnes.cursor_type = "row"
@@ -529,9 +523,7 @@ def run_transform_form(ctx, run_app: bool = True):
             self._rafraichir_les_feuilles()
 
         def action_accepter(self) -> None:
-            resultat["spec"] = spec_depuis_etat(
-                ctx, intactes, entetes, corrigees
-            )
+            resultat["spec"] = spec_depuis_etat(ctx, intactes, entetes, corrigees)
             self.exit()
 
         def action_invites(self) -> None:

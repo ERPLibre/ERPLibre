@@ -69,9 +69,7 @@ class TestLesBranches(unittest.TestCase):
     ]
 
     def test_the_checkout_branch_wins(self):
-        self.assertEqual(
-            lib.branch_default(self.BRANCHES, "dev_mobile"), "dev_mobile"
-        )
+        self.assertEqual(lib.branch_default(self.BRANCHES, "dev_mobile"), "dev_mobile")
 
     def test_without_it_develop_then_master(self):
         self.assertEqual(lib.branch_default(self.BRANCHES, ""), "develop")
@@ -156,9 +154,7 @@ class TestPlaceDisque(unittest.TestCase):
         )
 
     def test_without_a_capacity_it_still_shows_the_room(self):
-        self.assertEqual(
-            lib.disk_note(50, 20), f"~50 G / 20 G {lib.t('free')}"
-        )
+        self.assertEqual(lib.disk_note(50, 20), f"~50 G / 20 G {lib.t('free')}")
 
     def test_without_a_measure_it_invents_nothing(self):
         # Une place inconnue ne doit pas se lire comme « 0 Go libres ».
@@ -178,9 +174,7 @@ class TestEtatDuNom(unittest.TestCase):
     """Un nom déjà pris, un disque resté seul : deux gravités différentes."""
 
     def test_a_defined_vm_is_skipped(self):
-        etat, note = lib.vm_status(
-            "erplibre-debian-13", ["erplibre-debian-13"]
-        )
+        etat, note = lib.vm_status("erplibre-debian-13", ["erplibre-debian-13"])
         self.assertEqual(etat, "exists")
         self.assertTrue(note)
 
@@ -240,9 +234,7 @@ def entree(distro, version, arch="amd64"):
 
 class TestSocleDuPlan(unittest.TestCase):
     def setUp(self):
-        self.app = FauxPlan(
-            [entree("debian", "13"), entree("ubuntu", "26.04")]
-        )
+        self.app = FauxPlan([entree("debian", "13"), entree("ubuntu", "26.04")])
         self.app.rows = [
             {
                 "vm": {
@@ -282,9 +274,7 @@ class TestSocleDuPlan(unittest.TestCase):
         self.app._set_override(0, "ram", 8192)
         self.app._set_override(0, "disk", "64G")
         self.app._clear_overrides(("ram",))
-        self.assertEqual(
-            self.app.overrides[self.app._row_key(0)], {"disk": "64G"}
-        )
+        self.assertEqual(self.app.overrides[self.app._row_key(0)], {"disk": "64G"})
 
     def test_a_command_drags_its_label_along(self):
         cle = self.app._row_key(0)
@@ -327,12 +317,8 @@ def membres(chemin, classe=None):
     arbre = ast.parse(pathlib.Path(chemin).read_text(encoding="utf-8"))
     trouves = set()
     for n in ast.walk(arbre):
-        if isinstance(n, ast.ClassDef) and (
-            classe is None or n.name == classe
-        ):
-            trouves |= {
-                m.name for m in n.body if isinstance(m, ast.FunctionDef)
-            }
+        if isinstance(n, ast.ClassDef) and (classe is None or n.name == classe):
+            trouves |= {m.name for m in n.body if isinstance(m, ast.FunctionDef)}
         if classe is None and isinstance(n, ast.FunctionDef):
             trouves.add(n.name)
     return trouves
@@ -365,9 +351,7 @@ class TestPasDeDoublon(unittest.TestCase):
     }
 
     def test_the_mixin_owns_the_plan_gestures(self):
-        self.assertTrue(
-            self.PARTAGES <= membres(TODO_DIR / "deploy_form_plan.py")
-        )
+        self.assertTrue(self.PARTAGES <= membres(TODO_DIR / "deploy_form_plan.py"))
 
     def test_neither_form_redefines_them(self):
         for fichier in ("qemu_deploy_form.py", "proxmox_deploy_form.py"):

@@ -55,27 +55,21 @@ def todo_avec(xml_par_domaine, ouverts=()):
     """Une instance TODO dont libvirt et /proc sont remplacés par des faits."""
     todo = TODO.__new__(TODO)
     todo._qemu_list_domains = lambda: list(xml_par_domaine)
-    todo._qemu_dumpxml = lambda nom, inactive=True: xml_par_domaine.get(
-        nom, ""
-    )
+    todo._qemu_dumpxml = lambda nom, inactive=True: xml_par_domaine.get(nom, "")
     todo._qemu_files_in_use = lambda: set(ouverts)
     return todo
 
 
 class TestCeQueLesDomainesReferencent(unittest.TestCase):
     def setUp(self):
-        self.todo = todo_avec(
-            {"erplibre-ubuntu-2404-MIGRATION": XML_MIGRATION}
-        )
+        self.todo = todo_avec({"erplibre-ubuntu-2404-MIGRATION": XML_MIGRATION})
 
     def test_a_renamed_domain_still_owns_its_files(self):
         # Le cœur du rapport : le nom du fichier n'a plus rien à voir avec le
         # nom du domaine, et c'est parfaitement normal après un renommage.
         refs = self.todo._qemu_referenced_files()
         for chemin in (DISQUE, SEED, NVRAM):
-            self.assertEqual(
-                refs.get(chemin), "erplibre-ubuntu-2404-MIGRATION", chemin
-            )
+            self.assertEqual(refs.get(chemin), "erplibre-ubuntu-2404-MIGRATION", chemin)
 
     def test_the_nvram_is_read_despite_its_attribute(self):
         # « <nvram template='…'>chemin</nvram> » : attendre « <nvram> » nu
@@ -96,9 +90,7 @@ class TestLeTri(unittest.TestCase):
     """(orphelins, protégés) : c'est ce tri qui décide de ce qui est effacé."""
 
     def _tri(self, candidats, xml=None, ouverts=()):
-        todo = todo_avec(
-            xml if xml is not None else {"vm-a": XML_MIGRATION}, ouverts
-        )
+        todo = todo_avec(xml if xml is not None else {"vm-a": XML_MIGRATION}, ouverts)
         return todo._qemu_split_orphans(candidats)
 
     def test_a_referenced_file_is_never_an_orphan(self):
@@ -120,9 +112,7 @@ class TestLeTri(unittest.TestCase):
             [(1, perdu, "disque orphelin")], xml={}, ouverts=(perdu,)
         )
         self.assertEqual(orph, [])
-        self.assertIn(
-            prot[0][2], (perdu, "un processus en cours", "a running process")
-        )
+        self.assertIn(prot[0][2], (perdu, "un processus en cours", "a running process"))
 
     def test_the_three_files_of_the_report_are_all_kept(self):
         candidats = [
@@ -232,9 +222,7 @@ class TestLesEntreesSsh(unittest.TestCase):
         self.assertEqual(self._juge("erplibre-imbriquee"), "")
 
     def test_a_vm_of_the_proxmox_host_is_kept(self):
-        self.assertTrue(
-            self._juge("erplibre-sur-proxmox", ["erplibre-sur-proxmox"])
-        )
+        self.assertTrue(self._juge("erplibre-sur-proxmox", ["erplibre-sur-proxmox"]))
 
     def test_an_entry_that_leads_nowhere_is_an_orphan(self):
         self.assertEqual(self._juge("erplibre-partie"), "")
@@ -300,9 +288,7 @@ Host mon-serveur-perso
         self.assertIn("erplibre-proxmox-9", raison)
 
     def test_a_living_jump_keeps_its_children(self):
-        gardes, _orphelines = self._passe(
-            {"erplibre-vivante", "erplibre-proxmox-9"}
-        )
+        gardes, _orphelines = self._passe({"erplibre-vivante", "erplibre-proxmox-9"})
         noms = [n for n, _r in gardes]
         self.assertIn("erplibre-proxmox-9+enfant", noms)
         self.assertIn("erplibre-petit-enfant", noms)
@@ -328,9 +314,7 @@ Host erplibre-proxmox-9+enfant
             parse_ssh_blocks(sans_parent),
             lambda nom: nom if nom == "erplibre-vivante" else "",
         )
-        self.assertEqual(
-            [n for n, _r in orphelines], ["erplibre-proxmox-9+enfant"]
-        )
+        self.assertEqual([n for n, _r in orphelines], ["erplibre-proxmox-9+enfant"])
 
     def test_a_jump_that_is_a_living_domain_without_an_entry(self):
         # Le nom est du nôtre et n'a pas d'entrée, mais le domaine TOURNE :
@@ -438,18 +422,14 @@ class TestLesFichiersOuverts(unittest.TestCase):
         # qu'en root, sudo demanderait un mot de passe au milieu de la suite.
         # Un refus rend une liste vide, et le test se déclare ignoré.
         todo = TODO.__new__(TODO)
-        with mock.patch(
-            "script.todo.qemu_privilege.needs_sudo", return_value=False
-        ):
+        with mock.patch("script.todo.qemu_privilege.needs_sudo", return_value=False):
             domaines = todo._qemu_list_domains()
         if not domaines:
             self.skipTest("aucune VM définie sur cette machine")
         ouverts = TODO._qemu_files_in_use()
         if not ouverts:
             self.skipTest("aucune VM démarrée sur cette machine")
-        self.assertTrue(
-            all(o.startswith("/var/lib/libvirt/") for o in ouverts)
-        )
+        self.assertTrue(all(o.startswith("/var/lib/libvirt/") for o in ouverts))
 
     def test_it_only_keeps_paths_that_exist(self):
         # La ligne de commande d'un processus quelconque peut contenir
@@ -470,9 +450,7 @@ class TestLesDomainesDeSonde(unittest.TestCase):
             mock.patch("sys.stdout"),
         ):
             todo._cleanup_probe_domains()
-        return [
-            c.args[0] for c in todo.execute.exec_command_live.call_args_list
-        ]
+        return [c.args[0] for c in todo.execute.exec_command_live.call_args_list]
 
     def test_probe_domains_offered_and_removed(self):
         cmds = self._nettoyer("y")

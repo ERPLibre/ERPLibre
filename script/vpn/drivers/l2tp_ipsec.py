@@ -245,8 +245,7 @@ class L2tpIpsecDriver(VpnDriver):
                 # l'identité annoncée par le pair.
                 "    rightid=%any",
                 "    rightprotoport=17/1701",
-                "    ike=aes256-sha1-modp1024,aes128-sha1-modp1024,"
-                "3des-sha1-modp1024!",
+                "    ike=aes256-sha1-modp1024,aes128-sha1-modp1024,3des-sha1-modp1024!",
                 "    esp=aes256-sha1,aes128-sha1,3des-sha1!",
                 "    dpdaction=clear",
                 "    dpddelay=30s",
@@ -395,9 +394,7 @@ class L2tpIpsecDriver(VpnDriver):
             mode="0600",
             secret=True,
         )
-        runner.write(
-            self.xl2tpd_conf, self.xl2tpd_conf_body() + "\n", mode="0600"
-        )
+        runner.write(self.xl2tpd_conf, self.xl2tpd_conf_body() + "\n", mode="0600")
         runner.write(
             self.ppp_options,
             self.ppp_options_body() + "\n",
@@ -464,9 +461,7 @@ class L2tpIpsecDriver(VpnDriver):
         runner.cmd(
             "demander la session L2TP",
             "sh -c {}".format(
-                shlex.quote(
-                    f'echo "c {self.conn}" > {shlex.quote(self.control_file)}'
-                )
+                shlex.quote(f'echo "c {self.conn}" > {shlex.quote(self.control_file)}')
             ),
             timeout=30,
         )
@@ -509,9 +504,7 @@ class L2tpIpsecDriver(VpnDriver):
                 "lire les DNS poussés par le pair", pppd_dns, dry_safe=True
             )
             if servers:
-                self.set_resolved_dns(
-                    runner, iface, servers, p.get("dns_search", "")
-                )
+                self.set_resolved_dns(runner, iface, servers, p.get("dns_search", ""))
             else:
                 runner.warn("Le pair n'a poussé aucun DNS.")
         return True
@@ -732,9 +725,7 @@ class L2tpIpsecDriver(VpnDriver):
                     return True
 
         report(f"UDP {port} est encore tenu : {tenu.splitlines()[0][:110]}")
-        inconnus = [
-            args for _pid, args in holders if "xl2tpd" not in args and args
-        ]
+        inconnus = [args for _pid, args in holders if "xl2tpd" not in args and args]
         if inconnus:
             runner.info(
                 f"      → « {inconnus[0][:60]} » n'est pas à nous :"
@@ -781,8 +772,7 @@ class L2tpIpsecDriver(VpnDriver):
         # repli on perdrait la classification, donc le remède, sur une
         # information qu'on avait pourtant déjà.
         noms = dict(
-            (pid, nom)
-            for nom, pid in re.findall(r'\("([^"]+)",pid=(\d+)', tenu)
+            (pid, nom) for nom, pid in re.findall(r'\("([^"]+)",pid=(\d+)', tenu)
         )
         return [(pid, vu.get(pid) or noms.get(pid, "")) for pid in pids], tenu
 
@@ -794,9 +784,7 @@ class L2tpIpsecDriver(VpnDriver):
     def _sibling_profile(self, holders):
         """Nom d'un AUTRE de nos profils tenant le port, "" sinon."""
         for _pid, args in holders:
-            trouve = re.search(
-                rf"{re.escape(SECRET_DIR)}/([^/\s]+)/", args or ""
-            )
+            trouve = re.search(rf"{re.escape(SECRET_DIR)}/([^/\s]+)/", args or "")
             if trouve and trouve.group(1) != self.name_tag:
                 return trouve.group(1)
         return ""
@@ -804,9 +792,7 @@ class L2tpIpsecDriver(VpnDriver):
     def _foreign_xl2tpd(self, holders):
         """Pids xl2tpd qui ne sont pas des instances à nous."""
         return [
-            pid
-            for pid, args in holders
-            if "xl2tpd" in args and SECRET_DIR not in args
+            pid for pid, args in holders if "xl2tpd" in args and SECRET_DIR not in args
         ]
 
     def _allow_apparmor_to_read_secrets(self, runner):

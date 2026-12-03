@@ -26,12 +26,10 @@ from unittest.mock import MagicMock, patch
 from script.todo.todo import TODO
 
 LIGNE_BASH = (
-    "if command -v starship >/dev/null 2>&1; then"
-    ' eval "$(starship init bash)"; fi'
+    'if command -v starship >/dev/null 2>&1; then eval "$(starship init bash)"; fi'
 )
 LIGNE_ZSH = (
-    "if command -v starship >/dev/null 2>&1; then"
-    ' eval "$(starship init zsh)"; fi'
+    'if command -v starship >/dev/null 2>&1; then eval "$(starship init zsh)"; fi'
 )
 LIGNE_FISH = "starship init fish | source"
 # La ligne telle qu'elle s'écrivait avant sa garde : des fichiers la portent.
@@ -108,9 +106,7 @@ class TestRcTarget(ShellFixture):
 
     def test_several_files_ask_and_default_to_the_current_shell(self):
         self.cree("bash", "zsh")
-        self.assertEqual(
-            self.choisit(shell_env="/usr/bin/zsh", reponse=""), "zsh"
-        )
+        self.assertEqual(self.choisit(shell_env="/usr/bin/zsh", reponse=""), "zsh")
 
     def test_several_files_answered_by_number(self):
         self.cree("bash", "zsh")
@@ -149,9 +145,7 @@ class TestRcAppend(ShellFixture):
         """Une variante à la main compte : c'est l'effet qui importe."""
         self.cree("bash", contenu='PATH="$HOME/.local/bin:$PATH"\n')
         self.assertIsNone(
-            self.todo._shell_rc_append(
-                "bash", "export PATH=...", "/.local/bin"
-            )
+            self.todo._shell_rc_append("bash", "export PATH=...", "/.local/bin")
         )
 
     def test_a_file_without_a_final_newline_keeps_its_last_command(self):
@@ -165,9 +159,7 @@ class TestRcAppend(ShellFixture):
     def test_a_missing_parent_directory_is_created(self):
         """config.fish vit sous ~/.config/fish, que rien ne garantit."""
         self.todo._shell_rc_append("fish", "LIGNE", "LIGNE")
-        self.assertEqual(
-            self.fichiers["fish"].read_text(encoding="utf-8"), "LIGNE\n"
-        )
+        self.assertEqual(self.fichiers["fish"].read_text(encoding="utf-8"), "LIGNE\n")
 
 
 class TestPathLine(unittest.TestCase):

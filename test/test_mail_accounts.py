@@ -34,12 +34,8 @@ class TestPresets(unittest.TestCase):
         """C'est la raison d'être de la séparation : un compte personnel et
         un locataire acceptent le même hôte IMAP et PAS le même hôte
         d'envoi. Un préréglage unique en sert donc un sur deux."""
-        self.assertEqual(
-            PRESETS["outlook"]["smtp"]["host"], "smtp-mail.outlook.com"
-        )
-        self.assertEqual(
-            PRESETS["microsoft365"]["smtp"]["host"], "smtp.office365.com"
-        )
+        self.assertEqual(PRESETS["outlook"]["smtp"]["host"], "smtp-mail.outlook.com")
+        self.assertEqual(PRESETS["microsoft365"]["smtp"]["host"], "smtp.office365.com")
         self.assertEqual(
             PRESETS["outlook"]["imap"]["host"],
             PRESETS["microsoft365"]["imap"]["host"],
@@ -117,16 +113,12 @@ class TestAccountFromPreset(unittest.TestCase):
         self.assertEqual(acc.secret_ref, "kdbx:ERPLibre/Mail/perso")
 
     def test_secret_ref_keyring(self):
-        acc = account_from_preset(
-            "perso", "moi@x.ca", "generic", vault="keyring"
-        )
+        acc = account_from_preset("perso", "moi@x.ca", "generic", vault="keyring")
         self.assertEqual(acc.secret_ref, "keyring:perso")
 
     def test_cache_key_ref(self):
         acc = account_from_preset("perso", "moi@x.ca", "generic")
-        self.assertEqual(
-            acc.cache_key_ref(), "kdbx:ERPLibre/Mail/perso/cache-key"
-        )
+        self.assertEqual(acc.cache_key_ref(), "kdbx:ERPLibre/Mail/perso/cache-key")
 
     def test_cache_mode_inherits_by_default(self):
         self.assertIsNone(

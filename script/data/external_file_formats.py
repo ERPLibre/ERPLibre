@@ -29,9 +29,7 @@ import tempfile
 import warnings
 import xml.etree.ElementTree as ET
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..")))
 
 from script.data import external_file as noyau  # noqa: E402
 from script.data.external_file import (  # noqa: E402
@@ -214,9 +212,7 @@ def corps(feuille):
     """
     empan = feuille.lignes_entete or set()
     return [
-        ligne
-        for rang, ligne in enumerate(feuille.lignes, start=1)
-        if rang not in empan
+        ligne for rang, ligne in enumerate(feuille.lignes, start=1) if rang not in empan
     ]
 
 
@@ -449,9 +445,7 @@ def _accord_de_forme(lignes, rang):
     accords = compares = 0
     for index in range(largeur):
         valeurs = [
-            l[index]
-            for l in corps
-            if index < len(l) and classer(l[index]) != "vide"
+            l[index] for l in corps if index < len(l) and classer(l[index]) != "vide"
         ]
         cellule = ligne[index] if index < len(ligne) else None
         if not valeurs or classer(cellule) == "vide":
@@ -533,14 +527,10 @@ def _signaux_entete(lignes, rang):
         # chose. Aucune n'en a, il vaut 0,0 — c'est-à-dire « ce signal ne
         # dit rien ici », et non « la ligne est de la donnée ».
         "hors_colonne": (
-            hors_colonne / colonnes_a_vocabulaire
-            if colonnes_a_vocabulaire
-            else 0.0
+            hors_colonne / colonnes_a_vocabulaire if colonnes_a_vocabulaire else 0.0
         ),
         "rempli": pleines / largeur,
-        "distinct": (
-            len(set(etiquettes)) / len(etiquettes) if etiquettes else 0.0
-        ),
+        "distinct": (len(set(etiquettes)) / len(etiquettes) if etiquettes else 0.0),
         "compares": compares,
     }
 
@@ -630,13 +620,9 @@ def _mesurer_depuis_l_etat(ligne, largeur, familles, vues, pleines, formes):
     ]
     signaux = {
         "contraste": contraste / compares if compares else 0.0,
-        "hors_colonne": (
-            hors_colonne / a_vocabulaire if a_vocabulaire else 0.0
-        ),
+        "hors_colonne": (hors_colonne / a_vocabulaire if a_vocabulaire else 0.0),
         "rempli": remplies / largeur,
-        "distinct": (
-            len(set(etiquettes)) / len(etiquettes) if etiquettes else 0.0
-        ),
+        "distinct": (len(set(etiquettes)) / len(etiquettes) if etiquettes else 0.0),
         "compares": compares,
     }
     return signaux, (accords / compares if compares else 0.0)
@@ -812,17 +798,13 @@ def _stats_colonnes(feuille):
                 entiere = entiere and float(valeur).is_integer()
         etiquette = etiquettes[index] if index < len(etiquettes) else None
         dominant = (
-            max(familles.items(), key=lambda kv: kv[1])[0]
-            if familles
-            else "vide"
+            max(familles.items(), key=lambda kv: kv[1])[0] if familles else "vide"
         )
         colonnes.append(
             {
                 "index": index + 1,
                 "etiquette": (
-                    str(etiquette).strip()
-                    if isinstance(etiquette, str)
-                    else None
+                    str(etiquette).strip() if isinstance(etiquette, str) else None
                 ),
                 "type": dominant,
                 "remplies": remplies,
@@ -839,9 +821,7 @@ def _stats_colonnes(feuille):
                 # borne, une colonne de provinces ou de créneaux nommés par
                 # des personnes passait pour une sélection sur le seul fait
                 # d'être en minuscules.
-                "selection": (
-                    len(distinctes) <= noyau.SELECTION_MAX_DISTINCTES
-                ),
+                "selection": (len(distinctes) <= noyau.SELECTION_MAX_DISTINCTES),
                 "plancher": colonne_plancher(
                     etiquette,
                     forme,
@@ -914,15 +894,10 @@ def _lire_xlsx(chemin, garder_vba=False):
         # dans son lecteur de relations, en 3.1.2. Ce refus nomme la
         # cause ; sans lui, un fichier qui s'ouvre dans Excel ressort en
         # « format non reconnu » suivi d'un message Python.
-        raise ErreurMoteur(
-            "lecture_impossible", f"{type(exc).__name__}: {exc}"
-        )
+        raise ErreurMoteur("lecture_impossible", f"{type(exc).__name__}: {exc}")
     feuilles = []
     for onglet in classeur.worksheets:
-        lignes = [
-            [cellule.value for cellule in ligne]
-            for ligne in onglet.iter_rows()
-        ]
+        lignes = [[cellule.value for cellule in ligne] for ligne in onglet.iter_rows()]
         feuille = Feuille(
             onglet.title,
             lignes,
@@ -976,18 +951,14 @@ def _lire_xls(chemin):
     # JSON de stdout, et l'appelant refusait un fichier lisible sans un mot
     # de diagnostic.
     try:
-        classeur = xlrd.open_workbook(
-            chemin, formatting_info=False, logfile=sys.stderr
-        )
+        classeur = xlrd.open_workbook(chemin, formatting_info=False, logfile=sys.stderr)
     except Exception as exc:
         # La bibliothèque échoue sur un fichier MALFORMÉ, et pas seulement
         # sur un format qu'elle ignore : un flux de classeur abîmé, un nom
         # défini dont la formule ne s'évalue pas. Sans ce refus, la sortie
         # annonçait « format non reconnu » — faux, le format est reconnu —
         # suivi d'un message Python.
-        raise ErreurMoteur(
-            "lecture_impossible", f"{type(exc).__name__}: {exc}"
-        )
+        raise ErreurMoteur("lecture_impossible", f"{type(exc).__name__}: {exc}")
     feuilles = []
     for onglet in classeur.sheets():
         lignes = []
@@ -1002,9 +973,7 @@ def _lire_xls(chemin):
                     for colonne in range(onglet.ncols)
                 ]
             )
-        feuilles.append(
-            Feuille(onglet.name, lignes, masquee=onglet.visibility != 0)
-        )
+        feuilles.append(Feuille(onglet.name, lignes, masquee=onglet.visibility != 0))
     return feuilles
 
 
@@ -1075,9 +1044,7 @@ def _lire_access(chemin):
     try:
         base = AccessParser(chemin)
     except Exception as exc:
-        raise ErreurMoteur(
-            "lecture_impossible", f"{type(exc).__name__}: {exc}"
-        )
+        raise ErreurMoteur("lecture_impossible", f"{type(exc).__name__}: {exc}")
     feuilles = []
     for nom in base.catalog:
         if str(nom).startswith("MSys"):
@@ -1104,11 +1071,7 @@ def _lire_access(chemin):
             lignes.append(
                 [
                     normaliser_access(
-                        (
-                            colonnes[cle][index]
-                            if index < len(colonnes[cle])
-                            else None
-                        ),
+                        (colonnes[cle][index] if index < len(colonnes[cle]) else None),
                         types.get(cle),
                     )
                     for cle in etiquettes
@@ -1168,9 +1131,7 @@ def _delimiteur_csv(texte):
     try:
         devine = csv.Sniffer().sniff(echantillon, delimiters=",;\t|")
         if devine.delimiter in candidats:
-            candidats.insert(
-                0, candidats.pop(candidats.index(devine.delimiter))
-            )
+            candidats.insert(0, candidats.pop(candidats.index(devine.delimiter)))
             mesure = "sniffer"
         else:
             mesure = "repli"
@@ -1422,9 +1383,7 @@ def _hors_cellules_xlsx(classeur, chemin):
         plages.extend(onglet.defined_names.keys())
         graphiques += len(getattr(onglet, "_charts", []) or [])
         croises += len(getattr(onglet, "_pivots", []) or [])
-        validations += len(
-            getattr(onglet.data_validations, "dataValidation", []) or []
-        )
+        validations += len(getattr(onglet.data_validations, "dataValidation", []) or [])
         conditionnelles += sum(1 for _ in onglet.conditional_formatting)
         for entete in (
             onglet.oddHeader,
@@ -1454,9 +1413,7 @@ def _hors_cellules_xlsx(classeur, chemin):
         "modifie_par": proprietes.lastModifiedBy,
         "titre": proprietes.title,
         "mots_cles": proprietes.keywords,
-        "proprietes_perso": len(
-            list(getattr(classeur, "custom_doc_props", []) or [])
-        ),
+        "proprietes_perso": len(list(getattr(classeur, "custom_doc_props", []) or [])),
         "commentaires": commentaires,
         "auteurs_commentaires": len(auteurs),
         "hyperliens": hyperliens,
@@ -1494,9 +1451,7 @@ def report(chemin):
         rapport["hors_cellules"] = _hors_cellules_xlsx(classeur, chemin)
     elif format_lu == "xls":
         feuilles = _lire_xls(chemin)
-        rapport["avertissements"].append(
-            "This format stores no formula readable here."
-        )
+        rapport["avertissements"].append("This format stores no formula readable here.")
     elif format_lu == "access":
         feuilles = _lire_access(chemin)
         requetes = requetes_access(chemin)
@@ -1556,11 +1511,7 @@ def _lire_json(chemin):
     # `element.get` la faisait mourir. Un tableau mêlé retombe sur
     # l'aplatissement, qui ancre chaque feuille — la sauter écrirait
     # l'entrée en clair, non annoncée.
-    if (
-        isinstance(arbre, list)
-        and arbre
-        and all(isinstance(e, dict) for e in arbre)
-    ):
+    if isinstance(arbre, list) and arbre and all(isinstance(e, dict) for e in arbre):
         cles = []
         for element in arbre:
             for cle in element:
@@ -1597,9 +1548,7 @@ def _aplatir_json(noeud, prefixe="", conteneur=None, index=None):
     """(chemin, valeur, conteneur, clé) — la clé permet de RÉÉCRIRE."""
     if isinstance(noeud, dict):
         for cle, valeur in noeud.items():
-            yield from _aplatir_json(
-                valeur, f"{prefixe}.{cle}".strip("."), noeud, cle
-            )
+            yield from _aplatir_json(valeur, f"{prefixe}.{cle}".strip("."), noeud, cle)
     elif isinstance(noeud, list):
         for rang, valeur in enumerate(noeud):
             yield from _aplatir_json(valeur, f"{prefixe}[{rang}]", noeud, rang)
@@ -1627,9 +1576,7 @@ def _lire_xml(chemin):
         # ici, et la moitié d'une cellule y vit — « Client <b>X</b> Nom »
         # porte « Nom » en queue de <b>.
         if element.tail and element.tail.strip():
-            lignes.append(
-                [f"{element.tag}#tail", coercer_texte(element.tail.strip())]
-            )
+            lignes.append([f"{element.tag}#tail", coercer_texte(element.tail.strip())])
             ancres[(len(lignes), 2)] = (element, "#tail")
     feuille = Feuille(NOM_FEUILLE_NEUTRE, lignes)
     feuille.ancres = ancres
@@ -1795,9 +1742,7 @@ def _est_un_mot(lettres):
     plie = lettres.lower()
     if not any(a != b for a, b in zip(plie, plie[1:])):
         return False
-    return any(
-        len(trouve.group()) < 2 for trouve in re.finditer(r"(.)\1*", plie)
-    )
+    return any(len(trouve.group()) < 2 for trouve in re.finditer(r"(.)\1*", plie))
 
 
 # Ce qui peut joindre deux mots d'un même libellé sans être du motif.
@@ -2012,10 +1957,7 @@ def _anonymiser_formats_de_nombre(classeur, table, vivier):
     # en forme conditionnelle. Vider la liste casserait l'index qu'un style
     # de tableau personnalisé y référence, donc on l'assainit en place.
     for style in (
-        getattr(
-            getattr(classeur, "_differential_styles", None), "styles", None
-        )
-        or []
+        getattr(getattr(classeur, "_differential_styles", None), "styles", None) or []
     ):
         fmt = getattr(style, "numFmt", None)
         if fmt is not None and getattr(fmt, "formatCode", None):
@@ -2209,9 +2151,7 @@ def _renommer_styles_de_tableau(classeur):
     """
     liste = getattr(classeur, "_table_styles", None)
     correspondance = {}
-    for rang, style in enumerate(
-        getattr(liste, "tableStyle", None) or (), start=1
-    ):
+    for rang, style in enumerate(getattr(liste, "tableStyle", None) or (), start=1):
         if style.name:
             correspondance[style.name] = style.name = f"tableStyle_{rang}"
     if not correspondance:
@@ -2237,9 +2177,7 @@ def _renommer_styles_nommes(classeur):
     défaut d'Excel et n'est pas un nom donné par quelqu'un.
     """
     correspondance = {}
-    for rang, style in enumerate(
-        getattr(classeur, "_named_styles", []) or [], start=1
-    ):
+    for rang, style in enumerate(getattr(classeur, "_named_styles", []) or [], start=1):
         if style.name != "Normal":
             correspondance[style.name] = style.name = f"style_{rang}"
     if not correspondance:
@@ -2251,9 +2189,7 @@ def _renommer_styles_nommes(classeur):
     # plus.
     for onglet in classeur.worksheets:
         for tableau in (getattr(onglet, "tables", {}) or {}).values():
-            porteurs = [tableau] + list(
-                getattr(tableau, "tableColumns", None) or []
-            )
+            porteurs = [tableau] + list(getattr(tableau, "tableColumns", None) or [])
             for porteur in porteurs:
                 for attribut in (
                     "headerRowCellStyle",
@@ -2328,9 +2264,7 @@ def _anonymiser_noms_locaux(porteur, table, vivier):
         if len(texte) > 1 and texte.startswith('"') and texte.endswith('"'):
             interieur = texte[1:-1]
             if interieur:
-                defini.attr_text = '"%s"' % nouveau_mot(
-                    interieur, table, vivier
-                )
+                defini.attr_text = '"%s"' % nouveau_mot(interieur, table, vivier)
 
 
 # ----------------------------------------------------------------------
@@ -2367,9 +2301,7 @@ def _preparer(chemin, options):
     # laquelle les clés dérivées de `_preparer` ne voyagent jamais.
     options["colonnes_intactes_par_feuille"] = {
         str(nom): {str(c).strip() for c in (liste or []) if str(c).strip()}
-        for nom, liste in (
-            options.get("colonnes_intactes_par_feuille") or {}
-        ).items()
+        for nom, liste in (options.get("colonnes_intactes_par_feuille") or {}).items()
     }
     # Des ENTIERS : la réponse de l'écran, qui désigne par l'index parce
     # qu'une correction d'en-tête renomme les colonnes. Ce qui ne se lit
@@ -2377,9 +2309,7 @@ def _preparer(chemin, options):
     # illisible ne doit pas emporter le travail.
     options["colonnes_intactes_index_par_feuille"] = {
         str(nom): {
-            rang
-            for rang in (_rang_de_colonne(c) for c in (liste or []))
-            if rang
+            rang for rang in (_rang_de_colonne(c) for c in (liste or [])) if rang
         }
         for nom, liste in (
             options.get("colonnes_intactes_index_par_feuille") or {}
@@ -2388,9 +2318,7 @@ def _preparer(chemin, options):
 
     classeur = None
     if format_lu == "xlsx":
-        classeur, feuilles = _lire_xlsx(
-            chemin, garder_vba=options.get("garder_macros")
-        )
+        classeur, feuilles = _lire_xlsx(chemin, garder_vba=options.get("garder_macros"))
     elif format_lu == "xls":
         feuilles = _lire_xls(chemin)
     elif format_lu == "access":
@@ -2491,9 +2419,7 @@ def _verifier_conversion(format_lu, feuilles, options):
 PLAFOND_GARDEES_LISTEES = 12
 
 
-def _parcourir(
-    feuilles, options, table, rng, appliquer=None, gardees_out=None
-):
+def _parcourir(feuilles, options, table, rng, appliquer=None, gardees_out=None):
     """La passe unique : compte, et écrit si `appliquer` est donné.
 
     Un seul parcours pour la marche à blanc et pour l'écriture : deux
@@ -2534,9 +2460,7 @@ def _parcourir(
                 # la garder en clair est la RÈGLE, et la compter ici
                 # ferait dire d'une colonne entièrement remplacée qu'elle
                 # sort en clair.
-                if (feuille.nom, numero) not in (
-                    options.get("lignes_entete") or ()
-                ):
+                if (feuille.nom, numero) not in (options.get("lignes_entete") or ()):
                     contenu[(feuille.nom, index)] += 1
                 if not cellule_en_portee(feuille.nom, numero, index, options):
                     bilan["hors_portee"] += 1
@@ -2558,10 +2482,7 @@ def _parcourir(
                         # pas qu'un nom de client est dedans : chaque
                         # valeur se montre, jusqu'au plafond.
                         gardees_par_feuille[feuille.nom] += 1
-                        if (
-                            gardees_par_feuille[feuille.nom]
-                            <= PLAFOND_GARDEES_LISTEES
-                        ):
+                        if gardees_par_feuille[feuille.nom] <= PLAFOND_GARDEES_LISTEES:
                             bilan["entete_gardee"].append(
                                 {
                                     "feuille": feuille.nom,
@@ -2581,9 +2502,7 @@ def _parcourir(
                     # cette récursion, tout ce qu'il porte sort en clair.
                     # Le compte des FEUILLES réécrites décide : reconstruit
                     # à l'identique, le conteneur reste intact.
-                    neuve, compte = _transformer_json(
-                        valeur, options, table, rng
-                    )
+                    neuve, compte = _transformer_json(valeur, options, table, rng)
                     if not compte:
                         neuve = _INTACTE
                 else:
@@ -2592,9 +2511,7 @@ def _parcourir(
                     )
                     compte = {famille: 1}
                 if neuve is _INTACTE:
-                    bilan["intactes"][famille] = (
-                        bilan["intactes"].get(famille, 0) + 1
-                    )
+                    bilan["intactes"][famille] = bilan["intactes"].get(famille, 0) + 1
                     if gardees_out is not None:
                         _noter_gardee(gardees_out, feuille.nom, valeur)
                     continue
@@ -2644,9 +2561,7 @@ def _nommer_les_colonnes_ecartees(bilan, rapport, options):
     """
     bilan["colonnes_ecartees"] = _colonnes_ecartees(rapport, options)
     expliquees = {
-        (c["feuille"], c["index"])
-        for c in bilan["colonnes_ecartees"]
-        if c.get("index")
+        (c["feuille"], c["index"]) for c in bilan["colonnes_ecartees"] if c.get("index")
     }
     bilan["colonnes_en_clair"] = [
         c
@@ -2704,14 +2619,10 @@ def plan(chemin, options):
     """
     import random
 
-    format_lu, feuilles, _classeur, rapport, options = _preparer(
-        chemin, options
-    )
+    format_lu, feuilles, _classeur, rapport, options = _preparer(chemin, options)
     table = Correspondance.charger(options.get("table_chemin"))
     graine = options.get("graine")
-    rng = (
-        random.Random(graine) if graine not in (None, "") else random.Random()
-    )
+    rng = random.Random(graine) if graine not in (None, "") else random.Random()
     fichiers = _fichiers_prevus(chemin, feuilles, options, table)
     bilan = _parcourir(feuilles, options, table, rng)
     _nommer_les_colonnes_ecartees(bilan, rapport, options)
@@ -2765,9 +2676,7 @@ def _fichiers_prevus(chemin, feuilles, options, table=None):
 
 def _un_fichier_par_feuille(cible, feuilles, options):
     retenues = [
-        f
-        for f in feuilles
-        if not options["feuilles"] or f.nom in options["feuilles"]
+        f for f in feuilles if not options["feuilles"] or f.nom in options["feuilles"]
     ]
     return cible in ("csv",) and len(retenues) > 1
 
@@ -2805,10 +2714,7 @@ def _colonnes_saturees(rapport, options):
         return []
     saturees = []
     for feuille in rapport.get("feuilles", []):
-        if (
-            options.get("feuilles")
-            and feuille["nom"] not in options["feuilles"]
-        ):
+        if options.get("feuilles") and feuille["nom"] not in options["feuilles"]:
             continue
         for colonne in feuille.get("colonnes", []):
             if colonne.get("plancher") or not colonne.get("entiere"):
@@ -2863,9 +2769,7 @@ def _avertissements(rapport, options):
         )
     hors = rapport.get("hors_cellules") or {}
     if rapport.get("format") == "xlsx":
-        dits.append(
-            "Cached formula results are dropped; the sheet recomputes on open."
-        )
+        dits.append("Cached formula results are dropped; the sheet recomputes on open.")
         dits.append("Document properties were cleared on the copy.")
     if hors.get("croises") or hors.get("graphiques"):
         dits.append(
@@ -2878,13 +2782,10 @@ def _avertissements(rapport, options):
         dits.append("Charts are not carried over to the copy.")
     if hors.get("graphiques") and options.get("garder_graphiques"):
         dits.append(
-            "Charts are kept: their caches are cleaned through private"
-            " attributes."
+            "Charts are kept: their caches are cleaned through private attributes."
         )
     if hors.get("liens_externes"):
-        dits.append(
-            "External links were dropped; formulas that used them show #REF!."
-        )
+        dits.append("External links were dropped; formulas that used them show #REF!.")
     survivent = _noms_de_feuille_survivent(rapport, options)
     if hors.get("plages_nommees") and survivent:
         dits.append(
@@ -2895,9 +2796,7 @@ def _avertissements(rapport, options):
         # Le nom d'onglet survit dans workbook.xml, qu'une formule le
         # référence ou non : conditionner cet avertissement à la présence
         # d'un littéral de formule le taisait sur le cas le plus courant.
-        dits.append(
-            "Sheet names are kept so formulas resolve; they may identify."
-        )
+        dits.append("Sheet names are kept so formulas resolve; they may identify.")
     if options.get("feuilles"):
         dits.append(
             "Sheets outside the selection are dropped from the copy;"
@@ -2912,8 +2811,7 @@ def _avertissements(rapport, options):
         dits.append("Object keys are kept as structure; they may identify.")
     if rapport.get("format") == "xml":
         dits.append(
-            "Element and attribute names are kept as structure;"
-            " they may identify."
+            "Element and attribute names are kept as structure; they may identify."
         )
     encodage = (rapport.get("encodage") or "").lower().replace("-", "_")
     if encodage and encodage not in ("utf_8", "utf8", "ascii"):
@@ -3000,9 +2898,7 @@ def _litteraux_de_formule(formule, sans_egal=False):
     rejetait donc — un tableau dont la colonne calculée n'a pas de formule
     de cellule équivalente se faisait refuser.
     """
-    texte = (
-        formule if isinstance(formule, str) else getattr(formule, "text", None)
-    )
+    texte = formule if isinstance(formule, str) else getattr(formule, "text", None)
     # La garde sur « = » est LOAD-BEARING : appelée sur toute cellule, la
     # fonction tolérerait chaque valeur texte et le filet ne refuserait
     # plus rien.
@@ -3075,9 +2971,7 @@ def ecrire(chemin, destination, options):
     import random
 
     _refuser_si_source(chemin, destination)
-    format_lu, feuilles, classeur, rapport, options = _preparer(
-        chemin, options
-    )
+    format_lu, feuilles, classeur, rapport, options = _preparer(chemin, options)
     options["destination"] = destination
     table = Correspondance.charger(options.get("table_chemin"))
     prevus = _fichiers_prevus(chemin, feuilles, options, table)
@@ -3085,9 +2979,7 @@ def ecrire(chemin, destination, options):
         chemin, options.get("table_chemin"), prevus + [destination]
     )
     graine = options.get("graine")
-    rng = (
-        random.Random(graine) if graine not in (None, "") else random.Random()
-    )
+    rng = random.Random(graine) if graine not in (None, "") else random.Random()
     hors_cellules = {}
     if format_lu == "xlsx":
         hors_cellules = nettoyer_hors_cellules(classeur, table, options)
@@ -3121,9 +3013,7 @@ def ecrire(chemin, destination, options):
         gardees_out=hors_portee_gardees,
     )
     if not bilan["remplacees"] and not options.get("conversion"):
-        if options["colonnes_intactes"] or not (
-            options["nombres"] or options["texte"]
-        ):
+        if options["colonnes_intactes"] or not (options["nombres"] or options["texte"]):
             raise ErreurMoteur("tout_exclu", "")
         raise ErreurMoteur("rien_a_faire", "")
 
@@ -3203,9 +3093,7 @@ def ecrire(chemin, destination, options):
                 "The kept VBA project quotes a source value;"
                 " answer no to the macro question to write the copy."
             )
-        raise ErreurMoteur(
-            "fuite_detectee", f"{len(fuites)} — {apercu}", conseil
-        )
+        raise ErreurMoteur("fuite_detectee", f"{len(fuites)} — {apercu}", conseil)
 
     chemin_table = options.get("table_chemin")
     if chemin_table:
@@ -3221,9 +3109,7 @@ def ecrire(chemin, destination, options):
             for nom in options.get("entetes_corrigees") or ():
                 if str(nom) not in demandees:
                     continue
-                table.entetes[str(nom)] = noyau.lignes_entieres(
-                    demandees[str(nom)]
-                )
+                table.entetes[str(nom)] = noyau.lignes_entieres(demandees[str(nom)])
             table.ecrire(chemin_table)
         except OSError:
             # Une copie sans sa table reçoit les mêmes mots que le fichier
@@ -3279,9 +3165,7 @@ def _retirer_feuilles_hors_portee(classeur, options):
     if not retenues:
         return
     for nom in [
-        onglet.title
-        for onglet in classeur.worksheets
-        if onglet.title not in retenues
+        onglet.title for onglet in classeur.worksheets if onglet.title not in retenues
     ]:
         del classeur[nom]
 
@@ -3387,15 +3271,10 @@ def _ecrire_arbre(destination, feuille, format_lu):
 def _ecrire_csv(destination, feuille, options):
     def ecrivain(cible):
         with open(cible, "w", encoding="utf-8", newline="") as fh:
-            graveur = csv.writer(
-                fh, delimiter=options.get("delimiteur") or ","
-            )
+            graveur = csv.writer(fh, delimiter=options.get("delimiteur") or ",")
             for ligne in feuille.lignes:
                 graveur.writerow(
-                    [
-                        "" if v is None else valeur_hors_tableur(v)
-                        for v in ligne
-                    ]
+                    ["" if v is None else valeur_hors_tableur(v) for v in ligne]
                 )
 
     _ecrire_atomique(destination, ecrivain)
@@ -3414,9 +3293,7 @@ def _transformer_json(noeud, options, table, rng):
     """
     if isinstance(noeud, (dict, list)):
         compte = {}
-        entrees = (
-            noeud.items() if isinstance(noeud, dict) else enumerate(noeud)
-        )
+        entrees = noeud.items() if isinstance(noeud, dict) else enumerate(noeud)
         neuf = {} if isinstance(noeud, dict) else [None] * len(noeud)
         for cle, valeur in entrees:
             neuf[cle], partiel = _transformer_json(valeur, options, table, rng)
@@ -3469,9 +3346,7 @@ def convertir(chemin, destination, cible, options, feuilles=None, table=None):
     if not retenues:
         raise ErreurMoteur("aucune_feuille", "")
 
-    noms = {
-        f.nom: _nom_de_feuille_anonyme(f, table, options) for f in retenues
-    }
+    noms = {f.nom: _nom_de_feuille_anonyme(f, table, options) for f in retenues}
     if cible == "xlsx":
         return _convertir_vers_xlsx(destination, retenues, noms)
     if cible == "csv":
@@ -3533,9 +3408,7 @@ def _convertir_vers_repertoire(destination, feuilles, options, noms=None):
     pris = set()
     ecrits = []
     for feuille in feuilles:
-        nom = nom_de_fichier_sur(
-            (noms or {}).get(feuille.nom, feuille.nom), pris
-        )
+        nom = nom_de_fichier_sur((noms or {}).get(feuille.nom, feuille.nom), pris)
         cible = os.path.join(destination, f"{nom}.csv")
         ecrits.extend(_ecrire_csv(cible, feuille, options))
     return ecrits
@@ -3586,9 +3459,7 @@ def _convertir_vers_json(destination, feuilles, noms=None):
     # déjà leurs noms d'onglet et de fichier, celui-ci écrasait.
     cles = _cles_distinctes([(noms or {}).get(f.nom, f.nom) for f in feuilles])
     for cle, feuille in zip(cles, feuilles):
-        etiquettes = _cles_distinctes(
-            feuille.etiquettes or _noms_neutres(feuille)
-        )
+        etiquettes = _cles_distinctes(feuille.etiquettes or _noms_neutres(feuille))
         enregistrements = []
         for ligne in corps(feuille):
             enregistrements.append(
@@ -3630,9 +3501,7 @@ def _convertir_vers_xml(destination, feuilles):
     racine = ET.Element("table")
     etiquettes = [
         _nom_de_balise_sur(v, i)
-        for i, v in enumerate(
-            feuille.etiquettes or _noms_neutres(feuille), start=1
-        )
+        for i, v in enumerate(feuille.etiquettes or _noms_neutres(feuille), start=1)
     ]
     for ligne in corps(feuille):
         noeud = ET.SubElement(racine, "ligne")
@@ -3644,9 +3513,7 @@ def _convertir_vers_xml(destination, feuilles):
             champ.text = "" if rendu is None else str(rendu)
 
     def ecrivain(cible):
-        ET.ElementTree(racine).write(
-            cible, encoding="utf-8", xml_declaration=True
-        )
+        ET.ElementTree(racine).write(cible, encoding="utf-8", xml_declaration=True)
 
     _ecrire_atomique(destination, ecrivain)
     return [destination]

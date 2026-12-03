@@ -95,9 +95,7 @@ def identifiants(texte, termes=()):
 
     for trouve in HOME.finditer(texte):
         if trouve.group(1) not in HOME_PERMIS:
-            trouves.append(
-                ("compte", f"/home/{trouve.group(1)}/", trouve.start())
-            )
+            trouves.append(("compte", f"/home/{trouve.group(1)}/", trouve.start()))
 
     minuscules = texte.lower()
     for terme in termes:

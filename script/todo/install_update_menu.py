@@ -99,9 +99,7 @@ def destination(chemin, maintenant):
 
 
 def _git(clone, *args):
-    return subprocess.run(
-        ["git", "-C", clone, *args], capture_output=True, text=True
-    )
+    return subprocess.run(["git", "-C", clone, *args], capture_output=True, text=True)
 
 
 def refs_locales(clone):
@@ -115,9 +113,7 @@ def refs_locales(clone):
     )
     if fait.returncode:
         return {}
-    return dict(
-        ligne.rsplit(" ", 1) for ligne in fait.stdout.splitlines() if ligne
-    )
+    return dict(ligne.rsplit(" ", 1) for ligne in fait.stdout.splitlines() if ligne)
 
 
 def etat_clone(clone):
@@ -250,17 +246,13 @@ class InstallUpdateMenuMixin:
                 print(f"⚠  {t('No commit is frozen in the manifest files.')}")
                 print(f"   {t('Freeze the versions first.')}")
                 return None
-        plan = self._update_choisir_deplacements(
-            racine, maintenant or datetime.now()
-        )
+        plan = self._update_choisir_deplacements(racine, maintenant or datetime.now())
         if plan is None:
             return None
         deplaces = []
         for chemin, ancien in plan:
             try:
-                os.rename(
-                    os.path.join(racine, chemin), os.path.join(racine, ancien)
-                )
+                os.rename(os.path.join(racine, chemin), os.path.join(racine, ancien))
             except OSError as erreur:
                 print(f"❌ {t('Could not move')} {chemin} : {erreur}")
                 continue
@@ -290,13 +282,9 @@ class InstallUpdateMenuMixin:
             if self._is_yes(reponse):
                 plan.append((chemin, ancien))
             else:
-                print(
-                    f"   {t('Kept: repo sync will fail on this repository.')}"
-                )
+                print(f"   {t('Kept: repo sync will fail on this repository.')}")
                 garde = True
-        if garde and not self._is_yes(
-            input(f"💬 {t('Synchronize anyway? (y/N): ')}")
-        ):
+        if garde and not self._is_yes(input(f"💬 {t('Synchronize anyway? (y/N): ')}")):
             return None
         return plan
 
@@ -355,29 +343,21 @@ class InstallUpdateMenuMixin:
                 "refs/heads/*:refs/heads/*",
             )
             recopiees = refs_locales(nouveau)
-            copiees = sorted(
-                b for b, c in anciennes.items() if recopiees.get(b) == c
-            )
+            copiees = sorted(b for b, c in anciennes.items() if recopiees.get(b) == c)
             manquantes = sorted(set(anciennes) - set(copiees))
             if copiees:
                 print(f"✅ {t('Branches copied:')} {', '.join(copiees)}")
             if manquantes:
-                print(
-                    f"❌ {t('Branches not copied:')} {', '.join(manquantes)}"
-                )
+                print(f"❌ {t('Branches not copied:')} {', '.join(manquantes)}")
                 if fait.stderr.strip():
                     print(f"   {fait.stderr.strip()}")
         pertes = pertes_a_la_suppression(vieux, nouveau)
         if pertes:
-            print(
-                f"⚠️  {t('Old clone kept, deleting it would lose:')} {ancien}"
-            )
+            print(f"⚠️  {t('Old clone kept, deleting it would lose:')} {ancien}")
             for perte in pertes:
                 print(f"   {perte}")
             return
-        if self._is_yes(
-            input(f"💬 {t('Delete the old clone %s? (y/N): ') % ancien}")
-        ):
+        if self._is_yes(input(f"💬 {t('Delete the old clone %s? (y/N): ') % ancien}")):
             try:
                 shutil.rmtree(vieux)
             except OSError as erreur:

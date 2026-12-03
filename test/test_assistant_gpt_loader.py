@@ -89,9 +89,7 @@ class CeQuiEstRefuse(unittest.TestCase):
     def test_un_en_tete_qui_est_une_liste_est_refuse(self):
         """`safe_load` rend une `list` sans lever : le type est donc contrôlé
         avant toute lecture de champ."""
-        gpt, problemes = G.parse(
-            "---\n- un\n- deux\n---" + CORPS, stem="essai"
-        )
+        gpt, problemes = G.parse("---\n- un\n- deux\n---" + CORPS, stem="essai")
         self.assertIsNone(gpt)
         self.assertEqual(cles(problemes), [G.ENTETE_PAS_UN_DICTIONNAIRE])
         self.assertEqual(problemes[0].detail, "list")
@@ -161,8 +159,7 @@ class CeQuiEstRefuse(unittest.TestCase):
         """Une liste sous `requires` vient d'une indentation fautive. En
         tirer des exigences inventerait une classe de sûreté."""
         texte = (
-            "---\ngpt: 1\nname: N\ndescription: D\n"
-            "requires:\n  - hosting\n---" + CORPS
+            "---\ngpt: 1\nname: N\ndescription: D\nrequires:\n  - hosting\n---" + CORPS
         )
         gpt, problemes = G.parse(texte, stem="essai")
         self.assertIsNotNone(gpt)
@@ -175,9 +172,7 @@ class CeQuiEstSignaleSansEtreFatal(unittest.TestCase):
     def test_une_cle_inconnue_est_signalee_et_le_gpt_reste(self):
         """Une faute de frappe sur « requires » retirerait toutes les
         exigences en silence, donc la clé inconnue se dit."""
-        texte = (
-            "---\ngpt: 1\nname: N\ndescription: D\nrequiers: {}\n---" + CORPS
-        )
+        texte = "---\ngpt: 1\nname: N\ndescription: D\nrequiers: {}\n---" + CORPS
         gpt, problemes = G.parse(texte, stem="essai")
         self.assertIsNotNone(gpt)
         self.assertEqual(cles(problemes), [G.CLE_INCONNUE])
@@ -187,9 +182,7 @@ class CeQuiEstSignaleSansEtreFatal(unittest.TestCase):
     def test_name_fr_dans_le_depot_est_signale(self):
         """Le fichier des traductions est la source unique ; un `name_fr` ici
         en créerait une seconde."""
-        texte = (
-            "---\ngpt: 1\nname: N\ndescription: D\nname_fr: Nom\n---" + CORPS
-        )
+        texte = "---\ngpt: 1\nname: N\ndescription: D\nname_fr: Nom\n---" + CORPS
         gpt, problemes = G.parse(texte, stem="essai", from_repo=True)
         self.assertIsNotNone(gpt)
         self.assertEqual(cles(problemes), [G.NAME_FR_HORS_PLACE])
@@ -215,9 +208,7 @@ class HorsDuDepot(unittest.TestCase):
 
     def test_un_gpt_hors_du_depot_ne_peut_declarer_aucune_commande(self):
         texte = (
-            self.BASE
-            + "context:\n  commands:\n    - argv: [echo, salut]\n---"
-            + CORPS
+            self.BASE + "context:\n  commands:\n    - argv: [echo, salut]\n---" + CORPS
         )
         gpt, problemes = G.parse(texte, stem="essai", from_repo=False)
         self.assertIsNone(gpt)
@@ -365,9 +356,7 @@ class LesRacines(unittest.TestCase):
         def refuser(chemin):
             raise OSError("permission refusée")
 
-        gpts, problemes = G.load_all(
-            roots=[(self.depot.name, True)], read=refuser
-        )
+        gpts, problemes = G.load_all(roots=[(self.depot.name, True)], read=refuser)
         self.assertEqual(gpts, [])
         self.assertEqual(cles(problemes), [G.FICHIER_ILLISIBLE])
 

@@ -26,9 +26,7 @@ def faux_arecord(dossier, code_sortie, erreur=b""):
         flux.write(b"#!/usr/bin/env python3\n")
         flux.write(b"import sys\n")
         # Du son bruite : des octets qui ne sont pas de l'UTF-8 valide.
-        flux.write(
-            b"sys.stdout.buffer.write(bytes([0xf8, 0x00, 0xff, 0x7f] * 4000))\n"
-        )
+        flux.write(b"sys.stdout.buffer.write(bytes([0xf8, 0x00, 0xff, 0x7f] * 4000))\n")
         flux.write(b"sys.stderr.buffer.write(%r)\n" % erreur)
         flux.write(b"sys.exit(%d)\n" % code_sortie)
     os.chmod(chemin, os.stat(chemin).st_mode | stat.S_IEXEC)

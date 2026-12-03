@@ -81,9 +81,7 @@ def iscompatible(requirements, version):
 
     results = list()
 
-    for operator_string, requirement_string in parse_requirements(
-        requirements
-    ):
+    for operator_string, requirement_string in parse_requirements(requirements):
         operator = operators[operator_string]
         requirement_version = Version(requirement_string)
         # base_version keep only 3 and less value from semversion
@@ -135,9 +133,7 @@ def parse_requirements(line):
         if match:
             p = match.end()  # Skip comma
         elif not LINE_END.match(line, p):
-            raise ValueError(
-                "Expected ',' or end-of-list in", line, "at", line[p:]
-            )
+            raise ValueError("Expected ',' or end-of-list in", line, "at", line[p:])
 
     return specs
 

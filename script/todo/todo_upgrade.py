@@ -32,9 +32,7 @@ except Exception:  # pragma: no cover - fallback when i18n is unavailable
         return f"[0] {libelle}"
 
 
-new_path = os.path.normpath(
-    os.path.join(os.path.dirname(__file__), "..", "..")
-)
+new_path = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.append(new_path)
 
 from script.database import pg_connexion, pg_state
@@ -49,9 +47,7 @@ UPGRADE_DATABASE_CONFIG_LOG = ".venv.erplibre/odoo_database_migration_log.json"
 # UPGRADE_MODULE_CONFIG_LOG = ".venv.erplibre/odoo_module_migration_log.json"
 VENV_NAME_MODULE_MIGRATOR = ".venv"
 LST_PATH_OCA_ODOO_MODULE_MIGRATOR = ["script", "OCA_odoo-module-migrator"]
-PATH_OCA_ODOO_MODULE_MIGRATOR = "./" + "/".join(
-    LST_PATH_OCA_ODOO_MODULE_MIGRATOR
-)
+PATH_OCA_ODOO_MODULE_MIGRATOR = "./" + "/".join(LST_PATH_OCA_ODOO_MODULE_MIGRATOR)
 PATH_VENV_MODULE_MIGRATOR = os.path.join(
     PATH_OCA_ODOO_MODULE_MIGRATOR, VENV_NAME_MODULE_MIGRATOR
 )
@@ -59,9 +55,7 @@ PATH_SOURCE_VENV_MODULE_MIGRATOR = os.path.join(
     PATH_VENV_MODULE_MIGRATOR, "bin", "activate"
 )
 FILENAME_ODOO_VERSION = ".odoo-version"
-LOCAL_MANIFEST = os.path.join(
-    ".repo", "local_manifests", "erplibre_manifest.xml"
-)
+LOCAL_MANIFEST = os.path.join(".repo", "local_manifests", "erplibre_manifest.xml")
 # Module lists for a version bump. The shared, versioned defaults live under
 # script/; the per-database lists live under private/ (mirroring script/, like
 # script/todo/todo.json -> private/todo/todo_override.json). Which modules must
@@ -288,11 +282,7 @@ class TodoUpgrade:
         # Un journal écrit avant que l'étape 2 n'enregistre son propre drapeau
         # ne porte que state_1_update_all. Le travail a bien eu lieu ; le lire
         # ici évite de dire « non démarrée » d'une étape terminée.
-        if (
-            step == 2
-            and not dct_flag
-            and dct_progression.get("state_1_update_all")
-        ):
+        if step == 2 and not dct_flag and dct_progression.get("state_1_update_all"):
             return "✅", t("done early, before the neutralization")
         if not dct_flag:
             return "⬜", t("not started")
@@ -434,25 +424,19 @@ class TodoUpgrade:
         database_name = (
             old_dct_progression.get("config_database_name")
             or os.path.splitext(
-                os.path.basename(
-                    old_dct_progression.get("migration_file") or ""
-                )
+                os.path.basename(old_dct_progression.get("migration_file") or "")
             )[0]
             or "unknown"
         )
         stamp = datetime.datetime.now().strftime("%Y-%m-%d_%Hh%Mm%Ss")
-        directory = os.path.join(
-            PATH_MIGRATION_PRIVATE, database_name, "migration_log"
-        )
+        directory = os.path.join(PATH_MIGRATION_PRIVATE, database_name, "migration_log")
         path = os.path.join(directory, f"{database_name}_{stamp}.json")
         # Deux copies dans la même seconde portent le même horodatage. Écraser
         # la première annulerait exactement la perte qu'on cherche à éviter,
         # et sans rien dire.
         suffix = 2
         while os.path.exists(path):
-            path = os.path.join(
-                directory, f"{database_name}_{stamp}_{suffix}.json"
-            )
+            path = os.path.join(directory, f"{database_name}_{stamp}_{suffix}.json")
             suffix += 1
         payload = dict(old_dct_progression)
         payload["archived_at"] = str(datetime.datetime.now())
@@ -489,9 +473,7 @@ class TodoUpgrade:
             self.archive_progression(old_dct_progression, "restart_from_zero")
             return {}, True
         if answer == "r":
-            self.archive_progression(
-                old_dct_progression, "restart_same_backup"
-            )
+            self.archive_progression(old_dct_progression, "restart_same_backup")
             return {
                 "migration_file": old_dct_progression.get("migration_file"),
                 "date_create": old_dct_progression.get("date_create"),
@@ -590,9 +572,7 @@ class TodoUpgrade:
         Purement consultatif : il n'écrit rien sans « --reset … --apply », que
         l'on propose seulement après avoir montré le diff — réinitialiser une
         copie peut effacer une personnalisation réelle."""
-        script_path = os.path.join(
-            PATH_MIGRATION_GLOBAL, "reset_stale_cow_views.py"
-        )
+        script_path = os.path.join(PATH_MIGRATION_GLOBAL, "reset_stale_cow_views.py")
         if not os.path.exists(script_path):
             print(f"⚠️ {t('Tool not found')}: {script_path}")
             return
@@ -700,10 +680,7 @@ class TodoUpgrade:
             f"   {done}/{len(ctx['versions'])} "
             f"{t('version bumps migrated')}  ({done * 100 // total} %)"
         )
-        print(
-            "   "
-            + "  ".join(f"[{s['step']}]{s['icon']}" for s in ctx["steps"])
-        )
+        print("   " + "  ".join(f"[{s['step']}]{s['icon']}" for s in ctx["steps"]))
 
         print(f"\n── {t('Modules')} ──")
         if stats["origin_count"]:
@@ -750,9 +727,7 @@ class TodoUpgrade:
                 f"   [{index}] {snap['label']:<18} "
                 f"{str(snap['count']):>4} {t('views')}   {snap['taken_at']}"
             )
-        raw = input(
-            f"💬 {t('Diff which two? (e.g. 1,2 — blank to skip)')} : "
-        ).strip()
+        raw = input(f"💬 {t('Diff which two? (e.g. 1,2 — blank to skip)')} : ").strip()
         parts = [p.strip() for p in raw.replace(",", " ").split()]
         if len(parts) != 2 or not all(p.isdigit() for p in parts):
             return
@@ -822,8 +797,7 @@ class TodoUpgrade:
             if not isinstance(value, list):
                 continue
             per_bump = (
-                key.startswith("state_4_")
-                and key.endswith(("_odoo_lst", "_module"))
+                key.startswith("state_4_") and key.endswith(("_odoo_lst", "_module"))
             ) or key in STEP_4_PER_BUMP_KEY
             if not per_bump:
                 continue
@@ -831,11 +805,7 @@ class TodoUpgrade:
             # porte des listes, sur lesquelles le code fait .append() sans les
             # avoir revues. Un False à leur place plante le palier rejoué.
             dct_kept[key] = [
-                (
-                    item
-                    if i < index
-                    else ([] if isinstance(item, list) else False)
-                )
+                (item if i < index else ([] if isinstance(item, list) else False))
                 for i, item in enumerate(value)
             ]
         return dct_kept
@@ -973,9 +943,7 @@ class TodoUpgrade:
                 f"  [{item['step']}] {item['icon']}  {item['label']:<44}"
                 f" {item['detail']}"
             )
-        answer = input(
-            f"💬 {t('Replay from which step? (empty to cancel)')} : "
-        )
+        answer = input(f"💬 {t('Replay from which step? (empty to cancel)')} : ")
         answer = (answer or "").strip()
         if not answer.isdigit() or int(answer) > MIGRATION_STEP[-1][0]:
             print(f"⚠️ {t('Unknown choice, continuing where it stopped')}.")
@@ -1013,10 +981,7 @@ class TodoUpgrade:
         # The module search fills an in-memory dict the later steps rely on;
         # it must run again even when step 0 itself is kept.
         dct_kept["state_0_search_missing_module"] = False
-        print(
-            f"⏪ {t('Replaying from step')} {step} —"
-            f" {t(dict(MIGRATION_STEP)[step])}"
-        )
+        print(f"⏪ {t('Replaying from step')} {step} — {t(dict(MIGRATION_STEP)[step])}")
         return dct_kept
 
     def on_file_selected(self, file_path):
@@ -1062,12 +1027,8 @@ class TodoUpgrade:
             status = input("💬 What do you choose : ").strip().lower()
             if status == "n":
                 module_name = input("💬 Module name : ").strip().lower()
-                from_version = int(
-                    input("💬 From odoo version (12 to 18) : ").strip()
-                )
-                to_version = int(
-                    input("💬 To odoo version (12 to 18) : ").strip()
-                )
+                from_version = int(input("💬 From odoo version (12 to 18) : ").strip())
+                to_version = int(input("💬 To odoo version (12 to 18) : ").strip())
                 self.switch_odoo(from_version)
                 # TODO detect path
                 (
@@ -1076,11 +1037,7 @@ class TodoUpgrade:
                     lst_module_exist,
                     lst_module_error,
                 ) = self.check_addons_exist([module_name], get_all_info=True)
-                if (
-                    lst_module_missing
-                    or lst_module_duplicate
-                    or lst_module_error
-                ):
+                if lst_module_missing or lst_module_duplicate or lst_module_error:
                     if lst_module_missing:
                         print(f"Missing list : {lst_module_missing}")
                     if lst_module_duplicate:
@@ -1109,17 +1066,13 @@ class TodoUpgrade:
             return
 
         if not from_version:
-            from_version = int(
-                input("💬 From odoo version (12 to 18) : ").strip()
-            )
+            from_version = int(input("💬 From odoo version (12 to 18) : ").strip())
         if not to_version:
             to_version = int(input("💬 To odoo version (12 to 18) : ").strip())
 
         # TODO ask option direct migration
 
-        lst_version_to_update = [
-            (a, a + 1) for a in range(from_version, to_version)
-        ]
+        lst_version_to_update = [(a, a + 1) for a in range(from_version, to_version)]
         # lst_version_to_update = [(from_version, to_version)]
         # for actual_version in range(from_version, to_version):
         #     next_version = actual_version + 1
@@ -1127,12 +1080,8 @@ class TodoUpgrade:
             set_path_migrate_addons = set()
 
             if not lst_dir_path:
-                if os.path.exists(
-                    os.path.join(self.dir_path, "__manifest__.py")
-                ):
-                    lst_dir_path = [
-                        [os.path.basename(self.dir_path), self.dir_path]
-                    ]
+                if os.path.exists(os.path.join(self.dir_path, "__manifest__.py")):
+                    lst_dir_path = [[os.path.basename(self.dir_path), self.dir_path]]
                 else:
                     lst_dir_path = [
                         [a, os.path.join(self.dir_path, a)]
@@ -1248,9 +1197,7 @@ class TodoUpgrade:
                 print("List of path with migrate code :")
                 print(lst_path_git_clone_migrate)
                 print("ℹ To show repo status :\nmake repo_show_status")
-                self.ask(
-                    f"💬 {t('Check the migrated code, press to continue')} : "
-                )
+                self.ask(f"💬 {t('Check the migrated code, press to continue')} : ")
 
             # source_module_path = dct_module_result.get(
             #     "source_module_path"
@@ -1312,8 +1259,7 @@ class TodoUpgrade:
                 print(lst_module_to_migrate_all)
                 print("ℹ To show repo status :\nmake repo_show_status")
                 self.ask(
-                    f"💬 {t('Check the migrated code, press to continue')}"
-                    " (18) : "
+                    f"💬 {t('Check the migrated code, press to continue')} (18) : "
                 )
 
         if next_version == 17:
@@ -1347,8 +1293,7 @@ class TodoUpgrade:
                 print(lst_module_to_migrate_all)
                 print("ℹ To show repo status :\nmake repo_show_status")
                 self.ask(
-                    f"💬 {t('Check the migrated code, press to continue')}"
-                    " (17) : "
+                    f"💬 {t('Check the migrated code, press to continue')} (17) : "
                 )
 
     def execute_odoo_upgrade(self):
@@ -1437,9 +1382,7 @@ class TodoUpgrade:
         print(f"✅ {t('Detected Odoo CE version')} '{odoo_actual_version}'.")
 
         # print("What is your actual Odoo version?")
-        lst_version, lst_version_installed, odoo_installed_version = (
-            get_odoo_version()
-        )
+        lst_version, lst_version_installed, odoo_installed_version = get_odoo_version()
 
         lst_odoo_version = [
             {"prompt_description": a.get("odoo_version")}
@@ -1477,11 +1420,7 @@ class TodoUpgrade:
                 )
             print(
                 f"💬 {t('Which version do you want to upgrade to?')}"
-                + (
-                    f" ({t('Enter =')} {default_version})"
-                    if default_version
-                    else ""
-                )
+                + (f" ({t('Enter =')} {default_version})" if default_version else "")
             )
             odoo_target_version = None
             cmd_no_found = True
@@ -1501,9 +1440,9 @@ class TodoUpgrade:
                     int_cmd = int(status)
                     if 0 < int_cmd <= len(lst_odoo_version):
                         cmd_no_found = False
-                        odoo_target_version = lst_odoo_version[
-                            int_cmd - 1
-                        ].get("prompt_description")
+                        odoo_target_version = lst_odoo_version[int_cmd - 1].get(
+                            "prompt_description"
+                        )
                 except ValueError:
                     pass
                 if cmd_no_found:
@@ -1516,13 +1455,9 @@ class TodoUpgrade:
         start_version = int(float(odoo_actual_version))
         end_version = int(float(odoo_target_version))
         range_version = range(start_version, end_version)
-        lst_module = sorted(
-            list(set(json_manifest_file_1.get("modules").keys()))
-        )
+        lst_module = sorted(list(set(json_manifest_file_1.get("modules").keys())))
         self.dct_module_per_version[start_version] = lst_module
-        self.dct_progression["dct_module_per_version"] = (
-            self.dct_module_per_version
-        )
+        self.dct_progression["dct_module_per_version"] = self.dct_module_per_version
         self.dct_progression["lst_module_per_version_origin"] = lst_module
         # TODO need support minor version, example 18.2, the .2 (no need for OCE OCB)
 
@@ -1568,9 +1503,7 @@ class TodoUpgrade:
                 )
                 if want_continue.strip().lower() != "y":
                     return
-                self.todo_upgrade_execute(
-                    f"make install_odoo_{iter_range_version}"
-                )
+                self.todo_upgrade_execute(f"make install_odoo_{iter_range_version}")
 
                 if not os.path.isfile(FILENAME_ODOO_VERSION):
                     print(
@@ -1606,24 +1539,18 @@ class TodoUpgrade:
                 lst_module_exist = []
             else:
                 for item_lst_module_exist in lst_module_exist:
-                    dct_module_exist[item_lst_module_exist[0]] = (
-                        item_lst_module_exist[1].replace(os.getcwd(), ".")
-                    )
+                    dct_module_exist[item_lst_module_exist[0]] = item_lst_module_exist[
+                        1
+                    ].replace(os.getcwd(), ".")
             if not lst_module_duplicate:
                 lst_module_duplicate = []
 
             lst_module_missing = sorted(list(set(lst_module_missing)))
-            self.dct_progression["len_lst_module_missing"] = len(
-                lst_module_missing
-            )
+            self.dct_progression["len_lst_module_missing"] = len(lst_module_missing)
             self.dct_progression["lst_module_missing"] = lst_module_missing
-            self.dct_progression["len_dct_module_exist"] = len(
-                lst_module_exist
-            )
+            self.dct_progression["len_dct_module_exist"] = len(lst_module_exist)
             self.dct_progression["dct_module_exist"] = dct_module_exist
-            self.dct_progression["len_lst_module_duplicate"] = len(
-                lst_module_duplicate
-            )
+            self.dct_progression["len_lst_module_duplicate"] = len(lst_module_duplicate)
 
             self.dct_progression["lst_module_duplicate"] = lst_module_duplicate
             self.write_config()
@@ -1762,9 +1689,7 @@ class TodoUpgrade:
                     self.dct_progression["state_2_done_early"] = True
                     self.write_config()
 
-            print(
-                f"✅ -> {t('Update the database before neutralizing, by module')}"
-            )
+            print(f"✅ -> {t('Update the database before neutralizing, by module')}")
 
         print(f"✅ -> {t('Neutralize the database')}")
         if do_neutralize:
@@ -1934,9 +1859,7 @@ class TodoUpgrade:
 
         self.dct_progression["state_4_reach_open_upgrade"] = True
         self.write_config()
-        lst_next_version = [
-            a for a in range(start_version + 1, end_version + 1)
-        ]
+        lst_next_version = [a for a in range(start_version + 1, end_version + 1)]
         lst_database_name_upgrade = [
             f"{database_name}_upgrade_{str(a)}" for a in lst_next_version
         ]
@@ -1960,9 +1883,7 @@ class TodoUpgrade:
             "state_4_search_missing_module", [False] * len(lst_next_version)
         )
 
-        nb_missing_value_switch_odoo = abs(
-            len(lst_switch_odoo) - len(lst_next_version)
-        )
+        nb_missing_value_switch_odoo = abs(len(lst_switch_odoo) - len(lst_next_version))
         if nb_missing_value_switch_odoo:
             lst_switch_odoo += [False] * nb_missing_value_switch_odoo
 
@@ -1985,9 +1906,7 @@ class TodoUpgrade:
         lst_module_to_delete_last_version = []
         for index, next_version in enumerate(lst_next_version):
             # Reinit the list
-            lst_module_missing_last_version = lst_module_missing_next_version[
-                :
-            ]
+            lst_module_missing_last_version = lst_module_missing_next_version[:]
             lst_module_to_delete_last_version.extend(lst_module_to_delete)
             lst_module_to_delete = []
 
@@ -2012,9 +1931,7 @@ class TodoUpgrade:
             self.dct_module_per_version[next_version] = sorted(
                 list(set(lst_module_to_analyse))
             )
-            self.dct_progression["dct_module_per_version"] = (
-                self.dct_module_per_version
-            )
+            self.dct_progression["dct_module_per_version"] = self.dct_module_per_version
 
             option_comment += 1
             msg = f"4.{index}.{chr(option_comment + 65)} - Clone Odoo"
@@ -2038,9 +1955,7 @@ class TodoUpgrade:
 
                 # Duplicate database
                 cmd_clone_database = f"./odoo_bin.sh db duplicate {last_database_name} {database_name_upgrade}"
-                status, cmd_executed = self.todo_upgrade_execute(
-                    cmd_clone_database
-                )
+                status, cmd_executed = self.todo_upgrade_execute(cmd_clone_database)
 
                 # Everything downstream runs against this clone: if it failed,
                 # do not mark it done (a rerun would skip the clone and migrate
@@ -2059,9 +1974,7 @@ class TodoUpgrade:
                 self.write_config()
                 print(f"✅ -> {t('Clone done for Odoo')}{next_version}")
             else:
-                print(
-                    f"✅ -> {t('Clone already done for Odoo')}{next_version}"
-                )
+                print(f"✅ -> {t('Clone already done for Odoo')}{next_version}")
 
             option_comment += 1
             msg = f"4.{index}.{chr(option_comment + 65)} - Uninstall module"
@@ -2073,9 +1986,7 @@ class TodoUpgrade:
             )
 
             if not lst_module_uninstall_module[index]:
-                lst_module_to_uninstall = (
-                    config_state_4_uninstall_module[index] or []
-                )
+                lst_module_to_uninstall = config_state_4_uninstall_module[index] or []
                 # Same file convention as step 1, one file per version bump:
                 # uninstall_module_list_odoo130_to_odoo140.txt is read HERE,
                 # right before the 13 -> 14 data migration. Without this the
@@ -2140,9 +2051,7 @@ class TodoUpgrade:
             self.dct_progression["config_state_4_install_module"] = (
                 config_state_4_install_module
             )
-            self.dct_progression["state_4_install_module"] = (
-                lst_module_install_module
-            )
+            self.dct_progression["state_4_install_module"] = lst_module_install_module
             self.write_config()
 
             option_comment += 1
@@ -2152,18 +2061,11 @@ class TodoUpgrade:
             if not lst_switch_odoo[index]:
                 self.switch_odoo(next_version)
                 lst_switch_odoo[index] = True
-                self.dct_progression["state_4_switch_odoo_lst"] = (
-                    lst_switch_odoo
-                )
+                self.dct_progression["state_4_switch_odoo_lst"] = lst_switch_odoo
                 self.write_config()
-                print(
-                    f"✅ -> {t('Switch done with update for Odoo')}"
-                    f"{next_version}"
-                )
+                print(f"✅ -> {t('Switch done with update for Odoo')}{next_version}")
             else:
-                print(
-                    f"✅ -> {t('Switch already done for Odoo')}{next_version}"
-                )
+                print(f"✅ -> {t('Switch already done for Odoo')}{next_version}")
 
             lst_state_4_module_migrate_code = self.dct_progression.get(
                 "config_state_4_module_to_migrate_code",
@@ -2173,24 +2075,19 @@ class TodoUpgrade:
                 "config_state_4_module_to_migrate_code"
                 not in self.dct_progression.keys()
             ):
-                self.dct_progression[
-                    "config_state_4_module_to_migrate_code"
-                ] = lst_state_4_module_migrate_code
+                self.dct_progression["config_state_4_module_to_migrate_code"] = (
+                    lst_state_4_module_migrate_code
+                )
             lst_module_to_migrate = lst_state_4_module_migrate_code[index]
 
             option_comment += 1
-            msg = (
-                f"4.{index}.{chr(option_comment + 65)} - Search missing module"
-            )
+            msg = f"4.{index}.{chr(option_comment + 65)} - Search missing module"
             self.add_comment_progression(msg)
 
             if not lst_module_search_missing_module[index]:
                 lst_module_to_analyse_updated = []
                 for bd_module in lst_module_to_analyse:
-                    if (
-                        lst_module_to_uninstall
-                        and bd_module in lst_module_to_uninstall
-                    ):
+                    if lst_module_to_uninstall and bd_module in lst_module_to_uninstall:
                         # Ignore check if uninstall before
                         continue
                     lst_module_to_analyse_updated.append(bd_module)
@@ -2246,12 +2143,10 @@ class TodoUpgrade:
                     for index_missing_module, module_missing in enumerate(
                         lst_module_missing_next_version
                     ):
-                        old_path = self.dct_progression.get(
-                            "dct_module_exist", {}
-                        ).get(module_missing)
-                        print(
-                            f"[{index_missing_module}] {module_missing} - {old_path}"
+                        old_path = self.dct_progression.get("dct_module_exist", {}).get(
+                            module_missing
                         )
+                        print(f"[{index_missing_module}] {module_missing} - {old_path}")
                     print(f"[a] {t('All of the list above')}")
                     print(f"[e] {t('Add an extra custom one')}")
 
@@ -2282,23 +2177,17 @@ class TodoUpgrade:
                             is_delete_all = True
                             lst_module_to_delete = [
                                 lst_module_missing_next_version[a]
-                                for a in range(
-                                    len(lst_module_missing_next_version)
-                                )
+                                for a in range(len(lst_module_missing_next_version))
                             ]
                         else:
                             # TODO show error if the index is wrong
                             lst_want_continue_number = [
-                                int(a)
-                                for a in lst_want_continue
-                                if a.isdigit()
+                                int(a) for a in lst_want_continue if a.isdigit()
                             ]
                             lst_module_to_delete = [
                                 lst_module_missing_next_version[a]
                                 for a in lst_want_continue_number
-                                if 0
-                                <= a
-                                < len(lst_module_missing_next_version)
+                                if 0 <= a < len(lst_module_missing_next_version)
                             ]
                             if len(lst_module_to_delete) == len(
                                 lst_module_missing_next_version
@@ -2307,23 +2196,17 @@ class TodoUpgrade:
 
                         if next_version == 15:
                             lst_module_to_delete.append("users_default_groups")
-                            lst_module_to_delete.append(
-                                "web_editor_backend_context"
-                            )
+                            lst_module_to_delete.append("web_editor_backend_context")
                             lst_module_to_delete.append(
                                 "website_google_analytics_fixed"
                             )
                         elif next_version == 17:
-                            lst_module_to_delete.append(
-                                "export_delete_login_log"
-                            )
+                            lst_module_to_delete.append("export_delete_login_log")
                         elif next_version == 18:
                             lst_module_to_delete.append(
                                 "base_attachment_object_storage"
                             )
-                            lst_module_to_delete.append(
-                                "user_password_strength"
-                            )
+                            lst_module_to_delete.append("user_password_strength")
 
                         if "e" in lst_want_continue:
                             want_continue = (
@@ -2398,25 +2281,19 @@ class TodoUpgrade:
                                 f" {lst_module_duplicate_last}"
                             )
                         if lst_module_error_last:
-                            print(
-                                f"{t('Module error')} : {lst_module_error_last}"
-                            )
+                            print(f"{t('Module error')} : {lst_module_error_last}")
 
                         if lst_module_exist_last:
-                            odoo_name_last_version = (
-                                f"odoo{next_version - 1}.0"
-                            )
+                            odoo_name_last_version = f"odoo{next_version - 1}.0"
                             odoo_name_actual_version = f"odoo{next_version}.0"
                             for (
                                 module_name,
                                 module_path,
                             ) in lst_module_exist_last:
                                 module_dir_path = os.path.dirname(module_path)
-                                module_dir_path_new_version = (
-                                    module_dir_path.replace(
-                                        odoo_name_last_version,
-                                        odoo_name_actual_version,
-                                    )
+                                module_dir_path_new_version = module_dir_path.replace(
+                                    odoo_name_last_version,
+                                    odoo_name_actual_version,
                                 )
                                 module_dir_path_manifest = os.path.join(
                                     module_path, "__manifest__.py"
@@ -2443,9 +2320,9 @@ class TodoUpgrade:
                                     dct_module_to_migrate_module
                                 )
 
-                    self.dct_progression[
-                        "config_state_4_module_to_migrate_code"
-                    ][index] = lst_module_to_migrate
+                    self.dct_progression["config_state_4_module_to_migrate_code"][
+                        index
+                    ] = lst_module_to_migrate
                     self.write_config()
 
                     self.switch_odoo(next_version)
@@ -2478,9 +2355,7 @@ class TodoUpgrade:
                 config_migrate_repo = self.dct_progression.get(
                     "config_migrate_repo", False
                 )
-                self.dct_progression["config_migrate_repo"] = (
-                    config_migrate_repo
-                )
+                self.dct_progression["config_migrate_repo"] = config_migrate_repo
 
                 if config_migrate_repo:
                     dct_module_result = self.search_module_to_move(
@@ -2491,39 +2366,29 @@ class TodoUpgrade:
                     #  git stash
                     #  call odoo-module-migrate, without commit
 
-                    source_module_path = dct_module_result.get(
-                        "source_module_path"
-                    )
+                    source_module_path = dct_module_result.get("source_module_path")
                     if not source_module_path:
                         _logger.error(
                             f"Missing source module path '{source_module_path}'"
                         )
                     else:
-                        if os.path.exists(
-                            os.path.join(source_module_path, ".git")
-                        ):
+                        if os.path.exists(os.path.join(source_module_path, ".git")):
                             self.todo_upgrade_execute(
                                 f"cd '{source_module_path}' && git stash && cd ~-"
                             )
 
-                    target_module_path = dct_module_result.get(
-                        "target_module_path"
-                    )
+                    target_module_path = dct_module_result.get("target_module_path")
                     if not target_module_path:
                         _logger.error(
                             f"Missing target module path '{target_module_path}'"
                         )
                     else:
-                        if os.path.exists(
-                            os.path.join(target_module_path, ".git")
-                        ):
+                        if os.path.exists(os.path.join(target_module_path, ".git")):
                             self.todo_upgrade_execute(
                                 f"cd '{target_module_path}' && git stash && cd ~-"
                             )
 
-                    lst_module_to_migrate_all = dct_module_result.get(
-                        "lst_module", []
-                    )
+                    lst_module_to_migrate_all = dct_module_result.get("lst_module", [])
                 else:
                     lst_module_to_migrate_all = []
 
@@ -2542,13 +2407,10 @@ class TodoUpgrade:
                 )
                 self.write_config()
 
-                print(
-                    f"✅ -> {t('Module upgrade done for Odoo')}{next_version}"
-                )
+                print(f"✅ -> {t('Module upgrade done for Odoo')}{next_version}")
             else:
                 print(
-                    f"✅ -> {t('Module upgrade already done for Odoo')}"
-                    f"{next_version}"
+                    f"✅ -> {t('Module upgrade already done for Odoo')}{next_version}"
                 )
 
             option_comment += 1
@@ -2606,20 +2468,13 @@ class TodoUpgrade:
                         lst_fix_migration_odoo
                     )
                     self.write_config()
-                    print(
-                        f"✅ -> {t('Migration fix done for Odoo')}"
-                        f"{next_version}"
-                    )
+                    print(f"✅ -> {t('Migration fix done for Odoo')}{next_version}")
                 else:
                     print(
-                        f"✅ -> {t('No migration fix to run for Odoo')}"
-                        f"{next_version}"
+                        f"✅ -> {t('No migration fix to run for Odoo')}{next_version}"
                     )
             else:
-                print(
-                    f"✅ -> {t('Migration fix already done for Odoo')}"
-                    f"{next_version}"
-                )
+                print(f"✅ -> {t('Migration fix already done for Odoo')}{next_version}")
 
             for path_git_clone_migrate in lst_path_git_clone_migrate:
                 cmd = f"./script/code/git_commit_migration_addons_path.py --path {path_git_clone_migrate} --odoo_version {next_version}.0"
@@ -2635,9 +2490,7 @@ class TodoUpgrade:
                 )
 
                 # Update config with OCA_OpenUpgrade
-                ignore_path = (
-                    "--ignore-odoo-path " if next_version <= 13 else ""
-                )
+                ignore_path = "--ignore-odoo-path " if next_version <= 13 else ""
                 extra_addons_path_extra = (
                     f",{path_addons_openupgrade}/addons,{path_addons_openupgrade}/odoo/addons"
                     if next_version <= 13
@@ -2654,10 +2507,7 @@ class TodoUpgrade:
                     f"🚸 {t('Please validate the commits after the code')}"
                     f" {t('migration.')}"
                 )
-                print(
-                    f"ℹ {t('To show the repo status')} :"
-                    "\nmake repo_show_status"
-                )
+                print(f"ℹ {t('To show the repo status')} :\nmake repo_show_status")
                 print(
                     f"🚸 {t('Please validate this path in config.conf')} :"
                     f" '{path_addons_openupgrade}'."
@@ -2668,9 +2518,7 @@ class TodoUpgrade:
                 ).strip()
                 # The technique change at version 14
                 if next_version <= 13:
-                    erplibre_version = self.install_OCA_openupgrade(
-                        next_version
-                    )
+                    erplibre_version = self.install_OCA_openupgrade(next_version)
                     cmd_upgrade = f".venv.{erplibre_version}/bin/python ./odoo{next_version}.0/OCA_OpenUpgrade/odoo-bin -c ./config.conf --update all --no-http --stop-after-init -d {database_name_upgrade}"
                 else:
                     cmd_upgrade = f"./run.sh --upgrade-path=./odoo{next_version}.0/OCA_OpenUpgrade/openupgrade_scripts/scripts --update all -c config.conf --stop-after-init --no-http --load=base,web,openupgrade_framework -d {database_name_upgrade}"
@@ -2689,9 +2537,7 @@ class TodoUpgrade:
                 # 12->13: 16 copies dropped, 13 created, children re-parented),
                 # and rewrites the arch of many others. Without a before/after
                 # record, "the site looks wrong" cannot be investigated.
-                self.snapshot_cow_views(
-                    database_name_upgrade, f"before_{next_version}"
-                )
+                self.snapshot_cow_views(database_name_upgrade, f"before_{next_version}")
 
                 # Take the copies that cannot survive this bump out of the way,
                 # otherwise the data migration dies on them. Offered, not
@@ -2705,9 +2551,7 @@ class TodoUpgrade:
                 # intermediate database from the previous version.
                 status, cmd_executed = self.todo_upgrade_execute(
                     cmd_upgrade,
-                    new_env={
-                        "OPENUPGRADE_TARGET_VERSION": f"{next_version}.0"
-                    },
+                    new_env={"OPENUPGRADE_TARGET_VERSION": f"{next_version}.0"},
                     wait_at_error=False,
                 )
 
@@ -2721,9 +2565,7 @@ class TodoUpgrade:
                     # it from the pristine source. Without this the replay
                     # would restart OpenUpgrade on top of the broken clone.
                     lst_clone_odoo[index] = False
-                    self.dct_progression["state_4_clone_odoo_lst"] = (
-                        lst_clone_odoo
-                    )
+                    self.dct_progression["state_4_clone_odoo_lst"] = lst_clone_odoo
                     # Tout ce qui a été fait À ce clone meurt avec lui : la
                     # base reconstruite est une copie neuve de la version
                     # précédente et réclame la même préparation. Laisser ces
@@ -2758,9 +2600,7 @@ class TodoUpgrade:
                     )
                     return
 
-                self.snapshot_cow_views(
-                    database_name_upgrade, f"after_{next_version}"
-                )
+                self.snapshot_cow_views(database_name_upgrade, f"after_{next_version}")
                 self.diff_cow_views(
                     database_name_upgrade,
                     f"before_{next_version}",
@@ -2772,9 +2612,7 @@ class TodoUpgrade:
                 self.repair_cow_render(database_name_upgrade)
 
                 lst_upgrade_odoo[index] = cmd_upgrade
-                self.dct_progression["state_4_upgrade_odoo_lst"] = (
-                    lst_upgrade_odoo
-                )
+                self.dct_progression["state_4_upgrade_odoo_lst"] = lst_upgrade_odoo
                 self.write_config()
 
                 # ICI seulement la correction est possible : le checkout est
@@ -2828,10 +2666,7 @@ class TodoUpgrade:
                         f" -d {database_name_upgrade} --apply"
                     )
 
-                print(
-                    f"✅ -> {t('Database upgrade done for Odoo')}"
-                    f"{next_version}"
-                )
+                print(f"✅ -> {t('Database upgrade done for Odoo')}{next_version}")
 
                 # Update config without OCA_OpenUpgrade
                 cmd_update_config = f"./script/git/git_repo_update_group.py && ./script/generate_config.sh"
@@ -2874,9 +2709,7 @@ class TodoUpgrade:
                 # seule fois — et retenue, donc valable après une reprise.
                 if self.dct_progression.get("state_4_selenium_every_bump"):
                     status = "y"
-                    print(
-                        f"ℹ -> {t('Testing every bump, as chosen earlier.')}"
-                    )
+                    print(f"ℹ -> {t('Testing every bump, as chosen earlier.')}")
                 else:
                     status = (
                         self.ask(
@@ -2887,23 +2720,18 @@ class TodoUpgrade:
                         .lower()
                     )
                     if status == "a":
-                        self.dct_progression["state_4_selenium_every_bump"] = (
-                            True
-                        )
+                        self.dct_progression["state_4_selenium_every_bump"] = True
                         self.write_config()
                         status = "y"
                 "make repo_show_status"
                 if status == "y":
-                    self.todo.prompt_execute_selenium_and_run_db(
-                        database_name_upgrade
-                    )
+                    self.todo.prompt_execute_selenium_and_run_db(database_name_upgrade)
                     status = self.ask(
                         f"💬 {t('Press enter to continue')} 4.{index} : "
                     ).strip()
             else:
                 print(
-                    f"✅ -> {t('Database upgrade already done for Odoo')}"
-                    f"{next_version}"
+                    f"✅ -> {t('Database upgrade already done for Odoo')}{next_version}"
                 )
 
         #
@@ -2924,19 +2752,14 @@ class TodoUpgrade:
         self.print_step(msg)
         self.add_comment_progression(msg)
 
-        cmd_backup_template = (
-            f"./odoo_bin.sh db dump {database_name_upgrade} --image"
-        )
+        cmd_backup_template = f"./odoo_bin.sh db dump {database_name_upgrade} --image"
         cmd_backup = f"{cmd_backup_template} {database_name_upgrade}_finish_{datetime.datetime.now().strftime('%Y%m%d%H%M%S')}"
         print(f"✨ {t('A backup can be created')} :\n{cmd_backup}")
         status = self.ask(
-            f"💬 {t('Export a backup?')}"
-            f" (Y/n, {t('or type filename.zip')}) : ",
+            f"💬 {t('Export a backup?')} (Y/n, {t('or type filename.zip')}) : ",
             default="y",
         ).strip()
-        cmd_backup = self.backup_command(
-            status, cmd_backup_template, cmd_backup
-        )
+        cmd_backup = self.backup_command(status, cmd_backup_template, cmd_backup)
         if cmd_backup:
             self.todo_upgrade_execute(cmd_backup)
 
@@ -2969,10 +2792,7 @@ class TodoUpgrade:
                 break
             print(f"[1] {t('to redo the command')}")
             if database_name:
-                print(
-                    f"[2] {t('Check the COW views that drifted')}"
-                    f" ({database_name})"
-                )
+                print(f"[2] {t('Check the COW views that drifted')} ({database_name})")
                 print(f"[3] {t('Reset one of them onto its module view')}")
                 print(f"[4] {t('Browse the differences full screen')}")
                 print(
@@ -3050,9 +2870,7 @@ class TodoUpgrade:
                 # rapport texte sans que rien ne distingue les deux.
                 self.run_on_terminal(
                     f"{PYTHON_BIN} ./"
-                    + os.path.join(
-                        PATH_MIGRATION_GLOBAL, "reset_stale_cow_views.py"
-                    )
+                    + os.path.join(PATH_MIGRATION_GLOBAL, "reset_stale_cow_views.py")
                     + f" -d {database_name} --tui"
                 )
                 continue
@@ -3085,9 +2903,7 @@ class TodoUpgrade:
             # l'autre ne justifie de rejouer la commande.
             return False
         reponse = (
-            self.ask(f"💬 {t('Correct them?')} (Y/n) : ", default="y")
-            .strip()
-            .lower()
+            self.ask(f"💬 {t('Correct them?')} (Y/n) : ", default="y").strip().lower()
         )
         if reponse not in ("y", "yes", "o"):
             return False
@@ -3140,9 +2956,7 @@ class TodoUpgrade:
         )[:6]:
             print(f"   {texte}")
         reponse = (
-            self.ask(f"💬 {t('Delete them?')} (Y/n) : ", default="y")
-            .strip()
-            .lower()
+            self.ask(f"💬 {t('Delete them?')} (Y/n) : ", default="y").strip().lower()
         )
         if reponse not in ("y", "yes", "o"):
             print(f"ℹ️  {t('Nothing was deleted.')}")
@@ -3230,16 +3044,12 @@ class TodoUpgrade:
 
         if os.path.exists(target_path_to_check):
             for dir_name in os.listdir(target_path_to_check):
-                source_module_path = os.path.join(
-                    source_path_to_check, dir_name
-                )
+                source_module_path = os.path.join(source_path_to_check, dir_name)
                 source_manifest_path = os.path.join(
                     source_module_path, "__manifest__.py"
                 )
 
-                target_module_path = os.path.join(
-                    target_path_to_check, dir_name
-                )
+                target_module_path = os.path.join(target_path_to_check, dir_name)
                 target_manifest_path = os.path.join(
                     target_module_path, "__manifest__.py"
                 )
@@ -3420,15 +3230,12 @@ class TodoUpgrade:
             # défaut : l'invite s'affiche comme sur un terminal, et l'on
             # garde tout de même le journal de la désinstallation.
             self.run_captured(
-                f"./script/addons/uninstall_addons_theme.sh"
-                f" {database_name} {theme}"
+                f"./script/addons/uninstall_addons_theme.sh {database_name} {theme}"
             )
 
     def stale_cow_keys(self, database_name):
         """Les clés des copies COW en retard, sans décor."""
-        script_path = os.path.join(
-            PATH_MIGRATION_GLOBAL, "reset_stale_cow_views.py"
-        )
+        script_path = os.path.join(PATH_MIGRATION_GLOBAL, "reset_stale_cow_views.py")
         if not os.path.exists(script_path):
             return []
         status, _cmd, output = self.todo_upgrade_execute(
@@ -3455,9 +3262,7 @@ class TodoUpgrade:
         """
         lst_key = self.stale_cow_keys(database_name)
         if not lst_key:
-            print(
-                f"✅ -> {t('No COW copy has drifted from its module view.')}"
-            )
+            print(f"✅ -> {t('No COW copy has drifted from its module view.')}")
             return False
         print(f"\n✨ {t('Drifted COW copies')} :")
         for index, key in enumerate(lst_key, start=1):
@@ -3580,8 +3385,7 @@ class TodoUpgrade:
             "smoke_public_url",
             f"{PYTHON_BIN}"
             " ./script/odoo/migration/smoke_public_url.py"
-            f" -d {database_name}"
-            + (" --internal-required" if neutralise else ""),
+            f" -d {database_name}" + (" --internal-required" if neutralise else ""),
         )
 
     def show_cow_drift(self, database_name, next_version, mode="diff"):
@@ -3663,8 +3467,7 @@ class TodoUpgrade:
                 texte = ligne.decode("utf-8", "replace").replace("\r", "")
                 try:
                     handle.write(
-                        execute.redact_secrets(self.RE_ANSI.sub("", texte))
-                        + "\n"
+                        execute.redact_secrets(self.RE_ANSI.sub("", texte)) + "\n"
                     )
                 except Exception:
                     return
@@ -3755,9 +3558,7 @@ class TodoUpgrade:
                 )
                 continue
             if answer == "a":
-                self.todo_upgrade_execute(
-                    f"{neutralize} --apply", wait_at_error=False
-                )
+                self.todo_upgrade_execute(f"{neutralize} --apply", wait_at_error=False)
                 print(
                     f"ℹ -> {t('Undo with')} :"
                     f" {neutralize.rsplit(' -t', 1)[0]} --restore"
@@ -3815,8 +3616,7 @@ class TodoUpgrade:
 
         if answer == "n":
             print(
-                "⚠️ -> Skipped. The data migration will very likely stop on"
-                " these views."
+                "⚠️ -> Skipped. The data migration will very likely stop on these views."
             )
             return
         self.todo_upgrade_execute(f"{cmd} --apply", wait_at_error=False)
@@ -3900,9 +3700,7 @@ class TodoUpgrade:
         """
         if not is_last_version:
             return
-        outil = os.path.join(
-            PATH_MIGRATION_GLOBAL, "restore_config_defaults.py"
-        )
+        outil = os.path.join(PATH_MIGRATION_GLOBAL, "restore_config_defaults.py")
         if not os.path.isfile(outil):
             return
         self.todo_upgrade_execute(
@@ -3912,9 +3710,7 @@ class TodoUpgrade:
 
     def diff_cow_views(self, database_name, label_before, label_after):
         """Print what the version bump did to the website COW views."""
-        directory = os.path.join(
-            PATH_MIGRATION_PRIVATE, database_name, "cow_snapshots"
-        )
+        directory = os.path.join(PATH_MIGRATION_PRIVATE, database_name, "cow_snapshots")
         path_before = os.path.join(directory, f"{label_before}.json")
         path_after = os.path.join(directory, f"{label_after}.json")
         if not (os.path.exists(path_before) and os.path.exists(path_after)):
@@ -4023,20 +3819,14 @@ class TodoUpgrade:
         print(f"    {t('one of them fails the whole uninstall command.')}")
         print()
         if lst_present:
-            print(
-                f"    {len(lst_present)} "
-                f"{t('are present and can be uninstalled:')}"
-            )
+            print(f"    {len(lst_present)} {t('are present and can be uninstalled:')}")
             for name in lst_present:
                 print(f"      {name}")
         else:
             print(f"    {t('No module of the list is present.')}")
         print()
         if lst_present:
-            print(
-                f"    [1] {t('Uninstall the present ones, skip the missing')}"
-                " *"
-            )
+            print(f"    [1] {t('Uninstall the present ones, skip the missing')} *")
         print(f"    [2] {t('Try the whole list anyway (it will fail)')}")
         print(f"    [3] {t('Uninstall nothing, continue')}")
         answer = self.ask(
@@ -4067,9 +3857,7 @@ class TodoUpgrade:
             next_version - 1, database_name
         )
         if lst_detail:
-            print(
-                f"✨ {t('Modules to uninstall before Odoo')}{next_version} :"
-            )
+            print(f"✨ {t('Modules to uninstall before Odoo')}{next_version} :")
             self.print_uninstall_reason(lst_detail)
         return list(dict.fromkeys(list(extra) + lst_file))
 
@@ -4080,9 +3868,7 @@ class TodoUpgrade:
             return
         # Sort out what the active code still holds BEFORE calling the script:
         # it aborts on the first missing name and takes the rest down with it.
-        lst_present, lst_missing = self.split_present_missing(
-            lst_module_to_uninstall
-        )
+        lst_present, lst_missing = self.split_present_missing(lst_module_to_uninstall)
         if lst_missing:
             self.add_comment_progression(
                 "uninstall - no code for: " + ", ".join(lst_missing)
@@ -4119,9 +3905,7 @@ class TodoUpgrade:
             self.add_comment_progression(
                 "uninstall - still installed: " + ", ".join(lst_left)
             )
-            print(
-                f"❌ {t('The uninstall did not take:')} {', '.join(lst_left)}"
-            )
+            print(f"❌ {t('The uninstall did not take:')} {', '.join(lst_left)}")
             print(f"   {t('Odoo exits 0 even when it removes nothing.')}")
 
         # Update list installed module — only what was REALLY uninstalled, so
@@ -4132,9 +3916,7 @@ class TodoUpgrade:
                 - (set(lst_module_to_uninstall) - set(lst_left))
             )
         )
-        self.dct_progression["dct_module_per_version"] = (
-            self.dct_module_per_version
-        )
+        self.dct_progression["dct_module_per_version"] = self.dct_module_per_version
         self.write_config()
 
     def uninstall_one_by_one(self, database_name, lst_module):
@@ -4172,15 +3954,10 @@ class TodoUpgrade:
         # Update list installed module
         self.dct_module_per_version[actual_version] = sorted(
             list(
-                set(
-                    self.dct_module_per_version[actual_version]
-                    + lst_module_to_install
-                )
+                set(self.dct_module_per_version[actual_version] + lst_module_to_install)
             )
         )
-        self.dct_progression["dct_module_per_version"] = (
-            self.dct_module_per_version
-        )
+        self.dct_progression["dct_module_per_version"] = self.dct_module_per_version
         self.write_config()
 
     def check_addons_exist(
@@ -4212,9 +3989,7 @@ class TodoUpgrade:
         int_odoo_version = int(float(odoo_version))
 
         # Expect odoo_version like 12.0
-        lst_version, lst_version_installed, odoo_installed_version = (
-            get_odoo_version()
-        )
+        lst_version, lst_version_installed, odoo_installed_version = get_odoo_version()
         if odoo_installed_version != f"odoo{int_odoo_version}.0":
             print(
                 f"⧖ -> Was '{odoo_installed_version}', Switch to odoo{int_odoo_version}.0"
@@ -4235,9 +4010,7 @@ class TodoUpgrade:
         # venv_oca_path = f"{openupgrade_path}/.venv"
         # if os.path.exists(venv_oca_path):
         #     return
-        lst_version, lst_version_installed, odoo_installed_version = (
-            get_odoo_version()
-        )
+        lst_version, lst_version_installed, odoo_installed_version = get_odoo_version()
         extract_version = f"{next_version}.0"
         dct_erplibre_info = [
             a for a in lst_version if a.get("odoo_version") == extract_version
@@ -4417,9 +4190,7 @@ class TodoUpgrade:
             # n'existent pas et le défaut redevient « continuer ».
             defaut = "3" if database_name else ""
             repare = False
-            wait_status, repare = self._prompt_on_error(
-                database_name, defaut, repare
-            )
+            wait_status, repare = self._prompt_on_error(database_name, defaut, repare)
 
             if wait_status == "1":
                 # Le rejeu AUTOMATIQUE est borné ; celui qu'on demande à la
@@ -4483,9 +4254,7 @@ class TodoUpgrade:
             branch_source = self.get_branch_name_from_local_manifest(
                 source_addons_path, f"{next_version}.0"
             )
-        branch_target = branch_source.replace(
-            str(next_version - 1), str(next_version)
-        )
+        branch_target = branch_source.replace(str(next_version - 1), str(next_version))
         # Get remote branch for actual version
         cmd_git_clone_migrate_source_same_target = (
             f"cd {source_addons_path} "
@@ -4547,9 +4316,7 @@ class TodoUpgrade:
         remote_address = lst_output[0].strip()
 
         # TODO some time, the clone has error, need to repeat
-        branch_to_clone = (
-            branch_target if has_existing_target_branch else branch_source
-        )
+        branch_to_clone = branch_target if has_existing_target_branch else branch_source
 
         cmd_git_clone = (
             f"cd {os.path.dirname(target_addons_path)} "
@@ -4581,8 +4348,8 @@ class TodoUpgrade:
         """
         relative_addons_path = addons_path.replace(os.getcwd() + "/", "")
         git_tool = GitTool()
-        dct_remote, dct_project, default_remote = (
-            git_tool.get_manifest_xml_info(filename=LOCAL_MANIFEST)
+        dct_remote, dct_project, default_remote = git_tool.get_manifest_xml_info(
+            filename=LOCAL_MANIFEST
         )
         for dct_repo in dct_project.values():
             path = dct_repo.get("@path")
@@ -4664,12 +4431,10 @@ class TodoUpgrade:
         if getattr(self, "_unnamed_adopted", False):
             return
         self._unnamed_adopted = True
-        source = os.path.join(
-            PATH_MIGRATION_PRIVATE, UNNAMED_MIGRATION, STEP_LOG_DIR
-        )
-        if not os.path.isdir(source) or os.path.abspath(
-            source
-        ) == os.path.abspath(chemin):
+        source = os.path.join(PATH_MIGRATION_PRIVATE, UNNAMED_MIGRATION, STEP_LOG_DIR)
+        if not os.path.isdir(source) or os.path.abspath(source) == os.path.abspath(
+            chemin
+        ):
             return
         for nom in sorted(os.listdir(source)):
             depart = os.path.join(source, nom)
@@ -4677,9 +4442,7 @@ class TodoUpgrade:
             if not os.path.isfile(depart):
                 continue
             try:
-                with open(
-                    depart, "r", encoding="utf-8", errors="replace"
-                ) as f:
+                with open(depart, "r", encoding="utf-8", errors="replace") as f:
                     contenu = f.read()
                 with open(arrivee, "a", encoding="utf-8") as f:
                     f.write(contenu)

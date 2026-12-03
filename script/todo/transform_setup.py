@@ -72,9 +72,7 @@ BINAIRE_REQUETES = "mdb-queries"
 
 def racine() -> str:
     """La racine du dépôt, quel que soit le répertoire courant."""
-    return os.path.normpath(
-        os.path.join(os.path.dirname(__file__), "..", "..")
-    )
+    return os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
 
 
 def venv_path() -> str:
@@ -219,9 +217,7 @@ def ensure(fmt: str, prompt: bool = True, ask=input) -> bool:
     """
     if available(fmt):
         return True
-    print(
-        f"\n⚠ {t('A dedicated environment is required to read this format.')}"
-    )
+    print(f"\n⚠ {t('A dedicated environment is required to read this format.')}")
     if not prompt:
         return False
     return create(ask=ask)

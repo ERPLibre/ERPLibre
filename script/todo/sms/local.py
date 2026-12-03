@@ -16,6 +16,7 @@ Odoo est lancé DÉTACHÉ. Le téléphone interroge le serveur toutes les trente
 secondes ; un serveur qui mourrait en fermant le menu ferait retomber la
 passerelle en panne sans que rien ne l'explique.
 """
+
 from __future__ import annotations
 
 import os
@@ -162,7 +163,7 @@ def step_odoo(todo, state):
             "--stop-after-init",
             f"--http-port={spec.odoo_port}",
             "--log-level=warn",
-        ]
+        ],
     )
     if res.returncode != 0:
         return False, (res.stderr or res.stdout).strip()[-800:]
@@ -251,8 +252,7 @@ def dispatch_state(spec: DemoSpec, uuid: str):
             spec.db_name,
             "-tAc",
             "SELECT state || '|' || coalesce(android_code,'') "
-            "FROM erplibre_sms_dispatch WHERE sms_uuid = %s LIMIT 1"
-            % _litteral(uuid),
+            "FROM erplibre_sms_dispatch WHERE sms_uuid = %s LIMIT 1" % _litteral(uuid),
         ],
         capture_output=True,
         text=True,
@@ -455,9 +455,7 @@ def start_server(spec: DemoSpec):
         # La mort du processus est lue AVANT le port : l'ordre inverse rendait
         # « prêt » pour un enfant mort dont un autre programme tenait le port.
         if processus.poll() is not None:
-            return False, (
-                f"{t('sms_local_server_died')} — {journal_serveur(spec)}"
-            )
+            return False, (f"{t('sms_local_server_died')} — {journal_serveur(spec)}")
         if _port_ouvert(spec.odoo_port):
             return True, f"PID {processus.pid} — port {spec.odoo_port}"
         time.sleep(1)

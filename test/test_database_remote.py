@@ -395,9 +395,7 @@ class TestListeBasesCli(unittest.TestCase):
         liste.assert_called_once_with(URL)
 
     def test_le_mode_lisible_annonce_puis_liste(self):
-        resultat, _liste = self.lancer(
-            "--odoo-url", URL, bases=["demo_a", "demo_b"]
-        )
+        resultat, _liste = self.lancer("--odoo-url", URL, bases=["demo_a", "demo_b"])
         self.assertEqual(
             [
                 f"Attempting to connect to Odoo at: {URL}",

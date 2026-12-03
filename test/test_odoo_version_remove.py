@@ -70,8 +70,7 @@ class Checkout(unittest.TestCase):
                 {
                     "current_odoo_version": "16.0",
                     "odoo_versions": {
-                        v: {"installed": True}
-                        for v in ("16.0", "17.0", "18.0")
+                        v: {"installed": True} for v in ("16.0", "17.0", "18.0")
                     },
                 }
             ),
@@ -122,9 +121,7 @@ class Checkout(unittest.TestCase):
 
     def projet(self, version, nom, amont, branche, profondeur=None):
         """Un dépôt git-repo de `version`, au stockage partagé `nom`."""
-        stockage = os.path.join(
-            self.r, ".repo", "project-objects", f"{nom}.git"
-        )
+        stockage = os.path.join(self.r, ".repo", "project-objects", f"{nom}.git")
         if not os.path.isdir(stockage):
             _git(self.tmp.name, "init", "-q", "--bare", stockage)
         gitdir = os.path.join(
@@ -132,9 +129,7 @@ class Checkout(unittest.TestCase):
         )
         os.makedirs(os.path.dirname(gitdir), exist_ok=True)
         _git(self.tmp.name, "init", "-q", "--bare", gitdir)
-        subprocess.run(
-            ["rm", "-rf", os.path.join(gitdir, "objects")], check=True
-        )
+        subprocess.run(["rm", "-rf", os.path.join(gitdir, "objects")], check=True)
         os.symlink(
             os.path.relpath(os.path.join(stockage, "objects"), gitdir),
             os.path.join(gitdir, "objects"),
@@ -218,9 +213,7 @@ class TestVersionsChoisies(unittest.TestCase):
 
     def test_un_numero_invalide_refuse_tout(self):
         for reponse in ("1 7", "1 0", "1 x", "-1"):
-            self.assertIsNone(
-                R.versions_choisies(reponse, self.CHOIX), reponse
-            )
+            self.assertIsNone(R.versions_choisies(reponse, self.CHOIX), reponse)
 
 
 class TestRetrait(Checkout):
@@ -261,19 +254,13 @@ class TestRetrait(Checkout):
         self.assertEqual(code, R.EXIT_OK, sortie)
         self.assertFalse(os.path.exists(os.path.join(self.r, "odoo16.0")))
         self.assertFalse(
-            os.path.exists(
-                os.path.join(self.r, ".repo", "projects", "odoo16.0")
-            )
+            os.path.exists(os.path.join(self.r, ".repo", "projects", "odoo16.0"))
         )
         # Le stockage que seul 16.0 utilisait part.
         self.assertFalse(
-            os.path.exists(
-                os.path.join(self.r, ".repo", "project-objects", "solo.git")
-            )
+            os.path.exists(os.path.join(self.r, ".repo", "project-objects", "solo.git"))
         )
-        with open(
-            os.path.join(self.r, ".repo", "installed_odoo_version.txt")
-        ) as fh:
+        with open(os.path.join(self.r, ".repo", "installed_odoo_version.txt")) as fh:
             self.assertEqual(fh.read(), "odoo18.0\nodoo17.0\n")
         with open(os.path.join(self.r, ".erplibre-state.json")) as fh:
             etat = json.load(fh)
@@ -285,9 +272,7 @@ class TestRetrait(Checkout):
         ).split()
         self.assertNotIn("refs/remotes/origin/16.0", refs)
         self.assertFalse(
-            os.path.lexists(
-                os.path.join(self.g18, "refs", "remotes", "origin", "HEAD")
-            )
+            os.path.lexists(os.path.join(self.g18, "refs", "remotes", "origin", "HEAD"))
         )
         self.assertIn("refs/remotes/origin/18.0", refs)
         self.assertIn("refs/remotes/origin/17.0", refs)
@@ -336,9 +321,7 @@ class TestRetrait(Checkout):
         self.assertEqual(
             os.listdir(os.path.join(self.r, ".repo", "project-objects")), []
         )
-        with open(
-            os.path.join(self.r, ".repo", "installed_odoo_version.txt")
-        ) as fh:
+        with open(os.path.join(self.r, ".repo", "installed_odoo_version.txt")) as fh:
             self.assertEqual(fh.read(), "")
         with open(os.path.join(self.r, ".erplibre-state.json")) as fh:
             etat = json.load(fh)

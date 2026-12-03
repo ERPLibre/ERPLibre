@@ -43,9 +43,7 @@ def get_config():
 
 def run_git_command(command, ignore_error=False):
     """Exécute une commande Git et gère les erreurs."""
-    result = subprocess.run(
-        command, capture_output=True, text=True, shell=True
-    )
+    result = subprocess.run(command, capture_output=True, text=True, shell=True)
     if result.returncode != 0 and not ignore_error:
         print(f"Error executing command: {' '.join(command)}")
         print(result.stderr)
@@ -58,9 +56,7 @@ def commit_by_directory():
     config = get_config()
 
     # Exécuter 'git status --porcelain' pour obtenir les fichiers modifiés
-    status_result = run_git_command(
-        f'cd "{config.path}" && git status --porcelain'
-    )
+    status_result = run_git_command(f'cd "{config.path}" && git status --porcelain')
     if status_result.returncode != 0:
         return
 
@@ -96,7 +92,9 @@ def commit_by_directory():
             run_git_command(f'cd "{config.path}" && git rm -r {directory}')
 
         # Crée le commit
-        commit_message = f"[{mig_prefix_msg}] {directory}: Migration to {config.odoo_version}"
+        commit_message = (
+            f"[{mig_prefix_msg}] {directory}: Migration to {config.odoo_version}"
+        )
         commit_result = run_git_command(
             f'cd "{config.path}" && git commit -m "{commit_message}"'
         )

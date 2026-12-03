@@ -9,6 +9,7 @@ une étape lancée ailleurs — un tableau de bord ouvert dans un autre terminal
 une installation détachée qui s'est terminée — apparaît sans qu'on ait à
 quitter le menu.
 """
+
 from __future__ import annotations
 
 import click
@@ -52,7 +53,7 @@ def prompt_execute_sms(todo, materiel: str = "mobile") -> None:
 [1] {t("sms_run_all")}
 {_lignes_etapes(state.spec)}
 {_lignes_de_queue(queue)}
-{retour(t('Back'))}"""
+{retour(t("Back"))}"""
         status = click.prompt(help_info)
         print()
         if status == "0":
@@ -97,8 +98,7 @@ def _lignes_etapes(spec) -> str:
     affiché et ce qui est exécuté.
     """
     return "\n".join(
-        f"[{index + 2}] {step.label_for(spec)}"
-        for index, step in enumerate(STEPS)
+        f"[{index + 2}] {step.label_for(spec)}" for index, step in enumerate(STEPS)
     )
 
 
@@ -119,9 +119,7 @@ def _entrees_de_queue(todo, state, materiel: str) -> list:
         # Lire les messages de l'appareil QU'ON DEMONTRE : sur le modem, le
         # telephone n'est pas branche, et `adb` ne repondrait rien.
         entrees.append((t("modem_sms_list"), _lister_sms_du_modem))
-    entrees.append(
-        (t("sms_call_menu"), lambda: _place_test_call(todo, state))
-    )
+    entrees.append((t("sms_call_menu"), lambda: _place_test_call(todo, state)))
     entrees.append((t("sms_open_tui"), lambda: _open_tui(todo, materiel)))
     numero = state.spec.test_number or t("sms_test_number_none")
     entrees.append(
@@ -137,9 +135,7 @@ def _entrees_de_queue(todo, state, materiel: str) -> list:
         )
     )
     if materiel == "mobile":
-        entrees.append(
-            (t("sms_pair_menu"), lambda: _appairer_par_usb(state))
-        )
+        entrees.append((t("sms_pair_menu"), lambda: _appairer_par_usb(state)))
     autre = _autre_materiel(materiel)
     entrees.append(
         (
@@ -149,9 +145,7 @@ def _entrees_de_queue(todo, state, materiel: str) -> list:
     )
     # L'entree qui detruit se lit en DERNIER, ou l'on ne tombe pas dessus en
     # visant sa voisine.
-    efface = (
-        t("sms_reset_local") if state.spec.mode == "local" else t("sms_reset")
-    )
+    efface = t("sms_reset_local") if state.spec.mode == "local" else t("sms_reset")
     entrees.append((efface, lambda: _reset(todo, state)))
     return entrees
 
@@ -227,8 +221,7 @@ def poser_la_config_par_usb(state) -> tuple:
             state.spec,
             spec_mod.ensure_secret(state.spec.materiel),
             url,
-            copie_vers=spec_mod.dossier(state.spec.materiel)
-            / appairage.COPIE,
+            copie_vers=spec_mod.dossier(state.spec.materiel) / appairage.COPIE,
         )
     except appairage.AppairageError as exc:
         return False, str(exc)
@@ -388,9 +381,7 @@ else:
         ).stdout.strip()
         if sortie and sortie != dernier:
             dernier = sortie
-            etat, duree, origine, motif = (sortie.split("|") + ["", "", ""])[
-                :4
-            ]
+            etat, duree, origine, motif = (sortie.split("|") + ["", "", ""])[:4]
             ligne = f"    {int(time.time() - debut):>3}s  {etat}"
             if duree and duree != "0":
                 ligne += f"  —  {duree} s ({origine or '?'})"
@@ -413,9 +404,7 @@ def _choose_test_number(state) -> None:
     from dataclasses import replace
 
     actuel = state.spec.test_number
-    print(
-        f"  {t('sms_test_number_current')} : {actuel or t('sms_test_number_none')}"
-    )
+    print(f"  {t('sms_test_number_current')} : {actuel or t('sms_test_number_none')}")
     print(f"  {t('sms_test_number_hint')}")
     saisi = input(f"  {t('sms_test_number_ask')}").strip()
     if not saisi:
@@ -433,10 +422,7 @@ def _choose_test_number(state) -> None:
     state.spec = replace(state.spec, test_number=saisi)
     spec_mod.save(state)
     print(f"  ✅ {t('sms_test_number_set')} {saisi}")
-    print(
-        f"  {t('sms_test_number_file')} "
-        f"{spec_mod.chemin_etat(state.spec.materiel)}"
-    )
+    print(f"  {t('sms_test_number_file')} {spec_mod.chemin_etat(state.spec.materiel)}")
 
 
 def _read_phone() -> None:
@@ -584,11 +570,13 @@ def _step_modem(state):
         return False, motif
 
     print()
-    print(agent_mod.render_agent_config(
-        state.spec,
-        spec_mod.ensure_secret(state.spec.materiel),
-        state.vm_ip,
-    ))
+    print(
+        agent_mod.render_agent_config(
+            state.spec,
+            spec_mod.ensure_secret(state.spec.materiel),
+            state.vm_ip,
+        )
+    )
     print()
     parti, detail = agent_mod.start_agent(state)
     print(f"  {'✅' if parti else '❌'} {t('sms_agent_label')} : {detail}")

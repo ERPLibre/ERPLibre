@@ -6,10 +6,6 @@ build-backend = "poetry.masonry.api"
 profile = "black"
 py_version = 312
 
-[tool.black]
-line-length = 79
-target-version = [ "py37",]
-
 [tool.poetry]
 name = "ERPLibre"
 version = "1.8.0"
@@ -35,7 +31,6 @@ babel = "2.10.3"
 bandit = "^1.9.4"
 base64io = "^1.0.3"
 beautifulsoup4 = "4.15.0"
-black = "26.10.1"
 bokeh = "3.6.3"
 boto3 = "1.43.117"
 botocore = "1.43.117"

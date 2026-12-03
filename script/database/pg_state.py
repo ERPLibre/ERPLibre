@@ -54,12 +54,9 @@ BINAIRE_INTROUVABLE = (
     "The installed PostgreSQL server binary was not found:"
     " restart PostgreSQL after any update of its package."
 )
-DECALAGE = (
-    "The running PostgreSQL server is not the installed one: restart it."
-)
+DECALAGE = "The running PostgreSQL server is not the installed one: restart it."
 DUMP_PLUS_RECENT = (
-    "This backup comes from a newer PostgreSQL than the server:"
-    " its restore may fail."
+    "This backup comes from a newer PostgreSQL than the server: its restore may fail."
 )
 TROP_ANCIEN_ODOO_20 = "Odoo 20 needs PostgreSQL 16 or later."
 

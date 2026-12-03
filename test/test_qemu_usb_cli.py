@@ -196,9 +196,7 @@ class Base(unittest.TestCase):
         self.sysfs = FauxSysfs(os.path.join(self.tmp, "sys"))
         self.sysfs.ajouter("usb3", "1d6b", "0003", 3, 1, cls="09")
         self.sysfs.ajouter("3-1", "046d", "c52b", 3, 2, "Souris")
-        self.sysfs.ajouter(
-            "3-2", "0fd9", "0080", 3, 5, "Stream Deck MK.2", "SERIE-A1"
-        )
+        self.sysfs.ajouter("3-2", "0fd9", "0080", 3, 5, "Stream Deck MK.2", "SERIE-A1")
         euid = mock.patch.object(UQ.os, "geteuid", return_value=self.EUID)
         euid.start()
         self.addCleanup(euid.stop)
@@ -330,9 +328,7 @@ class TestAttach(Base):
             live=xml_vm(hostdev("0fd9", "0080", 3, 5)),
             config=xml_vm(hostdev("0fd9", "0080")),
         )
-        code, out, _ = self.lancer(
-            hote, "attach", DOMAINE, "3.5", "--live", "--config"
-        )
+        code, out, _ = self.lancer(hote, "attach", DOMAINE, "3.5", "--live", "--config")
         self.assertEqual(code, 0)
         self.assertEqual(hote.envoyes, [])
         self.assertIn("already attached", out)
@@ -350,12 +346,8 @@ class TestAttach(Base):
         self.assertTrue(all("--inactive" in a for a in dumps))
 
     def test_deux_decks_identiques(self):
-        self.sysfs.ajouter(
-            "3-3", "0fd9", "0080", 3, 6, "Stream Deck MK.2", "SERIE-B2"
-        )
-        code, _, err = self.lancer(
-            Hote(), "attach", DOMAINE, "0fd9:0080", "--live"
-        )
+        self.sysfs.ajouter("3-3", "0fd9", "0080", 3, 6, "Stream Deck MK.2", "SERIE-B2")
+        code, _, err = self.lancer(Hote(), "attach", DOMAINE, "0fd9:0080", "--live")
         self.assertEqual(code, 2)
         self.assertIn("003.006", err)
         hote = Hote()
@@ -364,15 +356,11 @@ class TestAttach(Base):
         self.assertIn("<address bus='3' device='6'/>", hote.envoyes[0][2])
 
     def test_absent_de_l_hote(self):
-        code, _, err = self.lancer(
-            Hote(), "attach", DOMAINE, "0fd9:0090", "--live"
-        )
+        code, _, err = self.lancer(Hote(), "attach", DOMAINE, "0fd9:0090", "--live")
         self.assertEqual(code, 1)
         self.assertIn("--config", err)
         hote = Hote()
-        code, _, _ = self.lancer(
-            hote, "attach", DOMAINE, "0fd9:0090", "--config"
-        )
+        code, _, _ = self.lancer(hote, "attach", DOMAINE, "0fd9:0090", "--config")
         self.assertEqual(code, 0)
         self.assertEqual(len(hote.envoyes), 1)
 
@@ -383,9 +371,7 @@ class TestAttach(Base):
     def test_emplacement_vide_detache_avant_l_attachement(self):
         # VM démarrée sans le deck : libvirt marque son <hostdev> missing.
         hote = Hote(live=xml_vm(hostdev("0fd9", "0080", missing=True)))
-        code, _, err = self.lancer(
-            hote, "attach", DOMAINE, "0fd9:0080", "--live"
-        )
+        code, _, err = self.lancer(hote, "attach", DOMAINE, "0fd9:0080", "--live")
         self.assertEqual(code, 0, err)
         self.assertEqual(
             ["detach-device", "attach-device"],
@@ -413,9 +399,7 @@ class TestAttach(Base):
 
     def test_echec_virsh_rend_1(self):
         hote = Hote(echecs={"attach-device"})
-        code, _, err = self.lancer(
-            hote, "attach", DOMAINE, "0fd9:0080", "--live"
-        )
+        code, _, err = self.lancer(hote, "attach", DOMAINE, "0fd9:0080", "--live")
         self.assertEqual(code, 1)
         self.assertIn("refused", err)
 
@@ -459,18 +443,14 @@ class TestSudo(Base):
 
     def test_no_sudo(self):
         hote = Hote(sonde=1)
-        self.lancer(
-            hote, "attach", DOMAINE, "0fd9:0080", "--live", "--no-sudo"
-        )
+        self.lancer(hote, "attach", DOMAINE, "0fd9:0080", "--live", "--no-sudo")
         self.assertFalse(any(a[0] == "sudo" for a in hote.appels))
 
 
 class TestServiceDeck(Base):
     def test_service_actif_sans_yes_rend_3(self):
         hote = Hote(service="active")
-        code, _, err = self.lancer(
-            hote, "attach", DOMAINE, "0fd9:0080", "--live"
-        )
+        code, _, err = self.lancer(hote, "attach", DOMAINE, "0fd9:0080", "--live")
         self.assertEqual(code, 3)
         self.assertIn("--yes", err)
         self.assertEqual(hote.envoyes, [])
@@ -486,17 +466,13 @@ class TestServiceDeck(Base):
 
     def test_peripherique_autre_que_deck_ignore_le_service(self):
         hote = Hote(service="active")
-        code, _, _ = self.lancer(
-            hote, "attach", DOMAINE, "046d:c52b", "--live"
-        )
+        code, _, _ = self.lancer(hote, "attach", DOMAINE, "046d:c52b", "--live")
         self.assertEqual(code, 0)
         self.assertFalse(any("systemctl" in a for a in hote.appels))
 
     def test_config_seule_ne_demande_rien(self):
         hote = Hote(service="active")
-        code, out, _ = self.lancer(
-            hote, "attach", DOMAINE, "0fd9:0080", "--config"
-        )
+        code, out, _ = self.lancer(hote, "attach", DOMAINE, "0fd9:0080", "--config")
         self.assertEqual(code, 0)
         self.assertNotIn("systemctl stop", hote.verbes())
         self.assertIn("next start", out)
@@ -504,9 +480,7 @@ class TestServiceDeck(Base):
     def test_detach_propose_puis_relance(self):
         live = xml_vm(hostdev("0fd9", "0080", 3, 5))
         hote = Hote(service="inactive", live=live)
-        code, out, _ = self.lancer(
-            hote, "detach", DOMAINE, "0fd9:0080", "--live"
-        )
+        code, out, _ = self.lancer(hote, "detach", DOMAINE, "0fd9:0080", "--live")
         self.assertEqual(code, 0)
         self.assertIn("systemctl --user start " + UQ.DECK_SERVICE, out)
         self.assertNotIn("systemctl start", hote.verbes())
@@ -555,9 +529,7 @@ class TestReattach(Base):
         self.mapping = os.path.join(self.tmp, "usb-passthrough.json")
         with open(self.mapping, "w") as fh:
             fh.write(
-                QU.mapping_dumps(
-                    [{"vid": "0fd9", "pid": "0080", "domain": DOMAINE}]
-                )
+                QU.mapping_dumps([{"vid": "0fd9", "pid": "0080", "domain": DOMAINE}])
             )
 
     def reattach(self, hote, nom="3-2"):
@@ -654,9 +626,7 @@ class TestDebranchement(Base):
                 {"vid": "046d", "pid": "c52b", "domain": "vm-souris"},
             ]
         )
-        verrou = mock.patch.object(
-            UQ, "LOCK_PATH", os.path.join(self.tmp, "usb.lock")
-        )
+        verrou = mock.patch.object(UQ, "LOCK_PATH", os.path.join(self.tmp, "usb.lock"))
         verrou.start()
         self.addCleanup(verrou.stop)
 
@@ -715,9 +685,7 @@ class TestDebranchement(Base):
         self.assertIn("not attached", out)
 
     def test_vm_arretee(self):
-        hote = Hote(
-            etat="shut off", live=xml_vm(hostdev("0fd9", "0080", 3, 4))
-        )
+        hote = Hote(etat="shut off", live=xml_vm(hostdev("0fd9", "0080", 3, 4)))
         code, _, _ = self.debrancher(hote)
         self.assertEqual(code, 0)
         self.assertEqual(hote.envoyes, [])
@@ -772,9 +740,7 @@ class TestDebranchement(Base):
                 return super().__call__(argv, **kw)
 
         self.debrancher(Sonde(live=xml_vm(hostdev("0fd9", "0080", 3, 4))))
-        self.lancer(
-            Sonde(), "reattach", "--sysname", "3-2", "--mapping", self.mapping
-        )
+        self.lancer(Sonde(), "reattach", "--sysname", "3-2", "--mapping", self.mapping)
         self.assertTrue(tenus)
         self.assertTrue(all(tenus))
         self.assertEqual(0o600, stat.S_IMODE(os.stat(UQ.LOCK_PATH).st_mode))
@@ -793,17 +759,13 @@ class TestInstallation(Base):
     def test_pose_puis_rien_a_refaire(self):
         prefix = os.path.join(self.tmp, "racine")
         hote = Hote()
-        code, _, err = self.lancer(
-            hote, "install-autoreattach", "--prefix", prefix
-        )
+        code, _, err = self.lancer(hote, "install-autoreattach", "--prefix", prefix)
         self.assertEqual(code, 0, err)
         p = UQ.system_paths(prefix)
         with open(p["rule"]) as fh:
             self.assertIn('ATTR{idVendor}=="0fd9"', fh.read())
         with open(p["unit"]) as fh:
-            self.assertIn(
-                f"-I -B {QU.LIBEXEC_CLI} reattach --sysname %i", fh.read()
-            )
+            self.assertIn(f"-I -B {QU.LIBEXEC_CLI} reattach --sysname %i", fh.read())
         with open(p["detach_unit"]) as fh:
             self.assertIn(
                 f"-I -B {QU.LIBEXEC_CLI} detach-unplugged --instance %i",
@@ -815,9 +777,7 @@ class TestInstallation(Base):
             self.assertEqual(fh.read(), src.read())
         with open(p["lib"]) as fh, open(UQ.LIB_PATH) as src:
             self.assertEqual(fh.read(), src.read())
-        modeles = os.path.join(
-            os.path.dirname(UQ.LIB_PATH), "streamdeck_models.py"
-        )
+        modeles = os.path.join(os.path.dirname(UQ.LIB_PATH), "streamdeck_models.py")
         with open(p["models"]) as fh, open(modeles) as src:
             self.assertEqual(fh.read(), src.read())
         self.assertEqual(stat.S_IMODE(os.stat(p["cli"]).st_mode), 0o755)
@@ -826,9 +786,7 @@ class TestInstallation(Base):
             self.assertEqual(QU.mapping_loads(fh.read()), [])
         # Une arborescence préparée n'est pas le système : aucun rechargement.
         self.assertEqual(hote.appels, [])
-        code, out, _ = self.lancer(
-            hote, "install-autoreattach", "--prefix", prefix
-        )
+        code, out, _ = self.lancer(hote, "install-autoreattach", "--prefix", prefix)
         self.assertEqual(code, 0)
         self.assertNotIn("  + ", out)
 
@@ -852,9 +810,7 @@ class TestInstallation(Base):
         cache = os.path.join(p["libexec"], "__pycache__")
         os.makedirs(cache)
         Path(cache, "qemu_usb.cpython-3.pyc").write_bytes(b"")
-        code, _, _ = self.lancer(
-            Hote(), "remove-autoreattach", "--prefix", prefix
-        )
+        code, _, _ = self.lancer(Hote(), "remove-autoreattach", "--prefix", prefix)
         self.assertEqual(code, 0)
         for cle in (
             "rule",
@@ -870,9 +826,7 @@ class TestInstallation(Base):
         # /usr/local/libexec, /usr/local et /usr n'existaient pas dans
         # l'arborescence : l'installation les a créés, le retrait les ôte.
         self.assertFalse(os.path.exists(os.path.join(prefix, "usr")))
-        self.lancer(
-            Hote(), "remove-autoreattach", "--prefix", prefix, "--purge"
-        )
+        self.lancer(Hote(), "remove-autoreattach", "--prefix", prefix, "--purge")
         self.assertFalse(os.path.exists(p["mapping"]))
         self.assertFalse(os.path.exists(os.path.dirname(p["mapping"])))
 
@@ -884,16 +838,12 @@ class TestInstallation(Base):
         verrou = UQ.under(prefix, UQ.LOCK_PATH)
         os.makedirs(os.path.dirname(verrou))
         Path(verrou).write_bytes(b"")
-        code, out, _ = self.lancer(
-            Hote(), "remove-autoreattach", "--prefix", prefix
-        )
+        code, out, _ = self.lancer(Hote(), "remove-autoreattach", "--prefix", prefix)
         self.assertEqual(code, 0)
         self.assertFalse(os.path.lexists(verrou))
         self.assertIn("  - " + verrou, out)
         # Absent : rien à dire, rien d'échoué.
-        code, out, _ = self.lancer(
-            Hote(), "remove-autoreattach", "--prefix", prefix
-        )
+        code, out, _ = self.lancer(Hote(), "remove-autoreattach", "--prefix", prefix)
         self.assertEqual(code, 0)
         self.assertNotIn(verrou, out)
 
@@ -942,9 +892,7 @@ class TestInstallation(Base):
         with open(p["created"]) as fh:
             self.assertEqual(["/usr/local/libexec"], json.load(fh))
         self.lancer(Hote(), "remove-autoreattach", "--prefix", prefix)
-        self.assertFalse(
-            os.path.exists(os.path.join(prefix, "usr/local/libexec"))
-        )
+        self.assertFalse(os.path.exists(os.path.join(prefix, "usr/local/libexec")))
         self.assertTrue(os.path.isdir(os.path.join(prefix, "usr/local")))
 
     def test_un_fichier_etranger_garde_libexec_et_sa_liste(self):
@@ -969,9 +917,7 @@ class TestInstallation(Base):
             json.dump(["/etc/vide", "/usr/local/libexec", "../.."], fh)
         self.lancer(Hote(), "remove-autoreattach", "--prefix", prefix)
         self.assertTrue(os.path.isdir(etc_vide))
-        self.assertFalse(
-            os.path.exists(os.path.join(prefix, "usr/local/libexec"))
-        )
+        self.assertFalse(os.path.exists(os.path.join(prefix, "usr/local/libexec")))
         self.assertTrue(os.path.isdir(os.path.join(prefix, "usr/local")))
 
     def test_non_root_se_relance_sous_sudo(self):
@@ -1085,9 +1031,7 @@ class TestServiceRendu(Base):
         self.ecrire(self.DECK)
         p = UQ.system_paths(self.prefix)
         hote = Hote(service="inactive")
-        code, _, _ = self.lancer(
-            hote, "remove-autoreattach", "--prefix", self.prefix
-        )
+        code, _, _ = self.lancer(hote, "remove-autoreattach", "--prefix", self.prefix)
         self.assertEqual(code, 3)
         self.assertTrue(os.path.exists(p["rule"]))
         code, _, err = self.lancer(
@@ -1101,15 +1045,11 @@ class TestServiceRendu(Base):
         hote = Hote(service="inactive")
         self.ecrire(self.DECK)
         # Rien de posé : le retrait ne change rien au sort du deck.
-        code, _, _ = self.lancer(
-            hote, "remove-autoreattach", "--prefix", self.prefix
-        )
+        code, _, _ = self.lancer(hote, "remove-autoreattach", "--prefix", self.prefix)
         self.assertEqual(code, 0)
         self.lancer(Hote(), "install-autoreattach", "--prefix", self.prefix)
         self.ecrire({"vid": "046d", "pid": "c52b", "domain": DOMAINE})
-        code, _, _ = self.lancer(
-            hote, "remove-autoreattach", "--prefix", self.prefix
-        )
+        code, _, _ = self.lancer(hote, "remove-autoreattach", "--prefix", self.prefix)
         self.assertEqual(code, 0)
         self.assertEqual([], hote.verbes())
 
@@ -1121,9 +1061,7 @@ class TestCorrespondance(Base):
 
     def test_ajout_liste_retrait(self):
         prefix = os.path.join(self.tmp, "racine")
-        code, _, _ = self.mapping(
-            Hote(), "add", DOMAINE, "0fd9:0080", prefix=prefix
-        )
+        code, _, _ = self.mapping(Hote(), "add", DOMAINE, "0fd9:0080", prefix=prefix)
         self.assertEqual(code, 0)
         code, out, _ = self.mapping(Hote(), "list", "--json", prefix=prefix)
         self.assertEqual(
@@ -1145,9 +1083,7 @@ class TestCorrespondance(Base):
         self.assertIn('ATTR{idVendor}=="0fd9"', regle)
 
     def test_bus_dev_retient_la_serie_entre_jumeaux(self):
-        self.sysfs.ajouter(
-            "3-3", "0fd9", "0080", 3, 6, "Stream Deck MK.2", "SERIE-B2"
-        )
+        self.sysfs.ajouter("3-3", "0fd9", "0080", 3, 6, "Stream Deck MK.2", "SERIE-B2")
         prefix = os.path.join(self.tmp, "racine")
         code, _, _ = self.mapping(Hote(), "add", DOMAINE, "3.6", prefix=prefix)
         self.assertEqual(code, 0)

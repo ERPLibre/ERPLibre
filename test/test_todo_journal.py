@@ -19,9 +19,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..")))
 
 from script.execute import execute  # noqa: E402
 from script.todo import todo_journal  # noqa: E402
@@ -283,9 +281,7 @@ class TestJournalComplet(unittest.TestCase):
         self.etat = tempfile.mkdtemp(prefix="test_todo_journal_stdout_")
         self.addCleanup(shutil.rmtree, self.etat, ignore_errors=True)
         self.addCleanup(todo_journal.fermer)
-        self.chemin = todo_journal.ouvrir(
-            environ={"XDG_STATE_HOME": self.etat}
-        )
+        self.chemin = todo_journal.ouvrir(environ={"XDG_STATE_HOME": self.etat})
         self.assertIsNotNone(self.chemin)
 
     def contenu(self):
@@ -301,9 +297,7 @@ class TestJournalComplet(unittest.TestCase):
         self.assertIs(sys.stdout, avant)
 
     def test_une_commande_n_est_pas_recopiee_deux_fois(self):
-        execute.Execute().exec_command_live(
-            "echo unique-52", source_erplibre=False
-        )
+        execute.Execute().exec_command_live("echo unique-52", source_erplibre=False)
         texte = self.contenu()
         # « $ echo unique-52 » puis « unique-52 » : la commande et sa sortie,
         # une fois chacune, et non leur affichage en plus.
@@ -344,9 +338,7 @@ class TestJournalComplet(unittest.TestCase):
         self.assertIn("script-long-61\n", texte)
 
     def test_lancer_au_terminal_garde_commande_et_code(self):
-        fini = todo_journal.lancer_au_terminal(
-            ["sh", "-c", "exit 3"], check=False
-        )
+        fini = todo_journal.lancer_au_terminal(["sh", "-c", "exit 3"], check=False)
         self.assertEqual(fini.returncode, 3)
         texte = self.contenu()
         self.assertIn("$ sh -c exit 3", texte)
@@ -361,9 +353,7 @@ class TestJournalComplet(unittest.TestCase):
         self.assertIn("[code 5]", self.contenu())
 
     def test_la_commande_au_terminal_est_caviardee(self):
-        todo_journal.lancer_au_terminal(
-            "true --password invente-60", shell=True
-        )
+        todo_journal.lancer_au_terminal("true --password invente-60", shell=True)
         self.assertNotIn("invente-60", self.contenu())
 
     def test_la_session_en_cours_se_nomme(self):

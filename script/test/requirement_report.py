@@ -78,9 +78,7 @@ SORTE = "repo_unittest"
 MODELE = "devops.requirement.test"
 
 # La racine du dépôt : script/test/ est deux niveaux sous elle.
-RACINE = os.path.dirname(
-    os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-)
+RACINE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 # L'issue notée par unit_file.py → la valeur de `last_result` du registre.
 RESULTATS = {
@@ -173,9 +171,7 @@ def _pire(verdicts):
     réunit ceux des notes de même gravité."""
     pire = max(verdicts, key=lambda v: GRAVITE[v["result"]])
     journaux = [
-        v["log"]
-        for v in verdicts
-        if v["result"] == pire["result"] and v["log"]
+        v["log"] for v in verdicts if v["result"] == pire["result"] and v["log"]
     ]
     return _verdict(
         pire["result"],
@@ -251,9 +247,7 @@ def _affichable(url):
             hote += f":{morceaux.port}"
     except ValueError:
         pass
-    return urllib.parse.urlunsplit(
-        (morceaux.scheme, hote, morceaux.path, "", "")
-    )
+    return urllib.parse.urlunsplit((morceaux.scheme, hote, morceaux.path, "", ""))
 
 
 def avertir(message, sortie=None):
@@ -356,9 +350,7 @@ class Registre:
             if not chemin:
                 continue
             avant = r"(?<![\w.-])"
-            journal = re.sub(
-                avant + chemin + re.escape(os.sep), dessous, journal
-            )
+            journal = re.sub(avant + chemin + re.escape(os.sep), dessous, journal)
             journal = re.sub(avant + chemin + r"(?![\w.-])", seul, journal)
         return journal
 
@@ -440,9 +432,7 @@ class Registre:
         domaine += [["reference", "=like", motif] for motif in motifs]
         envoyes = mises_a_jour = 0
         try:
-            uid = self._appel(
-                "common", "login", [self.base, self.login, self.cle]
-            )
+            uid = self._appel("common", "login", [self.base, self.login, self.cle])
             if not uid:
                 raise RegistreIndisponible(
                     f"identifiants refusés pour « {self.login} »"
@@ -476,9 +466,7 @@ class Registre:
             raison = str(exc)
             if isinstance(exc, KeyboardInterrupt):
                 raison = "arrêté par Ctrl+C ou SIGTERM"
-            elif not isinstance(
-                exc, (RegistreIndisponible, urllib.error.URLError)
-            ):
+            elif not isinstance(exc, (RegistreIndisponible, urllib.error.URLError)):
                 raison = f"{type(exc).__name__}: {raison}"
             avertir(
                 self._masquer(

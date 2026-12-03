@@ -40,9 +40,7 @@ def context():
 
 class TestBackIsOffered(unittest.TestCase):
     def setUp(self):
-        self.addCleanup(
-            setattr, todo_i18n, "_current_lang", todo_i18n._current_lang
-        )
+        self.addCleanup(setattr, todo_i18n, "_current_lang", todo_i18n._current_lang)
         todo_i18n._current_lang = "en"
         self.ctx = context()
 
@@ -61,9 +59,7 @@ class TestBackIsOffered(unittest.TestCase):
 
     def test_the_action_exists(self):
         self.assertTrue(
-            hasattr(
-                run_resume_tui(self.ctx, run_app=False), "action_back_step"
-            )
+            hasattr(run_resume_tui(self.ctx, run_app=False), "action_back_step")
         )
 
 
@@ -71,9 +67,7 @@ class TestBackWorks(AsyncCase):
     """Piloté dans un terminal simulé : la touche mène bien au choix."""
 
     def setUp(self):
-        self.addCleanup(
-            setattr, todo_i18n, "_current_lang", todo_i18n._current_lang
-        )
+        self.addCleanup(setattr, todo_i18n, "_current_lang", todo_i18n._current_lang)
         todo_i18n._current_lang = "en"
         self.ctx = context()
 

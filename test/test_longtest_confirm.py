@@ -135,9 +135,7 @@ class TestConfirmationDesTestsLongs(unittest.TestCase):
             encoding="utf-8"
         )
         bloc = src[
-            src.index("def _longtest_defaire") : src.index(
-                "def _longtest_depart"
-            )
+            src.index("def _longtest_defaire") : src.index("def _longtest_depart")
         ]
         for appel in ("--detruire --dry-run", '"--detruire"'):
             self.assertIn(

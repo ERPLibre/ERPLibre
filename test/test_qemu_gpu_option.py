@@ -140,9 +140,7 @@ class LAbiFigee(unittest.TestCase):
         return hw_state(self.XML.format(attr=attr, accel=accel), False)
 
     def test_the_pinned_device_is_read(self):
-        self.assertEqual(
-            self._etat("virtio-vga")["video_device"], "virtio-vga"
-        )
+        self.assertEqual(self._etat("virtio-vga")["video_device"], "virtio-vga")
         self.assertEqual(self._etat()["video_device"], "")
 
     def test_a_non_gl_pin_defeats_the_requested_3d(self):
@@ -232,9 +230,7 @@ class LesGroupesGpuDeLInvite(unittest.TestCase):
             ("almalinux", "wheel"),
         ):
             with self.subTest(distro=distro):
-                self.assertIn(
-                    attendu, DQ.user_groups(distro, gpu=True).split(", ")
-                )
+                self.assertIn(attendu, DQ.user_groups(distro, gpu=True).split(", "))
 
     def test_opensuse_still_gets_no_admin_group(self):
         """Son cloud-init n'en met pas et « wheel » n'y est pas garanti :
@@ -273,9 +269,7 @@ class LesGroupesGpuDeLInvite(unittest.TestCase):
         self.assertLess(i_add, i_use)
 
     def test_the_preseed_says_nothing_when_gpu_is_off(self):
-        pre = DQ.build_preseed(
-            self._args(distro="debian", gpu="off"), "$6$x$y", []
-        )
+        pre = DQ.build_preseed(self._args(distro="debian", gpu="off"), "$6$x$y", [])
         self.assertNotIn("groupadd", pre)
 
 

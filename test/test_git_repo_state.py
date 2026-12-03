@@ -197,9 +197,7 @@ class Checkout(unittest.TestCase):
             },
             "[ADD] mod_a",
         )
-        self.sha["u2"] = self.commit(
-            d, {"mod_a/readme.txt": "doc\n"}, "[DOC] mod_a"
-        )
+        self.sha["u2"] = self.commit(d, {"mod_a/readme.txt": "doc\n"}, "[DOC] mod_a")
         _git(d, "update-ref", "refs/remotes/U/18.0", self.sha["u2"])
         self.sha["o1"] = self.commit(
             d, {"mod_a/models.py": "line1\nline2\nfix\n"}, "[FIX] mod_a: fix"
@@ -287,12 +285,7 @@ class Checkout(unittest.TestCase):
         lignes.append("</manifest>")
         _ecrire(
             self.racine,
-            {
-                ".repo/local_manifests/erplibre_manifest.xml": "\n".join(
-                    lignes
-                )
-                + "\n"
-            },
+            {".repo/local_manifests/erplibre_manifest.xml": "\n".join(lignes) + "\n"},
         )
 
     def ecrire_sources(self):
@@ -305,11 +298,7 @@ class Checkout(unittest.TestCase):
             lignes.append("</manifest>")
             _ecrire(
                 self.racine,
-                {
-                    f"manifest/git_manifest_odoo{version}.xml": "\n".join(
-                        lignes
-                    )
-                },
+                {f"manifest/git_manifest_odoo{version}.xml": "\n".join(lignes)},
             )
 
     # ── appel ──────────────────────────────────────────────────────────
@@ -412,9 +401,7 @@ class TestSnapshot(Checkout):
                 "behind": 0,
             },
         )
-        self.assertIsNone(
-            self.depots(d)["odoo18.0/addons/R_ahead"]["upstream"]
-        )
+        self.assertIsNone(self.depots(d)["odoo18.0/addons/R_ahead"]["upstream"])
 
     def test_ecart_avec_l_amont(self):
         """L'amont avance d'un commit : « behind » le compte, nos deux
@@ -533,9 +520,7 @@ class TestSnapshot(Checkout):
     def test_gel_d_une_version_installee(self):
         """Le gel d'une version listée dans .repo/installed_odoo_version.txt
         compte comme celui de l'active : la fusion l'applique aussi."""
-        _ecrire(
-            self.racine, {".repo/installed_odoo_version.txt": "odoo17.0\n"}
-        )
+        _ecrire(self.racine, {".repo/installed_odoo_version.txt": "odoo17.0\n"})
         self.sources17[WEB17] = {
             **self.local[WEB17],
             "freeze-revision": self.sha["p1"],
@@ -582,15 +567,9 @@ class TestSnapshot(Checkout):
     def test_ecart_au_gel_illisible(self):
         """Un gel présent dont git ne sait pas compter l'écart est une
         erreur, pas un commit absent."""
-        with patch.object(
-            repo_state, "avance_retard", return_value=(None, None)
-        ):
-            ecart = repo_state.ecart_gel(
-                self.web18, self.sha["o1"], self.sha["o2"], 30
-            )
-        self.assertEqual(
-            ecart, {"ahead": None, "behind": None, "alignment": "erreur"}
-        )
+        with patch.object(repo_state, "avance_retard", return_value=(None, None)):
+            ecart = repo_state.ecart_gel(self.web18, self.sha["o1"], self.sha["o2"], 30)
+        self.assertEqual(ecart, {"ahead": None, "behind": None, "alignment": "erreur"})
 
     def test_ecart_au_gel_dans_un_clone_tronque(self):
         """Deux pointes rapatriées à profondeur 1 semblent décalées : sans
@@ -742,9 +721,7 @@ class TestSnapshot(Checkout):
 
     def test_sans_manifeste_local(self):
         os.remove(
-            os.path.join(
-                self.racine, ".repo/local_manifests/erplibre_manifest.xml"
-            )
+            os.path.join(self.racine, ".repo/local_manifests/erplibre_manifest.xml")
         )
         code, d = self.lancer()
         self.assertEqual(code, 0)
@@ -753,9 +730,7 @@ class TestSnapshot(Checkout):
         r = self.depots(d)
         # Les fichiers de `manifest/` de la version active prennent le relais.
         self.assertEqual(r[WEB18]["state"], "conforme")
-        self.assertEqual(
-            r["odoo18.0/addons/R_ahead"]["state"], "hors_manifeste"
-        )
+        self.assertEqual(r["odoo18.0/addons/R_ahead"]["state"], "hors_manifeste")
 
     def test_manifeste_illisible(self):
         _ecrire(
@@ -836,9 +811,7 @@ class TestLienGit(unittest.TestCase):
         )
         self.clone = os.path.join(self.racine, WEB17)
         os.makedirs(self.clone)
-        self.cible = os.path.join(
-            self.racine, ".repo", "projects", "R_web.git"
-        )
+        self.cible = os.path.join(self.racine, ".repo", "projects", "R_web.git")
         os.symlink(self.cible, os.path.join(self.clone, ".git"))
 
     def test_lien_casse(self):
@@ -861,9 +834,7 @@ class TestLienGit(unittest.TestCase):
         self.addCleanup(os.chmod, self.cible, 0o755)
         repo = os.path.join(os.path.realpath(self.racine), ".repo")
         with patch.object(repo_state, "dans_un_conteneur", return_value=True):
-            conseil = repo_state.permissions_manquantes(
-                self.racine, [self.clone]
-            )
+            conseil = repo_state.permissions_manquantes(self.racine, [self.clone])
         self.assertEqual(conseil["path"], repo)
         self.assertEqual(conseil["command"], f"chmod -R go+rX {repo}")
         self.assertEqual(conseil["container"], repo_state.socket.gethostname())
@@ -871,9 +842,7 @@ class TestLienGit(unittest.TestCase):
 
     def test_conseil_absent_quand_tout_se_lit(self):
         os.makedirs(self.cible)
-        self.assertIsNone(
-            repo_state.permissions_manquantes(self.racine, [self.clone])
-        )
+        self.assertIsNone(repo_state.permissions_manquantes(self.racine, [self.clone]))
 
     def test_autre_cas_nomme_le_depot_qui_repond(self):
         os.makedirs(self.cible)
@@ -953,9 +922,7 @@ class TestPermissions(Checkout):
 
 class TestBetween(Checkout):
     def test_plage(self):
-        code, d = self.lancer(
-            "between", WEB18, self.sha["u1"], self.sha["o2"][:12]
-        )
+        code, d = self.lancer("between", WEB18, self.sha["u1"], self.sha["o2"][:12])
         self.assertEqual(code, 0)
         self.assertEqual(d["count"], 3)
         self.assertEqual(d["removed"], 0)
@@ -966,9 +933,7 @@ class TestBetween(Checkout):
             [self.sha["o2"], self.sha["o1"], self.sha["u2"]],
         )
         self.assertEqual(d["commits"][0]["subject"], "[IMP] mod_a: improve")
-        self.assertEqual(
-            set(d["commits"][0]), {"sha", "author", "date", "subject"}
-        )
+        self.assertEqual(set(d["commits"][0]), {"sha", "author", "date", "subject"})
 
     def test_bornee(self):
         _code, d = self.lancer(
@@ -980,9 +945,7 @@ class TestBetween(Checkout):
 
     def test_historique_reecrit(self):
         arbre = _git(self.web18, "rev-parse", f"{self.sha['u2']}^{{tree}}")
-        a_cote = _git(
-            self.web18, "commit-tree", arbre, "-p", self.sha["u2"], "-m", "x"
-        )
+        a_cote = _git(self.web18, "commit-tree", arbre, "-p", self.sha["u2"], "-m", "x")
         _code, d = self.lancer("between", WEB18, self.sha["o2"], a_cote)
         self.assertEqual(d["count"], 1)
         self.assertEqual(d["removed"], 2)
@@ -999,9 +962,7 @@ class TestBetween(Checkout):
         code, d = self.lancer("between", WEB18, self.sha["u1"], "b" * 40)
         self.assertEqual(code, repo_state.EXIT_CIBLE)
         self.assertTrue(d["error"])
-        code, _d = self.lancer(
-            "between", "odoo18.0/addons/R_absent", "HEAD", "HEAD"
-        )
+        code, _d = self.lancer("between", "odoo18.0/addons/R_absent", "HEAD", "HEAD")
         self.assertEqual(code, repo_state.EXIT_CIBLE)
         # Une option glissée à la place d'une révision n'est pas passée à git.
         code, d = self.lancer("between", WEB18, "HEAD", "--", "--output=/x")
@@ -1036,9 +997,7 @@ class TestBetween(Checkout):
         self.assertIs(d["shallow"], False)
 
     def test_fichiers_et_modules_modifies(self):
-        _code, d = self.lancer(
-            "between", WEB18, self.sha["u1"], self.sha["o2"]
-        )
+        _code, d = self.lancer("between", WEB18, self.sha["u1"], self.sha["o2"])
         self.assertIsNone(d["changed_modules"])
         self.assertIsNone(d["paths"])
         _code, d = self.lancer(
@@ -1076,9 +1035,7 @@ class TestCrossVersion(Checkout):
         o = self.autre(d, "17.0")
         self.assertTrue(o["present"])
         self.assertEqual(o["head"], self.sha["p4"])
-        self.assertEqual(
-            o["base"], {"sha": self.sha["v1"], "source": "upstream_ref"}
-        )
+        self.assertEqual(o["base"], {"sha": self.sha["v1"], "source": "upstream_ref"})
         self.assertEqual(
             o["modules"],
             [
@@ -1133,9 +1090,7 @@ class TestCrossVersion(Checkout):
         # Deux clones, deux magasins d'objets : le diff passe quand même.
         diff = o["diff"]
         self.assertIsNone(diff["error"])
-        self.assertEqual(
-            (diff["from"], diff["to"]), (self.sha["p4"], self.sha["o2"])
-        )
+        self.assertEqual((diff["from"], diff["to"]), (self.sha["p4"], self.sha["o2"]))
         self.assertEqual(set(diff["modules"]), {"mod_a"})
         mod_a = diff["modules"]["mod_a"]
         self.assertEqual(
@@ -1146,9 +1101,7 @@ class TestCrossVersion(Checkout):
         self.assertNotIn("patch", diff)
 
     def test_depuis_17_et_filtre(self):
-        code, d = self.lancer(
-            "cross-version", WEB17, "--module", "mod_a", "--full"
-        )
+        code, d = self.lancer("cross-version", WEB17, "--module", "mod_a", "--full")
         self.assertEqual(code, 0)
         o = self.autre(d, "18.0")
         self.assertEqual([m["name"] for m in o["modules"]], ["mod_a"])
@@ -1159,9 +1112,7 @@ class TestCrossVersion(Checkout):
         self.assertEqual(list(o["history"]), ["mod_a"])
         self.assertIn("+imp17", o["diff"]["patch"])
         self.assertFalse(o["diff"]["patch_truncated"])
-        _code, d = self.lancer(
-            "cross-version", WEB17, "--full", "--max-bytes", "10"
-        )
+        _code, d = self.lancer("cross-version", WEB17, "--full", "--max-bytes", "10")
         diff = self.autre(d, "18.0")["diff"]
         self.assertTrue(diff["patch_truncated"])
         self.assertEqual(len(diff["patch"]), 10)
@@ -1202,9 +1153,7 @@ class TestCrossVersion(Checkout):
         self.ecrire_sources()
         _code, d = self.lancer("cross-version", WEB17)
         o = self.autre(d, "18.0")
-        self.assertEqual(
-            o["base"], {"sha": self.sha["u2"], "source": "upstream_ref"}
-        )
+        self.assertEqual(o["base"], {"sha": self.sha["u2"], "source": "upstream_ref"})
 
     def test_liste_des_fichiers_bornee(self):
         fichiers = {
@@ -1219,21 +1168,13 @@ class TestCrossVersion(Checkout):
         self.assertEqual(len(mod_a["paths"]), repo_state.MAX_CHEMINS)
         self.assertTrue(mod_a["paths_truncated"])
         self.assertTrue(diff["paths_truncated"])
-        _code, d = self.lancer(
-            "cross-version", WEB18, "--max-paths-total", "3"
-        )
+        _code, d = self.lancer("cross-version", WEB18, "--max-paths-total", "3")
         diff = self.autre(d, "17.0")["diff"]
-        self.assertEqual(
-            sum(len(m["paths"]) for m in diff["modules"].values()), 3
-        )
-        self.assertEqual(
-            diff["modules"]["mod_a"]["files"], repo_state.MAX_CHEMINS + 4
-        )
+        self.assertEqual(sum(len(m["paths"]) for m in diff["modules"].values()), 3)
+        self.assertEqual(diff["modules"]["mod_a"]["files"], repo_state.MAX_CHEMINS + 4)
 
     def test_historique_borne_sans_module(self):
-        _code, d = self.lancer(
-            "cross-version", WEB18, "--history-modules", "1"
-        )
+        _code, d = self.lancer("cross-version", WEB18, "--history-modules", "1")
         o = self.autre(d, "17.0")
         # mod_a diffère, mod_new et mod_old n'existent que d'un côté :
         # l'ordre alphabétique départage les modules qui diffèrent.
@@ -1275,9 +1216,7 @@ class TestLectureSeule(Checkout):
         """Ni ref, ni index, ni objet ne bouge pendant les trois commandes."""
 
         def etat(dossier):
-            refs = _git(
-                dossier, "for-each-ref", "--format=%(refname) %(objectname)"
-            )
+            refs = _git(dossier, "for-each-ref", "--format=%(refname) %(objectname)")
             gitdir = _git(dossier, "rev-parse", "--absolute-git-dir")
             fichiers = []
             for base, _dirs, noms in os.walk(gitdir):

@@ -53,15 +53,11 @@ class TestOrdre(unittest.TestCase):
 
     def test_a_verdict_egal_le_chemin_departage(self):
         brut = [constat("z", "a_jour"), constat("a", "a_jour")]
-        self.assertEqual(
-            [x["chemin"] for x in git_repo_tui.lignes(brut)], ["a", "z"]
-        )
+        self.assertEqual([x["chemin"] for x in git_repo_tui.lignes(brut)], ["a", "z"])
 
     def test_un_verdict_inconnu_finit_la_liste(self):
         brut = [constat("a", "quelque_chose"), constat("b", "a_jour")]
-        self.assertEqual(
-            git_repo_tui.lignes(brut)[-1]["verdict"], "quelque_chose"
-        )
+        self.assertEqual(git_repo_tui.lignes(brut)[-1]["verdict"], "quelque_chose")
 
 
 class TestResume(unittest.TestCase):
@@ -94,9 +90,7 @@ class TestDetail(unittest.TestCase):
     def test_une_longue_liste_de_conflits_est_bornee(self):
         """Quarante lignes suffisent à décider ; le reste chasserait de
         l'écran ce qui vient après."""
-        c = constat(
-            "a", "en_conflit", conflits=[f"f{i}.py" for i in range(120)]
-        )
+        c = constat("a", "en_conflit", conflits=[f"f{i}.py" for i in range(120)])
         texte = git_repo_tui.detail(c)
         self.assertIn("f0.py", texte)
         self.assertNotIn("f119.py", texte)
@@ -144,9 +138,7 @@ class TestApplication(unittest.TestCase):
         )
 
 
-@unittest.skipUnless(
-    importlib.util.find_spec("textual"), "Textual absent de ce venv"
-)
+@unittest.skipUnless(importlib.util.find_spec("textual"), "Textual absent de ce venv")
 class TestEnTete(unittest.IsolatedAsyncioTestCase):
     """L'en-tête nomme le verdict par son titre traduit.
 
@@ -185,15 +177,15 @@ class TestRepliSansTextual(unittest.TestCase):
 
         menu = mock.Mock(spec=["_git_repo_a_sec"])
         menu._git_repo_a_sec.return_value = 3
-        with mock.patch.object(
-            textual_setup, "ensure", return_value=False
-        ), mock.patch.object(
-            repo_upgrade,
-            "passe_diagnostic",
-            side_effect=AssertionError("aucune passe sans écran"),
-        ), redirect_stdout(
-            io.StringIO()
-        ) as sortie:
+        with (
+            mock.patch.object(textual_setup, "ensure", return_value=False),
+            mock.patch.object(
+                repo_upgrade,
+                "passe_diagnostic",
+                side_effect=AssertionError("aucune passe sans écran"),
+            ),
+            redirect_stdout(io.StringIO()) as sortie,
+        ):
             rendu = git_repo_menu.GitRepoMenuMixin._git_repo_ecran(menu)
         self.assertEqual(rendu, 3)
         menu._git_repo_a_sec.assert_called_once_with()
@@ -236,9 +228,7 @@ class TestLectureSeule(unittest.TestCase):
         source = self.lire()
         arbre = ast.parse(source)
         au_sommet = [
-            n
-            for n in arbre.body
-            if isinstance(n, (ast.Import, ast.ImportFrom))
+            n for n in arbre.body if isinstance(n, (ast.Import, ast.ImportFrom))
         ]
         for noeud in au_sommet:
             nom = getattr(noeud, "module", "") or ""

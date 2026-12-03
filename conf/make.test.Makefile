@@ -153,8 +153,7 @@ test_extra:
 
 .PHONY: test_format
 test_format:
-	./script/maintenance/black.sh --check ./odoo$(ODOO_VERSION)/addons/TechnoLibre_odoo-code-generator/
-	./script/maintenance/black.sh --check ./odoo$(ODOO_VERSION)/addons/TechnoLibre_odoo-code-generator-template/
+	./.venv.erplibre/bin/python ./script/maintenance/format_addon.py --check ./odoo$(ODOO_VERSION)/addons/TechnoLibre_odoo-code-generator/ ./odoo$(ODOO_VERSION)/addons/TechnoLibre_odoo-code-generator-template/
 
 .PHONY: test_installation_demo
 test_installation_demo:

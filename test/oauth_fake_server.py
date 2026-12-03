@@ -47,9 +47,7 @@ class Revoked(Fault):
     Un client qui le confond avec une panne réseau réessaie pour toujours.
     """
 
-    def __init__(
-        self, description: str = "Token has been expired or revoked."
-    ):
+    def __init__(self, description: str = "Token has been expired or revoked."):
         self.description = description
 
 

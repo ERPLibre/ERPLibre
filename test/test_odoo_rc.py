@@ -100,9 +100,7 @@ class TestTheEntryPointUsesIt(unittest.TestCase):
     def test_odoo_bin_resolves_before_running_odoo(self):
         source = self.source("odoo_bin.sh")
         self.assertIn("odoo_rc_resolve", source)
-        self.assertLess(
-            source.index("odoo_rc_resolve"), source.index("odoo-bin")
-        )
+        self.assertLess(source.index("odoo_rc_resolve"), source.index("odoo-bin"))
 
     def test_the_order_matches_what_db_restore_checks(self):
         # `pg_connexion.py` choisit ./config.conf puis /etc/odoo/odoo.conf
@@ -110,15 +108,11 @@ class TestTheEntryPointUsesIt(unittest.TestCase):
         # et pour psql. Si Odoo en lisait un autre, cette vérification ne
         # vérifierait rien.
         lib = self.source(os.path.join("script", "lib_odoo_rc.sh"))
-        restore = self.source(
-            os.path.join("script", "database", "pg_connexion.py")
-        )
+        restore = self.source(os.path.join("script", "database", "pg_connexion.py"))
         for candidat in ("config.conf", "/etc/odoo/odoo.conf"):
             self.assertIn(candidat, lib, candidat)
             self.assertIn(candidat, restore, candidat)
-        self.assertLess(
-            lib.index("config.conf"), lib.index("/etc/odoo/odoo.conf")
-        )
+        self.assertLess(lib.index("config.conf"), lib.index("/etc/odoo/odoo.conf"))
         self.assertLess(
             restore.index("config.conf"),
             restore.index("/etc/odoo/odoo.conf"),

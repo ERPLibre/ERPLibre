@@ -175,9 +175,7 @@ def ouvre_l_aide(forme="qemu", touche="f1", saisie=False):
             await pilote.press(touche)
             await pilote.pause()
             vu["ouvert"] = app.screen.__class__.__name__
-            vu["texte"] = " ".join(
-                str(w.render()) for w in app.screen.query("Static")
-            )
+            vu["texte"] = " ".join(str(w.render()) for w in app.screen.query("Static"))
             await pilote.press("escape")
             await pilote.pause()
             vu["ferme"] = app.screen.__class__.__name__

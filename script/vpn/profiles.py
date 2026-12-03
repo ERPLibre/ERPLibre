@@ -127,11 +127,7 @@ def private_profiles() -> list[dict]:
     suivante (la fusion étend les listes, elle ne les déduplique pas).
     """
     data = _load_private().get(CONFIG_KEY)
-    return (
-        [p for p in data if isinstance(p, dict)]
-        if isinstance(data, list)
-        else []
-    )
+    return [p for p in data if isinstance(p, dict)] if isinstance(data, list) else []
 
 
 def save(profile: dict, config=None) -> dict:
@@ -139,9 +135,7 @@ def save(profile: dict, config=None) -> dict:
     normalisé. Lève ProfileError si quelque chose ne va pas."""
     clean = validate(profile)
     cfg = config or ConfigFile()
-    profiles = [
-        p for p in private_profiles() if p.get("name") != clean["name"]
-    ]
+    profiles = [p for p in private_profiles() if p.get("name") != clean["name"]]
     profiles.append(clean)
     cfg.set_config_value([CONFIG_KEY], profiles)
     return clean
@@ -176,8 +170,7 @@ def validate(profile: dict) -> dict:
     driver = get_driver(driver_name)
     if driver is None:
         raise ProfileError(
-            f"Pilote inconnu : « {driver_name} »."
-            f" Connus : {', '.join(driver_names())}."
+            f"Pilote inconnu : « {driver_name} ». Connus : {', '.join(driver_names())}."
         )
     full["driver"] = driver_name
 
@@ -187,11 +180,7 @@ def validate(profile: dict) -> dict:
     valid.integer(full, "mtu", "MTU", 576, 1500)
     valid.ip_address(full, "probe", "Adresse témoin")
 
-    if (
-        driver.needs_routes
-        and not full["routes"]
-        and not full["default_route"]
-    ):
+    if driver.needs_routes and not full["routes"] and not full["default_route"]:
         raise ProfileError(
             "Un tunnel sans route ne sert à rien : déclarer au moins un"
             " réseau à joindre, ou demander la route par défaut."

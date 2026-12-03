@@ -161,9 +161,7 @@ class TestEtat(DossierJetable):
         S.set_version_switched("17.0")
         etat = self.etat()
         self.assertEqual(etat["current_odoo_version"], "17.0")
-        self.assertEqual(
-            etat["odoo_versions"]["17.0"]["switched_at"], JOUR.isoformat()
-        )
+        self.assertEqual(etat["odoo_versions"]["17.0"]["switched_at"], JOUR.isoformat())
         self.assertFalse(etat["odoo_versions"]["17.0"]["installed"])
         self.assertFalse(S.get_version_installed("17.0"))
 
@@ -217,9 +215,7 @@ class TestEtat(DossierJetable):
         S.set_version_switched("17.0")
         with self.assertLogs(S._logger, "INFO") as journal:
             S.print_state()
-        self.assertIn(
-            "Installed versions   : none recorded", "\n".join(journal.output)
-        )
+        self.assertIn("Installed versions   : none recorded", "\n".join(journal.output))
 
     @unittest.expectedFailure
     def test_un_etat_sans_mobile_accepte_le_mobile(self):
@@ -273,8 +269,7 @@ class TestPoetryDuVenv(DossierJetable):
         """Un dossier « poetry-plugin-…dist-info » n'est pas Poetry : sans
         le sien, le venv est dit sans Poetry."""
         os.makedirs(
-            "venv/lib/python3.12/site-packages/"
-            "poetry-plugin-export-1.8.0.dist-info"
+            "venv/lib/python3.12/site-packages/poetry-plugin-export-1.8.0.dist-info"
         )
         self.assertIsNone(U.poetry_version_in_venv("venv"))
         os.makedirs("venv/lib/python3.12/site-packages/poetry-2.1.3.dist-info")
@@ -323,9 +318,7 @@ class TestDetection(DossierJetable):
         with self.assertLogs(U._logger, "INFO") as journal:
             self.assertTrue(self.u.detect_version())
         texte = "\n".join(journal.output)
-        self.assertEqual(
-            self.u.detected_version_erplibre, "odoo16.0_python3.10.18"
-        )
+        self.assertEqual(self.u.detected_version_erplibre, "odoo16.0_python3.10.18")
         self.assertTrue(self.u.mobile_active)
         self.assertIn("Python version (outillage): 3.13.1", texte)
         self.assertIn("Installed version: odoo16.0, odoo18.0", texte)
@@ -352,9 +345,7 @@ class TestValidation(unittest.TestCase):
     def test_sans_version_par_defaut_le_script_s_arrete(self):
         """Ni option ni version détectée ni défaut : sortie en 1."""
         u = nouvel_update()
-        u.data_version = {
-            "odoo16.0_python3.10.18": DONNEES["odoo16.0_python3.10.18"]
-        }
+        u.data_version = {"odoo16.0_python3.10.18": DONNEES["odoo16.0_python3.10.18"]}
         with self.assertLogs(U._logger, "ERROR"):
             with self.assertRaises(SystemExit) as sortie:
                 u.validate_version()
@@ -384,9 +375,7 @@ class TestValidation(unittest.TestCase):
         self.assertEqual(u.expected_venv_name, ".venv.odoo16.0_python3.10.18")
         self.assertEqual(
             u.expected_pip_requirement_path,
-            os.path.join(
-                ".", "requirement", "requirements.odoo16.0_python3.10.18.txt"
-            ),
+            os.path.join(".", "requirement", "requirements.odoo16.0_python3.10.18.txt"),
         )
         self.assertEqual(
             u.expected_pip_ignore_requirement_path,
@@ -433,18 +422,14 @@ class TestEcritureDesVersions(EnvironnementJetable):
         self.assertEqual(self.lire(".odoo-version"), "18.0")
         self.assertEqual(self.lire(".python-odoo-version"), "3.12.16")
         self.assertEqual(self.lire(".poetry-version"), "2.1.3")
-        self.assertEqual(
-            self.lire(".erplibre-version"), "odoo18.0_python3.12.16"
-        )
+        self.assertEqual(self.lire(".erplibre-version"), "odoo18.0_python3.12.16")
         self.assertEqual(self.shell.commandes, [])
 
     def test_force_repo_vide_les_depots(self):
         """--force_repo lance le nettoyage des dépôts du manifeste."""
         self.u.config.force_repo = True
         self.u.update_environment()
-        self.assertEqual(
-            self.shell.commandes, ["./script/git/clean_repo_manifest.sh"]
-        )
+        self.assertEqual(self.shell.commandes, ["./script/git/clean_repo_manifest.sh"])
         self.assertEqual(len(self.u.execute_log), 1)
 
     @unittest.expectedFailure
@@ -453,9 +438,7 @@ class TestEcritureDesVersions(EnvironnementJetable):
         laissent new_version_poetry à None ; update_environment lève alors
         TypeError en écrivant .poetry-version, laissé vide."""
         self.ecrire(".poetry-version", "1.8.3")
-        u = nouvel_update(
-            "--odoo_version", "16.0", "--python_version", "3.10.18"
-        )
+        u = nouvel_update("--odoo_version", "16.0", "--python_version", "3.10.18")
         u.data_version = DONNEES
         u.validate_version()
         u.update_environment()
@@ -543,9 +526,7 @@ class TestPycharmEtExtra(EnvironnementJetable):
         self.u.execute_log.append("Dev installation")
         self.u.pycharm_update()
         self.assertEqual(len(self.shell.commandes), 1)
-        self.assertIn(
-            "pycharm_configuration.py --init", self.shell.commandes[0]
-        )
+        self.assertIn("pycharm_configuration.py --init", self.shell.commandes[0])
 
     def test_l_extra_est_enregistre_avant_le_manifeste(self):
         """apply_extra_modules marque l'extra dans l'état AVANT de relancer
@@ -570,9 +551,7 @@ class TestPycharmEtExtra(EnvironnementJetable):
         """install_system lance install_dev.sh et rend son code."""
         self.shell.code = 512
         self.assertEqual(self.u.install_system(), 512)
-        self.assertEqual(
-            self.shell.commandes, ["./script/install/install_dev.sh"]
-        )
+        self.assertEqual(self.shell.commandes, ["./script/install/install_dev.sh"])
 
 
 class TestExtraDansConfig(DossierJetable):
@@ -589,9 +568,7 @@ class TestExtraDansConfig(DossierJetable):
         super().setUp()
         self.u = nouvel_update("--with_extra")
         self.u.new_version_odoo = "18.0"
-        self.config = (
-            "[options]\naddons_path = /demo/a,/demo/b\ndb_port = 5432\n"
-        )
+        self.config = "[options]\naddons_path = /demo/a,/demo/b\ndb_port = 5432\n"
 
     def test_ajoute_les_chemins_extra_une_seule_fois(self):
         """Seuls les projets du groupe « extra » sous odoo18.0/addons/
@@ -635,9 +612,7 @@ class TestLiens(DossierJetable):
         self.ecrire(self.cible, "[demo]\n")
 
     def lier(self, source, cible=None, **kw):
-        return self.u.update_link_file(
-            "demo", source, cible or self.cible, **kw
-        )
+        return self.u.update_link_file("demo", source, cible or self.cible, **kw)
 
     def test_sans_source_le_lien_est_cree(self):
         """Sans fichier source, un lien vers la cible est posé et noté ;
@@ -743,9 +718,7 @@ class TestMain(DossierJetable):
         update_environment mais applique l'extra et l'ajoute à config.conf."""
         self.valide.return_value = True
         with (
-            mock.patch.object(
-                U.Update, "apply_extra_modules", return_value=0
-            ) as extra,
+            mock.patch.object(U.Update, "apply_extra_modules", return_value=0) as extra,
             mock.patch.object(U.Update, "add_extra_to_config_conf") as conf,
         ):
             self.assertEqual(self.main("--switch", "--with_extra"), 0)
@@ -756,9 +729,7 @@ class TestMain(DossierJetable):
     def test_extra_en_echec_ne_touche_pas_config(self):
         """Un échec de l'extra sort en 1 sans modifier config.conf."""
         with (
-            mock.patch.object(
-                U.Update, "apply_extra_modules", return_value=256
-            ),
+            mock.patch.object(U.Update, "apply_extra_modules", return_value=256),
             mock.patch.object(U.Update, "add_extra_to_config_conf") as conf,
         ):
             self.assertEqual(self.main("--switch", "--with_extra"), 1)
@@ -794,9 +765,7 @@ class TestLectureDuCheckout(DossierJetable):
         os.makedirs("odoo_outils")
         os.makedirs(os.path.join(R.PROJETS, "odoo16.0"))
         os.makedirs(".venv.odoo12.0_python3.7.17")
-        self.assertEqual(
-            R.versions_connues(self.tmp), ["9.0", "12.0", "16.0", "18.0"]
-        )
+        self.assertEqual(R.versions_connues(self.tmp), ["9.0", "12.0", "16.0", "18.0"])
 
     def test_taille_sans_suivre_les_liens(self):
         """taille vaut 0 pour un chemin absent, compte un dossier en entier
@@ -822,13 +791,9 @@ class TestLectureDuCheckout(DossierJetable):
         os.makedirs("depot.git")
         self.assertIsNone(R.motif_de_saut("objets", ["depot.git"]))
         self.ecrire("depot.git/index.lock")
-        self.assertTrue(
-            R.motif_de_saut("objets", ["depot.git"]).startswith("verrou ")
-        )
+        self.assertTrue(R.motif_de_saut("objets", ["depot.git"]).startswith("verrou "))
         self.ecrire("objets/info/alternates")
-        self.assertEqual(
-            R.motif_de_saut("objets", ["depot.git"]), "alternates"
-        )
+        self.assertEqual(R.motif_de_saut("objets", ["depot.git"]), "alternates")
         self.ecrire("objets/pack/pack-1.promisor")
         self.assertEqual(R.motif_de_saut("objets", []), "clone partiel")
 
@@ -918,9 +883,7 @@ class TestConfirmation(unittest.TestCase):
     def test_avec_perte_seul_le_mot_compte(self):
         """Avec du travail perdu, « o » ne suffit plus : seul le mot de
         confirmation consent, et la perte est listée."""
-        plan = {
-            "versions": [{"version": "16.0", "non_sauve": ["a : un stash"]}]
-        }
+        plan = {"versions": [{"version": "16.0", "non_sauve": ["a : un stash"]}]}
         ok, texte = self.confirmer(plan, oui=True, reponse="o")
         self.assertFalse(ok)
         self.assertIn("[16.0] a : un stash", texte)
@@ -941,9 +904,7 @@ class TestEffacement(DossierJetable):
         """Un fichier qui résiste est noté, sans exception."""
         chemin = self.ecrire("f.txt", "x")
         erreurs = []
-        with mock.patch.object(
-            R.os, "remove", side_effect=PermissionError("non")
-        ):
+        with mock.patch.object(R.os, "remove", side_effect=PermissionError("non")):
             R.effacer(chemin, erreurs)
         self.assertEqual(erreurs, [f"{chemin}: non"])
 
@@ -959,9 +920,7 @@ class TestEffacement(DossierJetable):
         }
         self.ecrire(R.FICHIER_ETAT, json.dumps(etat))
         R.mettre_a_jour_etat(self.tmp, ["16.0"])
-        self.assertEqual(
-            self.lire(R.FICHIER_INSTALLEES), "odoo17.0\nodoo18.0\n"
-        )
+        self.assertEqual(self.lire(R.FICHIER_INSTALLEES), "odoo17.0\nodoo18.0\n")
         nouveau = json.loads(self.lire(R.FICHIER_ETAT))
         self.assertEqual(sorted(nouveau["odoo_versions"]), ["17.0", "18.0"])
         self.assertEqual(nouveau["current_odoo_version"], "18.0")
@@ -996,9 +955,7 @@ class TestEffacement(DossierJetable):
             R.regenerer_manifeste(self.tmp, lambda r, s: (2, "a\nboum\n")),
             "boum",
         )
-        self.assertEqual(
-            R.regenerer_manifeste(self.tmp, lambda r, s: (0, "")), "0"
-        )
+        self.assertEqual(R.regenerer_manifeste(self.tmp, lambda r, s: (0, "")), "0")
 
     def test_executer_compte_et_saute(self):
         """executer efface versions et orphelins, signale un manifeste non
@@ -1019,18 +976,14 @@ class TestEffacement(DossierJetable):
                     "taille": R.taille(venv),
                 }
             ],
-            "orphelins": [
-                {"stockage": orphelin, "taille": R.taille(orphelin)}
-            ],
+            "orphelins": [{"stockage": orphelin, "taille": R.taille(orphelin)}],
             "partages": [
                 {"saut": "alternates", "apres": None, "avant": 0},
                 {"saut": None, "apres": 1, "avant": R.SEUIL_GAIN},
                 utile,
             ],
         }
-        attendu = (
-            plan["versions"][0]["taille"] + plan["orphelins"][0]["taille"]
-        )
+        attendu = plan["versions"][0]["taille"] + plan["orphelins"][0]["taille"]
         with mock.patch.object(R, "compacter", return_value=7) as compacter:
             rendu, erreurs = R.executer(
                 self.tmp, plan, regenerer=lambda r, s: (1, "refus")
@@ -1053,12 +1006,8 @@ class TestMainRetrait(DossierJetable):
         self.ecrire(R.FICHIER_SUPPORT, json.dumps(DONNEES))
         self.venv = self.ecrire(".venv.odoo16.0_python3.10.18/f", "x")
         os.makedirs(os.path.join("maison", ".pyenv", "versions", "3.10.18"))
-        mock.patch.dict(
-            os.environ, {"HOME": os.path.join(self.tmp, "maison")}
-        ).start()
-        mock.patch.object(
-            R, "git", side_effect=AssertionError("git lancé")
-        ).start()
+        mock.patch.dict(os.environ, {"HOME": os.path.join(self.tmp, "maison")}).start()
+        mock.patch.object(R, "git", side_effect=AssertionError("git lancé")).start()
         self.addCleanup(mock.patch.stopall)
 
     def lancer(self, *args, tty=False, reponse=""):
@@ -1103,9 +1052,7 @@ class TestMainRetrait(DossierJetable):
         self.assertEqual(code, R.EXIT_OK)
         self.assertIn("Rien d'installé pour 15.0.", texte)
         self.assertTrue(os.path.exists(self.venv))
-        code, _texte = self.lancer(
-            "--version", "15.0", "--version", "16.0", "--yes"
-        )
+        code, _texte = self.lancer("--version", "15.0", "--version", "16.0", "--yes")
         self.assertEqual(code, R.EXIT_OK)
         self.assertFalse(os.path.exists(self.venv))
 

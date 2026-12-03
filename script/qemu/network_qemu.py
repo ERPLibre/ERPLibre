@@ -85,9 +85,7 @@ def domaines_du_reseau(reseau: str, use_sudo: bool) -> list[str]:
     attaches = []
     motif = re.compile(rf"<source network='{re.escape(reseau)}'")
     for nom in domaines(use_sudo):
-        if motif.search(
-            DQ.virsh_out(["dumpxml", "--inactive", nom], use_sudo)
-        ):
+        if motif.search(DQ.virsh_out(["dumpxml", "--inactive", nom], use_sudo)):
             attaches.append(nom)
     return attaches
 
@@ -120,9 +118,7 @@ def etat(reseau: str, use_sudo: bool) -> None:
     print(f"  sous-réseau : {cidr or 'illisible'}")
     print(f"  pont      : {pont or 'inconnu'}")
 
-    collision = DQ.network_collision(
-        cidr, DQ.host_networks(exclure_ponts=[pont])
-    )
+    collision = DQ.network_collision(cidr, DQ.host_networks(exclure_ponts=[pont]))
     if collision:
         print(
             f"  ⚠ collision : l'hôte route déjà {collision} par une AUTRE"
@@ -132,9 +128,7 @@ def etat(reseau: str, use_sudo: bool) -> None:
         print("  collision : aucune")
 
     print("\n  Ce que l'hôte route (hors ce pont) :")
-    for reseau_hote in sorted(
-        {str(r) for r in DQ.host_networks(exclure_ponts=[pont])}
-    ):
+    for reseau_hote in sorted({str(r) for r in DQ.host_networks(exclure_ponts=[pont])}):
         print(f"    {reseau_hote}")
 
     attaches = domaines_du_reseau(reseau, use_sudo)
@@ -212,18 +206,14 @@ def redefinir(reseau: str, prefixe: str, runner) -> bool:
     cidr = DQ.cidr_from_network_xml(xml)
     ancien = prefixe_de(cidr)
     if not ancien:
-        print(
-            f"  ⚠ sous-réseau de « {reseau} » illisible : rien n'est changé."
-        )
+        print(f"  ⚠ sous-réseau de « {reseau} » illisible : rien n'est changé.")
         return False
 
     pont = DQ.bridge_from_network_xml(xml)
     vise = f"{prefixe}.0/24"
     # Le pont du réseau examiné est écarté : il porte le sous-réseau ACTUEL, et
     # le compter ferait passer un réseau démarré pour sa propre collision.
-    collision = DQ.network_collision(
-        vise, DQ.host_networks(exclure_ponts=[pont])
-    )
+    collision = DQ.network_collision(vise, DQ.host_networks(exclure_ponts=[pont]))
     if collision:
         print(
             f"  ⚠ {vise} recouvre {collision}, que cette machine route déjà."
@@ -251,9 +241,7 @@ def redefinir(reseau: str, prefixe: str, runner) -> bool:
                 check=False,
             )
             actif = False
-        DQ.define_network_xml(
-            DQ.moved_network_xml(xml, ancien, prefixe), runner
-        )
+        DQ.define_network_xml(DQ.moved_network_xml(xml, ancien, prefixe), runner)
     if not actif:
         runner.run(
             ["virsh", "-c", DQ.LIBVIRT_URI, "net-start", reseau],
@@ -359,9 +347,7 @@ def demander(question: str) -> bool:
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
-        description=(
-            "État et remise en place du sous-réseau d'un réseau libvirt."
-        ),
+        description=("État et remise en place du sous-réseau d'un réseau libvirt."),
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
             "Exemples :\n"
@@ -389,15 +375,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--prefix",
         default=PREFIXE_LIBVIRT,
-        help=f"Préfixe /24 visé (défaut : {PREFIXE_LIBVIRT}, celui de "
-        "libvirt).",
+        help=f"Préfixe /24 visé (défaut : {PREFIXE_LIBVIRT}, celui de libvirt).",
     )
     p.add_argument(
         "--timeout",
         type=int,
         default=DELAI_ARRET,
-        help=f"Secondes laissées aux VM pour s'éteindre (défaut : "
-        f"{DELAI_ARRET}).",
+        help=f"Secondes laissées aux VM pour s'éteindre (défaut : {DELAI_ARRET}).",
     )
     p.add_argument(
         "--force-off",
@@ -427,8 +411,7 @@ def valider_prefixe(prefixe: str) -> str:
     """Refuse un préfixe qui n'est pas trois octets. Rend le préfixe."""
     if not re.fullmatch(r"\d{1,3}\.\d{1,3}\.\d{1,3}", prefixe):
         sys.exit(
-            f"Préfixe {prefixe!r} invalide : il en faut trois octets, "
-            "ex. 192.168.122."
+            f"Préfixe {prefixe!r} invalide : il en faut trois octets, ex. 192.168.122."
         )
     try:
         ipaddress.ip_network(f"{prefixe}.0/24")

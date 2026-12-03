@@ -106,9 +106,7 @@ class LaLecture(unittest.TestCase):
         des deux motifs anglais. Si un jour on retire LC_ALL=C, ce test
         rappelle ce qu'on relit."""
         with mock.patch.object(DQ, "virsh_out", return_value=INFO_FR):
-            self.assertEqual(
-                (False, False), DQ.network_state("default", False)
-            )
+            self.assertEqual((False, False), DQ.network_state("default", False))
 
     def test_the_c_locale_is_forced(self):
         env = DQ.c_locale_env()
@@ -116,9 +114,7 @@ class LaLecture(unittest.TestCase):
         self.assertEqual("C", env["LANG"])
 
     def test_the_subnet_comes_from_the_xml(self):
-        self.assertEqual(
-            "192.168.122.0/24", DQ.cidr_from_network_xml(XML_DEFAUT)
-        )
+        self.assertEqual("192.168.122.0/24", DQ.cidr_from_network_xml(XML_DEFAUT))
 
     def test_an_unreadable_xml_says_nothing(self):
         """Rien plutôt qu'un sous-réseau deviné : c'est sur lui qu'on décide
@@ -134,9 +130,7 @@ class LaCollision(unittest.TestCase):
         limite."""
         self.assertEqual(
             "192.168.122.0/24",
-            DQ.network_collision(
-                "192.168.122.0/24", reseaux("192.168.122.0/24")
-            ),
+            DQ.network_collision("192.168.122.0/24", reseaux("192.168.122.0/24")),
         )
 
     def test_a_wider_host_route_still_collides(self):
@@ -335,17 +329,13 @@ class LOrdreDesGestes(unittest.TestCase):
                     suite_cidr.pop(0) if len(suite_cidr) > 1 else suite_cidr[0]
                 ),
             ),
-            mock.patch.object(
-                DQ, "host_networks", return_value=reseaux(*hote)
-            ),
+            mock.patch.object(DQ, "host_networks", return_value=reseaux(*hote)),
             mock.patch.object(DQ, "libvirt_networks_cidrs", return_value=[]),
             mock.patch.object(DQ, "virsh_out", return_value=XML_DEFAUT),
             mock.patch.object(
                 DQ,
                 "network_state",
-                side_effect=lambda *a: (
-                    etats.pop(0) if len(etats) > 1 else etats[0]
-                ),
+                side_effect=lambda *a: etats.pop(0) if len(etats) > 1 else etats[0],
             ),
         ):
             with redirect_stdout(io.StringIO()) as sortie:
@@ -436,9 +426,7 @@ class LOrdreDesGestes(unittest.TestCase):
         )
         verbes = [c[0] for c in lancees]
         self.assertEqual("net-destroy", verbes[0])
-        self.assertLess(
-            verbes.index("net-destroy"), verbes.index("net-define")
-        )
+        self.assertLess(verbes.index("net-destroy"), verbes.index("net-define"))
         self.assertIn("rendre l'accès au réseau", texte)
 
 

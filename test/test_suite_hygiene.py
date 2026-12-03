@@ -163,10 +163,9 @@ def examiner(source, nom, module_de_test=True):
     arbre = ast.parse(source, nom)
     trouve = []
     for noeud in ast.walk(arbre):
-        if (
-            isinstance(noeud, ast.Attribute)
-            and noeud.attr == "addModuleCleanup"
-        ) or (isinstance(noeud, ast.Name) and noeud.id == "addModuleCleanup"):
+        if (isinstance(noeud, ast.Attribute) and noeud.attr == "addModuleCleanup") or (
+            isinstance(noeud, ast.Name) and noeud.id == "addModuleCleanup"
+        ):
             trouve.append(
                 (
                     noeud.lineno,
@@ -184,8 +183,7 @@ def examiner(source, nom, module_de_test=True):
                 (
                     noeud.lineno,
                     "fonction test*",
-                    f"« {noeud.name} » serait collectée par pytest : "
-                    "la renommer",
+                    f"« {noeud.name} » serait collectée par pytest : la renommer",
                 )
             )
         if isinstance(noeud, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
@@ -200,13 +198,10 @@ def examiner(source, nom, module_de_test=True):
                     (
                         noeud.lineno,
                         "sys.argv",
-                        f"seul sys.argv = {ARGV_PERMIS} est permis "
-                        "au niveau du module",
+                        f"seul sys.argv = {ARGV_PERMIS} est permis au niveau du module",
                     )
                 )
-        if isinstance(
-            noeud, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
-        ):
+        if isinstance(noeud, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             continue
         for appel in _appels(noeud):
             if _nom_appele(appel) == "basicConfig":
@@ -245,10 +240,7 @@ class TestLeGardeVoitCeQuIlRefuse(unittest.TestCase):
 
     def regles(self, source, module_de_test=True):
         source = textwrap.dedent(source)
-        return [
-            regle
-            for _, regle, _ in examiner(source, "<essai>", module_de_test)
-        ]
+        return [regle for _, regle, _ in examiner(source, "<essai>", module_de_test)]
 
     def test_a_module_level_test_function_is_refused(self):
         self.assertEqual(
@@ -333,9 +325,7 @@ class TestLeGardeVoitCeQuIlRefuse(unittest.TestCase):
         self.assertEqual(self.regles(source), [])
 
     def test_only_the_todo_argv_is_allowed(self):
-        self.assertEqual(
-            self.regles("import sys\nsys.argv = ['todo.py']\n"), []
-        )
+        self.assertEqual(self.regles("import sys\nsys.argv = ['todo.py']\n"), [])
         self.assertEqual(
             self.regles("import sys\nsys.argv = ['outil_invente.py', '-v']\n"),
             ["sys.argv"],
@@ -550,9 +540,7 @@ class TestUnitFileFiltreEtMelange(unittest.TestCase):
 
     def test_shuffled_slices_share_the_tests_without_overlap(self):
         tranches = [
-            self.lancer(
-                "--tranche", f"{rang}/3", "--ordre-aleatoire=graine-essai"
-            )[2]
+            self.lancer("--tranche", f"{rang}/3", "--ordre-aleatoire=graine-essai")[2]
             for rang in range(3)
         ]
         tous = [ident for tranche in tranches for ident in tranche]

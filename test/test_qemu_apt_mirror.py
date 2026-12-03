@@ -34,9 +34,7 @@ class TestLeMiroirApt(unittest.TestCase):
             "w", suffix=".pem", delete=False, encoding="utf-8"
         )
         self.addCleanup(Path(f.name).unlink)
-        f.write(
-            "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n"
-        )
+        f.write("-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n")
         f.close()
         return f.name
 

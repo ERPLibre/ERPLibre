@@ -90,9 +90,7 @@ class TestLesPassagesRepetes(unittest.TestCase):
             fichier("test_b.py", r.ECHEC, 1, 3),
         )
         # b échoue toujours : c'est un échec, pas une instabilité.
-        self.assertEqual(
-            r.instables(lanceur), {"test_a.py": {r.ECHEC: 1, r.OK: 2}}
-        )
+        self.assertEqual(r.instables(lanceur), {"test_a.py": {r.ECHEC: 1, r.OK: 2}})
 
     def test_a_stopped_pass_proves_nothing(self):
         lanceur = Lanceur(
@@ -126,9 +124,7 @@ class TestLesPlusLents(unittest.TestCase):
             fichier("test_a.py", r.OK, 0, 2, tests=[entree("A.t", 0.5)]),
             fichier("test_a.py", r.OK, 1, 2, tests=[entree("A.t", 1.5)]),
         )
-        self.assertEqual(
-            r.plus_lents(lanceur, 5), [(1.5, "test_a.py", "mod.A.t")]
-        )
+        self.assertEqual(r.plus_lents(lanceur, 5), [(1.5, "test_a.py", "mod.A.t")])
 
 
 class TestLeJUnit(unittest.TestCase):
@@ -146,22 +142,15 @@ class TestLeJUnit(unittest.TestCase):
                 r.ECHEC,
                 tests=[
                     entree("A.bon", 0.1),
-                    entree(
-                        "A.faux", 0.2, "echec", "Traceback\nAssertionError: 1"
-                    ),
-                    entree(
-                        "A.casse", 0.3, "erreur", "Traceback\nKeyError: 'x'"
-                    ),
+                    entree("A.faux", 0.2, "echec", "Traceback\nAssertionError: 1"),
+                    entree("A.casse", 0.3, "erreur", "Traceback\nKeyError: 'x'"),
                     entree("A.saute", 0.0, "ignore", "Textual absent"),
                 ],
             )
         )
         suite = racine.find("testsuite")
         self.assertEqual(
-            {
-                k: suite.get(k)
-                for k in ("tests", "failures", "errors", "skipped")
-            },
+            {k: suite.get(k) for k in ("tests", "failures", "errors", "skipped")},
             {"tests": "4", "failures": "1", "errors": "1", "skipped": "1"},
         )
         faux = suite.find("testcase[@name='faux']/failure")

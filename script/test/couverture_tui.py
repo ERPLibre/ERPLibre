@@ -40,9 +40,7 @@ import shutil
 import subprocess
 import sys
 
-RACINE = os.path.dirname(
-    os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-)
+RACINE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if RACINE not in sys.path:
     # APPEND : lancé comme script, sys.path[0] est script/test, qui doit
     # garder la priorité sur la racine.
@@ -195,9 +193,7 @@ def etiquette(noeud):
     from rich.text import Text
 
     texte = Text()
-    texte.append(
-        f"{noeud.pourcentage:5.1f} % ", style=couleur(noeud.pourcentage)
-    )
+    texte.append(f"{noeud.pourcentage:5.1f} % ", style=couleur(noeud.pourcentage))
     texte.append(noeud.nom + ("" if noeud.fichier else "/"))
     if noeud.manquantes:
         texte.append(f"  {noeud.manquantes}", style="dim")
@@ -248,8 +244,7 @@ def annoter(source, info, chemin=""):
     texte.append(f"  {pct:.1f} %", style=f"bold {couleur(pct)}")
     if manquantes:
         texte.append(
-            f"  — {len(manquantes)} ligne(s) manquante(s) : "
-            f"{plages(manquantes)}",
+            f"  — {len(manquantes)} ligne(s) manquante(s) : {plages(manquantes)}",
             style="red",
         )
     texte.append("\n\n")
@@ -331,9 +326,7 @@ def texte_passages(historique, nombre=PASSAGES_MONTRES):
         )
         texte.append("complet" if complet else "partiel", style=style)
         if ligne.get("incomplets"):
-            texte.append(
-                f", {len(ligne['incomplets'])} tué(s)", style="yellow"
-            )
+            texte.append(f", {len(ligne['incomplets'])} tué(s)", style="yellow")
         texte.append("\n")
     return texte
 
@@ -431,9 +424,7 @@ def build_app(jeu="erplibre"):
             yield Header()
             with Horizontal(id="corps"):
                 with Vertical(id="gauche"):
-                    yield Input(
-                        placeholder="filtrer les chemins ( / )", id="filtre"
-                    )
+                    yield Input(placeholder="filtrer les chemins ( / )", id="filtre")
                     yield Tree(Text(""), id="arbre")
                 with VerticalScroll(id="source"):
                     yield Static(Text(""), id="code")
@@ -452,9 +443,7 @@ def build_app(jeu="erplibre"):
 
         def charger(self):
             self.sub_title = f"{self.jeu} — lecture…"
-            self.run_worker(
-                self._lire, thread=True, exclusive=True, group="charge"
-            )
+            self.run_worker(self._lire, thread=True, exclusive=True, group="charge")
 
         def _lire(self):
             nom = self.jeu
@@ -494,13 +483,9 @@ def build_app(jeu="erplibre"):
                 elif montre:
                     self.fichier_montre = None
                     self.query_one("#code", Static).update(Text(""))
-            self.query_one("#ecart", Static).update(
-                texte_ecart(dernier, delta)
-            )
+            self.query_one("#ecart", Static).update(texte_ecart(dernier, delta))
             self.query_one("#courbe", Sparkline).data = serie(historique)
-            self.query_one("#passages", Static).update(
-                texte_passages(historique)
-            )
+            self.query_one("#passages", Static).update(texte_passages(historique))
             self._titrer()
 
         def _titrer(self):
@@ -520,9 +505,7 @@ def build_app(jeu="erplibre"):
             pct = total.get("percent_covered", racine.pourcentage)
             libelle = Text(f"{self.jeu}  ", style="bold")
             libelle.append(f"{pct:.1f} %", style=f"bold {couleur(pct)}")
-            libelle.append(
-                f"  {racine.nombre_de_fichiers()} fichier(s)", style="dim"
-            )
+            libelle.append(f"  {racine.nombre_de_fichiers()} fichier(s)", style="dim")
             arbre.root.set_label(libelle)
             tout_ouvrir = bool(self.filtre)
             self._ajouter(arbre.root, racine, tout_ouvrir, profondeur=0)
@@ -554,9 +537,7 @@ def build_app(jeu="erplibre"):
             source = lire_source(chemin)
             code = self.query_one("#code", Static)
             if source is None:
-                code.update(
-                    Text(f"{chemin} : fichier introuvable", style="yellow")
-                )
+                code.update(Text(f"{chemin} : fichier introuvable", style="yellow"))
             else:
                 code.update(annoter(source, info, chemin))
             self.query_one("#source").scroll_home(animate=False)
@@ -602,8 +583,7 @@ def build_app(jeu="erplibre"):
         def action_lancer_modifies(self):
             if self.jeu != "erplibre":
                 self.notify(
-                    "Les tests modifiés ne se choisissent que pour le jeu"
-                    " erplibre.",
+                    "Les tests modifiés ne se choisissent que pour le jeu erplibre.",
                     severity="warning",
                 )
                 return
@@ -645,9 +625,7 @@ def build_app(jeu="erplibre"):
                 self.notify("Aucune mesure : r pour lancer", severity="error")
                 return
             self.notify("Production du rapport HTML…")
-            self.run_worker(
-                self._html, thread=True, exclusive=True, group="html"
-            )
+            self.run_worker(self._html, thread=True, exclusive=True, group="html")
 
         def _html(self):
             try:

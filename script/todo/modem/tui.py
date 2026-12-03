@@ -360,9 +360,7 @@ def lancer(index_modem, numero_initial="", code_messagerie=""):
                 yield Button(
                     t("modem_tui_tab_keys"), id="tab_clavier", classes="onglet"
                 )
-                yield Button(
-                    t("modem_tui_tab_audio"), id="tab_audio", classes="onglet"
-                )
+                yield Button(t("modem_tui_tab_audio"), id="tab_audio", classes="onglet")
                 yield Button(
                     t("modem_tui_tab_signal"),
                     id="tab_signal",
@@ -381,9 +379,7 @@ def lancer(index_modem, numero_initial="", code_messagerie=""):
                 for rangee in TOUCHES:
                     with Horizontal(classes="rangee"):
                         for touche in rangee:
-                            yield Button(
-                                touche, id=f"k{ord(touche)}", classes="touche"
-                            )
+                            yield Button(touche, id=f"k{ord(touche)}", classes="touche")
                 # Quatre boutons pour trois situations : un seul jeu est
                 # montre a la fois. Un bouton visible mais sans effet fait
                 # douter de l'appareil plutot que du geste.
@@ -470,9 +466,7 @@ def lancer(index_modem, numero_initial="", code_messagerie=""):
                     yield Switch(value=True, id="sw_sonnerie")
             with Vertical(id="repondeur"):
                 with Horizontal(classes="rang"):
-                    yield Static(
-                        t("modem_tui_ans_erase_after"), classes="titre"
-                    )
+                    yield Static(t("modem_tui_ans_erase_after"), classes="titre")
                     yield Switch(value=True, id="sw_effacer")
                     yield Button(t("modem_tui_ans_fetch"), id="recuperer")
                 with Horizontal(classes="rang"):
@@ -482,9 +476,7 @@ def lancer(index_modem, numero_initial="", code_messagerie=""):
                 # annonce l'appelant puis son message, et c'est une seule
                 # ligne de la liste qui porte les deux.
                 with Horizontal(classes="rang"):
-                    yield Button(
-                        t("modem_tui_ans_play_number"), id="ecouter_numero"
-                    )
+                    yield Button(t("modem_tui_ans_play_number"), id="ecouter_numero")
                     yield Button(t("modem_tui_ans_play"), id="ecouter")
                     yield Button(t("modem_tui_ans_erase"), id="effacer_local")
                     yield Button(t("modem_tui_vault"), id="coffre")
@@ -492,9 +484,7 @@ def lancer(index_modem, numero_initial="", code_messagerie=""):
                 # laisse le silence, et l'appelant raccroche sans parler.
                 with Horizontal(classes="rang"):
                     yield Static("", id="annonce_etat")
-                    yield Button(
-                        t("modem_tui_ann_record"), id="annonce_enregistrer"
-                    )
+                    yield Button(t("modem_tui_ann_record"), id="annonce_enregistrer")
                     yield Button(t("modem_tui_ann_play"), id="annonce_ecouter")
             with Vertical(id="sms"):
                 with Horizontal(classes="rang"):
@@ -503,12 +493,8 @@ def lancer(index_modem, numero_initial="", code_messagerie=""):
                     yield Select([], allow_blank=True, id="sms_choix")
                 yield Static("", id="sms_texte")
                 with Horizontal(classes="rang"):
-                    yield Input(
-                        placeholder=t("modem_tui_sms_to"), id="sms_pour"
-                    )
-                    yield Input(
-                        placeholder=t("modem_tui_sms_body"), id="sms_corps"
-                    )
+                    yield Input(placeholder=t("modem_tui_sms_to"), id="sms_pour")
+                    yield Input(placeholder=t("modem_tui_sms_body"), id="sms_corps")
                     yield Button(t("modem_tui_sms_send"), id="sms_envoyer")
             yield Log(id="journal")
             yield Footer()
@@ -552,8 +538,7 @@ def lancer(index_modem, numero_initial="", code_messagerie=""):
                 # dans le vide.
                 (
                     "messagerie",
-                    not ouvert
-                    and bool(self.dernier_etat.get("messagerie_numero")),
+                    not ouvert and bool(self.dernier_etat.get("messagerie_numero")),
                 ),
                 # Inutile quand le code est deja la : le bouton disparait
                 # plutot que de proposer un geste sans effet.
@@ -655,17 +640,13 @@ def lancer(index_modem, numero_initial="", code_messagerie=""):
             mmcli, et l'interface se figerait le temps de les lire tous."""
             import threading
 
-            self.query_one("#sms_texte", Static).update(
-                t("modem_tui_sms_reading")
-            )
+            self.query_one("#sms_texte", Static).update(t("modem_tui_sms_reading"))
 
             def lire():
                 from script.todo.modem import journal_sms as journal
 
                 messages = []
-                for ident, _sens in sms_mod.lister(self.index_modem)[
-                    :LIMITE_SMS
-                ]:
+                for ident, _sens in sms_mod.lister(self.index_modem)[:LIMITE_SMS]:
                     details = sms_mod.lire(ident)
                     if details:
                         messages.append(details)
@@ -673,9 +654,7 @@ def lancer(index_modem, numero_initial="", code_messagerie=""):
                 # est courte, et l'agent de la passerelle efface ce qu'il
                 # remonte.
                 journal.fusionner_du_modem(messages)
-                self.call_from_thread(
-                    self._poser_sms, journal.par_correspondant()
-                )
+                self.call_from_thread(self._poser_sms, journal.par_correspondant())
 
             threading.Thread(target=lire, daemon=True).start()
 
@@ -714,9 +693,7 @@ def lancer(index_modem, numero_initial="", code_messagerie=""):
             """
             import threading
 
-            numero = calls_mod.numero_valide(
-                self.query_one("#sms_pour", Input).value
-            )
+            numero = calls_mod.numero_valide(self.query_one("#sms_pour", Input).value)
             texte = self.query_one("#sms_corps", Input).value
             if not numero:
                 self._dire("✖  " + t("Numéro invalide, appel refusé"))
@@ -729,9 +706,7 @@ def lancer(index_modem, numero_initial="", code_messagerie=""):
             def envoyer():
                 from script.todo.modem import journal_sms as journal
 
-                ok, detail = sms_mod.envoyer(
-                    self.index_modem, "+" + numero, texte
-                )
+                ok, detail = sms_mod.envoyer(self.index_modem, "+" + numero, texte)
                 if ok:
                     # Ecrit ICI et pas a la relecture : le modem ne date pas
                     # un message envoye, et l'efface parfois avant.
@@ -762,9 +737,7 @@ def lancer(index_modem, numero_initial="", code_messagerie=""):
                 )
                 for m in messages[-LIGNES_FIL:]
             ]
-            self.query_one("#sms_texte", Static).update(
-                "\n".join([numero] + lignes)
-            )
+            self.query_one("#sms_texte", Static).update("\n".join([numero] + lignes))
 
         def on_select_changed(self, event):
             if (
@@ -864,12 +837,8 @@ def lancer(index_modem, numero_initial="", code_messagerie=""):
                     self._dire("🔔  " + t("modem_tui_ringing") % entrant)
                 self._peindre()
             echelle = etat.get("echelle_niveau") or 1
-            self.query_one("#g_micro", Static).update(
-                f"{etat.get('gain_micro', 100)}%"
-            )
-            self.query_one("#g_hp", Static).update(
-                f"{etat.get('gain_hp', 100)}%"
-            )
+            self.query_one("#g_micro", Static).update(f"{etat.get('gain_micro', 100)}%")
+            self.query_one("#g_hp", Static).update(f"{etat.get('gain_hp', 100)}%")
             self.query_one("#n_micro", Static).update(
                 barre(etat.get("niveau_micro", 0), echelle)
             )
@@ -974,9 +943,7 @@ def lancer(index_modem, numero_initial="", code_messagerie=""):
             if resultat.get("decroche"):
                 self._dire(f"■  {t('Appel terminé')} — {duree} s")
             else:
-                self._dire(
-                    "✖  " + (resultat.get("erreur") or t("Appel terminé"))
-                )
+                self._dire("✖  " + (resultat.get("erreur") or t("Appel terminé")))
 
         # ----- actions ---------------------------------------------------
 
@@ -1060,13 +1027,9 @@ def lancer(index_modem, numero_initial="", code_messagerie=""):
             elif bouton in ("clvl_moins", "clvl_plus"):
                 self._pas_clvl(1 if bouton == "clvl_plus" else -1)
             elif bouton in ("qmic_moins", "qmic_plus"):
-                self._pas_gain_modem(
-                    "micro", 1 if bouton == "qmic_plus" else -1
-                )
+                self._pas_gain_modem("micro", 1 if bouton == "qmic_plus" else -1)
             elif bouton in ("deco_moins", "deco_plus"):
-                self._pas_gain_modem(
-                    "ecoute", 1 if bouton == "deco_plus" else -1
-                )
+                self._pas_gain_modem("ecoute", 1 if bouton == "deco_plus" else -1)
             elif bouton == "rafraichir":
                 self._rafraichir_peripheriques()
 
@@ -1137,11 +1100,7 @@ def lancer(index_modem, numero_initial="", code_messagerie=""):
             if not self.pilote:
                 return
             unite = int(self.dernier_etat.get("gain_micro_unite", 8192))
-            cle = (
-                "gain_micro_modem"
-                if sens_flux == "micro"
-                else "gain_ecoute_modem"
-            )
+            cle = "gain_micro_modem" if sens_flux == "micro" else "gain_ecoute_modem"
             actuel = int(self.dernier_etat.get(cle, -1))
             if actuel < 0:
                 actuel = unite
@@ -1231,9 +1190,7 @@ def lancer(index_modem, numero_initial="", code_messagerie=""):
             """
             liste = self.query_one("#messages", Select)
             index = liste.value
-            if not isinstance(index, int) or not 0 <= index < len(
-                self.messages
-            ):
+            if not isinstance(index, int) or not 0 <= index < len(self.messages):
                 return None
             return self.messages[index]
 
@@ -1265,9 +1222,7 @@ def lancer(index_modem, numero_initial="", code_messagerie=""):
             if not os.path.isfile(chemin):
                 widget.update(t("modem_tui_ann_none"))
                 return
-            widget.update(
-                t("modem_tui_ann_have") % rep_mod.duree_captee(chemin)
-            )
+            widget.update(t("modem_tui_ann_have") % rep_mod.duree_captee(chemin))
 
         def _annonce_basculer(self):
             """Demarre la capture, ou l'arrete. Un seul bouton pour les deux.
@@ -1288,9 +1243,7 @@ def lancer(index_modem, numero_initial="", code_messagerie=""):
                 bouton.label = t("modem_tui_ann_stop")
                 bouton.variant = "error"
                 self._dire("⏺  " + t("modem_tui_ann_started"))
-                self.capture_minuteur = self.set_interval(
-                    0.2, self._annonce_etat
-                )
+                self.capture_minuteur = self.set_interval(0.2, self._annonce_etat)
                 return
 
             proc, provisoire = self.capture, self.capture_fichier
@@ -1302,8 +1255,7 @@ def lancer(index_modem, numero_initial="", code_messagerie=""):
             bouton.variant = "default"
             ok, detail = rep_mod.arreter_enregistrement(proc, provisoire)
             self._dire(
-                ("✓  " if ok else "✖  ")
-                + (t("modem_tui_ann_saved") if ok else detail)
+                ("✓  " if ok else "✖  ") + (t("modem_tui_ann_saved") if ok else detail)
             )
             self._annonce_etat()
 
@@ -1426,9 +1378,7 @@ def lancer(index_modem, numero_initial="", code_messagerie=""):
                 self._dire("✖  " + t("modem_tui_voicemail_unknown"))
                 return
             effacer = self.query_one("#sw_effacer", Switch).value
-            recette = (
-                "recuperer_un_message" if effacer else "reperage_code_ecoute"
-            )
+            recette = "recuperer_un_message" if effacer else "reperage_code_ecoute"
             self._dire("▶  " + t("modem_ans_fetch_running"))
 
             def travailler():
@@ -1445,9 +1395,7 @@ def lancer(index_modem, numero_initial="", code_messagerie=""):
                     message = rec_mod.extraire_message(
                         wav, bilan, rec_mod.dossier_messages()
                     )
-                self.call_from_thread(
-                    self._fin_recuperation, bilan, wav, message
-                )
+                self.call_from_thread(self._fin_recuperation, bilan, wav, message)
 
             threading.Thread(target=travailler, daemon=True).start()
 
@@ -1679,9 +1627,7 @@ def lancer(index_modem, numero_initial="", code_messagerie=""):
             if self.capture is not None:
                 from script.todo.modem import repondeur as rep_mod
 
-                rep_mod.abandonner_enregistrement(
-                    self.capture, self.capture_fichier
-                )
+                rep_mod.abandonner_enregistrement(self.capture, self.capture_fichier)
                 self.capture = None
 
     _ = device_mod  # index_modem sert a l'appelant, pas ici

@@ -90,9 +90,7 @@ import os
 import re
 import sys
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..")))
 
 from script.git import manifest_freeze, repo_upgrade  # noqa: E402
 from script.git.repo_upgrade import (  # noqa: E402
@@ -150,9 +148,7 @@ def sha_de(chemin, ref):
 
 def est_ancetre(chemin, ancetre, descendant):
     """True, False, ou None quand git ne tranche pas (commit absent)."""
-    _out, _err, code = git(
-        ["merge-base", "--is-ancestor", ancetre, descendant], chemin
-    )
+    _out, _err, code = git(["merge-base", "--is-ancestor", ancetre, descendant], chemin)
     if code in (0, 1):
         return code == 0
     return None
@@ -202,9 +198,7 @@ def copie_datee_remplace(constat, distant, chemin, racine=REPO_ROOT):
 def arbre_sale(chemin):
     """Des fichiers suivis sont-ils modifiés ? Un échec de git compte comme
     oui : le rebase qui suivrait n'a pas plus de chances de réussir."""
-    out, _err, code = git(
-        ["status", "--porcelain", "--untracked-files=no"], chemin
-    )
+    out, _err, code = git(["status", "--porcelain", "--untracked-files=no"], chemin)
     return bool(code or out.strip())
 
 
@@ -236,9 +230,7 @@ def rebase_en_cours(chemin):
 def fichiers_en_conflit(chemin):
     """Les fichiers que git laisse non résolus, ou une liste vide."""
     out, _err, code = git(["diff", "--name-only", "--diff-filter=U"], chemin)
-    return (
-        [x.strip() for x in out.splitlines() if x.strip()] if not code else []
-    )
+    return [x.strip() for x in out.splitlines() if x.strip()] if not code else []
 
 
 def choisir_rebase(chemin, base, gel, cible="FETCH_HEAD"):
@@ -325,9 +317,7 @@ def appliquer(constat, horodatage, racine=REPO_ROOT, delai=DELAI_GIT):
     if arbre_sale(chemin):
         resultat["etat"] = "sale"
         return resultat
-    distant = suivi_distant(
-        chemin, constat.get("remote"), constat.get("revision")
-    )
+    distant = suivi_distant(chemin, constat.get("remote"), constat.get("revision"))
     resultat["distant"] = distant
     if (
         distant
@@ -362,17 +352,13 @@ def appliquer(constat, horodatage, racine=REPO_ROOT, delai=DELAI_GIT):
             resultat["restaure"], sortie = restaurer(
                 chemin, resultat, branche_depart, hors_suivi, delai
             )
-            resultat["sortie"] = "\n".join(
-                x for x in (resultat["sortie"], sortie) if x
-            )
+            resultat["sortie"] = "\n".join(x for x in (resultat["sortie"], sortie) if x)
         else:
             resultat["arrivee"] = sha_de(chemin, "HEAD")
         return resultat
 
     base = constat.get("base_gelee")
-    onto, resultat["mode"] = choisir_rebase(
-        chemin, base, constat.get("gel"), cible
-    )
+    onto, resultat["mode"] = choisir_rebase(chemin, base, constat.get("gel"), cible)
     if onto:
         commande = ["rebase", "--onto", cible, base]
         resultat["base"], resultat["onto"] = base, True
@@ -400,9 +386,7 @@ def appliquer(constat, horodatage, racine=REPO_ROOT, delai=DELAI_GIT):
         resultat["restaure"], sortie = restaurer(
             chemin, resultat, branche_depart, hors_suivi, delai
         )
-        resultat["sortie"] = "\n".join(
-            x for x in (resultat["sortie"], sortie) if x
-        )
+        resultat["sortie"] = "\n".join(x for x in (resultat["sortie"], sortie) if x)
     return resultat
 
 
@@ -472,9 +456,7 @@ def restaurer(chemin, resultat, branche_depart, hors_suivi, delai=DELAI_GIT):
     return True, ""
 
 
-def passe_appliquer(
-    lst, horodatage, racine=REPO_ROOT, parallele=4, delai=DELAI_GIT
-):
+def passe_appliquer(lst, horodatage, racine=REPO_ROOT, parallele=4, delai=DELAI_GIT):
     """Applique la mise à niveau à tous les dépôts qui la demandent.
 
     Le parallélisme est plus bas que celui de la lecture : un rebase écrit
@@ -488,9 +470,7 @@ def passe_appliquer(
         return []
     with ThreadPoolExecutor(max_workers=parallele) as pool:
         return list(
-            pool.map(
-                lambda c: appliquer(c, horodatage, racine, delai), a_faire
-            )
+            pool.map(lambda c: appliquer(c, horodatage, racine, delai), a_faire)
         )
 
 
@@ -594,9 +574,7 @@ def noter_resolution(horodatage, res, etat, racine=REPO_ROOT):
 
 def branche_courante(chemin):
     """Le nom court de la branche extraite, ou None en HEAD détachée."""
-    out, _err, code = git(
-        ["symbolic-ref", "--quiet", "--short", "HEAD"], chemin
-    )
+    out, _err, code = git(["symbolic-ref", "--quiet", "--short", "HEAD"], chemin)
     return out.strip() if code == 0 and out.strip() else None
 
 
@@ -635,15 +613,9 @@ def reconcilier_passe(passe, racine=REPO_ROOT, ecrire=True):
             and est_ancetre(chemin, res["amont"], pointe) is True
         ):
             res.update(etat="rebase", arrivee=pointe, conflits=[])
-        elif (
-            head
-            and branche_courante(chemin) is None
-            and head == res.get("depart")
-        ):
+        elif head and branche_courante(chemin) is None and head == res.get("depart"):
             res.update(etat="revenu", arrivee=None, conflits=[])
-        notes.append(
-            (res, avant, None if res["etat"] == avant else res["etat"])
-        )
+        notes.append((res, avant, None if res["etat"] == avant else res["etat"]))
     if ecrire and any(apres for _res, _avant, apres in notes):
         _ecrire_charge(dossier_passe(passe["horodatage"], racine), passe)
     return notes
@@ -727,9 +699,7 @@ def a_retenir(chemin, ancien, gel, nouveau, remote, revision, refs=None):
     candidats = [ancien] if ancien else []
     if gel and gel != ancien and ancien and est_ancetre(chemin, gel, ancien):
         candidats.append(gel)
-    restants = [
-        sha for sha in candidats if not est_ancetre(chemin, sha, nouveau)
-    ]
+    restants = [sha for sha in candidats if not est_ancetre(chemin, sha, nouveau)]
     if restants and refs is None:
         refs = refs_du_fork(chemin, remote)
     return [
@@ -783,9 +753,7 @@ def plan_publication(chemin, res):
     force = bool(ancien) and not est_ancetre(chemin, ancien, nouveau)
     refs = None
     if force and not refus:
-        refs, refus = _refs_au_bail(
-            chemin, res["remote"], res["revision"], ancien
-        )
+        refs, refus = _refs_au_bail(chemin, res["remote"], res["revision"], ancien)
     return {
         "remote": res["remote"],
         "revision": res["revision"],
@@ -837,9 +805,7 @@ def version_erplibre(racine=REPO_ROOT):
             texte = fh.read()
     except OSError:
         return ""
-    section = re.search(
-        r"^\[tool\.poetry\]\s*$(.*?)(?=^\[|\Z)", texte, re.M | re.S
-    )
+    section = re.search(r"^\[tool\.poetry\]\s*$(.*?)(?=^\[|\Z)", texte, re.M | re.S)
     if not section:
         return ""
     trouve = re.search(r'^version\s*=\s*"([^"]+)"', section.group(1), re.M)
@@ -915,9 +881,7 @@ def publier(chemin, plan, delai=DELAI_GIT):
     out, err, code = git(args, chemin, delai)
     if code:
         return out, err, code
-    _o, err_detache, _c = git(
-        ["checkout", "--detach", plan["nouveau"]], chemin, delai
-    )
+    _o, err_detache, _c = git(["checkout", "--detach", plan["nouveau"]], chemin, delai)
     return out, err + err_detache, 0
 
 
@@ -955,9 +919,7 @@ def continuer_rebase(chemin, delai=DELAI_GIT):
     « GIT_EDITOR=true » : git ouvrirait un éditeur pour le message du
     commit rejoué, et un menu n'a pas de terminal à lui prêter.
     """
-    return git(
-        ["-c", "core.editor=true", "rebase", "--continue"], chemin, delai
-    )
+    return git(["-c", "core.editor=true", "rebase", "--continue"], chemin, delai)
 
 
 def abandonner_rebase(chemin, delai=DELAI_GIT):
@@ -1042,13 +1004,9 @@ def lire_attendu(texte):
         return texte, None
     cible, deux_points, head = reste.partition(":")
     if not (
-        deux_points
-        and manifest_freeze.is_sha(cible)
-        and manifest_freeze.is_sha(head)
+        deux_points and manifest_freeze.is_sha(cible) and manifest_freeze.is_sha(head)
     ):
-        raise ValueError(
-            f"--expect {texte}: expected PATH=TARGET_SHA:HEAD_SHA"
-        )
+        raise ValueError(f"--expect {texte}: expected PATH=TARGET_SHA:HEAD_SHA")
     return chemin, {"cible_sha": cible, "head": head}
 
 
@@ -1195,9 +1153,7 @@ def main(argv=None):
     if not args.apply:
         return sortir({"error": "usage: --apply is required"}, EXIT_USAGE)
     if not version or args.confirm != version:
-        return sortir(
-            {"version": version, "error": "confirm_mismatch"}, EXIT_USAGE
-        )
+        return sortir({"version": version, "error": "confirm_mismatch"}, EXIT_USAGE)
     try:
         lus = [lire_attendu(x) for x in args.expect]
     except ValueError as exc:
@@ -1205,9 +1161,7 @@ def main(argv=None):
     attendus = [chemin for chemin, _e in lus]
     epingles = {chemin: e for chemin, e in lus if e}
     try:
-        charge, code = passe_sans_menu(
-            version, attendus, racine, epingles=epingles
-        )
+        charge, code = passe_sans_menu(version, attendus, racine, epingles=epingles)
     except Exception as exc:
         traceback.print_exc(file=sys.stderr)
         return sortir({"error": f"internal: {type(exc).__name__}: {exc}"}, 1)

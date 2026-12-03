@@ -24,9 +24,7 @@ class StatusCase(unittest.TestCase):
     def setUp(self):
         # PAS set_lang() : il persiste la langue dans env_var.sh, suivi par
         # git. On écrit la mémoïsation, et on la rend.
-        self.addCleanup(
-            setattr, todo_i18n, "_current_lang", todo_i18n._current_lang
-        )
+        self.addCleanup(setattr, todo_i18n, "_current_lang", todo_i18n._current_lang)
         todo_i18n._current_lang = "en"
 
 
@@ -80,16 +78,12 @@ class TestNeedsUpdateAll(unittest.TestCase):
         self.assertTrue(TodoUpgrade.needs_update_all({}))
 
     def test_its_own_flag_is_enough(self):
-        self.assertFalse(
-            TodoUpgrade.needs_update_all({"state_2_update_all": True})
-        )
+        self.assertFalse(TodoUpgrade.needs_update_all({"state_2_update_all": True}))
 
     def test_the_early_flag_survives_a_resume(self):
         # LE défaut : la variable de session repart à False à la reprise, et
         # seule la trace écrite subsiste. Sans la lire, on relançait tout.
-        self.assertFalse(
-            TodoUpgrade.needs_update_all({"state_1_update_all": True})
-        )
+        self.assertFalse(TodoUpgrade.needs_update_all({"state_1_update_all": True}))
 
     def test_the_session_variable_still_counts(self):
         self.assertFalse(TodoUpgrade.needs_update_all({}, True))
@@ -168,9 +162,7 @@ class TestRewindReallyReplays(StatusCase):
         with open(todo_upgrade.__file__) as handle:
             tree = ast.parse(handle.read())
         for node in ast.walk(tree):
-            if not (
-                isinstance(node, ast.If) and isinstance(node.test, ast.UnaryOp)
-            ):
+            if not (isinstance(node, ast.If) and isinstance(node.test, ast.UnaryOp)):
                 continue
             for sub in ast.walk(node.test):
                 if (
@@ -182,9 +174,7 @@ class TestRewindReallyReplays(StatusCase):
                     and str(sub.args[0].value).startswith("state_")
                 ):
                     guards.add(str(sub.args[0].value))
-        self.assertTrue(
-            guards, "aucune garde trouvée : le test ne prouve rien"
-        )
+        self.assertTrue(guards, "aucune garde trouvée : le test ne prouve rien")
         for step, _ in MIGRATION_STEP:
             kept = self.rewind(step)
             still_closed = [
@@ -249,9 +239,7 @@ class TestEveryKeyBelongsToSomeone(unittest.TestCase):
             if key not in todo_upgrade.GLOBAL_PROGRESSION_KEY
             and todo_upgrade.flag_step(key) is None
         )
-        self.assertEqual(
-            orphans, [], "à classer : global, ou à quelle étape ?"
-        )
+        self.assertEqual(orphans, [], "à classer : global, ou à quelle étape ?")
 
     def test_a_key_is_never_both_global_and_owned(self):
         from script.todo import todo_upgrade
@@ -332,9 +320,7 @@ class TestRewindOneVersionBump(unittest.TestCase):
 
     def test_the_answers_of_the_replayed_bumps_are_cleared(self):
         kept = TodoUpgrade.rewind_version_bump(self.journal(), 1)
-        self.assertEqual(
-            kept["config_state_4_install_module"][1:], [[], False]
-        )
+        self.assertEqual(kept["config_state_4_install_module"][1:], [[], False])
         self.assertEqual(kept["config_state_4_install_module"][0], ["sale"])
 
     def test_a_list_entry_stays_a_list(self):
@@ -377,9 +363,7 @@ class TestBackGate(unittest.TestCase):
         self.addCleanup(os.chdir, os.getcwd())
         os.chdir(workdir)
         os.makedirs(".venv.erplibre", exist_ok=True)
-        self.addCleanup(
-            setattr, todo_i18n, "_current_lang", todo_i18n._current_lang
-        )
+        self.addCleanup(setattr, todo_i18n, "_current_lang", todo_i18n._current_lang)
         todo_i18n._current_lang = "en"
 
     def gate(self, answers):

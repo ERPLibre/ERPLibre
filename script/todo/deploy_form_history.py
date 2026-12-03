@@ -108,9 +108,7 @@ class History:
     quand l'entrée ne vient que de frappes dans ce champ, sinon None."""
 
     def __init__(self, snap, label, now, cap=HISTORY_CAP):
-        self.entries = [
-            {"id": 0, "label": label, "snap": snap, "at": now, "key": None}
-        ]
+        self.entries = [{"id": 0, "label": label, "snap": snap, "at": now, "key": None}]
         self.cursor = 0
         self.cap = cap
         self._next = 1
@@ -251,9 +249,7 @@ def describe(before, after, info=None):
         delta = copies_ap.get(base, 0) - copies_av.get(base, 0)
         if delta:
             signe = "+" if delta > 0 else "−"
-            parts.append(
-                f"{signe}{abs(delta)} {t('copy')} {base[0]} {base[1]}"
-            )
+            parts.append(f"{signe}{abs(delta)} {t('copy')} {base[0]} {base[1]}")
     over_av = before.get("overrides", {})
     over_ap = after.get("overrides", {})
     lock_av, lock_ap = before.get("locked", set()), after.get("locked", set())
@@ -270,9 +266,7 @@ def describe(before, after, info=None):
             continue
         nom = _vm_name(key, over_ap if ap else over_av)
         if av.get("name") != ap.get("name"):
-            parts.append(
-                f"{_vm_name(key, over_av)} → {_vm_name(key, over_ap)}"
-            )
+            parts.append(f"{_vm_name(key, over_av)} → {_vm_name(key, over_ap)}")
         if not ap:
             parts.append(f"{nom} : {t('common settings')}")
             continue
@@ -357,10 +351,7 @@ def _build_screen():
                 if index == self._cursor:
                     texte = f"● {heure}  {libelle}"
                 elif index > self._cursor:
-                    texte = (
-                        f"[dim]  {heure}  {libelle}  "
-                        f"({t('undone — ctrl+y')})[/dim]"
-                    )
+                    texte = f"[dim]  {heure}  {libelle}  ({t('undone — ctrl+y')})[/dim]"
                 else:
                     texte = f"  {heure}  {libelle}"
                 options.append(Option(texte, id=str(entry["id"])))
@@ -414,9 +405,7 @@ class HistoryMixin:
     # liste (describe), ni dans ce qu'une annulation repose. Une frappe dans
     # l'un d'eux laisse l'instantané égal au précédent, donc sans entrée.
     HIST_SECRET_WIDGETS = ("f_password",)
-    _HIST_QUERY = (
-        "#fields Input, #fields Checkbox, #fields Select, #fields RadioSet"
-    )
+    _HIST_QUERY = "#fields Input, #fields Checkbox, #fields Select, #fields RadioSet"
 
     def hist_init(self) -> None:
         """À appeler dans `__init__`. L'origine n'est prise qu'au premier
@@ -587,13 +576,9 @@ class HistoryMixin:
         # Un champ apparu depuis le dernier relevé — une case offerte en cours
         # de route — n'est pas une modification : il rejoint la base.
         connus = self._hist_last["widgets"]
-        nouveaux = {
-            k: v for k, v in snap["widgets"].items() if k not in connus
-        }
+        nouveaux = {k: v for k, v in snap["widgets"].items() if k not in connus}
         if nouveaux:
-            self._hist_last = dict(
-                self._hist_last, widgets={**connus, **nouveaux}
-            )
+            self._hist_last = dict(self._hist_last, widgets={**connus, **nouveaux})
         if snap == self._hist_last:
             return
         parts = describe(self._hist_last, snap, self._hist_info())
@@ -695,9 +680,7 @@ class HistoryMixin:
                 boutons = list(widget.query(RadioButton))
                 if 0 <= value < len(boutons):
                     boutons[value].value = True
-            elif isinstance(widget, Select) and (
-                type(value).__name__ == "NoSelection"
-            ):
+            elif isinstance(widget, Select) and (type(value).__name__ == "NoSelection"):
                 widget.clear()
             elif widget.value != value:
                 widget.value = value

@@ -128,9 +128,7 @@ class StoppedDescendants(unittest.TestCase):
                 [(102, "apt-get"), (103, "dpkg")],
                 DQ.stopped_descendants(100, proc),
             )
-            self.assertEqual(
-                [(200, "autre")], DQ.stopped_descendants(200, proc)
-            )
+            self.assertEqual([(200, "autre")], DQ.stopped_descendants(200, proc))
         self.assertEqual([], DQ.stopped_descendants(100, proc))
 
 
@@ -179,9 +177,7 @@ class Watch(unittest.TestCase):
         ):
             w = DQ.StoppedChildWatch(1, "x", grace=0)
             self.assertEqual([], w.check())
-            self.assertEqual(
-                (0, ""), DQ.run_watched([sys.executable, "-c", "pass"])
-            )
+            self.assertEqual((0, ""), DQ.run_watched([sys.executable, "-c", "pass"]))
         espion.assert_not_called()
 
 

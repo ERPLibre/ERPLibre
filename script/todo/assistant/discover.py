@@ -221,9 +221,7 @@ def local_networks(*, run=None) -> list[Interface]:
     """
     addresses = run_ip(["-o", "-4", "addr", "show"], run=run)
     bridges = _bridge_names(run_ip(["-d", "-o", "link", "show"], run=run))
-    first = _default_dev(
-        run_ip(["-o", "-4", "route", "show", "default"], run=run)
-    )
+    first = _default_dev(run_ip(["-o", "-4", "route", "show", "default"], run=run))
     found: list[Interface] = []
     seen: set[tuple[str, str]] = set()
     for line in addresses.splitlines():
@@ -301,9 +299,7 @@ def remote_networks(alias, *, run=None) -> list[Interface]:
     return local_networks(run=run or ssh_runner(alias))
 
 
-def qemu_hosts(
-    *, list_domains=None, vm_ip=None
-) -> list[tuple[str, str | None]]:
+def qemu_hosts(*, list_domains=None, vm_ip=None) -> list[tuple[str, str | None]]:
     """Les VM libvirt de la machine : (nom, adresse ou None).
 
     `list_domains()` rend les noms de domaine et `vm_ip(nom)` l'adresse d'un
@@ -339,9 +335,7 @@ def qemu_hosts(
     return found
 
 
-def ssh_hosts(
-    *, list_aliases=None, resolve=None
-) -> list[tuple[str, str, int]]:
+def ssh_hosts(*, list_aliases=None, resolve=None) -> list[tuple[str, str, int]]:
     """Les machines de la configuration SSH : (alias, hôte, port).
 
     `list_aliases()` rend les noms déclarés et `resolve(alias)` la
@@ -511,9 +505,7 @@ def sweep(
         pending = set(futures)
         while pending:
             try:
-                for future in as_completed(
-                    list(pending), timeout=heartbeat_sec
-                ):
+                for future in as_completed(list(pending), timeout=heartbeat_sec):
                     pending.discard(future)
                     done += 1
                     host, port = futures[future]

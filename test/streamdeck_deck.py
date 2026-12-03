@@ -56,9 +56,7 @@ def version_du_contrat():
     CONTRACT.md du clone ; AssertionError s'il n'en porte pas exactement
     une."""
     texte = (DECK / "CONTRACT.md").read_text(encoding="utf-8")
-    versions = re.findall(
-        r"^\*\*Contract version: (\d+)\.(\d+)\*\*$", texte, re.M
-    )
+    versions = re.findall(r"^\*\*Contract version: (\d+)\.(\d+)\*\*$", texte, re.M)
     if len(versions) != 1:
         raise AssertionError("CONTRACT.md : versions %s" % versions)
     return tuple(int(nombre) for nombre in versions[0])

@@ -4,9 +4,9 @@
 """Le healthcheck du TODO : des vérifications à sec du checkout.
 
 Aucune vérification n'écrit dans le checkout ni ne touche au réseau : elles
-lisent git, lancent black, isort et mmg en mode vérification, et sondent des
-ports locaux. Chacune note les commandes qu'elle lance, que le rapport
-affiche au-dessus de son verdict ; un sommaire ferme le rapport.
+lisent git, lancent ruff, format_addon.py et mmg en mode vérification, et
+sondent des ports locaux. Chacune note les commandes qu'elle lance, que le
+rapport affiche au-dessus de son verdict ; un sommaire ferme le rapport.
 
 Deux portées règlent ce qui est examiné :
 
@@ -85,8 +85,8 @@ PORTEES_DEPOTS = (DEPOTS_ERPLIBRE, DEPOTS_TOUS)
 
 BRANCHE_BASE_ERPLIBRE = "master"
 VENV_ERPLIBRE = ".venv.erplibre"
-# Le nombre de fichiers passés à black ou à isort par appel : une liste
-# entière du cœur d'Odoo dépasse la longueur de ligne de commande permise.
+# Le nombre de fichiers passés à un formateur par appel : une liste entière
+# du cœur d'Odoo dépasse la longueur de ligne de commande permise.
 LOT_FICHIERS = 200
 # Les lignes de détail qu'une vérification affiche au plus ; le compte, lui,
 # porte sur tout.
@@ -375,9 +375,7 @@ class Contexte:
                         if cle in defaut:
                             complet.setdefault(cle, defaut[cle])
                     chemin = repo_state.chemin_projet(complet)
-                    if os.path.exists(
-                        os.path.join(self.racine, chemin, ".git")
-                    ):
+                    if os.path.exists(os.path.join(self.racine, chemin, ".git")):
                         depots.append((chemin, complet))
         return depots
 
@@ -389,9 +387,7 @@ class Contexte:
         dépôts. `forme` remplace les arguments notés quand l'un d'eux varie
         d'un dépôt à l'autre."""
         cmd = ["git", "-C", depot, *args]
-        return self.lancer(
-            cmd, forme=self._forme_git(depot, args, forme), delai=delai
-        )
+        return self.lancer(cmd, forme=self._forme_git(depot, args, forme), delai=delai)
 
     def _forme_git(self, depot, args, forme=None):
         """Le texte noté pour `git -C depot args` (voir `git`)."""
@@ -497,18 +493,12 @@ class Contexte:
             if sortie.returncode:
                 return None, sortie.stderr.strip()
             noms = sortie.stdout.splitlines()
-            nouveaux = self.git(
-                depot, "ls-files", "--others", "--exclude-standard"
-            )
+            nouveaux = self.git(depot, "ls-files", "--others", "--exclude-standard")
             noms += nouveaux.stdout.splitlines()
         absolu = os.path.join(self.racine, depot)
         vus, rendus = set(), []
         for nom in noms:
-            if (
-                nom
-                and nom not in vus
-                and os.path.isfile(os.path.join(absolu, nom))
-            ):
+            if nom and nom not in vus and os.path.isfile(os.path.join(absolu, nom)):
                 vus.add(nom)
                 rendus.append(nom)
         return rendus, None
@@ -593,16 +583,12 @@ def verifier_conflits(ctx):
             if os.path.exists(os.path.join(dossier, trace))
         ]
         lignes = ctx.status(depot) or []
-        conflits = [
-            chemin_status(ligne)[1] for ligne in lignes if ligne[:2] == "u "
-        ]
+        conflits = [chemin_status(ligne)[1] for ligne in lignes if ligne[:2] == "u "]
         return sorted(set(operations)), conflits
 
     rendus = ctx.chaque_depot(examiner)
     # Noté après coup : l'ordre affiché suit celui de l'examen.
-    ctx.noter(
-        "ls <git-dir>/{" + ",".join(trace for trace, _ in OPERATIONS_GIT) + "}"
-    )
+    ctx.noter("ls <git-dir>/{" + ",".join(trace for trace, _ in OPERATIONS_GIT) + "}")
     details = []
     for depot, rendu in rendus:
         if rendu is None:
@@ -613,11 +599,7 @@ def verifier_conflits(ctx):
             texte = ", ".join(operations) or t("conflicted files")
             details.append(
                 f"{_nom_depot(depot)} : {texte}"
-                + (
-                    f" — {len(conflits)} {t('conflicted files')}"
-                    if conflits
-                    else ""
-                )
+                + (f" — {len(conflits)} {t('conflicted files')}" if conflits else "")
             )
             details += [f"   {c}" for c in conflits[:5]]
     if details:
@@ -714,9 +696,7 @@ def verifier_non_pousses(ctx):
         for nom, n, amont in branches:
             total += 1
             sans = "" if amont else f" — {t('no upstream')}"
-            details.append(
-                f"{_nom_depot(depot)} : {nom} +{n} {t('commits')}{sans}"
-            )
+            details.append(f"{_nom_depot(depot)} : {nom} +{n} {t('commits')}{sans}")
     note = t("compared with the known remote refs, without git fetch")
     if not total:
         return Resultat(
@@ -738,40 +718,71 @@ def _par_lots(liste):
         yield liste[i : i + LOT_FICHIERS]
 
 
-RE_MODULE_ODOO = re.compile(r"^(?:addons|odoo[^/]*/addons)/")
-# Les vérifications de formatage, par contexte, comme les applique
-# script/maintenance/format_python.sh : (outil, arguments, analyse de la
-# sortie). Les modules Odoo suivent isort + black ciblant py37, l'outillage
-# suit ruff réglé par .ruff.toml.
-FORMATEURS = {
-    "odoo": (
-        ("isort", ["--profile", "black", "-l", "79", "--check-only"]),
-        ("black", ["-l", "79", "--preview", "-t", "py37", "--check"]),
+# Ce que format_addon.py juge, comme dans format_python.sh : les addons, le
+# cœur odoo<v>/odoo, qu'il ne formate jamais, et tout dépôt séparé de la
+# portée « tous dépôts ». À l'outillage, ruff appliquerait au cœur son
+# ruff.toml de lint, plus proche que .ruff.toml, et écarterait en silence
+# les dépôts séparés que .ruff.toml exclut : comptés vérifiés sans l'être.
+RE_MODULE_ODOO = re.compile(r"^(?:addons|odoo[^/]*/(?:addons|odoo))/")
+# Les vérifications de formatage, comme les applique
+# script/maintenance/format_python.sh. L'outillage suit ruff réglé par
+# .ruff.toml : (outil, arguments). Un module Odoo suit la norme que son
+# dépôt déclare, que format_addon.py lit ; --sans-installation : un outil
+# absent de son cache n'est pas téléchargé, sa zone est signalée.
+# « concise » : une ligne par fichier fautif, « chemin:l:c: I001 » ou
+# « chemin:l:c: unformatted » ; le format par défaut la répartit sur
+# plusieurs lignes, sans le code près du chemin.
+FORMATEURS_OUTILLAGE = (
+    (
+        "ruff",
+        [
+            "check",
+            "--select",
+            "I",
+            "--output-format",
+            "concise",
+            "--force-exclude",
+            "--quiet",
+        ],
     ),
-    "outillage": (
-        ("ruff", ["check", "--select", "I", "--force-exclude", "--quiet"]),
-        ("ruff", ["format", "--check", "--force-exclude", "--quiet"]),
+    (
+        "ruff",
+        [
+            "format",
+            "--check",
+            "--output-format",
+            "concise",
+            "--force-exclude",
+            "--quiet",
+        ],
     ),
-}
+)
+FORMAT_ADDON = os.path.join("script", "maintenance", "format_addon.py")
+OPTIONS_FORMAT_ADDON = ["--check", "--sans-installation"]
+# La ligne que format_addon.py --check écrit par fichier à reprendre :
+# « <unité> : <fichier> à reformater (<outil> <version>, <rôle>) ».
+RE_A_REFORMATER = re.compile(
+    r"^(?P<unite>.+?) : (?P<fichier>.+) à reformater \((?P<outil>\S+) "
+)
+# Le compte, par cause, des fichiers que format_addon.py --check n'a pas
+# vus : « <unité> : N fichier(s) non examiné(s) : <cause> ».
+RE_NON_EXAMINES = re.compile(r"^.+? : (?P<nombre>\d+) fichier\(s\) non examiné\(s\) : ")
+# Une ligne « concise » de ruff : un import à trier ou un fichier à
+# reformater. « Would reformat: » est l'écriture des ruff antérieurs.
+RE_FAUTIF_RUFF = re.compile(
+    r"^(?:Would reformat: (?P<ancien>.+)"
+    r"|(?P<chemin>.+?):\d+:\d+: (?:I001|unformatted)\b)"
+)
 
 
 def fichiers_fautifs(outil, sortie, racine):
-    """Les fichiers qu'un formateur en mode vérification déclare à
-    reprendre, relatifs à la racine."""
+    """Les fichiers que ruff en mode vérification déclare à reprendre,
+    relatifs à la racine."""
     texte = sortie.stdout + "\n" + sortie.stderr
     fautifs = []
     for ligne in texte.splitlines():
-        chemin = None
-        if outil == "black" and ligne.startswith("would reformat "):
-            chemin = ligne[len("would reformat ") :]
-        elif outil == "black" and ligne.startswith("error: cannot format "):
-            chemin = ligne[len("error: cannot format ") :].split(":")[0]
-        elif outil == "isort" and ligne.startswith("ERROR: "):
-            chemin = ligne[len("ERROR: ") :].split(" Imports are")[0]
-        elif outil == "ruff" and ligne.startswith("Would reformat: "):
-            chemin = ligne[len("Would reformat: ") :]
-        elif outil == "ruff" and ":" in ligne and " I001" in ligne:
-            chemin = ligne.split(":")[0]
+        trouve = RE_FAUTIF_RUFF.match(ligne) if outil == "ruff" else None
+        chemin = trouve and (trouve["ancien"] or trouve["chemin"])
         if chemin:
             if os.path.isabs(chemin):
                 chemin = os.path.relpath(chemin, racine)
@@ -779,14 +790,66 @@ def fichiers_fautifs(outil, sortie, racine):
     return fautifs
 
 
+def addons_fautifs(sortie, racine):
+    """{fichier relatif à la racine: {outil}} d'après la sortie de
+    format_addon.py --check, lancé depuis la racine."""
+    fautifs = {}
+    for ligne in sortie.stdout.splitlines():
+        trouve = RE_A_REFORMATER.match(ligne)
+        if not trouve:
+            continue
+        chemin = os.path.normpath(os.path.join(trouve["unite"], trouve["fichier"]))
+        if os.path.isabs(chemin):
+            chemin = os.path.relpath(chemin, racine)
+        fautifs.setdefault(chemin, set()).add(trouve["outil"])
+    return fautifs
+
+
+def _verifier_addons(ctx, fichiers, fautifs, absents, problemes, non_examines):
+    """format_addon.py --check sur les fichiers des addons, du cœur et des
+    dépôts séparés ; complète FAUTIFS, ABSENTS, PROBLEMES (ce que l'outil
+    écrit sur sa sortie d'erreur quand il rend 2 : zone ignorée, outil en
+    échec) et NON_EXAMINES, (nombre, ligne) des fichiers qu'il n'a pas vus,
+    comme ceux d'un dépôt sans norme déclarée qui n'ont aucune ligne
+    modifiée."""
+    python = ctx.outil("python")
+    if not python:
+        absents.add("python")
+        return
+    forme = shlex.join([ctx.relatif(python), FORMAT_ADDON, *OPTIONS_FORMAT_ADDON])
+    for lot in _par_lots(fichiers):
+        sortie = ctx.lancer(
+            [
+                python,
+                os.path.join(ctx.racine, FORMAT_ADDON),
+                *OPTIONS_FORMAT_ADDON,
+                *lot,
+            ],
+            forme=f"{forme} <{len(fichiers)} {t('Python files')}>",
+            delai=DELAI_OUTIL,
+        )
+        for chemin, outils in addons_fautifs(sortie, ctx.racine).items():
+            fautifs.setdefault(chemin, set()).update(outils)
+        for ligne in sortie.stdout.splitlines():
+            trouve = RE_NON_EXAMINES.match(ligne)
+            if trouve:
+                non_examines.append((int(trouve["nombre"]), ligne.strip()))
+        if sortie.returncode not in (0, 1):
+            for ligne in (sortie.stderr or sortie.stdout).splitlines():
+                ligne = ligne.strip()
+                if ligne and ligne not in problemes:
+                    problemes.append(ligne)
+
+
 def verifier_formatage(ctx):
     """Le formatage Python de la portée, vérifié sans rien écrire, par les
-    outils et les réglages de `make format` (voir FORMATEURS).
+    outils et les réglages de `make format` (voir FORMATEURS_OUTILLAGE et
+    format_addon.py).
 
     Les fichiers XML, JS, CSS et shell, que `make format` passe à prettier
     et à shfmt, ne sont pas vérifiés.
     """
-    par_contexte = {"odoo": [], "outillage": []}
+    par_contexte = {"format_addon": [], "outillage": []}
     manques = []
     # Deux commandes git par dépôt : en parallèle, dans l'ordre des dépôts.
     for depot, (fichiers, raison) in ctx.chaque_depot(ctx.fichiers):
@@ -797,8 +860,8 @@ def verifier_formatage(ctx):
             if not fichier.endswith(".py"):
                 continue
             chemin = os.path.normpath(os.path.join(depot, fichier))
-            contexte = "odoo" if RE_MODULE_ODOO.match(chemin) else "outillage"
-            par_contexte[contexte].append(chemin)
+            juge = depot != "." or RE_MODULE_ODOO.match(chemin)
+            par_contexte["format_addon" if juge else "outillage"].append(chemin)
     examines = sum(len(f) for f in par_contexte.values())
     note = t("XML, JS, CSS and shell files are not checked")
     if not examines:
@@ -812,29 +875,41 @@ def verifier_formatage(ctx):
         return Resultat(
             titre(verifier_formatage), OK, t("no Python file in scope"), [note]
         )
-    fautifs, absents = {}, set()
-    for contexte, fichiers in par_contexte.items():
-        if not fichiers:
+    fautifs, absents, problemes, non_examines = {}, set(), [], []
+    if par_contexte["format_addon"]:
+        _verifier_addons(
+            ctx, par_contexte["format_addon"], fautifs, absents, problemes, non_examines
+        )
+    # Un fichier passé à format_addon.py sans qu'aucun outil le voie n'est
+    # pas compté vérifié : il est dit non examiné, avec sa cause.
+    ecartes = sum(nombre for nombre, _ in non_examines)
+    examines -= ecartes
+    ecartes = f", {ecartes} {t('not examined')}" if ecartes else ""
+    fichiers = par_contexte["outillage"]
+    for outil, options in FORMATEURS_OUTILLAGE if fichiers else ():
+        binaire = ctx.outil(outil)
+        if not binaire:
+            absents.add(outil)
             continue
-        for outil, options in FORMATEURS[contexte]:
-            binaire = ctx.outil(outil)
-            if not binaire:
-                absents.add(outil)
-                continue
-            forme = shlex.join([ctx.relatif(binaire), *options])
-            for lot in _par_lots(fichiers):
-                sortie = ctx.lancer(
-                    [binaire, *options, *lot],
-                    forme=f"{forme} <{len(fichiers)} {t('Python files')}>",
-                    delai=DELAI_OUTIL,
-                )
-                for chemin in fichiers_fautifs(outil, sortie, ctx.racine):
-                    fautifs.setdefault(chemin, set()).add(outil)
+        forme = shlex.join([ctx.relatif(binaire), *options])
+        for lot in _par_lots(fichiers):
+            sortie = ctx.lancer(
+                [binaire, *options, *lot],
+                forme=f"{forme} <{len(fichiers)} {t('Python files')}>",
+                delai=DELAI_OUTIL,
+            )
+            for chemin in fichiers_fautifs(outil, sortie, ctx.racine):
+                fautifs.setdefault(chemin, set()).add(outil)
     details = [
         f"{', '.join(sorted(outils))} : {chemin}"
         for chemin, outils in sorted(fautifs.items())
     ]
-    details = _limiter(details) + manques
+    details = (
+        _limiter(details)
+        + _limiter(problemes)
+        + _limiter([ligne for _, ligne in non_examines])
+        + manques
+    )
     if absents:
         details.append(f"{t('missing tools:')} {', '.join(sorted(absents))}")
     details.append(note)
@@ -843,13 +918,13 @@ def verifier_formatage(ctx):
         return Resultat(
             titre(verifier_formatage),
             ALERTE,
-            f"{len(fautifs)} / {examines} {t('files to reformat')}",
+            f"{len(fautifs)} / {examines} {t('files to reformat')}{ecartes}",
             details,
         )
     return Resultat(
         titre(verifier_formatage),
-        ALERTE if manques or absents else OK,
-        f"{examines} {t('files checked')}",
+        ALERTE if manques or absents or problemes else OK,
+        f"{examines} {t('files checked')}{ecartes}",
         details,
     )
 
@@ -885,9 +960,7 @@ def verifier_hygiene(ctx):
         )
     trouvailles = donnees.get("findings") or []
     if not trouvailles:
-        return Resultat(
-            nom, OK, f"{donnees.get('scanned', 0)} {t('files checked')}"
-        )
+        return Resultat(nom, OK, f"{donnees.get('scanned', 0)} {t('files checked')}")
     identifiants = [f for f in trouvailles if f.get("kind") == "identifiant"]
     details = [
         f"{'🔴' if f.get('kind') == 'identifiant' else '🟡'}"
@@ -948,8 +1021,7 @@ def verifier_docs(ctx):
         sortie = ctx.lancer(
             [mmg, "--yes", *bases],
             cwd=tmp,
-            forme=f"cd <tmp> && {ctx.relatif(mmg)} --yes"
-            f" <{len(bases)} .base.md>",
+            forme=f"cd <tmp> && {ctx.relatif(mmg)} --yes <{len(bases)} .base.md>",
             delai=DELAI_OUTIL,
         )
         if sortie.returncode:
@@ -1011,9 +1083,7 @@ def _cible_est_le_gel(depot):
     `manifest/` : en checkout gelé, l'écart de HEAD à sa cible est alors
     son écart au gel."""
     cible = (depot.get("target") or "").lower()
-    return (
-        bool(cible) and cible == (depot.get("freeze_revision") or "").lower()
-    )
+    return bool(cible) and cible == (depot.get("freeze_revision") or "").lower()
 
 
 def _etat_affiche(depot):
@@ -1042,10 +1112,7 @@ def _ecart_gel(depot):
     head = (depot.get("head") or "")[:10]
     commit = (depot.get("freeze_revision") or "")[:10]
     libelle = ECARTS_GEL.get(alignement, alignement)
-    ligne = (
-        f"{t(libelle)} : {depot.get('path')} — "
-        f"HEAD {head}, {t('freeze')} {commit}"
-    )
+    ligne = f"{t(libelle)} : {depot.get('path')} — HEAD {head}, {t('freeze')} {commit}"
     if gel.get("ahead") is not None:
         ligne += f" (+{gel['ahead']} −{gel['behind']})"
     return ligne + _branche_extraite(depot)
@@ -1132,11 +1199,7 @@ def verifier_manifeste(ctx):
             if affiche != etat:
                 ligne += f" · {t('freeze')} {depot['freeze_revision'][:10]}"
             ligne += _branche_extraite(depot)
-            if (
-                etat in ETATS_MESURES
-                and depot.get("ahead")
-                and depot.get("head")
-            ):
+            if etat in ETATS_MESURES and depot.get("ahead") and depot.get("head"):
                 n = _compter_non_pousses(ctx, depot, depot["head"])
                 ligne += _marque_non_pousses(n)
             if depot.get("error"):
@@ -1188,9 +1251,7 @@ def verifier_manifeste(ctx):
             ),
         )
     if details:
-        return Resultat(
-            nom, ALERTE, resume, _limiter(details), resolutions=resolutions
-        )
+        return Resultat(nom, ALERTE, resume, _limiter(details), resolutions=resolutions)
     return Resultat(nom, OK, resume, resolutions=resolutions)
 
 
@@ -1322,8 +1383,7 @@ def resolutions_gel(ctx, depots, gele):
         resolutions.append(
             Resolution(
                 freeze_resolution.MAJ_GEL,
-                f"🧊 {t('Update the freeze to HEAD:')} {len(maj)}"
-                f" {t('repositories')}",
+                f"🧊 {t('Update the freeze to HEAD:')} {len(maj)} {t('repositories')}",
                 [
                     t(
                         "HEAD carries commits the freeze lacks, or the repository has no freeze yet: the freeze moves to HEAD in the manifest that declares the repository, manifest/ or private/manifest/, for each HEAD already pushed; the others are named with the push to make first."
@@ -1338,8 +1398,7 @@ def resolutions_gel(ctx, depots, gele):
         resolutions.append(
             Resolution(
                 VOIR_MODIFS,
-                f"📝 {t('Show the modified files:')} {len(sales)}"
-                f" {t('repositories')}",
+                f"📝 {t('Show the modified files:')} {len(sales)} {t('repositories')}",
                 [
                     t(
                         "Skipped, modified files: commit or stash them, then run the check again."
@@ -1370,9 +1429,7 @@ def resolutions_gel(ctx, depots, gele):
                 + comparer(decales),
             )
         )
-    a_la_main = [
-        d for d in classes[freeze_resolution.MANUELS] if d not in decales
-    ]
+    a_la_main = [d for d in classes[freeze_resolution.MANUELS] if d not in decales]
     if a_la_main:
         resolutions.append(
             Resolution(
@@ -1439,10 +1496,7 @@ def verifier_branches(ctx):
                     "--count",
                     f"HEAD...{sha}",
                 ],
-                forme=(
-                    "git -C <dépôt> rev-list --left-right --count"
-                    " HEAD...<branche>"
-                ),
+                forme=("git -C <dépôt> rev-list --left-right --count HEAD...<branche>"),
             )
             try:
                 seul_head, seul_branche = map(int, compte.stdout.split())
@@ -1465,15 +1519,12 @@ def verifier_branches(ctx):
                     f"{depot['path']} : {branche} (+{plus} −{moins}){fin}"
                 )
             else:
-                en_retard.append(
-                    f"{depot['path']} : {branche} (+0 −{moins}){fin}"
-                )
+                en_retard.append(f"{depot['path']} : {branche} (+0 −{moins}){fin}")
     if not avec_travail and not en_retard:
         return Resultat(
             nom,
             OK,
-            f"{len(depots)} {t('repositories')},"
-            f" {t('no local branch off HEAD')}",
+            f"{len(depots)} {t('repositories')}, {t('no local branch off HEAD')}",
         )
     morceaux = []
     if avec_travail:
@@ -1545,9 +1596,7 @@ def verifier_venv(ctx):
         return Resultat(nom, ECHEC, f"{venv} {t('missing or broken')}")
     obtenu = (sortie.stdout or sortie.stderr).strip()
     if attendu and obtenu != f"Python {attendu}":
-        return Resultat(
-            nom, ALERTE, f"{venv} : {obtenu}, {t('expected')} {attendu}"
-        )
+        return Resultat(nom, ALERTE, f"{venv} : {obtenu}, {t('expected')} {attendu}")
     return Resultat(nom, OK, f"{venv} · {obtenu}")
 
 
@@ -1572,8 +1621,7 @@ def remplacant(version, cles):
 
     def python(cle):
         return tuple(
-            int(n) if n.isdigit() else 0
-            for n in cle.split("_python", 1)[-1].split(".")
+            int(n) if n.isdigit() else 0 for n in cle.split("_python", 1)[-1].split(".")
         )
 
     candidates = [c for c in cles if c.split("_python", 1)[0] == odoo]
@@ -1624,15 +1672,13 @@ def _ecarts_venv(ctx, choix):
             return rendu
         rendu["ecarts"] += [f"{t('Missing')} {e}" for e in etat["manquantes"]]
         rendu["ecarts"] += [
-            f"{t('Out of bounds')} {e['exigence']}"
-            f" ({t('installed')} {e['installee']})"
+            f"{t('Out of bounds')} {e['exigence']} ({t('installed')} {e['installee']})"
             for e in etat["hors_bornes"]
         ]
         rendu["de_trop"] = [tuple(paire) for paire in etat["de_trop"]]
         if etat["de_trop"]:
             rendu["info"].append(
-                f"{len(etat['de_trop'])}"
-                f" {t('installed but required by nothing')}"
+                f"{len(etat['de_trop'])} {t('installed but required by nothing')}"
             )
         return rendu
 
@@ -1644,9 +1690,7 @@ def _ecarts_venv(ctx, choix):
         rendu["obsolete"] = True
         rendu["remplacant"] = remplacant(version, cles)
         rendu["erreur"] = t("obsolete, not in the catalogue") + (
-            f" — {t('Odoo uses')} {rendu['remplacant']}"
-            if rendu["remplacant"]
-            else ""
+            f" — {t('Odoo uses')} {rendu['remplacant']}" if rendu["remplacant"] else ""
         )
         return rendu
     c = drift.chemins(version)
@@ -1655,9 +1699,7 @@ def _ecarts_venv(ctx, choix):
             rendu["erreur"] = f"{t('missing:')} {fichier}"
             return rendu
     if choix["active"]:
-        simulation = drift.simuler(
-            ctx.racine, version, executer=noter_et_lancer
-        )
+        simulation = drift.simuler(ctx.racine, version, executer=noter_et_lancer)
     else:
         with drift.projet_temporaire(ctx.racine, version) as projet:
             simulation = drift.simuler(
@@ -1696,9 +1738,7 @@ def verifier_dependances_venvs(ctx):
     candidats = drift.venvs(ctx.racine, active=active)
     if not candidats:
         return Resultat(nom, SAUTE, t("no venv"))
-    rendus = ctx.en_parallele(
-        lambda c: _ecarts_venv(ctx, c), candidats, max_workers=4
-    )
+    rendus = ctx.en_parallele(lambda c: _ecarts_venv(ctx, c), candidats, max_workers=4)
     details, a_jour, obsoletes, de_trop = [], [], [], []
     for choix, rendu in zip(candidats, rendus):
         if rendu["erreur"]:
@@ -1773,10 +1813,7 @@ def verifier_dependances_venvs(ctx):
                     t(
                         "Installed in the tooling venv, required by no requirement nor by their dependencies: an installation never removes them. The chosen ones are uninstalled with pip."
                     ),
-                    "   "
-                    + ", ".join(
-                        f"{p['paquet']} {p['version']}" for p in de_trop
-                    ),
+                    "   " + ", ".join(f"{p['paquet']} {p['version']}" for p in de_trop),
                 ],
                 de_trop,
             )
@@ -1918,9 +1955,7 @@ def verifier_odoo(ctx):
     un Odoo arrêté n'est pas un défaut."""
     port = _config_odoo(ctx).get("http_port", "8069")
     nom = f"{titre(verifier_odoo)} ({port})"
-    ctx.noter(
-        f"python3 -c 'socket.create_connection((\"localhost\", {port}))'"
-    )
+    ctx.noter(f"python3 -c 'socket.create_connection((\"localhost\", {port}))'")
     if _port_ouvert("localhost", port):
         return Resultat(nom, INFO, t("listening"))
     return Resultat(nom, INFO, t("not running"))
@@ -2018,9 +2053,7 @@ def verifier_commandes_claude(ctx):
     a_jour = t("up to date")
     hors_depot = t("not in the repository")
     details, a_deployer, fautives = [], [], 0
-    ctx.noter(
-        f"diff ~/.claude/commands/<{t('name')}>.md conf/<{t('template')}>"
-    )
+    ctx.noter(f"diff ~/.claude/commands/<{t('name')}>.md conf/<{t('template')}>")
     for commande, gabarit in sorted(ctx.commandes_claude.items()):
         deploye = os.path.join(dossier, f"{commande}.md")
         source = os.path.join(ctx.racine, "conf", gabarit)
@@ -2030,13 +2063,9 @@ def verifier_commandes_claude(ctx):
         fautives += 1
         details.append(f"/{commande} : {etat}")
         if etat != hors_depot:
-            a_deployer.append(
-                {"commande": commande, "gabarit": gabarit, "etat": etat}
-            )
+            a_deployer.append({"commande": commande, "gabarit": gabarit, "etat": etat})
     if not fautives:
-        return Resultat(
-            nom, OK, f"{len(ctx.commandes_claude)} {t('up to date')}"
-        )
+        return Resultat(nom, OK, f"{len(ctx.commandes_claude)} {t('up to date')}")
     resolutions = []
     if a_deployer:
         resolutions.append(
@@ -2089,11 +2118,7 @@ def verifier_skills_odoo(ctx):
         ["bash", SCRIPT_SKILLS_ODOO, "--status"],
         forme=f"{SCRIPT_SKILLS_ODOO} --status",
     )
-    lignes = [
-        ligne
-        for ligne in (sortie.stdout + sortie.stderr).splitlines()
-        if ligne
-    ]
+    lignes = [ligne for ligne in (sortie.stdout + sortie.stderr).splitlines() if ligne]
     if sortie.returncode == 0:
         return Resultat(nom, OK, lignes[-1] if lignes else t("installed"))
     if sortie.returncode == 3:
@@ -2194,11 +2219,7 @@ def verifier_journaux(ctx):
     # dit si ce que le TODO montre y arrive aussi.
     courant = todo_journal.session_en_cours()
     if courant:
-        copie = (
-            t("display copied")
-            if courant["affichage"]
-            else t("display not copied")
-        )
+        copie = t("display copied") if courant["affichage"] else t("display not copied")
         details.append(f"{t('current session:')} {courant['nom']} ({copie})")
     # Les bits « groupe » et « autres » : ni le dossier ni un journal ne
     # doivent en porter.
@@ -2210,20 +2231,14 @@ def verifier_journaux(ctx):
     ctx.noter("todo_journal.secrets_suspects(<journal>)")
     suspects = []
     for _date, nom_journal, _fiche in journaux:
-        for numero, nature in todo_journal.analyser(
-            os.path.join(dossier, nom_journal)
-        ):
+        for numero, nature in todo_journal.analyser(os.path.join(dossier, nom_journal)):
             suspects.append(f"{nom_journal}:{numero} — {t(nature)}")
     if suspects:
         details.append(f"{t('Possible secrets:')} {len(suspects)}")
         details += _limiter(suspects)
-        details.append(
-            t("Delete these logs, or teach redact_secrets the missing form")
-        )
+        details.append(t("Delete these logs, or teach redact_secrets the missing form"))
     if ouverts:
-        details.append(
-            f"{t('readable by others:')} {', '.join(_limiter(ouverts))}"
-        )
+        details.append(f"{t('readable by others:')} {', '.join(_limiter(ouverts))}")
     if ouverts or suspects:
         return Resultat(nom, ALERTE, resume, details)
     if poids >= JOURNAUX_ALERTE:
@@ -2271,9 +2286,7 @@ def executer(ctx, verification):
     try:
         resultat = verification(ctx)
     except Exception as exc:
-        resultat = Resultat(
-            titre(verification), ECHEC, f"{type(exc).__name__}: {exc}"
-        )
+        resultat = Resultat(titre(verification), ECHEC, f"{type(exc).__name__}: {exc}")
     resultat.commandes = ctx.commandes()
     return resultat
 
@@ -2299,12 +2312,7 @@ def rendre_attention(resultats):
     chaque vérification en échec, puis de chaque avertissement, dans
     l'ordre du rapport. Le détail est répété exprès : il se lit au-dessus
     du sommaire sans remonter un long rapport. "" quand tout va."""
-    retenus = [
-        r
-        for statut in (ECHEC, ALERTE)
-        for r in resultats
-        if r.statut == statut
-    ]
+    retenus = [r for statut in (ECHEC, ALERTE) for r in resultats if r.statut == statut]
     if not retenus:
         return ""
     lignes = [f"── ⚠️  {t('Attention')} ──"]
@@ -2317,9 +2325,7 @@ def sommaire(resultats, duree):
     largeur = max((len(r.titre) for r in resultats), default=0)
     lignes = [f"── {t('Summary')} ──"]
     for r in resultats:
-        lignes.append(
-            f"   {ICONES[r.statut]} {r.titre:<{largeur}}  {r.resume}"
-        )
+        lignes.append(f"   {ICONES[r.statut]} {r.titre:<{largeur}}  {r.resume}")
     comptes = [
         f"{sum(1 for r in resultats if r.statut == s)} {ICONES[s].strip()}"
         for s in ORDRE_STATUTS
@@ -2468,9 +2474,7 @@ def executer_resolution(
             resolution.depots, demander, sortie, deployer_commande_claude
         )
     if resolution.cle == VENVS_OBSOLETES:
-        return _remplacer_venvs_obsoletes(
-            ctx, resolution.depots, demander, sortie
-        )
+        return _remplacer_venvs_obsoletes(ctx, resolution.depots, demander, sortie)
     if resolution.cle == PAQUETS_DE_TROP:
         return _retirer_paquets(ctx, resolution.depots, demander, sortie)
     if resolution.cle == REGENERER:
@@ -2524,9 +2528,7 @@ def _redemarrer_postgresql(ctx, demander, sortie, lancer=None):
     sortie(f"   $ {pg_state.COMMANDE_REDEMARRER}")
     code = lancer(shlex.split(pg_state.COMMANDE_REDEMARRER))
     if code:
-        sortie(
-            f"❌ {pg_state.COMMANDE_REDEMARRER} : {t('failure, code')} {code}"
-        )
+        sortie(f"❌ {pg_state.COMMANDE_REDEMARRER} : {t('failure, code')} {code}")
         return False
     sortie(f"✅ {t('PostgreSQL restarted.')}")
     return True
@@ -2543,9 +2545,7 @@ def _installer_hooks(ctx, demander, sortie):
             return False
     reussi, lignes = todo_etat.installer_hooks_git(
         ctx.racine,
-        noter=lambda commande: sortie(
-            f"   $ {commande.replace(ctx.racine, '.')}"
-        ),
+        noter=lambda commande: sortie(f"   $ {commande.replace(ctx.racine, '.')}"),
     )
     for ligne in lignes:
         sortie(f"   {ligne}")
@@ -2575,9 +2575,7 @@ def _deployer_commandes_claude(commandes, demander, sortie, deployer):
             f"   $ cp conf/{commande['gabarit']}"
             f" ~/.claude/commands/{commande['commande']}.md"
         )
-        change = (
-            bool(deployer(commande["commande"], commande["gabarit"])) or change
-        )
+        change = bool(deployer(commande["commande"], commande["gabarit"])) or change
     return change
 
 
@@ -2627,9 +2625,7 @@ def _remplacer_venvs_obsoletes(ctx, venvs, demander, sortie, lancer=None):
             sortie(f"   $ {shlex.join(commande)}")
             code = lancer(commande)
             if code:
-                sortie(
-                    f"❌ {shlex.join(commande)} : {t('failure, code')} {code}"
-                )
+                sortie(f"❌ {shlex.join(commande)} : {t('failure, code')} {code}")
                 continue
             change = True
         chemin = os.path.join(ctx.racine, choix["venv"])
@@ -2681,9 +2677,7 @@ def _retirer_paquets(ctx, paquets, demander, sortie, lancer=None):
     return change
 
 
-def _regenerer_manifeste(
-    ctx, depots, demander, sortie, lancer=None, en_danger=None
-):
+def _regenerer_manifeste(ctx, depots, demander, sortie, lancer=None, en_danger=None):
     """Régénère le manifeste local et synchronise, après confirmation.
     Agit sur tout le checkout : aucun choix de dépôt. `lancer(commande)`
     rend le code de sortie, `subprocess.run` dans le terminal par
@@ -2802,9 +2796,7 @@ def _remettre_au_gel(ctx, depots, demander, sortie):
     change = False
     for depot, (reussi, message) in _par_depot(
         depots,
-        lambda d, noter: freeze_resolution.remettre_au_gel(
-            ctx.racine, d, noter=noter
-        ),
+        lambda d, noter: freeze_resolution.remettre_au_gel(ctx.racine, d, noter=noter),
         sortie,
     ):
         change = change or reussi
@@ -2822,9 +2814,7 @@ def _mettre_a_jour_gel(ctx, depots, demander, sortie):
     publies = []
     for depot, (publie, detail) in _par_depot(
         depots,
-        lambda d, noter: freeze_resolution.publication(
-            ctx.racine, d, noter=noter
-        ),
+        lambda d, noter: freeze_resolution.publication(ctx.racine, d, noter=noter),
         sortie,
     ):
         if publie:
@@ -2832,17 +2822,14 @@ def _mettre_a_jour_gel(ctx, depots, demander, sortie):
             sortie(f"   ✅ {depot['path']} — {t('pushed on')} {detail}")
         elif publie is False:
             sortie(
-                f"   ⚠️  {depot['path']} — {t('not pushed, push it first:')}"
-                f" {detail}"
+                f"   ⚠️  {depot['path']} — {t('not pushed, push it first:')} {detail}"
             )
         else:
             sortie(f"   ❌ {depot['path']} — {detail}")
     if not publies:
         sortie(t("Nothing changed."))
         return False
-    changes, sans_base = freeze_resolution.mettre_a_jour_gel(
-        ctx.racine, publies
-    )
+    changes, sans_base = freeze_resolution.mettre_a_jour_gel(ctx.racine, publies)
     if not changes:
         sortie(t("Nothing changed."))
         return False

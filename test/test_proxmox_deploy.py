@@ -36,14 +36,11 @@ from script.todo.todo_i18n import t  # noqa: E402
 
 # Sorties au format exact des commandes d'un hôte Proxmox ; adresses des
 # plages de documentation, MAC localement administrées, toutes inventées.
-PVEVERSION = (
-    "pve-manager/9.2.11/f6997e698c7933ea (running kernel: 7.0.14-12-pve)"
-)
+PVEVERSION = "pve-manager/9.2.11/f6997e698c7933ea (running kernel: 7.0.14-12-pve)"
 # Ce que ssh écrit sur stderr à chaque connexion d'un hôte en
 # UserKnownHostsFile=/dev/null. Ce n'est pas un diagnostic.
 AVERTISSEMENT = (
-    "Warning: Permanently added '198.51.100.27' (ED25519) to the list "
-    "of known hosts.\n"
+    "Warning: Permanently added '198.51.100.27' (ED25519) to the list of known hosts.\n"
 )
 SPEC_VM = {
     "name": "essai",
@@ -95,9 +92,7 @@ class TestLectureDesSorties(unittest.TestCase):
         sans cette preuve, la première commande « qm » échouerait sur un
         « command not found » qui n'explique rien."""
         self.assertEqual("9.2.11", pve.parse_pveversion(PVEVERSION))
-        self.assertEqual(
-            "", pve.parse_pveversion("bash: pveversion: not found")
-        )
+        self.assertEqual("", pve.parse_pveversion("bash: pveversion: not found"))
 
     def test_a_vm_name_with_spaces_is_read_whole(self):
         """« qm list » sépare par des espaces, et un nom peut en contenir : on
@@ -133,9 +128,7 @@ class TestLectureDesSorties(unittest.TestCase):
 
     def test_a_missing_agent_is_not_a_crash(self):
         """Sa réponse n'est pas du JSON : « QEMU guest agent is not running »."""
-        self.assertEqual(
-            [], pve.parse_guest_ips("QEMU guest agent is not running")
-        )
+        self.assertEqual([], pve.parse_guest_ips("QEMU guest agent is not running"))
 
     def test_the_mac_links_a_vm_to_its_address(self):
         """Le seul lien quand l'agent manque, et l'image cloud Debian ne
@@ -188,9 +181,7 @@ class TestLeBruitDeSsh(unittest.TestCase):
             "link/ether bc:24:11:00:00:01\n"
             "3: vmbr1: <BROADCAST,MULTICAST> mtu 1500 qdisc noop state DOWN\n"
         )
-        self.assertEqual(
-            pve.parse_bridges(AVERTISSEMENT + vrai), ["vmbr0", "vmbr1"]
-        )
+        self.assertEqual(pve.parse_bridges(AVERTISSEMENT + vrai), ["vmbr0", "vmbr1"])
 
     def test_a_veth_pair_keeps_only_its_own_name(self):
         ligne = "7: fwln100i0@fwpr100p0: <BROADCAST,MULTICAST,UP> mtu 1500\n"
@@ -205,15 +196,11 @@ class TestLeBruitDeSsh(unittest.TestCase):
             "mesg: ttyname failed: Inappropriate ioctl for device\n",
         ):
             self.assertEqual(pve.strip_ssh_noise(bruit), "")
-        self.assertEqual(
-            pve.strip_ssh_noise(AVERTISSEMENT + "vmbr0\n"), "vmbr0\n"
-        )
+        self.assertEqual(pve.strip_ssh_noise(AVERTISSEMENT + "vmbr0\n"), "vmbr0\n")
 
     def test_the_answer_survives_the_filter(self):
         # Un filtre qui mange la réponse serait pire que le bruit.
-        self.assertIn(
-            "pve-manager", pve.strip_ssh_noise(AVERTISSEMENT + PVEVERSION)
-        )
+        self.assertIn("pve-manager", pve.strip_ssh_noise(AVERTISSEMENT + PVEVERSION))
 
 
 class TestLeNoyau(unittest.TestCase):
@@ -230,9 +217,7 @@ class TestLeNoyau(unittest.TestCase):
             "6.12.95+deb13-cloud-amd64",
         )
         self.assertEqual(
-            pve.parse_kernel(
-                "pve-manager/9.2.11/abc (running kernel: 7.0.14-12-pve)"
-            ),
+            pve.parse_kernel("pve-manager/9.2.11/abc (running kernel: 7.0.14-12-pve)"),
             "7.0.14-12-pve",
         )
         self.assertEqual(pve.parse_kernel("n'importe quoi"), "")
@@ -277,9 +262,7 @@ class TestLeDns(unittest.TestCase):
 
     def test_dhcp_needs_none(self):
         # Le bail DHCP porte déjà le DNS.
-        spec = dict(
-            SPEC_VM, ipconfig="ip=dhcp", nameservers=["198.51.100.254"]
-        )
+        spec = dict(SPEC_VM, ipconfig="ip=dhcp", nameservers=["198.51.100.254"])
         ci = [c for c in pve.create_cmds(100, spec) if "--ciuser" in c][0]
         self.assertNotIn("--nameserver", ci)
 
@@ -292,9 +275,7 @@ class TestLAvancement(unittest.TestCase):
     def test_a_burst_collapses_to_one_line(self):
         texte = (
             "Formatting 'disk.raw'\n"
-            + "".join(
-                f"transferred {i}.0 MiB of 3.0 GiB ({i}%)\n" for i in range(50)
-            )
+            + "".join(f"transferred {i}.0 MiB of 3.0 GiB ({i}%)\n" for i in range(50))
             + "scsi0: successfully created disk\n"
         )
         propre = pve.collapse_progress(texte)
@@ -323,9 +304,7 @@ class TestLesChoix(unittest.TestCase):
     def test_an_unknown_storage_is_refused_not_guessed(self):
         """« local-lvm » n'existe pas partout : un repli deviné ferait échouer
         « qm set » après le téléchargement de l'image."""
-        self.assertEqual(
-            "", pve.pick_storage(pve.parse_storages(PVESM), "nas")
-        )
+        self.assertEqual("", pve.pick_storage(pve.parse_storages(PVESM), "nas"))
 
     def test_vmbr0_wins_when_it_exists(self):
         self.assertEqual("vmbr0", pve.pick_bridge(["vmbr9", "vmbr0"]))
@@ -411,9 +390,7 @@ class TestLesCommandes(unittest.TestCase):
         effacer l'image la fera resservir à l'identique depuis le magasin.
         L'entrée s'en retire d'abord, et l'échec le dit — c'est là que
         l'opérateur se tient quand la somme lâche."""
-        cmd = pve.image_fetch_cmd(
-            "https://x/deb.qcow2", "deb.qcow2", sha256="ab" * 32
-        )
+        cmd = pve.image_fetch_cmd("https://x/deb.qcow2", "deb.qcow2", sha256="ab" * 32)
         self.assertIn("--oublie", cmd)
         self.assertIn("rm -f", cmd)
         # Vers l'erreur standard : la sortie normale est lue par la machine.
@@ -457,9 +434,7 @@ class TestLesCommandes(unittest.TestCase):
     def test_the_failure_is_still_a_failure(self):
         """Un message n'absout pas : « false » garde le code de retour, sans
         quoi le déploiement continuerait sur une image substituée."""
-        cmd = pve.image_fetch_cmd(
-            "https://x/deb.qcow2", "deb.qcow2", sha256="ab" * 32
-        )
+        cmd = pve.image_fetch_cmd("https://x/deb.qcow2", "deb.qcow2", sha256="ab" * 32)
         self.assertIn("false;", cmd)
 
     def test_the_internal_bridge_never_touches_a_physical_nic(self):
@@ -525,9 +500,7 @@ class TestLePrivilege(unittest.TestCase):
         self.assertIn("ConnectTimeout=10", " ".join(argv))
 
     def test_the_jump_and_the_port_travel(self):
-        argv = pve.ssh_argv(
-            {"target": "root@h", "jump": "rebond", "port": "2222"}, "x"
-        )
+        argv = pve.ssh_argv({"target": "root@h", "jump": "rebond", "port": "2222"}, "x")
         self.assertIn("-J", argv)
         self.assertIn("rebond", argv)
         self.assertIn("-p", argv)
@@ -559,9 +532,7 @@ class TestChoixDeLHote(unittest.TestCase):
     def _confirm(self, reponses):
         """reponses : [(code, sortie)] pour chaque appel à pve.run."""
         it = iter(reponses)
-        with mock.patch.object(
-            pve, "run", side_effect=lambda *a, **k: next(it)
-        ):
+        with mock.patch.object(pve, "run", side_effect=lambda *a, **k: next(it)):
             import contextlib
             import io
 
@@ -575,9 +546,7 @@ class TestChoixDeLHote(unittest.TestCase):
     def test_a_non_proxmox_host_is_refused_with_what_was_seen(self):
         # Deux appels : « pveversion », puis la sonde qui demande à ssh s'il
         # passe — c'est elle qui distingue les deux pannes.
-        host, sortie = self._confirm(
-            [(127, "bash: pveversion: not found"), (0, "")]
-        )
+        host, sortie = self._confirm([(127, "bash: pveversion: not found"), (0, "")])
         self.assertIsNone(host)
         self.assertIn("pveversion", sortie)
 
@@ -609,9 +578,7 @@ class TestChoixDeLHote(unittest.TestCase):
     def test_the_ssh_key_warning_is_never_shown_as_the_error(self):
         # Affichée comme preuve, elle envoyait chercher un problème de clé
         # d'hôte qui n'existait pas — c'est ce qu'on voyait dans le rapport.
-        host, sortie = self._confirm(
-            [(127, AVERTISSEMENT), (0, AVERTISSEMENT)]
-        )
+        host, sortie = self._confirm([(127, AVERTISSEMENT), (0, AVERTISSEMENT)])
         self.assertIsNone(host)
         self.assertNotIn("Permanently added", sortie)
 
@@ -747,9 +714,7 @@ class TestLUsb(unittest.TestCase):
     def test_two_identical_devices_are_pinned_to_their_port(self):
         devs = pve.parse_hardware_usb(HARDWARE_USB)
         minis = [d for d in devs if d["pid"] == "006d"]
-        self.assertEqual(
-            ["2-3", "2-4"], [pve.usb_selector_for(d, devs) for d in minis]
-        )
+        self.assertEqual(["2-3", "2-4"], [pve.usb_selector_for(d, devs) for d in minis])
 
     def test_a_libvirt_bus_dev_becomes_a_physical_port(self):
         """« bus.périphérique » est la forme libvirt de deux decks
@@ -843,9 +808,7 @@ class TestLUsbALaCreation(unittest.TestCase):
         return dict(SPEC_VM, **extra)
 
     def test_the_devices_come_before_the_start(self):
-        cmds = pve.create_cmds(
-            100, self._spec(usb_hostdev=["0fd9:0080", "2-3"])
-        )
+        cmds = pve.create_cmds(100, self._spec(usb_hostdev=["0fd9:0080", "2-3"]))
         self.assertEqual("qm start 100", cmds[-1])
         self.assertEqual(
             [
@@ -858,22 +821,16 @@ class TestLUsbALaCreation(unittest.TestCase):
     def test_a_single_string_and_duplicates(self):
         cmds = pve.create_cmds(100, self._spec(usb_hostdev="0fd9:0080"))
         self.assertEqual(1, sum("-usb" in c for c in cmds))
-        cmds = pve.create_cmds(
-            100, self._spec(usb_hostdev=["0fd9:0080", "0fd9:0080"])
-        )
+        cmds = pve.create_cmds(100, self._spec(usb_hostdev=["0fd9:0080", "0fd9:0080"]))
         self.assertEqual(1, sum("-usb" in c for c in cmds))
 
     def test_without_devices_nothing_changes(self):
         sans = pve.create_cmds(100, self._spec())
         for valeur in (None, [], True, False):
-            self.assertEqual(
-                sans, pve.create_cmds(100, self._spec(usb_hostdev=valeur))
-            )
+            self.assertEqual(sans, pve.create_cmds(100, self._spec(usb_hostdev=valeur)))
 
     def test_without_start_the_devices_close_the_sequence(self):
-        cmds = pve.create_cmds(
-            100, self._spec(usb_hostdev=["0fd9:0080"], start=False)
-        )
+        cmds = pve.create_cmds(100, self._spec(usb_hostdev=["0fd9:0080"], start=False))
         self.assertEqual("qm set 100 -usb0 host=0fd9:0080,usb3=1", cmds[-1])
 
     def test_an_unreadable_selector_stops_the_sequence(self):
@@ -890,8 +847,7 @@ BILLET_SPICE = {
     "proxy": "http://pve-essai.invalid:3128",
     "tls-port": 61000,
     "password": "faux-billet",
-    "ca": "-----BEGIN CERTIFICATE-----\\nMIIBinvente\\n-----END"
-    " CERTIFICATE-----\\n",
+    "ca": "-----BEGIN CERTIFICATE-----\\nMIIBinvente\\n-----END CERTIFICATE-----\\n",
     "host-subject": "OU=PVE Cluster Node,O=Proxmox Virtual Environment,"
     "CN=pve-essai.invalid",
     "secure-attention": "Ctrl+Alt+Ins",
@@ -927,9 +883,7 @@ class TestLaRedirectionSpice(unittest.TestCase):
         et le port libre suit ceux du nœud déjà pris."""
         cfg = "vga: serial0\nusb0: host=0fd9:0080,usb3=1\n"
         plan = pve.spice_plan(cfg, wanted=2)
-        self.assertEqual(
-            {"vga": True, "have": [], "slots": [1, 2], "short": 0}, plan
-        )
+        self.assertEqual({"vga": True, "have": [], "slots": [1, 2], "short": 0}, plan)
         self.assertEqual(
             "qm set 101 -vga qxl -usb1 spice -usb2 spice",
             pve.spice_set_cmd(101, plan),
@@ -937,9 +891,7 @@ class TestLaRedirectionSpice(unittest.TestCase):
 
     def test_existing_spice_ports_count(self):
         plan = pve.spice_plan("vga: virtio-gl\nusb3: spice\n", wanted=1)
-        self.assertEqual(
-            {"vga": False, "have": [3], "slots": [], "short": 0}, plan
-        )
+        self.assertEqual({"vga": False, "have": [3], "slots": [], "short": 0}, plan)
         self.assertEqual("", pve.spice_set_cmd(101, plan))
 
     def test_a_full_vm_says_what_is_missing(self):
@@ -952,8 +904,7 @@ class TestLaRedirectionSpice(unittest.TestCase):
 
     def test_the_ticket_command(self):
         self.assertEqual(
-            "pvesh create /nodes/pve-essai/qemu/101/spiceproxy"
-            " --output-format json",
+            "pvesh create /nodes/pve-essai/qemu/101/spiceproxy --output-format json",
             pve.spiceproxy_cmd("pve-essai", "101"),
         )
         self.assertIn("/nodes/localhost/", pve.spiceproxy_cmd("", 101))
@@ -961,9 +912,7 @@ class TestLaRedirectionSpice(unittest.TestCase):
             pve.spiceproxy_cmd("pve-essai", "101; reboot")
 
     def test_the_ticket_is_read(self):
-        self.assertEqual(
-            BILLET_SPICE, pve.parse_spiceproxy(json.dumps(BILLET_SPICE))
-        )
+        self.assertEqual(BILLET_SPICE, pve.parse_spiceproxy(json.dumps(BILLET_SPICE)))
         for mauvais in ("", "non json", "[]", '{"type": "spice"}'):
             self.assertEqual({}, pve.parse_spiceproxy(mauvais), mauvais)
 
@@ -977,9 +926,7 @@ class TestLaRedirectionSpice(unittest.TestCase):
             "bruit {pas du json\n" + json.dumps(BILLET_SPICE, indent=1),
             '{"type": "autre"}\n' + billet,
         ):
-            self.assertEqual(
-                BILLET_SPICE, pve.parse_spiceproxy(sortie), sortie
-            )
+            self.assertEqual(BILLET_SPICE, pve.parse_spiceproxy(sortie), sortie)
         self.assertEqual({}, pve.parse_spiceproxy(None))
 
     def test_the_noise_never_carries_the_ticket(self):
@@ -1039,9 +986,7 @@ class TestLaRedirectionSpice(unittest.TestCase):
         self.assertEqual(["-f", "-o", "ExitOnForwardFailure=yes"], argv[1:4])
         self.assertEqual("127.0.0.1:41234:localhost:3128", argv[5])
         self.assertEqual(argv[6:], pve.ssh_argv(hote, "sleep 60")[1:])
-        self.assertEqual(
-            "http://127.0.0.1:41234", pve.spice_tunnel_proxy(41234)
-        )
+        self.assertEqual("http://127.0.0.1:41234", pve.spice_tunnel_proxy(41234))
 
     def test_remote_viewer_redirects_the_decks(self):
         from script.todo import qemu_usb as qu
@@ -1130,9 +1075,7 @@ class TestLaTableNat(unittest.TestCase):
         )
 
     def test_a_working_host(self):
-        lu = pve.parse_nat_check(
-            self._sortie("7.0.14-14-pve", True, "7.0.14-14-pve")
-        )
+        lu = pve.parse_nat_check(self._sortie("7.0.14-14-pve", True, "7.0.14-14-pve"))
         self.assertTrue(lu["nat"])
         self.assertEqual(lu["kernel"], "7.0.14-14-pve")
 
@@ -1145,9 +1088,7 @@ class TestLaTableNat(unittest.TestCase):
         self.assertEqual(lu["pve_kernel"], "7.0.14-14-pve")
 
     def test_an_unfinished_install_has_no_pve_kernel(self):
-        lu = pve.parse_nat_check(
-            self._sortie("6.12.101+deb13-cloud-amd64", False)
-        )
+        lu = pve.parse_nat_check(self._sortie("6.12.101+deb13-cloud-amd64", False))
         self.assertFalse(lu["nat"])
         self.assertEqual(lu["pve_kernel"], "")
 
@@ -1180,12 +1121,8 @@ class TestLeReseauDuPontInterne(unittest.TestCase):
     )
 
     def test_a_nested_host_gets_another_subnet(self):
-        self.assertNotEqual(
-            pve.pick_internal_cidr(self.IMBRIQUE), "10.10.10.1/24"
-        )
-        self.assertEqual(
-            pve.pick_internal_cidr(self.IMBRIQUE), "10.10.20.1/24"
-        )
+        self.assertNotEqual(pve.pick_internal_cidr(self.IMBRIQUE), "10.10.10.1/24")
+        self.assertEqual(pve.pick_internal_cidr(self.IMBRIQUE), "10.10.20.1/24")
 
     def test_a_fresh_host_keeps_the_usual_one(self):
         vierge = "1: lo    inet 127.0.0.1/8 scope host lo\n"
@@ -1204,9 +1141,7 @@ class TestLeReseauDuPontInterne(unittest.TestCase):
         self.assertFalse(choisi.startswith("10."), choisi)
 
     def test_when_nothing_is_free_it_says_so(self):
-        tout = "\n".join(
-            c.replace("1/24", "0/24") for c in pve.INTERNAL_CANDIDATES
-        )
+        tout = "\n".join(c.replace("1/24", "0/24") for c in pve.INTERNAL_CANDIDATES)
         self.assertEqual(pve.pick_internal_cidr(tout), "")
 
     def test_the_chosen_subnet_reaches_every_command(self):
@@ -1230,9 +1165,7 @@ class TestLeRepliQuiNeCoupePasLaLigne(unittest.TestCase):
         self.assertNotIn("ifreload", texte)
 
     def test_the_fallback_builds_the_bridge_itself(self):
-        derniere = pve.bridge_setup_cmds(cidr="10.10.20.1/24", uplink="eth0")[
-            -1
-        ]
+        derniere = pve.bridge_setup_cmds(cidr="10.10.20.1/24", uplink="eth0")[-1]
         self.assertIn("ifup vmbr0 ||", derniere)
         self.assertIn("ip link add vmbr0 type bridge", derniere)
         self.assertIn("ip addr add 10.10.20.1/24 dev vmbr0", derniere)
@@ -1242,9 +1175,7 @@ class TestLeRepliQuiNeCoupePasLaLigne(unittest.TestCase):
         # « -C » avant « -A » : rejouée, la commande n'empile pas les règles.
         derniere = pve.bridge_setup_cmds(uplink="eth0")[-1]
         self.assertIn("iptables -t nat -C POSTROUTING", derniere)
-        self.assertLess(
-            derniere.index("-t nat -C"), derniere.index("-t nat -A")
-        )
+        self.assertLess(derniere.index("-t nat -C"), derniere.index("-t nat -A"))
 
     def test_the_fallback_is_valid_shell(self):
         """Exécuté pour de vrai, ip/iptables/ifup bouchonnés.
@@ -1254,9 +1185,7 @@ class TestLeRepliQuiNeCoupePasLaLigne(unittest.TestCase):
         """
         import subprocess
 
-        derniere = pve.bridge_setup_cmds(cidr="10.10.20.1/24", uplink="eth0")[
-            -1
-        ]
+        derniere = pve.bridge_setup_cmds(cidr="10.10.20.1/24", uplink="eth0")[-1]
         bouchons = (
             'ip() { [ "$1 $2" = "link show" ] && return 1; return 0; }\n'
             "iptables() { return 1; }\n"
@@ -1294,9 +1223,7 @@ class TestPourquoiAucunStockage(unittest.TestCase):
         )
 
     def test_a_healthy_host(self):
-        lu = pve.parse_cluster_check(
-            self._sortie(True, True, ["10.10.10.152"])
-        )
+        lu = pve.parse_cluster_check(self._sortie(True, True, ["10.10.10.152"]))
         self.assertTrue(lu["monte"])
         self.assertEqual(lu["routables"], ["10.10.10.152"])
 
@@ -1310,9 +1237,7 @@ class TestPourquoiAucunStockage(unittest.TestCase):
         self.assertFalse(pve.parse_cluster_check("timeout")["lu"])
         self.assertFalse(pve.parse_cluster_check("")["lu"])
         self.assertTrue(
-            pve.parse_cluster_check(self._sortie(True, True, ["10.0.0.1"]))[
-                "lu"
-            ]
+            pve.parse_cluster_check(self._sortie(True, True, ["10.0.0.1"]))["lu"]
         )
 
     def test_a_link_local_address_is_not_routable(self):
@@ -1328,9 +1253,7 @@ class TestPourquoiAucunStockage(unittest.TestCase):
             ["127.0.1.1"],
         ):
             with self.subTest(adresses=adresses):
-                lu = pve.parse_cluster_check(
-                    self._sortie(False, False, adresses)
-                )
+                lu = pve.parse_cluster_check(self._sortie(False, False, adresses))
                 self.assertEqual(lu["routables"], [])
                 self.assertEqual(lu["adresses"], adresses)
 
@@ -1369,9 +1292,7 @@ class TestLInstalleurRendPmxcfsAuMonde(unittest.TestCase):
     def setUpClass(cls):
         from pathlib import Path as P
 
-        cls.src = P("script/proxmox/install_proxmox.sh").read_text(
-            encoding="utf-8"
-        )
+        cls.src = P("script/proxmox/install_proxmox.sh").read_text(encoding="utf-8")
 
     def test_cloud_init_stops_rewriting_etc_hosts(self):
         # Sans ce gel, tout ce que fait fix_hosts est ANNULÉ au prochain
@@ -1454,9 +1375,7 @@ class TestLInstalleurRendPmxcfsAuMonde(unittest.TestCase):
         import re
         import subprocess
 
-        fonction = re.search(
-            r"^prepare_apt\(\) \{.*?^\}", self.src, re.M | re.S
-        )
+        fonction = re.search(r"^prepare_apt\(\) \{.*?^\}", self.src, re.M | re.S)
         self.assertIsNotNone(fonction)
         shell = (
             "say() { :; }; die() { exit 9; }; run() { :; }; sudo() { :; }; "
@@ -1477,9 +1396,7 @@ class TestLInstalleurRendPmxcfsAuMonde(unittest.TestCase):
         import re
         import subprocess
 
-        fonction = re.search(
-            r"^prepare_apt\(\) \{.*?^\}", self.src, re.M | re.S
-        )
+        fonction = re.search(r"^prepare_apt\(\) \{.*?^\}", self.src, re.M | re.S)
         shell = (
             "say() { :; }; die() { echo ABANDON; exit 9; }; run() { :; }; "
             "sudo() { :; }; sleep() { :; }; apt_get() { return 100; };"
@@ -1575,13 +1492,9 @@ class TestReparerEtcHosts(unittest.TestCase):
         joint que par ssh, chaque sudo attend ensuite le résolveur.
 
         Une seule écriture, la dernière, et elle est vérifiée avant."""
-        vu = self._joue(
-            "127.0.1.1 pve.lan pve\n127.0.0.1 localhost\n", ecrivable=False
-        )
+        vu = self._joue("127.0.1.1 pve.lan pve\n127.0.0.1 localhost\n", ecrivable=False)
         self.assertEqual(vu["verdicts"], ["HOSTS-KO"] * 3)
-        self.assertEqual(
-            vu["lignes"], ["127.0.1.1 pve.lan pve", "127.0.0.1 localhost"]
-        )
+        self.assertEqual(vu["lignes"], ["127.0.1.1 pve.lan pve", "127.0.0.1 localhost"])
         self.assertEqual(vu["restes"], [], "aucun temporaire ne doit rester")
 
     def test_a_file_without_a_final_newline(self):
@@ -1591,9 +1504,7 @@ class TestReparerEtcHosts(unittest.TestCase):
         « autre-machine » de la précédente : le nom du nœud résoudrait alors
         vers l'adresse d'une AUTRE machine. awk émet un saut de ligne par
         enregistrement, donc il normalise."""
-        vu = self._joue(
-            "127.0.0.1 localhost\n127.0.1.1 pve\n192.168.1.9 autre-machine"
-        )
+        vu = self._joue("127.0.0.1 localhost\n127.0.1.1 pve\n192.168.1.9 autre-machine")
         self.assertEqual(vu["verdicts"], ["HOSTS-OK"] * 3)
         self.assertIn("192.168.1.9 autre-machine", vu["lignes"])
         self.assertIn("10.10.10.150\tpve\t# erplibre-hosts", vu["lignes"])
@@ -1606,9 +1517,7 @@ class TestReparerEtcHosts(unittest.TestCase):
         qui l'a retirée. Retomber alors sur « <court>.local » remplacerait un
         vrai FQDN par un nom réservé au mDNS, au deuxième passage, par la
         réparation elle-même."""
-        vu = self._joue(
-            "127.0.1.1\tpve.lan.example.com pve\n127.0.0.1 localhost\n"
-        )
+        vu = self._joue("127.0.1.1\tpve.lan.example.com pve\n127.0.0.1 localhost\n")
         self.assertIn(
             "10.10.10.150\tpve.lan.example.com pve\t# erplibre-hosts",
             vu["lignes"],
@@ -1625,9 +1534,7 @@ class TestReparerEtcHosts(unittest.TestCase):
             with self.subTest(depart=contenu.strip()):
                 vu = self._joue(contenu, passages=4)
                 marquees = [
-                    ligne
-                    for ligne in vu["lignes"]
-                    if "erplibre-hosts" in ligne
+                    ligne for ligne in vu["lignes"] if "erplibre-hosts" in ligne
                 ]
                 self.assertEqual(len(marquees), 1, vu["lignes"])
 
@@ -1637,9 +1544,7 @@ class TestReparerEtcHosts(unittest.TestCase):
         Le test du nom court cherchait des ESPACES : « pve.example.com\tpve »
         ne contenait pas « pve » entouré d'espaces, et le rejeu écrivait
         « pve.example.com pve pve »."""
-        vu = self._joue(
-            "127.0.0.1\tlocalhost\n127.0.1.1\tpve.example.com\tpve\n"
-        )
+        vu = self._joue("127.0.0.1\tlocalhost\n127.0.1.1\tpve.example.com\tpve\n")
         self.assertIn(
             "10.10.10.150\tpve.example.com pve\t# erplibre-hosts",
             vu["lignes"],
@@ -1703,9 +1608,7 @@ class TestGelerCloudInit(unittest.TestCase):
         cmd = (
             pve.cloud_hosts_freeze_cmd()
             .replace("/etc/cloud/cloud.cfg.d", dossier)
-            .replace(
-                "/etc/cloud", racine if etat != "sans-cloud" else "/nexistepas"
-            )
+            .replace("/etc/cloud", racine if etat != "sans-cloud" else "/nexistepas")
         )
         res = subprocess.run(["sh", "-c", cmd], capture_output=True, text=True)
         contenu = ""
@@ -1798,9 +1701,7 @@ class TestRelancerLesUnites(unittest.TestCase):
             "  esac; }; "
             "journalctl() { echo LIGNE-DE-JOURNAL; }; "
         )
-        cmd = pve.pve_unit_cmd(unite, **kw).replace(
-            "/etc/pve/.version", temoin
-        )
+        cmd = pve.pve_unit_cmd(unite, **kw).replace("/etc/pve/.version", temoin)
         res = subprocess.run(
             ["sh", "-c", bouchons + cmd], capture_output=True, text=True
         )
@@ -1891,9 +1792,7 @@ class TestConstaterLeMontage(unittest.TestCase):
         # chercher dans journalctl une panne qui n'existe pas.
         for brut in ("", "timeout", "ssh: connect to host … port 22"):
             with self.subTest(brut=brut):
-                self.assertEqual(
-                    pve.parse_mount_wait(brut)["verdict"], "INCONNU"
-                )
+                self.assertEqual(pve.parse_mount_wait(brut)["verdict"], "INCONNU")
 
     def test_the_wait_is_a_single_round_trip(self):
         cmd = pve.mount_wait_cmd()
@@ -1913,15 +1812,11 @@ class TestConstaterLeMontage(unittest.TestCase):
         temoin = os.path.join(d, "version")
         if present:
             open(temoin, "w").close()
-        cmd = pve.mount_wait_cmd(tours=2, repos=1).replace(
-            "/etc/pve/.version", temoin
-        )
+        cmd = pve.mount_wait_cmd(tours=2, repos=1).replace("/etc/pve/.version", temoin)
         if disparait:
             # Retiré PENDANT la pause de reconfirmation — la SECONDE, celle
             # qui suit « then ». La première est dans la boucle d'attente.
-            cmd = cmd.replace(
-                "then sleep 1;", f"then rm -f {temoin}; sleep 1;", 1
-            )
+            cmd = cmd.replace("then sleep 1;", f"then rm -f {temoin}; sleep 1;", 1)
         res = subprocess.run(
             ["sh", "-c", "systemctl() { echo 3; }; " + cmd],
             capture_output=True,
@@ -1938,9 +1833,7 @@ class TestConstaterLeMontage(unittest.TestCase):
         reset-failed vient d'effacer la limite de relance, donc un pmxcfs qui
         battait repart pour une salve entière : vu une fois, il peut mourir
         dix secondes après notre ✓."""
-        self.assertEqual(
-            self._attends(True, disparait=True)["verdict"], "BATTEMENT"
-        )
+        self.assertEqual(self._attends(True, disparait=True)["verdict"], "BATTEMENT")
 
     def test_a_mount_that_never_comes_is_absent(self):
         self.assertEqual(self._attends(False)["verdict"], "ABSENT")

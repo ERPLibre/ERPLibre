@@ -58,9 +58,7 @@ class TestValidDatabaseName(unittest.TestCase):
     def test_rejects_a_traceback_line(self):
         # Le cas qui a motivé le contrôle : un PostgreSQL injoignable faisait
         # remonter sa trace d'appel comme si c'était une liste de bases.
-        self.assertFalse(
-            L.valid_database_name("Traceback (most recent call last):")
-        )
+        self.assertFalse(L.valid_database_name("Traceback (most recent call last):"))
 
     def test_rejects_shell_injection(self):
         for name in ("a; DROP DATABASE b", "a b", "$(id)", "a|b", "a'b"):
@@ -202,16 +200,12 @@ class TestModelTable(unittest.TestCase):
 
     def test_override_is_applied(self):
         # replace('.', '_') donnerait ir_actions_act_window, qui n'existe pas.
-        self.assertEqual(
-            L.model_table("ir.actions.act_window"), "ir_act_window"
-        )
+        self.assertEqual(L.model_table("ir.actions.act_window"), "ir_act_window")
 
     def test_unknown_table_returns_none_not_a_guess(self):
         # None veut dire « je ne sais pas », jamais « il n'y en a pas » : c'est
         # ce qui empêche de classer un modèle abstrait comme une anomalie.
-        self.assertIsNone(
-            L.model_table("mail.thread", known_tables={"res_partner"})
-        )
+        self.assertIsNone(L.model_table("mail.thread", known_tables={"res_partner"}))
 
     def test_known_table_passes_through(self):
         self.assertEqual(
@@ -303,9 +297,7 @@ class TestRunPsqlGuards(unittest.TestCase):
         # `_current_lang = None` ne défait que la mémoïsation, pas le
         # fichier, et la résolution suivante relit celui-ci. On écrit donc
         # la mémoïsation directement, et on rend la valeur trouvée.
-        self.addCleanup(
-            setattr, todo_i18n, "_current_lang", todo_i18n._current_lang
-        )
+        self.addCleanup(setattr, todo_i18n, "_current_lang", todo_i18n._current_lang)
         todo_i18n._current_lang = "en"
 
     def test_hostile_database_name_never_reaches_psql(self):
@@ -365,18 +357,14 @@ class TestCanonical(unittest.TestCase):
         # Ni « identique » ni « différent » : une comparaison qui n'a pas eu
         # lieu ne doit pas se lire comme une comparaison sans écart.
         self.assertIsNone(L.canonical("<form><field></form>"))
-        self.assertEqual(
-            L.arch_differs("<form/>", "<form><field>"), (None, False)
-        )
+        self.assertEqual(L.arch_differs("<form/>", "<form><field>"), (None, False))
 
     def test_empty_arch_is_not_comparable(self):
         self.assertIsNone(L.canonical(""))
         self.assertIsNone(L.canonical(None))
 
     def test_jsonb_column_is_unwrapped_first(self):
-        self.assertEqual(
-            L.canonical('{"en_US": "<form/>"}'), L.canonical("<form/>")
-        )
+        self.assertEqual(L.canonical('{"en_US": "<form/>"}'), L.canonical("<form/>"))
 
 
 class TestSideBySide(unittest.TestCase):
@@ -400,9 +388,7 @@ class TestSideBySide(unittest.TestCase):
 
     def test_stats_count_each_kind(self):
         rows = L.side_by_side("a\nb\nc", "a\nB\nc\nd")
-        self.assertEqual(
-            L.diff_stats(rows), {"added": 1, "removed": 0, "changed": 1}
-        )
+        self.assertEqual(L.diff_stats(rows), {"added": 1, "removed": 0, "changed": 1})
 
 
 class TestUnescapeCopy(unittest.TestCase):
@@ -446,9 +432,7 @@ class TestNotAColumn(unittest.TestCase):
         # et un champ x_ passerait pour ayant sa colonne.
         for word in ("CONSTRAINT", "PRIMARY", "CHECK", "FOREIGN", "UNIQUE"):
             self.assertTrue(f"{word} foo".upper().startswith(L.NOT_A_COLUMN))
-        self.assertFalse(
-            "name character varying".upper().startswith(L.NOT_A_COLUMN)
-        )
+        self.assertFalse("name character varying".upper().startswith(L.NOT_A_COLUMN))
 
 
 class TestBackupWithoutManifest(unittest.TestCase):
@@ -515,9 +499,7 @@ class TestBackupWithoutManifest(unittest.TestCase):
         path = self._zip(
             {"dump.sql": self.DUMP, "manifest.json": '{"version": "12.0"}'}
         )
-        manifest, rows, _, _ = L.read_backup(
-            path, tables=("ir_module_module",)
-        )
+        manifest, rows, _, _ = L.read_backup(path, tables=("ir_module_module",))
         self.assertEqual(manifest.get("version"), "12.0")
         self.assertEqual(L.backup_version(rows, manifest), "saas~19.2.1.3")
 

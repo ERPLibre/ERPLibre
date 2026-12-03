@@ -44,9 +44,7 @@ PAQUET = "ca.erplibre.home"
 FICHIER_PREFS = "shared_prefs/erplibre_sms_gateway.xml"
 
 #: Un `SharedPreferences` vide, tel que le cadriciel Android l'écrit.
-PREFS_VIDE = (
-    "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n</map>"
-)
+PREFS_VIDE = "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n</map>"
 
 #: Nom de la copie gardée avant écriture, à côté de l'état de la
 #: démonstration. Elle porte le secret précédent : elle vit donc dans le même
@@ -103,9 +101,7 @@ def run_as_ouvre() -> tuple:
 
 def lire_prefs() -> str:
     """Le fichier actuel, ou un `SharedPreferences` vide s'il n'existe pas."""
-    code, sortie = _adb(
-        ["shell", "run-as", PAQUET, "cat", FICHIER_PREFS], timeout=60
-    )
+    code, sortie = _adb(["shell", "run-as", PAQUET, "cat", FICHIER_PREFS], timeout=60)
     if code != 0 or not sortie.lstrip().startswith("<?xml"):
         return PREFS_VIDE
     # `adb shell` passe par un pseudo-terminal et traduit les fins de ligne.
@@ -123,9 +119,7 @@ def dernier_defaut() -> str:
     joignable, _motif = possible()
     if not joignable:
         return ""
-    trouve = re.search(
-        r'<string name="last_error">(.*?)</string>', lire_prefs(), re.S
-    )
+    trouve = re.search(r'<string name="last_error">(.*?)</string>', lire_prefs(), re.S)
     if not trouve:
         return ""
     from xml.sax.saxutils import unescape
@@ -207,9 +201,7 @@ def ecrire_prefs(xml: str) -> None:
         timeout=60,
     )
     if code != 0:
-        raise AppairageError(
-            sortie.strip()[:300] or t("sms_pair_write_failed")
-        )
+        raise AppairageError(sortie.strip()[:300] or t("sms_pair_write_failed"))
 
 
 def arreter_application() -> None:
@@ -345,8 +337,7 @@ def appairer(spec, secret: str, url: str, copie_vers: Path = None) -> tuple:
         },
         {
             "enabled": True,
-            "allow_plain_lan": url.startswith("http://")
-            and url_sort_du_poste(url),
+            "allow_plain_lan": url.startswith("http://") and url_sort_du_poste(url),
         },
     )
     # L'application est arretee APRES la lecture et AVANT l'ecriture : lire

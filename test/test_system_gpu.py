@@ -139,10 +139,7 @@ class TestNvidia(unittest.TestCase):
         self.assertEqual(premier["utilisee"], 1100 * MIO)
         self.assertEqual(premier["totale"], 12288 * MIO)
         self.assertEqual(
-            [
-                (p["pid"], p["type"], p["memoire"])
-                for p in premier["processus"]
-            ],
+            [(p["pid"], p["type"], p["memoire"]) for p in premier["processus"]],
             [(4242, "G", 100 * MIO), (4343, "C", 800 * MIO)],
         )
         self.assertEqual(gpus[1]["processus"], [])
@@ -228,22 +225,16 @@ class TestFdinfo(unittest.TestCase):
         self.assertEqual(res["sans_stats"], [])
 
     def test_a_driver_without_statistics_is_named(self):
-        self.proc.processus(
-            300, "Xorg", ["Xorg"], fds=[("/dev/dri/card0", SANS_STATS)]
-        )
+        self.proc.processus(300, "Xorg", ["Xorg"], fds=[("/dev/dri/card0", SANS_STATS)])
         res = sg.drm(self.tmp.name)
         self.assertEqual(res["processus"], [])
         self.assertEqual(res["sans_stats"], [{"pid": 300, "nom": "Xorg"}])
 
     @unittest.skipIf(os.geteuid() == 0, "root lit tous les descripteurs")
     def test_the_whole_command_line_is_kept(self):
-        longue = ["qemu-system-x86_64", "-name"] + [
-            f"opt{i}" for i in range(40)
-        ]
+        longue = ["qemu-system-x86_64", "-name"] + [f"opt{i}" for i in range(40)]
         self.proc.processus(500, "qemu", longue)
-        self.assertEqual(
-            sg.ligne_commande(500, self.tmp.name), " ".join(longue)
-        )
+        self.assertEqual(sg.ligne_commande(500, self.tmp.name), " ".join(longue))
 
     def test_other_accounts_are_counted_kernel_threads_are_not(self):
         self.proc.processus(400, "autre", ["autre"], lisible=False)
@@ -264,9 +255,7 @@ class TestLaRelectureSudo(unittest.TestCase):
         self.proc.processus(
             100, "firefox", ["firefox"], fds=[("/dev/dri/renderD128", AMDGPU)]
         )
-        self.proc.processus(
-            300, "Xorg", ["Xorg"], fds=[("/dev/dri/card0", SANS_STATS)]
-        )
+        self.proc.processus(300, "Xorg", ["Xorg"], fds=[("/dev/dri/card0", SANS_STATS)])
         res = subprocess.run(
             [sys.executable, "-I", "-c", sg.code_sudo(), self.tmp.name],
             cwd=tempfile.gettempdir(),
@@ -375,9 +364,7 @@ class TestLaQuestionSudo(unittest.TestCase):
 
 class TestLeChoixDeLaSource(unittest.TestCase):
     def collecter(self, pilotes, nvidia_smi, nvidia=None):
-        cartes = [
-            {"carte": f"card{i}", "pilote": p} for i, p in enumerate(pilotes)
-        ]
+        cartes = [{"carte": f"card{i}", "pilote": p} for i, p in enumerate(pilotes)]
         drm = {"processus": [], "sans_stats": [], "illisibles": 0}
         with (
             mock.patch.object(sg, "cartes", return_value=cartes),
@@ -393,9 +380,7 @@ class TestLeChoixDeLaSource(unittest.TestCase):
         return res, nv.called, lu.called
 
     def test_nvidia_card_uses_nvidia_smi_only(self):
-        res, nv, lu = self.collecter(
-            ["nvidia"], True, {"source": "x", "gpus": []}
-        )
+        res, nv, lu = self.collecter(["nvidia"], True, {"source": "x", "gpus": []})
         self.assertTrue(nv)
         self.assertFalse(lu)
         self.assertFalse(res["nvidia_sans_reponse"])
@@ -475,9 +460,7 @@ class TestLeRapportGpu(unittest.TestCase):
         """Le nom et la ligne de commande viennent d'autres comptes : une
         séquence d'échappement ou un saut de ligne n'en sort pas."""
         faits = self.faits()
-        faits["drm"]["processus"][0]["commande"] = (
-            "\x1b]52;c;QUJD\x07\n  1 forge"
-        )
+        faits["drm"]["processus"][0]["commande"] = "\x1b]52;c;QUJD\x07\n  1 forge"
         faits["drm"]["sans_stats"] = [{"pid": 300, "nom": "X\x1b[2Jorg"}]
         texte = "\n".join(sm.lignes_gpu(faits))
         self.assertNotIn("\x1b", texte)
@@ -508,9 +491,7 @@ class TestLeRapportGpu(unittest.TestCase):
             and isinstance(n.args[0], ast.Constant)
         ]
         self.assertTrue(cles)
-        source = textwrap.dedent(
-            inspect.getsource(sm.SystemMenuMixin._system_gpu_sudo)
-        )
+        source = textwrap.dedent(inspect.getsource(sm.SystemMenuMixin._system_gpu_sudo))
         cles += [
             n.args[0].value
             for n in ast.walk(ast.parse(source))

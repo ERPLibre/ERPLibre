@@ -76,12 +76,8 @@ class TestMemSegment(unittest.TestCase):
         qu'il existe, il est montré même à zéro : une machine qui commence à
         échanger explique une lenteur, et c'est ce qu'on cherche ici."""
         self.assertNotIn("swap", m._mem_tele(12 * GB, 3 * GB, 0, 0))
-        self.assertIn(
-            "swap 0K/4.0G", m._mem_tele(12 * GB, 3 * GB, 4 * GB, 4 * GB)
-        )
-        self.assertIn(
-            "swap 1.0G/4.0G", m._mem_tele(12 * GB, 3 * GB, 4 * GB, 3 * GB)
-        )
+        self.assertIn("swap 0K/4.0G", m._mem_tele(12 * GB, 3 * GB, 4 * GB, 4 * GB))
+        self.assertIn("swap 1.0G/4.0G", m._mem_tele(12 * GB, 3 * GB, 4 * GB, 3 * GB))
 
     def test_nothing_read_means_no_segment_not_a_zero_segment(self):
         """La barre garde alors le CPU et le disque, qui eux ont répondu."""

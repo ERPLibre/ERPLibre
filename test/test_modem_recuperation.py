@@ -27,9 +27,7 @@ class TestJouer(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.enterContext(
-            mock.patch.object(rec, "racine", return_value=self.tmp.name)
-        )
+        self.enterContext(mock.patch.object(rec, "racine", return_value=self.tmp.name))
         self.appels = []
 
     def executer(self, commande, entree, timeout):
@@ -63,12 +61,8 @@ class TestJouer(unittest.TestCase):
             service_actif=False,
             maintenant=datetime(2026, 9, 17, 8, 0, 0),
         )
-        self.assertTrue(
-            wav.startswith(os.path.join(self.tmp.name, "private/"))
-        )
-        self.assertTrue(
-            wav.endswith("reperage_code_ecoute-20260917-080000.wav")
-        )
+        self.assertTrue(wav.startswith(os.path.join(self.tmp.name, "private/")))
+        self.assertTrue(wav.endswith("reperage_code_ecoute-20260917-080000.wav"))
 
     def test_le_delai_couvre_toute_la_recette(self):
         """Abandonner le processus avant la fin laisserait l'appel ouvert."""
@@ -117,15 +111,11 @@ class TestResume(unittest.TestCase):
         self.assertIn("1.0 ->", lignes)
 
     def test_la_recette_livree_compose_le_code(self):
-        with open(
-            rec.chemin_recette("reperage_code_ecoute"), encoding="utf-8"
-        ) as flux:
+        with open(rec.chemin_recette("reperage_code_ecoute"), encoding="utf-8") as flux:
             recette = json.load(flux)
         self.assertTrue(rec.demande_code(recette))
         # Le repérage ne doit JAMAIS effacer : 7 est irréversible.
-        self.assertNotIn(
-            "7", "".join(e.get("touches", "") for e in recette["etapes"])
-        )
+        self.assertNotIn("7", "".join(e.get("touches", "") for e in recette["etapes"]))
 
 
 def courbe(*morceaux):
@@ -279,12 +269,8 @@ class TestDecoupe(unittest.TestCase):
                 w.setsampwidth(2)
                 w.setframerate(8000)
                 w.writeframes(b"\x00\x00" * 8000 * 60)
-            sortie = rec.extraire_message(
-                source, bilan, os.path.join(dossier, "m")
-            )
-            with open(
-                os.path.splitext(sortie)[0] + ".json", encoding="utf-8"
-            ) as flux:
+            sortie = rec.extraire_message(source, bilan, os.path.join(dossier, "m"))
+            with open(os.path.splitext(sortie)[0] + ".json", encoding="utf-8") as flux:
                 self.assertEqual(json.load(flux)["decoupe"], "silence")
 
     def test_deux_relevements_de_la_meme_seconde_ne_se_marchent_pas_dessus(
@@ -359,12 +345,8 @@ class TestDecoupe(unittest.TestCase):
             with wave.open(sortie) as w:
                 duree = w.getnframes() / w.getframerate()
             self.assertAlmostEqual(duree, 4.9, delta=0.2)
-            with open(
-                os.path.splitext(sortie)[0] + ".json", encoding="utf-8"
-            ) as flux:
-                self.assertEqual(
-                    json.load(flux)["enregistrement_complet"], source
-                )
+            with open(os.path.splitext(sortie)[0] + ".json", encoding="utf-8") as flux:
+                self.assertEqual(json.load(flux)["enregistrement_complet"], source)
 
 
 class TestMessagesRecuperes(unittest.TestCase):
@@ -403,9 +385,7 @@ class TestMessagesRecuperes(unittest.TestCase):
         self.assertEqual(rec.lister_messages(self.dossier), [])
 
     def test_un_dossier_absent_rend_une_liste_vide(self):
-        self.assertEqual(
-            rec.lister_messages(os.path.join(self.tmp.name, "jamais")), []
-        )
+        self.assertEqual(rec.lister_messages(os.path.join(self.tmp.name, "jamais")), [])
 
     def test_effacer_laisse_l_enregistrement_complet(self):
         """Le message est deja efface chez l'operateur : l'enregistrement
@@ -414,9 +394,7 @@ class TestMessagesRecuperes(unittest.TestCase):
         wav = self._poser("message", "2026-09-18T01:48:00")
         complet = os.path.join(self.tmp.name, "appel.wav")
         open(complet, "wb").write(b"RIFF")
-        rec.effacer_message(
-            {"fichier": wav, "enregistrement_complet": complet}
-        )
+        rec.effacer_message({"fichier": wav, "enregistrement_complet": complet})
         self.assertFalse(os.path.exists(wav))
         self.assertEqual(rec.lister_messages(self.dossier), [])
         self.assertTrue(os.path.exists(complet))
@@ -521,9 +499,7 @@ class TestTeleversement(unittest.TestCase):
             clear=False,
         ):
             self.assertIsInstance(rec.transport_odoo(), passerelle.Transport)
-        with mock.patch.dict(
-            os.environ, {passerelle.VARIABLE_SECRET: ""}, clear=False
-        ):
+        with mock.patch.dict(os.environ, {passerelle.VARIABLE_SECRET: ""}, clear=False):
             self.assertIsNone(rec.transport_odoo())
 
 
@@ -533,9 +509,7 @@ class TestRecetteDEffacement(unittest.TestCase):
         recette = rec.charger_recette("recuperer_un_message")
         self.assertEqual(rec.silence_avant_effacement_s(recette), 4.5)
         self.assertIsNone(
-            rec.silence_avant_effacement_s(
-                rec.charger_recette("reperage_code_ecoute")
-            )
+            rec.silence_avant_effacement_s(rec.charger_recette("reperage_code_ecoute"))
         )
 
     def test_le_service_actif_arrete_tout_avant_le_coffre(self):
@@ -549,9 +523,7 @@ class TestRecetteDEffacement(unittest.TestCase):
         coffre = mock.patch("script.todo.modem.code_messagerie.coffre")
         sortie = io.StringIO()
         with (
-            mock.patch.object(
-                menu.device_mod, "port_reserve", return_value="/dev/p"
-            ),
+            mock.patch.object(menu.device_mod, "port_reserve", return_value="/dev/p"),
             mock.patch(
                 "script.todo.modem.recuperation.ligne_occupee",
                 return_value="le service tient le port",
@@ -573,12 +545,8 @@ class TestRecetteDEffacement(unittest.TestCase):
 
         sortie = io.StringIO()
         with (
-            mock.patch.object(
-                menu.device_mod, "port_reserve", return_value="/dev/p"
-            ),
-            mock.patch(
-                "script.todo.modem.recuperation.ligne_occupee", return_value=""
-            ),
+            mock.patch.object(menu.device_mod, "port_reserve", return_value="/dev/p"),
+            mock.patch("script.todo.modem.recuperation.ligne_occupee", return_value=""),
             mock.patch.object(
                 menu.mv_mod,
                 "numero_messagerie",
@@ -604,12 +572,8 @@ class TestRecetteDEffacement(unittest.TestCase):
 
         sortie = io.StringIO()
         with (
-            mock.patch.object(
-                menu.device_mod, "port_reserve", return_value="/dev/p"
-            ),
-            mock.patch(
-                "script.todo.modem.recuperation.ligne_occupee", return_value=""
-            ),
+            mock.patch.object(menu.device_mod, "port_reserve", return_value="/dev/p"),
+            mock.patch("script.todo.modem.recuperation.ligne_occupee", return_value=""),
             mock.patch.object(
                 menu.mv_mod,
                 "numero_messagerie",
@@ -631,21 +595,15 @@ class TestRecetteDEffacement(unittest.TestCase):
 
         sortie = io.StringIO()
         with (
-            mock.patch.object(
-                menu.device_mod, "port_reserve", return_value="/dev/p"
-            ),
-            mock.patch(
-                "script.todo.modem.recuperation.ligne_occupee", return_value=""
-            ),
+            mock.patch.object(menu.device_mod, "port_reserve", return_value="/dev/p"),
+            mock.patch("script.todo.modem.recuperation.ligne_occupee", return_value=""),
             mock.patch.object(
                 menu.mv_mod,
                 "numero_messagerie",
                 return_value=("+15145550199", ""),
             ),
             mock.patch("script.todo.modem.code_messagerie.coffre"),
-            mock.patch(
-                "script.todo.modem.code_messagerie.lire", return_value="1234"
-            ),
+            mock.patch("script.todo.modem.code_messagerie.lire", return_value="1234"),
             mock.patch("os.path.exists", return_value=True),
             mock.patch("builtins.input", return_value="0"),
             redirect_stdout(sortie),
@@ -657,9 +615,7 @@ class TestRecetteDEffacement(unittest.TestCase):
 
     def test_le_7_n_est_jamais_joue_sans_garde_juste_avant(self):
         """7 efface pour de bon : une garde doit le preceder immediatement."""
-        with open(
-            rec.chemin_recette("recuperer_un_message"), encoding="utf-8"
-        ) as flux:
+        with open(rec.chemin_recette("recuperer_un_message"), encoding="utf-8") as flux:
             etapes = json.load(flux)["etapes"]
         for i, etape in enumerate(etapes):
             if "7" in etape.get("touches", ""):
@@ -730,14 +686,10 @@ class TestLeNumeroAnnonce(unittest.TestCase):
                 source, self._bilan(), os.path.join(dossier, "m")
             )
             self.assertTrue(sortie)
-            with open(
-                os.path.splitext(sortie)[0] + ".json", encoding="utf-8"
-            ) as f:
+            with open(os.path.splitext(sortie)[0] + ".json", encoding="utf-8") as f:
                 compagnon = json.load(f)
             numero = compagnon["numero_fichier"]
-            self.assertTrue(
-                numero.endswith("numero-appel-20261003-021139.wav")
-            )
+            self.assertTrue(numero.endswith("numero-appel-20261003-021139.wav"))
             self.assertTrue(os.path.exists(numero))
             # La fenetre plus la marge, et non un chiffre fige : la duree
             # suit la constante, qui s'est deja elargie une fois.
@@ -806,9 +758,7 @@ class TestLeRamassageDesDepots(unittest.TestCase):
             w.setframerate(8000)
             w.writeframes(b"\x00\x00" * 8000 * 60)
         if bilan is not None:
-            with open(
-                rec.compagnon_du_son(wav), "w", encoding="utf-8"
-            ) as flux:
+            with open(rec.compagnon_du_son(wav), "w", encoding="utf-8") as flux:
                 json.dump(bilan, flux)
         if marque:
             open(wav + rec.MARQUE_A_TRAITER, "w").close()
@@ -817,9 +767,7 @@ class TestLeRamassageDesDepots(unittest.TestCase):
     def test_seul_ce_qui_porte_la_marque_est_ramasse(self):
         """La marque est ecrite EN DERNIER : sans elle, le depot peut etre un
         relevement encore en cours, ou un relevement du menu deja traite."""
-        self._deposer(
-            nom="du_menu.wav", bilan=self._bilan_lisible(), marque=False
-        )
+        self._deposer(nom="du_menu.wav", bilan=self._bilan_lisible(), marque=False)
         attendu = self._deposer(bilan=self._bilan_lisible())
         self.assertEqual(rec.depots_a_traiter(self.dossier), [attendu])
 
@@ -853,9 +801,7 @@ class TestLeRamassageDesDepots(unittest.TestCase):
         le depot reste marque a traiter."""
         wav = self._deposer(bilan=self._bilan_lisible())
         with (
-            mock.patch.object(
-                rec, "extraire_message", return_value="/m/x.wav"
-            ),
+            mock.patch.object(rec, "extraire_message", return_value="/m/x.wav"),
             mock.patch.object(
                 rec, "lister_messages", return_value=[{"fichier": "/m/x.wav"}]
             ),
@@ -872,9 +818,7 @@ class TestLeRamassageDesDepots(unittest.TestCase):
     def test_un_depot_televerse_est_marque_et_ne_revient_pas(self):
         wav = self._deposer(bilan=self._bilan_lisible())
         with (
-            mock.patch.object(
-                rec, "extraire_message", return_value="/m/x.wav"
-            ),
+            mock.patch.object(rec, "extraire_message", return_value="/m/x.wav"),
             mock.patch.object(
                 rec, "lister_messages", return_value=[{"fichier": "/m/x.wav"}]
             ),

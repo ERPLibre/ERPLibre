@@ -115,9 +115,7 @@ class TestClasser(unittest.TestCase):
 class TestRemettre(Banc):
     def test_en_retard_detache_sur_le_gel(self):
         git(self.clone, "checkout", "-q", "--detach", self.c1)
-        ok, _ = fr.remettre_au_gel(
-            self.racine, self.depot(self.c2, "en_retard")
-        )
+        ok, _ = fr.remettre_au_gel(self.racine, self.depot(self.c2, "en_retard"))
         self.assertTrue(ok)
         self.assertEqual(self.head(), self.c2)
 
@@ -127,9 +125,7 @@ class TestRemettre(Banc):
         c3 = self.commit("trois")
         git(self.travail, "push", "-q", self.url, "18.0")
         git(self.clone, "remote", "set-url", "origin", "/nulle/part")
-        ok, message = fr.remettre_au_gel(
-            self.racine, self.depot(c3, "introuvable")
-        )
+        ok, message = fr.remettre_au_gel(self.racine, self.depot(c3, "introuvable"))
         self.assertTrue(ok, message)
         self.assertEqual(self.head(), c3)
 
@@ -149,9 +145,7 @@ class TestRemettre(Banc):
     def test_clone_modifie_jamais_touche(self):
         git(self.clone, "checkout", "-q", "--detach", self.c1)
         (self.clone / "un.txt").write_text("modifié")
-        ok, message = fr.remettre_au_gel(
-            self.racine, self.depot(self.c2, "en_retard")
-        )
+        ok, message = fr.remettre_au_gel(self.racine, self.depot(self.c2, "en_retard"))
         self.assertFalse(ok)
         self.assertEqual(message, "modified files")
         self.assertEqual(self.head(), self.c1)
@@ -161,9 +155,7 @@ class TestRemettre(Banc):
         # branche : la quitter ne les laisserait que dans le reflog.
         git(self.clone, "checkout", "-q", "--detach", self.c2)
         local = self.commit("local", cwd=self.clone)
-        ok, message = fr.remettre_au_gel(
-            self.racine, self.depot(self.c2, "en_avance")
-        )
+        ok, message = fr.remettre_au_gel(self.racine, self.depot(self.c2, "en_avance"))
         self.assertFalse(ok)
         self.assertEqual(message, "detached HEAD has commits on no branch")
         self.assertEqual(self.head(), local)
@@ -174,32 +166,22 @@ class TestRemettre(Banc):
         du clone, mais il est publié à l'URL du manifeste : rien ne se
         perd, la remise au gel suivante passe."""
         git(self.clone, "checkout", "-q", "--detach", self.c2)
-        for ref in git(
-            self.clone, "for-each-ref", "--format=%(refname)"
-        ).splitlines():
+        for ref in git(self.clone, "for-each-ref", "--format=%(refname)").splitlines():
             git(self.clone, "update-ref", "--no-deref", "-d", ref)
         git(self.travail, "checkout", "-q", "-b", "autre", self.c1)
         autre = self.commit("autre")
         git(self.travail, "push", "-q", self.url, "autre")
-        ok, message = fr.remettre_au_gel(
-            self.racine, self.depot(autre, "introuvable")
-        )
+        ok, message = fr.remettre_au_gel(self.racine, self.depot(autre, "introuvable"))
         self.assertTrue(ok, message)
         self.assertEqual(self.head(), autre)
 
     def test_commits_detaches_perdus(self):
         git(self.clone, "checkout", "-q", "--detach", self.c2)
-        self.assertFalse(
-            fr.synchro_perdrait(self.racine, self.depot(self.c2, "x"))
-        )
+        self.assertFalse(fr.synchro_perdrait(self.racine, self.depot(self.c2, "x")))
         self.commit("local", cwd=self.clone)
-        self.assertTrue(
-            fr.synchro_perdrait(self.racine, self.depot(self.c2, "x"))
-        )
+        self.assertTrue(fr.synchro_perdrait(self.racine, self.depot(self.c2, "x")))
         self.assertFalse(
-            fr.synchro_perdrait(
-                self.racine, self.depot(self.c2, "x", branch="travail")
-            )
+            fr.synchro_perdrait(self.racine, self.depot(self.c2, "x", branch="travail"))
         )
 
     def test_une_tete_que_la_synchro_avance_ne_perd_rien(self):
@@ -207,9 +189,7 @@ class TestRemettre(Banc):
         ni joignable : la synchronisation l'avance sans rien abandonner, et
         rien n'est demandé au réseau."""
         git(self.clone, "checkout", "-q", "--detach", self.c1)
-        for ref in git(
-            self.clone, "for-each-ref", "--format=%(refname)"
-        ).splitlines():
+        for ref in git(self.clone, "for-each-ref", "--format=%(refname)").splitlines():
             git(self.clone, "update-ref", "--no-deref", "-d", ref)
         depot = self.depot(self.c2, "en_retard", url="/nulle/part")
         self.assertFalse(fr.synchro_perdrait(self.racine, depot))
@@ -218,9 +198,7 @@ class TestRemettre(Banc):
         git(self.clone, "checkout", "-q", "-b", "travail", self.c2)
         self.commit("local", cwd=self.clone)
         git(self.clone, "checkout", "-q", "--detach", "travail")
-        ok, message = fr.remettre_au_gel(
-            self.racine, self.depot(self.c2, "en_avance")
-        )
+        ok, message = fr.remettre_au_gel(self.racine, self.depot(self.c2, "en_avance"))
         self.assertTrue(ok, message)
         self.assertEqual(self.head(), self.c2)
 
@@ -329,9 +307,7 @@ class TestDepotsEnDanger(Banc):
 
 class TestPublication(Banc):
     def test_pointe_publiee(self):
-        publie, detail = fr.publication(
-            self.racine, self.depot(self.c1, "en_avance")
-        )
+        publie, detail = fr.publication(self.racine, self.depot(self.c1, "en_avance"))
         self.assertTrue(publie)
         self.assertIn("18.0", detail)
 
@@ -352,9 +328,7 @@ class TestPublication(Banc):
     def test_commit_local_detache(self):
         git(self.clone, "checkout", "-q", "--detach")
         self.commit("local", cwd=self.clone)
-        publie, detail = fr.publication(
-            self.racine, self.depot(self.c2, "en_avance")
-        )
+        publie, detail = fr.publication(self.racine, self.depot(self.c2, "en_avance"))
         self.assertFalse(publie)
         self.assertEqual(detail, "detached HEAD")
 
@@ -407,9 +381,7 @@ class TestMettreAJourGel(unittest.TestCase):
 
     def test_apercu_sans_ecrire(self):
         avant = self.fichier.read_text()
-        changes, _ = fr.mettre_a_jour_gel(
-            self.racine, [self.depot], ecrire=False
-        )
+        changes, _ = fr.mettre_a_jour_gel(self.racine, [self.depot], ecrire=False)
         self.assertTrue(changes)
         self.assertEqual(self.fichier.read_text(), avant)
 
@@ -495,9 +467,7 @@ class TestMettreAJourGel(unittest.TestCase):
         le premier gel de ses dépôts, comme la version active."""
         (self.racine / ".odoo-version").write_text("18.0\n")
         (self.racine / ".repo").mkdir()
-        (self.racine / ".repo" / "installed_odoo_version.txt").write_text(
-            "odoo17.0\n"
-        )
+        (self.racine / ".repo" / "installed_odoo_version.txt").write_text("odoo17.0\n")
         chemin = "odoo17.0/addons/R_dix_sept"
         projet = (
             f'<manifest>\n  <project name="R/dix_sept" path="{chemin}"'
@@ -521,12 +491,8 @@ class TestMettreAJourGel(unittest.TestCase):
     def test_sans_version_active_le_prive_est_ignore(self):
         dossier = self.racine / "private" / "manifest"
         dossier.mkdir(parents=True)
-        (dossier / "git_manifest_private_odoo18.0.xml").write_text(
-            "<manifest/>\n"
-        )
-        self.assertEqual(
-            fr.fichiers_manifeste(self.racine), [str(self.fichier)]
-        )
+        (dossier / "git_manifest_private_odoo18.0.xml").write_text("<manifest/>\n")
+        self.assertEqual(fr.fichiers_manifeste(self.racine), [str(self.fichier)])
 
 
 if __name__ == "__main__":

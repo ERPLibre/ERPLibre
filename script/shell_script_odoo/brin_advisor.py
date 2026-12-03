@@ -65,9 +65,7 @@ def model_to_table(model_name):
 
 # ── Model resolution ──────────────────────────────────────────────────────────
 # Priority: MODEL variable defined before the pipe, then environment variable
-model_name = (
-    globals().get("MODEL") or os.environ.get("MODEL") or "account.move.line"
-)
+model_name = globals().get("MODEL") or os.environ.get("MODEL") or "account.move.line"
 table = model_to_table(model_name)
 cr = env.cr  # PostgreSQL cursor provided by odoo-bin shell
 
@@ -90,9 +88,7 @@ if cr.fetchone()[0] == 0:
 # ── Automatic ANALYZE ─────────────────────────────────────────────────────────
 # odoo-bin shell runs inside an open transaction — ANALYZE is not allowed
 # inside a transaction, so we temporarily switch to AUTOCOMMIT.
-print(
-    f"  {YELLOW}⟳  Running ANALYZE on {table}...{RESET}", end=" ", flush=True
-)
+print(f"  {YELLOW}⟳  Running ANALYZE on {table}...{RESET}", end=" ", flush=True)
 with env.cr._cnx.cursor() as auto_cr:
     old_isolation = env.cr._cnx.isolation_level
     env.cr._cnx.set_isolation_level(0)  # AUTOCOMMIT
@@ -115,9 +111,7 @@ cr.execute(
 row = cr.fetchone()
 if row:
     size_pretty, row_count = row
-    print(
-        f"  Size   : {BOLD}{size_pretty}{RESET}  (~{row_count:,} estimated rows)\n"
-    )
+    print(f"  Size   : {BOLD}{size_pretty}{RESET}  (~{row_count:,} estimated rows)\n")
 
 # ── Correlation analysis ──────────────────────────────────────────────────────
 cr.execute(
@@ -163,9 +157,7 @@ else:
         idx_size = idx_row[0] if idx_row else "none"
 
         label, color = recommend(corr)
-        print(
-            f"  {col:<25} {corr:<14.4f} {idx_size:<12} {color}{label}{RESET}"
-        )
+        print(f"  {col:<25} {corr:<14.4f} {idx_size:<12} {color}{label}{RESET}")
 
 print("─" * 70)
 

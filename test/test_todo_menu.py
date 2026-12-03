@@ -26,9 +26,7 @@ TODO_PY = TODO_DIR / "todo.py"
 # « [12] {t("Deploy - …")} » en début de ligne, dans la f-string du menu.
 RE_SHOWN = re.compile(r'^\[(\d+)\] \{t\("([^"]+)"\)\}', re.M)
 # « elif status == "12": » suivi de « status = self.prompt_execute_deploy() »
-RE_DISPATCH = re.compile(
-    r'elif status == "(\d+)":\s*\n\s*status = self\.(\w+)\(\)'
-)
+RE_DISPATCH = re.compile(r'elif status == "(\d+)":\s*\n\s*status = self\.(\w+)\(\)')
 
 
 def prompt_execute_source():
@@ -52,8 +50,7 @@ class TestExecuteMenuNumbering(unittest.TestCase):
             if num != "0"
         ]
         self.dispatch = [
-            (int(num), method)
-            for num, method in RE_DISPATCH.findall(self.body)
+            (int(num), method) for num, method in RE_DISPATCH.findall(self.body)
         ]
 
     def test_the_menu_was_actually_parsed(self):
@@ -175,9 +172,7 @@ class MenuCoherence:
     EXPECTED = {}
     MINIMUM = 10
 
-    RE_ENTRY = re.compile(
-        r'"(section|prompt_description)": t\(\s*\n?\s*"([^"]+)"'
-    )
+    RE_ENTRY = re.compile(r'"(section|prompt_description)": t\(\s*\n?\s*"([^"]+)"')
     # Les lignes de COMMENTAIRE entre le « elif » et l'appel sont sautées :
     # une entrée expliquée devenait invisible pour ce test, qui annonçait alors
     # « 18 affichées, 17 dispatchées » sans qu'aucune entrée ne manque. Un test
@@ -209,9 +204,7 @@ class MenuCoherence:
                 num += 1
                 self.shown.append((num, label))
         self.numbered = [
-            (n, label)
-            for n, label in self.shown
-            if label not in self.self_dispatch
+            (n, label) for n, label in self.shown if label not in self.self_dispatch
         ]
         self.dispatch = [
             (int(n), m) for n, m in self.RE_DISPATCH_CALL.findall(self.body)
@@ -229,9 +222,7 @@ class MenuCoherence:
         )
 
     def test_every_shown_entry_has_the_matching_dispatch(self):
-        self.assertEqual(
-            [n for n, _ in self.numbered], [n for n, _ in self.dispatch]
-        )
+        self.assertEqual([n for n, _ in self.numbered], [n for n, _ in self.dispatch])
 
     def _key(self, label):
         for key in self.EXPECTED:
@@ -253,8 +244,7 @@ class MenuCoherence:
             self.assertEqual(
                 atteint,
                 self.EXPECTED[key],
-                f"[{num}] « {label} » mène à {atteint}"
-                f" au lieu de {self.EXPECTED[key]}",
+                f"[{num}] « {label} » mène à {atteint} au lieu de {self.EXPECTED[key]}",
             )
 
     def test_expected_table_has_no_stale_entry(self):
@@ -360,9 +350,7 @@ class TestLesIconesDuMenuProxmox(unittest.TestCase):
             # La chaîne SEULE : une entrée longue s'écrit « t( » sur une
             # ligne et sa chaîne sur la suivante, et chercher l'appel entier
             # ne trouverait que les courtes.
-            self.assertIn(
-                f'"{cle}"', src, f"« {cle} » n'est plus dans le menu"
-            )
+            self.assertIn(f'"{cle}"', src, f"« {cle} » n'est plus dans le menu")
 
 
 class TestLArbreDesMenus(unittest.TestCase):
@@ -635,12 +623,8 @@ class TestSealMenuNumbering(MenuCoherence, unittest.TestCase):
         from script.todo import seal_menu
 
         rangs = {label: str(num) for num, label in self.shown}
-        self.assertEqual(
-            seal_menu.ENTREE_ETAT, rangs["Status of the generated seals"]
-        )
-        self.assertEqual(
-            seal_menu.ENTREE_GUIDE, rangs["Internal or external key?"]
-        )
+        self.assertEqual(seal_menu.ENTREE_ETAT, rangs["Status of the generated seals"])
+        self.assertEqual(seal_menu.ENTREE_GUIDE, rangs["Internal or external key?"])
         self.assertEqual(
             seal_menu.ENTREE_GENERER,
             rangs["Generate an internal PAdES seal (self-signed)"],
@@ -798,9 +782,7 @@ class TestShellMenu(unittest.TestCase):
         appels = []
         with (
             mock.patch.object(TODO, "fill_help_info", return_value="") as aide,
-            mock.patch(
-                "script.todo.todo.click.prompt", side_effect=["2", "0"]
-            ),
+            mock.patch("script.todo.todo.click.prompt", side_effect=["2", "0"]),
             mock.patch.object(
                 TODO,
                 "_shell_install_claude_code",
@@ -810,9 +792,7 @@ class TestShellMenu(unittest.TestCase):
         ):
             self.assertIs(obj.prompt_execute_shell(), False)
         self.assertEqual(appels, ["claude"])
-        libelles = [
-            c.get("prompt_description") for c in aide.call_args.args[0]
-        ]
+        libelles = [c.get("prompt_description") for c in aide.call_args.args[0]]
         self.assertEqual(
             libelles,
             [
@@ -849,9 +829,7 @@ class TestGitMenuSections(unittest.TestCase):
             if c.get("section"):
                 section = c["section"]
                 continue
-            libelle = c.get("prompt_description_key") or c.get(
-                "prompt_description"
-            )
+            libelle = c.get("prompt_description_key") or c.get("prompt_description")
             rangs.append((section, libelle))
         return rangs
 
@@ -963,9 +941,7 @@ class TestGitMenuSections(unittest.TestCase):
         appels = []
         with (
             mock.patch.object(self.TODO, "fill_help_info", return_value=""),
-            mock.patch(
-                "script.todo.todo.click.prompt", side_effect=["27", "1", "0"]
-            ),
+            mock.patch("script.todo.todo.click.prompt", side_effect=["27", "1", "0"]),
             mock.patch.object(
                 self.TODO,
                 "execute_from_configuration",
@@ -979,9 +955,7 @@ class TestGitMenuSections(unittest.TestCase):
             ),
         ):
             self.assertIs(self.obj.prompt_execute_git(), False)
-        self.assertEqual(
-            appels, ['git config --global core.editor "vim"', "repo"]
-        )
+        self.assertEqual(appels, ['git config --global core.editor "vim"', "repo"])
 
 
 class TestGitRepoMenuNumbering(MenuCoherence, unittest.TestCase):
@@ -1039,16 +1013,12 @@ class TestGitRepoMenuNumbering(MenuCoherence, unittest.TestCase):
             pass
 
         ru = git_repo_menu.repo_upgrade
-        with mock.patch.object(
-            ru, "versions_installees", return_value=["18.0"]
-        ), mock.patch.object(
-            ru, "ajouter_remotes", return_value=lst
-        ) as ajouter, mock.patch.object(
-            ru, "render_remotes", return_value=""
-        ) as rendu, mock.patch.object(
-            ru, "passe_diagnostic"
-        ) as diagnostic, mock.patch(
-            "builtins.print"
+        with (
+            mock.patch.object(ru, "versions_installees", return_value=["18.0"]),
+            mock.patch.object(ru, "ajouter_remotes", return_value=lst) as ajouter,
+            mock.patch.object(ru, "render_remotes", return_value="") as rendu,
+            mock.patch.object(ru, "passe_diagnostic") as diagnostic,
+            mock.patch("builtins.print"),
         ):
             self.assertEqual(Menu()._git_repo_choix("4"), None)
         ajouter.assert_called_once()
@@ -1066,14 +1036,15 @@ class TestGitRepoMenuNumbering(MenuCoherence, unittest.TestCase):
             pass
 
         ru = git_repo_menu.repo_upgrade
-        with mock.patch.object(
-            ru, "versions_installees", return_value=["16.0", "17.0", "18.0"]
-        ), mock.patch.object(
-            ru, "ajouter_remotes", return_value=[{"cible": "U/x"}]
-        ) as ajouter, mock.patch.object(
-            ru, "render_remotes", return_value=""
-        ) as rendu, mock.patch(
-            "builtins.print"
+        with (
+            mock.patch.object(
+                ru, "versions_installees", return_value=["16.0", "17.0", "18.0"]
+            ),
+            mock.patch.object(
+                ru, "ajouter_remotes", return_value=[{"cible": "U/x"}]
+            ) as ajouter,
+            mock.patch.object(ru, "render_remotes", return_value="") as rendu,
+            mock.patch("builtins.print"),
         ):
             recuperes = Menu()._git_repo_ajouter_remotes()
         self.assertEqual(
@@ -1107,18 +1078,17 @@ class TestGitRepoApprofondir(unittest.TestCase):
         ru = git_repo_menu.repo_upgrade
         refait = [dict(self.CANDIDAT, verdict="a_rebaser")]
         res = {"issue": issue, "erreur": None, "commandes": ["git fetch"]}
-        with mock.patch.object(
-            ru, "a_approfondir", side_effect=lambda x, _r: "amont" in x
-        ), mock.patch.object(
-            ru, "approfondir", return_value=res
-        ) as approfondir, mock.patch.object(
-            ru, "passe_diagnostic", return_value=refait
-        ) as diagnostic, mock.patch.object(
-            ru, "render_diagnostic", return_value=""
-        ), mock.patch(
-            "builtins.input", return_value=reponse
-        ), mock.patch(
-            "builtins.print"
+        with (
+            mock.patch.object(
+                ru, "a_approfondir", side_effect=lambda x, _r: "amont" in x
+            ),
+            mock.patch.object(ru, "approfondir", return_value=res) as approfondir,
+            mock.patch.object(
+                ru, "passe_diagnostic", return_value=refait
+            ) as diagnostic,
+            mock.patch.object(ru, "render_diagnostic", return_value=""),
+            mock.patch("builtins.input", return_value=reponse),
+            mock.patch("builtins.print"),
         ):
             lst = [self.CANDIDAT, {"chemin": "autre"}]
             rendu = Menu()._git_repo_approfondir(lst, "X.0")
@@ -1155,10 +1125,12 @@ class TestGitRepoApprofondir(unittest.TestCase):
             amont={"remote": "U", "branche": "X.0"},
         )
         sortie = io.StringIO()
-        with mock.patch.object(
-            git_repo_menu.repo_upgrade, "a_approfondir", return_value=True
-        ), mock.patch("builtins.input", return_value=""), redirect_stdout(
-            sortie
+        with (
+            mock.patch.object(
+                git_repo_menu.repo_upgrade, "a_approfondir", return_value=True
+            ),
+            mock.patch("builtins.input", return_value=""),
+            redirect_stdout(sortie),
         ):
             Menu()._git_repo_approfondir([self.CANDIDAT, module], "X.0")
         lignes = sortie.getvalue().splitlines()
@@ -1170,9 +1142,7 @@ class TestGitRepoApprofondir(unittest.TestCase):
         self.assertNotIn(poids, autre[0])
 
     def test_un_echec_ne_refait_pas_le_diagnostic(self):
-        lst, rendu, approfondir, diagnostic, _r = self._lancer(
-            "y", issue="fork_echoue"
-        )
+        lst, rendu, approfondir, diagnostic, _r = self._lancer("y", issue="fork_echoue")
         approfondir.assert_called_once()
         diagnostic.assert_not_called()
         self.assertIs(rendu, lst)
@@ -1247,9 +1217,7 @@ class TestGitRepoPull(unittest.TestCase):
             ) as self.diagnostic,
             m.patch.object(self.rp, "render_diagnostic", return_value=""),
             m.patch.object(self.rp, "render_passe", return_value=""),
-            m.patch.object(
-                self.rp, "passe", return_value=(charge, code)
-            ) as passe,
+            m.patch.object(self.rp, "passe", return_value=(charge, code)) as passe,
             m.patch.object(
                 self.rp, "installer_dependances", return_value=installe
             ) as installer,
@@ -1309,9 +1277,7 @@ class TestGitRepoPull(unittest.TestCase):
             "resultats": [],
             "dependances": {"a_installer": True, "commande": "poetry"},
         }
-        _p, installer, entree = self.tirer(
-            self.donnees(["x/a"]), ["y", "y"], charge
-        )
+        _p, installer, entree = self.tirer(self.donnees(["x/a"]), ["y", "y"], charge)
         self.assertEqual(entree.call_count, 2)
         installer.assert_called_once_with(
             self.menu.RACINE, "X.0", "20990101T0800", en_direct=True
@@ -1329,12 +1295,9 @@ class TestGitRepoPull(unittest.TestCase):
         }
 
     def test_installation_refusee_donne_la_commande_gardee(self):
-        self.tirer(
-            self.donnees(["x/a"]), ["y", "n"], self.charge_a_installer()
-        )
+        self.tirer(self.donnees(["x/a"]), ["y", "n"], self.charge_a_installer())
         self.assertIn(
-            "script/git/repo_pull.py --install-deps --confirm X.0"
-            " --pass 20990101T0800",
+            "script/git/repo_pull.py --install-deps --confirm X.0 --pass 20990101T0800",
             self.affiche,
         )
         self.assertNotIn("bin/poetry install", self.affiche)
@@ -1414,9 +1377,7 @@ class TestGitRepoPull(unittest.TestCase):
         def verrou(racine):
             raise self.rp.Occupe("pris")
 
-        passe, _i, entree = self.tirer(
-            self.donnees(["x/a"]), [], verrou=verrou
-        )
+        passe, _i, entree = self.tirer(self.donnees(["x/a"]), [], verrou=verrou)
         self.diagnostic.assert_not_called()
         passe.assert_not_called()
         self.assertIn(
@@ -1476,9 +1437,7 @@ class TestGitRepoFreezeEntries(unittest.TestCase):
         avertir = mock.patch.object(
             git_repo_menu.repo_sync_guard,
             "avertir",
-            side_effect=lambda *a, **k: self.avertis.append(
-                (a, list(self.cmds))
-            ),
+            side_effect=lambda *a, **k: self.avertis.append((a, list(self.cmds))),
         )
         avertir.start()
         self.addCleanup(avertir.stop)
@@ -1531,12 +1490,10 @@ class TestGitRepoFreezeEntries(unittest.TestCase):
                 ),
                 (
                     "git_manifest_erplibre_odoo.xml",
-                    f'<project name="c"' f' path="x/c" revision="X.0" {gel}/>',
+                    f'<project name="c" path="x/c" revision="X.0" {gel}/>',
                 ),
             ):
-                with open(
-                    os.path.join(dossier, "manifest", fichier), "w"
-                ) as fh:
+                with open(os.path.join(dossier, "manifest", fichier), "w") as fh:
                     fh.write(f"<manifest>{projets}</manifest>\n")
             self.assertEqual(self.menu.gel_des_sources(dossier), (1, 2))
             self.assertEqual(
@@ -1566,14 +1523,18 @@ class TestGitRepoFreezeEntries(unittest.TestCase):
         else:
             reponses = [amont] + ([toutes] if installees else [])
             reponses += [branches, confirme]
-        with self.mock.patch.object(
-            self.menu.click, "confirm", side_effect=reponses
-        ) as confirm, self.mock.patch.object(
-            type(self.obj), "_git_repo_publier_branches", return_value=0
-        ) as publier, self.mock.patch.object(
-            self.menu.git_freeze_manifest,
-            "honored_versions",
-            return_value=["X.0", *installees],
+        with (
+            self.mock.patch.object(
+                self.menu.click, "confirm", side_effect=reponses
+            ) as confirm,
+            self.mock.patch.object(
+                type(self.obj), "_git_repo_publier_branches", return_value=0
+            ) as publier,
+            self.mock.patch.object(
+                self.menu.git_freeze_manifest,
+                "honored_versions",
+                return_value=["X.0", *installees],
+            ),
         ):
             code = self.obj._git_repo_geler(**kw)
         self.publier_branches = publier
@@ -1656,14 +1617,13 @@ class TestGitRepoFreezeEntries(unittest.TestCase):
             },
         ]
         codes = list(codes or [(0, ""), (0, "")])
-        with self.mock.patch.object(
-            gfm, "branches_a_publier", return_value=lst
-        ), self.mock.patch.object(
-            gfm, "publier_branche", side_effect=codes
-        ) as push, self.mock.patch.object(
-            self.menu.click, "prompt", return_value=choix
-        ), self.mock.patch.object(
-            self.menu.click, "confirm", side_effect=list(confirms)
+        with (
+            self.mock.patch.object(gfm, "branches_a_publier", return_value=lst),
+            self.mock.patch.object(gfm, "publier_branche", side_effect=codes) as push,
+            self.mock.patch.object(self.menu.click, "prompt", return_value=choix),
+            self.mock.patch.object(
+                self.menu.click, "confirm", side_effect=list(confirms)
+            ),
         ):
             n = self.obj._git_repo_publier_branches()
         return n, push
@@ -1689,24 +1649,22 @@ class TestGitRepoFreezeEntries(unittest.TestCase):
 
     def test_a_refused_push_is_not_counted(self):
         with self.mock.patch("builtins.print") as imprime:
-            n, _ = self._publier_branches(
-                "all", codes=[(1, "rejected"), (0, "")]
-            )
+            n, _ = self._publier_branches("all", codes=[(1, "rejected"), (0, "")])
         self.assertEqual(n, 1)
         sortie = " ".join(str(a) for c in imprime.mock_calls for a in c.args)
         self.assertIn(
             self.menu.t(
-                "If the remote already has this branch, fetch it,"
-                " then freeze again."
+                "If the remote already has this branch, fetch it, then freeze again."
             ),
             sortie,
         )
 
     def test_nothing_to_publish_asks_nothing(self):
         gfm = self.menu.git_freeze_manifest
-        with self.mock.patch.object(
-            gfm, "branches_a_publier", return_value=[]
-        ), self.mock.patch.object(self.menu.click, "prompt") as prompt:
+        with (
+            self.mock.patch.object(gfm, "branches_a_publier", return_value=[]),
+            self.mock.patch.object(self.menu.click, "prompt") as prompt,
+        ):
             self.assertEqual(self.obj._git_repo_publier_branches(), 0)
         prompt.assert_not_called()
 
@@ -1757,22 +1715,19 @@ class TestGitRepoFreezeEntries(unittest.TestCase):
         self.assertTrue(self.cmds[0].endswith("make repo_configure_all"))
 
     def test_reconfigure_on_frozen_commits_passes_freeze(self):
-        with self.mock.patch.object(
-            self.menu, "gel_des_sources", return_value=(3, 5)
-        ):
+        with self.mock.patch.object(self.menu, "gel_des_sources", return_value=(3, 5)):
             self.obj._git_repo_reconfigurer(freeze=True)
-        self.assertTrue(
-            self.cmds[0].endswith("make repo_configure_all FREEZE=1")
-        )
+        self.assertTrue(self.cmds[0].endswith("make repo_configure_all FREEZE=1"))
 
     def test_a_sync_that_would_discard_commits_runs_nothing(self):
         """Une HEAD détachée ou une branche de suivi dont la synchronisation
         abandonnerait des commits : rien n'est lancé, et la commande qui
         les garde est donnée."""
         self.en_danger = [{"path": "odooX.0/addons/R_local"}]
-        with self.mock.patch.object(
-            self.menu, "gel_des_sources", return_value=(3, 5)
-        ), self.mock.patch("builtins.print") as imprime:
+        with (
+            self.mock.patch.object(self.menu, "gel_des_sources", return_value=(3, 5)),
+            self.mock.patch("builtins.print") as imprime,
+        ):
             codes = [
                 self.obj._git_repo_sync(),
                 self.obj._git_repo_reconfigurer(),
@@ -1781,9 +1736,7 @@ class TestGitRepoFreezeEntries(unittest.TestCase):
         self.assertEqual(codes, [1, 1, 1])
         self.assertEqual(self.cmds, [])
         lignes = [" ".join(map(str, a.args)) for a in imprime.mock_calls]
-        self.assertIn(
-            "   git -C odooX.0/addons/R_local switch -c <branch>", lignes
-        )
+        self.assertIn("   git -C odooX.0/addons/R_local switch -c <branch>", lignes)
         self.assertEqual(
             [c.kwargs["gel"] for c in self.garde.call_args_list],
             [False, False, True],
@@ -1805,9 +1758,7 @@ class TestGitRepoFreezeEntries(unittest.TestCase):
         self.assertEqual(self.avertis, [])
 
     def test_reconfigure_on_frozen_commits_refuses_an_empty_freeze(self):
-        with self.mock.patch.object(
-            self.menu, "gel_des_sources", return_value=(0, 5)
-        ):
+        with self.mock.patch.object(self.menu, "gel_des_sources", return_value=(0, 5)):
             code = self.obj._git_repo_reconfigurer(freeze=True)
         self.assertEqual(code, 1)
         self.assertEqual(self.cmds, [])
@@ -1873,9 +1824,7 @@ class TestGitRepoPublish(unittest.TestCase):
         with ExitStack() as pile:
 
             def remplacer(nom, **kw):
-                return pile.enter_context(
-                    mock.patch.object(self.ra, nom, **kw)
-                )
+                return pile.enter_context(mock.patch.object(self.ra, nom, **kw))
 
             remplacer("lire_passe", return_value=self.passe)
             remplacer("plan_publication", return_value=plan)
@@ -1887,18 +1836,14 @@ class TestGitRepoPublish(unittest.TestCase):
             remplacer("tags", return_value=set())
             for nom, faux in remplaces.items():
                 pile.enter_context(mock.patch.object(self.ra, nom, faux))
-            pile.enter_context(
-                mock.patch("builtins.input", return_value=saisie)
-            )
+            pile.enter_context(mock.patch("builtins.input", return_value=saisie))
             pile.enter_context(
                 mock.patch.object(
                     self.menu.click, "confirm", side_effect=list(confirms)
                 )
             )
             pile.enter_context(
-                mock.patch.object(
-                    self.menu.click, "prompt", side_effect=list(prompts)
-                )
+                mock.patch.object(self.menu.click, "prompt", side_effect=list(prompts))
             )
             geler = pile.enter_context(
                 mock.patch.object(type(self.obj), "_git_repo_geler")
@@ -1913,9 +1858,7 @@ class TestGitRepoPublish(unittest.TestCase):
         maj.assert_not_called()
 
     def test_confirmed_push_is_recorded_then_refreeze_offered(self):
-        code, publier, _r, maj, geler = self._publier(
-            self._plan(), [True, True]
-        )
+        code, publier, _r, maj, geler = self._publier(self._plan(), [True, True])
         self.assertEqual(code, 1)
         publier.assert_called_once()
         champs = maj.call_args[0][2]
@@ -1948,9 +1891,10 @@ class TestGitRepoPublish(unittest.TestCase):
     def test_selection_out_of_range_is_refused(self):
         """« 0 » et les négatifs indexeraient la liste par la fin."""
         for saisie in ("0", "-1", "2", "1,0", "x"):
-            with self.subTest(saisie=saisie), self.mock.patch(
-                "builtins.print"
-            ) as affiche:
+            with (
+                self.subTest(saisie=saisie),
+                self.mock.patch("builtins.print") as affiche,
+            ):
                 code, publier, _r, _m, _g = self._publier(
                     self._plan(), [], saisie=saisie
                 )
@@ -1960,9 +1904,7 @@ class TestGitRepoPublish(unittest.TestCase):
 
     def test_numbers_pick_their_repositories(self):
         lst = [{"n": 1}, {"n": 2}, {"n": 3}]
-        self.assertEqual(
-            self.menu.choix_numeros("3,1", lst), [{"n": 3}, {"n": 1}]
-        )
+        self.assertEqual(self.menu.choix_numeros("3,1", lst), [{"n": 3}, {"n": 1}])
         self.assertEqual(self.menu.choix_numeros("all", lst), lst)
         self.assertIsNone(self.menu.choix_numeros("4", lst))
 
@@ -1999,32 +1941,31 @@ class TestGitRepoPublish(unittest.TestCase):
         ):
             self.assertEqual(self.menu.ETATS[etat], cle)
             self.assertIn(cle, todo_i18n.TRANSLATIONS)
-        self.assertEqual(
-            todo_i18n.TRANSLATIONS["published (one)"]["fr"], "publié"
-        )
+        self.assertEqual(todo_i18n.TRANSLATIONS["published (one)"]["fr"], "publié")
         with self.mock.patch.object(self.menu, "t", side_effect=lambda c: c):
-            self.assertEqual(
-                self.menu.decompte(1, "publie"), "1 published (one)"
-            )
+            self.assertEqual(self.menu.decompte(1, "publie"), "1 published (one)")
             self.assertEqual(self.menu.decompte(2, "publie"), "2 published")
 
     def test_the_report_and_the_queue_reconcile_first(self):
         passe = dict(self.passe, resultats=[])
         for methode in ("_git_repo_rapport", "_git_repo_file_conflits"):
-            with self.subTest(methode=methode), self.mock.patch.object(
-                self.ra, "lire_passe", return_value=passe
-            ), self.mock.patch.object(
-                self.ra, "reconcilier_passe", return_value=[]
-            ) as faux:
+            with (
+                self.subTest(methode=methode),
+                self.mock.patch.object(self.ra, "lire_passe", return_value=passe),
+                self.mock.patch.object(
+                    self.ra, "reconcilier_passe", return_value=[]
+                ) as faux,
+            ):
                 getattr(self.obj, methode)()
                 faux.assert_called_once_with(passe, racine=self.menu.RACINE)
 
     def test_abort_in_the_conflict_queue_is_recorded(self):
         patch = self.mock.patch.object
-        with patch(self.ra, "fichiers_en_conflit", return_value=[]), patch(
-            self.ra, "abandonner_rebase"
-        ), patch(self.ra, "noter_resolution") as noter, self.mock.patch(
-            "builtins.input", return_value="7"
+        with (
+            patch(self.ra, "fichiers_en_conflit", return_value=[]),
+            patch(self.ra, "abandonner_rebase"),
+            patch(self.ra, "noter_resolution") as noter,
+            self.mock.patch("builtins.input", return_value="7"),
         ):
             self.obj._git_repo_resoudre(self.res, "20990101T0800")
         self.assertEqual(
@@ -2033,12 +1974,12 @@ class TestGitRepoPublish(unittest.TestCase):
 
     def test_continue_that_finishes_records_the_rebase(self):
         patch = self.mock.patch.object
-        with patch(self.ra, "fichiers_en_conflit", return_value=[]), patch(
-            self.ra, "continuer_rebase", return_value=("", "", 0)
-        ), patch(self.ra, "rebase_en_cours", return_value=False), patch(
-            self.ra, "noter_resolution"
-        ) as noter, self.mock.patch(
-            "builtins.input", return_value="5"
+        with (
+            patch(self.ra, "fichiers_en_conflit", return_value=[]),
+            patch(self.ra, "continuer_rebase", return_value=("", "", 0)),
+            patch(self.ra, "rebase_en_cours", return_value=False),
+            patch(self.ra, "noter_resolution") as noter,
+            self.mock.patch("builtins.input", return_value="5"),
         ):
             self.obj._git_repo_resoudre(self.res, "20990101T0800")
         self.assertEqual(noter.call_args[0][2], "rebase")
@@ -2081,9 +2022,7 @@ class TestGitRepoCompareFreezes(unittest.TestCase):
             self.fd, "previous_freeze", return_value=("a", "b")
         ):
             self.assertEqual(self.choisir("4"), ("a", "b"))
-        with self.mock.patch.object(
-            self.fd, "previous_freeze", return_value=None
-        ):
+        with self.mock.patch.object(self.fd, "previous_freeze", return_value=None):
             self.assertIsNone(self.choisir("4"))
 
     def test_deux_revisions_dont_un_numero_de_la_liste(self):
@@ -2092,33 +2031,34 @@ class TestGitRepoCompareFreezes(unittest.TestCase):
             ("e" * 40, "2026-01-01", "x"),
         ]
         refs = [("release, origin/release", "d" * 40)]
-        with self.mock.patch.object(
-            self.fd, "freeze_commits", return_value=gels
-        ), self.mock.patch.object(
-            self.fd, "frozen_refs", return_value=(refs, 0)
-        ), self.mock.patch.object(
-            self.menu.click, "prompt", side_effect=["2", "3"]
+        with (
+            self.mock.patch.object(self.fd, "freeze_commits", return_value=gels),
+            self.mock.patch.object(self.fd, "frozen_refs", return_value=(refs, 0)),
+            self.mock.patch.object(self.menu.click, "prompt", side_effect=["2", "3"]),
         ):
             self.assertEqual(self.choisir("5"), ("e" * 40, "d" * 40))
 
     def test_la_matrice(self):
-        with self.mock.patch.object(
-            self.fd, "default_matrix_sides", return_value=["v1", "clones"]
-        ), self.mock.patch.object(
-            self.menu.click, "prompt", return_value="v1, clones"
-        ), self.mock.patch.object(
-            self.fd, "matrix", return_value={"columns": [], "rows": []}
-        ) as matrice, self.mock.patch.object(
-            self.fd, "render_matrix", return_value=["ok"]
+        with (
+            self.mock.patch.object(
+                self.fd, "default_matrix_sides", return_value=["v1", "clones"]
+            ),
+            self.mock.patch.object(
+                self.menu.click, "prompt", return_value="v1, clones"
+            ),
+            self.mock.patch.object(
+                self.fd, "matrix", return_value={"columns": [], "rows": []}
+            ) as matrice,
+            self.mock.patch.object(self.fd, "render_matrix", return_value=["ok"]),
         ):
             self.assertIsNone(self.choisir("6"))
         self.assertEqual(matrice.call_args[0][1], ["v1", "clones"])
-        with self.mock.patch.object(
-            self.fd, "default_matrix_sides", return_value=[]
-        ), self.mock.patch.object(
-            self.menu.click, "prompt", return_value="nulle"
-        ), self.mock.patch.object(
-            self.fd, "matrix", side_effect=ValueError("unknown revision")
+        with (
+            self.mock.patch.object(self.fd, "default_matrix_sides", return_value=[]),
+            self.mock.patch.object(self.menu.click, "prompt", return_value="nulle"),
+            self.mock.patch.object(
+                self.fd, "matrix", side_effect=ValueError("unknown revision")
+            ),
         ):
             self.assertEqual(self.obj._git_repo_matrice(), 2)
 
@@ -2132,13 +2072,11 @@ class TestGitRepoCompareFreezes(unittest.TestCase):
         return {"rows": [ligne, dict(ligne, path="x/b")]}
 
     def parcourir(self, rapport, *saisies):
-        with self.mock.patch(
-            "builtins.input", side_effect=list(saisies) + [""]
-        ), self.mock.patch.object(
-            self.fd, "open_history", return_value=0
-        ) as tig, self.mock.patch(
-            "builtins.print"
-        ) as sortie:
+        with (
+            self.mock.patch("builtins.input", side_effect=list(saisies) + [""]),
+            self.mock.patch.object(self.fd, "open_history", return_value=0) as tig,
+            self.mock.patch("builtins.print") as sortie,
+        ):
             self.obj._git_repo_parcourir_comparaison(rapport)
         return tig, sortie
 
@@ -2150,29 +2088,24 @@ class TestGitRepoCompareFreezes(unittest.TestCase):
 
     def test_un_commit_absent_offre_la_recherche(self):
         rapport = self.rapport(manquant=True)
-        with self.mock.patch.object(
-            self.fd, "fetch_missing", return_value={}
-        ) as recherche, self.mock.patch.object(
-            self.fd, "render_summary", return_value=[]
+        with (
+            self.mock.patch.object(
+                self.fd, "fetch_missing", return_value={}
+            ) as recherche,
+            self.mock.patch.object(self.fd, "render_summary", return_value=[]),
         ):
             tig, sortie = self.parcourir(rapport, "1", "f")
         tig.assert_not_called()
         recherche.assert_called_once()
         texte = " ".join(str(a) for c in sortie.call_args_list for a in c.args)
-        self.assertIn(
-            self.menu.t("Refresh: branches, tags and missing commits"), texte
-        )
+        self.assertIn(self.menu.t("Refresh: branches, tags and missing commits"), texte)
 
     def test_le_graphe_d_un_projet(self):
         rapport = self.rapport()
-        with self.mock.patch.object(
-            self.fd, "open_graph", return_value=0
-        ) as graphe:
+        with self.mock.patch.object(self.fd, "open_graph", return_value=0) as graphe:
             tig, _ = self.parcourir(rapport, "b 2", "b9")
         tig.assert_not_called()
-        self.assertEqual(
-            [c.args[1]["path"] for c in graphe.call_args_list], ["x/b"]
-        )
+        self.assertEqual([c.args[1]["path"] for c in graphe.call_args_list], ["x/b"])
 
     def test_le_regroupement_tourne(self):
         rapport = self.rapport()
@@ -2187,12 +2120,10 @@ class TestGitRepoCompareFreezes(unittest.TestCase):
 
     def test_tig_a_la_suite_s_arrete_sur_une_sortie_en_erreur(self):
         rapport = self.rapport()
-        with self.mock.patch(
-            "builtins.input", side_effect=["a", ""]
-        ), self.mock.patch.object(
-            self.fd, "open_history", return_value=-2
-        ) as tig, self.mock.patch(
-            "builtins.print"
+        with (
+            self.mock.patch("builtins.input", side_effect=["a", ""]),
+            self.mock.patch.object(self.fd, "open_history", return_value=-2) as tig,
+            self.mock.patch("builtins.print"),
         ):
             self.obj._git_repo_parcourir_comparaison(rapport)
         self.assertEqual(tig.call_count, 1)
@@ -2206,15 +2137,16 @@ class TestGitRepoCompareFreezes(unittest.TestCase):
         details.assert_not_called()
         tig.assert_not_called()
         texte = " ".join(str(a) for c in sortie.call_args_list for a in c.args)
-        self.assertIn(
-            self.menu.t("No changed project with both commits here."), texte
-        )
+        self.assertIn(self.menu.t("No changed project with both commits here."), texte)
 
     def test_une_revision_inconnue_rend_2(self):
-        with self.mock.patch.object(
-            self.obj, "_git_repo_choisir_comparaison", return_value=("x", "y")
-        ), self.mock.patch.object(
-            self.fd, "build", side_effect=ValueError("unknown revision: x")
+        with (
+            self.mock.patch.object(
+                self.obj, "_git_repo_choisir_comparaison", return_value=("x", "y")
+            ),
+            self.mock.patch.object(
+                self.fd, "build", side_effect=ValueError("unknown revision: x")
+            ),
         ):
             self.assertEqual(self.obj._git_repo_comparer(), 2)
 
@@ -2250,15 +2182,18 @@ class TestGitRepoForkCommits(unittest.TestCase):
         }
 
     def parcourir(self, lignes, *saisies, code=0):
-        with self.mock.patch.object(
-            self.menu.repo_upgrade, "nos_commits_geles", return_value=lignes
-        ), self.mock.patch(
-            "builtins.input", side_effect=list(saisies) + [""]
-        ) as saisie, self.mock.patch.object(
-            self.menu.git_freeze_diff, "open_range", return_value=code
-        ) as tig, self.mock.patch(
-            "builtins.print"
-        ) as sortie:
+        with (
+            self.mock.patch.object(
+                self.menu.repo_upgrade, "nos_commits_geles", return_value=lignes
+            ),
+            self.mock.patch(
+                "builtins.input", side_effect=list(saisies) + [""]
+            ) as saisie,
+            self.mock.patch.object(
+                self.menu.git_freeze_diff, "open_range", return_value=code
+            ) as tig,
+            self.mock.patch("builtins.print") as sortie,
+        ):
             self.obj._git_repo_parcourir_forks([])
         texte = " ".join(str(a) for c in sortie.call_args_list for a in c.args)
         return tig, saisie, texte
@@ -2303,23 +2238,21 @@ class TestGitRepoForkCommits(unittest.TestCase):
     def test_rien_a_offrir(self):
         tig, saisie, _ = self.parcourir([])
         saisie.assert_not_called()
-        tig, saisie, texte = self.parcourir(
-            [self.ligne("x/b", motif="not cloned")]
-        )
+        tig, saisie, texte = self.parcourir([self.ligne("x/b", motif="not cloned")])
         saisie.assert_not_called()
         self.assertIn("not cloned", texte)
 
     def test_l_etat_des_forks_mene_aux_gestes(self):
-        with self.mock.patch.object(
-            self.menu.repo_upgrade, "version_active", return_value="X"
-        ), self.mock.patch.object(
-            self.menu.repo_upgrade, "etat_forks", return_value=[]
-        ) as etat, self.mock.patch.object(
-            self.menu.repo_upgrade, "render", return_value=""
-        ), self.mock.patch.object(
-            self.obj, "_git_repo_parcourir_forks"
-        ) as gestes, self.mock.patch(
-            "builtins.print"
+        with (
+            self.mock.patch.object(
+                self.menu.repo_upgrade, "version_active", return_value="X"
+            ),
+            self.mock.patch.object(
+                self.menu.repo_upgrade, "etat_forks", return_value=[]
+            ) as etat,
+            self.mock.patch.object(self.menu.repo_upgrade, "render", return_value=""),
+            self.mock.patch.object(self.obj, "_git_repo_parcourir_forks") as gestes,
+            self.mock.patch("builtins.print"),
         ):
             self.assertEqual(self.obj._git_repo_etat_forks(), 0)
         etat.assert_called_once_with("X", verifier=True)
@@ -2350,8 +2283,8 @@ class TestCodeMenuNumbering(MenuCoherence, unittest.TestCase):
     """Le menu Code, dont la queue s'adressait par arithmétique.
 
     « str(len(choices) - 2) » tient tant que rien ne s'insère, et désigne
-    le voisin le jour où quelque chose s'insère. Les quatre entrées codées
-    en dur portent donc leur destination.
+    le voisin le jour où quelque chose s'insère. Les entrées codées en dur
+    portent donc leur destination.
     """
 
     SOURCE = TODO_DIR / "todo.py"
@@ -2360,12 +2293,11 @@ class TestCodeMenuNumbering(MenuCoherence, unittest.TestCase):
     MINIMUM = 3
 
     EXPECTED = {
+        "Format whole repositories of the local manifest": "_code_format_depots",
         "Open SHELL": "open_shell_on_database",
         "Upgrade Module": "upgrade_module",
         "Debug": "debug_ide",
-        "Update - Update all developed staging source code": (
-            "prompt_execute_update"
-        ),
+        "Update - Update all developed staging source code": ("prompt_execute_update"),
     }
 
 
@@ -2401,9 +2333,7 @@ class TestPremiereEntreeJoignable(unittest.TestCase):
         return source[start : source.index(fin, start)]
 
     def test_update_ne_soustrait_pas_deux_fois(self):
-        corps = self._repli(
-            "prompt_execute_update", "def _update_odoo_migration"
-        )
+        corps = self._repli("prompt_execute_update", "def _update_odoo_migration")
         self.assertIn("int_cmd = int(status)\n", corps)
         self.assertNotIn("int_cmd = int(status) - 1", corps)
 
@@ -2432,9 +2362,10 @@ class TestPremiereEntreeJoignable(unittest.TestCase):
         menu.execute_from_configuration = mock.Mock()
         menu._update_odoo_migration = mock.Mock()
         menu.upgrade_poetry = mock.Mock()
-        with mock.patch.object(
-            module.click, "prompt", side_effect=saisies
-        ), redirect_stdout(io.StringIO()) as sortie:
+        with (
+            mock.patch.object(module.click, "prompt", side_effect=saisies),
+            redirect_stdout(io.StringIO()) as sortie,
+        ):
             rendu = menu.prompt_execute_update()
         introuvable = module.t("Command not found !") in sortie.getvalue()
         return menu, rendu, introuvable
@@ -2509,13 +2440,10 @@ class TestMenuLabels(unittest.TestCase):
             ):
                 continue
             self.labels = {
-                key.value
-                for key in node.value.keys
-                if isinstance(key, ast.Constant)
+                key.value for key in node.value.keys if isinstance(key, ast.Constant)
             }
         self.dispatched = {
-            method
-            for _, method in RE_DISPATCH.findall(prompt_execute_source())
+            method for _, method in RE_DISPATCH.findall(prompt_execute_source())
         }
 
     def test_menu_labels_was_parsed(self):
@@ -2540,8 +2468,7 @@ class TestMenuLabels(unittest.TestCase):
                 appels = {
                     c.func.attr
                     for c in ast.walk(noeud)
-                    if isinstance(c, ast.Call)
-                    and isinstance(c.func, ast.Attribute)
+                    if isinstance(c, ast.Call) and isinstance(c.func, ast.Attribute)
                 }
                 if not {"fill_help_info", "_menu_header"} & appels:
                     continue

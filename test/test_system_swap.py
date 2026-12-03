@@ -71,9 +71,7 @@ BINAIRE = {
 def swaps(*lignes):
     """Un /proc/swaps : (chemin, type, Kio, Kio utilisés, priorité)."""
     entete = "Filename\t\t\t\tType\t\tSize\t\tUsed\t\tPriority\n"
-    return entete + "".join(
-        f"{c}\t{t}\t{s}\t{u}\t{p}\n" for c, t, s, u, p in lignes
-    )
+    return entete + "".join(f"{c}\t{t}\t{s}\t{u}\t{p}\n" for c, t, s, u, p in lignes)
 
 
 class Racine:
@@ -143,9 +141,7 @@ class Racine:
             mock.patch.object(
                 ss.shutil,
                 "which",
-                side_effect=lambda b: (
-                    f"/usr/bin/{b}" if b in self.binaires else None
-                ),
+                side_effect=lambda b: f"/usr/bin/{b}" if b in self.binaires else None,
             ),
             mock.patch.object(ss, "commande", side_effect=commande),
             mock.patch.object(subprocess, "run", side_effect=interdit),
@@ -224,9 +220,7 @@ class TestLecture(unittest.TestCase):
 
     def test_cmdline_resume(self):
         self.assertEqual(
-            ss.lire_cmdline(
-                "root=/dev/vda1 resume=UUID=ab-cd resume_offset=34816"
-            ),
+            ss.lire_cmdline("root=/dev/vda1 resume=UUID=ab-cd resume_offset=34816"),
             {"resume": "UUID=ab-cd", "resume_offset": 34816},
         )
         self.assertEqual(
@@ -236,15 +230,9 @@ class TestLecture(unittest.TestCase):
 
     def test_mountinfo_and_longest_prefix(self):
         montages = ss.lire_mountinfo(MOUNTINFO_EXT4)
-        self.assertEqual(
-            ss.montage_de("/data/swapfile", montages)["fstype"], "xfs"
-        )
-        self.assertEqual(
-            ss.montage_de("/swapfile", montages)["fstype"], "ext4"
-        )
-        self.assertEqual(
-            ss.montage_de("/database", montages)["mountpoint"], "/"
-        )
+        self.assertEqual(ss.montage_de("/data/swapfile", montages)["fstype"], "xfs")
+        self.assertEqual(ss.montage_de("/swapfile", montages)["fstype"], "ext4")
+        self.assertEqual(ss.montage_de("/database", montages)["mountpoint"], "/")
         self.assertIsNone(ss.montage_de("/x", []))
         btrfs = ss.lire_mountinfo(MOUNTINFO_BTRFS)
         self.assertEqual(btrfs[0]["root"], "/@")
@@ -311,9 +299,7 @@ class TestPersistanceZram(unittest.TestCase):
         )
         p = ss.persistance_zram(r.chemin, "fedora")
         self.assertEqual(p["mode"], "zram-generator")
-        self.assertEqual(
-            p["generator"]["main"], "/usr/lib/systemd/zram-generator.conf"
-        )
+        self.assertEqual(p["generator"]["main"], "/usr/lib/systemd/zram-generator.conf")
         self.assertEqual(
             p["generator"]["sections"]["zram0"]["zram-size"], "min(ram, 8192)"
         )
@@ -371,9 +357,7 @@ class TestPersistanceZram(unittest.TestCase):
         self.assertEqual(p["mode"], "zram-tools")
         self.assertEqual(p["zram_tools"], {"ALGO": "lz4", "PERCENT": "50"})
         self.assertFalse(p["both"])
-        self.assertEqual(
-            ss.persistance_zram(r.chemin, "nixos")["mode"], "nixos"
-        )
+        self.assertEqual(ss.persistance_zram(r.chemin, "nixos")["mode"], "nixos")
 
     def test_other_zram_services(self):
         r = Racine(self, "ubuntu")
@@ -384,9 +368,7 @@ class TestPersistanceZram(unittest.TestCase):
         r = Racine(self, "opensuse")
         r.ecrire("/usr/sbin/zramswapon", "")
         p = ss.persistance_zram(r.chemin, "opensuse")
-        self.assertEqual(
-            (p["mode"], p["service"]), ("service", "zramswap.service")
-        )
+        self.assertEqual((p["mode"], p["service"]), ("service", "zramswap.service"))
         self.assertFalse(p["zram_tools_installed"])
         r.ecrire(ss.BINAIRES_ZRAM_GENERATOR[0], "")
         r.ecrire(ss.ZRAM_GENERATOR_ETC, "[zram0]\n")
@@ -414,9 +396,7 @@ class TestEtat(unittest.TestCase):
             ),
         )
         r.zram("zram0", 4 * GIO, "0 0 0 0 0 0 0 0")
-        r.ecrire(
-            "/proc/cmdline", "root=/dev/vda1 resume=UUID=ab resume_offset=9\n"
-        )
+        r.ecrire("/proc/cmdline", "root=/dev/vda1 resume=UUID=ab resume_offset=9\n")
         r.libre = {"/": 20 * GIO}
         r.sorties["systemd-detect-virt"] = "none\n"
         e = r.etat()
@@ -436,9 +416,7 @@ class TestEtat(unittest.TestCase):
         self.assertIsNone(e["virtualization"])
         self.assertFalse(e["btrfs_mkswapfile"])
         self.assertEqual(e["recommendation"]["basis"], "hibernation")
-        self.assertEqual(
-            ss.chemin_par_defaut(e), {"path": "/swapfile", "reason": None}
-        )
+        self.assertEqual(ss.chemin_par_defaut(e), {"path": "/swapfile", "reason": None})
 
     def test_vm_and_btrfs(self):
         r = Racine(self)
@@ -504,27 +482,19 @@ class TestRedimensionner(unittest.TestCase):
         self.assertEqual(res["details"]["new"], 4 * GIO)
         self.assertEqual(res["warnings"], [])
         depuis = res["details"]["recovery_from"]
-        self.assertEqual(
-            res["plan"][depuis], ["sudo", "rm", "-f", "/swapfile"]
-        )
+        self.assertEqual(res["plan"][depuis], ["sudo", "rm", "-f", "/swapfile"])
 
     def test_shrink_keeps_explicit_priority(self):
         e = self.avec(("/swapfile", "file", 4194300, 0, 10))
         res = ss.plan_redimensionner(e, "/swapfile", 1 * GIO, "shrink")
         self.assertTrue(res["ok"], res)
-        self.assertEqual(
-            res["plan"][-1], ["sudo", "swapon", "-p", "10", "/swapfile"]
-        )
+        self.assertEqual(res["plan"][-1], ["sudo", "swapon", "-p", "10", "/swapfile"])
 
     def test_direction_and_floor(self):
         e = self.avec(("/swapfile", "file", 2097148, 0, -2))
         r = ss.plan_redimensionner
-        self.assertEqual(
-            r(e, "/swapfile", GIO, "grow")["reason"], "not_larger"
-        )
-        self.assertEqual(
-            r(e, "/swapfile", 3 * GIO, "shrink")["reason"], "not_smaller"
-        )
+        self.assertEqual(r(e, "/swapfile", GIO, "grow")["reason"], "not_larger")
+        self.assertEqual(r(e, "/swapfile", 3 * GIO, "shrink")["reason"], "not_smaller")
         self.assertEqual(r(e, "/swapfile", 2 * GIO)["reason"], "same_size")
         self.assertEqual(r(e, "/swapfile", 128 * MIO)["reason"], "below_floor")
         self.assertEqual(r(e, "/nope", 3 * GIO)["reason"], "not_active")
@@ -689,9 +659,7 @@ class TestCreer(unittest.TestCase):
         self.r.libre = {"/": 20 * GIO, "/data": 3 * GIO}
 
     def test_create_on_ext4_and_add_fstab_line(self):
-        res = ss.plan_creer(
-            self.r.etat(), "/swapfile", 2 * GIO, "20260101-000000"
-        )
+        res = ss.plan_creer(self.r.etat(), "/swapfile", 2 * GIO, "20260101-000000")
         self.assertTrue(res["ok"], res)
         self.assertEqual(
             res["plan"],
@@ -752,12 +720,8 @@ class TestCreer(unittest.TestCase):
         """lexists ne voit pas dans un répertoire non traversable : la
         première commande, lancée avec sudo, refuse un fichier existant."""
         res = ss.plan_creer(self.r.etat(), "/swapfile", 2 * GIO)
-        self.assertEqual(
-            res["plan"][0], ["sudo", "test", "!", "-e", "/swapfile"]
-        )
-        ecrit = [
-            c for c in res["plan"] if c[1] in ("fallocate", "dd", "mkswap")
-        ]
+        self.assertEqual(res["plan"][0], ["sudo", "test", "!", "-e", "/swapfile"])
+        ecrit = [c for c in res["plan"] if c[1] in ("fallocate", "dd", "mkswap")]
         self.assertTrue(ecrit)
 
     def test_existing_fstab_line_is_not_duplicated(self):
@@ -780,9 +744,7 @@ class TestCreer(unittest.TestCase):
         self.assertEqual(
             res["details"]["line"], "/swap\\040dir/f none swap defaults 0 0"
         )
-        self.assertTrue(
-            ss.dans_fstab(res["details"]["line"] + "\n", "/swap dir/f")
-        )
+        self.assertTrue(ss.dans_fstab(res["details"]["line"] + "\n", "/swap dir/f"))
 
     def test_btrfs_default_creates_a_subvolume(self):
         self.r.ecrire("/proc/self/mountinfo", MOUNTINFO_BTRFS)
@@ -795,9 +757,7 @@ class TestCreer(unittest.TestCase):
         self.assertEqual(
             res["plan"][1], ["sudo", "btrfs", "subvolume", "create", "/swap"]
         )
-        self.assertEqual(
-            res["plan"][2][1:4], ["btrfs", "filesystem", "mkswapfile"]
-        )
+        self.assertEqual(res["plan"][2][1:4], ["btrfs", "filesystem", "mkswapfile"])
         self.assertEqual(res["warnings"], [])
 
     def sous_volumes(self, *chemins):
@@ -858,21 +818,15 @@ class TestCreer(unittest.TestCase):
         self.assertEqual(c(e, "/a/../swapfile", GIO)["reason"], "invalid_path")
         self.assertEqual(c(e, "/old_swapfile", GIO)["reason"], "exists")
         self.assertEqual(c(e, "/swapfile", 100 * MIO)["reason"], "below_floor")
-        self.assertEqual(
-            c(e, "/tmp/swapfile", GIO)["reason"], "fs_unsupported"
-        )
-        self.assertEqual(
-            c(e, "/no/dir/swapfile", GIO)["reason"], "parent_missing"
-        )
+        self.assertEqual(c(e, "/tmp/swapfile", GIO)["reason"], "fs_unsupported")
+        self.assertEqual(c(e, "/no/dir/swapfile", GIO)["reason"], "parent_missing")
         os.makedirs(self.r.sous("/data"))
         full = c(e, "/data/swapfile", 3 * GIO)
         self.assertEqual(full["reason"], "disk_full")
         self.assertEqual(full["details"]["max_size"], 2 * GIO)
 
     def test_already_active(self):
-        self.r.ecrire(
-            "/proc/swaps", swaps(("/swapfile", "file", 2097148, 0, -2))
-        )
+        self.r.ecrire("/proc/swaps", swaps(("/swapfile", "file", 2097148, 0, -2)))
         res = ss.plan_creer(self.r.etat(), "/swapfile", 2 * GIO)
         self.assertEqual(res["reason"], "already_active")
 
@@ -930,8 +884,7 @@ class TestContenus(unittest.TestCase):
         )
         self.assertEqual(
             apres,
-            "# défauts\nALGO=zstd\n#PERCENT=50\n#SIZE=256\nSIZE=2048\n"
-            "PRIORITY=100\n",
+            "# défauts\nALGO=zstd\n#PERCENT=50\n#SIZE=256\nSIZE=2048\nPRIORITY=100\n",
         )
         self.assertEqual(
             ss.lire_variables(apres),
@@ -981,9 +934,7 @@ class TestModuleZram(unittest.TestCase):
 
     def test_builtin_needs_no_modprobe(self):
         r = self.racine()
-        self.modules(
-            r, self.EN_MARCHE, builtin="kernel/drivers/block/zram/zram.ko\n"
-        )
+        self.modules(r, self.EN_MARCHE, builtin="kernel/drivers/block/zram/zram.ko\n")
         self.assertEqual(ss.module_zram(r.chemin)["state"], "builtin")
         plan = ss.plan_zram(r.etat(), 4 * GIO, self.TMP, "s")["plan"]
         self.assertNotIn(["sudo", "modprobe", "zram"], plan)
@@ -1060,18 +1011,14 @@ class TestZram(unittest.TestCase):
                 ["sudo", "systemctl", "start", "dev-zram0.swap"],
             ],
         )
-        self.assertEqual(
-            ss.lire_ini(res["files"][tmp])["zram0"]["zram-size"], "4096"
-        )
+        self.assertEqual(ss.lire_ini(res["files"][tmp])["zram0"]["zram-size"], "4096")
 
     def test_a_manual_zram_is_reset_before_the_generator_takes_it(self):
         """Une zram montée à la main occupe /dev/zram0 : le générateur
         n'en écrirait pas la taille. Elle s'éteint et se remet à zéro
         avant le redémarrage du service."""
         r = Racine(self, "arch")
-        r.ecrire(
-            "/proc/swaps", swaps(("/dev/zram0", "partition", 2097148, 0, 100))
-        )
+        r.ecrire("/proc/swaps", swaps(("/dev/zram0", "partition", 2097148, 0, 100)))
         plan = ss.plan_zram(r.etat(), 4 * GIO, self.TMP, "s")["plan"]
         i = plan.index(
             [
@@ -1093,14 +1040,10 @@ class TestZram(unittest.TestCase):
         r = Racine(self, "fedora")
         r.ecrire(ss.BINAIRES_ZRAM_GENERATOR[0], "")
         r.ecrire("/usr/lib/systemd/zram-generator.conf", "[zram0]\n")
-        r.ecrire(
-            "/proc/swaps", swaps(("/dev/zram0", "partition", 2097148, 0, 100))
-        )
+        r.ecrire("/proc/swaps", swaps(("/dev/zram0", "partition", 2097148, 0, 100)))
         plan = ss.plan_zram(r.etat(), 4 * GIO, self.TMP, "s")["plan"]
         self.assertFalse(any(c[1] in ("swapoff", "zramctl") for c in plan))
-        self.assertEqual(
-            plan[-1], ["sudo", "systemctl", "start", "dev-zram0.swap"]
-        )
+        self.assertEqual(plan[-1], ["sudo", "systemctl", "start", "dev-zram0.swap"])
 
     def test_another_zram_service_is_not_doubled(self):
         r = Racine(self, "ubuntu")
@@ -1160,9 +1103,7 @@ class TestZram(unittest.TestCase):
             "/etc/systemd/zram-generator.conf.d/50-x.conf",
             "[zram0]\nzram-size = 100\n",
         )
-        r.ecrire(
-            "/proc/swaps", swaps(("/dev/vda3", "partition", 1000, 0, 100))
-        )
+        r.ecrire("/proc/swaps", swaps(("/dev/vda3", "partition", 1000, 0, 100)))
         res = ss.plan_zram(r.etat(), GIO, self.TMP, "s")
         codes = {a["code"]: a for a in res["warnings"]}
         self.assertEqual(
@@ -1220,9 +1161,7 @@ class TestZram(unittest.TestCase):
     def test_sizes_and_ram(self):
         r = Racine(self)
         e = r.etat()
-        self.assertEqual(
-            ss.plan_zram(e, 32 * MIO, self.TMP)["reason"], "below_floor"
-        )
+        self.assertEqual(ss.plan_zram(e, 32 * MIO, self.TMP)["reason"], "below_floor")
         self.assertEqual(
             ss.plan_zram(e, 17 * GIO, self.TMP)["reason"], "zram_too_large"
         )
@@ -1258,9 +1197,7 @@ class TestZramDesactiver(unittest.TestCase):
             "/etc/systemd/zram-generator.conf.d/20-b.conf",
             "[zram1]\nzram-size = 10\n",
         )
-        r.ecrire(
-            "/proc/swaps", swaps(("/dev/zram0", "partition", 4194300, 0, 100))
-        )
+        r.ecrire("/proc/swaps", swaps(("/dev/zram0", "partition", 4194300, 0, 100)))
         res = ss.plan_zram_desactiver(r.etat(), self.TMP, "s")
         self.assertTrue(res["ok"], res)
         principal = os.path.join(self.TMP, "zram-generator.conf")
@@ -1328,9 +1265,7 @@ class TestZramDesactiver(unittest.TestCase):
     def test_other_service_is_disabled(self):
         r = Racine(self, "opensuse")
         r.ecrire("/usr/sbin/zramswapon", "")
-        r.ecrire(
-            "/proc/swaps", swaps(("/dev/zram0", "partition", 4194300, 0, 100))
-        )
+        r.ecrire("/proc/swaps", swaps(("/dev/zram0", "partition", 4194300, 0, 100)))
         res = ss.plan_zram_desactiver(r.etat(), self.TMP)
         self.assertEqual(res["details"]["tool"], "service")
         self.assertEqual(
@@ -1343,9 +1278,7 @@ class TestZramDesactiver(unittest.TestCase):
         self.assertEqual(
             ss.plan_zram_desactiver(r.etat(), self.TMP)["reason"], "no_zram"
         )
-        r.ecrire(
-            "/proc/swaps", swaps(("/dev/zram0", "partition", 4194300, 0, 100))
-        )
+        r.ecrire("/proc/swaps", swaps(("/dev/zram0", "partition", 4194300, 0, 100)))
         res = ss.plan_zram_desactiver(r.etat(), self.TMP)
         self.assertEqual(res["details"]["tool"], "manual")
         self.assertEqual(
@@ -1373,9 +1306,7 @@ class TestZramDesactiver(unittest.TestCase):
         self.assertIn("zramSwap.enable = false;", res["nix"])
 
 
-def module(
-    handle, taille, locator, forme="DIMM", type_="DDR4", array="0x0010"
-):
+def module(handle, taille, locator, forme="DIMM", type_="DDR4", array="0x0010"):
     return textwrap.dedent(f"""\
         Handle {handle}, DMI type 17, 92 bytes
         Memory Device
@@ -1460,9 +1391,7 @@ class TestMemoireVive(unittest.TestCase):
         self.assertEqual(v["verdict"], "free_slots")
         self.assertEqual(v["installed"], 16 * GIO)
         self.assertEqual(v["max_addable"], 48 * GIO)
-        self.assertEqual(
-            (v["slots"], v["used_slots"], v["free_slots"]), (2, 1, 1)
-        )
+        self.assertEqual((v["slots"], v["used_slots"], v["free_slots"]), (2, 1, 1))
         self.assertEqual(v["types"], ["DDR4"])
         self.assertTrue(v["firmware_note"])
         self.assertEqual(v["swap_growth"], 9 * GIO)
@@ -1518,16 +1447,12 @@ class TestMemoireVive(unittest.TestCase):
         self.assertEqual(v["verdict"], "vm")
         self.assertEqual(v["virtualization"], "qemu")
         self.r.sorties["systemd-detect-virt"] = "none\n"
-        self.assertEqual(
-            ss.verdict_memoire(self.r.etat(), None)["verdict"], "unknown"
-        )
+        self.assertEqual(ss.verdict_memoire(self.r.etat(), None)["verdict"], "unknown")
         self.assertEqual(self.verdict("")["verdict"], "unknown")
 
     def test_swap_growth_uses_swapfile_filesystem(self):
         self.r.libre = {"/": 10 * GIO, "/data": 3 * GIO}
-        self.r.ecrire(
-            "/proc/swaps", swaps(("/data/swapfile", "file", 2097148, 0, -2))
-        )
+        self.r.ecrire("/proc/swaps", swaps(("/data/swapfile", "file", 2097148, 0, -2)))
         self.assertEqual(ss.croissance_swap(self.r.etat()), 2 * GIO)
         self.r.libre = {}
         self.assertIsNone(ss.croissance_swap(self.r.etat()))
@@ -1572,9 +1497,7 @@ class TestMemoireVive(unittest.TestCase):
         os.makedirs(dossier)
         os.symlink(self.r.sous("/sys/devices"), os.path.join(dossier, "bind"))
         self.assertIs(ss.verdict_memoire(self.r.etat())["virtio_mem"], False)
-        os.symlink(
-            self.r.sous("/sys/devices"), os.path.join(dossier, "virtio3")
-        )
+        os.symlink(self.r.sous("/sys/devices"), os.path.join(dossier, "virtio3"))
         self.assertIs(ss.verdict_memoire(self.r.etat())["virtio_mem"], True)
         self.r.sorties["systemd-detect-virt"] = "none\n"
         self.assertIsNone(ss.verdict_memoire(self.r.etat())["virtio_mem"])
@@ -1582,12 +1505,8 @@ class TestMemoireVive(unittest.TestCase):
     def test_vm_auto_online_is_read(self):
         self.r.sorties["systemd-detect-virt"] = "kvm\n"
         self.assertIsNone(ss.verdict_memoire(self.r.etat())["auto_online"])
-        self.r.ecrire(
-            "/sys/devices/system/memory/auto_online_blocks", "offline\n"
-        )
-        self.assertEqual(
-            "offline", ss.verdict_memoire(self.r.etat())["auto_online"]
-        )
+        self.r.ecrire("/sys/devices/system/memory/auto_online_blocks", "offline\n")
+        self.assertEqual("offline", ss.verdict_memoire(self.r.etat())["auto_online"])
 
     def test_balloon_is_unknown_outside_a_virtio_hypervisor(self):
         """Un conteneur n'a pas de RAM de VM, VMware et Hyper-V ont leur
@@ -1694,9 +1613,7 @@ class TestLectureSysctl(unittest.TestCase):
             ],
         )
         self.assertEqual(info["value"], 80)
-        self.assertEqual(
-            s[ss.PAGE_CLUSTER]["source"], "/lib/sysctl.d/90-lib.conf"
-        )
+        self.assertEqual(s[ss.PAGE_CLUSTER]["source"], "/lib/sysctl.d/90-lib.conf")
         self.assertEqual(
             s["names"],
             [
@@ -1808,16 +1725,12 @@ class TestRecommandationSwappiness(unittest.TestCase):
             "/etc/fstab",
             "/dev/vda1 / ext4 defaults 0 1\n/swap\\040file none swap sw 0 0\n",
         )
-        self.assertEqual(
-            ss.swaps_fstab(self.r.etat()["fstab"]), ["/swap file"]
-        )
+        self.assertEqual(ss.swaps_fstab(self.r.etat()["fstab"]), ["/swap file"])
         rec = ss.recommandation_swappiness(self.r.etat())
         self.assertEqual(rec["reason"], "default")
 
     def test_disk_swap_with_and_without_postgresql(self):
-        self.r.ecrire(
-            "/proc/swaps", swaps(("/swapfile", "file", 2097148, 0, -2))
-        )
+        self.r.ecrire("/proc/swaps", swaps(("/swapfile", "file", 2097148, 0, -2)))
         self.assertEqual(
             ss.recommandation_swappiness(self.r.etat()),
             {"swappiness": 60, "page_cluster": None, "reason": "default"},
@@ -1895,9 +1808,7 @@ class TestPlanSwappiness(unittest.TestCase):
     def test_vendor_winner_gets_a_new_file_that_sorts_after_it(self):
         """Un fichier de /usr/lib ou de /run ne se modifie pas : un nouveau
         fichier de /etc/sysctl.d, classé après lui, l'écrase."""
-        self.r.ecrire(
-            "/usr/lib/sysctl.d/99-zzz-vendor.conf", "vm.swappiness = 30\n"
-        )
+        self.r.ecrire("/usr/lib/sysctl.d/99-zzz-vendor.conf", "vm.swappiness = 30\n")
         self.r.ecrire("/run/sysctl.d/50-run.conf", "vm.swappiness = 35\n")
         res = self.plan(100, 0)
         self.assertTrue(res["ok"], res)
@@ -1917,9 +1828,7 @@ class TestPlanSwappiness(unittest.TestCase):
         self.assertEqual(ecriture[:3], ["sudo", "sh", "-c"])
         self.assertIn(f"| tee {nouveau} > /dev/null", ecriture[3])
         for cmd in res["plan"]:
-            self.assertFalse(
-                any(a.startswith(("/usr/lib", "/run")) for a in cmd), cmd
-            )
+            self.assertFalse(any(a.startswith(("/usr/lib", "/run")) for a in cmd), cmd)
         self.assertEqual(res["details"]["edited"], [])
         self.assertEqual(
             res["warnings"][0]["paths"],
@@ -1939,9 +1848,7 @@ class TestPlanSwappiness(unittest.TestCase):
         REEL_RUN(["sh", "-c", script], check=True)
         cible = os.path.join(self.r.chemin, "etc-sysctl.d", ss.NOM_SYSCTL)
         with open(cible) as fh:
-            self.assertEqual(
-                fh.read(), "vm.swappiness = 100\nvm.page-cluster = 0\n"
-            )
+            self.assertEqual(fh.read(), "vm.swappiness = 100\nvm.page-cluster = 0\n")
 
     def test_file_names(self):
         self.assertEqual(ss.nom_fichier_sysctl([]), "99-zz-swap.conf")
@@ -1960,9 +1867,7 @@ class TestPlanSwappiness(unittest.TestCase):
 
     def test_no_setter_writes_the_default_file(self):
         res = self.plan(30)
-        self.assertEqual(
-            res["details"]["created"], f"/etc/sysctl.d/{ss.NOM_SYSCTL}"
-        )
+        self.assertEqual(res["details"]["created"], f"/etc/sysctl.d/{ss.NOM_SYSCTL}")
         self.assertEqual(res["warnings"], [])
 
     def test_linked_sysctl_conf_is_edited_through_its_real_path(self):
@@ -1989,9 +1894,7 @@ class TestPlanSwappiness(unittest.TestCase):
             [e["path"] for e in res["details"]["edited"]],
             ["/etc/sysctl.conf"],
         )
-        self.assertEqual(
-            res["details"]["created"], f"/etc/sysctl.d/{ss.NOM_SYSCTL}"
-        )
+        self.assertEqual(res["details"]["created"], f"/etc/sysctl.d/{ss.NOM_SYSCTL}")
 
     def test_page_cluster_goes_to_its_own_winner(self):
         self.r.ecrire("/etc/sysctl.d/60-local.conf", "vm.swappiness = 10\n")
@@ -2050,9 +1953,7 @@ class TestPlanSwappiness(unittest.TestCase):
         self.assertIn({"code": "low_swappiness", "value": 10}, res["warnings"])
         self.r.ecrire("/proc/sys/vm/swappiness", "60\n")
         res = ss.plan_zram(self.r.etat(), 2 * GIO, "/tmp-de-test", "s")
-        self.assertNotIn(
-            "low_swappiness", [a["code"] for a in res["warnings"]]
-        )
+        self.assertNotIn("low_swappiness", [a["code"] for a in res["warnings"]])
 
 
 if __name__ == "__main__":

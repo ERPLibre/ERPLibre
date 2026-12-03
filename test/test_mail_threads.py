@@ -80,9 +80,7 @@ class TestGroupThreads(unittest.TestCase):
         ou plus ancien que la page. La masquer ferait disparaître un
         message que les autres modes affichent."""
         orpheline = meta(9, 100, msgid_hash="Z", in_reply_to_hash="ABSENT")
-        self.assertEqual(
-            [(m.uid, n) for m, n in group_threads([orpheline])], [(9, 0)]
-        )
+        self.assertEqual([(m.uid, n) for m, n in group_threads([orpheline])], [(9, 0)])
 
     def test_a_message_answering_itself_does_not_vanish(self):
         """Un en-tête peut désigner son propre message. Sans garde, il
@@ -99,9 +97,7 @@ class TestGroupThreads(unittest.TestCase):
             meta(3, 300, msgid_hash="C", in_reply_to_hash="INCONNU"),
             meta(4, 400),
         ]
-        self.assertEqual(
-            sorted(m.uid for m, _ in group_threads(metas)), [1, 2, 3, 4]
-        )
+        self.assertEqual(sorted(m.uid for m, _ in group_threads(metas)), [1, 2, 3, 4])
 
     def test_messages_without_hashes_are_all_roots(self):
         """Un cache d'avant la v2 n'a aucune empreinte : le mode fil doit

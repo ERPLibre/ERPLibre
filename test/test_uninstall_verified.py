@@ -18,9 +18,7 @@ import re
 import sys
 import unittest
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..")))
 
 from script.todo.todo_upgrade import TodoUpgrade  # noqa: E402
 
@@ -94,9 +92,7 @@ class TestStillInstalled(unittest.TestCase):
 class TestTheBookkeepingTellsTheTruth(unittest.TestCase):
     def pilote(self, survivants):
         pilote = FauxPilote(survivants=survivants)
-        pilote.dct_module_per_version = {
-            17: ["web_responsive", "muk_web_theme"]
-        }
+        pilote.dct_module_per_version = {17: ["web_responsive", "muk_web_theme"]}
         return pilote
 
     def test_a_module_left_in_place_stays_counted_as_installed(self):
@@ -130,9 +126,7 @@ class TestTheBookkeepingTellsTheTruth(unittest.TestCase):
     def test_a_silent_success_leaves_no_alarm(self):
         pilote = self.pilote([])
         pilote.uninstall_from_database(["web_responsive"], "db", 17)
-        self.assertEqual(
-            [c for c in pilote.commentaires if "still installed" in c], []
-        )
+        self.assertEqual([c for c in pilote.commentaires if "still installed" in c], [])
 
 
 class TestNoStepWritesAnotherStepsFlag(unittest.TestCase):
@@ -163,9 +157,7 @@ class TestNoStepWritesAnotherStepsFlag(unittest.TestCase):
                 ):
                     continue
                 if isinstance(noeud.value, ast.Name):
-                    vues.setdefault(cible.slice.value, set()).add(
-                        noeud.value.id
-                    )
+                    vues.setdefault(cible.slice.value, set()).add(noeud.value.id)
         return vues
 
     def test_the_scan_actually_finds_something(self):
@@ -175,9 +167,7 @@ class TestNoStepWritesAnotherStepsFlag(unittest.TestCase):
 
     def test_each_flag_is_written_from_one_list_only(self):
         for cle, noms in sorted(self.assignations().items()):
-            self.assertEqual(
-                len(noms), 1, f"{cle} écrit depuis {sorted(noms)}"
-            )
+            self.assertEqual(len(noms), 1, f"{cle} écrit depuis {sorted(noms)}")
 
     def test_the_migrate_flag_comes_from_the_migrate_list(self):
         self.assertEqual(
@@ -234,8 +224,7 @@ class TestAFailedOpenUpgradeStaysUnrecorded(unittest.TestCase):
             if not isinstance(petit, ast.Assign):
                 continue
             if not (
-                isinstance(petit.value, ast.Constant)
-                and petit.value.value is False
+                isinstance(petit.value, ast.Constant) and petit.value.value is False
             ):
                 continue
             for cible in petit.targets:
@@ -303,9 +292,7 @@ class TestDiscardingTheCloneDiscardsItsPreparation(unittest.TestCase):
         for noeud in ast.walk(arbre):
             if isinstance(
                 noeud, ast.If
-            ) and TestAFailedOpenUpgradeStaysUnrecorded._remet_le_clone_a_zero(
-                noeud
-            ):
+            ) and TestAFailedOpenUpgradeStaysUnrecorded._remet_le_clone_a_zero(noeud):
                 return noeud
         return None
 
@@ -316,11 +303,8 @@ class TestDiscardingTheCloneDiscardsItsPreparation(unittest.TestCase):
             if not isinstance(petit, ast.Assign):
                 continue
             if not (
-                isinstance(petit.value, ast.Constant)
-                and petit.value.value is False
-            ) and not (
-                isinstance(petit.value, ast.List) and not petit.value.elts
-            ):
+                isinstance(petit.value, ast.Constant) and petit.value.value is False
+            ) and not (isinstance(petit.value, ast.List) and not petit.value.elts):
                 continue
             for cible in petit.targets:
                 if isinstance(cible, ast.Subscript) and isinstance(
@@ -374,9 +358,7 @@ class FauxPiloteParNom(FauxPilote):
             # capture large ramassait `'uninstalled'` du `state <>` et
             # le faux tentait alors de désinstaller un module de ce nom.
             dedans = re.search(r"name IN \(([^)]*)\)", cmd)
-            demandes = re.findall(
-                r"'([^']+)'", dedans.group(1) if dedans else ""
-            )
+            demandes = re.findall(r"'([^']+)'", dedans.group(1) if dedans else "")
             return 0, cmd, [n for n in demandes if n not in self.partis]
         if "uninstall_addons.sh" in cmd:
             noms = cmd.rsplit(" ", 1)[-1].split(",")

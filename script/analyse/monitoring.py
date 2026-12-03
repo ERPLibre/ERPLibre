@@ -38,9 +38,7 @@ import os
 import subprocess
 import sys
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..")))
 
 try:
     from script.todo.todo_i18n import t
@@ -212,9 +210,7 @@ def neutralize_state(database, config_path=None):
     etat = {}
     for cle, sql in NEUTRALIZE_SQL.items():
         try:
-            brut = lib_analyse.run_psql(
-                database, sql, config_path=config_path
-            ).strip()
+            brut = lib_analyse.run_psql(database, sql, config_path=config_path).strip()
             etat[cle] = int(brut.splitlines()[0])
         except Exception:  # noqa: BLE001 - absent n'est pas nul
             etat[cle] = None
@@ -289,9 +285,7 @@ def live_connect(base_url, database, login, secret, timeout=30):
     import xmlrpc.client
 
     url = base_url.rstrip("/")
-    common = xmlrpc.client.ServerProxy(
-        f"{url}/xmlrpc/2/common", allow_none=True
-    )
+    common = xmlrpc.client.ServerProxy(f"{url}/xmlrpc/2/common", allow_none=True)
     import socket
 
     ancien = socket.getdefaulttimeout()
@@ -322,14 +316,10 @@ RPC_READ_ONLY = (
 def live_call(base_url, database, uid, secret, model, method, *args, **kw):
     """Un appel RPC en lecture. Tout le reste est refusé sans être tenté."""
     if method not in RPC_READ_ONLY:
-        raise PermissionError(
-            f"{t('Monitoring only reads; refused method:')} {method}"
-        )
+        raise PermissionError(f"{t('Monitoring only reads; refused method:')} {method}")
     import xmlrpc.client
 
     models = xmlrpc.client.ServerProxy(
         f"{base_url.rstrip('/')}/xmlrpc/2/object", allow_none=True
     )
-    return models.execute_kw(
-        database, uid, secret, model, method, list(args), kw
-    )
+    return models.execute_kw(database, uid, secret, model, method, list(args), kw)

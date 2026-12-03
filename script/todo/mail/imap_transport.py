@@ -98,9 +98,7 @@ def decode_mailbox(name: str) -> str:
                 decoded = (encoded.replace(",", "/") + pad).encode("ascii")
                 import base64
 
-                out.append(
-                    base64.b64decode(decoded).decode("utf-16-be") + rest
-                )
+                out.append(base64.b64decode(decoded).decode("utf-16-be") + rest)
         return "".join(out)
     except Exception:
         # Nom de boîte mal formé : on garde l'original plutôt que de perdre
@@ -143,9 +141,7 @@ def parse_fetch_headers(data: list) -> list[HeaderInfo]:
         # ferait disparaître le message SANS erreur — et comme le moteur
         # avance `last_uid` derrière, il ne serait jamais réessayé.
         trailer = b""
-        if index + 1 < len(data) and isinstance(
-            data[index + 1], (bytes, bytearray)
-        ):
+        if index + 1 < len(data) and isinstance(data[index + 1], (bytes, bytearray)):
             trailer = bytes(data[index + 1])
         meta = bytes(prefix) + b" " + trailer
         uid_match = _UID_RE.search(meta)
@@ -162,11 +158,7 @@ def parse_fetch_headers(data: list) -> list[HeaderInfo]:
             # que ce `except` ne rattrapait pas. Une seule date illisible
             # emportait alors la synchro du dossier ENTIER.
             stamp = (
-                int(
-                    email.utils.parsedate_to_datetime(
-                        str(date_raw)
-                    ).timestamp()
-                )
+                int(email.utils.parsedate_to_datetime(str(date_raw)).timestamp())
                 if date_raw
                 else 0
             )
@@ -244,9 +236,7 @@ class ImaplibTransport:
         data = self._ok(self.client.select(f'"{folder}"'), f"SELECT {folder}")
         exists = int(data[0]) if data and data[0] else 0
         return SelectInfo(
-            uidvalidity=int(
-                self._first(self.client.response("UIDVALIDITY")) or 0
-            ),
+            uidvalidity=int(self._first(self.client.response("UIDVALIDITY")) or 0),
             uidnext=int(self._first(self.client.response("UIDNEXT")) or 0),
             exists=exists,
         )
@@ -257,9 +247,7 @@ class ImaplibTransport:
         return data[0] if data and data[0] else None
 
     def search_uids(self, since_uid: int) -> list[int]:
-        data = self._ok(
-            self.client.uid("SEARCH", None, f"UID {since_uid}:*"), "SEARCH"
-        )
+        data = self._ok(self.client.uid("SEARCH", None, f"UID {since_uid}:*"), "SEARCH")
         raw = (data[0] or b"").split()
         # `UID n:*` rend toujours au moins un UID, même inférieur à n quand la
         # boîte est plus courte : on refiltre côté client.
@@ -292,15 +280,11 @@ class ImaplibTransport:
         critere = f'TEXT "{citation}"'.encode("utf-8")
         entete = ("CHARSET", "UTF-8") if not terme.isascii() else (None,)
         try:
-            data = self._ok(
-                self.client.uid("SEARCH", *entete, critere), "SEARCH"
-            )
+            data = self._ok(self.client.uid("SEARCH", *entete, critere), "SEARCH")
         except ImapError:
             raise
         except Exception as exc:
-            raise ImapError(
-                f"{t('mail_err_server_search_failed')} {exc}"
-            ) from exc
+            raise ImapError(f"{t('mail_err_server_search_failed')} {exc}") from exc
         uids = [int(u) for u in (data[0] or b"").split()]
         return sorted(uids, reverse=True)[:limit]
 
@@ -318,9 +302,7 @@ class ImaplibTransport:
         if not uids:
             return []
         data = self._ok(
-            self.client.uid(
-                "FETCH", ",".join(str(u) for u in uids), "(UID FLAGS)"
-            ),
+            self.client.uid("FETCH", ",".join(str(u) for u in uids), "(UID FLAGS)"),
             "FETCH FLAGS",
         )
         out = []
@@ -455,16 +437,12 @@ class ImaplibTransport:
     def store_flags(self, uid: int, add: list[str], remove: list[str]) -> None:
         if add:
             self._ok(
-                self.client.uid(
-                    "STORE", str(uid), "+FLAGS", f"({' '.join(add)})"
-                ),
+                self.client.uid("STORE", str(uid), "+FLAGS", f"({' '.join(add)})"),
                 "STORE +FLAGS",
             )
         if remove:
             self._ok(
-                self.client.uid(
-                    "STORE", str(uid), "-FLAGS", f"({' '.join(remove)})"
-                ),
+                self.client.uid("STORE", str(uid), "-FLAGS", f"({' '.join(remove)})"),
                 "STORE -FLAGS",
             )
 
@@ -477,16 +455,12 @@ class ImaplibTransport:
         """
         if add:
             self._ok(
-                self.client.uid(
-                    "STORE", "1:*", "+FLAGS", f"({' '.join(add)})"
-                ),
+                self.client.uid("STORE", "1:*", "+FLAGS", f"({' '.join(add)})"),
                 "STORE +FLAGS 1:*",
             )
         if remove:
             self._ok(
-                self.client.uid(
-                    "STORE", "1:*", "-FLAGS", f"({' '.join(remove)})"
-                ),
+                self.client.uid("STORE", "1:*", "-FLAGS", f"({' '.join(remove)})"),
                 "STORE -FLAGS 1:*",
             )
 
@@ -508,9 +482,7 @@ class ImaplibTransport:
         """
         self._ok(self.client.delete(f'"{name}"'), f"DELETE {name}")
 
-    def append(
-        self, folder: str, raw: bytes, flags: list[str], date=None
-    ) -> None:
+    def append(self, folder: str, raw: bytes, flags: list[str], date=None) -> None:
         """Dépose un message dans `folder`.
 
         `date` est la date INTERNE, celle que le serveur donne au message
@@ -577,9 +549,7 @@ class ImaplibTransport:
         self.select(folder)
         critere = msgid.encode("utf-8")
         data = self._ok(
-            self.client.uid(
-                "SEARCH", None, b'HEADER Message-ID "' + critere + b'"'
-            ),
+            self.client.uid("SEARCH", None, b'HEADER Message-ID "' + critere + b'"'),
             "SEARCH HEADER",
         )
         return bool((data[0] or b"").split())

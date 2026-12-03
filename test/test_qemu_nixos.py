@@ -64,9 +64,7 @@ class LeCatalogue(unittest.TestCase):
             sorted(DQ.DISTROS["nixos"][0]),
             sorted(TODO._QEMU_DISTROS["nixos"][0]),
         )
-        self.assertEqual(
-            DQ.DISTROS["nixos"][1], TODO._QEMU_DISTROS["nixos"][1]
-        )
+        self.assertEqual(DQ.DISTROS["nixos"][1], TODO._QEMU_DISTROS["nixos"][1])
 
     def test_the_version_is_the_one_inside_the_image(self):
         """Annoncer une version que l'image ne porte pas mentirait sur ce
@@ -193,9 +191,7 @@ class CeQuiSeDitALEcran(unittest.TestCase):
                 "install": install,
             }
             with self.subTest(install=bool(install)):
-                with mock.patch.object(
-                    TODO, "_qemu_import_module", return_value=DQ
-                ):
+                with mock.patch.object(TODO, "_qemu_import_module", return_value=DQ):
                     texte = " ".join(todo._qemu_image_lines(spec))
                 for interdit in ("ERPLibre", "échoue", "fails"):
                     self.assertNotIn(interdit, texte)
@@ -206,9 +202,7 @@ class CeQuiSeDitALEcran(unittest.TestCase):
         from pathlib import Path
 
         racine = Path(__file__).resolve().parent.parent
-        i18n = (racine / "script/todo/todo_i18n.py").read_text(
-            encoding="utf-8"
-        )
+        i18n = (racine / "script/todo/todo_i18n.py").read_text(encoding="utf-8")
         self.assertNotIn("does not install on NixOS", i18n)
 
     def test_a_deployment_without_nixos_says_nothing(self):
@@ -229,9 +223,7 @@ class LeSystemeInvite(unittest.TestCase):
     def test_the_guide_never_suggests_an_imperative_install(self):
         commandes = [c for c, _fr, _en in DQ.PKG_GUIDE["nix"]]
         self.assertTrue(any("nixos-rebuild" in c for c in commandes))
-        self.assertTrue(
-            any("configuration.nix" in c for c in commandes), commandes
-        )
+        self.assertTrue(any("configuration.nix" in c for c in commandes), commandes)
         for interdit in ("apt ", "dnf ", "pacman ", "zypper "):
             self.assertFalse(any(interdit in c for c in commandes), interdit)
 
@@ -243,13 +235,9 @@ class LeSystemeInvite(unittest.TestCase):
 
     @unittest.skipUnless(YAML, "PyYAML absent")
     def test_the_cloud_config_stays_parsable(self):
-        args = DQ.build_parser().parse_args(
-            ["--distro", "fedora", "--hostname", "vm"]
-        )
+        args = DQ.build_parser().parse_args(["--distro", "fedora", "--hostname", "vm"])
         args.distro = "nixos"
-        vu = yaml.safe_load(
-            DQ.build_cloud_config(args, None, ["ssh-ed25519 A"])
-        )
+        vu = yaml.safe_load(DQ.build_cloud_config(args, None, ["ssh-ed25519 A"]))
         (compte,) = vu["users"]
         self.assertEqual("/bin/sh", compte["shell"])
 
@@ -260,18 +248,14 @@ class CeQuUnSystemeDeclaratifNeRecoitPas(unittest.TestCase):
         installe par le gestionnaire du système. Aucun de ces gestes ne
         survit à la reconstruction suivante."""
         tous = list(TODO._QEMU_VM_TOOLS)
-        self.assertEqual(
-            [], TODO._qemu_tools_for(tous, "amd64", "gnome", "nixos")
-        )
+        self.assertEqual([], TODO._qemu_tools_for(tous, "amd64", "gnome", "nixos"))
 
     def test_the_other_distros_keep_theirs(self):
         """Le bornage ne doit rien retirer à qui sait s'en servir."""
         tous = list(TODO._QEMU_VM_TOOLS)
         for distro in ("ubuntu", "debian", "arch", "fedora"):
             with self.subTest(distro=distro):
-                self.assertTrue(
-                    TODO._qemu_tools_for(tous, "amd64", "gnome", distro)
-                )
+                self.assertTrue(TODO._qemu_tools_for(tous, "amd64", "gnome", distro))
 
     def test_an_existing_nixos_vm_gets_no_fleet_desktop(self):
         """Une VM existante n'a pas de rangée : le bureau du parc ne
@@ -336,18 +320,14 @@ class LesDeuxCheminsLisentLaMemeSomme(unittest.TestCase):
     def test_the_qemu_side_reads_the_accessor(self):
         """Un second test « distro == nixos » ailleurs se désaccorderait du
         jour où une autre image tierce entre au catalogue."""
-        src = (RACINE / "script/qemu/deploy_qemu.py").read_text(
-            encoding="utf-8"
-        )
+        src = (RACINE / "script/qemu/deploy_qemu.py").read_text(encoding="utf-8")
         i = src.index("def verify_pinned_sha256")
         self.assertIn("pinned_sha256(distro)", src[i : i + 700])
 
     def test_the_proxmox_side_verifies_on_the_host(self):
         from script.proxmox import proxmox_deploy as pve
 
-        cmd = pve.image_fetch_cmd(
-            "http://x/i.qcow2", "i.qcow2", sha256="a" * 64
-        )
+        cmd = pve.image_fetch_cmd("http://x/i.qcow2", "i.qcow2", sha256="a" * 64)
         self.assertIn("sha256sum -c -", cmd)
         # Par « && » : une somme qui ne correspond pas doit ARRÊTER la suite,
         # et non se contenter d'un avertissement dans le journal.
@@ -377,9 +357,7 @@ class LesDeuxCheminsLisentLaMemeSomme(unittest.TestCase):
         déploiement trouvera « déjà présente »."""
         from script.proxmox import proxmox_deploy as pve
 
-        cmd = pve.image_fetch_cmd(
-            "http://x/i.qcow2", "i.qcow2", sha256="c" * 64
-        )
+        cmd = pve.image_fetch_cmd("http://x/i.qcow2", "i.qcow2", sha256="c" * 64)
         i_somme = cmd.index("sha256sum")
         self.assertLess(i_somme, cmd.index("mv "))
 
@@ -389,9 +367,7 @@ class LesDeuxCheminsLisentLaMemeSomme(unittest.TestCase):
         taille, et la vérification vient donc APRÈS le « fi »."""
         from script.proxmox import proxmox_deploy as pve
 
-        cmd = pve.image_fetch_cmd(
-            "http://x/i.qcow2", "i.qcow2", sha256="b" * 64
-        )
+        cmd = pve.image_fetch_cmd("http://x/i.qcow2", "i.qcow2", sha256="b" * 64)
         # La DERNIÈRE vérification, celle qui porte sur le fichier en
         # place : la première garde le téléchargement frais avant de
         # l'installer, et se trouve donc AVANT le « fi ».
@@ -407,9 +383,7 @@ class LesDeuxCheminsLisentLaMemeSomme(unittest.TestCase):
 
     def test_the_menu_passes_it_at_every_call_site(self):
         """Un appel qui l'oublie télécharge sans regarder."""
-        src = (RACINE / "script/todo/proxmox_menu.py").read_text(
-            encoding="utf-8"
-        )
+        src = (RACINE / "script/todo/proxmox_menu.py").read_text(encoding="utf-8")
         # Les appels qui TÉLÉCHARGENT, l'exemple d'affichage excepté : les
         # trois du déploiement, plus celui du téléchargement d'avance — une
         # image posée par lui est celle qu'un déploiement futur trouvera

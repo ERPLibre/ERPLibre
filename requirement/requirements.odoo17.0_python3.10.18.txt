@@ -26,7 +26,6 @@ PyPDF2
 img2pdf
 
 # For logical test and quality
-git+https://github.com/psf/black.git@24.8.0
 pre-commit
 # odoo_bin.sh runs Odoo under « coverage run » when ODOO_MODE_COVERAGE=true:
 # coverage must sit in the interpreter that runs Odoo, this venv.

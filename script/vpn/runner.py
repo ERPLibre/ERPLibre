@@ -245,9 +245,7 @@ class Runner:
             return False
         self.info(f"      → Correctif proposé : {montrable}")
         if not sys.stdin.isatty():
-            self.warn(
-                "Pas de terminal pour demander : correctif NON appliqué."
-            )
+            self.warn("Pas de terminal pour demander : correctif NON appliqué.")
             return False
         if not self.confirm(question or "Appliquer maintenant ?"):
             self.info("      Laissé en place.")
@@ -297,9 +295,7 @@ class Runner:
         tmp = shlex.quote(f"{path}.erplibre-tmp")
         umask = "077" if secret else "022"
         script = (
-            f"umask {umask}; cat > {tmp}"
-            f" && chmod {mode} {tmp}"
-            f" && mv -f {tmp} {quoted}"
+            f"umask {umask}; cat > {tmp} && chmod {mode} {tmp} && mv -f {tmp} {quoted}"
         )
         self.ops.append(
             {
@@ -345,8 +341,7 @@ class Runner:
         backup = f"{path}.erplibre.bak"
         source, target = shlex.quote(path), shlex.quote(backup)
         script = (
-            f"[ -f {source} ] && [ ! -f {target} ]"
-            f" && cp -p {source} {target} || true"
+            f"[ -f {source} ] && [ ! -f {target} ] && cp -p {source} {target} || true"
         )
         return self.cmd(
             f"sauvegarder {path} → {backup}",

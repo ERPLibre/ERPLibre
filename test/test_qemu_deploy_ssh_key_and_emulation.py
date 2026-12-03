@@ -97,9 +97,7 @@ class TestSpecSshKey(unittest.TestCase):
         ok, _ = self._assure(spec)
         self.assertTrue(ok)
         self.assertEqual(1, self.keygen.appels)
-        self.assertEqual(
-            str(self.home / ".ssh" / "id_ed25519.pub"), spec["ssh_key"]
-        )
+        self.assertEqual(str(self.home / ".ssh" / "id_ed25519.pub"), spec["ssh_key"])
         # La clé privée correspondante est celle que présentera le suivi.
         self.assertEqual(
             str(self.home / ".ssh" / "id_ed25519"),
@@ -208,9 +206,7 @@ class TestWrapper(unittest.TestCase):
         with (
             mock.patch.object(mon, "session_dir", lambda: Path(tmp.name)),
             mock.patch.object(mon.platform, "machine", lambda: "s390x"),
-            mock.patch.object(
-                mon, "_launch_one", lambda *a, **k: recus.append(k)
-            ),
+            mock.patch.object(mon, "_launch_one", lambda *a, **k: recus.append(k)),
         ):
             mon.launch_installs(
                 [

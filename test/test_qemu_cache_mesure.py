@@ -43,9 +43,7 @@ def charger():
 QC = charger()
 
 
-def ligne(
-    url, upstream, octets=1000, issue="stored", classe="immutable", statut=None
-):
+def ligne(url, upstream, octets=1000, issue="stored", classe="immutable", statut=None):
     """Une ligne du journal d'accès du cache.
 
     La CLASSE est ce que le filtre lit désormais : c'est le cache qui décide
@@ -64,12 +62,8 @@ def ligne(
     return l
 
 
-PAQUET_A = (
-    "https://miroir.example/arch/core/os/x86_64/bash-5.2-1-x86_64.pkg.tar.zst"
-)
-PAQUET_B = (
-    "https://miroir.example/arch/core/os/x86_64/git-2.51-1-x86_64.pkg.tar.zst"
-)
+PAQUET_A = "https://miroir.example/arch/core/os/x86_64/bash-5.2-1-x86_64.pkg.tar.zst"
+PAQUET_B = "https://miroir.example/arch/core/os/x86_64/git-2.51-1-x86_64.pkg.tar.zst"
 PAQUET_NEUF = (
     "https://miroir.example/arch/core/os/x86_64/rust-1.91-1-x86_64.pkg.tar.zst"
 )
@@ -203,9 +197,7 @@ class TestLectureDuJournal(unittest.TestCase):
     def test_ne_lit_que_ce_qui_suit_le_decalage(self):
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / "acces.jsonl"
-            p.write_text(
-                json.dumps(ligne(PAQUET_A, True)) + "\n", encoding="utf-8"
-            )
+            p.write_text(json.dumps(ligne(PAQUET_A, True)) + "\n", encoding="utf-8")
             decalage = p.stat().st_size
             with p.open("a", encoding="utf-8") as fh:
                 fh.write(json.dumps(ligne(PAQUET_B, False)) + "\n")
@@ -218,9 +210,7 @@ class TestLectureDuJournal(unittest.TestCase):
         l'ancienne position rendrait n'importe quoi, ou rien."""
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / "acces.jsonl"
-            p.write_text(
-                json.dumps(ligne(PAQUET_A, True)) + "\n", encoding="utf-8"
-            )
+            p.write_text(json.dumps(ligne(PAQUET_A, True)) + "\n", encoding="utf-8")
             lues, _ = QC.lignes_depuis(str(p), 10_000_000)
             self.assertEqual(len(lues), 1)
 
@@ -385,21 +375,15 @@ class TestUnPlanNestPasUneMesure(unittest.TestCase):
     """
 
     def test_un_rapport_marque_a_blanc_est_ecarte(self):
-        self.assertFalse(
-            QC.mesure_reelle({"dry_run": True, "durees": {"vm-1": 42.0}})
-        )
+        self.assertFalse(QC.mesure_reelle({"dry_run": True, "durees": {"vm-1": 42.0}}))
 
     def test_un_rapport_ancien_se_trahit_par_ses_zeros(self):
         """Les rapports d'avant la marque : une installation de paquets qui
         prend zéro seconde n'a pas eu lieu."""
-        self.assertFalse(
-            QC.mesure_reelle({"durees": {"vm-1": 0.0, "vm-2": 0.0}})
-        )
+        self.assertFalse(QC.mesure_reelle({"durees": {"vm-1": 0.0, "vm-2": 0.0}}))
 
     def test_une_vraie_mesure_passe(self):
-        self.assertTrue(
-            QC.mesure_reelle({"durees": {"vm-1": 19.6, "vm-2": 20.6}})
-        )
+        self.assertTrue(QC.mesure_reelle({"durees": {"vm-1": 19.6, "vm-2": 20.6}}))
 
     def test_un_rapport_sans_duree_ne_mesure_rien(self):
         self.assertFalse(QC.mesure_reelle({}))
@@ -425,9 +409,7 @@ class TestUnPlanNestPasUneMesure(unittest.TestCase):
             for nom, contenu in rapports.items():
                 with open(Path(rep) / nom, "w", encoding="utf-8") as fh:
                     json.dump(contenu, fh)
-            with unittest.mock.patch.object(
-                QC.os.path, "expanduser", return_value=rep
-            ):
+            with unittest.mock.patch.object(QC.os.path, "expanduser", return_value=rep):
                 vus = QC.rapports_recents()
         self.assertEqual(
             [r["durees"] for r in vus],
@@ -463,15 +445,11 @@ class TestUnPrefixeParMode(unittest.TestCase):
             QC.base_des_noms(self.mode(sans_cache=True)),
             QC.base_des_noms(self.mode(hors_ligne=True)),
         }
-        self.assertEqual(
-            len(noms), 3, f"des modes partagent un préfixe : {noms}"
-        )
+        self.assertEqual(len(noms), 3, f"des modes partagent un préfixe : {noms}")
 
     def test_le_temoin_se_nomme_sans_cache(self):
         self.assertTrue(
-            QC.base_des_noms(self.mode(sans_cache=True)).startswith(
-                "el-no-cache-"
-            )
+            QC.base_des_noms(self.mode(sans_cache=True)).startswith("el-no-cache-")
         )
 
     def test_le_nom_porte_le_systeme_et_la_charge(self):
@@ -505,9 +483,7 @@ class TestUnPrefixeParMode(unittest.TestCase):
     def test_le_prealable_ne_regarde_que_son_propre_prefixe(self):
         """Une machine d'une autre expérience n'entre en conflit avec rien."""
         vivantes = "el-cache-test-1\nel-no-cache-test-1\nautre-vm\n"
-        with unittest.mock.patch.object(
-            QC, "executer", return_value=(0, vivantes)
-        ):
+        with unittest.mock.patch.object(QC, "executer", return_value=(0, vivantes)):
             self.assertEqual(
                 QC.machines_vivantes("el-no-cache-test"),
                 ["el-no-cache-test-1"],
@@ -518,9 +494,7 @@ class TestUnPrefixeParMode(unittest.TestCase):
         ne serait jamais défaite et bloquerait tous les essais suivants."""
         vivantes = "el-cache-test-9\nel-offline-test-9\nel-no-cache-test-9\n"
         with (
-            unittest.mock.patch.object(
-                QC, "executer", return_value=(0, vivantes)
-            ),
+            unittest.mock.patch.object(QC, "executer", return_value=(0, vivantes)),
             unittest.mock.patch.object(
                 QC.os.path, "expanduser", return_value="/inexistant"
             ),
@@ -586,9 +560,7 @@ class TestLeGainSeCalculeParCondition(unittest.TestCase):
 
         tampon = _io.StringIO()
         with (
-            unittest.mock.patch.object(
-                QC, "rapports_recents", return_value=rapports
-            ),
+            unittest.mock.patch.object(QC, "rapports_recents", return_value=rapports),
             contextlib.redirect_stdout(tampon),
         ):
             QC.rapport_comparatif()
@@ -642,9 +614,7 @@ class UneUrlQueLaPremiereNaJamaisObtenue(unittest.TestCase):
 
     def test_un_504_chez_la_premiere_ne_rend_pas_la_seconde_fautive(self):
         premier = [
-            ligne(
-                self.AUTRE, True, issue="offline-miss", octets=0, statut=504
-            ),
+            ligne(self.AUTRE, True, issue="offline-miss", octets=0, statut=504),
             ligne(PAQUET_A, False, issue="hit", statut=200),
         ]
         second = [ligne(self.AUTRE, True, issue="stored", statut=200)]

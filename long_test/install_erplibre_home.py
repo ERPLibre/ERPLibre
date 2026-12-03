@@ -165,10 +165,8 @@ COMMANDE_GIT = {
     "debian": "command -v git >/dev/null || sudo DEBIAN_FRONTEND="
     "noninteractive apt-get -o DPkg::Lock::Timeout=600 install -y git",
     "rhel": "command -v git >/dev/null || sudo dnf install -y git",
-    "suse": "command -v git >/dev/null || sudo zypper --non-interactive"
-    " install git",
-    "arch": "command -v git >/dev/null || sudo pacman -S --needed"
-    " --noconfirm git",
+    "suse": "command -v git >/dev/null || sudo zypper --non-interactive install git",
+    "arch": "command -v git >/dev/null || sudo pacman -S --needed --noconfirm git",
 }
 
 # Le fichier que lit le gestionnaire de connexion de chaque famille.
@@ -219,9 +217,7 @@ def reference_du_clone(manifeste):
     chemin = os.path.join(RACINE, "manifest", manifeste)
     (projet,) = ET.parse(chemin).getroot().iter("project")
     revision = projet.get("revision")
-    if revision.startswith("refs/tags/") or re.fullmatch(
-        r"[0-9a-f]{40}", revision
-    ):
+    if revision.startswith("refs/tags/") or re.fullmatch(r"[0-9a-f]{40}", revision):
         return revision
     remote = projet.get("remote")
     return f"refs/remotes/{remote}/" + revision.removeprefix("refs/heads/")
@@ -262,17 +258,13 @@ CMD_EXTENSION = cmd_clone(
 REGLE_UDEV = "/etc/udev/rules.d/70-streamdeck.rules"
 VENV_DECK = "~/git/erplibre/.venv.streamdeck"
 LIEN_EXTENSION = f"~/.local/share/gnome-shell/extensions/{UUID_EXTENSION}"
-CMD_UDEV = (
-    f"grep -q uaccess {REGLE_UDEV} && grep -q 0fd9 {REGLE_UDEV} && echo ok"
-)
+CMD_UDEV = f"grep -q uaccess {REGLE_UDEV} && grep -q 0fd9 {REGLE_UDEV} && echo ok"
 # Les constats d'absence et de présence rendent « ok » ou rien : une sortie
 # vide, ssh tombé compris, ne passe jamais pour le constat attendu.
 CMD_SANS_REGLE = f"test ! -e {REGLE_UDEV} && echo ok"
 CMD_SANS_VENV = f"test ! -e {VENV_DECK} && echo ok"
 CMD_LIEN = f"test -L {LIEN_EXTENSION} && echo ok"
-CMD_SANS_LIEN = (
-    f"test ! -e {LIEN_EXTENSION} && test ! -L {LIEN_EXTENSION} && echo ok"
-)
+CMD_SANS_LIEN = f"test ! -e {LIEN_EXTENSION} && test ! -L {LIEN_EXTENSION} && echo ok"
 # Le service du deck que pose le niveau Stream Deck, et ses réglages.
 UNITE_DECK = "erplibre-home-streamdeck.service"
 FICHIER_UNITE = f"~/.config/systemd/user/{UNITE_DECK}"
@@ -355,9 +347,7 @@ RAISON_SAUT = "[ERPLibre Home] no Stream Deck plugged in (USB vendor 0fd9)"
 TENTATIVES_RAISON = 4
 PAUSE_RAISON = 0.5
 # Le lien que pose « enable » (WantedBy=graphical-session.target).
-LIEN_WANTS = (
-    f"~/.config/systemd/user/graphical-session.target.wants/{UNITE_DECK}"
-)
+LIEN_WANTS = f"~/.config/systemd/user/graphical-session.target.wants/{UNITE_DECK}"
 # Ni unité, ni réglages, ni lien d'activation (« ! -L » : un lien qui ne
 # mène plus nulle part passe « ! -e »), et systemd ne connaît plus l'unité :
 # is-enabled dit « not-found », ou, sur un systemd plus ancien, que le
@@ -506,8 +496,7 @@ def lecteur_strv():
     outils = os.path.join(EXTENSION, "tools")
     if not os.path.isfile(os.path.join(outils, "gsettings_strv.py")):
         raise RuntimeError(
-            "script/gnome-extension/erplibre_home absent :"
-            " make erplibre_home_install"
+            "script/gnome-extension/erplibre_home absent : make erplibre_home_install"
         )
     if outils not in sys.path:
         sys.path.insert(0, outils)
@@ -567,9 +556,7 @@ def plan(only=None):
         if k in refuses:
             raise ValueError(f"{k} : UNSUPPORTED ({refuses[k]})")
         if k not in connus:
-            raise ValueError(
-                f"{k} : inconnu. Clés possibles : {', '.join(connus)}"
-            )
+            raise ValueError(f"{k} : inconnu. Clés possibles : {', '.join(connus)}")
         if all(cle(e) != k for e in choisis):
             choisis.append(dict(connus[k]))
     if not choisis:
@@ -578,9 +565,7 @@ def plan(only=None):
 
 
 _ETAT = re.compile(r"'state': <(-?\d+(?:\.\d+)?)>")
-_ERREUR = re.compile(
-    r"""'error': <(?:'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)")>"""
-)
+_ERREUR = re.compile(r"""'error': <(?:'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)")>""")
 
 
 def analyser_extension_info(sortie):
@@ -898,9 +883,7 @@ def resume(systemes):
     for s in systemes:
         attendu = s.get("gnome_attendu") or "—"
         mesure = s.get("gnome_mesure") or "—"
-        ecart = (
-            " ≠" if s.get("gnome_mesure") and majeur(mesure) != attendu else ""
-        )
+        ecart = " ≠" if s.get("gnome_mesure") and majeur(mesure) != attendu else ""
         detail = s["verdict"] + (f"({s['etape']})" if s.get("etape") else "")
         gnome = f"{attendu} → {mesure}{ecart}"
         lignes.append(f"  {cle(s):<22} {gnome:<14} {detail}")
@@ -1026,9 +1009,7 @@ class Course:
         # « 20261013-142233 » pour « long-sd-20261013-142233 » : chaque VM
         # de la course le porte dans son nom.
         self.horodatage = os.path.basename(dossier)[len(NOM_BASE) + 1 :]
-        self.chemin = journal[:-4] + (
-            "-dryrun.json" if args.dry_run else ".json"
-        )
+        self.chemin = journal[:-4] + ("-dryrun.json" if args.dry_run else ".json")
         self.head = ""
         self.bundle = ""
         self.rapport = {
@@ -1376,9 +1357,7 @@ def indicateurs_non_montes(controle):
     la fonction rend ["(journal non lu)"] plutôt qu'une liste vide qui
     passerait pour un succès. Ce qui manque va au journal du système.
     """
-    sortie = controle.sonder(
-        CMD_MONTAGES, DELAIS_CONTROLE["extension-indicators"]
-    )
+    sortie = controle.sonder(CMD_MONTAGES, DELAIS_CONTROLE["extension-indicators"])
     if not journal_lu(sortie):
         _ajouter(
             controle.log,
@@ -1387,9 +1366,7 @@ def indicateurs_non_montes(controle):
         return ["(journal non lu)"]
     echecs = indicateurs_en_echec(sortie)
     if echecs:
-        _ajouter(
-            controle.log, f"✗ indicateurs non montés : {', '.join(echecs)}"
-        )
+        _ajouter(controle.log, f"✗ indicateurs non montés : {', '.join(echecs)}")
     return echecs
 
 
@@ -1537,9 +1514,7 @@ def _etape_retrait_partiel(cible, log):
     controle = Controle(cible, log, "partial-uninstall-gone")
     if not controle.clore(_absents(controle)):
         return "partial-uninstall-gone", None
-    if not constat(
-        cible, log, "partial-uninstall-service-gone", CMD_SANS_SERVICE
-    ):
+    if not constat(cible, log, "partial-uninstall-service-gone", CMD_SANS_SERVICE):
         return "partial-uninstall-service-gone", None
     controle = Controle(cible, log, "partial-uninstall-kept")
     garde = controle.sonder(CMD_LIEN) == "ok" and UUID_EXTENSION in (
@@ -1547,9 +1522,7 @@ def _etape_retrait_partiel(cible, log):
     )
     info = None
     if garde:
-        info = extension_active(
-            controle, DELAIS_CONTROLE["partial-uninstall-kept"]
-        )
+        info = extension_active(controle, DELAIS_CONTROLE["partial-uninstall-kept"])
     if not controle.clore(garde and est_active(info)):
         return "partial-uninstall-kept", info
     return None, info
@@ -1679,9 +1652,7 @@ def mener_un(course, entree):
     if not ok:
         etat["echec"] = "vm"
         return ligne()
-    if not adresse_de(nom, course.journal) or not attendre_ssh(
-        nom, course.journal
-    ):
+    if not adresse_de(nom, course.journal) or not attendre_ssh(nom, course.journal):
         etat["echec"] = "ssh"
         return ligne()
     bureau = commande_bureau()
@@ -1703,9 +1674,7 @@ def mener_un(course, entree):
         etat["echec"] = "erplibre-venv"
         return ligne()
     extras = course.args.extras and cle(entree) == SYSTEME_EXTRAS
-    etat["code"], sortie = installer(
-        nom, log, "--with-extras" if extras else ""
-    )
+    etat["code"], sortie = installer(nom, log, "--with-extras" if extras else "")
     if etat["code"] == 2:
         raison = raison_non_supportee(sortie)
     if etat["code"] != 0:
@@ -1719,9 +1688,7 @@ def mener_un(course, entree):
     if not redemarrer(nom, log):
         etat["echec"] = "ssh"
         return ligne()
-    etat["echec"], etat["info"], etat["gnome"] = controler(
-        nom, entree, log, extras
-    )
+    etat["echec"], etat["info"], etat["gnome"] = controler(nom, entree, log, extras)
     if etat["echec"]:
         joindre_diagnostic(nom, log)
     return ligne()
@@ -1805,9 +1772,7 @@ def annoncer(systemes, args, journal):
     for entree in systemes:
         roulante = " (roulante)" if entree["roulante"] else ""
         extras = (
-            " + --with-extras"
-            if args.extras and cle(entree) == SYSTEME_EXTRAS
-            else ""
+            " + --with-extras" if args.extras and cle(entree) == SYSTEME_EXTRAS else ""
         )
         dire(
             f"    {cle(entree):<22} GNOME attendu"
@@ -1817,13 +1782,11 @@ def annoncer(systemes, args, journal):
     if not args.only:
         for entree in NON_SUPPORTES:
             dire(
-                f"    {cle(entree):<22} UNSUPPORTED : {entree['raison']}"
-                " (aucune VM)",
+                f"    {cle(entree):<22} UNSUPPORTED : {entree['raison']} (aucune VM)",
                 journal,
             )
         dire(
-            f"    {', '.join(ARCHITECTURES_HORS_CHAMP)} : UNSUPPORTED,"
-            " amd64 seulement",
+            f"    {', '.join(ARCHITECTURES_HORS_CHAMP)} : UNSUPPORTED, amd64 seulement",
             journal,
         )
     dire("  sur chaque VM, l'une après l'autre :", journal)
@@ -1942,9 +1905,7 @@ def mener(argv):
                 journal=journal_systeme(entree),
             )
         course.noter(ligne)
-        marque = {"ACTIVE": "✅", "UNSUPPORTED": "⚪"}.get(
-            ligne["verdict"], "❌"
-        )
+        marque = {"ACTIVE": "✅", "UNSUPPORTED": "⚪"}.get(ligne["verdict"], "❌")
         etape = f" ({ligne['etape']})" if ligne["etape"] else ""
         dire(f"  {marque} {cle(entree)} : {ligne['verdict']}{etape}", journal)
         if args.garder:
@@ -1976,9 +1937,7 @@ def mener(argv):
             )
             for reste in systemes[systemes.index(entree) + 1 :]:
                 course.noter(
-                    verdict_systeme(
-                        reste, None, None, "", echec="previous-vm-still-up"
-                    )
+                    verdict_systeme(reste, None, None, "", echec="previous-vm-still-up")
                 )
             break
 
@@ -1986,8 +1945,7 @@ def mener(argv):
         dire(ligne, journal)
     if course.rapport["etages"]:
         dire(
-            f"  {len(course.rapport['etages'])} VM gardée(s) :"
-            " --detruire les défait",
+            f"  {len(course.rapport['etages'])} VM gardée(s) : --detruire les défait",
             journal,
         )
     if survivante:

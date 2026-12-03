@@ -305,9 +305,7 @@ def application_journal(defauts, maintenant=None):
                 champs[champ] = None if valeur == AUCUN else valeur
             for champ in textes:
                 champs[champ] = self.query_one(f"#{champ}", Input).value
-            params, code = valider(
-                champs, maintenant or datetime.datetime.now()
-            )
+            params, code = valider(champs, maintenant or datetime.datetime.now())
             if code:
                 self.query_one("#erreur", Static).update(
                     Text(f"⚠ {t(MESSAGES_SAISIE[code])}")
@@ -453,9 +451,7 @@ def _date_us(us):
     if us is None:
         return "?"
     try:
-        return datetime.datetime.fromtimestamp(us / 1e6).strftime(
-            "%Y-%m-%d %H:%M:%S"
-        )
+        return datetime.datetime.fromtimestamp(us / 1e6).strftime("%Y-%m-%d %H:%M:%S")
     except (OverflowError, OSError, ValueError):
         return "?"
 
@@ -502,9 +498,7 @@ def grouper(flux, regex):
 def detail_groupe(groupe, derniers):
     "Les dernières lignes d'un groupe de `grouper`, mises en forme."
     cle = (groupe["programme"], groupe["pid"])
-    return [
-        f"    {ligne_entree(cle, us, m)}" for us, m in derniers.get(cle, ())
-    ]
+    return [f"    {ligne_entree(cle, us, m)}" for us, m in derniers.get(cle, ())]
 
 
 def ligne_groupe(numero, groupe):
@@ -531,39 +525,32 @@ def lignes_persistance(etat):
     def val(x):
         return "?" if x is None else x
 
-    dossier = (
-        t("present") if etat.get("dossier") else t("absent (volatile journal)")
-    )
+    dossier = t("present") if etat.get("dossier") else t("absent (volatile journal)")
     storage = etat.get("storage") or t("unset (auto)")
     source = etat.get("storage_source") or t("no file sets it")
     lignes = [
         f"  /var/log/journal : {dossier}",
         f"  Storage={affichable(storage)} ({affichable(source)})",
         "  " + t("Boots kept: {n}").format(n=val(etat.get("boots"))),
-        "  "
-        + t("Space used: {size}").format(size=val(octets(etat.get("usage")))),
+        "  " + t("Space used: {size}").format(size=val(octets(etat.get("usage")))),
         "  "
         + t("Free space of /var/log: {size}").format(
             size=val(octets(etat.get("libre")))
         ),
         "  "
-        + t(
-            "Default maximum: {size} (10 % of the file system, 4 GiB at most)"
-        ).format(size=val(octets(etat.get("max_defaut")))),
-        "  SystemMaxUse="
-        + affichable(etat.get("max_use") or t("unset (default)")),
+        + t("Default maximum: {size} (10 % of the file system, 4 GiB at most)").format(
+            size=val(octets(etat.get("max_defaut")))
+        ),
+        "  SystemMaxUse=" + affichable(etat.get("max_use") or t("unset (default)")),
     ]
     if system_journal.persistant(etat):
-        lignes.append(
-            f"  ✓ {t('The journal is persistent: it survives a restart.')}"
-        )
+        lignes.append(f"  ✓ {t('The journal is persistent: it survives a restart.')}")
     else:
         lignes.append(
             f"  ⚠ {t('The journal is volatile: it is lost at each restart.')}"
         )
     lignes.append(
-        f"  {t('Equivalent:')} journalctl --disk-usage ;"
-        " journalctl --list-boots"
+        f"  {t('Equivalent:')} journalctl --disk-usage ; journalctl --list-boots"
     )
     return lignes
 
@@ -612,17 +599,13 @@ class SystemJournalMenuMixin:
         portee = dict(OPTIONS["portee"])[params["portee"]]
         print(
             "  ⚠ "
-            + t("{scope}: cannot be read from this account.").format(
-                scope=t(portee)
-            )
+            + t("{scope}: cannot be read from this account.").format(scope=t(portee))
         )
         if params["portee"] == "user":
             return None
         cmd = ["sudo", "-n", "--", "timeout", str(DELAI_LECTURE)] + cmd
         print(f"  {t('Will execute:')} sudo -v ; {shlex.join(cmd)}")
-        if not system_plan_menu.oui(
-            self, t("Read them through sudo? (y/N): ")
-        ):
+        if not system_plan_menu.oui(self, t("Read them through sudo? (y/N): ")):
             return None
         try:
             if subprocess.run(["sudo", "-v"]).returncode:
@@ -693,17 +676,14 @@ class SystemJournalMenuMixin:
         if flux.arret == "delai":
             print(
                 "  ⚠ "
-                + t(
-                    "Reading stopped after {s} s: here is what was read."
-                ).format(s=DELAI_LECTURE)
+                + t("Reading stopped after {s} s: here is what was read.").format(
+                    s=DELAI_LECTURE
+                )
             )
         elif flux.arret == "interrompu":
             print(f"  ⚠ {t('Reading interrupted: here is what was read.')}")
         elif flux.statut and not (flux.statut == 1 and vide):
-            print(
-                "  ⚠ "
-                + t("journalctl ended with status {n}.").format(n=flux.statut)
-            )
+            print("  ⚠ " + t("journalctl ended with status {n}.").format(n=flux.statut))
 
     def _system_journal_dernieres(self, brutes):
         """Les dernières lignes lues, affichées ; rend (lignes, produire),
@@ -741,15 +721,15 @@ class SystemJournalMenuMixin:
         if reste > 0:
             print(
                 "  … "
-                + t(
-                    "{n} more groups: open the output in less, or save it."
-                ).format(n=reste)
+                + t("{n} more groups: open the output in less, or save it.").format(
+                    n=reste
+                )
             )
         if groupes:
             numero = self._system_journal_numero(
-                t(
-                    "Group number for its last {n} lines, Enter to skip: "
-                ).format(n=LIGNES_DETAIL),
+                t("Group number for its last {n} lines, Enter to skip: ").format(
+                    n=LIGNES_DETAIL
+                ),
             )
             if numero is not None and 1 <= numero <= len(groupes):
                 for ligne in detail_groupe(groupes[numero - 1], derniers):
@@ -791,9 +771,7 @@ class SystemJournalMenuMixin:
         if (
             sys.stdout.isatty()
             and shutil.which("less")
-            and system_plan_menu.oui(
-                self, t("Open the full output in less? (y/N): ")
-            )
+            and system_plan_menu.oui(self, t("Open the full output in less? (y/N): "))
         ):
             try:
                 subprocess.run(
@@ -834,12 +812,8 @@ class SystemJournalMenuMixin:
         retrait = system_journal.plan_annuler_persistance(etat)
         if retrait["plan"]:
             print(f"  [1] {action}")
-            print(
-                f"  [2] {t('Remove the journald drop-ins written by ERPLibre')}"
-            )
-            choix = self._system_journal_numero(
-                t("Choice, Enter to do nothing: ")
-            )
+            print(f"  [2] {t('Remove the journald drop-ins written by ERPLibre')}")
+            choix = self._system_journal_numero(t("Choice, Enter to do nothing: "))
         else:
             choix = 1 if system_plan_menu.oui(self, question) else None
         if choix == 1:
@@ -857,26 +831,20 @@ class SystemJournalMenuMixin:
         plan_persistance, ses fichiers dans un dossier temporaire privé."""
         try:
             taille = input(
-                t("Maximum size of the journal, Enter for {size}: ").format(
-                    size="500M"
-                )
+                t("Maximum size of the journal, Enter for {size}: ").format(size="500M")
             ).strip()
         except (EOFError, KeyboardInterrupt):
             print()
             return
         taille = taille.upper() or "500M"
-        with tempfile.TemporaryDirectory(
-            prefix="erplibre_journald_"
-        ) as dossier:
+        with tempfile.TemporaryDirectory(prefix="erplibre_journald_") as dossier:
             res = system_journal.plan_persistance(
                 etat,
                 taille,
                 dossier_tmp=dossier,
                 stamp=datetime.datetime.now().strftime("%Y%m%d-%H%M%S"),
             )
-            ok = system_plan_menu.appliquer(
-                self, res, RAISONS_JOURNAL, ALERTES_JOURNAL
-            )
+            ok = system_plan_menu.appliquer(self, res, RAISONS_JOURNAL, ALERTES_JOURNAL)
         if ok:
             self._system_journal_relire()
 

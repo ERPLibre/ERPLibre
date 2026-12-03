@@ -22,9 +22,7 @@ import zipfile
 from contextlib import redirect_stdout
 from unittest import mock
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..")))
 
 from script.database import (
     get_repo_from_backup,  # noqa: E402
@@ -103,9 +101,7 @@ class TestUpdateGroupDepuisSauvegarde(unittest.TestCase):
                 "Execute",
                 return_value=execution,
             ),
-            mock.patch.object(
-                git_repo_update_group, "GitTool", return_value=outil_git
-            ),
+            mock.patch.object(git_repo_update_group, "GitTool", return_value=outil_git),
             mock.patch.object(
                 sys,
                 "argv",
@@ -152,9 +148,7 @@ class TestUpdateGroupDepuisBase(unittest.TestCase):
                 "Execute",
                 return_value=execution,
             ),
-            mock.patch.object(
-                git_repo_update_group, "GitTool", return_value=outil_git
-            ),
+            mock.patch.object(git_repo_update_group, "GitTool", return_value=outil_git),
             mock.patch.object(
                 sys,
                 "argv",

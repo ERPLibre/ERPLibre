@@ -112,9 +112,7 @@ class LaSequenceDeCreation(unittest.TestCase):
         dessus."""
         cmds = self._cmds(uefi=True, start=True)
         i_efi = next(i for i, c in enumerate(cmds) if "efidisk0" in c)
-        i_start = next(
-            i for i, c in enumerate(cmds) if c.endswith("qm start 100")
-        )
+        i_start = next(i for i, c in enumerate(cmds) if c.endswith("qm start 100"))
         self.assertLess(i_efi, i_start)
 
 

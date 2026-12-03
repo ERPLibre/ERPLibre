@@ -70,9 +70,7 @@ class Dossier(unittest.TestCase):
         self.addCleanup(patch.stop)
         self.manifestes = os.path.join(self.tmp.name, "manifest")
         os.makedirs(self.manifestes)
-        self.fichier = os.path.join(
-            self.manifestes, "git_manifest_odoo18.0.xml"
-        )
+        self.fichier = os.path.join(self.manifestes, "git_manifest_odoo18.0.xml")
         with open(self.fichier, "w") as fh:
             fh.write(MANIFESTE.format(gel=GEL))
 
@@ -240,9 +238,7 @@ class TestLaBranche(Clone):
         nu = self.depot("fork.git", nu=True)
         git(clone, "remote", "add", "fork", nu)
         etapes = mr.brancher(clone, "18.0_ma_fonction", pousser="fork")
-        self.assertEqual(
-            [(e, c) for e, c, _s in etapes], [("branche", 0), ("push", 0)]
-        )
+        self.assertEqual([(e, c) for e, c, _s in etapes], [("branche", 0), ("push", 0)])
         courante = subprocess.run(
             ["git", "-C", clone, "branch", "--show-current"],
             capture_output=True,
@@ -292,9 +288,7 @@ class TestLAmont(Clone):
             text=True,
         ).stdout
         self.assertIn("OCA/18.0", refs)
-        self.assertEqual(
-            mr.ajouter_amont(clone, projet, remotes)[0], "present"
-        )
+        self.assertEqual(mr.ajouter_amont(clone, projet, remotes)[0], "present")
 
     def test_a_project_without_declared_upstream_says_why(self):
         clone = self.depot("clone")
@@ -318,9 +312,7 @@ class TestLaLigneDeCommande(Dossier):
             mock.patch.object(mr, "tete", return_value=GEL),
             mock.patch(
                 "builtins.print",
-                side_effect=lambda *a, **k: sortie.append(
-                    " ".join(map(str, a))
-                ),
+                side_effect=lambda *a, **k: sortie.append(" ".join(map(str, a))),
             ),
         ):
             code = mr.main(
@@ -346,9 +338,7 @@ class TestLaLigneDeCommande(Dossier):
         with (
             mock.patch.object(mr.repo_upgrade, "DOSSIER", self.manifestes),
             mock.patch.object(mr.github_fork, "jeton", return_value="x"),
-            mock.patch.object(
-                mr.github_fork, "ClientGitHub", return_value=client
-            ),
+            mock.patch.object(mr.github_fork, "ClientGitHub", return_value=client),
             mock.patch("builtins.print"),
         ):
             code = mr.main(
@@ -377,9 +367,7 @@ class TestLaLigneDeCommande(Dossier):
         with (
             mock.patch.object(mr.repo_upgrade, "DOSSIER", self.manifestes),
             mock.patch.object(mr.github_fork, "jeton", return_value="x"),
-            mock.patch.object(
-                mr.github_fork, "ClientGitHub", return_value=client
-            ),
+            mock.patch.object(mr.github_fork, "ClientGitHub", return_value=client),
             mock.patch("builtins.print"),
         ):
             self.assertEqual(
@@ -418,9 +406,7 @@ class TestLesGardes(Clone):
         with (
             mock.patch.object(mr.repo_upgrade, "DOSSIER", self.manifestes),
             mock.patch.object(mr.github_fork, "jeton", return_value="x"),
-            mock.patch.object(
-                mr.github_fork, "ClientGitHub", return_value=client
-            ),
+            mock.patch.object(mr.github_fork, "ClientGitHub", return_value=client),
             mock.patch("builtins.print"),
         ):
             code = mr.main(
@@ -452,9 +438,7 @@ class TestLesGardes(Clone):
                 "preparer_remote",
                 return_value=("ajoute", "u"),
             ),
-            mock.patch.object(
-                mr.repo_upgrade, "est_superficiel", return_value=True
-            ),
+            mock.patch.object(mr.repo_upgrade, "est_superficiel", return_value=True),
             mock.patch.object(
                 mr.repo_upgrade, "recuperer_amont", return_value=True
             ) as fetch,
@@ -478,9 +462,7 @@ class TestLesGardes(Clone):
                 "/c", projet, {"OCA": "https://github.com/OCA/"}
             )
         self.assertEqual(etat, "autre_url")
-        self.assertIn(
-            "remote set-url OCA https://github.com/OCA/ai.git", detail
-        )
+        self.assertIn("remote set-url OCA https://github.com/OCA/ai.git", detail)
         self.assertIn("https://vieux/ai.git", detail)
 
 
@@ -551,9 +533,7 @@ class TestLeMenu(Dossier):
                 "ajouter_amont",
                 return_value=("ajoute", "OCA/18.0"),
             ) as amont,
-            mock.patch(
-                "builtins.input", side_effect=["ma_branche", "", "origin"]
-            ),
+            mock.patch("builtins.input", side_effect=["ma_branche", "", "origin"]),
             mock.patch("builtins.print"),
         ):
             self.assertEqual(todo._git_creer_branche(), 0)

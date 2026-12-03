@@ -24,9 +24,7 @@ import os
 import re
 import sys
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..")))
 
 try:
     from script.todo.todo_i18n import t
@@ -150,9 +148,7 @@ def read_event_file(dct):
         return []
     lst = []
     try:
-        with open(
-            os.path.join(chemin, EVENT_FILE), "r", encoding="utf-8"
-        ) as handle:
+        with open(os.path.join(chemin, EVENT_FILE), "r", encoding="utf-8") as handle:
             for ligne in handle:
                 ligne = ligne.strip()
                 if not ligne:
@@ -365,9 +361,7 @@ def tests_summary(dct):
     dernier = {}
     for item in events(dct, kind="test"):
         cle = (item.get("step") or "", item.get("name") or "?")
-        entree = dernier.setdefault(
-            cle, {"name": cle[1], "step": cle[0], "runs": 0}
-        )
+        entree = dernier.setdefault(cle, {"name": cle[1], "step": cle[0], "runs": 0})
         entree["runs"] += 1
         entree["status"] = item.get("status")
         entree["at"] = item.get("at")
@@ -415,9 +409,7 @@ def overview(dct):
         "started": dct.get("date_create") or "?",
         "updated": dct.get("date_update") or "?",
         "step": (
-            (dct.get("lst_event") or [{}])[-1].get("step")
-            or _last_step(dct)
-            or "?"
+            (dct.get("lst_event") or [{}])[-1].get("step") or _last_step(dct) or "?"
         ),
     }
 
@@ -473,16 +465,10 @@ def render_text(dct, limit_cmd=12, colour=None):
         )
         for item in lst_item:
             icone, phrase = verdict(item.get("status"))
-            rejeu = (
-                f"  ({item['runs']} {t('runs')})"
-                if item.get("runs", 1) > 1
-                else ""
-            )
+            rejeu = f"  ({item['runs']} {t('runs')})" if item.get("runs", 1) > 1 else ""
             teinte = VERDICT_COLOUR.get(item.get("status"), "dim")
             nom = f"{item['name']:<24}"
-            lignes.append(
-                f"      {icone} {paint(nom, teinte, colour)} {phrase}{rejeu}"
-            )
+            lignes.append(f"      {icone} {paint(nom, teinte, colour)} {phrase}{rejeu}")
 
     lst_failure = failures(dct)
     lignes.append(f"\n❌ {t('Commands that failed')} : {len(lst_failure)}")

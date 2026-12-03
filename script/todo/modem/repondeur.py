@@ -41,9 +41,7 @@ FORMAT = "S16_LE"
 
 def racine() -> str:
     """La racine du depot, deduite de l'emplacement de ce fichier."""
-    return os.path.normpath(
-        os.path.join(os.path.dirname(__file__), "..", "..", "..")
-    )
+    return os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 
 
 def chemin_conf() -> str:

@@ -15,9 +15,7 @@ def get_db_list_xmlrpc(odoo_url):
         db_list = common.list()
         return db_list
     except xmlrpc.client.Fault as e:
-        print(
-            f"XML-RPC Error: {e.faultCode} - {e.faultString}", file=sys.stderr
-        )
+        print(f"XML-RPC Error: {e.faultCode} - {e.faultString}", file=sys.stderr)
         return []
     except Exception as e:
         print(f"Connection Error: {e}", file=sys.stderr)

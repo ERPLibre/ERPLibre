@@ -83,9 +83,7 @@ CONTRAT_DES_DISPOSITIONS = (1, 4)
 CONTRAT_INSCRIT = RACINE / "script/gnome-extension/erplibre_home_contract"
 UNITE = "erplibre-home-streamdeck.service"
 DESTINATION = "Odoo de test"
-AVERTISSEMENT = (
-    "Setting locked by Odoo (%s): it will be offered again." % DESTINATION
-)
+AVERTISSEMENT = "Setting locked by Odoo (%s): it will be offered again." % DESTINATION
 
 
 def ligne_du_fil(valeur):
@@ -120,15 +118,9 @@ class LeContratDuPilote(unittest.TestCase):
             service.CONFIG_LINES,
             {cle: ligne for cle, (ligne, _valeurs) in tableau.items()},
         )
-        self.assertEqual(
-            service.PROGRAMS, tuple(en_ticks(tableau["deck_program"][1]))
-        )
-        self.assertEqual(
-            service.GAMES_VALUES, tuple(en_ticks(tableau["games"][1]))
-        )
-        bornes = re.findall(
-            r"\d+(?:\.\d+)?", tableau["session_refresh_sec"][1]
-        )
+        self.assertEqual(service.PROGRAMS, tuple(en_ticks(tableau["deck_program"][1])))
+        self.assertEqual(service.GAMES_VALUES, tuple(en_ticks(tableau["games"][1])))
+        bornes = re.findall(r"\d+(?:\.\d+)?", tableau["session_refresh_sec"][1])
         self.assertEqual(
             service.SESSION_REFRESH_RANGE,
             tuple(float(borne) for borne in bornes),
@@ -265,9 +257,7 @@ def verdict_du_chargeur(cas):
     with tempfile.TemporaryDirectory() as dossier:
         chemin = Path(dossier, "keymap.json")
         chemin.write_text(
-            json.dumps(
-                {"format": 1, "revision": 0, "layouts": cas["layouts"]}
-            ),
+            json.dumps({"format": 1, "revision": 0, "layouts": cas["layouts"]}),
             encoding="utf-8",
         )
         with contextlib.redirect_stderr(io.StringIO()):
@@ -455,9 +445,7 @@ class LeContratDesDispositions(unittest.TestCase):
         interdites = set(
             re.findall(
                 r"\b(C[a-z])\b",
-                valeur_du_contrat(
-                    r"none of the Unicode categories ([A-Za-z ,]+?)\. "
-                ),
+                valeur_du_contrat(r"none of the Unicode categories ([A-Za-z ,]+?)\. "),
             )
         )
         self.assertIn("Cc", interdites)
@@ -467,9 +455,7 @@ class LeContratDesDispositions(unittest.TestCase):
                 "format": 1,
                 "layouts": {
                     "0084": {
-                        "keys": [
-                            {"key": 0, "action": "tiles", "label": caractere}
-                        ]
+                        "keys": [{"key": 0, "action": "tiles", "label": caractere}]
                     }
                 },
             }
@@ -482,9 +468,7 @@ class LeContratDesDispositions(unittest.TestCase):
         self.assertLessEqual(sautees, interdites)
 
     def test_the_catalog_has_the_shape_the_contract_states(self):
-        forme = forme_du_contrat(
-            r'deck lock: `(\{"format": \d+, "actions": [^`]*)`'
-        )
+        forme = forme_du_contrat(r'deck lock: `(\{"format": \d+, "actions": [^`]*)`')
         avec = types.SimpleNamespace(home_button=object())
         sans = types.SimpleNamespace(home_button=None)
         charges = [
@@ -512,15 +496,9 @@ class LeContratDesDispositions(unittest.TestCase):
             r"being run, shows they have no home key, sorted, then "
             r"(`\w+` and `\w+`)"
         )
-        self.assertEqual(
-            re.findall(r"`(\w+)`", fixes), catalogue["actions"][-2:]
-        )
-        self.assertEqual(
-            ["plugin:sound", "plugin:timers"], catalogue["actions"][:-2]
-        )
-        motif_icone = valeur_du_contrat(
-            r"the icon names of the pattern `([^`]+)`"
-        )
+        self.assertEqual(re.findall(r"`(\w+)`", fixes), catalogue["actions"][-2:])
+        self.assertEqual(["plugin:sound", "plugin:timers"], catalogue["actions"][:-2])
+        motif_icone = valeur_du_contrat(r"the icon names of the pattern `([^`]+)`")
         self.assertEqual(sorted(icons.ICONS), catalogue["icons"])
         for nom in catalogue["icons"]:
             with self.subTest(icone=nom):
@@ -574,9 +552,7 @@ class LeContratDesDispositions(unittest.TestCase):
         """Revue 4 vue du deck : une disposition que l'extension écrit
         (valid) n'a aucune entrée sautée ni vidée par le chargeur."""
         valides = [
-            (nom, cas)
-            for nom, cas in fixtures_de_dispositions()
-            if cas["valid"]
+            (nom, cas) for nom, cas in fixtures_de_dispositions() if cas["valid"]
         ]
         self.assertTrue(valides)
         for nom, cas in valides:
@@ -772,8 +748,7 @@ class LAvertissementDuMenu(unittest.TestCase):
         self.piloter(["games"])
         sortie = self.jouer("_streamdeck_games_setting", ("2",))
         self.assertIn(
-            "Réglage verrouillé par Odoo (%s) : il sera reproposé."
-            % DESTINATION,
+            "Réglage verrouillé par Odoo (%s) : il sera reproposé." % DESTINATION,
             sortie,
         )
 

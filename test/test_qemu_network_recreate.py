@@ -118,9 +118,7 @@ class Parc:
         return ""
 
     def run(self, cmd, **kwargs):
-        propre = [
-            x for x in cmd if x not in ("virsh", "-c", NQ.DQ.LIBVIRT_URI)
-        ]
+        propre = [x for x in cmd if x not in ("virsh", "-c", NQ.DQ.LIBVIRT_URI)]
         self.lancees.append(propre)
         verbe, cible = propre[0], propre[-1]
         if verbe == "shutdown" and cible not in self.sourdes:
@@ -134,9 +132,7 @@ class Parc:
         return [c[0] for c in self.lancees]
 
 
-def lancer(
-    parc, args=None, hote=("192.168.2.0/24",), etat_reseau=(True, True)
-):
+def lancer(parc, args=None, hote=("192.168.2.0/24",), etat_reseau=(True, True)):
     """Lance recreer() sur un parc bouchonné. Rend (code, sortie)."""
     runner = mock.MagicMock()
     runner.dry_run = False
@@ -221,9 +217,7 @@ class LePrefixeVise(unittest.TestCase):
         de l'hôte donne au pont l'adresse de la passerelle, et la machine
         perd son accès au réseau au démarrage suivant."""
         parc = Parc({"vm-a": "running"})
-        code, texte = lancer(
-            parc, Args(prefix="192.168.2"), hote=("192.168.2.0/24",)
-        )
+        code, texte = lancer(parc, Args(prefix="192.168.2"), hote=("192.168.2.0/24",))
         self.assertEqual(1, code)
         self.assertNotIn("net-define", parc.verbes())
         self.assertIn("passerelle", texte)

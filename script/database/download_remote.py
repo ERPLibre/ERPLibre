@@ -2,9 +2,7 @@
 # © 2021-2026 TechnoLibre (http://www.technolibre.ca)
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
 
-print(
-    "This script only work with localhost:8069, not working with remote instance."
-)
+print("This script only work with localhost:8069, not working with remote instance.")
 
 import logging
 import os
@@ -121,14 +119,10 @@ def download_odoo_db():
             Path(provisoire).unlink(missing_ok=True)
             raise
 
-        logger.info(
-            f"Download successful! File saved at: {output_path.resolve()}"
-        )
+        logger.info(f"Download successful! File saved at: {output_path.resolve()}")
 
     except requests.exceptions.RequestException as e:
-        logger.error(
-            f"An error occurred while connecting to the Odoo server: {e}"
-        )
+        logger.error(f"An error occurred while connecting to the Odoo server: {e}")
     except Exception as e:
         logger.error(f"An unexpected error occurred: {e}")
 

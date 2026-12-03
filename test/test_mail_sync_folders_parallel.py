@@ -75,9 +75,7 @@ class ParallelCase(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.account = account_from_preset("perso", "moi@x.ca", "generic")
-        self.store = Store(
-            self.account, mode="clear", base=Path(self.tmp.name)
-        )
+        self.store = Store(self.account, mode="clear", base=Path(self.tmp.name))
         self.store.open()
         self.contenu = {}
         for rang, nom in enumerate(self.DOSSIERS, start=1):
@@ -119,9 +117,7 @@ class ParallelCase(unittest.TestCase):
         for nom in self.DOSSIERS:
             etat = self.store.folder_state(nom)
             if etat:
-                trouves += [
-                    m.subject for m in self.store.list_messages(etat["id"])
-                ]
+                trouves += [m.subject for m in self.store.list_messages(etat["id"])]
         return sorted(trouves)
 
 
@@ -140,9 +136,7 @@ class TestTheResultDoesNotChange(ParallelCase):
     def test_the_count_of_new_messages_is_the_whole_account(self):
         """Les rapports des liens sont FUSIONNÉS : l'appelant n'a pas à
         savoir combien ont servi."""
-        self.assertEqual(
-            self._syncer(3).sync().new_messages, len(self.DOSSIERS)
-        )
+        self.assertEqual(self._syncer(3).sync().new_messages, len(self.DOSSIERS))
 
     def test_one_link_gives_the_same_thing(self):
         self._syncer(1).sync()

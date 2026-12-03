@@ -108,9 +108,7 @@ class QemuAccessMixin:
             raw = input(
                 t("Which hosts? (numbers, comma-separated; blank = all): ")
             ).strip()
-            chosen = (
-                hosts if not raw else self._parse_index_selection(raw, hosts)
-            )
+            chosen = hosts if not raw else self._parse_index_selection(raw, hosts)
             # Déjà dans ~/.ssh/config : leur adresse y est, rien à réécrire.
             # Le `User` déclaré est repris tel quel : ces hôtes ne sont pas
             # forcément des VM ERPLibre, et leurs invitées suivent la même
@@ -143,9 +141,7 @@ class QemuAccessMixin:
             # le ProxyJump des enfants ni virt-manager n'auraient de nom.
             default_alias = "qemu-" + address.replace(".", "-")
             alias = (
-                input(
-                    f"{t('Name for ~/.ssh/config')} ({default_alias}): "
-                ).strip()
+                input(f"{t('Name for ~/.ssh/config')} ({default_alias}): ").strip()
                 or default_alias
             )
             if not user:
@@ -165,9 +161,7 @@ class QemuAccessMixin:
             if not ip:
                 print(f"  ⏭  {name}: {t('no IP')}")
                 continue
-            roots.append(
-                {"alias": name, "ip": ip, "user": self._qemu_vm_user(name)}
-            )
+            roots.append({"alias": name, "ip": ip, "user": self._qemu_vm_user(name)})
         return roots
 
     @staticmethod
@@ -210,9 +204,7 @@ class QemuAccessMixin:
                 if pve:
                     info = vm["pve"] if isinstance(vm["pve"], dict) else {}
                     if any(
-                        pve.get(k)
-                        and info.get(k)
-                        and str(pve[k]) != str(info[k])
+                        pve.get(k) and info.get(k) and str(pve[k]) != str(info[k])
                         for k in ("target", "vmid")
                     ):
                         continue
@@ -329,9 +321,7 @@ class QemuAccessMixin:
         print(f"\n  {t('Remote desktop kind:')}")
         print("  [1] RDP 3389 (GNOME Remote Desktop / xrdp) *")
         print("  [2] VNC 5901 (TigerVNC, Cinnamon on Arch)")
-        print(
-            f"  [3] {t('Hypervisor console (QEMU screen, no guest server)')}"
-        )
+        print(f"  [3] {t('Hypervisor console (QEMU screen, no guest server)')}")
         print(f"  [4] {t('Android emulator (adb 5555, then scrcpy)')}")
         print(f"  [5] {t('Graphical console (virt-viewer, built-in tunnel)')}")
         kind_answer = input(f"{t('Choice')} [1]: ").strip() or "1"
@@ -361,14 +351,10 @@ class QemuAccessMixin:
             host, from_ssh = self._qemu_self_address()
             user = os.environ.get("USER", "user")
             if not from_ssh:
-                print(
-                    f"  ⚠ {t('Not in an SSH session: check the host address.')}"
-                )
+                print(f"  ⚠ {t('Not in an SSH session: check the host address.')}")
             print(f"\n    ssh -N -L {local}:{ip}:{port} {user}@{host}\n")
             print(f"  ⚠ {t('No ~/.ssh/config entry; see SSH configuration.')}")
-        print(
-            f"  {t('then point your client at')} localhost:{local}  ({kind})"
-        )
+        print(f"  {t('then point your client at')} localhost:{local}  ({kind})")
         print(f"  {t('The tunnel stays open as long as that ssh runs.')}")
 
     @staticmethod
@@ -562,9 +548,7 @@ class QemuAccessMixin:
                 f"\n    ssh -XC {target} '{emu} -avd {avd} "
                 f"{self._QEMU_EMULATOR_FLAGS}'\n"
             )
-            print(
-                f"  {t('X11 compression is on (-XC); the screen is 540x1140.')}"
-            )
+            print(f"  {t('X11 compression is on (-XC); the screen is 540x1140.')}")
             return
 
         print(f"\n  {t('Starting the emulator without a window...')}")
@@ -642,9 +626,7 @@ class QemuAccessMixin:
             # Inutile de redire comment le démarrer : on vient de le faire.
             print(f"\n  {t('1. Emulator started, without a window.')}")
         else:
-            print(
-                f"\n  {t('1. In the VM, start the emulator WITHOUT a window:')}"
-            )
+            print(f"\n  {t('1. In the VM, start the emulator WITHOUT a window:')}")
             print(
                 f"\n    ssh {target} '{self._QEMU_EMULATOR_BIN} "
                 f"-avd {self._QEMU_AVD_NAME} -no-window "
@@ -660,21 +642,16 @@ class QemuAccessMixin:
             host, from_ssh = self._qemu_self_address()
             user = os.environ.get("USER", "user")
             if not from_ssh:
-                print(
-                    f"  ⚠ {t('Not in an SSH session: check the host address.')}"
-                )
+                print(f"  ⚠ {t('Not in an SSH session: check the host address.')}")
             # DEUX sauts, et non un seul vers l'hyperviseur : l'émulateur
             # n'écoute que sur le 127.0.0.1 de la VM — « ss -ltn » le montre, et
             # l'hyperviseur reçoit un refus sur IP_VM:5555. Or « localhost » se
             # résout sur le DERNIER hôte de la chaîne : la VM doit donc être ce
             # dernier saut, l'hyperviseur n'étant que le relais (-J).
             print(
-                f"\n    ssh -N -L {port}:localhost:{port}"
-                f" -J {user}@{host} {target}\n"
+                f"\n    ssh -N -L {port}:localhost:{port} -J {user}@{host} {target}\n"
             )
-            print(
-                f"  {t('(the hypervisor only relays; -J puts the VM last)')}"
-            )
+            print(f"  {t('(the hypervisor only relays; -J puts the VM last)')}")
         print(f"  {t('3. Then, still on your workstation:')}")
         print(f"\n    adb connect localhost:{port}")
         print(f"    scrcpy -s localhost:{port}\n")
@@ -707,8 +684,7 @@ class QemuAccessMixin:
             return
         print(f"  ✅ {t('Tunnel open on localhost:')}{port}")
         print(
-            f"  {t('Then:')} adb connect localhost:{port}"
-            f" && scrcpy -s localhost:{port}"
+            f"  {t('Then:')} adb connect localhost:{port} && scrcpy -s localhost:{port}"
         )
         print(f'  {t("To close it:")} pkill -f "{port}:localhost:{port}"')
 
@@ -772,17 +748,13 @@ class QemuAccessMixin:
         Sans lui, l'argv reste « virt-viewer -c <uri> <domaine> ».
         """
         domain = name.rsplit("+", 1)[-1] if src == "ssh_config" else name
-        display = os.environ.get("DISPLAY") or os.environ.get(
-            "WAYLAND_DISPLAY"
-        )
+        display = os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")
         if src == "ssh_config":
             # L'hyperviseur est le ProxyJump déclaré : c'est lui qui fait
             # tourner le QEMU de cette VM, pas la VM elle-même.
             jump = self._ssh_proxyjump(name)
             if not jump:
-                print(
-                    f"\n  ⚠ {t('No ProxyJump for this host in ~/.ssh/config.')}"
-                )
+                print(f"\n  ⚠ {t('No ProxyJump for this host in ~/.ssh/config.')}")
                 print(f"  {t('Cannot tell which machine runs its QEMU.')}")
                 return
             uri = f"qemu+ssh://{jump}/system"
@@ -820,10 +792,7 @@ class QemuAccessMixin:
             print(f"  ⚠ {t('Not in an SSH session: check the host address.')}")
         print(f"  {t('A ~/.ssh/config alias works there too.')}")
         print(f"  {t('It builds its own tunnel; no ssh -L to keep open.')}")
-        print(
-            f"  {t('Missing? Install virt-viewer:')} apt / dnf / pacman"
-            " / zypper"
-        )
+        print(f"  {t('Missing? Install virt-viewer:')} apt / dnf / pacman / zypper")
 
     def _qemu_console_tunnel(self, name, src):
         """Tunnel vers l'ÉCRAN QEMU d'une VM, pas vers un serveur de l'invité.
@@ -854,9 +823,7 @@ class QemuAccessMixin:
             jump = self._ssh_proxyjump(name)
             domain = name.rsplit("+", 1)[-1]
             if not jump:
-                print(
-                    f"\n  ⚠ {t('No ProxyJump for this host in ~/.ssh/config.')}"
-                )
+                print(f"\n  ⚠ {t('No ProxyJump for this host in ~/.ssh/config.')}")
                 print(f"  {t('Cannot tell which machine runs its QEMU.')}")
                 return
         port = self._qemu_vnc_port(domain, jump)
@@ -872,12 +839,8 @@ class QemuAccessMixin:
         if not port:
             print(f"\n  ⚠ {t('This VM exposes no VNC port.')}")
             print(f"  {t('Its display is likely spice with listen=none:')}")
-            print(
-                f"    {pre}{su}virsh dumpxml {domain} | grep -A2 '<graphics'"
-            )
-            print(
-                f"  {t('To open it on the loopback (VM restart required):')}"
-            )
+            print(f"    {pre}{su}virsh dumpxml {domain} | grep -A2 '<graphics'")
+            print(f"  {t('To open it on the loopback (VM restart required):')}")
             print(f"    {pre}{su}virsh destroy {domain}")
             print(
                 f"    {pre}{su}virsh edit {domain}   # <graphics type='vnc'"
@@ -892,9 +855,7 @@ class QemuAccessMixin:
             host, from_ssh = self._qemu_self_address()
             user = os.environ.get("USER", "user")
             if not from_ssh:
-                print(
-                    f"  ⚠ {t('Not in an SSH session: check the host address.')}"
-                )
+                print(f"  ⚠ {t('Not in an SSH session: check the host address.')}")
             target = f"{user}@{host}"
         print(f"\n  {t('Run this on YOUR workstation:')}")
         print(f"\n    ssh -N -L {port}:127.0.0.1:{port} {target}\n")
@@ -940,9 +901,7 @@ class QemuAccessMixin:
         sert par un TICKET, sur son interface web (« qm vncproxy » ouvre un
         websocket authentifié, pas un socket qu'on relaie). Un « ssh -L » vers
         un port VNC n'y trouve rien, quel que soit le port."""
-        print(
-            f"\n  ⚠ {t('This hypervisor is Proxmox VE: it has no libvirt.')}"
-        )
+        print(f"\n  ⚠ {t('This hypervisor is Proxmox VE: it has no libvirt.')}")
         print(f"  {t('Its screen is served by a ticket, not by a VNC port.')}")
         print(f"\n  {t('Two ways in:')}")
         print(f"  • {t('the serial console, VMID from the Proxmox menu:')}")
@@ -951,9 +910,7 @@ class QemuAccessMixin:
         print(f"  • {t('the web interface, through a tunnel:')}")
         print(f"      ssh -N -L 8006:127.0.0.1:8006 {jump}")
         print(f"      https://localhost:8006  →  {t('VM')} → Console")
-        print(
-            f"\n  {t('TODO > Execute > Deploy > Proxmox VE does the first.')}"
-        )
+        print(f"\n  {t('TODO > Execute > Deploy > Proxmox VE does the first.')}")
 
     @staticmethod
     def _qemu_vnc_port(domain, jump=""):
@@ -969,13 +926,9 @@ class QemuAccessMixin:
         """
         base = ["virsh", "--connect", "qemu:///system", "vncdisplay", domain]
         for argv in (base, ["sudo", "-n"] + base):
-            cmd = (
-                (["ssh", "-o", "BatchMode=yes", jump] + argv) if jump else argv
-            )
+            cmd = (["ssh", "-o", "BatchMode=yes", jump] + argv) if jump else argv
             try:
-                res = subprocess.run(
-                    cmd, capture_output=True, text=True, timeout=25
-                )
+                res = subprocess.run(cmd, capture_output=True, text=True, timeout=25)
             except (OSError, subprocess.SubprocessError):
                 continue
             if res.returncode != 0:
@@ -996,8 +949,7 @@ class QemuAccessMixin:
         if not roots:
             return
         raw = input(
-            f"{t('Depth (1 = these machines only, default:')}"
-            f" {self._QEMU_SSH_DEPTH}): "
+            f"{t('Depth (1 = these machines only, default:')} {self._QEMU_SSH_DEPTH}): "
         ).strip()
         try:
             max_depth = max(1, int(raw)) if raw else self._QEMU_SSH_DEPTH
@@ -1015,9 +967,7 @@ class QemuAccessMixin:
             return []
         for i, name in enumerate(names, 1):
             print(f"  [{i}] {name}")
-        raw = input(
-            t("Which VMs? (numbers, comma-separated; blank = all): ")
-        ).strip()
+        raw = input(t("Which VMs? (numbers, comma-separated; blank = all): ")).strip()
         if not raw:
             return names
         chosen = self._parse_index_selection(raw, names)
@@ -1216,17 +1166,13 @@ class QemuAccessMixin:
             # closing : une exception levée ICI, pendant la question du
             # repli, ferme le générateur sur-le-champ et tue ses sondes, au
             # lieu d'attendre que la trace de l'exception le libère.
-            with contextlib.closing(
-                self._qemu_ssh_probe_level(frontier)
-            ) as probes:
+            with contextlib.closing(self._qemu_ssh_probe_level(frontier)) as probes:
                 for parent, (status, found) in probes:
                     if status == "auth":
                         # C'EST ici qu'une clé manquante se manifeste, pas
                         # avant : on ne parle d'identité qu'une fois
                         # l'identité refusée.
-                        status, found = self._qemu_ssh_retry_with_key(
-                            parent, found
-                        )
+                        status, found = self._qemu_ssh_retry_with_key(parent, found)
                         # Une clé a pu naître de cet échange : les entrées
                         # écrites ensuite doivent la nommer.
                         identity = (
@@ -1244,10 +1190,7 @@ class QemuAccessMixin:
                     if status == "denied":
                         # virsh est là mais ne répond pas : c'est un DROIT qui
                         # manque, pas un logiciel. Le dire, et donner le geste.
-                        print(
-                            f"  🔒 {parent}: "
-                            f"{t('virsh present but not accessible')}"
-                        )
+                        print(f"  🔒 {parent}: {t('virsh present but not accessible')}")
                         geste = t("Add the user to the libvirt group there:")
                         print(f"       {geste}")
                         continue
@@ -1297,8 +1240,7 @@ class QemuAccessMixin:
         for item in entries:
             via = f"  ({t('via')} {item['parent']})" if item["parent"] else ""
             print(
-                f"  ssh {' '.join(item['names']):<40}"
-                f" {item['user']}@{item['ip']}{via}"
+                f"  ssh {' '.join(item['names']):<40} {item['user']}@{item['ip']}{via}"
             )
 
         # Les machines qui hébergent QEMU sont celles qui valent d'être

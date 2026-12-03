@@ -67,9 +67,7 @@ def lancer(cmd, *, grace=0.0, **popen):
         if nom in popen:
             raise TypeError(f"lancer() fixe lui-même {nom}")
     popen.setdefault("stdin", subprocess.DEVNULL)
-    return Groupe(
-        subprocess.Popen(cmd, start_new_session=True, **popen), grace
-    )
+    return Groupe(subprocess.Popen(cmd, start_new_session=True, **popen), grace)
 
 
 class Groupe:
@@ -152,9 +150,7 @@ class Groupe:
             sonde.register(fd, select.POLLIN)
             while not sonde.poll(_reste_ms(echeance)):
                 if echeance is not None and time.monotonic() >= echeance:
-                    raise subprocess.TimeoutExpired(
-                        self.processus.args, timeout
-                    )
+                    raise subprocess.TimeoutExpired(self.processus.args, timeout)
         finally:
             os.close(fd)
         self._recolter(balayer_avant=True)
@@ -187,9 +183,7 @@ class Groupe:
             fin = self._fin_grace
             pause = 0.02
             while (
-                fin is not None
-                and time.monotonic() < fin
-                and _autres_membres(self.pid)
+                fin is not None and time.monotonic() < fin and _autres_membres(self.pid)
             ):
                 # Relire /proc coûte quelques millisecondes : la pause
                 # s'allonge, chaque fil qui attend un groupe en fait autant.
@@ -259,15 +253,9 @@ class Groupe:
                     if entree:
                         p.stdin.write(entree)
                     p.stdin.close()
-        self.attendre(
-            None if echeance is None else max(0, echeance - time.monotonic())
-        )
+        self.attendre(None if echeance is None else max(0, echeance - time.monotonic()))
         for fil in self._lecteurs:
-            fil.join(
-                None
-                if echeance is None
-                else max(0, echeance - time.monotonic())
-            )
+            fil.join(None if echeance is None else max(0, echeance - time.monotonic()))
             if fil.is_alive():
                 raise subprocess.TimeoutExpired(p.args, timeout)
         return self._lus.get("stdout"), self._lus.get("stderr")
@@ -301,11 +289,7 @@ def membres(pgid):
         except (OSError, IndexError):
             continue
         # champs[0] : l'état ; champs[2] : le groupe de processus.
-        if (
-            len(champs) > 2
-            and champs[2] == str(pgid).encode()
-            and champs[0] != b"Z"
-        ):
+        if len(champs) > 2 and champs[2] == str(pgid).encode() and champs[0] != b"Z":
             trouves.append(int(nom))
     return trouves
 

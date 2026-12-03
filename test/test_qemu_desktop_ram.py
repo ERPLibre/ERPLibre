@@ -225,9 +225,7 @@ class TestLaCli(unittest.TestCase):
         todo._qemu_image_lines = lambda spec: []
         todo._qemu_sudo_lines = lambda: []
         spec = {
-            "vms": [
-                dict(self._vm("vm-deb-gnome", "debian", 1024), desktop="gnome")
-            ],
+            "vms": [dict(self._vm("vm-deb-gnome", "debian", 1024), desktop="gnome")],
             "desktop": "gnome",
             "install": None,
             "ssh_key": "/k.pub",
@@ -286,9 +284,7 @@ class TestLeSystemeAtteintLeBureau(unittest.TestCase):
 
     def test_desktop_only(self):
         todo, appels = self._todo()
-        cmd = todo._qemu_erplibre_remote_cmd(
-            None, desktop="gnome", distro="fedora"
-        )
+        cmd = todo._qemu_erplibre_remote_cmd(None, desktop="gnome", distro="fedora")
         self.assertEqual(
             [("gnome", "deb", {"distro": "fedora", "keep_login": False})],
             appels,
@@ -297,9 +293,7 @@ class TestLeSystemeAtteintLeBureau(unittest.TestCase):
 
     def test_with_erplibre(self):
         todo, appels = self._todo()
-        cmd = todo._qemu_erplibre_remote_cmd(
-            "develop", desktop="gnome", distro="arch"
-        )
+        cmd = todo._qemu_erplibre_remote_cmd("develop", desktop="gnome", distro="arch")
         self.assertEqual(
             [("gnome", "deb", {"distro": "arch", "keep_login": False})],
             appels,
@@ -316,9 +310,7 @@ class TestLeSystemeAtteintLeBureau(unittest.TestCase):
             captures["vms"] = vms
             raise _Arret
 
-        with mock.patch(
-            "script.todo.qemu_install_monitor.launch_installs", lancer
-        ):
+        with mock.patch("script.todo.qemu_install_monitor.launch_installs", lancer):
             with self.assertRaises(_Arret):
                 todo._qemu_install_erplibre_monitored(
                     ["vm-a", "vm-b"],

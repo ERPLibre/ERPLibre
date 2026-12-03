@@ -280,9 +280,7 @@ class LeVerrouEtLeMenu(unittest.TestCase):
     def test_the_menu_offers_it_dry_and_for_real(self):
         from script.todo.longtest_menu import SCRIPTS_DEFAISABLES
 
-        menu = (RACINE / "script/todo/longtest_menu.py").read_text(
-            encoding="utf-8"
-        )
+        menu = (RACINE / "script/todo/longtest_menu.py").read_text(encoding="utf-8")
         self.assertIn("ERPLibre on NixOS: run it", menu)
         self.assertIn("ERPLibre on NixOS: plan only (dry-run)", menu)
         self.assertIn("install_nixos.py", SCRIPTS_DEFAISABLES)
@@ -290,9 +288,7 @@ class LeVerrouEtLeMenu(unittest.TestCase):
     def test_the_menu_does_not_pass_a_depth(self):
         """Une seule machine : « --depth » n'a pas de sens ici, et le script
         le refuserait."""
-        menu = (RACINE / "script/todo/longtest_menu.py").read_text(
-            encoding="utf-8"
-        )
+        menu = (RACINE / "script/todo/longtest_menu.py").read_text(encoding="utf-8")
         bloc = menu.split('if script == "install_nixos.py":')[1][:400]
         self.assertNotIn("--depth", bloc)
 

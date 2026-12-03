@@ -113,9 +113,7 @@ class DetachFromTerminal(unittest.TestCase):
         self.assertIs(subprocess.DEVNULL, kw["stdin"])
 
     def test_apt_get_with_capture_is_detached_too(self):
-        argv, kw, _ = self._lancer(
-            ["apt-get", "install", "-f", "-y"], capture=True
-        )
+        argv, kw, _ = self._lancer(["apt-get", "install", "-f", "-y"], capture=True)
         self.assertEqual("Dpkg::Use-Pty=0", argv[2])
         self.assertIs(subprocess.DEVNULL, kw["stdin"])
 
@@ -170,9 +168,7 @@ class DetachFromTerminal(unittest.TestCase):
         )
         with (
             mock.patch.object(DQ, "detect_pkg_manager", return_value=pm),
-            mock.patch.object(
-                DQ, "host_packages", return_value=["qemu-utils"]
-            ),
+            mock.patch.object(DQ, "host_packages", return_value=["qemu-utils"]),
             mock.patch.object(DQ.subprocess, "Popen", FauxPopen),
             redirect_stdout(io.StringIO()),
         ):

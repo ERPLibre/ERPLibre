@@ -60,9 +60,7 @@ def main():
 
     lst_database_to_delete = []
     if config.database:
-        lst_database_to_delete = [
-            a.strip() for a in config.database.split(",")
-        ]
+        lst_database_to_delete = [a.strip() for a in config.database.split(",")]
 
     cmd_all = "parallel :::"
     cmd_end = ""

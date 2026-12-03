@@ -263,15 +263,13 @@ class AssistantMenuMixin:
             for serveur in connus:
                 marque = (
                     f"  ({t('in use')})"
-                    if state["serveur"]
-                    and state["serveur"].handle == serveur.handle
+                    if state["serveur"] and state["serveur"].handle == serveur.handle
                     else ""
                 )
                 choices.append(
                     {
                         "prompt_description": (
-                            f"{serveur.label} — {self._llm_label(serveur)}"
-                            f"{marque}"
+                            f"{serveur.label} — {self._llm_label(serveur)}{marque}"
                         )
                     }
                 )
@@ -398,17 +396,11 @@ class AssistantMenuMixin:
                         f"{t('Here (127.0.0.1)')}  ({t('11 ports, instant')})"
                     )
                 },
-                {
-                    "prompt_description": t(
-                        "The QEMU VMs of this machine (virsh)"
-                    )
-                },
+                {"prompt_description": t("The QEMU VMs of this machine (virsh)")},
                 {"prompt_description": t("The hosts of ~/.ssh/config")},
             ]
             for interface in reseaux:
-                pont = (
-                    f" ({t('libvirt bridge')})" if interface.is_bridge else ""
-                )
+                pont = f" ({t('libvirt bridge')})" if interface.is_bridge else ""
                 choices.append(
                     {
                         "prompt_description": (
@@ -419,9 +411,7 @@ class AssistantMenuMixin:
                     }
                 )
             choices.append({"prompt_description": t("An address I type")})
-            choices.append(
-                {"prompt_description": t("A network I type (CIDR)")}
-            )
+            choices.append({"prompt_description": t("A network I type (CIDR)")})
             choices.append(
                 {"prompt_description": t("The networks of a machine over SSH")}
             )
@@ -478,10 +468,7 @@ class AssistantMenuMixin:
             if adresse:
                 adresses.append(adresse)
             else:
-                print(
-                    f"  {nom} —"
-                    f" {t('Host without an address — listed as unknown')}"
-                )
+                print(f"  {nom} — {t('Host without an address — listed as unknown')}")
         if adresses:
             self._llm_probe_and_keep(adresses)
 
@@ -547,11 +534,7 @@ class AssistantMenuMixin:
         for interface in reseaux:
             pont = f" ({t('libvirt bridge')})" if interface.is_bridge else ""
             choices.append(
-                {
-                    "prompt_description": (
-                        f"{interface.cidr} · {interface.name}{pont}"
-                    )
-                }
+                {"prompt_description": (f"{interface.cidr} · {interface.name}{pont}")}
             )
         print(t("read on %s, swept from here") % alias)
         try:
@@ -603,18 +586,13 @@ class AssistantMenuMixin:
         if not jobs:
             print(f"⚠ {t('Wider than a /24 is refused.')}")
             print(
-                t(
-                    "The /24 is an assumption: a prefix does not follow from"
-                    " an address."
-                )
+                t("The /24 is an assumption: a prefix does not follow from an address.")
             )
             return
         toutes = sorted({ip for ip, _ in jobs})
         voisins = set(llm_disc.neigh_hosts(llm_disc.run_ip(["neigh"])))
         deja_vus = [adresse for adresse in toutes if adresse in voisins]
-        print(
-            f"⚠ {t('Sweeping the network reaches machines you did not name.')}"
-        )
+        print(f"⚠ {t('Sweeping the network reaches machines you did not name.')}")
         question = t("Sweep %s addresses × %s ports on %s?") % (
             len(toutes),
             len(llm_fp.PORTS),
@@ -700,9 +678,7 @@ class AssistantMenuMixin:
         from script.todo.assistant import discover as llm_disc
 
         adresses = list(dict.fromkeys(adresses))
-        jobs = [
-            (adresse, port) for adresse in adresses for port in llm_fp.PORTS
-        ]
+        jobs = [(adresse, port) for adresse in adresses for port in llm_fp.PORTS]
         etiquette = cible or ", ".join(adresses[:3])
         combien = self._llm_count(len(adresses), "host", "hosts")
         combien_ports = self._llm_count(len(llm_fp.PORTS), "port", "ports")
@@ -710,8 +686,7 @@ class AssistantMenuMixin:
         # plusieurs secondes se lit comme un blocage, et l'en-tête est ce qui
         # dit ce qu'on attend et comment l'interrompre.
         print(
-            f"🔎 {etiquette} · {combien} × {combien_ports}"
-            f" · {t('Ctrl+C interrupts')}",
+            f"🔎 {etiquette} · {combien} × {combien_ports} · {t('Ctrl+C interrupts')}",
             flush=True,
         )
         debut = time.monotonic()
@@ -769,11 +744,7 @@ class AssistantMenuMixin:
                 print(f"  ⚠ {t('Only part of that network was swept.')}")
             self._llm_nothing_found()
             return
-        mot = (
-            t("server recognized")
-            if len(trouves) == 1
-            else t("servers recognized")
-        )
+        mot = t("server recognized") if len(trouves) == 1 else t("servers recognized")
         print(
             f"  {len(trouves)} {mot},"
             f" {self._llm_count(len(adresses), 'host swept', 'hosts swept')}"
@@ -895,17 +866,9 @@ class AssistantMenuMixin:
                 else t("No session on this machine.")
             )
             choices = [
-                {
-                    "prompt_description": (
-                        f"{t('List local sessions')}  ({compte})"
-                    )
-                },
+                {"prompt_description": (f"{t('List local sessions')}  ({compte})")},
                 {"prompt_description": t("Ask a question to a session")},
-                {
-                    "prompt_description": t(
-                        "Resume a session in a new terminal"
-                    )
-                },
+                {"prompt_description": t("Resume a session in a new terminal")},
             ]
             try:
                 status = click.prompt(self.fill_help_info(choices))
@@ -1043,9 +1006,7 @@ class AssistantMenuMixin:
             session_id=session.session_id, cwd=session.cwd, fork=fork
         )
         try:
-            texte, faits = backend.send(
-                [{"role": "user", "content": question}]
-            )
+            texte, faits = backend.send([{"role": "user", "content": question}])
         except Exception as panne:
             print(f"⚠ {panne}")
             return
@@ -1073,9 +1034,7 @@ class AssistantMenuMixin:
         session = self._claude_choisir(flotte)
         if session is None:
             return
-        commande = (
-            f"{shlex.quote(chemin)} --resume {shlex.quote(session.session_id)}"
-        )
+        commande = f"{shlex.quote(chemin)} --resume {shlex.quote(session.session_id)}"
         if not getattr(self.execute, "cmd_source_default", ""):
             print(t("No terminal can be opened here. Paste this command:"))
             print(f"  cd {shlex.quote(session.cwd)} && {commande}")
@@ -1118,9 +1077,7 @@ class AssistantMenuMixin:
         compatibles = sum(
             1 for _, verdict, _ in self._llm_apparier(gpts) if verdict == "ok"
         )
-        return (
-            f"{t('gpt tools')}  ({len(gpts)}, {compatibles} {t('compatible')})"
-        )
+        return f"{t('gpt tools')}  ({len(gpts)}, {compatibles} {t('compatible')})"
 
     def _llm_apparier(self, gpts):
         """[(gpt, verdict, raison)] — chaque outil confronté au serveur.
@@ -1142,15 +1099,12 @@ class AssistantMenuMixin:
                 port=serveur.port,
                 host=serveur.host,
             )
-            state["caps"] = caps_mod.read(
-                empreinte, serveur.host, serveur.port
-            )
+            state["caps"] = caps_mod.read(empreinte, serveur.host, serveur.port)
             state["caps_cle"] = cle
         caps = state["caps"]
         hosting = serveur.hosting
         return [
-            (outil,) + caps_mod.match(outil.requires, caps, hosting)
-            for outil in gpts
+            (outil,) + caps_mod.match(outil.requires, caps, hosting) for outil in gpts
         ]
 
     def _llm_gpt_catalogue(self):
@@ -1373,9 +1327,7 @@ class AssistantMenuMixin:
         kp = self.kdbx_manager.get_kdbx()
         if not kp:
             return ""
-        titre = self.config_file.get_config_value(
-            ["kdbx_config", "openai", "kdbx_key"]
-        )
+        titre = self.config_file.get_config_value(["kdbx_config", "openai", "kdbx_key"])
         entree = kp.find_entries_by_title(titre, first=True)
         return getattr(entree, "password", "") or ""
 
@@ -1422,12 +1374,7 @@ class AssistantMenuMixin:
             serveur = REPLI_OPENAI
             cle = self._llm_openai_key()
             if not cle:
-                print(
-                    t(
-                        "The vault holds no OpenAI key: configure a server or"
-                        " a key."
-                    )
-                )
+                print(t("The vault holds no OpenAI key: configure a server or a key."))
                 return
             print(f"↑ {t('via api.openai.com (key from the vault)')}")
         elif serveur.secret_ref:
@@ -1449,9 +1396,7 @@ class AssistantMenuMixin:
                 # La porte a refusé, ou l'utilisateur a annulé : rien ne part,
                 # et la conversation ne s'ouvre pas avec un contexte amputé.
                 return
-            systeme = "\n\n".join(
-                part for part in (outil.system, joint) if part
-            )
+            systeme = "\n\n".join(part for part in (outil.system, joint) if part)
         backend = llm_backends.HttpBackend(
             serveur,
             serveur.model,
@@ -1520,8 +1465,7 @@ class AssistantMenuMixin:
             lignes = len(tour.text.splitlines())
             if lignes > 1:
                 print(
-                    f"── {lignes} {t('lines')} ·"
-                    f" {t('/save to write it to a file')} ──"
+                    f"── {lignes} {t('lines')} · {t('/save to write it to a file')} ──"
                 )
 
     @staticmethod
@@ -1583,9 +1527,7 @@ class AssistantMenuMixin:
         base = os.path.join(os.path.expanduser("~/.erplibre"), "assistant")
         os.makedirs(base, mode=0o700, exist_ok=True)
         os.chmod(base, 0o700)
-        chemin = os.path.join(
-            base, f"conversation-{len(conversation.turns)}.md"
-        )
+        chemin = os.path.join(base, f"conversation-{len(conversation.turns)}.md")
         drapeaux = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
         with os.fdopen(os.open(chemin, drapeaux, 0o600), "w") as fichier:
             fichier.write(conversation.transcript())

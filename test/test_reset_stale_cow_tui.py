@@ -49,9 +49,7 @@ class TestBothScreens(unittest.TestCase):
     def setUp(self):
         from script.todo import todo_i18n
 
-        self.addCleanup(
-            setattr, todo_i18n, "_current_lang", todo_i18n._current_lang
-        )
+        self.addCleanup(setattr, todo_i18n, "_current_lang", todo_i18n._current_lang)
         todo_i18n._current_lang = "en"
 
     def test_the_diff_shows_what_the_copy_holds(self):

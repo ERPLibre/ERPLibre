@@ -108,8 +108,7 @@ class _Entrees:
         self.demandes.append(invite)
         if not self.reponses:
             raise AssertionError(
-                "question sans réponse : %r après %d"
-                % (invite, len(self.demandes) - 1)
+                "question sans réponse : %r après %d" % (invite, len(self.demandes) - 1)
             )
         return self.reponses.pop(0)
 
@@ -148,16 +147,10 @@ class TestMenuFonctionsPures(unittest.TestCase):
         l'interpréteur du CLI, qui ne l'a pas ; la cible seule enverrait
         un classeur au même interpréteur, qui ne sait pas le lire.
         """
-        self.assertEqual(
-            self.menu._transform_fmt_moteur("csv", "xlsx"), "xlsx"
-        )
+        self.assertEqual(self.menu._transform_fmt_moteur("csv", "xlsx"), "xlsx")
         self.assertEqual(self.menu._transform_fmt_moteur("xls", "csv"), "xls")
-        self.assertEqual(
-            self.menu._transform_fmt_moteur("csv", "json"), "json"
-        )
-        self.assertEqual(
-            self.menu._transform_fmt_moteur("access", "xlsx"), "access"
-        )
+        self.assertEqual(self.menu._transform_fmt_moteur("csv", "json"), "json")
+        self.assertEqual(self.menu._transform_fmt_moteur("access", "xlsx"), "access")
 
     def test_la_table_va_TOUJOURS_sous_private(self):
         """Elle ré-identifie la copie à elle seule : la poser à côté du
@@ -169,9 +162,7 @@ class TestMenuFonctionsPures(unittest.TestCase):
         ):
             with self.subTest(destination=destination):
                 table = self.menu._transform_table_par_defaut(destination)
-                self.assertTrue(
-                    table.startswith(_tm().SORTIE_PAR_DEFAUT), table
-                )
+                self.assertTrue(table.startswith(_tm().SORTIE_PAR_DEFAUT), table)
                 self.assertTrue(table.endswith(".table.json"), table)
 
     def test_deux_livraisons_de_meme_nom_ne_partagent_pas_leur_table(self):
@@ -323,9 +314,7 @@ class TestMenuQuestions(unittest.TestCase):
         """Elles ne se voient pas dans les cellules et ne se devinent
         pas : la réponse change ce que la copie porte."""
         entrees = self._repondre("o", "", "", "n", "o", "n")
-        rapport = dict(
-            self.RAPPORT, hors_cellules={"macros": 1, "graphiques": 2}
-        )
+        rapport = dict(self.RAPPORT, hors_cellules={"macros": 1, "graphiques": 2})
         options = self.menu._transform_ask_options(rapport)
         self.assertTrue(options["garder_macros"])
         self.assertFalse(options["garder_graphiques"])
@@ -356,9 +345,7 @@ class TestMenuQuestions(unittest.TestCase):
         self._repondre("o", "", "", "n")
         self.menu._transform_ask_options(self.RAPPORT)
         rendu = self.sortie.getvalue()
-        self.assertIn(
-            todo_i18n.t("column(s) left untouched, chosen on screen"), rendu
-        )
+        self.assertIn(todo_i18n.t("column(s) left untouched, chosen on screen"), rendu)
         self.assertIn("2 ", rendu)
         self.assertNotIn(todo_i18n.t("no column left untouched"), rendu)
 
@@ -383,9 +370,7 @@ class TestMenuQuestions(unittest.TestCase):
         self._repondre("o", "", "", "n")
         self.menu._transform_ask_options(self.RAPPORT)
         rendu = self.sortie.getvalue()
-        self.assertIn(
-            todo_i18n.t("sheet(s) with no header row on screen"), rendu
-        )
+        self.assertIn(todo_i18n.t("sheet(s) with no header row on screen"), rendu)
         self.assertNotIn(todo_i18n.t("the header row is left readable"), rendu)
 
     def test_un_empan_declare_laisse_l_en_tete_protege(self):
@@ -397,9 +382,7 @@ class TestMenuQuestions(unittest.TestCase):
         self.menu._transform_ask_options(self.RAPPORT)
         rendu = self.sortie.getvalue()
         self.assertIn(todo_i18n.t("the header row is left readable"), rendu)
-        self.assertNotIn(
-            todo_i18n.t("sheet(s) with no header row on screen"), rendu
-        )
+        self.assertNotIn(todo_i18n.t("sheet(s) with no header row on screen"), rendu)
 
     def test_une_feuille_ABSENTE_de_la_table_garde_son_en_tete(self):
         """Absente veut dire « mesure-la », non « elle n'en a pas »."""
@@ -440,9 +423,7 @@ class TestMenuQuestions(unittest.TestCase):
         for rang in range(len(valides)):
             with self.subTest(rang=rang):
                 entrees = self._repondre(*(valides[:rang] + ["0"]))
-                self.assertIsNone(
-                    self.menu._transform_ask_options(self.RAPPORT)
-                )
+                self.assertIsNone(self.menu._transform_ask_options(self.RAPPORT))
                 self.assertEqual(len(entrees.demandes), rang + 1)
 
     def test_une_cible_inconnue_est_refusee(self):
@@ -466,9 +447,7 @@ class TestMenuQuestions(unittest.TestCase):
     def test_le_nom_de_feuille_se_resout_sans_la_casse(self):
         """Le nom rendu est celui du CLASSEUR, non celui tapé : la portée
         s'apparie ensuite par égalité exacte."""
-        self._repondre(
-            "o", "", "", "o", "  ventes , ACHATS ", "", "", "", "", "", ""
-        )
+        self._repondre("o", "", "", "o", "  ventes , ACHATS ", "", "", "", "", "", "")
         options = self.menu._transform_ask_options(self.RAPPORT)
         self.assertEqual(options["feuilles"], ["Ventes", "Achats"])
 
@@ -481,12 +460,8 @@ class TestMenuQuestions(unittest.TestCase):
 
     # -- macros et graphiques ------------------------------------------
     def test_les_macros_ne_se_demandent_que_si_le_fichier_en_a(self):
-        entrees = self._repondre(
-            "o", "", "", "o", "", "", "", "", "", "", "", "o", "n"
-        )
-        rapport = dict(
-            self.RAPPORT, hors_cellules={"macros": 1, "graphiques": 2}
-        )
+        entrees = self._repondre("o", "", "", "o", "", "", "", "", "", "", "", "o", "n")
+        rapport = dict(self.RAPPORT, hors_cellules={"macros": 1, "graphiques": 2})
         options = self.menu._transform_ask_options(rapport)
         self.assertTrue(options["garder_macros"])
         self.assertFalse(options["garder_graphiques"])
@@ -495,12 +470,8 @@ class TestMenuQuestions(unittest.TestCase):
     def test_une_conversion_hors_xlsx_ne_les_demande_pas(self):
         """Un csv ne porte ni macro ni graphique : poser la question
         laisserait croire que la réponse change quelque chose."""
-        entrees = self._repondre(
-            "o", "csv", "", "o", "", "", "", "", "", "", ""
-        )
-        rapport = dict(
-            self.RAPPORT, hors_cellules={"macros": 1, "graphiques": 2}
-        )
+        entrees = self._repondre("o", "csv", "", "o", "", "", "", "", "", "", "")
+        rapport = dict(self.RAPPORT, hors_cellules={"macros": 1, "graphiques": 2})
         options = self.menu._transform_ask_options(rapport)
         self.assertNotIn("garder_macros", options)
         self.assertEqual(len(entrees.demandes), 11)
@@ -543,9 +514,7 @@ class TestMenuMoteurEnSousProcessus(unittest.TestCase):
         )
 
     def test_la_progression_de_stderr_s_affiche_sans_son_diese(self):
-        self._rendre(
-            _Acheve(stdout="{}", stderr="# lecture en cours\nbruit interne")
-        )
+        self._rendre(_Acheve(stdout="{}", stderr="# lecture en cours\nbruit interne"))
         self.menu._transform_run(["--report", "a.csv"], "csv")
         rendu = self.sortie.getvalue()
         self.assertIn("lecture en cours", rendu)
@@ -554,28 +523,18 @@ class TestMenuMoteurEnSousProcessus(unittest.TestCase):
     def test_un_stdout_vide_ne_leve_pas_et_montre_stderr(self):
         """Le menu doit afficher la cause, non tomber à son tour."""
         self._rendre(_Acheve(stdout="", stderr="Traceback ligne 1"))
-        self.assertIsNone(
-            self.menu._transform_run(["--report", "a.csv"], "csv")
-        )
+        self.assertIsNone(self.menu._transform_run(["--report", "a.csv"], "csv"))
         self.assertIn("Traceback ligne 1", self.sortie.getvalue())
 
     def test_un_stdout_inanalysable_est_traite_comme_une_erreur(self):
         self._rendre(_Acheve(stdout="pas du json"))
-        self.assertIsNone(
-            self.menu._transform_run(["--report", "a.csv"], "csv")
-        )
+        self.assertIsNone(self.menu._transform_run(["--report", "a.csv"], "csv"))
 
     def test_une_erreur_du_moteur_s_affiche_avec_son_detail(self):
         self._rendre(
-            _Acheve(
-                stdout=json.dumps(
-                    {"erreur": "Nothing to do.", "detail": " ici"}
-                )
-            )
+            _Acheve(stdout=json.dumps({"erreur": "Nothing to do.", "detail": " ici"}))
         )
-        self.assertIsNone(
-            self.menu._transform_run(["--apply", "a.csv"], "csv")
-        )
+        self.assertIsNone(self.menu._transform_run(["--apply", "a.csv"], "csv"))
         self.assertIn("ici", self.sortie.getvalue())
 
     def test_le_CONSEIL_s_affiche_quand_le_refus_en_porte_un(self):
@@ -586,15 +545,9 @@ class TestMenuMoteurEnSousProcessus(unittest.TestCase):
             " answer no to the macro question to write the copy."
         )
         self._rendre(
-            _Acheve(
-                stdout=json.dumps(
-                    {"erreur": "Nothing to do.", "conseil": avis}
-                )
-            )
+            _Acheve(stdout=json.dumps({"erreur": "Nothing to do.", "conseil": avis}))
         )
-        self.assertIsNone(
-            self.menu._transform_run(["--apply", "a.xlsm"], "xlsx")
-        )
+        self.assertIsNone(self.menu._transform_run(["--apply", "a.xlsm"], "xlsx"))
         rendu = self.sortie.getvalue()
         self.assertIn("→", rendu)
         self.assertIn(todo_i18n.TRANSLATIONS[avis]["fr"][:30], rendu)
@@ -604,9 +557,7 @@ class TestMenuMoteurEnSousProcessus(unittest.TestCase):
             raise OSError("introuvable")
 
         _tm().subprocess.run = tombe
-        self.assertIsNone(
-            self.menu._transform_run(["--report", "a.csv"], "csv")
-        )
+        self.assertIsNone(self.menu._transform_run(["--report", "a.csv"], "csv"))
 
 
 class TestMenuApercu(unittest.TestCase):
@@ -709,12 +660,8 @@ class TestMenuApercu(unittest.TestCase):
     def test_les_avertissements_sont_traduits(self):
         self._repondre("")
         avis = "The copy is written in UTF-8, whatever the source was."
-        self.menu._transform_preview(
-            {"remplacees": 1, "avertissements": [avis]}
-        )
-        self.assertIn(
-            todo_i18n.TRANSLATIONS[avis]["fr"][:30], self.sortie.getvalue()
-        )
+        self.menu._transform_preview({"remplacees": 1, "avertissements": [avis]})
+        self.assertIn(todo_i18n.TRANSLATIONS[avis]["fr"][:30], self.sortie.getvalue())
 
     def test_les_fichiers_prevus_sont_montres(self):
         """Ce sur quoi l'opérateur consent inclut OÙ ça va."""
@@ -769,17 +716,13 @@ class TestMenuDestination(unittest.TestCase):
         """Excel lie l'extension au contenu et refuse d'ouvrir un .xlsx
         qui porte un projet VBA : la copie était juste et n'ouvrait pas."""
         self._repondre("")
-        rendu = self.menu._transform_select_destination(
-            "s.xlsm", "xlsx", macros=True
-        )
+        rendu = self.menu._transform_select_destination("s.xlsm", "xlsx", macros=True)
         self.assertTrue(rendu.endswith(".xlsm"), rendu)
         self.assertIn(".xlsm", self.sortie.getvalue())
 
     def test_les_macros_ne_changent_rien_hors_xlsx(self):
         self._repondre("")
-        rendu = self.menu._transform_select_destination(
-            "s.csv", "csv", macros=True
-        )
+        rendu = self.menu._transform_select_destination("s.csv", "csv", macros=True)
         self.assertTrue(rendu.endswith(".csv"), rendu)
 
     def test_un_chemin_tape_est_pris_et_developpe(self):
@@ -821,9 +764,7 @@ class TestMenuEcrasement(unittest.TestCase):
 
     def test_le_nom_exact_autorise(self):
         builtins.input = lambda invite="": "copie.xlsx"
-        self.assertTrue(
-            self.menu._transform_confirm_overwrite([self.existant])
-        )
+        self.assertTrue(self.menu._transform_confirm_overwrite([self.existant]))
 
     def test_un_nom_approchant_refuse(self):
         for reponse in ("copie", "copie.xls", "o", "", self.existant):
@@ -1218,9 +1159,7 @@ class TestMenuDerouleComplet(unittest.TestCase):
             "n",
         )
         self.menu._transform_open_and_report()
-        self.assertEqual(
-            [a[0][0] for a in self.appels], ["--report", "--plan"]
-        )
+        self.assertEqual([a[0][0] for a in self.appels], ["--report", "--plan"])
 
     def test_renoncer_aux_questions_n_appelle_ni_plan_ni_apply(self):
         self.rendus = [self.rapport]
@@ -1277,9 +1216,7 @@ class TestMenuDerouleComplet(unittest.TestCase):
             "pas-le-bon-nom",
         )
         self.menu._transform_open_and_report()
-        self.assertEqual(
-            [a[0][0] for a in self.appels], ["--report", "--plan"]
-        )
+        self.assertEqual([a[0][0] for a in self.appels], ["--report", "--plan"])
         self.assertIn(
             todo_i18n.t("Name does not match, nothing was written."),
             self.ecran.getvalue(),
@@ -1312,9 +1249,7 @@ class TestMenuDerouleComplet(unittest.TestCase):
         self.assertTrue(options["destination"].endswith("o.json"))
 
 
-def _colonne(
-    etiquette, mini, maxi, distinctes, entiere=True, plancher=False, index=1
-):
+def _colonne(etiquette, mini, maxi, distinctes, entiere=True, plancher=False, index=1):
     return {
         "index": index,
         "etiquette": etiquette,
@@ -1361,9 +1296,7 @@ class TestColonneSaturee(unittest.TestCase):
         )
 
     def test_une_etendue_large_ne_l_est_pas(self):
-        self.assertEqual(
-            self._saturees([_colonne("montant", 1, 100000, 830)]), []
-        )
+        self.assertEqual(self._saturees([_colonne("montant", 1, 100000, 830)]), [])
 
     def test_neuf_dixiemes_suffisent(self):
         """La copie porte déjà presque le même ensemble."""
@@ -1391,9 +1324,7 @@ class TestColonneSaturee(unittest.TestCase):
         """Elle n'est pas remplacée du tout, et `colonnes_ecartees` la
         nomme déjà."""
         self.assertEqual(
-            self._saturees(
-                [_colonne("partner_id", 1, 830, 830, plancher=True)]
-            ),
+            self._saturees([_colonne("partner_id", 1, 830, 830, plancher=True)]),
             [],
         )
 
@@ -1415,9 +1346,7 @@ class TestColonneSaturee(unittest.TestCase):
         """`_stats_colonnes` cesse de compter au-delà : le nombre ne dit
         plus combien la colonne porte, et rien n'en découle."""
         plafond = formats.PLAFOND_DISTINCTES
-        self.assertEqual(
-            self._saturees([_colonne("k", 1, plafond, plafond)]), []
-        )
+        self.assertEqual(self._saturees([_colonne("k", 1, plafond, plafond)]), [])
 
     def test_une_feuille_hors_selection_n_entre_pas(self):
         rapport = _rapport([_colonne("k", 1, 830, 830)], nom="Achats")
@@ -1585,9 +1514,7 @@ class TestMenuNavigateurDeFichiers(unittest.TestCase):
         """urwid peut manquer : « p » lèverait alors sur None."""
         _tm().todo_file_browser = None
         builtins.input = lambda invite="": "p"
-        self.assertTrue(
-            self.menu._transform_select_destination("s.xlsx", "xlsx")
-        )
+        self.assertTrue(self.menu._transform_select_destination("s.xlsx", "xlsx"))
 
 
 class TestGardeeSousSesDeuxFormes(unittest.TestCase):
@@ -1703,9 +1630,7 @@ class TestNomsDeColonneDeTableau(unittest.TestCase):
     def test_un_nom_sans_cellule_est_remplace_positionnellement(self):
         """Il sortait tel quel dans `xl/tables/`, hors d'atteinte du
         filet."""
-        noms = self._noms(
-            [[None, "acanthe"], [1, 2]], noms=("aboulie", "acai")
-        )
+        noms = self._noms([[None, "acanthe"], [1, 2]], noms=("aboulie", "acai"))
         self.assertEqual(noms, ["colonne_1", "acanthe"])
         self.assertNotIn("aboulie", noms)
 
@@ -1739,9 +1664,7 @@ class TestLitterauxDeFormule(unittest.TestCase):
     """
 
     def test_une_reference_structuree_rend_le_nom_de_colonne(self):
-        rendu = set(
-            formats._litteraux_de_formule("=T1[[#This Row],[Montant]]*S$5")
-        )
+        rendu = set(formats._litteraux_de_formule("=T1[[#This Row],[Montant]]*S$5"))
         self.assertIn("Montant", rendu)
         self.assertIn("#This Row", rendu)
 
@@ -1762,9 +1685,7 @@ class TestLitterauxDeFormule(unittest.TestCase):
         serait tolérée et plus rien ne serait refusé."""
         for valeur in ("Montant", "aboulie", "", "  ", "A1+1"):
             with self.subTest(valeur=valeur):
-                self.assertEqual(
-                    set(formats._litteraux_de_formule(valeur)), set()
-                )
+                self.assertEqual(set(formats._litteraux_de_formule(valeur)), set())
 
     def test_un_nom_a_espace_finale_garde_son_espace(self):
         """Le nom réel est celui que la formule porte, espaces compris :
@@ -1797,9 +1718,7 @@ class TestLitterauxDeFormule(unittest.TestCase):
         passer sur une cellule rouvrirait le trou que la garde ferme."""
         self.assertIn(
             "acanthe",
-            formats._litteraux_de_formule(
-                "T[[#This Row],[acanthe]]", sans_egal=True
-            ),
+            formats._litteraux_de_formule("T[[#This Row],[acanthe]]", sans_egal=True),
         )
         self.assertEqual(
             set(formats._litteraux_de_formule("T[[#This Row],[acanthe]]")),
@@ -1809,9 +1728,7 @@ class TestLitterauxDeFormule(unittest.TestCase):
     def test_ni_none_ni_un_nombre_ne_lèvent(self):
         for valeur in (None, 12345, 3.5, True):
             with self.subTest(valeur=valeur):
-                self.assertEqual(
-                    set(formats._litteraux_de_formule(valeur)), set()
-                )
+                self.assertEqual(set(formats._litteraux_de_formule(valeur)), set())
 
 
 class TestValeursGardeesDesFormules(unittest.TestCase):
@@ -1869,9 +1786,7 @@ class TestValeursGardeesDesFormules(unittest.TestCase):
         return formats._valeurs_gardees(self._classeur(**kwargs), [], "xlsx")
 
     def test_une_formule_de_CELLULE_est_dépouillée(self):
-        gardees = self._gardees(
-            valeurs_de_cellule=("=T1[[#This Row],[Montant]]*2",)
-        )
+        gardees = self._gardees(valeurs_de_cellule=("=T1[[#This Row],[Montant]]*2",))
         self.assertIn("Montant", gardees)
 
     def test_une_formule_de_COLONNE_de_tableau_aussi(self):
@@ -1895,9 +1810,7 @@ class TestValeursGardeesDesFormules(unittest.TestCase):
 
 def _corps(hauteur=8):
     """Un corps de tableau réaliste : trois formes de colonne distinctes."""
-    return [
-        ["ZK%06d" % (204817 + i), 501 + i, 100.5 + i] for i in range(hauteur)
-    ]
+    return [["ZK%06d" % (204817 + i), 501 + i, 100.5 + i] for i in range(hauteur)]
 
 
 class TestLigneDeChamps(unittest.TestCase):
@@ -1951,9 +1864,7 @@ class TestLigneDeChamps(unittest.TestCase):
         """Un en-tête plus bas n'est pas un tableau, c'est une mise en
         page — et l'opérateur corrige mieux qu'une mesure."""
         bourrage = [[None, None, None]] * formats.LIGNES_SONDEES
-        empan, champs = formats.lignes_entete(
-            bourrage + [self.ENTETE] + _corps()
-        )
+        empan, champs = formats.lignes_entete(bourrage + [self.ENTETE] + _corps())
         self.assertEqual(empan, set())
         self.assertIsNone(champs)
 
@@ -2002,11 +1913,9 @@ class TestSignauxEnLot(unittest.TestCase):
             ]
             + _corps(),
             "sans en-tête": _corps(),
-            "ligne de catégorie": [["Bloc", "Bloc", "Bloc"], self.ENTETE]
-            + _corps(),
+            "ligne de catégorie": [["Bloc", "Bloc", "Bloc"], self.ENTETE] + _corps(),
             "feuille courte": [
-                ["Client%d" % rang, "Ville%d" % rang, 100 + rang]
-                for rang in range(12)
+                ["Client%d" % rang, "Ville%d" % rang, 100 + rang] for rang in range(12)
             ],
             "une seule ligne": [self.ENTETE],
             "dents de scie": [["a"], ["b", "c", "d"], ["e", "f"], ["g"]],
@@ -2030,9 +1939,7 @@ class TestSignauxEnLot(unittest.TestCase):
                     if genre == "n":
                         ligne.append(rng.randint(-50, 5000))
                     elif genre == "s":
-                        ligne.append(
-                            rng.choice(("Aubel", "Bruant", "Cerdan", "nom"))
-                        )
+                        ligne.append(rng.choice(("Aubel", "Bruant", "Cerdan", "nom")))
                     elif genre == "S":
                         ligne.append("ZK%05d" % rng.randint(1, 300))
                     elif genre == "v":
@@ -2159,18 +2066,14 @@ class TestSignalHorsColonne(unittest.TestCase):
     def test_une_ligne_de_donnees_ainsi_ponctuee_n_est_PAS_un_en_tete(self):
         """Le bout du fil : sans le dénominateur propre au signal,
         l'empan garde cette ligne et la copie la sort en clair."""
-        self.assertEqual(
-            formats.lignes_entete(self.SANS_ENTETE), (set(), None)
-        )
+        self.assertEqual(formats.lignes_entete(self.SANS_ENTETE), (set(), None))
 
     def test_sur_une_colonne_a_vocabulaire_le_signal_PARLE(self):
         """Et il porte seul : le contraste est muet sur du tout-texte."""
         lignes = [self.ENTETE] + self.CORPS
         signaux = formats._signaux_entete(lignes, 1)
         self.assertEqual(signaux["contraste"], 0.0)
-        self.assertGreaterEqual(
-            signaux["hors_colonne"], formats.HORS_COLONNE_MINIMAL
-        )
+        self.assertGreaterEqual(signaux["hors_colonne"], formats.HORS_COLONNE_MINIMAL)
         self.assertEqual(formats.lignes_entete(lignes), ({1}, 1))
 
     def test_la_meme_table_sans_son_en_tete_n_en_invente_pas(self):
@@ -2240,9 +2143,7 @@ class TestEtiquettesDeLaLigneDeChamps(unittest.TestCase):
     """`Feuille.etiquettes` suit la ligne de champs, non la ligne 1."""
 
     def test_les_etiquettes_viennent_de_la_ligne_de_champs(self):
-        feuille = formats.Feuille(
-            "F", [["titre", None], ["nom", "montant"], ["x", 1]]
-        )
+        feuille = formats.Feuille("F", [["titre", None], ["nom", "montant"], ["x", 1]])
         feuille.ligne_champs = 2
         self.assertEqual(feuille.etiquettes, ["nom", "montant"])
 
@@ -2354,9 +2255,7 @@ class TestPorteeDeLEmpanDEnTete(unittest.TestCase):
     def test_repondre_oui_a_l_en_tete_met_tout_en_portee(self):
         """L'option existante garde sa parole : l'empan ne la contredit
         pas."""
-        options = dict(
-            self.BASE, entetes=True, lignes_entete={("F", 1), ("F", 2)}
-        )
+        options = dict(self.BASE, entetes=True, lignes_entete={("F", 1), ("F", 2)})
         self.assertTrue(noyau.cellule_en_portee("F", 1, 1, options))
 
     def test_preparer_pose_TOUJOURS_la_cle(self):
@@ -2443,26 +2342,18 @@ class TestCorpsSousLEmpan(unittest.TestCase):
         """Elle est hors de l'empan exprès, et partir de la dernière ligne
         d'en-tête la faisait disparaître d'une conversion json ou xml —
         anonymisée, comptée comme remplacée, puis absente du fichier."""
-        feuille = formats.Feuille(
-            "F", [["z", 9], ["a", "b"], ["x", 1], ["y", 2]]
-        )
+        feuille = formats.Feuille("F", [["z", 9], ["a", "b"], ["x", 1], ["y", 2]])
         feuille.lignes_entete = {2}
-        self.assertEqual(
-            formats.corps(feuille), [["z", 9], ["x", 1], ["y", 2]]
-        )
+        self.assertEqual(formats.corps(feuille), [["z", 9], ["x", 1], ["y", 2]])
 
     def test_un_empan_NON_contigu_ne_reprend_pas_ce_qu_il_saute(self):
         """L'opérateur n'est pas tenu de cocher des lignes voisines."""
-        feuille = formats.Feuille(
-            "F", [["a", "b"], ["x", 1], ["c", "d"], ["y", 2]]
-        )
+        feuille = formats.Feuille("F", [["a", "b"], ["x", 1], ["c", "d"], ["y", 2]])
         feuille.lignes_entete = {1, 3}
         self.assertEqual(formats.corps(feuille), [["x", 1], ["y", 2]])
 
     def test_le_corps_saute_tout_l_empan(self):
-        feuille = formats.Feuille(
-            "F", [["cat", "cat"], ["a", "b"], ["x", 1], ["y", 2]]
-        )
+        feuille = formats.Feuille("F", [["cat", "cat"], ["a", "b"], ["x", 1], ["y", 2]])
         feuille.lignes_entete = {1, 2}
         self.assertEqual(formats.corps(feuille), [["x", 1], ["y", 2]])
 
@@ -2602,8 +2493,7 @@ class TestRapportDeLEnTete(unittest.TestCase):
             "adobe,7,2019-01-04\n"
         )
         par_index = {
-            c["index"]: c["exemples"]
-            for c in rapport["feuilles"][0]["colonnes"]
+            c["index"]: c["exemples"] for c in rapport["feuilles"][0]["colonnes"]
         }
         self.assertEqual(par_index[2], ["7"])
         self.assertEqual(len(par_index[1]), 3)
@@ -2662,9 +2552,7 @@ class TestColonneRepondue(unittest.TestCase):
             {"colonnes_intactes_par_feuille": {}},
         ):
             with self.subTest(options=options):
-                self.assertFalse(
-                    noyau.colonne_repondue("A", 1, "nom", options)
-                )
+                self.assertFalse(noyau.colonne_repondue("A", 1, "nom", options))
 
     def test_la_portee_reprend_la_meme_regle(self):
         """Le test qui lie les deux : une divergence entre la portée et
@@ -2979,16 +2867,10 @@ class TestReponseParIndex(unittest.TestCase):
     def test_l_index_porte_a_travers_la_correction(self):
         apercu = self._plan(
             entetes_par_feuille=self.EMPAN_CORRIGE,
-            colonnes_intactes_index_par_feuille={
-                formats.NOM_FEUILLE_NEUTRE: [2]
-            },
+            colonnes_intactes_index_par_feuille={formats.NOM_FEUILLE_NEUTRE: [2]},
         )
-        self.assertEqual(
-            [c["index"] for c in apercu["colonnes_ecartees"]], [2]
-        )
-        self.assertFalse(
-            [c for c in apercu["apercu"] if c["cellule"].endswith("C2")]
-        )
+        self.assertEqual([c["index"] for c in apercu["colonnes_ecartees"]], [2])
+        self.assertFalse([c for c in apercu["apercu"] if c["cellule"].endswith("C2")])
 
     def test_l_etiquette_MONTREE_ne_porte_plus_apres_la_correction(self):
         """Le comportement que l'index remplace, gardé comme repère : la
@@ -2996,20 +2878,14 @@ class TestReponseParIndex(unittest.TestCase):
         """
         apercu = self._plan(
             entetes_par_feuille=self.EMPAN_CORRIGE,
-            colonnes_intactes_par_feuille={
-                formats.NOM_FEUILLE_NEUTRE: ["montant"]
-            },
+            colonnes_intactes_par_feuille={formats.NOM_FEUILLE_NEUTRE: ["montant"]},
         )
         self.assertEqual(apercu["colonnes_ecartees"], [])
-        self.assertTrue(
-            [c for c in apercu["apercu"] if c["cellule"].endswith("C2")]
-        )
+        self.assertTrue([c for c in apercu["apercu"] if c["cellule"].endswith("C2")])
 
     def test_sans_correction_l_index_porte_aussi(self):
         apercu = self._plan(
-            colonnes_intactes_index_par_feuille={
-                formats.NOM_FEUILLE_NEUTRE: [2]
-            }
+            colonnes_intactes_index_par_feuille={formats.NOM_FEUILLE_NEUTRE: [2]}
         )
         self.assertEqual(
             [c["etiquette"] for c in apercu["colonnes_ecartees"]], ["montant"]
@@ -3022,14 +2898,10 @@ class TestReponseParIndex(unittest.TestCase):
                 formats.NOM_FEUILLE_NEUTRE: [2, "x", None, 0, -3]
             }
         )
-        self.assertEqual(
-            [c["index"] for c in apercu["colonnes_ecartees"]], [2]
-        )
+        self.assertEqual([c["index"] for c in apercu["colonnes_ecartees"]], [2])
 
     def test_l_index_d_une_AUTRE_feuille_ne_porte_pas(self):
-        apercu = self._plan(
-            colonnes_intactes_index_par_feuille={"Une autre": [2]}
-        )
+        apercu = self._plan(colonnes_intactes_index_par_feuille={"Une autre": [2]})
         self.assertEqual(apercu["colonnes_ecartees"], [])
 
 
@@ -3074,10 +2946,7 @@ class TestColonnesEnClair(unittest.TestCase):
         """Les booléens traversent par RÈGLE : rien ne les remplace."""
         apercu = self._plan(self.ENREGISTREMENTS)
         self.assertEqual(
-            [
-                (c["etiquette"], c["cellules"])
-                for c in apercu["colonnes_en_clair"]
-            ],
+            [(c["etiquette"], c["cellules"]) for c in apercu["colonnes_en_clair"]],
             [("actif", 3)],
         )
 
@@ -3090,9 +2959,7 @@ class TestColonnesEnClair(unittest.TestCase):
     def test_une_colonne_qu_une_REPONSE_explique_n_y_revient_pas(self):
         """Elle est déjà nommée par les colonnes écartées : la redire
         apprend à ne plus lire la ligne."""
-        apercu = self._plan(
-            self.ENREGISTREMENTS, colonnes_intactes={"montant"}
-        )
+        apercu = self._plan(self.ENREGISTREMENTS, colonnes_intactes={"montant"})
         ecartees = {c["etiquette"] for c in apercu["colonnes_ecartees"]}
         nommees = {c["etiquette"] for c in apercu["colonnes_en_clair"]}
         self.assertIn("montant", ecartees)
@@ -3135,9 +3002,7 @@ class TestApercuDesLignesSondees(unittest.TestCase):
     def test_l_apercu_reste_borne_a_trois_valeurs(self):
         """Filtrer avant de borner ne doit pas dérouler la ligne."""
         for ligne in self._sondees().values():
-            self.assertLessEqual(
-                len(ligne["apercu"]), formats.EXEMPLES_PAR_COLONNE
-            )
+            self.assertLessEqual(len(ligne["apercu"]), formats.EXEMPLES_PAR_COLONNE)
 
     def test_le_compte_des_pleines_separe_le_titre_des_champs(self):
         """Il est montré à l'écran : c'est le seul signal quand les
@@ -3168,8 +3033,7 @@ class TestExemplesManquants(unittest.TestCase):
             flux.write(",".join("C%04d" % i for i in range(colonnes)) + "\n")
             for rang in range(3):
                 flux.write(
-                    ",".join(str(rang * colonnes + i) for i in range(colonnes))
-                    + "\n"
+                    ",".join(str(rang * colonnes + i) for i in range(colonnes)) + "\n"
                 )
         return chemin
 
@@ -3283,14 +3147,10 @@ class TestEntreeInstallation(unittest.TestCase):
 
     def test_l_outil_present_est_ANNONCE(self):
         self._remplacer("requetes_access_lisibles", lambda: True)
-        self._remplacer(
-            "system_packages_steps", lambda: [["ne-doit-pas-etre-appele"]]
-        )
+        self._remplacer("system_packages_steps", lambda: [["ne-doit-pas-etre-appele"]])
         self.menu._transform_install_env()
         rendu = self.sortie.getvalue()
-        self.assertIn(
-            todo_i18n.t("Access saved queries are readable here."), rendu
-        )
+        self.assertIn(todo_i18n.t("Access saved queries are readable here."), rendu)
         self.assertNotIn("ne-doit-pas-etre-appele", rendu)
 
     def test_sans_outil_ni_paquet_connu_l_entree_dit_QUOI_FAIRE(self):
@@ -3339,9 +3199,7 @@ class TestEntreeInstallation(unittest.TestCase):
     def test_un_rafraichissement_en_echec_n_installe_rien(self):
         self.assertEqual(self._installer(100), ["sudo apt-get update"])
         self.assertIn(
-            todo_i18n.t(
-                "Refreshing the package indexes failed; nothing installed."
-            ),
+            todo_i18n.t("Refreshing the package indexes failed; nothing installed."),
             self.sortie.getvalue(),
         )
 
@@ -3529,9 +3387,7 @@ class TestTableAbimee(unittest.TestCase):
 
     def test_un_chemin_absent_rend_une_table_NEUVE(self):
         """Le cas normal du premier fichier d'un lot."""
-        table = noyau.Correspondance.charger(
-            os.path.join(self.base, "rien.json")
-        )
+        table = noyau.Correspondance.charger(os.path.join(self.base, "rien.json"))
         self.assertEqual(table.mots, {})
 
     def test_le_menu_ouvre_l_ecran_malgre_une_table_abimee(self):
@@ -3539,9 +3395,7 @@ class TestTableAbimee(unittest.TestCase):
         for genre, contenu in self.ABIMEES.items():
             with self.subTest(genre=genre):
                 self.assertEqual(
-                    _tm().TransformMenuMixin._transform_memoire(
-                        self._table(contenu)
-                    ),
+                    _tm().TransformMenuMixin._transform_memoire(self._table(contenu)),
                     {},
                 )
 
@@ -3712,26 +3566,20 @@ class TestMemoireDesEntetes(unittest.TestCase):
 
     def test_la_reponse_de_CE_passage_passe_avant_la_memoire(self):
         """L'opérateur peut toujours contredire ce que le lot a établi."""
-        feuille = formats.Feuille(
-            "F", [["a", "b"], ["x", 1], ["y", 2], ["z", 3]]
-        )
+        feuille = formats.Feuille("F", [["a", "b"], ["x", 1], ["y", 2], ["z", 3]])
         formats.mesurer_entetes([feuille], "csv", {"F": [2]}, {"F": [1]})
         self.assertEqual(feuille.lignes_entete, {2})
 
     def test_la_memoire_passe_avant_ce_que_le_FICHIER_declare(self):
         """C'est une réponse d'opérateur elle aussi, faite sur un autre
         fichier du même lot."""
-        feuille = formats.Feuille(
-            "F", [["a", "b"], ["x", 1], ["y", 2], ["z", 3]]
-        )
+        feuille = formats.Feuille("F", [["a", "b"], ["x", 1], ["y", 2], ["z", 3]])
         feuille.entete_declaree = {1}
         formats.mesurer_entetes([feuille], "xlsx", None, {"F": [1, 2]})
         self.assertEqual(feuille.lignes_entete, {1, 2})
 
     def test_une_memoire_qui_ne_nomme_pas_la_feuille_ne_fait_rien(self):
-        feuille = formats.Feuille(
-            "F", [["a", "b"], ["x", 1], ["y", 2], ["z", 3]]
-        )
+        feuille = formats.Feuille("F", [["a", "b"], ["x", 1], ["y", 2], ["z", 3]])
         feuille.entete_declaree = {1}
         formats.mesurer_entetes([feuille], "xlsx", None, {"Autre": [9]})
         self.assertEqual(feuille.lignes_entete, {1})
@@ -3749,9 +3597,7 @@ class TestTableVersion2(unittest.TestCase):
         """Sinon le deuxième fichier d'un lot commencé avant refuserait
         la table du premier."""
         with open(self.chemin, "w", encoding="utf-8") as flux:
-            json.dump(
-                {"version": 1, "mots": {"a": "aboulie"}, "nombres": {}}, flux
-            )
+            json.dump({"version": 1, "mots": {"a": "aboulie"}, "nombres": {}}, flux)
         relue = noyau.Correspondance.charger(self.chemin)
         self.assertEqual(relue.mots, {"a": "aboulie"})
         self.assertEqual(relue.entetes, {})
@@ -3796,18 +3642,14 @@ class TestCalibreDesChiffres(unittest.TestCase):
         for valeur in (7, 42, 839, 8839, 12345, 987654):
             with self.subTest(valeur=valeur):
                 rendu = self._tirer(valeur)
-                self.assertEqual(
-                    len(str(abs(int(rendu)))), len(str(abs(valeur)))
-                )
+                self.assertEqual(len(str(abs(int(rendu)))), len(str(abs(valeur))))
 
     def test_le_signe_l_est_aussi(self):
         for valeur in (-7, -8839):
             with self.subTest(valeur=valeur):
                 rendu = self._tirer(valeur)
                 self.assertLess(rendu, 0)
-                self.assertEqual(
-                    len(str(abs(int(rendu)))), len(str(abs(valeur)))
-                )
+                self.assertEqual(len(str(abs(int(rendu)))), len(str(abs(valeur))))
 
     def test_la_valeur_ne_se_rend_pas_a_elle_meme(self):
         for _ in range(30):
@@ -4126,9 +3968,7 @@ class TestUniciteNumerique(unittest.TestCase):
     def test_sans_table_le_tirage_reste_borne(self):
         rng = random.Random(3)
         for _ in range(50):
-            self.assertLessEqual(
-                noyau.nouveau_nombre(5, rng, bornes=(1, 10)), 10
-            )
+            self.assertLessEqual(noyau.nouveau_nombre(5, rng, bornes=(1, 10)), 10)
 
     def test_une_table_rechargee_garde_l_unicite(self):
         """Le lot entier, pas seulement le fichier courant."""
@@ -4288,9 +4128,7 @@ class TestNormalisationAccess(unittest.TestCase):
     """
 
     def test_une_date_devient_une_date(self):
-        valeur = noyau.normaliser_access(
-            "2021-12-02 00:00:00", noyau.ACCESS_DATETIME
-        )
+        valeur = noyau.normaliser_access("2021-12-02 00:00:00", noyau.ACCESS_DATETIME)
         self.assertIsInstance(valeur, datetime.datetime)
         self.assertEqual(valeur.year, 2021)
 
@@ -4462,9 +4300,7 @@ class TestResolutionDeLaColonne(unittest.TestCase):
 
     def test_une_colonne_decimale_garde_ses_decimales(self):
         vus = [
-            noyau.nouveau_nombre(
-                v, random.Random(v), bornes=(0.02, 1007.64, False)
-            )
+            noyau.nouveau_nombre(v, random.Random(v), bornes=(0.02, 1007.64, False))
             for v in (32.38, 47.42, 126.38)
         ]
         self.assertFalse(all(float(v).is_integer() for v in vus), vus)
@@ -4473,9 +4309,7 @@ class TestResolutionDeLaColonne(unittest.TestCase):
         """Les bornes à deux termes restent valides : la fonction sert
         aussi hors du parcours de colonnes."""
         self.assertTrue(
-            float(
-                noyau.nouveau_nombre(5, self.rng, bornes=(1, 100))
-            ).is_integer()
+            float(noyau.nouveau_nombre(5, self.rng, bornes=(1, 100))).is_integer()
         )
         self.assertIsInstance(
             noyau.nouveau_nombre(5.5, self.rng, bornes=(1.0, 100.0)), float
@@ -4496,9 +4330,7 @@ class TestResolutionDeLaColonne(unittest.TestCase):
 
     def test_une_seule_decimale_suffit_a_decimaliser_la_colonne(self):
         """La mesure porte sur TOUTE la colonne."""
-        feuille = formats.Feuille(
-            "F", [["montant"], [1.0], [2.0], [3.5], [4.0]]
-        )
+        feuille = formats.Feuille("F", [["montant"], [1.0], [2.0], [3.5], [4.0]])
         colonne = formats._stats_colonnes(feuille)[0]
         self.assertFalse(colonne["entiere"])
         entiere = formats._stats_colonnes(
@@ -4660,9 +4492,7 @@ class TestPortee(unittest.TestCase):
 
     def test_ligne_un_hors_portee_par_defaut(self):
         self.assertFalse(noyau.cellule_en_portee("F", 1, 1, _options()))
-        self.assertTrue(
-            noyau.cellule_en_portee("F", 1, 1, _options(entetes=True))
-        )
+        self.assertTrue(noyau.cellule_en_portee("F", 1, 1, _options(entetes=True)))
 
     def test_feuille_non_listee_hors_portee(self):
         options = _options(feuilles=["Autre"])
@@ -4722,13 +4552,9 @@ class TestPlancherStructurel(unittest.TestCase):
         Une colonne de provinces, ou de créneaux nommés par des
         personnes, passait pour une sélection sur ce seul fait.
         """
-        self.assertFalse(
-            noyau.colonne_plancher("state", forme_identifiant=True)
-        )
+        self.assertFalse(noyau.colonne_plancher("state", forme_identifiant=True))
         self.assertTrue(
-            noyau.colonne_plancher(
-                "state", forme_identifiant=True, selection=True
-            )
+            noyau.colonne_plancher("state", forme_identifiant=True, selection=True)
         )
 
     def test_une_etiquette_pointee_exige_la_preuve_d_un_external_id(self):
@@ -4771,9 +4597,7 @@ class TestPlancherStructurel(unittest.TestCase):
 
     def test_une_liste_de_relations_prouve_chaque_membre(self):
         self.assertTrue(noyau.valeur_forme_relation("base.tag_1,base.tag_2"))
-        self.assertFalse(
-            noyau.valeur_forme_relation("base.tag_1,jean.tremblay")
-        )
+        self.assertFalse(noyau.valeur_forme_relation("base.tag_1,jean.tremblay"))
 
     def test_display_name_n_est_JAMAIS_au_plancher(self):
         """Dans un fichier plat, cette colonne EST la donnée.
@@ -4811,9 +4635,7 @@ class TestPlancherStructurel(unittest.TestCase):
             "1/2/",
             "base.p1,base.p2",
         ):
-            self.assertTrue(
-                noyau.valeur_forme_identifiant(valeur), repr(valeur)
-            )
+            self.assertTrue(noyau.valeur_forme_identifiant(valeur), repr(valeur))
         for valeur in (
             "Boulangerie Tremblay inc.",
             "Jean Tremblay",
@@ -4821,9 +4643,7 @@ class TestPlancherStructurel(unittest.TestCase):
             "Freightliner M2 106",
             7.5,
         ):
-            self.assertFalse(
-                noyau.valeur_forme_identifiant(valeur), repr(valeur)
-            )
+            self.assertFalse(noyau.valeur_forme_identifiant(valeur), repr(valeur))
 
     def test_une_colonne_ordinaire_passe(self):
         for etiquette in ("montant", "nom", "identifiant_client", ""):
@@ -4852,9 +4672,7 @@ class TestSerialisationHorsTableur(unittest.TestCase):
         class FausseFormule:
             text = "=SUM(A1:A2)"
 
-        self.assertEqual(
-            noyau.valeur_hors_tableur(FausseFormule()), "=SUM(A1:A2)"
-        )
+        self.assertEqual(noyau.valeur_hors_tableur(FausseFormule()), "=SUM(A1:A2)")
 
     def test_booleen_et_erreur_traversent(self):
         self.assertIs(noyau.valeur_hors_tableur(True), True)
@@ -5044,9 +4862,7 @@ class TestNomDeFichier(unittest.TestCase):
 
     def test_nom_vide_numerote(self):
         pris = set()
-        self.assertTrue(
-            noyau.nom_de_fichier_sur("///", pris).startswith("feuille_")
-        )
+        self.assertTrue(noyau.nom_de_fichier_sur("///", pris).startswith("feuille_"))
 
     def test_deux_noms_reduits_au_meme_se_distinguent(self):
         pris = set()
@@ -5078,34 +4894,24 @@ class TestPorteEntree(unittest.TestCase):
         )
 
     def test_taille_nulle_refusee(self):
-        self.assertEqual(
-            noyau.verifier_source(self._fichier("vide.csv", b"")), "vide"
-        )
+        self.assertEqual(noyau.verifier_source(self._fichier("vide.csv", b"")), "vide")
 
     def test_fichier_ordinaire_accepte(self):
-        self.assertIsNone(
-            noyau.verifier_source(self._fichier("bon.csv", b"a,b\n"))
-        )
+        self.assertIsNone(noyau.verifier_source(self._fichier("bon.csv", b"a,b\n")))
 
     def test_detect_format_par_les_octets(self):
-        ole2 = self._fichier(
-            "menteur.xlsx", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1rest"
-        )
+        ole2 = self._fichier("menteur.xlsx", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1rest")
         # Un OLE2 sous une extension OOXML : protégé ou non conforme,
         # jamais passé à openpyxl, qui rendrait le même BadZipFile pour un
         # classeur chiffré et pour un fichier corrompu.
         self.assertEqual(noyau.detect_format(ole2), "protege")
 
-        vrai_xls = self._fichier(
-            "vieux.xls", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1rest"
-        )
+        vrai_xls = self._fichier("vieux.xls", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1rest")
         self.assertEqual(noyau.detect_format(vrai_xls), "xls")
 
     def test_divergence_signalee(self):
         html = self._fichier("export.xls", b"<html><body>t</body></html>")
-        self.assertTrue(
-            noyau.format_divergent(html, noyau.detect_format(html))
-        )
+        self.assertTrue(noyau.format_divergent(html, noyau.detect_format(html)))
 
     def test_has_macros_ne_leve_sur_rien(self):
         """.xlsb passe par cette fonction et par elle seule."""
@@ -5145,8 +4951,7 @@ class TestBoutEnBoutStdlib(unittest.TestCase):
         sortie = os.path.join(self.base, "out.csv")
         bilan = formats.ecrire(source, sortie, {"graine": "7"})
         lignes = [
-            l.split(",")
-            for l in open(sortie, encoding="utf-8").read().splitlines()
+            l.split(",") for l in open(sortie, encoding="utf-8").read().splitlines()
         ]
         # L'en-tête est intact par défaut.
         self.assertEqual(lignes[0], ["id", "nom", "montant", "taux"])
@@ -5173,12 +4978,8 @@ class TestBoutEnBoutStdlib(unittest.TestCase):
     def test_csv_la_source_n_est_pas_modifiee(self):
         source = self._ecrire("s.csv", "a,b\n1,Alpha\n")
         avant = (os.path.getmtime(source), os.path.getsize(source))
-        formats.ecrire(
-            source, os.path.join(self.base, "o.csv"), {"graine": "1"}
-        )
-        self.assertEqual(
-            avant, (os.path.getmtime(source), os.path.getsize(source))
-        )
+        formats.ecrire(source, os.path.join(self.base, "o.csv"), {"graine": "1"})
+        self.assertEqual(avant, (os.path.getmtime(source), os.path.getsize(source)))
 
     def test_csv_une_seule_colonne_ne_leve_pas(self):
         """csv.Sniffer lève sur cette forme, la plus courante ici."""
@@ -5221,8 +5022,7 @@ class TestBoutEnBoutStdlib(unittest.TestCase):
     def test_xml_texte_et_attributs_par_la_meme_table(self):
         source = self._ecrire(
             "d.xml",
-            '<racine><ligne ref="Alpha"><nom>Alpha</nom>'
-            "<n>4711</n></ligne></racine>",
+            '<racine><ligne ref="Alpha"><nom>Alpha</nom><n>4711</n></ligne></racine>',
         )
         sortie = os.path.join(self.base, "o.xml")
         formats.ecrire(source, sortie, {"graine": "5"})
@@ -5242,9 +5042,7 @@ class TestBoutEnBoutStdlib(unittest.TestCase):
         source = self._ecrire("p.csv", "a,b\n1,Alpha\n")
         avant = (os.path.getmtime(source), os.path.getsize(source))
         apercu = formats.plan(source, {"graine": "1"})
-        self.assertEqual(
-            avant, (os.path.getmtime(source), os.path.getsize(source))
-        )
+        self.assertEqual(avant, (os.path.getmtime(source), os.path.getsize(source)))
         self.assertIn("remplacees", apercu)
         self.assertIn("colonnes_ecartees", apercu)
 
@@ -5283,9 +5081,7 @@ class TestBoutEnBoutStdlib(unittest.TestCase):
         with self.assertRaises(OSError):
             formats._ecrire_atomique(cible, graveur_qui_echoue)
         restes = [
-            n
-            for n in os.listdir(os.path.dirname(cible))
-            if n.startswith(".transform-")
+            n for n in os.listdir(os.path.dirname(cible)) if n.startswith(".transform-")
         ]
         self.assertEqual(restes, [])
 
@@ -5391,9 +5187,7 @@ class TestBoutEnBoutStdlib(unittest.TestCase):
         source = self._ecrire("Client_Tremblay_2024.csv", "nom\nAlpha\n")
         sortie = os.path.join(self.base, "o.json")
         formats.ecrire(source, sortie, {"conversion": "json", "graine": "1"})
-        self.assertNotIn(
-            "Client_Tremblay", open(sortie, encoding="utf-8").read()
-        )
+        self.assertNotIn("Client_Tremblay", open(sortie, encoding="utf-8").read())
 
     def test_json_les_cles_sont_de_la_structure_et_sont_dites(self):
         source = self._ecrire(
@@ -5413,9 +5207,7 @@ class TestBoutEnBoutStdlib(unittest.TestCase):
         La moitié d'une cellule vit dans la QUEUE d'un élément : « Client
         <b>X</b> Nom » porte « Nom » après la balise fermante.
         """
-        source = self._ecrire(
-            "h.xml", "<t><td>Client <b>ABC</b> Alpha</td></t>"
-        )
+        source = self._ecrire("h.xml", "<t><td>Client <b>ABC</b> Alpha</td></t>")
         sortie = os.path.join(self.base, "o.xml")
         formats.ecrire(source, sortie, {"graine": "3"})
         rendu = open(sortie, encoding="utf-8").read()
@@ -5443,9 +5235,7 @@ class TestBoutEnBoutStdlib(unittest.TestCase):
             ),
         )
         sortie = os.path.join(self.base, "o.json")
-        formats.ecrire(
-            source, sortie, {"graine": "3", "colonnes_intactes": ["nom"]}
-        )
+        formats.ecrire(source, sortie, {"graine": "3", "colonnes_intactes": ["nom"]})
         arbre = json.load(open(sortie, encoding="utf-8"))
         self.assertEqual(arbre[0]["id"], 7)
         self.assertEqual(arbre[0]["partner_id/id"], "base.p7")
@@ -5500,15 +5290,12 @@ class TestBoutEnBoutStdlib(unittest.TestCase):
             ",".join("Champ%02d" % i for i in range(largeur))
             + "\n"
             + "".join(
-                ",".join(str(100 + rang * largeur + i) for i in range(largeur))
-                + "\n"
+                ",".join(str(100 + rang * largeur + i) for i in range(largeur)) + "\n"
                 for rang in range(6)
             ),
         )
         apercu = formats.plan(source, {"graine": "3"})
-        self.assertEqual(
-            len(apercu["entete_gardee"]), formats.PLAFOND_GARDEES_LISTEES
-        )
+        self.assertEqual(len(apercu["entete_gardee"]), formats.PLAFOND_GARDEES_LISTEES)
         self.assertEqual(
             apercu["entete_gardee_omises"], {formats.NOM_FEUILLE_NEUTRE: 3}
         )
@@ -5738,9 +5525,7 @@ class TestFichiersPrevus(unittest.TestCase):
 
     def test_les_chemins_portent_le_nom_ANONYMISE(self):
         table = noyau.Correspondance()
-        prevus = formats._fichiers_prevus(
-            "s.xlsx", self.feuilles, self.options, table
-        )
+        prevus = formats._fichiers_prevus("s.xlsx", self.feuilles, self.options, table)
         self.assertEqual(len(prevus), 2)
         for chemin in prevus:
             self.assertNotIn("Lavigne", chemin)
@@ -5750,9 +5535,7 @@ class TestFichiersPrevus(unittest.TestCase):
         """La table est une correspondance stable : le nom réservé par la
         prédiction est celui que la conversion lira ensuite."""
         table = noyau.Correspondance()
-        prevus = formats._fichiers_prevus(
-            "s.xlsx", self.feuilles, self.options, table
-        )
+        prevus = formats._fichiers_prevus("s.xlsx", self.feuilles, self.options, table)
         attendus = [
             "%s.csv" % formats._nom_de_feuille_anonyme(f, table, self.options)
             for f in self.feuilles
@@ -5762,12 +5545,8 @@ class TestFichiersPrevus(unittest.TestCase):
     def test_sans_table_le_nom_d_origine_reste(self):
         """Rien n'est anonymisé quand rien ne l'est : la prédiction ne
         doit pas inventer un nom que l'écriture ne produira pas."""
-        prevus = formats._fichiers_prevus(
-            "s.xlsx", self.feuilles, self.options, None
-        )
-        self.assertIn(
-            "Cabinet_Lavigne.csv", [os.path.basename(c) for c in prevus]
-        )
+        prevus = formats._fichiers_prevus("s.xlsx", self.feuilles, self.options, None)
+        self.assertIn("Cabinet_Lavigne.csv", [os.path.basename(c) for c in prevus])
 
     def test_une_seule_feuille_garde_la_destination_telle_quelle(self):
         prevus = formats._fichiers_prevus(
@@ -5805,9 +5584,7 @@ class TestClesDistinctesEnJson(unittest.TestCase):
 
     def test_le_repli_ne_collisionne_pas_avec_une_etiquette(self):
         """Une colonne littéralement intitulée « c2 » existe."""
-        self.assertEqual(
-            formats._cles_distinctes(["c2", None]), ["c2", "c2_2"]
-        )
+        self.assertEqual(formats._cles_distinctes(["c2", None]), ["c2", "c2_2"])
 
     def test_autant_de_cles_que_de_colonnes(self):
         for etiquettes in (
@@ -5894,9 +5671,7 @@ class TestConversion(unittest.TestCase):
             formats.Feuille("b", [["nom"], ["Beta"]]),
         ]
         with self.assertRaises(formats.ErreurMoteur):
-            formats._convertir_vers_xml(
-                os.path.join(self.base, "o.xml"), feuilles
-            )
+            formats._convertir_vers_xml(os.path.join(self.base, "o.xml"), feuilles)
 
     def test_le_delimiteur_detecte_survit_a_l_ecriture(self):
         """Il servait à LIRE et pas à écrire.
@@ -5924,9 +5699,7 @@ class TestConversion(unittest.TestCase):
             formats.Feuille("Deux", [["nom"], ["Beta"]]),
         ]
         with self.assertRaises(formats.ErreurMoteur) as capture:
-            formats._verifier_conversion(
-                "xlsx", feuilles, {"conversion": "xml"}
-            )
+            formats._verifier_conversion("xlsx", feuilles, {"conversion": "xml"})
         self.assertEqual(capture.exception.cle, "conversion_impossible")
 
     def test_une_seule_feuille_vers_xml_passe(self):
@@ -5969,9 +5742,7 @@ class TestConversion(unittest.TestCase):
         class FausseFormule:
             text = "=SUM(A1:A2)"
 
-        self.assertEqual(
-            formats._valeur_pour_xlsx(FausseFormule()), "=SUM(A1:A2)"
-        )
+        self.assertEqual(formats._valeur_pour_xlsx(FausseFormule()), "=SUM(A1:A2)")
 
     def test_bornes_ignorent_les_flottants_non_finis(self):
         feuille = formats.Feuille(
@@ -6041,9 +5812,7 @@ class TestGardeApresEcriture(unittest.TestCase):
             archive.writestr("xl/worksheets/sheet1.xml", "<c>propre</c>")
             archive.writestr("xl/un/coin/inattendu.xml", "<c>Alpha</c>")
         fuites, _ = noyau.verifier_copie([cible], self._table("Alpha"))
-        self.assertEqual(
-            fuites["Alpha"], ["copie.xlsx:xl/un/coin/inattendu.xml"]
-        )
+        self.assertEqual(fuites["Alpha"], ["copie.xlsx:xl/un/coin/inattendu.xml"])
 
     def test_la_couverture_ne_suit_pas_l_alphabet(self):
         """Le plafond tronquait une liste TRIÉE.
@@ -6087,9 +5856,7 @@ class TestGardeApresEcriture(unittest.TestCase):
         """Un projet VBA n'a ni nœud ni attribut."""
         cible = os.path.join(self.base, "avec.xlsm")
         with zipfile.ZipFile(cible, "w") as archive:
-            archive.writestr(
-                "xl/worksheets/sheet1.xml", "<c><v>aboulie</v></c>"
-            )
+            archive.writestr("xl/worksheets/sheet1.xml", "<c><v>aboulie</v></c>")
             archive.writestr("xl/vbaProject.bin", b"\x00\x01 zzz_leak \x02")
         fuites, _ = noyau.verifier_copie([cible], self._table("zzz_leak"))
         self.assertEqual(fuites["zzz_leak"], ["avec.xlsm:xl/vbaProject.bin"])
@@ -6107,9 +5874,7 @@ class TestGardeApresEcriture(unittest.TestCase):
         self.assertTrue(noyau._est_xml("sans_extension", "<?xml v?><a/>"))
         self.assertTrue(noyau._est_xml("bom", "\ufeff<a/>"))
         self.assertFalse(noyau._est_xml("x.bin", "\x00 pas du xml"))
-        self.assertFalse(
-            noyau._est_xml("plat.csv", "nom\nun <b>gras</b> ici\n")
-        )
+        self.assertFalse(noyau._est_xml("plat.csv", "nom\nun <b>gras</b> ici\n"))
 
     def test_les_deux_formes_ne_se_comptent_pas_deux_fois(self):
         """Mêlées dans un ensemble, une chaîne portant « & » pesait deux.
@@ -6174,9 +5939,7 @@ class TestGardeApresEcriture(unittest.TestCase):
             cible = os.path.join(self.base, nom)
             with open(cible, "w", encoding="utf-8") as fh:
                 fh.write(contenu)
-            fuites, _ = noyau.verifier_copie(
-                [cible], self._table('Roy "et" Fils')
-            )
+            fuites, _ = noyau.verifier_copie([cible], self._table('Roy "et" Fils'))
             self.assertIn('Roy "et" Fils', fuites, nom)
 
     def test_le_prefiltre_ne_rend_aucun_faux_negatif(self):
@@ -6187,9 +5950,7 @@ class TestGardeApresEcriture(unittest.TestCase):
         deviendrait aveugle en silence, ce qui est exactement le mode de
         défaillance qu'il est là pour empêcher.
         """
-        bloc = noyau._joindre(
-            {f"chaine_{i}_avec_du_texte" for i in range(500)}
-        )
+        bloc = noyau._joindre({f"chaine_{i}_avec_du_texte" for i in range(500)})
         bits = noyau._prefiltre(bloc)
         for i in range(500):
             for valeur in (
@@ -6326,9 +6087,7 @@ class TestEnvironnement(unittest.TestCase):
 
     def test_interpreteur_toujours_executable(self):
         for fmt in ("csv", "xlsx", None):
-            self.assertTrue(
-                os.path.isfile(transform_setup.engine_python(fmt)), fmt
-            )
+            self.assertTrue(os.path.isfile(transform_setup.engine_python(fmt)), fmt)
 
     def test_paquet_systeme_delegue_a_todo_install(self):
         """Aucune cascade apt/dnf/pacman/zypper de plus ici.
@@ -6344,9 +6103,7 @@ class TestEnvironnement(unittest.TestCase):
 
     def test_creation_refusee_n_installe_rien(self):
         lances = []
-        fait = transform_setup.create(
-            ask=lambda _: "n", executeur=lances.append
-        )
+        fait = transform_setup.create(ask=lambda _: "n", executeur=lances.append)
         self.assertFalse(fait)
         self.assertEqual(lances, [])
 
@@ -6475,9 +6232,7 @@ def _fabriquer_fixture(chemin):
     onglet.oddHeader.center.text = M["header"]
     onglet.oddFooter.left.text = M["footer"]
 
-    validation = DataValidation(
-        type="list", formula1=f'"{M["validation"]},autre"'
-    )
+    validation = DataValidation(type="list", formula1=f'"{M["validation"]},autre"')
     onglet.add_data_validation(validation)
     validation.add("D2:D10")
 
@@ -6513,9 +6268,7 @@ def _fabriquer_fixture(chemin):
         Reference(onglet, min_col=2, min_row=1, max_row=3),
         titles_from_data=True,
     )
-    graphique.set_categories(
-        Reference(onglet, min_col=1, min_row=2, max_row=3)
-    )
+    graphique.set_categories(Reference(onglet, min_col=1, min_row=2, max_row=3))
     graphique.series.append(
         Series(
             Reference(onglet, min_col=2, min_row=2, max_row=3),
@@ -6530,9 +6283,7 @@ def _fabriquer_fixture(chemin):
 
     # Un filtre automatique AVEC une valeur : `auto_filter.ref` seul ne
     # pose aucun `filterColumn`, donc l'effacement n'était pas exercé.
-    onglet.auto_filter.add_filter_column(
-        0, [M["filtre"], "autre"], blank=False
-    )
+    onglet.auto_filter.add_filter_column(0, [M["filtre"], "autre"], blank=False)
 
     # Une image dont le marqueur vit dans un chunk PNG tEXt : openpyxl ne
     # recopie xl/media/ que si Pillow est là, et c'est le vecteur le plus
@@ -6681,13 +6432,9 @@ def _sous_processus(arguments):
 
 
 def _fabriquer_par_sous_processus(chemin):
-    acheve = _sous_processus(
-        ["-c", _AMORCE, os.path.abspath(__file__), chemin]
-    )
+    acheve = _sous_processus(["-c", _AMORCE, os.path.abspath(__file__), chemin])
     if acheve.returncode:
-        raise AssertionError(
-            "la fixture n'a pas pu être fabriquée :\n" + acheve.stderr
-        )
+        raise AssertionError("la fixture n'a pas pu être fabriquée :\n" + acheve.stderr)
     return chemin
 
 
@@ -6758,9 +6505,7 @@ class TestFuiteXlsx(unittest.TestCase):
 
     def _anonymiser(self, **options):
         sortie = os.path.join(self.base, "sortie.xlsx")
-        _ecrire_par_sous_processus(
-            self.source, sortie, {"graine": "11", **options}
-        )
+        _ecrire_par_sous_processus(self.source, sortie, {"graine": "11", **options})
         return sortie
 
     def test_les_seuls_survivants_sont_les_quatre_familles(self):
@@ -6805,9 +6550,7 @@ class TestFuiteXlsx(unittest.TestCase):
             "xl/comments/",
             "xl/media/",
         ):
-            self.assertFalse(
-                [n for n in noms if n.startswith(prefixe)], prefixe
-            )
+            self.assertFalse([n for n in noms if n.startswith(prefixe)], prefixe)
 
     def test_la_feuille_graphique_part_toujours(self):
         """Rien ne peut l'anonymiser : elle n'a pas de cellule.
@@ -7077,9 +6820,7 @@ class TestLaBandeDuCalibreNeSElargitPas(unittest.TestCase):
                         calibre=True,
                     )
                     self.assertNotEqual(valeur, sortie)
-                    self.assertEqual(
-                        self._largeur(valeur), self._largeur(sortie)
-                    )
+                    self.assertEqual(self._largeur(valeur), self._largeur(sortie))
 
     def test_la_sonde_a_trois_candidats_tranche_quand_le_tirage_boucle(self):
         """Un tirage peut retomber dix fois sur l'origine : les bornes
@@ -7166,9 +6907,7 @@ class TestLaBandeDuCalibreNeSElargitPas(unittest.TestCase):
                 valeur = 10 ** (largeur - 1) + 7
                 vues = []
                 rng = random.Random(0)
-                rng.randint = lambda bas, haut: (
-                    vues.append((bas, haut)) or haut
-                )
+                rng.randint = lambda bas, haut: vues.append((bas, haut)) or haut
                 sortie = noyau.nouveau_nombre(
                     valeur,
                     rng,
@@ -7176,9 +6915,7 @@ class TestLaBandeDuCalibreNeSElargitPas(unittest.TestCase):
                     table=noyau.Correspondance(),
                     calibre=True,
                 )
-                self.assertEqual(
-                    [(10 ** (largeur - 1), 10**largeur - 1)], vues
-                )
+                self.assertEqual([(10 ** (largeur - 1), 10**largeur - 1)], vues)
                 self.assertEqual(largeur, self._largeur(sortie), sortie)
 
 
@@ -7227,9 +6964,7 @@ class TestUnEntierPlusGrandQuUnFlottant(unittest.TestCase):
     def test_le_calibre_garde_les_quatre_cents_chiffres(self):
         """Sa bande est calculée en entiers exacts : elle ne passe pas
         par le ramenage, et la largeur survit."""
-        sortie = self._nombre(
-            self.ENORME, (1, self.ENORME, True), calibre=True
-        )
+        sortie = self._nombre(self.ENORME, (1, self.ENORME, True), calibre=True)
         self.assertEqual(400, len(str(abs(int(sortie)))))
         self.assertNotEqual(self.ENORME, sortie)
 

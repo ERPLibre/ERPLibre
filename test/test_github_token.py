@@ -64,9 +64,7 @@ class TestLaVerification(unittest.TestCase):
             ["sans_repo", "sans_workflow"],
         )
         self.assertEqual(
-            gf.verifier_jeton(Client(portees=("public_repo", "workflow")))[
-                "codes"
-            ],
+            gf.verifier_jeton(Client(portees=("public_repo", "workflow")))["codes"],
             ["public_seulement"],
         )
         self.assertEqual(
@@ -83,9 +81,7 @@ class TestLaVerification(unittest.TestCase):
             ("illisible", "adhesion_illisible"),
         ):
             self.assertEqual(
-                gf.verifier_jeton(Client(adhesion=(etat, None)), "Org")[
-                    "codes"
-                ],
+                gf.verifier_jeton(Client(adhesion=(etat, None)), "Org")["codes"],
                 [code],
             )
         self.assertTrue({"pas_membre", "invitation"} <= gf.PROBLEMES_JETON)
@@ -93,9 +89,7 @@ class TestLaVerification(unittest.TestCase):
 
     def test_a_refused_token_stops_there_other_errors_rise(self):
         client = Client(refuse=True)
-        self.assertEqual(
-            gf.verifier_jeton(client, "Org")["codes"], ["jeton_refuse"]
-        )
+        self.assertEqual(gf.verifier_jeton(client, "Org")["codes"], ["jeton_refuse"])
         self.assertEqual(client.organisations, [])
         client = mock.Mock()
         client.identite.side_effect = gf.ErreurGitHub("GET /user : 502", 502)
@@ -147,9 +141,7 @@ class TestLeMenu(unittest.TestCase):
     def client(self, faux, reponses=(), organisation=None):
         with (
             mock.patch.object(gm.github_fork, "jeton", return_value="x"),
-            mock.patch.object(
-                gm.github_fork, "ClientGitHub", return_value=faux
-            ),
+            mock.patch.object(gm.github_fork, "ClientGitHub", return_value=faux),
             mock.patch("builtins.input", side_effect=list(reponses)) as entree,
             mock.patch("builtins.print") as sortie,
         ):
@@ -186,20 +178,14 @@ class TestLeMenu(unittest.TestCase):
     def test_the_check_entry_shows_account_and_scopes(self):
         with (
             mock.patch.object(gm.github_fork, "jeton", return_value="x"),
-            mock.patch.object(
-                gm.github_fork, "ClientGitHub", return_value=Client()
-            ),
+            mock.patch.object(gm.github_fork, "ClientGitHub", return_value=Client()),
             mock.patch("builtins.input", return_value="Org"),
             mock.patch("builtins.print") as sortie,
         ):
             self.assertEqual(self.todo._git_verifier_jeton(), 0)
         texte = "\n".join(str(c.args[0]) for c in sortie.call_args_list)
-        self.assertIn(
-            "Compte : moi · portées : repo, workflow · rôle : admin", texte
-        )
-        self.assertIn(
-            "✓ Le jeton permet toutes les actions de ce menu.", texte
-        )
+        self.assertIn("Compte : moi · portées : repo, workflow · rôle : admin", texte)
+        self.assertIn("✓ Le jeton permet toutes les actions de ce menu.", texte)
 
 
 class Coffre:
@@ -231,9 +217,7 @@ class Coffre:
             for sg in g.subgroups:
                 yield from tout(sg)
 
-        return next(
-            (e for e in tout(self.root_group) if e.title == titre), None
-        )
+        return next((e for e in tout(self.root_group) if e.title == titre), None)
 
     def save(self):
         self.sauvegardes += 1
@@ -262,9 +246,7 @@ class TestLeCoffre(unittest.TestCase):
 
     def test_the_token_is_read_env_first_then_vault_then_env_var(self):
         self.assertTrue(self.todo._git_ranger_jeton("du-coffre"))
-        self.assertEqual(
-            self.coffre.root_group.subgroups[0].name, gm.GROUPE_COFFRE
-        )
+        self.assertEqual(self.coffre.root_group.subgroups[0].name, gm.GROUPE_COFFRE)
         appels = []
 
         def coffre():
@@ -316,9 +298,7 @@ class TestLeCoffre(unittest.TestCase):
         self.assertEqual(self.todo._git_jeton(), "neuf")
 
     def test_a_refused_or_empty_token_is_neither_kept_nor_stored(self):
-        self.assertEqual(
-            self.assistant("", []), (None, self.assistant("", [])[1])
-        )
+        self.assertEqual(self.assistant("", []), (None, self.assistant("", [])[1]))
         jeton, _texte = self.assistant("mauvais", [], Client(refuse=True))
         self.assertIsNone(jeton)
         self.assertEqual(self.coffre.root_group.subgroups, [])
@@ -326,9 +306,7 @@ class TestLeCoffre(unittest.TestCase):
 
     def test_a_403_offers_the_assistant_a_404_does_not(self):
         with (
-            mock.patch.object(
-                type(self.todo), "_git_assistant_jeton"
-            ) as assistant,
+            mock.patch.object(type(self.todo), "_git_assistant_jeton") as assistant,
             mock.patch("builtins.input", return_value="o"),
             mock.patch("builtins.print"),
         ):
@@ -347,9 +325,7 @@ class TestLaLigneDeCommande(unittest.TestCase):
                 ),
                 mock.patch("builtins.print"),
             ):
-                self.assertEqual(
-                    mr.main(["token", "--organisation", "Org"]), attendu
-                )
+                self.assertEqual(mr.main(["token", "--organisation", "Org"]), attendu)
 
 
 if __name__ == "__main__":

@@ -93,7 +93,5 @@ def supprimer(index, ident):
     """
     if not mmcli_present():
         return False
-    code, _sortie = _run(
-        ["mmcli", "-m", str(index), f"--messaging-delete-sms={ident}"]
-    )
+    code, _sortie = _run(["mmcli", "-m", str(index), f"--messaging-delete-sms={ident}"])
     return code == 0

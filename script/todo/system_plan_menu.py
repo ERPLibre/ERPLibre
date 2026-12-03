@@ -114,9 +114,7 @@ def appliquer(
         return False
     for phrase in graves:
         print(f"  ⚠ {phrase}")
-        if not oui(
-            todo, t("Confirm a second time, knowing this risk? (y/N): ")
-        ):
+        if not oui(todo, t("Confirm a second time, knowing this risk? (y/N): ")):
             print(f"  {t('Nothing changed.')}")
             return False
     if avant_execution is not None and not avant_execution():

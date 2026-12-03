@@ -18,9 +18,7 @@ import sys
 import tempfile
 import unittest
 
-sys.path.insert(
-    0, os.path.join(os.path.dirname(__file__), "..", "script", "analyse")
-)
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "script", "analyse"))
 
 import check_comment_hygiene as hygiene  # noqa: E402
 
@@ -94,21 +92,15 @@ class TestLeTemoignage(unittest.TestCase):
             self.assertEqual([], self._recits(phrase), phrase)
 
     def test_une_date_absolue(self):
-        self.assertIn(
-            "date", {t[0] for t in self._recits("Relevé le 2026-08-12.")}
-        )
-        self.assertIn(
-            "date", {t[0] for t in self._recits("Le 24 août 2026, la VM.")}
-        )
+        self.assertIn("date", {t[0] for t in self._recits("Relevé le 2026-08-12.")})
+        self.assertIn("date", {t[0] for t in self._recits("Le 24 août 2026, la VM.")})
 
     def test_la_premiere_personne(self):
         for phrase in (
             "Ma conclusion était fausse.",
             "j'avais écrit le contraire.",
         ):
-            self.assertIn(
-                "personne", {t[0] for t in self._recits(phrase)}, phrase
-            )
+            self.assertIn("personne", {t[0] for t in self._recits(phrase)}, phrase)
 
     def test_le_nom_releve_nest_pas_le_verbe(self):
         """« dans le relevé du serveur » nomme une chose, ne témoigne pas."""
@@ -159,25 +151,17 @@ class TestLeGo(unittest.TestCase):
 
     def test_une_chaine_brute_nouvre_rien(self):
         """L'accent grave délimite une chaîne où rien ne s'échappe."""
-        source = (
-            "package main\n\nconst a = `https://mesure.example/nous avons`\n"
-        )
+        source = "package main\n\nconst a = `https://mesure.example/nous avons`\n"
         self.assertEqual(hygiene.blocs_go(source), [])
 
     def test_un_commentaire_apres_une_chaine(self):
-        source = (
-            'package main\n\nconst a = "https://x.example" // Vécu : ici\n'
-        )
+        source = 'package main\n\nconst a = "https://x.example" // Vécu : ici\n'
         trouve = hygiene.recits(self.texte(source))
         self.assertTrue(trouve, "le commentaire qui suit une URL est perdu")
 
     def test_un_bloc_sur_plusieurs_lignes(self):
-        source = (
-            "package main\n\n/*\nVécu : la semaine où\nnous avons vu.\n*/\n"
-        )
-        self.assertTrue(
-            hygiene.blocs_go(source), "un commentaire /* */ n'est pas lu"
-        )
+        source = "package main\n\n/*\nVécu : la semaine où\nnous avons vu.\n*/\n"
+        self.assertTrue(hygiene.blocs_go(source), "un commentaire /* */ n'est pas lu")
         texte = self.texte(source)
         self.assertIn("Vécu", texte)
         self.assertIn("nous avons", texte)
@@ -198,9 +182,7 @@ class TestLeGo(unittest.TestCase):
 
 class TestLesIdentifiants(unittest.TestCase):
     def test_un_courriel(self):
-        self.assertIn(
-            "courriel", {t[0] for t in hygiene.identifiants("a@exemple.ca")}
-        )
+        self.assertIn("courriel", {t[0] for t in hygiene.identifiants("a@exemple.ca")})
 
     def test_le_courriel_du_proprietaire_passe(self):
         self.assertEqual([], hygiene.identifiants("contact@technolibre.ca"))
@@ -216,9 +198,7 @@ class TestLesIdentifiants(unittest.TestCase):
             self.assertEqual([], hygiene.identifiants(chemin), chemin)
 
     def test_la_liste_privee(self):
-        trouves = hygiene.identifiants(
-            "migration de AcmeCorp", termes=["acmecorp"]
-        )
+        trouves = hygiene.identifiants("migration de AcmeCorp", termes=["acmecorp"])
         self.assertEqual([("nom privé", "acmecorp", 13)], trouves)
 
     def test_sans_liste_privee_rien_nest_refuse(self):
@@ -245,9 +225,7 @@ class TestCeQuiEstLu(unittest.TestCase):
 
     def test_les_lignes_consecutives_forment_un_bloc(self):
         """Une phrase coupée en deux lignes reste une phrase."""
-        source = (
-            "# une raison, puis mesuré\n# sur la copie de la base\nX = 1\n"
-        )
+        source = "# une raison, puis mesuré\n# sur la copie de la base\nX = 1\n"
         trouvailles = hygiene.inspect("x.py", source=source, termes=[])
         self.assertEqual(1, len(trouvailles))
 
@@ -303,9 +281,7 @@ class TestCeQuiEstLu(unittest.TestCase):
     def test_le_shebang_nest_pas_un_commentaire(self):
         self.assertEqual(
             [],
-            hygiene.inspect(
-                "x.sh", source="#!/bin/bash\necho ok\n", termes=[]
-            ),
+            hygiene.inspect("x.sh", source="#!/bin/bash\necho ok\n", termes=[]),
         )
 
 
@@ -365,15 +341,11 @@ class TestLaLigneDeCommande(unittest.TestCase):
         self.assertEqual(1, len(rendu["findings"]))
 
     def test_identifying_only_laisse_le_recit_dehors(self):
-        r = self._lancer(
-            "# vécu sur la copie\nX = 1\n", args=("--identifying-only",)
-        )
+        r = self._lancer("# vécu sur la copie\nX = 1\n", args=("--identifying-only",))
         self.assertEqual(0, r.returncode)
 
     def test_sans_chemin_il_le_dit(self):
-        r = subprocess.run(
-            [sys.executable, OUTIL], capture_output=True, text=True
-        )
+        r = subprocess.run([sys.executable, OUTIL], capture_output=True, text=True)
         self.assertEqual(2, r.returncode)
 
 
@@ -405,9 +377,7 @@ class TestLeHook(unittest.TestCase):
             ["git", "init", "-q"],
             ["git", "add", "exemple.py"],
         ):
-            subprocess.run(
-                commande, cwd=racine, check=True, capture_output=True
-            )
+            subprocess.run(commande, cwd=racine, check=True, capture_output=True)
         return racine
 
     def _lancer_dans(self, racine):
@@ -422,9 +392,7 @@ class TestLeHook(unittest.TestCase):
         )
 
     def test_il_rapporte_ce_qui_est_indexe(self):
-        racine = self._depot_jetable(
-            "# vécu sur la copie, en 10.0.0.42\nX = 1\n"
-        )
+        racine = self._depot_jetable("# vécu sur la copie, en 10.0.0.42\nX = 1\n")
         r = self._lancer_dans(racine)
         self.assertEqual(0, r.returncode, r.stderr)
         self.assertIn("exemple.py", r.stderr)
@@ -438,9 +406,7 @@ class TestLeHook(unittest.TestCase):
         self.assertEqual("", r.stderr.strip())
 
     def test_il_sort_toujours_en_zero(self):
-        r = subprocess.run(
-            [sys.executable, self.HOOK], capture_output=True, text=True
-        )
+        r = subprocess.run([sys.executable, self.HOOK], capture_output=True, text=True)
         self.assertEqual(0, r.returncode, r.stderr)
 
 
@@ -477,9 +443,7 @@ class TestLesNomsDHote(unittest.TestCase):
         self.assertEqual(self._noms("# © TechnoLibre www.technolibre.ca"), [])
 
     def test_le_domaine_de_la_licence_passe(self):
-        self.assertEqual(
-            self._noms("# License AGPL, www.gnu.org/licenses"), []
-        )
+        self.assertEqual(self._noms("# License AGPL, www.gnu.org/licenses"), [])
 
     def test_un_domaine_de_documentation_passe(self):
         """La RFC 2606 les réserve : ils ne désignent aucune machine."""
@@ -488,9 +452,7 @@ class TestLesNomsDHote(unittest.TestCase):
 
     def test_une_url_passe(self):
         """Une URL désigne une ressource publique, non une machine du parc."""
-        self.assertEqual(
-            self._noms("# voir https://docs.airelle-conseil.ca/guide"), []
-        )
+        self.assertEqual(self._noms("# voir https://docs.airelle-conseil.ca/guide"), [])
 
     def test_un_attribut_pointe_ne_pointe_rien(self):
         """Le suffixe se compare à une liste fermée, sinon tout correspond."""

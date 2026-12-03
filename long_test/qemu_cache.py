@@ -220,9 +220,7 @@ def journal_neuf():
 
 def chemin_rapport(horodatage=None):
     horodatage = horodatage or time.strftime("%Y%m%d-%H%M%S")
-    return os.path.expanduser(
-        f"~/.erplibre/longtest/{OUTIL}-{horodatage}.json"
-    )
+    return os.path.expanduser(f"~/.erplibre/longtest/{OUTIL}-{horodatage}.json")
 
 
 def machines_a_defaire(limite=20):
@@ -243,9 +241,7 @@ def machines_a_defaire(limite=20):
     rep = os.path.expanduser("~/.erplibre/longtest")
     fichiers = (
         sorted(
-            f
-            for f in os.listdir(rep)
-            if f.startswith(OUTIL) and f.endswith(".json")
+            f for f in os.listdir(rep) if f.startswith(OUTIL) and f.endswith(".json")
         )[-limite:]
         if os.path.isdir(rep)
         else []
@@ -285,11 +281,7 @@ def rapports_recents(limite=12):
         return []
     out = []
     for nom in sorted(
-        (
-            f
-            for f in os.listdir(rep)
-            if f.startswith(OUTIL) and f.endswith(".json")
-        ),
+        (f for f in os.listdir(rep) if f.startswith(OUTIL) and f.endswith(".json")),
         reverse=True,
     )[:limite]:
         try:
@@ -376,10 +368,7 @@ def rapport_comparatif():
         print(f"    avec cache : {da:.0f} s")
         print(f"    sans cache : {ds:.0f} s")
         if ds > da:
-            print(
-                f"    gain : {ds - da:.0f} s,"
-                f" soit {100 * (ds - da) / ds:.0f} %"
-            )
+            print(f"    gain : {ds - da:.0f} s, soit {100 * (ds - da) / ds:.0f} %")
         else:
             # Un gain nul est un RÉSULTAT, pas une erreur : sur un lien
             # rapide, le temps est dominé par l'installation et non par le
@@ -393,9 +382,7 @@ def rapport_comparatif():
         print("\n  Aucune condition ne réunit une exécution avec cache et son")
         print("  témoin. Lancer les deux sur le MÊME système et la même")
         print("  charge, par exemple :")
-        print(
-            "    ./long_test/qemu_cache.py --distro ubuntu --charge erplibre"
-        )
+        print("    ./long_test/qemu_cache.py --distro ubuntu --charge erplibre")
         print(
             "    ./long_test/qemu_cache.py --distro ubuntu --charge erplibre"
             " --sans-cache"
@@ -537,11 +524,7 @@ def machines_vivantes(base=NOM_BASE):
     code, sortie = executer("virsh -c qemu:///system list --all --name", 30)
     if code:
         return []
-    return [
-        l.strip()
-        for l in (sortie or "").split("\n")
-        if l.strip().startswith(base)
-    ]
+    return [l.strip() for l in (sortie or "").split("\n") if l.strip().startswith(base)]
 
 
 def desaccord_de_reseau():
@@ -560,9 +543,7 @@ def desaccord_de_reseau():
     if not m:
         return ""
     servi = m.group(1).rsplit(".", 1)[0] + ".0/24"
-    code, regles = executer(
-        "sudo -n nft list table ip erplibre_qemu_cache", 30
-    )
+    code, regles = executer("sudo -n nft list table ip erplibre_qemu_cache", 30)
     if code:
         return ""
     if servi not in (regles or ""):
@@ -654,8 +635,7 @@ def deployer(
         f" --vcpus {vcpus} --memory {memoire} --disk-size {disque}"
         f" --ssh-key {shlex.quote(cle_publique())}"
         + (
-            f" --cache-ca {shlex.quote(CA)}"
-            + (" --offline" if hors_ligne else "")
+            f" --cache-ca {shlex.quote(CA)}" + (" --offline" if hors_ligne else "")
             if avec_cache
             else " --cache-bypass"
         )
@@ -675,8 +655,7 @@ def adresse_de(nom, journal):
     """L'adresse que le bail DHCP de libvirt donne à la VM."""
     for _essai in range(30):
         code, sortie = executer(
-            f"virsh -c qemu:///system domifaddr {shlex.quote(nom)}"
-            " --source lease",
+            f"virsh -c qemu:///system domifaddr {shlex.quote(nom)} --source lease",
             60,
         )
         if not code:
@@ -735,9 +714,7 @@ def systemes_mesurables():
     développement, et le déploiement lui impose déjà son propre profil.
     """
     return {
-        d
-        for d in DISTROS
-        if DISTRO_PKG.get(d) in PAQUETS_MINIMUM and d != "proxmox"
+        d for d in DISTROS if DISTRO_PKG.get(d) in PAQUETS_MINIMUM and d != "proxmox"
     }
 
 
@@ -773,9 +750,7 @@ def commande_de_charge(distro, charge):
     )
 
 
-def poser_les_paquets(
-    adresse, journal, dry_run=False, distro=DISTRO, charge="minimum"
-):
+def poser_les_paquets(adresse, journal, dry_run=False, distro=DISTRO, charge="minimum"):
     """La charge, dans la VM. C'est CE trafic que la mesure regarde."""
     commande = commande_de_charge(distro, charge)
     if not commande:
@@ -858,9 +833,7 @@ def verdict(premier, second, journal):
     # ensuite. Le compter en faute fait échouer une mesure où tout a été servi.
     refus = [l for l in p2 if l.get("upstream") and not livre(l)]
     fautes = [
-        l
-        for l in p2
-        if l["url"] in vues1 and l.get("upstream") and l not in refus
+        l for l in p2 if l["url"] in vues1 and l.get("upstream") and l not in refus
     ]
     # Ce que la seconde a découvert seule : légitime sur une publication
     # continue, montré pour que personne ne prenne un miroir qui bouge pour
@@ -906,13 +879,11 @@ def verdict(premier, second, journal):
     amont1 = sum(l.get("bytes", 0) for l in p1 if l.get("upstream"))
     if p1 and not amont1:
         dire(
-            "  ⚠ le cache était DÉJÀ chaud : la 1re VM n'a rien tiré de"
-            " l'amont.",
+            "  ⚠ le cache était DÉJÀ chaud : la 1re VM n'a rien tiré de l'amont.",
             journal,
         )
         dire(
-            "    Le critère tient, mais le remplissage n'est pas démontré"
-            " ici.",
+            "    Le critère tient, mais le remplissage n'est pas démontré ici.",
             journal,
         )
         dire(
@@ -943,8 +914,7 @@ def verdict(premier, second, journal):
     if fautes:
         dire("", journal)
         dire(
-            f"  ✗ ÉCHEC : {len(fautes)} fichier(s) déjà vus ont été retirés"
-            " de l'amont",
+            f"  ✗ ÉCHEC : {len(fautes)} fichier(s) déjà vus ont été retirés de l'amont",
             journal,
         )
         for l in fautes[:10]:
@@ -1033,8 +1003,7 @@ def contre_epreuve(
             rapport["etape_en_echec"] = f"{nom} : paquets"
         if ok:
             dire(
-                "  ✓ la troisième VM s'est bâtie sans que le cache joigne"
-                " l'amont",
+                "  ✓ la troisième VM s'est bâtie sans que le cache joigne l'amont",
                 journal,
             )
         return ok
@@ -1068,9 +1037,7 @@ def noter_uuid(rapport, nom, dry_run=False):
 
 def ecrire_rapport(rapport):
     with open(rapport["_fichier"], "w", encoding="utf-8") as fh:
-        json.dump(
-            {k: v for k, v in rapport.items() if k != "_fichier"}, fh, indent=2
-        )
+        json.dump({k: v for k, v in rapport.items() if k != "_fichier"}, fh, indent=2)
 
 
 def detruire(dry_run=False):
@@ -1094,9 +1061,7 @@ def detruire(dry_run=False):
         # L'UUID noté à la création, et non le nom : un nom se réutilise, et
         # « --remove-all-storage » efface un disque pour de bon. La fonction
         # du dépôt refuse d'agir quand l'UUID ne correspond pas.
-        detruire_etage1(
-            journal, nom, dry_run=dry_run, attendu=machines[nom] or None
-        )
+        detruire_etage1(journal, nom, dry_run=dry_run, attendu=machines[nom] or None)
     # Une coupure oubliée par un test interrompu : la retirer fait partie du
     # ménage, et l'opération est sans effet si elle n'existe pas.
     rebrancher_lamont(journal, dry_run)
@@ -1349,9 +1314,7 @@ def _boucle(args, rapport, journal, acces, decalage):
             charge=args.charge,
         )
         if not adresse:
-            return _clore(
-                args, rapport, journal, False, f"{nom} : déploiement"
-            )
+            return _clore(args, rapport, journal, False, f"{nom} : déploiement")
         noter_uuid(rapport, nom, args.dry_run)
         if not args.dry_run and not attendre_ssh(adresse, journal):
             return _clore(args, rapport, journal, False, f"{nom} : ssh")
@@ -1369,12 +1332,8 @@ def _boucle(args, rapport, journal, acces, decalage):
         # gardée dans le rapport, elle survit à la session.
         rapport.setdefault("durees", {})[nom] = round(duree, 1)
         rapport.setdefault("octets", {})[nom] = {
-            "amont": sum(
-                l.get("bytes", 0) for l in lignes if l.get("upstream")
-            ),
-            "cache": sum(
-                l.get("bytes", 0) for l in lignes if not l.get("upstream")
-            ),
+            "amont": sum(l.get("bytes", 0) for l in lignes if l.get("upstream")),
+            "cache": sum(l.get("bytes", 0) for l in lignes if not l.get("upstream")),
         }
         ecrire_rapport(rapport)
         dire(f"  VM {rang} : paquets posés en {duree:.0f} s", journal)
@@ -1411,9 +1370,7 @@ def _boucle(args, rapport, journal, acces, decalage):
             and ok
         )
 
-    return _clore(
-        args, rapport, journal, ok, rapport.pop("etape_en_echec", "")
-    )
+    return _clore(args, rapport, journal, ok, rapport.pop("etape_en_echec", ""))
 
 
 def _clore(args, rapport, journal, ok, etape=""):

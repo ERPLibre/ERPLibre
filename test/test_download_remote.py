@@ -58,9 +58,7 @@ esac
 class TestDownloadRemote(unittest.TestCase):
     def setUp(self):
         self.dossier = Path(tempfile.mkdtemp(prefix="essai_download_"))
-        self.addCleanup(
-            subprocess.run, ["rm", "-rf", str(self.dossier)], check=False
-        )
+        self.addCleanup(subprocess.run, ["rm", "-rf", str(self.dossier)], check=False)
         outils = self.dossier / "bin"
         outils.mkdir()
         curl = outils / "curl"
@@ -150,9 +148,7 @@ class TestDownloadRemote(unittest.TestCase):
         for mode in ("html", "tronque", "ecriture", "http"):
             with self.subTest(mode=mode):
                 self.assertEqual(1, self.lancer(mode).returncode)
-                self.assertEqual(
-                    b"ancienne sauvegarde", self.cible.read_bytes()
-                )
+                self.assertEqual(b"ancienne sauvegarde", self.cible.read_bytes())
         self.assertEqual([], self.restes())
 
     def test_un_dossier_absent_arrete_avant_la_requete(self):
@@ -168,9 +164,7 @@ class TestDownloadDatabaseBackupCli(unittest.TestCase):
 
     def setUp(self):
         self.dossier = Path(tempfile.mkdtemp(prefix="essai_download_cli_"))
-        self.addCleanup(
-            subprocess.run, ["rm", "-rf", str(self.dossier)], check=False
-        )
+        self.addCleanup(subprocess.run, ["rm", "-rf", str(self.dossier)], check=False)
         self.execute = mock.Mock()
         self.gestion = database_manager.DatabaseManager(self.execute, None)
 
@@ -179,14 +173,10 @@ class TestDownloadDatabaseBackupCli(unittest.TestCase):
         reponses = iter(["https://odoo.essai.invalid", "essai_base", chemin])
         with (
             mock.patch("builtins.input", lambda *_: next(reponses)),
-            mock.patch.object(
-                database_manager.getpass, "getpass", lambda **_: "x"
-            ),
+            mock.patch.object(database_manager.getpass, "getpass", lambda **_: "x"),
             mock.patch("sys.stderr", new_callable=io.StringIO),
         ):
-            return self.gestion.download_database_backup_cli(
-                show_remote_list=False
-            )
+            return self.gestion.download_database_backup_cli(show_remote_list=False)
 
     def test_le_chemin_choisi_est_celui_qu_on_verifie(self):
         chemin = str(self.dossier / "choisi.zip")

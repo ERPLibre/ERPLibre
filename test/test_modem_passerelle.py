@@ -89,9 +89,7 @@ class FauxServeur:
                 "groups": self.groupes,
                 "calls": self.appels,
                 "poll_interval": self.reglages.get("poll_interval", 60),
-                "segments_per_minute": self.reglages.get(
-                    "segments_per_minute", 24
-                ),
+                "segments_per_minute": self.reglages.get("segments_per_minute", 24),
             }
             # Le serveur ne repropose un travail que tant qu'il ne l'a pas vu
             # confirme : une fois offert, on n'offre plus, sauf mise en scene.
@@ -156,16 +154,12 @@ class TestSignature(Montage):
         agent = self.monter()
         agent.cycle()
         _url, _charge, entetes, corps = self.serveur.recu[0]
-        attendu = hmac.new(
-            SECRET.encode("utf-8"), corps, hashlib.sha256
-        ).hexdigest()
+        attendu = hmac.new(SECRET.encode("utf-8"), corps, hashlib.sha256).hexdigest()
         self.assertEqual(entetes[pa.ENTETE_SIGNATURE], "sha256=" + attendu)
 
     def test_un_octet_change_invalide_la_signature(self):
         corps = b'{"a":1}'
-        self.assertNotEqual(
-            pa.signer(SECRET, corps), pa.signer(SECRET, b'{"a":2}')
-        )
+        self.assertNotEqual(pa.signer(SECRET, corps), pa.signer(SECRET, b'{"a":2}'))
 
     def test_chaque_message_porte_appareil_horodatage_et_nonce_unique(self):
         agent = self.monter(FauxServeur(groupes=[_travail("u1")]))
@@ -205,9 +199,7 @@ class TestCycle(Montage):
         compte = agent.cycle()
 
         self.assertEqual(compte["recus"], 1)
-        self.assertEqual(
-            self.modem.envoyes, [("+15145550142", "Cours annule")]
-        )
+        self.assertEqual(self.modem.envoyes, [("+15145550142", "Cours annule")])
         evenements = self.serveur.postes(pa.ROUTE_RAPPORT)[0]["events"]
         self.assertEqual(len(evenements), 1)
         self.assertEqual(evenements[0]["uuid"], "u1")
@@ -274,9 +266,7 @@ class TestCycle(Montage):
         self.assertTrue(self.serveur.recu[0][0].endswith(pa.ROUTE_POLL))
 
     def test_le_serveur_pilote_le_rythme(self):
-        agent = self.monter(
-            FauxServeur(poll_interval=15, segments_per_minute=9)
-        )
+        agent = self.monter(FauxServeur(poll_interval=15, segments_per_minute=9))
         agent.cycle()
         self.assertEqual(agent.intervalle, 15)
         self.assertEqual(agent.segments_par_minute, 9)
@@ -289,9 +279,7 @@ class TestSequence(Montage):
         agent.cycle()
         premier = self.serveur.postes(pa.ROUTE_RAPPORT)[0]["events"][0]["seq"]
 
-        agent = self.monter(
-            FauxServeur(groupes=[_travail("u2")]), fichier=self.fichier
-        )
+        agent = self.monter(FauxServeur(groupes=[_travail("u2")]), fichier=self.fichier)
         agent.cycle()
         second = self.serveur.postes(pa.ROUTE_RAPPORT)[0]["events"][0]["seq"]
         self.assertGreater(second, premier)
@@ -308,10 +296,7 @@ class TestSequence(Montage):
         ]
         agent = self.monter(FauxServeur(groupes=groupes))
         agent.cycle()
-        seqs = [
-            e["seq"]
-            for e in self.serveur.postes(pa.ROUTE_RAPPORT)[0]["events"]
-        ]
+        seqs = [e["seq"] for e in self.serveur.postes(pa.ROUTE_RAPPORT)[0]["events"]]
         self.assertEqual(seqs, sorted(seqs))
         self.assertEqual(len(set(seqs)), len(seqs))
 
@@ -325,9 +310,7 @@ class TestRedites(Montage):
 
         self.serveur.groupes = [_travail("u1")]
         agent.cycle()
-        self.assertEqual(
-            len(self.modem.envoyes), 1, "le SMS est reparti deux fois"
-        )
+        self.assertEqual(len(self.modem.envoyes), 1, "le SMS est reparti deux fois")
         dernier = self.serveur.postes(pa.ROUTE_RAPPORT)[-1]["events"]
         self.assertEqual([e["uuid"] for e in dernier], ["u1"])
         self.assertEqual(dernier[0]["state"], "delivered")
@@ -350,9 +333,7 @@ class TestInterruption(Montage):
             def envoyer(self, numero, texte):
                 raise KeyboardInterrupt
 
-        agent = self.monter(
-            FauxServeur(groupes=[_travail("u1")]), ModemQuiMeurt()
-        )
+        agent = self.monter(FauxServeur(groupes=[_travail("u1")]), ModemQuiMeurt())
         with self.assertRaises(KeyboardInterrupt):
             agent.cycle()
         self.assertEqual(agent.etat.travaux["u1"]["etat"], "en_cours")
@@ -360,9 +341,7 @@ class TestInterruption(Montage):
         # Un agent relance reprend le meme fichier d'etat.
         agent = self.monter(FauxServeur(), fichier=self.fichier)
         agent.cycle()
-        self.assertEqual(
-            self.modem.envoyes, [], "le SMS serait parti deux fois"
-        )
+        self.assertEqual(self.modem.envoyes, [], "le SMS serait parti deux fois")
         evenement = self.serveur.postes(pa.ROUTE_RAPPORT)[0]["events"][0]
         self.assertEqual(evenement["uuid"], "u1")
         self.assertEqual(
@@ -432,9 +411,7 @@ class TestCadence(Montage):
                 ],
             }
         ]
-        agent = self.monter(
-            FauxServeur(groupes=groupes, segments_per_minute=2)
-        )
+        agent = self.monter(FauxServeur(groupes=groupes, segments_per_minute=2))
         agent.cycle()
         self.assertEqual(len(self.modem.envoyes), 2)
 
@@ -497,9 +474,7 @@ class TestEntrants(Montage):
         self.assertEqual(compte["entrants"], 1)
         messages = self.serveur.postes(pa.ROUTE_ENTRANTS)[0]["messages"]
         self.assertEqual(messages[0]["body"], "STOP")
-        self.assertEqual(
-            modem.oublies, ["3"], "la memoire du modem se remplirait"
-        )
+        self.assertEqual(modem.oublies, ["3"], "la memoire du modem se remplirait")
 
     def test_leffacement_ne_precede_jamais_lenregistrement(self):
         """Seule la route des entrants tombe : le reste du cycle doit aboutir."""
@@ -570,9 +545,7 @@ class TestModemManager(unittest.TestCase):
 
     def test_un_modem_muet_fait_oublier_son_index(self):
         """ModemManager renumerote un appareil rebranche."""
-        device = self.FauxDevice(
-            index="0", etats={"1": {"etat": "registered"}}
-        )
+        device = self.FauxDevice(index="0", etats={"1": {"etat": "registered"}})
         modem = pa.ModemManagerSMS(device=device, messaging=object())
         self.assertFalse(modem.pret()[0])
 
@@ -626,9 +599,7 @@ class TestAppelsEntrants(Montage):
         self.assertEqual(evenement["state"], "dialing")
         self.assertEqual(evenement["direction"], "in")
         self.assertEqual(evenement["number"], "+15145550142")
-        self.assertGreater(
-            evenement["seq"], 0, "le serveur refuse sans sequence"
-        )
+        self.assertGreater(evenement["seq"], 0, "le serveur refuse sans sequence")
 
     def test_un_etat_inchange_ne_se_redit_pas(self):
         """ModemManager garde ses appels termines : sans garde, chaque lecture
@@ -690,9 +661,7 @@ class TestAppelsEntrants(Montage):
     def test_un_appel_sortant_ne_se_rapporte_pas(self):
         """Un sortant compose ici n'a pas de fiche a alimenter, et un sortant
         demande par Odoo en a deja une : la rapporter la dedoublerait."""
-        modem = FauxModem(
-            appels=[[_vu(self.CHEMIN, "active", sens="outgoing")]]
-        )
+        modem = FauxModem(appels=[[_vu(self.CHEMIN, "active", sens="outgoing")]])
         agent = self.monter(modem=modem)
         self.assertEqual(agent.surveiller_les_appels(), 0)
         self.assertEqual(self._calls(), [])

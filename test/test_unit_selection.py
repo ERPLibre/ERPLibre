@@ -39,9 +39,7 @@ class Depot(unittest.TestCase):
         "aide/appui.py": "Z = 4\n",
         "test/test_haut.py": "from pkg.haut import VALEUR\n",
         "test/test_relatif.py": "from pkg.relatif import VALEUR\n",
-        "test/test_nu.py": (
-            "import sys\nsys.path.insert(0, 'aide')\nimport appui\n"
-        ),
+        "test/test_nu.py": ("import sys\nsys.path.insert(0, 'aide')\nimport appui\n"),
         "test/test_script.py": 'SCRIPT = "outils/lancer.sh"\n',
         "test/test_menu.py": "from pkg import menu\n",
         "test/test_chargeur.py": "from pkg.chargeur import CHEMIN\n",
@@ -73,9 +71,7 @@ class Depot(unittest.TestCase):
             fh.write(textwrap.dedent(contenu))
 
     def git(self, *args):
-        subprocess.run(
-            ["git", *args], cwd=self.racine, check=True, capture_output=True
-        )
+        subprocess.run(["git", *args], cwd=self.racine, check=True, capture_output=True)
 
     def choisis(self, *modifies):
         return sel.concernes(self.racine, self.tests, list(modifies))
@@ -101,9 +97,7 @@ class TestLeGraphe(Depot):
         self.assertEqual(self.choisis("aide/appui.py"), ["test/test_nu.py"])
 
     def test_un_script_que_le_test_nomme(self):
-        self.assertEqual(
-            self.choisis("outils/lancer.sh"), ["test/test_script.py"]
-        )
+        self.assertEqual(self.choisis("outils/lancer.sh"), ["test/test_script.py"])
 
     def test_un_script_que_le_code_cite_ne_lie_pas_ses_importeurs(self):
         """menu.py cite lancer.sh dans une commande : ses tests ne
@@ -151,9 +145,7 @@ class TestLesEchecsRetenus(unittest.TestCase):
     def test_un_echec_entre_un_succes_sort_le_reste_demeure(self):
         sel.retenir_echecs(self.chemin, passes=[], echoues=["a.py", "b.py"])
         # c.py n'a pas tourné, b.py passe : seul a.py, non relancé, reste.
-        retenus = sel.retenir_echecs(
-            self.chemin, passes=["b.py"], echoues=["c.py"]
-        )
+        retenus = sel.retenir_echecs(self.chemin, passes=["b.py"], echoues=["c.py"])
         self.assertEqual(retenus, {"a.py", "c.py"})
         self.assertEqual(sel.echecs_retenus(self.chemin), {"a.py", "c.py"})
 

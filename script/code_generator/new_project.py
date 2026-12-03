@@ -16,8 +16,7 @@ from git.exc import InvalidGitRepositoryError, NoSuchPathError
 
 logging.basicConfig(
     format=(
-        "%(asctime)s,%(msecs)d %(levelname)-8s [%(filename)s:%(lineno)d]"
-        " %(message)s"
+        "%(asctime)s,%(msecs)d %(levelname)-8s [%(filename)s:%(lineno)d] %(message)s"
     ),
     datefmt="%Y-%m-%d:%H:%M:%S",
     level=logging.INFO,
@@ -169,8 +168,7 @@ class ProjectManagement:
         )
         if not os.path.exists(self.template_directory):
             self.msg_error = (
-                f"Path template directory '{self.template_directory}' not"
-                " exist."
+                f"Path template directory '{self.template_directory}' not exist."
             )
             _logger.error(self.msg_error)
             return
@@ -185,9 +183,7 @@ class ProjectManagement:
         # Get code_generator name
         self.cg_name = self._generate_cg_name(default=cg_name)
         # Get template name
-        self.template_name = self._generate_template_name(
-            default=template_name
-        )
+        self.template_name = self._generate_template_name(default=template_name)
 
         self._parse_config(config)
 
@@ -217,9 +213,7 @@ class ProjectManagement:
             txt = file.read()
             for search, replace in lst_search_and_replace:
                 if search not in txt:
-                    self.msg_error = (
-                        f"Cannot find '{search}' in file '{filepath}'"
-                    )
+                    self.msg_error = f"Cannot find '{search}' in file '{filepath}'"
                     _logger.error(self.msg_error)
                     return False
                 txt = txt.replace(search, replace)
@@ -241,31 +235,25 @@ class ProjectManagement:
             return False
         except InvalidGitRepositoryError:
             _logger.error(
-                f"The path '{path}' exist, but no git repo, use force to"
-                " ignore it."
+                f"The path '{path}' exist, but no git repo, use force to ignore it."
             )
             return False
 
         status = git_repo.git.status(name, porcelain=True)
         if status:
             _logger.error(
-                f"The directory '{path}' has git difference, use force to"
-                " ignore it."
+                f"The directory '{path}' has git difference, use force to ignore it."
             )
             print(status)
             return False
         return True
 
     @staticmethod
-    def restore_git_code_generator_demo(
-        code_generator_demo_path, relative_path
-    ):
+    def restore_git_code_generator_demo(code_generator_demo_path, relative_path):
         try:
             git_repo = Repo(code_generator_demo_path)
         except NoSuchPathError:
-            _logger.error(
-                f"Directory not existing '{code_generator_demo_path}'"
-            )
+            _logger.error(f"Directory not existing '{code_generator_demo_path}'")
             return False
         except InvalidGitRepositoryError:
             _logger.error(
@@ -308,16 +296,12 @@ class ProjectManagement:
             _logger.error(self.msg_error)
             return False
 
-        template_path = os.path.join(
-            self.template_directory, self.template_name
-        )
+        template_path = os.path.join(self.template_directory, self.template_name)
         template_hooks_py = os.path.join(template_path, "hooks.py")
         if not self.force and not self.validate_path_ready_to_be_override(
             self.template_name, self.template_directory, path=template_path
         ):
-            self.msg_error = (
-                f"Cannot generate on template path '{template_path}'"
-            )
+            self.msg_error = f"Cannot generate on template path '{template_path}'"
             _logger.error(self.msg_error)
             return False
 
@@ -333,8 +317,7 @@ class ProjectManagement:
         )
         if not os.path.exists(code_generator_demo_path):
             self.msg_error = (
-                "code_generator_demo is not accessible"
-                f" '{code_generator_demo_path}'"
+                f"code_generator_demo is not accessible '{code_generator_demo_path}'"
             )
             _logger.error(self.msg_error)
             return False
@@ -347,8 +330,7 @@ class ProjectManagement:
                 code_generator_demo_hooks_py,
                 [
                     (
-                        KEY_REPLACE_CODE_GENERATOR_DEMO
-                        % CODE_GENERATOR_DEMO_NAME,
+                        KEY_REPLACE_CODE_GENERATOR_DEMO % CODE_GENERATOR_DEMO_NAME,
                         KEY_REPLACE_CODE_GENERATOR_DEMO % self.template_name,
                     ),
                     (
@@ -366,8 +348,7 @@ class ProjectManagement:
                         '"path_sync_code": path_module_generate,',
                     ),
                     (
-                        '# value["template_module_path_generated_extension"]'
-                        ' = "."',
+                        '# value["template_module_path_generated_extension"] = "."',
                         'value["template_module_path_generated_extension"] ='
                         f' "{self.cg_directory}"',
                     ),
@@ -421,9 +402,7 @@ class ProjectManagement:
 
         # Add model from config
         if self.config:
-            str_lst_model = "; ".join(
-                [a.get("name") for a in self.config_lst_model]
-            )
+            str_lst_model = "; ".join([a.get("name") for a in self.config_lst_model])
             old_str = 'value["template_model_name"] = ""'
             new_str = f'value["template_model_name"] = "{str_lst_model}"'
             lst_template_hooks_py_replace.append((old_str, new_str))
@@ -434,9 +413,7 @@ class ProjectManagement:
         )
 
         # Execute all
-        bd_name_template = (
-            f"new_project_code_generator_template_{uuid.uuid4()}"[:63]
-        )
+        bd_name_template = f"new_project_code_generator_template_{uuid.uuid4()}"[:63]
         cmd = f"./script/database/db_restore.py --database {bd_name_template}"
         os.system(cmd)
         _logger.info(cmd)
@@ -576,9 +553,7 @@ class ProjectManagement:
                 if not actual_addons_path:
                     continue
                 # Validate if not existing and valide is different path
-                relative_actual_addons_path = os.path.relpath(
-                    actual_addons_path
-                )
+                relative_actual_addons_path = os.path.relpath(actual_addons_path)
                 relative_new_addons_path = os.path.relpath(new_addons_path)
                 if relative_actual_addons_path == relative_new_addons_path:
                     break

@@ -142,15 +142,13 @@ class TestConfigurationSsh(unittest.TestCase):
         todo._qemu_list_domains = lambda: []
         todo._pve_alias_names = lambda nom, *a: ([nom], "")
         todo._pve_alias_perime = lambda *a: []
-        todo._write_ssh_config_entry = lambda noms, user, ip, **k: (
-            ecrits.append((noms[0], ip))
+        todo._write_ssh_config_entry = lambda noms, user, ip, **k: ecrits.append(
+            (noms[0], ip)
         )
         sortie = io.StringIO()
         with contextlib.redirect_stdout(sortie):
             todo._pve_ssh_config()
-        self.assertEqual(
-            [("alpha", "192.0.2.1"), ("gamma", "192.0.2.3")], ecrits
-        )
+        self.assertEqual([("alpha", "192.0.2.1"), ("gamma", "192.0.2.3")], ecrits)
         texte = sortie.getvalue()
         self.assertLess(texte.index("ssh alpha"), texte.index("⚠ beta"))
         self.assertLess(texte.index("⚠ beta"), texte.index("ssh gamma"))

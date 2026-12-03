@@ -54,9 +54,7 @@ class Base(unittest.TestCase):
 
     def ecrire(self, version, noms, remote="OCA"):
         corps = "\n".join(projet(n, version, remote) for n in noms)
-        chemin = os.path.join(
-            self.dossier, "git_manifest_odoo%s.xml" % version
-        )
+        chemin = os.path.join(self.dossier, "git_manifest_odoo%s.xml" % version)
         with io.open(chemin, "w", encoding="utf-8") as handle:
             handle.write(MANIFESTE % corps)
         return chemin
@@ -271,9 +269,7 @@ class TestAskingTheRemote(unittest.TestCase):
     def test_it_only_reads_never_clones(self):
         self.repondre("")
         gaps.branches("https://x/y.git")
-        self.assertEqual(
-            ["git", "ls-remote", "--heads", "https://x/y.git"], self.argv
-        )
+        self.assertEqual(["git", "ls-remote", "--heads", "https://x/y.git"], self.argv)
 
 
 class TestTheReport(Base):
@@ -281,9 +277,7 @@ class TestTheReport(Base):
         return gaps.render(juges, verifie, colour=False)
 
     def test_an_omission_names_the_repository_and_the_step(self):
-        texte = self.rapport(
-            [("sale-channel.git", ["17.0"], ["17.0"], "omission")]
-        )
+        texte = self.rapport([("sale-channel.git", ["17.0"], ["17.0"], "omission")])
         self.assertIn("sale-channel.git", texte)
         self.assertIn("17.0", texte)
 
@@ -299,15 +293,11 @@ class TestTheReport(Base):
         self.assertIn("1", texte)
 
     def test_offline_says_it_did_not_ask(self):
-        texte = self.rapport(
-            [("a.git", ["17.0"], [], "inconnu")], verifie=False
-        )
+        texte = self.rapport([("a.git", ["17.0"], [], "inconnu")], verifie=False)
         self.assertIn(gaps.t("not asked: run with --upstream"), texte)
 
     def test_unreachable_does_not_read_like_offline(self):
-        texte = self.rapport(
-            [("a.git", ["17.0"], [], "inconnu")], verifie=True
-        )
+        texte = self.rapport([("a.git", ["17.0"], [], "inconnu")], verifie=True)
         self.assertIn(gaps.t("upstream unreachable"), texte)
 
     def test_nothing_at_all_is_stated(self):
@@ -325,9 +315,7 @@ class TestTheCommand(Base):
         return code, tampon.getvalue()
 
     def test_a_missing_directory_is_a_tool_failure(self):
-        code, _ = self.lancer(
-            ["--manifest-dir", os.path.join(self.dossier, "absent")]
-        )
+        code, _ = self.lancer(["--manifest-dir", os.path.join(self.dossier, "absent")])
         self.assertEqual(2, code)
 
     def test_no_hole_exits_zero(self):
@@ -342,9 +330,7 @@ class TestTheCommand(Base):
         self.ecrire("16.0", ["a.git"])
         self.ecrire("17.0", [])
         self.ecrire("18.0", ["a.git"])
-        code, texte = self.lancer(
-            ["--manifest-dir", self.dossier, "--no-color"]
-        )
+        code, texte = self.lancer(["--manifest-dir", self.dossier, "--no-color"])
         self.assertEqual(0, code)
         self.assertIn("a.git", texte)
 

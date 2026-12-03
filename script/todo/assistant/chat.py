@@ -43,9 +43,7 @@ COMMANDS: dict[str, str] = {
     "/q": "back to the menu",
     "/new": "clear the history (same server, same tool)",
     "/gpt": "change tool, history kept",
-    "/srv": (
-        "change server, history CLEARED — the model is no longer the same"
-    ),
+    "/srv": ("change server, history CLEARED — the model is no longer the same"),
     "/ctx": "show again what was sent",
     "/m": 'multi-line entry, end with a single "." line',
     "/save": "write the conversation to a file",

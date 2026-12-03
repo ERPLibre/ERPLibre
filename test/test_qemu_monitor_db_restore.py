@@ -168,14 +168,10 @@ class TestLaRestauration(Bac):
     def test_an_interrupted_restore_still_restarts_the_service(self):
         rc, journal = self.lance(mon.db_restore_cmd([]), tue=True)
         self.assertNotEqual(0, rc)
-        self.assertEqual(
-            1, journal.count("systemctl start erplibre.service"), journal
-        )
+        self.assertEqual(1, journal.count("systemctl start erplibre.service"), journal)
 
     def test_an_interrupted_restore_leaves_a_stopped_service_stopped(self):
-        _rc, journal = self.lance(
-            mon.db_restore_cmd([]), actif=False, tue=True
-        )
+        _rc, journal = self.lance(mon.db_restore_cmd([]), actif=False, tue=True)
         self.assertNotIn("systemctl start erplibre.service", journal)
 
     def test_a_finished_restore_restarts_the_service_once(self):
@@ -204,9 +200,7 @@ class TestLaRestauration(Bac):
         self.assertIn(f"restore dans {prod} :", self.restore(journal))
 
     def test_a_unit_directory_that_is_gone_falls_back_to_home(self):
-        _rc, journal = self.lance(
-            mon.db_restore_cmd([]), wd=str(self.base / "absent")
-        )
+        _rc, journal = self.lance(mon.db_restore_cmd([]), wd=str(self.base / "absent"))
         self.assertIn(f"restore dans {self.dev} :", self.restore(journal))
 
     def test_without_any_directory_nothing_is_stopped_or_restored(self):
@@ -253,21 +247,17 @@ class TestLesDeuxLangues(unittest.TestCase):
     def langue(self, code):
         from script.todo import todo_i18n
 
-        self.addCleanup(
-            setattr, todo_i18n, "_current_lang", todo_i18n._current_lang
-        )
+        self.addCleanup(setattr, todo_i18n, "_current_lang", todo_i18n._current_lang)
         todo_i18n._current_lang = code
 
     def test_the_confirmations_follow_the_language(self):
         self.langue("en")
         en = " ".join(
-            mon.db_restore_lines(["neutralize"])
-            + mon.delete_lines({"name": "vm-a"})
+            mon.db_restore_lines(["neutralize"]) + mon.delete_lines({"name": "vm-a"})
         )
         self.langue("fr")
         fr = " ".join(
-            mon.db_restore_lines(["neutralize"])
-            + mon.delete_lines({"name": "vm-a"})
+            mon.db_restore_lines(["neutralize"]) + mon.delete_lines({"name": "vm-a"})
         )
         self.assertIn("DROPPED", en)
         self.assertIn("ERASED", en)
@@ -296,9 +286,7 @@ class TestLesMessagesDansLaVM(Bac):
     def test_the_restore_speaks_english_with_its_variables(self):
         from script.todo import todo_i18n
 
-        self.addCleanup(
-            setattr, todo_i18n, "_current_lang", todo_i18n._current_lang
-        )
+        self.addCleanup(setattr, todo_i18n, "_current_lang", todo_i18n._current_lang)
         todo_i18n._current_lang = "en"
         self.lance(mon.db_restore_cmd([]), rc=3)
         self.assertIn("== Restoring test from odoo18.0_base ==", self.sortie)
@@ -417,12 +405,12 @@ class TestLeBouton(Suivi):
         async with self.app.run_test(size=(150, 40)) as pilote:
             await pilote.pause()
             vm = self.app._vm_by_name("vm-a")
-            with mock.patch.object(
-                self.app, "suspend", lambda: contextlib.nullcontext()
-            ), mock.patch.object(
-                mon.os, "system", lambda c: lances.append(c) or 0
-            ), mock.patch(
-                "builtins.input", lambda *a: ""
+            with (
+                mock.patch.object(
+                    self.app, "suspend", lambda: contextlib.nullcontext()
+                ),
+                mock.patch.object(mon.os, "system", lambda c: lances.append(c) or 0),
+                mock.patch("builtins.input", lambda *a: ""),
             ):
                 self.app._run_in_vm(vm, "echo x", "essai")
         self.assertEqual(1, len(lances))
@@ -441,9 +429,7 @@ class TestLeBouton(Suivi):
                 self.app.screen.query_one("#a_dbrestore").press()
                 await pilote.pause()
                 await pilote.pause()
-                self.assertEqual(
-                    "VmActionsScreen", type(self.app.screen).__name__
-                )
+                self.assertEqual("VmActionsScreen", type(self.app.screen).__name__)
         lance.assert_not_called()
 
     async def test_the_chosen_name_and_image_reach_the_command(self):
@@ -465,9 +451,7 @@ class TestLeBouton(Suivi):
                 await pilote.pause()
         _vm, cmd, _titre = lance.call_args[0]
         self.assertEqual(
-            mon.db_restore_cmd(
-                ["neutralize", "ignore_cache"], "essai_2", "website"
-            ),
+            mon.db_restore_cmd(["neutralize", "ignore_cache"], "essai_2", "website"),
             cmd,
         )
 
@@ -484,24 +468,24 @@ class TestLIdentiteDeLaVm(Suivi):
     de partir."""
 
     async def refusee_avant_la_question(self, preparer=None):
-        with mock.patch.object(
-            type(self.app), "_run_in_vm"
-        ) as lance, mock.patch.object(type(self.app), "notify") as notify:
+        with (
+            mock.patch.object(type(self.app), "_run_in_vm") as lance,
+            mock.patch.object(type(self.app), "notify") as notify,
+        ):
             async with self.app.run_test(size=(150, 40)) as pilote:
                 if preparer:
                     await pilote.pause()
                     preparer()
                 await self.demande(pilote)
-                self.assertNotEqual(
-                    "ConfirmScreen", type(self.app.screen).__name__
-                )
+                self.assertNotEqual("ConfirmScreen", type(self.app.screen).__name__)
         lance.assert_not_called()
         return notify.call_args[0][0]
 
     async def refusee_apres_oui(self, pendant=None):
-        with mock.patch.object(
-            type(self.app), "_run_in_vm"
-        ) as lance, mock.patch.object(type(self.app), "notify") as notify:
+        with (
+            mock.patch.object(type(self.app), "_run_in_vm") as lance,
+            mock.patch.object(type(self.app), "notify") as notify,
+        ):
             async with self.app.run_test(size=(150, 40)) as pilote:
                 await self.bouton(pilote, oui=True, pendant=pendant)
         lance.assert_not_called()
@@ -551,8 +535,7 @@ class TestLIdentiteDeLaVm(Suivi):
         msg = await self.refusee_apres_oui()
         self.assertEqual(
             mon.t(
-                "libvirt knows no address for {name} (VM stopped?):"
-                " restore refused."
+                "libvirt knows no address for {name} (VM stopped?): restore refused."
             ).format(name="vm-a"),
             msg,
         )
@@ -605,12 +588,11 @@ class TestLaGardePasseAvantLeSsh(unittest.TestCase):
             )
             app = mon.run_monitor(str(manifeste), run_app=False)
         vu = []
-        with mock.patch.object(
-            app, "suspend", mock.MagicMock()
-        ), mock.patch.object(mon.os, "system", vu.append), mock.patch(
-            "builtins.input", lambda *a: ""
-        ), mock.patch(
-            "builtins.print"
+        with (
+            mock.patch.object(app, "suspend", mock.MagicMock()),
+            mock.patch.object(mon.os, "system", vu.append),
+            mock.patch("builtins.input", lambda *a: ""),
+            mock.patch("builtins.print"),
         ):
             app._run_in_vm(app._vm_by_name("vm-a"), "echo x", "t", guard=garde)
         return vu[0]
@@ -621,9 +603,7 @@ class TestLaGardePasseAvantLeSsh(unittest.TestCase):
 
     def test_a_failing_guard_never_reaches_ssh(self):
         cmd = self.lance("false").replace("ssh ", "echo SSH ", 1)
-        res = subprocess.run(
-            ["bash", "-c", cmd], capture_output=True, text=True
-        )
+        res = subprocess.run(["bash", "-c", cmd], capture_output=True, text=True)
         self.assertNotIn("SSH", res.stdout)
 
     def test_without_a_guard_ssh_comes_first(self):

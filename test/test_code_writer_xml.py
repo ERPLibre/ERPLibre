@@ -32,7 +32,9 @@ import importlib
 import io
 import logging
 import os
+import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import textwrap
@@ -41,15 +43,19 @@ import unittest
 from unittest import mock
 from xml.dom import minidom
 
-import black
 from lxml import etree
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..")))
+
+from script.maintenance import format_addon  # noqa: E402
+
+RACINE = os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
+RUFF = os.path.join(RACINE, ".venv.erplibre", "bin", "ruff")
 
 NOM_XML = "script.code_generator.transform_xml_to_code_writer"
-NOM_PAGE = "script.code_generator.technical.transform_xml_data_website_page_to_controller"
+NOM_PAGE = (
+    "script.code_generator.technical.transform_xml_data_website_page_to_controller"
+)
 
 # Les deux modules, importés par setUpModule.
 xml_cw = None
@@ -358,9 +364,7 @@ class TestMainXml(_AvecDossier):
         <odoo>."""
         imprime = self.executer(self.convertir(DONNEES_DEMO))
         self.assertTrue(
-            imprime.startswith(
-                '<?xml version="1.0" encoding="utf-8"?>\n<odoo>'
-            )
+            imprime.startswith('<?xml version="1.0" encoding="utf-8"?>\n<odoo>')
         )
         self.assertEqual(imprime.rstrip().splitlines()[-1], "</odoo>")
         racine_imprimee = etree.fromstring(imprime.encode("utf-8"))
@@ -400,9 +404,7 @@ class TestMainXml(_AvecDossier):
         sortie = os.path.join(self.dossier, "produit.py")
         dans_fichier = self.convertir(DONNEES_DEMO, sortie=sortie)
         self.assertEqual(dans_fichier + "\n", self.convertir(DONNEES_DEMO))
-        self.assertTrue(
-            dans_fichier.startswith("from lxml.builder import E\n")
-        )
+        self.assertTrue(dans_fichier.startswith("from lxml.builder import E\n"))
 
     def test_sans_odoo_seuls_les_cadres(self):
         """Sans balise <odoo>, le programme n'imprime que l'en-tête et le
@@ -508,9 +510,7 @@ class TestGetModuleName(_AvecDossier):
         """Un manifeste plus proche l'emporte sur un manifeste plus haut."""
         self.ecrire("demo_parent/__manifest__.py", "{}\n")
         self.ecrire("demo_parent/demo_enfant/__manifest__.py", "{}\n")
-        fichier = self.ecrire(
-            "demo_parent/demo_enfant/data/demo.xml", "<odoo/>\n"
-        )
+        fichier = self.ecrire("demo_parent/demo_enfant/data/demo.xml", "<odoo/>\n")
         self.assertEqual(page.get_module_name(fichier), "demo_enfant")
 
     def test_sans_manifeste(self):
@@ -537,15 +537,11 @@ class TestGetValueFromField(unittest.TestCase):
     def test_premier_champ_correspondant(self):
         """Rend l'attribut demandé du PREMIER champ qui correspond."""
         self.assertEqual(
-            page.get_value_from_field(
-                self.CHAMPS, "@name", "url", "r", "#text"
-            ),
+            page.get_value_from_field(self.CHAMPS, "@name", "url", "r", "#text"),
             "/demo",
         )
         self.assertEqual(
-            page.get_value_from_field(
-                self.CHAMPS, "@name", "view_id", "r", "@ref"
-            ),
+            page.get_value_from_field(self.CHAMPS, "@name", "view_id", "r", "@ref"),
             "demo_vue",
         )
 
@@ -604,10 +600,49 @@ class TestGetConfigPage(_AvecDossier):
         self.assertEqual(sortie.exception.code, 2)
 
 
+class _RuffDuVenv:
+    """Le localisateur de format_addon réduit au ruff de .venv.erplibre :
+    aucun venv à installer, aucun réseau."""
+
+    def commande(self, outil, version, serie):
+        return [RUFF]
+
+
+def version_ruff_du_venv():
+    if not os.access(RUFF, os.X_OK):
+        return None
+    sortie = subprocess.run([RUFF, "--version"], capture_output=True, text=True).stdout
+    trouve = re.search(r"(\d+\.\d+\.\d+)", sortie)
+    return trouve.group(1) if trouve else None
+
+
 class TestMainPage(_AvecDossier):
     def setUp(self):
         super().setUp()
         self.ecrire("demo_site/__manifest__.py", "{}\n")
+        version = version_ruff_du_venv()
+        if not version:
+            self.skipTest("ruff absent de .venv.erplibre")
+        # Le profil OCA, recopié à la version du ruff du venv : le vrai
+        # refuse toute autre version que celle qu'il fige.
+        with open(os.path.join(RACINE, format_addon.PROFIL_OCA)) as source:
+            texte = re.sub(
+                r'required-version = "[^"]*"',
+                f'required-version = "=={version}"',
+                source.read(),
+            )
+        self.profil = os.path.join(self.dossier, "ruff.addons.toml")
+        with open(self.profil, "w") as cible:
+            cible.write(texte)
+        self.formater = mock.Mock(side_effect=self.formater_oca)
+        patch = mock.patch.object(page, "formater_texte_oca", self.formater)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def formater_oca(self, texte):
+        return format_addon.formater_texte_oca(
+            texte, serie="18.0", outils=_RuffDuVenv(), profil=self.profil
+        )
 
     def lancer(self, corps):
         """Écrit `corps` dans un fichier de données du module demo_site,
@@ -624,9 +659,7 @@ class TestMainPage(_AvecDossier):
     def methodes(self, sortie):
         """Les fonctions de la sortie, par nom, analysées par ast."""
         arbre = ast.parse(sortie)
-        return {
-            n.name: n for n in arbre.body if isinstance(n, ast.FunctionDef)
-        }
+        return {n.name: n for n in arbre.body if isinstance(n, ast.FunctionDef)}
 
     def test_une_methode_par_page_protegee(self):
         """Chaque page qui porte groups_id donne une méthode routée sur son
@@ -641,21 +674,13 @@ class TestMainPage(_AvecDossier):
         )
         self.assertEqual(code, 0)
         methodes = self.methodes(sortie)
-        self.assertEqual(
-            sorted(methodes), ["get_autre", "get_demo_page_sous_page"]
-        )
+        self.assertEqual(sorted(methodes), ["get_autre", "get_demo_page_sous_page"])
         methode = methodes["get_demo_page_sous_page"]
         decorateur = methode.decorator_list[0]
         self.assertEqual(ast.unparse(decorateur.func), "http.route")
-        self.assertEqual(
-            ast.literal_eval(decorateur.args[0]), ["/demo-page/sous-page"]
-        )
-        options = {
-            k.arg: ast.literal_eval(k.value) for k in decorateur.keywords
-        }
-        self.assertEqual(
-            options, {"type": "http", "auth": "user", "website": True}
-        )
+        self.assertEqual(ast.literal_eval(decorateur.args[0]), ["/demo-page/sous-page"])
+        options = {k.arg: ast.literal_eval(k.value) for k in decorateur.keywords}
+        self.assertEqual(options, {"type": "http", "auth": "user", "website": True})
         self.assertIn(
             "request.env.ref('demo_site.demo_vue_1').render()",
             ast.unparse(methode.body[0]),
@@ -663,23 +688,23 @@ class TestMainPage(_AvecDossier):
         self.assertEqual([a.arg for a in methode.args.args], ["self"])
         self.assertEqual(methode.args.kwarg.arg, "kw")
 
-    def test_sortie_formatee_par_black(self):
-        """La sortie est déjà au format black : le reformater n'y change
-        rien."""
+    def test_sortie_au_profil_oca(self):
+        """La sortie passe par le profil OCA, une seule fois : la
+        reformater n'y change rien."""
         _code, sortie = self.lancer(
             "<odoo><data>"
             + _page("demo_p1", "/demo", "demo_vue_1")
             + "</data></odoo>\n"
         )
+        self.formater.assert_called_once()
         corps = sortie[:-1]  # print ajoute une fin de ligne
-        self.assertEqual(black.format_str(corps, mode=black.Mode()), corps)
+        self.assertEqual(self.formater_oca(corps), corps)
+        self.assertIn('request.env.ref("demo_site.demo_vue_1")', corps)
 
     def test_enregistrement_unique(self):
         """Un seul <record> (pas une liste pour xmltodict) est traité."""
         _code, sortie = self.lancer(
-            "<odoo><data>"
-            + _page("demo_p1", "/seule", "demo_vue")
-            + "</data></odoo>\n"
+            "<odoo><data>" + _page("demo_p1", "/seule", "demo_vue") + "</data></odoo>\n"
         )
         self.assertEqual(list(self.methodes(sortie)), ["get_seule"])
 

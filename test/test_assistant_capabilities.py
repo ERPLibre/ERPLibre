@@ -32,9 +32,7 @@ import sys
 import unittest
 from dataclasses import replace
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..")))
 
 from llm_fake_server import FIXTURES  # noqa: E402
 
@@ -140,9 +138,7 @@ class Hebergement(unittest.TestCase):
     def test_un_nom_qui_ne_resout_pas_se_lit_comme_global(self):
         # Deux façons d'échouer, une seule lecture : le résolveur lève, ou il
         # ne rend rien. Un nom qu'on ne sait pas placer n'est jamais local.
-        self.assertEqual(
-            classify_hosting(NOM_MORT, resolve=resoudre({})), "global"
-        )
+        self.assertEqual(classify_hosting(NOM_MORT, resolve=resoudre({})), "global")
         self.assertEqual(
             classify_hosting(NOM_MORT, resolve=resoudre({NOM_MORT: []})),
             "global",
@@ -150,9 +146,7 @@ class Hebergement(unittest.TestCase):
 
     def test_un_nom_se_classe_par_l_adresse_qu_il_resout(self):
         resolve = resoudre({NOM_LOCAL: [HOTE], NOM_LAN: [PRIVEE]})
-        self.assertEqual(
-            classify_hosting(NOM_LOCAL, resolve=resolve), "loopback"
-        )
+        self.assertEqual(classify_hosting(NOM_LOCAL, resolve=resolve), "loopback")
         self.assertEqual(classify_hosting(NOM_LAN, resolve=resolve), "lan")
 
     def test_un_nom_a_plusieurs_adresses_prend_la_plus_pessimiste(self):
@@ -160,9 +154,7 @@ class Hebergement(unittest.TestCase):
         # l'envoi partira vers celle que le système choisira, pas vers celle
         # qui arrangeait le classement.
         resolve = resoudre({NOM_MIXTE: [HOTE, PUBLIQUE]})
-        self.assertEqual(
-            classify_hosting(NOM_MIXTE, resolve=resolve), "global"
-        )
+        self.assertEqual(classify_hosting(NOM_MIXTE, resolve=resolve), "global")
 
     def test_ce_qui_n_est_ni_local_ni_prive_est_un_tiers(self):
         # La plage de transition d'opérateur n'est ni privée ni globale pour
@@ -218,9 +210,7 @@ class Appariement(unittest.TestCase):
         self.assertTrue(attendus, "aucun couple à vérifier")
         for (hosting, exige), attendu in attendus.items():
             with self.subTest(hosting=hosting, exige=exige):
-                verdict, raison = match(
-                    {"hosting": exige}, NOTHING_ANNOUNCED, hosting
-                )
+                verdict, raison = match({"hosting": exige}, NOTHING_ANNOUNCED, hosting)
                 self.assertEqual(verdict, attendu)
                 if attendu == "no":
                     self.assertEqual(raison, capabilities.REASON_HOSTING)
@@ -259,9 +249,7 @@ class Appariement(unittest.TestCase):
         self.assertIn("parameters", raison)
 
     def test_un_nombre_de_parametres_estime_ne_grise_pas(self):
-        devine = Capabilities(
-            parameters=3.0, estimated=frozenset({"parameters"})
-        )
+        devine = Capabilities(parameters=3.0, estimated=frozenset({"parameters"}))
         exige = {"hosting": "any", "parameters": 7}
         self.assertEqual(match(exige, devine, "loopback")[0], "unknown")
         # Le même écart, mais LU sur le serveur, grise.
@@ -371,15 +359,11 @@ class Lecture(unittest.TestCase):
         self.assertEqual(caps.parameters, 7.0)
         self.assertEqual(caps.estimated, frozenset({"parameters"}))
         # Et la devinette ne grise rien, si loin du compte soit-elle.
-        verdict, _ = match(
-            {"hosting": "any", "parameters": 70}, caps, "loopback"
-        )
+        verdict, _ = match({"hosting": "any", "parameters": 70}, caps, "loopback")
         self.assertEqual(verdict, "unknown")
 
     def test_llamacpp_donne_les_outils_et_la_vision_depuis_props(self):
-        caps = lire(
-            "llamacpp", FIXTURES["llamacpp"], models=["un-modele.gguf"]
-        )
+        caps = lire("llamacpp", FIXTURES["llamacpp"], models=["un-modele.gguf"])
         self.assertIs(caps.tool_calling, True)
         self.assertIs(caps.vision, False)
         self.assertEqual(caps.context_window, 32768)
@@ -390,8 +374,7 @@ class Lecture(unittest.TestCase):
         table = dict(FIXTURES["llamacpp"])
         table["/props"] = (
             200,
-            b'{"build_info":"b0-0","chat_template_caps":'
-            b'{"supports_tool_calls":true}}',
+            b'{"build_info":"b0-0","chat_template_caps":{"supports_tool_calls":true}}',
         )
         caps = lire("llamacpp", table, models=["un-modele.gguf"])
         self.assertIs(caps.tool_calling, True)
@@ -410,8 +393,7 @@ class Lecture(unittest.TestCase):
         table = {
             "/api/v0/models": (
                 200,
-                b'{"data":[{"id":"un-modele","type":"vlm",'
-                b'"max_context_length":4096}]}',
+                b'{"data":[{"id":"un-modele","type":"vlm","max_context_length":4096}]}',
             )
         }
         caps = lire("lmstudio", table, models=["un-modele"])

@@ -26,8 +26,7 @@ from script.todo.todo import TODO  # noqa: E402
 from script.todo.todo_i18n import t  # noqa: E402
 
 SCRIPT = (
-    pathlib.Path(__file__).resolve().parent.parent
-    / "script/forgejo/install_forgejo.sh"
+    pathlib.Path(__file__).resolve().parent.parent / "script/forgejo/install_forgejo.sh"
 )
 
 
@@ -63,9 +62,7 @@ class TestTheCheckbox(unittest.TestCase):
         écrit dans /usr/local et pose une unité systemd à la main. Sur un
         système déclaratif, ces gestes vivent HORS de la configuration et ne
         survivent pas à la reconstruction suivante."""
-        self.assertEqual(
-            ("apt", "dnf", "pacman", "zypper"), self.spec["families"]
-        )
+        self.assertEqual(("apt", "dnf", "pacman", "zypper"), self.spec["families"])
         for distro in ("ubuntu", "debian", "almalinux", "opensuse", "arch"):
             self.assertIn(
                 "forgejo",
@@ -111,9 +108,7 @@ class TestTheInstallBlock(unittest.TestCase):
             (False, "$HOME/git/erplibre"),
             (True, "/opt/erplibre"),
         ):
-            block = self.todo._qemu_forgejo_steps(
-                self.todo._qemu_install_dir(prod)
-            )
+            block = self.todo._qemu_forgejo_steps(self.todo._qemu_install_dir(prod))
             self.assertIn(f"{root}/script/forgejo/install_forgejo.sh", block)
 
     def test_alone_it_does_not_drag_the_android_prologue(self):
@@ -133,9 +128,7 @@ class TestTheInstallBlock(unittest.TestCase):
         demandée n'existe pas n'est pas la VM demandée. Les groupes sont donc
         liés par « && », jamais par « ; »."""
         cmd = self.todo._qemu_after_remote_cmd(("forgejo", "mobile"), False)
-        between = cmd[
-            cmd.index("install_forgejo.sh") : cmd.index("ERPLibre mobile")
-        ]
+        between = cmd[cmd.index("install_forgejo.sh") : cmd.index("ERPLibre mobile")]
         self.assertIn("&&", between)
         self.assertNotIn("|| true", between)
 
@@ -184,9 +177,7 @@ class TestDesktopOnlyVm(unittest.TestCase):
         cmd = self.todo._qemu_erplibre_remote_cmd(
             None, None, False, "gnome", "", "deb", ("forgejo", "mobile")
         )
-        res = subprocess.run(
-            ["bash", "-n"], input=cmd, capture_output=True, text=True
-        )
+        res = subprocess.run(["bash", "-n"], input=cmd, capture_output=True, text=True)
         self.assertEqual(0, res.returncode, res.stderr)
 
 

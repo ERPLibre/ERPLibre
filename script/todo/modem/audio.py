@@ -20,17 +20,13 @@ NOM_REGLE = "50-erplibre-modem-audio.conf"
 
 #: La regle livree par le depot.
 SOURCE = os.path.join(
-    os.path.dirname(
-        os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    ),
+    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
     "config",
     NOM_REGLE,
 )
 
 #: Ou WirePlumber lit les surcharges de l'utilisateur.
-CIBLE = os.path.expanduser(
-    "~/.config/wireplumber/wireplumber.conf.d/" + NOM_REGLE
-)
+CIBLE = os.path.expanduser("~/.config/wireplumber/wireplumber.conf.d/" + NOM_REGLE)
 
 
 def posee():
@@ -125,9 +121,7 @@ def carte_libre(carte):
         return False, str(e)
     erreurs = (r.stderr or b"").decode("utf-8", "replace").strip()
     if r.returncode != 0:
-        return False, erreurs.splitlines()[
-            -1
-        ] if erreurs else "capture refusee"
+        return False, erreurs.splitlines()[-1] if erreurs else "capture refusee"
     return True, "carte libre"
 
 
@@ -241,9 +235,7 @@ def _pw_dump():
     if not shutil.which("pw-dump"):
         return []
     try:
-        r = subprocess.run(
-            ["pw-dump"], capture_output=True, text=True, timeout=10
-        )
+        r = subprocess.run(["pw-dump"], capture_output=True, text=True, timeout=10)
         return json.loads(r.stdout or "[]")
     except (subprocess.TimeoutExpired, OSError, json.JSONDecodeError):
         return []
@@ -294,9 +286,7 @@ def _peripheriques(classe, outil, exclure_carte):
     """
     objets = _pw_dump()
     noeuds = _noeuds_pipewire(objets, classe)
-    par_defaut = _defauts_pipewire(objets)[
-        0 if classe == "Audio/Source" else 1
-    ]
+    par_defaut = _defauts_pipewire(objets)[0 if classe == "Audio/Source" else 1]
 
     # Le libelle du systeme DIT vers quoi il pointe : « systeme » tout court
     # n'apprend rien, et c'est justement ce qu'on cherche a savoir quand un

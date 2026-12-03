@@ -68,9 +68,7 @@ def appels_t_a_l_import(chemin):
     trouves = []
 
     def visiter(noeud):
-        if isinstance(
-            noeud, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
-        ):
+        if isinstance(noeud, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
             return
         if est_appel_t(noeud):
             trouves.append(noeud.lineno)
@@ -103,9 +101,7 @@ class TestChaqueCleEstTraduite(unittest.TestCase):
         for nom, table in TABLES.items():
             with self.subTest(table=nom):
                 absentes = sorted(
-                    v
-                    for v in table.values()
-                    if v not in todo_i18n.TRANSLATIONS
+                    v for v in table.values() if v not in todo_i18n.TRANSLATIONS
                 )
                 self.assertEqual(absentes, [], "clés absentes du catalogue")
 
@@ -145,9 +141,7 @@ class TestLaLangueSeLitALAffichage(unittest.TestCase):
     def test_un_identifiant_inconnu_reste_lisible(self):
         """Un verdict hors table s'affiche tel quel plutôt que de lever."""
         self.assertEqual(repo_upgrade.titre_verdict("inconnu"), "inconnu")
-        self.assertEqual(
-            repo_upgrade.libelle_approfondir("inconnu"), "inconnu"
-        )
+        self.assertEqual(repo_upgrade.libelle_approfondir("inconnu"), "inconnu")
 
 
 if __name__ == "__main__":

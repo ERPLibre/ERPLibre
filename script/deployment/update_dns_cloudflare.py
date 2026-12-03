@@ -49,12 +49,8 @@ def get_config():
         required=True,
         help="The profile of CloudFlare, check ~/.cloudflare/cloudflare.cfg.",
     )
-    parser.add_argument(
-        "--old_ip", required=False, help="Ip to search to update."
-    )
-    parser.add_argument(
-        "--new_ip", required=False, help="Ip to replace the old ip."
-    )
+    parser.add_argument("--old_ip", required=False, help="Ip to search to update.")
+    parser.add_argument("--new_ip", required=False, help="Ip to replace the old ip.")
     parser.add_argument(
         "--dns_name",
         required=False,
@@ -72,8 +68,7 @@ def get_config():
         "--auto_sync",
         action="store_true",
         help=(
-            "Need this to use DNS name and zone name to sync public ip to"
-            " CloudFlare."
+            "Need this to use DNS name and zone name to sync public ip to CloudFlare."
         ),
     )
     args = parser.parse_args()
@@ -98,10 +93,7 @@ class ManageCloudFlare:
         for zone_id in lst_zone:
             lst_result_dns = self.cf.zones.dns_records.get(zone_id)
             for result_dns in lst_result_dns:
-                if (
-                    result_dns.get("type") == "A"
-                    and result_dns.get("name") == name
-                ):
+                if result_dns.get("type") == "A" and result_dns.get("name") == name:
                     return result_dns.get("content")
 
     def edit_cloudflare(self, old_ip, delete=False, new_ip=""):
@@ -120,9 +112,7 @@ class ManageCloudFlare:
                 if dns.get("content") == old_ip:
                     if delete:
                         _logger.info(f"Delete {dns.get('name')}")
-                        r = self.cf.zones.dns_records.delete(
-                            zone_id, dns.get("id")
-                        )
+                        r = self.cf.zones.dns_records.delete(zone_id, dns.get("id"))
                     elif new_ip:
                         _logger.info(
                             f"Update {dns.get('name')} with ip {new_ip}, old"
@@ -133,12 +123,8 @@ class ManageCloudFlare:
                             "type": dns.get("type"),
                             "content": new_ip,
                         }
-                        r = self.cf.zones.dns_records.post(
-                            zone_id, data=dns_record
-                        )
-                        r = self.cf.zones.dns_records.delete(
-                            zone_id, dns.get("id")
-                        )
+                        r = self.cf.zones.dns_records.post(zone_id, data=dns_record)
+                        r = self.cf.zones.dns_records.delete(zone_id, dns.get("id"))
 
 
 def main():
@@ -152,9 +138,7 @@ def main():
         else:
             _logger.info(f"Nothing to do, same ip {actual_ip}")
     else:
-        cl.edit_cloudflare(
-            config.old_ip, delete=config.delete, new_ip=config.new_ip
-        )
+        cl.edit_cloudflare(config.old_ip, delete=config.delete, new_ip=config.new_ip)
 
 
 if __name__ == "__main__":

@@ -22,9 +22,7 @@ from script.todo.mail.tui_text import (
 NOW = 1785580860
 
 
-def meta(
-    uid=1, subject="Devis", frm="Alice <alice@y.ca>", snippet="", flags=""
-):
+def meta(uid=1, subject="Devis", frm="Alice <alice@y.ca>", snippet="", flags=""):
     return MessageMeta(
         uid=uid,
         date=NOW,
@@ -133,17 +131,13 @@ class TestExtractBody(unittest.TestCase):
 
 class TestShortAddr(unittest.TestCase):
     def test_display_name_wins(self):
-        self.assertEqual(
-            short_addr("Alice Tremblay <a@y.ca>"), "Alice Tremblay"
-        )
+        self.assertEqual(short_addr("Alice Tremblay <a@y.ca>"), "Alice Tremblay")
 
     def test_bare_address(self):
         self.assertEqual(short_addr("a@y.ca"), "a@y.ca")
 
     def test_quoted_display_name(self):
-        self.assertEqual(
-            short_addr('"Tremblay, Alice" <a@y.ca>'), "Tremblay, Alice"
-        )
+        self.assertEqual(short_addr('"Tremblay, Alice" <a@y.ca>'), "Tremblay, Alice")
 
     def test_empty(self):
         self.assertEqual(short_addr(""), "")
@@ -177,9 +171,7 @@ class TestFormatDate(unittest.TestCase):
         self.assertRegex(format_date(NOW - 90 * 86400, NOW), r"^\d{2}-\d{2}$")
 
     def test_older_shows_the_year(self):
-        self.assertRegex(
-            format_date(NOW - 800 * 86400, NOW), r"^\d{4}-\d{2}-\d{2}$"
-        )
+        self.assertRegex(format_date(NOW - 800 * 86400, NOW), r"^\d{4}-\d{2}-\d{2}$")
 
     def test_zero_is_blank(self):
         self.assertEqual(format_date(0, NOW), "")
@@ -202,9 +194,7 @@ class TestFormatDateFull(unittest.TestCase):
         # Calculé de la même façon que l'implémentation (heure locale) :
         # un `assertEqual` sur une chaîne littérale dépendrait du fuseau
         # horaire de la machine qui exécute le test.
-        expected = datetime.datetime.fromtimestamp(NOW).strftime(
-            "%Y-%m-%d %H:%M"
-        )
+        expected = datetime.datetime.fromtimestamp(NOW).strftime("%Y-%m-%d %H:%M")
         self.assertEqual(format_date_full(NOW), expected)
 
     def test_zero_is_blank(self):
@@ -263,29 +253,19 @@ class TestFilterMessages(unittest.TestCase):
         self.assertEqual(len(filter_messages(self.metas, "")), 2)
 
     def test_matches_subject(self):
-        self.assertEqual(
-            [m.uid for m in filter_messages(self.metas, "devis")], [1]
-        )
+        self.assertEqual([m.uid for m in filter_messages(self.metas, "devis")], [1])
 
     def test_is_case_insensitive(self):
-        self.assertEqual(
-            [m.uid for m in filter_messages(self.metas, "DEVIS")], [1]
-        )
+        self.assertEqual([m.uid for m in filter_messages(self.metas, "DEVIS")], [1])
 
     def test_matches_sender(self):
-        self.assertEqual(
-            [m.uid for m in filter_messages(self.metas, "bob")], [2]
-        )
+        self.assertEqual([m.uid for m in filter_messages(self.metas, "bob")], [2])
 
     def test_matches_snippet(self):
-        self.assertEqual(
-            [m.uid for m in filter_messages(self.metas, "ordre")], [2]
-        )
+        self.assertEqual([m.uid for m in filter_messages(self.metas, "ordre")], [2])
 
     def test_accent_insensitive(self):
-        self.assertEqual(
-            [m.uid for m in filter_messages(self.metas, "revise")], [1]
-        )
+        self.assertEqual([m.uid for m in filter_messages(self.metas, "revise")], [1])
 
     def test_no_match(self):
         self.assertEqual(filter_messages(self.metas, "zzz"), [])

@@ -97,9 +97,7 @@ class TestLesUrls(unittest.TestCase):
             with open(os.path.join(tmp, "env_var.sh"), "w") as fh:
                 fh.write('#!/bin/bash\nEL_GITHUB_TOKEN="du-fichier"\n')
             self.assertEqual(gf.jeton(tmp, {}), "du-fichier")
-            self.assertEqual(
-                gf.jeton(tmp, {"EL_GITHUB_TOKEN": "de-env"}), "de-env"
-            )
+            self.assertEqual(gf.jeton(tmp, {"EL_GITHUB_TOKEN": "de-env"}), "de-env")
             self.assertEqual(gf.jeton("/nulle/part", {}), "")
 
 
@@ -111,35 +109,25 @@ class TestLeClient(unittest.TestCase):
     def test_a_fork_into_an_organisation_names_it(self):
         client, session = self.client(
             {
-                ("GET", "/repos/OCA/ai"): Reponse(
-                    200, {"full_name": "OCA/ai"}
-                ),
+                ("GET", "/repos/OCA/ai"): Reponse(200, {"full_name": "OCA/ai"}),
                 ("GET", "/user"): Reponse(200, {"login": "moi"}),
                 ("POST", "/repos/OCA/ai/forks"): Reponse(
                     202, {"full_name": "MonOrg/ai", "name": "ai"}
                 ),
             }
         )
-        fork, cree = client.forker(
-            "OCA", "ai", "MonOrg", toutes_branches=False
-        )
+        fork, cree = client.forker("OCA", "ai", "MonOrg", toutes_branches=False)
         self.assertTrue(cree)
         self.assertEqual(fork["full_name"], "MonOrg/ai")
         corps = [c for m, p, c in session.appels if m == "POST"][0]
-        self.assertEqual(
-            corps, {"default_branch_only": True, "organization": "MonOrg"}
-        )
+        self.assertEqual(corps, {"default_branch_only": True, "organization": "MonOrg"})
 
     def test_a_fork_into_ones_own_account_omits_the_organisation(self):
         client, session = self.client(
             {
-                ("GET", "/repos/OCA/ai"): Reponse(
-                    200, {"full_name": "OCA/ai"}
-                ),
+                ("GET", "/repos/OCA/ai"): Reponse(200, {"full_name": "OCA/ai"}),
                 ("GET", "/user"): Reponse(200, {"login": "Moi"}),
-                ("POST", "/repos/OCA/ai/forks"): Reponse(
-                    202, {"full_name": "Moi/ai"}
-                ),
+                ("POST", "/repos/OCA/ai/forks"): Reponse(202, {"full_name": "Moi/ai"}),
             }
         )
         client.forker("OCA", "ai", "moi", toutes_branches=True)
@@ -173,9 +161,7 @@ class TestLeClient(unittest.TestCase):
     def test_a_same_named_unrelated_repository_is_refused(self):
         client, _ = self.client(
             {
-                ("GET", "/repos/OCA/ai"): Reponse(
-                    200, {"full_name": "OCA/ai"}
-                ),
+                ("GET", "/repos/OCA/ai"): Reponse(200, {"full_name": "OCA/ai"}),
                 ("GET", "/repos/MonOrg/ai"): Reponse(
                     200, {"full_name": "MonOrg/ai", "fork": False}
                 ),
@@ -194,9 +180,7 @@ class TestLeClient(unittest.TestCase):
         self.assertFalse(client.attendre("MonOrg/ai", delai=2, pas=1))
 
     def test_a_branch_is_created_once_and_never_moved(self):
-        client, _ = self.client(
-            {("POST", "/repos/MonOrg/ai/git/refs"): Reponse(201)}
-        )
+        client, _ = self.client({("POST", "/repos/MonOrg/ai/git/refs"): Reponse(201)})
         self.assertTrue(client.creer_branche("MonOrg/ai", "18.0_dev", GEL))
         client, _ = self.client(
             {
@@ -222,16 +206,12 @@ class Manifestes(unittest.TestCase):
                 fh.write(MANIFESTE.format(v=v, gel=GEL, base=BASE))
 
     def lire(self, v):
-        with open(
-            os.path.join(self.tmp.name, f"git_manifest_odoo{v}.xml")
-        ) as fh:
+        with open(os.path.join(self.tmp.name, f"git_manifest_odoo{v}.xml")) as fh:
             return fh.read()
 
     def projet(self, v, path_fin):
         remotes, liste = gm.projets_github(v, self.tmp.name)
-        return remotes, next(
-            p for p, *_ in liste if p["path"].endswith(path_fin)
-        )
+        return remotes, next(p for p, *_ in liste if p["path"].endswith(path_fin))
 
 
 class TestLePlan(Manifestes):
@@ -292,13 +272,9 @@ class TestLePlan(Manifestes):
 
     def test_a_renamed_fork_keeps_the_upstream_name(self):
         remotes, projet = self.projet("18.0", "OCA_server-tools")
-        plan = mf.plan(
-            projet, remotes, "MonOrg", mf.AMONT_FORK, "server-tools-1"
-        )
+        plan = mf.plan(projet, remotes, "MonOrg", mf.AMONT_FORK, "server-tools-1")
         self.assertEqual(plan["name"], "server-tools-1.git")
-        self.assertEqual(
-            plan["attrs"]["fork-upstream-name"], "server-tools.git"
-        )
+        self.assertEqual(plan["attrs"]["fork-upstream-name"], "server-tools.git")
 
     def test_only_an_origin_remote_of_the_organisation_is_reused(self):
         """Un remote simple vers l'organisation n'est pas repris : le nom
@@ -326,9 +302,7 @@ class TestLePlan(Manifestes):
         with open(chemin, "w") as fh:
             fh.write(neuf)
         relus, projets = gm.repo_upgrade.lire_manifestes("18.0", self.tmp.name)
-        relu = next(
-            p for p in projets.values() if p["name"] == "server-tools.git"
-        )
+        relu = next(p for p in projets.values() if p["name"] == "server-tools.git")
         amont = gm.repo_upgrade.resoudre_amont(relu, relus)
         self.assertEqual(amont["remote"], "OCA")
         self.assertEqual(amont["source"], "declare")
@@ -359,18 +333,14 @@ class TestLePlan(Manifestes):
         )
         debut = texte.index('    <project\n        name="server-tools.git"')
         self.assertEqual(
-            neuf[
-                neuf.index('    <project\n        name="server-tools.git"') :
-            ],
+            neuf[neuf.index('    <project\n        name="server-tools.git"') :],
             texte[debut:],
         )
 
 
 class TestLesVersions(Manifestes):
     def test_versions_and_files_of_a_repository(self):
-        self.assertEqual(
-            gm.versions_des_manifestes(self.tmp.name), ["17.0", "18.0"]
-        )
+        self.assertEqual(gm.versions_des_manifestes(self.tmp.name), ["17.0", "18.0"])
         par = gm.versions_du_depot("erplibre", "AI", self.tmp.name)
         self.assertEqual(sorted(par), ["17.0", "18.0"])
         self.assertTrue(
@@ -378,9 +348,7 @@ class TestLesVersions(Manifestes):
                 "17.0", "ai.git", "odoo17.0/addons/OCA_ai", self.tmp.name
             ).endswith("git_manifest_odoo17.0.xml")
         )
-        self.assertIsNone(
-            gm.fichier_du_projet("17.0", "x", "y", self.tmp.name)
-        )
+        self.assertIsNone(gm.fichier_du_projet("17.0", "x", "y", self.tmp.name))
 
 
 class TestLeParcours(Manifestes):
@@ -398,9 +366,7 @@ class TestLeParcours(Manifestes):
         client.attendre.return_value = True
         client.branche.return_value = None
         with (
-            mock.patch.object(
-                gm.repo_upgrade, "version_active", return_value="18.0"
-            ),
+            mock.patch.object(gm.repo_upgrade, "version_active", return_value="18.0"),
             mock.patch.object(gm.repo_upgrade, "DOSSIER", self.tmp.name),
             mock.patch.object(gm.github_fork, "jeton", return_value=jeton),
             mock.patch.object(
@@ -418,13 +384,9 @@ class TestLeParcours(Manifestes):
     def test_the_active_version_only_by_default(self):
         # filtre, numéro, organisation, amont [1], branche active [1],
         # confirmation, manifeste oui, versions (Entrée).
-        code, client, _ = self.lancer(
-            ["ai", "1", "MonOrg", "", "", "o", "o", "", "n"]
-        )
+        code, client, _ = self.lancer(["ai", "1", "MonOrg", "", "", "o", "o", "", "n"])
         self.assertEqual(code, 0)
-        client.forker.assert_called_once_with(
-            "ERPLibre", "ai", "MonOrg", False
-        )
+        client.forker.assert_called_once_with("ERPLibre", "ai", "MonOrg", False)
         client.creer_branche.assert_called_with("MonOrg/ai", "18.0_dev", GEL)
         self.assertIn('remote="MonOrg_origin_OCA"', self.lire("18.0"))
         self.assertNotIn("MonOrg", self.lire("17.0"))
@@ -437,9 +399,7 @@ class TestLeParcours(Manifestes):
         client.creer_branche.assert_not_called()
         for v in ("17.0", "18.0"):
             self.assertIn('remote="MonOrg_origin_ERPLibre"', self.lire(v))
-            self.assertIn(
-                'fork-upstream-remote="ERPLibre_origin_OCA"', self.lire(v)
-            )
+            self.assertIn('fork-upstream-remote="ERPLibre_origin_OCA"', self.lire(v))
 
     def test_nothing_happens_without_confirmation(self):
         code, client, _ = self.lancer(["ai", "1", "MonOrg", "", "", "n"])
@@ -452,9 +412,7 @@ class TestLeParcours(Manifestes):
         self.assertNotIn("MonOrg", self.lire("18.0"))
 
     def test_without_token_nothing_is_called(self):
-        code, _, fabrique = self.lancer(
-            ["ai", "1", "MonOrg", "", "", "n"], jeton=""
-        )
+        code, _, fabrique = self.lancer(["ai", "1", "MonOrg", "", "", "n"], jeton="")
         self.assertEqual(code, 2)
         fabrique.assert_not_called()
 

@@ -23,9 +23,7 @@ from pathlib import Path
 sys.argv = ["todo.py"]
 from script.todo.todo import TODO  # noqa: E402
 
-FORM = (
-    Path(__file__).resolve().parent.parent / "script/todo/qemu_deploy_form.py"
-)
+FORM = Path(__file__).resolve().parent.parent / "script/todo/qemu_deploy_form.py"
 
 try:
     import textual  # noqa: F401
@@ -126,9 +124,7 @@ class TestCeQuElleGrise(unittest.TestCase):
                 # le magasin d'applications ne sert qu'à une distribution à
                 # snap, et la liste est triée par ordre alphabétique.
                 rang = next(
-                    i
-                    for i, e in enumerate(app._entries())
-                    if e["distro"] == "ubuntu"
+                    i for i, e in enumerate(app._entries()) if e["distro"] == "ubuntu"
                 )
                 liste.select(liste.get_option_at_index(rang).value)
                 await pilote.pause()
@@ -157,9 +153,7 @@ class TestCeQuElleGrise(unittest.TestCase):
                         if str(w.id or "").startswith("f_tool_")
                     }
                     etat["titres"] = {
-                        w.id
-                        for w in app.query("#fields Static")
-                        if "off" in w.classes
+                        w.id for w in app.query("#fields Static") if "off" in w.classes
                     }
                     return etat
 

@@ -129,12 +129,8 @@ class RacineFactice(unittest.TestCase):
         for chemin, contenu in COMMANDES.items():
             self.ecrire(chemin, contenu, executable=True)
         verif = "script/code_generator/check_git_change_code_generator.sh"
-        os.makedirs(
-            os.path.dirname(os.path.join(self.racine, verif)), exist_ok=True
-        )
-        shutil.copy(
-            os.path.join(RACINE, verif), os.path.join(self.racine, verif)
-        )
+        os.makedirs(os.path.dirname(os.path.join(self.racine, verif)), exist_ok=True)
+        shutil.copy(os.path.join(RACINE, verif), os.path.join(self.racine, verif))
         for module in ("cg_exemple", "cg_autre"):
             self.ecrire(f"{DEPOT}/{module}/hooks.py", HOOK)
         self.ecrire(f"{DEPOT}/cg_sans_hooks/__init__.py", "")
@@ -219,9 +215,7 @@ class TestVerdict(RacineFactice):
     def test_a_clean_command_is_green(self):
         rc, sortie = self.lancer("cmd_fictive", FAUX_SORTIE="tout va bien")
         self.assertEqual(rc, 0, sortie)
-        entetes = [
-            m.groups() for m in map(ENTETE.match, sortie.splitlines()) if m
-        ]
+        entetes = [m.groups() for m in map(ENTETE.match, sortie.splitlines()) if m]
         self.assertEqual(entetes, [("PASS", "cmd_fictive", "./faux.sh")])
         self.assertIn("OK [cmd_fictive]", sortie.splitlines()[-1])
 
@@ -292,13 +286,9 @@ class TestDeroule(RacineFactice):
         # Le bac est supprimé, l'origine intacte.
         self.assertFalse(os.path.exists(bac))
         self.assertEqual(os.listdir(self.tmpdir), [])
-        with open(
-            os.path.join(self.racine, DEPOT, "cg_exemple/hooks.py")
-        ) as fh:
+        with open(os.path.join(self.racine, DEPOT, "cg_exemple/hooks.py")) as fh:
             self.assertEqual(fh.read(), HOOK)
-        lignes = [
-            m.groups() for m in map(ENTETE.match, sortie.splitlines()) if m
-        ]
+        lignes = [m.groups() for m in map(ENTETE.match, sortie.splitlines()) if m]
         self.assertEqual(
             [(etat, cmd.split()[0]) for etat, _nom, cmd in lignes],
             [
@@ -345,9 +335,7 @@ class TestDeroule(RacineFactice):
     def test_a_failed_restore_skips_the_rest_and_the_drop(self):
         rc, _sortie = self.lancer("scn_exec", FAUX_RESTORE_RC="1")
         self.assertEqual(rc, 1)
-        self.assertEqual(
-            [a.split()[0] for a in self.appels_notes()], ["db_restore.py"]
-        )
+        self.assertEqual([a.split()[0] for a in self.appels_notes()], ["db_restore.py"])
 
     def test_declared_origin_files_restored_when_deleted(self):
         origine = os.path.join(self.racine, DEPOT, "exemple_genere/i18n/fr.po")
@@ -367,9 +355,7 @@ class TestSigterm(RacineFactice):
         marqueur = os.path.join(self.tmp, "dort")
         p = subprocess.Popen(
             self.commande("scn_origine"),
-            env=dict(
-                self.env, FAUX_CG_SUPPRIME=origine, FAUX_CG_DORT=marqueur
-            ),
+            env=dict(self.env, FAUX_CG_SUPPRIME=origine, FAUX_CG_DORT=marqueur),
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,

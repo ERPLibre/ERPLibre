@@ -25,9 +25,7 @@ XML sans tree-sitter, absent du venv.
 import os
 import sys
 
-new_path = os.path.normpath(
-    os.path.join(os.path.dirname(__file__), "..", "..")
-)
+new_path = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.append(new_path)
 
 from script.analyse.lib_analyse import side_by_side, t  # noqa: E402
@@ -80,9 +78,7 @@ def build_app(data):
         def __init__(self, data):
             super().__init__()
             self.data = data
-            self.lst_finding = [
-                row for row in data["findings"] if row.get("differs")
-            ]
+            self.lst_finding = [row for row in data["findings"] if row.get("differs")]
             self.only_diff = True
             self.ignore_indent = False
             self.intent = None

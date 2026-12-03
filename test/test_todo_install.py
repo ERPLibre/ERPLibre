@@ -166,9 +166,7 @@ class TestAskAndInstall(unittest.TestCase):
 
     def test_the_command_is_printed_before_the_question(self):
         """Centralisé ici pour qu'aucun appelant ne puisse l'inverser."""
-        ran, got, out = self._play(
-            ["sudo", "apt-get", "install", "-y", "p"], "n"
-        )
+        ran, got, out = self._play(["sudo", "apt-get", "install", "-y", "p"], "n")
         self.assertLess(
             out.index("sudo apt-get install -y p"),
             out.index("Installer? (y/N): "),
@@ -182,9 +180,7 @@ class TestAskAndInstall(unittest.TestCase):
         ran, got, _ = self._play(["sudo", "dnf", "install", "-y", "p"], "y")
         self.assertEqual(ran, ["sudo dnf install -y p"])
         self.assertEqual(got, 0)
-        ran, got, _ = self._play(
-            ["sudo", "dnf", "install", "-y", "p"], "y", status=127
-        )
+        ran, got, _ = self._play(["sudo", "dnf", "install", "-y", "p"], "y", status=127)
         self.assertEqual(got, 127)
 
     def test_no_command_is_said_not_silently_skipped(self):
@@ -195,9 +191,7 @@ class TestAskAndInstall(unittest.TestCase):
 
     def test_a_name_with_a_space_survives_the_display(self):
         """shlex.join, pour que la commande affichée soit celle qui tourne."""
-        ran, _, out = self._play(
-            ["sudo", "apt-get", "install", "-y", "a b"], "y"
-        )
+        ran, _, out = self._play(["sudo", "apt-get", "install", "-y", "a b"], "y")
         self.assertIn("'a b'", out)
         self.assertIn("'a b'", ran[0])
 
@@ -326,15 +320,11 @@ class TestRunSteps(unittest.TestCase):
 
     def test_one_question_runs_the_refresh_then_the_install(self):
         ran, got, out, posees = self._ask("apt-get", "y")
-        self.assertEqual(
-            ran, ["sudo apt-get update", "sudo apt-get install -y p"]
-        )
+        self.assertEqual(ran, ["sudo apt-get update", "sudo apt-get install -y p"])
         self.assertEqual(got, 0)
         self.assertEqual(len(posees), 1)
         # Les deux commandes sont lues avant d'être approuvées.
-        self.assertLess(
-            out.index("sudo apt-get install -y p"), out.index("Installer?")
-        )
+        self.assertLess(out.index("sudo apt-get install -y p"), out.index("Installer?"))
 
     def test_a_failed_refresh_stops_and_says_so(self):
         ran, got, out, _ = self._ask(
@@ -396,9 +386,7 @@ class TestRunSteps(unittest.TestCase):
             patch("builtins.input", _answers("y")),
             redirect_stdout(io.StringIO()),
         ):
-            got = todo_install.ask_and_install(
-                ex, "curl -sS x | sh", "Q? ", _yes
-            )
+            got = todo_install.ask_and_install(ex, "curl -sS x | sh", "Q? ", _yes)
         self.assertEqual(ex.ran, ["curl -sS x | sh"])
         self.assertEqual(got, 0)
 
@@ -419,9 +407,7 @@ class TestCallersRefreshFirst(unittest.TestCase):
 
         def which(binaire):
             if binaire in todo_install.FAMILIES:
-                return (
-                    f"/usr/bin/{binaire}" if binaire == gestionnaire else None
-                )
+                return f"/usr/bin/{binaire}" if binaire == gestionnaire else None
             if binaire in installe_apres and any(
                 "install" in c or " -S " in c for c in ex.ran
             ):
@@ -466,9 +452,7 @@ class TestCallersRefreshFirst(unittest.TestCase):
             "",
             installe_apres=("virt-viewer",),
         )
-        self.assertEqual(
-            ran, ["sudo pacman -S --needed --noconfirm virt-viewer"]
-        )
+        self.assertEqual(ran, ["sudo pacman -S --needed --noconfirm virt-viewer"])
 
     def test_shrink_tools(self):
         ran, _ = self._play(
@@ -503,9 +487,7 @@ class TestCallersRefreshFirst(unittest.TestCase):
             "y",
             installe_apres=("w3m",),
         )
-        self.assertEqual(
-            ran, ["sudo apt-get update", "sudo apt-get install -y w3m"]
-        )
+        self.assertEqual(ran, ["sudo apt-get update", "sudo apt-get install -y w3m"])
         self.assertEqual(got, "w3m")
 
     def test_the_monitor_browser_steps_refresh_first(self):

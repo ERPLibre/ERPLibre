@@ -39,9 +39,7 @@ import os
 import subprocess
 import sys
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..")))
 
 try:
     from script.todo.todo_i18n import t
@@ -61,9 +59,7 @@ SEP = "\x1f"
 REPO_ROOT = os.path.normpath(
     os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
 )
-PACKAGE_FILE = os.path.join(
-    REPO_ROOT, "conf", "module_list_image_db_odoo.json"
-)
+PACKAGE_FILE = os.path.join(REPO_ROOT, "conf", "module_list_image_db_odoo.json")
 
 # L'ordre EST la gravité : c'est lui qui décide de la lecture du rapport.
 VERDICTS = ("unknown", "uninstallable", "pending", "available", "installed")
@@ -366,9 +362,7 @@ def installable(rapport):
     route. Les proposer ferait une liste plus longue et trois échecs.
     """
     return [
-        ligne["module"]
-        for ligne in missing(rapport)
-        if ligne["verdict"] == "available"
+        ligne["module"] for ligne in missing(rapport) if ligne["verdict"] == "available"
     ]
 
 
@@ -430,9 +424,7 @@ def render(rapport, limit=0):
     lignes.append("")
 
     lignes.append(f"   {t('Census')} : {rapport['total']} {t('known')}")
-    for etat, combien in sorted(
-        rapport["by_state"].items(), key=lambda item: -item[1]
-    ):
+    for etat, combien in sorted(rapport["by_state"].items(), key=lambda item: -item[1]):
         lignes.append(f"       {etat:<16} {combien:>5}")
     if rapport["authors"]:
         lignes.append("")
@@ -447,20 +439,14 @@ def render(rapport, limit=0):
             lignes.append(f"   ✅ {t('Every suggested module is installed.')}")
         return lignes
 
-    lignes.append(
-        f"   {len(absents)} {t('suggested module(s) not installed')} :"
-    )
+    lignes.append(f"   {len(absents)} {t('suggested module(s) not installed')} :")
     for verdict in VERDICTS:
         groupe = [ligne for ligne in absents if ligne["verdict"] == verdict]
         if not groupe:
             continue
-        lignes.append(
-            f"     {ICONE[verdict]} {len(groupe)} {t(EXPLICATION[verdict])}"
-        )
+        lignes.append(f"     {ICONE[verdict]} {len(groupe)} {t(EXPLICATION[verdict])}")
         for ligne in groupe[: limit or None]:
-            detail = (
-                f" — {ligne['shortdesc'][:44]}" if ligne["shortdesc"] else ""
-            )
+            detail = f" — {ligne['shortdesc'][:44]}" if ligne["shortdesc"] else ""
             lignes.append(f"         {ligne['module']:<34}{detail}")
             if ligne["needs"]:
                 lignes.append(
@@ -498,9 +484,7 @@ def main(argv=None):
         "--package",
         help="package to compare against (default: odoo<version>_base)",
     )
-    parser.add_argument(
-        "--file", default=PACKAGE_FILE, help="package definition file"
-    )
+    parser.add_argument("--file", default=PACKAGE_FILE, help="package definition file")
     parser.add_argument(
         "--list-packages",
         action="store_true",
@@ -522,9 +506,7 @@ def main(argv=None):
     if config.list_packages:
         for nom in sorted(packages):
             combien = len(package_modules(nom, packages))
-            marque = (
-                " (disabled)" if (packages[nom] or {}).get("disable") else ""
-            )
+            marque = " (disabled)" if (packages[nom] or {}).get("disable") else ""
             print(f"{nom:<46} {combien:>4} module(s){marque}")
         return 0
     if not config.database:
@@ -535,9 +517,7 @@ def main(argv=None):
         print(f"❌ {t('Cannot read the database: ')}{config.database}")
         return 2
     if config.json:
-        print(
-            json.dumps(rapport, indent=2, sort_keys=True, ensure_ascii=False)
-        )
+        print(json.dumps(rapport, indent=2, sort_keys=True, ensure_ascii=False))
     else:
         print("\n".join(render(rapport, limit=config.limit)))
     return 1 if missing(rapport) else 0

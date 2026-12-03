@@ -142,9 +142,7 @@ class TestLesListesAptAvantToute(unittest.TestCase):
         self._repond()
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertTrue(self.d.installer({"target": "h"}))
-        self.assertEqual(
-            self.faits, ["apt-get update", "deploy_qemu --setup-host"]
-        )
+        self.assertEqual(self.faits, ["apt-get update", "deploy_qemu --setup-host"])
 
     def test_an_apt_lock_that_never_lets_go_stops_the_level(self):
         """Installer sur des listes vides donnerait « paquet introuvable » —
@@ -336,8 +334,7 @@ class TestUneVmEmuleeNestPasUneMesure(unittest.TestCase):
 
     def test_an_accelerated_child_is_kept(self):
         self._machine(
-            "<domain type='kvm' id='1'><name>x</name>"
-            "<cpu mode='host-passthrough'/>"
+            "<domain type='kvm' id='1'><name>x</name><cpu mode='host-passthrough'/>"
         )
         with contextlib.redirect_stdout(io.StringIO()):
             identite, adresse = self.d.creer_enfant(
@@ -467,18 +464,14 @@ class TestNeDetruireQueLeSien(unittest.TestCase):
     def test_a_name_that_merely_contains_ours_is_left_alone(self):
         self._parent_avec(["deep-qemu-lab", "autre"])
         with contextlib.redirect_stdout(io.StringIO()):
-            res = deep_qemu.detruire_une(
-                "p", "deep-qemu-2", "deep-qemu-2", None
-            )
+            res = deep_qemu.detruire_une("p", "deep-qemu-2", "deep-qemu-2", None)
         self.assertTrue(res)  # absente, donc rien à faire
         self.assertFalse([c for c in self.lances if "undefine" in c])
 
     def test_our_own_machine_is_stopped_then_undefined(self):
         self._parent_avec(["deep-qemu-2"])
         with contextlib.redirect_stdout(io.StringIO()):
-            res = deep_qemu.detruire_une(
-                "p", "deep-qemu-2", "deep-qemu-2", None
-            )
+            res = deep_qemu.detruire_une("p", "deep-qemu-2", "deep-qemu-2", None)
         self.assertTrue(res)
         ordre = [c for c in self.lances if "destroy" in c or "undefine" in c]
         self.assertEqual(len(ordre), 2)
@@ -542,9 +535,7 @@ class TestLesDeuxTestsLongsSeRessemblent(unittest.TestCase):
 
         pve = nesting.nesting_plan(3, 28, 39000, 150)
         qemu = nesting.nesting_plan(3, 28, 39000, 150, nesting.COUTS_QEMU)
-        self.assertLess(
-            qemu["niveaux"][0]["disque"], pve["niveaux"][0]["disque"]
-        )
+        self.assertLess(qemu["niveaux"][0]["disque"], pve["niveaux"][0]["disque"])
 
     def test_every_parent_keeps_room_to_breathe(self):
         """La mémoire de la pile QEMU a été DOUBLÉE après mesure, et n'est
@@ -554,9 +545,7 @@ class TestLesDeuxTestsLongsSeRessemblent(unittest.TestCase):
         un parent qui ne respire pas sert mal son enfant."""
         from script.proxmox import nesting
 
-        niveaux = nesting.nesting_plan(5, 28, 39000, 200, nesting.COUTS_QEMU)[
-            "niveaux"
-        ]
+        niveaux = nesting.nesting_plan(5, 28, 39000, 200, nesting.COUTS_QEMU)["niveaux"]
         for parent, enfant in zip(niveaux, niveaux[1:]):
             self.assertGreaterEqual(
                 parent["ram"] - enfant["ram"],

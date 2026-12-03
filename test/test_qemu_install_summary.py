@@ -42,9 +42,7 @@ __ERPLIBRE_EXIT__ 1
 
 
 def _log(text):
-    fh = tempfile.NamedTemporaryFile(
-        "w", suffix=".log", delete=False, encoding="utf-8"
-    )
+    fh = tempfile.NamedTemporaryFile("w", suffix=".log", delete=False, encoding="utf-8")
     fh.write(text)
     fh.close()
     return fh.name
@@ -64,9 +62,7 @@ class TestFailedStepsAreSeen(unittest.TestCase):
 
     def test_the_failed_step_is_named(self):
         got = m.scan_log_summary(self.path)
-        self.assertEqual(
-            [s["label"] for s in got["steps"]], ["APK debug (gradle)"]
-        )
+        self.assertEqual([s["label"] for s in got["steps"]], ["APK debug (gradle)"])
 
     def test_the_step_carries_its_diagnostic(self):
         """L'échec nomme l'étape ; c'est le diagnostic qui porte la cause."""
@@ -90,9 +86,7 @@ class TestFailedStepsAreSeen(unittest.TestCase):
         self.assertNotIn("bruit", diag)
 
     def test_hard_signals_are_listed(self):
-        hard = " ".join(
-            h["text"] for h in m.scan_log_summary(self.path)["hard"]
-        )
+        hard = " ".join(h["text"] for h in m.scan_log_summary(self.path)["hard"])
         self.assertIn("FAILURE", hard)
         self.assertIn("disappeared unexpectedly", hard)
 
@@ -125,14 +119,10 @@ class TestOtherRealFailures(unittest.TestCase):
         self.assertTrue(self._first_hard("fatal: repository not found"))
 
     def test_apt_missing_package(self):
-        self.assertTrue(
-            self._first_hard("E: Unable to locate package python3.12-venv")
-        )
+        self.assertTrue(self._first_hard("E: Unable to locate package python3.12-venv"))
 
     def test_kernel_oom(self):
-        self.assertTrue(
-            self._first_hard("Out of memory: Killed process 37603 (java)")
-        )
+        self.assertTrue(self._first_hard("Out of memory: Killed process 37603 (java)"))
 
     def test_missing_command(self):
         self.assertTrue(self._first_hard("bash: emulator: command not found"))

@@ -60,16 +60,12 @@ class TestFieldOrigin(unittest.TestCase):
         # plate n'en rendrait qu'un, choisi au hasard : Studio passerait
         # inaperçu une fois sur deux. D'où l'agrégat côté SQL.
         self.assertEqual(
-            A.field_origin(
-                field(xmlid_modules=["aaa", "studio_customization"])
-            ),
+            A.field_origin(field(xmlid_modules=["aaa", "studio_customization"])),
             "studio",
         )
 
     def test_a_module_xmlid_means_a_module(self):
-        self.assertEqual(
-            A.field_origin(field(xmlid_modules=["mon_module"])), "module"
-        )
+        self.assertEqual(A.field_origin(field(xmlid_modules=["mon_module"])), "module")
 
     def test_the_x_studio_prefix_is_never_the_only_signal(self):
         # Le préfixe ressemble à Studio mais ne prouve rien : sans identifiant
@@ -88,9 +84,7 @@ class TestLabels(unittest.TestCase):
         # `_current_lang = None` ne défait que la mémoïsation, pas le
         # fichier, et la résolution suivante relit celui-ci. On écrit donc
         # la mémoïsation directement, et on rend la valeur trouvée.
-        self.addCleanup(
-            setattr, todo_i18n, "_current_lang", todo_i18n._current_lang
-        )
+        self.addCleanup(setattr, todo_i18n, "_current_lang", todo_i18n._current_lang)
         todo_i18n._current_lang = "en"
 
     def test_every_origin_has_a_label(self):
@@ -129,9 +123,7 @@ class TestRender(unittest.TestCase):
         # `_current_lang = None` ne défait que la mémoïsation, pas le
         # fichier, et la résolution suivante relit celui-ci. On écrit donc
         # la mémoïsation directement, et on rend la valeur trouvée.
-        self.addCleanup(
-            setattr, todo_i18n, "_current_lang", todo_i18n._current_lang
-        )
+        self.addCleanup(setattr, todo_i18n, "_current_lang", todo_i18n._current_lang)
         todo_i18n._current_lang = "en"
 
     def data(self, **override):
@@ -185,9 +177,7 @@ class TestRender(unittest.TestCase):
         self.assertIn("(2, 1 blocking)", A.render(self.data()))
 
     def test_clean_database_says_so(self):
-        data = self.data(
-            n_fields=0, n_models=0, fields=[], models=[], blockers=[]
-        )
+        data = self.data(n_fields=0, n_models=0, fields=[], models=[], blockers=[])
         out = A.render(data)
         self.assertIn("No field or model was added outside a module.", out)
 

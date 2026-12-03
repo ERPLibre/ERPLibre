@@ -140,8 +140,7 @@ class TestLEssaiABlanc(unittest.TestCase):
     def setUp(self):
         if self.profondeur < 2:
             self.skipTest(
-                "cette machine ne planifie pas deux étages :"
-                f" {self.res.stdout[-200:]}"
+                f"cette machine ne planifie pas deux étages : {self.res.stdout[-200:]}"
             )
 
     def test_it_exits_cleanly(self):
@@ -161,9 +160,7 @@ class TestLEssaiABlanc(unittest.TestCase):
             self.res.stdout,
             re.M,
         )
-        self.assertEqual(
-            [int(p[0]) for p in plan], list(range(1, self.profondeur + 1))
-        )
+        self.assertEqual([int(p[0]) for p in plan], list(range(1, self.profondeur + 1)))
         self.assertIn("dry-run", self.res.stdout)
 
     def test_it_shows_the_commands_it_would_send(self):
@@ -183,8 +180,7 @@ class TestLEssaiABlanc(unittest.TestCase):
         lignes = [
             ligne.strip()
             for ligne in self.res.stdout.splitlines()
-            if "install_proxmox.sh" in ligne
-            and not ligne.strip().startswith("scp")
+            if "install_proxmox.sh" in ligne and not ligne.strip().startswith("scp")
         ]
         self.assertTrue(lignes)
         for ligne in lignes:
@@ -217,9 +213,7 @@ class TestLEssaiABlanc(unittest.TestCase):
         import glob
         import json
 
-        fichiers = glob.glob(
-            os.path.join(self.maison, ".erplibre/longtest/*.json")
-        )
+        fichiers = glob.glob(os.path.join(self.maison, ".erplibre/longtest/*.json"))
         self.assertTrue(fichiers, "aucun rapport écrit")
         # Ce qui compte est qu'AUCUN rapport de vraie descente n'ait été
         # écrit, non leur nombre : la mise en place planifie deux fois — la
@@ -254,23 +248,17 @@ class TestLEssaiABlanc(unittest.TestCase):
             re.M,
         )
         self.assertEqual(len(plan), self.profondeur, plan)
-        etages = sorted(
-            (int(n), int(v), int(r), int(d)) for n, v, r, d in plan
-        )
+        etages = sorted((int(n), int(v), int(r), int(d)) for n, v, r, d in plan)
         for parent, enfant in zip(etages, etages[1:]):
             # Mémoire et disque : STRICTEMENT décroissants, chaque parent
             # portant son enfant en plus de lui-même.
             for i, quoi in ((2, "RAM"), (3, "disque")):
-                self.assertGreater(
-                    parent[i], enfant[i], f"étage {parent[0]} : {quoi}"
-                )
+                self.assertGreater(parent[i], enfant[i], f"étage {parent[0]} : {quoi}")
             # Le processeur : jamais plus étroit, mais pas toujours plus
             # large. Deux étages imbriqués peu profonds ont la même largeur —
             # au quatrième étage, un vCPU de plus multiplie l'amorçage par
             # 9,4, alors qu'aux étages 2 et 3 il ne coûte rien.
-            self.assertGreaterEqual(
-                parent[1], enfant[1], f"étage {parent[0]} : vCPU"
-            )
+            self.assertGreaterEqual(parent[1], enfant[1], f"étage {parent[0]} : vCPU")
         # Et le plus profond reçoit ce qu'un Proxmox de test DEMANDE, pas ce
         # qui reste : deux cœurs au minimum, jamais moins, sur un plan quelle
         # que soit sa hauteur. Le chiffre exact dépend de la profondeur — au
@@ -357,8 +345,7 @@ class TestDefaireSansEffacerAutreChose(unittest.TestCase):
             ]
         }
         niveaux = [
-            n
-            for n, _p, _v, _nom in self.dp.a_defaire(rapport, self.dp.NOM_BASE)
+            n for n, _p, _v, _nom in self.dp.a_defaire(rapport, self.dp.NOM_BASE)
         ]
         self.assertEqual(niveaux, [4, 3, 2])
 
@@ -432,8 +419,7 @@ class TestUnRapportQuiSurvitAuProcessus(unittest.TestCase):
         ou écrivent dans ~/.ssh/config n'est appelée pour de vrai.
         """
         niveaux = [
-            {"niveau": n, "vcpu": 2, "ram": 4096, "disque": 25}
-            for n in (1, 2, 3)
+            {"niveau": n, "vcpu": 2, "ram": 4096, "disque": 25} for n in (1, 2, 3)
         ]
         plan = {"demandee": 3, "atteignable": 3, "niveaux": niveaux}
         chemin = os.path.join(self.dossier, "rapport.json")
@@ -552,9 +538,7 @@ class TestNeJamaisDetruireSousUneDescenteVivante(unittest.TestCase):
             setattr(moteur, nom, vrai)
 
     def _ecrire(self, nom, rapport):
-        with open(
-            os.path.join(self.dossier, nom), "w", encoding="utf-8"
-        ) as fh:
+        with open(os.path.join(self.dossier, nom), "w", encoding="utf-8") as fh:
             json.dump(rapport, fh)
 
     def test_a_living_descent_is_recognised_by_its_pid(self):
@@ -678,9 +662,7 @@ class TestNeJamaisDetruireSousUneDescenteVivante(unittest.TestCase):
                 ],
             },
         )
-        self._ecrire(
-            "deep-pve-20260102-000000.json", {"dry_run": False, "etages": []}
-        )
+        self._ecrire("deep-pve-20260102-000000.json", {"dry_run": False, "etages": []})
         with contextlib.redirect_stdout(io.StringIO()):
             rapport = self.dp.dernier_rapport()
         self.assertEqual(len(self.dp.a_defaire(rapport, self.dp.NOM_BASE)), 2)
@@ -831,12 +813,8 @@ class TestUneDescenteEstUnInterpreteQuiExecuteLeScript(unittest.TestCase):
         sans lien de parenté reste vue."""
         script = "long_test/install_erplibre_home.py"
         self._processus(300, 1, ["python3", script])
-        self._processus(
-            400, 300, ["bash", "-c", f"python3 {script} --detruire"]
-        )
-        moi = self._processus(
-            500, 400, ["python3", script, "--detruire"], comm="a) (b"
-        )
+        self._processus(400, 300, ["bash", "-c", f"python3 {script} --detruire"])
+        moi = self._processus(500, 400, ["python3", script, "--detruire"], comm="a) (b")
         self._processus(600, 1, ["python3", "long_test/deep_qemu.py"])
         self._processus(700, 1, ["bash", "-c", f"python3 {script}"])
         self.assertEqual(moteur.autre_descente(proc=self.proc, moi=moi), [600])
@@ -872,9 +850,7 @@ class TestLEtage1SIdentifiePasParSonNom(unittest.TestCase):
         self.moteur = moteur
         self.vrai_uuid = moteur.Descente.__dict__["uuid_libvirt"]
         self.addCleanup(setattr, deep_proxmox.subprocess, "run", self.vrai_run)
-        self.addCleanup(
-            setattr, moteur.Descente, "uuid_libvirt", self.vrai_uuid
-        )
+        self.addCleanup(setattr, moteur.Descente, "uuid_libvirt", self.vrai_uuid)
         self.lances = []
 
     def _virsh(self, dominfo=0, erreur="error: failed to get domain 'x'"):
@@ -893,13 +869,9 @@ class TestLEtage1SIdentifiePasParSonNom(unittest.TestCase):
 
     def test_a_homonym_with_another_uuid_is_left_alone(self):
         self._virsh()
-        self.moteur.Descente.uuid_libvirt = staticmethod(
-            lambda nom: "AUTRE-UUID"
-        )
+        self.moteur.Descente.uuid_libvirt = staticmethod(lambda nom: "AUTRE-UUID")
         with contextlib.redirect_stdout(io.StringIO()) as sortie:
-            res = self.dp.detruire_etage1(
-                None, "deep-pve-1", attendu="LE-NOTRE"
-            )
+            res = self.dp.detruire_etage1(None, "deep-pve-1", attendu="LE-NOTRE")
         self.assertFalse(res)
         self.assertIn("PAS notre machine", sortie.getvalue())
         # Aucun undefine, aucun destroy : seule la lecture a eu lieu.
@@ -907,19 +879,12 @@ class TestLEtage1SIdentifiePasParSonNom(unittest.TestCase):
 
     def test_our_own_machine_is_destroyed(self):
         self._virsh()
-        self.moteur.Descente.uuid_libvirt = staticmethod(
-            lambda nom: "LE-NOTRE"
-        )
+        self.moteur.Descente.uuid_libvirt = staticmethod(lambda nom: "LE-NOTRE")
         with contextlib.redirect_stdout(io.StringIO()):
-            res = self.dp.detruire_etage1(
-                None, "deep-pve-1", attendu="LE-NOTRE"
-            )
+            res = self.dp.detruire_etage1(None, "deep-pve-1", attendu="LE-NOTRE")
         self.assertTrue(res)
         self.assertTrue(
-            any(
-                "undefine" in c and "remove-all-storage" in c
-                for c in self.lances
-            ),
+            any("undefine" in c and "remove-all-storage" in c for c in self.lances),
             self.lances,
         )
 
@@ -935,9 +900,7 @@ class TestLEtage1SIdentifiePasParSonNom(unittest.TestCase):
     def test_an_absent_domain_is_not_an_error(self):
         self._virsh(dominfo=1)
         with contextlib.redirect_stdout(io.StringIO()):
-            self.assertTrue(
-                self.dp.detruire_etage1(None, "deep-pve-1", attendu="X")
-            )
+            self.assertTrue(self.dp.detruire_etage1(None, "deep-pve-1", attendu="X"))
 
     def test_an_unreachable_libvirt_is_not_an_absent_domain(self):
         """sudo qui refuse ou libvirtd arrêté : l'état est inconnu, la
@@ -1132,9 +1095,7 @@ class TestUneVmCreeeEstToujoursNommee(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.dossier, ignore_errors=True)
 
     def test_a_creation_that_dies_midway_still_names_the_vm(self):
-        niveaux = [
-            {"niveau": n, "vcpu": 2, "ram": 4096, "disque": 25} for n in (1, 2)
-        ]
+        niveaux = [{"niveau": n, "vcpu": 2, "ram": 4096, "disque": 25} for n in (1, 2)]
         chemin = os.path.join(self.dossier, "rapport.json")
         d = self.dp.Descente(
             {"demandee": 2, "atteignable": 2, "niveaux": niveaux},
@@ -1291,9 +1252,7 @@ class TestLeMenuDesDeuxTests(unittest.TestCase):
         entrees = src.count('"prompt_description"')
         self.assertGreaterEqual(entrees, 5, "le menu a perdu des entrées")
         for i in range(1, entrees + 1):
-            self.assertIn(
-                f'"{i}"', src, f"le choix {i} est affiché mais pas traité"
-            )
+            self.assertIn(f'"{i}"', src, f"le choix {i} est affiché mais pas traité")
         # Et rien au-delà : un branchement sans entrée est un choix caché.
         self.assertNotIn(f'"{entrees + 1}"', src)
 
@@ -1318,9 +1277,7 @@ class TestLeMenuDesDeuxTests(unittest.TestCase):
                 self.assertIn(script, SCRIPTS_DEFAISABLES)
         # À BLANC d'abord, toujours : un choix d'une touche ne doit pas mener
         # droit à « qm destroy --purge ».
-        self.assertLess(
-            src.index("--detruire --dry-run"), src.index('"--detruire"')
-        )
+        self.assertLess(src.index("--detruire --dry-run"), src.index('"--detruire"'))
 
     def test_the_two_copies_of_the_list_agree(self):
         """Le verrou (long_test/descente.py) et le défaire (le menu) portent
@@ -1359,9 +1316,7 @@ class TestLeMenuDesDeuxTests(unittest.TestCase):
             with self.subTest(reponse=reponse):
                 builtins.input = lambda _p="", r=reponse: r
                 with contextlib.redirect_stdout(io.StringIO()):
-                    self.assertEqual(
-                        self.todo._longtest_depart("deep_proxmox.py"), ""
-                    )
+                    self.assertEqual(self.todo._longtest_depart("deep_proxmox.py"), "")
 
     def test_the_known_host_is_offered_without_being_searched(self):
         import builtins
@@ -1394,9 +1349,7 @@ class TestLeMenuDesDeuxTests(unittest.TestCase):
         self.addCleanup(setattr, builtins, "input", vrai)
         reponses = iter(["3", "erplibre@10.0.0.7", ""])
         builtins.input = lambda _p="": next(reponses)
-        self.todo._pve_pick_host = lambda: self.fail(
-            "sélecteur Proxmox appelé"
-        )
+        self.todo._pve_pick_host = lambda: self.fail("sélecteur Proxmox appelé")
         with contextlib.redirect_stdout(io.StringIO()):
             args = self.todo._longtest_depart("deep_qemu.py")
         self.assertEqual(args, " --hote erplibre@10.0.0.7")
@@ -1438,14 +1391,9 @@ class TestAucuneEtapeNeRepondNone(unittest.TestCase):
                 open(os.path.join(RACINE, chemin), encoding="utf-8").read()
             )
             for noeud in ast.walk(arbre):
-                if (
-                    isinstance(noeud, ast.FunctionDef)
-                    and noeud.name in self.CROCHETS
-                ):
+                if isinstance(noeud, ast.FunctionDef) and noeud.name in self.CROCHETS:
                     dernier = noeud.body[-1]
-                    if isinstance(
-                        dernier, (ast.For, ast.While, ast.If, ast.Try)
-                    ):
+                    if isinstance(dernier, (ast.For, ast.While, ast.If, ast.Try)):
                         chutes.append(f"{chemin}:{noeud.lineno} {noeud.name}")
         self.assertEqual(chutes, [])
 
@@ -1598,9 +1546,7 @@ class TestDeuxPilesNeSeMelangentPas(unittest.TestCase):
             os.environ["HOME"] = self._vrai
 
     def _ecrire(self, nom, rapport):
-        with open(
-            os.path.join(self.dossier, nom), "w", encoding="utf-8"
-        ) as fh:
+        with open(os.path.join(self.dossier, nom), "w", encoding="utf-8") as fh:
             json.dump(rapport, fh)
 
     def _etage(self):
@@ -1622,12 +1568,8 @@ class TestDeuxPilesNeSeMelangentPas(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             pve = moteur.dernier_rapport("deep_proxmox", "deep-pve")
             qemu = moteur.dernier_rapport("deep_qemu", "deep-qemu")
-        self.assertTrue(
-            pve["fichier"].endswith("deep-pve-20260101-000000.json")
-        )
-        self.assertTrue(
-            qemu["fichier"].endswith("deep-qemu-20260102-000000.json")
-        )
+        self.assertTrue(pve["fichier"].endswith("deep-pve-20260101-000000.json"))
+        self.assertTrue(qemu["fichier"].endswith("deep-qemu-20260102-000000.json"))
 
     def test_an_older_report_without_a_tool_is_placed_by_its_filename(self):
         """Les rapports écrits avant que ce champ existe n'ont pas d'outil.
@@ -1658,9 +1600,7 @@ class TestDeuxPilesNeSeMelangentPas(unittest.TestCase):
         et ~/.ssh/config aussi sûrement que deux de la même."""
         for script in moteur.SCRIPTS:
             with self.subTest(script=script):
-                self.assertTrue(
-                    moteur._execute_un_script(["python3", f"a/{script}"])
-                )
+                self.assertTrue(moteur._execute_un_script(["python3", f"a/{script}"]))
         self.assertIn("deep_proxmox.py", moteur.SCRIPTS)
         self.assertIn("deep_qemu.py", moteur.SCRIPTS)
 
@@ -1695,9 +1635,7 @@ class TestNeDetruirePasCeQuOnNaPasCree(unittest.TestCase):
                 },
             ]
         }
-        niveaux = [
-            n for n, _p, _i, _nom in moteur.a_defaire(rapport, "deep-pve")
-        ]
+        niveaux = [n for n, _p, _i, _nom in moteur.a_defaire(rapport, "deep-pve")]
         self.assertEqual(niveaux, [2])
 
     def test_a_borrowed_root_is_not_undefined_by_name(self):
@@ -1728,14 +1666,10 @@ class TestNeDetruirePasCeQuOnNaPasCree(unittest.TestCase):
         import script.todo.todo as module_todo
 
         vrai = module_todo.TODO._write_ssh_config_entry
-        module_todo.TODO._write_ssh_config_entry = (
-            lambda self, host, user, ip, **kw: vus.update(
-                drop=kw.get("also_drop")
-            )
+        module_todo.TODO._write_ssh_config_entry = lambda self, host, user, ip, **kw: (
+            vus.update(drop=kw.get("also_drop"))
         )
-        self.addCleanup(
-            setattr, module_todo.TODO, "_write_ssh_config_entry", vrai
-        )
+        self.addCleanup(setattr, module_todo.TODO, "_write_ssh_config_entry", vrai)
         with contextlib.redirect_stdout(io.StringIO()):
             moteur.retirer_alias(
                 {
@@ -1755,9 +1689,7 @@ class TestNeDetruirePasCeQuOnNaPasCree(unittest.TestCase):
         import inspect
 
         signature = inspect.signature(moteur.detruire_etage1)
-        self.assertIs(
-            signature.parameters["nom"].default, inspect.Parameter.empty
-        )
+        self.assertIs(signature.parameters["nom"].default, inspect.Parameter.empty)
 
 
 class TestLeDecompteDeLaDestruction(unittest.TestCase):
@@ -1870,9 +1802,7 @@ class TestLeDecompteDeLaDestruction(unittest.TestCase):
             vus["drop"] = kw.get("also_drop")
 
         module_todo.TODO._write_ssh_config_entry = espion
-        self.addCleanup(
-            setattr, module_todo.TODO, "_write_ssh_config_entry", vrai
-        )
+        self.addCleanup(setattr, module_todo.TODO, "_write_ssh_config_entry", vrai)
         with contextlib.redirect_stdout(io.StringIO()):
             # La VRAIE fonction : setUp en a posé un bouchon pour les autres
             # tests de cette classe.
@@ -1936,9 +1866,7 @@ class TestDetruireChaqueEtage1(unittest.TestCase):
         ):
             self.addCleanup(setattr, moteur, nom, getattr(moteur, nom))
         self.addCleanup(setattr, builtins, "input", builtins.input)
-        self.addCleanup(
-            setattr, moteur.subprocess, "run", moteur.subprocess.run
-        )
+        self.addCleanup(setattr, moteur.subprocess, "run", moteur.subprocess.run)
         # Le staticmethod lui-même, pas la fonction qu'il enveloppe.
         self.addCleanup(
             setattr,
@@ -1949,16 +1877,12 @@ class TestDetruireChaqueEtage1(unittest.TestCase):
         moteur.autre_descente = lambda: []
         moteur.retirer_alias = lambda *a, **k: None
         self.questions = []
-        builtins.input = lambda prompt="": (
-            self.questions.append(prompt) or "OUI"
-        )
+        builtins.input = lambda prompt="": self.questions.append(prompt) or "OUI"
         self.imbriques = []
         self.famille = moteur.Famille(
             "essai_multi",
             "essai-sd",
-            lambda parent, identite, nom, journal: (
-                self.imbriques.append(nom) or True
-            ),
+            lambda parent, identite, nom, journal: self.imbriques.append(nom) or True,
         )
 
     def _rapport(self, *etages):
@@ -2041,9 +1965,7 @@ class TestDetruireChaqueEtage1(unittest.TestCase):
         )
         self._rapport(self.ALPHA, self.BETA)
         code, texte = self._lancer()
-        effaces = [
-            argv[3] for argv in lances if argv[1:3] == ["virsh", "undefine"]
-        ]
+        effaces = [argv[3] for argv in lances if argv[1:3] == ["virsh", "undefine"]]
         self.assertEqual(effaces, ["essai-sd-alpha", "essai-sd-beta"])
         self.assertEqual(code, 0)
         self.assertIn("2 / 2 défait(s)", texte)

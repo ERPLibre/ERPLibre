@@ -88,9 +88,7 @@ def user_state(database, login=DEFAULT_LOGIN, run_psql=None):
     """
     if run_psql is None:
         from smoke_public_url import run_psql
-    sql = (
-        "SELECT count(*) FROM res_users" f" WHERE login = '{login}' AND active"
-    )
+    sql = f"SELECT count(*) FROM res_users WHERE login = '{login}' AND active"
     try:
         rows = run_psql(database, sql)
     except Exception:
@@ -143,9 +141,7 @@ class Session:
         try:
             with self.opener.open(request, timeout=self.timeout) as answer:
                 self.last_url = answer.geturl()
-                return answer.getcode(), answer.read().decode(
-                    "utf-8", errors="replace"
-                )
+                return answer.getcode(), answer.read().decode("utf-8", errors="replace")
         except urllib.error.HTTPError as exc:
             self.last_url = exc.geturl()
             return exc.code, exc.read().decode("utf-8", errors="replace")
@@ -184,9 +180,7 @@ class Session:
             data = error.get("data") or {}
             return None, {
                 "name": data.get("name") or error.get("message") or "error",
-                "message": (
-                    data.get("message") or error.get("message") or ""
-                ).strip(),
+                "message": (data.get("message") or error.get("message") or "").strip(),
                 "debug": data.get("debug") or "",
             }
         return answer.get("result"), None
@@ -262,9 +256,7 @@ class Session:
         """
         kwargs = {"views": lst_view, "options": {}, "context": context or {}}
         lst_try = (
-            [self._views_method]
-            if self._views_method
-            else ["get_views", "load_views"]
+            [self._views_method] if self._views_method else ["get_views", "load_views"]
         )
         last = None
         for method in lst_try:
@@ -518,9 +510,7 @@ def blank_entry(app, menu, kind=None, action=None):
 
 def check_entry(session, app, menu, limit=DEFAULT_RECORD_LIMIT):
     """Ouvrir une entrée de menu. Rend un dict décrivant ce qui s'est passé."""
-    resultat = blank_entry(
-        app["name"], menu["name"], action=menu.get("action")
-    )
+    resultat = blank_entry(app["name"], menu["name"], action=menu.get("action"))
     model_action, ident = split_action(menu.get("action"))
     resultat["kind"] = model_action
     if model_action != "ir.actions.act_window" or not ident:
@@ -550,14 +540,10 @@ def check_entry(session, app, menu, limit=DEFAULT_RECORD_LIMIT):
         context, brut_contexte = {}, True
     resultat["domain_ignored"] = brut_domaine or brut_contexte
 
-    views, error = session.views_of(
-        model, view_pairs(action.get("view_mode")), context
-    )
+    views, error = session.views_of(model, view_pairs(action.get("view_mode")), context)
     if error:
         resultat["error"] = error
-        resultat["stage"] = (
-            "registry" if model_is_unregistered(error) else "views"
-        )
+        resultat["stage"] = "registry" if model_is_unregistered(error) else "views"
         return resultat
 
     # Les champs de la page, et ceux que le modèle porte vraiment. L'écart
@@ -570,9 +556,7 @@ def check_entry(session, app, menu, limit=DEFAULT_RECORD_LIMIT):
         resultat["error"] = error
         resultat["stage"] = "fields"
         return resultat
-    resultat["unknown_fields"] = [
-        name for name in lst_arch if name not in lst_known
-    ]
+    resultat["unknown_fields"] = [name for name in lst_arch if name not in lst_known]
     lst_read = [name for name in lst_arch if name in lst_known]
     resultat["fields_read"] = len(lst_read)
 
@@ -614,18 +598,14 @@ def error_from_page(body):
         return f"{match.group(1)}: {match.group(2).strip()}"[:200]
     # Retirer style et script AVANT les balises : sinon on rend « html {
     # font-size: 14px; } Home Back 500 » — du CSS, mesuré tel quel.
-    texte = re.sub(
-        r"<(script|style)[^>]*>[\s\S]*?</\1>", " ", body or "", flags=re.I
-    )
+    texte = re.sub(r"<(script|style)[^>]*>[\s\S]*?</\1>", " ", body or "", flags=re.I)
     texte = re.sub(r"<[^>]+>", " ", texte)
     texte = " ".join(texte.split())
     return texte[:200]
 
 
 # La dernière ligne d'une trace Python : celle qui NOMME la panne.
-RE_LOG_EXCEPTION = re.compile(
-    r"^(\w[\w.]*(?:Error|Exception|NotFound)):\s*(.*)$", re.M
-)
+RE_LOG_EXCEPTION = re.compile(r"^(\w[\w.]*(?:Error|Exception|NotFound)):\s*(.*)$", re.M)
 
 
 def log_exceptions(lst_log):
@@ -744,18 +724,15 @@ def crawl(
     lst_menu, error = menu_rows(session)
     if error:
         raise RuntimeError(
-            f"{t('Could not read the menus')} : {error['name']}"
-            f" {error['message']}"[:300]
+            f"{t('Could not read the menus')} : {error['name']} {error['message']}"[
+                :300
+            ]
         )
     if every_menu:
         par_id = {menu["id"]: menu for menu in lst_menu}
-        lst_entry = [
-            (_root_of(menu, par_id), menu) for menu in actionable(lst_menu)
-        ]
+        lst_entry = [(_root_of(menu, par_id), menu) for menu in actionable(lst_menu)]
     else:
-        lst_entry = [
-            (app, first) for app, first in apps(lst_menu) if first is not None
-        ]
+        lst_entry = [(app, first) for app, first in apps(lst_menu) if first is not None]
     lst_result = [check_portal(session, path) for path in lst_portal or ()]
     lst_result += [
         check_entry(session, app, menu, limit=limit) for app, menu in lst_entry
@@ -795,8 +772,7 @@ def render(lst_result, lst_failure):
         for item in portail:
             marque = "❌" if item["error"] else "✅"
             detail = (
-                f" — {item['error']['name']} :"
-                f" {item['error']['message'][:120]}"
+                f" — {item['error']['name']} : {item['error']['message'][:120]}"
                 if item["error"]
                 else f" — HTTP {item['status']}"
             )
@@ -826,9 +802,7 @@ def render(lst_result, lst_failure):
         )
     fantomes = [item for item in lst_result if item.get("unknown_fields")]
     if fantomes:
-        lignes.append(
-            f"\n⚠️  {t('Views naming a field the model no longer has')} :"
-        )
+        lignes.append(f"\n⚠️  {t('Views naming a field the model no longer has')} :")
         for item in fantomes:
             lignes.append(
                 f"   · {item['app']} [{item['model']}] :"
@@ -848,13 +822,9 @@ def render(lst_result, lst_failure):
     }
     for item in lst_failure:
         error = item["error"]
+        lignes.append(f"   · {item['app']} → {item['menu']}  [{item['model'] or '-'}]")
         lignes.append(
-            f"   · {item['app']} → {item['menu']}"
-            f"  [{item['model'] or '-'}]"
-        )
-        lignes.append(
-            f"     {ETAPE.get(item['stage'], item['stage'])} :"
-            f" {error['name']}"
+            f"     {ETAPE.get(item['stage'], item['stage'])} : {error['name']}"
         )
         if item["stage"] == "registry":
             # Le 404 nu d'Odoo ne dit rien d'utile ; ce qu'il faut savoir,
@@ -888,9 +858,7 @@ def run(
     ok, raison = session.log_in(database, login, password)
     if not ok:
         raise RuntimeError(f"{t('Could not log in as')} '{login}' : {raison}")
-    return crawl(
-        session, limit=limit, every_menu=every_menu, lst_portal=lst_portal
-    )
+    return crawl(session, limit=limit, every_menu=every_menu, lst_portal=lst_portal)
 
 
 def main(argv=None):
@@ -919,8 +887,7 @@ def main(argv=None):
     parser.add_argument(
         "--portal",
         default=",".join(DEFAULT_PORTAL_PATHS),
-        help="portal paths to open while signed in (comma separated, empty"
-        " to skip)",
+        help="portal paths to open while signed in (comma separated, empty to skip)",
     )
     parser.add_argument(
         "--boot-timeout",
@@ -969,19 +936,14 @@ def main(argv=None):
         )
         return 2
     base_url = f"http://127.0.0.1:{port}"
-    print(
-        f"⧖ {t('Starting Odoo on')} '{config.database}'"
-        f" ({t('port')} {port})…"
-    )
+    print(f"⧖ {t('Starting Odoo on')} '{config.database}' ({t('port')} {port})…")
     import tempfile
 
     log_path = os.path.join(
         tempfile.gettempdir(),
         f"erplibre_internal_{config.database}_{port}.log",
     )
-    server = start_server(
-        config.database, port, config.config, log_path=log_path
-    )
+    server = start_server(config.database, port, config.config, log_path=log_path)
     try:
         if not wait_ready(base_url, timeout=config.boot_timeout):
             print(f"❌ {t('The server never answered on')} {base_url}")

@@ -49,26 +49,20 @@ class TestRaisonDuRefus(unittest.TestCase):
     langue, et le module ne sait pas dans laquelle l'appelant parle."""
 
     def test_le_groupe_existe_mais_pas_dans_cette_session(self):
-        with mock.patch.object(
-            cr, "declare_dans_le_groupe", return_value=True
-        ):
+        with mock.patch.object(cr, "declare_dans_le_groupe", return_value=True):
             with mock.patch.object(cr, "dans_le_groupe", return_value=False):
                 code = cr._raison("docker", "permission denied")
         self.assertEqual("groupe_hors_session", code)
 
     def test_le_compte_n_est_pas_dans_le_groupe(self):
-        with mock.patch.object(
-            cr, "declare_dans_le_groupe", return_value=False
-        ):
+        with mock.patch.object(cr, "declare_dans_le_groupe", return_value=False):
             code = cr._raison("docker", "permission denied")
         self.assertEqual("groupe_absent", code)
 
     def test_le_service_est_a_l_arret(self):
         with mock.patch.object(cr, "noyau_sans_modules", return_value=False):
             with mock.patch.object(cr, "service_actif", return_value=False):
-                code = cr._raison(
-                    "docker", "Cannot connect to the Docker daemon"
-                )
+                code = cr._raison("docker", "Cannot connect to the Docker daemon")
         self.assertEqual("service_arrete", code)
 
     def test_un_noyau_sans_modules_passe_devant_l_etat_du_service(self):
@@ -160,9 +154,7 @@ class TestModeSansPrivilege(unittest.TestCase):
     """Les deux moteurs l'annoncent dans des formes sans rapport."""
 
     def test_podman_le_rend_en_champ(self):
-        lanceur = _lanceur(
-            {"info": (0, "host:\n  security:\n    rootless: true")}
-        )
+        lanceur = _lanceur({"info": (0, "host:\n  security:\n    rootless: true")})
         self.assertTrue(cr.rootless("podman", lanceur=lanceur))
 
     def test_podman_en_root_le_nie(self):
@@ -172,9 +164,7 @@ class TestModeSansPrivilege(unittest.TestCase):
     def test_docker_le_liste_sans_valeur(self):
         """« Security Options » porte le mot seul : le chercher avec « true »
         rendrait « en root » un démon qui n'y est pas."""
-        sortie = (
-            " Security Options:\n  seccomp\n   Profile: builtin\n  rootless"
-        )
+        sortie = " Security Options:\n  seccomp\n   Profile: builtin\n  rootless"
         lanceur = _lanceur({"info": (0, sortie)})
         self.assertTrue(cr.rootless("docker", lanceur=lanceur))
 
@@ -216,9 +206,7 @@ class TestCommande(unittest.TestCase):
 
     def test_sinon_elle_est_prefixee(self):
         fiche = {"moteur": "docker", "sans_sudo": False}
-        self.assertEqual(
-            ["sudo", "docker", "images"], cr.commande(fiche, ["images"])
-        )
+        self.assertEqual(["sudo", "docker", "images"], cr.commande(fiche, ["images"]))
 
 
 class TestInstallateur(unittest.TestCase):
@@ -422,9 +410,7 @@ class TestProjets(unittest.TestCase):
     def test_un_conteneur_hors_projet_n_appartient_a_personne(self):
         """L'effacer avec un espace de travail serait effacer ce que personne
         n'a désigné."""
-        noms = [
-            c["nom"] for p in self._lister().values() for c in p["conteneurs"]
-        ]
+        noms = [c["nom"] for p in self._lister().values() for c in p["conteneurs"]]
         self.assertNotIn("seul", noms)
 
     def test_l_etiquette_de_podman_compose_est_lue(self):
@@ -434,9 +420,7 @@ class TestProjets(unittest.TestCase):
         self.assertEqual({"p", "q"}, set(self._lister("WARN bruit\n")))
 
     def test_les_volumes_du_projet_ecartent_les_avertissements(self):
-        lanceur = _lanceur(
-            {"volume ls": (0, "WARN un avertissement\np_data\n")}
-        )
+        lanceur = _lanceur({"volume ls": (0, "WARN un avertissement\np_data\n")})
         ressources = cr.ressources_projet(
             {"moteur": "docker", "sans_sudo": True}, "p", lanceur=lanceur
         )
@@ -471,9 +455,7 @@ class TestMultiarch(unittest.TestCase):
         self.assertIn("qemu-user-static qemu-user-static-binfmt", self.bloc)
 
     def test_seul_il_ne_pose_que_l_emulation(self):
-        self.assertIn(
-            '[ -n "$MOTEUR" ] || [ "$MULTIARCH" = true ]', INSTALLATEUR
-        )
+        self.assertIn('[ -n "$MOTEUR" ] || [ "$MULTIARCH" = true ]', INSTALLATEUR)
         self.assertIn('    "") ;;', INSTALLATEUR)
 
     def test_podman_est_refuse(self):
@@ -483,9 +465,7 @@ class TestMultiarch(unittest.TestCase):
         """buildx se vérifie auprès d'un Docker déjà posé."""
         self.assertLess(
             INSTALLATEUR.index('case "$MOTEUR" in'),
-            INSTALLATEUR.index(
-                '    install_packages "$FAM" $(paquets_multiarch'
-            ),
+            INSTALLATEUR.index('    install_packages "$FAM" $(paquets_multiarch'),
         )
 
 

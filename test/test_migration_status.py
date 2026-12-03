@@ -80,9 +80,7 @@ def progression(**override):
 
 class Base(unittest.TestCase):
     def setUp(self):
-        self.addCleanup(
-            setattr, todo_i18n, "_current_lang", todo_i18n._current_lang
-        )
+        self.addCleanup(setattr, todo_i18n, "_current_lang", todo_i18n._current_lang)
         todo_i18n._current_lang = "en"
 
 
@@ -343,9 +341,7 @@ class TestTheFullScreenShowsTheSameThing(Base):
     def test_a_step_pane_names_its_own_failures(self):
         lst = tui.rows(progression())
         etape = [x for x in lst if x["kind"] == "step"][1]
-        self.assertIn(
-            "update_addons_all.sh test", tui.pane_text(progression(), etape)
-        )
+        self.assertIn("update_addons_all.sh test", tui.pane_text(progression(), etape))
 
     def test_a_test_pane_gives_the_exit_code(self):
         lst = tui.rows(progression())
@@ -418,9 +414,7 @@ class TestLookingIsNotAnswering(Base):
         import inspect
 
         source = inspect.getsource(TodoUpgrade.show_migration_status)
-        self.assertLess(
-            source.index("write_config"), source.index("subprocess.call")
-        )
+        self.assertLess(source.index("write_config"), source.index("subprocess.call"))
 
     def test_it_survives_a_screen_opened_before_anything_is_loaded(self):
         """`show_stats` tourne AVANT que la progression ne soit en mémoire.
@@ -547,8 +541,7 @@ class TestWhatSurvivesClosingTheTool(DiskCase):
             handle.write('{"at": "x", "name": "coup\n')
         obj.record_event("test", "dernier", 0)
         noms = [
-            x["name"]
-            for x in status.merge_events({"config_database_name": "essai_db"})
+            x["name"] for x in status.merge_events({"config_database_name": "essai_db"})
         ]
         self.assertIn("premier", noms)
         self.assertIn("dernier", noms)
@@ -693,9 +686,7 @@ class TestTheStepLogs(DiskCase):
             obj.print_step(etape)
             obj.note_step_log("quelque chose")
         obj.close_step_log()
-        dossier = os.path.join(
-            "private", "odoo", "migration", "essai_db", "step_log"
-        )
+        dossier = os.path.join("private", "odoo", "migration", "essai_db", "step_log")
         self.assertEqual(
             sorted(x for x in os.listdir(dossier) if x.endswith(".log")),
             ["0_inspect-zip.log", "4.2.c_install-module.log"],
@@ -703,9 +694,7 @@ class TestTheStepLogs(DiskCase):
 
     def test_the_numbered_prefix_keeps_them_in_order(self):
         # Un `ls` trié est la première chose qu'on fait dans ce répertoire.
-        self.assertTrue(
-            status.step_slug("4.2.C - Install module").startswith("4.2.c")
-        )
+        self.assertTrue(status.step_slug("4.2.C - Install module").startswith("4.2.c"))
 
     def test_replaying_a_step_ADDS_to_what_was_known(self):
         # Une étape rejouée après un retour en arrière ne doit pas effacer
@@ -742,9 +731,7 @@ class TestTheStepLogs(DiskCase):
 
     def test_a_step_never_run_has_no_file(self):
         self.assertIsNone(
-            status.step_log_path(
-                {"config_database_name": "essai_db"}, "9 - jamais"
-            )
+            status.step_log_path({"config_database_name": "essai_db"}, "9 - jamais")
         )
 
     def test_the_name_is_computed_in_ONE_place(self):
@@ -930,9 +917,7 @@ class TestTheFullScreenColoursToo(Base):
 
         lst = tui.rows(progression())
         etape = [x for x in lst if x["kind"] == "step"][0]
-        texte = Text.from_ansi(
-            tui.pane_text(progression(), etape, colour=True)
-        )
+        texte = Text.from_ansi(tui.pane_text(progression(), etape, colour=True))
         self.assertNotIn("\033", texte.plain)
         self.assertTrue(texte.spans)
 
@@ -971,21 +956,15 @@ class TestHowLongItTook(Base):
         return progression(date_create=debut, date_update=fin)
 
     def test_it_counts_from_the_start_to_the_last_write(self):
-        info = status.overview(
-            self.dct("2026-08-19 09:06:27", "2026-08-19 10:19:18")
-        )
+        info = status.overview(self.dct("2026-08-19 09:06:27", "2026-08-19 10:19:18"))
         self.assertEqual(info["elapsed"], "1 h 12 min")
 
     def test_a_short_run_is_given_in_minutes(self):
-        info = status.overview(
-            self.dct("2026-08-19 09:06:00", "2026-08-19 09:41:00")
-        )
+        info = status.overview(self.dct("2026-08-19 09:06:00", "2026-08-19 09:41:00"))
         self.assertEqual(info["elapsed"], "35 min")
 
     def test_a_long_run_is_given_in_days(self):
-        info = status.overview(
-            self.dct("2026-08-17 09:00:00", "2026-08-19 11:30:00")
-        )
+        info = status.overview(self.dct("2026-08-17 09:00:00", "2026-08-19 11:30:00"))
         self.assertIn("j", info["elapsed"])
 
     def test_a_missing_date_never_invents_a_duration(self):
@@ -999,9 +978,7 @@ class TestHowLongItTook(Base):
         self.assertIn("1 h 12 min", texte)
 
     def test_the_full_screen_shows_it_too(self):
-        texte = tui.head_text(
-            self.dct("2026-08-19 09:06:27", "2026-08-19 10:19:18")
-        )
+        texte = tui.head_text(self.dct("2026-08-19 09:06:27", "2026-08-19 10:19:18"))
         self.assertIn("1 h 12 min", texte)
 
     def test_it_is_computed_in_ONE_place(self):
@@ -1011,9 +988,7 @@ class TestHowLongItTook(Base):
         import inspect
 
         source = inspect.getsource(status.elapsed)
-        self.assertIn(
-            "from script.todo.migration_stats import fmt_delay", source
-        )
+        self.assertIn("from script.todo.migration_stats import fmt_delay", source)
 
 
 class TestReadingTheLogForTheUser(DiskCase):
@@ -1108,9 +1083,7 @@ class TestReadingTheLogForTheUser(DiskCase):
     def test_a_step_without_a_log_counts_zero(self):
         self.assertEqual(
             status.severe_count(
-                status.step_log_scan(
-                    {"config_database_name": "essai_db"}, "9 - rien"
-                )
+                status.step_log_scan({"config_database_name": "essai_db"}, "9 - rien")
             ),
             0,
         )
@@ -1147,9 +1120,7 @@ class TestReadingTheLogForTheUser(DiskCase):
 
     def test_a_clean_step_leaves_the_column_empty(self):
         # Un « 0 » dans chaque ligne n'apprend rien et occupe la place.
-        dct = self.poser(
-            "2026-08-19 09:00:00,000 1 INFO db odoo.modules: ok\n"
-        )
+        dct = self.poser("2026-08-19 09:00:00,000 1 INFO db odoo.modules: ok\n")
         etape = [x for x in tui.rows(dct) if x["kind"] == "step"][0]
         self.assertEqual(etape["severe"], "")
 
@@ -1328,9 +1299,7 @@ class TestTheThreePanelStates(Base):
 
     def test_p_is_bound_to_the_cycle(self):
         app = tui.build_app(progression())
-        action = [
-            entree[1] for entree in app.BINDINGS if "p" in entree[0].split(",")
-        ]
+        action = [entree[1] for entree in app.BINDINGS if "p" in entree[0].split(",")]
         self.assertEqual(action, ["cycle_panels"])
 
     def test_the_name_is_shown_where_it_stays_visible(self):
@@ -1368,9 +1337,7 @@ class TestTheKeyboard(Base):
 
     def touches(self):
         return {
-            touche
-            for entree in self.app().BINDINGS
-            for touche in entree[0].split(",")
+            touche for entree in self.app().BINDINGS for touche in entree[0].split(",")
         }
 
     def test_every_promised_key_is_bound(self):
@@ -1410,9 +1377,7 @@ class TestTheKeyboard(Base):
         # La relecture est sortie de la classe pour la rendre testable :
         # on vérifie donc les DEUX moitiés, la lecture et le remontage.
         self.assertIn("status.read(path)", inspect.getsource(tui.reread))
-        self.assertIn(
-            "self.lst_row = rows(self.dct)", inspect.getsource(tui.build_app)
-        )
+        self.assertIn("self.lst_row = rows(self.dct)", inspect.getsource(tui.build_app))
 
     def test_refreshing_without_a_path_does_nothing(self):
         app = tui.build_app(progression(), path=None)
@@ -1439,9 +1404,7 @@ class TestTheStatisticsScreenOffersIt(Base):
         reponses = iter(lst_answer)
         obj.ask = lambda prompt, default="": next(reponses)
         obj.print_stats = staticmethod(lambda ctx, stats: None)
-        obj.read_progression = staticmethod(
-            lambda: {"config_database_name": "db"}
-        )
+        obj.read_progression = staticmethod(lambda: {"config_database_name": "db"})
         obj.resume_context = lambda dct: {"steps": [], "versions": []}
         return obj
 
@@ -1484,12 +1447,8 @@ class TestTheStatisticsScreenOffersIt(Base):
         # pas. Les deux endroits doivent tester la même.
         import inspect
 
-        self.assertIn(
-            'reponse == "t"', inspect.getsource(TodoUpgrade.ask_gate)
-        )
-        self.assertIn(
-            'answer == "t"', inspect.getsource(TodoUpgrade.show_stats)
-        )
+        self.assertIn('reponse == "t"', inspect.getsource(TodoUpgrade.ask_gate))
+        self.assertIn('answer == "t"', inspect.getsource(TodoUpgrade.show_stats))
 
     def test_looking_returns_to_the_statistics(self):
         # Comme dans les invites : regarder n'est pas répondre.
@@ -1536,9 +1495,7 @@ class TestNothingOnThatScreenCanHang(Base):
 
         avant = os.environ.pop(auto_ask.ENV_ENABLED, None)
         if avant is not None:
-            self.addCleanup(
-                os.environ.__setitem__, auto_ask.ENV_ENABLED, avant
-            )
+            self.addCleanup(os.environ.__setitem__, auto_ask.ENV_ENABLED, avant)
         import builtins
 
         original_input = builtins.input
@@ -1607,9 +1564,7 @@ class TestWhatGetsRecorded(Base):
         obj = self.upgrade()
         for index in range(TodoUpgrade.MAX_EVENT + 25):
             obj.record_event("test", f"outil{index}", 0)
-        self.assertEqual(
-            len(obj.dct_progression["lst_event"]), TodoUpgrade.MAX_EVENT
-        )
+        self.assertEqual(len(obj.dct_progression["lst_event"]), TodoUpgrade.MAX_EVENT)
 
     def test_the_newest_survive_the_trimming(self):
         obj = self.upgrade()

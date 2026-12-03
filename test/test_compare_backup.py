@@ -31,9 +31,7 @@ import zipfile
 from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..")))
 
 from colorama import Fore, Style  # noqa: E402
 
@@ -225,7 +223,9 @@ class TestCompareBackupMain(unittest.TestCase):
         # Une version différente ne compte pas : seule la clé est comparée.
         self.assertEqual(_ensemble_apres(lignes, "2 same"), {"base", "web"})
         entete_1 = f"{Fore.BLUE}1{Style.RESET_ALL} difference manifest 1 to manifest 2"
-        entete_2 = f"{Fore.MAGENTA}1{Style.RESET_ALL} difference manifest 2 to manifest 1"
+        entete_2 = (
+            f"{Fore.MAGENTA}1{Style.RESET_ALL} difference manifest 2 to manifest 1"
+        )
         self.assertEqual(_ensemble_apres(lignes, entete_1), {"mod_a"})
         self.assertEqual(_ensemble_apres(lignes, entete_2), {"mod_b"})
 
@@ -259,11 +259,11 @@ class TestCompareBackupMain(unittest.TestCase):
         )
         lignes = sortie.splitlines()
         entete_1 = f"{Fore.BLUE}0{Style.RESET_ALL} difference manifest 1 to manifest 2"
-        entete_2 = f"{Fore.MAGENTA}0{Style.RESET_ALL} difference manifest 2 to manifest 1"
-        # Un ensemble vide n'est pas imprimé : « set() » n'apparaît jamais.
-        self.assertEqual(
-            lignes, ["2 total", "2 same", lignes[2], entete_1, entete_2]
+        entete_2 = (
+            f"{Fore.MAGENTA}0{Style.RESET_ALL} difference manifest 2 to manifest 1"
         )
+        # Un ensemble vide n'est pas imprimé : « set() » n'apparaît jamais.
+        self.assertEqual(lignes, ["2 total", "2 same", lignes[2], entete_1, entete_2])
         self.assertEqual(ast.literal_eval(lignes[2]), {"base", "web"})
         self.assertNotIn("set()", sortie)
 
@@ -365,9 +365,7 @@ class TestCompareDatabaseApplication(unittest.TestCase):
             ["--csv_1", csv_1, "--csv_2", csv_1],
         ):
             with self.subTest(argv=argv):
-                sortie, erreur, code = _lancer(
-                    compare_database_application, argv
-                )
+                sortie, erreur, code = _lancer(compare_database_application, argv)
                 self.assertEqual(code, 2)
                 self.assertIn("required", erreur)
                 self.assertEqual(sortie, "")
@@ -394,9 +392,7 @@ class TestCompareDatabaseApplication(unittest.TestCase):
             ),
         ):
             with self.subTest(argv=argv):
-                sortie, erreur, code = _lancer(
-                    compare_database_application, argv
-                )
+                sortie, erreur, code = _lancer(compare_database_application, argv)
                 self.assertEqual(code, 1)
                 self.assertEqual(sortie, "")
                 self.assertIn("Key nom not in the header of", erreur)
@@ -408,9 +404,7 @@ class TestGetModuleListFromDatabase(unittest.TestCase):
     imprime ce qui suit la ligne « Installed modules: »."""
 
     def _lancer(self, faux, argv):
-        with mock.patch.object(
-            get_module_list_from_database.execute, "Execute", faux
-        ):
+        with mock.patch.object(get_module_list_from_database.execute, "Execute", faux):
             return _lancer(get_module_list_from_database, argv)
 
     def test_imprime_seulement_les_lignes_apres_le_marqueur(self):
@@ -444,9 +438,7 @@ class TestGetModuleListFromDatabase(unittest.TestCase):
 
     def test_sans_marqueur_rien_n_est_imprime(self):
         faux = _FauxExecute(sortie=["base", "web"])
-        sortie, _erreur, _code = self._lancer(
-            faux, ["--database", "demo_base"]
-        )
+        sortie, _erreur, _code = self._lancer(faux, ["--database", "demo_base"])
         self.assertEqual(sortie, "")
 
     def test_une_base_vide_ne_lance_aucune_commande(self):
@@ -468,9 +460,7 @@ class TestGetModuleListFromDatabase(unittest.TestCase):
         seul le statut la distingue d'une base sans module. main() le rend
         comme code de sortie et nomme la base sur stderr."""
         faux = _FauxExecute(statut=1, sortie=["FATAL: database missing"])
-        sortie, erreur, code = self._lancer(
-            faux, ["--database", "demo_absente"]
-        )
+        sortie, erreur, code = self._lancer(faux, ["--database", "demo_absente"])
         self.assertEqual(code, 1)
         self.assertEqual(sortie, "")
         self.assertIn("demo_absente", erreur)
@@ -500,8 +490,7 @@ class TestGetRepoFromModuleMain(unittest.TestCase):
         self.assertTrue(commande.startswith("parallel ::: "))
         for module in ("mod_a", "mod_b"):
             appel = (
-                "'./script/addons/check_addons_exist.py --output_path"
-                f' -m "{module}"\''
+                f"'./script/addons/check_addons_exist.py --output_path -m \"{module}\"'"
             )
             self.assertEqual(commande.count(appel), 1, commande)
         self.assertEqual(commande.count("check_addons_exist.py"), 2)

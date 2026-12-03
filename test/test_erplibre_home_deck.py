@@ -65,8 +65,7 @@ class Copie(unittest.TestCase):
         self.appels = self.tmp / "systemctl.log"
         systemctl = self.bin / "systemctl"
         systemctl.write_text(
-            '#!/bin/sh\necho "$*" >>"$FAUX_APPELS"\n'
-            'exit "${FAUX_SESSION:-0}"\n',
+            '#!/bin/sh\necho "$*" >>"$FAUX_APPELS"\nexit "${FAUX_SESSION:-0}"\n',
             encoding="utf-8",
         )
         systemctl.chmod(0o755)
@@ -93,9 +92,7 @@ class Copie(unittest.TestCase):
         self.reglages.write_text(texte, encoding="utf-8")
 
     def lancer(self, *options, env=None):
-        environ = {
-            k: v for k, v in os.environ.items() if k != "XDG_CONFIG_HOME"
-        }
+        environ = {k: v for k, v in os.environ.items() if k != "XDG_CONFIG_HOME"}
         environ["HOME"] = str(self.home)
         environ["ERPLIBRE_HOME_SYSFS"] = str(self.sysfs)
         environ["PATH"] = f"{self.bin}:{environ['PATH']}"
@@ -247,9 +244,7 @@ class LeLancement(Copie):
                 self.regler(f"DECK_PROGRAM={programme}\n")
                 fini = self.lancer()
                 self.assertEqual(0, fini.returncode, fini.stderr)
-                self.assertEqual(
-                    str(self.depot / script), fini.stdout.splitlines()[-1]
-                )
+                self.assertEqual(str(self.depot / script), fini.stdout.splitlines()[-1])
 
     def test_the_program_replaces_the_script(self):
         """exec : le PID du programme est celui du script, et aucun bash ne
@@ -258,9 +253,7 @@ class LeLancement(Copie):
         python.parent.mkdir(parents=True)
         python.write_text("#!/bin/sh\necho $$\n", encoding="utf-8")
         python.chmod(0o755)
-        environ = {
-            k: v for k, v in os.environ.items() if k != "XDG_CONFIG_HOME"
-        }
+        environ = {k: v for k, v in os.environ.items() if k != "XDG_CONFIG_HOME"}
         environ["HOME"] = str(self.home)
         script = self.depot / "script/install/erplibre_home_deck.sh"
         proc = subprocess.Popen(
@@ -310,9 +303,7 @@ class LeLancement(Copie):
 
 class LesReglages(Copie):
     def lire(self, cle, defaut, env=None):
-        environ = {
-            k: v for k, v in os.environ.items() if k != "XDG_CONFIG_HOME"
-        }
+        environ = {k: v for k, v in os.environ.items() if k != "XDG_CONFIG_HOME"}
         environ.update(
             {
                 "HOME": str(self.home),
@@ -352,9 +343,7 @@ class LesReglages(Copie):
     def test_the_file_is_never_sourced(self):
         temoin = self.tmp / "execute"
         self.regler(f"DECK_PROGRAM=$(touch {temoin})\n")
-        self.assertEqual(
-            f"$(touch {temoin})", self.lire("DECK_PROGRAM", "tiler")
-        )
+        self.assertEqual(f"$(touch {temoin})", self.lire("DECK_PROGRAM", "tiler"))
         self.assertFalse(temoin.exists())
 
     def test_xdg_config_home_wins_over_dot_config(self):
@@ -366,9 +355,7 @@ class LesReglages(Copie):
         self.regler("DECK_PROGRAM=none\n")
         self.assertEqual(
             "controller",
-            self.lire(
-                "DECK_PROGRAM", "tiler", {"XDG_CONFIG_HOME": str(ailleurs)}
-            ),
+            self.lire("DECK_PROGRAM", "tiler", {"XDG_CONFIG_HOME": str(ailleurs)}),
         )
 
 

@@ -102,9 +102,7 @@ def cache_summary(accounts, base=None, prefs_get=None) -> list[dict]:
         try:
             root = Store(account, mode=mode, base=base).root
             if root.is_dir():
-                size = sum(
-                    p.stat().st_size for p in root.rglob("*") if p.is_file()
-                )
+                size = sum(p.stat().st_size for p in root.rglob("*") if p.is_file())
         except Exception:
             # Un cache absent, un lien symbolique refusé ou un disque
             # inaccessible ne doivent pas empêcher d'afficher les AUTRES
@@ -272,10 +270,7 @@ def _sync_now(todo) -> None:
         try:
             partis, _, echoues = flush_outbox(session)
             if partis or echoues:
-                ligne = (
-                    f"{session.account.name} :"
-                    f" {t('mail_outbox_flushed')} {partis}"
-                )
+                ligne = f"{session.account.name} : {t('mail_outbox_flushed')} {partis}"
                 if echoues:
                     ligne += f" — {t('mail_outbox_failed')} {echoues}"
                 lignes.append(ligne)
@@ -287,14 +282,11 @@ def _sync_now(todo) -> None:
             lignes.append(f"{session.account.name} : {exc}")
             return "\n".join(lignes)
         lignes.append(
-            f"{session.account.name} : {report.new_messages}"
-            f" {t('mail_new_messages')}"
+            f"{session.account.name} : {report.new_messages} {t('mail_new_messages')}"
         )
         lignes += [f"  {e}" for e in report.errors]
         if report.purged:
-            lignes.append(
-                f"  {t('mail_folders_resynced')} {', '.join(report.purged)}"
-            )
+            lignes.append(f"  {t('mail_folders_resynced')} {', '.join(report.purged)}")
         return "\n".join(lignes)
 
     try:
@@ -472,9 +464,7 @@ def _add_account(todo) -> None:
         )
     existing = [a for a in _load_accounts() if a.name != account.name]
     try:
-        account_setup.save_new_account(
-            store, existing + [account], account, secret
-        )
+        account_setup.save_new_account(store, existing + [account], account, secret)
     except (SecretError, AccountError, OSError) as exc:
         # Une exception qui remonte ici tuerait le menu ; `save_new_account`
         # a déjà annulé l'écriture du secret si la sauvegarde a échoué.
@@ -499,9 +489,7 @@ def _demander_authentification(preset_key: str) -> str:
         return "oauth"
     print(f"  [1] {t('mail_auth_choice_password')}")
     print(f"  [2] {t('mail_auth_choice_oauth')}")
-    return (
-        "oauth" if input(t("mail_ask_auth_kind")).strip() == "2" else "login"
-    )
+    return "oauth" if input(t("mail_ask_auth_kind")).strip() == "2" else "login"
 
 
 def _set_oauth_token(todo) -> None:
@@ -584,9 +572,7 @@ def _obtenir_jeton(todo, account) -> str:
     from script.todo.mail import oauth
 
     try:
-        identifiant = oauth.settings_for(account, _config_get(todo))[
-            "client_id"
-        ]
+        identifiant = oauth.settings_for(account, _config_get(todo))["client_id"]
     except oauth.OAuthError:
         identifiant = ""
 
@@ -667,8 +653,7 @@ def _looks_like_auth_failure(cause) -> bool:
     # formulations qui disent explicitement que rien n'est revenu.
     bas = str(cause).lower()
     return not any(
-        muet in bas
-        for muet in ("timed out", "timeout", "unreachable", "not known")
+        muet in bas for muet in ("timed out", "timeout", "unreachable", "not known")
     )
 
 

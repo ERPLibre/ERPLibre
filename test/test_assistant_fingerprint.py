@@ -69,9 +69,7 @@ class Echelle(unittest.TestCase):
     def test_readyz_est_ce_qui_separe_localai_d_ollama(self):
         double = {**FIXTURES["ollama"], **FIXTURES["localai"]}
         sans_readyz = {
-            path: answer
-            for path, answer in double.items()
-            if path != "/readyz"
+            path: answer for path, answer in double.items() if path != "/readyz"
         }
         # Un mandataire qui masque `/readyz` retire le SEUL point qui écarte
         # LocalAI : l'échelle ne doit alors plus prétendre le reconnaître.
@@ -100,9 +98,7 @@ class Echelle(unittest.TestCase):
 
     def test_gpt4all_ne_s_atteint_que_par_elimination(self):
         corps = FIXTURES["gpt4all"]
-        self.assertEqual(
-            identify(corps, port=GPT4ALL_PORT).software, "gpt4all"
-        )
+        self.assertEqual(identify(corps, port=GPT4ALL_PORT).software, "gpt4all")
         # Le même corps ailleurs ne nomme rien : l'étage est une élimination,
         # pas une signature.
         self.assertEqual(identify(corps, port=8080).software, "")
@@ -113,16 +109,12 @@ class Echelle(unittest.TestCase):
         )
         # Sur le bon port, une page qui n'est pas un serveur LLM ne devient
         # pas un GPT4All par défaut.
-        self.assertEqual(
-            identify(FIXTURES["routeur"], port=GPT4ALL_PORT).software, ""
-        )
+        self.assertEqual(identify(FIXTURES["routeur"], port=GPT4ALL_PORT).software, "")
 
     def test_ollama_survit_a_une_confirmation_absente_pas_a_un_dementi(self):
         corps = FIXTURES["ollama"]
         sans_version = {
-            path: answer
-            for path, answer in corps.items()
-            if path != "/api/version"
+            path: answer for path, answer in corps.items() if path != "/api/version"
         }
         fp = identify(sans_version)
         # Une confirmation qui manque laisse l'accord debout : l'inconnu ne
@@ -161,9 +153,7 @@ class Signatures(unittest.TestCase):
         self.assertEqual(identify(autre).software, "")
 
     def test_open_webui_se_nomme_par_deployment_id(self):
-        self.assertEqual(
-            identify(FIXTURES["open_webui"]).software, "open_webui"
-        )
+        self.assertEqual(identify(FIXTURES["open_webui"]).software, "open_webui")
         # `name` et `version` se retrouvent chez d'autres interfaces ; seul
         # `deployment_id` accorde l'étage.
         sans = {"/api/config": (200, b'{"name":"autre","version":"0.0.0"}')}
@@ -171,9 +161,7 @@ class Signatures(unittest.TestCase):
 
     def test_llamacpp_se_nomme_par_build_info_avec_chat_template_caps(self):
         fp = identify(FIXTURES["llamacpp"])
-        self.assertEqual(
-            (fp.software, fp.version), ("llamacpp", "b9999-0000000")
-        )
+        self.assertEqual((fp.software, fp.version), ("llamacpp", "b9999-0000000"))
         # Les deux clés sont exigées ensemble : `build_info` seul se recopie.
         seul = {"/props": (200, b'{"build_info":"b1-0000000"}')}
         self.assertEqual(identify(seul).software, "")
@@ -218,8 +206,7 @@ class CorpsHostiles(unittest.TestCase):
         self.assertTrue(FIXTURES, "les corps de référence ont disparu")
         for famille, corps in FIXTURES.items():
             coupe = {
-                path: (status, body[:12])
-                for path, (status, body) in corps.items()
+                path: (status, body[:12]) for path, (status, body) in corps.items()
             }
             with self.subTest(famille=famille):
                 self.assertIsInstance(identify(coupe, port=8080), Fingerprint)
@@ -244,9 +231,7 @@ class CorpsHostiles(unittest.TestCase):
     def test_une_table_vide_ne_leve_pas(self):
         fp = identify({})
         self.assertEqual(fp.software, "")
-        self.assertEqual(
-            fp.unknown, frozenset({"software", "version", "models"})
-        )
+        self.assertEqual(fp.unknown, frozenset({"software", "version", "models"}))
 
 
 class Plan(unittest.TestCase):

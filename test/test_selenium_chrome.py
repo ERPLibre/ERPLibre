@@ -17,9 +17,7 @@ import sys
 import unittest
 from unittest import mock
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..")))
 
 from script.selenium import selenium_lib  # noqa: E402
 
@@ -53,9 +51,7 @@ class TestOptionsChrome(unittest.TestCase):
     def test_la_taille_demandee_l_emporte(self):
         arguments, _ = options_chrome("--window_size", "1920,1080")
         self.assertIn("--window-size=1920,1080", arguments)
-        self.assertEqual(
-            1, sum(a.startswith("--window-size=") for a in arguments)
-        )
+        self.assertEqual(1, sum(a.startswith("--window-size=") for a in arguments))
 
     def test_headless_est_transmis(self):
         self.assertIn("--headless=new", options_chrome("--headless")[0])

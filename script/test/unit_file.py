@@ -148,9 +148,7 @@ def tranche(suite, rang, nombre):
     contigus les tests d'une même classe : unittest ne rejoue pas sa
     préparation de classe entre deux d'entre eux."""
     return unittest.TestSuite(
-        test
-        for indice, test in enumerate(aplatir(suite))
-        if indice % nombre == rang
+        test for indice, test in enumerate(aplatir(suite)) if indice % nombre == rang
     )
 
 

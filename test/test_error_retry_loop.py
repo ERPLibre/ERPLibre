@@ -37,9 +37,7 @@ class Harness(unittest.TestCase):
     """Un pilote dont la commande échoue toujours, et qu'on observe."""
 
     def setUp(self):
-        self.addCleanup(
-            setattr, todo_i18n, "_current_lang", todo_i18n._current_lang
-        )
+        self.addCleanup(setattr, todo_i18n, "_current_lang", todo_i18n._current_lang)
         todo_i18n._current_lang = "en"
 
     def upgrade(self, lst_answer=None, resets=None, echec=True):

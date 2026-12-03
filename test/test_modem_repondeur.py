@@ -39,9 +39,7 @@ class TestReglages(unittest.TestCase):
         """C'est l'etat d'une installation sans repondeur, pas une panne."""
         reglages = rep.lire()
         self.assertEqual(reglages["sonneries"], rep.SONNERIES_DEFAUT)
-        self.assertTrue(
-            reglages["dossier"].endswith("private/repondeur/messages")
-        )
+        self.assertTrue(reglages["dossier"].endswith("private/repondeur/messages"))
 
     def test_un_fichier_casse_laisse_le_menu_s_afficher(self):
         """Un JSON tronque ne doit pas rendre le menu inaccessible.
@@ -140,9 +138,7 @@ class TestAnnonce(unittest.TestCase):
 
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.enterContext(
-            mock.patch.object(rep, "racine", return_value=self.tmp.name)
-        )
+        self.enterContext(mock.patch.object(rep, "racine", return_value=self.tmp.name))
 
     def test_sans_arecord_le_refus_dit_quoi_installer(self):
         with mock.patch.object(rep, "_outil", return_value=""):
@@ -190,9 +186,7 @@ class TestEcouteOperateur(unittest.TestCase):
         effaces = []
         sortie = io.StringIO()
         with (
-            mock.patch.object(
-                menu.rep_mod, "jouer", return_value=(True, "")
-            ) as jouer,
+            mock.patch.object(menu.rep_mod, "jouer", return_value=(True, "")) as jouer,
             mock.patch(
                 "script.todo.modem.recuperation.effacer_message",
                 side_effect=effaces.append,
@@ -246,9 +240,7 @@ class TestLesCapturesOubliees(unittest.TestCase):
         """Il capte aussi, mais sur la carte du modem : le tuer couperait la
         conversation."""
         lister = self._lister("arecord\x00-D\x00hw:1,0\x00-t\x00raw\x00-\x00")
-        self.assertEqual(
-            rep.captures_vivantes("/tmp/annonce.wav.partiel", lister), []
-        )
+        self.assertEqual(rep.captures_vivantes("/tmp/annonce.wav.partiel", lister), [])
 
     def test_une_capture_neuve_termine_celles_d_avant(self):
         """Toutes ecrivent dans le MEME fichier provisoire : deux captures
@@ -270,9 +262,7 @@ class TestLesCapturesOubliees(unittest.TestCase):
 
         lister = self._lister("arecord\x00/tmp/annonce.wav.partiel\x00")
         self.assertEqual(
-            rep._retirer_les_survivants(
-                "/tmp/annonce.wav.partiel", lister, tuer
-            ),
+            rep._retirer_les_survivants("/tmp/annonce.wav.partiel", lister, tuer),
             0,
         )
 

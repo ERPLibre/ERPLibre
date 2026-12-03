@@ -43,9 +43,7 @@ class SplitterCase(AsyncCase):
         self.cache_dir = tempfile.TemporaryDirectory()
         self.account = account_from_preset("perso", "moi@x.ca", "generic")
         self.account.cache_mode = "clear"
-        self.store = Store(
-            self.account, mode="clear", base=Path(self.cache_dir.name)
-        )
+        self.store = Store(self.account, mode="clear", base=Path(self.cache_dir.name))
         self.store.open()
         self.session = Session(self.account, self.store, None, password="x")
 
@@ -267,9 +265,7 @@ class TestDragPersistenceAndSharedStore(SplitterCase):
             # taille -- la preuve qu'il n'y a qu'un seul magasin.
             from script.todo.mail.tui import PANE_SIZE_STEP
 
-            self.assertEqual(
-                list_pane.region.width, width_after_drag + PANE_SIZE_STEP
-            )
+            self.assertEqual(list_pane.region.width, width_after_drag + PANE_SIZE_STEP)
 
 
 class TestDragStopsAtTheMinimum(SplitterCase):
@@ -369,9 +365,7 @@ class TestDragOrientationFollowsLayout(SplitterCase):
             await pilot.pause()
             await pilot.press("v")  # stacked
             await pilot.pause()
-            self.assertTrue(
-                app.query_one("#panes").has_class("layout-stacked")
-            )
+            self.assertTrue(app.query_one("#panes").has_class("layout-stacked"))
 
             folders = app.query_one("#folders")
             right = app.query_one("#right")

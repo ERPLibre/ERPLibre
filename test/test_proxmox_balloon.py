@@ -79,9 +79,7 @@ def saisir(reponses):
     file = list(reponses)
     sortie = io.StringIO()
     pile = contextlib.ExitStack()
-    pile.enter_context(
-        mock.patch.object(builtins, "input", lambda *_a: file.pop(0))
-    )
+    pile.enter_context(mock.patch.object(builtins, "input", lambda *_a: file.pop(0)))
     pile.enter_context(contextlib.redirect_stdout(sortie))
     return pile, sortie, file
 
@@ -90,9 +88,7 @@ class LaCreationPorteLeMin(unittest.TestCase):
     def test_without_balloon_the_command_is_unchanged(self):
         cmds = pve.create_cmds(VMID, spec_creation())
         self.assertNotIn("--balloon", "\n".join(cmds))
-        self.assertEqual(
-            cmds, pve.create_cmds(VMID, spec_creation(balloon=None))
-        )
+        self.assertEqual(cmds, pve.create_cmds(VMID, spec_creation(balloon=None)))
 
     def test_a_min_follows_the_memory(self):
         cmds = pve.create_cmds(VMID, spec_creation(balloon=2048))
@@ -151,9 +147,7 @@ class LaSpecProxmox(unittest.TestCase):
 
     def test_the_spec_carries_the_min_as_is(self):
         self.assertIsNone(pform.build_spec([], [], self._form())["balloon"])
-        self.assertEqual(
-            0, pform.build_spec([], [], self._form(balloon=0))["balloon"]
-        )
+        self.assertEqual(0, pform.build_spec([], [], self._form(balloon=0))["balloon"])
         self.assertEqual(
             2048,
             pform.build_spec([], [], self._form(balloon=2048))["balloon"],
@@ -217,9 +211,7 @@ class LaVoieConsole(unittest.TestCase):
             )
             todo._pve_deploy_prompts(dry_run=True)
         self.assertEqual([], reste)
-        self.assertIn(
-            "--memory 4096 --balloon 2048 --cores", sortie.getvalue()
-        )
+        self.assertIn("--memory 4096 --balloon 2048 --cores", sortie.getvalue())
 
     def _recap(self, ballon):
         todo = TODO.__new__(TODO)
@@ -244,17 +236,13 @@ class LaVoieConsole(unittest.TestCase):
         with pile:
             todo._pve_confirm_spec(HOTE, spec)
         return next(
-            ligne
-            for ligne in sortie.getvalue().splitlines()
-            if "vm-essai" in ligne
+            ligne for ligne in sortie.getvalue().splitlines() if "vm-essai" in ligne
         )
 
     def test_the_recap_names_the_min(self):
         self.assertIn("4096 Mo  32G", self._recap(None))
         self.assertIn(f"4096 Mo ({t('no balloon')})  32G", self._recap(0))
-        self.assertIn(
-            f"4096 Mo ({t('RAM min')} 2048 Mo)  32G", self._recap(2048)
-        )
+        self.assertIn(f"4096 Mo ({t('RAM min')} 2048 Mo)  32G", self._recap(2048))
 
 
 class LaCommandeDeLaVm(unittest.TestCase):
@@ -330,9 +318,7 @@ class LeChampDuFormulaireProxmox(unittest.TestCase):
         # VM neuve (8 Go) accepte. Le formulaire et F5 jugent la même liste.
         ctx = contexte()
         for entree in ctx["catalog"]["amd64"]:
-            entree["ram"] = {"debian": 1024, "ubuntu": 8192}.get(
-                entree["distro"], 2048
-            )
+            entree["ram"] = {"debian": 1024, "ubuntu": 8192}.get(entree["distro"], 2048)
         vu = self._monter("4G", ctx, rangs=(0, 1))
         self.assertEqual(4096, vu["form"]["balloon"])
         self.assertIsNotNone(vu["result"], vu["notes"])
@@ -398,22 +384,17 @@ def sonde(etat=None, config=None, now=MAINTENANT, avail_kib=16 * 1024 * 1024):
 def vue(**kw):
     """balloon_view d'un statut et d'une config inventés."""
     config = {k: kw.pop(k) for k in ("memory", "balloon", "shares") if k in kw}
-    return pve.balloon_view(
-        json.loads(statut(**kw)), json.loads(conf(**config))
-    )
+    return pve.balloon_view(json.loads(statut(**kw)), json.loads(conf(**config)))
 
 
 class LaSondeSeLit(unittest.TestCase):
     def test_the_probe_reads_everything_in_one_trip(self):
         cmd = pve.balloon_probe_cmd(NOEUD, VMID)
         self.assertIn(
-            f"pvesh get /nodes/{NOEUD}/qemu/{VMID}/status/current"
-            " --output-format json",
+            f"pvesh get /nodes/{NOEUD}/qemu/{VMID}/status/current --output-format json",
             cmd,
         )
-        self.assertIn(
-            f"pvesh get /nodes/{NOEUD}/qemu/{VMID}/config --current 1", cmd
-        )
+        self.assertIn(f"pvesh get /nodes/{NOEUD}/qemu/{VMID}/config --current 1", cmd)
         self.assertIn("date +%s", cmd)
         self.assertIn("MemAvailable", cmd)
         self.assertEqual(2, cmd.count(pve.BALLOON_MARK))
@@ -423,8 +404,7 @@ class LaSondeSeLit(unittest.TestCase):
 
     def test_the_set_command_goes_through_the_monitor(self):
         self.assertEqual(
-            f"pvesh create /nodes/{NOEUD}/qemu/{VMID}/monitor"
-            " --command 'balloon 6144'",
+            f"pvesh create /nodes/{NOEUD}/qemu/{VMID}/monitor --command 'balloon 6144'",
             pve.balloon_set_cmd(NOEUD, VMID, 6144),
         )
 
@@ -508,9 +488,7 @@ class LePlanProxmox(unittest.TestCase):
         plan = self._plan(6144)
         self.assertTrue(plan["ok"], plan)
         self.assertEqual(pve.balloon_set_cmd(NOEUD, VMID, 6144), plan["cmd"])
-        self.assertEqual(
-            f"RAM {hw.fmt_mib(4096)} → {hw.fmt_mib(6144)}", plan["what"]
-        )
+        self.assertEqual(f"RAM {hw.fmt_mib(4096)} → {hw.fmt_mib(6144)}", plan["what"])
         self.assertIn(
             t("Proxmox does not keep this target: the VM restarts at")
             + " "
@@ -531,9 +509,7 @@ class LePlanProxmox(unittest.TestCase):
     def test_an_auto_managed_vm_is_refused_with_the_way_out(self):
         plan = self._plan(6144, balloon=2048)
         self.assertFalse(plan["ok"])
-        self.assertIn(
-            t("Proxmox auto-ballooning manages this VM"), plan["reason"]
-        )
+        self.assertIn(t("Proxmox auto-ballooning manages this VM"), plan["reason"])
         self.assertIn(f"qm set {VMID} --delete balloon", plan["reason"])
 
     def test_a_silent_guest_is_refused(self):
@@ -597,14 +573,10 @@ class LePlanProxmox(unittest.TestCase):
         etat["qmpstatus"] = "paused"
         view = pve.balloon_view(etat, json.loads(conf()))
         for v in (view, vue(running=False)):
-            plan = hw.pve_live_ram_plan(
-                v, NOEUD, VMID, 6144, 16384, MAINTENANT
-            )
+            plan = hw.pve_live_ram_plan(v, NOEUD, VMID, 6144, 16384, MAINTENANT)
             self.assertFalse(plan["ok"])
             self.assertTrue(
-                plan["reason"].startswith(
-                    t("Not running, RAM left untouched:")
-                ),
+                plan["reason"].startswith(t("Not running, RAM left untouched:")),
                 plan["reason"],
             )
             self.assertTrue(plan["reason"].endswith(str(VMID)))
@@ -613,9 +585,7 @@ class LePlanProxmox(unittest.TestCase):
 class LeMenuProxmoxAChaud(unittest.TestCase):
     """_pve_balloon_live : sonde, refus, commande montrée, puis suivi."""
 
-    def _lancer(
-        self, vms, sorties, reponses, code_run=0, methode=None, sortie_run=""
-    ):
+    def _lancer(self, vms, sorties, reponses, code_run=0, methode=None, sortie_run=""):
         todo = TODO.__new__(TODO)
         todo._pve_host = lambda ask=True: HOTE
         todo._pve_node_name = lambda: NOEUD
@@ -636,9 +606,7 @@ class LeMenuProxmoxAChaud(unittest.TestCase):
         pile, sortie, reste = saisir(reponses)
         with pile:
             pile.enter_context(mock.patch.object(pve, "run", lancer))
-            pile.enter_context(
-                mock.patch("script.todo.qemu_manage.time.sleep")
-            )
+            pile.enter_context(mock.patch("script.todo.qemu_manage.time.sleep"))
             pile.enter_context(
                 mock.patch(
                     "script.todo.proxmox_menu.time.time",
@@ -677,9 +645,7 @@ class LeMenuProxmoxAChaud(unittest.TestCase):
         sonde_cmd = pve.balloon_probe_cmd(NOEUD, VMID)
         self.assertEqual([sonde_cmd, sonde_cmd], vu["lus"][:2])
         self.assertEqual(4, len(vu["lus"]))
-        self.assertIn(
-            f"{t('Balloon now at:')} {hw.fmt_mib(6144)}", vu["texte"]
-        )
+        self.assertIn(f"{t('Balloon now at:')} {hw.fmt_mib(6144)}", vu["texte"])
 
     def test_no_runs_nothing(self):
         vu = self._lancer([self._vm()], [sonde(), sonde()], ["6G", "n"])
@@ -693,9 +659,7 @@ class LeMenuProxmoxAChaud(unittest.TestCase):
         vu = self._lancer([self._vm()], [sonde(), sonde(now=tard)], ["6G"])
         self.assertEqual([], vu["lances"])
         self.assertEqual([], vu["reste"])
-        self.assertIn(
-            t("the guest balloon driver reports no statistics"), vu["texte"]
-        )
+        self.assertIn(t("the guest balloon driver reports no statistics"), vu["texte"])
 
     def test_a_node_short_of_memory_after_the_answer_is_refused(self):
         vu = self._lancer(
@@ -754,9 +718,7 @@ class LeMenuProxmoxAChaud(unittest.TestCase):
         self.assertEqual([[vm]], appels)
         self.assertEqual([], reste)
         self.assertNotIn(t("Confirm? (y/N): "), sortie.getvalue())
-        self.assertIn(
-            t("Change RAM of a running VM (balloon)"), sortie.getvalue()
-        )
+        self.assertIn(t("Change RAM of a running VM (balloon)"), sortie.getvalue())
 
 
 class LeSuiviInjecte(unittest.TestCase):
@@ -768,9 +730,7 @@ class LeSuiviInjecte(unittest.TestCase):
             mock.patch("script.todo.qemu_manage.time.sleep"),
             contextlib.redirect_stdout(sortie),
         ):
-            todo._qemu_balloon_follow(
-                "x", want, read_actual=lambda: next(file)
-            )
+            todo._qemu_balloon_follow("x", want, read_actual=lambda: next(file))
         return sortie.getvalue()
 
     def test_the_reader_is_followed_to_the_target(self):

@@ -247,8 +247,7 @@ class OpenconnectDriver(VpnDriver):
         ),
         (
             "oc_sso_helper",
-            "SSO helper driving a real browser (empty: openconnect-sso from"
-            " the PATH)",
+            "SSO helper driving a real browser (empty: openconnect-sso from the PATH)",
             "path",
             True,
         ),
@@ -290,8 +289,7 @@ class OpenconnectDriver(VpnDriver):
         protocol = valid.text(profile, "oc_protocol", "Protocole")
         if protocol not in PROTOCOLS:
             raise valid.ProfileError(
-                f"Protocole inconnu : « {protocol} »."
-                f" Connus : {', '.join(PROTOCOLS)}."
+                f"Protocole inconnu : « {protocol} ». Connus : {', '.join(PROTOCOLS)}."
             )
         valid.text(
             profile,
@@ -548,9 +546,7 @@ class OpenconnectDriver(VpnDriver):
                     " fenêtre ne s'est jamais affichée."
                 )
             else:
-                runner.fail(
-                    f"Le greffon SSO n'a rendu aucun cookie (code {code})."
-                )
+                runner.fail(f"Le greffon SSO n'a rendu aucun cookie (code {code}).")
             self._explain_helper_failure(runner)
             self._kill_helper_strays(runner)
             return None, None
@@ -831,10 +827,7 @@ class OpenconnectDriver(VpnDriver):
                 " vpnc-script est-il installé ? (paquet vpnc-scripts)"
             )
             return False
-        runner.ok(
-            f"interface {self.iface} :"
-            f" {', '.join(addresses) or 'sans adresse'}"
-        )
+        runner.ok(f"interface {self.iface} : {', '.join(addresses) or 'sans adresse'}")
         self.write_state(runner, "iface", self.iface)
         # Les routes du serveur sont déjà posées par vpnc-script. Celles du
         # profil s'AJOUTENT : un réseau que le concentrateur ne pousse pas
@@ -873,8 +866,7 @@ class OpenconnectDriver(VpnDriver):
         self.kill_pidfile(runner, "arrêter openconnect (SIGTERM)")
         self.clear_state(runner, "iface", "pid")
         runner.ok(
-            "Session fermée. Aucun secret à effacer : il n'a jamais"
-            " touché le disque."
+            "Session fermée. Aucun secret à effacer : il n'a jamais touché le disque."
         )
         return True
 

@@ -65,9 +65,7 @@ def _text(path):
 
 def _make_variable(name):
     """The value of a ``NAME := value`` line of the Stream Deck Makefile."""
-    found = re.findall(
-        r"^%s\s*:=\s*(\S+)\s*$" % re.escape(name), _text(MAKEFILE), re.M
-    )
+    found = re.findall(r"^%s\s*:=\s*(\S+)\s*$" % re.escape(name), _text(MAKEFILE), re.M)
     if len(found) != 1:
         raise AssertionError(f"{name}: {len(found)} definitions")
     return found[0]
@@ -102,8 +100,7 @@ class TestGettextDomain(unittest.TestCase):
             [
                 "bash",
                 "-c",
-                'ERPLIBRE_HOME_SOURCE_ONLY=1 source "$INSTALLER"\n'
-                "mo_file fr\n",
+                'ERPLIBRE_HOME_SOURCE_ONLY=1 source "$INSTALLER"\nmo_file fr\n',
             ],
             capture_output=True,
             text=True,
@@ -139,12 +136,8 @@ class TestDbusClients(unittest.TestCase):
 
     def test_the_reload_targets_call_the_exported_object(self):
         self.assertEqual(_make_variable("ERPLIBRE_HOME_DBUS_PATH"), self.path)
-        self.assertEqual(
-            _make_variable("ERPLIBRE_HOME_DBUS_IFACE"), self.iface
-        )
-        self.assertEqual(
-            _make_variable("ERPLIBRE_HOME_DBUS_DEST"), "org.gnome.Shell"
-        )
+        self.assertEqual(_make_variable("ERPLIBRE_HOME_DBUS_IFACE"), self.iface)
+        self.assertEqual(_make_variable("ERPLIBRE_HOME_DBUS_DEST"), "org.gnome.Shell")
         for method in ("HotReload", "HotExit"):
             with self.subTest(method=method):
                 self.assertIn(method, self.methods)
@@ -196,10 +189,7 @@ class TestDataDirectories(unittest.TestCase):
             node.value
             for node in ast.walk(tree)
             if isinstance(node, ast.Assign)
-            and any(
-                isinstance(t, ast.Name) and t.id == "PIDFILE"
-                for t in node.targets
-            )
+            and any(isinstance(t, ast.Name) and t.id == "PIDFILE" for t in node.targets)
         ]
         self.assertEqual(len(assigns), 1)
         # The controller's own expression, evaluated alone: importing the
@@ -230,9 +220,7 @@ class TestHotReload(unittest.TestCase):
         under the prefix CONTRACT.md states; another prefix would leave
         them loaded."""
         prefix = valeur_du_contrat(r"`([\w-]+)\*@[\w.]+`")
-        self.assertEqual(
-            _make_variable("ERPLIBRE_HOME_EXT_TMP_PREFIX"), prefix
-        )
+        self.assertEqual(_make_variable("ERPLIBRE_HOME_EXT_TMP_PREFIX"), prefix)
 
 
 @unittest.skipUnless(

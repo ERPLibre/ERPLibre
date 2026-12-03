@@ -105,26 +105,20 @@ class TestTheRankItself(unittest.TestCase):
         return (
             max(
                 range(len(lst_odoo_version)),
-                key=lambda i: float(
-                    lst_odoo_version[i].get("prompt_description")
-                ),
+                key=lambda i: float(lst_odoo_version[i].get("prompt_description")),
             )
             + 1
         )
 
     def test_the_case_reported(self):
         # Base en 12.0 : la liste proposée va de 13.0 à 18.0, donc [6].
-        self.assertEqual(
-            self.rank(["13.0", "14.0", "15.0", "16.0", "17.0", "18.0"]), 6
-        )
+        self.assertEqual(self.rank(["13.0", "14.0", "15.0", "16.0", "17.0", "18.0"]), 6)
 
     def test_it_follows_a_new_version(self):
         # LE point : le jour où 19.0 entre au catalogue, le défaut devient
         # [7] sans que personne ne touche au code.
         self.assertEqual(
-            self.rank(
-                ["13.0", "14.0", "15.0", "16.0", "17.0", "18.0", "19.0"]
-            ),
+            self.rank(["13.0", "14.0", "15.0", "16.0", "17.0", "18.0", "19.0"]),
             7,
         )
 

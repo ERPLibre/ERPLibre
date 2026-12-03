@@ -132,9 +132,7 @@ def versions_odoo(racine):
                 True,
             )
         )
-    for version in sorted(
-        set(installees) - {active}, key=_cle_version, reverse=True
-    ):
+    for version in sorted(set(installees) - {active}, key=_cle_version, reverse=True):
         python = installees[version] or catalogue.get(version, "")
         versions.append((version, python, False))
     return versions
@@ -198,14 +196,10 @@ def ligne_hooks_git(racine):
         return f"{ALERTE} {t('Git hooks point elsewhere: ')}{chemin}"
     absolu = os.path.join(racine, CHEMIN_HOOKS_GIT)
     inertes = [
-        hook
-        for hook in HOOKS_GIT
-        if not os.access(os.path.join(absolu, hook), os.X_OK)
+        hook for hook in HOOKS_GIT if not os.access(os.path.join(absolu, hook), os.X_OK)
     ]
     if inertes:
-        return (
-            f"{ALERTE} {t('Git hooks not executable: ')}{', '.join(inertes)}"
-        )
+        return f"{ALERTE} {t('Git hooks not executable: ')}{', '.join(inertes)}"
     return f"{OK} {t('Git hooks installed')}"
 
 

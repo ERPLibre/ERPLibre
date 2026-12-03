@@ -58,12 +58,8 @@ class TestSaveNewAccountRollsBack(unittest.TestCase):
             side_effect=OSError("disque plein"),
         ):
             with self.assertRaises(OSError):
-                save_new_account(
-                    self.vault, [self.account], self.account, "hunter2"
-                )
-        self.vault.set.assert_called_once_with(
-            self.account.secret_ref, "hunter2"
-        )
+                save_new_account(self.vault, [self.account], self.account, "hunter2")
+        self.vault.set.assert_called_once_with(self.account.secret_ref, "hunter2")
         self.vault.delete.assert_called_once_with(self.account.secret_ref)
 
     def test_rollback_survives_a_vault_that_cannot_delete_either(self):
@@ -75,21 +71,13 @@ class TestSaveNewAccountRollsBack(unittest.TestCase):
             side_effect=OSError("disque plein"),
         ):
             with self.assertRaises(OSError):
-                save_new_account(
-                    self.vault, [self.account], self.account, "hunter2"
-                )
+                save_new_account(self.vault, [self.account], self.account, "hunter2")
 
     def test_successful_save_leaves_the_secret_in_place(self):
-        with patch(
-            "script.todo.mail.account_setup.mail_accounts.save"
-        ) as mock_save:
-            save_new_account(
-                self.vault, [self.account], self.account, "hunter2"
-            )
+        with patch("script.todo.mail.account_setup.mail_accounts.save") as mock_save:
+            save_new_account(self.vault, [self.account], self.account, "hunter2")
         mock_save.assert_called_once_with([self.account])
-        self.vault.set.assert_called_once_with(
-            self.account.secret_ref, "hunter2"
-        )
+        self.vault.set.assert_called_once_with(self.account.secret_ref, "hunter2")
         self.vault.delete.assert_not_called()
 
 

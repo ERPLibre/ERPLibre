@@ -222,9 +222,7 @@ class QemuCacheMenuMixin:
         de tout compte. Passe par `_cache_lire`, qui ne lève jamais : une
         lecture impossible rend False.
         """
-        vu = cls._cache_lire(
-            f"{cache_offline.guet_actif_cmd()} && echo {GUET_ACTIF}"
-        )
+        vu = cls._cache_lire(f"{cache_offline.guet_actif_cmd()} && echo {GUET_ACTIF}")
         return GUET_ACTIF in vu.split()
 
     @staticmethod
@@ -239,17 +237,11 @@ class QemuCacheMenuMixin:
         print(
             f"  {marque} {t('Upstream CUT by an offline deployment still installing,')}"
         )
-        print(
-            f"    {t('held until its last installation ends (12 h at most).')}"
-        )
+        print(f"    {t('held until its last installation ends (12 h at most).')}")
         for ligne in entre:
             print(f"    {ligne}")
-        print(
-            f"    {t('Lifting it now makes those installations finish online.')}"
-        )
-        print(
-            f"    {t('Lift it now with:')} {cache_offline.lever_maintenant_cmd()}"
-        )
+        print(f"    {t('Lifting it now makes those installations finish online.')}")
+        print(f"    {t('Lift it now with:')} {cache_offline.lever_maintenant_cmd()}")
 
     def _cache_diag_coupure(self):
         """Les lignes du diagnostic sur la coupure d'amont et le guet.
@@ -267,12 +259,8 @@ class QemuCacheMenuMixin:
         if guet and coupe is not False:
             self._cache_dire_coupure_tenue("⚠")
         elif guet:
-            print(
-                f"  ⚠ {t('The lift watcher still runs, with no cut left to lift.')}"
-            )
-            print(
-                f"    {t('Stop it with:')} {cache_offline.lever_maintenant_cmd()}"
-            )
+            print(f"  ⚠ {t('The lift watcher still runs, with no cut left to lift.')}")
+            print(f"    {t('Stop it with:')} {cache_offline.lever_maintenant_cmd()}")
         elif coupe:
             print(
                 f"  ✗ {t('Upstream CUT: the cache can pull nothing from the internet')}"
@@ -322,9 +310,7 @@ class QemuCacheMenuMixin:
             print(
                 f"  ⚠ {t('Cannot tell whether the upstream is cut: reading nft needs a sudo password here.')}"
             )
-            print(
-                f"    {t('Under the cut, a replay would only record more misses.')}"
-            )
+            print(f"    {t('Under the cut, a replay would only record more misses.')}")
             if not click.confirm(t("Replay anyway?"), default=False):
                 print()
                 return False
@@ -512,10 +498,7 @@ class QemuCacheMenuMixin:
         par_vm = self._cache_par_machine()
         if par_vm:
             print(f"\n  {t('What each VM pulled:')}")
-            print(
-                f"    {t('address'):<18}{t('from disk'):>12}"
-                f"{t('upstream'):>12}"
-            )
+            print(f"    {t('address'):<18}{t('from disk'):>12}{t('upstream'):>12}")
             for adresse, (disque, amont) in par_vm:
                 print(
                     f"    {adresse:<18}{self._cache_humain(disque):>12}"
@@ -530,9 +513,7 @@ class QemuCacheMenuMixin:
             # y compris une issue que cette liste ne connaît pas : la version
             # d'avant en écrivait cinq en dur et taisait les deux plus
             # nombreuses, dont celle qui porte le trafic git.
-            for issue in ORDRE_ISSUES + tuple(
-                sorted(set(compte) - set(ORDRE_ISSUES))
-            ):
+            for issue in ORDRE_ISSUES + tuple(sorted(set(compte) - set(ORDRE_ISSUES))):
                 if issue in compte:
                     print(f"    {issue:<14} {compte[issue]}")
         else:
@@ -548,9 +529,7 @@ class QemuCacheMenuMixin:
     def _cache_humain(n):
         for unite in ("o", "Kio", "Mio", "Gio"):
             if n < 1024 or unite == "Gio":
-                return (
-                    f"{n:.0f} {unite}" if unite == "o" else f"{n:.1f} {unite}"
-                )
+                return f"{n:.0f} {unite}" if unite == "o" else f"{n:.1f} {unite}"
             n /= 1024
         return f"{n:.1f} Tio"
 
@@ -586,9 +565,7 @@ class QemuCacheMenuMixin:
                     par[client] = (disque, amont)
         except OSError:
             return []
-        return sorted(par.items(), key=lambda kv: -(kv[1][0] + kv[1][1]))[
-            :limite
-        ]
+        return sorted(par.items(), key=lambda kv: -(kv[1][0] + kv[1][1]))[:limite]
 
     # ------------------------------------------------------------------
     # [3] État du service
@@ -615,9 +592,9 @@ class QemuCacheMenuMixin:
         # disabled, static, masked. Comparer le MOT et non l'y chercher —
         # une sous-chaîne ferait passer « masked » pour un service au boot le
         # jour où systemd ajoute un état composé.
-        au_boot = self._cache_lire(
-            f"systemctl is-enabled {CACHE_SERVICE}"
-        ).split("\n")[0].strip() in ("enabled", "enabled-runtime")
+        au_boot = self._cache_lire(f"systemctl is-enabled {CACHE_SERVICE}").split("\n")[
+            0
+        ].strip() in ("enabled", "enabled-runtime")
         return (
             f"{t('Service is running') if actif else t('Service is stopped')}"
             f", {t('starts at boot') if au_boot else t('not at boot')}"
@@ -626,17 +603,11 @@ class QemuCacheMenuMixin:
     def _cache_service(self):
         print(f"\n⚙ {t('State of the cache service')}")
         print(f"  {self._cache_etat_court()}")
-        print(
-            f"  {t('Stopping it removes the rules: no VM is redirected.')}\n"
-        )
+        print(f"  {t('Stopping it removes the rules: no VM is redirected.')}\n")
         choices = [
             {"prompt_description": t("Service - Start (start)")},
             {"prompt_description": t("Service - Start at boot (enable)")},
-            {
-                "prompt_description": t(
-                    "Service - Do not start at boot (disable)"
-                )
-            },
+            {"prompt_description": t("Service - Do not start at boot (disable)")},
             {"prompt_description": t("Service - Stop (stop)")},
             {"prompt_description": t("Service - Detailed state (status)")},
             {"prompt_description": t("Service - Logs (log)")},
@@ -715,9 +686,7 @@ class QemuCacheMenuMixin:
         if not os.path.isfile(CACHE_BIN):
             print(f"  ✗ {t('Not installed:')} {CACHE_BIN}\n")
             return
-        cache_dir = cache_offline.reglage("EL_CACHE_DIR", CACHE_CONF) or (
-            CACHE_DIR
-        )
+        cache_dir = cache_offline.reglage("EL_CACHE_DIR", CACHE_CONF) or (CACHE_DIR)
         cible = click.prompt(
             t("Target machine (user@host, or an ssh alias)"), default=""
         ).strip()
@@ -754,10 +723,7 @@ class QemuCacheMenuMixin:
                 f"  ✗ {t('The cache is there but its service account is not:')}"
                 f" {cache_offline.SERVICE_USER}"
             )
-            print(
-                "    "
-                f"{t('Reinstall it there: the installer creates the account.')}"
-            )
+            print(f"    {t('Reinstall it there: the installer creates the account.')}")
             print(f"      sudo bash {INSTALLATEUR}\n")
             return
         # Le magasin voyage dans l'entrée standard de ssh, qui porte des
@@ -847,8 +813,7 @@ class QemuCacheMenuMixin:
         branche = cls._cache_branche_ici() or t("the branch used here")
         for ligne in (
             f"  ✗ {t('The target has no cache installed:')} {cible}",
-            "    "
-            f"{t('Entry 1 installs the cache HERE; the target needs its own.')}",
+            f"    {t('Entry 1 installs the cache HERE; the target needs its own.')}",
             f"    {t('Steps, ON the target machine:')}",
             f"      1. ssh {q}",
             f"      2. {t('go to its ERPLibre checkout, then:')}",
@@ -918,10 +883,7 @@ class QemuCacheMenuMixin:
         q = shlex.quote(cible)
         compte = self._cache_jeton(sortie, "compte_ssh") or "<compte>"
         print(f"  ✗ {t('sudo asks for a password on the target:')} {cible}")
-        print(
-            "    "
-            f"{t('The store travels on ssh stdin, which carries no terminal,')}"
-        )
+        print(f"    {t('The store travels on ssh stdin, which carries no terminal,')}")
         print(f"    {t('so nothing can type it. Two ways out:')}\n")
         print(f"    {t('1) Allow it there without a password, once:')}")
         print(f"      ssh -t {q} \\")
@@ -931,8 +893,7 @@ class QemuCacheMenuMixin:
         )
         print(f"      {t('Then come back to this entry.')}\n")
         print(
-            "    "
-            f"{t('2) Carry it in two steps, the last one in your terminal there:')}"
+            f"    {t('2) Carry it in two steps, the last one in your terminal there:')}"
         )
         taille = self._cache_octets(cache_dir)
         libre = min(
@@ -945,9 +906,7 @@ class QemuCacheMenuMixin:
                 f"   {t('free there:')} {self._cache_humain(libre)}"
             )
         if taille and libre < 2 * taille:
-            print(
-                f"    ✗ {t('Not enough room there: the two-step mode is out.')}\n"
-            )
+            print(f"    ✗ {t('Not enough room there: the two-step mode is out.')}\n")
             return
         if not click.confirm(
             t("Send it now, and print the command to finish there?"),
@@ -962,9 +921,7 @@ class QemuCacheMenuMixin:
         if code:
             print(f"\n  ✗ {t('The send failed; nothing was extracted.')}\n")
             return
-        print(
-            f"\n  {t('Sent. To finish, ON the target machine, in a terminal:')}"
-        )
+        print(f"\n  {t('Sent. To finish, ON the target machine, in a terminal:')}")
         print(f"      {self._cache_finir_la_bas_cmd(cache_dir)}")
         print(f"    {t('The last command removes the file.')}\n")
 
@@ -1097,12 +1054,8 @@ class QemuCacheMenuMixin:
             print()
             if status == "0":
                 return False
-            if status in ("1", "2", "3") and not (
-                chemin and os.path.exists(chemin)
-            ):
-                print(
-                    f"  ✗ {t('No access log yet:')} {chemin or CACHE_CONF}\n"
-                )
+            if status in ("1", "2", "3") and not (chemin and os.path.exists(chemin)):
+                print(f"  ✗ {t('No access log yet:')} {chemin or CACHE_CONF}\n")
                 continue
             if status == "1":
                 self._cache_suivre(chemin)
@@ -1124,18 +1077,11 @@ class QemuCacheMenuMixin:
         ligne : un journal de plusieurs dizaines de Mio n'est jamais chargé
         en entier, et le suivi écrit dès qu'une requête est servie.
         """
-        lecteur = os.path.join(
-            RACINE_DEPOT, "script", "qemu", "cache_journal.py"
-        )
+        lecteur = os.path.join(RACINE_DEPOT, "script", "qemu", "cache_journal.py")
         # « -u » : sans lui, Python met sa sortie en tampon dès qu'elle n'est
         # pas un terminal, et un tube l'est rarement.
-        lire = f"python3 -u {shlex.quote(lecteur)}" + (
-            " --amont" if amont else ""
-        )
-        cmd = (
-            f"tail -n 40 {'-f ' if suivre else ''}{shlex.quote(chemin)}"
-            f" | {lire}"
-        )
+        lire = f"python3 -u {shlex.quote(lecteur)}" + (" --amont" if amont else "")
+        cmd = f"tail -n 40 {'-f ' if suivre else ''}{shlex.quote(chemin)} | {lire}"
         print(f"{t('Will execute:')} {cmd}")
         self.execute.exec_command_live(cmd, source_erplibre=False)
 
@@ -1307,11 +1253,7 @@ class QemuCacheMenuMixin:
                     "Mirrors - Fill the extra of the active Odoo version"
                 )
             },
-            {
-                "prompt_description": t(
-                    "Mirrors - Fill every manifest, all versions"
-                )
-            },
+            {"prompt_description": t("Mirrors - Fill every manifest, all versions")},
             {"prompt_description": t("Mirrors - List them, heaviest first")},
             {"prompt_description": t("Mirrors - Remove one")},
         ]
@@ -1336,9 +1278,7 @@ class QemuCacheMenuMixin:
                 elif not extra:
                     print(f"  {rien}\n")
                 else:
-                    print(
-                        f"  {t('Extra modules install only with --with_extra.')}"
-                    )
+                    print(f"  {t('Extra modules install only with --with_extra.')}")
                     self._cache_miroir_remplir(extra)
             elif status == "3":
                 self._cache_miroir_remplir(tous)
@@ -1358,9 +1298,7 @@ class QemuCacheMenuMixin:
         miroir se fige sans rien dire. L'environnement est celui que l'unité
         donne à git, relu dans l'unité plutôt que recopié ici.
         """
-        fichier = os.path.join(
-            os.path.expanduser("~/.erplibre"), "miroirs_git.txt"
-        )
+        fichier = os.path.join(os.path.expanduser("~/.erplibre"), "miroirs_git.txt")
         os.makedirs(os.path.dirname(fichier), exist_ok=True)
         with open(fichier, "w", encoding="utf-8") as fh:
             fh.write("\n".join(liste) + "\n")
@@ -1451,11 +1389,7 @@ class QemuCacheMenuMixin:
             {"prompt_description": t("Age - By day")},
             {"prompt_description": t("Age - By week")},
             {"prompt_description": t("Age - By month")},
-            {
-                "prompt_description": t(
-                    "Clean - What has not served for a while"
-                )
-            },
+            {"prompt_description": t("Clean - What has not served for a while")},
             {"prompt_description": t("Clean - Everything")},
             {"prompt_description": t("Clean - Forget one URL")},
         ]
@@ -1502,9 +1436,7 @@ class QemuCacheMenuMixin:
         ).strip()
         if not delai:
             return
-        self._cache_lancer(
-            f"--purge-older-than {shlex.quote(delai)} --dry-run"
-        )
+        self._cache_lancer(f"--purge-older-than {shlex.quote(delai)} --dry-run")
         if not click.confirm(t("Erase what is listed above?")):
             return
         self._cache_lancer(f"--purge-older-than {shlex.quote(delai)}")
@@ -1553,25 +1485,15 @@ class QemuCacheMenuMixin:
             t("How the QEMU download cache works"),
             "",
             t("  Two VMs of the same distribution pull the same packages."),
-            t(
-                "  The cache keeps what comes down and serves the copy to the next."
-            ),
+            t("  The cache keeps what comes down and serves the copy to the next."),
             "",
             f"  {t('What is served from disk')}",
-            t(
-                "    A package file: its name carries its version, so it never changes."
-            ),
-            t(
-                "    The host name is ignored: a rotating mirror list still hits."
-            ),
+            t("    A package file: its name carries its version, so it never changes."),
+            t("    The host name is ignored: a rotating mirror list still hits."),
             "",
             f"  {t('What is always taken from upstream')}",
-            t(
-                "    A repository index: it names the versions that exist right now."
-            ),
-            t(
-                "    Serving a stale one makes an install fail on a withdrawn package."
-            ),
+            t("    A repository index: it names the versions that exist right now."),
+            t("    Serving a stale one makes an install fail on a withdrawn package."),
             t(
                 "    It is stored anyway, and only comes back out when upstream is mute."
             ),
@@ -1587,12 +1509,8 @@ class QemuCacheMenuMixin:
             "",
             f"  {t('Git is mirrored, not cached')}",
             t("    Git's protocol is a negotiation: the server computes its"),
-            t(
-                "    answer from what the client already holds, so no answer is"
-            ),
-            t(
-                "    reusable. A bare mirror per upstream repo is kept instead,"
-            ),
+            t("    answer from what the client already holds, so no answer is"),
+            t("    reusable. A bare mirror per upstream repo is kept instead,"),
             t("    and served locally. A mirror already held serves with no"),
             t("    network at all — but NOT what the cache may not decrypt:"),
             t("    npm and poetry carry their own trust store, so they are"),
@@ -1612,24 +1530,14 @@ class QemuCacheMenuMixin:
             "",
             f"  {t('Turning it off')}",
             t("    Interception is transparent and covers the whole bridge:"),
-            t(
-                "    a VM cannot opt out from the inside. Omitting the authority"
-            ),
-            t(
-                "    does not bypass anything — the VM is redirected all the same"
-            ),
+            t("    a VM cannot opt out from the inside. Omitting the authority"),
+            t("    does not bypass anything — the VM is redirected all the same"),
             t("    and fails on « self-signed certificate in chain »."),
             "",
             t("    For ONE VM: tick « keep this VM out of the cache » when"),
-            t(
-                "    deploying, or pass --cache-bypass. Its MAC address is fixed"
-            ),
-            t(
-                "    before creation and an exception is posted on the host, so"
-            ),
-            t(
-                "    nothing redirects it. Entry 4 lists them; an exception whose"
-            ),
+            t("    deploying, or pass --cache-bypass. Its MAC address is fixed"),
+            t("    before creation and an exception is posted on the host, so"),
+            t("    nothing redirects it. Entry 4 lists them; an exception whose"),
             t("    VM is gone must be removed, a freed MAC being reused."),
             "",
             t("    For EVERY VM: stop the service, entry 3 or"),
@@ -1637,34 +1545,18 @@ class QemuCacheMenuMixin:
             t("    The rules leave with it, so no VM stays redirected."),
             "",
             f"  {t('Proxmox')}",
-            t(
-                "    A Proxmox host that is itself a VM of this orchestrator crosses"
-            ),
-            t(
-                "    this bridge: the machines it carries come out behind its address,"
-            ),
-            t(
-                "    so the cache serves them, and the deployment poses the authority"
-            ),
-            t(
-                "    in each of them. A host that lives elsewhere is not concerned —"
-            ),
-            t(
-                "    install the cache ON it, the script being generic and Proxmox a"
-            ),
-            t(
-                "    Debian. Reserve: a bridge switched onto the LAN is only seen by"
-            ),
+            t("    A Proxmox host that is itself a VM of this orchestrator crosses"),
+            t("    this bridge: the machines it carries come out behind its address,"),
+            t("    so the cache serves them, and the deployment poses the authority"),
+            t("    in each of them. A host that lives elsewhere is not concerned —"),
+            t("    install the cache ON it, the script being generic and Proxmox a"),
+            t("    Debian. Reserve: a bridge switched onto the LAN is only seen by"),
             t("    the rules when br_netfilter is enabled."),
             "",
             f"  {t('Carrying it to another machine')}",
             t("    Entry 11 copies the STORE, not the service: an object is"),
-            t(
-                "    keyed by URL and a git mirror is a repository, so both are"
-            ),
-            t(
-                "    worth the same elsewhere. The settings stay here — bridge,"
-            ),
+            t("    keyed by URL and a git mirror is a repository, so both are"),
+            t("    worth the same elsewhere. The settings stay here — bridge,"),
             t("    subnet and authority belong to the host that serves them."),
             t("    The target must already carry the cache, installed from"),
             t("    ITS own checkout, and answer ssh without a password."),
@@ -1712,9 +1604,7 @@ class QemuCacheMenuMixin:
             ),
             LONGTEST,
         )
-        spec = importlib.util.spec_from_file_location(
-            "qemu_cache_long", chemin
-        )
+        spec = importlib.util.spec_from_file_location("qemu_cache_long", chemin)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         return module
@@ -1755,9 +1645,7 @@ class QemuCacheMenuMixin:
             "--sans-cache": module.NOM_BASE_SANS_CACHE,
             "--hors-ligne": module.NOM_BASE_HORS_LIGNE,
         }.get(options, module.NOM_BASE)
-        return module.nom_de_base(
-            prefixe, distro, module.DISTROS[distro][1], charge
-        )
+        return module.nom_de_base(prefixe, distro, module.DISTROS[distro][1], charge)
 
     def _cache_choisir(self, titre, options):
         """Une question numérotée, le premier choix par défaut.
@@ -1787,8 +1675,7 @@ class QemuCacheMenuMixin:
         """
         essais = self._cache_choisir(
             t("Which test?"),
-            [t(e[1]) for e in self._CACHE_ESSAIS]
-            + [t("All three, one after another")],
+            [t(e[1]) for e in self._CACHE_ESSAIS] + [t("All three, one after another")],
         )
         if essais is None:
             return
@@ -1824,9 +1711,7 @@ class QemuCacheMenuMixin:
             # Des heures et non des minutes : une VM qui installe ERPLibre
             # entier n'a rien à voir avec le lot de paquets, et découvrir la
             # différence en cours de route est trop tard.
-            print(
-                f"\n  ⚠ {t('The real load takes hours per VM, not minutes.')}"
-            )
+            print(f"\n  ⚠ {t('The real load takes hours per VM, not minutes.')}")
         if not click.confirm(t("Run these long tests?")):
             return
         for options, _libelle in choisis:
@@ -1869,9 +1754,7 @@ class QemuCacheMenuMixin:
             "non-cachable": t("the cache does not keep this address"),
             "tunnel": t("host in tunnel: nothing to keep"),
             "git": t("git negotiation: fill the mirror from entry 5"),
-            "adresse": t(
-                "not a host name: a replay could loop back into the cache"
-            ),
+            "adresse": t("not a host name: a replay could loop back into the cache"),
         }.get(verdict, verdict)
 
     @classmethod
@@ -1883,18 +1766,14 @@ class QemuCacheMenuMixin:
         « sudo -n », qui échoue plutôt que de demander un mot de passe. Un
         journal illisible rend une liste vide.
         """
-        lire = (
-            f"journalctl -u {CACHE_SERVICE} -o cat --no-pager"
-            " | grep -F"
-            + "".join(f" -e {shlex.quote(r)}" for r in REFUS_APPRIS)
+        lire = f"journalctl -u {CACHE_SERVICE} -o cat --no-pager | grep -F" + "".join(
+            f" -e {shlex.quote(r)}" for r in REFUS_APPRIS
         )
         vu = cls._cache_lire(lire) + cls._cache_lire(f"sudo -n {lire}")
         return sorted(
             set(
                 re.findall(
-                    "(?:"
-                    + "|".join(map(re.escape, REFUS_APPRIS))
-                    + r") (\S+) \(",
+                    "(?:" + "|".join(map(re.escape, REFUS_APPRIS)) + r") (\S+) \(",
                     vu,
                 )
             )
@@ -1929,11 +1808,7 @@ class QemuCacheMenuMixin:
         un « https_proxy » enverrait le rejeu ailleurs que dans le cache, et
         un « no_proxy » ferait ignorer « -x ».
         """
-        env = {
-            k: v
-            for k, v in os.environ.items()
-            if not k.lower().endswith("_proxy")
-        }
+        env = {k: v for k, v in os.environ.items() if not k.lower().endswith("_proxy")}
         try:
             p = subprocess.run(
                 argv,
@@ -2005,9 +1880,7 @@ class QemuCacheMenuMixin:
             chemin, reglage("EL_SUBNET"), time.time() - JOURS_RECENTS * 86400
         )
         if not manques:
-            print(
-                f"  {t('No offline miss in the recent window: nothing to fill.')}\n"
-            )
+            print(f"  {t('No offline miss in the recent window: nothing to fill.')}\n")
             return
         cache_dir = reglage("EL_CACHE_DIR", CACHE_DIR)
         verdicts = cache_offline.detient_interroger(
@@ -2026,9 +1899,7 @@ class QemuCacheMenuMixin:
                 for c, v in verdicts.items()
                 if v["verdict"] in cache_offline.DETENTION
             }
-        restants = [
-            m for m in manques if (m["methode"], m["url"]) not in tenus
-        ]
+        restants = [m for m in manques if (m["methode"], m["url"]) not in tenus]
         avis_journal = t("according to the log: a purge can make it wrong")
         if not restants:
             print(f"  ✓ {t('Everything that was missed is held now.')}")
@@ -2058,12 +1929,8 @@ class QemuCacheMenuMixin:
 
         # Le magasin ne tient compte ni de Vary ni des en-têtes de la
         # requête : il garde ce que curl reçoit, et le sert tel quel à la VM.
-        entetes_1 = t(
-            "The replay sends curl's own headers: a server that varies on"
-        )
-        entetes_2 = t(
-            "User-Agent or Accept may keep another answer than the VM's."
-        )
+        entetes_1 = t("The replay sends curl's own headers: a server that varies on")
+        entetes_2 = t("User-Agent or Accept may keep another answer than the VM's.")
         print(f"\n  ⚠ {entetes_1}")
         print(f"    {entetes_2}")
         # Les ports par défaut de l'installateur, quand le réglage manque.
@@ -2076,9 +1943,7 @@ class QemuCacheMenuMixin:
             premier["methode"], premier["url"], ports[0], ports[1], CACHE_CA
         )
         print(f"\n{t('Will execute:')} {shlex.join(exemple)}")
-        if not click.confirm(
-            t("Replay these addresses through the cache now?")
-        ):
+        if not click.confirm(t("Replay these addresses through the cache now?")):
             return
 
         # Les adresses se rejouent REJEU_PARALLELE à la fois ; les sauts d'une
@@ -2107,11 +1972,7 @@ class QemuCacheMenuMixin:
         # Revérifié au MAGASIN : un 200 reçu par curl ne prouve pas que
         # l'objet a été gardé.
         verification = cache_offline.detient_interroger(
-            [
-                (m["methode"], url)
-                for m, sauts in resultats
-                for url, _s in sauts
-            ],
+            [(m["methode"], url) for m, sauts in resultats for url, _s in sauts],
             CACHE_BIN,
             cache_dir,
         )
@@ -2122,15 +1983,12 @@ class QemuCacheMenuMixin:
                 if verification is None:
                     etat = t("not re-checked: this binary has no --detient")
                 elif (
-                    verification.get(cle, {}).get("verdict")
-                    in cache_offline.DETENTION
+                    verification.get(cle, {}).get("verdict") in cache_offline.DETENTION
                 ):
                     etat = "✓ " + t("held")
                 else:
                     etat = "✗ " + t("not held")
-                recu = (
-                    statut if statut is not None else t("curl got no answer")
-                )
+                recu = statut if statut is not None else t("curl got no answer")
                 debut = f"  {m['methode']:<5}" if rang == 0 else "    → "
                 print(f"{debut}{url}")
                 print(f"        [{recu}] {etat}")
@@ -2189,9 +2047,7 @@ class QemuCacheMenuMixin:
             print(f"  · {t('Daily timer:')} {etat}")
         else:
             # Un cache posé avant que l'installateur ne pose le minuteur.
-            print(
-                f"  ✗ {t('Timer absent: reinstall the cache from entry 1.')}"
-            )
+            print(f"  ✗ {t('Timer absent: reinstall the cache from entry 1.')}")
         print()
 
     def _cache_nettoyage_regler(self, cle, invite, valide):
@@ -2381,11 +2237,7 @@ def statut_et_cible(entetes, url):
         ligne = ligne.strip()
         if ligne.startswith("HTTP/"):
             champs = ligne.split()
-            statut = (
-                int(champs[1])
-                if len(champs) > 1 and champs[1].isdigit()
-                else None
-            )
+            statut = int(champs[1]) if len(champs) > 1 and champs[1].isdigit() else None
             cible = ""
         elif ligne.lower().startswith("location:"):
             cible = urljoin(url, ligne.split(":", 1)[1].strip())
@@ -2466,18 +2318,14 @@ def bypass_menage(execute):
         return 0
     orphelines = QemuCacheMenuMixin._cache_bypass_orphelines()
     for mac, _nom in orphelines:
-        execute.exec_command_live(
-            bypass_retrait_cmd(mac), source_erplibre=False
-        )
+        execute.exec_command_live(bypass_retrait_cmd(mac), source_erplibre=False)
     return len(orphelines)
 
 
 def version_active(racine):
     """La version d'Odoo que le checkout porte (« .odoo-version »), ou ""."""
     try:
-        with open(
-            os.path.join(racine, ".odoo-version"), encoding="utf-8"
-        ) as fh:
+        with open(os.path.join(racine, ".odoo-version"), encoding="utf-8") as fh:
             return fh.read().strip()
     except OSError:
         return ""
@@ -2517,9 +2365,7 @@ def manifestes_de_version(racine, version, extra=False):
 
     def lire_liste(nom):
         try:
-            with open(
-                os.path.join(racine, "conf", nom), encoding="utf-8"
-            ) as fh:
+            with open(os.path.join(racine, "conf", nom), encoding="utf-8") as fh:
                 for ligne in csv.DictReader(fh):
                     ajouter(ligne.get("filepath") or "")
         except OSError:
@@ -2570,10 +2416,7 @@ def depots_des_manifestes(racine, version="", fichiers=None):
             arbre = ET.parse(fichier).getroot()
         except (ET.ParseError, OSError):
             continue
-        bases = {
-            e.get("name"): (e.get("fetch") or "")
-            for e in arbre.findall("remote")
-        }
+        bases = {e.get("name"): (e.get("fetch") or "") for e in arbre.findall("remote")}
         for projet in arbre.findall("project"):
             base = bases.get(projet.get("remote"), "")
             nom = projet.get("name") or ""

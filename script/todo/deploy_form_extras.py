@@ -226,9 +226,7 @@ def extras_disk_gb(vm, tools, tab) -> int:
     types différaient d'une machine à l'autre, et gonflait le disque d'un
     serveur pour un bureau qu'il n'aurait pas."""
     gb = tab["desktop_disk"] if vm.get("desktop") else 0
-    return gb + sum(
-        tab["tool_disk"].get(k, 0) for k in tools_for_vm(vm, tools, tab)
-    )
+    return gb + sum(tab["tool_disk"].get(k, 0) for k in tools_for_vm(vm, tools, tab))
 
 
 class ExtrasMixin:
@@ -247,9 +245,7 @@ class ExtrasMixin:
         self._extras = extras_tables(ctx)
         self._extras["branches"] = list(branches)
         self._extras["profiles"] = list(profiles)
-        self._extras["distro_profiles"] = dict(
-            ctx.get("distro_profiles") or {}
-        )
+        self._extras["distro_profiles"] = dict(ctx.get("distro_profiles") or {})
         # Rappel qui reçoit le mot de passe en clair (None pour le défaut
         # public) : la seule sortie du clair hors de l'écran. Absent, le clair
         # reste dans le champ et la spec dit seulement s'il est le défaut.
@@ -265,9 +261,7 @@ class ExtrasMixin:
                 [k for k, _lbl in tab["desktops"]],
                 tab["desktops_by_distro"],
             )
-            tab["desktops"] = [
-                (k, lbl) for k, lbl in tab["desktops"] if k in cles
-            ]
+            tab["desktops"] = [(k, lbl) for k, lbl in tab["desktops"] if k in cles]
 
     # ------------------------------------------------------------------ #
     # Les widgets
@@ -306,9 +300,7 @@ class ExtrasMixin:
             id="f_prod",
         )
         if tab["app_stores"]:
-            yield Static(
-                t("Application store:"), id="t_store", classes="grouptitle"
-            )
+            yield Static(t("Application store:"), id="t_store", classes="grouptitle")
             with RadioSet(id="f_store"):
                 for i, (_k, label) in enumerate(tab["app_stores"]):
                     yield RadioButton(label, value=i == 0)
@@ -360,9 +352,7 @@ class ExtrasMixin:
         aucune des VM retenues n'est sur une architecture que mise sert."""
         from textual.widgets import RadioButton, RadioSet, Static
 
-        yield Static(
-            t("Python interpreter:"), id="t_python", classes="grouptitle"
-        )
+        yield Static(t("Python interpreter:"), id="t_python", classes="grouptitle")
         with RadioSet(id="f_python"):
             yield RadioButton(t("mise (precompiled, faster)"), value=True)
             yield RadioButton(t("pyenv (compiles from source)"))
@@ -404,9 +394,7 @@ class ExtrasMixin:
             )
         elif decks:
             noms = ", ".join(device_label(d) for d in decks)
-            yield Static(
-                f"    {t('Plugged into the host:')} {noms}", id="t_usb_deck"
-            )
+            yield Static(f"    {t('Plugged into the host:')} {noms}", id="t_usb_deck")
             yield Static(
                 f"    {t('They go to the first graphical VM only.')}",
                 id="t_usb_deck_first",
@@ -522,9 +510,7 @@ class ExtrasMixin:
                 if isinstance(liaison, Binding)
                 else liaison[:3]
             )
-            touche = lisibles.get(
-                key, key.upper() if key[1:].isdigit() else key
-            )
+            touche = lisibles.get(key, key.upper() if key[1:].isdigit() else key)
             touches, _ = actions.get(action, ([], label))
             touches.append(touche)
             actions[action] = (touches, label)
@@ -745,8 +731,7 @@ class ExtrasMixin:
             return
         self.copy_to_clipboard(clair)
         self.notify(
-            f"{t('Password copied.')}\n"
-            f"{t('Needs an OSC 52 capable terminal.')}",
+            f"{t('Password copied.')}\n{t('Needs an OSC 52 capable terminal.')}",
             title=t("Clipboard"),
             markup=False,
         )
@@ -788,9 +773,7 @@ class ExtrasMixin:
         Proxmox, choisir Odoo 18 est une vraie surcharge même quand c'est
         aussi la valeur commune."""
         if i < len(self.rows):
-            impose = self._extras["distro_profiles"].get(
-                self.rows[i]["vm"]["distro"]
-            )
+            impose = self._extras["distro_profiles"].get(self.rows[i]["vm"]["distro"])
             if impose:
                 return impose[1]
         return self._profile_cmd()
@@ -956,9 +939,7 @@ class ExtrasMixin:
         note = self._widget("#storewarn")
         if note is not None:
             note.update(
-                ""
-                if needed
-                else f"  {t('No graphical VM on a snap-based distro.')}"
+                "" if needed else f"  {t('No graphical VM on a snap-based distro.')}"
             )
 
     def _render_tools(self) -> None:
@@ -981,9 +962,7 @@ class ExtrasMixin:
             # Un outil de la phase « après » vit DANS le dépôt ERPLibre :
             # sans installation, il n'a rien où s'installer, bureau ou pas.
             offert = (
-                installe
-                if tab["tool_phases"].get(key) == "after"
-                else quelque_chose
+                installe if tab["tool_phases"].get(key) == "after" else quelque_chose
             )
             widget.disabled = not (usable and offert)
         picked = self._vm_tools()
@@ -998,8 +977,7 @@ class ExtrasMixin:
         note = self._widget("#toolwarn")
         if note is not None:
             note.update(
-                f"  ⚠ {t('Partly skipped (arch or desktop):')} "
-                f"{', '.join(skipped)}"
+                f"  ⚠ {t('Partly skipped (arch or desktop):')} {', '.join(skipped)}"
                 if skipped
                 else ""
             )
@@ -1063,10 +1041,7 @@ class ExtrasMixin:
 
         case = self._widget("#f_usb_deck")
         coche = bool(
-            case is not None
-            and case.value
-            and case.display
-            and self._usb_offered()
+            case is not None and case.value and case.display and self._usb_offered()
         )
         if not coche:
             return {"usb_hostdev": [], "spice_usbredir": False}

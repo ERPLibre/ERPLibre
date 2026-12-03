@@ -161,9 +161,7 @@ class WireguardDriver(VpnDriver):
         if runner.dry_run:
             return True
 
-        addresses = (
-            ", ".join(interface_addresses(self.iface)) or "sans adresse"
-        )
+        addresses = ", ".join(interface_addresses(self.iface)) or "sans adresse"
         runner.ok(f"interface {self.iface} : {addresses}")
         # Les routes appartiennent à wg-quick, via AllowedIPs. Rien à
         # ajouter ici — voir l'en-tête du fichier.
@@ -249,9 +247,7 @@ class WireguardDriver(VpnDriver):
                 (
                     f"horodatage {latest}"
                     if latest
-                    else (out.strip().splitlines() or ["wg muet (sudo ?)"])[
-                        -1
-                    ][:120]
+                    else (out.strip().splitlines() or ["wg muet (sudo ?)"])[-1][:120]
                 ),
             )
         ]

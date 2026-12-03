@@ -112,9 +112,7 @@ class LePlan(unittest.TestCase):
             self.assertEqual("live", step["view"])
 
     def test_a_stopped_vm_has_nothing_to_restart(self):
-        detach, attach = self._plan(
-            domaine(XHCI, VNC, HOSTDEV_LIVE), running=False
-        )
+        detach, attach = self._plan(domaine(XHCI, VNC, HOSTDEV_LIVE), running=False)
         self.assertEqual([], attach)
         self.assertEqual(1, len(detach))
         self.assertIn("skip", detach[0])
@@ -159,9 +157,7 @@ class LeMenu(_Cas):
         self.hv.etat = "shut off"
         out = self.jouer("_qemu_usb_restart", ["1"])
         self.assertEqual([], self.hv.commandes)
-        self.assertIn(
-            todo_i18n.t("The VM is not running: nothing to restart."), out
-        )
+        self.assertIn(todo_i18n.t("The VM is not running: nothing to restart."), out)
 
     def test_an_unplugged_device_is_never_detached(self):
         self.devices = [AUTRE]
@@ -179,16 +175,12 @@ class LeMenu(_Cas):
     def test_nothing_attached_says_so(self):
         self.hv.config = self.hv.live = domaine(XHCI, VNC)
         out = self.jouer("_qemu_usb_restart", ["1"])
-        self.assertIn(
-            todo_i18n.t("No USB device is attached to this VM."), out
-        )
+        self.assertIn(todo_i18n.t("No USB device is attached to this VM."), out)
 
     def test_the_deck_service_is_stopped_first_on_consent(self):
         self.service = {"installed": True, "active": True}
         self.jouer("_qemu_usb_restart", ["1", "1", "y", "y"])
-        self.assertEqual(
-            f"systemctl --user stop {UNITE}", self.hv.commandes[0]
-        )
+        self.assertEqual(f"systemctl --user stop {UNITE}", self.hv.commandes[0])
         self.assertIn("detach-device", self.hv.commandes[1])
         self.assertIn("attach-device", self.hv.commandes[2])
 
@@ -218,9 +210,7 @@ class LeMenu(_Cas):
         )()
         out = self.jouer("_qemu_usb_restart", ["1", "1", "y", "y", "y"])
         self.assertIn(todo_i18n.t("The device is detached from the VM."), out)
-        self.assertEqual(
-            f"systemctl --user start {UNITE}", self.hv.commandes[-1]
-        )
+        self.assertEqual(f"systemctl --user start {UNITE}", self.hv.commandes[-1])
 
     def test_a_remote_vm_goes_through_its_proxyjump_without_sudo(self):
         self.distant()

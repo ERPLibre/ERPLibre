@@ -153,9 +153,7 @@ class LaCommandeDistante(unittest.TestCase):
         import re
 
         cite = r"(?:'(?:[^']|'\"'\"')*'|[^\s']+)"
-        garde = re.compile(
-            rf"grep -qF {cite} \S+ 2>/dev/null \|\| echo {cite} >> \S+"
-        )
+        garde = re.compile(rf"grep -qF {cite} \S+ 2>/dev/null \|\| echo {cite} >> \S+")
         for agent in ("claude", "opencode"):
             cmd = self._cmd(agent)
             with self.subTest(agent=agent):
@@ -168,9 +166,7 @@ class LaCommandeDistante(unittest.TestCase):
         ailleurs, rtk resterait introuvable dans la VM."""
         for agent in ("claude", "opencode"):
             with self.subTest(agent=agent):
-                self.assertIn(
-                    'export PATH="$HOME/.local/bin:$PATH"', self._cmd(agent)
-                )
+                self.assertIn('export PATH="$HOME/.local/bin:$PATH"', self._cmd(agent))
 
     def test_an_identical_path_line_is_not_written_twice(self):
         """Claude Code S'INSTALLE dans ~/.local/bin : deux lignes identiques
@@ -341,9 +337,7 @@ class LeComplementApresClone(unittest.TestCase):
         Forgejo et une heure pour le SDK Android."""
         todo = TODO.__new__(TODO)
         cmd = todo._qemu_after_remote_cmd(("aidev", "forgejo"), False)
-        self.assertLess(
-            cmd.index("core.hooksPath"), cmd.index("install_forgejo.sh")
-        )
+        self.assertLess(cmd.index("core.hooksPath"), cmd.index("install_forgejo.sh"))
 
     def test_it_reaches_the_full_remote_command(self):
         """L'épreuve du bout en bout : sans cela, la moitié « dépôt » de la
@@ -357,9 +351,7 @@ class LeComplementApresClone(unittest.TestCase):
         """Écarter en silence laisse croire qu'une case cochée a été
         honorée. Les installations, elles, ont bien lieu."""
         todo = TODO.__new__(TODO)
-        cmd = todo._qemu_erplibre_remote_cmd(
-            "", tools=("aidev",), desktop="gnome"
-        )
+        cmd = todo._qemu_erplibre_remote_cmd("", tools=("aidev",), desktop="gnome")
         self.assertIn("starship", cmd)
         self.assertNotIn("core.hooksPath", cmd)
         self.assertIn("⚠", cmd)
@@ -384,9 +376,7 @@ class LIdentiteGit(unittest.TestCase):
 
     def test_what_was_typed_wins(self):
         cc = DQ.build_cloud_config(
-            self._args(
-                git_name="Une Personne", git_email="qui@exemple.invalid"
-            ),
+            self._args(git_name="Une Personne", git_email="qui@exemple.invalid"),
             None,
             [],
         )
@@ -572,9 +562,7 @@ class LeVerdictDesOutilsAmont(unittest.TestCase):
                 self.assertEqual(0, fini.returncode, fini.stderr[-400:])
                 self.assertIn("FIN", fini.stdout)
                 for nom in ("rtk", "starship", agent):
-                    self.assertIn(
-                        f"⚠ {nom} not installed (see above)", fini.stdout
-                    )
+                    self.assertIn(f"⚠ {nom} not installed (see above)", fini.stdout)
 
     def test_a_posed_tool_gives_its_version(self):
         """opencode s'installe hors du PATH de ce shell : c'est le chemin
@@ -616,9 +604,7 @@ class LeVerdictDesOutilsAmont(unittest.TestCase):
         dedans = re.search(r"\| sudo timeout -k (\d+) (\d+) sh -s -- -y$", vm)
         self.assertIsNotNone(dedans, vm)
         cmd = TODO.__new__(TODO)._qemu_aidev_remote_cmd("claude")
-        dehors = re.search(
-            r"timeout (\d+) sh -c " + re.escape(shlex.quote(vm)), cmd
-        )
+        dehors = re.search(r"timeout (\d+) sh -c " + re.escape(shlex.quote(vm)), cmd)
         self.assertIsNotNone(dehors, "la pose de starship n'est plus bornée")
         self.assertLess(
             int(dedans.group(1)) + int(dedans.group(2)), int(dehors.group(1))
@@ -664,9 +650,7 @@ class LeHookDuPrompt(unittest.TestCase):
     def test_with_the_binary_it_starts_starship(self):
         for shell in ("bash", "zsh"):
             with self.subTest(shell=shell):
-                fini = self._sourcer(
-                    {"starship": 'echo "echo INIT-$2"\n'}, shell
-                )
+                fini = self._sourcer({"starship": 'echo "echo INIT-$2"\n'}, shell)
                 self.assertEqual(0, fini.returncode, fini.stderr)
                 self.assertIn(f"INIT-{shell}", fini.stdout)
 

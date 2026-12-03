@@ -82,12 +82,8 @@ class TestCatalogue(unittest.TestCase):
         « fedora-cloud-9 », et la téléchargerait une seconde fois."""
         for bureau in (False, True):
             with self.subTest(bureau=bureau):
-                pve = DQ.default_image_name(
-                    "proxmox", "trixie", "amd64", "9", bureau
-                )
-                deb = DQ.default_image_name(
-                    "debian", "trixie", "amd64", "13", bureau
-                )
+                pve = DQ.default_image_name("proxmox", "trixie", "amd64", "9", bureau)
+                deb = DQ.default_image_name("debian", "trixie", "amd64", "13", bureau)
                 self.assertEqual(deb, pve)
                 self.assertEqual("debian-13-generic-amd64.qcow2", pve)
 
@@ -284,9 +280,7 @@ class TestLeScript(unittest.TestCase):
     def test_another_distribution_is_refused_by_name(self):
         """Le script s'installe SUR Debian : le dire vaut mieux qu'un apt qui
         échouera sur un dépôt introuvable."""
-        with tempfile.NamedTemporaryFile(
-            "w", suffix=".os", delete=False
-        ) as fh:
+        with tempfile.NamedTemporaryFile("w", suffix=".os", delete=False) as fh:
             fh.write("ID=ubuntu\nVERSION_CODENAME=noble\n")
             chemin = fh.name
         self.addCleanup(os.unlink, chemin)
@@ -347,9 +341,7 @@ class TestLeScript(unittest.TestCase):
             },
         )
         self.assertEqual(0, res.returncode, res.stdout + res.stderr)
-        ligne = [
-            x for x in res.stdout.splitlines() if "remove linux-image" in x
-        ]
+        ligne = [x for x in res.stdout.splitlines() if "remove linux-image" in x]
         self.assertTrue(ligne, res.stdout)
         self.assertIn("linux-image-6.12.0-amd64", ligne[0])
         self.assertNotIn("pve", ligne[0])
@@ -404,9 +396,7 @@ class TestLeScript(unittest.TestCase):
     def _esp(self, avec_secours):
         """Fausse partition EFI : un stub Debian, et le chemin de secours."""
         racine = tempfile.mkdtemp()
-        self.addCleanup(
-            lambda: subprocess.run(["rm", "-rf", racine], check=False)
-        )
+        self.addCleanup(lambda: subprocess.run(["rm", "-rf", racine], check=False))
         deb = pathlib.Path(racine, "EFI", "debian")
         boot = pathlib.Path(racine, "EFI", "BOOT")
         deb.mkdir(parents=True)
@@ -438,9 +428,7 @@ class TestLeScript(unittest.TestCase):
 
     def test_an_esp_without_any_stub_is_said_not_guessed(self):
         racine = tempfile.mkdtemp()
-        self.addCleanup(
-            lambda: subprocess.run(["rm", "-rf", racine], check=False)
-        )
+        self.addCleanup(lambda: subprocess.run(["rm", "-rf", racine], check=False))
         pathlib.Path(racine, "EFI", "BOOT").mkdir(parents=True)
         res = self._lance(["--dry-run"], env={"PVE_ESP": racine})
         self.assertIn("aucun grub.cfg à recopier", res.stdout)

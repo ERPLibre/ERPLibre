@@ -160,8 +160,7 @@ class TestReSettlingDoesNotStarveTheUncustomizedSibling(ResizeCase):
             self.assertGreaterEqual(
                 widget.region.width,
                 PANE_SIZE_MIN,
-                f"{name}.width = {widget.region.width}, attendu >="
-                f" {PANE_SIZE_MIN}",
+                f"{name}.width = {widget.region.width}, attendu >= {PANE_SIZE_MIN}",
             )
 
     async def test_an_extra_no_op_grow_does_not_starve_list_pane(self):
@@ -363,9 +362,7 @@ class TestPaneSizingIgnoresThePanesOwnRegion(ResizeCase):
             await pilot.pause()
             await pilot.pause()
 
-            self.assertTrue(
-                calls, "le réglage des tailles n'a pas tourné du tout"
-            )
+            self.assertTrue(calls, "le réglage des tailles n'a pas tourné du tout")
             self._assert_every_pane_at_or_above_minimum(app)
 
     async def test_settling_never_reads_the_region_of_the_pane_it_sizes(self):
@@ -387,16 +384,12 @@ class TestPaneSizingIgnoresThePanesOwnRegion(ResizeCase):
             # `_resize_focused_pane` lit LÉGITIMEMENT la région du volet (la
             # taille vive que l'utilisateur veut incrémenter), et cette
             # lecture-là ne suit aucun effacement.
-            self._lie_about_pane_regions(
-                app, Region(0, 0, 999, 999), reads, calls
-            )
+            self._lie_about_pane_regions(app, Region(0, 0, 999, 999), reads, calls)
             await pilot.resize_terminal(81, 24)
             await pilot.pause()
             await pilot.pause()
 
-            self.assertTrue(
-                calls, "le réglage des tailles n'a pas tourné du tout"
-            )
+            self.assertTrue(calls, "le réglage des tailles n'a pas tourné du tout")
             self.assertEqual(
                 reads,
                 [],

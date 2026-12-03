@@ -91,9 +91,7 @@ class TestConfigurationDejaEnPlace(unittest.TestCase):
 
     def test_on_peut_garder_la_permissive_en_le_disant(self):
         """Un choix, pas un oubli : il faut le declarer."""
-        fait, _ = self._jouer(
-            'listen-http: ":8080"\n', {"NTFY_GARDER_CONFIG": "1"}
-        )
+        fait, _ = self._jouer('listen-http: ":8080"\n', {"NTFY_GARDER_CONFIG": "1"})
         self.assertEqual(fait.returncode, 0, fait.stderr)
 
     def test_sans_config_l_installateur_ecrit_la_sienne(self):

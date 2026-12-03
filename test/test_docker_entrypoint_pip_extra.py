@@ -73,9 +73,7 @@ class TestEntrypointPipExtra(unittest.TestCase):
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertIsNone(self._lines(self.odoo_log))
         self.assertIsNone(self._lines(self.erplibre_log))
-        self.assertEqual(
-            self._lines(self.suite_log), ["odoo", "--workers", "2"]
-        )
+        self.assertEqual(self._lines(self.suite_log), ["odoo", "--workers", "2"])
 
     def test_each_word_is_one_requirement(self):
         res = self._run(odoo="humanize  pyotp==2.9.0 phonenumbers>=8.13,<9")
@@ -86,18 +84,14 @@ class TestEntrypointPipExtra(unittest.TestCase):
         self.assertEqual(
             pip[-3:], ["humanize", "pyotp==2.9.0", "phonenumbers>=8.13,<9"]
         )
-        self.assertEqual(
-            self._lines(self.suite_log), ["odoo", "--workers", "2"]
-        )
+        self.assertEqual(self._lines(self.suite_log), ["odoo", "--workers", "2"])
 
     def test_each_list_goes_to_its_venv(self):
         res = self._run(odoo="humanize", erplibre="rich==13.7.1")
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertEqual(self._lines(self.odoo_log)[-1], "humanize")
         self.assertEqual(self._lines(self.erplibre_log)[-1], "rich==13.7.1")
-        self.assertEqual(
-            self._lines(self.suite_log), ["odoo", "--workers", "2"]
-        )
+        self.assertEqual(self._lines(self.suite_log), ["odoo", "--workers", "2"])
 
     def test_erplibre_list_alone_needs_no_odoo_venv(self):
         os.remove(os.path.join(self.tmp.name, ".erplibre-version"))

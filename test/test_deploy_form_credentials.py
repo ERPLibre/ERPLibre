@@ -118,9 +118,7 @@ class _Base(AsyncCase):
         else:
             from script.todo.proxmox_deploy_form import run_proxmox_form
 
-            self.app = run_proxmox_form(
-                contexte_proxmox(self.puits), run_app=False
-            )
+            self.app = run_proxmox_form(contexte_proxmox(self.puits), run_app=False)
 
     async def monte(self, pilote):
         from textual.widgets import SelectionList
@@ -153,9 +151,7 @@ class _Commun:
             await self.monte(pilote)
             self.assertEqual(VM_PASSWORD_DEFAULT, self.champ().value)
             self.assertTrue(self.champ().password)
-            self.assertEqual(
-                VM_USER_DEFAULT, app.query_one("#f_vm_user").value
-            )
+            self.assertEqual(VM_USER_DEFAULT, app.query_one("#f_vm_user").value)
             self.assertFalse(app.query_one("#keepnote").display)
             valeurs = app._form_values()
             self.assertEqual(VM_USER_DEFAULT, valeurs["user"])
@@ -341,9 +337,7 @@ class TestQemu(_Commun, _Base):
                 await pilote.pause()
                 self.assertTrue(app.is_running)
                 erreurs = [
-                    str(n.message)
-                    for n in app._notifications
-                    if n.severity == "error"
+                    str(n.message) for n in app._notifications if n.severity == "error"
                 ]
         self.assertTrue(erreurs)
         self.assertIn("CalledProcessError", erreurs[-1])
@@ -358,9 +352,7 @@ class TestQemu(_Commun, _Base):
                     self.champ().value = SONDE
                     app.action_dump_state()
                     await pilote.pause()
-                chemin = os.path.join(
-                    home, ".erplibre", "deploy-form-dump.txt"
-                )
+                chemin = os.path.join(home, ".erplibre", "deploy-form-dump.txt")
                 with open(chemin, encoding="utf-8") as fh:
                     texte = fh.read()
         self.assertNotIn(SONDE, texte)
@@ -409,9 +401,7 @@ class TestProxmox(_Commun, _Base):
             await pilote.pause()
             self.assertTrue(app.is_running)
             erreurs = [
-                str(n.message)
-                for n in app._notifications
-                if n.severity == "error"
+                str(n.message) for n in app._notifications if n.severity == "error"
             ]
         self.assertEqual([message], erreurs)
 

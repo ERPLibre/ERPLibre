@@ -57,9 +57,7 @@ def systeme(test, distro):
     patch = mock.patch.object(
         sc.shutil,
         "which",
-        side_effect=lambda b: (
-            f"/usr/bin/{b}" if b == BINAIRE[distro] else None
-        ),
+        side_effect=lambda b: f"/usr/bin/{b}" if b == BINAIRE[distro] else None,
     )
     return chemin, patch
 
@@ -102,9 +100,7 @@ class TestLesPlans(unittest.TestCase):
                 self.assertEqual(self.plan(distro, "htop")[-1], commande)
 
     def test_apt_refreshes_its_index_first(self):
-        self.assertEqual(
-            self.plan("debian", "htop")[0], ["sudo", "apt-get", "update"]
-        )
+        self.assertEqual(self.plan("debian", "htop")[0], ["sudo", "apt-get", "update"])
         self.assertEqual(len(self.plan("arch", "htop")), 1)
 
     def test_the_distribution_wins_over_a_foreign_binary(self):
@@ -209,9 +205,7 @@ class TestLeMenu(unittest.TestCase):
                 sc,
                 "plan_installation",
                 return_value=(
-                    plan
-                    if plan is not None
-                    else [["sudo", "pacman", "-S", "x"]]
+                    plan if plan is not None else [["sudo", "pacman", "-S", "x"]]
                 ),
             ),
             mock.patch("builtins.input", side_effect=reponses),
@@ -232,9 +226,7 @@ class TestLeMenu(unittest.TestCase):
 
     def test_an_installed_tool_runs_sorted_by_memory(self):
         lances, _ = self.lancer(["2"], installes=("top", "htop"))
-        self.assertEqual(
-            lances, [["/usr/bin/htop", "--sort-key", "PERCENT_MEM"]]
-        )
+        self.assertEqual(lances, [["/usr/bin/htop", "--sort-key", "PERCENT_MEM"]])
 
     def test_enter_runs_nothing(self):
         self.assertEqual(self.lancer([""])[0], [])
@@ -247,9 +239,7 @@ class TestLeMenu(unittest.TestCase):
 
     def test_installed_then_launched(self):
         lances, _ = self.lancer(["3", "o"], apres_installation=("btop",))
-        self.assertEqual(
-            lances, [["sudo", "pacman", "-S", "x"], ["/usr/bin/btop"]]
-        )
+        self.assertEqual(lances, [["sudo", "pacman", "-S", "x"], ["/usr/bin/btop"]])
 
     def test_a_failed_install_launches_nothing(self):
         lances, vu = self.lancer(["4", "o"], retours=[1])

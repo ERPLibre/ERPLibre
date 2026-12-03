@@ -121,9 +121,7 @@ def run_deploy_form(ctx, run_app: bool = True):
     # en accord avec la première aurait fini par en différer, et la marge
     # serait revenue sans qu'on le voie. Jugé sur la commande effective de la
     # rangée : un choix explicite compte donc autant que la règle du système.
-    no_erplibre = {
-        impose[1].strip() for impose in distro_profiles.values() if impose
-    }
+    no_erplibre = {impose[1].strip() for impose in distro_profiles.values() if impose}
     branches = branch_order(
         ctx.get("branches") or ["master"], ctx.get("branch_current")
     )
@@ -276,10 +274,7 @@ def run_deploy_form(ctx, run_app: bool = True):
                         disabled=True,
                     )
                     yield Select(
-                        [
-                            (f"{m} ({m // 1024}G)", m)
-                            for m in ctx["ram_presets"]
-                        ]
+                        [(f"{m} ({m // 1024}G)", m) for m in ctx["ram_presets"]]
                         + [(t("free value…"), FREE)],
                         prompt=t("RAM: 2048 or 8G"),
                         id="f_ram",
@@ -328,9 +323,7 @@ def run_deploy_form(ctx, run_app: bool = True):
                     )
                     yield Select(
                         [(b, b) for b in branches],
-                        value=branch_default(
-                            branches, ctx.get("branch_current")
-                        ),
+                        value=branch_default(branches, ctx.get("branch_current")),
                         allow_blank=False,
                         id="f_branch",
                     )
@@ -408,9 +401,7 @@ def run_deploy_form(ctx, run_app: bool = True):
                     yield Static(f"  {t('RAM hotplug (virtio-mem)')}")
                     yield Input(
                         value=str(defaults.get("hotplug_ram") or ""),
-                        placeholder=t(
-                            "RAM hotplug (virtio-mem): empty = none"
-                        ),
+                        placeholder=t("RAM hotplug (virtio-mem): empty = none"),
                         id="f_hotplug_ram",
                     )
                     yield Static(
@@ -677,16 +668,10 @@ def run_deploy_form(ctx, run_app: bool = True):
                 "disk": vm["disk"],
                 "desktop": vm.get("desktop") or "",
                 "branch": vm.get("branch") or self._branch(),
-                "install_cmd": (
-                    vm.get("install_cmd") or self._row_default_cmd(index)
-                ),
+                "install_cmd": (vm.get("install_cmd") or self._row_default_cmd(index)),
                 "install_label": (
                     vm.get("install_label")
-                    or (
-                        profiles[self._row_profile_index(index)][0]
-                        if profiles
-                        else ""
-                    )
+                    or (profiles[self._row_profile_index(index)][0] if profiles else "")
                 ),
             }
 
@@ -729,9 +714,7 @@ def run_deploy_form(ctx, run_app: bool = True):
             # différaient d'une machine à l'autre.
             tools = self._vm_tools()
             for i, row in enumerate(self.rows):
-                cmd_vm = (
-                    row["vm"].get("install_cmd") or self._profile_cmd() or ""
-                )
+                cmd_vm = row["vm"].get("install_cmd") or self._profile_cmd() or ""
                 if installe and cmd_vm.strip() not in no_erplibre:
                     row["disk_gb"] += extra_disk
                 # Le bureau et les outils ne pèsent que sur les VM qui
@@ -786,9 +769,7 @@ def run_deploy_form(ctx, run_app: bool = True):
                 # Une autre architecture : la liste elle-même change.
                 widget.clear_options()
                 for i, e in enumerate(entries):
-                    widget.add_option(
-                        (entry_label(e), i, entry_key(e) in keys)
-                    )
+                    widget.add_option((entry_label(e), i, entry_key(e) in keys))
                 self._entries_before = entries
                 return
             # Même liste : la reconstruire perdrait sa position de défilement.
@@ -906,9 +887,7 @@ def run_deploy_form(ctx, run_app: bool = True):
                         # des champs vivent un niveau plus bas, dans un parent
                         # neuf — la collision ne les touche pas. On atteint
                         # donc la carte par son RANG.
-                        classes=(
-                            "vmcard locked" if key in self.locked else "vmcard"
-                        ),
+                        classes=("vmcard locked" if key in self.locked else "vmcard"),
                     )
                 )
 
@@ -983,9 +962,7 @@ def run_deploy_form(ctx, run_app: bool = True):
                         continue
                     # Une valeur libre déjà saisie n'est dans aucune liste :
                     # liste vide, la saisie à côté porte le nombre.
-                    sel.value = (
-                        vm[field] if vm[field] in presets else SELECT_NULL
-                    )
+                    sel.value = vm[field] if vm[field] in presets else SELECT_NULL
                 for wid, value in (
                     (f"#v{i}_type", vm.get("desktop") or SERVER),
                     (f"#v{i}_branch", vm.get("branch") or self._branch()),
@@ -1023,9 +1000,7 @@ def run_deploy_form(ctx, run_app: bool = True):
             else:
                 for i, r in enumerate(self.rows):
                     try:
-                        self.query_one(f"#h{i}", Static).update(
-                            self._row_head(i, r)
-                        )
+                        self.query_one(f"#h{i}", Static).update(self._row_head(i, r))
                     except Exception:
                         pass
                 self._refresh_row_widgets()
@@ -1033,8 +1008,7 @@ def run_deploy_form(ctx, run_app: bool = True):
                 # Rien de coché : un total à zéro n'apprend rien, on dit
                 # plutôt comment remplir la liste.
                 self.query_one("#totals", Static).update(
-                    f"  {t('Tick what to deploy')} — "
-                    f"{t('F7 main versions · F6 all')}"
+                    f"  {t('Tick what to deploy')} — {t('F7 main versions · F6 all')}"
                 )
                 return
             n, cpus, ram, disk = plan_totals(self.rows)
@@ -1063,9 +1037,7 @@ def run_deploy_form(ctx, run_app: bool = True):
             # machine qui ne sera pas créée.
             skipped = sum(1 for r in self.rows if r["state"] == "exists")
             skip_txt = (
-                f"   ({skipped} {t('already defined, not counted')})"
-                if skipped
-                else ""
+                f"   ({skipped} {t('already defined, not counted')})" if skipped else ""
             )
             self.query_one("#totals", Static).update(
                 f"  {n} {t('VMs')} · {cpus} vCPU · {ram} Mo · "
@@ -1139,9 +1111,7 @@ def run_deploy_form(ctx, run_app: bool = True):
                 # défaut à comparer, mais une saisie libre à révéler.
                 if event.value is FREE:
                     self._row_free(index, field, True)
-                    self._set_override(
-                        index, field, self._read_row_free(index, field)
-                    )
+                    self._set_override(index, field, self._read_row_free(index, field))
                 elif event.value is not SELECT_NULL:
                     if self._row_echo(index, field, event.value):
                         return
@@ -1158,9 +1128,7 @@ def run_deploy_form(ctx, run_app: bool = True):
                 return
             if event.select.id in ("f_branch", "f_profile_install"):
                 self._clear_overrides(
-                    ("branch",)
-                    if event.select.id == "f_branch"
-                    else ("install_cmd",)
+                    ("branch",) if event.select.id == "f_branch" else ("install_cmd",)
                 )
                 self._recompute()
                 return
@@ -1224,9 +1192,7 @@ def run_deploy_form(ctx, run_app: bool = True):
                 self._hist_row(key, self._rename)
                 return
             if re.match(r"l\d+$", event.button.id or ""):
-                self._hist_row(
-                    key, lambda i: self._set_lock(i, key not in self.locked)
-                )
+                self._hist_row(key, lambda i: self._set_lock(i, key not in self.locked))
 
         def on_checkbox_changed(self, event) -> None:
             if self.credentials_on_checkbox(event):
@@ -1303,12 +1269,8 @@ def run_deploy_form(ctx, run_app: bool = True):
                 "monitor": monitor,
                 "gpu3d": self.query_one("#f_gpu3d", Checkbox).value,
                 # Illisible, il vaut 0 ici ; F5 le refuse en le disant.
-                "max_ram": parse_ram(
-                    self.query_one("#f_max_ram", Input).value
-                ),
-                "hotplug_ram": parse_ram(
-                    self.query_one("#f_hotplug_ram", Input).value
-                ),
+                "max_ram": parse_ram(self.query_one("#f_max_ram", Input).value),
+                "hotplug_ram": parse_ram(self.query_one("#f_hotplug_ram", Input).value),
                 # La case n'existe que si le cache tourne : la chercher
                 # toujours ferait lever le formulaire là où il n'y a pas de
                 # cache, c'est-à-dire sur la plupart des hôtes.
@@ -1319,13 +1281,9 @@ def run_deploy_form(ctx, run_app: bool = True):
                 "offline": offline,
                 "ai_agent": self.query_one("#f_ai_agent", Select).value,
                 "git_name": self.query_one("#f_git_name", Input).value.strip(),
-                "git_email": self.query_one(
-                    "#f_git_email", Input
-                ).value.strip(),
+                "git_email": self.query_one("#f_git_email", Input).value.strip(),
                 "res_label": (
-                    t("custom")
-                    if self.profile == "custom"
-                    else f"x{self.profile}"
+                    t("custom") if self.profile == "custom" else f"x{self.profile}"
                 ),
                 "ssh_key": os.path.expanduser(key) if key else "",
                 **self.extras_values(),
@@ -1357,9 +1315,7 @@ def run_deploy_form(ctx, run_app: bool = True):
                 # Empreinte incalculable : l'écran le dit et reste ouvert.
                 self.notify(str(exc), severity="error", markup=False)
                 return
-            self.push_screen(
-                preview_screen()(lines or [t("Nothing selected.")])
-            )
+            self.push_screen(preview_screen()(lines or [t("Nothing selected.")]))
 
         def action_dump_state(self) -> None:
             """Écrit l'état COMPLET dans un fichier, widgets ET modèle.
@@ -1463,9 +1419,7 @@ def run_deploy_form(ctx, run_app: bool = True):
             # d'installation qui échoue sur « Impossible de trouver le
             # paquet ». F5 à nouveau vaut passage outre — le journal peut
             # avoir tourné, ou le cache avoir été rempli autrement.
-            if spec.get("offline") and not getattr(
-                self, "_offline_ack", False
-            ):
+            if spec.get("offline") and not getattr(self, "_offline_ack", False):
                 motifs = motifs_hors_ligne(spec["vms"])
                 if motifs:
                     self._offline_ack = True

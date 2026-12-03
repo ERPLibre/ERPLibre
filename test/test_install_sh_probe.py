@@ -30,10 +30,7 @@ exit 1
 
 def el_mineure(executable):
     """Rend la sortie de la fonction el_mineure d'install.sh sur l'exécutable."""
-    script = (
-        "source <(sed -n '/^el_mineure()/,/^}/p' install.sh); "
-        'el_mineure "$1"'
-    )
+    script = "source <(sed -n '/^el_mineure()/,/^}/p' install.sh); el_mineure \"$1\""
     return subprocess.run(
         ["bash", "-c", script, "sonde", executable],
         cwd=RACINE,

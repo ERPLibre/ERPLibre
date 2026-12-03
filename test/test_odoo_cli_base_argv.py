@@ -97,15 +97,11 @@ class TestReplaceImageOption(unittest.TestCase):
     def test_load_avec_base(self):
         self.assertEqual(
             ["-f", "base_bidon", self.IMG],
-            A.replace_image_option(
-                "load", ["-f", "base_bidon", "--image", "img"]
-            ),
+            A.replace_image_option("load", ["-f", "base_bidon", "--image", "img"]),
         )
 
     def test_load_sans_base(self):
-        self.assertEqual(
-            [self.IMG], A.replace_image_option("load", ["--image", "img"])
-        )
+        self.assertEqual([self.IMG], A.replace_image_option("load", ["--image", "img"]))
 
     def test_dump(self):
         self.assertEqual(
@@ -154,12 +150,8 @@ class TestReplaceImageOption(unittest.TestCase):
             ["--image", "img", "base_bidon", "-f"],
         ):
             ns = load.parse_args(A.replace_image_option("load", args))
-            self.assertEqual(
-                ("base_bidon", self.IMG), (ns.database, ns.dump_file)
-            )
-        ns = load.parse_args(
-            A.replace_image_option("load", ["--image", "img", "-n"])
-        )
+            self.assertEqual(("base_bidon", self.IMG), (ns.database, ns.dump_file))
+        ns = load.parse_args(A.replace_image_option("load", ["--image", "img", "-n"]))
         self.assertEqual(
             (None, self.IMG, True), (ns.database, ns.dump_file, ns.neutralize)
         )

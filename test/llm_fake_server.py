@@ -439,8 +439,7 @@ def _principal(arguments):
 
     analyseur = argparse.ArgumentParser(
         description=(
-            "Un serveur LLM de façade, pour diagnostiquer un client sans"
-            " modèle."
+            "Un serveur LLM de façade, pour diagnostiquer un client sans modèle."
         )
     )
     analyseur.add_argument(

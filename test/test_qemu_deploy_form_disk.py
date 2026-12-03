@@ -69,8 +69,7 @@ class TestOrdreDuCatalogue(unittest.TestCase):
         ctx = contexte()
         for arch, entrees in ctx["catalog"].items():
             cles = [
-                (e["distro"], version_key(e["version"]), e["arch"])
-                for e in entrees
+                (e["distro"], version_key(e["version"]), e["arch"]) for e in entrees
             ]
             with self.subTest(arch=arch):
                 self.assertEqual(sorted(cles), cles)
@@ -138,9 +137,7 @@ class TestLigneDeTotaux(unittest.TestCase):
                 await pilote.pause()
                 await pilote.pause()
                 widget = app.query_one("#totals", Static)
-                vu["ligne"] = str(
-                    getattr(widget, "_content", "") or widget.render()
-                )
+                vu["ligne"] = str(getattr(widget, "_content", "") or widget.render())
                 vu["vms"] = len(app.vms)
 
         asyncio.run(scenario())

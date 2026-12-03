@@ -196,10 +196,7 @@ class AsyncioPool:
         return self._lst_result
 
     def print_status(self):
-        print(
-            " Status: coros:%s - futures:%s"
-            % (len(self._coros), len(self._futures))
-        )
+        print(" Status: coros:%s - futures:%s" % (len(self._coros), len(self._futures)))
 
     def _start_futures(self):
         num_to_start = self._concurrency - len(self._futures)

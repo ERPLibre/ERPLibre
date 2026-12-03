@@ -27,9 +27,7 @@ FICHIER_RELATIF = "private/sms/historique.jsonl"
 
 
 def racine() -> str:
-    return os.path.normpath(
-        os.path.join(os.path.dirname(__file__), "..", "..", "..")
-    )
+    return os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 
 
 def chemin(fichier: str = "") -> str:
@@ -90,8 +88,7 @@ def ajouter(
         "sens": sens,
         "numero": numero,
         "texte": texte,
-        "horodatage": horodatage
-        or datetime.now().isoformat(timespec="seconds"),
+        "horodatage": horodatage or datetime.now().isoformat(timespec="seconds"),
     }
     connues = {_signature(e) for e in lister(fichier)}
     if _signature(entree) in connues:
@@ -113,11 +110,7 @@ def fusionner_du_modem(messages, fichier: str = "") -> int:
     """
     retenus = 0
     for message in messages:
-        sens = (
-            "out"
-            if (message.get("etat") or "") in ("sent", "sending")
-            else "in"
-        )
+        sens = "out" if (message.get("etat") or "") in ("sent", "sending") else "in"
         entree = {
             "sens": sens,
             "numero": message.get("numero") or "",
@@ -149,7 +142,5 @@ def par_correspondant(fichier: str = "") -> list:
     for _cle, messages in fils.items():
         messages.sort(key=lambda m: m.get("horodatage") or "")
         conversations.append((messages[-1].get("numero") or "?", messages))
-    conversations.sort(
-        key=lambda c: c[1][-1].get("horodatage") or "", reverse=True
-    )
+    conversations.sort(key=lambda c: c[1][-1].get("horodatage") or "", reverse=True)
     return conversations

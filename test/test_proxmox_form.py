@@ -401,18 +401,10 @@ class TestLePreVolDuCacheSurProxmox(unittest.TestCase):
             mock.patch.object(
                 cache_offline, "suites_absentes", return_value=list(absentes)
             ),
-            mock.patch.object(
-                cache_offline, "composants_absents", return_value=[]
-            ),
-            mock.patch.object(
-                cache_offline, "manques_hors_ligne", return_value=[]
-            ),
-            mock.patch.object(
-                cache_offline, "paquets_absents", return_value=[]
-            ),
-            mock.patch.object(
-                cache_offline, "miroirs_absents", return_value=[]
-            ),
+            mock.patch.object(cache_offline, "composants_absents", return_value=[]),
+            mock.patch.object(cache_offline, "manques_hors_ligne", return_value=[]),
+            mock.patch.object(cache_offline, "paquets_absents", return_value=[]),
+            mock.patch.object(cache_offline, "miroirs_absents", return_value=[]),
         ):
             asyncio.run(scenario())
         return vu
@@ -468,9 +460,7 @@ class TestLeHorsLigneSurProxmox(unittest.TestCase):
         todo = self._todo()
         todo._qemu_cache_ca_path = lambda: "/var/lib/cache/ca.crt"
         todo._qemu_list_domains = lambda: ["pve-imbrique"]
-        self.assertTrue(
-            todo._pve_cache_ca({"target": "erplibre@pve-imbrique"})
-        )
+        self.assertTrue(todo._pve_cache_ca({"target": "erplibre@pve-imbrique"}))
         self.assertFalse(todo._pve_cache_ca({"target": "erplibre@ailleurs"}))
 
     def test_le_contexte_offre_la_case_selon_ce_verdict(self):
@@ -573,9 +563,7 @@ class TestLeHorsLigneSurProxmox(unittest.TestCase):
             yield actif
 
         todo._qemu_sans_internet = fausse_coupure
-        todo._pve_deploy_spec = lambda *a, **k: vu.setdefault(
-            "coupee", k.get("coupee")
-        )
+        todo._pve_deploy_spec = lambda *a, **k: vu.setdefault("coupee", k.get("coupee"))
         todo._pve_run_spec({"target": "pve1"}, {"offline": True}, None)
         self.assertTrue(vu["demandee"], "la coupure n'a pas été demandée")
         self.assertTrue(vu["coupee"], "le déploiement ignore la coupure")
@@ -642,9 +630,7 @@ class TestLeHorsLigneSurProxmox(unittest.TestCase):
                 suivi = app.query_one("#f_monitor", Checkbox)
                 vu["suivi"] = suivi.value
                 vu["suivi_fige"] = suivi.disabled
-                vu["avertissement"] = [
-                    w.display for w in app.query("#t_offline_w1")
-                ]
+                vu["avertissement"] = [w.display for w in app.query("#t_offline_w1")]
 
         asyncio.run(scenario())
         return vu
@@ -756,9 +742,7 @@ class TestLaTroisDSurProxmox(unittest.TestCase):
         todo._pve_show = lambda *a, **k: (0, "libegl1\nFIN\n")
         self.assertEqual(todo._pve_gpu_dispo(), (False, "libegl1"))
         todo._pve_show = lambda *a, **k: (0, "noeud\nlibgl1\nlibegl1\nFIN\n")
-        self.assertEqual(
-            todo._pve_gpu_dispo(), (False, "noeud libgl1 libegl1")
-        )
+        self.assertEqual(todo._pve_gpu_dispo(), (False, "noeud libgl1 libegl1"))
 
     def test_une_sonde_qui_naboutit_pas_naccuse_rien(self):
         """Sans le jeton final, une sortie vide voudrait dire « tout est
@@ -888,9 +872,7 @@ class TestLaTroisDSurProxmox(unittest.TestCase):
         ctx["gpu_manque"] = manque
         vu = {"recu": None, "notes": []}
         if moyen:
-            ctx["installer_gpu"] = lambda paquets: (
-                vu.update(recu=paquets) or True
-            )
+            ctx["installer_gpu"] = lambda paquets: vu.update(recu=paquets) or True
             ctx["sonder_gpu"] = lambda: apres
 
         async def scenario():
@@ -923,9 +905,7 @@ class TestLaTroisDSurProxmox(unittest.TestCase):
     def test_seuls_les_paquets_partent_a_linstallation(self):
         """Le nœud de rendu ne s'installe pas : l'envoyer à apt ferait
         échouer la pose des paquets qui, eux, existent."""
-        self.assertEqual(
-            self._bouton(manque="noeud libegl1")["recu"], "libegl1"
-        )
+        self.assertEqual(self._bouton(manque="noeud libegl1")["recu"], "libegl1")
 
     def test_un_noeud_seul_ne_donne_aucun_bouton(self):
         vu = self._bouton(manque="noeud")
@@ -1119,9 +1099,7 @@ class TestLAttenteAvantLesGestesDansLInvite(unittest.TestCase):
         todo._pve_ssh = lambda c, cmd, timeout=120: (255, "")
         horloge = iter([0, 0, 5, 10, 15, 20, 25, 30, 35, 40])
         with mock.patch.object(proxmox_menu.time, "sleep", lambda _s: None):
-            with mock.patch.object(
-                proxmox_menu.time, "time", lambda: next(horloge)
-            ):
+            with mock.patch.object(proxmox_menu.time, "time", lambda: next(horloge)):
                 with contextlib.redirect_stdout(io.StringIO()) as sortie:
                     rendu = self.attendre(todo, "pve+vm-a", delai=20)
         self.assertFalse(rendu)
@@ -1146,9 +1124,7 @@ class TestLAttenteAvantLesGestesDansLInvite(unittest.TestCase):
             "_pve_set_apt_mirror",
             "_pve_set_cache_ca",
         ):
-            setattr(
-                todo, nom, (lambda n: lambda *a, **k: faits.append(n))(nom)
-            )
+            setattr(todo, nom, (lambda n: lambda *a, **k: faits.append(n))(nom))
         todo._qemu_install_erplibre_monitored = lambda *a, **k: None
         spec = {
             "host": {"target": "pve1"},
@@ -1218,9 +1194,7 @@ class TestUnParcMixte(unittest.TestCase):
             "desktop": "",
         }
         with contextlib.redirect_stdout(io.StringIO()):
-            todo._pve_after_create(
-                spec["host"], spec, [v["name"] for v in vms], ""
-            )
+            todo._pve_after_create(spec["host"], spec, [v["name"] for v in vms], "")
         return vu
 
     def _vm(self, nom, **extra):
@@ -1310,9 +1284,7 @@ class TestLaVmCloneLeDepotDistant(unittest.TestCase):
         self.assertEqual(todo._qemu_branch_gap(""), (0, []))
 
     def test_the_long_list_is_trimmed_but_counted(self):
-        todo, faux = self._todo(
-            "\n".join(f"c{i} sujet {i}" for i in range(10))
-        )
+        todo, faux = self._todo("\n".join(f"c{i} sujet {i}" for i in range(10)))
         with mock.patch("subprocess.run", return_value=faux):
             lignes = todo._qemu_branch_gap_lines("develop", limite=2)
         texte = " ".join(lignes)
@@ -1434,9 +1406,7 @@ class TestUneProxmoxImbriqueeDoitRedemarrer(unittest.TestCase):
         self.assertTrue(self._juge({}, "./script/proxmox/install_proxmox.sh"))
 
     def test_an_erplibre_vm_is_left_alone(self):
-        self.assertFalse(
-            self._juge({}, "make install_os && make install_odoo_18")
-        )
+        self.assertFalse(self._juge({}, "make install_os && make install_odoo_18"))
 
     def test_the_note_only_shows_when_nothing_reboots_it(self):
         """Avec suivi, l'enveloppe redémarre elle-même : réclamer un
@@ -1640,9 +1610,7 @@ class TestNeRienPerdreDansSshConfig(unittest.TestCase):
     def test_a_shared_host_line_keeps_the_names_not_dropped(self):
         """« Host prod-db vm-a » garde le prod-db de l'utilisateur : le bloc
         ne part pas en entier dès qu'UN de ses noms est repris."""
-        avant = (
-            "Host prod-db vm-a\n    HostName db.interne\n    ProxyJump pve9\n"
-        )
+        avant = "Host prod-db vm-a\n    HostName db.interne\n    ProxyJump pve9\n"
         apres = self.retirer(avant, ["vm-a"])
         self.assertIn("Host prod-db\n", apres)
         self.assertNotIn("vm-a", apres)
@@ -1664,11 +1632,7 @@ class TestNeRienPerdreDansSshConfig(unittest.TestCase):
 
     def test_a_match_section_is_never_swallowed(self):
         avant = (
-            "Host part\n"
-            "    HostName 10.0.0.9\n"
-            "\n"
-            "Match host *.interne\n"
-            "    User admin\n"
+            "Host part\n    HostName 10.0.0.9\n\nMatch host *.interne\n    User admin\n"
         )
         apres = self.retirer(avant, ["part"])
         self.assertIn("Match host *.interne", apres)
@@ -1738,12 +1702,8 @@ class TestLAncienNomSEnVa(unittest.TestCase):
     def _hosts(self):
         import os
 
-        with open(
-            os.path.join(self.maison, ".ssh/config"), encoding="utf-8"
-        ) as fh:
-            return [
-                ligne.rstrip() for ligne in fh if ligne.startswith("Host ")
-            ]
+        with open(os.path.join(self.maison, ".ssh/config"), encoding="utf-8") as fh:
+            return [ligne.rstrip() for ligne in fh if ligne.startswith("Host ")]
 
     def test_dropping_the_last_entry_writes_no_nameless_block(self):
         """Retirer sans réécrire est un appel légitime : les machines
@@ -1754,9 +1714,7 @@ class TestLAncienNomSEnVa(unittest.TestCase):
         s'applique à rien et brouille la lecture du fichier."""
         import os
 
-        self.todo._write_ssh_config_entry(
-            ["deep-1"], "erplibre", "10.10.10.150"
-        )
+        self.todo._write_ssh_config_entry(["deep-1"], "erplibre", "10.10.10.150")
         self.todo._write_ssh_config_entry(
             ["deep-2"], "erplibre", "10.10.10.151", proxy_jump="deep-1"
         )
@@ -1764,26 +1722,20 @@ class TestLAncienNomSEnVa(unittest.TestCase):
             [], "erplibre", "", also_drop=("deep-1", "deep-2")
         )
         self.assertEqual(self._hosts(), [])
-        with open(
-            os.path.join(self.maison, ".ssh/config"), encoding="utf-8"
-        ) as fh:
+        with open(os.path.join(self.maison, ".ssh/config"), encoding="utf-8") as fh:
             reste = fh.read()
         self.assertNotIn("Host", reste)
         self.assertNotIn("HostName", reste)
         # Et le fichier garde ses droits : ssh refuse un config trop ouvert.
         self.assertEqual(
-            oct(os.stat(os.path.join(self.maison, ".ssh/config")).st_mode)[
-                -3:
-            ],
+            oct(os.stat(os.path.join(self.maison, ".ssh/config")).st_mode)[-3:],
             "600",
         )
 
     def test_dropping_one_entry_leaves_the_others_untouched(self):
         for nom, ip in (("garde-a", "10.0.0.1"), ("part", "10.0.0.2")):
             self.todo._write_ssh_config_entry([nom], "erplibre", ip)
-        self.todo._write_ssh_config_entry(
-            [], "erplibre", "", also_drop=("part",)
-        )
+        self.todo._write_ssh_config_entry([], "erplibre", "", also_drop=("part",))
         self.assertEqual(self._hosts(), ["Host garde-a"])
 
     def test_the_old_short_entry_is_retired(self):
@@ -1935,9 +1887,7 @@ class TestLeSuivi(unittest.TestCase):
         todo._qemu_install_erplibre_monitored = lambda *a, **k: vus.setdefault(
             "tableau", a
         )
-        todo._qemu_install_erplibre_vm = lambda *a, **k: vus.setdefault(
-            "serie", a
-        )
+        todo._qemu_install_erplibre_vm = lambda *a, **k: vus.setdefault("serie", a)
         todo._write_ssh_config_entry = lambda *a, **k: None
         todo._ssh_private_key = lambda k: None
         todo._pve_guest_ip = lambda vmid, attente=120: ""
@@ -2002,9 +1952,7 @@ class TestLeSuivi(unittest.TestCase):
         def essai(add_ssh_config, install, monitor):
             todo = TODO.__new__(TODO)
             ecrites = []
-            todo._write_ssh_config_entry = lambda nom, *a, **k: ecrites.append(
-                nom
-            )
+            todo._write_ssh_config_entry = lambda nom, *a, **k: ecrites.append(nom)
             todo._ssh_private_key = lambda k: None
             # Hermétique : le choix du nom lit la liste des domaines
             # locaux. Sans ce bouchon, le test dépendrait de la machine qui
@@ -2064,17 +2012,15 @@ class TestLeSuivi(unittest.TestCase):
         todo = TODO.__new__(TODO)
         ecrites = []
         todo._qemu_list_domains = lambda: ["vm-a"]
-        todo._write_ssh_config_entry = lambda noms, *a, **k: ecrites.append(
-            noms
-        )
+        todo._write_ssh_config_entry = lambda noms, *a, **k: ecrites.append(noms)
         todo._ssh_private_key = lambda k: None
         todo._pve_guest_ip = lambda vmid, attente=120: ""
         # Ni ssh ni ~/.ssh/config du poste : la VM répond tout de suite.
         todo._pve_ssh = lambda *a, **k: (0, "")
         todo._pve_alias_perime = lambda nom, rebond: []
         vus = {}
-        todo._qemu_install_erplibre_monitored = (
-            lambda noms, br, ipmap, cmd, **k: vus.update(ipmap=ipmap)
+        todo._qemu_install_erplibre_monitored = lambda noms, br, ipmap, cmd, **k: (
+            vus.update(ipmap=ipmap)
         )
         spec = {
             "host": {"target": "erplibre@pve1"},
@@ -2130,9 +2076,7 @@ class TestLAutoriteDuCacheDansUneVmImbriquee(unittest.TestCase):
 
         todo = TODO.__new__(TODO)
         todo._qemu_list_domains = lambda: list(domaines)
-        todo._qemu_cache_ca_path = classmethod(lambda cls: ca).__get__(
-            todo, type(todo)
-        )
+        todo._qemu_cache_ca_path = classmethod(lambda cls: ca).__get__(todo, type(todo))
         return todo
 
     # -- Qui est concerné ----------------------------------------------
@@ -2167,9 +2111,7 @@ class TestLAutoriteDuCacheDansUneVmImbriquee(unittest.TestCase):
             vus.update(cible=cible, remote=remote, timeout=timeout) or (0, "")
         )
         mod = todo._qemu_import_module()
-        with tempfile.NamedTemporaryFile(
-            "w", suffix=".crt", delete=False
-        ) as fh:
+        with tempfile.NamedTemporaryFile("w", suffix=".crt", delete=False) as fh:
             fh.write("-----BEGIN CERTIFICATE-----\nZm F1eA==\n")
             fh.write("-----END CERTIFICATE-----\n")
             ca = fh.name
@@ -2197,9 +2139,7 @@ class TestLAutoriteDuCacheDansUneVmImbriquee(unittest.TestCase):
 
     def test_arch_does_not_get_the_debian_path(self):
         vus = self._pose(distro="arch")
-        self.assertIn(
-            "/etc/ca-certificates/trust-source/anchors", vus["remote"]
-        )
+        self.assertIn("/etc/ca-certificates/trust-source/anchors", vus["remote"])
         self.assertNotIn("/usr/local/share/ca-certificates", vus["remote"])
 
     def test_the_store_is_reread_then_the_variables_are_written(self):
@@ -2246,9 +2186,9 @@ class TestLAutoriteDuCacheDansUneVmImbriquee(unittest.TestCase):
         todo._ssh_private_key = lambda k: None
         todo._pve_alias_perime = lambda *a, **k: []
         todo._qemu_list_domains = lambda: ["pve-local"]
-        todo._qemu_cache_ca_path = classmethod(
-            lambda cls: "/tmp/ca.crt"
-        ).__get__(todo, type(todo))
+        todo._qemu_cache_ca_path = classmethod(lambda cls: "/tmp/ca.crt").__get__(
+            todo, type(todo)
+        )
         todo._pve_guest_ip = lambda vmid, attente=120: ""
         todo._pve_write_guide = lambda *a, **k: True
         todo._pve_set_timezone = lambda *a, **k: True
@@ -2295,9 +2235,9 @@ class TestLAutoriteDuCacheDansUneVmImbriquee(unittest.TestCase):
         todo._ssh_private_key = lambda k: None
         todo._pve_alias_perime = lambda *a, **k: []
         todo._qemu_list_domains = lambda: []
-        todo._qemu_cache_ca_path = classmethod(
-            lambda cls: "/tmp/ca.crt"
-        ).__get__(todo, type(todo))
+        todo._qemu_cache_ca_path = classmethod(lambda cls: "/tmp/ca.crt").__get__(
+            todo, type(todo)
+        )
         todo._pve_guest_ip = lambda vmid, attente=120: ""
         todo._pve_write_guide = lambda *a, **k: True
         todo._pve_set_timezone = lambda *a, **k: True
@@ -2347,9 +2287,7 @@ class TestLAutoriteDUneVmProxmoxHorsLigne(unittest.TestCase):
             return 0, ""
 
         todo._pve_ssh = faux_ssh
-        with tempfile.NamedTemporaryFile(
-            "w", suffix=".crt", delete=False
-        ) as fh:
+        with tempfile.NamedTemporaryFile("w", suffix=".crt", delete=False) as fh:
             fh.write("-----BEGIN CERTIFICATE-----\nZm F1eA==\n")
             fh.write("-----END CERTIFICATE-----\n")
             ca = fh.name
@@ -2395,9 +2333,7 @@ class TestUnInviteQueLAutoriteNAtteintPas(unittest.TestCase):
     class _Avec:
         @staticmethod
         def cache_files(args):
-            return [
-                ("/usr/local/share/ca-certificates/x.crt", "0644", "PEM", "")
-            ]
+            return [("/usr/local/share/ca-certificates/x.crt", "0644", "PEM", "")]
 
         @staticmethod
         def cache_commands(args):
@@ -2410,9 +2346,7 @@ class TestUnInviteQueLAutoriteNAtteintPas(unittest.TestCase):
         todo = self._todo()
         vu = {"ssh": []}
         todo._qemu_import_module = lambda: mod
-        todo._pve_ssh = lambda cible, cmd, timeout=120: (
-            vu["ssh"].append(cmd) or (0, "")
-        )
+        todo._pve_ssh = lambda cible, cmd, timeout=120: vu["ssh"].append(cmd) or (0, "")
         with contextlib.redirect_stdout(io.StringIO()) as sortie:
             vu["rendu"] = todo._pve_set_cache_ca(
                 "pve+vm-a", {"distro": distro}, "/var/lib/cache/ca.crt"
@@ -2549,13 +2483,9 @@ class UnInviteImbriqueSortMasqueDerriereSonHote(unittest.TestCase):
         from pathlib import Path
 
         racine = Path(__file__).resolve().parent.parent
-        src = (racine / "script/todo/proxmox_menu.py").read_text(
-            encoding="utf-8"
-        )
+        src = (racine / "script/todo/proxmox_menu.py").read_text(encoding="utf-8")
         self.assertIn("notes={", src)
-        dep = (racine / "script/todo/qemu_deploy.py").read_text(
-            encoding="utf-8"
-        )
+        dep = (racine / "script/todo/qemu_deploy.py").read_text(encoding="utf-8")
         self.assertIn('entry["notes"] = list(notes[name])', dep)
 
     def test_offline_never_exempts(self):
@@ -2812,9 +2742,7 @@ class TestLaRecreationProxmox(unittest.TestCase):
         spec = self._spec()
         spec["vms"].append(dict(spec["vms"][0], name="vm-b", vmid=101))
         with (
-            mock.patch.object(
-                deploy_form_lib, "run_deploy_progress", interdit
-            ),
+            mock.patch.object(deploy_form_lib, "run_deploy_progress", interdit),
             contextlib.redirect_stdout(io.StringIO()),
         ):
             res = todo._pve_deploy_spec(

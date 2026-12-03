@@ -29,9 +29,7 @@ class PromptCase(unittest.TestCase):
     def setUp(self):
         # PAS set_lang() : il persiste la langue dans env_var.sh, suivi par
         # git. On écrit la mémoïsation, et on la rend.
-        self.addCleanup(
-            setattr, todo_i18n, "_current_lang", todo_i18n._current_lang
-        )
+        self.addCleanup(setattr, todo_i18n, "_current_lang", todo_i18n._current_lang)
         todo_i18n._current_lang = "en"
 
     def run_prompt(self, answers, database="db", version=13):

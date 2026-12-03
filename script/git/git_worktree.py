@@ -79,9 +79,7 @@ def lister(racine, lancer=subprocess.run):
     """Les worktrees du dépôt de `racine` (voir `analyser`), chacun avec
     « principal » vrai pour le premier et « existe » faux pour un
     répertoire disparu. Lève ValueError hors d'un dépôt git."""
-    code, sortie, erreur = _git(
-        racine, ["worktree", "list", "--porcelain"], lancer
-    )
+    code, sortie, erreur = _git(racine, ["worktree", "list", "--porcelain"], lancer)
     if code:
         raise ValueError(erreur or "git worktree list")
     worktrees = analyser(sortie)
@@ -173,9 +171,7 @@ def nettoyer(racine, simuler=True, lancer=subprocess.run):
     """`git worktree prune` : oublie les entrées dont le répertoire a
     disparu, effacé à la main au lieu d'être retiré. `simuler` montre ce
     qui partirait sans rien toucher. Rend (code, lignes de git)."""
-    args = ["worktree", "prune", "--verbose"] + (
-        ["--dry-run"] if simuler else []
-    )
+    args = ["worktree", "prune", "--verbose"] + (["--dry-run"] if simuler else [])
     code, sortie, erreur = _git(racine, args, lancer)
     lignes = [ligne for ligne in (sortie + erreur).splitlines() if ligne]
     return code, lignes
@@ -215,9 +211,7 @@ def main(argv=None):
     parser.add_argument(
         "--racine",
         default=os.path.normpath(
-            os.path.join(
-                os.path.dirname(os.path.abspath(__file__)), "..", ".."
-            )
+            os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
         ),
     )
     config = parser.parse_args(argv)
@@ -227,9 +221,7 @@ def main(argv=None):
         print(exc, file=sys.stderr)
         return 1
     for worktree in worktrees:
-        modifies = (
-            fichiers_modifies(worktree["path"]) if worktree["existe"] else None
-        )
+        modifies = fichiers_modifies(worktree["path"]) if worktree["existe"] else None
         print(decrire(worktree, modifies))
     return 0
 

@@ -57,9 +57,7 @@ class AvecDossier(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
-        self.addCleanup(
-            setattr, todo_i18n, "_current_lang", todo_i18n._current_lang
-        )
+        self.addCleanup(setattr, todo_i18n, "_current_lang", todo_i18n._current_lang)
         todo_i18n._current_lang = "en"
 
     def ecrire(self, relatif, contenu="", executable=False):
@@ -98,9 +96,7 @@ class VersionDuServeur(unittest.TestCase):
         reçoit : sans lui, on interrogerait un autre serveur."""
         environ = {"PGHOST": "/run/demo_socket", "PGPORT": "5499"}
         lancer = mock.Mock(return_value=fini(0, "17.2 (Debian 17.2-1)\n"))
-        self.assertEqual(
-            "17.2", pg_state.version_serveur(environ, lancer=lancer)
-        )
+        self.assertEqual("17.2", pg_state.version_serveur(environ, lancer=lancer))
         self.assertIs(environ, lancer.call_args.kwargs["env"])
         self.assertIn("timeout", lancer.call_args.kwargs)
 
@@ -116,33 +112,23 @@ class VersionDuBinaire(AvecDossier):
         lancer.assert_not_called()
 
     def test_l_executable_du_bindir_est_interroge(self):
-        bindir = os.path.dirname(
-            self.ecrire("bin/postgres", "", executable=True)
-        )
-        lancer = mock.Mock(
-            return_value=fini(0, "postgres (PostgreSQL) 16.4\n")
-        )
-        self.assertEqual(
-            "16.4", pg_state.version_binaire(bindir, lancer=lancer)
-        )
+        bindir = os.path.dirname(self.ecrire("bin/postgres", "", executable=True))
+        lancer = mock.Mock(return_value=fini(0, "postgres (PostgreSQL) 16.4\n"))
+        self.assertEqual("16.4", pg_state.version_binaire(bindir, lancer=lancer))
         self.assertEqual(
             [os.path.join(bindir, "postgres"), "--version"],
             lancer.call_args.args[0],
         )
 
     def test_un_echec_ou_une_erreur_rend_none(self):
-        bindir = os.path.dirname(
-            self.ecrire("bin/postgres", "", executable=True)
-        )
+        bindir = os.path.dirname(self.ecrire("bin/postgres", "", executable=True))
         for lancer in (
             mock.Mock(return_value=fini(1, "postgres (PostgreSQL) 16.4\n")),
             mock.Mock(side_effect=PermissionError("postgres")),
             mock.Mock(side_effect=subprocess.TimeoutExpired(["p"], 15)),
         ):
             with self.subTest(lancer=lancer):
-                self.assertIsNone(
-                    pg_state.version_binaire(bindir, lancer=lancer)
-                )
+                self.assertIsNone(pg_state.version_binaire(bindir, lancer=lancer))
 
 
 class CandidatsBindir(AvecDossier):
@@ -212,9 +198,7 @@ class CandidatsBindir(AvecDossier):
         environ = self.outils(pg_config=False)
         with mock.patch.dict(os.environ, {"PATH": environ["PATH"]}):
             candidats = pg_state.candidats_bindir_systeme(16)
-        self.assertEqual(
-            ["/usr/lib/postgresql/16/bin", environ["PATH"]], candidats
-        )
+        self.assertEqual(["/usr/lib/postgresql/16/bin", environ["PATH"]], candidats)
 
 
 class VerifierAuxBornes(unittest.TestCase):
@@ -299,9 +283,7 @@ class FichiersDeVersion(AvecDossier):
         self.ecrire(".odoo-version", "17.0\n")
         python, racine = dup.chemins_odoo()
         self.assertEqual(
-            os.path.join(
-                self.tmp, ".venv.odoo17.0_python3.10.14", "bin", "python"
-            ),
+            os.path.join(self.tmp, ".venv.odoo17.0_python3.10.14", "bin", "python"),
             python,
         )
         self.assertEqual(os.path.join(self.tmp, "odoo17.0", "odoo"), racine)
@@ -313,9 +295,7 @@ class FichiersDeVersion(AvecDossier):
     def test_sans_argument_la_version_du_checkout_decide(self):
         self.ecrire(".odoo-version", "15.0\n")
         self.assertFalse(dup.supporte_neutralisation())
-        self.assertEqual(
-            dup.NEUTRALISATION_SCRIPT, dup.technique_neutralisation()
-        )
+        self.assertEqual(dup.NEUTRALISATION_SCRIPT, dup.technique_neutralisation())
         self.ecrire(".odoo-version", "16.0\n")
         self.assertTrue(dup.supporte_neutralisation())
 
@@ -368,13 +348,9 @@ class VerifierLaDuplication(AvecDossier):
         with (
             mock.patch.object(dup, "REPO_ROOT", self.tmp),
             mock.patch.object(dup, "bases_existantes", return_value=None),
-            mock.patch.object(
-                dup, "technique_neutralisation", return_value="script"
-            ),
+            mock.patch.object(dup, "technique_neutralisation", return_value="script"),
         ):
-            self.assertEqual(
-                [], dup.verifier("demo_source", "demo_copie", True)
-            )
+            self.assertEqual([], dup.verifier("demo_source", "demo_copie", True))
 
 
 class Dupliquer(AvecDossier):
@@ -420,9 +396,7 @@ class Dupliquer(AvecDossier):
         )
         for reponse, attendu in cas:
             with self.subTest(attendu=attendu):
-                with mock.patch.object(
-                    dup.subprocess, "run", return_value=reponse
-                ):
+                with mock.patch.object(dup.subprocess, "run", return_value=reponse):
                     code, sortie = dup.dupliquer("demo_a", "demo_b")
                 self.assertEqual(reponse.returncode, code)
                 self.assertEqual(attendu, sortie)
@@ -465,9 +439,7 @@ class NeutraliserParScript(unittest.TestCase):
         with mock.patch.object(
             dup.subprocess, "run", return_value=fini(5, "module absent\n", "")
         ):
-            self.assertEqual(
-                (5, "module absent"), dup.neutraliser_par_script("demo_b")
-            )
+            self.assertEqual((5, "module absent"), dup.neutraliser_par_script("demo_b"))
 
 
 class LigneDeCommande(AvecDossier):
@@ -486,9 +458,7 @@ class LigneDeCommande(AvecDossier):
         with (
             mock.patch.object(dup, "verifier", return_value=[]),
             mock.patch.object(dup, "dupliquer", side_effect=faux_dupliquer),
-            mock.patch.object(
-                dup, "technique_neutralisation", return_value=technique
-            ),
+            mock.patch.object(dup, "technique_neutralisation", return_value=technique),
             mock.patch.object(dup, "lire_version", return_value="14.0"),
             contextlib.redirect_stdout(sortie),
             contextlib.redirect_stderr(erreur),
@@ -698,13 +668,9 @@ class ReecrireLaSauvegarde(AvecDossier):
     def test_les_metadonnees_des_entrees_sont_conservees(self):
         visee = zipfile.ZipInfo("dump.sql", date_time=(2001, 2, 3, 4, 5, 6))
         visee.compress_type = zipfile.ZIP_DEFLATED
-        autre = zipfile.ZipInfo(
-            "filestore/ab/demo", date_time=(2002, 3, 4, 5, 6, 8)
-        )
+        autre = zipfile.ZipInfo("filestore/ab/demo", date_time=(2002, 3, 4, 5, 6, 8))
         binaire = bytes(range(256))
-        source = self.zip_source(
-            [(visee, "a\nb demo_cle\n"), (autre, binaire)]
-        )
+        source = self.zip_source([(visee, "a\nb demo_cle\n"), (autre, binaire)])
         sortie = os.path.join(self.tmp, "sortie.zip")
         pbf.process_zip(source, sortie, "demo_cle", "dump.sql")
         with zipfile.ZipFile(sortie) as archive:
@@ -716,14 +682,10 @@ class ReecrireLaSauvegarde(AvecDossier):
             self.assertEqual(binaire, archive.read("filestore/ab/demo"))
         self.assertEqual((2001, 2, 3, 4, 5, 6), infos["dump.sql"].date_time)
         self.assertEqual(zipfile.ZIP_DEFLATED, infos["dump.sql"].compress_type)
-        self.assertEqual(
-            (2002, 3, 4, 5, 6, 8), infos["filestore/ab/demo"].date_time
-        )
+        self.assertEqual((2002, 3, 4, 5, 6, 8), infos["filestore/ab/demo"].date_time)
 
     def test_un_fichier_vise_absent_recopie_tout(self):
-        source = self.zip_source(
-            [(zipfile.ZipInfo("manifest.json"), "{demo_cle}")]
-        )
+        source = self.zip_source([(zipfile.ZipInfo("manifest.json"), "{demo_cle}")])
         sortie = os.path.join(self.tmp, "sortie.zip")
         pbf.process_zip(source, sortie, "demo_cle", "dump.sql")
         with zipfile.ZipFile(sortie) as archive:
@@ -754,9 +716,7 @@ class ReecrireLaSauvegarde(AvecDossier):
         self.assertNotIn("source introuvable", erreur.getvalue())
 
     def test_un_fichier_vise_non_utf8_sort_en_1(self):
-        source = self.zip_source(
-            [(zipfile.ZipInfo("dump.sql"), b"caf\xe9 demo\n")]
-        )
+        source = self.zip_source([(zipfile.ZipInfo("dump.sql"), b"caf\xe9 demo\n")])
         erreur = io.StringIO()
         with contextlib.redirect_stderr(erreur):
             with self.assertRaises(SystemExit) as sortie_code:

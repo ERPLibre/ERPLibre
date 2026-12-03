@@ -28,9 +28,7 @@ except Exception:  # pragma: no cover - repli si i18n indisponible
 
 def version_line(versions):
     """« 13✓ 14✓ 15 16 17 18 » — l'avancement des montées de version."""
-    return "  ".join(
-        f"{v['version']}{'✓' if v['done'] else ''}" for v in versions
-    )
+    return "  ".join(f"{v['version']}{'✓' if v['done'] else ''}" for v in versions)
 
 
 def next_version(versions):
@@ -142,9 +140,9 @@ def run_resume_tui(ctx, run_app: bool = True):
                     )
                 upcoming = next_version(ctx["versions"])
                 if upcoming is not None:
-                    bumps.highlighted = [
-                        v["version"] for v in ctx["versions"]
-                    ].index(upcoming)
+                    bumps.highlighted = [v["version"] for v in ctx["versions"]].index(
+                        upcoming
+                    )
 
         # -- choix ------------------------------------------------------ #
         def _answer(self, value):

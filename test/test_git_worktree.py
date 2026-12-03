@@ -170,9 +170,7 @@ class TestDepot(DepotJetable):
         self.git("add", "b.txt", cwd=chemin)
         self.git("commit", "-q", "-m", "travail", cwd=chemin)
         gw.supprimer(self.depot, chemin)
-        self.assertNotEqual(
-            gw.supprimer_branche(self.depot, "dev/travail")[0], 0
-        )
+        self.assertNotEqual(gw.supprimer_branche(self.depot, "dev/travail")[0], 0)
         self.assertTrue(gw.branche_existe(self.depot, "dev/travail"))
 
     def test_a_directory_deleted_by_hand_is_pruned(self):
@@ -191,9 +189,7 @@ class TestDepot(DepotJetable):
     def test_an_existing_branch_is_checked_out_not_recreated(self):
         self.git("branch", "dev/existante")
         chemin = os.path.join(self.tmp, "existante")
-        code, message = gw.creer(
-            self.depot, chemin, "dev/existante", nouvelle=False
-        )
+        code, message = gw.creer(self.depot, chemin, "dev/existante", nouvelle=False)
         self.assertEqual(code, 0, message)
         self.assertEqual(gw.lister(self.depot)[1]["branch"], "dev/existante")
 
@@ -207,9 +203,7 @@ class Menu(git_worktree_menu.GitWorktreeMenuMixin):
 class TestMenu(DepotJetable):
     def setUp(self):
         super().setUp()
-        self.addCleanup(
-            setattr, todo_i18n, "_current_lang", todo_i18n._current_lang
-        )
+        self.addCleanup(setattr, todo_i18n, "_current_lang", todo_i18n._current_lang)
         todo_i18n._current_lang = "en"
         racine = mock.patch.object(git_worktree_menu, "RACINE", self.depot)
         racine.start()
@@ -225,9 +219,7 @@ class TestMenu(DepotJetable):
         return rendu, sortie.getvalue()
 
     def test_create_proposes_a_sibling_directory_from_master(self):
-        chemin, sortie = self.repondre(
-            "_git_worktree_creer", "dev/neuf", "", ""
-        )
+        chemin, sortie = self.repondre("_git_worktree_creer", "dev/neuf", "", "")
         self.assertEqual(chemin, os.path.join(self.tmp, "erplibre_neuf"))
         self.assertIn("-b dev/neuf", sortie)
         self.assertIn("no venv", sortie)

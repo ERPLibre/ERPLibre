@@ -107,9 +107,7 @@ class TestValidateVmUser(unittest.TestCase):
 
         groupes = set(deploy_qemu.GPU_GROUPS)
         for distro in ("ubuntu", "debian", "fedora", "arch", "opensuse"):
-            groupes |= {
-                g.strip() for g in deploy_qemu.user_groups(distro).split(",")
-            }
+            groupes |= {g.strip() for g in deploy_qemu.user_groups(distro).split(",")}
         for nom in sorted(groupes | {"git", "kvm", "adm"}):
             self.assertIsNotNone(validate_vm_user(nom), nom)
 
@@ -180,9 +178,7 @@ class TestDeployParts(unittest.TestCase):
         self.assertNotIn("--password", parts)
         self.assertEqual(VM_USER_DEFAULT, self._option(parts, "--user"))
         self.assertTrue(
-            _verifie(
-                VM_PASSWORD_DEFAULT, self._option(parts, "--password-hash")
-            )
+            _verifie(VM_PASSWORD_DEFAULT, self._option(parts, "--password-hash"))
         )
 
     def test_chosen_account(self):
@@ -190,9 +186,7 @@ class TestDeployParts(unittest.TestCase):
         spec = {"user": "essai", "login_default": False}
         parts = self._parts(spec)
         self.assertEqual("essai", self._option(parts, "--user"))
-        self.assertTrue(
-            _verifie(SECRET, self._option(parts, "--password-hash"))
-        )
+        self.assertTrue(_verifie(SECRET, self._option(parts, "--password-hash")))
         self.assertNotIn(SECRET, " ".join(parts))
         self.assertNotIn(SECRET, json.dumps(spec))
         self.assertNotIn("password", spec)
@@ -209,9 +203,7 @@ class TestDeployParts(unittest.TestCase):
 
     def test_a_spec_hash_wins(self):
         parts = self._parts({"password_hash": "$6$sel$garde"})
-        self.assertEqual(
-            "$6$sel$garde", self._option(parts, "--password-hash")
-        )
+        self.assertEqual("$6$sel$garde", self._option(parts, "--password-hash"))
 
     def test_no_known_password_means_no_option(self):
         """Ni défaut ni clair en mémoire : aucune option, le compte n'ouvre
@@ -228,9 +220,7 @@ class TestVmPassword(unittest.TestCase):
     def test_secret_in_memory(self):
         todo = _todo()
         todo._qemu_vm_secret = SECRET
-        self.assertEqual(
-            SECRET, todo._qemu_vm_password({"login_default": False})
-        )
+        self.assertEqual(SECRET, todo._qemu_vm_password({"login_default": False}))
 
     def test_absent_secret(self):
         self.assertIsNone(_todo()._qemu_vm_password({"login_default": False}))
@@ -258,9 +248,7 @@ class TestVmPassword(unittest.TestCase):
         self.assertTrue(todo._qemu_vm_login_file_needed("", True))
 
     def test_summary_line(self):
-        ligne = _todo()._qemu_login_line(
-            {"user": "essai", "login_default": False}
-        )
+        ligne = _todo()._qemu_login_line({"user": "essai", "login_default": False})
         self.assertIn("essai", ligne)
         self.assertNotIn(VM_PASSWORD_DEFAULT, ligne.replace("essai", ""))
         self.assertIn(
@@ -279,9 +267,7 @@ def _trace_avec_locales(exc):
 
     sortie = io.StringIO()
     Console(file=sortie, width=200, color_system=None).print(
-        Traceback.from_exception(
-            type(exc), exc, exc.__traceback__, show_locals=True
-        )
+        Traceback.from_exception(type(exc), exc, exc.__traceback__, show_locals=True)
     )
     return sortie.getvalue()
 
@@ -422,8 +408,7 @@ class TestPushCommand(unittest.TestCase):
         shell = (
             'ssh() { for a; do d="$a"; done; bash -c "$d"; }; '
             f'sudo() {{ echo "$*" >> {trace}; cat > /dev/null; }}; '
-            "export -f sudo; "
-            + mon.vm_login_push_cmd('"essai@192.0.2.7"', guard=garde)
+            "export -f sudo; " + mon.vm_login_push_cmd('"essai@192.0.2.7"', guard=garde)
         )
         env = dict(os.environ, **{mon.VM_LOGIN_ENV: SECRET})
         res = subprocess.run(
@@ -471,9 +456,7 @@ class TestLaunchWrapper(unittest.TestCase):
         script, env = self._lance(user="essai", secret=SECRET)
         self.assertNotIn(SECRET, script)
         self.assertEqual(SECRET, env[mon.VM_LOGIN_ENV])
-        self.assertLess(
-            script.index(mon.VM_LOGIN_ENV), script.index(mon.INSTALL_TAG)
-        )
+        self.assertLess(script.index(mon.VM_LOGIN_ENV), script.index(mon.INSTALL_TAG))
 
     def test_no_secret_no_push(self):
         script, env = self._lance(user="essai")
@@ -544,9 +527,7 @@ class TestSession(unittest.TestCase):
 
     def _echoue(self, chemin, nom):
         vm = next(
-            v
-            for v in json.loads(Path(chemin).read_text())["vms"]
-            if v["name"] == nom
+            v for v in json.loads(Path(chemin).read_text())["vms"] if v["name"] == nom
         )
         with open(vm["log"], "a") as fh:
             fh.write(f"{mon.EXIT_MARKER} 1\n")
@@ -586,9 +567,7 @@ class TestSession(unittest.TestCase):
             "user": "essai",
             "pve": {"target": "root@hote", "addr": "192.0.2.50"},
         }
-        self.assertTrue(
-            mon.vm_ssh_prefix(pve_vm).endswith(" essai@192.0.2.50")
-        )
+        self.assertTrue(mon.vm_ssh_prefix(pve_vm).endswith(" essai@192.0.2.50"))
 
 
 class TestRelaunchSecret(unittest.TestCase):
@@ -618,9 +597,7 @@ class TestRelaunchSecret(unittest.TestCase):
     def test_nothing_to_give(self):
         spec = {"login_default": True}
         self.assertIsNone(mon.relaunch_secret(None, self._vm(spec)))
-        self.assertIsNone(
-            mon.relaunch_secret(_todo(), self._vm(spec, push=False))
-        )
+        self.assertIsNone(mon.relaunch_secret(_todo(), self._vm(spec, push=False)))
         self.assertIsNone(mon.relaunch_secret(_todo(), {"push_login": True}))
 
 
@@ -629,9 +606,7 @@ class TestSynchronousInstall(unittest.TestCase):
         todo = _todo()
         appels = []
         todo.execute = mock.Mock()
-        todo.execute.exec_command_live = lambda cmd, **k: appels.append(
-            (cmd, k)
-        )
+        todo.execute.exec_command_live = lambda cmd, **k: appels.append((cmd, k))
         todo._qemu_wait_ssh = mock.Mock(return_value=True)
         todo._qemu_import_module = mock.Mock(side_effect=RuntimeError)
         todo._qemu_vm_arch = lambda nom: "amd64"
@@ -722,8 +697,7 @@ class TestVmUserLookup(unittest.TestCase):
 
     def test_ssh_config_exact_host(self):
         self._config(
-            "Host *\n  User partout\n\nHost vm-a\n  HostName 192.0.2.7\n"
-            "  User essai\n"
+            "Host *\n  User partout\n\nHost vm-a\n  HostName 192.0.2.7\n  User essai\n"
         )
         self.assertEqual("essai", _todo()._qemu_vm_user("vm-a"))
         self.assertEqual(VM_USER_DEFAULT, _todo()._qemu_vm_user("vm-b"))
@@ -805,18 +779,14 @@ class TestVmUserLookup(unittest.TestCase):
         self.assertEqual("local", todo._qemu_vm_user("vm-a"))
         self.assertEqual(
             "distant",
-            todo._qemu_vm_user(
-                "vm-a", {"target": "root@hyperviseur", "vmid": "101"}
-            ),
+            todo._qemu_vm_user("vm-a", {"target": "root@hyperviseur", "vmid": "101"}),
         )
         # Un autre hôte ou un autre VMID : une autre machine.
         for autre in (
             {"target": "root@ailleurs", "vmid": 101},
             {"target": "root@hyperviseur", "vmid": 102},
         ):
-            self.assertEqual(
-                VM_USER_DEFAULT, todo._qemu_vm_user("vm-a", autre)
-            )
+            self.assertEqual(VM_USER_DEFAULT, todo._qemu_vm_user("vm-a", autre))
 
     def test_an_old_session_without_user_falls_through(self):
         self._session("1", [{"name": "vm-a", "ip": "192.0.2.7"}])
@@ -827,9 +797,7 @@ class TestVmUserLookup(unittest.TestCase):
         self._config("Host vm-a\n  User essai\n")
         todo = _todo()
         todo._qemu_resolve_ips = lambda noms, **k: {"vm-a": "192.0.2.7"}
-        self.assertEqual(
-            "essai@192.0.2.7", todo._qemu_ssh_target("vm-a", "libvirt")
-        )
+        self.assertEqual("essai@192.0.2.7", todo._qemu_ssh_target("vm-a", "libvirt"))
 
 
 class TestRecreatePasswordLost(unittest.TestCase):
@@ -848,23 +816,17 @@ class TestRecreatePasswordLost(unittest.TestCase):
         self.assertTrue(mon.recreate_login_lost(_todo(), self._spec()))
 
     def test_a_kept_password_without_it(self):
-        self.assertTrue(
-            mon.recreate_login_lost(_todo(), self._spec("", keep=True))
-        )
+        self.assertTrue(mon.recreate_login_lost(_todo(), self._spec("", keep=True)))
 
     def test_nothing_is_lost(self):
         todo = _todo()
         self.assertFalse(mon.recreate_login_lost(None, self._spec()))
-        self.assertFalse(
-            mon.recreate_login_lost(todo, self._spec(defaut=True))
-        )
+        self.assertFalse(mon.recreate_login_lost(todo, self._spec(defaut=True)))
         self.assertFalse(mon.recreate_login_lost(todo, self._spec("")))
         # Le clair encore en mémoire, pour CETTE empreinte.
         todo._qemu_set_vm_secret(SECRET)
         spec = self._spec()
-        spec["password_hash"] = todo._qemu_vm_password_hash(
-            {"login_default": False}
-        )
+        spec["password_hash"] = todo._qemu_vm_password_hash({"login_default": False})
         self.assertFalse(mon.recreate_login_lost(todo, spec))
 
 
@@ -883,9 +845,7 @@ class TestSecretRestore(unittest.TestCase):
         self.assertTrue(self.mod.password_matches_hash(SECRET, empreinte))
         self.assertFalse(self.mod.password_matches_hash("Autre1", empreinte))
         self.assertFalse(self.mod.password_matches_hash("", empreinte))
-        self.assertFalse(
-            self.mod.password_matches_hash(SECRET, "$1$sel$ancien")
-        )
+        self.assertFalse(self.mod.password_matches_hash(SECRET, "$1$sel$ancien"))
 
     def test_only_the_right_password_comes_back(self):
         todo = _todo()
@@ -906,9 +866,7 @@ class TestSecretRestore(unittest.TestCase):
     def test_without_a_hash_nothing_is_restored(self):
         todo = _todo()
         todo._qemu_import_module = lambda: self.mod
-        self.assertFalse(
-            todo._qemu_vm_secret_restore({"login_default": False}, SECRET)
-        )
+        self.assertFalse(todo._qemu_vm_secret_restore({"login_default": False}, SECRET))
         self.assertIsNone(todo._qemu_vm_secret)
 
 

@@ -19,9 +19,7 @@ import unittest
 from collections import namedtuple
 from unittest import mock
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..")))
 
 from script.database import db_restore  # noqa: E402
 

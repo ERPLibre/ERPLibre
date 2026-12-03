@@ -64,18 +64,14 @@ class TestPlusieurs(Clones):
         )
         self.assertEqual([c for c, _e in res], [a, b])
         for chemin, nu in ((a, nu_a), (b, nu_b)):
-            self.assertEqual(
-                git(chemin, "branch", "--show-current"), "18.0_fonction"
-            )
+            self.assertEqual(git(chemin, "branch", "--show-current"), "18.0_fonction")
             self.assertIn("18.0_fonction", git(nu, "branch"))
 
     def test_a_failing_clone_does_not_stop_the_others(self):
         a, _ = self.clone("a")
         b, _ = self.clone("b")
         git(a, "branch", "18.0_fonction")
-        res = dict(
-            mr.brancher_plusieurs([(a, "OCA"), (b, "OCA")], "18.0_fonction")
-        )
+        res = dict(mr.brancher_plusieurs([(a, "OCA"), (b, "OCA")], "18.0_fonction"))
         self.assertNotEqual(res[a][0][1], 0)
         self.assertEqual(res[b], [("branche", 0, res[b][0][2])])
         self.assertEqual(git(b, "branch", "--show-current"), "18.0_fonction")
@@ -97,14 +93,10 @@ class TestLeMenu(Clones):
             {"path": "odoo18.0/addons/OCA_b", "remote": "ERPLibre_origin_OCA"},
         ]
         with (
-            mock.patch.object(
-                gm.repo_upgrade, "version_active", return_value="18.0"
-            ),
+            mock.patch.object(gm.repo_upgrade, "version_active", return_value="18.0"),
             mock.patch.object(gm, "clones", return_value=({}, liste)),
             mock.patch.object(gm, "RACINE", "/r"),
-            mock.patch(
-                "builtins.input", side_effect=["all", "18.0_f", "", "o"]
-            ),
+            mock.patch("builtins.input", side_effect=["all", "18.0_f", "", "o"]),
             mock.patch.object(
                 gm.manifest_repo, "brancher_plusieurs", return_value=[]
             ) as appel,

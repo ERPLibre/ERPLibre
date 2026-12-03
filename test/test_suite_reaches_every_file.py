@@ -88,9 +88,7 @@ class TestEveryFileCanRun(unittest.TestCase):
                 if isinstance(noeud, (ast.FunctionDef, ast.AsyncFunctionDef))
                 and noeud.name.startswith("test_")
             )
-            self.assertTrue(
-                combien, f"{os.path.basename(chemin)} : aucun test dedans"
-            )
+            self.assertTrue(combien, f"{os.path.basename(chemin)} : aucun test dedans")
 
 
 class TestTheRunnerLeavesNobodyOut(unittest.TestCase):

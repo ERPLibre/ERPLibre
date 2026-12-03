@@ -12,9 +12,12 @@ selenium
 uvloop
 python-randomword-fr
 isort
-# Formatage et tri des imports de l'outillage, black restant celui des
-# modules Odoo. Voir .ruff.toml.
-ruff
+# Formatage et tri des imports de l'outillage, réglés par .ruff.toml.
+# Épinglé : d'une version à l'autre, ruff format change de style et réécrit
+# des fichiers que rien n'a touchés. Les modules Odoo n'en dépendent pas :
+# script/maintenance/format_addon.py lance la version que chaque dépôt
+# d'addons fige, dans son propre venv.
+ruff==0.17.4
 pykeepass
 cryptography
 keyring
@@ -60,11 +63,6 @@ pillow>=13.0.0
 virtualenv==21.14.13
 
 # For logical test and quality
-# black formate les modules Odoo (script/maintenance/black.sh). Épinglé : une
-# version de black change son style. 24.8.0 portait CVE-2026-32274, une
-# écriture de fichier arbitraire par le nom du fichier de cache, corrigée en
-# 26.3.1 ; les deux autres avis visent son action GitHub.
-black==26.10.1
 pre-commit
 
 # Bac à sable du client courriel : un VRAI serveur SMTP et un VRAI serveur

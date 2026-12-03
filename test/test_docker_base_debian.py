@@ -133,9 +133,7 @@ class TestWkhtmltopdf(unittest.TestCase):
     def test_le_build_bookworm_sert_sur_les_deux_bases(self):
         """Ni trixie ni s390x n'ont de build : le nom du .deb ne suit pas
         DEBIAN_NAME."""
-        self.assertIn(
-            "wkhtmltox_${WKHTMLTOX_VERSION}.bookworm_${arch}.deb", DOCKERFILE
-        )
+        self.assertIn("wkhtmltox_${WKHTMLTOX_VERSION}.bookworm_${arch}.deb", DOCKERFILE)
 
     def test_sans_build_l_image_le_dit(self):
         self.assertIn("aucun build pour ${arch}", DOCKERFILE)
@@ -152,9 +150,7 @@ class TestWkhtmltopdf(unittest.TestCase):
     def test_l_architecture_ne_depend_pas_de_buildkit(self):
         """Sans BuildKit, TARGETARCH est vide : amd64 perdrait wkhtmltopdf
         sans un mot."""
-        self.assertIn(
-            'arch="${TARGETARCH:-$(dpkg --print-architecture)}"', DOCKERFILE
-        )
+        self.assertIn('arch="${TARGETARCH:-$(dpkg --print-architecture)}"', DOCKERFILE)
 
     def test_le_script_ne_choisit_plus_le_deb(self):
         self.assertNotIn("URL_WKHTMLTOX", TEXTE)

@@ -131,9 +131,7 @@ class TestEmulatorReady(unittest.TestCase):
     def test_the_sdk_is_reported_before_the_avd(self):
         """Sans SDK, l'absence d'AVD n'est qu'une conséquence : nommer la cause
         évite d'envoyer l'utilisateur créer un AVD qu'il ne peut pas créer."""
-        with mock.patch(
-            "subprocess.run", return_value=_run_ok("NO_SDK\nNO_AVD\n")
-        ):
+        with mock.patch("subprocess.run", return_value=_run_ok("NO_SDK\nNO_AVD\n")):
             _, why = self.todo._qemu_emulator_ready("h")
         self.assertIn("SDK", why)
 
@@ -194,13 +192,9 @@ class _MenuCase(unittest.TestCase):
         with (
             mock.patch("subprocess.run", side_effect=fake_run),
             mock.patch("builtins.input", lambda *a: next(it)),
-            mock.patch.object(
-                TODO, "_port_in_use", staticmethod(lambda p: port_taken)
-            ),
+            mock.patch.object(TODO, "_port_in_use", staticmethod(lambda p: port_taken)),
             mock.patch("script.todo.todo.time.sleep", lambda *a: None),
-            mock.patch(
-                "sys.stdout", new_callable=__import__("io").StringIO
-            ) as out,
+            mock.patch("sys.stdout", new_callable=__import__("io").StringIO) as out,
         ):
             self.todo._qemu_emulator_menu()
         return out.getvalue(), self.calls
@@ -293,9 +287,7 @@ class TestEmulatorMenu(_MenuCase):
         erreur de syntaxe — déjà rencontré dans ce même fichier."""
         _, calls = self._play(["1", "1", "n"])
         cmd = self._started(calls)[0][-1]
-        res = subprocess.run(
-            ["bash", "-n"], input=cmd, capture_output=True, text=True
-        )
+        res = subprocess.run(["bash", "-n"], input=cmd, capture_output=True, text=True)
         self.assertEqual(res.returncode, 0, res.stderr)
 
     def test_a_failed_start_does_not_offer_a_tunnel_to_nothing(self):
@@ -332,9 +324,7 @@ class TestEmulatorMenu(_MenuCase):
     def test_a_start_that_never_appears_reports_the_log_not_a_success(self):
         """Le code de retour d'un « setsid » détaché vaut 0 quoi qu'il arrive :
         seule la présence du processus prouve le démarrage."""
-        out, calls = self._play(
-            ["1", "1"], running_after=0, log="emulator: not found"
-        )
+        out, calls = self._play(["1", "1"], running_after=0, log="emulator: not found")
         self.assertIn("not found", out)
         self.assertNotIn("scrcpy -s", out)
 
@@ -370,13 +360,9 @@ class TestScrcpyTunnel(unittest.TestCase):
         with (
             mock.patch("subprocess.run", side_effect=fake_run),
             mock.patch("builtins.input", lambda *a: next(it)),
-            mock.patch.object(
-                TODO, "_port_in_use", staticmethod(lambda p: port_taken)
-            ),
+            mock.patch.object(TODO, "_port_in_use", staticmethod(lambda p: port_taken)),
             mock.patch.dict("os.environ", {"USER": "poste"}),
-            mock.patch(
-                "sys.stdout", new_callable=__import__("io").StringIO
-            ) as out,
+            mock.patch("sys.stdout", new_callable=__import__("io").StringIO) as out,
         ):
             self.todo._qemu_scrcpy_tunnel(name, src, started=started)
         return out.getvalue(), self.calls

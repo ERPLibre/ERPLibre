@@ -19,9 +19,7 @@ import unittest
 from contextlib import redirect_stdout
 from unittest.mock import patch
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..")))
 
 from script.config.config_file import ConfigFile
 from script.todo.kdbx_manager import KdbxManager
@@ -63,9 +61,7 @@ class VpnVaultRoundTrip(unittest.TestCase):
         # lui, signale cette situation à l'utilisateur.
         self.base = os.path.join(self.tmp.name, "todo.json")
         with open(self.base, "w") as fh:
-            json.dump(
-                {"kdbx": {"path": self.kdbx_path, "password": MASTER}}, fh
-            )
+            json.dump({"kdbx": {"path": self.kdbx_path, "password": MASTER}}, fh)
         self.private = os.path.join(self.tmp.name, "private.json")
         self.patches = [
             patch("script.config.config_file.CONFIG_FILE", self.base),
@@ -345,9 +341,7 @@ class VaultToTunnel(unittest.TestCase):
             },
         )
 
-        secrets = vault.read(
-            profiles.secret_title("acme"), fields=("psk", "password")
-        )
+        secrets = vault.read(profiles.secret_title("acme"), fields=("psk", "password"))
         self.assertEqual(secrets["psk"], PSK)
         self.assertEqual(secrets["password"], PPP_PASSWORD)
 

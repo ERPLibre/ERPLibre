@@ -47,9 +47,7 @@ SETTINGS = ROOT / "script/install/erplibre_home_settings.sh"
 
 
 def git(*args):
-    return subprocess.run(
-        ["git", *args], cwd=ROOT, capture_output=True, text=True
-    )
+    return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True)
 
 
 def deck_program_path(programme):
@@ -81,9 +79,7 @@ class LaFrontiere(unittest.TestCase):
             DECK_PATH + ".avant-repo-20260101-000000/erplibre_controller.py",
         ):
             with self.subTest(chemin=chemin):
-                self.assertEqual(
-                    0, git("check-ignore", "-q", chemin).returncode
-                )
+                self.assertEqual(0, git("check-ignore", "-q", chemin).returncode)
 
     def test_no_deck_file_is_left_at_its_former_place(self):
         for motif in (
@@ -102,17 +98,13 @@ class LeManifeste(unittest.TestCase):
     def setUp(self):
         self.racine = ET.parse(ROOT / MANIFESTE).getroot()
         (self.projet,) = [
-            p
-            for p in self.racine.iter("project")
-            if p.get("path") == DECK_PATH
+            p for p in self.racine.iter("project") if p.get("path") == DECK_PATH
         ]
 
     def test_it_follows_the_main_branch_of_the_deck(self):
         """Une version MAJEURE du contrat qui change sur main touche tout
         checkout à sa prochaine mise à jour : LeContrat le surveille."""
-        remotes = {
-            r.get("name"): r.get("fetch") for r in self.racine.iter("remote")
-        }
+        remotes = {r.get("name"): r.get("fetch") for r in self.racine.iter("remote")}
         self.assertEqual("erplibre_streamdeck.git", self.projet.get("name"))
         self.assertEqual(
             "https://github.com/TechnoLibre/",
@@ -131,13 +123,10 @@ class LeManifeste(unittest.TestCase):
         self.assertEqual("TechnoLibre", self.projet.get("remote"))
         mobile = ET.parse(ROOT / "manifest/git_manifest_mobile_home.xml")
         remotes_du_mobile = {
-            r.get("name"): r.get("fetch")
-            for r in mobile.getroot().iter("remote")
+            r.get("name"): r.get("fetch") for r in mobile.getroot().iter("remote")
         }
         (remote,) = [
-            r
-            for r in self.racine.iter("remote")
-            if r.get("name") == "TechnoLibre"
+            r for r in self.racine.iter("remote") if r.get("name") == "TechnoLibre"
         ]
         self.assertEqual(remotes_du_mobile["TechnoLibre"], remote.get("fetch"))
 
@@ -154,9 +143,7 @@ class LeManifeste(unittest.TestCase):
         ):
             with self.subTest(liste=liste):
                 with open(ROOT / "conf" / liste, encoding="utf-8") as fh:
-                    fichiers = [
-                        ligne["filepath"] for ligne in csv.DictReader(fh)
-                    ]
+                    fichiers = [ligne["filepath"] for ligne in csv.DictReader(fh)]
                 self.assertEqual(nomme, MANIFESTE in fichiers)
 
 
@@ -201,9 +188,7 @@ class CeQuERPLibreLance(unittest.TestCase):
     tel que CONTRACT.md le place."""
 
     def test_the_deck_programs_exist(self):
-        self.assertTrue(
-            (ROOT / deck_program_path("tiler") / "__main__.py").is_file()
-        )
+        self.assertTrue((ROOT / deck_program_path("tiler") / "__main__.py").is_file())
         self.assertTrue((ROOT / deck_program_path("controller")).is_file())
 
     def test_the_files_erplibre_runs_exist(self):

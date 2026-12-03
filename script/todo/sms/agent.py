@@ -12,6 +12,7 @@ Le processus est détaché dans sa propre session, comme le serveur de
 démonstration : l'agent doit survivre à la fermeture du menu, sans quoi la
 passerelle retomberait en panne dès qu'on quitte l'écran qui l'a lancée.
 """
+
 from __future__ import annotations
 
 import os
@@ -114,9 +115,7 @@ def agent_pid(spec: DemoSpec) -> int:
     # Un numéro de processus se réattribue : le fichier porte l'empreinte
     # du processus lancé, et un programme étranger qui hérite du numéro
     # n'est pas pris pour l'agent.
-    return lib_processus.retrouver(
-        _lire_pid(pid_agent(spec)), _marqueurs_agent(spec)
-    )
+    return lib_processus.retrouver(_lire_pid(pid_agent(spec)), _marqueurs_agent(spec))
 
 
 def start_agent(state):
@@ -162,8 +161,7 @@ def start_agent(state):
     for _ in range(DEMARRAGE * 2):
         if processus.poll() is not None:
             return False, (
-                f"{_derniere_ligne(state.spec)} — "
-                f"{journal_agent(state.spec)}"
+                f"{_derniere_ligne(state.spec)} — {journal_agent(state.spec)}"
             )
         time.sleep(0.5)
     return True, f"PID {processus.pid} — {server_url(state.spec, state.vm_ip)}"
@@ -209,20 +207,22 @@ def render_agent_config(spec: DemoSpec, secret: str, vm_ip: str = "") -> str:
     """
     largeur = 68
     barre = "=" * largeur
-    return "\n".join([
-        barre,
-        "  AGENT PASSERELLE DU MODEM   (aucune saisie, tout est automatique)",
-        barre,
-        f"  URL du serveur    {server_url(spec, vm_ip)}",
-        f"  Identifiant       {spec.device_id}",
-        f"  Secret partage    {secret or '*** non genere ***'}",
-        f"  Journal           {journal_agent(spec)}",
-        barre,
-        "",
-        "  L'agent interroge Odoo en HTTPS sortant, envoie par la carte SIM",
-        "  du modem et rend compte. Il tourne sur CE poste dans les deux",
-        "  modes : le modem y est branche en USB.",
-        "",
-        "  Il ne place PAS d'appels — il les refuse avec un motif, faute de",
-        "  quoi un appel reclame resterait « publie » pour toujours.",
-    ])
+    return "\n".join(
+        [
+            barre,
+            "  AGENT PASSERELLE DU MODEM   (aucune saisie, tout est automatique)",
+            barre,
+            f"  URL du serveur    {server_url(spec, vm_ip)}",
+            f"  Identifiant       {spec.device_id}",
+            f"  Secret partage    {secret or '*** non genere ***'}",
+            f"  Journal           {journal_agent(spec)}",
+            barre,
+            "",
+            "  L'agent interroge Odoo en HTTPS sortant, envoie par la carte SIM",
+            "  du modem et rend compte. Il tourne sur CE poste dans les deux",
+            "  modes : le modem y est branche en USB.",
+            "",
+            "  Il ne place PAS d'appels — il les refuse avec un motif, faute de",
+            "  quoi un appel reclame resterait « publie » pour toujours.",
+        ]
+    )

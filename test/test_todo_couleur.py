@@ -17,12 +17,8 @@ class Terminal(io.StringIO):
 
 class TestRetour(unittest.TestCase):
     def test_bleu_poudre_en_couleur_vraie(self):
-        texte = todo_couleur.retour(
-            None, Terminal(), {"COLORTERM": "truecolor"}
-        )
-        self.assertEqual(
-            texte, f"\x1b[38;2;176;224;230m[0] {t('Back')}\x1b[0m"
-        )
+        texte = todo_couleur.retour(None, Terminal(), {"COLORTERM": "truecolor"})
+        self.assertEqual(texte, f"\x1b[38;2;176;224;230m[0] {t('Back')}\x1b[0m")
 
     def test_repli_sur_256_couleurs(self):
         texte = todo_couleur.retour(None, Terminal(), {})
@@ -79,9 +75,7 @@ class TestOrange(unittest.TestCase):
 
     def test_pas_de_couleur_hors_terminal(self):
         self.assertEqual(todo_couleur.orange("x", io.StringIO(), {}), "x")
-        self.assertEqual(
-            todo_couleur.orange("x", Terminal(), {"NO_COLOR": ""}), "x"
-        )
+        self.assertEqual(todo_couleur.orange("x", Terminal(), {"NO_COLOR": ""}), "x")
 
 
 class TestMenus(unittest.TestCase):

@@ -45,9 +45,7 @@ def run_psql(database, sql):
         text=True,
     )
     if result.returncode:
-        raise RuntimeError(
-            f"Query failed on '{database}': {result.stderr.strip()}"
-        )
+        raise RuntimeError(f"Query failed on '{database}': {result.stderr.strip()}")
     return result.stdout.strip()
 
 
@@ -165,10 +163,7 @@ def _run(config, parser):
                 f" '{config.database}' : '{config.prefix}.'"
             )
             return 0
-        print(
-            f"ℹ {len(lst_row)} {t('archived COW view(s) on')}"
-            f" '{config.database}' :"
-        )
+        print(f"ℹ {len(lst_row)} {t('archived COW view(s) on')} '{config.database}' :")
         for row in lst_row:
             state = "active" if row["active"] else "inactive"
             print(
@@ -183,17 +178,14 @@ def _run(config, parser):
 
     if config.restore:
         count = restore(config.database, config.prefix)
-        print(
-            f"✅ -> {count} {t('COW view(s) restored on')} '{config.database}'."
-        )
+        print(f"✅ -> {count} {t('COW view(s) restored on')} '{config.database}'.")
         return 0
 
     if not config.target_version:
         parser.error("--target_version is required unless --restore is used")
     if not os.path.isdir(config.target_version):
         print(
-            f"❌ {t('Target version directory not found')} :"
-            f" '{config.target_version}'"
+            f"❌ {t('Target version directory not found')} : '{config.target_version}'"
         )
         return 2
 

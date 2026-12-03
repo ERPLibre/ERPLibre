@@ -144,9 +144,7 @@ class TestOdoo(Arbre):
             [("filestore", "orpheline"), ("sessions", "sessions")],
         )
         sessions = [c for c in trouves if c.categorie == "sessions"][0]
-        self.assertEqual(
-            [os.path.basename(p) for p in sessions.chemins], ["s1"]
-        )
+        self.assertEqual([os.path.basename(p) for p in sessions.chemins], ["s1"])
 
     def test_no_database_list_proposes_no_filestore(self):
         trouves = sc.odoo(self.data, None, jours=2)
@@ -169,9 +167,7 @@ class TestLesVenvs(Arbre):
         ):
             ecrire(os.path.join(self.depot, nom, "bin/python"))
         trouves = sc.venvs(self.depot, ".venv.odoo18.0_python3.12.10")
-        self.assertEqual(
-            self.noms(trouves), [("venv", ".venv.odoo16.0_python3.10.0")]
-        )
+        self.assertEqual(self.noms(trouves), [("venv", ".venv.odoo16.0_python3.10.0")])
         self.assertEqual(trouves[0].mise_en_garde, "reinstall")
 
 
@@ -182,9 +178,7 @@ class TestLesGardeFous(Arbre):
     def test_a_path_under_an_allowed_root_passes(self):
         chemin = os.path.join(self.depot, "a/__pycache__")
         os.makedirs(chemin)
-        self.assertIsNone(
-            sc.refus(chemin, self.depot, self.racines(), self.uid)
-        )
+        self.assertIsNone(sc.refus(chemin, self.depot, self.racines(), self.uid))
 
     def test_private_and_tasks_are_refused(self):
         for rel in ("private/x", "tasks/y"):
@@ -200,9 +194,7 @@ class TestLesGardeFous(Arbre):
         os.makedirs(os.path.join(ailleurs, "cible"))
         os.symlink(ailleurs, os.path.join(self.tmp, "tmplien"))
         chemin = os.path.join(self.tmp, "tmplien", "cible")
-        self.assertEqual(
-            sc.refus(chemin, self.depot, self.racines(), self.uid), "link"
-        )
+        self.assertEqual(sc.refus(chemin, self.depot, self.racines(), self.uid), "link")
 
     def test_another_owner_is_refused(self):
         chemin = os.path.join(self.tmp, "tmpx")
@@ -236,9 +228,7 @@ class TestLEffacement(Arbre):
         garde = os.path.join(self.depot, "private/__pycache__")
         ecrire(os.path.join(garde, "m.pyc"))
         cand = sc.Candidat("cache", "__pycache__", [bon, garde])
-        liberes, laisses = sc.effacer(
-            [cand], self.depot, self.racines(), self.uid
-        )
+        liberes, laisses = sc.effacer([cand], self.depot, self.racines(), self.uid)
         self.assertFalse(os.path.exists(bon))
         self.assertTrue(os.path.exists(garde))
         self.assertGreaterEqual(liberes, 8192)
@@ -289,9 +279,7 @@ class TestLEnsemble(Arbre):
             actif=None,
             uid=self.uid,
         )
-        self.assertEqual(
-            [c.nom for c in trouves], [".npm/_cacache", ".cache/pip"]
-        )
+        self.assertEqual([c.nom for c in trouves], [".npm/_cacache", ".cache/pip"])
 
 
 AUCUN_USAGE = (set(), [])
@@ -326,9 +314,7 @@ class TestLesAutresCaches(Arbre):
         ouvert = ({os.path.join(chemin, "disque.img")}, [])
         nomme = (set(), [f"qemu -drive file={chemin}/disque.img"])
         for utilises in (ouvert, nomme):
-            self.assertEqual(
-                sc.caches_inconnus(self.home, utilises, seuil=4096), []
-            )
+            self.assertEqual(sc.caches_inconnus(self.home, utilises, seuil=4096), [])
 
     def test_the_trash_is_one_unchecked_entry(self):
         ecrire(os.path.join(self.home, sc.CORBEILLE_REL, "files/a.txt"))
@@ -371,14 +357,10 @@ class TestLesDepotsVoisins(Arbre):
         self.assertNotIn("voisin/.venv.erplibre", noms)
 
     def test_a_neighbour_private_directory_is_protected(self):
-        racines = sc.racines_permises(
-            self.depot, self.home, self.tmp, self.data
-        )
+        racines = sc.racines_permises(self.depot, self.home, self.tmp, self.data)
         chemin = os.path.join(self.voisin, "private", "x")
         os.makedirs(chemin)
-        self.assertEqual(
-            sc.refus(chemin, self.depot, racines, self.uid), "protected"
-        )
+        self.assertEqual(sc.refus(chemin, self.depot, racines, self.uid), "protected")
         venv = os.path.join(self.voisin, ".venv.erplibre")
         self.assertIsNone(sc.refus(venv, self.depot, racines, self.uid))
 
@@ -406,9 +388,7 @@ class TestLaMesureEnParallele(Arbre):
             mock.patch.object(sc, "mesurer", side_effect=mesure),
             mock.patch("os.cpu_count", return_value=8),
         ):
-            mesures = sc.mesurer_tous(
-                chemins, executeur=futures.ThreadPoolExecutor
-            )
+            mesures = sc.mesurer_tous(chemins, executeur=futures.ThreadPoolExecutor)
         self.assertEqual(mesures, [(2, 0.0), (3, 0.0), (4, 0.0)])
 
     def test_processes_give_the_same_measures_as_the_series(self):
@@ -544,9 +524,7 @@ class TestLesMontages(Arbre):
         os.makedirs(os.path.join(chemin, "mnt"))
         for point in (chemin, os.path.join(chemin, "mnt")):
             self.assertEqual(
-                sc.refus(
-                    chemin, self.depot, self.racines(), self.uid, {point}
-                ),
+                sc.refus(chemin, self.depot, self.racines(), self.uid, {point}),
                 "mount",
             )
         self.assertIsNone(
@@ -651,9 +629,7 @@ class TestLUsage(Arbre):
         reste = os.path.join(self.tmp, "tmpold")
         ecrire(os.path.join(reste, "f"))
         cand = sc.Candidat("tmp", "tmpold", [reste])
-        racines = sc.racines_permises(
-            self.depot, self.home, self.tmp, self.data
-        )
+        racines = sc.racines_permises(self.depot, self.home, self.tmp, self.data)
         _, laisses = sc.effacer(
             [cand], self.depot, racines, self.uid, utilises=({reste}, [])
         )
@@ -668,12 +644,8 @@ class TestLesLiens(Arbre):
         os.symlink(ailleurs, os.path.join(self.home, ".cache"))
         trouves = sc.caches(self.depot, self.home)
         pip = next(c for c in trouves if c.nom == ".cache/pip")
-        self.assertEqual(
-            pip.chemins, [os.path.join(os.path.realpath(ailleurs), "pip")]
-        )
-        racines = sc.racines_permises(
-            self.depot, self.home, self.tmp, self.data
-        )
+        self.assertEqual(pip.chemins, [os.path.join(os.path.realpath(ailleurs), "pip")])
+        racines = sc.racines_permises(self.depot, self.home, self.tmp, self.data)
         self.assertIsNone(
             sc.refus(pip.chemins[0], self.depot, racines, self.uid, set())
         )
@@ -686,26 +658,18 @@ class TestLesLiens(Arbre):
         os.symlink(cible, os.path.join(corbeille, "files", "lien"))
         ecrire(os.path.join(corbeille, "info", "lien.trashinfo"), octets=10)
         trouves = sc.corbeille(self.home)
-        racines = sc.racines_permises(
-            self.depot, self.home, self.tmp, self.data
-        )
+        racines = sc.racines_permises(self.depot, self.home, self.tmp, self.data)
         _, laisses = sc.effacer(trouves, self.depot, racines, self.uid)
         self.assertEqual(laisses, [])
-        self.assertFalse(
-            os.path.lexists(os.path.join(corbeille, "files", "lien"))
-        )
+        self.assertFalse(os.path.lexists(os.path.join(corbeille, "files", "lien")))
         self.assertTrue(os.path.exists(os.path.join(cible, "garde")))
 
     def test_a_link_leaf_outside_the_trash_stays_refused(self):
         os.makedirs(os.path.join(self.data, "cible"))
         lien = os.path.join(self.tmp, "tmplien")
         os.symlink(os.path.join(self.data, "cible"), lien)
-        racines = sc.racines_permises(
-            self.depot, self.home, self.tmp, self.data
-        )
-        self.assertEqual(
-            sc.refus(lien, self.depot, racines, self.uid, set()), "link"
-        )
+        racines = sc.racines_permises(self.depot, self.home, self.tmp, self.data)
+        self.assertEqual(sc.refus(lien, self.depot, racines, self.uid, set()), "link")
 
 
 class TestLesLiensDurs(Arbre):
@@ -799,9 +763,7 @@ class TestLesRetoursDeVerification(Arbre):
             return vrai(c, *a, **k)
 
         with mock.patch.object(sc.os, "lstat", side_effect=lstat):
-            self.assertEqual(
-                sc.restes_tmp(self.tmp, self.uid, 0, points={chemin}), []
-            )
+            self.assertEqual(sc.restes_tmp(self.tmp, self.uid, 0, points={chemin}), [])
 
     def faux_proc(self, cwd, cmdline, environ):
         proc = os.path.join(self.home, "proc")

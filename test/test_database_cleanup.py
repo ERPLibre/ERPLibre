@@ -228,8 +228,7 @@ class TestTheOrder(unittest.TestCase):
 
     def test_a_pass_visits_the_kinds_in_that_order(self):
         models = {
-            model: FakeModel([FakeLine(f"{kind}-1")])
-            for kind, model in cleanup.ORDER
+            model: FakeModel([FakeLine(f"{kind}-1")]) for kind, model in cleanup.ORDER
         }
         report, _journal = run_script(models, max_round=1)
         self.assertEqual(
@@ -572,12 +571,8 @@ class TestTheCascadeThatKilledEverything(unittest.TestCase):
         coupable = CommittingLine("colonne_morte", cursor, journal=journal)
         models = {
             cleanup.ORDER[1][1]: FakeModel([coupable]),
-            cleanup.ORDER[2][1]: FakeModel(
-                [FakeLine("suivante", journal=journal)]
-            ),
-            cleanup.ORDER[3][1]: FakeModel(
-                [FakeLine("encore", journal=journal)]
-            ),
+            cleanup.ORDER[2][1]: FakeModel([FakeLine("suivante", journal=journal)]),
+            cleanup.ORDER[3][1]: FakeModel([FakeLine("encore", journal=journal)]),
         }
         return run_script(models, max_round=1, cursor=cursor)
 
@@ -627,9 +622,7 @@ class TestADeadCreateDoesNotContaminate(unittest.TestCase):
 
         models = {
             cleanup.ORDER[0][1]: MortAuDepart([]),
-            cleanup.ORDER[2][1]: FakeModel(
-                [FakeLine("colonne", journal=journal)]
-            ),
+            cleanup.ORDER[2][1]: FakeModel([FakeLine("colonne", journal=journal)]),
         }
         report, _got = run_script(models, max_round=1, cursor=cursor)
         purged = {e["kind"]: e["purged"] for e in report["rounds"][0]}
@@ -671,9 +664,7 @@ class TestGoingRoundAgain(unittest.TestCase):
     def test_a_pass_that_repairs_nothing_ends_it(self):
         # Rien n'a changé dans la base : une passe de plus rendrait le même
         # refus. Boucler serait des minutes brûlées pour rien.
-        models = {
-            cleanup.ORDER[0][1]: FakeModel([FakeLine("never", fails=99)])
-        }
+        models = {cleanup.ORDER[0][1]: FakeModel([FakeLine("never", fails=99)])}
         report, _got = run_script(models, max_round=8)
         self.assertEqual(len(report["rounds"]), 1)
         self.assertEqual(len(report["rounds"][0][0]["errors"]), 1)
@@ -681,9 +672,7 @@ class TestGoingRoundAgain(unittest.TestCase):
     def test_the_loop_stops_when_a_pass_repairs_nothing(self):
         # Ce qui résistait au tour d'avant résistera encore : boucler
         # jusqu'à max_round brûlerait des minutes pour rien.
-        models = {
-            cleanup.ORDER[0][1]: FakeModel([FakeLine("never", fails=99)])
-        }
+        models = {cleanup.ORDER[0][1]: FakeModel([FakeLine("never", fails=99)])}
         report, _got = run_script(models, max_round=8)
         self.assertEqual(len(report["rounds"]), 1)
 
@@ -725,9 +714,7 @@ class TestTheDryRun(unittest.TestCase):
         # que la lecture a provoqué — possible ici, justement parce qu'on
         # n'a validé aucune entrée.
         journal = []
-        models = {
-            cleanup.ORDER[0][1]: FakeModel([FakeLine("a", journal=journal)])
-        }
+        models = {cleanup.ORDER[0][1]: FakeModel([FakeLine("a", journal=journal)])}
         _report, got = run_script(models, max_round=5, dry_run=True)
         self.assertIn(("rollback", None), got)
         self.assertNotIn(("commit", None), got)
@@ -743,9 +730,7 @@ class TestTheReport(unittest.TestCase):
     def setUp(self):
         from script.todo import todo_i18n
 
-        self.addCleanup(
-            setattr, todo_i18n, "_current_lang", todo_i18n._current_lang
-        )
+        self.addCleanup(setattr, todo_i18n, "_current_lang", todo_i18n._current_lang)
         todo_i18n._current_lang = "en"
 
     def test_leftovers_are_a_warning_not_a_failure(self):
@@ -769,9 +754,7 @@ class TestTheReport(unittest.TestCase):
 
     def test_all_clean_says_so(self):
         report = {
-            "rounds": [
-                [{"kind": "models", "purged": 3, "errors": [], "would": []}]
-            ],
+            "rounds": [[{"kind": "models", "purged": 3, "errors": [], "would": []}]],
             "missing": [],
             "failed": [],
         }
@@ -841,9 +824,7 @@ class TestTheMigrationRunsItBeforeTheSmokeTest(unittest.TestCase):
         from script.todo import todo_i18n
         from script.todo.todo_upgrade import TodoUpgrade
 
-        self.addCleanup(
-            setattr, todo_i18n, "_current_lang", todo_i18n._current_lang
-        )
+        self.addCleanup(setattr, todo_i18n, "_current_lang", todo_i18n._current_lang)
         todo_i18n._current_lang = "en"
         upgrade = TodoUpgrade.__new__(TodoUpgrade)
         upgrade.dct_progression = {}
@@ -936,9 +917,7 @@ class TestTheModuleIsInstalledFirst(unittest.TestCase):
 
         source = inspect.getsource(cleanup.main)
         self.assertIn("module_state(", source)
-        self.assertLess(
-            source.index("module_state("), source.index("run_shell(")
-        )
+        self.assertLess(source.index("module_state("), source.index("run_shell("))
 
     def test_it_installs_when_absent(self):
         import inspect
@@ -976,9 +955,7 @@ class TestTheMigrationNoLongerAsksTwice(unittest.TestCase):
         from script.todo.todo_upgrade import TodoUpgrade
 
         source = inspect.getsource(TodoUpgrade.execute_odoo_upgrade)
-        self.assertNotIn(
-            "install_addons.sh {database_name} database_cleanup", source
-        )
+        self.assertNotIn("install_addons.sh {database_name} database_cleanup", source)
 
 
 class TestItRefusesTheWrongOdooVersion(unittest.TestCase):
@@ -989,9 +966,7 @@ class TestItRefusesTheWrongOdooVersion(unittest.TestCase):
         original_db = cleanup.database_version
         cleanup.checkout_version = lambda: "14.0"
         cleanup.database_version = lambda database: "17.0"
-        self.addCleanup(
-            setattr, cleanup, "checkout_version", original_checkout
-        )
+        self.addCleanup(setattr, cleanup, "checkout_version", original_checkout)
         self.addCleanup(setattr, cleanup, "database_version", original_db)
         message = cleanup.require_matching_version("db")
         self.assertIsNotNone(message)
@@ -1003,9 +978,7 @@ class TestItRefusesTheWrongOdooVersion(unittest.TestCase):
         original_db = cleanup.database_version
         cleanup.checkout_version = lambda: "17.0"
         cleanup.database_version = lambda database: "17.0"
-        self.addCleanup(
-            setattr, cleanup, "checkout_version", original_checkout
-        )
+        self.addCleanup(setattr, cleanup, "checkout_version", original_checkout)
         self.addCleanup(setattr, cleanup, "database_version", original_db)
         self.assertIsNone(cleanup.require_matching_version("db"))
 
@@ -1014,9 +987,7 @@ class TestItRefusesTheWrongOdooVersion(unittest.TestCase):
         # possible.
         original_checkout = cleanup.checkout_version
         cleanup.checkout_version = lambda: None
-        self.addCleanup(
-            setattr, cleanup, "checkout_version", original_checkout
-        )
+        self.addCleanup(setattr, cleanup, "checkout_version", original_checkout)
         self.assertIsNone(cleanup.require_matching_version("db"))
 
 

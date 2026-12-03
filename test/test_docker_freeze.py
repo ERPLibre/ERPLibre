@@ -80,9 +80,9 @@ class TestModulesExtra(unittest.TestCase):
 
     def test_chaque_projet_extra_d_odoo_18_porte_un_gel(self):
         """En mode strict, un projet extra sans gel arrêterait l'image."""
-        texte = (
-            RACINE / "manifest/git_manifest_extra_odoo18.0.xml"
-        ).read_text(encoding="utf-8")
+        texte = (RACINE / "manifest/git_manifest_extra_odoo18.0.xml").read_text(
+            encoding="utf-8"
+        )
         projets = re.findall(r"<project\b.*?/>", texte, re.S)
         self.assertTrue(projets)
         for projet in projets:

@@ -71,9 +71,7 @@ class TestWhereResultsComeFrom(StoreScopeCase):
 
     def test_each_result_names_its_folder(self):
         trouves = self.store.search("devis")
-        self.assertEqual(
-            sorted(m.folder for m in trouves), ["Archives", "INBOX"]
-        )
+        self.assertEqual(sorted(m.folder for m in trouves), ["Archives", "INBOX"])
 
     def test_the_folder_travels_with_the_right_message(self):
         """Deux messages du même UID : seule la provenance les distingue."""
@@ -116,9 +114,7 @@ class TuiScopeCase(unittest.IsolatedAsyncioTestCase):
             store.open()
             inbox = store.upsert_folder("INBOX", "Boîte", "inbox")
             archives = store.upsert_folder("Archives", "Archives", None)
-            store.upsert_messages(
-                inbox, [message(1, f"Devis boîte {nom}", date=200)]
-            )
+            store.upsert_messages(inbox, [message(1, f"Devis boîte {nom}", date=200)])
             store.upsert_messages(
                 archives, [message(1, f"Devis archive {nom}", date=100)]
             )
@@ -189,9 +185,7 @@ class TestWhatEachScopeShows(TuiScopeCase):
         app = await self._app()
         async with app.run_test() as pilot:
             await pilot.pause()
-            self.assertEqual(
-                await self._chercher(pilot, app), ["Devis boîte perso"]
-            )
+            self.assertEqual(await self._chercher(pilot, app), ["Devis boîte perso"])
 
     async def test_one_press_covers_the_whole_account(self):
         app = await self._app()
@@ -253,9 +247,7 @@ class TestThatNothingLosesItsOrigin(TuiScopeCase):
         async with app.run_test() as pilot:
             await pilot.pause()
             await self._chercher(pilot, app, portees=1)
-            sujets = [
-                app._provenance(m) + m.subject for m in app.visible_metas()
-            ]
+            sujets = [app._provenance(m) + m.subject for m in app.visible_metas()]
             self.assertIn("[Archives] Devis archive perso", sujets)
 
     async def test_the_open_folder_is_not_labelled(self):
@@ -265,9 +257,7 @@ class TestThatNothingLosesItsOrigin(TuiScopeCase):
         async with app.run_test() as pilot:
             await pilot.pause()
             await self._chercher(pilot, app, portees=1)
-            ici = [
-                m for m in app.visible_metas() if m.subject.endswith("perso")
-            ]
+            ici = [m for m in app.visible_metas() if m.subject.endswith("perso")]
             boite = next(m for m in ici if m.folder == "INBOX")
             self.assertEqual(app._provenance(boite), "")
 
@@ -368,9 +358,7 @@ class TestFilingAResultFromElsewhere(TuiScopeCase):
             await pilot.pause()
             await app.workers.wait_for_complete()
             await pilot.pause()
-            self.assertEqual(
-                transport.deplacements, [("Archives", [1], "Trash")]
-            )
+            self.assertEqual(transport.deplacements, [("Archives", [1], "Trash")])
 
     async def test_the_message_of_the_open_folder_stays(self):
         transport = FauxTransport()

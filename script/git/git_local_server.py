@@ -10,9 +10,7 @@ import subprocess
 import sys
 import xml.etree.ElementTree as ET
 
-new_path = os.path.normpath(
-    os.path.join(os.path.dirname(__file__), "..", "..")
-)
+new_path = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.append(new_path)
 
 from script.execute.execute import Execute
@@ -46,9 +44,7 @@ async def _run_git(*args, cwd=None, timeout=None):
         cwd=cwd,
     )
     try:
-        stdout, stderr = await asyncio.wait_for(
-            process.communicate(), timeout=timeout
-        )
+        stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=timeout)
         return (
             stdout.decode(),
             stderr.decode(),
@@ -88,8 +84,7 @@ Use --production-ready for /srv/git (requires root).
         "--production-ready",
         action="store_true",
         help=(
-            f"Use {PRODUCTION_GIT_PATH} as git server path"
-            " (requires root privileges)"
+            f"Use {PRODUCTION_GIT_PATH} as git server path (requires root privileges)"
         ),
     )
     parser.add_argument(
@@ -365,9 +360,7 @@ async def _add_single_remote(
         if not repo_name.endswith(".git"):
             repo_name += ".git"
 
-        remote_url = build_remote_url(
-            git_path, repo_name, port, remote_url_type
-        )
+        remote_url = build_remote_url(git_path, repo_name, port, remote_url_type)
 
         # Check if remote already exists
         stdout, _, _ = await _run_git("git", "-C", repo_path, "remote")
@@ -401,9 +394,7 @@ async def _add_single_remote(
                 remote_url,
             )
             if rc != 0:
-                _logger.warning(
-                    f"  add failed for {project['path']}: {err.strip()}"
-                )
+                _logger.warning(f"  add failed for {project['path']}: {err.strip()}")
                 return "error"
             _logger.info(f"  Added: {project['path']}")
             return "added"
@@ -581,9 +572,7 @@ async def _try_unshallow(repo_path, project, remote_name):
             return
     if os.path.exists(shallow_file):
         _logger.warning(
-            f"  Unshallow failed for"
-            f" {project['path']},"
-            " falling back to shallow push"
+            f"  Unshallow failed for {project['path']}, falling back to shallow push"
         )
 
 
@@ -637,9 +626,7 @@ async def _push_single_repo(
                 branche_poussee = branch
                 if did_checkout:
                     _logger.info(
-                        f"  Checkout {branch} for"
-                        f" {project['path']}"
-                        " (was detached HEAD)"
+                        f"  Checkout {branch} for {project['path']} (was detached HEAD)"
                     )
                 else:
                     _logger.info(
@@ -656,8 +643,7 @@ async def _push_single_repo(
                 )
             else:
                 _logger.warning(
-                    f"  Detached HEAD with no revision"
-                    f" for {project['path']}, skipping"
+                    f"  Detached HEAD with no revision for {project['path']}, skipping"
                 )
                 return "error", False
 
@@ -711,9 +697,7 @@ async def push_to_local(
     pushed = sum(1 for s, _ in results if s == "pushed")
     errors = sum(1 for s, _ in results if s == "error")
     checkouts = sum(1 for _, c in results if c)
-    print(
-        f"Push: {pushed} pushed, {checkouts} branch checkouts, {errors} errors"
-    )
+    print(f"Push: {pushed} pushed, {checkouts} branch checkouts, {errors} errors")
 
 
 # --- Serve (stays synchronous — long-running daemon) ---
@@ -722,11 +706,7 @@ async def push_to_local(
 def print_clone_commands(git_path, projects, port):
     """Print git clone commands for all available repos."""
     print("=== Available repos to clone ===")
-    base_url = (
-        f"git://localhost:{port}"
-        if port != DEFAULT_PORT
-        else "git://localhost"
-    )
+    base_url = f"git://localhost:{port}" if port != DEFAULT_PORT else "git://localhost"
     lines = []
     for project in projects:
         repo_name = project["name"]

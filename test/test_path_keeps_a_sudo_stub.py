@@ -141,9 +141,7 @@ def manquements(chemin):
 class TestLePathSystemeDoubleSudo(unittest.TestCase):
     def test_every_system_path_comes_with_a_sudo_stub(self):
         fautes = []
-        for chemin in sorted(
-            glob.glob(os.path.join(RACINE, "test/test_*.py"))
-        ):
+        for chemin in sorted(glob.glob(os.path.join(RACINE, "test/test_*.py"))):
             nom = os.path.basename(chemin)
             if nom in EXEMPTES:
                 continue

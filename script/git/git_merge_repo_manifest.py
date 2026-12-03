@@ -9,9 +9,7 @@ import logging
 import os
 import sys
 
-new_path = os.path.normpath(
-    os.path.join(os.path.dirname(__file__), "..", "..")
-)
+new_path = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.append(new_path)
 
 from script.git.git_freeze_manifest import (
@@ -32,9 +30,7 @@ _logger = logging.getLogger(__name__)
 
 
 DEFAULT_PATH_MANIFEST_CONF = os.path.join("conf", "git_manifest.csv")
-DEFAULT_PATH_MANIFEST_MOBILE_CONF = os.path.join(
-    "conf", "git_manifest_mobile.csv"
-)
+DEFAULT_PATH_MANIFEST_MOBILE_CONF = os.path.join("conf", "git_manifest_mobile.csv")
 DEFAULT_PATH_MANIFEST_STREAMDECK_CONF = os.path.join(
     "conf", "git_manifest_streamdeck.csv"
 )
@@ -42,9 +38,7 @@ DEFAULT_PATH_MANIFEST_ERPLIBRE_HOME_CONF = os.path.join(
     "conf", "git_manifest_erplibre_home.csv"
 )
 DEFAULT_PATH_MANIFEST_ODOO_CONF = os.path.join("conf", "git_manifest_odoo.csv")
-DEFAULT_PATH_MANIFEST_PRIVATE_CONF = os.path.join(
-    "private", "default_git_manifest.csv"
-)
+DEFAULT_PATH_MANIFEST_PRIVATE_CONF = os.path.join("private", "default_git_manifest.csv")
 DEFAULT_PATH_INSTALLED_ODOO_VERSION = os.path.join(
     ".repo", "installed_odoo_version.txt"
 )
@@ -92,9 +86,7 @@ def get_config(argv=None):
         action="store_true",
         help="Output of new manifest",
     )
-    parser.add_argument(
-        "--with_OCA", action="store_true", help="Add OCA manifest"
-    )
+    parser.add_argument("--with_OCA", action="store_true", help="Add OCA manifest")
     parser.add_argument(
         "--with_mobile",
         action="store_true",
@@ -288,9 +280,7 @@ def default_input_paths(
             with_OCA = True
         if os.path.isdir(MOBILE_PATH):
             with_mobile = True
-        if os.path.isdir(STREAMDECK_DECK_PATH) or os.path.isdir(
-            STREAMDECK_GAMES_PATH
-        ):
+        if os.path.isdir(STREAMDECK_DECK_PATH) or os.path.isdir(STREAMDECK_GAMES_PATH):
             with_streamdeck = True
         if os.path.isdir(ERPLIBRE_HOME_EXTENSION_PATH):
             with_erplibre_home = True
@@ -308,9 +298,7 @@ def default_input_paths(
                 if os.path.exists(path_manifest_odoo_version):
                     input_paths.append(path_manifest_odoo_version)
                 else:
-                    print(
-                        f"ERROR: {path_manifest_odoo_version} does not exist"
-                    )
+                    print(f"ERROR: {path_manifest_odoo_version} does not exist")
                 path_manifest_odoo_version = os.path.join(
                     "manifest", f"git_manifest_odoo{odoo_version}_dev.xml"
                 )
@@ -329,9 +317,7 @@ def default_input_paths(
                     if os.path.exists(path_manifest_odoo_version):
                         input_paths.append(path_manifest_odoo_version)
                     else:
-                        print(
-                            f"ERROR: {path_manifest_odoo_version} does not exist"
-                        )
+                        print(f"ERROR: {path_manifest_odoo_version} does not exist")
                     path_manifest_odoo_version = os.path.join(
                         "manifest",
                         f"git_manifest_{installed_odoo_version}_dev.xml",
@@ -340,17 +326,11 @@ def default_input_paths(
                         input_paths.append(path_manifest_odoo_version)
 
     if with_mobile:
-        append_file_path_manifest(
-            input_paths, DEFAULT_PATH_MANIFEST_MOBILE_CONF
-        )
+        append_file_path_manifest(input_paths, DEFAULT_PATH_MANIFEST_MOBILE_CONF)
     if with_streamdeck:
-        append_file_path_manifest(
-            input_paths, DEFAULT_PATH_MANIFEST_STREAMDECK_CONF
-        )
+        append_file_path_manifest(input_paths, DEFAULT_PATH_MANIFEST_STREAMDECK_CONF)
     if with_erplibre_home:
-        append_file_path_manifest(
-            input_paths, DEFAULT_PATH_MANIFEST_ERPLIBRE_HOME_CONF
-        )
+        append_file_path_manifest(input_paths, DEFAULT_PATH_MANIFEST_ERPLIBRE_HOME_CONF)
     if with_extra and odoo_version:
         path_extra = os.path.join(
             "manifest",
@@ -429,8 +409,7 @@ def print_missing_freeze(manquants, fichiers=None):
     installes = set(honored_freeze_sources()) - set(freeze_sources())
     for fichier, cles in sorted(sans_gel.items()):
         conseil = (
-            " (make repo_freeze ALL_VERSIONS=1 freezes the installed Odoo"
-            " versions)"
+            " (make repo_freeze ALL_VERSIONS=1 freezes the installed Odoo versions)"
             if os.path.normpath(fichier) in installes
             else ""
         )

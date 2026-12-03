@@ -23,14 +23,10 @@ import sys
 import tempfile
 import unittest
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..")))
 sys.path.append(
     os.path.normpath(
-        os.path.join(
-            os.path.dirname(__file__), "..", "script", "odoo", "migration"
-        )
+        os.path.join(os.path.dirname(__file__), "..", "script", "odoo", "migration")
     )
 )
 
@@ -66,9 +62,7 @@ MODULE_PARENT = """<odoo>
 
 class TestFullKey(unittest.TestCase):
     def test_a_bare_id_takes_its_module(self):
-        self.assertEqual(
-            cow.full_key("website", "contactus"), "website.contactus"
-        )
+        self.assertEqual(cow.full_key("website", "contactus"), "website.contactus")
 
     def test_a_qualified_id_is_left_alone(self):
         self.assertEqual(
@@ -91,9 +85,7 @@ class TestScanningTheTargetSources(unittest.TestCase):
         ):
             chemin = os.path.join(self.racine, "odoo", "addons", module)
             os.makedirs(chemin)
-            with open(
-                os.path.join(chemin, "views.xml"), "w", encoding="utf-8"
-            ) as f:
+            with open(os.path.join(chemin, "views.xml"), "w", encoding="utf-8") as f:
                 f.write(contenu)
 
     def scan(self, modules=("website", "website_crm")):

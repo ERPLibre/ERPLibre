@@ -179,12 +179,8 @@ class TestBailParHostname(unittest.TestCase):
     def _chercher(self, texte, nom, candidates):
         from script.todo import qemu_manage
 
-        with mock.patch.object(
-            qemu_manage, "lease_status_text", return_value=texte
-        ):
-            return qemu_manage.QemuManageMixin._qemu_lease_ip_for_host(
-                nom, candidates
-            )
+        with mock.patch.object(qemu_manage, "lease_status_text", return_value=texte):
+            return qemu_manage.QemuManageMixin._qemu_lease_ip_for_host(nom, candidates)
 
     def test_the_lease_naming_the_vm_wins(self):
         trouve = self._chercher(

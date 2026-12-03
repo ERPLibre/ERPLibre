@@ -32,12 +32,7 @@ from pathlib import Path
 
 from script.analyse import anonymize as anon
 
-MOTEUR = (
-    Path(__file__).resolve().parent.parent
-    / "script"
-    / "analyse"
-    / "anonymize.py"
-)
+MOTEUR = Path(__file__).resolve().parent.parent / "script" / "analyse" / "anonymize.py"
 
 
 def champ(
@@ -91,26 +86,18 @@ class TestWhatIsNeverReplaced(unittest.TestCase):
     def test_a_selection_stored_as_varchar_is_left_alone(self):
         """505 dans la base mesurée. Y écrire un mot casse l'ORM."""
         self.assertFalse(anon.champ_retenu(champ("lang", "selection")))
-        self.assertFalse(
-            anon.champ_retenu(champ("invoice_status", "selection"))
-        )
+        self.assertFalse(anon.champ_retenu(champ("invoice_status", "selection")))
 
     def test_a_many2one_is_left_alone(self):
         """2693 entiers qui sont des relations."""
-        self.assertFalse(
-            anon.champ_retenu(champ("parent_id", "many2one", "integer"))
-        )
+        self.assertFalse(anon.champ_retenu(champ("parent_id", "many2one", "integer")))
 
     def test_a_many2one_is_refused_by_its_type_not_only_its_name(self):
         """Sur la base mesurée, tous les many2one finissent par `_id` — mais
         un module maison peut en nommer un `owner`, et la convention ne
         peut pas être la seule barrière. C'est le TYPE qui décide."""
-        self.assertFalse(
-            anon.champ_retenu(champ("owner", "many2one", "integer"))
-        )
-        self.assertFalse(
-            anon.champ_retenu(champ("responsable", "many2one", "integer"))
-        )
+        self.assertFalse(anon.champ_retenu(champ("owner", "many2one", "integer")))
+        self.assertFalse(anon.champ_retenu(champ("responsable", "many2one", "integer")))
 
     def test_anything_named_like_a_relation_is_left_alone(self):
         for nom in ("company_id", "tag_ids", "partner_id"):
@@ -118,16 +105,12 @@ class TestWhatIsNeverReplaced(unittest.TestCase):
 
     def test_a_number_living_in_a_jsonb_is_left_alone(self):
         """Mesuré : res_partner.credit_limit est un float DANS un jsonb."""
-        self.assertFalse(
-            anon.champ_retenu(champ("credit_limit", "float", "jsonb"))
-        )
+        self.assertFalse(anon.champ_retenu(champ("credit_limit", "float", "jsonb")))
 
     def test_a_column_under_a_check_constraint_is_left_alone(self):
         """Mesuré : crm_lead.probability doit rester entre 0 et 100."""
         self.assertFalse(
-            anon.champ_retenu(
-                champ("probability", "float", "numeric", checked=True)
-            )
+            anon.champ_retenu(champ("probability", "float", "numeric", checked=True))
         )
 
     def test_technical_columns_are_left_alone(self):
@@ -145,9 +128,7 @@ class TestWhatIsNeverReplaced(unittest.TestCase):
     def test_logins_stay_unless_asked(self):
         """Sinon personne ne peut plus ouvrir la copie qu'on anonymise."""
         self.assertFalse(anon.champ_retenu(champ("login")))
-        self.assertTrue(
-            anon.champ_retenu(champ("login"), inclure_connexion=True)
-        )
+        self.assertTrue(anon.champ_retenu(champ("login"), inclure_connexion=True))
 
     def test_a_real_text_is_taken(self):
         for ttype in ("char", "text", "html"):
@@ -155,9 +136,7 @@ class TestWhatIsNeverReplaced(unittest.TestCase):
 
     def test_a_real_number_is_taken(self):
         for ttype in ("integer", "float", "monetary"):
-            self.assertTrue(
-                anon.champ_retenu(champ("amount", ttype, "numeric")), ttype
-            )
+            self.assertTrue(anon.champ_retenu(champ("amount", ttype, "numeric")), ttype)
 
 
 class TestTheSqlItWrites(unittest.TestCase):
@@ -182,9 +161,7 @@ class TestTheSqlItWrites(unittest.TestCase):
         """Deux lignes au même mot feraient échouer TOUT l'UPDATE."""
         sql = anon.expression_texte(champ("ref", unique=True), ["a"])
         self.assertIn('"id"::text', sql)
-        self.assertNotIn(
-            '"id"::text', anon.expression_texte(champ("ref"), ["a"])
-        )
+        self.assertNotIn('"id"::text', anon.expression_texte(champ("ref"), ["a"]))
 
     def test_a_translated_column_is_rebuilt_key_by_key(self):
         """Écrire une chaîne dans un jsonb détruirait la colonne."""
@@ -208,9 +185,7 @@ class TestTheSqlItWrites(unittest.TestCase):
         self.assertIn("'l''ete'", sql)
 
     def test_one_update_per_table_not_per_column(self):
-        sql = anon.sql_pour_table(
-            "res_partner", [champ("name"), champ("ref")], None
-        )
+        sql = anon.sql_pour_table("res_partner", [champ("name"), champ("ref")], None)
         self.assertEqual(sql.count("UPDATE"), 1)
         self.assertTrue(sql.endswith(";"))
 
@@ -228,9 +203,7 @@ class TestTheModes(unittest.TestCase):
         )
 
     def test_blacklist_takes_everything_else(self):
-        choisis = anon.choisir_modeles(
-            self.TOUS, "blacklist", blacklist=["crm.lead"]
-        )
+        choisis = anon.choisir_modeles(self.TOUS, "blacklist", blacklist=["crm.lead"])
         self.assertNotIn("crm.lead", choisis)
         self.assertIn("res.partner", choisis)
 
@@ -353,17 +326,13 @@ class TestTheRefusalToWrite(unittest.TestCase):
             ["-d", "une_base", "--apply", "--confirm", "une_autre"]
         )
         self.assertEqual(code, 2)
-        self.assertIn(
-            anon.t("Refusing to write: --confirm must repeat"), message
-        )
+        self.assertIn(anon.t("Refusing to write: --confirm must repeat"), message)
         self.assertEqual(appels, [], "la base a été contactée pour refuser")
 
     def test_apply_with_no_confirm_at_all_is_refused(self):
         code, message, appels = self._refus(["-d", "une_base", "--apply"])
         self.assertEqual(code, 2)
-        self.assertIn(
-            anon.t("Refusing to write: --confirm must repeat"), message
-        )
+        self.assertIn(anon.t("Refusing to write: --confirm must repeat"), message)
         self.assertEqual(appels, [])
 
 
@@ -503,9 +472,7 @@ class TestABoundedColumnIsNeverOverflowed(unittest.TestCase):
     def test_a_bounded_unique_column_keeps_the_id_in_front(self):
         """Tronquer par la droite doit laisser l'identifiant intact :
         c'est lui qui porte l'unicité."""
-        sql = anon.expression_texte(
-            self._champ(max_len=8, unique=True), ["jonquille"]
-        )
+        sql = anon.expression_texte(self._champ(max_len=8, unique=True), ["jonquille"])
         self.assertIn("left(\"id\"::text || '-'", sql)
 
     def test_an_unbounded_unique_column_keeps_the_old_shape(self):
@@ -711,9 +678,7 @@ class TestACheckDoesNotSilenceTheMainField(unittest.TestCase):
             },
             self._champ_numerique(True),
         ]
-        etapes = anon.plan(
-            champs, mode="blacklist", mots={"MOTS": ["aa", "bb"]}
-        )
+        etapes = anon.plan(champs, mode="blacklist", mots={"MOTS": ["aa", "bb"]})
         self.assertEqual(etapes[0]["abstenus"], ["ref"])
         self.assertNotIn("ref", [c["name"] for c in etapes[0]["fields"]])
         self.assertIn("ref", anon.render(etapes))
@@ -830,9 +795,7 @@ class TestStructuredCharFieldsSurvive(unittest.TestCase):
 
         vrai = anon.lib_analyse.run_psql
         anon.lib_analyse.run_psql = espion
-        etapes = [
-            {"model": "m", "fields": [self._champ("chemin")], "sql": "x"}
-        ]
+        etapes = [{"model": "m", "fields": [self._champ("chemin")], "sql": "x"}]
         try:
             ecartees, _ = anon.sonder_colonnes("base", etapes)
         finally:
@@ -866,12 +829,8 @@ class TestStructuredCharFieldsSurvive(unittest.TestCase):
         self.assertNotIn('"chemin"', propre[0]["sql"])
 
     def test_a_model_entirely_dropped_leaves_no_empty_statement(self):
-        etapes = [
-            {"model": "m", "fields": [self._champ("chemin")], "sql": "x"}
-        ]
-        self.assertEqual(
-            anon.appliquer_sondes(etapes, {"m": ["chemin"]}, {}, None), []
-        )
+        etapes = [{"model": "m", "fields": [self._champ("chemin")], "sql": "x"}]
+        self.assertEqual(anon.appliquer_sondes(etapes, {"m": ["chemin"]}, {}, None), [])
 
 
 class TestANumberKeepsItsMeaningfulRange(unittest.TestCase):
@@ -902,9 +861,7 @@ class TestANumberKeepsItsMeaningfulRange(unittest.TestCase):
         return base
 
     def test_a_measured_range_bounds_the_draw(self):
-        sql = anon.expression_nombre(
-            self._champ(borne_min="8.0", borne_max="13.0")
-        )
+        sql = anon.expression_nombre(self._champ(borne_min="8.0", borne_max="13.0"))
         self.assertIn("8.0 + random() * (13.0 - 8.0)", sql)
         self.assertNotIn("1000", sql)
 
@@ -916,9 +873,7 @@ class TestANumberKeepsItsMeaningfulRange(unittest.TestCase):
 
     def test_without_a_range_it_falls_back_on_a_thousand(self):
         self.assertIn("1000", anon.expression_nombre(self._champ()))
-        self.assertIn(
-            "1001", anon.expression_nombre(self._champ(ttype="integer"))
-        )
+        self.assertIn("1001", anon.expression_nombre(self._champ(ttype="integer")))
 
     def test_a_half_known_range_is_not_used(self):
         """Une borne sans l'autre ne borne rien."""
@@ -1106,12 +1061,8 @@ class TestTheCalibreCannotLeaveTheColumnType(unittest.TestCase):
 
     def test_the_cast_follows_the_column_and_is_not_always_integer(self):
         """Couler un tirage bigint en `::integer` lèverait à son tour."""
-        self.assertIn(
-            "::bigint", anon.expression_calibre(self._champ(pg="bigint"))
-        )
-        self.assertIn(
-            "::smallint", anon.expression_calibre(self._champ(pg="smallint"))
-        )
+        self.assertIn("::bigint", anon.expression_calibre(self._champ(pg="bigint")))
+        self.assertIn("::smallint", anon.expression_calibre(self._champ(pg="smallint")))
 
     def test_a_ten_digit_integer_never_leaves_int4(self):
         for cran in range(1000):
@@ -1134,8 +1085,7 @@ class TestTheCalibreCannotLeaveTheColumnType(unittest.TestCase):
     def test_the_top_of_the_band_is_reachable(self):
         """Sans le `+ 1`, 8839 ne pouvait jamais sortir 9999."""
         atteints = {
-            self._tirer(8839, "numeric", hasard=c / 10000.0)
-            for c in range(10000)
+            self._tirer(8839, "numeric", hasard=c / 10000.0) for c in range(10000)
         }
         self.assertEqual(1000, min(atteints))
         self.assertEqual(9999, max(atteints))
@@ -1144,9 +1094,7 @@ class TestTheCalibreCannotLeaveTheColumnType(unittest.TestCase):
         """`round(…, 2)` au haut de la bande rendrait 10000,0 : un chiffre
         de plus, ce que l'option existe pour empêcher."""
         for cran in range(10000):
-            tire = self._tirer(
-                8839.5, "numeric", entier=False, hasard=cran / 10000.0
-            )
+            tire = self._tirer(8839.5, "numeric", entier=False, hasard=cran / 10000.0)
             self.assertLess(tire, 10000, cran)
             self.assertGreaterEqual(tire, 1000, cran)
 
@@ -1245,9 +1193,7 @@ class TestWhyAColumnIsLeftAlone(unittest.TestCase):
             self._f("id", unique=True),
             self._f("name", "char", "character varying"),
         ]
-        etapes = anon.plan(
-            champs, mode="blacklist", mots={"MOTS": ["aa", "bb"]}
-        )
+        etapes = anon.plan(champs, mode="blacklist", mots={"MOTS": ["aa", "bb"]})
         self.assertEqual([], etapes[0]["abstenus"])
         self.assertNotIn("⚠", anon.render(etapes))
 
@@ -1302,9 +1248,7 @@ class TestTheWarningSurvivesAnEmptyPlan(unittest.TestCase):
         rapport = anon.render(etapes)
         self.assertIn("numero", rapport)
         self.assertIn(anon.t("left in clear, numeric and unique:"), rapport)
-        self.assertIn(
-            anon.t("Nothing to anonymise with these lists."), rapport
-        )
+        self.assertIn(anon.t("Nothing to anonymise with these lists."), rapport)
 
     def test_such_a_report_does_not_invite_to_write(self):
         """Il n'y a rien à écrire : proposer --apply serait un piège."""
@@ -1328,9 +1272,7 @@ class TestTheWarningSurvivesAnEmptyPlan(unittest.TestCase):
             mots=self.MOTS,
         )
         rapport = anon.render(etapes)
-        self.assertIn(
-            anon.t("Use --apply --confirm <database> to write."), rapport
-        )
+        self.assertIn(anon.t("Use --apply --confirm <database> to write."), rapport)
         self.assertIn(anon.t("left in clear, numeric and unique:"), rapport)
 
     def test_the_probe_taking_the_last_column_keeps_the_warning(self):
@@ -1343,9 +1285,7 @@ class TestTheWarningSurvivesAnEmptyPlan(unittest.TestCase):
             mode="blacklist",
             mots=self.MOTS,
         )
-        apres = anon.appliquer_sondes(
-            etapes, {"x.compteur": ["chemin"]}, {}, self.MOTS
-        )
+        apres = anon.appliquer_sondes(etapes, {"x.compteur": ["chemin"]}, {}, self.MOTS)
         self.assertEqual(1, len(apres))
         self.assertIsNone(apres[0]["sql"])
         self.assertEqual(["ref_interne"], apres[0]["abstenus"])
@@ -1358,9 +1298,7 @@ class TestTheWarningSurvivesAnEmptyPlan(unittest.TestCase):
             mode="blacklist",
             mots=self.MOTS,
         )
-        apres = anon.appliquer_sondes(
-            etapes, {"x.compteur": ["chemin"]}, {}, self.MOTS
-        )
+        apres = anon.appliquer_sondes(etapes, {"x.compteur": ["chemin"]}, {}, self.MOTS)
         self.assertEqual([], apres)
 
 
@@ -1519,9 +1457,7 @@ class TestTheEmittedSqlUnderPostgres(unittest.TestCase):
             with self.subTest(pg=pg):
                 self.assertEqual(
                     0,
-                    self._largeurs_fautives(
-                        "integer", pg, 1, abs(mini) - 1, [mini]
-                    ),
+                    self._largeurs_fautives("integer", pg, 1, abs(mini) - 1, [mini]),
                 )
 
 
@@ -1564,9 +1500,7 @@ class TestWhereADrawIsPoured(unittest.TestCase):
             "integer",
             anon.type_de_coulee({"ttype": "float", "pg_type": "integer"}),
         )
-        self.assertIsNone(
-            anon.type_de_coulee({"ttype": "float", "pg_type": "numeric"})
-        )
+        self.assertIsNone(anon.type_de_coulee({"ttype": "float", "pg_type": "numeric"}))
 
     def test_no_ceiling_is_applied_to_an_unbounded_cast(self):
         """Borner à `integer` le haut d'une bande dont le bas le dépasse
@@ -1619,9 +1553,7 @@ class TestTheExitCodeContract(unittest.TestCase):
 
     def setUp(self):
         self.champs = []
-        for nom, remplacant in (
-            ("require_odoo_database", lambda *a, **k: None),
-        ):
+        for nom, remplacant in (("require_odoo_database", lambda *a, **k: None),):
             self.addCleanup(
                 setattr, anon.lib_analyse, nom, getattr(anon.lib_analyse, nom)
             )
@@ -1695,9 +1627,7 @@ class TestTheExitCodeContract(unittest.TestCase):
 
     def test_a_write_error_returns_the_refusal_code(self):
         anon.ecrire = lambda *a, **k: "collision d'unicité"
-        self.assertEqual(
-            anon.SORTIE_REFUS, self._code([self._f("name")], True)
-        )
+        self.assertEqual(anon.SORTIE_REFUS, self._code([self._f("name")], True))
 
     def test_a_confirm_that_does_not_repeat_the_name_refuses(self):
         self.champs = [self._f("name")]
@@ -1711,9 +1641,7 @@ class TestTheExitCodeContract(unittest.TestCase):
         appels = []
         anon.ecrire = lambda *a, **k: appels.append(a) or None
         self._code([], True)
-        self._code(
-            [self._f("numero", "integer", "integer", unique=True)], True
-        )
+        self._code([self._f("numero", "integer", "integer", unique=True)], True)
         self.assertEqual([], appels)
         self._code([self._f("name")], True)
         self.assertEqual(1, len(appels))
@@ -1784,9 +1712,7 @@ class TestWhichAbstentionGetsNamed(unittest.TestCase):
                     anon.REFUS_NOMBRE_UNIQUE, anon.raison_du_refus(champ)
                 )
                 self.assertTrue(
-                    anon.abstention_a_nommer(
-                        champ, anon.raison_du_refus(champ)
-                    )
+                    anon.abstention_a_nommer(champ, anon.raison_du_refus(champ))
                 )
 
     def test_a_unique_TEXT_column_is_not_named(self):

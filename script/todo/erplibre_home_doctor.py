@@ -56,9 +56,7 @@ import subprocess
 import sys
 
 if __name__ == "__main__":
-    sys.path.insert(
-        0, os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
-    )
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(__file__))))
 
 from script.todo import erplibre_home_service as service  # noqa: E402
 from script.todo import erplibre_home_status as statut  # noqa: E402
@@ -157,9 +155,7 @@ def _gdbus_shell_extensions(method, *args):
 
 
 CMD_TRACKER_INFO = _gdbus_shell_extensions("GetExtensionInfo", TRACKER_UUID)
-CMD_TRACKER_INSTALL = _gdbus_shell_extensions(
-    "InstallRemoteExtension", TRACKER_UUID
-)
+CMD_TRACKER_INSTALL = _gdbus_shell_extensions("InstallRemoteExtension", TRACKER_UUID)
 
 
 # ------------------------------------------------------------------ #
@@ -701,9 +697,7 @@ def probe_dbus(run, root):
     if methodes is None:
         return res
     try:
-        with open(
-            os.path.join(root, EXTENSION_CONTRACT), encoding="utf-8"
-        ) as fh:
+        with open(os.path.join(root, EXTENSION_CONTRACT), encoding="utf-8") as fh:
             attendues = contract_methods(fh.read())
     except OSError:
         attendues = []
@@ -823,8 +817,7 @@ def probe(facts, run, root, environ, which=None, proc="/proc"):
         not invalides,
         ", ".join(invalides),
         " ; ".join(
-            "mv %s %s" % (shlex.quote(c), shlex.quote(c + ".bak"))
-            for c in invalides
+            "mv %s %s" % (shlex.quote(c), shlex.quote(c + ".bak")) for c in invalides
         ),
     )
     for ident, plugin, binaires in TOOL_PROBES:
@@ -859,9 +852,7 @@ def _phrases(res, verifies):
     }
 
 
-def diagnose(
-    run, root, environ=None, which=None, proc="/proc", facts=None, **collect
-):
+def diagnose(run, root, environ=None, which=None, proc="/proc", facts=None, **collect):
     """Le diagnostic complet, dans la forme de --json : {version, root,
     problems}. Chaque problème du catalogue y est, avec probe_ok (True :
     sondé et sain ; False : ouvert ; None : non sondé), detail ("" quand il

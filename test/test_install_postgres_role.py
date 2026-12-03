@@ -136,8 +136,7 @@ class TestRolePostgres(unittest.TestCase):
         self.assertEqual(1, res.returncode, res.stdout + res.stderr)
         self.assertIn("superutilisateur", res.stdout)
         self.assertIn(
-            "sudo runuser -u postgres -- psql -c "
-            "'ALTER ROLE \"erplibre\" SUPERUSER'",
+            "sudo runuser -u postgres -- psql -c 'ALTER ROLE \"erplibre\" SUPERUSER'",
             res.stdout,
         )
         self.assertFalse([a for a in appels if "createuser" in a])
@@ -151,9 +150,7 @@ class TestRolePostgres(unittest.TestCase):
     def test_un_role_absent_est_cree_par_runuser(self):
         res, appels = self.lance(roles="postgres")
         self.assertEqual(0, res.returncode, res.stdout + res.stderr)
-        self.assertIn(
-            "/ | runuser -u postgres -- createuser -s erplibre", appels
-        )
+        self.assertIn("/ | runuser -u postgres -- createuser -s erplibre", appels)
 
     def test_les_commandes_partent_de_la_racine(self):
         """Le dépôt peut être illisible pour postgres."""
@@ -165,9 +162,7 @@ class TestRolePostgres(unittest.TestCase):
         res, _appels = self.lance(roles="", rc_create=1)
         self.assertEqual(1, res.returncode)
         self.assertIn("Internal Server Error", res.stdout)
-        self.assertIn(
-            "sudo runuser -u postgres -- createuser -s erplibre", res.stdout
-        )
+        self.assertIn("sudo runuser -u postgres -- createuser -s erplibre", res.stdout)
 
 
 FAUX_PSQL = r"""#!/bin/bash

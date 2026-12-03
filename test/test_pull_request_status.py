@@ -22,9 +22,7 @@ def check(status, conclusion=None):
 
 class TestLaCI(unittest.TestCase):
     def test_no_ci_at_all_is_none(self):
-        self.assertIsNone(
-            mr.etat_ci({"total_count": 0, "state": "pending"}, [])
-        )
+        self.assertIsNone(mr.etat_ci({"total_count": 0, "state": "pending"}, []))
 
     def test_one_failure_wins_over_success_and_running(self):
         checks = [
@@ -34,9 +32,7 @@ class TestLaCI(unittest.TestCase):
         ]
         self.assertEqual(mr.etat_ci({"total_count": 0}, checks), "echec")
         statut = {"total_count": 1, "state": "failure"}
-        self.assertEqual(
-            mr.etat_ci(statut, [check("completed", "success")]), "echec"
-        )
+        self.assertEqual(mr.etat_ci(statut, [check("completed", "success")]), "echec")
 
     def test_running_then_success(self):
         self.assertEqual(
@@ -97,11 +93,7 @@ class Client:
         return {"head": {"sha": f"sha{numero}"}}
 
     def avis(self, depot, numero):
-        return (
-            [{"user": {"login": "r"}, "state": "APPROVED"}]
-            if numero == 1
-            else []
-        )
+        return [{"user": {"login": "r"}, "state": "APPROVED"}] if numero == 1 else []
 
     def verifications(self, depot, sha):
         return {
@@ -132,15 +124,9 @@ class TestLeStatut(unittest.TestCase):
                 (4, "fermee", None, None),
             ],
         )
+        self.assertEqual(sorted(client.details), [("OCA/web", 1), ("OCA/web", 2)])
         self.assertEqual(
-            sorted(client.details), [("OCA/web", 1), ("OCA/web", 2)]
-        )
-        self.assertEqual(
-            len(
-                mr.statut_pull_requests(
-                    Client([item("Autre/projet", 5)]), "moi"
-                )
-            ),
+            len(mr.statut_pull_requests(Client([item("Autre/projet", 5)]), "moi")),
             1,
         )
 
@@ -159,9 +145,7 @@ class TestLeStatut(unittest.TestCase):
                 return_value={"amont": ("OCA/web", "18.0")},
             ),
         ):
-            self.assertEqual(
-                mr.depots_des_manifestes("18.0"), {"org/web", "oca/web"}
-            )
+            self.assertEqual(mr.depots_des_manifestes("18.0"), {"org/web", "oca/web"})
 
 
 class TestLAPI(unittest.TestCase):
@@ -178,16 +162,10 @@ class TestLAPI(unittest.TestCase):
         )
         client = gf.ClientGitHub("x", session)
         self.assertEqual(len(client.mes_pull_requests("moi")), 101)
-        self.assertEqual(
-            session.appels[0][2]["params"]["q"], "is:pr author:moi"
-        )
+        self.assertEqual(session.appels[0][2]["params"]["q"], "is:pr author:moi")
         statut, checks = client.verifications("OCA/web", "abc")
-        self.assertEqual(
-            (statut["state"], checks), ("success", [check("queued")])
-        )
-        self.assertEqual(
-            session.appels[3][1], "/repos/OCA/web/commits/abc/check-runs"
-        )
+        self.assertEqual((statut["state"], checks), ("success", [check("queued")]))
+        self.assertEqual(session.appels[3][1], "/repos/OCA/web/commits/abc/check-runs")
 
 
 class TestLeMenu(unittest.TestCase):

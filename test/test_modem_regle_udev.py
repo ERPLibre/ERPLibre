@@ -131,15 +131,11 @@ class TestCauseAbsence(unittest.TestCase):
 class TestPortsAt(unittest.TestCase):
     def test_lit_le_role_et_le_vendeur(self):
         sortie = (
-            "ID_VENDOR_ID=2c7c\n"
-            "ID_MM_PORT_TYPE_AT_SECONDARY=1\n"
-            "DEVNAME=/dev/ttyUSB3\n"
+            "ID_VENDOR_ID=2c7c\nID_MM_PORT_TYPE_AT_SECONDARY=1\nDEVNAME=/dev/ttyUSB3\n"
         )
         faux = mock.Mock(returncode=0, stdout=sortie)
         with (
-            mock.patch.object(
-                udev.glob, "glob", side_effect=[["/dev/ttyUSB3"], []]
-            ),
+            mock.patch.object(udev.glob, "glob", side_effect=[["/dev/ttyUSB3"], []]),
             mock.patch.object(udev.subprocess, "run", return_value=faux),
         ):
             self.assertEqual(
@@ -156,12 +152,8 @@ class TestPortsAt(unittest.TestCase):
     def test_udevadm_absent_ne_leve_rien(self):
         """Le diagnostic tourne aussi sur un hote sans udev."""
         with (
-            mock.patch.object(
-                udev.glob, "glob", return_value=["/dev/ttyUSB3"]
-            ),
-            mock.patch.object(
-                udev.subprocess, "run", side_effect=FileNotFoundError
-            ),
+            mock.patch.object(udev.glob, "glob", return_value=["/dev/ttyUSB3"]),
+            mock.patch.object(udev.subprocess, "run", side_effect=FileNotFoundError),
         ):
             self.assertEqual(udev.ports_at(), [])
 

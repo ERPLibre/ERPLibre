@@ -131,9 +131,7 @@ class TestGroupe(Base):
             "print('pret',flush=True)\n"
             "time.sleep(30)\n"
         )
-        g = lp.lancer(
-            [sys.executable, "-c", prog], stdout=subprocess.PIPE, text=True
-        )
+        g = lp.lancer([sys.executable, "-c", prog], stdout=subprocess.PIPE, text=True)
         self.addCleanup(g.processus.stdout.close)
         g.processus.stdout.readline()
         debut = time.monotonic()
@@ -263,9 +261,7 @@ class TestLot(Base):
             "signal.signal(signal.SIGTERM, lambda *a: (open(%r,'w').close(), sys.exit(0)))\n"
             "print('pret',flush=True)\ntime.sleep(30)\n" % marque
         )
-        a = lot.lancer(
-            [sys.executable, "-c", prog], stdout=subprocess.PIPE, text=True
-        )
+        a = lot.lancer([sys.executable, "-c", prog], stdout=subprocess.PIPE, text=True)
         b = lot.lancer(
             [
                 "sh",
@@ -303,9 +299,7 @@ class TestLot(Base):
         self.addCleanup(g.processus.stdout.close)
         g.processus.stdout.readline()
         principal = threading.get_ident()
-        threading.Timer(
-            0.2, signal.pthread_kill, (principal, signal.SIGINT)
-        ).start()
+        threading.Timer(0.2, signal.pthread_kill, (principal, signal.SIGINT)).start()
         debut = time.monotonic()
         with self.assertRaises(KeyboardInterrupt):
             lot.arreter()
@@ -335,8 +329,7 @@ class TestLot(Base):
         def interrompre():
             fin = time.monotonic() + ATTENTE
             while (
-                sum(os.path.exists(f) for f in fichiers) < 4
-                and time.monotonic() < fin
+                sum(os.path.exists(f) for f in fichiers) < 4 and time.monotonic() < fin
             ):
                 time.sleep(0.02)
             signal.pthread_kill(principal, signal.SIGINT)
@@ -383,18 +376,14 @@ except KeyboardInterrupt:
                     text=True,
                     start_new_session=True,
                 )
-                self.addCleanup(
-                    lambda p=p: p.poll() is None and os.killpg(p.pid, 9)
-                )
+                self.addCleanup(lambda p=p: p.poll() is None and os.killpg(p.pid, 9))
                 self.assertEqual(p.stdout.readline().strip(), "pret")
                 fin = time.monotonic() + ATTENTE
                 while len(lire(pids).split()) < 6 and time.monotonic() < fin:
                     time.sleep(0.02)
                 os.kill(p.pid, sig)
                 self.assertEqual(p.wait(ATTENTE), 130)
-                self.assertEqual(
-                    tous_morts([int(x) for x in lire(pids).split()]), []
-                )
+                self.assertEqual(tous_morts([int(x) for x in lire(pids).split()]), [])
                 p.stdout.close()
 
 
@@ -415,9 +404,7 @@ class TestDetache(Base):
             env=env,
         )
         threading.Thread(target=p.wait, daemon=True).start()
-        self.addCleanup(
-            lambda: vivant(p.pid) and os.kill(p.pid, signal.SIGKILL)
-        )
+        self.addCleanup(lambda: vivant(p.pid) and os.kill(p.pid, signal.SIGKILL))
         return p.pid
 
     def test_l_empreinte_designe_le_processus(self):
@@ -484,9 +471,7 @@ class TestDetache(Base):
         cmd, f = self.parent_et_enfant("membre", "sleep 30")
         chef = self.detache(cmd=cmd)
         membre = self.lire_pid(f)
-        self.assertTrue(
-            lp.signaler_detache(lp.empreinte(membre), signal.SIGTERM)
-        )
+        self.assertTrue(lp.signaler_detache(lp.empreinte(membre), signal.SIGTERM))
         self.assertEqual(tous_morts([membre]), [])
         self.assertTrue(vivant(chef))
 
@@ -517,9 +502,7 @@ class TestDetache(Base):
         chef = self.detache(cmd=[sys.executable, "-c", code])
         membre = self.lire_pid(f)
         time.sleep(0.3)  # le temps d'installer le gestionnaire de SIGTERM
-        self.addCleanup(
-            lambda: vivant(membre) and os.kill(membre, signal.SIGKILL)
-        )
+        self.addCleanup(lambda: vivant(membre) and os.kill(membre, signal.SIGKILL))
         self.assertIs(lp.arreter_detache(lp.empreinte(chef), grace=0.5), True)
         self.assertEqual(tous_morts([chef, membre]), [])
 

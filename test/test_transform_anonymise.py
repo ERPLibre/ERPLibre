@@ -112,8 +112,7 @@ class _Entrees:
         self.demandes.append(invite)
         if not self.reponses:
             raise AssertionError(
-                "question sans réponse : %r après %d"
-                % (invite, len(self.demandes) - 1)
+                "question sans réponse : %r après %d" % (invite, len(self.demandes) - 1)
             )
         return self.reponses.pop(0)
 
@@ -156,9 +155,7 @@ class TestProvenance(BaseDialogue):
         """La base même est modifiée : rien à restaurer."""
         menu = _menu(db_manager=_Bases(base="prod_copie"))
         self._prompt("1")
-        self.assertEqual(
-            menu._transform_anonymise_source(), ("prod_copie", False)
-        )
+        self.assertEqual(menu._transform_anonymise_source(), ("prod_copie", False))
         self.assertEqual(menu.restaurations, [])
 
     def test_un_zip_local_passe_par_la_restauration(self):
@@ -249,9 +246,7 @@ class TestOrdreDesGestes(BaseDialogue):
         self.assertEqual(menu.flots, [("anonymize", "s_neutralize")])
         self.assertEqual(execute.commandes, [])
         rendu = self.sortie.getvalue()
-        self.assertIn(
-            todo_i18n.t("Nothing was written; no backup was drawn."), rendu
-        )
+        self.assertIn(todo_i18n.t("Nothing was written; no backup was drawn."), rendu)
         self.assertIn(todo_i18n.t("Database kept: "), rendu)
 
     def test_la_base_restauree_est_INSCRITE_meme_sur_un_renoncement(self):
@@ -311,9 +306,7 @@ class TestExportDuZip(BaseDialogue):
         menu = _menu(execute=execute)
         self._repondre("")
         menu._transform_export_zip("s")
-        self.assertNotIn(
-            todo_i18n.t("Backup written: "), self.sortie.getvalue()
-        )
+        self.assertNotIn(todo_i18n.t("Backup written: "), self.sortie.getvalue())
 
     def test_le_bilan_dit_les_trois_choses(self):
         execute = _Execute()
@@ -386,9 +379,7 @@ class TestBasesProduites(BaseDialogue):
         self._peupler(menu, "s_neutralize")
         menu._transform_bases_produites()
         rendu = self.sortie.getvalue()
-        self.assertIn(
-            todo_i18n.t("Gone already, only in the register:"), rendu
-        )
+        self.assertIn(todo_i18n.t("Gone already, only in the register:"), rendu)
 
     def test_un_serveur_injoignable_ne_declare_RIEN_disparu(self):
         """Une liste vide et une ignorance ne se confondent pas : sans
@@ -397,9 +388,7 @@ class TestBasesProduites(BaseDialogue):
         self._peupler(menu, "s_neutralize")
         menu._transform_bases_produites()
         rendu = self.sortie.getvalue()
-        self.assertIn(
-            todo_i18n.t("Gone already, only in the register:"), rendu
-        )
+        self.assertIn(todo_i18n.t("Gone already, only in the register:"), rendu)
         self.assertNotIn(todo_i18n.t("Use Database to drop one."), rendu)
 
 

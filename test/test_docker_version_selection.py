@@ -141,9 +141,7 @@ class TestCommitPublie(unittest.TestCase):
         """« ENV cle valeur » et « ENV cle=valeur » désignent la même chose ;
         passer de l'une à l'autre ne doit pas vider la variable."""
         extraction = TEXTE[
-            TEXTE.index("EL_DEPOT=$(") : TEXTE.index(
-                "verifier_commit_publie()"
-            )
+            TEXTE.index("EL_DEPOT=$(") : TEXTE.index("verifier_commit_publie()")
         ]
         self.assertIn("[[:space:]=]", extraction)
 

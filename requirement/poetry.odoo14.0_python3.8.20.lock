@@ -488,35 +488,6 @@ html5lib = ["html5lib"]
 lxml = ["lxml"]
 
 [[package]]
-name = "black"
-version = "22.3.0"
-description = "The uncompromising code formatter."
-optional = false
-python-versions = ">=3.6.2"
-files = []
-develop = false
-
-[package.dependencies]
-click = ">=8.0.0"
-mypy_extensions = ">=0.4.3"
-pathspec = ">=0.9.0"
-platformdirs = ">=2"
-tomli = {version = ">=1.1.0", markers = "python_version < \"3.11\""}
-typing_extensions = {version = ">=3.10.0.0", markers = "python_version < \"3.10\""}
-
-[package.extras]
-colorama = ["colorama (>=0.4.3)"]
-d = ["aiohttp (>=3.7.4)"]
-jupyter = ["ipython (>=7.8.0)", "tokenize-rt (>=3.2.0)"]
-uvloop = ["uvloop (>=0.15.2)"]
-
-[package.source]
-type = "git"
-url = "https://github.com/psf/black.git"
-reference = "22.3.0"
-resolved_reference = "ae2c0758c9e61a385df9700dc9c231bf54887041"
-
-[[package]]
 name = "bokeh"
 version = "2.3.1"
 description = "Interactive plots and applications in the browser from Python"
@@ -3383,17 +3354,6 @@ files = [
 
 [package.dependencies]
 typing-extensions = {version = ">=4.1.0", markers = "python_version < \"3.11\""}
-
-[[package]]
-name = "mypy-extensions"
-version = "1.1.0"
-description = "Type system extensions for programs checked with the mypy type checker."
-optional = false
-python-versions = ">=3.8"
-files = [
-    {file = "mypy_extensions-1.1.0-py3-none-any.whl", hash = "sha256:1be4cccdb0f2482337c4743e60421de3a356cd97508abadd57d47403e94f5505"},
-    {file = "mypy_extensions-1.1.0.tar.gz", hash = "sha256:52e68efc3284861e772bbcd66823fde5ae21fd2fdb51c62a211403730b916558"},
-]
 
 [[package]]
 name = "mysqlclient"
@@ -7019,4 +6979,4 @@ files = [
 [metadata]
 lock-version = "2.0"
 python-versions = ">=3.8.20,<3.9"
-content-hash = "6c3504bb614d6916db02841a57481bd73275d471328ffc6f76a69459beaff5df"
+content-hash = "3808787fb7904366e4e3d4b02eecc98503c736d0ca0c04233c825ddbc4ac9d53"

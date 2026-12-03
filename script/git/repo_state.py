@@ -137,9 +137,7 @@ try:
 except ImportError:  # pragma: no cover - hors Unix
     pwd = None
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..")))
 
 from script.git import (  # noqa: E402
     command_echo,
@@ -320,9 +318,7 @@ def permissions_manquantes(racine, dossiers):
         "owner": proprietaire,
         "count": len(cibles),
         "path": chemin,
-        "command": (
-            f"chmod -R go+rX {shlex.quote(chemin)}" if chemin else None
-        ),
+        "command": (f"chmod -R go+rX {shlex.quote(chemin)}" if chemin else None),
         "container": socket.gethostname() if dans_un_conteneur() else None,
     }
 
@@ -366,9 +362,7 @@ def lire_tete(chemin, delai=DELAI):
             None,
             None,
             lien_git_illisible(chemin)
-            or (
-                f"not the root of a git repository: git answered for {lignes[0]}"
-            ),
+            or (f"not the root of a git repository: git answered for {lignes[0]}"),
         )
     head = lignes[1].strip()
     branche = lignes[2].strip()
@@ -412,9 +406,7 @@ def est_superficiel(chemin, delai=DELAI):
     n'est pas le propriétaire se lit quand même, et un refus ne se confond
     pas avec un clone complet.
     """
-    out, _err, code = git(
-        ["rev-parse", "--is-shallow-repository"], chemin, delai
-    )
+    out, _err, code = git(["rev-parse", "--is-shallow-repository"], chemin, delai)
     if code:
         return None
     return out.strip() == "true"
@@ -551,8 +543,7 @@ def lire_sources(racine, versions, active=None):
     # antérieure, un fragment commun ne fait que compléter.
     fichiers = [(f, False) for f in git_freeze_manifest.common_sources(racine)]
     prives = [
-        git_freeze_manifest.private_source(version, racine)
-        for version in honorees
+        git_freeze_manifest.private_source(version, racine) for version in honorees
     ]
     fichiers[:0] = [(prive, True) for prive in prives if prive]
     for fichier, remplace in fichiers:
@@ -594,9 +585,7 @@ def definitions(racine):
     local = lire_manifeste_local(racine)
     if local is None:
         version = repo_upgrade.version_active(racine)
-        remotes, sources = lire_sources(
-            racine, {version} if version else (), version
-        )
+        remotes, sources = lire_sources(racine, {version} if version else (), version)
         return sources, remotes, False
     remotes_local, defaut, projets = local
     versions = versions_des_chemins(chemin_projet(p) for p in projets)
@@ -627,9 +616,7 @@ def amont_de(attrs, remotes):
         "remote": amont["remote"],
         "name": amont["nom"],
         "branch": amont["branche"],
-        "freeze_revision": attrs.get(
-            manifest_freeze.FORK_UPSTREAM_FREEZE_ATTR
-        ),
+        "freeze_revision": attrs.get(manifest_freeze.FORK_UPSTREAM_FREEZE_ATTR),
         "declared": amont["source"] == "declare",
         "url": sans_identifiants(amont["url"]) or None,
     }
@@ -669,9 +656,7 @@ def lire_manifeste_module(fichier):
         with open(fichier, encoding="utf-8") as fh:
             arbre = ast.parse(fh.read(), filename=fichier)
         for noeud in arbre.body:
-            if isinstance(noeud, ast.Expr) and isinstance(
-                noeud.value, ast.Dict
-            ):
+            if isinstance(noeud, ast.Expr) and isinstance(noeud.value, ast.Dict):
                 donnees = ast.literal_eval(noeud.value)
                 return donnees, None
     except (OSError, SyntaxError, ValueError, UnicodeDecodeError) as exc:
@@ -741,11 +726,7 @@ def clones_hors_manifeste(racine, connus):
     trouves = []
     for version in versions_presentes(racine):
         for sous in ("", "addons"):
-            base = (
-                os.path.join(f"odoo{version}", sous)
-                if sous
-                else (f"odoo{version}")
-            )
+            base = os.path.join(f"odoo{version}", sous) if sous else (f"odoo{version}")
             try:
                 noms = sorted(os.listdir(os.path.join(racine, base)))
             except OSError:
@@ -843,9 +824,7 @@ def ecart_amont(clone, chemin, attrs, remotes, head, delai):
         "tracking": None,
         "behind": None,
     }
-    base, motif = base_de_nos_commits(
-        clone, attrs, remotes, version, head, delai
-    )
+    base, motif = base_de_nos_commits(clone, attrs, remotes, version, head, delai)
     ecart["base_reason"] = motif
     if base:
         ecart["base"], ecart["base_source"] = base["sha"], base["source"]
@@ -946,16 +925,12 @@ def remplir_depot(entree, racine, chemin, attrs, remotes, sale, delai):
         elif cible:
             avance, retard = avance_retard(clone, cible, head, delai)
             entree["ahead"], entree["behind"] = avance, retard
-            entree["alignment"] = (
-                "en_avance" if retard == 0 and avance else "decale"
-            )
+            entree["alignment"] = "en_avance" if retard == 0 and avance else "decale"
         else:
             entree["alignment"] = "decale"
         entree["state"] = entree["alignment"]
         if entree["freeze_revision"]:
-            entree["freeze"] = ecart_gel(
-                clone, entree["freeze_revision"], head, delai
-            )
+            entree["freeze"] = ecart_gel(clone, entree["freeze_revision"], head, delai)
 
     if sale:
         entree["dirty"] = est_sale(clone, delai)
@@ -970,12 +945,9 @@ def empreinte(donnees):
     stable = {
         k: v
         for k, v in donnees.items()
-        if k
-        not in ("generated_at", "fingerprint", "duration_ms", "permissions")
+        if k not in ("generated_at", "fingerprint", "duration_ms", "permissions")
     }
-    brut = json.dumps(
-        stable, sort_keys=True, separators=(",", ":"), ensure_ascii=False
-    )
+    brut = json.dumps(stable, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(brut.encode("utf-8")).hexdigest()
 
 
@@ -995,9 +967,7 @@ def etat_erplibre(racine, sale, delai):
         info["error"] = erreur
         return info
     info["head"], info["branch"] = head, branche
-    out, _err, code = git(
-        ["describe", "--tags", "--always", "HEAD"], racine, delai
-    )
+    out, _err, code = git(["describe", "--tags", "--always", "HEAD"], racine, delai)
     info["commit"] = out.strip() if code == 0 else head
     if sale:
         info["dirty"] = est_sale(racine, delai)
@@ -1070,9 +1040,7 @@ def snapshot(racine, sale=False, depots=None, delai=DELAI, jobs=None):
     with ThreadPoolExecutor(max_workers=max(1, jobs or defaut_jobs())) as p:
         repos = list(
             p.map(
-                lambda c: entree_depot(
-                    racine, c[0], c[1], remotes, sale, delai
-                ),
+                lambda c: entree_depot(racine, c[0], c[1], remotes, sale, delai),
                 cibles,
             )
         )
@@ -1096,11 +1064,7 @@ def snapshot(racine, sale=False, depots=None, delai=DELAI, jobs=None):
         "errors": erreurs,
         "permissions": permissions_manquantes(
             racine,
-            [
-                os.path.join(racine, r["path"])
-                for r in repos
-                if r["state"] == "erreur"
-            ],
+            [os.path.join(racine, r["path"]) for r in repos if r["state"] == "erreur"],
         ),
     }
     donnees["fingerprint"] = empreinte(donnees)
@@ -1198,9 +1162,7 @@ def between(
         "paths_truncated": None,
         "error": None,
     }
-    chemin, dossier, _head, _branche, erreur = ouvrir_clone(
-        racine, depot, delai
-    )
+    chemin, dossier, _head, _branche, erreur = ouvrir_clone(racine, depot, delai)
     donnees["path"] = chemin
     if erreur:
         donnees["error"] = erreur
@@ -1234,9 +1196,7 @@ def between(
         return donnees, EXIT_OK
     donnees["commits"] = lire_commits(out)
     total = donnees["count"]
-    donnees["truncated"] = total is not None and total > len(
-        donnees["commits"]
-    )
+    donnees["truncated"] = total is not None and total > len(donnees["commits"])
     if chemins:
         out, err, code = git(
             ["diff", "--name-only", "--no-renames", vieux, nouveau],
@@ -1249,11 +1209,7 @@ def between(
         fichiers = [f for f in out.splitlines() if f.strip()]
         prefixes = prefixes_de(chemin)
         donnees["changed_modules"] = sorted(
-            {
-                m
-                for m in (repo_stats.module_de(f, prefixes) for f in fichiers)
-                if m
-            }
+            {m for m in (repo_stats.module_de(f, prefixes) for f in fichiers) if m}
         )
         donnees["paths_count"] = len(fichiers)
         donnees["paths"] = fichiers[: max(0, max_chemins)]
@@ -1262,9 +1218,7 @@ def between(
 
 
 def maintenant():
-    return datetime.datetime.now(datetime.timezone.utc).isoformat(
-        timespec="seconds"
-    )
+    return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
 
 
 # ── cross-version ───────────────────────────────────────────────────────
@@ -1480,9 +1434,7 @@ def ecart_de_code(
         return resultat
     env = {"GIT_ALTERNATE_OBJECT_DIRECTORIES": objets_autre or ""}
     base = ["diff", "-M", "--no-ext-diff", head_autre, head, "--", *chemins]
-    out, err, code = git(
-        base[:1] + ["--numstat"] + base[1:], dossier, delai, env=env
-    )
+    out, err, code = git(base[:1] + ["--numstat"] + base[1:], dossier, delai, env=env)
     if code:
         resultat["error"] = erreur_git(err, code)
         return resultat
@@ -1508,9 +1460,7 @@ def ecart_de_code(
             stat["paths_truncated"] = True
             resultat["paths_truncated"] = True
             continue
-        stat["paths"].append(
-            {"path": fichier, "added": ajouts, "removed": retraits}
-        )
+        stat["paths"].append({"path": fichier, "added": ajouts, "removed": retraits})
         detailles += 1
     if complet:
         out, err, code = git(base, dossier, delai, env=env)
@@ -1519,9 +1469,7 @@ def ecart_de_code(
         else:
             brut = out.encode("utf-8")
             resultat["patch_truncated"] = len(brut) > max_octets
-            resultat["patch"] = brut[:max_octets].decode(
-                "utf-8", errors="ignore"
-            )
+            resultat["patch"] = brut[:max_octets].decode("utf-8", errors="ignore")
     return resultat
 
 
@@ -1591,9 +1539,7 @@ def remplir_version(
         noms = [n for n in noms if n == filtre]
 
     def resume(m):
-        return (
-            None if m is None else {"version": m["version"], "path": m["path"]}
-        )
+        return None if m is None else {"version": m["version"], "path": m["path"]}
 
     entree["modules"] = [
         {
@@ -1606,14 +1552,10 @@ def remplir_version(
 
     prefixes = prefixes_de(chemin)
     presents_la = {(prefixe_de(m, chemin), n) for n, m in mods_la.items()}
-    presents_ici = {
-        (prefixe_de(m, ici["path"]), n) for n, m in mods_ici.items()
-    }
+    presents_ici = {(prefixe_de(m, ici["path"]), n) for n, m in mods_ici.items()}
 
     # Nos commits dans l'autre version, et leur équivalent dans celle-ci.
-    base, motif = base_de_nos_commits(
-        dossier, attrs, remotes, version, head, delai
-    )
+    base, motif = base_de_nos_commits(dossier, attrs, remotes, version, head, delai)
     entree["base"] = base
     entree["to_port_reason"] = motif
     if base:
@@ -1852,11 +1794,7 @@ def cross_version(racine, depot, module=None, options=None):
         )
     donnees["permissions"] = permissions_manquantes(
         racine,
-        [
-            os.path.join(racine, o["path"])
-            for o in donnees["others"]
-            if o["error"]
-        ],
+        [os.path.join(racine, o["path"]) for o in donnees["others"] if o["error"]],
     )
     return donnees, EXIT_OK
 
@@ -1868,9 +1806,7 @@ def analyser(argv):
     """Les arguments ; « snapshot » quand aucune sous-commande n'est
     nommée en tête."""
     argv = list(argv)
-    if not argv or (
-        argv[0] not in COMMANDES and argv[0] not in ("-h", "--help")
-    ):
+    if not argv or (argv[0] not in COMMANDES and argv[0] not in ("-h", "--help")):
         argv = ["snapshot"] + argv
 
     commun = argparse.ArgumentParser(add_help=False)
@@ -1885,21 +1821,16 @@ def analyser(argv):
         default=DELAI,
         help=f"seconds allowed to each git call (default {DELAI})",
     )
-    commun.add_argument(
-        "--jobs", type=int, default=0, help="parallel git calls"
-    )
+    commun.add_argument("--jobs", type=int, default=0, help="parallel git calls")
     commun.add_argument(
         "--json",
         action="store_true",
         help="accepted for compatibility: the output is always JSON",
     )
-    commun.add_argument(
-        "--pretty", action="store_true", help="indent the JSON"
-    )
+    commun.add_argument("--pretty", action="store_true", help="indent the JSON")
 
     parser = argparse.ArgumentParser(
-        description="Read-only state of the code of an ERPLibre checkout, "
-        "as JSON."
+        description="Read-only state of the code of an ERPLibre checkout, as JSON."
     )
     sous = parser.add_subparsers(dest="commande")
 
@@ -1964,16 +1895,13 @@ def analyser(argv):
         help="modules given a history without --module, those that differ "
         f"first (default {MAX_HISTOIRE_MODULES})",
     )
-    croise.add_argument(
-        "--full", action="store_true", help="include the full diff"
-    )
+    croise.add_argument("--full", action="store_true", help="include the full diff")
     croise.add_argument("--max-bytes", type=int, default=MAX_OCTETS)
     croise.add_argument(
         "--max-paths",
         type=int,
         default=MAX_CHEMINS,
-        help=f"files of the code difference listed per module "
-        f"(default {MAX_CHEMINS})",
+        help=f"files of the code difference listed per module (default {MAX_CHEMINS})",
     )
     croise.add_argument(
         "--max-paths-total",
@@ -2019,9 +1947,7 @@ def main(argv=None):
                 },
             )
         else:
-            donnees, code = snapshot(
-                racine, args.dirty, args.repo, args.timeout, jobs
-            )
+            donnees, code = snapshot(racine, args.dirty, args.repo, args.timeout, jobs)
     except Exception as exc:
         traceback.print_exc(file=sys.stderr)
         donnees = {

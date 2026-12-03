@@ -51,9 +51,7 @@ class TestLaRegle(unittest.TestCase):
         # La table désigne un profil PAR SON LIBELLÉ : renommer le profil sans
         # toucher la table ferait disparaître la règle en silence.
         for distro in self.todo._QEMU_DISTRO_PROFILE:
-            self.assertIsNotNone(
-                self.todo._qemu_distro_profile(distro), distro
-            )
+            self.assertIsNotNone(self.todo._qemu_distro_profile(distro), distro)
 
     def test_the_prompt_offers_it_first(self):
         # Réponse vide = premier de la liste : c'est ce qui rend le défaut.
@@ -78,15 +76,11 @@ class TestUneSeuleVM(unittest.TestCase):
     l'exécution."""
 
     def test_a_lone_vm_with_its_own_command_needs_the_map(self):
-        self.assertTrue(
-            TODO._qemu_per_vm({"a": PVE_CMD}, "make install_odoo_18")
-        )
+        self.assertTrue(TODO._qemu_per_vm({"a": PVE_CMD}, "make install_odoo_18"))
 
     def test_a_lone_vm_on_the_common_choice_does_not(self):
         self.assertFalse(
-            TODO._qemu_per_vm(
-                {"a": "make install_odoo_18"}, "make install_odoo_18"
-            )
+            TODO._qemu_per_vm({"a": "make install_odoo_18"}, "make install_odoo_18")
         )
 
     def test_two_identical_vms_do_not(self):
@@ -210,9 +204,7 @@ class TestLeFormulaire(unittest.TestCase):
                 await pilote.pause()
                 liste = app.query_one(SelectionList)
                 for d in distros:
-                    liste.select(
-                        liste.get_option_at_index(self.rangs[d]).value
-                    )
+                    liste.select(liste.get_option_at_index(self.rangs[d]).value)
                 await pilote.pause()
                 await pilote.pause()
                 if gestes:

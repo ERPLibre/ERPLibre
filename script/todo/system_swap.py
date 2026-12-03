@@ -383,9 +383,7 @@ def lire_zram(racine_sys="/sys/block"):
     vaut 0 pour un appareil créé mais pas configuré ; ratio vaut None tant
     que rien n'est compressé."""
     try:
-        noms = sorted(
-            n for n in os.listdir(racine_sys) if re.fullmatch(r"zram\d+", n)
-        )
+        noms = sorted(n for n in os.listdir(racine_sys) if re.fullmatch(r"zram\d+", n))
     except OSError:
         return []
     appareils = []
@@ -395,9 +393,7 @@ def lire_zram(racine_sys="/sys/block"):
             taille = int((lire(os.path.join(dossier, "disksize")) or "0"))
         except ValueError:
             taille = 0
-        choisi, tous = lire_algorithme(
-            lire(os.path.join(dossier, "comp_algorithm"))
-        )
+        choisi, tous = lire_algorithme(lire(os.path.join(dossier, "comp_algorithm")))
         stats = lire_mm_stat(lire(os.path.join(dossier, "mm_stat")))
         ratio = None
         if stats.get("compr_data"):
@@ -534,9 +530,7 @@ def config_zram_generator(racine="/"):
         "main": principal,
         "dropins": dropins,
         "sections": sections,
-        "etc_dropins": [
-            d for d in dropins if d.startswith(ZRAM_GENERATOR_ETC_D + "/")
-        ],
+        "etc_dropins": [d for d in dropins if d.startswith(ZRAM_GENERATOR_ETC_D + "/")],
         "usr_dropins": [
             d for d in dropins if not d.startswith(ZRAM_GENERATOR_ETC_D + "/")
         ],
@@ -565,13 +559,9 @@ def persistance_zram(racine="/", os_id=None):
     fichier ou son programme est présent), « service » (un autre service de
     SERVICES_ZRAM, que service nomme), ou None. Les deux outils installés
     ensemble se disputent /dev/zram0 : both le signale."""
-    generateur = any(
-        os.path.exists(_sous(racine, b)) for b in BINAIRES_ZRAM_GENERATOR
-    )
+    generateur = any(os.path.exists(_sous(racine, b)) for b in BINAIRES_ZRAM_GENERATOR)
     config = config_zram_generator(racine)
-    sections_zram = sorted(
-        s for s in config["sections"] if re.fullmatch(r"zram\d+", s)
-    )
+    sections_zram = sorted(s for s in config["sections"] if re.fullmatch(r"zram\d+", s))
     texte_tools = lire(_sous(racine, ZRAMSWAP_DEFAULT))
     tools = texte_tools is not None or any(
         os.path.exists(_sous(racine, b)) for b in ZRAMSWAP_BINAIRES
@@ -723,9 +713,7 @@ def lire_sysctl(racine="/"):
 
     /etc/sysctl.d/99-sysctl.conf, lien vers ../sysctl.conf, compte une
     fois, à la place de son nom."""
-    systemd = any(
-        os.path.exists(_sous(racine, b)) for b in BINAIRES_SYSTEMD_SYSCTL
-    )
+    systemd = any(os.path.exists(_sous(racine, b)) for b in BINAIRES_SYSTEMD_SYSCTL)
     par_nom = {}
     for dossier in DOSSIERS_SYSCTL:
         try:
@@ -757,9 +745,7 @@ def lire_sysctl(racine="/"):
     for cle in CLES_SYSCTL:
         proc = chemin_sysctl(cle)
         try:
-            valeur = int(
-                (lire(_sous(racine, f"/proc/sys/{proc}")) or "").strip()
-            )
+            valeur = int((lire(_sous(racine, f"/proc/sys/{proc}")) or "").strip())
         except ValueError:
             valeur = None
         setters = [
@@ -780,9 +766,7 @@ def lire_sysctl(racine="/"):
             "source_value": dernier and dernier["value"],
             "dead": setters[:-1],
             "outside_boot": (
-                {"path": SYSCTL_CONF, "value": conf[proc]}
-                if proc in conf
-                else None
+                {"path": SYSCTL_CONF, "value": conf[proc]} if proc in conf else None
             ),
         }
     return resultat
@@ -864,9 +848,7 @@ def etat(racine="/"):
             if s["fs"]:
                 s["free"] = _libre(racine, s["fs"]["mountpoint"])
             if s["free"] is not None:
-                s["max_size"] = max(
-                    s["size"], s["size"] + s["free"] - MARGE_DISQUE
-                )
+                s["max_size"] = max(s["size"], s["size"] + s["free"] - MARGE_DISQUE)
         s["hibernation"] = vise_hibernation(s, hib)
     os_release = _sous(racine, "/etc/os-release")
     os_id, _ = system_cpu.systeme(os_release)
@@ -892,9 +874,7 @@ def etat(racine="/"):
         "hibernation": hib,
         "mounts": montages,
         "root_fs": racine_fs,
-        "root_free": _libre(racine, racine_fs["mountpoint"])
-        if racine_fs
-        else None,
+        "root_free": _libre(racine, racine_fs["mountpoint"]) if racine_fs else None,
         "fstab": lire(_sous(racine, FSTAB)),
         "manager": system_cpu.gestionnaire(os_release),
         "os_id": os_id,
@@ -1112,8 +1092,7 @@ def extrait_nix(zram_pourcent=None, swap=None, zram=True):
     if swap:
         chemin, taille = swap
         lignes.append(
-            f'swapDevices = [ {{ device = "{chemin}";'
-            f" size = {taille // MIO}; }} ];"
+            f'swapDevices = [ {{ device = "{chemin}"; size = {taille // MIO}; }} ];'
         )
     lignes.append("# sudo nixos-rebuild switch")
     return "\n".join(lignes) + "\n"
@@ -1199,9 +1178,7 @@ def plan_redimensionner(etat, chemin, taille, sens=None):
     )
     alertes = []
     if swap.get("hibernation"):
-        alertes.append(
-            {"code": "hibernation", "resume": etat["hibernation"]["resume"]}
-        )
+        alertes.append({"code": "hibernation", "resume": etat["hibernation"]["resume"]})
     return _resultat(
         True,
         plan=plan,
@@ -1250,9 +1227,7 @@ def plan_creer(etat, chemin, taille, horodatage=None):
     if taille < PLANCHER_SWAP:
         return _refus("below_floor", floor=PLANCHER_SWAP, new=taille)
     if etat.get("manager") == "nix":
-        return _nix(
-            _resultat(True, new=taille), extrait_nix(swap=(chemin, taille))
-        )
+        return _nix(_resultat(True, new=taille), extrait_nix(swap=(chemin, taille)))
     if _existe(etat, chemin):
         return _refus("exists", path=chemin)
     fs = montage_de(chemin, etat.get("mounts") or [])
@@ -1272,20 +1247,14 @@ def plan_creer(etat, chemin, taille, horodatage=None):
     alertes = []
     parent = os.path.dirname(chemin)
     if not _existe(etat, parent):
-        if fs["fstype"] != "btrfs" or not _existe(
-            etat, os.path.dirname(parent)
-        ):
+        if fs["fstype"] != "btrfs" or not _existe(etat, os.path.dirname(parent)):
             return _refus("parent_missing", parent=parent)
         plan.append(["sudo", "btrfs", "subvolume", "create", parent])
     elif fs["fstype"] == "btrfs":
         sous_volume = sous_volume_de(etat, parent, fs["mountpoint"])
         if sous_volume != parent or not _vide(etat, parent):
-            alertes.append(
-                {"code": "btrfs_snapshot", "subvolume": sous_volume}
-            )
-    plan += _creation(
-        chemin, taille, fs["fstype"], etat.get("btrfs_mkswapfile")
-    )
+            alertes.append({"code": "btrfs_snapshot", "subvolume": sous_volume})
+    plan += _creation(chemin, taille, fs["fstype"], etat.get("btrfs_mkswapfile"))
     plan.append(["sudo", "swapon", chemin])
     details = {"new": taille, "fstab": "present", "backup": None}
     if not dans_fstab(etat.get("fstab"), chemin):
@@ -1337,9 +1306,7 @@ def contenu_zram_generator(
         "swap-priority": str(priorite),
     }
     lignes = (texte or "").splitlines()
-    debut = next(
-        (i for i, lg in enumerate(lignes) if lg.strip() == "[zram0]"), None
-    )
+    debut = next((i for i, lg in enumerate(lignes) if lg.strip() == "[zram0]"), None)
     if debut is None:
         while lignes and not lignes[-1].strip():
             lignes.pop()
@@ -1349,19 +1316,13 @@ def contenu_zram_generator(
         lignes += [f"{c} = {v}" for c, v in valeurs.items()]
         return "\n".join(lignes) + "\n"
     fin = next(
-        (
-            i
-            for i in range(debut + 1, len(lignes))
-            if lignes[i].strip().startswith("[")
-        ),
+        (i for i in range(debut + 1, len(lignes)) if lignes[i].strip().startswith("[")),
         len(lignes),
     )
     return "\n".join(_remplacer_cles(lignes, debut + 1, fin, valeurs)) + "\n"
 
 
-def contenu_zramswap(
-    texte, taille, algorithme=ALGORITHME_ZRAM, priorite=PRIORITE_ZRAM
-):
+def contenu_zramswap(texte, taille, algorithme=ALGORITHME_ZRAM, priorite=PRIORITE_ZRAM):
     """/etc/default/zramswap avec SIZE (Mio), ALGO et PRIORITY fixés.
     PERCENT l'emporte sur SIZE dans zramswap : sa ligne active passe en
     commentaire."""
@@ -1479,9 +1440,7 @@ def plan_zram(etat, taille, dossier_tmp, horodatage=None):
     if ram and taille > ram:
         alertes.append({"code": "zram_over_ram", "ram": ram})
     prioritaires = [
-        s["path"]
-        for s in cibles_disque(etat)
-        if s["priority"] >= PRIORITE_ZRAM
+        s["path"] for s in cibles_disque(etat) if s["priority"] >= PRIORITE_ZRAM
     ]
     if prioritaires:
         alertes.append({"code": "disk_priority", "paths": prioritaires})
@@ -1651,8 +1610,7 @@ def plan_zram_desactiver(etat, dossier_tmp, horodatage=None):
             d
             for d in pers["generator"]["etc_dropins"]
             if any(
-                re.fullmatch(r"zram\d+", s)
-                for s in lire_ini(lire(_sous(racine, d)))
+                re.fullmatch(r"zram\d+", s) for s in lire_ini(lire(_sous(racine, d)))
             )
         ]
         if encore:
@@ -1811,23 +1769,15 @@ def plan_swappiness(etat, valeur, page_cluster=None, horodatage=None):
         or not isinstance(page_cluster, int)
         or not 0 <= page_cluster <= PAGE_CLUSTER_MAX
     ):
-        return _refus(
-            "page_cluster_range", value=page_cluster, limit=PAGE_CLUSTER_MAX
-        )
+        return _refus("page_cluster_range", value=page_cluster, limit=PAGE_CLUSTER_MAX)
     voulues = {SWAPPINESS: valeur}
     if page_cluster is not None:
         voulues[PAGE_CLUSTER] = page_cluster
     sysctl = etat.get("sysctl") or {}
-    changes = {
-        c: [(sysctl.get(c) or {}).get("value"), v] for c, v in voulues.items()
-    }
+    changes = {c: [(sysctl.get(c) or {}).get("value"), v] for c, v in voulues.items()}
     if etat.get("manager") == "nix":
-        return _nix(
-            _resultat(True, changes=changes), extrait_nix_sysctl(voulues)
-        )
-    plan = [
-        ["sudo", "sysctl", "-w"] + [f"{c}={v}" for c, v in voulues.items()]
-    ]
+        return _nix(_resultat(True, changes=changes), extrait_nix_sysctl(voulues))
+    plan = [["sudo", "sysctl", "-w"] + [f"{c}={v}" for c, v in voulues.items()]]
     editions = {}
     nouvelles = {}
     apres = []
@@ -1839,9 +1789,7 @@ def plan_swappiness(etat, valeur, page_cluster=None, horodatage=None):
         else:
             nouvelles[cle] = v
             apres += [s["name"] for s in setters if s["name"]]
-        if info.get("outside_boot") or any(
-            s["path"] == SYSCTL_CONF for s in setters
-        ):
+        if info.get("outside_boot") or any(s["path"] == SYSCTL_CONF for s in setters):
             editions.setdefault(SYSCTL_CONF, {})[cle] = v
     stamp = _horodatage(horodatage)
     edites = []
@@ -2021,9 +1969,7 @@ def verdict_memoire(etat, dmi=None):
     modules = dmi["devices"]
     pleins = [m for m in modules if not m["empty"]]
     vides = [m for m in modules if m["empty"]]
-    soudes = [
-        m for m in pleins if (m["form_factor"] or "").lower() in FORMES_SOUDEES
-    ]
+    soudes = [m for m in pleins if (m["form_factor"] or "").lower() in FORMES_SOUDEES]
     installe = sum(m["size"] for m in pleins)
     capacites = [a["max_capacity"] for a in dmi["arrays"]]
     maximum = sum(capacites) if capacites and None not in capacites else None
@@ -2032,9 +1978,7 @@ def verdict_memoire(etat, dmi=None):
         slots=len(modules),
         used_slots=len(pleins),
         free_slots=len(vides),
-        form_factors=sorted(
-            {m["form_factor"] for m in pleins if m["form_factor"]}
-        ),
+        form_factors=sorted({m["form_factor"] for m in pleins if m["form_factor"]}),
         types=sorted({m["type"] for m in pleins if m["type"]}),
         partially_soldered=bool(soudes) and len(soudes) < len(pleins),
         firmware_note=maximum is not None,

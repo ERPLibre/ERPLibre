@@ -51,7 +51,7 @@ cd "$3" || exit 1
 git checkout -- "*.po*"
 
 cd - || exit 1
-./script/maintenance/black.sh "$3"
+./.venv.erplibre/bin/python ./script/maintenance/format_addon.py "$3"
 echo "TEST ${2}"
 ./script/code_generator/check_git_change_code_generator.sh "$3"
 retVal=$?

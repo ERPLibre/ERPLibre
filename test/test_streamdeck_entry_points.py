@@ -81,8 +81,7 @@ DECK_GUARD = "streamdeck_deck_present"
 VENV_REF = "$(STREAMDECK_PY)"
 INSTALL_DECK = "make erplibre_home_streamdeck_install"
 MESSAGE_SANS_VENV = (
-    "ERPLibre Home Stream Deck is not installed:"
-    " make erplibre_home_streamdeck_install"
+    "ERPLibre Home Stream Deck is not installed: make erplibre_home_streamdeck_install"
 )
 
 # Un appel à python sous toutes ses formes : l'interpréteur nommé, pip, ou un
@@ -92,9 +91,7 @@ APPEL_PYTHON = re.compile(r"\bpython3?\s|\bpip3?\s+install|\S+\.py\b")
 # par son shebang : elle n'importe que la bibliothèque standard et tourne
 # avant que le venv existe. Le compilateur des locales n'est pas un point
 # d'entrée du deck : il garde le python3 du système.
-HORS_VENV = re.compile(
-    r"/tools/enable_next_login\.py\b|/po/compile_locales\.py\b"
-)
+HORS_VENV = re.compile(r"/tools/enable_next_login\.py\b|/po/compile_locales\.py\b")
 SHEBANG_DECK = re.compile(r"\./script/stream_deck/[\w/]+\.py")
 # Un fichier du deck nommé à son ancienne place, hors des deux clones.
 ANCIENNE_PLACE = re.compile(r"script/stream_deck/(?!deck\b|games\b)\w")
@@ -200,9 +197,7 @@ class TestMakefileUsesTheVenv(unittest.TestCase):
     def test_the_translator_targets_are_never_gated(self):
         """Les outils du traducteur ne sont pas des jeux : ni GAMES ni
         l'absence de games/ ne les arrêtent."""
-        cibles = [
-            c for c in self.regles if c.startswith("streamdeck_translator")
-        ]
+        cibles = [c for c in self.regles if c.startswith("streamdeck_translator")]
         for cible in (
             "streamdeck_translator_test",
             "streamdeck_translator_stream",
@@ -331,9 +326,7 @@ class TestMakefileGuard(unittest.TestCase):
         with open(self.faux, "w", encoding="utf-8") as f:
             f.write('#!/bin/sh\necho "faux-python $*"\n')
         os.chmod(self.faux, os.stat(self.faux).st_mode | stat.S_IXUSR)
-        self.env, self.journal = environnement_isole(
-            self.tmp, unite_active=False
-        )
+        self.env, self.journal = environnement_isole(self.tmp, unite_active=False)
         self.conf = os.path.join(
             self.env["HOME"], ".config", "erplibre-home", "streamdeck.conf"
         )
@@ -500,17 +493,14 @@ class TestMakefileGuard(unittest.TestCase):
         res = self.make(f"streamdeck_{JEU_INVENTE}", options=("-n",))
         self.assertEqual(0, res.returncode, res.stderr)
         attendu = (
-            f"{PASSATION} {self.faux}"
-            f" script/stream_deck/games/game_{JEU_INVENTE}.py"
+            f"{PASSATION} {self.faux} script/stream_deck/games/game_{JEU_INVENTE}.py"
         )
         # Une commande continuée par « \ » s'affiche sur plusieurs lignes :
         # elles sont rejointes.
         lignes = re.sub(r"\s*\\\n\s*", " ", res.stdout).splitlines()
         self.assertIn(attendu, lignes)
         garde = next(
-            i
-            for i, ligne in enumerate(lignes)
-            if "deck_games_enabled" in ligne
+            i for i, ligne in enumerate(lignes) if "deck_games_enabled" in ligne
         )
         self.assertLess(garde, lignes.index(attendu))
 
@@ -526,10 +516,7 @@ class TestMakefileGuard(unittest.TestCase):
         )
         with open(self.journal, encoding="utf-8") as f:
             self.assertEqual(
-                [
-                    "systemctl --user is-active"
-                    " erplibre-home-streamdeck.service"
-                ],
+                ["systemctl --user is-active erplibre-home-streamdeck.service"],
                 f.read().splitlines(),
             )
 
@@ -575,9 +562,7 @@ class TestMakefileGuard(unittest.TestCase):
     def test_the_games_target_lists_the_ids_of_the_files(self):
         res = self.make("streamdeck_games")
         self.assertEqual(0, res.returncode, res.stderr)
-        self.assertEqual(
-            sorted([JEU_INVENTE, AUTRE_JEU_INVENTE]), res.stdout.split()
-        )
+        self.assertEqual(sorted([JEU_INVENTE, AUTRE_JEU_INVENTE]), res.stdout.split())
 
     @SANS_JEUX
     def test_the_games_target_lists_the_games_of_the_clone(self):
@@ -624,9 +609,7 @@ def environnement_isole(tmp, unite_active):
     XDG_RUNTIME_DIR sous `tmp`, où la passation prend le verrou du deck au
     lieu de celui du compte qui lance les tests. Rend (env, journal)."""
     home = os.path.join(tmp, "home")
-    unite = os.path.join(
-        home, ".config/systemd/user/erplibre-home-streamdeck.service"
-    )
+    unite = os.path.join(home, ".config/systemd/user/erplibre-home-streamdeck.service")
     os.makedirs(os.path.dirname(unite))
     with open(unite, "w", encoding="utf-8") as f:
         f.write("[Unit]\n")
@@ -668,18 +651,13 @@ class TestGalleryLaunch(unittest.TestCase):
                 "cd",
                 galerie.ERPLIBRE_DIR,
                 "&&",
-                str(
-                    ROOT
-                    / "script/install/erplibre_home_streamdeck_handover.sh"
-                ),
+                str(ROOT / "script/install/erplibre_home_streamdeck_handover.sh"),
                 "bash",
                 "-c",
             ],
         )
         boucle = mots[6]
-        self.assertIn(
-            f"{shlex.quote(sys.executable)} {shlex.quote(jeu)};", boucle
-        )
+        self.assertIn(f"{shlex.quote(sys.executable)} {shlex.quote(jeu)};", boucle)
         self.assertNotIn("python3 ", boucle)
 
     def test_the_loop_really_starts_that_interpreter(self):
@@ -793,9 +771,7 @@ class TestGalleryGames(unittest.TestCase):
 
     def test_launch_rereads_the_setting(self):
         """Une galerie lancée avec on refuse dès que le fichier dit off."""
-        gestionnaire = self.galerie.GameHandler.__new__(
-            self.galerie.GameHandler
-        )
+        gestionnaire = self.galerie.GameHandler.__new__(self.galerie.GameHandler)
         gestionnaire.wfile = io.BytesIO()
         codes = []
         gestionnaire.send_response = codes.append
@@ -887,9 +863,7 @@ class TestTodoGamesLauncher(unittest.TestCase):
         with (
             mock.patch.object(todo_mod, "VENV_STREAMDECK_PYTHON", python),
             mock.patch.object(todo_mod, "STREAMDECK_GAMES_CLI", self.present),
-            mock.patch.object(
-                todo_mod.click, "prompt", side_effect=list(reponses)
-            ),
+            mock.patch.object(todo_mod.click, "prompt", side_effect=list(reponses)),
             contextlib.redirect_stdout(sortie),
         ):
             rendu = todo.prompt_execute_streamdeck_games()
@@ -914,15 +888,9 @@ class TestTodoGamesLauncher(unittest.TestCase):
                 todo_i18n._current_lang = langue
                 todo = todo_mod.TODO.__new__(todo_mod.TODO)
                 with (
-                    mock.patch.object(
-                        todo_mod, "VENV_STREAMDECK_PYTHON", self.present
-                    ),
-                    mock.patch.object(
-                        todo_mod, "STREAMDECK_GAMES_CLI", self.absent
-                    ),
-                    mock.patch.object(
-                        todo_mod.TODO, "_scan_streamdeck_games"
-                    ) as scan,
+                    mock.patch.object(todo_mod, "VENV_STREAMDECK_PYTHON", self.present),
+                    mock.patch.object(todo_mod, "STREAMDECK_GAMES_CLI", self.absent),
+                    mock.patch.object(todo_mod.TODO, "_scan_streamdeck_games") as scan,
                     mock.patch("sys.stdout", new_callable=io.StringIO) as out,
                 ):
                     self.assertFalse(todo.prompt_execute_streamdeck_games())
@@ -930,9 +898,7 @@ class TestTodoGamesLauncher(unittest.TestCase):
                 self.assertEqual(attendu, out.getvalue().strip())
 
     def test_the_games_cli_witness_is_the_one_of_the_checkout(self):
-        self.assertEqual(
-            str(GAMES_DIR / "games_cli.py"), todo_mod.STREAMDECK_GAMES_CLI
-        )
+        self.assertEqual(str(GAMES_DIR / "games_cli.py"), todo_mod.STREAMDECK_GAMES_CLI)
 
     def test_games_off_says_so_and_scans_nothing(self):
         for langue, attendu in (
@@ -952,20 +918,14 @@ class TestTodoGamesLauncher(unittest.TestCase):
                 todo_i18n._current_lang = langue
                 todo = todo_mod.TODO.__new__(todo_mod.TODO)
                 with (
-                    mock.patch.object(
-                        todo_mod.os, "access", return_value=True
-                    ),
-                    mock.patch.object(
-                        todo_mod, "STREAMDECK_GAMES_CLI", self.present
-                    ),
+                    mock.patch.object(todo_mod.os, "access", return_value=True),
+                    mock.patch.object(todo_mod, "STREAMDECK_GAMES_CLI", self.present),
                     mock.patch.object(
                         todo_mod.service,
                         "read_settings",
                         return_value={"GAMES": "off"},
                     ),
-                    mock.patch.object(
-                        todo_mod.TODO, "_scan_streamdeck_games"
-                    ) as scan,
+                    mock.patch.object(todo_mod.TODO, "_scan_streamdeck_games") as scan,
                     mock.patch("sys.stdout", new_callable=io.StringIO) as out,
                 ):
                     self.assertFalse(todo.prompt_execute_streamdeck_games())
@@ -1048,9 +1008,7 @@ class TestTodoGamesLauncher(unittest.TestCase):
             todo_i18n._current_lang = langue
             todo = todo_mod.TODO.__new__(todo_mod.TODO)
             with mock.patch("glob.glob", return_value=chemins):
-                return [
-                    j["description"] for j in todo._scan_streamdeck_games()
-                ]
+                return [j["description"] for j in todo._scan_streamdeck_games()]
 
     def test_a_game_is_described_by_its_game_meta(self):
         """description_fr en français, description en anglais, lues dans
@@ -1091,10 +1049,7 @@ class TestTodoGamesLauncher(unittest.TestCase):
         self.assertEqual(
             mots,
             [
-                str(
-                    ROOT
-                    / "script/install/erplibre_home_streamdeck_handover.sh"
-                ),
+                str(ROOT / "script/install/erplibre_home_streamdeck_handover.sh"),
                 str(ROOT / ".venv.streamdeck/bin/python"),
                 self.JEU,
             ],

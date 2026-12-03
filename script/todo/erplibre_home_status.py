@@ -85,9 +85,7 @@ CMD_JOURNAL = (
     "--no-pager",
     "_COMM=gnome-shell",
 )
-JOURNAL_GREP = (
-    "journalctl --user -b -o cat _COMM=gnome-shell | grep ERPLibreHome"
-)
+JOURNAL_GREP = "journalctl --user -b -o cat _COMM=gnome-shell | grep ERPLibreHome"
 # Les deux remèdes d'un journal que l'utilisateur ne lit pas ; TODO ne
 # passe jamais par sudo, il les montre.
 JOURNAL_HINT = (
@@ -115,11 +113,7 @@ def state_disabled(state):
     """Vrai pour un état connu qui n'est ni actif ni en erreur : désactivée,
     initialisée sans être activée, ou en transition. La même règle que
     lib/tracker-status.js de l'extension, qui en tire tracker_disabled."""
-    return (
-        state is not None
-        and state != STATE_ACTIVE
-        and state not in STATE_ERRORS
-    )
+    return state is not None and state != STATE_ACTIVE and state not in STATE_ERRORS
 
 
 # Le Result d'une unité que systemd ne relance plus : trop de démarrages
@@ -179,9 +173,7 @@ def parse_reload_copies(text):
 
 
 _ETAT = re.compile(r"'state': <(-?\d+(?:\.\d+)?)>")
-_ERREUR = re.compile(
-    r"""'error': <(?:'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)")>"""
-)
+_ERREUR = re.compile(r"""'error': <(?:'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)")>""")
 _MONTAGE_ECHOUE = re.compile(r"\[ERPLibreHome\] mount (\S+) failed")
 
 
@@ -220,8 +212,7 @@ def parse_journal(text):
     return {
         "visible": any(ligne.strip() for ligne in lignes),
         "read": any(
-            ligne.strip().endswith("[ERPLibreHome] enabled")
-            for ligne in lignes
+            ligne.strip().endswith("[ERPLibreHome] enabled") for ligne in lignes
         ),
         "failed": sorted(set(_MONTAGE_ECHOUE.findall(text or ""))),
     }
@@ -462,9 +453,7 @@ def collect(
         "extension": parse_extension_info(run(CMD_EXTENSION_INFO)[1]),
         "journal": parse_journal(run(CMD_JOURNAL)[1]),
         "unit_file": unit_file,
-        "unit_enabled": (
-            run(cmd_unit("is-enabled"))[1].strip() if unit_file else ""
-        ),
+        "unit_enabled": (run(cmd_unit("is-enabled"))[1].strip() if unit_file else ""),
         "unit_active": unit_active,
         "unit_result": (
             run(cmd_unit_property("Result"))[1].strip()
@@ -553,9 +542,7 @@ def status_lines(facts):
             t("program"),
             facts["settings"]["DECK_PROGRAM"],
         )
-        if facts["unit_active"] != "active" and _tous_dans_une_vm(
-            facts["decks"]
-        ):
+        if facts["unit_active"] != "active" and _tous_dans_une_vm(facts["decks"]):
             unite = "%s — %s" % (unite, t("idle, the deck is in a VM"))
     else:
         unite = t("Service: not installed")
@@ -604,11 +591,7 @@ def status_lines(facts):
         *lignes_rafraichissement,
         verrou,
         decks,
-        (
-            t("udev rule: present")
-            if facts["udev_rule"]
-            else t("udev rule: missing")
-        ),
+        (t("udev rule: present") if facts["udev_rule"] else t("udev rule: missing")),
         (
             t("Stream Deck venv: present")
             if facts["venv"]
@@ -687,9 +670,7 @@ def diagnosis_checked(facts):
     )
     sonde(
         "extension_error",
-        etat is not None
-        and not state_disabled(etat)
-        and not _actif(extension),
+        etat is not None and not state_disabled(etat) and not _actif(extension),
         "%s %s"
         % (
             t("The extension is in error:"),
@@ -707,8 +688,7 @@ def diagnosis_checked(facts):
     sonde(
         "indicators_failed",
         journal["read"] and bool(journal["failed"]),
-        "%s %s"
-        % (t("Indicators failed to mount:"), ", ".join(journal["failed"])),
+        "%s %s" % (t("Indicators failed to mount:"), ", ".join(journal["failed"])),
         JOURNAL_GREP,
     )
     if sonde(
@@ -745,8 +725,7 @@ def diagnosis_checked(facts):
     sonde(
         "plugins_off_unknown",
         bool(inconnus),
-        "%s %s"
-        % (t("Unknown plugin in DECK_PLUGINS_OFF:"), ", ".join(inconnus)),
+        "%s %s" % (t("Unknown plugin in DECK_PLUGINS_OFF:"), ", ".join(inconnus)),
         t("TODO › ERPLibre Home › Plugins on/off"),
     )
     brut = facts["settings"].get("DECK_SESSION_REFRESH_SEC")

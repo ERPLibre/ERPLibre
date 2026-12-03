@@ -82,9 +82,7 @@ class TestFuseau(unittest.TestCase):
         table = self.table(
             ["# commentaire", "L America/Toronto Canada/Eastern", "Z autre"]
         )
-        self.assertEqual(
-            canonical_timezone("Canada/Eastern", table), "America/Toronto"
-        )
+        self.assertEqual(canonical_timezone("Canada/Eastern", table), "America/Toronto")
 
     def test_un_nom_canonique_ne_bouge_pas(self):
         table = self.table(["L America/Toronto Canada/Eastern"])
@@ -105,12 +103,8 @@ class TestFuseau(unittest.TestCase):
     def test_seules_les_lignes_de_lien_comptent(self):
         """« Z » ouvre une zone, « R » une règle : les confondre traduirait un
         fuseau en n'importe quoi."""
-        table = self.table(
-            ["Z Canada/Eastern -5:00 Canada E%sT", "R Canada 1974 ma"]
-        )
-        self.assertEqual(
-            canonical_timezone("Canada/Eastern", table), "Canada/Eastern"
-        )
+        table = self.table(["Z Canada/Eastern -5:00 Canada E%sT", "R Canada 1974 ma"])
+        self.assertEqual(canonical_timezone("Canada/Eastern", table), "Canada/Eastern")
 
 
 class TestAmorcage(unittest.TestCase):
@@ -166,9 +160,7 @@ class TestUneSeuleTableDeFirmware(unittest.TestCase):
         for distro, impose in FIRMWARE_IMPOSE.items():
             with self.subTest(distro=distro):
                 self.assertEqual(impose == "uefi", requiert_uefi(distro))
-                self.assertEqual(
-                    impose == "bios", amorcage_bios(distro, False)
-                )
+                self.assertEqual(impose == "bios", amorcage_bios(distro, False))
 
     def test_la_table_ne_connait_que_deux_valeurs(self):
         """Une troisième valeur serait lue comme « rien d'imposé » par les

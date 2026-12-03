@@ -73,9 +73,7 @@ class TestLesCommandesRefusees(unittest.TestCase):
             )
             self.assertEqual(version.returncode, 0)
             # Le motif que git-repo applique à la réponse (ssh.py).
-            self.assertRegex(
-                version.stderr, r"^OpenSSH_([0-9.]+)(p[0-9]+)?[\s,]"
-            )
+            self.assertRegex(version.stderr, r"^OpenSSH_([0-9.]+)(p[0-9]+)?[\s,]")
             for args in (["-V", "hote"], ["hote", "-V"], ["hote"]):
                 with self.subTest(args):
                     res = subprocess.run(
@@ -94,9 +92,7 @@ class TestLesCommandesRefusees(unittest.TestCase):
         with tempfile.TemporaryDirectory() as dossier:
             bouchon = os.path.join(dossier, "fichier")
             open(bouchon, "w").close()
-            with mock.patch.object(
-                r, "DOUBLURES", os.path.join(bouchon, "bin")
-            ):
+            with mock.patch.object(r, "DOUBLURES", os.path.join(bouchon, "bin")):
                 lanceur = r.Lanceur([], sys.executable, 1, 60, {})
             self.addCleanup(lanceur.nettoyer)
             premier = lanceur.env["PATH"].split(os.pathsep)[0]
@@ -233,9 +229,7 @@ class TestLesTranches(unittest.TestCase):
     def tranches_finies(self, *etats_durees):
         fichiers = []
         for rang, (etat, duree) in enumerate(etats_durees):
-            f = r.Fichier(
-                "test/test_lent.py", tranche=(rang, len(etats_durees))
-            )
+            f = r.Fichier("test/test_lent.py", tranche=(rang, len(etats_durees)))
             f.etat, f.duree = etat, duree
             fichiers.append(f)
         return fichiers

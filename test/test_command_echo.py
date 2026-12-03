@@ -53,9 +53,7 @@ class TestRendu(unittest.TestCase):
         )
 
     def test_la_racine_elle_meme(self):
-        self.assertEqual(
-            command_echo.render(["git", "pull"], RACINE), "git -C . pull"
-        )
+        self.assertEqual(command_echo.render(["git", "pull"], RACINE), "git -C . pull")
 
     def test_hors_de_la_racine_reste_absolu(self):
         self.assertEqual(

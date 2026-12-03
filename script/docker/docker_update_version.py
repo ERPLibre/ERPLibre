@@ -7,9 +7,7 @@ import logging
 import os
 import sys
 
-new_path = os.path.normpath(
-    os.path.join(os.path.dirname(__file__), "..", "..")
-)
+new_path = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.append(new_path)
 
 
@@ -32,9 +30,7 @@ def get_config():
         epilog="""\
 """,
     )
-    parser.add_argument(
-        "--version", required=True, help="Version of ERPLibre."
-    )
+    parser.add_argument("--version", required=True, help="Version of ERPLibre.")
     parser.add_argument("--base", required=True, help="Docker base name.")
     parser.add_argument("--prod", required=True, help="Docker prod name.")
     parser.add_argument(

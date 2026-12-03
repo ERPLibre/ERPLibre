@@ -58,9 +58,7 @@ def committer(chemin, message="c"):
 class TestModuleDe(unittest.TestCase):
     def test_le_dossier_le_plus_profond_gagne(self):
         dossiers = {"a", "a/tests/b"}
-        self.assertEqual(
-            gmd.module_de("a/tests/b/x.py", dossiers), "a/tests/b"
-        )
+        self.assertEqual(gmd.module_de("a/tests/b/x.py", dossiers), "a/tests/b")
         self.assertEqual(gmd.module_de("a/models/m.py", dossiers), "a")
 
     def test_un_fichier_hors_module_ne_compte_pas(self):
@@ -108,9 +106,7 @@ class TestDepot(unittest.TestCase):
 
     def test_seule_une_branche_distante_compte(self):
         git(self.d, "branch", "17.0")
-        self.assertEqual(
-            gmd.reference(self.d, "17.0", "OCA"), (None, ["OCA/17.0"])
-        )
+        self.assertEqual(gmd.reference(self.d, "17.0", "OCA"), (None, ["OCA/17.0"]))
         self.assertEqual(
             gmd.reference(self.d, "18.0", "OCA"),
             ("refs/remotes/OCA/18.0", ["OCA/18.0"]),
@@ -128,9 +124,7 @@ class TestDepot(unittest.TestCase):
             gmd.reference(self.d, "18.0", "F", self.base),
             (None, ["F/18.0"]),
         )
-        r = self.analyser(
-            {"path": "depot", "remote": "F", "branch": "18.0_dev"}
-        )
+        r = self.analyser({"path": "depot", "remote": "F", "branch": "18.0_dev"})
         self.assertEqual(r["modules"], self.attendus)
         self.assertEqual(r["repli"], [("depot", "F/18.0_dev")])
 
@@ -233,9 +227,7 @@ class TestDepotsDuChoix(unittest.TestCase):
                 "old": "1" * 40 if gauche else None,
                 "new": "2" * 40,
                 "left": {"remote": gauche, "branch": "18.0"} if gauche else {},
-                "right": (
-                    {"remote": droite, "branch": "18.0_dev"} if droite else {}
-                ),
+                "right": ({"remote": droite, "branch": "18.0_dev"} if droite else {}),
             }
 
         rapport = {

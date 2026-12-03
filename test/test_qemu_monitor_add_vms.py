@@ -129,9 +129,7 @@ class TestActionAddVms(Base):
         app = self.app(todo)
         async with app.run_test(size=(150, 30)) as pilot:
             await pilot.pause()
-            with mock.patch.object(
-                app, "_collect_spec", return_value=None
-            ) as collecte:
+            with mock.patch.object(app, "_collect_spec", return_value=None) as collecte:
                 await pilot.press("e")
             collecte.assert_called_once_with(list(NOMS))
             self.assertEqual([], todo.appels)
@@ -140,9 +138,7 @@ class TestActionAddVms(Base):
     async def test_the_spec_is_deployed_into_this_session(self):
         from textual.widgets import DataTable, Static
 
-        todo = FauxTodo(
-            {"added": [self.entree("vm-trois")], "failed": [], "no_ip": []}
-        )
+        todo = FauxTodo({"added": [self.entree("vm-trois")], "failed": [], "no_ip": []})
         app = self.app(todo)
         spec = {"vms": [{"name": "vm-trois"}], "existing": []}
         async with app.run_test(size=(150, 30)) as pilot:
@@ -167,9 +163,7 @@ class TestActionAddVms(Base):
         from script.todo.todo_i18n import t
 
         feu = threading.Event()
-        todo = FauxTodo(
-            {"added": [self.entree("vm-trois")], "failed": [], "no_ip": []}
-        )
+        todo = FauxTodo({"added": [self.entree("vm-trois")], "failed": [], "no_ip": []})
         deploie = todo._qemu_deploie_spec
 
         def bloque(spec, session=None):
@@ -207,9 +201,7 @@ class TestActionAddVms(Base):
         async with app.run_test(size=(150, 30)) as pilot:
             await pilot.pause()
             with (
-                mock.patch.object(
-                    app, "_collect_spec", return_value={"vms": []}
-                ),
+                mock.patch.object(app, "_collect_spec", return_value={"vms": []}),
                 mock.patch.object(app, "notify") as notify,
             ):
                 await pilot.press("e")
@@ -264,9 +256,7 @@ class TestCollectSpec(Base):
             ):
                 spec = app._collect_spec(["vm-un", "vm-deux"])
         self.assertEqual({"vms": []}, spec)
-        self.assertEqual(
-            ["-m", "script.todo.qemu_deploy_collect"], vu["argv"][1:3]
-        )
+        self.assertEqual(["-m", "script.todo.qemu_deploy_collect"], vu["argv"][1:3])
         self.assertEqual(["--monitored", "vm-un", "vm-deux"], vu["argv"][-3:])
         self.assertEqual(str(mon.REPO_ROOT), vu["cwd"])
         self.assertEqual(0o600, vu["mode"])

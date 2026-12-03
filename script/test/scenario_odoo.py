@@ -56,9 +56,7 @@ import sys
 import tempfile
 import time
 
-_RACINE = os.path.dirname(
-    os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-)
+_RACINE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if _RACINE not in map(os.path.abspath, sys.path):
     sys.path.append(_RACINE)
 
@@ -215,9 +213,7 @@ class Scenario:
         # Chemins déclarés du dépôt d'origine, propres au départ : les
         # seuls que le démontage restaure.
         self.origine_propre = [
-            c
-            for c in scenarios_odoo.chemins_origine(e)
-            if chemin_propre(racine, c)
+            c for c in scenarios_odoo.chemins_origine(e) if chemin_propre(racine, c)
         ]
 
     # ── sortie et notes ────────────────────────────────────────────────
@@ -400,8 +396,7 @@ class Scenario:
             if not os.path.exists(os.path.join(self.racine, pmc)):
                 self.echec_interne(
                     "copie",
-                    f"{ROUGE}Error{FIN} var path_module_check '{pmc}' not"
-                    " exist.",
+                    f"{ROUGE}Error{FIN} var path_module_check '{pmc}' not exist.",
                     debut,
                 )
                 return
@@ -546,17 +541,13 @@ class Scenario:
             if self.keep_cache:
                 self.ecrire(f"base gardée : {self.base}\n")
             else:
-                self.commande(
-                    ["./odoo_bin.sh", "db", "drop", self.base], "drop"
-                )
+                self.commande(["./odoo_bin.sh", "db", "drop", self.base], "drop")
 
         if e.get("file_to_restore"):
             depot = origine_pmc if e["file_to_restore_origin"] else pmc
             self.file_to_restore(depot, e["file_to_restore"])
 
-    def hooks(
-        self, module, generated, workspace, source, destination, ajout, retrait
-    ):
+    def hooks(self, module, generated, workspace, source, destination, ajout, retrait):
         """Copie le dépôt du module générateur `module` s'il n'est pas
         celui déjà copié, puis réécrit son hooks.py dans le bac. Rend faux
         si le scénario doit s'arrêter."""
@@ -615,8 +606,7 @@ class Scenario:
         except scenarios_odoo.CleHooksAbsente:
             self.echec_interne(
                 etape,
-                f"Cannot find keys '{list(scenarios_odoo.CLES_HOOKS)}' in"
-                f" {hook}",
+                f"Cannot find keys '{list(scenarios_odoo.CLES_HOOKS)}' in {hook}",
                 debut,
             )
             return False
@@ -825,9 +815,7 @@ class Scenario:
         for erreur in self.erreurs[:ERREURS_AU_RESUME]:
             lignes.append(f"  {erreur.strip()[:200]}")
         if len(self.erreurs) > ERREURS_AU_RESUME:
-            lignes.append(
-                f"  … et {len(self.erreurs) - ERREURS_AU_RESUME} autre(s)"
-            )
+            lignes.append(f"  … et {len(self.erreurs) - ERREURS_AU_RESUME} autre(s)")
         etape, detail = self.fautive or ("?", "")
         lignes.append(
             f"{ROUGE}ÉCHEC [{self.nom}]{FIN} : étape « {etape} »"

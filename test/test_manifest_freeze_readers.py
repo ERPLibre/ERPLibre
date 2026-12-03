@@ -123,9 +123,7 @@ class TestBareHead(unittest.TestCase):
         simule = self._lancer(
             {"name": "depot", "path": "p", "revision": SHA, "branch": "18.0"}
         )
-        self.assertEqual(
-            simule.vues, [["symbolic-ref", "HEAD", "refs/heads/18.0"]]
-        )
+        self.assertEqual(simule.vues, [["symbolic-ref", "HEAD", "refs/heads/18.0"]])
 
     def test_nom_court_d_une_reference_complete(self):
         simule = self._lancer(
@@ -136,9 +134,7 @@ class TestBareHead(unittest.TestCase):
                 "branch": "refs/heads/18.0",
             }
         )
-        self.assertEqual(
-            simule.vues, [["symbolic-ref", "HEAD", "refs/heads/18.0"]]
-        )
+        self.assertEqual(simule.vues, [["symbolic-ref", "HEAD", "refs/heads/18.0"]])
 
     def test_un_commit_sans_branche_ne_touche_pas_head(self):
         with self.assertLogs(server._logger, "INFO"):
@@ -187,9 +183,7 @@ class TestPushTeteDetachee(unittest.TestCase):
             },
             codes={"show-ref": 1},
         )
-        self.assertEqual(
-            simule.verbes("checkout"), [["checkout", "-b", "18.0"]]
-        )
+        self.assertEqual(simule.verbes("checkout"), [["checkout", "-b", "18.0"]])
         self.assertEqual(statut, ("pushed", True))
 
     def test_un_commit_sans_branche_n_est_jamais_une_branche(self):
@@ -225,9 +219,7 @@ class TestBrancheDuManifesteLocal(unittest.TestCase):
         self.addCleanup(patcher.stop)
 
     def _branche(self, chemin):
-        return TodoUpgrade.get_branch_name_from_local_manifest(
-            None, chemin, "19.0"
-        )
+        return TodoUpgrade.get_branch_name_from_local_manifest(None, chemin, "19.0")
 
     def test_gele_rend_la_branche(self):
         self.assertEqual(self._branche("addons/gele"), "18.0_dev")
@@ -290,9 +282,7 @@ class TestComparaisonAuManifeste(unittest.TestCase):
 
     def test_gele_sur_sa_branche_au_commit(self):
         git(self.depot, "reset", "-q", "--hard", self.gel)
-        self.assertEqual(
-            self._comparer(self.gel, dest_branch="18.0"), ("PASS", "")
-        )
+        self.assertEqual(self._comparer(self.gel, dest_branch="18.0"), ("PASS", ""))
 
     def test_gele_sur_sa_branche_en_reference_complete(self):
         git(self.depot, "reset", "-q", "--hard", self.gel)

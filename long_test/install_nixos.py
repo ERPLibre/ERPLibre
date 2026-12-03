@@ -345,8 +345,7 @@ def verifier(cible, journal, jump=""):
         code = "import " + ", ".join(MODULES_COMPILES) + "; print('ok')"
         rendu = sonder(
             cible,
-            f"cd git/erplibre && ./{venv} -c {shlex.quote(code)}"
-            " 2>&1 | tail -1",
+            f"cd git/erplibre && ./{venv} -c {shlex.quote(code)} 2>&1 | tail -1",
             jump,
         )
         resultats["modules_compiles"] = rendu == "ok"
@@ -355,9 +354,7 @@ def verifier(cible, journal, jump=""):
 
     # Les manuels HTML : le module les écarte, et leur retour ferait revenir
     # une construction Sphinx de trois mille pages à chaque installation.
-    doc = sonder(
-        cible, "ls /run/current-system/sw/share/doc 2>/dev/null | wc -l", jump
-    )
+    doc = sonder(cible, "ls /run/current-system/sw/share/doc 2>/dev/null | wc -l", jump)
     resultats["sans_manuels_html"] = doc == "0"
 
     # Sans venv, il n'y a rien à démarrer : sonder cinq minutes une machine
@@ -380,10 +377,7 @@ def odoo_repond(cible, journal, jump=""):
     try:
         subprocess.run(
             ssh_base(cible, jump)
-            + [
-                "cd git/erplibre &&"
-                " nohup ./run.sh >/tmp/odoo-longtest.log 2>&1 &"
-            ],
+            + ["cd git/erplibre && nohup ./run.sh >/tmp/odoo-longtest.log 2>&1 &"],
             capture_output=True,
             timeout=60,
         )
@@ -486,9 +480,7 @@ def mener(argv):
         if not args.dry_run and not plan_tient(journal, args.memory):
             return 1
         nom = f"{NOM_BASE}-{time.strftime('%H%M%S')}"
-        dire(
-            f"  création de {nom} ({args.memory} Mo, {DISQUE_GO} Go)", journal
-        )
+        dire(f"  création de {nom} ({args.memory} Mo, {DISQUE_GO} Go)", journal)
         nom, uuid = creer_vm(nom, journal, args.dry_run, args.memory)
         if not nom:
             return 1

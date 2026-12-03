@@ -117,8 +117,7 @@ def environnement(
         env["PGDATABASE"] = base
     env["PGCONNECT_TIMEOUT"] = str(delai_connexion)
     env["PGOPTIONS"] = (
-        "-c default_transaction_read_only=on"
-        f" -c statement_timeout={delai_requete}s"
+        f"-c default_transaction_read_only=on -c statement_timeout={delai_requete}s"
     )
     env["PSQLRC"] = ""
     return env

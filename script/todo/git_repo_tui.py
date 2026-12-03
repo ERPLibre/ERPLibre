@@ -22,9 +22,7 @@ et l'on finirait par lire deux états contradictoires de la même passe.
 import os
 import sys
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..")))
 
 try:
     from script.todo.todo_i18n import t
@@ -70,9 +68,7 @@ ICONES = {
 
 def lignes(lst):
     """Les dépôts dans l'ordre où on veut les lire."""
-    return sorted(
-        lst, key=lambda x: (ORDRE.get(x.get("verdict"), 9), x.get("chemin"))
-    )
+    return sorted(lst, key=lambda x: (ORDRE.get(x.get("verdict"), 9), x.get("chemin")))
 
 
 def resume(constat):
@@ -95,8 +91,7 @@ def detail(constat):
     amont = constat.get("amont") or {}
     lignes_detail.append(f"{constat.get('chemin')}")
     lignes_detail.append(
-        f"{t('upstream')} : {amont.get('url') or '—'}"
-        f" @ {amont.get('branche') or '—'}"
+        f"{t('upstream')} : {amont.get('url') or '—'} @ {amont.get('branche') or '—'}"
     )
     if constat.get("motif"):
         lignes_detail.append(f"⚠  {constat['motif']}")
@@ -118,9 +113,7 @@ def detail(constat):
 
     conflits = constat.get("conflits") or []
     if conflits:
-        lignes_detail.append(
-            f"── {t('conflicting files')} ({len(conflits)}) ──"
-        )
+        lignes_detail.append(f"── {t('conflicting files')} ({len(conflits)}) ──")
         for fichier in conflits[:40]:
             lignes_detail.append(f"  {fichier}")
         if len(conflits) > 40:

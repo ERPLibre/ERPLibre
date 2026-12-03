@@ -102,9 +102,7 @@ def archive_path(base: Path, proj: dict) -> Path:
     return cand if cand.is_file() else None
 
 
-def read_from_archive(
-    archive: Path, paths: list, promised: list = None
-) -> dict:
+def read_from_archive(archive: Path, paths: list, promised: list = None) -> dict:
     """Relit plusieurs fichiers en UNE passe de décompression.
 
     Ouvrir une archive par fichier coûterait quelques secondes chacune sur le
@@ -128,9 +126,7 @@ def read_from_archive(
                 continue
             handle = tar.extractfile(member)
             if handle is None:
-                raise ValueError(
-                    f"{archive.name} : {key} n'est pas un fichier"
-                )
+                raise ValueError(f"{archive.name} : {key} n'est pas un fichier")
             found[key] = handle.read()
     missing = set(wanted.values()) - set(found)
     if missing:
@@ -178,25 +174,15 @@ def _collect(base: Path, repos: list, report: dict) -> tuple:
         if files and not packs:
             # Nommer la tranche ATTENDUE : « pack-*.bin » n'aide pas qui lit un
             # journal d'installation et cherche un fichier précis.
-            chunks = sorted(
-                {e["chunk"] for e in files if e.get("chunk") is not None}
-            )
-            attendu = (
-                pack_path(repo_dir, chunks[0]).name
-                if chunks
-                else "pack-000.bin"
-            )
-            raise FileNotFoundError(
-                f"{proj['slug']} : ni archive, ni {attendu}"
-            )
+            chunks = sorted({e["chunk"] for e in files if e.get("chunk") is not None})
+            attendu = pack_path(repo_dir, chunks[0]).name if chunks else "pack-000.bin"
+            raise FileNotFoundError(f"{proj['slug']} : ni archive, ni {attendu}")
         report["packs"] += len(packs)
         pack_pool += [(proj, repo_dir, e) for e in files if e.get("size")]
     return pack_pool, arch_pool
 
 
-def check(
-    mobile_root: Path, workspace: Path = None, min_files: int = None
-) -> dict:
+def check(mobile_root: Path, workspace: Path = None, min_files: int = None) -> dict:
     """Vérifie le transfert et rend un compte-rendu.
 
     `workspace` : racine du checkout ERPLibre. Fournie, un échantillon est
@@ -247,9 +233,7 @@ def check(
         if not src.is_file():
             return
         if data != src.read_bytes():
-            raise ValueError(
-                f"{proj['slug']} : {entry['path']} diffère de la source"
-            )
+            raise ValueError(f"{proj['slug']} : {entry['path']} diffère de la source")
         report["compared"] += 1
 
     for kind, proj, container, entry in sample:
@@ -301,9 +285,7 @@ def main() -> int:
     except (OSError, ValueError, KeyError, json.JSONDecodeError) as exc:
         print(f"   ⚠ transfert des dépôts : {exc}")
         return 1
-    extra = (
-        f", {rep['compared']} comparés à la source" if rep["compared"] else ""
-    )
+    extra = f", {rep['compared']} comparés à la source" if rep["compared"] else ""
     where = []
     if rep["archives"]:
         where.append(f"{rep['archives']} archives")

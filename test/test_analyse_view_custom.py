@@ -64,9 +64,7 @@ class TestClassify(unittest.TestCase):
         les données de mail, account et website en sont pleines — sans que
         personne n'y ait touché. La compter noierait la catégorie qui compte.
         """
-        row = view(
-            arch_fs="mail/data/z.xml", xmlid_modules=["mail"], noupdate=True
-        )
+        row = view(arch_fs="mail/data/z.xml", xmlid_modules=["mail"], noupdate=True)
         category, reasons = A.classify(row)
         self.assertEqual(category, "module_view")
         self.assertNotIn(category, A.ACTIONABLE)
@@ -102,17 +100,13 @@ class TestClassify(unittest.TestCase):
     def test_imported_or_exported(self):
         for module in ("__export__", "__import__", "__custom__"):
             row = view(xmlid_modules=[module])
-            self.assertEqual(
-                A.classify(row)[0], "imported_or_exported", module
-            )
+            self.assertEqual(A.classify(row)[0], "imported_or_exported", module)
 
     def test_created_from_the_interface(self):
         self.assertEqual(A.classify(view())[0], "ui_created")
 
     def test_theme(self):
-        self.assertEqual(
-            A.classify(view(theme_template_id=42))[0], "theme_installed"
-        )
+        self.assertEqual(A.classify(view(theme_template_id=42))[0], "theme_installed")
 
     def test_precedence_website_beats_studio(self):
         # Une vue Studio copiée par le site web se regarde d'abord comme une
@@ -163,9 +157,7 @@ class TestCategoryTables(unittest.TestCase):
         # `_current_lang = None` ne défait que la mémoïsation, pas le
         # fichier, et la résolution suivante relit celui-ci. On écrit donc
         # la mémoïsation directement, et on rend la valeur trouvée.
-        self.addCleanup(
-            setattr, todo_i18n, "_current_lang", todo_i18n._current_lang
-        )
+        self.addCleanup(setattr, todo_i18n, "_current_lang", todo_i18n._current_lang)
         todo_i18n._current_lang = "en"
         for name in A.CATEGORIES:
             self.assertNotEqual(
@@ -189,9 +181,7 @@ class TestRender(unittest.TestCase):
         # `_current_lang = None` ne défait que la mémoïsation, pas le
         # fichier, et la résolution suivante relit celui-ci. On écrit donc
         # la mémoïsation directement, et on rend la valeur trouvée.
-        self.addCleanup(
-            setattr, todo_i18n, "_current_lang", todo_i18n._current_lang
-        )
+        self.addCleanup(setattr, todo_i18n, "_current_lang", todo_i18n._current_lang)
         todo_i18n._current_lang = "en"
 
     def data(self, **override):
@@ -276,9 +266,7 @@ class TestCowTwinDiff(unittest.TestCase):
     """
 
     def finding(self, **override):
-        row = view(
-            id=10, key="website.homepage", website_id=1, has_module_twin=True
-        )
+        row = view(id=10, key="website.homepage", website_id=1, has_module_twin=True)
         row["category"], row["reason"] = A.classify(row)
         row.update(override)
         return row
@@ -294,17 +282,13 @@ class TestCowTwinDiff(unittest.TestCase):
         self.assertTrue(row["differs"])
         self.assertTrue(row["comparable"])
         self.assertEqual(row["twin_id"], 5)
-        self.assertEqual(
-            row["diff_stats"]["added"] + row["diff_stats"]["changed"], 1
-        )
+        self.assertEqual(row["diff_stats"]["added"] + row["diff_stats"]["changed"], 1)
 
     def test_a_copy_identical_to_its_twin(self):
         # 35 des 62 copies d'une vraie base sont dans ce cas : elles ne
         # portent aucune personnalisation, et le dire change la décision.
         row = self.finding()
-        A.attach_cow_twin_diff(
-            [row], {"website.homepage": (5, "<t/>")}, {10: "<t/>"}
-        )
+        A.attach_cow_twin_diff([row], {"website.homepage": (5, "<t/>")}, {10: "<t/>"})
         self.assertFalse(row["differs"])
         self.assertTrue(row["comparable"])
 
@@ -349,9 +333,7 @@ class TestCowTwinDiff(unittest.TestCase):
         # Sans l'arch de la copie, il n'y a pas eu de comparaison : ne rien
         # conclure vaut mieux que conclure « identique ».
         row = self.finding()
-        n = A.attach_cow_twin_diff(
-            [row], {"website.homepage": (5, "<t/>")}, {}
-        )
+        n = A.attach_cow_twin_diff([row], {"website.homepage": (5, "<t/>")}, {})
         self.assertEqual(n, 0)
         self.assertNotIn("differs", row)
 

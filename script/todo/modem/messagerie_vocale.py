@@ -120,9 +120,7 @@ def lire(commande_at=None, maintenant=None, chemin_service=None) -> dict:
         }
     etat, detail = decoder(texte)
     if etat == INCONNU and not ok and not detail.startswith("fichier"):
-        detail = (
-            (texte or "").strip().splitlines()[-1][:80] if texte else detail
-        )
+        detail = (texte or "").strip().splitlines()[-1][:80] if texte else detail
     return {
         "etat": etat,
         "source": "sim" if etat != INCONNU else None,

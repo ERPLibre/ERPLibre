@@ -29,11 +29,7 @@ class Base(unittest.TestCase):
         faux = Path(tmp.name, "uname")
         faux.write_text(f"#!/bin/sh\necho {arch}\n", encoding="utf-8")
         faux.chmod(0o755)
-        env = {
-            k: v
-            for k, v in os.environ.items()
-            if k != "EL_ALLOW_UNSUPPORTED_ARCH"
-        }
+        env = {k: v for k, v in os.environ.items() if k != "EL_ALLOW_UNSUPPORTED_ARCH"}
         env["PATH"] = f"{tmp.name}:{env['PATH']}"
         env.update(extra)
         return env
@@ -118,9 +114,7 @@ class TestAppelants(unittest.TestCase):
     """Les deux points d'entrée posent la garde, avant tout travail."""
 
     def test_install_dev_checks_before_the_distribution(self):
-        source = (RACINE / "script/install/install_dev.sh").read_text(
-            encoding="utf-8"
-        )
+        source = (RACINE / "script/install/install_dev.sh").read_text(encoding="utf-8")
         self.assertLess(
             source.index("el_arch_check || exit 1"),
             source.index("source /etc/os-release"),
@@ -131,9 +125,7 @@ class TestAppelants(unittest.TestCase):
             encoding="utf-8"
         )
         garde = source.index("el_arch_check || exit 1")
-        self.assertLess(
-            garde, source.index(". ./script/install/S390x/build_check.sh")
-        )
+        self.assertLess(garde, source.index(". ./script/install/S390x/build_check.sh"))
         self.assertLess(garde, source.index("install_venv.sh"))
         # build_check.sh ne se charge plus que sur s390x.
         self.assertIn('if [ "$(uname -m)" = "s390x" ]; then', source)

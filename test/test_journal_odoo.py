@@ -22,8 +22,7 @@ JOURNAL = "\n".join(
         " échec du chargement",
         "2031-02-03 04:05:07,002 4242 WARNING base_fictive odoo.fields:"
         " Field x and y have the same label: Nom",
-        "2031-02-03 04:05:07,003 4242 WARNING base_fictive odoo.models:"
-        " champ obsolète",
+        "2031-02-03 04:05:07,003 4242 WARNING base_fictive odoo.models: champ obsolète",
         'odoo.sql_db: bad query: ALTER TABLE "db_backup" DROP CONSTRAINT'
         ' "db_backup_db_backup_name_unique"',
         "module fetchmail_notify_error_to_sender introuvable",
@@ -49,9 +48,7 @@ class TestClasserLignes(unittest.TestCase):
             self.assertNotIn("Ignore next error", e)
 
     def test_the_match_ignores_case(self):
-        erreurs, _ = journal_odoo.classer_lignes(
-            "Traceback: ValueError raised"
-        )
+        erreurs, _ = journal_odoo.classer_lignes("Traceback: ValueError raised")
         self.assertEqual(erreurs, ["Traceback: ValueError raised"])
 
     def test_warnings_are_counted_apart(self):
@@ -77,9 +74,7 @@ class TestExtractResult(unittest.TestCase):
         journal_odoo.extract_result(
             ("ligne a\nligne b", 2), "scenario_fictif", erreurs, avertissements
         )
-        self.assertEqual(
-            erreurs, ["Return status error for test scenario_fictif"]
-        )
+        self.assertEqual(erreurs, ["Return status error for test scenario_fictif"])
 
     def test_a_one_line_log_is_quoted(self):
         erreurs = []
@@ -95,9 +90,7 @@ class TestMoniteurInstallation(unittest.TestCase):
         for chaine in journal_odoo.IGNORE_AVERTISSEMENT:
             self.assertIn(chaine, moniteur._LST_IGNORE_WARNING)
         # Le moniteur garde son ajout propre aux connexions ssh.
-        self.assertIn(
-            "Warning: Permanently added", moniteur._LST_IGNORE_WARNING
-        )
+        self.assertIn("Warning: Permanently added", moniteur._LST_IGNORE_WARNING)
 
 
 if __name__ == "__main__":

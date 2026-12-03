@@ -24,9 +24,7 @@ from __future__ import annotations
 import os
 import sys
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..")))
 
 from script.analyse import monitoring  # noqa: E402
 
@@ -122,9 +120,7 @@ def build_app(kind, target):
 
         def _refresh_pane(self, index) -> None:
             if 0 <= index < len(lignes):
-                self.query_one("#pane", Static).update(
-                    detail(lignes[index][0], kind)
-                )
+                self.query_one("#pane", Static).update(detail(lignes[index][0], kind))
 
         def on_list_view_selected(self, event) -> None:
             # `ListView` consomme Entrée pour émettre `Selected` : la
@@ -175,10 +171,7 @@ def run_tui(kind, target, run_app=True):
     try:
         app = build_app(kind, target)
     except ImportError:
-        print(
-            f"ℹ️  {t('Textual is missing from this interpreter:')}"
-            f" {sys.executable}"
-        )
+        print(f"ℹ️  {t('Textual is missing from this interpreter:')} {sys.executable}")
         return None
     if not run_app:
         return app

@@ -66,9 +66,7 @@ def trop_recent(source):
     trouves = []
     for annotation in annotations_evaluees(ast.parse(source)):
         for noeud in ast.walk(annotation):
-            if isinstance(noeud, ast.BinOp) and isinstance(
-                noeud.op, ast.BitOr
-            ):
+            if isinstance(noeud, ast.BinOp) and isinstance(noeud.op, ast.BitOr):
                 trouves.append(f"« a | b » ligne {noeud.lineno}")
             elif (
                 isinstance(noeud, ast.Subscript)
@@ -158,9 +156,7 @@ class TestTheFloorIsWhatTheProjectDeclares(unittest.TestCase):
         for valeur in json.loads(lire(VERSIONS)).values():
             if isinstance(valeur, dict) and valeur.get("python_version"):
                 pythons.append(
-                    tuple(
-                        int(x) for x in valeur["python_version"].split(".")[:2]
-                    )
+                    tuple(int(x) for x in valeur["python_version"].split(".")[:2])
                 )
         self.assertTrue(pythons)
         self.assertLess(

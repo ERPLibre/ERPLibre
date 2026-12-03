@@ -47,9 +47,7 @@ from __future__ import annotations
 import os
 import sys
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..")))
 
 try:
     from script.todo.todo_i18n import t
@@ -108,8 +106,7 @@ CONTROLES = (
         " AND coalesce(smtp_host,'') NOT IN ('invalid','localhost.invalid')",
         "copy": ("zero", "broken"),
         "live": ("info",),
-        "why_copy": "A copy that can send reaches the customer's real"
-        " contacts.",
+        "why_copy": "A copy that can send reaches the customer's real contacts.",
         "why_live": "",
     },
     {
@@ -157,8 +154,7 @@ CONTROLES = (
         "sql": "SELECT count(*) FROM ir_cron WHERE active",
         "copy": ("zero", "watch"),
         "live": ("nonzero", "broken"),
-        "why_copy": "A copy that still runs them sends mail and posts"
-        " payments.",
+        "why_copy": "A copy that still runs them sends mail and posts payments.",
         "why_live": "Nothing at all runs on a schedule.",
     },
     {
@@ -196,8 +192,7 @@ CONTROLES = (
         "key": "mail_stuck",
         "section": "Queues",
         "title": "Messages stuck in the outgoing queue",
-        "sql": "SELECT count(*) FROM mail_mail"
-        " WHERE state IN ('outgoing','exception')",
+        "sql": "SELECT count(*) FROM mail_mail WHERE state IN ('outgoing','exception')",
         "copy": ("info",),
         "live": ("zero", "watch"),
         "why_copy": "",
@@ -220,8 +215,7 @@ CONTROLES = (
         "live": ("zero", "watch"),
         "why_copy": "No ordinary user exists to test visibility with — any"
         " access-rights check run here proves nothing.",
-        "why_live": "Everyone can change everything, and no rule is ever"
-        " exercised.",
+        "why_live": "Everyone can change everything, and no rule is ever exercised.",
     },
 )
 
@@ -238,9 +232,7 @@ def inspect(database, config_path=None):
             ).strip()
             resultats[controle["key"]] = int(brut.splitlines()[0])
         except Exception as exc:  # noqa: BLE001 - on rapporte, on ne meurt pas
-            resultats[controle["key"]] = {
-                "error": str(exc).splitlines()[0][:120]
-            }
+            resultats[controle["key"]] = {"error": str(exc).splitlines()[0][:120]}
     return resultats
 
 
@@ -263,9 +255,7 @@ def verdict(controle, valeur, attente):
         return "info", "dim", ""
     raison = t(controle.get(f"why_{attente}", "") or "")
     if genre == "zero":
-        return (
-            ("ok", "ok", "") if not valeur else ("bad", politique[1], raison)
-        )
+        return ("ok", "ok", "") if not valeur else ("bad", politique[1], raison)
     if genre == "nonzero":
         return ("ok", "ok", "") if valeur else ("bad", politique[1], raison)
     return "skip", "dim", ""
@@ -285,9 +275,7 @@ def findings(resultats, attente):
 
 def render(database, resultats, attente, colour=True):
     """Le rapport, section par section, dans l'ordre déclaré."""
-    entete = (
-        t("a development copy") if attente == COPY else t("a live instance")
-    )
+    entete = t("a development copy") if attente == COPY else t("a live instance")
     lignes = [
         f"🩺 {t('State of')} {database} — {t('read as')} {entete}",
         "",
@@ -343,9 +331,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     try:
-        lib_analyse.require_odoo_database(
-            args.database, config_path=args.config
-        )
+        lib_analyse.require_odoo_database(args.database, config_path=args.config)
     except Exception as exc:  # noqa: BLE001
         print(f"❌ {exc}", file=sys.stderr)
         return 2

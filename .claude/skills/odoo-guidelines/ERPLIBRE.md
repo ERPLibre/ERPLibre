@@ -42,20 +42,27 @@ else the `odoo<ver>/` directory in use) and confirm any API in that version's so
 ## [Imports](guidelines/python.md#imports)
 
 "The `ruff.toml` at the repository root" is the addon's own git repo root, never
-ERPLibre's `.ruff.toml` (it excludes `addons/`, `odoo*`). By [repo class](#repository-classes-and-scope):
+ERPLibre's `.ruff.toml` (it excludes `addons/`, `odoo*`). Addon Python is formatted by
+`script/maintenance/format_addon.py`, which `make format`, `format.sh` and
+`format_addons.sh` call: the norm the repo declares (a ruff, black or isort hook of its
+`.pre-commit-config.yaml` at its pinned `rev`, else its ruff config), else the OCA
+profile `conf/ruff.addons.toml` on the modified lines only, without import sorting.
+`.venv.erplibre/bin/python script/maintenance/format_addon.py --explain <repo dir>`
+says which. By [repo class](#repository-classes-and-scope):
 
 - `odoo`: `odoo<ver>/odoo/ruff.toml` (17, 18) is lint-only. Lint touched files with
   `.venv.erplibre/bin/ruff check --config odoo<ver>/odoo/ruff.toml <files>`; never
-  run a formatter over core files. 16 has none: PEP 8 and the surrounding style.
-- `oca`: the repo's `.pre-commit-config.yaml` (ruff, pylint-odoo, prettier, readme
-  generator); from the repo root `<erplibre>/.venv.erplibre/bin/pre-commit run --files`.
+  run a formatter over core Python (format_addon.py only lints it, `--check`). 16
+  has none: PEP 8 and the surrounding style.
+- `oca`: the repo's `.pre-commit-config.yaml`. `make format` applies its formatting
+  hooks; the others (pylint-odoo, prettier, readme generator) run from the repo root
+  with `<erplibre>/.venv.erplibre/bin/pre-commit run --files`.
 - `erplibre`, ERPLibre-owned repos (`ERPLibre_*`, `TechnoLibre_*`, those a `make
   format_*` target names): from the ERPLibre root, that target or
-  `./script/maintenance/format_addons.sh [--xml] <repo dir name>` (import sort + `ruff
-  format`, repo config else `conf/ruff.addons.toml`). Third-party repos: the repo's own
-  config, else the surrounding style; never a whole-repo formatter.
-- Not `make format` nor `script/maintenance/format.sh` on addon Python: they send
-  `addons/` files to isort + black at 79 columns, which is not the addon norm.
+  `./script/maintenance/format_addons.sh [--xml] <repo dir name>`. A repo without a
+  committed `.ruff.toml` is treated like a third-party one: modified lines only.
+- Third-party repos without a declared norm: modified lines only; never a whole-repo
+  formatter.
 
 ## [Naming and model layout](guidelines/python.md#naming-and-model-layout)
 

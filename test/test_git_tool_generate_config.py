@@ -87,9 +87,7 @@ class TestAddonsPathSansDoublon(unittest.TestCase):
         self.assertEqual(len(entrees), len(set(entrees)))
 
     def test_without_the_odoo_header_the_manifest_path_stays(self):
-        entrees = self.generer(
-            ["odoo18.0/addons/addons"], ignore_odoo_path=True
-        )
+        entrees = self.generer(["odoo18.0/addons/addons"], ignore_odoo_path=True)
         self.assertEqual(entrees, ["/r/odoo18.0/addons/addons"])
 
     def test_an_extra_path_already_listed_is_not_repeated(self):
@@ -100,9 +98,7 @@ class TestAddonsPathSansDoublon(unittest.TestCase):
         self.assertEqual(entrees.count("/x/extra"), 1)
 
     def test_a_repository_listed_twice_appears_once(self):
-        entrees = self.generer(
-            ["odoo18.0/addons/OCA_sign", "odoo18.0/addons/OCA_sign"]
-        )
+        entrees = self.generer(["odoo18.0/addons/OCA_sign", "odoo18.0/addons/OCA_sign"])
         self.assertEqual(entrees.count("/r/odoo18.0/addons/OCA_sign"), 1)
 
 

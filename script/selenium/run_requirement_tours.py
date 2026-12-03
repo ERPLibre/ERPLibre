@@ -44,9 +44,7 @@ import sys
 import time
 import xmlrpc.client
 
-new_path = os.path.normpath(
-    os.path.join(os.path.dirname(__file__), "..", "..")
-)
+new_path = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.append(new_path)
 
 from script.selenium import selenium_lib, web_login  # noqa: E402
@@ -386,8 +384,7 @@ def jouer(config, selenium_tool, rpc, tours):
             continue
         if not ligne["remonte"]:
             print(
-                "  verdict NON remonté : record_result ne trouve pas la"
-                " ligne de test"
+                "  verdict NON remonté : record_result ne trouve pas la ligne de test"
             )
     return resultats
 
@@ -665,9 +662,7 @@ def main():
         print(f"ERREUR : {erreur}")
     code = code_de_sortie(resultats, erreur)
     duree = round(time.time() - t0, 1)
-    rapport = construire_rapport(
-        args, debut, duree, resultats, code, erreur, alertes
-    )
+    rapport = construire_rapport(args, debut, duree, resultats, code, erreur, alertes)
     try:
         ecrire_rapport(args.report_json, rapport)
         print(f"Rapport : {args.report_json}")

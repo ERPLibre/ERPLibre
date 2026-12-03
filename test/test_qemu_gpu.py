@@ -125,17 +125,13 @@ class TestDetection(unittest.TestCase):
     def test_it_keeps_render_nodes_and_ignores_the_rest(self):
         """« card0 » est le nœud d'affichage, pas de rendu : QEMU ouvre
         renderD*, et lui donner card0 échouerait au démarrage."""
-        found = DQ.host_render_nodes(
-            self._dri("card0", "renderD128", "by-path")
-        )
+        found = DQ.host_render_nodes(self._dri("card0", "renderD128", "by-path"))
         self.assertEqual(1, len(found))
         self.assertTrue(found[0].endswith("renderD128"))
 
     def test_several_cards_come_out_sorted(self):
         found = DQ.host_render_nodes(self._dri("renderD129", "renderD128"))
-        self.assertEqual(
-            ["renderD128", "renderD129"], [Path(f).name for f in found]
-        )
+        self.assertEqual(["renderD128", "renderD129"], [Path(f).name for f in found])
 
     def test_a_host_without_dri_answers_empty(self):
         """Cet hyperviseur-ci est lui-même une VM sans GPU : /dev/dri n'existe
@@ -195,16 +191,12 @@ class TestDeployArgs(unittest.TestCase):
     def test_only_one_video_device_survives(self):
         """Le bug qui donne deux écrans : garder « --video virtio » à côté du
         « --video » de la 3D. L'invité n'en peuple alors qu'un."""
-        video, gpu_args, _ = DQ.gpu_apply(
-            ["--video", "virtio"], "auto", NODE, True
-        )
+        video, gpu_args, _ = DQ.gpu_apply(["--video", "virtio"], "auto", NODE, True)
         self.assertEqual([], video)
         self.assertEqual(1, (video + gpu_args).count("--video"))
 
     def test_without_gpu_the_plain_video_stays(self):
-        video, gpu_args, _ = DQ.gpu_apply(
-            ["--video", "virtio"], "auto", "", True
-        )
+        video, gpu_args, _ = DQ.gpu_apply(["--video", "virtio"], "auto", "", True)
         self.assertEqual(["--video", "virtio"], video)
         self.assertEqual([], gpu_args)
 
@@ -284,9 +276,7 @@ class TestPlan(unittest.TestCase):
 
     def test_the_same_values_change_nothing(self):
         """Revalider le formulaire sans rien toucher ne doit RIEN lancer."""
-        plan = self._plan(
-            XML_SANS_3D, {"vcpus": 8, "ram": 32768, "gpu": False}
-        )
+        plan = self._plan(XML_SANS_3D, {"vcpus": 8, "ram": 32768, "gpu": False})
         self.assertEqual([], plan)
 
     def test_3d_already_on_the_same_node_is_not_added_twice(self):
@@ -295,9 +285,7 @@ class TestPlan(unittest.TestCase):
         self.assertEqual([], self._plan(XML_AVEC_3D, {"gpu": True}))
 
     def test_another_node_is_edited_in_place(self):
-        plan = self._plan(
-            XML_AVEC_3D, {"gpu": True}, node="/dev/dri/renderD129"
-        )
+        plan = self._plan(XML_AVEC_3D, {"gpu": True}, node="/dev/dri/renderD129")
         joined = [" ".join(e["cmd"]) for e in plan]
         self.assertEqual(1, len(plan))
         self.assertIn("--edit type=egl-headless", joined[0])
@@ -418,9 +406,7 @@ class TestMenuGlue(unittest.TestCase):
         todo._qemu_net_choices = lambda: ["network:default"]
         todo.launched = []
         todo.execute = mock.Mock()
-        todo.execute.exec_command_live = lambda cmd, **kw: (
-            todo.launched.append(cmd)
-        )
+        todo.execute.exec_command_live = lambda cmd, **kw: todo.launched.append(cmd)
         return todo
 
     def _run(self, todo, names, answers):
@@ -491,9 +477,7 @@ class TestMenuGlue(unittest.TestCase):
 
     def test_refusing_the_confirmation_launches_nothing(self):
         todo = self._todo({"vm-a": "shut off"})
-        todo._qemu_hw_form = lambda rows, node, nets=None: {
-            "vm-a": {"vcpus": 4}
-        }
+        todo._qemu_hw_form = lambda rows, node, nets=None: {"vm-a": {"vcpus": 4}}
         self._run(todo, ["vm-a"], ["n"])
         self.assertEqual([], todo.launched)
 
@@ -505,9 +489,7 @@ class TestMenuGlue(unittest.TestCase):
 
     def test_the_skipped_3d_is_explained_not_silent(self):
         todo = self._todo({"vm-a": "shut off"}, node="")
-        todo._qemu_hw_form = lambda rows, node, nets=None: {
-            "vm-a": {"gpu": True}
-        }
+        todo._qemu_hw_form = lambda rows, node, nets=None: {"vm-a": {"gpu": True}}
         out = self._run(todo, ["vm-a"], [])
         self.assertIn(hw.t("no render node on the host"), out)
         self.assertEqual([], todo.launched)
@@ -667,9 +649,7 @@ class TestForm(AsyncCase):
         )
         async with app.run_test() as pilot:
             await pilot.pause()
-            self.assertEqual(
-                "network:default", app.query_one("#net0", Select).value
-            )
+            self.assertEqual("network:default", app.query_one("#net0", Select).value)
             await pilot.press("ctrl+s")
             await pilot.pause()
         want = app.want["erplibre-ubuntu-2604-gnome"]
@@ -748,9 +728,7 @@ class TestCpuScreensNetwork(unittest.TestCase):
         self.assertEqual("host-model", plan[0]["cmd"][-1])
 
     def test_the_same_cpu_mode_changes_nothing(self):
-        self.assertEqual(
-            [], self._plan(XML_COMPLET, {"cpu": "host-passthrough"})
-        )
+        self.assertEqual([], self._plan(XML_COMPLET, {"cpu": "host-passthrough"}))
 
     def test_screens_go_through_the_video_model(self):
         """« heads » devient max_outputs sur la ligne QEMU — vérifié par
@@ -791,9 +769,7 @@ class TestCpuScreensNetwork(unittest.TestCase):
         self.assertIn("network=default", plan[0]["cmd"])
 
     def test_the_same_network_changes_nothing(self):
-        self.assertEqual(
-            [], self._plan(XML_COMPLET, {"net": "network:default"})
-        )
+        self.assertEqual([], self._plan(XML_COMPLET, {"net": "network:default"}))
 
     def test_a_vm_without_an_interface_is_told_not_attempted(self):
         plan = self._plan(XML_SERVEUR, {"net": "bridge:br0"})
@@ -812,15 +788,11 @@ class TestCpuScreensNetwork(unittest.TestCase):
         choices = hw.net_choices(
             [{"net": "bridge:br9"}], ["network:default", "bridge:br9"]
         )
-        self.assertEqual(
-            ["network:default", "bridge:br9"], [tok for tok, _ in choices]
-        )
+        self.assertEqual(["network:default", "bridge:br9"], [tok for tok, _ in choices])
 
     def test_empty_answers_keep_the_current_hardware(self):
         st = hw.hw_state(XML_COMPLET)
-        want = hw.build_want(
-            st, "", "", False, False, cpu="", heads="", net=""
-        )
+        want = hw.build_want(st, "", "", False, False, cpu="", heads="", net="")
         self.assertEqual("host-passthrough", want["cpu"])
         self.assertEqual(1, want["heads"])
         self.assertEqual("network:default", want["net"])

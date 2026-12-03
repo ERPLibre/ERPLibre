@@ -70,9 +70,7 @@ class TestLeFlux(unittest.TestCase):
                 await attendre(pilote, lambda: len(journal.lines) > 0)
                 vu["premieres"] = len(journal.lines)
                 vu["fini_a_la_premiere"] = app._done
-                await attendre(
-                    pilote, lambda: len(journal.lines) > vu["premieres"]
-                )
+                await attendre(pilote, lambda: len(journal.lines) > vu["premieres"])
                 await attendre(pilote, lambda: app._done)
                 vu["toutes"] = len(journal.lines)
 
@@ -204,9 +202,7 @@ class TestLaCibleSsh(unittest.TestCase):
         vu = []
 
         async def scenario():
-            app = run_deploy_progress(
-                jobs, 1, run_app=False, ssh_cmds=ssh_cmds
-            )
+            app = run_deploy_progress(jobs, 1, run_app=False, ssh_cmds=ssh_cmds)
             async with app.run_test(size=(140, 30)) as pilote:
                 await attendre(pilote, lambda: app._done)
                 vrai = os.system

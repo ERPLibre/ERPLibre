@@ -14,9 +14,7 @@ import os
 import sys
 import unittest
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..")))
 
 from script.analyse import check_module_dependency as dep  # noqa: E402
 from script.analyse import check_module_dependency_tui as tui  # noqa: E402
@@ -76,9 +74,7 @@ class TestClosure(unittest.TestCase):
         )
 
     def test_a_chain_longer_than_the_bound_is_cut_not_hung(self):
-        chaine = {
-            f"n{i}": [f"n{i + 1}"] for i in range(dep.PROFONDEUR_MAX + 8)
-        }
+        chaine = {f"n{i}": [f"n{i + 1}"] for i in range(dep.PROFONDEUR_MAX + 8)}
         atteints = dep.closure("n0", chaine)
         self.assertEqual(len(atteints), dep.PROFONDEUR_MAX)
 
@@ -141,9 +137,7 @@ class TestCounts(unittest.TestCase):
     def test_the_third_number_counts_only_what_is_in_place(self):
         # Le cas réel : deux dépendants déclarés, aucun installé. Ne
         # montrer que « 2 » ferait renoncer à un retrait sans danger.
-        self.assertEqual(
-            dep.counts(self.rapport(), "web_responsive"), (1, 2, 0)
-        )
+        self.assertEqual(dep.counts(self.rapport(), "web_responsive"), (1, 2, 0))
 
     def test_an_installed_dependent_is_counted(self):
         rapport = self.rapport()
@@ -151,9 +145,7 @@ class TestCounts(unittest.TestCase):
         self.assertEqual(dep.counts(rapport, "web_responsive")[2], 1)
 
     def test_a_module_nobody_needs(self):
-        self.assertEqual(
-            dep.counts(self.rapport(), "erplibre_base"), (1, 0, 0)
-        )
+        self.assertEqual(dep.counts(self.rapport(), "erplibre_base"), (1, 0, 0))
 
 
 class TestRows(unittest.TestCase):
@@ -339,9 +331,7 @@ class TestListing(unittest.TestCase):
         )
 
     def test_depends_is_direct_only(self):
-        self.assertEqual(
-            dep.listing(self.rapport(), "haut", "depends"), ["milieu"]
-        )
+        self.assertEqual(dep.listing(self.rapport(), "haut", "depends"), ["milieu"])
 
     def test_pulls_goes_all_the_way_down(self):
         self.assertEqual(
@@ -349,9 +339,7 @@ class TestListing(unittest.TestCase):
         )
 
     def test_dependents_is_direct_only(self):
-        self.assertEqual(
-            dep.listing(self.rapport(), "bas", "dependents"), ["milieu"]
-        )
+        self.assertEqual(dep.listing(self.rapport(), "bas", "dependents"), ["milieu"])
 
     def test_falls_goes_all_the_way_up(self):
         self.assertEqual(
@@ -384,9 +372,7 @@ class TestPaneText(unittest.TestCase):
         )
 
     def test_an_absent_dependent_is_marked_as_such(self):
-        texte = dep.pane_text(
-            self.rapport(), "web_responsive", mode="dependents"
-        )
+        texte = dep.pane_text(self.rapport(), "web_responsive", mode="dependents")
         self.assertIn("compagnon", texte)
         self.assertIn("absent", texte)
 
@@ -427,9 +413,7 @@ class TestRenderText(unittest.TestCase):
         self.assertEqual(sum(1 for x in lignes if x.startswith("✅")), 5)
 
     def test_the_cap_says_how_many_it_hid(self):
-        self.assertTrue(
-            any("25" in x for x in dep.render_text(self.rapport(), cap=5))
-        )
+        self.assertTrue(any("25" in x for x in dep.render_text(self.rapport(), cap=5)))
 
     def test_an_unreadable_database_says_so(self):
         lignes = dep.render_text({"database": "x", "unavailable": True})
@@ -556,9 +540,7 @@ class TestPopulate(unittest.TestCase):
 
     def test_a_vanished_module_leaves_the_cursor_alone(self):
         table = FausseTable()
-        tui.populate(
-            table, [{"name": "a", "label": "a", "detail": ""}], "parti"
-        )
+        tui.populate(table, [{"name": "a", "label": "a", "detail": ""}], "parti")
         self.assertIsNone(table.curseur)
 
 

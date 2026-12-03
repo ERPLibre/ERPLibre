@@ -24,9 +24,7 @@ import unittest
 from contextlib import redirect_stdout
 from unittest.mock import patch
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..")))
 
 from script.vpn import profiles
 from script.vpn.drivers import DRIVERS
@@ -223,11 +221,7 @@ class NoSecretLeaksAnywhere(unittest.TestCase):
             driver, runner = build(name)
             driver.up(runner)
             for op in runner.ops:
-                payload = (
-                    op.get("stdin")
-                    if op["kind"] == "cmd"
-                    else op.get("content")
-                )
+                payload = op.get("stdin") if op["kind"] == "cmd" else op.get("content")
                 if not payload:
                     continue
                 leaked = [s for s in driver.secret_values() if s in payload]
@@ -337,9 +331,7 @@ class Openvpn(unittest.TestCase):
         `auth-user-pass` nu dedans ferait attendre une saisie qui ne
         viendra jamais, le démon étant détaché."""
         command = build("openvpn")[0].command()
-        self.assertLess(
-            command.index("--config"), command.index("--auth-user-pass")
-        )
+        self.assertLess(command.index("--config"), command.index("--auth-user-pass"))
 
     def test_credentials_are_two_lines_in_tmpfs(self):
         driver, _ = build("openvpn")
@@ -363,10 +355,7 @@ class Openvpn(unittest.TestCase):
         driver, runner = build("openvpn")
         driver.up(runner)
         self.assertTrue(
-            any(
-                "Initialization Sequence Completed" in c
-                for c in commands(runner)
-            )
+            any("Initialization Sequence Completed" in c for c in commands(runner))
         )
 
     def test_a_missing_config_path_is_refused(self):
@@ -380,18 +369,14 @@ class Openconnect(unittest.TestCase):
         driver, runner = build("openconnect")
         driver.up(runner)
         secret_writes = [
-            op
-            for op in runner.ops
-            if op["kind"] == "write" and op.get("secret")
+            op for op in runner.ops if op["kind"] == "write" and op.get("secret")
         ]
         self.assertEqual(secret_writes, [])
 
     def test_the_password_travels_on_marked_standard_input(self):
         driver, runner = build("openconnect")
         driver.up(runner)
-        launches = [
-            op for op in runner.ops if op["kind"] == "cmd" and op.get("stdin")
-        ]
+        launches = [op for op in runner.ops if op["kind"] == "cmd" and op.get("stdin")]
         self.assertEqual(len(launches), 1)
         self.assertTrue(launches[0]["secret_stdin"])
         self.assertIn(f"{SECRET}-oc", launches[0]["stdin"])
@@ -567,13 +552,9 @@ class OpenconnectSingleSignOn(unittest.TestCase):
         runner = Runner(dry_run=False, quiet=True)
         runner.cmd = lambda *a, **k: (0, "")
         runner.mkdir = lambda *a, **k: 0
-        with patch(
-            "script.vpn.drivers.base.locate", return_value="/usr/bin/x"
-        ):
+        with patch("script.vpn.drivers.base.locate", return_value="/usr/bin/x"):
             self.assertFalse(driver.up(runner))
-        self.assertTrue(
-            [m for m in runner.failures if "coffre" in m], runner.failures
-        )
+        self.assertTrue([m for m in runner.failures if "coffre" in m], runner.failures)
 
 
 class Sshuttle(unittest.TestCase):

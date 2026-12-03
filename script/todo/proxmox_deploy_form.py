@@ -200,18 +200,14 @@ def run_proxmox_form(ctx, run_app: bool = True):
     # en accord avec la première aurait fini par en différer, et la marge
     # serait revenue sans qu'on le voie. Jugé sur la commande effective de la
     # rangée : un choix explicite compte donc autant que la règle du système.
-    no_erplibre = {
-        impose[1].strip() for impose in distro_profiles.values() if impose
-    }
+    no_erplibre = {impose[1].strip() for impose in distro_profiles.values() if impose}
 
     def entry_label(e):
         # L'étoile marque la version par défaut d'une distribution : c'est
         # elle que « F7 » retient, et sans repère le raccourci choisissait
         # sans qu'on sache quoi.
         star = " *" if e.get("default") else ""
-        return (
-            f"{e['distro']} {e['version']}{star}  [{e['arch']}]  {e['name']}"
-        )
+        return f"{e['distro']} {e['version']}{star}  [{e['arch']}]  {e['name']}"
 
     class ProxmoxForm(HistoryMixin, ExtrasMixin, PlanMixin, App):
         TITLE = t("Deploy one or more ERPLibre VMs on Proxmox VE!")
@@ -319,11 +315,7 @@ def run_proxmox_form(ctx, run_app: bool = True):
                         yield Select(
                             [
                                 (
-                                    (
-                                        f"{v // 1024}G"
-                                        if champ == "ram"
-                                        else str(v)
-                                    ),
+                                    (f"{v // 1024}G" if champ == "ram" else str(v)),
                                     v,
                                 )
                                 for v in presets
@@ -353,8 +345,7 @@ def run_proxmox_form(ctx, run_app: bool = True):
                     yield Select(
                         self._choix_ponts(),
                         value=(
-                            ctx.get("bridge")
-                            or (ponts[0] if ponts else SELECT_NULL)
+                            ctx.get("bridge") or (ponts[0] if ponts else SELECT_NULL)
                         ),
                         prompt=t("Bridge"),
                         allow_blank=not ponts,
@@ -372,8 +363,7 @@ def run_proxmox_form(ctx, run_app: bool = True):
                     yield Input(
                         value="",
                         placeholder=t(
-                            "RAM min (balloon): empty = none, 0 = no balloon"
-                            " device"
+                            "RAM min (balloon): empty = none, 0 = no balloon device"
                         ),
                         id="f_balloon_min",
                     )
@@ -408,10 +398,7 @@ def run_proxmox_form(ctx, run_app: bool = True):
                     # console série reste posée dans les deux cas.
                     if gpu_offert:
                         yield Checkbox(
-                            t(
-                                "3D acceleration (host GPU), even without a"
-                                " screen"
-                            ),
+                            t("3D acceleration (host GPU), even without a screen"),
                             value=False,
                             id="f_gpu3d",
                         )
@@ -481,9 +468,7 @@ def run_proxmox_form(ctx, run_app: bool = True):
                     )
                     yield Select(
                         [(b, b) for b in branches],
-                        value=branch_default(
-                            branches, ctx.get("branch_current")
-                        ),
+                        value=branch_default(branches, ctx.get("branch_current")),
                         allow_blank=False,
                         id="f_branch",
                     )
@@ -618,9 +603,7 @@ def run_proxmox_form(ctx, run_app: bool = True):
                     severity="error",
                     timeout=12,
                 )
-                selecteur.value = (
-                    self._ponts[0] if self._ponts else SELECT_NULL
-                )
+                selecteur.value = self._ponts[0] if self._ponts else SELECT_NULL
                 return
             if nom not in self._ponts:
                 self._ponts.append(nom)
@@ -717,9 +700,7 @@ def run_proxmox_form(ctx, run_app: bool = True):
                 impose = distro_profiles.get(vm["distro"])
                 if impose and not vm.get("install_cmd"):
                     vm["install_label"], vm["install_cmd"] = impose
-            self.rows = plan_rows(
-                self.vms, noms_pris, orphelin=lambda _n: False
-            )
+            self.rows = plan_rows(self.vms, noms_pris, orphelin=lambda _n: False)
             # Le supplément d'ERPLibre ne vaut que pour les VM qui l'auront
             # vraiment : une VM Proxmox ne clonera pas le dépôt.
             installe = self.query_one("#f_install", Checkbox).value
@@ -773,17 +754,13 @@ def run_proxmox_form(ctx, run_app: bool = True):
             celles du catalogue affiché comptent — une valeur étrangère
             rendrait le tri impossible."""
             cles = {entry_key(e) for e in self._entries()}
-            return tuple(
-                sorted(v for v in self._catalog().selected if v in cles)
-            )
+            return tuple(sorted(v for v in self._catalog().selected if v in cles))
 
         def _hist_restore_catalog(self, snap):
             liste = self._catalog()
             cles = set(snap["catalog"])
             entries = self._entries()
-            if {o.value for o in liste.options} != {
-                entry_key(e) for e in entries
-            }:
+            if {o.value for o in liste.options} != {entry_key(e) for e in entries}:
                 # Une autre architecture : la liste elle-même change.
                 liste.clear_options()
                 for e in entries:
@@ -827,9 +804,7 @@ def run_proxmox_form(ctx, run_app: bool = True):
                 # sans Entrée n'est pas gardé.
                 if liste.value is FREE:
                     valeur = self.custom.get(champ)
-                    self.query_one(inp, Input).value = (
-                        str(valeur) if valeur else ""
-                    )
+                    self.query_one(inp, Input).value = str(valeur) if valeur else ""
             self.query_one("#f_par", Select).disabled = self.query_one(
                 "#f_par_all", Checkbox
             ).value
@@ -866,9 +841,7 @@ def run_proxmox_form(ctx, run_app: bool = True):
 
         def _vmid_start(self):
             brut = self.query_one("#f_vmid", Input).value.strip()
-            return (
-                int(brut) if brut.isdigit() else (ctx.get("next_vmid") or 100)
-            )
+            return int(brut) if brut.isdigit() else (ctx.get("next_vmid") or 100)
 
         def _bridge(self):
             valeur = self.query_one("#f_bridge", Select).value
@@ -916,9 +889,7 @@ def run_proxmox_form(ctx, run_app: bool = True):
                     Button(
                         "🔒" if cle in self.locked else "🔓",
                         id=f"l{i}",
-                        variant=(
-                            "success" if cle in self.locked else "default"
-                        ),
+                        variant=("success" if cle in self.locked else "default"),
                         classes="vmlock",
                     ),
                     *res_row_widgets(
@@ -944,9 +915,7 @@ def run_proxmox_form(ctx, run_app: bool = True):
                     Vertical(
                         Static(self._row_head(i, r), id=f"h{i}"),
                         rangee,
-                        classes=(
-                            "vmcard locked" if cle in self.locked else "vmcard"
-                        ),
+                        classes=("vmcard locked" if cle in self.locked else "vmcard"),
                     )
                 )
 
@@ -974,9 +943,7 @@ def run_proxmox_form(ctx, run_app: bool = True):
         def _render_plan(self) -> None:
             for i, r in enumerate(self.rows):
                 try:
-                    self.query_one(f"#h{i}", Static).update(
-                        self._row_head(i, r)
-                    )
+                    self.query_one(f"#h{i}", Static).update(self._row_head(i, r))
                 except Exception:
                     pass
             n, cpu, ram, disque = plan_totals(self.rows)
@@ -1080,9 +1047,7 @@ def run_proxmox_form(ctx, run_app: bool = True):
             # un widget global n'en porte pas. L'exiger de tous revenait à
             # ignorer chaque réglage commun — mesuré, ni le stockage, ni la
             # RAM générale n'atteignaient le plan.
-            if re.match(r"v\d+_", ident) and not self._is_current(
-                event.select
-            ):
+            if re.match(r"v\d+_", ident) and not self._is_current(event.select):
                 return
             if ident == "f_bridge" and event.value == CREER_PONT:
                 self._creer_pont()
@@ -1126,9 +1091,7 @@ def run_proxmox_form(ctx, run_app: bool = True):
                     return
                 if event.value is FREE:
                     self._row_free(index, champ, True)
-                    self._set_override(
-                        index, champ, self._read_row_free(index, champ)
-                    )
+                    self._set_override(index, champ, self._read_row_free(index, champ))
                 elif event.value is not SELECT_NULL:
                     # L'écho du montage n'est pas une saisie : sans ce test,
                     # les trois champs de chaque VM se surchargeaient dès
@@ -1212,9 +1175,7 @@ def run_proxmox_form(ctx, run_app: bool = True):
                 return None
             index = self.query_one("#f_profile_install", Select).value
             label, cmd = (
-                profiles[index]
-                if profiles and isinstance(index, int)
-                else ("", "")
+                profiles[index] if profiles and isinstance(index, int) else ("", "")
             )
             return {
                 "branch": self.query_one("#f_branch", Select).value,
@@ -1236,9 +1197,7 @@ def run_proxmox_form(ctx, run_app: bool = True):
             tombant à None sans erreur.
             """
             neuves = [vm for vm in self.vms if vm["name"] not in noms_pris]
-            return balloon_min(
-                self.query_one("#f_balloon_min", Input).value, neuves
-            )
+            return balloon_min(self.query_one("#f_balloon_min", Input).value, neuves)
 
         def _form_values(self):
             cle = self.query_one("#f_key", Input).value.strip()
@@ -1251,8 +1210,7 @@ def run_proxmox_form(ctx, run_app: bool = True):
             # Même règle que pour la coupure : la case n'existe que là où
             # elle a un effet, et son absence vaut « non ».
             gpu3d = bool(
-                self.query("#f_gpu3d")
-                and self.query_one("#f_gpu3d", Checkbox).value
+                self.query("#f_gpu3d") and self.query_one("#f_gpu3d", Checkbox).value
             )
             return {
                 "host": ctx["host"],
@@ -1272,14 +1230,11 @@ def run_proxmox_form(ctx, run_app: bool = True):
                 # Illisible ou trop haute, elle vaut None ici ; F5 la refuse
                 # en le disant, par le même _balloon.
                 "balloon": self._balloon()[0],
-                "memory_hotplug": self.query_one(
-                    "#f_memory_hotplug", Checkbox
-                ).value,
+                "memory_hotplug": self.query_one("#f_memory_hotplug", Checkbox).value,
                 # Hors ligne, le suivi est d'office : seule sa voie confie la
                 # levée de la coupure au guet, qui la tient jusqu'à la fin de
                 # la dernière installation.
-                "monitor": offline
-                or self.query_one("#f_monitor", Checkbox).value,
+                "monitor": offline or self.query_one("#f_monitor", Checkbox).value,
                 # Une exécution par installation : le nombre de VM retenues
                 # fait foi. Le déploiement le borne ensuite à ce même nombre,
                 # donc une valeur haute ne crée aucun travailleur inutile.
@@ -1309,9 +1264,7 @@ def run_proxmox_form(ctx, run_app: bool = True):
             # lancement qu'une VM libvirt — à la pose du bureau, une heure
             # plus tard. F5 à nouveau vaut passage outre : le journal peut
             # avoir tourné, ou le magasin avoir été rempli autrement.
-            if spec.get("offline") and not getattr(
-                self, "_offline_ack", False
-            ):
+            if spec.get("offline") and not getattr(self, "_offline_ack", False):
                 motifs = motifs_hors_ligne(spec["vms"])
                 if motifs:
                     self._offline_ack = True
@@ -1322,9 +1275,7 @@ def run_proxmox_form(ctx, run_app: bool = True):
                     )
                     return
             if not spec["storage"]:
-                self.notify(
-                    t("No storage able to hold a VM disk."), severity="error"
-                )
+                self.notify(t("No storage able to hold a VM disk."), severity="error")
                 return
             if not spec["bridge"]:
                 self.notify(t("No bridge on the host."), severity="error")
@@ -1344,9 +1295,9 @@ def run_proxmox_form(ctx, run_app: bool = True):
             # le clair en mémoire.
             self.hand_over_vm_secret()
             try:
-                lignes = [
-                    "\n".join(build(vm, spec)) for vm in spec["vms"]
-                ] or [t("Nothing selected.")]
+                lignes = ["\n".join(build(vm, spec)) for vm in spec["vms"]] or [
+                    t("Nothing selected.")
+                ]
             except RuntimeError as exc:
                 # Empreinte incalculable : l'écran le dit et reste ouvert.
                 self.notify(str(exc), severity="error", markup=False)

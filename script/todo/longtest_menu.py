@@ -87,9 +87,7 @@ class LongTestMenuMixin:
             cmd += f" {args}"
         print(f"\n{t('Will execute:')} {cmd}")
         if demander is None:
-            demander = not any(
-                d in (args or "") for d in self._LONGTEST_SANS_EFFET
-            )
+            demander = not any(d in (args or "") for d in self._LONGTEST_SANS_EFFET)
         if demander:
             # Une frappe ne doit suffire ni à créer de vraies machines, ni à
             # en effacer. La question doit dire LAQUELLE des deux on fait :
@@ -104,52 +102,28 @@ class LongTestMenuMixin:
     def prompt_execute_longtest(self):
         print(f"⏳ {t('Long tests: real VMs, hours. Not the unit suite.')}")
         choices = [
-            {
-                "prompt_description": t(
-                    "Nested Proxmox depth: plan only (dry-run)"
-                )
-            },
+            {"prompt_description": t("Nested Proxmox depth: plan only (dry-run)")},
             {"prompt_description": t("Nested Proxmox depth: run it")},
-            {
-                "prompt_description": t(
-                    "Nested QEMU depth: plan only (dry-run)"
-                )
-            },
+            {"prompt_description": t("Nested QEMU depth: plan only (dry-run)")},
             {"prompt_description": t("Nested QEMU depth: run it")},
             {"prompt_description": t("Download cache: plan only (dry-run)")},
             {"prompt_description": t("Download cache: two VMs, measure")},
-            {
-                "prompt_description": t(
-                    "Download cache: measure, then cut the upstream"
-                )
-            },
-            {
-                "prompt_description": t(
-                    "ERPLibre on NixOS: plan only (dry-run)"
-                )
-            },
+            {"prompt_description": t("Download cache: measure, then cut the upstream")},
+            {"prompt_description": t("ERPLibre on NixOS: plan only (dry-run)")},
             {"prompt_description": t("ERPLibre on NixOS: run it")},
             {
                 "prompt_description": t(
                     "ERPLibre Home on every distribution: plan only (dry-run)"
                 )
             },
-            {
-                "prompt_description": t(
-                    "ERPLibre Home on every distribution: run it"
-                )
-            },
+            {"prompt_description": t("ERPLibre Home on every distribution: run it")},
             {"prompt_description": t("Undo what the descent created")},
             {
                 "prompt_description": t(
                     "USB passthrough, emulated deck: plan only (dry-run)"
                 )
             },
-            {
-                "prompt_description": t(
-                    "USB passthrough, emulated deck: run it"
-                )
-            },
+            {"prompt_description": t("USB passthrough, emulated deck: run it")},
         ]
         # Le cache n'est pas une descente : ni profondeur, ni hôte de départ.
         # Ses entrées sont donc traitées à part plutôt que pliées dans la
@@ -194,9 +168,7 @@ class LongTestMenuMixin:
                 self._longtest_run("qemu_cache.py", cache[status])
                 continue
             if status in erplibre_home:
-                self._longtest_run(
-                    "install_erplibre_home.py", erplibre_home[status]
-                )
+                self._longtest_run("install_erplibre_home.py", erplibre_home[status])
                 continue
             if status in usb:
                 self._longtest_run("usb_passthrough.py", usb[status])

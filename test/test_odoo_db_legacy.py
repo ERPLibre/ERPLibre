@@ -69,9 +69,7 @@ class TestLesListes(Base):
             ["--config", "/srv/x/autre.conf"],
             ["--config=/srv/x/autre.conf"],
         ):
-            self.assertEqual(
-                [lire("--list", env=env)], self.t("db", *forme, "list")
-            )
+            self.assertEqual([lire("--list", env=env)], self.t("db", *forme, "list"))
 
     def test_une_autre_globale_est_refusee(self):
         message = self.refus("db", "--db_host", "hote_invente", "list")
@@ -268,9 +266,7 @@ class TestLoadDes16(Base):
                     "--move_database",
                 )
             ],
-            self.t(
-                "db", "load", "-n", "--move", "base_bidon", "--image", "img"
-            ),
+            self.t("db", "load", "-n", "--move", "base_bidon", "--image", "img"),
         )
 
     def test_duplicate_neutralize(self):
@@ -497,9 +493,10 @@ class TestModuleTheme(Base):
         """est_theme du script, isolé : la partie qui précède l'appel à env."""
         source = L.SCRIPT_THEME.split("\ntheme = env")[0]
         espace = {}
-        with mock.patch.dict(
-            sys.modules, {"odoo": mock.MagicMock()}
-        ), mock.patch.dict(os.environ, {"ERPLIBRE_THEME_APPLY": "t"}):
+        with (
+            mock.patch.dict(sys.modules, {"odoo": mock.MagicMock()}),
+            mock.patch.dict(os.environ, {"ERPLIBRE_THEME_APPLY": "t"}),
+        ):
             exec(source, espace)
         return espace["est_theme"]
 
@@ -510,9 +507,7 @@ class TestModuleTheme(Base):
         module.search_count.return_value = 1
         e = {"website": object(), "ir.module.module": module}
         self.assertTrue(self._est_theme()(e, mock.Mock(id=7)))
-        module.search_count.assert_called_once_with(
-            [("x", "=", 1), ("id", "=", 7)]
-        )
+        module.search_count.assert_called_once_with([("x", "=", 1), ("id", "=", 7)])
 
     def test_avant_15_le_domaine_est_la_categorie_theme(self):
         """12 à 14 n'ont pas get_themes_domain : la catégorie Theme et ses
@@ -575,17 +570,13 @@ class TestMain(unittest.TestCase):
         erreur = io.StringIO()
         with mock.patch.object(L, "lire_version", return_value="14.0"):
             with mock.patch.object(L.subprocess, "call", side_effect=call):
-                with mock.patch.object(
-                    L.subprocess, "run", return_value=fait
-                ) as run:
+                with mock.patch.object(L.subprocess, "run", return_value=fait) as run:
                     with redirect_stderr(erreur):
                         code = L.main(argv)
         return code, appels, run, erreur.getvalue()
 
     def test_les_etapes_s_enchainent(self):
-        code, appels, _run, _err = self.lancer(
-            ["db", "create", "-f", "b"], [0, 0]
-        )
+        code, appels, _run, _err = self.lancer(["db", "create", "-f", "b"], [0, 0])
         self.assertEqual(0, code)
         self.assertEqual(
             [
@@ -597,9 +588,7 @@ class TestMain(unittest.TestCase):
         self.assertEqual("1", appels[0][1]["ERPLIBRE_ODOO_CLI_LEGACY"])
 
     def test_la_premiere_qui_echoue_arrete_tout(self):
-        code, appels, _run, _err = self.lancer(
-            ["db", "create", "-f", "b"], [3, 0]
-        )
+        code, appels, _run, _err = self.lancer(["db", "create", "-f", "b"], [3, 0])
         self.assertEqual(3, code)
         self.assertEqual(1, len(appels))
 
@@ -608,9 +597,7 @@ class TestMain(unittest.TestCase):
         self.assertEqual(1, code)
         self.assertEqual([], appels)
         self.assertIn("Database absente does not exist.", err)
-        self.assertEqual(
-            ["./odoo_bin.sh", "db", "--list"], run.call_args[0][0]
-        )
+        self.assertEqual(["./odoo_bin.sh", "db", "--list"], run.call_args[0][0])
         self.assertIs(subprocess.DEVNULL, run.call_args[1]["stderr"])
 
     def test_require_db_presente(self):
@@ -626,9 +613,7 @@ class TestMain(unittest.TestCase):
             ["db", "-c", "/srv/x/autre.conf", "list"], []
         )
         self.assertEqual([], appels)
-        self.assertEqual(
-            "/srv/x/autre.conf", run.call_args[1]["env"]["ODOO_RC"]
-        )
+        self.assertEqual("/srv/x/autre.conf", run.call_args[1]["env"]["ODOO_RC"])
 
     def lister(self, code_enfant):
         """main(["db", "list"]) dont l'enfant écrit deux noms sur stdout et

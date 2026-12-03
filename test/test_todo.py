@@ -186,9 +186,7 @@ class TestGetOdooVersion(unittest.TestCase):
             with open(version_file, "w") as f:
                 json.dump({}, f)
 
-            with patch(
-                "script.todo.version_manager.VERSION_DATA_FILE", version_file
-            ):
+            with patch("script.todo.version_manager.VERSION_DATA_FILE", version_file):
                 with self.assertRaises(Exception):
                     get_odoo_version()
 
@@ -377,9 +375,7 @@ class TestExecuteUnitTests(unittest.TestCase):
         with (
             # L'attente passe par Popen : un Ctrl+C ne l'interrompt pas, le
             # lanceur démonte ce qu'il a créé avant de rendre la main.
-            patch(
-                "script.todo.todo.subprocess.Popen", return_value=processus
-            ) as popen,
+            patch("script.todo.todo.subprocess.Popen", return_value=processus) as popen,
             patch("builtins.print") as mock_print,
         ):
             todo.execute_unit_tests()
@@ -465,9 +461,7 @@ class TestKdbxGetExtraCommandUser(unittest.TestCase):
         todo.kdbx_manager.get_kdbx = MagicMock(return_value=kp)
         fragment, env = todo.kdbx_manager.get_extra_command_user("une_cle")
         self.assertNotIn("s3cr3t", fragment)
-        self.assertIn(
-            "--default_password_auth_env EL_WEB_LOGIN_PWD_0", fragment
-        )
+        self.assertIn("--default_password_auth_env EL_WEB_LOGIN_PWD_0", fragment)
         self.assertEqual(env, {"EL_WEB_LOGIN_PWD_0": "s3cr3t"})
 
 
@@ -489,9 +483,7 @@ class TestSetupClaudeCommit(unittest.TestCase):
             patch("os.makedirs") as mock_makedirs,
             patch("builtins.print"),
         ):
-            todo._setup_claude_command(
-                "commit", "template_claude_commands_commit.md"
-            )
+            todo._setup_claude_command("commit", "template_claude_commands_commit.md")
         # Un refus doit sortir AVANT toute écriture : ni lecture du gabarit,
         # ni création du dossier. Sans ces deux assertions, le test passait
         # aussi bien si la méthode écrasait le fichier.
@@ -509,9 +501,7 @@ class TestSetupClaudeCommit(unittest.TestCase):
             patch("os.makedirs") as mock_makedirs,
             patch("builtins.print"),
         ):
-            todo._setup_claude_command(
-                "commit", "template_claude_commands_commit.md"
-            )
+            todo._setup_claude_command("commit", "template_claude_commands_commit.md")
         mock_makedirs.assert_called_once()
 
 
@@ -538,9 +528,7 @@ class TestDeployerCommandeClaude(unittest.TestCase):
             ),
             patch("builtins.print"),
         ):
-            self.assertTrue(
-                todo.deployer_commande_claude("commit", self.GABARIT)
-            )
+            self.assertTrue(todo.deployer_commande_claude("commit", self.GABARIT))
         with open(self.dest) as fh:
             texte = fh.read()
         self.assertIn('user.name="Nom Essai"', texte)
@@ -557,9 +545,7 @@ class TestDeployerCommandeClaude(unittest.TestCase):
             patch("builtins.input", side_effect=AssertionError("question")),
             patch("builtins.print"),
         ):
-            self.assertTrue(
-                todo.deployer_commande_claude("commit", self.GABARIT)
-            )
+            self.assertTrue(todo.deployer_commande_claude("commit", self.GABARIT))
         with open(self.dest) as fh:
             texte = fh.read()
         self.assertNotIn("ancien", texte)
@@ -650,9 +636,9 @@ class TestListeCommandesClaude(unittest.TestCase):
         self.dossier = self._tmp.name
         self.todo = TODO()
         self.todo._CLAUDE_COMMANDS_DIR = self.dossier
-        gabarit = Path(
-            "conf", TODO._CLAUDE_COMMAND_TEMPLATES["commit"]
-        ).read_text(encoding="utf-8")
+        gabarit = Path("conf", TODO._CLAUDE_COMMAND_TEMPLATES["commit"]).read_text(
+            encoding="utf-8"
+        )
         self.gabarit_commit = gabarit
         personnalise = gabarit.replace(
             'user.name="Your Name" -c user.email="your@email.com"',
@@ -661,9 +647,9 @@ class TestListeCommandesClaude(unittest.TestCase):
         # /commit à jour hors identité ; /todo_plan_max périmée d'une ligne ;
         # /perso hors ERPLibre ; les autres absentes.
         self._ecrire("commit", personnalise)
-        plan = Path(
-            "conf", TODO._CLAUDE_COMMAND_TEMPLATES["todo_plan_max"]
-        ).read_text(encoding="utf-8")
+        plan = Path("conf", TODO._CLAUDE_COMMAND_TEMPLATES["todo_plan_max"]).read_text(
+            encoding="utf-8"
+        )
         self._ecrire("todo_plan_max", plan + "ligne ajoutée à la main\n")
         self._ecrire("perso", "une commande à soi\n")
 
@@ -693,9 +679,7 @@ class TestListeCommandesClaude(unittest.TestCase):
             todo_i18n.t("command not installed"),
             self._ligne(sortie, "git_prepare_merge"),
         )
-        self.assertIn(
-            todo_i18n.t("not from ERPLibre"), self._ligne(sortie, "perso")
-        )
+        self.assertIn(todo_i18n.t("not from ERPLibre"), self._ligne(sortie, "perso"))
 
     def test_le_diff_montre_ce_que_le_redeploiement_retire(self):
         sortie = self._lister("o", "n")
@@ -712,9 +696,7 @@ class TestListeCommandesClaude(unittest.TestCase):
         attendu = Path(
             "conf", TODO._CLAUDE_COMMAND_TEMPLATES["todo_plan_max"]
         ).read_text(encoding="utf-8")
-        self.assertEqual(
-            attendu, Path(self.dossier, "todo_plan_max.md").read_text()
-        )
+        self.assertEqual(attendu, Path(self.dossier, "todo_plan_max.md").read_text())
 
     def test_le_redeploiement_garde_l_identite_git(self):
         self._ecrire(
@@ -763,9 +745,7 @@ class TestClaudePlugins(unittest.TestCase):
             patch("builtins.print"),
         ):
             self.assertEqual(todo._claude_plugin_exec("list"), 1)
-            self.assertEqual(
-                todo._claude_plugin_exec("list", capture=True), (1, [])
-            )
+            self.assertEqual(todo._claude_plugin_exec("list", capture=True), (1, []))
         # La forme du retour suit l'appelant : un appelant qui déballe un
         # couple ne doit pas recevoir un entier nu.
         todo.execute.exec_command_live.assert_not_called()
@@ -784,20 +764,14 @@ class TestClaudePlugins(unittest.TestCase):
         ]
         for lines, name, expected in cases:
             with self.subTest(name=name, lines=lines):
-                with patch.object(
-                    todo, "_claude_plugin_exec", return_value=(0, lines)
-                ):
-                    self.assertIs(
-                        todo._claude_plugin_is_installed(name), expected
-                    )
+                with patch.object(todo, "_claude_plugin_exec", return_value=(0, lines)):
+                    self.assertIs(todo._claude_plugin_is_installed(name), expected)
 
     def test_unreadable_list_reports_not_installed(self):
         """Un code de sortie non nul ne vaut pas « absent » par hasard : la
         réinstallation qui suit est idempotente, l'inverse effacerait."""
         todo = TODO()
-        with patch.object(
-            todo, "_claude_plugin_exec", return_value=(2, ["boom"])
-        ):
+        with patch.object(todo, "_claude_plugin_exec", return_value=(2, ["boom"])):
             self.assertFalse(todo._claude_plugin_is_installed("superpowers"))
 
     def test_refusing_the_preferred_list_installs_nothing(self):
@@ -844,9 +818,7 @@ class TestClaudePlugins(unittest.TestCase):
             ):
                 folder = os.path.join(tmp, name, ".claude-plugin")
                 os.makedirs(folder)
-                with open(
-                    os.path.join(folder, "marketplace.json"), "w"
-                ) as handle:
+                with open(os.path.join(folder, "marketplace.json"), "w") as handle:
                     handle.write(body)
             with patch.object(TODO, "_CLAUDE_MARKETPLACES_DIR", tmp):
                 catalog = todo._claude_marketplace_catalog()
@@ -866,16 +838,12 @@ class TestClaudePlugins(unittest.TestCase):
             ("mongodb", "official", "Document database"),
         ]
         with (
-            patch.object(
-                todo, "_claude_marketplace_catalog", return_value=catalog
-            ),
+            patch.object(todo, "_claude_marketplace_catalog", return_value=catalog),
             patch("builtins.input", return_value="python"),
             patch("builtins.print") as mock_print,
         ):
             todo._claude_plugin_search()
-        printed = " ".join(
-            str(call.args[0]) for call in mock_print.call_args_list
-        )
+        printed = " ".join(str(call.args[0]) for call in mock_print.call_args_list)
         self.assertIn("pyright-lsp", printed)
         self.assertNotIn("mongodb", printed)
 
@@ -943,19 +911,13 @@ class TestDropSeveralDatabases(unittest.TestCase):
         ]
 
     def test_plusieurs_numeros_separes_par_des_espaces(self):
-        self.assertEqual(
-            ["alpha", "gamma"], self.manager(["1 3"]).select_databases()
-        )
+        self.assertEqual(["alpha", "gamma"], self.manager(["1 3"]).select_databases())
 
     def test_l_ordre_tape_sans_doublon(self):
-        self.assertEqual(
-            ["gamma", "alpha"], self.manager(["3 1 3"]).select_databases()
-        )
+        self.assertEqual(["gamma", "alpha"], self.manager(["3 1 3"]).select_databases())
 
     def test_une_virgule_est_toleree(self):
-        self.assertEqual(
-            ["alpha", "beta"], self.manager(["1,2"]).select_databases()
-        )
+        self.assertEqual(["alpha", "beta"], self.manager(["1,2"]).select_databases())
 
     def test_zero_renonce(self):
         self.assertEqual([], self.manager(["0"]).select_databases())
@@ -968,17 +930,13 @@ class TestDropSeveralDatabases(unittest.TestCase):
                 with patch("sys.stdout", sortie):
                     choix = self.manager([fautive, "2"]).select_databases()
                 self.assertEqual(["beta"], choix)
-                self.assertIn(
-                    todo_i18n.t("Invalid choice:"), sortie.getvalue()
-                )
+                self.assertIn(todo_i18n.t("Invalid choice:"), sortie.getvalue())
 
     def test_la_consigne_est_affichee(self):
         manager = self.manager(["0"])
         manager.select_databases()
         invite = self.invite.call_args[0][0]
-        self.assertIn(
-            todo_i18n.t("Numbers separated by spaces, e.g. 1 3 4"), invite
-        )
+        self.assertIn(todo_i18n.t("Numbers separated by spaces, e.g. 1 3 4"), invite)
 
     def test_seules_les_bases_choisies_sont_effacees(self):
         manager = self.manager(["1 3"])
@@ -1047,8 +1005,7 @@ class TestDropSeveralDatabases(unittest.TestCase):
             todo_i18n.t("Numbers separated by spaces, e.g. 1 3 4"), invites[1]
         )
         commandes = [
-            appel[0][0]
-            for appel in manager._execute.exec_command_live.call_args_list
+            appel[0][0] for appel in manager._execute.exec_command_live.call_args_list
         ]
         self.assertNotIn("make db_drop_all", commandes)
 
@@ -1064,9 +1021,7 @@ class TestRestoreFromDatabase(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.dossier, True)
         os.makedirs(os.path.join(self.dossier, "image_db"))
         open(os.path.join(self.dossier, "image_db", "backup.zip"), "w").close()
-        cwd = patch(
-            "script.todo.database_manager.os.getcwd", return_value=self.dossier
-        )
+        cwd = patch("script.todo.database_manager.os.getcwd", return_value=self.dossier)
         cwd.start()
         self.addCleanup(cwd.stop)
         # Une version qui neutralise, quelle que soit celle du checkout.
@@ -1090,9 +1045,7 @@ class TestRestoreFromDatabase(unittest.TestCase):
             todo.db_manager.restore_from_database()
         return [
             appel[0][0]
-            for appel in (
-                todo.db_manager._execute.exec_command_live.call_args_list
-            )
+            for appel in (todo.db_manager._execute.exec_command_live.call_args_list)
         ]
 
     def test_restore_by_filename(self):
@@ -1232,8 +1185,8 @@ class TestRestoreFromDatabase(unittest.TestCase):
         todo = TODO()
         ordre = []
         todo.db_manager._execute = MagicMock()
-        todo.db_manager._execute.exec_command_live.side_effect = (
-            lambda *a, **k: ordre.append("cmd") or (0, [])
+        todo.db_manager._execute.exec_command_live.side_effect = lambda *a, **k: (
+            ordre.append("cmd") or (0, [])
         )
 
         reponses = iter(["1", "backup", "mydb", "", "y", "o", "o"])
@@ -1254,9 +1207,7 @@ class TestRestoreFromDatabase(unittest.TestCase):
         self.assertIn("update_addons_all.sh", cmds[1])
 
     def test_a_failed_restore_runs_nothing_else(self):
-        cmds = self.restaurer(
-            ["1", "backup", "mydb", "", "y", "", ""], statuts=[1]
-        )
+        cmds = self.restaurer(["1", "backup", "mydb", "", "y", "", ""], statuts=[1])
         self.assertEqual(1, len(cmds), cmds)
 
     def test_a_name_without_zip_finds_the_archive(self):
@@ -1277,9 +1228,7 @@ class TestRestoreFromDatabase(unittest.TestCase):
         todo = TODO()
         todo.db_manager._execute = MagicMock()
         with (
-            patch.object(
-                todo.db_manager, "open_file_image_db", return_value=""
-            ),
+            patch.object(todo.db_manager, "open_file_image_db", return_value=""),
             patch("builtins.input", side_effect=[""]),
         ):
             todo.db_manager.restore_from_database()
@@ -1294,9 +1243,7 @@ class TestMonitoringRestore(unittest.TestCase):
         todo.execute = MagicMock()
         todo.execute.exec_command_live.return_value = (0, [])
         with (
-            patch.object(
-                TODO, "_monitoring_image_name", return_value="backup"
-            ),
+            patch.object(TODO, "_monitoring_image_name", return_value="backup"),
             patch(
                 "script.database.db_duplicate.supporte_neutralisation",
                 return_value=neutralisable,
@@ -1310,10 +1257,7 @@ class TestMonitoringRestore(unittest.TestCase):
             patch("sys.stdout", io.StringIO()),
         ):
             base = todo._monitoring_restore("backup.zip")
-        cmds = [
-            appel[0][0]
-            for appel in todo.execute.exec_command_live.call_args_list
-        ]
+        cmds = [appel[0][0] for appel in todo.execute.exec_command_live.call_args_list]
         return base, cmds
 
     def test_neutralize_flag_from_odoo_16(self):
@@ -1353,9 +1297,7 @@ class TestCreateBackupFromDatabase(unittest.TestCase):
         # backup name input
         mock_input.return_value = "backup.zip"
         todo.db_manager.create_backup_from_database()
-        cmd = todo.db_manager._execute.exec_command_live.call_args_list[-1][0][
-            0
-        ]
+        cmd = todo.db_manager._execute.exec_command_live.call_args_list[-1][0][0]
         self.assertIn(" dump ", cmd)
         self.assertIn("test_db", cmd)
 
@@ -1449,9 +1391,7 @@ class TestOptionsDeLAnonymiseur(unittest.TestCase):
 
     def test_l_hybride_sans_modele_passe(self):
         """Ses défauts SONT sa liste : rien à nommer."""
-        self.assertEqual(
-            self._repondre("1", "", "n", "n", ""), ["--mode", "hybrid"]
-        )
+        self.assertEqual(self._repondre("1", "", "n", "n", ""), ["--mode", "hybrid"])
 
     def test_les_deux_options_suivent_le_mode(self):
         self.assertEqual(
@@ -1470,9 +1410,7 @@ class TestOptionsDeLAnonymiseur(unittest.TestCase):
 
     def test_un_fichier_de_mots_introuvable_est_REFUSE(self):
         """Le lancer produirait une trace au lieu d'un message."""
-        self.assertIsNone(
-            self._repondre("1", "", "n", "n", "/nexistepas/mots.py")
-        )
+        self.assertIsNone(self._repondre("1", "", "n", "n", "/nexistepas/mots.py"))
 
 
 class TestAttributsDeTODO(unittest.TestCase):
@@ -1565,9 +1503,7 @@ class TestLeFluxQuiEcrit(unittest.TestCase):
         self.todo = TODO.__new__(TODO)
         self.todo._monitoring_anonymize_options = lambda: ["--mode", "hybrid"]
         self.monitoring = monitoring
-        self.addCleanup(
-            setattr, monitoring, "run_analysis", monitoring.run_analysis
-        )
+        self.addCleanup(setattr, monitoring, "run_analysis", monitoring.run_analysis)
         self.addCleanup(setattr, builtins, "input", builtins.input)
         self.sortie = io.StringIO()
         vrai = sys.stdout
@@ -1645,9 +1581,7 @@ class TestLeFluxQuiEcrit(unittest.TestCase):
                 self._codes(code)
                 self.appels = []
                 self._taper()  # aucune invite ne doit être posée
-                self.assertIs(
-                    False, self.todo._monitoring_write_flow({}, "base")
-                )
+                self.assertIs(False, self.todo._monitoring_write_flow({}, "base"))
                 self.assertEqual(1, len(self.appels))
 
     def test_un_code_inattendu_le_DIT(self):

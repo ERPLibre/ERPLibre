@@ -325,16 +325,14 @@ git commit -am "[#ticket] subject: short sentence"
 
 ## Python
 
-Use [black](https://github.com/psf/black)
+An addons repository is formatted by the norm it declares (`.pre-commit-config.yaml`,
+ruff configuration), at the tool version it pins. A repository that declares none only
+has its modified lines formatted, with the OCA profile `conf/ruff.addons.toml`.
+`--explain` says which rule applies, `--check` writes nothing.
 
 ```bash
-./script/maintenance/black.sh ./addons/TechnoLibre_odoo-code-generator
-```
-
-Or if you prefer [oca-autopep8](https://github.com/psf/black)
-
-```bash
-./script/maintenance/autopep8.sh ./addons/TechnoLibre_odoo-code-generator
+./.venv.erplibre/bin/python ./script/maintenance/format_addon.py --explain ./addons/TechnoLibre_odoo-code-generator
+./.venv.erplibre/bin/python ./script/maintenance/format_addon.py ./addons/TechnoLibre_odoo-code-generator
 ```
 
 ## HTML and css

@@ -68,9 +68,7 @@ SKILLS = [
 IDENTITE = ["-c", "user.name=Test", "-c", "user.email=test@example.invalid"]
 # La configuration git de l'utilisateur (signature, hooks, exclusions) ne
 # doit rien changer aux tests.
-ENV_GIT = dict(
-    os.environ, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull
-)
+ENV_GIT = dict(os.environ, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
 
 
 def git(depot, *args):
@@ -221,17 +219,11 @@ class Installation(unittest.TestCase):
         self.assertEqual(self.marqueurs(), dict.fromkeys(SKILLS, self.c1))
         git_md = (self.installe("odoo-git") / "SKILL.md").read_text()
         self.assertIn("  Use when testing.\n  In ERPLibre, only where", git_md)
-        self.assertLess(
-            git_md.index("In ERPLibre, only"), git_md.index("license:")
-        )
-        guidelines = (
-            self.installe("odoo-guidelines") / "SKILL.md"
-        ).read_text()
+        self.assertLess(git_md.index("In ERPLibre, only"), git_md.index("license:"))
+        guidelines = (self.installe("odoo-guidelines") / "SKILL.md").read_text()
         self.assertNotIn("In ERPLibre,", guidelines.split("\n---\n")[0])
         self.assertEqual(
-            (
-                self.installe("odoo-guidelines") / "guidelines/orm.md"
-            ).read_text(),
+            (self.installe("odoo-guidelines") / "guidelines/orm.md").read_text(),
             "ORM rules.\n",
         )
         self.assertEqual(
@@ -264,9 +256,7 @@ class Installation(unittest.TestCase):
 
     def test_hook_reinstalle_quand_le_commit_note_change(self):
         self.assertEqual(self.lancer().returncode, 0)
-        self.ecrire(
-            "skills/odoo-review/SKILL.md", skill_md("odoo-review", "New.")
-        )
+        self.ecrire("skills/odoo-review/SKILL.md", skill_md("odoo-review", "New."))
         c2 = self.commit("amont avance")
         self.noter(c2)
         message = self.hook()
@@ -279,9 +269,7 @@ class Installation(unittest.TestCase):
         (self.installe("odoo-security") / "SKILL.md").unlink()
         fait = self.lancer("--if-needed")
         self.assertEqual(fait.returncode, 0, fait.stderr)
-        self.assertTrue(
-            (self.installe("odoo-security") / "SKILL.md").is_file()
-        )
+        self.assertTrue((self.installe("odoo-security") / "SKILL.md").is_file())
 
     def test_hook_installe_et_le_dit(self):
         message = self.hook()
@@ -375,9 +363,7 @@ class Installation(unittest.TestCase):
         self.noter(self.commit("SKILL.md sans frontmatter"))
         fait = self.lancer()
         self.assertEqual(fait.returncode, 1)
-        self.assertIn(
-            "odoo-review : SKILL.md : pas de frontmatter", fait.stderr
-        )
+        self.assertIn("odoo-review : SKILL.md : pas de frontmatter", fait.stderr)
         self.assertIn("Rien n'a été modifié", fait.stderr)
         self.assertEqual(self.marqueurs(), dict.fromkeys(SKILLS, self.c1))
         self.assertIn(
@@ -405,17 +391,13 @@ class Installation(unittest.TestCase):
         (outils / "cp").chmod(0o755)
         env = dict(self.env, PATH=f"{outils}:{os.environ['PATH']}")
         self.assertNotEqual(self.lancer(env=env).returncode, 0)
-        self.assertEqual(
-            self.erplibre_md.read_text(), "Modification non commitée.\n"
-        )
+        self.assertEqual(self.erplibre_md.read_text(), "Modification non commitée.\n")
         self.assertNotIn("odoo-git", self.marqueurs())
         fait = self.lancer("--if-needed")
         self.assertEqual(fait.returncode, 0, fait.stderr)
         nouveau = git(self.amont, "rev-parse", "HEAD")
         self.assertEqual(self.marqueurs(), dict.fromkeys(SKILLS, nouveau))
-        self.assertEqual(
-            self.erplibre_md.read_text(), "Modification non commitée.\n"
-        )
+        self.assertEqual(self.erplibre_md.read_text(), "Modification non commitée.\n")
 
     def commit_vide(self):
         git(self.amont, "commit", "-q", "--allow-empty", "-m", "vide")
@@ -488,9 +470,7 @@ class Installation(unittest.TestCase):
         fait = self.lancer("--status")
         self.assertEqual(fait.returncode, 0, fait.stdout)
         self.assertIn(f"au commit {self.c1[:8]}", fait.stdout)
-        (self.installe("odoo-review") / ".erplibre_commit").write_text(
-            "0" * 40
-        )
+        (self.installe("odoo-review") / ".erplibre_commit").write_text("0" * 40)
         fait = self.lancer("--status")
         self.assertEqual(fait.returncode, 1)
         self.assertIn("Autre commit : odoo-review (00000000", fait.stdout)
@@ -513,9 +493,7 @@ class Installation(unittest.TestCase):
 
     def test_check_resume_et_upgrade_note_le_nouveau_commit(self):
         self.assertEqual(self.lancer().returncode, 0)
-        self.ecrire(
-            "skills/odoo-review/SKILL.md", skill_md("odoo-review", "New.")
-        )
+        self.ecrire("skills/odoo-review/SKILL.md", skill_md("odoo-review", "New."))
         self.ecrire("skills/odoo-new/SKILL.md", skill_md("odoo-new"))
         (self.amont / "skills/odoo-guidelines/guidelines/orm.md").unlink()
         guidelines_md = self.installe("odoo-guidelines") / "ERPLIBRE.md"
@@ -525,9 +503,7 @@ class Installation(unittest.TestCase):
 
         fait = self.lancer("--check")
         self.assertEqual(fait.returncode, 0, fait.stderr)
-        self.assertIn(
-            "Nouvelle skill en amont, non installée : odoo-new", fait.stdout
-        )
+        self.assertIn("Nouvelle skill en amont, non installée : odoo-new", fait.stdout)
         # L'écran porte le résumé ; le diff complet va dans le cache, et la
         # ligne qui le nomme est celle que TODO lit pour l'ouvrir.
         self.assertNotIn("+  New.", fait.stdout)
@@ -541,8 +517,7 @@ class Installation(unittest.TestCase):
             1,
         )
         self.assertIn(
-            "odoo-guidelines/ERPLIBRE.md:1 : guidelines/orm.md : fichier"
-            " absent",
+            "odoo-guidelines/ERPLIBRE.md:1 : guidelines/orm.md : fichier absent",
             fait.stdout,
         )
         self.assertIn(f"commit={self.c1}", self.upstream())
@@ -552,9 +527,7 @@ class Installation(unittest.TestCase):
         self.assertEqual(fait.returncode, 0, fait.stderr)
         self.assertIn(f"commit={c2}\n", self.upstream())
         self.assertIn(f"date={date}\n", self.upstream())
-        self.assertIn(
-            "  New.", (self.installe("odoo-review") / "SKILL.md").read_text()
-        )
+        self.assertIn("  New.", (self.installe("odoo-review") / "SKILL.md").read_text())
         self.assertEqual(self.marqueurs(), dict.fromkeys(SKILLS, c2))
         self.assertFalse(self.installe("odoo-new").exists())
         self.assertFalse(
@@ -565,9 +538,7 @@ class Installation(unittest.TestCase):
     def test_upgrade_ref_branche_puis_sha(self):
         self.assertEqual(self.lancer().returncode, 0)
         git(self.amont, "switch", "-q", "-c", "dev/21.0")
-        self.ecrire(
-            "skills/odoo-git/SKILL.md", skill_md("odoo-git", "Branch.")
-        )
+        self.ecrire("skills/odoo-git/SKILL.md", skill_md("odoo-git", "Branch."))
         c_branche = self.commit("branche")
         git(self.amont, "switch", "-q", "20.0")
 
@@ -604,9 +575,7 @@ class Installation(unittest.TestCase):
         self.assertEqual(fait.stderr, "")
 
     def test_diff_complet_sans_couleur_et_chemin_a_espace(self):
-        self.ecrire(
-            "skills/odoo-review/SKILL.md", skill_md("odoo-review", "New.")
-        )
+        self.ecrire("skills/odoo-review/SKILL.md", skill_md("odoo-review", "New."))
         self.commit("amont avance")
         cache = self.tmp / "ca che"
         env = dict(
@@ -674,9 +643,7 @@ class Encart(unittest.TestCase):
 
     def test_sans_portee_la_description_reste(self):
         nouveau = self.outil.completer(skill_md("x"), "x", "> E", None)
-        self.assertEqual(
-            nouveau.split("\n---\n")[0], skill_md("x").split("\n---\n")[0]
-        )
+        self.assertEqual(nouveau.split("\n---\n")[0], skill_md("x").split("\n---\n")[0])
 
     def test_formes_inattendues_refusees(self):
         for texte in (
@@ -712,9 +679,7 @@ class Encart(unittest.TestCase):
                     self.outil.ajouter_portee(une, "Scope.")
 
     def test_portee_ignore_commentaires_et_lignes_vides(self):
-        with tempfile.NamedTemporaryFile(
-            "w", suffix=".tsv", delete=False
-        ) as f:
+        with tempfile.NamedTemporaryFile("w", suffix=".tsv", delete=False) as f:
             f.write("# x\tcommentaire\n\nx\tScope.\ny\t\n")
         self.addCleanup(os.unlink, f.name)
         self.assertEqual(self.outil.portee_de(f.name, "x"), "Scope.")
@@ -875,9 +840,9 @@ class DansLeDepot(unittest.TestCase):
             ligne.split("=", 1)
             for ligne in (CONF / "UPSTREAM").read_text().splitlines()
         )
-        provenance = (
-            (CONF / "README.md").read_text().split("## Provenance")[1]
-        ).split("\n## ")[0]
+        provenance = ((CONF / "README.md").read_text().split("## Provenance")[1]).split(
+            "\n## "
+        )[0]
         commit = valeurs["commit"]
         self.assertIn(f"[`{commit}`]", provenance)
         self.assertIn(f"/tree/{commit}/skills)", provenance)

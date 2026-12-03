@@ -110,9 +110,7 @@ def _ensure_columns(conn) -> list[str]:
     qu'elle dise la vérité. Se fier à ce qui EST plutôt qu'à ce qui est
     déclaré rend au passage la migration rejouable sans risque.
     """
-    presentes = {
-        row["name"] for row in conn.execute("PRAGMA table_info(messages)")
-    }
+    presentes = {row["name"] for row in conn.execute("PRAGMA table_info(messages)")}
     ajoutees = []
     for nom in ("in_reply_to_hash", "references_hashes"):
         if nom not in presentes:
@@ -123,8 +121,7 @@ def _ensure_columns(conn) -> list[str]:
     # déclaré là-bas faisait échouer l'ouverture. Inconditionnel, pour
     # qu'un cache NEUF — qui ne migre rien — l'obtienne aussi.
     conn.execute(
-        "CREATE INDEX IF NOT EXISTS idx_msg_reply"
-        " ON messages(in_reply_to_hash)"
+        "CREATE INDEX IF NOT EXISTS idx_msg_reply ON messages(in_reply_to_hash)"
     )
     return ajoutees
 
@@ -138,9 +135,7 @@ def _ensure_outbox_columns(conn) -> None:
     est le seul état honnête : la raison d'un échec vaut moins que l'adresse
     qu'elle expose.
     """
-    presentes = {
-        row["name"] for row in conn.execute("PRAGMA table_info(outbox)")
-    }
+    presentes = {row["name"] for row in conn.execute("PRAGMA table_info(outbox)")}
     if "sealed_error" not in presentes:
         conn.execute("ALTER TABLE outbox ADD COLUMN sealed_error BLOB")
     if "last_error" in presentes:
@@ -234,9 +229,7 @@ def _ensure_fts(conn, mode: str) -> bool:
     # `IF NOT EXISTS` la laisserait telle quelle — la recherche
     # répondrait alors différemment selon l'âge du cache.
     attendues = ["subject", "snippet", "frm", "adr_to"]
-    presentes = [
-        row[1] for row in conn.execute("PRAGMA table_info(messages_fts)")
-    ]
+    presentes = [row[1] for row in conn.execute("PRAGMA table_info(messages_fts)")]
     definition = conn.execute(
         "SELECT sql FROM sqlite_master WHERE name = 'messages_fts'"
     ).fetchone()
@@ -433,8 +426,7 @@ class Store:
             # « 1 », et l'ignorer laisserait la version mentir sur une base
             # qu'on vient justement de migrer.
             conn.execute(
-                "INSERT OR REPLACE INTO meta(key, value)"
-                " VALUES('schema_version', ?)",
+                "INSERT OR REPLACE INTO meta(key, value) VALUES('schema_version', ?)",
                 (str(SCHEMA_VERSION),),
             )
             conn.commit()
@@ -570,9 +562,7 @@ class Store:
         return self._msgid_hash(msgid) if msgid else None
 
     def _references_hashes(self, references: str):
-        empreintes = [
-            self._msgid_hash(m) for m in split_message_ids(references)
-        ]
+        empreintes = [self._msgid_hash(m) for m in split_message_ids(references)]
         return " ".join(empreintes) if empreintes else None
 
     def _db(self) -> sqlite3.Connection:
@@ -607,9 +597,9 @@ class Store:
         # ce qui rend le COALESCE vivant, donc ce qui permet à une resync qui
         # ne repasse que le nom IMAP de NE PAS écraser un libellé déjà décodé.
         # Les lecteurs retombent sur `name` (voir mailbox_refs, tâche 9).
-        return db.execute(
-            "SELECT id FROM folders WHERE name = ?", (name,)
-        ).fetchone()[0]
+        return db.execute("SELECT id FROM folders WHERE name = ?", (name,)).fetchone()[
+            0
+        ]
 
     @_locked
     def folders(self) -> list[dict]:
@@ -624,8 +614,7 @@ class Store:
         recompte une fois pour son dossier parce qu'il écrit en lot.
         """
         return [
-            dict(r)
-            for r in self._db().execute("SELECT * FROM folders ORDER BY name")
+            dict(r) for r in self._db().execute("SELECT * FROM folders ORDER BY name")
         ]
 
     @_locked
@@ -651,9 +640,7 @@ class Store:
         }
         unknown = set(fields) - allowed
         if unknown:
-            raise StoreError(
-                f"{t('mail_err_unknown_folder_fields')} {sorted(unknown)}"
-            )
+            raise StoreError(f"{t('mail_err_unknown_folder_fields')} {sorted(unknown)}")
         if not fields:
             return
         sets = ", ".join(f"{k} = ?" for k in fields)
@@ -673,9 +660,7 @@ class Store:
         jamais, et qu'aucune action ne pourrait ouvrir.
         """
         db = self._db()
-        ligne = db.execute(
-            "SELECT id FROM folders WHERE name = ?", (name,)
-        ).fetchone()
+        ligne = db.execute("SELECT id FROM folders WHERE name = ?", (name,)).fetchone()
         if ligne:
             db.execute("DELETE FROM messages WHERE folder_id = ?", (ligne[0],))
         shutil.rmtree(self.root / folder_dirname(name), ignore_errors=True)
@@ -691,9 +676,7 @@ class Store:
         nouveau tout ce qui est déjà là.
         """
         db = self._db()
-        db.execute(
-            "UPDATE folders SET name = ? WHERE name = ?", (nouveau, ancien)
-        )
+        db.execute("UPDATE folders SET name = ? WHERE name = ?", (nouveau, ancien))
         db.commit()
         source = self.root / folder_dirname(ancien)
         cible = self.root / folder_dirname(nouveau)
@@ -703,9 +686,7 @@ class Store:
     @_locked
     def purge_folder(self, name: str) -> None:
         db = self._db()
-        row = db.execute(
-            "SELECT id FROM folders WHERE name = ?", (name,)
-        ).fetchone()
+        row = db.execute("SELECT id FROM folders WHERE name = ?", (name,)).fetchone()
         if row:
             # AVANT la suppression des messages : l'index se vide par les
             # identifiants de ligne, qui n'existent plus après. Un index
@@ -713,8 +694,7 @@ class Store:
             self._desindexer(db, row[0])
             db.execute("DELETE FROM messages WHERE folder_id = ?", (row[0],))
             db.execute(
-                "UPDATE folders SET last_uid = 0, total = 0, unseen = 0"
-                " WHERE id = ?",
+                "UPDATE folders SET last_uid = 0, total = 0, unseen = 0 WHERE id = ?",
                 (row[0],),
             )
             db.commit()
@@ -814,9 +794,7 @@ class Store:
                 "attempts": r["attempts"],
                 "last_error": self._open(r["sealed_error"]),
             }
-            for r in self._db().execute(
-                "SELECT * FROM outbox ORDER BY created_at, id"
-            )
+            for r in self._db().execute("SELECT * FROM outbox ORDER BY created_at, id")
         ]
 
     @_locked
@@ -859,8 +837,7 @@ class Store:
         """
         db = self._db()
         db.execute(
-            "UPDATE outbox SET attempts = attempts + 1, sealed_error = ?"
-            " WHERE id = ?",
+            "UPDATE outbox SET attempts = attempts + 1, sealed_error = ? WHERE id = ?",
             (self._seal(message[:500]), queue_id),
         )
         db.commit()
@@ -1028,9 +1005,7 @@ class Store:
         return compte
 
     @_locked
-    def stats_reply_delays(
-        self, folder_id=None, since=None, until=None
-    ) -> list[int]:
+    def stats_reply_delays(self, folder_id=None, since=None, until=None) -> list[int]:
         """Les délais, en secondes, entre un message et sa réponse.
 
         Jointure sur les EMPREINTES : `in_reply_to_hash` d'une réponse
@@ -1104,9 +1079,7 @@ class Store:
                 (folder_id, m.uid),
             ).fetchone()
             if ligne is not None:
-                db.execute(
-                    "DELETE FROM messages_fts WHERE rowid = ?", (ligne[0],)
-                )
+                db.execute("DELETE FROM messages_fts WHERE rowid = ?", (ligne[0],))
         db.commit()
 
     def _indexer_apres(self, db, folder_id: int, metas: list) -> None:
@@ -1311,13 +1284,10 @@ class Store:
             has_body=bool(row["has_body"]),
             msgid_hash=row["msgid_hash"] or "",
             in_reply_to_hash=(
-                row["in_reply_to_hash"]
-                if "in_reply_to_hash" in row.keys()
-                else ""
+                row["in_reply_to_hash"] if "in_reply_to_hash" in row.keys() else ""
             )
             or "",
-            folder=(row["folder_name"] if "folder_name" in row.keys() else "")
-            or "",
+            folder=(row["folder_name"] if "folder_name" in row.keys() else "") or "",
         )
 
     @_locked
@@ -1357,8 +1327,7 @@ class Store:
         # Les compteurs du dossier suivent le retrait : sans cela l'arbre
         # annoncerait des non-lus qu'il n'a plus jusqu'à la passe suivante.
         db.execute(
-            "UPDATE folders SET total = MAX(0, COALESCE(total, 0) - 1)"
-            " WHERE id = ?",
+            "UPDATE folders SET total = MAX(0, COALESCE(total, 0) - 1) WHERE id = ?",
             (folder_id,),
         )
         if "\\Seen" not in (ligne["flags"] or ""):
@@ -1383,8 +1352,7 @@ class Store:
         connus = {
             r[0]
             for r in self._db().execute(
-                f"SELECT uid FROM messages WHERE folder_id = ?"
-                f" AND uid IN ({trous})",
+                f"SELECT uid FROM messages WHERE folder_id = ? AND uid IN ({trous})",
                 [folder_id, *uids],
             )
         }
@@ -1439,8 +1407,7 @@ class Store:
         """L'extrait n'existe qu'une fois le corps téléchargé : ENVELOPE ne le donne pas."""
         db = self._db()
         db.execute(
-            "UPDATE messages SET sealed_snippet = ?"
-            " WHERE folder_id = ? AND uid = ?",
+            "UPDATE messages SET sealed_snippet = ? WHERE folder_id = ? AND uid = ?",
             (self._seal(text), folder_id, uid),
         )
         db.commit()
@@ -1483,9 +1450,7 @@ class Store:
 
     @_locked
     def size_bytes(self) -> int:
-        return sum(
-            p.stat().st_size for p in self.root.rglob("*") if p.is_file()
-        )
+        return sum(p.stat().st_size for p in self.root.rglob("*") if p.is_file())
 
     @_locked
     def purge_all(self) -> None:

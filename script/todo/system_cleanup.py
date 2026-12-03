@@ -185,9 +185,7 @@ def mesurer(chemin):
             recent = max(recent, st.st_mtime)
             if st.st_nlink > 1 and not stat.S_ISLNK(st.st_mode):
                 cle = (st.st_dev, st.st_ino)
-                entree = partages.setdefault(
-                    cle, [_octets(st), 0, st.st_nlink]
-                )
+                entree = partages.setdefault(cle, [_octets(st), 0, st.st_nlink])
                 entree[1] += 1
                 continue
             total += _octets(st)
@@ -284,9 +282,7 @@ def caches(racine, home):
     for rel in CACHES_HOME:
         chemin = reel(home, rel)
         if chemin and os.path.isdir(chemin):
-            trouves.append(
-                _candidat(CACHE, rel, [chemin], maintenant, coche=True)
-            )
+            trouves.append(_candidat(CACHE, rel, [chemin], maintenant, coche=True))
     pycaches = []
     for dossier, sous, _fichiers in os.walk(racine):
         # Un venv porte ses propres __pycache__ : ils partent avec lui.
@@ -310,9 +306,7 @@ def caches(racine, home):
         if n == "htmlcov" or n.startswith(".coverage.")
     ]
     if couverture:
-        trouves.append(
-            _candidat(CACHE, "coverage", couverture, maintenant, coche=True)
-        )
+        trouves.append(_candidat(CACHE, "coverage", couverture, maintenant, coche=True))
     return trouves
 
 
@@ -374,9 +368,7 @@ def odoo(data_dir, bases, jours):
     data_dir = os.path.realpath(data_dir)
     filestore = os.path.join(data_dir, "filestore")
     try:
-        noms_filestore = (
-            sorted(os.listdir(filestore)) if bases is not None else []
-        )
+        noms_filestore = sorted(os.listdir(filestore)) if bases is not None else []
     except OSError:
         noms_filestore = []
     if noms_filestore:
@@ -406,9 +398,7 @@ def odoo(data_dir, bases, jours):
                 if maintenant - st.st_mtime >= seuil:
                     vieilles.append(chemin)
         if vieilles:
-            trouves.append(
-                _candidat(SESSIONS, "sessions", vieilles, maintenant)
-            )
+            trouves.append(_candidat(SESSIONS, "sessions", vieilles, maintenant))
     return trouves
 
 
@@ -557,9 +547,7 @@ def caches_telecharges(home):
         chemin = reel(home, rel)
         if chemin and os.path.isdir(chemin):
             trouves.append(
-                _candidat(
-                    CACHE, rel, [chemin], maintenant, mise_en_garde="download"
-                )
+                _candidat(CACHE, rel, [chemin], maintenant, mise_en_garde="download")
             )
     return trouves
 
@@ -712,9 +700,7 @@ def venvs_voisins(racine, utilises):
 
 def racines_permises(racine, home, tmp, data_dir):
     """Les seuls répertoires sous lesquels on efface."""
-    permises = [
-        os.path.join(home, rel) for rel in CACHES_HOME + CACHES_TELECHARGES
-    ]
+    permises = [os.path.join(home, rel) for rel in CACHES_HOME + CACHES_TELECHARGES]
     permises += [
         os.path.join(home, ".cache"),
         os.path.join(home, CORBEILLE_REL),
@@ -782,9 +768,7 @@ def effacer(candidats, racine, racines, uid, bases=None, utilises=None):
     liberes = 0
     laisses = []
     points = montages()
-    if utilises is None and any(
-        c.categorie in EN_USAGE_POSSIBLE for c in candidats
-    ):
+    if utilises is None and any(c.categorie in EN_USAGE_POSSIBLE for c in candidats):
         utilises = usages(uid)
     for candidat in candidats:
         for chemin in candidat.chemins:
@@ -908,9 +892,7 @@ def depots_lourds(parent, lanceur=subprocess.run, seuil=SEUIL_DETAIL):
                 "chemin": chemin,
                 "taille": taille,
                 "enfants": enfants,
-                "erplibre": os.path.isfile(
-                    os.path.join(chemin, ".erplibre-version")
-                ),
+                "erplibre": os.path.isfile(os.path.join(chemin, ".erplibre-version")),
                 "commit": dernier_commit(chemin, lanceur),
             }
         )

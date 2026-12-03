@@ -45,9 +45,7 @@ class TestCatalogueDuFormulaire(unittest.TestCase):
     """Le formulaire propose ce qu'un déploiement direct ferait."""
 
     def _entrees(self, arch):
-        return _Formulaire()._qemu_catalog_entries(
-            d, ["ubuntu", "fedora"], arch
-        )
+        return _Formulaire()._qemu_catalog_entries(d, ["ubuntu", "fedora"], arch)
 
     def test_s390x_entries_default_to_4096(self):
         entrees = self._entrees("s390x")

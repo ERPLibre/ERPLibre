@@ -112,16 +112,12 @@ class TestLeJournal(unittest.TestCase):
             },
         )
         self.assertIsNone(verdicts[VERDICTS + "test_pass"]["log"])
-        self.assertIn(
-            "deliberate failure", verdicts[VERDICTS + "test_fail"]["log"]
-        )
+        self.assertIn("deliberate failure", verdicts[VERDICTS + "test_fail"]["log"])
         self.assertIn(
             "RuntimeError: deliberate error",
             verdicts[VERDICTS + "test_error"]["log"],
         )
-        self.assertEqual(
-            verdicts[VERDICTS + "test_skip"]["log"], "deliberate skip"
-        )
+        self.assertEqual(verdicts[VERDICTS + "test_skip"]["log"], "deliberate skip")
         self.assertIn("(i=1)", verdicts[VERDICTS + "test_subtest"]["log"])
         self.assertIn("deliberate setUpClass error", verdicts[SETUP]["log"])
         # Le journal d'un échec ne déborde pas sur la ligne suivante.
@@ -197,10 +193,7 @@ class TestLeCodeDeSortie(unittest.TestCase):
     def test_a_crash_after_the_tests_is_a_setup_error_despite_its_summary(
         self,
     ):
-        lignes = (
-            tranche("verdicts.txt", fin="Starting post tests")
-            + PANNE_POST_INSTALL
-        )
+        lignes = tranche("verdicts.txt", fin="Starting post tests") + PANNE_POST_INSTALL
         analyse = otr.analyser(lignes)
         self.assertEqual(analyse.fin, (2, 2, 5))
         self.assertEqual(otr.code_de_sortie(255, analyse), 2)
@@ -263,9 +256,7 @@ class TestLaConfiguration(unittest.TestCase):
             http, gevent = otr.ports_libres()
             self.assertNotEqual(http, gevent)
             self.assertFalse({http, gevent} & otr.PORTS_RESERVES)
-        self.assertTrue(
-            {8016, 8017, 8018, 8069, 8072, 8080} <= otr.PORTS_RESERVES
-        )
+        self.assertTrue({8016, 8017, 8018, 8069, 8072, 8080} <= otr.PORTS_RESERVES)
 
     def test_a_reserved_or_repeated_port_is_drawn_again(self):
         """Le système peut rendre n'importe quel port libre : un port
@@ -371,10 +362,7 @@ class TestLeLanceur(unittest.TestCase):
 
     def envois(self, faux_registre):
         """{référence: (résultat, journal)} de ce que le registre a reçu."""
-        return {
-            args[1]: (args[2], kw["log"])
-            for args, kw in faux_registre.envois()
-        }
+        return {args[1]: (args[2], kw["log"]) for args, kw in faux_registre.envois()}
 
     def setUp(self):
         self._dossier = tempfile.TemporaryDirectory()
@@ -383,9 +371,7 @@ class TestLeLanceur(unittest.TestCase):
         addons = os.path.join(self.racine, "addons")
         for module in self.MODULES:
             os.makedirs(os.path.join(addons, module))
-            with open(
-                os.path.join(addons, module, "__manifest__.py"), "w"
-            ) as fh:
+            with open(os.path.join(addons, module, "__manifest__.py"), "w") as fh:
                 fh.write("{}\n")
         with open(os.path.join(self.racine, "config.conf"), "w") as fh:
             fh.write(f"[options]\naddons_path = {addons}\ndb_user = x\n")
@@ -414,8 +400,7 @@ class TestLeLanceur(unittest.TestCase):
         # Le journal est celui d'un passage dans CE dépôt : ses chemins
         # portent la racine provisoire.
         faux.lignes = [
-            x.replace("/srv/invented-erplibre", self.racine)
-            for x in faux.lignes
+            x.replace("/srv/invented-erplibre", self.racine) for x in faux.lignes
         ]
         with (
             mock.patch("urllib.request.urlopen", reseau),
@@ -432,9 +417,7 @@ class TestLeLanceur(unittest.TestCase):
 
     def test_unset_environment_opens_no_connection_and_adds_no_line(self):
         faux = FauxOdoo()
-        code, sortie, reseau = self.lancer(
-            ["--modules", "demo_test_verdicts"], faux
-        )
+        code, sortie, reseau = self.lancer(["--modules", "demo_test_verdicts"], faux)
         self.assertEqual(code, 1)
         reseau.assert_not_called()
         self.assertNotIn("Registre", sortie)
@@ -448,20 +431,14 @@ class TestLeLanceur(unittest.TestCase):
         )
         sans_base = re.compile(r"erplibre_odoo_test_[0-9a-f]+")
         self.assertEqual(
-            [
-                sans_base.sub("B", x)
-                for x in avec.splitlines()
-                if "Registre" not in x
-            ],
+            [sans_base.sub("B", x) for x in avec.splitlines() if "Registre" not in x],
             [sans_base.sub("B", x) for x in sortie.splitlines()],
         )
         self.assertEqual(len(avec.splitlines()) - len(sortie.splitlines()), 1)
 
     def test_the_run_uses_a_throwaway_database_and_drops_it(self):
         faux = FauxOdoo()
-        code, sortie, _ = self.lancer(
-            ["--modules", "demo_test_verdicts"], faux
-        )
+        code, sortie, _ = self.lancer(["--modules", "demo_test_verdicts"], faux)
         base = faux.base()
         self.assertRegex(base, r"^erplibre_odoo_test_[0-9a-f]{8,}$")
         self.assertEqual(len(faux.suppressions()), 1)
@@ -506,9 +483,7 @@ class TestLeLanceur(unittest.TestCase):
         self.assertIn("inexistant", sortie)
 
     def test_the_summary_lists_what_did_not_pass(self):
-        code, sortie, _ = self.lancer(
-            ["--modules", "demo_test_verdicts"], FauxOdoo()
-        )
+        code, sortie, _ = self.lancer(["--modules", "demo_test_verdicts"], FauxOdoo())
         # Le bilan suit la dernière ligne d'Odoo.
         bilan = sortie.rsplit(journal("verdicts.txt")[-1], 1)[-1]
         for attendu in (
@@ -547,9 +522,7 @@ class TestLeLanceur(unittest.TestCase):
                 ]
             ],
         )
-        envois = {
-            args[1]: (args[0], args[2]) for args, _ in faux_registre.envois()
-        }
+        envois = {args[1]: (args[0], args[2]) for args, _ in faux_registre.envois()}
         self.assertEqual(
             envois,
             {
@@ -563,9 +536,7 @@ class TestLeLanceur(unittest.TestCase):
         self.assertIn(
             "deliberate setUpClass error", journaux[SETUP + "test_never_runs"]
         )
-        self.assertIn(
-            "TestVerdicts.test_renamed", journaux[VERDICTS + "test_renamed"]
-        )
+        self.assertIn("TestVerdicts.test_renamed", journaux[VERDICTS + "test_renamed"])
 
     def test_two_modules_are_read_in_one_domain(self):
         faux_registre = FauxRegistre()
@@ -651,9 +622,7 @@ class TestLeLanceur(unittest.TestCase):
             ]
         )
         lignes = tranche("verdicts.txt", fin="Starting post tests")[:-1]
-        lignes += tranche(
-            "install_error.txt", debut="Loading module demo_test_broken"
-        )
+        lignes += tranche("install_error.txt", debut="Loading module demo_test_broken")
         code, _, _ = self.lancer(
             ["--modules", "demo_test_verdicts,demo_test_broken"],
             FauxOdoo(lignes=lignes, rc=255),
@@ -670,9 +639,7 @@ class TestLeLanceur(unittest.TestCase):
                 CASSE + "test_unreachable": "error",
             },
         )
-        self.assertIn(
-            "ModuleNotFoundError", envois[CASSE + "test_unreachable"][1]
-        )
+        self.assertIn("ModuleNotFoundError", envois[CASSE + "test_unreachable"][1])
 
     def test_a_killed_run_errs_its_module_with_the_end_of_the_log(self):
         """Odoo tué sans rien journaliser en ERROR : le journal envoyé est
@@ -727,9 +694,7 @@ class TestLeLanceur(unittest.TestCase):
         )
         code, sortie, _ = self.lancer(["--modules", "demo_test_green"], faux)
         self.assertEqual(code, 0)
-        avertissement = [
-            x for x in sortie.splitlines() if "non supprimée" in x
-        ]
+        avertissement = [x for x in sortie.splitlines() if "non supprimée" in x]
         self.assertEqual(len(avertissement), 1)
         self.assertIn("invented refusal", avertissement[0])
         self.assertIn(f"dropdb {faux.base()}", avertissement[0])
@@ -794,9 +759,7 @@ class TestLeLanceur(unittest.TestCase):
         for nom, rc, attendu in (("green.txt", 0, 0), ("verdicts.txt", 1, 1)):
             with self.subTest(attendu=attendu):
                 module = (
-                    "demo_test_green"
-                    if nom == "green.txt"
-                    else "demo_test_verdicts"
+                    "demo_test_green" if nom == "green.txt" else "demo_test_verdicts"
                 )
                 code, sortie, reseau = self.lancer(
                     ["--modules", module], FauxOdoo(nom, rc=rc), env=ENV

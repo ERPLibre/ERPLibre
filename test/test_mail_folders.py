@@ -47,9 +47,7 @@ class CacheCase(unittest.TestCase):
         os.environ["HOME"] = self.fake_home.name
         self.tmp = tempfile.TemporaryDirectory()
         self.account = account_from_preset("perso", "moi@x.ca", "generic")
-        self.store = Store(
-            self.account, mode="clear", base=Path(self.tmp.name)
-        )
+        self.store = Store(self.account, mode="clear", base=Path(self.tmp.name))
         self.store.open()
         self.fid = self.store.upsert_folder("Vieux", "Vieux", None)
         self.store.upsert_messages(
@@ -95,11 +93,7 @@ class TestCacheFollowsTheServer(CacheCase):
     def test_forgetting_removes_the_folder_and_its_messages(self):
         self.store.forget_folder("Vieux")
         self.assertEqual(self.noms(), [])
-        reste = (
-            self.store._db()
-            .execute("SELECT COUNT(*) FROM messages")
-            .fetchone()[0]
-        )
+        reste = self.store._db().execute("SELECT COUNT(*) FROM messages").fetchone()[0]
         self.assertEqual(reste, 0)
 
     def test_forgetting_an_unknown_folder_does_not_raise(self):

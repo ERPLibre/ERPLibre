@@ -126,9 +126,7 @@ DOMAINE_PRET = DOMAINE_VNC.replace(
 
 
 def _avec_hostdevs(*hostdevs):
-    return DOMAINE_VNC.replace(
-        "    <memballoon", "".join(hostdevs) + "    <memballoon"
-    )
+    return DOMAINE_VNC.replace("    <memballoon", "".join(hostdevs) + "    <memballoon")
 
 
 HD_CONFIG = (
@@ -306,17 +304,13 @@ class LeBalayageDeLHote(_Sysfs):
         self.assertEqual("Stream Deck +", u.device_label(nu))
         self.assertEqual(
             "Elgato Stream Deck",
-            u.device_label(
-                {"manufacturer": "Elgato", "product": "Elgato Stream Deck"}
-            ),
+            u.device_label({"manufacturer": "Elgato", "product": "Elgato Stream Deck"}),
         )
 
 
 class LaSelection(_Sysfs):
     def test_parse_selector(self):
-        self.assertEqual(
-            {"vid": "0fd9", "pid": "0080"}, u.parse_selector("0FD9:0080")
-        )
+        self.assertEqual({"vid": "0fd9", "pid": "0080"}, u.parse_selector("0FD9:0080"))
         self.assertEqual(
             {"vid": "0fd9", "pid": "0080"}, u.parse_selector("0x0fd9:0x0080")
         )
@@ -338,9 +332,7 @@ class LaSelection(_Sysfs):
             ["1-3.1"],
             [
                 d["sysname"]
-                for d in u.find_devices(
-                    self.devs, "0fd9", "0084", serial="SERIE-B2"
-                )
+                for d in u.find_devices(self.devs, "0fd9", "0084", serial="SERIE-B2")
             ],
         )
 
@@ -537,15 +529,11 @@ class LePlanUsb(unittest.TestCase):
     def test_missing_live_hostdev_is_detached_before_attach(self):
         # Le joker « missing » est un usb-host sans critère dans QEMU : il
         # part avant l'attachement, sinon l'invité voit le deck deux fois.
-        plan = self.plan(
-            _avec_hostdevs(HD_MANQUANT), DOMAINE_VNC, config=False
-        )
+        plan = self.plan(_avec_hostdevs(HD_MANQUANT), DOMAINE_VNC, config=False)
         self.assertEqual(
             ["detach-device", "attach-device"], [s["argv"][3] for s in plan]
         )
-        self.assertEqual(
-            u.hostdev_xml("0fd9", "0080", optional=False), plan[0]["xml"]
-        )
+        self.assertEqual(u.hostdev_xml("0fd9", "0080", optional=False), plan[0]["xml"])
         self.assertEqual("--live", plan[0]["argv"][-1])
 
     def test_missing_live_hostdev_is_detachable(self):
@@ -557,9 +545,7 @@ class LePlanUsb(unittest.TestCase):
 
     def test_missing_only_counts_in_live_view(self):
         # Dans la vue config, missing n'existe pas : rien à détacher avant.
-        plan = self.plan(
-            None, _avec_hostdevs(HD_MANQUANT), live=False, config=True
-        )
+        plan = self.plan(None, _avec_hostdevs(HD_MANQUANT), live=False, config=True)
         self.assertIn("skip", plan[0])
 
     def test_not_running_skips_live(self):
@@ -573,9 +559,7 @@ class LePlanUsb(unittest.TestCase):
             "<controller type='usb' index='0' model='qemu-xhci' ports='15'/>",
             "",
         )
-        aucun = DOMAINE_VNC.replace(
-            "model='qemu-xhci' ports='15'", "model='none'"
-        )
+        aucun = DOMAINE_VNC.replace("model='qemu-xhci' ports='15'", "model='none'")
         for xml in (sans, aucun):
             plan = self.plan(xml, xml)
             self.assertTrue(all("skip" in s for s in plan), plan)
@@ -733,9 +717,7 @@ class LaRedirectionSpice(unittest.TestCase):
         xml, _ = u.spice_usbredir_xml(sans)
         self.assertEqual(["qemu-xhci"], u.usb_state(xml)["usb_controllers"])
         _valide(self, xml)
-        aucun = DOMAINE_VNC.replace(
-            "model='qemu-xhci' ports='15'", "model='none'"
-        )
+        aucun = DOMAINE_VNC.replace("model='qemu-xhci' ports='15'", "model='none'")
         xml, changes = u.spice_usbredir_xml(aucun)
         self.assertEqual(["qemu-xhci"], u.usb_state(xml)["usb_controllers"])
         self.assertTrue(any("none" in c for c in changes))
@@ -876,18 +858,14 @@ class LaCorrespondance(unittest.TestCase):
         ]
         reste = u.mapping_remove(entrees, "0fd9", "0080", "", "vm-a")
         self.assertEqual(["FAKE0001"], [e.get("serial") for e in reste])
-        self.assertEqual(
-            [], u.mapping_remove(entrees, "0fd9", "0080", None, "vm-a")
-        )
+        self.assertEqual([], u.mapping_remove(entrees, "0fd9", "0080", None, "vm-a"))
 
     def test_serial_wins(self):
         b2 = {"vid": "0fd9", "pid": "0084", "serial": "SERIE-B2"}
         a1 = {"vid": "0fd9", "pid": "0084", "serial": "SERIE-A1"}
         self.assertEqual("vm-b", u.mapping_match(self.ENTREES, b2)["domain"])
         self.assertEqual("vm-a", u.mapping_match(self.ENTREES, a1)["domain"])
-        self.assertIsNone(
-            u.mapping_match(self.ENTREES, {"vid": "046d", "pid": "c31c"})
-        )
+        self.assertIsNone(u.mapping_match(self.ENTREES, {"vid": "046d", "pid": "c31c"}))
 
 
 class LeRattachement(unittest.TestCase):
@@ -933,9 +911,7 @@ class LeRattachement(unittest.TestCase):
             "serial": "SERIE-A1",
         }
         live = u.usb_state(_avec_hostdevs(_hd_addr(1, 4, "0084")))
-        plan = u.reattach_plan(
-            self.DEV, self.ENTREE, True, live, [self.DEV, autre]
-        )
+        plan = u.reattach_plan(self.DEV, self.ENTREE, True, live, [self.DEV, autre])
         self.assertEqual(["attach-device"], [s["argv"][3] for s in plan])
 
     def test_missing_placeholder_detached_then_pinned_attach(self):
@@ -1079,9 +1055,7 @@ class LesTextesSysteme(unittest.TestCase):
         self.assertIn(
             'ENV{PRODUCT}=="0/*"', u.udev_rule_text(["0000"], "/bin/systemctl")
         )
-        self.assertTrue(
-            u.UDEV_RULE_PATH.endswith("/85-erplibre-usb-passthrough.rules")
-        )
+        self.assertTrue(u.UDEV_RULE_PATH.endswith("/85-erplibre-usb-passthrough.rules"))
         # Après la règle du deck, pour que les deux s'appliquent.
         self.assertGreater(u.UDEV_RULE_NAME, "70-streamdeck.rules")
 

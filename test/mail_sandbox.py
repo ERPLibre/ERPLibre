@@ -111,8 +111,7 @@ def reactor_in_thread():
             _reactor_thread.start()
             if not running.wait(REACTOR_START_TIMEOUT):
                 raise RuntimeError(
-                    "le réacteur Twisted n'a pas démarré en"
-                    f" {REACTOR_START_TIMEOUT}s"
+                    f"le réacteur Twisted n'a pas démarré en {REACTOR_START_TIMEOUT}s"
                 )
             atexit.register(_stop_reactor)
     return reactor
@@ -199,15 +198,11 @@ class RefuseCommand(Fault):
 
 
 def _as_text(value) -> str:
-    return (
-        value.decode("ascii", "replace") if isinstance(value, bytes) else value
-    )
+    return value.decode("ascii", "replace") if isinstance(value, bytes) else value
 
 
 def _as_bytes(value) -> bytes:
-    return (
-        value.encode("ascii", "replace") if isinstance(value, str) else value
-    )
+    return value.encode("ascii", "replace") if isinstance(value, str) else value
 
 
 def _split_header_lines(raw: bytes) -> list[bytes]:
@@ -299,11 +294,7 @@ class SandboxMessage:
         return {
             key: str(value)
             for key, value in self.parsed.items()
-            if (
-                (key.upper() not in wanted)
-                if negate
-                else (key.upper() in wanted)
-            )
+            if ((key.upper() not in wanted) if negate else (key.upper() in wanted))
         }
 
     def raw_header_block(self, negate, fields) -> bytes:
@@ -414,9 +405,7 @@ class SandboxMailbox:
         if cle == b"UID":
             return self._search_uid(bytes(query[1]), uid)
         if cle == b"HEADER":
-            return self._search_header(
-                bytes(query[1]).lower(), bytes(query[2]).lower()
-            )
+            return self._search_header(bytes(query[1]).lower(), bytes(query[2]).lower())
         if cle not in self.CLES_RECHERCHE:
             raise imap4.IllegalQueryError(query)
         terme = bytes(query[1]).lower() if len(query) > 1 else b""
@@ -722,9 +711,7 @@ class XOAUTH2Credentials:
         self.username = champs.get(b"user", b"")
         porteur = champs.get(b"auth", b"")
         prefixe = b"Bearer "
-        self.token = (
-            porteur[len(prefixe) :] if porteur.startswith(prefixe) else b""
-        )
+        self.token = porteur[len(prefixe) :] if porteur.startswith(prefixe) else b""
 
     def moreChallenges(self) -> bool:
         return False
@@ -744,9 +731,7 @@ class _TokenChecker:
         self.token = token
 
     def requestAvatarId(self, credentials):
-        if credentials.username == self.username and credentials.check(
-            self.token
-        ):
+        if credentials.username == self.username and credentials.check(self.token):
             return self.username
         raise error.UnauthorizedLogin()
 
@@ -800,9 +785,7 @@ class SandboxIMAP4Server(imap4.IMAP4Server):
         for name, box in mailboxes:
             if sub and not self.account.isSubscribed(name):
                 continue
-            attributs = [
-                networkString(a) for a in getattr(box, "attributs", ())
-            ]
+            attributs = [networkString(a) for a in getattr(box, "attributs", ())]
             resp = (
                 imap4.DontQuoteMe(cmdName),
                 map(imap4.DontQuoteMe, attributs),
@@ -946,9 +929,7 @@ class ImapSandbox:
         checker.addUser(USER.encode(), PASSWORD.encode())
         self.portal = portal.Portal(_SandboxRealm(self.account))
         self.portal.registerChecker(checker)
-        self.portal.registerChecker(
-            _TokenChecker(USER.encode(), ACCESS_TOKEN.encode())
-        )
+        self.portal.registerChecker(_TokenChecker(USER.encode(), ACCESS_TOKEN.encode()))
 
     # -- déclaration du contenu -----------------------------------------
 
@@ -999,9 +980,7 @@ class ImapSandbox:
         fournisseur, qui la change sans avertir et selon la langue du compte.
         """
         return {
-            nom: self.folder(
-                nom, attributs=attributs, premier_uid=1 + 1000 * rang
-            )
+            nom: self.folder(nom, attributs=attributs, premier_uid=1 + 1000 * rang)
             for rang, (nom, attributs) in enumerate(self.DOSSIERS_ETIQUETTES)
         }
 
@@ -1090,9 +1069,7 @@ class _CaptureHandler:
                 await server.push("501 5.5.2 Can't decode base64")
                 return AuthResult(success=False, handled=True)
         champs = dict(
-            morceau.split(b"=", 1)
-            for morceau in brut.split(b"\x01")
-            if b"=" in morceau
+            morceau.split(b"=", 1) for morceau in brut.split(b"\x01") if b"=" in morceau
         )
         porteur = champs.get(b"auth", b"")
         attendu = b"Bearer " + ACCESS_TOKEN.encode()
@@ -1220,12 +1197,8 @@ def sandbox_account(
         email=address,
         display_name=display_name,
         preset="generic",
-        imap=ServerConf(
-            host="127.0.0.1", port=imap_port, security="none", user=USER
-        ),
-        smtp=ServerConf(
-            host="127.0.0.1", port=smtp_port, security="none", user=USER
-        ),
+        imap=ServerConf(host="127.0.0.1", port=imap_port, security="none", user=USER),
+        smtp=ServerConf(host="127.0.0.1", port=smtp_port, security="none", user=USER),
         secret_ref="kdbx:ERPLibre/Mail/bac-a-sable",
         cache_mode="clear",
         sent_folder=sent_folder,

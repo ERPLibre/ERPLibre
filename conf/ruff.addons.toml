@@ -6,17 +6,28 @@
 # flake8 et pyupgrade. L'outillage d'ERPLibre suit sa propre norme, plus
 # étroite — voir .ruff.toml à la racine, et format_python.sh qui aiguille.
 #
-# Un dépôt d'addons qui porte SON PROPRE .ruff.toml gagne sur ce fichier :
-# format_addons.sh le laisse décider chez lui.
+# script/maintenance/format_addon.py applique ce profil là où un dépôt ne
+# déclare aucune norme (lignes modifiées d'un dépôt tiers, dépôt privé,
+# dossier hors dépôt), et en repli d'un outil figé qui ne s'installe pas.
+# Un dépôt qui déclare la sienne la garde.
 
-# La série Odoo décide, comme chez OCA, qui fixe une cible par branche. Cette
-# valeur n'est qu'un repli : format_addons.sh passe celle de
-# .python-odoo-version, la seule qui dise ce qui EXÉCUTE ces modules.
-target-version = "py310"
+# La version du gabarit OCA, que figent ses dépôts : une autre version écrit
+# un autre style (chaînes fusionnées, lambdas entre parenthèses). ruff refuse
+# de charger ce fichier sous une autre version, plutôt que de reformater en
+# silence ; format_addon.py installe celle-ci dans son cache.
+required-version = "==0.6.8"
 # 88, la largeur d'OCA, et non les 79 de l'outillage.
 line-length = 88
+# Aucune target-version : la cible suit la série, que format_addon.py passe
+# par --target-version depuis conf/supported_version_erplibre.json.
+
+[format]
+# Le setup/ d'un dépôt OCA est généré par setuptools-odoo, et son gabarit
+# l'exclut de ruff-format comme du tri des imports.
+exclude = ["setup/*"]
 
 [lint]
+exclude = ["setup/*"]
 extend-select = [
   "B",     # bugbear
   "C90",   # complexité

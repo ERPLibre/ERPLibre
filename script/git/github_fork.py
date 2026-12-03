@@ -105,8 +105,7 @@ TEXTES_JETON = {
         " then offered."
     ),
     "adhesion_illisible": (
-        "Membership of the organisation unreadable: the token lacks the"
-        " read:org scope."
+        "Membership of the organisation unreadable: the token lacks the read:org scope."
     ),
 }
 PROBLEMES_JETON = {"jeton_refuse", "sans_repo", "pas_membre", "invitation"}
@@ -326,9 +325,7 @@ class ClientGitHub:
 
     def pull_request(self, nom_complet, numero):
         """Le détail d'une pull request : sa tête (`head.sha`), `draft`."""
-        return self._appel(
-            "GET", f"/repos/{nom_complet}/pulls/{numero}"
-        ).json()
+        return self._appel("GET", f"/repos/{nom_complet}/pulls/{numero}").json()
 
     def avis(self, nom_complet, numero):
         """Les revues d'une pull request, dans l'ordre où elles ont été
@@ -342,9 +339,7 @@ class ClientGitHub:
     def verifications(self, nom_complet, sha):
         """(statut combiné, check-runs) du commit `sha` : les deux systèmes
         de CI de GitHub, que les dépôts emploient l'un ou l'autre."""
-        statut = self._appel(
-            "GET", f"/repos/{nom_complet}/commits/{sha}/status"
-        ).json()
+        statut = self._appel("GET", f"/repos/{nom_complet}/commits/{sha}/status").json()
         checks = self._appel(
             "GET",
             f"/repos/{nom_complet}/commits/{sha}/check-runs",

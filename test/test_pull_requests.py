@@ -72,9 +72,7 @@ class TestLAPI(unittest.TestCase):
 
     def test_a_pull_request_is_opened_with_head_base_and_draft(self):
         client, session = self.client([Reponse(201, {"html_url": "u"})])
-        pr = client.creer_pull_request(
-            "OCA/web", "Org:feat", "18.0", "T", "C", True
-        )
+        pr = client.creer_pull_request("OCA/web", "Org:feat", "18.0", "T", "C", True)
         self.assertEqual(pr["html_url"], "u")
         self.assertEqual(
             session.appels[0][2]["json"],
@@ -95,9 +93,7 @@ class TestLAPI(unittest.TestCase):
                     {
                         "message": "Validation Failed",
                         "errors": [
-                            {
-                                "message": "A pull request already exists for Org:feat."
-                            }
+                            {"message": "A pull request already exists for Org:feat."}
                         ],
                     },
                 )
@@ -128,9 +124,7 @@ class TestLaListe(unittest.TestCase):
                 }
             ]
         )
-        with mock.patch.object(
-            mr, "projets_github", return_value=({}, projets)
-        ):
+        with mock.patch.object(mr, "projets_github", return_value=({}, projets)):
             res = mr.lister_pull_requests(client, "Org", "18.0")
         self.assertEqual([n for _c, n, _l in res], ["Org/web", "Org/ai"])
         lignes = gm.lignes_pull_requests(res)
@@ -157,9 +151,7 @@ class Clone(unittest.TestCase):
             ["git", "-C", self.clone, *args], check=True, capture_output=True
         )
 
-    def pousser(
-        self, branche, remote="fork", url="https://github.com/MonOrg/web.git"
-    ):
+    def pousser(self, branche, remote="fork", url="https://github.com/MonOrg/web.git"):
         """Simule une branche poussée et suivie, sans réseau."""
         # « -C » crée la branche, ou reprend la courante si c'est elle.
         self.git("switch", "-q", "-C", branche)
@@ -172,9 +164,7 @@ class TestLOuverture(Clone):
     def test_an_untracked_branch_is_refused(self):
         self.assertIsNone(mr.branche_poussee(self.clone))
         with self.assertRaises(ValueError):
-            mr.ouvrir_pull_request(
-                mock.Mock(), self.clone, "OCA/web", "18.0", "T"
-            )
+            mr.ouvrir_pull_request(mock.Mock(), self.clone, "OCA/web", "18.0", "T")
 
     def test_the_head_is_the_pushed_branch_of_its_remote_owner(self):
         self.pousser("18.0_ma_fonction")
@@ -192,9 +182,7 @@ class TestLOuverture(Clone):
     def test_the_base_branch_itself_is_refused(self):
         self.pousser("18.0")
         with self.assertRaises(ValueError):
-            mr.ouvrir_pull_request(
-                mock.Mock(), self.clone, "MonOrg/web", "18.0", "T"
-            )
+            mr.ouvrir_pull_request(mock.Mock(), self.clone, "MonOrg/web", "18.0", "T")
 
     def test_targets_of_a_fork_and_of_a_plain_project(self):
         remotes = {
@@ -259,9 +247,7 @@ class TestLeMenu(Clone):
             mock.patch.object(
                 gm.github_fork, "verifier_jeton", return_value=JETON_SAIN
             ),
-            mock.patch.object(
-                gm.github_fork, "ClientGitHub", return_value=client
-            ),
+            mock.patch.object(gm.github_fork, "ClientGitHub", return_value=client),
             mock.patch("builtins.input", side_effect=["", "", "", "", "o"]),
             mock.patch("builtins.print"),
         ):
@@ -317,19 +303,13 @@ class TestLaLigneDeCommande(unittest.TestCase):
                 ],
             ),
             mock.patch.object(mr.github_fork, "jeton", return_value="x"),
-            mock.patch.object(
-                mr.github_fork, "ClientGitHub", return_value=client
-            ),
+            mock.patch.object(mr.github_fork, "ClientGitHub", return_value=client),
             mock.patch(
                 "builtins.print",
-                side_effect=lambda *a, **k: sortie.append(
-                    " ".join(map(str, a))
-                ),
+                side_effect=lambda *a, **k: sortie.append(" ".join(map(str, a))),
             ),
         ):
-            code = mr.main(
-                ["pulls", "--organisation", "Org", "--version", "18.0"]
-            )
+            code = mr.main(["pulls", "--organisation", "Org", "--version", "18.0"])
         self.assertEqual(code, 0)
         self.assertEqual(
             sortie,

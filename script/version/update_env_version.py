@@ -46,9 +46,7 @@ logging.basicConfig(level=os.environ.get("LOGLEVEL", "INFO"))
 
 # Le manifeste que git-repo lit, réécrit à chaque reconfiguration : un projet
 # dont la « revision » est un commit complet y est gelé.
-LOCAL_MANIFEST_PATH = os.path.join(
-    ".repo", "local_manifests", "erplibre_manifest.xml"
-)
+LOCAL_MANIFEST_PATH = os.path.join(".repo", "local_manifests", "erplibre_manifest.xml")
 
 
 def poetry_version_in_venv(venv):
@@ -84,9 +82,7 @@ def local_manifest_frozen(path=LOCAL_MANIFEST_PATH):
     except (OSError, ET.ParseError):
         return None
     sha = re.compile(r"[0-9a-f]{40}")
-    return any(
-        sha.fullmatch(p.get("revision") or "") for p in racine.iter("project")
-    )
+    return any(sha.fullmatch(p.get("revision") or "") for p in racine.iter("project"))
 
 
 _logger = logging.getLogger(__name__)
@@ -281,9 +277,7 @@ class Update:
         _logger.info(f"Python version (Odoo): {self.python_version}")
         if os.path.exists(VERSION_PYTHON_ERPLIBRE_FILE):
             with open(VERSION_PYTHON_ERPLIBRE_FILE) as txt:
-                _logger.info(
-                    f"Python version (outillage): {txt.read().strip()}"
-                )
+                _logger.info(f"Python version (outillage): {txt.read().strip()}")
         _logger.info(f"Odoo version: {self.odoo_version}")
         _logger.info(f"Poetry version: {poetry_version}")
         _logger.info(
@@ -306,9 +300,7 @@ class Update:
                 and value.get("python_version") == self.python_version
             ):
                 self.detected_version_erplibre = key
-                _logger.info(
-                    f"Detected erplibre version {erplibre_version_to_search}"
-                )
+                _logger.info(f"Detected erplibre version {erplibre_version_to_search}")
                 break
         if not self.detected_version_erplibre:
             _logger.error(
@@ -338,9 +330,7 @@ class Update:
         ):
             dct_data_version = {}
             if self.detected_version_erplibre:
-                dct_data_version = self.data_version.get(
-                    self.detected_version_erplibre
-                )
+                dct_data_version = self.data_version.get(self.detected_version_erplibre)
             if not dct_data_version:
                 # Take default version
                 default_data = [
@@ -350,8 +340,7 @@ class Update:
                 ]
                 if not default_data:
                     _logger.error(
-                        "Cannot find default version into file"
-                        f" {VERSION_DATA_FILE}"
+                        f"Cannot find default version into file {VERSION_DATA_FILE}"
                     )
                     sys.exit(1)
                 dct_data_version = self.data_version.get(default_data[0])
@@ -361,8 +350,7 @@ class Update:
             data = self.data_version.get(self.config.erplibre_version)
             if not data:
                 _logger.error(
-                    "Missing data for erplibre_version"
-                    f" {self.config.erplibre_version}"
+                    f"Missing data for erplibre_version {self.config.erplibre_version}"
                 )
                 sys.exit(1)
             self.new_version_odoo = data.get("odoo_version")
@@ -396,20 +384,14 @@ class Update:
                     dct_data_version.get("python_version"),
                 )
                 self.new_version_odoo = dct_data_version.get("odoo_version")
-                self.new_version_python = dct_data_version.get(
-                    "python_version"
-                )
-                self.new_version_poetry = dct_data_version.get(
-                    "poetry_version"
-                )
+                self.new_version_python = dct_data_version.get("python_version")
+                self.new_version_poetry = dct_data_version.get("poetry_version")
                 # self.new_version_erplibre = self.detected_version_erplibre
                 # self.new_version_odoo = self.odoo_version
                 # self.new_version_python = self.python_version
                 # TODO needs to detect actual poetry? No?
 
-        self.expected_venv_name = (
-            VENV_TEMPLATE_FILE % self.new_version_erplibre
-        )
+        self.expected_venv_name = VENV_TEMPLATE_FILE % self.new_version_erplibre
         self.expected_pyproject_name = (
             PYPROJECT_TEMPLATE_FILE % self.new_version_erplibre
         )
@@ -426,9 +408,7 @@ class Update:
         self.expected_pip_requirement_name = (
             PIP_REQUIREMENT_TEMPLATE_FILE % self.new_version_erplibre
         )
-        self.expected_addons_name = (
-            ADDONS_TEMPLATE_FILE % self.new_version_odoo
-        )
+        self.expected_addons_name = ADDONS_TEMPLATE_FILE % self.new_version_odoo
         self.expected_odoo_name = ODOO_TEMPLATE_FILE % self.new_version_odoo
         self.expected_odoo_path = os.path.join(
             ".", self.expected_odoo_name, "odoo", "."
@@ -520,9 +500,7 @@ class Update:
         if self.config.install_dev and demande in ("0", "1"):
             gele = local_manifest_frozen()
             voulu = demande == "1"
-            if (gele is None and voulu) or (
-                gele is not None and gele != voulu
-            ):
+            if (gele is None and voulu) or (gele is not None and gele != voulu):
                 _logger.info(
                     "The repositories follow "
                     + ("the frozen commits" if gele else "their branches")
@@ -571,10 +549,7 @@ class Update:
                         python=self.new_version_python,
                         poetry=self.new_version_poetry,
                     )
-            elif (
-                self.config.is_in_switch
-                and self.config.is_in_switch_force_update
-            ):
+            elif self.config.is_in_switch and self.config.is_in_switch_force_update:
                 _logger.info("Switch")
                 self.execute_log.append(f"System update")
                 # Auto-detect extra from state, warn if no state recorded
@@ -590,9 +565,7 @@ class Update:
                         )
                     else:
                         with_extra = get_version_extra(self.new_version_odoo)
-                manifest_script = (
-                    "./script/manifest/update_manifest_local_dev.sh"
-                )
+                manifest_script = "./script/manifest/update_manifest_local_dev.sh"
                 if with_extra:
                     manifest_script += " --with_extra"
                 status = os.system(manifest_script)
@@ -682,9 +655,7 @@ class Update:
         import xml.etree.ElementTree as ET
 
         ver = self.new_version_odoo  # e.g. "18.0"
-        manifest = os.path.join(
-            "manifest", f"git_manifest_extra_odoo{ver}.xml"
-        )
+        manifest = os.path.join("manifest", f"git_manifest_extra_odoo{ver}.xml")
         config_path = "config.conf"
         if not os.path.isfile(manifest) or not os.path.isfile(config_path):
             _logger.warning(
@@ -713,17 +684,13 @@ class Update:
             existing = [p.strip() for p in value.split(",") if p.strip()]
             missing = [p for p in extra_paths if p not in existing]
             if missing:
-                lines[i] = (
-                    "addons_path = " + ",".join(existing + missing) + "\n"
-                )
+                lines[i] = "addons_path = " + ",".join(existing + missing) + "\n"
                 changed = True
             break
         if changed:
             with open(config_path, "w", encoding="utf-8") as f:
                 f.writelines(lines)
-            _logger.info(
-                "Added extra addons to config.conf: " + ", ".join(extra_paths)
-            )
+            _logger.info("Added extra addons to config.conf: " + ", ".join(extra_paths))
         else:
             _logger.info("Extra addons already present in config.conf.")
 
@@ -752,9 +719,7 @@ class Update:
         # TODO support case symlink is invalid
         status = False
         if not source_file or not target_file:
-            _logger.error(
-                f"{component_name}:Source file or target file is empty."
-            )
+            _logger.error(f"{component_name}:Source file or target file is empty.")
         source_file_exist = os.path.exists(source_file)
         source_file_is_symlink = os.path.islink(source_file)
         target_file_exist = os.path.exists(target_file)
@@ -764,13 +729,10 @@ class Update:
         # Case 4
         if source_file_is_symlink and not source_file_exist:
             _logger.error(
-                f"{component_name}:File '{source_file}' is a wrong symlink,"
-                " delete it."
+                f"{component_name}:File '{source_file}' is a wrong symlink, delete it."
             )
             os.system(f"rm {source_file}")
-            self.execute_log.append(
-                f"{component_name}:Delete file {source_file}"
-            )
+            self.execute_log.append(f"{component_name}:Delete file {source_file}")
             source_file_is_symlink = False
 
         # Case 1
@@ -805,9 +767,7 @@ class Update:
                 ]
                 ref_symlink_source = os.readlink(source_file).strip("/")
                 lst_path_symlink_source = [
-                    a
-                    for a in os.path.split(remove_dot_path(ref_symlink_source))
-                    if a
+                    a for a in os.path.split(remove_dot_path(ref_symlink_source)) if a
                 ]
                 if (
                     len(lst_path_source) != len(lst_path_symlink_source)
@@ -820,15 +780,11 @@ class Update:
                     )
                 else:
                     ref_symlink_source_from_root = ref_symlink_source
-                do_delete_source = do_delete_source or os.path.exists(
+                do_delete_source = do_delete_source or os.path.exists(target_file)
+                if os.path.normpath(ref_symlink_source_from_root) == os.path.normpath(
                     target_file
-                )
-                if os.path.normpath(
-                    ref_symlink_source_from_root
-                ) == os.path.normpath(target_file):
-                    _logger.info(
-                        f"{component_name}:The system configuration is good."
-                    )
+                ):
+                    _logger.info(f"{component_name}:The system configuration is good.")
                     status = True
                 elif do_delete_source:
                     _logger.warning(
@@ -872,9 +828,7 @@ class Update:
                 target_file_name = lst_path_target[-1]
                 source_file_name = lst_path_source[-1]
                 # TODO compare lst_path_source avec lst_path_target, si différent, faire le path
-                cd_path_target = (
-                    "." + os.sep + os.sep.join(lst_path_target[:-1])
-                )
+                cd_path_target = "." + os.sep + os.sep.join(lst_path_target[:-1])
                 cmd_symlink_manifest = (
                     f"cd {cd_path_target};ln -s"
                     f" {target_file_name} {source_file_name};cd -"
@@ -955,9 +909,7 @@ def main():
         update.pycharm_update()
 
         # Update OCB configuration
-        os.system(
-            "./.venv.erplibre/bin/python ./script/git/git_repo_update_group.py"
-        )
+        os.system("./.venv.erplibre/bin/python ./script/git/git_repo_update_group.py")
         os.system("./script/generate_config.sh")
 
     # config.conf : generate_config.sh (ci-dessus) réécrit le fichier à partir

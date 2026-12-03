@@ -18,9 +18,7 @@ import sys
 import unittest
 from contextlib import redirect_stdout
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..")))
 
 from script.odoo.migration import fix_view_type as fvt  # noqa: E402
 from script.todo import todo_i18n  # noqa: E402
@@ -68,9 +66,7 @@ class TestTheRepairSql(unittest.TestCase):
     def test_several_views_travel_in_ONE_statement(self):
         # Une seule instruction, donc une seule transaction : couper au
         # milieu ne laisse pas une base à moitié réparée.
-        sql = fvt.repair_sql(
-            [vue(1, "tree", "search"), vue(2, "form", "kanban")]
-        )
+        sql = fvt.repair_sql([vue(1, "tree", "search"), vue(2, "form", "kanban")])
         self.assertEqual(sql.count("UPDATE"), 1)
         self.assertIn("WHEN 1 THEN 'search'", sql)
         self.assertIn("WHEN 2 THEN 'kanban'", sql)
@@ -102,18 +98,14 @@ class TestTheReport(unittest.TestCase):
         # relancer `-u module` en boucle.
         texte = "\n".join(fvt.render([vue()]))
         self.assertIn(
-            todo_i18n.t(
-                "No module update will fix this: the type is set once,"
-            ),
+            todo_i18n.t("No module update will fix this: the type is set once,"),
             texte,
         )
 
     def test_an_applied_run_does_not_repeat_the_advice(self):
         texte = "\n".join(fvt.render([vue()], applique=True))
         self.assertIn(todo_i18n.t("Corrected."), texte)
-        self.assertNotIn(
-            todo_i18n.t("at creation. Re-run with --apply."), texte
-        )
+        self.assertNotIn(todo_i18n.t("at creation. Re-run with --apply."), texte)
 
 
 class TestTheExitCodes(unittest.TestCase):
@@ -243,12 +235,8 @@ class TestTheTreeTag(unittest.TestCase):
     def test_the_report_tells_custom_from_module(self):
         # C'est LE renseignement utile : l'une se répare d'une mise à
         # jour, l'autre ne se répare jamais toute seule.
-        texte = "\n".join(
-            fvt.render_tree([arbre(1, "custom"), arbre(2, "module")])
-        )
-        self.assertIn(
-            todo_i18n.t("custom — nothing will ever rewrite it"), texte
-        )
+        texte = "\n".join(fvt.render_tree([arbre(1, "custom"), arbre(2, "module")]))
+        self.assertIn(todo_i18n.t("custom — nothing will ever rewrite it"), texte)
         self.assertIn(
             todo_i18n.t("from a module — a module update also fixes it"), texte
         )
@@ -289,13 +277,10 @@ class TestTheSqlAgainstARealPostgres(unittest.TestCase):
             _sub.run(["dropdb", "--if-exists", cls.BASE], capture_output=True)
 
     def prepare(self, colonne, valeur):
-        fvt.run_psql(
-            self.BASE, "DROP TABLE IF EXISTS ir_ui_view", read_only=False
-        )
+        fvt.run_psql(self.BASE, "DROP TABLE IF EXISTS ir_ui_view", read_only=False)
         fvt.run_psql(
             self.BASE,
-            f"CREATE TABLE ir_ui_view (id serial PRIMARY KEY,"
-            f" arch_db {colonne})",
+            f"CREATE TABLE ir_ui_view (id serial PRIMARY KEY, arch_db {colonne})",
             read_only=False,
         )
         fvt.run_psql(
@@ -305,9 +290,7 @@ class TestTheSqlAgainstARealPostgres(unittest.TestCase):
         )
 
     def arch(self):
-        lignes = fvt.run_psql(
-            self.BASE, "SELECT arch_db::text FROM ir_ui_view"
-        )
+        lignes = fvt.run_psql(self.BASE, "SELECT arch_db::text FROM ir_ui_view")
         return lignes[0][0] if lignes else ""
 
     def test_every_language_is_converted(self):
@@ -392,9 +375,7 @@ class TestTheVersionGate(unittest.TestCase):
                 return []
             if "<tree" in sql:
                 return (
-                    [["3931", "list", "-", "res.partner", "custom"]]
-                    if arbres
-                    else []
+                    [["3931", "list", "-", "res.partner", "custom"]] if arbres else []
                 )
             return []
 
@@ -412,9 +393,7 @@ class TestTheVersionGate(unittest.TestCase):
         code, sortie = self.lance(["-d", "db"])
         self.assertEqual(code, 0)
         self.assertEqual(self.ecritures, [])
-        self.assertIn(
-            todo_i18n.t("Every view agrees with what Odoo expects."), sortie
-        )
+        self.assertIn(todo_i18n.t("Every view agrees with what Odoo expects."), sortie)
 
     def test_an_18_database_reports_it(self):
         self.branche(18)
@@ -502,9 +481,7 @@ class TestTheWiring(unittest.TestCase):
         fin = src.index("def prompt_fix_view_type")
         bloc = src[debut:fin]
         for rang in ("1", "2", "3", "4", "5"):
-            self.assertTrue(
-                f'f"[{rang}] ' in bloc, f"entrée [{rang}] absente du menu"
-            )
+            self.assertTrue(f'f"[{rang}] ' in bloc, f"entrée [{rang}] absente du menu")
         for rang in ("2", "3", "4", "5"):
             self.assertTrue(
                 f'wait_status == "{rang}"' in bloc,
@@ -536,9 +513,7 @@ class TestTheToolIsCalledWithTheRightContract(unittest.TestCase):
             if statut and kw.get("wait_at_error", True):
                 # Ce que fait le VRAI : il n'en revient pas avec le
                 # statut, il repart dans son propre menu.
-                raise AssertionError(
-                    "menu d'erreur imbriqué : wait_at_error manquant"
-                )
+                raise AssertionError("menu d'erreur imbriqué : wait_at_error manquant")
             return statut, cmd
 
         self.obj.todo_upgrade_execute = faux
@@ -572,9 +547,7 @@ class TestTheToolIsCalledWithTheRightContract(unittest.TestCase):
 
     def test_nothing_to_fix_asks_nothing(self):
         demandes = []
-        self.obj.ask = lambda prompt, default="": (
-            demandes.append(prompt) or "y"
-        )
+        self.obj.ask = lambda prompt, default="": demandes.append(prompt) or "y"
         self.obj.todo_upgrade_execute = lambda cmd, **kw: (0, cmd)
         with redirect_stdout(io.StringIO()):
             self.assertFalse(self.obj.prompt_fix_view_type("db"))

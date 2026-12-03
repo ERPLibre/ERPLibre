@@ -107,9 +107,7 @@ class LeShellDuMakefile(unittest.TestCase):
         exécuter une recette."""
         ligne = next(
             x
-            for x in (RACINE / "Makefile")
-            .read_text(encoding="utf-8")
-            .splitlines()
+            for x in (RACINE / "Makefile").read_text(encoding="utf-8").splitlines()
             if x.startswith("SHELL")
         )
         fini = subprocess.run(

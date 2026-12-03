@@ -58,9 +58,7 @@ VARIABLES = {
 
 def _run(args, timeout=30):
     try:
-        r = subprocess.run(
-            args, capture_output=True, text=True, timeout=timeout
-        )
+        r = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
         return r.returncode, (r.stdout or "") + (r.stderr or "")
     except (subprocess.TimeoutExpired, FileNotFoundError, OSError) as exc:
         return 1, str(exc)
@@ -106,9 +104,7 @@ def au_demarrage(unite):
 
 def racine_depot():
     return os.path.realpath(
-        os.path.join(
-            os.path.dirname(os.path.abspath(__file__)), "..", "..", ".."
-        )
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..")
     )
 
 

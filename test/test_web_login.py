@@ -23,9 +23,7 @@ import sys
 import unittest
 from unittest import mock
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..")))
 
 from selenium.common.exceptions import (  # noqa: E402
     StaleElementReferenceException,
@@ -164,9 +162,7 @@ class TestRun(unittest.TestCase):
         rendu, essais, saisies, _outil = self.lancer([False, True])
         self.assertTrue(rendu)
         self.assertEqual(2, essais)
-        self.assertEqual(
-            ["compte_essai", "mdp_essai", "test", "test"], saisies
-        )
+        self.assertEqual(["compte_essai", "mdp_essai", "test", "test"], saisies)
 
     def test_sans_repli_un_refus_rend_faux_sans_retenter(self):
         rendu, essais, _saisies, outil = self.lancer([False], no_try_test=True)

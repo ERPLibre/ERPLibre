@@ -65,9 +65,7 @@ class TestLaCaseNePrometQueCeQuElleTient(unittest.TestCase):
 
     def test_lecran_proxmox_ne_loffre_pas(self):
         """Sa VM naît sur un hôte distant, que le cache local ne sert pas."""
-        self.assertNotIn(
-            "cache_bypass", PROXMOX_FORM.read_text(encoding="utf-8")
-        )
+        self.assertNotIn("cache_bypass", PROXMOX_FORM.read_text(encoding="utf-8"))
 
     def test_la_case_est_gardee_par_letat_du_cache(self):
         """Sans service actif rien n'intercepte : une case qui ne change rien
@@ -123,9 +121,7 @@ class TestCommandeProduite(unittest.TestCase):
 
     def test_hors_ligne_le_drapeau_offline(self):
         """Hors ligne, la VM reçoit de quoi couper l'audit de npm."""
-        parts = self.parts(
-            {"install": None, "offline": True}, ca="/tmp/essai-ca.crt"
-        )
+        parts = self.parts({"install": None, "offline": True}, ca="/tmp/essai-ca.crt")
         self.assertIn("--offline", parts)
 
     def test_en_ligne_aucun_drapeau_offline(self):
@@ -219,9 +215,7 @@ class TestLeReseauDonneALaMain(unittest.TestCase):
         """Exécute la VRAIE fonction, extraite du script, avec un « virsh »
         qui échoue et des « log »/« die » de doublure."""
         source = INSTALLATEUR.read_text(encoding="utf-8")
-        corps = re.search(
-            r"^detecter_reseau\(\) \{.*?^\}", source, re.S | re.M
-        )
+        corps = re.search(r"^detecter_reseau\(\) \{.*?^\}", source, re.S | re.M)
         self.assertIsNotNone(corps, "detecter_reseau introuvable")
         script = (
             'log() { echo "LOG: $*"; }\n'
@@ -460,9 +454,7 @@ class TestRienDeCollecteNeSePerd(unittest.TestCase):
                 vu["collectees"] = len(valeurs)
 
         asyncio.run(scenario())
-        self.assertGreater(
-            vu["collectees"], 10, "le relevé n'a presque rien trouvé"
-        )
+        self.assertGreater(vu["collectees"], 10, "le relevé n'a presque rien trouvé")
         self.assertEqual(
             vu["perdues"],
             [],
@@ -516,9 +508,7 @@ class TestLaSectionReseau(unittest.TestCase):
 
         for patch in (
             mock.patch("subprocess.run", espion),
-            mock.patch.object(
-                cache_offline, "manques_hors_ligne", lambda vms: []
-            ),
+            mock.patch.object(cache_offline, "manques_hors_ligne", lambda vms: []),
         ):
             patch.start()
             self.addCleanup(patch.stop)
@@ -605,9 +595,7 @@ class TestLaSectionReseau(unittest.TestCase):
             vu["decochee"], [], "l'avertissement s'affiche sans être demandé"
         )
         self.assertEqual(len(vu["cochee"]), 7, f"vu : {vu['cochee']}")
-        self.assertEqual(
-            vu["redecochee"], [], "il reste affiché après décochage"
-        )
+        self.assertEqual(vu["redecochee"], [], "il reste affiché après décochage")
 
     def suivi_selon_la_case(self, suivi_avant):
         """Coche puis décoche la case, le suivi réglé d'abord à
@@ -765,23 +753,13 @@ class TestLaSectionReseau(unittest.TestCase):
                 "suites_absentes",
                 lambda vms: [("ubuntu", "26.04")],
             ),
-            mock.patch.object(
-                cache_offline, "composants_absents", lambda *a, **k: []
-            ),
-            mock.patch.object(
-                cache_offline, "manques_hors_ligne", lambda *a, **k: []
-            ),
-            mock.patch.object(
-                cache_offline, "paquets_absents", lambda *a, **k: []
-            ),
-            mock.patch.object(
-                cache_offline, "miroirs_absents", lambda *a, **k: []
-            ),
+            mock.patch.object(cache_offline, "composants_absents", lambda *a, **k: []),
+            mock.patch.object(cache_offline, "manques_hors_ligne", lambda *a, **k: []),
+            mock.patch.object(cache_offline, "paquets_absents", lambda *a, **k: []),
+            mock.patch.object(cache_offline, "miroirs_absents", lambda *a, **k: []),
         ):
             asyncio.run(scenario())
-        self.assertIsNone(
-            vu["premier"], "le déploiement est parti sans prévenir"
-        )
+        self.assertIsNone(vu["premier"], "le déploiement est parti sans prévenir")
         self.assertIsNotNone(
             vu["second"], "un second F5 ne passe pas outre l'avertissement"
         )
@@ -813,21 +791,11 @@ class TestLaSectionReseau(unittest.TestCase):
         # lire la machine qui exécute les tests — son magasin, ses miroirs,
         # son journal — et l'épreuve échoue selon le poste.
         with (
-            mock.patch.object(
-                cache_offline, "suites_absentes", lambda vms: []
-            ),
-            mock.patch.object(
-                cache_offline, "composants_absents", lambda *a, **k: []
-            ),
-            mock.patch.object(
-                cache_offline, "manques_hors_ligne", lambda *a, **k: []
-            ),
-            mock.patch.object(
-                cache_offline, "paquets_absents", lambda *a, **k: []
-            ),
-            mock.patch.object(
-                cache_offline, "miroirs_absents", lambda *a, **k: []
-            ),
+            mock.patch.object(cache_offline, "suites_absentes", lambda vms: []),
+            mock.patch.object(cache_offline, "composants_absents", lambda *a, **k: []),
+            mock.patch.object(cache_offline, "manques_hors_ligne", lambda *a, **k: []),
+            mock.patch.object(cache_offline, "paquets_absents", lambda *a, **k: []),
+            mock.patch.object(cache_offline, "miroirs_absents", lambda *a, **k: []),
         ):
             asyncio.run(scenario())
         self.assertIsNotNone(

@@ -84,9 +84,7 @@ FICHIER_INSTALLEES = os.path.join(".repo", "installed_odoo_version.txt")
 FICHIER_ETAT = ".erplibre-state.json"
 FICHIER_VERSION = ".odoo-version"
 FICHIER_SUPPORT = os.path.join("conf", "supported_version_erplibre.json")
-MANIFESTE_LOCAL = os.path.join(
-    ".repo", "local_manifests", "erplibre_manifest.xml"
-)
+MANIFESTE_LOCAL = os.path.join(".repo", "local_manifests", "erplibre_manifest.xml")
 PROJETS = os.path.join(".repo", "projects")
 STOCKAGES = os.path.join(".repo", "project-objects")
 
@@ -114,9 +112,7 @@ EXIT_OK, EXIT_ERREUR, EXIT_USAGE, EXIT_REFUS = 0, 1, 2, 3
 RE_VERSION = re.compile(r"^\d+\.\d+$")
 # Le dernier segment d'une référence : « 16.0 », « 16.0_foo », « 16.0-mig »,
 # « saas-16.3 », « tmp.16.0 », « staging.saas-16.2 ».
-RE_VERSION_REF = re.compile(
-    r"(?:^|/)(?:(?:staging|tmp)\.)?(?:saas-)?(\d+)\.\d+[^/]*$"
-)
+RE_VERSION_REF = re.compile(r"(?:^|/)(?:(?:staging|tmp)\.)?(?:saas-)?(\d+)\.\d+[^/]*$")
 
 
 # ── lecture ───────────────────────────────────────────────────────────────
@@ -184,9 +180,7 @@ def versions_connues(racine):
         if RE_VERSION.match(nom):
             connues.add(nom)
     for chemin in glob.glob(os.path.join(racine, ".venv.odoo*_python*")):
-        m = re.match(
-            r"\.venv\.odoo(\d+\.\d+)_python", os.path.basename(chemin)
-        )
+        m = re.match(r"\.venv\.odoo(\d+\.\d+)_python", os.path.basename(chemin))
         if m:
             connues.add(m.group(1))
     return sorted(connues, key=serie)
@@ -247,9 +241,7 @@ def depots_git(base):
     """Les dossiers git de git-repo sous `base` (« …/x.git » avec HEAD)."""
     trouves = []
     for dossier, dossiers, _fichiers in os.walk(base):
-        if dossier.endswith(".git") and os.path.isfile(
-            os.path.join(dossier, "HEAD")
-        ):
+        if dossier.endswith(".git") and os.path.isfile(os.path.join(dossier, "HEAD")):
             trouves.append(dossier)
             dossiers[:] = []
     return sorted(trouves)
@@ -294,9 +286,7 @@ def non_sauve_du_depot(racine, gitdir):
         )
     if not code and out.strip() not in ("", "0"):
         pertes.append(f"{out.strip()} commit(s) absent(s) de tout remote")
-    _out, _err, code = git(
-        ["rev-parse", "-q", "--verify", "refs/stash"], gitdir
-    )
+    _out, _err, code = git(["rev-parse", "-q", "--verify", "refs/stash"], gitdir)
     if not code:
         pertes.append("un stash")
     arbre = arbre_du_depot(racine, gitdir)
@@ -335,9 +325,7 @@ def hors_depot(racine, version, arbres):
     trouves = []
     for dossier, dossiers, fichiers in os.walk(base):
         for nom in fichiers:
-            trouves.append(
-                (os.path.relpath(os.path.join(dossier, nom), racine), 1)
-            )
+            trouves.append((os.path.relpath(os.path.join(dossier, nom), racine), 1))
         garder = []
         for nom in dossiers:
             chemin = os.path.join(dossier, nom)
@@ -348,9 +336,7 @@ def hors_depot(racine, version, arbres):
                 continue
             n = sum(len(f) for _d, _s, f in os.walk(chemin))
             if os.path.islink(chemin) or n:
-                trouves.append(
-                    (os.path.relpath(chemin, racine) + "/", max(n, 1))
-                )
+                trouves.append((os.path.relpath(chemin, racine) + "/", max(n, 1)))
         dossiers[:] = garder
     return trouves
 
@@ -366,9 +352,7 @@ def refs_a_retirer(gitdir, gardees):
     « refs/remotes/<remote>/HEAD » qui désigne la branche par défaut du
     remote, part avec elle : laissée, elle ne désignerait plus rien et git
     la signalerait à chaque commande."""
-    out, _err, code = git(
-        ["for-each-ref", "--format=%(refname) %(symref)"], gitdir
-    )
+    out, _err, code = git(["for-each-ref", "--format=%(refname) %(symref)"], gitdir)
     if code:
         return []
     extraite, _err, _code = git(["symbolic-ref", "-q", "HEAD"], gitdir)
@@ -402,9 +386,7 @@ def lister_objets(gitdirs, sortie, refs_exclues=None):
             exclues = set(refs_exclues.get(gitdir, ()))
             args = ["git", "--git-dir", gitdir, "rev-list", "--objects"]
             if exclues:
-                out, _err, _code = git(
-                    ["for-each-ref", "--format=%(refname)"], gitdir
-                )
+                out, _err, _code = git(["for-each-ref", "--format=%(refname)"], gitdir)
                 tetes = [r for r in out.split() if r not in exclues] + ["HEAD"]
                 entree = "\n".join(tetes) + "\n"
                 args += ["--stdin"]
@@ -520,26 +502,18 @@ def planifier(racine, versions, tout, estimer=True):
         entree = {
             "version": v,
             "arbre": arbre if os.path.isdir(arbre) else None,
-            "venvs": sorted(
-                glob.glob(os.path.join(racine, f".venv.odoo{v}_python*"))
-            ),
-            "projets": (
-                dossier_projets if os.path.isdir(dossier_projets) else None
-            ),
+            "venvs": sorted(glob.glob(os.path.join(racine, f".venv.odoo{v}_python*"))),
+            "projets": (dossier_projets if os.path.isdir(dossier_projets) else None),
             "installee": v in installees,
             "non_sauve": [],
         }
         for gitdir in gitdirs:
             for perte in non_sauve_du_depot(racine, gitdir):
-                relatif = os.path.relpath(
-                    arbre_du_depot(racine, gitdir), racine
-                )
+                relatif = os.path.relpath(arbre_du_depot(racine, gitdir), racine)
                 entree["non_sauve"].append(f"{relatif} : {perte}")
         arbres = [arbre_du_depot(racine, g) for g in gitdirs]
         for chemin, n in hors_depot(racine, v, arbres):
-            entree["non_sauve"].append(
-                f"{chemin} : {n} fichier(s) hors de tout dépôt"
-            )
+            entree["non_sauve"].append(f"{chemin} : {n} fichier(s) hors de tout dépôt")
         entree["taille"] = sum(
             taille(c)
             for c in [entree["arbre"], entree["projets"], *entree["venvs"]]
@@ -557,9 +531,7 @@ def planifier(racine, versions, tout, estimer=True):
         restants = [g for g in gitdirs if g not in retires]
         dossier = os.path.dirname(stockage)
         if not restants:
-            plan["orphelins"].append(
-                {"stockage": dossier, "taille": taille(dossier)}
-            )
+            plan["orphelins"].append({"stockage": dossier, "taille": taille(dossier)})
             continue
         projets_odoo = os.path.join(racine, PROJETS, "odoo")
         refs = {
@@ -641,9 +613,7 @@ def afficher(racine, plan):
         )
         for p in utiles[:AFFICHES]:
             nom = os.path.relpath(p["stockage"], racine)
-            print(
-                f"  {humain(p['avant']):>10} -> ~{humain(p['apres']):<10} {nom}"
-            )
+            print(f"  {humain(p['avant']):>10} -> ~{humain(p['apres']):<10} {nom}")
         if len(utiles) > AFFICHES:
             print(f"  … et {len(utiles) - AFFICHES} autre(s)")
     for py in plan["pyenv"]:
@@ -784,18 +754,12 @@ def compacter(partage, erreurs):
         cote = os.path.join(pack, f"ancien-{int(time.time())}")
         os.makedirs(cote)
         gardes = {
-            os.path.splitext(n)[0]
-            for n in os.listdir(pack)
-            if n.endswith(".keep")
+            os.path.splitext(n)[0] for n in os.listdir(pack) if n.endswith(".keep")
         }
         deplaces = []
         for nom in sorted(os.listdir(pack)):
             base = os.path.splitext(nom)[0]
-            if (
-                base == neuf
-                or base in gardes
-                or os.path.isdir(os.path.join(pack, nom))
-            ):
+            if base == neuf or base in gardes or os.path.isdir(os.path.join(pack, nom)):
                 continue
             os.rename(os.path.join(pack, nom), os.path.join(cote, nom))
             deplaces.append(nom)
@@ -813,9 +777,7 @@ def compacter(partage, erreurs):
                     if nom.startswith("info")
                     else os.path.join(pack, nom)
                 )
-                os.rename(
-                    os.path.join(cote, os.path.basename(nom)), destination
-                )
+                os.rename(os.path.join(cote, os.path.basename(nom)), destination)
             os.rmdir(cote)
             erreurs.append(
                 f"{objets}: {absents} objet(s) absent(s) du pack neuf ;"
@@ -864,9 +826,7 @@ def executer(racine, plan, regenerer=None):
 
 def confirmer(plan, oui):
     """Vrai si l'effacement est consenti."""
-    pertes = [
-        (e["version"], p) for e in plan["versions"] for p in e["non_sauve"]
-    ]
+    pertes = [(e["version"], p) for e in plan["versions"] for p in e["non_sauve"]]
     if pertes:
         print("\nTravail non sauvegardé, perdu à l'effacement :")
         for version, perte in pertes:
@@ -874,9 +834,7 @@ def confirmer(plan, oui):
         if not sys.stdin.isatty():
             print("Pas de terminal pour confirmer : rien n'est effacé.")
             return False
-        reponse = input(
-            f"Tapez « {MOT_CONFIRMATION} » pour tout effacer quand même : "
-        )
+        reponse = input(f"Tapez « {MOT_CONFIRMATION} » pour tout effacer quand même : ")
         return reponse.strip() == MOT_CONFIRMATION
     if oui:
         return True

@@ -98,9 +98,7 @@ class TestReglages(unittest.TestCase):
         reglages = c.lire(RACINE)
         self.assertTrue(c.hook_installe(reglages))
         self.assertTrue(
-            os.path.isfile(
-                os.path.join(RACINE, "script", "claude", "session_start.py")
-            )
+            os.path.isfile(os.path.join(RACINE, "script", "claude", "session_start.py"))
         )
 
 
@@ -136,9 +134,7 @@ class TestMessage(unittest.TestCase):
         )
 
     def test_outside_a_checkout_there_is_no_branch_line(self):
-        with mock.patch.dict(
-            os.environ, {"GIT_CEILING_DIRECTORIES": self.racine}
-        ):
+        with mock.patch.dict(os.environ, {"GIT_CEILING_DIRECTORIES": self.racine}):
             self.assertEqual(session.lignes_travail(self.racine, t), [])
 
     def test_only_unchecked_boxes_of_the_plan_are_listed(self):
@@ -166,9 +162,7 @@ class TestMessage(unittest.TestCase):
         self.assertIn("📌 Fait /context", texte)
         from script.todo.todo_i18n import t as traduire
 
-        self.assertTrue(
-            texte.startswith(traduire("ERPLibre — session resumed"))
-        )
+        self.assertTrue(texte.startswith(traduire("ERPLibre — session resumed")))
         self.assertTrue(
             session.message(self.racine, "startup").startswith(
                 traduire("ERPLibre — new session")
@@ -227,8 +221,7 @@ class TestMenu(unittest.TestCase):
         ):
             self.todo._claude_reglages_depot()
         return "\n".join(
-            " ".join(str(a) for a in appel.args)
-            for appel in affiche.call_args_list
+            " ".join(str(a) for a in appel.args) for appel in affiche.call_args_list
         )
 
     def test_a_yes_writes_and_a_no_leaves_the_file_alone(self):

@@ -21,13 +21,9 @@ from script.todo.modem import messaging  # noqa: E402
 class TestProprietes(unittest.TestCase):
     def test_un_texte_ordinaire_est_entre_guillemets(self):
         """Sans eux, « coucou bobo » echoue des la premiere espace."""
-        proprietes, raison = messaging.proprietes_sms(
-            "15145550142", "coucou bobo ⛔"
-        )
+        proprietes, raison = messaging.proprietes_sms("15145550142", "coucou bobo ⛔")
         self.assertEqual(raison, "")
-        self.assertEqual(
-            proprietes, 'number=15145550142,text="coucou bobo ⛔"'
-        )
+        self.assertEqual(proprietes, 'number=15145550142,text="coucou bobo ⛔"')
 
     def test_la_virgule_et_le_signe_egal_passent(self):
         """La virgule separe deux proprietes : entre guillemets, elle appartient
@@ -46,9 +42,7 @@ class TestProprietes(unittest.TestCase):
     def test_les_deux_sortes_se_refusent_en_le_disant(self):
         """ModemManager n'echappe rien : alterer le texte en silence serait
         pire que refuser."""
-        proprietes, raison = messaging.proprietes_sms(
-            "1", 'il dit "oui", c\'est ca'
-        )
+        proprietes, raison = messaging.proprietes_sms("1", 'il dit "oui", c\'est ca')
         self.assertEqual(proprietes, "")
         self.assertIn("Retirez", raison)
 

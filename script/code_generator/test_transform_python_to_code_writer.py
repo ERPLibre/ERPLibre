@@ -24,9 +24,7 @@ def get_config():
         epilog="""\
 """,
     )
-    parser.add_argument(
-        "--debug", action="store_true", help="Show debug information."
-    )
+    parser.add_argument("--debug", action="store_true", help="Show debug information.")
     parser.add_argument(
         "--format", action="store_true", help="Format file before test."
     )

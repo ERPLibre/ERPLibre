@@ -110,9 +110,7 @@ class LaTraduction(unittest.TestCase):
         la chaîne est fabriquée pour exercer le second tour, le format
         l'autorisant.
         """
-        self.assertEqual(
-            DQ.canonical_timezone("Universal", self.table), "Etc/UTC"
-        )
+        self.assertEqual(DQ.canonical_timezone("Universal", self.table), "Etc/UTC")
 
     def test_an_empty_zone_stays_empty(self):
         """Rien à traduire, et surtout rien à inventer."""
@@ -162,9 +160,7 @@ class LesDeuxPointsDEcriture(unittest.TestCase):
     SRC = (RACINE / "script/qemu/deploy_qemu.py").read_text(encoding="utf-8")
 
     def test_the_cloud_config_writes_a_canonical_zone(self):
-        self.assertIn(
-            "timezone: {canonical_timezone(args.timezone)}", self.SRC
-        )
+        self.assertIn("timezone: {canonical_timezone(args.timezone)}", self.SRC)
 
     def test_the_preseed_writes_a_canonical_zone(self):
         self.assertIn(

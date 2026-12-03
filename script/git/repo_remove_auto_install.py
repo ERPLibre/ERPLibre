@@ -29,9 +29,7 @@ MESSAGE = "[UPD] addons: set every module auto_install to False"
 
 # La valeur d'une clé auto_install, dans une ligne qui n'est pas un
 # commentaire : « "auto_install": True, » et « 'auto_install' : True ».
-MOTIF = re.compile(
-    r"""^(?P<avant>[^#\n]*?["']auto_install["']\s*:\s*)True\b""", re.M
-)
+MOTIF = re.compile(r"""^(?P<avant>[^#\n]*?["']auto_install["']\s*:\s*)True\b""", re.M)
 
 DELAI_GIT = 120
 
@@ -144,9 +142,7 @@ def main():
     # Le cœur d'Odoo n'est pas un dépôt d'addons : ses auto_install font
     # partie de son fonctionnement.
     depots = [
-        d
-        for d in config.addons_dir
-        if os.path.basename(os.path.normpath(d)) != "odoo"
+        d for d in config.addons_dir if os.path.basename(os.path.normpath(d)) != "odoo"
     ]
     resultats = traiter(
         depots,

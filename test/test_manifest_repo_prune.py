@@ -80,9 +80,7 @@ class TestLePlan(Clone):
         self.assertEqual(mr.remotes_de_fork(self.c, PROJET, {}), ["perso"])
         fork = dict(PROJET, remote="perso")
         with mock.patch.object(mr.repo_upgrade, "est_fork", return_value=True):
-            self.assertEqual(
-                mr.remotes_de_fork(self.c, fork, {}), ["OCA", "perso"]
-            )
+            self.assertEqual(mr.remotes_de_fork(self.c, fork, {}), ["OCA", "perso"])
 
     def test_only_merged_unprotected_branches_are_proposed(self):
         plan = mr.branches_a_nettoyer(self.c, ["OCA/18.0"], ["perso"])
@@ -111,9 +109,7 @@ class TestLePlan(Clone):
             return "PR #7" if nom == "squash" else None
 
         plan = mr.branches_a_nettoyer(self.c, ["OCA/18.0"], ["perso"], fusion)
-        self.assertEqual(
-            plan["locales"], {"fait": "fusion", "squash": "PR #7"}
-        )
+        self.assertEqual(plan["locales"], {"fait": "fusion", "squash": "PR #7"})
         self.assertEqual(
             plan["distantes"]["perso"], {"fait": "fusion", "squash": "PR #7"}
         )
@@ -148,9 +144,7 @@ class TestLaSuppression(Clone):
 
     def test_the_plan_with_fetch_sees_a_branch_deleted_on_the_server(self):
         git(self.perso, "branch", "-D", "fait")
-        _bases, _forks, plan = mr.plan_nettoyage(
-            self.c, PROJET, {}, fetch=True
-        )
+        _bases, _forks, plan = mr.plan_nettoyage(self.c, PROJET, {}, fetch=True)
         self.assertEqual(plan["distantes"], {})
         self.assertEqual(plan["locales"], {"fait": "fusion"})
 

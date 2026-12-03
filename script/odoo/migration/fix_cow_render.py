@@ -109,9 +109,7 @@ def fetch(database, sql):
     un arch contient des sauts de ligne, et toute lecture ligne à ligne
     finirait par couper une vue en deux sans le dire.
     """
-    sortie = run_psql(
-        database, f"SELECT coalesce(json_agg(x), '[]') FROM ({sql}) x"
-    )
+    sortie = run_psql(database, f"SELECT coalesce(json_agg(x), '[]') FROM ({sql}) x")
     if sortie is None:
         return None
     try:
@@ -163,9 +161,7 @@ def module_twin(database, jsonb, cle):
 
 
 def known_keys(database):
-    sortie = run_psql(
-        database, "SELECT key FROM ir_ui_view WHERE key IS NOT NULL"
-    )
+    sortie = run_psql(database, "SELECT key FROM ir_ui_view WHERE key IS NOT NULL")
     if sortie is None:
         return None
     return {ligne.strip() for ligne in sortie.splitlines() if ligne.strip()}
@@ -188,9 +184,7 @@ def anchors_wanted(arch_enfant):
     arbre = parse(arch_enfant)
     if arbre is None:
         return []
-    return [
-        noeud.get("expr") for noeud in arbre.iter("xpath") if noeud.get("expr")
-    ]
+    return [noeud.get("expr") for noeud in arbre.iter("xpath") if noeud.get("expr")]
 
 
 def locates(arch, expr):
@@ -490,8 +484,7 @@ def render(rapport, gestes):
     if not rapport["views"]:
         return [f"✅ {t('Every website copy still renders.')}"]
     lignes = [
-        f"🖼  {t('Website copies that can no longer render')}"
-        f" — {rapport['database']}",
+        f"🖼  {t('Website copies that can no longer render')} — {rapport['database']}",
         "",
     ]
     for vue in rapport["views"]:
@@ -502,23 +495,17 @@ def render(rapport, gestes):
                 f" {manque['expr']}"
             )
         for nom in vue["calls"]:
-            lignes.append(
-                f"      ☎ {t('calls a template that is gone:')} {nom}"
-            )
+            lignes.append(f"      ☎ {t('calls a template that is gone:')} {nom}")
     impossibles = [g for g in gestes if g[2] == "anchor-impossible"]
     faisables = [g for g in gestes if g[2] in ("anchor", "t-call")]
     lignes.append("")
-    lignes.append(
-        f"   {len(faisables)} {t('repair(s) available with --apply')}"
-    )
+    lignes.append(f"   {len(faisables)} {t('repair(s) available with --apply')}")
     if impossibles:
         lignes.append(
             f"   ⚠ {len(impossibles)} {t('cannot be repaired automatically')}"
         )
     if any(g[2] == "t-call" for g in faisables):
-        lignes.append(
-            f"   {t('Removing a call removes its block from the page.')}"
-        )
+        lignes.append(f"   {t('Removing a call removes its block from the page.')}")
     return lignes
 
 
@@ -544,9 +531,7 @@ def main(argv=None):
         return 2
     gestes = plan(config.database, rapport)
     if config.json:
-        print(
-            json.dumps(rapport, indent=2, sort_keys=True, ensure_ascii=False)
-        )
+        print(json.dumps(rapport, indent=2, sort_keys=True, ensure_ascii=False))
         return 1 if rapport["views"] else 0
     if not rapport["views"]:
         print("\n".join(render(rapport, gestes)))

@@ -217,9 +217,7 @@ class SystemFdMenuMixin:
         while True:
             try:
                 reponse = input(
-                    t(
-                        "See the whole machine (sudo)? v shows the program. (y/N/v): "
-                    )
+                    t("See the whole machine (sudo)? v shows the program. (y/N/v): ")
                 )
             except (EOFError, KeyboardInterrupt):
                 print()
@@ -294,13 +292,9 @@ class SystemFdMenuMixin:
             )
         )
         if not p["lisible"]:
-            print(
-                f"  ⚠ {t('Its descriptors cannot be read from this account.')}"
-            )
+            print(f"  ⚠ {t('Its descriptors cannot be read from this account.')}")
             return
-        for genre, nombre in sorted(
-            p["types"].items(), key=lambda kv: (-kv[1], kv[0])
-        ):
+        for genre, nombre in sorted(p["types"].items(), key=lambda kv: (-kv[1], kv[0])):
             print(f"    {affichable(genre):<24} {nombre:>7}")
         print(f"  {t('Equivalent:')} ls -l /proc/{p['pid']}/fd")
         print()
@@ -358,15 +352,8 @@ class SystemFdMenuMixin:
                 ecoule = maintenant - debut
                 soft = p["soft"]
                 echantillons.append((ecoule, p["ouverts"]))
-                pct = (
-                    "—"
-                    if p["pourcentage"] is None
-                    else f"{p['pourcentage']:.1f} %"
-                )
-                print(
-                    f"  {ecoule:>7.0f} s  {p['ouverts']:>7}/{_limite(soft)}"
-                    f"  {pct}"
-                )
+                pct = "—" if p["pourcentage"] is None else f"{p['pourcentage']:.1f} %"
+                print(f"  {ecoule:>7.0f} s  {p['ouverts']:>7}/{_limite(soft)}  {pct}")
                 if ecoule >= minutes * 60:
                     break
                 dormir(intervalle)
@@ -390,9 +377,9 @@ class SystemFdMenuMixin:
         if tend["eta_s"] is not None:
             print(
                 "  "
-                + t(
-                    "At this rate, the soft limit is reached in {duree}."
-                ).format(duree=delai(tend["eta_s"]))
+                + t("At this rate, the soft limit is reached in {duree}.").format(
+                    duree=delai(tend["eta_s"])
+                )
             )
         elif tend["pente_min"] <= 0:
             print(f"  {t('No growth: the limit is not getting closer.')}")
@@ -430,10 +417,7 @@ class SystemFdMenuMixin:
         def avant():
             if system_fd.meme_processus(cible):
                 return True
-            print(
-                "  ⚠ "
-                + system_plan_menu.message(RAISONS_FD, "pid-changed", cible)
-            )
+            print("  ⚠ " + system_plan_menu.message(RAISONS_FD, "pid-changed", cible))
             return False
 
         if not system_plan_menu.appliquer(
@@ -470,27 +454,15 @@ class SystemFdMenuMixin:
             ).format(soft=t("unavailable"), hard=t("unavailable"))
         print(f"  {actuel}")
         if system_fd.sans_gestionnaire(etat):
-            print(
-                "  ⚠ "
-                + system_plan_menu.message(RAISONS_FD, "no-user-manager", {})
-            )
+            print("  ⚠ " + system_plan_menu.message(RAISONS_FD, "no-user-manager", {}))
             return
         if etat["setters"]:
-            print(
-                f"  {t('Set by, in order of application (the last one wins):')}"
-            )
+            print(f"  {t('Set by, in order of application (the last one wins):')}")
             for s in etat["setters"]:
-                print(
-                    f"    {affichable(s['path'])} ({affichable(s['value'])})"
-                )
+                print(f"    {affichable(s['path'])} ({affichable(s['value'])})")
         else:
             print(f"  {t('No file sets it: the systemd default applies.')}")
-        print(
-            "  "
-            + t("Open sessions of this account: {n}").format(
-                n=etat["sessions"]
-            )
-        )
+        print("  " + t("Open sessions of this account: {n}").format(n=etat["sessions"]))
         if etat["linger"]:
             print(
                 f"  {t('Linger is on: the user manager outlives the sessions and keeps the old limit until it restarts.')}"
@@ -541,9 +513,7 @@ class SystemFdMenuMixin:
         recharger = system_fd.plan_recharger()
         for cmd in recharger:
             print(f"  {t('Will execute:')} {shlex.join(cmd)}")
-        if system_plan_menu.oui(
-            self, t("Reload the user manager now? (y/N): ")
-        ):
+        if system_plan_menu.oui(self, t("Reload the user manager now? (y/N): ")):
             for cmd in recharger:
                 if self.execute.exec_command_live(
                     shlex.join(cmd), source_erplibre=False

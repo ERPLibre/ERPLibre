@@ -183,9 +183,7 @@ def balloon_max(value, vms, floor=0, desktop=""):
     if not mib:
         return 0, t("RAM max (balloon): unreadable value")
     rams = [
-        positive_int(
-            desktop_ram(vm.get("ram"), vm.get("desktop", desktop), floor), 0
-        )
+        positive_int(desktop_ram(vm.get("ram"), vm.get("desktop", desktop), floor), 0)
         for vm in vms or ()
     ]
     plus_haute = max(rams, default=0)
@@ -239,9 +237,7 @@ def hotplug_max(value, vms, floor=0, desktop="", max_ram=0):
     if not mib:
         return 0, t("RAM hotplug (virtio-mem): unreadable value")
     rams = [
-        positive_int(
-            desktop_ram(vm.get("ram"), vm.get("desktop", desktop), floor), 0
-        )
+        positive_int(desktop_ram(vm.get("ram"), vm.get("desktop", desktop), floor), 0)
         for vm in vms or ()
     ]
     boot = max(rams + [positive_int(max_ram, 0)])
@@ -253,9 +249,7 @@ def hotplug_max(value, vms, floor=0, desktop="", max_ram=0):
     return mib, ""
 
 
-def apply_profile(
-    entries, profile, base_vcpus, host_cpu, custom=None, desktop=""
-):
+def apply_profile(entries, profile, base_vcpus, host_cpu, custom=None, desktop=""):
     """Applique le profil de ressources aux entrées choisies.
 
     Reproduit à l'identique `TODO._qemu_prompt_resources` : un multiplicateur
@@ -413,8 +407,7 @@ def validate_vm_user(name):
         )
     if txt in VM_USER_RESERVED:
         return t(
-            "This name is already taken by an account or a group"
-            " of the images: {name}"
+            "This name is already taken by an account or a group of the images: {name}"
         ).format(name=txt)
     return None
 
@@ -720,9 +713,7 @@ def _depots_declares(version=""):
     )
     if not version:
         try:
-            with open(
-                os.path.join(racine, ".odoo-version"), encoding="utf-8"
-            ) as fh:
+            with open(os.path.join(racine, ".odoo-version"), encoding="utf-8") as fh:
                 version = fh.read().strip()
         except OSError:
             version = ""
@@ -766,9 +757,7 @@ def motifs_hors_ligne(vms):
     if absentes:
         quoi = ", ".join(f"{d} {v}" for d, v in absentes)
         motifs.append(
-            t("cache holds nothing for")
-            + f" {quoi} — "
-            + t("an offline VM will fail")
+            t("cache holds nothing for") + f" {quoi} — " + t("an offline VM will fail")
         )
     for distro, version, manque in composants:
         # Trois au plus : la liste entière tiendrait douze entrées et
@@ -844,16 +833,12 @@ def motifs_hors_ligne(vms):
         if extras:
             motif += " (" + "; ".join(extras) + ")"
         if b["selon_journal"]:
-            motif += ", " + t(
-                "according to the log: a purge can make it wrong"
-            )
+            motif += ", " + t("according to the log: a purge can make it wrong")
         motifs.append(motif)
     if manques:
         exemples = [url for b in manques for _m, url in b["manquants"]][:3]
         motifs.append(t("e.g.") + " " + ", ".join(exemples))
-        motifs.append(
-            t("fill them from Cache › Fill what offline runs lacked")
-        )
+        motifs.append(t("fill them from Cache › Fill what offline runs lacked"))
     return motifs
 
 
@@ -1180,8 +1165,7 @@ def res_row_widgets(index, vm, presets, labels=None, null=None):
         connue = valeur in choix
         widgets.append(
             Select(
-                [(RES_FMT[champ](c), c) for c in choix]
-                + [(t("free value…"), FREE)],
+                [(RES_FMT[champ](c), c) for c in choix] + [(t("free value…"), FREE)],
                 value=valeur if connue else null,
                 prompt=mots[champ],
                 id=f"v{index}_{champ}",
@@ -1295,8 +1279,7 @@ def run_deploy_progress(
             fini = self._done >= len(jobs)
             apres = f"\n  → {suite}" if (fini and suite) else ""
             self.query_one("#summary", Static).update(
-                f"  {self._done}/{len(jobs)} — "
-                f"{fmt_dur(time.time() - self._t0)}{apres}"
+                f"  {self._done}/{len(jobs)} — {fmt_dur(time.time() - self._t0)}{apres}"
             )
 
         # `thread=True` : subprocess.run est bloquant ; le faire dans un
@@ -1429,8 +1412,7 @@ def run_deploy_progress(
 
         def action_copy_all(self) -> None:
             blob = "\n".join(
-                f"───── {name} ─────\n{self._out[name]}"
-                for _jid, name, _p in jobs
+                f"───── {name} ─────\n{self._out[name]}" for _jid, name, _p in jobs
             )
             self._copy(blob, t("all logs"))
 

@@ -125,29 +125,21 @@ class LesCases(unittest.TestCase):
                 self.assertEqual(("gnome",), spec["desktops"])
                 self.assertEqual(
                     [outil],
-                    self.todo._qemu_tools_for(
-                        (outil,), "amd64", "gnome", "ubuntu"
-                    ),
+                    self.todo._qemu_tools_for((outil,), "amd64", "gnome", "ubuntu"),
                 )
                 for bureau in ("", "cinnamon"):
                     self.assertEqual(
                         [],
-                        self.todo._qemu_tools_for(
-                            (outil,), "amd64", bureau, "ubuntu"
-                        ),
+                        self.todo._qemu_tools_for((outil,), "amd64", bureau, "ubuntu"),
                     )
 
     def test_they_are_amd64_only(self):
         for outil in OUTILS:
             with self.subTest(outil=outil):
-                self.assertEqual(
-                    ("amd64",), TODO._QEMU_VM_TOOLS[outil]["arches"]
-                )
+                self.assertEqual(("amd64",), TODO._QEMU_VM_TOOLS[outil]["arches"])
                 self.assertEqual(
                     [],
-                    self.todo._qemu_tools_for(
-                        (outil,), "arm64", "gnome", "ubuntu"
-                    ),
+                    self.todo._qemu_tools_for((outil,), "arm64", "gnome", "ubuntu"),
                 )
 
     def test_every_imperative_family_gets_them(self):
@@ -170,9 +162,7 @@ class LesCases(unittest.TestCase):
                 with self.subTest(outil=outil, distro=distro):
                     self.assertEqual(
                         [outil],
-                        self.todo._qemu_tools_for(
-                            (outil,), "amd64", "gnome", distro
-                        ),
+                        self.todo._qemu_tools_for((outil,), "amd64", "gnome", distro),
                     )
             self.assertEqual(
                 [],
@@ -209,9 +199,7 @@ class LesBlocs(unittest.TestCase):
                 self.assertIn(f'(cd "{racine}" && ', base)
                 self.assertTrue(base.endswith(f" && {INSTALLEUR})"), base)
                 self.assertNotIn("--stream-deck", base)
-                deck = self.todo._qemu_erplibre_home_remote_cmd(
-                    prod, stream_deck=True
-                )
+                deck = self.todo._qemu_erplibre_home_remote_cmd(prod, stream_deck=True)
                 self.assertIn(f'(cd "{racine}" && ', deck)
                 self.assertTrue(deck.endswith(f" && {STREAM_DECK})"), deck)
 
@@ -237,9 +225,7 @@ class LesBlocs(unittest.TestCase):
             with self.subTest(outil=outil):
                 self.assertEqual(
                     "",
-                    self.todo._qemu_tools_remote_cmd(
-                        (outil,), False, "before"
-                    ),
+                    self.todo._qemu_tools_remote_cmd((outil,), False, "before"),
                 )
 
     def test_they_come_after_forgejo_and_before_the_android_sdk(self):
@@ -250,9 +236,7 @@ class LesBlocs(unittest.TestCase):
                 cmd = self.todo._qemu_after_remote_cmd(
                     ("forgejo", outil, "mobile"), False
                 )
-                self.assertLess(
-                    cmd.index("install_forgejo.sh"), cmd.index(INSTALLEUR)
-                )
+                self.assertLess(cmd.index("install_forgejo.sh"), cmd.index(INSTALLEUR))
                 self.assertLess(cmd.index(INSTALLEUR), cmd.index("gradlew"))
 
     def test_a_failure_still_fails_the_vm(self):
@@ -261,12 +245,8 @@ class LesBlocs(unittest.TestCase):
         demandée."""
         for outil in OUTILS:
             with self.subTest(outil=outil):
-                cmd = self.todo._qemu_after_remote_cmd(
-                    (outil, "mobile"), False
-                )
-                entre = cmd[
-                    cmd.index(INSTALLEUR) : cmd.index("ERPLibre mobile")
-                ]
+                cmd = self.todo._qemu_after_remote_cmd((outil, "mobile"), False)
+                entre = cmd[cmd.index(INSTALLEUR) : cmd.index("ERPLibre mobile")]
                 self.assertIn("&&", entre)
                 self.assertNotIn("|| true", entre)
 
@@ -364,9 +344,7 @@ class LesBlocs(unittest.TestCase):
                 cmd = self.todo._qemu_erplibre_remote_cmd(
                     "develop", None, False, "gnome", "", "deb", (outil,)
                 )
-                self.assertLess(
-                    cmd.index("make install_os"), cmd.index(INSTALLEUR)
-                )
+                self.assertLess(cmd.index("make install_os"), cmd.index(INSTALLEUR))
                 self.assertEqual(0, bash_n(cmd).returncode)
 
 
@@ -382,9 +360,7 @@ class LeProfil(unittest.TestCase):
         apporte ses paquets, et la VM est prête en quelques minutes. Le venv
         d'outillage passe avant lui, qui y prend repo."""
         self.assertTrue(self.commande.endswith(f" && {INSTALLEUR}"))
-        self.assertLess(
-            self.commande.index(OUTILLAGE), self.commande.index(INSTALLEUR)
-        )
+        self.assertLess(self.commande.index(OUTILLAGE), self.commande.index(INSTALLEUR))
         self.assertNotIn("make", self.commande)
         self.assertNotIn("--stream-deck", self.commande)
 
@@ -469,9 +445,7 @@ class LeProfil(unittest.TestCase):
     def test_the_checkout_is_still_cloned(self):
         """Le profil installe DEPUIS le dépôt : il le clone, et le guide le
         nomme. Il n'entre donc pas dans les commandes sans ERPLibre."""
-        self.assertTrue(
-            self.todo._qemu_installs_erplibre("develop", self.commande)
-        )
+        self.assertTrue(self.todo._qemu_installs_erplibre("develop", self.commande))
         self.assertNotIn(self.commande, self.todo._qemu_no_erplibre_cmds())
 
     def _parts(self, bureau):
@@ -509,9 +483,7 @@ class LeProfil(unittest.TestCase):
 
     def test_the_disk_keeps_the_desktop_and_checkout_margins(self):
         parts = self._parts("gnome")
-        attendu = (
-            20 + TODO.ERPLIBRE_EXTRA_DISK_GB + TODO.QEMU_DESKTOP_EXTRA_DISK_GB
-        )
+        attendu = 20 + TODO.ERPLIBRE_EXTRA_DISK_GB + TODO.QEMU_DESKTOP_EXTRA_DISK_GB
         self.assertEqual(f"{attendu}G", parts[parts.index("--disk-size") + 1])
         self.assertIn("--erplibre-dir", parts)
         self.assertNotIn("--erplibre-make", parts)
@@ -545,9 +517,7 @@ class LesLibelles(unittest.TestCase):
                 aide = " ".join(TODO._QEMU_VM_TOOLS[outil]["help"])
                 self.assertIn(commande[2:] + " in the VM's checkout", aide)
                 self.assertIn("log out", aide)
-        self.assertNotIn(
-            "--stream-deck", " ".join(TODO._QEMU_VM_TOOLS[BASE]["help"])
-        )
+        self.assertNotIn("--stream-deck", " ".join(TODO._QEMU_VM_TOOLS[BASE]["help"]))
 
     def test_only_the_deck_level_enables_the_service(self):
         """--autostart n'a de sens qu'avec --stream-deck : l'installateur
@@ -557,9 +527,7 @@ class LesLibelles(unittest.TestCase):
             "--autostart",
             todo._qemu_erplibre_home_remote_cmd(False, stream_deck=True),
         )
-        self.assertNotIn(
-            "--autostart", todo._qemu_erplibre_home_remote_cmd(False)
-        )
+        self.assertNotIn("--autostart", todo._qemu_erplibre_home_remote_cmd(False))
 
 
 if __name__ == "__main__":

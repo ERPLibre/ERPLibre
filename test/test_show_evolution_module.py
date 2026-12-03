@@ -74,9 +74,7 @@ class TestLesDepotsDesManifestes(unittest.TestCase):
 
         urls = sem.urls_des_manifestes(self.tmp.name)
         with (
-            unittest.mock.patch.object(
-                sem, "urls_des_manifestes", return_value=urls
-            ),
+            unittest.mock.patch.object(sem, "urls_des_manifestes", return_value=urls),
             unittest.mock.patch.object(
                 sem,
                 "IGNORE_REPO_LIST",
@@ -98,9 +96,7 @@ class TestLesVersionsComptees(unittest.TestCase):
     """Un relevé compte les branches des versions sorties avant sa date."""
 
     def branches_au(self, date):
-        return sem.get_branches_supported_date(
-            sem.BRANCHES_PAR_DEFAUT.split(","), date
-        )
+        return sem.get_branches_supported_date(sem.BRANCHES_PAR_DEFAUT.split(","), date)
 
     def test_default_branches_follow_the_release_table(self):
         branches = sem.BRANCHES_PAR_DEFAUT.split(",")
@@ -109,12 +105,8 @@ class TestLesVersionsComptees(unittest.TestCase):
         self.assertIn("20.0", branches)
 
     def test_the_last_snapshot_counts_every_released_version(self):
-        self.assertEqual(
-            self.branches_au(datetime.date(2023, 1, 1))[-1], "16.0"
-        )
-        self.assertEqual(
-            self.branches_au(datetime.date(2027, 1, 1))[-1], "20.0"
-        )
+        self.assertEqual(self.branches_au(datetime.date(2023, 1, 1))[-1], "16.0")
+        self.assertEqual(self.branches_au(datetime.date(2027, 1, 1))[-1], "20.0")
 
 
 class TestLaLectureDesManifestes(unittest.TestCase):

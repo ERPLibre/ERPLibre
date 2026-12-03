@@ -42,9 +42,7 @@ class TestClasserFichier(unittest.TestCase):
         )
 
     def test_autre_html_reste_du_code(self):
-        self.assertEqual(
-            repo_stats.classer_fichier("m/static/src/x.html"), "code"
-        )
+        self.assertEqual(repo_stats.classer_fichier("m/static/src/x.html"), "code")
 
     def test_code(self):
         for chemin in (
@@ -73,12 +71,8 @@ class TestModuleDe(unittest.TestCase):
 
     def test_prefixes_du_coeur(self):
         prefixes = repo_stats.PREFIXES_ODOO_CORE
-        self.assertEqual(
-            repo_stats.module_de("addons/base/a.py", prefixes), "base"
-        )
-        self.assertEqual(
-            repo_stats.module_de("odoo/addons/web/a.py", prefixes), "web"
-        )
+        self.assertEqual(repo_stats.module_de("addons/base/a.py", prefixes), "base")
+        self.assertEqual(repo_stats.module_de("odoo/addons/web/a.py", prefixes), "web")
 
     def test_hors_prefixe_du_coeur(self):
         self.assertIsNone(
@@ -119,16 +113,12 @@ class TestAgreger(unittest.TestCase):
         res = repo_stats.agreger(lignes)
         self.assertEqual(res["modules_doc"], ["doc_seul"])
         self.assertEqual(res["modules_code"], ["avec_code"])
-        self.assertEqual(
-            res["seaux"], {"i18n": 2, "doc": 1, "code": 1, "autre": 0}
-        )
+        self.assertEqual(res["seaux"], {"i18n": 2, "doc": 1, "code": 1, "autre": 0})
 
     def test_un_seul_fichier_de_code_suffit(self):
         """Un module sort de « documentation seulement » dès le premier
         fichier de code : c'est ce qui le renvoie en relecture."""
-        lignes = repo_stats.lire_numstat(
-            "50\t0\tm/i18n/fr.po\n1\t0\tm/models/a.py\n"
-        )
+        lignes = repo_stats.lire_numstat("50\t0\tm/i18n/fr.po\n1\t0\tm/models/a.py\n")
         self.assertEqual(repo_stats.agreger(lignes)["modules_doc"], [])
 
     def test_totaux_et_langages(self):
@@ -235,15 +225,11 @@ def diagnostiquer_simule(constat, git_simule):
 
 class TestDiagnostiquer(unittest.TestCase):
     def test_a_jour(self):
-        res = diagnostiquer_simule(
-            constat_type(), GitSimule(divergence=(0, 0))
-        )
+        res = diagnostiquer_simule(constat_type(), GitSimule(divergence=(0, 0)))
         self.assertEqual(res["verdict"], "a_jour")
 
     def test_en_retard(self):
-        res = diagnostiquer_simule(
-            constat_type(), GitSimule(divergence=(0, 12))
-        )
+        res = diagnostiquer_simule(constat_type(), GitSimule(divergence=(0, 12)))
         self.assertEqual(res["verdict"], "en_retard")
 
     def test_a_rebaser_quand_la_fusion_est_propre(self):
@@ -309,9 +295,7 @@ class TestDiagnostiquer(unittest.TestCase):
         self.assertNotEqual(res["verdict"], "absorbe")
 
     def test_superficiel_non_comparable(self):
-        res = diagnostiquer_simule(
-            constat_type(), GitSimule(superficiel="true")
-        )
+        res = diagnostiquer_simule(constat_type(), GitSimule(superficiel="true"))
         self.assertEqual(res["verdict"], "non_comparable")
 
     def test_amont_injoignable_non_comparable(self):
@@ -366,9 +350,7 @@ class TestDiagnostiquer(unittest.TestCase):
         self.assertEqual(fetch[-1], "+refs/heads/18.0:refs/remotes/Amont/18.0")
 
     def test_la_cible_est_la_branche_du_remote_amont(self):
-        res = diagnostiquer_simule(
-            constat_type(), GitSimule(divergence=(0, 3))
-        )
+        res = diagnostiquer_simule(constat_type(), GitSimule(divergence=(0, 3)))
         self.assertEqual(res["cible"], "Amont/18.0")
         self.assertEqual(res["remote_amont"], "ajoute")
 
@@ -421,9 +403,7 @@ class TestDiagnostiquer(unittest.TestCase):
         self.assertNotIn("remote", commandes)
         self.assertNotIn("config", commandes)
         (fetch,) = [a for a in simule.vues if a[0] == "fetch"]
-        self.assertEqual(
-            fetch[-2:], ["https://example.org/amont/d.git", "18.0"]
-        )
+        self.assertEqual(fetch[-2:], ["https://example.org/amont/d.git", "18.0"])
 
     def test_superficiel_ne_recoit_ni_remote_ni_fetch(self):
         simule = GitSimule(superficiel="true")
@@ -448,9 +428,7 @@ class TestDepuisLeGel(unittest.TestCase):
         res = diagnostiquer_simule(constat_gele(), simule)
         self.assertEqual(res["amont_depuis_gel"], 9)
         self.assertFalse(res["amont_reecrit"])
-        self.assertIn(
-            ["rev-list", "--count", f"{BASE_GELEE}..FETCH_HEAD"], simule.vues
-        )
+        self.assertIn(["rev-list", "--count", f"{BASE_GELEE}..FETCH_HEAD"], simule.vues)
         self.assertIn(
             ["merge-base", "--is-ancestor", BASE_GELEE, "FETCH_HEAD"],
             simule.vues,
@@ -462,9 +440,7 @@ class TestDepuisLeGel(unittest.TestCase):
         self.assertIsNone(res["amont_depuis_gel"])
 
     def test_base_absente_du_clone_dit_un_amont_reecrit(self):
-        res = diagnostiquer_simule(
-            constat_gele(), GitSimule(base_presente_code=1)
-        )
+        res = diagnostiquer_simule(constat_gele(), GitSimule(base_presente_code=1))
         self.assertTrue(res["amont_reecrit"])
 
     def test_erreur_de_git_ne_tranche_pas(self):
@@ -505,9 +481,7 @@ class TestDepuisLeGel(unittest.TestCase):
         )
         reecrit = dict(base, amont_depuis_gel=None, amont_reecrit=True)
         texte = repo_upgrade.render_diagnostic([reecrit], "X", colour=False)
-        self.assertIn(
-            repo_upgrade.t("upstream rewritten since the freeze"), texte
-        )
+        self.assertIn(repo_upgrade.t("upstream rewritten since the freeze"), texte)
         sans = dict(base, base_gelee=None)
         self.assertIsNone(repo_upgrade.ligne_gel(sans))
 
@@ -586,9 +560,7 @@ class TestPrefixesModule(unittest.TestCase):
 
     def test_depot_ordinaire(self):
         self.assertEqual(
-            repo_upgrade.prefixes_module(
-                {"chemin": "odoo18.0/addons/OCA_web"}
-            ),
+            repo_upgrade.prefixes_module({"chemin": "odoo18.0/addons/OCA_web"}),
             repo_stats.PREFIXES_DEFAUT,
         )
 
@@ -606,9 +578,7 @@ class TestCumulerEtRendu(unittest.TestCase):
                 "modules_repris": [],
                 "modules_amont_doc": ["m_doc"],
                 "modules_amont_code": ["m_code"],
-                "stats_amont": {
-                    "langages": {"Python": {"ajouts": 5, "retraits": 1}}
-                },
+                "stats_amont": {"langages": {"Python": {"ajouts": 5, "retraits": 1}}},
             },
             {
                 "chemin": "d2",
@@ -620,9 +590,7 @@ class TestCumulerEtRendu(unittest.TestCase):
                 "modules_repris": [],
                 "modules_amont_doc": [],
                 "modules_amont_code": ["m_code"],
-                "stats_amont": {
-                    "langages": {"Python": {"ajouts": 2, "retraits": 0}}
-                },
+                "stats_amont": {"langages": {"Python": {"ajouts": 2, "retraits": 0}}},
             },
         ]
 
@@ -634,9 +602,7 @@ class TestCumulerEtRendu(unittest.TestCase):
         """Deux dépôts peuvent porter le même nom de module ; les fondre
         en ferait disparaître un du compte."""
         total = repo_upgrade.cumuler(self.lot())
-        self.assertEqual(
-            total["modules_code"], [("d1", "m_code"), ("d2", "m_code")]
-        )
+        self.assertEqual(total["modules_code"], [("d1", "m_code"), ("d2", "m_code")])
 
     def test_le_rendu_nomme_les_depots_non_comparables(self):
         """Un dépôt que rien n'a touché est NOMMÉ : « rien à faire » et
@@ -708,9 +674,7 @@ class TestSansInvite(unittest.TestCase):
         with patch.object(repo_upgrade.subprocess, "run") as run:
             run.return_value.returncode = 128
             run.return_value.stdout = ""
-            self.assertIsNone(
-                repo_upgrade.branches("https://example.invalid/a.git")
-            )
+            self.assertIsNone(repo_upgrade.branches("https://example.invalid/a.git"))
 
 
 def _git_reel(depot, *args):

@@ -237,9 +237,7 @@ class TestInstallationsSimultanees(unittest.TestCase):
             )
         self.assertEqual(ancienne, self.dest.read_bytes())
 
-    @unittest.skipIf(
-        os.geteuid() == 0, "root ouvre en écriture un fichier en 0444"
-    )
+    @unittest.skipIf(os.geteuid() == 0, "root ouvre en écriture un fichier en 0444")
     def test_un_lock_en_lecture_seule_verrouille_quand_meme(self):
         """Un .lock laissé par un autre compte, sans droit d'écriture, tient
         le verrou : flock ne demande qu'un descripteur ouvert."""
@@ -339,9 +337,7 @@ class TestErreursPassageres(unittest.TestCase):
         self.assertTrue(d.erreur_passagere(ConnectionResetError()))
 
     def test_une_erreur_d_url_ou_de_certificat_n_est_pas_passagere(self):
-        certificat = ssl.SSLCertVerificationError(
-            1, "certificate verify failed"
-        )
+        certificat = ssl.SSLCertVerificationError(1, "certificate verify failed")
         for exc in (
             urllib.error.URLError(certificat),
             urllib.error.URLError(ssl.SSLError(1, "wrong version number")),
@@ -372,9 +368,7 @@ class TestErreursPassageres(unittest.TestCase):
         self.addCleanup(serveur.arrete)
         with self.assertRaises(SystemExit) as sortie:
             d.download_image([serveur.url], self.dest, False, timeout=10)
-        self.assertIn(
-            f"sudo curl -fL -C - -o {self.dest}", str(sortie.exception)
-        )
+        self.assertIn(f"sudo curl -fL -C - -o {self.dest}", str(sortie.exception))
 
     def test_l_echec_d_un_remplacement_ne_propose_pas_de_reprise(self):
         """L'ancienne image est entière à `dest` : « curl -C - » y
@@ -384,9 +378,7 @@ class TestErreursPassageres(unittest.TestCase):
         serveur = Serveur(pannes=[404])
         self.addCleanup(serveur.arrete)
         with self.assertRaises(SystemExit) as sortie:
-            d.download_image(
-                [serveur.url], self.dest, False, timeout=10, remplace=True
-            )
+            d.download_image([serveur.url], self.dest, False, timeout=10, remplace=True)
         message = str(sortie.exception)
         self.assertNotIn("-C -", message)
         self.assertIn(f"sudo curl -fL -o {self.dest}", message)

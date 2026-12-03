@@ -84,9 +84,7 @@ class ReinstallHostPackages(unittest.TestCase):
         with (
             mock.patch.object(DQ, "detect_pkg_manager", return_value=_pm(key)),
             mock.patch.object(DQ.shutil, "which", return_value=None),
-            mock.patch.object(
-                DQ, "_key_file_paths", return_value=list(proprietaires)
-            ),
+            mock.patch.object(DQ, "_key_file_paths", return_value=list(proprietaires)),
             mock.patch.object(
                 DQ,
                 "package_known",
@@ -97,9 +95,7 @@ class ReinstallHostPackages(unittest.TestCase):
                 "file_owner",
                 side_effect=lambda _pm_key, c: proprietaires.get(c, []),
             ),
-            mock.patch.object(
-                DQ, "pacman_broken_entries", return_value=list(casses)
-            ),
+            mock.patch.object(DQ, "pacman_broken_entries", return_value=list(casses)),
             mock.patch.object(
                 DQ.os.path,
                 "exists",
@@ -143,9 +139,7 @@ class ReinstallHostPackages(unittest.TestCase):
         lancees, erreur, _ = self._lancer(
             "pacman",
             connus=("qemu-system-x86",),
-            proprietaires={
-                "/usr/bin/qemu-system-x86_64": ["qemu-sys-renamed"]
-            },
+            proprietaires={"/usr/bin/qemu-system-x86_64": ["qemu-sys-renamed"]},
         )
         self.assertIsNone(erreur)
         self.assertIn("qemu-system-x86", lancees[-1])
@@ -184,9 +178,7 @@ class ReinstallHostPackages(unittest.TestCase):
         self.assertEqual([], lancees)
 
     def test_live_pacman_lock_is_waited_for_never_removed(self):
-        lancees, erreur, _ = self._lancer(
-            "pacman", lock=True, pacman_vivant=True
-        )
+        lancees, erreur, _ = self._lancer("pacman", lock=True, pacman_vivant=True)
         self.assertIsNotNone(erreur)
         self.assertNotIn("rm ", str(erreur.code))
         self.assertEqual([], lancees)
@@ -204,9 +196,7 @@ class ReinstallHostPackages(unittest.TestCase):
             mock.patch.object(
                 DQ.shutil,
                 "which",
-                side_effect=lambda b: (
-                    "/usr/bin/x" if b == "genisoimage" else None
-                ),
+                side_effect=lambda b: "/usr/bin/x" if b == "genisoimage" else None,
             ),
             mock.patch.object(DQ, "_key_file_paths", return_value=[]),
             mock.patch.object(DQ, "package_known", return_value=False),
@@ -237,9 +227,7 @@ class PackageQueries(unittest.TestCase):
             "paquet-a: /usr/bin/outil\n"
         )
         with self._avec(0, sortie):
-            self.assertEqual(
-                ["paquet-a"], DQ.file_owner("apt", "/usr/bin/outil")
-            )
+            self.assertEqual(["paquet-a"], DQ.file_owner("apt", "/usr/bin/outil"))
 
     def test_unknown_file_has_no_owner(self):
         with self._avec(1, ""):
@@ -285,9 +273,7 @@ class SetupHostForceReinstall(unittest.TestCase):
         return ordre
 
     def test_reinstall_runs_before_the_usual_checks(self):
-        self.assertEqual(
-            ["reinstall", "tools"], self._lancer(force_reinstall=True)
-        )
+        self.assertEqual(["reinstall", "tools"], self._lancer(force_reinstall=True))
 
     def test_without_the_option_nothing_is_reinstalled(self):
         self.assertEqual(["tools"], self._lancer())
@@ -304,9 +290,7 @@ class SetupHostForceReinstall(unittest.TestCase):
 
     def test_cli_requires_setup_host(self):
         with (
-            mock.patch.object(
-                sys, "argv", ["deploy_qemu.py", "--force-reinstall"]
-            ),
+            mock.patch.object(sys, "argv", ["deploy_qemu.py", "--force-reinstall"]),
             redirect_stderr(io.StringIO()) as err,
             self.assertRaises(SystemExit),
         ):

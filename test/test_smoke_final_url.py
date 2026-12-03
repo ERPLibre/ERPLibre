@@ -22,9 +22,7 @@ import sys
 import threading
 import unittest
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..")))
 
 from script.odoo.migration import smoke_public_url as smoke  # noqa: E402
 from script.todo import todo_i18n  # noqa: E402
@@ -87,9 +85,7 @@ class TestFetchFollowsTheChain(unittest.TestCase):
     def test_a_success_also_carries_its_final_url(self):
         Chaine.fin_status = 200
         try:
-            statut, _corps, finale = smoke.fetch(
-                self.url("/depart"), timeout=5
-            )
+            statut, _corps, finale = smoke.fetch(self.url("/depart"), timeout=5)
             self.assertEqual(statut, 200)
             self.assertTrue(finale.endswith("/fin"), finale)
         finally:
@@ -99,9 +95,7 @@ class TestFetchFollowsTheChain(unittest.TestCase):
         # C'est ce qui distingue « le serveur a répondu par une erreur »
         # de « il n'a pas répondu ». Les confondre envoie chercher une
         # lenteur là où il y a une exception.
-        statut, corps, finale = smoke.fetch(
-            "http://127.0.0.1:1/jamais", timeout=1
-        )
+        statut, corps, finale = smoke.fetch("http://127.0.0.1:1/jamais", timeout=1)
         self.assertEqual(statut, 0)
         self.assertEqual(corps, "")
         self.assertEqual(finale, "http://127.0.0.1:1/jamais")
@@ -118,18 +112,14 @@ class TestFetchFollowsTheChain(unittest.TestCase):
     def test_a_page_that_answers_is_not_a_failure(self):
         Chaine.fin_status = 200
         try:
-            self.assertEqual(
-                smoke.check_urls([self.url("/depart")], timeout=5), []
-            )
+            self.assertEqual(smoke.check_urls([self.url("/depart")], timeout=5), [])
         finally:
             Chaine.fin_status = 500
 
 
 class TestTheReport(unittest.TestCase):
     def test_it_names_the_final_url_when_it_differs(self):
-        texte = smoke.render(
-            ["a", "b"], [("http://x/depart", 500, [], "http://x/fin")]
-        )
+        texte = smoke.render(["a", "b"], [("http://x/depart", 500, [], "http://x/fin")])
         self.assertIn("http://x/depart", texte)
         self.assertIn(todo_i18n.t("failed at"), texte)
         self.assertIn("http://x/fin", texte)
@@ -137,15 +127,11 @@ class TestTheReport(unittest.TestCase):
     def test_it_stays_quiet_when_they_are_the_same(self):
         # Répéter la même URL sur deux lignes n'apprend rien et allonge
         # un rapport qui peut compter trente-quatre entrées.
-        texte = smoke.render(
-            ["a"], [("http://x/page", 500, [], "http://x/page")]
-        )
+        texte = smoke.render(["a"], [("http://x/page", 500, [], "http://x/page")])
         self.assertNotIn(todo_i18n.t("failed at"), texte)
 
     def test_no_answer_is_worded_apart_from_a_status(self):
-        texte = smoke.render(
-            ["a"], [("http://x/page", 0, [], "http://x/page")]
-        )
+        texte = smoke.render(["a"], [("http://x/page", 0, [], "http://x/page")])
         self.assertIn(todo_i18n.t("no answer"), texte)
         self.assertNotIn("[500]", texte)
 
@@ -176,9 +162,7 @@ class TestNothingUnpacksTheFailureTupleBlindly(unittest.TestCase):
     def test_no_three_element_unpack_survives(self):
         import re
 
-        motif = re.compile(
-            r"for\s+[a-z_]+,\s*[a-z_]+,\s*[a-z_]+\s+in\s+lst_failure"
-        )
+        motif = re.compile(r"for\s+[a-z_]+,\s*[a-z_]+,\s*[a-z_]+\s+in\s+lst_failure")
         trouves = motif.findall(self.source())
         self.assertEqual(trouves, [], f"dépaquetage à trois : {trouves}")
 

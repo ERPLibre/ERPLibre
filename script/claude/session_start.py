@@ -64,9 +64,7 @@ def lignes_travail(racine, t):
         return []
     statut = _git(racine, "status", "--porcelain") or ""
     non_commites = len([x for x in statut.splitlines() if x.strip()])
-    non_pousses = _git(
-        racine, "rev-list", "--count", "HEAD", "--not", "--remotes"
-    )
+    non_pousses = _git(racine, "rev-list", "--count", "HEAD", "--not", "--remotes")
     ligne = f"🌿 {t('Branch:')} {branche}"
     morceaux = []
     if non_commites:

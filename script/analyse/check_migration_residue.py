@@ -82,9 +82,7 @@ from __future__ import annotations
 import os
 import sys
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..")))
 
 try:
     from script.todo.todo_i18n import t
@@ -233,9 +231,7 @@ def inspect(database, config_path=None):
             ).strip()
             resultats[controle["key"]] = int(brut.splitlines()[0])
         except Exception as exc:  # noqa: BLE001 - on rapporte, on ne meurt pas
-            resultats[controle["key"]] = {
-                "error": str(exc).splitlines()[0][:120]
-            }
+            resultats[controle["key"]] = {"error": str(exc).splitlines()[0][:120]}
     return resultats
 
 
@@ -313,9 +309,7 @@ def extrait_du_journal(dct, event, colour=True, avant=6):
     for ligne in extrait:
         lignes.append(paint(f"            {ligne[:150]}", "dim", colour))
     debut = max(0, rang - avant) if rang is not None else 0
-    avec_sortie = rang is not None and quality.excerpt_has_output(
-        extrait, rang - debut
-    )
+    avec_sortie = rang is not None and quality.excerpt_has_output(extrait, rang - debut)
     return lignes, avec_sortie
 
 
@@ -357,12 +351,8 @@ def verdicts_block(database, colour=True, path=None, lignes_avant=6):
                 colour,
             )
         )
-        lignes.append(
-            paint(f"          {event['detail'][:120]}", "dim", colour)
-        )
-        bloc, avec_sortie = extrait_du_journal(
-            dct, event, colour, lignes_avant
-        )
+        lignes.append(paint(f"          {event['detail'][:120]}", "dim", colour))
+        bloc, avec_sortie = extrait_du_journal(dct, event, colour, lignes_avant)
         sortie_presente = sortie_presente or avec_sortie
         lignes.extend(bloc)
     lignes.append("")
@@ -396,9 +386,7 @@ def render(database, resultats, version=None, colour=True):
 
     if not trouve and not illisibles:
         lignes.append(
-            paint(
-                f"✅ {t('None of the checks found anything.')}", "ok", colour
-            )
+            paint(f"✅ {t('None of the checks found anything.')}", "ok", colour)
         )
         lignes.append(
             paint(
@@ -454,18 +442,14 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     try:
-        lib_analyse.require_odoo_database(
-            args.database, config_path=args.config
-        )
+        lib_analyse.require_odoo_database(args.database, config_path=args.config)
     except Exception as exc:  # noqa: BLE001
         print(f"❌ {exc}", file=sys.stderr)
         return 2
 
     resultats = inspect(args.database, args.config)
     try:
-        version = lib_analyse.database_version(
-            args.database, config_path=args.config
-        )
+        version = lib_analyse.database_version(args.database, config_path=args.config)
     except Exception:  # noqa: BLE001 - la version est un confort, pas le sujet
         version = None
     trouve, illisibles = judge(resultats)

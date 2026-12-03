@@ -246,9 +246,7 @@ class LaVmQuiTientLeDeck(unittest.TestCase):
         for proprio in (0, UID_MOI, None):
             with self.subTest(proprio=proprio):
                 self.assertIsNone(
-                    self.vm(
-                        None, self.ENTREES, driver="usbfs", owner_uid=proprio
-                    )
+                    self.vm(None, self.ENTREES, driver="usbfs", owner_uid=proprio)
                 )
 
     def test_a_node_owned_by_qemu_takes_the_mapping_name(self):
@@ -256,13 +254,9 @@ class LaVmQuiTientLeDeck(unittest.TestCase):
             with self.subTest(pilote=pilote):
                 self.assertEqual(
                     "vm-correspondance",
-                    self.vm(
-                        None, self.ENTREES, driver=pilote, owner_uid=UID_QEMU
-                    ),
+                    self.vm(None, self.ENTREES, driver=pilote, owner_uid=UID_QEMU),
                 )
-        self.assertEqual(
-            "", self.vm({}, [], driver="usbfs", owner_uid=UID_QEMU)
-        )
+        self.assertEqual("", self.vm({}, [], driver="usbfs", owner_uid=UID_QEMU))
 
     def test_libvirt_holders_skip_missing_hostdevs(self):
         appels = []
@@ -276,9 +270,7 @@ class LaVmQuiTientLeDeck(unittest.TestCase):
             return 1, ""
 
         self.assertEqual({(3, 5): "vm-essai"}, statut.libvirt_usb_holders(run))
-        self.assertTrue(
-            all(a[:3] == ("timeout", "5", "virsh") for a in appels)
-        )
+        self.assertTrue(all(a[:3] == ("timeout", "5", "virsh") for a in appels))
         self.assertTrue(all("--readonly" in a for a in appels))
         self.assertIsNone(statut.libvirt_usb_holders(lambda argv: (None, "")))
 
@@ -361,9 +353,7 @@ class LaCollecte(unittest.TestCase):
         self.assertEqual(
             {
                 "extension_linked": False,
-                "venv": os.access(
-                    RACINE / ".venv.streamdeck/bin/python", os.X_OK
-                ),
+                "venv": os.access(RACINE / ".venv.streamdeck/bin/python", os.X_OK),
                 "udev_rule": False,
                 "extension": {"state": None, "error": ""},
                 "journal": {"read": False, "failed": [], "visible": False},
@@ -507,9 +497,7 @@ class LaCollecte(unittest.TestCase):
         self.assertEqual([], recu["lock_pids"])
         self.assertIn("Deck lock: free", statut.status_lines(recu))
         verrou = {k: recu[k] for k in ("lock", "lock_running", "lock_pids")}
-        problemes = statut.diagnosis_lines(
-            faits(unit_active="failed", **verrou)
-        )
+        problemes = statut.diagnosis_lines(faits(unit_active="failed", **verrou))
         self.assertNotIn("kill", repr(problemes))
 
 
@@ -524,9 +512,7 @@ class LeNiveauInstalle(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.racine)
 
     def lier_extension(self):
-        dossier = os.path.join(
-            self.home, ".local/share/gnome-shell/extensions"
-        )
+        dossier = os.path.join(self.home, ".local/share/gnome-shell/extensions")
         os.makedirs(dossier)
         os.symlink(self.racine, os.path.join(dossier, statut.EXTENSION_UUID))
 
@@ -620,8 +606,7 @@ class LEtat(unittest.TestCase):
             )
         )
         self.assertIn(
-            "Service: enabled, inactive, program tiler"
-            " — idle, the deck is in a VM",
+            "Service: enabled, inactive, program tiler — idle, the deck is in a VM",
             lignes,
         )
         self.assertIn(
@@ -650,9 +635,7 @@ class LEtat(unittest.TestCase):
     def test_a_lock_naming_a_process_gone_says_so(self):
         self.assertIn(
             "Deck lock: held by game (PID 777, no longer running)",
-            statut.status_lines(
-                faits(lock=("777", "game"), lock_running=False)
-            ),
+            statut.status_lines(faits(lock=("777", "game"), lock_running=False)),
         )
 
     def test_nothing_installed_and_nothing_read(self):
@@ -667,9 +650,7 @@ class LEtat(unittest.TestCase):
         )
         self.assertEqual("Level: not installed", lignes[0])
         self.assertEqual("Extension: not loaded in this session", lignes[1])
-        self.assertEqual(
-            "Indicators: journal not readable by this user", lignes[2]
-        )
+        self.assertEqual("Indicators: journal not readable by this user", lignes[2])
         self.assertEqual("Decks plugged in: none", lignes[6])
 
     def test_a_journal_with_lines_but_no_enabled_stays_not_read(self):
@@ -704,20 +685,14 @@ class LEtat(unittest.TestCase):
 
     def test_status_lists_the_plugins_that_are_off(self):
         f = faits()
-        f["settings"] = dict(
-            f["settings"], DECK_PLUGINS_OFF=" tiling , ,sound,"
-        )
+        f["settings"] = dict(f["settings"], DECK_PLUGINS_OFF=" tiling , ,sound,")
         lignes = statut.status_lines(f)
         self.assertEqual("Games: on", lignes[4])
         self.assertEqual("Plugins off: tiling, sound", lignes[5])
 
     def test_status_has_no_plugin_line_when_none_is_off(self):
         self.assertFalse(
-            [
-                ligne
-                for ligne in statut.status_lines(faits())
-                if "Plugins" in ligne
-            ]
+            [ligne for ligne in statut.status_lines(faits()) if "Plugins" in ligne]
         )
 
 
@@ -734,9 +709,7 @@ class LaPeriodeDansLEtat(unittest.TestCase):
     def test_status_has_no_line_for_the_default(self):
         for valeur in ("1", "1.0", "abc", "61"):
             f = faits()
-            f["settings"] = dict(
-                f["settings"], DECK_SESSION_REFRESH_SEC=valeur
-            )
+            f["settings"] = dict(f["settings"], DECK_SESSION_REFRESH_SEC=valeur)
             self.assertFalse(
                 [l for l in statut.status_lines(f) if "refresh" in l],
                 valeur,
@@ -745,9 +718,7 @@ class LaPeriodeDansLEtat(unittest.TestCase):
     def test_diagnosis_names_an_invalid_period_and_the_menu_path(self):
         for valeur in ("abc", "0.4", "61", ""):
             f = faits()
-            f["settings"] = dict(
-                f["settings"], DECK_SESSION_REFRESH_SEC=valeur
-            )
+            f["settings"] = dict(f["settings"], DECK_SESSION_REFRESH_SEC=valeur)
             self.assertIn(
                 (
                     "Invalid DECK_SESSION_REFRESH_SEC: %r" % valeur,
@@ -760,21 +731,15 @@ class LaPeriodeDansLEtat(unittest.TestCase):
     def test_diagnosis_accepts_valid_and_absent_periods(self):
         for valeur in ("1", "0.5", "60", " 2 "):
             f = faits()
-            f["settings"] = dict(
-                f["settings"], DECK_SESSION_REFRESH_SEC=valeur
-            )
+            f["settings"] = dict(f["settings"], DECK_SESSION_REFRESH_SEC=valeur)
             self.assertFalse(
                 [p for p in statut.diagnosis_lines(f) if "REFRESH" in p[0]]
             )
         f = faits()
         f["settings"] = {
-            k: v
-            for k, v in f["settings"].items()
-            if k != "DECK_SESSION_REFRESH_SEC"
+            k: v for k, v in f["settings"].items() if k != "DECK_SESSION_REFRESH_SEC"
         }
-        self.assertFalse(
-            [p for p in statut.diagnosis_lines(f) if "REFRESH" in p[0]]
-        )
+        self.assertFalse([p for p in statut.diagnosis_lines(f) if "REFRESH" in p[0]])
 
 
 class LeDiagnostic(unittest.TestCase):
@@ -783,9 +748,7 @@ class LeDiagnostic(unittest.TestCase):
         self.addCleanup(setattr, todo_i18n, "_current_lang", None)
 
     def corrections(self, **changes):
-        return [
-            fix for _probleme, fix in statut.diagnosis_lines(faits(**changes))
-        ]
+        return [fix for _probleme, fix in statut.diagnosis_lines(faits(**changes))]
 
     def test_a_sound_workstation_has_nothing_to_fix(self):
         self.assertEqual([], statut.diagnosis_lines(faits(lock=None)))
@@ -809,9 +772,7 @@ class LeDiagnostic(unittest.TestCase):
     def test_not_installed_stops_there(self):
         self.assertEqual(
             [("ERPLibre Home is not installed", "make erplibre_home_install")],
-            statut.diagnosis_lines(
-                faits(extension_linked=False, venv=False, decks=[])
-            ),
+            statut.diagnosis_lines(faits(extension_linked=False, venv=False, decks=[])),
         )
 
     def test_each_probe_names_its_fix(self):
@@ -1022,17 +983,13 @@ class LeDiagnostic(unittest.TestCase):
 
     def test_checked_ids_stop_where_the_list_stops(self):
         problemes, verifies = statut.diagnosis_checked(faits(venv=False))
-        self.assertEqual(
-            ["streamdeck_level_missing"], [p[0] for p in problemes]
-        )
+        self.assertEqual(["streamdeck_level_missing"], [p[0] for p in problemes])
         self.assertIn("journal_unreadable", verifies)
         self.assertNotIn("unit_stopped", verifies)
         self.assertNotIn("udev_rule_missing", verifies)
 
     def test_a_disabled_unit_is_a_choice_not_a_problem(self):
-        self.assertEqual(
-            [], self.corrections(unit_enabled="disabled", lock=None)
-        )
+        self.assertEqual([], self.corrections(unit_enabled="disabled", lock=None))
 
     def test_an_unreadable_state_is_not_called_wrong(self):
         problemes = statut.diagnosis_lines(
@@ -1051,9 +1008,7 @@ class LeDiagnostic(unittest.TestCase):
     def test_program_none_does_not_ask_to_start(self):
         self.assertEqual(
             [],
-            self.corrections(
-                settings={"DECK_PROGRAM": "none"}, unit_active="inactive"
-            ),
+            self.corrections(settings={"DECK_PROGRAM": "none"}, unit_active="inactive"),
         )
 
     def test_diagnosis_names_an_unknown_games_value(self):
@@ -1069,9 +1024,7 @@ class LeDiagnostic(unittest.TestCase):
 
     def test_diagnosis_names_an_unknown_plugin_id(self):
         f = faits()
-        f["settings"] = dict(
-            f["settings"], DECK_PLUGINS_OFF="tiling, nope ,sound"
-        )
+        f["settings"] = dict(f["settings"], DECK_PLUGINS_OFF="tiling, nope ,sound")
         problemes = statut.diagnosis_lines(f)
         self.assertEqual(
             [
@@ -1086,9 +1039,7 @@ class LeDiagnostic(unittest.TestCase):
     def test_diagnosis_accepts_known_plugin_ids(self):
         f = faits()
         f["settings"] = dict(f["settings"], DECK_PLUGINS_OFF="tiling,sound")
-        self.assertFalse(
-            [p for p in statut.diagnosis_lines(f) if "PLUGINS" in p[0]]
-        )
+        self.assertFalse([p for p in statut.diagnosis_lines(f) if "PLUGINS" in p[0]])
 
 
 class LesTraductions(unittest.TestCase):

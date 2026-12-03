@@ -46,8 +46,7 @@ class KdbxManager:
             )
         if not kdbx_file_path:
             _logger.error(
-                "KDBX is not configured, please fill"
-                f" {self._config_file.CONFIG_FILE}"
+                f"KDBX is not configured, please fill {self._config_file.CONFIG_FILE}"
             )
             return None
 
@@ -58,9 +57,7 @@ class KdbxManager:
             _logger.error("pykeepass is not installed")
             return None
 
-        kdbx_password = self._config_file.get_config_value(
-            ["kdbx", "password"]
-        )
+        kdbx_password = self._config_file.get_config_value(["kdbx", "password"])
         if kdbx_password:
             # Mot de passe pris dans la configuration : personne à qui
             # redemander, mais il peut être faux — le dire au lieu de

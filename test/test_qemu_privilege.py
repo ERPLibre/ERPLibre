@@ -46,9 +46,7 @@ class Sondage(unittest.TestCase):
 
     def test_reachable_means_no_sudo(self):
         with (
-            mock.patch.object(
-                qp.shutil, "which", return_value="/usr/bin/virsh"
-            ),
+            mock.patch.object(qp.shutil, "which", return_value="/usr/bin/virsh"),
             mock.patch.object(qp.os, "geteuid", return_value=1000),
             self._sonde(0),
         ):
@@ -57,9 +55,7 @@ class Sondage(unittest.TestCase):
 
     def test_unreachable_means_sudo(self):
         with (
-            mock.patch.object(
-                qp.shutil, "which", return_value="/usr/bin/virsh"
-            ),
+            mock.patch.object(qp.shutil, "which", return_value="/usr/bin/virsh"),
             mock.patch.object(qp.os, "geteuid", return_value=1000),
             self._sonde(1),
         ):
@@ -68,9 +64,7 @@ class Sondage(unittest.TestCase):
 
     def test_root_never_needs_sudo(self):
         with (
-            mock.patch.object(
-                qp.shutil, "which", return_value="/usr/bin/virsh"
-            ),
+            mock.patch.object(qp.shutil, "which", return_value="/usr/bin/virsh"),
             mock.patch.object(qp.os, "geteuid", return_value=0),
             self._sonde(1),
         ):
@@ -89,9 +83,7 @@ class Sondage(unittest.TestCase):
         """Chaque entrée de menu la demande : un virsh par commande se
         verrait."""
         with (
-            mock.patch.object(
-                qp.shutil, "which", return_value="/usr/bin/virsh"
-            ),
+            mock.patch.object(qp.shutil, "which", return_value="/usr/bin/virsh"),
             mock.patch.object(qp.os, "geteuid", return_value=1000),
         ):
             with self._sonde(0) as run:
@@ -103,13 +95,9 @@ class Sondage(unittest.TestCase):
         """Un virsh qui n'arrive pas au bout ne prouve pas l'accès : mieux
         vaut une invite de mot de passe qu'une commande refusée."""
         with (
-            mock.patch.object(
-                qp.shutil, "which", return_value="/usr/bin/virsh"
-            ),
+            mock.patch.object(qp.shutil, "which", return_value="/usr/bin/virsh"),
             mock.patch.object(qp.os, "geteuid", return_value=1000),
-            mock.patch.object(
-                qp.subprocess, "run", side_effect=OSError("boom")
-            ),
+            mock.patch.object(qp.subprocess, "run", side_effect=OSError("boom")),
         ):
             self.assertTrue(qp.needs_sudo())
 
@@ -125,9 +113,7 @@ class AvertissementAvantInstallation(unittest.TestCase):
     def _rendu(self, joignable, declare, actif):
         with (
             mock.patch.object(qp, "libvirt_reachable", return_value=joignable),
-            mock.patch.object(
-                qp, "group_state", return_value=(declare, actif)
-            ),
+            mock.patch.object(qp, "group_state", return_value=(declare, actif)),
         ):
             buf = io.StringIO()
             with redirect_stdout(buf):
@@ -168,9 +154,7 @@ class LUriEstToujoursExplicite(unittest.TestCase):
             with mock.patch.object(qp, "needs_sudo", return_value=besoin):
                 argv = qp.virsh_argv("list", "--all")
                 self.assertIn("--connect", argv)
-                self.assertEqual(
-                    qp.LIBVIRT_URI, argv[argv.index("--connect") + 1]
-                )
+                self.assertEqual(qp.LIBVIRT_URI, argv[argv.index("--connect") + 1])
                 self.assertIn(f"--connect {qp.LIBVIRT_URI}", qp.virsh_cmd("x"))
 
     def test_sudo_only_when_the_probe_asks_for_it(self):
@@ -190,9 +174,7 @@ class LUriEstToujoursExplicite(unittest.TestCase):
             for num, ligne in enumerate(source.splitlines(), 1):
                 if '"virsh"' not in ligne and "}virsh " not in ligne:
                     continue
-                voisin = "\n".join(
-                    source.splitlines()[max(0, num - 4) : num + 4]
-                )
+                voisin = "\n".join(source.splitlines()[max(0, num - 4) : num + 4])
                 self.assertIn(
                     "--connect",
                     voisin,
@@ -228,9 +210,7 @@ class LePathDesOutilsSysteme(unittest.TestCase):
     def test_the_active_venv_is_dropped_even_without_the_name(self):
         """Un venv hors du dépôt ne porte pas « .venv » : VIRTUAL_ENV le
         désigne, et c'est ce nom-là qui tranche."""
-        with mock.patch.dict(
-            qp.os.environ, {"VIRTUAL_ENV": "/opt/env"}, clear=False
-        ):
+        with mock.patch.dict(qp.os.environ, {"VIRTUAL_ENV": "/opt/env"}, clear=False):
             propre = qp.system_path("/opt/env/bin:/usr/bin")
         self.assertEqual("/usr/bin", propre)
 

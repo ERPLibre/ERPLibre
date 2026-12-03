@@ -38,9 +38,7 @@ class TestKeyringSafety(unittest.TestCase):
         return backend
 
     def test_secretservice_is_safe(self):
-        backend = self._with_backend(
-            "keyring.backends.SecretService", "Keyring"
-        )
+        backend = self._with_backend("keyring.backends.SecretService", "Keyring")
         with patch("keyring.get_keyring", return_value=backend):
             self.assertTrue(keyring_is_safe())
 
@@ -50,9 +48,7 @@ class TestKeyringSafety(unittest.TestCase):
             self.assertTrue(keyring_is_safe())
 
     def test_windows_is_safe(self):
-        backend = self._with_backend(
-            "keyring.backends.Windows", "WinVaultKeyring"
-        )
+        backend = self._with_backend("keyring.backends.Windows", "WinVaultKeyring")
         with patch("keyring.get_keyring", return_value=backend):
             self.assertTrue(keyring_is_safe())
 
@@ -119,9 +115,7 @@ class TestCreateKdbxPermissions(unittest.TestCase):
             with open(path, "wb"):
                 pass
 
-        with patch(
-            "pykeepass.create_database", side_effect=fake_create_database
-        ):
+        with patch("pykeepass.create_database", side_effect=fake_create_database):
             create_kdbx(self.path, "motdepasse")
 
         self.assertEqual(seen["umask"], 0o077)
@@ -188,9 +182,7 @@ class TestKeyringBranch(unittest.TestCase):
     def test_set_and_get_through_keyring(self):
         vault = {}
         with (
-            patch(
-                "script.todo.mail.secrets.keyring_is_safe", return_value=True
-            ),
+            patch("script.todo.mail.secrets.keyring_is_safe", return_value=True),
             patch(
                 "keyring.set_password",
                 side_effect=lambda s, u, p: vault.__setitem__((s, u), p),
@@ -207,9 +199,7 @@ class TestKeyringBranch(unittest.TestCase):
         # `keyring.get_keyring` est patché AUSSI : le message d'erreur passe par
         # keyring_backend_name(), qui interrogerait sinon le vrai trousseau.
         with (
-            patch(
-                "script.todo.mail.secrets.keyring_is_safe", return_value=False
-            ),
+            patch("script.todo.mail.secrets.keyring_is_safe", return_value=False),
             patch("keyring.get_keyring", return_value=MagicMock()),
         ):
             with self.assertRaises(SecretError) as ctx:

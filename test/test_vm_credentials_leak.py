@@ -139,9 +139,7 @@ class _Home:
         ssh = Path(self.dir) / ".ssh"
         ssh.mkdir(mode=0o700)
         (ssh / "id_ed25519").write_text("cle privee factice\n")
-        (ssh / "id_ed25519.pub").write_text(
-            "ssh-ed25519 AAAAfactice essai@exemple\n"
-        )
+        (ssh / "id_ed25519.pub").write_text("ssh-ed25519 AAAAfactice essai@exemple\n")
         self.pub = str(ssh / "id_ed25519.pub")
 
 
@@ -181,9 +179,7 @@ async def _remplit(app, compte, sonde, garder, apercu):
         app._hist_settle()
         vu["historique"] = repr(app._hist.entries)
         vu["libelles"] = [e["label"] for e in app._hist.entries]
-        vu["describe"] = describe(
-            origine, app._hist_snapshot(), app._hist_info()
-        )
+        vu["describe"] = describe(origine, app._hist_snapshot(), app._hist_info())
         vu["valeurs"] = repr(app._form_values())
         app.action_preview()
         await pilote.pause()
@@ -191,9 +187,7 @@ async def _remplit(app, compte, sonde, garder, apercu):
         await pilote.pause()
         app.action_dump_state()
         await pilote.pause()
-        vu["notifications"] = " ".join(
-            str(n.message) for n in app._notifications
-        )
+        vu["notifications"] = " ".join(str(n.message) for n in app._notifications)
         app.action_deploy()
         await pilote.pause()
     vu["spec"] = app._result["spec"]
@@ -219,9 +213,7 @@ def _deploie(todo, spec):
     todo._qemu_vm_meta = lambda nom, mod: ("debian", "13", "amd64")
     sortie = io.StringIO()
     with (
-        mock.patch.object(
-            mon, "subprocess", _SubprocessSansPopen(vu["lancements"])
-        ),
+        mock.patch.object(mon, "subprocess", _SubprocessSansPopen(vu["lancements"])),
         mock.patch.object(mon, "local_uuid", lambda nom: "uuid-essai"),
         mock.patch.object(mon, "run_monitor", lambda *a, **k: None),
         contextlib.redirect_stdout(sortie),
@@ -268,9 +260,7 @@ class _Chaine:
             apercu.append(construire(vm, spec, dry)) or (apercu[-1])
         )
         app = run_deploy_form(ctx, run_app=False)
-        cls.form = asyncio.run(
-            _remplit(app, cls.COMPTE, cls.SONDE, cls.GARDER, apercu)
-        )
+        cls.form = asyncio.run(_remplit(app, cls.COMPTE, cls.SONDE, cls.GARDER, apercu))
         cls.secret = cls.todo._qemu_vm_secret
         spec = dict(cls.form["spec"])
         modele = spec["vms"][0]
@@ -333,9 +323,7 @@ class _Chaine:
     def test_the_chain_ran_end_to_end(self):
         """Garde des autres tests : une chaîne qui n'aurait rien produit
         passerait tous les « assertNotIn »."""
-        self.assertEqual(
-            set(SAVEURS), {n for _i, n, _p in self.deploie["jobs"]}
-        )
+        self.assertEqual(set(SAVEURS), {n for _i, n, _p in self.deploie["jobs"]})
         self.assertEqual(set(SAVEURS), set(self.entrees))
         self.assertEqual(3, len(self.deploie["lancements"]))
         self.assertEqual(set(SAVEURS), set(self.lancements))
@@ -377,8 +365,7 @@ class _Chaine:
         """La même empreinte, vérifiée contre le mot de passe, dans chaque
         commande de création, dans l'aperçu et dans chaque .spec.json."""
         empreintes = {
-            _parts_option(self.parts(nom), "--password-hash")
-            for nom in SAVEURS
+            _parts_option(self.parts(nom), "--password-hash") for nom in SAVEURS
         }
         for chemin, contenu in self.disque.items():
             if chemin.endswith(".spec.json"):
@@ -404,9 +391,7 @@ class _Chaine:
     # ------------------------------------------------------------------ #
     def test_the_account_reaches_every_ssh(self):
         compte = self.COMPTE or VM_USER_DEFAULT
-        config = next(
-            v for c, v in self.disque.items() if c.endswith(".ssh/config")
-        )
+        config = next(v for c, v in self.disque.items() if c.endswith(".ssh/config"))
         for nom, ip in IPS.items():
             self.assertEqual(compte, _parts_option(self.parts(nom), "--user"))
             self.assertRegex(
@@ -421,9 +406,7 @@ class _Chaine:
             self.assertIn(f"u={compte}; ", enveloppe)
             if compte != VM_USER_DEFAULT:
                 self.assertNotIn(f"{VM_USER_DEFAULT}@", enveloppe)
-            spec_vm = json.loads(
-                Path(entree["spec_file"]).read_text(encoding="utf-8")
-            )
+            spec_vm = json.loads(Path(entree["spec_file"]).read_text(encoding="utf-8"))
             self.assertEqual(compte, spec_vm["user"])
         self.assertEqual(compte, self.todo._qemu_vm_user("fuite-gnome"))
 
@@ -438,8 +421,7 @@ class _Chaine:
         self.assertFalse(hasattr(TODO, "QEMU_DESKTOP_RDP_PASSWORD"))
         lectures = (
             f'grdctl --system rdp set-credentials "$1" < {VM_LOGIN_FILE}',
-            "grdctl --system rdp set-credentials "
-            f'"$1" "$(cat {VM_LOGIN_FILE})"',
+            f'grdctl --system rdp set-credentials "$1" "$(cat {VM_LOGIN_FILE})"',
         )
         for nom, saveur in SAVEURS.items():
             cmd = self.entrees[nom]["remote_cmd"]
@@ -514,9 +496,7 @@ class _Chaine:
         compte = self.COMPTE or VM_USER_DEFAULT
         lignes = argv.splitlines()
         depot = [x for x in lignes if f"cat > {VM_LOGIN_FILE}" in x]
-        installe = [
-            x for x in lignes if mon.INSTALL_TAG in x and x not in depot
-        ]
+        installe = [x for x in lignes if mon.INSTALL_TAG in x and x not in depot]
         self.assertEqual(1, len(depot))
         self.assertEqual(1, len(installe))
         self.assertIn(f"{compte}@{IPS['fuite-gnome']}", depot[0])
@@ -527,9 +507,7 @@ class _Chaine:
         self.assertLess(lignes.index(depot[0]), lignes.index(installe[0]))
         # Aucun ssh, le dépôt compris, n'hérite de la variable : l'enveloppe
         # l'a retirée de son environnement dès son premier pas.
-        self.assertFalse(
-            [x[:40] for x in lignes if x.startswith("ENV|")], argv[:200]
-        )
+        self.assertFalse([x[:40] for x in lignes if x.startswith("ENV|")], argv[:200])
         self.assertTrue(depot[0].startswith("|"), depot[0][:20])
         self.assertTrue(installe[0].startswith("|"), installe[0][:20])
         self.assertIn(f"{mon.EXIT_MARKER} 0", journal)
@@ -545,9 +523,7 @@ class TestChosenPassword(_Chaine, unittest.TestCase):
         self.assertEqual(SONDE, self.secret)
         self.assertFalse(self.form["spec"]["login_default"])
         self.assertEqual(COMPTE, self.form["spec"]["user"])
-        self.assertTrue(
-            any(COMPTE in libelle for libelle in self.form["libelles"])
-        )
+        self.assertTrue(any(COMPTE in libelle for libelle in self.form["libelles"]))
 
     def test_only_the_gnome_vm_receives_it(self):
         self.assertEqual(
@@ -583,9 +559,7 @@ class TestChosenPassword(_Chaine, unittest.TestCase):
         appels = []
         todo = self.todo
         todo.execute = mock.Mock()
-        todo.execute.exec_command_live = lambda cmd, **k: appels.append(
-            (cmd, k)
-        )
+        todo.execute.exec_command_live = lambda cmd, **k: appels.append((cmd, k))
         todo._qemu_wait_ssh = lambda ip, user=VM_USER_DEFAULT: True
         spec = dict(self.spec, monitor=False)
         spec["install"] = dict(spec["install"], monitor=False)
@@ -594,9 +568,7 @@ class TestChosenPassword(_Chaine, unittest.TestCase):
             mock.patch.object(
                 todo,
                 "_qemu_deploy_jobs_cli",
-                lambda jobs, w, stdin=None: [
-                    (n, 0, "", 0.1) for _i, n, _p in jobs
-                ],
+                lambda jobs, w, stdin=None: [(n, 0, "", 0.1) for _i, n, _p in jobs],
             ),
             contextlib.redirect_stdout(sortie),
         ):
@@ -672,9 +644,7 @@ class TestDefaultAccount(_Chaine, unittest.TestCase):
     def test_the_password_is_in_no_command(self):
         for cmd in self.commandes():
             self.assertNotIn("--password ", cmd)
-            self.assertNotRegex(
-                cmd, rf"set-credentials \S+ '?{VM_PASSWORD_DEFAULT}"
-            )
+            self.assertNotRegex(cmd, rf"set-credentials \S+ '?{VM_PASSWORD_DEFAULT}")
 
     def test_the_password_is_not_printed(self):
         """Le sommaire nomme le défaut public, à dessein ; rien d'autre."""
@@ -689,9 +659,7 @@ class TestDefaultAccount(_Chaine, unittest.TestCase):
     def test_the_gnome_wrapper_delivers_through_stdin_only(self):
         _journal, argv, stdin = self.joue_enveloppe("fuite-gnome")
         self.assertEqual(VM_PASSWORD_DEFAULT + "\n", stdin)
-        self.assertNotIn(
-            f'set-credentials "$(id -un)" {VM_PASSWORD_DEFAULT}', argv
-        )
+        self.assertNotIn(f'set-credentials "$(id -un)" {VM_PASSWORD_DEFAULT}', argv)
 
 
 class TestProxmoxChain(unittest.TestCase):
@@ -751,12 +719,8 @@ class TestProxmoxChain(unittest.TestCase):
         cls.lancements = []
         sortie = io.StringIO()
         with (
-            mock.patch.object(
-                deploy_form_lib, "run_deploy_progress", progression
-            ),
-            mock.patch.object(
-                mon, "subprocess", _SubprocessSansPopen(cls.lancements)
-            ),
+            mock.patch.object(deploy_form_lib, "run_deploy_progress", progression),
+            mock.patch.object(mon, "subprocess", _SubprocessSansPopen(cls.lancements)),
             mock.patch.object(mon, "run_monitor", lambda *a, **k: None),
             contextlib.redirect_stdout(sortie),
         ):
@@ -764,9 +728,7 @@ class TestProxmoxChain(unittest.TestCase):
         cls.stdout = sortie.getvalue()
         cls.disque = _fichiers(cls.home.dir)
         session = next(c for c in cls.disque if c.endswith("session.json"))
-        cls.entrees = {
-            v["name"]: v for v in json.loads(cls.disque[session])["vms"]
-        }
+        cls.entrees = {v["name"]: v for v in json.loads(cls.disque[session])["vms"]}
 
     def creation(self, nom):
         return next(" ".join(a) for n, _l, a in self.travaux if n == nom)
@@ -796,9 +758,7 @@ class TestProxmoxChain(unittest.TestCase):
             self.assertNotIn(empreinte, redact_secrets(creation))
 
     def test_the_account_reaches_every_ssh(self):
-        config = next(
-            v for c, v in self.disque.items() if c.endswith(".ssh/config")
-        )
+        config = next(v for c, v in self.disque.items() if c.endswith(".ssh/config"))
         for nom in SAVEURS:
             self.assertRegex(
                 config, rf"Host \S+\+{nom}\n(    .*\n)*?    User {COMPTE}\n"
@@ -807,9 +767,7 @@ class TestProxmoxChain(unittest.TestCase):
             self.assertEqual(COMPTE, entree["user"])
             self.assertTrue(entree["ssh"].startswith(f"ssh {COMPTE}@"))
             self.assertTrue(
-                mon.vm_ssh_prefix(entree).endswith(
-                    f" {COMPTE}@{entree['pve']['addr']}"
-                )
+                mon.vm_ssh_prefix(entree).endswith(f" {COMPTE}@{entree['pve']['addr']}")
             )
         for lance in self.lancements:
             self.assertIn(f"u={COMPTE}; ", lance["argv"][-1])
@@ -832,12 +790,8 @@ class TestProxmoxChain(unittest.TestCase):
 
     def test_the_kept_spec_holds_the_hash_not_the_password(self):
         for nom in SAVEURS:
-            spec_vm = json.loads(
-                Path(self.entrees[nom]["spec_file"]).read_text()
-            )
-            self.assertEqual(
-                self.spec["password_hash"], spec_vm["password_hash"]
-            )
+            spec_vm = json.loads(Path(self.entrees[nom]["spec_file"]).read_text())
+            self.assertEqual(self.spec["password_hash"], spec_vm["password_hash"])
             self.assertEqual(COMPTE, spec_vm["user"])
             self.assertFalse(spec_vm["login_default"])
 

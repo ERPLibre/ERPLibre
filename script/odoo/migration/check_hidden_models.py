@@ -144,9 +144,7 @@ print({fin!r})
 
 
 def build_script(limite=25):
-    return SCRIPT.format(
-        limite=limite, attendus=list(ATTENDUS), debut=DEBUT, fin=FIN
-    )
+    return SCRIPT.format(limite=limite, attendus=list(ATTENDUS), debut=DEBUT, fin=FIN)
 
 
 def render(rapport):
@@ -178,13 +176,8 @@ def render(rapport):
         f"   ❌ {len(muets)} {t('model(s) nobody can see a single row of')} :"
     )
     for entree in sorted(muets, key=lambda item: -item["rows"]):
-        lignes.append(
-            f"       {entree['model']:<38} {entree['rows']:>8}"
-            f" {t('row(s)')}"
-        )
-    lignes.append(
-        f"   {t('The data is there; a global rule hides all of it.')}"
-    )
+        lignes.append(f"       {entree['model']:<38} {entree['rows']:>8} {t('row(s)')}")
+    lignes.append(f"   {t('The data is there; a global rule hides all of it.')}")
     return lignes
 
 

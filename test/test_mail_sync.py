@@ -74,9 +74,7 @@ class FakeImapTransport:
 
     def fetch_flags(self, uids):
         f = self.folders[self.selected]
-        return [
-            (u, f["messages"][u].flags) for u in uids if u in f["messages"]
-        ]
+        return [(u, f["messages"][u].flags) for u in uids if u in f["messages"]]
 
     def fetch_body(self, uid):
         return self.folders[self.selected]["bodies"][uid]
@@ -95,9 +93,7 @@ class SyncCase(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.account = account_from_preset("perso", "moi@x.ca", "generic")
-        self.store = Store(
-            self.account, mode="clear", base=Path(self.tmp.name)
-        )
+        self.store = Store(self.account, mode="clear", base=Path(self.tmp.name))
         self.store.open()
         self.imap = FakeImapTransport()
         self.syncer = Syncer(self.store, self.imap)
@@ -116,9 +112,7 @@ class TestFirstSync(SyncCase):
         self.imap.add("Sent", 1)
         report = self.syncer.sync()
         self.assertEqual(report.folders, 2)
-        self.assertEqual(
-            {f["name"] for f in self.store.folders()}, {"INBOX", "Sent"}
-        )
+        self.assertEqual({f["name"] for f in self.store.folders()}, {"INBOX", "Sent"})
 
     def test_stores_messages(self):
         self.imap.add("INBOX", 1, subject="Devis")
@@ -126,8 +120,7 @@ class TestFirstSync(SyncCase):
         report = self.syncer.sync()
         self.assertEqual(report.new_messages, 2)
         subjects = {
-            m.subject
-            for m in self.store.list_messages(self.folder_id("INBOX"))
+            m.subject for m in self.store.list_messages(self.folder_id("INBOX"))
         }
         self.assertEqual(subjects, {"Devis", "Facture"})
 
@@ -160,9 +153,7 @@ class TestFirstSync(SyncCase):
     def test_no_body_downloaded_during_sync(self):
         self.imap.add("INBOX", 1)
         self.syncer.sync()
-        self.assertFalse(
-            self.store.list_messages(self.folder_id("INBOX"))[0].has_body
-        )
+        self.assertFalse(self.store.list_messages(self.folder_id("INBOX"))[0].has_body)
 
 
 class TestIncrementalSync(SyncCase):
@@ -291,9 +282,7 @@ class TestNoselectContainers(SyncCase):
         """Le contrôle qui compte : sauter le parent ne doit pas sauter ce
         qu'il contient."""
         self._sync_avec_conteneur()
-        messages = self.store.list_messages(
-            self.folder_id("[Gmail]/Sent Mail")
-        )
+        messages = self.store.list_messages(self.folder_id("[Gmail]/Sent Mail"))
         self.assertEqual(len(messages), 1)
 
 
@@ -339,9 +328,7 @@ class TestSyncOne(SyncCase):
     def test_stores_the_message(self):
         self.imap.add("Sent", 1, subject="Devis")
         self.syncer.sync_one("Sent")
-        subjects = {
-            m.subject for m in self.store.list_messages(self.folder_id("Sent"))
-        }
+        subjects = {m.subject for m in self.store.list_messages(self.folder_id("Sent"))}
         self.assertEqual(subjects, {"Devis"})
 
     def test_does_not_raise_when_the_folder_refuses(self):
@@ -408,9 +395,7 @@ class TestFetchBody(SyncCase):
         self.imap.add("INBOX", 1)
         self.syncer.sync()
         self.syncer.fetch_body("INBOX", 1)
-        self.assertTrue(
-            self.store.list_messages(self.folder_id("INBOX"))[0].has_body
-        )
+        self.assertTrue(self.store.list_messages(self.folder_id("INBOX"))[0].has_body)
 
     def test_snippet_survives_an_unknown_charset(self):
         """Un charset bidon ne doit pas faire tomber l'ouverture du message."""
@@ -427,10 +412,7 @@ class TestFetchBody(SyncCase):
         `script/todo/mail/charset.py`), pas seulement un charset inventé."""
         from script.todo.mail.imap_sync import snippet_from_raw
 
-        raw = (
-            b'Content-Type: text/plain; charset="unknown-8bit"\r\n\r\n'
-            b"Bonjour Alice"
-        )
+        raw = b'Content-Type: text/plain; charset="unknown-8bit"\r\n\r\nBonjour Alice'
         self.assertIn("Bonjour", snippet_from_raw(raw))
 
     def test_fills_the_snippet(self):

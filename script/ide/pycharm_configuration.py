@@ -13,9 +13,7 @@ import sys
 
 import xmltodict
 
-new_path = os.path.normpath(
-    os.path.join(os.path.dirname(__file__), "..", "..")
-)
+new_path = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.append(new_path)
 
 from script.git.git_tool import GitTool
@@ -26,9 +24,7 @@ _logger = logging.getLogger(__name__)
 
 PROJECT_NAME = os.path.basename(os.getcwd())
 IDEA_PATH = "./.idea"
-DEFAULT_ODOO_BIN = (
-    "./odoo/odoo-bin"  # Need this to replace static configuration
-)
+DEFAULT_ODOO_BIN = "./odoo/odoo-bin"  # Need this to replace static configuration
 IDEA_MISC = os.path.join(IDEA_PATH, "misc.xml")
 IDEA_WORKSPACE = os.path.join(IDEA_PATH, "workspace.xml")
 VCS_WORKSPACE = os.path.join(IDEA_PATH, "vcs.xml")
@@ -64,10 +60,7 @@ def get_config():
     parser.add_argument(
         "--list_configuration",
         action="store_true",
-        help=(
-            "List all configuration, the configuration is executable with"
-            " debugger."
-        ),
+        help=("List all configuration, the configuration is executable with debugger."),
     )
     parser.add_argument(
         "--list_configuration_full",
@@ -143,9 +136,7 @@ def main():
             " your workspace.",
         )
         has_execute = True
-        read_xml_and_execute(
-            IDEA_WORKSPACE, add_configuration, "workspace", config
-        )
+        read_xml_and_execute(IDEA_WORKSPACE, add_configuration, "workspace", config)
 
         die(
             not os.path.isfile(VCS_WORKSPACE),
@@ -167,9 +158,7 @@ def read_xml_and_execute(file_name, cb, name, config):
     # Add exclude folder
     has_change = cb(dct_project_xml, file_name, config)
     if has_change:
-        xml_format = xmltodict.unparse(
-            dct_project_xml, pretty=True, indent="  "
-        )
+        xml_format = xmltodict.unparse(dct_project_xml, pretty=True, indent="  ")
         with open(file_name, mode="w") as xml:
             xml.write(xml_format)
         _logger.info(f"File {file_name} has been write.")
@@ -232,9 +221,7 @@ def add_configuration(dct_xml, file_name, config):
     )
     # Add python configuration
     dct_component_py_conf = [
-        a
-        for a in lst_component
-        if a.get("@name") == "PyConsoleOptionsProvider"
+        a for a in lst_component if a.get("@name") == "PyConsoleOptionsProvider"
     ]
     if dct_component_py_conf:
         # TODO check and force value
@@ -252,9 +239,7 @@ def add_configuration(dct_xml, file_name, config):
         has_change = True
 
     # Add configuration
-    dct_component = [
-        a for a in lst_component if a.get("@name") == "RunManager"
-    ]
+    dct_component = [a for a in lst_component if a.get("@name") == "RunManager"]
     if not dct_component:
         # Create it
         dct_component = {
@@ -361,9 +346,7 @@ def add_configuration(dct_xml, file_name, config):
             else f"$PROJECT_DIR${conf_script_path[1:]}"
         )
         conf_parameter = default_conf.get("parameters")
-        s_unique_key = (
-            f"d {conf_folder} s {conf_script_path} p {conf_parameter}"
-        )
+        s_unique_key = f"d {conf_folder} s {conf_script_path} p {conf_parameter}"
         if config.overwrite or s_unique_key not in lst_unique_configuration:
             # add it!
             if not config.overwrite and conf_name in lst_configuration:
@@ -373,9 +356,7 @@ def add_configuration(dct_xml, file_name, config):
                 )
             else:
                 has_change = True
-                lst_xml_configuration_name.append(
-                    {"@itemvalue": f"Python.{conf_name}"}
-                )
+                lst_xml_configuration_name.append({"@itemvalue": f"Python.{conf_name}"})
                 conf_full = {
                     "@name": conf_name,
                     "@type": "PythonConfigurationType",
@@ -493,14 +474,10 @@ def add_exclude_folder(dct_xml, file_name, config):
     dct_module = dct_xml.get("module")
     die(not bool(dct_module), f"Missing 'module' into {file_name}")
     lst_component = dct_module.get("component")
-    die(
-        not bool(lst_component), f"Missing 'module/component' into {file_name}"
-    )
+    die(not bool(lst_component), f"Missing 'module/component' into {file_name}")
     if type(lst_component) is list:
         dct_component = [
-            a
-            for a in lst_component
-            if a.get("@name") == "NewModuleRootManager"
+            a for a in lst_component if a.get("@name") == "NewModuleRootManager"
         ]
     elif type(lst_component) is dict:
         dct_component = [lst_component]
@@ -509,8 +486,7 @@ def add_exclude_folder(dct_xml, file_name, config):
 
     die(
         not bool(dct_component),
-        "Missing 'module/component @name NewModuleRootManager' into"
-        f" {file_name}",
+        f"Missing 'module/component @name NewModuleRootManager' into {file_name}",
     )
     dct_component = dct_component[0]
     dct_content = dct_component.get("content")
@@ -522,15 +498,11 @@ def add_exclude_folder(dct_xml, file_name, config):
     lst_exclude_folder = dct_content.get("excludeFolder")
 
     lst_exclude_item_raw = get_lst_exclude_folder()
-    lst_exclude_item = [
-        f"file://$MODULE_DIR$/{a}" for a in lst_exclude_item_raw
-    ]
+    lst_exclude_item = [f"file://$MODULE_DIR$/{a}" for a in lst_exclude_item_raw]
 
     if lst_exclude_folder:
         if type(lst_exclude_folder) is list:
-            lst_existing_exclude_item = [
-                a.get("@url") for a in lst_exclude_folder
-            ]
+            lst_existing_exclude_item = [a.get("@url") for a in lst_exclude_folder]
         elif type(lst_exclude_folder) is dict:
             lst_existing_exclude_item = [lst_exclude_folder.get("@url")]
         else:

@@ -396,18 +396,14 @@ class Session:
         # Le transport est remplacé, le `Syncer` reste : il ne porte que le
         # cache et le lien, et le reconstruire obligerait cette méthode à
         # savoir comment on en fabrique un.
-        self.syncer.transport = self.connect_fn(
-            self.account, self.current_secret()
-        )
+        self.syncer.transport = self.connect_fn(self.account, self.current_secret())
         return action(self.syncer.transport)
 
     def sync(self, progress=None):
         """Une passe, avec la même reprise que tout le reste."""
         if self.syncer is None:
             return None
-        return self.avec_lien(
-            lambda _transport: self.syncer.sync(progress=progress)
-        )
+        return self.avec_lien(lambda _transport: self.syncer.sync(progress=progress))
 
     def close(self) -> None:
         if self.syncer is not None:
@@ -436,9 +432,7 @@ def open_session(
     if connect_fn is None:
         from script.todo.mail.imap_transport import connect as connect_fn
 
-    store, password, error = _open_cache_and_secret(
-        account, secrets, base, config_get
-    )
+    store, password, error = _open_cache_and_secret(account, secrets, base, config_get)
     return _build_session(
         account,
         store,
@@ -500,9 +494,7 @@ def _build_session(
     syncer = None
     if not error:
         try:
-            syncer = Syncer(
-                store, connect(), parallele=SYNC_DOSSIERS_PARALLELE
-            )
+            syncer = Syncer(store, connect(), parallele=SYNC_DOSSIERS_PARALLELE)
         except Exception as exc:
             error = str(exc)
     session = Session(
@@ -562,9 +554,7 @@ def open_sessions(
             _open_cache_and_secret(account, secrets, base, config_get)
             for account in actifs
         ]
-        with ThreadPoolExecutor(
-            max_workers=min(SYNC_PARALLELE, len(actifs))
-        ) as pool:
+        with ThreadPoolExecutor(max_workers=min(SYNC_PARALLELE, len(actifs))) as pool:
             futurs = [
                 (
                     pool.submit(connect_fn, account, password)
@@ -606,9 +596,7 @@ def _register_ephemeral_cleanup(sessions) -> None:
     import signal
 
     targets = [
-        s
-        for s in sessions
-        if s.store is not None and s.store.mode == "ephemeral"
+        s for s in sessions if s.store is not None and s.store.mode == "ephemeral"
     ]
     if not targets:
         return
@@ -692,8 +680,7 @@ def save_attachment(raw: bytes, index: int, directory) -> "pathlib.Path":
         part
         for part in (message.walk() if message.is_multipart() else [message])
         if part.get_content_maintype() != "multipart"
-        and (part.get_content_disposition() or "").lower()
-        in ("attachment", "inline")
+        and (part.get_content_disposition() or "").lower() in ("attachment", "inline")
     ]
     payload = parts[index].get_payload(decode=True) or b""
 
@@ -753,9 +740,7 @@ def append_attachment_path(current: str, new_path: str) -> str:
     return f"{current}; {new_path}"
 
 
-def edit_in_external_editor(
-    text: str, editor: str | None = None, runner=None
-) -> str:
+def edit_in_external_editor(text: str, editor: str | None = None, runner=None) -> str:
     """Ouvre `$EDITOR` sur le corps et rend ce qui en revient.
 
     Si l'éditeur manque ou sort en erreur, on garde le texte de départ : perdre
@@ -954,9 +939,7 @@ def deliver(session, msg, send_fn=None, connect_fn=None, verrou=None) -> str:
 _LOG_TAIL_LINES = 200
 
 
-def read_log_tail(
-    path, max_lines: int = _LOG_TAIL_LINES
-) -> tuple[list[str], str]:
+def read_log_tail(path, max_lines: int = _LOG_TAIL_LINES) -> tuple[list[str], str]:
     """Les `max_lines` dernières lignes de `path`, SANS le charger en
     entier — un journal grossit sans limite pendant toute une session, et
     l'ouvrir en entier après plusieurs heures ferait attendre l'utilisateur
@@ -1156,9 +1139,7 @@ def run_tui(
         def on_mouse_down(self, event) -> None:
             event.stop()
             self.capture_mouse()
-            self.app._begin_pane_drag(
-                self._slot, event.screen_x, event.screen_y
-            )
+            self.app._begin_pane_drag(self._slot, event.screen_x, event.screen_y)
 
         def on_mouse_move(self, event) -> None:
             self.app._drag_pane_to(event.screen_x, event.screen_y)
@@ -1470,9 +1451,7 @@ def run_tui(
 
         def on_mount(self) -> None:
             table = self.query_one("#list", DataTable)
-            table.add_columns(
-                " ", t("mail_from"), t("mail_subject"), t("mail_date")
-            )
+            table.add_columns(" ", t("mail_from"), t("mail_subject"), t("mail_date"))
             self.reload_folders()
             self.run_worker(self.sync_all_worker, thread=True)
             interval = todo_prefs.get("mail_refresh_sec", 300)
@@ -1504,17 +1483,13 @@ def run_tui(
                 by_account.setdefault(ref.account_name, []).append(ref)
             for session in self.sessions:
                 mark = "" if session.online else " ⚠"
-                node = tree.root.add(
-                    f"{session.account.name}{mark}", expand=True
-                )
+                node = tree.root.add(f"{session.account.name}{mark}", expand=True)
                 for ref in by_account.get(session.account.name, []):
                     label = ref.display
                     if ref.unseen:
                         label = f"{label}  {ref.unseen}"
                     node.add_leaf(label, data=ref)
-            tree.root.add_leaf(
-                f"+ {t('mail_account_add')}", data=ADD_ACCOUNT_NODE
-            )
+            tree.root.add_leaf(f"+ {t('mail_account_add')}", data=ADD_ACCOUNT_NODE)
             tree.root.expand()
             if self.current_ref is None and self.refs:
                 self.select_ref(self.refs[0])
@@ -1527,9 +1502,7 @@ def run_tui(
                 self.refresh_current_folder()
 
         def session_for(self, name: str) -> Session | None:
-            return next(
-                (s for s in self.sessions if s.account.name == name), None
-            )
+            return next((s for s in self.sessions if s.account.name == name), None)
 
         def refresh_folder_counts(self) -> None:
             """Réécrit les compteurs de l'arbre depuis le cache, EN PLACE.
@@ -1571,9 +1544,7 @@ def run_tui(
             session = self.session_for(ref.account_name)
             state = session.store.folder_state(ref.folder_name)
             self.metas = (
-                session.store.list_messages(state["id"], limit=PAGE)
-                if state
-                else []
+                session.store.list_messages(state["id"], limit=PAGE) if state else []
             )
             self.refresh_list()
             self.refresh_folder_counts()
@@ -1632,9 +1603,7 @@ def run_tui(
                 return 0
 
         def action_cycle_list_mode(self) -> None:
-            self.list_mode = tui_text.next_list_mode(
-                getattr(self, "list_mode", "flat")
-            )
+            self.list_mode = tui_text.next_list_mode(getattr(self, "list_mode", "flat"))
             self.set_status(t(f"mail_list_mode_{self.list_mode}"))
             self.refresh_list()
 
@@ -1699,9 +1668,7 @@ def run_tui(
                 except Exception:
                     # Le cache d'un compte peut être fermé ou verrouillé :
                     # les autres comptes répondent quand même.
-                    _logger.exception(
-                        "recherche dans %s", session.account.name
-                    )
+                    _logger.exception("recherche dans %s", session.account.name)
             trouves.sort(key=lambda m: m.date, reverse=True)
             return trouves[:500]
 
@@ -1722,15 +1689,9 @@ def run_tui(
             lirait le corps du message qui porte le même UID dans le
             dossier courant, et les touches de rangement agiraient dessus.
             """
-            defaut_compte = (
-                self.current_ref.account_name if self.current_ref else ""
-            )
-            defaut_dossier = (
-                self.current_ref.folder_name if self.current_ref else ""
-            )
-            session = self.session_for(
-                getattr(meta, "account", "") or defaut_compte
-            )
+            defaut_compte = self.current_ref.account_name if self.current_ref else ""
+            defaut_dossier = self.current_ref.folder_name if self.current_ref else ""
+            session = self.session_for(getattr(meta, "account", "") or defaut_compte)
             return session, (getattr(meta, "folder", "") or defaut_dossier)
 
         def action_cycle_scope(self) -> None:
@@ -1856,9 +1817,7 @@ def run_tui(
             # page, sous un curseur qui était descendu bien plus bas.
             combien = max(PAGE, len(self.metas))
             self.metas = (
-                session.store.list_messages(state["id"], limit=combien)
-                if state
-                else []
+                session.store.list_messages(state["id"], limit=combien) if state else []
             )
             self.refresh_list()
             self.refresh_folder_counts()
@@ -2066,9 +2025,7 @@ def run_tui(
             # « timed out », et la socket reste condamnée pour la session.
             preview.update(header + Text(t("mail_body_loading")))
             self.run_worker(
-                lambda: self._corps_en_fond(
-                    session, dossier, meta, self._cle(meta)
-                ),
+                lambda: self._corps_en_fond(session, dossier, meta, self._cle(meta)),
                 thread=True,
             )
 
@@ -2129,8 +2086,7 @@ def run_tui(
                 if courant is None or self._cle(courant) != cle:
                     return
                 self.query_one("#preview", Static).update(
-                    self._entete(courant)
-                    + Text(f"{t('mail_body_error')} {exc}")
+                    self._entete(courant) + Text(f"{t('mail_body_error')} {exc}")
                 )
             except NoMatches:
                 return
@@ -2143,8 +2099,7 @@ def run_tui(
                 header.append(f"{t('mail_attachments')}\n")
                 for piece in attachments:
                     header.append(
-                        f"  📎 {piece.filename}  "
-                        f"{tui_text.format_size(piece.size)}\n"
+                        f"  📎 {piece.filename}  {tui_text.format_size(piece.size)}\n"
                     )
                 header.append("\n")
             preview.update(header + Text(body))
@@ -2187,8 +2142,7 @@ def run_tui(
             # sur les mêmes widgets (ils ne sont pas reconstruits).
             self._apply_pane_sizes()
             self.set_status(
-                f"{t('mail_layout_switched')}"
-                f" {t(_LAYOUT_I18N_KEYS[self.mail_layout])}"
+                f"{t('mail_layout_switched')} {t(_LAYOUT_I18N_KEYS[self.mail_layout])}"
             )
 
         # -- tailles des volets (`+`/`-`/`0`) -----------------------------
@@ -2286,9 +2240,7 @@ def run_tui(
             pane.styles.max_width = None
             pane.styles.max_height = None
 
-        def _apply_pane_size_for_slot(
-            self, slot: str, stored: dict, then=None
-        ) -> None:
+        def _apply_pane_size_for_slot(self, slot: str, stored: dict, then=None) -> None:
             """Pose — ou efface — la surcharge de taille d'UN SEUL volet.
 
             RÈGLE STRUCTURELLE (tâche 27) : cette méthode ne lit JAMAIS la
@@ -2367,18 +2319,14 @@ def run_tui(
                 # mesurable (premier montage), rien à poser cette fois — le
                 # premier `Resize` de `#panes` repassera.
                 if value is not None:
-                    name = (
-                        dimension if basis is not None else f"max_{dimension}"
-                    )
+                    name = dimension if basis is not None else f"max_{dimension}"
                     setattr(pane.styles, name, value)
                 if then is not None:
                     then()
 
             self.call_after_refresh(_settle)
 
-        def _pane_size_basis(
-            self, pane, dimension: str, stored: dict, slot: str
-        ):
+        def _pane_size_basis(self, pane, dimension: str, stored: dict, slot: str):
             """La taille à FIXER pour `slot`, ou `None` si la feuille de
             style le laisse élastique — toujours DÉCLARÉE, jamais mesurée
             sur l'écran.
@@ -2420,9 +2368,7 @@ def run_tui(
             self._apply_pane_size_for_slot(
                 "folders",
                 stored,
-                then=lambda: self._apply_pane_size_for_slot(
-                    "list_pane", stored
-                ),
+                then=lambda: self._apply_pane_size_for_slot("list_pane", stored),
             )
 
         def _store_pane_size(self, slot: str, value: int | None) -> None:
@@ -2504,9 +2450,7 @@ def run_tui(
 
         # -- glissement de la barre de partage (souris, tâche 25) --------
 
-        def _begin_pane_drag(
-            self, slot: str, screen_x: int, screen_y: int
-        ) -> None:
+        def _begin_pane_drag(self, slot: str, screen_x: int, screen_y: int) -> None:
             """`MouseDown` sur la barre de partage de `slot` (voir
             `_PaneSplitter`) : mémorise le POINT de départ, en coordonnées
             ÉCRAN (`event.screen_x`/`screen_y` — jamais `event.x`/`event.y`,
@@ -2628,9 +2572,7 @@ def run_tui(
                     thread=True,
                 )
 
-            self.push_screen(
-                MoveScreen(session, source, self.sessions), ranger
-            )
+            self.push_screen(MoveScreen(session, source, self.sessions), ranger)
 
         def _ranger_lot(self, metas, destination, cible) -> None:
             """Range un lot dans `destination`/`cible`, chaque message
@@ -2656,9 +2598,7 @@ def run_tui(
 
                             def ranger(transport, dossier=dossier, lot=lot):
                                 transport.select(dossier)
-                                return transport.move(
-                                    [m.uid for m in lot], cible
-                                )
+                                return transport.move([m.uid for m in lot], cible)
 
                             vide = session.avec_lien(ranger)
                     except Exception as exc:
@@ -2687,19 +2627,14 @@ def run_tui(
                 self._lot_range, cible, faits, len(metas), erreur, vide_partout
             )
 
-        def _lot_range(
-            self, cible, faits, demandes, erreur, vide_partout
-        ) -> None:
+        def _lot_range(self, cible, faits, demandes, erreur, vide_partout) -> None:
             if erreur is not None:
                 self.set_status(str(erreur))
             elif faits < demandes:
-                self.set_status(
-                    f"{t('mail_trash_done')} {cible} — {faits}/{demandes}"
-                )
+                self.set_status(f"{t('mail_trash_done')} {cible} — {faits}/{demandes}")
             elif not vide_partout:
                 self.set_status(
-                    f"{t('mail_trash_done')} {cible}"
-                    f" — {t('mail_trash_source_kept')}"
+                    f"{t('mail_trash_done')} {cible} — {t('mail_trash_source_kept')}"
                 )
             else:
                 self.set_status(f"{t('mail_trash_done')} {cible} ({faits})")
@@ -2754,11 +2689,7 @@ def run_tui(
             personne n'a demandé, et le vrai resterait plein.
             """
             return next(
-                (
-                    f["name"]
-                    for f in session.store.folders()
-                    if f["role"] == "trash"
-                ),
+                (f["name"] for f in session.store.folders() if f["role"] == "trash"),
                 None,
             )
 
@@ -2797,9 +2728,7 @@ def run_tui(
                     thread=True,
                 )
 
-            self.push_screen(
-                EmptyTrashScreen(corbeille, etat.get("total") or 0), vider
-            )
+            self.push_screen(EmptyTrashScreen(corbeille, etat.get("total") or 0), vider)
 
         def _vider(self, session, corbeille) -> None:
             """Le fil de travail de `D`.
@@ -2904,8 +2833,7 @@ def run_tui(
                 self.set_status(f"{t('mail_move_across_unconfirmed')} {nom}")
             elif not vide:
                 self.set_status(
-                    f"{t('mail_trash_done')} {nom}"
-                    f" — {t('mail_trash_source_kept')}"
+                    f"{t('mail_trash_done')} {nom} — {t('mail_trash_source_kept')}"
                 )
             else:
                 self.set_status(f"{t('mail_trash_done')} {nom}")
@@ -2920,8 +2848,7 @@ def run_tui(
                 self.set_status(f"{t('mail_move_across_unconfirmed')} {nom}")
             elif not vide:
                 self.set_status(
-                    f"{t('mail_trash_done')} {nom}"
-                    f" — {t('mail_trash_source_kept')}"
+                    f"{t('mail_trash_done')} {nom} — {t('mail_trash_source_kept')}"
                 )
             else:
                 self.set_status(f"{t('mail_trash_done')} {nom}")
@@ -2985,8 +2912,7 @@ def run_tui(
                 if not autre.online:
                     continue
                 cibles.extend(
-                    (autre, dossier["name"])
-                    for dossier in autre.store.folders()
+                    (autre, dossier["name"]) for dossier in autre.store.folders()
                 )
             return cibles
 
@@ -3187,8 +3113,7 @@ def run_tui(
 
             self.push_screen(
                 ConfirmScreen(
-                    f"{t('mail_all_seen_ask')} {non_lus}"
-                    f" ({self.current_ref.display})"
+                    f"{t('mail_all_seen_ask')} {non_lus} ({self.current_ref.display})"
                 ),
                 confirme,
             )
@@ -3250,9 +3175,7 @@ def run_tui(
                 except Exception:
                     text = Text(text)
             (
-                self.call_from_thread(
-                    self.query_one("#status", Static).update, text
-                )
+                self.call_from_thread(self.query_one("#status", Static).update, text)
                 if self._thread_id_differs()
                 else self.query_one("#status", Static).update(text)
             )
@@ -3309,11 +3232,7 @@ def run_tui(
                 if partis or echoues:
                     self.set_status(
                         f"{t('mail_outbox_flushed')} {partis}"
-                        + (
-                            f" — {t('mail_outbox_failed')} {echoues}"
-                            if echoues
-                            else ""
-                        )
+                        + (f" — {t('mail_outbox_failed')} {echoues}" if echoues else "")
                     )
             except Exception:
                 _logger.exception("vidange de la file a échoué")
@@ -3344,10 +3263,7 @@ def run_tui(
                 if extra:
                     message += f" (+{extra} {t('mail_errors')})"
             if report.purged:
-                message += (
-                    f" — {t('mail_folders_resynced')}"
-                    f" {', '.join(report.purged)}"
-                )
+                message += f" — {t('mail_folders_resynced')} {', '.join(report.purged)}"
             self.set_status(message)
 
         def action_save_attachment(self) -> None:
@@ -3372,9 +3288,7 @@ def run_tui(
                 return
             self.push_screen(
                 AttachmentScreen(attachments),
-                lambda index: (
-                    None if index is None else self._enregistrer(raw, index)
-                ),
+                lambda index: None if index is None else self._enregistrer(raw, index),
             )
 
         def _enregistrer(self, raw: bytes, index: int) -> None:
@@ -3399,9 +3313,7 @@ def run_tui(
             avant l'envoi — plutôt qu'ajoutée au dernier moment, où
             personne ne l'aurait relue.
             """
-            signature = (
-                getattr(session.account, "signature", "") or ""
-            ).strip("\n")
+            signature = (getattr(session.account, "signature", "") or "").strip("\n")
             if not signature:
                 return corps
             return f"{corps}\n\n-- \n{signature}"
@@ -3410,9 +3322,7 @@ def run_tui(
             session = self._session_or_first()
             if session:
                 self.push_screen(
-                    ComposeScreen(
-                        session, {"body": self._avec_signature(session, "")}
-                    ),
+                    ComposeScreen(session, {"body": self._avec_signature(session, "")}),
                     self._after_compose,
                 )
 
@@ -3447,9 +3357,7 @@ def run_tui(
                 try:
                     with self._sync_lock:
                         raw = session.avec_lien(
-                            lambda _t: session.syncer.fetch_body(
-                                dossier, meta.uid
-                            )
+                            lambda _t: session.syncer.fetch_body(dossier, meta.uid)
                         )
                 except Exception:
                     _logger.exception("corps de %s/%s", dossier, meta.uid)
@@ -3459,9 +3367,7 @@ def run_tui(
             import email
             import email.policy
 
-            return session, email.message_from_bytes(
-                raw, policy=email.policy.default
-            )
+            return session, email.message_from_bytes(raw, policy=email.policy.default)
 
         def _open_reply(self, reply_all: bool) -> None:
             from script.todo.mail.smtp_send import build_reply
@@ -3470,9 +3376,7 @@ def run_tui(
             if session is None or original is None:
                 self.set_status(t("mail_nothing_to_reply_to"))
                 return
-            draft = build_reply(
-                session.account, original, "", reply_all=reply_all
-            )
+            draft = build_reply(session.account, original, "", reply_all=reply_all)
             self.push_screen(
                 ComposeScreen(
                     session,
@@ -3480,9 +3384,7 @@ def run_tui(
                         "to": draft["To"] or "",
                         "cc": draft["Cc"] or "",
                         "subject": draft["Subject"] or "",
-                        "body": self._avec_signature(
-                            session, draft.get_content()
-                        ),
+                        "body": self._avec_signature(session, draft.get_content()),
                         "in_reply_to": draft["In-Reply-To"],
                         "references": draft["References"],
                     },
@@ -3614,9 +3516,7 @@ def run_tui(
                 connect_fn=self.connect_fn,
             )
             self.sessions.append(session)
-            if session.store is not None and session.store.mode == (
-                "ephemeral"
-            ):
+            if session.store is not None and session.store.mode == ("ephemeral"):
                 # `open_sessions()` réinstallerait les gestionnaires de
                 # signaux ET rouvrirait TOUS les comptes existants : on
                 # n'enregistre le nettoyage QUE pour cette session neuve.
@@ -3671,9 +3571,7 @@ def run_tui(
                 log_widget.write_line(message)
             else:
                 log_widget.write_lines(lines)
-            self.query_one("#log_errors", Static).update(
-                self._session_errors_text()
-            )
+            self.query_one("#log_errors", Static).update(self._session_errors_text())
 
         def _session_errors_text(self) -> str:
             rows = [
@@ -3740,9 +3638,7 @@ def run_tui(
 
         def _ligne(self, entree):
             libelle = (
-                t("mail_outbox_release")
-                if entree["held"]
-                else t("mail_outbox_hold")
+                t("mail_outbox_release") if entree["held"] else t("mail_outbox_hold")
             )
             ligne = Horizontal(classes="outbox_row")
             bouton = Button(libelle, id=f"hold_{entree['id']}")
@@ -3865,9 +3761,7 @@ def run_tui(
 
         def action_choose(self) -> None:
             table = self.query_one("#move_list", DataTable)
-            if table.cursor_row is None or table.cursor_row >= len(
-                self.cibles
-            ):
+            if table.cursor_row is None or table.cursor_row >= len(self.cibles):
                 return
             self.dismiss(self.cibles[table.cursor_row])
 
@@ -3929,9 +3823,7 @@ def run_tui(
 
         def action_choose(self) -> None:
             table = self.query_one("#attach_list", DataTable)
-            if table.cursor_row is None or table.cursor_row >= len(
-                self.attachments
-            ):
+            if table.cursor_row is None or table.cursor_row >= len(self.attachments):
                 return
             self.dismiss(self.attachments[table.cursor_row].index)
 
@@ -4015,9 +3907,7 @@ def run_tui(
             self.dismiss(False)
 
         def on_input_submitted(self, event) -> None:
-            self.dismiss(
-                (event.value or "").strip().lower() == MOT_SUPPRESSION
-            )
+            self.dismiss((event.value or "").strip().lower() == MOT_SUPPRESSION)
 
     class FolderScreen(ModalScreen):
         """Touche `F` : créer, renommer et supprimer un dossier.
@@ -4057,9 +3947,7 @@ def run_tui(
             table.cursor_type = "row"
             table.add_columns(t("mail_folder_name"), t("mail_stats_total"))
             self.reload_folders()
-            self.query_one("#folder_hint", Static).update(
-                Text(t("mail_folder_hint"))
-            )
+            self.query_one("#folder_hint", Static).update(Text(t("mail_folder_hint")))
 
         def reload_folders(self) -> None:
             table = self.query_one("#folder_list", DataTable)
@@ -4110,8 +3998,7 @@ def run_tui(
                 return
             self._demander(
                 "delete",
-                f"{t('mail_folder_ask_delete')} « {courant} » — "
-                f"{MOT_SUPPRESSION}",
+                f"{t('mail_folder_ask_delete')} « {courant} » — {MOT_SUPPRESSION}",
             )
 
         def on_input_submitted(self, event) -> None:
@@ -4130,9 +4017,7 @@ def run_tui(
                 )
                 return
             self.reload_folders()
-            self.query_one("#folder_hint", Static).update(
-                Text(t("mail_folder_done"))
-            )
+            self.query_one("#folder_hint", Static).update(Text(t("mail_folder_done")))
 
         def _appliquer(self, action, saisie) -> None:
             """Le serveur D'ABORD, le cache ensuite.
@@ -4260,9 +4145,7 @@ def run_tui(
                         id="stats_portee",
                     )
                 yield Static("", id="stats_head")
-                yield VerticalScroll(
-                    Static("", id="stats_body"), id="stats_scroll"
-                )
+                yield VerticalScroll(Static("", id="stats_body"), id="stats_scroll")
 
         def on_mount(self) -> None:
             self.refresh_stats()
@@ -4364,9 +4247,7 @@ def run_tui(
                 sortie.append(f"\n{t('mail_stats_computing')}\n", style="dim")
                 return sortie
             if self.details is None:
-                sortie.append(
-                    f"\n{t('mail_stats_details_hint')}\n", style="dim"
-                )
+                sortie.append(f"\n{t('mail_stats_details_hint')}\n", style="dim")
                 return sortie
 
             sortie.append(f"\n{t('mail_stats_senders')}\n", style="bold")
@@ -4458,9 +4339,7 @@ def run_tui(
                 self.bucket = event.value
             elif event.select.id == "stats_periode":
                 self.periode_jours = next(
-                    jours
-                    for valeur, _, jours in self.PERIODES
-                    if valeur == event.value
+                    jours for valeur, _, jours in self.PERIODES if valeur == event.value
                 )
             elif event.select.id == "stats_portee":
                 self.restreint = event.value == "folder"
@@ -4557,9 +4436,7 @@ def run_tui(
                     # traduction, pas du balisage — un crochet dans une
                     # traduction future doit s'afficher, pas se faire lire
                     # comme une balise de style (et disparaître).
-                    yield Static(
-                        self._notes_text(), id="help_notes", markup=False
-                    )
+                    yield Static(self._notes_text(), id="help_notes", markup=False)
                 # HORS du bloc qui défile : la phrase qui dit comment
                 # SORTIR ne doit pas pouvoir passer sous le pli. La liste
                 # des raccourcis, au-dessus d'elle, dépasse 45 lignes — la
@@ -4645,9 +4522,7 @@ def run_tui(
 
         def compose(self):
             with Vertical(id="compose"):
-                yield Static(
-                    f"{t('mail_from')} {self.session.account.from_header()}"
-                )
+                yield Static(f"{t('mail_from')} {self.session.account.from_header()}")
                 yield Input(
                     value=self.defaults.get("to", ""),
                     placeholder=t("mail_to"),
@@ -4664,9 +4539,7 @@ def run_tui(
                     id="subject",
                 )
                 with Horizontal(id="attachments_row"):
-                    yield Input(
-                        placeholder=t("mail_attachments_paths"), id="files"
-                    )
+                    yield Input(placeholder=t("mail_attachments_paths"), id="files")
                     yield Button(t("mail_browse"), id="browse_files")
                 yield TextArea(self.defaults.get("body", ""), id="body")
                 yield Static("", id="compose_status")
@@ -4731,9 +4604,7 @@ def run_tui(
                         chosen["path"] = path
                         todo_file_browser.exit_program()
 
-                    browser = todo_file_browser.FileBrowser(
-                        initial, _on_selected
-                    )
+                    browser = todo_file_browser.FileBrowser(initial, _on_selected)
                     browser.run_main_frame()
             except Exception as exc:
                 # Un sélecteur qui échoue à s'ouvrir (terminal incompatible,
@@ -4772,9 +4643,7 @@ def run_tui(
                     # dispatche vers `set_message_content`, qui n'a pas de
                     # paramètre `maintype` (vérifié à la tâche 7).
                     msg.add_attachment(forwarded, subtype="rfc822")
-                self.dismiss(
-                    deliver(self.session, msg, verrou=self.app._sync_lock)
-                )
+                self.dismiss(deliver(self.session, msg, verrou=self.app._sync_lock))
             except Exception as exc:
                 # On ne ferme PAS l'écran : le brouillon reste à l'écran, avec
                 # l'erreur exacte du serveur, prêt à être corrigé et renvoyé.
@@ -4869,16 +4738,12 @@ def run_tui(
                 # référence plus rien.
                 path = self.query_one("#vault_path", Input).value.strip()
                 password = self.query_one("#vault_password", Input).value
-                confirm = self.query_one(
-                    "#vault_password_confirm", Input
-                ).value
+                confirm = self.query_one("#vault_password_confirm", Input).value
                 if password != confirm:
                     status.update(t("mail_kdbx_password_mismatch"))
                     return
 
-                account_setup.create_vault(
-                    self.app.config_file, path, password
-                )
+                account_setup.create_vault(self.app.config_file, path, password)
 
                 # Ouvre le coffre MAINTENANT, symétriquement à `_choose` :
                 # un coffre créé mais inouvrable (pykeepass lève
@@ -4948,9 +4813,7 @@ def run_tui(
                 yield Static(t("mail_account_add"))
                 yield Input(placeholder=t("mail_ask_name"), id="acc_name")
                 yield Input(placeholder=t("mail_ask_email"), id="acc_email")
-                yield Input(
-                    placeholder=t("mail_ask_display_name"), id="acc_display"
-                )
+                yield Input(placeholder=t("mail_ask_display_name"), id="acc_display")
                 yield Static(t("mail_ask_preset"))
                 yield Select(
                     [(PRESETS[key]["label"], key) for key in PRESETS],
@@ -4978,9 +4841,7 @@ def run_tui(
                     password=True,
                     id="acc_password",
                 )
-                bouton = Button(
-                    t("mail_oauth_choice_browser"), id="acc_authorize"
-                )
+                bouton = Button(t("mail_oauth_choice_browser"), id="acc_authorize")
                 # Caché, pas désactivé : un bouton grisé invite à chercher
                 # ce qui l'activerait, alors qu'il n'y a rien à faire sans
                 # identifiant client.
@@ -5031,9 +4892,7 @@ def run_tui(
 
         def _autorisation_reussie(self, jeu) -> None:
             self.query_one("#acc_password", Input).value = jeu.refresh_token
-            self.query_one("#account_status", Static).update(
-                t("mail_token_saved")
-            )
+            self.query_one("#account_status", Static).update(t("mail_token_saved"))
 
         def _autorisation_ratee(self, message: str) -> None:
             self.query_one("#account_status", Static).update(Text(message))
@@ -5095,9 +4954,7 @@ def run_tui(
                 compte = SimpleNamespace(preset=preset_key, auth="oauth")
                 try:
                     possible = bool(
-                        oauth.settings_for(compte, self.config_get)[
-                            "client_id"
-                        ]
+                        oauth.settings_for(compte, self.config_get)["client_id"]
                     )
                 except oauth.OAuthError:
                     possible = False
@@ -5111,13 +4968,9 @@ def run_tui(
             """
             champ = self.query_one("#acc_password", Input)
             champ.placeholder = t(
-                "mail_ask_refresh_token"
-                if auth == "oauth"
-                else "mail_ask_password"
+                "mail_ask_refresh_token" if auth == "oauth" else "mail_ask_password"
             )
-            self._accorder_bouton(
-                self.query_one("#acc_preset", Select).value, auth
-            )
+            self._accorder_bouton(self.query_one("#acc_preset", Select).value, auth)
 
         def action_save(self) -> None:
             status = self.query_one("#account_status", Static)
@@ -5176,16 +5029,10 @@ def run_tui(
                 )
 
                 if preset_key == "generic":
-                    account.imap.host = self.query_one(
-                        "#acc_imap", Input
-                    ).value.strip()
-                    account.smtp.host = self.query_one(
-                        "#acc_smtp", Input
-                    ).value.strip()
+                    account.imap.host = self.query_one("#acc_imap", Input).value.strip()
+                    account.smtp.host = self.query_one("#acc_smtp", Input).value.strip()
 
-                existing = [
-                    a for a in mail_accounts.load() if a.name != account.name
-                ]
+                existing = [a for a in mail_accounts.load() if a.name != account.name]
                 account_setup.save_new_account(
                     self.secret_store,
                     existing + [account],

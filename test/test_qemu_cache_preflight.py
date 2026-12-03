@@ -216,9 +216,7 @@ class TestLeBilanDesDeploiements(SansSysteme):
         demandé. Le rappeler serait un avertissement sans motif."""
         t1, t2 = MAINTENANT - 7200, MAINTENANT - 3600
         racine = self.deploiement("ancien", t1 - 600, [(NOM, IP, t1, 1)])
-        self.deploiement(
-            "reussi", t2 - 600, [(NOM, IP, t2, 0)], hors_ligne=True
-        )
+        self.deploiement("reussi", t2 - 600, [(NOM, IP, t2, 0)], hors_ligne=True)
         b = self.bilan(
             racine,
             [
@@ -268,9 +266,7 @@ class TestLeBilanDesDeploiements(SansSysteme):
                 runs = cache_offline.lire_runs(racine)
                 self.assertIs(runs[0]["hors_ligne"], lu)
                 shutil.rmtree(racine)
-        racine = self.deploiement(
-            "sans", MAINTENANT - 600, [(NOM, IP, MAINTENANT, 1)]
-        )
+        racine = self.deploiement("sans", MAINTENANT - 600, [(NOM, IP, MAINTENANT, 1)])
         self.assertIsNone(cache_offline.lire_runs(racine)[0]["hors_ligne"])
 
     def test_une_reussite_hors_ligne_garde_ses_propres_manques(self):
@@ -280,9 +276,7 @@ class TestLeBilanDesDeploiements(SansSysteme):
         taisent."""
         t1, t2 = MAINTENANT - 7200, MAINTENANT - 3600
         racine = self.deploiement("ancien", t1 - 600, [(NOM, IP, t1, 1)])
-        self.deploiement(
-            "reussi", t2 - 600, [(NOM, IP, t2, 0)], hors_ligne=True
-        )
+        self.deploiement("reussi", t2 - 600, [(NOM, IP, t2, 0)], hors_ligne=True)
         b = self.bilan(
             racine,
             [
@@ -337,9 +331,7 @@ class TestLeBilanDesDeploiements(SansSysteme):
             ligne(t1 - 300, "offline-miss", URL_C),
             ligne(t2 - 300, "offline-miss", URL_A),
         ]
-        self.assertEqual(
-            list(self.bilan(racine, lignes)["manques"]), [("GET", URL_A)]
-        )
+        self.assertEqual(list(self.bilan(racine, lignes)["manques"]), [("GET", URL_A)])
         self.assertEqual(
             list(self.bilan(racine, lignes, nom=AUTRE)["manques"]),
             [("GET", URL_C)],
@@ -372,9 +364,7 @@ class TestLeBilanDesDeploiements(SansSysteme):
     def test_trop_vieux_se_tait(self):
         fin = MAINTENANT - cache_offline.AGE_MAX - 60
         racine = self.deploiement("vieux", fin - 600, [(NOM, IP, fin, 1)])
-        self.assertIsNone(
-            self.bilan(racine, [ligne(fin - 300, "offline-miss", URL_A)])
-        )
+        self.assertIsNone(self.bilan(racine, [ligne(fin - 300, "offline-miss", URL_A)]))
 
     def test_le_nombre_de_deploiements_est_borne(self):
         lignes = []
@@ -391,9 +381,7 @@ class TestLeBilanDesDeploiements(SansSysteme):
         racine = self.deploiement(
             "demarrage", fin - 600, [(NOM, IP, fin, 1)], branche=""
         )
-        self.assertIsNone(
-            self.bilan(racine, [ligne(fin - 300, "offline-miss", URL_A)])
-        )
+        self.assertIsNone(self.bilan(racine, [ligne(fin - 300, "offline-miss", URL_A)]))
 
 
 # ---------------------------------------------------------------------------
@@ -435,9 +423,7 @@ class TestCeQueLeMagasinDetient(SansSysteme):
         (b,) = self.preflight(detient)
         self.assertEqual(b["manquants"], [("GET", URL_B)])
         self.assertFalse(b["selon_journal"])
-        self.assertNotIn(
-            ("POST", URL_POST), demandes, "un POST n'a rien à demander"
-        )
+        self.assertNotIn(("POST", URL_POST), demandes, "un POST n'a rien à demander")
 
     def test_un_post_nest_pas_compte_mais_nomme(self):
         (b,) = self.preflight(lambda paires: {})
@@ -524,9 +510,7 @@ class TestCeQueLeMagasinDetient(SansSysteme):
 
     def test_tout_detenu_se_tait(self):
         self.assertEqual(
-            self.preflight(
-                lambda paires: {p: {"verdict": "garde"} for p in paires}
-            ),
+            self.preflight(lambda paires: {p: {"verdict": "garde"} for p in paires}),
             [],
         )
 
@@ -602,24 +586,18 @@ class TestLesComposantsQueLeCacheNaPas(SansSysteme):
 
     def test_un_cache_complet_se_tait(self):
         chemin = self._journal(self._tout())
-        self.assertEqual(
-            cache_offline.composants_absents([self.VM], chemin), []
-        )
+        self.assertEqual(cache_offline.composants_absents([self.VM], chemin), [])
 
     def test_un_cache_qui_ignore_tout_se_tait_aussi(self):
         """« suites_absentes » le dit déjà : deux avertissements pour une
         cause apprennent à les enchaîner."""
         chemin = self._journal([("autrechose", "main")])
-        self.assertEqual(
-            cache_offline.composants_absents([self.VM], chemin), []
-        )
+        self.assertEqual(cache_offline.composants_absents([self.VM], chemin), [])
 
     def test_une_issue_sans_corps_ne_compte_pas(self):
         """« offline-miss » prouve le contraire de ce qu'on cherche."""
         chemin = self._journal(self._tout(), issue="offline-miss")
-        self.assertEqual(
-            cache_offline.composants_absents([self.VM], chemin), []
-        )
+        self.assertEqual(cache_offline.composants_absents([self.VM], chemin), [])
 
     def test_larchitecture_est_respectee(self):
         """Un index amd64 ne dit rien d'une VM arm64 : tout lui manque, donc
@@ -630,9 +608,7 @@ class TestLesComposantsQueLeCacheNaPas(SansSysteme):
 
     def test_deux_vm_du_meme_systeme_ne_parlent_quune_fois(self):
         chemin = self._journal([(self.code, "main")])
-        rendu = cache_offline.composants_absents(
-            [self.VM, dict(self.VM)], chemin
-        )
+        rendu = cache_offline.composants_absents([self.VM, dict(self.VM)], chemin)
         self.assertEqual(len(rendu), 1)
 
     def test_un_systeme_sans_jeton_se_tait(self):
@@ -736,12 +712,8 @@ class TestLesManquesRecents(SansSysteme):
         chemin = self.journal(
             [
                 ligne(maintenant - 60, "offline-miss", URL_A),
-                ligne(
-                    maintenant - 30, "offline-miss", URL_A, client="192.0.2.11"
-                ),
-                ligne(
-                    maintenant - 20, "offline-miss", URL_B, client="127.0.0.1"
-                ),
+                ligne(maintenant - 30, "offline-miss", URL_A, client="192.0.2.11"),
+                ligne(maintenant - 20, "offline-miss", URL_B, client="127.0.0.1"),
                 ligne(
                     maintenant - 10,
                     "offline-miss",
@@ -755,9 +727,7 @@ class TestLesManquesRecents(SansSysteme):
         releve = cache_offline.manques_recents(
             chemin, "192.0.2.0/24", maintenant - 7 * 86400
         )
-        self.assertEqual(
-            [(e["methode"], e["url"]) for e in releve], [("GET", URL_A)]
-        )
+        self.assertEqual([(e["methode"], e["url"]) for e in releve], [("GET", URL_A)])
         self.assertEqual(releve[0]["n"], 2)
         self.assertEqual(releve[0]["clients"], {IP, "192.0.2.11"})
 
@@ -777,9 +747,7 @@ class TestLesManquesRecents(SansSysteme):
 def exclusions_du_go():
     """DefaultExclusions, relues dans la source Go comme le fait le test qui
     lit proxy.go."""
-    src = (RACINE / "script" / "qemu_cache" / "mitm.go").read_text(
-        encoding="utf-8"
-    )
+    src = (RACINE / "script" / "qemu_cache" / "mitm.go").read_text(encoding="utf-8")
     bloc = re.search(r"var DefaultExclusions = \[\]string\{([^}]*)\}", src)
     return re.findall(r'"([^"]+)"', bloc.group(1))
 
@@ -829,9 +797,7 @@ class TestLeVerdictDeRejeu(unittest.TestCase):
             "tunnel",
         )
         self.assertEqual(
-            menu.verdict_de_rejeu(
-                "GET", "https://example.org.invalid/x", exclus
-            ),
+            menu.verdict_de_rejeu("GET", "https://example.org.invalid/x", exclus),
             "rejouable",
         )
 
@@ -875,9 +841,7 @@ class TestLaCommandeDeRejeu(unittest.TestCase):
 
     def test_https_mene_la_connexion_a_lecoute_tls(self):
         argv = self.cmd("GET", URL_A)
-        self.assertEqual(
-            argv[argv.index("--connect-to") + 1], "::127.0.0.1:8899"
-        )
+        self.assertEqual(argv[argv.index("--connect-to") + 1], "::127.0.0.1:8899")
         self.assertEqual(argv[argv.index("--cacert") + 1], self.CA)
         for interdit in ("-k", "--insecure", "-L", "-x"):
             self.assertNotIn(interdit, argv)
@@ -901,9 +865,7 @@ class TestLaCommandeDeRejeu(unittest.TestCase):
             "HTTP/1.1 302 Found\r\nLocation: /depot/cible.tar.gz\r\n\r\n"
         )
         self.assertEqual(menu.statut_et_cible(entetes, URL_A), (302, URL_A2))
-        self.assertEqual(
-            menu.statut_et_cible("HTTP/2 200\r\n\r\n", URL_A), (200, "")
-        )
+        self.assertEqual(menu.statut_et_cible("HTTP/2 200\r\n\r\n", URL_A), (200, ""))
         self.assertEqual(menu.statut_et_cible("", URL_A), (None, ""))
 
 
@@ -936,9 +898,7 @@ class TestLeComblement(SansSysteme):
             [
                 ligne(maintenant - 300, "offline-miss", URL_A),
                 ligne(maintenant - 200, "offline-miss", URL_B),
-                ligne(
-                    maintenant - 150, "offline-miss", URL_POST, methode="POST"
-                ),
+                ligne(maintenant - 150, "offline-miss", URL_POST, methode="POST"),
                 ligne(maintenant - 100, "offline-miss", URL_IP),
             ]
         )
@@ -1020,9 +980,7 @@ class TestLeComblement(SansSysteme):
     def test_sous_la_coupure_rien_ne_part(self):
         self.coupe = True
         texte, confirme, faux = self.combler()
-        self.assertEqual(
-            self.curls(), [], "un rejeu est parti sous la coupure"
-        )
+        self.assertEqual(self.curls(), [], "un rejeu est parti sous la coupure")
         confirme.assert_not_called()
         self.assertIn(cache_offline.restore_cmd(), texte)
         self.assertEqual(faux.executees, [])
@@ -1089,9 +1047,7 @@ class TestLeComblement(SansSysteme):
         self.assertIn(URL_POST, texte, "le plan tait ce qui ne se rejoue pas")
 
     def test_le_rejeu_passe_par_le_cache_et_se_verifie(self):
-        with mock.patch.dict(
-            os.environ, {"https_proxy": "http://198.51.100.1:3128"}
-        ):
+        with mock.patch.dict(os.environ, {"https_proxy": "http://198.51.100.1:3128"}):
             texte, _c, _f = self.combler()
         curls = self.curls()
         cibles = [c.rsplit(" ", 1)[-1] for c, _kw in curls]
@@ -1107,9 +1063,7 @@ class TestLeComblement(SansSysteme):
             )
             for interdit in ("-k", "--insecure", "-L"):
                 self.assertNotIn(interdit, argv)
-            self.assertNotIn(
-                "https_proxy", kw.get("env") or {}, "le mandataire hérité"
-            )
+            self.assertNotIn("https_proxy", kw.get("env") or {}, "le mandataire hérité")
         # Le rejeu et sa vérification tournent sans privilège. Le seul sudo
         # admis est la lecture non interactive du journal du service, qui
         # nomme les refus de tunnel appris.
@@ -1135,9 +1089,7 @@ class TestLeComblement(SansSysteme):
         self.a2_rejoue = threading.Event()
         self.chevauchement = True
         texte, _c, _f = self.combler()
-        self.assertTrue(
-            self.chevauchement, "les deux adresses ne se sont pas croisées"
-        )
+        self.assertTrue(self.chevauchement, "les deux adresses ne se sont pas croisées")
         # La progression compte les adresses à mesure qu'elles finissent ;
         # leur ordre d'arrivée appartient à l'ordonnanceur des fils.
         progression = sorted(
@@ -1152,12 +1104,8 @@ class TestLeComblement(SansSysteme):
         )
         # Le rapport suit l'ordre des rejouables, quel que soit celui où
         # elles finissent.
-        self.assertLess(
-            texte.index(f"GET  {URL_B}\n"), texte.index(f"GET  {URL_A}\n")
-        )
-        self.assertLess(
-            texte.index(f"GET  {URL_A}\n"), texte.index(f"→ {URL_A2}\n")
-        )
+        self.assertLess(texte.index(f"GET  {URL_B}\n"), texte.index(f"GET  {URL_A}\n"))
+        self.assertLess(texte.index(f"GET  {URL_A}\n"), texte.index(f"→ {URL_A2}\n"))
 
     def test_ctrl_c_ne_lance_pas_les_adresses_en_attente(self):
         """Un Ctrl+C pendant le rejeu laisse finir les curl en cours et
@@ -1205,13 +1153,9 @@ class TestLesMotifsPartagesParLesDeuxFormulaires(SansSysteme):
         with contextlib.ExitStack() as pile:
             for nom, valeur in valeurs.items():
                 pile.enter_context(
-                    mock.patch.object(
-                        cache_offline, nom, lambda *a, _v=valeur, **k: _v
-                    )
+                    mock.patch.object(cache_offline, nom, lambda *a, _v=valeur, **k: _v)
                 )
-            return motifs_hors_ligne(
-                [{"distro": "ubuntu", "version": "26.04"}]
-            )
+            return motifs_hors_ligne([{"distro": "ubuntu", "version": "26.04"}])
 
     def test_un_paquet_manquant_atteint_lecran(self):
         motifs = self.motifs(paquets_absents=["qemu-guest-agent"])
@@ -1260,9 +1204,7 @@ class TestLesPaquetsQueLeCacheNaPas(SansSysteme):
 
     def test_un_paquet_en_reserve_ne_se_dit_pas(self):
         chemin = self._journal([self.URL])
-        self.assertEqual(
-            cache_offline.paquets_absents([self.VM], chemin=chemin), []
-        )
+        self.assertEqual(cache_offline.paquets_absents([self.VM], chemin=chemin), [])
 
     def test_un_paquet_jamais_vu_est_nomme(self):
         chemin = self._journal(["http://m/pool/main/a/a/autre_1_amd64.deb"])
@@ -1368,9 +1310,7 @@ class TestLeMenuLitLaCoupureEtLeGuet(SansSysteme):
         return 1, ""
 
     def test_la_coupure_a_trois_etats(self):
-        posee = (
-            "table inet x {\n  meta skuid 900 tcp dport { 80, 443 } drop\n}\n"
-        )
+        posee = "table inet x {\n  meta skuid 900 tcp dport { 80, 443 } drop\n}\n"
         for sortie, attendu in (
             (f"{menu.NFT_LISIBLE}\n{posee}", True),
             (f"{menu.NFT_LISIBLE}\nError: la table n'existe pas\n", False),
@@ -1541,9 +1481,7 @@ class TestLeRemplissageDesMiroirs(SansSysteme):
         src = INSTALLATEUR.read_text(encoding="utf-8")
         unite = self.dossier / "unite.service"
         unite.write_text(
-            "\n".join(
-                l for l in src.splitlines() if l.startswith("Environment=")
-            )
+            "\n".join(l for l in src.splitlines() if l.startswith("Environment="))
         )
         return str(unite)
 
@@ -1562,23 +1500,17 @@ class TestLeRemplissageDesMiroirs(SansSysteme):
             cmd.startswith(f"sudo -u {cache_offline.SERVICE_USER} env "), cmd
         )
         self.assertIn("HOME=/casiers GIT_TERMINAL_PROMPT=0 ", cmd)
-        self.assertIn(
-            "--git-mirror-prefetch /dev/stdin < /liste/miroirs.txt", cmd
-        )
+        self.assertIn("--git-mirror-prefetch /dev/stdin < /liste/miroirs.txt", cmd)
         self.assertNotIn(f"sudo {menu.CACHE_BIN}", cmd)
 
     def test_le_menu_lance_cette_commande(self):
         maison = self.dossier / "maison"
         vraie = os.path.expanduser
         with (
-            mock.patch.object(
-                menu, "CACHE_UNITE", self.unite_de_linstallateur()
-            ),
+            mock.patch.object(menu, "CACHE_UNITE", self.unite_de_linstallateur()),
             mock.patch(
                 "os.path.expanduser",
-                lambda p: (
-                    str(maison) + p[1:] if p.startswith("~") else vraie(p)
-                ),
+                lambda p: str(maison) + p[1:] if p.startswith("~") else vraie(p),
             ),
             mock.patch("click.confirm", return_value=True),
         ):
@@ -1586,9 +1518,7 @@ class TestLeRemplissageDesMiroirs(SansSysteme):
             with contextlib.redirect_stdout(io.StringIO()):
                 faux._cache_miroir_remplir(["https://example.com/o/d.git"])
         (cmd,) = faux.executees
-        self.assertTrue(
-            cmd.startswith(f"sudo -u {cache_offline.SERVICE_USER} ")
-        )
+        self.assertTrue(cmd.startswith(f"sudo -u {cache_offline.SERVICE_USER} "))
         self.assertIn("GIT_CONFIG_GLOBAL=/dev/null", cmd)
         fichier = maison / ".erplibre" / "miroirs_git.txt"
         self.assertEqual(stat.S_IMODE(fichier.stat().st_mode), 0o644)
@@ -1659,30 +1589,18 @@ class TestLAvertissementAvantLaCoupure(SansSysteme):
         # exécute les tests — son magasin, ses miroirs — et le résultat
         # change alors d'un poste à l'autre.
         with (
-            mock.patch.object(
-                cache_offline, "suites_absentes", lambda vms: absentes
-            ),
-            mock.patch.object(
-                cache_offline, "manques_hors_ligne", lambda vms: manques
-            ),
-            mock.patch.object(
-                cache_offline, "composants_absents", lambda *a, **k: []
-            ),
-            mock.patch.object(
-                cache_offline, "paquets_absents", lambda *a, **k: []
-            ),
-            mock.patch.object(
-                cache_offline, "miroirs_absents", lambda *a, **k: []
-            ),
+            mock.patch.object(cache_offline, "suites_absentes", lambda vms: absentes),
+            mock.patch.object(cache_offline, "manques_hors_ligne", lambda vms: manques),
+            mock.patch.object(cache_offline, "composants_absents", lambda *a, **k: []),
+            mock.patch.object(cache_offline, "paquets_absents", lambda *a, **k: []),
+            mock.patch.object(cache_offline, "miroirs_absents", lambda *a, **k: []),
         ):
             asyncio.run(scenario())
         return vu
 
     def test_les_manques_bloquent_le_premier_f5(self):
         vu = self.deployer([], [self.MANQUE])
-        self.assertIsNone(
-            vu["premier"], "le déploiement est parti sans prévenir"
-        )
+        self.assertIsNone(vu["premier"], "le déploiement est parti sans prévenir")
         self.assertIsNotNone(vu["second"], "un second F5 ne passe pas outre")
         (note,) = vu["notes"]
         self.assertIn("vm-essai-hl", note)
@@ -1703,9 +1621,7 @@ class TestLAvertissementAvantLaCoupure(SansSysteme):
             ),
             note,
         )
-        self.assertIn(
-            "+2 " + t("requests the cache never keeps:") + " GET, POST", note
-        )
+        self.assertIn("+2 " + t("requests the cache never keeps:") + " GET, POST", note)
         # L'ancien libellé, qui rangeait tout sous « POST », n'a plus de
         # clé : t() le rendrait tel quel, en anglais, et la sonde ne verrait
         # jamais le français. Les deux langues sont donc cherchées en clair.
@@ -1739,9 +1655,7 @@ class TestLAvertissementAvantLaCoupure(SansSysteme):
     def test_le_journal_seul_est_dit(self):
         vu = self.deployer([], [dict(self.MANQUE, selon_journal=True)])
         (note,) = vu["notes"]
-        self.assertIn(
-            t("according to the log: a purge can make it wrong"), note
-        )
+        self.assertIn(t("according to the log: a purge can make it wrong"), note)
 
     def test_rien_a_dire_rien_ne_bloque(self):
         vu = self.deployer([], [])

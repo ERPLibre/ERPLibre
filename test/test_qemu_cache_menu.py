@@ -121,8 +121,7 @@ CLES = (
     "Lift it now with:",
     "The lift watcher still runs, with no cut left to lift.",
     "Stop it with:",
-    "Cannot tell whether the upstream is cut: reading nft needs a sudo"
-    " password here.",
+    "Cannot tell whether the upstream is cut: reading nft needs a sudo password here.",
     "Under the cut, a replay would only record more misses.",
     "Replay anyway?",
 )
@@ -190,8 +189,7 @@ def cablage_du_deploiement():
         (
             n
             for n in ast.walk(arbre)
-            if isinstance(n, ast.FunctionDef)
-            and n.name == "prompt_execute_deploy"
+            if isinstance(n, ast.FunctionDef) and n.name == "prompt_execute_deploy"
         ),
         None,
     )
@@ -228,8 +226,7 @@ def cablage_du_deploiement():
             isinstance(noeud, ast.Assign)
             and isinstance(noeud.value, ast.List)
             and any(
-                isinstance(c, ast.Name) and c.id == "choices"
-                for c in noeud.targets
+                isinstance(c, ast.Name) and c.id == "choices" for c in noeud.targets
             )
         ):
             for entree in noeud.value.elts:
@@ -329,9 +326,7 @@ class TestEntreeDuCache(unittest.TestCase):
         )
 
     def test_numeros_sans_trou_ni_doublon(self):
-        numeros = [
-            int(n) for n in re.findall(r'elif status == "(\d+)":', self.corps)
-        ]
+        numeros = [int(n) for n in re.findall(r'elif status == "(\d+)":', self.corps)]
         self.assertEqual(
             numeros,
             sorted(numeros),
@@ -466,8 +461,7 @@ class TestLeTransfertDuCache(unittest.TestCase):
         cmd = self._menu()._cache_transfert_cmd("op@ailleurs", "/var/cache/x")
         self.assertIn("--numeric-owner", cmd)
         self.assertIn(
-            f"chown -R {cache_offline.SERVICE_USER}:"
-            f"{cache_offline.SERVICE_USER}",
+            f"chown -R {cache_offline.SERVICE_USER}:{cache_offline.SERVICE_USER}",
             cmd,
         )
 
@@ -503,9 +497,7 @@ class TestLeTransfertDuCache(unittest.TestCase):
         sudo à l'arrivée y ramènerait la panne qu'on contourne."""
         import shlex
 
-        cmd = self._menu()._cache_envoi_fichier_cmd(
-            "op@ailleurs", "/var/cache/x"
-        )
+        cmd = self._menu()._cache_envoi_fichier_cmd("op@ailleurs", "/var/cache/x")
         distant = shlex.split(cmd[cmd.index("ssh ") :])[2]
         self.assertNotIn("sudo", distant, distant)
         self.assertIn("cat > ~/", distant)
@@ -572,12 +564,8 @@ class TestCeQuOnDitQuandLArriveeNeSuitPas(unittest.TestCase):
 
         tampon = io.StringIO()
         with contextlib.ExitStack() as pile:
-            pile.enter_context(
-                mock.patch("click.prompt", return_value="op@ailleurs")
-            )
-            pile.enter_context(
-                mock.patch("click.confirm", return_value=confirmer)
-            )
+            pile.enter_context(mock.patch("click.prompt", return_value="op@ailleurs"))
+            pile.enter_context(mock.patch("click.confirm", return_value=confirmer))
             # Le cache local et ses réglages ne sont pas le sujet : le test
             # doit rendre le même verdict sur une machine qui n'en a pas.
             pile.enter_context(
@@ -756,9 +744,7 @@ class TestLesEntreesDesMiroirsVisentLeurListe(unittest.TestCase):
         reponses = iter([choix, "0"])
         with contextlib.ExitStack() as pile:
             pile.enter_context(
-                mock.patch(
-                    "click.prompt", side_effect=lambda *a, **k: next(reponses)
-                )
+                mock.patch("click.prompt", side_effect=lambda *a, **k: next(reponses))
             )
             # Le binaire installé et l'état des miroirs ne sont pas le sujet :
             # le verdict doit tenir sur une machine qui n'a ni l'un ni l'autre.
@@ -790,9 +776,7 @@ class TestLesEntreesDesMiroirsVisentLeurListe(unittest.TestCase):
         from script.todo.qemu_cache_menu import depots_des_manifestes
 
         v = self.version()
-        self.assertEqual(
-            self.remplir("1"), depots_des_manifestes(str(RACINE), v)
-        )
+        self.assertEqual(self.remplir("1"), depots_des_manifestes(str(RACINE), v))
 
     def test_lentree_extra_passe_lextra(self):
         from script.todo.qemu_cache_menu import (
@@ -801,9 +785,7 @@ class TestLesEntreesDesMiroirsVisentLeurListe(unittest.TestCase):
         )
 
         v = self.version()
-        extra = depots_des_manifestes(
-            str(RACINE), fichiers=[manifeste_extra(v)]
-        )
+        extra = depots_des_manifestes(str(RACINE), fichiers=[manifeste_extra(v)])
         if not extra:
             self.skipTest(f"aucun manifeste extra pour {v}")
         self.assertEqual(self.remplir("2"), extra)
@@ -827,9 +809,7 @@ class TestLesIconesDeLAssistant(unittest.TestCase):
         from script.todo.qemu_cache_menu import QemuCacheMenuMixin as M
 
         module = M._cache_module_test()
-        sans = sorted(
-            set(module.systemes_mesurables()) - set(M._CACHE_ICONES_SYSTEMES)
-        )
+        sans = sorted(set(module.systemes_mesurables()) - set(M._CACHE_ICONES_SYSTEMES))
         self.assertEqual(sans, [], f"systèmes sans icône : {sans}")
 
     def test_le_libelle_du_catalogue_reste_intact(self):
@@ -847,9 +827,7 @@ class TestLesIconesDeLAssistant(unittest.TestCase):
     def test_les_essais_et_les_charges_portent_une_icone(self):
         from script.todo.qemu_cache_menu import QemuCacheMenuMixin as M
 
-        cles = [e[1] for e in M._CACHE_ESSAIS] + [
-            c[1] for c in M._CACHE_CHARGES
-        ]
+        cles = [e[1] for e in M._CACHE_ESSAIS] + [c[1] for c in M._CACHE_CHARGES]
         cles.append("All three, one after another")
         for cle in cles:
             for langue in ("fr", "en"):
@@ -899,8 +877,7 @@ class TestLAssistantDesTests(unittest.TestCase):
         options = {"", "--hors-ligne", "--sans-cache"}
         for attendu in options:
             self.assertTrue(
-                any(c.rstrip().endswith(attendu) for c in lancees)
-                or attendu == "",
+                any(c.rstrip().endswith(attendu) for c in lancees) or attendu == "",
                 f"« {attendu} » n'a pas été lancé : {lancees}",
             )
 
@@ -987,12 +964,9 @@ class TestClesI18n(unittest.TestCase):
         sans_traduction = [
             c
             for c in CLES
-            if todo_i18n.TRANSLATIONS[c]["fr"]
-            == todo_i18n.TRANSLATIONS[c]["en"]
+            if todo_i18n.TRANSLATIONS[c]["fr"] == todo_i18n.TRANSLATIONS[c]["en"]
         ]
-        self.assertEqual(
-            sans_traduction, [], f"non traduites : {sans_traduction}"
-        )
+        self.assertEqual(sans_traduction, [], f"non traduites : {sans_traduction}")
 
     def test_icones_des_entrees(self):
         """L'icône vit DANS la chaîne traduite, comme partout ailleurs dans le
@@ -1024,15 +998,12 @@ class TestClesI18n(unittest.TestCase):
             for langue in ("fr", "en"):
                 self.assertTrue(
                     entree[langue].startswith(icone),
-                    f"« {cle} » en {langue} ne porte pas {icone} :"
-                    f" {entree[langue]}",
+                    f"« {cle} » en {langue} ne porte pas {icone} : {entree[langue]}",
                 )
 
     def test_aucune_cle_en_double(self):
         """Une clé en double écrase silencieusement la précédente."""
-        src = (RACINE / "script" / "todo" / "todo_i18n.py").read_text(
-            encoding="utf-8"
-        )
+        src = (RACINE / "script" / "todo" / "todo_i18n.py").read_text(encoding="utf-8")
         for cle in CLES:
             litteral = '    "%s": {' % cle.replace('"', '\\"')
             self.assertEqual(
@@ -1058,9 +1029,7 @@ class TestLesIssuesDuJournalSontToutesMontrees(unittest.TestCase):
         src = (RACINE / "script" / "qemu_cache" / "proxy.go").read_text(
             encoding="utf-8"
         )
-        bloc = src[
-            src.index("Outcome") : src.index("\n)", src.index("Outcome"))
-        ]
+        bloc = src[src.index("Outcome") : src.index("\n)", src.index("Outcome"))]
         return set(re.findall(r'Outcome\w+\s*=\s*"([a-z-]+)"', bloc))
 
     def test_lordre_nomme_toutes_les_issues(self):
@@ -1135,9 +1104,7 @@ class TestCeQueChaqueMachineATire(unittest.TestCase):
                 {"client": "10.0.0.2", "bytes": 50, "upstream": True},
             ]
         )
-        self.assertEqual(
-            dict(got), {"10.0.0.1": (900, 100), "10.0.0.2": (0, 50)}
-        )
+        self.assertEqual(dict(got), {"10.0.0.1": (900, 100), "10.0.0.2": (0, 50)})
 
     def test_les_plus_gros_dabord(self):
         """C'est la machine qui a le plus consommé qu'on cherche."""
@@ -1176,9 +1143,7 @@ class TestCeQueChaqueMachineATire(unittest.TestCase):
 
         with mock.patch.object(M, "_cache_journal", return_value=""):
             self.assertEqual(M._cache_par_machine(), [])
-        with mock.patch.object(
-            M, "_cache_journal", return_value="/nexiste/pas.jsonl"
-        ):
+        with mock.patch.object(M, "_cache_journal", return_value="/nexiste/pas.jsonl"):
             self.assertEqual(M._cache_par_machine(), [])
 
     def test_le_cache_note_le_client(self):
@@ -1222,9 +1187,7 @@ class TestLesReglagesDuNettoyage(unittest.TestCase):
 
         from script.todo.qemu_cache_menu import commande_ecrire_reglage
 
-        with tempfile.NamedTemporaryFile(
-            "w", delete=False, suffix=".env"
-        ) as fh:
+        with tempfile.NamedTemporaryFile("w", delete=False, suffix=".env") as fh:
             fh.write(contenu)
             chemin = fh.name
         self.addCleanup(os.unlink, chemin)
@@ -1236,9 +1199,7 @@ class TestLesReglagesDuNettoyage(unittest.TestCase):
             return fh.read()
 
     def test_une_ligne_existante_est_remplacee(self):
-        rendu = self.ecrire(
-            "EL_LANG=fr\nEL_PURGE_AGE=30j\n", "EL_PURGE_AGE", "90j"
-        )
+        rendu = self.ecrire("EL_LANG=fr\nEL_PURGE_AGE=30j\n", "EL_PURGE_AGE", "90j")
         self.assertEqual(rendu, "EL_LANG=fr\nEL_PURGE_AGE=90j\n")
 
     def test_une_ligne_absente_est_ajoutee(self):
@@ -1306,9 +1267,7 @@ class OublierUneUrlDepuisLeMenu(unittest.TestCase):
         from pathlib import Path
 
         racine = Path(__file__).resolve().parent.parent
-        menu = (racine / "script/todo/qemu_cache_menu.py").read_text(
-            encoding="utf-8"
-        )
+        menu = (racine / "script/todo/qemu_cache_menu.py").read_text(encoding="utf-8")
         self.assertIn('t("Clean - Forget one URL")', menu)
         self.assertIn("self._cache_oublier_url()", menu)
 

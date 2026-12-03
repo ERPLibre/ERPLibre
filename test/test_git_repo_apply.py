@@ -121,9 +121,7 @@ class TestAppliquer(unittest.TestCase):
     def test_le_rebase_vise_l_amont(self):
         simule = GitSimule()
         appliquer_simule(constat(), simule)
-        self.assertEqual(
-            simule.commandes("rebase")[0], ["rebase", "FETCH_HEAD"]
-        )
+        self.assertEqual(simule.commandes("rebase")[0], ["rebase", "FETCH_HEAD"])
 
     def test_le_rebase_vise_la_cible_du_diagnostic(self):
         """La cible nommée, et non FETCH_HEAD, qu'un fetch suivant peut
@@ -132,9 +130,7 @@ class TestAppliquer(unittest.TestCase):
         res = appliquer_simule(dict(constat(), cible="U/18.0"), simule)
         self.assertEqual(simule.commandes("rebase")[0], ["rebase", "U/18.0"])
         self.assertEqual(res["cible"], "U/18.0")
-        self.assertNotIn(
-            "FETCH_HEAD", [x for args in simule.vues for x in args]
-        )
+        self.assertNotIn("FETCH_HEAD", [x for args in simule.vues for x in args])
 
     def test_sans_cible_fetch_head(self):
         res = appliquer_simule(constat(), GitSimule())
@@ -151,9 +147,7 @@ class TestAppliquer(unittest.TestCase):
     def test_conflit_laisse_le_rebase_en_cours(self):
         """Le rebase N'EST PAS abandonné : c'est dans cet état que la
         résolution se fera, et l'annuler obligerait à tout refaire."""
-        simule = GitSimule(
-            rebase_code=1, conflits="m/models/a.py\nm/views/v.xml\n"
-        )
+        simule = GitSimule(rebase_code=1, conflits="m/models/a.py\nm/views/v.xml\n")
         res = appliquer_simule(constat(), simule)
         self.assertEqual(res["etat"], "conflit")
         self.assertEqual(res["conflits"], ["m/models/a.py", "m/views/v.xml"])
@@ -206,9 +200,7 @@ class TestAppliquer(unittest.TestCase):
             return reponse(args, cwd, delai)
 
         res = appliquer_simule(constat(), avec_branche)
-        self.assertIn(
-            ["checkout", "-f", "18.0_dev"], simule.commandes("checkout")
-        )
+        self.assertIn(["checkout", "-f", "18.0_dev"], simule.commandes("checkout"))
         self.assertIs(res["restaure"], True)
 
     def test_restauration_refusee_garde_la_branche(self):
@@ -252,9 +244,7 @@ class TestAppliquer(unittest.TestCase):
         res = appliquer_simule(constat(), simule)
         self.assertEqual(res["etat"], "conflit")
         self.assertIsNone(res["restaure"])
-        self.assertEqual(
-            [a for a in simule.commandes("checkout") if "-f" in a], []
-        )
+        self.assertEqual([a for a in simule.commandes("checkout") if "-f" in a], [])
 
     BASE, GEL = "b" * 40, "c" * 40
 
@@ -268,9 +258,7 @@ class TestAppliquer(unittest.TestCase):
             "gel_head": (self.GEL, "HEAD"),
             "base_gel": (self.BASE, self.GEL),
         }
-        simule = GitSimule(
-            ancetres={noms[k]: code for k, code in ancetres.items()}
-        )
+        simule = GitSimule(ancetres={noms[k]: code for k, code in ancetres.items()})
         c = dict(constat(), base_gelee=self.BASE, gel=self.GEL)
         return appliquer_simule(c, simule), simule
 
@@ -320,9 +308,7 @@ class TestAppliquer(unittest.TestCase):
         )
         simule = GitSimule()
         appliquer_simule(dict(constat("en_retard"), cible="U/18.0"), simule)
-        self.assertEqual(
-            simule.commandes("merge")[0], ["merge", "--ff-only", "U/18.0"]
-        )
+        self.assertEqual(simule.commandes("merge")[0], ["merge", "--ff-only", "U/18.0"])
 
     def test_en_retard_avance_sans_rebase(self):
         simule = GitSimule()
@@ -360,17 +346,13 @@ class TestPasseAppliquer(unittest.TestCase):
             patch.object(repo_apply, "git", GitSimule()),
             patch("os.path.isdir", return_value=False),
         ):
-            res = repo_apply.passe_appliquer(
-                [constat("en_retard")], "20260927T0800"
-            )
+            res = repo_apply.passe_appliquer([constat("en_retard")], "20260927T0800")
         self.assertEqual([r["etat"] for r in res], ["avance"])
 
     def test_rien_a_faire_rend_une_liste_vide(self):
         with patch.object(repo_apply, "git", GitSimule()):
             self.assertEqual(
-                repo_apply.passe_appliquer(
-                    [constat("a_jour")], "20260927T0800"
-                ),
+                repo_apply.passe_appliquer([constat("a_jour")], "20260927T0800"),
                 [],
             )
 
@@ -433,9 +415,7 @@ class TestEnregistrement(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.racine, True)
 
     def test_aller_retour(self):
-        resultats = [
-            {"chemin": "a/b", "etat": "rebase", "sortie": "tout va bien"}
-        ]
+        resultats = [{"chemin": "a/b", "etat": "rebase", "sortie": "tout va bien"}]
         repo_apply.ecrire_passe(
             "20260927T0800",
             "18.0",
@@ -505,9 +485,7 @@ class TestEnregistrement(unittest.TestCase):
         lue = repo_apply.lire_passe(racine=self.racine)
         self.assertEqual(lue["resultats"][0]["etat"], "rebase")
         self.assertEqual(lue["resultats"][0]["conflits"], [])
-        self.assertEqual(
-            lue["resultats"][1], {"chemin": "c/d", "etat": "rebase"}
-        )
+        self.assertEqual(lue["resultats"][1], {"chemin": "c/d", "etat": "rebase"})
 
     def test_mettre_a_jour_un_depot_absent_n_ecrit_rien(self):
         self.assertIsNone(
@@ -695,9 +673,7 @@ class TestDepotsReels(unittest.TestCase):
         return repo_apply.appliquer(c, self.HORODATAGE, racine=self.dossier)
 
     def distant(self, ref=None):
-        return _git(
-            self.fork, "rev-parse", ref or f"refs/heads/{self.REVISION}"
-        )
+        return _git(self.fork, "rev-parse", ref or f"refs/heads/{self.REVISION}")
 
     # ── appliquer ──
 
@@ -767,9 +743,7 @@ class TestDepotsReels(unittest.TestCase):
             "branche": "principale",
             "source": "declare",
         }
-        self.assertEqual(
-            repo_upgrade.preparer_remote(self.clone, amont)[0], "ajoute"
-        )
+        self.assertEqual(repo_upgrade.preparer_remote(self.clone, amont)[0], "ajoute")
         self.assertTrue(
             repo_upgrade.recuperer_amont(
                 self.clone, self.amont, "principale", remote="amont_nomme"
@@ -862,9 +836,7 @@ class TestDepotsReels(unittest.TestCase):
         res = self.appliquer(self.constat())
         self.assertEqual(res["etat"], "sale")
         self.assertIsNone(res["branche"])
-        self.assertFalse(
-            repo_apply.branche_existe(self.clone, "X.0_maj_20990101")
-        )
+        self.assertFalse(repo_apply.branche_existe(self.clone, "X.0_maj_20990101"))
 
     DATEE = "X.0_maj_20990101"
 
@@ -931,9 +903,7 @@ class TestDepotsReels(unittest.TestCase):
         """La passe s'est inscrite en conflit, sans arrivée, et le rebase a
         été terminé à la main : sa copie datée contient l'amont relevé. La
         passe suivante relit cette issue et s'applique."""
-        _notre, c = self.copie_datee_publiee_sous_son_nom(
-            etat="conflit", arrivee=None
-        )
+        _notre, c = self.copie_datee_publiee_sous_son_nom(etat="conflit", arrivee=None)
         res = self.appliquer_le_lendemain(c)
         self.assertEqual(res["etat"], "rebase", res["sortie"])
         # Relue en mémoire seulement : plusieurs fils lisent les passes.
@@ -982,9 +952,7 @@ class TestDepotsReels(unittest.TestCase):
         with self.assertRaises(subprocess.CalledProcessError):
             _git(self.clone, "symbolic-ref", "-q", "HEAD")
         self.assertEqual(_git(self.clone, "rev-parse", "HEAD"), nouvel_amont)
-        self.assertTrue(
-            repo_apply.branche_existe(self.clone, "X.0_maj_20990101")
-        )
+        self.assertTrue(repo_apply.branche_existe(self.clone, "X.0_maj_20990101"))
 
     def test_push_force_refuse_tant_que_l_ancien_n_est_pas_retenu(self):
         res = self.rebase_publiable()
@@ -1004,13 +972,9 @@ class TestDepotsReels(unittest.TestCase):
             self.clone, ancien, self.REMOTE, "tag", "ERPLibre/v9.9.9_odooX.0"
         )
         self.assertEqual(code, 0, err)
+        self.assertEqual(self.distant("refs/tags/ERPLibre/v9.9.9_odooX.0"), ancien)
         self.assertEqual(
-            self.distant("refs/tags/ERPLibre/v9.9.9_odooX.0"), ancien
-        )
-        self.assertEqual(
-            repo_apply.retenu_par(
-                self.clone, ancien, self.REMOTE, self.REVISION
-            ),
+            repo_apply.retenu_par(self.clone, ancien, self.REMOTE, self.REVISION),
             ["refs/tags/ERPLibre/v9.9.9_odooX.0"],
         )
         _out, err, code = repo_apply.publier(self.clone, plan)
@@ -1040,9 +1004,7 @@ class TestDepotsReels(unittest.TestCase):
         )
 
     def test_une_branche_homonyme_n_est_jamais_deplacee(self):
-        _git(
-            self.source, "push", "-q", self.fork, f"{self.u1}:refs/heads/garde"
-        )
+        _git(self.source, "push", "-q", self.fork, f"{self.u1}:refs/heads/garde")
         notre = self.commit_du_fork()
         _out, _err, code = repo_apply.retenir(
             self.clone, notre, self.REMOTE, "branche", "garde"
@@ -1063,9 +1025,7 @@ class TestDepotsReels(unittest.TestCase):
         notre = self.commit_du_fork()
         _git(self.clone, "fetch", "-q", self.REMOTE)
         self.assertEqual(
-            repo_apply.retenu_par(
-                self.clone, notre, self.REMOTE, self.REVISION
-            ),
+            repo_apply.retenu_par(self.clone, notre, self.REMOTE, self.REVISION),
             [],
         )
 
@@ -1074,9 +1034,7 @@ class TestDepotsReels(unittest.TestCase):
         ancien = self.distant()
         _git(self.clone, "tag", "seulement_ici", ancien)
         self.assertEqual(
-            repo_apply.retenu_par(
-                self.clone, ancien, self.REMOTE, self.REVISION
-            ),
+            repo_apply.retenu_par(self.clone, ancien, self.REMOTE, self.REVISION),
             [],
         )
         plan = repo_apply.plan_publication(self.clone, res)
@@ -1098,9 +1056,7 @@ class TestDepotsReels(unittest.TestCase):
         _git(self.clone, "fetch", "-q", self.REMOTE)
         _git(self.source, "push", "-q", self.fork, ":refs/heads/vieille")
         self.assertTrue(
-            repo_apply.sha_de(
-                self.clone, f"refs/remotes/{self.REMOTE}/vieille"
-            )
+            repo_apply.sha_de(self.clone, f"refs/remotes/{self.REMOTE}/vieille")
         )
         plan = repo_apply.plan_publication(self.clone, res)
         self.assertEqual(plan["a_retenir"], [ancien])
@@ -1111,9 +1067,7 @@ class TestDepotsReels(unittest.TestCase):
         _git(self.clone, "tag", "-a", "-m", "garde", "annote", ancien)
         _git(self.clone, "push", "-q", self.REMOTE, "refs/tags/annote")
         self.assertEqual(
-            repo_apply.retenu_par(
-                self.clone, ancien, self.REMOTE, self.REVISION
-            ),
+            repo_apply.retenu_par(self.clone, ancien, self.REMOTE, self.REVISION),
             ["refs/tags/annote"],
         )
 
@@ -1193,9 +1147,7 @@ class TestDepotsReels(unittest.TestCase):
         self.fetch_amont()
         res = self.appliquer(self.constat())
         self.assertEqual(res["etat"], "conflit", res["sortie"])
-        repo_apply.ecrire_passe(
-            self.HORODATAGE, "X.0", [], [res], racine=self.dossier
-        )
+        repo_apply.ecrire_passe(self.HORODATAGE, "X.0", [], [res], racine=self.dossier)
         return repo_apply.lire_passe(racine=self.dossier)
 
     def test_rebase_fini_hors_du_menu_devient_publiable(self):
@@ -1204,9 +1156,7 @@ class TestDepotsReels(unittest.TestCase):
         _git(self.clone, "add", "amont.txt")
         _git(self.clone, "-c", "core.editor=true", "rebase", "--continue")
         notes = repo_apply.reconcilier_passe(passe, racine=self.dossier)
-        self.assertEqual(
-            [(n[1], n[2]) for n in notes], [("conflit", "rebase")]
-        )
+        self.assertEqual([(n[1], n[2]) for n in notes], [("conflit", "rebase")])
         lue = repo_apply.lire_passe(racine=self.dossier)["resultats"][0]
         self.assertEqual(lue["etat"], "rebase")
         self.assertEqual(lue["conflits"], [])
@@ -1224,9 +1174,7 @@ class TestDepotsReels(unittest.TestCase):
             passe["resultats"][0]["depart"],
         )
         notes = repo_apply.reconcilier_passe(passe, racine=self.dossier)
-        self.assertEqual(
-            [(n[1], n[2]) for n in notes], [("conflit", "revenu")]
-        )
+        self.assertEqual([(n[1], n[2]) for n in notes], [("conflit", "revenu")])
         lue = repo_apply.lire_passe(racine=self.dossier)["resultats"][0]
         self.assertEqual(lue["etat"], "revenu")
 
@@ -1250,9 +1198,7 @@ class TestDepotsReels(unittest.TestCase):
 
     def test_rebase_encore_en_cours_ignore(self):
         passe = self.passe_en_conflit()
-        self.assertEqual(
-            repo_apply.reconcilier_passe(passe, racine=self.dossier), []
-        )
+        self.assertEqual(repo_apply.reconcilier_passe(passe, racine=self.dossier), [])
 
     def test_rebase_fini_puis_retour_au_depart_reste_publiable(self):
         """La branche datée porte le rebase même quand HEAD est revenue
@@ -1265,9 +1211,7 @@ class TestDepotsReels(unittest.TestCase):
         depart = passe["resultats"][0]["depart"]
         _git(self.clone, "checkout", "-q", "--detach", depart)
         notes = repo_apply.reconcilier_passe(passe, racine=self.dossier)
-        self.assertEqual(
-            [(n[1], n[2]) for n in notes], [("conflit", "rebase")]
-        )
+        self.assertEqual([(n[1], n[2]) for n in notes], [("conflit", "rebase")])
         lue = repo_apply.lire_passe(racine=self.dossier)["resultats"][0]
         self.assertEqual(lue["arrivee"], pointe)
         self.assertTrue(repo_apply.publiable(lue))
@@ -1390,9 +1334,7 @@ class TestPasseSansMenu(unittest.TestCase):
             self.diagnostic(lst),
             patch.object(repo_apply, "passe_appliquer") as applique,
         ):
-            charge, code = repo_apply.passe_sans_menu(
-                "X.0", ["autre"], self.dossier
-            )
+            charge, code = repo_apply.passe_sans_menu("X.0", ["autre"], self.dossier)
         self.assertEqual(code, repo_apply.EXIT_PLAN_CHANGE)
         self.assertEqual(charge["error"], "plan_changed")
         self.assertEqual(charge["plan"], ["clone"])
@@ -1407,9 +1349,7 @@ class TestPasseSansMenu(unittest.TestCase):
         ]
         with (
             self.diagnostic(lst),
-            patch.object(
-                repo_apply, "passe_appliquer", return_value=[]
-            ) as applique,
+            patch.object(repo_apply, "passe_appliquer", return_value=[]) as applique,
         ):
             charge, code = repo_apply.passe_sans_menu(
                 "X.0", ["clone"], self.dossier, "20990101T0800"
@@ -1524,9 +1464,7 @@ class TestPasseSansMenu(unittest.TestCase):
         epingles = {"clone": {"cible_sha": "c" * 40, "head": "d" * 40}}
         with (
             self.diagnostic([constat]),
-            patch.object(
-                repo_apply, "passe_appliquer", return_value=[]
-            ) as applique,
+            patch.object(repo_apply, "passe_appliquer", return_value=[]) as applique,
         ):
             charge, code = repo_apply.passe_sans_menu(
                 "X.0",

@@ -82,9 +82,7 @@ def ajouter_portee(lignes_frontmatter, phrase):
                 + lignes_frontmatter[dernier:]
             )
         if not valeur or valeur[0] in INDICATEURS_YAML:
-            raise FormatInattendu(
-                "description vide, citée ou de forme spéciale"
-            )
+            raise FormatInattendu("description vide, citée ou de forme spéciale")
         if " #" in valeur or "\t#" in valeur:
             raise FormatInattendu("description suivie d'un commentaire")
         if corps:

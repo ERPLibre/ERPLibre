@@ -75,8 +75,6 @@ def extract_result(result, test_name, lst_error, lst_warning):
     lst_warning.extend(avertissements)
     if result[1]:
         if len(result[0].split("\n")) == 1:
-            lst_error.append(
-                f"Return status error for test {test_name} : {result[0]}"
-            )
+            lst_error.append(f"Return status error for test {test_name} : {result[0]}")
         else:
             lst_error.append(f"Return status error for test {test_name}")

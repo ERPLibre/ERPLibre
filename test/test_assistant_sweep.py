@@ -41,9 +41,7 @@ import time
 import unittest
 from unittest.mock import patch
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..")))
 
 from script.todo.assistant import (
     discover,  # noqa: E402
@@ -89,9 +87,7 @@ LINK = (
 
 # La route par défaut désigne l'interface qui sort de la machine. Le noyau a
 # déjà tranché, et c'est cette réponse-là qui ouvre la liste.
-ROUTE = (
-    "default via 192.0.2.1 dev lien0 proto dhcp src 192.0.2.10 metric 1024\n"
-)
+ROUTE = "default via 192.0.2.1 dev lien0 proto dhcp src 192.0.2.10 metric 1024\n"
 
 # Une table de voisinage. Les deux premières ont répondu — elles portent une
 # adresse matérielle ; les deux suivantes ont été sollicitées sans répondre ;
@@ -180,9 +176,7 @@ class LesReseauxLocaux(unittest.TestCase):
         self.assertFalse(par_nom["lien0"].is_bridge)
 
     def test_l_interface_de_la_route_par_defaut_ouvre_la_liste(self):
-        reseaux = discover.local_networks(
-            run=faux_ip(addr=ADDR_INVERSE, route=ROUTE)
-        )
+        reseaux = discover.local_networks(run=faux_ip(addr=ADDR_INVERSE, route=ROUTE))
         self.assertTrue(reseaux, "aucun réseau lu")
         self.assertEqual("lien0", reseaux[0].name)
         self.assertEqual({"lien0", "pont0"}, {i.name for i in reseaux})
@@ -217,9 +211,7 @@ class LePlanDeBalayage(unittest.TestCase):
 
     def test_les_ports_par_defaut_sont_ceux_de_l_echelle(self):
         jobs = discover.plan_sweep("192.0.2.7/32")
-        self.assertEqual(
-            [(str("192.0.2.7"), port) for port in fingerprint.PORTS], jobs
-        )
+        self.assertEqual([(str("192.0.2.7"), port) for port in fingerprint.PORTS], jobs)
 
     def test_les_adresses_de_l_hote_sont_ecartees(self):
         """Sans ce retrait, un balayage se reconnaît lui-même et offre la
@@ -308,9 +300,7 @@ class LaFrappe(unittest.TestCase):
             return port == 11434
 
         jobs = [("192.0.2.99", 11434), ("192.0.2.7", 11434)]
-        self.assertEqual(
-            [("192.0.2.7", 11434)], discover.sweep(jobs, connect=connect)
-        )
+        self.assertEqual([("192.0.2.7", 11434)], discover.sweep(jobs, connect=connect))
 
     def test_les_evenements_rendent_les_memes_couples_que_le_retour(self):
         """L'appelant peut affirmer sur des DONNÉES et non sur du texte

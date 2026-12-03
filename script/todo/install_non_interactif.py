@@ -37,15 +37,11 @@ import subprocess
 import sys
 
 if __name__ == "__main__":
-    sys.path.insert(
-        0, os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
-    )
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(__file__))))
 
 from script.todo.todo_i18n import t  # noqa: E402
 
-RACINE = os.path.dirname(
-    os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-)
+RACINE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 NON_INTERACTIF = "EL_NON_INTERACTIVE"
 CIBLES_HORS_VERSION = ("q", "w", "m")
 
@@ -116,10 +112,7 @@ def _depuis_variable(cle, environ):
     inverse = {v: k for k, v in valeurs.items()}
     if brute not in inverse:
         raise ReponsesInvalides(
-            [
-                f"{variable}={brute} : {t('expected')}"
-                f" {' / '.join(sorted(inverse))}"
-            ]
+            [f"{variable}={brute} : {t('expected')} {' / '.join(sorted(inverse))}"]
         )
     return inverse[brute]
 
@@ -156,9 +149,7 @@ def lire_reponses(argv, environ):
             reponses[cle] = reponses[cle] == "yes"
     nom, courriel = reponses.get("git_nom"), reponses.get("git_courriel")
     if bool(nom) != bool(courriel):
-        erreurs.append(
-            t("Git identity: give both the name and the email, or neither.")
-        )
+        erreurs.append(t("Git identity: give both the name and the email, or neither."))
     if courriel and not COURRIEL.fullmatch(courriel):
         erreurs.append(f"{t('Invalid email:')} '{courriel}'")
     if erreurs:
@@ -248,9 +239,7 @@ def preparer(argv, environ):
         )
     absentes = manquantes(reponses, mise_absent=mise_requis(environ))
     if absentes:
-        erreurs = [
-            t("Non-interactive mode: missing answers, nothing was installed.")
-        ]
+        erreurs = [t("Non-interactive mode: missing answers, nothing was installed.")]
         erreurs += [f"   {message_manquante(cle)}" for cle in absentes]
         return reponses, True, erreurs
     return reponses, True, []

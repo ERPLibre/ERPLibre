@@ -33,9 +33,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..")))
 
 import openai  # noqa: E402
 from llm_fake_server import FakeLLM, port_ferme  # noqa: E402
@@ -237,9 +235,7 @@ class AllerRetour(unittest.TestCase):
         return self.faux.seen[self.depart :]
 
     def test_une_reponse_traverse_le_vrai_client(self):
-        conversation = Conversation(
-            HttpBackend(None, MODELE, client=self.client)
-        )
+        conversation = Conversation(HttpBackend(None, MODELE, client=self.client))
         tour = conversation.ask("salut")
         self.assertEqual(tour.role, "assistant")
         self.assertEqual(tour.text, "bonjour")
@@ -247,9 +243,7 @@ class AllerRetour(unittest.TestCase):
         self.assertEqual([v[0] for v in self.vues()], ["POST"])
 
     def test_le_second_tour_porte_le_premier_echange(self):
-        conversation = Conversation(
-            HttpBackend(None, MODELE, client=self.client)
-        )
+        conversation = Conversation(HttpBackend(None, MODELE, client=self.client))
         conversation.ask("salut")
         conversation.ask("encore")
         self.assertEqual(
@@ -270,9 +264,7 @@ class AllerRetour(unittest.TestCase):
 
     def test_les_fragments_forment_le_texte_rendu(self):
         recus = []
-        conversation = Conversation(
-            HttpBackend(None, MODELE, client=self.client_flux)
-        )
+        conversation = Conversation(HttpBackend(None, MODELE, client=self.client_flux))
         tour = conversation.ask("salut", on_chunk=recus.append)
         self.assertTrue(recus, "aucun fragment reçu")
         self.assertEqual("".join(recus), tour.text)
@@ -295,9 +287,7 @@ class AllerRetour(unittest.TestCase):
         self.assertEqual(conversation.turns, [])
 
     def test_un_corps_d_erreur_est_montre_pas_avale(self):
-        conversation = Conversation(
-            HttpBackend(None, MODELE, client=self.client_panne)
-        )
+        conversation = Conversation(HttpBackend(None, MODELE, client=self.client_panne))
         tour = conversation.ask("salut")
         self.assertEqual(tour.role, "error")
         self.assertIn("500", tour.text)
@@ -314,9 +304,7 @@ class AllerRetour(unittest.TestCase):
         self.assertEqual(conversation.turns, [])
 
     def test_une_reponse_sans_choix_est_un_message(self):
-        conversation = Conversation(
-            HttpBackend(None, MODELE, client=self.client_vide)
-        )
+        conversation = Conversation(HttpBackend(None, MODELE, client=self.client_vide))
         tour = conversation.ask("salut")
         self.assertEqual(tour.role, "error")
         self.assertIn("no choice", tour.text)
@@ -327,9 +315,7 @@ class AllerRetour(unittest.TestCase):
         rien à dire, et une panne de ressources sur l'hôte se lit alors comme
         un défaut du menu. La cause vit dans `finish_reason`, donc elle est
         nommée."""
-        conversation = Conversation(
-            HttpBackend(None, MODELE, client=self.client_muet)
-        )
+        conversation = Conversation(HttpBackend(None, MODELE, client=self.client_muet))
         tour = conversation.ask("salut")
         self.assertEqual(tour.role, "error")
         self.assertIn("empty answer", tour.text)
@@ -338,9 +324,7 @@ class AllerRetour(unittest.TestCase):
 
     def test_un_parametre_inconnu_est_nomme_pas_une_trace(self):
         conversation = Conversation(
-            HttpBackend(
-                None, MODELE, client=self.client, params={"num_ctx": 4096}
-            )
+            HttpBackend(None, MODELE, client=self.client, params={"num_ctx": 4096})
         )
         tour = conversation.ask("salut")
         self.assertEqual(tour.role, "error")
@@ -498,9 +482,7 @@ class ArgvClaude(unittest.TestCase):
         self.assertEqual(argv[argv.index("--add-dir") + 1], "/depot")
 
     def test_sans_lecture_seule_aucun_drapeau_d_outil(self):
-        argv = claude_argv(
-            session_id=None, cwd="/depot", fork=False, read_only=False
-        )
+        argv = claude_argv(session_id=None, cwd="/depot", fork=False, read_only=False)
         for drapeau in ("--tools", "--permission-mode", "--add-dir"):
             self.assertNotIn(drapeau, argv)
 
@@ -558,17 +540,13 @@ class SessionClaude(unittest.TestCase):
             cwd="/depot",
             run=self.lanceur([(0, enveloppe("la cause est le cache"), "")]),
         )
-        texte, faits = backend.send(
-            [{"role": "user", "content": "quelle cause"}]
-        )
+        texte, faits = backend.send([{"role": "user", "content": "quelle cause"}])
         self.assertEqual(texte, "la cause est le cache")
         argv, entree = self.appels[0]
         self.assertEqual(entree, "quelle cause")
         self.assertNotIn("quelle cause", argv)
         self.assertNotIn("quelle cause", " ".join(argv))
-        self.assertEqual(
-            faits["modelUsage"]["modele-de-test"]["contextWindow"], 200000
-        )
+        self.assertEqual(faits["modelUsage"]["modele-de-test"]["contextWindow"], 200000)
 
     def test_un_second_envoi_reprend_la_copie_sans_la_refourcher(self):
         backend = ClaudeCliBackend(
@@ -607,9 +585,7 @@ class SessionClaude(unittest.TestCase):
 
     def test_une_enveloppe_en_erreur_est_un_message(self):
         backend = ClaudeCliBackend(
-            run=self.lanceur(
-                [(1, enveloppe("budget dépassé", erreur=True), "")]
-            )
+            run=self.lanceur([(1, enveloppe("budget dépassé", erreur=True), "")])
         )
         tour = Conversation(backend).ask("salut")
         self.assertEqual(tour.role, "error")

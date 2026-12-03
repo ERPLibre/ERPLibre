@@ -56,9 +56,7 @@ class TestLePlanDesEtages(unittest.TestCase):
         niveaux = nesting.nesting_plan(8, **self.HOTE)["niveaux"]
         for parent, enfant in zip(niveaux, niveaux[1:]):
             self.assertEqual(parent["ram"] - enfant["ram"], nesting.PVE_RAM_MO)
-            self.assertEqual(
-                parent["disque"] - enfant["disque"], nesting.PVE_DISQUE_GO
-            )
+            self.assertEqual(parent["disque"] - enfant["disque"], nesting.PVE_DISQUE_GO)
 
     def test_no_nested_level_is_ever_wide(self):
         """MESURÉ, deux fois : au quatrième étage un invité large GÈLE.
@@ -101,9 +99,7 @@ class TestLePlanDesEtages(unittest.TestCase):
             )
         # À partir du seuil : le strict minimum, sans exception.
         for niveau in range(nesting.SEUIL_ETROIT, 7):
-            self.assertEqual(
-                largeurs[niveau], nesting.VCPU_IMBRIQUE, f"étage {niveau}"
-            )
+            self.assertEqual(largeurs[niveau], nesting.VCPU_IMBRIQUE, f"étage {niveau}")
 
     def test_the_level_above_the_threshold_keeps_its_headroom(self):
         """C'est le seul endroit de la descente où le surengagement disparaît,
@@ -173,9 +169,7 @@ class TestLePlanDesEtages(unittest.TestCase):
                 self.assertEqual(petite["atteignable"], 0)
                 self.assertEqual(petite["arret"], "vcpu")
         # Et le premier étage laisse à l'hôte ce qui lui est réservé.
-        self.assertLessEqual(
-            large["niveaux"][0]["vcpu"], 8 - nesting.HOTE_RESERVE_VCPU
-        )
+        self.assertLessEqual(large["niveaux"][0]["vcpu"], 8 - nesting.HOTE_RESERVE_VCPU)
 
     def test_the_named_resource_is_the_one_that_really_binds(self):
         """La version d'avant prenait la première d'une chaîne figée

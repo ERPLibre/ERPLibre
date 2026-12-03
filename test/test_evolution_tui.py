@@ -79,9 +79,7 @@ class TestLeFichierDeDonnees(unittest.TestCase):
             chemin = sem.fichier_donnees("", tmp)
             sem.ecrire_donnees(chemin, donnees())
             self.assertEqual(os.listdir(tmp), ["evolution_modules.json"])
-            with open(
-                os.path.join(tmp, "evolution_modules_x.json"), "w"
-            ) as fh:
+            with open(os.path.join(tmp, "evolution_modules_x.json"), "w") as fh:
                 fh.write("{pas du json")
             jeux = ev.lire_jeux(tmp)
         self.assertEqual(len(jeux), 1)
@@ -113,9 +111,7 @@ class TestLeTrace(unittest.TestCase):
         self.assertEqual(lignes[0][3][1], "a")
 
     def test_the_last_curve_owns_a_shared_cell(self):
-        lignes, _ = ev.tracer(
-            {"a": [5, 5], "b": [5, 5]}, largeur=3, hauteur=2, ymax=10
-        )
+        lignes, _ = ev.tracer({"a": [5, 5], "b": [5, 5]}, largeur=3, hauteur=2, ymax=10)
         proprietaires = {c[1] for l in lignes for c in l if c[1]}
         self.assertEqual(proprietaires, {"b"})
 
@@ -135,9 +131,7 @@ class TestLeTrace(unittest.TestCase):
 class TestCacherDesVersions(unittest.TestCase):
     def test_the_list_holds_every_version_then_the_uniques(self):
         jeux = [("/a", donnees()), ("/b", donnees())]
-        self.assertEqual(
-            ev.noms_des_courbes(jeux), ["9.0", "10.0", "11.0", ev.UNIQUES]
-        )
+        self.assertEqual(ev.noms_des_courbes(jeux), ["9.0", "10.0", "11.0", ev.UNIQUES])
 
     def test_a_hidden_curve_is_not_drawn_and_the_scale_follows(self):
         etiquettes, courbes = ev.series(donnees())
@@ -145,9 +139,7 @@ class TestCacherDesVersions(unittest.TestCase):
         self.assertIn("     6 ", tout)
         # Sans les uniques (6 au plus), la plus haute courbe vaut 6 aussi :
         # on cache aussi 10.0 pour voir l'axe suivre la plus haute restante.
-        sans = ev.graphique(
-            donnees(), 60, 12, frozenset({ev.UNIQUES, "10.0"})
-        ).plain
+        sans = ev.graphique(donnees(), 60, 12, frozenset({ev.UNIQUES, "10.0"})).plain
         self.assertIn("     3 ", sans)
 
     def test_colours_do_not_move_when_a_curve_is_hidden(self):
@@ -156,9 +148,7 @@ class TestCacherDesVersions(unittest.TestCase):
         self.assertNotIn(
             ev.couleurs(["9.0", "10.0", "11.0", ev.UNIQUES])["9.0"], styles
         )
-        self.assertIn(
-            ev.couleurs(["9.0", "10.0", "11.0", ev.UNIQUES])["10.0"], styles
-        )
+        self.assertIn(ev.couleurs(["9.0", "10.0", "11.0", ev.UNIQUES])["10.0"], styles)
 
     def test_the_legend_keeps_a_hidden_curve_struck(self):
         texte = ev.legende(donnees(), frozenset({"9.0"}))

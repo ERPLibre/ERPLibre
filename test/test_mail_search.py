@@ -96,9 +96,7 @@ class TestSearchClear(SearchCase):
         self.assertIn("Devis archivé", self.sujets("devis"))
 
     def test_a_folder_filter_narrows_it(self):
-        self.assertNotIn(
-            "Devis archivé", self.sujets("devis", folder_id=self.inbox)
-        )
+        self.assertNotIn("Devis archivé", self.sujets("devis", folder_id=self.inbox))
 
     def test_an_empty_query_finds_nothing(self):
         self.assertEqual(self.sujets(""), [])
@@ -155,10 +153,7 @@ class TestTheIndexDoesNotOutliveWhatItIndexes(SearchCase):
         ]
 
     def _indexes(self, store):
-        return [
-            r[0]
-            for r in store._db().execute("SELECT subject FROM messages_fts")
-        ]
+        return [r[0] for r in store._db().execute("SELECT subject FROM messages_fts")]
 
     def _rouvrir(self, mode, key=None):
         self.store.close()
@@ -261,9 +256,7 @@ class TestIndexIsRebuilt(SearchCase):
         la recherche répondrait alors selon l'âge du cache."""
         db = self.store._db()
         db.execute("DROP TABLE messages_fts")
-        db.execute(
-            "CREATE VIRTUAL TABLE messages_fts USING fts5(subject, content='')"
-        )
+        db.execute("CREATE VIRTUAL TABLE messages_fts USING fts5(subject, content='')")
         db.commit()
         self.store.close()
         self.store = Store(

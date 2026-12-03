@@ -23,9 +23,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-sys.path.insert(
-    0, os.path.join(os.path.dirname(__file__), "..", "script", "git")
-)
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "script", "git"))
 
 from script.todo import todo_i18n  # noqa: E402
 
@@ -78,9 +76,7 @@ class TestCeQuiPasse(unittest.TestCase):
 
     def test_les_accents_comptent_pour_un_caractere(self):
         """« é » pèse 2 octets : une limite en octets refuserait ce sujet."""
-        sujet = "[FIX] déploiement : " + "é" * (
-            MAX - len("[FIX] déploiement : ")
-        )
+        sujet = "[FIX] déploiement : " + "é" * (MAX - len("[FIX] déploiement : "))
         self.assertEqual(MAX, len(sujet))
         self.assertGreater(len(sujet.encode("utf-8")), MAX)
         self.assertEqual([], check(sujet))
@@ -192,9 +188,7 @@ class TestLesLangues(unittest.TestCase):
         corps = f"Why.\n\n--- FR ---\n\n{titre}\n\nPourquoi."
         problemes = check(_message(corps))
         self.assertEqual(1, len(problemes))
-        self.assertTrue(
-            problemes[0].startswith("sujet français :"), problemes[0]
-        )
+        self.assertTrue(problemes[0].startswith("sujet français :"), problemes[0])
 
     def test_le_titre_traduit_ne_compte_pas_dans_le_corps(self):
         moitie = "\n".join(f"ligne {n}" for n in range(MAX_BODY))
@@ -246,12 +240,8 @@ class TestLeCorps(unittest.TestCase):
 
     def test_les_adresses_sans_porteur_passent(self):
         """0.0.0.0 et 127.0.0.1 ne désignent aucune machine du parc."""
-        self.assertEqual(
-            [], check(_message("Le service écoute sur 127.0.0.1."))
-        )
-        self.assertEqual(
-            [], check(_message("Lié à 0.0.0.0, masque 255.255.255.0."))
-        )
+        self.assertEqual([], check(_message("Le service écoute sur 127.0.0.1.")))
+        self.assertEqual([], check(_message("Lié à 0.0.0.0, masque 255.255.255.0.")))
 
     def test_une_version_nest_pas_une_adresse(self):
         self.assertEqual([], check(_message("Passage de 17.0 à 18.0.")))
@@ -262,16 +252,12 @@ class TestLeCorps(unittest.TestCase):
         self.assertIn("courriel", problemes[0])
 
     def test_un_chemin_de_compte(self):
-        problemes = check(
-            _message("Le venv vit dans /home/garance/git/erplibre/.")
-        )
+        problemes = check(_message("Le venv vit dans /home/garance/git/erplibre/."))
         self.assertEqual(1, len(problemes))
         self.assertIn("chemin de compte", problemes[0])
 
     def test_un_chemin_en_gabarit_passe(self):
-        self.assertEqual(
-            [], check(_message("Le venv vit dans /home/<utilisateur>/."))
-        )
+        self.assertEqual([], check(_message("Le venv vit dans /home/<utilisateur>/.")))
 
     def test_une_ligne_checked_reste_du_corps(self):
         """« Checked: » ressemble à un trailer : il ne doit pas s'y soustraire."""
@@ -304,9 +290,7 @@ class TestLeCorps(unittest.TestCase):
 
     def test_un_merge_nest_pas_juge(self):
         """git écrit le corps d'un merge : le refuser refuserait le merge."""
-        self.assertEqual(
-            [], check("Merge branch 'develop'\n\n" + "ligne\n" * 40)
-        )
+        self.assertEqual([], check("Merge branch 'develop'\n\n" + "ligne\n" * 40))
 
     def test_une_version_de_manifeste_odoo_nest_pas_une_adresse(self):
         """« 18.0.1.0 » a quatre nombres et n'est pas une machine."""
@@ -439,17 +423,13 @@ class TestLeHookLuiMeme(unittest.TestCase):
         self.assertIn("--no-verify", r.stderr)
 
     def test_sans_argument_il_echoue_proprement(self):
-        r = subprocess.run(
-            [sys.executable, HOOK], capture_output=True, text=True
-        )
+        r = subprocess.run([sys.executable, HOOK], capture_output=True, text=True)
         self.assertEqual(1, r.returncode)
         self.assertIn("commit-msg", r.stderr)
 
     @EN_FRANCAIS
     def test_sans_argument_il_le_dit_en_francais(self):
-        r = subprocess.run(
-            [sys.executable, HOOK], capture_output=True, text=True
-        )
+        r = subprocess.run([sys.executable, HOOK], capture_output=True, text=True)
         self.assertIn("aucun fichier", r.stderr)
 
 

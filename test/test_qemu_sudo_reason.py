@@ -164,9 +164,7 @@ class LAnnonceAvantLInvite(unittest.TestCase):
         """Après l'invite, l'explication n'explique plus rien : le mot de
         passe est déjà tapé."""
         texte = self._lancer(appels=1)
-        self.assertLess(
-            texte.index("sudo va demander"), texte.index("qemu-img")
-        )
+        self.assertLess(texte.index("sudo va demander"), texte.index("qemu-img"))
 
     def test_it_is_said_once_for_the_whole_run(self):
         """sudo garde sa réponse quelques minutes ; répéter l'explication à
@@ -188,9 +186,7 @@ class LeRenduDuMenu(unittest.TestCase):
         module = mock.MagicMock()
         module.sudo_facts.return_value = faits
         with (
-            mock.patch.object(
-                TODO, "_qemu_import_module", return_value=module
-            ),
+            mock.patch.object(TODO, "_qemu_import_module", return_value=module),
             mock.patch.object(os, "geteuid", return_value=euid),
         ):
             return todo._qemu_sudo_lines()
@@ -244,8 +240,7 @@ class LeRenduDuMenu(unittest.TestCase):
         for cle in (
             "sudo password: asked when the deployment starts",
             "write into %s — checked: %s %s, writing refused here",
-            "the libvirt group opens the qemu:///system socket, not this"
-            " directory",
+            "the libvirt group opens the qemu:///system socket, not this directory",
             "the system steps of the script (service, group)",
         ):
             with self.subTest(cle=cle[:40]):

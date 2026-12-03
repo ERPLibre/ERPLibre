@@ -23,9 +23,7 @@ import json
 import os
 import sys
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..")))
 
 try:
     from script.todo.todo_i18n import t
@@ -96,10 +94,7 @@ def series(donnees):
         {v for a in annees for v in (a.get("par_version") or {})},
         key=lambda v: float(v),
     )
-    res = {
-        v: [(a.get("par_version") or {}).get(v) for a in annees]
-        for v in versions
-    }
+    res = {v: [(a.get("par_version") or {}).get(v) for a in annees] for v in versions}
     res[UNIQUES] = [a.get("uniques") for a in annees]
     return etiquettes, res
 
@@ -181,10 +176,7 @@ def noms_des_courbes(jeux):
     """Les courbes de tous les jeux : versions d'Odoo dans leur ordre, puis
     celle des uniques. C'est la liste qu'on coche pour afficher ou cacher."""
     versions = {
-        nom
-        for _c, donnees in jeux
-        for nom in series(donnees)[1]
-        if nom != UNIQUES
+        nom for _c, donnees in jeux for nom in series(donnees)[1] if nom != UNIQUES
     }
     return sorted(versions, key=float) + [UNIQUES]
 
@@ -256,10 +248,7 @@ def lignes_tableau(donnees):
     ]
     rangees = [
         [etiquette]
-        + [
-            "" if courbes[n][i] is None else str(courbes[n][i])
-            for n in courbes
-        ]
+        + ["" if courbes[n][i] is None else str(courbes[n][i]) for n in courbes]
         for i, etiquette in enumerate(etiquettes)
     ]
     return entetes, rangees
@@ -397,9 +386,7 @@ def build_app(jeux):
                         classes="graphique",
                     )
                 )
-                corps.mount(
-                    Static(legende(donnees, self.cachees), classes="legende")
-                )
+                corps.mount(Static(legende(donnees, self.cachees), classes="legende"))
                 table = DataTable(zebra_stripes=True)
                 entetes, rangees = lignes_tableau(donnees)
                 corps.mount(table)
@@ -411,9 +398,7 @@ def build_app(jeux):
                 if not rangees:
                     corps.mount(
                         Static(
-                            t(
-                                "No per-repository detail: run the statistics again."
-                            ),
+                            t("No per-repository detail: run the statistics again."),
                             classes="legende",
                         )
                     )

@@ -69,8 +69,7 @@ def _build_screens():
                 yield Static(t("Rename the VM"), id="rentitle")
                 yield Input(value=self._name, id="renval")
                 yield Static(
-                    f"  {t('Empty = back to the automatic name:')} "
-                    f"{self._auto}",
+                    f"  {t('Empty = back to the automatic name:')} {self._auto}",
                     id="renhint",
                 )
                 with Horizontal(id="renbtns"):
@@ -389,9 +388,7 @@ class PlanMixin:
             self._recompute()
             self._mount_rows()
 
-        self.push_screen(
-            rename_screen()(self.rows[index]["vm"]["name"], auto), done
-        )
+        self.push_screen(rename_screen()(self.rows[index]["vm"]["name"], auto), done)
 
     # ---------------------------------------------------------------- #
     # Le catalogue — les trois raccourcis de sélection
@@ -415,14 +412,10 @@ class PlanMixin:
             fn(ids.index(key))
 
     def action_select_all(self) -> None:
-        self._hist_gesture(
-            f"F6 {t('All')}", lambda: self._catalog().select_all()
-        )
+        self._hist_gesture(f"F6 {t('All')}", lambda: self._catalog().select_all())
 
     def action_select_none(self) -> None:
-        self._hist_gesture(
-            f"F8 {t('None')}", lambda: self._catalog().deselect_all()
-        )
+        self._hist_gesture(f"F8 {t('None')}", lambda: self._catalog().deselect_all())
 
     def action_select_main(self) -> None:
         self._hist_gesture(f"F7 {t('Main versions')}", self._select_main)
@@ -509,9 +502,7 @@ class PlanMixin:
                 # Visible si la valeur EST libre, ou si la liste est
                 # posée sur « libre… » en attente d'une saisie.
                 try:
-                    chosen_free = (
-                        self.query_one(f"#v{i}_{field}", Select).value is FREE
-                    )
+                    chosen_free = self.query_one(f"#v{i}_{field}", Select).value is FREE
                 except Exception:
                     chosen_free = False
                 free = chosen_free or vm[field] not in choix
