@@ -694,6 +694,35 @@ class TestSecurity(unittest.TestCase):
         )
         self.assertEqual(([], []), form.security_messages(v, make_ctx()))
 
+    def test_working_clone_is_not_opened_directly(self):
+        """Un clone de travail sous ~/git/erplibre* (`managed=False`),
+        git sans nginx sur 8069 : le plan ne l'ouvre pas, l'aperçu ne
+        l'avertit pas. Le même, géré, reste averti."""
+        clone = "/home/exemple/git/erplibre"
+
+        def direct(managed):
+            record = WorkspaceRecord(
+                path=clone,
+                mode="git",
+                ports={"http": 8069, "longpolling": 8072, "xmlrpcs": None},
+                managed=managed,
+            )
+            ctx = self.ctx()
+            ctx["records"].append(record)
+            v = form.initial_values(ctx)
+            v.update(fw=True, f2b=True, nginx=True, domains="erp.example.test")
+            self.assertNotEqual(clone, v["workspace"])
+            _errors, warnings = form.security_messages(v, ctx)
+            return [
+                m.params.get("port")
+                for m in warnings
+                if m.key.startswith("Odoo port {port} of {path} is opened")
+                and m.params.get("path") == clone
+            ]
+
+        self.assertEqual([], direct(False))
+        self.assertEqual([8069, 8072], direct(True))
+
     def test_odoo_jail_behind_nginx_closed_by_the_firewall(self):
         """Docker derrière nginx, publié sur 127.0.0.1 par le pare-feu : la
         prison Odoo garde sa source, pilote journald à poser."""
