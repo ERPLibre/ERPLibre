@@ -190,7 +190,10 @@ git push origin main
 <!-- [en] -->
 A change the other side can see bumps the contract version in `CONTRACT.md`
 and `games_cli.CONTRACT_VERSION`, as `CONTRACT.md` says. A MINOR bump needs
-nothing else; record it in ERPLibre's `games_contract` when convenient. A
+nothing else; record it in ERPLibre's `games_contract` when convenient. TODO › Healthcheck › Addons against the manifest names a pin below the
+contract its frozen commit delivers, and 📌 Raise the contract pins to
+their frozen contracts writes it; Update the freeze to HEAD offers it
+as soon as the freeze moves. A
 MAJOR bump breaks the checkouts until ERPLibre follows: push the ERPLibre
 side, with `games_contract` set to the new version, together with it. A new
 game needs nothing on the ERPLibre side: `make streamdeck_<id>`, the TODO
@@ -212,7 +215,10 @@ it is, and the installer says "NOT updated".
 Un changement que l'autre côté voit fait monter la version du contrat dans
 `CONTRACT.md` et `games_cli.CONTRACT_VERSION`, comme le dit `CONTRACT.md`.
 Une version MINEURE ne demande rien d'autre ; la reporter dans
-`games_contract` d'ERPLibre quand c'est commode. Une version MAJEURE fait
+`games_contract` d'ERPLibre quand c'est commode. TODO › Healthcheck › Addons face au manifeste nomme une épingle sous le
+contrat que livre son commit gelé, et 📌 Monter les épingles de contrat
+à leur contrat gelé l'écrit ; Mettre à jour le gel avec HEAD le propose
+dès que le gel bouge. Une version MAJEURE fait
 casser les checkouts tant qu'ERPLibre ne suit pas : pousser le côté
 ERPLibre, avec `games_contract` à la nouvelle version, en même temps. Un
 nouveau jeu ne demande rien côté ERPLibre : `make streamdeck_<id>`, le menu

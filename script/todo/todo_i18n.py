@@ -4487,6 +4487,54 @@ TRANSLATIONS = {
         "fr": "Dépôts dont le gel passe sur HEAD :",
         "en": "Repositories whose freeze moves to HEAD:",
     },
+    "contract pin behind its freeze": {
+        "fr": "épingle de contrat en retard sur son gel",
+        "en": "contract pin behind its freeze",
+    },
+    "freeze below its contract pin": {
+        "fr": "gel sous son épingle de contrat",
+        "en": "freeze below its contract pin",
+    },
+    "contract major differs from its freeze": {
+        "fr": "MAJEURE du contrat différente de son gel",
+        "en": "contract major differs from its freeze",
+    },
+    "frozen contract": {
+        "fr": "contrat gelé",
+        "en": "frozen contract",
+    },
+    "contract pin off its freeze": {
+        "fr": "épingle de contrat hors de son gel",
+        "en": "contract pin off its freeze",
+    },
+    "contract pins off their freeze": {
+        "fr": "épingles de contrat hors de leur gel",
+        "en": "contract pins off their freeze",
+    },
+    "📌 Raise the contract pins to their frozen contracts": {
+        "fr": "📌 Monter les épingles de contrat à leur contrat gelé",
+        "en": "📌 Raise the contract pins to their frozen contracts",
+    },
+    "These contract pins require less than the frozen commit delivers, with the same MAJOR: the pin is raised to the frozen contract, so a clone older than the freeze is refused again.": {
+        "fr": "Ces épingles de contrat exigent moins que ce que livre le commit gelé, avec la même MAJEURE : l'épingle monte au contrat gelé, et un clone plus ancien que le gel est de nouveau refusé.",
+        "en": "These contract pins require less than the frozen commit delivers, with the same MAJOR: the pin is raised to the frozen contract, so a clone older than the freeze is refused again.",
+    },
+    "The new freeze delivers a higher contract than these pins require:": {
+        "fr": "Le nouveau gel livre un contrat plus haut que ce qu'exigent ces épingles :",
+        "en": "The new freeze delivers a higher contract than these pins require:",
+    },
+    "Contract pins to raise:": {
+        "fr": "Épingles de contrat à monter :",
+        "en": "Contract pins to raise:",
+    },
+    "All pins": {
+        "fr": "Toutes les épingles",
+        "en": "All pins",
+    },
+    "Commit these pins with the manifests of their freeze.": {
+        "fr": "Commitez ces épingles avec les manifestes de leur gel.",
+        "en": "Commit these pins with the manifests of their freeze.",
+    },
     "Nothing changed.": {
         "fr": "Rien n'a changé.",
         "en": "Nothing changed.",
