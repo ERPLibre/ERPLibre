@@ -420,16 +420,21 @@ not a copy of their logic; only the confirmation is skipped:
     plugs it again;
 11. **form**: the VM shut off, the hardware form raises the ceiling to
     8 GiB, removes the device (`maxMemory` and the cell stay), then adds
-    it back at 4 GiB; the VM starts again and plugs 1 GiB.
+    it back at 4 GiB; the VM starts again and plugs 1 GiB;
+12. **plat**: the VM shut off and flattened (no NUMA cell, no `maxMemory`,
+    no device), the hardware form's console prompts ask **RAM hotplug
+    (virtio-mem)** with the RAM left empty; the answer adds the cell,
+    `maxMemory` and the device in three `virt-xml` calls, and the VM starts
+    and plugs 1 GiB.
 
 A failed stage stops those that depend on it (the live stages follow one
-another; `form` needs only `xml` and `stats`), and the verdict names the
+another; `form` and `plat` need only `xml` and `stats`), and the verdict names the
 first check that fell: `FAILED(plug-current)`. The balloon's collection
 period is armed again after every start and reboot: libvirt sets it live
 only. Cleanup runs anyway, and is a verdict too.
 
 ```
-./long_test/qemu_memory.py               # the eleven stages
+./long_test/qemu_memory.py               # the twelve stages
 ./long_test/qemu_memory.py --dry-run     # the plan and the commands
 ./long_test/qemu_memory.py --garder      # keep the VM after the run
 ./long_test/qemu_memory.py --detruire    # undo the last run
@@ -907,17 +912,22 @@ confirmation est sautée :
     rebranche ;
 11. **form** : la VM éteinte, le formulaire matériel relève le plafond à
     8 Gio, retire le périphérique (`maxMemory` et la cellule restent), puis
-    le repose à 4 Gio ; la VM redémarre et branche 1 Gio.
+    le repose à 4 Gio ; la VM redémarre et branche 1 Gio ;
+12. **plat** : la VM éteinte et aplatie (ni cellule NUMA, ni `maxMemory`,
+    ni périphérique), les invites en console du formulaire matériel
+    demandent **RAM à chaud (virtio-mem)**, la RAM laissée vide ; la
+    réponse pose la cellule, `maxMemory` et le périphérique en trois appels
+    `virt-xml`, et la VM démarre et branche 1 Gio.
 
 Une étape qui échoue arrête celles qui en dépendent (les étapes à chaud
-se suivent ; `form` ne demande que `xml` et `stats`), et le verdict nomme
+se suivent ; `form` et `plat` ne demandent que `xml` et `stats`), et le verdict nomme
 le premier contrôle tombé : `FAILED(plug-current)`. La période de collecte
 du ballon est réarmée après chaque démarrage et chaque redémarrage :
 libvirt ne la pose qu'à chaud. Le nettoyage passe quand même, et il a lui
 aussi son verdict.
 
 ```
-./long_test/qemu_memory.py               # les onze étapes
+./long_test/qemu_memory.py               # les douze étapes
 ./long_test/qemu_memory.py --dry-run     # le plan et les commandes
 ./long_test/qemu_memory.py --garder      # garder la VM après la course
 ./long_test/qemu_memory.py --detruire    # défaire la dernière course

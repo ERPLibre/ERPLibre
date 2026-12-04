@@ -12,6 +12,7 @@ ceux-ci tiennent ses parties pures en quelques millisecondes :
 - le scénario entier rejoué sur des XML synthétiques : chaque plan que la
   course attend est celui que qemu_hardware calcule, chaque refus porte
   la raison qu'elle cherche ;
+- la VM aplatie, et l'input() qui répond aux invites de la console ;
 - --dry-run et « --detruire --dry-run », menés sans rien lancer ;
 - le jeton de sudo renouvelé avant chaque lecture de libvirt par
   « sudo -n » qui suit une longue attente ;
@@ -225,10 +226,10 @@ class LesEtapes(unittest.TestCase):
                 with self.subTest(etape=etape, dep=dep):
                     self.assertLess(qm.ETAPES.index(dep), rang)
 
-    def test_the_live_chain_and_the_form(self):
+    def test_the_live_chain_the_form_and_the_flat_vm(self):
         """Les étapes à chaud se suivent : chacune part de l'état que la
-        précédente laisse. Le formulaire repart d'une VM éteinte et ne
-        demande que le XML et les compteurs."""
+        précédente laisse. Le formulaire, puis la VM aplatie, repartent
+        d'une VM éteinte et ne demandent que le XML et les compteurs."""
         chaine = (
             "plug",
             "unplug-partial",
@@ -240,6 +241,8 @@ class LesEtapes(unittest.TestCase):
         for avant, apres in zip(chaine, chaine[1:]):
             self.assertIn(avant, qm.DEPENDANCES[apres])
         self.assertEqual(qm.DEPENDANCES["form"], ("xml", "stats"))
+        self.assertEqual(qm.DEPENDANCES["plat"], ("xml", "stats"))
+        self.assertEqual(qm.ETAPES[-2:], ("form", "plat"))
 
     def test_a_failed_dependency_blocks(self):
         verdicts = {"deploy": "PASSED", "guest": "FAILED(guest-auto-online)"}
@@ -524,6 +527,91 @@ class LeFormulaire(unittest.TestCase):
         )  # fmt: skip
 
 
+class LaVmPlate(unittest.TestCase):
+    """L'étape « plat » : la définition aplatie, puis les invites de la
+    console répondues par repondeur, sur l'état que la course lira."""
+
+    def _plate(self):
+        # La définition comme « form » la laisse : 1 Gio de virtio-mem
+        # reposé, maxMemory 8 Gio, currentMemory à la RAM de démarrage.
+        xml = xml_vm(0, None, 3072, size=1024, maxmem=8192)
+        return xml, qm.aplatir_xml(xml, qm.RAM_MAX_MIB, qm.RAM_MIB)
+
+    def test_the_flat_definition_has_nothing_of_hotplug(self):
+        xml, plat = self._plate()
+        avant, etat = hw.hw_state(xml), hw.hw_state(plat)
+        self.assertEqual(
+            (etat["numa_cells"], etat["max_memory_mib"], etat["other_memdevs"]),
+            (0, 0, 0),
+        )
+        self.assertIsNone(etat["vmem"])
+        self.assertEqual(
+            (etat["total_mem_mib"], etat["cur_mem_mib"]),
+            (qm.RAM_MAX_MIB, qm.RAM_MIB),
+        )
+        for cle in ("name", "cpu", "vcpus", "arch", "balloon"):
+            self.assertEqual(etat[cle], avant[cle], cle)
+
+    def test_a_namespace_prefix_keeps_its_name(self):
+        """Les métadonnées que virt-install écrit gardent leur préfixe : le
+        fichier aplati se relit comme la définition dont il vient."""
+        uri = "http://libosinfo.org/xmlns/libvirt/domain/1.0"
+        meta = (
+            f"<metadata><libosinfo:libosinfo xmlns:libosinfo='{uri}'>"
+            "<libosinfo:os id='http://example.org/os/1'/>"
+            "</libosinfo:libosinfo></metadata>"
+        )
+        xml = xml_vm(0, None).replace("</name>", "</name>" + meta)
+        plat = qm.aplatir_xml(xml, qm.RAM_MAX_MIB, qm.RAM_MIB)
+        self.assertIn("<libosinfo:os id=", plat)
+        self.assertNotIn("ns0", plat)
+
+    def test_the_prompts_ask_once_and_the_plan_takes_three_calls(self):
+        _xml, plat = self._plate()
+        etat = hw.hw_state(plat)
+        journal = []
+        voulu, vues = qm.invites_console(etat, qm.PLAT_HOTPLUG, journal.append)
+        cle = t("RAM hotplug (virtio-mem)")
+        posees = [v for v in vues if cle in v]
+        self.assertEqual(len(posees), 1, vues)
+        self.assertIn("[—]", posees[0])
+        self.assertGreater(len(vues), 1)
+        # Le journal tient chaque invite et la réponse qu'elle a reçue.
+        self.assertTrue(
+            any(cle in ligne and ligne.endswith(qm.PLAT_HOTPLUG) for ligne in journal),
+            journal,
+        )
+        self.assertEqual(voulu["hotplug_ram"], hw.parse_ram(qm.PLAT_HOTPLUG))
+        self.assertEqual(
+            qm.args_virt_xml(hw.hw_plan(etat, voulu, ""), NOM),
+            qm.plan_plat_attendu(qm.RAM_MAX_MIB, 4096, qm.VCPUS),
+        )
+
+    def test_the_responder_raises_past_its_bound(self):
+        vues = []
+        lire = qm.repondeur(vues, "RAM", "4G", borne=2)
+        self.assertEqual((lire("vCPU : "), lire("RAM : ")), ("", "4G"))
+        with self.assertRaisesRegex(qm.Echec, "plus de 2 invites.*vCPU"):
+            lire("vCPU : ")
+
+    def test_the_transcript_survives_a_raise(self):
+        """Une invite de trop lève, et le journal garde ce qui a été posé
+        avant elle."""
+        _xml, plat = self._plate()
+        borne_un = qm.repondeur
+
+        def repondeur(vues, cle, reponse):
+            return borne_un(vues, cle, reponse, borne=1)
+
+        journal = []
+        with (
+            mock.patch.object(qm, "repondeur", repondeur),
+            self.assertRaises(qm.Echec),
+        ):
+            qm.invites_console(hw.hw_state(plat), qm.PLAT_HOTPLUG, journal.append)
+        self.assertTrue(journal)
+
+
 class LaCourse(unittest.TestCase):
     def _course(self):
         dossier = tempfile.mkdtemp(prefix="qemu-mem-course-")
@@ -617,6 +705,8 @@ class LePlan(unittest.TestCase):
         self.assertIn(f"--hotplug-memory {qm.HOTPLUG_MIB}", sortie)
         self.assertIn("--version 13", sortie)
         self.assertIn("update-memory-device --requested-size 2048M", sortie)
+        self.assertIn("numa.cell0.memory=3072", sortie)
+        self.assertIn("maxMemory=4096,maxMemory.slots=1", sortie)
         self.assertIn("rien n'a été créé", sortie)
         rapports = list(Path(self.maison, ".erplibre/longtest").glob("*.json"))
         self.assertEqual(len(rapports), 1)
