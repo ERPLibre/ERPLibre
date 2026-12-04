@@ -36,6 +36,7 @@ sys.argv = ["todo.py"]
 sys.path.insert(0, "test")
 
 from async_case import AsyncCase  # noqa: E402
+from form_history_wait import attendre_silence  # noqa: E402
 from proxmox_form_context import (  # noqa: E402,F401
     contexte,
     setUpModule,
@@ -322,14 +323,14 @@ class TestFormulaireProxmox(AsyncCase):
             app.screen.query_one("#renval", Input).value = "vm-essai"
             # La frappe dans la fenêtre arme le minuteur : on le laisse
             # passer, sans effet sur le formulaire.
-            await pilote.pause(SETTLE_DELAY + 0.3)
+            await attendre_silence(app, pilote)
             self.assertEqual(avant, len(app._hist.entries))
             app.screen.query_one("#ren_ok").press()
             await self.calme(pilote)
             # Le minuteur, pas un relevé forcé : c'est le recalcul qui doit
             # l'armer, le renommage ne passant par aucun message du
             # formulaire.
-            await pilote.pause(SETTLE_DELAY + 0.3)
+            await attendre_silence(app, pilote)
             self.assertEqual(avant + 1, len(app._hist.entries))
             await pilote.press("ctrl+z")
             await self.calme(pilote)
@@ -397,7 +398,7 @@ class TestFormulaireProxmox(AsyncCase):
             app.action_undo()
             app.on_button_pressed(types.SimpleNamespace(button=bouton))
             await self.calme(pilote)
-            await pilote.pause(SETTLE_DELAY + 0.3)
+            await attendre_silence(app, pilote)
             self.assertEqual((a, b), app._row_ids())
             self.assertEqual({a}, app.locked)
             self.assertEqual(len(app._hist.entries) - 1, app._hist.cursor)
@@ -469,10 +470,10 @@ class TestFormulaireProxmox(AsyncCase):
             app.query_one("#c_ram", Input).focus()
             for chiffre in "6000":
                 await pilote.press(chiffre)
-            await pilote.pause(SETTLE_DELAY + 0.3)
+            await attendre_silence(app, pilote)
             self.assertEqual(avant, len(app._hist.entries))
             await pilote.press("enter")
-            await pilote.pause(SETTLE_DELAY + 0.3)
+            await attendre_silence(app, pilote)
             self.assertEqual(avant + 1, len(app._hist.entries))
 
     async def test_a_change_while_the_list_is_open_is_kept(self):
