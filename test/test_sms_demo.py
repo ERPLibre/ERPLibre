@@ -352,7 +352,7 @@ class TestAppairageUsb(SmsDemoBase):
         # Une seule commande, et non « sh », « -c », puis le reste en vrac.
         self.assertEqual(len(args), 2)
         commande = args[1]
-        self.assertIn("run-as " + app.PAQUET, commande)
+        self.assertIn("run-as " + app.paquet(), commande)
         tube = commande.index("|")
         debut = commande.index("'")
         fin = commande.rindex("'")
@@ -853,9 +853,47 @@ class TestAppairageUsb(SmsDemoBase):
         with patch.object(app, "_adb", return_value=(0, "")) as adb:
             app.reveiller_passerelle()
         args = adb.call_args[0][0]
-        self.assertIn(f"{app.PAQUET}/{app.RECEPTEUR}", args)
+        self.assertIn(f"{app.paquet()}/{app.RECEPTEUR}", args)
         self.assertNotIn("android.intent.action.BOOT_COMPLETED", args)
         self.assertNotIn("android.intent.action.MY_PACKAGE_REPLACED", args)
+
+    def test_chaque_commande_vise_le_paquet_de_build_gradle(self):
+        """`rename_android.sh` reecrit applicationId : run-as, force-stop,
+        dumpsys et le reveil visent le paquet renomme."""
+        from unittest.mock import patch
+
+        app = self._module()
+        with tempfile.TemporaryDirectory() as d:
+            gradle = Path(d) / app.mobile_adb.GRADLE_APP
+            gradle.parent.mkdir(parents=True)
+            gradle.write_text('android {\n    applicationId "org.example.renamed"\n}\n')
+            with (
+                patch.object(app, "RACINE", Path(d)),
+                patch.object(app, "_adb", return_value=(0, "")) as adb,
+            ):
+                app.run_as_ouvre()
+                app.ecrire_prefs("<map />")
+                app.arreter_application()
+                app.etat_permission("android.permission.SEND_SMS")
+                app.reveiller_passerelle()
+        commandes = [" ".join(appel[0][0]) for appel in adb.call_args_list]
+        for attendu in (
+            "run-as org.example.renamed ls",
+            "run-as org.example.renamed sh -c",
+            "am force-stop org.example.renamed",
+            "dumpsys package org.example.renamed",
+            "org.example.renamed/.SmsBootReceiver",
+        ):
+            self.assertTrue(any(attendu in c for c in commandes), (attendu, commandes))
+        self.assertFalse(any("ca.erplibre.home" in c for c in commandes))
+
+    def test_sans_build_gradle_le_paquet_est_celui_par_defaut(self):
+        from unittest.mock import patch
+
+        app = self._module()
+        with tempfile.TemporaryDirectory() as d:
+            with patch.object(app, "RACINE", Path(d)):
+                self.assertEqual("ca.erplibre.home", app.paquet())
 
     def test_lentree_nexiste_que_pour_le_telephone(self):
         """Un modem n'a pas d'application : l'entree n'aurait rien a poser."""
