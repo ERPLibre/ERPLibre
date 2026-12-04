@@ -257,5 +257,192 @@ class TestBilan(unittest.TestCase):
         self.assertTrue(lignes[0].startswith(todo_etat.ALERTE))
 
 
+class Terminal:
+    def __init__(self, tty):
+        self.tty = tty
+
+    def isatty(self):
+        return self.tty
+
+
+class TestSurveillanceAuDemarrage(unittest.TestCase):
+    """La question « Régénérer la surveillance ? » du bilan d'ouverture :
+    la copie sous un XDG_DATA_HOME temporaire, sa péremption remplacée."""
+
+    def setUp(self):
+        from script.todo import system_watch_copie, system_watch_service
+
+        self.copie_mod = system_watch_copie
+        self.tmp = tempfile.mkdtemp(prefix="todo_etat_watch_")
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.env = {
+            "HOME": self.tmp,
+            "XDG_DATA_HOME": os.path.join(self.tmp, "data"),
+            "XDG_CONFIG_HOME": os.path.join(self.tmp, "config"),
+        }
+        self.chemins = system_watch_service.chemins(self.env)
+        self.copie = self.chemins["copie"]
+        self.regenerer = mock.Mock(return_value=True)
+        self.vus = []
+
+    def poser_copie(self, unites=("service", "timer")):
+        """La copie, et les unités `unites` : la surveillance n'est
+        installée qu'avec une unité (system_watch_service.installe)."""
+        for piece in ("copie",) + tuple(unites):
+            chemin = self.chemins[piece]
+            os.makedirs(os.path.dirname(chemin), exist_ok=True)
+            with open(chemin, "w") as fh:
+                fh.write("# %s\n" % piece)
+
+    def proposer(self, reponses=(), tty=True, perimee=True, **env):
+        demander = mock.Mock(side_effect=list(reponses))
+        with mock.patch.object(self.copie_mod, "perimee", return_value=perimee) as lue:
+            rendu = todo_etat.proposer_surveillance(
+                self.regenerer,
+                environ={**self.env, **env},
+                entree=Terminal(tty),
+                demander=demander,
+                sortie=self.vus.append,
+            )
+        return rendu, demander, lue
+
+    def test_stale_and_yes_runs_the_regeneration(self):
+        self.poser_copie()
+        rendu, demander, _ = self.proposer(["o"])
+        self.assertTrue(rendu)
+        self.regenerer.assert_called_once_with()
+        demander.assert_called_once()
+        self.assertIn(t("Regenerate the watch? (y/N): "), demander.call_args.args[0])
+        self.assertEqual(len(self.vus), 1)
+        self.assertIn(t("Background watch out of date"), self.vus[0])
+
+    def test_no_or_enter_changes_nothing(self):
+        self.poser_copie()
+        for reponse in ("n", ""):
+            with self.subTest(reponse=reponse):
+                rendu, _, _ = self.proposer([reponse])
+                self.assertFalse(rendu)
+        self.regenerer.assert_not_called()
+
+    def test_eof_or_ctrl_c_changes_nothing(self):
+        self.poser_copie()
+        for erreur in (EOFError, KeyboardInterrupt):
+            with self.subTest(erreur=erreur.__name__):
+                rendu, _, _ = self.proposer([erreur()])
+                self.assertFalse(rendu)
+        self.regenerer.assert_not_called()
+
+    def test_no_question_without_a_terminal_or_in_auto_mode(self):
+        self.poser_copie()
+        for options in ({"tty": False}, {"ERPLIBRE_AUTO_EXECUTE": "1"}):
+            with self.subTest(**options):
+                self.vus.clear()
+                rendu, demander, _ = self.proposer(**options)
+                self.assertFalse(rendu)
+                demander.assert_not_called()
+                # Le bilan le dit quand même.
+                self.assertEqual(len(self.vus), 1)
+        self.regenerer.assert_not_called()
+
+    def test_a_copy_without_units_is_not_installed(self):
+        self.poser_copie(unites=())
+        rendu, demander, _ = self.proposer(["o"])
+        self.assertFalse(rendu)
+        demander.assert_not_called()
+        self.assertEqual(self.vus, [])
+
+    def test_an_up_to_date_copy_says_nothing(self):
+        self.poser_copie()
+        rendu, demander, lue = self.proposer(perimee=False)
+        self.assertFalse(rendu)
+        lue.assert_called_once()
+        demander.assert_not_called()
+        self.assertEqual(self.vus, [])
+
+    def test_not_installed_reads_nothing_beyond_the_existence_test(self):
+        # proposer_surveillance avale toute exception : une lecture interdite
+        # ne se voit qu'aux appels enregistrés par les mocks, et à
+        # surveillance_perimee appelée hors de ce filet.
+        with (
+            mock.patch("builtins.open", side_effect=AssertionError) as ouvrir,
+            mock.patch("os.listdir", side_effect=AssertionError) as lister,
+            mock.patch("subprocess.run", side_effect=AssertionError) as lancer,
+            mock.patch.object(
+                self.copie_mod, "sha_source", side_effect=AssertionError
+            ) as sha,
+        ):
+            self.assertFalse(todo_etat.surveillance_perimee(self.env))
+            rendu, demander, lue = self.proposer(["o"])
+        self.assertFalse(rendu)
+        for lecture in (ouvrir, lister, lancer, sha, lue, demander):
+            lecture.assert_not_called()
+        self.assertEqual(self.vus, [])
+
+    def test_ctrl_c_during_the_probes_is_a_no(self):
+        # Ctrl-C pendant la lecture de la copie, ou pendant les sondes de
+        # la régénération (systemctl, journalctl, interpréteur), vaut
+        # « non » : TODO s'ouvre quand même.
+        self.poser_copie()
+        with mock.patch.object(
+            self.copie_mod, "perimee", side_effect=KeyboardInterrupt
+        ):
+            rendu = todo_etat.proposer_surveillance(
+                self.regenerer,
+                environ=self.env,
+                entree=Terminal(True),
+                demander=mock.Mock(side_effect=AssertionError),
+                sortie=self.vus.append,
+            )
+        self.assertFalse(rendu)
+        self.regenerer.assert_not_called()
+        self.assertEqual(self.vus, [""])
+        self.vus.clear()
+        self.regenerer.side_effect = KeyboardInterrupt
+        rendu, _, _ = self.proposer(["o"])
+        self.assertFalse(rendu)
+        self.regenerer.assert_called_once_with()
+        self.assertEqual(self.vus[-1], "")
+
+    def test_a_failing_check_never_blocks_the_opening(self):
+        self.poser_copie()
+        with mock.patch.object(self.copie_mod, "perimee", side_effect=RuntimeError):
+            rendu = todo_etat.proposer_surveillance(
+                self.regenerer,
+                environ=self.env,
+                entree=Terminal(True),
+                demander=mock.Mock(side_effect=AssertionError),
+                sortie=self.vus.append,
+            )
+        self.assertFalse(rendu)
+        self.assertEqual(self.vus, [])
+
+
+class TestOuvertureDuTodo(unittest.TestCase):
+    def test_run_offers_the_regeneration_after_the_report(self):
+        import sys
+
+        sys.argv = ["todo.py"]
+        from script.todo.todo import TODO
+
+        obj = TODO.__new__(TODO)
+        obj.config_file = mock.Mock()
+        obj.config_file.get_logo_ascii_file_path.return_value = os.devnull
+        ordre = mock.Mock()
+        with (
+            mock.patch.object(TODO, "_ask_language"),
+            mock.patch.object(TODO, "_menu_header", return_value=""),
+            mock.patch("script.todo.todo.click.prompt", return_value="0"),
+            mock.patch("builtins.print"),
+            mock.patch.object(todo_etat, "afficher", ordre.afficher),
+            mock.patch.object(todo_etat, "proposer_surveillance", ordre.proposer),
+        ):
+            obj.run()
+        self.assertEqual(
+            [appel[0] for appel in ordre.mock_calls],
+            ["afficher", "proposer"],
+        )
+        self.assertEqual(ordre.proposer.call_args.args[0], obj._system_watch_installer)
+
+
 if __name__ == "__main__":
     unittest.main()

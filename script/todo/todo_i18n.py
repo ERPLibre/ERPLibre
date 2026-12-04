@@ -26149,11 +26149,12 @@ TRANSLATIONS = {
             "data_dir is not consulted."
         ),
     },
-    # Système : descripteurs de fichiers
+    # Système : protocole commun des plans
     "Confirm a second time, knowing this risk? (y/N): ": {
         "fr": "Confirmer une seconde fois, en connaissant ce risque ? (o/N) : ",
         "en": "Confirm a second time, knowing this risk? (y/N): ",
     },
+    # Système : descripteurs de fichiers
     "Process resources": {
         "fr": "Ressources des processus",
         "en": "Process resources",
@@ -26181,6 +26182,58 @@ TRANSLATIONS = {
     "Default limit of the session": {
         "fr": "🖥 Limite par défaut de la session",
         "en": "🖥 Default limit of the session",
+    },
+    "Limit of an application": {
+        "fr": "🪟 Limite d'une application",
+        "en": "🪟 Limit of an application",
+    },
+    "No desktop entry with a command to launch is found for {id}.": {
+        "fr": "Aucune entrée de bureau avec une commande à lancer n'est trouvée pour {id}.",
+        "en": "No desktop entry with a command to launch is found for {id}.",
+    },
+    "{id} already starts under prlimit: nothing more to wrap.": {
+        "fr": "{id} démarre déjà sous prlimit : rien de plus à envelopper.",
+        "en": "{id} already starts under prlimit: nothing more to wrap.",
+    },
+    "{id} is started by its own systemd unit, which ignores the command of its D-Bus service: its limit is not changed from here.": {
+        "fr": "{id} est lancée par sa propre unité systemd, qui ignore la commande de son service D-Bus : sa limite ne se change pas d'ici.",
+        "en": "{id} is started by its own systemd unit, which ignores the command of its D-Bus service: its limit is not changed from here.",
+    },
+    "An application needs a soft limit of at least 1024.": {
+        "fr": "Une application exige une limite soft d'au moins 1024.",
+        "en": "An application needs a soft limit of at least 1024.",
+    },
+    "A single-instance application keeps its limits while one of its windows stays open: close all its windows, then start it again.": {
+        "fr": "Une application à instance unique garde ses limites tant qu'une de ses fenêtres reste ouverte : fermer toutes ses fenêtres, puis la relancer.",
+        "en": "A single-instance application keeps its limits while one of its windows stays open: close all its windows, then start it again.",
+    },
+    "limit raised by ERPLibre": {
+        "fr": "limite relevée par ERPLibre",
+        "en": "limit raised by ERPLibre",
+    },
+    "Application number, or text to filter the list, Enter to cancel: ": {
+        "fr": "Numéro de l'application, ou texte pour filtrer la liste, Entrée pour annuler : ",
+        "en": "Application number, or text to filter the list, Enter to cancel: ",
+    },
+    "No application matches:": {
+        "fr": "Aucune application ne correspond :",
+        "en": "No application matches:",
+    },
+    "No application found.": {
+        "fr": "Aucune application trouvée.",
+        "en": "No application found.",
+    },
+    "{nom} already starts under a raised limit set by ERPLibre: this removes it.": {
+        "fr": "{nom} démarre déjà sous une limite relevée par ERPLibre : ceci la retire.",
+        "en": "{nom} already starts under a raised limit set by ERPLibre: this removes it.",
+    },
+    "Soft limit for {nom}, Enter for {defaut}: ": {
+        "fr": "Limite soft pour {nom}, Entrée pour {defaut} : ",
+        "en": "Soft limit for {nom}, Enter for {defaut}: ",
+    },
+    "To undo it:": {
+        "fr": "Pour défaire :",
+        "en": "To undo it:",
     },
     "See the whole machine (sudo)? v shows the program. (y/N/v): ": {
         "fr": "Voir toute la machine (sudo) ? v montre le programme. (o/N/v) : ",
@@ -26229,6 +26282,10 @@ TRANSLATIONS = {
     "/proc is mounted with hidepid: the processes of other accounts are invisible, not only unreadable.": {
         "fr": "/proc est monté avec hidepid : les processus des autres comptes y sont invisibles, pas seulement fermés à la lecture.",
         "en": "/proc is mounted with hidepid: the processes of other accounts are invisible, not only unreadable.",
+    },
+    "unlimited": {
+        "fr": "illimité",
+        "en": "unlimited",
     },
     "Whole system: {alloues} descriptors allocated out of {max} (fs.file-nr), at most {nr_open} per process (fs.nr_open).": {
         "fr": "Tout le système : {alloues} descripteurs alloués sur {max} (fs.file-nr), au plus {nr_open} par processus (fs.nr_open).",
@@ -26330,6 +26387,10 @@ TRANSLATIONS = {
         "fr": "linger inactif.",
         "en": "Linger is off.",
     },
+    "Linger is on.": {
+        "fr": "linger actif.",
+        "en": "Linger is on.",
+    },
     "A narrower change is safer: the limit of a single process [4] touches nothing else.": {
         "fr": "Un changement plus étroit est plus sûr : la limite d'un seul processus [4] ne touche à rien d'autre.",
         "en": "A narrower change is safer: the limit of a single process [4] touches nothing else.",
@@ -26353,6 +26414,18 @@ TRANSLATIONS = {
     "Revert command saved:": {
         "fr": "Commande de retour enregistrée :",
         "en": "Revert command saved:",
+    },
+    "The revert command could not be saved: {error}": {
+        "fr": "La commande de retour n'a pas pu être enregistrée : {error}",
+        "en": "The revert command could not be saved: {error}",
+    },
+    "User manager (systemd --user, pid {pid}):": {
+        "fr": "Gestionnaire utilisateur (systemd --user, pid {pid}) :",
+        "en": "User manager (systemd --user, pid {pid}):",
+    },
+    "Detail and watch read only the processes of this account, without sudo.": {
+        "fr": "Le détail et la surveillance ne lisent que les processus de ce compte, sans sudo.",
+        "en": "Detail and watch read only the processes of this account, without sudo.",
     },
     "Reload the user manager now? (y/N): ": {
         "fr": "Recharger le gestionnaire utilisateur maintenant ? (o/N) : ",
@@ -26445,6 +26518,22 @@ TRANSLATIONS = {
     "Only the processes started afterwards get the new limit.": {
         "fr": "Seuls les processus lancés ensuite reçoivent la nouvelle limite.",
         "en": "Only the processes started afterwards get the new limit.",
+    },
+    "Its limit cannot be read from this account.": {
+        "fr": "Sa limite ne se lit pas depuis ce compte.",
+        "en": "Its limit cannot be read from this account.",
+    },
+    "Its limit can no longer be read from this account.": {
+        "fr": "Sa limite ne se lit plus depuis ce compte.",
+        "en": "Its limit can no longer be read from this account.",
+    },
+    "Both limits, soft and hard, are needed.": {
+        "fr": "Les deux limites, soft et hard, sont requises.",
+        "en": "Both limits, soft and hard, are needed.",
+    },
+    "The hard limit of the user manager (systemd --user) cannot be read: a higher hard limit would be cut down to it without a word.": {
+        "fr": "La limite hard du gestionnaire utilisateur (systemd --user) ne se lit pas : une limite hard plus haute y serait rabattue sans un mot.",
+        "en": "The hard limit of the user manager (systemd --user) cannot be read: a higher hard limit would be cut down to it without a word.",
     },
     # Menu QEMU — USB : plans de qemu_usb.py (passage d'un périphérique
     # USB à une VM, redirection SPICE).
@@ -26868,6 +26957,18 @@ TRANSLATIONS = {
     "Run these commands? (y/N): ": {
         "fr": "Lancer ces commandes ? (o/N) : ",
         "en": "Run these commands? (y/N): ",
+    },
+    "Run these commands? v shows the summarized files. (y/N/v): ": {
+        "fr": "Lancer ces commandes ? v affiche les fichiers résumés. (o/N/v) : ",
+        "en": "Run these commands? v shows the summarized files. (y/N/v): ",
+    },
+    "Run these commands? sudo asks its password in the terminal. v shows the summarized files. (y/N/v): ": {
+        "fr": "Lancer ces commandes ? sudo demande son mot de passe dans le terminal. v affiche les fichiers résumés. (o/N/v) : ",
+        "en": "Run these commands? sudo asks its password in the terminal. v shows the summarized files. (y/N/v): ",
+    },
+    "File to write: {path}, {n} lines, sha256 {sha}": {
+        "fr": "Fichier à écrire : {path}, {n} lignes, sha256 {sha}",
+        "en": "File to write: {path}, {n} lines, sha256 {sha}",
     },
     "Detached.": {
         "fr": "Détaché.",
@@ -27398,6 +27499,174 @@ TRANSLATIONS = {
         "fr": "📜 Journaux",
         "en": "📜 Logs",
     },
+    "Command cheat sheet": {
+        "fr": "📋 Aide-mémoire des commandes",
+        "en": "📋 Command cheat sheet",
+    },
+    "Cheat sheet: file descriptors": {
+        "fr": "Descripteurs de fichiers",
+        "en": "File descriptors",
+    },
+    "Cheat sheet: input/output": {
+        "fr": "Entrées/sorties",
+        "en": "Input/output",
+    },
+    "Cheat sheet: crashes": {
+        "fr": "Plantages",
+        "en": "Crashes",
+    },
+    "Cheat sheet: logs": {
+        "fr": "Journaux",
+        "en": "Logs",
+    },
+    "Cheat sheet: limits": {
+        "fr": "Limites",
+        "en": "Limits",
+    },
+    "Cheat: lists the descriptors of a process": {
+        "fr": "liste les descripteurs d'un processus",
+        "en": "lists the descriptors of a process",
+    },
+    "Cheat: counts the descriptors of a process": {
+        "fr": "compte les descripteurs d'un processus",
+        "en": "counts the descriptors of a process",
+    },
+    "Cheat: soft and hard limit on open files of a process": {
+        "fr": "limites souple et dure de fichiers ouverts d'un processus",
+        "en": "soft and hard limit on open files of a process",
+    },
+    "Cheat: open files of a process with their targets": {
+        "fr": "fichiers ouverts d'un processus, avec leurs cibles",
+        "en": "open files of a process with their targets",
+    },
+    "Cheat: share of time waiting for the disk": {
+        "fr": "part du temps passée à attendre le disque",
+        "en": "share of time waiting for the disk",
+    },
+    "Cheat: sector counters of each disk": {
+        "fr": "compteurs de secteurs de chaque disque",
+        "en": "sector counters of each disk",
+    },
+    "Cheat: bytes read and written by a process": {
+        "fr": "octets lus et écrits par un processus",
+        "en": "bytes read and written by a process",
+    },
+    "Cheat: processes doing IO now, root required": {
+        "fr": "processus qui font des E/S en ce moment, exige root",
+        "en": "processes doing IO now, root required",
+    },
+    "Cheat: disk IO of each process every second": {
+        "fr": "E/S disque de chaque processus, chaque seconde",
+        "en": "disk IO of each process every second",
+    },
+    "Cheat: throughput and load of each disk": {
+        "fr": "débit et charge de chaque disque",
+        "en": "throughput and load of each disk",
+    },
+    "Cheat: interactive monitor with disk IO": {
+        "fr": "moniteur interactif avec les E/S disque",
+        "en": "interactive monitor with disk IO",
+    },
+    "Cheat: crashes of the last 24 hours": {
+        "fr": "plantages des dernières 24 heures",
+        "en": "crashes of the last 24 hours",
+    },
+    "Cheat: detail of one crash": {
+        "fr": "détail d'un plantage",
+        "en": "detail of one crash",
+    },
+    "Cheat: opens a crash in the debugger": {
+        "fr": "ouvre un plantage dans le débogueur",
+        "en": "opens a crash in the debugger",
+    },
+    "Cheat: debugger on a binary and its core file": {
+        "fr": "débogueur sur un binaire et son fichier core",
+        "en": "debugger on a binary and its core file",
+    },
+    "Cheat: journal entry of a crash": {
+        "fr": "entrée du journal d'un plantage",
+        "en": "journal entry of a crash",
+    },
+    "Cheat: last 200 lines of the journal": {
+        "fr": "200 dernières lignes du journal",
+        "en": "last 200 lines of the journal",
+    },
+    "Cheat: errors since the last boot": {
+        "fr": "erreurs depuis le dernier démarrage",
+        "en": "errors since the last boot",
+    },
+    "Cheat: lines matching a pattern in the last hour": {
+        "fr": "lignes qui contiennent un motif, dans la dernière heure",
+        "en": "lines matching a pattern in the last hour",
+    },
+    "Cheat: boots the journal remembers": {
+        "fr": "démarrages dont le journal se souvient",
+        "en": "boots the journal remembers",
+    },
+    "Cheat: space the journal takes": {
+        "fr": "espace que prend le journal",
+        "en": "space the journal takes",
+    },
+    "Cheat: moves the journal to disk": {
+        "fr": "copie le journal sur le disque",
+        "en": "moves the journal to disk",
+    },
+    "Cheat: applies a journald configuration change": {
+        "fr": "applique un changement de configuration de journald",
+        "en": "applies a journald configuration change",
+    },
+    "Cheat: open files limit of the current shell": {
+        "fr": "limite de fichiers ouverts du shell courant",
+        "en": "open files limit of the current shell",
+    },
+    "Cheat: reads the open files limit of a running process": {
+        "fr": "lit la limite de fichiers ouverts d'un processus en cours",
+        "en": "reads the open files limit of a running process",
+    },
+    "Cheat: descriptors allocated system-wide": {
+        "fr": "descripteurs alloués pour tout le système",
+        "en": "descriptors allocated system-wide",
+    },
+    "Cheat: ceiling of the per-process limit": {
+        "fr": "plafond de la limite par processus",
+        "en": "ceiling of the per-process limit",
+    },
+    "Cheat: default limit of the user session": {
+        "fr": "limite par défaut de la session utilisateur",
+        "en": "default limit of the user session",
+    },
+    "Cheat: reloads the user manager after a change": {
+        "fr": "recharge le gestionnaire utilisateur après un changement",
+        "en": "reloads the user manager after a change",
+    },
+    "Cheat: starts a program under a raised open files limit": {
+        "fr": "lance un programme sous une limite de fichiers ouverts relevée",
+        "en": "starts a program under a raised open files limit",
+    },
+    "Cheat: makes the session bus reread its service files": {
+        "fr": "fait relire ses fichiers de service au bus de session",
+        "en": "makes the session bus reread its service files",
+    },
+    "Cheat: gives the persistent journal folder its owner and rights": {
+        "fr": "donne au dossier du journal persistant son propriétaire et ses droits",
+        "en": "gives the persistent journal folder its owner and rights",
+    },
+    "Process nearest its limit": {
+        "fr": "Processus le plus proche de sa limite",
+        "en": "Process nearest its limit",
+    },
+    "Crashes in the last 7 days": {
+        "fr": "Plantages des 7 derniers jours",
+        "en": "Crashes in the last 7 days",
+    },
+    "Journal kept across restarts": {
+        "fr": "Journal conservé après redémarrage",
+        "en": "Journal kept across restarts",
+    },
+    "Monitoring": {
+        "fr": "Surveillance",
+        "en": "Monitoring",
+    },
     "Read the logs": {
         "fr": "🔎 Lire les journaux",
         "en": "🔎 Read the logs",
@@ -27697,6 +27966,725 @@ TRANSLATIONS = {
     "The free space of /var/log is under four times this cap.": {
         "fr": "L'espace libre de /var/log est sous quatre fois ce plafond.",
         "en": "The free space of /var/log is under four times this cap.",
+    },
+    "The free space of /var/log could not be read: check it before choosing this cap.": {
+        "fr": "L'espace libre de /var/log n'a pas pu être lu : le vérifier avant de choisir ce plafond.",
+        "en": "The free space of /var/log could not be read: check it before choosing this cap.",
+    },
+    "{path} applies after the ERPLibre drop-in and sets {key} again: the new value has no effect while it does.": {
+        "fr": "{path} s'applique après le drop-in d'ERPLibre et refixe {key} : la nouvelle valeur reste sans effet tant qu'il le fait.",
+        "en": "{path} applies after the ERPLibre drop-in and sets {key} again: the new value has no effect while it does.",
+    },
+    "Reading stopped by timeout on the root side after {s} s: here is what was read.": {
+        "fr": "Lecture arrêtée par timeout côté root après {s} s : voici ce qui a été lu.",
+        "en": "Reading stopped by timeout on the root side after {s} s: here is what was read.",
+    },
+    "Status 1 without output: sudo or timeout was refused.": {
+        "fr": "Statut 1 sans sortie : sudo ou timeout refusé.",
+        "en": "Status 1 without output: sudo or timeout was refused.",
+    },
+    "Status 1 without output: sudo or timeout was refused, or no entry matches.": {
+        "fr": "Statut 1 sans sortie : sudo ou timeout refusé, ou aucune entrée ne correspond.",
+        "en": "Status 1 without output: sudo or timeout was refused, or no entry matches.",
+    },
+    # Système : plantages
+    "Crashes": {
+        "fr": "Plantages",
+        "en": "Crashes",
+    },
+    "Crashes (coredumps)": {
+        "fr": "💥 Plantages (coredumps)",
+        "en": "💥 Crashes (coredumps)",
+    },
+    "Crashes of the last 24 hours": {
+        "fr": "🕐 Plantages des dernières 24 heures",
+        "en": "🕐 Crashes of the last 24 hours",
+    },
+    "Crashes of the last 7 days": {
+        "fr": "📅 Plantages des 7 derniers jours",
+        "en": "📅 Crashes of the last 7 days",
+    },
+    "Crashes of the last 30 days": {
+        "fr": "🗓 Plantages des 30 derniers jours",
+        "en": "🗓 Crashes of the last 30 days",
+    },
+    "Crashes since a date": {
+        "fr": "🔎 Plantages depuis une date",
+        "en": "🔎 Crashes since a date",
+    },
+    "you": {
+        "fr": "vous",
+        "en": "you",
+    },
+    "core present": {
+        "fr": "core présent",
+        "en": "core present",
+    },
+    "core missing": {
+        "fr": "core manquant",
+        "en": "core missing",
+    },
+    "no core": {
+        "fr": "sans core",
+        "en": "no core",
+    },
+    "core inaccessible": {
+        "fr": "core inaccessible",
+        "en": "core inaccessible",
+    },
+    "coredumpctl is not installed: systemd-coredump records no crash here.": {
+        "fr": "coredumpctl n'est pas installé : systemd-coredump n'enregistre ici aucun plantage.",
+        "en": "coredumpctl is not installed: systemd-coredump records no crash here.",
+    },
+    "The kernel does not hand its core dumps to systemd-coredump (core_pattern: {pattern}): new crashes are not recorded.": {
+        "fr": "Le noyau ne confie pas ses core dumps à systemd-coredump (core_pattern : {pattern}) : les nouveaux plantages ne sont pas enregistrés.",
+        "en": "The kernel does not hand its core dumps to systemd-coredump (core_pattern: {pattern}): new crashes are not recorded.",
+    },
+    "Storage=none: the crashes are listed without their core file, so they cannot be debugged.": {
+        "fr": "Storage=none : les plantages sont listés sans leur fichier core, ils ne se déboguent donc pas.",
+        "en": "Storage=none: the crashes are listed without their core file, so they cannot be debugged.",
+    },
+    "coredumpctl could not list the crashes.": {
+        "fr": "coredumpctl n'a pas pu lister les plantages.",
+        "en": "coredumpctl could not list the crashes.",
+    },
+    "No crash in this period.": {
+        "fr": "Aucun plantage sur cette période.",
+        "en": "No crash in this period.",
+    },
+    "{n} more crashes: save the list to keep them all.": {
+        "fr": "{n} de plus : sauver la liste pour les garder tous.",
+        "en": "{n} more crashes: save the list to keep them all.",
+    },
+    "Crash number for its detail, Enter to skip: ": {
+        "fr": "Numéro du plantage pour son détail, Entrée pour passer : ",
+        "en": "Crash number for its detail, Enter to skip: ",
+    },
+    "This crash belongs to another account (uid {uid}): only its info is offered, through sudo.": {
+        "fr": "Ce plantage appartient à un autre compte (uid {uid}) : seule son info est proposée, par sudo.",
+        "en": "This crash belongs to another account (uid {uid}): only its info is offered, through sudo.",
+    },
+    "No core file to debug ({core}).": {
+        "fr": "Aucun fichier core à déboguer ({core}).",
+        "en": "No core file to debug ({core}).",
+    },
+    "Descriptors at crash: unknown (the journal entry cannot be read, or does not carry them).": {
+        "fr": "Descripteurs au plantage : inconnus (l'entrée du journal ne se lit pas, ou ne les porte pas).",
+        "en": "Descriptors at crash: unknown (the journal entry cannot be read, or does not carry them).",
+    },
+    "Descriptors at crash: {open} open / {soft} soft, mostly {type}": {
+        "fr": "Descripteurs au plantage : {open} ouverts / {soft} soft, surtout {type}",
+        "en": "Descriptors at crash: {open} open / {soft} soft, mostly {type}",
+    },
+    "The process was at the limit of its descriptors when it crashed: running out of them may be the cause.": {
+        "fr": "Le processus était à la limite de ses descripteurs au plantage : en manquer peut en être la cause.",
+        "en": "The process was at the limit of its descriptors when it crashed: running out of them may be the cause.",
+    },
+    "Read its info through sudo? (y/N): ": {
+        "fr": "Lire son info par sudo ? (o/N) : ",
+        "en": "Read its info through sudo? (y/N): ",
+    },
+    "Show the coredumpctl info? (y/N): ": {
+        "fr": "Afficher le coredumpctl info ? (o/N) : ",
+        "en": "Show the coredumpctl info? (y/N): ",
+    },
+    "coredumpctl info ended with status {n}.": {
+        "fr": "coredumpctl info a fini avec le statut {n}.",
+        "en": "coredumpctl info ended with status {n}.",
+    },
+    "Core size on disk: {size} (larger once decompressed); free in /var/tmp: {free}": {
+        "fr": "Taille du core sur disque : {size} (plus gros une fois décompressé) ; libre dans /var/tmp : {free}",
+        "en": "Core size on disk: {size} (larger once decompressed); free in /var/tmp: {free}",
+    },
+    "There is not enough room in /var/tmp to decompress this core: debug is not offered.": {
+        "fr": "Il n'y a pas assez de place dans /var/tmp pour décompresser ce core : le debug n'est pas proposé.",
+        "en": "There is not enough room in /var/tmp to decompress this core: debug is not offered.",
+    },
+    "The room needed in /var/tmp cannot be checked: debug may fill it.": {
+        "fr": "La place nécessaire dans /var/tmp ne se vérifie pas : le debug peut le remplir.",
+        "en": "The room needed in /var/tmp cannot be checked: debug may fill it.",
+    },
+    "Open this core in gdb? (y/N): ": {
+        "fr": "Ouvrir ce core dans gdb ? (o/N) : ",
+        "en": "Open this core in gdb? (y/N): ",
+    },
+    "debuginfod fetches the missing debug symbols from {urls}: it sends build-ids to a remote server, fills ~/.cache/debuginfod_client. Use it for this session? (y/N): ": {
+        "fr": "debuginfod télécharge les symboles de débogage manquants depuis {urls} : il envoie les build-id à un serveur distant, remplit ~/.cache/debuginfod_client. L'utiliser pour cette session ? (o/N) : ",
+        "en": "debuginfod fetches the missing debug symbols from {urls}: it sends build-ids to a remote server, fills ~/.cache/debuginfod_client. Use it for this session? (y/N): ",
+    },
+    "In gdb, bt shows the stack, quit leaves.": {
+        "fr": "Dans gdb, bt montre la pile, quit en sort.",
+        "en": "In gdb, bt shows the stack, quit leaves.",
+    },
+    "gdb is not installed.": {
+        "fr": "gdb n'est pas installé.",
+        "en": "gdb is not installed.",
+    },
+    "On NixOS, run it inside: nix-shell -p gdb": {
+        "fr": "Sur NixOS, le lancer dans : nix-shell -p gdb",
+        "en": "On NixOS, run it inside: nix-shell -p gdb",
+    },
+    "Empty the debuginfod cache? (y/N): ": {
+        "fr": "Vider le cache de debuginfod ? (o/N) : ",
+        "en": "Empty the debuginfod cache? (y/N): ",
+    },
+    "The command line of a process may hold secrets (passwords, tokens): check the file before sharing it. The environment is never saved.": {
+        "fr": "La ligne de commande d'un processus peut contenir des secrets (mots de passe, jetons) : relire le fichier avant de le partager. L'environnement n'est jamais sauvé.",
+        "en": "The command line of a process may hold secrets (passwords, tokens): check the file before sharing it. The environment is never saved.",
+    },
+    # Système : entrées/sorties
+    "Input/output (IO)": {
+        "fr": "📈 Entrées/sorties (IO)",
+        "en": "📈 Input/output (IO)",
+    },
+    "Current state": {
+        "fr": "📊 État instantané",
+        "en": "📊 Current state",
+    },
+    "External tools": {
+        "fr": "🧰 Outils externes",
+        "en": "🧰 External tools",
+    },
+    "Interval in seconds (1 to {max}), Enter for {value}: ": {
+        "fr": "Intervalle en secondes (1 à {max}), Entrée pour {value} : ",
+        "en": "Interval in seconds (1 to {max}), Enter for {value}: ",
+    },
+    "read-only reading of /proc/*/io and /proc/diskstats": {
+        "fr": "lecture seule de /proc/*/io et de /proc/diskstats",
+        "en": "read-only reading of /proc/*/io and /proc/diskstats",
+    },
+    "Measuring for {s} s, Ctrl-C to stop.": {
+        "fr": "Mesure pendant {s} s, Ctrl-C pour arrêter.",
+        "en": "Measuring for {s} s, Ctrl-C to stop.",
+    },
+    "Measuring for {s} s as root, after the sudo password.": {
+        "fr": "Mesure pendant {s} s en root, après le mot de passe de sudo.",
+        "en": "Measuring for {s} s as root, after the sudo password.",
+    },
+    "Measurement interrupted: nothing is shown.": {
+        "fr": "Mesure interrompue : rien n'est affiché.",
+        "en": "Measurement interrupted: nothing is shown.",
+    },
+    "IO pressure is not available: PSI is off in this kernel (psi=0), or this is a container.": {
+        "fr": "La pression d'IO n'est pas disponible : PSI est désactivé dans ce noyau (psi=0), ou c'est un conteneur.",
+        "en": "IO pressure is not available: PSI is off in this kernel (psi=0), or this is a container.",
+    },
+    "IO pressure, share of the time spent waiting for IO (10 s, 60 s, 300 s):": {
+        "fr": "Pression d'IO, part du temps passé à attendre une IO (10 s, 60 s, 300 s) :",
+        "en": "IO pressure, share of the time spent waiting for IO (10 s, 60 s, 300 s):",
+    },
+    "at least one task waits": {
+        "fr": "au moins une tâche attend",
+        "en": "at least one task waits",
+    },
+    "all tasks wait at once": {
+        "fr": "toutes les tâches attendent à la fois",
+        "en": "all tasks wait at once",
+    },
+    "Whole disks over {s:.1f} s:": {
+        "fr": "Disques entiers sur {s:.1f} s :",
+        "en": "Whole disks over {s:.1f} s:",
+    },
+    "Read/s": {
+        "fr": "Lu/s",
+        "en": "Read/s",
+    },
+    "Written/s": {
+        "fr": "Écrit/s",
+        "en": "Written/s",
+    },
+    "No whole disk.": {
+        "fr": "Aucun disque entier.",
+        "en": "No whole disk.",
+    },
+    "Other devices, never added (partitions, dm, loop, zram):": {
+        "fr": "Autres périphériques, jamais additionnés (partitions, dm, loop, zram) :",
+        "en": "Other devices, never added (partitions, dm, loop, zram):",
+    },
+    "other device": {
+        "fr": "autre périphérique",
+        "en": "other device",
+    },
+    "Scope: the whole machine, read as root.": {
+        "fr": "Portée : toute la machine, lue en root.",
+        "en": "Scope: the whole machine, read as root.",
+    },
+    "Scope: the processes of this account.": {
+        "fr": "Portée : les processus de ce compte.",
+        "en": "Scope: the processes of this account.",
+    },
+    "Processes that read the most:": {
+        "fr": "Processus qui lisent le plus :",
+        "en": "Processes that read the most:",
+    },
+    "Processes that write the most:": {
+        "fr": "Processus qui écrivent le plus :",
+        "en": "Processes that write the most:",
+    },
+    "No process read from storage during the interval.": {
+        "fr": "Aucun processus n'a lu sur le stockage pendant l'intervalle.",
+        "en": "No process read from storage during the interval.",
+    },
+    "No process wrote to storage during the interval.": {
+        "fr": "Aucun processus n'a écrit sur le stockage pendant l'intervalle.",
+        "en": "No process wrote to storage during the interval.",
+    },
+    "needs root: runs through sudo": {
+        "fr": "exige root : se lance par sudo",
+        "en": "needs root: runs through sudo",
+    },
+    "{name} needs root: run this interactive interface as root through sudo? sudo asks its password in the terminal. (y/N): ": {
+        "fr": "{name} exige root : lancer cette interface interactive en root par sudo ? sudo demande son mot de passe dans le terminal. (o/N) : ",
+        "en": "{name} needs root: run this interactive interface as root through sudo? sudo asks its password in the terminal. (y/N): ",
+    },
+    "the source has changed since (package update): redo": {
+        "fr": "la source a changé depuis (mise à jour du paquet) : refaire",
+        "en": "the source has changed since (package update): redo",
+    },
+    "{path} does not belong to root: it is not run as root.": {
+        "fr": "{path} n'appartient pas à root : il n'est pas lancé en root.",
+        "en": "{path} does not belong to root: it is not run as root.",
+    },
+    "{path} can be modified by another account than root: it is not run as root.": {
+        "fr": "{path} peut être modifié par un autre compte que root : il n'est pas lancé en root.",
+        "en": "{path} can be modified by another account than root: it is not run as root.",
+    },
+    "{path} cannot be read: it is not run as root.": {
+        "fr": "{path} ne se lit pas : il n'est pas lancé en root.",
+        "en": "{path} cannot be read: it is not run as root.",
+    },
+    "sudo failed: nothing was run.": {
+        "fr": "sudo a échoué : rien n'a été lancé.",
+        "en": "sudo failed: nothing was run.",
+    },
+    "System watch": {
+        "fr": "Surveillance du système",
+        "en": "System watch",
+    },
+    "A process is about to reach its open file limit": {
+        "fr": "Un processus va atteindre sa limite de fichiers ouverts",
+        "en": "A process is about to reach its open file limit",
+    },
+    "{nom} (pid {pid}): {pourcentage}% of its open file limit": {
+        "fr": "{nom} (pid {pid}) : {pourcentage} % de sa limite de fichiers ouverts",
+        "en": "{nom} (pid {pid}): {pourcentage}% of its open file limit",
+    },
+    "… and {nombre} more processes": {
+        "fr": "… et {nombre} autres processus",
+        "en": "… and {nombre} more processes",
+    },
+    "{nom} (pid {pid}): open files climbing, limit in about {minutes} min": {
+        "fr": "{nom} (pid {pid}) : fichiers ouverts en hausse, limite dans environ {minutes} min",
+        "en": "{nom} (pid {pid}): open files climbing, limit in about {minutes} min",
+    },
+    "Crashes: {liste}": {
+        "fr": "Plantages : {liste}",
+        "en": "Crashes: {liste}",
+    },
+    "Out of memory: {liste}": {
+        "fr": "Manque de mémoire : {liste}",
+        "en": "Out of memory: {liste}",
+    },
+    "IO fully stalled {pourcentage}% of the time for {minutes} min": {
+        "fr": "IO entièrement bloquées {pourcentage} % du temps depuis {minutes} min",
+        "en": "IO fully stalled {pourcentage}% of the time for {minutes} min",
+    },
+    "TODO › Execute › System › File descriptors › Limit of a process": {
+        "fr": "TODO › Exécution › Système › Descripteurs de fichiers › Limite d'un processus",
+        "en": "TODO › Execute › System › File descriptors › Limit of a process",
+    },
+    "Or copy: {commande}": {
+        "fr": "Ou copier : {commande}",
+        "en": "Or copy: {commande}",
+    },
+    "Open TODO": {
+        "fr": "Ouvrir TODO",
+        "en": "Open TODO",
+    },
+    "Watch: baseline recorded, nothing is notified on this pass.": {
+        "fr": "Surveillance : référence enregistrée, rien n'est notifié à ce passage.",
+        "en": "Watch: baseline recorded, nothing is notified on this pass.",
+    },
+    "Watch: new boot, the previous state is cleared.": {
+        "fr": "Surveillance : nouveau démarrage, l'état précédent est effacé.",
+        "en": "Watch: new boot, the previous state is cleared.",
+    },
+    "Watch: state unreadable, this pass records a new baseline.": {
+        "fr": "Surveillance : état illisible, ce passage enregistre une nouvelle référence.",
+        "en": "Watch: state unreadable, this pass records a new baseline.",
+    },
+    "Watch: settings file unreadable, the last good settings are used.": {
+        "fr": "Surveillance : fichier de réglages illisible, les derniers réglages lus sont repris.",
+        "en": "Watch: settings file unreadable, the last good settings are used.",
+    },
+    "Watch: state cannot be written ({erreur}), nothing is notified.": {
+        "fr": "Surveillance : état impossible à écrire ({erreur}), rien n'est notifié.",
+        "en": "Watch: state cannot be written ({erreur}), nothing is notified.",
+    },
+    "Watch: {duree} since the previous pass, only the last {fenetre} min are read.": {
+        "fr": "Surveillance : {duree} depuis le passage précédent, seules les {fenetre} dernières minutes sont lues.",
+        "en": "Watch: {duree} since the previous pass, only the last {fenetre} min are read.",
+    },
+    "Descriptors: {nom} (pid {pid}) at {pourcentage}% of its limit ({ouverts}/{soft}), tier {palier}%.": {
+        "fr": "Descripteurs : {nom} (pid {pid}) à {pourcentage} % de sa limite ({ouverts}/{soft}), palier {palier} %.",
+        "en": "Descriptors: {nom} (pid {pid}) at {pourcentage}% of its limit ({ouverts}/{soft}), tier {palier}%.",
+    },
+    "Descriptors: {nom} (pid {pid}) climbs, its limit is reached in about {minutes} min.": {
+        "fr": "Descripteurs : {nom} (pid {pid}) monte, sa limite est atteinte dans environ {minutes} min.",
+        "en": "Descriptors: {nom} (pid {pid}) climbs, its limit is reached in about {minutes} min.",
+    },
+    "Crash: {exe} ×{nombre}.": {
+        "fr": "Plantage : {exe} ×{nombre}.",
+        "en": "Crash: {exe} ×{nombre}.",
+    },
+    "Crashes: the list cannot be read.": {
+        "fr": "Plantages : la liste ne se lit pas.",
+        "en": "Crashes: the list cannot be read.",
+    },
+    "Crashes: coredumpctl is missing, crashes are not watched.": {
+        "fr": "Plantages : coredumpctl manque, les plantages ne sont pas surveillés.",
+        "en": "Crashes: coredumpctl is missing, crashes are not watched.",
+    },
+    "Out of memory: {qui}, seen by {source}.": {
+        "fr": "Manque de mémoire : {qui}, vu par {source}.",
+        "en": "Out of memory: {qui}, seen by {source}.",
+    },
+    "Out of memory: the {source} scope cannot be read.": {
+        "fr": "Manque de mémoire : la portée {source} ne se lit pas.",
+        "en": "Out of memory: the {source} scope cannot be read.",
+    },
+    "IO: fully stalled {pourcentage}% of the time for {minutes} min.": {
+        "fr": "IO : entièrement bloquées {pourcentage} % du temps depuis {minutes} min.",
+        "en": "IO: fully stalled {pourcentage}% of the time for {minutes} min.",
+    },
+    "Grace period, not notified: {categories}.": {
+        "fr": "Délai de grâce, non notifié : {categories}.",
+        "en": "Grace period, not notified: {categories}.",
+    },
+    "Desktop notification failed: the alert stays in this journal.": {
+        "fr": "Notification de bureau en échec : l'alerte reste dans ce journal.",
+        "en": "Desktop notification failed: the alert stays in this journal.",
+    },
+    "Notification button unavailable: simple notification instead.": {
+        "fr": "Bouton de notification indisponible : notification simple à la place.",
+        "en": "Notification button unavailable: simple notification instead.",
+    },
+    "Mail failed, not retried.": {
+        "fr": "Envoi du courriel en échec, sans nouvel essai.",
+        "en": "Mail failed, not retried.",
+    },
+    "Dry run, would notify ({urgence}): {titre}": {
+        "fr": "Passe à blanc, notifierait ({urgence}) : {titre}",
+        "en": "Dry run, would notify ({urgence}): {titre}",
+    },
+    "Dry run: a baseline would be recorded, nothing notified.": {
+        "fr": "Passe à blanc : une référence serait enregistrée, rien de notifié.",
+        "en": "Dry run: a baseline would be recorded, nothing notified.",
+    },
+    "Dry run, last {fenetre} min: crashes {plantages}, out-of-memory kills {oom}.": {
+        "fr": "Passe à blanc, {fenetre} dernières minutes : plantages {plantages}, arrêts pour manque de mémoire {oom}.",
+        "en": "Dry run, last {fenetre} min: crashes {plantages}, out-of-memory kills {oom}.",
+    },
+    "Watch: {processus} processes checked, {alertes} alerts.": {
+        "fr": "Surveillance : {processus} processus vérifiés, {alertes} alertes.",
+        "en": "Watch: {processus} processes checked, {alertes} alerts.",
+    },
+    "Watch: {processus} processes checked, {alertes} alert.": {
+        "fr": "Surveillance : {processus} processus vérifiés, {alertes} alerte.",
+        "en": "Watch: {processus} processes checked, {alertes} alert.",
+    },
+    # Système : surveillance
+    "Background watch": {
+        "fr": "🛎 Surveillance en arrière-plan",
+        "en": "🛎 Background watch",
+    },
+    "Watch state": {
+        "fr": "📊 État",
+        "en": "📊 State",
+    },
+    "Install or regenerate": {
+        "fr": "📥 Installer ou régénérer",
+        "en": "📥 Install or regenerate",
+    },
+    "Watch settings": {
+        "fr": "⚙ Régler",
+        "en": "⚙ Settings",
+    },
+    "Test now": {
+        "fr": "🧪 Tester maintenant",
+        "en": "🧪 Test now",
+    },
+    "Uninstall the watch": {
+        "fr": "🗑 Désinstaller",
+        "en": "🗑 Uninstall",
+    },
+    "No system Python 3.8 or newer outside $HOME, a venv or a version manager: the watch cannot be installed.": {
+        "fr": "Aucun Python 3.8 ou plus récent du système, hors de $HOME, d'un venv ou d'un gestionnaire de versions : la surveillance ne peut pas s'installer.",
+        "en": "No system Python 3.8 or newer outside $HOME, a venv or a version manager: the watch cannot be installed.",
+    },
+    "No systemd user manager answers here (WSL, container, no user session): the watch cannot run.": {
+        "fr": "Aucun gestionnaire systemd utilisateur ne répond ici (WSL, conteneur, pas de session utilisateur) : la surveillance ne peut pas tourner.",
+        "en": "No systemd user manager answers here (WSL, container, no user session): the watch cannot run.",
+    },
+    "A path holds a control character, which a systemd unit cannot carry: the watch is not installed.": {
+        "fr": "Un chemin porte un caractère de contrôle, qu'une unité systemd ne peut pas porter : la surveillance n'est pas installée.",
+        "en": "A path holds a control character, which a systemd unit cannot carry: the watch is not installed.",
+    },
+    "Linger is off: the timer runs only while a session of this account is open.": {
+        "fr": "Linger désactivé : le minuteur ne tourne que pendant une session ouverte de ce compte.",
+        "en": "Linger is off: the timer runs only while a session of this account is open.",
+    },
+    "The installed service is replaced. Old ExecStart: {ancien} · New ExecStart: {nouveau}": {
+        "fr": "Le service installé est remplacé. Ancien ExecStart : {ancien} · Nouveau ExecStart : {nouveau}",
+        "en": "The installed service is replaced. Old ExecStart: {ancien} · New ExecStart: {nouveau}",
+    },
+    "Watch check: open file descriptors": {
+        "fr": "Descripteurs de fichiers ouverts",
+        "en": "Open file descriptors",
+    },
+    "Watch check: crashes": {
+        "fr": "Plantages",
+        "en": "Crashes",
+    },
+    "Watch check: out of memory": {
+        "fr": "Manques de mémoire",
+        "en": "Out of memory",
+    },
+    "Watch check: IO pressure": {
+        "fr": "Pression IO",
+        "en": "IO pressure",
+    },
+    "Installed, and its timer is active.": {
+        "fr": "Installée, et son minuteur est actif.",
+        "en": "Installed, and its timer is active.",
+    },
+    "Installed, but its timer is not active.": {
+        "fr": "Installée, mais son minuteur n'est pas actif.",
+        "en": "Installed, but its timer is not active.",
+    },
+    "Partly installed: regenerate or uninstall it.": {
+        "fr": "Installée en partie : la régénérer ou la désinstaller.",
+        "en": "Partly installed: regenerate or uninstall it.",
+    },
+    "Not installed.": {
+        "fr": "Non installée.",
+        "en": "Not installed.",
+    },
+    "Last pass: systemctl does not answer.": {
+        "fr": "Dernier passage : systemctl ne répond pas.",
+        "en": "Last pass: systemctl does not answer.",
+    },
+    "Last pass: none yet.": {
+        "fr": "Dernier passage : aucun pour l'instant.",
+        "en": "Last pass: none yet.",
+    },
+    "Last pass: {fin}, exit code {code} ({resultat}), lasted {duree} s.": {
+        "fr": "Dernier passage : {fin}, code de sortie {code} ({resultat}), durée {duree} s.",
+        "en": "Last pass: {fin}, exit code {code} ({resultat}), lasted {duree} s.",
+    },
+    "Copy: absent.": {
+        "fr": "Copie : absente.",
+        "en": "Copy: absent.",
+    },
+    "Copy: out of date (code or language changed), Install or regenerate updates it.": {
+        "fr": "Copie : périmée (code ou langue changés), « Installer ou régénérer » la met à jour.",
+        "en": "Copy: out of date (code or language changed), Install or regenerate updates it.",
+    },
+    "Copy: up to date.": {
+        "fr": "Copie : à jour.",
+        "en": "Copy: up to date.",
+    },
+    "Interpreter: {python}": {
+        "fr": "Interpréteur : {python}",
+        "en": "Interpreter: {python}",
+    },
+    "Interpreter missing: {python}": {
+        "fr": "Interpréteur introuvable : {python}",
+        "en": "Interpreter missing: {python}",
+    },
+    "Interpreter an install would use: {python}": {
+        "fr": "Interpréteur qu'une installation prendrait : {python}",
+        "en": "Interpreter an install would use: {python}",
+    },
+    "Linger is on: the timer runs without an open session.": {
+        "fr": "Linger activé : le minuteur tourne sans session ouverte.",
+        "en": "Linger is on: the timer runs without an open session.",
+    },
+    "NixOS: the units are declared in configuration.nix; Install or regenerate writes the copy, then shows the snippet.": {
+        "fr": "NixOS : les unités se déclarent dans configuration.nix ; « Installer ou régénérer » écrit la copie, puis affiche l'extrait.",
+        "en": "NixOS: the units are declared in configuration.nix; Install or regenerate writes the copy, then shows the snippet.",
+    },
+    "Last {n} lines of the watch in the journal:": {
+        "fr": "Les {n} dernières lignes de la surveillance dans le journal :",
+        "en": "Last {n} lines of the watch in the journal:",
+    },
+    "No line of the watch in the journal.": {
+        "fr": "Aucune ligne de la surveillance dans le journal.",
+        "en": "No line of the watch in the journal.",
+    },
+    "Tiers of open file descriptors: {paliers} %": {
+        "fr": "Paliers des descripteurs ouverts : {paliers} %",
+        "en": "Tiers of open file descriptors: {paliers} %",
+    },
+    "IO threshold: {seuil:g} % of the time fully stalled": {
+        "fr": "Seuil IO : {seuil:g} % du temps entièrement bloqué",
+        "en": "IO threshold: {seuil:g} % of the time fully stalled",
+    },
+    "Mail address for alerts: {adresse}": {
+        "fr": "Adresse des courriels d'alerte : {adresse}",
+        "en": "Mail address for alerts: {adresse}",
+    },
+    "Numbers of the checks to switch on or off (e.g. 1 3), Enter for none: ": {
+        "fr": "Numéros des vérifications à activer ou désactiver (ex. 1 3), Entrée pour aucune : ",
+        "en": "Numbers of the checks to switch on or off (e.g. 1 3), Enter for none: ",
+    },
+    "Tiers: {n} increasing whole numbers from {min} to {max} (e.g. 80 90 95), Enter keeps {paliers}: ": {
+        "fr": "Paliers : {n} entiers croissants de {min} à {max} (ex. 80 90 95), Entrée garde {paliers} : ",
+        "en": "Tiers: {n} increasing whole numbers from {min} to {max} (e.g. 80 90 95), Enter keeps {paliers}: ",
+    },
+    "IO threshold in % (1 to {max}), Enter keeps {value:g}: ": {
+        "fr": "Seuil IO en % (1 à {max}), Entrée garde {value:g} : ",
+        "en": "IO threshold in % (1 to {max}), Enter keeps {value:g}: ",
+    },
+    "Mail address for alerts, Enter keeps {adresse}, - for none: ": {
+        "fr": "Adresse des courriels d'alerte, Entrée garde {adresse}, - pour aucune : ",
+        "en": "Mail address for alerts, Enter keeps {adresse}, - for none: ",
+    },
+    "Not a valid mail address:": {
+        "fr": "Adresse de courriel invalide :",
+        "en": "Not a valid mail address:",
+    },
+    "New settings:": {
+        "fr": "Nouveaux réglages :",
+        "en": "New settings:",
+    },
+    "Write these settings to {path}? (y/N): ": {
+        "fr": "Écrire ces réglages dans {path} ? (o/N) : ",
+        "en": "Write these settings to {path}? (y/N): ",
+    },
+    "Settings saved: the next pass reads them.": {
+        "fr": "Réglages enregistrés : le prochain passage les lit.",
+        "en": "Settings saved: the next pass reads them.",
+    },
+    "Run this dry pass now? (y/N): ": {
+        "fr": "Lancer cette passe à blanc maintenant ? (o/N) : ",
+        "en": "Run this dry pass now? (y/N): ",
+    },
+    "The pass did not finish within {s} s.": {
+        "fr": "La passe n'a pas fini en {s} s.",
+        "en": "The pass did not finish within {s} s.",
+    },
+    "Exit code: {code}": {
+        "fr": "Code de sortie : {code}",
+        "en": "Exit code: {code}",
+    },
+    "The watch is not installed.": {
+        "fr": "La surveillance n'est pas installée.",
+        "en": "The watch is not installed.",
+    },
+    "Also erase the state and the settings of the watch? (y/N): ": {
+        "fr": "Effacer aussi l'état et les réglages de la surveillance ? (o/N) : ",
+        "en": "Also erase the state and the settings of the watch? (y/N): ",
+    },
+    "Cheat sheet: background watch": {
+        "fr": "Surveillance en arrière-plan",
+        "en": "Background watch",
+    },
+    "Cheat: state of the watch timer and of its last pass": {
+        "fr": "état du minuteur de la surveillance et de son dernier passage",
+        "en": "state of the watch timer and of its last pass",
+    },
+    "Cheat: next and previous pass of the watch": {
+        "fr": "prochain et précédent passage de la surveillance",
+        "en": "next and previous pass of the watch",
+    },
+    "Cheat: last lines written by the watch": {
+        "fr": "dernières lignes écrites par la surveillance",
+        "en": "last lines written by the watch",
+    },
+    "Cheat: runs one pass of the watch now": {
+        "fr": "lance un passage de la surveillance maintenant",
+        "en": "runs one pass of the watch now",
+    },
+    "Cheat: stops the watch until it is enabled again": {
+        "fr": "arrête la surveillance jusqu'à sa réactivation",
+        "en": "stops the watch until it is enabled again",
+    },
+    "Cheat: keeps the user timers running without an open session": {
+        "fr": "garde les minuteurs du compte actifs sans session ouverte",
+        "en": "keeps the user timers running without an open session",
+    },
+    "Background watch service": {
+        "fr": "Surveillance en arrière-plan",
+        "en": "Background watch service",
+    },
+    "watch not installed": {
+        "fr": "surveillance non installée",
+        "en": "watch not installed",
+    },
+    "copy missing": {
+        "fr": "copie absente",
+        "en": "copy missing",
+    },
+    "copy out of date (code or language changed)": {
+        "fr": "copie périmée (code ou langue changés)",
+        "en": "copy out of date (code or language changed)",
+    },
+    "units incomplete": {
+        "fr": "unités incomplètes",
+        "en": "units incomplete",
+    },
+    "interpreter missing: {python}": {
+        "fr": "interpréteur absent : {python}",
+        "en": "interpreter missing: {python}",
+    },
+    "last pass failed: {resultat}, exit code {code}": {
+        "fr": "dernier passage en échec : {resultat}, code de sortie {code}",
+        "en": "last pass failed: {resultat}, exit code {code}",
+    },
+    "up to date, timer active": {
+        "fr": "à jour, minuteur actif",
+        "en": "up to date, timer active",
+    },
+    "up to date, timer not active": {
+        "fr": "à jour, minuteur inactif",
+        "en": "up to date, timer not active",
+    },
+    "Regenerate the watch": {
+        "fr": "Régénérer la surveillance",
+        "en": "Regenerate the watch",
+    },
+    "The copy and the units are generated again from this checkout, in the language of TODO: the plan is shown, then runs after a yes, as in Execute › System › Background watch.": {
+        "fr": "La copie et les unités sont générées de nouveau depuis ce checkout, dans la langue de TODO : le plan s'affiche, puis tourne après un oui, comme dans Exécution › Système › Surveillance en arrière-plan.",
+        "en": "The copy and the units are generated again from this checkout, in the language of TODO: the plan is shown, then runs after a yes, as in Execute › System › Background watch.",
+    },
+    "Background watch out of date": {
+        "fr": "Surveillance en arrière-plan périmée",
+        "en": "Background watch out of date",
+    },
+    "Regenerate the watch? (y/N): ": {
+        "fr": "Régénérer la surveillance ? (o/N) : ",
+        "en": "Regenerate the watch? (y/N): ",
+    },
+    "active and up to date": {
+        "fr": "active et à jour",
+        "en": "active and up to date",
+    },
+    "active but out of date": {
+        "fr": "active mais périmée",
+        "en": "active but out of date",
+    },
+    "installed but not active": {
+        "fr": "installée mais inactive",
+        "en": "installed but not active",
+    },
+    "installed, not active and out of date": {
+        "fr": "installée, inactive et périmée",
+        "en": "installed, not active and out of date",
+    },
+    "not installed on this account": {
+        "fr": "non installée sur ce compte",
+        "en": "not installed on this account",
     },
     # virtio-mem : formulaire matériel d'une VM éteinte.
     "RAM hotplug": {

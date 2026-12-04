@@ -47,7 +47,11 @@ boundary.
 | `system_menu.py` | the System menu, grouped in sections: overview, disk, memory, process resources, incidents and logs |
 | `system_fd.py`, `system_fd_menu.py` | open file descriptors per process, watching, `prlimit` and the session default limit |
 | `system_journal.py`, `system_journal_menu.py` | `journalctl` queries, grouping, ready searches, journal persistence |
-| `system_plan_menu.py`, `system_conf.py`, `system_rapport.py` | the shared confirm-and-run protocol, the systemd configuration precedence, reports saved under `private/diagnostic/` |
+| `system_crash.py`, `system_crash_menu.py` | coredumps recorded by systemd-coredump, descriptors at the crash, `coredumpctl info` and `debug` |
+| `system_io.py`, `system_io_menu.py` | IO pressure, disk and per-process throughput, the external tools (iotop, pidstat, iostat, btop) |
+| `system_aide.py` | the command cheat sheet, a pure table by theme |
+| `system_watch.py`, `system_watch_copie.py`, `system_watch_service.py`, `system_watch_menu.py` | the background watch: one pass and its notifications, the standalone copy it runs from, the user units and install plans, the System menu entry [14] |
+| `system_plan_menu.py`, `system_conf.py`, `system_rapport.py`, `system_sudo.py` | the shared confirm-and-run protocol, the systemd configuration precedence, reports saved under `private/diagnostic/`, the sudo flow of the programs that read as root |
 | `mobile_adb.py`, `mobile_menu.py` | the Mobile menu: Android devices over adb, adb over Wi-Fi set up through the cable or paired without one, phone logs filtered on the Stream Deck or the ERPLibre Home app, copied under `private/mobile/` |
 
 The two deployment forms — libvirt here, Proxmox over there — ask the same

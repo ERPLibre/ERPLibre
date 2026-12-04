@@ -22,6 +22,7 @@ import platform
 import re
 import shutil
 import subprocess
+import threading
 
 # Les systèmes de fichiers qui portent des données ; les autres entrées de
 # /proc/mounts (proc, tmpfs, cgroup, overlay…) ne sont pas des disques.
@@ -285,8 +286,120 @@ def erplibre(racine="."):
     }
 
 
-def collecter(racine="."):
-    """Tout le diagnostic, section par section."""
+# Le délai de chaque lecture de surveillance, en secondes.
+DELAI_LECTURE = 5
+
+
+def avec_delai(lecture, delai=DELAI_LECTURE):
+    """Le résultat de `lecture()`, ou None si elle lève ou dépasse `delai`.
+
+    La lecture tourne dans un fil démon : un délai dépassé abandonne son
+    résultat sans bloquer l'appelant, et le fil ne retient pas la sortie du
+    programme."""
+    boite = []
+
+    def courir():
+        try:
+            boite.append(lecture())
+        except Exception:  # noqa: BLE001 - toute panne se lit « inconnu »
+            pass
+
+    fil = threading.Thread(target=courir, daemon=True)
+    fil.start()
+    fil.join(delai)
+    return boite[0] if boite else None
+
+
+def _borner(lancer):
+    """Un `subprocess.run` dont le délai ne dépasse jamais DELAI_LECTURE."""
+
+    def borne(cmd, **kw):
+        kw["timeout"] = min(kw.get("timeout") or DELAI_LECTURE, DELAI_LECTURE)
+        return lancer(cmd, **kw)
+
+    return borne
+
+
+def processus_proche_limite(lister=None, uid=None):
+    """{nom, pourcentage} du processus du compte le plus proche de sa
+    limite de descripteurs, ou None s'il n'y en a pas de lisible ou si la
+    lecture échoue. `uid` vaut par défaut celui du compte courant.
+
+    Les modules de lecture s'importent à l'appel : system_cpu importe
+    system_diagnostic, et un import en tête fermerait le cycle."""
+
+    def lire():
+        from script.todo import system_fd
+
+        nonlocal lister
+        lister = lister or system_fd.lister
+        liste = lister(uid=os.getuid() if uid is None else uid)["processus"]
+        for p in liste:
+            if p["pourcentage"] is not None:
+                return {"nom": p["nom"], "pourcentage": p["pourcentage"]}
+        return None
+
+    return avec_delai(lire)
+
+
+def plantages_7_jours(lister=None, lancer=subprocess.run):
+    """Le nombre de plantages des 7 derniers jours, ou None si coredumpctl
+    manque ou échoue."""
+
+    def lire():
+        from script.todo import system_crash
+
+        liste = (lister or system_crash.lister)("-7d", lancer=_borner(lancer))
+        return None if liste is None else len(liste)
+
+    return avec_delai(lire)
+
+
+def journal_persistant(etat_persistance=None, persistant=None, lancer=subprocess.run):
+    """Vrai si le journal survit au redémarrage, faux s'il est volatil, None
+    si son état ne se lit pas."""
+
+    def lire():
+        from script.todo import system_journal
+
+        etat = (etat_persistance or system_journal.etat_persistance)(
+            lancer=_borner(lancer)
+        )
+        return (persistant or system_journal.persistant)(etat)
+
+    return avec_delai(lire)
+
+
+def surveillance(lire_etat=None, lancer=subprocess.run):
+    """{installee, active, perimee} de la surveillance en arrière-plan, ou
+    None si son état ne se lit pas. installee et perimee sont
+    system_watch_service.installe et perimee, les définitions que partagent
+    le menu, le Bilan de santé et la question d'ouverture ; active : le
+    minuteur répond « active ».
+
+    L'état vient de system_watch_service.etat (`lire_etat`), ses commandes
+    bornées à DELAI_LECTURE s chacune, la lecture entière aussi."""
+
+    def lire():
+        from script.todo import system_watch_service
+
+        etat = (lire_etat or system_watch_service.etat)(lancer=_borner(lancer))
+        return {
+            "installee": system_watch_service.installe(etat),
+            "active": bool(etat["actif"]),
+            "perimee": system_watch_service.perimee(etat),
+        }
+
+    return avec_delai(lire)
+
+
+def collecter(racine=".", lecteurs=None):
+    """Tout le diagnostic, section par section.
+
+    `lecteurs` remplace les quatre lectures de surveillance par des
+    fonctions sans argument, sous les clés fd_proche, crashes_7j,
+    journal_persistant et surveillance."""
+    lecteurs = lecteurs or {}
     return {
         "identity": identite(),
         "cpu": processeur(),
@@ -295,4 +408,8 @@ def collecter(racine="."):
         "partitions": partitions(racine),
         "load": charge(),
         "erplibre": erplibre(racine),
+        "fd_proche": lecteurs.get("fd_proche", processus_proche_limite)(),
+        "crashes_7j": lecteurs.get("crashes_7j", plantages_7_jours)(),
+        "journal_persistant": lecteurs.get("journal_persistant", journal_persistant)(),
+        "surveillance": lecteurs.get("surveillance", surveillance)(),
     }

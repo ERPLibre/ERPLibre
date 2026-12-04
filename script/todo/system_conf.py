@@ -92,5 +92,7 @@ def setters(racine, principal, section, cle, utilisateur=None):
 
 
 def valeur(setters):
-    """La valeur du dernier fichier de `setters`, ou None s'il n'y en a pas."""
-    return setters[-1]["value"] if setters else None
+    """La valeur du dernier fichier de `setters`, ou None s'il n'y en a pas.
+    Une valeur vide, `Cle=`, remet la clé à son défaut : elle rend aussi
+    None, comme une clé qu'aucun fichier ne fixe."""
+    return (setters[-1]["value"] or None) if setters else None

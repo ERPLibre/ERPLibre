@@ -2,8 +2,9 @@
 # © 2026 TechnoLibre (http://www.technolibre.ca)
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
 """Menu Système › Descripteurs de fichiers : les processus les plus proches
-de leur limite, le détail d'un processus, sa surveillance, et les deux plans
-de limite (un processus par prlimit, la session par un drop-in systemd).
+de leur limite, le détail d'un processus, sa surveillance, et les trois plans
+de limite (un processus par prlimit, une application par une copie de son
+lanceur, la session par un drop-in systemd).
 
 Les lectures et les plans viennent de system_fd, sans phrase : ce fichier
 traduit leurs codes par RAISONS_FD et ALERTES_FD, pose les questions, et
@@ -16,6 +17,7 @@ celles des autres fichiers, elles s'appellent donc par « self. ».
 import datetime
 import hashlib
 import os
+import resource
 import shlex
 import sys
 import tempfile
@@ -25,11 +27,11 @@ import click
 
 from script.todo import system_fd, system_plan_menu, system_rapport
 from script.todo.system_menu import affichable, duree, entier
-from script.todo.todo_i18n import t
+from script.todo.todo_i18n import get_lang, t
 
-# Chaque refus de plan_prlimit et de plan_session -> sa clé de traduction ;
-# les champs {…} reçoivent les « details » du plan. « nixos » n'est pas un
-# refus : le plan porte alors l'extrait à copier.
+# Chaque refus de plan_prlimit, plan_appli et plan_session -> sa clé de
+# traduction ; les champs {…} reçoivent les « details » du plan. « nixos »
+# n'est pas un refus : le plan porte alors l'extrait à copier.
 RAISONS_FD = {
     "pid-1": "PID 1 is the init of the system: its limit is not changed from here.",
     "kernel-thread": "{nom} ({pid}) is a kernel thread: it has no descriptor limit to change.",
@@ -42,9 +44,20 @@ RAISONS_FD = {
     "above-manager-hard": "The hard limit {hard} exceeds that of the user manager (systemd --user), {max}: it would be cut down without a word.",
     "pid-changed": "Process {pid} is no longer {nom}: its number was reused or it started another program. Nothing was run.",
     "no-user-manager": "No user manager (systemd --user) runs for this account: a default limit of the session would apply to nothing.",
+    "bad-value": "Both limits, soft and hard, are needed.",
+    "no-desktop": "No desktop entry with a command to launch is found for {id}.",
+    "already-wrapped": "{id} already starts under prlimit: nothing more to wrap.",
+    "systemd-service": "{id} is started by its own systemd unit, which ignores the command of its D-Bus service: its limit is not changed from here.",
 }
 
-# Chaque mise en garde des deux plans -> sa clé de traduction ; les champs
+# Les refus de plan_appli : ceux de RAISONS_FD, sauf below-floor, dont le
+# plancher d'une application ne porte que sur la soft.
+RAISONS_APPLI = {
+    **RAISONS_FD,
+    "below-floor": "An application needs a soft limit of at least 1024.",
+}
+
+# Chaque mise en garde des plans -> sa clé de traduction ; les champs
 # viennent de l'alerte, puis des details du plan.
 ALERTES_FD = {
     "lower-hard": "Lowering the hard limit cannot be undone without root: {nom} ({pid}) can never raise it again.",
@@ -56,7 +69,10 @@ ALERTES_FD = {
     "big-soft": "A soft limit above 65536 is rarely needed: the limit of a single process is a narrower change.",
     "overridden": "{path} applies after this file and overrides it: the new value has no effect while it sets the limit.",
     "open-sessions": "Other sessions of this account are open (ssh, tmux): the new value waits until they are all closed.",
+    "manager-unknown": "The hard limit of the user manager (systemd --user) cannot be read: a higher hard limit would be cut down to it without a word.",
+    "linger": "Linger is on: the user manager outlives the sessions and keeps the old limit until it restarts.",
     "relogin": "Only the processes started afterwards get the new limit.",
+    "close-all-windows": "A single-instance application keeps its limits while one of its windows stays open: close all its windows, then start it again.",
 }
 
 # Les mises en garde qui exigent un second oui : une baisse sans retour, ou
@@ -70,9 +86,20 @@ NR_OPEN_DEFAUT = 1048576
 INTERVALLE_DEFAUT = 5
 DUREE_DEFAUT_MIN = 10
 
+# La soft proposée pour une application : huit fois celle de systemd.
+SOFT_APPLI_DEFAUT = 8192
+
+# Le nombre de processus du palmarès : ceux qu'il affiche sont ceux dont on
+# peut taper le numéro.
+PALMARES = 15
+
 # Rendu par _system_fd_nombre quand la saisie est vide sans défaut, n'est
 # pas un nombre, ou est interrompue.
 _ANNULE = object()
+
+
+# La plus grande valeur d'un long signé de 64 bits.
+LONG_MAX = 2**63 - 1
 
 
 def delai(secondes):
@@ -100,11 +127,13 @@ def type_dominant(types):
     return f"{affichable(g)} ({types[g]})"
 
 
-def lignes_palmares(vue, n=15):
-    """Les `n` premiers processus de `vue` (lister ou lister_sudo), une
-    ligne numérotée chacun : pid, nom, ouverts/soft, pourcentage, type
-    dominant. Suivent les illisibles, hidepid s'il s'applique, le total du
-    système (file-nr, nr_open), puis la commande équivalente."""
+def lignes_palmares(vue, n=None):
+    """Les `n` premiers processus de `vue` (lister ou lister_sudo), PALMARES
+    par défaut, lu à l'appel, une ligne numérotée chacun : pid, nom,
+    ouverts/soft, pourcentage, type dominant. Suivent les illisibles,
+    hidepid s'il s'applique, le total du système (file-nr, nr_open), puis
+    la commande équivalente."""
+    n = PALMARES if n is None else n
     lignes = [
         f"  {'':4} {'PID':>7}  {t('Name'):<16} {t('open/soft'):>15}"
         f" {'%':>8}  {t('main type')}"
@@ -134,16 +163,19 @@ def lignes_palmares(vue, n=15):
             )
         )
     s = vue["systeme"]
+    valeurs = {
+        cle: "?" if s.get(cle) is None else s[cle]
+        for cle in ("alloues", "max", "nr_open")
+    }
+    # fs.file-max vaut LONG_MAX quand le noyau ne borne pas le nombre de
+    # descripteurs du système.
+    if isinstance(s.get("max"), int) and s["max"] >= LONG_MAX:
+        valeurs["max"] = t("unlimited")
     lignes.append(
         "  "
         + t(
             "Whole system: {alloues} descriptors allocated out of {max} (fs.file-nr), at most {nr_open} per process (fs.nr_open)."
-        ).format(
-            **{
-                cle: "?" if s.get(cle) is None else s[cle]
-                for cle in ("alloues", "max", "nr_open")
-            }
-        )
+        ).format(**valeurs)
     )
     pid = premiers[0]["pid"] if premiers else "PID"
     lignes.append(
@@ -166,6 +198,22 @@ def _attendre_fermeture(stdin=None):
         print()
 
 
+def langue_bureau():
+    """La langue des noms d'applications : celle de TODO (« fr », « en »),
+    précisée par la locale de l'environnement quand elle est de la même
+    langue (LC_ALL, puis LC_MESSAGES, puis LANG ; « fr_CA.UTF-8 » donne
+    « fr_CA »)."""
+    langue = get_lang()
+    for variable in ("LC_ALL", "LC_MESSAGES", "LANG"):
+        valeur = os.environ.get(variable)
+        if valeur:
+            locale = valeur.split(".")[0].split("@")[0]
+            if locale.split("_")[0] == langue:
+                return locale
+            return langue
+    return langue
+
+
 class SystemFdMenuMixin:
     def _system_fd(self):
         """Le sous-menu des descripteurs de fichiers."""
@@ -175,6 +223,7 @@ class SystemFdMenuMixin:
             {"prompt_description": t("Watch a process")},
             {"prompt_description": t("Limit of a process")},
             {"prompt_description": t("Default limit of the session")},
+            {"prompt_description": t("Limit of an application")},
         ]
         help_info = self.fill_help_info(choices)
         while True:
@@ -192,6 +241,8 @@ class SystemFdMenuMixin:
                 self._system_fd_prlimit()
             elif status == "5":
                 self._system_fd_session()
+            elif status == "6":
+                self._system_fd_appli()
             else:
                 print(t("Command not found !"))
 
@@ -215,7 +266,8 @@ class SystemFdMenuMixin:
         """Montre la commande sudo, puis le nombre de lignes et le sha256
         du programme que root lira sur son entrée standard, AVANT de
         demander. « v » affiche ce programme et repose la question ; non
-        par défaut, et non sur EOF ou Ctrl-C."""
+        par défaut. None sur EOF ou Ctrl-C, distinct du non : l'appelant
+        revient au sous-menu au lieu de passer à la question suivante."""
         code = system_fd.code_sudo()
         print(
             f"  {t('Will execute:')} sudo -v ; sudo -n -- python3 -I -"
@@ -235,7 +287,7 @@ class SystemFdMenuMixin:
                 )
             except (EOFError, KeyboardInterrupt):
                 print()
-                return False
+                return None
             if reponse.strip().lower() != "v":
                 return self._is_yes(reponse)
             for ligne in code.splitlines():
@@ -243,10 +295,14 @@ class SystemFdMenuMixin:
 
     def _system_fd_vue(self):
         """Les processus du compte, ou de toute la machine si l'on accepte
-        sudo. Un refus de sudo, un Ctrl-C au mot de passe ou un plantage du
+        sudo ; None, sans rien lire, sur EOF ou Ctrl-C à la question sudo.
+        Un refus de sudo, un Ctrl-C au mot de passe ou un plantage du
         programme lancé en root (sa trace est affichée) ramènent à la vue
         du compte."""
-        if self._system_fd_sudo_oui():
+        accepte = self._system_fd_sudo_oui()
+        if accepte is None:
+            return None
+        if accepte:
             vue = None
             try:
                 vue = system_fd.lister_sudo()
@@ -259,52 +315,84 @@ class SystemFdMenuMixin:
             print(f"  ⚠ {t('sudo failed: showing what reads without root.')}")
         return system_fd.lister(uid=os.getuid(), detail=True)
 
+    def _system_fd_vue_compte(self):
+        """La vue du compte seule, sans proposer sudo, précédée d'une ligne
+        qui le dit. Détail et Surveillance relisent le processus choisi
+        sans root : un processus que seule la vue sudo montre ne s'y lirait
+        pas, et ceux que le compte lit sont tous dans sa propre vue."""
+        print(
+            f"  {t('Detail and watch read only the processes of this account, without sudo.')}"
+        )
+        return system_fd.lister(uid=os.getuid(), detail=True)
+
     def _system_fd_choisir(self, vue):
-        """Le processus dont on tape le numéro dans le palmarès de `vue` ;
-        None pour annuler ou pour un numéro hors de la liste."""
+        """Le processus dont on tape le numéro dans le palmarès de `vue`,
+        lu par system_plan_menu.numero ; None pour annuler ou pour un
+        numéro hors des PALMARES premiers."""
         lignes = lignes_palmares(vue)
         print("\n".join(lignes))
-        premiers = vue["processus"][:15]
+        premiers = vue["processus"][:PALMARES]
         if not premiers:
             return None
-        numero = self._system_fd_nombre(t("Process number, Enter to cancel: "))
-        if numero is _ANNULE or not 1 <= numero <= len(premiers):
+        numero = system_plan_menu.numero(
+            self, t("Process number, Enter to cancel: "), len(premiers)
+        )
+        if numero is None:
             return None
         return premiers[numero - 1]
 
     def _system_fd_palmares(self):
-        lignes = lignes_palmares(self._system_fd_vue())
+        """Le palmarès, puis sa sauvegarde après un oui. Un palmarès lu par
+        sudo, qui nomme les processus de tous les comptes, demande un
+        second oui après la mise en garde, comme les journaux et les
+        plantages. Une OSError de la sauvegarde s'affiche."""
+        vue = self._system_fd_vue()
+        if vue is None:
+            return
+        lignes = lignes_palmares(vue)
         print("\n".join(lignes))
         print()
         if not system_plan_menu.oui(
             self, t("Save this report in private/diagnostic/? (y/N): ")
         ):
             return
-        chemin = system_rapport.sauver("descripteurs", lignes)
+        if vue.get("sudo"):
+            print(
+                f"  ⚠ {t('This output was read as root: it may hold data of other accounts, and the saved file is readable by this account.')}"
+            )
+            if not system_plan_menu.oui(self, t("Save it anyway? (y/N): ")):
+                return
+        try:
+            chemin = system_rapport.sauver("descripteurs", lignes)
+        except OSError as e:
+            print(f"  ⚠ {affichable(e)}")
+            return
         print(f"  ✓ {t('Report saved:')} {chemin}")
 
     def _system_fd_detail(self):
         """La répartition par type des descripteurs d'un processus choisi,
         relue à neuf, du type le plus nombreux au moins nombreux."""
-        cible = self._system_fd_choisir(self._system_fd_vue())
+        cible = self._system_fd_choisir(self._system_fd_vue_compte())
         if cible is None:
             return
         p = system_fd.processus(cible["pid"], detail=True)
         if p is None:
             print(f"  ⚠ {t('The process is gone.')}")
             return
-        print(
-            "  "
-            + t(
-                "{nom} ({pid}): {ouverts} open, soft limit {soft}, hard {hard}."
-            ).format(
-                nom=affichable(p["nom"]),
-                pid=p["pid"],
-                ouverts="?" if p["ouverts"] is None else p["ouverts"],
-                soft=_limite(p["soft"]),
-                hard=_limite(p["hard"]),
+        # nom vaut None quand stat est refusé : les limites sont inconnues.
+        if p["nom"] is not None:
+            print(
+                "  "
+                + t(
+                    "{nom} ({pid}): {ouverts} open, soft limit {soft}, hard {hard}."
+                ).format(
+                    nom=affichable(p["nom"]),
+                    pid=p["pid"],
+                    ouverts="?" if p["ouverts"] is None else p["ouverts"],
+                    soft=_limite(p["soft"]),
+                    hard=_limite(p["hard"]),
+                )
             )
-        )
         if not p["lisible"]:
             print(f"  ⚠ {t('Its descriptors cannot be read from this account.')}")
             return
@@ -320,7 +408,7 @@ class SystemFdMenuMixin:
         boucle et affiche le bilan. Les dates viennent de `horloge`, une
         horloge monotone, et non du nombre d'attentes : une lecture lente
         ne fausse pas le rythme."""
-        cible = self._system_fd_choisir(self._system_fd_vue())
+        cible = self._system_fd_choisir(self._system_fd_vue_compte())
         if cible is None:
             return
         intervalle = self._system_fd_nombre(
@@ -424,9 +512,13 @@ class SystemFdMenuMixin:
         on la tape. Le plan de plan_prlimit passe par
         system_plan_menu.appliquer ; juste avant d'exécuter, le pid est
         revérifié (meme_processus), puis la limite est relue. Sans palmarès,
-        fs.nr_open se lit par system_fd.nr_open."""
+        fs.nr_open se lit par system_fd.nr_open ; un processus dont stat est
+        refusé (nom à None) n'a pas de limite lisible, et rien n'est
+        proposé."""
         if pid is None:
             vue = self._system_fd_vue()
+            if vue is None:
+                return
             cible = self._system_fd_choisir(vue)
             nr_open = vue["systeme"].get("nr_open")
         else:
@@ -434,6 +526,9 @@ class SystemFdMenuMixin:
             nr_open = system_fd.nr_open()
             if cible is None:
                 print(f"  ⚠ {t('The process is gone.')}")
+                return
+            if cible["nom"] is None:
+                print(f"  ⚠ {t('Its limit cannot be read from this account.')}")
                 return
             print(
                 "  "
@@ -484,6 +579,9 @@ class SystemFdMenuMixin:
         if p is None:
             print(f"  ⚠ {t('The process is gone.')}")
             return
+        if p["nom"] is None:
+            print(f"  ⚠ {t('Its limit can no longer be read from this account.')}")
+            return
         print(
             "  "
             + t("Limit now: soft {soft}, hard {hard}.").format(
@@ -497,8 +595,11 @@ class SystemFdMenuMixin:
         linger), les nouvelles valeurs, puis le plan de plan_session. Sans
         gestionnaire utilisateur, le refus vient avant toute question. La
         commande de retour s'affiche, et se sauve dans private/diagnostic/
-        avant toute écriture. Après coup, daemon-reload est proposé, et
-        l'état relu dit si la valeur est en vigueur."""
+        avant toute écriture : si elle ne se sauve pas, rien ne s'écrit.
+        Après coup, daemon-reload est proposé (Ctrl-C l'interrompt et
+        ramène au sous-menu), l'état relu dit si la valeur est en vigueur,
+        puis s'affiche la ligne « Max open files » du gestionnaire
+        utilisateur lui-même."""
         etat = system_fd.etat_session()
         if etat["lecture_ok"]:
             actuel = t(
@@ -519,10 +620,9 @@ class SystemFdMenuMixin:
         else:
             print(f"  {t('No file sets it: the systemd default applies.')}")
         print("  " + t("Open sessions of this account: {n}").format(n=etat["sessions"]))
+        # Ce que linger implique est la mise en garde « linger » du plan.
         if etat["linger"]:
-            print(
-                f"  {t('Linger is on: the user manager outlives the sessions and keeps the old limit until it restarts.')}"
-            )
+            print(f"  {t('Linger is on.')}")
         else:
             print(f"  {t('Linger is off.')}")
         print(
@@ -558,7 +658,18 @@ class SystemFdMenuMixin:
                     print(f"    {ligne}")
 
             def avant():
-                chemin = system_rapport.sauver("retour_limite_session", retour)
+                # Sans commande de retour sauvée, rien ne s'écrit.
+                try:
+                    chemin = system_rapport.sauver("retour_limite_session", retour)
+                except OSError as e:
+                    print(
+                        "  ⚠ "
+                        + t("The revert command could not be saved: {error}").format(
+                            error=affichable(e)
+                        )
+                    )
+                    print(f"  {t('Nothing changed.')}")
+                    return False
                 print(f"  ✓ {t('Revert command saved:')} {chemin}")
                 return True
 
@@ -569,11 +680,21 @@ class SystemFdMenuMixin:
         recharger = system_fd.plan_recharger()
         for cmd in recharger:
             print(f"  {t('Will execute:')} {shlex.join(cmd)}")
-        if system_plan_menu.oui(self, t("Reload the user manager now? (y/N): ")):
+        recharge = system_plan_menu.oui(
+            self, t("Reload the user manager now? (y/N): "), abandon=None
+        )
+        if recharge is None:
+            return
+        if recharge:
             for cmd in recharger:
-                if self.execute.exec_command_live(
-                    shlex.join(cmd), source_erplibre=False
-                ):
+                try:
+                    statut = self.execute.exec_command_live(
+                        shlex.join(cmd), source_erplibre=False
+                    )
+                except KeyboardInterrupt:
+                    print(f"\n  ⚠ {t('Interrupted at:')} {shlex.join(cmd)}")
+                    return
+                if statut:
                     print(f"  ⚠ {t('Command failed:')} {shlex.join(cmd)}")
                     break
         if system_fd.en_vigueur(system_fd.etat_session(), soft, hard):
@@ -582,3 +703,103 @@ class SystemFdMenuMixin:
             print(
                 f"  ⚠ {t('The new limit is not yet in effect: restart the graphical session.')}"
             )
+        # La limite que le gestionnaire lui-même porte : une hard au-delà de
+        # la sienne est rabattue sans erreur.
+        gestionnaire = system_fd.limites_gestionnaire()
+        if gestionnaire is not None and gestionnaire["ligne"]:
+            print(
+                "  "
+                + t("User manager (systemd --user, pid {pid}):").format(
+                    pid=gestionnaire["pid"]
+                )
+                + f" {affichable(gestionnaire['ligne'])}"
+            )
+
+    def _system_fd_choisir_appli(self, apps):
+        """L'application dont on tape le numéro dans la liste numérotée de
+        `apps` ; un texte qui n'est pas un numéro filtre la liste par nom
+        ou par id, sans casse, et la réaffiche. None sur Entrée, EOF,
+        Ctrl-C ou un numéro hors de la liste."""
+        liste = apps
+        while True:
+            for i, app in enumerate(liste, 1):
+                ligne = f"  [{i}] {affichable(app['nom'])} ({affichable(app['id'])})"
+                if app["enveloppee"]:
+                    ligne += f" — {t('limit raised by ERPLibre')}"
+                if app["source_changee"]:
+                    ligne += f" — ⚠ {t('the source has changed since (package update): redo')}"
+                print(ligne)
+            try:
+                reponse = input(
+                    t(
+                        "Application number, or text to filter the list, Enter to cancel: "
+                    )
+                ).strip()
+            except (EOFError, KeyboardInterrupt):
+                print()
+                return None
+            if not reponse:
+                return None
+            numero = entier(reponse)
+            if numero is not None:
+                if 1 <= numero <= len(liste):
+                    return liste[numero - 1]
+                print(f"  ⚠ {t('Not a valid choice:')} {affichable(reponse)}")
+                return None
+            filtre = reponse.casefold()
+            liste = [
+                a
+                for a in apps
+                if filtre in a["nom"].casefold() or filtre in a["id"].casefold()
+            ]
+            if not liste:
+                print(f"  ⚠ {t('No application matches:')} {affichable(reponse)}")
+                liste = apps
+
+    def _system_fd_appli(self):
+        """La limite d'une application, choisie parmi toutes celles du
+        bureau. Une application que lance déjà une copie d'ERPLibre se
+        voit proposer le retrait de cette copie (plan_retrait_appli) ; une
+        autre, une soft (SOFT_APPLI_DEFAUT sur Entrée), puis le plan de
+        plan_appli, borné par la hard de TODO lui-même : celle de la
+        session, dont une application du bureau hérite aussi. La commande
+        de retour s'affiche avant la question."""
+        apps = system_fd.applications(langue=langue_bureau())
+        if not apps:
+            print(f"  {t('No application found.')}")
+            return
+        app = self._system_fd_choisir_appli(apps)
+        if app is None:
+            return
+        if app["enveloppee"]:
+            print(
+                "  "
+                + t(
+                    "{nom} already starts under a raised limit set by ERPLibre: this removes it."
+                ).format(nom=affichable(app["nom"]))
+            )
+            res = system_fd.plan_retrait_appli(app["id"])
+            system_plan_menu.appliquer(self, res, RAISONS_APPLI, ALERTES_FD)
+            return
+        soft = self._system_fd_nombre(
+            t("Soft limit for {nom}, Enter for {defaut}: ").format(
+                nom=affichable(app["nom"]), defaut=SOFT_APPLI_DEFAUT
+            ),
+            vide=SOFT_APPLI_DEFAUT,
+        )
+        if soft is _ANNULE:
+            return
+        hard = resource.getrlimit(resource.RLIMIT_NOFILE)[1]
+        if hard == resource.RLIM_INFINITY:
+            hard = None
+        with tempfile.TemporaryDirectory(prefix="erplibre_appli_") as dossier:
+            stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+            res = system_fd.plan_appli(
+                app["id"], soft, "/", None, dossier, stamp, hard=hard
+            )
+            retour = [shlex.join(c) for c in res["details"].get("revert", [])]
+            if res["ok"] and retour:
+                print(f"  {t('To undo it:')}")
+                for ligne in retour:
+                    print(f"    {ligne}")
+            system_plan_menu.appliquer(self, res, RAISONS_APPLI, ALERTES_FD)

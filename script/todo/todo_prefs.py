@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import os
+import tempfile
 from pathlib import Path
 
 # Clés connues et leur valeur par défaut. Une clé absente de ce dictionnaire
@@ -86,10 +87,33 @@ def load() -> dict:
 
 
 def _save(data: dict) -> None:
+    """Écrit le fichier de façon atomique.
+
+    Le contenu va d'abord dans un fichier temporaire du MÊME dossier, est
+    synchronisé sur disque, puis remplace l'ancien par `os.replace`. Un
+    échec à n'importe quelle étape laisse l'ancien fichier intact et retire
+    le temporaire.
+    """
+    tmp = None
     try:
-        _path().write_text(json.dumps(data, ensure_ascii=False, indent=2))
+        cible = _path()
+        fd, tmp = tempfile.mkstemp(
+            dir=cible.parent, prefix=cible.name + ".", suffix=".tmp"
+        )
+        with os.fdopen(fd, "w") as f:
+            f.write(json.dumps(data, ensure_ascii=False, indent=2))
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, cible)
+        tmp = None
     except OSError:
         pass
+    finally:
+        if tmp is not None:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
 
 
 def get(key: str, default=None):

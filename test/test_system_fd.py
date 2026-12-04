@@ -5,6 +5,7 @@
 test ne dépend ni des processus ni des limites du poste où il tourne."""
 
 import ast
+import hashlib
 import json
 import os
 import subprocess
@@ -343,6 +344,29 @@ class TestFd(unittest.TestCase):
         r = sf.lister(self.tmp, psutil_ok=False)
         self.assertEqual([x["pid"] for x in r["processus"]], [81])
 
+    def test_refused_stat_is_unreadable_not_gone(self):
+        # hidepid=1 laisse voir les numéros des autres comptes mais refuse
+        # leur stat : un tel processus est illisible, et compté.
+        if os.geteuid() == 0:
+            self.skipTest("root lit tout")
+        faux_proc(
+            self.tmp,
+            [{"pid": 82, "fds": remplir(2)}, {"pid": 83, "fds": remplir(2)}],
+        )
+        os.chmod(os.path.join(self.tmp, "82", "stat"), 0)
+        p = sf.processus(82, self.tmp, psutil_ok=False)
+        self.assertIsNotNone(p)
+        self.assertFalse(p["lisible"])
+        self.assertIsNone(p["ouverts"])
+        self.assertEqual(p["uid"], os.getuid())
+        for uid in (None, os.getuid()):
+            with self.subTest(uid=uid):
+                r = sf.lister(self.tmp, uid=uid, psutil_ok=False)
+                self.assertEqual([x["pid"] for x in r["processus"]], [83])
+                self.assertEqual(r["illisibles"], 1)
+        r = sf.lister(self.tmp, uid=os.getuid() + 1, psutil_ok=False)
+        self.assertEqual(r["illisibles"], 0)
+
 
 class TestFdSudo(unittest.TestCase):
     def setUp(self):
@@ -435,23 +459,84 @@ class TestFdSudo(unittest.TestCase):
         faux, _ = self.lancer(retour=1)
         self.assertIsNone(sf.lister_sudo(lancer=faux))
 
+    def test_sudo_child_interrupted_is_none_not_crash(self):
+        # Un Ctrl-C qui n'atteint que le programme root sort en -2 ou 130,
+        # ou laisse sa trace KeyboardInterrupt : c'est un abandon, pas un
+        # plantage.
+        trace = "Traceback (most recent call last):\n...\nKeyboardInterrupt\n"
+        for retour, erreur in (
+            (-2, trace),
+            (130, trace),
+            (1, trace),
+            (-2, ""),
+            (130, ""),
+        ):
+            with self.subTest(retour=retour, erreur=erreur):
+                faux, _ = self.lancer(retour=retour, erreur=erreur)
+                with mock.patch.object(sys, "stderr"):
+                    self.assertIsNone(sf.lister_sudo(lancer=faux))
+
     def test_sudo_traceback_raises(self):
         faux, _ = self.lancer(retour=1, erreur="Traceback (most recent)\nX")
-        # La trace est aussi réécrite sur stderr : captée, elle ne s'affiche
-        # pas parmi les résultats des tests.
+        # La trace remonte dans l'exception, que le menu affiche par
+        # affichable() ; rien n'est écrit tel quel sur stderr.
         with (
             mock.patch.object(sys, "stderr") as err,
             self.assertRaises(sf.ErreurSudo) as ctx,
         ):
             sf.lister_sudo(lancer=faux)
         self.assertIn("Traceback", ctx.exception.trace)
-        err.write.assert_called_with("Traceback (most recent)\nX")
+        err.write.assert_not_called()
 
-    def test_sudo_stderr_is_replayed_and_bad_json_is_none(self):
+    def test_sudo_syntax_error_raises(self):
+        # Une SyntaxError du programme n'imprime pas « Traceback ».
+        for erreur in (
+            '  File "<stdin>", line 3\n    x =\n       ^\n',
+            "SyntaxError: invalid syntax\n",
+        ):
+            faux, _ = self.lancer(retour=1, erreur=erreur)
+            with (
+                self.subTest(erreur=erreur),
+                mock.patch.object(sys, "stderr"),
+                self.assertRaises(sf.ErreurSudo),
+            ):
+                sf.lister_sudo(lancer=faux)
+
+    def test_sudo_undecodable_output_is_none(self):
+        exc = UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")
+        faux, _ = self.lancer(exc=("lire", exc))
+        self.assertIsNone(sf.lister_sudo(lancer=faux))
+
+    def test_docstring_names_every_copied_function(self):
+        copiees = [
+            n.name
+            for n in ast.parse(sf.code_sudo()).body
+            if isinstance(n, ast.FunctionDef)
+        ]
+        self.assertIn("lister", copiees)
+        manquantes = [n for n in copiees if n not in sf.__doc__]
+        self.assertEqual(manquantes, [])
+
+    def test_sudo_stderr_is_never_written_and_bad_json_is_none(self):
         faux, _ = self.lancer(sortie="pas du json", erreur="[sudo] mot")
         with mock.patch.object(sys, "stderr") as err:
             self.assertIsNone(sf.lister_sudo(lancer=faux))
-        err.write.assert_called_with("[sudo] mot")
+        err.write.assert_not_called()
+
+    def test_sudo_goes_through_the_common_flow(self):
+        with mock.patch.object(
+            sf.system_sudo, "programme_root", return_value=(None, None)
+        ) as commun:
+            self.assertIsNone(sf.lister_sudo(self.tmp))
+        commun.assert_called_once()
+        self.assertEqual(commun.call_args.args[:2], (sf.code_sudo(), [self.tmp]))
+
+    def test_sudo_interrupted_child_writes_nothing(self):
+        trace = "Traceback (most recent call last):\n...\nKeyboardInterrupt\n"
+        faux, _ = self.lancer(retour=130, erreur=trace)
+        with mock.patch.object(sys, "stderr") as err:
+            self.assertIsNone(sf.lister_sudo(lancer=faux))
+        err.write.assert_not_called()
 
 
 def cible(**kw):
@@ -503,8 +588,17 @@ class TestPrlimit(unittest.TestCase):
             p["plan"],
             [["sudo", "--", "prlimit", "--pid", "42", "--nofile=4096:600000"]],
         )
-        p = self.plan(4096, uid=0)
+        p = self.plan(4096, uid=1001)
         self.assertEqual(p["plan"][0][:2], ["sudo", "--"])
+
+    def test_prlimit_as_root_has_no_sudo(self):
+        for demande, nouvelle in ((4096, None), (4096, 600000)):
+            with self.subTest(nouvelle=nouvelle):
+                p = self.plan(demande, nouvelle, uid=0)
+                self.assertTrue(p["ok"])
+                self.assertEqual(p["plan"][0][0], "prlimit")
+        p = self.plan(2000, uid=0, soft=4096)
+        self.assertEqual(p["reason"], "lower-other-account")
 
     def test_prlimit_margin(self):
         p = self.plan(1000, ouverts=900)
@@ -528,6 +622,37 @@ class TestPrlimit(unittest.TestCase):
         p = self.plan(4096, 1000000, uid=0, hard=2000000)
         self.assertEqual(p["reason"], "lower-other-account")
         self.assertEqual(p["details"]["pid"], 42)
+
+    def test_soft_suggeree_bornee(self):
+        # Le double de la soft, sous la hard et nr_open.
+        self.assertEqual(sf.soft_suggeree(960, 1000, 4096, self.NR), 2000)
+        # La hard, puis nr_open, bornent le double.
+        self.assertEqual(sf.soft_suggeree(960, 1000, 1500, self.NR), 1500)
+        self.assertEqual(sf.soft_suggeree(960, 1000, None, 1300), 1300)
+        # Sous la marge : aucune valeur possible sans élever la hard.
+        self.assertIsNone(sf.soft_suggeree(97, 100, 100, self.NR))
+        self.assertIsNone(sf.soft_suggeree(96, 100, 150, self.NR))
+        self.assertIsNone(sf.soft_suggeree(960, 1000, None, 1100))
+        # Un double sous la marge se relève à la marge.
+        self.assertEqual(sf.soft_suggeree(40, 50, None, self.NR), 104)
+
+    def test_soft_suggeree_acceptee_par_plan_prlimit(self):
+        """Toute valeur suggérée passe plan_prlimit sans sudo, sur le
+        processus du compte, hard laissée en place."""
+        for ouverts in (0, 10, 97, 500, 960, 4000, 900000):
+            for soft in (50, 100, 1000, 1024, 4096, 1048576):
+                for hard in (None, 100, 1500, 4096, 524288, 2 * self.NR):
+                    if hard is not None and soft > hard:
+                        continue
+                    for nr in (1300, self.NR):
+                        s = sf.soft_suggeree(ouverts, soft, hard, nr)
+                        if s is None:
+                            continue
+                        c = cible(ouverts=ouverts, soft=soft, hard=hard)
+                        p = sf.plan_prlimit(c, s, None, nr, 1000)
+                        self.assertTrue(p["ok"], (ouverts, soft, hard, nr))
+                        self.assertEqual(p["plan"][0][0], "prlimit")
+                        self.assertGreater(s, soft)
 
     def test_prlimit_lower_hard_warns(self):
         p = self.plan(4096, 100000)
@@ -629,6 +754,24 @@ class TestSession(unittest.TestCase):
             self.plan(2048, 8192, lecture_ok=False, manager_hard=524288)["ok"]
         )
         self.assertTrue(self.plan(2048, 8192, lecture_ok=True, manager_hard=None)["ok"])
+
+    def test_session_missing_value_is_bad_value(self):
+        for s, h in ((None, 8192), (2048, None), (None, None)):
+            with self.subTest(soft=s, hard=h):
+                p = self.plan(s, h)
+                self.assertFalse(p["ok"])
+                self.assertEqual(p["reason"], "bad-value")
+                self.assertEqual(p["plan"], [])
+
+    def test_session_unknown_manager_and_linger_warn(self):
+        p = self.plan(2048, 8192)
+        self.assertNotIn("manager-unknown", self.codes(p))
+        self.assertNotIn("linger", self.codes(p))
+        p = self.plan(2048, 8192, manager_hard=None)
+        self.assertIn("manager-unknown", self.codes(p))
+        p = self.plan(2048, 8192, linger=True)
+        self.assertIn("linger", self.codes(p))
+        self.assertEqual(self.codes(p)[-1], "relogin")
 
     def test_session_lowering_warns_not_refuses(self):
         p = self.plan(1024, 65536, soft=2048, hard=524288)
@@ -743,6 +886,33 @@ class TestSession(unittest.TestCase):
             self.assertEqual(kw["env"]["LC_ALL"], "C")
             self.assertEqual(kw["timeout"], 5)
 
+    def test_manager_limits_line(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(tmp))
+        uid = os.getuid()
+        faux_proc(
+            tmp,
+            [
+                {"pid": 20, "uid": uid, "soft": 8192, "hard": 524288},
+                {"pid": 21, "uid": uid},
+            ],
+        )
+        for pid, comm, cmd in (
+            (20, "systemd", "/lib/systemd/systemd\0--user\0"),
+            (21, "appli", "appli\0"),
+        ):
+            with open(os.path.join(tmp, str(pid), "comm"), "w") as fh:
+                fh.write(comm + "\n")
+            with open(os.path.join(tmp, str(pid), "cmdline"), "w") as fh:
+                fh.write(cmd)
+        self.assertEqual(
+            sf.limites_gestionnaire(tmp, uid),
+            {"pid": 20, "ligne": "Max open files 8192 524288 files"},
+        )
+        self.assertIsNone(sf.limites_gestionnaire(tmp, uid + 1))
+        os.remove(os.path.join(tmp, "20", "limits"))
+        self.assertEqual(sf.limites_gestionnaire(tmp, uid), {"pid": 20, "ligne": None})
+
     def test_state_ignores_manager_sessions(self):
         uid = os.getuid()
         sortie = (
@@ -800,6 +970,341 @@ class TestSession(unittest.TestCase):
         e = sf.etat_session(racine=tmp, proc=tmp, lancer=lancer, home=tmp)
         self.assertIsNone(e["soft"])
         self.assertIsNone(e["hard"])
+
+
+CONSOLE_DESKTOP = (
+    "[Desktop Entry]\nName=Console\nExec=/usr/bin/console --new-window\n"
+    "DBusActivatable=true\nType=Application\n"
+)
+CONSOLE_SERVICE = (
+    "[D-BUS Service]\nName=org.exemple.Console\n"
+    "Exec=/usr/bin/console --gapplication-service\n"
+)
+APPLI_DESKTOP = (
+    "[Desktop Entry]\nName=Appli\nExec=appli %U\nTryExec=appli\n"
+    "Type=Application\n\n[Desktop Action fenetre]\nName=Fenêtre\n"
+    "Exec=appli --fenetre\n"
+)
+
+
+def empreinte(texte):
+    return hashlib.sha256(texte.encode("utf-8")).hexdigest()
+
+
+class TestAppli(unittest.TestCase):
+    """Une arborescence fabriquée : racine/usr/share pour le système,
+    home/.local/share pour le compte."""
+
+    def setUp(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(tmp))
+        self.racine = os.path.join(tmp, "racine")
+        self.home = os.path.join(tmp, "home")
+        self.donnees = os.path.join(self.home, ".local", "share")
+        apps = "/usr/share/applications/"
+        self.systeme(apps + "org.exemple.Console.desktop", CONSOLE_DESKTOP)
+        self.systeme(
+            "/usr/share/dbus-1/services/org.exemple.Console.service",
+            CONSOLE_SERVICE,
+        )
+        self.systeme(apps + "appli.desktop", APPLI_DESKTOP)
+        self.systeme(
+            apps + "cachee.desktop",
+            "[Desktop Entry]\nName=Cachée\nExec=cachee\nNoDisplay=true\n",
+        )
+
+    def ecrire(self, chemin, contenu):
+        os.makedirs(os.path.dirname(chemin), exist_ok=True)
+        with open(chemin, "w", encoding="utf-8") as fh:
+            fh.write(contenu)
+
+    def systeme(self, chemin, contenu):
+        self.ecrire(self.racine + chemin, contenu)
+
+    def compte(self, chemin, contenu):
+        self.ecrire(os.path.join(self.donnees, chemin), contenu)
+
+    def plan(self, app_id, soft=8192, **kw):
+        return sf.plan_appli(app_id, soft, self.racine, self.home, "/tmp/t", "S1", **kw)
+
+    def test_dbus_app_overrides_its_service(self):
+        p = self.plan("org.exemple.Console")
+        self.assertTrue(p["ok"], p)
+        dest = os.path.join(self.donnees, "dbus-1/services/org.exemple.Console.service")
+        tmp = "/tmp/t/org.exemple.Console.service"
+        self.assertEqual(list(p["files"]), [tmp])
+        contenu = p["files"][tmp]
+        self.assertEqual(
+            contenu.splitlines()[0],
+            f"{sf.MARQUE_APPLI} sha256={empreinte(CONSOLE_SERVICE)}",
+        )
+        self.assertIn(
+            "Exec=/usr/bin/prlimit --nofile=8192: "
+            "/usr/bin/console --gapplication-service\n",
+            contenu,
+        )
+        self.assertIn("Name=org.exemple.Console\n", contenu)
+        self.assertEqual(
+            p["plan"],
+            [["install", "-D", "-m", "0644", tmp, dest], sf.RECHARGER_BUS],
+        )
+        self.assertEqual(
+            sf.RECHARGER_BUS,
+            [
+                "busctl",
+                "--user",
+                "call",
+                "org.freedesktop.DBus",
+                "/org/freedesktop/DBus",
+                "org.freedesktop.DBus",
+                "ReloadConfig",
+            ],
+        )
+        self.assertEqual(p["details"]["revert"], [["rm", "-f", dest], sf.RECHARGER_BUS])
+        self.assertEqual(
+            [w["code"] for w in p["warnings"]],
+            ["close-all-windows", "select-soft"],
+        )
+        self.assertNotIn("sudo", [c[0] for c in p["plan"]])
+
+    def test_plain_app_gets_a_desktop_copy_with_every_exec_wrapped(self):
+        p = self.plan("appli", 1024)
+        self.assertTrue(p["ok"], p)
+        dest = os.path.join(self.donnees, "applications/appli.desktop")
+        tmp = "/tmp/t/appli.desktop"
+        contenu = p["files"][tmp]
+        self.assertEqual(
+            contenu.splitlines()[0],
+            f"{sf.MARQUE_APPLI} sha256={empreinte(APPLI_DESKTOP)}",
+        )
+        self.assertIn("\nExec=/usr/bin/prlimit --nofile=1024: appli %U\n", contenu)
+        self.assertIn(
+            "\nExec=/usr/bin/prlimit --nofile=1024: appli --fenetre\n", contenu
+        )
+        self.assertIn("\nTryExec=appli\n", contenu)
+        self.assertNotIn("\nExec=appli", contenu)
+        # Une copie D-Bus n'est pas lue : le bus n'a rien à recharger.
+        self.assertEqual(p["plan"], [["install", "-D", "-m", "0644", tmp, dest]])
+        self.assertEqual(p["details"]["revert"], [["rm", "-f", dest]])
+        self.assertEqual([w["code"] for w in p["warnings"]], ["close-all-windows"])
+
+    def test_spaces_around_the_equal_sign_are_wrapped_too(self):
+        self.systeme(
+            "/usr/share/applications/espace.desktop",
+            "[Desktop Entry]\nName=Espace\nExec = espace %F\n",
+        )
+        contenu = self.plan("espace")["files"]["/tmp/t/espace.desktop"]
+        self.assertIn("\nExec=/usr/bin/prlimit --nofile=8192: espace %F\n", contenu)
+
+    def test_removal_never_leaves_the_folder(self):
+        self.ecrire(os.path.join(self.donnees, "x.desktop"), sf.MARQUE_APPLI + "\n")
+        for app_id in ("../x", "", "/x"):
+            with self.subTest(app_id=app_id):
+                self.assertEqual(sf.plan_retrait_appli(app_id, self.home)["plan"], [])
+
+    def test_dbus_activatable_without_service_copies_the_desktop(self):
+        self.systeme(
+            "/usr/share/applications/org.exemple.Seul.desktop",
+            "[Desktop Entry]\nName=Seul\nExec=seul\nDBusActivatable=true\n",
+        )
+        p = self.plan("org.exemple.Seul")
+        self.assertTrue(p["ok"], p)
+        self.assertEqual(
+            p["plan"][-1][-1],
+            os.path.join(self.donnees, "applications/org.exemple.Seul.desktop"),
+        )
+
+    def test_an_existing_file_of_the_account_is_kept_aside(self):
+        self.compte(
+            "applications/appli.desktop",
+            "[Desktop Entry]\nName=Appli perso\nExec=appli --perso\n",
+        )
+        p = self.plan("appli")
+        dest = os.path.join(self.donnees, "applications/appli.desktop")
+        self.assertEqual(p["plan"][0], ["cp", "-a", dest, dest + ".bak-S1"])
+        self.assertIn("appli --perso", p["files"]["/tmp/t/appli.desktop"])
+        self.assertEqual(
+            p["details"]["revert"],
+            [["rm", "-f", dest], ["mv", dest + ".bak-S1", dest]],
+        )
+
+    def test_refusals(self):
+        for app_id in ("inconnue", "../appli", "cachee/x", ""):
+            with self.subTest(app_id=app_id):
+                self.assertEqual(self.plan(app_id)["reason"], "no-desktop")
+        p = self.plan("appli", 512)
+        self.assertFalse(p["ok"])
+        self.assertEqual(p["reason"], "below-floor")
+        self.assertEqual(p["plan"], [])
+        self.assertEqual(
+            self.plan("appli", 8192, hard=4096)["reason"], "soft-above-hard"
+        )
+        self.assertTrue(self.plan("appli", 4096, hard=4096)["ok"])
+
+    def test_already_wrapped_by_erplibre_or_by_hand(self):
+        for app_id in ("appli", "org.exemple.Console"):
+            p = self.plan(app_id)
+            dest = p["plan"][-1][-1] if app_id == "appli" else p["plan"][0][-1]
+            self.ecrire(dest, p["files"][next(iter(p["files"]))])
+            with self.subTest(app_id=app_id):
+                self.assertEqual(self.plan(app_id)["reason"], "already-wrapped")
+        self.systeme(
+            "/usr/share/applications/main.desktop",
+            "[Desktop Entry]\nName=Main\nExec=prlimit --nofile=9000: main\n",
+        )
+        self.assertEqual(self.plan("main")["reason"], "already-wrapped")
+
+    def test_a_systemd_activated_service_is_refused(self):
+        self.systeme(
+            "/usr/share/applications/org.exemple.Unite.desktop",
+            "[Desktop Entry]\nName=Unite\nExec=unite\nDBusActivatable=true\n",
+        )
+        self.systeme(
+            "/usr/share/dbus-1/services/org.exemple.Unite.service",
+            "[D-BUS Service]\nName=org.exemple.Unite\nExec=/usr/bin/unite\n"
+            "SystemdService=unite.service\n",
+        )
+        self.assertEqual(self.plan("org.exemple.Unite")["reason"], "systemd-service")
+
+    def test_applications_are_the_visible_ones_sorted_by_name(self):
+        self.compte(
+            "applications/org.exemple.Console.desktop",
+            "[Desktop Entry]\nName=Console\nHidden=true\n",
+        )
+        self.compte(
+            "applications/zeta.desktop",
+            "[Desktop Entry]\nName=alpha\nExec=zeta\n",
+        )
+        apps = sf.applications(self.racine, self.home)
+        self.assertEqual([a["id"] for a in apps], ["zeta", "appli"])
+        self.assertEqual(apps[1]["nom"], "Appli")
+        self.assertFalse(apps[1]["enveloppee"])
+        self.assertFalse(apps[1]["dbus"])
+
+    def test_the_name_follows_the_language(self):
+        self.systeme(
+            "/usr/share/applications/lecteur.desktop",
+            "[Desktop Entry]\nName=Audio Player\nName[fr]=Lecteur audio\n"
+            "Name[fr_CA]=Lecteur audio québécois\nName[de]=Abspieler\n"
+            "Exec=lecteur\n",
+        )
+        for langue, attendu in (
+            ("fr_CA", "Lecteur audio québécois"),
+            ("fr_FR", "Lecteur audio"),
+            ("fr", "Lecteur audio"),
+            ("en", "Audio Player"),
+            ("es_ES", "Audio Player"),
+            (None, "Audio Player"),
+        ):
+            with self.subTest(langue=langue):
+                apps = {
+                    a["id"]: a for a in sf.applications(self.racine, self.home, langue)
+                }
+                self.assertEqual(apps["lecteur"]["nom"], attendu)
+
+    def test_a_wrapped_application_is_marked(self):
+        p = self.plan("org.exemple.Console")
+        self.ecrire(p["plan"][0][-1], p["files"][next(iter(p["files"]))])
+        apps = {a["id"]: a for a in sf.applications(self.racine, self.home)}
+        self.assertTrue(apps["org.exemple.Console"]["enveloppee"])
+        self.assertTrue(apps["org.exemple.Console"]["dbus"])
+        self.assertFalse(apps["appli"]["enveloppee"])
+
+    def installer(self, app_id):
+        """Écrit la copie que plan_appli prépare, comme le ferait son plan."""
+        p = self.plan(app_id)
+        self.ecrire(p["details"]["path"], p["files"][next(iter(p["files"]))])
+        return p["details"]["path"]
+
+    def source_changee(self, app_id):
+        apps = {a["id"]: a for a in sf.applications(self.racine, self.home)}
+        return apps[app_id]["source_changee"]
+
+    def test_a_copy_of_the_account_own_file_has_no_digest(self):
+        self.compte(
+            "applications/appli.desktop",
+            "[Desktop Entry]\nName=Appli\nExec=appli --perso\n",
+        )
+        p = self.plan("appli")
+        contenu = p["files"]["/tmp/t/appli.desktop"]
+        self.assertEqual(contenu.splitlines()[0], sf.MARQUE_APPLI)
+
+    def test_a_copy_whose_system_source_changed_is_flagged(self):
+        for app_id, source in (
+            (
+                "org.exemple.Console",
+                "/usr/share/dbus-1/services/org.exemple.Console.service",
+            ),
+            ("appli", "/usr/share/applications/appli.desktop"),
+        ):
+            with self.subTest(app_id=app_id):
+                self.installer(app_id)
+                self.assertFalse(self.source_changee(app_id))
+                with open(self.racine + source, encoding="utf-8") as fh:
+                    texte = fh.read()
+                self.systeme(source, texte.replace("Exec=", "Exec=/opt/"))
+                self.assertTrue(self.source_changee(app_id))
+                self.systeme(source, texte)
+                self.assertFalse(self.source_changee(app_id))
+
+    def test_a_copy_whose_system_source_is_gone_is_flagged(self):
+        self.installer("appli")
+        os.remove(self.racine + "/usr/share/applications/appli.desktop")
+        apps = {a["id"]: a for a in sf.applications(self.racine, self.home)}
+        self.assertTrue(apps["appli"]["source_changee"])
+
+    def test_a_mark_without_digest_is_ours_and_not_flagged(self):
+        self.compte(
+            "applications/appli.desktop",
+            sf.MARQUE_APPLI + "\n[Desktop Entry]\nName=Appli\nExec=x\n",
+        )
+        apps = {a["id"]: a for a in sf.applications(self.racine, self.home)}
+        self.assertTrue(apps["appli"]["enveloppee"])
+        self.assertFalse(apps["appli"]["source_changee"])
+        self.assertEqual(self.plan("appli")["reason"], "already-wrapped")
+
+    def test_an_unwrapped_application_is_never_flagged(self):
+        self.assertFalse(self.source_changee("appli"))
+
+    def test_xdg_data_home_is_the_default_place_of_the_account(self):
+        autre = os.path.join(self.home, "ailleurs")
+        self.ecrire(
+            os.path.join(autre, "applications/perso.desktop"),
+            "[Desktop Entry]\nName=Perso\nExec=perso\n",
+        )
+        with mock.patch.dict(os.environ, {"XDG_DATA_HOME": autre}):
+            apps = sf.applications(self.racine)
+            p = sf.plan_appli("perso", 4096, self.racine, None, "/tmp/t", "S1")
+        self.assertIn("perso", [a["id"] for a in apps])
+        self.assertEqual(
+            p["plan"][-1][-1],
+            os.path.join(autre, "applications/perso.desktop"),
+        )
+
+    def test_removal_undoes_the_override(self):
+        p = self.plan("org.exemple.Console")
+        dest = p["plan"][0][-1]
+        self.ecrire(dest, p["files"][next(iter(p["files"]))])
+        r = sf.plan_retrait_appli("org.exemple.Console", self.home)
+        self.assertTrue(r["ok"])
+        self.assertEqual(r["plan"], [["rm", "-f", dest], sf.RECHARGER_BUS])
+        self.assertEqual([w["code"] for w in r["warnings"]], ["close-all-windows"])
+
+    def test_removal_puts_back_the_latest_file_kept_aside(self):
+        dest = os.path.join(self.donnees, "applications/appli.desktop")
+        self.ecrire(dest + ".bak-S0", "ancien")
+        self.ecrire(dest + ".bak-S1", "dernier")
+        p = self.plan("appli")
+        self.ecrire(dest, p["files"]["/tmp/t/appli.desktop"])
+        r = sf.plan_retrait_appli("appli", self.home)
+        self.assertEqual(
+            r["plan"], [["rm", "-f", dest], ["mv", dest + ".bak-S1", dest]]
+        )
+
+    def test_removal_of_an_unwrapped_application_does_nothing(self):
+        r = sf.plan_retrait_appli("appli", self.home)
+        self.assertTrue(r["ok"])
+        self.assertEqual(r["plan"], [])
 
 
 if __name__ == "__main__":

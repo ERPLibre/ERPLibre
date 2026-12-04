@@ -198,9 +198,12 @@ from script.todo import erplibre_home_status
 from script.todo.streamdeck_menu import RACINE as ERPLIBRE_HOME_RACINE
 from script.todo.streamdeck_menu import StreamDeckMenuMixin
 from script.todo.studio_menu import StudioMenuMixin
+from script.todo.system_crash_menu import SystemCrashMenuMixin
 from script.todo.system_fd_menu import SystemFdMenuMixin
+from script.todo.system_io_menu import SystemIoMenuMixin
 from script.todo.system_journal_menu import SystemJournalMenuMixin
 from script.todo.system_menu import SystemMenuMixin
+from script.todo.system_watch_menu import SystemWatchMenuMixin
 from script.todo.todo_couleur import bleu_poudre, quitter, retour
 from script.todo.todo_i18n import get_lang, lang_is_configured, set_lang, t
 from script.todo.transform_menu import TransformMenuMixin
@@ -300,7 +303,10 @@ class TODO(
     StreamDeckMenuMixin,
     SystemMenuMixin,
     SystemFdMenuMixin,
+    SystemIoMenuMixin,
     SystemJournalMenuMixin,
+    SystemCrashMenuMixin,
+    SystemWatchMenuMixin,
     MobileMenuMixin,
 ):
     def __init__(self):
@@ -348,6 +354,7 @@ class TODO(
         self._ask_language()
         print(t("Opening TODO ..."))
         todo_etat.afficher(self._claude_context_root())
+        todo_etat.proposer_surveillance(self._system_watch_installer)
         print(f"🤖 {t('=> Enter your choice by number and press Enter!')}")
         help_info = f"""{self._menu_header()}
 [1] {t("Execute")}
@@ -1372,7 +1379,10 @@ class TODO(
         "_system_conteneurs": "Containers",
         "_system_swap": "Swap memory",
         "_system_fd": "File descriptors",
+        "_system_io": "Input/output",
         "_system_journal": "Logs",
+        "_system_crash": "Crashes",
+        "_system_watch": "Background watch",
         "_container_service": "Service",
         "_container_compose": "Compose",
         "_container_erplibre": "ERPLibre container",
@@ -1655,6 +1665,7 @@ class TODO(
                     mettre_a_jour_venv=self.mettre_a_jour_venv,
                     deployer_commande_claude=self.deployer_commande_claude,
                     rebatir_cache_qemu=self._deploy_qemu_cache,
+                    regenerer_surveillance=self._system_watch_installer,
                 )
                 print()
                 # La vérification repasse : ses résolutions suivent l'état.

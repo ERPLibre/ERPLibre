@@ -51,6 +51,13 @@ class TestSauver(unittest.TestCase):
         with open(un, encoding="utf-8") as fh:
             self.assertEqual(fh.read(), "1\n")
 
+    def test_an_existing_dir_is_set_back_to_0700(self):
+        dossier = os.path.join(self.tmp, "private", "diagnostic")
+        os.makedirs(dossier)
+        os.chmod(dossier, 0o755)
+        system_rapport.sauver("x", ["1"], racine=self.tmp, maintenant=MAINTENANT)
+        self.assertEqual(stat.S_IMODE(os.stat(dossier).st_mode), 0o700)
+
     def test_default_root_is_checkout_not_cwd(self):
         self.assertTrue(
             os.path.isfile(

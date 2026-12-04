@@ -25,6 +25,7 @@ import time
 import click
 
 from script.todo import (
+    system_aide,
     system_cleanup,
     system_cpu,
     system_diagnostic,
@@ -163,6 +164,61 @@ def lignes_diagnostic(faits):
         f"  {t('Active venv')} : {val(erp['active_venv'])}",
         f"  {t('Venvs')} : {val(', '.join(erp['venvs']))}",
     ]
+    lignes += ["", f"── {t('Monitoring')} ──"]
+    proche = faits.get("fd_proche")
+    lignes.append(
+        f"  {t('Process nearest its limit')} : "
+        + (
+            f"{affichable(proche['nom'])} ({proche['pourcentage']:.1f} %)"
+            if proche
+            else absent
+        )
+    )
+    plantages = faits.get("crashes_7j")
+    lignes.append(
+        f"  {t('Crashes in the last 7 days')} : "
+        + (absent if plantages is None else str(plantages))
+    )
+    persistant = faits.get("journal_persistant")
+    lignes.append(
+        f"  {t('Journal kept across restarts')} : "
+        + (absent if persistant is None else t("yes" if persistant else "no"))
+    )
+    lignes.append(
+        f"  {t('Background watch service')} : "
+        + _etat_surveillance(faits.get("surveillance"), absent)
+    )
+    return lignes
+
+
+def _etat_surveillance(surveillance, absent):
+    """La phrase de la ligne de surveillance du diagnostic : `absent` si
+    son état ne s'est pas lu, sinon installée ou non, active ou non, à
+    jour ou périmée."""
+    if surveillance is None:
+        return absent
+    if not surveillance["installee"]:
+        return t("not installed on this account")
+    if surveillance["active"]:
+        if surveillance["perimee"]:
+            return t("active but out of date")
+        return t("active and up to date")
+    if surveillance["perimee"]:
+        return t("installed, not active and out of date")
+    return t("installed but not active")
+
+
+def lignes_aide():
+    """L'aide-mémoire en lignes : par thème, chaque commande puis son
+    explication. Rien ne s'exécute."""
+    lignes = []
+    for theme, commandes in system_aide.THEMES.items():
+        if lignes:
+            lignes.append("")
+        lignes.append(f"── {t(theme)} ──")
+        for commande, cle in commandes:
+            lignes.append(f"  {commande}")
+            lignes.append(f"      {t(cle)}")
     return lignes
 
 
@@ -596,6 +652,42 @@ def message_alerte(alerte):
     return _message(ALERTES_SWAP, alerte["code"], alerte)
 
 
+def details_swap(res):
+    """Affiche ce qu'un plan de system_swap change, au-delà de ses
+    commandes : l'ancienne et la nouvelle taille, chaque réglage avant et
+    après, la ligne ajoutée à /etc/fstab, chaque fichier modifié sur place
+    avec sa copie, et le contenu du fichier que crée une commande
+    (details created et content), qui n'est pas dans res["files"]."""
+    details = res["details"]
+    if "old" in details and "new" in details:
+        print(
+            "  "
+            + t("Size: {old} → {new}").format(
+                old=octets(details["old"]), new=octets(details["new"])
+            )
+        )
+    for cle, (avant, apres) in details.get("changes", {}).items():
+        print(f"  {cle} : {'?' if avant is None else avant} → {apres}")
+    if details.get("fstab") == "added":
+        print(
+            "  "
+            + t(
+                "/etc/fstab gets the line « {line} », after a copy to {backup}."
+            ).format_map(_champs(details))
+        )
+    for edite in details.get("edited") or []:
+        print(
+            "  "
+            + t("{path} is edited in place, after a copy to {backup}.").format_map(
+                _champs(edite)
+            )
+        )
+    if details.get("created"):
+        print(f"  {t('Content to write to')} {details['created']} :")
+        for ligne in details["content"].splitlines() or [""]:
+            print(f"    │ {ligne}")
+
+
 def _persistance(pers, active):
     """Comment la zram revient au démarrage, en une phrase."""
     mode = pers["mode"]
@@ -928,8 +1020,12 @@ class SystemMenuMixin:
             {"prompt_description": t("Swap memory")},
             {"section": t("Process resources")},
             {"prompt_description": t("File descriptors")},
+            {"prompt_description": t("Input/output (IO)")},
             {"section": t("Incidents and logs")},
+            {"prompt_description": t("Crashes (coredumps)")},
             {"prompt_description": t("System logs")},
+            {"prompt_description": t("Background watch")},
+            {"prompt_description": t("Command cheat sheet")},
         ]
         help_info = self.fill_help_info(choices)
         while True:
@@ -958,7 +1054,16 @@ class SystemMenuMixin:
             elif status == "10":
                 self._system_fd()
             elif status == "11":
+                self._system_io()
+            elif status == "12":
+                self._system_crash()
+            elif status == "13":
                 self._system_journal()
+            elif status == "14":
+                self._system_watch()
+            elif status == "15":
+                print("\n".join(lignes_aide()))
+                print()
             else:
                 print(t("Command not found !"))
 
@@ -1018,10 +1123,15 @@ class SystemMenuMixin:
             print()
 
     def _system_cpu_installer(self, nom):
-        """Montre les commandes qui installent `nom` et les lance après un
-        oui ; sudo y demande son mot de passe dans le terminal. Rend vrai
-        si toutes ont réussi."""
-        plan = system_cpu.plan_installation(nom)
+        """_installer_outil pour un outil de system_cpu.PAQUETS."""
+        return self._installer_outil(nom, system_cpu.plan_installation(nom))
+
+    def _installer_outil(self, nom, plan):
+        """Montre les commandes du `plan` qui installe `nom` et les lance
+        après un oui ; sudo y demande son mot de passe dans le terminal.
+        Rend vrai si toutes ont réussi. Un plan vide dit que le
+        gestionnaire de paquets est inconnu. EOF ou Ctrl-C à la question
+        remonte à l'appelant."""
         if not plan:
             print(f"  ⚠ {nom} : {t('not installed, unknown package manager')}")
             return False
@@ -1531,94 +1641,32 @@ class SystemMenuMixin:
             self._system_swap_appliquer(ss.plan_zram_desactiver(etat, dossier))
 
     def _system_swap_appliquer(self, res):
-        """Le protocole commun des plans de system_swap : le refus et sa
-        raison, ou l'extrait NixOS, ou bien les mises en garde, le contenu
-        des fichiers et chaque commande ; puis, sur un oui, les fichiers
-        écrits et les commandes lancées une à une, arrêtées à la première
-        qui échoue, et l'état relu. Rend vrai si tout a réussi."""
-        if not res["ok"]:
-            print(f"  ⚠ {message_refus(res)}")
+        """Un plan de system_swap par system_plan_menu.appliquer, ses
+        phrases remplies par _champs (les tailles par octets()) et ses
+        détails par details_swap() avant les commandes. Dès que des
+        commandes ont été lancées, l'état est relu, même après un échec ;
+        un échec qui suit l'extinction du swap dit comment le
+        reconstruire. Rend vrai si tout a réussi."""
+        # Import tardif : system_plan_menu importe ce module.
+        from script.todo import system_plan_menu
+
+        echecs = []
+
+        def apres_echec(i):
+            echecs.append(i)
+            self._system_swap_reprise(res, i)
+
+        reussi = system_plan_menu.appliquer(
+            self,
+            res,
+            RAISONS_SWAP,
+            ALERTES_SWAP,
+            afficher_details=details_swap,
+            champs=_champs,
+            apres_echec=apres_echec,
+        )
+        if not (reussi or echecs):
             return False
-        details = res["details"]
-        if "old" in details and "new" in details:
-            print(
-                "  "
-                + t("Size: {old} → {new}").format(
-                    old=octets(details["old"]), new=octets(details["new"])
-                )
-            )
-        for cle, (avant, apres) in details.get("changes", {}).items():
-            print(f"  {cle} : {'?' if avant is None else avant} → {apres}")
-        for alerte in res["warnings"]:
-            print(f"  ⚠ {message_alerte(alerte)}")
-        if res["nix"]:
-            print(
-                f"  {t('NixOS is configured declaratively: add this to /etc/nixos/configuration.nix, then rebuild.')}"
-            )
-            for ligne in res["nix"].splitlines():
-                print(f"    {ligne}")
-            return False
-        if not res["plan"]:
-            print(f"  {t('Nothing to do.')}")
-            return False
-        if details.get("fstab") == "added":
-            print(
-                "  "
-                + t(
-                    "/etc/fstab gets the line « {line} », after a copy to {backup}."
-                ).format_map(_champs(details))
-            )
-        for edite in details.get("edited") or []:
-            print(
-                "  "
-                + t("{path} is edited in place, after a copy to {backup}.").format_map(
-                    _champs(edite)
-                )
-            )
-        fichiers = dict(res["files"])
-        if details.get("created"):
-            fichiers[details["created"]] = details["content"]
-        for chemin, contenu in fichiers.items():
-            print(f"  {t('Content to write to')} {chemin} :")
-            for ligne in contenu.splitlines() or [""]:
-                print(f"    │ {ligne}")
-        for cmd in res["plan"]:
-            print(f"  {t('Will execute:')} {shlex.join(cmd)}")
-        if not self._is_yes(
-            input(
-                t("Run these commands? sudo asks its password in the terminal. (y/N): ")
-            )
-        ):
-            print(f"  {t('Nothing changed.')}")
-            return False
-        for chemin, contenu in res["files"].items():
-            with open(chemin, "w", encoding="utf-8") as fh:
-                fh.write(contenu)
-        reussi = True
-        for i, cmd in enumerate(res["plan"]):
-            # Un statut non nul (mot de passe refusé, commande en échec) ou
-            # un Ctrl-C, qui lève KeyboardInterrupt ici, arrêtent le plan :
-            # les commandes suivantes supposent celle-ci faite.
-            try:
-                statut = self.execute.exec_command_live(
-                    shlex.join(cmd), source_erplibre=False
-                )
-                message = t("Command failed:")
-            except KeyboardInterrupt:
-                statut = 1
-                message = t("Interrupted at:")
-            if statut:
-                print(f"\n  ⚠ {message} {shlex.join(cmd)}")
-                suite = res["plan"][i + 1 :]
-                if suite:
-                    print(f"  {t('Not run:')}")
-                    for reste in suite:
-                        print(f"    {shlex.join(reste)}")
-                self._system_swap_reprise(res, i)
-                reussi = False
-                break
-        if reussi:
-            print(f"  ✓ {t('Done.')}")
         print()
         # btrfs ne publie l'espace d'un fichier créé qu'à la validation de
         # sa transaction, 30 secondes au plus par défaut : sans sync, l'état

@@ -13,7 +13,9 @@ import json
 import os
 import re
 import subprocess
+import sys
 
+from script.todo import auto_ask
 from script.todo.todo_i18n import t
 
 DELAI_GIT = 3
@@ -261,3 +263,78 @@ def bilan(racine):
 def afficher(racine):
     for ligne in bilan(racine):
         print(f"   {ligne}")
+
+
+def surveillance_perimee(environ=os.environ):
+    """Vrai si la surveillance est installée et sa copie à régénérer, selon
+    system_watch_service.installe et perimee, les définitions du menu, du
+    Bilan de santé et du Diagnostic, lues dans les fichiers sans aucune
+    commande (etat_fichiers).
+
+    Un test d'existence du fichier de la copie passe d'abord, sans aucune
+    lecture : sans copie, rien n'est lu et la question ne se pose pas, même
+    si des unités restent ; le Bilan de santé le signale."""
+    from script.todo import system_watch_service
+
+    if not os.path.isfile(system_watch_service.chemins(environ)["copie"]):
+        return False
+    etat = system_watch_service.etat_fichiers(environ)
+    return system_watch_service.installe(etat) and system_watch_service.perimee(etat)
+
+
+def _terminal(entree):
+    try:
+        return entree.isatty()
+    except (AttributeError, OSError, ValueError):
+        return False
+
+
+def proposer_surveillance(
+    regenerer,
+    environ=os.environ,
+    entree=None,
+    demander=None,
+    sortie=print,
+):
+    """La ligne du bilan d'ouverture d'une surveillance périmée, puis la
+    question « Régénérer la surveillance ? », non par défaut. Rend vrai si
+    `regenerer()` (la régénération du menu Système, qui montre son plan et
+    pose sa propre question) a tourné jusqu'au bout.
+
+    La question n'est posée que si `entree` est un terminal et que
+    ERPLIBRE_AUTO_EXECUTE n'est pas posée ; la ligne s'affiche dans tous
+    les cas. Une surveillance à jour ou absente n'affiche rien. Rien ne
+    lève : une lecture ou une régénération qui échoue n'empêche jamais le
+    menu de s'ouvrir, et Ctrl-C pendant la lecture, les sondes de la
+    régénération ou la question vaut « non », après une ligne vide.
+    `entree` vaut sys.stdin et `demander` input, lus à l'appel."""
+    try:
+        if not surveillance_perimee(environ):
+            return False
+    except KeyboardInterrupt:
+        sortie("")
+        return False
+    except Exception:
+        return False
+    sortie(
+        f"   {ALERTE} {t('Background watch out of date')}"
+        f" → {t('Healthcheck')} › {t('Regenerate the watch')}"
+    )
+    entree = sys.stdin if entree is None else entree
+    if environ.get(auto_ask.ENV_ENABLED) or not _terminal(entree):
+        return False
+    try:
+        reponse = (demander or input)(f"💬 {t('Regenerate the watch? (y/N): ')}")
+    except (EOFError, KeyboardInterrupt):
+        sortie("")
+        return False
+    if reponse.strip().lower() not in ("y", "yes", "o", "oui"):
+        return False
+    try:
+        return bool(regenerer())
+    except KeyboardInterrupt:
+        sortie("")
+        return False
+    except Exception as exc:
+        sortie(f"   {ALERTE} {type(exc).__name__}: {exc}")
+        return False
