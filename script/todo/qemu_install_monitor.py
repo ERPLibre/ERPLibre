@@ -1418,14 +1418,25 @@ def _read_tail(
 # Télémétrie, historique de durées (ETA), navigateur CLI
 # --------------------------------------------------------------------------- #
 def _stats_path() -> Path:
-    """Fichier d'historique persistant des installations. DÉDIÉ dans
-    .venv.erplibre du dépôt (repli sur ~/.erplibre si le venv est absent)."""
-    try:
-        venv = Path(__file__).resolve().parents[2] / ".venv.erplibre"
-        venv.mkdir(parents=True, exist_ok=True)
+    """Fichier d'historique persistant des installations.
+
+    Par ordre de priorité : le chemin que donne `EL_QEMU_STATS_FILE` — les
+    tests y mettent un fichier temporaire, pour que leurs installations
+    fictives n'entrent ni dans l'historique réel ni dans le dépôt —, puis
+    `.venv.erplibre/qemu_install_stats.json` du dépôt si ce venv existe,
+    sinon `stats.json` sous `session_dir()`.
+
+    Le venv n'est jamais créé ici : un `.venv.erplibre` vide passe pour un
+    venv installé auprès de qui ne vérifie que la présence du répertoire.
+    `session_dir()` peut lever OSError ; chaque appelant l'attrape.
+    """
+    force = os.environ.get("EL_QEMU_STATS_FILE")
+    if force:
+        return Path(force)
+    venv = Path(__file__).resolve().parents[2] / ".venv.erplibre"
+    if venv.is_dir():
         return venv / "qemu_install_stats.json"
-    except OSError:
-        return session_dir() / "stats.json"
+    return session_dir() / "stats.json"
 
 
 def load_stats() -> dict:

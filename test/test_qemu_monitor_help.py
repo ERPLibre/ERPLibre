@@ -11,6 +11,7 @@ import unittest
 from textual.widgets import Static
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from historique_qemu_isole import setUpModule, tearDownModule  # noqa: E402,F401
 from test_qemu_monitor_add_vms import Base  # noqa: E402
 
 

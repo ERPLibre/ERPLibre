@@ -465,8 +465,8 @@ class QemuMenuMixin:
     def _qemu_stats(self):
         """Statistiques d'utilisation de QEMU, et remise à zéro.
 
-        Tout vient de l'historique tenu par le moniteur d'installation
-        (.venv.erplibre/qemu_install_stats.json) et de l'état libvirt courant.
+        Tout vient de l'historique tenu par le moniteur d'installation (son
+        emplacement est décrit par `_stats_path`) et de l'état libvirt courant.
         """
         # Cet écran ne lit que des fichiers : il n'a pas besoin de Textual,
         # contrairement au dashboard du même module. Un échec d'import est

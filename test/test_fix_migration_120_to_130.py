@@ -10,16 +10,20 @@ DEUX octets — et seule l'exécution prouve qu'on rassemble les octets
 avant de convertir, plutôt que de produire deux caractères illisibles.
 
 Ce qu'il répare : OpenUpgrade recolle les `href` d'ancres en sélecteur
-CSS, où un `%` est interdit. La migration mourait là.
+CSS, où un `%` est interdit, et la migration s'y arrête.
 """
 
 import os
 import shutil
 import subprocess
 import sys
+import time
 import unittest
 
 sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..")))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import base_pg_jetable  # noqa: E402
 
 RACINE = os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
 SQL = os.path.join(
@@ -32,12 +36,18 @@ SQL = os.path.join(
 
 
 class Base(unittest.TestCase):
-    BASE = "tmp_fix_120_130_test"
+    # Une base par processus : deux passages simultanés de ce fichier — deux
+    # lanceurs sur le même serveur PostgreSQL, ou --repeat — se
+    # supprimeraient la base l'un sous l'autre, et pg_proc compterait le
+    # décodeur temporaire d'une session de l'autre passage.
+    PREFIXE = "tmp_fix_120_130_test"
+    BASE = base_pg_jetable.nom_de_base(PREFIXE)
 
     @classmethod
     def setUpClass(cls):
         if not shutil.which("psql") or not shutil.which("createdb"):
             raise unittest.SkipTest("PostgreSQL absent")
+        base_pg_jetable.nettoyer_les_restes(cls.PREFIXE)
         subprocess.run(["dropdb", "--if-exists", cls.BASE], capture_output=True)
         if subprocess.run(["createdb", cls.BASE], capture_output=True).returncode:
             raise unittest.SkipTest("createdb impossible")
@@ -92,6 +102,25 @@ class Base(unittest.TestCase):
 
     def arch(self, vid=1):
         return self.sql(f"SELECT arch_db FROM ir_ui_view WHERE id={vid}")
+
+    def attendre_la_fin_des_sessions(self, delai=30):
+        """Attend que plus aucune autre session ne soit ouverte sur la base.
+
+        psql rend la main dès qu'il a fermé sa connexion, avant que le
+        processus serveur de la session ait fini de s'arrêter. Ce processus
+        efface les objets de `pg_temp` en s'arrêtant, puis quitte
+        pg_stat_activity : tant qu'il y figure, ses objets temporaires
+        peuvent encore se lire dans pg_proc. Échoue après `delai` secondes.
+        """
+        requete = (
+            "SELECT count(*) FROM pg_stat_activity"
+            " WHERE datname = current_database() AND pid <> pg_backend_pid()"
+        )
+        limite = time.monotonic() + delai
+        while self.sql(requete) != "0":
+            if time.monotonic() > limite:
+                self.fail(f"une session reste ouverte sur {self.BASE}")
+            time.sleep(0.05)
 
 
 class TestDecodingTheAnchors(Base):
@@ -163,6 +192,7 @@ class TestItLeavesNothingBehind(Base):
         # laisse rien dans la base du client.
         self.prepare([('<a href="#a%C3%A9">x</a>', True)])
         self.applique()
+        self.attendre_la_fin_des_sessions()
         reste = self.sql("SELECT count(*) FROM pg_proc WHERE proname = 'el_url_decode'")
         self.assertEqual(reste, "0")
 

@@ -46,6 +46,7 @@ from script.todo.qemu_install_monitor import (
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from async_case import AsyncCase  # noqa: E402
+from historique_qemu_isole import setUpModule, tearDownModule  # noqa: E402,F401
 
 # Sortie RÉELLE de « virsh domstats --balloon --block » sur deux VM du parc :
 # une VM de migration en travail, et son seed ISO en second périphérique.
