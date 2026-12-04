@@ -1890,6 +1890,12 @@ class TestSerie(Base):
         with self.assertRaises(fa.Refus):
             fa.cible_python("7.0")
 
+    def test_cible_python_2_refusee(self):
+        """Odoo 8 à 10 tournent en Python 2 : aucune cible « py27 »."""
+        with self.assertRaises(fa.Refus) as refus:
+            fa.cible_python("10.0")
+        self.assertIn("Python 2", str(refus.exception))
+
 
 class TestCheck(Base):
     """--check n'écrit rien, même devant un .ruff.toml à « fix = true »."""
