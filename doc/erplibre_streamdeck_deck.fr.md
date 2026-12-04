@@ -122,11 +122,41 @@ sous 85 %, rouge au-delà, sauf si la mesure porte ses propres seuils
 même quand la valeur l'a dépassée. La jauge FD est la plus haute part de
 descripteurs de fichiers ouverts sur la limite soft parmi les processus du
 compte courant, les seuls lisibles sans sudo, relue au plus toutes les 10
-secondes ; elle passe au rouge dès 80 %. Sa touche ouvre
-`./script/todo/source_todo.sh fd-limit <pid>`, la Limite d'un processus de
-TODO pour ce processus, dans un terminal. Les deux lectures qui lancent une
+secondes ; elle passe au rouge dès 80 %. Alors seulement sa touche prend
+un appui, marquée d'un coin blanc comme toute jauge qui ouvre quelque
+chose : elle ouvre `todo.py fd-limit <pid>`, la Limite d'un processus de
+TODO pour ce processus, dans un terminal, par le python du venv
+d'outillage. Lancé à la main sous 80 %, `fd-limit` dit qu'il n'y a rien à
+changer et demande avant de continuer. Les deux lectures qui lancent une
 commande, `nvidia_metrics()` (nvidia-smi) et `internet_metric()` (nmcli),
 sont faites pour un fil lent, à part.
+
+Une carte qui ne publie pas de VRAM, le graphique intégré d'Intel (i915,
+xe), reçoit une jauge GPU MEM : la mémoire des clients DRM des processus
+lisibles, d'après `/proc/<pid>/fdinfo`, sur la RAM du poste, relue au plus
+toutes les 5 secondes. Un client tenu par plusieurs descripteurs ou
+processus compte une fois.
+
+Les touches des familles de `DETAIL_KINDS` (processeur, RAM, températures,
+swap, carte graphique, mémoire graphique, disques) ouvrent une page de
+détail, une jauge par ligne, d'après `Details.read()` : toutes les
+températures détectées, la plus chaude d'abord ; chaque swap et chaque zram
+(données stockées sur sa taille, avec la taille compressée, la RAM prise et
+l'algorithme), un zram servant de swap montré une fois ; chaque système de
+fichiers monté ; les 24 processus de tous les comptes qui prennent le plus
+de processeur ou de mémoire, le tri passant de l'un à l'autre (le
+processeur d'un processus est le temps consommé depuis la lecture
+précédente, 100 % valant un cœur plein, si bien que la première lecture
+montre N/A) ; les processus qui utilisent la carte graphique avec leur
+mémoire, plus ceux que liste nvidia-smi quand il est présent, lus par une
+tâche. Ces lectures n'utilisent que `/proc` et `/sys`. Un appui sur une
+ligne ne fait rien.
+
+La touche POWER montre le profil de power-profiles-daemon, ECO, BAL ou
+PERF, lu par `power_profile_metric()` (`powerprofilesctl list`) dans le fil
+lent ; son appui ouvre une touche par profil, et l'appui sur l'un lance
+`set_power_profile()` (`powerprofilesctl set`, permis par polkit à la
+session active, sans sudo) comme tâche.
 
 ## Modifier le programme du deck
 

@@ -682,9 +682,20 @@ class LaLimiteParLaLigneDeCommande(Banc):
         super().setUp()
         self.meme = self.patcher(sfd, "meme_processus", return_value=True)
         self.relu = self.patcher(
-            sfd, "processus", return_value=proc(4242, "appli", 900, 4096)
+            sfd, "processus", return_value=proc(4242, "appli", 900, 1024)
         )
         self.nr_open = self.patcher(sfd, "nr_open", return_value=1048576)
+
+    def test_under_the_alert_nothing_is_asked_unless_wanted(self):
+        """Sous 80 % de la soft, le parcours dit qu'il n'y a rien à changer
+        et s'arrête sur Entrée ; « o » mène à la nouvelle limite."""
+        self.relu.return_value = proc(4242, "appli", 60, 1024)
+        self.assertEqual(0, self.lancer("fd_limit_cli", [""], ["4242"]))
+        self.assertIn("6 % de sa limite soft", self.texte())
+        self.assertNotIn("Nouvelle limite soft", self.texte())
+        self.assertEqual(self.lances(), [])
+        self.lancer("fd_limit_cli", ["o", "2048", "", "o"], ["4242"])
+        self.assertEqual(self.lances(), ["prlimit --pid 4242 --nofile=2048:"])
 
     def test_pid_skips_the_choice(self):
         code = self.lancer("fd_limit_cli", ["4096", "", "o"], ["4242"])

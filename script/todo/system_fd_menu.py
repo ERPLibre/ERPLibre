@@ -25,7 +25,7 @@ import time
 
 import click
 
-from script.todo import system_fd, system_plan_menu, system_rapport
+from script.todo import system_fd, system_plan_menu, system_rapport, system_resources
 from script.todo.system_menu import affichable, duree, entier
 from script.todo.todo_i18n import get_lang, t
 
@@ -245,6 +245,34 @@ class SystemFdMenuMixin:
                 self._system_fd_appli()
             else:
                 print(t("Command not found !"))
+
+    def _system_fd_sous_alerte_oui(self, cible):
+        """Vrai quand le parcours continue vers la nouvelle limite : `cible`
+        ouvre au moins system_resources.FD_CRIT de sa soft (l'alerte de la
+        jauge FD), ou sa part ne se lit pas, ou on répond oui à « changer
+        quand même ». Sous l'alerte, la part est dite d'abord ; non par
+        défaut, et non sur EOF ou Ctrl-C."""
+        ouverts, soft = cible.get("ouverts"), cible.get("soft")
+        if not ouverts or not soft:
+            return True
+        part = ouverts / soft
+        if part >= system_resources.FD_CRIT:
+            return True
+        print(
+            "  "
+            + t(
+                "{pct}% of its soft limit, under the {alerte}% alert: nothing to change."
+            ).format(
+                pct=round(100 * part),
+                alerte=round(100 * system_resources.FD_CRIT),
+            )
+        )
+        try:
+            reponse = input(t("Change the limit anyway? [y/N] ")).strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            return False
+        return reponse in ("o", "oui", "y", "yes")
 
     def _system_fd_nombre(self, invite, vide=_ANNULE):
         """L'entier tapé ; `vide` sur Entrée ; _ANNULE pour ce qui n'est
@@ -542,6 +570,8 @@ class SystemFdMenuMixin:
                     hard=_limite(cible["hard"]),
                 )
             )
+            if not self._system_fd_sous_alerte_oui(cible):
+                return
         if cible is None:
             return
         print(
