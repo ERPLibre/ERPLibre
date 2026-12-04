@@ -31001,6 +31001,90 @@ TRANSLATIONS = {
         "fr": "dans PostgreSQL",
         "en": "in PostgreSQL",
     },
+    "Cannot check the automations holding a removed model of": {
+        "fr": "Impossible de relever les automatisations qui retiennent un modèle disparu de",
+        "en": "Cannot check the automations holding a removed model of",
+    },
+    "row(s) hold a removed model, not handled by the tool": {
+        "fr": "ligne(s) retiennent un modèle disparu, que l'outil ne traite pas",
+        "en": "row(s) hold a removed model, not handled by the tool",
+    },
+    "automated or scheduled action(s) hold a removed model or belong to a module without code": {
+        "fr": "action(s) automatique(s) ou planifiée(s) retiennent un modèle disparu ou appartiennent à un module sans code",
+        "en": "automated or scheduled action(s) hold a removed model or belong to a module without code",
+    },
+    "automated or scheduled action(s) would block the update. Remove them? (Y/n)": {
+        "fr": "action(s) automatique(s) ou planifiée(s) bloqueraient la mise à jour. Les retirer ? (O/n)",
+        "en": "automated or scheduled action(s) would block the update. Remove them? (Y/n)",
+    },
+    "automated or scheduled action(s) could not be removed": {
+        "fr": "action(s) automatique(s) ou planifiée(s) n'ont pas pu être retirée(s)",
+        "en": "automated or scheduled action(s) could not be removed",
+    },
+    "automated or scheduled action(s) removed": {
+        "fr": "action(s) automatique(s) ou planifiée(s) retirée(s)",
+        "en": "automated or scheduled action(s) removed",
+    },
+    "Automated action": {
+        "fr": "Action automatisée",
+        "en": "Automated action",
+    },
+    "Scheduled action": {
+        "fr": "Action planifiée",
+        "en": "Scheduled action",
+    },
+    "its model is removed at this version": {
+        "fr": "son modèle disparaît à cette version",
+        "en": "its model is removed at this version",
+    },
+    "its module has no code at this version": {
+        "fr": "son module n'a pas de code à cette version",
+        "en": "its module has no code at this version",
+    },
+    "Automations removed before the update": {
+        "fr": "Automatisations retirées avant la mise à jour",
+        "en": "Automations removed before the update",
+    },
+    "The update deletes the models the version no longer declares; an automated or scheduled action on one of them blocks it. Those, and those of a module without code, are removed with their server action.": {
+        "fr": "La mise à jour supprime les modèles que la version ne déclare plus ; une action automatisée ou planifiée qui en vise un la bloque. Celles-là, et celles d'un module sans code, sont retirées avec leur action serveur.",
+        "en": "The update deletes the models the version no longer declares; an automated or scheduled action on one of them blocks it. Those, and those of a module without code, are removed with their server action.",
+    },
+    "Record": {
+        "fr": "Enregistrement",
+        "en": "Record",
+    },
+    "Model": {
+        "fr": "Modèle",
+        "en": "Model",
+    },
+    "Removed with its server action": {
+        "fr": "Retirée avec son action serveur",
+        "en": "Removed with its server action",
+    },
+    "Kept: declined": {
+        "fr": "Gardée : refusé",
+        "en": "Kept: declined",
+    },
+    "Removal failed": {
+        "fr": "Retrait en échec",
+        "en": "Removal failed",
+    },
+    "Holds a removed model, not handled by the tool": {
+        "fr": "Retient un modèle disparu, non traitée par l'outil",
+        "en": "Holds a removed model, not handled by the tool",
+    },
+    "Check failed": {
+        "fr": "Relevé en échec",
+        "en": "Check failed",
+    },
+    "Checked: nothing to remove": {
+        "fr": "Contrôlée : rien à retirer",
+        "en": "Checked: nothing to remove",
+    },
+    "No automated or scheduled action holds a removed model": {
+        "fr": "Aucune action automatique ou planifiée ne retient un modèle disparu",
+        "en": "No automated or scheduled action holds a removed model",
+    },
     "key created, no orphan": {
         "fr": "clé créée, aucune orpheline",
         "en": "key created, no orphan",

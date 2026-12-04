@@ -75,6 +75,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import smoke_internal_ui as internal  # noqa: E402
 import smoke_public_url as smoke  # noqa: E402
+from obsolete_model_refs import KIND_LABEL, REASON_LABEL  # noqa: E402
 
 try:
     from script.todo.todo_i18n import t
@@ -3219,6 +3220,91 @@ def foreign_key_rows(progression):
     return lignes
 
 
+def obsolete_model_ref_rows(progression):
+    """Les règles automatiques et tâches planifiées retirées avant la mise
+    à jour d'un palier, une ligne par enregistrement et par base.
+
+    `obsolete_model_refs` est écrit par le pilote juste avant la mise à
+    jour qui suit OpenUpgrade : {base: {version, rows, unhandled,
+    error}}. Une table que l'outil ne sait pas vider rend une ligne
+    `unhandled`, un relevé tombé une ligne `check_failed`, un relevé
+    qui n'a rien trouvé une ligne `nothing_found`.
+    """
+    lignes = []
+    dct = progression.get("obsolete_model_refs") or {}
+    if not isinstance(dct, dict):
+        return lignes
+    for base, rec in dct.items():
+        if not isinstance(rec, dict):
+            continue
+        version = rec.get("version") or ""
+        if rec.get("error"):
+            lignes.append(
+                {
+                    "database": base,
+                    "version": version,
+                    "kind": "",
+                    "name": "",
+                    "model": "",
+                    "owner": "",
+                    "reasons": [],
+                    "action": "check_failed",
+                    "detail": str(rec["error"]),
+                }
+            )
+        for r in rec.get("rows") or []:
+            if not isinstance(r, dict):
+                continue
+            lignes.append(
+                {
+                    "database": base,
+                    "version": version,
+                    "kind": KIND_LABEL.get(
+                        r.get("kind"), r.get("table") or ""
+                    ),
+                    "name": f"#{r.get('id')} {r.get('name') or ''}".strip(),
+                    "model": r.get("model") or "",
+                    "owner": r.get("owner") or "",
+                    "reasons": [
+                        REASON_LABEL.get(m, m) for m in r.get("reasons") or []
+                    ],
+                    "action": r.get("action") or "",
+                    "detail": r.get("error") or "",
+                }
+            )
+        for u in rec.get("unhandled") or []:
+            if not isinstance(u, dict):
+                continue
+            lignes.append(
+                {
+                    "database": base,
+                    "version": version,
+                    "kind": f"{u.get('table')}.{u.get('column')}",
+                    "name": "",
+                    "model": u.get("target") or "",
+                    "owner": "",
+                    "reasons": [],
+                    "action": "unhandled",
+                    "detail": f"{u.get('rows') or 0} row(s)",
+                }
+            )
+        if not (rec.get("error") or rec.get("rows") or rec.get("unhandled")):
+            lignes.append(
+                {
+                    "database": base,
+                    "version": version,
+                    "kind": "",
+                    "name": "",
+                    "model": "",
+                    "owner": "",
+                    "reasons": [],
+                    "action": "nothing_found",
+                    "detail": "",
+                }
+            )
+    return lignes
+
+
 RESTORE_FILESTORE_COUNTS = (
     "expected",
     "placed",
@@ -3370,6 +3456,7 @@ def decisions(
         "failed_events": failed_events(progression),
         "restore_filestore": restore_filestore_row(progression),
         "foreign_keys": foreign_key_rows(progression),
+        "obsolete_model_refs": obsolete_model_ref_rows(progression),
         "module_actions": module_action_rows(progression),
         "answers": [
             {
@@ -4071,6 +4158,41 @@ FOREIGN_KEY_ACTION = {
 }
 
 
+OBSOLETE_REFS_INTRO = (
+    "The update deletes the models the version no longer declares; an"
+    " automated or scheduled action on one of them blocks it. Those, and"
+    " those of a module without code, are removed with their server action."
+)
+
+# Ce qu'est devenue une ligne de `obsolete_model_refs`.
+OBSOLETE_REF_ACTION = {
+    "removed": "Removed with its server action",
+    "declined": "Kept: declined",
+    "failed": "Removal failed",
+    "unhandled": "Holds a removed model, not handled by the tool",
+    "check_failed": "Check failed",
+    "nothing_found": "Checked: nothing to remove",
+}
+
+
+def obsolete_model_ref_row_html(r):
+    """Une ligne du tableau des automatisations ; ce qui n'a pas été
+    retiré est surligné."""
+    action = t(OBSOLETE_REF_ACTION.get(r["action"], r["action"]))
+    retenue = r["action"] not in ("removed", "nothing_found")
+    classe = " class='s-modified'" if retenue else ""
+    detail = f" — {r['detail']}" if r["detail"] else ""
+    return (
+        f"<tr{classe}><td><code>{esc(r['database'])}</code></td>"
+        f"<td>{esc(r['version'])}</td>"
+        f"<td>{esc(t(r['kind']))} {esc(r['name'])}</td>"
+        f"<td><code>{esc(r['model'])}</code></td>"
+        f"<td><code>{esc(r['owner'])}</code></td>"
+        f"<td>{esc(', '.join(t(m) for m in r['reasons']))}</td>"
+        f"<td>{esc(action)}{esc(detail)}</td></tr>"
+    )
+
+
 def foreign_key_row_html(cle):
     """Une ligne du tableau des clés ; non créée, elle est surlignée."""
     action = t(FOREIGN_KEY_ACTION.get(cle["action"], cle["action"]))
@@ -4302,6 +4424,21 @@ def decisions_html(report):
             f"<th>{esc(t('Orphan rows'))}</th><th>{esc(t('Action'))}</th>"
             "</tr>"
             + "".join(foreign_key_row_html(c) for c in cles)
+            + "</table>"
+        )
+    refs = d.get("obsolete_model_refs") or []
+    if refs:
+        # Un relevé vide est une ligne du tableau, pas une automatisation.
+        compte = sum(1 for r in refs if r["action"] != "nothing_found")
+        out.append(
+            f"<h3>{esc(t('Automations removed before the update'))}"
+            f" ({compte})</h3>"
+            f"<p class='sub'>{esc(t(OBSOLETE_REFS_INTRO))}</p>"
+            f"<table><tr><th>{esc(t('Database'))}</th>"
+            f"<th>{esc(t('Version'))}</th><th>{esc(t('Record'))}</th>"
+            f"<th>{esc(t('Model'))}</th><th>{esc(t('Module'))}</th>"
+            f"<th>{esc(t('Reason'))}</th><th>{esc(t('Action'))}</th></tr>"
+            + "".join(obsolete_model_ref_row_html(r) for r in refs)
             + "</table>"
         )
     actions = d.get("module_actions") or []

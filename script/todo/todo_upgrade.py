@@ -141,6 +141,8 @@ GLOBAL_PROGRESSION_KEY = frozenset(
 # l'étape 1 sur la base restaurée, enrichis avant chaque palier, une
 # entrée par module et par action. `restore_filestore`, le contrôle du
 # filestore de la restauration, ne vit que par l'étape 1 qui restaure.
+# `obsolete_model_refs` naît à l'étape 4, avant la mise à jour qui suit
+# chaque palier, une entrée par base de palier.
 STEP_OWNED_KEY = {
     0: (
         "dct_module_exist",
@@ -161,6 +163,7 @@ STEP_OWNED_KEY = {
         "restore_filestore",
     ),
     2: ("state_1_update_all",),
+    4: ("obsolete_model_refs",),
 }
 
 # Réponses de l'étape 4 indexées par bump de version, une entrée par palier —
@@ -1036,6 +1039,16 @@ def database_name_from_file(chemin, defaut="test", limite=NOM_BASE_MAX):
     return nom[:limite].rstrip("_") or defaut
 
 
+# Les deux phrases de remove_obsolete_model_refs, entières : une phrase
+# coupée en morceaux ne se traduit pas.
+MSG_OBSOLETE_REFS = (
+    "automated or scheduled action(s) hold a removed model or belong to a"
+    " module without code"
+)
+MSG_OBSOLETE_REFS_ASK = (
+    "automated or scheduled action(s) would block the update. Remove them?"
+    " (Y/n)"
+)
 class TodoUpgrade:
     def __init__(self, todo, preset=None):
         self.file_path = None
@@ -3993,6 +4006,12 @@ class TodoUpgrade:
 
                 if status == "y":
                     self.purge_transient_records(database_name_upgrade)
+                    # Avant la mise à jour : elle supprime les modèles que
+                    # la version ne déclare plus, et une règle automatique
+                    # ou une tâche planifiée qui en vise un l'en empêche.
+                    self.remove_obsolete_model_refs(
+                        database_name_upgrade, f"{next_version}.0"
+                    )
                     self.todo_upgrade_execute(
                         f"./script/addons/update_addons_all.sh {database_name_upgrade}",
                     )
@@ -5442,6 +5461,158 @@ class TodoUpgrade:
         self.write_config()
         return lst
 
+    def remove_obsolete_model_refs(self, database_name, version):
+        """Les règles automatiques et tâches planifiées qui retiennent un
+        modèle disparu, retirées avant la mise à jour de la version.
+
+        La mise à jour supprime les modèles que le code ne déclare plus ;
+        une règle ou une tâche dont l'action serveur vise l'un d'eux la
+        bloque par une clé RESTRICT, et le palier tombe. Celles d'un module
+        sans code à la version sont retirées aussi : elles appellent du
+        code absent. Le relevé se fait dans le shell de la version active
+        — voir script/odoo/migration/obsolete_model_refs.py.
+
+        La question vaut oui par défaut : refuser laisse la mise à jour
+        échouer. Chaque ligne est gardée dans
+        `obsolete_model_refs[base]` pour le rapport, avec son action :
+        removed, failed, declined ; une table qui retient un modèle
+        disparu et que l'outil ne sait pas vider y est listée sous
+        `unhandled`. Un relevé vide y est gardé aussi, sans ligne : le
+        rapport montre que le contrôle a eu lieu. Rend la liste des lignes,
+        None quand rien ne retient, False quand le relevé a échoué.
+        """
+        from script.odoo.migration import obsolete_model_refs as omr
+
+        def noter(lignes, bloques, erreur=""):
+            dct = dict(self.dct_progression.get("obsolete_model_refs") or {})
+            dct[database_name] = {
+                "version": str(version),
+                "rows": lignes,
+                "unhandled": bloques,
+                "error": erreur,
+            }
+            self.dct_progression["obsolete_model_refs"] = dct
+            retirees = sum(1 for r in lignes if r.get("action") == "removed")
+            self.lst_command_executed.append(
+                f"# Obsolete model references on {database_name}:"
+                f" {retirees}/{len(lignes)} removed, {len(bloques)} table(s)"
+                " not handled"
+                + (f", check failed: {erreur}" if erreur else "")
+            )
+            self.dct_progression["command_executed"] = (
+                self.lst_command_executed
+            )
+            self.write_config()
+
+        try:
+            rapport = omr.scan(database_name)
+        except RuntimeError as exc:
+            rapport = {"error": str(exc)}
+        if rapport.get("error"):
+            print(
+                f"⚠️ {t('Cannot check the automations holding a removed model of')}"
+                f" '{database_name}' : {rapport['error'][-500:]}"
+            )
+            noter([], [], rapport["error"][-500:])
+            return False
+        lignes = [
+            {
+                "table": r.get("table") or "",
+                "id": r.get("id"),
+                "kind": r.get("kind") or "",
+                "name": r.get("name") or "",
+                "model": r.get("model") or "",
+                "owner": r.get("owner") or "",
+                "active": bool(r.get("active")),
+                "reasons": list(r.get("reasons") or []),
+                "action": "",
+            }
+            for r in rapport.get("rows") or []
+            if isinstance(r, dict)
+        ]
+        bloques = [
+            u for u in rapport.get("unhandled") or [] if isinstance(u, dict)
+        ]
+        for u in bloques:
+            print(
+                f"⚠️ {u.get('table')}.{u.get('column')} → {u.get('target')} :"
+                f" {u.get('rows')}"
+                f" {t('row(s) hold a removed model, not handled by the tool')}"
+            )
+        if not lignes:
+            if not bloques:
+                print(
+                    f"✅ {t('No automated or scheduled action holds a removed model')}"
+                    f" (Odoo {version}) — '{database_name}'"
+                )
+            noter([], bloques)
+            return None
+        print(
+            f"🤖 {len(lignes)} {t(MSG_OBSOLETE_REFS)}"
+            f" (Odoo {version}) — '{database_name}'"
+        )
+        for r in lignes[:30]:
+            raisons = ", ".join(
+                t(omr.REASON_LABEL.get(m, m)) for m in r["reasons"]
+            )
+            print(
+                f"   {t(omr.KIND_LABEL.get(r['kind'], r['table']))}"
+                f" #{r['id']} « {r['name']} » ({r['model'] or '?'}"
+                f"{', ' + r['owner'] if r['owner'] else ''}) : {raisons}"
+            )
+        if len(lignes) > 30:
+            print(f"   … {len(lignes) - 30} {t('more')}")
+        reponse = (
+            self.ask(
+                f"💬 {len(lignes)} {t(MSG_OBSOLETE_REFS_ASK)} : ",
+                default="y",
+            )
+            .strip()
+            .lower()
+        )
+        if reponse in ("n", "no", "non"):
+            for r in lignes:
+                r["action"] = "declined"
+            noter(lignes, bloques)
+            return lignes
+        try:
+            applique = omr.apply(
+                database_name, [(r["table"], r["id"]) for r in lignes]
+            )
+        except RuntimeError as exc:
+            applique = {"error": str(exc)}
+        retires = {
+            (str(p[0]), p[1])
+            for p in applique.get("removed") or []
+            if isinstance(p, (list, tuple)) and len(p) >= 2
+        }
+        erreurs = {
+            (str(p[0]), p[1]): str(p[2])
+            for p in applique.get("errors") or []
+            if isinstance(p, (list, tuple)) and len(p) >= 3
+        }
+        for r in lignes:
+            cle = (r["table"], r["id"])
+            if cle in retires:
+                r["action"] = "removed"
+            else:
+                r["action"] = "failed"
+                r["error"] = erreurs.get(cle) or applique.get("error") or ""
+        echecs = [r for r in lignes if r["action"] == "failed"]
+        if echecs:
+            print(
+                f"⚠️ {len(echecs)}/{len(lignes)}"
+                f" {t('automated or scheduled action(s) could not be removed')}"
+                f" : {echecs[0]['error'][-300:]}"
+            )
+        else:
+            print(
+                f"✅ {len(lignes)}"
+                f" {t('automated or scheduled action(s) removed')}"
+            )
+        noter(lignes, bloques)
+        return lignes
+
     def note_module_action(self, step, action, module, detail=""):
         """Inscrit dans `module_actions` ce que l'outil a fait d'un module.
 
@@ -6171,14 +6342,24 @@ class TodoUpgrade:
 
         D'abord les modules sans code à next_version, retirés avec leurs
         dépendants ; puis les fusions d'apriori vers un module non
-        installé. Rend False quand la garde refuse le palier.
+        installé ; puis les modules sans code une seconde fois. Un module
+        sans code est gardé tant qu'un dépendant a du code sous son nom
+        d'apriori : un module fusionné dans une cible non installée en a,
+        et la fusion le désinstalle comme orphelin. Le second passage voit
+        le graphe sans lui, et retire ce qu'il gardait. Rend False quand
+        la garde refuse le palier.
         """
         self.uninstall_no_code_before_hop(
             last_database_name, database_name, next_version, end_version
         )
-        return self.handle_apriori_merges(
+        if not self.handle_apriori_merges(
             last_database_name, database_name, next_version
+        ):
+            return False
+        self.uninstall_no_code_before_hop(
+            last_database_name, database_name, next_version, end_version
         )
+        return True
 
     def repair_cow_render(self, database_name):
         """Les copies de site qui passent le palier et rendent 500 après.
