@@ -2,7 +2,7 @@
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
 {
     "name": "ERPLibre OpenUpgrade compatibility",
-    "summary": "Fixes applied to openupgradelib while OpenUpgrade runs",
+    "summary": "Fixes applied while OpenUpgrade runs",
     "version": "1.0.0",
     "category": "Hidden",
     "author": "TechnoLibre",

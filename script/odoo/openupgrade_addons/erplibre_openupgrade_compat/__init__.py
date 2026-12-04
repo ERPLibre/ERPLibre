@@ -1,13 +1,18 @@
+# -*- coding: utf-8 -*-
 # © 2026 TechnoLibre (http://www.technolibre.ca)
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
-"""Correctifs d'openupgradelib, appliqués à l'import de ce module.
+"""Correctifs d'OpenUpgrade, appliqués à l'import de ce module.
 
-todo_upgrade.py charge ce module par --load pendant OpenUpgrade 14 et plus,
-à côté d'openupgrade_framework. Les scripts de migration appellent
-`openupgrade.<fonction>` au moment de l'appel : remplacer l'attribut du
-module suffit.
+todo_upgrade.py charge ce module par --load pendant chaque montée
+OpenUpgrade, de 8 à 20 ; depuis 14, à côté d'openupgrade_framework. Le code
+reste lisible par Python 2.7, celui d'OpenUpgrade 8 à 10.
 
-lift_constraints : PostgreSQL 18 catalogue chaque NOT NULL dans
+module_guard : aucun module installé ni désinstallé tant que le registre se
+charge, voir module_guard.py.
+
+lift_constraints, d'openupgradelib : les scripts de migration appellent
+`openupgrade.<fonction>` au moment de l'appel, remplacer l'attribut du
+module suffit. PostgreSQL 18 catalogue chaque NOT NULL dans
 pg_constraint (contype 'n', nommé <table>_<colonne>_not_null). La requête
 d'openupgradelib les ramasse avec le reste ; sur une clé primaire, le
 NOT NULL passe avant la clé et PostgreSQL refuse de le retirer
@@ -20,6 +25,8 @@ import inspect
 import logging
 
 from psycopg2.extensions import AsIs
+
+from . import module_guard
 
 _logger = logging.getLogger(__name__)
 
@@ -94,3 +101,10 @@ if _openupgrade is not None:
             " of PostgreSQL 18",
             ", ".join(_remplaces),
         )
+
+
+_classe_module = module_guard.classe_module()
+if _classe_module is None:
+    _logger.warning("module guard: ir.module.module not found, not applied")
+else:
+    module_guard.appliquer(_classe_module)

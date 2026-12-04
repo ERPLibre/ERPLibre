@@ -3233,6 +3233,10 @@ MODULE_ACTION_LABEL = {
     " OpenUpgrade merge",
     "no_code_uninstalled": "Uninstalled before the hop: no code in the next"
     " version",
+    "hop_uninstall_skipped": "Kept: module data asked to uninstall it during"
+    " the hop",
+    "hop_install_skipped": "Not installed: module data asked to install it"
+    " during the hop",
 }
 
 

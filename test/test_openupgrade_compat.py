@@ -57,11 +57,19 @@ def charger(openupgradelib=None):
         sys.modules["openupgradelib"] = paquet
         sys.modules["openupgradelib.openupgrade"] = openupgradelib
     try:
-        spec = importlib.util.spec_from_file_location("compat_test", MODULE)
+        # Un paquet, pour l'import relatif de module_guard.
+        spec = importlib.util.spec_from_file_location(
+            "compat_test",
+            MODULE,
+            submodule_search_locations=[os.path.dirname(MODULE)],
+        )
         module = importlib.util.module_from_spec(spec)
+        sys.modules["compat_test"] = module
         spec.loader.exec_module(module)
         return module
     finally:
+        sys.modules.pop("compat_test", None)
+        sys.modules.pop("compat_test.module_guard", None)
         for nom, valeur in anciens.items():
             if valeur is None:
                 sys.modules.pop(nom, None)
@@ -186,10 +194,16 @@ class TestSurUneClePrimaire(unittest.TestCase):
 
 class TestLesCheminsDAddons(unittest.TestCase):
     def test_jusqu_a_13_l_arbre_complet(self):
-        chemins = openupgrade_addons("/ou", 13).split(",")
+        chemins = openupgrade_addons("/ou", 13, racine=RACINE).split(",")
         self.assertEqual("/ou", chemins[0])
         self.assertIn("/ou/addons", chemins)
-        self.assertNotIn("openupgrade_addons", ",".join(chemins))
+        self.assertTrue(
+            os.path.isfile(
+                os.path.join(
+                    chemins[-1], OPENUPGRADE_COMPAT_MODULE, "__manifest__.py"
+                )
+            )
+        )
 
     def test_depuis_14_le_module_de_compatibilite(self):
         chemins = openupgrade_addons("/ou", 19, racine=RACINE).split(",")
