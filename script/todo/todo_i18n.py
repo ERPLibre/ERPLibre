@@ -4719,6 +4719,10 @@ TRANSLATIONS = {
         "fr": "non examinés",
         "en": "not examined",
     },
+    "not examined (one)": {
+        "fr": "non examiné",
+        "en": "not examined",
+    },
     "unreadable output": {
         "fr": "sortie illisible",
         "en": "unreadable output",
