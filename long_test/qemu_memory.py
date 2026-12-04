@@ -1241,8 +1241,9 @@ def montrer_commandes(course):
     montrée, sans le préfixe « virsh --connect » ni le domaine."""
     d = course.dire
     d("  commandes :")
+    # creer=False : un aperçu ne crée pas la clé propre aux tests longs.
     deploiement = ["sudo"] + argv_deploiement(
-        course.dom, cle_publique(), drapeaux_cache()
+        course.dom, cle_publique(creer=False), drapeaux_cache()
     )
     d(f"    $ {shlex.join(deploiement)}")
     d(f"    $ {shlex.join(hw.period_cmd(course.dom))}")

@@ -1463,6 +1463,10 @@ TRANSLATIONS = {
         "fr": "Depuis ~/.ssh/config",
         "en": "From ~/.ssh/config",
     },
+    "Your choice (1/2): ": {
+        "fr": "Votre choix (1/2) : ",
+        "en": "Your choice (1/2): ",
+    },
     "Your choice (1/2, default 2): ": {
         "fr": "Votre choix (1/2, défaut : 2) : ",
         "en": "Your choice (1/2, default: 2): ",
