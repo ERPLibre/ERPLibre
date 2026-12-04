@@ -887,6 +887,51 @@ class TestUninstallNoCodeBeforeHop(unittest.TestCase):
         )
         self.assertEqual(ordre, ["code", "fusion"])
 
+    def test_prepare_checks_again_after_the_merges(self):
+        # Un module sans code est gardé pour un dépendant que la fusion
+        # désinstalle ensuite comme orphelin : le second passage le retire.
+        obj = pilote()
+        ordre = []
+        obj.uninstall_no_code_before_hop = lambda *a: ordre.append("code")
+        obj.handle_apriori_merges = lambda *a: ordre.append("fusion") or True
+        self.assertTrue(
+            TodoUpgrade.prepare_hop_modules(obj, "b16", "b17", 17, 18)
+        )
+        self.assertEqual(ordre, ["code", "fusion", "code"])
+
+    def test_a_kept_module_goes_once_its_merged_dependant_is_gone(self):
+        lst_installe = ["x_lib", "x_lib_sec", "x_view"]
+
+        def dependants_de(_base, module, with_pending=False):
+            if module in ("x_lib", "x_lib_sec") and "x_view" in lst_installe:
+                return ["x_view"]
+            return []
+
+        obj = pilote(
+            read_apriori={
+                "renamed": {},
+                "merged": {"x_view": "x_target"},
+                "deleted": [],
+            },
+            check_addons_exist=(["x_lib", "x_lib_sec"], []),
+        )
+        obj.modules_of_database = lambda _base: list(lst_installe)
+        obj.installed_dependents = dependants_de
+
+        def fusion(*_a):
+            lst_installe.remove("x_view")
+            return True
+
+        obj.handle_apriori_merges = fusion
+        with mock.patch("builtins.print"):
+            self.assertTrue(
+                TodoUpgrade.prepare_hop_modules(obj, "b12", "b13", 13, 18)
+            )
+        self.assertEqual(
+            appels(obj, "uninstall_from_database"),
+            [(["x_lib", "x_lib_sec"], "b13", 12)],
+        )
+
 
 class TestModuleActionsInTheReport(unittest.TestCase):
     def test_rows_and_section(self):
