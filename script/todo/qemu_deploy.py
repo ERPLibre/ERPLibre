@@ -1060,10 +1060,35 @@ class QemuDeployMixin:
         formulaire, réintroduit à l'exécution. Même piège pour la branche."""
         return bool(carte) and set(carte.values()) != {commun}
 
+    def _qemu_ask_stable_ip(self):
+        """La question de l'adresse stable, en invite texte. Rend la valeur.
+
+        Même liste et même défaut que le formulaire : Entrée garde les deux
+        mécanismes, un numéro choisit, toute autre saisie retombe sur le
+        défaut plutôt que de reposer la question.
+        """
+        from script.todo.deploy_form_lib import (
+            STABLE_IP_CHOICES,
+            STABLE_IP_DEFAULT,
+        )
+
+        print(f"\n{t('Stable IP address across reboots')}")
+        for i, (val, lbl) in enumerate(STABLE_IP_CHOICES, 1):
+            defaut = f" ({t('default')})" if val == STABLE_IP_DEFAULT else ""
+            print(f"  [{i}] {t(lbl)}{defaut}")
+        raw = input(t("Choice (Enter = default): ")).strip()
+        try:
+            index = int(raw) - 1
+        except ValueError:
+            return STABLE_IP_DEFAULT
+        if 0 <= index < len(STABLE_IP_CHOICES):
+            return STABLE_IP_CHOICES[index][0]
+        return STABLE_IP_DEFAULT
+
     def _qemu_print_recap(self, spec, existing):
         """État final soumis à approbation : tout ce qui va changer sur
         l'hôte, y compris ce qui ne changera PAS (VM existantes)."""
-        from script.todo.deploy_form_lib import desktop_ram
+        from script.todo.deploy_form_lib import desktop_ram, stable_ip_label
 
         install = spec.get("install")
         branch = install["branch"] if install else None
@@ -1188,6 +1213,7 @@ class QemuDeployMixin:
         if prov:
             print(f"  {t('Python interpreter:')} {prov}")
         print(f"  {t('SSH key:')} {spec.get('ssh_key') or t('none')}")
+        print(f"  {t('Stable IP:')} {t(stable_ip_label(spec.get('stable_ip')))}")
         print(f"  {self._qemu_login_line(spec)}")
         if spec.get("keep_login_in_vm"):
             print(
@@ -1306,6 +1332,7 @@ class QemuDeployMixin:
         spice_usbredir=False,
         max_ram=0,
         hotplug_ram=0,
+        stable_ip="",
     ):
         """Construit la commande deploy_qemu.py d'UNE VM (utilisée pour l'aperçu
         dry-run ET le déploiement réel).
@@ -1319,6 +1346,10 @@ class QemuDeployMixin:
         au-dessus de sa RAM de démarrage (la RAM, ou le plafond retenu) ;
         sinon la commande reste celle d'avant.
 
+        `stable_ip` : réponse à la question de l'adresse stable (voir
+        STABLE_IP_CHOICES) ; vide ou inconnue, les deux mécanismes restent,
+        comme dans deploy_qemu.py.
+
         `user` : compte créé par cloud-init ; vide, VM_USER_DEFAULT.
         `password_hash` : empreinte SHA-512 crypt de son mot de passe, passée
         en « --password-hash ». Le clair n'est jamais dans la commande : elle
@@ -1327,7 +1358,7 @@ class QemuDeployMixin:
         `usb_hostdev` : sélecteurs « --usb-hostdev » (VID:PID ou bus.dev) ;
         `spice_usbredir` : affichage SPICE de la redirection USB. Les deux ne
         valent que pour une VM graphique, SPICE pour une VM x86 seulement."""
-        from script.todo.deploy_form_lib import desktop_ram
+        from script.todo.deploy_form_lib import desktop_ram, stable_ip_flags
 
         # Dernier rempart du plancher de RAM d'un bureau : toute interface
         # passe par ici, et deploy_qemu.py prend « --memory » tel quel.
@@ -1368,7 +1399,10 @@ class QemuDeployMixin:
             parts += ["--password-hash", password_hash]
         if not dry_run:
             # --no-wait-ip : ne bloque pas 90s/VM, l'IP est collectée après.
+            # La réservation DHCP, elle, est posée par un processus détaché
+            # de deploy_qemu.py dès le premier bail.
             parts.append("--no-wait-ip")
+        parts += stable_ip_flags(stable_ip)
         if arch and arch != "amd64":
             parts += ["--arch", arch]
         if ssh_key:
@@ -1533,6 +1567,7 @@ class QemuDeployMixin:
             # Même portée : une valeur pour tout le parc, ignorée là où elle
             # ne dépasse pas la RAM de démarrage.
             hotplug_ram=spec.get("hotplug_ram") or 0,
+            stable_ip=spec.get("stable_ip") or "",
         )
         if sudo_n and parts[:1] == ["sudo"]:
             parts.insert(1, "-n")
@@ -2787,6 +2822,7 @@ class QemuDeployMixin:
         add_ssh_config = self._is_yes_default_yes(
             input(t("Add each VM to ~/.ssh/config? (Y/n): "))
         )
+        stable_ip = self._qemu_ask_stable_ip()
         # Posé après le type de VM : un bureau GNOME ouvre sa session RDP
         # avec ce mot de passe.
         vm_user, login_default, keep_login = self._qemu_ask_vm_account()
@@ -2856,6 +2892,7 @@ class QemuDeployMixin:
             "git_name": git_name,
             "git_email": git_email,
             "add_ssh_config": add_ssh_config,
+            "stable_ip": stable_ip,
             "parallelism": parallelism,
             # Le compte, sans le clair : il est dans _qemu_vm_secret.
             "user": vm_user,

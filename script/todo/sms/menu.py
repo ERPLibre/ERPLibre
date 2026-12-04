@@ -842,6 +842,20 @@ def _reset(todo, state) -> None:
     # l'utilisateur, ou le domaine n'existe pas — la destruction echouerait
     # en silence et laisserait vingt gigaoctets derriere elle.
     detruit = True
+    # La reservation DHCP posee par deploy_qemu.py part avant la definition,
+    # qui seule dit quelle MAC la VM portait.
+    from script.qemu.deploy_qemu import ip_release_shell
+
+    subprocess.run(
+        [
+            "sh",
+            "-c",
+            ip_release_shell(nom, "sudo virsh --connect qemu:///system"),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
     for argv in (
         ["sudo", "virsh", "--connect", "qemu:///system", "destroy", nom],
         [

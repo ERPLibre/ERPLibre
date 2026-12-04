@@ -379,6 +379,11 @@ class QemuMenuMixin:
                 )
             },
             {"prompt_description": t("Clean up QEMU (orphan files)")},
+            {
+                "prompt_description": t(
+                    "Remove orphan DHCP reservations (VM deleted by hand)"
+                )
+            },
             {"prompt_description": t("Recover files from a VM disk (libguestfs)")},
             {"prompt_description": t("Test a VM (open Odoo in a CLI browser)")},
             {"prompt_description": t("Diagnostics (report to share)")},
@@ -431,14 +436,16 @@ class QemuMenuMixin:
             elif status == "17":
                 self._qemu_cleanup()
             elif status == "18":
-                self._qemu_recover_files()
+                self._qemu_ip_reservation_cleanup()
             elif status == "19":
-                self._qemu_test_vm()
+                self._qemu_recover_files()
             elif status == "20":
-                self._qemu_diagnostics()
+                self._qemu_test_vm()
             elif status == "21":
-                self._qemu_stats()
+                self._qemu_diagnostics()
             elif status == "22":
+                self._qemu_stats()
+            elif status == "23":
                 self._qemu_list_images()
             else:
                 cmd_no_found = True

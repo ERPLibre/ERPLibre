@@ -474,6 +474,49 @@ def vm_name(base, desktop, suffixes):
     return f"{base}-{suffix}"
 
 
+# Adresse stable d'une VM : deux mécanismes indépendants, que deploy_qemu.py
+# active tous les deux par défaut. La réservation DHCP vit sur l'HÔTE, dans le
+# réseau libvirt ; le bail gardé vit dans l'INVITÉ, qui ne le relâche plus à
+# l'arrêt. Une seule question les règle ensemble : (valeur, libellé à
+# traduire), dans l'ordre où le formulaire les propose.
+STABLE_IP_DEFAULT = "both"
+STABLE_IP_CHOICES = (
+    ("both", "DHCP reservation and kept lease"),
+    ("reservation", "DHCP reservation only"),
+    ("lease", "Kept lease only"),
+    ("none", "Neither: the address may change on reboot"),
+)
+
+
+def stable_ip_choice(value):
+    """La réponse reconnue, ou le défaut pour une valeur absente ou inconnue.
+
+    Une spec écrite avant la question n'a pas la clé : elle reçoit les deux
+    mécanismes, comme une commande deploy_qemu.py lancée sans option.
+    """
+    return value if value in dict(STABLE_IP_CHOICES) else STABLE_IP_DEFAULT
+
+
+def stable_ip_flags(value):
+    """Les options deploy_qemu.py qui retirent ce que la réponse écarte.
+
+    Le défaut n'ajoute rien : les deux mécanismes sont déjà ceux de
+    deploy_qemu.py, et la commande affichée reste courte.
+    """
+    choix = stable_ip_choice(value)
+    flags = []
+    if choix in ("lease", "none"):
+        flags.append("--no-ip-reservation")
+    if choix in ("reservation", "none"):
+        flags.append("--no-keep-lease")
+    return flags
+
+
+def stable_ip_label(value):
+    """Le libellé, à traduire, d'une réponse ; celui du défaut si inconnue."""
+    return dict(STABLE_IP_CHOICES)[stable_ip_choice(value)]
+
+
 def desktop_ram(ram, desktop, floor):
     """RAM, en Mo, qu'une VM reçoit une fois son type connu.
 
@@ -967,6 +1010,9 @@ def build_spec(vms, domains, form):
         # dure le temps de la spec entière, installation comprise.
         "offline": form.get("offline", False),
         "add_ssh_config": form["add_ssh_config"],
+        # Au niveau du déploiement : la réservation et le bail gardé valent
+        # pour tout le parc, comme l'entrée ~/.ssh/config qu'ils protègent.
+        "stable_ip": stable_ip_choice(form.get("stable_ip")),
         "parallelism": form["parallelism"],
     }
 

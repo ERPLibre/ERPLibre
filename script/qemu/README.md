@@ -379,6 +379,10 @@ GNOME Remote Desktop 47 and later read the password on their standard input.
   (e.g. `install_odoo_18`), shown in the guide as the way to update it.
 - `--no-git-identity` — do not copy the host's `user.name`, `user.email`
   and `core.editor` into the VM's `~/.gitconfig`.
+- `--no-ip-reservation`, `--no-keep-lease` — turn off one of the two
+  mechanisms that keep the VM's address across reboots (both on by
+  default); `--ip-reservation-only --name VM` adds the reservation to an
+  existing VM. See [A stable IP across reboots](#a-stable-ip-across-reboots).
 
 Run `./script/qemu/deploy_qemu.py --help` for the full list.
 
@@ -458,6 +462,50 @@ how a machine loses its own network. A VM that ignores the shutdown cancels the
 redefinition rather than losing its bridge under it.
 
 Both are also at **TODO › Execute › Deploy › QEMU/KVM**, section **Network**.
+
+## A stable IP across reboots
+
+A VM can come back from a reboot with another address: `systemd-networkd`
+(Ubuntu, Debian, Arch) sends a DHCPRELEASE when it stops, libvirt's dnsmasq
+forgets the lease, and the next boot is offered whatever address is free.
+The `.ssh/config` entry and `known_hosts` then point at the wrong place. Two
+independent mechanisms close that door, **both on by default**:
+
+| | Where it lives | What it does | Limit |
+|---|---|---|---|
+| **DHCP reservation** (`--ip-reservation`) | host: the libvirt network | once the VM answers on its first lease, `virsh net-update … add ip-dhcp-host` reserves MAC → IP; dnsmasq gives that address to that MAC only, whatever client id the guest sends | exists on this host only; a VM outside a libvirt network (host bridge) gets none |
+| **Kept lease** (`--keep-lease`) | guest: cloud-init | `/usr/local/sbin/erplibre-keep-lease` adds `SendRelease=no` to the `.network` file networkd really applies, then reloads it; the lease outlives the shutdown and the server offers the same address | holds only while nobody takes the address during the shutdown; NetworkManager guests (Fedora, EL, openSUSE) already keep their lease and get nothing |
+
+The reservation is the strong guarantee; the kept lease is what still works
+when the VM is copied to another host or its reservation is gone. Re-running
+a deployment or `--ip-reservation-only` is harmless: an exact reservation is
+left as is, a stale one of the same VM — or of a VM that no longer exists —
+is replaced, and one held by another existing VM is never touched.
+
+With `--no-wait-ip` (what the TODO menu uses) the deployment returns at once
+and a detached process waits up to 30 minutes for the first lease, then
+reserves it; it stops at once, reserving nothing, if the VM is deleted
+meanwhile. That process has no terminal: run as a non-root user whose sudo
+asks for a password, the deployment does not start it and prints the
+`--ip-reservation-only` command to run once the VM is up.
+The reservation is removed by every deletion path of the
+project — **Delete VM(s)**, ghost cleanup, delete or recreate from the
+installation monitor, SMS reset, and the `long_test/` teardowns — *before*
+`undefine`, the last moment the VM's MAC is known. A VM removed by hand with
+`virsh undefine` leaves its reservation behind. **TODO › Execute › Deploy ›
+QEMU/KVM › Troubleshoot › Remove orphan DHCP reservations** lists, on every
+libvirt network, the reservations whose MAC and name belong to no defined
+VM, then removes the selected ones — or all — after confirmation, live and
+in the network definition (the definition only for a stopped network).
+Nothing is removed automatically. By hand, one reservation:
+
+```bash
+virsh -c qemu:///system net-update default delete ip-dhcp-host \
+  "<host mac='52:54:00:xx:xx:xx'/>" --live --config
+```
+
+The TODO deploy form asks once for the whole fleet: both (default),
+reservation only, kept lease only, or neither.
 
 ## USB devices: passthrough and SPICE redirection (Stream Deck)
 

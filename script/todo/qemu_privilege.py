@@ -119,6 +119,19 @@ def virsh_cmd(args: str = "") -> str:
     return f"{base} {args}" if args else base
 
 
+def ip_release_cmd(name: str) -> str:
+    """Le retrait des réservations DHCP du domaine `name`, suivi de « ; ».
+
+    À placer DEVANT « undefine » dans une commande de suppression : la MAC
+    du domaine n'est plus lisible ensuite. La commande rend toujours 0, si
+    bien qu'elle ne change pas le verdict de la suppression qui la suit. La
+    règle vit dans deploy_qemu.py, qui pose ces réservations.
+    """
+    from script.qemu.deploy_qemu import ip_release_shell
+
+    return ip_release_shell(name, virsh_cmd()) + "; "
+
+
 def system_path(path: str = "") -> str:
     """PATH débarrassé des répertoires de venv du projet.
 

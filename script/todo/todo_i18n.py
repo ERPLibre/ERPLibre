@@ -8296,6 +8296,34 @@ TRANSLATIONS = {
         "fr": "Ajouter chaque VM à ~/.ssh/config",
         "en": "Add each VM to ~/.ssh/config",
     },
+    "Stable IP address across reboots": {
+        "fr": "Adresse IP stable d'un démarrage à l'autre",
+        "en": "Stable IP address across reboots",
+    },
+    "Stable IP:": {
+        "fr": "Adresse IP stable :",
+        "en": "Stable IP:",
+    },
+    "DHCP reservation and kept lease": {
+        "fr": "Réservation DHCP et bail gardé",
+        "en": "DHCP reservation and kept lease",
+    },
+    "DHCP reservation only": {
+        "fr": "Réservation DHCP seulement",
+        "en": "DHCP reservation only",
+    },
+    "Kept lease only": {
+        "fr": "Bail gardé seulement",
+        "en": "Kept lease only",
+    },
+    "Neither: the address may change on reboot": {
+        "fr": "Aucun : l'adresse peut changer au redémarrage",
+        "en": "Neither: the address may change on reboot",
+    },
+    "Choice (Enter = default): ": {
+        "fr": "Choix (Entrée = défaut) : ",
+        "en": "Choice (Enter = default): ",
+    },
     "Parallelism": {
         "fr": "Parallélisme",
         "en": "Parallelism",
@@ -11064,6 +11092,38 @@ TRANSLATIONS = {
     "Clean up QEMU (orphan files)": {
         "fr": "🧹 Nettoyer QEMU (fichiers orphelins)",
         "en": "🧹 Clean up QEMU (orphan files)",
+    },
+    "Remove orphan DHCP reservations (VM deleted by hand)": {
+        "fr": "🧹 Retirer les réservations DHCP orphelines (VM effacée à la main)",
+        "en": "🧹 Remove orphan DHCP reservations (VM deleted by hand)",
+    },
+    "VM list unreadable: nothing is removed.": {
+        "fr": "Liste des VM illisible : rien n'est retiré.",
+        "en": "VM list unreadable: nothing is removed.",
+    },
+    "Network unreadable, skipped:": {
+        "fr": "Réseau illisible, sauté :",
+        "en": "Network unreadable, skipped:",
+    },
+    "No orphan DHCP reservation.": {
+        "fr": "Aucune réservation DHCP orpheline.",
+        "en": "No orphan DHCP reservation.",
+    },
+    "Orphan DHCP reservations (no VM has their MAC or name):": {
+        "fr": "Réservations DHCP orphelines (aucune VM n'a leur MAC ni leur nom) :",
+        "en": "Orphan DHCP reservations (no VM has their MAC or name):",
+    },
+    "Remove these DHCP reservations? (y/N): ": {
+        "fr": "Retirer ces réservations DHCP ? (o/N) : ",
+        "en": "Remove these DHCP reservations? (y/N): ",
+    },
+    "Reservations unreadable after removal.": {
+        "fr": "Réservations illisibles après le retrait.",
+        "en": "Reservations unreadable after removal.",
+    },
+    "Still reserved:": {
+        "fr": "Toujours réservées :",
+        "en": "Still reserved:",
     },
     "Scanning for orphan QEMU files...": {
         "fr": "Recherche des fichiers QEMU orphelins...",

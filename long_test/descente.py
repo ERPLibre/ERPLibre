@@ -1222,6 +1222,17 @@ def detruire_etage1(journal, nom, dry_run=False, attendu=None, cree=True):
     if dry_run:
         dire(f"    [à blanc] virsh undefine {nom} --remove-all-storage", journal)
         return True
+    # La réservation DHCP que deploy_qemu.py a posée part avant la
+    # définition, qui seule dit quelle MAC la VM portait.
+    subprocess.run(
+        [
+            "sh",
+            "-c",
+            module_qemu().ip_release_shell(nom, "sudo virsh --connect qemu:///system"),
+        ],
+        capture_output=True,
+        text=True,
+    )
     subprocess.run(["sudo", "virsh", "destroy", nom], capture_output=True, text=True)
     res = subprocess.run(
         [

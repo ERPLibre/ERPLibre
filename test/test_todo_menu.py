@@ -434,6 +434,7 @@ class TestQemuMenuNumbering(MenuCoherence, unittest.TestCase):
         "Delete VM(s)": "_qemu_delete_vm",
         "Reinstall QEMU/libvirt": "_qemu_reinstall_host",
         "Clean up QEMU": "_qemu_cleanup",
+        "Remove orphan DHCP reservations": "_qemu_ip_reservation_cleanup",
         "Test": "_qemu_test_vm",
         "Statistics": "_qemu_stats",
         "SSH configuration": "_qemu_ssh_config_menu",
