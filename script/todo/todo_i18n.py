@@ -31702,6 +31702,14 @@ TRANSLATIONS = {
         "fr": "encore tenu par",
         "en": "still held by",
     },
+    "Stopping": {
+        "fr": "Arrêt de",
+        "en": "Stopping",
+    },
+    "The working checkout still exists:": {
+        "fr": "Le checkout de travail existe encore :",
+        "en": "The working checkout still exists:",
+    },
     "Migration reports archived in": {
         "fr": "Rapports de migration archivés dans",
         "en": "Migration reports archived in",

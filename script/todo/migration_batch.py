@@ -716,6 +716,15 @@ def clean_entry(entry, principal=None, attente=10.0, sleep=None):
             raise BatchError(exc.args[0]) from exc
         except subprocess.CalledProcessError as exc:
             raise BatchError(str(exc)) from exc
+    elif chemin and not entry.get("here"):
+        # Dossier déjà effacé : ses serveurs détachés peuvent tourner
+        # encore, et git le garde dans sa liste.
+        try:
+            worktree_checkout.prune(chemin, principal)
+        except worktree_checkout.Refused as exc:
+            raise BatchError(exc.args[0]) from exc
+        except subprocess.CalledProcessError as exc:
+            raise BatchError(str(exc)) from exc
     for cle in ("auto_file", "prompt_file"):
         if entry.get(cle):
             with contextlib.suppress(OSError):

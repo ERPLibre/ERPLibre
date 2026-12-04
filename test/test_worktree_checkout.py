@@ -357,6 +357,75 @@ class TestRemove(Base):
         self.assertIn(chemin, refus.exception.args[0])
         self.assertEqual(runner.avec("prune"), [])
 
+    def orphelin(self, cwd, programme="odoo-bin"):
+        """Un processus détaché, chef de son groupe, qui tourne dans cwd ;
+        son script porte le nom programme, comme un lanceur Odoo."""
+        script = os.path.join(self.dossier.name, "bin", programme)
+        os.makedirs(os.path.dirname(script), exist_ok=True)
+        with open(script, "w") as fichier:
+            fichier.write("import time\ntime.sleep(60)\n")
+        dedans = subprocess.Popen(
+            [sys.executable, script],
+            cwd=cwd,
+            start_new_session=True,
+        )
+        self.addCleanup(dedans.wait)
+        self.addCleanup(lambda: dedans.poll() is None and dedans.kill())
+        return dedans
+
+    @unittest.skipUnless(os.path.isdir("/proc"), "/proc absent")
+    def test_a_detached_server_inside_is_stopped_before_removal(self):
+        chemin, _ = self.creer()
+        dedans = self.orphelin(chemin)
+        with mock.patch("sys.stdout"):
+            wt.remove(chemin, runner=Runner())
+        self.assertIsNotNone(dedans.wait(timeout=15))
+        self.assertFalse(os.path.lexists(chemin))
+
+    @unittest.skipUnless(os.path.isdir("/proc"), "/proc absent")
+    def test_a_server_in_a_deleted_folder_is_still_found(self):
+        dossier = os.path.join(self.dossier.name, "parti")
+        os.makedirs(dossier)
+        dedans = self.orphelin(dossier)
+        os.rmdir(dossier)
+        self.assertIn(dedans.pid, wt._holder_pids(dossier))
+        with mock.patch("sys.stdout"):
+            self.assertEqual(len(wt.stop_holders(dossier, grace=5)), 1)
+        self.assertIsNotNone(dedans.wait(timeout=15))
+
+    @unittest.skipUnless(os.path.isdir("/proc"), "/proc absent")
+    def test_what_is_not_an_odoo_server_is_left_running(self):
+        # Un shell, un éditeur ou un serveur tmux ouvert dans le dossier.
+        dossier = os.path.join(self.dossier.name, "garde")
+        os.makedirs(dossier)
+        dedans = self.orphelin(dossier, programme="editeur")
+        with mock.patch("sys.stdout"):
+            self.assertEqual(wt.stop_holders(dossier, grace=1), [])
+        self.assertIsNone(dedans.poll())
+        self.assertIn(dedans.pid, wt._holder_pids(dossier))
+
+    @unittest.skipUnless(os.path.isdir("/proc"), "/proc absent")
+    def test_a_folder_reached_through_a_link_is_still_matched(self):
+        vrai = os.path.join(self.dossier.name, "vrai")
+        os.makedirs(vrai)
+        lien = os.path.join(self.dossier.name, "lien")
+        os.symlink(vrai, lien)
+        dedans = self.orphelin(vrai)
+        self.assertIn(dedans.pid, wt._holder_pids(lien))
+
+    def test_a_sibling_with_a_longer_name_is_not_held(self):
+        chemin, _ = self.creer()
+        voisin = chemin + "_2"
+        os.makedirs(voisin)
+        dedans = self.orphelin(voisin)
+        self.assertNotIn(dedans.pid, wt._holder_pids(chemin))
+
+    def test_the_caller_itself_is_never_stopped(self):
+        chemin, _ = self.creer()
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(chemin)
+        self.assertNotIn(os.getpid(), wt._holder_pids(chemin))
+
     @unittest.skipUnless(os.path.isdir("/proc"), "/proc absent")
     def test_a_process_inside_is_named(self):
         chemin, _ = self.creer()
@@ -446,6 +515,26 @@ class TestTheMigrationUsesThem(unittest.TestCase):
         ]
         self.assertIn("todo._update_odoo_migration(", bloc)
         self.assertIn("parse_migration_args(sys.argv[2:])", bloc)
+
+
+class TestPrune(Base):
+    """Un checkout dont le dossier a disparu : ses serveurs s'arrêtent et
+    git l'oublie ; un dossier présent est refusé."""
+
+    def test_a_vanished_checkout_is_stopped_then_pruned(self):
+        chemin = os.path.join(self.dossier.name, "wt", "parti")
+        runner = Runner()
+        with mock.patch.object(wt, "stop_holders") as arret:
+            wt.prune(chemin, self.principal, runner=runner)
+        arret.assert_called_once_with(chemin)
+        self.assertEqual(runner.lst[-1][0], ["git", "worktree", "prune"])
+
+    def test_a_folder_still_there_is_refused(self):
+        chemin, _ = self.creer()
+        with mock.patch.object(wt, "stop_holders") as arret:
+            with self.assertRaises(wt.Refused):
+                wt.prune(chemin, self.principal, runner=Runner())
+        arret.assert_not_called()
 
 
 if __name__ == "__main__":

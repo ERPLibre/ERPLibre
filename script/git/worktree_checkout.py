@@ -42,6 +42,7 @@ sys.path.append(
     os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
 )
 
+from script import lib_processus  # noqa: E402
 from script.todo import migration_state  # noqa: E402
 
 try:
@@ -536,6 +537,9 @@ def remove(chemin, principal=None, runner=subprocess.run):
     if is_busy(chemin):
         raise Refused(f"{t('A migration is running in')} {chemin}")
     principal = main_root(principal or marker["main"])
+    # Aucune migration n'y tient le verrou : un serveur Odoo détaché qui y
+    # tourne encore est orphelin, et écrirait dans le dossier qu'on efface.
+    stop_holders(chemin)
     # Les liens d'abord : « git worktree remove » ne doit rien suivre.
     for relatif in SHARED:
         cible = os.path.join(chemin, relatif)
@@ -581,13 +585,37 @@ def _rmtree_force(chemin):
         shutil.rmtree(chemin, onerror=reessayer)
 
 
-def _holders(chemin):
-    """[« pid commande »] des processus dont le dossier courant ou un
-    fichier ouvert est sous chemin (lu dans /proc, vide ailleurs)."""
-    prefixe = os.path.join(os.path.realpath(chemin), "")
-    trouves = []
+# Ce que le noyau ajoute au lien /proc d'un dossier ou d'un fichier effacé.
+DELETED = " (deleted)"
+# Les lanceurs d'un serveur Odoo, par le nom d'un de leurs arguments.
+SERVER_PROGRAMS = ("odoo-bin", "openerp-server", "run.sh", "odoo_bin.sh")
+
+
+def _prefixes(chemin):
+    """Le chemin tel qu'écrit et résolu : /proc donne le chemin résolu,
+    un lien symbolique sur le chemin ne doit pas masquer un processus."""
+    return {
+        os.path.join(os.path.abspath(chemin), ""),
+        os.path.join(os.path.realpath(chemin), ""),
+    }
+
+
+def _under(cible, prefixes):
+    if cible.endswith(DELETED):
+        cible = cible[: -len(DELETED)]
+    return any(os.path.join(cible, "").startswith(p) for p in prefixes)
+
+
+def _holder_pids(chemin):
+    """{pid: commande} des processus dont le dossier courant ou un fichier
+    ouvert est sous chemin, y compris quand chemin est déjà effacé ; lu
+    dans /proc, vide ailleurs. Le processus courant et ses ancêtres n'y
+    figurent jamais."""
+    prefixes = _prefixes(chemin)
+    exclus = _self_and_ancestors()
+    trouves = {}
     for pid in os.listdir("/proc") if os.path.isdir("/proc") else []:
-        if not pid.isdigit():
+        if not pid.isdigit() or int(pid) in exclus:
             continue
         liens = [os.path.join("/proc", pid, "cwd")]
         with contextlib.suppress(OSError):
@@ -600,15 +628,95 @@ def _holders(chemin):
                 cible = os.readlink(lien)
             except OSError:
                 continue
-            if os.path.join(cible, "").startswith(prefixe):
-                with contextlib.suppress(OSError):
-                    cmdline = os.path.join("/proc", pid, "cmdline")
-                    with open(cmdline, "rb") as fichier:
-                        commande = fichier.read().replace(b"\0", b" ")
-                    commande = commande.decode(errors="replace")
-                    trouves.append(f"{pid} {commande.strip()[:80]}")
+            if _under(cible, prefixes):
+                trouves[int(pid)] = " ".join(_argv(pid))[:80]
                 break
     return trouves
+
+
+def _argv(pid):
+    """Les arguments de pid, vides s'il est illisible."""
+    try:
+        with open(os.path.join("/proc", str(pid), "cmdline"), "rb") as f:
+            brut = f.read()
+    except OSError:
+        return []
+    return [a.decode(errors="replace") for a in brut.split(b"\0") if a]
+
+
+def _detached_server(pid, prefixes):
+    """Vrai pour un serveur Odoo détaché qui tourne dans le checkout :
+    sans terminal de contrôle, son dossier courant sous le checkout, et
+    l'un de ses arguments nomme un lanceur Odoo. Un shell, un éditeur ou
+    un serveur tmux qui s'y trouve n'en est pas un, et reste."""
+    try:
+        with open(f"/proc/{pid}/stat", "rb") as fichier:
+            champs = fichier.read().rsplit(b")", 1)[1].split()
+        cwd = os.readlink(f"/proc/{pid}/cwd")
+    except (OSError, IndexError):
+        return False
+    # champs[4] : tty_nr, 0 sans terminal de contrôle.
+    if len(champs) < 5 or champs[4] != b"0" or not _under(cwd, prefixes):
+        return False
+    return any(
+        os.path.basename(a) in SERVER_PROGRAMS for a in _argv(pid)[:3]
+    )
+
+
+def _self_and_ancestors():
+    """Le pid courant et ceux de ses ancêtres, lus dans /proc."""
+    lst = set()
+    pid = os.getpid()
+    while pid > 1 and pid not in lst:
+        lst.add(pid)
+        try:
+            with open(f"/proc/{pid}/stat", "rb") as fichier:
+                pid = int(fichier.read().rsplit(b")", 1)[1].split()[1])
+        except (OSError, IndexError, ValueError):
+            break
+    return lst
+
+
+def _holders(chemin):
+    """[« pid commande »] des processus qui tiennent chemin."""
+    return [f"{pid} {cmd}" for pid, cmd in _holder_pids(chemin).items()]
+
+
+def stop_holders(chemin, grace=10.0):
+    """Arrête les serveurs Odoo détachés qui tournent dans chemin, et le
+    groupe que chacun mène : SIGTERM, puis SIGKILL après grace secondes.
+    Lancé dans sa propre session, un tel serveur survit à la session tmux
+    de sa migration, écrit encore dans le dossier qu'on efface et garde ses
+    connexions à la base. Tout autre processus qui tient chemin reste, et
+    le refus de remove le nomme. Rend [« pid commande »] de ceux arrêtés."""
+    prefixes = _prefixes(chemin)
+    # L'empreinte se prend au balayage : un numéro libéré pendant la grâce
+    # d'un autre ne désigne plus le même processus, et n'est pas signalé.
+    cibles = [
+        (lib_processus.empreinte(pid), pid, commande)
+        for pid, commande in _holder_pids(chemin).items()
+        if _detached_server(pid, prefixes)
+    ]
+    arretes = []
+    for texte, pid, commande in cibles:
+        if not texte:
+            continue
+        print(f"⏹ {t('Stopping')} {pid} {commande}", flush=True)
+        if lib_processus.arreter_detache(texte, grace=grace):
+            arretes.append(f"{pid} {commande}")
+    return arretes
+
+
+def prune(chemin, principal=None, runner=subprocess.run):
+    """Oublie le checkout de travail chemin, dont le dossier a disparu :
+    arrête ses serveurs détachés, puis `git worktree prune`. Un chemin dont
+    le dossier existe encore est refusé, son verrou pouvant être tenu."""
+    principal = main_root(principal or ".")
+    if os.path.lexists(chemin):
+        raise Refused(f"{t('The working checkout still exists:')} {chemin}")
+    stop_holders(chemin)
+    _run(["git", "worktree", "prune"], principal, runner)
+    return chemin
 
 
 def _leftover_message(chemin, limite=5):
@@ -675,6 +783,8 @@ def main(argv=None):
     retrait = sous.add_parser("remove")
     retrait.add_argument("path")
     sous.add_parser("mirror")
+    elague = sous.add_parser("prune")
+    elague.add_argument("path")
     args = parser.parse_args(argv)
     try:
         if args.cmd == "create":
@@ -692,6 +802,8 @@ def main(argv=None):
             remove(args.path)
         elif args.cmd == "mirror":
             print(mirror())
+        elif args.cmd == "prune":
+            prune(args.path)
     except Refused as exc:
         print(f"⛔ {exc.args[0]}")
         return 1
