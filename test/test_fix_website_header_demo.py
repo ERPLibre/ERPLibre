@@ -330,6 +330,10 @@ class TestTheRepairsAfterAHop(unittest.TestCase):
         obj.commandes = []
         obj.run_captured = obj.commandes.append
         obj.write_config = lambda: None
+        obj.renommages = []
+        obj.rename_view_fields = lambda base, version: obj.renommages.append(
+            (base, version)
+        )
         return obj
 
     def test_from_17_both_tools_run_and_the_hop_is_marked(self):
@@ -347,6 +351,12 @@ class TestTheRepairsAfterAHop(unittest.TestCase):
         obj = self.upgrade({"state_4_post_repair_odoo_lst": [True]})
         obj.post_upgrade_repairs("src", "src_upgrade_18", 18, 0, 1)
         self.assertEqual(obj.commandes, [])
+        self.assertEqual(obj.renommages, [])
+
+    def test_every_hop_rewrites_the_renamed_fields_of_its_views(self):
+        obj = self.upgrade()
+        obj.post_upgrade_repairs("src", "src_upgrade_13", 13, 0, 1)
+        self.assertEqual(obj.renommages, [("src_upgrade_13", "13.0")])
 
     def test_before_14_nothing_runs_but_the_hop_is_marked(self):
         obj = self.upgrade()

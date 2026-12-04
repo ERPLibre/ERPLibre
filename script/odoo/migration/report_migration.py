@@ -3305,6 +3305,97 @@ def obsolete_model_ref_rows(progression):
     return lignes
 
 
+def view_field_rename_rows(progression):
+    """Les champs renommés dans les vues personnalisées, une ligne par
+    champ, par vue et par base.
+
+    `view_field_renames` est écrit par le pilote après la mise à jour de
+    chaque palier : {base: {version, views, error, action}}. Un champ
+    réécrit prend l'action de sa base (rewritten, declined, failed) ; un
+    champ que l'outil n'a pas su faire correspondre prend sa raison
+    (ambiguous, unknown). Un relevé tombé rend une ligne `check_failed`,
+    un relevé sans vue à signaler une ligne `nothing_found`.
+    """
+    lignes = []
+    dct = progression.get("view_field_renames") or {}
+    if not isinstance(dct, dict):
+        return lignes
+
+    def ligne(
+        base,
+        version,
+        vue="",
+        champ="",
+        nouveau="",
+        modele="",
+        ou="",
+        action="",
+        detail="",
+    ):
+        return {
+            "database": base,
+            "version": version,
+            "view": vue,
+            "field": champ,
+            "new": nouveau,
+            "model": modele,
+            "where": ou,
+            "action": action,
+            "detail": detail,
+        }
+
+    for base, rec in dct.items():
+        if not isinstance(rec, dict):
+            continue
+        version = str(rec.get("version") or "")
+        if version.isdigit():
+            version += ".0"
+        if rec.get("error"):
+            lignes.append(
+                ligne(
+                    base,
+                    version,
+                    action="check_failed",
+                    detail=str(rec["error"]),
+                )
+            )
+            continue
+        vues = [v for v in rec.get("views") or [] if isinstance(v, dict)]
+        for v in vues:
+            nom = f"[{v.get('id')}] {v.get('key') or v.get('name') or ''}"
+            for c in v.get("changes") or []:
+                lignes.append(
+                    ligne(
+                        base,
+                        version,
+                        nom.strip(),
+                        c.get("field") or "",
+                        c.get("new") or "",
+                        c.get("model") or "",
+                        c.get("where") or "",
+                        rec.get("action") or "declined",
+                        c.get("source") or "",
+                    )
+                )
+            for u in v.get("unmapped") or []:
+                lignes.append(
+                    ligne(
+                        base,
+                        version,
+                        nom.strip(),
+                        u.get("field") or "",
+                        "",
+                        ", ".join(u.get("models") or []),
+                        u.get("where") or "",
+                        u.get("reason") or "",
+                        "",
+                    )
+                )
+        if not vues:
+            lignes.append(ligne(base, version, action="nothing_found"))
+    return lignes
+
+
 RESTORE_FILESTORE_COUNTS = (
     "expected",
     "placed",
@@ -3457,6 +3548,7 @@ def decisions(
         "restore_filestore": restore_filestore_row(progression),
         "foreign_keys": foreign_key_rows(progression),
         "obsolete_model_refs": obsolete_model_ref_rows(progression),
+        "view_field_renames": view_field_rename_rows(progression),
         "module_actions": module_action_rows(progression),
         "answers": [
             {
@@ -4175,6 +4267,66 @@ OBSOLETE_REF_ACTION = {
 }
 
 
+VIEW_RENAMES_INTRO = (
+    "A website copy, an edited view or a view without an updatable xmlid"
+    " is reloaded by no module: an expression that reads a field the"
+    " version renamed fails at render time. The new name comes from the"
+    " OpenUpgrade scripts of the version, from the tool's table and, at"
+    " 13, from the target models that carry image.mixin; the target"
+    " registry confirms each one."
+)
+
+# Ce qu'est devenue une ligne de `view_field_renames`.
+VIEW_RENAME_ACTION = {
+    "rewritten": "Rewritten",
+    "declined": "Kept: declined",
+    "failed": "Rewrite failed",
+    "ambiguous": "Not rewritten: several models, cannot choose",
+    "unknown": "No model of the version has this field",
+    "check_failed": "Check failed",
+    "nothing_found": "Checked: nothing to rewrite",
+}
+
+
+# D'où vient un renommage : le `source` de view_field_renames.py.
+VIEW_RENAME_SOURCE = {
+    "openupgrade": "OpenUpgrade scripts",
+    "curated": "tool table",
+    "registry": "target registry (image.mixin)",
+}
+
+
+def view_field_rename_row_html(r):
+    """Une ligne du tableau des vues ; ce qui reste à faire est surligné.
+
+    Le détail d'une ligne réécrite nomme ses sources, séparées par des
+    virgules, traduites une à une ; celui d'un relevé tombé est l'erreur.
+    """
+    action = t(VIEW_RENAME_ACTION.get(r["action"], r["action"]))
+    classe = (
+        ""
+        if r["action"] in ("rewritten", "nothing_found")
+        else " class='s-modified'"
+    )
+    texte = r["detail"]
+    if texte and r["action"] != "check_failed":
+        texte = ", ".join(
+            t(VIEW_RENAME_SOURCE.get(s.strip(), s.strip()))
+            for s in texte.split(",")
+        )
+    detail = f" — {texte}" if texte else ""
+    nouveau = f" → {r['new']}" if r["new"] else ""
+    return (
+        f"<tr{classe}><td><code>{esc(r['database'])}</code></td>"
+        f"<td>{esc(r['version'])}</td>"
+        f"<td>{esc(r['view'])}</td>"
+        f"<td><code>{esc(r['field'])}{esc(nouveau)}</code></td>"
+        f"<td><code>{esc(r['model'])}</code></td>"
+        f"<td><code>{esc(r['where'])}</code></td>"
+        f"<td>{esc(action)}{esc(detail)}</td></tr>"
+    )
+
+
 def obsolete_model_ref_row_html(r):
     """Une ligne du tableau des automatisations ; ce qui n'a pas été
     retiré est surligné."""
@@ -4439,6 +4591,20 @@ def decisions_html(report):
             f"<th>{esc(t('Model'))}</th><th>{esc(t('Module'))}</th>"
             f"<th>{esc(t('Reason'))}</th><th>{esc(t('Action'))}</th></tr>"
             + "".join(obsolete_model_ref_row_html(r) for r in refs)
+            + "</table>"
+        )
+    renommes = d.get("view_field_renames") or []
+    if renommes:
+        compte = sum(1 for r in renommes if r["action"] != "nothing_found")
+        out.append(
+            f"<h3>{esc(t('Renamed fields in customized views'))}"
+            f" ({compte})</h3>"
+            f"<p class='sub'>{esc(t(VIEW_RENAMES_INTRO))}</p>"
+            f"<table><tr><th>{esc(t('Database'))}</th>"
+            f"<th>{esc(t('Version'))}</th><th>{esc(t('View'))}</th>"
+            f"<th>{esc(t('Field'))}</th><th>{esc(t('Model'))}</th>"
+            f"<th>{esc(t('Where'))}</th><th>{esc(t('Action'))}</th></tr>"
+            + "".join(view_field_rename_row_html(r) for r in renommes)
             + "</table>"
         )
     actions = d.get("module_actions") or []

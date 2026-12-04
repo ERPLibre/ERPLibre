@@ -143,6 +143,8 @@ GLOBAL_PROGRESSION_KEY = frozenset(
 # filestore de la restauration, ne vit que par l'étape 1 qui restaure.
 # `obsolete_model_refs` naît à l'étape 4, avant la mise à jour qui suit
 # chaque palier, une entrée par base de palier.
+# `view_field_renames` aussi, par les réparations qui suivent la mise à
+# jour de chaque palier.
 STEP_OWNED_KEY = {
     0: (
         "dct_module_exist",
@@ -163,7 +165,7 @@ STEP_OWNED_KEY = {
         "restore_filestore",
     ),
     2: ("state_1_update_all",),
-    4: ("obsolete_model_refs",),
+    4: ("obsolete_model_refs", "view_field_renames"),
 }
 
 # Réponses de l'étape 4 indexées par bump de version, une entrée par palier —
@@ -1049,6 +1051,13 @@ MSG_OBSOLETE_REFS_ASK = (
     "automated or scheduled action(s) would block the update. Remove them?"
     " (Y/n)"
 )
+# La question de rename_view_fields, entière pour la traduction.
+MSG_VIEW_RENAMES_ASK = (
+    "customized view(s) name a field the version renamed and render 500."
+    " Rewrite them to the new name? (Y/n)"
+)
+
+
 class TodoUpgrade:
     def __init__(self, todo, preset=None):
         self.file_path = None
@@ -5250,9 +5259,12 @@ class TodoUpgrade:
         aussi à la cible : la 17 retire des en-têtes et injecte une démo
         (téléphone, bouton, bloc d'entreprise) que la mise à jour des
         modules remet. Les deux outils lisent la source et sont sans effet
-        rejoués. `state_4_post_repair_odoo_lst[index]` les marque faits ;
-        la reprise d'un palier déjà mis à niveau les relance tant qu'il ne
-        l'est pas.
+        rejoués. À chaque palier enfin, les vues personnalisées qui nomment
+        un champ renommé par ce palier sont réécrites (rename_view_fields) :
+        le registre de la cible est alors complet. Sans effet rejoué non
+        plus, l'ancien nom ayant disparu. `state_4_post_repair_odoo_lst
+        [index]` les marque faits ; la reprise d'un palier déjà mis à niveau
+        les relance tant qu'il ne l'est pas.
         """
         lst_done = list(
             self.dct_progression.get("state_4_post_repair_odoo_lst") or []
@@ -5275,6 +5287,7 @@ class TodoUpgrade:
                 " --apply --json ./private/migration/"
                 f"website_header_demo_{database_name_upgrade}.json"
             )
+        self.rename_view_fields(database_name_upgrade, f"{next_version}.0")
         lst_done[index] = True
         self.dct_progression["state_4_post_repair_odoo_lst"] = lst_done
         self.write_config()
@@ -5612,6 +5625,89 @@ class TodoUpgrade:
             )
         noter(lignes, bloques)
         return lignes
+
+    def rename_view_fields(self, database_name, version):
+        """Les vues personnalisées qui nomment un champ que le palier a
+        renommé, réécrites vers le nouveau nom.
+
+        Une copie de site, une vue retouchée ou sans xmlid modifiable n'est
+        rechargée par aucun module : l'expression QWeb qui lit l'ancien
+        champ lève une AttributeError au rendu, et la page rend 500. Le
+        relevé et la réécriture sont dans
+        script/odoo/migration/view_field_renames.py ; le registre est lu
+        dans le shell de la version active, donc APRÈS le passage du
+        checkout à la cible.
+
+        La question vaut oui par défaut : refuser laisse les pages en 500.
+        `view_field_renames[base]` garde pour le rapport le relevé et son
+        action — rewritten, failed, declined, ou rien quand aucune vue
+        n'est à réécrire ; un champ que l'outil ne sait pas faire
+        correspondre y reste listé dans `unmapped` de sa vue. Rend le
+        relevé, None quand rien n'est à réécrire, False quand il a échoué.
+        """
+        from script.odoo.migration import view_field_renames as vfr
+
+        def noter(rapport, action):
+            dct = dict(self.dct_progression.get("view_field_renames") or {})
+            rec = vfr.public(rapport)
+            rec["action"] = action
+            dct[database_name] = rec
+            self.dct_progression["view_field_renames"] = dct
+            a_ecrire = len(vfr.to_rewrite(rapport))
+            manques = sum(len(v["unmapped"]) for v in rec["views"])
+            self.lst_command_executed.append(
+                f"# Renamed fields in customized views on {database_name}:"
+                f" {a_ecrire} view(s) {action or 'checked'},"
+                f" {manques} field(s) not mapped"
+                + (f", check failed: {rec['error']}" if rec["error"] else "")
+            )
+            self.dct_progression["command_executed"] = (
+                self.lst_command_executed
+            )
+            self.write_config()
+
+        rapport = vfr.scan(database_name, version)
+        if rapport.get("error"):
+            print(
+                f"⚠️ {t('Cannot check the customized views of')}"
+                f" '{database_name}' : {rapport['error']}"
+            )
+            noter(rapport, "")
+            return False
+        print("\n".join(vfr.render(rapport)))
+        a_ecrire = vfr.to_rewrite(rapport)
+        if not a_ecrire:
+            noter(rapport, "")
+            return None
+        reponse = (
+            self.ask(
+                f"💬 {len(a_ecrire)} {t(MSG_VIEW_RENAMES_ASK)} : ",
+                default="y",
+            )
+            .strip()
+            .lower()
+        )
+        if reponse in ("n", "no", "non"):
+            noter(rapport, "declined")
+            return rapport
+        if not vfr.apply(database_name, rapport):
+            print(f"⚠️ {t('The correction failed.')}")
+            noter(rapport, "failed")
+            return rapport
+        # RELIRE avec le même registre : une écriture qui n'a rien changé
+        # se voit ici, sans relancer le shell.
+        apres = vfr.scan(database_name, version, registry=rapport["registry"])
+        reste = vfr.to_rewrite(apres)
+        if reste:
+            print(
+                f"⚠️ {len(reste)}"
+                f" {t('customized view(s) still name a renamed field')}"
+            )
+            noter(rapport, "failed")
+            return rapport
+        print(f"✅ {len(a_ecrire)} {t('customized view(s) rewritten')}")
+        noter(rapport, "rewritten")
+        return rapport
 
     def note_module_action(self, step, action, module, detail=""):
         """Inscrit dans `module_actions` ce que l'outil a fait d'un module.

@@ -31886,6 +31886,94 @@ TRANSLATIONS = {
         "fr": "Impossible d'écrire le contrôle du filestore :",
         "en": "Cannot write the filestore check:",
     },
+    "No customized view names a renamed field": {
+        "fr": "Aucune vue personnalisée ne nomme un champ renommé",
+        "en": "No customized view names a renamed field",
+    },
+    "customized view(s) name a field the version renamed": {
+        "fr": "vue(s) personnalisée(s) nomment un champ que la version a renommé",
+        "en": "customized view(s) name a field the version renamed",
+    },
+    "inactive": {
+        "fr": "inactive",
+        "en": "inactive",
+    },
+    "several models, cannot choose": {
+        "fr": "plusieurs modèles, impossible de choisir",
+        "en": "several models, cannot choose",
+    },
+    "no model of the version has it": {
+        "fr": "aucun modèle de la version ne le porte",
+        "en": "no model of the version has it",
+    },
+    "Cannot check the customized views of": {
+        "fr": "Impossible de contrôler les vues personnalisées de",
+        "en": "Cannot check the customized views of",
+    },
+    "customized view(s) name a field the version renamed and render 500. Rewrite them to the new name? (Y/n)": {
+        "fr": "vue(s) personnalisée(s) nomment un champ que la version a renommé et rendent 500. Les réécrire vers le nouveau nom ? (O/n)",
+        "en": "customized view(s) name a field the version renamed and render 500. Rewrite them to the new name? (Y/n)",
+    },
+    "customized view(s) still name a renamed field": {
+        "fr": "vue(s) personnalisée(s) nomment encore un champ renommé",
+        "en": "customized view(s) still name a renamed field",
+    },
+    "customized view(s) rewritten": {
+        "fr": "vue(s) personnalisée(s) réécrite(s)",
+        "en": "customized view(s) rewritten",
+    },
+    "Renamed fields in customized views": {
+        "fr": "Champs renommés dans les vues personnalisées",
+        "en": "Renamed fields in customized views",
+    },
+    "A website copy, an edited view or a view without an updatable xmlid is reloaded by no module: an expression that reads a field the version renamed fails at render time. The new name comes from the OpenUpgrade scripts of the version, from the tool's table and, at 13, from the target models that carry image.mixin; the target registry confirms each one.": {
+        "fr": "Une copie de site, une vue retouchée ou une vue sans xmlid modifiable n'est rechargée par aucun module : une expression qui lit un champ que la version a renommé échoue au rendu. Le nouveau nom vient des scripts OpenUpgrade de la version, de la table de l'outil et, en 13, des modèles de la cible qui portent image.mixin ; le registre de la cible confirme chacun.",
+        "en": "A website copy, an edited view or a view without an updatable xmlid is reloaded by no module: an expression that reads a field the version renamed fails at render time. The new name comes from the OpenUpgrade scripts of the version, from the tool's table and, at 13, from the target models that carry image.mixin; the target registry confirms each one.",
+    },
+    "View": {
+        "fr": "Vue",
+        "en": "View",
+    },
+    "Field": {
+        "fr": "Champ",
+        "en": "Field",
+    },
+    "Where": {
+        "fr": "Où",
+        "en": "Where",
+    },
+    "Rewritten": {
+        "fr": "Réécrit",
+        "en": "Rewritten",
+    },
+    "Rewrite failed": {
+        "fr": "Réécriture échouée",
+        "en": "Rewrite failed",
+    },
+    "Not rewritten: several models, cannot choose": {
+        "fr": "Non réécrit : plusieurs modèles, impossible de choisir",
+        "en": "Not rewritten: several models, cannot choose",
+    },
+    "No model of the version has this field": {
+        "fr": "Aucun modèle de la version ne porte ce champ",
+        "en": "No model of the version has this field",
+    },
+    "Checked: nothing to rewrite": {
+        "fr": "Contrôlé : rien à réécrire",
+        "en": "Checked: nothing to rewrite",
+    },
+    "OpenUpgrade scripts": {
+        "fr": "scripts OpenUpgrade",
+        "en": "OpenUpgrade scripts",
+    },
+    "tool table": {
+        "fr": "table de l'outil",
+        "en": "tool table",
+    },
+    "target registry (image.mixin)": {
+        "fr": "registre de la cible (image.mixin)",
+        "en": "target registry (image.mixin)",
+    },
     # Proxmox : mémoire branchée à chaud d'une VM allumée.
     "the balloon stops there; above it, memory hotplug takes over": {
         "fr": "le ballon s'arrête là ; au-delà, la mémoire à chaud prend le relais",
