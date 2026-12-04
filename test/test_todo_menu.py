@@ -113,6 +113,7 @@ class TestExecuteMenuNumbering(unittest.TestCase):
         "Security": "prompt_execute_security",
         "Docker / Podman": "prompt_execute_container",
         "System": "prompt_execute_system",
+        "Mobile": "prompt_execute_mobile",
         "ERPLibre Home": "prompt_execute_streamdeck",
     }
 
@@ -526,6 +527,24 @@ class TestStreamDeckMenuNumbering(MenuCoherence, unittest.TestCase):
         "Uninstall the Stream Deck level": "_streamdeck_uninstall",
         "Suggested GNOME extensions": "_erplibre_home_suggested_extensions",
         "Extension": "_streamdeck_extension",
+    }
+
+
+class TestMobileMenuNumbering(MenuCoherence, unittest.TestCase):
+    """Le menu Mobile, dans script/todo/mobile_menu.py : appareils, adb
+    par Wi-Fi, journaux, en trois sections."""
+
+    SOURCE = TODO_DIR / "mobile_menu.py"
+    ENTRY = "def prompt_execute_mobile(self):"
+    END = "def _mobile_adb(self):"
+    MINIMUM = 4
+
+    EXPECTED = {
+        "Connected devices": "_mobile_devices",
+        "Set up adb over Wi-Fi": "_mobile_wifi_auto",
+        "Pair without a cable": "_mobile_pair",
+        "Disconnect the Wi-Fi devices": "_mobile_disconnect",
+        "Show the phone logs": "_mobile_logs",
     }
 
 

@@ -29,6 +29,8 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from script.todo import mobile_adb
+
 try:
     from script.todo.todo_i18n import t
 except Exception:  # pragma: no cover - repli si i18n indisponible
@@ -37,8 +39,16 @@ except Exception:  # pragma: no cover - repli si i18n indisponible
         return key
 
 
-#: Le paquet de l'application mobile ERPLibre.
-PAQUET = "ca.erplibre.home"
+#: La racine du dépôt, sous laquelle vit le build.gradle de l'application.
+RACINE = Path(__file__).resolve().parents[3]
+
+
+def paquet() -> str:
+    """Le paquet Android de l'application : l'applicationId de son
+    build.gradle, que `rename_android.sh` réécrit, ou ca.erplibre.home quand
+    il n'en déclare aucun (mobile_adb.app_package). Relu à chaque appel."""
+    return mobile_adb.app_package(RACINE)
+
 
 #: Le fichier, relatif au dossier privé que `run-as` ouvre.
 FICHIER_PREFS = "shared_prefs/erplibre_sms_gateway.xml"
@@ -93,7 +103,7 @@ def run_as_ouvre() -> tuple:
     et « not debuggable » demandent deux gestes différents, et les confondre
     ferait réinstaller une application qui est là.
     """
-    code, sortie = _adb(["shell", "run-as", PAQUET, "ls", "shared_prefs"])
+    code, sortie = _adb(["shell", "run-as", paquet(), "ls", "shared_prefs"])
     if code == 0 and "run-as" not in sortie:
         return True, ""
     return False, sortie.strip().splitlines()[0] if sortie.strip() else ""
@@ -101,7 +111,7 @@ def run_as_ouvre() -> tuple:
 
 def lire_prefs() -> str:
     """Le fichier actuel, ou un `SharedPreferences` vide s'il n'existe pas."""
-    code, sortie = _adb(["shell", "run-as", PAQUET, "cat", FICHIER_PREFS], timeout=60)
+    code, sortie = _adb(["shell", "run-as", paquet(), "cat", FICHIER_PREFS], timeout=60)
     if code != 0 or not sortie.lstrip().startswith("<?xml"):
         return PREFS_VIDE
     # `adb shell` passe par un pseudo-terminal et traduit les fins de ligne.
@@ -197,7 +207,7 @@ def ecrire_prefs(xml: str) -> None:
     charge = base64.b64encode(xml.encode("utf-8")).decode("ascii")
     interne = f"echo {charge} | base64 -d > {FICHIER_PREFS}"
     code, sortie = _adb(
-        ["shell", f"run-as {PAQUET} sh -c {shlex.quote(interne)}"],
+        ["shell", f"run-as {paquet()} sh -c {shlex.quote(interne)}"],
         timeout=60,
     )
     if code != 0:
@@ -206,7 +216,7 @@ def ecrire_prefs(xml: str) -> None:
 
 def arreter_application() -> None:
     """Arrête l'application, copie en mémoire comprise."""
-    _adb(["shell", "am", "force-stop", PAQUET], timeout=60)
+    _adb(["shell", "am", "force-stop", paquet()], timeout=60)
 
 
 #: Les permissions sans lesquelles la passerelle accepte le travail puis
@@ -230,7 +240,7 @@ def accorder_permissions() -> list:
     for permission in PERMISSIONS:
         if etat_permission(permission):
             continue
-        code, _sortie = _adb(["shell", "pm", "grant", PAQUET, permission])
+        code, _sortie = _adb(["shell", "pm", "grant", paquet(), permission])
         if code == 0 and etat_permission(permission):
             posees.append(permission.rsplit(".", 1)[-1])
     return posees
@@ -244,7 +254,7 @@ def etat_permission(permission: str) -> bool:
     S'arrêter à la première conclut « refusée » même après un octroi réussi,
     et l'on repose alors sans fin une permission déjà là.
     """
-    code, sortie = _adb(["shell", "dumpsys", "package", PAQUET], timeout=60)
+    code, sortie = _adb(["shell", "dumpsys", "package", paquet()], timeout=60)
     if code != 0:
         return False
     marque = permission + ": granted="
@@ -280,7 +290,7 @@ def reveiller_passerelle() -> bool:
             "-a",
             ACTION_REVEIL,
             "-n",
-            f"{PAQUET}/{RECEPTEUR}",
+            f"{paquet()}/{RECEPTEUR}",
         ],
         timeout=60,
     )

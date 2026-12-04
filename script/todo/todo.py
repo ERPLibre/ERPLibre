@@ -161,6 +161,7 @@ from script.todo import (
     dev_tools,
     healthcheck,
     install_non_interactif,
+    mobile_build,
     ssh_config,
     todo_etat,
     todo_install,
@@ -178,6 +179,7 @@ from script.todo.git_repo_menu import GitRepoMenuMixin, gel_des_sources
 from script.todo.install_update_menu import InstallUpdateMenuMixin
 from script.todo.kdbx_manager import KdbxManager
 from script.todo.longtest_menu import LongTestMenuMixin
+from script.todo.mobile_menu import MobileMenuMixin
 from script.todo.module_menu import ModuleMenuMixin
 from script.todo.proxmox_menu import ProxmoxMenuMixin
 from script.todo.python_menu import PythonMenuMixin
@@ -299,6 +301,7 @@ class TODO(
     SystemMenuMixin,
     SystemFdMenuMixin,
     SystemJournalMenuMixin,
+    MobileMenuMixin,
 ):
     def __init__(self):
         self.dir_path = None
@@ -456,9 +459,10 @@ class TODO(
 
 ── {t("System")} ──
 [23] {t("System - Diagnostic and disk space")}
+[24] {t("Mobile - Android devices over adb")}
 
 ── {t("🏠 ERPLibre Home")} ──
-[24] {t("ERPLibre Home - GNOME extension and Stream Deck")}
+[25] {t("ERPLibre Home - GNOME extension and Stream Deck")}
 {retour(t("Back"))}
 """
         while True:
@@ -559,6 +563,10 @@ class TODO(
                 if status is not False:
                     return
             elif status == "24":
+                status = self.prompt_execute_mobile()
+                if status is not False:
+                    return
+            elif status == "25":
                 status = self.prompt_execute_streamdeck()
                 if status is not False:
                     return
@@ -1368,6 +1376,7 @@ class TODO(
         "_container_service": "Service",
         "_container_compose": "Compose",
         "_container_erplibre": "ERPLibre container",
+        "prompt_execute_mobile": "Mobile",
         "prompt_execute_streamdeck": "ERPLibre Home",
         "prompt_execute_streamdeck_games": "Games",
         "prompt_execute_test": "Test",
@@ -8006,7 +8015,6 @@ class TODO(
         default_project_note_subject = dotenv.get_key(dotenv_file, "VITE_LABEL_NOTE")
 
         default_debug = False
-        default_skip_repos = False
         default_skip_whisper = False
         default_all_abis = False
         default_livereload = False
@@ -8015,7 +8023,6 @@ class TODO(
         project_principal_subject = default_project_note_subject
         package_name = default_package_name
         do_debug = default_debug
-        do_skip_repos = default_skip_repos
         do_skip_whisper = default_skip_whisper
         do_all_abis = default_all_abis
         do_livereload = default_livereload
@@ -8051,13 +8058,6 @@ class TODO(
             )
             do_debug = self._is_yes(
                 input("Compilation with debug information, default No (Y) : ")
-            )
-            do_skip_repos = self._is_yes(
-                input(
-                    "Skip manifest repos bundling — saves ~15s build + ~180MB"
-                    " APK, the Code tool fail-softs on missing repos,"
-                    " default No (Y) : "
-                )
             )
             do_skip_whisper = self._is_yes(
                 input(
@@ -8132,18 +8132,27 @@ class TODO(
             cmd_client = "cp ./mobile/erplibre_home_mobile/android/app/src/main/ic_launcher-playstore.png ./mobile/erplibre_home_mobile/src/assets/imgs/logo.png"
             self.execute.exec_command_live(cmd_client, source_erplibre=False)
 
-        env_prefix = ""
-        if do_skip_repos:
-            env_prefix += "BUNDLE_SKIP_REPOS=1 "
-        if do_skip_whisper:
-            env_prefix += "BUNDLE_SKIP_WHISPER=1 "
-        if do_all_abis:
-            env_prefix += "ALL_ABIS=1 "
+        # None : le choix des sources ne s'applique pas au livereload, dont
+        # le WebView lit src/ sur le serveur Vite et non dans l'APK.
+        sources = manifeste_reduit = None
+        avec_erplibre = True
         if do_livereload:
             # Le WebView charge src/ depuis le serveur Vite : le script de
             # livereload ne connait pas --lan-cleartext.
             commande = "./mobile/compile_and_run_livereload.sh"
         else:
+            # Choix de construction, hors de la personnalisation comme le
+            # HTTP en clair : il décide de ce que l'APK porte, et la seule
+            # question des dépôts est celle-ci.
+            sources, manifeste_reduit = self._ask_mobile_sources()
+            avec_erplibre = not self._is_no(
+                input(
+                    t(
+                        "🏠 Include Bundle › ERPLibre (workspace root, over"
+                        " 100 MB), default Yes (N): "
+                    )
+                )
+            )
             # Pose AVANT la compilation, et hors de la personnalisation :
             # c'est un choix de construction, pas d'habillage. Sans lui, la
             # politique reseau d'Android refuse le HTTP en clair vers une
@@ -8155,9 +8164,132 @@ class TODO(
             commande = "./mobile/compile_and_run.sh"
             if do_lan_cleartext:
                 commande += " --lan-cleartext"
+        # L'appareil se choisit après les questions, juste avant la
+        # compilation : adb voit alors un téléphone branché entre-temps.
+        cible, poursuivre = self._ask_mobile_build_target()
+        if not poursuivre:
+            return
+        env_prefix = mobile_build.env_prefix(
+            sources,
+            manifest_path=manifeste_reduit,
+            skip_whisper=do_skip_whisper,
+            all_abis=do_all_abis,
+            include_erplibre=avec_erplibre,
+            target=cible,
+        )
         status = self.execute.exec_command_live(
             f"{env_prefix}{commande}", source_erplibre=False
         )
+
+    def _ask_mobile_sources(self, workspace="."):
+        """Demande les sources du code que l'APK embarque, et rend
+        (choix, manifeste réduit) : le choix est une des
+        mobile_build.CHOICES, le manifeste un chemin absolu pour SELECTED et
+        None sinon. Redemande, options réaffichées, tant que la réponse est
+        invalide ; le refus de l'avertissement de ALL et le retour depuis les
+        dépôts de SELECTED ramènent au choix."""
+        while True:
+            print(t("Code sources embedded in the APK (Code tool):"))
+            print(
+                "  "
+                + t(
+                    "Always present: 🧪 Bundle › Test; 🖥 SSH Path does not"
+                    " depend on the APK."
+                )
+            )
+            print(f"[1] {t('⚡ No extra source: fast build (default)')}")
+            print(f"[2] {t('📱 Bundle › Mobile: application source')}")
+            print(
+                "[3] " + t("🔗 Bundle › Mobile + Git URL: chosen repositories")
+            )
+            print(
+                "[4] "
+                + t(
+                    "📚 Bundle › Mobile + Git URL: every repository of the"
+                    " manifest"
+                )
+            )
+            choix = input(t("Choice [1]: ")).strip() or mobile_build.NONE
+            if choix == mobile_build.NONE:
+                print(
+                    t(
+                        "Code › Bundle › Mobile and Code › Git URL will be"
+                        " unavailable in this APK."
+                    )
+                )
+                return choix, None
+            if choix == mobile_build.APP:
+                return choix, None
+            if choix == mobile_build.ALL:
+                print(
+                    t(
+                        "Every repository: an APK of several hundred MB, over"
+                        " 1 GB on a full manifest; the install is slow, or"
+                        " refused by the phone."
+                    )
+                )
+                if self._is_yes(input(t("Build it anyway? (y/N): "))):
+                    return choix, None
+                continue
+            if choix == mobile_build.SELECTED:
+                manifeste = self._ask_mobile_repositories(workspace)
+                if manifeste:
+                    return choix, manifeste
+                continue
+            print(t("Unknown choice: {choice}").format(choice=choix))
+
+    def _ask_mobile_repositories(self, workspace):
+        """Demande les dépôts à embarquer, écrit le manifeste réduit et rend
+        son chemin absolu ; None pour revenir au choix des sources : sur « 0 »,
+        sur Entrée sans jeu de test, ou quand le workspace n'a pas de
+        manifeste à réduire. Entrée prend le jeu de test, selon
+        `.odoo-version`. Un chemin absent du manifeste ou du disque est nommé,
+        et la question reposée."""
+        source = os.path.join(workspace, mobile_build.WORKSPACE_MANIFEST)
+        try:
+            with open(source, encoding="utf-8") as fh:
+                manifeste_xml = fh.read()
+        except OSError:
+            print(t("No manifest to reduce: {path}").format(path=source))
+            return None
+        try:
+            with open(
+                os.path.join(workspace, ".odoo-version"), encoding="utf-8"
+            ) as fh:
+                version = fh.read().strip()
+        except OSError:
+            version = ""
+        defauts = mobile_build.default_paths(version) if version else []
+        question = t(
+            "Repository paths, separated by commas, default {paths},"
+            " 0 to go back: "
+        ).format(paths=", ".join(defauts))
+        while True:
+            reponse = input(question)
+            if reponse.strip() == "0":
+                return None
+            chemins = mobile_build.parse_paths(reponse) or defauts
+            if not chemins:
+                print(t("No repository given."))
+                return None
+            inconnus = mobile_build.unknown_paths(manifeste_xml, chemins)
+            if inconnus:
+                print(
+                    t("Not in {manifest}: {paths}").format(
+                        manifest=mobile_build.WORKSPACE_MANIFEST,
+                        paths=", ".join(inconnus),
+                    )
+                )
+                continue
+            absents = mobile_build.missing_on_disk(workspace, chemins)
+            if absents:
+                print(
+                    t("Not on disk: {paths}").format(paths=", ".join(absents))
+                )
+                continue
+            manifeste = mobile_build.write_reduced_manifest(workspace, chemins)
+            print(t("Reduced manifest: {path}").format(path=manifeste))
+            return manifeste
 
 
 if __name__ == "__main__":

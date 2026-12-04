@@ -62,6 +62,10 @@ private/todo/todo_override_private.json
 /private/sceau/
 .erplibre.error.txt
 /mobile/erplibre_home_mobile/
+# Manifeste réduit que TODO › Run › Mobile regénère à chaque compilation. La
+# compilation web prend dirname(manifeste)/../.. pour racine des dépôts : il
+# vit donc deux niveaux sous la racine, et hors du dépôt mobile.
+/mobile/.bundle/
 
 # Investigation notes, dated measurements and execution traces.
 # UNVERSIONED ON PURPOSE: it holds what neither the code nor the commits
