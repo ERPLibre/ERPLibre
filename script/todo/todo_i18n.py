@@ -29133,6 +29133,14 @@ TRANSLATIONS = {
         "fr": "Lancer cette commande ? (o/N) : ",
         "en": "Run this command? (y/N): ",
     },
+    "{pct}% of its soft limit, under the {alerte}% alert: nothing to change.": {
+        "fr": "{pct} % de sa limite soft, sous l'alerte de {alerte} % : rien à changer.",
+        "en": "{pct}% of its soft limit, under the {alerte}% alert: nothing to change.",
+    },
+    "Change the limit anyway? [y/N] ": {
+        "fr": "Changer la limite quand même ? [o/N] ",
+        "en": "Change the limit anyway? [y/N] ",
+    },
     "Press Enter to close.": {
         "fr": "Appuyer sur Entrée pour fermer.",
         "en": "Press Enter to close.",

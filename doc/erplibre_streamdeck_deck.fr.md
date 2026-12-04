@@ -123,8 +123,9 @@ même quand la valeur l'a dépassée. La jauge FD est la plus haute part de
 descripteurs de fichiers ouverts sur la limite soft parmi les processus du
 compte courant, les seuls lisibles sans sudo, relue au plus toutes les 10
 secondes ; elle passe au rouge dès 80 %. Sa touche ouvre
-`./script/todo/source_todo.sh fd-limit <pid>`, la Limite d'un processus de
-TODO pour ce processus, dans un terminal. Les deux lectures qui lancent une
+`todo.py fd-limit <pid>`, la Limite d'un processus de TODO pour ce
+processus, dans un terminal, par le python du venv d'outillage ; sous
+80 %, elle dit qu'il n'y a rien à changer et demande avant de continuer. Les deux lectures qui lancent une
 commande, `nvidia_metrics()` (nvidia-smi) et `internet_metric()` (nmcli),
 sont faites pour un fil lent, à part.
 
