@@ -498,6 +498,16 @@ reserves it; it stops at once, reserving nothing, if the VM is deleted
 meanwhile. That process has no terminal: run as a non-root user whose sudo
 asks for a password, the deployment does not start it and prints the
 `--ip-reservation-only` command to run once the VM is up.
+The process writes to `~/.erplibre/qemu-install/<vm>-ip-reservation.log` of
+the user who ran the deployment — under `sudo` too, the TODO menu's case —
+and the deployment prints that path. Each run appends to it and ends with one
+timestamped line giving its outcome: reserved MAC → IP, already reserved,
+domain gone, timeout, interrupted (SIGTERM; an interruption during the
+reservation itself leaves its state uncertain, and the line says so), or
+failure with its reason.
+**Show a VM IP address** in the TODO menu prints that last line under the
+leases. Deleting the VM leaves the file: the "domain gone" line is written
+after the deletion, and a redeployment under the same name appends to it.
 The reservation is removed by every deletion path of the
 project — **Delete VM(s)**, ghost cleanup, delete or recreate from the
 installation monitor, SMS reset, and the `long_test/` teardowns — *before*

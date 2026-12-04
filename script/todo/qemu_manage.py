@@ -1955,6 +1955,30 @@ class QemuManageMixin:
             )
             print(f"\n{t('Will execute:')} {cmd}")
             self.execute.exec_command_live(cmd, source_erplibre=False)
+            issue, journal = self._qemu_reservation_outcome(tgt)
+            if issue:
+                print(f"{t('DHCP reservation, last outcome:')} {issue}")
+                print(f"  {t('Log:')} {journal}")
+
+    @staticmethod
+    def _qemu_reservation_outcome(name):
+        """(dernière ligne, chemin) du journal de réservation DHCP de `name`.
+
+        Ce journal est celui qu'écrit le processus détaché de
+        « deploy_qemu.py --no-wait-ip » ; sa dernière ligne est l'issue
+        horodatée du dernier passage, ou son début tant qu'il attend encore.
+        Rend ("", chemin) sans journal — VM déployée sans attente détachée,
+        ou désignée par son numéro plutôt que par son nom.
+        """
+        from script.qemu.deploy_qemu import ip_reservation_log
+
+        journal = ip_reservation_log(name)
+        try:
+            texte = journal.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return "", journal
+        lignes = [ligne.strip() for ligne in texte.splitlines() if ligne.strip()]
+        return (lignes[-1] if lignes else ""), journal
 
     def _qemu_console_login(self, name):
         """Ligne « compte / mot de passe » d'une console série. Le compte

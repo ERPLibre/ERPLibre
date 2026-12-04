@@ -11234,6 +11234,10 @@ TRANSLATIONS = {
         "fr": "Réseau illisible, sauté :",
         "en": "Network unreadable, skipped:",
     },
+    "DHCP reservation, last outcome:": {
+        "fr": "Réservation DHCP, dernière issue :",
+        "en": "DHCP reservation, last outcome:",
+    },
     "No orphan DHCP reservation.": {
         "fr": "Aucune réservation DHCP orpheline.",
         "en": "No orphan DHCP reservation.",
