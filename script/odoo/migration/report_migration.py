@@ -77,6 +77,8 @@ import smoke_internal_ui as internal  # noqa: E402
 import smoke_public_url as smoke  # noqa: E402
 from obsolete_model_refs import KIND_LABEL, REASON_LABEL  # noqa: E402
 
+from script import lib_processus  # noqa: E402
+
 try:
     from script.todo.todo_i18n import t
 except Exception:  # pragma: no cover - repli si i18n indisponible
@@ -367,12 +369,14 @@ def start_odoo(version, database, port, settings, log_path):
             f" {t('it would be tested instead of this database.')}"
         )
     handle = open(log_path, "w", encoding="utf-8")
-    server = subprocess.Popen(
+    # Un groupe de processus, comme smoke_public_url.start_server :
+    # smoke.stop_server l'arrête en entier, odoo-bin compris.
+    server = lib_processus.lancer(
         server_argv(version, database, port, settings),
         stdout=handle,
         stderr=subprocess.STDOUT,
         text=True,
-        start_new_session=True,
+        grace=smoke.GRACE,
     )
     server.erplibre_log = handle
     return server
