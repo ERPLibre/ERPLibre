@@ -5090,6 +5090,9 @@ def cache_family(distro: str) -> str:
 # laisserait la fenêtre où cloud-init télécharge déjà.
 CACHE_BIN = "/usr/local/bin/erplibre_go_qemu_cache"
 CACHE_SERVICE = "erplibre-go-qemu-cache.service"
+# La table nft que le service pose au démarrage et retire à l'arrêt : sa
+# présence dit que l'ensemble des exceptions s'applique en ce moment.
+CACHE_TABLE = "erplibre_qemu_cache"
 
 # Le préfixe que QEMU/KVM se voit attribuer. S'en écarter ferait passer la VM
 # pour une machine d'un autre constructeur auprès de ce qui lit les OUI.
@@ -5180,6 +5183,12 @@ def cache_bypass_apply(args: argparse.Namespace, runner: Runner) -> str:
     nftables. Le fichier la fait survivre au redémarrage du service ;
     l'ensemble évite d'avoir à reposer les règles, ce qui couperait les
     téléchargements des autres VM en cours.
+
+    Une exception DEMANDÉE et refusée termine le programme, avant la
+    création de la VM : sans elle, la VM traverserait le cache. main()
+    l'appelle dans son bloc `Defaire` : cette sortie y retire ce que le
+    lancement a créé (disque, seed ou initrd) ; un fichier présent avant
+    (--force) reste.
     """
     if not getattr(args, "cache_bypass", False):
         return ""
@@ -5198,24 +5207,100 @@ def cache_bypass_apply(args: argparse.Namespace, runner: Runner) -> str:
     mac = mac_du_network(args.network) or mac_neuve(macs_deja_prises(runner))
     args.network = network_avec_mac(args.network, mac)
 
+    langue = langue_des_messages(args)
     geste = (
         f"{shlex.quote(CACHE_BIN)} --bypass-add {shlex.quote(mac)}"
         f" --bypass-name {shlex.quote(args.name)}"
         # La commande passe par sudo, qui retire EL_LANG : la langue du
         # message du binaire va donc en option.
-        f" --lang {shlex.quote(langue_des_messages(args))}"
+        f" --lang {shlex.quote(langue)}"
     )
-    if shutil.which("nft"):
-        # Le binaire écrit le fichier et rend sur sa sortie le geste à chaud.
-        runner.run(["sh", "-c", f"{geste} | nft -f -"], privileged=True)
-    else:
-        # Sans nft, les règles sont des « -A » iptables sans ensemble nommé :
-        # l'exception ne peut entrer qu'en reposant la chaîne entière, ce que
-        # fait le redémarrage du service.
-        runner.run(["sh", "-c", geste], privileged=True)
+    avec_nft = bool(shutil.which("nft"))
+    # Le binaire écrit le fichier et rend sur sa sortie le geste à chaud.
+    # Sans nft, les règles sont des « -A » iptables sans ensemble nommé :
+    # l'exception ne peut entrer qu'en reposant la chaîne entière, ce que
+    # fait le redémarrage du service.
+    code, _ = runner.run(
+        ["sh", "-c", shell_bypass(geste) if avec_nft else geste],
+        privileged=True,
+        check=False,
+        capture=True,
+    )
+    if code:
+        # Continuer ferait créer une VM qui traverse le cache alors que
+        # l'appelant a demandé le contraire, sans que rien ne le dise plus
+        # loin. Arrêter ici, avant virt-install, ne laisse aucun domaine : un
+        # SystemExit non nul, que `Defaire` traite comme tout échec. Le motif
+        # du refus vient d'être affiché par le binaire.
+        sys.exit(
+            _pick(
+                (
+                    f"Erreur : exception au cache non posée pour {args.name}"
+                    f" ({mac}), déploiement arrêté avant la création de la"
+                    " VM.",
+                    f"Error: cache exception not set for {args.name}"
+                    f" ({mac}), deployment stopped before the VM is"
+                    " created.",
+                ),
+                langue,
+            )
+        )
+    if not avec_nft:
         runner.run(["systemctl", "restart", CACHE_SERVICE], privileged=True)
     print(f"  VM soustraite au cache : {mac}")
     return mac
+
+
+def shell_bypass(geste: str, nft: str = "nft") -> str:
+    """Ligne sh qui lance `geste` et passe sa sortie à « nft -f - ».
+
+    Rend un code non nul si le BINAIRE échoue, et non seulement si nft
+    échoue. Un tube direct « geste | nft -f - » rend le code de son dernier
+    membre, et nft réussit sur une entrée vide : un refus du binaire y
+    passerait pour un succès. La sortie transite donc par une variable, dont
+    l'affectation rend le code de la substitution ; nft n'est pas lancé.
+
+    `nft` est la commande qui lance nft, privilège compris (« sudo nft »)
+    quand la ligne ne tourne pas déjà en root. Sert à la pose d'une
+    exception, et au retrait quand la table du cache est posée
+    (shell_bypass_retrait).
+    """
+    return f'regle=$({geste}) && printf "%s\\n" "$regle" | {nft} -f -'
+
+
+def shell_bypass_retrait(geste: str, sudo: str = "sudo") -> str:
+    """Ligne sh qui retire une exception par `geste` (« … --bypass-del »),
+    du fichier ET des règles qui s'appliquent, selon ce que l'hôte a posé.
+
+    Rend un code non nul seulement si l'exception reste active quelque part,
+    et rend 0 si elle ne l'est plus nulle part. Un retrait réussi ne passe
+    donc pas pour un échec sur un hôte dont le service est arrêté, ni sur un
+    hôte sans nft.
+
+    - Table nft du cache présente : le geste rendu va à « nft -f - » par
+      shell_bypass. L'ensemble garde l'exception tant que nft ne l'a pas
+      retirée : un échec de nft est un échec du retrait.
+    - Pas de table, service actif : règles iptables, sans ensemble nommé. Le
+      service s'arrête AVANT le geste, son arrêt ne défaisant que les règles
+      des MAC encore dans le fichier ; il repart quel que soit le sort du
+      geste, et la ligne rend le code du geste.
+    - Service arrêté : aucune règle ne s'applique et le fichier suffit. nft
+      n'est pas lancé : faute de table, il échouerait sur une exception bel
+      et bien retirée.
+
+    `sudo` préfixe chaque commande privilégiée (« sudo », « sudo -n ») ;
+    `geste` porte déjà le sien. La sortie du geste n'est lue que par nft, et
+    va à /dev/null dans les deux autres cas ; son message reste sur stderr.
+    """
+    return (
+        f"if {sudo} nft list table ip {CACHE_TABLE} >/dev/null 2>&1; then"
+        f" {shell_bypass(geste, nft=f'{sudo} nft')};"
+        f" elif systemctl is-active --quiet {CACHE_SERVICE}; then"
+        f" {sudo} systemctl stop {CACHE_SERVICE}"
+        f" && {{ {geste} >/dev/null; code=$?;"
+        f" {sudo} systemctl start {CACHE_SERVICE}; [ $code -eq 0 ]; }};"
+        f" else {geste} >/dev/null; fi"
+    )
 
 
 def langue_des_messages(args: argparse.Namespace) -> str:

@@ -71,6 +71,7 @@ from script.qemu.deploy_qemu import (  # noqa: E402
     attente_cloud_final,
     cache_env_reload,
     distro_label,
+    shell_bypass_retrait,
 )
 
 OUTIL = "qemu_cache"
@@ -1075,7 +1076,8 @@ def defaire_les_exceptions(noms, journal, dry_run=False):
     Une adresse MAC libérée se réattribue : l'exception laissée derrière une
     VM détruite soustrairait au cache une machine neuve que personne n'a
     exceptée, et rien ne le dirait — la VM télécharge normalement, le journal
-    du cache reste simplement muet à son sujet.
+    du cache reste simplement muet à son sujet. Un retrait refusé est donc
+    dit au journal, avec son code, et jamais annoncé comme fait.
     """
     code, sortie = executer(f"sudo -n {CACHE_BIN} --bypass-list", 30, journal)
     if code:
@@ -1088,11 +1090,23 @@ def defaire_les_exceptions(noms, journal, dry_run=False):
         if dry_run:
             dire(f"  [à blanc] exception retirée : {mac}", journal)
             continue
-        executer(
-            f"sudo -n {CACHE_BIN} --bypass-del {mac} | sudo -n nft -f -",
+        # Un code non nul dit une exception encore active : refus du
+        # binaire, ou ensemble nft qui la garde. Service arrêté, nft n'est
+        # pas lancé, et un retrait fait n'est pas dit refusé.
+        code, sortie = executer(
+            shell_bypass_retrait(
+                f"sudo -n {CACHE_BIN} --bypass-del {shlex.quote(mac)}",
+                sudo="sudo -n",
+            ),
             30,
             journal,
         )
+        if code:
+            dire(
+                f"  ⚠ exception NON retirée : {mac} (code {code}) {sortie.strip()}",
+                journal,
+            )
+            continue
         dire(f"  exception retirée : {mac}", journal)
 
 

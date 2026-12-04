@@ -2397,6 +2397,12 @@ class UnInviteImbriqueSortMasqueDerriereSonHote(unittest.TestCase):
         def cache_sans_autorite(distro):
             return distro == "nixos"
 
+        @staticmethod
+        def shell_bypass(geste, nft="nft"):
+            from script.qemu.deploy_qemu import shell_bypass
+
+            return shell_bypass(geste, nft)
+
     def _poser(self, distro, domaines=("pve-local",), mac="52:54:00:ab:cd:ef"):
         import contextlib
         import io
@@ -2523,6 +2529,80 @@ class UnInviteImbriqueSortMasqueDerriereSonHote(unittest.TestCase):
             len(vu["ecrit"].strip().splitlines()) >= 2,
             f"le prix n'est pas dit : {vu['ecrit']!r}",
         )
+
+    def _poser_pour_de_vrai(self, binaire):
+        """Lance la ligne que la méthode compose, par un vrai sh.
+
+        Le binaire du cache, sudo et nft sont des doublures en tête du PATH :
+        `binaire` est le corps du faux binaire, sudo lance ce qu'on lui
+        donne, nft écrit ce qu'il reçoit. Rend (rendu, écrit, notes, reçu
+        par nft ou None).
+        """
+        import contextlib
+        import io
+        import subprocess as sp
+        import tempfile
+        from pathlib import Path
+
+        from script.todo import proxmox_menu
+
+        dossier = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        recu = dossier / "recu"
+        doublures = {
+            "cache": binaire,
+            "sudo": 'while [ "${1#-}" != "$1" ]; do shift; done; exec "$@"',
+            "nft": f'cat > "{recu}"',
+        }
+        for nom, corps in doublures.items():
+            outil = dossier / nom
+            outil.write_text(f"#!/bin/sh\n{corps}\n", encoding="utf-8")
+            outil.chmod(0o755)
+        env = {"PATH": f"{dossier}:/usr/bin:/bin"}
+        vrai = sp.run
+
+        def lancer(cmd, **kw):
+            return vrai(cmd, env=env, **kw)
+
+        mod = type("Mod", (self._Mod,), {"CACHE_BIN": str(dossier / "cache")})
+        todo = self._todo()
+        todo._qemu_import_module = lambda: mod
+        todo._qemu_list_domains = lambda: ["pve-local"]
+        todo._qemu_domain_mac = lambda nom: "52:54:00:ab:cd:ef"
+        vm = {"distro": "nixos"}
+        with (
+            mock.patch.object(proxmox_menu.subprocess, "run", lancer),
+            mock.patch.object(
+                proxmox_menu.shutil, "which", return_value="/usr/bin/nft"
+            ),
+            contextlib.redirect_stdout(io.StringIO()) as sortie,
+        ):
+            rendu = todo._pve_cache_bypass_hote({"target": "pve-local"}, vm)
+        lu = recu.read_text(encoding="utf-8") if recu.exists() else None
+        return rendu, sortie.getvalue(), vm.get("notes", []), lu
+
+    def test_a_refused_exception_is_never_claimed(self):
+        """Un tube direct « binaire | nft -f - » rend le code de nft, qui
+        réussit sur une entrée vide : le refus passait pour un succès, l'hôte
+        était dit soustrait au cache, et l'invité échouait ensuite sur le
+        certificat sans que le journal dise pourquoi."""
+        rendu, ecrit, notes, lu = self._poser_pour_de_vrai(
+            "echo 'exception refusée : motif' >&2; exit 1"
+        )
+        self.assertFalse(rendu)
+        self.assertNotIn("✓", ecrit)
+        self.assertIsNone(lu, "nft lancé malgré le refus")
+        self.assertTrue(
+            any("motif" in n for n in notes),
+            f"le refus n'atteint pas le journal de la VM : {notes}",
+        )
+
+    def test_an_accepted_exception_reaches_nft(self):
+        rendu, ecrit, _notes, lu = self._poser_pour_de_vrai(
+            "echo 'add element ip t bypass { 52:54:00:ab:cd:ef }'"
+        )
+        self.assertTrue(rendu)
+        self.assertIn("✓", ecrit)
+        self.assertEqual("add element ip t bypass { 52:54:00:ab:cd:ef }\n", lu)
 
 
 @unittest.skipUnless(TEXTUAL, "Textual absent")
@@ -2798,6 +2878,12 @@ class TestLaRecreationProxmox(unittest.TestCase):
             @staticmethod
             def cache_sans_autorite(distro):
                 return True
+
+            @staticmethod
+            def shell_bypass(geste, nft="nft"):
+                from script.qemu.deploy_qemu import shell_bypass
+
+                return shell_bypass(geste, nft)
 
         todo._qemu_import_module = lambda: Mod
         todo._qemu_list_domains = lambda: ["pve1"]

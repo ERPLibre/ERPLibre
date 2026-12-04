@@ -25,7 +25,7 @@ import (
 	"time"
 )
 
-const version = "0.2.18"
+const version = "0.2.19"
 
 func main() {
 	var (

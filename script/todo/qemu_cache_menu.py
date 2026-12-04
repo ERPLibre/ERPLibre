@@ -1137,9 +1137,8 @@ class QemuCacheMenuMixin:
         ]
 
     def _cache_bypass_retirer(self, mac):
-        cmd = bypass_retrait_cmd(mac)
-        print(f"\n{t('Will execute:')} {cmd}")
-        self.execute.exec_command_live(cmd, source_erplibre=False)
+        print(f"\n{t('Will execute:')} {bypass_retrait_cmd(mac)}")
+        bypass_retirer(self.execute, mac)
 
     def _cache_exceptions(self):
         print(f"\n🎫 {t('VMs kept out of the download cache')}\n")
@@ -2296,15 +2295,36 @@ def bypass_retrait_cmd(mac):
     le service reposera au prochain démarrage, l'ensemble du noyau est ce qui
     s'applique en ce moment. N'en faire qu'un laisse l'exception vivante
     jusqu'au redémarrage, ou la fait revenir après.
+
+    Rend un code non nul quand l'exception reste active : refus du
+    binaire, ou ensemble nft qui la garde. Service arrêté ou hôte sans nft,
+    le geste à chaud n'est pas tenté, et un retrait fait rend 0 : voir
+    shell_bypass_retrait.
     """
-    return (
+    from script.qemu.deploy_qemu import shell_bypass_retrait
+
+    return shell_bypass_retrait(
         f"sudo {CACHE_BIN} --bypass-del {shlex.quote(mac)}"
-        f" --bypass-file {CACHE_BYPASS} {option_langue()} | sudo nft -f -"
+        f" --bypass-file {CACHE_BYPASS} {option_langue()}"
     )
 
 
+def bypass_retirer(execute, mac):
+    """Retire l'exception de `mac`. Rend True si elle est retirée.
+
+    Un échec est dit avec l'adresse : l'exception restée en place soustrait
+    au cache la prochaine VM qui reçoit cette MAC.
+    """
+    code = execute.exec_command_live(bypass_retrait_cmd(mac), source_erplibre=False)
+    if code:
+        print(f"  ⚠ {t('Cache exception not removed:')} {mac} ({code})")
+        return False
+    return True
+
+
 def bypass_menage(execute):
-    """Retire les exceptions dont la VM n'existe plus. Rend leur nombre.
+    """Retire les exceptions dont la VM n'existe plus. Rend le nombre de
+    celles RÉELLEMENT retirées ; chaque échec est dit par bypass_retirer.
 
     Appelée après une suppression de VM. Sans ce ménage, une adresse MAC
     libérée puis réattribuée soustrairait au cache une machine neuve que
@@ -2317,9 +2337,7 @@ def bypass_menage(execute):
     if not os.path.isfile(CACHE_BIN):
         return 0
     orphelines = QemuCacheMenuMixin._cache_bypass_orphelines()
-    for mac, _nom in orphelines:
-        execute.exec_command_live(bypass_retrait_cmd(mac), source_erplibre=False)
-    return len(orphelines)
+    return sum(bypass_retirer(execute, mac) for mac, _nom in orphelines)
 
 
 def version_active(racine):

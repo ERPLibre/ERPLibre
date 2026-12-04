@@ -83,6 +83,7 @@ var anglais = map[string]string{
 	"exceptions illisibles : %v\n":                       "unreadable exceptions: %v\n",
 	"exception refusée : %v\n":                           "exception refused: %v\n",
 	"exception posée : %s %s\n":                          "exception added: %s %s\n",
+	"verrou de %s : %v":                                  "lock on %s: %v",
 	"aucune exception pour %s\n":                         "no exception for %s\n",
 	"efface ce qui n'a pas servi depuis %s (avant %s)\n": "erasing what has not served for %s (before %s)\n",
 	"efface TOUT le cache":                               "erasing the WHOLE cache",
