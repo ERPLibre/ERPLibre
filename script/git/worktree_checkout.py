@@ -27,12 +27,14 @@ sortie : 0 fait, 1 refusé, 2 échec d'une commande.
 """
 
 import argparse
+import contextlib
 import datetime
 import fcntl
 import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 
@@ -544,8 +546,85 @@ def remove(chemin, principal=None, runner=subprocess.run):
             os.path.join(chemin, nom)
         ):
             os.unlink(os.path.join(chemin, nom))
-    _run(["git", "worktree", "remove", "--force", chemin], principal, runner)
+    # « git worktree remove » retire l'entrée de git même quand il échoue à
+    # effacer le dossier (fichier sans droit d'écriture, écrit pendant
+    # l'effacement) : son code de retour ne dit donc rien du dossier, et un
+    # second essai ne le reconnaît plus. Le dossier restant s'efface ici ;
+    # les liens vers le principal sont déjà partis, rmtree ne suit pas les
+    # autres.
+    print(f"$ git worktree remove --force {chemin}", flush=True)
+    runner(["git", "worktree", "remove", "--force", chemin], cwd=principal)
+    if os.path.lexists(chemin):
+        _rmtree_force(chemin)
+    if os.path.lexists(chemin):
+        raise Refused(_leftover_message(chemin))
+    # Les entrées de git dont le dossier a disparu (« prunable »).
+    _run(["git", "worktree", "prune"], principal, runner)
     return chemin
+
+
+def _rmtree_force(chemin):
+    """Efface chemin, en rendant inscriptible le dossier d'une entrée que
+    le système refuse d'effacer ; ce qui résiste reste, sans exception."""
+
+    def reessayer(fonction, cible, _exc):
+        with contextlib.suppress(OSError):
+            parent = os.path.dirname(cible)
+            os.chmod(parent, os.stat(parent).st_mode | stat.S_IWUSR)
+            if os.path.isdir(cible) and not os.path.islink(cible):
+                os.chmod(cible, os.stat(cible).st_mode | stat.S_IRWXU)
+            fonction(cible)
+
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(chemin, onexc=reessayer)
+    else:
+        shutil.rmtree(chemin, onerror=reessayer)
+
+
+def _holders(chemin):
+    """[« pid commande »] des processus dont le dossier courant ou un
+    fichier ouvert est sous chemin (lu dans /proc, vide ailleurs)."""
+    prefixe = os.path.join(os.path.realpath(chemin), "")
+    trouves = []
+    for pid in os.listdir("/proc") if os.path.isdir("/proc") else []:
+        if not pid.isdigit():
+            continue
+        liens = [os.path.join("/proc", pid, "cwd")]
+        with contextlib.suppress(OSError):
+            dossier_fd = os.path.join("/proc", pid, "fd")
+            liens += [
+                os.path.join(dossier_fd, f) for f in os.listdir(dossier_fd)
+            ]
+        for lien in liens:
+            try:
+                cible = os.readlink(lien)
+            except OSError:
+                continue
+            if os.path.join(cible, "").startswith(prefixe):
+                with contextlib.suppress(OSError):
+                    cmdline = os.path.join("/proc", pid, "cmdline")
+                    with open(cmdline, "rb") as fichier:
+                        commande = fichier.read().replace(b"\0", b" ")
+                    commande = commande.decode(errors="replace")
+                    trouves.append(f"{pid} {commande.strip()[:80]}")
+                break
+    return trouves
+
+
+def _leftover_message(chemin, limite=5):
+    """Pourquoi chemin reste : ses premières entrées et qui les tient."""
+    restes = []
+    for racine, dossiers, fichiers in os.walk(chemin):
+        restes += [os.path.join(racine, n) for n in dossiers + fichiers]
+        if len(restes) >= limite:
+            break
+    message = f"{t('Could not remove the working checkout:')} {chemin}"
+    if restes:
+        message += " — " + ", ".join(restes[:limite])
+    tenants = _holders(chemin)
+    if tenants:
+        message += f" — {t('still held by')} " + "; ".join(tenants[:limite])
+    return message
 
 
 def mirror(principal=None, chemin=None, runner=subprocess.run):
