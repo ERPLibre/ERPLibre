@@ -8031,6 +8031,105 @@ def ip_release_shell(name: str, virsh: str) -> str:
     )
 
 
+# Répertoire des journaux que libvirt garde d'un domaine, même après
+# « undefine » : « <nom>.log », le journal QEMU, et « <nom>-console.log », la
+# console série que virt_install y fait écrire. virtlogd ou logrotate les font
+# tourner en « .N » puis « .N.gz ». Lu à chaque appel : un test le déplace.
+LIBVIRT_LOG_DIR = "/var/log/libvirt/qemu"
+CONSOLE_LOG_SUFFIX = "-console"
+_LOG_FORME = re.compile(r"(.+)\.log(?:\.[0-9]{1,2}(?:\.gz)?)?")
+
+# Le shell, joué en root, qui efface les journaux d'UN domaine. $1 : le
+# répertoire ; $2 : le nom ; $3 : les domaines encore définis, un par ligne.
+# Un nom vide, caché ou qui porte « / » n'efface rien. « a-console.log » est
+# à la fois la console du domaine « a » et le journal QEMU du domaine
+# « a-console » : il reste en place quand l'autre domaine est défini. Le nom
+# est comparé littéralement (entre guillemets dans « case »), jamais en motif.
+_LOGS_REMOVE_SH = (
+    "d=$1 n=$2 noms=$3; "
+    'case $n in ""|.*|*/*) exit 0 ;; esac; '
+    'defini() { printf "%s\\n" "$noms" | grep -qxF -- "$1"; }; '
+    # Encore listé après undefine : le domaine tourne en transitoire (son
+    # destroy a échoué), QEMU écrit toujours dans ses journaux.
+    'defini "$n" && exit 0; '
+    "journal() { case $1 in "
+    '"$2"|"$2".[0-9]|"$2".[0-9].gz|"$2".[0-9][0-9]|"$2".[0-9][0-9].gz)'
+    " return 0 ;; esac; return 1; }; "
+    'cd "$d" 2>/dev/null || exit 0; '
+    "for f in *; do "
+    'if journal "$f" "$n.log"; then '
+    'case $n in *?-console) defini "${n%-console}" && continue ;; esac; '
+    'elif journal "$f" "$n-console.log"; then '
+    'defini "$n-console" && continue; '
+    "else continue; fi; "
+    'rm -f -- "$f"; done; exit 0'
+)
+
+
+def log_owners(filename: str) -> set[str]:
+    """Les domaines dont `filename`, nom nu d'un fichier de LIBVIRT_LOG_DIR,
+    peut être un journal ; l'ensemble vide pour tout autre fichier.
+
+    « a-console.log » rend {"a-console", "a"} : journal QEMU du premier, ou
+    console série du second, le nom seul ne tranche pas. Un nom caché n'a
+    aucun propriétaire. Même forme que celle qu'efface logs_remove_shell.
+    """
+    forme = _LOG_FORME.fullmatch(filename)
+    if not forme or filename.startswith("."):
+        return set()
+    base = forme.group(1)
+    proprietaires = {base}
+    if base.endswith(CONSOLE_LOG_SUFFIX) and len(base) > len(CONSOLE_LOG_SUFFIX):
+        proprietaires.add(base[: -len(CONSOLE_LOG_SUFFIX)])
+    return proprietaires
+
+
+def log_orphans(filenames, domain_names: set[str]) -> list[str]:
+    """Ceux de `filenames` qui sont un journal libvirt dont AUCUN propriétaire
+    possible n'est dans `domain_names`, les domaines définis. Un fichier
+    d'une autre forme n'en est jamais un.
+
+    Un fichier dont le nom porte « <domaine défini>- » en tête ou après un
+    « - » reste aussi : les démons d'appoint de libvirt (virtiofsd,
+    « <id>-<nom>-<alias>-virtiofsd.log ») écrivent dans le même répertoire
+    sous un nom qui embarque celui de la VM, et leur journal est vivant. Le
+    journal d'une VM supprimée dont le nom prolonge celui d'une VM définie
+    reste donc aussi : l'erreur va du côté qui ne détruit rien."""
+    embarques = [
+        re.compile(rf"(?:^|-){re.escape(nom)}-") for nom in domain_names if nom
+    ]
+    return [
+        f
+        for f in filenames
+        if (proprietaires := log_owners(f))
+        and not proprietaires & domain_names
+        and not any(e.search(f) for e in embarques)
+    ]
+
+
+def logs_remove_shell(name: str, virsh: str, sudo: str = "") -> str:
+    """La commande shell qui efface les journaux libvirt du domaine `name`.
+
+    `virsh` : le préfixe qui lit les domaines définis, sudo et URI compris.
+    `sudo` : le préfixe, avec son espace, qui donne root à l'effacement
+    (LIBVIRT_LOG_DIR appartient à root) ; vide quand la commande tourne déjà
+    en root. Efface « <nom>.log », « <nom>-console.log » et leurs rotations,
+    rien d'autre ; voir _LOGS_REMOVE_SH.
+
+    À lancer APRÈS un « undefine » réussi, derrière « && » : un undefine
+    refusé ou en échec laisse les journaux. Une liste de domaines illisible
+    n'efface rien. La commande est un bloc « { …; } » qui rend toujours 0.
+    Un nom vide, qui commence par « . » ou qui porte « / » donne « : ».
+    """
+    if not name or name.startswith(".") or "/" in name:
+        return ":"
+    return (
+        f"{{ _noms=$({virsh} list --all --name 2>/dev/null)"
+        f" && {sudo}sh -c {shlex.quote(_LOGS_REMOVE_SH)} sh"
+        f' {shlex.quote(LIBVIRT_LOG_DIR)} {shlex.quote(name)} "$_noms"; true; }}'
+    )
+
+
 def orphan_reservations(
     xml: str, domain_names: set[str], domain_macs: set[str]
 ) -> list[dict[str, str]]:

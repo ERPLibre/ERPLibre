@@ -575,6 +575,14 @@ def detruire_une(parent_alias, identite, nom, journal, hote=None):
     if code:
         dire(f"    ✗ {nom} sur {parent_alias} : undefine a échoué", journal)
         return False
+    # Les journaux libvirt du domaine chez le parent, que « undefine »
+    # garde. pve.run applique déjà le sudo de l'hôte, vide s'il est joint
+    # en root : pas de second préfixe.
+    pve.run(
+        parent,
+        module_qemu().logs_remove_shell(nom, "virsh -c qemu:///system"),
+        120,
+    )
     dire(f"    ✓ {nom} ({identite}) sur {parent_alias}", journal)
     return True
 

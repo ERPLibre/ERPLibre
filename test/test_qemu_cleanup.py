@@ -16,11 +16,16 @@ ouverts) vaut le coup.
 """
 
 import os
+import subprocess
 import sys
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 sys.argv = ["todo.py"]
+from script.qemu import deploy_qemu as DQ  # noqa: E402
+from script.todo import qemu_privilege  # noqa: E402
 from script.todo.todo import TODO  # noqa: E402
 
 # La forme que produit libvirt : le nvram porte un attribut « template »,
@@ -457,10 +462,10 @@ class TestLesDomainesDeSonde(unittest.TestCase):
         self.assertEqual(1, len(cmds))
         self.assertIn("destroy erplibre-fwprobe-0a1b2c3d", cmds[0])
         self.assertIn("undefine erplibre-fwprobe-0a1b2c3d --nvram", cmds[0])
-        self.assertIn(
-            "rm -f /var/log/libvirt/qemu/erplibre-fwprobe-0a1b2c3d.log",
-            cmds[0],
-        )
+        # Les journaux partent derrière « && » : un undefine en échec les
+        # garde.
+        self.assertLess(cmds[0].index(" undefine "), cmds[0].index(" && { _noms="))
+        self.assertIn(f"{DQ.LIBVIRT_LOG_DIR} erplibre-fwprobe-0a1b2c3d", cmds[0])
         self.assertNotIn("vm-a", cmds[0])
 
     def test_refusal_runs_nothing(self):
@@ -597,6 +602,304 @@ class TestLeNettoyageVirtinst(unittest.TestCase):
             source = fh.read()
         self.assertIn(TODO.VIRTINST_PREFIXE, source)
         self.assertIn(TODO.VIRTINST_RACINE, source)
+
+
+# Les journaux que libvirt garde d'un domaine, ceux de domaines voisins aux
+# noms proches, et deux fichiers d'une autre forme.
+JOURNAUX_VM_A = [
+    "vm-a.log",
+    "vm-a.log.1",
+    "vm-a.log.2.gz",
+    "vm-a-console.log",
+    "vm-a-console.log.0",
+]
+VOISINS = ["vm-ab.log", "vm-a.log.1.log", "vm-b.log", "vm-a.txt", "vm-b-console.log"]
+
+# virsh remplacé : FAUX_DOMAINES est ce que « list » rend, FAUX_LIST_RC son
+# code, FAUX_UNDEFINE_RC celui de « undefine ». sudo exécute la commande.
+FAUX_VIRSH = """#!/bin/sh
+echo "virsh $*" >> "$FAUX_JOURNAL"
+case " $* " in
+  *" list "*) [ "${FAUX_LIST_RC:-0}" = 0 ] || exit "$FAUX_LIST_RC"
+    for d in $FAUX_DOMAINES; do echo "$d"; done ;;
+  *" undefine "*) exit "${FAUX_UNDEFINE_RC:-0}" ;;
+esac
+exit 0
+"""
+FAUX_SUDO = """#!/bin/sh
+echo "sudo $*" >> "$FAUX_JOURNAL"
+exec "$@"
+"""
+
+
+class JournauxBase(unittest.TestCase):
+    """Un répertoire de journaux jetable, à la place de LIBVIRT_LOG_DIR, et
+    un PATH où virsh et sudo sont des doublures."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.base = Path(tmp.name)
+        self.bin = self.base / "bin"
+        self.journaux = self.base / "qemu"
+        self.bin.mkdir()
+        self.journaux.mkdir()
+        for nom, corps in (("virsh", FAUX_VIRSH), ("sudo", FAUX_SUDO)):
+            (self.bin / nom).write_text(corps)
+            (self.bin / nom).chmod(0o755)
+        for nom in JOURNAUX_VM_A + VOISINS:
+            (self.journaux / nom).write_text("x")
+        # Hors root, l'effacement passe par sudo, que les tests repèrent :
+        # euid figé pour qu'un lancement en root suive le même chemin.
+        for garde in (
+            mock.patch.object(DQ, "LIBVIRT_LOG_DIR", str(self.journaux)),
+            mock.patch.object(qemu_privilege, "sudo_prefix", lambda: ""),
+            mock.patch("script.todo.qemu_manage.sudo_prefix", lambda: ""),
+            mock.patch.object(qemu_privilege.os, "geteuid", lambda: 1000),
+        ):
+            garde.start()
+            self.addCleanup(garde.stop)
+
+    def lance(self, cmd, **env_faux):
+        """(code, appels) de `cmd` sous bash. Le PATH remplace celui du
+        lanceur : la doublure sudo de setUp doit y être, sans quoi le vrai
+        sudo serait atteint."""
+        self.assertTrue((self.bin / "sudo").exists(), "doublure sudo absente")
+        journal = self.base / "appels"
+        journal.unlink(missing_ok=True)
+        env = {
+            "PATH": f"{self.bin}:/usr/bin:/bin",
+            "FAUX_JOURNAL": str(journal),
+            "FAUX_DOMAINES": "",
+            **{k: str(v) for k, v in env_faux.items()},
+        }
+        res = subprocess.run(["bash", "-c", cmd], env=env, capture_output=True)
+        appels = journal.read_text().splitlines() if journal.exists() else []
+        return res.returncode, appels
+
+    def restants(self):
+        return sorted(os.listdir(self.journaux))
+
+
+class LeRetraitDesJournaux(JournauxBase):
+    """logs_remove_shell : les journaux d'UN nom, et rien d'autre."""
+
+    def test_only_the_logs_of_that_name_go(self):
+        code, _ = self.lance(
+            DQ.logs_remove_shell("vm-a", "virsh", "sudo "), FAUX_DOMAINES="vm-b"
+        )
+        self.assertEqual(0, code)
+        self.assertEqual(sorted(VOISINS), self.restants())
+
+    def test_the_console_log_of_a_defined_namesake_stays(self):
+        """« vm-a-console.log » est aussi le journal QEMU d'un domaine
+        « vm-a-console » : défini, il le garde."""
+        self.lance(
+            DQ.logs_remove_shell("vm-a", "virsh", "sudo "),
+            FAUX_DOMAINES="vm-a-console",
+        )
+        self.assertIn("vm-a-console.log", self.restants())
+        self.assertNotIn("vm-a.log", self.restants())
+
+    def test_a_console_named_domain_spares_the_console_of_its_base(self):
+        self.lance(
+            DQ.logs_remove_shell("vm-a-console", "virsh", "sudo "),
+            FAUX_DOMAINES="vm-a",
+        )
+        self.assertIn("vm-a-console.log", self.restants())
+
+    def test_a_name_still_listed_keeps_its_logs(self):
+        """Un destroy raté puis un undefine réussi laissent le domaine
+        tourner en transitoire : ses journaux restent."""
+        self.lance(DQ.logs_remove_shell("vm-a", "virsh", "sudo "), FAUX_DOMAINES="vm-a")
+        self.assertEqual(sorted(JOURNAUX_VM_A + VOISINS), self.restants())
+
+    def test_an_unreadable_domain_list_removes_nothing(self):
+        code, _ = self.lance(
+            DQ.logs_remove_shell("vm-a", "virsh", "sudo "), FAUX_LIST_RC=1
+        )
+        self.assertEqual(0, code)
+        self.assertEqual(sorted(JOURNAUX_VM_A + VOISINS), self.restants())
+
+    def test_a_name_is_never_a_pattern(self):
+        (self.journaux / "vm-*.log").write_text("x")
+        self.lance(DQ.logs_remove_shell("vm-*", "virsh", "sudo "))
+        self.assertEqual(sorted(JOURNAUX_VM_A + VOISINS), self.restants())
+
+    def test_a_hidden_or_path_name_removes_nothing(self):
+        for nom in ("", ".vm-a", "../vm-a", "vm/a"):
+            self.assertEqual(":", DQ.logs_remove_shell(nom, "virsh", "sudo "))
+
+    def test_the_removal_runs_with_the_given_privilege(self):
+        _, appels = self.lance(DQ.logs_remove_shell("vm-a", "virsh", "sudo "))
+        self.assertTrue([a for a in appels if a.startswith("sudo sh -c")], appels)
+
+
+class LesProprietairesDUnJournal(unittest.TestCase):
+    def test_owners_by_shape(self):
+        self.assertEqual({"a"}, DQ.log_owners("a.log.3.gz"))
+        self.assertEqual({"a-console", "a"}, DQ.log_owners("a-console.log.1"))
+        self.assertEqual({"a.log.1"}, DQ.log_owners("a.log.1.log"))
+        self.assertEqual({"-console"}, DQ.log_owners("-console.log"))
+        for autre in ("a.txt", ".a.log", "a.log.123", "a.log.gz"):
+            self.assertEqual(set(), DQ.log_owners(autre))
+
+    def test_an_orphan_has_no_defined_owner(self):
+        self.assertEqual(
+            sorted(JOURNAUX_VM_A + ["vm-ab.log", "vm-a.log.1.log"]),
+            sorted(DQ.log_orphans(JOURNAUX_VM_A + VOISINS, {"vm-b"})),
+        )
+
+    def test_a_helper_log_of_a_defined_domain_stays(self):
+        """virtiofsd écrit « <id>-<nom>-<alias>-virtiofsd.log » à côté des
+        journaux de la VM : il est vivant tant qu'elle est définie."""
+        aides = ["3-vm-a-fs0-virtiofsd.log", "vm-a-fs1-virtiofsd.log"]
+        self.assertEqual([], DQ.log_orphans(aides, {"vm-a"}))
+        self.assertEqual(sorted(aides), sorted(DQ.log_orphans(aides, {"vm-b"})))
+
+    def test_either_owner_of_a_console_log_keeps_it(self):
+        for definis in ({"vm-a"}, {"vm-a-console"}):
+            self.assertNotIn("vm-a-console.log", DQ.log_orphans(JOURNAUX_VM_A, definis))
+
+
+class LesCheminsDeSuppression(JournauxBase):
+    """Chaque suppression du menu efface les journaux APRÈS un undefine
+    réussi, et seulement alors."""
+
+    def menu(self, entrees, methode, domaines=("vm-a",)):
+        todo = TODO.__new__(TODO)
+        todo.execute = mock.MagicMock()
+        todo._qemu_list_vms = lambda: None
+        todo._qemu_list_domains = lambda: list(domaines)
+        with (
+            mock.patch("builtins.input", side_effect=entrees),
+            mock.patch("builtins.print"),
+            mock.patch("script.todo.qemu_manage.bypass_menage", return_value=0),
+        ):
+            getattr(todo, methode)()
+        return todo.execute.exec_command_live.call_args.args[0]
+
+    def fantome(self):
+        def faux_run(argv, **_kw):
+            if "domblklist" in argv:
+                sortie = " file  disk  vda  /n/existe/pas.qcow2\n"
+                return subprocess.CompletedProcess(argv, 0, sortie, "")
+            return subprocess.CompletedProcess(argv, 1, "", "")
+
+        with (
+            mock.patch.object(TODO, "_qemu_c_env", lambda self: None, create=True),
+            mock.patch("script.todo.qemu_manage.virsh_argv", lambda *a: list(a)),
+            mock.patch("script.todo.qemu_manage.subprocess.run", side_effect=faux_run),
+        ):
+            return self.menu(["y"], "_cleanup_ghost_domains")
+
+    def commandes(self):
+        return {
+            "suppression": self.menu(["1", "n", "y"], "_qemu_delete_vm"),
+            "fantôme": self.fantome(),
+        }
+
+    def test_each_path_removes_the_logs_after_undefine(self):
+        for chemin, cmd in self.commandes().items():
+            with self.subTest(chemin):
+                for nom in JOURNAUX_VM_A:
+                    (self.journaux / nom).write_text("x")
+                code, appels = self.lance(cmd)
+                self.assertEqual(0, code)
+                self.assertEqual(sorted(VOISINS), self.restants())
+                undefine = [i for i, a in enumerate(appels) if " undefine " in a]
+                retrait = [i for i, a in enumerate(appels) if "sudo sh -c" in a]
+                self.assertTrue(undefine and retrait, appels)
+                self.assertLess(max(undefine), min(retrait))
+
+    def test_a_failed_undefine_keeps_the_logs(self):
+        for chemin, cmd in self.commandes().items():
+            with self.subTest(chemin):
+                code, _ = self.lance(cmd, FAUX_UNDEFINE_RC=1)
+                self.assertNotEqual(0, code)
+                self.assertEqual(sorted(JOURNAUX_VM_A + VOISINS), self.restants())
+
+    def test_the_probe_cleanup_removes_its_logs(self):
+        sonde = "erplibre-fwprobe-0a1b2c3d"
+        (self.journaux / f"{sonde}.log").write_text("x")
+        cmd = self.menu(["y"], "_cleanup_probe_domains", domaines=(sonde,))
+        code, _ = self.lance(cmd)
+        self.assertEqual(0, code)
+        self.assertNotIn(f"{sonde}.log", self.restants())
+        self.assertIn("vm-a.log", self.restants())
+
+
+class LeNettoyageDesJournaux(unittest.TestCase):
+    """L'étape du menu Nettoyer QEMU : liste, confirme, « sudo rm -f »."""
+
+    REP = "/var/log/libvirt/qemu"
+
+    def _nettoyer(self, reponse, domaines="vm-b\nvm-a-console\n"):
+        todo = TODO.__new__(TODO)
+        todo.execute = mock.Mock()
+        todo._qemu_virsh_read = lambda *a: (
+            domaines if a == ("list", "--all", "--name") else None
+        )
+        todo._qemu_find_files = lambda rep, motif: [
+            (10, f"{rep}/{f}") for f in JOURNAUX_VM_A + VOISINS
+        ]
+        demande = mock.Mock(return_value=reponse)
+        with (
+            mock.patch.object(DQ, "LIBVIRT_LOG_DIR", self.REP),
+            mock.patch("builtins.input", demande),
+            mock.patch("sys.stdout"),
+        ):
+            todo._cleanup_libvirt_logs()
+        cmds = [c.args[0] for c in todo.execute.exec_command_live.call_args_list]
+        return cmds, demande.called
+
+    def test_only_logs_of_undefined_domains_are_removed(self):
+        cmds, _ = self._nettoyer("y")
+        self.assertEqual(1, len(cmds))
+        offerts = set(cmds[0].removeprefix("sudo rm -f ").split())
+        # vm-a-console.log* et vm-b-console.log sont aussi les journaux
+        # QEMU des domaines définis « vm-a-console » et de la console de
+        # « vm-b » : gardés.
+        attendus = {
+            f"{self.REP}/{f}"
+            for f in (
+                "vm-a.log",
+                "vm-a.log.1",
+                "vm-a.log.2.gz",
+                "vm-ab.log",
+                "vm-a.log.1.log",
+            )
+        }
+        self.assertEqual(attendus, offerts)
+
+    def test_refusal_runs_nothing(self):
+        self.assertEqual(([], True), self._nettoyer("n"))
+
+    def test_an_unreadable_domain_list_asks_nothing(self):
+        self.assertEqual(([], False), self._nettoyer("y", domaines=None))
+
+    def test_nothing_orphan_asks_nothing(self):
+        tous = "vm-a\nvm-ab\nvm-b\nvm-a.log.1\n"
+        self.assertEqual(([], False), self._nettoyer("y", domaines=tous))
+
+    def test_the_cleanup_menu_runs_this_step(self):
+        todo = TODO.__new__(TODO)
+        todo._qemu_list_domains = lambda: []
+        todo._qemu_find_files = lambda *a: []
+        todo._qemu_split_orphans = lambda orphelins: ([], [])
+        for etape in (
+            "_cleanup_ghost_domains",
+            "_cleanup_probe_domains",
+            "_cleanup_virtinst_dirs",
+            "_cleanup_libvirt_logs",
+            "_cleanup_delete_files",
+            "_cleanup_ssh_config",
+            "_cleanup_stale_leases",
+        ):
+            setattr(todo, etape, mock.Mock())
+        with mock.patch("sys.stdout"):
+            todo._qemu_cleanup()
+        todo._cleanup_libvirt_logs.assert_called_once_with()
 
 
 if __name__ == "__main__":

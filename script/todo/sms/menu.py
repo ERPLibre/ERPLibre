@@ -844,7 +844,7 @@ def _reset(todo, state) -> None:
     detruit = True
     # La reservation DHCP posee par deploy_qemu.py part avant la definition,
     # qui seule dit quelle MAC la VM portait.
-    from script.qemu.deploy_qemu import ip_release_shell
+    from script.qemu.deploy_qemu import ip_release_shell, logs_remove_shell
 
     subprocess.run(
         [
@@ -880,6 +880,18 @@ def _reset(todo, state) -> None:
         # rendrait cette VM orpheline invisible.
         print(f"  ❌ {t('sms_reset_failed')}")
         return
+    # Les journaux libvirt de la VM, que « undefine » garde : seulement
+    # apres un undefine reussi.
+    subprocess.run(
+        [
+            "sh",
+            "-c",
+            logs_remove_shell(nom, "sudo virsh --connect qemu:///system", "sudo "),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
     state.reset()
     spec_mod.save(state)
     spec_mod.forget_secret(state.spec.materiel)

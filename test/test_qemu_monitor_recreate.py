@@ -854,15 +854,25 @@ class TestLaCommandeDEffacement(unittest.TestCase):
 
     FAUX_DOMAINES : domaines que « list » connaît ; FAUX_UUID : ce que rend
     « domuuid » ; FAUX_LIST_RC : code de « list » (virsh illisible) ;
-    FAUX_UNDEFINE_RC : code de « undefine »."""
+    FAUX_UNDEFINE_RC : code de « undefine ». Comme libvirt, un undefine
+    réussi retire le domaine de « list »."""
 
     VIRSH = """#!/bin/bash
 echo "virsh $*" >> "$FAUX_JOURNAL"
+retires="$FAUX_JOURNAL.retires"
 case " $* " in
   *" list "*) [ "${FAUX_LIST_RC:-0}" = 0 ] || exit "$FAUX_LIST_RC"
-    for d in $FAUX_DOMAINES; do echo "$d"; done ;;
+    for d in $FAUX_DOMAINES; do
+      grep -qxF -- "$d" "$retires" 2>/dev/null || echo "$d"
+    done ;;
   *" domuuid "*) echo "$FAUX_UUID" ;;
-  *" undefine "*) exit "${FAUX_UNDEFINE_RC:-0}" ;;
+  *" undefine "*) rc="${FAUX_UNDEFINE_RC:-0}"
+    if [ "$rc" = 0 ]; then
+      for d in $FAUX_DOMAINES; do
+        case " $* " in *" $d "*) echo "$d" >> "$retires" ;; esac
+      done
+    fi
+    exit "$rc" ;;
 esac
 exit 0
 """
@@ -946,6 +956,100 @@ exec "$@"
         )
         self.assertEqual(1, res.returncode)
         self.assertEqual([], self.rm(appels))
+
+
+class TestLesJournauxDuDomaineEfface(unittest.TestCase):
+    """delete_vm_cmd et recreate_delete_cmd effacent les journaux libvirt du
+    domaine une fois l'undefine réussi, et seulement alors. Le répertoire
+    des journaux est un répertoire jetable ; virsh et sudo sont les
+    doublures de TestLaCommandeDEffacement."""
+
+    VIRSH = TestLaCommandeDEffacement.VIRSH
+    SUDO = TestLaCommandeDEffacement.SUDO
+    lance = TestLaCommandeDEffacement.lance
+
+    JOURNAUX = ["vm-a.log", "vm-a.log.1", "vm-a-console.log"]
+    VOISINS = ["vm-ab.log", "vm-b-console.log"]
+
+    def setUp(self):
+        from script.qemu import deploy_qemu as DQ
+        from script.todo import qemu_privilege
+
+        rep = tempfile.TemporaryDirectory()
+        self.addCleanup(rep.cleanup)
+        self.rep = Path(rep.name)
+        for nom in self.JOURNAUX + self.VOISINS:
+            (self.rep / nom).write_text("x")
+        # Hors root, l'effacement passe par sudo, que les tests repèrent :
+        # euid figé pour qu'un lancement en root suive le même chemin.
+        for garde in (
+            mock.patch.object(DQ, "LIBVIRT_LOG_DIR", str(self.rep)),
+            mock.patch.object(qemu_privilege, "sudo_prefix", lambda: ""),
+            mock.patch.object(qemu_privilege.os, "geteuid", lambda: 1000),
+        ):
+            garde.start()
+            self.addCleanup(garde.stop)
+
+    def restants(self):
+        return sorted(os.listdir(self.rep))
+
+    def lance_suppression(self, uuid="uuid-ancien", **env_faux):
+        """delete_vm_cmd, jouée sous bash comme lance() joue la recréation."""
+        with mock.patch.object(mon, "sudo_prefix", lambda: ""):
+            cmd = mon.delete_vm_cmd("vm-a", True, uuid)
+        with mock.patch.object(mon, "recreate_delete_cmd", lambda n, u: cmd):
+            return self.lance(uuid, **env_faux)
+
+    def test_the_recreation_removes_the_logs_of_the_old_domain(self):
+        res, _ = self.lance(FAUX_DOMAINES="vm-a", FAUX_UUID="uuid-ancien")
+        self.assertEqual(0, res.returncode, res.stdout)
+        self.assertEqual(sorted(self.VOISINS), self.restants())
+
+    def test_an_absent_domain_leaves_no_logs_to_the_new_one(self):
+        res, _ = self.lance(FAUX_DOMAINES="vm-autre")
+        self.assertEqual(0, res.returncode, res.stdout)
+        self.assertEqual(sorted(self.VOISINS), self.restants())
+
+    def test_a_refused_or_failed_recreation_keeps_the_logs(self):
+        tous = sorted(self.JOURNAUX + self.VOISINS)
+        for cas in (
+            {"FAUX_DOMAINES": "vm-a", "FAUX_UUID": "uuid-autre"},
+            {"FAUX_LIST_RC": 1, "FAUX_DOMAINES": "vm-a"},
+            {
+                "FAUX_DOMAINES": "vm-a",
+                "FAUX_UUID": "uuid-ancien",
+                "FAUX_UNDEFINE_RC": 1,
+            },
+        ):
+            with self.subTest(**cas):
+                res, _ = self.lance(**cas)
+                self.assertEqual(1, res.returncode)
+                self.assertEqual(tous, self.restants())
+
+    def test_the_deletion_removes_the_logs_after_undefine(self):
+        res, appels = self.lance_suppression(
+            FAUX_DOMAINES="vm-a", FAUX_UUID="uuid-ancien"
+        )
+        self.assertEqual(0, res.returncode, res.stdout)
+        self.assertEqual(sorted(self.VOISINS), self.restants())
+        undefine = [i for i, a in enumerate(appels) if " undefine " in a]
+        retrait = [i for i, a in enumerate(appels) if a.startswith("sudo sh -c")]
+        self.assertTrue(undefine and retrait, appels)
+        self.assertLess(max(undefine), min(retrait))
+
+    def test_a_refused_or_failed_deletion_keeps_the_logs(self):
+        tous = sorted(self.JOURNAUX + self.VOISINS)
+        for cas in (
+            {"FAUX_DOMAINES": "vm-a", "FAUX_UUID": "uuid-autre"},
+            {
+                "FAUX_DOMAINES": "vm-a",
+                "FAUX_UUID": "uuid-ancien",
+                "FAUX_UNDEFINE_RC": 1,
+            },
+        ):
+            with self.subTest(**cas):
+                self.lance_suppression(**cas)
+                self.assertEqual(tous, self.restants())
 
 
 FAUX_QM = """#!/bin/sh

@@ -436,6 +436,15 @@ definition. To fully recreate a VM with the same name, `destroy` + `undefine`
 it first, then redeploy with `--force` to overwrite its kept disk: while the
 domain is still defined, the deployment is refused, even with `--force`.
 
+`undefine` keeps the VM's libvirt logs in `/var/log/libvirt/qemu`:
+`<vm>.log`, `<vm>-console.log` and their rotations. Every deletion path of the
+project removes them once `undefine` has succeeded, and only them; a VM
+removed by hand leaves them, and **TODO › Execute › Deploy › QEMU/KVM ›
+Troubleshoot › Clean up QEMU (orphan files)** offers, with their size and
+after confirmation, the logs whose domain is no longer defined. A log that
+may belong to a defined domain — `a-console.log` is both the console of `a`
+and the QEMU log of `a-console` — is never offered.
+
 ## The VMs' subnet
 
 Every VM deployed here lives in the libvirt network `default`, which serves a

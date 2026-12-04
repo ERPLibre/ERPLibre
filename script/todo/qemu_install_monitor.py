@@ -40,6 +40,7 @@ from script.test.journal_odoo import IGNORE_AVERTISSEMENT, IGNORE_ERREUR
 from script.todo.qemu_privilege import LIBVIRT_URI as URI
 from script.todo.qemu_privilege import (
     ip_release_cmd,
+    logs_remove_cmd,
     sudo_prefix,
     virsh_argv,
 )
@@ -2837,8 +2838,9 @@ def _refus_autre_domaine(name: str) -> str:
 
 def delete_vm_cmd(name: str, with_disks: bool, uuid: str = "") -> str:
     """Efface la VM sur l'HÔTE. Même séquence que « TODO._qemu_delete_vm » :
-    arrêt, retrait de la définition (nvram si UEFI, repli sinon), puis les
-    disques à la demande.
+    arrêt, retrait de la définition (nvram si UEFI, repli sinon), ses
+    journaux libvirt quand ce retrait a réussi, puis les disques à la
+    demande.
 
     `uuid` arme un GARDE. Le suivi se rouvre sur un manifeste passé, et un nom
     de domaine se réemploie : « erplibre-ubuntu-2604 » d'un run de mars n'est
@@ -2861,6 +2863,7 @@ def delete_vm_cmd(name: str, with_disks: bool, uuid: str = "") -> str:
         f"{sudo_prefix()}virsh --connect {URI} "
         f"undefine {q} --nvram 2>/dev/null "
         f"|| {sudo_prefix()}virsh --connect {URI} undefine {q}"
+        f" && {logs_remove_cmd(name)}"
     )
     if with_disks:
         disk = shlex.quote(f"/var/lib/libvirt/images/{name}.qcow2")
@@ -2879,8 +2882,10 @@ def recreate_delete_cmd(name: str, uuid: str) -> str:
     l'UUID gardé dans la session : un nom repris par une autre VM est
     refusé, et une session qui n'a pas d'UUID ne peut rien prouver, donc
     refuse aussi. Un domaine absent ne laisse que son disque et son seed,
-    que la création refuserait d'écraser : ils partent. Sort en 1 sur tout
-    refus, sans rien avoir effacé."""
+    que la création refuserait d'écraser : ils partent. Les journaux
+    libvirt du nom partent dès que le domaine n'est plus défini, avant que
+    le nouveau n'y écrive. Sort en 1 sur tout refus, sans rien avoir
+    effacé."""
     q = shlex.quote(name)
     v = f"{sudo_prefix()}virsh --connect {URI}"
     if uuid:
@@ -2907,6 +2912,7 @@ def recreate_delete_cmd(name: str, uuid: str) -> str:
         + f"{v} destroy {q} 2>/dev/null; "
         f"{v} undefine {q} --nvram 2>/dev/null || {v} undefine {q} || exit 1; "
         f"fi; "
+        f"{logs_remove_cmd(name)}; "
         f"sudo rm -f {disk} {seed}"
     )
 
