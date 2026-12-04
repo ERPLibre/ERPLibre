@@ -321,8 +321,52 @@ class TestRemove(Base):
         self.assertTrue(
             os.path.isdir(os.path.join(self.principal, ".venv.erplibre"))
         )
-        self.assertEqual(
-            runner.lst[-1][0], ["git", "worktree", "remove", "--force", chemin]
+        self.assertIn(
+            ["git", "worktree", "remove", "--force", chemin],
+            [argv for argv, _cwd in runner.lst],
+        )
+
+    def test_a_folder_git_leaves_behind_is_erased_then_pruned(self):
+        # Le faux runner n'efface rien : le dossier reste comme après un
+        # « git worktree remove » qui retire l'entrée mais pas le dossier.
+        chemin, _ = self.creer()
+        runner = Runner()
+        self.assertEqual(wt.remove(chemin, runner=runner), chemin)
+        self.assertFalse(os.path.lexists(chemin))
+        self.assertEqual(runner.lst[-1][0], ["git", "worktree", "prune"])
+
+    def test_a_read_only_folder_does_not_keep_the_checkout(self):
+        chemin, _ = self.creer()
+        bloque = os.path.join(chemin, "odoo12.0", "addons", "lecture")
+        os.makedirs(bloque)
+        with open(os.path.join(bloque, "f.py"), "w") as fichier:
+            fichier.write("x = 1\n")
+        os.chmod(bloque, 0o555)
+        self.addCleanup(
+            lambda: os.path.isdir(bloque) and os.chmod(bloque, 0o755)
+        )
+        wt.remove(chemin, runner=Runner())
+        self.assertFalse(os.path.lexists(chemin))
+
+    def test_what_cannot_be_erased_is_refused_and_named(self):
+        chemin, _ = self.creer()
+        runner = Runner()
+        with mock.patch.object(wt, "_rmtree_force"):
+            with self.assertRaises(wt.Refused) as refus:
+                wt.remove(chemin, runner=runner)
+        self.assertIn(chemin, refus.exception.args[0])
+        self.assertEqual(runner.avec("prune"), [])
+
+    @unittest.skipUnless(os.path.isdir("/proc"), "/proc absent")
+    def test_a_process_inside_is_named(self):
+        chemin, _ = self.creer()
+        dedans = subprocess.Popen(
+            [sys.executable, "-c", "import time; time.sleep(30)"], cwd=chemin
+        )
+        self.addCleanup(dedans.wait)
+        self.addCleanup(dedans.kill)
+        self.assertTrue(
+            any(h.startswith(f"{dedans.pid} ") for h in wt._holders(chemin))
         )
 
 
