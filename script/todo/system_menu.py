@@ -1102,8 +1102,7 @@ class SystemMenuMixin:
             elif status == "14":
                 self._system_watch()
             elif status == "15":
-                print("\n".join(lignes_aide()))
-                print()
+                self._system_aide()
             elif status == "16":
                 # Le même audit que Production › Audit de l'hôte, avec le
                 # profil d'hôte `local` : mesuré sur une durée, là où le
@@ -1111,6 +1110,11 @@ class SystemMenuMixin:
                 self._ops_perf_audit()
             else:
                 print(t("Command not found !"))
+
+    def _system_aide(self):
+        """L'aide-mémoire des commandes, affiché ; rien ne s'exécute."""
+        print("\n".join(lignes_aide()))
+        print()
 
     def _system_diagnostic(self):
         faits = system_diagnostic.collecter(".")

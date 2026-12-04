@@ -916,7 +916,7 @@ class TestOpsSettingsMenuNumbering(MenuCoherence, unittest.TestCase):
 
 
 class TestSystemMenuNumbering(MenuCoherence, unittest.TestCase):
-    """L'audit de performance [10] passe par le même chemin que Production
+    """L'audit de performance [16] passe par le même chemin que Production
     › Audit de l'hôte : le profil d'hôte `local` s'y applique."""
 
     SOURCE = TODO_DIR / "system_menu.py"
@@ -934,6 +934,12 @@ class TestSystemMenuNumbering(MenuCoherence, unittest.TestCase):
         "CPU memory per process": "_system_cpu",
         "GPU memory per process": "_system_gpu",
         "Swap memory": "_system_swap",
+        "File descriptors": "_system_fd",
+        "Input/output (IO)": "_system_io",
+        "Crashes (coredumps)": "_system_crash",
+        "System logs": "_system_journal",
+        "Background watch": "_system_watch",
+        "Command cheat sheet": "_system_aide",
         "Performance audit of this machine": "_ops_perf_audit",
     }
 

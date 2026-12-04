@@ -174,7 +174,9 @@ class TestLaNavigation(Banc):
         self.assertIn("[15] 📋", texte)
         self.assertLess(texte.index("[13] "), texte.index("[14] "))
         self.assertLess(texte.index("[14] "), texte.index("[15] "))
-        self.assertNotIn("[16] ", texte)
+        # [16] est l'audit de performance, ajouté après l'aide-mémoire.
+        self.assertLess(texte.index("[15] "), texte.index("[16] "))
+        self.assertNotIn("[17] ", texte)
 
     def test_entry_15_prints_the_cheat_sheet_with_the_watch_commands(self):
         with mock.patch("click.prompt", side_effect=["15", "0"]):
