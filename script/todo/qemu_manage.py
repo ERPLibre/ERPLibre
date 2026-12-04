@@ -3331,6 +3331,9 @@ class QemuManageMixin:
         self._cleanup_ghost_domains()
         # 2b) Domaines de sonde firmware (sans disque, donc hors du 2).
         self._cleanup_probe_domains()
+        # 2c) Répertoires de journal virt-install (hors de libvirt, donc
+        # hors du 1).
+        self._cleanup_virtinst_dirs()
         # 3) Doublons d'images nommées par codename (avant /releases/).
         dups = [
             (s, p)
@@ -3453,6 +3456,102 @@ class QemuManageMixin:
             )
             print(f"{t('Will execute:')} {cmd}")
             self.execute.exec_command_live(cmd, source_erplibre=False)
+        print(f"✅ {t('Cleanup done.')}")
+
+    # Racine où deploy_qemu.py crée le répertoire de journal de virt-install.
+    VIRTINST_RACINE = "/var/tmp"
+    # Préfixe de ce répertoire : un par appel (« erplibre-virtinst-<mkdtemp> »)
+    # ou, dans les versions qui le partageaient, un par uid
+    # (« erplibre-virtinst-0 »). Les deux formes en relèvent.
+    VIRTINST_PREFIXE = "erplibre-virtinst-"
+    # Un répertoire dont un fichier a bougé depuis ce nombre de minutes passe
+    # pour encore servi : un appel qui démarre n'a pas encore ouvert son
+    # journal, et la vérification des descripteurs ne le verrait pas.
+    VIRTINST_RECENT_MIN = 10
+
+    @classmethod
+    def _virtinst_scan_cmd(cls, racine=None):
+        """Ligne sh, à lancer en root, qui décrit les répertoires virt-install.
+
+        Une ligne « D<tab>taille<tab>récent<tab>chemin » par répertoire (pas
+        un lien) sous `racine`, « récent » valant 1 quand un fichier y a
+        bougé depuis VIRTINST_RECENT_MIN minutes ; puis une ligne
+        « U<tab>cible » par descripteur ouvert, dans n'importe quel
+        processus, sur un chemin qui commence par le préfixe. Les
+        répertoires sont 0700 et souvent à root : seule une lecture en root
+        en donne la taille et l'âge des fichiers.
+        """
+        motif = f"{racine or cls.VIRTINST_RACINE}/{cls.VIRTINST_PREFIXE}"
+        q = shlex.quote(motif)
+        return (
+            f"for d in {q}*; do "
+            '[ -d "$d" ] && [ ! -L "$d" ] || continue; '
+            'printf "D\\t%s\\t%s\\t%s\\n" "$(du -sb -- "$d" | cut -f1)" '
+            f'"$(find "$d" -mmin -{cls.VIRTINST_RECENT_MIN} -print -quit'
+            ' | grep -c .)" "$d"; done; '
+            f"find /proc/[0-9]*/fd -lname {shlex.quote(motif + '*')}"
+            " -printf 'U\\t%l\\n' 2>/dev/null; true"
+        )
+
+    @classmethod
+    def _virtinst_orphans(cls, sortie, racine=None):
+        """[(taille, chemin)] des répertoires virt-install qu'on peut retirer.
+
+        Lit la sortie de _virtinst_scan_cmd. Écarte un répertoire récent, un
+        répertoire sous lequel un processus tient un fichier ouvert, et tout
+        chemin qui n'a pas exactement la forme racine/préfixe + lettres,
+        chiffres ou « _ » : le chemin part dans un « rm -rf », et la sortie
+        d'un shell ne vaut pas preuve.
+        """
+        base = re.escape(f"{racine or cls.VIRTINST_RACINE}/{cls.VIRTINST_PREFIXE}")
+        forme = re.compile(rf"^{base}[A-Za-z0-9_]+$")
+        sous = re.compile(rf"^({base}[A-Za-z0-9_]+)(?:/|$)")
+        trouves, tenus = [], set()
+        for ligne in sortie.splitlines():
+            champs = ligne.split("\t")
+            if champs[0] == "U" and len(champs) == 2:
+                m = sous.match(champs[1])
+                if m:
+                    tenus.add(m.group(1))
+            elif champs[0] == "D" and len(champs) == 4:
+                taille, recent, chemin = champs[1:]
+                if forme.match(chemin) and recent == "0" and taille.isdigit():
+                    trouves.append((int(taille), chemin))
+        return [(taille, chemin) for taille, chemin in trouves if chemin not in tenus]
+
+    def _cleanup_virtinst_dirs(self):
+        """Répertoires de journal virt-install restés -> propose de les retirer.
+
+        deploy_qemu.py retire le sien à la fin de chaque appel ; il n'en
+        reste que si le processus a été tué avant, ou celui, partagé, d'une
+        version antérieure. Ils ne contiennent qu'un journal de virt-install.
+        """
+        try:
+            res = subprocess.run(
+                ["sudo", "sh", "-c", self._virtinst_scan_cmd()],
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+        except (OSError, subprocess.SubprocessError):
+            return
+        restes = self._virtinst_orphans(res.stdout)
+        if not restes:
+            return
+        total = sum(taille for taille, _ in restes)
+        print(
+            f"\n{t('virt-install log directories left by an interrupted deploy:')}"
+            f" {self._human_size(total)}, {len(restes)}"
+        )
+        for taille, chemin in sorted(restes, key=lambda o: -o[0]):
+            print(f"  {self._human_size(taille):>9}  {chemin}")
+        if not self._is_yes(input(t("Delete these directories? (y/N): "))):
+            print(t("Cancelled."))
+            return
+        chemins = " ".join(shlex.quote(chemin) for _, chemin in restes)
+        cmd = f"sudo rm -rf -- {chemins}"
+        print(f"{t('Will execute:')} {cmd}")
+        self.execute.exec_command_live(cmd, source_erplibre=False)
         print(f"✅ {t('Cleanup done.')}")
 
     def _ssh_entry_alive(self, content, nom, domains, adresses, distantes):

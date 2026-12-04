@@ -467,5 +467,137 @@ class TestLesDomainesDeSonde(unittest.TestCase):
         self.assertEqual([], self._nettoyer("n"))
 
 
+# Des noms inventés, de la forme que donne mkdtemp et de celle, par uid, des
+# versions qui partageaient le répertoire.
+VI = "/var/tmp/erplibre-virtinst-"
+
+
+class TestLesRepertoiresVirtinstLus(unittest.TestCase):
+    """_virtinst_orphans : ce qui part au « rm -rf », et ce qui reste."""
+
+    def test_an_old_per_call_dir_and_the_old_shared_one_are_offered(self):
+        sortie = f"D\t4096\t0\t{VI}k3j_x9q2\nD\t81920\t0\t{VI}0\n"
+        self.assertEqual(
+            [(4096, f"{VI}k3j_x9q2"), (81920, f"{VI}0")],
+            TODO._virtinst_orphans(sortie),
+        )
+
+    def test_a_recent_dir_stays(self):
+        # Un appel qui démarre n'a pas encore ouvert son journal.
+        self.assertEqual([], TODO._virtinst_orphans(f"D\t10\t1\t{VI}abc\n"))
+
+    def test_a_dir_held_open_by_a_process_stays(self):
+        sortie = (
+            f"D\t10\t0\t{VI}abc\nD\t20\t0\t{VI}abd\n"
+            f"U\t{VI}abc/virt-manager/virt-install.log\n"
+        )
+        self.assertEqual([(20, f"{VI}abd")], TODO._virtinst_orphans(sortie))
+
+    def test_an_open_file_in_a_longer_name_does_not_hold_a_shorter_one(self):
+        # « …-ab » ne doit pas protéger par préfixe « …-abc ».
+        sortie = f"D\t10\t0\t{VI}ab\nU\t{VI}abc/x.log\n"
+        self.assertEqual([(10, f"{VI}ab")], TODO._virtinst_orphans(sortie))
+
+    def test_a_path_of_any_other_shape_never_reaches_rm(self):
+        for chemin in (
+            f"{VI}",
+            f"{VI}a b",
+            f"{VI}../etc",
+            f"{VI}abc/sous",
+            "/var/tmp/autre-chose",
+            "/tmp/erplibre-virtinst-abc",
+        ):
+            with self.subTest(chemin=chemin):
+                self.assertEqual([], TODO._virtinst_orphans(f"D\t10\t0\t{chemin}\n"))
+
+    def test_an_unreadable_size_skips_the_dir(self):
+        self.assertEqual([], TODO._virtinst_orphans(f"D\t\t0\t{VI}abc\n"))
+
+
+class TestLeBalayageVirtinstReel(unittest.TestCase):
+    """La ligne sh, lancée pour de vrai sur une racine temporaire."""
+
+    def test_only_the_old_free_dir_comes_out(self):
+        import subprocess
+        import tempfile
+        import time
+
+        with tempfile.TemporaryDirectory() as racine:
+            prefixe = os.path.join(racine, TODO.VIRTINST_PREFIXE)
+            vieux = time.time() - 3600
+
+            def creer(suffixe, age):
+                rep = prefixe + suffixe
+                os.makedirs(os.path.join(rep, "virt-manager"))
+                journal = os.path.join(rep, "virt-manager", "virt-install.log")
+                with open(journal, "w") as fh:
+                    fh.write("journal\n")
+                for chemin in (journal, os.path.join(rep, "virt-manager"), rep):
+                    os.utime(chemin, (age, age))
+                return rep, journal
+
+            libre, _ = creer("libre", vieux)
+            creer("recent", time.time())
+            tenu, journal_tenu = creer("tenu", vieux)
+            # Vieux lui aussi : seul le test du lien doit l'écarter.
+            os.symlink(libre, prefixe + "lien")
+            os.utime(prefixe + "lien", (vieux, vieux), follow_symlinks=False)
+            with open(journal_tenu) as garde:
+                self.assertTrue(garde.readable())
+                sortie = subprocess.run(
+                    ["sh", "-c", TODO._virtinst_scan_cmd(racine=racine)],
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                    check=True,
+                ).stdout
+            self.assertEqual(
+                [libre],
+                [c for _, c in TODO._virtinst_orphans(sortie, racine=racine)],
+            )
+            self.assertIn(f"U\t{journal_tenu}", sortie)
+
+
+class TestLeNettoyageVirtinst(unittest.TestCase):
+    """Le menu liste, confirme, puis retire par « sudo rm -rf »."""
+
+    SORTIE = f"D\t4096\t0\t{VI}k3j_x9q2\nD\t10\t1\t{VI}frais\n"
+
+    def _nettoyer(self, reponse, sortie=SORTIE):
+        todo = todo_avec({})
+        todo.execute = mock.Mock()
+        demande = mock.Mock(return_value=reponse)
+        with (
+            mock.patch(
+                "script.todo.qemu_manage.subprocess.run",
+                return_value=mock.Mock(stdout=sortie, returncode=0),
+            ),
+            mock.patch("builtins.input", demande),
+            mock.patch("sys.stdout"),
+        ):
+            todo._cleanup_virtinst_dirs()
+        cmds = [c.args[0] for c in todo.execute.exec_command_live.call_args_list]
+        return cmds, demande.called
+
+    def test_the_old_dir_alone_is_removed(self):
+        cmds, _ = self._nettoyer("y")
+        self.assertEqual([f"sudo rm -rf -- {VI}k3j_x9q2"], cmds)
+
+    def test_refusal_runs_nothing(self):
+        self.assertEqual(([], True), self._nettoyer("n"))
+
+    def test_nothing_left_asks_nothing(self):
+        self.assertEqual(([], False), self._nettoyer("y", sortie=""))
+
+    def test_deploy_qemu_still_creates_dirs_of_this_shape(self):
+        # Le préfixe et la racine sont recopiés de deploy_qemu.py : si l'un
+        # change là-bas sans ici, le ménage ne verrait plus rien.
+        racine = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(os.path.join(racine, "script/qemu/deploy_qemu.py")) as fh:
+            source = fh.read()
+        self.assertIn(TODO.VIRTINST_PREFIXE, source)
+        self.assertIn(TODO.VIRTINST_RACINE, source)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
