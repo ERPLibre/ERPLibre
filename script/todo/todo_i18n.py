@@ -11288,6 +11288,15 @@ TRANSLATIONS = {
         "fr": "Retirer ces domaines de sonde ? (o/N, défaut : non) : ",
         "en": "Remove these probe domains? (y/N, default: no): ",
     },
+    "virt-install log directories left by an interrupted deploy:": {
+        "fr": "Répertoires de journal virt-install laissés par un déploiement"
+        " interrompu :",
+        "en": "virt-install log directories left by an interrupted deploy:",
+    },
+    "Delete these directories? (y/N): ": {
+        "fr": "Effacer ces répertoires ? (o/N, défaut : non) : ",
+        "en": "Delete these directories? (y/N, default: no): ",
+    },
     "Stale codename-named Ubuntu images (duplicates):": {
         "fr": "Images Ubuntu nommées par codename (doublons) :",
         "en": "Stale codename-named Ubuntu images (duplicates):",
