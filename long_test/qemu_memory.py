@@ -7,9 +7,9 @@ Une vraie Debian 13 (image « generic », noyau standard) déployée par
 deploy_qemu.py avec un ballon et un périphérique virtio-mem : RAM 2 Gio
 au démarrage, RAM de démarrage 3 Gio (le plafond du ballon), 6 Gio
 atteignables VM allumée. Chaque étape passe par ce que le menu lance —
-hw.live_memory_state, hw.live_memory_plan, hw.hw_plan, hw.build_want — et
-non par une copie de leur logique ; seules les commandes partent sans
-question.
+hw.live_memory_state, hw.live_memory_plan, hw.hw_plan, hw.build_want, les
+invites de la console — et non par une copie de leur logique ; seules les
+commandes partent sans question.
 
 1. deploy : la VM est créée, nommée au rapport avec son UUID, joignable ;
 2. xml : maxMemory 6 Gio à un emplacement, une cellule NUMA de 3 Gio, le
@@ -29,6 +29,11 @@ question.
     rebranche ;
 11. form : VM éteinte, le formulaire matériel porte le plafond à 8 Gio,
     retire le périphérique, le repose à 4 Gio ; la VM redémarre et 1 Gio
+    se branche ;
+12. plat : VM éteinte, sa définition aplatie (ni cellule NUMA, ni
+    maxMemory, ni périphérique mémoire) ; les invites de la console
+    demandent « RAM à chaud (virtio-mem) » avec « [—] », et 4 Gio y
+    posent virtio-mem en trois appels virt-xml ; la VM redémarre et 1 Gio
     se branche.
 
 Une étape qui échoue arrête celles qui en dépendent (DEPENDANCES), et le
@@ -44,13 +49,15 @@ Le rapport nomme la VM AVANT sa création, puis son UUID. « --detruire »
 ne défait que ce domaine, et seulement s'il porte encore cet UUID, et
 l'entrée ~/.ssh/config qui le nomme.
 
-  ./long_test/qemu_memory.py               # les onze étapes
+  ./long_test/qemu_memory.py               # les douze étapes
   ./long_test/qemu_memory.py --dry-run     # le plan, rien de créé
   ./long_test/qemu_memory.py --garder      # garder la VM après la course
   ./long_test/qemu_memory.py --detruire    # défaire la course
 """
 
 import argparse
+import contextlib
+import io
 import json
 import os
 import re
@@ -59,6 +66,8 @@ import shutil
 import subprocess
 import sys
 import time
+import xml.etree.ElementTree as ET
+from unittest import mock
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, RACINE)
@@ -121,6 +130,11 @@ TROP_BAS_MIB = 256
 FORM_HAUSSE = "8G"
 FORM_RETRAIT = "0"
 FORM_RETOUR = "4G"
+# La VM aplatie, sans virtio-mem : la réponse à l'invite « RAM à chaud ».
+PLAT_HOTPLUG = "4G"
+# Le plus d'invites que repondeur accepte avant de lever : une invite qui
+# redemande sur une réponse vide tournerait sinon sans fin, sortie captée.
+INVITES_MAX = 50
 
 # Les valeurs de auto_online_blocks qui mettent la mémoire ajoutée en ligne
 # (system_swap.CHEMIN_AUTO_ONLINE) ; « offline » la laisse hors ligne.
@@ -150,6 +164,7 @@ ETAPES = (
     "refusals",
     "reboot",
     "form",
+    "plat",
 )
 DEPENDANCES = {
     "deploy": (),
@@ -163,6 +178,7 @@ DEPENDANCES = {
     "refusals": ("balloon",),
     "reboot": ("refusals",),
     "form": ("xml", "stats"),
+    "plat": ("xml", "stats"),
 }
 
 DESCRIPTION = {
@@ -181,6 +197,8 @@ DESCRIPTION = {
     "reboot": "virsh reboot : la taille demandée reste, l'invité rebranche",
     "form": f"VM éteinte : {FORM_HAUSSE}, retrait, {FORM_RETOUR} ;"
     " redémarrée, rebranchée",
+    "plat": f"VM éteinte et aplatie : invite RAM à chaud {PLAT_HOTPLUG},"
+    " trois appels virt-xml ; redémarrée, rebranchée",
 }
 
 # Les attentes, en secondes. Les compteurs du ballon arrivent à la période
@@ -349,6 +367,96 @@ def signature_vmem(boot_mib, demande_mib, degonfle):
 def signature_ballon(cible_mib):
     """La signature qu'attend un plan par le ballon seul."""
     return [f"setmem {cible_mib}M --live --config"]
+
+
+def aplatir_xml(xml, boot_mib, ram_mib):
+    """Le XML de domaine `xml` sans rien de la mémoire à chaud : ni
+    <maxMemory>, ni <numa> sous <cpu>, ni aucun périphérique <memory> ;
+    <memory> vaut `boot_mib` et <currentMemory> `ram_mib`, en KiB. C'est la
+    définition que deploy_qemu.py pose sans --hotplug-memory. Les autres
+    éléments et attributs, mode du CPU, ballon et UUID compris, restent ;
+    chaque préfixe d'espace de noms garde son nom (inscrit au registre
+    global d'ElementTree), mais sa déclaration xmlns remonte sur <domain>.
+    Lève ET.ParseError sur un XML illisible."""
+    for _evenement, (prefixe, uri) in ET.iterparse(
+        io.StringIO(xml), events=("start-ns",)
+    ):
+        # ElementTree refuse d'inscrire un préfixe de sa forme « ns0 ».
+        if prefixe:
+            with contextlib.suppress(ValueError):
+                ET.register_namespace(prefixe, uri)
+    racine = ET.fromstring(xml)
+    for element in racine.findall("maxMemory"):
+        racine.remove(element)
+    for cpu in racine.findall("cpu"):
+        for numa in cpu.findall("numa"):
+            cpu.remove(numa)
+    for peripheriques in racine.findall("devices"):
+        for memoire in peripheriques.findall("memory"):
+            peripheriques.remove(memoire)
+    for balise, mib in (("memory", boot_mib), ("currentMemory", ram_mib)):
+        element = racine.find(balise)
+        if element is None:
+            element = ET.SubElement(racine, balise)
+        element.set("unit", "KiB")
+        element.text = str(mib * 1024)
+    return ET.tostring(racine, encoding="unicode")
+
+
+def plan_plat_attendu(boot_mib, hotplug_mib, vcpus):
+    """Les arguments des trois appels virt-xml qui posent virtio-mem sur une
+    VM plate, après le « virt-xml --connect URI <domaine> --define »
+    commun : la cellule NUMA 0 à la RAM de démarrage, <maxMemory> à
+    `hotplug_mib` sur un emplacement, puis le périphérique de l'écart, rien
+    de demandé. Un périphérique plus grand que <memory> sans cellule est
+    refusé par libvirt : l'ordre est imposé."""
+    return [
+        [
+            "--edit",
+            "--cpu",
+            f"numa.cell0.id=0,numa.cell0.cpus=0-{vcpus - 1}"
+            f",numa.cell0.memory={boot_mib},numa.cell0.unit=MiB",
+        ],
+        ["--edit", "--memory", f"maxMemory={hotplug_mib},maxMemory.slots=1"],
+        [
+            "--add-device",
+            "--memdev",
+            f"{hw.VIRTIO_MEM_MODEL},target.node=0"
+            f",target.size={hotplug_mib - boot_mib}"
+            f",target.block={hw.VIRTIO_MEM_BLOCK_KIB},target.requested=0",
+        ],
+    ]
+
+
+def args_virt_xml(plan, nom):
+    """Les arguments de chaque entrée de `plan` (hw_plan) après le
+    « virt-xml --connect URI <nom> --define » commun. None quand une entrée
+    n'est pas une commande de cette forme : une entrée « skip », une autre
+    commande, un autre domaine."""
+    prefixe = ["virt-xml", "--connect", URI, nom, "--define"]
+    args = []
+    for entree in plan or ():
+        cmd = entree.get("cmd") or []
+        if cmd[: len(prefixe)] != prefixe:
+            return None
+        args.append(cmd[len(prefixe) :])
+    return args
+
+
+def repondeur(vues, cle, reponse, borne=INVITES_MAX):
+    """Un input() de remplacement : chaque invite reçue s'ajoute à `vues` ;
+    celle qui contient `cle` reçoit `reponse`, toute autre "" — la valeur
+    actuelle gardée, comme une touche Entrée. Au-delà de `borne` invites,
+    lève Echec en les nommant : une question qui se repose sur "" fait
+    tomber l'étape au lieu de la bloquer."""
+
+    def lire(invite=""):
+        if len(vues) >= borne:
+            raise Echec(f"plus de {borne} invites : {[v.strip() for v in vues]}")
+        vues.append(invite)
+        return reponse if cle in invite else ""
+
+    return lire
 
 
 def suivre(
@@ -804,6 +912,38 @@ def appliquer_formulaire(course, hotplug, prefixe):
     return course.etat(inactive=True)
 
 
+def invites_console(etat, reponse, dire=lambda _ligne: None):
+    """Les invites matérielles de la console (_qemu_hw_prompts, celles du
+    menu sans Textual) sur la VM d'état `etat`, sans hôte de rendu : la
+    question « RAM à chaud (virtio-mem) » reçoit `reponse`, chaque autre
+    "". Rend (voulu, invites reçues).
+
+    La sortie captée tient la transcription d'un terminal : ce que le menu
+    affiche, chaque invite suivie de la réponse donnée. Elle passe ligne à
+    ligne à `dire`, même quand les invites lèvent."""
+    from script.todo.todo import TODO
+
+    vues = []
+    lire = repondeur(vues, t("RAM hotplug (virtio-mem)"), reponse)
+
+    def lire_en_echo(invite=""):
+        rendu = lire(invite)
+        print(f"{invite}{rendu}")
+        return rendu
+
+    sortie = io.StringIO()
+    try:
+        with (
+            mock.patch("builtins.input", lire_en_echo),
+            contextlib.redirect_stdout(sortie),
+        ):
+            voulu = TODO.__new__(TODO)._qemu_hw_prompts([etat], "", None)
+    finally:
+        for ligne in sortie.getvalue().splitlines():
+            dire(f"      {ligne}")
+    return voulu.get(etat.get("name"), {}), vues
+
+
 def joindre(course, prefixe):
     """L'adresse de la VM (l'entrée ~/.ssh/config récrite), puis ssh."""
     joint = bool(adresse_de(course.dom, course.journal)) and attendre_ssh(
@@ -1107,6 +1247,113 @@ def etape_formulaire(course):
     return f"{comment} ; formulaire 8 Go, retrait, 4 Go ; {preuve}"
 
 
+def etape_plat(course):
+    """Étape 12 : une VM sans rien de la mémoire à chaud reçoit virtio-mem
+    par les invites de la console. La définition est aplatie VM éteinte,
+    quel que soit l'état où « form » l'a laissée ; les invites doivent
+    demander « RAM à chaud » à une VM qui n'a pas de périphérique, et le
+    plan la convertir en trois appels virt-xml dont chaque définition
+    intermédiaire passe chez libvirt. La VM redémarrée branche ensuite par
+    le plan à chaud du menu, comme « plug »."""
+    comment = arreter(course)
+    course.controle("plat-shut-off", course.etat_domaine() == "shut off", comment)
+
+    xml = course.xml(inactive=True)
+    avant = hw.hw_state(xml)
+    fichier = os.path.splitext(course.chemin)[0] + "-plat.xml"
+    code = 1
+    if xml:
+        with open(fichier, "w", encoding="utf-8") as fh:
+            fh.write(aplatir_xml(xml, RAM_MAX_MIB, RAM_MIB))
+        code, _ = course.virsh("define", fichier)
+    course.controle("plat-define", code == 0, fichier)
+    etat = course.etat(inactive=True)
+    course.controle(
+        "plat-flat-xml",
+        etat.get("numa_cells") == 0
+        and etat.get("max_memory_mib") == 0
+        and etat.get("vmem") is None
+        and etat.get("other_memdevs") == 0
+        and etat.get("max_mem_mib") == RAM_MAX_MIB
+        and etat.get("cur_mem_mib") == RAM_MIB,
+        f"{etat.get('numa_cells')} cellule(s), maxMemory"
+        f" {etat.get('max_memory_mib')}, virtio-mem {etat.get('vmem')},"
+        f" RAM {etat.get('cur_mem_mib')}/{etat.get('max_mem_mib')} Mio",
+    )
+
+    haut = hw.parse_ram(PLAT_HOTPLUG)
+    voulu, vues = invites_console(etat, PLAT_HOTPLUG, course.dire)
+    cle = t("RAM hotplug (virtio-mem)")
+    posees = [v.strip() for v in vues if cle in v]
+    course.controle(
+        "plat-prompt",
+        len(posees) == 1 and "[—]" in posees[0] and voulu.get("hotplug_ram") == haut,
+        f"{posees} ; RAM à chaud voulue {voulu.get('hotplug_ram')} Mio ;"
+        f" {len(vues)} invites",
+    )
+    plan = hw.hw_plan(etat, voulu, "")
+    vu = args_virt_xml(plan, course.dom)
+    course.controle(
+        "plat-plan",
+        vu == plan_plat_attendu(RAM_MAX_MIB, haut, VCPUS),
+        f"{[str(e.get('what') or e.get('skip') or '') for e in plan]} ; {vu}",
+    )
+    course.controle(
+        "plat-run",
+        course.executer_tout([e["cmd"] for e in plan]),
+        "; ".join(str(e.get("what") or "") for e in plan),
+    )
+
+    etat = course.etat(inactive=True)
+    vmem = etat.get("vmem") or {}
+    course.controle(
+        "plat-converted-xml",
+        etat.get("max_memory_mib") == haut
+        and etat.get("max_memory_slots") == 1
+        and etat.get("numa_cells") == 1
+        and etat.get("numa_mib") == RAM_MAX_MIB
+        and etat.get("max_mem_mib") == RAM_MAX_MIB
+        and etat.get("total_mem_mib") == haut
+        and vmem.get("size_mib") == haut - RAM_MAX_MIB
+        and vmem.get("block_kib") == hw.VIRTIO_MEM_BLOCK_KIB
+        and vmem.get("requested_mib") == 0,
+        f"maxMemory {etat.get('max_memory_mib')} ({etat.get('max_memory_slots')}),"
+        f" cellule {etat.get('numa_mib')} Mio, <memory>"
+        f" {etat.get('total_mem_mib')} Mio, virtio-mem {vmem}",
+    )
+    # La cellule posée sous <currentMemory> ne doit pas le ramener à la RAM
+    # de démarrage : la VM démarrerait sur une RAM que personne n'a saisie.
+    course.controle(
+        "plat-kept",
+        etat.get("cur_mem_mib") == RAM_MIB
+        and etat.get("cpu") == avant.get("cpu")
+        and etat.get("vcpus") == VCPUS
+        and etat.get("balloon") == hw.BALLOON_MODEL,
+        f"currentMemory {etat.get('cur_mem_mib')} Mio, CPU {etat.get('cpu')!r}"
+        f" (avant {avant.get('cpu')!r}), {etat.get('vcpus')} vCPU,"
+        f" ballon {etat.get('balloon')!r}",
+    )
+
+    code, _ = course.virsh("start", course.dom)
+    course.controle("plat-start", code == 0 and course.etat_domaine() == "running", "")
+    joindre(course, "plat")
+    lu = course.memoire_invite()
+    course.controle(
+        "plat-guest-bound",
+        pilote_lie(lu["virtio_mem"]),
+        f"{CHEMIN_VIRTIO_MEM} : {lu['virtio_mem'] or 'rien'}",
+    )
+    armer_stats(course, "plat-stats")
+    etat_suivi, dernier = suivre_ballon(course, RAM_MIB)
+    course.controle(
+        "plat-balloon",
+        etat_suivi == "done",
+        f"actual {dernier} Mio pour {RAM_MIB} Mio ({etat_suivi})",
+    )
+    preuve = brancher(course, haut, "plat-plug")
+    return f"{comment} ; aplatie, invite {PLAT_HOTPLUG}, trois appels ; {preuve}"
+
+
 FONCTIONS = {
     "deploy": etape_deploy,
     "xml": etape_xml,
@@ -1119,6 +1366,7 @@ FONCTIONS = {
     "refusals": etape_refus,
     "reboot": etape_reboot,
     "form": etape_formulaire,
+    "plat": etape_plat,
 }
 
 
@@ -1267,6 +1515,16 @@ def montrer_commandes(course):
         f"    {'form':<15} virsh shutdown, puis virt-xml --define :"
         f" RAM à chaud {FORM_HAUSSE}, {FORM_RETRAIT}, {FORM_RETOUR}"
     )
+    haut = hw.parse_ram(PLAT_HOTPLUG)
+    d(
+        f"    {'plat':<15} virsh shutdown, virsh define du XML aplati, invite"
+        f" RAM à chaud {PLAT_HOTPLUG}, puis virt-xml --define :"
+    )
+    for args in plan_plat_attendu(boot, haut, VCPUS):
+        d(f"    {'plat':<15} virt-xml {shlex.join(args)}")
+    d(f"    {'plat':<15} virsh start {course.dom}")
+    for ligne in signature_vmem(boot, haut - boot, True):
+        d(f"    {'plat':<15} virsh {ligne}")
 
 
 def prerequis(course):

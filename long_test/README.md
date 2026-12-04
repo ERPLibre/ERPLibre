@@ -430,16 +430,21 @@ not a copy of their logic; only the confirmation is skipped:
     plugs it again;
 11. **form**: the VM shut off, the hardware form raises the ceiling to
     8 GiB, removes the device (`maxMemory` and the cell stay), then adds
-    it back at 4 GiB; the VM starts again and plugs 1 GiB.
+    it back at 4 GiB; the VM starts again and plugs 1 GiB;
+12. **plat**: the VM shut off and flattened (no NUMA cell, no `maxMemory`,
+    no device), the hardware form's console prompts ask **RAM hotplug
+    (virtio-mem)** with the RAM left empty; the answer adds the cell,
+    `maxMemory` and the device in three `virt-xml` calls, and the VM starts
+    and plugs 1 GiB.
 
 A failed stage stops those that depend on it (the live stages follow one
-another; `form` needs only `xml` and `stats`), and the verdict names the
+another; `form` and `plat` need only `xml` and `stats`), and the verdict names the
 first check that fell: `FAILED(plug-current)`. The balloon's collection
 period is armed again after every start and reboot: libvirt sets it live
 only. Cleanup runs anyway, and is a verdict too.
 
 ```
-./long_test/qemu_memory.py               # the eleven stages
+./long_test/qemu_memory.py               # the twelve stages
 ./long_test/qemu_memory.py --dry-run     # the plan and the commands
 ./long_test/qemu_memory.py --garder      # keep the VM after the run
 ./long_test/qemu_memory.py --detruire    # undo the last run
