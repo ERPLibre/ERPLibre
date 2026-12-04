@@ -117,8 +117,14 @@ et `/sys`, bibliothèque standard seulement. La page Resources du deck
 l'importe depuis le checkout, et `todo_telemetry` s'en sert pour TODO.
 Chaque mesure porte sa valeur et les bornes de sa jauge ; `fraction()` et
 `level()` donnent la part remplie et la couleur, vert sous 60 %, orange
-sous 85 %, rouge au-delà ; une température se mesure à sa limite critique,
-gardée même quand la valeur l'a dépassée. Les deux lectures qui lancent une
+sous 85 %, rouge au-delà, sauf si la mesure porte ses propres seuils
+`warn` / `crit` ; une température se mesure à sa limite critique, gardée
+même quand la valeur l'a dépassée. La jauge FD est la plus haute part de
+descripteurs de fichiers ouverts sur la limite soft parmi les processus du
+compte courant, les seuls lisibles sans sudo, relue au plus toutes les 10
+secondes ; elle passe au rouge dès 80 %. Sa touche ouvre
+`./script/todo/source_todo.sh fd-limit <pid>`, la Limite d'un processus de
+TODO pour ce processus, dans un terminal. Les deux lectures qui lancent une
 commande, `nvidia_metrics()` (nvidia-smi) et `internet_metric()` (nmcli),
 sont faites pour un fil lent, à part.
 

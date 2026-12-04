@@ -17,6 +17,7 @@ import datetime
 import hashlib
 import os
 import shlex
+import sys
 import tempfile
 import time
 
@@ -150,6 +151,19 @@ def lignes_palmares(vue, n=15):
         f" grep 'open files' /proc/{pid}/limits"
     )
     return lignes
+
+
+def _attendre_fermeture(stdin=None):
+    """Attend Entrée quand l'entrée standard est un terminal ; EOF et
+    Ctrl-C terminent aussi l'attente. Sans terminal (tests, tube), ne
+    fait rien."""
+    stdin = sys.stdin if stdin is None else stdin
+    try:
+        if not stdin.isatty():
+            return
+        input(f"\n{t('Press Enter to close.')}")
+    except (EOFError, KeyboardInterrupt, OSError, ValueError):
+        print()
 
 
 class SystemFdMenuMixin:
@@ -385,13 +399,54 @@ class SystemFdMenuMixin:
             print(f"  {t('No growth: the limit is not getting closer.')}")
         print()
 
-    def _system_fd_prlimit(self):
-        """Changer la limite d'un processus choisi dans le palmarès : la
-        soft, et la hard si on la tape. Le plan de plan_prlimit passe par
+    def fd_limit_cli(self, argv):
+        """« todo.py fd-limit <pid> » : _system_fd_prlimit sur ce pid, sans
+        palmarès. Rend le code de sortie : 0 une fois le parcours fini,
+        quelle qu'en soit l'issue, 1 pour un pid absent, mal écrit, ou
+        d'un processus qui n'existe pas. Le terminal que le deck ouvre se
+        ferme avec la commande : sur un terminal, la sortie attend Entrée,
+        pour que le résultat reste lisible."""
+        pid = entier(argv[0]) if len(argv) == 1 else None
+        if not pid or system_fd.processus(pid) is None:
+            print(
+                f"❌ {t('Usage: todo.py fd-limit <pid>, the number of a running process.')}"
+            )
+            code = 1
+        else:
+            self._system_fd_prlimit(pid=pid)
+            code = 0
+        _attendre_fermeture()
+        return code
+
+    def _system_fd_prlimit(self, pid=None):
+        """Changer la limite d'un processus : celui de `pid` quand il est
+        donné, sinon celui choisi dans le palmarès. La soft, et la hard si
+        on la tape. Le plan de plan_prlimit passe par
         system_plan_menu.appliquer ; juste avant d'exécuter, le pid est
-        revérifié (meme_processus), puis la limite est relue."""
-        vue = self._system_fd_vue()
-        cible = self._system_fd_choisir(vue)
+        revérifié (meme_processus), puis la limite est relue. Sans palmarès,
+        fs.nr_open se lit par system_fd.nr_open."""
+        if pid is None:
+            vue = self._system_fd_vue()
+            cible = self._system_fd_choisir(vue)
+            nr_open = vue["systeme"].get("nr_open")
+        else:
+            cible = system_fd.processus(pid)
+            nr_open = system_fd.nr_open()
+            if cible is None:
+                print(f"  ⚠ {t('The process is gone.')}")
+                return
+            print(
+                "  "
+                + t(
+                    "{nom} ({pid}): {ouverts} open, soft limit {soft}, hard {hard}."
+                ).format(
+                    nom=affichable(cible["nom"]),
+                    pid=cible["pid"],
+                    ouverts="?" if cible["ouverts"] is None else cible["ouverts"],
+                    soft=_limite(cible["soft"]),
+                    hard=_limite(cible["hard"]),
+                )
+            )
         if cible is None:
             return
         print(
@@ -411,8 +466,9 @@ class SystemFdMenuMixin:
         )
         if hard is _ANNULE:
             return
-        nr_open = vue["systeme"].get("nr_open") or NR_OPEN_DEFAUT
-        res = system_fd.plan_prlimit(cible, soft, hard, nr_open, os.getuid())
+        res = system_fd.plan_prlimit(
+            cible, soft, hard, nr_open or NR_OPEN_DEFAUT, os.getuid()
+        )
 
         def avant():
             if system_fd.meme_processus(cible):

@@ -8305,6 +8305,8 @@ if __name__ == "__main__":
         # quand même la durée et le journal.
         if sys.argv[1:2] == ["install"]:
             raise SystemExit(todo.install_cli(sys.argv[2:]))
+        if sys.argv[1:2] == ["fd-limit"]:
+            raise SystemExit(todo.fd_limit_cli(sys.argv[2:]))
         if (
             os.environ.get(install_non_interactif.NON_INTERACTIF) == "1"
             or "--non-interactive" in sys.argv[1:]

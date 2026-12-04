@@ -158,8 +158,14 @@ memory, disks, network, IO, temperatures, graphics card) from `/proc` and
 the checkout, and `todo_telemetry` uses it for TODO. Each metric carries its
 value and the bounds of its gauge; `fraction()` and `level()` give the
 filled share and the colour, green below 60 %, orange below 85 %, red
-beyond; a temperature is measured against its critical limit, kept even
-once the value has passed it. The two reads that run a command,
+beyond, unless the metric carries its own `warn` / `crit` thresholds; a
+temperature is measured against its critical limit, kept even once the
+value has passed it. The FD gauge is the highest share of open file
+descriptors against the soft limit among the processes of the current
+account, the only ones readable without sudo, read at most every 10
+seconds; it turns red from 80 %. Its key opens
+`./script/todo/source_todo.sh fd-limit <pid>`, TODO's Limit of a process
+for that process, in a terminal. The two reads that run a command,
 `nvidia_metrics()` (nvidia-smi) and `internet_metric()` (nmcli), are meant
 for a slow thread of their own.
 
@@ -245,8 +251,14 @@ et `/sys`, bibliothèque standard seulement. La page Resources du deck
 l'importe depuis le checkout, et `todo_telemetry` s'en sert pour TODO.
 Chaque mesure porte sa valeur et les bornes de sa jauge ; `fraction()` et
 `level()` donnent la part remplie et la couleur, vert sous 60 %, orange
-sous 85 %, rouge au-delà ; une température se mesure à sa limite critique,
-gardée même quand la valeur l'a dépassée. Les deux lectures qui lancent une
+sous 85 %, rouge au-delà, sauf si la mesure porte ses propres seuils
+`warn` / `crit` ; une température se mesure à sa limite critique, gardée
+même quand la valeur l'a dépassée. La jauge FD est la plus haute part de
+descripteurs de fichiers ouverts sur la limite soft parmi les processus du
+compte courant, les seuls lisibles sans sudo, relue au plus toutes les 10
+secondes ; elle passe au rouge dès 80 %. Sa touche ouvre
+`./script/todo/source_todo.sh fd-limit <pid>`, la Limite d'un processus de
+TODO pour ce processus, dans un terminal. Les deux lectures qui lancent une
 commande, `nvidia_metrics()` (nvidia-smi) et `internet_metric()` (nmcli),
 sont faites pour un fil lent, à part.
 

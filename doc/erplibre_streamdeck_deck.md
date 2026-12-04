@@ -110,8 +110,14 @@ memory, disks, network, IO, temperatures, graphics card) from `/proc` and
 the checkout, and `todo_telemetry` uses it for TODO. Each metric carries its
 value and the bounds of its gauge; `fraction()` and `level()` give the
 filled share and the colour, green below 60 %, orange below 85 %, red
-beyond; a temperature is measured against its critical limit, kept even
-once the value has passed it. The two reads that run a command,
+beyond, unless the metric carries its own `warn` / `crit` thresholds; a
+temperature is measured against its critical limit, kept even once the
+value has passed it. The FD gauge is the highest share of open file
+descriptors against the soft limit among the processes of the current
+account, the only ones readable without sudo, read at most every 10
+seconds; it turns red from 80 %. Its key opens
+`./script/todo/source_todo.sh fd-limit <pid>`, TODO's Limit of a process
+for that process, in a terminal. The two reads that run a command,
 `nvidia_metrics()` (nvidia-smi) and `internet_metric()` (nmcli), are meant
 for a slow thread of their own.
 

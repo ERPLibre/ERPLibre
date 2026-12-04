@@ -517,6 +517,69 @@ class TestLaLimiteDunProcessus(Banc):
         self.assertEqual(self.lances(), [])
 
 
+class LaLimiteParLaLigneDeCommande(Banc):
+    """« todo.py fd-limit <pid> » : le parcours de la limite d'un
+    processus sans palmarès ni question sudo, pour la touche FD du deck."""
+
+    def setUp(self):
+        super().setUp()
+        self.meme = self.patcher(sfd, "meme_processus", return_value=True)
+        self.relu = self.patcher(
+            sfd, "processus", return_value=proc(4242, "appli", 900, 4096)
+        )
+        self.nr_open = self.patcher(sfd, "nr_open", return_value=1048576)
+
+    def test_pid_skips_the_choice(self):
+        code = self.lancer("fd_limit_cli", ["4096", "", "o"], ["4242"])
+        self.assertEqual(0, code)
+        self.lister.assert_not_called()
+        self.lister_sudo.assert_not_called()
+        self.assertEqual(self.lances(), ["prlimit --pid 4242 --nofile=4096:"])
+        self.assertEqual(self.relu.call_args_list[0].args, (4242,))
+        self.assertIn("appli (4242)", self.texte())
+
+    def test_nr_open_is_read_without_the_view(self):
+        self.nr_open.return_value = 2048
+        self.lancer("fd_limit_cli", ["4096", ""], ["4242"])
+        self.assertEqual(self.lances(), [])
+        self.assertIn("2048", self.texte())
+
+    def test_bad_or_absent_pid_returns_1(self):
+        for argv in ([], ["x"], ["-3"], ["0"], ["1", "2"]):
+            with self.subTest(argv=argv):
+                self.assertEqual(1, self.lancer("fd_limit_cli", [], argv))
+        self.relu.return_value = None
+        self.assertEqual(1, self.lancer("fd_limit_cli", [], ["4242"]))
+        self.assertIn("fd-limit <pid>", self.texte())
+        self.assertEqual(self.lances(), [])
+
+    def test_a_terminal_waits_for_enter_before_closing(self):
+        """Le terminal du deck se ferme avec la commande : sur un terminal,
+        la sortie attend Entrée ; sans terminal, rien n'est demandé."""
+        tty = mock.Mock(isatty=mock.Mock(return_value=True))
+        tube = mock.Mock(isatty=mock.Mock(return_value=False))
+        with mock.patch("builtins.input", return_value="") as entree:
+            sfm._attendre_fermeture(tty)
+            entree.assert_called_once()
+            entree.reset_mock()
+            sfm._attendre_fermeture(tube)
+            entree.assert_not_called()
+        with mock.patch("builtins.input", side_effect=EOFError):
+            sfm._attendre_fermeture(tty)
+        with mock.patch.object(sfm, "_attendre_fermeture") as attendre:
+            self.lancer("fd_limit_cli", [], ["x"])
+            self.lancer("fd_limit_cli", ["4096", "", "o"], ["4242"])
+        self.assertEqual(2, attendre.call_count)
+
+    def test_todo_dispatches_fd_limit_before_the_menu(self):
+        chemin = os.path.join(os.path.dirname(sfm.__file__), "todo.py")
+        with open(chemin, encoding="utf-8") as fh:
+            source = fh.read()
+        principal = source[source.rindex('if __name__ == "__main__":') :]
+        self.assertIn('sys.argv[1:2] == ["fd-limit"]', principal)
+        self.assertLess(principal.index('["fd-limit"]'), principal.index("todo.run()"))
+
+
 class TestLaLimiteDeLaSession(Banc):
     def setUp(self):
         super().setUp()
