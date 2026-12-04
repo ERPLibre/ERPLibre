@@ -29623,6 +29623,51 @@ TRANSLATIONS = {
         "fr": "Compilation annulée.",
         "en": "Build cancelled.",
     },
+    # Système : diagnostic - mises à jour de sécurité et redémarrage requis
+    "Security": {
+        "fr": "Sécurité",
+        "en": "Security",
+    },
+    "Security updates": {
+        "fr": "Mises à jour de sécurité",
+        "en": "Security updates",
+    },
+    "not checked (no apt-get, or its simulation failed)": {
+        "fr": "non vérifiées (pas d'apt-get, ou sa simulation a échoué)",
+        "en": "not checked (no apt-get, or its simulation failed)",
+    },
+    "{count} pending, applied by apt upgrade or unattended-upgrades": {
+        "fr": "{count} en attente, appliquées par apt upgrade ou unattended-upgrades",
+        "en": "{count} pending, applied by apt upgrade or unattended-upgrades",
+    },
+    "none pending": {
+        "fr": "aucune en attente",
+        "en": "none pending",
+    },
+    "Reboot": {
+        "fr": "Redémarrage",
+        "en": "Reboot",
+    },
+    "decided on the host: a container has no kernel of its own": {
+        "fr": "décidé sur l'hôte : un conteneur n'a pas de noyau à lui",
+        "en": "decided on the host: a container has no kernel of its own",
+    },
+    "not required": {
+        "fr": "non requis",
+        "en": "not required",
+    },
+    "required by {packages}": {
+        "fr": "requis par {packages}",
+        "en": "required by {packages}",
+    },
+    "required: kernel {newest} installed, {running} running": {
+        "fr": "requis : noyau {newest} installé, {running} en marche",
+        "en": "required: kernel {newest} installed, {running} running",
+    },
+    "required": {
+        "fr": "requis",
+        "en": "required",
+    },
     # Production - mise à jour de modules (ops_menu, update_module)
     "Production": {
         "fr": "Production",
@@ -29985,6 +30030,10 @@ TRANSLATIONS = {
         "en": "'all' cannot be combined with other modules.",
     },
     # Production - sauvegardes vérifiées (odoo_backup, install_backup_timer)
+    "Backups - now, status, restore, orphan tables": {
+        "fr": "Sauvegardes - maintenant, état, restauration, tables orphelines",
+        "en": "Backups - now, status, restore, orphan tables",
+    },
     "Original db": {
         "fr": "Base d'origine",
         "en": "Original db",
@@ -36109,55 +36158,6 @@ TRANSLATIONS = {
     "--on-failure takes a .service unit, such as a mail sender: {name}": {
         "fr": "--on-failure prend une unité .service, comme un envoi de courriel : {name}",
         "en": "--on-failure takes a .service unit, such as a mail sender: {name}",
-    },
-    # Système : diagnostic - mises à jour de sécurité et redémarrage requis
-    "Security": {
-        "fr": "Sécurité",
-        "en": "Security",
-    },
-    "Security updates": {
-        "fr": "Mises à jour de sécurité",
-        "en": "Security updates",
-    },
-    "not checked (no apt-get, or its simulation failed)": {
-        "fr": "non vérifiées (pas d'apt-get, ou sa simulation a échoué)",
-        "en": "not checked (no apt-get, or its simulation failed)",
-    },
-    "{count} pending, applied by apt upgrade or unattended-upgrades": {
-        "fr": "{count} en attente, appliquées par apt upgrade ou unattended-upgrades",
-        "en": "{count} pending, applied by apt upgrade or unattended-upgrades",
-    },
-    "none pending": {
-        "fr": "aucune en attente",
-        "en": "none pending",
-    },
-    "Reboot": {
-        "fr": "Redémarrage",
-        "en": "Reboot",
-    },
-    "decided on the host: a container has no kernel of its own": {
-        "fr": "décidé sur l'hôte : un conteneur n'a pas de noyau à lui",
-        "en": "decided on the host: a container has no kernel of its own",
-    },
-    "not required": {
-        "fr": "non requis",
-        "en": "not required",
-    },
-    "required by {packages}": {
-        "fr": "requis par {packages}",
-        "en": "required by {packages}",
-    },
-    "required: kernel {newest} installed, {running} running": {
-        "fr": "requis : noyau {newest} installé, {running} en marche",
-        "en": "required: kernel {newest} installed, {running} running",
-    },
-    "required": {
-        "fr": "requis",
-        "en": "required",
-    },
-    "Backups - now, status, restore, orphan tables": {
-        "fr": "Sauvegardes - maintenant, état, restauration, tables orphelines",
-        "en": "Backups - now, status, restore, orphan tables",
     },
     # Production - tables orphelines : liste, export puis suppression (orphan_tables, ops_menu)
     "Database maintenance": {
