@@ -1294,6 +1294,153 @@ class TestManifeste(unittest.TestCase):
         self.assertEqual(resultat.resume, "2 conforme")
 
 
+def _ecart_epingle(verdict, chemin="script/stream_deck/games"):
+    """Un écart de `erplibre_home_versions.pins_off_freeze`."""
+    return {
+        "label": "Stream Deck games",
+        "path": chemin,
+        "required": f"{chemin}_contract",
+        "pin": "3.0",
+        "frozen": {"below": "3.1", "above": "2.9", "major": "4.0"}[verdict],
+        "freeze": "9" * 40,
+        "verdict": verdict,
+    }
+
+
+class TestEpinglesDeContrat(unittest.TestCase):
+    """Une épingle `*_contract` qui ne dit pas le contrat du commit gelé
+    est signalée par Addons face au manifeste ; seule celle en retard,
+    même MAJEURE, se monte depuis le menu."""
+
+    def setUp(self):
+        self.racine = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.racine)
+
+    def ctx(self):
+        ctx = h.Contexte(self.racine)
+        sortie = json.dumps({"local_manifest": True, "mode": None, "repos": []})
+        ctx.lancer = lambda args, *a, **k: subprocess.CompletedProcess(
+            args, 0, sortie, ""
+        )
+        return ctx
+
+    def test_the_report_names_each_pin_and_offers_to_raise_the_lagging(self):
+        ecarts = [_ecart_epingle(v) for v in ("below", "above", "major")]
+        with mock.patch.object(h.versions, "pins_off_freeze", return_value=ecarts):
+            resultat = h.verifier_manifeste(self.ctx())
+        self.assertEqual(h.ALERTE, resultat.statut)
+        self.assertIn("3 ", resultat.resume)
+        self.assertEqual(3, len(resultat.details))
+        self.assertIn("script/stream_deck/games_contract 3.0", resultat.details[0])
+        par_cle = {r.cle: r for r in resultat.resolutions}
+        self.assertEqual([ecarts[0]], par_cle[h.EPINGLES].depots)
+
+    def test_pins_survive_a_long_report(self):
+        """Les lignes d'épingles passent avant celles des dépôts : la coupe
+        à MAX_DETAILS ne les retire pas."""
+        depots = [
+            {
+                "path": f"A/{i}",
+                "state": "conforme",
+                "head": "a" * 40,
+                "freeze_revision": "b" * 40,
+                "freeze": {"alignment": "en_retard", "ahead": 0, "behind": 1},
+            }
+            for i in range(h.MAX_DETAILS + 5)
+        ]
+        ctx = self.ctx()
+        sortie = json.dumps({"local_manifest": True, "mode": None, "repos": depots})
+        ctx.lancer = lambda args, *a, **k: subprocess.CompletedProcess(
+            args, 0, sortie, ""
+        )
+        ecart = _ecart_epingle("major")
+        with mock.patch.object(h.versions, "pins_off_freeze", return_value=[ecart]):
+            resultat = h.verifier_manifeste(ctx)
+        self.assertIn(ecart["required"], resultat.details[0])
+
+    def test_no_pin_to_raise_no_resolution(self):
+        ecarts = [_ecart_epingle("major")]
+        with mock.patch.object(h.versions, "pins_off_freeze", return_value=ecarts):
+            resultat = h.verifier_manifeste(self.ctx())
+        self.assertNotIn(h.EPINGLES, [r.cle for r in resultat.resolutions])
+        with mock.patch.object(h.versions, "pins_off_freeze", return_value=[]):
+            resultat = h.verifier_manifeste(self.ctx())
+        self.assertEqual(h.OK, resultat.statut)
+
+    def test_the_resolution_writes_the_frozen_contract(self):
+        ecart = _ecart_epingle("below")
+        epingle = os.path.join(self.racine, ecart["required"])
+        os.makedirs(os.path.dirname(epingle))
+        with open(epingle, "w") as fh:
+            fh.write("3.0\n")
+        res = h.resolution_epingles([ecart])
+        lignes = []
+        self.assertTrue(
+            h.executer_resolution(
+                h.Contexte(self.racine),
+                res,
+                demander=lambda _q: "a",
+                sortie=lignes.append,
+            )
+        )
+        with open(epingle) as fh:
+            self.assertEqual("3.1\n", fh.read())
+        self.assertIn(f"   ✅ {ecart['required']} 3.0 → 3.1", lignes)
+
+    def test_going_back_changes_nothing(self):
+        ecart = _ecart_epingle("below")
+        res = h.resolution_epingles([ecart])
+        self.assertFalse(
+            h.executer_resolution(
+                h.Contexte(self.racine),
+                res,
+                demander=lambda _q: "0",
+                sortie=lambda _l: None,
+            )
+        )
+        self.assertFalse(os.path.exists(os.path.join(self.racine, ecart["required"])))
+
+    def test_a_moved_freeze_offers_its_pins(self):
+        """Après « Mettre à jour le gel avec HEAD », les épingles des dépôts
+        gelés de nouveau : celle en retard se monte, l'autre est nommée,
+        celle d'un dépôt resté hors du choix n'est pas touchée."""
+        depot = {
+            "path": "script/stream_deck/games",
+            "freeze": {"alignment": "en_avance"},
+        }
+        a_monter = _ecart_epingle("below")
+        autre_depot = _ecart_epingle("below", chemin="script/stream_deck/deck")
+        majeure = dict(_ecart_epingle("major"), required="x_contract")
+        res = h.Resolution(h.freeze_resolution.MAJ_GEL, "🧊 X", ["e"], [depot])
+        lignes = []
+        with (
+            mock.patch.object(
+                h.freeze_resolution, "publication", return_value=(True, "main")
+            ),
+            mock.patch.object(
+                h.freeze_resolution,
+                "mettre_a_jour_gel",
+                return_value=({"manifest/m.xml": ["k"]}, []),
+            ),
+            mock.patch.object(
+                h.versions,
+                "pins_off_freeze",
+                return_value=[a_monter, autre_depot, majeure],
+            ),
+            mock.patch.object(h, "_monter_epingles", return_value=True) as monter,
+        ):
+            self.assertTrue(
+                h.executer_resolution(
+                    h.Contexte(self.racine),
+                    res,
+                    demander=lambda _q: "a",
+                    sortie=lignes.append,
+                )
+            )
+        self.assertEqual([a_monter], monter.call_args.args[1])
+        self.assertTrue(any("x_contract" in ligne for ligne in lignes))
+
+
 class TestBranches(unittest.TestCase):
     """« Branches des dépôts » sur un vrai dépôt jetable."""
 

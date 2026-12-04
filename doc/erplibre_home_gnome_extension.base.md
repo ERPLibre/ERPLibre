@@ -251,7 +251,10 @@ git push TechnoLibre HEAD:main
 after a strict check of the schema. A change the other side can see bumps
 the contract version in `CONTRACT.md`, as `CONTRACT.md` says. A MINOR bump
 needs nothing else; record it in ERPLibre's `erplibre_home_contract` when
-convenient. A MAJOR bump breaks the checkouts until ERPLibre follows: push
+convenient. TODO › Healthcheck › Addons against the manifest names a pin below the
+contract its frozen commit delivers, and 📌 Raise the contract pins to
+their frozen contracts writes it; Update the freeze to HEAD offers it
+as soon as the freeze moves. A MAJOR bump breaks the checkouts until ERPLibre follows: push
 the ERPLibre side, with `erplibre_home_contract` set to the new version,
 together with it.
 
@@ -275,7 +278,10 @@ logging out.
 suites après une vérification stricte du schéma. Un changement que l'autre
 côté voit fait monter la version du contrat dans `CONTRACT.md`, comme le
 dit `CONTRACT.md`. Une version MINEURE ne demande rien d'autre ; la
-reporter dans `erplibre_home_contract` d'ERPLibre quand c'est commode. Une
+reporter dans `erplibre_home_contract` d'ERPLibre quand c'est commode. TODO › Healthcheck › Addons face au manifeste nomme une épingle sous le
+contrat que livre son commit gelé, et 📌 Monter les épingles de contrat
+à leur contrat gelé l'écrit ; Mettre à jour le gel avec HEAD le propose
+dès que le gel bouge. Une
 version MAJEURE fait casser les checkouts tant qu'ERPLibre ne suit pas :
 pousser le côté ERPLibre, avec `erplibre_home_contract` à la nouvelle
 version, en même temps.

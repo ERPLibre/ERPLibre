@@ -123,7 +123,10 @@ git push TechnoLibre HEAD:main
 after a strict check of the schema. A change the other side can see bumps
 the contract version in `CONTRACT.md`, as `CONTRACT.md` says. A MINOR bump
 needs nothing else; record it in ERPLibre's `erplibre_home_contract` when
-convenient. A MAJOR bump breaks the checkouts until ERPLibre follows: push
+convenient. TODO › Healthcheck › Addons against the manifest names a pin below the
+contract its frozen commit delivers, and 📌 Raise the contract pins to
+their frozen contracts writes it; Update the freeze to HEAD offers it
+as soon as the freeze moves. A MAJOR bump breaks the checkouts until ERPLibre follows: push
 the ERPLibre side, with `erplibre_home_contract` set to the new version,
 together with it.
 

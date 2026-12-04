@@ -247,6 +247,81 @@ class TestComponentLine(unittest.TestCase):
         self.assertIn("ERPLibre Home components:", journal.output[0])
 
 
+@unittest.skipUnless(shutil.which("git"), "git is required")
+class TestPinsOffFreeze(unittest.TestCase):
+    """pins_off_freeze juge l'épingle contre le contrat du commit gelé,
+    pas contre l'arbre de travail. Même faux checkout que
+    TestComponentLine."""
+
+    setUp = TestComponentLine.setUp
+    _clone = TestComponentLine._clone
+    _exige = TestComponentLine._exige
+    _gel = TestComponentLine._gel
+
+    def _contrat_suivant(self, chemin, contrat):
+        _ecrire(
+            os.path.join(chemin, "CONTRACT.md"),
+            f"# Contract\n\n**Contract version: {contrat}**\n",
+        )
+        _git(chemin, "commit", "-q", "-am", contrat)
+        return _git(chemin, "rev-parse", "HEAD")
+
+    def test_each_verdict(self):
+        for epingle, gelee, verdict in (
+            ("1.14", "1.15", ehv.PIN_BELOW),
+            ("1.15", "1.14", ehv.PIN_ABOVE),
+            ("1.14", "2.0", ehv.PIN_MAJOR),
+        ):
+            with self.subTest(epingle=epingle, gelee=gelee):
+                chemin = os.path.join(self.racine, DECK["path"])
+                shutil.rmtree(chemin, ignore_errors=True)
+                _, sha = self._clone(DECK, gelee)
+                self._exige(DECK, epingle)
+                self._gel(DECK, sha)
+                self.assertEqual(
+                    [
+                        {
+                            "label": DECK["label"],
+                            "path": DECK["path"],
+                            "required": DECK["required"],
+                            "pin": epingle,
+                            "frozen": gelee,
+                            "freeze": sha,
+                            "verdict": verdict,
+                        }
+                    ],
+                    ehv.pins_off_freeze(self.racine),
+                )
+
+    def test_the_frozen_commit_decides_not_the_worktree(self):
+        chemin, gel = self._clone(DECK, "1.11")
+        self._contrat_suivant(chemin, "1.12")
+        self._exige(DECK, "1.11")
+        self._gel(DECK, gel)
+        self.assertEqual([], ehv.pins_off_freeze(self.racine))
+        chemin, _ = self._clone(EXTENSION, "1.14")
+        tete = self._contrat_suivant(chemin, "1.15")
+        self._exige(EXTENSION, "1.14")
+        self._gel(EXTENSION, tete)
+        ecarts = ehv.pins_off_freeze(self.racine)
+        self.assertEqual(
+            [(EXTENSION["path"], "1.14", "1.15")],
+            [(e["path"], e["pin"], e["frozen"]) for e in ecarts],
+        )
+
+    def test_nothing_to_judge_is_skipped(self):
+        """Sans clone, sans gel, sans épingle, ou un gel absent du clone."""
+        self.assertEqual([], ehv.pins_off_freeze(self.racine))
+        _, sha = self._clone(DECK, "1.11")
+        self._exige(DECK, "1.10")
+        self.assertEqual([], ehv.pins_off_freeze(self.racine))
+        self._gel(DECK, "0" * 40)
+        self.assertEqual([], ehv.pins_off_freeze(self.racine))
+        self._gel(DECK, sha)
+        os.remove(os.path.join(self.racine, DECK["required"]))
+        self.assertEqual([], ehv.pins_off_freeze(self.racine))
+
+
 class TestReaders(unittest.TestCase):
     def setUp(self):
         self.dossier = tempfile.mkdtemp()

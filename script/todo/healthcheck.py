@@ -57,6 +57,7 @@ from script.todo import (
     todo_journal,
 )
 from script.todo.todo_i18n import get_lang, t
+from script.version import erplibre_home_versions as versions
 
 OK = "ok"
 INFO = "info"
@@ -1264,7 +1265,20 @@ def verifier_manifeste(ctx):
     if hors_gel:
         resume += f" · {len(hors_gel)} {t('off the freeze')}"
         details += hors_gel
+    epingles = versions.pins_off_freeze(ctx.racine)
+    if epingles:
+        resume += " · " + _compte(
+            len(epingles),
+            "contract pin off its freeze",
+            "contract pins off their freeze",
+        )
+        # En tête : _limiter coupe la fin, et PIN_ABOVE ou PIN_MAJOR n'ont
+        # aucune résolution qui les nommerait ailleurs.
+        details[:0] = [_ligne_epingle(e) for e in epingles]
     resolutions = resolutions_gel(ctx, depots, donnees.get("mode") == "frozen")
+    resolution = resolution_epingles(epingles)
+    if resolution:
+        resolutions.append(resolution)
     # Régénérer passe avant « Mettre à jour le gel avec HEAD », que
     # `resolutions_gel` propose aussi pour un dépôt en avance : en checkout
     # gelé, c'est le dépôt qui revient au gel, pas le gel qui avance.
@@ -1357,6 +1371,47 @@ REGENERER = "regenerer"
 VOIR_MODIFS = "voir_modifs"
 COMMANDE_REGENERER = "make repo_configure_all FREEZE=1"
 MESSAGE_COMMITS_EN_DANGER = "Local commits nothing else holds would be discarded by the sync. Put them on a branch of your own first:"
+
+
+EPINGLES = "epingles"
+# Le libellé, clé de traduction, de chaque verdict de
+# `erplibre_home_versions.pins_off_freeze`.
+ECARTS_EPINGLE = {
+    versions.PIN_BELOW: "contract pin behind its freeze",
+    versions.PIN_ABOVE: "freeze below its contract pin",
+    versions.PIN_MAJOR: "contract major differs from its freeze",
+}
+
+
+def _ligne_epingle(ecart):
+    """« <verdict> : <épingle> X.Y, contrat gelé X.Z (<clone> <gel>) »."""
+    libelle = ECARTS_EPINGLE.get(ecart["verdict"], ecart["verdict"])
+    return (
+        f"{t(libelle)} : {ecart['required']} {ecart['pin']},"
+        f" {t('frozen contract')} {ecart['frozen']}"
+        f" ({ecart['path']} {ecart['freeze'][:10]})"
+    )
+
+
+def resolution_epingles(ecarts):
+    """La résolution EPINGLES sur les écarts PIN_BELOW de `ecarts`, ou None
+    quand il n'y en a pas : monter l'épingle au contrat gelé est sûr, la
+    MAJEURE étant la même. PIN_ABOVE et PIN_MAJOR restent des lignes du
+    rapport : la réponse est de déplacer le gel ou d'adapter ERPLibre."""
+    a_monter = [e for e in ecarts if e["verdict"] == versions.PIN_BELOW]
+    if not a_monter:
+        return None
+    return Resolution(
+        EPINGLES,
+        t("📌 Raise the contract pins to their frozen contracts"),
+        [
+            t(
+                "These contract pins require less than the frozen commit delivers, with the same MAJOR: the pin is raised to the frozen contract, so a clone older than the freeze is refused again."
+            )
+        ]
+        + [f"   {_ligne_epingle(e)}" for e in a_monter],
+        a_monter,
+    )
 
 
 def manifeste_perime(donnees):
@@ -2832,6 +2887,8 @@ def executer_resolution(
         return _remettre_au_gel(ctx, resolution.depots, demander, sortie)
     if resolution.cle == freeze_resolution.MAJ_GEL:
         return _mettre_a_jour_gel(ctx, resolution.depots, demander, sortie)
+    if resolution.cle == EPINGLES:
+        return _monter_epingles(ctx, resolution.depots, demander, sortie)
     return False
 
 
@@ -3261,6 +3318,55 @@ def _mettre_a_jour_gel(ctx, depots, demander, sortie):
             f" {commande_base_amont(ctx.racine, changes, sans_base)}"
         )
     sortie(t("Commit these manifests to share the new freeze."))
+    _epingles_du_nouveau_gel(ctx, publies, demander, sortie)
+    return True
+
+
+def _epingles_du_nouveau_gel(ctx, depots, demander, sortie):
+    """Après un gel déplacé sur `depots` : les épingles de contrat qui ne
+    disent plus le contrat gelé. Celles à monter (PIN_BELOW) passent par
+    `_monter_epingles` ; les autres sont nommées, sans rien changer."""
+    chemins = {d["path"] for d in depots}
+    ecarts = [e for e in versions.pins_off_freeze(ctx.racine) if e["path"] in chemins]
+    for ecart in ecarts:
+        if ecart["verdict"] != versions.PIN_BELOW:
+            sortie(f"   ⚠️  {_ligne_epingle(ecart)}")
+    a_monter = [e for e in ecarts if e["verdict"] == versions.PIN_BELOW]
+    if a_monter:
+        sortie(t("The new freeze delivers a higher contract than these pins require:"))
+        _monter_epingles(ctx, a_monter, demander, sortie)
+
+
+def _monter_epingles(ctx, ecarts, demander, sortie):
+    """Écrit « X.Y » du contrat gelé dans le fichier d'épingle de chacun
+    des écarts choisis parmi `ecarts` (PIN_BELOW de
+    `erplibre_home_versions.pins_off_freeze`). Rend True quand un fichier
+    a changé."""
+    sortie(t("Contract pins to raise:"))
+    choisis = choisir_depots(
+        ecarts,
+        demander,
+        sortie,
+        decrire=lambda e: f"{e['required']} {e['pin']} → {e['frozen']}",
+        tous=t("All pins"),
+    )
+    if not choisis:
+        sortie(t("Nothing changed."))
+        return False
+    ecrits = []
+    for ecart in choisis:
+        chemin = os.path.join(ctx.racine, ecart["required"])
+        try:
+            with open(chemin, "w", encoding="utf-8") as fh:
+                fh.write(f"{ecart['frozen']}\n")
+        except OSError as erreur:
+            sortie(f"   ❌ {ecart['required']} — {erreur}")
+            continue
+        ecrits.append(ecart["required"])
+        sortie(f"   ✅ {ecart['required']} {ecart['pin']} → {ecart['frozen']}")
+    if not ecrits:
+        return False
+    sortie(t("Commit these pins with the manifests of their freeze."))
     return True
 
 

@@ -14,10 +14,13 @@ clone. Suivent, entre parenthèses, la version que le checkout exige
 (`*_contract`), la position du clone par rapport au « freeze-revision » de
 son manifeste, et pour l'extension sa présence dans GNOME Shell.
 
-Rien n'est écrit. Seuls « git rev-parse », « git cat-file » et « git
-merge-base » sont lancés, chacun borné par DELAI. Le module tourne sur le
-Python du système, comme update_env_version.py : bibliothèque standard
-seulement.
+`pins_off_freeze` compare chaque épingle `*_contract` au contrat du
+commit gelé, pour le Healthcheck.
+
+Rien n'est écrit. Seuls « git rev-parse », « git cat-file », « git
+merge-base » et « git show » sont lancés, chacun borné par DELAI. Le
+module tourne sur le Python du système, comme update_env_version.py :
+bibliothèque standard seulement.
 """
 
 import json
@@ -200,6 +203,73 @@ def freeze_state(chemin, head, gel):
     if code or sortie.strip() != "false":
         return "freeze state unknown"
     return "diverged from freeze"
+
+
+def contract_at(chemin, sha, fichier="CONTRACT.md"):
+    """La version « X.Y » du `fichier` du clone `chemin` au commit `sha`
+    (read_contract sur « git show sha:fichier »), ou None quand git ne le
+    rend pas ou qu'il n'en porte pas exactement une. L'arbre de travail
+    n'est pas lu : c'est la version que le gel livre."""
+    sortie, code = _git(["show", f"{sha}:{fichier}"], chemin)
+    if code:
+        return None
+    trouvees = _CONTRAT.findall(sortie)
+    return trouvees[0] if len(trouvees) == 1 else None
+
+
+# Les verdicts de pins_off_freeze.
+PIN_BELOW = "below"  # même MAJEURE, MINEURE gelée plus haute : à monter
+PIN_ABOVE = "above"  # le gel livre moins que ce que l'épingle exige
+PIN_MAJOR = "major"  # MAJEURE différente : ERPLibre doit être adapté
+
+
+def pins_off_freeze(racine="."):
+    """Les composants de COMPONENTS dont l'épingle `*_contract` ne dit pas
+    la version du contrat que leur commit gelé livre, dans leur ordre.
+
+    Chaque élément est un dict : « label », « path » (le clone),
+    « required » (le fichier d'épingle, relatif à `racine`), « pin »,
+    « frozen » (le contrat au « freeze-revision » du manifeste),
+    « freeze » et « verdict » : PIN_BELOW quand l'épingle a la même
+    MAJEURE et une MINEURE plus basse, la seule que monter suffit à
+    corriger ; PIN_ABOVE quand le gel livre une MINEURE plus basse que
+    l'épingle (contract_ok refuserait le clone gelé) ; PIN_MAJOR quand
+    les MAJEURES diffèrent. Un composant sans épingle lisible, sans gel ou
+    dont le clone ne rend pas le contrat gelé n'est pas jugé."""
+    ecarts = []
+    for composant in COMPONENTS:
+        if not composant.get("required"):
+            continue
+        epingle = read_required(os.path.join(racine, composant["required"]))
+        gel = read_freeze(
+            os.path.join(racine, composant["manifest"]), composant["path"]
+        )
+        chemin = os.path.join(racine, composant["path"])
+        if not epingle or not gel or not os.path.isdir(chemin):
+            continue
+        gelee = contract_at(chemin, gel, composant["contract"])
+        if not gelee or gelee == epingle:
+            continue
+        maj_g, min_g = (int(x) for x in gelee.split("."))
+        maj_e, min_e = (int(x) for x in epingle.split("."))
+        if maj_g != maj_e:
+            verdict = PIN_MAJOR
+        elif min_g > min_e:
+            verdict = PIN_BELOW
+        else:
+            verdict = PIN_ABOVE
+        ecarts.append(
+            {
+                "label": composant["label"],
+                "path": composant["path"],
+                "required": composant["required"],
+                "pin": epingle,
+                "frozen": gelee,
+                "freeze": gel,
+                "verdict": verdict,
+            }
+        )
+    return ecarts
 
 
 def gnome_state(clone, uuid, home):

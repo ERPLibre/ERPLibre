@@ -126,7 +126,10 @@ git push TechnoLibre HEAD:main
 suites après une vérification stricte du schéma. Un changement que l'autre
 côté voit fait monter la version du contrat dans `CONTRACT.md`, comme le
 dit `CONTRACT.md`. Une version MINEURE ne demande rien d'autre ; la
-reporter dans `erplibre_home_contract` d'ERPLibre quand c'est commode. Une
+reporter dans `erplibre_home_contract` d'ERPLibre quand c'est commode. TODO › Healthcheck › Addons face au manifeste nomme une épingle sous le
+contrat que livre son commit gelé, et 📌 Monter les épingles de contrat
+à leur contrat gelé l'écrit ; Mettre à jour le gel avec HEAD le propose
+dès que le gel bouge. Une
 version MAJEURE fait casser les checkouts tant qu'ERPLibre ne suit pas :
 pousser le côté ERPLibre, avec `erplibre_home_contract` à la nouvelle
 version, en même temps.
