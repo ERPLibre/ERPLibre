@@ -1043,6 +1043,11 @@ class TodoUpgrade:
         # chaque arrêt anticipé rend la main sans le poser, et le code de
         # sortie de `./todo.sh migration` en découle.
         self.finished = False
+        # Le début de la session : il nomme son dossier dans l'archive des
+        # rapports (archive_session). La version source, lue dans le zip,
+        # y accompagne l'essai.
+        self.session_started = datetime.datetime.now()
+        self.source_odoo_version = None
         self.dir_path = None
         self.todo = todo
         migration_state.adopt_legacy()
@@ -1881,6 +1886,12 @@ class TodoUpgrade:
         if not answer.isdigit() or int(answer) > MIGRATION_STEP[-1][0]:
             print(f"⚠️ {t('Unknown choice, continuing where it stopped')}.")
             return False
+        # La progression telle que la session l'a laissée : la session
+        # suivante remplace command_executed et les drapeaux rembobinés,
+        # archive_session(rewound=True) garde donc cette copie-ci.
+        self.progression_before_rewind = json.loads(
+            json.dumps(self.dct_progression, default=str)
+        )
         self.dct_progression = self.rewind_progression(
             self.dct_progression, int(answer)
         )
@@ -2436,6 +2447,7 @@ class TodoUpgrade:
             manifest_file_1 = zip_ref.open("manifest.json")
         json_manifest_file_1 = json.load(manifest_file_1)
         odoo_actual_version = json_manifest_file_1.get("version")
+        self.source_odoo_version = odoo_actual_version
         print(f"✅ {t('Detected Odoo CE version')} '{odoo_actual_version}'.")
 
         # print("What is your actual Odoo version?")
@@ -4125,6 +4137,45 @@ class TodoUpgrade:
         status = self.ask(f"💬 {t('Test the migration, press y/Y')} : ")
         if status.lower().strip() == "y":
             self.todo.prompt_execute_selenium_and_run_db(database_name_upgrade)
+
+    def archive_session(self, rewound=False):
+        """Copie l'essai de cette session dans l'archive commune des
+        rapports (script/odoo/migration/migration_archive.py), qu'il ait
+        abouti ou non. Rend le chemin de l'essai, ou None.
+
+        `rewound` : la session s'est arrêtée sur un retour en arrière ;
+        l'essai archivé est la progression d'avant le rembobinage
+        (progression_before_rewind), marqué « rewound ».
+
+        Rien n'est archivé quand la session n'a rien exécuté (reprise
+        refusée, écran de préparation) ou que la base n'est pas encore
+        nommée. Un échec de la copie est dit sans jamais remonter : la
+        migration elle-même a déjà rendu son verdict.
+        """
+        if not self.lst_command_executed:
+            return None
+        dct = self.dct_progression
+        if rewound:
+            dct = getattr(self, "progression_before_rewind", None) or dct
+        if not dct.get("config_database_name"):
+            return None
+        try:
+            from script.odoo.migration import migration_archive
+
+            chemin = migration_archive.archive_session(
+                ".",
+                dct,
+                started=self.session_started,
+                finished=False if rewound else bool(self.finished),
+                source_version=self.source_odoo_version,
+                rewound=rewound,
+            )
+        except Exception as exc:
+            print(f"⚠️ {t('Could not archive the migration reports')} : {exc}")
+            return None
+        if chemin:
+            print(f"🗂️ {t('Migration reports archived in')} : {chemin}")
+        return chemin
 
     def prompt_archive_outbound(self, database_name):
         """Proposer, sans neutralisation, d'archiver ce qui sort de la copie.

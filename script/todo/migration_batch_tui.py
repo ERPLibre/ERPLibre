@@ -398,17 +398,28 @@ def matches_filter(entry, texte):
 def report_path(entry, principal):
     """Le rapport HTML de la migration de `entry` : là où
     report_migration.default_output l'écrit, relatif au checkout où la
-    migration tourne (son checkout de travail, ou le principal)."""
+    migration tourne (son checkout de travail, ou le principal).
+
+    La base du lot est nommée sans suffixe, et le rapport l'est sous le nom
+    que l'étape 1 lui donne, `<base>_neutralize` : ce chemin est pris quand
+    son rapport existe, le nom nu sinon."""
     racine = entry.get("worktree") or principal
-    return os.path.join(
-        racine,
-        "private",
-        "odoo",
-        "migration",
-        entry["database"],
-        "report_migration",
-        "index.html",
-    )
+    noms = [entry["database"]]
+    if not entry["database"].endswith("_neutralize"):
+        noms.insert(0, f"{entry['database']}_neutralize")
+    chemins = [
+        os.path.join(
+            racine,
+            "private",
+            "odoo",
+            "migration",
+            nom,
+            "report_migration",
+            "index.html",
+        )
+        for nom in noms
+    ]
+    return next((c for c in chemins if os.path.isfile(c)), chemins[-1])
 
 
 def pager_argv(chemin):
@@ -1232,6 +1243,12 @@ def build_app(pending, principal=None):
             Binding("f", "toggle_follow", t("Follow the output")),
             Binding("l", "open_log", t("Open the full log"), show=False),
             Binding("o", "open_report", t("Open the HTML report"), show=False),
+            Binding(
+                "i",
+                "open_reports_index",
+                t("Open the index of all migration reports"),
+                show=False,
+            ),
             Binding("r", "refresh_now", t("Refresh now"), show=False),
             Binding("slash", "filter", t("Filter by database")),
         ]
@@ -1248,7 +1265,14 @@ def build_app(pending, principal=None):
             ),
             (
                 t("Batch"),
-                ["next_waiting", "auto_all", "filter", "refresh_now", "leave"],
+                [
+                    "next_waiting",
+                    "auto_all",
+                    "filter",
+                    "open_reports_index",
+                    "refresh_now",
+                    "leave",
+                ],
             ),
             (
                 t("Display"),
@@ -1797,6 +1821,27 @@ def build_app(pending, principal=None):
                 start_new_session=True,
             )
             self.notify(f"{t('Opening the report')} {chemin}")
+
+        def action_open_reports_index(self):
+            """L'index de l'archive commune des rapports
+            (migration_archive), régénéré puis ouvert par xdg-open ; sans
+            xdg-open, son chemin est dit."""
+            from script.odoo.migration import migration_archive
+
+            # La même résolution du principal que la fin de migration qui
+            # archive : MARKER, puis `git rev-parse --git-common-dir` pour
+            # un `git worktree` fait sans l'outil.
+            try:
+                chemin = migration_archive.write_index(
+                    migration_archive.main_root(principal)
+                )
+            except OSError as exc:
+                self.notify(str(exc), severity="error")
+                return
+            if not migration_archive.open_in_browser(chemin):
+                self.notify(f"{t('Index of the migration reports:')} {chemin}")
+                return
+            self.notify(f"{t('Opening the index of the reports')} {chemin}")
 
         def action_refresh_now(self):
             self.last_output = None

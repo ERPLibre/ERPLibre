@@ -324,6 +324,9 @@ class TestTodoRunsItAfterTheLock(unittest.TestCase):
                     self.pending_tui = {"screen": "prepare"}
                 self.finished = test.fini
 
+            def archive_session(self, rewound=False):
+                return None
+
         def run(pending):
             self.ordre.append(("tui", pending))
             return self.retour.pop(0) if self.retour else None
