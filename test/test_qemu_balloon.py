@@ -217,7 +217,22 @@ class LeReleveDuBallon(unittest.TestCase):
         retard = hw.parse_dommemstat(stats_txt(actual=4096, usable=6000))
         self.assertFalse(hw.stats_lag(juste))
         self.assertTrue(hw.stats_lag(retard))
-        self.assertFalse(hw.stats_lag(retard, total_kib=8192 * 1024))
+        huit = hw.parse_dommemstat(stats_txt(actual=4096, usable=6000, available=8000))
+        self.assertFalse(hw.stats_lag(huit, total_kib=8192 * 1024))
+
+    def test_a_report_older_than_an_increase_lags(self):
+        """Juste après une hausse de 2 à 5 Gio, l'invité se voit encore
+        2 Gio : la mémoire occupée qu'on en tirerait gonfle de 3 Gio."""
+        avant = hw.parse_dommemstat(stats_txt(actual=5120, usable=1500, available=1885))
+        self.assertTrue(hw.stats_lag(avant))
+        # La réserve du noyau, quelque 160 Mio, n'est pas un retard.
+        apres = hw.parse_dommemstat(stats_txt(actual=5120, usable=4400, available=4957))
+        self.assertFalse(hw.stats_lag(apres))
+        # Sur une grande VM, la réserve dépasse LIVE_MARGIN_MIB sans retard.
+        grande = hw.parse_dommemstat(
+            stats_txt(actual=65536, usable=60000, available=64400)
+        )
+        self.assertFalse(hw.stats_lag(grande))
 
     def test_meminfo_available(self):
         texte = "MemTotal: 9000000 kB\nMemAvailable:   2097152 kB\n"

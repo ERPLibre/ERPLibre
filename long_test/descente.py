@@ -44,6 +44,7 @@ SCRIPTS = (
     "install_erplibre_home.py",
     "qemu_cache.py",
     "usb_passthrough.py",
+    "qemu_memory.py",
 )
 
 # L'autorité du cache de téléchargement, telle que le service l'écrit sur
@@ -354,12 +355,10 @@ class Descente:
         session longue.
 
         `parent` : si l'hôte qui HÉBERGE la machine attendue cesse de
-        répondre, on abandonne tout de suite. Constaté : l'étage 1 a redémarré
-        pendant l'installation de l'étage 4, ce qui a éteint les étages 2, 3 et
-        4 d'un coup ; la descente a attendu son délai entier — quarante
-        minutes — un ssh qui ne pouvait plus aboutir, puis a rendu « jamais
-        joignable en ssh ». Le diagnostic était faux : la machine n'était pas
-        lente, sa MAISON n'existait plus.
+        répondre, l'attente s'arrête tout de suite. Un étage qui redémarre
+        éteint tous ceux qu'il porte : sans ce garde, la descente attendrait
+        son délai entier un ssh qui ne peut plus aboutir, puis conclurait
+        « jamais joignable en ssh » d'une machine dont l'hôte n'existe plus.
         """
         if self.dry_run:
             return 0
@@ -497,10 +496,9 @@ class Descente:
             self.dire("      ✗ la CLI QEMU/KVM a échoué")
             return None
         # L'entrée ~/.ssh/config, que la CLI n'écrit PAS. Sans elle,
-        # « ssh deep-pve-1 » rend « Name or service not known » et la descente
-        # attendait son plein délai avant de conclure « jamais joignable » —
-        # sur une VM qui répondait parfaitement à son adresse. Vécu au premier
-        # lancement réel.
+        # « ssh <alias> » rend « Name or service not known » et la descente
+        # attend son plein délai avant de conclure « jamais joignable », sur
+        # une VM qui répond pourtant à son adresse.
         from script.todo.todo import TODO
 
         todo = TODO.__new__(TODO)
@@ -650,9 +648,9 @@ class Descente:
                     self.etages.append(etage)
                     return self.rapport(interrompu=True)
 
-            # En dry-run, aucune étape n'a été mesurée : les marquer
-            # « atteintes » produisait un rapport indiscernable d'une vraie
-            # réussite, JSON compris, et un code de sortie 0.
+            # En dry-run, aucune étape n'est lancée : les marquer « atteintes »
+            # rendrait un rapport indiscernable d'une vraie réussite, JSON
+            # compris, avec un code de sortie 0.
             etage["etape"] = "plan" if self.dry_run else "termine"
             etage["ok"] = not self.dry_run
             etage["secondes"] = int(time.time() - debut)
@@ -916,9 +914,9 @@ def joindre_racine(cible, jump=""):
 def profondeur_de(cible):
     """La profondeur d'imbrication de `cible`, d'après sa chaîne de rebonds.
 
-    C'est la seule mesure dont on dispose de l'extérieur, et elle est exacte
-    pour les hôtes que nous avons déployés : c'est nous qui écrivons ces
-    entrées, un ProxyJump par étage.
+    C'est la seule mesure lisible de l'extérieur, et elle est exacte pour
+    les hôtes qu'une descente a déployés : elle écrit elle-même ces entrées,
+    un ProxyJump par étage.
     """
     try:
         from script.todo.todo import TODO
@@ -1146,9 +1144,6 @@ def a_defaire(rapport, nom_base=""):
             int(e["niveau"]),
             e["parent_alias"],
             identite_de(e),
-            # Le nom ÉCRIT par la descente. Le déduire du numéro d'étage
-            # supposait que nom_etage ne changera jamais — un rapport ancien
-            # aurait alors nommé des machines qui ne sont pas les siennes.
             # Le nom ÉCRIT par la descente. Le déduire du numéro d'étage
             # supposait que nom_etage ne changera jamais — un rapport ancien
             # aurait alors nommé des machines qui ne sont pas les siennes.

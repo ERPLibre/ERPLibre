@@ -1584,28 +1584,7 @@ class QemuManageMixin:
             if not state.get("name"):
                 print(f"  ⚠ {t('Unreadable VM definition.')}")
                 continue
-            persistant = hw.hw_state(self._qemu_dumpxml(name))
-            plafonds = [
-                m
-                for m in (
-                    state.get("max_mem_mib"),
-                    persistant.get("max_mem_mib"),
-                )
-                if m
-            ]
-            if plafonds:
-                state["max_mem_mib"] = min(plafonds)
-            # virtio-mem : la vue vivante porte ce qui est branché, la
-            # définition borne ce que « --config » peut y écrire. Un
-            # périphérique absent de l'une ou de l'autre n'est pas proposé.
-            vivant, defini = state.get("vmem"), persistant.get("vmem")
-            if vivant and defini:
-                state["vmem"] = dict(
-                    vivant,
-                    size_mib=min(vivant["size_mib"], defini["size_mib"]),
-                )
-            else:
-                state["vmem"] = None
+            state = hw.live_memory_state(state, hw.hw_state(self._qemu_dumpxml(name)))
             if not state.get("balloon"):
                 print(f"  ⚠ {t('this VM has no balloon device')}")
                 continue
