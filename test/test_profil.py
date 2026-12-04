@@ -33,7 +33,7 @@ sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..")))
 # `test` est le paquet des tests de la bibliothèque standard.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from profil_isole import VRAI_DOSSIER, etat, profil_isole  # noqa: E402
+from profil_isole import VRAI_DOSSIER, etat, profil_isole, tearDownModule  # noqa: E402,F401
 
 from script.lib_ops import profil, service  # noqa: E402
 

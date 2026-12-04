@@ -29,6 +29,7 @@ sys.path.insert(0, str(RACINE / "test"))
 sys.argv = ["todo.py"]
 
 from profil_isole import profil_isole  # noqa: E402
+from profil_isole import tearDownModule as defaire_profils  # noqa: E402
 
 from script.lib_ops import profil  # noqa: E402
 from script.proxmox import host_perf_audit  # noqa: E402
@@ -49,6 +50,8 @@ def setUpModule():
 
 def tearDownModule():
     todo_i18n._current_lang = _LANGUE.pop()
+
+    defaire_profils()
 
 
 class FauxLanceur:

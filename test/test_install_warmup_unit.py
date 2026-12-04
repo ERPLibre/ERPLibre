@@ -48,6 +48,12 @@ def setUpModule():
     PROFILS = profil_isole()
 
 
+def tearDownModule():
+    from profil_isole import tearDownModule as defaire
+
+    defaire()
+
+
 class Base(unittest.TestCase):
     def setUp(self):
         d = tempfile.TemporaryDirectory()

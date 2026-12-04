@@ -39,7 +39,7 @@ from unittest import mock
 sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..")))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from profil_isole import profil_isole  # noqa: E402
+from profil_isole import a_defaire, profil_isole, tearDownModule  # noqa: E402,F401
 
 from script.database import orphan_tables as ot  # noqa: E402
 from script.lib_ops import lock, report  # noqa: E402
@@ -155,7 +155,7 @@ def setUpModule():
     profil_isole()
     ancienne = todo_i18n._current_lang
     todo_i18n._current_lang = "fr"
-    unittest.addModuleCleanup(setattr, todo_i18n, "_current_lang", ancienne)
+    a_defaire(setattr, todo_i18n, "_current_lang", ancienne)
 
 
 class FauxSysteme(ot.Systeme):

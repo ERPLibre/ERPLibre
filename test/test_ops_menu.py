@@ -41,7 +41,7 @@ sys.path.insert(0, str(RACINE))
 sys.path.insert(0, str(RACINE / "test"))
 sys.argv = ["todo.py"]
 
-from profil_isole import profil_isole  # noqa: E402
+from profil_isole import a_defaire, profil_isole, tearDownModule  # noqa: E402,F401
 
 from script.execute import execute as execution  # noqa: E402
 from script.lib_ops import profil, systemd  # noqa: E402
@@ -67,17 +67,17 @@ def setUpModule():
     # vrai.
     DOSSIER_PROFILS = profil_isole()
     preferences = tempfile.TemporaryDirectory(prefix="erplibre-prefs-")
-    unittest.addModuleCleanup(preferences.cleanup)
+    a_defaire(preferences.cleanup)
     patch = mock.patch.object(
         todo_prefs,
         "_path",
         lambda: Path(preferences.name) / "todo_prefs.json",
     )
     patch.start()
-    unittest.addModuleCleanup(patch.stop)
+    a_defaire(patch.stop)
     _LANGUE.append(todo_i18n._current_lang)
     todo_i18n._current_lang = "en"
-    unittest.addModuleCleanup(setattr, todo_i18n, "_current_lang", _LANGUE.pop())
+    a_defaire(setattr, todo_i18n, "_current_lang", _LANGUE.pop())
 
 
 class FauxExecute:

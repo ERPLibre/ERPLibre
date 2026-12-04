@@ -32,7 +32,7 @@ from script.odoo import log_check as lc  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from profil_isole import profil_isole  # noqa: E402
+from profil_isole import profil_isole, tearDownModule  # noqa: E402,F401
 
 
 def setUpModule():

@@ -74,6 +74,32 @@ def garder(fonction, dossier=VRAI_DOSSIER):
     return gardee
 
 
+#: Ce que profil_isole et le module de tests posent, défait par
+#: tearDownModule dans l'ordre inverse. Pas d'addModuleCleanup : pytest ne
+#: l'exécute jamais, et un patch resterait posé pour les fichiers suivants.
+_A_DEFAIRE = []
+
+
+def a_defaire(fonction, *args):
+    """Inscrit `fonction(*args)` au nettoyage du module de tests en cours."""
+    _A_DEFAIRE.append((fonction, args))
+
+
+def tearDownModule():
+    """Défait, dans l'ordre inverse, tout ce qu'a inscrit le module ; lève
+    la première erreur une fois tout défait, pour qu'un échec ne laisse
+    aucun patch posé."""
+    erreurs = []
+    while _A_DEFAIRE:
+        fonction, args = _A_DEFAIRE.pop()
+        try:
+            fonction(*args)
+        except Exception as erreur:  # noqa: BLE001 - relevée après la boucle
+            erreurs.append(erreur)
+    if erreurs:
+        raise erreurs[0]
+
+
 def profil_isole():
     """Arme la couture et la garde pour le module de tests en cours ; rend
     le dossier temporaire des profils."""
@@ -102,5 +128,5 @@ def profil_isole():
                 f"the real profiles directory changed: {avant} -> {apres}"
             )
 
-    unittest.addModuleCleanup(fin)
+    a_defaire(fin)
     return temporaire.name

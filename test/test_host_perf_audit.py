@@ -36,7 +36,7 @@ RACINE_DEPOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, RACINE_DEPOT)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from profil_isole import profil_isole  # noqa: E402
+from profil_isole import profil_isole, tearDownModule  # noqa: E402,F401
 
 from script.lib_ops import profil  # noqa: E402
 from script.proxmox import host_perf_audit as hpa  # noqa: E402

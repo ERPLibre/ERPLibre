@@ -80,6 +80,12 @@ def setUpModule():
     PROFILS = profil_isole()
 
 
+def tearDownModule():
+    from profil_isole import tearDownModule as defaire
+
+    defaire()
+
+
 def ecrire(chemin, texte=""):
     os.makedirs(os.path.dirname(chemin), exist_ok=True)
     with open(chemin, "w") as f:

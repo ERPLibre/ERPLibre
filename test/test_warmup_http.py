@@ -40,7 +40,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from fake_odoo_http import FauxOdoo  # noqa: E402
-from profil_isole import profil_isole  # noqa: E402
+from profil_isole import a_defaire, profil_isole, tearDownModule  # noqa: E402,F401
 
 from script.lib_ops import profil  # noqa: E402
 from script.odoo import health_check  # noqa: E402
@@ -58,7 +58,7 @@ def setUpModule():
     # Les nouveaux essais sur 5xx, sans attendre entre deux.
     rustine = mock.patch.object(warmup, "PAUSE_ESSAI", 0)
     rustine.start()
-    unittest.addModuleCleanup(rustine.stop)
+    a_defaire(rustine.stop)
 
 
 class TestWhereItKnocks(unittest.TestCase):

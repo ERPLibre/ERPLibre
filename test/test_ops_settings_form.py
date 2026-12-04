@@ -23,7 +23,7 @@ sys.path.insert(0, str(RACINE_DEPOT / "test"))
 sys.argv = ["todo.py"]
 
 from async_case import AsyncCase  # noqa: E402
-from profil_isole import profil_isole  # noqa: E402
+from profil_isole import profil_isole, tearDownModule  # noqa: E402,F401
 
 from script.lib_ops import profil  # noqa: E402
 from script.todo import ops_settings, todo_i18n  # noqa: E402

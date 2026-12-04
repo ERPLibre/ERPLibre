@@ -34,7 +34,7 @@ from fake_odoo_http import (  # noqa: E402
     FauxOdoo,
     connexion_oauth,
 )
-from profil_isole import profil_isole  # noqa: E402
+from profil_isole import profil_isole, tearDownModule  # noqa: E402,F401
 
 from script.odoo import health_check as hc  # noqa: E402
 

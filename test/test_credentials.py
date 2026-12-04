@@ -37,6 +37,12 @@ def setUpModule():
     profil_isole()
 
 
+def tearDownModule():
+    from profil_isole import tearDownModule as defaire
+
+    defaire()
+
+
 def lanceur_de(table):
     """Un lanceur qui répond depuis `table` ({premier mot: (code,
     sortie)}) et note chaque argv."""

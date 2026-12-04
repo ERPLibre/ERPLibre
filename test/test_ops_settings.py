@@ -36,7 +36,7 @@ sys.path.insert(0, str(RACINE_DEPOT))
 sys.path.insert(0, str(RACINE_DEPOT / "test"))
 sys.argv = ["todo.py"]
 
-from profil_isole import profil_isole  # noqa: E402
+from profil_isole import a_defaire, profil_isole, tearDownModule  # noqa: E402,F401
 
 from script.lib_ops import profil, retention  # noqa: E402
 from script.todo import ops_settings, todo_prefs  # noqa: E402
@@ -53,14 +53,14 @@ def setUpModule():
     global DOSSIER_PROFILS, CATALOGUE
     DOSSIER_PROFILS = profil_isole()
     preferences = tempfile.TemporaryDirectory(prefix="erplibre-prefs-")
-    unittest.addModuleCleanup(preferences.cleanup)
+    a_defaire(preferences.cleanup)
     patch = mock.patch.object(
         todo_prefs,
         "_path",
         lambda: Path(preferences.name) / "todo_prefs.json",
     )
     patch.start()
-    unittest.addModuleCleanup(patch.stop)
+    a_defaire(patch.stop)
     CATALOGUE = ops_settings.charger_catalogue()
 
 
