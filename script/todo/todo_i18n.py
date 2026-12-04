@@ -31129,6 +31129,34 @@ TRANSLATIONS = {
         "fr": "Désinstallé avant le palier : sans code dans la version suivante",
         "en": "Uninstalled before the hop: no code in the next version",
     },
+    "Cannot remove the wizard records of": {
+        "fr": "Impossible de retirer les enregistrements d'assistant de",
+        "en": "Cannot remove the wizard records of",
+    },
+    "wizard record(s) removed before the update": {
+        "fr": "enregistrement(s) d'assistant retiré(s) avant la mise à jour",
+        "en": "wizard record(s) removed before the update",
+    },
+    "wizard records kept": {
+        "fr": "enregistrements d'assistant gardés",
+        "en": "wizard records kept",
+    },
+    "Kept: module data asked to uninstall it during the hop": {
+        "fr": "Gardé : les données d'un module en demandaient la désinstallation pendant le palier",
+        "en": "Kept: module data asked to uninstall it during the hop",
+    },
+    "Not installed: module data asked to install it during the hop": {
+        "fr": "Non installé : les données d'un module en demandaient l'installation pendant le palier",
+        "en": "Not installed: module data asked to install it during the hop",
+    },
+    "module change(s) asked by module data during the": {
+        "fr": "changement(s) de module demandé(s) par les données d'un module pendant le",
+        "en": "module change(s) asked by module data during the",
+    },
+    "hop were skipped, the modules keep their state": {
+        "fr": "palier écarté(s), les modules gardent leur état",
+        "en": "hop were skipped, the modules keep their state",
+    },
     "update failed at the source version": {
         "fr": "mise à jour échouée à la version source",
         "en": "update failed at the source version",

@@ -13,6 +13,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import zipfile
 from uuid import uuid4
 
@@ -290,9 +291,108 @@ def http_off_option(version):
     return "--no-xmlrpc" if version <= 10 else "--no-http"
 
 
-# Correctifs d'openupgradelib chargés par --load pendant OpenUpgrade 14 et
-# plus : voir script/odoo/openupgrade_addons/erplibre_openupgrade_compat.
+# Correctifs chargés par --load pendant chaque montée OpenUpgrade, de 8 à
+# 20 : voir script/odoo/openupgrade_addons/erplibre_openupgrade_compat.
 OPENUPGRADE_COMPAT_MODULE = "erplibre_openupgrade_compat"
+
+# Le fichier où ce module inscrit, une ligne JSON par module, chaque
+# installation ou désinstallation qu'il a écartée pendant la montée
+# (module_guard.py) ; la variable est passée à la commande de la montée.
+MODULE_GUARD_JOURNAL_ENV = "ERPLIBRE_MODULE_GUARD_JOURNAL"
+MODULE_GUARD_ACTION = {
+    "install": "hop_install_skipped",
+    "uninstall": "hop_uninstall_skipped",
+}
+
+# Les enregistrements des modèles transitoires (assistants, réglages) ne
+# survivent pas d'une version à l'autre : purge_transient_records les
+# retire avant chaque commande de l'outil qui met des modules à jour.
+TRANSIENT_PURGE_PASSES = 5
+
+
+def transient_purge_sql(colonne):
+    """Le SQL qui vide les tables des modèles transitoires et retire leurs
+    xmlids, lancé d'un bloc par psql.
+
+    colonne est la colonne booléenne d'ir_model qui marque un modèle
+    transitoire : `transient` depuis Odoo 10, `osv_memory` en 8 et 9. La
+    table se déduit du modèle (`a.b` → `a_b`) ; un modèle sans table est
+    ignoré. Chaque DELETE tourne dans sa sous-transaction : une table que
+    retient une clé étrangère (« restrict » vers un autre assistant)
+    l'est encore au passage suivant, une fois l'autre vidée, jusqu'à
+    TRANSIENT_PURGE_PASSES passages ou un passage sans progrès. Les xmlids
+    d'un modèle ne partent qu'une fois sa table vide.
+
+    Une ligne « modèle|lignes|erreur » par table vidée ou gardée : erreur
+    vide pour une table vidée, le message de PostgreSQL pour une table que
+    le dernier passage n'a pas pu vider.
+    """
+    if colonne not in ("transient", "osv_memory"):
+        raise ValueError(colonne)
+    return f"""
+CREATE TEMP TABLE erplibre_transient_purge (
+    model text PRIMARY KEY, removed bigint NOT NULL DEFAULT 0, error text
+);
+DO $purge$
+DECLARE
+    r record;
+    n bigint;
+    progres boolean;
+    passage int := 0;
+BEGIN
+    LOOP
+        passage := passage + 1;
+        progres := false;
+        FOR r IN
+            SELECT m.model, replace(m.model, '.', '_') AS tbl
+            FROM ir_model m
+            WHERE m.{colonne}
+              AND to_regclass(quote_ident(replace(m.model, '.', '_')))
+                  IS NOT NULL
+            ORDER BY m.model
+        LOOP
+            BEGIN
+                EXECUTE format('DELETE FROM %I', r.tbl);
+                GET DIAGNOSTICS n = ROW_COUNT;
+                DELETE FROM ir_model_data WHERE model = r.model;
+                IF n > 0 THEN
+                    progres := true;
+                END IF;
+                INSERT INTO erplibre_transient_purge AS p (model, removed)
+                VALUES (r.model, n)
+                ON CONFLICT (model) DO UPDATE
+                    SET removed = p.removed + n, error = NULL;
+            EXCEPTION WHEN OTHERS THEN
+                INSERT INTO erplibre_transient_purge AS p (model, error)
+                VALUES (r.model, SQLERRM)
+                ON CONFLICT (model) DO UPDATE SET error = SQLERRM;
+            END;
+        END LOOP;
+        EXIT WHEN passage >= {TRANSIENT_PURGE_PASSES} OR NOT progres
+            OR NOT EXISTS (
+                SELECT 1 FROM erplibre_transient_purge WHERE error IS NOT NULL
+            );
+    END LOOP;
+END
+$purge$;
+SELECT model || '|' || removed || '|' || coalesce(error, '')
+FROM erplibre_transient_purge
+WHERE removed > 0 OR error IS NOT NULL
+ORDER BY model;
+"""
+
+
+def parse_transient_purge(lignes):
+    """[(modèle, lignes retirées, erreur)] des lignes « modèle|n|erreur »
+    de transient_purge_sql ; une ligne d'une autre forme est ignorée."""
+    lst = []
+    for ligne in lignes or []:
+        morceaux = ligne.split("|", 2)
+        if len(morceaux) != 3 or not morceaux[1].isdigit():
+            continue
+        lst.append((morceaux[0], int(morceaux[1]), morceaux[2]))
+    return lst
+
 
 # run.sh, en production, laisse les limites à config.conf, sinon à celles
 # d'Odoo : 2560 Mio d'espace d'adresses, posés même avec --stop-after-init
@@ -315,21 +415,64 @@ def openupgrade_run_command(version, database):
     )
 
 
+def openupgrade_full_tree_command(erplibre_version, version, database):
+    """La migration des données vers version, jusqu'à 13 : le lanceur de
+    l'Odoo complet qu'est OpenUpgrade, avec le module de compatibilité."""
+    lanceur = odoo_tree_layout(f"./odoo{version}.0/OCA_OpenUpgrade")[0]
+    return (
+        f".venv.{erplibre_version}/bin/python {lanceur} -c ./config.conf"
+        f" --update all {http_off_option(version)} --stop-after-init"
+        f" --load=base,web,{OPENUPGRADE_COMPAT_MODULE} -d {database}"
+    )
+
+
 def openupgrade_addons(path_openupgrade, version, racine="."):
     """Les chemins d'addons à ajouter pour la montée vers version.
 
     Jusqu'à 13, OpenUpgrade est un Odoo complet : ses addons et son cœur.
-    Depuis 14, ses scripts, plus le dossier du module de compatibilité.
+    Depuis 14, ses scripts. Toujours, en dernier, le dossier du module de
+    compatibilité.
     """
-    if version <= 13:
-        return (
-            f"{path_openupgrade},{path_openupgrade}/addons,"
-            f"{odoo_tree_layout(path_openupgrade)[1]}"
-        )
     compat = os.path.abspath(
         os.path.join(racine, "script", "odoo", "openupgrade_addons")
     )
+    if version <= 13:
+        return (
+            f"{path_openupgrade},{path_openupgrade}/addons,"
+            f"{odoo_tree_layout(path_openupgrade)[1]},{compat}"
+        )
     return f"{path_openupgrade},{compat}"
+
+
+def read_module_guard_journal(chemin):
+    """Les opérations écartées par module_guard, lues du journal chemin.
+
+    Rend [(opération, module, source)], une entrée par (opération, module)
+    dans l'ordre d'arrivée ; une ligne illisible est ignorée, un journal
+    absent rend [].
+    """
+    vus, lst = set(), []
+    try:
+        with open(chemin) as fichier:
+            lignes = fichier.readlines()
+    except OSError:
+        return []
+    for ligne in lignes:
+        try:
+            entree = json.loads(ligne)
+        except ValueError:
+            continue
+        if not isinstance(entree, dict):
+            continue
+        operation = entree.get("operation")
+        module = entree.get("module")
+        if operation not in MODULE_GUARD_ACTION or not module:
+            continue
+        if (operation, module) in vus:
+            continue
+        vus.add((operation, module))
+        lst.append((operation, module, entree.get("source") or ""))
+    return lst
 
 
 def split_removable(lst_missing, dct_dependents):
@@ -2659,6 +2802,7 @@ class TodoUpgrade:
                 .lower()
             )
             if wait_continue == "1":
+                self.purge_transient_records(database_name)
                 status, cmd_executed = self.todo_upgrade_execute(
                     f"./script/addons/update_addons_all.sh {database_name}",
                     single_source_odoo=True,
@@ -2819,6 +2963,7 @@ class TodoUpgrade:
         self.switch_odoo(odoo_actual_version)
 
         if self.needs_update_all(self.dct_progression, already_update_state_1):
+            self.purge_transient_records(database_name)
             status, cmd_executed = self.todo_upgrade_execute(
                 f"./script/addons/update_addons_all.sh {database_name}",
                 single_source_odoo=True,
@@ -3656,10 +3801,9 @@ class TodoUpgrade:
                     erplibre_version = self.install_OCA_openupgrade(
                         next_version
                     )
-                    lanceur = odoo_tree_layout(
-                        f"./odoo{next_version}.0/OCA_OpenUpgrade"
-                    )[0]
-                    cmd_upgrade = f".venv.{erplibre_version}/bin/python {lanceur} -c ./config.conf --update all {http_off_option(next_version)} --stop-after-init -d {database_name_upgrade}"
+                    cmd_upgrade = openupgrade_full_tree_command(
+                        erplibre_version, next_version, database_name_upgrade
+                    )
                 else:
                     cmd_upgrade = openupgrade_run_command(
                         next_version, database_name_upgrade
@@ -3702,11 +3846,24 @@ class TodoUpgrade:
                 # half migrated, which never recovers. The failure is handled
                 # below by dropping the clone flag so the replay REBUILDS the
                 # intermediate database from the previous version.
+                # OpenUpgrade retire aussi ces enregistrements, mais en 13
+                # sa purge échoue sur chaque table et les laisse : les
+                # retirer ici vaut pour chaque version.
+                self.purge_transient_records(database_name_upgrade)
+                journal_garde = self.module_guard_journal_path(
+                    database_name_upgrade, next_version
+                )
                 status, cmd_executed = self.todo_upgrade_execute(
                     cmd_upgrade,
-                    new_env={"OPENUPGRADE_TARGET_VERSION": f"{next_version}.0"},
+                    new_env={
+                        "OPENUPGRADE_TARGET_VERSION": f"{next_version}.0",
+                        MODULE_GUARD_JOURNAL_ENV: journal_garde,
+                    },
                     wait_at_error=False,
                 )
+                # Avant le verdict : une montée qui échoue plus loin a pu
+                # écarter des changements de modules, le rapport les montre.
+                self.note_module_guard(next_version, journal_garde)
 
                 # This is THE data migration. Recording it as done when it
                 # failed used to send the loop to the next version on top of a
@@ -3812,6 +3969,7 @@ class TodoUpgrade:
                 )
 
                 if status == "y":
+                    self.purge_transient_records(database_name_upgrade)
                     self.todo_upgrade_execute(
                         f"./script/addons/update_addons_all.sh {database_name_upgrade}",
                     )
@@ -5214,6 +5372,135 @@ class TodoUpgrade:
         self.dct_progression["module_actions"] = lst
         self.write_config()
 
+    def purge_transient_records(self, database_name):
+        """Vide les tables des modèles transitoires de database_name et
+        retire leurs xmlids, avant une commande qui met des modules à jour.
+
+        Un enregistrement de réglages créé à une version antérieure ne
+        porte pas les colonnes `module_*` ajoutées depuis : elles se lisent
+        fausses. Les données d'un module qui le rejouent (`<function
+        model="res.config.settings" name="execute">`) désinstallent alors
+        des modules que la base utilise, et rechargent le registre dans le
+        registre en chargement — la commande boucle ou meurt sur un verrou.
+        Sans l'enregistrement ni son xmlid, les données en créent un neuf,
+        dont `get_values` lit l'état réel des modules. Les assistants ne
+        portent rien qui survive à la session qui les a ouverts ; Odoo les
+        purge de lui-même au nettoyage automatique.
+
+        Rend [(modèle, lignes retirées, erreur)], ou None quand la base ne
+        répond pas ; une table gardée (erreur non vide) est signalée, la
+        commande suit quand même.
+        """
+        colonnes = self.psql_lines(
+            database_name,
+            "SELECT column_name FROM information_schema.columns"
+            " WHERE table_name = 'ir_model'"
+            " AND column_name IN ('transient', 'osv_memory')"
+            " ORDER BY column_name DESC",
+        )
+        if not colonnes:
+            return None
+        try:
+            sortie = subprocess.run(
+                [
+                    "psql",
+                    "-X",
+                    "-w",
+                    "-q",
+                    "-v",
+                    "ON_ERROR_STOP=1",
+                    "-d",
+                    database_name,
+                    "-tAc",
+                    transient_purge_sql(colonnes[0]),
+                ],
+                capture_output=True,
+                text=True,
+                timeout=600,
+            )
+        except (OSError, subprocess.SubprocessError):
+            return None
+        if sortie.returncode:
+            print(
+                f"⚠️ {t('Cannot remove the wizard records of')}"
+                f" '{database_name}' : {sortie.stderr.strip()}"
+            )
+            return None
+        lst = parse_transient_purge(sortie.stdout.splitlines())
+        retirees = sum(n for _m, n, erreur in lst if not erreur)
+        if retirees:
+            print(
+                f"🧹 {retirees}"
+                f" {t('wizard record(s) removed before the update')}"
+                f" — '{database_name}'"
+            )
+        for modele, _n, erreur in lst:
+            if erreur:
+                print(f"⚠️ {modele} : {t('wizard records kept')} — {erreur}")
+        if lst:
+            self.lst_command_executed.append(
+                f"# Wizard records on {database_name}: {retirees} removed,"
+                f" {sum(1 for _m, _n, e in lst if e)} table(s) kept"
+            )
+            self.dct_progression["command_executed"] = (
+                self.lst_command_executed
+            )
+            self.write_config()
+        return lst
+
+    def module_guard_journal_path(self, database_name, version):
+        """Le journal de module_guard pour la montée de database_name vers
+        version, vidé : un fichier par montée, dans le dossier temporaire."""
+        chemin = os.path.join(
+            tempfile.gettempdir(),
+            f"erplibre_module_guard_{database_name}_{version}.jsonl",
+        )
+        try:
+            os.remove(chemin)
+        except OSError:
+            pass
+        return chemin
+
+    def forget_module_actions(self, step, lst_action):
+        """Retire de `module_actions` les entrées de step dont l'action est
+        dans lst_action."""
+        lst = list(self.dct_progression.get("module_actions") or [])
+        garde = [
+            e
+            for e in lst
+            if not (e.get("step") == step and e.get("action") in lst_action)
+        ]
+        if len(garde) != len(lst):
+            self.dct_progression["module_actions"] = garde
+            self.write_config()
+
+    def note_module_guard(self, version, chemin):
+        """Inscrit dans `module_actions`, à l'étape « version.0 », chaque
+        installation ou désinstallation que module_guard a écartée pendant
+        la montée vers version, lue du journal chemin, puis retire le
+        journal. Les entrées d'une tentative précédente de la même montée
+        sont retirées d'abord : seule la dernière tentative compte. Rend
+        la liste lue."""
+        etape = f"{version}.0"
+        self.forget_module_actions(etape, set(MODULE_GUARD_ACTION.values()))
+        lst = read_module_guard_journal(chemin)
+        for operation, module, source in lst:
+            self.note_module_action(
+                etape, MODULE_GUARD_ACTION[operation], module, source
+            )
+        if lst:
+            print(
+                f"ℹ {len(lst)}"
+                f" {t('module change(s) asked by module data during the')}"
+                f" {t('hop were skipped, the modules keep their state')} :"
+                f" {', '.join(sorted({m for _o, m, _s in lst}))}"
+            )
+        try:
+            os.remove(chemin)
+        except OSError:
+            pass
+        return lst
+
     def source_manifests(self, lst_module, version):
         """{module: manifeste} du code de Odoo version, lu sur le disque."""
         lst_dir = addons_dirs_of_version(version)
@@ -5396,6 +5683,7 @@ class TodoUpgrade:
         dct_remis = {}
 
         def lancer(modules):
+            self.purge_transient_records(database_name)
             avant = self.module_states(database_name)
             status, _cmd = self.todo_upgrade_execute(
                 f"{commande} {modules}",
