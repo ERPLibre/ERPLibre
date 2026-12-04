@@ -877,10 +877,16 @@ def etape_xml(course):
         and vmem.get("current_mib") == 0,
         f"virtio-mem {vmem}",
     )
+    # <currentMemory> se lit dans la DÉFINITION : la vue vivante y reporte
+    # le « actual » du ballon, qui converge vers la cible en quelques
+    # dizaines de secondes après le démarrage et la dépasse en attendant.
+    defini = course.etat(inactive=True)
     course.controle(
         "xml-balloon",
-        etat.get("balloon") == hw.BALLOON_MODEL and etat.get("cur_mem_mib") == RAM_MIB,
-        f"ballon {etat.get('balloon')!r}, currentMemory {etat.get('cur_mem_mib')} Mio",
+        etat.get("balloon") == hw.BALLOON_MODEL
+        and defini.get("cur_mem_mib") == RAM_MIB,
+        f"ballon {etat.get('balloon')!r}, currentMemory {defini.get('cur_mem_mib')}"
+        f" Mio défini, {etat.get('cur_mem_mib')} Mio vivant",
     )
     return (
         f"maxMemory {HOTPLUG_MIB}, cellule {RAM_MAX_MIB}, virtio-mem"
