@@ -44,7 +44,9 @@ Lecture seule de bout en bout.
 Codes de sortie : 0 rien d'irrécupérable, 1 des trouvailles, 2 échec.
 """
 
+import filecmp
 import os
+import shutil
 import subprocess
 import sys
 import zipfile
@@ -296,7 +298,8 @@ def verify_restore(database, zip_path, config_path=None):
     clone le recopie ensuite dans les bases qui en descendent, sans que
     rien ne le signale.
     """
-    attendus = set(scan_zip(zip_path))
+    attendus, niches_sauvegarde = _scan_zip(zip_path)
+    attendus = set(attendus)
     racine = filestore_root(config_path)
     bons, niches = files_on_disk(racine, database)
     return {
@@ -306,6 +309,7 @@ def verify_restore(database, zip_path, config_path=None):
         "placed": len(attendus & bons),
         "nested": len(attendus & niches),
         "missing": len(attendus - bons - niches),
+        "nested_in_backup": niches_sauvegarde,
         "root": os.path.join(racine, database),
     }
 
@@ -318,17 +322,39 @@ def scan_zip(chemin):
     `_gc_file_store` efface. Ce n'est pas une donnée à restaurer, et sa
     profondeur d'un niveau de plus le ferait compter comme jamais arrivé.
     """
+    return _scan_zip(chemin)[0]
+
+
+def _scan_zip(chemin):
+    """(noms attendus, nombre d'entrées déjà nichées dans la sauvegarde).
+
+    Une base dont le filestore était DÉJÀ imbriqué au moment de la
+    sauvegarde porte `filestore/filestore/<xx>/<nom>` dans l'archive. La
+    restauration le pose sous `<base>/filestore/<xx>/<nom>`, exactement
+    là où le disque le montre : ces noms s'attendent donc sous leur forme
+    `<xx>/<nom>`, et non `filestore/<xx>/<nom>`, qu'aucun fichier ne
+    porte et que le contrôle compterait « jamais arrivé ». Le nombre
+    rendu à part dit que le nichage vient de la sauvegarde, pas de la
+    restauration.
+    """
+    prefixe = "filestore/"
+    noms, niches = [], 0
     try:
         with zipfile.ZipFile(chemin) as archive:
-            return [
-                membre[len("filestore/") :]
-                for membre in archive.namelist()
-                if membre.startswith("filestore/")
-                and not membre.endswith("/")
-                and not membre.startswith("filestore/checklist/")
-            ]
+            membres = archive.namelist()
     except (OSError, zipfile.BadZipFile):
-        return []
+        return [], 0
+    for membre in membres:
+        if not membre.startswith(prefixe) or membre.endswith("/"):
+            continue
+        nom = membre[len(prefixe) :]
+        if nom.startswith(prefixe):
+            nom = nom[len(prefixe) :]
+            niches += 1
+        if nom.startswith("checklist/"):
+            continue
+        noms.append(nom)
+    return noms, niches
 
 
 def render_verify(rapport):
@@ -350,9 +376,19 @@ def render_verify(rapport):
             f"     {rapport['nested']}"
             f" {t('landed in a nested filestore Odoo never reads')}"
         )
+        if rapport.get("nested_in_backup"):
+            lignes.append(
+                f"     {rapport['nested_in_backup']}"
+                f" {t('were already nested inside the backup itself')}"
+            )
+        # Le rangement, pas un `rsync` : celui-ci écraserait au bon
+        # niveau un fichier présent par une copie nichée d'un autre
+        # contenu, ce que `tidy_nested_plan` refuse.
         lignes.append(
-            f"     {t('To fix:')} rsync -a --remove-source-files"
-            f" {rapport['root']}/filestore/ {rapport['root']}/"
+            f"     {t('To fix:')}"
+            f" {t('tidy the nested filestore from TODO › Execute › Analyse')}"
+            f" › {t('Attachment files missing from the filestore')}"
+            f" ({rapport['root']}/filestore/)"
         )
     if rapport["missing"]:
         lignes.append(f"     {rapport['missing']} {t('never landed at all')}")
@@ -627,6 +663,11 @@ def tidy_nested_plan(rapport):
     remonter, ce qui y est déjà est un doublon pur. Les traiter d'un
     bloc écraserait des fichiers présents par des copies — inutile, et
     inquiétant sur une base de production.
+
+    « Doublon pur » se vérifie octet par octet, pas au nom seul. Le nom
+    d'un fichier du filestore est l'empreinte de son contenu, mais un
+    fichier tronqué ou abîmé garde son nom : celui-là n'entre dans aucun
+    des deux tas, et reste où il est.
     """
     dossier = nested_dir(rapport)
     if not dossier:
@@ -643,10 +684,45 @@ def tidy_nested_plan(rapport):
             complet = os.path.join(profond, nom)
             if not os.path.isfile(complet):
                 continue
-            (doublons if f"{deux}/{nom}" in bons else remonter).append(
-                (complet, os.path.join(rapport["root"], deux, nom))
-            )
+            cible = os.path.join(rapport["root"], deux, nom)
+            if f"{deux}/{nom}" not in bons:
+                remonter.append((complet, cible))
+            elif filecmp.cmp(complet, cible, shallow=False):
+                doublons.append((complet, cible))
     return remonter, doublons
+
+
+def tidy_nested(rapport, remonter, doublons):
+    """Appliquer le plan : remonter, effacer les doublons, (remontés, effacés).
+
+    Le dossier imbriqué ne disparaît que vide. Ce que le plan a écarté —
+    un fichier du même nom qu'au bon niveau, mais d'un autre contenu —
+    y reste, avec les dossiers qui le portent : rien ne s'efface qui
+    n'ait été vérifié identique.
+
+    Une OSError en cours de route remonte telle quelle, avec ce qui était
+    déjà fait dans son attribut `tidied` : (remontés, effacés).
+    """
+    deplaces, effaces = 0, 0
+    try:
+        for source, cible in remonter:
+            os.makedirs(os.path.dirname(cible), exist_ok=True)
+            shutil.move(source, cible)
+            deplaces += 1
+        for source, _cible in doublons:
+            os.remove(source)
+            effaces += 1
+    except OSError as erreur:
+        erreur.tidied = (deplaces, effaces)
+        raise
+    dossier = nested_dir(rapport)
+    if dossier:
+        for courant, _sous, _fichiers in os.walk(dossier, topdown=False):
+            try:
+                os.rmdir(courant)
+            except OSError:
+                pass
+    return deplaces, effaces
 
 
 def main(argv=None):

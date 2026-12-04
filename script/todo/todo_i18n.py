@@ -17799,6 +17799,38 @@ TRANSLATIONS = {
         "fr": "doublon(s) pur(s) à supprimer",
         "en": "pure duplicate(s) to delete",
     },
+    "Tidy now?": {
+        "fr": "Ranger maintenant ?",
+        "en": "Tidy now?",
+    },
+    "were already nested inside the backup itself": {
+        "fr": "étaient déjà imbriqués dans la sauvegarde elle-même",
+        "en": "were already nested inside the backup itself",
+    },
+    "tidy the nested filestore from TODO › Execute › Analyse": {
+        "fr": "ranger le filestore imbriqué depuis TODO › Exécution › Analyse",
+        "en": "tidy the nested filestore from TODO › Execute › Analyse",
+    },
+    "Tidying failed, the restore goes on:": {
+        "fr": "Le rangement a échoué, la restauration continue :",
+        "en": "Tidying failed, the restore goes on:",
+    },
+    "The current branch tracks no remote; push it first.": {
+        "fr": "La branche courante ne suit aucun distant ; poussez-la d'abord.",
+        "en": "The current branch tracks no remote; push it first.",
+    },
+    "Remote name": {
+        "fr": "Nom du distant",
+        "en": "Remote name",
+    },
+    "Remote/branch name": {
+        "fr": "Distant/nom de branche",
+        "en": "Remote/branch name",
+    },
+    "No remote given for": {
+        "fr": "Aucun distant donné pour",
+        "en": "No remote given for",
+    },
     "🧹 Purge attachments whose field no longer exists": {
         "fr": "🧹 Purger les pièces jointes dont le champ n'existe plus",
         "en": "🧹 Purge attachments whose field no longer exists",
@@ -31693,6 +31725,82 @@ TRANSLATIONS = {
     "Opening the index of the reports": {
         "fr": "Ouverture de l'index des rapports",
         "en": "Opening the index of the reports",
+    },
+    "Filestore at restore": {
+        "fr": "Filestore à la restauration",
+        "en": "Filestore at restore",
+    },
+    "Not checked:": {
+        "fr": "Non contrôlé :",
+        "en": "Not checked:",
+    },
+    "the restore left no filestore check.": {
+        "fr": "la restauration n'a laissé aucun contrôle du filestore.",
+        "en": "the restore left no filestore check.",
+    },
+    "The backup holds no attachment file.": {
+        "fr": "La sauvegarde ne contient aucun fichier de pièce jointe.",
+        "en": "The backup holds no attachment file.",
+    },
+    "Filestore OK:": {
+        "fr": "Filestore correct :",
+        "en": "Filestore OK:",
+    },
+    "In place at restore": {
+        "fr": "En place à la restauration",
+        "en": "In place at restore",
+    },
+    "In a nested filestore Odoo never reads": {
+        "fr": "Dans un filestore imbriqué qu'Odoo ne lit jamais",
+        "en": "In a nested filestore Odoo never reads",
+    },
+    "Never landed": {
+        "fr": "Jamais arrivés",
+        "en": "Never landed",
+    },
+    "Already nested inside the backup itself": {
+        "fr": "Déjà imbriqués dans la sauvegarde elle-même",
+        "en": "Already nested inside the backup itself",
+    },
+    "Not asked: no terminal and no auto mode": {
+        "fr": "Non posée : ni terminal ni mode auto",
+        "en": "Not asked: no terminal and no auto mode",
+    },
+    "Not asked: the input closed before an answer": {
+        "fr": "Non posée : l'entrée s'est fermée avant une réponse",
+        "en": "Not asked: the input closed before an answer",
+    },
+    "Nothing to tidy: each nested file differs from the one in place": {
+        "fr": "Rien à ranger : chaque fichier niché diffère de celui en place",
+        "en": "Nothing to tidy: each nested file differs from the one in place",
+    },
+    "Tidied": {
+        "fr": "Rangé",
+        "en": "Tidied",
+    },
+    "Tidying failed:": {
+        "fr": "Le rangement a échoué :",
+        "en": "Tidying failed:",
+    },
+    "In place after tidying": {
+        "fr": "En place après rangement",
+        "en": "In place after tidying",
+    },
+    "Still nested after tidying": {
+        "fr": "Encore nichés après rangement",
+        "en": "Still nested after tidying",
+    },
+    "Attachment files of the backup checked": {
+        "fr": "Fichiers de pièces jointes de la sauvegarde contrôlés",
+        "en": "Attachment files of the backup checked",
+    },
+    "on disk after the restore": {
+        "fr": "sur disque après la restauration",
+        "en": "on disk after the restore",
+    },
+    "Cannot write the filestore check:": {
+        "fr": "Impossible d'écrire le contrôle du filestore :",
+        "en": "Cannot write the filestore check:",
     },
     # Proxmox : mémoire branchée à chaud d'une VM allumée.
     "the balloon stops there; above it, memory hotplug takes over": {

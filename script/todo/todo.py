@@ -6625,18 +6625,11 @@ class TODO(
         ).strip().lower() not in ("y", "yes", "o"):
             print(f"ℹ️  {t('Nothing was moved.')}")
             return False
-        deplaces, effaces = 0, 0
-        for source, cible in remonter:
-            os.makedirs(os.path.dirname(cible), exist_ok=True)
-            shutil.move(source, cible)
-            deplaces += 1
-        for source, _cible in doublons:
-            os.remove(source)
-            effaces += 1
-        dossier = filestore.nested_dir(rapport)
-        if dossier:
-            shutil.rmtree(dossier, ignore_errors=True)
-        print(f"✅ {deplaces} {t('moved up')}, {effaces} {t('duplicate(s) removed')}.")
+        deplaces, effaces = filestore.tidy_nested(rapport, remonter, doublons)
+        print(
+            f"✅ {deplaces} {t('moved up')}, {effaces}"
+            f" {t('duplicate(s) removed')}."
+        )
         return True
 
     def _analyse_offer_install(self, database, rapport):

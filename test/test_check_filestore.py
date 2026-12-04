@@ -472,6 +472,28 @@ class TestTidyingTheNested(unittest.TestCase):
         remonter, _d = fs.tidy_nested_plan({"root": self.base})
         self.assertEqual(remonter[0][1], os.path.join(self.base, "bb", "absent"))
 
+    def test_a_same_name_file_with_other_bytes_is_left_alone(self):
+        # Le nom seul ne prouve pas l'identité : un fichier abîmé garde
+        # son nom. Il n'est ni remonté ni effacé, et son dossier reste.
+        imbrique = os.path.join(self.base, "filestore", "aa", "deja")
+        with open(imbrique, "w", encoding="utf-8") as handle:
+            handle.write("autre contenu")
+        remonter, doublons = fs.tidy_nested_plan({"root": self.base})
+        self.assertEqual(doublons, [])
+        self.assertEqual(len(remonter), 1)
+        fs.tidy_nested({"root": self.base}, remonter, doublons)
+        self.assertTrue(os.path.isfile(imbrique))
+        self.assertTrue(
+            os.path.isfile(os.path.join(self.base, "bb", "absent"))
+        )
+
+    def test_applying_the_plan_empties_the_nested_directory(self):
+        rapport = {"root": self.base}
+        remonter, doublons = fs.tidy_nested_plan(rapport)
+        self.assertEqual(fs.tidy_nested(rapport, remonter, doublons), (1, 1))
+        self.assertFalse(os.path.exists(os.path.join(self.base, "filestore")))
+        self.assertTrue(os.path.isfile(os.path.join(self.base, "aa", "deja")))
+
     def test_no_nested_directory_gives_an_empty_plan(self):
         shutil.rmtree(os.path.join(self.base, "filestore"))
         self.assertEqual(fs.tidy_nested_plan({"root": self.base}), ([], []))
@@ -709,8 +731,17 @@ class TestTidyingForReal(unittest.TestCase):
         self.auto_ask.ask = lambda p, default="", seconds=None: "y"
         with redirect_stdout(io.StringIO()):
             self.obj._filestore_tidy_nested({"root": self.base})
-        self.assertTrue(os.path.isfile(os.path.join(self.base, "bb", "absent")))
-        self.assertFalse(os.path.isdir(os.path.join(self.base, "filestore")))
+        self.assertTrue(
+            os.path.isfile(os.path.join(self.base, "bb", "absent"))
+        )
+        # La copie du même nom mais d'un autre contenu n'est pas un
+        # doublon pur : elle reste dans le nid, qui ne part que vide.
+        self.assertTrue(
+            os.path.isfile(os.path.join(self.base, "filestore", "aa", "deja"))
+        )
+        self.assertFalse(
+            os.path.isdir(os.path.join(self.base, "filestore", "bb"))
+        )
         # Le fichier déjà présent n'a pas été ÉCRASÉ par sa copie :
         # vérifier sa seule existence laisserait passer l'écrasement.
         with io.open(os.path.join(self.base, "aa", "deja"), encoding="utf-8") as handle:
@@ -907,18 +938,21 @@ class TestTheMigrationWiring(unittest.TestCase):
         src = self.source("script/database/db_restore.py")
         self.assertIn("tidy_nested_plan", src)
         self.assertIn(
-            'if rapport.get("nested"):\n        offer_tidy(',
+            'if rapport.get("nested") and offer_tidy(check_filestore, rapport)',
             src,
             "le rangement n'est plus proposé après la vérification",
         )
 
     def test_the_restore_never_asks_without_a_terminal(self):
-        # Ce script tourne aussi sans personne devant : une question
-        # posée à un stdin fermé arrêterait la migration.
+        # Sans terminal ni mode auto, personne ne peut répondre : la
+        # question n'est pas posée. Avec le mode auto, elle passe par
+        # `auto_ask`, qui prend le défaut.
         src = self.source("script/database/db_restore.py")
         debut = src.index("def offer_tidy")
-        fin = src.index("input(", debut)
+        fin = src.index("tidy_nested_plan(", debut)
         self.assertIn("sys.stdin.isatty()", src[debut:fin])
+        self.assertIn("auto_ask.enabled()", src[debut:fin])
+        self.assertIn("ask = auto_ask.ask", src[debut:fin])
 
     def test_the_clone_path_still_offers_nothing(self):
         # Du clone à la fin de « restore_or_clone » : rien ne range.
@@ -994,6 +1028,41 @@ class TestVerifyingARestore(unittest.TestCase):
         r = fs.verify_restore("ma_base", self.zip)
         self.assertEqual((r["expected"], r["placed"]), (3, 3))
         self.assertEqual((r["nested"], r["missing"]), (0, 0))
+
+    def test_a_nest_already_in_the_backup_is_not_counted_missing(self):
+        """Une sauvegarde prise sur un filestore déjà imbriqué porte
+        filestore/filestore/<xx>/<nom>. Ces fichiers atterrissent dans
+        le dossier imbriqué : ils y sont, ils ne manquent pas."""
+        with zipfile.ZipFile(self.zip, "a") as archive:
+            archive.writestr("filestore/filestore/aa/un", "x")
+            archive.writestr("filestore/filestore/dd/quatre", "x")
+        self.pose(
+            [
+                "aa/un",
+                "bb/deux",
+                "cc/trois",
+                "filestore/aa/un",
+                "filestore/dd/quatre",
+            ]
+        )
+        r = fs.verify_restore("ma_base", self.zip)
+        self.assertEqual(r["missing"], 0)
+        self.assertEqual((r["expected"], r["placed"]), (4, 3))
+        self.assertEqual((r["nested"], r["nested_in_backup"]), (2, 2))
+        texte = "\n".join(fs.render_verify(r))
+        self.assertIn(
+            todo_i18n.t("were already nested inside the backup itself"), texte
+        )
+        self.assertNotIn(todo_i18n.t("never landed at all"), texte)
+
+    def test_the_fix_advice_is_not_an_overwriting_rsync(self):
+        # rsync sans --ignore-existing écraserait au bon niveau un
+        # fichier présent par une copie nichée d'un autre contenu.
+        self.pose(["filestore/aa/un"])
+        texte = "\n".join(
+            fs.render_verify(fs.verify_restore("ma_base", self.zip))
+        )
+        self.assertNotIn("rsync", texte)
 
     def test_a_zip_without_a_filestore_says_nothing(self):
         # Se taire quand il n'y a rien à contrôler : un contrôle bavard

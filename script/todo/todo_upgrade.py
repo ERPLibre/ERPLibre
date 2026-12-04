@@ -139,7 +139,8 @@ GLOBAL_PROGRESSION_KEY = frozenset(
 # rejouer un palier écrase seulement l'entrée de la base qu'il clone.
 # `code_ahead_updated` et `module_actions` suivent la même règle : nés à
 # l'étape 1 sur la base restaurée, enrichis avant chaque palier, une
-# entrée par module et par action.
+# entrée par module et par action. `restore_filestore`, le contrôle du
+# filestore de la restauration, ne vit que par l'étape 1 qui restaure.
 STEP_OWNED_KEY = {
     0: (
         "dct_module_exist",
@@ -153,7 +154,12 @@ STEP_OWNED_KEY = {
         "module_renamed",
         "modules_reinstalled",
     ),
-    1: ("foreign_keys_repaired", "code_ahead_updated", "module_actions"),
+    1: (
+        "foreign_keys_repaired",
+        "code_ahead_updated",
+        "module_actions",
+        "restore_filestore",
+    ),
     2: ("state_1_update_all",),
 }
 
@@ -2766,10 +2772,15 @@ class TodoUpgrade:
             if start_version >= 16 and do_neutralize:
                 neutralize_arg = " --neutralize"
 
+            filestore_json = self.restore_filestore_path(database_name)
+            if os.path.exists(filestore_json):
+                os.remove(filestore_json)
             status, cmd_executed = self.todo_upgrade_execute(
-                f"./script/database/db_restore.py --database {database_name} --image {file_name} --ignore_cache{neutralize_arg}",
+                f"./script/database/db_restore.py --database {database_name} --image {file_name} --ignore_cache{neutralize_arg}"
+                f" --filestore_json {filestore_json}",
                 single_source_odoo=True,
             )
+            self.record_restore_filestore(database_name, filestore_json)
             if not status:
                 self.dct_progression["state_1_restore_database"] = True
                 self.write_config()
@@ -5248,6 +5259,38 @@ class TodoUpgrade:
         lst_done[index] = True
         self.dct_progression["state_4_post_repair_odoo_lst"] = lst_done
         self.write_config()
+
+    @staticmethod
+    def restore_filestore_path(database_name):
+        """Le JSON où `db_restore.py --filestore_json` écrit le contrôle
+        du filestore de la restauration de `database_name`."""
+        return os.path.join(
+            migration_state.STATE_DIR,
+            f"restore_filestore_{database_name}.json",
+        )
+
+    def record_restore_filestore(self, database_name, chemin):
+        """Reporter dans `restore_filestore` de la progression le contrôle
+        du filestore que `db_restore.py` a écrit dans `chemin`.
+
+        Sans fichier, le contrôle n'a pas eu lieu — archive absente,
+        outil d'analyse introuvable, restauration tombée avant — et
+        l'enregistrement le dit par `checked: False`, pour que le rapport
+        de migration ne laisse pas croire à un filestore vérifié. Rend
+        l'enregistrement.
+        """
+        try:
+            with open(chemin, encoding="utf-8") as fichier:
+                record = json.load(fichier)
+            if not isinstance(record, dict):
+                raise ValueError(chemin)
+            record["checked"] = True
+        except (OSError, ValueError):
+            record = {"checked": False}
+        record["database"] = database_name
+        self.dct_progression["restore_filestore"] = record
+        self.write_config()
+        return record
 
     def foreign_keys_report(self, database_name, apply=False):
         """Le rapport JSON de `repair_missing_foreign_keys.py`, ou None.
@@ -7802,8 +7845,8 @@ print({fin!r})
                 remote = lst_output[0].strip()
                 # TODO write this modification into repo manifest
             else:
-                remote = input(
-                    "👹 BUG, you need to push last branch. Please write the remote/ :"
+                remote, _branche = self.ask_git_remote(
+                    source_addons_path, with_branch=False
                 )
         else:
             local_branch, remote, remote_branch = (
@@ -7904,12 +7947,47 @@ print({fin!r})
                     # # TODO supporter la migration 17 vers 18
                     # print("👹 BUG, you need to push ")
                     # TODO search remote and associate branch
-                    value = input(
-                        "👹 BUG, you need to push last branch. Please write the remote/branch_name :"
+                    remote, remote_branch = self.ask_git_remote(
+                        parts[1], with_branch=True
                     )
-                    remote, remote_branch = value.split("/", 1)
                 return parts[1], remote, remote_branch
         return None, None, None
+
+    def ask_git_remote(self, depot, with_branch):
+        """(distant, branche) d'un dépôt dont la branche ne suit rien.
+
+        La question passe par `ask` : la TUI du lot voit l'attente, le
+        journal des réponses la garde, et le mode auto y répond. Aucun
+        défaut n'a de sens pour un nom de distant : la réponse vide que
+        donne le compte à rebours, comme une réponse malformée, lève une
+        erreur qui nomme le dépôt. L'étape échoue visiblement au lieu
+        d'attendre une frappe ou de casser plus loin sur un `split`.
+
+        Sans `with_branch`, seul le distant est demandé ; la branche
+        rendue est alors vide.
+        """
+        etiquette = (
+            t("Remote/branch name") if with_branch else t("Remote name")
+        )
+        valeur = (
+            self.ask(
+                f"👹 {t('The current branch tracks no remote; push it first.')}"
+                f" {depot} — {etiquette} : ",
+                default="",
+            )
+            or ""
+        ).strip()
+        if with_branch:
+            remote, _sep, branche = valeur.partition("/")
+        else:
+            remote, branche = valeur.rstrip("/"), ""
+        if (
+            not remote
+            or (with_branch and not branche)
+            or (not with_branch and "/" in remote)
+        ):
+            raise RuntimeError(f"{t('No remote given for')} {depot}")
+        return remote, branche
 
     MAX_EVENT = 200
 

@@ -7,6 +7,7 @@ import configparser
 import fcntl
 import getpass
 import grp
+import json
 import logging
 import mmap
 import os
@@ -28,6 +29,19 @@ sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "
 from script.database import pg_connexion  # noqa: E402
 from script.database.migration_cluster import version_du_dump  # noqa: E402
 from script.execute.execute import redact_secrets
+
+try:
+    from script.todo.todo_i18n import t
+except Exception:  # pragma: no cover - repli si i18n indisponible
+
+    def t(key: str) -> str:
+        return key
+
+
+try:
+    from script.todo import auto_ask
+except Exception:  # pragma: no cover - repli si le pilote est absent
+    auto_ask = None
 
 _logger = logging.getLogger(__name__)
 
@@ -81,6 +95,15 @@ SUGGESTION
         "--neutralize",
         action="store_true",
         help="Will disable all cron.",
+    )
+    parser.add_argument(
+        "--filestore_json",
+        help=(
+            "Write the filestore check of the restore to this JSON file:"
+            " counts before, the tidy question and its answer, counts after."
+            " Only a real restore writes it: cloning a ready cache checks"
+            " nothing and leaves the file absent."
+        ),
     )
     args = parser.parse_args()
     return args
@@ -567,7 +590,7 @@ def nom_cache(image):
     return f"_cache_{nom}"
 
 
-def verify_filestore(database, image):
+def verify_filestore(database, image, json_path=None):
     """Contrôler qu'une restauration a bien posé ses fichiers.
 
     Une seule fois, à la restauration d'origine. Après un clone il n'y a
@@ -579,6 +602,9 @@ def verify_filestore(database, image):
     c'est la DISPOSITION des fichiers qui est suspecte. Refuser ici
     casserait des chaînes qui marchent, pour un défaut qui se répare
     d'une commande.
+
+    `json_path` reçoit le contrôle, voir `write_filestore_record` : le
+    pilote de la migration le reporte dans sa progression.
     """
     chemin = chemin_image(image)
     if not os.path.isfile(chemin):
@@ -587,14 +613,71 @@ def verify_filestore(database, image):
         from script.analyse import check_filestore
     except Exception:  # pragma: no cover - l'outil d'analyse est optionnel
         return
-    rapport = check_filestore.verify_restore(database, chemin)
+    avant = rapport = check_filestore.verify_restore(database, chemin)
     for ligne in check_filestore.render_verify(rapport):
         print(ligne)
-    if rapport.get("nested"):
-        offer_tidy(check_filestore, rapport)
+    if rapport.get("nested") and offer_tidy(check_filestore, rapport):
+        # Le journal garde l'état APRÈS rangement : sans ce second
+        # contrôle, l'avertissement d'avant resterait la dernière ligne
+        # lue et annoncerait des fichiers qui sont désormais en place.
+        # Un rangement interrompu en a déjà déplacé une partie : il se
+        # recontrôle aussi.
+        rapport = check_filestore.verify_restore(database, chemin)
+        for ligne in check_filestore.render_verify(rapport):
+            print(ligne)
+    write_filestore_record(json_path, avant, rapport)
 
 
-def offer_tidy(check_filestore, rapport):
+# Les comptes d'un contrôle de `check_filestore.verify_restore` gardés
+# dans l'enregistrement ; `root`, un chemin absolu, n'y entre pas.
+FILESTORE_COUNTS = (
+    "expected",
+    "placed",
+    "nested",
+    "nested_in_backup",
+    "missing",
+)
+
+
+def filestore_record(database, avant, apres):
+    """Le contrôle du filestore d'une restauration, en un dict JSON.
+
+    {database, expected, placed, nested, nested_in_backup, missing, tidy,
+    after}. `tidy` est la trace que `offer_tidy` laisse dans `avant`, None
+    quand rien n'était niché. `after` porte les comptes du second contrôle,
+    None quand aucun rangement n'a eu lieu.
+    """
+    record = {"database": database}
+    record.update({cle: avant.get(cle) or 0 for cle in FILESTORE_COUNTS})
+    record["tidy"] = avant.get("tidy")
+    record["after"] = (
+        None
+        if apres is avant
+        else {cle: apres.get(cle) or 0 for cle in FILESTORE_COUNTS}
+    )
+    return record
+
+
+def write_filestore_record(json_path, avant, apres):
+    """Écrire `filestore_record` dans `json_path`, si un chemin est donné.
+
+    Une erreur d'écriture avertit sans faire échouer une restauration
+    déjà faite.
+    """
+    if not json_path:
+        return
+    record = filestore_record(avant.get("database") or "", avant, apres)
+    try:
+        dossier = os.path.dirname(json_path)
+        if dossier:
+            os.makedirs(dossier, exist_ok=True)
+        with open(json_path, "w", encoding="utf-8") as fichier:
+            json.dump(record, fichier, ensure_ascii=False, indent=2)
+    except OSError as erreur:
+        print(f"⚠  {t('Cannot write the filestore check:')} {erreur}")
+
+
+def offer_tidy(check_filestore, rapport, ask=None):
     """Proposer de ranger TOUT DE SUITE, là où le défaut naît.
 
     C'est le seul endroit qui vaille. Le nichage se produit une fois, à
@@ -603,29 +686,103 @@ def offer_tidy(check_filestore, rapport):
     ranger une fois ; ranger plus tard, c'est autant de fois qu'il y a de
     copies.
 
-    Rien ne se fait sans réponse humaine, et rien du tout hors d'un
-    terminal : ce script tourne aussi sans personne devant, et une
-    question posée à un `stdin` fermé arrêterait la migration.
+    Oui par défaut : le rangement remonte ce qu'Odoo ne lit pas et
+    n'efface que des doublons vérifiés identiques octet par octet, donc
+    il ne perd rien et rend un filestore juste. La question passe par
+    `auto_ask` : en mode auto, le compte à rebours prend ce défaut, la
+    TUI du lot voit l'invite en attente, et le journal des réponses en
+    garde la trace. Sans terminal et sans mode auto, personne ne peut
+    répondre : on ne demande rien et rien ne bouge.
+
+    `ask(question, default)` se remplace pour l'épreuve : il rend la
+    réponse, ou (réponse, how) comme `auto_ask.ask_how`. Rend True si le
+    rangement a été lancé, même interrompu par une erreur : le filestore
+    a pu changer et appelle un second contrôle.
+
+    Ce qui s'est passé reste dans `rapport["tidy"]`, pour le rapport de
+    migration : {asked, answer, how, to_move, duplicates, moved, removed,
+    error, skipped}. `skipped` vaut « no_terminal » quand personne ne
+    peut répondre, « no_answer » quand stdin se ferme sur la question.
+    Après une erreur en cours de rangement, `moved` et `removed` comptent
+    ce qui était déjà fait ; `error` est la forme courte de `_short_error`.
     """
-    if not sys.stdin.isatty():
-        return
-    remonter, doublons = check_filestore.tidy_nested_plan(rapport)
-    if not remonter and not doublons:
-        return
-    print(f"   {len(remonter)} à remonter, {len(doublons)} doublons purs")
+    trace = rapport["tidy"] = {"asked": False}
+    if ask is None:
+        if auto_ask is None:
+            if not sys.stdin.isatty():
+                trace["skipped"] = "no_terminal"
+                return False
+            ask = _input_or_default
+        else:
+            if not sys.stdin.isatty() and not auto_ask.enabled():
+                trace["skipped"] = "no_terminal"
+                return False
+            ask = auto_ask.ask_how
     try:
-        reponse = input("💬 Ranger maintenant ? (y/N) : ").strip().lower()
+        remonter, doublons = check_filestore.tidy_nested_plan(rapport)
+    except OSError as erreur:
+        print(f"⚠  {t('Tidying failed, the restore goes on:')} {erreur}")
+        trace["error"] = _short_error(erreur)
+        return False
+    trace["to_move"], trace["duplicates"] = len(remonter), len(doublons)
+    if not remonter and not doublons:
+        return False
+    print(f"   {len(remonter)} {t('file(s) to move up')}")
+    print(f"   {len(doublons)} {t('pure duplicate(s) to delete')}")
+    try:
+        reponse = ask(f"💬 {t('Tidy now?')} (Y/n) : ", "y")
     except EOFError:
-        return
-    if reponse not in ("y", "yes", "o"):
-        return
-    for source, cible in remonter:
-        os.makedirs(os.path.dirname(cible), exist_ok=True)
-        shutil.move(source, cible)
-    for source, _cible in doublons:
-        os.remove(source)
-    shutil.rmtree(check_filestore.nested_dir(rapport), ignore_errors=True)
-    print(f"✅ {len(remonter)} remontés, {len(doublons)} doublons supprimés.")
+        trace["skipped"] = "no_answer"
+        return False
+    if isinstance(reponse, tuple):
+        reponse, how = reponse
+    else:
+        how = "typed" if reponse else "enter"
+    reponse = (reponse or "y").strip().lower()
+    trace.update(asked=True, answer=reponse, how=how)
+    if reponse not in ("y", "yes", "o", "oui"):
+        print(f"ℹ️  {t('Nothing was moved.')}")
+        return False
+    # Une erreur d'E/S ne doit pas faire échouer une restauration déjà
+    # faite (voir `verify_filestore`). Le plan se recalcule à chaque
+    # appel : un rangement interrompu se reprend sans rien perdre.
+    try:
+        deplaces, effaces = check_filestore.tidy_nested(
+            rapport, remonter, doublons
+        )
+    except OSError as erreur:
+        print(f"⚠  {t('Tidying failed, the restore goes on:')} {erreur}")
+        trace["error"] = _short_error(erreur)
+        trace["moved"], trace["removed"] = getattr(erreur, "tidied", (0, 0))
+        return True
+    trace["moved"], trace["removed"] = deplaces, effaces
+    print(
+        f"✅ {deplaces} {t('moved up')}, {effaces}"
+        f" {t('duplicate(s) removed')}."
+    )
+    return True
+
+
+def _short_error(erreur):
+    """Une OSError sans chemin absolu, pour le rapport de migration.
+
+    `str(erreur)` porte le chemin complet du fichier, donc le dossier
+    personnel et le nom de la base : seuls la cause et le nom du fichier
+    restent, « Permission denied (3f2a) ».
+    """
+    cause = erreur.strerror or type(erreur).__name__
+    if erreur.filename:
+        return f"{cause} ({os.path.basename(str(erreur.filename))})"
+    return cause
+
+
+def _input_or_default(question, default):
+    """`input()` dont la réponse vide vaut le défaut, sans `auto_ask`.
+
+    Rend (réponse, how), comme `auto_ask.ask_how`.
+    """
+    reponse = input(question).strip()
+    return (reponse, "typed") if reponse else (default, "enter")
 
 
 GIO = 1073741824
@@ -1377,7 +1534,11 @@ def restore_or_clone(config, arg_base, cache_database):
     « restaurer_cible ». Le reprendre ici bloquerait ce processus sur
     lui-même : « flock » verrouille par fichier ouvert, et un second
     « open » du même verrou en est un autre.
+
+    `config.filestore_json`, s'il est posé, reçoit le contrôle du
+    filestore de la restauration faite, directe ou celle du cache.
     """
+    json_path = getattr(config, "filestore_json", None)
     if config.ignore_cache:
         _logger.info(f"## Restoring {config.image} to database {config.database} ##")
         restaurer(
@@ -1386,7 +1547,7 @@ def restore_or_clone(config, arg_base, cache_database):
             config.database,
             neutralize=config.neutralize,
         )
-        verify_filestore(config.database, config.image)
+        verify_filestore(config.database, config.image, json_path)
         return
 
     with Verrou(cache_database) as verrou:
@@ -1405,7 +1566,7 @@ def restore_or_clone(config, arg_base, cache_database):
                     f"## Create cache {cache_database} from image {config.image} ##"
                 )
                 restaurer(arg_base, config.image, cache_database)
-                verify_filestore(cache_database, config.image)
+                verify_filestore(cache_database, config.image, json_path)
             verrou.prendre(exclusif=False)
 
         _logger.info(
