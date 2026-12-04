@@ -2361,6 +2361,7 @@ class TestUpdateMenuNumbering(MenuCoherence, unittest.TestCase):
         "Upgrade Odoo - Migration Database": "_update_odoo_migration",
         "Migration dashboard": "_migration_dashboard",
         "Upgrade Poetry - Dependency of Odoo": "upgrade_poetry",
+        "Migration reports - archive index": "_migration_reports",
     }
 
 
@@ -2448,10 +2449,10 @@ class TestPremiereEntreeJoignable(unittest.TestCase):
         menu._update_odoo_migration = mock.Mock()
         menu._migration_dashboard = mock.Mock()
         menu.upgrade_poetry = mock.Mock()
-        with (
-            mock.patch.object(module.click, "prompt", side_effect=saisies),
-            redirect_stdout(io.StringIO()) as sortie,
-        ):
+        menu._migration_reports = mock.Mock()
+        with mock.patch.object(
+            module.click, "prompt", side_effect=saisies
+        ), redirect_stdout(io.StringIO()) as sortie:
             rendu = menu.prompt_execute_update()
         introuvable = module.t("Command not found !") in sortie.getvalue()
         return menu, rendu, introuvable
@@ -2464,6 +2465,7 @@ class TestPremiereEntreeJoignable(unittest.TestCase):
             "2": "_update_odoo_migration",
             "3": "_migration_dashboard",
             "4": "upgrade_poetry",
+            "5": "_migration_reports",
         }
         for rang, methode in attendus.items():
             with self.subTest(rang=rang):
@@ -2479,7 +2481,7 @@ class TestPremiereEntreeJoignable(unittest.TestCase):
                     )
 
     def test_update_refuse_le_rang_au_dela_de_la_liste(self):
-        menu, rendu, introuvable = self.lancer_update(["5", "0"])
+        menu, rendu, introuvable = self.lancer_update(["6", "0"])
         self.assertIs(rendu, False)
         self.assertTrue(introuvable)
 

@@ -31509,6 +31509,191 @@ TRANSLATIONS = {
         "fr": "Non, revenir",
         "en": "No, go back",
     },
+    # Archive commune des rapports de migration (migration_archive)
+    "Another checkout to read (repeatable).": {
+        "fr": "Un autre checkout à lire (répétable).",
+        "en": "Another checkout to read (repeatable).",
+    },
+    "Answers": {
+        "fr": "Réponses",
+        "en": "Answers",
+    },
+    "Archive the current migration of the checkout.": {
+        "fr": "Archiver la migration en cours du checkout.",
+        "en": "Archive the current migration of the checkout.",
+    },
+    "Archive the migration reports in a common folder.": {
+        "fr": "Archiver les rapports de migration dans un dossier commun.",
+        "en": "Archive the migration reports in a common folder.",
+    },
+    "Bring back the reports scattered in the checkouts": {
+        "fr": "Rapatrier les rapports dispersés dans les checkouts",
+        "en": "Bring back the reports scattered in the checkouts",
+    },
+    "Bring back the reports scattered in the checkouts.": {
+        "fr": "Rapatrier les rapports dispersés dans les checkouts.",
+        "en": "Bring back the reports scattered in the checkouts.",
+    },
+    "Checkout to read; its main checkout holds the archive.": {
+        "fr": "Checkout à lire ; son checkout principal porte l'archive.",
+        "en": "Checkout to read; its main checkout holds the archive.",
+    },
+    "Copy these attempts into the archive? The originals stay.": {
+        "fr": "Copier ces essais dans l'archive ? Les originaux restent.",
+        "en": "Copy these attempts into the archive? The originals stay.",
+    },
+    "Could not archive the migration reports": {
+        "fr": "Impossible d'archiver les rapports de migration",
+        "en": "Could not archive the migration reports",
+    },
+    "Failed at": {
+        "fr": "Échouée à",
+        "en": "Failed at",
+    },
+    "Folder": {
+        "fr": "Dossier",
+        "en": "Folder",
+    },
+    "Generated on": {
+        "fr": "Généré le",
+        "en": "Generated on",
+    },
+    "HTML report": {
+        "fr": "Rapport HTML",
+        "en": "HTML report",
+    },
+    "Index of the migration reports:": {
+        "fr": "Index des rapports de migration :",
+        "en": "Index of the migration reports:",
+    },
+    "List, write nothing.": {
+        "fr": "Lister, ne rien écrire.",
+        "en": "List, write nothing.",
+    },
+    "Migration reports": {
+        "fr": "Rapports de migration",
+        "en": "Migration reports",
+    },
+    "Migration reports - archive index": {
+        "fr": "Rapports de migration - index de l'archive",
+        "en": "Migration reports - archive index",
+    },
+    "Migration reports archived in": {
+        "fr": "Rapports de migration archivés dans",
+        "en": "Migration reports archived in",
+    },
+    "No migration archived yet.": {
+        "fr": "Aucune migration archivée pour l'instant.",
+        "en": "No migration archived yet.",
+    },
+    "No migration to archive in this checkout.": {
+        "fr": "Aucune migration à archiver dans ce checkout.",
+        "en": "No migration to archive in this checkout.",
+    },
+    "No xdg-open: open the file above in a browser.": {
+        "fr": "Pas de xdg-open : ouvrir le fichier ci-dessus dans un navigateur.",
+        "en": "No xdg-open: open the file above in a browser.",
+    },
+    "Migration running, it archives itself at its end:": {
+        "fr": "Migration en cours, elle s'archivera elle-même à sa fin :",
+        "en": "Migration running, it archives itself at its end:",
+    },
+    "Nothing to bring back.": {
+        "fr": "Rien à rapatrier.",
+        "en": "Nothing to bring back.",
+    },
+    "Open it in the browser.": {
+        "fr": "L'ouvrir dans le navigateur.",
+        "en": "Open it in the browser.",
+    },
+    "Open the index of all migration reports": {
+        "fr": "Ouvrir l'index de tous les rapports de migration",
+        "en": "Open the index of all migration reports",
+    },
+    "Open the index of the reports": {
+        "fr": "Ouvrir l'index des rapports",
+        "en": "Open the index of the reports",
+    },
+    "Previous attempt": {
+        "fr": "Essai précédent",
+        "en": "Previous attempt",
+    },
+    "Progression": {
+        "fr": "Progression",
+        "en": "Progression",
+    },
+    "Regenerate index.html.": {
+        "fr": "Régénérer index.html.",
+        "en": "Regenerate index.html.",
+    },
+    "Report": {
+        "fr": "Rapport",
+        "en": "Report",
+    },
+    "Session log": {
+        "fr": "Journal de session",
+        "en": "Session log",
+    },
+    "Step logs": {
+        "fr": "Journaux d'étape",
+        "en": "Step logs",
+    },
+    "Succeeded": {
+        "fr": "Réussie",
+        "en": "Succeeded",
+    },
+    "Tool reports": {
+        "fr": "Rapports des outils",
+        "en": "Tool reports",
+    },
+    "Unknown": {
+        "fr": "Inconnu",
+        "en": "Unknown",
+    },
+    "attempts": {
+        "fr": "essais",
+        "en": "attempts",
+    },
+    "attempts archived in": {
+        "fr": "essais archivés dans",
+        "en": "attempts archived in",
+    },
+    "attempts would be archived.": {
+        "fr": "essais seraient archivés.",
+        "en": "attempts would be archived.",
+    },
+    "databases": {
+        "fr": "bases",
+        "en": "databases",
+    },
+    "items": {
+        "fr": "éléments",
+        "en": "items",
+    },
+    "attempt": {
+        "fr": "essai",
+        "en": "attempt",
+    },
+    "Rewound": {
+        "fr": "Rembobiné",
+        "en": "Rewound",
+    },
+    "Rewound at": {
+        "fr": "Rembobiné à",
+        "en": "Rewound at",
+    },
+    "Stopped": {
+        "fr": "Arrêtée",
+        "en": "Stopped",
+    },
+    "last step:": {
+        "fr": "dernière étape :",
+        "en": "last step:",
+    },
+    "Opening the index of the reports": {
+        "fr": "Ouverture de l'index des rapports",
+        "en": "Opening the index of the reports",
+    },
     # Proxmox : mémoire branchée à chaud d'une VM allumée.
     "the balloon stops there; above it, memory hotplug takes over": {
         "fr": "le ballon s'arrête là ; au-delà, la mémoire à chaud prend le relais",

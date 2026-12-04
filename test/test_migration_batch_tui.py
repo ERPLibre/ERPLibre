@@ -1205,6 +1205,76 @@ class TestTableauDeBordRaccourcis(TestTableauDeBord):
                     await pilot.pause()
         self.assertEqual(ouvre.call_args.args[0], ["xdg-open", chemin])
 
+    def test_o_prend_le_rapport_de_la_base_neutralisee(self):
+        """Le lot nomme la base sans suffixe ; l'étape 1 écrit le rapport
+        sous `<base>_neutralize`."""
+        chemin = os.path.join(
+            self.racine,
+            "private",
+            "odoo",
+            "migration",
+            "alpha_neutralize",
+            "report_migration",
+            "index.html",
+        )
+        os.makedirs(os.path.dirname(chemin))
+        open(chemin, "w").close()
+        self.assertEqual(tui.report_path(self.entries[0], self.racine), chemin)
+
+    async def test_i_ouvre_l_index_des_rapports_du_principal(self):
+        from script.odoo.migration import migration_archive
+
+        app = self.app()
+        with mock.patch.object(
+            migration_archive, "open_in_browser", return_value=True
+        ) as ouvre, mock.patch.object(
+            migration_archive, "main_root", return_value=self.racine
+        ) as principal:
+            async with app.run_test(size=(200, 50)) as pilot:
+                await self.ouvrir(pilot)
+                await pilot.press("i")
+                await pilot.pause()
+                self.assertEqual(type(app.screen).__name__, "DashboardScreen")
+        index = migration_archive.index_path(self.racine)
+        self.assertTrue(os.path.isfile(index))
+        principal.assert_called()
+        ouvre.assert_called_once_with(index)
+
+    async def test_i_sans_xdg_open_dit_le_chemin(self):
+        from script.odoo.migration import migration_archive
+
+        app = self.app()
+        with mock.patch.object(
+            migration_archive, "open_in_browser", return_value=False
+        ), mock.patch.object(app, "notify") as note:
+            async with app.run_test(size=(200, 50)) as pilot:
+                await self.ouvrir(pilot)
+                await pilot.press("i")
+                await pilot.pause()
+        self.assertIn("index.html", repr(note.call_args_list))
+
+    async def test_i_est_dans_l_aide_et_s_ecrit_dans_le_filtre(self):
+        from script.odoo.migration import migration_archive
+
+        app = self.app()
+        with mock.patch.object(migration_archive, "write_index") as ecrit:
+            async with app.run_test(size=(200, 50)) as pilot:
+                await self.ouvrir(pilot)
+                await pilot.press("h")
+                await pilot.pause()
+                self.assertIn(
+                    "Open the index of all migration reports",
+                    repr(app.screen.groups),
+                )
+                await pilot.press("escape")
+                await pilot.pause()
+                await pilot.press("slash")
+                await pilot.pause()
+                await pilot.press("i")
+                await pilot.pause()
+                self.assertEqual(app.screen.query_one("#filter").value, "i")
+        ecrit.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

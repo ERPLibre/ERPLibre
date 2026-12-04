@@ -1546,6 +1546,7 @@ class TODO(
         "prompt_execute_instance": "Run",
         "prompt_execute_rtk": "RTK",
         "prompt_execute_update": "Update",
+        "_migration_reports": "Migration reports",
         "prompt_execute_deploy": "Deploy",
         "prompt_execute_deploy_ssh": "SSH",
         "prompt_execute_qemu_cache": "QEMU cache",
@@ -2170,6 +2171,12 @@ class TODO(
                 "method": "upgrade_poetry",
             }
         )
+        choices.append(
+            {
+                "prompt_description": t("Migration reports - archive index"),
+                "method": "_migration_reports",
+            }
+        )
         help_info = self.fill_help_info(choices)
 
         while True:
@@ -2221,9 +2228,15 @@ class TODO(
             cle: os.environ.get(cle)
             for cle in ("PGHOST", "PGPORT", ENV_ANSWERS_FILE)
         }
+        # Toute fin de session archive son essai — réussite, échec, arrêt,
+        # interruption, retour en arrière. Ce dernier est marqué « rewound » :
+        # la session suivante réécrit la progression, la copie d'avant le
+        # rembobinage n'existe plus que dans l'archive.
+        rembobine = False
         try:
             upgrade.execute_odoo_upgrade()
         except todo_upgrade.MigrationRewind:
+            rembobine = True
             # L'état est déjà rembobiné et écrit : il ne reste qu'à
             # relancer, et l'écran de reprise repartira de l'étape
             # choisie. Sortir d'ici plutôt que de rappeler la méthode
@@ -2233,6 +2246,7 @@ class TODO(
                 f" {t('Relaunch the migration to resume from there.')}"
             )
         finally:
+            upgrade.archive_session(rewound=rembobine)
             for cle, valeur in pg_avant.items():
                 if valeur is None:
                     os.environ.pop(cle, None)
@@ -2246,6 +2260,68 @@ class TODO(
         """Le tableau de bord des migrations du lot : rien ne démarre,
         aucun verrou n'est pris ; `./todo.sh migration --dashboard`."""
         self._update_odoo_migration(preset={"dashboard": True})
+
+    def _migration_reports(self):
+        """L'archive commune des rapports de migration
+        (script/odoo/migration/migration_archive.py) : ouvrir son index,
+        rapatrier les rapports dispersés dans les checkouts, l'index
+        régénéré dans les deux cas."""
+        from script.odoo.migration import migration_archive as archive
+
+        principal = archive.main_root(".")
+        choices = [
+            {"prompt_description": t("Open the index of the reports")},
+            {
+                "prompt_description": t(
+                    "Bring back the reports scattered in the checkouts"
+                )
+            },
+        ]
+        help_info = self.fill_help_info(choices)
+        while True:
+            status = click.prompt(help_info)
+            print()
+            if status == "0":
+                return False
+            if status == "1":
+                # Un dossier non inscriptible ou un disque plein est dit,
+                # et l'on reste dans le sous-menu plutôt que d'en sortir
+                # sur une trace.
+                try:
+                    chemin = archive.write_index(principal)
+                except OSError as exc:
+                    print(
+                        f"⚠️ {t('Could not archive the migration reports')}"
+                        f" : {exc}"
+                    )
+                    continue
+                print(f"🗂️ {chemin}")
+                if not archive.open_in_browser(chemin):
+                    print(
+                        f"ℹ️  {t('No xdg-open: open the file above in a browser.')}"
+                    )
+            elif status == "2":
+                if not archive.run_import(principal, dry_run=True):
+                    print(f"ℹ️  {t('Nothing to bring back.')}")
+                    continue
+                reponse = click.prompt(
+                    f"💬 {t('Copy these attempts into the archive? The originals stay.')}"
+                    " (Y/n)",
+                    default="y",
+                    show_default=False,
+                )
+                if reponse.strip().lower() in ("", "y", "o", "yes", "oui"):
+                    try:
+                        archive.run_import(principal)
+                    except OSError as exc:
+                        print(
+                            f"⚠️ {t('Could not archive the migration reports')}"
+                            f" : {exc}"
+                        )
+                        continue
+                    print(f"🗂️ {archive.index_path(principal)}")
+            else:
+                print(t("Command not found !"))
 
     def _run_pending_tui(self, upgrade):
         """Ouvrir l'écran `upgrade.pending_tui` de la TUI du lot.
