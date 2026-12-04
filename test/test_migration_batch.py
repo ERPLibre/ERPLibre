@@ -636,6 +636,17 @@ class TestCleanEntry(Base):
                 mb.clean_entry(entry, self.principal)
         self.assertEqual(len(mb.load(self.principal)), 1)
 
+    def test_a_vanished_checkout_is_pruned(self):
+        entry = self.entree()
+        os.rmdir(entry["worktree"])
+        with mock.patch.object(wt, "remove") as remove, mock.patch.object(
+            wt, "prune", return_value=entry["worktree"]
+        ) as prune:
+            self.assertIsNone(mb.clean_entry(entry, self.principal))
+        remove.assert_not_called()
+        prune.assert_called_once_with(entry["worktree"], self.principal)
+        self.assertEqual(mb.load(self.principal), [])
+
     def test_the_main_checkout_is_never_removed(self):
         entry = self.entree(here=True, worktree=self.principal)
         with mock.patch.object(wt, "remove") as remove:
