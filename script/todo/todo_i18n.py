@@ -27214,6 +27214,26 @@ TRANSLATIONS = {
         "fr": "Mémoire à chaud, ballon et virtio-mem : le lancer",
         "en": "Live memory, balloon and virtio-mem: run it",
     },
+    "Proxmox memory hotplug, existing node: plan only (dry-run)": {
+        "fr": "Mémoire à chaud Proxmox, nœud existant : le plan seulement (à blanc)",
+        "en": "Proxmox memory hotplug, existing node: plan only (dry-run)",
+    },
+    "Proxmox memory hotplug, existing node: run it": {
+        "fr": "Mémoire à chaud Proxmox, nœud existant : le lancer",
+        "en": "Proxmox memory hotplug, existing node: run it",
+    },
+    "Node:": {
+        "fr": "Nœud :",
+        "en": "Node:",
+    },
+    "Use this node? (Y/n): ": {
+        "fr": "Utiliser ce nœud ? (O/n) : ",
+        "en": "Use this node? (Y/n): ",
+    },
+    "Create an internal bridge if the node has none? (y/N): ": {
+        "fr": "Créer un pont interne si le nœud n'en a aucun ? (o/N) : ",
+        "en": "Create an internal bridge if the node has none? (y/N): ",
+    },
     # Ballon mémoire virtio : RAM max, et RAM d'une VM allumée.
     "RAM max": {
         "fr": "RAM max",

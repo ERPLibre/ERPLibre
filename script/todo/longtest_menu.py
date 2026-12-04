@@ -34,6 +34,7 @@ SCRIPTS_DEFAISABLES = (
     "install_erplibre_home.py",
     "usb_passthrough.py",
     "qemu_memory.py",
+    "pve_memory.py",
 )
 
 # Le répertoire des tests longs, à la racine du dépôt.
@@ -131,6 +132,12 @@ class LongTestMenuMixin:
                 )
             },
             {"prompt_description": t("Live memory, balloon and virtio-mem: run it")},
+            {
+                "prompt_description": t(
+                    "Proxmox memory hotplug, existing node: plan only (dry-run)"
+                )
+            },
+            {"prompt_description": t("Proxmox memory hotplug, existing node: run it")},
         ]
         # Le cache n'est pas une descente : ni profondeur, ni hôte de départ.
         # Ses entrées sont donc traitées à part plutôt que pliées dans la
@@ -158,6 +165,12 @@ class LongTestMenuMixin:
         memoire = {
             "15": "--dry-run",
             "16": "",
+        }
+        # La mémoire à chaud de Proxmox non plus : elle EMPRUNTE un nœud
+        # existant, qu'il faut donc nommer, et n'y crée qu'une VM jetable.
+        memoire_pve = {
+            "17": "--dry-run",
+            "18": "",
         }
         # Chaque choix : le script, et s'il faut demander d'où l'on part.
         scripts = {
@@ -188,6 +201,13 @@ class LongTestMenuMixin:
                 continue
             if status in memoire:
                 self._longtest_run("qemu_memory.py", memoire[status])
+                continue
+            if status in memoire_pve:
+                noeud = self._longtest_noeud_pve()
+                if noeud:
+                    self._longtest_run(
+                        "pve_memory.py", noeud + " " + memoire_pve[status]
+                    )
                 continue
             if status in scripts:
                 script, demander = scripts[status]
@@ -280,6 +300,35 @@ class LongTestMenuMixin:
                 return self._longtest_args_hote(hote)
             print(t("Cancelled."))
         return ""
+
+    def _longtest_noeud_pve(self):
+        """Les options du nœud Proxmox que pve_memory.py emprunte, ou "".
+
+        Le test n'a pas de repli : sans nœud, il n'y a rien à lancer, et le
+        menu le dit plutôt que de laisser le script refuser. Le nœud retenu
+        par le menu Proxmox est proposé d'abord. Un nœud sans pont est refusé
+        par le script ; « --creer-pont » n'est ajouté que sur un oui explicite,
+        parce qu'il écrit dans la configuration réseau du nœud.
+        """
+        try:
+            connu = self._pve_host(ask=False)
+        except Exception:  # noqa: BLE001 - une préférence illisible
+            connu = None
+        hote = None
+        if connu:
+            print(f"\n  {t('Node:')} {self._pve_label(connu)}")
+            if self._is_yes(input(t("Use this node? (Y/n): ")) or "y"):
+                hote = connu
+        if not hote:
+            hote = self._pve_pick_host()
+        if not hote:
+            print(t("Cancelled."))
+            return ""
+        args = self._longtest_args_hote(hote)
+        question = t("Create an internal bridge if the node has none? (y/N): ")
+        if self._is_yes(input(question)):
+            args += " --creer-pont"
+        return args
 
     @staticmethod
     def _longtest_args_hote(hote):

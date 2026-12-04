@@ -448,6 +448,47 @@ itself. The report names the VM before creating it, then its UUID:
 `--detruire` destroys that domain only while it still carries that UUID,
 and drops its `~/.ssh/config` entry.
 
+## pve_memory.py — does a running Proxmox VM's RAM grow, modules plugged and seen?
+
+It borrows an EXISTING Proxmox VE node (`--hote`, `--jump`) and deploys one
+Debian 13 VM on it with the deploy menu's own commands, **Memory hotplug**
+ticked: 2 GiB at first. Every gesture goes through the menu's code —
+`_pve_vm_commands`, `_pve_balloon_live`, `_pve_memory_check` — and its
+questions get answers chosen from the text of the prompt: a prompt the test
+does not know fails the stage, so a menu that changed is seen.
+
+1. **node**: the node joined (sudo deduced), `pveversion`, its name, an
+   images storage that takes cloud-init snippets (the freest, or
+   `--stockage`), a bridge, the free memory; the VMID in the report;
+2. **deploy**: `qm create` carries `--numa 1` and `--hotplug …,memory`, and
+   the running VM has that configuration in effect;
+3. **guest**: the guest agent answers; `MemTotal` sets the kernel's reserve;
+4. **raise**: 2 → 3 GiB through the menu, with the balloon; the config,
+   nothing pending, and the guest's `MemTotal`, which proves the modules
+   were put online and not only plugged;
+5. **revert**: 512 MiB sent by hand, which Proxmox refuses (below 1 GiB)
+   and leaves pending; the menu offers the revert and the pending value
+   goes away;
+6. **noballoon**: the VM stopped, `--balloon 0`, started again; the menu
+   says there is no balloon, still asks the size, and 4 GiB go through the
+   modules alone.
+
+```
+./long_test/pve_memory.py --hote ALIAS                 # the six stages
+./long_test/pve_memory.py --hote ALIAS --dry-run       # the plan, nothing run
+./long_test/pve_memory.py --hote ALIAS --creer-pont    # a node with no bridge
+./long_test/pve_memory.py --hote ALIAS --garder        # keep the VM
+./long_test/pve_memory.py --detruire                   # undo the last run
+```
+
+A node with no bridge is refused unless `--creer-pont` is given: it then
+gets the internal bridge the deploy menu offers (no physical port, NAT
+through the uplink). The report names the node, the VMID and the VM's name
+before the first command that creates it; `--detruire` reads the node from
+the report alone and destroys that VMID only while it still carries that
+name, with its cloud-init snippet. The downloaded image and a bridge
+created by `--creer-pont` stay on the node, as its infrastructure.
+
 ## Starting from a host you already have
 
 The three scripts take `--hote`. Creating a head VM to host a hypervisor you
@@ -940,6 +981,48 @@ sur l'hôte pour le plus haut branchement, la marge du plan, et 1 Gio pour
 l'hôte lui-même. Le rapport nomme la VM avant de la créer, puis son
 UUID : `--detruire` ne détruit ce domaine que s'il porte encore cet UUID,
 et retire son entrée `~/.ssh/config`.
+
+## pve_memory.py — la RAM d'une VM Proxmox allumée monte-t-elle, modules branchés et vus ?
+
+Il emprunte un nœud Proxmox VE EXISTANT (`--hote`, `--jump`) et y déploie
+une Debian 13 avec les commandes mêmes du menu de déploiement, case
+**Mémoire à chaud** cochée : 2 Gio au départ. Chaque geste passe par le
+code du menu — `_pve_vm_commands`, `_pve_balloon_live`,
+`_pve_memory_check` — et ses questions reçoivent des réponses choisies
+d'après le texte de l'invite : une invite que le test ne connaît pas fait
+tomber l'étape, et un menu qui a changé se voit.
+
+1. **node** : le nœud joint (sudo déduit), `pveversion`, son nom, un
+   stockage d'images qui accepte les extraits cloud-init (le plus libre, ou
+   `--stockage`), un pont, la mémoire libre ; le VMID au rapport ;
+2. **deploy** : `qm create` porte `--numa 1` et `--hotplug …,memory`, et la
+   VM tourne avec cette configuration en vigueur ;
+3. **guest** : l'agent invité répond ; `MemTotal` fixe la réserve du noyau ;
+4. **raise** : 2 → 3 Gio par le menu, avec le ballon ; la config, rien en
+   attente, et le `MemTotal` de l'invité, qui prouve les modules mis en
+   ligne et pas seulement branchés ;
+5. **revert** : 512 Mio envoyés à la main, que Proxmox refuse (sous 1 Gio)
+   et laisse en attente ; le menu propose l'annulation et la valeur en
+   attente disparaît ;
+6. **noballoon** : la VM arrêtée, `--balloon 0`, relancée ; le menu dit
+   qu'il n'y a pas de ballon, demande quand même la taille, et 4 Gio
+   passent par les seuls modules.
+
+```
+./long_test/pve_memory.py --hote ALIAS                 # les six étapes
+./long_test/pve_memory.py --hote ALIAS --dry-run       # le plan, rien lancé
+./long_test/pve_memory.py --hote ALIAS --creer-pont    # un nœud sans pont
+./long_test/pve_memory.py --hote ALIAS --garder        # garder la VM
+./long_test/pve_memory.py --detruire                   # défaire la dernière course
+```
+
+Un nœud sans pont est refusé, sauf avec `--creer-pont` : il reçoit alors le
+pont interne que propose le menu de déploiement (sans port physique, NAT
+par l'uplink). Le rapport nomme le nœud, le VMID et le nom de la VM avant
+la première commande qui la crée ; `--detruire` relit le nœud dans le seul
+rapport et ne détruit ce VMID que s'il porte encore ce nom, avec son extrait
+cloud-init. L'image téléchargée et un pont créé par `--creer-pont` restent
+sur le nœud, comme son infrastructure.
 
 ## Partir d'un hôte qu'on possède déjà
 
