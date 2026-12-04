@@ -3433,10 +3433,17 @@ SONDE_MEMOIRE = 512  # Mio
 # Plafond, en secondes, de CHAQUE appel virt-install/virsh de la sonde, posé
 # par « timeout » de coreutils.
 SONDE_DELAI = 60
-# libvirt garde le journal QEMU d'un domaine après « undefine » ; le nvram
-# créé par le démarrage UEFI suit le nom du domaine.
+# libvirt garde le journal QEMU d'un domaine après « undefine ». Le nvram
+# qu'un démarrage UEFI crée suit le nom du domaine, et reste aussi quand le
+# démarrage échoue : virt-install retire alors le domaine, pas son nvram.
 SONDE_JOURNAL = "/var/log/libvirt/qemu/{nom}.log"
-SONDE_NVRAM = "/var/lib/libvirt/qemu/nvram/{nom}_VARS.fd"
+# Son extension suit le format du descripteur de firmware que libvirt
+# retient : « .qcow2 » pour un descripteur au format qcow2, « .fd » sinon.
+# Elle ne se connaît qu'après le démarrage, d'où les deux noms candidats.
+NVRAM_DOMAINE = (
+    "/var/lib/libvirt/qemu/nvram/{nom}_VARS.fd",
+    "/var/lib/libvirt/qemu/nvram/{nom}_VARS.qcow2",
+)
 
 # Marque ajoutée à la sortie d'un appel de sonde tué par « timeout » (code
 # 124, ou 137 après SIGKILL) ; sonde_cause() la reconnaît.
@@ -6958,28 +6965,55 @@ def ensure_network(name: str | None, runner: Runner) -> None:
         )
 
 
-def virtinst_env() -> list[str]:
-    """Le préfixe « env … » qui donne à virt-install un cache écrivable.
+# Où virtinst_env() crée le répertoire de chaque appel virt-install.
+VIRTINST_RACINE = "/var/tmp"
 
-    virtinst écrit un journal de debug dans ~/.cache/virt-manager ; sous
-    sudo, HOME/cache peut être inaccessible -> l'écriture échoue et Python
-    déverse un « Logging error » (le pavé « Fetched capabilities … »). On
-    force un cache/HOME ÉCRIVABLE via « env VAR=… » (traverse sudo) pour
-    que le journal s'écrive silencieusement.
-    Chemin propre à l'UID : un répertoire partagé finit créé par root lors
-    d'un premier passage sous sudo, puis devient illisible pour l'utilisateur
-    (« Error setting up logfile: No write access to … /virt-manager »).
+
+@contextlib.contextmanager
+def virtinst_env(runner: Runner):
+    """Rend le préfixe « env … » qui donne à UN appel virt-install son propre
+    répertoire de cache écrivable, retiré à la sortie du bloc.
+
+    virtinst écrit un journal de debug dans $XDG_CACHE_HOME/virt-manager, à
+    défaut ~/.cache ; sous sudo, ce HOME peut être inaccessible -> l'écriture
+    échoue et Python déverse un « Logging error » (le pavé « Fetched domain
+    capabilities … »). « env VAR=… » traverse sudo et pointe XDG_CACHE_HOME
+    et HOME vers un répertoire écrivable, où le journal s'écrit en silence.
+
+    Un répertoire par appel, créé par mkdtemp (0700, nom imprévisible) :
+    partagé entre déploiements parallèles, il ferait se disputer la rotation
+    du journal (RotatingFileHandler, 5 × 1 Mio), dont le renommage échoue sur
+    un fichier qu'un autre processus vient de déplacer ; le « Logging error »
+    qui en résulte s'intercale dans la sortie capturée. Partagé entre
+    utilisateurs, il finirait créé par root sous sudo, puis illisible pour
+    l'utilisateur (« No write access to … /virt-manager »). Le répertoire ne
+    porte que ce journal et, quand /var/lib/libvirt/boot est inutilisable,
+    le noyau et l'initrd temporaires que virt-install efface lui-même : aucun
+    téléchargement ne s'y réutilise d'un appel à l'autre.
+
+    Le retrait essaie shutil.rmtree, silencieux ; ce que virt-install a
+    écrit sous sudo appartient à root, et un « rm -rf » privilégié finit
+    alors le travail, check=False pour ne jamais masquer l'erreur de
+    virt-install. Sans répertoire créable, le préfixe est vide : virt-install
+    garde son HOME.
     """
-    cache_dir = f"/var/tmp/erplibre-virtinst-{os.getuid()}"
     try:
-        os.makedirs(cache_dir, mode=0o700, exist_ok=True)
+        dossier = tempfile.mkdtemp(prefix="erplibre-virtinst-", dir=VIRTINST_RACINE)
     except OSError:
-        pass
-    return [
-        "env",
-        f"XDG_CACHE_HOME={cache_dir}",
-        f"HOME={cache_dir}",
-    ]
+        yield []
+        return
+    try:
+        yield ["env", f"XDG_CACHE_HOME={dossier}", f"HOME={dossier}"]
+    finally:
+        try:
+            shutil.rmtree(dossier)
+        except OSError:
+            runner.run(
+                ["rm", "-rf", "--", dossier],
+                privileged=True,
+                check=False,
+                capture=True,
+            )
 
 
 def sonde_nom() -> str:
@@ -7033,17 +7067,26 @@ def sonde_xml_cmd(nom: str, osinfo: str, amorcage: list[str]) -> list[str]:
     ]
 
 
-def xml_du_domaine(sortie: str) -> str:
-    """Le XML « <domain …>…</domain> » contenu dans `sortie`, ou ''.
+# Le XML d'un domaine tel que l'écrit « virt-install --print-xml » : la
+# balise ouvrante en tête de ligne, jusqu'à la première balise fermante qui
+# termine une ligne. Ces deux ancrages écartent le XML qu'un message de
+# stderr cite : un « --- Logging error --- » de virtinst cite les capacités
+# du domaine (« <domainCapabilities>…<domain>kvm</domain>… ») en repr
+# Python, sur une seule ligne qui commence par « Arguments: » et dont les
+# fins de ligne sont échappées.
+XML_DOMAINE = re.compile(r"^<domain\b.*?</domain>$", re.M | re.S)
 
-    Runner, en capture, mêle stderr à stdout : un avertissement de
-    virt-install peut entourer le XML, et virsh refuserait le tout.
+
+def xml_du_domaine(sortie: str) -> str:
+    """Le premier XML « <domain …>…</domain> » de `sortie`, ou ''.
+
+    Runner, en capture, mêle stderr à stdout : un avertissement ou une trace
+    de virt-install peut entourer le XML, et virsh refuserait le tout
+    (« Extra content at the end of the document »). Seul le bloc décrit par
+    XML_DOMAINE est rendu.
     """
-    debut = sortie.find("<domain")
-    fin = sortie.rfind("</domain>")
-    if debut < 0 or fin < debut:
-        return ""
-    return sortie[debut : fin + len("</domain>")]
+    trouve = XML_DOMAINE.search(sortie)
+    return trouve.group(0) if trouve else ""
 
 
 def sonde_cause(sortie: str) -> str:
@@ -7092,7 +7135,8 @@ def sonde_firmware(
         return f"\n{SONDE_DEPASSEE}" if code in (124, 137) else ""
 
     try:
-        code, out = lancer(virtinst_env() + sonde_xml_cmd(nom, osinfo, amorcage))
+        with virtinst_env(runner) as env:
+            code, out = lancer(env + sonde_xml_cmd(nom, osinfo, amorcage))
         if runner.dry_run:
             return True, ""
         xml = xml_du_domaine(out)
@@ -7120,7 +7164,7 @@ def sonde_firmware(
                     "rm",
                     "-f",
                     SONDE_JOURNAL.format(nom=nom),
-                    SONDE_NVRAM.format(nom=nom),
+                    *(modele.format(nom=nom) for modele in NVRAM_DOMAINE),
                 ],
                 privileged=True,
                 check=False,
@@ -7417,44 +7461,57 @@ def virt_install(
             # après l'autre. La configuration finale est déjà écrite : rendre
             # la main n'abandonne rien.
             cmd += ["--wait", "0"]
-    log_env = virtinst_env()
-    if not gpu_args:
-        runner.run(log_env + cmd, privileged=True)
-        return
-    # La 3D est le SEUL argument dont l'échec se rattrape : le nœud de rendu
-    # existe, mais QEMU n'arrive pas à y démarrer EGL. Rien ne permet de le
-    # savoir avant d'essayer, donc on essaie, et on retire la 3D si c'est
-    # elle qui a fait tomber le domaine.
-    code, sortie = runner.run(log_env + cmd, privileged=True, capture=True)
-    if code == 0:
-        return
-    if not egl_failed(sortie):
-        sys.exit(f"\nÉchec de la commande (code {code}) :\n  {' '.join(log_env + cmd)}")
-    # Le repli vaut AUSSI pour « --gpu on ». Une VM qu'on n'a pas est pire
-    # qu'une VM sans 3D, et le repli n'est pas silencieux : il le dit, en
-    # nommant ce qui a été demandé et ce qui a été obtenu.
-    demande = (args.gpu or "auto").lower() == "on"
-    print(
-        f"\n  ⚠ EGL ne démarre pas sur {gpu_node} :"
-        f" {'la 3D DEMANDÉE est retirée' if demande else 'la 3D est retirée'}"
-        "\n    et la VM recréée en rendu logiciel."
-        " « --gpu off » évite cet essai."
-    )
-    # Rendre l'affichage écarté plus haut : sans lui, la VM repartirait sans
-    # « --graphics none », donc avec le défaut de virt-install, qui n'est pas
-    # ce qu'on avait demandé.
-    rendu = [] if not graphics_omis else ["--graphics", graphics]
-    cmd_sans_3d = (
-        cmd[:i_gpu] + rendu + video_sans_3d + cmd[i_gpu + len(video) + len(gpu_args) :]
-    )
-    # Le domaine défini par l'essai raté doit partir : sans quoi virt-install
-    # refuse le nom, et la VM resterait celle qui ne démarre pas.
-    runner.run(
-        ["virsh", "--connect", LIBVIRT_URI, "undefine", args.name, "--nvram"],
-        privileged=True,
-        check=False,
-    )
-    runner.run(log_env + cmd_sans_3d, privileged=True)
+    with virtinst_env(runner) as log_env:
+        if not gpu_args:
+            runner.run(log_env + cmd, privileged=True)
+            return
+        # La 3D est le SEUL argument dont l'échec se rattrape : le nœud de rendu
+        # existe, mais QEMU n'arrive pas à y démarrer EGL. Rien ne permet de le
+        # savoir avant d'essayer, donc on essaie, et on retire la 3D si c'est
+        # elle qui a fait tomber le domaine.
+        code, sortie = runner.run(log_env + cmd, privileged=True, capture=True)
+        if code == 0:
+            return
+        if not egl_failed(sortie):
+            sys.exit(
+                f"\nÉchec de la commande (code {code}) :\n  {' '.join(log_env + cmd)}"
+            )
+        # Le repli vaut AUSSI pour « --gpu on ». Une VM qu'on n'a pas est pire
+        # qu'une VM sans 3D, et le repli n'est pas silencieux : il le dit, en
+        # nommant ce qui a été demandé et ce qui a été obtenu.
+        demande = (args.gpu or "auto").lower() == "on"
+        print(
+            f"\n  ⚠ EGL ne démarre pas sur {gpu_node} :"
+            f" {'la 3D DEMANDÉE' if demande else 'la 3D'} est retirée"
+            "\n    et la VM recréée en rendu logiciel."
+            " « --gpu off » évite cet essai."
+        )
+        # Rendre l'affichage écarté plus haut : sans lui, la VM repartirait
+        # sans « --graphics none », donc avec le défaut de virt-install, qui
+        # n'est pas ce qu'on avait demandé.
+        rendu = [] if not graphics_omis else ["--graphics", graphics]
+        cmd_sans_3d = (
+            cmd[:i_gpu]
+            + rendu
+            + video_sans_3d
+            + cmd[i_gpu + len(video) + len(gpu_args) :]
+        )
+        # Le domaine défini par l'essai raté doit partir : sans quoi
+        # virt-install refuse le nom, et la VM resterait celle qui ne démarre
+        # pas.
+        runner.run(
+            [
+                "virsh",
+                "--connect",
+                LIBVIRT_URI,
+                "undefine",
+                args.name,
+                "--nvram",
+            ],
+            privileged=True,
+            check=False,
+        )
+        runner.run(log_env + cmd_sans_3d, privileged=True)
 
 
 def watch_and_restart(name: str, runner: Runner) -> None:
@@ -8880,6 +8937,11 @@ def main() -> None:
                 " la VM est soustraite au cache et téléchargera en direct."
             )
         cache_bypass_apply(args, runner)
+        # Un démarrage UEFI raté laisse le nvram sans domaine : il part avec
+        # le disque et le seed, s'il n'existait pas avant.
+        if "--boot" in amorcage_args(args.arch, args.bios, False):
+            for modele in NVRAM_DOMAINE:
+                defaire.noter(Path(modele.format(nom=args.name)))
         virt_install(args, disk, seed, resolved_osinfo, runner, installer)
     if installer:
         watch_and_restart(args.name, runner)

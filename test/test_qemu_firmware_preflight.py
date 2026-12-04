@@ -9,6 +9,8 @@ est démarré avec les réglages d'amorçage de la VM. Ces tests gardent :
 - la sonde reçoit exactement les arguments d'amorçage de virt_install ;
 - le domaine de sonde est retiré après un échec, un succès ou Ctrl+C, et
   JAMAIS quand « define » a échoué — un homonyme préexistant reste intact ;
+- seul le XML du domaine passe à « define », même quand stderr cite du XML
+  de capacités avant ou après lui ;
 - l'état se lit sous locale C, borné par « timeout » ;
 - le préflight est sauté sans « --boot », avec --no-preflight et en
   dry-run, et il passe avant le téléchargement et le disque ;
@@ -24,10 +26,11 @@ import re
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import contextmanager, nullcontext, redirect_stdout
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
+from xml.etree import ElementTree
 
 sys.argv = ["todo.py"]
 RACINE = Path(__file__).resolve().parents[1]
@@ -44,6 +47,54 @@ def _deploy_qemu():
 DQ = _deploy_qemu()
 
 XML = "<domain type='kvm'><name>x</name></domain>"
+
+# Sortie capturée de « virt-install --print-xml » quand le journal de virtinst
+# échoue à sa rotation : le module logging écrit sur stderr un « --- Logging
+# error --- » qui cite le message fautif, dont l'argument est le XML des
+# capacités du domaine en repr Python — une seule ligne, « \n » échappés,
+# qui contient « <domainCapabilities> » et « <domain>kvm</domain> ». Pile
+# d'appels et XML abrégés ; le nom et l'UUID sont inventés.
+TRACE_VIRTINST = (
+    "--- Logging error ---\n"
+    "Traceback (most recent call last):\n"
+    '  File "/usr/lib/python3/logging/handlers.py", line 80, in emit\n'
+    "    self.doRollover()\n"
+    '  File "/usr/lib/python3/logging/handlers.py", line 181, in'
+    " doRollover\n"
+    "    os.rename(sfn, dfn)\n"
+    "FileNotFoundError: [Errno 2] No such file or directory:"
+    " '/var/tmp/erplibre-virtinst-0/virt-manager/virt-install.log.4' ->"
+    " '/var/tmp/erplibre-virtinst-0/virt-manager/virt-install.log.5'\n"
+    "Call stack:\n"
+    '  File "/usr/share/virt-manager/virtinst/domcapabilities.py", line 256,'
+    " in build_from_params\n"
+    "    log.debug(\n"
+    "Message: 'Fetched domain capabilities for (%s,%s,%s,%s): %s'\n"
+    "Arguments: ('/usr/bin/qemu-system-x86_64', 'x86_64', 'q35', 'kvm',"
+    ' "<domainCapabilities>\\n  <path>/usr/bin/qemu-system-x86_64</path>'
+    "\\n  <domain>kvm</domain>\\n  <machine>pc-q35-11.1</machine>"
+    "\\n  <os supported='yes'>\\n    <enum name='firmware'>"
+    "\\n      <value>efi</value>\\n    </enum>\\n  </os>"
+    '\\n</domainCapabilities>\\n")\n'
+)
+XML_SONDE = """<domain type="kvm">
+  <name>erplibre-fwprobe-5e6f7a8b</name>
+  <uuid>00000000-0000-4000-8000-000000000000</uuid>
+  <memory>524288</memory>
+  <vcpu>1</vcpu>
+  <os firmware="efi">
+    <type arch="x86_64" machine="q35">hvm</type>
+    <firmware>
+      <feature enabled="no" name="secure-boot"/>
+    </firmware>
+    <loader type="pflash"/>
+    <boot dev="hd"/>
+  </os>
+  <devices>
+    <emulator>/usr/bin/qemu-system-x86_64</emulator>
+    <console type="pty"/>
+  </devices>
+</domain>"""
 
 
 class FauxRunner:
@@ -83,7 +134,7 @@ class FauxRunner:
 def _sonder(runner):
     with (
         mock.patch.object(DQ.shutil, "which", return_value="/bin/timeout"),
-        mock.patch.object(DQ, "virtinst_env", return_value=["env"]),
+        mock.patch.object(DQ, "virtinst_env", lambda _r: nullcontext(["env"])),
         mock.patch.object(DQ, "sonde_nom", return_value="erplibre-fwprobe-x"),
         redirect_stdout(io.StringIO()),
     ):
@@ -242,6 +293,53 @@ class XmlDuDomaine(unittest.TestCase):
     def test_no_domain(self):
         self.assertEqual("", DQ.xml_du_domaine("ERROR  something"))
 
+    def test_logging_error_quoting_domcaps_before_the_xml(self):
+        xml = DQ.xml_du_domaine(TRACE_VIRTINST + XML_SONDE + "\n")
+        self.assertEqual(XML_SONDE, xml)
+        racine = ElementTree.fromstring(xml)
+        self.assertEqual("domain", racine.tag)
+        self.assertEqual("erplibre-fwprobe-5e6f7a8b", racine.findtext("name"))
+
+    def test_logging_error_after_the_xml(self):
+        self.assertEqual(
+            XML_SONDE,
+            DQ.xml_du_domaine(XML_SONDE + "\n" + TRACE_VIRTINST),
+        )
+
+    def test_raw_domcaps_before_the_xml(self):
+        domcaps = (
+            "<domainCapabilities>\n  <domain>kvm</domain>\n</domainCapabilities>\n"
+        )
+        self.assertEqual(XML_SONDE, DQ.xml_du_domaine(domcaps + XML_SONDE))
+
+    def test_quoted_domcaps_alone_is_not_a_domain(self):
+        self.assertEqual("", DQ.xml_du_domaine(TRACE_VIRTINST))
+
+    def test_unclosed_domain(self):
+        self.assertEqual("", DQ.xml_du_domaine('<domain type="kvm">\n  <n/>'))
+
+    def test_a_truncated_xml_does_not_end_inside_a_quoted_domcaps(self):
+        tronque = XML_SONDE[: XML_SONDE.index("<devices>")]
+        self.assertEqual("", DQ.xml_du_domaine(tronque + TRACE_VIRTINST))
+
+    def test_probe_defines_only_the_domain_xml(self):
+        definis = []
+
+        @contextmanager
+        def fichier(xml, prefixe=""):
+            definis.append(xml)
+            yield "/x.xml"
+
+        runner = FauxRunner(
+            {
+                "print-xml": (0, TRACE_VIRTINST + XML_SONDE + "\n"),
+                "domstate": (0, "running\n"),
+            }
+        )
+        with mock.patch.object(DQ, "fichier_xml_temporaire", fichier):
+            self.assertEqual((True, ""), _sonder(runner))
+        self.assertEqual([XML_SONDE], definis)
+
 
 class SondeCause(unittest.TestCase):
     def test_causes(self):
@@ -282,6 +380,7 @@ class SondeFirmware(unittest.TestCase):
         rm = par_nom["rm"][1]
         self.assertIn(f"/var/log/libvirt/qemu/{nom}.log", rm)
         self.assertIn(f"/var/lib/libvirt/qemu/nvram/{nom}_VARS.fd", rm)
+        self.assertIn(f"/var/lib/libvirt/qemu/nvram/{nom}_VARS.qcow2", rm)
         for sc in ("destroy", "undefine", "rm"):
             self.assertFalse(par_nom[sc][3], sc)
             self.assertTrue(par_nom[sc][4], sc)
