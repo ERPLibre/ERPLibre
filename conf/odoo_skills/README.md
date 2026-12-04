@@ -1,7 +1,8 @@
 # Skills d'agent d'Odoo
 
 `.claude/skills/odoo-guidelines`, `odoo-web-guidelines`, `odoo-review`,
-`odoo-security` et `odoo-git` sont les skills du répertoire `skills/` du dépôt
+`odoo-security`, `odoo-stable-policy` et `odoo-git` sont les skills du
+répertoire `skills/` du dépôt
 [odoo/odoo](https://github.com/odoo/odoo/tree/20.0/skills), propriété d'Odoo
 S.A. et publiées sous LGPL-3.0. **ERPLibre ne les versionne pas et ne les
 distribue pas** : chaque checkout les installe depuis le dépôt d'Odoo, au
@@ -14,8 +15,8 @@ l'a pas.
 ## Provenance
 
 Commit installé et relu contre les `ERPLIBRE.md` :
-[`3864bdc3b82c796d13af79177459e38330139490`](https://github.com/odoo/odoo/tree/3864bdc3b82c796d13af79177459e38330139490/skills),
-branche `20.0`, du 2026-10-28.
+[`263e2b803bf7dfab8a812c07ae557e86991c9caf`](https://github.com/odoo/odoo/tree/263e2b803bf7dfab8a812c07ae557e86991c9caf/skills),
+branche `20.0`, du 2026-12-03.
 
 `UPSTREAM` fait foi ; une mise à niveau change les deux ensemble, et un test
 (`test/test_sync_odoo_skills.py`) refuse un README qui ne nomme plus le
@@ -67,10 +68,12 @@ L'installation ne retire ni ne réécrit aucune ligne d'Odoo. Elle ajoute
 deux textes d'ERPLibre (`script/claude/odoo_skills_encart.py`) :
 
 - l'encart, qui renvoie à `ERPLIBRE.md` et nomme le commit installé ;
-- une phrase au bout de la description de quatre skills, que Claude lit pour
+- une phrase au bout de la description de cinq skills, que Claude lit pour
   décider de les déclencher : `odoo-git` seulement dans les dépôts Odoo et
   OCA, `odoo-review` et `odoo-security` seulement pour un addon,
-  `odoo-web-guidelines` jamais pour l'application mobile.
+  `odoo-stable-policy` seulement pour un addon ou le cœur, jamais pour
+  l'outillage d'ERPLibre, `odoo-web-guidelines` jamais pour l'application
+  mobile.
 
 ## Modifier une surcharge
 

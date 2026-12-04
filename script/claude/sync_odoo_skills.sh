@@ -54,9 +54,11 @@ PORTEE="${CONF}/portee.tsv"
 COMPLETER="${ROOT}/script/claude/odoo_skills_encart.py"
 RENVOIS="${ROOT}/script/claude/odoo_skills_renvois.py"
 # odoo-git y est : elle porte les conventions de commit des dépôts Odoo et OCA,
-# et sa phrase de portée la limite à ces dépôts. Une skill apparue en amont ne
-# s'installe pas d'office : elle peut contredire une règle d'ERPLibre.
-SKILLS=(odoo-guidelines odoo-web-guidelines odoo-review odoo-security odoo-git)
+# et sa phrase de portée la limite à ces dépôts ; odoo-stable-policy aussi,
+# dont l'ERPLIBRE.md applique la politique d'une version publiée selon la
+# classe du dépôt. Une skill apparue en amont ne s'installe pas d'office : elle
+# peut contredire une règle d'ERPLibre.
+SKILLS=(odoo-guidelines odoo-web-guidelines odoo-review odoo-security odoo-stable-policy odoo-git)
 # Fichier local de chaque skill installée : le commit d'Odoo qu'elle porte.
 MARQUEUR=".erplibre_commit"
 # Fichiers d'ERPLibre dans un répertoire de skill : le remplacement n'y touche pas.

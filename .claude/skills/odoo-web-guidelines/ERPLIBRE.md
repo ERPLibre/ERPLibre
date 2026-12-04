@@ -34,6 +34,35 @@ as written. First find the active Odoo version (`.odoo-version` at the ERPLibre 
   Legacy widgets (`odoo.define(...)` modules, often in `static/src/js/`) extend with
   `Widget.include({...})`.
 
+## [Use `window` members directly, not the `browser` object](guidelines/javascript.md#use-window-members-directly-not-the-browser-object)
+
+- In 18 `browser` (`@web/core/browser/browser`) is not deprecated: it is the indirection
+  that tests patch, with `patchWithCleanup(browser, {...})`. Write `browser.setTimeout`,
+  `browser.localStorage`, ... as the surrounding code does: a direct `window` call
+  escapes those patches.
+
+## [Use the Owl 3 hooks, not the Owl 2 compatibility ones](guidelines/javascript.md#use-the-owl-3-hooks-not-the-owl-2-compatibility-ones)
+
+- Does not apply to 16-18 (Owl 2): `useEffect(effect, () => [deps])` runs after mount
+  and when a dependency changes; `useSubEnv`, `useEnv`, `onWillRender` and
+  `this.render()` are current API. `useLayoutEffect`, `useOnChange`, `providePlugins`
+  and `usePlugin` do not exist.
+
+## [JavaScript formatting](guidelines/javascript.md#javascript-formatting)
+
+- The web tooling config is the core's (`odoo` class): `make format` applies it to
+  core files only. An `oca` or `erplibre` repo follows the prettier config it declares,
+  at the version it pins (`script/maintenance/format_addon.py --explain <repo dir>`).
+- In 18 the strict lint of `test_eslint.py` covers `point_of_sale`, `pos_*`, `*_pos`
+  and `*_pos_*` only: no `iot`, `obox`.
+
+## [Give every icon `role="img"` and a label or `aria-hidden`](guidelines/templates.md#give-every-icon-roleimg-and-a-label-or-aria-hidden)
+
+- In 18 an icon is a class, `<i class="fa fa-lock"/>` (Font Awesome 4.7) or
+  `<i class="oi oi-search"/>`; there is no `data-icon`. The rule holds with that markup:
+  `role="img"` and `aria-label` (with `title`), or `aria-hidden="true"`. A view whose
+  `fa-` icon has no `title`, `aria-label` or text next to it logs a warning.
+
 ## Owl version and JavaScript modules
 
 - 16 to 18 ship Owl 2 (2.8.x; the exact version is `const version` in
@@ -48,6 +77,11 @@ as written. First find the active Odoo version (`.odoo-version` at the ERPLibre 
 - In 18: new tests use hoot: `*.test.js` importing `@odoo/hoot` and
   `@web/../tests/web_test_helpers`, bundle `web.assets_unit_tests`, run at `/web/tests`.
   QUnit stays for unported tests (`web.qunit_suite_tests`, `/web/tests/legacy`); add none.
+  `freezeTime`, `advanceTime`, `animationFrame` and `waitForNone` exist in 18's Hoot. A
+  module's suite runs with `--test-tags '/web:WebSuite.test_unit_desktop[@<module>]'`,
+  in a run that installs or updates `web` (`-i <module>` on a new database, `-u
+  web,<module>`) or neither: a `-u <module>` alone runs no Hoot test. Read Hoot's
+  `Passed N tests` line (see `../odoo-guidelines/ERPLIBRE.md`, Tests).
 - 16/17: QUnit only (`web.qunit_suite_tests`, `/web/tests`); hoot does not exist.
 
 ## Scope: addons only

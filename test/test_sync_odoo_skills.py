@@ -63,6 +63,7 @@ SKILLS = [
     "odoo-web-guidelines",
     "odoo-review",
     "odoo-security",
+    "odoo-stable-policy",
     "odoo-git",
 ]
 IDENTITE = ["-c", "user.name=Test", "-c", "user.email=test@example.invalid"]
@@ -375,8 +376,8 @@ class Installation(unittest.TestCase):
         self.assertEqual(self.lancer().returncode, 0)
         self.erplibre_md.write_text("Modification non commitée.\n")
         self.noter(self.commit_vide())
-        # Un « cp » qui échoue à sa 10e copie : après les 5 montages et
-        # 4 skills remplacées, sur odoo-git, la dernière, celle qui a un
+        # Un « cp » qui échoue à sa 12e copie : après les 6 montages et
+        # 5 skills remplacées, sur odoo-git, la dernière, celle qui a un
         # ERPLIBRE.md.
         outils = self.tmp / "cp_casse"
         outils.mkdir()
@@ -385,7 +386,7 @@ class Installation(unittest.TestCase):
             "#!/bin/sh\n"
             f'n=$(($(cat "{compteur}" 2>/dev/null || echo 0) + 1))\n'
             f'echo "$n" > "{compteur}"\n'
-            '[ "$n" -eq 10 ] && exit 1\n'
+            '[ "$n" -eq 12 ] && exit 1\n'
             f'exec {shutil.which("cp")} "$@"\n'
         )
         (outils / "cp").chmod(0o755)
