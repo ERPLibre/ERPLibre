@@ -3,19 +3,25 @@
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
 """Les ressources du poste, en jauges : processeur, mémoire, disques,
 réseau, températures, carte graphique, descripteurs de fichiers (FD) des
-processus du compte.
+processus du compte, profil d'énergie.
 
 Partagé par TODO (todo_telemetry.system_snapshot) et par le programme du
 deck (page « Resources »), qui l'importe depuis la racine du dépôt :
 bibliothèque standard seulement, aucune traduction, aucun sous-processus
-sur le chemin chaud. Sampler.sample() ne lit que /proc et /sys ; les deux
-lectures qui lancent une commande, nvidia_metrics() et
-internet_metric(), sont faites pour un fil lent, à part.
+sur le chemin chaud. Sampler.sample() ne lit que /proc et /sys ; les
+lectures qui lancent une commande, nvidia_metrics(), internet_metric(),
+power_profile_metric() et set_power_profile(), sont faites pour un fil
+lent, à part.
+
+Details donne les lignes d'une page de détail, une par capteur, swap,
+disque ou processus, pour les familles de DETAIL_KINDS : sans
+`commands`, lui aussi ne lit que /proc et /sys.
 
 Une métrique est un dict :
 
 - id : identifiant stable, « cpu », « ram », « disk:/home », « io:sda »… ;
-- kind : la famille, l'une de ORDER ou « swap », « gpu_power » ;
+- kind : la famille, l'une de ORDER, ou pour une ligne de détail
+  « temp », « process », « swap », « disk » ;
 - label : libellé court, en anglais, que l'appelant traduit ;
 - value, low, high : la valeur et les bornes de la jauge, dans l'unité
   `unit` ; value None quand la métrique n'est pas lisible cette fois-ci ;
@@ -55,6 +61,7 @@ ORDER = (
     "gpu_temp",
     "internet",
     "fd",
+    "power",
     "swap",
     "gpu_power",
 )
@@ -77,6 +84,14 @@ FD_SEC = 10.0
 TEMP_MIN = 1.0
 TEMP_MAX = 150.0
 TEMP_CRIT_DEFAULT = 100.0
+# Écart, en °C, sous lequel une zone thermique et le capteur hwmon du même
+# nom sont une seule lecture.
+TEMP_SAME = 1.0
+# Zone thermique, une par paquet, qui lit le même registre que les
+# capteurs « Package id <N> » de coretemp, eux aussi un par paquet ; les
+# deux pilotes ne relisent pas le registre au même moment, l'écart passe
+# TEMP_SAME.
+PKG_ZONE = "x86_pkg_temp"
 # Zones thermiques sans rapport avec le processeur : capteur de
 # plateforme qui rend une constante, carte sans fil.
 DUMMY_ZONES = ("INT3400 Thermal", "iwlwifi", "iwlwifi_1")
@@ -118,6 +133,38 @@ NVIDIA_QUERY_OLD = (
     "--format=csv,noheader,nounits",
 )
 NMCLI_CONNECTIVITY = ("nmcli", "networking", "connectivity")
+NVIDIA_APPS = (
+    "nvidia-smi",
+    "--query-compute-apps=pid,process_name,used_memory",
+    "--format=csv,noheader,nounits",
+)
+
+# Familles dont la touche ouvre une page de détail (Details.read).
+DETAIL_KINDS = ("cpu", "ram", "cpu_temp", "gpu_temp", "swap", "gpu", "gpu_mem", "disk")
+# Processus montrés au plus par une page de détail : la liste de tous
+# les processus ne tient sur aucun écran.
+PROCESS_TOP = 24
+# Indicateur PF_KTHREAD du champ flags de /proc/<pid>/stat : un fil du
+# noyau, qui n'a ni mémoire à lui ni ligne de commande.
+PF_KTHREAD = 0x00200000
+# Longueur d'un libellé de ligne de détail, ce qu'une touche affiche.
+LABEL_MAX = 8
+# La jauge de mémoire graphique lit le fdinfo des descripteurs DRM de
+# chaque processus : au plus une fois toutes les GPU_SEC secondes.
+GPU_SEC = 5.0
+# Unités des valeurs mémoire de fdinfo (« 393324 KiB »), en octets.
+FDINFO_UNITS = {"": 1, "B": 1, "KiB": 1 << 10, "MiB": 1 << 20, "GiB": 1 << 30}
+# Catégories mémoire de fdinfo, par préférence : la mémoire résidente,
+# sinon le total alloué, sinon la forme ancienne d'amdgpu (drm-memory-*).
+FDINFO_CATEGORIES = ("resident", "total", "memory")
+
+# Profils d'énergie de power-profiles-daemon, du plus sobre au plus
+# rapide, et leur libellé court en anglais, que l'appelant traduit.
+POWER_PROFILES = ("power-saver", "balanced", "performance")
+POWER_SHORT = {"power-saver": "ECO", "balanced": "BAL", "performance": "PERF"}
+# Valeur de la jauge par profil : vert, vert, orange sous WARN et CRIT.
+POWER_VALUE = {"power-saver": 0, "balanced": 50, "performance": 75}
+POWERPROFILESCTL = "powerprofilesctl"
 
 
 # ------------------------------------------------------------------ #
@@ -408,11 +455,11 @@ def read_diskstats(proc="/proc", sys="/sys"):
 
 
 def hwmon_sensors(sys="/sys"):
-    """Les capteurs de température de /sys/class/hwmon : [{chip, label,
-    input, crit}] en °C, crit None sans limite plausible. Une valeur
-    hors de [TEMP_MIN, TEMP_MAX] est écartée ; une limite critique hors de
-    la même plage ne compte pas, et _max la remplace quand elle est
-    plausible. Une limite que la valeur atteint ou dépasse est gardée :
+    """Les capteurs de température de /sys/class/hwmon : [{sensor, chip,
+    label, input, crit}] en °C, sensor étant « hwmon<N>/temp<M> », crit
+    None sans limite plausible. Une valeur hors de [TEMP_MIN, TEMP_MAX]
+    est écartée ; une limite critique hors de la même plage ne compte
+    pas, et _max la remplace quand elle est plausible. Une limite que la valeur atteint ou dépasse est gardée :
     fraction() plafonne à 1, ce qui rend la jauge rouge."""
     capteurs = []
     base = os.path.join(sys, "class", "hwmon")
@@ -449,6 +496,7 @@ def hwmon_sensors(sys="/sys"):
                     break
             capteurs.append(
                 {
+                    "sensor": f"{puce}/{m.group(1)}",
                     "chip": nom,
                     "label": (_read(racine + "_label") or "").strip(),
                     "input": valeur,
@@ -459,7 +507,8 @@ def hwmon_sensors(sys="/sys"):
 
 
 def thermal_zones(sys="/sys"):
-    """Les zones de /sys/class/thermal : [{type, input, crit}] en °C,
+    """Les zones de /sys/class/thermal : [{sensor, type, input, crit}] en
+    °C, sensor étant le nom du dossier (« thermal_zone<N> »),
     zones factices (DUMMY_ZONES) et valeurs hors plage écartées ; crit est
     le point de déclenchement « critical », sinon « hot », gardé même
     quand la valeur l'atteint ou le dépasse."""
@@ -487,7 +536,7 @@ def thermal_zones(sys="/sys"):
             if t_val is not None and TEMP_MIN < t_val / 1000.0 <= TEMP_MAX:
                 limites.setdefault(t_type.strip(), t_val / 1000.0)
         crit = limites.get("critical") or limites.get("hot")
-        zones.append({"type": genre, "input": valeur, "crit": crit})
+        zones.append({"sensor": nom, "type": genre, "input": valeur, "crit": crit})
     return zones
 
 
@@ -747,6 +796,155 @@ def fd_metric(proc="/proc", uid=None):
     )
 
 
+def _fdinfo_bytes(texte):
+    """Les octets d'une valeur de fdinfo, « 393324 KiB », « 1 MiB » ou
+    « 0 » ; None quand elle n'a pas cette forme."""
+    morceaux = (texte or "").split()
+    if not morceaux or not morceaux[0].isdigit():
+        return None
+    unite = FDINFO_UNITS.get(morceaux[1] if len(morceaux) > 1 else "")
+    return None if unite is None else int(morceaux[0]) * unite
+
+
+def parse_drm_fdinfo(texte):
+    """Le client DRM du contenu d'un /proc/<pid>/fdinfo/<fd> : {driver,
+    pdev, client, memory} ; None quand le fichier ne décrit pas un client
+    DRM (pas de « drm-driver »). memory est la somme, sur toutes les
+    régions, de la première catégorie de FDINFO_CATEGORIES présente :
+    drm-resident-<région> (i915, xe, amdgpu récent), sinon
+    drm-total-<région>, sinon drm-memory-<région> (amdgpu ancien). Le
+    nom de région (system0, stolen-system0, vram0, gtt) n'importe pas."""
+    champs = {}
+    for ligne in (texte or "").splitlines():
+        cle, sep, valeur = ligne.partition(":")
+        if sep:
+            champs[cle.strip()] = valeur.strip()
+    if "drm-driver" not in champs:
+        return None
+    par_categorie = {}
+    for cle, valeur in champs.items():
+        m = re.match(r"^drm-(total|resident|memory)-(.+)$", cle)
+        octets = _fdinfo_bytes(valeur) if m else None
+        if octets is not None:
+            par_categorie.setdefault(m.group(1), []).append(octets)
+    memoire = 0
+    for categorie in FDINFO_CATEGORIES:
+        if categorie in par_categorie:
+            memoire = sum(par_categorie[categorie])
+            break
+    return {
+        "driver": champs["drm-driver"],
+        "pdev": champs.get("drm-pdev", ""),
+        "client": champs.get("drm-client-id"),
+        "memory": memoire,
+    }
+
+
+def _pids(proc):
+    """Les pid de `proc`, triés ; [] quand il ne se liste pas."""
+    try:
+        return sorted(int(n) for n in os.listdir(proc) if n.isdigit())
+    except OSError:
+        return []
+
+
+def gpu_clients(proc="/proc"):
+    """Les clients DRM des processus lisibles sous `proc` : [{pid, comm,
+    driver, pdev, client, memory}], memory en octets selon
+    parse_drm_fdinfo(). Seuls les descripteurs dont la cible est sous
+    /dev/dri/ sont lus. Un même client (drm-pdev + drm-client-id) ouvert
+    par plusieurs descripteurs ou processus (fork, dup) compte une fois,
+    au plus petit pid qui le tient ; un client sans drm-client-id compte
+    par descripteur. Un processus disparu ou d'un autre compte (fd/
+    illisible sans privilège) est sauté, sans erreur."""
+    vus = set()
+    clients = []
+    for pid in _pids(proc):
+        base = os.path.join(proc, str(pid))
+        try:
+            fds = os.listdir(os.path.join(base, "fd"))
+        except OSError:
+            continue
+        nom = None
+        for fd in sorted(fds, key=lambda n: int(n) if n.isdigit() else -1):
+            try:
+                cible = os.readlink(os.path.join(base, "fd", fd))
+            except OSError:
+                continue
+            if not cible.startswith("/dev/dri/"):
+                continue
+            client = parse_drm_fdinfo(_read(os.path.join(base, "fdinfo", fd)))
+            if client is None:
+                continue
+            cle = (
+                (client["pdev"], client["client"])
+                if client["client"] is not None
+                else (pid, fd)
+            )
+            if cle in vus:
+                continue
+            vus.add(cle)
+            if nom is None:
+                nom = proc_comm(_read(os.path.join(base, "stat"))) or str(pid)
+            clients.append(dict(client, pid=pid, comm=nom))
+    return clients
+
+
+def card_pdev(dossier_carte):
+    """L'adresse PCI (« 0000:00:02.0 ») d'une carte de drm_cards(), le
+    nom du dossier que désigne son lien device, comme drm-pdev l'écrit."""
+    return os.path.basename(os.path.realpath(os.path.join(dossier_carte, "device")))
+
+
+def gpu_memory_metrics(sys="/sys", proc="/proc", deja=(), clients=None):
+    """La jauge « gpu_mem » des cartes AMD et Intel qui n'en ont pas déjà
+    une (`deja`, les identifiants rendus par gpu_metrics()) : i915 et xe
+    ne publient pas de VRAM, leur mémoire est celle du poste. value est la
+    somme de la mémoire des clients DRM lisibles (gpu_clients(), ou
+    `clients` déjà lus) de la carte, high MemTotal : la part de la RAM
+    qu'occupe le graphisme. Avec une seule carte, tous les clients
+    comptent ; avec plusieurs, ceux dont drm-pdev est l'adresse de la
+    carte. Une carte NVIDIA n'en a pas : ses pilotes ne publient pas
+    cette mémoire, nvidia_metrics() la donne."""
+    cartes = [
+        (d, v)
+        for d, v in drm_cards(sys)
+        if v in (VENDOR_AMD, VENDOR_INTEL, VENDOR_NVIDIA)
+    ]
+    sans_vram = []
+    for dossier, vendeur in cartes:
+        device = os.path.basename(dossier) if len(cartes) > 1 else ""
+        ident = _ident("gpu_mem", device)
+        if vendeur != VENDOR_NVIDIA and ident not in deja:
+            sans_vram.append((dossier, device, ident))
+    if not sans_vram:
+        return []
+    if clients is None:
+        clients = gpu_clients(proc)
+    ram = memory_used(read_meminfo(proc))
+    total = ram[0] if ram else 0
+    res = []
+    for dossier, device, ident in sans_vram:
+        pdev = card_pdev(dossier)
+        somme = sum(
+            c["memory"] for c in clients if len(cartes) == 1 or c["pdev"] == pdev
+        )
+        res.append(
+            metric(
+                ident,
+                "gpu_mem",
+                "GPU MEM",
+                somme,
+                0,
+                total,
+                "B",
+                text=fmt_bytes(somme),
+                device=device,
+            )
+        )
+    return res
+
+
 # ------------------------------------------------------------------ #
 # Lectures lentes : un sous-processus chacune, pour un fil à part
 
@@ -865,6 +1063,89 @@ def internet_metric(run=None, timeout=NMCLI_TIMEOUT, which=shutil.which):
     return metric("internet", "internet", "WEB", valeur, text=texte, state=etat)
 
 
+def _run_all(argv, timeout):
+    """(code, sortie et erreurs) de `argv` sans shell, comme _run() :
+    l'erreur d'une commande qui change un réglage dit pourquoi."""
+    try:
+        fini = subprocess.run(
+            list(argv),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            timeout=timeout,
+            env=dict(os.environ, LC_ALL="C", LANG="C"),
+        )
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None, ""
+    return fini.returncode, fini.stdout
+
+
+def parse_power_profiles(texte):
+    """(profils, actif) de la sortie de « powerprofilesctl list » : les
+    noms des blocs « <nom>: » dans l'ordre affiché, l'actif étant celui
+    que précède « * » ; les lignes en retrait (« CpuDriver: … ») sont
+    ignorées. actif vaut "" quand aucun bloc n'est marqué."""
+    profils, actif = [], ""
+    for ligne in (texte or "").splitlines():
+        m = re.match(r"^(\*?)\s{0,3}([A-Za-z][\w-]*):\s*$", ligne)
+        if not m:
+            continue
+        profils.append(m.group(2))
+        if m.group(1):
+            actif = m.group(2)
+    return profils, actif
+
+
+def power_profile_metric(run=None, timeout=NMCLI_TIMEOUT, which=shutil.which):
+    """Le profil d'énergie de power-profiles-daemon, une métrique
+    « power » lue par « powerprofilesctl list », qui donne d'une seule
+    commande les profils offerts et l'actif. text est POWER_SHORT de
+    l'actif, value POWER_VALUE (0 sobre, 50 équilibré, 75 performance)
+    pour que level() le colore ; state porte le nom brut de l'actif,
+    profiles les noms dans l'ordre de la commande (POWER_PROFILES quand
+    elle n'en liste aucun). None sans powerprofilesctl ; indisponible
+    quand la commande échoue ou ne marque aucun actif. À lancer depuis un
+    fil à part."""
+    if which(POWERPROFILESCTL) is None:
+        return None
+    code, sortie = (run or _run)((POWERPROFILESCTL, "list"), timeout)
+    profils, actif = parse_power_profiles(sortie) if code == 0 else ([], "")
+    if not actif:
+        return metric(
+            "power",
+            "power",
+            "POWER",
+            None,
+            state="",
+            profiles=profils or list(POWER_PROFILES),
+        )
+    return metric(
+        "power",
+        "power",
+        "POWER",
+        POWER_VALUE.get(actif, 50),
+        text=POWER_SHORT.get(actif, actif[:LABEL_MAX].upper()),
+        state=actif,
+        profiles=profils,
+    )
+
+
+def set_power_profile(name, run=None, timeout=NMCLI_TIMEOUT):
+    """Active le profil `name` par « powerprofilesctl set » (polkit
+    l'autorise sans sudo à la session active). None quand c'est fait,
+    sinon la raison en une ligne. Un nom hors de POWER_PROFILES est
+    refusé sans rien lancer. À lancer depuis un fil à part."""
+    if name not in POWER_PROFILES:
+        return f"unknown power profile: {name}"
+    code, sortie = (run or _run_all)((POWERPROFILESCTL, "set", name), timeout)
+    if code == 0:
+        return None
+    if code is None:
+        return f"{POWERPROFILESCTL} unavailable or timed out"
+    lignes = [ligne.strip() for ligne in (sortie or "").splitlines() if ligne.strip()]
+    return lignes[-1] if lignes else f"{POWERPROFILESCTL} set {name}: code {code}"
+
+
 # ------------------------------------------------------------------ #
 # L'échantillonneur
 
@@ -879,7 +1160,9 @@ class Sampler:
     dépôt dont system_diagnostic.partitions() marque le disque, `clock`
     une horloge monotone en secondes. La métrique « fd » se relit au plus
     toutes les FD_SEC secondes de `clock` ; entre deux relevés, sample()
-    rend la dernière. Aucun sous-processus."""
+    rend la dernière ; la mémoire graphique des cartes sans VRAM
+    (gpu_memory_metrics()), au plus toutes les GPU_SEC secondes. Aucun
+    sous-processus."""
 
     def __init__(
         self,
@@ -900,6 +1183,8 @@ class Sampler:
         self._peak = PEAK_FLOOR
         self._fd = None
         self._fd_t = None
+        self._gpu = None
+        self._gpu_t = None
         self._prime()
 
     def _prime(self):
@@ -926,7 +1211,13 @@ class Sampler:
             res.append(
                 metric("cpu_temp", "cpu_temp", "TEMP", temp[0], 0, temp[1], "°C")
             )
-        res.extend(gpu_metrics(self.sys))
+        cartes = gpu_metrics(self.sys)
+        res.extend(cartes)
+        if self._gpu is None or maintenant - self._gpu_t >= GPU_SEC:
+            deja = {m["id"] for m in cartes}
+            self._gpu = gpu_memory_metrics(self.sys, self.proc, deja)
+            self._gpu_t = maintenant
+        res.extend(dict(m) for m in self._gpu)
         if self._fd is None or maintenant - self._fd_t >= FD_SEC:
             self._fd = fd_metric(self.proc)
             self._fd_t = maintenant
@@ -1037,4 +1328,393 @@ class Sampler:
                 rx=rx,
                 tx=tx,
             )
+        ]
+
+
+# ------------------------------------------------------------------ #
+# Les pages de détail
+
+
+def _short(texte):
+    """Un libellé de ligne de détail : `texte` réduit à LABEL_MAX
+    caractères, « Package id 0 » devenant « Pkg 0 », sans « _ » ni « - »
+    pendant en fin de coupe (« iwlwifi_1 » donne « iwlwifi »)."""
+    texte = re.sub(r"^Package id\s*", "Pkg ", (texte or "").strip())
+    texte = re.sub(r"_(temp|thermal)$", "", texte)
+    return texte[:LABEL_MAX].strip().rstrip("_-")
+
+
+def parse_swaps(texte):
+    """[(chemin, taille, utilisé)] en octets du contenu de /proc/swaps,
+    l'en-tête sauté ; « \\040 » dans un chemin redevient une espace."""
+    res = []
+    for ligne in (texte or "").splitlines()[1:]:
+        champs = ligne.split()
+        if len(champs) < 4 or not (champs[2].isdigit() and champs[3].isdigit()):
+            continue
+        chemin = champs[0].replace("\\040", " ")
+        res.append((chemin, int(champs[2]) * 1024, int(champs[3]) * 1024))
+    return res
+
+
+def zram_devices(sys="/sys"):
+    """Les périphériques zram configurés de /sys/block : [{name, disksize,
+    orig, compressed, ram, algorithm}] en octets, d'après disksize et les
+    trois premiers champs de mm_stat (données stockées, leur taille
+    compressée, la RAM réellement prise). algorithm est l'entrée entre
+    crochets de comp_algorithm. Un zram de taille nulle n'est pas
+    configuré et n'apparaît pas."""
+    base = os.path.join(sys, "block")
+    try:
+        noms = sorted(n for n in os.listdir(base) if re.match(r"^zram\d+$", n))
+    except OSError:
+        return []
+    res = []
+    for nom in noms:
+        dossier = os.path.join(base, nom)
+        taille = _int(os.path.join(dossier, "disksize"))
+        if not taille:
+            continue
+        champs = (_read(os.path.join(dossier, "mm_stat")) or "").split()
+        valeurs = [int(c) if c.isdigit() else None for c in champs[:3]]
+        valeurs += [None] * (3 - len(valeurs))
+        algo = _read(os.path.join(dossier, "comp_algorithm")) or ""
+        m = re.search(r"\[([^\]]+)\]", algo)
+        res.append(
+            {
+                "name": nom,
+                "disksize": taille,
+                "orig": valeurs[0],
+                "compressed": valeurs[1],
+                "ram": valeurs[2],
+                "algorithm": m.group(1) if m else algo.strip(),
+            }
+        )
+    return res
+
+
+def parse_nvidia_apps(text):
+    """[(pid, nom, octets)] des lignes de NVIDIA_APPS (mémoire en Mio) ;
+    une ligne sans pid ou à la mémoire « [N/A] » est sautée."""
+    res = []
+    for ligne in (text or "").splitlines():
+        champs = [c.strip() for c in ligne.split(",")]
+        if len(champs) < 3 or not champs[0].isdigit():
+            continue
+        memoire = _float(champs[2])
+        if memoire is None:
+            continue
+        res.append((int(champs[0]), champs[1], int(memoire * 1024 * 1024)))
+    return res
+
+
+class Details:
+    """Les lignes des pages de détail, une métrique par ligne, dans la
+    forme de metric() : chaque ligne a un « id » stable, un « label »
+    court (LABEL_MAX), « device » quand il sert, et value/low/high/unit
+    pour que level() et fraction() la colorent et la remplissent.
+
+    L'objet garde, d'un read() à l'autre, le temps processeur de chaque
+    processus : le pourcentage processeur est la différence avec le
+    read() précédent de CET objet, sur l'horloge `clock`. `proc` et `sys`
+    sont les racines lues, `run(argv, timeout)` et `which(nom)` servent à
+    nvidia-smi, `repo_root` aux disques. read() sans `commands` ne lit
+    que /proc et /sys ; avec, il peut lancer une commande
+    (needs_command())."""
+
+    def __init__(
+        self,
+        proc="/proc",
+        sys="/sys",
+        clock=time.monotonic,
+        run=None,
+        which=shutil.which,
+        repo_root=".",
+    ):
+        self.proc = proc
+        self.sys = sys
+        self.clock = clock
+        self.run = run
+        self.which = which
+        self.repo_root = repo_root
+        self._ticks = {}
+        self._t = None
+        try:
+            self._hz = os.sysconf("SC_CLK_TCK")
+        except (AttributeError, ValueError, OSError):
+            self._hz = 100
+        try:
+            self._page = os.sysconf("SC_PAGE_SIZE")
+        except (AttributeError, ValueError, OSError):
+            self._page = 4096
+
+    def sorts(self, kind):
+        """Les clés de tri que la page de `kind` peut offrir."""
+        return ("cpu", "mem") if kind in ("cpu", "ram") else ()
+
+    def needs_command(self, kind):
+        """Vrai quand read(kind, commands=True) peut ajouter des lignes
+        qu'une commande donne : les processus d'une carte NVIDIA, par
+        nvidia-smi. L'appelant fait alors cette lecture hors de son fil
+        principal."""
+        return kind in ("gpu", "gpu_mem") and self.which(NVIDIA_APPS[0]) is not None
+
+    def read(self, kind, sort=None, commands=False):
+        """Les lignes de la page de `kind`, [] pour une famille inconnue.
+        `sort` (« cpu » ou « mem ») remplace le tri par défaut des
+        processus. Une entrée disparue ou illisible est sautée, sans
+        erreur."""
+        if kind in ("cpu_temp", "gpu_temp"):
+            return self._temperatures()
+        if kind == "swap":
+            return self._swaps()
+        if kind in ("cpu", "ram"):
+            if sort not in ("cpu", "mem"):
+                sort = "cpu" if kind == "cpu" else "mem"
+            return self._processes(sort)
+        if kind in ("gpu", "gpu_mem"):
+            return self._gpu(commands)
+        if kind == "disk":
+            return self._disks()
+        return []
+
+    def _temperatures(self):
+        """Toutes les températures, la plus chaude d'abord : les capteurs
+        hwmon, puis les zones thermiques non factices. Une zone dont le
+        type est le nom d'une puce hwmon (le noyau y change « - » en
+        « _ ») et la valeur à TEMP_SAME près l'une des siennes est le
+        même capteur, montré une fois (acpitz, pch_*) : les deux fichiers
+        ne se lisent pas au même instant. Les zones PKG_ZONE sont sautées
+        quand coretemp donne ses capteurs « Package id ». La limite est
+        celle du capteur, sinon TEMP_CRIT_DEFAULT."""
+        lignes = []
+        vus = {}
+        paquets = False
+        for c in hwmon_sensors(self.sys):
+            vus.setdefault(c["chip"], []).append(c["input"])
+            if c["chip"] == "coretemp" and c["label"].startswith("Package id"):
+                paquets = True
+            lignes.append(
+                metric(
+                    "temp:" + c["sensor"],
+                    "temp",
+                    _short(c["label"] or c["chip"]),
+                    c["input"],
+                    0,
+                    c["crit"] or TEMP_CRIT_DEFAULT,
+                    "°C",
+                    device=c["chip"],
+                )
+            )
+        for z in thermal_zones(self.sys):
+            if paquets and z["type"] == PKG_ZONE:
+                continue
+            pareils = vus.get(z["type"].replace("-", "_"), ())
+            if any(abs(z["input"] - v) <= TEMP_SAME for v in pareils):
+                continue
+            lignes.append(
+                metric(
+                    "temp:" + z["sensor"],
+                    "temp",
+                    _short(z["type"]),
+                    z["input"],
+                    0,
+                    z["crit"] or TEMP_CRIT_DEFAULT,
+                    "°C",
+                    device=z["type"],
+                )
+            )
+        lignes.sort(key=lambda m: -m["value"])
+        return lignes
+
+    def _swaps(self):
+        """Une ligne par entrée de /proc/swaps, utilisé sur taille, puis
+        une par zram configuré : value les données stockées, high sa
+        taille, « ram » la mémoire qu'il prend réellement, « compressed »,
+        « ratio » (stocké / compressé) et « algorithm ». Un zram servant
+        de swap n'a qu'une ligne, la sienne, qui porte aussi « swap_used »
+        et « swap_size »."""
+        zrams = {z["name"]: z for z in zram_devices(self.sys)}
+        swaps = {}
+        lignes = []
+        for chemin, taille, utilise in parse_swaps(
+            _read(os.path.join(self.proc, "swaps"))
+        ):
+            nom = os.path.basename(chemin)
+            if nom in zrams and chemin.startswith("/dev/"):
+                swaps[nom] = (taille, utilise)
+                continue
+            lignes.append(
+                metric(
+                    "swap:" + chemin,
+                    "swap",
+                    "ZRAM" if nom.startswith("zram") else "SWAP",
+                    utilise,
+                    0,
+                    taille,
+                    "B",
+                    device=nom,
+                )
+            )
+        for nom, z in zrams.items():
+            orig, comp = z["orig"], z["compressed"]
+            taille, utilise = swaps.get(nom, (None, None))
+            lignes.append(
+                metric(
+                    "zram:" + nom,
+                    "swap",
+                    "ZRAM",
+                    orig,
+                    0,
+                    z["disksize"],
+                    "B",
+                    text=fmt_bytes(orig),
+                    device=nom,
+                    compressed=comp,
+                    ram=z["ram"],
+                    ratio=orig / comp if orig is not None and comp else None,
+                    algorithm=z["algorithm"],
+                    swap_used=utilise,
+                    swap_size=taille,
+                )
+            )
+        return lignes
+
+    def _proc_rows(self):
+        """{pid: (nom, ticks utime+stime, starttime, rss)} des processus
+        sous `proc`, fils du noyau (PF_KTHREAD ou sans RSS) et zombies
+        écartés."""
+        lignes = {}
+        for pid in _pids(self.proc):
+            base = os.path.join(self.proc, str(pid))
+            texte = _read(os.path.join(base, "stat"))
+            nom = proc_comm(texte)
+            if nom is None:
+                continue
+            champs = texte[texte.rfind(")") + 1 :].split()
+            try:
+                etat, flags = champs[0], int(champs[6])
+                ticks = int(champs[11]) + int(champs[12])
+                debut = int(champs[19])
+                rss = int((_read(os.path.join(base, "statm")) or "").split()[1])
+            except (ValueError, IndexError):
+                continue
+            if etat == "Z" or flags & PF_KTHREAD or rss <= 0:
+                continue
+            lignes[pid] = (nom, ticks, debut, rss * self._page)
+        return lignes
+
+    def _processes(self, sort):
+        """Les PROCESS_TOP processus de tous les comptes (stat et statm se
+        lisent sans privilège), triés par processeur (« cpu ») ou par
+        mémoire résidente (« mem »). Le pourcentage processeur est le
+        temps utime + stime écoulé depuis le read() précédent, sur
+        SC_CLK_TCK, rapporté au temps écoulé : 100 vaut un cœur plein, la
+        jauge s'arrête là. Un pid réutilisé (starttime changé) repart de
+        rien. Au premier read(), cpu vaut None partout et le tri par
+        processeur suit la mémoire. Une ligne « cpu » montre son
+        pourcentage, une ligne « mem » ses octets sur MemTotal ; toutes
+        portent pid, cpu et rss."""
+        maintenant = self.clock()
+        dt = maintenant - self._t if self._t is not None else 0
+        lignes = self._proc_rows()
+        avant = self._ticks
+        self._ticks = {pid: (t, d) for pid, (_n, t, d, _r) in lignes.items()}
+        self._t = maintenant
+        ram = memory_used(read_meminfo(self.proc))
+        total = ram[0] if ram else 0
+        rangs = []
+        for pid, (nom, ticks, debut, rss) in lignes.items():
+            cpu = None
+            prec = avant.get(pid)
+            if prec is not None and prec[1] == debut and dt > 0:
+                cpu = max(0.0, 100.0 * (ticks - prec[0]) / self._hz / dt)
+            rangs.append((pid, nom, cpu, rss))
+        if sort == "cpu" and any(r[2] is not None for r in rangs):
+            rangs.sort(key=lambda r: (-(r[2] or 0.0), -r[3], r[0]))
+        else:
+            rangs.sort(key=lambda r: (-r[3], r[0]))
+        res = []
+        for pid, nom, cpu, rss in rangs[:PROCESS_TOP]:
+            commun = {"device": nom, "pid": pid, "cpu": cpu, "rss": rss}
+            if sort == "cpu":
+                res.append(metric(f"pid:{pid}", "process", _short(nom), cpu, **commun))
+            else:
+                res.append(
+                    metric(
+                        f"pid:{pid}",
+                        "process",
+                        _short(nom),
+                        rss,
+                        0,
+                        total,
+                        "B",
+                        text=fmt_bytes(rss),
+                        **commun,
+                    )
+                )
+        return res
+
+    def _gpu(self, commands):
+        """Les processus qui tiennent la carte graphique, la mémoire de
+        leurs clients DRM additionnée (gpu_clients()), la plus grosse
+        d'abord, PROCESS_TOP au plus ; un processus sans mémoire est
+        sauté. device est le pilote. high est MemTotal : la part de la
+        mémoire du poste, celle qu'une carte intégrée partage. Avec
+        `commands` et nvidia-smi présent, les processus de NVIDIA_APPS
+        s'ajoutent (pilote « nvidia »), sauf un pid déjà compté."""
+        par_pid = {}
+        for c in gpu_clients(self.proc):
+            entree = par_pid.setdefault(c["pid"], [c["comm"], c["driver"], 0])
+            entree[2] += c["memory"]
+        if commands and self.which(NVIDIA_APPS[0]) is not None:
+            code, sortie = (self.run or _run)(NVIDIA_APPS, NVIDIA_TIMEOUT)
+            if code == 0:
+                for pid, nom, octets in parse_nvidia_apps(sortie):
+                    if pid not in par_pid:
+                        nom = os.path.basename(nom) or str(pid)
+                        par_pid[pid] = [nom, "nvidia", octets]
+        ram = memory_used(read_meminfo(self.proc))
+        total = ram[0] if ram else 0
+        rangs = sorted(
+            ((pid, *v) for pid, v in par_pid.items() if v[2] > 0),
+            key=lambda r: (-r[3], r[0]),
+        )
+        return [
+            metric(
+                f"pid:{pid}",
+                "process",
+                _short(nom),
+                octets,
+                0,
+                total,
+                "B",
+                text=fmt_bytes(octets),
+                device=pilote,
+                pid=pid,
+                cpu=None,
+                rss=octets,
+            )
+            for pid, nom, pilote, octets in rangs[:PROCESS_TOP]
+        ]
+
+    def _disks(self):
+        """Chaque système de fichiers réel monté, un par appareil, comme
+        les jauges « disk » du Sampler, utilisé sur taille ; label est le
+        dernier élément du point de montage, device le point entier."""
+        parts = system_diagnostic.partitions(
+            self.repo_root, os.path.join(self.proc, "mounts")
+        )
+        return [
+            metric(
+                f"disk:{p['mountpoint']}",
+                "disk",
+                _short(os.path.basename(p["mountpoint"]) or "/"),
+                p["used"],
+                0,
+                p["total"],
+                "B",
+                device=p["mountpoint"],
+            )
+            for p in parts
         ]
