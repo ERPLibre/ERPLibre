@@ -241,6 +241,16 @@ def ask(prompt, default="", seconds=None):
     drapeau chaque seconde. `ERPLIBRE_PROMPT_FILE` décrit l'invite pendant
     toute l'attente, dans tous les modes, et disparaît à la réponse.
     """
+    return ask_how(prompt, default, seconds)[0]
+
+
+def ask_how(prompt, default="", seconds=None):
+    """`ask`, qui rend (réponse, how) : how vaut « typed », « enter » ou
+    « auto », la valeur que le journal des réponses inscrit.
+
+    Pour l'outil qui garde lui-même la trace de sa question, dans un
+    rapport qu'il écrit à part du journal.
+    """
     since = time.time()
     _publish(prompt, default, since, enabled())
     try:
@@ -253,7 +263,7 @@ def ask(prompt, default="", seconds=None):
     finally:
         _withdraw()
     _journal(prompt, default, answer, how)
-    return answer
+    return answer, how
 
 
 def _announce_default(default):

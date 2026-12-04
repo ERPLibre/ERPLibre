@@ -3219,6 +3219,56 @@ def foreign_key_rows(progression):
     return lignes
 
 
+RESTORE_FILESTORE_COUNTS = (
+    "expected",
+    "placed",
+    "nested",
+    "nested_in_backup",
+    "missing",
+)
+
+
+def _counts(dct):
+    """Les comptes d'un contrôle du filestore, en entiers (0 par défaut)."""
+    dct = dct if isinstance(dct, dict) else {}
+    return {cle: int(dct.get(cle) or 0) for cle in RESTORE_FILESTORE_COUNTS}
+
+
+def restore_filestore_row(progression):
+    """Le contrôle du filestore fait à la restauration, ou None.
+
+    `restore_filestore` est écrit par le pilote juste après la
+    restauration, depuis le JSON de `db_restore.py --filestore_json` :
+    les comptes, la trace du rangement proposé (`tidy`) et les comptes
+    du second contrôle (`after`). None pour une progression d'avant cet
+    enregistrement : rien ne dit alors si le contrôle a eu lieu.
+    """
+    rec = progression.get("restore_filestore")
+    if not isinstance(rec, dict):
+        return None
+    tidy = rec.get("tidy") if isinstance(rec.get("tidy"), dict) else None
+    ligne = {
+        "database": rec.get("database") or "",
+        "checked": bool(rec.get("checked", True)),
+        "tidy": None,
+        "after": _counts(rec["after"]) if rec.get("after") else None,
+    }
+    ligne.update(_counts(rec))
+    if tidy is not None:
+        ligne["tidy"] = {
+            "asked": bool(tidy.get("asked")),
+            "answer": str(tidy.get("answer") or ""),
+            "how": tidy.get("how") or "",
+            "skipped": tidy.get("skipped") or "",
+            "to_move": int(tidy.get("to_move") or 0),
+            "duplicates": int(tidy.get("duplicates") or 0),
+            "moved": tidy.get("moved"),
+            "removed": tidy.get("removed"),
+            "error": str(tidy.get("error") or ""),
+        }
+    return ligne
+
+
 # Ce que l'outil a fait d'un module, sans question : le code de l'action
 # inscrite par le pilote dans `module_actions`, et son libellé.
 MODULE_ACTION_LABEL = {
@@ -3318,6 +3368,7 @@ def decisions(
         "header_warnings": avertissements,
         "lost_with_code": code_at_target(lost, target_version, racine),
         "failed_events": failed_events(progression),
+        "restore_filestore": restore_filestore_row(progression),
         "foreign_keys": foreign_key_rows(progression),
         "module_actions": module_action_rows(progression),
         "answers": [
@@ -4037,6 +4088,115 @@ def foreign_key_row_html(cle):
     )
 
 
+# Pourquoi le rangement du filestore n'a pas été demandé (`tidy.skipped`).
+TIDY_SKIPPED = {
+    "no_terminal": "Not asked: no terminal and no auto mode",
+    "no_answer": "Not asked: the input closed before an answer",
+}
+
+
+def restore_filestore_html(rec):
+    """Le contrôle du filestore à la restauration : une ligne quand tout
+    est en place, le détail et la suite donnée quand des fichiers manquent
+    ou sont nichés. "" sans enregistrement."""
+    if not rec:
+        return ""
+    titre = f"<h3>{esc(t('Filestore at restore'))}</h3>"
+    base = f" <code>{esc(rec['database'])}</code>" if rec["database"] else ""
+    if not rec["checked"]:
+        return (
+            f"{titre}<p class='s-modified'>{esc(t('Not checked:'))}{base}"
+            f" — {esc(t('the restore left no filestore check.'))}</p>"
+        )
+    if not rec["expected"]:
+        return (
+            f"{titre}<p>{esc(t('The backup holds no attachment file.'))}"
+            f"{base}</p>"
+        )
+    fin = rec["after"] or rec
+    if not rec["nested"] and not rec["missing"]:
+        return (
+            f"{titre}<p>✅ {esc(t('Filestore OK:'))} {rec['placed']}"
+            f"/{rec['expected']} {esc(t('file(s) in place'))}{base}</p>"
+        )
+    lignes = [
+        (
+            t("In place at restore"),
+            f"{rec['placed']}/{rec['expected']}",
+        ),
+        (t("In a nested filestore Odoo never reads"), rec["nested"]),
+        (t("Never landed"), rec["missing"]),
+    ]
+    if rec["nested_in_backup"]:
+        lignes.insert(
+            2,
+            (
+                t("Already nested inside the backup itself"),
+                rec["nested_in_backup"],
+            ),
+        )
+    tidy = rec["tidy"]
+    if tidy:
+        if tidy["asked"]:
+            how = tidy["how"]
+            comment = t(ANSWER_HOW[how]) if how in ANSWER_HOW else how
+            reponse = tidy["answer"] or "y"
+            lignes.append(
+                (
+                    t("Tidy now?"),
+                    f"{reponse} ({comment})" if comment else reponse,
+                )
+            )
+        elif tidy["skipped"]:
+            lignes.append(
+                (
+                    t("Tidy now?"),
+                    t(TIDY_SKIPPED.get(tidy["skipped"], tidy["skipped"])),
+                )
+            )
+        elif not tidy["error"]:
+            lignes.append(
+                (
+                    t("Tidy now?"),
+                    t(
+                        "Nothing to tidy: each nested file differs from"
+                        " the one in place"
+                    ),
+                )
+            )
+        if tidy["moved"] is not None:
+            lignes.append(
+                (
+                    t("Tidied"),
+                    f"{tidy['moved']} {t('moved up')}, {tidy['removed']}"
+                    f" {t('duplicate(s) removed')}",
+                )
+            )
+        if tidy["error"]:
+            lignes.append((t("Tidying failed:"), tidy["error"]))
+    if rec["after"]:
+        lignes.append(
+            (
+                t("In place after tidying"),
+                f"{fin['placed']}/{fin['expected']}",
+            )
+        )
+        lignes.append(
+            (t("Still nested after tidying"), fin["nested"]),
+        )
+    classe = "" if not fin["nested"] and not fin["missing"] else "s-modified"
+    return (
+        f"<h3 class='{classe}'>{esc(t('Filestore at restore'))}</h3>"
+        f"<p class='sub'>{esc(t('Attachment files of the backup checked'))}"
+        f" {esc(t('on disk after the restore'))}{base}</p><table>"
+        + "".join(
+            f"<tr><th>{esc(cle)}</th><td>{esc(valeur)}</td></tr>"
+            for cle, valeur in lignes
+        )
+        + "</table>"
+    )
+
+
 def decisions_html(report):
     """La section des décisions : ce que la migration a choisi ou fait, et
     chaque question posée avec sa réponse, dans l'ordre."""
@@ -4126,6 +4286,9 @@ def decisions_html(report):
             )
             + "</ul>"
         )
+    filestore = restore_filestore_html(d.get("restore_filestore"))
+    if filestore:
+        out.append(filestore)
     cles = d.get("foreign_keys") or []
     if cles:
         out.append(
