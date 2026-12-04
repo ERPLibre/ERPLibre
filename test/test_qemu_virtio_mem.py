@@ -445,10 +445,24 @@ class LesInvites(unittest.TestCase):
         plan = hw.hw_plan(hw.hw_state(xml_vmem()), want)
         self.assertFalse([e for e in plan if "--memdev" in e.get("cmd", [])])
 
-    def test_an_untouched_flat_vm_is_not_asked(self):
-        want, vus = self._want(xml_plat(8192), ["", ""])
-        self.assertFalse(any("virtio-mem" in v for v in vus), vus)
+    def test_a_flat_vm_is_asked_and_an_empty_answer_adds_nothing(self):
+        want, vus = self._want(xml_plat(8192), ["", "", ""])
+        invite = [v for v in vus if hw.t("RAM hotplug (virtio-mem)") in v]
+        self.assertEqual(1, len(invite), vus)
+        self.assertIn("[—]", invite[0])
         self.assertIsNone(want["hotplug_ram"])
+        plan = hw.hw_plan(hw.hw_state(xml_plat(8192)), want)
+        self.assertFalse([e for e in plan if "--memdev" in e.get("cmd", [])])
+
+    def test_a_device_is_added_without_typing_the_ram_again(self):
+        doc = xml_plat(8192)
+        want, _vus = self._want(doc, ["", "", "12G"])
+        self.assertEqual(12288, want["hotplug_ram"])
+        cmds = [e["cmd"] for e in hw.hw_plan(hw.hw_state(doc), want) if e.get("cmd")]
+        texte = [" ".join(c) for c in cmds]
+        self.assertTrue(any("numa.cell0.memory=8192" in c for c in texte), texte)
+        self.assertTrue(any("maxMemory=12288" in c for c in texte), texte)
+        self.assertTrue(any("target.size=4096" in c for c in texte), texte)
 
     def test_an_aarch64_vm_is_never_asked(self):
         _want, vus = self._want(xml_plat(8192, arch="aarch64"), ["", "4G"])

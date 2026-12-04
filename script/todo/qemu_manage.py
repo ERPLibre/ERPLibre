@@ -1446,16 +1446,13 @@ class QemuManageMixin:
                 max_ram = input(
                     f"    {t('RAM max')} [{hw.fmt_mib(r.get('max_mem_mib'))}] : "
                 )
-            # virtio-mem, sur x86_64 seulement, et aux mêmes conditions que
-            # le plafond — ou quand la VM en porte déjà un. Les crochets
-            # disent ce qu'une réponse vide applique : la taille du
-            # périphérique gardée, au-dessus de la RAM max qui vient d'être
-            # saisie.
+            # virtio-mem, sur x86_64 seulement, posé à toute VM de cette
+            # architecture : le poser ne demande ni de retaper la RAM ni de
+            # toucher au plafond. Les crochets disent ce qu'une réponse vide
+            # applique : la taille du périphérique gardée, au-dessus de la RAM
+            # max qui vient d'être saisie, « — » sans périphérique.
             hotplug = ""
-            vmem = r.get("vmem") or {}
-            if r.get("arch") in hw.VIRTIO_MEM_ARCHES and (
-                ram.strip() or max_ram.strip() or vmem
-            ):
+            if r.get("arch") in hw.VIRTIO_MEM_ARCHES:
                 portee = hw.hotplug_reach(r, max_ram)
                 actuel = hw.fmt_mib(portee) if portee else "—"
                 hotplug = input(f"    {t('RAM hotplug (virtio-mem)')} [{actuel}] : ")
