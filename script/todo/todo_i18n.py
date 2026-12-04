@@ -31974,6 +31974,10 @@ TRANSLATIONS = {
         "fr": "registre de la cible (image.mixin)",
         "en": "target registry (image.mixin)",
     },
+    "loading one record with its form fields": {
+        "fr": "chargement d'un enregistrement avec les champs de son formulaire",
+        "en": "loading one record with its form fields",
+    },
     # Proxmox : mémoire branchée à chaud d'une VM allumée.
     "the balloon stops there; above it, memory hotplug takes over": {
         "fr": "le ballon s'arrête là ; au-delà, la mémoire à chaud prend le relais",

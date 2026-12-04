@@ -363,6 +363,78 @@ class TestUneActionFormulaireNeLitAucunePage(unittest.TestCase):
         self.assertEqual(1, len(lectures))
 
 
+class TestLesChampsDuFormulaireSeLisentUnParUn(unittest.TestCase):
+    """Le client web lit la page avec les champs de la première vue, et
+    ceux du formulaire un enregistrement à la fois. Les lire tous sur la
+    page faisait lever « Expected singleton » à un champ calculé qui ne
+    supporte pas le lot, et rapportait cassée une appli qui s'ouvre."""
+
+    VUES = {
+        "views": {
+            "list": {"arch": '<list><field name="name"/></list>'},
+            "form": {
+                "arch": '<form><field name="name"/>'
+                '<field name="x_single_only"/></form>'
+            },
+        }
+    }
+
+    def session(self, vues, erreur_formulaire=None):
+        lectures = []
+        session = ui.Session.__new__(ui.Session)
+        session.call_kw = lambda model, method, args, kwargs=None: (
+            [{"res_model": "x_mailing.item", "view_mode": "tree,form"}],
+            None,
+        )
+        session.views_of = lambda model, paires, contexte=None: (vues, None)
+        session.known_fields = lambda model, contexte=None: (
+            ["name", "x_single_only"],
+            None,
+        )
+
+        def lire(model, domain, context, limit, lst_field=None):
+            lectures.append((limit, list(lst_field or [])))
+            if limit == 1 and erreur_formulaire:
+                return None, erreur_formulaire
+            return [], None
+
+        session.first_page = lire
+        return session, lectures
+
+    def ouvrir(self, session):
+        return ui.check_entry(
+            session,
+            {"name": "Email Marketing"},
+            {"name": "Mailings", "action": "ir.actions.act_window,9"},
+        )
+
+    def test_la_page_ne_lit_que_la_premiere_vue(self):
+        session, lectures = self.session(self.VUES)
+        entree = self.ouvrir(session)
+        self.assertEqual(lectures, [(20, ["name"]), (1, ["x_single_only"])])
+        self.assertFalse(entree["error"])
+        self.assertEqual(entree["fields_read"], 2)
+
+    def test_tree_et_list_sont_la_meme_vue(self):
+        vues = {"fields_views": dict(self.VUES["views"])}
+        vues["fields_views"]["tree"] = vues["fields_views"].pop("list")
+        session, lectures = self.session(vues)
+        self.ouvrir(session)
+        self.assertEqual(lectures[0], (20, ["name"]))
+
+    def test_une_vraie_erreur_du_formulaire_reste_signalee(self):
+        erreur = {"name": "ValueError", "message": "x"}
+        session, _l = self.session(self.VUES, erreur)
+        entree = self.ouvrir(session)
+        self.assertEqual(entree["error"], erreur)
+        self.assertEqual(entree["stage"], "record")
+
+    def test_sans_arch_de_premiere_vue_tout_se_lit_sur_la_page(self):
+        self.assertEqual(
+            ui.split_page_fields({}, "list", ["a", "b"]), (["a", "b"], [])
+        )
+
+
 class TestLePortailInstalle(unittest.TestCase):
     """/my n'existe que si portal (11+) ou website_portal (10-) est là."""
 
@@ -540,7 +612,8 @@ class TestLoadingTheFirstPage(unittest.TestCase):
 
         source = inspect.getsource(ui.check_entry)
         self.assertIn("arch_fields(views)", source)
-        self.assertIn("lst_field=lst_read", source)
+        self.assertIn("lst_field=lst_page", source)
+        self.assertIn("lst_field=lst_record", source)
 
     def test_a_field_the_model_lacks_is_never_requested(self):
         # Le demander ferait échouer la lecture par NOTRE faute, et l'on

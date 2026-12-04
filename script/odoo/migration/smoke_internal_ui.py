@@ -430,6 +430,57 @@ def arch_fields(views):
     return lst_name
 
 
+def arch_fields_by_view(views):
+    """{type de vue: [champs]} pour chaque vue rendue, sans les sous-vues.
+
+    `get_views` (16+) range les vues sous « views », `load_views` et
+    `fields_view_get` sous « fields_views » ; la clé est le type de vue.
+    Chaque arch passe par arch_fields, qui ne descend pas dans un
+    `<field>`.
+    """
+    dct = {}
+    if not isinstance(views, dict):
+        return dct
+    for conteneur in ("views", "fields_views"):
+        vues = views.get(conteneur)
+        if not isinstance(vues, dict):
+            continue
+        for type_vue, vue in vues.items():
+            if isinstance(vue, dict) and isinstance(vue.get("arch"), str):
+                dct[type_vue] = arch_fields({type_vue: vue})
+    return dct
+
+
+# Le même type de vue sous ses deux noms : `tree` jusqu'à la 17, `list`
+# depuis la 18, et une action peut nommer l'un quand le serveur range
+# l'autre.
+VIEW_TYPE_ALIAS = {"tree": "list", "list": "tree"}
+
+
+def split_page_fields(views, first_type, lst_field):
+    """(champs de la page, champs de l'enregistrement) parmi `lst_field`.
+
+    Le client web lit la première page avec les champs de la PREMIÈRE
+    vue — liste, kanban — et les champs du formulaire un enregistrement
+    à la fois. Un champ calculé qui ne supporte pas le lot (« Expected
+    singleton ») passe dans le client et lève si on le lit sur la page :
+    ces champs-là se lisent donc sur un seul enregistrement. Sans arch
+    pour la première vue, tout est champ de page.
+    """
+    par_vue = arch_fields_by_view(views)
+    page = None
+    for cle in (first_type, VIEW_TYPE_ALIAS.get(first_type)):
+        if cle in par_vue:
+            page = par_vue[cle]
+            break
+    if page is None:
+        return list(lst_field), []
+    return (
+        [n for n in lst_field if n in page],
+        [n for n in lst_field if n not in page],
+    )
+
+
 def model_is_unregistered(error):
     """L'erreur dit-elle « ce modèle n'existe pas dans ce registre » ?
 
@@ -675,16 +726,29 @@ def check_entry(session, app, menu, limit=DEFAULT_RECORD_LIMIT):
     premiere_vue = (action.get("view_mode") or "").split(",")[0].strip()
     if premiere_vue == "form":
         return resultat
+    lst_page, lst_record = split_page_fields(
+        views, view_pairs(action.get("view_mode"))[0][1], lst_read
+    )
     _rows, error = session.first_page(
         model,
         domain,
         context,
         min(limit, action.get("limit") or limit),
-        lst_field=lst_read or ["display_name"],
+        lst_field=lst_page or ["display_name"],
     )
     if error:
         resultat["error"] = error
         resultat["stage"] = "records"
+        return resultat
+    if lst_record:
+        # Les champs du formulaire, comme le client les lit : un
+        # enregistrement à la fois.
+        _rows, error = session.first_page(
+            model, domain, context, 1, lst_field=lst_record
+        )
+        if error:
+            resultat["error"] = error
+            resultat["stage"] = "record"
     return resultat
 
 
@@ -933,6 +997,7 @@ def render(lst_result, lst_failure):
         "views": t("rendering the views"),
         "fields": t("listing the model fields"),
         "records": t("loading the first records"),
+        "record": t("loading one record with its form fields"),
         "registry": t("model absent from the running registry"),
     }
     for item in lst_failure:
