@@ -883,5 +883,30 @@ class TestTheEndOfMigrationOffersIt(unittest.TestCase):
         self.assertEqual(self.offre("n"), [])
 
 
+class TestStartOdooIsAGroup(unittest.TestCase):
+    """start_odoo rend un groupe de processus que smoke.stop_server arrête
+    en entier ; un Popen brut n'a pas le `tuer` que stop_server appelle."""
+
+    def test_stop_server_stops_what_start_odoo_started(self):
+        dossier = tempfile.TemporaryDirectory()
+        self.addCleanup(dossier.cleanup)
+        journal = os.path.join(dossier.name, "odoo.log")
+        argv = [sys.executable, "-c", "import time; time.sleep(60)"]
+        libre = mock.patch.object(
+            report.smoke, "port_is_taken", return_value=False
+        )
+        argv_patch = mock.patch.object(
+            report, "server_argv", return_value=argv
+        )
+        with libre, argv_patch:
+            server = report.start_odoo("18.0", "base_x", 8999, {}, journal)
+        self.addCleanup(lambda: server.vivant() and server.tuer(grace=0))
+        self.assertTrue(server.vivant())
+        server.grace = 0
+        report.smoke.stop_server(server)
+        self.assertFalse(server.vivant())
+        self.assertTrue(server.erplibre_log.closed)
+
+
 if __name__ == "__main__":
     unittest.main()
