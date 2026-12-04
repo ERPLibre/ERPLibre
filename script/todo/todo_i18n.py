@@ -31691,8 +31691,8 @@ TRANSLATIONS = {
         "en": "Migration reports",
     },
     "Migration reports - archive index": {
-        "fr": "Rapports de migration - index de l'archive",
-        "en": "Migration reports - archive index",
+        "fr": "🗂️ Rapports de migration - index de l'archive",
+        "en": "🗂️ Migration reports - archive index",
     },
     "Could not remove the working checkout:": {
         "fr": "Impossible de retirer le checkout de travail :",
