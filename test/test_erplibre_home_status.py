@@ -36,6 +36,7 @@ import re
 import shutil
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -106,6 +107,9 @@ def faits(**changes):
         "lock": ("4242", "tiler"),
         "lock_running": True,
         "lock_pids": [4242],
+        "lock_age": None,
+        "config_home": "/maison/.config",
+        "manager_config_home": "/maison/.config",
         "decks": [deck()],
     }
     base.update(changes)
@@ -376,6 +380,9 @@ class LaCollecte(unittest.TestCase):
                 "lock": None,
                 "lock_running": False,
                 "lock_pids": [],
+                "lock_age": None,
+                "config_home": str(self.home / ".config"),
+                "manager_config_home": None,
                 "decks": [],
             },
             recu,
@@ -422,6 +429,26 @@ class LaCollecte(unittest.TestCase):
         self.assertEqual("", self.collecter(sorties)["unit_result"])
         self.assertNotIn(statut.cmd_unit_property("Result"), self.appels)
 
+    def test_the_manager_config_home_is_read_with_the_unit(self):
+        """XDG_CONFIG_HOME du gestionnaire systemd --user, sinon son HOME
+        suivi de .config ; None quand show-environment ne répond pas, et
+        systemctl n'est appelé qu'avec l'unité installée."""
+        cmd = ("systemctl", "--user", "show-environment")
+        for sortie, attendu in (
+            ((0, "HOME=/maison\nXDG_CONFIG_HOME=/ailleurs\n"), "/ailleurs"),
+            ((0, "LANG=C\nHOME=/maison\n"), "/maison/.config"),
+            ((0, "HOME=/maison\nXDG_CONFIG_HOME=\n"), "/maison/.config"),
+            ((0, "LANG=C\n"), None),
+            ((1, ""), None),
+        ):
+            with self.subTest(sortie=sortie):
+                shutil.rmtree(self.home / ".config", ignore_errors=True)
+                recu = self.collecter({cmd: sortie}, unite=True)
+                self.assertEqual(attendu, recu["manager_config_home"])
+                self.assertEqual(
+                    str(self.home / ".config"), recu["config_home"]
+                )
+
     def test_without_the_deck_clone_the_lock_is_not_read(self):
         """Un checkout sans le clone du deck : rien ne charge deck_lock.py,
         le verrou se dit libre et les plugins sont ceux de
@@ -450,6 +477,24 @@ class LaCollecte(unittest.TestCase):
         recu = self.collecter({})
         self.assertEqual(("777", "game"), recu["lock"])
         self.assertEqual([os.getpid()], recu["lock_pids"])
+
+    @SANS_DECK
+    def test_the_lock_age_is_the_age_of_the_holder_text(self):
+        """Le détenteur écrit son texte en prenant le verrou : l'âge du
+        fichier est le temps depuis lequel il tient le deck."""
+        chemin = self.tmp / "deck.lock"
+        chemin.parent.mkdir(parents=True, exist_ok=True)
+        os.chmod(chemin.parent, 0o700)
+        tenu = open(chemin, "w", encoding="utf-8")
+        self.addCleanup(tenu.close)
+        tenu.write("777 game\n")
+        tenu.flush()
+        fcntl.flock(tenu, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        pris = time.time() - 7500
+        os.utime(chemin, (pris, pris))
+        age = self.collecter({})["lock_age"]
+        self.assertGreaterEqual(age, 7500)
+        self.assertLess(age, 7560)
 
     @SANS_DECK
     def test_the_lock_pid_is_running_only_with_its_start_time(self):
@@ -631,6 +676,21 @@ class LEtat(unittest.TestCase):
                 faits(decks=[deck(product="", model="Stream Deck XL")])
             ),
         )
+
+    def test_a_held_lock_says_for_how_long(self):
+        for age, duree in (
+            (42, "42 s"),
+            (600, "10 min"),
+            (7500, "2 h 05 min"),
+            (90000, "25 h 00 min"),
+        ):
+            with self.subTest(age=age):
+                self.assertIn(
+                    "Deck lock: held by game (PID 777) for %s" % duree,
+                    statut.status_lines(
+                        faits(lock=("777", "game"), lock_age=age)
+                    ),
+                )
 
     def test_a_lock_naming_a_process_gone_says_so(self):
         self.assertIn(
@@ -872,6 +932,51 @@ class LeDiagnostic(unittest.TestCase):
             problemes,
         )
 
+    def test_a_game_left_open_says_how_long_it_has_held_the_deck(self):
+        """Un jeu oublié dans un terminal garde le deck, et le service
+        arrêté, jusqu'à sa fin : la diagnostic dit depuis combien de temps,
+        et comment le terminer."""
+        problemes = statut.diagnosis_lines(
+            faits(
+                unit_active="inactive",
+                lock=("777", "game"),
+                lock_pids=[777, 778],
+                lock_age=7500,
+            )
+        )
+        self.assertIn(
+            (
+                "The deck is held by game (PID 777) for 2 h 05 min",
+                "close the game; as a last resort: kill 777 778",
+            ),
+            problemes,
+        )
+
+    def test_a_config_home_systemd_does_not_share_is_named(self):
+        """L'installateur écrit l'unité sous le XDG_CONFIG_HOME du shell ;
+        systemd --user la cherche sous le sien : un écart est nommé avec
+        l'endroit où le poser pour les deux."""
+        self.assertIn(
+            (
+                "XDG_CONFIG_HOME differs: this shell /maison/.config,"
+                " systemd --user /ailleurs",
+                "set XDG_CONFIG_HOME in ~/.config/environment.d/*.conf,"
+                " then log out and back in",
+            ),
+            statut.diagnosis_lines(faits(manager_config_home="/ailleurs")),
+        )
+        for gestionnaire in ("/maison/.config", "/maison/.config/", None):
+            with self.subTest(gestionnaire=gestionnaire):
+                self.assertFalse(
+                    [
+                        p
+                        for p in statut.diagnosis_lines(
+                            faits(manager_config_home=gestionnaire)
+                        )
+                        if "XDG_CONFIG_HOME" in p[0]
+                    ]
+                )
+
     def test_a_game_with_no_process_found_names_the_lock_pid(self):
         self.assertIn(
             "close the game; as a last resort: kill 777",
@@ -1021,6 +1126,36 @@ class LeDiagnostic(unittest.TestCase):
             ),
             statut.diagnosis_lines(f),
         )
+
+    def test_diagnosis_names_an_unknown_restart_after_game_value(self):
+        """yes ou no à la lettre, comme la passation qui le lit : toute
+        autre valeur, vide comprise, est nommée avec la commande qui la
+        réécrit ; yes, no et une clé absente ne disent rien."""
+        for valeur in ("Yes", "oui", "yes\r", ""):
+            with self.subTest(valeur=valeur):
+                f = faits(unit_file=False)
+                f["settings"] = dict(f["settings"], RESTART_AFTER_GAME=valeur)
+                self.assertIn(
+                    (
+                        "Unknown RESTART_AFTER_GAME value: %r" % valeur,
+                        "./script/install/install_erplibre_home.sh"
+                        " --stream-deck --[no-]restart-after-game",
+                    ),
+                    statut.diagnosis_lines(f),
+                )
+        for valeur in ("yes", "no", None):
+            with self.subTest(valeur=valeur):
+                f = faits()
+                f["settings"] = dict(f["settings"], RESTART_AFTER_GAME=valeur)
+                if valeur is None:
+                    del f["settings"]["RESTART_AFTER_GAME"]
+                self.assertFalse(
+                    [
+                        p
+                        for p in statut.diagnosis_lines(f)
+                        if "RESTART_AFTER_GAME" in p[0]
+                    ]
+                )
 
     def test_diagnosis_names_an_unknown_plugin_id(self):
         f = faits()

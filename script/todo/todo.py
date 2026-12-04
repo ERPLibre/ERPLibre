@@ -2762,20 +2762,34 @@ class TODO(
                     if isinstance(valeur, str) and valeur.strip():
                         return valeur.strip()
                 break
-        # La docstring se lit ligne à ligne : un fichier que ast refuse la
-        # porte encore.
+        if arbre is not None:
+            doc = ast.get_docstring(arbre) or ""
+        else:
+            doc = TODO._streamdeck_docstring_lines(source)
+        for line in doc.splitlines():
+            if line.strip():
+                return line.strip()
+        return ""
+
+    @staticmethod
+    def _streamdeck_docstring_lines(source):
+        """Rend le texte de la docstring de module de `source`, lue ligne
+        à ligne pour un fichier que ast refuse : du premier triple
+        guillemet en tête de ligne au suivant, le texte de la ligne qui
+        l'ouvre compris, sans les guillemets ; "" sans docstring."""
+        lines = []
         in_doc = False
         for line in source.splitlines():
-            if not in_doc and line.startswith('"""'):
+            if not in_doc:
+                if not line.startswith('"""'):
+                    continue
                 in_doc = True
-                continue
-            if in_doc:
-                stripped = line.strip()
-                if stripped.startswith('"""'):
-                    break
-                if stripped:
-                    return stripped
-        return ""
+                line = line[3:]
+            head, fin, _reste = line.partition('"""')
+            lines.append(head)
+            if fin:
+                break
+        return "\n".join(lines)
 
     def _scan_streamdeck_games(self):
         """Rend les jeux de script/stream_deck/games/game_*.py, triés par

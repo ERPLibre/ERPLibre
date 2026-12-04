@@ -997,10 +997,25 @@ class TestTodoGamesLauncher(unittest.TestCase):
         "game_illisible.py": '"""\nLa docstring illisible.\n"""\ndef (\n',
     }
 
-    def descriptions(self, langue):
+    # Des jeux sans GAME_META dont la docstring s'ouvre sur sa première
+    # ligne, la forme qu'écrit CONTRACT.md : sur la ligne des guillemets,
+    # suivie d'un second paragraphe, seule sur une ligne qu'elle ferme, ou
+    # dans un fichier que Python ne sait pas lire.
+    JEUX_SANS_META = {
+        "game_casse.py": '"""Casse, et lue quand même.\n"""\ndef (\n',
+        "game_ouverte.py": (
+            "#!/usr/bin/env python3\n# Un commentaire avant la docstring.\n"
+            '"""La première ligne, sur les guillemets.\n\n'
+            "Le second paragraphe, qui n'est pas la description.\n"
+            '"""\n'
+        ),
+        "game_seule.py": '"""Tout le jeu sur une ligne."""\nimport os\n',
+    }
+
+    def descriptions(self, langue, jeux=None):
         with tempfile.TemporaryDirectory() as tmp:
             chemins = []
-            for nom, source in sorted(self.JEUX_DECRITS.items()):
+            for nom, source in sorted((jeux or self.JEUX_DECRITS).items()):
                 chemin = os.path.join(tmp, nom)
                 with open(chemin, "w", encoding="utf-8") as f:
                     f.write(source)
@@ -1034,6 +1049,21 @@ class TestTodoGamesLauncher(unittest.TestCase):
             ],
             self.descriptions("en"),
         )
+
+    def test_without_game_meta_the_first_docstring_line_describes_it(self):
+        """CONTRACT.md, Description : sans GAME_META lisible, le menu
+        montre la première ligne de la docstring du module, celle qui
+        s'ouvre sur les guillemets."""
+        for langue in ("fr", "en"):
+            with self.subTest(langue=langue):
+                self.assertEqual(
+                    [
+                        "Casse — Casse, et lue quand même.",
+                        "Ouverte — La première ligne, sur les guillemets.",
+                        "Seule — Tout le jeu sur une ligne.",
+                    ],
+                    self.descriptions(langue, self.JEUX_SANS_META),
+                )
 
     def test_no_game_has_a_translation_key(self):
         """Un jeu se décrit lui-même : ajouter un jeu ne demande aucune clé

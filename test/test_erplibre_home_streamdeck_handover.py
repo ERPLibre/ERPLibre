@@ -23,6 +23,7 @@ Ce que ces tests gardent :
 - le jeu tourne sous le verrou du deck, au nom de « game » ; un deck déjà
   pris ne lance pas le jeu ;
 - une unité arrêtée le reste, et RESTART_AFTER_GAME=no la laisse arrêtée ;
+  une valeur ni yes ni no aussi, nommée sur stderr ;
 - le code du jeu est celui du script ;
 - sans fichier d'unité, systemctl n'est jamais appelé ;
 - un jeu interrompu (SIGINT, SIGTERM au groupe) rend quand même le deck au
@@ -229,6 +230,29 @@ class Passation(Banc):
         self.assertEqual(7, fini.returncode, fini.stderr)
         self.assertNotIn(f"systemctl --user start {UNITE}", journal)
         self.assertEqual("inactive", self.etat.read_text().strip())
+
+    def test_an_unknown_restart_after_game_is_refused_aloud(self):
+        """yes ou no, à la lettre : une autre valeur n'est prise ni pour
+        l'une ni pour l'autre en silence. L'unité reste arrêtée, et stderr
+        nomme la valeur, quotée comme le shell la relirait, et la commande
+        qui relance l'unité."""
+        for valeur, vue in (
+            ("Yes", "Yes"),
+            ("oui", "oui"),
+            ("yes\r", "$'yes\\r'"),
+            ("", "''"),
+        ):
+            with self.subTest(valeur=valeur):
+                self.unite("active")
+                self.regler("RESTART_AFTER_GAME=%s\n" % valeur)
+                fini, journal = self.jouer()
+                self.assertEqual(7, fini.returncode, fini.stderr)
+                self.assertNotIn(f"systemctl --user start {UNITE}", journal)
+                self.assertIn(
+                    "unknown RESTART_AFTER_GAME value %s (yes or no)" % vue,
+                    fini.stderr,
+                )
+                self.assertIn(f"systemctl --user start {UNITE}", fini.stderr)
 
     def test_the_setting_is_read_after_the_game(self):
         self.unite("active")

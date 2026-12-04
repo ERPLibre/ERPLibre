@@ -20,6 +20,8 @@
 # 3. si le service était actif et que RESTART_AFTER_GAME vaut yes (défaut),
 #    il est relancé, son compteur de démarrages (StartLimitBurst) remis à
 #    zéro s'il existe encore : des parties enchaînées ne l'épuisent pas ;
+#    no le laisse arrêté ; toute autre valeur aussi, mais une ligne sur
+#    stderr la nomme avec la commande qui relance le service ;
 # 4. le script sort avec le code de la commande. Les codes 4 et 5 peuvent
 #    aussi venir du jeu lui-même : la ligne sur stderr est le signal sûr.
 #
@@ -99,8 +101,17 @@ trap ':' INT TERM HUP
 python3 -I "${RACINE}/${DECK_REPO_DIR}/deck_lock.py" game "$@"
 rc=$?
 
-if [ "${was_active}" = 1 ] \
-    && [ "$(deck_setting RESTART_AFTER_GAME yes)" = yes ]; then
+relance="$(deck_setting RESTART_AFTER_GAME yes)"
+if [ "${was_active}" = 1 ] && [ "${relance}" != yes ] \
+    && [ "${relance}" != no ]; then
+    # Ni yes ni no : la valeur n'est prise pour aucun des deux en silence.
+    # %q la rend telle que le shell la relirait, un \r ou un vide compris.
+    printf '[ERPLibre Home] unknown RESTART_AFTER_GAME value %q (yes or no);' \
+        "${relance}" >&2
+    printf ' %s stays stopped: systemctl --user start %s\n' \
+        "${DECK_UNIT_NAME}" "${DECK_UNIT_NAME}" >&2
+fi
+if [ "${was_active}" = 1 ] && [ "${relance}" = yes ]; then
     # Après un arrêt propre, systemd décharge l'unité, et son compteur de
     # démarrages avec elle : reset-failed répond « not loaded », sans rien
     # à remettre à zéro. Seule cette réponse, sur une ligne seule, se tait ;

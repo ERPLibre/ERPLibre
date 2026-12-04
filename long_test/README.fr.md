@@ -301,8 +301,11 @@ C'est la première de cinq étapes, menées dans l'ordre sur la même VM :
    Deck plugged in » du point d'entrée dans le journal de l'unité écrit
    depuis ce démarrage, si bien qu'un saut antérieur à l'ouverture de
    session ne compte pas ; la lecture est reprise quelques fois, le temps
-   que journald écrive), l'extension reste ACTIVE, et une seconde exécution
-   ne change rien, unité et réglages compris ;
+   que journald écrive), l'extension reste ACTIVE, la détection propre au
+   programme du deck, `erplibre_streamdeck.dbus.available()` lancée par
+   `.venv.streamdeck` sur le bus de la session, trouve `TileWindow` dans
+   l'introspection de l'extension (`deck-detects-extension`), et une
+   seconde exécution ne change rien, unité et réglages compris ;
 3. **partial-uninstall** : `--uninstall --stream-deck` retire la règle,
    le venv, l'unité, son lien `graphical-session.target.wants` et ses
    réglages, `systemctl --user is-enabled` répond `not-found`, et
@@ -318,6 +321,21 @@ C'est la première de cinq étapes, menées dans l'ordre sur la même VM :
 Une commande d'étape qui échoue, ou le premier contrôle tombé, nomme le
 verdict (`FAILED(install-stream-deck)`, `FAILED(reinstall-no-udev)`…) :
 chaque nom est unique, il dit donc quelle étape s'est arrêtée.
+
+L'ouverture de session automatique n'appartient qu'à la VM. Ce test écrit
+les clés d'autologin du gestionnaire de connexion (`AutomaticLogin` de GDM,
+`DISPLAYMANAGER_AUTOLOGIN` d'openSUSE) dans chaque VM qu'il crée ;
+`install_erplibre_home.sh` et ce qu'il source ne les écrivent jamais,
+puisqu'il tourne sur le poste même de l'utilisateur, où une ouverture
+automatique ouvre la session sans mot de passe. Un test unitaire,
+`test/test_install_erplibre_home.py::LAutologin`, tient cette règle.
+
+Les VM n'ont pas d'USB. L'étape 2 prouve que la règle udev est écrite et
+porte `uaccess` et `0fd9`, pas que `uaccess` donne à l'utilisateur de la
+session l'accès à un deck branché : aucun deck, réel ou émulé, n'atteint
+les VM de ce test, si bien que cet accès reste non prouvé ici.
+`usb_passthrough.py`, plus bas, passe un deck émulé à une VM à lui, sans
+l'installation d'ERPLibre Home.
 
 ```
 ./long_test/install_erplibre_home.py                 # toute la matrice

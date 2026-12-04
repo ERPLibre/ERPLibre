@@ -49,6 +49,11 @@ MANIFEST_REV=$(manifest_revision) || exit 1
 . ./script/manifest/repo_init.sh
 # Update git-repo. Sans -m, repo init prendrait default.xml, absent du dépôt.
 repo_init -u https://github.com/ERPLibre/ERPLibre -b "${MANIFEST_REV}" -m "${EL_MANIFEST_DEV}"
+# Un sync supprimerait, avec leurs branches locales, les projets encore
+# sur le disque que le manifeste ne nomme plus : la garde les nomme et
+# arrête avant lui.
+. ./script/manifest/repo_shrink_guard.sh
+manifest_shrink_guard .venv.erplibre/bin/repo || exit 1
 # Nomme les dépôts posés sur une branche datée de mise à niveau, que le
 # sync va détacher. N'arrête jamais le script.
 .venv.erplibre/bin/python ./script/git/repo_sync_guard.py

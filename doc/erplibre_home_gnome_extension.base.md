@@ -110,7 +110,10 @@ make erplibre_home_install
 
 The installer links the checkout, runs `tools/migrate_legacy.py`, compiles
 `schemas/` and each `po/<lang>.po`, and enables the extension through
-`tools/enable_next_login.py`. The make targets
+`tools/enable_next_login.py`. It never writes the display manager's
+automatic login: the extension waits for the user's next login, and only
+the long test's VMs log in by themselves
+([long_test/README.md](../long_test/README.md)). The make targets
 `erplibre_home_enable_extension`, `erplibre_home_dev_nested`,
 `erplibre_home_e2e_nested`, `erplibre_home_compile_locale`,
 `extension_i18n_compile`, `claude_install_hooks` and `test_gnome_extension`
@@ -186,7 +189,11 @@ directory:
 
 L'installateur lie le checkout, lance `tools/migrate_legacy.py`, compile
 `schemas/` et chaque `po/<langue>.po`, et active l'extension par
-`tools/enable_next_login.py`. Les cibles make
+`tools/enable_next_login.py`. Il n'écrit jamais l'ouverture de session
+automatique du gestionnaire de connexion : l'extension attend la prochaine
+ouverture de session de l'utilisateur, et seules les VM du test long
+ouvrent la leur toutes seules
+([long_test/README.fr.md](../long_test/README.fr.md)). Les cibles make
 `erplibre_home_enable_extension`, `erplibre_home_dev_nested`,
 `erplibre_home_e2e_nested`, `erplibre_home_compile_locale`,
 `extension_i18n_compile`, `claude_install_hooks` et `test_gnome_extension`

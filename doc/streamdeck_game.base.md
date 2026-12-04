@@ -86,6 +86,17 @@ make erplibre_home_streamdeck_install
   the games as they are, and the summary says "NOT updated". `--uninstall`
   never removes the games.
 
+A repo sync whose manifest no longer names `script/stream_deck/games`,
+after a manifest merge from an ERPLibre commit older than
+`manifest/git_manifest_streamdeck_game.xml`, or a repo init without the
+`streamdeck` group, deletes the games' worktree with its local branches
+and unpushed commits; only their objects stay under
+`.repo/project-objects/`. The installer, `script/git/repo_pull.py` and
+every `script/manifest/update_manifest_*.sh` refuse such a sync while the
+directory is on disk (`script/manifest/repo_shrink_guard.sh`), and name
+it: move it aside, or delete it if nothing in it is needed, then run
+again. A `repo sync` run by hand has no such guard.
+
 ## Running them
 
 TODO › ERPLibre Home › Games, the gallery (`make streamdeck_gallery`, or
@@ -137,6 +148,17 @@ next update. Run the games' tests first:
   remis en place quand le sync échoue. Sur un checkout repo, un sync en
   échec laisse les jeux tels quels, et le bilan dit « NOT updated ».
   `--uninstall` ne retire jamais les jeux.
+
+Un repo sync dont le manifeste ne nomme plus `script/stream_deck/games`,
+après la fusion des manifestes d'un commit d'ERPLibre antérieur à
+`manifest/git_manifest_streamdeck_game.xml`, ou un repo init sans le
+groupe `streamdeck`, supprime l'arbre des jeux avec ses branches locales
+et ses commits non poussés ; seuls leurs objets restent sous
+`.repo/project-objects/`. L'installateur, `script/git/repo_pull.py` et
+chaque `script/manifest/update_manifest_*.sh` refusent un tel sync tant
+que le répertoire est sur le disque (`script/manifest/repo_shrink_guard.sh`),
+et le nomment : le mettre de côté, ou le supprimer s'il n'a rien à garder,
+puis relancer. Un `repo sync` lancé à la main n'a pas cette garde.
 
 ## Les lancer
 

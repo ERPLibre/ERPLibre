@@ -28,6 +28,15 @@ Les faits :
   écrit le verrou (deck_lock.holder_running) ; faux quand il est libre ;
 - lock_pids : [pid] des processus qui ont le verrou ouvert, [] quand il
   est libre ; pour un jeu, tout son arbre, l'enveloppe fût-elle morte ;
+- lock_age : secondes depuis que le détenteur tient le verrou, None quand
+  il est libre ou que le fichier ne se lit pas : le détenteur écrit son
+  texte en le prenant, l'âge est celui de cette écriture ;
+- config_home : le répertoire de configuration de ce processus,
+  $XDG_CONFIG_HOME ou ~/.config, celui où l'installateur lancé d'ici
+  écrit l'unité ;
+- manager_config_home : celui du gestionnaire systemd --user, lu par
+  show-environment (parse_manager_config_home), où il cherche les unités ;
+  None quand l'unité n'est pas installée ou que systemctl ne répond pas ;
 - decks : les périphériques USB du vendeur 0fd9, triés par chemin sysfs,
   chacun {"product": nom annoncé, "" s'il manque ; "id_product" ;
   "model": nom du modèle d'après streamdeck_models, "" s'il est inconnu ;
@@ -52,6 +61,7 @@ import glob
 import importlib.util
 import os
 import re
+import time
 
 from script.todo import erplibre_home_service as service
 from script.todo.streamdeck_models import model_name
@@ -119,6 +129,12 @@ def state_disabled(state):
 # Le Result d'une unité que systemd ne relance plus : trop de démarrages
 # dans l'intervalle de StartLimitIntervalSec ; reset-failed l'efface.
 RESULT_START_LIMIT = "start-limit-hit"
+# Le remède d'un RESTART_AFTER_GAME inconnu : l'installateur réécrit la clé
+# avec l'une de ses deux options, sans toucher aux autres réglages.
+STREAMDECK_RESTART = (
+    "./script/install/install_erplibre_home.sh"
+    " --stream-deck --[no-]restart-after-game"
+)
 
 # Pilote du noyau qui tient l'interface d'un deck resté à l'hôte.
 HOST_HID_DRIVER = "usbhid"
@@ -143,6 +159,25 @@ def cmd_virsh(*args):
 
 
 CMD_DOMAINS = cmd_virsh("list", "--name")
+
+
+CMD_MANAGER_ENVIRONMENT = ("systemctl", "--user", "show-environment")
+
+
+def parse_manager_config_home(sortie):
+    """Le répertoire de configuration que rend `sortie`, les lignes
+    « CLÉ=valeur » de systemctl --user show-environment : XDG_CONFIG_HOME
+    non vide, sinon HOME suivi de .config ; None sans l'un ni l'autre."""
+    variables = {}
+    for ligne in sortie.splitlines():
+        cle, egal, valeur = ligne.partition("=")
+        if egal:
+            variables[cle] = valeur
+    if variables.get("XDG_CONFIG_HOME"):
+        return variables["XDG_CONFIG_HOME"]
+    if variables.get("HOME"):
+        return os.path.join(variables["HOME"], ".config")
+    return None
 
 
 def cmd_unit(verb):
@@ -467,10 +502,50 @@ def collect(
         "lock": tenu[:2] if tenu else None,
         "lock_running": deck_lock.holder_running(tenu) if tenu else False,
         "lock_pids": deck_lock.holder_pids(verrou) if tenu else [],
+        "lock_age": _age(verrou) if tenu else None,
+        "config_home": service.config_home(environ),
+        "manager_config_home": (
+            _manager_config_home(run) if unit_file else None
+        ),
         "decks": decks_with_vm(
             plugged_decks(sysfs, devfs, owner_of), run, mapping_path, uid
         ),
     }
+
+
+def _manager_config_home(run):
+    code, sortie = run(CMD_MANAGER_ENVIRONMENT)
+    return parse_manager_config_home(sortie) if code == 0 else None
+
+
+def _age(chemin):
+    """Les secondes écoulées depuis la dernière écriture de `chemin`,
+    jamais négatives ; None quand il ne se lit pas."""
+    try:
+        return max(0, int(time.time() - os.stat(chemin).st_mtime))
+    except OSError:
+        return None
+
+
+def _duree(secondes):
+    """« 42 s » sous la minute, « 10 min » sous l'heure, « 2 h 05 min »
+    au-delà : les heures ne passent pas aux jours, un jeu oublié se compte
+    en heures."""
+    if secondes < 60:
+        return "%d s" % secondes
+    minutes = secondes // 60
+    if minutes < 60:
+        return "%d min" % minutes
+    return "%d h %02d min" % (minutes // 60, minutes % 60)
+
+
+def _depuis(facts):
+    """« for <durée> », précédé d'une espace, quand l'âge du verrou est
+    connu ; rien sinon."""
+    age = facts.get("lock_age")
+    if age is None:
+        return ""
+    return " " + t("for {duration}").format(duration=_duree(age))
 
 
 def _actif(extension):
@@ -552,10 +627,11 @@ def status_lines(facts):
         pid = facts["lock"][0]
         if not facts["lock_running"]:
             pid = "%s, %s" % (pid, t("no longer running"))
-        verrou = "%s %s (PID %s)" % (
+        verrou = "%s %s (PID %s)%s" % (
             t("Deck lock: held by"),
             facts["lock"][1],
             pid,
+            _depuis(facts),
         )
     else:
         verrou = t("Deck lock: free")
@@ -717,6 +793,13 @@ def diagnosis_checked(facts):
         "%s %r" % (t("Unknown GAMES value:"), valeur_jeux),
         t("TODO › ERPLibre Home › Games on/off"),
     )
+    relance = facts["settings"].get("RESTART_AFTER_GAME", "yes")
+    sonde(
+        "restart_after_game_invalid",
+        relance not in service.RESTART_VALUES,
+        "%s %r" % (t("Unknown RESTART_AFTER_GAME value:"), relance),
+        STREAMDECK_RESTART,
+    )
     inconnus = [
         i
         for i in service.plugins_off(facts["settings"])
@@ -742,6 +825,25 @@ def diagnosis_checked(facts):
         STREAMDECK_INSTALL,
     ):
         return problemes, verifies
+    gestionnaire = facts.get("manager_config_home")
+    sonde(
+        "config_home_mismatch",
+        bool(gestionnaire)
+        and os.path.normpath(gestionnaire)
+        != os.path.normpath(facts["config_home"]),
+        "%s %s %s, %s %s"
+        % (
+            t("XDG_CONFIG_HOME differs:"),
+            t("this shell"),
+            facts["config_home"],
+            "systemd --user",
+            gestionnaire,
+        ),
+        t(
+            "set XDG_CONFIG_HOME in ~/.config/environment.d/*.conf,"
+            " then log out and back in"
+        ),
+    )
     programme = facts["settings"]["DECK_PROGRAM"]
     sonde(
         "deck_program_unknown",
@@ -821,6 +923,7 @@ def _tenu(facts):
     else:
         remede = ferme
     return (
-        "%s %s (PID %s)" % (t("The deck is held by"), detenteur, pid),
+        "%s %s (PID %s)%s"
+        % (t("The deck is held by"), detenteur, pid, _depuis(facts)),
         remede,
     )

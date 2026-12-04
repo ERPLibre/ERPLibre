@@ -223,6 +223,41 @@ class LInstallationStreamDeck(Menu):
                 self.assertEqual([f"{INSTALLATEUR} --stream-deck{options}"], commandes)
                 self.assertIn("[2] Controller *", sortie)
 
+    def test_an_unknown_restart_value_has_no_default(self):
+        """RESTART_AFTER_GAME vaut yes ou no à la lettre, comme pour la
+        passation : une autre valeur se montre avec la question, sans
+        défaut, et Entrée la repose jusqu'à une réponse explicite."""
+        self.reglages.parent.mkdir(parents=True)
+        self.reglages.write_text(
+            "DECK_PROGRAM=tiler\nRESTART_AFTER_GAME=Yes\n"
+        )
+        for reponse, option in (
+            ("n", "--no-restart-after-game"),
+            ("y", "--restart-after-game"),
+        ):
+            with self.subTest(reponse=reponse):
+                questions = []
+                reponses = iter(("", "", "", "", reponse))
+
+                def clavier(question=""):
+                    questions.append(question)
+                    return next(reponses)
+
+                todo = TODO.__new__(TODO)
+                with (
+                    contextlib.redirect_stdout(io.StringIO()),
+                    mock.patch("builtins.input", clavier),
+                ):
+                    options = todo._erplibre_home_streamdeck_options()
+                self.assertEqual(
+                    ["--deck-program=tiler", option], options, questions
+                )
+                relance = questions[2:]
+                self.assertEqual(3, len(relance), questions)
+                for question in relance:
+                    self.assertIn("'Yes' (invalid)", question)
+                    self.assertIn("(y/n)", question)
+
     def test_zero_installs_nothing(self):
         commandes, _sortie, rendu = self.jouer(
             "_erplibre_home_streamdeck_install_local", ("0",)
@@ -875,14 +910,38 @@ class LeReglageDesPlugins(Menu):
         self.assertFalse(self.reglages.exists())
 
     def test_an_active_unit_is_restarted(self):
+        """Une unité active se relance quand la question l'accepte, Entrée
+        comprise : le plugin basculé ne compte qu'au démarrage du deck."""
         self.reponses_sondes[("systemctl", "--user", "is-active", UNITE)] = (
             0,
             "active\n",
         )
-        commandes, _, _ = self.jouer("_streamdeck_plugins_setting", ("1",))
-        self.assertEqual([f"systemctl --user restart {UNITE}"], commandes)
+        for reponse in ("", "y", "o"):
+            with self.subTest(reponse=reponse):
+                commandes, _, _ = self.jouer(
+                    "_streamdeck_plugins_setting", ("1", reponse)
+                )
+                self.assertEqual(
+                    [f"systemctl --user restart {UNITE}"], commandes
+                )
+
+    def test_an_active_unit_declined_is_not_restarted(self):
+        """Refuser laisse le deck tourner tel quel, le réglage écrit, et
+        dit qu'il comptera au prochain démarrage."""
+        self.reponses_sondes[("systemctl", "--user", "is-active", UNITE)] = (
+            0,
+            "active\n",
+        )
+        commandes, sortie, _ = self.jouer(
+            "_streamdeck_plugins_setting", ("1", "n")
+        )
+        self.assertEqual([], commandes)
+        self.assertEqual("DECK_PLUGINS_OFF=sound\n", self.reglages.read_text())
+        self.assertIn("applies at the next start of the deck", sortie)
 
     def test_a_stopped_unit_stays_stopped(self):
+        """Sans unité active, rien à relancer : aucune question, la seule
+        réponse est le choix du plugin."""
         commandes, _, _ = self.jouer("_streamdeck_plugins_setting", ("1",))
         self.assertEqual([], commandes)
 

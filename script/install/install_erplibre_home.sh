@@ -56,6 +56,8 @@ RACINE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "${RACINE}"
 # shellcheck source=script/install/erplibre_home_settings.sh
 . "${RACINE}/script/install/erplibre_home_settings.sh"
+# shellcheck source=script/manifest/repo_shrink_guard.sh
+. "${RACINE}/script/manifest/repo_shrink_guard.sh"
 
 UUID="erplibre-home@technolibre.ca"
 EXT_SRC="${RACINE}/${ERPLIBRE_HOME_EXT_DIR}"
@@ -803,11 +805,19 @@ repo_project_lines() {
         END { exit !trouve }' "$1"
 }
 
-# repo_remote_line MANIFESTE NOM écrit la ligne <remote …/> du manifeste
-# dont name vaut NOM ; code 1 quand il n'y en a pas.
+# repo_remote_line MANIFESTE NOM écrit, telles qu'elles s'y lisent, les
+# lignes de l'élément <remote …/> du manifeste dont name vaut NOM ; code 1
+# quand il n'y en a pas. Comme pour repo_project_lines, l'élément s'ouvre
+# sur sa ligne et se ferme par « /> », ses attributs sur une ou plusieurs
+# lignes.
 repo_remote_line() {
     awk -v voulu="name=\"$2\"" '
-        /<remote[[:space:]]/ && index($0, voulu) { print; trouve = 1; exit }
+        /<remote[[:space:]]|<remote$/ { bloc = ""; dans = 1 }
+        dans { bloc = bloc $0 "\n" }
+        dans && /\/>/ {
+            dans = 0
+            if (index(bloc, voulu)) { printf "%s", bloc; trouve = 1; exit }
+        }
         END { exit !trouve }' "$1"
 }
 
@@ -901,25 +911,21 @@ repo_init_once() {
 }
 
 # Tout repo sync, même limité à un chemin, supprime, .git compris, chaque
-# chemin de .repo/project.list que le manifeste ne retient plus (les
-# groupes comptent). Avant un sync, un tel chemin encore sur le disque
-# arrête l'installation : c'est la fusion des manifestes (make) qui doit
-# passer d'abord. Sans project.list, aucun sync n'a eu lieu, et rien ne peut
-# être supprimé.
+# chemin de .repo/project.list que le manifeste ne retient plus (voir
+# repo_shrink_paths, dans script/manifest/repo_shrink_guard.sh). Avant un
+# sync, un tel chemin encore sur le disque arrête l'installation, nommé
+# avec le premier : c'est la fusion des manifestes (make) qui doit passer
+# d'abord. Sans project.list, aucun sync n'a eu lieu, et repo n'est pas
+# appelé.
 repo_shrink_guard() {
-    local liste="${RACINE}/.repo/project.list" retenus chemin log
-    [ -f "${liste}" ] || return 0
+    local chemins log
     log="$(repo_log)"
-    retenus="$("${REPO_CMD[@]}" list -p --all </dev/null 2>>"${log}")" \
+    chemins="$(repo_shrink_paths "${RACINE}" "${REPO_CMD[@]}" 2>>"${log}")" \
         || die "repo list impossible ; journal : ${log}"
     rm -f "${log}"
-    while IFS= read -r chemin; do
-        [ -n "${chemin}" ] || continue
-        [ -e "${RACINE}/${chemin}/.git" ] || continue
-        grep -qxF -- "${chemin}" <<<"${retenus}" && continue
-        die "un changement de manifeste en attente supprimerait ${chemin}" \
-            "au prochain repo sync : lancez make d'abord"
-    done <"${liste}"
+    [ -z "${chemins}" ] \
+        || die "un changement de manifeste en attente supprimerait" \
+            "${chemins%%$'\n'*} au prochain repo sync : lancez make d'abord"
 }
 
 # repo_dir_state DIR rend « absent » (rien, ou un répertoire vide),
@@ -1688,7 +1694,36 @@ step_service() {
         fi
         return 0
     fi
+    warn_config_home_mismatch
     install_service
+}
+
+# Prévient sur stderr, sans rien arrêter, quand systemd --user ne cherche
+# pas ses unités sous le répertoire de configuration de ce shell
+# (deck_config_home), où l'unité s'écrit : XDG_CONFIG_HOME posé dans le
+# seul fichier rc du shell en est la cause ordinaire. Le répertoire du
+# gestionnaire est son XDG_CONFIG_HOME non vide, sinon son HOME suivi de
+# .config ; un gestionnaire qui ne répond pas, ou sans l'un ni l'autre, ne
+# dit rien. Les deux chemins se comparent sans « / » final.
+warn_config_home_mismatch() {
+    local sortie line manager="" home="" shell
+    sortie="$(user_systemctl show-environment 2>/dev/null)" || return 0
+    while IFS= read -r line; do
+        case "${line}" in
+            XDG_CONFIG_HOME=*) manager="${line#*=}" ;;
+            HOME=*) home="${line#*=}" ;;
+        esac
+    done <<<"${sortie}"
+    if [ -z "${manager}" ]; then
+        [ -n "${home}" ] || return 0
+        manager="${home%/}/.config"
+    fi
+    shell="$(deck_config_home)"
+    [ "${manager%/}" != "${shell%/}" ] || return 0
+    log "WARNING: XDG_CONFIG_HOME is ${shell} in this shell but ${manager}" \
+        "for systemd --user: the deck unit goes where systemd does not" \
+        "look. Set XDG_CONFIG_HOME in ~/.config/environment.d/*.conf," \
+        "then log out and back in." >&2
 }
 
 # L'extension, par repo_project ; sous --dry-run, ses lignes.

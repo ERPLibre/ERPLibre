@@ -65,7 +65,11 @@ make erplibre_home_install
 
 L'installateur lie le checkout, lance `tools/migrate_legacy.py`, compile
 `schemas/` et chaque `po/<langue>.po`, et active l'extension par
-`tools/enable_next_login.py`. Les cibles make
+`tools/enable_next_login.py`. Il n'écrit jamais l'ouverture de session
+automatique du gestionnaire de connexion : l'extension attend la prochaine
+ouverture de session de l'utilisateur, et seules les VM du test long
+ouvrent la leur toutes seules
+([long_test/README.fr.md](../long_test/README.fr.md)). Les cibles make
 `erplibre_home_enable_extension`, `erplibre_home_dev_nested`,
 `erplibre_home_e2e_nested`, `erplibre_home_compile_locale`,
 `extension_i18n_compile`, `claude_install_hooks` et `test_gnome_extension`

@@ -944,6 +944,20 @@ TRANSLATIONS = {
         "fr": "Relancer le programme du deck après un jeu ? (O/n) : ",
         "en": "Restart the deck program after a game? (Y/n): ",
     },
+    "Restart the deck program after a game? {value} (invalid) (y/n): ": {
+        "fr": "Relancer le programme du deck après un jeu ? {value} (invalide)"
+        " (o/n) : ",
+        "en": "Restart the deck program after a game? {value} (invalid)"
+        " (y/n): ",
+    },
+    "Restart the deck service now? (Y/n): ": {
+        "fr": "Relancer le service du deck maintenant ? (O/n) : ",
+        "en": "Restart the deck service now? (Y/n): ",
+    },
+    "The change applies at the next start of the deck.": {
+        "fr": "Le changement compte au prochain démarrage du deck.",
+        "en": "The change applies at the next start of the deck.",
+    },
     "Restart the deck program after a game? (y/N): ": {
         "fr": "Relancer le programme du deck après un jeu ? (o/N) : ",
         "en": "Restart the deck program after a game? (y/N): ",
@@ -1098,6 +1112,10 @@ TRANSLATIONS = {
         "fr": "Valeur GAMES inconnue :",
         "en": "Unknown GAMES value:",
     },
+    "Unknown RESTART_AFTER_GAME value:": {
+        "fr": "Valeur RESTART_AFTER_GAME inconnue :",
+        "en": "Unknown RESTART_AFTER_GAME value:",
+    },
     "TODO › ERPLibre Home › Games on/off": {
         "fr": "TODO › ERPLibre Home › Jeux on/off",
         "en": "TODO › ERPLibre Home › Games on/off",
@@ -1157,6 +1175,25 @@ TRANSLATIONS = {
     "plug a Stream Deck in": {
         "fr": "brancher un Stream Deck",
         "en": "plug a Stream Deck in",
+    },
+    "XDG_CONFIG_HOME differs:": {
+        "fr": "XDG_CONFIG_HOME diffère :",
+        "en": "XDG_CONFIG_HOME differs:",
+    },
+    "this shell": {
+        "fr": "ce shell",
+        "en": "this shell",
+    },
+    "set XDG_CONFIG_HOME in ~/.config/environment.d/*.conf,"
+    " then log out and back in": {
+        "fr": "poser XDG_CONFIG_HOME dans ~/.config/environment.d/*.conf,"
+        " puis fermer et rouvrir la session",
+        "en": "set XDG_CONFIG_HOME in ~/.config/environment.d/*.conf,"
+        " then log out and back in",
+    },
+    "for {duration}": {
+        "fr": "depuis {duration}",
+        "en": "for {duration}",
     },
     "The deck is held by": {
         "fr": "Le deck est tenu par",
@@ -29116,6 +29153,22 @@ TRANSLATIONS = {
     "Invalid GAMES setting": {
         "fr": "Réglage GAMES invalide",
         "en": "Invalid GAMES setting",
+    },
+    "Invalid RESTART_AFTER_GAME setting": {
+        "fr": "Réglage RESTART_AFTER_GAME invalide",
+        "en": "Invalid RESTART_AFTER_GAME setting",
+    },
+    "Rewrite RESTART_AFTER_GAME with the installer": {
+        "fr": "Réécrire RESTART_AFTER_GAME par l'installateur",
+        "en": "Rewrite RESTART_AFTER_GAME with the installer",
+    },
+    "The shell and systemd --user disagree on XDG_CONFIG_HOME": {
+        "fr": "Le shell et systemd --user divergent sur XDG_CONFIG_HOME",
+        "en": "The shell and systemd --user disagree on XDG_CONFIG_HOME",
+    },
+    "Give systemd --user the same XDG_CONFIG_HOME": {
+        "fr": "Donner le même XDG_CONFIG_HOME à systemd --user",
+        "en": "Give systemd --user the same XDG_CONFIG_HOME",
     },
     "Unknown plugin in DECK_PLUGINS_OFF": {
         "fr": "Plugin inconnu dans DECK_PLUGINS_OFF",

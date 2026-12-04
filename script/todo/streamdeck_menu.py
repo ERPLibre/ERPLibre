@@ -344,8 +344,9 @@ class StreamDeckMenuMixin:
         état. Les identifiants de la liste qui n'ont pas de fichier
         restent là où ils sont : seul l'identifiant choisi entre ou sort,
         à la fin de la liste quand il y entre. Le deck lit le réglage au
-        démarrage : l'unité, quand elle tourne, se relance pour le
-        prendre en compte."""
+        démarrage : quand l'unité tourne, une question propose de la
+        relancer, Entrée l'accepte ; refusée, le deck garde ses plugins
+        jusqu'à son prochain démarrage."""
         chemin = service.settings_path()
         coupes = service.plugins_off(service.read_settings(chemin))
         ids = service.deck_plugin_ids(RACINE)
@@ -376,8 +377,12 @@ class StreamDeckMenuMixin:
         etat = t("on") if choix not in coupes else t("off")
         print(f"{choix}: {etat}")
         code, _sortie = self._streamdeck_probe(statut.cmd_unit("is-active"))
-        if code == 0:
-            self._streamdeck_systemctl("restart", service.UNIT_NAME)
+        if code != 0:
+            return
+        if self._is_no(input(t("Restart the deck service now? (Y/n): "))):
+            print(t("The change applies at the next start of the deck."))
+            return
+        self._streamdeck_systemctl("restart", service.UNIT_NAME)
 
     def _streamdeck_session_refresh_setting(self):
         """Réécrit DECK_SESSION_REFRESH_SEC, la période des pages de
@@ -524,7 +529,8 @@ class StreamDeckMenuMixin:
         défauts sont les valeurs des réglages en place, si bien qu'Entrée
         partout les réécrit telles quelles ; sans réglages, ce sont ceux de
         DEFAULTS. Un programme invalide dans les réglages se montre avec
-        la question, sans défaut. Un autre programme que celui en place,
+        la question, sans défaut ; une relance ni yes ni no aussi, et
+        Entrée repose alors la question. Un autre programme que celui en place,
         quand l'Odoo pilote le verrouille, s'annonce par une ligne sitôt
         choisi, et l'option part quand même. Le démarrage automatique n'a
         pas d'option négative : « non » n'ajoute rien. Les outils
@@ -553,14 +559,25 @@ class StreamDeckMenuMixin:
         )
         if self._is_yes(input(demande)):
             options.append("--autostart")
-        if reglages["RESTART_AFTER_GAME"] == "no":
+        actuelle = reglages["RESTART_AFTER_GAME"]
+        if actuelle == "no":
             relance = self._is_yes(
                 input(t("Restart the deck program after a game? (y/N): "))
             )
-        else:
+        elif actuelle == "yes":
             relance = not self._is_no(
                 input(t("Restart the deck program after a game? (Y/n): "))
             )
+        else:
+            question = t(
+                "Restart the deck program after a game? {value} (invalid)"
+                " (y/n): "
+            ).format(value=repr(actuelle))
+            while True:
+                reponse = input(question)
+                if self._is_yes(reponse) or self._is_no(reponse):
+                    break
+            relance = self._is_yes(reponse)
         if relance:
             options.append("--restart-after-game")
         else:

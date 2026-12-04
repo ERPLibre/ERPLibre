@@ -47,6 +47,17 @@ make erplibre_home_streamdeck_install
   échec laisse les jeux tels quels, et le bilan dit « NOT updated ».
   `--uninstall` ne retire jamais les jeux.
 
+Un repo sync dont le manifeste ne nomme plus `script/stream_deck/games`,
+après la fusion des manifestes d'un commit d'ERPLibre antérieur à
+`manifest/git_manifest_streamdeck_game.xml`, ou un repo init sans le
+groupe `streamdeck`, supprime l'arbre des jeux avec ses branches locales
+et ses commits non poussés ; seuls leurs objets restent sous
+`.repo/project-objects/`. L'installateur, `script/git/repo_pull.py` et
+chaque `script/manifest/update_manifest_*.sh` refusent un tel sync tant
+que le répertoire est sur le disque (`script/manifest/repo_shrink_guard.sh`),
+et le nomment : le mettre de côté, ou le supprimer s'il n'a rien à garder,
+puis relancer. Un `repo sync` lancé à la main n'a pas cette garde.
+
 ## Les lancer
 
 TODO › ERPLibre Home › Jeux, la galerie (`make streamdeck_gallery`, ou le

@@ -195,7 +195,9 @@ TODO › ERPLibre Home › Games on/off, or by hand in this file.
 `DECK_PLUGINS_OFF=<id>,<id>` lists the deck program plugins that are not
 loaded (empty or absent: all load). Set it from TODO › ERPLibre Home ›
 Plugins on/off, or by hand in this file; TODO › ERPLibre Home › Diagnosis
-names an id that matches no plugin. User plugins live in
+names an id that matches no plugin. The deck reads it at start: with the
+deck service running, the entry asks before restarting it, and a refused
+restart leaves the change for the next start. User plugins live in
 `$XDG_CONFIG_HOME/erplibre-home/deck-plugins/`. `python
 script/stream_deck/deck/erplibre_streamdeck --list-plugins` prints each plugin
 the loader finds and its status, without opening the deck.
@@ -210,7 +212,9 @@ Games take the deck over: TODO's games menu, the gallery and
 `make streamdeck_<game>` run each game through
 `script/install/erplibre_home_streamdeck_handover.sh`, which stops
 the service, runs the game, and starts the service again when the game
-ends, unless `RESTART_AFTER_GAME=no`. The deck has a lock,
+ends, unless `RESTART_AFTER_GAME=no`. The key takes `yes` or `no`, as
+written: any other value leaves the service stopped after the game, and
+the hand-over and TODO › ERPLibre Home › Diagnosis name it. The deck has a lock,
 `$XDG_RUNTIME_DIR/erplibre-home/deck.lock`: the window tiler and the
 controller take it, and the hand-over takes it as `game` and passes it to
 the game, so it stays held while any process of the game runs. A second
@@ -218,7 +222,14 @@ holder exits with code 2 and names the program and PID that hold the deck,
 so the service, or **Start deck program** in the panel, stays down while a
 game runs. Inside a game, one deck program runs at a time: a second one
 exits with code 2 and names the first. To free the deck, close the game.
-As a last resort, TODO's Stream Deck diagnosis names every process that
+A game forgotten in a terminal keeps the deck, and the service down, until
+its last process ends: TODO › ERPLibre Home › Status and Diagnosis say for
+how long the holder has held the lock. A deck program started by hand,
+from a terminal, takes the lock the same way: the service then exits with
+code 2, which systemd does not retry, until that program ends, and
+Status names the holder and its PID. Once it ends,
+`systemctl --user start erplibre-home-streamdeck.service`, a replug or
+the next login starts the service again. As a last resort, TODO's Stream Deck diagnosis names every process that
 holds the lock, the whole game, for one `kill`; a `kill` on the PID the
 lock names also reaches every process of the game. `systemctl --user`
 controls the service:
@@ -234,7 +245,10 @@ under `$XDG_CONFIG_HOME`; the user manager and the service read their own
 environment. Set `XDG_CONFIG_HOME` in `~/.config/environment.d/*.conf`,
 which both the session and the user manager read, not only in the shell's
 rc file: otherwise the unit is written where systemd does not look, and the
-service reads its default settings instead of the saved ones.
+service reads its default settings instead of the saved ones. The
+installer and TODO › ERPLibre Home › Diagnosis compare this shell's
+directory with the one `systemctl --user show-environment` gives, and
+warn on a mismatch.
 
 TODO's **Execute › ERPLibre Home** menu has five sections. GNOME
 extension: its local install alone, its reload and preferences, and the

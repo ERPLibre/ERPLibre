@@ -540,6 +540,7 @@ class LesEtapes(unittest.TestCase):
                     "service-enabled",
                     "service-condition",
                     "stream-deck-active",
+                    "deck-detects-extension",
                     "stream-deck-idempotent",
                 ],
                 [
@@ -568,6 +569,7 @@ class LesEtapes(unittest.TestCase):
                 "extension-indicators": 30,
                 "venv": 60,
                 "stream-deck-active": 120,
+                "deck-detects-extension": 30,
                 "partial-uninstall-kept": 120,
                 "reinstall-active": 300,
                 "reinstall-indicators": 30,
@@ -1811,6 +1813,9 @@ class VMSimulee:
         # VM.
         self.condition = self.raison = True
         self.resultat = "exec-condition"
+        # Le programme du deck voit l'extension dans la session : TileWindow
+        # dans l'introspection, venv posé.
+        self.detection = True
         # Les lectures du journal de l'unité, et combien d'entre elles
         # passent avant que journald n'y ait écrit la raison.
         self.lectures_raison = self.retard_raison = 0
@@ -1876,6 +1881,9 @@ class VMSimulee:
                 "ExecMainStartTimestampMonotonic=123456"
             ),
             sd.CMD_SANS_SERVICE: "" if self.service else "ok",
+            sd.CMD_DETECTION: (
+                "ok" if self.venv and self.actif and self.detection else ""
+            ),
         }
         # Le reste : ListPaths et ListDevices.
         return reponses.get(commande, "('[]',)")
@@ -2076,10 +2084,33 @@ class LesCinqEtapes(unittest.TestCase):
             ({"resultat": "failed"}, "service-condition"),
             ({"resultat": "exit-code"}, "service-condition"),
             ({"actif": False}, "stream-deck-active"),
+            ({"detection": False}, "deck-detects-extension"),
         ):
             with self.subTest(attendu=attendu):
                 vm = VMSimulee([self.ENTIER], apres={DECK: apres})
                 self.assertEqual(self._controler(vm)[0], attendu)
+
+    def test_the_deck_program_detects_the_extension_in_the_session(self):
+        """SD-PLUGIN-R118 : le venv du deck lance la détection de
+        erplibre_streamdeck.dbus sur le bus de la session ouverte, depuis le
+        clone du deck, et seul « ok » passe."""
+        self.assertTrue(sd.CMD_DETECTION.startswith(sd.BUS))
+        self.assertIn(
+            "cd ~/git/erplibre/script/stream_deck/deck", sd.CMD_DETECTION
+        )
+        self.assertIn(".venv.streamdeck/bin/python", sd.CMD_DETECTION)
+        self.assertIn("dbus.available()", sd.CMD_DETECTION)
+        vm = VMSimulee([self.ENTIER] * 3)
+        commandes = []
+        sonder = vm.sonder
+
+        def noter(c, cmd, d=180):
+            commandes.append(cmd)
+            return sonder(c, cmd, d)
+
+        vm.sonder = noter
+        self.assertIsNone(self._controler(vm)[0])
+        self.assertEqual(1, commandes.count(sd.CMD_DETECTION))
 
     def test_a_late_reason_is_reread_a_bounded_number_of_times(self):
         """journald écrit la raison un peu après le retour de systemctl :

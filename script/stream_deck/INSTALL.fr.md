@@ -202,8 +202,10 @@ ou à la main dans ce fichier.
 `DECK_PLUGINS_OFF=<id>,<id>` liste les plugins du programme du deck qui ne
 sont pas chargés (vide ou absent : tous se chargent). Se règle dans TODO ›
 ERPLibre Home › Plugins on/off, ou à la main dans ce fichier ; TODO › ERPLibre
-Home › Diagnostic nomme un identifiant qui ne correspond à aucun plugin. Les
-plugins de l'utilisateur vivent dans
+Home › Diagnostic nomme un identifiant qui ne correspond à aucun plugin. Le
+deck le lit au démarrage : quand le service du deck tourne, l'entrée demande
+avant de le relancer, et une relance refusée laisse le changement au
+prochain démarrage. Les plugins de l'utilisateur vivent dans
 `$XDG_CONFIG_HOME/erplibre-home/deck-plugins/`. `python
 script/stream_deck/deck/erplibre_streamdeck --list-plugins` affiche chaque plugin
 que le chargeur trouve et son état, sans ouvrir le deck.
@@ -219,7 +221,9 @@ Les jeux prennent le deck : le menu des jeux de TODO, la galerie et
 `make streamdeck_<jeu>` lancent chaque jeu par
 `script/install/erplibre_home_streamdeck_handover.sh`, qui
 arrête le service, lance le jeu, puis relance le service à la fin du jeu,
-sauf si `RESTART_AFTER_GAME=no`. Le deck a un verrou,
+sauf si `RESTART_AFTER_GAME=no`. La clé prend `yes` ou `no`, à la
+lettre : toute autre valeur laisse le service arrêté après le jeu, et la
+passation comme TODO › ERPLibre Home › Diagnostic la nomment. Le deck a un verrou,
 `$XDG_RUNTIME_DIR/erplibre-home/deck.lock` : le window tiler et le
 contrôleur le prennent, et la passation le prend au nom de `game` et le
 passe au jeu : il reste tenu tant qu'un processus du jeu tourne. Un second
@@ -228,6 +232,15 @@ le deck : le service, ou **Démarrer le programme du deck** dans le
 panneau, reste arrêté pendant un jeu. Dans un jeu, un seul programme du
 deck tourne à la fois : un second sort avec le code 2 et nomme le premier.
 Pour libérer le deck, fermer le jeu.
+Un jeu oublié dans un terminal garde le deck, et le service arrêté, jusqu'à
+la fin de son dernier processus : TODO › ERPLibre Home › État et Diagnostic
+disent depuis combien de temps le détenteur tient le verrou. Un
+programme du deck lancé à la main, d'un terminal, prend le verrou de la
+même façon : le service sort alors avec le code 2, que systemd ne relance
+pas, tant que ce programme tourne, et l'État nomme le détenteur et son PID.
+Une fois qu'il a fini,
+`systemctl --user start erplibre-home-streamdeck.service`, un
+rebranchement ou la prochaine ouverture de session relance le service.
 En dernier recours, le diagnostic Stream Deck de TODO nomme chaque
 processus qui tient le verrou, le jeu entier, pour un seul `kill` ; un
 `kill` sur le PID que nomme le verrou atteint lui aussi chaque processus du
@@ -245,7 +258,9 @@ leur propre environnement. Poser `XDG_CONFIG_HOME` dans
 `~/.config/environment.d/*.conf`, que lisent la session et le gestionnaire
 de l'utilisateur, et pas seulement dans le fichier rc du shell : sinon
 l'unité s'écrit là où systemd ne regarde pas, et le service lit ses
-réglages par défaut au lieu de ceux enregistrés.
+réglages par défaut au lieu de ceux enregistrés. L'installateur et TODO ›
+ERPLibre Home › Diagnostic comparent le répertoire de ce shell à celui que
+donne `systemctl --user show-environment`, et préviennent d'un écart.
 
 Le menu **Exécution › ERPLibre Home** de TODO a cinq sections. Extension
 GNOME : son installation locale seule, son rechargement et ses préférences,
