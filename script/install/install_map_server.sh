@@ -22,6 +22,10 @@
 #   MAP_PORT          port d'écoute de nginx (défaut : 8443)
 #   MAP_CERT_FILE / MAP_KEY_FILE   certificat TLS servi par nginx
 #   MAP_BEHIND_PROXY  1 : un mandataire TLS existant est devant nginx
+#
+#   MAP_BASE_URL peut porter un préfixe de chemin (https://h/cartes) : nginx
+#   sert alors /cartes/tiles/, /cartes/styles/... Un mandataire placé devant
+#   transmet le chemin tel quel, préfixe compris, sans le retirer.
 #   MAP_WITH_OSRM     1 : calcul d'itinéraires OSRM (défaut : 0)
 #   OSRM_PROFILES     profils OSRM parmi car, foot, bicycle (défaut : car foot)
 #
@@ -119,6 +123,12 @@ public_path() {
     echo "${reste%/}"
 }
 
+# Base publique normalisée : hôte et préfixe, sans barre finale. Les URLs
+# du style, le base_path de Martin et les locations nginx en dérivent tous.
+public_base() {
+    echo "https://$(public_host)$(public_path)"
+}
+
 # ---------------------------------------------------------------------------
 # Validation : avant toute écriture
 # ---------------------------------------------------------------------------
@@ -173,10 +183,13 @@ validate_inputs() {
 
 # Site nginx : CORS et Range sur tout le serveur, /tiles/ vers Martin,
 # /styles/, /fonts/ et /sprites/ servis depuis WEB_ROOT, /route/<profil>/
-# vers OSRM seulement si MAP_WITH_OSRM=1.
+# vers OSRM seulement si MAP_WITH_OSRM=1. Chaque location porte le préfixe
+# de MAP_BASE_URL ; un proxy_pass qui finit par « / » le retire, Martin et
+# OSRM reçoivent donc le chemin à partir de leur racine.
 render_nginx_conf() {
-    local hote ecoute tls profil port
+    local hote prefixe ecoute tls profil port
     hote="$(public_host)"
+    prefixe="$(public_path)"
     if [ "${MAP_BEHIND_PROXY}" = "1" ]; then
         ecoute="listen ${MAP_PORT};"
         tls=""
@@ -191,7 +204,6 @@ server {
     ${ecoute}
     server_name ${hote%%:*};
 ${tls}
-    root ${WEB_ROOT};
 
     # Les en-têtes CORS sont posés ici seulement : les blocs location n'ont
     # aucun add_header, ils héritent donc de ceux-ci.
@@ -203,7 +215,12 @@ ${tls}
         return 204;
     }
 
-    location /tiles/ {
+    # Hors des locations publiées, rien n'est servi.
+    location / {
+        return 404;
+    }
+
+    location ${prefixe}/tiles/ {
         proxy_pass http://127.0.0.1:3000/;
         proxy_hide_header Access-Control-Allow-Origin;
         # Martin construit les URLs de tuiles du TileJSON avec ces en-têtes.
@@ -212,21 +229,25 @@ ${tls}
         proxy_set_header X-Forwarded-Proto https;
     }
 
-    location /styles/ {
+    # alias et non root : le préfixe ne figure pas sous WEB_ROOT.
+    location ${prefixe}/styles/ {
+        alias ${WEB_ROOT}/styles/;
         default_type application/json;
     }
 
-    location /fonts/ {
+    location ${prefixe}/fonts/ {
+        alias ${WEB_ROOT}/fonts/;
         default_type application/x-protobuf;
     }
 
-    location /sprites/ {
+    location ${prefixe}/sprites/ {
+        alias ${WEB_ROOT}/sprites/;
     }
 NGINX
     if [ "${MAP_WITH_OSRM}" = "1" ]; then
         for profil in ${OSRM_PROFILES}; do
             port="$(osrm_port "$profil")"
-            printf '\n    location /route/%s/ {\n' "$profil"
+            printf '\n    location %s/route/%s/ {\n' "$prefixe" "$profil"
             printf '        proxy_pass http://127.0.0.1:%s/;\n' "$port"
             printf '        proxy_hide_header Access-Control-Allow-Origin;\n'
             printf '    }\n'
@@ -404,7 +425,7 @@ install_style() {
     # Le réécrivain sort en code 2 sans rien écrire si une pile de polices
     # manque : un style publié sans elle s'afficherait sans étiquettes.
     python3 -I "${SCRIPT_DIR}/map_style_rewrite.py" "${travail}/style.json" \
-        "${WEB_ROOT}/styles/.${MAP_NAME}.json.part" "${MAP_BASE_URL}" \
+        "${WEB_ROOT}/styles/.${MAP_NAME}.json.part" "$(public_base)" \
         "${MAP_NAME}" --fonts-dir "${WEB_ROOT}/fonts"
     mv -f "${WEB_ROOT}/styles/.${MAP_NAME}.json.part" "${WEB_ROOT}/styles/${MAP_NAME}.json"
     rm -rf "$travail"
@@ -468,8 +489,8 @@ main() {
     local data="${MAP_DATA_ROOT}/${MAP_NAME}"
     local pbf="${data}/${MAP_NAME}.osm.pbf"
     local tmp="${data}/build/${MAP_NAME}.pmtiles"
-    local base="${MAP_BASE_URL%/}"
-    while [ "${base%/}" != "$base" ]; do base="${base%/}"; done
+    local base
+    base="$(public_base)"
 
     install_packages
     mkdir -p "$data" "${WEB_ROOT}"

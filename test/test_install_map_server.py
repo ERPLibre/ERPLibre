@@ -114,7 +114,7 @@ class TestValidateInputs(unittest.TestCase):
 
 
 class TestRenderNginxConf(unittest.TestCase):
-    FONCTIONS = ["public_host", "osrm_port", "render_nginx_conf"]
+    FONCTIONS = ["public_host", "public_path", "osrm_port", "render_nginx_conf"]
 
     def _conf(self, **changements):
         env = {
@@ -170,6 +170,114 @@ class TestRenderNginxConf(unittest.TestCase):
             conf.count("proxy_hide_header Access-Control-Allow-Origin;"),
             conf.count("proxy_pass "),
         )
+
+
+class TestPrefixeDeChemin(unittest.TestCase):
+    """Une base a prefixe de chemin : nginx sert les URLs que le style publie."""
+
+    BASE = "https://example.org/cartes/"
+
+    def _conf(self, **changements):
+        env = {
+            "MAP_BASE_URL": self.BASE,
+            "MAP_PORT": "8443",
+            "MAP_WITH_OSRM": "1",
+            "OSRM_PROFILES": "car foot",
+            "MAP_CERT_FILE": "/etc/ssl/cartes.crt",
+            "MAP_KEY_FILE": "/etc/ssl/cartes.key",
+            "MAP_BEHIND_PROXY": "0",
+            "WEB_ROOT": "/var/www/erplibre-map",
+        }
+        env.update(changements)
+        fait = jouer(
+            ["public_host", "public_path", "osrm_port", "render_nginx_conf"],
+            "render_nginx_conf\n",
+            env,
+        )
+        self.assertEqual(fait.returncode, 0, fait.stderr)
+        return fait.stdout
+
+    def _locations(self, conf):
+        return [
+            ligne.split()[1]
+            for ligne in conf.splitlines()
+            if ligne.strip().startswith("location ")
+        ]
+
+    def test_les_locations_portent_le_prefixe(self):
+        conf = self._conf()
+        attendues = ["/"] + [
+            "/cartes/%s/" % chemin
+            for chemin in (
+                "tiles",
+                "styles",
+                "fonts",
+                "sprites",
+                "route/car",
+                "route/foot",
+            )
+        ]
+        self.assertEqual(sorted(self._locations(conf)), sorted(attendues))
+        # Le proxy_pass finit par « / » : Martin et OSRM recoivent le chemin
+        # sans le prefixe.
+        tuiles = conf.index("location /cartes/tiles/")
+        self.assertIn(
+            "proxy_pass http://127.0.0.1:3000/;",
+            conf[tuiles : conf.index("}", tuiles)],
+        )
+        styles = conf.index("location /cartes/styles/")
+        self.assertIn(
+            "alias /var/www/erplibre-map/styles/;",
+            conf[styles : conf.index("}", styles)],
+        )
+
+    def test_derriere_un_proxy_le_prefixe_est_servi_aussi(self):
+        conf = self._conf(MAP_CERT_FILE="", MAP_KEY_FILE="", MAP_BEHIND_PROXY="1")
+        self.assertIn("location /cartes/tiles/", conf)
+        self.assertNotIn("location /tiles/", conf)
+
+    def test_chaque_url_du_style_tombe_dans_une_location(self):
+        fait = jouer(
+            ["public_host", "public_path", "public_base"],
+            "public_base\n",
+            {"MAP_BASE_URL": "https://example.org//cartes//"},
+        )
+        self.assertEqual(fait.returncode, 0, fait.stderr)
+        base = fait.stdout.strip()
+        self.assertEqual(base, "https://example.org/cartes")
+        sys.path.insert(0, os.path.join(RACINE, "script/install"))
+        try:
+            from map_style_rewrite import rewrite_style
+        finally:
+            sys.path.pop(0)
+        style = rewrite_style(
+            {
+                "version": 8,
+                "sources": {"openmaptiles": {"type": "vector", "url": "x"}},
+                "glyphs": "x",
+                "sprite": "x",
+                "layers": [],
+            },
+            base,
+            "region",
+        )
+        # « / » ne sert qu'un 404 : elle ne compte pas.
+        locations = [
+            lieu
+            for lieu in self._locations(self._conf(MAP_BASE_URL=base))
+            if lieu != "/"
+        ]
+        for url in (
+            style["sources"]["openmaptiles"]["url"],
+            style["glyphs"],
+            style["sprite"] + ".json",
+            base + "/styles/region.json",
+        ):
+            chemin = url[len("https://example.org") :]
+            self.assertTrue(
+                any(chemin.startswith(lieu) for lieu in locations),
+                "%s ne tombe dans aucune location %s" % (chemin, locations),
+            )
 
 
 class TestRenderMartin(unittest.TestCase):
