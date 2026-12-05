@@ -165,7 +165,12 @@ STEP_OWNED_KEY = {
         "restore_filestore",
     ),
     2: ("state_1_update_all",),
-    4: ("obsolete_model_refs", "view_field_renames", "lang_code_repair"),
+    4: (
+        "obsolete_model_refs",
+        "view_field_renames",
+        "lang_code_repair",
+        "company_dependent_columns",
+    ),
 }
 
 # Réponses de l'étape 4 indexées par bump de version, une entrée par palier —
@@ -1055,6 +1060,12 @@ MSG_OBSOLETE_REFS_ASK = (
 MSG_LANG_REPAIR_ASK = (
     "language code(s) the version renames or removes would stop the update."
     " Repair them before OpenUpgrade? (Y/n)"
+)
+# La question de set_aside_company_dependent_columns, entière pour la
+# traduction.
+MSG_COMPANY_DEPENDENT_ASK = (
+    "column(s) left by a field that became company-dependent cannot be"
+    " converted to jsonb. Set them aside before OpenUpgrade? (Y/n)"
 )
 # La question de rename_view_fields, entière pour la traduction.
 MSG_VIEW_RENAMES_ASK = (
@@ -3901,6 +3912,12 @@ class TodoUpgrade:
                 # sur la clé d'ir_translation, ou laisse les copies du
                 # code pointer vers une langue disparue.
                 self.repair_lang_codes(database_name_upgrade, next_version)
+                # En 18, un champ company_dependent a une colonne jsonb :
+                # la colonne integer d'un champ qui l'est devenu plus tôt
+                # ne se convertit pas, et la mise à jour tombe.
+                self.set_aside_company_dependent_columns(
+                    database_name_upgrade, next_version
+                )
                 # OpenUpgrade retire aussi ces enregistrements, mais en 13
                 # sa purge échoue sur chaque table et les laisse : les
                 # retirer ici vaut pour chaque version.
@@ -5588,6 +5605,106 @@ class TodoUpgrade:
             if fait.get("error"):
                 r["error"] = fait["error"][-300:]
         noter(lignes, non_resolus)
+        return lignes
+
+    def set_aside_company_dependent_columns(self, database_name, version):
+        """Les colonnes des champs devenus company_dependent, renommées
+        avant le palier vers 18 (company_dependent_columns.py).
+
+        La question vaut oui par défaut : refuser laisse la mise à jour
+        tomber sur la conversion en jsonb. Chaque colonne est gardée dans
+        `company_dependent_columns[base]` pour le rapport, avec son action :
+        renamed, declined, failed. Un relevé vide y est gardé aussi, sauf
+        quand il suit un passage qui a déjà renommé : une reprise du
+        palier ne l'efface pas. Rend la liste, None quand rien n'est à
+        faire, False quand le relevé a échoué.
+        """
+        from script.odoo.migration import company_dependent_columns as cdc
+
+        if cdc.major(version) < cdc.FIRST_VERSION:
+            return None
+
+        def noter(lignes, erreur="", stockees=()):
+            dct = dict(
+                self.dct_progression.get("company_dependent_columns") or {}
+            )
+            avant = dct.get(database_name) or {}
+            if not lignes and not erreur and isinstance(avant, dict):
+                lignes = [
+                    r
+                    for r in avant.get("rows") or []
+                    if isinstance(r, dict) and r.get("action") == "renamed"
+                ]
+            dct[database_name] = {
+                "version": f"{cdc.major(version)}.0",
+                "rows": lignes,
+                "stored": list(stockees),
+                "error": erreur,
+            }
+            self.dct_progression["company_dependent_columns"] = dct
+            faites = sum(1 for r in lignes if r.get("action") == "renamed")
+            self.lst_command_executed.append(
+                f"# Company-dependent columns on {database_name}:"
+                f" {faites}/{len(lignes)} set aside"
+                + (f", check failed: {erreur}" if erreur else "")
+            )
+            self.dct_progression["command_executed"] = (
+                self.lst_command_executed
+            )
+            self.write_config()
+
+        rapport = cdc.scan(database_name, version)
+        if rapport.get("error"):
+            print(
+                f"⚠️ {t('Cannot check the company-dependent columns of')}"
+                f" '{database_name}' : {rapport['error'][-500:]}"
+            )
+            noter([], rapport["error"][-500:])
+            return False
+        lignes = [dict(r, action="") for r in rapport.get("rows") or []]
+        stockees = list(rapport.get("stored") or [])
+        for r in stockees:
+            print(
+                f"⚠️ {r['table']}.{r['field']} ({r['type']})"
+                f" {t(cdc.MSG_STORED)}"
+            )
+        if not lignes:
+            if not stockees:
+                print(
+                    f"✅ {t('No company-dependent column to set aside')}"
+                    f" (Odoo {cdc.major(version)}.0) — '{database_name}'"
+                )
+            noter([], stockees=stockees)
+            return None
+        for r in lignes:
+            print(
+                f"🗄️ {r['table']}.{r['field']} ({r['type']})"
+                f" → {r['legacy']}"
+            )
+        reponse = (
+            self.ask(
+                f"💬 {len(lignes)} {t(MSG_COMPANY_DEPENDENT_ASK)} : ",
+                default="y",
+            )
+            .strip()
+            .lower()
+        )
+        if reponse in ("n", "no", "non"):
+            for r in lignes:
+                r["action"] = "declined"
+            noter(lignes, stockees=stockees)
+            return lignes
+        fait = cdc.apply(database_name, lignes)
+        if fait.get("error"):
+            print(
+                f"❌ {t('Setting the columns aside failed, nothing changed')} :"
+                f" {fait['error'][-500:]}"
+            )
+        for r in lignes:
+            r["action"] = "failed" if fait.get("error") else "renamed"
+            if fait.get("error"):
+                r["error"] = fait["error"][-300:]
+        noter(lignes, stockees=stockees)
         return lignes
 
     def remove_obsolete_model_refs(self, database_name, version):

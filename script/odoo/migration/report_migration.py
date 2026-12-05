@@ -3384,6 +3384,59 @@ def lang_code_repair_rows(progression):
     return lignes
 
 
+def company_dependent_column_rows(progression):
+    """Les colonnes écartées avant le palier vers 18, une ligne par colonne
+    et par base.
+
+    `company_dependent_columns` est écrit par le pilote : {base: {version,
+    rows, stored, error}}. Une colonne d'un champ encore stocké rend une
+    ligne `stored`, surlignée ; un relevé tombé une ligne `check_failed`,
+    un relevé sans rien à écarter une ligne `nothing_found`.
+    """
+    lignes = []
+    dct = progression.get("company_dependent_columns") or {}
+    if not isinstance(dct, dict):
+        return lignes
+    for base, rec in dct.items():
+        if not isinstance(rec, dict):
+            continue
+        version = rec.get("version") or ""
+
+        def ligne(colonne, action, detail="", base=base, version=version):
+            return {
+                "database": base,
+                "version": version,
+                "column": colonne,
+                "action": action,
+                "detail": detail,
+            }
+
+        if rec.get("error"):
+            lignes.append(ligne("", "check_failed", str(rec["error"])))
+        for r in rec.get("rows") or []:
+            if not isinstance(r, dict):
+                continue
+            lignes.append(
+                ligne(
+                    f"{r.get('table')}.{r.get('field')} → {r.get('legacy')}",
+                    r.get("action") or "",
+                    str(r.get("error") or r.get("type") or ""),
+                )
+            )
+        for r in rec.get("stored") or []:
+            if isinstance(r, dict):
+                lignes.append(
+                    ligne(
+                        f"{r.get('table')}.{r.get('field')}",
+                        "stored",
+                        str(r.get("type") or ""),
+                    )
+                )
+        if not (rec.get("error") or rec.get("rows") or rec.get("stored")):
+            lignes.append(ligne("", "nothing_found"))
+    return lignes
+
+
 def view_field_rename_rows(progression):
     """Les champs renommés dans les vues personnalisées, une ligne par
     champ, par vue et par base.
@@ -3629,6 +3682,9 @@ def decisions(
         "obsolete_model_refs": obsolete_model_ref_rows(progression),
         "view_field_renames": view_field_rename_rows(progression),
         "lang_code_repair": lang_code_repair_rows(progression),
+        "company_dependent_columns": company_dependent_column_rows(
+            progression
+        ),
         "module_actions": module_action_rows(progression),
         "answers": [
             {
@@ -4368,6 +4424,25 @@ LANG_REPAIR_ACTION = {
 }
 
 
+COMPANY_DEPENDENT_INTRO = (
+    "Up to 17, a company-dependent field keeps its values in ir_property and"
+    " has no column; one that became company-dependent keeps the column of"
+    " its stored days. From 18 it has a jsonb column, and an integer column"
+    " does not convert. Before OpenUpgrade, that column is renamed aside,"
+    " never deleted, so the module script fills the new one."
+)
+
+# Ce qu'est devenue une ligne de `company_dependent_columns`.
+COMPANY_DEPENDENT_ACTION = {
+    "renamed": "Set aside",
+    "declined": "Kept: declined",
+    "failed": "Failed, nothing changed",
+    "stored": "Kept: still stored, left to the module script",
+    "check_failed": "Check failed",
+    "nothing_found": "Checked: nothing to set aside",
+}
+
+
 VIEW_RENAMES_INTRO = (
     "A website copy, an edited view or a view without an updatable xmlid"
     " is reloaded by no module: an expression that reads a field the"
@@ -4441,6 +4516,21 @@ def lang_code_repair_row_html(r):
         f"<tr{classe}><td><code>{esc(r['database'])}</code></td>"
         f"<td>{esc(r['version'])}</td>"
         f"<td><code>{esc(code)}</code></td>"
+        f"<td>{esc(action)}{esc(detail)}</td></tr>"
+    )
+
+
+def company_dependent_column_row_html(r):
+    """Une ligne du tableau des colonnes ; ce qui n'est pas écarté est
+    surligné."""
+    action = t(COMPANY_DEPENDENT_ACTION.get(r["action"], r["action"]))
+    fait = r["action"] in ("renamed", "nothing_found")
+    classe = "" if fait else " class='s-modified'"
+    detail = f" — {r['detail']}" if r["detail"] else ""
+    return (
+        f"<tr{classe}><td><code>{esc(r['database'])}</code></td>"
+        f"<td>{esc(r['version'])}</td>"
+        f"<td><code>{esc(r['column'])}</code></td>"
         f"<td>{esc(action)}{esc(detail)}</td></tr>"
     )
 
@@ -4722,6 +4812,19 @@ def decisions_html(report):
             f"<th>{esc(t('Version'))}</th><th>{esc(t('Language'))}</th>"
             f"<th>{esc(t('Action'))}</th></tr>"
             + "".join(lang_code_repair_row_html(r) for r in langues)
+            + "</table>"
+        )
+    colonnes = d.get("company_dependent_columns") or []
+    if colonnes:
+        compte = sum(1 for r in colonnes if r["action"] != "nothing_found")
+        out.append(
+            f"<h3>{esc(t('Company-dependent columns set aside'))}"
+            f" ({compte})</h3>"
+            f"<p class='sub'>{esc(t(COMPANY_DEPENDENT_INTRO))}</p>"
+            f"<table><tr><th>{esc(t('Database'))}</th>"
+            f"<th>{esc(t('Version'))}</th><th>{esc(t('Column'))}</th>"
+            f"<th>{esc(t('Action'))}</th></tr>"
+            + "".join(company_dependent_column_row_html(r) for r in colonnes)
             + "</table>"
         )
     renommes = d.get("view_field_renames") or []
