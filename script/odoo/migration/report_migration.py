@@ -4469,6 +4469,9 @@ VIEW_RENAME_SOURCE = {
     "openupgrade": "OpenUpgrade scripts",
     "curated": "tool table",
     "registry": "target registry (image.mixin)",
+    "openupgrade_legacy": "OpenUpgrade copy of a set-aside column",
+    "openupgrade_analysis": "OpenUpgrade analysis (DEL/NEW pair)",
+    "registry_suffix": "target registry (date → datetime)",
 }
 
 

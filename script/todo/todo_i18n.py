@@ -31830,6 +31830,18 @@ TRANSLATIONS = {
         "fr": "Gardée : encore stockée, laissée au script du module",
         "en": "Kept: still stored, left to the module script",
     },
+    "OpenUpgrade copy of a set-aside column": {
+        "fr": "recopie OpenUpgrade d'une colonne mise de côté",
+        "en": "OpenUpgrade copy of a set-aside column",
+    },
+    "OpenUpgrade analysis (DEL/NEW pair)": {
+        "fr": "analyse OpenUpgrade (paire DEL/NEW)",
+        "en": "OpenUpgrade analysis (DEL/NEW pair)",
+    },
+    "target registry (date → datetime)": {
+        "fr": "registre de la cible (date → datetime)",
+        "en": "target registry (date → datetime)",
+    },
     "Stopping": {
         "fr": "Arrêt de",
         "en": "Stopping",
