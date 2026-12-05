@@ -2790,7 +2790,11 @@ class TestAvecVraiRepo(CopieDuCheckout):
         demarre = self.repo("start", "travail", JEUX_CHEMIN)
         self.assertEqual(0, demarre.returncode, demarre.stderr)
         # repo ne rebase que les commits dont le committer est user.email
-        # du projet : il remet la branche sur main sans les autres.
+        # du projet : il remet la branche sur main sans les autres. Il lit
+        # cette adresse par `git var GIT_COMMITTER_IDENT`, qui échoue sans
+        # user.name quand le champ GECOS du compte est vide : le HOME
+        # jetable n'en donne pas, le projet le porte donc aussi.
+        _git(self.jeux, "config", "user.name", "Test")
         _git(self.jeux, "config", "user.email", "test@example.invalid")
         (self.jeux / "game_local.py").write_text("")
         _git(self.jeux, "add", "game_local.py")
