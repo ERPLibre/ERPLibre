@@ -170,6 +170,7 @@ STEP_OWNED_KEY = {
         "view_field_renames",
         "lang_code_repair",
         "company_dependent_columns",
+        "cow_block_grafts",
     ),
 }
 
@@ -1071,6 +1072,11 @@ MSG_COMPANY_DEPENDENT_ASK = (
 MSG_VIEW_RENAMES_ASK = (
     "customized view(s) name a field the version renamed and render 500."
     " Rewrite them to the new name? (Y/n)"
+)
+# La question de graft_cow_blocks, entière pour la traduction.
+MSG_COW_GRAFT_ASK = (
+    "website copy(ies) call a method the version removed and render 500."
+    " Graft the equivalent block from the module view? (Y/n)"
 )
 
 
@@ -3999,6 +4005,7 @@ class TodoUpgrade:
                 # dans la vue MODULE, qui ne porte l'arch de la cible
                 # qu'une fois la migration passée.
                 self.repair_cow_render(database_name_upgrade)
+                self.graft_cow_blocks(database_name_upgrade, next_version)
 
                 lst_upgrade_odoo[index] = cmd_upgrade
                 self.dct_progression["state_4_upgrade_odoo_lst"] = lst_upgrade_odoo
@@ -6713,6 +6720,96 @@ class TodoUpgrade:
             f"{PYTHON_BIN} ./{outil} -d {database_name} --apply",
             wait_at_error=False,
         )
+
+    def graft_cow_blocks(self, database_name, version):
+        """Les copies de site qui appellent une méthode que la cible a
+        retirée, greffées du bloc équivalent de la vue module
+        (graft_cow_blocks.py).
+
+        Après repair_cow_render, pour la même raison : la vue module de
+        la base porte l'arch de la cible une fois le palier passé. Seul le
+        bloc fautif est remplacé, et seulement s'il est resté tel que le
+        module l'avait livré ; le reste de la copie ne bouge pas.
+
+        La question vaut oui par défaut : refuser laisse les pages en 500.
+        `cow_block_grafts[base]` garde pour le rapport le relevé et son
+        action — grafted, failed, declined, ou rien quand rien n'est à
+        greffer ; un bloc retouché ou sans équivalent y reste listé avec
+        son statut. Rend le relevé, None quand rien n'est à greffer, False
+        quand le relevé a échoué.
+        """
+        from script.odoo.migration import graft_cow_blocks as gcb
+
+        def noter(rapport, action):
+            dct = dict(self.dct_progression.get("cow_block_grafts") or {})
+            rec = gcb.public(rapport)
+            rec["action"] = action
+            dct[database_name] = rec
+            self.dct_progression["cow_block_grafts"] = dct
+            a_greffer = len(gcb.to_graft(rapport))
+            self.lst_command_executed.append(
+                f"# Blocks grafted into website copies on {database_name}:"
+                f" {a_greffer} view(s) {action or 'checked'},"
+                f" {len(gcb.remaining(rapport))} block(s) left by hand"
+                + (f", check failed: {rec['error']}" if rec["error"] else "")
+            )
+            self.dct_progression["command_executed"] = (
+                self.lst_command_executed
+            )
+            self.write_config()
+
+        rapport = gcb.scan(database_name, version)
+        if rapport.get("error"):
+            print(
+                f"⚠️ {t('Cannot check the website copies of')}"
+                f" '{database_name}' : {rapport['error']}"
+            )
+            noter(rapport, "")
+            return False
+        print("\n".join(gcb.render(rapport)))
+        a_greffer = gcb.to_graft(rapport)
+        if not a_greffer:
+            noter(rapport, "")
+            return None
+        reponse = (
+            self.ask(
+                f"💬 {len(a_greffer)} {t(MSG_COW_GRAFT_ASK)} : ",
+                default="y",
+            )
+            .strip()
+            .lower()
+        )
+        if reponse in ("n", "no", "non"):
+            noter(rapport, "declined")
+            return rapport
+        dossier = os.path.join(
+            PATH_MIGRATION_PRIVATE, database_name, "cow_graft"
+        )
+        if gcb.apply(database_name, rapport, dossier) is None:
+            print(f"⚠️ {t('The correction failed.')}")
+            noter(rapport, "failed")
+            return rapport
+        # RELIRE : une écriture qui n'a rien changé se voit ici, et une
+        # relecture impossible ne vaut pas vérification.
+        relu = gcb.scan(database_name, version)
+        if relu.get("error"):
+            print(
+                f"⚠️ {t('Cannot check the website copies of')}"
+                f" '{database_name}' : {relu['error']}"
+            )
+            noter(dict(rapport, error=relu["error"]), "failed")
+            return rapport
+        reste = gcb.to_graft(relu)
+        if reste:
+            print(
+                f"⚠️ {len(reste)}"
+                f" {t('website copy(ies) still call a removed method')}"
+            )
+            noter(rapport, "failed")
+            return rapport
+        print(f"✅ {len(a_greffer)} {t('website copy(ies) grafted')}")
+        noter(rapport, "grafted")
+        return rapport
 
     def drop_duplicate_index(self, database_name, next_version):
         """Les index qu'Odoo 17 a rebaptisés sans supprimer les anciens.
