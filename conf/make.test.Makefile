@@ -193,6 +193,8 @@ test_addons_project_sale_link_specific_file:
 
 # The extension is a separate repository, synced by Google Repo at
 # script/gnome-extension/erplibre_home/: its own suites, run from here.
+# The Python suite reads /dev/null: a forgotten input() fails on EOFError
+# instead of waiting for input nobody gives.
 test_gnome_extension: erplibre_home_extension_present
 	@echo "→ schema strict dry-run"
 	glib-compile-schemas --strict --dry-run \
@@ -200,7 +202,8 @@ test_gnome_extension: erplibre_home_extension_present
 	@echo "→ node --test for pure logic"
 	node --test script/gnome-extension/erplibre_home/test/unit/*.test.js
 	@echo "→ python3 -m unittest for the tools"
-	python3 -m unittest discover -s script/gnome-extension/erplibre_home/test/python
+	python3 -m unittest discover \
+	    -s script/gnome-extension/erplibre_home/test/python < /dev/null
 
 .PHONY: test_gnome_extension
 
