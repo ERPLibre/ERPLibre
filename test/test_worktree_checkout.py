@@ -359,18 +359,30 @@ class TestRemove(Base):
 
     def orphelin(self, cwd, programme="odoo-bin"):
         """Un processus détaché, chef de son groupe, qui tourne dans cwd ;
-        son script porte le nom programme, comme un lanceur Odoo."""
+        son script porte le nom programme, comme un lanceur Odoo.
+
+        Rendu une fois l'interpréteur démarré : Python résout son dossier
+        courant à l'initialisation, et un test qui retire ce dossier avant
+        tuerait l'enfant au lieu de le laisser orphelin."""
         script = os.path.join(self.dossier.name, "bin", programme)
         os.makedirs(os.path.dirname(script), exist_ok=True)
         with open(script, "w") as fichier:
-            fichier.write("import time\ntime.sleep(60)\n")
+            fichier.write(
+                "import sys, time\n"
+                "sys.stdout.write('pret\\n')\n"
+                "sys.stdout.flush()\n"
+                "time.sleep(60)\n"
+            )
         dedans = subprocess.Popen(
             [sys.executable, script],
             cwd=cwd,
             start_new_session=True,
+            stdout=subprocess.PIPE,
         )
+        self.addCleanup(dedans.stdout.close)
         self.addCleanup(dedans.wait)
         self.addCleanup(lambda: dedans.poll() is None and dedans.kill())
+        self.assertEqual(dedans.stdout.readline(), b"pret\n")
         return dedans
 
     @unittest.skipUnless(os.path.isdir("/proc"), "/proc absent")
