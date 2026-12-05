@@ -31786,6 +31786,50 @@ TRANSLATIONS = {
         "fr": "modifications non commitées non appliquées",
         "en": "uncommitted changes not applied",
     },
+    "column(s) left by a field that became company-dependent cannot be converted to jsonb. Set them aside before OpenUpgrade? (Y/n)": {
+        "fr": "colonne(s) laissée(s) par un champ devenu dépendant de la société ne se convertissent pas en jsonb. Les écarter avant OpenUpgrade ? (O/n)",
+        "en": "column(s) left by a field that became company-dependent cannot be converted to jsonb. Set them aside before OpenUpgrade? (Y/n)",
+    },
+    "Cannot check the company-dependent columns of": {
+        "fr": "Impossible de relever les colonnes dépendantes de la société de",
+        "en": "Cannot check the company-dependent columns of",
+    },
+    "No company-dependent column to set aside": {
+        "fr": "Aucune colonne dépendante de la société à écarter",
+        "en": "No company-dependent column to set aside",
+    },
+    "Setting the columns aside failed, nothing changed": {
+        "fr": "L'écart des colonnes a échoué, rien n'a changé",
+        "en": "Setting the columns aside failed, nothing changed",
+    },
+    "Company-dependent columns set aside": {
+        "fr": "Colonnes dépendantes de la société écartées",
+        "en": "Company-dependent columns set aside",
+    },
+    "Up to 17, a company-dependent field keeps its values in ir_property and has no column; one that became company-dependent keeps the column of its stored days. From 18 it has a jsonb column, and an integer column does not convert. Before OpenUpgrade, that column is renamed aside, never deleted, so the module script fills the new one.": {
+        "fr": "Jusqu'à 17, un champ dépendant de la société garde ses valeurs dans ir_property et n'a pas de colonne ; celui qui l'est devenu garde la colonne de l'époque où il était stocké. Dès 18, il a une colonne jsonb, et une colonne integer ne se convertit pas. Avant OpenUpgrade, cette colonne est renommée à l'écart, jamais supprimée, pour que le script du module remplisse la nouvelle.",
+        "en": "Up to 17, a company-dependent field keeps its values in ir_property and has no column; one that became company-dependent keeps the column of its stored days. From 18 it has a jsonb column, and an integer column does not convert. Before OpenUpgrade, that column is renamed aside, never deleted, so the module script fills the new one.",
+    },
+    "Set aside": {
+        "fr": "Écartée",
+        "en": "Set aside",
+    },
+    "Failed, nothing changed": {
+        "fr": "Échec, rien n'a changé",
+        "en": "Failed, nothing changed",
+    },
+    "Checked: nothing to set aside": {
+        "fr": "Relevé : rien à écarter",
+        "en": "Checked: nothing to set aside",
+    },
+    "is still stored at the source: left to its module's migration script, without which the jsonb conversion fails": {
+        "fr": "est encore stocké à la source : laissé au script de migration de son module, sans lequel la conversion en jsonb échoue",
+        "en": "is still stored at the source: left to its module's migration script, without which the jsonb conversion fails",
+    },
+    "Kept: still stored, left to the module script": {
+        "fr": "Gardée : encore stockée, laissée au script du module",
+        "en": "Kept: still stored, left to the module script",
+    },
     "Stopping": {
         "fr": "Arrêt de",
         "en": "Stopping",
