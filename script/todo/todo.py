@@ -5,7 +5,6 @@
 import ast
 import configparser
 import datetime
-import difflib
 import importlib.util
 import inspect
 import json
@@ -157,6 +156,7 @@ if __name__ == "__main__":
 from script.config import config_file
 from script.execute import execute
 from script.todo import (
+    claude_commandes,
     claude_reglages,
     dev_tools,
     healthcheck,
@@ -5120,16 +5120,8 @@ class TODO(
             print()
 
     # Les commandes `/…` qu'ERPLibre déploie, et le gabarit de `conf/` dont
-    # chacune est la copie. La liste et l'écran de contexte en dérivent l'état
-    # de chaque copie ; le menu nomme les siens en littéraux, que les tests
-    # relient à `conf/`.
-    _CLAUDE_COMMAND_TEMPLATES = {
-        "commit": "template_claude_commands_commit.md",
-        "git_prepare_merge": "template_claude_commands_git_prepare_merge.md",
-        "todo_add_command": "template_claude_commands_todo_add_command.md",
-        "todo_generate_code": "template_claude_commands_todo_generate_code.md",
-        "todo_plan_max": "template_claude_commands_todo_plan_max.md",
-    }
+    # chacune est la copie (voir `claude_commandes.GABARITS`).
+    _CLAUDE_COMMAND_TEMPLATES = claude_commandes.GABARITS
     _CLAUDE_COMMANDS_DIR = "~/.claude/commands"
 
     # La ligne où le déploiement de /commit substitue le nom et le courriel.
@@ -5141,31 +5133,10 @@ class TODO(
         """Le chemin d'un gabarit de commande dans `conf/`."""
         return os.path.join(self._claude_context_root(), "conf", gabarit)
 
-    @staticmethod
-    def _lignes_stables(chemin):
-        """Les lignes d'un fichier, hors celles qui portent l'identité git.
-
-        Le déploiement de /commit y substitue le nom et le courriel : les
-        comparer déclarerait périmée toute copie personnalisée.
-        """
-        with open(chemin, encoding="utf-8", errors="replace") as fh:
-            return [x for x in fh if "user.name=" not in x]
-
     def _claude_command_diff(self, deployed, template):
-        """Le diff unifié de la copie déployée vers le gabarit.
-
-        Rend une liste de lignes, vide quand les deux concordent hors
-        identité git. Les lignes « + » sont ce qu'un redéploiement apporte,
-        les lignes « - » ce qu'il retire.
-        """
-        return list(
-            difflib.unified_diff(
-                self._lignes_stables(deployed),
-                self._lignes_stables(template),
-                fromfile=t("installed copy"),
-                tofile=t("template"),
-            )
-        )
+        """Le diff unifié de la copie déployée vers le gabarit, vide quand
+        les deux concordent hors identité git (voir `claude_commandes.diff`)."""
+        return claude_commandes.diff(deployed, template)
 
     @staticmethod
     def _compte_diff(diff):
@@ -5302,21 +5273,8 @@ class TODO(
 
     def _claude_command_state(self, deployed, template):
         """La copie déployée d'une commande suit-elle encore le gabarit ?
-
-        La comparaison ignore les lignes qui portent une identité git : le
-        déploiement y substitue le nom et le courriel, et une égalité stricte
-        déclarerait périmée toute commande personnalisée.
-        """
-        if not os.path.isfile(template):
-            return t("not in the repository")
-        if not os.path.isfile(deployed):
-            return t("missing")
-        try:
-            if not self._claude_command_diff(deployed, template):
-                return t("up to date")
-        except OSError:
-            return t("missing")
-        return t("redeploy needed")
+        Un libellé traduit (voir `claude_commandes.etat`)."""
+        return claude_commandes.etat(deployed, template)
 
     def _claude_memory_dir(self):
         """Le répertoire de mémoire de Claude Code pour CE dépôt.
