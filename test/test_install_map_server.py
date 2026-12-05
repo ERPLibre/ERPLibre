@@ -1,0 +1,307 @@
+#!/usr/bin/env python3
+# © 2026 TechnoLibre (http://www.technolibre.ca)
+# License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
+"""L'installateur du serveur de cartes : ce qu'il refuse et ce qu'il ecrit.
+
+Le script entier exige root, telecharge des gigaoctets et installe des
+services : on en extrait les decisions, des fonctions shell qui ne dependent
+que de leur environnement, et on les joue dans un bac a sable. Rien n'est
+telecharge ni installe ici.
+"""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+
+RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SCRIPT = os.path.join(RACINE, "script/install/install_map_server.sh")
+
+ENTETE = 'set -e\nlog() { echo "$*"; }\ndie() { echo "ERREUR: $*" >&2; exit 1; }\n'
+
+
+def extraire_fonction(nom):
+    """Rend la fonction shell demandee, seule, executable dans un bac a sable."""
+    with open(SCRIPT, encoding="utf-8") as flux:
+        texte = flux.read()
+    debut = texte.index("\n%s() {" % nom) + 1
+    fin = texte.index("\n}\n", debut) + 3
+    return texte[debut:fin]
+
+
+def jouer(fonctions, appel, environnement=None):
+    """Joue `appel` apres avoir defini `fonctions`, sous l'env donne."""
+    enveloppe = ENTETE + "".join(extraire_fonction(f) for f in fonctions) + appel
+    env = dict(os.environ)
+    for cle in list(env):
+        if cle.startswith(("MAP_", "OSRM_")):
+            del env[cle]
+    env.update(environnement or {})
+    return subprocess.run(
+        ["bash", "-c", enveloppe],
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=30,
+    )
+
+
+class TestValidateInputs(unittest.TestCase):
+    def setUp(self):
+        self._dossier = tempfile.TemporaryDirectory()
+        self.dossier = self._dossier.name
+        self.cert = os.path.join(self.dossier, "cartes.crt")
+        self.cle = os.path.join(self.dossier, "cartes.key")
+        for chemin in (self.cert, self.cle):
+            with open(chemin, "w") as flux:
+                flux.write("factice\n")
+
+    def tearDown(self):
+        self._dossier.cleanup()
+
+    def _valide(self, **changements):
+        env = {
+            "MAP_PBF_URL": "https://download.example.org/region-latest.osm.pbf",
+            "MAP_NAME": "region",
+            "MAP_BASE_URL": "https://cartes.example.org:8443",
+            "MAP_PORT": "8443",
+            "MAP_WITH_OSRM": "0",
+            "OSRM_PROFILES": "car foot",
+            "MAP_CERT_FILE": self.cert,
+            "MAP_KEY_FILE": self.cle,
+            "MAP_BEHIND_PROXY": "0",
+        }
+        env.update(changements)
+        return jouer(["osrm_port", "validate_inputs"], "validate_inputs\n", env)
+
+    def test_un_jeu_valide_passe(self):
+        fait = self._valide()
+        self.assertEqual(fait.returncode, 0, fait.stderr)
+
+    def test_derriere_un_proxy_sans_certificat_passe(self):
+        fait = self._valide(MAP_CERT_FILE="", MAP_KEY_FILE="", MAP_BEHIND_PROXY="1")
+        self.assertEqual(fait.returncode, 0, fait.stderr)
+
+    def test_un_nom_qui_remonte_l_arborescence_est_refuse(self):
+        """Le nom entre dans des chemins : « ../x » ecrirait hors du dossier."""
+        for nom in ("../x", "a/b", "..", "Region", ""):
+            fait = self._valide(MAP_NAME=nom)
+            self.assertNotEqual(fait.returncode, 0, nom)
+            self.assertIn("MAP_NAME", fait.stderr)
+
+    def test_une_base_http_est_refusee(self):
+        """L'application n'accepte que des sources https, certificat ou non."""
+        fait = self._valide(MAP_BASE_URL="http://cartes.example.org:8443")
+        self.assertNotEqual(fait.returncode, 0)
+        self.assertIn("https://", fait.stderr)
+
+    def test_ni_certificat_ni_proxy_est_refuse(self):
+        fait = self._valide(MAP_CERT_FILE="", MAP_KEY_FILE="")
+        self.assertNotEqual(fait.returncode, 0)
+        self.assertIn("MAP_BEHIND_PROXY", fait.stderr)
+
+    def test_un_certificat_introuvable_est_refuse(self):
+        fait = self._valide(MAP_CERT_FILE=os.path.join(self.dossier, "absent.crt"))
+        self.assertNotEqual(fait.returncode, 0)
+        self.assertIn("absent.crt", fait.stderr)
+
+    def test_un_profil_osrm_inconnu_est_refuse(self):
+        fait = self._valide(MAP_WITH_OSRM="1", OSRM_PROFILES="car avion")
+        self.assertNotEqual(fait.returncode, 0)
+        self.assertIn("avion", fait.stderr)
+
+
+class TestRenderNginxConf(unittest.TestCase):
+    FONCTIONS = ["public_host", "osrm_port", "render_nginx_conf"]
+
+    def _conf(self, **changements):
+        env = {
+            "MAP_BASE_URL": "https://cartes.example.org:8443",
+            "MAP_PORT": "8443",
+            "MAP_WITH_OSRM": "0",
+            "OSRM_PROFILES": "car foot",
+            "MAP_CERT_FILE": "/etc/ssl/cartes.crt",
+            "MAP_KEY_FILE": "/etc/ssl/cartes.key",
+            "MAP_BEHIND_PROXY": "0",
+            "WEB_ROOT": "/var/www/erplibre-map",
+        }
+        env.update(changements)
+        fait = jouer(self.FONCTIONS, "render_nginx_conf\n", env)
+        self.assertEqual(fait.returncode, 0, fait.stderr)
+        return fait.stdout
+
+    def test_sans_osrm_aucune_route(self):
+        conf = self._conf()
+        self.assertNotIn("/route/", conf)
+        self.assertIn("Access-Control-Allow-Origin", conf)
+        self.assertIn("Range", conf)
+        self.assertIn("location /tiles/", conf)
+        self.assertIn("proxy_pass http://127.0.0.1:3000/;", conf)
+        for chemin in ("/styles/", "/fonts/", "/sprites/"):
+            self.assertIn("location %s" % chemin, conf)
+
+    def test_avec_osrm_une_route_par_profil(self):
+        conf = self._conf(MAP_WITH_OSRM="1")
+        self.assertIn("Access-Control-Allow-Origin", conf)
+        voiture = conf.index("location /route/car/")
+        pied = conf.index("location /route/foot/")
+        self.assertIn(
+            "proxy_pass http://127.0.0.1:5000/;",
+            conf[voiture : conf.index("}", voiture)],
+        )
+        self.assertIn(
+            "proxy_pass http://127.0.0.1:5001/;", conf[pied : conf.index("}", pied)]
+        )
+
+    def test_tls_direct_ou_derriere_un_proxy(self):
+        direct = self._conf()
+        self.assertIn("listen 8443 ssl;", direct)
+        self.assertIn("ssl_certificate /etc/ssl/cartes.crt;", direct)
+        proxy = self._conf(MAP_CERT_FILE="", MAP_KEY_FILE="", MAP_BEHIND_PROXY="1")
+        self.assertIn("listen 8443;", proxy)
+        self.assertNotIn("ssl_certificate", proxy)
+
+    def test_une_seule_entete_cors_par_reponse(self):
+        """Martin et OSRM posent la leur : nginx doit les masquer."""
+        conf = self._conf(MAP_WITH_OSRM="1")
+        self.assertEqual(
+            conf.count("proxy_hide_header Access-Control-Allow-Origin;"),
+            conf.count("proxy_pass "),
+        )
+
+
+class TestRenderMartin(unittest.TestCase):
+    def test_l_unite_lit_la_configuration(self):
+        fait = jouer(
+            ["render_martin_unit"],
+            "render_martin_unit\n",
+            {"MARTIN_BIN": "/usr/local/bin/martin", "CONFIG_DIR": "/etc/erplibre-map"},
+        )
+        self.assertEqual(fait.returncode, 0, fait.stderr)
+        self.assertIn(
+            "ExecStart=/usr/local/bin/martin --config /etc/erplibre-map/martin.yaml",
+            fait.stdout,
+        )
+        self.assertIn("WantedBy=multi-user.target", fait.stdout)
+
+    def test_la_configuration_liste_les_cartes_publiees_seulement(self):
+        """Une construction en cours, dans build/, n'est pas servie."""
+        with tempfile.TemporaryDirectory() as racine:
+            for chemin in ("region/region.pmtiles", "autre/autre.pmtiles"):
+                os.makedirs(
+                    os.path.dirname(os.path.join(racine, chemin)), exist_ok=True
+                )
+                open(os.path.join(racine, chemin), "w").close()
+            os.makedirs(os.path.join(racine, "neuve/build"))
+            open(os.path.join(racine, "neuve/build/neuve.pmtiles"), "w").close()
+            fait = jouer(
+                ["public_path", "render_martin_config"],
+                "render_martin_config\n",
+                {
+                    "MAP_DATA_ROOT": racine,
+                    "MAP_BASE_URL": "https://example.org/cartes/",
+                },
+            )
+        self.assertEqual(fait.returncode, 0, fait.stderr)
+        self.assertIn("listen_addresses: 127.0.0.1:3000", fait.stdout)
+        self.assertIn("base_path: /cartes/tiles", fait.stdout)
+        self.assertIn('"region": %s/region/region.pmtiles' % racine, fait.stdout)
+        self.assertIn('"autre": %s/autre/autre.pmtiles' % racine, fait.stdout)
+        self.assertNotIn("neuve", fait.stdout)
+
+
+class TestPublishPmtiles(unittest.TestCase):
+    def _jouer(self, contenu_tmp):
+        with tempfile.TemporaryDirectory() as dossier:
+            tmp = os.path.join(dossier, "build", "region.pmtiles")
+            final = os.path.join(dossier, "region.pmtiles")
+            os.makedirs(os.path.dirname(tmp))
+            with open(final, "w") as flux:
+                flux.write("ancienne carte")
+            if contenu_tmp is not None:
+                with open(tmp, "w") as flux:
+                    flux.write(contenu_tmp)
+            fait = jouer(
+                ["publish_pmtiles"], 'publish_pmtiles "%s" "%s"\n' % (tmp, final)
+            )
+            with open(final) as flux:
+                return fait, flux.read(), os.path.exists(tmp)
+
+    def test_une_construction_vide_laisse_l_ancienne_carte(self):
+        """Elle continue d'etre servie tant que la nouvelle n'est pas complete."""
+        fait, servie, _ = self._jouer("")
+        self.assertNotEqual(fait.returncode, 0)
+        self.assertEqual(servie, "ancienne carte")
+
+    def test_une_construction_absente_laisse_l_ancienne_carte(self):
+        fait, servie, _ = self._jouer(None)
+        self.assertNotEqual(fait.returncode, 0)
+        self.assertEqual(servie, "ancienne carte")
+
+    def test_une_construction_complete_remplace_l_ancienne(self):
+        fait, servie, reste = self._jouer("nouvelle carte")
+        self.assertEqual(fait.returncode, 0, fait.stderr)
+        self.assertEqual(servie, "nouvelle carte")
+        self.assertFalse(reste)
+
+
+class TestStyleAssets(unittest.TestCase):
+    def test_polices_et_sprites_viennent_des_urls_du_style(self):
+        style = {
+            "version": 8,
+            "glyphs": "https://tiles.example.net/fonts/{fontstack}/{range}.pbf",
+            "sprite": "https://tiles.example.net/sprites/v1/liberty",
+            "sources": {},
+            "layers": [
+                {
+                    "id": "a",
+                    "type": "symbol",
+                    "layout": {"text-font": ["Noto Sans Bold"]},
+                },
+                {
+                    "id": "b",
+                    "type": "symbol",
+                    "layout": {"text-font": ["Noto Sans Bold"]},
+                },
+            ],
+        }
+        with tempfile.TemporaryDirectory() as dossier:
+            chemin = os.path.join(dossier, "style.json")
+            with open(chemin, "w") as flux:
+                json.dump(style, flux)
+            fait = jouer(
+                ["list_style_assets"],
+                'list_style_assets "%s"\n' % chemin,
+                {
+                    "SCRIPT_DIR": os.path.join(RACINE, "script/install"),
+                    "MAP_NAME": "region",
+                },
+            )
+        self.assertEqual(fait.returncode, 0, fait.stderr)
+        lignes = fait.stdout.splitlines()
+        base = "https://tiles.example.net"
+        self.assertEqual(
+            lignes,
+            [
+                "fonts/Noto Sans Bold/0-255.pbf\t%s/fonts/Noto%%20Sans%%20Bold/0-255.pbf"
+                % base,
+                "fonts/Noto Sans Bold/256-511.pbf\t%s/fonts/Noto%%20Sans%%20Bold/256-511.pbf"
+                % base,
+                "sprites/region.json\t%s/sprites/v1/liberty.json" % base,
+                "sprites/region.png\t%s/sprites/v1/liberty.png" % base,
+                "sprites/region@2x.json\t%s/sprites/v1/liberty@2x.json" % base,
+                "sprites/region@2x.png\t%s/sprites/v1/liberty@2x.png" % base,
+            ],
+        )
+
+
+class TestSyntaxe(unittest.TestCase):
+    def test_bash_n(self):
+        fait = subprocess.run(["bash", "-n", SCRIPT], capture_output=True, text=True)
+        self.assertEqual(fait.returncode, 0, fait.stderr)
+
+
+if __name__ == "__main__":
+    sys.exit(not unittest.main(exit=False).result.wasSuccessful())
