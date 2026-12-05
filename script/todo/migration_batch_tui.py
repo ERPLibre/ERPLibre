@@ -810,9 +810,10 @@ def build_app(pending, principal=None):
             # id() des lignes dont le nom a changé sans relire les bases
             # existantes : leur alerte d'écrasement est à recalculer.
             self.stale = set()
-            # Écart entre l'outillage du principal et son dernier commit,
-            # relu à l'ouverture et par F5.
-            self.drift = migration_batch.tooling_drift(principal)
+            # Le travail des dépôts du principal absent du dépôt distant,
+            # relu à l'ouverture et par F5, hors du fil de l'écran : le
+            # relevé passe sur chaque dépôt.
+            self.drift = []
 
         def compose(self) -> ComposeResult:
             yield Header()
@@ -885,6 +886,7 @@ def build_app(pending, principal=None):
                     "This checkout has a migration in progress or locked."
                 )
             self.refresh_view()
+            self.read_drift()
 
         # -- lignes ----------------------------------------------------- #
         def toggle_file(self, chemin):
@@ -1108,8 +1110,22 @@ def build_app(pending, principal=None):
             l'ouverture de l'écran y apparaît, les cases cochées restent
             (elles vivent dans les lignes, pas dans l'arbre)."""
             self.query_one("#tree", ZipTree).reload()
-            self.drift = migration_batch.tooling_drift(principal)
+            self.read_drift()
             self.refresh_view()
+
+        def read_drift(self):
+            """Relit tooling_drift dans un fil, puis repeint."""
+
+            def travail():
+                ecart = migration_batch.tooling_drift(principal)
+
+                def poser():
+                    self.drift = ecart
+                    self.refresh_view(edit=False)
+
+                self.app.call_from_thread(poser)
+
+            self.run_worker(travail, thread=True, exclusive=True)
 
         def apply_to_all(self):
             """La cible de la ligne courante, à toutes les lignes qui

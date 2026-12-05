@@ -556,20 +556,17 @@ class TestToolingDrift(Base):
         outillage(dest, "def parse_migration_args(argv):\n")
         self.assertTrue(mb.supports_presets(dest))
 
-    def test_drift_reads_git_status_of_the_tooling(self):
-        sortie = subprocess.CompletedProcess(
-            [], 0, " M script/todo/a.py\n?? script/todo/b.py\n", ""
-        )
-        with mock.patch.object(
-            mb.subprocess, "run", return_value=sortie
-        ) as run:
-            self.assertEqual(
-                mb.tooling_drift(self.principal),
-                ["script/todo/a.py", "script/todo/b.py"],
-            )
-        self.assertIn("script", run.call_args[0][0])
+    def test_drift_lists_the_repositories_with_local_work(self):
+        trouves = [
+            {"path": ".", "dirty": ["script/x.py"], "ahead": 0},
+            {"path": "odoo77.0/x_addons", "dirty": [], "ahead": 2},
+        ]
+        with mock.patch.object(wt, "local_changes", return_value=trouves):
+            self.assertEqual(mb.tooling_drift(self.principal), trouves)
+        avertissement = mb.drift_warning(trouves)
+        self.assertTrue(avertissement.startswith("2 "))
+        self.assertIn("ERPLibre, odoo77.0/x_addons", avertissement)
         self.assertEqual(mb.drift_warning([]), "")
-        self.assertTrue(mb.drift_warning(["x"]).startswith("1 "))
 
 
 class TestCleanEntry(Base):

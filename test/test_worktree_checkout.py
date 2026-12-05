@@ -537,5 +537,111 @@ class TestPrune(Base):
         arret.assert_not_called()
 
 
+def _git(cwd, *argv):
+    subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@x.invalid", *argv],
+        cwd=cwd,
+        check=True,
+        capture_output=True,
+    )
+
+
+class TestCarryLocalChanges(unittest.TestCase):
+    """Le travail d'un dépôt du principal absent du dépôt distant suit le
+    checkout de travail ; ce qui n'est pas du code reste."""
+
+    def setUp(self):
+        self.dossier = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dossier.cleanup)
+        self.principal = os.path.join(self.dossier.name, "principal")
+        self.travail = os.path.join(self.dossier.name, "travail")
+        self.projet = os.path.join("odoo77.0", "x_addons")
+        source = os.path.join(self.principal, self.projet)
+        os.makedirs(source)
+        _git(source, "init", "-q", "-b", "main")
+        self.ecrire(source, "a.py", "x = 1\n")
+        _git(source, "add", "a.py")
+        _git(source, "commit", "-q", "-m", "base")
+        # Le checkout de travail reçoit la révision du dépôt distant.
+        _git(
+            self.dossier.name,
+            "clone",
+            "-q",
+            source,
+            os.path.join(self.travail, self.projet),
+        )
+        self.source = source
+        self.dest = os.path.join(self.travail, self.projet)
+
+    def ecrire(self, racine, nom, texte, mode="w"):
+        chemin = os.path.join(racine, nom)
+        os.makedirs(os.path.dirname(chemin), exist_ok=True)
+        with open(chemin, mode) as fichier:
+            fichier.write(texte)
+
+    def tete(self, chemin):
+        return subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=chemin,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+
+    def porter(self):
+        with mock.patch("sys.stdout"):
+            return wt.carry_local_changes(
+                self.principal, self.travail, [self.projet]
+            )
+
+    def test_commits_changes_and_new_code_follow(self):
+        self.ecrire(self.source, "b.py", "y = 2\n")
+        _git(self.source, "add", "b.py")
+        _git(self.source, "commit", "-q", "-m", "correctif local")
+        self.ecrire(self.source, "a.py", "x = 3\n")
+        self.ecrire(self.source, "neuf/c.py", "z = 4\n")
+        self.ecrire(self.source, "__pycache__/a.cpython-312.pyc", "x")
+        self.ecrire(self.source, "sauvegarde.zip", "x")
+        portes = self.porter()
+        self.assertEqual(self.tete(self.dest), self.tete(self.source))
+        with open(os.path.join(self.dest, "a.py")) as fichier:
+            self.assertEqual(fichier.read(), "x = 3\n")
+        present = os.path.join(self.dest, "neuf", "c.py")
+        self.assertTrue(os.path.isfile(present))
+        for absent in ("__pycache__", "sauvegarde.zip"):
+            self.assertFalse(os.path.exists(os.path.join(self.dest, absent)))
+        self.assertEqual(
+            portes,
+            [{"path": self.projet, "commits": 1, "files": 2, "skipped": []}],
+        )
+
+    def test_a_newer_remote_revision_is_kept_and_reported(self):
+        self.ecrire(self.dest, "d.py", "w = 5\n")
+        _git(self.dest, "add", "d.py")
+        _git(self.dest, "commit", "-q", "-m", "plus récent")
+        avant = self.tete(self.dest)
+        self.ecrire(self.source, "a.py", "x = 3\n")
+        portes = self.porter()
+        self.assertEqual(self.tete(self.dest), avant)
+        self.assertEqual(
+            portes[0]["skipped"],
+            ["different revision", "uncommitted changes not applied"],
+        )
+
+    def test_nothing_local_carries_nothing(self):
+        self.assertEqual(self.porter(), [])
+
+    def test_the_scan_names_the_repositories_with_local_work(self):
+        _git(self.principal, "init", "-q", "-b", "main")
+        self.ecrire(self.source, "a.py", "x = 3\n")
+        self.ecrire(self.source, "big.py", "x" * 16, "w")
+        with mock.patch.object(wt, "UNTRACKED_MAX_BYTES", 8):
+            trouves = wt.local_changes(self.principal, [self.projet])
+        # Sans dépôt distant, le commit de base n'est sur aucune branche
+        # distante : il compte.
+        self.assertEqual(
+            trouves, [{"dirty": ["a.py"], "ahead": 1, "path": self.projet}]
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

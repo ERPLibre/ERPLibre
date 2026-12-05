@@ -31766,6 +31766,26 @@ TRANSLATIONS = {
         "fr": "Vérifié : rien à réparer",
         "en": "Checked: nothing to repair",
     },
+    "repositories of the main checkout carry uncommitted changes or commits absent from their remote; each working checkout receives a copy": {
+        "fr": "dépôts du principal portent des modifications non commitées ou des commits absents de leur dépôt distant ; chaque checkout de travail en reçoit une copie",
+        "en": "repositories of the main checkout carry uncommitted changes or commits absent from their remote; each working checkout receives a copy",
+    },
+    "Carried from the main checkout:": {
+        "fr": "Copié du checkout principal :",
+        "en": "Carried from the main checkout:",
+    },
+    "commits not carried": {
+        "fr": "commits non copiés",
+        "en": "commits not carried",
+    },
+    "different revision": {
+        "fr": "révision différente",
+        "en": "different revision",
+    },
+    "uncommitted changes not applied": {
+        "fr": "modifications non commitées non appliquées",
+        "en": "uncommitted changes not applied",
+    },
     "Stopping": {
         "fr": "Arrêt de",
         "en": "Stopping",

@@ -528,37 +528,39 @@ def new_entry(row, item, principal=None):
     }
 
 
-# L'outillage que la migration exécute. Un checkout de travail le prend au
-# dernier commit du principal : ce qui n'y est pas commité n'y est pas.
-TOOLING_PATHS = ("script", "conf", "manifest", "Makefile", "todo.sh")
+# L'avertissement de drift_warning, entier pour la traduction.
+MSG_LOCAL_CHANGES = (
+    "repositories of the main checkout carry uncommitted changes or commits"
+    " absent from their remote; each working checkout receives a copy"
+)
 # Marque de l'outillage qui comprend les préréglages de « run » ; sans elle,
 # `./todo.sh migration` ignore --file, --target… et repose chaque question.
 PRESET_MARK = "def parse_migration_args"
 
 
 def tooling_drift(principal=None):
-    """Chemins de l'outillage modifiés ou non suivis dans le principal,
-    absents donc d'un checkout de travail créé maintenant ; [] si git ne
-    répond pas."""
-    principal = worktree_checkout.main_root(principal or ".")
+    """Les dépôts du principal qui portent du travail absent du dépôt
+    distant — outillage non commité de la racine, modifications non
+    commitées, commits non poussés d'un projet repo : [{path, dirty,
+    ahead}], [] si rien ne répond. Un checkout de travail en reçoit une
+    copie (worktree_checkout.carry_local_changes)."""
     try:
-        sortie = subprocess.run(
-            ["git", "status", "--porcelain", "--", *TOOLING_PATHS],
-            cwd=principal,
-            capture_output=True,
-            text=True,
-            check=True,
-        ).stdout
-    except (OSError, subprocess.CalledProcessError):
+        return worktree_checkout.local_changes(principal)
+    except (OSError, subprocess.SubprocessError):
         return []
-    return [ligne[3:] for ligne in sortie.splitlines() if ligne.strip()]
 
 
-def drift_warning(drift):
+def drift_warning(drift, limite=6):
     """L'avertissement qui va avec tooling_drift, ou "" sans écart."""
     if not drift:
         return ""
-    return f"{len(drift)} {t('tooling files are modified or uncommitted in this checkout; working checkouts start from the last commit and will not have them. Commit them first.')}"
+    noms = [d["path"] if d["path"] != "." else "ERPLibre" for d in drift]
+    suite = " …" if len(noms) > limite else ""
+    return (
+        f"{len(drift)} {t(MSG_LOCAL_CHANGES)} : "
+        + ", ".join(noms[:limite])
+        + suite
+    )
 
 
 def supports_presets(chemin):
