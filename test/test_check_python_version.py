@@ -139,6 +139,33 @@ class TestCeQuIlReconnait(unittest.TestCase):
         self.assertFalse(controle.est_python("addons/module/models/x.py"))
 
 
+class TestLIndexLu(unittest.TestCase):
+    def test_staged_lit_l_index_du_depot_courant(self):
+        """--staged suit le dépôt où l'on se trouve, comme git lui-même.
+
+        Le hook pre-commit d'ici sert aussi aux clones dont core.hooksPath y
+        pointe : il les lance depuis le clone, et c'est l'index du clone que
+        le commit porte.
+        """
+        with tempfile.TemporaryDirectory() as coin:
+            vide = Path(coin) / "gitconfig_vide"
+            vide.write_text("", encoding="utf-8")
+            env = dict(os.environ, GIT_CONFIG_GLOBAL=str(vide))
+            env["GIT_CONFIG_NOSYSTEM"] = "1"
+            depot = Path(coin) / "depot"
+            depot.mkdir()
+            (depot / "module.py").write_text("x = 1\n", encoding="utf-8")
+            for commande in (["git", "init", "-q"], ["git", "add", "module.py"]):
+                subprocess.run(commande, cwd=depot, check=True, env=env)
+            ancien = os.getcwd()
+            os.chdir(depot)
+            try:
+                trouves = controle.fichiers(controle.argparse.Namespace(staged=True))
+            finally:
+                os.chdir(ancien)
+        self.assertEqual(["module.py"], trouves)
+
+
 class TestQuandIlNePeutPasVerifier(unittest.TestCase):
     def test_sans_interpreteur_il_dit_qu_il_n_a_pas_verifie(self):
         """Le silence ferait croire à un contrôle qui n'a pas eu lieu."""

@@ -27,6 +27,10 @@ Installation :
 
     git config core.hooksPath script/git/hooks
 
+Les outils viennent d'ERPLibre, mais l'index lu est celui du dépôt où git lance
+le hook, depuis sa racine : un clone dont core.hooksPath pointe ici voit ses
+propres fichiers indexés.
+
 Il sort en 1 sur une branche protégée, en 0 sinon. Pour interroger les
 contrôles à la main, sur un fichier ou un répertoire :
 
@@ -163,7 +167,6 @@ def commentaires() -> int:
             [sys.executable, str(OUTIL), "--staged", "--no-color"],
             capture_output=True,
             text=True,
-            cwd=str(RACINE),
             timeout=30,
         )
     except (OSError, subprocess.SubprocessError):
@@ -209,7 +212,6 @@ def syntaxe() -> None:
             [sys.executable, str(VERSION), "--staged"],
             capture_output=True,
             text=True,
-            cwd=str(RACINE),
             timeout=30,
         )
     except (OSError, subprocess.SubprocessError):
