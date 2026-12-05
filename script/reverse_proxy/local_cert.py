@@ -131,30 +131,49 @@ def issue(directory, names, ca_dir=None):
             "-subj", "/CN=ERPLibre local test CA",
             "-addext", "basicConstraints=critical,CA:TRUE,pathlen:0",
             "-addext", "keyUsage=critical,keyCertSign,cRLSign",
+            "-addext", "subjectKeyIdentifier=hash",
         )  # fmt: skip
         _private(p["ca_key"])
     with tempfile.TemporaryDirectory() as tmp:
         csr = os.path.join(tmp, "server.csr")
         ext = os.path.join(tmp, "server.ext")
+        # La vérification X.509 stricte (Python 3.13 et plus, par défaut)
+        # refuse un certificat signé par une autorité sans identifiant de
+        # clé d'autorité : « openssl x509 -req » ne pose ni celui-ci ni
+        # l'identifiant de la clé du sujet quand -extfile est donné.
         with open(ext, "w", encoding="utf-8") as f:
             f.write(
                 "basicConstraints=critical,CA:FALSE\n"
+                "subjectKeyIdentifier=hash\n"
+                "authorityKeyIdentifier=keyid:always\n"
                 "keyUsage=critical,digitalSignature,keyEncipherment\n"
                 "extendedKeyUsage=serverAuth\n"
                 f"subjectAltName={_san(names)}\n"
             )
-        _openssl(
-            "req", "-newkey", "rsa:2048", "-nodes",
-            "-keyout", p["server_key"], "-out", csr,
-            "-subj", f"/CN={names[0]}",
-        )  # fmt: skip
-        _private(p["server_key"])
-        _openssl(
-            "x509", "-req", "-in", csr,
-            "-CA", p["ca_crt"], "-CAkey", p["ca_key"], "-CAcreateserial",
-            "-out", p["server_crt"], "-days", str(SERVER_DAYS),
-            "-extfile", ext,
-        )  # fmt: skip
+        # La clé et le certificat s'écrivent à côté, puis remplacent la
+        # paire en place ensemble : un refus d'openssl (une autorité sans
+        # identifiant de clé, par exemple) laisse l'ancienne paire intacte.
+        cle, crt = p["server_key"] + ".new", p["server_crt"] + ".new"
+        try:
+            _openssl(
+                "req", "-newkey", "rsa:2048", "-nodes",
+                "-keyout", cle, "-out", csr,
+                "-subj", f"/CN={names[0]}",
+            )  # fmt: skip
+            _private(cle)
+            _openssl(
+                "x509", "-req", "-in", csr,
+                "-CA", p["ca_crt"], "-CAkey", p["ca_key"],
+                "-CAcreateserial",
+                "-out", crt, "-days", str(SERVER_DAYS),
+                "-extfile", ext,
+            )  # fmt: skip
+            os.replace(cle, p["server_key"])
+            os.replace(crt, p["server_crt"])
+        finally:
+            for reste in (cle, crt):
+                if os.path.exists(reste):
+                    os.unlink(reste)
     serial = os.path.join(ca_dir, "ca.srl")
     if os.path.exists(serial):
         _private(serial)
