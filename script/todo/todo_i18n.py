@@ -31770,6 +31770,90 @@ TRANSLATIONS = {
         "fr": "dépôts du principal portent des modifications non commitées ou des commits absents de leur dépôt distant ; chaque checkout de travail en reçoit une copie",
         "en": "repositories of the main checkout carry uncommitted changes or commits absent from their remote; each working checkout receives a copy",
     },
+    "website copy(ies) call a method the version removed and render 500. Graft the equivalent block from the module view? (Y/n)": {
+        "fr": "copie(s) de site appellent une méthode que la version a retirée et rendent 500. Greffer le bloc équivalent de la vue module ? (O/n)",
+        "en": "website copy(ies) call a method the version removed and render 500. Graft the equivalent block from the module view? (Y/n)",
+    },
+    "Cannot check the website copies of": {
+        "fr": "Impossible de vérifier les copies de site de",
+        "en": "Cannot check the website copies of",
+    },
+    "website copy(ies) still call a removed method": {
+        "fr": "copie(s) de site appellent encore une méthode retirée",
+        "en": "website copy(ies) still call a removed method",
+    },
+    "website copy(ies) grafted": {
+        "fr": "copie(s) de site greffée(s)",
+        "en": "website copy(ies) grafted",
+    },
+    "No website copy calls a method the version removed": {
+        "fr": "Aucune copie de site n'appelle une méthode que la version a retirée",
+        "en": "No website copy calls a method the version removed",
+    },
+    "website copy(ies) call a method the version removed": {
+        "fr": "copie(s) de site appellent une méthode que la version a retirée",
+        "en": "website copy(ies) call a method the version removed",
+    },
+    "graft from the module twin": {
+        "fr": "greffe depuis la vue module jumelle",
+        "en": "graft from the module twin",
+    },
+    "the block was edited: kept, to redo by hand": {
+        "fr": "le bloc a été retouché : gardé, à refaire à la main",
+        "en": "the block was edited: kept, to redo by hand",
+    },
+    "no unambiguous equivalent in the module: kept": {
+        "fr": "aucun équivalent sans ambiguïté dans le module : gardé",
+        "en": "no unambiguous equivalent in the module: kept",
+    },
+    "the module dropped the block: kept": {
+        "fr": "le module a retiré le bloc : gardé",
+        "en": "the module dropped the block: kept",
+    },
+    "No sources for the target version:": {
+        "fr": "Aucune source pour la version cible :",
+        "en": "No sources for the target version:",
+    },
+    "A website copy keeps the arch of the version it was edited in: when the module view stops calling a method that the version removes, the copy still calls it and every page that uses it fails at render time. The faulty block is replaced by its equivalent from the module view of the target, only when the copy still holds it exactly as the module shipped it; the rest of the copy is kept.": {
+        "fr": "Une copie de site garde l'arch de la version où on l'a retouchée : quand la vue module cesse d'appeler une méthode que la version retire, la copie l'appelle encore et toute page qui s'en sert échoue au rendu. Le bloc fautif est remplacé par son équivalent dans la vue module de la cible, seulement quand la copie le porte encore exactement tel que le module l'a livré ; le reste de la copie est gardé.",
+        "en": "A website copy keeps the arch of the version it was edited in: when the module view stops calling a method that the version removes, the copy still calls it and every page that uses it fails at render time. The faulty block is replaced by its equivalent from the module view of the target, only when the copy still holds it exactly as the module shipped it; the rest of the copy is kept.",
+    },
+    "Grafted from the module view": {
+        "fr": "Greffé depuis la vue module",
+        "en": "Grafted from the module view",
+    },
+    "Graft failed": {
+        "fr": "Greffe échouée",
+        "en": "Graft failed",
+    },
+    "Graftable, not applied": {
+        "fr": "Greffable, non appliqué",
+        "en": "Graftable, not applied",
+    },
+    "Kept: the block was edited, to redo by hand": {
+        "fr": "Gardé : le bloc a été retouché, à refaire à la main",
+        "en": "Kept: the block was edited, to redo by hand",
+    },
+    "Kept: no unambiguous equivalent in the module view": {
+        "fr": "Gardé : aucun équivalent sans ambiguïté dans la vue module",
+        "en": "Kept: no unambiguous equivalent in the module view",
+    },
+    "Kept: the module view dropped the block": {
+        "fr": "Gardé : la vue module a retiré le bloc",
+        "en": "Kept: the module view dropped the block",
+    },
+    "Checked: nothing to graft": {
+        "fr": "Vérifié : rien à greffer",
+        "en": "Checked: nothing to graft",
+    },
+    "Blocks grafted into website copies": {
+        "fr": "Blocs greffés dans les copies de site",
+        "en": "Blocks grafted into website copies",
+    },
+    "Method": {
+        "fr": "Méthode",
+        "en": "Method",
+    },
     "Carried from the main checkout:": {
         "fr": "Copié du checkout principal :",
         "en": "Carried from the main checkout:",

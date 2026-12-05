@@ -3437,6 +3437,60 @@ def company_dependent_column_rows(progression):
     return lignes
 
 
+def cow_block_graft_rows(progression):
+    """Les blocs fautifs des copies de site, une ligne par bloc et par base.
+
+    `cow_block_grafts` est écrit par le pilote après chaque palier :
+    {base: {version, views, action, error}}. Un bloc greffable prend
+    l'action du relevé (grafted, declined, failed) ; un bloc gardé, son
+    statut (edited, ambiguous, no_equivalent). Un relevé tombé rend une
+    ligne `check_failed`, un relevé sans rien une ligne `nothing_found`.
+    """
+    lignes = []
+    dct = progression.get("cow_block_grafts") or {}
+    if not isinstance(dct, dict):
+        return lignes
+    for base, rec in dct.items():
+        if not isinstance(rec, dict):
+            continue
+        version = rec.get("version") or ""
+
+        def ligne(vue, noms, action, detail="", base=base, version=version):
+            return {
+                "database": base,
+                "version": version,
+                "view": vue,
+                "names": noms,
+                "action": action,
+                "detail": detail,
+            }
+
+        if rec.get("error"):
+            lignes.append(ligne("", "", "check_failed", str(rec["error"])))
+        for vue in rec.get("views") or []:
+            if not isinstance(vue, dict):
+                continue
+            nom_vue = f"[{vue.get('id')}] {vue.get('key') or ''}"
+            for i in vue.get("items") or []:
+                if not isinstance(i, dict):
+                    continue
+                statut = i.get("status") or ""
+                if statut == "graft":
+                    action = rec.get("action") or "graft"
+                    origine = i.get("version") or ""
+                    detail = f"{origine}.0 → {version}" if origine else ""
+                else:
+                    action, detail = statut, str(i.get("where") or "")
+                lignes.append(
+                    ligne(
+                        nom_vue, ", ".join(i.get("names") or []), action, detail
+                    )
+                )
+        if not (rec.get("error") or rec.get("views")):
+            lignes.append(ligne("", "", "nothing_found"))
+    return lignes
+
+
 def view_field_rename_rows(progression):
     """Les champs renommés dans les vues personnalisées, une ligne par
     champ, par vue et par base.
@@ -3685,6 +3739,7 @@ def decisions(
         "company_dependent_columns": company_dependent_column_rows(
             progression
         ),
+        "cow_block_grafts": cow_block_graft_rows(progression),
         "module_actions": module_action_rows(progression),
         "answers": [
             {
@@ -4443,6 +4498,29 @@ COMPANY_DEPENDENT_ACTION = {
 }
 
 
+COW_GRAFT_INTRO = (
+    "A website copy keeps the arch of the version it was edited in: when"
+    " the module view stops calling a method that the version removes, the"
+    " copy still calls it and every page that uses it fails at render time."
+    " The faulty block is replaced by its equivalent from the module view"
+    " of the target, only when the copy still holds it exactly as the"
+    " module shipped it; the rest of the copy is kept."
+)
+
+# Ce qu'est devenue une ligne de `cow_block_grafts`.
+COW_GRAFT_ACTION = {
+    "grafted": "Grafted from the module view",
+    "declined": "Kept: declined",
+    "failed": "Graft failed",
+    "graft": "Graftable, not applied",
+    "edited": "Kept: the block was edited, to redo by hand",
+    "ambiguous": "Kept: no unambiguous equivalent in the module view",
+    "no_equivalent": "Kept: the module view dropped the block",
+    "check_failed": "Check failed",
+    "nothing_found": "Checked: nothing to graft",
+}
+
+
 VIEW_RENAMES_INTRO = (
     "A website copy, an edited view or a view without an updatable xmlid"
     " is reloaded by no module: an expression that reads a field the"
@@ -4534,6 +4612,22 @@ def company_dependent_column_row_html(r):
         f"<tr{classe}><td><code>{esc(r['database'])}</code></td>"
         f"<td>{esc(r['version'])}</td>"
         f"<td><code>{esc(r['column'])}</code></td>"
+        f"<td>{esc(action)}{esc(detail)}</td></tr>"
+    )
+
+
+def cow_block_graft_row_html(r):
+    """Une ligne du tableau des greffes ; ce qui n'est pas greffé est
+    surligné."""
+    action = t(COW_GRAFT_ACTION.get(r["action"], r["action"]))
+    fait = r["action"] in ("grafted", "nothing_found")
+    classe = "" if fait else " class='s-modified'"
+    detail = f" — {r['detail']}" if r["detail"] else ""
+    return (
+        f"<tr{classe}><td><code>{esc(r['database'])}</code></td>"
+        f"<td>{esc(r['version'])}</td>"
+        f"<td>{esc(r['view'])}</td>"
+        f"<td><code>{esc(r['names'])}</code></td>"
         f"<td>{esc(action)}{esc(detail)}</td></tr>"
     )
 
@@ -4828,6 +4922,19 @@ def decisions_html(report):
             f"<th>{esc(t('Version'))}</th><th>{esc(t('Column'))}</th>"
             f"<th>{esc(t('Action'))}</th></tr>"
             + "".join(company_dependent_column_row_html(r) for r in colonnes)
+            + "</table>"
+        )
+    greffes = d.get("cow_block_grafts") or []
+    if greffes:
+        compte = sum(1 for r in greffes if r["action"] != "nothing_found")
+        out.append(
+            f"<h3>{esc(t('Blocks grafted into website copies'))}"
+            f" ({compte})</h3>"
+            f"<p class='sub'>{esc(t(COW_GRAFT_INTRO))}</p>"
+            f"<table><tr><th>{esc(t('Database'))}</th>"
+            f"<th>{esc(t('Version'))}</th><th>{esc(t('View'))}</th>"
+            f"<th>{esc(t('Method'))}</th><th>{esc(t('Action'))}</th></tr>"
+            + "".join(cow_block_graft_row_html(r) for r in greffes)
             + "</table>"
         )
     renommes = d.get("view_field_renames") or []
