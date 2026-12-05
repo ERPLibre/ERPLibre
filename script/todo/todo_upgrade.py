@@ -165,7 +165,7 @@ STEP_OWNED_KEY = {
         "restore_filestore",
     ),
     2: ("state_1_update_all",),
-    4: ("obsolete_model_refs", "view_field_renames"),
+    4: ("obsolete_model_refs", "view_field_renames", "lang_code_repair"),
 }
 
 # Réponses de l'étape 4 indexées par bump de version, une entrée par palier —
@@ -1050,6 +1050,11 @@ MSG_OBSOLETE_REFS = (
 MSG_OBSOLETE_REFS_ASK = (
     "automated or scheduled action(s) would block the update. Remove them?"
     " (Y/n)"
+)
+# La question de repair_lang_codes, entière pour la traduction.
+MSG_LANG_REPAIR_ASK = (
+    "language code(s) the version renames or removes would stop the update."
+    " Repair them before OpenUpgrade? (Y/n)"
 )
 # La question de rename_view_fields, entière pour la traduction.
 MSG_VIEW_RENAMES_ASK = (
@@ -3891,6 +3896,11 @@ class TodoUpgrade:
                 # half migrated, which never recovers. The failure is handled
                 # below by dropping the clone flag so the replay REBUILDS the
                 # intermediate database from the previous version.
+                # Les codes de langue que la cible renomme ou retire : un
+                # script de version qui ne change que res_lang.code tombe
+                # sur la clé d'ir_translation, ou laisse les copies du
+                # code pointer vers une langue disparue.
+                self.repair_lang_codes(database_name_upgrade, next_version)
                 # OpenUpgrade retire aussi ces enregistrements, mais en 13
                 # sa purge échoue sur chaque table et les laisse : les
                 # retirer ici vaut pour chaque version.
@@ -5473,6 +5483,112 @@ class TodoUpgrade:
         self.dct_progression["command_executed"] = self.lst_command_executed
         self.write_config()
         return lst
+
+    def repair_lang_codes(self, database_name, version):
+        """Les codes de langue que la version cible renomme ou retire,
+        portés dans toute la base avant OpenUpgrade.
+
+        Le plan vient de script/odoo/migration/lang_code_repair.py : sa
+        table, puis l'xmlid que le `res.lang.csv` de la cible garde sous
+        un autre code. Le relevé et la réparation se font en SQL, la base
+        n'étant pas encore à la version du code. La réparation tient en
+        une transaction : tout ou rien.
+
+        La question vaut oui par défaut : refuser laisse OpenUpgrade
+        tomber sur la clé d'ir_translation. Chaque langue est gardée dans
+        `lang_code_repair[base]` pour le rapport, avec son action :
+        renamed, merged, declined, failed ; une langue que la cible
+        retire sans correspondance y est listée sous `unresolved`. Un
+        relevé vide y est gardé aussi. Rend la liste des langues, None
+        quand rien n'est à réparer, False quand le relevé a échoué.
+        """
+        from script.odoo.migration import lang_code_repair as lcr
+
+        def noter(lignes, non_resolus, erreur=""):
+            dct = dict(self.dct_progression.get("lang_code_repair") or {})
+            avant = dct.get(database_name) or {}
+            # Une reprise du palier relit une base déjà réparée : le relevé
+            # vide ne doit pas effacer ce que le premier passage a fait.
+            if not lignes and not erreur and isinstance(avant, dict):
+                lignes = [
+                    r
+                    for r in avant.get("rows") or []
+                    if isinstance(r, dict)
+                    and r.get("action") in ("renamed", "merged")
+                ]
+            dct[database_name] = {
+                "version": f"{lcr.major(version)}.0",
+                "rows": lignes,
+                "unresolved": non_resolus,
+                "error": erreur,
+            }
+            self.dct_progression["lang_code_repair"] = dct
+            faites = sum(
+                1 for r in lignes if r.get("action") in ("renamed", "merged")
+            )
+            self.lst_command_executed.append(
+                f"# Language codes on {database_name}:"
+                f" {faites}/{len(lignes)} repaired,"
+                f" {len(non_resolus)} without replacement"
+                + (f", check failed: {erreur}" if erreur else "")
+            )
+            self.dct_progression["command_executed"] = (
+                self.lst_command_executed
+            )
+            self.write_config()
+
+        rapport = lcr.scan(database_name, version)
+        if rapport.get("error"):
+            print(
+                f"⚠️ {t('Cannot check the language codes of')}"
+                f" '{database_name}' : {rapport['error'][-500:]}"
+            )
+            noter([], [], rapport["error"][-500:])
+            return False
+        lignes = [dict(r, action="") for r in rapport.get("rows") or []]
+        non_resolus = list(rapport.get("unresolved") or [])
+        for u in non_resolus:
+            print(
+                f"⚠️ {u['code']} ({', '.join(u['xmlids'])})"
+                f" {t('leaves the target version without a replacement')}"
+            )
+        if not lignes:
+            if not non_resolus:
+                print(
+                    f"✅ {t('No language code to repair')}"
+                    f" (Odoo {lcr.major(version)}.0) — '{database_name}'"
+                )
+            noter([], non_resolus)
+            return None
+        for r in lignes:
+            verbe = t("merged into") if r["merge"] else "→"
+            print(f"🌐 {r['old']} {verbe} {r['new']}")
+        reponse = (
+            self.ask(
+                f"💬 {len(lignes)} {t(MSG_LANG_REPAIR_ASK)} : ",
+                default="y",
+            )
+            .strip()
+            .lower()
+        )
+        if reponse in ("n", "no", "non"):
+            for r in lignes:
+                r["action"] = "declined"
+            noter(lignes, non_resolus)
+            return lignes
+        fait = lcr.apply(database_name, lignes, version)
+        if fait.get("error"):
+            print(
+                f"❌ {t('Language code repair failed, nothing changed')} :"
+                f" {fait['error'][-500:]}"
+            )
+        actions = fait.get("actions") or {}
+        for r in lignes:
+            r["action"] = actions.get(r["old"]) or "failed"
+            if fait.get("error"):
+                r["error"] = fait["error"][-300:]
+        noter(lignes, non_resolus)
+        return lignes
 
     def remove_obsolete_model_refs(self, database_name, version):
         """Les règles automatiques et tâches planifiées qui retiennent un

@@ -3309,6 +3309,81 @@ def obsolete_model_ref_rows(progression):
     return lignes
 
 
+def lang_code_repair_rows(progression):
+    """Les codes de langue réparés avant OpenUpgrade, une ligne par langue
+    et par base.
+
+    `lang_code_repair` est écrit par le pilote avant chaque palier :
+    {base: {version, rows, unresolved, error}}. Une langue que la cible
+    retire sans correspondance rend une ligne `unresolved`, un relevé
+    tombé une ligne `check_failed`, un relevé sans rien à réparer une
+    ligne `nothing_found`.
+    """
+    lignes = []
+    dct = progression.get("lang_code_repair") or {}
+    if not isinstance(dct, dict):
+        return lignes
+
+    def ligne(base, version, ancien, nouveau, action, detail=()):
+        return {
+            "database": base,
+            "version": version,
+            "old": ancien,
+            "new": nouveau,
+            "action": action,
+            # Des fragments, traduits chacun au rendu.
+            "detail": list(detail),
+        }
+
+    for base, rec in dct.items():
+        if not isinstance(rec, dict):
+            continue
+        version = rec.get("version") or ""
+        if rec.get("error"):
+            lignes.append(
+                ligne(
+                    base, version, "", "", "check_failed", [str(rec["error"])]
+                )
+            )
+        for r in rec.get("rows") or []:
+            if not isinstance(r, dict):
+                continue
+            detail = []
+            if r.get("merge"):
+                detail.append("merged into an existing language")
+            if r.get("source") == "xmlid":
+                detail.append("found by the xmlid of the target")
+            if r.get("error"):
+                detail.append(str(r["error"]))
+            lignes.append(
+                ligne(
+                    base,
+                    version,
+                    r.get("old") or "",
+                    r.get("new") or "",
+                    r.get("action") or "",
+                    detail,
+                )
+            )
+        for u in rec.get("unresolved") or []:
+            if not isinstance(u, dict):
+                continue
+            etat = "active" if u.get("active") else "inactive"
+            lignes.append(
+                ligne(
+                    base,
+                    version,
+                    u.get("code") or "",
+                    "",
+                    "unresolved",
+                    [etat, ", ".join(u.get("xmlids") or [])],
+                )
+            )
+        if not (rec.get("error") or rec.get("rows") or rec.get("unresolved")):
+            lignes.append(ligne(base, version, "", "", "nothing_found"))
+    return lignes
+
+
 def view_field_rename_rows(progression):
     """Les champs renommés dans les vues personnalisées, une ligne par
     champ, par vue et par base.
@@ -3553,6 +3628,7 @@ def decisions(
         "foreign_keys": foreign_key_rows(progression),
         "obsolete_model_refs": obsolete_model_ref_rows(progression),
         "view_field_renames": view_field_rename_rows(progression),
+        "lang_code_repair": lang_code_repair_rows(progression),
         "module_actions": module_action_rows(progression),
         "answers": [
             {
@@ -4271,6 +4347,27 @@ OBSOLETE_REF_ACTION = {
 }
 
 
+LANG_REPAIR_INTRO = (
+    "A language code is referenced by ir_translation without cascade,"
+    " copied into partner and template columns, and keys the translated"
+    " values from 16: a version that renames or removes it stops the update"
+    " or leaves those copies dangling. Before OpenUpgrade, the code is"
+    " carried everywhere, or the old language merged into the existing one."
+)
+
+# Ce qu'est devenue une ligne de `lang_code_repair`.
+LANG_REPAIR_ACTION = {
+    "renamed": "Renamed",
+    "merged": "Merged",
+    "absent": "Already repaired",
+    "declined": "Kept: declined",
+    "failed": "Repair failed, nothing changed",
+    "unresolved": "Removed by the version, no replacement known",
+    "check_failed": "Check failed",
+    "nothing_found": "Checked: nothing to repair",
+}
+
+
 VIEW_RENAMES_INTRO = (
     "A website copy, an edited view or a view without an updatable xmlid"
     " is reloaded by no module: an expression that reads a field the"
@@ -4327,6 +4424,23 @@ def view_field_rename_row_html(r):
         f"<td><code>{esc(r['field'])}{esc(nouveau)}</code></td>"
         f"<td><code>{esc(r['model'])}</code></td>"
         f"<td><code>{esc(r['where'])}</code></td>"
+        f"<td>{esc(action)}{esc(detail)}</td></tr>"
+    )
+
+
+def lang_code_repair_row_html(r):
+    """Une ligne du tableau des langues ; ce qui n'est pas réparé est
+    surligné."""
+    action = t(LANG_REPAIR_ACTION.get(r["action"], r["action"]))
+    fait = r["action"] in ("renamed", "merged", "absent", "nothing_found")
+    classe = "" if fait else " class='s-modified'"
+    code = r["old"] + (f" → {r['new']}" if r["new"] else "")
+    detail = " ; ".join(t(x) for x in r["detail"] if x)
+    detail = f" — {detail}" if detail else ""
+    return (
+        f"<tr{classe}><td><code>{esc(r['database'])}</code></td>"
+        f"<td>{esc(r['version'])}</td>"
+        f"<td><code>{esc(code)}</code></td>"
         f"<td>{esc(action)}{esc(detail)}</td></tr>"
     )
 
@@ -4595,6 +4709,19 @@ def decisions_html(report):
             f"<th>{esc(t('Model'))}</th><th>{esc(t('Module'))}</th>"
             f"<th>{esc(t('Reason'))}</th><th>{esc(t('Action'))}</th></tr>"
             + "".join(obsolete_model_ref_row_html(r) for r in refs)
+            + "</table>"
+        )
+    langues = d.get("lang_code_repair") or []
+    if langues:
+        compte = sum(1 for r in langues if r["action"] != "nothing_found")
+        out.append(
+            f"<h3>{esc(t('Language codes repaired before OpenUpgrade'))}"
+            f" ({compte})</h3>"
+            f"<p class='sub'>{esc(t(LANG_REPAIR_INTRO))}</p>"
+            f"<table><tr><th>{esc(t('Database'))}</th>"
+            f"<th>{esc(t('Version'))}</th><th>{esc(t('Language'))}</th>"
+            f"<th>{esc(t('Action'))}</th></tr>"
+            + "".join(lang_code_repair_row_html(r) for r in langues)
             + "</table>"
         )
     renommes = d.get("view_field_renames") or []

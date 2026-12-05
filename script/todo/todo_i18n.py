@@ -31702,6 +31702,70 @@ TRANSLATIONS = {
         "fr": "encore tenu par",
         "en": "still held by",
     },
+    "language code(s) the version renames or removes would stop the update. Repair them before OpenUpgrade? (Y/n)": {
+        "fr": "code(s) de langue que la version renomme ou retire arrêteraient la mise à jour. Les réparer avant OpenUpgrade ? (O/n)",
+        "en": "language code(s) the version renames or removes would stop the update. Repair them before OpenUpgrade? (Y/n)",
+    },
+    "Cannot check the language codes of": {
+        "fr": "Impossible de vérifier les codes de langue de",
+        "en": "Cannot check the language codes of",
+    },
+    "leaves the target version without a replacement": {
+        "fr": "quitte la version cible sans remplaçant",
+        "en": "leaves the target version without a replacement",
+    },
+    "No language code to repair": {
+        "fr": "Aucun code de langue à réparer",
+        "en": "No language code to repair",
+    },
+    "merged into": {
+        "fr": "fusionné dans",
+        "en": "merged into",
+    },
+    "Language code repair failed, nothing changed": {
+        "fr": "Réparation des codes de langue échouée, rien n'a changé",
+        "en": "Language code repair failed, nothing changed",
+    },
+    "Language codes repaired before OpenUpgrade": {
+        "fr": "Codes de langue réparés avant OpenUpgrade",
+        "en": "Language codes repaired before OpenUpgrade",
+    },
+    "A language code is referenced by ir_translation without cascade, copied into partner and template columns, and keys the translated values from 16: a version that renames or removes it stops the update or leaves those copies dangling. Before OpenUpgrade, the code is carried everywhere, or the old language merged into the existing one.": {
+        "fr": "Un code de langue est référencé par ir_translation sans cascade, recopié dans des colonnes des partenaires et des modèles de courriel, et sert de clé aux valeurs traduites dès 16 : une version qui le renomme ou le retire arrête la mise à jour ou laisse ces copies orphelines. Avant OpenUpgrade, le code est porté partout, ou l'ancienne langue fusionnée dans celle qui existe.",
+        "en": "A language code is referenced by ir_translation without cascade, copied into partner and template columns, and keys the translated values from 16: a version that renames or removes it stops the update or leaves those copies dangling. Before OpenUpgrade, the code is carried everywhere, or the old language merged into the existing one.",
+    },
+    "merged into an existing language": {
+        "fr": "fusionné dans une langue existante",
+        "en": "merged into an existing language",
+    },
+    "found by the xmlid of the target": {
+        "fr": "trouvé par l'xmlid de la cible",
+        "en": "found by the xmlid of the target",
+    },
+    "Renamed": {
+        "fr": "Renommé",
+        "en": "Renamed",
+    },
+    "Merged": {
+        "fr": "Fusionné",
+        "en": "Merged",
+    },
+    "Already repaired": {
+        "fr": "Déjà réparé",
+        "en": "Already repaired",
+    },
+    "Repair failed, nothing changed": {
+        "fr": "Réparation échouée, rien n'a changé",
+        "en": "Repair failed, nothing changed",
+    },
+    "Removed by the version, no replacement known": {
+        "fr": "Retiré par la version, aucun remplaçant connu",
+        "en": "Removed by the version, no replacement known",
+    },
+    "Checked: nothing to repair": {
+        "fr": "Vérifié : rien à réparer",
+        "en": "Checked: nothing to repair",
+    },
     "Stopping": {
         "fr": "Arrêt de",
         "en": "Stopping",
