@@ -155,6 +155,45 @@ class TestCertificatsLocaux(unittest.TestCase):
             with self.assertRaises(ValueError):
                 local_cert.issue(self.dossier, ["localhost"], ca_name=nom)
         self.assertFalse(os.path.exists(self.dossier))
+    def test_la_verification_stricte_accepte_le_serveur(self):
+        chemins = local_cert.issue(self.dossier, ["localhost"])
+        verifie = subprocess.run(
+            [
+                "openssl", "verify", "-x509_strict",
+                "-CAfile", chemins["ca_crt"], chemins["server_crt"],
+            ],
+            capture_output=True,
+            text=True,
+        )  # fmt: skip
+        self.assertEqual(verifie.returncode, 0, verifie.stderr)
+
+    def test_un_refus_d_openssl_laisse_l_ancienne_paire(self):
+        chemins = local_cert.issue(self.dossier, ["localhost"])
+        avant = {
+            c: open(chemins[c], "rb").read()
+            for c in ("server_key", "server_crt")
+        }
+        # Une autorité sans identifiant de clé : la signature est refusée.
+        os.unlink(chemins["ca_crt"])
+        subprocess.run(
+            [
+                "openssl", "req", "-x509", "-new", "-key", chemins["ca_key"],
+                "-out", chemins["ca_crt"], "-days", "1",
+                "-subj", "/CN=autorite inventee",
+                "-addext", "subjectKeyIdentifier=none",
+            ],
+            check=True,
+            capture_output=True,
+        )  # fmt: skip
+        with self.assertRaises(subprocess.CalledProcessError):
+            local_cert.issue(self.dossier, ["localhost"])
+        for c, contenu in avant.items():
+            with open(chemins[c], "rb") as f:
+                self.assertEqual(f.read(), contenu)
+        self.assertEqual(
+            sorted(n for n in os.listdir(self.dossier) if n.endswith(".new")),
+            [],
+        )
 
     def test_l_existence_se_constate(self):
         self.assertFalse(local_cert.exists(self.dossier))
