@@ -26,18 +26,39 @@ Ce que l'outil cherche dans ces vues :
   kanban_image()     `kanban_image('res.partner', 'image_small', …)`
   <field name>       dans une vue non QWeb, sur le modèle de la vue
 
-Les renommages viennent de deux sources : les tuples
-(modèle, table, ancien, nouveau) des scripts de migration du fork
-OpenUpgrade de la version cible, lus par analyse syntaxique, une table
-tenue ici (`CURATED`) pour ceux qu'OpenUpgrade fait autrement qu'en
-renommant — les champs image d'Odoo 13, recopiés par pièce jointe — et,
-en 13, tout modèle du registre de la cible qui porte `image.mixin`
-(`registry_renames`). Le fork l'emporte quand plusieurs sources nomment
-le même (modèle, champ), puis la table.
+Les renommages viennent de six sources, par ordre de préséance quand
+plusieurs nomment le même (modèle, champ) (`all_renames`) :
+
+  openupgrade           les tuples (modèle, table, ancien, nouveau) des
+                        scripts de migration du fork OpenUpgrade de la
+                        version cible, lus par analyse syntaxique
+  curated               une table tenue ici (`CURATED`) pour ceux
+                        qu'OpenUpgrade fait autrement qu'en renommant —
+                        les champs image d'Odoo 13, recopiés par pièce
+                        jointe
+  registry              en 13, tout modèle du registre de la cible qui
+                        porte `image.mixin` (`registry_renames`)
+  openupgrade_legacy    un script qui recopie une colonne mise de côté
+                        (`get_legacy_name("ancien")`) dans un champ que
+                        l'analyse du même dossier note NEW, l'ancien y
+                        étant DEL (`legacy_renames`)
+  openupgrade_analysis  une paire DEL/NEW de l'analyse du fork, sur un
+                        même modèle, aux noms apparentés et aux types
+                        compatibles, seule de chacun (`pair_analysis`)
+  registry_suffix       un `X_date` devenu `X_datetime` que seul le
+                        registre de la cible révèle — un champ calculé
+                        non stocké n'est ni dans les scripts ni dans
+                        l'analyse (`suffix_renames`)
+
+Les paires de l'analyse recoupent le plus souvent un tuple du fork :
+elles servent de repli là où une source supérieure se trompe de champ.
 
 Un renommage ne s'applique que si le registre de la cible le confirme :
-le modèle existe, porte le nouveau champ et n'a plus l'ancien. Le
-registre est lu par un `odoo-bin shell` de la version active.
+le modèle existe, porte le nouveau champ et n'a plus l'ancien. La
+préséance ne départage que des renommages confirmés : celui qu'une
+source supérieure propose et que le registre refuse cède la place au
+suivant. Le registre est lu par un `odoo-bin shell` de la version
+active.
 
 Une expression ne dit pas le modèle de son objet. Une variable posée
 dans l'arch le donne : `t-set="v" t-value="a.b"` et `t-foreach="a.b"
@@ -306,15 +327,388 @@ def registry_renames(version, models, known=()):
     return lst
 
 
-def all_renames(version, root="."):
-    """Les deux sources, le fork l'emportant sur un même (modèle, champ)."""
-    lst = list(openupgrade_renames(version, root))
-    vus = {(r["model"], r["old"]) for r in lst}
-    for r in curated_renames(version):
-        if (r["model"], r["old"]) not in vus:
-            vus.add((r["model"], r["old"]))
-            lst.append(r)
+# Une ligne de champ d'une analyse d'OpenUpgrade :
+# `module / modèle / champ (type) : DEL|NEW suite`.
+RE_ANALYSIS = re.compile(
+    r"^\s*(?P<module>[\w.]+)\s*/\s*(?P<model>[\w.]+)\s*/\s*"
+    r"(?P<field>[A-Za-z_]\w*)\s*\((?P<type>\w+)\)\s*:\s*"
+    r"(?P<kind>DEL|NEW)\b(?P<rest>.*)$"
+)
+RE_RELATION = re.compile(r"relation:\s*([\w.]+)")
+RE_IDENT = re.compile(r"[a-z_][a-z0-9_]*")
+
+
+def openupgrade_dirs(version, root="."):
+    """Les dossiers `<module>/<version>.*` du fork : scripts et analyses
+    d'un même module, dans les deux dispositions d'`openupgrade_scripts`."""
+    base = openupgrade_root(version, root)
+    motifs = (
+        f"addons/*/migrations/{version}.0*",
+        f"odoo/addons/*/migrations/{version}.0*",
+        f"openupgrade_scripts/scripts/*/{version}.0*",
+    )
+    return sorted(
+        {
+            d
+            for m in motifs
+            for d in glob.glob(os.path.join(base, m))
+            if os.path.isdir(d)
+        }
+    )
+
+
+def read_text(chemin):
+    try:
+        with open(chemin, encoding="utf-8") as fichier:
+            return fichier.read()
+    except (OSError, UnicodeDecodeError):
+        return ""
+
+
+def analysis_text(dossier):
+    """Le texte des analyses d'un dossier : `upgrade_analysis*.txt`
+    depuis la 14, `openupgrade_analysis*.txt` avant."""
+    chemins = sorted(
+        glob.glob(os.path.join(dossier, "upgrade_analysis*.txt"))
+        + glob.glob(os.path.join(dossier, "openupgrade_analysis*.txt"))
+    )
+    return "\n".join(read_text(c) for c in chemins)
+
+
+def analysis_fields(texte):
+    """{(modèle, champ): (DEL|NEW, type, relation)} d'une analyse.
+
+    Une même ligne lue dans l'analyse et sa copie `_work` ne compte
+    qu'une fois ; un champ à la fois DEL et NEW sur un modèle (deux
+    modules) n'est ni l'un ni l'autre et est écarté.
+    """
+    vus = {}
+    doubles = set()
+    for ligne in (texte or "").splitlines():
+        m = RE_ANALYSIS.match(ligne)
+        if not m:
+            continue
+        cle = (m.group("model"), m.group("field"))
+        relation = RE_RELATION.search(m.group("rest"))
+        valeur = (
+            m.group("kind"),
+            m.group("type"),
+            relation.group(1) if relation else None,
+        )
+        if cle in vus and vus[cle][0] != valeur[0]:
+            doubles.add(cle)
+        vus.setdefault(cle, valeur)
+    return {c: v for c, v in vus.items() if c not in doubles}
+
+
+def compatible_types(ancien, nouveau):
+    """Même type, même comodèle quand les deux en nomment un ; ou une
+    date devenue datetime."""
+    if (ancien[1], nouveau[1]) == ("date", "datetime"):
+        return True
+    if ancien[1] != nouveau[1]:
+        return False
+    return not (ancien[2] and nouveau[2] and ancien[2] != nouveau[2])
+
+
+def related_names(ancien, nouveau, modele):
+    """Le nouveau nom dérive-t-il de l'ancien ?
+
+    Trois formes : `X_date` → `X_datetime` ; l'ancien nom suffixé
+    (`amount` → `amount_total`) ; l'ancien nom préfixé d'un mot qui est
+    un segment du nom du modèle (`type` → `alarm_type` sur
+    `x.alarm`). Un préfixe étranger au modèle (`state` → `kanban_state`,
+    `account_id` → `other_account_id`) nomme le plus souvent un AUTRE
+    champ, ajouté au palier où l'ancien disparaît : il ne s'apparie pas.
+    """
+    if ancien == nouveau:
+        return False
+    if ancien.endswith("date") and nouveau == ancien + "time":
+        return True
+    if nouveau.startswith(ancien + "_"):
+        return True
+    if not nouveau.endswith("_" + ancien):
+        return False
+    prefixe = nouveau[: -len(ancien) - 1]
+    return bool(set(prefixe.split("_")) & set(re.split(r"[._]", modele)))
+
+
+def pair_analysis(champs):
+    """[(modèle, ancien, nouveau)] des paires DEL/NEW d'une analyse.
+
+    Sur un même modèle, un champ DEL et un champ NEW forment une paire
+    quand le nouveau nom dérive de l'ancien (`related_names`) et que
+    leurs types sont compatibles (`compatible_types`). La paire doit
+    être la seule de chacun des deux : un DEL à deux NEW possibles, ou
+    un NEW que deux DEL revendiquent, ne donne rien. Deux noms sans
+    rapport ne s'apparient jamais, même seuls de leur type sur le
+    modèle : un champ supprimé et un champ ajouté au même palier ne sont
+    pas pour autant le même.
+    """
+    supprimes = {}
+    ajoutes = {}
+    for (modele, champ), valeur in champs.items():
+        cible = supprimes if valeur[0] == "DEL" else ajoutes
+        cible.setdefault(modele, {})[champ] = valeur
+    paires = []
+    for modele in sorted(supprimes):
+        candidats = {}
+        for ancien, va in supprimes[modele].items():
+            for nouveau, vn in ajoutes.get(modele, {}).items():
+                lies = related_names(ancien, nouveau, modele)
+                if lies and compatible_types(va, vn):
+                    candidats.setdefault(ancien, []).append(nouveau)
+        revendiques = {}
+        for ancien, nouveaux in candidats.items():
+            for nouveau in nouveaux:
+                revendiques[nouveau] = revendiques.get(nouveau, 0) + 1
+        for ancien in sorted(candidats):
+            nouveaux = candidats[ancien]
+            if len(nouveaux) == 1 and revendiques[nouveaux[0]] == 1:
+                paires.append((modele, ancien, nouveaux[0]))
+    return paires
+
+
+def legacy_pairs_in_source(texte):
+    """[(ancien, [chaînes])] des appels qui lisent une colonne mise de
+    côté.
+
+    Un script met une colonne de côté (`rename_columns` vers None, ou
+    vers `get_legacy_name(ancien)`) puis en recopie la valeur par un
+    appel qui porte `get_legacy_name("ancien")` en argument : les autres
+    chaînes de l'appel, des noms possibles du champ qui reçoit la
+    valeur, sont rendues sans être départagées. Un script illisible ne
+    rend rien.
+    """
+    try:
+        arbre = ast.parse(texte)
+    except (SyntaxError, ValueError):
+        return []
+    trouves = []
+    for noeud in ast.walk(arbre):
+        if not isinstance(noeud, ast.Call):
+            continue
+        anciens = []
+        chaines = []
+        for arg in list(noeud.args) + [k.value for k in noeud.keywords]:
+            ancien = legacy_argument(arg)
+            if ancien:
+                anciens.append(ancien)
+            elif isinstance(arg, ast.Constant) and isinstance(
+                arg.value, str
+            ):
+                if RE_IDENT.fullmatch(arg.value):
+                    chaines.append(arg.value)
+        for ancien in anciens:
+            autres = [c for c in chaines if c != ancien]
+            if autres and (ancien, autres) not in trouves:
+                trouves.append((ancien, autres))
+    return trouves
+
+
+def legacy_argument(noeud):
+    """`ancien` quand le nœud est `….get_legacy_name("ancien")`."""
+    if not isinstance(noeud, ast.Call) or len(noeud.args) != 1:
+        return None
+    fonction = noeud.func
+    nom = getattr(fonction, "attr", None) or getattr(fonction, "id", None)
+    arg = noeud.args[0]
+    if nom != "get_legacy_name":
+        return None
+    if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+        return arg.value
+    return None
+
+
+def legacy_renames(dossier, champs):
+    """[(modèle, ancien, nouveau)] des recopies d'une colonne mise de
+    côté, dans un dossier de scripts du fork.
+
+    L'appel ne dit pas le modèle : l'analyse du même dossier le donne.
+    La recopie n'est retenue que si l'analyse note, sur un même modèle,
+    l'ancien champ DEL et une seule des chaînes de l'appel NEW, d'un type
+    compatible (`compatible_types`) — ce qui écarte la table, le modèle
+    ou le nom de colonne qu'un appel porte aussi, et le champ qui change
+    de nature (un many2one recopié dans un many2many, un booléen dans
+    une sélection) : l'expression qui lisait l'ancien n'y lirait pas la
+    même chose.
+    """
+    paires = []
+    for chemin in sorted(glob.glob(os.path.join(dossier, "*.py"))):
+        for ancien, chaines in legacy_pairs_in_source(read_text(chemin)):
+            modeles = {
+                m
+                for (m, f), v in champs.items()
+                if f == ancien and v[0] == "DEL"
+            }
+            for modele in sorted(modeles):
+                nouveaux = {
+                    c
+                    for c in chaines
+                    if champs.get((modele, c), ("",))[0] == "NEW"
+                    and compatible_types(
+                        champs[(modele, ancien)], champs[(modele, c)]
+                    )
+                }
+                if len(nouveaux) != 1:
+                    continue
+                paire = (modele, ancien, nouveaux.pop())
+                if paire not in paires:
+                    paires.append(paire)
+    return paires
+
+
+def analysis_renames(version, root="."):
+    """[{model, old, new, source}] que les dossiers du fork laissent
+    déduire sans tuple de renommage : les recopies d'une colonne mise de
+    côté (`openupgrade_legacy`), puis les paires DEL/NEW de l'analyse
+    (`openupgrade_analysis`). La première l'emporte sur un même
+    (modèle, champ)."""
+    legacy, paires = [], []
+    for dossier in openupgrade_dirs(version, root):
+        champs = analysis_fields(analysis_text(dossier))
+        if not champs:
+            continue
+        legacy.extend(legacy_renames(dossier, champs))
+        paires.extend(pair_analysis(champs))
+    lst = []
+    vus = set()
+    for source, triplets in (
+        ("openupgrade_legacy", legacy),
+        ("openupgrade_analysis", paires),
+    ):
+        for modele, ancien, nouveau in triplets:
+            if (modele, ancien) in vus:
+                continue
+            vus.add((modele, ancien))
+            lst.append(
+                {
+                    "model": modele,
+                    "old": ancien,
+                    "new": nouveau,
+                    "source": source,
+                }
+            )
     return lst
+
+
+def suffix_renames(models, known=(), mentioned=None):
+    """[{model, old, new, source}] des `X_date` devenus `X_datetime`.
+
+    Un champ calculé non stocké n'a ni colonne ni ligne d'analyse : son
+    renommage n'est écrit nulle part dans le fork. Le registre de la
+    cible le laisse déduire pour la seule forme date → datetime : un
+    modèle qui porte `X_datetime` sans `X_date` reçoit le renommage,
+    pourvu qu'AUCUN modèle de la cible ne porte encore `X_date` — sinon
+    une vue qui le nomme peut viser ce modèle-là. `mentioned`, quand il
+    est donné, est le texte des vues : un ancien nom qui n'y paraît pas
+    comme identifiant entier n'est pas proposé — `X_datetime` ne compte
+    pas pour `X_date`. `known` : les (modèle, ancien) d'une autre
+    source, qui l'emportent.
+    """
+    connus = set(known)
+    noms = None if mentioned is None else names_in(mentioned)
+    gardes = set()
+    for champs in (models or {}).values():
+        gardes.update(champs or ())
+    lst = []
+    for modele in sorted(models or {}):
+        champs = set(models[modele] or ())
+        for nouveau in sorted(champs):
+            if not nouveau.endswith("_datetime"):
+                continue
+            ancien = nouveau[: -len("time")]
+            if ancien in gardes or (modele, ancien) in connus:
+                continue
+            if noms is not None and ancien not in noms:
+                continue
+            lst.append(
+                {
+                    "model": modele,
+                    "old": ancien,
+                    "new": nouveau,
+                    "source": "registry_suffix",
+                }
+            )
+    return lst
+
+
+def names_in(text):
+    """L'ensemble des identifiants entiers d'un texte."""
+    if isinstance(text, (set, frozenset)):
+        return text
+    return set(RE_NAME.findall(text or ""))
+
+
+def confirmed(rename, models):
+    """Le registre `models` confirme-t-il ce renommage : le modèle
+    existe, porte le nouveau champ et n'a plus l'ancien ? C'est la
+    règle d'`Index`."""
+    champs = models.get(rename["model"])
+    return (
+        champs is not None
+        and rename["new"] in champs
+        and rename["old"] not in champs
+    )
+
+
+def merge(*sources, accepts=None):
+    """Les renommages des sources, un seul par (modèle, champ).
+
+    La première source qui nomme un (modèle, champ) l'emporte. Avec
+    `accepts`, un renommage qu'il refuse cède la place au premier d'une
+    source suivante qu'il accepte, à la même position ; si aucun n'est
+    accepté, le premier reste, pour que le refus soit rapporté.
+    """
+    retenus = {}
+    for source in sources:
+        for r in source:
+            cle = (r["model"], r["old"])
+            if cle not in retenus:
+                retenus[cle] = r
+            elif (
+                accepts is not None
+                and not accepts(retenus[cle])
+                and accepts(r)
+            ):
+                retenus[cle] = r
+    return list(retenus.values())
+
+
+def fork_renames(version, root="."):
+    """(écrits, déduits) : les renommages que le fork ou la table
+    ÉCRIVENT — tuples du fork, puis table —, et ceux qui se DÉDUISENT
+    du fork — recopies d'une colonne mise de côté, paires de
+    l'analyse. Ni l'un ni l'autre ne lit le registre."""
+    ecrits = merge(
+        openupgrade_renames(version, root), curated_renames(version)
+    )
+    return ecrits, analysis_renames(version, root)
+
+
+def all_renames(version, root=".", models=None, mentioned=None, fork=None):
+    """Toutes les sources, par ordre de préséance sur un même (modèle,
+    champ) : ce que le fork ou la table écrivent, puis l'image.mixin du
+    registre en 13, puis ce qui se déduit du fork, enfin le suffixe
+    date → datetime du registre.
+
+    `models` : {modèle: [champs]} de la cible ; sans lui, les deux
+    sources du registre sont omises. Avec lui, la préséance ne vaut
+    qu'entre renommages que le registre confirme : celui d'une source
+    supérieure que le registre refuse cède la place au suivant.
+    `mentioned` : voir `suffix_renames`. `fork` : le rendu de
+    `fork_renames`, s'il est déjà lu.
+    """
+    ecrits, deduits = fork or fork_renames(version, root)
+    if models is None:
+        return merge(ecrits, deduits)
+    return merge(
+        ecrits,
+        registry_renames(version, models),
+        deduits,
+        suffix_renames(models, mentioned=mentioned),
+        accepts=lambda r: confirmed(r, models),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -566,7 +960,13 @@ class Rewriter:
         return verdict[1]["new"]
 
     def expression(self, texte, where):
-        """Réécrire une expression Python de QWeb."""
+        """Réécrire une expression Python de QWeb.
+
+        Un renommage date → datetime d'une chaîne qui part d'une variable
+        remplace la chaîne par `as_date` : le reste de l'expression lit une
+        date, comme avant. Un t-field garde le chemin nu, que le widget
+        lit ; une chaîne dont un segment précédent est aussi renommé, ou
+        qui part d'une parenthèse, ne prend que le nouveau nom."""
         remplacements = []
         chaines = string_spans(texte)
         for m in RE_IMAGE_URL.finditer(texte):
@@ -593,6 +993,7 @@ class Rewriter:
             else:
                 base, debut = noms[0].group(0), 1
             suite = texte[m.end() :].lstrip()
+            renomme = False
             for i in range(debut, len(noms)):
                 if i == len(noms) - 1 and suite.startswith("("):
                     break
@@ -601,7 +1002,27 @@ class Rewriter:
                 nouveau = self.decide(
                     noms[i].group(0), where, receiver=recepteur
                 )
+                if (
+                    nouveau
+                    and base
+                    and not renomme
+                    and where != "t-field"
+                    and date_to_datetime(noms[i].group(0), nouveau)
+                ):
+                    chemin = (
+                        texte[m.start() : m.start() + noms[i].start()]
+                        + nouveau
+                    )
+                    remplacements.append(
+                        (
+                            m.start(),
+                            m.start() + noms[i].end(),
+                            as_date(re.sub(r"\s+", "", chemin)),
+                        )
+                    )
+                    break
                 if nouveau:
+                    renomme = True
                     remplacements.append(
                         (
                             m.start() + noms[i].start(),
@@ -677,6 +1098,19 @@ class Rewriter:
         nouveau = self.decide(nom, "field", model=self.view_model)
         if nouveau:
             el.set("name", nouveau)
+
+
+def date_to_datetime(ancien, nouveau):
+    """Vrai pour un renommage `X_date` → `X_datetime` : Odoo y fait d'un
+    champ Date un champ Datetime, et une expression qui comparait la valeur
+    à une date lève TypeError sous le nouveau nom."""
+    return ancien.endswith("_date") and nouveau == ancien + "time"
+
+
+def as_date(chemin):
+    """L'expression qui rend ce que rendait le champ Date d'avant : la
+    date du Datetime, ou False quand il est vide."""
+    return f"({chemin} and {chemin}.date())"
 
 
 def apply_spans(texte, remplacements):
@@ -880,13 +1314,23 @@ def scan(
         rapport["error"] = f"version: {version}"
         return rapport
     rapport["version"] = f"{version}.0"
-    renommages = all_renames(version, root)
-    if not renommages:
-        return rapport
     jsonb = fcr.arch_is_jsonb(database)
     vues = customized_views(database, jsonb)
     if vues is None:
         rapport["error"] = f"{t('Cannot read the database: ')}{database}"
+        return rapport
+    if not vues:
+        return rapport
+    fork = fork_renames(version, root)
+    noms = names_in("\n".join(str(v.get("arch") or "") for v in vues))
+    # Sans renommage du fork ni de la table, seul le suffixe date →
+    # datetime peut encore proposer : sans `X_date` dans les vues, le
+    # shell du registre n'apprendrait rien.
+    if (
+        registry is None
+        and not any(fork)
+        and not any(n.endswith("_date") for n in noms)
+    ):
         return rapport
     if registry is None:
         try:
@@ -895,8 +1339,8 @@ def scan(
             rapport["error"] = str(exc)[-500:]
             return rapport
     modeles, relations = split_registry(registry)
-    renommages = renommages + registry_renames(
-        version, modeles, {(r["model"], r["old"]) for r in renommages}
+    renommages = all_renames(
+        version, root, models=modeles, mentioned=noms, fork=fork
     )
     index = Index(renommages, modeles, relations)
     rapport["registry"] = registry
