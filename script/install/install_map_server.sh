@@ -16,7 +16,7 @@
 #        bash install_map_server.sh
 #
 # Entrées (variables d'environnement) :
-#   MAP_PBF_URL       extrait .osm.pbf de la région (obligatoire)
+#   MAP_PBF_URL       extrait .osm.pbf de la région, en https (obligatoire)
 #   MAP_NAME          nom de la carte, [a-z0-9_-]+ (défaut : region)
 #   MAP_BASE_URL      URL publique https du serveur (obligatoire)
 #   MAP_PORT          port d'écoute de nginx (défaut : 8443)
@@ -34,6 +34,19 @@
 #   HTTPS est OBLIGATOIRE. L'application n'accepte que des sources https : un
 #   serveur en clair lui serait inutilisable. Sans certificat et sans
 #   MAP_BEHIND_PROXY=1, le script s'arrête avant d'écrire quoi que ce soit.
+#
+#   Tout téléchargement passe par telecharger(), qui n'accepte que https,
+#   redirections comprises : un extrait, un jar ou une archive reçus en
+#   clair se remplacent en route, et ce qu'ils contiennent est lu ou
+#   exécuté en root.
+#
+#   Planetiler est figé à une version construite pour Java 21, et son jar
+#   vérifié par empreinte SHA-256 : à partir de 0.11, Planetiler exige
+#   Java 25, absent des dépôts d'Ubuntu 24.04.
+#
+#   Le style d'OpenFreeMap vient du réseau : ses URLs glyphs et sprite ne
+#   sont suivies que si elles sont en https sur l'hôte du style lui-même,
+#   sans redirection, et chaque fichier est écrit sous WEB_ROOT seulement.
 #
 #   Martin et OSRM n'écoutent que sur 127.0.0.1 : nginx seul est exposé, et
 #   pose seul les en-têtes CORS. Les leurs sont masqués, car une réponse qui
@@ -77,6 +90,10 @@ MARTIN_UNIT="/etc/systemd/system/erplibre-map-martin.service"
 NGINX_CONF="/etc/nginx/conf.d/erplibre-map.conf"
 STYLE_SOURCE_URL="https://tiles.openfreemap.org/styles/liberty"
 OSRM_IMAGE="ghcr.io/project-osrm/osrm-backend"
+# Dernière version de Planetiler construite pour Java 21, et l'empreinte
+# SHA-256 de son planetiler.jar publié.
+PLANETILER_VERSION="v0.10.2"
+PLANETILER_SHA256="f310bd0413e2e4512b27f4046d418664e8e1d3bf31603c2a70e23de06c167e4d"
 # Version de Martin prise si l'API GitHub ne répond pas.
 MARTIN_FALLBACK_TAG="martin-v2.0.0"
 
@@ -86,6 +103,13 @@ MARTIN_FALLBACK_TAG="martin-v2.0.0"
 
 log() { echo "[MAP] $*"; }
 die() { echo "[MAP] ERREUR : $*" >&2; exit 1; }
+
+# curl restreint à https, y compris pour chaque redirection suivie : sans
+# --proto, curl accepte file://, gopher://, http://... Les autres options
+# sont passées telles quelles.
+telecharger() {
+    curl --proto '=https' --proto-redir '=https' "$@"
+}
 
 check_root() {
     if [ "$EUID" -ne 0 ]; then
@@ -140,8 +164,9 @@ validate_inputs() {
             "seulement. Le nom entre dans des chemins de fichiers."
     fi
     case "${MAP_PBF_URL}" in
-        https://?*.osm.pbf | http://?*.osm.pbf) ;;
-        *) die "MAP_PBF_URL doit viser un extrait .osm.pbf (reçu : « ${MAP_PBF_URL} »)." ;;
+        https://?*.osm.pbf) ;;
+        *) die "MAP_PBF_URL doit viser un extrait .osm.pbf en https://" \
+            "(reçu : « ${MAP_PBF_URL} »)." ;;
     esac
     case "${MAP_BASE_URL}" in
         https://?*) ;;
@@ -295,31 +320,84 @@ render_martin_config() {
 
 # Liste, une par ligne « <chemin sous WEB_ROOT><TAB><URL> », les polices et
 # sprites à télécharger, pris aux URLs glyphs et sprite du style lui-même.
-# Une pile de polices dont le nom porterait « / » ou commencerait par « . »
-# sortirait de WEB_ROOT/fonts : elle arrête le script.
+# Le style vient du réseau, il est donc vérifié avant de rien lister :
+#   - glyphs et sprite commencent par « https://<hôte de STYLE_SOURCE_URL>/ »,
+#     testé sur la chaîne brute : urlsplit retire \t, \r et \n avant
+#     d'analyser, et verrait l'hôte attendu dans une URL qui en porte ;
+#   - aucune chaîne (URL ou pile) ne porte de caractère de contrôle, qui
+#     ajouterait une ligne ou une colonne à la sortie ;
+#   - une pile dont le nom porte « / » ou commence par « . » sortirait de
+#     WEB_ROOT/fonts.
+# Le premier refus arrête le script, sortie standard vide.
 list_style_assets() {
-    python3 -I - "$1" "${SCRIPT_DIR}" "${MAP_NAME}" <<'PY'
+    python3 -I - "$1" "${SCRIPT_DIR}" "${MAP_NAME}" "${STYLE_SOURCE_URL}" <<'PY'
 import json
 import sys
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 sys.path.insert(0, sys.argv[2])
 from map_style_rewrite import font_stacks
 
+
+def porte_un_controle(texte):
+    return any(ord(c) < 0x20 or ord(c) == 0x7F for c in texte)
+
+
+hote = urlsplit(sys.argv[4]).hostname
 with open(sys.argv[1], encoding="utf-8") as flux:
     style = json.load(flux)
 glyphs, sprite = style.get("glyphs"), style.get("sprite")
 if not isinstance(glyphs, str) or not isinstance(sprite, str):
     sys.exit("Le style doit porter des URLs glyphs et sprite simples.")
+prefixe = "https://%s/" % hote
+for nom, url in (("glyphs", glyphs), ("sprite", sprite)):
+    morceaux = urlsplit(url)
+    if (
+        porte_un_controle(url)
+        or not url.startswith(prefixe)
+        or morceaux.scheme != "https"
+        or morceaux.hostname != hote
+    ):
+        sys.exit(
+            "URL %s du style refusée : seule %s est acceptée, l'hôte du style"
+            " lui-même (reçu : %r)." % (nom, prefixe, url)
+        )
+lignes = []
 for pile in font_stacks(style):
-    if "/" in pile or pile.startswith("."):
+    if porte_un_controle(pile) or "/" in pile or pile.startswith("."):
         sys.exit("Nom de pile de polices refusé : %r" % pile)
     for plage in ("0-255", "256-511"):
         url = glyphs.replace("{fontstack}", quote(pile, safe=","))
-        print("fonts/%s/%s.pbf\t%s" % (pile, plage, url.replace("{range}", plage)))
+        lignes.append(
+            "fonts/%s/%s.pbf\t%s" % (pile, plage, url.replace("{range}", plage))
+        )
 for suffixe in (".json", ".png", "@2x.json", "@2x.png"):
-    print("sprites/%s%s\t%s%s" % (sys.argv[3], suffixe, sprite, suffixe))
+    lignes.append("sprites/%s%s\t%s%s" % (sys.argv[3], suffixe, sprite, suffixe))
+print("\n".join(lignes))
 PY
+}
+
+# Télécharge sous WEB_ROOT chaque ligne « <chemin><TAB><URL> » de <tsv>.
+# Toutes les lignes sont vérifiées avant le premier téléchargement : un
+# chemin qui n'a pas la forme fonts/<pile>/<plage>.pbf ou
+# sprites/<nom>[@2x].(json|png), qui porte « .. » ou un caractère de
+# contrôle, arrête le script sans rien écrire. Aucune redirection n'est
+# suivie : l'hôte vérifié par list_style_assets est celui qui répond.
+download_style_assets() {
+    local tsv="$1" dest url
+    while IFS=$'\t' read -r dest url; do
+        if [[ "$dest" == *..* ]] || [[ "$dest" =~ [[:cntrl:]] ]] ||
+            ! [[ "$dest" =~ ^fonts/[^/.][^/]*/[0-9]+-[0-9]+\.pbf$ ||
+                "$dest" =~ ^sprites/[a-z0-9_-]+(@2x)?\.(json|png)$ ]]; then
+            die "Chemin de police ou de sprite refusé : « ${dest} »."
+        fi
+        [[ "$url" == https://* ]] || die "URL refusée pour ${dest} : « ${url} »."
+    done <"$tsv"
+    while IFS=$'\t' read -r dest url; do
+        mkdir -p "$(dirname "${WEB_ROOT}/${dest}")"
+        telecharger -fsSL --max-redirs 0 -o "${WEB_ROOT}/${dest}.part" "$url"
+        mv -f "${WEB_ROOT}/${dest}.part" "${WEB_ROOT}/${dest}"
+    done <"$tsv"
 }
 
 # Remplace <final> par <tmp> d'un seul rename, seulement si <tmp> est non
@@ -355,21 +433,31 @@ install_packages() {
 download_pbf() {
     local pbf="$1"
     log "Téléchargement de ${MAP_PBF_URL}..."
-    curl -fL --retry 3 -o "${pbf}.part" "${MAP_PBF_URL}"
+    telecharger -fL --retry 3 -o "${pbf}.part" "${MAP_PBF_URL}"
     mv -f "${pbf}.part" "${pbf}"
 }
 
+# Le jar de PLANETILER_VERSION est gardé en cache sous son nom de version et
+# retéléchargé seulement si son empreinte ne vaut pas PLANETILER_SHA256. Un
+# jar téléchargé dont l'empreinte diffère est effacé sans être lancé.
 build_tiles() {
     local pbf="$1" tmp="$2"
+    local jar="${PLANETILER_DIR}/planetiler-${PLANETILER_VERSION}.jar"
     mkdir -p "${PLANETILER_DIR}" "$(dirname "$tmp")"
-    curl -fsSL -o "${PLANETILER_DIR}/planetiler.jar.part" \
-        "https://github.com/onthegomap/planetiler/releases/latest/download/planetiler.jar"
-    mv -f "${PLANETILER_DIR}/planetiler.jar.part" "${PLANETILER_DIR}/planetiler.jar"
+    if ! echo "${PLANETILER_SHA256}  ${jar}" | sha256sum -c --status 2>/dev/null; then
+        telecharger -fsSL -o "${jar}.part" \
+            "https://github.com/onthegomap/planetiler/releases/download/${PLANETILER_VERSION}/planetiler.jar"
+        if ! echo "${PLANETILER_SHA256}  ${jar}.part" | sha256sum -c --status; then
+            rm -f "${jar}.part"
+            die "Planetiler ${PLANETILER_VERSION} : empreinte SHA-256 inattendue, jar refusé."
+        fi
+        mv -f "${jar}.part" "$jar"
+    fi
     rm -f "$tmp"
-    log "Construction des tuiles (Planetiler)..."
+    log "Construction des tuiles (Planetiler ${PLANETILER_VERSION})..."
     # Planetiler range ses sources et ses fichiers de travail sous data/ du
     # dossier courant.
-    (cd "${PLANETILER_DIR}" && java -jar planetiler.jar --osm-path="${pbf}" \
+    (cd "${PLANETILER_DIR}" && java -jar "$jar" --osm-path="${pbf}" \
         --download --output="${tmp}" --force)
 }
 
@@ -382,7 +470,7 @@ install_martin() {
     esac
     # Le dépôt de Martin publie plusieurs crates : la dernière version du
     # serveur est la première étiquette « martin-v », pas « latest ».
-    tag="$(curl -fsSL "https://api.github.com/repos/maplibre/martin/releases?per_page=30" \
+    tag="$(telecharger -fsSL "https://api.github.com/repos/maplibre/martin/releases?per_page=30" \
         2>/dev/null | grep -o '"tag_name": *"martin-v[^"]*"' | head -1 |
         sed 's/.*"\(martin-v[^"]*\)"/\1/')" || true
     if [ -z "$tag" ]; then
@@ -390,7 +478,7 @@ install_martin() {
         log "API GitHub injoignable, Martin ${tag}."
     fi
     travail="$(mktemp -d)"
-    curl -fsSL -o "${travail}/martin.tar.gz" \
+    telecharger -fsSL -o "${travail}/martin.tar.gz" \
         "https://github.com/maplibre/martin/releases/download/${tag}/martin-${arch}-unknown-linux-musl.tar.gz"
     tar -xzf "${travail}/martin.tar.gz" -C "$travail"
     binaire="$(find "$travail" -name martin -type f | head -1)"
@@ -412,15 +500,11 @@ configure_martin() {
 }
 
 install_style() {
-    local travail dest url
+    local travail
     travail="$(mktemp -d)"
-    curl -fsSL -o "${travail}/style.json" "${STYLE_SOURCE_URL}"
+    telecharger -fsSL --max-redirs 0 -o "${travail}/style.json" "${STYLE_SOURCE_URL}"
     list_style_assets "${travail}/style.json" >"${travail}/assets.tsv"
-    while IFS=$'\t' read -r dest url; do
-        mkdir -p "$(dirname "${WEB_ROOT}/${dest}")"
-        curl -fsSL -o "${WEB_ROOT}/${dest}.part" "$url"
-        mv -f "${WEB_ROOT}/${dest}.part" "${WEB_ROOT}/${dest}"
-    done <"${travail}/assets.tsv"
+    download_style_assets "${travail}/assets.tsv"
     mkdir -p "${WEB_ROOT}/styles"
     # Le réécrivain sort en code 2 sans rien écrire si une pile de polices
     # manque : un style publié sans elle s'afficherait sans étiquettes.

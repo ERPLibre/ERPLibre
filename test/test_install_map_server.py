@@ -11,6 +11,7 @@ telecharge ni installe ici.
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -95,6 +96,13 @@ class TestValidateInputs(unittest.TestCase):
         """L'application n'accepte que des sources https, certificat ou non."""
         fait = self._valide(MAP_BASE_URL="http://cartes.example.org:8443")
         self.assertNotEqual(fait.returncode, 0)
+        self.assertIn("https://", fait.stderr)
+
+    def test_un_extrait_http_est_refuse(self):
+        """Un extrait en clair se remplace en route, et Planetiler le lit en root."""
+        fait = self._valide(MAP_PBF_URL="http://download.example.org/region.osm.pbf")
+        self.assertNotEqual(fait.returncode, 0)
+        self.assertIn("MAP_PBF_URL", fait.stderr)
         self.assertIn("https://", fait.stderr)
 
     def test_ni_certificat_ni_proxy_est_refuse(self):
@@ -385,6 +393,7 @@ class TestStyleAssets(unittest.TestCase):
                 {
                     "SCRIPT_DIR": os.path.join(RACINE, "script/install"),
                     "MAP_NAME": "region",
+                    "STYLE_SOURCE_URL": "https://tiles.example.net/styles/liberty",
                 },
             )
         self.assertEqual(fait.returncode, 0, fait.stderr)
@@ -403,6 +412,255 @@ class TestStyleAssets(unittest.TestCase):
                 "sprites/region@2x.png\t%s/sprites/v1/liberty@2x.png" % base,
             ],
         )
+
+
+class TestStyleAssetsRefuses(unittest.TestCase):
+    """Le style vient du réseau : ses URLs ne choisissent ni l'hôte ni le chemin."""
+
+    GLYPHS = "https://tiles.example.net/fonts/{fontstack}/{range}.pbf"
+    SPRITE = "https://tiles.example.net/sprites/v1/liberty"
+
+    def _lister(self, glyphs=GLYPHS, sprite=SPRITE, pile="Noto Sans Bold"):
+        style = {
+            "version": 8,
+            "glyphs": glyphs,
+            "sprite": sprite,
+            "sources": {},
+            "layers": [{"id": "a", "type": "symbol", "layout": {"text-font": [pile]}}],
+        }
+        with tempfile.TemporaryDirectory() as dossier:
+            chemin = os.path.join(dossier, "style.json")
+            with open(chemin, "w") as flux:
+                json.dump(style, flux)
+            return jouer(
+                ["list_style_assets"],
+                'list_style_assets "%s"\n' % chemin,
+                {
+                    "SCRIPT_DIR": os.path.join(RACINE, "script/install"),
+                    "MAP_NAME": "region",
+                    "STYLE_SOURCE_URL": "https://tiles.example.net/styles/liberty",
+                },
+            )
+
+    def _refuse(self, fait, *attendus):
+        self.assertNotEqual(fait.returncode, 0, fait.stdout)
+        self.assertEqual(fait.stdout, "", "rien ne doit etre liste")
+        for attendu in attendus:
+            self.assertIn(attendu, fait.stderr)
+
+    def test_un_saut_de_ligne_dans_sprite_ou_glyphs_est_refuse(self):
+        """Un \n ou un \t fabriquerait une ligne « <chemin>\t<url> » de plus."""
+        injecte = (
+            "https://tiles.example.net/sprites/x\n"
+            "../../../etc/cron.d/piege\thttps://piege.example.com/p#"
+        )
+        self._refuse(self._lister(sprite=injecte), "sprite")
+        self._refuse(self._lister(glyphs=injecte + "{fontstack}/{range}.pbf"), "glyphs")
+        self._refuse(self._lister(sprite=self.SPRITE + "\tx"), "sprite")
+
+    def test_une_pile_portant_un_caractere_de_controle_est_refusee(self):
+        for pile in ("Noto\tSans", "Noto\nSans", "Noto\x7fSans"):
+            self._refuse(self._lister(pile=pile), "pile")
+
+    def test_un_schema_autre_que_https_est_refuse(self):
+        for url in (
+            "file:///etc/shadow#",
+            "http://tiles.example.net/sprites/v1/liberty",
+            "gopher://tiles.example.net:6379/_x",
+            "ftp://tiles.example.net/x",
+        ):
+            self._refuse(
+                self._lister(sprite=url), "sprite", "https://tiles.example.net/"
+            )
+        self._refuse(
+            self._lister(glyphs="file:///etc/shadow#{fontstack}/{range}.pbf"),
+            "glyphs",
+        )
+
+    def test_un_hote_etranger_est_refuse(self):
+        for url in (
+            "https://piege.example.com/sprites/x",
+            "https://169.254.169.254/latest/meta-data/x",
+            "https://tiles.example.net.piege.example.com/x",
+            "https://tiles.example.net@piege.example.com/x",
+            "https://tiles.example.net:8443/x",
+            "//tiles.example.net/x",
+        ):
+            self._refuse(self._lister(sprite=url), "sprite")
+        self._refuse(
+            self._lister(glyphs="https://piege.example.com/{fontstack}/{range}.pbf"),
+            "glyphs",
+        )
+
+
+# Remplace telecharger : note ses arguments et écrit « contenu » dans -o.
+FAUX_TELECHARGER = """
+telecharger() {
+    echo "$*" >>"$JOURNAL"
+    local sortie=""
+    while [ $# -gt 0 ]; do
+        [ "$1" = "-o" ] && sortie="$2"
+        shift
+    done
+    [ -n "$sortie" ] && printf contenu >"$sortie"
+    return 0
+}
+"""
+
+
+class TestDownloadStyleAssets(unittest.TestCase):
+    """Le garde shell : chaque chemin reste sous WEB_ROOT, rien sans lui."""
+
+    def setUp(self):
+        self._dossier = tempfile.TemporaryDirectory()
+        self.dossier = self._dossier.name
+        self.web = os.path.join(self.dossier, "www")
+        os.makedirs(self.web)
+        self.journal = os.path.join(self.dossier, "journal")
+        open(self.journal, "w").close()
+
+    def tearDown(self):
+        self._dossier.cleanup()
+
+    def _jouer(self, lignes):
+        tsv = os.path.join(self.dossier, "assets.tsv")
+        with open(tsv, "w", encoding="utf-8") as flux:
+            flux.write("".join("%s\t%s\n" % ligne for ligne in lignes))
+        enveloppe = ENTETE + extraire_fonction("download_style_assets")
+        enveloppe += FAUX_TELECHARGER + 'download_style_assets "%s"\n' % tsv
+        env = dict(os.environ, WEB_ROOT=self.web, JOURNAL=self.journal)
+        fait = subprocess.run(
+            ["bash", "-c", enveloppe], capture_output=True, text=True, env=env
+        )
+        with open(self.journal) as flux:
+            return fait, flux.read().splitlines()
+
+    def test_les_chemins_attendus_sont_ecrits_sans_redirection(self):
+        fait, appels = self._jouer(
+            [
+                ("fonts/Noto Sans Bold/0-255.pbf", "https://tiles.example.net/a"),
+                ("sprites/region@2x.png", "https://tiles.example.net/b"),
+            ]
+        )
+        self.assertEqual(fait.returncode, 0, fait.stderr)
+        self.assertEqual(len(appels), 2)
+        for appel in appels:
+            self.assertIn("--max-redirs 0", appel)
+        for chemin in ("fonts/Noto Sans Bold/0-255.pbf", "sprites/region@2x.png"):
+            with open(os.path.join(self.web, chemin)) as flux:
+                self.assertEqual(flux.read(), "contenu")
+
+    def test_un_chemin_hors_de_web_root_arrete_tout_avant_le_moindre_telechargement(
+        self,
+    ):
+        for dest in (
+            "../../../etc/cron.d/piege",
+            "fonts/../../piege/0-255.pbf",
+            "fonts/../0-255.pbf",
+            "fonts/.cache/0-255.pbf",
+            "/etc/cron.d/piege",
+            "sprites/../piege.json",
+            "styles/region.json",
+            "fonts/a/b/0-255.pbf",
+        ):
+            fait, appels = self._jouer(
+                [
+                    ("sprites/region.json", "https://tiles.example.net/b"),
+                    (dest, "https://tiles.example.net/a"),
+                ]
+            )
+            self.assertNotEqual(fait.returncode, 0, dest)
+            self.assertIn(dest, fait.stderr)
+            self.assertEqual(appels, [], dest)
+            self.assertEqual(os.listdir(self.web), [], dest)
+
+
+class TestTelecharger(unittest.TestCase):
+    """Tout téléchargement passe par telecharger, qui n'accepte que https."""
+
+    def test_un_schema_autre_que_https_est_refuse_par_curl(self):
+        for url in (
+            "file:///etc/hostname",
+            "http://127.0.0.1:9/",
+            "gopher://127.0.0.1:9/",
+        ):
+            fait = jouer(["telecharger"], 'telecharger -fsS -o /dev/null "%s"\n' % url)
+            self.assertNotEqual(fait.returncode, 0, url)
+            self.assertIn("disabled", fait.stderr.lower() + fait.stdout.lower(), url)
+
+    def test_aucun_curl_hors_de_telecharger(self):
+        with open(SCRIPT, encoding="utf-8") as flux:
+            texte = flux.read()
+        fonction = extraire_fonction("telecharger")
+        self.assertIn("--proto '=https' --proto-redir '=https'", fonction)
+        reste = texte.replace(fonction, "")
+        appels = [
+            ligne
+            for ligne in reste.splitlines()
+            if re.search(r"\bcurl\s+[-\"$]", ligne)
+            and not ligne.lstrip().startswith("#")
+        ]
+        self.assertEqual(appels, [])
+
+
+class TestBuildTiles(unittest.TestCase):
+    """Planetiler est figé à une version, vérifiée par son empreinte."""
+
+    FAUX_JAVA = 'java() { echo "java $*" >>"$JOURNAL"; }\n'
+
+    def _jouer(self, empreinte):
+        with tempfile.TemporaryDirectory() as dossier:
+            journal = os.path.join(dossier, "journal")
+            open(journal, "w").close()
+            cache = os.path.join(dossier, "cache")
+            enveloppe = (
+                ENTETE
+                + extraire_fonction("build_tiles")
+                + FAUX_TELECHARGER
+                + self.FAUX_JAVA
+                + 'build_tiles "%s/region.osm.pbf" "%s/build/region.pmtiles"\n'
+                % (dossier, dossier)
+            )
+            env = dict(
+                os.environ,
+                JOURNAL=journal,
+                PLANETILER_DIR=cache,
+                PLANETILER_VERSION="v0.0.1",
+                PLANETILER_SHA256=empreinte,
+            )
+            fait = subprocess.run(
+                ["bash", "-c", enveloppe], capture_output=True, text=True, env=env
+            )
+            with open(journal) as flux:
+                appels = flux.read().splitlines()
+            jars = sorted(f for f in os.listdir(cache) if f.endswith(".jar"))
+            return fait, appels, jars
+
+    def test_un_jar_dont_l_empreinte_differe_n_est_ni_garde_ni_lance(self):
+        fait, appels, jars = self._jouer("0" * 64)
+        self.assertNotEqual(fait.returncode, 0)
+        self.assertIn("empreinte", fait.stderr.lower())
+        self.assertEqual([a for a in appels if a.startswith("java")], [])
+        self.assertEqual(jars, [])
+
+    def test_un_jar_conforme_est_lance_depuis_sa_version(self):
+        import hashlib
+
+        empreinte = hashlib.sha256(b"contenu").hexdigest()
+        fait, appels, jars = self._jouer(empreinte)
+        self.assertEqual(fait.returncode, 0, fait.stderr)
+        self.assertIn("releases/download/v0.0.1/planetiler.jar", appels[0])
+        self.assertEqual(jars, ["planetiler-v0.0.1.jar"])
+        self.assertTrue(appels[-1].startswith("java -jar "), appels)
+        self.assertIn("planetiler-v0.0.1.jar", appels[-1])
+
+    def test_la_version_figee_est_celle_que_java_21_execute(self):
+        """Planetiler 0.11 et suivants exigent Java 25 ; le script installe 21."""
+        with open(SCRIPT, encoding="utf-8") as flux:
+            texte = flux.read()
+        self.assertNotIn("releases/latest", texte)
+        self.assertIn('PLANETILER_VERSION="v0.10.2"', texte)
+        self.assertIn("openjdk-21-jre-headless", texte)
 
 
 class TestSyntaxe(unittest.TestCase):
