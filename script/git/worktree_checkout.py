@@ -192,6 +192,206 @@ def _sync(principal, racine, lst_chemin, runner):
         return _run(argv, racine, runner)
 
 
+# Les fichiers non suivis de la racine qui suivent un checkout de travail :
+# l'outillage. Le reste de la racine (bases, sauvegardes, dépôts, venvs) a
+# son propre chemin ou reste au principal.
+ROOT_UNTRACKED = ("script", "conf", "manifest", "test", "Makefile", "todo.sh")
+# Un non suivi qui n'est pas du code ne suit pas : compilé, archive,
+# sauvegarde de base, journal, ou plus gros que UNTRACKED_MAX_BYTES.
+UNTRACKED_SKIP = (
+    ".pyc", ".pyo", ".zip", ".gz", ".tgz", ".tar", ".xz", ".bz2", ".7z",
+    ".dump", ".backup", ".log", ".sqlite", ".db",
+)
+UNTRACKED_MAX_BYTES = 10 * 1024 * 1024
+
+
+def _code_file(racine, nom):
+    """Vrai pour un fichier non suivi qui mérite de suivre : du code ou
+    des données d'un module, pas un produit ni une sauvegarde."""
+    if "__pycache__" in nom.split("/") or nom.lower().endswith(UNTRACKED_SKIP):
+        return False
+    try:
+        taille = os.path.getsize(os.path.join(racine, nom))
+    except OSError:
+        return False
+    return taille <= UNTRACKED_MAX_BYTES
+
+
+def _git(argv, cwd, entree=None):
+    """CompletedProcess de git dans cwd, sans lever."""
+    return subprocess.run(
+        ["git", *argv],
+        cwd=cwd,
+        input=entree,
+        capture_output=True,
+    )
+
+
+def local_state(chemin, lst_untracked=None):
+    """Ce que le dépôt chemin porte en propre : {"dirty": [fichiers
+    modifiés ou non suivis], "ahead": commits absents de toute branche
+    distante}. lst_untracked restreint les non suivis à ces chemins ;
+    None les prend tous. Rend None pour un dossier qui n'est pas un
+    dépôt git."""
+    statut = _git(
+        ["status", "--porcelain", "--untracked-files=all", "-z"], chemin
+    )
+    if statut.returncode:
+        return None
+    sales = []
+    for entree in statut.stdout.decode(errors="replace").split("\0"):
+        if len(entree) < 4:
+            continue
+        nom = entree[3:]
+        if entree.startswith("??"):
+            if lst_untracked is not None and not any(
+                nom == r or nom.startswith(r + "/") for r in lst_untracked
+            ):
+                continue
+            if not _code_file(chemin, nom):
+                continue
+        sales.append(nom)
+    compte = _git(
+        ["rev-list", "--count", "HEAD", "--not", "--remotes"], chemin
+    )
+    try:
+        en_avance = 0 if compte.returncode else int(compte.stdout or 0)
+    except ValueError:
+        en_avance = 0
+    return {"dirty": sales, "ahead": en_avance}
+
+
+def local_changes(principal=None, lst_chemin=None, workers=8):
+    """[{path, dirty, ahead}] des dépôts du principal qui portent du travail
+    absent du dépôt distant : la racine ERPLibre (son outillage) et chaque
+    projet repo de lst_chemin (tous si None). Un checkout de travail ne le
+    reçoit que par carry_local_changes."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    principal = main_root(principal or ".")
+    if lst_chemin is None:
+        lst_chemin = _git_out(
+            repo_argv(principal) + ["list", "-p"], principal
+        ).split()
+    trouves = []
+    # La racine d'un checkout de travail part du dernier commit du
+    # principal : seul ce qui n'est pas commité lui manque.
+    racine = local_state(principal, ROOT_UNTRACKED)
+    if racine and racine["dirty"]:
+        trouves.append(dict(racine, path=".", ahead=0))
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        etats = pool.map(
+            lambda c: (c, local_state(os.path.join(principal, c))),
+            lst_chemin,
+        )
+        for chemin, etat in etats:
+            if etat and (etat["dirty"] or etat["ahead"]):
+                trouves.append(dict(etat, path=chemin))
+    return trouves
+
+
+def _carry_one(source, dest, lst_untracked=None):
+    """Porte dans dest ce que source a en propre ; rend {commits, files,
+    skipped} ou None quand il n'y a rien.
+
+    Les commits : dest prend le HEAD de source quand il en descend (git
+    fetch depuis le dossier local) ; un HEAD de source plus ancien que
+    celui de dest, ou divergent, reste à dest et est signalé. Puis les
+    modifications non commitées, en patch, et les fichiers non suivis,
+    copiés."""
+    tete = _git(["rev-parse", "HEAD"], source).stdout.decode().strip()
+    cible = _git(["rev-parse", "HEAD"], dest).stdout.decode().strip()
+    if not tete or not cible:
+        return None
+    fait = {"commits": 0, "files": 0, "skipped": []}
+    if tete != cible:
+        ancetre = _git(["merge-base", "--is-ancestor", cible, tete], source)
+        if ancetre.returncode == 0:
+            compte = _git(["rev-list", "--count", f"{cible}..{tete}"], source)
+            if (
+                _git(["fetch", "-q", source, tete], dest).returncode == 0
+                and _git(["checkout", "-q", "--detach", tete], dest).returncode
+                == 0
+            ):
+                fait["commits"] = int(compte.stdout.strip() or 0)
+            else:
+                fait["skipped"].append("commits not carried")
+        else:
+            fait["skipped"].append("different revision")
+    patch = _git(["diff", "--binary", "HEAD"], source).stdout
+    if patch:
+        if fait["skipped"]:
+            fait["skipped"].append("uncommitted changes not applied")
+        else:
+            applique = _git(
+                ["apply", "--binary", "--whitespace=nowarn", "-"], dest, patch
+            )
+            if applique.returncode:
+                fait["skipped"].append("uncommitted changes not applied")
+            else:
+                fait["files"] += len(
+                    _git(["diff", "--name-only", "HEAD"], source)
+                    .stdout.decode()
+                    .split()
+                )
+    etat = local_state(source, lst_untracked) or {"dirty": []}
+    suivis = set(
+        _git(["diff", "--name-only", "HEAD"], source).stdout.decode().split()
+    )
+    for nom in etat["dirty"]:
+        if nom in suivis:
+            continue
+        depart = os.path.join(source, nom)
+        if not os.path.isfile(depart) or os.path.islink(depart):
+            continue
+        arrivee = os.path.join(dest, nom)
+        os.makedirs(os.path.dirname(arrivee), exist_ok=True)
+        shutil.copy2(depart, arrivee)
+        fait["files"] += 1
+    if not (fait["commits"] or fait["files"] or fait["skipped"]):
+        return None
+    return fait
+
+
+def carry_local_changes(principal, racine, lst_chemin, root=False):
+    """Porte dans le checkout de travail racine ce que les dépôts du
+    principal ont en propre : commits absents du dépôt distant,
+    modifications non commitées, fichiers non suivis. Un checkout de
+    travail part du dépôt distant (repo sync) et du dernier commit de la
+    racine : un correctif en cours au principal n'y serait pas, et la
+    migration y échouerait comme s'il n'existait pas. root porte aussi
+    l'outillage de la racine. Rend [{path, commits, files, skipped}], gardé
+    dans le marqueur."""
+    portes = []
+    if root:
+        fait = _carry_one(principal, racine, ROOT_UNTRACKED)
+        if fait:
+            portes.append(dict(fait, path="."))
+    for chemin in lst_chemin:
+        source = os.path.join(principal, chemin)
+        dest = os.path.join(racine, chemin)
+        if not (os.path.isdir(source) and os.path.isdir(dest)):
+            continue
+        fait = _carry_one(source, dest)
+        if fait:
+            portes.append(dict(fait, path=chemin))
+    for p in portes:
+        detail = ", ".join(t(x) for x in p["skipped"])
+        print(
+            f"⇢ {t('Carried from the main checkout:')} {p['path']}"
+            f" ({p['commits']} commit(s), {p['files']} {t('file(s)')})"
+            + (f" ⚠ {detail}" if detail else ""),
+            flush=True,
+        )
+    if portes:
+        marker = read_marker(racine) or {}
+        deja = {p["path"]: p for p in marker.get("carried") or []}
+        deja.update({p["path"]: p for p in portes})
+        marker["carried"] = list(deja.values())
+        write_marker(racine, marker)
+    return portes
+
+
 def manifest_settings(principal):
     """(branche ou commit, nom du manifeste) du checkout principal."""
     revision = _git_out(["git", "branch", "--show-current"], principal) or (
@@ -312,6 +512,12 @@ def create(
         runner,
     )
     _sync(principal, dest, [], runner)
+    carry_local_changes(
+        principal,
+        dest,
+        _git_out(repo_argv(principal) + ["list", "-p"], dest).split(),
+        root=True,
+    )
     return dest
 
 
@@ -440,6 +646,7 @@ def add_version(version, racine=".", venv=None, runner=subprocess.run):
         racine,
     ).split()
     _sync(principal, racine, lst_chemin, runner)
+    carry_local_changes(principal, racine, lst_chemin)
     # Dossier d'addons locaux de la version, cité par config.conf
     # (generate_config.sh) : l'installation le crée, le lien non. Sans lui,
     # Odoo s'arrête au premier listage de ses addons.
