@@ -203,16 +203,17 @@ streamdeck_translator_test: $(STREAMDECK_PY) streamdeck_deck_present
 
 # The deck repository's own tests, run from its root as its README says:
 # the translator's alone, or the whole suite (streamdeck_tiler_unittest
-# keeps its former name).
+# keeps its former name). stdin is /dev/null: a test that reads it fails
+# on EOFError instead of waiting for input nobody gives.
 .PHONY: streamdeck_translator_unittest
 streamdeck_translator_unittest: $(STREAMDECK_PY) streamdeck_deck_present
 	@cd $(STREAMDECK_DECK) && $(abspath $(STREAMDECK_PY)) -m unittest \
-		discover -s tests -p "test_*translator.py" -v
+		discover -s tests -p "test_*translator.py" -v < /dev/null
 
 .PHONY: streamdeck_tiler_unittest
 streamdeck_tiler_unittest: $(STREAMDECK_PY) streamdeck_deck_present
 	@cd $(STREAMDECK_DECK) && $(abspath $(STREAMDECK_PY)) -m unittest \
-		discover -s tests -v
+		discover -s tests -v < /dev/null
 
 .PHONY: streamdeck_translator_stream
 streamdeck_translator_stream: $(STREAMDECK_PY) streamdeck_deck_present
