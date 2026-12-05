@@ -20,6 +20,9 @@ Ce que ces tests gardent :
   ou None (non sondé, ou vu par le deck seul) ;
 - les sondes du tracker, de l'interface D-Bus, des outils des plugins,
   du checkout du service et des JSON du deck ;
+- la sonde des hooks git des clones du deck et de l'extension, sur des
+  dépôts git jetables, et sa réparation, qui écrit core.hooksPath dans
+  la configuration locale de chaque clone présent et nulle part ailleurs ;
 - --repair-command et --run-repair n'acceptent qu'une réparation
   « terminal » du catalogue, et --run-repair ne lance rien sans « oui » ;
 - le lot d'extensions suggérées est la commande même que lance TODO.
@@ -28,7 +31,9 @@ Ce que ces tests gardent :
 import contextlib
 import io
 import json
+import os
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -42,6 +47,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_erplibre_home_status import deck, faits  # noqa: E402
 
 from script.todo import erplibre_home_doctor as docteur  # noqa: E402
+from script.todo import erplibre_home_service as service  # noqa: E402
 from script.todo import erplibre_home_status as statut  # noqa: E402
 from script.todo import gnome_suggested_extensions as suggested  # noqa: E402
 from script.todo import todo_i18n  # noqa: E402
@@ -482,6 +488,107 @@ class LeServiceEtLesFichiers(Base):
         self.assertEqual("settings_json_invalid", p["id"])
         self.assertIn("settings.json", p["detail"])
         self.assertNotIn("layouts.json", p["detail"])
+
+
+class LesHooksDesClones(Base):
+    """Des dépôts git jetables aux chemins des clones, sous une
+    configuration globale vide : ni les vrais clones ni la configuration
+    du poste ne sont lus ou écrits."""
+
+    DECK = "script/stream_deck/deck"
+    EXTENSION = "script/gnome-extension/erplibre_home"
+
+    def setUp(self):
+        super().setUp()
+        self.globale = self.tmp / "gitconfig"
+        self.globale.write_text("")
+        env = mock.patch.dict(
+            os.environ,
+            {
+                "GIT_CONFIG_GLOBAL": str(self.globale),
+                "GIT_CONFIG_NOSYSTEM": "1",
+                "HOME": str(self.home),
+            },
+        )
+        env.start()
+        self.addCleanup(env.stop)
+        (self.depot / "script/git/hooks").mkdir(parents=True)
+
+    def git(self, *argv):
+        return subprocess.run(
+            ["git", *argv], capture_output=True, text=True, check=False
+        )
+
+    def clone(self, relatif, hooks_path=None):
+        chemin = self.depot / relatif
+        chemin.mkdir(parents=True, exist_ok=True)
+        self.git("init", "-q", str(chemin))
+        if hooks_path is not None:
+            self.git("-C", str(chemin), "config", "core.hooksPath", hooks_path)
+        return chemin
+
+    def sonde(self):
+        return docteur.probe_git_hooks(service.run_command, str(self.depot))
+
+    def test_no_clone_is_not_probed(self):
+        self.assertIsNone(self.sonde())
+        self.assertIsNone(self.etats(self.diagnostiquer(lock=None))["git_hooks_unset"])
+
+    def test_a_clone_without_hooks_path_is_named(self):
+        self.clone(self.DECK)
+        en_defaut, detail = self.sonde()
+        self.assertTrue(en_defaut)
+        self.assertEqual(self.DECK, detail)
+
+    def test_hooks_path_absolute_or_relative_to_the_clone_is_fine(self):
+        self.clone(self.DECK, str(self.depot / "script/git/hooks"))
+        self.clone(self.EXTENSION, "../../../script/git/hooks")
+        self.assertEqual((False, ""), self.sonde())
+
+    def test_a_relative_path_is_read_from_the_clone_not_the_checkout(self):
+        self.clone(self.DECK, str(self.depot / "script/git/hooks"))
+        self.clone(self.EXTENSION, "script/git/hooks")
+        en_defaut, detail = self.sonde()
+        self.assertTrue(en_defaut)
+        self.assertEqual("%s → script/git/hooks" % self.EXTENSION, detail)
+
+    def test_the_problem_opens_with_its_terminal_repair(self):
+        self.clone(self.EXTENSION)
+        rapport = docteur.diagnose(
+            service.run_command,
+            str(self.depot),
+            environ={"HOME": str(self.home)},
+            which=qui_trouve("ptyxis", "zenity", "wpctl", "bluetoothctl"),
+            proc=str(self.proc),
+            facts=faits(plugin_ids=PLUGINS, extension_linked=False),
+        )
+        (p,) = [q for q in docteur.open_problems(rapport) if q["group"] == "hooks"]
+        self.assertEqual("git_hooks_unset", p["id"])
+        self.assertIn(self.EXTENSION, p["detail"])
+        self.assertEqual(["git_hooks_path"], [r["id"] for r in p["repairs"]])
+        self.assertEqual("terminal", p["repairs"][0]["kind"])
+        self.assertFalse(p["repairs"][0]["sudo"])
+
+    def test_git_unavailable_is_not_probed(self):
+        self.clone(self.DECK)
+        self.assertIsNone(
+            docteur.probe_git_hooks(lambda argv: (None, ""), str(self.depot))
+        )
+
+    def test_the_repair_writes_each_present_clone_locally_only(self):
+        deck_ = self.clone(self.DECK, "ailleurs")
+        commande = docteur.terminal_command("git_hooks_path")
+        fini = subprocess.run(
+            ["bash", "-c", commande], cwd=str(self.depot), capture_output=True
+        )
+        self.assertEqual(0, fini.returncode, fini.stderr)
+        locale = self.git("-C", str(deck_), "config", "--local", "core.hooksPath")
+        self.assertEqual(docteur.HOOKS_DIR, locale.stdout.strip())
+        self.assertFalse((self.depot / self.EXTENSION / ".git").exists())
+        self.assertEqual("", self.globale.read_text())
+        self.assertTrue(
+            docteur.hooks_path_ok(str(deck_), locale.stdout.strip(), docteur.RACINE)
+        )
 
 
 class LaListeBlanche(Base):

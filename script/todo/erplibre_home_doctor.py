@@ -94,6 +94,14 @@ CMD_INTROSPECT = (
     DBUS_PATH,
 )
 
+# Les clones d'ERPLibre Home qui ne sont pas suivis par le dépôt
+# ERPLibre : git n'y lance les hooks de script/git/hooks que si leur
+# core.hooksPath y pointe. commit-msg refuse alors un message hors
+# convention (sujet, trailers, données identifiantes) ; pre-commit liste
+# l'hygiène des commentaires sans bloquer.
+HOOK_CLONES = ("script/stream_deck/deck", "script/gnome-extension/erplibre_home")
+HOOKS_DIR = os.path.join(RACINE, "script", "git", "hooks")
+
 # Les terminaux que le deck sait ouvrir, dans son ordre de préférence.
 TERMINALS = ("ptyxis", "gnome-terminal", "kgx", "xterm")
 
@@ -365,6 +373,17 @@ def _repairs(which=None):
             "label": t("Install the Claude hooks"),
             "command": "python3 script/gnome-extension/erplibre_home/"
             "hooks/install_claude_hooks.py",
+            "sudo": False,
+        },
+        # Le chemin absolu : un chemin relatif se lirait depuis la racine
+        # du clone. Un clone absent est sauté ; --local écrit dans le seul
+        # .git du clone, jamais dans la configuration globale.
+        "git_hooks_path": {
+            "kind": "terminal",
+            "label": t("Point the clones at the ERPLibre git hooks"),
+            "command": 'for d in %s; do if [ -e "$d/.git" ]; then'
+            ' git -C "$d" config --local core.hooksPath %s || exit 1;'
+            " fi; done" % (" ".join(HOOK_CLONES), shlex.quote(HOOKS_DIR)),
             "sudo": False,
         },
         "mpv_wrapper": {
@@ -639,6 +658,13 @@ def problems():
             SOURCE_DECK,
         ),
         _p(
+            "git_hooks_unset",
+            "hooks",
+            DEGRADED,
+            t("A clone does not run the ERPLibre git hooks"),
+            ["git_hooks_path"],
+        ),
+        _p(
             "claude_hook_missing",
             "hooks",
             DEGRADED,
@@ -749,6 +775,43 @@ def service_checkout(cmdline):
     return None
 
 
+def hooks_path_ok(clone, value, root):
+    """Vrai si `value`, le core.hooksPath de `clone`, désigne
+    script/git/hooks de `root`. Un chemin relatif se lit depuis la racine
+    du clone, comme git le lit pour un dépôt non nu ; un « ~ » en tête se
+    développe comme git le fait."""
+    chemin = os.path.join(clone, os.path.expanduser(value))
+    return os.path.realpath(chemin) == os.path.realpath(
+        os.path.join(root, "script", "git", "hooks")
+    )
+
+
+def probe_git_hooks(run, root):
+    """(en défaut, détail) : les clones de HOOK_CLONES dont le
+    core.hooksPath effectif ne désigne pas script/git/hooks de `root`,
+    nommés par leur chemin relatif. Un clone absent, ou que git ne lit
+    pas, n'est pas sondé ; None quand aucun ne l'est."""
+    fautifs = []
+    sondes = 0
+    for relatif in HOOK_CLONES:
+        clone = os.path.join(root, relatif)
+        if not os.path.exists(os.path.join(clone, ".git")):
+            continue
+        code, sortie = run(("git", "-C", clone, "config", "--get", "core.hooksPath"))
+        valeur = (sortie or "").strip()
+        if code == 1 or (code == 0 and not valeur):
+            fautifs.append(relatif)
+        elif code == 0:
+            if not hooks_path_ok(clone, valeur, root):
+                fautifs.append("%s → %s" % (relatif, valeur))
+        else:
+            continue
+        sondes += 1
+    if not sondes:
+        return None
+    return bool(fautifs), ", ".join(fautifs)
+
+
 def probe_service_checkout(run, root, proc="/proc"):
     """(en défaut, détail) : le processus principal du service tourne
     depuis un autre checkout que `root` ; None quand ce n'est pas lisible
@@ -825,6 +888,9 @@ def probe(facts, run, root, environ, which=None, proc="/proc"):
     for ident in verifies:
         texte, fix = ouverts.get(ident, ("", ""))
         res[ident] = (ident not in ouverts, texte, fix)
+    hooks = probe_git_hooks(run, root)
+    if hooks is not None:
+        res["git_hooks_unset"] = (not hooks[0], hooks[1], "")
     if not facts["extension_linked"]:
         return _phrases(res, verifies)
     tracker, detail = probe_tracker(run)
