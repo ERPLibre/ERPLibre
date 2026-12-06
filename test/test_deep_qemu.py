@@ -13,11 +13,16 @@ Ces tests-ci ne créent aucune machine : ils lisent des sorties de `virsh` et de
 `/sys` telles qu'elles arrivent vraiment, et vérifient ce qu'on en conclut.
 """
 
+import builtins
 import contextlib
 import io
+import json
 import os
+import shutil
 import sys
+import tempfile
 import unittest
+from unittest import mock
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, RACINE)
@@ -478,6 +483,26 @@ class TestNeDetruireQueLeSien(unittest.TestCase):
         self.assertIn("destroy", ordre[0])
         self.assertIn("--remove-all-storage", ordre[1])
 
+    def test_a_borrowed_parent_is_joined_by_the_host_it_is_given(self):
+        """Le nœud emprunté se joint par le dict que rend joindre_racine :
+        son rebond, et sudo déduit — pas « sudo » supposé, sans rebond."""
+        vus = []
+
+        def faux(hote, remote, timeout=120):
+            vus.append((hote["target"], hote["sudo"], hote["jump"]))
+            if "list --all --name" in remote:
+                return 0, "deep-qemu-1\n"
+            return 0, ""
+
+        deep_qemu.pve.run = faux
+        hote = {"target": "noeud-invente-hote", "sudo": "", "jump": "rebond-invente"}
+        with contextlib.redirect_stdout(io.StringIO()):
+            res = deep_qemu.detruire_une(
+                "noeud-invente-hote", "deep-qemu-1", "deep-qemu-1", None, hote=hote
+            )
+        self.assertTrue(res)
+        self.assertEqual(set(vus), {("noeud-invente-hote", "", "rebond-invente")})
+
     def test_an_unreachable_parent_touches_nothing(self):
         deep_qemu.pve.run = lambda h, r, t=120: (255, "")
         with contextlib.redirect_stdout(io.StringIO()) as sortie:
@@ -485,6 +510,169 @@ class TestNeDetruireQueLeSien(unittest.TestCase):
                 deep_qemu.detruire_une("p", "deep-qemu-2", "deep-qemu-2", None)
             )
         self.assertIn("rien touché", sortie.getvalue())
+
+
+class TestUnNomPrisNestPasNote(unittest.TestCase):
+    """L'identité d'un étage QEMU est le nom de son domaine. Noté alors qu'un
+    domaine le porte déjà chez le parent, il ferait désigner par le rapport
+    une machine que la course n'a pas créée, et detruire_une, qui cherche par
+    le nom, l'effacerait avec ses disques.
+
+    Les rapports sont écrits par le VRAI parcourir avec le vrai creer_enfant ;
+    seuls les appels aux machines sont bouchonnés. Le défaire est le vrai
+    detruire."""
+
+    NOEUD = "noeud-invente-qemu"
+
+    def setUp(self):
+        import descente
+
+        self.moteur = descente
+        self.maison = tempfile.mkdtemp(prefix="longtest-qemu-")
+        self.addCleanup(shutil.rmtree, self.maison, ignore_errors=True)
+        self.dossier = os.path.join(self.maison, ".erplibre/longtest")
+        os.makedirs(self.dossier)
+        environ = mock.patch.dict(os.environ, {"HOME": self.maison})
+        environ.start()
+        self.addCleanup(environ.stop)
+        for nom in ("autre_descente", "retirer_alias"):
+            self.addCleanup(setattr, descente, nom, getattr(descente, nom))
+        self.addCleanup(setattr, descente.subprocess, "run", descente.subprocess.run)
+        self.addCleanup(setattr, deep_qemu.pve, "run", deep_qemu.pve.run)
+        self.addCleanup(setattr, builtins, "input", builtins.input)
+        descente.autre_descente = lambda: []
+        descente.retirer_alias = lambda *a, **k: None
+        builtins.input = lambda prompt="": "OUI"
+        self.locales = []
+        descente.subprocess.run = lambda argv, *a, **k: self.locales.append(argv)
+        deep_qemu.pve.run = self._faux_distant
+        # Les domaines de chaque machine, par alias : ce que « virsh list »
+        # y montre, et ce que deploy_qemu refuse de recréer.
+        self.domaines = {}
+        self.distantes = []
+        self.deployes = []
+
+    def _faux_distant(self, hote, remote, timeout=120):
+        self.distantes.append((hote["target"], remote))
+        if remote == "id -u":
+            return 0, "0\n"
+        if "list --all --name" in remote:
+            return 0, "".join(n + "\n" for n in self.domaines.get(hote["target"], []))
+        return 0, ""
+
+    def _course(self, numero, liste_illisible=False):
+        plan = {
+            "demandee": 2,
+            "atteignable": 2,
+            "arret": None,
+            "plafonds": {},
+            "niveaux": [
+                {"niveau": n, "vcpu": 2, "ram": 2048, "disque": 20} for n in (1, 2)
+            ],
+        }
+        chemin = os.path.join(self.dossier, f"deep-qemu-2099010{numero}-000000.json")
+        racine = {"target": self.NOEUD, "sudo": "", "jump": ""}
+        d = deep_qemu.Descente(plan, None, False, chemin, racine, 1)
+        d.preparer_parent = lambda parent: ("default",)
+        d._envoyer_cli = lambda hote: True
+
+        def executer(hote, remote, delai, etiquette, montrer=False):
+            presents = self.domaines.setdefault(hote["target"], [])
+            if etiquette == "domaines":
+                if liste_illisible:
+                    return 255, "ssh: connect to host: Connection timed out"
+                return 0, "".join(n + "\n" for n in presents)
+            if etiquette == "deploy_qemu":
+                nom = remote.split("--name ")[1].split()[0]
+                if nom in presents:
+                    return 1, f"Le domaine « {nom} » existe déjà"
+                presents.append(nom)
+                self.deployes.append((hote["target"], nom))
+                return 0, ""
+            if etiquette == "dumpxml":
+                return 0, "<domain type='kvm'><cpu mode='host-passthrough'/>"
+            return 0, ""
+
+        d.executer = executer
+        d.attendre_adresse = lambda parent, nom: "adresse-inventee"
+        d.ecrire_alias = lambda *a, **k: None
+        d.attendre_ssh = lambda *a, **k: 1
+        for crochet in (
+            "installer",
+            "redemarrer_et_verifier",
+            "preparer_systeme",
+            "remettre_debout",
+            "controler",
+        ):
+            setattr(d, crochet, lambda *a, **k: True)
+        with contextlib.redirect_stdout(io.StringIO()):
+            rapport = d.parcourir()
+        with open(chemin, "w", encoding="utf-8") as fh:
+            json.dump(rapport, fh)
+        return json.loads(json.dumps(rapport))
+
+    def _detruire(self):
+        with contextlib.redirect_stdout(io.StringIO()) as sortie:
+            code = self.moteur.detruire(deep_qemu.FAMILLE, None)
+        return code, sortie.getvalue()
+
+    def _undefine(self):
+        return [(c, r) for c, r in self.distantes if " undefine " in r]
+
+    def test_a_name_already_taken_on_the_node_is_not_noted(self):
+        """Une course gardée a laissé « deep-qemu-1 » sur le nœud : la
+        suivante n'y crée rien, ne la note pas, et son rapport ne masque pas
+        celui de la course qui l'a créée."""
+        self._course(1)
+        self.assertEqual(
+            self.deployes,
+            [
+                (self.NOEUD, "deep-qemu-1"),
+                (deep_qemu.alias_etage(1, self.NOEUD), "deep-qemu-2"),
+            ],
+        )
+        rapport2 = self._course(2)
+        self.assertEqual(len(self.deployes), 2)  # rien de plus créé
+        (etage,) = rapport2["etages"]
+        self.assertFalse(self.moteur.nomme_une_machine(etage), etage)
+        self.assertNotIn("identite", etage)
+        with contextlib.redirect_stdout(io.StringIO()):
+            choisi = self.moteur.dernier_rapport(deep_qemu.OUTIL, deep_qemu.NOM_BASE)
+        self.assertTrue(choisi["fichier"].endswith("20990101-000000.json"))
+        # Le défaire est celui de la course 1 : l'étage imbriqué part d'abord,
+        # chez son parent, puis l'étage 1 chez le nœud.
+        code, texte = self._detruire()
+        self.assertEqual(code, 0, texte)
+        self.assertEqual(
+            [(c, r.split()[4]) for c, r in self._undefine()],
+            [
+                (deep_qemu.alias_etage(1, self.NOEUD), "deep-qemu-2"),
+                (self.NOEUD, "deep-qemu-1"),
+            ],
+        )
+
+    def test_a_homonym_of_the_users_own_is_never_undefined(self):
+        """Le nœud porte déjà un domaine de ce nom, que rien ne nomme : la
+        course n'écrit rien à défaire, et le défaire ne touche à rien."""
+        self.domaines[self.NOEUD] = ["deep-qemu-1"]
+        rapport = self._course(1)
+        self.assertEqual(self.deployes, [])
+        self.assertFalse(
+            any(self.moteur.nomme_une_machine(e) for e in rapport["etages"])
+        )
+        code, texte = self._detruire()
+        self.assertEqual(code, 0, texte)
+        self.assertIn("aucun rapport", texte)
+        self.assertEqual(self._undefine(), [])
+        self.assertEqual(self.locales, [])
+
+    def test_an_unreadable_domain_list_creates_nothing(self):
+        """Une liste illisible ne prouve pas que le nom est libre."""
+        rapport = self._course(1, liste_illisible=True)
+        self.assertEqual(self.deployes, [])
+        self.assertFalse(
+            any(self.moteur.nomme_une_machine(e) for e in rapport["etages"])
+        )
 
 
 class TestLesDeuxTestsLongsSeRessemblent(unittest.TestCase):

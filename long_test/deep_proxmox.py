@@ -350,24 +350,32 @@ class Descente(descente.Descente):
         return True
 
 
-def detruire_une(parent_alias, vmid, nom, journal):
+def detruire_une(parent_alias, vmid, nom, journal, hote=None):
     """Arrête puis détruit UNE VM, par son VMID. Rend True si elle a disparu.
 
     Par le VMID et par égalité stricte du nom : un filtre par sous-chaîne
     aurait pris une « deep-pve-lab » de production, et « --purge » emporte les
     disques ET les entrées de sauvegarde.
 
+    `vmid` arrive en chaîne (identite_de) ou en entier (rapports anciens) :
+    il est ramené à une chaîne, comme les VMID que « qm list » rend, avant
+    toute comparaison. `hote` : le dict d'hôte du parent quand il ne se joint
+    pas par son seul alias — la racine empruntée, que joindre_racine rend
+    avec son rebond et son sudo déduit. Sans lui, le parent est un étage de
+    la descente, joint par son alias et sudo comme à la création.
+
     L'arrêt est CONSTATÉ avant la destruction : « qm stop » rend la main dès
-    que la tâche est lancée, et sur un hyperviseur imbriqué mesuré 36 fois
-    plus lent, « qm destroy » arrivait alors que la VM tournait encore et
-    refusait avec « VM is running ».
+    que la tâche est lancée, et sur un hyperviseur imbriqué jusqu'à 36 fois
+    plus lent, « qm destroy » arrive alors que la VM tourne encore et refuse
+    avec « VM is running ».
     """
-    parent = {"target": parent_alias, "sudo": "sudo ", "jump": ""}
+    parent = hote or {"target": parent_alias, "sudo": "sudo ", "jump": ""}
+    vmid = str(vmid).strip()
     code, out = pve.run(parent, "qm list", 180)
     if code:
         dire(f"    ✗ {parent_alias} injoignable : rien touché", journal)
         return False
-    presentes = {int(v["vmid"]): (v.get("name") or "") for v in pve.parse_qm_list(out)}
+    presentes = {str(v["vmid"]): (v.get("name") or "") for v in pve.parse_qm_list(out)}
     if vmid not in presentes:
         dire(f"    — {vmid} déjà absente de {parent_alias}", journal)
         return True

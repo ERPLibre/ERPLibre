@@ -683,26 +683,29 @@ class Descente:
         return {
             # La racine EMPRUNTÉE, si la descente en avait une. Hors de
             # « etages » : elle n'est pas un étage atteint, et l'y mettre
-            # décalait de un le compte et le code de sortie.
+            # décalerait de un le compte et le code de sortie. « jump » est
+            # le rebond qui la joint : le défaire la rejoint par
+            # joindre_racine, avec lui, comme à la création.
             "racine": (
                 {
                     "alias": self.racine.get("target"),
+                    "jump": self.racine.get("jump") or "",
                     "profondeur": self.profondeur_racine,
                     "cree": False,
                 }
                 if self.racine
                 else None
             ),
-            # L'outil qui a écrit ce rapport. Sans lui, « deep_qemu
-            # --detruire » prenait le rapport le plus récent — qui pouvait
-            # être celui d'une descente Proxmox — et détruisait d'après lui.
+            # L'outil qui a écrit ce rapport : dernier_rapport ne retient que
+            # ceux de la pile qui défait. Sans lui, « deep_qemu --detruire »
+            # prendrait le rapport le plus récent, fût-il Proxmox.
             "outil": self.OUTIL,
             "demandee": self.plan["demandee"],
             "atteignable": self.plan["atteignable"],
             "atteinte": sum(1 for e in etages if e.get("ok")),
             "interrompu": interrompu,
-            # Sans ce champ, un rapport d'essai à blanc se lisait comme une
-            # descente réussie — et « --detruire » s'en servait.
+            # Un essai à blanc n'a rien créé : ce champ l'écarte du défaire,
+            # où il se lirait comme une descente réussie.
             "dry_run": self.dry_run,
             "etages": etages,
         }
@@ -1036,6 +1039,11 @@ class Famille:
     Trois choses, et pas une de plus : son nom d'outil — qui filtre les
     rapports —, le préfixe de ses machines, et comment on défait une machine
     imbriquée chez son parent.
+
+    `detruire_une(parent_alias, identite, nom, journal)` rend True quand la
+    machine a disparu. Pour l'enfant d'une racine EMPRUNTÉE, elle reçoit en
+    plus `hote=`, le dict que rend joindre_racine : une pile qui peut partir
+    d'un hôte existant (--hote) doit l'accepter.
     """
 
     def __init__(self, outil, nom_base, detruire_une):
@@ -1052,21 +1060,18 @@ def dernier_rapport(outil="", prefixe=""):
     les noms, est toute la différence entre défaire son propre travail et
     effacer une machine qui se trouve porter un nom voisin.
 
-    Deux rapports sont ÉCARTÉS, et chacun l'est pour un accident précis :
+    Sont ÉCARTÉS, outre les essais à blanc et les rapports d'une autre pile :
 
-    * celui d'une descente VIVANTE. Depuis que le rapport s'écrit VM par VM,
-      la descente en cours en a un sur le disque, et c'est le plus récent :
-      « --detruire » aurait détruit l'arbre sous le processus qui installait
-      encore, emportant des heures de mesure. Avant, la descente en cours
-      n'avait aucun rapport et la question ne se posait pas — le correctif a
-      créé le danger.
+    * celui d'une descente VIVANTE. Le rapport s'écrit VM par VM : la
+      descente en cours en a un sur le disque, et c'est le plus récent. Le
+      retenir ferait détruire l'arbre sous le processus qui installe encore.
 
-    * celui qui n'a RIEN créé. Un second lancement qui meurt à l'étage 1 —
-      « le disque existe déjà » — écrit un rapport vide sous un horodatage
-      plus tardif. Il masquait le partiel qui nommait les VM réelles :
-      « 0 VM imbriquée(s) », puis « virsh undefine --remove-all-storage » sur
-      l'étage 1, dont le disque contient les étages 2 et suivants — jamais
-      arrêtés, jamais nommés.
+    * celui qui n'a RIEN créé (nomme_une_machine). Un second lancement qui
+      meurt avant toute création — « le disque existe déjà », parent refusé —
+      écrit un rapport sous un horodatage plus tardif. Retenu, il masquerait
+      le rapport qui nomme les VM réelles : « 0 VM imbriquée(s) », puis
+      l'étage 1 visé par son NOM, « --remove-all-storage » emportant les
+      étages 2 et suivants sans les avoir arrêtés ni nommés.
     """
     dossier = os.path.expanduser("~/.erplibre/longtest")
     try:
@@ -1083,14 +1088,14 @@ def dernier_rapport(outil="", prefixe=""):
         if rapport.get("dry_run"):
             continue  # un plan n'a rien créé
         # Le rapport d'une AUTRE pile. Le dossier et le motif « *.json » sont
-        # partagés : sans ce filtre, « deep_qemu --detruire » prenait le
+        # partagés : sans ce filtre, « deep_qemu --detruire » prendrait le
         # rapport le plus récent — pouvant être celui d'une descente Proxmox —
-        # et lançait « virsh undefine » d'après lui.
+        # et lancerait « virsh undefine » d'après lui.
         #
-        # Un rapport écrit AVANT que ce champ existe n'a pas d'outil. Le
-        # refuser le rendrait indéfaisable, et laisser passer ramènerait le
-        # danger : c'est le NOM DE FICHIER qui tranche, puisqu'il porte déjà
-        # le préfixe de la pile — « deep-pve-20260828-…json ».
+        # Un rapport écrit avant le champ « outil » n'en a pas. Le refuser le
+        # rendrait indéfaisable, et le laisser passer ramènerait le danger :
+        # c'est le NOM DE FICHIER qui tranche, puisqu'il porte le préfixe de
+        # la pile — « deep-pve-<horodatage>.json ».
         if outil:
             declare = rapport.get("outil")
             if declare != outil and not (
@@ -1100,11 +1105,32 @@ def dernier_rapport(outil="", prefixe=""):
         if descente_vivante(rapport.get("pid")):
             dire(f"  ⏳ descente EN COURS ({rapport['pid']}) : {nom} ignoré")
             continue
-        if not (rapport.get("etages") or []):
+        if not any(nomme_une_machine(e) for e in rapport.get("etages") or []):
             continue  # rien créé : ne pas masquer un rapport qui nomme des VM
         rapport["fichier"] = chemin
         return rapport
     return {}
+
+
+def nomme_une_machine(etage):
+    """L'étage désigne-t-il une machine que la descente a créée ?
+
+    Il faut « cree » (vrai par défaut : les rapports anciens ne l'ont pas)
+    ET une trace de la machine : identité chez le parent, UUID, nom ou alias.
+    parcourir inscrit aussi l'étage dont la création n'a pas eu lieu —
+    parent refusé, création échouée — avec son seul niveau : un rapport qui
+    n'a que ceux-là n'a rien créé, et il ne doit pas masquer un rapport plus
+    ancien qui nomme ses machines.
+    """
+    return bool(
+        etage.get("cree", True)
+        and (
+            identite_de(etage)
+            or etage.get("uuid")
+            or etage.get("nom")
+            or etage.get("alias")
+        )
+    )
 
 
 def identite_de(etage):
@@ -1256,7 +1282,14 @@ def racines_du_rapport(rapport, nom_base=""):
     inscrit une par machine encore debout. Sans aucune entrée de niveau 1, la
     liste porte une seule racine, nommée `nom_etage(1, nom_base)` et sans
     UUID : detruire_etage1 la cherche alors par son nom, et le dit.
+
+    Un rapport qui porte une racine EMPRUNTÉE (--hote) n'a aucune racine
+    libvirt locale : son étage 1 est un enfant créé chez le nœud, défait là
+    par a_defaire. La liste est alors vide ; le lire comme un domaine local
+    ferait effacer, par son NOM, un homonyme qui n'a rien à voir.
     """
+    if rapport.get("racine"):
+        return []
     racines = [
         (
             e.get("nom") or nom_etage(1, nom_base),
@@ -1278,9 +1311,12 @@ def detruire(famille, journal=None, dry_run=False):
     machine de niveau 1 (racines_du_rapport). Une seule confirmation couvre
     le tout.
 
-    Rend 0 quand toutes les racines sont défaites, 1 quand une descente
-    tourne, quand la confirmation est refusée ou quand une racine reste
-    debout.
+    Un rapport à racine EMPRUNTÉE (--hote) n'a aucune racine locale : tous
+    ses étages sont défaits chez leur parent, le nœud emprunté rejoint par
+    joindre_racine avec le rebond que le rapport a noté.
+
+    Rend 0 quand rien ne reste debout, 1 quand une descente tourne, quand la
+    confirmation est refusée, ou quand une racine ou un étage reste debout.
     """
     # Avant tout : refuser tant qu'une descente tourne. Elle installe encore
     # sur les machines qu'on s'apprête à détruire, et son rapport peut être
@@ -1302,15 +1338,25 @@ def detruire(famille, journal=None, dry_run=False):
             journal,
         )
         return 0
+    emprunte = rapport.get("racine") or {}
     liste = a_defaire(rapport, famille.nom_base)
     racines = racines_du_rapport(rapport, famille.nom_base)
     total = len(liste) + len(racines)
     dire(f"  rapport : {rapport.get('fichier')}", journal)
-    dire(
-        f"  {len(liste)} VM imbriquée(s) + "
-        + ("l'étage 1 :" if len(racines) == 1 else f"{len(racines)} VM d'étage 1 :"),
-        journal,
-    )
+    if emprunte:
+        dire(
+            f"  {len(liste)} VM créée(s) depuis l'hôte emprunté"
+            f" {emprunte.get('alias')} :",
+            journal,
+        )
+    else:
+        dire(
+            f"  {len(liste)} VM imbriquée(s) + "
+            + (
+                "l'étage 1 :" if len(racines) == 1 else f"{len(racines)} VM d'étage 1 :"
+            ),
+            journal,
+        )
     for niveau, parent_alias, identite, nom in liste:
         dire(
             f"    étage {niveau:2d}  {nom} ({identite}) sur {parent_alias}",
@@ -1327,27 +1373,69 @@ def detruire(famille, journal=None, dry_run=False):
     if reponse != "OUI":
         dire("  annulé.", journal)
         return 1
-    faits = sum(
-        1
-        for niveau, parent_alias, identite, nom in liste
-        if famille.detruire_une(parent_alias, identite, nom, journal)
-    )
+    # Le nœud emprunté se joint comme à la création : par son rebond, sudo
+    # déduit à nouveau, une seule fois pour tous ses enfants. None : il ne
+    # répond pas, et ses enfants restent debout sans qu'on les touche.
+    noeud = {}
+    faits, detruits, echecs = 0, [], []
+    for niveau, parent_alias, identite, nom in liste:
+        if emprunte and parent_alias == emprunte.get("alias"):
+            if parent_alias not in noeud:
+                noeud[parent_alias] = joindre_racine(
+                    parent_alias, emprunte.get("jump") or ""
+                )
+            hote = noeud[parent_alias]
+            if hote:
+                ok = famille.detruire_une(
+                    parent_alias, identite, nom, journal, hote=hote
+                )
+            else:
+                dire(
+                    f"    ✗ {nom} ({identite}) sur {parent_alias} : rien touché",
+                    journal,
+                )
+                ok = False
+        else:
+            ok = famille.detruire_une(parent_alias, identite, nom, journal)
+        if ok:
+            faits += 1
+            detruits.append(niveau)
+        else:
+            echecs.append((niveau, nom))
     # Chaque racine compte pour un dans le total, défaite ou non : le
     # décompte final se lit contre len(liste) + len(racines). L'échec de
-    # l'une n'arrête pas les suivantes.
+    # l'une n'arrête pas les suivantes. Sous une racine empruntée, le repli
+    # par le NOM est refusé même si une racine locale était listée.
     debout = []
     for nom, uuid, cree in racines:
-        if detruire_etage1(journal, attendu=uuid, nom=nom, cree=cree):
+        if detruire_etage1(journal, attendu=uuid, nom=nom, cree=cree and not emprunte):
             faits += 1
         else:
             debout.append(nom)
-    # Les alias ssh des seules machines défaites : une racine encore debout
+    # Un étage imbriqué vit dans le disque de son parent. Celui qui n'a pas
+    # été défait est emporté quand une machine plus haut dans sa chaîne l'a
+    # été : la racine locale, ou un étage de niveau inférieur. Sinon il est
+    # DEBOUT — toujours le cas de l'étage 1 d'un hôte emprunté, qu'aucun
+    # disque à nous ne contient. Sous une racine empruntée, detruire_etage1
+    # rend vrai pour une racine qu'il refuse de toucher : ce refus n'emporte
+    # aucun disque, et ne vaut donc pas racine défaite.
+    racine_defaite = bool(racines) and not debout and not emprunte
+    emportes = [
+        (n, nom) for n, nom in echecs if racine_defaite or any(d < n for d in detruits)
+    ]
+    restes = [e for e in echecs if e not in emportes]
+    niveaux_restes = {n for n, _nom in restes}
+    # Les alias ssh des seules machines défaites : une machine encore debout
     # (et ce qu'elle contient) garde les siens, ils servent à l'atteindre.
     restant = {
         id(e)
         for e in rapport.get("etages") or []
-        if int(e.get("niveau", 0)) == 1
-        and (e.get("nom") or nom_etage(1, famille.nom_base)) in debout
+        if (
+            int(e.get("niveau", 0)) == 1
+            and not e.get("parent_alias")
+            and (e.get("nom") or nom_etage(1, famille.nom_base)) in debout
+        )
+        or (e.get("parent_alias") and int(e.get("niveau", 0)) in niveaux_restes)
     }
     retirer_alias(
         dict(
@@ -1361,28 +1449,35 @@ def detruire(famille, journal=None, dry_run=False):
         journal,
         famille.nom_base,
     )
-    if not debout:
-        # Une racine est un DISQUE, et ses étages imbriqués vivent dedans.
-        # « virsh undefine --remove-all-storage » l'a effacé : un étage
-        # injoignable — son parent éteint — a disparu avec lui. Tout est
-        # donc défait, et l'écart dit seulement combien l'ont été ainsi.
-        reste = total - faits
+    if not debout and not restes:
+        # Tout est défait ; l'écart dit combien l'ont été avec le disque de
+        # leur parent plutôt que par leur propre destruction.
+        porteur = "de l'étage 1" if racine_defaite else "de leur parent"
         dire(
             f"\n  {total} / {total} défait(s)."
             + (
-                f"  ({reste} injoignable(s), emporté(s) avec le disque de l'étage 1.)"
-                if reste
+                f"  ({len(emportes)} injoignable(s), emporté(s) avec le"
+                f" disque {porteur}.)"
+                if emportes
                 else ""
             ),
             journal,
         )
         return 0
-    dire(
-        f"\n  {faits} / {total} défait(s)."
-        f"  ⚠ l'étage 1 est DEBOUT ({', '.join(debout)}) :"
-        " ce qu'il contient vit encore.",
-        journal,
-    )
+    defaits = faits + len(emportes)
+    if debout:
+        dire(
+            f"\n  {defaits} / {total} défait(s)."
+            f"  ⚠ l'étage 1 est DEBOUT ({', '.join(debout)}) :"
+            " ce qu'il contient vit encore.",
+            journal,
+        )
+    else:
+        dire(
+            f"\n  {defaits} / {total} défait(s).  ⚠ encore debout chez leur"
+            " parent : " + ", ".join(f"{nom} (étage {n})" for n, nom in sorted(restes)),
+            journal,
+        )
     return 1
 
 

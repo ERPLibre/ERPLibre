@@ -646,12 +646,15 @@ class TestNeJamaisDetruireSousUneDescenteVivante(unittest.TestCase):
         self.assertIn("descente EN COURS", sortie.getvalue())
         self.assertEqual(rapport["etages"][0]["vmid"], 102)
 
-    def test_an_empty_later_report_never_masks_one_that_names_vms(self):
-        """Un second lancement qui meurt à l'étage 1 — « le disque existe
-        déjà » — écrivait un rapport VIDE sous un horodatage plus tardif.
-        « --detruire » annonçait « 0 VM imbriquée(s) » puis effaçait le disque
-        de l'étage 1, où vivaient les étages 2 et suivants : jamais arrêtés,
-        jamais nommés."""
+    def test_an_empty_etages_list_never_masks_one_that_names_vms(self):
+        """Un rapport plus récent dont la liste d'étages est VIDE ne masque
+        pas celui qui nomme des VM. Retenu, il ferait annoncer « 0 VM
+        imbriquée(s) » puis viser l'étage 1 par son nom, emportant les étages
+        2 et suivants sans les arrêter ni les nommer.
+
+        parcourir n'écrit jamais une liste vide : une course qui n'a rien créé
+        inscrit son étage 1 avec son seul niveau. Cette forme réelle est
+        éprouvée par TestUnRapportQuiNaRienCreeNeMasquePas."""
         self._ecrire(
             "deep-pve-20260101-000000.json",
             {
@@ -1610,11 +1613,14 @@ class TestDeuxPilesNeSeMelangentPas(unittest.TestCase):
 
 
 class TestNeDetruirePasCeQuOnNaPasCree(unittest.TestCase):
-    """Une descente peut PARTIR d'une machine existante.
+    """Un étage marqué « cree: False » n'est ni détruit ni désaliasé.
 
-    Ce qui protégeait jusqu'ici un hôte non créé était un effet de bord :
-    a_defaire exigeait deux clés que seule une descente écrit. Depuis qu'un
-    hôte emprunté peut figurer au rapport, il faut le DIRE."""
+    « cree » est le seul champ qui dise qu'une machine est à la descente :
+    a_defaire, detruire_etage1 et retirer_alias le lisent, et non la
+    présence des clés qu'une descente écrit. Ces tests éprouvent chaque
+    fonction en unitaire ; une racine empruntée réelle (--hote) est portée
+    par rapport["racine"], hors des étages, et c'est
+    TestDefaireUneDescentePartieDUnHote qui la défait de bout en bout."""
 
     def setUp(self):
         sys.path.insert(0, os.path.join(RACINE, "long_test"))
@@ -1642,10 +1648,9 @@ class TestNeDetruirePasCeQuOnNaPasCree(unittest.TestCase):
         niveaux = [n for n, _p, _i, _nom in moteur.a_defaire(rapport, "deep-pve")]
         self.assertEqual(niveaux, [2])
 
-    def test_a_borrowed_root_is_not_undefined_by_name(self):
-        """Une descente partie d'un hôte existant n'a JAMAIS d'UUID libvirt
-        local. Le repli par le nom aurait effacé un homonyme, disques
-        compris."""
+    def test_a_level_one_not_created_is_not_undefined_by_name(self):
+        """Sans UUID ni « cree », detruire_etage1 ne touche à rien : le repli
+        par le nom effacerait un homonyme, disques compris."""
         lances = []
 
         def faux(argv, **kw):
@@ -1665,7 +1670,9 @@ class TestNeDetruirePasCeQuOnNaPasCree(unittest.TestCase):
             [c for c in lances if "undefine" in c or "destroy" in c], lances
         )
 
-    def test_a_borrowed_alias_stays_in_the_users_ssh_config(self):
+    def test_an_entry_marked_not_created_keeps_its_alias(self):
+        """retirer_alias ne retire que les alias des étages créés : l'entrée
+        ssh d'une machine qui n'est pas à la descente reste à l'utilisateur."""
         vus = {}
         import script.todo.todo as module_todo
 
@@ -1766,11 +1773,10 @@ class TestLeDecompteDeLaDestruction(unittest.TestCase):
         self.assertNotIn("⚠", texte)
 
     def test_unreachable_levels_go_with_the_root_disk(self):
-        """Mesuré sur un arbre réel : les étages 3 et 4 étaient injoignables
-        — leur parent était éteint — et le compte disait « 2 / 4, il reste des
-        machines ». Or « virsh undefine --remove-all-storage » sur l'étage 1
-        efface le disque où ils VIVENT. L'avertissement était faux dans
-        l'autre sens, et un avertissement faux ne se lit plus."""
+        """Des étages injoignables — leur parent est éteint — vivent dans le
+        disque de l'étage 1, que « virsh undefine --remove-all-storage »
+        efface. Défaite en local, la racine les emporte : ils comptent
+        défaits, et les annoncer debout serait un avertissement faux."""
         self.dp.FAMILLE.detruire_une = lambda *a, **k: False
         code, texte = self._lancer(etage1_ok=True, une=False)
         self.assertEqual(code, 0)
@@ -2028,7 +2034,11 @@ class TestDetruireChaqueEtage1(unittest.TestCase):
         self.assertEqual(appels, [("essai-sd-1", None, True)])
         self.assertEqual(code, 0)
 
-    def test_a_borrowed_root_is_passed_as_not_created(self):
+    def test_a_level_one_marked_not_created_is_passed_as_such(self):
+        """racines_du_rapport transmet « cree » à detruire_etage1, qui refuse
+        alors le repli par le nom. Aucun outil n'écrit aujourd'hui un étage 1
+        non créé ; une racine empruntée (--hote) est dans rapport["racine"]
+        et n'atteint jamais detruire_etage1."""
         self._rapport(dict(self.ALPHA, uuid=None, cree=False))
         appels = self._espionner_etage1()
         self._lancer()
@@ -2101,6 +2111,450 @@ class LeCacheDeLEtage1(unittest.TestCase):
         import qemu_cache
 
         self.assertEqual(moteur.CACHE_CA, qemu_cache.CA)
+
+
+# Valeurs inventées : aucun nœud ni rebond de ce nom n'existe.
+NOEUD_EMPRUNTE = "noeud-invente-hote"
+REBOND = "rebond-invente-hote"
+QM_EN_TETE = "      VMID NAME                 STATUS     MEM(MB)    BOOTDISK(GB) PID\n"
+
+
+def _ligne_qm(vmid, nom):
+    return f"{vmid:>10} {nom:<20} running    2048              20.00 4242\n"
+
+
+class _RapportParLaVraieDescente(unittest.TestCase):
+    """Les rapports sont écrits par le VRAI Descente.parcourir, crochets
+    bouchonnés, puis défaits par le VRAI detruire.
+
+    Un rapport écrit à la main peut porter une forme que parcourir n'écrit
+    jamais ; le défaire se règle alors sur une fiction. Rien ne sort du
+    processus : subprocess.run du moteur et pve.run sont remplacés, HOME est
+    un dossier jetable, et ~/.ssh/config n'est jamais écrit.
+    """
+
+    def setUp(self):
+        import builtins
+
+        sys.path.insert(0, os.path.join(RACINE, "long_test"))
+        import deep_proxmox
+
+        self.dp = deep_proxmox
+        self.maison = tempfile.mkdtemp(prefix="longtest-hote-")
+        self.addCleanup(shutil.rmtree, self.maison, ignore_errors=True)
+        self.dossier = os.path.join(self.maison, ".erplibre/longtest")
+        os.makedirs(self.dossier)
+        environ = mock.patch.dict(os.environ, {"HOME": self.maison})
+        environ.start()
+        self.addCleanup(environ.stop)
+        for nom in ("autre_descente", "retirer_alias"):
+            self.addCleanup(setattr, moteur, nom, getattr(moteur, nom))
+        self.addCleanup(setattr, moteur.subprocess, "run", moteur.subprocess.run)
+        self.addCleanup(setattr, self.dp.pve, "run", self.dp.pve.run)
+        self.addCleanup(setattr, builtins, "input", builtins.input)
+        moteur.autre_descente = lambda: []
+        self.vrai_retirer_alias = moteur.retirer_alias
+        self.alias_retires = []
+        moteur.retirer_alias = lambda rapport, journal=None, nom_base="": (
+            self.alias_retires.append(
+                [e.get("alias") for e in rapport.get("etages") or []]
+            )
+        )
+        builtins.input = lambda prompt="": "OUI"
+        self.locales = []
+        self.distantes = []
+        # Un domaine libvirt LOCAL qui porte le nom de l'étage 1, et son UUID.
+        self.domaine_local = None
+        self.uuid_local = ""
+        moteur.subprocess.run = self._faux_local
+        self.dp.pve.run = self._faux_distant
+        self.injoignables = set()
+        self.destroy_refuse = set()
+        self.uid = "0"
+
+    def _faux_local(self, argv, *a, **k):
+        import types
+
+        self.locales.append(list(argv) if isinstance(argv, list) else [argv])
+        if "dominfo" in argv:
+            if self.domaine_local and argv[-1] == self.domaine_local:
+                return types.SimpleNamespace(
+                    returncode=0, stdout=f"Name: {argv[-1]}", stderr=""
+                )
+            return types.SimpleNamespace(
+                returncode=1,
+                stdout="",
+                stderr=f"error: failed to get domain '{argv[-1]}'",
+            )
+        if "domuuid" in argv:
+            return types.SimpleNamespace(
+                returncode=0, stdout=self.uuid_local + "\n", stderr=""
+            )
+        return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    def _faux_distant(self, hote, remote, timeout=120):
+        self.distantes.append(
+            (hote["target"], hote.get("sudo"), hote.get("jump"), remote)
+        )
+        if hote["target"] in self.injoignables:
+            return 255, "ssh: connect to host: Connection timed out"
+        if remote == "id -u":
+            return 0, self.uid + "\n"
+        if remote == "true":
+            return 0, ""
+        if remote == "qm list":
+            return 0, QM_EN_TETE + "".join(
+                _ligne_qm(v, n) for v, n in self.machines.get(hote["target"], [])
+            )
+        if remote.startswith("qm status"):
+            return 0, "status: stopped"
+        if remote.startswith("qm destroy"):
+            vmid = int(remote.split()[2])
+            if vmid in self.destroy_refuse:
+                return 1, "VM is locked"
+            return 0, ""
+        return 0, ""
+
+    def _parcourir(self, racine=None, parent_refuse=False, etage1_rate=False):
+        """Le rapport d'une descente de deux étages, écrit sur le disque."""
+        plan = {
+            "demandee": 2,
+            "atteignable": 2,
+            "arret": None,
+            "plafonds": {},
+            "niveaux": [
+                {"niveau": n, "vcpu": 2, "ram": 2048, "disque": 20} for n in (1, 2)
+            ],
+        }
+        horodatage = f"2099010{len(os.listdir(self.dossier)) + 1}-000000"
+        chemin = os.path.join(self.dossier, f"deep-pve-{horodatage}.json")
+        d = self.dp.Descente(plan, None, False, chemin, racine, 1 if racine else 0)
+        vmids = iter([4101, 4201])
+
+        def creer_enfant(parent, niveau, res, prepare, noter=None):
+            vmid = next(vmids)
+            noter(vmid)
+            return vmid, "adresse-inventee"
+
+        d.creer_etage1 = lambda res: None if etage1_rate else "deep-pve-1"
+        d.uuid_libvirt = lambda nom: "uuid-invente-local"
+        d.preparer_parent = (
+            (lambda parent: None)
+            if parent_refuse
+            else (lambda parent: ("local", "vmbr1", {}, ""))
+        )
+        d.creer_enfant = creer_enfant
+        d.ecrire_alias = lambda *a, **k: None
+        d.attendre_ssh = lambda *a, **k: 1
+        for crochet in (
+            "installer",
+            "redemarrer_et_verifier",
+            "preparer_systeme",
+            "remettre_debout",
+            "controler",
+        ):
+            setattr(d, crochet, lambda *a, **k: True)
+        with contextlib.redirect_stdout(io.StringIO()):
+            rapport = d.parcourir()
+        # Comme mener : le rapport final remplace le partiel.
+        with open(chemin, "w", encoding="utf-8") as fh:
+            json.dump(rapport, fh)
+        return json.loads(json.dumps(rapport))
+
+    def _racine(self, cible=NOEUD_EMPRUNTE, jump=REBOND):
+        # La forme que rend joindre_racine pour un hôte joint en root.
+        return {"target": cible, "sudo": "", "jump": jump}
+
+    def _detruire(self, dry_run=False):
+        with contextlib.redirect_stdout(io.StringIO()) as sortie:
+            code = moteur.detruire(self.dp.FAMILLE, None, dry_run=dry_run)
+        return code, sortie.getvalue()
+
+    def _virsh_locaux(self):
+        return [a for a in self.locales if any("virsh" in x for x in a)]
+
+    def _alias(self, rapport, niveau):
+        return next(e["alias"] for e in rapport["etages"] if e["niveau"] == niveau)
+
+    def _machines_hote(self, rapport):
+        """Les VM que le faux qm list montre : chacune chez son parent."""
+        self.machines = {}
+        for e in rapport["etages"]:
+            self.machines.setdefault(e["parent_alias"], []).append(
+                (int(e["identite"]), e["nom"])
+            )
+
+
+class TestDefaireUneDescentePartieDUnHote(_RapportParLaVraieDescente):
+    """Une descente partie d'un hôte EMPRUNTÉ (--hote) n'a aucune racine
+    libvirt locale : tout ce qu'elle a créé vit chez le nœud, et c'est là,
+    par son VMID, que le défaire doit l'atteindre."""
+
+    def test_the_identity_from_a_defaire_destroys_a_present_vm(self):
+        """a_defaire rend l'identité en CHAÎNE ; comparée telle quelle aux
+        VMID entiers de « qm list », une VM présente se lirait « déjà
+        absente » et resterait debout."""
+        rapport = self._parcourir(racine=self._racine())
+        self._machines_hote(rapport)
+        (niveau, parent, identite, nom), *_r = moteur.a_defaire(
+            rapport, self.dp.NOM_BASE
+        )[-1:]
+        self.assertIsInstance(identite, str)
+        with contextlib.redirect_stdout(io.StringIO()) as sortie:
+            res = self.dp.detruire_une(parent, identite, nom, None)
+        self.assertTrue(res, sortie.getvalue())
+        self.assertIn(
+            f"qm destroy {identite} --purge 1", [c[3] for c in self.distantes]
+        )
+        self.assertNotIn("déjà absente", sortie.getvalue())
+
+    def test_a_borrowed_root_report_has_no_local_root(self):
+        rapport = self._parcourir(racine=self._racine())
+        self.assertEqual(moteur.racines_du_rapport(rapport, self.dp.NOM_BASE), [])
+
+    def test_undoing_a_borrowed_root_runs_no_local_virsh(self):
+        """Le cas certain : --hote vers la VM racine d'une descente
+        précédente. L'enfant de niveau 1 s'appelle comme elle, et un domaine
+        libvirt LOCAL porte ce nom : il ne doit pas être touché."""
+        rapport = self._parcourir(racine=self._racine(cible="deep-pve-1", jump=""))
+        self._machines_hote(rapport)
+        self.domaine_local = "deep-pve-1"
+        self.uuid_local = "uuid-invente-homonyme"
+        code, texte = self._detruire()
+        self.assertEqual(self._virsh_locaux(), [], texte)
+        self.assertEqual(code, 0, texte)
+        detruites = [c[3] for c in self.distantes if c[3].startswith("qm destroy")]
+        self.assertEqual(
+            detruites, ["qm destroy 4201 --purge 1", "qm destroy 4101 --purge 1"]
+        )
+        self.assertIn("2 / 2 défait(s)", texte)
+
+    def test_a_borrowed_run_that_created_nothing_runs_no_local_virsh(self):
+        """preparer_parent refusé : l'étage 1 est inscrit sans nom ni
+        identité. Il ne désigne aucun domaine local, pas même par défaut."""
+        rapport = self._parcourir(
+            racine=self._racine(cible="deep-pve-1", jump=""), parent_refuse=True
+        )
+        self.assertEqual(moteur.racines_du_rapport(rapport, self.dp.NOM_BASE), [])
+        self.domaine_local = "deep-pve-1"
+        # Le rapport retenu tel quel, sans le tri de dernier_rapport : c'est
+        # la garde de racines_du_rapport seule qui est éprouvée.
+        with mock.patch.object(
+            moteur, "dernier_rapport", lambda o="", p="": dict(rapport, fichier="/x")
+        ):
+            code, texte = self._detruire()
+        self.assertEqual(self._virsh_locaux(), [], texte)
+        # Puis par le vrai dernier_rapport.
+        code, texte = self._detruire()
+        self.assertEqual(self._virsh_locaux(), [], texte)
+
+    def test_a_named_level_one_is_never_taken_by_name_under_a_borrowed_root(self):
+        """Défense en profondeur : même si une racine locale venait à être
+        listée, un rapport qui porte une racine empruntée n'autorise pas le
+        repli par le NOM."""
+        rapport = self._parcourir(racine=self._racine(cible="deep-pve-1", jump=""))
+        self._machines_hote(rapport)
+        self.domaine_local = "deep-pve-1"
+        with mock.patch.object(
+            moteur,
+            "racines_du_rapport",
+            lambda r, n="": [("deep-pve-1", None, True)],
+        ):
+            self._detruire()
+        undefine = [a for a in self.locales if "undefine" in a]
+        self.assertEqual(undefine, [])
+
+    def test_a_refused_local_root_carries_no_level_away(self):
+        """Le refus de toucher une racine locale sous une racine empruntée
+        n'est pas une racine défaite : il n'emporte aucun disque. L'étage 1
+        refusé chez le nœud reste DEBOUT, et le défaire échoue."""
+        rapport = self._parcourir(racine=self._racine(cible="deep-pve-1", jump=""))
+        self._machines_hote(rapport)
+        self.domaine_local = "deep-pve-1"
+        self.destroy_refuse = {4101}
+        with mock.patch.object(
+            moteur,
+            "racines_du_rapport",
+            lambda r, n="": [("deep-pve-1", None, True)],
+        ):
+            code, texte = self._detruire()
+        self.assertEqual(code, 1, texte)
+        self.assertNotIn("emporté(s) avec le disque", texte)
+        self.assertIn("encore debout", texte)
+        self.assertIn("deep-pve-1 (étage 1)", texte)
+        self.assertEqual([a for a in self.locales if "undefine" in a], [])
+
+    def test_the_borrowed_nodes_own_alias_is_never_dropped(self):
+        """Le vrai retirer_alias, sur un rapport --hote écrit par parcourir :
+        les alias des étages créés partent, celui du nœud emprunté reste à
+        l'utilisateur."""
+        import script.todo.todo as module_todo
+
+        rapport = self._parcourir(racine=self._racine())
+        self._machines_hote(rapport)
+        vus = []
+        vrai = module_todo.TODO._write_ssh_config_entry
+        module_todo.TODO._write_ssh_config_entry = lambda _s, h, u, ip, **kw: (
+            vus.append(kw.get("also_drop"))
+        )
+        self.addCleanup(setattr, module_todo.TODO, "_write_ssh_config_entry", vrai)
+        moteur.retirer_alias = self.vrai_retirer_alias
+        code, texte = self._detruire()
+        self.assertEqual(code, 0, texte)
+        self.assertEqual(vus, [(self._alias(rapport, 1), self._alias(rapport, 2))])
+        self.assertNotIn(NOEUD_EMPRUNTE, vus[0])
+
+    def test_a_level_one_left_standing_fails_the_undo(self):
+        """Aucun disque local n'emporte l'étage 1 d'un hôte emprunté : un
+        échec chez le nœud le laisse DEBOUT, et ses alias restent."""
+        rapport = self._parcourir(racine=self._racine())
+        self._machines_hote(rapport)
+        self.destroy_refuse = {4101}
+        code, texte = self._detruire()
+        self.assertEqual(code, 1, texte)
+        self.assertNotIn("2 / 2", texte)
+        self.assertNotIn("emporté(s) avec le disque", texte)
+        self.assertIn("1 / 2 défait(s)", texte)
+        self.assertIn("deep-pve-1", texte.split("⚠")[-1])
+        self.assertEqual(self.alias_retires, [[self._alias(rapport, 2)]])
+
+    def test_an_unreachable_borrowed_node_fails_the_undo(self):
+        rapport = self._parcourir(racine=self._racine())
+        self.injoignables = {NOEUD_EMPRUNTE, self._alias(rapport, 1)}
+        code, texte = self._detruire()
+        self.assertEqual(code, 1, texte)
+        self.assertIn("0 / 2 défait(s)", texte)
+        self.assertNotIn("emporté(s) avec le disque", texte)
+        self.assertEqual(self.alias_retires, [[]])
+
+    def test_a_level_under_a_destroyed_parent_goes_with_its_disk(self):
+        """L'étage 2 vit dans le disque de l'étage 1 : injoignable, il part
+        avec lui quand l'étage 1 est défait."""
+        rapport = self._parcourir(racine=self._racine())
+        self._machines_hote(rapport)
+        self.injoignables = {self._alias(rapport, 1)}
+        code, texte = self._detruire()
+        self.assertEqual(code, 0, texte)
+        self.assertIn("2 / 2 défait(s)", texte)
+        self.assertIn("1 injoignable(s), emporté(s) avec le disque", texte)
+
+    def test_the_jump_is_written_and_the_borrowed_node_is_joined_with_it(self):
+        """Le nœud se joint comme à la création : par --jump, et sudo déduit
+        par joindre_racine, non supposé."""
+        rapport = self._parcourir(racine=self._racine())
+        self.assertEqual(rapport["racine"]["jump"], REBOND)
+        self._machines_hote(rapport)
+        self.uid = "1000"
+        code, texte = self._detruire()
+        self.assertEqual(code, 0, texte)
+        vers_noeud = {
+            (sudo, jump)
+            for cible, sudo, jump, _r in self.distantes
+            if cible == NOEUD_EMPRUNTE
+        }
+        self.assertEqual(vers_noeud, {("", REBOND), ("sudo ", REBOND)})
+        qm_noeud = [
+            (sudo, jump)
+            for cible, sudo, jump, r in self.distantes
+            if cible == NOEUD_EMPRUNTE and r.startswith("qm ")
+        ]
+        self.assertTrue(qm_noeud)
+        self.assertEqual(set(qm_noeud), {("sudo ", REBOND)})
+        # Un étage imbriqué se joint par son alias, comme à la création.
+        vers_etage1 = {
+            (sudo, jump)
+            for cible, sudo, jump, _r in self.distantes
+            if cible == self._alias(rapport, 1)
+        }
+        self.assertEqual(vers_etage1, {("sudo ", "")})
+
+    def test_a_node_joined_as_root_gets_no_sudo(self):
+        rapport = self._parcourir(racine=self._racine())
+        self._machines_hote(rapport)
+        self.uid = "0"
+        code, texte = self._detruire()
+        self.assertEqual(code, 0, texte)
+        qm_noeud = {
+            (sudo, jump)
+            for cible, sudo, jump, r in self.distantes
+            if cible == NOEUD_EMPRUNTE and r.startswith("qm ")
+        }
+        self.assertEqual(qm_noeud, {("", REBOND)})
+
+
+class TestUnRapportQuiNaRienCreeNeMasquePas(_RapportParLaVraieDescente):
+    """Une course qui meurt avant toute création inscrit tout de même son
+    étage 1, sans nom ni identité. Retenue parce que plus récente, elle
+    masquerait le rapport qui nomme la machine par son UUID, et le défaire
+    viserait l'étage 1 par son NOM."""
+
+    def test_a_failed_local_run_does_not_mask_the_one_with_an_uuid(self):
+        self._parcourir()
+        self._parcourir(etage1_rate=True)
+        with contextlib.redirect_stdout(io.StringIO()):
+            rapport = moteur.dernier_rapport(self.dp.OUTIL, self.dp.NOM_BASE)
+        self.assertTrue(rapport["fichier"].endswith("20990101-000000.json"))
+        racines = moteur.racines_du_rapport(rapport, self.dp.NOM_BASE)
+        self.assertEqual(racines, [("deep-pve-1", "uuid-invente-local", True)])
+
+    def test_a_failed_borrowed_run_does_not_mask_either(self):
+        self._parcourir()
+        self._parcourir(racine=self._racine(), parent_refuse=True)
+        with contextlib.redirect_stdout(io.StringIO()):
+            rapport = moteur.dernier_rapport(self.dp.OUTIL, self.dp.NOM_BASE)
+        self.assertTrue(rapport["fichier"].endswith("20990101-000000.json"))
+
+    def test_a_report_alone_that_created_nothing_destroys_nothing(self):
+        self._parcourir(etage1_rate=True)
+        self.domaine_local = "deep-pve-1"
+        code, texte = self._detruire()
+        self.assertEqual(code, 0)
+        self.assertIn("aucun rapport", texte)
+        self.assertEqual(self._virsh_locaux(), [])
+
+
+class TestLeDefaireLocalNaPasChange(_RapportParLaVraieDescente):
+    """Sans hôte emprunté, l'étage 1 est un domaine libvirt local, défait par
+    son UUID après les étages imbriqués."""
+
+    def test_the_local_root_is_undone_by_its_uuid(self):
+        rapport = self._parcourir()
+        self._machines_hote(
+            {"etages": [e for e in rapport["etages"] if e.get("parent_alias")]}
+        )
+        self.domaine_local = "deep-pve-1"
+        self.uuid_local = "uuid-invente-local"
+        code, texte = self._detruire()
+        self.assertEqual(code, 0, texte)
+        self.assertIn("2 / 2 défait(s)", texte)
+        # L'étage 2 chez son parent, joint comme à la création.
+        vmid = next(e["identite"] for e in rapport["etages"] if e["niveau"] == 2)
+        self.assertIn(
+            ("deep-pve-1", "sudo ", "", f"qm destroy {vmid} --purge 1"),
+            self.distantes,
+        )
+        self.assertIn(
+            [
+                "sudo",
+                "virsh",
+                "undefine",
+                "deep-pve-1",
+                "--nvram",
+                "--remove-all-storage",
+            ],
+            self.locales,
+        )
+
+    def test_another_uuid_under_the_same_name_is_left_alone(self):
+        rapport = self._parcourir()
+        self._machines_hote(
+            {"etages": [e for e in rapport["etages"] if e.get("parent_alias")]}
+        )
+        self.domaine_local = "deep-pve-1"
+        self.uuid_local = "uuid-invente-autre"
+        code, _texte = self._detruire()
+        self.assertEqual(code, 1)
+        self.assertEqual([a for a in self.locales if "undefine" in a], [])
 
 
 if __name__ == "__main__":
