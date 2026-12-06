@@ -60,6 +60,8 @@ private/todo/todo_override_private.json
 # Sceau PAdES : un .p12 porte une clé privée. private/ est versionné, ce
 # dossier-ci ne l'est pas ; TODO › Execute › Security y écrit par défaut.
 /private/sceau/
+# Banc d'essai mobile : clé de l'autorité de certification, mots de passe.
+/private/mobile_bench/
 .erplibre.error.txt
 /mobile/erplibre_home_mobile/
 # Manifeste réduit que TODO › Run › Mobile regénère à chaque compilation. La

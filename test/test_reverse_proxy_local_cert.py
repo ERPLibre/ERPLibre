@@ -115,6 +115,47 @@ class TestCertificatsLocaux(unittest.TestCase):
         mode = stat.S_IMODE(os.stat(chemins["server_key"]).st_mode)
         self.assertEqual(mode, 0o600)
 
+    def sujet(self, crt):
+        return subprocess.run(
+            [
+                "openssl",
+                "x509",
+                "-in",
+                crt,
+                "-noout",
+                "-subject",
+                "-nameopt",
+                "RFC2253",
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+
+    def test_l_autorite_porte_le_nom_demande(self):
+        chemins = local_cert.issue(
+            self.dossier, ["localhost"], ca_name="Autorite de test inventee"
+        )
+        self.assertIn("CN=Autorite de test inventee", self.sujet(chemins["ca_crt"]))
+
+    def test_le_nom_par_defaut_de_l_autorite_ne_change_pas(self):
+        chemins = local_cert.issue(self.dossier, ["localhost"])
+        self.assertIn("CN=ERPLibre local test CA", self.sujet(chemins["ca_crt"]))
+
+    def test_le_nom_ne_sert_qu_a_la_creation_de_l_autorite(self):
+        # Une autorité déjà importée garde son nom : la renommer la
+        # referait, et l'alerte du navigateur reviendrait.
+        premier = local_cert.issue(self.dossier, ["localhost"])
+        second = local_cert.issue(self.dossier, ["localhost"], ca_name="Autre nom")
+        self.assertEqual(second["ca_crt"], premier["ca_crt"])
+        self.assertIn("CN=ERPLibre local test CA", self.sujet(second["ca_crt"]))
+
+    def test_un_nom_d_autorite_qui_sort_du_sujet_est_refuse(self):
+        for nom in ("a/CN=b", "", "a\nb", "a\\b"):
+            with self.assertRaises(ValueError):
+                local_cert.issue(self.dossier, ["localhost"], ca_name=nom)
+        self.assertFalse(os.path.exists(self.dossier))
+
     def test_l_existence_se_constate(self):
         self.assertFalse(local_cert.exists(self.dossier))
         local_cert.issue(self.dossier, ["localhost"])

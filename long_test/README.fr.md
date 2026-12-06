@@ -566,6 +566,25 @@ Une course gardée par `--garder` est arrêtée et balayée par la course
 suivante, ou par `--detruire`. Codes de sortie : 0 tout vert, 1 des tests
 échouent, 2 un prérequis manque, 3 l'infrastructure a échoué.
 
+## mobile_bench_smoke.py — le banc d'essai mobile tient-il, de la base à la connexion ?
+
+Le cycle de vie de l'Odoo du banc, sur de vraies bases PostgreSQL et un
+vrai Odoo 18, sans téléphone ni adb : exporter `erplibre_mobile_chat` de
+`ERPLibre/18.0_mobile_chat`, construire le gabarit `mobile_bench_tpl`
+quand il manque ou est périmé, en copier `mobile_bench`, démarrer Odoo,
+s'y connecter par JSON-RPC en `bench_peer`, remettre la base à zéro, s'y
+connecter de nouveau, puis supprimer les deux bases — même après un échec.
+Il affiche la durée de chaque étape.
+
+Il lui faut un checkout qui porte `odoo18.0/` (un worktree git n'en a pas),
+nommé par `--root` ; le code exécuté reste celui du checkout qui porte le
+script. Il refuse de partir quand `mobile_bench` existe déjà ou que quelque
+chose écoute le port de l'Odoo du banc.
+
+```
+.venv.erplibre/bin/python long_test/mobile_bench_smoke.py --root <checkout>
+```
+
 ## Partir d'un hôte qu'on possède déjà
 
 Les trois scripts acceptent `--hote`. Créer une VM de tête pour héberger un

@@ -32,6 +32,8 @@ CA_DAYS = 3650
 # Les navigateurs refusent un certificat serveur valide plus de 398 jours.
 SERVER_DAYS = 397
 
+DEFAULT_CA_NAME = "ERPLibre local test CA"
+
 
 def paths(directory):
     """Les quatre fichiers du répertoire, par rôle."""
@@ -105,7 +107,16 @@ def _private(path):
     os.chmod(path, 0o600)
 
 
-def issue(directory, names, ca_dir=None):
+def _subject_cn(name):
+    """`/CN=<name>` pour openssl -subj ; ValueError pour un nom vide ou
+    qui porte `/`, `\\`, `=` ou une fin de ligne, qu'openssl lirait comme
+    un autre champ du sujet."""
+    if not name or any(c in name for c in "/\\=\r\n"):
+        raise ValueError(f"invalid CA name: {name!r}")
+    return f"/CN={name}"
+
+
+def issue(directory, names, ca_dir=None, ca_name=None):
     """Émet le certificat serveur pour `names`, et l'autorité s'il le faut.
 
     :param directory: répertoire des certificats, créé en 0700 au besoin
@@ -113,9 +124,13 @@ def issue(directory, names, ca_dir=None):
     :param ca_dir: répertoire de l'autorité, `directory` par défaut ; un
         autre répertoire fait signer plusieurs serveurs par UNE autorité,
         importée une seule fois, sans toucher aux autres certificats
+    :param ca_name: nom commun de l'autorité, DEFAULT_CA_NAME par défaut ;
+        il ne sert qu'à sa création, une autorité existante garde le sien
     :return: paths(directory), l'autorité prise dans ca_dir
     :raises subprocess.CalledProcessError: openssl a refusé une étape
+    :raises ValueError: ca_name sortirait du nom commun, avant toute écriture
     """
+    subject = _subject_cn(DEFAULT_CA_NAME if ca_name is None else ca_name)
     ca_dir = ca_dir or directory
     for d in dict.fromkeys((ca_dir, directory)):
         os.makedirs(d, mode=0o700, exist_ok=True)
@@ -128,7 +143,7 @@ def issue(directory, names, ca_dir=None):
             "req", "-x509", "-newkey", "rsa:2048", "-nodes",
             "-keyout", p["ca_key"], "-out", p["ca_crt"],
             "-days", str(CA_DAYS),
-            "-subj", "/CN=ERPLibre local test CA",
+            "-subj", subject,
             "-addext", "basicConstraints=critical,CA:TRUE,pathlen:0",
             "-addext", "keyUsage=critical,keyCertSign,cRLSign",
         )  # fmt: skip
