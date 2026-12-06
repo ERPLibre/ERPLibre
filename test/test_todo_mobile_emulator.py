@@ -58,7 +58,15 @@ Ce que ces tests gardent :
   qui n'en est pas un ; une capture va sous `private/mobile/screenshots/`
   (dossier 0700, fichier 0600) et ne s'écrit que si adb rend un PNG ;
 - la page WebView du Play Store ne s'ouvre que sur une image qui le porte ;
-  sans lui, le menu propose une image google_apis_playstore.
+  sans lui, le menu propose une image google_apis_playstore ;
+- les instantanés et la simulation refusent, avant toute commande, un
+  numéro de série hors `emulator-<port>`, un nom d'instantané hors
+  [A-Za-z0-9_-], un profil réseau inconnu et un niveau de batterie hors
+  0-100 ; une ligne `KO` de la console fait échouer, adb sortant en 0 ;
+- remplacer ou supprimer un instantané ne part qu'après que son nom a été
+  retapé, charger qu'après un oui ; la simulation montre l'état avant et
+  après chaque action, et le retour à la normale va au bout malgré un
+  échec.
 """
 
 import contextlib
@@ -2155,6 +2163,493 @@ class LeMenuApplication(unittest.TestCase):
             "Launch the app on an emulator",
             "Screenshot of an emulator",
             "WebView of an emulator",
+        ):
+            with self.subTest(cle=cle):
+                entree = todo_i18n.TRANSLATIONS[cle]
+                self.assertTrue(entree["fr"] and entree["en"])
+
+
+LISTE_INSTANTANES = (
+    "List of snapshots present on all disks:\n"
+    "ID        TAG                 VM SIZE                DATE       VM CLOCK\n"
+    "--        default_boot           412M 2026-01-02 03:04:05   00:10:00.000\n"
+    "--        snap_test_un           398M 2026-01-03 04:05:06   00:02:00.000\n"
+    "OK\n"
+)
+
+STATUT_RESEAU = (
+    "Current network status:\n"
+    "  download speed:      14400 bits/s (1.8 KB/s)\n"
+    "  upload speed:        14400 bits/s (1.8 KB/s)\n"
+    "  minimum latency:  150 ms\n"
+    "  maximum latency:  550 ms\n"
+    "OK\n"
+)
+
+STATUT_BATTERIE = (
+    "AC: offline\nstatus: Discharging\nhealth: Good\npresent: true\ncapacity: 15\nOK\n"
+)
+
+
+def reponses_simulation(argv):
+    """Un émulateur inventé (emulator-5554) qui répond à la console et aux
+    réglages d'Android : mode avion désactivé, Wi-Fi et données allumés."""
+    reste = argv[3:]
+    if reste[:2] == ["shell", "settings"]:
+        return 0, {"airplane_mode_on": "0\n", "wifi_on": "1\n", "mobile_data": "1\n"}[
+            reste[-1]
+        ]
+    if reste == ["emu", "network", "status"]:
+        return 0, STATUT_RESEAU
+    if reste == ["emu", "power", "display"]:
+        return 0, STATUT_BATTERIE
+    if reste[0] == "emu":
+        return 0, "OK\n"
+    if reste[0] == "shell":
+        return 0, ""
+    raise AssertionError(argv)
+
+
+JAMAIS = FauxRun(lambda argv: (_ for _ in ()).throw(AssertionError(argv)))
+
+
+class LesInstantanes(unittest.TestCase):
+    """Les instantanés par la console de l'émulateur, avec un `run`
+    doublé."""
+
+    def test_parse_the_console_table(self):
+        self.assertEqual(
+            [
+                emu.AvdSnapshot(
+                    "default_boot", "412M 2026-01-02 03:04:05 00:10:00.000"
+                ),
+                emu.AvdSnapshot(
+                    "snap_test_un", "398M 2026-01-03 04:05:06 00:02:00.000"
+                ),
+            ],
+            emu.parse_snapshot_list(LISTE_INSTANTANES),
+        )
+        self.assertEqual(
+            [], emu.parse_snapshot_list("There is no snapshot available.\nOK\n")
+        )
+
+    def test_list_and_loaded(self):
+        run = FauxRun(
+            lambda argv: (
+                (0, LISTE_INSTANTANES) if argv[-1] == "list" else (0, "(null)\nOK\n")
+            )
+        )
+        ok, instantanes, _message = emu.snapshot_list("emulator-5554", run=run)
+        self.assertTrue(ok)
+        self.assertEqual(
+            ["default_boot", "snap_test_un"], [i.name for i in instantanes]
+        )
+        self.assertEqual(
+            ["adb", "-s", "emulator-5554", "emu", "avd", "snapshot", "list"],
+            run.appels[0],
+        )
+        self.assertIsNone(emu.snapshot_loaded("emulator-5554", run=run))
+        charge = FauxRun(lambda argv: (0, "snap_test_un\nOK\n"))
+        self.assertEqual(
+            "snap_test_un", emu.snapshot_loaded("emulator-5554", run=charge)
+        )
+
+    def test_save_load_delete(self):
+        for fonction, verbe in (
+            (emu.snapshot_save, "save"),
+            (emu.snapshot_load, "load"),
+            (emu.snapshot_delete, "delete"),
+        ):
+            with self.subTest(verbe=verbe):
+                run = FauxRun(lambda argv: (0, "OK\n"))
+                self.assertEqual(
+                    (True, ""), fonction("emulator-5554", "snap-1_a", run=run)
+                )
+                self.assertEqual(
+                    [
+                        "adb",
+                        "-s",
+                        "emulator-5554",
+                        "emu",
+                        "avd",
+                        "snapshot",
+                        verbe,
+                        "snap-1_a",
+                    ],
+                    run.appels[0],
+                )
+
+    def test_a_ko_line_fails_although_adb_exits_0(self):
+        run = FauxRun(lambda argv: (0, "KO: snapshot not found\n"))
+        self.assertEqual(
+            (False, "KO: snapshot not found"),
+            emu.snapshot_load("emulator-5554", "absent", run=run),
+        )
+        self.assertFalse(emu.snapshot_list("emulator-5554", run=run)[0])
+
+    def test_phone_and_bad_names_refused_before_any_command(self):
+        for nom in ("", "a b", "../x", "-x", "x;reboot", "été", None):
+            with self.subTest(nom=nom), self.assertRaises(ValueError):
+                emu.snapshot_save("emulator-5554", nom, run=JAMAIS)
+        for appel in (
+            lambda: emu.snapshot_list(USB, run=JAMAIS),
+            lambda: emu.snapshot_save(USB, "snap", run=JAMAIS),
+            lambda: emu.snapshot_load(USB, "snap", run=JAMAIS),
+            lambda: emu.snapshot_delete(USB, "snap", run=JAMAIS),
+            lambda: emu.console(USB, ["kill"], run=JAMAIS),
+            lambda: emu.device_shell(USB, ["reboot"], run=JAMAIS),
+        ):
+            with self.assertRaises(ValueError):
+                appel()
+        self.assertEqual([], JAMAIS.appels)
+
+
+class LaSimulation(unittest.TestCase):
+    """Réseau, mode avion, débit, latence et batterie, avec un `run`
+    doublé."""
+
+    def setUp(self):
+        self.run = FauxRun(reponses_simulation)
+
+    def commandes(self):
+        """Les commandes envoyées, sans `adb -s <serial>`."""
+        return [a[3:] for a in self.run.appels]
+
+    def test_parse_network_and_power(self):
+        self.assertEqual(
+            {
+                "down_bps": 14400,
+                "up_bps": 14400,
+                "latency_min": 150,
+                "latency_max": 550,
+            },
+            emu.parse_network_status(STATUT_RESEAU),
+        )
+        self.assertEqual(
+            {"ac": False, "battery_status": "discharging", "capacity": 15},
+            emu.parse_power_display(STATUT_BATTERIE),
+        )
+        self.assertEqual({}, emu.parse_power_display("KO: unknown\n"))
+
+    def test_state(self):
+        etat = emu.simulation_state("emulator-5554", run=self.run)
+        self.assertEqual(
+            emu.SimulationState(
+                airplane=False,
+                wifi=True,
+                data=True,
+                down_bps=14400,
+                up_bps=14400,
+                latency_min=150,
+                latency_max=550,
+                ac=False,
+                battery_status="discharging",
+                capacity=15,
+            ),
+            etat,
+        )
+        self.assertEqual(["emulator-5554"], sorted(set(self.run.series())))
+
+    def test_unreadable_state_is_none(self):
+        run = FauxRun(lambda argv: (1, "error: device offline"))
+        self.assertEqual(
+            emu.SimulationState(), emu.simulation_state("emulator-5554", run=run)
+        )
+
+    def test_network_and_airplane(self):
+        self.assertTrue(emu.set_network("emulator-5554", False, run=self.run)[0])
+        self.assertTrue(emu.set_airplane("emulator-5554", True, run=self.run)[0])
+        self.assertEqual(
+            [
+                ["shell", "svc", "wifi", "disable"],
+                ["shell", "svc", "data", "disable"],
+                ["shell", "cmd", "connectivity", "airplane-mode", "enable"],
+            ],
+            self.commandes(),
+        )
+
+    def test_shell_refusal_fails(self):
+        run = FauxRun(
+            lambda argv: (0, "Security exception: Uid 2000 does not have access\n")
+        )
+        ok, message = emu.set_network("emulator-5554", True, run=run)
+        self.assertFalse(ok)
+        self.assertIn("Security exception", message)
+        self.assertEqual(2, len(run.appels))
+
+    def test_profiles(self):
+        emu.set_network_profile("emulator-5554", "edge", run=self.run)
+        emu.set_network_profile("emulator-5554", "full", run=self.run)
+        self.assertEqual(
+            [
+                ["emu", "network", "speed", "edge"],
+                ["emu", "network", "delay", "edge"],
+                ["emu", "network", "speed", "full"],
+                ["emu", "network", "delay", "none"],
+            ],
+            self.commandes(),
+        )
+        with self.assertRaises(ValueError):
+            emu.set_network_profile("emulator-5554", "5g;kill", run=JAMAIS)
+
+    def test_battery_and_charger(self):
+        emu.set_battery("emulator-5554", 15, run=self.run)
+        emu.set_charger("emulator-5554", False, run=self.run)
+        emu.set_charger("emulator-5554", True, run=self.run)
+        self.assertEqual(
+            [
+                ["emu", "power", "capacity", "15"],
+                ["emu", "power", "ac", "off"],
+                ["emu", "power", "status", "discharging"],
+                ["emu", "power", "ac", "on"],
+                ["emu", "power", "status", "charging"],
+            ],
+            self.commandes(),
+        )
+        for niveau in (-1, 101, "50", 1.5, True):
+            with self.subTest(niveau=niveau), self.assertRaises(ValueError):
+                emu.set_battery("emulator-5554", niveau, run=JAMAIS)
+
+    def test_reset_skips_airplane_mode_already_off(self):
+        self.assertEqual(
+            (True, ""), emu.reset_simulation("emulator-5554", run=self.run)
+        )
+        self.assertEqual(
+            [
+                ["shell", "settings", "get", "global", "airplane_mode_on"],
+                ["shell", "svc", "wifi", "enable"],
+                ["shell", "svc", "data", "enable"],
+                ["emu", "network", "speed", "full"],
+                ["emu", "network", "delay", "none"],
+                ["emu", "power", "ac", "on"],
+                ["emu", "power", "status", "charging"],
+                ["emu", "power", "capacity", "100"],
+            ],
+            self.commandes(),
+        )
+
+    def test_reset_goes_on_after_a_failure(self):
+        def repondre(argv):
+            if argv[3:5] == ["shell", "settings"]:
+                return 0, "1\n"
+            if "airplane-mode" in argv:
+                return 0, "cmd: Can't find service: connectivity\n"
+            return 0, "OK\n" if argv[3] == "emu" else ""
+
+        run = FauxRun(repondre)
+        ok, message = emu.reset_simulation("emulator-5554", run=run)
+        self.assertFalse(ok)
+        self.assertIn("connectivity", message)
+        self.assertEqual(["emu", "power", "capacity", "100"], run.appels[-1][3:])
+
+    def test_phone_refused_before_any_command(self):
+        for appel in (
+            lambda: emu.simulation_state(USB, run=JAMAIS),
+            lambda: emu.set_network(USB, True, run=JAMAIS),
+            lambda: emu.set_airplane(USB, True, run=JAMAIS),
+            lambda: emu.set_network_profile(USB, "lte", run=JAMAIS),
+            lambda: emu.set_battery(USB, 50, run=JAMAIS),
+            lambda: emu.set_charger(USB, True, run=JAMAIS),
+            lambda: emu.reset_simulation(USB, run=JAMAIS),
+        ):
+            with self.assertRaises(ValueError):
+                appel()
+        self.assertEqual([], JAMAIS.appels)
+
+    def test_rate(self):
+        self.assertEqual("14.4 kbit/s", emu.format_rate(14400))
+        self.assertEqual("173.0 Mbit/s", emu.format_rate(173_000_000))
+        self.assertEqual("?", emu.format_rate(None))
+
+
+class LeMenuInstantanesSimulation(unittest.TestCase):
+    """[30]-[31] du menu Mobile, joués sur un TODO sans __init__ : la
+    console et le shell de l'émulateur doublés."""
+
+    def setUp(self):
+        pile = contextlib.ExitStack()
+        self.addCleanup(pile.close)
+        pile.callback(setattr, todo_i18n, "_current_lang", todo_i18n._current_lang)
+        todo_i18n._current_lang = "fr"
+        patch = lambda nom, **kw: pile.enter_context(  # noqa: E731
+            mock.patch.object(emu, nom, **kw)
+        )
+        pile.enter_context(
+            mock.patch.object(subprocess, "run", side_effect=AssertionError("run"))
+        )
+        pile.enter_context(
+            mock.patch.object(mobile_adb, "adb_path", return_value="adb")
+        )
+        pile.enter_context(mock.patch.object(mobile_menu.time, "sleep"))
+        self.liste = patch(
+            "snapshot_list",
+            return_value=(True, emu.parse_snapshot_list(LISTE_INSTANTANES), ""),
+        )
+        patch("snapshot_loaded", return_value="snap_test_un")
+        self.save = patch("snapshot_save", return_value=(True, ""))
+        self.load = patch("snapshot_load", return_value=(True, ""))
+        self.delete = patch("snapshot_delete", return_value=(True, ""))
+        self.etats = [
+            emu.SimulationState(False, True, True, 0, 0, 0, 0, True, "charging", 100),
+            emu.SimulationState(False, False, False, 0, 0, 0, 0, True, "charging", 100),
+        ]
+        self.etat = patch("simulation_state", side_effect=self.etats)
+        self.reseau = patch("set_network", return_value=(True, ""))
+        self.avion = patch("set_airplane", return_value=(True, ""))
+        self.profil = patch("set_network_profile", return_value=(True, ""))
+        self.batterie = patch("set_battery", return_value=(True, ""))
+        self.chargeur = patch("set_charger", return_value=(True, ""))
+        self.normal = patch("reset_simulation", return_value=(True, ""))
+        self.todo = TODO.__new__(TODO)
+        self.statuts = [
+            emu.EmulatorStatus(
+                "Test_Alpha_API_33",
+                emu.AvdInfo("Test_Alpha_API_33", api="33"),
+                state="ready",
+                serial="emulator-5554",
+            ),
+            emu.EmulatorStatus(
+                "Test_Faux", emu.AvdInfo("Test_Faux"), state="ready", serial=USB
+            ),
+        ]
+        self.todo._mobile_emulator_statuses = lambda: self.statuts
+
+    def jouer(self, methode, reponses):
+        sortie = io.StringIO()
+        with (
+            mock.patch("builtins.input", side_effect=reponses),
+            contextlib.redirect_stdout(sortie),
+        ):
+            getattr(self.todo, methode)()
+        return sortie.getvalue()
+
+    # Instantanés
+
+    def test_list_then_back(self):
+        sortie = self.jouer("_mobile_emulator_snapshots", [""])
+        self.assertIn("default_boot", sortie)
+        self.assertIn("Chargé dans cette session : snap_test_un", sortie)
+        self.assertNotIn(USB, sortie)
+        self.liste.assert_called_once_with("emulator-5554", adb="adb")
+
+    def test_save_with_the_proposed_name(self):
+        self.jouer("_mobile_emulator_snapshots", ["1", "", "0"])
+        serial, nom = self.save.call_args.args
+        self.assertEqual("emulator-5554", serial)
+        self.assertRegex(nom, r"^snap_\d{8}_\d{6}$")
+
+    def test_invalid_name_saves_nothing(self):
+        sortie = self.jouer("_mobile_emulator_snapshots", ["1", "a;b", ""])
+        self.assertIn("Nom d'instantané invalide", sortie)
+        self.save.assert_not_called()
+
+    def test_replacing_a_snapshot_needs_its_name(self):
+        self.jouer("_mobile_emulator_snapshots", ["1", "snap_test_un", "o", ""])
+        self.save.assert_not_called()
+        self.jouer(
+            "_mobile_emulator_snapshots", ["1", "snap_test_un", "snap_test_un", ""]
+        )
+        self.save.assert_called_once_with("emulator-5554", "snap_test_un", adb="adb")
+
+    def test_load_asks_first(self):
+        self.jouer("_mobile_emulator_snapshots", ["2", "2", "", ""])
+        self.load.assert_not_called()
+        self.jouer("_mobile_emulator_snapshots", ["2", "2", "o", ""])
+        self.load.assert_called_once_with("emulator-5554", "snap_test_un", adb="adb")
+
+    def test_delete_needs_the_typed_name(self):
+        sortie = self.jouer("_mobile_emulator_snapshots", ["3", "1", "o", ""])
+        self.assertIn("Rien à faire", sortie)
+        self.delete.assert_not_called()
+        self.jouer("_mobile_emulator_snapshots", ["3", "1", "default_boot", ""])
+        self.delete.assert_called_once_with("emulator-5554", "default_boot", adb="adb")
+
+    def test_console_refusal_is_shown(self):
+        self.delete.return_value = (False, "KO: snapshot busy")
+        sortie = self.jouer(
+            "_mobile_emulator_snapshots", ["3", "1", "default_boot", ""]
+        )
+        self.assertIn("KO: snapshot busy", sortie)
+
+    def test_unreadable_list_stops(self):
+        self.liste.return_value = (False, [], "error: device offline")
+        sortie = self.jouer("_mobile_emulator_snapshots", [])
+        self.assertIn("device offline", sortie)
+
+    # Simulation
+
+    def test_state_before_and_after(self):
+        sortie = self.jouer("_mobile_emulator_simulate", ["2", ""])
+        self.reseau.assert_called_once_with("emulator-5554", False, adb="adb")
+        avant, apres = sortie.split("État après")
+        self.assertIn("Wi-Fi : activé", avant)
+        self.assertIn("sans limite", avant)
+        self.assertIn("100 %, en charge, chargeur branché", avant)
+        self.assertIn("Wi-Fi : désactivé", apres)
+        self.assertEqual(2, self.etat.call_count)
+
+    def test_every_action(self):
+        self.etat.side_effect = None
+        self.etat.return_value = emu.SimulationState(
+            True, False, None, 14400, 14400, 150, 550, False, "discharging", 15
+        )
+        sortie = self.jouer(
+            "_mobile_emulator_simulate",
+            ["1", "3", "4", "5", "2", "6", "", "7", "8", "9", "0"],
+        )
+        self.reseau.assert_called_once_with("emulator-5554", True, adb="adb")
+        self.assertEqual(
+            [
+                mock.call("emulator-5554", True, adb="adb"),
+                mock.call("emulator-5554", False, adb="adb"),
+            ],
+            self.avion.call_args_list,
+        )
+        self.profil.assert_called_once_with("emulator-5554", "edge", adb="adb")
+        self.batterie.assert_called_once_with(
+            "emulator-5554", emu.LOW_BATTERY, adb="adb"
+        )
+        self.assertEqual(
+            [
+                mock.call("emulator-5554", True, adb="adb"),
+                mock.call("emulator-5554", False, adb="adb"),
+            ],
+            self.chargeur.call_args_list,
+        )
+        self.normal.assert_called_once_with("emulator-5554", adb="adb")
+        self.assertIn("14.4 kbit/s", sortie)
+        self.assertIn("150–550 ms", sortie)
+        self.assertIn("15 %, en décharge, chargeur débranché", sortie)
+
+    def test_cancelled_profile_and_bad_level_change_nothing(self):
+        sortie = self.jouer("_mobile_emulator_simulate", ["5", "", "6", "101", "x", ""])
+        self.profil.assert_not_called()
+        self.batterie.assert_not_called()
+        self.assertIn("Choix inconnu : x", sortie)
+        self.assertEqual(1, self.etat.call_count)
+
+    def test_refusal_is_shown(self):
+        self.avion.return_value = (False, "cmd: Can't find service: connectivity")
+        sortie = self.jouer("_mobile_emulator_simulate", ["3", ""])
+        self.assertIn("L'émulateur a refusé", sortie)
+        self.assertIn("connectivity", sortie)
+
+    def test_no_ready_emulator_nor_phone(self):
+        self.statuts = self.statuts[1:]
+        sortie = self.jouer("_mobile_emulator_simulate", [])
+        self.assertIn("Aucun émulateur prêt", sortie)
+        self.etat.assert_not_called()
+        sortie = self.jouer("_mobile_emulator_snapshots", [])
+        self.liste.assert_not_called()
+
+    def test_every_new_message_is_translated(self):
+        for cle in (
+            "Snapshots and simulation",
+            "Snapshots of an emulator",
+            "Simulate network and battery on an emulator",
+            *mobile_menu.ETATS_BATTERIE.values(),
+            "on",
+            "off",
         ):
             with self.subTest(cle=cle):
                 entree = todo_i18n.TRANSLATIONS[cle]

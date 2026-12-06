@@ -3,7 +3,7 @@
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
 """Menu Exécution › Mobile : les téléphones Android vus par adb.
 
-Neuf sections : les appareils branchés ou connectés ; adb par Wi-Fi,
+Dix sections : les appareils branchés ou connectés ; adb par Wi-Fi,
 configuré par le câble ou appairé sans câble (Android 11+), ce qui libère
 l'unique port USB du téléphone pour un Stream Deck en OTG, l'adresse
 obtenue retenue dans `private/mobile/adb.json` ; les journaux du
@@ -28,7 +28,10 @@ sur un AVD arrêté et après que son nom a été retapé ; enfin l'application
 sur un émulateur prêt : l'installer par `adb install -r` quand l'APK de
 débogage porte les bibliothèques natives de son ABI, l'ouvrir, capturer
 son écran dans `private/mobile/screenshots/`, et sa WebView, avec la page
-du Play Store qui la met à jour.
+du Play Store qui la met à jour ; enfin les instantanés d'un émulateur
+prêt, enregistrés, chargés ou supprimés, ce dernier après que le nom de
+l'instantané a été retapé, et ce qu'il simule : réseau, mode avion,
+débit et latence, chargeur et batterie, avec l'état avant et après.
 
 Chaque commande adb vient de mobile_adb, et chaque ligne de commande ou
 lecture de configuration des tests de mobile_uia ; ni l'un ni l'autre ne
@@ -47,6 +50,7 @@ import shutil
 import subprocess
 import sys
 import textwrap
+import time
 
 import click
 
@@ -59,6 +63,7 @@ from script.todo import (
     mobile_uia,
     todo_journal,
 )
+from script.todo.todo_couleur import retour
 from script.todo.todo_i18n import t
 
 # La racine du dépôt, sous laquelle vit `private/mobile/`.
@@ -123,6 +128,17 @@ def _colonnes(lignes):
         for ligne in lignes
     ]
 
+
+# L'état de batterie que lit mobile_emulator.parse_power_display -> sa clé
+# de traduction.
+ETATS_BATTERIE = {
+    "charging": "Battery charging",
+    "discharging": "Battery discharging",
+    "not-charging": "Battery not charging",
+    "not charging": "Battery not charging",
+    "full": "Battery full",
+    "unknown": "Battery state unknown",
+}
 
 # Le transport d'un appareil -> son libellé, le même dans les deux langues ;
 # "emulator" seul se traduit, par _mobile_transport.
@@ -215,6 +231,9 @@ class MobileMenuMixin:
             {"prompt_description": t("Launch the app on an emulator")},
             {"prompt_description": t("Screenshot of an emulator")},
             {"prompt_description": t("WebView of an emulator")},
+            {"section": t("Snapshots and simulation")},
+            {"prompt_description": t("Snapshots of an emulator")},
+            {"prompt_description": t("Simulate network and battery on an emulator")},
         ]
         help_info = self.fill_help_info(choices)
         while True:
@@ -280,6 +299,10 @@ class MobileMenuMixin:
                 self._mobile_emulator_screenshot()
             elif status == "29":
                 self._mobile_emulator_webview()
+            elif status == "30":
+                self._mobile_emulator_snapshots()
+            elif status == "31":
+                self._mobile_emulator_simulate()
             else:
                 print(t("Command not found !"))
 
@@ -1322,6 +1345,280 @@ class MobileMenuMixin:
             )
         else:
             print(f"  ⚠ {t('The Play Store page did not open:')} {message}".rstrip())
+
+    def _mobile_emulator_snapshot_show(self, statut, adb):
+        """Affiche les instantanés de l'émulateur de `statut`, numérotés,
+        et celui que sa session a chargé ; rend la liste des
+        mobile_emulator.AvdSnapshot, None après l'avoir dit quand la
+        console ne répond pas."""
+        ok, instantanes, message = mobile_emulator.snapshot_list(statut.serial, adb=adb)
+        if not ok:
+            print(f"  ⚠ {t('The snapshots could not be read:')} {message}".rstrip())
+            return None
+        print(f"  {t('Snapshots of {avd}:').format(avd=statut.name)}")
+        if not instantanes:
+            print(f"    {t('No snapshot.')}")
+        for i, instantane in enumerate(instantanes, 1):
+            print(f"    [{i}] {instantane.name}  {instantane.detail}".rstrip())
+        charge = mobile_emulator.snapshot_loaded(statut.serial, adb=adb)
+        if charge:
+            print(f"  {t('Loaded in this session:')} {charge}")
+        return instantanes
+
+    def _mobile_emulator_snapshot_pick(self, instantanes):
+        """L'instantané choisi parmi `instantanes` par son numéro ; None
+        sur Entrée, une réponse hors liste, ou après l'avoir dit quand il
+        n'y en a aucun."""
+        if not instantanes:
+            print(f"  {t('No snapshot.')}")
+            return None
+        reponse = input(t("Snapshot number, Enter to cancel: ")).strip()
+        return self._mobile_number(instantanes, reponse)
+
+    @staticmethod
+    def _mobile_emulator_result(ok, message):
+        """« ✓ Fait. », ou l'avertissement suivi de la réponse de
+        l'émulateur."""
+        if ok:
+            print(f"  ✓ {t('Done.')}")
+        else:
+            print(f"  ⚠ {t('The emulator refused:')}")
+            MobileMenuMixin._mobile_emulator_output(message)
+
+    def _mobile_emulator_snapshot_save(self, statut, instantanes, adb):
+        """Enregistre l'état de l'émulateur dans un instantané : nom
+        `snap_<horodatage>` sur Entrée, refusé hors
+        mobile_emulator.is_snapshot_name. Un nom déjà pris remplace
+        l'ancien instantané, ce qui le détruit : son nom est alors
+        retapé."""
+        proposition = f"snap_{datetime.datetime.now():%Y%m%d_%H%M%S}"
+        invite = t("Snapshot name (Enter: {name}): ").format(name=proposition)
+        nom = input(invite).strip() or proposition
+        if not mobile_emulator.is_snapshot_name(nom):
+            print(
+                f"  ⚠ {t('Invalid snapshot name: letters, digits, _ and - only, not starting with -.')}"
+            )
+            return
+        if nom in {i.name for i in instantanes}:
+            avertissement = t(
+                "The snapshot {name} of {avd} exists: saving replaces it."
+            ).format(name=nom, avd=statut.name)
+            if not self._mobile_emulator_confirm_name(nom, avertissement):
+                return
+        print(f"  {t('Saving {name} on {avd}…').format(name=nom, avd=statut.name)}")
+        self._mobile_emulator_result(
+            *mobile_emulator.snapshot_save(statut.serial, nom, adb=adb)
+        )
+
+    def _mobile_emulator_snapshot_load(self, statut, instantanes, adb):
+        """Charge un instantané choisi par son numéro, après un oui : l'état
+        en cours de l'émulateur, s'il n'est pas enregistré, est perdu."""
+        instantane = self._mobile_emulator_snapshot_pick(instantanes)
+        if instantane is None:
+            return
+        invite = t(
+            "Load {name}? The current state of {avd} is replaced, what is not saved is lost. (y/N): "
+        ).format(name=instantane.name, avd=statut.name)
+        if not self._is_yes(input(invite)):
+            return
+        print(
+            f"  {t('Loading {name} on {avd}…').format(name=instantane.name, avd=statut.name)}"
+        )
+        self._mobile_emulator_result(
+            *mobile_emulator.snapshot_load(statut.serial, instantane.name, adb=adb)
+        )
+
+    def _mobile_emulator_snapshot_delete(self, statut, instantanes, adb):
+        """Supprime un instantané choisi par son numéro, après que son nom
+        a été retapé."""
+        instantane = self._mobile_emulator_snapshot_pick(instantanes)
+        if instantane is None:
+            return
+        avertissement = t(
+            "This deletes the snapshot {name} of {avd}: it cannot be loaded again."
+        ).format(name=instantane.name, avd=statut.name)
+        if not self._mobile_emulator_confirm_name(instantane.name, avertissement):
+            return
+        self._mobile_emulator_result(
+            *mobile_emulator.snapshot_delete(statut.serial, instantane.name, adb=adb)
+        )
+
+    def _mobile_emulator_snapshots(self):
+        """Les instantanés d'un émulateur prêt, par sa console : la liste,
+        reprise à chaque tour, puis enregistrer, charger ou supprimer,
+        jusqu'à 0 ou Entrée. Un nom invalide ne part jamais vers la
+        console."""
+        statut = self._mobile_emulator_pick_ready()
+        if statut is None:
+            return
+        adb = mobile_adb.adb_path()
+        actions = [
+            ("Save a snapshot", self._mobile_emulator_snapshot_save),
+            ("Load a snapshot", self._mobile_emulator_snapshot_load),
+            ("Delete a snapshot", self._mobile_emulator_snapshot_delete),
+        ]
+        while True:
+            instantanes = self._mobile_emulator_snapshot_show(statut, adb)
+            if instantanes is None:
+                return
+            action = self._mobile_emulator_ask_action(actions)
+            if action is None:
+                return
+            try:
+                action(statut, instantanes, adb)
+            except ValueError as e:
+                print(f"  ⚠ {e}")
+
+    def _mobile_emulator_ask_action(self, actions):
+        """L'action choisie parmi `actions` (paires clé de traduction,
+        fonction) par son numéro, la liste affichée d'abord ; None sur 0 ou
+        Entrée. Une réponse hors liste fait reposer la question."""
+        for i, (cle, _action) in enumerate(actions, 1):
+            print(f"  [{i}] {t(cle)}")
+        print(f"  {retour(t('Back'))}")
+        while True:
+            reponse = input(t("Choice (blank = back): ")).strip()
+            if reponse in ("", "0"):
+                return None
+            choisi = self._mobile_number(actions, reponse)
+            if choisi is not None:
+                return choisi[1]
+            print(t("Unknown choice: {choice}").format(choice=reponse))
+
+    @staticmethod
+    def _mobile_emulator_show_state(serial, adb):
+        """Affiche ce que simule l'émulateur `serial`
+        (mobile_emulator.simulation_state) : mode avion, Wi-Fi et données,
+        débits et latence, batterie et chargeur ; « ? » pour ce qui ne se
+        lit pas."""
+        etat = mobile_emulator.simulation_state(serial, adb=adb)
+
+        def actif(valeur):
+            return "?" if valeur is None else t("on" if valeur else "off")
+
+        def debit(bps):
+            return t("no limit") if bps == 0 else mobile_emulator.format_rate(bps)
+
+        if etat.latency_min is None or etat.latency_max is None:
+            latence = "?"
+        elif etat.latency_min == etat.latency_max:
+            latence = f"{etat.latency_min} ms"
+        else:
+            latence = f"{etat.latency_min}–{etat.latency_max} ms"
+        niveau = "?" if etat.capacity is None else f"{etat.capacity} %"
+        statut = etat.battery_status
+        statut = t(ETATS_BATTERIE[statut]) if statut in ETATS_BATTERIE else statut
+        if etat.ac is None:
+            chargeur = "?"
+        else:
+            chargeur = t("plugged in") if etat.ac else t("unplugged")
+        lignes = [
+            t("Airplane mode: {value}").format(value=actif(etat.airplane)),
+            t("Wi-Fi: {wifi}, mobile data: {data}").format(
+                wifi=actif(etat.wifi), data=actif(etat.data)
+            ),
+            t("Network: download {down}, upload {up}, latency {latency}").format(
+                down=debit(etat.down_bps), up=debit(etat.up_bps), latency=latence
+            ),
+            t("Battery: {level}, {status}, charger {charger}").format(
+                level=niveau, status=statut or "?", charger=chargeur
+            ),
+        ]
+        for ligne in lignes:
+            print(f"    {ligne}")
+
+    def _mobile_emulator_ask_profile(self):
+        """Le profil de réseau choisi par son numéro parmi
+        mobile_emulator.NETWORK_PROFILES ; None sur Entrée ou une réponse
+        hors liste."""
+        profils = list(mobile_emulator.NETWORK_PROFILES)
+        for i, profil in enumerate(profils, 1):
+            libelle = t("full (no limit, no latency)") if profil == "full" else profil
+            print(f"    [{i}] {libelle}")
+        reponse = input(t("Network profile number, Enter to cancel: ")).strip()
+        return self._mobile_number(profils, reponse)
+
+    def _mobile_emulator_simulate(self):
+        """Ce que simule un émulateur prêt : son état d'abord, puis réseau
+        (Wi-Fi et données), mode avion, profil de débit et de latence,
+        niveau de batterie, chargeur, ou retour à l'état normal, chacun
+        suivi de l'état après, jusqu'à 0 ou Entrée. Débit, latence et
+        batterie tiennent jusqu'à l'arrêt de l'émulateur ; réseau et mode
+        avion sont des réglages d'Android, qui restent."""
+        statut = self._mobile_emulator_pick_ready()
+        if statut is None:
+            return
+        adb = mobile_adb.adb_path()
+        serial = statut.serial
+
+        def profil():
+            choisi = self._mobile_emulator_ask_profile()
+            if choisi is None:
+                return None
+            return mobile_emulator.set_network_profile(serial, choisi, adb=adb)
+
+        def batterie():
+            niveau = self._mobile_ask_int(
+                t("Battery level in % (Enter: {value}): "),
+                mobile_emulator.LOW_BATTERY,
+                0,
+                100,
+            )
+            if niveau is None:
+                return None
+            return mobile_emulator.set_battery(serial, niveau, adb=adb)
+
+        actions = [
+            (
+                "Network on (Wi-Fi and mobile data)",
+                lambda: mobile_emulator.set_network(serial, True, adb=adb),
+            ),
+            (
+                "Network off (Wi-Fi and mobile data)",
+                lambda: mobile_emulator.set_network(serial, False, adb=adb),
+            ),
+            (
+                "Airplane mode on",
+                lambda: mobile_emulator.set_airplane(serial, True, adb=adb),
+            ),
+            (
+                "Airplane mode off",
+                lambda: mobile_emulator.set_airplane(serial, False, adb=adb),
+            ),
+            ("Network speed and latency (gsm, edge, umts, lte, full)", profil),
+            ("Battery level", batterie),
+            (
+                "Charger plugged in",
+                lambda: mobile_emulator.set_charger(serial, True, adb=adb),
+            ),
+            (
+                "Charger unplugged",
+                lambda: mobile_emulator.set_charger(serial, False, adb=adb),
+            ),
+            (
+                "Reset to normal (network on, no limit, charger, full battery)",
+                lambda: mobile_emulator.reset_simulation(serial, adb=adb),
+            ),
+        ]
+        print(f"  {t('State of {avd}:').format(avd=statut.name)}")
+        self._mobile_emulator_show_state(serial, adb)
+        while True:
+            action = self._mobile_emulator_ask_action(actions)
+            if action is None:
+                return
+            try:
+                resultat = action()
+            except ValueError as e:
+                print(f"  ⚠ {e}")
+                continue
+            if resultat is None:
+                continue
+            self._mobile_emulator_result(*resultat)
+            # Android applique les réglages réseau de façon asynchrone : la
+            # lecture qui suit aussitôt rendrait souvent l'état d'avant.
+            time.sleep(1)
+            print(f"  {t('State after:')}")
+            self._mobile_emulator_show_state(serial, adb)
 
     def _mobile_adb(self):
         """Le chemin d'adb, ou None après avoir dit comment l'installer."""

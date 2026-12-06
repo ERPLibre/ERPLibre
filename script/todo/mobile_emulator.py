@@ -15,7 +15,8 @@ joint adb (son modèle, son écran, son API), et ses réglages dans son
 config.ini, sa suppression, l'effacement de ses données et son mode de
 navigation ; enfin l'application sur un émulateur prêt : les ABI que porte
 l'APK de débogage, son lancement, la capture d'écran et la page WebView du
-Play Store.
+Play Store ; enfin les instantanés d'un émulateur en marche et ce qu'il
+simule : réseau, mode avion, débit et latence, chargeur et batterie.
 
 Il ne contient aucune phrase affichée : ses messages (KVM_*, les
 libellés et les conseils de CHECK_*) sont des clés de todo_i18n, que
@@ -46,8 +47,11 @@ Garde-fous :
   commande, un numéro de série hors `emulator-<port>`, et launch_app un
   nom de paquet hors _RE_PAQUET_APP : adb shell passe ses arguments au
   shell de l'appareil, qui interpréterait le reste ;
+- console, device_shell et chaque instantané ou simulation qui s'en
+  sert refusent, avant toute commande, un numéro de série hors
+  `emulator-<port>`, et les instantanés un nom hors is_snapshot_name ;
 - les lectures (read_avds, statuses, environment, installed_images,
-  package_size) n'écrivent rien, et rien ici ne télécharge : le menu
+  package_size, snapshot_list, simulation_state) n'écrivent rien, et rien ici ne télécharge : le menu
   lance sdkmanager au terminal, qui demande lui-même l'acceptation des
   licences.
 """
@@ -1809,3 +1813,365 @@ def screenshot(serial, dest, adb="adb", run=None):
     except OSError as e:
         return False, str(e)
     return True, ""
+
+
+#: Les profils de réseau du menu : profil → (vitesse, latence) que prennent
+#: `network speed` et `network delay` de la console. Les noms sont ceux de
+#: l'émulateur (`emulator -help-netspeed`, `-help-netdelay`) ; « full » et
+#: « none » sont ses valeurs par défaut, sans limite ni latence.
+NETWORK_PROFILES = {
+    "gsm": ("gsm", "gsm"),
+    "edge": ("edge", "edge"),
+    "umts": ("umts", "umts"),
+    "lte": ("lte", "lte"),
+    "full": ("full", "none"),
+}
+
+#: Le niveau de batterie où Android avertit d'une batterie faible
+#: (config_lowBatteryWarningLevel) ; le défaut que propose le menu.
+LOW_BATTERY = 15
+
+# Le nom d'un instantané : lettres, chiffres, « _ » et « - », rien que la
+# console lirait comme un séparateur ; le « - » initial est refusé à part.
+_RE_INSTANTANE = re.compile(r"[A-Za-z0-9_-]+")
+# Une ligne de refus de la console de l'émulateur (`KO: …`).
+_RE_CONSOLE_KO = re.compile(r"^KO\b", re.M)
+# Un échec d'une commande du shell de l'appareil : erreur d'adb ou d'un
+# service, exception Java, service ou commande inconnus.
+_RE_ECHEC_SHELL = re.compile(
+    r"^(?:adb: )?error\b|exception|^unknown\b|can't find service|^usage:",
+    re.I | re.M,
+)
+# `download speed: 14400 bits/s`, `minimum latency: 150 ms` de
+# `network status`.
+_RE_STATUT_RESEAU = re.compile(
+    r"^\s*(download speed|upload speed|minimum latency|maximum latency):\s*(\d+)",
+    re.M,
+)
+# `AC: online`, `status: Charging`, `capacity: 100` de `power display`.
+_RE_STATUT_BATTERIE = re.compile(r"^\s*(AC|status|capacity):\s*(.+?)\s*$", re.M)
+
+
+def _exiger_emulateur(serial):
+    """ValueError pour un numéro de série hors `emulator-<port>`."""
+    if not is_emulator_serial(serial):
+        raise ValueError(f"not an emulator serial: {serial!r}")
+
+
+def is_snapshot_name(name):
+    """Vrai pour un nom d'instantané de _RE_INSTANTANE qui ne commence pas
+    par « - »."""
+    return (
+        isinstance(name, str)
+        and bool(_RE_INSTANTANE.fullmatch(name))
+        and not name.startswith("-")
+    )
+
+
+def _exiger_instantane(name):
+    if not is_snapshot_name(name):
+        raise ValueError(f"not a snapshot name: {name!r}")
+
+
+def console(serial, args, adb="adb", run=None, timeout=30):
+    """`adb -s serial emu <args>`, une commande de la console de
+    l'émulateur ; rend (succès, message). adb sort en 0 même quand la
+    console refuse : une ligne `KO` fait échouer. Le message perd la ligne
+    `OK` finale. ValueError, avant toute commande, pour un numéro de série
+    hors `emulator-<port>`."""
+    _exiger_emulateur(serial)
+    code, sortie = mobile_adb.lancer(
+        adb, ["-s", serial, "emu", *args], timeout=timeout, run=run
+    )
+    lignes = [ligne.strip() for ligne in sortie.splitlines()]
+    message = "\n".join(ligne for ligne in lignes if ligne and ligne != "OK")
+    ok = (
+        code == 0
+        and not _RE_CONSOLE_KO.search(message)
+        and not _RE_ADB_ERREUR.search(message)
+    )
+    return ok, message
+
+
+def device_shell(serial, args, adb="adb", run=None):
+    """`adb -s serial shell <args>` ; rend (succès, message). Les
+    commandes `svc` et `cmd` sortent souvent en 0 sur un refus : une ligne
+    d'erreur ou d'exception fait échouer (_RE_ECHEC_SHELL). ValueError,
+    avant toute commande, pour un numéro de série hors `emulator-<port>`."""
+    _exiger_emulateur(serial)
+    code, sortie = mobile_adb.lancer(adb, ["-s", serial, "shell", *args], run=run)
+    message = sortie.strip()
+    return code == 0 and not _RE_ECHEC_SHELL.search(message), message
+
+
+@dataclasses.dataclass
+class AvdSnapshot:
+    """Un instantané que liste la console : son nom et le reste de sa
+    ligne (taille, date, horloge de la machine), espaces resserrés."""
+
+    name: str
+    detail: str = ""
+
+
+def parse_snapshot_list(texte):
+    """Les AvdSnapshot de la sortie de `avd snapshot list`, dans son ordre.
+
+    La console écrit un tableau à la `info snapshots` de QEMU : une ligne
+    d'en-tête `ID TAG VM SIZE DATE VM CLOCK`, puis une ligne par instantané
+    dont le premier champ est l'identifiant (`--` ou un nombre) et le
+    second le nom. « There is no snapshot available. » et toute autre
+    ligne ne donnent rien."""
+    instantanes = []
+    for ligne in (texte or "").splitlines():
+        champs = ligne.split()
+        if len(champs) < 2 or not (champs[0] == "--" or champs[0].isdigit()):
+            continue
+        instantanes.append(AvdSnapshot(champs[1], " ".join(champs[2:])))
+    return instantanes
+
+
+def snapshot_list(serial, adb="adb", run=None):
+    """Les instantanés de l'émulateur `serial` : (succès, [AvdSnapshot],
+    message). ValueError, avant toute commande, pour un numéro de série
+    hors `emulator-<port>`."""
+    ok, message = console(serial, ["avd", "snapshot", "list"], adb=adb, run=run)
+    return ok, parse_snapshot_list(message) if ok else [], message
+
+
+def snapshot_loaded(serial, adb="adb", run=None):
+    """Le nom de l'instantané chargé dans la session de l'émulateur
+    `serial` (`avd snapshot get`), ou None : aucun chargé (« (null) ») ou
+    console muette."""
+    ok, message = console(serial, ["avd", "snapshot", "get"], adb=adb, run=run)
+    nom = message.strip()
+    return nom if ok and is_snapshot_name(nom) else None
+
+
+def _instantane(action, serial, name, adb, run):
+    _exiger_emulateur(serial)
+    _exiger_instantane(name)
+    # Enregistrer ou charger copie la mémoire vive de la machine : plusieurs
+    # Gio pour une image récente, d'où un délai long.
+    return console(
+        serial, ["avd", "snapshot", action, name], adb=adb, run=run, timeout=300
+    )
+
+
+def snapshot_save(serial, name, adb="adb", run=None):
+    """Enregistre l'état de l'émulateur `serial` dans l'instantané `name`,
+    qui remplace un instantané de ce nom ; rend (succès, message).
+    ValueError, avant toute commande, pour un numéro de série hors
+    `emulator-<port>` ou un nom hors is_snapshot_name."""
+    return _instantane("save", serial, name, adb, run)
+
+
+def snapshot_load(serial, name, adb="adb", run=None):
+    """Remplace l'état de l'émulateur `serial` par l'instantané `name` ;
+    rend (succès, message). Mêmes refus que snapshot_save."""
+    return _instantane("load", serial, name, adb, run)
+
+
+def snapshot_delete(serial, name, adb="adb", run=None):
+    """Supprime l'instantané `name` de l'émulateur `serial` ; rend
+    (succès, message). Mêmes refus que snapshot_save."""
+    return _instantane("delete", serial, name, adb, run)
+
+
+@dataclasses.dataclass
+class SimulationState:
+    """Ce que simule l'émulateur : mode avion, Wi-Fi et données mobiles
+    (réglages d'Android), débits en bits/s et latences en ms de la console
+    (0 : sans limite), chargeur, état et niveau de la batterie. Une valeur
+    illisible vaut None."""
+
+    airplane: bool | None = None
+    wifi: bool | None = None
+    data: bool | None = None
+    down_bps: int | None = None
+    up_bps: int | None = None
+    latency_min: int | None = None
+    latency_max: int | None = None
+    ac: bool | None = None
+    battery_status: str | None = None
+    capacity: int | None = None
+
+
+def parse_network_status(texte):
+    """Les débits (bits/s) et latences (ms) de `network status`, en dict
+    aux clés de SimulationState ; une valeur absente manque au dict."""
+    cles = {
+        "download speed": "down_bps",
+        "upload speed": "up_bps",
+        "minimum latency": "latency_min",
+        "maximum latency": "latency_max",
+    }
+    return {
+        cles[nom]: int(valeur) for nom, valeur in _RE_STATUT_RESEAU.findall(texte or "")
+    }
+
+
+def parse_power_display(texte):
+    """Le chargeur (`AC: online` vrai), l'état en minuscules
+    (« charging ») et le niveau de `power display`, en dict aux clés de
+    SimulationState ; une valeur absente ou illisible manque au dict."""
+    lu = dict(_RE_STATUT_BATTERIE.findall(texte or ""))
+    etat = {}
+    if lu.get("AC") in ("online", "offline"):
+        etat["ac"] = lu["AC"] == "online"
+    if lu.get("status"):
+        etat["battery_status"] = lu["status"].lower()
+    if lu.get("capacity", "").isdigit():
+        etat["capacity"] = int(lu["capacity"])
+    return etat
+
+
+def _reglage_global(serial, cle, adb, run):
+    """Le réglage global `cle` d'Android (`settings get global`) : vrai
+    pour « 1 » et « 2 » (Wi-Fi allumé, ou gardé en mode avion), faux pour
+    « 0 » et « 3 » (Wi-Fi éteint, recherche seule), None sinon."""
+    ok, message = device_shell(
+        serial, ["settings", "get", "global", cle], adb=adb, run=run
+    )
+    if not ok:
+        return None
+    return {"0": False, "1": True, "2": True, "3": False}.get(message.strip())
+
+
+def simulation_state(serial, adb="adb", run=None):
+    """Le SimulationState de l'émulateur `serial`, en lecture seule :
+    trois réglages d'Android, `network status` et `power display` de la
+    console. ValueError, avant toute commande, pour un numéro de série
+    hors `emulator-<port>`."""
+    _exiger_emulateur(serial)
+    etat = SimulationState(
+        airplane=_reglage_global(serial, "airplane_mode_on", adb, run),
+        wifi=_reglage_global(serial, "wifi_on", adb, run),
+        data=_reglage_global(serial, "mobile_data", adb, run),
+    )
+    ok, message = console(serial, ["network", "status"], adb=adb, run=run)
+    if ok:
+        for cle, valeur in parse_network_status(message).items():
+            setattr(etat, cle, valeur)
+    ok, message = console(serial, ["power", "display"], adb=adb, run=run)
+    if ok:
+        for cle, valeur in parse_power_display(message).items():
+            setattr(etat, cle, valeur)
+    return etat
+
+
+def _enchainer(etapes):
+    """Lance chaque étape, une fonction qui rend (succès, message), même
+    après un échec ; rend (toutes réussies, messages des échecs)."""
+    ok, messages = True, []
+    for etape in etapes:
+        reussi, message = etape()
+        ok = ok and reussi
+        if not reussi and message:
+            messages.append(message)
+    return ok, "\n".join(messages)
+
+
+def set_network(serial, on, adb="adb", run=None):
+    """Allume (`on` vrai) ou éteint le Wi-Fi et les données mobiles de
+    l'émulateur `serial` (`svc wifi`, `svc data`) ; rend (succès,
+    message). ValueError, avant toute commande, pour un numéro de série
+    hors `emulator-<port>`."""
+    _exiger_emulateur(serial)
+    verbe = "enable" if on else "disable"
+    return _enchainer(
+        [
+            lambda: device_shell(serial, ["svc", "wifi", verbe], adb=adb, run=run),
+            lambda: device_shell(serial, ["svc", "data", verbe], adb=adb, run=run),
+        ]
+    )
+
+
+def set_airplane(serial, on, adb="adb", run=None):
+    """Active (`on` vrai) ou désactive le mode avion de l'émulateur
+    `serial` (`cmd connectivity airplane-mode`) ; rend (succès, message).
+    Une image sans cette commande répond par son aide ou une erreur, rendue
+    en message. ValueError, avant toute commande, pour un numéro de série
+    hors `emulator-<port>`."""
+    verbe = "enable" if on else "disable"
+    return device_shell(
+        serial, ["cmd", "connectivity", "airplane-mode", verbe], adb=adb, run=run
+    )
+
+
+def set_network_profile(serial, profile, adb="adb", run=None):
+    """Pose la vitesse et la latence du profil `profile`
+    (NETWORK_PROFILES) sur l'émulateur `serial` ; rend (succès, message).
+    Elles tiennent jusqu'à l'arrêt de l'émulateur. ValueError, avant toute
+    commande, pour un numéro de série hors `emulator-<port>` ou un profil
+    inconnu."""
+    _exiger_emulateur(serial)
+    if profile not in NETWORK_PROFILES:
+        raise ValueError(f"not a network profile: {profile!r}")
+    vitesse, latence = NETWORK_PROFILES[profile]
+    return _enchainer(
+        [
+            lambda: console(serial, ["network", "speed", vitesse], adb=adb, run=run),
+            lambda: console(serial, ["network", "delay", latence], adb=adb, run=run),
+        ]
+    )
+
+
+def set_battery(serial, capacity, adb="adb", run=None):
+    """Pose le niveau de batterie `capacity` (0 à 100) sur l'émulateur
+    `serial` (`power capacity`) ; rend (succès, message). ValueError, avant
+    toute commande, pour un numéro de série hors `emulator-<port>` ou un
+    niveau qui n'est pas un entier de 0 à 100."""
+    _exiger_emulateur(serial)
+    if isinstance(capacity, bool) or not isinstance(capacity, int):
+        raise ValueError(f"not a battery level: {capacity!r}")
+    if not 0 <= capacity <= 100:
+        raise ValueError(f"not a battery level: {capacity!r}")
+    return console(serial, ["power", "capacity", str(capacity)], adb=adb, run=run)
+
+
+def set_charger(serial, plugged, adb="adb", run=None):
+    """Branche (`plugged` vrai) ou débranche le chargeur de l'émulateur
+    `serial` : `power ac on|off`, puis l'état de batterie qui va avec,
+    `charging` ou `discharging` (`power status`), qu'Android ne déduit pas
+    seul ; rend (succès, message). ValueError, avant toute commande, pour
+    un numéro de série hors `emulator-<port>`."""
+    _exiger_emulateur(serial)
+    ac, statut = ("on", "charging") if plugged else ("off", "discharging")
+    return _enchainer(
+        [
+            lambda: console(serial, ["power", "ac", ac], adb=adb, run=run),
+            lambda: console(serial, ["power", "status", statut], adb=adb, run=run),
+        ]
+    )
+
+
+def reset_simulation(serial, adb="adb", run=None):
+    """Remet l'émulateur `serial` à l'état normal : mode avion désactivé
+    (seulement s'il ne l'est pas déjà, la commande manquant aux images
+    anciennes), Wi-Fi et données allumés, réseau « full », chargeur
+    branché et batterie pleine, l'état d'un émulateur qui démarre. Chaque
+    étape part même après un échec ; rend (succès, messages des échecs).
+    ValueError, avant toute commande, pour un numéro de série hors
+    `emulator-<port>`."""
+    _exiger_emulateur(serial)
+    etapes = []
+    if _reglage_global(serial, "airplane_mode_on", adb, run) is not False:
+        etapes.append(lambda: set_airplane(serial, False, adb=adb, run=run))
+    etapes += [
+        lambda: set_network(serial, True, adb=adb, run=run),
+        lambda: set_network_profile(serial, "full", adb=adb, run=run),
+        lambda: set_charger(serial, True, adb=adb, run=run),
+        lambda: set_battery(serial, 100, adb=adb, run=run),
+    ]
+    return _enchainer(etapes)
+
+
+def format_rate(bps):
+    """Un débit en bits/s, court et sans langue : « 14.4 kbit/s »,
+    « 173.0 Mbit/s » (puissances de 1000) ; « ? » pour None. 0, sans
+    limite pour l'émulateur, est à l'appelant de le dire."""
+    if bps is None:
+        return "?"
+    if bps < 1000**2:
+        return f"{bps / 1000:.1f} kbit/s"
+    return f"{bps / 1000**2:.1f} Mbit/s"

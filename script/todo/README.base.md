@@ -60,7 +60,7 @@ boundary.
 | `mobile_adb.py`, `mobile_menu.py` | the Mobile menu: Android devices over adb, adb over Wi-Fi set up through the cable or paired without one, phone logs filtered on the Stream Deck or the ERPLibre Home app, copied under `private/mobile/` |
 | `mobile_bench.py` | the test bench's pure core: names, ports, URLs, the Odoo conf and ntfy `server.yml`, `state.json` and `bench.env`, the LAN address choice, the run.py summary parsing |
 | `mobile_bench_server.py` | the bench's PostgreSQL databases, module export, Odoo, the two proxies and ntfy as processes with pidfiles and health checks |
-| `mobile_emulator.py` | the computer's Android emulators: SDK and tools, AVDs read from their `.ini` files, running emulators and their process, start and stop, environment checks, system images, AVD creation, deletion and data wipe, the app on a ready emulator (APK ABIs, launch, screenshot, Play Store WebView page), entries [17] to [29] of the Mobile menu |
+| `mobile_emulator.py` | the computer's Android emulators: SDK and tools, AVDs read from their `.ini` files, running emulators and their process, start and stop, environment checks, system images, AVD creation, deletion and data wipe, the app on a ready emulator (APK ABIs, launch, screenshot, Play Store WebView page), snapshots and network and battery simulation through the emulator console, entries [17] to [31] of the Mobile menu |
 | `mobile_bench_phone.py` | the bench on a device: APK variant, CA push, push prerequisites, WebView floor, emulators, scenario runs and their logs |
 | `mobile_bench_control.py`, `mobile_bench_tui.py` | the `Bench` facade and the Textual screen that drives it, entry [16] of the Mobile menu |
 | `ntfy_mobile.py` | the ntfy accesses and the setup link of the chat push |
@@ -222,6 +222,23 @@ WebView page of the Play Store on the emulator, which asks once for a
 Google account sign-in; without the Play Store the image cannot update its
 WebView, and a `google_apis_playstore` image is the way out.
 
+The Snapshots and simulation section works on a ready emulator too.
+`[30] Snapshots of an emulator` lists the snapshots of its console
+(`adb emu avd snapshot list`) and the one loaded in the session, then
+saves one (`avd snapshot save`) under a name of letters, digits, `_` and
+`-`, loads one (`avd snapshot load`) after a yes, and replaces or deletes
+one (`avd snapshot delete`) only once its name is typed again.
+`[31] Simulate network and battery on an emulator` shows the airplane
+mode, Wi-Fi, mobile data, speed, latency, battery level and charger, then
+turns Wi-Fi and mobile data on or off (`svc wifi`, `svc data`), the
+airplane mode on or off (`cmd connectivity airplane-mode`), sets a gsm,
+edge, umts, lte or full profile (`network speed`, `network delay`), a
+battery level (`power capacity`), plugs or unplugs the charger
+(`power ac`, `power status`), or resets everything to normal; the state
+is shown again after each action. Speed, latency and battery last until
+the emulator stops; network and airplane mode are Android settings,
+which stay.
+
 
 <!-- [fr] -->
 TODO est un robot assistant pour utiliser ERPLibre
@@ -281,7 +298,7 @@ frontière.
 | `mobile_adb.py`, `mobile_menu.py` | le menu Mobile : les appareils Android par adb, adb par Wi-Fi configuré par le câble ou appairé sans câble, les journaux du téléphone filtrés sur le Stream Deck ou l'application ERPLibre Home, copiés dans `private/mobile/` |
 | `mobile_bench.py` | le cœur pur du banc d'essai : noms, ports, URL, la conf Odoo et le `server.yml` de ntfy, `state.json` et `bench.env`, le choix de l'adresse LAN, la lecture du résumé de run.py |
 | `mobile_bench_server.py` | les bases PostgreSQL du banc, l'export du module, Odoo, les deux mandataires et ntfy en processus avec pidfiles et vérifications de santé |
-| `mobile_emulator.py` | les émulateurs Android du poste : SDK et outils, AVD lus dans leurs `.ini`, émulateurs en marche et leur processus, démarrage et arrêt, vérifications de l'environnement, images système, création, suppression et effacement des données d'un AVD, l'application sur un émulateur prêt (ABI de l'APK, lancement, capture d'écran, page WebView du Play Store), les entrées [17] à [29] du menu Mobile |
+| `mobile_emulator.py` | les émulateurs Android du poste : SDK et outils, AVD lus dans leurs `.ini`, émulateurs en marche et leur processus, démarrage et arrêt, vérifications de l'environnement, images système, création, suppression et effacement des données d'un AVD, l'application sur un émulateur prêt (ABI de l'APK, lancement, capture d'écran, page WebView du Play Store), les instantanés et la simulation du réseau et de la batterie par la console de l'émulateur, les entrées [17] à [31] du menu Mobile |
 | `mobile_bench_phone.py` | le banc sur un appareil : variante d'APK, envoi de l'autorité, prérequis du push, plancher WebView, émulateurs, passages des scénarios et leurs journaux |
 | `mobile_bench_control.py`, `mobile_bench_tui.py` | la façade `Bench` et l'écran Textual qui la pilote, l'entrée [16] du menu Mobile |
 | `ntfy_mobile.py` | les accès ntfy et le lien de configuration du push du clavardage |
@@ -465,3 +482,20 @@ Play Store, il ouvre sur l'émulateur la page WebView du Play Store, qui
 demande une fois de se connecter à un compte Google ; sans Play Store,
 l'image ne peut pas mettre sa WebView à jour, et une image
 `google_apis_playstore` est l'issue.
+
+La section Instantanés et simulation vise elle aussi un émulateur prêt.
+`[30] Instantanés d'un émulateur` liste les instantanés de sa console
+(`adb emu avd snapshot list`) et celui chargé dans la session, puis en
+enregistre un (`avd snapshot save`) sous un nom de lettres, chiffres, `_`
+et `-`, en charge un (`avd snapshot load`) après un oui, et n'en remplace
+ou n'en supprime un (`avd snapshot delete`) qu'une fois son nom retapé.
+`[31] Simuler réseau et batterie sur un émulateur` montre mode avion,
+Wi-Fi, données mobiles, débit, latence, niveau de batterie et chargeur,
+puis allume ou coupe le Wi-Fi et les données (`svc wifi`, `svc data`),
+active ou désactive le mode avion (`cmd connectivity airplane-mode`), pose
+un profil gsm, edge, umts, lte ou full (`network speed`, `network
+delay`), un niveau de batterie (`power capacity`), branche ou débranche le
+chargeur (`power ac`, `power status`), ou remet tout à la normale ; l'état
+est montré de nouveau après chaque action. Débit, latence et batterie
+tiennent jusqu'à l'arrêt de l'émulateur ; réseau et mode avion sont des
+réglages d'Android, qui restent.

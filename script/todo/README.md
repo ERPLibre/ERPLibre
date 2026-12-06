@@ -55,7 +55,7 @@ boundary.
 | `mobile_adb.py`, `mobile_menu.py` | the Mobile menu: Android devices over adb, adb over Wi-Fi set up through the cable or paired without one, phone logs filtered on the Stream Deck or the ERPLibre Home app, copied under `private/mobile/` |
 | `mobile_bench.py` | the test bench's pure core: names, ports, URLs, the Odoo conf and ntfy `server.yml`, `state.json` and `bench.env`, the LAN address choice, the run.py summary parsing |
 | `mobile_bench_server.py` | the bench's PostgreSQL databases, module export, Odoo, the two proxies and ntfy as processes with pidfiles and health checks |
-| `mobile_emulator.py` | the computer's Android emulators: SDK and tools, AVDs read from their `.ini` files, running emulators and their process, start and stop, environment checks, system images, AVD creation, deletion and data wipe, the app on a ready emulator (APK ABIs, launch, screenshot, Play Store WebView page), entries [17] to [29] of the Mobile menu |
+| `mobile_emulator.py` | the computer's Android emulators: SDK and tools, AVDs read from their `.ini` files, running emulators and their process, start and stop, environment checks, system images, AVD creation, deletion and data wipe, the app on a ready emulator (APK ABIs, launch, screenshot, Play Store WebView page), snapshots and network and battery simulation through the emulator console, entries [17] to [31] of the Mobile menu |
 | `mobile_bench_phone.py` | the bench on a device: APK variant, CA push, push prerequisites, WebView floor, emulators, scenario runs and their logs |
 | `mobile_bench_control.py`, `mobile_bench_tui.py` | the `Bench` facade and the Textual screen that drives it, entry [16] of the Mobile menu |
 | `ntfy_mobile.py` | the ntfy accesses and the setup link of the chat push |
@@ -216,4 +216,21 @@ version against the minimum of the app; on a Play Store image it opens the
 WebView page of the Play Store on the emulator, which asks once for a
 Google account sign-in; without the Play Store the image cannot update its
 WebView, and a `google_apis_playstore` image is the way out.
+
+The Snapshots and simulation section works on a ready emulator too.
+`[30] Snapshots of an emulator` lists the snapshots of its console
+(`adb emu avd snapshot list`) and the one loaded in the session, then
+saves one (`avd snapshot save`) under a name of letters, digits, `_` and
+`-`, loads one (`avd snapshot load`) after a yes, and replaces or deletes
+one (`avd snapshot delete`) only once its name is typed again.
+`[31] Simulate network and battery on an emulator` shows the airplane
+mode, Wi-Fi, mobile data, speed, latency, battery level and charger, then
+turns Wi-Fi and mobile data on or off (`svc wifi`, `svc data`), the
+airplane mode on or off (`cmd connectivity airplane-mode`), sets a gsm,
+edge, umts, lte or full profile (`network speed`, `network delay`), a
+battery level (`power capacity`), plugs or unplugs the charger
+(`power ac`, `power status`), or resets everything to normal; the state
+is shown again after each action. Speed, latency and battery last until
+the emulator stops; network and airplane mode are Android settings,
+which stay.
 

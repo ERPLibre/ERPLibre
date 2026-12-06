@@ -30527,6 +30527,186 @@ TRANSLATIONS = {
         "fr": "La page du Play Store ne s'est pas ouverte :",
         "en": "The Play Store page did not open:",
     },
+    "Snapshots and simulation": {
+        "fr": "Instantanés et simulation",
+        "en": "Snapshots and simulation",
+    },
+    "Snapshots of an emulator": {
+        "fr": "💾 Instantanés d'un émulateur (enregistrer, charger, supprimer)",
+        "en": "💾 Snapshots of an emulator (save, load, delete)",
+    },
+    "Simulate network and battery on an emulator": {
+        "fr": "📶 Simuler réseau et batterie sur un émulateur",
+        "en": "📶 Simulate network and battery on an emulator",
+    },
+    "The snapshots could not be read:": {
+        "fr": "Les instantanés n'ont pas pu être lus :",
+        "en": "The snapshots could not be read:",
+    },
+    "Snapshots of {avd}:": {
+        "fr": "Instantanés de {avd} :",
+        "en": "Snapshots of {avd}:",
+    },
+    "No snapshot.": {
+        "fr": "Aucun instantané.",
+        "en": "No snapshot.",
+    },
+    "Loaded in this session:": {
+        "fr": "Chargé dans cette session :",
+        "en": "Loaded in this session:",
+    },
+    "Snapshot number, Enter to cancel: ": {
+        "fr": "Numéro de l'instantané, Entrée pour annuler : ",
+        "en": "Snapshot number, Enter to cancel: ",
+    },
+    "The emulator refused:": {
+        "fr": "L'émulateur a refusé :",
+        "en": "The emulator refused:",
+    },
+    "Snapshot name (Enter: {name}): ": {
+        "fr": "Nom de l'instantané (Entrée : {name}) : ",
+        "en": "Snapshot name (Enter: {name}): ",
+    },
+    "Invalid snapshot name: letters, digits, _ and - only, not starting with -.": {
+        "fr": "Nom d'instantané invalide : lettres, chiffres, _ et - seulement, sans - au début.",
+        "en": "Invalid snapshot name: letters, digits, _ and - only, not starting with -.",
+    },
+    "The snapshot {name} of {avd} exists: saving replaces it.": {
+        "fr": "L'instantané {name} de {avd} existe : l'enregistrer le remplace.",
+        "en": "The snapshot {name} of {avd} exists: saving replaces it.",
+    },
+    "Saving {name} on {avd}…": {
+        "fr": "Enregistrement de {name} sur {avd}…",
+        "en": "Saving {name} on {avd}…",
+    },
+    "Load {name}? The current state of {avd} is replaced, what is not saved is lost. (y/N): ": {
+        "fr": "Charger {name} ? L'état en cours de {avd} est remplacé, ce qui n'est pas enregistré est perdu. (o/N) : ",
+        "en": "Load {name}? The current state of {avd} is replaced, what is not saved is lost. (y/N): ",
+    },
+    "Loading {name} on {avd}…": {
+        "fr": "Chargement de {name} sur {avd}…",
+        "en": "Loading {name} on {avd}…",
+    },
+    "This deletes the snapshot {name} of {avd}: it cannot be loaded again.": {
+        "fr": "Ceci supprime l'instantané {name} de {avd} : il ne pourra plus être chargé.",
+        "en": "This deletes the snapshot {name} of {avd}: it cannot be loaded again.",
+    },
+    "Save a snapshot": {
+        "fr": "Enregistrer un instantané",
+        "en": "Save a snapshot",
+    },
+    "Load a snapshot": {
+        "fr": "Charger un instantané",
+        "en": "Load a snapshot",
+    },
+    "Delete a snapshot": {
+        "fr": "Supprimer un instantané",
+        "en": "Delete a snapshot",
+    },
+    "no limit": {
+        "fr": "sans limite",
+        "en": "no limit",
+    },
+    "plugged in": {
+        "fr": "branché",
+        "en": "plugged in",
+    },
+    "unplugged": {
+        "fr": "débranché",
+        "en": "unplugged",
+    },
+    "Airplane mode: {value}": {
+        "fr": "Mode avion : {value}",
+        "en": "Airplane mode: {value}",
+    },
+    "Wi-Fi: {wifi}, mobile data: {data}": {
+        "fr": "Wi-Fi : {wifi}, données mobiles : {data}",
+        "en": "Wi-Fi: {wifi}, mobile data: {data}",
+    },
+    "Network: download {down}, upload {up}, latency {latency}": {
+        "fr": "Réseau : réception {down}, envoi {up}, latence {latency}",
+        "en": "Network: download {down}, upload {up}, latency {latency}",
+    },
+    "Battery: {level}, {status}, charger {charger}": {
+        "fr": "Batterie : {level}, {status}, chargeur {charger}",
+        "en": "Battery: {level}, {status}, charger {charger}",
+    },
+    "Battery charging": {
+        "fr": "en charge",
+        "en": "charging",
+    },
+    "Battery discharging": {
+        "fr": "en décharge",
+        "en": "discharging",
+    },
+    "Battery not charging": {
+        "fr": "pas en charge",
+        "en": "not charging",
+    },
+    "Battery full": {
+        "fr": "pleine",
+        "en": "full",
+    },
+    "Battery state unknown": {
+        "fr": "état inconnu",
+        "en": "state unknown",
+    },
+    "full (no limit, no latency)": {
+        "fr": "full (sans limite ni latence)",
+        "en": "full (no limit, no latency)",
+    },
+    "Network profile number, Enter to cancel: ": {
+        "fr": "Numéro du profil réseau, Entrée pour annuler : ",
+        "en": "Network profile number, Enter to cancel: ",
+    },
+    "Battery level in % (Enter: {value}): ": {
+        "fr": "Niveau de batterie en % (Entrée : {value}) : ",
+        "en": "Battery level in % (Enter: {value}): ",
+    },
+    "Network on (Wi-Fi and mobile data)": {
+        "fr": "Réseau allumé (Wi-Fi et données mobiles)",
+        "en": "Network on (Wi-Fi and mobile data)",
+    },
+    "Network off (Wi-Fi and mobile data)": {
+        "fr": "Réseau coupé (Wi-Fi et données mobiles)",
+        "en": "Network off (Wi-Fi and mobile data)",
+    },
+    "Airplane mode on": {
+        "fr": "Mode avion activé",
+        "en": "Airplane mode on",
+    },
+    "Airplane mode off": {
+        "fr": "Mode avion désactivé",
+        "en": "Airplane mode off",
+    },
+    "Network speed and latency (gsm, edge, umts, lte, full)": {
+        "fr": "Débit et latence du réseau (gsm, edge, umts, lte, full)",
+        "en": "Network speed and latency (gsm, edge, umts, lte, full)",
+    },
+    "Battery level": {
+        "fr": "Niveau de batterie",
+        "en": "Battery level",
+    },
+    "Charger plugged in": {
+        "fr": "Chargeur branché",
+        "en": "Charger plugged in",
+    },
+    "Charger unplugged": {
+        "fr": "Chargeur débranché",
+        "en": "Charger unplugged",
+    },
+    "Reset to normal (network on, no limit, charger, full battery)": {
+        "fr": "Retour à la normale (réseau allumé, sans limite, chargeur, batterie pleine)",
+        "en": "Reset to normal (network on, no limit, charger, full battery)",
+    },
+    "State of {avd}:": {
+        "fr": "État de {avd} :",
+        "en": "State of {avd}:",
+    },
+    "State after:": {
+        "fr": "État après :",
+        "en": "State after:",
+    },
     # Banc d'essai mobile : l'écran (mobile_bench_tui)
     "http (cleartext)": {
         "fr": "http (en clair)",
