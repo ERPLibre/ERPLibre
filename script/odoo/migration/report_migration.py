@@ -3576,7 +3576,14 @@ def cow_block_graft_rows(progression):
                 if not isinstance(i, dict):
                     continue
                 statut = i.get("status") or ""
-                if statut == "graft":
+                if vue.get("archive"):
+                    # La copie entière est mise de côté : chacun de ses
+                    # blocs suit l'action du relevé.
+                    action = {"grafted": "archived", "": "archive"}.get(
+                        rec.get("action") or "", rec.get("action")
+                    )
+                    detail = str(i.get("where") or "")
+                elif statut == "graft":
                     action = rec.get("action") or "graft"
                     origine = i.get("version") or ""
                     detail = f"{origine}.0 → {version}" if origine else ""
@@ -4643,12 +4650,16 @@ COW_GRAFT_INTRO = (
     " copy still calls it and every page that uses it fails at render time."
     " The faulty block is replaced by its equivalent from the module view"
     " of the target, only when the copy still holds it exactly as the"
-    " module shipped it; the rest of the copy is kept."
+    " module shipped it; the rest of the copy is kept. A copy with a block"
+    " that cannot be grafted is archived whole: the site shows the module"
+    " view, and neutralize_cow_views.py --restore puts the copy back."
 )
 
 # Ce qu'est devenue une ligne de `cow_block_grafts`.
 COW_GRAFT_ACTION = {
     "grafted": "Grafted from the module view",
+    "archived": "Copy archived: the site shows the module view",
+    "archive": "Copy to archive, not applied",
     "declined": "Kept: declined",
     "failed": "Graft failed",
     "graft": "Graftable, not applied",

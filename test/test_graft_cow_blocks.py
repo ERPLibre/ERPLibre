@@ -7,6 +7,8 @@
 
 import os
 import pathlib
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -64,13 +66,48 @@ def copie(bloc=None, pied="A customer footer", base=OLD):
 
 
 class TestDetection(unittest.TestCase):
-    def test_names_on_known_receivers_only(self):
+    def test_reads_on_known_receivers_calls_on_any(self):
         racine = gcb.fcr.parse(
             '<t><t t-set="a" t-value="website._x() or other._y()"/>'
             '<a t-attf-href="/a/{{ request.website._z }}"/>'
+            '<i t-att-href="a_item.a_field"/>'
             '<b t-att-title="\'website._w\'"/></t>'
         )
-        self.assertEqual(gcb.names_in(racine), {"_x", "_z"})
+        # Lire un champ sur un receveur inconnu ne compte pas ; l'appeler,
+        # si : `a_item.a_field` est écarté, `other._y()` est retenu.
+        self.assertEqual(gcb.names_in(racine), {"_x", "_y", "_z"})
+
+    def test_python_methods_on_any_receiver_are_not_model_methods(self):
+        racine = gcb.fcr.parse(
+            '<t><t t-esc="a_post.a_date.strftime(\'%Y\')"/>'
+            '<t t-esc="a_lang.upper()"/><t t-esc="a_name.decode()"/></t>'
+        )
+        self.assertEqual(gcb.names_in(racine), set())
+
+    def test_call_on_a_loop_variable_is_described(self):
+        racine = gcb.fcr.parse(
+            '<t><a t-foreach="a_menus" t-as="a_menu"'
+            ' t-att-href="a_menu.a_old_url()"/></t>'
+        )
+        fautifs = gcb.faulty(racine, {"a_old_url": "16.0"})
+        self.assertEqual(len(fautifs), 1)
+        self.assertEqual(
+            gcb.describe(fautifs[0], {"a_old_url"})["names"],
+            ["a_menu.a_old_url"],
+        )
+
+    def test_a_definition_in_tests_does_not_count(self):
+        with tempfile.TemporaryDirectory() as racine:
+            for v, sous, code in (
+                (16, "x", "def a_old_url(self):\n    pass\n"),
+                (18, "x/tests", "def a_old_url(self, url):\n    pass\n"),
+            ):
+                dossier = os.path.join(racine, f"odoo{v}.0", sous)
+                os.makedirs(dossier)
+                with open(os.path.join(dossier, "m.py"), "w") as fh:
+                    fh.write(code)
+            absents = gcb.absent_names({"a_old_url"}, 18, racine)
+        self.assertEqual(absents, {"a_old_url": "16.0"})
 
     def test_absent_only_when_an_older_version_defined_it(self):
         with tempfile.TemporaryDirectory() as racine:
@@ -188,6 +225,48 @@ TARGET_TEXT = TARGET.replace(
 )
 
 
+class TestScan(unittest.TestCase):
+    def scan(self, arch, cle="x.a_view", jumelles=None):
+        copies = [{"id": 7, "key": cle, "arch": arch}]
+        if jumelles is None:
+            jumelles = {"x.a_view": TARGET}
+        with (
+            mock.patch.object(gcb.fcr, "arch_is_jsonb", return_value=False),
+            mock.patch.object(gcb.fcr, "cow_copies", return_value=copies),
+            mock.patch.object(gcb, "absent_names", return_value=ABSENTS),
+            mock.patch.object(gcb.fcr, "module_twins", return_value=jumelles),
+            mock.patch.object(gcb, "available_versions", return_value=[17, 18]),
+            mock.patch.object(
+                gcb,
+                "source_arch",
+                side_effect=lambda v, k, r=".": OLD if v == 17 else None,
+            ),
+        ):
+            return gcb.scan("x_base_18", 18)
+
+    def test_graftable_copy_is_grafted_not_archived(self):
+        rapport = self.scan(copie())
+        self.assertEqual(len(gcb.to_graft(rapport)), 1)
+        self.assertEqual(gcb.to_archive(rapport), [])
+
+    def test_edited_block_archives_the_whole_copy(self):
+        rapport = self.scan(
+            copie(bloc='t-if="website and website.a_flag and a_mine"')
+        )
+        self.assertEqual(gcb.to_graft(rapport), [])
+        self.assertEqual([v["id"] for v in gcb.to_archive(rapport)], [7])
+        self.assertEqual(gcb.remaining(rapport), [])
+        self.assertTrue(gcb.public(rapport)["views"][0]["archive"])
+
+    def test_a_copy_without_module_view_is_never_archived(self):
+        # Une page ou un gabarit de l'éditeur : archivé, il quitterait le
+        # site. Une clé absente ne désigne pas de vue module non plus.
+        for cle in ("x.a_view", None):
+            rapport = self.scan(copie(), cle=cle, jumelles={})
+            self.assertEqual(gcb.to_archive(rapport), [], cle)
+            self.assertTrue(gcb.remaining(rapport), cle)
+
+
 class TestTranslations(unittest.TestCase):
     def vue(self, fr, cibles):
         langs = {"en_US": copie(base=OLD_TEXT), "fr_CA": fr}
@@ -239,7 +318,7 @@ class FauxPilote:
         pass
 
 
-def rapport(statut=gcb.GRAFT, langs=True):
+def rapport(statut=gcb.GRAFT, langs=True, archive=False):
     return {
         "database": "x_base_18",
         "version": "18.0",
@@ -251,6 +330,7 @@ def rapport(statut=gcb.GRAFT, langs=True):
                 "id": 7,
                 "key": "x.a_view",
                 "langs": {"en_US": "<t/>"} if langs else {},
+                "archive": archive,
                 "arch_all": {"en_US": "<t/>"},
                 "items": [
                     {
@@ -301,17 +381,33 @@ class TestPilot(unittest.TestCase):
         _rendu, _apply = self.lancer(obj, [rapport()], fait=None)
         self.assertEqual(self.rec(obj)["action"], "failed")
 
-    def test_edited_block_is_reported_without_question(self):
+    def test_nothing_found_asks_nothing(self):
         obj = FauxPilote()
-        rendu, apply = self.lancer(
-            obj, [rapport(statut=gcb.EDITED, langs=False)]
-        )
+        rendu, apply = self.lancer(obj, [dict(rapport(), views=[])])
         self.assertIsNone(rendu)
         self.assertEqual(obj.questions, [])
         apply.assert_not_called()
         lignes = rm.cow_block_graft_rows(obj.dct_progression)
-        self.assertEqual([r["action"] for r in lignes], ["edited"])
+        self.assertEqual([r["action"] for r in lignes], ["nothing_found"])
+
+    def test_a_copy_that_cannot_be_grafted_is_archived(self):
+        obj = FauxPilote(reponse=None)
+        avant = rapport(statut=gcb.EDITED, langs=False, archive=True)
+        _rendu, apply = self.lancer(obj, [avant, dict(avant, views=[])])
+        self.assertEqual(obj.questions[0][1], "y")
+        apply.assert_called_once()
+        self.assertTrue(self.rec(obj)["views"][0]["archive"])
+        lignes = rm.cow_block_graft_rows(obj.dct_progression)
+        self.assertEqual([r["action"] for r in lignes], ["archived"])
         self.assertIn("s-modified", rm.cow_block_graft_row_html(lignes[0]))
+
+    def test_declined_archive_stays_declined(self):
+        obj = FauxPilote(reponse="n")
+        avant = rapport(statut=gcb.EDITED, langs=False, archive=True)
+        _rendu, apply = self.lancer(obj, [avant])
+        apply.assert_not_called()
+        lignes = rm.cow_block_graft_rows(obj.dct_progression)
+        self.assertEqual([r["action"] for r in lignes], ["declined"])
 
     def test_check_failure_is_kept(self):
         obj = FauxPilote()
@@ -334,6 +430,113 @@ class TestPilot(unittest.TestCase):
         self.assertEqual(self.rec(obj)["error"], "boom")
         lignes = rm.cow_block_graft_rows(obj.dct_progression)
         self.assertIn("check_failed", [r["action"] for r in lignes])
+
+
+def _psql_disponible():
+    try:
+        return (
+            subprocess.run(
+                ["psql", "-X", "-w", "-d", "postgres", "-tAc", "SELECT 1"],
+                capture_output=True,
+                timeout=10,
+            ).returncode
+            == 0
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+SCHEMA = """
+CREATE TABLE ir_ui_view (id int PRIMARY KEY, key varchar, active boolean,
+    website_id int, arch_db jsonb);
+INSERT INTO ir_ui_view VALUES
+    (7, 'x.a_view', true, 1, '{"en_US": "<t>a_old</t>"}'),
+    (8, 'x.b_view', true, 1, '{"en_US": "<t>b_old</t>"}'),
+    (9, 'x.b_view', true, NULL, '{"en_US": "<t>b_module</t>"}');
+"""
+
+
+@unittest.skipUnless(_psql_disponible(), "PostgreSQL absent")
+class TestOnARealDatabase(unittest.TestCase):
+    """Une base inventée, créée et détruite par le test."""
+
+    def setUp(self):
+        self.base = f"test_graft_cow_blocks_{os.getpid()}"
+        subprocess.run(
+            ["dropdb", "--if-exists", self.base],
+            check=True,
+            stderr=subprocess.DEVNULL,
+        )
+        subprocess.run(["createdb", self.base], check=True)
+        self.addCleanup(
+            subprocess.run,
+            ["dropdb", "--if-exists", self.base],
+            stderr=subprocess.DEVNULL,
+        )
+        self.assertIsNotNone(
+            gcb.fcr.run_psql(self.base, SCHEMA, read_only=False)
+        )
+        self.dossier = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dossier, True)
+
+    def vues(self):
+        return gcb.fcr.fetch(
+            self.base,
+            "SELECT id, key, active, arch_db->>'en_US' AS arch"
+            " FROM ir_ui_view ORDER BY id",
+        )
+
+    def rapport(self, graft_id=7):
+        vues = [
+            {
+                "id": graft_id,
+                "key": "x.a_view",
+                "langs": {"en_US": "<t>a_new</t>"},
+                "archive": False,
+                "arch_all": {"en_US": "<t>a_old</t>"},
+                "items": [],
+            },
+            {
+                "id": 8,
+                "key": "x.b_view",
+                "langs": None,
+                "archive": True,
+                "arch_all": {"en_US": "<t>b_old</t>"},
+                "items": [],
+            },
+        ]
+        return {"jsonb": True, "views": vues}
+
+    def test_grafts_and_archives_in_one_go_then_restore(self):
+        chemins = gcb.apply(self.base, self.rapport(), self.dossier)
+        self.assertEqual(len(chemins), 2)
+        self.assertEqual(
+            [(v["id"], v["key"], v["active"], v["arch"]) for v in self.vues()],
+            [
+                (7, "x.a_view", True, "<t>a_new</t>"),
+                (8, "zz_cow_archive.x.b_view", False, "<t>b_old</t>"),
+                (9, "x.b_view", True, "<t>b_module</t>"),
+            ],
+        )
+        # Une seconde passe ne préfixe pas deux fois.
+        gcb.apply(self.base, self.rapport(), self.dossier)
+        self.assertEqual(self.vues()[1]["key"], "zz_cow_archive.x.b_view")
+        self.assertEqual(
+            gcb.ncv.restore(self.base, gcb.ncv.DEFAULT_PREFIX), 1
+        )
+        self.assertEqual(
+            (self.vues()[1]["key"], self.vues()[1]["active"]),
+            ("x.b_view", True),
+        )
+
+    def test_a_failed_write_archives_nothing(self):
+        rapport = self.rapport()
+        rapport["views"][0]["langs"] = {"en_US": "$elcow$ broken"}
+        self.assertIsNone(gcb.apply(self.base, rapport, self.dossier))
+        self.assertEqual(
+            [(v["key"], v["active"]) for v in self.vues()][1],
+            ("x.b_view", True),
+        )
 
 
 class TestWiring(unittest.TestCase):
@@ -360,7 +563,8 @@ class TestWiring(unittest.TestCase):
             "Method",
             "Cannot check the website copies of",
             "website copy(ies) still call a removed method",
-            "website copy(ies) grafted",
+            "website copy(ies) grafted or archived",
+            "archived whole: the site shows the module view",
             "No website copy calls a method the version removed",
             "website copy(ies) call a method the version removed",
             "No sources for the target version:",

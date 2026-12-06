@@ -31778,9 +31778,9 @@ TRANSLATIONS = {
         "fr": "dépôts du principal portent des modifications non commitées ou des commits absents de leur dépôt distant ; chaque checkout de travail en reçoit une copie",
         "en": "repositories of the main checkout carry uncommitted changes or commits absent from their remote; each working checkout receives a copy",
     },
-    "website copy(ies) call a method the version removed and render 500. Graft the equivalent block from the module view? (Y/n)": {
-        "fr": "copie(s) de site appellent une méthode que la version a retirée et rendent 500. Greffer le bloc équivalent de la vue module ? (O/n)",
-        "en": "website copy(ies) call a method the version removed and render 500. Graft the equivalent block from the module view? (Y/n)",
+    "website copy(ies) call a method the version removed and render 500. Graft the equivalent block from the module view, or archive the copy when no block can be grafted? (Y/n)": {
+        "fr": "copie(s) de site appellent une méthode que la version a retirée et rendent 500. Greffer le bloc équivalent de la vue module, ou archiver la copie quand aucun bloc ne se greffe ? (O/n)",
+        "en": "website copy(ies) call a method the version removed and render 500. Graft the equivalent block from the module view, or archive the copy when no block can be grafted? (Y/n)",
     },
     "Cannot check the website copies of": {
         "fr": "Impossible de vérifier les copies de site de",
@@ -31790,9 +31790,21 @@ TRANSLATIONS = {
         "fr": "copie(s) de site appellent encore une méthode retirée",
         "en": "website copy(ies) still call a removed method",
     },
-    "website copy(ies) grafted": {
-        "fr": "copie(s) de site greffée(s)",
-        "en": "website copy(ies) grafted",
+    "website copy(ies) grafted or archived": {
+        "fr": "copie(s) de site greffée(s) ou archivée(s)",
+        "en": "website copy(ies) grafted or archived",
+    },
+    "archived whole: the site shows the module view": {
+        "fr": "archivée entière : le site rend la vue module",
+        "en": "archived whole: the site shows the module view",
+    },
+    "Copy archived: the site shows the module view": {
+        "fr": "Copie archivée : le site rend la vue module",
+        "en": "Copy archived: the site shows the module view",
+    },
+    "Copy to archive, not applied": {
+        "fr": "Copie à archiver, non appliqué",
+        "en": "Copy to archive, not applied",
     },
     "No website copy calls a method the version removed": {
         "fr": "Aucune copie de site n'appelle une méthode que la version a retirée",
@@ -31822,9 +31834,9 @@ TRANSLATIONS = {
         "fr": "Aucune source pour la version cible :",
         "en": "No sources for the target version:",
     },
-    "A website copy keeps the arch of the version it was edited in: when the module view stops calling a method that the version removes, the copy still calls it and every page that uses it fails at render time. The faulty block is replaced by its equivalent from the module view of the target, only when the copy still holds it exactly as the module shipped it; the rest of the copy is kept.": {
-        "fr": "Une copie de site garde l'arch de la version où on l'a retouchée : quand la vue module cesse d'appeler une méthode que la version retire, la copie l'appelle encore et toute page qui s'en sert échoue au rendu. Le bloc fautif est remplacé par son équivalent dans la vue module de la cible, seulement quand la copie le porte encore exactement tel que le module l'a livré ; le reste de la copie est gardé.",
-        "en": "A website copy keeps the arch of the version it was edited in: when the module view stops calling a method that the version removes, the copy still calls it and every page that uses it fails at render time. The faulty block is replaced by its equivalent from the module view of the target, only when the copy still holds it exactly as the module shipped it; the rest of the copy is kept.",
+    "A website copy keeps the arch of the version it was edited in: when the module view stops calling a method that the version removes, the copy still calls it and every page that uses it fails at render time. The faulty block is replaced by its equivalent from the module view of the target, only when the copy still holds it exactly as the module shipped it; the rest of the copy is kept. A copy with a block that cannot be grafted is archived whole: the site shows the module view, and neutralize_cow_views.py --restore puts the copy back.": {
+        "fr": "Une copie de site garde l'arch de la version où on l'a retouchée : quand la vue module cesse d'appeler une méthode que la version retire, la copie l'appelle encore et toute page qui s'en sert échoue au rendu. Le bloc fautif est remplacé par son équivalent dans la vue module de la cible, seulement quand la copie le porte encore exactement tel que le module l'a livré ; le reste de la copie est gardé. Une copie dont un bloc ne se greffe pas est archivée entière : le site rend la vue module, et neutralize_cow_views.py --restore remet la copie.",
+        "en": "A website copy keeps the arch of the version it was edited in: when the module view stops calling a method that the version removes, the copy still calls it and every page that uses it fails at render time. The faulty block is replaced by its equivalent from the module view of the target, only when the copy still holds it exactly as the module shipped it; the rest of the copy is kept. A copy with a block that cannot be grafted is archived whole: the site shows the module view, and neutralize_cow_views.py --restore puts the copy back.",
     },
     "Grafted from the module view": {
         "fr": "Greffé depuis la vue module",

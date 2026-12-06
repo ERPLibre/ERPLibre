@@ -1114,7 +1114,8 @@ MSG_VIEW_RENAMES_ASK = (
 # La question de graft_cow_blocks, entière pour la traduction.
 MSG_COW_GRAFT_ASK = (
     "website copy(ies) call a method the version removed and render 500."
-    " Graft the equivalent block from the module view? (Y/n)"
+    " Graft the equivalent block from the module view, or archive the copy"
+    " when no block can be grafted? (Y/n)"
 )
 
 
@@ -6989,14 +6990,17 @@ class TodoUpgrade:
         Après repair_cow_render, pour la même raison : la vue module de
         la base porte l'arch de la cible une fois le palier passé. Seul le
         bloc fautif est remplacé, et seulement s'il est resté tel que le
-        module l'avait livré ; le reste de la copie ne bouge pas.
+        module l'avait livré ; le reste de la copie ne bouge pas. Une
+        copie dont un bloc ne se greffe pas — retouché, ambigu, sans
+        équivalent — est archivée entière, réversiblement, et le site
+        rend la vue module.
 
         La question vaut oui par défaut : refuser laisse les pages en 500.
         `cow_block_grafts[base]` garde pour le rapport le relevé et son
-        action — grafted, failed, declined, ou rien quand rien n'est à
-        greffer ; un bloc retouché ou sans équivalent y reste listé avec
-        son statut. Rend le relevé, None quand rien n'est à greffer, False
-        quand le relevé a échoué.
+        action — grafted (greffes et archivages écrits), failed,
+        declined, ou rien quand rien n'est à faire ; chaque vue dit si
+        elle est archivée. Rend le relevé, None quand rien n'est à faire,
+        False quand le relevé a échoué.
         """
         from script.odoo.migration import graft_cow_blocks as gcb
 
@@ -7010,6 +7014,7 @@ class TodoUpgrade:
             self.lst_command_executed.append(
                 f"# Blocks grafted into website copies on {database_name}:"
                 f" {a_greffer} view(s) {action or 'checked'},"
+                f" {len(gcb.to_archive(rapport))} view(s) to archive,"
                 f" {len(gcb.remaining(rapport))} block(s) left by hand"
                 + (f", check failed: {rec['error']}" if rec["error"] else "")
             )
@@ -7027,7 +7032,7 @@ class TodoUpgrade:
             noter(rapport, "")
             return False
         print("\n".join(gcb.render(rapport)))
-        a_greffer = gcb.to_graft(rapport)
+        a_greffer = gcb.to_graft(rapport) + gcb.to_archive(rapport)
         if not a_greffer:
             noter(rapport, "")
             return None
@@ -7059,7 +7064,7 @@ class TodoUpgrade:
             )
             noter(dict(rapport, error=relu["error"]), "failed")
             return rapport
-        reste = gcb.to_graft(relu)
+        reste = gcb.to_graft(relu) + gcb.to_archive(relu)
         if reste:
             print(
                 f"⚠️ {len(reste)}"
@@ -7067,7 +7072,7 @@ class TodoUpgrade:
             )
             noter(rapport, "failed")
             return rapport
-        print(f"✅ {len(a_greffer)} {t('website copy(ies) grafted')}")
+        print(f"✅ {len(a_greffer)} {t('website copy(ies) grafted or archived')}")
         noter(rapport, "grafted")
         return rapport
 
