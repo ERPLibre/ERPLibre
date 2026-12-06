@@ -1275,7 +1275,7 @@ class MenuMobile(unittest.TestCase):
     def test_the_menu_dispatches_and_returns_false(self):
         with (
             mock.patch.object(
-                mobile_menu.click, "prompt", side_effect=["1", "22", "0"]
+                mobile_menu.click, "prompt", side_effect=["1", "26", "0"]
             ),
             mock.patch.object(TODO, "_menu_header", return_value=""),
             mock.patch.object(TODO, "_mobile_devices") as appareils,
@@ -1298,6 +1298,7 @@ class LesTraductions(unittest.TestCase):
         cles |= set(mobile_menu.AIDES_CLAVARDAGE.values())
         cles |= set(mobile_menu.REFUS.values())
         cles |= set(mobile_menu.ETATS_EMULATEUR.values())
+        cles |= set(mobile_menu.NAVIGATIONS.values())
         cles.add("Mobile - Android devices over adb")
         self.assertGreater(len(cles), 30)
         for cle in sorted(cles):

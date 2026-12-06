@@ -21,7 +21,10 @@ le banc d'essai, un écran Textual (mobile_bench_tui) lancé dans son propre
 processus, qui monte un Odoo 18 et un ntfy jetables sur cet ordinateur et
 y fait passer les scénarios ; les émulateurs du poste (mobile_emulator) :
 leur état, leurs AVD et l'environnement qu'il leur faut, puis démarrer,
-arrêter et redémarrer un émulateur, ou les arrêter tous.
+arrêter et redémarrer un émulateur, ou les arrêter tous ; enfin créer un
+AVD sur une image système installée, télécharger une image par
+sdkmanager, supprimer un AVD ou effacer ses données, ces deux derniers
+sur un AVD arrêté et après que son nom a été retapé.
 
 Chaque commande adb vient de mobile_adb, et chaque ligne de commande ou
 lecture de configuration des tests de mobile_uia ; ni l'un ni l'autre ne
@@ -36,7 +39,10 @@ import datetime
 import getpass
 import os
 import shlex
+import shutil
+import subprocess
 import sys
+import textwrap
 
 import click
 
@@ -91,6 +97,13 @@ ETATS_EMULATEUR = {
     "booting": "Emulator: booting",
     "no_adb": "Emulator: started, not seen by adb",
     "stopped": "Emulator: stopped",
+}
+
+# Le mode de navigation (mobile_emulator.NAVIGATION_OVERLAYS) -> sa clé de
+# traduction.
+NAVIGATIONS = {
+    "threebutton": "3-button navigation",
+    "gestural": "Gesture navigation",
 }
 
 
@@ -187,6 +200,10 @@ class MobileMenuMixin:
             {"prompt_description": t("Stop an emulator")},
             {"prompt_description": t("Restart an emulator")},
             {"prompt_description": t("Stop all emulators")},
+            {"prompt_description": t("Create an emulator")},
+            {"prompt_description": t("Download a system image")},
+            {"prompt_description": t("Delete an emulator")},
+            {"prompt_description": t("Wipe the data of an emulator")},
         ]
         help_info = self.fill_help_info(choices)
         while True:
@@ -236,6 +253,14 @@ class MobileMenuMixin:
                 self._mobile_emulator_restart()
             elif status == "21":
                 self._mobile_emulators_stop_all()
+            elif status == "22":
+                self._mobile_emulator_create()
+            elif status == "23":
+                self._mobile_emulator_download_image()
+            elif status == "24":
+                self._mobile_emulator_delete()
+            elif status == "25":
+                self._mobile_emulator_wipe()
             else:
                 print(t("Command not found !"))
 
@@ -345,15 +370,18 @@ class MobileMenuMixin:
         demarrage = t("cold boot") if cold_boot else t("quick boot")
         return f"{fenetre}, {demarrage}"
 
-    def _mobile_emulator_ask_options(self):
-        """Demande les options de lancement ; rend (fenêtre, à froid).
-        Sans affichage ($DISPLAY et $WAYLAND_DISPLAY vides), l'émulateur
-        part sans fenêtre, sans le demander."""
+    def _mobile_emulator_ask_window(self):
+        """Vrai quand l'émulateur part avec une fenêtre. Sans affichage
+        ($DISPLAY et $WAYLAND_DISPLAY vides), il part sans, sans le
+        demander."""
         if os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"):
-            window = not self._is_yes(input(t("Without a window (headless)? (y/N): ")))
-        else:
-            print(f"  {t('No display: the emulator starts without a window.')}")
-            window = False
+            return not self._is_yes(input(t("Without a window (headless)? (y/N): ")))
+        print(f"  {t('No display: the emulator starts without a window.')}")
+        return False
+
+    def _mobile_emulator_ask_options(self):
+        """Demande les options de lancement ; rend (fenêtre, à froid)."""
+        window = self._mobile_emulator_ask_window()
         cold_boot = self._is_yes(
             input(t("Cold boot, without the quick-boot snapshot? (y/N): "))
         )
@@ -372,13 +400,20 @@ class MobileMenuMixin:
             return None
         return emulateur
 
-    def _mobile_emulator_launch(self, emulateur, avd, window, cold_boot):
+    def _mobile_emulator_launch(
+        self, emulateur, avd, window, cold_boot, wipe_data=False
+    ):
         """Lance `avd` avec ses options, retient celles-ci pour le
         redémarrage, puis suit son démarrage sur une ligne de progression.
+        `wipe_data` remet d'abord ses données à l'état d'usine
+        (`-wipe-data`) ; ce lancement-là ne se retient pas. Prêt, il reçoit le mode de
+        navigation qui reste à lui poser (_mobile_emulator_apply_navigation).
         Ctrl+C rend la main au menu : l'émulateur, dans sa propre session,
         continue de démarrer. Rend l'issue de wait_started, None quand rien
         n'a pu partir ou après Ctrl+C."""
         options = self._mobile_emulator_options_label(window, cold_boot)
+        if wipe_data:
+            options += f", {t('data wiped')}"
         try:
             journal = mobile_emulator.log_path(RACINE, avd)
             print(
@@ -391,16 +426,18 @@ class MobileMenuMixin:
                 window=window,
                 cold_boot=cold_boot,
                 prefix=None,
+                wipe_data=wipe_data,
             )
         except (OSError, ValueError) as e:
             print(f"  ⚠ {t('The emulator could not start:')} {e}")
             return None
         try:
-            memoire = mobile_adb.load_memory(RACINE)
-            mobile_adb.save_memory(
-                RACINE,
-                mobile_emulator.remember_options(memoire, avd, window, cold_boot),
-            )
+            if not wipe_data:
+                memoire = mobile_adb.load_memory(RACINE)
+                mobile_adb.save_memory(
+                    RACINE,
+                    mobile_emulator.remember_options(memoire, avd, window, cold_boot),
+                )
         except OSError as e:
             print(f"  ⚠ {t('The start options could not be remembered:')} {e}")
 
@@ -429,6 +466,7 @@ class MobileMenuMixin:
             print(
                 f"  ✓ {t('{avd} is ready on {serial}.').format(avd=avd, serial=serial)}"
             )
+            self._mobile_emulator_apply_navigation(avd, serial, adb)
         elif issue == "exited":
             print(
                 f"  ⚠ {t('{avd} stopped while booting; the end of its log:').format(avd=avd)}"
@@ -441,17 +479,22 @@ class MobileMenuMixin:
             )
         return issue
 
+    def _mobile_emulators_stopped(self):
+        """Les statuts des AVD arrêtés du dossier des AVD : ni adb ni ps ne
+        voient leur émulateur."""
+        return [
+            s
+            for s in self._mobile_emulator_statuses()
+            if s.state == "stopped" and s.avd is not None and s.pid is None
+        ]
+
     def _mobile_emulator_start(self):
         """Démarre un AVD arrêté du dossier des AVD, choisi par son
         numéro, avec ses options demandées (_mobile_emulator_launch)."""
         emulateur = self._mobile_emulator_tools()
         if emulateur is None:
             return
-        arretes = [
-            s
-            for s in self._mobile_emulator_statuses()
-            if s.state == "stopped" and s.avd is not None
-        ]
+        arretes = self._mobile_emulators_stopped()
         if not arretes:
             print(f"  {t('No stopped AVD to start.')}")
             return
@@ -553,6 +596,523 @@ class MobileMenuMixin:
             print(f"  {t('Restart cancelled: the emulator did not stop.')}")
             return
         self._mobile_emulator_launch(emulateur, statut.name, *options)
+
+    @staticmethod
+    def _mobile_emulator_apply_navigation(avd, serial, adb):
+        """Pose sur l'émulateur prêt `serial` le mode de navigation retenu
+        pour `avd` tant qu'il ne l'est pas (après sa création ou un
+        effacement de ses données), puis le retient comme posé. Sans mode
+        retenu, rien ne part."""
+        memoire = mobile_adb.load_memory(RACINE)
+        mode, pose = mobile_emulator.navigation_of(memoire, avd)
+        if mode is None or pose:
+            return
+        libelle = t(NAVIGATIONS[mode])
+        try:
+            ok, message = mobile_emulator.set_navigation(serial, mode, adb=adb)
+        except ValueError as e:
+            print(f"  ⚠ {e}")
+            return
+        if not ok:
+            print(
+                f"  ⚠ {t('The navigation could not be set ({navigation}):').format(navigation=libelle)} {message}".rstrip()
+            )
+            return
+        print(f"  ✓ {libelle}")
+        try:
+            mobile_adb.save_memory(
+                RACINE,
+                mobile_emulator.remember_navigation(memoire, avd, mode, applied=True),
+            )
+        except OSError as e:
+            print(f"  ⚠ {t('The start options could not be remembered:')} {e}")
+
+    @staticmethod
+    def _mobile_emulator_sdk_tool(nom):
+        """Le chemin de `nom` (sdkmanager, avdmanager) et la racine du SDK ;
+        (None, None) après avoir dit ce qui manque."""
+        racine = mobile_emulator.sdk_root()
+        if racine is None:
+            print(f"  ⚠ {t(mobile_emulator.SDK_MISSING)}")
+            return None, None
+        chemin = mobile_emulator.sdk_tool(nom)
+        if chemin is None:
+            print(f"  ⚠ {t(mobile_emulator.CMDLINE_TOOLS_MISSING)}")
+            return None, None
+        return chemin, racine
+
+    @staticmethod
+    def _mobile_emulator_confirm_name(nom, avertissement):
+        """Vrai quand `nom` est retapé à l'identique après `avertissement` :
+        recopier le nom oblige à regarder l'AVD visé, là où « o » se tape
+        par réflexe."""
+        print(f"  ⚠ {avertissement}")
+        if input(f"💬 {t('Type its name to confirm: ')}").strip() != nom:
+            print(f"  {t('Nothing to do.')}")
+            return False
+        return True
+
+    @staticmethod
+    def _mobile_emulator_output(sortie, lignes=10):
+        """Les `lignes` dernières lignes de `sortie`, en retrait."""
+        for ligne in (sortie or "").splitlines()[-lignes:]:
+            print(f"      {ligne}")
+
+    @staticmethod
+    def _mobile_ask_int(invite, defaut, minimum, maximum):
+        """L'entier saisi à `invite` (qui reçoit {value}, le défaut), le
+        défaut sur Entrée ; None après l'avoir dit quand la réponse sort de
+        [minimum, maximum]."""
+        reponse = input(invite.format(value=defaut)).strip()
+        if not reponse:
+            return defaut
+        if reponse.isascii() and reponse.isdigit():
+            valeur = int(reponse)
+            if minimum <= valeur <= maximum:
+                return valeur
+        print(
+            f"  ⚠ {t('Expected a whole number from {minimum} to {maximum}.').format(minimum=minimum, maximum=maximum)}"
+        )
+        return None
+
+    def _mobile_emulator_pick_image(self, images, proposee=None):
+        """L'image système choisie parmi `images` par son numéro ;
+        `proposee` sur Entrée quand elle est donnée, sinon None sur Entrée.
+        None pour une réponse hors liste."""
+        lignes = [
+            [f"[{i}]", f"API {image.api}", image.tag, image.abi]
+            for i, image in enumerate(images, 1)
+        ]
+        for ligne in _colonnes(lignes):
+            print(f"  {ligne}")
+        if proposee is None:
+            invite = t("System image number, Enter to cancel: ")
+        else:
+            invite = t("System image number (Enter: {number}): ").format(
+                number=images.index(proposee) + 1
+            )
+        reponse = input(invite).strip()
+        if not reponse and proposee is not None:
+            return proposee
+        return self._mobile_number(images, reponse)
+
+    @staticmethod
+    def _mobile_emulator_ask_name(image, existants):
+        """Le nom du nouvel AVD, mobile_emulator.propose_avd_name sur
+        Entrée ; None après l'avoir dit pour un nom invalide ou déjà pris."""
+        proposition = mobile_emulator.propose_avd_name(image, existants)
+        invite = t("AVD name (Enter: {name}): ").format(name=proposition)
+        nom = input(invite).strip() or proposition
+        if not mobile_emulator.is_avd_name(nom):
+            print(
+                f"  ⚠ {t('Invalid AVD name: letters, digits, . _ and - only, not starting with -.')}"
+            )
+            return None
+        if nom in existants:
+            print(f"  ⚠ {t('An AVD named {avd} already exists.').format(avd=nom)}")
+            return None
+        return nom
+
+    def _mobile_emulator_choose_reference(self, telephones, profils):
+        """Le choix de référence quand aucun téléphone ne s'impose seul :
+        les téléphones joignables `telephones` (modèle, numéro de série
+        masqué, lien) puis les profils `profils` d'avdmanager, sans
+        présélection. Rend l'Appareil choisi par son numéro, ou le profil
+        tapé ; None après l'avoir dit sur Entrée, un numéro hors liste ou
+        un profil inconnu."""
+        if telephones:
+            print(
+                f"  {t('Several phones are reachable: choose the one the emulator copies, or an avdmanager profile.')}"
+            )
+            lignes = [
+                [
+                    f"[{i}]",
+                    a.model or "?",
+                    mobile_emulator.mask_serial(a.serial),
+                    TRANSPORTS[a.transport],
+                ]
+                for i, a in enumerate(telephones, 1)
+            ]
+            for ligne in _colonnes(lignes):
+                print(f"  {ligne}")
+            invite = t("Phone number or avdmanager profile, Enter to cancel: ")
+        else:
+            print(
+                f"  {t('No phone reachable over USB or adb Wi-Fi to copy: choose an avdmanager profile.')}"
+            )
+            invite = t("avdmanager profile, Enter to cancel: ")
+        print(f"  {t('Device profiles of avdmanager:')}")
+        for ligne in textwrap.wrap(", ".join(profils) or "–", 76):
+            print(f"    {ligne}")
+        reponse = input(invite).strip()
+        if not reponse:
+            print(
+                f"  {t('Nothing created: no reference phone and no device profile chosen.')}"
+            )
+            return None
+        if telephones and reponse.isascii() and reponse.isdigit():
+            choisi = self._mobile_number(telephones, reponse)
+            if choisi is None:
+                print(t("Unknown choice: {choice}").format(choice=reponse))
+            return choisi
+        if profils and reponse not in profils:
+            print(f"  ⚠ {t('Unknown device profile: {device}').format(device=reponse)}")
+            return None
+        return reponse
+
+    def _mobile_emulator_reference(self, avdmanager):
+        """La référence du nouvel AVD : (profil avdmanager, PhoneProfile du
+        téléphone copié ou None, générique), ou None quand rien n'est
+        choisi, après l'avoir dit.
+
+        Le téléphone que mobile_emulator.pick_reference désigne seul
+        (l'unique en USB, sinon l'unique en Wi-Fi) ; sinon le choix de
+        _mobile_emulator_choose_reference, un profil tapé servant tel
+        quel. Le téléphone se lit (mobile_emulator.phone_profile), son
+        profil se déduit (mobile_emulator.choose_device), puis le tout
+        s'affiche et se confirme (défaut oui). `générique` vrai : l'écran
+        du téléphone est à poser dans le config.ini."""
+        print(f"  {t('Reading the device profiles of avdmanager…')}")
+        profils = mobile_emulator.list_devices(avdmanager)
+        adb = mobile_adb.adb_path()
+        appareils = mobile_adb.devices(adb) if adb else []
+        telephone = mobile_emulator.pick_reference(appareils)
+        if telephone is None:
+            choix = self._mobile_emulator_choose_reference(
+                mobile_emulator.reference_phones(appareils), profils
+            )
+            if choix is None:
+                return None
+            if isinstance(choix, str):
+                return choix, None, False
+            telephone = choix
+        try:
+            profil = mobile_emulator.phone_profile(
+                telephone.serial, telephone.transport, adb=adb
+            )
+        except ValueError as e:
+            print(f"  ⚠ {e}")
+            return None
+        if not profil.model and profil.screen is None:
+            print(
+                f"  ⚠ {t('The phone {serial} could not be read: nothing is created.').format(serial=mobile_emulator.mask_serial(profil.serial))}"
+            )
+            return None
+        appareil, generique = mobile_emulator.choose_device(profil, profils)
+        ecran = "×".join(str(n) for n in profil.screen) if profil.screen else "?"
+        if not generique:
+            cible = t("profile {device}").format(device=appareil)
+        elif appareil:
+            cible = t("generic profile {device} + copied screen").format(
+                device=appareil
+            )
+        else:
+            cible = t("default profile of avdmanager + copied screen")
+        resume = t(
+            "Reference: {model} ({link}) — screen {screen}, density {density}, Android API {api} → {target}"
+        ).format(
+            model=profil.model or "?",
+            link=TRANSPORTS[profil.transport],
+            screen=ecran,
+            density=profil.density or "?",
+            api=profil.api or "?",
+            target=cible,
+        )
+        print(f"  {resume}")
+        if self._is_no(input(t("Create the emulator from this reference? (Y/n): "))):
+            print(f"  {t('Nothing to do.')}")
+            return None
+        return appareil, profil, generique
+
+    @staticmethod
+    def _mobile_emulator_ask_navigation(image):
+        """Le mode de navigation du nouvel AVD : trois boutons sur Entrée ou
+        1, gestes sur 2 ; None sans demander pour une API qui ne porte que
+        les trois boutons."""
+        if not mobile_emulator.navigation_supported(image.api):
+            return None
+        print(f"  [1] {t('3-button navigation')}")
+        print(f"  [2] {t('Gesture navigation')}")
+        while True:
+            reponse = input(t("Navigation (Enter: 1): ")).strip()
+            if reponse in ("", "1"):
+                return "threebutton"
+            if reponse == "2":
+                return "gestural"
+            print(t("Unknown choice: {choice}").format(choice=reponse))
+
+    def _mobile_emulator_create(self):
+        """Crée un AVD copié du téléphone de référence, sur une image
+        système installée.
+
+        La référence vient d'abord (_mobile_emulator_reference) : aucun
+        profil n'est imposé, et sans téléphone ni profil choisi rien ne se
+        crée. L'image est choisie par son numéro, celle de l'API du
+        téléphone proposée sur Entrée quand elle est installée ; puis le
+        nom, la navigation, la mémoire vive et la partition de données,
+        chacun avec un défaut sur Entrée. avdmanager le crée sans rien
+        demander au terminal, puis son config.ini reçoit
+        mobile_emulator.avd_settings, et l'écran du téléphone sur un profil
+        générique. Le mode de navigation, retenu, se pose au premier
+        démarrage prêt lancé par le menu ; on propose de le démarrer
+        aussitôt."""
+        avdmanager, sdk = self._mobile_emulator_sdk_tool("avdmanager")
+        if avdmanager is None:
+            return
+        images = mobile_emulator.installed_images(sdk)
+        if not images:
+            print(
+                f"  {t('No system image installed: download one with Download a system image.')}"
+            )
+            return
+        reference = self._mobile_emulator_reference(avdmanager)
+        if reference is None:
+            return
+        profil, telephone, generique = reference
+        proposee = None
+        if telephone is not None:
+            proposee = mobile_emulator.image_for_api(
+                images, telephone.api, mobile_emulator.host_abi()
+            )
+        image = self._mobile_emulator_pick_image(images, proposee)
+        if image is None:
+            return
+        dossier_avd = mobile_emulator.avd_home()
+        existants = {
+            a.name for a in mobile_emulator.read_avds(dossier_avd, du=lambda _c: None)
+        }
+        nom = self._mobile_emulator_ask_name(image, existants)
+        if nom is None:
+            return
+        navigation = self._mobile_emulator_ask_navigation(image)
+        ram = self._mobile_ask_int(
+            t("RAM in MiB (Enter: {value}): "),
+            mobile_emulator.DEFAULT_RAM_MB,
+            1024,
+            16384,
+        )
+        if ram is None:
+            return
+        donnees = self._mobile_ask_int(
+            t("Data partition in GiB (Enter: {value}): "),
+            mobile_emulator.DEFAULT_DATA_GB,
+            2,
+            256,
+        )
+        if donnees is None:
+            return
+        print(
+            f"  {t('Creating {avd}: {package}, {device}…').format(avd=nom, package=image.package, device=profil or '–')}"
+        )
+        try:
+            ok, sortie = mobile_emulator.create_avd(
+                avdmanager, nom, image.package, profil
+            )
+        except ValueError as e:
+            print(f"  ⚠ {e}")
+            return
+        dossier = mobile_emulator.avd_dir_of(dossier_avd, nom) if ok else None
+        if dossier is None:
+            print(f"  ⚠ {t('avdmanager did not create {avd}:').format(avd=nom)}")
+            self._mobile_emulator_output(sortie)
+            return
+        reglages = mobile_emulator.avd_settings(ram, donnees, image.playstore)
+        if generique and telephone is not None:
+            reglages.update(mobile_emulator.screen_settings(telephone))
+        try:
+            mobile_emulator.update_ini(dossier / "config.ini", reglages)
+        except OSError as e:
+            print(f"  ⚠ {t('The settings of the AVD could not be written:')} {e}")
+        if navigation:
+            try:
+                mobile_adb.save_memory(
+                    RACINE,
+                    mobile_emulator.remember_navigation(
+                        mobile_adb.load_memory(RACINE), nom, navigation
+                    ),
+                )
+            except OSError as e:
+                print(f"  ⚠ {t('The start options could not be remembered:')} {e}")
+        print(f"  ✓ {t('{avd} is created in {path}.').format(avd=nom, path=dossier)}")
+        if navigation:
+            print(
+                f"  {t('{navigation} is set at its first start from this menu.').format(navigation=t(NAVIGATIONS[navigation]))}"
+            )
+        if not self._is_yes(input(t("Start it now? (y/N): "))):
+            return
+        emulateur = self._mobile_emulator_tools()
+        if emulateur is None:
+            return
+        window, cold_boot = self._mobile_emulator_ask_options()
+        self._mobile_emulator_launch(emulateur, nom, window, cold_boot)
+
+    def _mobile_emulator_download_image(self):
+        """Télécharge une image système par sdkmanager : API et Play Store
+        demandés, ABI de ce processeur. L'identifiant du paquet, sa taille
+        d'après le cache de sdkmanager et l'espace libre sous le SDK
+        s'affichent d'abord, et rien ne part sans un oui. sdkmanager tourne
+        au terminal : il montre la licence non encore acceptée et attend la
+        réponse de l'utilisateur."""
+        sdkmanager, sdk = self._mobile_emulator_sdk_tool("sdkmanager")
+        if sdkmanager is None:
+            return
+        invite = t("Android API level ({minimum} to {maximum}): ").format(
+            minimum=mobile_emulator.API_MIN, maximum=mobile_emulator.API_MAX
+        )
+        reponse = input(invite).strip()
+        api = mobile_emulator.parse_api(reponse)
+        if api is None:
+            print(t("Unknown choice: {choice}").format(choice=reponse))
+            return
+        playstore = self._is_yes(
+            input(t("With the Play Store (google_apis_playstore)? (y/N): "))
+        )
+        tag = (
+            mobile_emulator.TAG_PLAYSTORE
+            if playstore
+            else mobile_emulator.TAG_GOOGLE_APIS
+        )
+        paquet = mobile_emulator.image_package(api, tag, mobile_emulator.host_abi())
+        print(f"  {t('Package:')} {paquet}")
+        if mobile_emulator.image_installed(sdk, paquet):
+            print(f"  ✓ {t('This system image is already installed.')}")
+            return
+        cache = mobile_emulator.sdk_cache()
+        taille = mobile_emulator.package_size(paquet, cache)
+        if taille is None and mobile_emulator.has_image_lists(cache):
+            print(
+                f"  ⚠ {t('Download size: unknown, this package is missing from the lists sdkmanager keeps; it may not exist for this API, tag and ABI, sdkmanager will say so.')}"
+            )
+        elif taille is None:
+            print(
+                f"  {t('Download size: unknown, sdkmanager has not listed this package yet; a system image weighs about 1 to 2 GiB.')}"
+            )
+        else:
+            print(
+                f"  {t('Download size: about {size}; unpacked, the image takes more.').format(size=mobile_emulator.format_size(taille))}"
+            )
+        try:
+            libre = shutil.disk_usage(sdk).free
+        except OSError:
+            libre = None
+        print(
+            f"  {t('Free space under the SDK:')} {mobile_emulator.format_size(libre)}"
+        )
+        print(
+            f"  {t('If its licence is not accepted yet, sdkmanager shows it and asks: y downloads, anything else cancels.')}"
+        )
+        if not self._is_yes(input(t("Download it now? (y/N): "))):
+            return
+        try:
+            code = todo_journal.lancer_au_terminal(
+                [str(sdkmanager), paquet], check=False
+            ).returncode
+        except KeyboardInterrupt:
+            print()
+            print(f"  {t('Download interrupted.')}")
+            return
+        except (OSError, subprocess.SubprocessError) as e:
+            print(f"  ⚠ {e}")
+            return
+        if code == 0 and mobile_emulator.image_installed(sdk, paquet):
+            print(
+                f"  ✓ {t('System image installed: {package}').format(package=paquet)}"
+            )
+        else:
+            print(
+                f"  ⚠ {t('sdkmanager ended with code {code}; the image is not installed.').format(code=code)}"
+            )
+
+    def _mobile_emulator_pick_stopped(self, message):
+        """Un AVD arrêté choisi par son numéro ; None après avoir affiché
+        `message` quand aucun ne l'est, ou sur Entrée."""
+        arretes = self._mobile_emulators_stopped()
+        if not arretes:
+            print(f"  {message}")
+            return None
+        return self._mobile_emulator_pick(arretes)
+
+    def _mobile_emulator_delete(self):
+        """Supprime un AVD arrêté, choisi par son numéro, après que son nom
+        a été retapé : `avdmanager delete avd` retire son `.ini` et son
+        dossier. ps est relu juste avant : un émulateur parti entre-temps
+        sur cet AVD annule tout. Son souvenir dans le menu part avec lui."""
+        avdmanager, _sdk = self._mobile_emulator_sdk_tool("avdmanager")
+        if avdmanager is None:
+            return
+        statut = self._mobile_emulator_pick_stopped(
+            t("No stopped AVD: stop its emulator first.")
+        )
+        if statut is None:
+            return
+        chemin = statut.avd.path
+        taille = mobile_emulator.format_size(
+            mobile_emulator.disk_usage(chemin) if chemin else None
+        )
+        avertissement = t(
+            "This deletes {avd} and its folder {path} ({size}): its apps, data and snapshots are lost."
+        ).format(avd=statut.name, path=chemin or "?", size=taille)
+        if not self._mobile_emulator_confirm_name(statut.name, avertissement):
+            return
+        if statut.name in mobile_emulator.emulator_processes():
+            print(
+                f"  ⚠ {t('{avd} is running now: nothing is deleted.').format(avd=statut.name)}"
+            )
+            return
+        try:
+            ok, sortie = mobile_emulator.delete_avd(avdmanager, statut.name)
+        except ValueError as e:
+            print(f"  ⚠ {e}")
+            return
+        if not ok:
+            print(
+                f"  ⚠ {t('avdmanager did not delete {avd}:').format(avd=statut.name)}"
+            )
+            self._mobile_emulator_output(sortie)
+            return
+        print(f"  ✓ {t('{avd} is deleted.').format(avd=statut.name)}")
+        try:
+            memoire = mobile_adb.load_memory(RACINE)
+            if statut.name in (memoire.get("emulators") or {}):
+                mobile_adb.save_memory(
+                    RACINE, mobile_emulator.forget_avd(memoire, statut.name)
+                )
+        except OSError as e:
+            print(f"  ⚠ {t('The start options could not be remembered:')} {e}")
+
+    def _mobile_emulator_wipe(self):
+        """Efface les données d'un AVD arrêté, choisi par son numéro, après
+        que son nom a été retapé : il démarre avec `-wipe-data`, la manière
+        que documente l'émulateur, qui remet sa partition de données à
+        l'état d'usine de l'image. Le mode de navigation retenu se pose de
+        nouveau quand il est prêt."""
+        emulateur = self._mobile_emulator_tools()
+        if emulateur is None:
+            return
+        statut = self._mobile_emulator_pick_stopped(
+            t("No stopped AVD: stop its emulator first.")
+        )
+        if statut is None:
+            return
+        avertissement = t(
+            "This erases the data of {avd} (installed apps, accounts, settings): it starts again like a new device, through emulator -wipe-data."
+        ).format(avd=statut.name)
+        if not self._mobile_emulator_confirm_name(statut.name, avertissement):
+            return
+        window = self._mobile_emulator_ask_window()
+        memoire = mobile_adb.load_memory(RACINE)
+        mode, _pose = mobile_emulator.navigation_of(memoire, statut.name)
+        if mode is not None:
+            try:
+                mobile_adb.save_memory(
+                    RACINE,
+                    mobile_emulator.remember_navigation(memoire, statut.name, mode),
+                )
+            except OSError as e:
+                print(f"  ⚠ {t('The start options could not be remembered:')} {e}")
+        self._mobile_emulator_launch(
+            emulateur, statut.name, window, True, wipe_data=True
+        )
 
     def _mobile_adb(self):
         """Le chemin d'adb, ou None après avoir dit comment l'installer."""

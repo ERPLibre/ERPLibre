@@ -30174,6 +30174,235 @@ TRANSLATIONS = {
         "fr": "Redémarrage annulé : l'émulateur ne s'est pas arrêté.",
         "en": "Restart cancelled: the emulator did not stop.",
     },
+    # Émulateurs : créer, télécharger une image, supprimer, effacer (menu Mobile [22]-[25])
+    "Create an emulator": {
+        "fr": "➕ Créer un émulateur",
+        "en": "➕ Create an emulator",
+    },
+    "Download a system image": {
+        "fr": "⬇️ Télécharger une image système",
+        "en": "⬇️ Download a system image",
+    },
+    "Delete an emulator": {
+        "fr": "🗑️ Supprimer un émulateur",
+        "en": "🗑️ Delete an emulator",
+    },
+    "Wipe the data of an emulator": {
+        "fr": "🧹 Effacer les données d'un émulateur",
+        "en": "🧹 Wipe the data of an emulator",
+    },
+    "3-button navigation": {
+        "fr": "Navigation à trois boutons",
+        "en": "3-button navigation",
+    },
+    "Gesture navigation": {
+        "fr": "Navigation par gestes",
+        "en": "Gesture navigation",
+    },
+    "data wiped": {
+        "fr": "données effacées",
+        "en": "data wiped",
+    },
+    "The navigation could not be set ({navigation}):": {
+        "fr": "La navigation n'a pas pu être posée ({navigation}) :",
+        "en": "The navigation could not be set ({navigation}):",
+    },
+    "Expected a whole number from {minimum} to {maximum}.": {
+        "fr": "Un nombre entier de {minimum} à {maximum} est attendu.",
+        "en": "Expected a whole number from {minimum} to {maximum}.",
+    },
+    "System image number, Enter to cancel: ": {
+        "fr": "Numéro de l'image système, Entrée pour annuler : ",
+        "en": "System image number, Enter to cancel: ",
+    },
+    "System image number (Enter: {number}): ": {
+        "fr": "Numéro de l'image système (Entrée : {number}) : ",
+        "en": "System image number (Enter: {number}): ",
+    },
+    "AVD name (Enter: {name}): ": {
+        "fr": "Nom de l'AVD (Entrée : {name}) : ",
+        "en": "AVD name (Enter: {name}): ",
+    },
+    "Invalid AVD name: letters, digits, . _ and - only, not starting with -.": {
+        "fr": "Nom d'AVD invalide : lettres, chiffres, . _ et - seulement, sans - au début.",
+        "en": "Invalid AVD name: letters, digits, . _ and - only, not starting with -.",
+    },
+    "An AVD named {avd} already exists.": {
+        "fr": "Un AVD nommé {avd} existe déjà.",
+        "en": "An AVD named {avd} already exists.",
+    },
+    "Reading the device profiles of avdmanager…": {
+        "fr": "Lecture des profils d'appareil d'avdmanager…",
+        "en": "Reading the device profiles of avdmanager…",
+    },
+    "Several phones are reachable: choose the one the emulator copies, or an avdmanager profile.": {
+        "fr": "Plusieurs téléphones sont joignables : choisir celui que l'émulateur copie, ou un profil d'avdmanager.",
+        "en": "Several phones are reachable: choose the one the emulator copies, or an avdmanager profile.",
+    },
+    "No phone reachable over USB or adb Wi-Fi to copy: choose an avdmanager profile.": {
+        "fr": "Aucun téléphone joignable en USB ou en Wi-Fi adb à copier : choisir un profil d'avdmanager.",
+        "en": "No phone reachable over USB or adb Wi-Fi to copy: choose an avdmanager profile.",
+    },
+    "Device profiles of avdmanager:": {
+        "fr": "Profils d'appareil d'avdmanager :",
+        "en": "Device profiles of avdmanager:",
+    },
+    "Phone number or avdmanager profile, Enter to cancel: ": {
+        "fr": "Numéro du téléphone ou profil d'avdmanager, Entrée pour annuler : ",
+        "en": "Phone number or avdmanager profile, Enter to cancel: ",
+    },
+    "avdmanager profile, Enter to cancel: ": {
+        "fr": "Profil d'avdmanager, Entrée pour annuler : ",
+        "en": "avdmanager profile, Enter to cancel: ",
+    },
+    "Nothing created: no reference phone and no device profile chosen.": {
+        "fr": "Rien n'est créé : ni téléphone de référence ni profil d'appareil choisi.",
+        "en": "Nothing created: no reference phone and no device profile chosen.",
+    },
+    "The phone {serial} could not be read: nothing is created.": {
+        "fr": "Le téléphone {serial} n'a pas pu être lu : rien n'est créé.",
+        "en": "The phone {serial} could not be read: nothing is created.",
+    },
+    "profile {device}": {
+        "fr": "profil {device}",
+        "en": "profile {device}",
+    },
+    "generic profile {device} + copied screen": {
+        "fr": "profil générique {device} + écran copié",
+        "en": "generic profile {device} + copied screen",
+    },
+    "default profile of avdmanager + copied screen": {
+        "fr": "profil par défaut d'avdmanager + écran copié",
+        "en": "default profile of avdmanager + copied screen",
+    },
+    "Reference: {model} ({link}) — screen {screen}, density {density}, Android API {api} → {target}": {
+        "fr": "Référence : {model} ({link}) — écran {screen}, densité {density}, Android API {api} → {target}",
+        "en": "Reference: {model} ({link}) — screen {screen}, density {density}, Android API {api} → {target}",
+    },
+    "Create the emulator from this reference? (Y/n): ": {
+        "fr": "Créer l'émulateur d'après cette référence ? (O/n) : ",
+        "en": "Create the emulator from this reference? (Y/n): ",
+    },
+    "Unknown device profile: {device}": {
+        "fr": "Profil d'appareil inconnu : {device}",
+        "en": "Unknown device profile: {device}",
+    },
+    "Navigation (Enter: 1): ": {
+        "fr": "Navigation (Entrée : 1) : ",
+        "en": "Navigation (Enter: 1): ",
+    },
+    "No system image installed: download one with Download a system image.": {
+        "fr": "Aucune image système installée : en télécharger une par Télécharger une image système.",
+        "en": "No system image installed: download one with Download a system image.",
+    },
+    "RAM in MiB (Enter: {value}): ": {
+        "fr": "Mémoire vive en Mio (Entrée : {value}) : ",
+        "en": "RAM in MiB (Enter: {value}): ",
+    },
+    "Data partition in GiB (Enter: {value}): ": {
+        "fr": "Partition de données en Gio (Entrée : {value}) : ",
+        "en": "Data partition in GiB (Enter: {value}): ",
+    },
+    "Creating {avd}: {package}, {device}…": {
+        "fr": "Création de {avd} : {package}, {device}…",
+        "en": "Creating {avd}: {package}, {device}…",
+    },
+    "avdmanager did not create {avd}:": {
+        "fr": "avdmanager n'a pas créé {avd} :",
+        "en": "avdmanager did not create {avd}:",
+    },
+    "The settings of the AVD could not be written:": {
+        "fr": "Les réglages de l'AVD n'ont pas pu être écrits :",
+        "en": "The settings of the AVD could not be written:",
+    },
+    "{avd} is created in {path}.": {
+        "fr": "{avd} est créé dans {path}.",
+        "en": "{avd} is created in {path}.",
+    },
+    "{navigation} is set at its first start from this menu.": {
+        "fr": "{navigation} : posée à son premier démarrage depuis ce menu.",
+        "en": "{navigation} is set at its first start from this menu.",
+    },
+    "Start it now? (y/N): ": {
+        "fr": "Le démarrer maintenant ? (o/N) : ",
+        "en": "Start it now? (y/N): ",
+    },
+    "Android API level ({minimum} to {maximum}): ": {
+        "fr": "Niveau d'API Android ({minimum} à {maximum}) : ",
+        "en": "Android API level ({minimum} to {maximum}): ",
+    },
+    "With the Play Store (google_apis_playstore)? (y/N): ": {
+        "fr": "Avec le Play Store (google_apis_playstore) ? (o/N) : ",
+        "en": "With the Play Store (google_apis_playstore)? (y/N): ",
+    },
+    "Package:": {
+        "fr": "Paquet :",
+        "en": "Package:",
+    },
+    "This system image is already installed.": {
+        "fr": "Cette image système est déjà installée.",
+        "en": "This system image is already installed.",
+    },
+    "Download size: unknown, sdkmanager has not listed this package yet; a system image weighs about 1 to 2 GiB.": {
+        "fr": "Taille du téléchargement : inconnue, sdkmanager n'a pas encore listé ce paquet ; une image système pèse de 1 à 2 Gio environ.",
+        "en": "Download size: unknown, sdkmanager has not listed this package yet; a system image weighs about 1 to 2 GiB.",
+    },
+    "Download size: unknown, this package is missing from the lists sdkmanager keeps; it may not exist for this API, tag and ABI, sdkmanager will say so.": {
+        "fr": "Taille du téléchargement : inconnue, ce paquet manque aux listes que garde sdkmanager ; il n'existe peut-être pas pour cette API, ce tag et cette ABI, sdkmanager le dira.",
+        "en": "Download size: unknown, this package is missing from the lists sdkmanager keeps; it may not exist for this API, tag and ABI, sdkmanager will say so.",
+    },
+    "Download size: about {size}; unpacked, the image takes more.": {
+        "fr": "Taille du téléchargement : environ {size} ; décompressée, l'image en prend davantage.",
+        "en": "Download size: about {size}; unpacked, the image takes more.",
+    },
+    "Free space under the SDK:": {
+        "fr": "Espace libre sous le SDK :",
+        "en": "Free space under the SDK:",
+    },
+    "If its licence is not accepted yet, sdkmanager shows it and asks: y downloads, anything else cancels.": {
+        "fr": "Si sa licence n'est pas encore acceptée, sdkmanager l'affiche et demande : y télécharge, toute autre réponse annule.",
+        "en": "If its licence is not accepted yet, sdkmanager shows it and asks: y downloads, anything else cancels.",
+    },
+    "Download it now? (y/N): ": {
+        "fr": "La télécharger maintenant ? (o/N) : ",
+        "en": "Download it now? (y/N): ",
+    },
+    "Download interrupted.": {
+        "fr": "Téléchargement interrompu.",
+        "en": "Download interrupted.",
+    },
+    "System image installed: {package}": {
+        "fr": "Image système installée : {package}",
+        "en": "System image installed: {package}",
+    },
+    "sdkmanager ended with code {code}; the image is not installed.": {
+        "fr": "sdkmanager a fini avec le code {code} ; l'image n'est pas installée.",
+        "en": "sdkmanager ended with code {code}; the image is not installed.",
+    },
+    "No stopped AVD: stop its emulator first.": {
+        "fr": "Aucun AVD arrêté : arrêter d'abord son émulateur.",
+        "en": "No stopped AVD: stop its emulator first.",
+    },
+    "This deletes {avd} and its folder {path} ({size}): its apps, data and snapshots are lost.": {
+        "fr": "Ceci supprime {avd} et son dossier {path} ({size}) : ses applications, ses données et ses instantanés sont perdus.",
+        "en": "This deletes {avd} and its folder {path} ({size}): its apps, data and snapshots are lost.",
+    },
+    "{avd} is running now: nothing is deleted.": {
+        "fr": "{avd} tourne maintenant : rien n'est supprimé.",
+        "en": "{avd} is running now: nothing is deleted.",
+    },
+    "avdmanager did not delete {avd}:": {
+        "fr": "avdmanager n'a pas supprimé {avd} :",
+        "en": "avdmanager did not delete {avd}:",
+    },
+    "{avd} is deleted.": {
+        "fr": "{avd} est supprimé.",
+        "en": "{avd} is deleted.",
+    },
+    "This erases the data of {avd} (installed apps, accounts, settings): it starts again like a new device, through emulator -wipe-data.": {
+        "fr": "Ceci efface les données de {avd} (applications installées, comptes, réglages) : il redémarre comme un appareil neuf, par emulator -wipe-data.",
+        "en": "This erases the data of {avd} (installed apps, accounts, settings): it starts again like a new device, through emulator -wipe-data.",
+    },
     # Banc d'essai mobile : l'écran (mobile_bench_tui)
     "http (cleartext)": {
         "fr": "http (en clair)",

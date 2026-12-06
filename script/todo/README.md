@@ -55,7 +55,7 @@ boundary.
 | `mobile_adb.py`, `mobile_menu.py` | the Mobile menu: Android devices over adb, adb over Wi-Fi set up through the cable or paired without one, phone logs filtered on the Stream Deck or the ERPLibre Home app, copied under `private/mobile/` |
 | `mobile_bench.py` | the test bench's pure core: names, ports, URLs, the Odoo conf and ntfy `server.yml`, `state.json` and `bench.env`, the LAN address choice, the run.py summary parsing |
 | `mobile_bench_server.py` | the bench's PostgreSQL databases, module export, Odoo, the two proxies and ntfy as processes with pidfiles and health checks |
-| `mobile_emulator.py` | the computer's Android emulators: SDK and tools, AVDs read from their `.ini` files, running emulators and their process, start and stop, environment checks, entries [17] to [21] of the Mobile menu |
+| `mobile_emulator.py` | the computer's Android emulators: SDK and tools, AVDs read from their `.ini` files, running emulators and their process, start and stop, environment checks, system images, AVD creation, deletion and data wipe, entries [17] to [25] of the Mobile menu |
 | `mobile_bench_phone.py` | the bench on a device: APK variant, CA push, push prerequisites, WebView floor, emulators, scenario runs and their logs |
 | `mobile_bench_control.py`, `mobile_bench_tui.py` | the `Bench` facade and the Textual screen that drives it, entry [16] of the Mobile menu |
 | `ntfy_mobile.py` | the ntfy accesses and the setup link of the chat push |
@@ -168,6 +168,36 @@ Ctrl+C returns to the menu while it keeps booting. `[19] Stop an emulator`
 stops it through its console (`adb emu kill`), waits for its process, then
 sends SIGTERM to that PID only once `ps` shows it still runs that AVD.
 `[20] Restart an emulator` stops it and starts it again with the options of
-its last start, or asks. `[21] Stop all emulators` asks first. Only
-`emulator-<port>` serials receive a command; a phone never does.
+its last start, or asks. `[21] Stop all emulators` asks first.
+
+`[22] Create an emulator` imposes no device profile: it copies the
+reference phone, the only phone ready over USB, otherwise the only one over
+adb Wi-Fi; an emulator never is one. With several phones or none, it lists
+the reachable phones (model, serial reduced to its last 4 characters, link)
+and the avdmanager profiles, with no default, and Enter alone creates
+nothing. A Wi-Fi serial is reduced on its mDNS name before `._adb`, or on
+its host with its `:port` kept whole. A typed avdmanager profile, the only
+choice when no phone is reachable, is used as is, without copying a
+screen. The phone is only read (`getprop`, `wm size`, `wm density`, the
+override value before the physical one): its model gives the avdmanager
+profile (`Pixel 9 Pro` → `pixel_9_pro`) when avdmanager lists it, otherwise
+the closest generic phone profile (`medium_phone`, `small_phone`) is taken
+and `config.ini` receives the phone screen (`hw.lcd.width`, `hw.lcd.height`,
+`hw.lcd.density`). The reference, its screen, density, API and profile are
+shown, then confirmed (Yes by default). It then picks an installed system
+image, the one of the phone API offered on Enter, and asks the name
+(`ERPLibre_API_<n>`, `_play` for the Play Store), the navigation from API
+29 (3 buttons or gestures), the RAM and the data partition, each with a
+default on Enter; `avdmanager create avd` runs without the terminal, then
+`config.ini` receives the RAM, the data partition and `hw.mainKeys=no`.
+The navigation is set through `cmd overlay` at the first ready start from
+the menu.
+`[23] Download a system image` shows the package id, its size from the
+sdkmanager cache and the free space, asks, then leaves `sdkmanager` on the
+terminal, which asks for a licence not yet accepted.
+`[24] Delete an emulator` (`avdmanager delete avd`) and `[25] Wipe the data
+of an emulator` (`emulator -wipe-data`) only take a stopped AVD, and only
+once its name is typed again. Only `emulator-<port>` serials receive a
+command. A phone only receives the read-only commands that describe it
+(`getprop`, `wm size`, `wm density`) when it is the reference of a creation.
 

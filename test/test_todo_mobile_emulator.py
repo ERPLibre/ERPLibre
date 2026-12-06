@@ -31,10 +31,29 @@ Ce que ces tests gardent :
 - l'attente du démarrage dit « ready », « exited » ou « timeout », et
   Ctrl+C rend la main au menu sans rien arrêter ;
 - tout arrêter se confirme, et le redémarrage ne relance rien d'un
-  émulateur qui ne s'est pas arrêté.
+  émulateur qui ne s'est pas arrêté ;
+- les images système installées se lisent dans le dossier du SDK, une
+  installation interrompue ne compte pas, et la taille d'un paquet vient
+  du cache de sdkmanager, sans réseau ;
+- avdmanager crée et supprime sans attendre le terminal, et refuse, avant
+  toute commande, un nom, un paquet ou un profil invalides ; le config.ini
+  garde ses autres lignes et ses droits ;
+- aucun profil n'est imposé : l'AVD copie le téléphone de référence,
+  l'unique en USB, sinon l'unique en Wi-Fi, jamais un émulateur ; le
+  téléphone ne reçoit que des lectures, la taille et la densité forcées
+  l'emportent sur les physiques ; son modèle donne le profil, ou un profil
+  générique reçoit son écran dans le config.ini ; l'image de son API est
+  proposée ; plusieurs téléphones ou aucun font demander, sans défaut, et
+  Entrée seule ne crée rien ;
+- le mode de navigation se pose sur un `emulator-<port>` seul, une fois,
+  au premier démarrage prêt, puis de nouveau après un effacement ;
+- supprimer et effacer ne visent qu'un AVD arrêté et ne partent qu'après
+  que son nom a été retapé ; télécharger montre le paquet et sa taille,
+  demande, puis laisse sdkmanager au terminal, qui demande la licence.
 """
 
 import contextlib
+import dataclasses
 import io
 import os
 import signal
@@ -803,6 +822,7 @@ class LeMenuDemarrerArreter(unittest.TestCase):
             window=False,
             cold_boot=True,
             prefix=None,
+            wipe_data=False,
         )
         self.assertIn("Test_Omega est prêt sur emulator-5554", sortie)
         memoire = mobile_adb.load_memory(self.racine)
@@ -898,6 +918,851 @@ class LeMenuDemarrerArreter(unittest.TestCase):
             "Stop an emulator",
             "Restart an emulator",
             "Stop all emulators",
+        ):
+            with self.subTest(cle=cle):
+                entree = todo_i18n.TRANSLATIONS[cle]
+                self.assertTrue(entree["fr"] and entree["en"])
+
+
+def ecrire_image(sdk, plateforme, tag, abi, complete=True):
+    """Crée `system-images/<plateforme>/<tag>/<abi>/` sous `sdk`, avec le
+    `source.properties` d'une installation finie quand `complete`."""
+    dossier = Path(sdk) / "system-images" / plateforme / tag / abi
+    dossier.mkdir(parents=True)
+    if complete:
+        (dossier / "source.properties").write_text("Pkg.Revision=1\n")
+    return dossier
+
+
+MANIFESTE = """<?xml version="1.0" encoding="UTF-8"?>
+<ns2:repository xmlns:ns2="http://schemas.android.com/repository/android/common/02">
+  <remotePackage path="system-images;android-30;google_apis;x86_64">
+    <archives>
+      <archive><complete><size>900</size></complete></archive>
+      <archive><complete><size>1314706136</size></complete></archive>
+    </archives>
+  </remotePackage>
+  <remotePackage path="system-images;android-31;google_apis;x86_64">
+    <archives><archive><complete><size>7</size></complete></archive></archives>
+  </remotePackage>
+</ns2:repository>
+"""
+
+PAQUET_30 = "system-images;android-30;google_apis;x86_64"
+
+
+class LesImagesSysteme(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.sdk = Path(self.tmp.name) / "sdk"
+
+    def test_installed_images_sorted_by_api(self):
+        ecrire_image(self.sdk, "android-36.1", emu.TAG_PLAYSTORE, "x86_64")
+        ecrire_image(self.sdk, "android-29", "google_apis", "x86_64")
+        ecrire_image(self.sdk, "android-9", "default", "x86")
+        ecrire_image(self.sdk, "android-30", "google_apis", "x86_64", complete=False)
+        images = emu.installed_images(self.sdk)
+        self.assertEqual(
+            [
+                "system-images;android-9;default;x86",
+                "system-images;android-29;google_apis;x86_64",
+                "system-images;android-36.1;google_apis_playstore;x86_64",
+            ],
+            [i.package for i in images],
+        )
+        self.assertEqual(["9", "29", "36.1"], [i.api for i in images])
+        self.assertEqual([False, False, True], [i.playstore for i in images])
+        self.assertTrue(emu.image_installed(self.sdk, images[1].package))
+        self.assertFalse(emu.image_installed(self.sdk, PAQUET_30))
+        self.assertFalse(emu.image_installed(self.sdk, "system-images;../..;x;y"))
+        self.assertEqual([], emu.installed_images(self.sdk / "absent"))
+
+    def test_parse_api_and_host_abi(self):
+        self.assertEqual("29", emu.parse_api("29"))
+        self.assertEqual("36.1", emu.parse_api(" 36.1 "))
+        for refus in ("23", "37", "abc", "29;x", ""):
+            with self.subTest(refus=refus):
+                self.assertIsNone(emu.parse_api(refus))
+        self.assertEqual("x86_64", emu.host_abi("x86_64"))
+        self.assertEqual("x86_64", emu.host_abi("AMD64"))
+        self.assertEqual("arm64-v8a", emu.host_abi("aarch64"))
+        self.assertEqual(
+            "system-images;android-35;google_apis_playstore;arm64-v8a",
+            emu.image_package("35", emu.TAG_PLAYSTORE, "arm64-v8a"),
+        )
+
+    def test_package_size_from_the_sdkmanager_cache(self):
+        cache = Path(self.tmp.name) / "cache"
+        cache.mkdir()
+        (cache / "sdkbin-1_aaa-sys-img2-4_xml").write_text(
+            "<repository><remotePackage path=", encoding="utf-8"
+        )
+        (cache / "sdkbin-1_bbb-sys-img2-4_xml").write_text(MANIFESTE, encoding="utf-8")
+        self.assertEqual(1314706136, emu.package_size(PAQUET_30, cache))
+        self.assertIsNone(
+            emu.package_size("system-images;android-35;google_apis;x86_64", cache)
+        )
+        self.assertIsNone(emu.package_size(PAQUET_30, cache / "absent"))
+        self.assertTrue(emu.has_image_lists(cache))
+        self.assertFalse(emu.has_image_lists(cache / "absent"))
+
+    def test_sdk_cache_follows_user_home(self):
+        self.assertEqual(
+            Path("/u/cache"), emu.sdk_cache({"ANDROID_USER_HOME": "/u"}, "/h")
+        )
+        self.assertEqual(
+            Path("/h/.android/cache"), emu.sdk_cache({"ANDROID_USER_HOME": ""}, "/h")
+        )
+
+
+class Capture:
+    """Double de subprocess.run qui retient argv et options."""
+
+    def __init__(self, code=0, sortie=""):
+        self.code, self.sortie, self.appels = code, sortie, []
+
+    def __call__(self, argv, **kw):
+        self.appels.append((list(argv), kw))
+        return Resultat(self.code, self.sortie)
+
+
+class LaCreation(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.racine = Path(self.tmp.name)
+
+    def test_proposed_names(self):
+        image = emu.SystemImage(PAQUET_30, "30", "google_apis", "x86_64")
+        self.assertEqual("ERPLibre_API_30", emu.propose_avd_name(image))
+        self.assertEqual(
+            "ERPLibre_API_30_3",
+            emu.propose_avd_name(image, {"ERPLibre_API_30", "ERPLibre_API_30_2"}),
+        )
+        image.tag = emu.TAG_PLAYSTORE
+        self.assertEqual("ERPLibre_API_30_play", emu.propose_avd_name(image))
+        image.tag = "google_atd"
+        self.assertEqual("ERPLibre_API_30_google_atd", emu.propose_avd_name(image))
+
+    def test_device_profiles(self):
+        run = FauxRun(lambda _a: (0, "medium_phone\nNexus 5X\nWarning: x\n-bad\n\n"))
+        self.assertEqual(["medium_phone", "Nexus 5X"], emu.list_devices("/a", run=run))
+        self.assertEqual([["/a", "list", "device", "-c"]], run.appels)
+        self.assertEqual([], emu.list_devices("/a", run=FauxRun(lambda _a: (1, ""))))
+        self.assertFalse(hasattr(emu, "DEFAULT_DEVICE"))
+
+    def test_create_answers_avdmanager_without_the_terminal(self):
+        run = Capture(sortie="Done.\n")
+        ok, _sortie = emu.create_avd(
+            "/a", "Test_New", PAQUET_30, "medium_phone", run=run
+        )
+        self.assertTrue(ok)
+        argv, options = run.appels[0]
+        self.assertEqual(
+            [
+                "/a",
+                "create",
+                "avd",
+                "-n",
+                "Test_New",
+                "-k",
+                PAQUET_30,
+                "-d",
+                "medium_phone",
+            ],
+            argv,
+        )
+        self.assertEqual(
+            ["/a", "create", "avd", "-n", "Test_New", "-k", PAQUET_30],
+            emu.create_argv("/a", "Test_New", PAQUET_30),
+        )
+        self.assertEqual("no\n", options["input"])
+        self.assertTrue(options["capture_output"])
+        erreur = Capture(sortie="Error: Package path is not valid.\n")
+        self.assertFalse(emu.create_avd("/a", "Test_New", PAQUET_30, run=erreur)[0])
+
+    def test_invalid_arguments_refused_before_any_command(self):
+        run = Capture()
+        for nom, paquet, profil in (
+            ("-x", PAQUET_30, None),
+            ("../x", PAQUET_30, None),
+            ("Test_New", "platforms;android-30", None),
+            ("Test_New", PAQUET_30, "-d"),
+        ):
+            with self.subTest(nom=nom, paquet=paquet, profil=profil):
+                with self.assertRaises(ValueError):
+                    emu.create_avd("/a", nom, paquet, profil, run=run)
+        with self.assertRaises(ValueError):
+            emu.delete_avd("/a", "-x", run=run)
+        self.assertEqual([], run.appels)
+
+    def test_delete(self):
+        run = Capture()
+        self.assertTrue(emu.delete_avd("/a", "Test_Old", run=run)[0])
+        self.assertEqual(["/a", "delete", "avd", "-n", "Test_Old"], run.appels[0][0])
+
+    def test_update_ini_keeps_the_other_lines_and_the_mode(self):
+        config = self.racine / "config.ini"
+        config.write_text(
+            "hw.ramSize=1536\n# note\nfoo = bar\nhw.ramSize=1G\n", encoding="utf-8"
+        )
+        config.chmod(0o640)
+        emu.update_ini(config, emu.avd_settings(3072, 8, playstore=True))
+        self.assertEqual(
+            [
+                "hw.ramSize=3072",
+                "# note",
+                "foo = bar",
+                "hw.ramSize=3072",
+                "disk.dataPartition.size=8G",
+                "hw.mainKeys=no",
+                "PlayStore.enabled=yes",
+            ],
+            config.read_text(encoding="utf-8").splitlines(),
+        )
+        self.assertEqual(0o640, stat.S_IMODE(config.stat().st_mode))
+        self.assertEqual(["config.ini"], [p.name for p in self.racine.iterdir()])
+        self.assertNotIn("PlayStore.enabled", emu.avd_settings())
+
+    def test_avd_dir_of(self):
+        dossier_avd = self.racine / "avd"
+        ecrire_avd(dossier_avd, "Test_A", "", config="")
+        self.assertEqual(
+            dossier_avd / "Test_A.avd", emu.avd_dir_of(dossier_avd, "Test_A")
+        )
+        self.assertIsNone(emu.avd_dir_of(dossier_avd, "Test_B"))
+
+
+# Les numéros de série et le modèle des téléphones de référence, inventés :
+# un second téléphone USB et un téléphone en Wi-Fi par son nom mDNS.
+USB_2 = "USBFAKE2"
+WIFI = "adb-FAKE0003._adb-tls-connect._tcp"
+MODELE = "Testphone 3 XL"
+PROPRIETES = {
+    "ro.product.model": MODELE,
+    "ro.product.device": "testdevice",
+    "ro.build.version.sdk": "33",
+}
+# Les seules commandes que phone_profile envoie à un téléphone.
+LECTURES_TELEPHONE = (
+    ["shell", "getprop", "ro.product.model"],
+    ["shell", "getprop", "ro.product.device"],
+    ["shell", "getprop", "ro.build.version.sdk"],
+    ["shell", "wm", "size"],
+    ["shell", "wm", "density"],
+)
+
+
+def appareil(serial, state="device", model="Testphone_3_XL"):
+    """Un mobile_adb.Appareil au transport déduit de `serial`."""
+    return mobile_adb.Appareil(
+        serial, state, mobile_adb.transport_de(serial), model=model
+    )
+
+
+def reponses_telephone(wm_size, wm_density, proprietes=PROPRIETES):
+    """Un téléphone qui répond à `getprop`, `wm size` et `wm density`."""
+
+    def repondre(argv):
+        reste = argv[3:]
+        if reste[:2] == ["shell", "getprop"]:
+            return 0, proprietes[reste[2]] + "\n"
+        if reste == ["shell", "wm", "size"]:
+            return 0, wm_size
+        if reste == ["shell", "wm", "density"]:
+            return 0, wm_density
+        raise AssertionError(argv)
+
+    return repondre
+
+
+class LeTelephoneDeReference(unittest.TestCase):
+    def test_the_phone_is_only_read(self):
+        run = FauxRun(reponses_telephone(WM_SIZE, "Physical density: 560\n"))
+        profil = emu.phone_profile(USB, "usb", adb="adb", run=run)
+        self.assertEqual(
+            (MODELE, "testdevice", "33", 560),
+            (profil.model, profil.device, profil.api, profil.density),
+        )
+        self.assertEqual({USB}, set(run.series()))
+        for argv in run.appels:
+            self.assertIn(argv[3:], LECTURES_TELEPHONE)
+
+    def test_override_size_and_density_win_over_physical(self):
+        run = FauxRun(
+            reponses_telephone(
+                WM_SIZE, "Physical density: 560\nOverride density: 480\n"
+            )
+        )
+        profil = emu.phone_profile(USB, run=run)
+        self.assertEqual(((720, 1280), 480), (profil.screen, profil.density))
+        self.assertEqual(480, emu.parse_density("Override density: 480"))
+        self.assertIsNone(emu.parse_density("Error: no display"))
+
+    def test_an_unreadable_value_stays_empty(self):
+        profil = emu.phone_profile(USB, run=FauxRun(lambda _a: (1, "error: closed")))
+        self.assertEqual(
+            ("", None, None, ""),
+            (profil.model, profil.screen, profil.density, profil.api),
+        )
+
+    def test_an_emulator_is_never_read_as_a_reference(self):
+        run = FauxRun(lambda a: (_ for _ in ()).throw(AssertionError(a)))
+        for serial in ("emulator-5554", "-d", ""):
+            with self.subTest(serial=serial), self.assertRaises(ValueError):
+                emu.phone_profile(serial, run=run)
+        self.assertEqual([], run.appels)
+
+    def test_one_usb_phone_is_the_reference(self):
+        usb = appareil(USB)
+        self.assertIs(usb, emu.pick_reference([appareil("emulator-5554"), usb]))
+
+    def test_usb_is_preferred_over_wifi(self):
+        usb = appareil(USB)
+        self.assertIs(usb, emu.pick_reference([appareil(WIFI), usb]))
+        self.assertEqual([usb], emu.reference_phones([appareil(WIFI, "offline"), usb]))
+
+    def test_one_wifi_phone_without_usb_is_the_reference(self):
+        wifi = appareil(WIFI)
+        self.assertIs(wifi, emu.pick_reference([appareil(USB, "unauthorized"), wifi]))
+
+    def test_several_or_no_phone_means_asking(self):
+        for appareils in (
+            [appareil(USB), appareil(USB_2)],
+            [appareil(WIFI), appareil("adb-FAKE0004._adb-tls-connect._tcp")],
+            [appareil("emulator-5554"), appareil("emulator-5556")],
+            [],
+        ):
+            with self.subTest(appareils=[a.serial for a in appareils]):
+                self.assertIsNone(emu.pick_reference(appareils))
+        self.assertEqual(
+            [USB, WIFI],
+            [
+                a.serial
+                for a in emu.reference_phones(
+                    [appareil(WIFI), appareil("emulator-5554"), appareil(USB)]
+                )
+            ],
+        )
+
+    def test_masked_serial(self):
+        self.assertEqual("…AKE1", emu.mask_serial(USB))
+        self.assertEqual("ABCD", emu.mask_serial("ABCD"))
+        self.assertEqual("", emu.mask_serial(None))
+
+    def test_two_mdns_phones_are_masked_apart(self):
+        self.assertEqual("…0003", emu.mask_serial(WIFI))
+        autre = "adb-FAKE0004._adb-tls-connect._tcp"
+        self.assertEqual("…0004", emu.mask_serial(autre))
+        self.assertEqual("…0005", emu.mask_serial("adb-FAKE0005._adb._tcp"))
+        self.assertNotEqual(emu.mask_serial(WIFI), emu.mask_serial(autre))
+
+    def test_two_host_port_phones_are_masked_apart(self):
+        self.assertEqual("…e-01:5555", emu.mask_serial("fakephone-01:5555"))
+        self.assertEqual("…e-02:5555", emu.mask_serial("fakephone-02:5555"))
+        self.assertEqual("…e-01:5556", emu.mask_serial("fakephone-01:5556"))
+        self.assertEqual("pc:5555", emu.mask_serial("pc:5555"))
+
+    def test_the_model_names_the_profile(self):
+        self.assertEqual("testphone_3_xl", emu.profile_id(MODELE))
+        profil = emu.PhoneProfile(USB, "usb", model=MODELE, width=1440, height=2880)
+        self.assertEqual(
+            ("testphone_3_xl", False),
+            emu.choose_device(profil, ["medium_phone", "testphone_3_xl"]),
+        )
+        profil.model = "Testphone 3"
+        self.assertEqual(
+            ("Testphone 3", False), emu.choose_device(profil, ["Testphone 3"])
+        )
+        self.assertEqual({}, emu.screen_settings(emu.PhoneProfile(USB, "usb")))
+
+    def test_a_missing_profile_takes_the_closest_generic_one(self):
+        profils = ["Nexus 5X", "small_phone", "medium_phone"]
+        grand = emu.PhoneProfile(
+            USB, "usb", model="Testphone 9", width=1440, height=3040
+        )
+        petit = emu.PhoneProfile(
+            USB, "usb", model="Testphone 9", width=720, height=1440
+        )
+        inconnu = emu.PhoneProfile(USB, "usb", model="Testphone 9")
+        self.assertEqual(("medium_phone", True), emu.choose_device(grand, profils))
+        self.assertEqual(("small_phone", True), emu.choose_device(petit, profils))
+        self.assertEqual(("medium_phone", True), emu.choose_device(inconnu, profils))
+        self.assertEqual((None, True), emu.choose_device(grand, ["Nexus 5X"]))
+        grand.density = 560
+        self.assertEqual(
+            {"hw.lcd.width": "1440", "hw.lcd.height": "3040", "hw.lcd.density": "560"},
+            emu.screen_settings(grand),
+        )
+
+    def test_the_proposed_image_follows_the_phone_api(self):
+        images = [
+            emu.SystemImage("p29", "29", "google_apis", "x86_64"),
+            emu.SystemImage("p36a", "36", "google_apis", "arm64-v8a"),
+            emu.SystemImage("p36", "36", "google_apis", "x86_64"),
+            emu.SystemImage("p36.1", "36.1", "google_apis", "x86_64"),
+        ]
+        self.assertEqual("p36", emu.image_for_api(images, "36", "x86_64").package)
+        self.assertEqual("p29", emu.image_for_api(images, "29", "x86_64").package)
+        self.assertEqual("p36.1", emu.image_for_api(images[3:], "36").package)
+        self.assertIsNone(emu.image_for_api(images, "33", "x86_64"))
+        self.assertIsNone(emu.image_for_api(images, "", "x86_64"))
+
+
+class LaNavigation(unittest.TestCase):
+    def test_supported_from_api_29(self):
+        self.assertFalse(emu.navigation_supported("28"))
+        self.assertTrue(emu.navigation_supported("29"))
+        self.assertTrue(emu.navigation_supported("36.1"))
+        self.assertFalse(emu.navigation_supported(None))
+
+    def test_overlay_command(self):
+        run = FauxRun(lambda _a: (0, ""))
+        self.assertTrue(emu.set_navigation("emulator-5554", "gestural", run=run)[0])
+        self.assertEqual(
+            [
+                "adb",
+                "-s",
+                "emulator-5554",
+                "shell",
+                "cmd",
+                "overlay",
+                "enable-exclusive",
+                "--category",
+                "com.android.internal.systemui.navbar.gestural",
+            ],
+            run.appels[0],
+        )
+        erreur = FauxRun(lambda _a: (0, "Error: no such package\n"))
+        self.assertFalse(
+            emu.set_navigation("emulator-5554", "threebutton", run=erreur)[0]
+        )
+
+    def test_phone_and_unknown_mode_refused_before_any_command(self):
+        run = FauxRun(lambda _a: (0, ""))
+        with self.assertRaises(ValueError):
+            emu.set_navigation(USB, "gestural", run=run)
+        with self.assertRaises(ValueError):
+            emu.set_navigation("emulator-5554", "twobutton", run=run)
+        self.assertEqual([], run.appels)
+
+    def test_memory(self):
+        memoire = {"address": "x"}
+        nouveau = emu.remember_navigation(memoire, "Test_A", "gestural")
+        nouveau = emu.remember_options(nouveau, "Test_A", True, False)
+        self.assertEqual({"address": "x"}, memoire)
+        self.assertEqual(("gestural", False), emu.navigation_of(nouveau, "Test_A"))
+        self.assertEqual((True, False), emu.remembered_options(nouveau, "Test_A"))
+        pose = emu.remember_navigation(nouveau, "Test_A", "gestural", applied=True)
+        self.assertEqual(("gestural", True), emu.navigation_of(pose, "Test_A"))
+        self.assertEqual((None, False), emu.navigation_of(pose, "Test_B"))
+        oublie = emu.forget_avd(pose, "Test_A")
+        self.assertEqual((None, False), emu.navigation_of(oublie, "Test_A"))
+        self.assertEqual("x", oublie["address"])
+        self.assertIn("Test_A", pose["emulators"])
+
+
+class LeMenuGererLesAvd(unittest.TestCase):
+    """[22]-[25] du menu Mobile, joués sur un TODO sans __init__ : SDK,
+    dossier des AVD et cache de sdkmanager dans un dossier temporaire,
+    avdmanager, sdkmanager, l'émulateur et adb doublés."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        base = Path(self.tmp.name)
+        self.racine = base / "depot"
+        self.sdk = base / "sdk"
+        self.avd = base / "avd"
+        self.cache = base / "cache"
+        for dossier in (self.racine, self.sdk, self.avd, self.cache):
+            dossier.mkdir()
+        pile = contextlib.ExitStack()
+        self.addCleanup(pile.close)
+        pile.callback(setattr, todo_i18n, "_current_lang", todo_i18n._current_lang)
+        todo_i18n._current_lang = "fr"
+        patch = lambda nom, **kw: pile.enter_context(  # noqa: E731
+            mock.patch.object(emu, nom, **kw)
+        )
+        pile.enter_context(mock.patch.object(mobile_menu, "RACINE", self.racine))
+        pile.enter_context(
+            mock.patch.object(subprocess, "run", side_effect=AssertionError("run"))
+        )
+        pile.enter_context(
+            mock.patch.object(subprocess, "Popen", side_effect=AssertionError("Popen"))
+        )
+        pile.enter_context(
+            mock.patch.object(mobile_adb, "adb_path", return_value="adb")
+        )
+        pile.enter_context(mock.patch.dict(os.environ, {"DISPLAY": ":0"}))
+        patch("sdk_root", return_value=self.sdk)
+        patch("sdk_tool", side_effect=lambda nom: Path("/sdk/bin") / nom)
+        patch("avd_home", return_value=self.avd)
+        patch("sdk_cache", return_value=self.cache)
+        patch("host_abi", return_value="x86_64")
+        patch("emulator_path", return_value=Path("/sdk/emu"))
+        patch("kvm_problem", return_value=None)
+        patch("emulator_processes", return_value={})
+        self.devices = patch(
+            "list_devices",
+            return_value=["testphone_3_xl", "medium_phone", "small_phone"],
+        )
+        self.telephones = pile.enter_context(
+            mock.patch.object(mobile_adb, "devices", return_value=[appareil(USB)])
+        )
+        self.profils = {
+            USB: emu.PhoneProfile(
+                USB, "usb", MODELE, "testdevice", 1440, 2880, 560, "33"
+            ),
+            USB_2: emu.PhoneProfile(
+                USB_2, "usb", "Testphone 9", "otherdevice", 1080, 2340, 440, "29"
+            ),
+        }
+        self.lecture = patch(
+            "phone_profile",
+            side_effect=lambda serial, transport="usb", adb="adb": self.profils[serial],
+        )
+        self.create = patch("create_avd", side_effect=self.faux_create)
+        self.delete = patch("delete_avd", return_value=(True, ""))
+        self.start = patch("start_emulator")
+        self.wait = patch("wait_started", return_value=("ready", "emulator-5554"))
+        self.navigation = patch("set_navigation", return_value=(True, ""))
+        self.terminal = pile.enter_context(
+            mock.patch.object(
+                mobile_menu.todo_journal,
+                "lancer_au_terminal",
+                side_effect=self.faux_sdkmanager,
+            )
+        )
+        self.todo = TODO.__new__(TODO)
+        omega = self.avd / "Test_Omega.avd"
+        self.todo._mobile_emulator_statuses = lambda: [
+            emu.EmulatorStatus(
+                "Test_Alpha_API_33",
+                emu.AvdInfo("Test_Alpha_API_33", api="33"),
+                state="ready",
+                serial="emulator-5554",
+                pid=4242,
+            ),
+            emu.EmulatorStatus(
+                "Test_Omega", emu.AvdInfo("Test_Omega", path=omega, api="30")
+            ),
+        ]
+
+    def faux_create(self, _avdmanager, nom, _paquet, _profil=None):
+        ecrire_avd(self.avd, nom, "", config="hw.ramSize=1536\nhw.mainKeys=yes\n")
+        return True, ""
+
+    def faux_sdkmanager(self, argv, **_kw):
+        plateforme, tag, abi = argv[1].split(";")[1:]
+        ecrire_image(self.sdk, plateforme, tag, abi)
+        return subprocess.CompletedProcess(argv, 0)
+
+    def jouer(self, methode, reponses):
+        """La sortie de `methode` jouée avec `reponses` ; les invites
+        posées vont dans self.invites."""
+        sortie = io.StringIO()
+        self.invites = []
+        reponses = iter(reponses)
+
+        def repondre(invite=""):
+            self.invites.append(invite)
+            return next(reponses)
+
+        with (
+            mock.patch("builtins.input", side_effect=repondre),
+            contextlib.redirect_stdout(sortie),
+        ):
+            getattr(self.todo, methode)()
+        return sortie.getvalue()
+
+    def memoire(self):
+        return mobile_adb.load_memory(self.racine)
+
+    # Créer
+
+    def config(self, nom):
+        return emu.parse_ini((self.avd / f"{nom}.avd" / "config.ini").read_text())
+
+    def test_create_with_the_defaults(self):
+        ecrire_image(self.sdk, "android-29", "google_apis", "x86_64")
+        sortie = self.jouer("_mobile_emulator_create", ["", "1", "", "", "", "", ""])
+        self.lecture.assert_called_once_with(USB, "usb", adb="adb")
+        self.assertIn(
+            f"Référence : {MODELE} (USB) — écran 1440×2880, densité 560, "
+            "Android API 33 → profil testphone_3_xl",
+            sortie,
+        )
+        self.create.assert_called_once_with(
+            Path("/sdk/bin/avdmanager"),
+            "ERPLibre_API_29",
+            "system-images;android-29;google_apis;x86_64",
+            "testphone_3_xl",
+        )
+        config = self.config("ERPLibre_API_29")
+        self.assertEqual("2048", config["hw.ramSize"])
+        self.assertEqual("6G", config["disk.dataPartition.size"])
+        self.assertEqual("no", config["hw.mainKeys"])
+        self.assertNotIn("hw.lcd.width", config)
+        self.assertEqual(
+            ("threebutton", False), emu.navigation_of(self.memoire(), "ERPLibre_API_29")
+        )
+        self.assertIn("ERPLibre_API_29 est créé", sortie)
+        self.start.assert_not_called()
+
+    def test_a_missing_profile_takes_a_generic_one_and_the_phone_screen(self):
+        ecrire_image(self.sdk, "android-29", "google_apis", "x86_64")
+        self.profils[USB].model = "Testphone 9"
+        sortie = self.jouer("_mobile_emulator_create", ["", "1", "", "", "", "", ""])
+        self.assertIn("→ profil générique medium_phone + écran copié", sortie)
+        self.assertEqual("medium_phone", self.create.call_args.args[3])
+        config = self.config("ERPLibre_API_29")
+        self.assertEqual(
+            ("1440", "2880", "560"),
+            (
+                config["hw.lcd.width"],
+                config["hw.lcd.height"],
+                config["hw.lcd.density"],
+            ),
+        )
+        self.assertEqual("2048", config["hw.ramSize"])
+
+    def test_the_proposed_image_follows_the_phone_api(self):
+        ecrire_image(self.sdk, "android-29", "google_apis", "x86_64")
+        ecrire_image(self.sdk, "android-33", "google_apis", "x86_64")
+        sortie = self.jouer("_mobile_emulator_create", ["", "", "", "", "", "", ""])
+        self.assertIn("Numéro de l'image système (Entrée : 2) : ", self.invites)
+        self.assertEqual(
+            "system-images;android-33;google_apis;x86_64",
+            self.create.call_args.args[2],
+        )
+        self.create.reset_mock()
+        self.jouer("_mobile_emulator_create", ["", "1", "Test_Other", "", "", "", ""])
+        self.assertEqual(
+            "system-images;android-29;google_apis;x86_64",
+            self.create.call_args.args[2],
+        )
+
+    def test_without_an_image_of_the_phone_api_enter_cancels(self):
+        ecrire_image(self.sdk, "android-29", "google_apis", "x86_64")
+        self.jouer("_mobile_emulator_create", ["", ""])
+        self.assertIn("Numéro de l'image système, Entrée pour annuler : ", self.invites)
+        self.create.assert_not_called()
+
+    def test_usb_is_preferred_over_wifi(self):
+        ecrire_image(self.sdk, "android-29", "google_apis", "x86_64")
+        self.telephones.return_value = [appareil(WIFI), appareil(USB)]
+        self.jouer("_mobile_emulator_create", ["", "1", "", "", "", "", ""])
+        self.lecture.assert_called_once_with(USB, "usb", adb="adb")
+
+    def test_one_wifi_phone_is_the_reference(self):
+        ecrire_image(self.sdk, "android-29", "google_apis", "x86_64")
+        self.profils[WIFI] = dataclasses.replace(
+            self.profils[USB], serial=WIFI, transport="wifi"
+        )
+        self.telephones.return_value = [appareil("emulator-5554"), appareil(WIFI)]
+        sortie = self.jouer("_mobile_emulator_create", ["", "1", "", "", "", "", ""])
+        self.lecture.assert_called_once_with(WIFI, "wifi", adb="adb")
+        self.assertIn(f"{MODELE} (Wi-Fi)", sortie)
+        self.create.assert_called_once()
+
+    def test_two_phones_ask_without_a_default(self):
+        ecrire_image(self.sdk, "android-29", "google_apis", "x86_64")
+        self.telephones.return_value = [appareil(USB), appareil(USB_2)]
+        sortie = self.jouer("_mobile_emulator_create", [""])
+        self.assertIn("Plusieurs téléphones sont joignables", sortie)
+        self.assertIn("…AKE1", sortie)
+        self.assertIn("…AKE2", sortie)
+        self.assertNotIn(USB, sortie)
+        self.assertIn("testphone_3_xl, medium_phone, small_phone", sortie)
+        self.assertEqual(
+            ["Numéro du téléphone ou profil d'avdmanager, Entrée pour annuler : "],
+            self.invites,
+        )
+        self.assertIn("Rien n'est créé", sortie)
+        self.lecture.assert_not_called()
+        self.create.assert_not_called()
+        sortie = self.jouer(
+            "_mobile_emulator_create", ["2", "", "", "", "", "", "", ""]
+        )
+        self.lecture.assert_called_once_with(USB_2, "usb", adb="adb")
+        self.assertIn("Android API 29 → profil générique medium_phone", sortie)
+        self.assertIn("Numéro de l'image système (Entrée : 1) : ", self.invites)
+        self.create.assert_called_once()
+        self.assertIn("Choix inconnu", self.jouer("_mobile_emulator_create", ["3"]))
+
+    def test_no_phone_asks_for_a_profile_or_creates_nothing(self):
+        ecrire_image(self.sdk, "android-24", "google_apis", "x86_64")
+        self.telephones.return_value = [appareil("emulator-5554")]
+        sortie = self.jouer("_mobile_emulator_create", [""])
+        self.assertIn("Aucun téléphone joignable", sortie)
+        self.assertEqual(["Profil d'avdmanager, Entrée pour annuler : "], self.invites)
+        self.assertIn("Rien n'est créé", sortie)
+        self.assertIn(
+            "Profil d'appareil inconnu",
+            self.jouer("_mobile_emulator_create", ["nope"]),
+        )
+        self.create.assert_not_called()
+        self.jouer("_mobile_emulator_create", ["small_phone", "1", "", "", "", ""])
+        self.assertEqual("small_phone", self.create.call_args.args[3])
+        self.assertNotIn("hw.lcd.width", self.config("ERPLibre_API_24"))
+        self.lecture.assert_not_called()
+
+    def test_declined_or_unreadable_reference_creates_nothing(self):
+        ecrire_image(self.sdk, "android-24", "google_apis", "x86_64")
+        self.assertIn("Rien à faire", self.jouer("_mobile_emulator_create", ["n"]))
+        self.profils[USB] = emu.PhoneProfile(USB, "usb")
+        self.assertIn("n'a pas pu être lu", self.jouer("_mobile_emulator_create", []))
+        self.create.assert_not_called()
+
+    def test_create_then_start_sets_the_navigation_once(self):
+        ecrire_image(self.sdk, "android-34", emu.TAG_PLAYSTORE, "x86_64")
+        sortie = self.jouer(
+            "_mobile_emulator_create",
+            ["", "1", "Test_New", "2", "3072", "8", "o", "", ""],
+        )
+        self.assertEqual(
+            ("Test_New", "testphone_3_xl"),
+            (self.create.call_args.args[1], self.create.call_args.args[3]),
+        )
+        config = self.config("Test_New")
+        self.assertEqual(
+            ("3072", "8G"), (config["hw.ramSize"], config["disk.dataPartition.size"])
+        )
+        self.assertEqual("yes", config["PlayStore.enabled"])
+        self.assertEqual("Test_New", self.start.call_args.args[1])
+        self.navigation.assert_called_once_with("emulator-5554", "gestural", adb="adb")
+        self.assertIn("Navigation par gestes", sortie)
+        self.assertEqual(
+            ("gestural", True), emu.navigation_of(self.memoire(), "Test_New")
+        )
+        self.navigation.reset_mock()
+        self.todo._mobile_emulator_apply_navigation("Test_New", "emulator-5554", "adb")
+        self.navigation.assert_not_called()
+
+    def test_before_api_29_no_navigation_question(self):
+        ecrire_image(self.sdk, "android-24", "google_apis", "x86_64")
+        self.jouer("_mobile_emulator_create", ["", "1", "", "", "", ""])
+        self.assertEqual(
+            (None, False), emu.navigation_of(self.memoire(), "ERPLibre_API_24")
+        )
+
+    def test_taken_name_invalid_name_and_bad_numbers_create_nothing(self):
+        ecrire_image(self.sdk, "android-24", "google_apis", "x86_64")
+        ecrire_avd(self.avd, "Test_Taken", "", config="")
+        for reponses, message in (
+            (["", "1", "Test_Taken"], "existe déjà"),
+            (["", "1", "-x"], "Nom d'AVD invalide"),
+            (["", "1", "", "100"], "de 1024 à 16384"),
+        ):
+            with self.subTest(reponses=reponses):
+                self.assertIn(message, self.jouer("_mobile_emulator_create", reponses))
+        self.create.assert_not_called()
+
+    def test_without_an_image_nothing_is_asked(self):
+        sortie = self.jouer("_mobile_emulator_create", [])
+        self.assertIn("Aucune image système installée", sortie)
+
+    def test_avdmanager_failure_shows_its_output(self):
+        ecrire_image(self.sdk, "android-24", "google_apis", "x86_64")
+        self.create.side_effect = None
+        self.create.return_value = (False, "Error: bad package\n")
+        sortie = self.jouer("_mobile_emulator_create", ["", "1", "", "", ""])
+        self.assertIn("n'a pas créé ERPLibre_API_24", sortie)
+        self.assertIn("Error: bad package", sortie)
+
+    # Télécharger
+
+    def test_download_shows_package_and_size_then_asks(self):
+        (self.cache / "sdkbin-1_b-sys-img2-4_xml").write_text(
+            MANIFESTE, encoding="utf-8"
+        )
+        sortie = self.jouer("_mobile_emulator_download_image", ["30", "", ""])
+        self.assertIn(PAQUET_30, sortie)
+        self.assertIn("environ 1.2G", sortie)
+        self.assertIn("sdkmanager l'affiche et demande", sortie)
+        self.terminal.assert_not_called()
+        sortie = self.jouer("_mobile_emulator_download_image", ["24", "o", ""])
+        self.assertIn("manque aux listes que garde sdkmanager", sortie)
+        self.terminal.assert_not_called()
+
+    def test_download_leaves_sdkmanager_on_the_terminal(self):
+        sortie = self.jouer("_mobile_emulator_download_image", ["35", "o", "o"])
+        paquet = "system-images;android-35;google_apis_playstore;x86_64"
+        self.assertIn("inconnue, sdkmanager n'a pas encore listé", sortie)
+        self.terminal.assert_called_once_with(
+            [str(Path("/sdk/bin/sdkmanager")), paquet], check=False
+        )
+        self.assertIn(f"Image système installée : {paquet}", sortie)
+
+    def test_download_failure_installed_and_out_of_range(self):
+        self.terminal.side_effect = None
+        self.terminal.return_value = subprocess.CompletedProcess([], 1)
+        self.assertIn(
+            "code 1", self.jouer("_mobile_emulator_download_image", ["30", "", "o"])
+        )
+        ecrire_image(self.sdk, "android-29", "google_apis", "x86_64")
+        self.assertIn(
+            "déjà installée", self.jouer("_mobile_emulator_download_image", ["29", ""])
+        )
+        self.jouer("_mobile_emulator_download_image", ["23"])
+        self.assertEqual(1, self.terminal.call_count)
+
+    # Supprimer
+
+    def test_delete_needs_the_typed_name(self):
+        sortie = self.jouer("_mobile_emulator_delete", ["1", "o"])
+        self.assertIn("[1] Test_Omega", sortie)
+        self.assertNotIn("Test_Alpha", sortie)
+        self.assertIn("Rien à faire", sortie)
+        self.delete.assert_not_called()
+
+    def test_delete_with_the_typed_name_forgets_it(self):
+        mobile_adb.save_memory(
+            self.racine, emu.remember_options({}, "Test_Omega", True, False)
+        )
+        sortie = self.jouer("_mobile_emulator_delete", ["1", "Test_Omega"])
+        self.delete.assert_called_once_with(Path("/sdk/bin/avdmanager"), "Test_Omega")
+        self.assertIn("Test_Omega est supprimé", sortie)
+        self.assertNotIn("Test_Omega", self.memoire()["emulators"])
+
+    def test_delete_refused_when_it_started_meanwhile(self):
+        with mock.patch.object(
+            emu,
+            "emulator_processes",
+            return_value={"Test_Omega": emu.ProcInfo(1, 1, 1)},
+        ):
+            sortie = self.jouer("_mobile_emulator_delete", ["1", "Test_Omega"])
+        self.assertIn("rien n'est supprimé", sortie)
+        self.delete.assert_not_called()
+
+    # Effacer les données
+
+    def test_wipe_needs_the_typed_name(self):
+        self.assertIn("Rien à faire", self.jouer("_mobile_emulator_wipe", ["1", ""]))
+        self.start.assert_not_called()
+
+    def test_wipe_starts_with_wipe_data_and_sets_the_navigation_again(self):
+        mobile_adb.save_memory(
+            self.racine,
+            emu.remember_navigation({}, "Test_Omega", "gestural", applied=True),
+        )
+        sortie = self.jouer("_mobile_emulator_wipe", ["1", "Test_Omega", ""])
+        options = self.start.call_args.kwargs
+        self.assertTrue(options["wipe_data"])
+        self.assertTrue(options["cold_boot"])
+        self.assertIn("données effacées", sortie)
+        self.navigation.assert_called_once_with("emulator-5554", "gestural", adb="adb")
+        self.assertIsNone(emu.remembered_options(self.memoire(), "Test_Omega"))
+
+    def test_every_new_message_is_translated(self):
+        for cle in (
+            "Create an emulator",
+            "Download a system image",
+            "Delete an emulator",
+            "Wipe the data of an emulator",
+            *mobile_menu.NAVIGATIONS.values(),
         ):
             with self.subTest(cle=cle):
                 entree = todo_i18n.TRANSLATIONS[cle]

@@ -562,6 +562,10 @@ class TestMobileMenuNumbering(MenuCoherence, unittest.TestCase):
         "Stop an emulator": "_mobile_emulator_stop",
         "Restart an emulator": "_mobile_emulator_restart",
         "Stop all emulators": "_mobile_emulators_stop_all",
+        "Create an emulator": "_mobile_emulator_create",
+        "Download a system image": "_mobile_emulator_download_image",
+        "Delete an emulator": "_mobile_emulator_delete",
+        "Wipe the data of an emulator": "_mobile_emulator_wipe",
     }
 
 

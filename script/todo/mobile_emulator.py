@@ -8,7 +8,12 @@ réexporte les noms) et le menu Mobile (mobile_menu) savent des
 émulateurs : où sont le SDK et ses outils, les AVD décrits par les `.ini`
 du dossier des AVD, les émulateurs que voit adb et leur processus, le
 lancement et l'arrêt d'un émulateur, et l'environnement qu'il leur faut
-(/dev/kvm, exécutables, espace disque).
+(/dev/kvm, exécutables, espace disque) ; puis la gestion des AVD : les
+images système installées et la taille de celles à télécharger, la
+création d'un AVD par avdmanager, copié du téléphone de référence que
+joint adb (son modèle, son écran, son API), et ses réglages dans son
+config.ini, sa suppression, l'effacement de ses données et son mode de
+navigation.
 
 Il ne contient aucune phrase affichée : ses messages (KVM_*, les
 libellés et les conseils de CHECK_*) sont des clés de todo_i18n, que
@@ -20,24 +25,37 @@ ps ni émulateur.
 Garde-fous :
 
 - une commande adb d'ici ne vise qu'un numéro de série de la forme
-  `emulator-<port>` : stop_emulator refuse les autres avant toute
-  commande, et les lectures d'état les sautent. Un téléphone, en USB ou
-  en Wi-Fi, ne reçoit rien ;
+  `emulator-<port>`, hors les lectures de phone_profile : stop_emulator
+  refuse les autres avant toute commande, et les lectures d'état les
+  sautent ;
 - start_emulator ne lance, par défaut, qu'un AVD du préfixe
   `ERPLibre_` : le banc s'en tient là, le menu lève le préfixe ;
 - un signal ne part que vers le PID d'un processus d'émulateur dont la
   ligne de commande, relue juste avant, porte l'AVD visé
   (stop_and_wait) ;
-- les lectures (read_avds, statuses, environment) n'écrivent rien.
+- create_avd et delete_avd refusent, avant toute commande, un nom d'AVD
+  qu'avdmanager n'accepterait pas ou qui serait lu comme une option ;
+- set_navigation, comme stop_emulator, ne vise qu'un `emulator-<port>` ;
+- phone_profile est la seule fonction qui interroge un téléphone : elle
+  refuse un `emulator-<port>` avant toute commande, et n'envoie que des
+  lectures (`getprop` d'une propriété, `wm size` et `wm density` sans
+  argument, qui affichent sans rien changer) ;
+- les lectures (read_avds, statuses, environment, installed_images,
+  package_size) n'écrivent rien, et rien ici ne télécharge : le menu
+  lance sdkmanager au terminal, qui demande lui-même l'acceptation des
+  licences.
 """
 
 import dataclasses
 import os
+import platform
 import re
 import shutil
 import signal
+import stat
 import subprocess
 import time
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from script.todo import mobile_adb
@@ -52,6 +70,40 @@ KVM = Path("/dev/kvm")
 
 #: Le tag d'image système des AVD qui portent le Play Store.
 TAG_PLAYSTORE = "google_apis_playstore"
+
+#: Le tag d'image système sans Play Store, avec les services Google.
+TAG_GOOGLE_APIS = "google_apis"
+
+#: Les niveaux d'API que le menu propose au téléchargement d'une image
+#: système, bornes comprises.
+API_MIN = 24
+API_MAX = 36
+
+#: Les profils génériques de téléphone d'avdmanager et leur écran
+#: (largeur, hauteur en pixels), par ordre de préférence : l'AVD copié d'un
+#: téléphone qu'avdmanager ne connaît pas par son modèle part du plus
+#: proche de ceux qu'il liste (choose_device), et son config.ini reçoit
+#: ensuite l'écran du téléphone (screen_settings).
+GENERIC_PHONES = {
+    "medium_phone": (1080, 2400),
+    "small_phone": (720, 1280),
+}
+
+#: La mémoire vive (Mio) et la partition de données (Gio) d'un AVD créé par
+#: le menu.
+DEFAULT_RAM_MB = 2048
+DEFAULT_DATA_GB = 6
+
+#: Les modes de navigation et la superposition (overlay) du framework qui
+#: porte chacun ; trois boutons est le mode par défaut du menu.
+NAVIGATION_OVERLAYS = {
+    "threebutton": "com.android.internal.systemui.navbar.threebutton",
+    "gestural": "com.android.internal.systemui.navbar.gestural",
+}
+
+#: La première API qui porte ces superpositions (Android 10) ; avant elle,
+#: seule la barre à trois boutons existe.
+NAVIGATION_API_MIN = 29
 
 #: L'espace libre, en octets, sous lequel la vérification du disque échoue :
 #: une image système occupe un à deux Gio une fois décompressée, et la
@@ -115,8 +167,22 @@ _RE_API_ANDROID = re.compile(r"android-(\d+(?:\.\d+)?)")
 _RE_API_EDITEUR = re.compile(r":(\d+)$")
 # `Physical size: 1080x1920` et `Override size: 720x1280` de `wm size`.
 _RE_TAILLE_ECRAN = re.compile(r"^\s*(Physical|Override) size:\s*(\d+x\d+)", re.M)
+# `Physical density: 420` et `Override density: 480` de `wm density`.
+_RE_DENSITE = re.compile(r"^\s*(Physical|Override) density:\s*(\d+)", re.M)
 # adb n'a pas joint l'appareil : la commande n'a pas tourné.
 _RE_ADB_ERREUR = re.compile(r"^(?:adb: )?error:", re.M)
+# Une erreur d'adb ou d'une commande `cmd` d'Android (« Error: … »).
+_RE_ERREUR_CMD = re.compile(r"^(?:adb: )?error\b", re.M | re.I)
+# L'identifiant sdkmanager d'une image système :
+# `system-images;android-<api>;<tag>;<abi>`.
+_RE_PAQUET_IMAGE = re.compile(
+    r"system-images;android-\d+(?:\.\d+)?(?:-ext\d+)?;[A-Za-z0-9_-]+;[A-Za-z0-9_-]+"
+)
+# Un niveau d'API saisi : « 29 », « 36.1 ».
+_RE_API_SAISIE = re.compile(r"(\d+)(?:\.\d+)?")
+# Un profil d'appareil d'avdmanager (`medium_phone`, `Nexus 5X`) ; une ligne
+# d'avis (`Warning: …`) ne passe pas, ni un nom lu comme une option.
+_RE_PROFIL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._ ()-]*")
 
 
 def is_emulator_serial(serial):
@@ -182,19 +248,33 @@ def sdk_tool(name, environ=None, home=None):
     return None
 
 
-def avd_home(environ=None, home=None):
-    """Le dossier des AVD, dans l'ordre que suit l'émulateur :
-    $ANDROID_AVD_HOME, puis `avd/` sous $ANDROID_USER_HOME, sous
-    $ANDROID_EMULATOR_HOME (son ancien nom), enfin ~/.android/avd. Une
-    variable vide ne compte pas ; rien n'est vérifié sur le disque."""
+def user_home(environ=None, home=None):
+    """Le dossier des réglages Android de l'utilisateur, dans l'ordre que
+    suivent les outils du SDK : $ANDROID_USER_HOME, $ANDROID_EMULATOR_HOME
+    (son ancien nom), enfin ~/.android. Une variable vide ne compte pas ;
+    rien n'est vérifié sur le disque."""
     environ = os.environ if environ is None else environ
     home = Path.home() if home is None else Path(home)
-    if environ.get("ANDROID_AVD_HOME"):
-        return Path(environ["ANDROID_AVD_HOME"])
     for cle in ("ANDROID_USER_HOME", "ANDROID_EMULATOR_HOME"):
         if environ.get(cle):
-            return Path(environ[cle]) / "avd"
-    return home / ".android" / "avd"
+            return Path(environ[cle])
+    return home / ".android"
+
+
+def avd_home(environ=None, home=None):
+    """Le dossier des AVD, dans l'ordre que suit l'émulateur :
+    $ANDROID_AVD_HOME, sinon `avd/` sous user_home. Une variable vide ne
+    compte pas ; rien n'est vérifié sur le disque."""
+    environ = os.environ if environ is None else environ
+    if environ.get("ANDROID_AVD_HOME"):
+        return Path(environ["ANDROID_AVD_HOME"])
+    return user_home(environ, home) / "avd"
+
+
+def sdk_cache(environ=None, home=None):
+    """`cache/` sous user_home, où sdkmanager garde les manifestes du dépôt
+    Google qu'il a lus (`sdkbin-*`)."""
+    return user_home(environ, home) / "cache"
 
 
 def list_avds(emulator, run=None):
@@ -245,22 +325,32 @@ def _nom_avd_valide(avd, prefix):
     return prefix is None or bool(_RE_AVD_BANC.fullmatch(avd))
 
 
+def is_avd_name(avd):
+    """Vrai pour un nom d'AVD qu'avdmanager accepte et qui ne commence pas
+    par « - », quel que soit son préfixe."""
+    return _nom_avd_valide(avd, None)
+
+
 def _ouvrir_prive(chemin, drapeaux):
     """L'opener d'open() qui crée le fichier en 0600."""
     return os.open(chemin, drapeaux, 0o600)
 
 
-def start_argv(emulator, avd, window=True, cold_boot=False):
+def start_argv(emulator, avd, window=True, cold_boot=False, wipe_data=False):
     """La ligne de commande qui lance l'AVD `avd`, sans animation de
     démarrage. `window` faux ajoute `-no-window` (sans fenêtre, l'écran
     ne se voit que par adb) ; `cold_boot` ajoute `-no-snapshot-load`,
     qui démarre à froid sans relire l'instantané de démarrage rapide,
-    l'émulateur en écrivant toujours un nouveau en s'arrêtant."""
+    l'émulateur en écrivant toujours un nouveau en s'arrêtant ;
+    `wipe_data` ajoute `-wipe-data`, qui remet la partition de données à
+    l'état d'usine de l'image avant de démarrer."""
     argv = [str(emulator), "-avd", avd, "-no-boot-anim"]
     if not window:
         argv.append("-no-window")
     if cold_boot:
         argv.append("-no-snapshot-load")
+    if wipe_data:
+        argv.append("-wipe-data")
     return argv
 
 
@@ -272,6 +362,7 @@ def start_emulator(
     window=True,
     cold_boot=False,
     prefix=AVD_PREFIX,
+    wipe_data=False,
 ):
     """Lance l'AVD `avd` (start_argv) ; rend le Popen sans l'attendre.
 
@@ -285,7 +376,9 @@ def start_emulator(
     if not _nom_avd_valide(avd, prefix):
         raise ValueError(f"not a startable AVD: {avd!r}")
     popen = popen or subprocess.Popen
-    argv = start_argv(emulator, avd, window=window, cold_boot=cold_boot)
+    argv = start_argv(
+        emulator, avd, window=window, cold_boot=cold_boot, wipe_data=wipe_data
+    )
     options = {"stdin": subprocess.DEVNULL, "start_new_session": True}
     if log is None:
         return popen(
@@ -518,13 +611,33 @@ def wait_started(
         sleep(min(interval, timeout - ecoule))
 
 
+def _souvenir(memory, avd):
+    """Le dict retenu pour `avd` sous la clé « emulators », ou {}."""
+    emulateurs = memory.get("emulators") if isinstance(memory, dict) else None
+    retenu = emulateurs.get(avd) if isinstance(emulateurs, dict) else None
+    return retenu if isinstance(retenu, dict) else {}
+
+
+def _avec_souvenir(memory, avd, valeurs):
+    """Un nouveau souvenir : `memory` copié, `valeurs` posées dans le dict
+    de `avd` sous la clé « emulators », ses autres clés gardées ; `valeurs`
+    None retire `avd`. `memory` n'est pas modifié."""
+    nouveau = dict(memory)
+    emulateurs = nouveau.get("emulators")
+    emulateurs = dict(emulateurs) if isinstance(emulateurs, dict) else {}
+    if valeurs is None:
+        emulateurs.pop(avd, None)
+    else:
+        emulateurs[avd] = {**_souvenir(memory, avd), **valeurs}
+    nouveau["emulators"] = emulateurs
+    return nouveau
+
+
 def remembered_options(memory, avd):
     """Les options (fenêtre, démarrage à froid) retenues au dernier
     lancement de `avd` par le menu, ou None quand rien de valide n'est
     retenu."""
-    retenu = (memory.get("emulators") or {}).get(avd) if memory else None
-    if not isinstance(retenu, dict):
-        return None
+    retenu = _souvenir(memory, avd)
     window, cold = retenu.get("window"), retenu.get("cold_boot")
     if not isinstance(window, bool) or not isinstance(cold, bool):
         return None
@@ -533,13 +646,37 @@ def remembered_options(memory, avd):
 
 def remember_options(memory, avd, window, cold_boot):
     """Un nouveau souvenir : `memory` copié, les options de `avd` posées
-    sous la clé « emulators » ; `memory` n'est pas modifié."""
-    nouveau = dict(memory)
-    emulateurs = nouveau.get("emulators")
-    emulateurs = dict(emulateurs) if isinstance(emulateurs, dict) else {}
-    emulateurs[avd] = {"window": bool(window), "cold_boot": bool(cold_boot)}
-    nouveau["emulators"] = emulateurs
-    return nouveau
+    sous la clé « emulators », le reste de son souvenir gardé ; `memory`
+    n'est pas modifié."""
+    return _avec_souvenir(
+        memory, avd, {"window": bool(window), "cold_boot": bool(cold_boot)}
+    )
+
+
+def navigation_of(memory, avd):
+    """(mode, posé) retenus pour `avd` : le mode de navigation choisi
+    (une clé de NAVIGATION_OVERLAYS) et vrai quand il est déjà posé sur
+    l'émulateur ; (None, False) sans mode valide retenu."""
+    retenu = _souvenir(memory, avd)
+    mode = retenu.get("navigation")
+    if mode not in NAVIGATION_OVERLAYS:
+        return None, False
+    return mode, retenu.get("navigation_applied") is True
+
+
+def remember_navigation(memory, avd, mode, applied=False):
+    """Un nouveau souvenir où `avd` porte le mode de navigation `mode`,
+    posé ou à poser au prochain démarrage prêt ; `memory` n'est pas
+    modifié."""
+    return _avec_souvenir(
+        memory, avd, {"navigation": mode, "navigation_applied": bool(applied)}
+    )
+
+
+def forget_avd(memory, avd):
+    """Un nouveau souvenir sans rien de `avd` ; `memory` n'est pas
+    modifié."""
+    return _avec_souvenir(memory, avd, None)
 
 
 def running_avds(adb="adb", run=None):
@@ -978,3 +1115,507 @@ def format_uptime(secondes):
     if minutes < 60:
         return f"{minutes}m"
     return f"{minutes // 60}h{minutes % 60:02d}m"
+
+
+@dataclasses.dataclass
+class SystemImage:
+    """Une image système installée : son identifiant sdkmanager
+    (`system-images;android-<api>;<tag>;<abi>`), son API sous la forme du
+    SDK (« 29 », « 36.1 »), son tag et son ABI."""
+
+    package: str
+    api: str
+    tag: str
+    abi: str
+
+    @property
+    def playstore(self):
+        """Vrai pour une image qui porte le Play Store."""
+        return self.tag == TAG_PLAYSTORE
+
+
+def _cle_api(api):
+    """La clé de tri d'une API : « 9 » avant « 10 », « 36 » avant
+    « 36.1 »."""
+    return tuple(int(n) for n in re.findall(r"\d+", api or ""))
+
+
+def _sous_dossiers(dossier):
+    """Les sous-dossiers de `dossier` au nom de forme _RE_AVD, par nom ;
+    [] quand il ne se lit pas."""
+    try:
+        return sorted(
+            p
+            for p in Path(dossier).iterdir()
+            if p.is_dir() and _RE_AVD.fullmatch(p.name)
+        )
+    except OSError:
+        return []
+
+
+def installed_images(sdk):
+    """Les images système installées sous `<sdk>/system-images/`, en
+    SystemImage, par API, puis tag et ABI.
+
+    Une image est un dossier `android-<api>/<tag>/<abi>/` qui porte le
+    `source.properties` que sdkmanager écrit en fin d'installation : un
+    téléchargement interrompu ne compte pas. L'identifiant reprend les noms
+    des trois dossiers, comme sdkmanager les compose."""
+    images = []
+    for plateforme in _sous_dossiers(Path(sdk) / "system-images"):
+        trouve = _RE_API_ANDROID.match(plateforme.name)
+        if not trouve:
+            continue
+        for tag in _sous_dossiers(plateforme):
+            for abi in _sous_dossiers(tag):
+                if not (abi / "source.properties").is_file():
+                    continue
+                images.append(
+                    SystemImage(
+                        package=f"system-images;{plateforme.name};{tag.name};{abi.name}",
+                        api=trouve.group(1),
+                        tag=tag.name,
+                        abi=abi.name,
+                    )
+                )
+    images.sort(key=lambda i: (_cle_api(i.api), i.package))
+    return images
+
+
+def image_package(api, tag, abi):
+    """L'identifiant sdkmanager de l'image de `api`, `tag` et `abi`."""
+    return f"system-images;android-{api};{tag};{abi}"
+
+
+def image_installed(sdk, package):
+    """Vrai quand l'image `package` est installée sous `sdk` (son
+    `source.properties` existe)."""
+    parties = package.split(";")
+    if not _RE_PAQUET_IMAGE.fullmatch(package):
+        return False
+    return (Path(sdk).joinpath(*parties) / "source.properties").is_file()
+
+
+def host_abi(machine=None):
+    """L'ABI des images système qui tournent accélérées sur ce processeur :
+    `arm64-v8a` sur ARM 64 bits, `x86_64` sinon."""
+    machine = (machine or platform.machine() or "").lower()
+    return "arm64-v8a" if machine in ("aarch64", "arm64") else "x86_64"
+
+
+def parse_api(texte, minimum=API_MIN, maximum=API_MAX):
+    """Le niveau d'API saisi (« 29 », « 36.1 »), ou None quand il n'a pas
+    cette forme ou que sa partie entière sort de [minimum, maximum]."""
+    trouve = _RE_API_SAISIE.fullmatch((texte or "").strip())
+    if not trouve or not minimum <= int(trouve.group(1)) <= maximum:
+        return None
+    return trouve.group(0)
+
+
+def package_size(package, cache_dir):
+    """La taille de téléchargement de `package`, en octets, ou None.
+
+    Elle vient des manifestes du dépôt Google que sdkmanager garde en cache
+    (`sdkbin-*` sous `cache_dir`, voir sdk_cache) : le `<size>` de la plus
+    grande archive du `<remotePackage path="…">` de `package`, dans le
+    premier manifeste qui le décrit. Rien ne se télécharge : un paquet que
+    sdkmanager n'a jamais listé rend None."""
+    cible = f'path="{package}"'
+    for chemin in sorted(Path(cache_dir).glob("sdkbin-*")):
+        try:
+            texte = chemin.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        if cible not in texte:
+            continue
+        try:
+            racine = ET.fromstring(texte)
+        except ET.ParseError:
+            continue
+        for paquet in racine.iter("remotePackage"):
+            if paquet.get("path") != package:
+                continue
+            tailles = [
+                int(e.text)
+                for e in paquet.iter("size")
+                if (e.text or "").strip().isdigit()
+            ]
+            if tailles:
+                return max(tailles)
+    return None
+
+
+def has_image_lists(cache_dir):
+    """Vrai quand le cache de sdkmanager porte au moins un manifeste
+    d'images système (`sdkbin-*sys-img*`) : un paquet que package_size n'y
+    trouve pas n'est alors, très probablement, pas proposé par le dépôt."""
+    return any(Path(cache_dir).glob("sdkbin-*sys-img*"))
+
+
+def list_devices(avdmanager, run=None):
+    """Les identifiants des profils d'appareil que connaît avdmanager
+    (`avdmanager list device -c`), dans son ordre ; [] quand il manque,
+    bloque ou sort en erreur. Une ligne d'avis ne passe pas _RE_PROFIL."""
+    run = run or subprocess.run
+    try:
+        res = run(
+            [str(avdmanager), "list", "device", "-c"],
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+    except (subprocess.TimeoutExpired, OSError):
+        return []
+    if res.returncode != 0:
+        return []
+    return [
+        ligne.strip()
+        for ligne in (res.stdout or "").splitlines()
+        if _RE_PROFIL.fullmatch(ligne.strip())
+    ]
+
+
+#: Les liens par lesquels un téléphone sert de référence, dans l'ordre de
+#: préférence (mobile_adb.Appareil.transport).
+REFERENCE_LINKS = ("usb", "wifi")
+
+
+@dataclasses.dataclass
+class PhoneProfile:
+    """Ce qu'un téléphone dit de lui-même (phone_profile) : son numéro de
+    série et son lien (« usb » ou « wifi »), son modèle
+    (`ro.product.model`) et son nom d'appareil (`ro.product.device`), son
+    écran en pixels et sa densité tels que `wm` les sert (la valeur forcée,
+    `Override`, avant la physique), et son API (`ro.build.version.sdk`).
+    Une valeur illisible reste vide : "" ou None."""
+
+    serial: str
+    transport: str
+    model: str = ""
+    device: str = ""
+    width: int = None
+    height: int = None
+    density: int = None
+    api: str = ""
+
+    @property
+    def screen(self):
+        """(largeur, hauteur), ou None quand `wm size` ne s'est pas lu."""
+        if self.width and self.height:
+            return self.width, self.height
+        return None
+
+
+def reference_phones(appareils):
+    """Les téléphones de `appareils` (mobile_adb.Appareil) qui peuvent
+    servir de référence : prêts, joints par USB ou par adb Wi-Fi, ceux en
+    USB d'abord, chaque groupe dans son ordre. Un émulateur n'en est
+    jamais un."""
+    prets = [a for a in appareils if a.pret and not is_emulator_serial(a.serial)]
+    return [a for lien in REFERENCE_LINKS for a in prets if a.transport == lien]
+
+
+def pick_reference(appareils):
+    """Le téléphone de référence qui s'impose seul, ou None quand il faut
+    demander : l'unique téléphone prêt en USB ; sans téléphone en USB,
+    l'unique téléphone prêt en Wi-Fi. Plusieurs téléphones sur le lien
+    retenu, ou aucun, rendent None."""
+    telephones = reference_phones(appareils)
+    for lien in REFERENCE_LINKS:
+        du_lien = [a for a in telephones if a.transport == lien]
+        if du_lien:
+            return du_lien[0] if len(du_lien) == 1 else None
+    return None
+
+
+def mask_serial(serial):
+    """Le numéro de série réduit pour l'affichage à 4 caractères précédés
+    de « … », pris à la fin de la partie qui distingue l'appareil ; une
+    partie de 4 caractères ou moins reste entière.
+
+    Un nom mDNS du débogage sans fil (`adb-<id>._adb-tls-connect._tcp`,
+    et toute autre forme en `._adb`) se réduit sur ce qui précède
+    « ._adb » ; un « hôte:port » réduit son hôte et garde « :port »
+    entier ; tout autre numéro se réduit tel quel. Deux téléphones en
+    Wi-Fi s'affichent ainsi différemment, là où la fin brute du numéro
+    serait leur suffixe commun."""
+    serial = serial or ""
+
+    def reduit(partie):
+        return f"…{partie[-4:]}" if len(partie) > 4 else partie
+
+    nom, sep, _ = serial.partition("._adb")
+    if sep and nom:
+        return reduit(nom)
+    hote, sep, port = serial.rpartition(":")
+    if sep and hote and port.isdigit():
+        return f"{reduit(hote)}:{port}"
+    return reduit(serial)
+
+
+def parse_density(texte):
+    """La densité que sert `wm density` (« 420 »), en entier, ou None : la
+    densité forcée (`Override density`) quand elle existe, sinon la
+    densité physique."""
+    densites = dict(_RE_DENSITE.findall(texte or ""))
+    valeur = densites.get("Override") or densites.get("Physical")
+    return int(valeur) if valeur else None
+
+
+def _dimensions(taille):
+    """(largeur, hauteur) en entiers d'une taille « 1080x1920 », ou
+    (None, None)."""
+    if not taille:
+        return None, None
+    largeur, hauteur = taille.split("x")
+    return int(largeur), int(hauteur)
+
+
+def phone_profile(serial, transport="usb", adb="adb", run=None):
+    """Le PhoneProfile du téléphone `serial`, lu par `adb -s serial shell` :
+    `getprop` de ro.product.model, ro.product.device et
+    ro.build.version.sdk, puis `wm size` et `wm density`, sans argument,
+    qui ne font qu'afficher. Une commande qui échoue laisse sa valeur
+    vide. ValueError, avant toute commande, pour un numéro de série
+    d'émulateur : un émulateur n'est jamais une référence."""
+    if not serial or is_emulator_serial(serial) or serial.startswith("-"):
+        raise ValueError(f"not a phone serial: {serial!r}")
+
+    def shell(*args):
+        code, sortie = mobile_adb.lancer(
+            adb, ["-s", serial, "shell", *args], run=run, erreurs=False
+        )
+        return sortie.strip() if code == 0 else ""
+
+    largeur, hauteur = _dimensions(parse_screen_size(shell("wm", "size")))
+    api = shell("getprop", "ro.build.version.sdk")
+    return PhoneProfile(
+        serial=serial,
+        transport=transport,
+        model=shell("getprop", "ro.product.model"),
+        device=shell("getprop", "ro.product.device"),
+        width=largeur,
+        height=hauteur,
+        density=parse_density(shell("wm", "density")),
+        api=api if api.isdigit() else "",
+    )
+
+
+def profile_id(model):
+    """L'identifiant avdmanager qu'aurait le modèle `model` : en
+    minuscules, ses espaces en « _ » (« Pixel 2 XL » → `pixel_2_xl`)."""
+    return "_".join((model or "").lower().split())
+
+
+def choose_device(profile, devices):
+    """(profil avdmanager, générique) de l'AVD copié du téléphone
+    `profile` (PhoneProfile), parmi les profils `devices`
+    (list_devices).
+
+    Le profil au nom du modèle (profile_id), ou au modèle tel quel
+    (`Nexus 5X`), quand `devices` le porte, générique faux. Sinon le
+    profil de GENERIC_PHONES listé dont l'écran est le plus proche de
+    celui du téléphone (petit côté et grand côté comparés, l'ordre de
+    GENERIC_PHONES départageant), le premier listé quand l'écran est
+    inconnu, générique vrai : l'écran du téléphone se pose ensuite par
+    screen_settings. None, générique vrai, quand aucun n'est listé :
+    avdmanager prend alors son profil par défaut."""
+    for identifiant in (profile_id(profile.model), profile.model):
+        if identifiant and identifiant in devices:
+            return identifiant, False
+    generiques = [g for g in GENERIC_PHONES if g in devices]
+    if not generiques:
+        return None, True
+    if profile.screen is None:
+        return generiques[0], True
+    court, long_ = sorted(profile.screen)
+
+    def ecart(generique):
+        g_court, g_long = sorted(GENERIC_PHONES[generique])
+        return abs(court - g_court) + abs(long_ - g_long)
+
+    return min(generiques, key=ecart), True
+
+
+def screen_settings(profile):
+    """Les réglages d'écran du config.ini d'un AVD copié du téléphone
+    `profile` sur un profil générique : `hw.lcd.width`, `hw.lcd.height` et
+    `hw.lcd.density`, chacun seulement quand le téléphone l'a donné."""
+    reglages = {}
+    if profile.screen:
+        reglages["hw.lcd.width"] = str(profile.width)
+        reglages["hw.lcd.height"] = str(profile.height)
+    if profile.density:
+        reglages["hw.lcd.density"] = str(profile.density)
+    return reglages
+
+
+def image_for_api(images, api, abi=None):
+    """L'image de `images` (SystemImage, dans leur ordre) à proposer pour un
+    téléphone d'API `api`, ou None : même API d'abord (« 36 » avant
+    « 36.1 » pour un téléphone en 36), puis même partie entière, l'ABI
+    `abi` d'abord quand elle est donnée."""
+    cle = _cle_api(api)
+    if not cle:
+        return None
+    memes = [i for i in images if _cle_api(i.api)[:1] == cle[:1]]
+    memes.sort(key=lambda i: (i.api != api, abi is not None and i.abi != abi))
+    return memes[0] if memes else None
+
+
+def propose_avd_name(image, existing=()):
+    """Le nom proposé pour un AVD de l'image `image` : `ERPLibre_API_<api>`,
+    suivi de `_play` pour le Play Store ou de `_<tag>` pour un autre tag
+    que google_apis, puis de `_2`, `_3`… tant que `existing` le porte."""
+    nom = f"{AVD_PREFIX}API_{image.api}"
+    if image.tag == TAG_PLAYSTORE:
+        nom += "_play"
+    elif image.tag != TAG_GOOGLE_APIS:
+        nom += f"_{image.tag}"
+    candidat, rang = nom, 2
+    while candidat in existing:
+        candidat, rang = f"{nom}_{rang}", rang + 1
+    return candidat
+
+
+def _avdmanager(argv, run, entree=None):
+    """Lance avdmanager ; rend (succès, sortie et erreurs réunies)."""
+    run = run or subprocess.run
+    try:
+        res = run(
+            argv,
+            input=entree,
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+    except (subprocess.TimeoutExpired, OSError) as e:
+        return False, str(e)
+    sortie = "\n".join(s for s in (res.stdout, res.stderr) if s).strip()
+    return res.returncode == 0 and not _RE_ERREUR_CMD.search(sortie), sortie
+
+
+def create_argv(avdmanager, name, package, device=None):
+    """La ligne de commande `avdmanager create avd` de l'AVD `name`, de
+    l'image `package` et du profil `device` quand il est donné."""
+    argv = [str(avdmanager), "create", "avd", "-n", name, "-k", package]
+    if device:
+        argv += ["-d", device]
+    return argv
+
+
+def create_avd(avdmanager, name, package, device=None, run=None):
+    """Crée l'AVD `name` sur l'image `package` ; rend (succès, sortie).
+
+    avdmanager demande s'il faut un profil matériel personnalisé : « no »
+    lui est donné sur son entrée, et rien n'attend le terminal. ValueError,
+    avant toute commande, pour un nom d'AVD invalide (is_avd_name), un
+    paquet qui n'est pas une image système ou un profil hors _RE_PROFIL."""
+    if not is_avd_name(name):
+        raise ValueError(f"not an AVD name: {name!r}")
+    if not _RE_PAQUET_IMAGE.fullmatch(package or ""):
+        raise ValueError(f"not a system image: {package!r}")
+    if device is not None and not _RE_PROFIL.fullmatch(device):
+        raise ValueError(f"not a device profile: {device!r}")
+    return _avdmanager(create_argv(avdmanager, name, package, device), run, "no\n")
+
+
+def delete_avd(avdmanager, name, run=None):
+    """Supprime l'AVD `name` (`avdmanager delete avd`), son `.ini` et son
+    dossier ; rend (succès, sortie). ValueError, avant toute commande, pour
+    un nom d'AVD invalide. Que l'émulateur de `name` soit arrêté est à
+    l'appelant de le vérifier."""
+    if not is_avd_name(name):
+        raise ValueError(f"not an AVD name: {name!r}")
+    return _avdmanager([str(avdmanager), "delete", "avd", "-n", name], run)
+
+
+def avd_dir_of(avd_dir, name):
+    """Le dossier de l'AVD `name` décrit par `<avd_dir>/<name>.ini`, ou
+    None quand il n'existe pas."""
+    avd_dir = Path(avd_dir)
+    return _dossier_avd(avd_dir, name, _lire_ini(avd_dir / f"{name}.ini"))
+
+
+def avd_settings(ram_mb=DEFAULT_RAM_MB, data_gb=DEFAULT_DATA_GB, playstore=False):
+    """Les réglages que le menu pose dans le config.ini d'un AVD qu'il crée :
+    la mémoire vive en Mio, la partition de données en Gio,
+    `hw.mainKeys=no`, qui affiche la barre de navigation à l'écran faute de
+    touches matérielles, et `PlayStore.enabled=yes` pour une image qui porte
+    le Play Store."""
+    reglages = {
+        "hw.ramSize": str(int(ram_mb)),
+        "disk.dataPartition.size": f"{int(data_gb)}G",
+        "hw.mainKeys": "no",
+    }
+    if playstore:
+        reglages["PlayStore.enabled"] = "yes"
+    return reglages
+
+
+def update_ini(path, values):
+    """Pose `values` (clé → valeur) dans le `.ini` `path` : chaque ligne
+    `clé=…` d'une clé donnée est réécrite sur place, une clé absente
+    s'ajoute à la fin, les autres lignes restent telles quelles. Un fichier
+    temporaire du même dossier, aux droits de l'original, le remplace : une
+    écriture coupée laisse l'ancien entier. Lève OSError."""
+    path = Path(path)
+    lignes = path.read_text(encoding="utf-8").splitlines()
+    vues = set()
+    sortie = []
+    for ligne in lignes:
+        cle = ligne.split("=", 1)[0].strip() if "=" in ligne else None
+        if cle in values:
+            sortie.append(f"{cle}={values[cle]}")
+            vues.add(cle)
+        else:
+            sortie.append(ligne)
+    sortie += [f"{cle}={valeur}" for cle, valeur in values.items() if cle not in vues]
+    mode = stat.S_IMODE(path.stat().st_mode)
+    temporaire = path.with_name(f".{path.name}.{os.getpid()}")
+    try:
+        temporaire.write_text("\n".join(sortie) + "\n", encoding="utf-8")
+        os.chmod(temporaire, mode)
+        os.replace(temporaire, path)
+    except OSError:
+        temporaire.unlink(missing_ok=True)
+        raise
+
+
+def navigation_supported(api):
+    """Vrai quand l'API `api` porte les superpositions de navigation
+    (NAVIGATION_API_MIN et après)."""
+    cle = _cle_api(api)
+    return bool(cle) and cle[0] >= NAVIGATION_API_MIN
+
+
+def set_navigation(serial, mode, adb="adb", run=None):
+    """Pose le mode de navigation `mode` sur l'émulateur `serial` ; rend
+    (succès, message).
+
+    `cmd overlay enable-exclusive --category` active la superposition du
+    mode et éteint les autres de sa catégorie. Le choix vit dans la
+    partition de données : il tient aux redémarrages et part avec un
+    effacement. ValueError, avant toute commande, pour un numéro de série
+    hors `emulator-<port>` ou un mode hors NAVIGATION_OVERLAYS."""
+    if not is_emulator_serial(serial):
+        raise ValueError(f"not an emulator serial: {serial!r}")
+    paquet = NAVIGATION_OVERLAYS.get(mode)
+    if paquet is None:
+        raise ValueError(f"not a navigation mode: {mode!r}")
+    code, sortie = mobile_adb.lancer(
+        adb,
+        [
+            "-s",
+            serial,
+            "shell",
+            "cmd",
+            "overlay",
+            "enable-exclusive",
+            "--category",
+            paquet,
+        ],
+        run=run,
+    )
+    message = sortie.strip()
+    return code == 0 and not _RE_ERREUR_CMD.search(message), message

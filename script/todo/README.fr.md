@@ -56,7 +56,7 @@ frontière.
 | `mobile_adb.py`, `mobile_menu.py` | le menu Mobile : les appareils Android par adb, adb par Wi-Fi configuré par le câble ou appairé sans câble, les journaux du téléphone filtrés sur le Stream Deck ou l'application ERPLibre Home, copiés dans `private/mobile/` |
 | `mobile_bench.py` | le cœur pur du banc d'essai : noms, ports, URL, la conf Odoo et le `server.yml` de ntfy, `state.json` et `bench.env`, le choix de l'adresse LAN, la lecture du résumé de run.py |
 | `mobile_bench_server.py` | les bases PostgreSQL du banc, l'export du module, Odoo, les deux mandataires et ntfy en processus avec pidfiles et vérifications de santé |
-| `mobile_emulator.py` | les émulateurs Android du poste : SDK et outils, AVD lus dans leurs `.ini`, émulateurs en marche et leur processus, démarrage et arrêt, vérifications de l'environnement, les entrées [17] à [21] du menu Mobile |
+| `mobile_emulator.py` | les émulateurs Android du poste : SDK et outils, AVD lus dans leurs `.ini`, émulateurs en marche et leur processus, démarrage et arrêt, vérifications de l'environnement, images système, création, suppression et effacement des données d'un AVD, les entrées [17] à [25] du menu Mobile |
 | `mobile_bench_phone.py` | le banc sur un appareil : variante d'APK, envoi de l'autorité, prérequis du push, plancher WebView, émulateurs, passages des scénarios et leurs journaux |
 | `mobile_bench_control.py`, `mobile_bench_tui.py` | la façade `Bench` et l'écran Textual qui la pilote, l'entrée [16] du menu Mobile |
 | `ntfy_mobile.py` | les accès ntfy et le lien de configuration du push du clavardage |
@@ -186,5 +186,38 @@ démarrer. `[19] Arrêter un émulateur` l'arrête par sa console
 une fois que `ps` montre qu'il porte encore cet AVD. `[20] Redémarrer un
 émulateur` l'arrête et le relance avec les options de son dernier
 démarrage, ou les demande. `[21] Arrêter tous les émulateurs` demande
-d'abord. Seuls les numéros de série `emulator-<port>` reçoivent une
-commande ; un téléphone, jamais.
+d'abord.
+
+`[22] Créer un émulateur` n'impose aucun profil d'appareil : il copie le
+téléphone de référence, le seul prêt en USB, sinon le seul en Wi-Fi adb ;
+un émulateur ne l'est jamais. Avec plusieurs téléphones ou aucun, il liste
+les téléphones joignables (modèle, numéro de série réduit à ses 4 derniers
+caractères, lien) et les profils d'avdmanager, sans défaut, et Entrée seule
+ne crée rien. Un numéro Wi-Fi se réduit sur son nom mDNS avant `._adb`, ou
+sur son hôte en gardant son `:port` entier. Un profil d'avdmanager tapé,
+seul choix quand aucun téléphone n'est joignable, sert tel quel, sans
+copie d'écran. Le téléphone n'est que lu (`getprop`, `wm size`,
+`wm density`, la valeur forcée avant la physique) : son modèle donne le
+profil d'avdmanager (`Pixel 9 Pro` → `pixel_9_pro`) quand avdmanager le
+liste, sinon le profil générique de téléphone le plus proche
+(`medium_phone`, `small_phone`) est pris et `config.ini` reçoit l'écran du
+téléphone (`hw.lcd.width`, `hw.lcd.height`, `hw.lcd.density`). La
+référence, son écran, sa densité, son API et le profil s'affichent, puis se
+confirment (Oui par défaut). Il choisit ensuite une image système
+installée, celle de l'API du téléphone proposée sur Entrée, et demande le
+nom (`ERPLibre_API_<n>`, `_play` pour le Play Store), la navigation à
+partir de l'API 29 (trois boutons ou gestes), la mémoire vive et la
+partition de données, chacun avec un défaut sur Entrée ; `avdmanager create
+avd` tourne sans le terminal, puis `config.ini` reçoit la mémoire, la
+partition de données et `hw.mainKeys=no`. La navigation se pose par
+`cmd overlay` au premier démarrage prêt lancé par le menu.
+`[23] Télécharger une image système` montre l'identifiant du paquet, sa
+taille d'après le cache de sdkmanager et l'espace libre, demande, puis
+laisse `sdkmanager` au terminal, qui demande une licence pas encore
+acceptée. `[24] Supprimer un émulateur`
+(`avdmanager delete avd`) et `[25] Effacer les données d'un émulateur`
+(`emulator -wipe-data`) ne prennent qu'un AVD arrêté, et seulement une fois
+son nom retapé. Seuls les numéros de série `emulator-<port>` reçoivent une
+commande. Un téléphone ne reçoit les commandes de lecture qui le décrivent
+(`getprop`, `wm size`, `wm density`) que lorsqu'il est la référence d'une
+création.
