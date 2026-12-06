@@ -251,6 +251,33 @@ class TestSocietesEntrepot(unittest.TestCase):
         self.appliquer()
         self.assertEqual(self.societe_sequence(sequence), "partagée")
 
+    def test_editor_copies_read_without_the_website_module(self):
+        # Sans le module website, ir_ui_view n'a pas de website_id : la
+        # lecture des copies de l'éditeur ne doit pas faire tomber le
+        # correctif.
+        with open(CORRECTIF, encoding="utf-8") as fichier:
+            arbre = ast.parse(fichier.read())
+        (requete,) = [
+            n.value.value
+            for n in arbre.body
+            if isinstance(n, ast.Assign)
+            and getattr(n.targets[0], "id", "") == "VUES_COPIES_SQL"
+        ]
+        self.sql("DROP TABLE IF EXISTS ir_ui_view")
+        self.sql(
+            "CREATE TABLE ir_ui_view (id serial PRIMARY KEY, key varchar,"
+            " arch_db text, active boolean)"
+        )
+        self.sql(
+            "INSERT INTO ir_ui_view (key, arch_db, active) VALUES"
+            " ('web_editor.scss_x', '<a x=\".custom.\"/>', true)"
+        )
+        self.assertEqual(self.sql(requete).split("|")[1], "")
+        self.sql("ALTER TABLE ir_ui_view ADD COLUMN website_id integer")
+        self.sql("UPDATE ir_ui_view SET website_id = 3")
+        self.assertEqual(self.sql(requete).split("|")[1], "3")
+        self.sql("DROP TABLE ir_ui_view")
+
     def test_it_can_run_twice(self):
         route = self.route(1, self.entrepot(3))
         self.appliquer()

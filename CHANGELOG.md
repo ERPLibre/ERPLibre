@@ -452,6 +452,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Fixed
 
+- A database without the website module no longer stops at the 14 → 15 hop: the migration fix and `reset_stale_cow_views.py` read `ir_ui_view.website_id`, which only that module creates, and now get null instead of « column "website_id" does not exist ». On a failed command, the error menu proposes the COW reset by default only when the database has website views, and keeps only lines shaped like view keys: a traceback no longer turns into a list of copies to reset.
+
 - A model table that lost its primary key (a backup that does not declare `mail_message_pkey`) no longer stops the next hop on « there is no unique constraint matching given keys for referenced table »: at step 1 and before each clone, ahead of the foreign key repair, `script/odoo/migration/missing_primary_keys.py -d <database> [--apply]` lists the tables whose integer `id` comes from a sequence and that neither a primary key nor a unique index on `id` covers, and adds `PRIMARY KEY (id)`, named as Odoo does, behind a question (Yes by default), when no `id` is null or repeated; otherwise the table is only reported. The report lists them under « Primary keys restored ».
 
 - F5 in « Prepare a batch of migrations » now reads the existing databases again for every row: a database deleted by hand since the row was added no longer stays in the « Will overwrite existing databases » warning. The « Refresh the files » button is gone, F5 does the same and the help lists it.

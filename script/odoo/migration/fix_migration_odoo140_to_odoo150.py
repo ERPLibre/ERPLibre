@@ -100,9 +100,11 @@ UPDATE ir_sequence s
 # theme_palette_repair.py convertit en règle « replace » une fois la base
 # en 15. Une vue inactive ne chargeait rien en 14 et n'est pas reprise.
 VIEW_ASSETS_KEY = "erplibre.migration.view_assets"
+# `website_id` lu par to_jsonb : la colonne n'existe qu'avec le module
+# website, et une base sans site rend alors null au lieu d'échouer.
 VUES_COPIES_SQL = """
-SELECT arch_db, website_id
-  FROM ir_ui_view
+SELECT arch_db, (to_jsonb(v) ->> 'website_id')::int
+  FROM ir_ui_view v
  WHERE active
    AND key ~ '^web_editor[.](scss|js)_'
    AND arch_db LIKE '%.custom.%'

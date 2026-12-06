@@ -457,6 +457,8 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Corrigé
 
+- Une base sans le module website ne s'arrête plus au palier 14 → 15 : le correctif de migration et `reset_stale_cow_views.py` lisent `ir_ui_view.website_id`, que seul ce module crée, et obtiennent désormais null au lieu de « column "website_id" does not exist ». Sur une commande en échec, le menu d'erreur ne propose la réinitialisation COW par défaut que si la base a des vues de site, et ne garde que les lignes qui ont la forme d'une clé de vue : une trace ne devient plus une liste de copies à réinitialiser.
+
 - Une table de modèle qui a perdu sa clé primaire (une sauvegarde qui ne déclare pas `mail_message_pkey`) n'arrête plus le palier suivant sur « there is no unique constraint matching given keys for referenced table » : à l'étape 1 et avant chaque clonage, avant la réparation des clés étrangères, `script/odoo/migration/missing_primary_keys.py -d <base> [--apply]` relève les tables dont l'`id` entier vient d'une séquence et que ni clé primaire ni index unique sur `id` ne couvre, et ajoute `PRIMARY KEY (id)`, nommée comme Odoo, derrière une question (Oui par défaut), quand aucun `id` n'est nul ni répété ; sinon la table est seulement signalée. Le rapport les liste sous « Clés primaires remises ».
 
 - F5 dans « Préparer un lot de migrations » relit désormais les bases existantes pour chaque ligne : une base effacée à la main depuis l'ajout de la ligne ne reste plus dans l'avertissement « Écrasera des bases existantes ». Le bouton « Rafraîchir les fichiers » disparaît, F5 fait la même chose et l'aide le présente.

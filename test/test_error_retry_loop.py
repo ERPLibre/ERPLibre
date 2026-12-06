@@ -47,6 +47,8 @@ class Harness(unittest.TestCase):
         obj.lst_command_executed = []
         obj.write_config = lambda: None
         obj.database_from_command = lambda cmd: "db"
+        # Une base avec site : les réparations COW sont proposées.
+        obj.has_website_views = lambda base: True
         self.lst_run = []
         self.lst_reset = []
 
@@ -196,8 +198,20 @@ class TestTheHumanKeepsTheWheel(Harness):
         source = inspect.getsource(
             TodoUpgrade.todo_upgrade_execute
         ) + inspect.getsource(TodoUpgrade._prompt_on_error)
-        self.assertIn('defaut = "3" if database_name else ""', source)
+        self.assertIn(
+            'defaut = "3" if self.has_website_views(database_name) else ""',
+            source,
+        )
         self.assertIn("default=defaut", source)
+
+    def test_without_a_website_the_default_is_to_continue(self):
+        # Sans module website, la base n'a aucune copie de site : la
+        # réinitialisation COW n'a rien à faire, et l'outil qu'elle lance
+        # ne peut que tomber. Entrée continue.
+        obj = self.upgrade(resets=[True])
+        obj.has_website_views = lambda base: False
+        self.executer(obj)
+        self.assertEqual(self.lst_reset, [])
 
     def test_without_a_database_the_default_is_to_continue(self):
         # Les options 2 à 4 ne s'affichent pas : proposer « 3 » viserait

@@ -136,6 +136,40 @@ class TestTheKeysComeFromTheTool(unittest.TestCase):
         upgrade.todo_upgrade_execute = lambda cmd, **kw: (2, cmd, [])
         self.assertEqual(upgrade.stale_cow_keys("nope"), [])
 
+    def test_only_lines_shaped_like_keys_become_keys(self):
+        # Une trace sur la sortie se lisait comme dix-neuf « copies » à
+        # réinitialiser.
+        upgrade = TodoUpgrade.__new__(TodoUpgrade)
+        sortie = [
+            "web.layout",
+            "Traceback (most recent call last):",
+            '  File "x.py", line 1, in <module>',
+            "RuntimeError: Query failed on 'x_base': ERROR:  column",
+            "website_sale.product",
+            "",
+        ]
+        upgrade.todo_upgrade_execute = lambda cmd, **kw: (1, cmd, sortie)
+        self.assertEqual(
+            upgrade.stale_cow_keys("x_base"),
+            ["web.layout", "website_sale.product"],
+        )
+
+    def test_an_unreadable_database_exits_2_without_a_trace(self):
+        from script.odoo.migration import reset_stale_cow_views as rscv
+
+        def tombe(database):
+            raise RuntimeError("Query failed on 'x_base': ERROR:  boom")
+
+        import contextlib
+        import io
+        from unittest import mock
+
+        err = io.StringIO()
+        with mock.patch.object(rscv, "analyse", tombe), contextlib.redirect_stderr(err):
+            self.assertEqual(rscv.main(["-d", "x_base", "--list-keys"]), 2)
+        self.assertNotIn("Traceback", err.getvalue())
+        self.assertIn("boom", err.getvalue())
+
     def test_the_error_prompt_offers_it(self):
         import inspect
 

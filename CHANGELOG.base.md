@@ -926,6 +926,8 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## Corrigé
 <!-- [en] -->
 
+- A database without the website module no longer stops at the 14 → 15 hop: the migration fix and `reset_stale_cow_views.py` read `ir_ui_view.website_id`, which only that module creates, and now get null instead of « column "website_id" does not exist ». On a failed command, the error menu proposes the COW reset by default only when the database has website views, and keeps only lines shaped like view keys: a traceback no longer turns into a list of copies to reset.
+
 - A model table that lost its primary key (a backup that does not declare `mail_message_pkey`) no longer stops the next hop on « there is no unique constraint matching given keys for referenced table »: at step 1 and before each clone, ahead of the foreign key repair, `script/odoo/migration/missing_primary_keys.py -d <database> [--apply]` lists the tables whose integer `id` comes from a sequence and that neither a primary key nor a unique index on `id` covers, and adds `PRIMARY KEY (id)`, named as Odoo does, behind a question (Yes by default), when no `id` is null or repeated; otherwise the table is only reported. The report lists them under « Primary keys restored ».
 
 - F5 in « Prepare a batch of migrations » now reads the existing databases again for every row: a database deleted by hand since the row was added no longer stays in the « Will overwrite existing databases » warning. The « Refresh the files » button is gone, F5 does the same and the help lists it.
@@ -1198,6 +1200,8 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The QEMU install monitor no longer creates an empty `.venv.erplibre` when it is missing, which then passed for an installed venv, and the test suite no longer appends fake installs to the real install history, which skewed its averages and the ETA. `EL_QEMU_STATS_FILE` sets the history file. The view_type and 12-to-13 migration tests name their PostgreSQL database per process and drop those of dead runs, so concurrent runs no longer drop each other's; the manifest add_existing test no longer depends on two clones falling in the same second, and the cache unit test no longer reads the host's purge settings
 
 <!-- [fr] -->
+
+- Une base sans le module website ne s'arrête plus au palier 14 → 15 : le correctif de migration et `reset_stale_cow_views.py` lisent `ir_ui_view.website_id`, que seul ce module crée, et obtiennent désormais null au lieu de « column "website_id" does not exist ». Sur une commande en échec, le menu d'erreur ne propose la réinitialisation COW par défaut que si la base a des vues de site, et ne garde que les lignes qui ont la forme d'une clé de vue : une trace ne devient plus une liste de copies à réinitialiser.
 
 - Une table de modèle qui a perdu sa clé primaire (une sauvegarde qui ne déclare pas `mail_message_pkey`) n'arrête plus le palier suivant sur « there is no unique constraint matching given keys for referenced table » : à l'étape 1 et avant chaque clonage, avant la réparation des clés étrangères, `script/odoo/migration/missing_primary_keys.py -d <base> [--apply]` relève les tables dont l'`id` entier vient d'une séquence et que ni clé primaire ni index unique sur `id` ne couvre, et ajoute `PRIMARY KEY (id)`, nommée comme Odoo, derrière une question (Oui par défaut), quand aucun `id` n'est nul ni répété ; sinon la table est seulement signalée. Le rapport les liste sous « Clés primaires remises ».
 
