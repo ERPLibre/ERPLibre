@@ -67,10 +67,16 @@ def conf_hp(memory=4096, hotplug=AVEC_MODULES, numa=1, **extra):
     return config
 
 
+def a_un_ballon(conf):
+    """Faux pour « balloon: 0 » : statut() rend alors la forme sans ballon."""
+    return str(conf.get("balloon")) != "0"
+
+
 def sonde_hp(actual=4096, max_mem=4096, avail_kib=16 * 1024 * 1024, **conf):
     """Sortie de balloon_probe_cmd pour une VM à modules."""
+    etat = statut(actual=actual, max_mem=max_mem, device=a_un_ballon(conf))
     return (
-        f"{statut(actual=actual, max_mem=max_mem)}\n{pve.BALLOON_MARK}\n"
+        f"{etat}\n{pve.BALLOON_MARK}\n"
         f"{json.dumps(conf_hp(**conf))}\n{pve.BALLOON_MARK}\n"
         f"{MAINTENANT}\nMemAvailable:   {avail_kib} kB\n"
     )
@@ -78,9 +84,8 @@ def sonde_hp(actual=4096, max_mem=4096, avail_kib=16 * 1024 * 1024, **conf):
 
 def vue_hp(actual=4096, max_mem=4096, **conf):
     """balloon_view d'une VM à modules : la RAM max suit « memory »."""
-    return pve.balloon_view(
-        json.loads(statut(actual=actual, max_mem=max_mem)), conf_hp(**conf)
-    )
+    etat = statut(actual=actual, max_mem=max_mem, device=a_un_ballon(conf))
+    return pve.balloon_view(json.loads(etat), conf_hp(**conf))
 
 
 def attente(mib=None):
@@ -549,6 +554,9 @@ class LeMenuDesModules(unittest.TestCase):
             t("only a raise above the RAM max goes through, by memory hotplug"),
             vu["texte"],
         )
+        # Sans ballon, la ligne d'état dit la RAM max, jamais « RAM ? ».
+        self.assertIn(f"  RAM {hw.fmt_mib(4096)} · {t('RAM max')}", vu["texte"])
+        self.assertNotIn("RAM ?", vu["texte"])
         self.assertEqual([pve.memory_set_cmd(NOEUD, VMID, 8192)], vu["lances"])
         # Rien à suivre : aucune lecture du ballon après la relecture.
         sonde = pve.balloon_probe_cmd(NOEUD, VMID)

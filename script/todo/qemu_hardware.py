@@ -1316,6 +1316,35 @@ def live_ram_plan(state, stats, want_mib, host_avail_mib, now=None) -> dict:
     return out
 
 
+def pve_ram_line(view) -> str:
+    """La ligne d'état de la RAM d'une VM Proxmox, sans « ? ».
+
+    `view` vient de proxmox_deploy.balloon_view. Sans périphérique ballon
+    (« balloon: 0 »), status/current ne porte ni « balloon » ni
+    « ballooninfo » : l'invité a alors toute sa RAM max, la valeur que
+    pve_memory_plan retient aussi. La mémoire occupée par l'invité ne se lit
+    que par les relevés du pilote ballon : sans eux elle est omise, et le
+    refus imprimé ensuite dit pourquoi. Le « mem » de status/current n'y
+    supplée pas : c'est la mémoire du cgroup de QEMU côté hôte, pas celle
+    de l'invité.
+    """
+    ram = positive_int(view.get("actual_mib"), 0)
+    if not view.get("device"):
+        ram = positive_int(view.get("max_mib"), 0)
+    parties = []
+    if ram:
+        parties.append(f"RAM {fmt_mib(ram)}")
+    parties.append(f"{t('RAM max')} {fmt_mib(view.get('max_mib'))}")
+    occupee = positive_int(view.get("used_mib"), 0)
+    if occupee:
+        parties.append(f"{t('used by the guest, cache included')} {fmt_mib(occupee)}")
+    if view.get("min_mib"):
+        parties.append(f"{t('RAM min')} {fmt_mib(view['min_mib'])}")
+    if view.get("hotplug"):
+        parties.append(t("memory hotplug"))
+    return " · ".join(parties)
+
+
 def pve_balloon_refusal(view, vmid, now=None) -> str:
     """Pourquoi la RAM de cette VM Proxmox ne se change pas à chaud, ou ''.
 
