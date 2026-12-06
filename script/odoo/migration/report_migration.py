@@ -3437,6 +3437,49 @@ def company_dependent_column_rows(progression):
     return lignes
 
 
+def orphan_view_rows(progression):
+    """Les vues héritées que leur module ne déclare plus, désactivées
+    avant une mise à jour, une ligne par vue et par base.
+
+    `orphan_views` est écrit par le pilote : {base: {version, rows,
+    error}}. Un relevé tombé rend une ligne `check_failed`, un relevé
+    sans vue orpheline une ligne `nothing_found`.
+    """
+    lignes = []
+    dct = progression.get("orphan_views") or {}
+    if not isinstance(dct, dict):
+        return lignes
+    for base, rec in dct.items():
+        if not isinstance(rec, dict):
+            continue
+        version = rec.get("version") or ""
+
+        def ligne(vue, action, detail="", base=base, version=version):
+            return {
+                "database": base,
+                "version": version,
+                "view": vue,
+                "action": action,
+                "detail": detail,
+            }
+
+        if rec.get("error"):
+            lignes.append(ligne("", "check_failed", str(rec["error"])))
+        for r in rec.get("rows") or []:
+            if not isinstance(r, dict):
+                continue
+            lignes.append(
+                ligne(
+                    f"{r.get('module')}.{r.get('name')}",
+                    r.get("action") or "",
+                    str(r.get("error") or f"#{r.get('id')} → #{r.get('parent')}"),
+                )
+            )
+        if not (rec.get("error") or rec.get("rows")):
+            lignes.append(ligne("", "nothing_found"))
+    return lignes
+
+
 def unique_duplicate_rows(progression):
     """Les contraintes UNIQUE dédoublonnées avant un palier, une ligne par
     contrainte et par base.
@@ -3798,6 +3841,7 @@ def decisions(
             progression
         ),
         "unique_duplicates": unique_duplicate_rows(progression),
+        "orphan_views": orphan_view_rows(progression),
         "cow_block_grafts": cow_block_graft_rows(progression),
         "module_actions": module_action_rows(progression),
         "answers": [
@@ -4546,6 +4590,23 @@ COMPANY_DEPENDENT_INTRO = (
     " never deleted, so the module script fills the new one."
 )
 
+ORPHAN_VIEWS_INTRO = (
+    "At the end of a module update, Odoo removes the views its code no"
+    " longer declares, but validates them first with their reloaded parent:"
+    " an anchor or a field gone from the parent stops the whole update."
+    " Before each update of all modules, these inherited views are"
+    " deactivated, never deleted; Odoo then removes them itself."
+)
+
+# Ce qu'est devenue une ligne de `orphan_views`.
+ORPHAN_VIEWS_ACTION = {
+    "deactivated": "Deactivated",
+    "declined": "Kept: declined",
+    "failed": "Failed, nothing changed",
+    "check_failed": "Check failed",
+    "nothing_found": "Checked: no orphan view",
+}
+
 UNIQUE_DUPLICATES_INTRO = (
     "A unique constraint the version adds meets the rows that share a"
     " value: copies of a record, repeated entries. Odoo then goes on"
@@ -4690,6 +4751,21 @@ def company_dependent_column_row_html(r):
         f"<tr{classe}><td><code>{esc(r['database'])}</code></td>"
         f"<td>{esc(r['version'])}</td>"
         f"<td><code>{esc(r['column'])}</code></td>"
+        f"<td>{esc(action)}{esc(detail)}</td></tr>"
+    )
+
+
+def orphan_view_row_html(r):
+    """Une ligne du tableau des vues orphelines ; ce qui n'est pas
+    désactivé est surligné."""
+    action = t(ORPHAN_VIEWS_ACTION.get(r["action"], r["action"]))
+    fait = r["action"] in ("deactivated", "nothing_found")
+    classe = "" if fait else " class='s-modified'"
+    detail = f" — {r['detail']}" if r["detail"] else ""
+    return (
+        f"<tr{classe}><td><code>{esc(r['database'])}</code></td>"
+        f"<td>{esc(r['version'])}</td>"
+        f"<td><code>{esc(r['view'])}</code></td>"
         f"<td>{esc(action)}{esc(detail)}</td></tr>"
     )
 
@@ -5015,6 +5091,19 @@ def decisions_html(report):
             f"<th>{esc(t('Version'))}</th><th>{esc(t('Column'))}</th>"
             f"<th>{esc(t('Action'))}</th></tr>"
             + "".join(company_dependent_column_row_html(r) for r in colonnes)
+            + "</table>"
+        )
+    orphelines = d.get("orphan_views") or []
+    if orphelines:
+        compte = sum(1 for r in orphelines if r["action"] != "nothing_found")
+        out.append(
+            f"<h3>{esc(t('Views no longer declared, deactivated'))}"
+            f" ({compte})</h3>"
+            f"<p class='sub'>{esc(t(ORPHAN_VIEWS_INTRO))}</p>"
+            f"<table><tr><th>{esc(t('Database'))}</th>"
+            f"<th>{esc(t('Version'))}</th><th>{esc(t('View'))}</th>"
+            f"<th>{esc(t('Action'))}</th></tr>"
+            + "".join(orphan_view_row_html(r) for r in orphelines)
             + "</table>"
         )
     uniques = d.get("unique_duplicates") or []
