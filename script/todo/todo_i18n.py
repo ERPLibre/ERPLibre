@@ -29469,6 +29469,10 @@ TRANSLATIONS = {
         "fr": "L'ordinateur et le téléphone doivent être sur le même réseau ; un réseau invité isole souvent ses clients.",
         "en": "The computer and the phone must be on the same network; a guest network often isolates its clients.",
     },
+    "The Wi-Fi address could not be remembered:": {
+        "fr": "L'adresse Wi-Fi n'a pas pu être retenue :",
+        "en": "The Wi-Fi address could not be remembered:",
+    },
     "TCP mode is lost when the phone restarts: run this entry again then.": {
         "fr": "Le mode TCP se perd au redémarrage du téléphone : relancer alors cette entrée.",
         "en": "TCP mode is lost when the phone restarts: run this entry again then.",

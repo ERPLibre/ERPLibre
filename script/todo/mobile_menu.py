@@ -5,7 +5,8 @@
 
 Six sections : les appareils branchés ou connectés ; adb par Wi-Fi,
 configuré par le câble ou appairé sans câble (Android 11+), ce qui libère
-l'unique port USB du téléphone pour un Stream Deck en OTG ; les journaux du
+l'unique port USB du téléphone pour un Stream Deck en OTG, l'adresse
+obtenue retenue dans `private/mobile/adb.json` ; les journaux du
 téléphone, lus par USB ou par Wi-Fi, filtrés sur le Stream Deck ou sur
 l'application ERPLibre Home, et copiés au fil de l'eau dans
 `private/mobile/` sur demande ; la compilation de l'application, la même
@@ -378,24 +379,39 @@ class MobileMenuMixin:
             )
             return
         self._mobile_confirm_wifi(adb, hote_port)
+        self._mobile_remember(hote_port, appareil)
         print(
             f"  {t('TCP mode is lost when the phone restarts: run this entry again then.')}"
         )
 
     def _mobile_confirm_wifi(self, adb, hote_port):
-        """Dit si `hote_port` est prêt par Wi-Fi ; rend vrai s'il l'est."""
+        """Dit si `hote_port` est prêt par Wi-Fi ; rend son Appareil s'il
+        l'est, None sinon."""
         for a in mobile_adb.devices(adb):
             if a.serial == hote_port and a.pret:
                 message = t(
                     "{device} is connected over Wi-Fi: the USB cable can be unplugged, the port is free for the Stream Deck."
                 )
                 print(f"  ✓ {message.format(device=hote_port)}")
-                return True
+                return a
         message = t(
             "{device} does not answer over Wi-Fi yet: list the devices again in a few seconds."
         )
         print(f"  ⚠ {message.format(device=hote_port)}")
-        return False
+        return None
+
+    def _mobile_remember(self, hote_port, appareil):
+        """Retient `hote_port` dans `private/mobile/adb.json` après une
+        connexion réussie, avec le modèle et le série USB d'`appareil`
+        (mobile_adb.remember). Un fichier qu'on ne peut écrire se dit
+        sans interrompre : la connexion, elle, a réussi."""
+        try:
+            memoire = mobile_adb.load_memory(RACINE)
+            mobile_adb.save_memory(
+                RACINE, mobile_adb.remember(memoire, hote_port, appareil)
+            )
+        except OSError as e:
+            print(f"  ⚠ {t('The Wi-Fi address could not be remembered:')} {e}")
 
     def _mobile_pairing_address(self, adb):
         """L'IP:port d'appairage : celui que le téléphone annonce par mDNS
@@ -474,7 +490,8 @@ class MobileMenuMixin:
         if not ok:
             print(f"  ⚠ {t('adb connect failed:')} {message}")
             return
-        self._mobile_confirm_wifi(adb, cible)
+        appareil = self._mobile_confirm_wifi(adb, cible)
+        self._mobile_remember(cible, appareil)
 
     def _mobile_disconnect(self):
         adb = self._mobile_adb()
