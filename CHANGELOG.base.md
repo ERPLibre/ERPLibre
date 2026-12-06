@@ -31,6 +31,8 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## Ajouté
 <!-- [en] -->
 
+- The « Migration dashboard » has a check column in its list of databases: Space checks or unchecks the current migration, « Check all » checks those the list shows (filter included) and « Uncheck all » clears them. « Stop » then stops every checked migration still running, and « Clean the environment » cleans every checked one already stopped, each behind a single confirmation that names them; with nothing checked, both act on the current row as before. The count line gives the number checked.
+
 - The « Migration dashboard » counts its batch above the list of databases: the total, how many are in progress at once (running or waiting for an answer), then the breakdown by state with the icons of the State column — `🗂 9 database(s) in the batch · 6 in progress — ▶ 4  ⏳ 2  ✅ 3`. The count covers the whole batch, filter or not.
 
 - `script/database/db_archive_outbound.py -d <database> [--apply]` archives, through `odoo shell` and from Odoo 8 to 19, the mail servers, OCA `auto_backup`'s scheduled backups and the payment providers of a database copy, instead of deleting them as the `disable_*` modules do: each comes back with a click. The migration offers it, Yes by default, when the neutralization is skipped
@@ -315,6 +317,8 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `long_test/qemu_memory.py`, also in the long tests menu, moves the RAM of a real Debian 13 VM while it runs, through the same plans as the menu: virtio-mem plugged from 2 to 5 GiB then unplugged to 4 and 3, the balloon down to 2, three targets refused with their reason, the requested size kept across a reboot, and the hardware form of the shut-off VM raising, removing and re-adding the device. Each stage has its verdict, a failure skips the stages that depend on it, and `--detruire` removes only the VM the report names, by its UUID
 
 <!-- [fr] -->
+
+- Le « Tableau de bord des migrations » a une colonne de cases dans sa liste des bases : Espace coche ou décoche la migration choisie, « Tout cocher » coche celles que montre la liste (filtre compris) et « Tout décocher » les efface. « Arrêter » arrête alors toutes les migrations cochées qui tournent, et « Nettoyer l'environnement » nettoie toutes celles déjà arrêtées, chacun derrière une seule confirmation qui les nomme ; sans case cochée, les deux agissent sur la ligne choisie comme avant. La ligne du compte donne le nombre de cochées.
 
 - Le « Tableau de bord des migrations » compte son lot au-dessus de la liste des bases : le total, combien sont en cours à la fois (en marche ou en attente d'une réponse), puis le détail par état avec les icônes de la colonne État — `🗂 9 base(s) dans le lot · 6 en cours — ▶ 4  ⏳ 2  ✅ 3`. Le compte porte sur tout le lot, filtre ou non.
 

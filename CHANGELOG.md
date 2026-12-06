@@ -11,6 +11,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Added
 
+- The « Migration dashboard » has a check column in its list of databases: Space checks or unchecks the current migration, « Check all » checks those the list shows (filter included) and « Uncheck all » clears them. « Stop » then stops every checked migration still running, and « Clean the environment » cleans every checked one already stopped, each behind a single confirmation that names them; with nothing checked, both act on the current row as before. The count line gives the number checked.
+
 - The « Migration dashboard » counts its batch above the list of databases: the total, how many are in progress at once (running or waiting for an answer), then the breakdown by state with the icons of the State column — `🗂 9 database(s) in the batch · 6 in progress — ▶ 4  ⏳ 2  ✅ 3`. The count covers the whole batch, filter or not.
 
 - `script/database/db_archive_outbound.py -d <database> [--apply]` archives, through `odoo shell` and from Odoo 8 to 19, the mail servers, OCA `auto_backup`'s scheduled backups and the payment providers of a database copy, instead of deleting them as the `disable_*` modules do: each comes back with a click. The migration offers it, Yes by default, when the neutralization is skipped

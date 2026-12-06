@@ -127,6 +127,27 @@ class TestFonctionsPures(Isolation, unittest.TestCase):
         self.assertEqual(tui.zip_files(a), [a])
         self.assertEqual(tui.zip_files(os.path.join(self.racine, "nope")), [])
 
+    def test_checked_targets(self):
+        lot = [{"session": "a"}, {"session": "b"}, {"session": "c"}]
+        st = [
+            {"status": migration_batch.STATUS_RUNNING},
+            {"status": migration_batch.STATUS_DONE},
+            {"status": migration_batch.STATUS_WAITING},
+        ]
+
+        def sessions(coches, courante, finies):
+            return [
+                e["session"]
+                for e in tui.checked_targets(lot, st, coches, courante, finies)
+            ]
+
+        # Cochées : elles seules, selon qu'elles tournent ou sont finies.
+        self.assertEqual(sessions({"a", "b", "c"}, "a", False), ["a", "c"])
+        self.assertEqual(sessions({"a", "b", "c"}, "a", True), ["b"])
+        # Rien de coché : la ligne choisie, comme avant les cases.
+        self.assertEqual(sessions(set(), "c", False), ["c"])
+        self.assertEqual(sessions(set(), "c", True), [])
+
     def test_count_line(self):
         st = [
             {"status": migration_batch.STATUS_RUNNING},
@@ -784,7 +805,7 @@ class TestTableauDeBord(Isolation, AsyncCase):
             await pilot.pause()
             table = app.screen.query_one("#entries")
             self.assertEqual(table.row_count, 2)
-            self.assertIn("Waiting", str(table.get_row_at(0)[1]))
+            self.assertIn("Waiting", str(table.get_row_at(0)[2]))
             sortie = str(app.screen.query_one("#output").render())
             self.assertIn("hello from the migration", sortie)
             self.assertIn(
@@ -844,13 +865,13 @@ class TestTableauDeBord(Isolation, AsyncCase):
             async with app.run_test(size=(200, 50)) as pilot:
                 await pilot.pause()
                 table = app.screen.query_one("#entries")
-                self.assertEqual(str(table.get_row_at(0)[2]), "12 min 05 s")
+                self.assertEqual(str(table.get_row_at(0)[3]), "12 min 05 s")
                 ligne = str(app.screen.query_one("#elapsed").render())
                 self.assertIn("Elapsed: 12 min 05 s", ligne)
                 horloge.return_value = debut + 4980
                 app.screen.refresh_all()
                 await pilot.pause()
-                self.assertEqual(str(table.get_row_at(0)[2]), "1 h 23 min")
+                self.assertEqual(str(table.get_row_at(0)[3]), "1 h 23 min")
                 self.state.return_value = {
                     "alive": False,
                     "dead": True,
@@ -860,7 +881,7 @@ class TestTableauDeBord(Isolation, AsyncCase):
                 self.pane_dead_time.return_value = debut + 3600
                 app.screen.refresh_all()
                 await pilot.pause()
-                self.assertEqual(str(table.get_row_at(0)[2]), "1 h 00 min")
+                self.assertEqual(str(table.get_row_at(0)[3]), "1 h 00 min")
                 ligne = str(app.screen.query_one("#elapsed").render())
                 self.assertIn("Duration: 1 h 00 min", ligne)
 
@@ -1023,6 +1044,63 @@ class TestNettoyage(TestTableauDeBord):
             await app.workers.wait_for_complete()
             await pilot.pause()
         self.clean_entry.assert_called_once()
+
+
+class TestCasesCochees(TestNettoyage):
+    """Les cases cochées : « Arrêter » et « Nettoyer » agissent sur toutes,
+    sinon sur la ligne choisie."""
+
+    async def test_tout_cocher_puis_arreter_les_deux(self):
+        app = self.app()
+        async with app.run_test(size=(200, 50)) as pilot:
+            await self.repondre(pilot, "#b_check_all")
+            ecran = app.screen
+            self.assertEqual(ecran.checked, {"mig_alpha", "mig_beta"})
+            table = ecran.query_one("#entries")
+            self.assertEqual(str(table.get_row_at(0)[0]), "☑")
+            self.assertIn("2 checked", str(ecran.query_one("#count").render()))
+            await self.repondre(pilot, "#b_stop")
+            await self.repondre(pilot, "#c_yes")
+            tuees = sorted(c.args[0] for c in self.kill.call_args_list)
+            self.assertEqual(tuees, ["mig_alpha", "mig_beta"])
+            # Une seule question pour les checkouts : seul alpha en a un.
+            await self.repondre(pilot, "#c_yes")
+            await app.workers.wait_for_complete()
+            await pilot.pause()
+        self.assertEqual(
+            [c.args[0]["session"] for c in self.clean_entry.call_args_list],
+            ["mig_alpha"],
+        )
+
+    async def test_espace_coche_et_tout_decocher(self):
+        app = self.app()
+        async with app.run_test(size=(200, 50)) as pilot:
+            await pilot.pause()
+            app.screen.query_one("#entries").focus()
+            await pilot.press("space")
+            await pilot.pause()
+            self.assertEqual(app.screen.checked, {"mig_alpha"})
+            await pilot.press("space")
+            await pilot.pause()
+            self.assertEqual(app.screen.checked, set())
+            await self.repondre(pilot, "#b_check_all")
+            await self.repondre(pilot, "#b_uncheck_all")
+            self.assertEqual(app.screen.checked, set())
+
+    async def test_nettoyer_les_arretees_cochees(self):
+        app = self.app()
+        async with app.run_test(size=(200, 50)) as pilot:
+            self.exists.return_value = False
+            await self.repondre(pilot, "#b_check_all")
+            self.assertFalse(app.screen.query_one("#b_clean").disabled)
+            await self.repondre(pilot, "#b_clean")
+            await self.repondre(pilot, "#c_yes")
+            await app.workers.wait_for_complete()
+            await pilot.pause()
+        self.assertEqual(
+            sorted(c.args[0]["session"] for c in self.clean_entry.call_args_list),
+            ["mig_alpha", "mig_beta"],
+        )
 
 
 class TestTableauDeBordRaccourcis(TestTableauDeBord):

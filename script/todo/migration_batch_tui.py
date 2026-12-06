@@ -125,6 +125,24 @@ def count_line(statuses):
     )
 
 
+def checked_targets(entries, statuses, checked, current, finished):
+    """Les entrées sur lesquelles « Arrêter » ou « Nettoyer » agit.
+
+    `checked` : les sessions cochées ; `current` : la session choisie.
+    Avec des cases cochées, ce sont elles ; sans, la ligne choisie, comme
+    avant les cases. `finished` garde les migrations arrêtées (nettoyer),
+    sinon celles qui tournent encore (arrêter). Rend [entrée], dans
+    l'ordre du tableau.
+    """
+    sessions = set(checked) if checked else {current}
+    return [
+        e
+        for e, st in zip(entries, statuses)
+        if e["session"] in sessions
+        and (st["status"] in migration_batch.FINISHED) == finished
+    ]
+
+
 def resource_line(res, est=None):
     """Le bandeau des ressources : mémoire, cœurs, charge, disque, et ce
     que le lot demande quand `est` (migration_batch.estimate) est donné."""
@@ -478,6 +496,8 @@ CSS = """
 #side { height: 100%; border-right: solid $accent; }
 #entries { height: 1fr; }
 #count { margin: 0 0 1 0; }
+#check_bar { height: auto; margin: 0 0 1 0; }
+#check_bar Button { min-width: 8; margin: 0 1 0 0; }
 #filter { display: none; }
 #filter.shown { display: block; }
 #main { width: 1fr; }
@@ -1292,6 +1312,9 @@ def build_app(pending, principal=None):
             ),
             Binding("r", "refresh_now", t("Refresh now"), show=False),
             Binding("slash", "filter", t("Filter by database")),
+            Binding(
+                "space", "toggle_check", t("Check or uncheck the migration")
+            ),
         ]
         HELP_GROUPS = [
             (
@@ -1308,6 +1331,7 @@ def build_app(pending, principal=None):
                 t("Batch"),
                 [
                     "next_waiting",
+                    "toggle_check",
                     "auto_all",
                     "filter",
                     "open_reports_index",
@@ -1344,6 +1368,9 @@ def build_app(pending, principal=None):
             # Défilement de la sortie jusqu'au bout à chaque nouveauté (f).
             self.follow = True
             self.filter_text = ""
+            # Les sessions cochées : « Arrêter » et « Nettoyer » agissent
+            # sur elles toutes, sinon sur la ligne choisie.
+            self.checked = set()
 
         def compose(self) -> ComposeResult:
             yield Header()
@@ -1357,6 +1384,9 @@ def build_app(pending, principal=None):
                         id="filter",
                     )
                     yield Static("", id="count")
+                    with Horizontal(id="check_bar"):
+                        yield Button(t("Check all"), id="b_check_all")
+                        yield Button(t("Uncheck all"), id="b_uncheck_all")
                     yield DataTable(id="entries", cursor_type="row")
                 with Vertical(id="main"):
                     yield Static("", id="elapsed")
@@ -1401,7 +1431,7 @@ def build_app(pending, principal=None):
             self.app.title = t("Migration dashboard")
             self.apply_stored_width()
             self.query_one("#entries", DataTable).add_columns(
-                t("Database"), t("State"), t("Duration"), t("Step")
+                "✓", t("Database"), t("State"), t("Duration"), t("Step")
             )
             if self.launch_here:
                 try:
@@ -1468,15 +1498,19 @@ def build_app(pending, principal=None):
                 for entry, st, tps in zip(
                     self.entries, self.statuses, self.timings
                 ):
-                    table.add_row(*status_cells(entry, st, tps))
+                    coche = "☑" if entry["session"] in self.checked else "☐"
+                    table.add_row(coche, *status_cells(entry, st, tps))
                 if self.session in sessions:
                     table.move_cursor(row=sessions.index(self.session))
             self.query_one("#resources", Static).update(
                 Text(resource_line(migration_batch.resources(principal)))
             )
-            self.query_one("#count", Static).update(
-                Text(count_line(self.all_statuses))
-            )
+            # Une session sortie du tableau n'est plus cochée.
+            self.checked &= {e["session"] for e in self.all_entries}
+            compte = count_line(self.all_statuses)
+            if self.checked:
+                compte += f" · ☑ {len(self.checked)} {t('checked')}"
+            self.query_one("#count", Static).update(Text(compte))
             self.refresh_modes()
             self.refresh_selected()
 
@@ -1500,7 +1534,7 @@ def build_app(pending, principal=None):
             sortie = self.query_one("#output", Static)
             invite = self.query_one("#prompt", Static)
             auto = self.query_one("#auto", Checkbox)
-            for widget_id in ("#answer", "#auto", "#b_attach", "#b_stop"):
+            for widget_id in ("#answer", "#auto", "#b_attach"):
                 self.query_one(widget_id).disabled = entry is None or (
                     st["status"] in migration_batch.FINISHED
                 )
@@ -1508,7 +1542,12 @@ def build_app(pending, principal=None):
                 st["status"] in migration_batch.FINISHED
             )
             self.query_one("#b_forget", Button).disabled = not arretee
-            self.query_one("#b_clean", Button).disabled = not arretee
+            self.query_one("#b_stop", Button).disabled = not self.targets(
+                finished=False
+            )
+            self.query_one("#b_clean", Button).disabled = not self.targets(
+                finished=True
+            )
             self.query_one("#elapsed", Static).update(
                 Text(duration_line(self.selected_timing()))
             )
@@ -1594,6 +1633,10 @@ def build_app(pending, principal=None):
                 self.forget()
             elif bouton == "b_clean":
                 self.clean()
+            elif bouton == "b_check_all":
+                self.check_all(True)
+            elif bouton == "b_uncheck_all":
+                self.check_all(False)
             elif bouton == "b_new":
                 self.app.switch_screen(PrepareScreen(back_to_dashboard=True))
             elif bouton == "b_quit":
@@ -1612,27 +1655,67 @@ def build_app(pending, principal=None):
                 subprocess.call(tmux_session.attach_argv(entry["session"]))
             self.refresh_all()
 
-        def stop(self):
-            entry, _st = self.selected()
-            if entry is None:
+        def targets(self, finished):
+            """checked_targets sur le lot entier : une case cochée puis
+            cachée par le filtre compte encore."""
+            return checked_targets(
+                self.all_entries,
+                self.all_statuses,
+                self.checked,
+                self.session,
+                finished,
+            )
+
+        def action_toggle_check(self):
+            """Espace : coche ou décoche la migration choisie."""
+            if self.session is None:
                 return
+            self.checked ^= {self.session}
+            self.refresh_all()
+
+        def check_all(self, oui):
+            """Coche les migrations que montre la liste (le filtre
+            compris), ou décoche tout."""
+            if oui:
+                self.checked |= {e["session"] for e in self.entries}
+            else:
+                self.checked = set()
+            self.refresh_all()
+
+        def stop(self):
+            """Arrête les migrations cochées qui tournent, sinon la
+            migration choisie, après un oui ; puis propose de retirer leurs
+            checkouts de travail, non par défaut."""
+            cibles = self.targets(finished=False)
+            if not cibles:
+                return
+            noms = ", ".join(e["database"] for e in cibles)
 
             def retirer(oui):
                 if oui:
-                    self.clean_in_background(entry)
+                    for entry in cibles:
+                        if entry.get("worktree") and not entry.get("here"):
+                            self.clean_in_background(entry)
 
             def apres(oui):
                 if not oui:
                     return
-                tmux_session.kill(entry["session"])
+                for entry in cibles:
+                    tmux_session.kill(entry["session"])
+                self.checked -= {e["session"] for e in cibles}
                 self.refresh_all()
-                if entry.get("worktree") and not entry.get("here"):
+                checkouts = [
+                    e["worktree"]
+                    for e in cibles
+                    if e.get("worktree") and not e.get("here")
+                ]
+                if checkouts:
                     # Non par défaut : le checkout garde de quoi relancer
                     # les tests et le rapport.
                     self.app.push_screen(
                         ConfirmScreen(
                             f"{t('Also remove its working checkout')}"
-                            f" {entry['worktree']} ?"
+                            f" {', '.join(checkouts)} ?"
                             f" {t('Its databases stay.')}",
                             yes=t("Yes, remove the checkout"),
                             no=t("No, keep it"),
@@ -1641,32 +1724,45 @@ def build_app(pending, principal=None):
                     )
 
             self.app.push_screen(
-                ConfirmScreen(
-                    f"{t('Stop the migration of')} {entry['database']} ?"
-                ),
+                ConfirmScreen(f"{t('Stop the migration of')} {noms} ?"),
                 apres,
             )
 
         def clean(self):
-            """Retire le checkout de travail et l'entrée d'une migration
-            arrêtée, après un oui."""
-            entry, st = self.selected()
-            if entry is None or st["status"] not in migration_batch.FINISHED:
+            """Retire le checkout de travail et l'entrée des migrations
+            arrêtées cochées, sinon de la migration choisie, après un
+            oui."""
+            cibles = self.targets(finished=True)
+            if not cibles:
                 return
+            noms = ", ".join(e["database"] for e in cibles)
+            checkouts = [
+                e["worktree"]
+                for e in cibles
+                if e.get("worktree") and not e.get("here")
+            ]
             quoi = (
-                f"{t('its working checkout')} {entry['worktree']} {t('and')} "
-                if entry.get("worktree") and not entry.get("here")
+                f"{t('its working checkout')} {', '.join(checkouts)} {t('and')} "
+                if checkouts
                 else ""
             )
+
+            def nettoyer(oui):
+                if not oui:
+                    return
+                self.checked -= {e["session"] for e in cibles}
+                for entry in cibles:
+                    self.clean_in_background(entry)
+
             self.app.push_screen(
                 ConfirmScreen(
-                    f"{t('Clean the environment of')} {entry['database']} :"
+                    f"{t('Clean the environment of')} {noms} :"
                     f" {t('remove')} {quoi}{t('its dashboard entry')} ?"
                     f" {t('Its databases and its log stay.')}",
                     yes=t("Yes, clean"),
                     no=t("No, keep it"),
                 ),
-                lambda oui: oui and self.clean_in_background(entry),
+                nettoyer,
             )
 
         def clean_in_background(self, entry):

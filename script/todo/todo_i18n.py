@@ -31521,6 +31521,22 @@ TRANSLATIONS = {
         "fr": "Pas connecté : le navigateur montre la page de connexion",
         "en": "Not logged in: the browser shows the login page",
     },
+    "Check all": {
+        "fr": "Tout cocher",
+        "en": "Check all",
+    },
+    "Uncheck all": {
+        "fr": "Tout décocher",
+        "en": "Uncheck all",
+    },
+    "checked": {
+        "fr": "cochée(s)",
+        "en": "checked",
+    },
+    "Check or uncheck the migration": {
+        "fr": "Cocher ou décocher la migration",
+        "en": "Check or uncheck the migration",
+    },
     "Migration dashboard": {
         "fr": "📊 Tableau de bord des migrations",
         "en": "📊 Migration dashboard",

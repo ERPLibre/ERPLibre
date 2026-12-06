@@ -11,6 +11,8 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Ajouté
 
+- Le « Tableau de bord des migrations » a une colonne de cases dans sa liste des bases : Espace coche ou décoche la migration choisie, « Tout cocher » coche celles que montre la liste (filtre compris) et « Tout décocher » les efface. « Arrêter » arrête alors toutes les migrations cochées qui tournent, et « Nettoyer l'environnement » nettoie toutes celles déjà arrêtées, chacun derrière une seule confirmation qui les nomme ; sans case cochée, les deux agissent sur la ligne choisie comme avant. La ligne du compte donne le nombre de cochées.
+
 - Le « Tableau de bord des migrations » compte son lot au-dessus de la liste des bases : le total, combien sont en cours à la fois (en marche ou en attente d'une réponse), puis le détail par état avec les icônes de la colonne État — `🗂 9 base(s) dans le lot · 6 en cours — ▶ 4  ⏳ 2  ✅ 3`. Le compte porte sur tout le lot, filtre ou non.
 
 - `script/database/db_archive_outbound.py -d <base> [--apply]` archive, par `odoo shell` et d'Odoo 8 à 19, les serveurs de courriel, les sauvegardes planifiées d'OCA `auto_backup` et les fournisseurs de paiement d'une copie de base, au lieu de les supprimer comme les modules `disable_*` : chacun revient d'un clic. La migration le propose, Oui par défaut, quand la neutralisation est ignorée
