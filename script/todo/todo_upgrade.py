@@ -602,6 +602,33 @@ def code_ahead_of_database(dct_database, dct_manifest, serie, lst_known):
     return dct
 
 
+def merge_missing_columns(dct_ahead, dct_missing, dct_database):
+    """dct_ahead complété des modules dont des colonnes manquent.
+
+    dct_missing : {module: [« table.colonne »]} (schema_behind_code) ;
+    dct_database : {module: latest_version} des modules installés. Un
+    module déjà en avance garde son entrée et gagne `missing_columns` ;
+    un module à jour par sa version entre avec la même version des deux
+    côtés. Un module qui n'est pas installé est écarté : la mise à jour
+    ne le toucherait pas.
+    """
+    dct = {m: dict(v) for m, v in dct_ahead.items()}
+    for module, lst in sorted(dct_missing.items()):
+        if module not in dct_database or not lst:
+            continue
+        version = dct_database[module] or ""
+        entree = dct.setdefault(
+            module,
+            {
+                "db_version": version,
+                "code_version": version,
+                "missing_depends": [],
+            },
+        )
+        entree["missing_columns"] = list(lst)
+    return dct
+
+
 def classify_merges(
     dct_merged, set_installed, dct_before, dct_after, set_application
 ):
@@ -6320,7 +6347,14 @@ class TodoUpgrade:
         """Les modules installés dont le code source devance la base.
 
         Rend code_ahead_of_database sur la base et le code de
-        start_version, ou None quand la base ne répond pas.
+        start_version, complété par les modules dont le code déclare un
+        champ stocké sans colonne dans la base (schema_behind_code) :
+        leur version de manifeste n'a pas bougé, mais tant que la mise à
+        jour n'a pas ajouté la colonne, toute lecture du modèle échoue.
+        None quand la base ne répond pas ou que le relevé de schéma
+        échoue : l'étape n'est pas tenue pour faite, et une comparaison
+        d'après la mise à jour ne prend pas un relevé manqué pour un
+        module à jour.
         """
         lignes = self.psql_lines(
             database_name,
@@ -6339,11 +6373,23 @@ class TodoUpgrade:
             if etat in ("installed", "to upgrade"):
                 dct_database[nom] = version
         serie = f"{int(float(start_version))}.0"
-        return code_ahead_of_database(
+        dct = code_ahead_of_database(
             dct_database,
             self.source_manifests(sorted(dct_database), start_version),
             serie,
             lst_known,
+        )
+        from script.odoo.migration import schema_behind_code as sbc
+
+        releve = sbc.scan(database_name, serie)
+        if releve["error"]:
+            print(
+                f"⚠️ {t('Cannot compare the stored fields with the columns of')}"
+                f" '{database_name}' : {releve['error']}"
+            )
+            return None
+        return merge_missing_columns(
+            dct, sbc.by_module(releve["rows"]), dct_database
         )
 
     def module_states(self, database_name):
@@ -6417,9 +6463,11 @@ class TodoUpgrade:
         devance la base.
 
         Le code d'un module peut être plus récent que la base : une
-        version de manifeste plus haute que latest_version, ou une
-        dépendance nouvelle que la base n'a pas. Odoo ne charge pas un tel
-        module, et le nettoyage verrait ses tables comme obsolètes. Un
+        version de manifeste plus haute que latest_version, une
+        dépendance nouvelle que la base n'a pas, ou un champ stocké sans
+        colonne à version égale. Odoo ne charge pas un tel module, ou
+        échoue à chaque lecture du modèle — le site source rend 500 —, et
+        le nettoyage verrait ses tables comme obsolètes. Un
         « -u » de ces seuls modules fait ce qu'Odoo fait à la mise à jour :
         button_upgrade installe les dépendances nouvelles, et les
         migrations du module à la version source tournent (un renommage de
@@ -6467,6 +6515,11 @@ class TodoUpgrade:
             detail = f"{info['db_version'] or '?'} → {info['code_version']}"
             if info["missing_depends"]:
                 detail += f", needs {', '.join(info['missing_depends'])}"
+            if info.get("missing_columns"):
+                colonnes = info["missing_columns"]
+                detail += f", missing columns: {', '.join(colonnes[:5])}" + (
+                    f" (+{len(colonnes) - 5})" if len(colonnes) > 5 else ""
+                )
             print(f"   {module} : {detail}")
             entree = dict(info, detail=detail)
             if bloque:
@@ -6512,10 +6565,15 @@ class TodoUpgrade:
                 ):
                     print(f"⧖ {t('Retrying alone:')} {module}")
                     lancer(module)
-        dct_after = self.code_ahead(database_name, start_version) or {}
+        dct_after = self.code_ahead(database_name, start_version)
         for module, entree in dct_result.items():
-            reste = dct_after.get(module)
-            if entree["status"] == "pending":
+            reste = (dct_after or {}).get(module)
+            if entree["status"] == "pending" and dct_after is None:
+                # Une relecture manquée ne prouve rien : le module n'est
+                # pas compté à jour.
+                entree["status"] = "failed"
+                entree["detail"] = f"{entree['detail']}; could not check after the update"
+            elif entree["status"] == "pending":
                 if reste is None:
                     entree["status"] = "updated"
                 elif reste["missing_depends"]:
