@@ -164,7 +164,7 @@ STEP_OWNED_KEY = {
         "module_actions",
         "restore_filestore",
     ),
-    2: ("state_1_update_all",),
+    2: ("state_1_update_all", "orphan_views"),
     4: (
         "obsolete_model_refs",
         "view_field_renames",
@@ -1073,6 +1073,11 @@ MSG_COMPANY_DEPENDENT_ASK = (
 MSG_UNIQUE_DUPLICATES_ASK = (
     "constraint(s) of the version would meet duplicate values and can stop"
     " the update. Rename the duplicates with a [2], [3] suffix? (Y/n)"
+)
+# La question de deactivate_orphan_views, entière pour la traduction.
+MSG_ORPHAN_VIEWS_ASK = (
+    "inherited view(s) are no longer declared by their module and can stop"
+    " the update before Odoo removes them. Deactivate them first? (Y/n)"
 )
 # La question de rename_view_fields, entière pour la traduction.
 MSG_VIEW_RENAMES_ASK = (
@@ -3036,6 +3041,9 @@ class TodoUpgrade:
         self.switch_odoo(odoo_actual_version)
 
         if self.needs_update_all(self.dct_progression, already_update_state_1):
+            # Une vue retirée du code est validée avec son parent rechargé
+            # avant qu'Odoo ne la supprime : elle fait tomber la mise à jour.
+            self.deactivate_orphan_views(database_name, start_version)
             self.purge_transient_records(database_name)
             status, cmd_executed = self.todo_upgrade_execute(
                 f"./script/addons/update_addons_all.sh {database_name}",
@@ -4066,6 +4074,9 @@ class TodoUpgrade:
                     # ou une tâche planifiée qui en vise un l'en empêche.
                     self.remove_obsolete_model_refs(
                         database_name_upgrade, f"{next_version}.0"
+                    )
+                    self.deactivate_orphan_views(
+                        database_name_upgrade, next_version
                     )
                     self.todo_upgrade_execute(
                         f"./script/addons/update_addons_all.sh {database_name_upgrade}",
@@ -5819,6 +5830,90 @@ class TodoUpgrade:
             if fait.get("error"):
                 r["error"] = fait["error"][-300:]
         noter(lignes, manuelles=manuelles)
+        return lignes
+
+    def deactivate_orphan_views(self, database_name, version):
+        """Les vues héritées que leur module ne déclare plus, désactivées
+        avant une mise à jour de tous les modules (orphan_views.py).
+
+        Odoo les supprime à la fin du chargement, mais les valide d'abord
+        avec leur parent rechargé : une ancre ou un champ disparu fait
+        tomber la mise à jour. La question vaut oui par défaut. Chaque vue
+        est gardée dans `orphan_views[base]` pour le rapport, avec son
+        action : deactivated, declined, failed ; un relevé vide ne
+        remplace pas un passage qui a déjà désactivé. Rend la liste, None
+        quand rien n'est à faire, False quand le relevé a échoué.
+        """
+        from script.odoo.migration import orphan_views as ov
+
+        def noter(lignes, erreur=""):
+            dct = dict(self.dct_progression.get("orphan_views") or {})
+            avant = dct.get(database_name) or {}
+            if not lignes and not erreur and isinstance(avant, dict):
+                lignes = [
+                    r
+                    for r in avant.get("rows") or []
+                    if isinstance(r, dict) and r.get("action") == "deactivated"
+                ]
+            dct[database_name] = {
+                "version": f"{ov.major(version)}.0",
+                "rows": lignes,
+                "error": erreur,
+            }
+            self.dct_progression["orphan_views"] = dct
+            faites = sum(1 for r in lignes if r.get("action") == "deactivated")
+            self.lst_command_executed.append(
+                f"# Orphan views on {database_name}:"
+                f" {faites}/{len(lignes)} deactivated"
+                + (f", check failed: {erreur}" if erreur else "")
+            )
+            self.dct_progression["command_executed"] = (
+                self.lst_command_executed
+            )
+            self.write_config()
+
+        rapport = ov.scan(database_name, version)
+        if rapport.get("error"):
+            print(
+                f"⚠️ {t('Cannot check the orphan views of')}"
+                f" '{database_name}' : {rapport['error'][-500:]}"
+            )
+            noter([], rapport["error"][-500:])
+            return False
+        lignes = [dict(r, action="") for r in rapport.get("rows") or []]
+        if not lignes:
+            print(
+                f"✅ {t('No inherited view left without its declaration')}"
+                f" (Odoo {ov.major(version)}.0) — '{database_name}'"
+            )
+            noter([])
+            return None
+        for r in lignes:
+            print(f"👻 {r['module']}.{r['name']} (#{r['id']} → #{r['parent']})")
+        reponse = (
+            self.ask(
+                f"💬 {len(lignes)} {t(MSG_ORPHAN_VIEWS_ASK)} : ",
+                default="y",
+            )
+            .strip()
+            .lower()
+        )
+        if reponse in ("n", "no", "non"):
+            for r in lignes:
+                r["action"] = "declined"
+            noter(lignes)
+            return lignes
+        fait = ov.apply(database_name, lignes)
+        if fait.get("error"):
+            print(
+                f"❌ {t('Deactivating the views failed, nothing changed')} :"
+                f" {fait['error'][-500:]}"
+            )
+        for r in lignes:
+            r["action"] = "failed" if fait.get("error") else "deactivated"
+            if fait.get("error"):
+                r["error"] = fait["error"][-300:]
+        noter(lignes)
         return lignes
 
     def remove_obsolete_model_refs(self, database_name, version):
