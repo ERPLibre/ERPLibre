@@ -3437,6 +3437,51 @@ def company_dependent_column_rows(progression):
     return lignes
 
 
+def primary_key_rows(progression):
+    """Les tables de modèle sans clé primaire, une ligne par table et par
+    base.
+
+    `primary_keys_restored` est écrit par le pilote : {base: {rows,
+    error}}. Un relevé tombé rend une ligne `check_failed` ; une base
+    sans table à signaler n'en rend aucune : la section ne dit que ce
+    qui a manqué.
+    """
+    lignes = []
+    dct = progression.get("primary_keys_restored") or {}
+    if not isinstance(dct, dict):
+        return lignes
+    for base, rec in dct.items():
+        if not isinstance(rec, dict):
+            continue
+        if rec.get("error"):
+            lignes.append(
+                {
+                    "database": base,
+                    "table": "",
+                    "action": "check_failed",
+                    "detail": str(rec["error"]),
+                }
+            )
+        for r in rec.get("rows") or []:
+            if not isinstance(r, dict):
+                continue
+            detail = str(r.get("error") or "")
+            if r.get("action") == "manual":
+                detail = (
+                    f"{r.get('nulls', 0)} null id, "
+                    f"{r.get('duplicates', 0)} duplicate id"
+                )
+            lignes.append(
+                {
+                    "database": base,
+                    "table": r.get("table") or "",
+                    "action": r.get("action") or "",
+                    "detail": detail,
+                }
+            )
+    return lignes
+
+
 def orphan_view_rows(progression):
     """Les vues héritées que leur module ne déclare plus, désactivées
     avant une mise à jour, une ligne par vue et par base.
@@ -3849,6 +3894,7 @@ def decisions(
         ),
         "unique_duplicates": unique_duplicate_rows(progression),
         "orphan_views": orphan_view_rows(progression),
+        "primary_keys_restored": primary_key_rows(progression),
         "cow_block_grafts": cow_block_graft_rows(progression),
         "module_actions": module_action_rows(progression),
         "answers": [
@@ -4597,6 +4643,22 @@ COMPANY_DEPENDENT_INTRO = (
     " never deleted, so the module script fills the new one."
 )
 
+PRIMARY_KEYS_INTRO = (
+    "Odoo creates every model table with a primary key on id. A table that"
+    " lost it still works in its version, but no foreign key to it can be"
+    " created, and the next hop that adds one fails. When no id is null or"
+    " repeated, the key is added back as Odoo names it."
+)
+
+# Ce qu'est devenue une ligne de `primary_keys_restored`.
+PRIMARY_KEYS_ACTION = {
+    "added": "Primary key added",
+    "declined": "Kept: declined",
+    "failed": "Failed, nothing changed",
+    "manual": "Kept: null or repeated id, to fix by hand",
+    "check_failed": "Check failed",
+}
+
 ORPHAN_VIEWS_INTRO = (
     "At the end of a module update, Odoo removes the views its code no"
     " longer declares, but validates them first with their reloaded parent:"
@@ -4762,6 +4824,19 @@ def company_dependent_column_row_html(r):
         f"<tr{classe}><td><code>{esc(r['database'])}</code></td>"
         f"<td>{esc(r['version'])}</td>"
         f"<td><code>{esc(r['column'])}</code></td>"
+        f"<td>{esc(action)}{esc(detail)}</td></tr>"
+    )
+
+
+def primary_key_row_html(r):
+    """Une ligne du tableau des clés primaires ; ce qui n'est pas ajouté
+    est surligné."""
+    action = t(PRIMARY_KEYS_ACTION.get(r["action"], r["action"]))
+    classe = "" if r["action"] == "added" else " class='s-modified'"
+    detail = f" — {r['detail']}" if r["detail"] else ""
+    return (
+        f"<tr{classe}><td><code>{esc(r['database'])}</code></td>"
+        f"<td><code>{esc(r['table'])}</code></td>"
         f"<td>{esc(action)}{esc(detail)}</td></tr>"
     )
 
@@ -5102,6 +5177,17 @@ def decisions_html(report):
             f"<th>{esc(t('Version'))}</th><th>{esc(t('Column'))}</th>"
             f"<th>{esc(t('Action'))}</th></tr>"
             + "".join(company_dependent_column_row_html(r) for r in colonnes)
+            + "</table>"
+        )
+    cles = d.get("primary_keys_restored") or []
+    if cles:
+        out.append(
+            f"<h3>{esc(t('Primary keys restored'))} ({len(cles)})</h3>"
+            f"<p class='sub'>{esc(t(PRIMARY_KEYS_INTRO))}</p>"
+            f"<table><tr><th>{esc(t('Database'))}</th>"
+            f"<th>{esc(t('Table'))}</th>"
+            f"<th>{esc(t('Action'))}</th></tr>"
+            + "".join(primary_key_row_html(r) for r in cles)
             + "</table>"
         )
     orphelines = d.get("orphan_views") or []
