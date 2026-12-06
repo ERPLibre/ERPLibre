@@ -11,6 +11,8 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Ajouté
 
+- Le « Tableau de bord des migrations » compte son lot au-dessus de la liste des bases : le total, combien sont en cours à la fois (en marche ou en attente d'une réponse), puis le détail par état avec les icônes de la colonne État — `🗂 9 base(s) dans le lot · 6 en cours — ▶ 4  ⏳ 2  ✅ 3`. Le compte porte sur tout le lot, filtre ou non.
+
 - `script/database/db_archive_outbound.py -d <base> [--apply]` archive, par `odoo shell` et d'Odoo 8 à 19, les serveurs de courriel, les sauvegardes planifiées d'OCA `auto_backup` et les fournisseurs de paiement d'une copie de base, au lieu de les supprimer comme les modules `disable_*` : chacun revient d'un clic. La migration le propose, Oui par défaut, quand la neutralisation est ignorée
 - La migration d'une base refuse de démarrer quand une autre migration tourne déjà dans le même checkout, en donnant le processus qui la tient : un checkout n'a qu'une version d'Odoo active et qu'un fichier de progression. Le verrou part avec le processus, même tué. À l'invite du nom de base, la migration liste les bases existantes qu'elle supprimerait et recréerait — la base restaurée, avec ou sans `_neutralize`, et chaque `<base>_upgrade_N` — ; Entrée les écrase, par défaut, ou un autre nom est vérifié à son tour
 - L'état d'une migration de base — sa progression et son verrou — vit dans `private/migration/` du checkout, ignoré par git, et non plus dans `.venv.erplibre/` : un checkout de travail qui lie le venv du principal ne partage plus la reprise de sa migration. La progression laissée à l'ancien emplacement est déplacée au premier lancement, sauf quand `.venv.erplibre` est un lien vers un autre checkout

@@ -31433,6 +31433,10 @@ TRANSLATIONS = {
         "fr": "Écrasera des bases existantes :",
         "en": "Will overwrite existing databases:",
     },
+    "database(s) in the batch": {
+        "fr": "base(s) dans le lot",
+        "en": "database(s) in the batch",
+    },
     "Migration dashboard": {
         "fr": "📊 Tableau de bord des migrations",
         "en": "📊 Migration dashboard",

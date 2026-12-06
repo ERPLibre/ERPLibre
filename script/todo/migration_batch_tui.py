@@ -100,6 +100,31 @@ def fallback(pending):
     return None
 
 
+def count_line(statuses):
+    """Le compte du lot, au-dessus de sa liste : « 🗂 9 bases · 6 en cours
+    — ▶ 4  ⏳ 2  ✅ 3 ». « En cours » réunit celles qui tournent et celles
+    qui attendent une réponse : ce qui migre à la fois. Le détail suit
+    l'ordre et les icônes de la colonne État, un état absent n'y figure
+    pas. "" pour un lot vide."""
+    if not statuses:
+        return ""
+    comptes = {}
+    for st in statuses:
+        comptes[st["status"]] = comptes.get(st["status"], 0) + 1
+    en_cours = comptes.get(migration_batch.STATUS_RUNNING, 0) + comptes.get(
+        migration_batch.STATUS_WAITING, 0
+    )
+    detail = "  ".join(
+        f"{STATUS_LABEL[etat][0]} {comptes[etat]}"
+        for etat in STATUS_LABEL
+        if comptes.get(etat)
+    )
+    return (
+        f"🗂 {len(statuses)} {t('database(s) in the batch')}"
+        f" · {en_cours} {t('in progress')} — {detail}"
+    )
+
+
 def resource_line(res, est=None):
     """Le bandeau des ressources : mémoire, cœurs, charge, disque, et ce
     que le lot demande quand `est` (migration_batch.estimate) est donné."""
@@ -452,6 +477,7 @@ CSS = """
 #dash_body { height: 1fr; }
 #side { height: 100%; border-right: solid $accent; }
 #entries { height: 1fr; }
+#count { margin: 0 0 1 0; }
 #filter { display: none; }
 #filter.shown { display: block; }
 #main { width: 1fr; }
@@ -1330,6 +1356,7 @@ def build_app(pending, principal=None):
                         ),
                         id="filter",
                     )
+                    yield Static("", id="count")
                     yield DataTable(id="entries", cursor_type="row")
                 with Vertical(id="main"):
                     yield Static("", id="elapsed")
@@ -1446,6 +1473,9 @@ def build_app(pending, principal=None):
                     table.move_cursor(row=sessions.index(self.session))
             self.query_one("#resources", Static).update(
                 Text(resource_line(migration_batch.resources(principal)))
+            )
+            self.query_one("#count", Static).update(
+                Text(count_line(self.all_statuses))
             )
             self.refresh_modes()
             self.refresh_selected()

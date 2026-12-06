@@ -11,6 +11,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Added
 
+- The « Migration dashboard » counts its batch above the list of databases: the total, how many are in progress at once (running or waiting for an answer), then the breakdown by state with the icons of the State column — `🗂 9 database(s) in the batch · 6 in progress — ▶ 4  ⏳ 2  ✅ 3`. The count covers the whole batch, filter or not.
+
 - `script/database/db_archive_outbound.py -d <database> [--apply]` archives, through `odoo shell` and from Odoo 8 to 19, the mail servers, OCA `auto_backup`'s scheduled backups and the payment providers of a database copy, instead of deleting them as the `disable_*` modules do: each comes back with a click. The migration offers it, Yes by default, when the neutralization is skipped
 - The database migration refuses to start while another migration runs in the same checkout, and names the process holding it: a checkout has a single active Odoo version and a single progress file. The lock goes with the process, even a killed one. At the database name prompt, the migration lists the existing databases it would drop and recreate — the restored database, with or without `_neutralize`, and every `<base>_upgrade_N`; Enter overwrites them, the default, or another name is checked in turn
 - A database migration's state — its progress and its lock — lives in the checkout's `private/migration/`, ignored by git, no longer in `.venv.erplibre/`: a working checkout that links the main checkout's venv no longer shares its migration's resume. Progress left at the former location moves on first launch, unless `.venv.erplibre` is a link to another checkout

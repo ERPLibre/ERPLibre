@@ -127,6 +127,21 @@ class TestFonctionsPures(Isolation, unittest.TestCase):
         self.assertEqual(tui.zip_files(a), [a])
         self.assertEqual(tui.zip_files(os.path.join(self.racine, "nope")), [])
 
+    def test_count_line(self):
+        st = [
+            {"status": migration_batch.STATUS_RUNNING},
+            {"status": migration_batch.STATUS_RUNNING},
+            {"status": migration_batch.STATUS_WAITING},
+            {"status": migration_batch.STATUS_DONE},
+            {"status": migration_batch.STATUS_FAILED},
+        ]
+        self.assertEqual(
+            tui.count_line(st),
+            "🗂 5 database(s) in the batch · 3 in progress"
+            " — ▶ 2  ⏳ 1  ✅ 1  ❌ 1",
+        )
+        self.assertEqual(tui.count_line([]), "")
+
     def test_status_cells(self):
         cellules = tui.status_cells(
             {"database": "a"},
@@ -775,6 +790,17 @@ class TestTableauDeBord(Isolation, AsyncCase):
             self.assertIn(
                 "Continue?", str(app.screen.query_one("#prompt").render())
             )
+
+    async def test_le_compte_du_lot_au_dessus_de_la_liste(self):
+        app = self.app()
+        async with app.run_test(size=(200, 50)) as pilot:
+            await pilot.pause()
+            compte = str(app.screen.query_one("#count").render())
+            # alpha attend une réponse, beta tourne : deux à la fois.
+            self.assertIn("2 database(s) in the batch", compte)
+            self.assertIn("2 in progress", compte)
+            self.assertIn("▶ 1", compte)
+            self.assertIn("⏳ 1", compte)
 
     async def test_la_reponse_part_dans_la_session(self):
         app = self.app()
