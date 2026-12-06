@@ -1513,6 +1513,41 @@ class TestLeServiceDeLAgentInvite(unittest.TestCase):
                     self.assertEqual(0, fini.returncode, fini.stderr)
                     self.assertIn("qemu-guest-agent", trace.read_text())
 
+    def test_the_installed_agent_is_started_and_a_failure_still_fails(self):
+        """Le service de l'agent est statique, lancé par udev à l'apparition
+        de son port virtio, déjà là avant le paquet : l'installation le
+        démarre elle-même, et seulement si elle a réussi."""
+        import os
+        import shutil
+        import tempfile
+
+        script = self._script()
+        for code in (0, 1):
+            with self.subTest(code=code), tempfile.TemporaryDirectory() as tmp:
+                faux = pathlib.Path(tmp)
+                os.symlink(shutil.which("sh"), faux / "sh")
+                trace = faux / "trace"
+                for outil, rc in (("apt-get", code), ("systemctl", 0)):
+                    (faux / outil).write_text(
+                        f'#!/bin/sh\necho "$0 $*" >> "{trace}"\nexit {rc}\n',
+                        encoding="utf-8",
+                    )
+                    (faux / outil).chmod(0o755)
+                fini = subprocess.run(
+                    [str(faux / "sh"), "-c", script],
+                    env={"PATH": str(faux)},
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                )
+                lu = trace.read_text()
+                if code == 0:
+                    self.assertEqual(0, fini.returncode, fini.stderr)
+                    self.assertIn("systemctl start qemu-guest-agent", lu)
+                else:
+                    self.assertNotEqual(0, fini.returncode)
+                    self.assertNotIn("systemctl", lu)
+
 
 class TestLeVerrouAptNeCoutePasDesMinutes(unittest.TestCase):
     """« Impossible d'obtenir le verrou /var/lib/apt/lists/lock. Il est

@@ -5735,13 +5735,21 @@ def build_cloud_config(
         # d'un gestionnaire absent, qui rend 127 sous dash — et le service
         # finit en échec après avoir posé l'agent. Le nom du service est celui
         # qu'attend _qemu_cloud_init_wait, côté hôte.
+        #
+        # L'agent est DÉMARRÉ une fois posé. Son service est statique : udev le
+        # lance quand le port virtio org.qemu.guest_agent.0 apparaît, et ce
+        # port existait avant le paquet. Les « systemctl enable/restart » qui
+        # suivent passent, eux, avant la fin de l'installation : sans ce
+        # démarrage, l'agent n'existe qu'au redémarrage suivant.
         "  - command -v qemu-ga >/dev/null 2>&1 ||"
         " systemd-run --no-block --unit=erplibre-qga --collect"
-        " /bin/sh -c '{ command -v apt-get >/dev/null && { apt-get update -qq"
+        " /bin/sh -c '{ { command -v apt-get >/dev/null && { apt-get update -qq"
         " || true; apt-get install -y qemu-guest-agent; }; }"
         " || { command -v dnf >/dev/null && dnf install -y qemu-guest-agent; }"
         " || { command -v pacman >/dev/null && pacman -Sy --noconfirm"
-        " qemu-guest-agent; }' 2>/dev/null"
+        " qemu-guest-agent; }; } && { systemctl start qemu-guest-agent"
+        " 2>/dev/null || systemctl start qemu-ga 2>/dev/null || true; }'"
+        " 2>/dev/null"
         " || (command -v apt-get >/dev/null && (timeout 120 apt-get update -qq"
         " || true; timeout 300 apt-get install -y qemu-guest-agent)) ||"
         " (command -v dnf >/dev/null && timeout 300 dnf install -y"
