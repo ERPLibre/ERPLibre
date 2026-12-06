@@ -29634,6 +29634,135 @@ TRANSLATIONS = {
         "fr": "Compilation annulée.",
         "en": "Build cancelled.",
     },
+    # Mobile : tests uiautomator
+    "Mobile app": {
+        "fr": "Application mobile",
+        "en": "Mobile app",
+    },
+    "uiautomator tests": {
+        "fr": "Tests uiautomator",
+        "en": "uiautomator tests",
+    },
+    "Run the migration history test (read-only)": {
+        "fr": "🗃️ Lancer le test de l'historique des migrations (lecture seule)",
+        "en": "🗃️ Run the migration history test (read-only)",
+    },
+    "Run create and sync (writes to the server)": {
+        "fr": "☁️ Lancer créer et synchroniser (écrit sur le serveur)",
+        "en": "☁️ Run create and sync (writes to the server)",
+    },
+    "Run the sync star checks (writes to the server)": {
+        "fr": "⭐ Lancer les vérifications ⭐ de la synchro (écrit sur le serveur)",
+        "en": "⭐ Run the sync ⭐ checks (writes to the server)",
+    },
+    "Run every scenario (writes to the server)": {
+        "fr": "▶️ Lancer tous les scénarios (écrit sur le serveur)",
+        "en": "▶️ Run every scenario (writes to the server)",
+    },
+    "Configure the tests (sync server, project)": {
+        "fr": "⚙️ Configurer les tests (serveur de synchro, projet)",
+        "en": "⚙️ Configure the tests (sync server, project)",
+    },
+    "List the scenarios": {
+        "fr": "📋 Lister les scénarios",
+        "en": "📋 List the scenarios",
+    },
+    "The mobile app is not cloned: {path} is missing.": {
+        "fr": "L'application mobile n'est pas clonée : {path} manque.",
+        "en": "The mobile app is not cloned: {path} is missing.",
+    },
+    "No uiautomator tests in the mobile app: {path} is missing (a branch without them?).": {
+        "fr": "Aucun test uiautomator dans l'application mobile : {path} manque (une branche qui ne les a pas ?).",
+        "en": "No uiautomator tests in the mobile app: {path} is missing (a branch without them?).",
+    },
+    "Several devices are ready, run the tests on:": {
+        "fr": "Plusieurs appareils sont prêts, lancer les tests sur :",
+        "en": "Several devices are ready, run the tests on:",
+    },
+    "Tests cancelled.": {
+        "fr": "Tests annulés.",
+        "en": "Tests cancelled.",
+    },
+    "Sync server:": {
+        "fr": "Serveur de synchro :",
+        "en": "Sync server:",
+    },
+    "Project:": {
+        "fr": "Projet :",
+        "en": "Project:",
+    },
+    "(panel default)": {
+        "fr": "(défaut du panneau)",
+        "en": "(panel default)",
+    },
+    "No sync server configured: the checks that sync are skipped (Configure the tests sets it).": {
+        "fr": "Aucun serveur de synchro configuré : les vérifications qui synchronisent sont ignorées (Configurer les tests le règle).",
+        "en": "No sync server configured: the checks that sync are skipped (Configure the tests sets it).",
+    },
+    "These scenarios create notes on the phone and sync them to this server, where they stay.": {
+        "fr": "Ces scénarios créent des notes sur le téléphone et les synchronisent vers ce serveur, où elles restent.",
+        "en": "These scenarios create notes on the phone and sync them to this server, where they stay.",
+    },
+    "Without a server nothing is written to one: only the checks that need no server run, the others are reported as skipped.": {
+        "fr": "Sans serveur, rien n'est écrit sur un serveur : seules les vérifications qui n'en ont pas besoin tournent, les autres sont indiquées ignorées.",
+        "en": "Without a server nothing is written to one: only the checks that need no server run, the others are reported as skipped.",
+    },
+    "uiautomator tests interrupted (Ctrl+C).": {
+        "fr": "Tests uiautomator interrompus (Ctrl+C).",
+        "en": "uiautomator tests interrupted (Ctrl+C).",
+    },
+    "Line {number} has no '=': run.py refuses this file. Fix or remove it by hand; nothing saved.": {
+        "fr": "La ligne {number} n'a pas de « = » : run.py refuse ce fichier. Corrigez-la ou retirez-la à la main ; rien n'est enregistré.",
+        "en": "Line {number} has no '=': run.py refuses this file. Fix or remove it by hand; nothing saved.",
+    },
+    "Run them? (y/N): ": {
+        "fr": "Les lancer ? (o/N) : ",
+        "en": "Run them? (y/N): ",
+    },
+    "uiautomator tests: nothing failed (a skipped check does not fail).": {
+        "fr": "Tests uiautomator : rien n'a échoué (une vérification ignorée n'échoue pas).",
+        "en": "uiautomator tests: nothing failed (a skipped check does not fail).",
+    },
+    "uiautomator tests: a check failed; its screenshot and screen dump are under test-uiautomator/out/.": {
+        "fr": "Tests uiautomator : une vérification a échoué ; sa capture et le dump de l'écran sont dans test-uiautomator/out/.",
+        "en": "uiautomator tests: a check failed; its screenshot and screen dump are under test-uiautomator/out/.",
+    },
+    "uiautomator tests could not start: unknown scenario, no phone, or screen locked.": {
+        "fr": "Les tests uiautomator n'ont pas pu démarrer : scénario inconnu, aucun téléphone ou écran verrouillé.",
+        "en": "uiautomator tests could not start: unknown scenario, no phone, or screen locked.",
+    },
+    "uiautomator tests ended with code {code}.": {
+        "fr": "Les tests uiautomator se sont terminés avec le code {code}.",
+        "en": "uiautomator tests ended with code {code}.",
+    },
+    "Configuration file:": {
+        "fr": "Fichier de configuration :",
+        "en": "Configuration file:",
+    },
+    "The environment variable {key} overrides this value.": {
+        "fr": "La variable d'environnement {key} l'emporte sur cette valeur.",
+        "en": "The environment variable {key} overrides this value.",
+    },
+    "Sync server URL, as the app sync panel shows it": {
+        "fr": "URL du serveur de synchro, telle que le panneau de synchro de l'application l'affiche",
+        "en": "Sync server URL, as the app sync panel shows it",
+    },
+    "Expected a URL starting with http:// or https://: nothing saved.": {
+        "fr": "URL attendue commençant par http:// ou https:// : rien n'est enregistré.",
+        "en": "Expected a URL starting with http:// or https://: nothing saved.",
+    },
+    "Project of the new task (optional)": {
+        "fr": "Projet de la nouvelle tâche (facultatif)",
+        "en": "Project of the new task (optional)",
+    },
+    "Configuration saved:": {
+        "fr": "Configuration enregistrée :",
+        "en": "Configuration saved:",
+    },
+    "{label} [{current}], Enter keeps it, - clears it: ": {
+        "fr": "{label} [{current}], Entrée la garde, - la vide : ",
+        "en": "{label} [{current}], Enter keeps it, - clears it: ",
+    },
 }
 
 

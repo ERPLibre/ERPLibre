@@ -460,16 +460,22 @@ def logcat_clear(serial, adb="adb", run=None):
     return code == 0, sortie.strip()
 
 
-def log_path(racine, maintenant):
-    """`<racine>/private/mobile/logcat_<AAAAMMJJ-HHMMSS>.log`.
+def private_dir(racine):
+    """`<racine>/private/mobile`, créé au besoin et remis en 0700.
 
-    Le dossier est créé en 0700 : un journal de téléphone peut porter des
-    données personnelles, et `private/` est le seul endroit du dépôt qui
-    en accepte."""
+    Ce qui s'y écrit — journal de téléphone, configuration des tests —
+    peut porter des données personnelles ou l'adresse d'un serveur, et
+    `private/` est le seul endroit du dépôt qui en accepte."""
     dossier = Path(racine) / "private" / "mobile"
     dossier.mkdir(parents=True, exist_ok=True)
     os.chmod(dossier, 0o700)
-    return dossier / f"logcat_{maintenant:%Y%m%d-%H%M%S}.log"
+    return dossier
+
+
+def log_path(racine, maintenant):
+    """`<racine>/private/mobile/logcat_<AAAAMMJJ-HHMMSS>.log`, le dossier
+    créé par private_dir."""
+    return private_dir(racine) / f"logcat_{maintenant:%Y%m%d-%H%M%S}.log"
 
 
 def open_log(chemin):

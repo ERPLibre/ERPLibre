@@ -532,7 +532,8 @@ class TestStreamDeckMenuNumbering(MenuCoherence, unittest.TestCase):
 
 class TestMobileMenuNumbering(MenuCoherence, unittest.TestCase):
     """Le menu Mobile, dans script/todo/mobile_menu.py : appareils, adb
-    par Wi-Fi, journaux, en trois sections."""
+    par Wi-Fi, journaux, compilation de l'application et tests
+    uiautomator, en cinq sections."""
 
     SOURCE = TODO_DIR / "mobile_menu.py"
     ENTRY = "def prompt_execute_mobile(self):"
@@ -545,6 +546,13 @@ class TestMobileMenuNumbering(MenuCoherence, unittest.TestCase):
         "Pair without a cable": "_mobile_pair",
         "Disconnect the Wi-Fi devices": "_mobile_disconnect",
         "Show the phone logs": "_mobile_logs",
+        "Mobile - Compile and run software": "_mobile_compile_and_run",
+        "Run the migration history test": "_mobile_uia_history",
+        "Run create and sync": "_mobile_uia_create_and_sync",
+        "Run the sync star checks": "_mobile_uia_stars",
+        "Run every scenario": "_mobile_uia_all",
+        "Configure the tests": "_mobile_uia_configure",
+        "List the scenarios": "_mobile_uia_list",
     }
 
 
