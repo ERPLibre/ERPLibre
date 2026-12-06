@@ -132,12 +132,16 @@
 |---|---|---|
 | `TestProcDesc` | 3 | Process description formatting (pid, cmdline, username) |
 | `TestGetAncestry` | 3 | Parent process chain walking (stops at pid 1, ppid 0) |
-| `TestChooseTarget` | 3 | Target process selection (detection of `./run.sh`, `./odoo_bin.sh`) |
+| `TestChooseTarget` | 5 | Target selection (`run.sh`, `odoo_bin.sh`), `--nb_parent` never past a protected process |
+| `TestLaCibleReconnue` | 7 | Default target: the highest ancestor recognized as the Odoo execution, an IDE or a shell above it spared |
+| `TestLeProgrammeExecute` | 8 | The program run: argv[0], or what a shell, python, coverage or debugpy runs after its options |
+| `TestLeServiceSystemd` | 4 | systemd `.service` unit read from the cgroup (v1, v2, user), terminal and SSH sessions excluded |
+| `TestLaQuestion` | 3 | Interactive choice: default, protected index refused, cancel |
+| `TestLeDeroule` | 8 | `main()` end to end: wrapper tree, systemd refusal, access denied, SIGKILL on confirmed trees only |
 | `TestKillProcess` | 2 | Process termination (gentle terminate vs force kill) |
-| `TestKillTree` | 3 | Recursive process tree killing (children first) |
+| `TestStopProcs` | 5 | Tree stopping (children first), survivors and access denied collected |
 | `TestFindListeners` | 5 | Network socket enumeration by port (filtering, deduplication) |
-| `TestProtectedNames` | 2 | System process protection (systemd, gnome-shell, sshd) |
-| `TestStopParentKill` | 2 | Wrapper script detection |
+| `TestProtectedNames` | 4 | System process protection (systemd, gnome-shell, sshd, editors) |
 
 **Mocks**: `_make_proc()` creates mocked `psutil.Process` objects, `@patch` on psutil functions
 
@@ -150,12 +154,16 @@
 |---|---|---|
 | `TestProcDesc` | 3 | Formatage de description de processus (pid, cmdline, username) |
 | `TestGetAncestry` | 3 | Remontée de la chaîne de processus parents (arrêt à pid 1, ppid 0) |
-| `TestChooseTarget` | 3 | Sélection du processus cible (détection de `./run.sh`, `./odoo_bin.sh`) |
+| `TestChooseTarget` | 5 | Sélection de la cible (`run.sh`, `odoo_bin.sh`), `--nb_parent` jamais au-delà d'un processus protégé |
+| `TestLaCibleReconnue` | 7 | Cible par défaut : le plus haut ancêtre reconnu comme l'exécution d'Odoo, un IDE ou un shell au-dessus épargnés |
+| `TestLeProgrammeExecute` | 8 | Le programme exécuté : argv[0], ou ce que lance un shell, python, coverage ou debugpy après ses options |
+| `TestLeServiceSystemd` | 4 | Unité systemd `.service` lue dans le cgroup (v1, v2, utilisateur), sessions de terminal et SSH exclues |
+| `TestLaQuestion` | 3 | Choix interactif : défaut, index protégé refusé, annulation |
+| `TestLeDeroule` | 8 | `main()` de bout en bout : arbre du wrapper, refus systemd, accès refusé, SIGKILL sur les seuls arbres confirmés |
 | `TestKillProcess` | 2 | Terminaison de processus (gentle terminate vs force kill) |
-| `TestKillTree` | 3 | Kill récursif de l'arbre de processus (enfants d'abord) |
+| `TestStopProcs` | 5 | Arrêt d'un arbre (enfants d'abord), survivants et refus d'accès recueillis |
 | `TestFindListeners` | 5 | Énumération des sockets réseau par port (filtrage, dédoublonnage) |
-| `TestProtectedNames` | 2 | Protection des processus système (systemd, gnome-shell, sshd) |
-| `TestStopParentKill` | 2 | Détection des scripts wrapper |
+| `TestProtectedNames` | 4 | Protection des processus système (systemd, gnome-shell, sshd, éditeurs) |
 
 **Mocks** : `_make_proc()` crée des objets `psutil.Process` mockés, `@patch` sur les fonctions psutil
 
