@@ -26,6 +26,7 @@ from pathlib import Path
 from unittest import mock
 
 from script.odoo.migration import report_migration as rm
+from script.odoo.migration import schema_behind_code as sbc
 from script.todo import todo_upgrade as tu
 from script.todo.todo_i18n import t
 from script.todo.todo_upgrade import TodoUpgrade
@@ -731,8 +732,12 @@ class TestUpdateCodeAhead(unittest.TestCase):
         obj.source_manifests = lambda lst, version: {
             "x_edit": {"version": "2.2.2", "depends": ["x_new", "x_abs"]}
         }
+        with mock.patch.object(
+            sbc, "scan", return_value={"rows": [], "error": ""}
+        ):
+            rendu = TodoUpgrade.code_ahead(obj, "base_x", 12)
         self.assertEqual(
-            TodoUpgrade.code_ahead(obj, "base_x", 12),
+            rendu,
             {
                 "x_edit": {
                     "db_version": "12.0.1.1.0",

@@ -31161,6 +31161,14 @@ TRANSLATIONS = {
         "fr": "module installé non chargé",
         "en": "installed module not loaded",
     },
+    "Cannot compare the stored fields with the columns of": {
+        "fr": "Impossible de comparer les champs stockés aux colonnes de",
+        "en": "Cannot compare the stored fields with the columns of",
+    },
+    "Every stored field has its column": {
+        "fr": "Chaque champ stocké a sa colonne",
+        "en": "Every stored field has its column",
+    },
     "Cannot compare the code with the database": {
         "fr": "Impossible de comparer le code à la base",
         "en": "Cannot compare the code with the database",
