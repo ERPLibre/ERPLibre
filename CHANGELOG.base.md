@@ -926,6 +926,8 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## Corrigé
 <!-- [en] -->
 
+- The 14 → 15 migration fix is now `script/odoo/migration/fix_migration_odoo140_to_odoo150.sql`, run through psql like the other hops, instead of a script piped into the Odoo 15 shell: on the still-14 schema, the 15 registry reads columns that 15 adds (`res_partner.plan_to_change_bike` with fleet installed) and the shell stopped before running a single line. The parts that need an optional table (stock, `ir_asset`) check it first.
+
 - A database without the website module no longer stops at the 14 → 15 hop: the migration fix and `reset_stale_cow_views.py` read `ir_ui_view.website_id`, which only that module creates, and now get null instead of « column "website_id" does not exist ». On a failed command, the error menu proposes the COW reset by default only when the database has website views, and keeps only lines shaped like view keys: a traceback no longer turns into a list of copies to reset.
 
 - A model table that lost its primary key (a backup that does not declare `mail_message_pkey`) no longer stops the next hop on « there is no unique constraint matching given keys for referenced table »: at step 1 and before each clone, ahead of the foreign key repair, `script/odoo/migration/missing_primary_keys.py -d <database> [--apply]` lists the tables whose integer `id` comes from a sequence and that neither a primary key nor a unique index on `id` covers, and adds `PRIMARY KEY (id)`, named as Odoo does, behind a question (Yes by default), when no `id` is null or repeated; otherwise the table is only reported. The report lists them under « Primary keys restored ».
@@ -1200,6 +1202,8 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The QEMU install monitor no longer creates an empty `.venv.erplibre` when it is missing, which then passed for an installed venv, and the test suite no longer appends fake installs to the real install history, which skewed its averages and the ETA. `EL_QEMU_STATS_FILE` sets the history file. The view_type and 12-to-13 migration tests name their PostgreSQL database per process and drop those of dead runs, so concurrent runs no longer drop each other's; the manifest add_existing test no longer depends on two clones falling in the same second, and the cache unit test no longer reads the host's purge settings
 
 <!-- [fr] -->
+
+- Le correctif de migration 14 → 15 est désormais `script/odoo/migration/fix_migration_odoo140_to_odoo150.sql`, passé par psql comme celui des autres paliers, au lieu d'un script donné au shell d'Odoo 15 : sur le schéma encore 14, le registre de la 15 lit des colonnes que la 15 ajoute (`res_partner.plan_to_change_bike` avec fleet installé) et le shell tombait avant d'exécuter une ligne. Les parties qui supposent une table optionnelle (stock, `ir_asset`) la vérifient d'abord.
 
 - Une base sans le module website ne s'arrête plus au palier 14 → 15 : le correctif de migration et `reset_stale_cow_views.py` lisent `ir_ui_view.website_id`, que seul ce module crée, et obtiennent désormais null au lieu de « column "website_id" does not exist ». Sur une commande en échec, le menu d'erreur ne propose la réinitialisation COW par défaut que si la base a des vues de site, et ne garde que les lignes qui ont la forme d'une clé de vue : une trace ne devient plus une liste de copies à réinitialiser.
 

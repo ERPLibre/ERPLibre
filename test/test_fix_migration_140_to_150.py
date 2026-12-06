@@ -2,17 +2,18 @@
 # © 2021-2026 TechnoLibre (http://www.technolibre.ca)
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
 
-"""Le correctif de palier 14 → 15, son SQL exécuté contre un vrai PostgreSQL.
+"""Le correctif de palier 14 → 15, exécuté par psql contre un vrai
+PostgreSQL, comme le pilote le passe.
 
 En 15, le post-migration de stock écrit return_type_id sur chaque entrepôt,
 et cette écriture revérifie toutes ses relations check_company. Le correctif
 rend partagée l'adresse d'un entrepôt tenue par une autre société, et
-réaligne la société des routes de l'entrepôt. Le fichier est passé au shell
-d'Odoo, qui fournit `env` : le test en lit les requêtes par `ast`, sans
-l'exécuter.
+réaligne la société des routes de l'entrepôt. Il passe par psql et non par
+le shell d'Odoo 15 : sur un schéma 14, le registre de la 15 lit des
+colonnes qui n'existent pas encore.
 """
 
-import ast
+import json
 import os
 import shutil
 import subprocess
@@ -24,22 +25,17 @@ CORRECTIF = os.path.join(
     "script",
     "odoo",
     "migration",
-    "fix_migration_odoo140_to_odoo150.py",
+    "fix_migration_odoo140_to_odoo150.sql",
 )
 
-
-def requetes():
-    """Rend {nom: SQL} des constantes SQL_* du correctif."""
-    with open(CORRECTIF, encoding="utf-8") as fichier:
-        arbre = ast.parse(fichier.read())
-    return {
-        noeud.targets[0].id: noeud.value.value
-        for noeud in arbre.body
-        if isinstance(noeud, ast.Assign)
-        and isinstance(noeud.targets[0], ast.Name)
-        and noeud.targets[0].id.startswith("SQL_")
-    }
-
+# Les tables que le correctif lit toujours : modules, données, vues,
+# paramètres. Les tables de stock, optionnelles, s'y ajoutent.
+TABLES_TOUJOURS = (
+    "ir_module_module",
+    "ir_model_data",
+    "ir_ui_view",
+    "ir_config_parameter",
+)
 
 TABLES = (
     "stock_picking_type",
@@ -85,11 +81,46 @@ class TestSocietesEntrepot(unittest.TestCase):
         return fait.stdout.strip()
 
     def appliquer(self):
-        for requete in requetes().values():
-            self.sql(requete)
+        fait = subprocess.run(
+            [
+                "psql",
+                "-X",
+                "-w",
+                "-q",
+                "-v",
+                "ON_ERROR_STOP=1",
+                "-d",
+                self.BASE,
+                "-f",
+                CORRECTIF,
+            ],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(fait.returncode, 0, fait.stderr)
+        return fait.stderr
 
     def setUp(self):
-        self.sql("DROP TABLE IF EXISTS " + ", ".join(TABLES))
+        self.sql(
+            "DROP TABLE IF EXISTS " + ", ".join(TABLES + TABLES_TOUJOURS)
+        )
+        self.sql(
+            "CREATE TABLE ir_module_module (id serial PRIMARY KEY,"
+            " name varchar, state varchar)"
+        )
+        self.sql(
+            "CREATE TABLE ir_model_data (id serial PRIMARY KEY,"
+            " module varchar, name varchar, model varchar, res_id integer)"
+        )
+        self.sql(
+            "CREATE TABLE ir_ui_view (id serial PRIMARY KEY, key varchar,"
+            " arch_db text, active boolean)"
+        )
+        self.sql(
+            "CREATE TABLE ir_config_parameter (id serial PRIMARY KEY,"
+            " key varchar UNIQUE, value text, create_date timestamp,"
+            " write_date timestamp)"
+        )
         self.sql(
             "CREATE TABLE res_partner (id serial PRIMARY KEY,"
             " company_id integer)"
@@ -150,15 +181,42 @@ class TestSocietesEntrepot(unittest.TestCase):
             f"SELECT company_id FROM stock_location_route WHERE id = {route}"
         )
 
-    def test_constants_are_found(self):
-        self.assertEqual(
-            sorted(requetes()),
-            [
-                "SQL_ADRESSE_ENTREPOT",
-                "SQL_ROUTES_ENTREPOT",
-                "SQL_SEQUENCES_TYPES",
-            ],
+    def test_the_driver_runs_it_through_psql(self):
+        # Le pilote prend le .sql avant le .py : un .py resté à côté
+        # repasserait par le shell d'Odoo 15.
+        self.assertFalse(os.path.exists(CORRECTIF[: -len(".sql")] + ".py"))
+
+    def test_without_stock_the_warehouse_part_is_skipped(self):
+        self.sql("DROP TABLE " + ", ".join(TABLES))
+        self.appliquer()
+
+    def test_an_uninstalled_project_type_record_is_removed(self):
+        module = self.sql(
+            "INSERT INTO ir_module_module (name, state)"
+            " VALUES ('project_type', 'uninstalled') RETURNING id"
         )
+        self.sql(
+            "INSERT INTO ir_model_data (module, name, model, res_id) VALUES"
+            f" ('base', 'module_project_type', 'ir.module.module', {module})"
+        )
+        self.appliquer()
+        self.assertEqual(self.sql("SELECT count(*) FROM ir_module_module"), "0")
+        self.assertEqual(self.sql("SELECT count(*) FROM ir_model_data"), "0")
+
+    def test_an_installed_project_type_stops_the_hop(self):
+        self.sql(
+            "INSERT INTO ir_module_module (name, state)"
+            " VALUES ('project_type', 'installed')"
+        )
+        fait = subprocess.run(
+            ["psql", "-X", "-w", "-q", "-v", "ON_ERROR_STOP=1",
+             "-d", self.BASE, "-f", CORRECTIF],
+            capture_output=True,
+            text=True,
+        )
+        self.assertNotEqual(fait.returncode, 0)
+        self.assertIn("project_type is installed", fait.stderr)
+        self.assertEqual(self.sql("SELECT count(*) FROM ir_module_module"), "1")
 
     def test_address_of_another_company_becomes_shared(self):
         etrangere = self.sql(
@@ -253,30 +311,22 @@ class TestSocietesEntrepot(unittest.TestCase):
 
     def test_editor_copies_read_without_the_website_module(self):
         # Sans le module website, ir_ui_view n'a pas de website_id : la
-        # lecture des copies de l'éditeur ne doit pas faire tomber le
-        # correctif.
-        with open(CORRECTIF, encoding="utf-8") as fichier:
-            arbre = ast.parse(fichier.read())
-        (requete,) = [
-            n.value.value
-            for n in arbre.body
-            if isinstance(n, ast.Assign)
-            and getattr(n.targets[0], "id", "") == "VUES_COPIES_SQL"
-        ]
-        self.sql("DROP TABLE IF EXISTS ir_ui_view")
-        self.sql(
-            "CREATE TABLE ir_ui_view (id serial PRIMARY KEY, key varchar,"
-            " arch_db text, active boolean)"
-        )
+        # lecture des copies de l'éditeur ne fait pas tomber le correctif.
         self.sql(
             "INSERT INTO ir_ui_view (key, arch_db, active) VALUES"
-            " ('web_editor.scss_x', '<a x=\".custom.\"/>', true)"
+            " ('web_editor.scss_x', '<xpath expr=\"//link[@href=''/a.scss'']\">"
+            "<attribute name=\"href\">/a.custom.b.scss</attribute></xpath>',"
+            " true)"
         )
-        self.assertEqual(self.sql(requete).split("|")[1], "")
-        self.sql("ALTER TABLE ir_ui_view ADD COLUMN website_id integer")
-        self.sql("UPDATE ir_ui_view SET website_id = 3")
-        self.assertEqual(self.sql(requete).split("|")[1], "3")
-        self.sql("DROP TABLE ir_ui_view")
+        self.appliquer()
+        valeur = self.sql(
+            "SELECT value FROM ir_config_parameter"
+            " WHERE key = 'erplibre.migration.view_assets'"
+        )
+        self.assertEqual(
+            json.loads(valeur),
+            [{"path": "/a.custom.b.scss", "target": "/a.scss", "website_id": False}],
+        )
 
     def test_it_can_run_twice(self):
         route = self.route(1, self.entrepot(3))

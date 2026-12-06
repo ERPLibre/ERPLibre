@@ -16,6 +16,7 @@ import contextlib
 import io
 import json
 import os
+import subprocess
 import sys
 import unittest
 from contextlib import redirect_stdout
@@ -33,7 +34,7 @@ CORRECTIF = os.path.join(
     "script",
     "odoo",
     "migration",
-    "fix_migration_odoo140_to_odoo150.py",
+    "fix_migration_odoo140_to_odoo150.sql",
 )
 
 # Palette 12-13 inventée : primary pour boutons et liens, alpha à part.
@@ -501,26 +502,12 @@ class TestTheRepairRuns(unittest.TestCase):
         self.assertEqual(code, 2)
 
 
-def charger_correctif():
-    """La fonction et les constantes du correctif 14 → 15, sans exécuter
-    son script : il attend `env`, que seul le shell d'Odoo fournit."""
-    with open(CORRECTIF, encoding="utf-8") as fichier:
-        arbre = ast.parse(fichier.read())
-    garder = [
-        noeud
-        for noeud in arbre.body
-        if isinstance(noeud, ast.FunctionDef)
-        or (
-            isinstance(noeud, ast.Assign)
-            and isinstance(noeud.targets[0], ast.Name)
-        )
-    ]
-    espace = {}
-    exec(compile(ast.Module(garder, []), CORRECTIF, "exec"), espace)
-    return espace
-
-
 class TestTheFourteenViews(unittest.TestCase):
+    """Le correctif 14 → 15, passé par psql à une petite base inventée :
+    chaque vue de copie de l'éditeur devient une entrée du paramètre que
+    theme_palette_repair relit en 15."""
+
+    BASE = f"tmp_fix_140_150_views_{os.getpid()}"
     ARCH = (
         '<data inherit_id="website._assets_primary_variables">'
         "<xpath expr=\"//link[@href='/website/static/a/palette.scss']\""
@@ -535,13 +522,67 @@ class TestTheFourteenViews(unittest.TestCase):
         "</attribute></xpath></data>"
     )
 
-    def test_each_copy_view_gives_its_path_and_target(self):
-        correctif = charger_correctif()
-        copies = correctif["copies_des_vues"](
-            [(self.ARCH, 1), (self.ARCH_JS, None)]
+    @classmethod
+    def setUpClass(cls):
+        import shutil
+
+        if not shutil.which("psql") or not shutil.which("createdb"):
+            raise unittest.SkipTest("PostgreSQL absent")
+        subprocess.run(["dropdb", "-w", "--if-exists", cls.BASE], capture_output=True)
+        if subprocess.run(["createdb", "-w", cls.BASE], capture_output=True).returncode:
+            raise unittest.SkipTest("createdb impossible")
+
+    @classmethod
+    def tearDownClass(cls):
+        subprocess.run(["dropdb", "-w", "--if-exists", cls.BASE], capture_output=True)
+
+    def psql(self, *args):
+        fait = subprocess.run(
+            ["psql", "-X", "-w", "-q", "-v", "ON_ERROR_STOP=1", "-d", self.BASE, *args],
+            capture_output=True,
+            text=True,
         )
+        self.assertEqual(fait.returncode, 0, fait.stderr)
+        return fait.stdout.strip()
+
+    def setUp(self):
+        self.psql(
+            "-c",
+            "DROP TABLE IF EXISTS ir_module_module, ir_model_data,"
+            " ir_ui_view, ir_config_parameter, ir_asset;"
+            " CREATE TABLE ir_module_module (id serial PRIMARY KEY,"
+            " name varchar, state varchar);"
+            " CREATE TABLE ir_model_data (id serial PRIMARY KEY,"
+            " model varchar, res_id integer);"
+            " CREATE TABLE ir_ui_view (id serial PRIMARY KEY, key varchar,"
+            " arch_db text, active boolean, website_id integer);"
+            " CREATE TABLE ir_config_parameter (id serial PRIMARY KEY,"
+            " key varchar UNIQUE, value text, create_date timestamp,"
+            " write_date timestamp)",
+        )
+
+    def vue(self, cle, arch, website_id="NULL", active="true"):
+        arch = arch.replace("'", "''")
+        self.psql(
+            "-c",
+            "INSERT INTO ir_ui_view (key, arch_db, active, website_id)"
+            f" VALUES ('{cle}', '{arch}', {active}, {website_id})",
+        )
+
+    def copies(self):
+        self.psql("-f", CORRECTIF)
+        valeur = self.psql(
+            "-tAc",
+            "SELECT value FROM ir_config_parameter"
+            f" WHERE key = '{report.VIEW_ASSETS_KEY}'",
+        )
+        return json.loads(valeur) if valeur else []
+
+    def test_each_copy_view_gives_its_path_and_target(self):
+        self.vue("web_editor.scss_a", self.ARCH, website_id=1)
+        self.vue("web_editor.js_b", self.ARCH_JS)
         self.assertEqual(
-            copies,
+            self.copies(),
             [
                 {
                     "path": "/website/static/a/palette.custom"
@@ -559,21 +600,22 @@ class TestTheFourteenViews(unittest.TestCase):
         )
 
     def test_a_view_that_is_not_a_copy_is_ignored(self):
-        correctif = charger_correctif()
-        autre = '<data><xpath expr="//script" position="after"/></data>'
-        self.assertEqual(correctif["copies_des_vues"]([(autre, None)]), [])
-
-    def test_the_fix_and_the_repair_share_the_parameter(self):
-        correctif = charger_correctif()
-        self.assertEqual(correctif["VIEW_ASSETS_KEY"], report.VIEW_ASSETS_KEY)
-        self.assertIn("WHERE active", correctif["VUES_COPIES_SQL"])
+        self.vue(
+            "web_editor.js_c",
+            '<data><xpath expr="//script" position="after"/>.custom.</data>',
+        )
+        self.vue("web_editor.scss_d", self.ARCH, active="false")
+        self.assertEqual(self.copies(), [])
 
     def test_the_parameter_is_only_written_on_a_fourteen_schema(self):
-        with open(CORRECTIF, encoding="utf-8") as fichier:
-            source = fichier.read()
-        bloc = source.split("to_regclass('ir_asset')", 1)[1]
-        self.assertIn("if not env.cr.fetchone()[0]:", bloc[:80])
-        self.assertIn("ON CONFLICT (key) DO UPDATE", bloc)
+        self.vue("web_editor.scss_a", self.ARCH)
+        self.psql("-c", "CREATE TABLE ir_asset (id serial PRIMARY KEY)")
+        self.assertEqual(self.copies(), [])
+
+    def test_a_second_pass_replaces_the_parameter(self):
+        self.vue("web_editor.scss_a", self.ARCH)
+        self.copies()
+        self.assertEqual(len(self.copies()), 1)
 
 
 class TestTheSection(unittest.TestCase):
