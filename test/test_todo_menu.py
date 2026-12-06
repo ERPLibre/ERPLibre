@@ -533,7 +533,8 @@ class TestStreamDeckMenuNumbering(MenuCoherence, unittest.TestCase):
 class TestMobileMenuNumbering(MenuCoherence, unittest.TestCase):
     """Le menu Mobile, dans script/todo/mobile_menu.py : appareils, adb
     par Wi-Fi, journaux, compilation de l'application, tests uiautomator,
-    diagnostic Gradle, banc d'essai et émulateurs, en huit sections."""
+    diagnostic Gradle, banc d'essai, émulateurs et application sur un
+    émulateur, en neuf sections."""
 
     SOURCE = TODO_DIR / "mobile_menu.py"
     ENTRY = "def prompt_execute_mobile(self):"
@@ -566,6 +567,10 @@ class TestMobileMenuNumbering(MenuCoherence, unittest.TestCase):
         "Download a system image": "_mobile_emulator_download_image",
         "Delete an emulator": "_mobile_emulator_delete",
         "Wipe the data of an emulator": "_mobile_emulator_wipe",
+        "Install the app on an emulator": "_mobile_emulator_install_app",
+        "Launch the app on an emulator": "_mobile_emulator_launch_app",
+        "Screenshot of an emulator": "_mobile_emulator_screenshot",
+        "WebView of an emulator": "_mobile_emulator_webview",
     }
 
 

@@ -63,9 +63,10 @@ private/todo/todo_override_private.json
 # Banc d'essai mobile : clé de l'autorité de certification, mots de passe.
 /private/mobile_bench/
 # État que TODO › Mobile écrit sous private/mobile/ : adresse adb retenue,
-# journaux et options de démarrage des émulateurs.
+# journaux et options de démarrage des émulateurs, captures d'écran.
 /private/mobile/adb.json
 /private/mobile/emulators/
+/private/mobile/screenshots/
 .erplibre.error.txt
 /mobile/erplibre_home_mobile/
 # Manifeste réduit que TODO › Run › Mobile regénère à chaque compilation. La

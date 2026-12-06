@@ -13,7 +13,9 @@ images système installées et la taille de celles à télécharger, la
 création d'un AVD par avdmanager, copié du téléphone de référence que
 joint adb (son modèle, son écran, son API), et ses réglages dans son
 config.ini, sa suppression, l'effacement de ses données et son mode de
-navigation.
+navigation ; enfin l'application sur un émulateur prêt : les ABI que porte
+l'APK de débogage, son lancement, la capture d'écran et la page WebView du
+Play Store.
 
 Il ne contient aucune phrase affichée : ses messages (KVM_*, les
 libellés et les conseils de CHECK_*) sont des clés de todo_i18n, que
@@ -40,6 +42,10 @@ Garde-fous :
   refuse un `emulator-<port>` avant toute commande, et n'envoie que des
   lectures (`getprop` d'une propriété, `wm size` et `wm density` sans
   argument, qui affichent sans rien changer) ;
+- launch_app, screenshot et open_webview_store refusent, avant toute
+  commande, un numéro de série hors `emulator-<port>`, et launch_app un
+  nom de paquet hors _RE_PAQUET_APP : adb shell passe ses arguments au
+  shell de l'appareil, qui interpréterait le reste ;
 - les lectures (read_avds, statuses, environment, installed_images,
   package_size) n'écrivent rien, et rien ici ne télécharge : le menu
   lance sdkmanager au terminal, qui demande lui-même l'acceptation des
@@ -50,15 +56,17 @@ import dataclasses
 import os
 import platform
 import re
+import shlex
 import shutil
 import signal
 import stat
 import subprocess
 import time
 import xml.etree.ElementTree as ET
+import zipfile
 from pathlib import Path
 
-from script.todo import mobile_adb
+from script.todo import mobile_adb, mobile_uia
 
 #: Le préfixe des AVD du banc : list_avds ne rend qu'eux, start_emulator
 #: ne lance qu'eux.
@@ -104,6 +112,27 @@ NAVIGATION_OVERLAYS = {
 #: La première API qui porte ces superpositions (Android 10) ; avant elle,
 #: seule la barre à trois boutons existe.
 NAVIGATION_API_MIN = 29
+
+#: L'APK de débogage que produit mobile/compile_and_run.sh, relatif à la
+#: racine du dépôt.
+DEBUG_APK = mobile_uia.APP_MOBILE.joinpath(
+    "android", "app", "build", "outputs", "apk", "debug", "app-debug.apk"
+)
+
+#: L'activité que lance l'icône de l'application, relative à son paquet.
+MAIN_ACTIVITY = ".MainActivity"
+
+#: Le paquet du Play Store, et celui de la WebView qu'il met à jour.
+PLAY_STORE_PACKAGE = "com.android.vending"
+WEBVIEW_STORE_PACKAGE = "com.google.android.webview"
+
+#: Le dossier du vérificateur de licences qu'une image google_apis installe
+#: sous PLAY_STORE_PACKAGE, sans le Play Store.
+PLAY_STORE_STUB = "LicenseChecker"
+WEBVIEW_STORE_URL = f"market://details?id={WEBVIEW_STORE_PACKAGE}"
+
+#: Les huit premiers octets de tout fichier PNG.
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
 #: L'espace libre, en octets, sous lequel la vérification du disque échoue :
 #: une image système occupe un à deux Gio une fois décompressée, et la
@@ -180,6 +209,9 @@ _RE_PAQUET_IMAGE = re.compile(
 )
 # Un niveau d'API saisi : « 29 », « 36.1 ».
 _RE_API_SAISIE = re.compile(r"(\d+)(?:\.\d+)?")
+# Un nom de paquet Android : des segments séparés par « . », chacun ouvert
+# par une lettre ; rien que le shell de l'appareil interpréterait.
+_RE_PAQUET_APP = re.compile(r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+")
 # Un profil d'appareil d'avdmanager (`medium_phone`, `Nexus 5X`) ; une ligne
 # d'avis (`Warning: …`) ne passe pas, ni un nom lu comme une option.
 _RE_PROFIL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._ ()-]*")
@@ -1619,3 +1651,161 @@ def set_navigation(serial, mode, adb="adb", run=None):
     )
     message = sortie.strip()
     return code == 0 and not _RE_ERREUR_CMD.search(message), message
+
+
+def debug_apk(racine):
+    """`<racine>/<DEBUG_APK>`, l'APK de débogage de l'application ; rien
+    n'est vérifié sur le disque."""
+    return Path(racine) / DEBUG_APK
+
+
+def apk_abis(apk):
+    """Les ABI dont l'APK `apk` porte des bibliothèques natives : les noms
+    des dossiers `lib/<abi>/` de l'archive, en ensemble, vide pour un APK
+    sans code natif ; None quand le fichier ne se lit pas comme une archive
+    zip. Rien n'est extrait."""
+    try:
+        with zipfile.ZipFile(apk) as archive:
+            noms = archive.namelist()
+    except (OSError, zipfile.BadZipFile):
+        return None
+    abis = set()
+    for nom in noms:
+        parties = nom.split("/")
+        if len(parties) >= 3 and parties[0] == "lib" and parties[1]:
+            abis.add(parties[1])
+    return abis
+
+
+def apk_fits(abis, abi):
+    """Vrai quand un APK aux bibliothèques natives `abis` (apk_abis)
+    tourne sur un émulateur d'ABI `abi` : il n'a pas de code natif, ou il
+    porte `lib/<abi>/`. Android ne charge que les bibliothèques d'une ABI
+    que l'appareil déclare : un APK `arm64-v8a` seul plante sur `x86_64`."""
+    return not abis or abi in abis
+
+
+def _paquet_valide(paquet):
+    return isinstance(paquet, str) and bool(_RE_PAQUET_APP.fullmatch(paquet))
+
+
+def package_paths(serial, package, adb="adb", run=None):
+    """Les chemins des APK du paquet `package` sur l'émulateur `serial`,
+    lus dans les lignes `package:<chemin>` de `pm path` ; [] quand il n'y
+    est pas installé, et sans commande pour un numéro de série hors
+    `emulator-<port>` ou un nom de paquet invalide."""
+    if not is_emulator_serial(serial) or not _paquet_valide(package):
+        return []
+    code, sortie = mobile_adb.lancer(
+        adb, ["-s", serial, "shell", "pm", "path", package], run=run, erreurs=False
+    )
+    if code != 0:
+        return []
+    return [
+        ligne.strip()[len("package:") :]
+        for ligne in sortie.splitlines()
+        if ligne.strip().startswith("package:")
+    ]
+
+
+def package_installed(serial, package, adb="adb", run=None):
+    """Vrai quand le paquet `package` est installé sur l'émulateur `serial`
+    (package_paths)."""
+    return bool(package_paths(serial, package, adb=adb, run=run))
+
+
+def _am_start(serial, args, adb, run):
+    """`adb -s serial shell am start <args>` ; rend (succès, message).
+    `am start` sort en 0 même quand l'activité manque : une ligne
+    `Error` dans sa sortie fait échouer."""
+    code, sortie = mobile_adb.lancer(
+        adb, ["-s", serial, "shell", "am", "start", *args], run=run
+    )
+    message = sortie.strip()
+    return code == 0 and not _RE_ERREUR_CMD.search(message), message
+
+
+def launch_app(serial, package, adb="adb", run=None):
+    """Ouvre l'application `package` sur l'émulateur `serial` par son
+    activité principale (`am start -n <paquet>/.MainActivity`) ; rend
+    (succès, message). ValueError, avant toute commande, pour un numéro
+    de série hors `emulator-<port>` ou un nom de paquet invalide."""
+    if not is_emulator_serial(serial):
+        raise ValueError(f"not an emulator serial: {serial!r}")
+    if not _paquet_valide(package):
+        raise ValueError(f"not a package name: {package!r}")
+    return _am_start(serial, ["-n", f"{package}/{MAIN_ACTIVITY}"], adb, run)
+
+
+def open_webview_store(serial, adb="adb", run=None):
+    """Ouvre la page de la WebView dans le Play Store de l'émulateur
+    `serial` (WEBVIEW_STORE_URL) ; rend (succès, message). L'adresse part
+    entre apostrophes : le shell de l'appareil lirait sinon « ? » comme un
+    motif. ValueError, avant toute commande, pour un numéro de série hors
+    `emulator-<port>`."""
+    if not is_emulator_serial(serial):
+        raise ValueError(f"not an emulator serial: {serial!r}")
+    args = ["-a", "android.intent.action.VIEW", "-d", shlex.quote(WEBVIEW_STORE_URL)]
+    return _am_start(serial, args, adb, run)
+
+
+def has_play_store(serial, avd=None, adb="adb", run=None):
+    """Vrai quand l'émulateur porte le Play Store.
+
+    Le config.ini de l'AVD tranche quand son dossier a été lu
+    (AvdInfo.playstore, sans commande). Sinon, PLAY_STORE_PACKAGE doit y
+    être installé ailleurs que sous PLAY_STORE_STUB : une image
+    google_apis porte sous ce nom de paquet le seul vérificateur de
+    licences, qui n'est pas le Play Store."""
+    if avd is not None and (avd.playstore or avd.path is not None):
+        return avd.playstore
+    chemins = package_paths(serial, PLAY_STORE_PACKAGE, adb=adb, run=run)
+    return bool(chemins) and not any(PLAY_STORE_STUB in c for c in chemins)
+
+
+def screenshot_path(racine, avd, moment):
+    """`<racine>/private/mobile/screenshots/<avd>-<AAAAMMJJ-HHMMSS>.png`
+    au `moment` donné, suivi de `-2`, `-3`… quand le fichier existe ; le
+    dossier est créé au besoin et remis en 0700, comme son parent
+    (mobile_adb.private_dir). ValueError pour un nom d'AVD invalide : il
+    ne sort jamais du dossier."""
+    if not _nom_avd_valide(avd, None):
+        raise ValueError(f"not an AVD name: {avd!r}")
+    dossier = mobile_adb.private_dir(racine) / "screenshots"
+    dossier.mkdir(exist_ok=True)
+    os.chmod(dossier, 0o700)
+    base = f"{avd}-{moment:%Y%m%d-%H%M%S}"
+    chemin, rang = dossier / f"{base}.png", 2
+    while chemin.exists():
+        chemin, rang = dossier / f"{base}-{rang}.png", rang + 1
+    return chemin
+
+
+def screenshot(serial, dest, adb="adb", run=None):
+    """Enregistre dans `dest` une capture de l'écran de l'émulateur
+    `serial` (`adb exec-out screencap -p`, en octets) ; rend (succès,
+    message). Le fichier, créé en 0600 et jamais écrasé, ne s'écrit que
+    si adb rend un PNG. ValueError, avant toute commande, pour un numéro
+    de série hors `emulator-<port>`."""
+    if not is_emulator_serial(serial):
+        raise ValueError(f"not an emulator serial: {serial!r}")
+    run = run or subprocess.run
+    try:
+        res = run(
+            [adb, "-s", serial, "exec-out", "screencap", "-p"],
+            capture_output=True,
+            timeout=60,
+        )
+    except (subprocess.TimeoutExpired, OSError) as e:
+        return False, str(e)
+    image = res.stdout or b""
+    if res.returncode != 0 or not image.startswith(PNG_SIGNATURE):
+        texte = image[:300] + (res.stderr or b"")
+        return False, texte.decode("utf-8", errors="replace").strip()
+    try:
+        with open(dest, "xb", opener=_ouvrir_prive) as fichier:
+            fichier.write(image)
+        os.chmod(dest, 0o600)
+    except OSError as e:
+        return False, str(e)
+    return True, ""

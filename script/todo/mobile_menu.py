@@ -3,7 +3,7 @@
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
 """Menu Exécution › Mobile : les téléphones Android vus par adb.
 
-Huit sections : les appareils branchés ou connectés ; adb par Wi-Fi,
+Neuf sections : les appareils branchés ou connectés ; adb par Wi-Fi,
 configuré par le câble ou appairé sans câble (Android 11+), ce qui libère
 l'unique port USB du téléphone pour un Stream Deck en OTG, l'adresse
 obtenue retenue dans `private/mobile/adb.json` ; les journaux du
@@ -24,7 +24,11 @@ leur état, leurs AVD et l'environnement qu'il leur faut, puis démarrer,
 arrêter et redémarrer un émulateur, ou les arrêter tous ; enfin créer un
 AVD sur une image système installée, télécharger une image par
 sdkmanager, supprimer un AVD ou effacer ses données, ces deux derniers
-sur un AVD arrêté et après que son nom a été retapé.
+sur un AVD arrêté et après que son nom a été retapé ; enfin l'application
+sur un émulateur prêt : l'installer par `adb install -r` quand l'APK de
+débogage porte les bibliothèques natives de son ABI, l'ouvrir, capturer
+son écran dans `private/mobile/screenshots/`, et sa WebView, avec la page
+du Play Store qui la met à jour.
 
 Chaque commande adb vient de mobile_adb, et chaque ligne de commande ou
 lecture de configuration des tests de mobile_uia ; ni l'un ni l'autre ne
@@ -48,6 +52,8 @@ import click
 
 from script.todo import (
     mobile_adb,
+    mobile_bench,
+    mobile_bench_phone,
     mobile_emulator,
     mobile_gradle,
     mobile_uia,
@@ -204,6 +210,11 @@ class MobileMenuMixin:
             {"prompt_description": t("Download a system image")},
             {"prompt_description": t("Delete an emulator")},
             {"prompt_description": t("Wipe the data of an emulator")},
+            {"section": t("App on an emulator")},
+            {"prompt_description": t("Install the app on an emulator")},
+            {"prompt_description": t("Launch the app on an emulator")},
+            {"prompt_description": t("Screenshot of an emulator")},
+            {"prompt_description": t("WebView of an emulator")},
         ]
         help_info = self.fill_help_info(choices)
         while True:
@@ -261,6 +272,14 @@ class MobileMenuMixin:
                 self._mobile_emulator_delete()
             elif status == "25":
                 self._mobile_emulator_wipe()
+            elif status == "26":
+                self._mobile_emulator_install_app()
+            elif status == "27":
+                self._mobile_emulator_launch_app()
+            elif status == "28":
+                self._mobile_emulator_screenshot()
+            elif status == "29":
+                self._mobile_emulator_webview()
             else:
                 print(t("Command not found !"))
 
@@ -1113,6 +1132,196 @@ class MobileMenuMixin:
         self._mobile_emulator_launch(
             emulateur, statut.name, window, True, wipe_data=True
         )
+
+    def _mobile_emulators_ready(self):
+        """Les statuts des émulateurs prêts sous un numéro de série
+        `emulator-<port>` ; None après l'avoir dit quand aucun ne l'est. Un
+        téléphone n'y figure jamais."""
+        prets = [
+            s
+            for s in self._mobile_emulator_statuses()
+            if s.state == "ready" and mobile_emulator.is_emulator_serial(s.serial)
+        ]
+        if not prets:
+            print(f"  {t('No ready emulator: start one with Start an emulator.')}")
+            return None
+        return prets
+
+    def _mobile_emulator_pick_ready(self):
+        """L'émulateur prêt visé : le seul d'office, sinon choisi par son
+        numéro ; None quand aucun n'est prêt, ou sur Entrée."""
+        prets = self._mobile_emulators_ready()
+        if not prets:
+            return None
+        if len(prets) == 1:
+            print(f"  {t('Emulator:')} {prets[0].name}  {prets[0].serial}")
+            return prets[0]
+        return self._mobile_emulator_pick(prets)
+
+    def _mobile_emulator_offer_build(self):
+        """Dit comment compiler un APK pour les émulateurs (ALL_ABIS=1) et
+        propose la compilation de TODO, sur un oui."""
+        print(
+            f"  {t('To build it for the emulators: Mobile - Compile and run software, answer y to personalize, then y to Package all ABIs (ALL_ABIS=1); or run ALL_ABIS=1 ./mobile/compile_and_run.sh.')}"
+        )
+        if self._is_yes(
+            input(t("Open Mobile - Compile and run software now? (y/N): "))
+        ):
+            self._mobile_compile_and_run()
+
+    def _mobile_emulator_install_app(self):
+        """Installe l'APK de débogage sur un émulateur prêt, par `adb
+        install -r` seul (mobile_bench_phone.install_apk), qui garde les
+        données de l'application ; rien ne désinstalle. L'APK doit porter
+        les bibliothèques natives de l'ABI de l'émulateur, ce que donne une
+        compilation ALL_ABIS=1 : sinon, ou sans APK, le menu le dit et
+        propose la compilation. Installée, l'application s'ouvre sur un
+        oui."""
+        apk = mobile_emulator.debug_apk(RACINE)
+        if not apk.is_file():
+            print(f"  ⚠ {t('No debug APK: {path} is missing.').format(path=apk)}")
+            self._mobile_emulator_offer_build()
+            return
+        abis = mobile_emulator.apk_abis(apk)
+        if abis is None:
+            print(f"  ⚠ {t('{path} cannot be read as an APK.').format(path=apk)}")
+            return
+        statut = self._mobile_emulator_pick_ready()
+        if statut is None:
+            return
+        info = apk.stat()
+        date = datetime.datetime.fromtimestamp(info.st_mtime)
+        print(
+            f"  APK : {apk} ({mobile_emulator.format_size(info.st_size)}, {date:%Y-%m-%d %H:%M})"
+        )
+        print(f"  {t('Native libraries:')} {', '.join(sorted(abis)) or '–'}")
+        abi = (statut.avd and statut.avd.abi) or mobile_emulator.host_abi()
+        if not mobile_emulator.apk_fits(abis, abi):
+            print(
+                f"  ⚠ {t('This APK has no native libraries for {abi}, the ABI of {avd}: the app would crash at start.').format(abi=abi, avd=statut.name)}"
+            )
+            self._mobile_emulator_offer_build()
+            return
+        print(
+            f"  {t('Installing on {avd} ({serial}) with adb install -r, which keeps the app data…').format(avd=statut.name, serial=statut.serial)}"
+        )
+        issue, sortie = mobile_bench_phone.install_apk(
+            statut.serial, apk, adb=mobile_adb.adb_path()
+        )
+        if issue == "incompatible_signature":
+            print(
+                f"  ⚠ {t('The app on {avd} is signed with another key: installing would need an uninstall, which erases its data; TODO never uninstalls.').format(avd=statut.name)}"
+            )
+            return
+        if issue != "ok":
+            print(f"  ⚠ {t('adb install failed:')}")
+            self._mobile_emulator_output(sortie)
+            return
+        print(f"  ✓ {t('The app is installed on {avd}.').format(avd=statut.name)}")
+        if self._is_yes(input(t("Launch it now? (y/N): "))):
+            self._mobile_emulator_open_app(statut)
+
+    @staticmethod
+    def _mobile_emulator_open_app(statut):
+        """Ouvre l'application (son paquet, mobile_adb.app_package) sur
+        l'émulateur de `statut` par son activité principale ; quand elle
+        n'y est pas installée, le dit sans rien lancer."""
+        adb = mobile_adb.adb_path()
+        paquet = mobile_adb.app_package(RACINE)
+        if not mobile_emulator.package_installed(statut.serial, paquet, adb=adb):
+            print(
+                f"  {t('{package} is not installed on {avd}: install it with Install the app on an emulator.').format(package=paquet, avd=statut.name)}"
+            )
+            return
+        try:
+            ok, message = mobile_emulator.launch_app(statut.serial, paquet, adb=adb)
+        except ValueError as e:
+            print(f"  ⚠ {e}")
+            return
+        if ok:
+            print(
+                f"  ✓ {t('{package} is open on {avd}.').format(package=paquet, avd=statut.name)}"
+            )
+        else:
+            print(
+                f"  ⚠ {t('{package} did not open on {avd}:').format(package=paquet, avd=statut.name)} {message}".rstrip()
+            )
+
+    def _mobile_emulator_launch_app(self):
+        """Ouvre l'application sur un émulateur prêt."""
+        statut = self._mobile_emulator_pick_ready()
+        if statut is not None:
+            self._mobile_emulator_open_app(statut)
+
+    def _mobile_emulator_screenshot(self):
+        """Capture l'écran d'un émulateur prêt dans
+        `private/mobile/screenshots/<avd>-<horodatage>.png` (dossier 0700,
+        fichier 0600), et affiche le chemin."""
+        statut = self._mobile_emulator_pick_ready()
+        if statut is None:
+            return
+        try:
+            chemin = mobile_emulator.screenshot_path(
+                RACINE, statut.name, datetime.datetime.now()
+            )
+            ok, message = mobile_emulator.screenshot(
+                statut.serial, chemin, adb=mobile_adb.adb_path()
+            )
+        except (OSError, ValueError) as e:
+            ok, message = False, str(e)
+        if ok:
+            print(
+                f"  ✓ {t('Screenshot of {avd}: {path}').format(avd=statut.name, path=chemin)}"
+            )
+        else:
+            print(f"  ⚠ {t('The screenshot failed:')} {message}".rstrip())
+
+    def _mobile_emulator_webview(self):
+        """La WebView d'un émulateur prêt : sa version, comparée au minimum
+        de l'application (mobile_bench.WEBVIEW_MIN_MAJOR). Avec le Play
+        Store, propose d'ouvrir la page de la WebView sur l'émulateur, où
+        sa mise à jour se fait ; sans lui, dit que l'image ne peut pas la
+        mettre à jour et propose une image google_apis_playstore."""
+        statut = self._mobile_emulator_pick_ready()
+        if statut is None:
+            return
+        adb = mobile_adb.adb_path()
+        version = statut.webview or mobile_adb.webview_version(statut.serial, adb=adb)
+        majeur = mobile_bench_phone.webview_major(version)
+        minimum = mobile_bench.WEBVIEW_MIN_MAJOR
+        print(f"  WebView : {version or '?'}")
+        if majeur is None:
+            print(f"  ⚠ {t('WebView version unknown.')}")
+        elif majeur < minimum:
+            print(
+                f"  ⚠ {t('WebView {major} is older than {minimum}, the minimum of the app: update it.').format(major=majeur, minimum=minimum)}"
+            )
+        else:
+            print(
+                f"  ✓ {t('WebView {major} reaches {minimum}, the minimum of the app.').format(major=majeur, minimum=minimum)}"
+            )
+        if not mobile_emulator.has_play_store(statut.serial, statut.avd, adb=adb):
+            print(
+                f"  {t('This image has no Play Store: its WebView cannot be updated. Create an emulator on a google_apis_playstore image: Download a system image, answer y to the Play Store, then Create an emulator.')}"
+            )
+            return
+        print(
+            f"  {t('The Play Store updates the WebView; it asks once for a Google account sign-in on this emulator.')}"
+        )
+        invite = t("Open the WebView page of the Play Store on {avd}? (Y/n): ")
+        if self._is_no(input(invite.format(avd=statut.name))):
+            return
+        try:
+            ok, message = mobile_emulator.open_webview_store(statut.serial, adb=adb)
+        except ValueError as e:
+            print(f"  ⚠ {e}")
+            return
+        if ok:
+            print(
+                f"  ✓ {t('The WebView page is open on {avd}: sign in if asked, then tap Update.').format(avd=statut.name)}"
+            )
+        else:
+            print(f"  ⚠ {t('The Play Store page did not open:')} {message}".rstrip())
 
     def _mobile_adb(self):
         """Le chemin d'adb, ou None après avoir dit comment l'installer."""

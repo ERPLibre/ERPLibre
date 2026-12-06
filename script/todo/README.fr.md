@@ -56,7 +56,7 @@ frontière.
 | `mobile_adb.py`, `mobile_menu.py` | le menu Mobile : les appareils Android par adb, adb par Wi-Fi configuré par le câble ou appairé sans câble, les journaux du téléphone filtrés sur le Stream Deck ou l'application ERPLibre Home, copiés dans `private/mobile/` |
 | `mobile_bench.py` | le cœur pur du banc d'essai : noms, ports, URL, la conf Odoo et le `server.yml` de ntfy, `state.json` et `bench.env`, le choix de l'adresse LAN, la lecture du résumé de run.py |
 | `mobile_bench_server.py` | les bases PostgreSQL du banc, l'export du module, Odoo, les deux mandataires et ntfy en processus avec pidfiles et vérifications de santé |
-| `mobile_emulator.py` | les émulateurs Android du poste : SDK et outils, AVD lus dans leurs `.ini`, émulateurs en marche et leur processus, démarrage et arrêt, vérifications de l'environnement, images système, création, suppression et effacement des données d'un AVD, les entrées [17] à [25] du menu Mobile |
+| `mobile_emulator.py` | les émulateurs Android du poste : SDK et outils, AVD lus dans leurs `.ini`, émulateurs en marche et leur processus, démarrage et arrêt, vérifications de l'environnement, images système, création, suppression et effacement des données d'un AVD, l'application sur un émulateur prêt (ABI de l'APK, lancement, capture d'écran, page WebView du Play Store), les entrées [17] à [29] du menu Mobile |
 | `mobile_bench_phone.py` | le banc sur un appareil : variante d'APK, envoi de l'autorité, prérequis du push, plancher WebView, émulateurs, passages des scénarios et leurs journaux |
 | `mobile_bench_control.py`, `mobile_bench_tui.py` | la façade `Bench` et l'écran Textual qui la pilote, l'entrée [16] du menu Mobile |
 | `ntfy_mobile.py` | les accès ntfy et le lien de configuration du push du clavardage |
@@ -221,3 +221,22 @@ son nom retapé. Seuls les numéros de série `emulator-<port>` reçoivent une
 commande. Un téléphone ne reçoit les commandes de lecture qui le décrivent
 (`getprop`, `wm size`, `wm density`) que lorsqu'il est la référence d'une
 création.
+
+La section Application sur un émulateur vise un émulateur prêt, le seul
+pris d'office. `[26] Installer l'application sur un émulateur` installe
+l'APK de débogage
+(`mobile/erplibre_home_mobile/android/app/build/outputs/apk/debug/app-debug.apk`)
+par `adb install -r` seul, qui garde les données de l'application, une
+fois qu'il porte les bibliothèques natives de l'ABI de l'émulateur
+(`lib/x86_64/`), ce que donne une compilation `ALL_ABIS=1` ; sinon il dit
+comment en compiler un et propose la compilation. Une application signée
+par une autre clé n'est jamais désinstallée. `[27] Lancer l'application
+sur un émulateur` lance `am start -n ca.erplibre.home/.MainActivity`.
+`[28] Capture d'écran d'un émulateur` enregistre
+`private/mobile/screenshots/<avd>-<horodatage>.png` (dossier 0700, fichier
+0600) et affiche son chemin. `[29] WebView d'un émulateur` montre la
+version de WebView face au minimum de l'application ; sur une image avec
+Play Store, il ouvre sur l'émulateur la page WebView du Play Store, qui
+demande une fois de se connecter à un compte Google ; sans Play Store,
+l'image ne peut pas mettre sa WebView à jour, et une image
+`google_apis_playstore` est l'issue.

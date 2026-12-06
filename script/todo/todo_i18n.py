@@ -30403,6 +30403,130 @@ TRANSLATIONS = {
         "fr": "Ceci efface les données de {avd} (applications installées, comptes, réglages) : il redémarre comme un appareil neuf, par emulator -wipe-data.",
         "en": "This erases the data of {avd} (installed apps, accounts, settings): it starts again like a new device, through emulator -wipe-data.",
     },
+    "App on an emulator": {
+        "fr": "Application sur un émulateur",
+        "en": "App on an emulator",
+    },
+    "Install the app on an emulator": {
+        "fr": "📲 Installer l'application sur un émulateur",
+        "en": "📲 Install the app on an emulator",
+    },
+    "Launch the app on an emulator": {
+        "fr": "🚀 Lancer l'application sur un émulateur",
+        "en": "🚀 Launch the app on an emulator",
+    },
+    "Screenshot of an emulator": {
+        "fr": "📸 Capture d'écran d'un émulateur",
+        "en": "📸 Screenshot of an emulator",
+    },
+    "WebView of an emulator": {
+        "fr": "🌐 WebView d'un émulateur (version, mise à jour)",
+        "en": "🌐 WebView of an emulator (version, update)",
+    },
+    "No ready emulator: start one with Start an emulator.": {
+        "fr": "Aucun émulateur prêt : en démarrer un par Démarrer un émulateur.",
+        "en": "No ready emulator: start one with Start an emulator.",
+    },
+    "Emulator:": {
+        "fr": "Émulateur :",
+        "en": "Emulator:",
+    },
+    "To build it for the emulators: Mobile - Compile and run software, answer y to personalize, then y to Package all ABIs (ALL_ABIS=1); or run ALL_ABIS=1 ./mobile/compile_and_run.sh.": {
+        "fr": "Pour le compiler pour les émulateurs : Mobile - Compiler et exécuter le logiciel, répondre o à « personalize », puis o à « Package all ABIs » (ALL_ABIS=1) ; ou lancer ALL_ABIS=1 ./mobile/compile_and_run.sh.",
+        "en": "To build it for the emulators: Mobile - Compile and run software, answer y to personalize, then y to Package all ABIs (ALL_ABIS=1); or run ALL_ABIS=1 ./mobile/compile_and_run.sh.",
+    },
+    "Open Mobile - Compile and run software now? (y/N): ": {
+        "fr": "Ouvrir Mobile - Compiler et exécuter le logiciel maintenant ? (o/N) : ",
+        "en": "Open Mobile - Compile and run software now? (y/N): ",
+    },
+    "No debug APK: {path} is missing.": {
+        "fr": "Aucun APK de débogage : {path} manque.",
+        "en": "No debug APK: {path} is missing.",
+    },
+    "{path} cannot be read as an APK.": {
+        "fr": "{path} ne se lit pas comme un APK.",
+        "en": "{path} cannot be read as an APK.",
+    },
+    "Native libraries:": {
+        "fr": "Bibliothèques natives :",
+        "en": "Native libraries:",
+    },
+    "This APK has no native libraries for {abi}, the ABI of {avd}: the app would crash at start.": {
+        "fr": "Cet APK n'a pas de bibliothèques natives pour {abi}, l'ABI de {avd} : l'application planterait au démarrage.",
+        "en": "This APK has no native libraries for {abi}, the ABI of {avd}: the app would crash at start.",
+    },
+    "Installing on {avd} ({serial}) with adb install -r, which keeps the app data…": {
+        "fr": "Installation sur {avd} ({serial}) par adb install -r, qui garde les données de l'application…",
+        "en": "Installing on {avd} ({serial}) with adb install -r, which keeps the app data…",
+    },
+    "The app on {avd} is signed with another key: installing would need an uninstall, which erases its data; TODO never uninstalls.": {
+        "fr": "L'application de {avd} est signée par une autre clé : l'installer exigerait une désinstallation, qui efface ses données ; TODO ne désinstalle jamais.",
+        "en": "The app on {avd} is signed with another key: installing would need an uninstall, which erases its data; TODO never uninstalls.",
+    },
+    "adb install failed:": {
+        "fr": "adb install a échoué :",
+        "en": "adb install failed:",
+    },
+    "The app is installed on {avd}.": {
+        "fr": "L'application est installée sur {avd}.",
+        "en": "The app is installed on {avd}.",
+    },
+    "Launch it now? (y/N): ": {
+        "fr": "La lancer maintenant ? (o/N) : ",
+        "en": "Launch it now? (y/N): ",
+    },
+    "{package} is not installed on {avd}: install it with Install the app on an emulator.": {
+        "fr": "{package} n'est pas installé sur {avd} : l'installer par Installer l'application sur un émulateur.",
+        "en": "{package} is not installed on {avd}: install it with Install the app on an emulator.",
+    },
+    "{package} is open on {avd}.": {
+        "fr": "{package} est ouvert sur {avd}.",
+        "en": "{package} is open on {avd}.",
+    },
+    "{package} did not open on {avd}:": {
+        "fr": "{package} ne s'est pas ouvert sur {avd} :",
+        "en": "{package} did not open on {avd}:",
+    },
+    "Screenshot of {avd}: {path}": {
+        "fr": "Capture d'écran de {avd} : {path}",
+        "en": "Screenshot of {avd}: {path}",
+    },
+    "The screenshot failed:": {
+        "fr": "La capture d'écran a échoué :",
+        "en": "The screenshot failed:",
+    },
+    "WebView version unknown.": {
+        "fr": "Version de WebView inconnue.",
+        "en": "WebView version unknown.",
+    },
+    "WebView {major} is older than {minimum}, the minimum of the app: update it.": {
+        "fr": "WebView {major} est plus ancienne que {minimum}, le minimum de l'application : la mettre à jour.",
+        "en": "WebView {major} is older than {minimum}, the minimum of the app: update it.",
+    },
+    "WebView {major} reaches {minimum}, the minimum of the app.": {
+        "fr": "WebView {major} atteint {minimum}, le minimum de l'application.",
+        "en": "WebView {major} reaches {minimum}, the minimum of the app.",
+    },
+    "This image has no Play Store: its WebView cannot be updated. Create an emulator on a google_apis_playstore image: Download a system image, answer y to the Play Store, then Create an emulator.": {
+        "fr": "Cette image n'a pas de Play Store : sa WebView ne peut pas se mettre à jour. Créer un émulateur sur une image google_apis_playstore : Télécharger une image système, répondre o au Play Store, puis Créer un émulateur.",
+        "en": "This image has no Play Store: its WebView cannot be updated. Create an emulator on a google_apis_playstore image: Download a system image, answer y to the Play Store, then Create an emulator.",
+    },
+    "The Play Store updates the WebView; it asks once for a Google account sign-in on this emulator.": {
+        "fr": "Le Play Store met la WebView à jour ; il demande une fois de se connecter à un compte Google sur cet émulateur.",
+        "en": "The Play Store updates the WebView; it asks once for a Google account sign-in on this emulator.",
+    },
+    "Open the WebView page of the Play Store on {avd}? (Y/n): ": {
+        "fr": "Ouvrir la page WebView du Play Store sur {avd} ? (O/n) : ",
+        "en": "Open the WebView page of the Play Store on {avd}? (Y/n): ",
+    },
+    "The WebView page is open on {avd}: sign in if asked, then tap Update.": {
+        "fr": "La page WebView est ouverte sur {avd} : se connecter si demandé, puis toucher Mettre à jour.",
+        "en": "The WebView page is open on {avd}: sign in if asked, then tap Update.",
+    },
+    "The Play Store page did not open:": {
+        "fr": "La page du Play Store ne s'est pas ouverte :",
+        "en": "The Play Store page did not open:",
+    },
     # Banc d'essai mobile : l'écran (mobile_bench_tui)
     "http (cleartext)": {
         "fr": "http (en clair)",

@@ -49,11 +49,21 @@ Ce que ces tests gardent :
   au premier démarrage prêt, puis de nouveau après un effacement ;
 - supprimer et effacer ne visent qu'un AVD arrêté et ne partent qu'après
   que son nom a été retapé ; télécharger montre le paquet et sa taille,
-  demande, puis laisse sdkmanager au terminal, qui demande la licence.
+  demande, puis laisse sdkmanager au terminal, qui demande la licence ;
+- l'application ne s'installe que par `adb install -r` sur un émulateur
+  prêt, et seulement quand l'APK porte les bibliothèques natives de son
+  ABI ; une autre signature ne mène à aucune désinstallation ;
+- lancer, capturer l'écran et ouvrir le Play Store refusent un numéro de
+  série hors `emulator-<port>` avant toute commande, et un nom de paquet
+  qui n'en est pas un ; une capture va sous `private/mobile/screenshots/`
+  (dossier 0700, fichier 0600) et ne s'écrit que si adb rend un PNG ;
+- la page WebView du Play Store ne s'ouvre que sur une image qui le porte ;
+  sans lui, le menu propose une image google_apis_playstore.
 """
 
 import contextlib
 import dataclasses
+import datetime
 import io
 import os
 import signal
@@ -62,6 +72,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest import mock
 
@@ -69,7 +80,7 @@ RACINE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RACINE))
 sys.argv = ["todo.py"]
 
-from script.todo import mobile_adb, mobile_menu, todo_i18n  # noqa: E402
+from script.todo import mobile_adb, mobile_bench, mobile_menu, todo_i18n  # noqa: E402
 from script.todo import mobile_bench_phone as ph  # noqa: E402
 from script.todo import mobile_emulator as emu  # noqa: E402
 from script.todo.todo import TODO  # noqa: E402
@@ -1763,6 +1774,387 @@ class LeMenuGererLesAvd(unittest.TestCase):
             "Delete an emulator",
             "Wipe the data of an emulator",
             *mobile_menu.NAVIGATIONS.values(),
+        ):
+            with self.subTest(cle=cle):
+                entree = todo_i18n.TRANSLATIONS[cle]
+                self.assertTrue(entree["fr"] and entree["en"])
+
+
+PNG = emu.PNG_SIGNATURE + b"donnees"
+
+
+def ecrire_apk(chemin, abis):
+    """Un APK inventé : une archive zip avec un `lib/<abi>/` par ABI de
+    `abis` et un fichier hors de `lib/`."""
+    chemin.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(chemin, "w") as archive:
+        archive.writestr("AndroidManifest.xml", "x")
+        archive.writestr("assets/lib/faux.txt", "x")
+        for abi in abis:
+            archive.writestr(f"lib/{abi}/libfaux.so", "x")
+    return chemin
+
+
+class LApplication(unittest.TestCase):
+    """L'APK, le lancement, la capture d'écran et le Play Store, avec un
+    `run` doublé."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.racine = Path(self.tmp.name)
+
+    def test_debug_apk_under_the_app(self):
+        self.assertEqual(
+            self.racine
+            / "mobile/erplibre_home_mobile/android/app/build/outputs/apk/debug/app-debug.apk",
+            emu.debug_apk(self.racine),
+        )
+
+    def test_apk_abis_from_the_lib_folders(self):
+        apk = ecrire_apk(self.racine / "a.apk", ["arm64-v8a", "x86_64"])
+        self.assertEqual({"arm64-v8a", "x86_64"}, emu.apk_abis(apk))
+        self.assertEqual(set(), emu.apk_abis(ecrire_apk(self.racine / "b.apk", [])))
+        pas_zip = self.racine / "c.apk"
+        pas_zip.write_bytes(b"pas une archive")
+        self.assertIsNone(emu.apk_abis(pas_zip))
+        self.assertIsNone(emu.apk_abis(self.racine / "absent.apk"))
+
+    def test_apk_fits(self):
+        self.assertTrue(emu.apk_fits({"arm64-v8a", "x86_64"}, "x86_64"))
+        self.assertFalse(emu.apk_fits({"arm64-v8a"}, "x86_64"))
+        self.assertTrue(emu.apk_fits(set(), "x86_64"))
+
+    def test_package_installed(self):
+        run = FauxRun(
+            lambda argv: (
+                (0, "package:/data/app/base.apk\n")
+                if argv[-1] == "ca.test.app"
+                else (1, "")
+            )
+        )
+        self.assertTrue(emu.package_installed("emulator-5554", "ca.test.app", run=run))
+        self.assertFalse(emu.package_installed("emulator-5554", "ca.autre", run=run))
+        self.assertEqual(
+            ["adb", "-s", "emulator-5554", "shell", "pm", "path", "ca.test.app"],
+            run.appels[0],
+        )
+        self.assertFalse(emu.package_installed(USB, "ca.test.app", run=run))
+        self.assertNotIn(USB, run.series())
+
+    def test_launch_app(self):
+        run = FauxRun(
+            lambda argv: (0, "Starting: Intent { cmp=ca.test.app/.MainActivity }\n")
+        )
+        self.assertEqual(
+            (True, "Starting: Intent { cmp=ca.test.app/.MainActivity }"),
+            emu.launch_app("emulator-5554", "ca.test.app", run=run),
+        )
+        self.assertEqual(
+            [
+                "adb",
+                "-s",
+                "emulator-5554",
+                "shell",
+                "am",
+                "start",
+                "-n",
+                "ca.test.app/.MainActivity",
+            ],
+            run.appels[0],
+        )
+        echec = FauxRun(
+            lambda argv: (0, "Error type 3\nError: Activity class does not exist.\n")
+        )
+        self.assertFalse(emu.launch_app("emulator-5554", "ca.test.app", run=echec)[0])
+
+    def test_phone_and_bad_package_refused_before_any_command(self):
+        run = FauxRun(lambda argv: (_ for _ in ()).throw(AssertionError(argv)))
+        for appel in (
+            lambda: emu.launch_app(USB, "ca.test.app", run=run),
+            lambda: emu.launch_app("emulator-5554", "ca.test;reboot", run=run),
+            lambda: emu.open_webview_store(USB, run=run),
+            lambda: emu.screenshot(USB, self.racine / "x.png", run=run),
+        ):
+            with self.assertRaises(ValueError):
+                appel()
+        self.assertEqual([], run.appels)
+        self.assertFalse(emu.package_installed("emulator-5554", "$(reboot)", run=run))
+
+    def test_screenshot_path_private(self):
+        moment = datetime.datetime(2026, 1, 2, 3, 4, 5)
+        chemin = emu.screenshot_path(self.racine, "Test_Alpha", moment)
+        dossier = self.racine / "private" / "mobile" / "screenshots"
+        self.assertEqual(dossier / "Test_Alpha-20260102-030405.png", chemin)
+        self.assertEqual(0o700, stat.S_IMODE(dossier.stat().st_mode))
+        chemin.write_bytes(b"")
+        self.assertEqual(
+            dossier / "Test_Alpha-20260102-030405-2.png",
+            emu.screenshot_path(self.racine, "Test_Alpha", moment),
+        )
+        with self.assertRaises(ValueError):
+            emu.screenshot_path(self.racine, "../x", moment)
+
+    def test_screenshot_writes_the_png_in_0600(self):
+        run = FauxRun(lambda argv: (0, PNG))
+        chemin = self.racine / "capture.png"
+        self.assertEqual((True, ""), emu.screenshot("emulator-5554", chemin, run=run))
+        self.assertEqual(
+            ["adb", "-s", "emulator-5554", "exec-out", "screencap", "-p"],
+            run.appels[0],
+        )
+        self.assertEqual(PNG, chemin.read_bytes())
+        self.assertEqual(0o600, stat.S_IMODE(chemin.stat().st_mode))
+
+    def test_screenshot_without_png_writes_nothing(self):
+        run = FauxRun(lambda argv: (1, b"error: device offline"))
+        chemin = self.racine / "capture.png"
+        ok, message = emu.screenshot("emulator-5554", chemin, run=run)
+        self.assertFalse(ok)
+        self.assertIn("device offline", message)
+        self.assertFalse(chemin.exists())
+
+    def test_open_webview_store(self):
+        run = FauxRun(
+            lambda argv: (0, "Starting: Intent { act=android.intent.action.VIEW }\n")
+        )
+        self.assertTrue(emu.open_webview_store("emulator-5554", run=run)[0])
+        self.assertEqual(
+            [
+                "adb",
+                "-s",
+                "emulator-5554",
+                "shell",
+                "am",
+                "start",
+                "-a",
+                "android.intent.action.VIEW",
+                "-d",
+                "'market://details?id=com.google.android.webview'",
+            ],
+            run.appels[0],
+        )
+        sans = FauxRun(
+            lambda argv: (0, "Error: Activity not started, unable to resolve Intent\n")
+        )
+        self.assertFalse(emu.open_webview_store("emulator-5554", run=sans)[0])
+
+    def test_has_play_store(self):
+        jamais = FauxRun(lambda argv: (_ for _ in ()).throw(AssertionError(argv)))
+        avec = emu.AvdInfo("Test_A", playstore=True)
+        self.assertTrue(emu.has_play_store("emulator-5554", avec, run=jamais))
+        sans = emu.AvdInfo("Test_B", path=self.racine)
+        self.assertFalse(emu.has_play_store("emulator-5554", sans, run=jamais))
+
+        def repondre(chemin):
+            return FauxRun(
+                lambda argv: (
+                    (0, f"package:{chemin}\n")
+                    if argv[-1] == emu.PLAY_STORE_PACKAGE
+                    else (1, "")
+                )
+            )
+
+        store = repondre("/system/priv-app/Phonesky/Phonesky.apk")
+        self.assertTrue(emu.has_play_store("emulator-5554", None, run=store))
+        stub = repondre("/system/app/LicenseChecker/LicenseChecker.apk")
+        self.assertFalse(emu.has_play_store("emulator-5554", None, run=stub))
+        absent = FauxRun(lambda argv: (1, ""))
+        self.assertFalse(
+            emu.has_play_store("emulator-5554", emu.AvdInfo("Test_C"), run=absent)
+        )
+
+
+class LeMenuApplication(unittest.TestCase):
+    """[26]-[29] du menu Mobile, joués sur un TODO sans __init__ : l'APK
+    dans un dossier temporaire, adb et l'installation doublés."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.racine = Path(self.tmp.name)
+        pile = contextlib.ExitStack()
+        self.addCleanup(pile.close)
+        pile.callback(setattr, todo_i18n, "_current_lang", todo_i18n._current_lang)
+        todo_i18n._current_lang = "fr"
+        patch = lambda nom, **kw: pile.enter_context(  # noqa: E731
+            mock.patch.object(emu, nom, **kw)
+        )
+        pile.enter_context(mock.patch.object(mobile_menu, "RACINE", self.racine))
+        pile.enter_context(
+            mock.patch.object(subprocess, "run", side_effect=AssertionError("run"))
+        )
+        pile.enter_context(
+            mock.patch.object(subprocess, "Popen", side_effect=AssertionError("Popen"))
+        )
+        pile.enter_context(
+            mock.patch.object(mobile_adb, "adb_path", return_value="adb")
+        )
+        pile.enter_context(
+            mock.patch.object(mobile_adb, "app_package", return_value="ca.test.app")
+        )
+        self.install = pile.enter_context(
+            mock.patch.object(ph, "install_apk", return_value=("ok", "Success"))
+        )
+        self.installed = patch("package_installed", return_value=True)
+        self.launch = patch("launch_app", return_value=(True, "Starting"))
+        self.capture = patch("screenshot", return_value=(True, ""))
+        self.store = patch("open_webview_store", return_value=(True, ""))
+        self.play = patch("has_play_store", return_value=True)
+        self.todo = TODO.__new__(TODO)
+        self.todo._mobile_compile_and_run = mock.Mock()
+        self.alpha = emu.EmulatorStatus(
+            "Test_Alpha_API_33",
+            emu.AvdInfo("Test_Alpha_API_33", api="33", abi="x86_64"),
+            state="ready",
+            serial="emulator-5554",
+            pid=4242,
+            webview="120.0.6099.230",
+        )
+        self.statuts = [
+            self.alpha,
+            emu.EmulatorStatus(
+                "Test_Beta",
+                emu.AvdInfo("Test_Beta"),
+                state="booting",
+                serial="emulator-5556",
+            ),
+            emu.EmulatorStatus("Test_Omega", emu.AvdInfo("Test_Omega", api="30")),
+        ]
+        self.todo._mobile_emulator_statuses = lambda: self.statuts
+        self.apk = emu.debug_apk(self.racine)
+
+    def jouer(self, methode, reponses):
+        sortie = io.StringIO()
+        with (
+            mock.patch("builtins.input", side_effect=reponses),
+            contextlib.redirect_stdout(sortie),
+        ):
+            getattr(self.todo, methode)()
+        return sortie.getvalue()
+
+    # Installer
+
+    def test_install_on_the_only_ready_emulator(self):
+        ecrire_apk(self.apk, ["arm64-v8a", "x86_64"])
+        sortie = self.jouer("_mobile_emulator_install_app", [""])
+        self.install.assert_called_once_with("emulator-5554", self.apk, adb="adb")
+        self.assertIn("Test_Alpha_API_33", sortie)
+        self.assertIn("arm64-v8a, x86_64", sortie)
+        self.assertIn("install -r", sortie)
+        self.launch.assert_not_called()
+
+    def test_install_then_launch(self):
+        ecrire_apk(self.apk, ["x86_64"])
+        self.jouer("_mobile_emulator_install_app", ["o"])
+        self.launch.assert_called_once_with("emulator-5554", "ca.test.app", adb="adb")
+
+    def test_missing_apk_explains_all_abis_and_offers_the_build(self):
+        sortie = self.jouer("_mobile_emulator_install_app", [""])
+        self.assertIn(str(self.apk), sortie)
+        self.assertIn("ALL_ABIS=1", sortie)
+        self.todo._mobile_compile_and_run.assert_not_called()
+        self.install.assert_not_called()
+        self.jouer("_mobile_emulator_install_app", ["o"])
+        self.todo._mobile_compile_and_run.assert_called_once_with()
+
+    def test_apk_without_the_emulator_abi_installs_nothing(self):
+        ecrire_apk(self.apk, ["arm64-v8a"])
+        sortie = self.jouer("_mobile_emulator_install_app", [""])
+        self.assertIn("x86_64", sortie)
+        self.assertIn("ALL_ABIS=1", sortie)
+        self.install.assert_not_called()
+
+    def test_other_signature_never_uninstalls(self):
+        ecrire_apk(self.apk, ["x86_64"])
+        self.install.return_value = (
+            "incompatible_signature",
+            "Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE]",
+        )
+        sortie = self.jouer("_mobile_emulator_install_app", [])
+        self.assertIn("ne désinstalle jamais", sortie)
+        self.assertEqual(1, self.install.call_count)
+
+    def test_no_ready_emulator_nor_phone(self):
+        ecrire_apk(self.apk, ["x86_64"])
+        self.statuts = [
+            emu.EmulatorStatus(
+                "Test_Faux", emu.AvdInfo("Test_Faux"), state="ready", serial=USB
+            ),
+            self.statuts[1],
+        ]
+        sortie = self.jouer("_mobile_emulator_install_app", [])
+        self.assertIn("Aucun émulateur prêt", sortie)
+        self.assertNotIn(USB, sortie)
+        self.install.assert_not_called()
+
+    # Lancer
+
+    def test_launch_picks_among_several(self):
+        self.statuts.append(
+            emu.EmulatorStatus(
+                "Test_Gamma",
+                emu.AvdInfo("Test_Gamma"),
+                state="ready",
+                serial="emulator-5558",
+            )
+        )
+        sortie = self.jouer("_mobile_emulator_launch_app", ["2"])
+        self.assertNotIn("Test_Beta", sortie)
+        self.launch.assert_called_once_with("emulator-5558", "ca.test.app", adb="adb")
+        self.assertIn("ca.test.app", sortie)
+
+    def test_launch_without_the_app_says_to_install(self):
+        self.installed.return_value = False
+        sortie = self.jouer("_mobile_emulator_launch_app", [])
+        self.assertIn("n'est pas installé", sortie)
+        self.launch.assert_not_called()
+
+    # Capturer
+
+    def test_screenshot_under_private(self):
+        sortie = self.jouer("_mobile_emulator_screenshot", [])
+        serial, chemin = self.capture.call_args.args
+        self.assertEqual("emulator-5554", serial)
+        dossier = self.racine / "private" / "mobile" / "screenshots"
+        self.assertEqual(dossier, chemin.parent)
+        self.assertTrue(chemin.name.startswith("Test_Alpha_API_33-"))
+        self.assertEqual(0o700, stat.S_IMODE(dossier.stat().st_mode))
+        self.assertIn(str(chemin), sortie)
+
+    def test_screenshot_failure(self):
+        self.capture.return_value = (False, "error: device offline")
+        sortie = self.jouer("_mobile_emulator_screenshot", [])
+        self.assertIn("device offline", sortie)
+
+    # WebView
+
+    def test_webview_with_the_play_store_opens_its_page(self):
+        sortie = self.jouer("_mobile_emulator_webview", [""])
+        self.assertIn("120.0.6099.230", sortie)
+        self.assertIn("compte Google", sortie)
+        self.store.assert_called_once_with("emulator-5554", adb="adb")
+
+    def test_webview_page_declined(self):
+        self.jouer("_mobile_emulator_webview", ["n"])
+        self.store.assert_not_called()
+
+    def test_webview_without_the_play_store_suggests_an_image(self):
+        self.play.return_value = False
+        self.alpha.webview = "74.0.3729.185"
+        sortie = self.jouer("_mobile_emulator_webview", [])
+        self.assertIn("74.0.3729.185", sortie)
+        self.assertIn("google_apis_playstore", sortie)
+        self.assertIn(str(mobile_bench.WEBVIEW_MIN_MAJOR), sortie)
+        self.store.assert_not_called()
+
+    def test_every_new_message_is_translated(self):
+        for cle in (
+            "App on an emulator",
+            "Install the app on an emulator",
+            "Launch the app on an emulator",
+            "Screenshot of an emulator",
+            "WebView of an emulator",
         ):
             with self.subTest(cle=cle):
                 entree = todo_i18n.TRANSLATIONS[cle]
