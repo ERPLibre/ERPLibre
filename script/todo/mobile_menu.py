@@ -3,7 +3,7 @@
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
 """Menu Exécution › Mobile : les téléphones Android vus par adb.
 
-Six sections : les appareils branchés ou connectés ; adb par Wi-Fi,
+Sept sections : les appareils branchés ou connectés ; adb par Wi-Fi,
 configuré par le câble ou appairé sans câble (Android 11+), ce qui libère
 l'unique port USB du téléphone pour un Stream Deck en OTG, l'adresse
 obtenue retenue dans `private/mobile/adb.json` ; les journaux du
@@ -16,7 +16,10 @@ choisi après avoir dit ce que chaque scénario écrit, sur un serveur ou sur
 le téléphone, et leur configuration écrite dans `private/mobile/`, ses
 secrets tapés sans écho et jamais réaffichés ; le rapport
 des usages Gradle dépréciés du projet Android de l'application, chacun
-avec son fichier et sa ligne, à lire avant de monter de version Gradle.
+avec son fichier et sa ligne, à lire avant de monter de version Gradle ;
+le banc d'essai, un écran Textual (mobile_bench_tui) lancé dans son propre
+processus, qui monte un Odoo 18 et un ntfy jetables sur cet ordinateur et
+y fait passer les scénarios.
 
 Chaque commande adb vient de mobile_adb, et chaque ligne de commande ou
 lecture de configuration des tests de mobile_uia ; ni l'un ni l'autre ne
@@ -35,7 +38,7 @@ import sys
 
 import click
 
-from script.todo import mobile_adb, mobile_gradle, mobile_uia
+from script.todo import mobile_adb, mobile_gradle, mobile_uia, todo_journal
 from script.todo.todo_i18n import t
 
 # La racine du dépôt, sous laquelle vit `private/mobile/`.
@@ -149,6 +152,8 @@ class MobileMenuMixin:
                     "Gradle deprecation warnings (before a Gradle upgrade)"
                 )
             },
+            {"section": t("Test bench")},
+            {"prompt_description": t("Mobile test bench (TUI)")},
         ]
         help_info = self.fill_help_info(choices)
         while True:
@@ -186,8 +191,26 @@ class MobileMenuMixin:
                 self._mobile_uia_list()
             elif status == "15":
                 self._mobile_gradle_warnings()
+            elif status == "16":
+                self._mobile_bench_tui()
             else:
                 print(t("Command not found !"))
+
+    def _mobile_bench_tui(self):
+        """Ouvre l'écran du banc d'essai dans son propre processus, au
+        terminal : un plantage de l'écran ne fait pas tomber TODO. Rend son
+        code de retour, ou None sans Textual."""
+        from script.todo import textual_setup
+
+        if not textual_setup.ensure():
+            return None
+        # jusqu_au_bout : l'écran reçoit lui aussi le Ctrl+C du terminal et
+        # peut arrêter ses serveurs en sortant ; il doit pouvoir finir.
+        return todo_journal.lancer_au_terminal(
+            [sys.executable, "script/todo/mobile_bench_tui.py"],
+            check=False,
+            jusqu_au_bout=True,
+        ).returncode
 
     def _mobile_adb(self):
         """Le chemin d'adb, ou None après avoir dit comment l'installer."""

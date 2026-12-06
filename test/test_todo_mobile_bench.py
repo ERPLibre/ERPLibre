@@ -71,13 +71,18 @@ Ce que ces tests gardent :
   qui ne rend pas la main reçoit SIGTERM puis SIGKILL à son groupe et
   rend « timeout » ; un run.py sorti dont le tube reste tenu rend son
   code ; le résumé, la liste des scénarios, les captures du run et les
-  textes d'un dump se lisent. Aucun run.py ne part.
+  textes d'un dump se lisent ; le journal d'un run porte la date et ses
+  scénarios dans son nom, s'ouvre en 0600 sous un dossier en 0700 sans
+  écraser un homonyme, finit sur un résumé (vérifications, totaux, durée,
+  issue, captures), et seuls les plus récents restent. Aucun run.py ne
+  part.
 """
 
 import datetime
 import io
 import json
 import os
+import re
 import shutil
 import signal
 import stat
@@ -140,7 +145,15 @@ class TestPure(Base):
         self.assertEqual(p.cache, self.racine / "cache" / "mobile_bench")
         for secret in (p.env, p.state, p.uia_env, p.odoo_conf, p.tls_ca, p.ntfy_yml):
             self.assertIn(p.private, secret.parents)
-        for cache in (p.data, p.log, p.run, p.addons_extra, p.ntfy_cache, p.ca_bundle):
+        for cache in (
+            p.data,
+            p.log,
+            p.run,
+            p.runs,
+            p.addons_extra,
+            p.ntfy_cache,
+            p.ca_bundle,
+        ):
             self.assertIn(p.cache, cache.parents)
         self.assertEqual(p.uia_env.name, "uiautomator.env")
         self.assertNotEqual(p.uia_env.parent.name, "mobile")
@@ -979,6 +992,16 @@ class TestServerDb(Base):
         self.assertNotIn(url, kw["input"])
         self.assertIn(":'url'", kw["input"])
         self.assertNotIn("-c", argv)
+
+    def test_set_base_url_signals_the_cache_of_a_running_odoo(self):
+        run = FakeRun()
+        srv.set_base_url("http://192.0.2.10:18069", run=run)
+        self.assertEqual(1, len(run.calls))
+        sql = run.calls[0][1]["input"]
+        mise_a_jour = sql.index("UPDATE ir_config_parameter")
+        signal = sql.index("nextval(")
+        self.assertLess(mise_a_jour, signal)
+        self.assertIn("'base_cache_signaling_default'", sql[signal:])
 
     def test_psql_raises_on_failure_with_its_error(self):
         run = FakeRun(lambda argv, kw: (1, ""))
@@ -2129,6 +2152,25 @@ class TestPhone(Base):
             self.assertIn(texte, script)
         self.assertEqual(3, ph.INCOMPATIBLE)
 
+    def test_compile_and_run_marks_each_step_for_the_bench(self):
+        """Les marqueurs que la ligne de suivi du banc lit : chaque
+        `echo "==> [n/4] …"` du script se lit par build_step, dans
+        l'ordre ; la branche `npx cap run android` a son propre 3/4."""
+        script = (RACINE / "mobile/compile_and_run.sh").read_text()
+        marqueurs = re.findall(r'^\s*echo "(==> [^"]*)"$', script, re.M)
+        self.assertEqual(
+            [(1, 4), (2, 4), (3, 4), (3, 4), (4, 4)],
+            [ph.build_step(m) for m in marqueurs],
+        )
+        self.assertLess(script.index("==> [4/4]"), script.index("install -r \\\n"))
+        for ligne in (
+            "> Task :app:assembleDebug",
+            "==> [x/4] web",
+            "  ==> [1/4] indented",
+            "",
+        ):
+            self.assertIsNone(ph.build_step(ligne), ligne)
+
     def test_push_ca_goes_to_the_download_folder(self):
         ca = self.racine / "ca.crt"
         ca.write_text("cert")
@@ -2738,6 +2780,102 @@ class TestRuns(Base):
         )
         # Les lignes des scénarios, hors du résumé, ne font pas de résultat.
         self.assertEqual(3, len(r))
+
+    def test_run_log_name_carries_the_date_and_the_scenarios(self):
+        quand = datetime.datetime(2026, 12, 7, 10, 15, 0)
+        self.assertEqual(
+            "20261207-101500-create_and_sync+chat_push.log",
+            mb.run_log_name(["create_and_sync", "chat_push"], quand),
+        )
+        # Rien d'un nom de scénario ne sort du dossier des journaux.
+        self.assertEqual(
+            "20261207-101500-.._x+a_b-2.log",
+            mb.run_log_name(["../x", "a b"], quand, 2),
+        )
+
+    def test_open_run_log_is_private_and_never_overwrites(self):
+        quand = datetime.datetime(2026, 12, 7, 10, 15, 0)
+        premier, f = ph.open_run_log(self.p, ["chat_push"], quand)
+        f.close()
+        second, f = ph.open_run_log(self.p, ["chat_push"], quand)
+        f.close()
+        self.assertEqual(self.p.runs / "20261207-101500-chat_push.log", premier)
+        self.assertEqual(self.p.runs / "20261207-101500-chat_push-2.log", second)
+        self.assertEqual(0o700, stat.S_IMODE(self.p.runs.stat().st_mode))
+        for chemin in (premier, second):
+            self.assertEqual(0o600, stat.S_IMODE(chemin.stat().st_mode))
+
+    def test_prune_run_logs_keeps_the_newest(self):
+        self.p.runs.mkdir(parents=True)
+        for i in range(5):
+            (self.p.runs / f"2026120{i + 1}-101500-x.log").write_text("")
+        (self.p.runs / "notes.txt").write_text("")
+        supprimes = ph.prune_run_logs(self.p.runs, keep=2)
+        self.assertEqual(
+            ["20261201-101500-x.log", "20261202-101500-x.log", "20261203-101500-x.log"],
+            [f.name for f in supprimes],
+        )
+        self.assertEqual(
+            ["20261204-101500-x.log", "20261205-101500-x.log", "notes.txt"],
+            sorted(f.name for f in self.p.runs.iterdir()),
+        )
+        self.assertEqual([], ph.prune_run_logs(self.racine / "absent"))
+
+    def test_newest_run_log_takes_the_latest_regular_log(self):
+        self.assertIsNone(ph.newest_run_log(self.racine / "absent"))
+        self.p.runs.mkdir(parents=True)
+        self.assertIsNone(ph.newest_run_log(self.p.runs))
+        for nom, temps in (
+            ("20261207-101500-b.log", 200),
+            ("20261207-101500-a.log", 200),
+            ("20261208-090000-x.log", 100),
+        ):
+            (self.p.runs / nom).write_text("")
+            os.utime(self.p.runs / nom, (temps, temps))
+        # Plus récents, mais ni des journaux ni des fichiers ordinaires.
+        (self.p.runs / "notes.txt").write_text("")
+        (self.p.runs / "zz.log").mkdir()
+        (self.p.runs / "zzz.log").symlink_to(self.p.runs / "notes.txt")
+        # La date de modification d'abord, le nom départage.
+        self.assertEqual(
+            self.p.runs / "20261207-101500-b.log", ph.newest_run_log(self.p.runs)
+        )
+
+    def test_run_log_summary(self):
+        issue = ph.RunOutcome(
+            1,
+            "failed",
+            [
+                mb.CheckResult("create_and_sync", "task created", "ok"),
+                mb.CheckResult(
+                    "create_and_sync", "task synced", "fail", "not synced\ntrace"
+                ),
+                mb.CheckResult("chat_push", "ntfy link", "skip", "no link"),
+            ],
+            [Path("/nonexistent/out/create_and_sync_task_synced.png")],
+        )
+        self.assertEqual(
+            [
+                "== bench summary",
+                "duration: 65 s",
+                "exit: code 1 (failed)",
+                "checks: 1 OK, 1 FAIL, 1 SKIP",
+                "  [OK] create_and_sync › task created",
+                "  [FAIL] create_and_sync › task synced — not synced",
+                "      trace",
+                "  [SKIP] chat_push › ntfy link — no link",
+                "screenshots:",
+                "  /nonexistent/out/create_and_sync_task_synced.png",
+            ],
+            ph.run_log_summary(issue, 65.4),
+        )
+        delai = ph.run_log_summary(ph.RunOutcome(None, ph.TIMEOUT, [], []), 1800)
+        self.assertIn("exit: timeout (no exit code)", delai)
+        self.assertIn("checks: none", delai)
+        self.assertIn("screenshots: none", delai)
+        arret = ph.run_log_summary(None, 3, error="cannot start run.py", cancelled=True)
+        self.assertIn("exit: error: cannot start run.py", arret)
+        self.assertIn("cancelled: the bench stopped run.py", arret)
 
     def test_uia_env_carries_only_bench_urls(self):
         env = self.env()

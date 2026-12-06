@@ -23,6 +23,7 @@ Les messages de BenchError s'affichent tels quels.
 
 import contextlib
 import dataclasses
+import datetime
 import hashlib
 import ipaddress
 import json
@@ -98,6 +99,53 @@ class ModuleSource:
     version: str
 
 
+#: Les états du serveur que BenchStatus.server peut prendre.
+SERVER_STATES = (
+    "no db",
+    "building template",
+    "stopped",
+    "starting",
+    "running",
+    "degraded",
+    "error",
+)
+
+
+@dataclasses.dataclass
+class BenchStatus:
+    """L'état du banc tel que l'interface l'affiche, lu par
+    mobile_bench_control.Bench.status.
+
+    `server` est l'un de SERVER_STATES ; `degraded` nomme les services
+    arrêtés quand d'autres tournent. `lan_ip` est l'adresse LAN détectée
+    maintenant (None sans adresse utilisable) et `lan_changed` dit qu'elle
+    diffère de celle où les serveurs ont été lancés. `phone` est le libellé
+    du téléphone retenu ("" sans téléphone) et `phone_state` le dernier
+    statut de sa connexion. `ca` vaut « unknown », « confirmed » ou « not
+    installed » ; `template`, « missing », « stale » ou « ok ». `module` est
+    la source exportée (None avant le premier export) et `module_newer` dit
+    que la référence a avancé depuis. `urls` et `ports` sont ceux de
+    urls() et de state.json ; `cert_expiry` est la fin de validité du
+    certificat serveur (datetime en UTC, ou None) ; `problems` porte les
+    phrases à montrer telles quelles."""
+
+    server: str = "stopped"
+    degraded: list[str] = dataclasses.field(default_factory=list)
+    scheme: str = DEFAULT_SCHEME
+    lan_ip: str | None = None
+    lan_changed: bool = False
+    phone: str = ""
+    phone_state: str = ""
+    ca: str = "unknown"
+    template: str = "missing"
+    module: ModuleSource | None = None
+    module_newer: bool = False
+    urls: dict = dataclasses.field(default_factory=dict)
+    ports: dict = dataclasses.field(default_factory=dict)
+    cert_expiry: datetime.datetime | None = None
+    problems: list[str] = dataclasses.field(default_factory=list)
+
+
 @dataclasses.dataclass(frozen=True)
 class Paths:
     """Les chemins du banc sous une racine de checkout."""
@@ -117,6 +165,7 @@ class Paths:
     data: Path
     log: Path
     run: Path
+    runs: Path
     addons_extra: Path
     ntfy_cache: Path
     ca_bundle: Path
@@ -144,6 +193,7 @@ def paths(root):
         data=cache / "data",
         log=cache / "log",
         run=cache / "run",
+        runs=cache / "runs",
         addons_extra=cache / "addons_extra",
         ntfy_cache=cache / "ntfy",
         ca_bundle=cache / "ca-bundle.pem",
@@ -664,7 +714,7 @@ class CheckResult:
 
 
 #: L'étiquette de statut de run.py -> le statut de CheckResult.
-_STATUTS = {"OK": "ok", "ÉCHEC / FAIL": "fail", "IGNORÉ / SKIP": "skip"}
+RUN_STATUSES = {"OK": "ok", "ÉCHEC / FAIL": "fail", "IGNORÉ / SKIP": "skip"}
 _RE_RESUME = re.compile(r"^== Résumé / Summary\b")
 _RE_LIGNE_RESUME = re.compile(
     r"^  \[(?P<statut>[^\]]+)\] (?P<scenario>\S+) › (?P<check>.+)$"
@@ -702,12 +752,12 @@ def parse_run_summary(text):
     resultats = []
     for ligne in lignes[debut + 1 :]:
         trouve = _RE_LIGNE_RESUME.match(ligne)
-        if not trouve or trouve.group("statut") not in _STATUTS:
+        if not trouve or trouve.group("statut") not in RUN_STATUSES:
             continue
         resultat = CheckResult(
             trouve.group("scenario"),
             trouve.group("check"),
-            _STATUTS[trouve.group("statut")],
+            RUN_STATUSES[trouve.group("statut")],
         )
         for entree in corps:
             s, statut, reste = entree
@@ -733,6 +783,21 @@ def parse_scenario_list(text):
         for ligne in text.splitlines()
         if ligne.strip() and not ligne[0].isspace()
     ]
+
+
+# Ce qu'un nom de scénario garde dans le nom d'un journal de run ; le reste
+# devient « _ », pour que le nom ne sorte jamais du dossier des journaux.
+_RE_NOM_HORS = re.compile(r"[^A-Za-z0-9_.-]")
+
+
+def run_log_name(scenarios, when, n=1):
+    """Le nom du journal d'un run des `scenarios` lancé à `when`
+    (datetime) : `AAAAmmjj-HHMMSS-<scénarios joints par +>.log`, suivi de
+    `-n` avant l'extension quand `n` > 1. La date en tête fait de l'ordre
+    des noms celui des runs."""
+    noms = "+".join(_RE_NOM_HORS.sub("_", str(nom)) for nom in scenarios)
+    suffixe = f"-{n}" if n > 1 else ""
+    return f"{when:%Y%m%d-%H%M%S}-{noms}{suffixe}.log"
 
 
 def screenshots_since(out_dir, t0):

@@ -29,16 +29,23 @@ Garde-fous :
   environnement toute variable UIA_*, qui l'emporterait sur le fichier.
   Un run.py qui ne rend pas la main est arrêté avec son groupe.
 
+Chaque run.py laisse son journal dans `cache/mobile_bench/runs/` (0700),
+un fichier en 0600 par run (RunLog) ; seuls les RUN_LOG_KEEP plus récents
+restent.
+
 Les phrases destinées à l'utilisateur (REFUSAL, les étapes de ca_steps,
 les problèmes de WebView et de KVM) sont des clés de todo_i18n : l'interface les
 traduit par todo_i18n.t.
 """
 
+import contextlib
 import dataclasses
+import datetime
 import math
 import os
 import queue
 import re
+import shlex
 import signal
 import subprocess
 import threading
@@ -59,6 +66,10 @@ MARQUEUR_INCOMPATIBLE = "INSTALL_FAILED_UPDATE_INCOMPATIBLE"
 #: Le script de compilation, relatif à la racine du dépôt ; il se lance
 #: depuis cette racine.
 SCRIPT = Path("mobile", "compile_and_run.sh")
+
+#: Le marqueur que SCRIPT écrit seul sur sa ligne avant chacune de ses
+#: étapes : « ==> [n/total] » puis le nom de l'étape.
+_RE_ETAPE_SCRIPT = re.compile(r"^==> \[(?P<n>\d+)/(?P<total>\d+)\] ")
 
 #: Où l'autorité arrive sur l'appareil : le dossier Download, que
 #: l'installateur de certificats d'Android parcourt.
@@ -170,6 +181,17 @@ def build_env(serial, environ):
     env["CAP_TARGET"] = serial
     env["ALL_ABIS"] = "1"
     return env
+
+
+def build_step(line):
+    """(n, total) du marqueur d'étape de SCRIPT que porte `line`, ou None
+    pour toute autre ligne. Les étapes de SCRIPT : 1 le bundle web, 2 la
+    synchronisation Capacitor, 3 la compilation Gradle, 4 l'installation
+    par adb."""
+    trouve = _RE_ETAPE_SCRIPT.match(line)
+    if not trouve:
+        return None
+    return int(trouve.group("n")), int(trouve.group("total"))
 
 
 def install_outcome(code, output=""):
@@ -676,7 +698,7 @@ def _lire(flux, file_):
         file_.put(None)
 
 
-def _arreter_groupe(processus, kill, grace):
+def stop_group(processus, kill, grace):
     """SIGTERM au groupe de `processus`, puis SIGKILL s'il vit encore après
     `grace` secondes. Un pid ≤ 1 ne reçoit aucun signal : killpg y viserait
     le groupe de l'appelant ou init."""
@@ -772,7 +794,7 @@ def run_scenarios(
                 code, sens = processus.poll(), None
                 break
         if clock() >= fin:
-            _arreter_groupe(processus, kill, grace)
+            stop_group(processus, kill, grace)
             code, sens = None, TIMEOUT
             break
     lecteur.join(timeout=1)
@@ -783,3 +805,179 @@ def run_scenarios(
         results=mb.parse_run_summary(texte),
         screenshots=mb.screenshots_since(checkout / OUT_DIR, t0),
     )
+
+
+#: Les journaux de run que `p.runs` garde : les plus récents.
+RUN_LOG_KEEP = 50
+
+#: Le statut d'un CheckResult tel que le résumé d'un journal l'écrit.
+_STATUTS_JOURNAL = {"ok": "OK", "fail": "FAIL", "skip": "SKIP"}
+
+
+def open_run_log(p, scenarios, when):
+    """Crée le journal d'un run des `scenarios` lancé à `when` dans
+    `p.runs`, remis en 0700, sous le nom de mobile_bench.run_log_name.
+    Le fichier naît en 0600 (O_EXCL) : un nom déjà pris passe au suffixe
+    suivant, jamais à l'écrasement. Rend (chemin, fichier texte ouvert,
+    écrit ligne à ligne)."""
+    p.runs.mkdir(parents=True, exist_ok=True)
+    os.chmod(p.runs, 0o700)
+    for n in range(1, 1000):
+        chemin = p.runs / mb.run_log_name(scenarios, when, n)
+        try:
+            fd = os.open(chemin, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        except FileExistsError:
+            continue
+        os.fchmod(fd, 0o600)
+        return chemin, os.fdopen(fd, "w", encoding="utf-8", buffering=1)
+    raise mb.BenchError(f"{p.runs}: no free name for this run's log")
+
+
+def prune_run_logs(runs, keep=RUN_LOG_KEEP):
+    """Supprime de `runs` les `*.log` au-delà des `keep` plus récents, par
+    l'ordre de leurs noms (la date en tête) ; rend ceux qu'il a supprimés.
+    Les autres fichiers restent ; un dossier absent ne supprime rien."""
+    try:
+        journaux = sorted(f for f in Path(runs).glob("*.log") if f.is_file())
+    except OSError:
+        return []
+    anciens = journaux[: max(0, len(journaux) - keep)]
+    for f in anciens:
+        with contextlib.suppress(OSError):
+            f.unlink()
+    return anciens
+
+
+def newest_run_log(runs):
+    """Le `*.log` le plus récent de `runs`, fichier ordinaire seulement,
+    par sa date de modification puis par son nom ; None quand il n'y en
+    a aucun ou que le dossier ne se lit pas. Les autres fichiers ne
+    comptent pas."""
+    journaux = []
+    try:
+        for f in Path(runs).glob("*.log"):
+            with contextlib.suppress(OSError):
+                if f.is_file() and not f.is_symlink():
+                    journaux.append((f.stat().st_mtime_ns, f.name, f))
+    except OSError:
+        return None
+    return max(journaux)[2] if journaux else None
+
+
+def run_log_summary(outcome, seconds, error=None, cancelled=False):
+    """Les lignes du résumé qui clôt le journal d'un run : sa durée en
+    `seconds`, son issue (code et signification du RunOutcome `outcome`,
+    ou `error`, le message qui l'a interrompu), `cancelled` quand le banc
+    l'a arrêté, puis chaque vérification avec son statut et son détail,
+    leurs totaux et les captures. `outcome` vaut None quand le run n'a pas
+    rendu d'issue."""
+    lignes = ["== bench summary", f"duration: {max(0, int(seconds))} s"]
+    if error is not None:
+        lignes.append(f"exit: error: {error}")
+    elif outcome.code is None:
+        lignes.append(f"exit: {outcome.meaning} (no exit code)")
+    else:
+        lignes.append(f"exit: code {outcome.code} ({outcome.meaning})")
+    if cancelled:
+        lignes.append("cancelled: the bench stopped run.py")
+    resultats = outcome.results if outcome else []
+    if resultats:
+        totaux = ", ".join(
+            f"{sum(r.status == statut for r in resultats)} {etiquette}"
+            for statut, etiquette in _STATUTS_JOURNAL.items()
+        )
+        lignes.append(f"checks: {totaux}")
+    else:
+        lignes.append("checks: none")
+    for r in resultats:
+        ligne = (
+            f"  [{_STATUTS_JOURNAL.get(r.status, r.status)}] {r.scenario} › {r.check}"
+        )
+        detail = r.detail.splitlines() if r.detail else []
+        if detail:
+            ligne += f" — {detail[0]}"
+        lignes.append(ligne)
+        lignes.extend(f"      {suite}" for suite in detail[1:])
+    captures = outcome.screenshots if outcome else []
+    if captures:
+        lignes.append("screenshots:")
+        lignes.extend(f"  {c}" for c in captures)
+    else:
+        lignes.append("screenshots: none")
+    return lignes
+
+
+class RunLog:
+    """Le journal d'un run.py sous `p.runs` : sa ligne de commande, chaque
+    ligne de sa sortie au fil du run, puis le résumé de run_log_summary.
+
+    Le fichier ne s'ouvre qu'au lancement (start) : un run refusé avant
+    n'en laisse aucun, et `path` reste None. Chaque ligne écrite passe par
+    `mask`, qui masque les secrets. Une écriture qui échoue (disque plein,
+    dossier retiré) ferme le journal sans arrêter le run. `now` donne la
+    date du nom, `clock` la durée."""
+
+    def __init__(
+        self,
+        p,
+        scenarios,
+        mask=str,
+        now=datetime.datetime.now,
+        clock=time.monotonic,
+        keep=RUN_LOG_KEEP,
+    ):
+        self.p = p
+        self.scenarios = list(scenarios)
+        self.mask = mask
+        self.now = now
+        self.clock = clock
+        self.keep = keep
+        self.path = None
+        self._f = None
+        self._debut = None
+
+    def _ecrire(self, lignes):
+        self._poser([self.mask(str(ligne)) for ligne in lignes])
+
+    def _poser(self, lignes):
+        """Écrit `lignes`, déjà masquées, au journal ouvert."""
+        if self._f is None:
+            return
+        try:
+            for ligne in lignes:
+                self._f.write(ligne + "\n")
+        except (OSError, ValueError):
+            self._fermer()
+
+    def _fermer(self):
+        f, self._f = self._f, None
+        if f is not None:
+            with contextlib.suppress(OSError, ValueError):
+                f.close()
+
+    def start(self, argv):
+        """Ouvre le journal, y écrit `argv`, puis retire les journaux en
+        trop. Un dossier qui refuse le fichier laisse le run sans journal."""
+        self._debut = self.clock()
+        try:
+            self.path, self._f = open_run_log(self.p, self.scenarios, self.now())
+        except (OSError, mb.BenchError):
+            return
+        self._ecrire(["$ " + shlex.join(str(a) for a in argv)])
+        prune_run_logs(self.p.runs, self.keep)
+
+    def line(self, ligne):
+        """Ajoute une ligne de la sortie de run.py ; rend la ligne
+        masquée, que l'appelant reprend sans la masquer de nouveau."""
+        masquee = self.mask(str(ligne))
+        self._poser([masquee])
+        return masquee
+
+    def finish(self, outcome=None, error=None, cancelled=False):
+        """Écrit le résumé (voir run_log_summary) et ferme le journal ;
+        sans start, ne fait rien."""
+        if self._f is None:
+            return
+        secondes = self.clock() - self._debut
+        self._ecrire([""] + run_log_summary(outcome, secondes, error, cancelled))
+        self._fermer()

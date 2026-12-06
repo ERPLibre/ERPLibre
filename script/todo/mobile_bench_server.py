@@ -546,11 +546,29 @@ def copy_template(p, run=subprocess.run):
         raise
 
 
+#: Avance la séquence qu'Odoo 18 compare, à chaque requête et à chaque
+#: tour du cron (Registry.check_signaling), à la valeur qu'il a lue : un
+#: écart vide le cache `default`, où ir.config_parameter._get_param garde
+#: chaque paramètre (@ormcache('key')). Sans cela, un Odoo qui tourne
+#: garde l'ancien `web.base.url` jusqu'à son redémarrage. Passer par
+#: pg_class rend la requête inerte sur une base où Odoo n'a pas encore
+#: créé la séquence : nextval('…') la résoudrait à l'analyse et
+#: échouerait.
+_SIGNAL_CACHE_DEFAULT = (
+    "SELECT nextval(c.oid) FROM pg_class c"
+    " WHERE c.relname = 'base_cache_signaling_default' AND c.relkind = 'S'"
+    " AND pg_table_is_visible(c.oid)"
+)
+
+
 def set_base_url(url, run=subprocess.run):
     """Pose `web.base.url` de `mobile_bench` à `url`, passée à psql comme
-    variable."""
+    variable, puis signale à un Odoo en marche de vider son cache de
+    paramètres, dans le même appel à psql. Sans Odoo en marche, le
+    signal ne change rien : le prochain démarrage lit la table."""
     psql(
-        "UPDATE ir_config_parameter SET value = :'url' WHERE key = 'web.base.url'",
+        "UPDATE ir_config_parameter SET value = :'url' WHERE key = 'web.base.url';\n"
+        f"{_SIGNAL_CACHE_DEFAULT};",
         db=mb.DB,
         run=run,
         variables={"url": url},

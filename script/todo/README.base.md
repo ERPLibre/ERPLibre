@@ -58,6 +58,11 @@ boundary.
 | `system_watch.py`, `system_watch_copie.py`, `system_watch_service.py`, `system_watch_menu.py` | the background watch: one pass and its notifications, the standalone copy it runs from, the user units and install plans, the System menu entry [14] |
 | `system_plan_menu.py`, `system_conf.py`, `system_rapport.py`, `system_sudo.py` | the shared confirm-and-run protocol, the systemd configuration precedence, reports saved under `private/diagnostic/`, the sudo flow of the programs that read as root |
 | `mobile_adb.py`, `mobile_menu.py` | the Mobile menu: Android devices over adb, adb over Wi-Fi set up through the cable or paired without one, phone logs filtered on the Stream Deck or the ERPLibre Home app, copied under `private/mobile/` |
+| `mobile_bench.py` | the test bench's pure core: names, ports, URLs, the Odoo conf and ntfy `server.yml`, `state.json` and `bench.env`, the LAN address choice, the run.py summary parsing |
+| `mobile_bench_server.py` | the bench's PostgreSQL databases, module export, Odoo, the two proxies and ntfy as processes with pidfiles and health checks |
+| `mobile_bench_phone.py` | the bench on a device: APK variant, CA push, push prerequisites, WebView floor, emulators, scenario runs and their logs |
+| `mobile_bench_control.py`, `mobile_bench_tui.py` | the `Bench` facade and the Textual screen that drives it, entry [16] of the Mobile menu |
+| `ntfy_mobile.py` | the ntfy accesses and the setup link of the chat push |
 
 The two deployment forms — libvirt here, Proxmox over there — ask the same
 questions, so they share a foundation rather than each holding a copy:
@@ -74,6 +79,80 @@ resource offers, the name a VM would fall back to, and what a lock freezes.
 `test_todo_deploy_form_lib.py` fails if a form redefines a gesture the
 foundation already carries — that is what keeps the architecture from drifting
 back into two copies.
+
+## Mobile test bench
+
+`TODO › Execute › Mobile › [16] Mobile test bench (TUI)` opens a Textual
+screen in its own process. It runs a disposable server stack on this
+computer for the uiautomator scenarios of the mobile app, which the phone
+reaches over Wi-Fi; a test run needs no confirmation, and a broken state is
+fixed by a reset.
+
+- **What it starts**: Odoo 18.0 on the database `mobile_bench`, copied from
+  the template `mobile_bench_tpl` (`mail`, `project`, `crm`,
+  `erplibre_mobile_chat`, no demo data, users `bench_phone` and
+  `bench_peer`); two reverse proxies in front of it, http and https; ntfy
+  from its binary, never the system service. `erplibre_mobile_chat` is
+  exported from `ERPLibre/18.0_mobile_chat` with `git archive`; that repo is
+  only fetched on request, never checked out or reset. Only these two
+  database names can be dropped or reset.
+- **Ports**: Odoo `18069` on loopback only; http `18080`, https `18443`,
+  ntfy http `18090` and https `18453` on the LAN address only, never
+  `0.0.0.0`. Without a LAN IPv4 the bench refuses to start. The default
+  scheme is https; http sends passwords in clear on the LAN.
+- **Files**: secrets in `private/mobile_bench/` (0700, gitignored, secret
+  files 0600), working data in `cache/mobile_bench/`. The scenarios read
+  `private/mobile_bench/uiautomator.env`; `private/mobile/uiautomator.env`
+  is never written.
+- **The CA, installed once**: the https certificate comes from a separate
+  CA, « ERPLibre mobile bench test CA ». Key `i` pushes `ca.crt` to the
+  phone's Download folder and shows the steps: Settings › Security ›
+  Encryption & credentials › Install a certificate › CA certificate (Android
+  requires a screen lock). Only the certificate leaves the computer, never
+  its key. The bench APK (`b`, `compile_and_run.sh --bench`) trusts user
+  CAs; the normal build does not.
+- **Retiring the CA**: a user CA can sign any name, so when the bench is no
+  longer used, remove « ERPLibre mobile bench test CA » from Settings ›
+  Security › User credentials.
+- **Never uninstalls**: the APK goes through `adb install -r` only, which
+  keeps the app's data. An app signed with another key answers
+  `INSTALL_FAILED_UPDATE_INCOMPATIBLE`; the bench then stops with its
+  message, and never uninstalls nor clears the app's data. It never edits or
+  deletes an application already added in the app.
+
+Tabs `1`–`5`: Server (create, reset, drop, start/stop, scheme, certificate,
+module, users), Phone (Wi-Fi, pairing, APK, `bench_setup`, push
+prerequisites, CA), Tests (target, scenarios, results), Emulators, Log. On
+quit, the screen asks whether to stop the servers or leave them running.
+
+A status line under the header follows the action in progress, one at a
+time: a spinner, its name, the elapsed time, its step and its last output
+line. The APK build shows the step of `compile_and_run.sh` (web bundle,
+Capacitor sync, Gradle with its current task, `adb install -r`); Gradle's
+output is piped, so it prints no percentage and the current task is the
+only progress shown. A scenario run shows the scenario and check under way
+with its OK and FAIL counts. When the action ends, the line keeps ✅, ❌
+with its reason, or ⏹ until the next one. Another action key is refused
+while one runs; `Escape` cancels the APK build or a scenario run (its
+process group is stopped), the other actions run to their end, and
+quitting during an action asks whether to wait for it. The cancel is bound
+to the action it was asked for and never reaches the next one; ⏹ shows
+only when the bench confirms it stopped something, otherwise the action
+ends on its real outcome.
+
+During a scenario run, the Tests results table gains a row as soon as a
+check starts (⏳ with its elapsed time), turned into ✅, ❌ or ⏭ with its
+duration and detail when its status arrives; a check still open when the
+run ends turns into ⏹ cancelled if the bench confirmed the cancel, ⚠
+interrupted otherwise (timeout, crash, early exit). run.py's closing
+summary adds no row. Each run (`Enter` on Tests, `a` for `bench_setup`) keeps its own
+log, `cache/mobile_bench/runs/<YYYYmmdd-HHMMSS>-<scenarios>.log` with the
+scenarios joined by `+` (folder 0700, file 0600): the run.py command
+line, every output line as it came with the bench's secrets masked, then a
+summary (each check with its status and detail, totals, duration, exit
+meaning, screenshots). The 50 newest are kept. The Tests tab shows the path of the
+last one, `g` opens it, and the end of the status line names it; when the
+screen starts, the last one is the newest log of that folder.
 
 
 <!-- [fr] -->
@@ -132,6 +211,11 @@ frontière.
 | `system_watch.py`, `system_watch_copie.py`, `system_watch_service.py`, `system_watch_menu.py` | la surveillance en arrière-plan : un passage et ses notifications, la copie autonome qui le lance, les unités utilisateur et leurs plans d'installation, l'entrée [14] du menu Système |
 | `system_plan_menu.py`, `system_conf.py`, `system_rapport.py`, `system_sudo.py` | le protocole commun de confirmation, la priorité des configurations systemd, les rapports sauvés dans `private/diagnostic/`, le flux sudo des programmes qui lisent en root |
 | `mobile_adb.py`, `mobile_menu.py` | le menu Mobile : les appareils Android par adb, adb par Wi-Fi configuré par le câble ou appairé sans câble, les journaux du téléphone filtrés sur le Stream Deck ou l'application ERPLibre Home, copiés dans `private/mobile/` |
+| `mobile_bench.py` | le cœur pur du banc d'essai : noms, ports, URL, la conf Odoo et le `server.yml` de ntfy, `state.json` et `bench.env`, le choix de l'adresse LAN, la lecture du résumé de run.py |
+| `mobile_bench_server.py` | les bases PostgreSQL du banc, l'export du module, Odoo, les deux mandataires et ntfy en processus avec pidfiles et vérifications de santé |
+| `mobile_bench_phone.py` | le banc sur un appareil : variante d'APK, envoi de l'autorité, prérequis du push, plancher WebView, émulateurs, passages des scénarios et leurs journaux |
+| `mobile_bench_control.py`, `mobile_bench_tui.py` | la façade `Bench` et l'écran Textual qui la pilote, l'entrée [16] du menu Mobile |
+| `ntfy_mobile.py` | les accès ntfy et le lien de configuration du push du clavardage |
 
 Les deux formulaires de déploiement — libvirt ici, Proxmox ailleurs — posent
 les mêmes questions : ils partagent donc un socle au lieu d'en garder chacun
@@ -149,3 +233,90 @@ préréglages de chaque ressource, le nom auquel une VM retombe, et ce qu'un
 verrou fige. `test_todo_deploy_form_lib.py` échoue si un formulaire redit un
 geste que le socle porte déjà — c'est ce qui empêche l'architecture de
 retomber en deux copies.
+
+## Banc d'essai mobile
+
+`TODO › Exécution › Mobile › [16] Banc d'essai mobile (TUI)` ouvre un
+écran Textual dans son propre processus. Il fait tourner sur cet ordinateur
+une pile de serveurs jetable pour les scénarios uiautomator de
+l'application mobile, que le téléphone joint par le Wi-Fi ; un passage ne
+demande aucune confirmation, et un état cassé se répare par une remise à
+zéro.
+
+- **Ce qu'il démarre** : Odoo 18.0 sur la base `mobile_bench`, copiée du
+  gabarit `mobile_bench_tpl` (`mail`, `project`, `crm`,
+  `erplibre_mobile_chat`, sans données de démonstration, utilisateurs
+  `bench_phone` et `bench_peer`) ; deux mandataires inverses devant lui,
+  http et https ; ntfy lancé depuis son binaire, jamais le service système.
+  `erplibre_mobile_chat` est exporté de `ERPLibre/18.0_mobile_chat` par
+  `git archive` ; ce dépôt n'est récupéré que sur demande, jamais extrait ni
+  remis à zéro. Seuls ces deux noms de base peuvent être supprimés ou remis
+  à zéro.
+- **Ports** : Odoo `18069` sur la boucle locale seulement ; http `18080`,
+  https `18443`, ntfy http `18090` et https `18453` sur l'adresse LAN
+  seulement, jamais `0.0.0.0`. Sans IPv4 LAN, le banc refuse de démarrer. Le
+  schéma par défaut est https ; http envoie les mots de passe en clair sur
+  le réseau local.
+- **Fichiers** : les secrets dans `private/mobile_bench/` (0700, ignoré par
+  git, fichiers secrets en 0600), les données de travail dans
+  `cache/mobile_bench/`. Les scénarios lisent
+  `private/mobile_bench/uiautomator.env` ; `private/mobile/uiautomator.env`
+  n'est jamais écrit.
+- **L'autorité, installée une fois** : le certificat https vient d'une
+  autorité à part, « ERPLibre mobile bench test CA ». La touche `i` envoie
+  `ca.crt` dans le dossier Download du téléphone et affiche les étapes :
+  Paramètres › Sécurité › Chiffrement et identifiants › Installer un
+  certificat › Certificat CA (Android exige un verrouillage d'écran). Seul
+  le certificat quitte l'ordinateur, jamais sa clé. L'APK du banc (`b`,
+  `compile_and_run.sh --bench`) fait confiance aux autorités de
+  l'utilisateur ; la compilation normale, non.
+- **Retirer l'autorité** : une autorité de l'utilisateur peut signer
+  n'importe quel nom ; quand le banc ne sert plus, supprimer « ERPLibre
+  mobile bench test CA » dans Paramètres › Sécurité › Identifiants de
+  l'utilisateur.
+- **Jamais de désinstallation** : l'APK passe par `adb install -r`
+  seulement, qui garde les données de l'application. Une application signée
+  par une autre clé répond `INSTALL_FAILED_UPDATE_INCOMPATIBLE` ; le banc
+  s'arrête alors sur son message, et ne désinstalle ni n'efface jamais les
+  données de l'application. Il ne modifie ni ne supprime jamais une
+  application déjà ajoutée dans l'app.
+
+Onglets `1` à `5` : Serveur (créer, remettre à zéro, supprimer,
+démarrer/arrêter, schéma, certificat, module, utilisateurs), Téléphone
+(Wi-Fi, appairage, APK, `bench_setup`, prérequis du push, autorité), Tests
+(cible, scénarios, résultats), Émulateurs, Journal. En quittant, l'écran
+demande s'il faut arrêter les serveurs ou les laisser tourner.
+
+Une ligne de suivi, sous l'en-tête, suit l'action en cours, une seule à la
+fois : un indicateur qui tourne, son nom, le temps écoulé, son étape et sa
+dernière ligne de sortie. La compilation de l'APK montre l'étape de
+`compile_and_run.sh` (bundle web, synchronisation Capacitor, Gradle avec sa
+tâche en cours, `adb install -r`) ; la sortie de Gradle passe par un tube,
+il n'affiche donc aucun pourcentage et la tâche en cours est le seul
+avancement montré. Un run de scénarios montre le scénario et la
+vérification en cours avec ses comptes d'OK et d'échecs. À la fin, la ligne
+garde ✅, ❌ avec sa raison, ou ⏹ jusqu'à l'action suivante. Une autre
+touche d'action est refusée pendant ce temps ; `Échap` annule la
+compilation de l'APK ou un run de scénarios (son groupe de processus est
+arrêté), les autres actions vont à leur terme, et quitter pendant une
+action demande s'il faut l'attendre. L'annulation est liée à l'action pour
+laquelle on l'a demandée et n'atteint jamais la suivante ; ⏹ ne s'affiche
+que quand le banc confirme avoir arrêté quelque chose, sinon l'action finit
+sur son issue réelle.
+
+Pendant un run de scénarios, le tableau des résultats de l'onglet Tests
+gagne une ligne dès qu'une vérification commence (⏳ et son temps écoulé),
+qui devient ✅, ❌ ou ⏭ avec sa durée et son détail quand son statut
+arrive ; une vérification encore ouverte à la fin du run devient ⏹ annulé
+si le banc a confirmé l'annulation, ⚠ interrompue sinon (échéance,
+plantage, sortie prématurée). Le résumé final de run.py n'ajoute aucune
+ligne. Chaque run
+(`Entrée` sur Tests, `a` pour `bench_setup`) garde son propre journal,
+`cache/mobile_bench/runs/<AAAAmmjj-HHMMSS>-<scénarios>.log`, les scénarios
+joints par `+` (dossier en 0700, fichier en 0600) : la ligne de commande de run.py,
+chaque ligne de sortie à son arrivée avec les secrets du banc masqués, puis
+un résumé (chaque vérification avec son statut et son détail, totaux,
+durée, signification de la sortie, captures). Les 50 plus récents restent.
+L'onglet Tests montre le chemin du dernier, `g` l'ouvre, et la fin de la
+ligne de suivi le nomme ; au lancement de l'écran, le dernier est le
+journal le plus récent de ce dossier.

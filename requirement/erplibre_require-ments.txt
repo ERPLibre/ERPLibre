@@ -91,3 +91,7 @@ nbconvert>=7.17.2
 # Le QR de ntfy_mobile.render_qr (pur Python), importé à l'appel : sans lui la
 # commande affiche le lien et la ligne d'installation.
 segno
+# L'aperçu des captures d'échec dans la TUI du banc mobile
+# (mobile_bench_tui._image_widget), importé à l'appel : sans lui la capture
+# s'ouvre dans la visionneuse du bureau (xdg-open).
+textual-image
