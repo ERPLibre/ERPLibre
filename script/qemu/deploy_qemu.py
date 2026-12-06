@@ -3251,10 +3251,9 @@ def password_matches_hash(plain: str, digest: str) -> bool:
 # Miroirs apt, du plus rapide au dernier recours. cloud-init prend le PREMIER
 # joignable de la liste « search » : l'ordre est donc la priorité.
 #
-# Mesuré depuis Montréal sur l'index main/s390x (1,6 Mo) :
-#   ports.ubuntu.com              1,61 s   1,0 Mo/s
-#   mirror.csclub.uwaterloo.ca    0,32 s   5,2 Mo/s
-#   mirror.us.leaseweb.net        0,88 s   1,9 Mo/s
+# Le miroir officiel des « ports » vient en dernier recours : plus lent que
+# les deux miroirs qui le précèdent pour le même index, il reste la référence
+# quand ceux-ci ne répondent pas.
 #
 # Le chemin diffère selon l'architecture : les arches « ports » (s390x, arm64,
 # ppc64el, riscv64) ne sont PAS sur archive.ubuntu.com, et amd64 n'est pas sur
@@ -3311,10 +3310,10 @@ def kvm_available() -> bool:
 
     « Même architecture que l'hôte » ne suffit PAS à conclure à KVM : dans une
     VM sans virtualisation imbriquée, libvirt bascule SILENCIEUSEMENT en TCG.
-    Mesuré sur erplibre01, lui-même invité KVM : une VM s390x sur hôte s390x
-    est sortie en « <domain type='qemu'> », soit de l'émulation intégrale — et
-    un démarrage de 7 min 30 au lieu de quelques dizaines de secondes, sans
-    que rien ne le signale.
+    Sur un hôte lui-même invité KVM sans imbrication, une VM de même
+    architecture sort en « <domain type='qemu'> », soit de l'émulation
+    intégrale — un démarrage en minutes au lieu de quelques dizaines de
+    secondes, sans que rien ne le signale.
 
     /dev/kvm est le test que fait QEMU lui-même. Mais l'ACCÈS n'est concluant
     que si on est root : libvirt, lui, tourne en root et se moque de notre
