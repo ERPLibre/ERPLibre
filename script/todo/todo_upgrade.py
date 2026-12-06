@@ -159,6 +159,7 @@ STEP_OWNED_KEY = {
         "modules_reinstalled",
     ),
     1: (
+        "primary_keys_restored",
         "foreign_keys_repaired",
         "code_ahead_updated",
         "module_actions",
@@ -1100,6 +1101,11 @@ MSG_COMPANY_DEPENDENT_ASK = (
 MSG_UNIQUE_DUPLICATES_ASK = (
     "constraint(s) of the version would meet duplicate values and can stop"
     " the update. Rename the duplicates with a [2], [3] suffix? (Y/n)"
+)
+# La question de restore_missing_primary_keys, entière pour la traduction.
+MSG_PRIMARY_KEYS_ASK = (
+    "model table(s) have lost their primary key: no foreign key to them can"
+    " be created, and the next hop fails. Add PRIMARY KEY (id)? (Y/n)"
 )
 # La question de deactivate_orphan_views, entière pour la traduction.
 MSG_ORPHAN_VIEWS_ASK = (
@@ -2876,10 +2882,13 @@ class TodoUpgrade:
             "state_1_restore_database"
         ) and not self.dct_progression.get("state_1_foreign_keys"):
             # Un contrôle qui n'a pas pu lire la base n'est pas fait : il
-            # sera relancé à la reprise plutôt que tenu pour acquis.
-            if self.repair_missing_foreign_keys(database_name) is not False:
-                self.dct_progression["state_1_foreign_keys"] = True
-                self.write_config()
+            # sera relancé à la reprise plutôt que tenu pour acquis. La clé
+            # primaire d'abord : sans elle, aucune clé étrangère vers la
+            # table ne se crée.
+            if self.restore_missing_primary_keys(database_name) is not False:
+                if self.repair_missing_foreign_keys(database_name) is not False:
+                    self.dct_progression["state_1_foreign_keys"] = True
+                    self.write_config()
         # Avant la neutralisation et le nettoyage : un module dont le code
         # source devance la base ne se charge pas, et le nettoyage purgerait
         # ses tables. Obligatoire, sans question.
@@ -3246,7 +3255,10 @@ class TodoUpgrade:
                 )
                 # La base clonée doit porter toutes ses clés : un palier
                 # précédent a pu en laisser une absente, et le registre de
-                # la version suivante échouerait sur ses orphelines.
+                # la version suivante échouerait sur ses orphelines. La clé
+                # primaire d'abord : sans elle, PostgreSQL refuse toute clé
+                # étrangère vers la table, celles-ci comme celles du palier.
+                self.restore_missing_primary_keys(last_database_name)
                 self.repair_missing_foreign_keys(last_database_name)
 
                 # Delete if exist database
@@ -5763,6 +5775,89 @@ class TodoUpgrade:
             if fait.get("error"):
                 r["error"] = fait["error"][-300:]
         noter(lignes, stockees=stockees)
+        return lignes
+
+    def restore_missing_primary_keys(self, database_name):
+        """Les tables de modèle sans clé primaire, réparées
+        (missing_primary_keys.py).
+
+        Une version tourne sans la clé ; le palier suivant crée une clé
+        étrangère vers la table et PostgreSQL la refuse. La question vaut
+        oui par défaut. Une table aux `id` nuls ou en double est seulement
+        signalée. `primary_keys_restored[base]` garde pour le rapport
+        chaque table et son action — added, declined, failed, manual — ;
+        un relevé vide ne remplace pas un passage qui a déjà réparé. Rend
+        la liste, None quand rien ne manque, False quand le relevé a
+        échoué.
+        """
+        from script.odoo.migration import missing_primary_keys as mpk
+
+        def noter(lignes, erreur=""):
+            dct = dict(self.dct_progression.get("primary_keys_restored") or {})
+            avant = dct.get(database_name) or {}
+            if not lignes and not erreur and isinstance(avant, dict):
+                lignes = [
+                    r
+                    for r in avant.get("rows") or []
+                    if isinstance(r, dict) and r.get("action") == "added"
+                ]
+            dct[database_name] = {"rows": lignes, "error": erreur}
+            self.dct_progression["primary_keys_restored"] = dct
+            faites = sum(1 for r in lignes if r.get("action") == "added")
+            self.lst_command_executed.append(
+                f"# Primary keys on {database_name}:"
+                f" {faites}/{len(lignes)} added"
+                + (f", check failed: {erreur}" if erreur else "")
+            )
+            self.dct_progression["command_executed"] = (
+                self.lst_command_executed
+            )
+            self.write_config()
+
+        rapport = mpk.scan(database_name)
+        if rapport.get("error"):
+            print(
+                f"⚠️ {t('Cannot check the primary keys of')}"
+                f" '{database_name}' : {rapport['error'][-500:]}"
+            )
+            noter([], rapport["error"][-500:])
+            return False
+        lignes = [dict(r, action="") for r in rapport.get("rows") or []]
+        if not lignes:
+            noter([])
+            return None
+        for r in lignes:
+            print(mpk.describe(r))
+            if not r["repairable"]:
+                r["action"] = "manual"
+        a_faire = [r for r in lignes if r["repairable"]]
+        if not a_faire:
+            noter(lignes)
+            return lignes
+        reponse = (
+            self.ask(
+                f"💬 {len(a_faire)} {t(MSG_PRIMARY_KEYS_ASK)} : ",
+                default="y",
+            )
+            .strip()
+            .lower()
+        )
+        if reponse in ("n", "no", "non"):
+            for r in a_faire:
+                r["action"] = "declined"
+            noter(lignes)
+            return lignes
+        fait = mpk.apply(database_name, a_faire)
+        if fait.get("error"):
+            print(
+                f"❌ {t('Adding the primary keys failed, nothing changed')} :"
+                f" {fait['error'][-500:]}"
+            )
+        for r in a_faire:
+            r["action"] = "failed" if fait.get("error") else "added"
+            if fait.get("error"):
+                r["error"] = fait["error"][-300:]
+        noter(lignes)
         return lignes
 
     def dedupe_unique_constraints(self, database_name, version):

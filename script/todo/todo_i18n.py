@@ -31437,6 +31437,50 @@ TRANSLATIONS = {
         "fr": "base(s) dans le lot",
         "en": "database(s) in the batch",
     },
+    "model table(s) have lost their primary key: no foreign key to them can be created, and the next hop fails. Add PRIMARY KEY (id)? (Y/n)": {
+        "fr": "table(s) de modèle ont perdu leur clé primaire : aucune clé étrangère vers elles ne peut être créée, et le palier suivant échoue. Ajouter PRIMARY KEY (id) ? (O/n)",
+        "en": "model table(s) have lost their primary key: no foreign key to them can be created, and the next hop fails. Add PRIMARY KEY (id)? (Y/n)",
+    },
+    "Odoo creates every model table with a primary key on id. A table that lost it still works in its version, but no foreign key to it can be created, and the next hop that adds one fails. When no id is null or repeated, the key is added back as Odoo names it.": {
+        "fr": "Odoo crée chaque table de modèle avec une clé primaire sur id. Une table qui l'a perdue fonctionne encore dans sa version, mais aucune clé étrangère vers elle ne peut être créée, et le palier suivant qui en ajoute une échoue. Quand aucun id n'est nul ni répété, la clé est remise comme Odoo la nomme.",
+        "en": "Odoo creates every model table with a primary key on id. A table that lost it still works in its version, but no foreign key to it can be created, and the next hop that adds one fails. When no id is null or repeated, the key is added back as Odoo names it.",
+    },
+    "Primary keys restored": {
+        "fr": "Clés primaires remises",
+        "en": "Primary keys restored",
+    },
+    "Primary key added": {
+        "fr": "Clé primaire ajoutée",
+        "en": "Primary key added",
+    },
+    "Kept: null or repeated id, to fix by hand": {
+        "fr": "Gardée : id nul ou répété, à corriger à la main",
+        "en": "Kept: null or repeated id, to fix by hand",
+    },
+    "Cannot check the primary keys of": {
+        "fr": "Impossible de vérifier les clés primaires de",
+        "en": "Cannot check the primary keys of",
+    },
+    "Adding the primary keys failed, nothing changed": {
+        "fr": "L'ajout des clés primaires a échoué, rien n'a changé",
+        "en": "Adding the primary keys failed, nothing changed",
+    },
+    "Every model table has its primary key": {
+        "fr": "Chaque table de modèle a sa clé primaire",
+        "en": "Every model table has its primary key",
+    },
+    "null id(s)": {
+        "fr": "id nul(s)",
+        "en": "null id(s)",
+    },
+    "duplicate id(s)": {
+        "fr": "id en double",
+        "en": "duplicate id(s)",
+    },
+    "Table": {
+        "fr": "Table",
+        "en": "Table",
+    },
     "Migration dashboard": {
         "fr": "📊 Tableau de bord des migrations",
         "en": "📊 Migration dashboard",
