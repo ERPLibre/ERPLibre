@@ -19,8 +19,9 @@ des usages Gradle dépréciés du projet Android de l'application, chacun
 avec son fichier et sa ligne, à lire avant de monter de version Gradle ;
 le banc d'essai, un écran Textual (mobile_bench_tui) lancé dans son propre
 processus, qui monte un Odoo 18 et un ntfy jetables sur cet ordinateur et
-y fait passer les scénarios ; l'état des émulateurs du poste, leurs AVD,
-ce qui tourne et l'environnement qu'il leur faut (mobile_emulator).
+y fait passer les scénarios ; les émulateurs du poste (mobile_emulator) :
+leur état, leurs AVD et l'environnement qu'il leur faut, puis démarrer,
+arrêter et redémarrer un émulateur, ou les arrêter tous.
 
 Chaque commande adb vient de mobile_adb, et chaque ligne de commande ou
 lecture de configuration des tests de mobile_uia ; ni l'un ni l'autre ne
@@ -182,6 +183,10 @@ class MobileMenuMixin:
             {"prompt_description": t("Mobile test bench (TUI)")},
             {"section": t("Emulators")},
             {"prompt_description": t("Emulator status")},
+            {"prompt_description": t("Start an emulator")},
+            {"prompt_description": t("Stop an emulator")},
+            {"prompt_description": t("Restart an emulator")},
+            {"prompt_description": t("Stop all emulators")},
         ]
         help_info = self.fill_help_info(choices)
         while True:
@@ -223,6 +228,14 @@ class MobileMenuMixin:
                 self._mobile_bench_tui()
             elif status == "17":
                 self._mobile_emulators_status()
+            elif status == "18":
+                self._mobile_emulator_start()
+            elif status == "19":
+                self._mobile_emulator_stop()
+            elif status == "20":
+                self._mobile_emulator_restart()
+            elif status == "21":
+                self._mobile_emulators_stop_all()
             else:
                 print(t("Command not found !"))
 
@@ -304,6 +317,242 @@ class MobileMenuMixin:
             statut.webview or vide,
             statut.screen or vide,
         ]
+
+    @staticmethod
+    def _mobile_emulator_statuses():
+        """Les mobile_emulator.EmulatorStatus du dossier des AVD, sans
+        mesurer leur taille sur le disque ; ceux qui tournent d'abord."""
+        avds = mobile_emulator.read_avds(
+            mobile_emulator.avd_home(), du=lambda _chemin: None
+        )
+        return mobile_emulator.statuses(avds, adb=mobile_adb.adb_path())
+
+    def _mobile_emulator_pick(self, statuts):
+        """Le statut choisi parmi `statuts` par son numéro, la liste
+        affichée d'abord ; None sur Entrée ou une réponse hors liste."""
+        for i, statut in enumerate(statuts, 1):
+            api = statut.avd.api if statut.avd and statut.avd.api else "?"
+            etat = t(ETATS_EMULATEUR.get(statut.state, statut.state))
+            ligne = f"{statut.name}  API {api}  {etat}  {statut.serial or ''}"
+            print(f"  [{i}] {ligne.rstrip()}")
+        reponse = input(t("Emulator number, Enter to cancel: ")).strip()
+        return self._mobile_number(statuts, reponse)
+
+    @staticmethod
+    def _mobile_emulator_options_label(window, cold_boot):
+        """« avec fenêtre, démarrage rapide », dans la langue du menu."""
+        fenetre = t("with a window") if window else t("without a window")
+        demarrage = t("cold boot") if cold_boot else t("quick boot")
+        return f"{fenetre}, {demarrage}"
+
+    def _mobile_emulator_ask_options(self):
+        """Demande les options de lancement ; rend (fenêtre, à froid).
+        Sans affichage ($DISPLAY et $WAYLAND_DISPLAY vides), l'émulateur
+        part sans fenêtre, sans le demander."""
+        if os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"):
+            window = not self._is_yes(input(t("Without a window (headless)? (y/N): ")))
+        else:
+            print(f"  {t('No display: the emulator starts without a window.')}")
+            window = False
+        cold_boot = self._is_yes(
+            input(t("Cold boot, without the quick-boot snapshot? (y/N): "))
+        )
+        return window, cold_boot
+
+    def _mobile_emulator_tools(self):
+        """Le chemin de l'émulateur quand il peut démarrer ; None après
+        avoir dit ce qui manque (l'exécutable, ou /dev/kvm)."""
+        emulateur = mobile_emulator.emulator_path()
+        if emulateur is None:
+            print(f"  ⚠ {t(mobile_emulator.EMULATOR_MISSING)}")
+            return None
+        probleme = mobile_emulator.kvm_problem()
+        if probleme:
+            print(f"  ⚠ {t(probleme)}")
+            return None
+        return emulateur
+
+    def _mobile_emulator_launch(self, emulateur, avd, window, cold_boot):
+        """Lance `avd` avec ses options, retient celles-ci pour le
+        redémarrage, puis suit son démarrage sur une ligne de progression.
+        Ctrl+C rend la main au menu : l'émulateur, dans sa propre session,
+        continue de démarrer. Rend l'issue de wait_started, None quand rien
+        n'a pu partir ou après Ctrl+C."""
+        options = self._mobile_emulator_options_label(window, cold_boot)
+        try:
+            journal = mobile_emulator.log_path(RACINE, avd)
+            print(
+                f"  {t('Starting {avd} ({options}), log: {path}').format(avd=avd, options=options, path=journal)}"
+            )
+            proc = mobile_emulator.start_emulator(
+                emulateur,
+                avd,
+                log=journal,
+                window=window,
+                cold_boot=cold_boot,
+                prefix=None,
+            )
+        except (OSError, ValueError) as e:
+            print(f"  ⚠ {t('The emulator could not start:')} {e}")
+            return None
+        try:
+            memoire = mobile_adb.load_memory(RACINE)
+            mobile_adb.save_memory(
+                RACINE,
+                mobile_emulator.remember_options(memoire, avd, window, cold_boot),
+            )
+        except OSError as e:
+            print(f"  ⚠ {t('The start options could not be remembered:')} {e}")
+
+        def progression(secondes, serial):
+            if serial:
+                texte = t("{seconds}s, booting on {serial}").format(
+                    seconds=int(secondes), serial=serial
+                )
+            else:
+                texte = t("{seconds}s, waiting for adb").format(seconds=int(secondes))
+            print(f"\r  ⏳ {texte}\033[K", end="", flush=True)
+
+        adb = mobile_adb.adb_path()
+        try:
+            issue, serial = mobile_emulator.wait_started(
+                avd, proc, adb=adb, progress=progression
+            )
+        except KeyboardInterrupt:
+            print()
+            print(
+                f"  {t('Back to the menu: {avd} keeps booting in the background.').format(avd=avd)}"
+            )
+            return None
+        print()
+        if issue == "ready":
+            print(
+                f"  ✓ {t('{avd} is ready on {serial}.').format(avd=avd, serial=serial)}"
+            )
+        elif issue == "exited":
+            print(
+                f"  ⚠ {t('{avd} stopped while booting; the end of its log:').format(avd=avd)}"
+            )
+            for ligne in mobile_emulator.log_tail(journal):
+                print(f"      {ligne}")
+        else:
+            print(
+                f"  ⚠ {t('{avd} is not ready yet; it keeps booting, Emulator status follows it.').format(avd=avd)}"
+            )
+        return issue
+
+    def _mobile_emulator_start(self):
+        """Démarre un AVD arrêté du dossier des AVD, choisi par son
+        numéro, avec ses options demandées (_mobile_emulator_launch)."""
+        emulateur = self._mobile_emulator_tools()
+        if emulateur is None:
+            return
+        arretes = [
+            s
+            for s in self._mobile_emulator_statuses()
+            if s.state == "stopped" and s.avd is not None
+        ]
+        if not arretes:
+            print(f"  {t('No stopped AVD to start.')}")
+            return
+        statut = self._mobile_emulator_pick(arretes)
+        if statut is None:
+            return
+        window, cold_boot = self._mobile_emulator_ask_options()
+        self._mobile_emulator_launch(emulateur, statut.name, window, cold_boot)
+
+    def _mobile_emulators_running(self):
+        """Les statuts des émulateurs en marche ; None après l'avoir dit
+        quand aucun ne tourne."""
+        en_marche = [
+            s for s in self._mobile_emulator_statuses() if s.state != "stopped"
+        ]
+        if not en_marche:
+            print(f"  {t('No running emulator.')}")
+            return None
+        return en_marche
+
+    @staticmethod
+    def _mobile_emulator_halt(statut):
+        """Arrête l'émulateur de `statut` (mobile_emulator.stop_and_wait)
+        et dit comment ; rend vrai quand il est arrêté. Un numéro de série
+        hors `emulator-<port>` est refusé sans commande."""
+        print(f"  {t('Stopping {avd}…').format(avd=statut.name)}")
+        try:
+            arrete, moyen, message = mobile_emulator.stop_and_wait(
+                statut.name,
+                serial=statut.serial,
+                pid=statut.pid,
+                adb=mobile_adb.adb_path(),
+            )
+        except ValueError as e:
+            print(f"  ⚠ {e}")
+            return False
+        if arrete:
+            cles = {
+                "console": "{avd} stopped through its console.",
+                "sigterm": "{avd} stopped by SIGTERM.",
+            }
+            cle = cles.get(moyen, "{avd} stopped.")
+            print(f"  ✓ {t(cle).format(avd=statut.name)}")
+        else:
+            print(
+                f"  ⚠ {t('{avd} is still running.').format(avd=statut.name)} {message}".rstrip()
+            )
+        return arrete
+
+    def _mobile_emulator_stop(self):
+        """Arrête un émulateur en marche, choisi par son numéro."""
+        en_marche = self._mobile_emulators_running()
+        if not en_marche:
+            return
+        statut = self._mobile_emulator_pick(en_marche)
+        if statut is not None:
+            self._mobile_emulator_halt(statut)
+
+    def _mobile_emulators_stop_all(self):
+        """Arrête chaque émulateur en marche, la liste montrée et
+        confirmée d'abord (défaut non)."""
+        en_marche = self._mobile_emulators_running()
+        if not en_marche:
+            return
+        for statut in en_marche:
+            print(f"  - {statut.name}  {statut.serial or ''}".rstrip())
+        invite = t("Stop these {count} emulators? (y/N): ")
+        if not self._is_yes(input(invite.format(count=len(en_marche)))):
+            return
+        for statut in en_marche:
+            self._mobile_emulator_halt(statut)
+
+    def _mobile_emulator_restart(self):
+        """Arrête un émulateur en marche puis le relance : avec les
+        options retenues à son dernier lancement par le menu quand on les
+        garde, sinon avec celles qu'on donne. Rien ne repart s'il ne
+        s'est pas arrêté."""
+        emulateur = self._mobile_emulator_tools()
+        if emulateur is None:
+            return
+        en_marche = self._mobile_emulators_running()
+        if not en_marche:
+            return
+        statut = self._mobile_emulator_pick(en_marche)
+        if statut is None:
+            return
+        retenues = mobile_emulator.remembered_options(
+            mobile_adb.load_memory(RACINE), statut.name
+        )
+        if retenues is not None:
+            invite = t(
+                "Restart with the options of its last start ({options})? (Y/n): "
+            )
+            libelle = self._mobile_emulator_options_label(*retenues)
+            if self._is_no(input(invite.format(options=libelle))):
+                retenues = None
+        options = retenues or self._mobile_emulator_ask_options()
+        if not self._mobile_emulator_halt(statut):
+            print(f"  {t('Restart cancelled: the emulator did not stop.')}")
+            return
+        self._mobile_emulator_launch(emulateur, statut.name, *options)
 
     def _mobile_adb(self):
         """Le chemin d'adb, ou None après avoir dit comment l'installer."""

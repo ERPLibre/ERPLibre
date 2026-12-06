@@ -23,7 +23,11 @@ Garde-fous :
   `emulator-<port>` : stop_emulator refuse les autres avant toute
   commande, et les lectures d'état les sautent. Un téléphone, en USB ou
   en Wi-Fi, ne reçoit rien ;
-- start_emulator ne lance qu'un AVD du préfixe `ERPLibre_` ;
+- start_emulator ne lance, par défaut, qu'un AVD du préfixe
+  `ERPLibre_` : le banc s'en tient là, le menu lève le préfixe ;
+- un signal ne part que vers le PID d'un processus d'émulateur dont la
+  ligne de commande, relue juste avant, porte l'AVD visé
+  (stop_and_wait) ;
 - les lectures (read_avds, statuses, environment) n'écrivent rien.
 """
 
@@ -31,6 +35,7 @@ import dataclasses
 import os
 import re
 import shutil
+import signal
 import subprocess
 import time
 from pathlib import Path
@@ -229,19 +234,58 @@ def kvm_problem(path=KVM, access=os.access):
     return None
 
 
-def start_emulator(emulator, avd, popen=None, log=None):
-    """Lance l'AVD `avd` sans animation de démarrage ; rend le Popen sans
-    l'attendre.
+def _nom_avd_valide(avd, prefix):
+    """Vrai pour un nom d'AVD qu'avdmanager accepte, qui ne commence pas
+    par « - » (il serait lu comme une option) et qui porte `prefix` quand
+    il est donné."""
+    if not isinstance(avd, str) or not _RE_AVD.fullmatch(avd):
+        return False
+    if avd.startswith("-"):
+        return False
+    return prefix is None or bool(_RE_AVD_BANC.fullmatch(avd))
+
+
+def _ouvrir_prive(chemin, drapeaux):
+    """L'opener d'open() qui crée le fichier en 0600."""
+    return os.open(chemin, drapeaux, 0o600)
+
+
+def start_argv(emulator, avd, window=True, cold_boot=False):
+    """La ligne de commande qui lance l'AVD `avd`, sans animation de
+    démarrage. `window` faux ajoute `-no-window` (sans fenêtre, l'écran
+    ne se voit que par adb) ; `cold_boot` ajoute `-no-snapshot-load`,
+    qui démarre à froid sans relire l'instantané de démarrage rapide,
+    l'émulateur en écrivant toujours un nouveau en s'arrêtant."""
+    argv = [str(emulator), "-avd", avd, "-no-boot-anim"]
+    if not window:
+        argv.append("-no-window")
+    if cold_boot:
+        argv.append("-no-snapshot-load")
+    return argv
+
+
+def start_emulator(
+    emulator,
+    avd,
+    popen=None,
+    log=None,
+    window=True,
+    cold_boot=False,
+    prefix=AVD_PREFIX,
+):
+    """Lance l'AVD `avd` (start_argv) ; rend le Popen sans l'attendre.
 
     Sa propre session le tient à l'écart des signaux du terminal de
-    l'appelant : il survit à l'interface qui l'a lancé, et stop_emulator
-    l'arrête par sa console. Sa sortie et ses erreurs s'ajoutent à `log`
-    quand il est donné, vont à /dev/null sinon. ValueError, avant tout
-    lancement, pour un AVD hors du préfixe AVD_PREFIX."""
-    if not isinstance(avd, str) or not _RE_AVD_BANC.fullmatch(avd):
-        raise ValueError(f"not a bench AVD: {avd!r}")
+    l'appelant : il survit à l'interface qui l'a lancé, et un Ctrl+C dans
+    ce terminal ne l'atteint pas. Sa sortie et ses erreurs s'ajoutent à
+    `log` quand il est donné, un fichier créé en 0600, et vont à /dev/null
+    sinon. ValueError, avant tout lancement, pour un nom d'AVD invalide
+    ou, quand `prefix` est donné (AVD_PREFIX par défaut, le banc), hors de
+    ce préfixe ; le menu passe None pour lancer n'importe quel AVD."""
+    if not _nom_avd_valide(avd, prefix):
+        raise ValueError(f"not a startable AVD: {avd!r}")
     popen = popen or subprocess.Popen
-    argv = [str(emulator), "-avd", avd, "-no-boot-anim"]
+    argv = start_argv(emulator, avd, window=window, cold_boot=cold_boot)
     options = {"stdin": subprocess.DEVNULL, "start_new_session": True}
     if log is None:
         return popen(
@@ -249,8 +293,32 @@ def start_emulator(emulator, avd, popen=None, log=None):
         )
     log = Path(log)
     log.parent.mkdir(parents=True, exist_ok=True)
-    with open(log, "ab") as sortie:
+    with open(log, "ab", opener=_ouvrir_prive) as sortie:
+        os.chmod(log, 0o600)
         return popen(argv, stdout=sortie, stderr=subprocess.STDOUT, **options)
+
+
+def log_path(racine, avd):
+    """`<racine>/private/mobile/emulators/<avd>.log`, le journal d'un
+    émulateur lancé par le menu ; le dossier est créé au besoin et remis
+    en 0700, comme son parent (mobile_adb.private_dir). ValueError pour
+    un nom d'AVD invalide : il ne sort jamais du dossier."""
+    if not _nom_avd_valide(avd, None):
+        raise ValueError(f"not an AVD name: {avd!r}")
+    dossier = mobile_adb.private_dir(racine) / "emulators"
+    dossier.mkdir(exist_ok=True)
+    os.chmod(dossier, 0o700)
+    return dossier / f"{avd}.log"
+
+
+def log_tail(chemin, lignes=15):
+    """Les `lignes` dernières lignes du fichier `chemin`, ou [] quand il
+    ne se lit pas ; un octet invalide devient « � »."""
+    try:
+        texte = Path(chemin).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return []
+    return texte.splitlines()[-lignes:]
 
 
 def avd_of(serial, adb="adb", run=None):
@@ -318,6 +386,160 @@ def stop_emulator(serial, adb="adb", run=None):
     code, sortie = mobile_adb.lancer(adb, ["-s", serial, "emu", "kill"], run=run)
     message = sortie.strip()
     return code == 0 and not _RE_ADB_ERREUR.search(message), message
+
+
+def process_avd(pid, run=None):
+    """L'AVD que porte le processus `pid` quand c'est un programme de
+    l'émulateur (voir parse_ps), relu par `ps -p` ; None sinon : processus
+    disparu, zombie, autre programme, ps qui échoue."""
+    run = run or subprocess.run
+    try:
+        res = run(
+            ["ps", "-ww", "-o", "pid=,etimes=,rss=,args=", "-p", str(int(pid))],
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+    except (subprocess.TimeoutExpired, OSError):
+        return None
+    if res.returncode != 0:
+        return None
+    for nom, info in parse_ps(res.stdout).items():
+        if info.pid == int(pid):
+            return nom
+    return None
+
+
+def wait_exit(
+    pid,
+    avd,
+    timeout=60,
+    run=None,
+    clock=time.monotonic,
+    sleep=time.sleep,
+    interval=1,
+):
+    """Attend que le processus `pid` ne porte plus l'AVD `avd`
+    (process_avd) : rend True dès qu'il est parti, False après `timeout`
+    secondes. Un PID repris par un autre programme compte comme parti."""
+    fin = clock() + timeout
+    while True:
+        if process_avd(pid, run=run) != avd:
+            return True
+        reste = fin - clock()
+        if reste <= 0:
+            return False
+        sleep(min(interval, reste))
+
+
+def stop_and_wait(
+    avd,
+    serial=None,
+    pid=None,
+    adb="adb",
+    run=None,
+    kill=os.kill,
+    clock=time.monotonic,
+    sleep=time.sleep,
+    timeout=60,
+    term_timeout=20,
+):
+    """Arrête l'émulateur de l'AVD `avd` et attend son processus ; rend
+    (arrêté, moyen, message adb).
+
+    Par la console d'abord, quand `serial` est donné (stop_emulator, qui
+    refuse tout numéro de série hors `emulator-<port>` par ValueError,
+    avant toute commande) : l'émulateur écrit son instantané puis sort,
+    d'où `timeout` assez long. S'il porte encore l'AVD ensuite, ou sans
+    console, SIGTERM part vers `pid` et lui seul, après que process_avd
+    a relu que ce PID porte bien `avd`. `moyen` vaut « console »,
+    « sigterm » ou « » (parti de lui-même, ou rien n'a pu partir).
+
+    Sans `pid` (ps n'a rien vu), seul le verdict de la console compte."""
+    if serial is not None and not is_emulator_serial(serial):
+        raise ValueError(f"not an emulator serial: {serial!r}")
+    console, message = False, ""
+    if serial is not None and adb:
+        console, message = stop_emulator(serial, adb=adb, run=run)
+    moyen = "console" if console else ""
+    if pid is None:
+        return console, moyen, message
+    attente = {"run": run, "clock": clock, "sleep": sleep}
+    if console and wait_exit(pid, avd, timeout=timeout, **attente):
+        return True, moyen, message
+    if process_avd(pid, run=run) != avd:
+        return True, moyen, message
+    try:
+        kill(int(pid), signal.SIGTERM)
+    except ProcessLookupError:
+        return True, moyen, message
+    except PermissionError:
+        return False, "", message
+    return wait_exit(pid, avd, timeout=term_timeout, **attente), "sigterm", message
+
+
+def wait_started(
+    avd,
+    proc=None,
+    adb="adb",
+    run=None,
+    timeout=300,
+    clock=time.monotonic,
+    sleep=time.sleep,
+    interval=2,
+    progress=None,
+):
+    """Attend qu'un émulateur lancé pour `avd` ait fini de démarrer ;
+    rend (issue, serial).
+
+    L'issue vaut « ready » quand adb le voit sous un numéro de série
+    `emulator-<port>` et que boot_completed répond vrai, « exited » quand
+    `proc` (le Popen de start_emulator) sort en erreur, ou sort sans
+    qu'aucun processus ne porte plus l'AVD, « timeout » après `timeout`
+    secondes. `progress(secondes, serial)` est appelé à chaque tour,
+    serial None tant qu'adb ne le voit pas. Sans `adb`, seule la sortie
+    de `proc` se surveille, jusqu'à l'échéance."""
+    debut = clock()
+    serial = None
+    while True:
+        if proc is not None and proc.poll() is not None:
+            if proc.returncode != 0 or avd not in emulator_processes(run=run):
+                return "exited", serial
+            proc = None
+        if adb and serial is None:
+            serial = running_avds(adb=adb, run=run).get(avd)
+        if serial and boot_completed(serial, adb=adb, run=run):
+            return "ready", serial
+        ecoule = clock() - debut
+        if progress:
+            progress(ecoule, serial)
+        if ecoule >= timeout:
+            return "timeout", serial
+        sleep(min(interval, timeout - ecoule))
+
+
+def remembered_options(memory, avd):
+    """Les options (fenêtre, démarrage à froid) retenues au dernier
+    lancement de `avd` par le menu, ou None quand rien de valide n'est
+    retenu."""
+    retenu = (memory.get("emulators") or {}).get(avd) if memory else None
+    if not isinstance(retenu, dict):
+        return None
+    window, cold = retenu.get("window"), retenu.get("cold_boot")
+    if not isinstance(window, bool) or not isinstance(cold, bool):
+        return None
+    return window, cold
+
+
+def remember_options(memory, avd, window, cold_boot):
+    """Un nouveau souvenir : `memory` copié, les options de `avd` posées
+    sous la clé « emulators » ; `memory` n'est pas modifié."""
+    nouveau = dict(memory)
+    emulateurs = nouveau.get("emulators")
+    emulateurs = dict(emulateurs) if isinstance(emulateurs, dict) else {}
+    emulateurs[avd] = {"window": bool(window), "cold_boot": bool(cold_boot)}
+    nouveau["emulators"] = emulateurs
+    return nouveau
 
 
 def running_avds(adb="adb", run=None):

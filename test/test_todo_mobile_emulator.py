@@ -21,11 +21,23 @@ Ce que ces tests gardent :
 - chaque vérification de l'environnement qui échoue porte un conseil, et
   chaque libellé et conseil est une clé traduite ;
 - l'entrée du menu montre les AVD en marche d'abord, puis
-  l'environnement et ses conseils.
+  l'environnement et ses conseils ;
+- un émulateur part détaché, dans sa session, son journal en 0600 sous
+  `private/mobile/emulators/` (dossier 0700), avec les options demandées,
+  retenues pour le redémarrage ;
+- l'arrêt passe par la console, puis SIGTERM vers le seul PID dont la
+  ligne de commande porte encore l'AVD ; un PID repris par un autre
+  programme ne reçoit rien ;
+- l'attente du démarrage dit « ready », « exited » ou « timeout », et
+  Ctrl+C rend la main au menu sans rien arrêter ;
+- tout arrêter se confirme, et le redémarrage ne relance rien d'un
+  émulateur qui ne s'est pas arrêté.
 """
 
 import contextlib
 import io
+import os
+import signal
 import stat
 import subprocess
 import sys
@@ -38,7 +50,7 @@ RACINE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RACINE))
 sys.argv = ["todo.py"]
 
-from script.todo import mobile_adb, todo_i18n  # noqa: E402
+from script.todo import mobile_adb, mobile_menu, todo_i18n  # noqa: E402
 from script.todo import mobile_bench_phone as ph  # noqa: E402
 from script.todo import mobile_emulator as emu  # noqa: E402
 from script.todo.todo import TODO  # noqa: E402
@@ -474,6 +486,422 @@ class LeMenu(unittest.TestCase):
     def test_no_avd_names_the_directory(self):
         sortie = self.jouer(emu.Snapshot([], [], Path("/inventé/avd")))
         self.assertIn("/inventé/avd", sortie)
+
+
+class Horloge:
+    """Une horloge et un sommeil doublés : `sleep` avance `clock`."""
+
+    def __init__(self):
+        self.t = 0.0
+
+    def clock(self):
+        return self.t
+
+    def sleep(self, secondes):
+        self.t += secondes
+
+
+# La vraie fonction, gardée avant que les tests du menu ne la doublent.
+STOP_AND_WAIT = emu.stop_and_wait
+
+QEMU = (
+    " 4242  100 3300000 /sdk/emulator/qemu/linux-x86_64/qemu-system-x86_64"
+    " -avd Test_Alpha_API_33 -no-window\n"
+)
+
+
+class LeLancement(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.racine = Path(self.tmp.name)
+
+    def test_argv_options(self):
+        self.assertEqual(
+            ["/e", "-avd", "Test_A", "-no-boot-anim"],
+            emu.start_argv("/e", "Test_A"),
+        )
+        self.assertEqual(
+            [
+                "/e",
+                "-avd",
+                "Test_A",
+                "-no-boot-anim",
+                "-no-window",
+                "-no-snapshot-load",
+            ],
+            emu.start_argv("/e", "Test_A", window=False, cold_boot=True),
+        )
+
+    def test_names_refused_before_launch(self):
+        popen = mock.Mock()
+        for avd, prefix in (
+            ("Test_Alpha", emu.AVD_PREFIX),
+            ("-no-window", None),
+            ("../x", None),
+            ("a/b", None),
+            ("", None),
+        ):
+            with self.subTest(avd=avd), self.assertRaises(ValueError):
+                emu.start_emulator("/e", avd, popen=popen, prefix=prefix)
+        popen.assert_not_called()
+        emu.start_emulator("/e", "Test_Alpha", popen=popen, prefix=None)
+        popen.assert_called_once()
+
+    def test_detached_with_a_private_log(self):
+        journal = emu.log_path(self.racine, "Test_Alpha")
+        self.assertEqual(
+            self.racine / "private" / "mobile" / "emulators" / "Test_Alpha.log",
+            journal,
+        )
+        for dossier in (journal.parent, journal.parent.parent):
+            self.assertEqual(0o700, stat.S_IMODE(dossier.stat().st_mode))
+        popen = mock.Mock()
+        emu.start_emulator(
+            "/e", "Test_Alpha", popen=popen, log=journal, window=False, prefix=None
+        )
+        argv, options = popen.call_args
+        self.assertIn("-no-window", argv[0])
+        self.assertTrue(options["start_new_session"])
+        self.assertEqual(subprocess.STDOUT, options["stderr"])
+        self.assertEqual(0o600, stat.S_IMODE(journal.stat().st_mode))
+        with self.assertRaises(ValueError):
+            emu.log_path(self.racine, "../x")
+
+    def test_log_tail(self):
+        chemin = self.racine / "e.log"
+        chemin.write_text("".join(f"l{i}\n" for i in range(30)), encoding="utf-8")
+        self.assertEqual(["l28", "l29"], emu.log_tail(chemin, 2))
+        self.assertEqual([], emu.log_tail(self.racine / "absent.log"))
+
+    def test_remembered_options(self):
+        memoire = {"address": "x"}
+        nouveau = emu.remember_options(memoire, "Test_Alpha", False, True)
+        self.assertEqual({"address": "x"}, memoire)
+        self.assertEqual((False, True), emu.remembered_options(nouveau, "Test_Alpha"))
+        self.assertIsNone(emu.remembered_options(nouveau, "Test_Beta"))
+        self.assertIsNone(
+            emu.remembered_options(
+                {"emulators": {"Test_Alpha": {"window": "oui"}}}, "Test_Alpha"
+            )
+        )
+
+
+class Proc:
+    """Un Popen doublé : `poll` rend None, puis `code` après `tours`."""
+
+    def __init__(self, code=None, tours=0):
+        self.code, self.tours, self.returncode = code, tours, None
+
+    def poll(self):
+        if self.code is None or self.tours > 0:
+            self.tours -= 1
+            return None
+        self.returncode = self.code
+        return self.code
+
+
+class LAttenteDuDemarrage(unittest.TestCase):
+    def poste(self, vu_apres=1, pret_apres=2, ps=""):
+        """adb ne voit l'émulateur qu'au tour `vu_apres`, prêt au tour
+        `pret_apres` ; `ps` est la sortie de ps."""
+        tours = {"devices": 0, "boot": 0}
+
+        def repondre(argv):
+            if argv[0] == "ps":
+                return 0, ps
+            if argv[1:] == ["devices", "-l"]:
+                tours["devices"] += 1
+                if tours["devices"] <= vu_apres:
+                    return 0, "List of devices attached\n"
+                return 0, "List of devices attached\nemulator-5554 offline\n"
+            if argv[3:] == ["emu", "avd", "name"]:
+                return 0, "Test_Alpha\nOK\n"
+            if argv[3:] == ["shell", "getprop", "sys.boot_completed"]:
+                tours["boot"] += 1
+                return 0, "1\n" if tours["boot"] >= pret_apres else "\n"
+            raise AssertionError(argv)
+
+        return FauxRun(repondre)
+
+    def attendre(self, run, proc=None, timeout=300):
+        horloge = Horloge()
+        vus = []
+        issue = emu.wait_started(
+            "Test_Alpha",
+            proc,
+            run=run,
+            timeout=timeout,
+            clock=horloge.clock,
+            sleep=horloge.sleep,
+            progress=lambda secondes, serial: vus.append(serial),
+        )
+        return issue, vus
+
+    def test_ready(self):
+        issue, vus = self.attendre(self.poste(), Proc())
+        self.assertEqual(("ready", "emulator-5554"), issue)
+        self.assertEqual([None, "emulator-5554"], vus)
+
+    def test_exited_in_error(self):
+        issue, _vus = self.attendre(self.poste(vu_apres=99), Proc(code=1, tours=1))
+        self.assertEqual(("exited", None), issue)
+
+    def test_launcher_gone_but_emulator_alive(self):
+        ps = QEMU.replace("Test_Alpha_API_33", "Test_Alpha")
+        issue, _vus = self.attendre(self.poste(ps=ps), Proc(code=0))
+        self.assertEqual("ready", issue[0])
+
+    def test_launcher_gone_with_its_emulator(self):
+        issue, _vus = self.attendre(self.poste(), Proc(code=0))
+        self.assertEqual(("exited", None), issue)
+
+    def test_timeout(self):
+        issue, vus = self.attendre(self.poste(pret_apres=10**6), Proc(), timeout=10)
+        self.assertEqual(("timeout", "emulator-5554"), issue)
+        self.assertLessEqual(len(vus), 7)
+
+
+class LArret(unittest.TestCase):
+    def poste(self, kill_ok=True, ps_apres=(QEMU, "")):
+        """`adb emu kill` réussit selon `kill_ok` ; `ps -p 4242` rend
+        tour à tour les sorties de `ps_apres`, la dernière ensuite."""
+        sorties = list(ps_apres)
+
+        def repondre(argv):
+            if argv[0] == "ps":
+                self.assertEqual(["-p", "4242"], argv[-2:])
+                sortie = sorties.pop(0) if len(sorties) > 1 else sorties[0]
+                return (0, sortie) if sortie else (1, "")
+            if argv[3:] == ["emu", "kill"]:
+                return (0, "OK\n") if kill_ok else (1, "error: no emulator\n")
+            raise AssertionError(argv)
+
+        return FauxRun(repondre)
+
+    def arreter(self, run, serial="emulator-5554", pid=4242, kill=None):
+        horloge = Horloge()
+        kill = kill or mock.Mock()
+        resultat = emu.stop_and_wait(
+            "Test_Alpha_API_33",
+            serial=serial,
+            pid=pid,
+            run=run,
+            kill=kill,
+            clock=horloge.clock,
+            sleep=horloge.sleep,
+        )
+        return resultat, kill
+
+    def test_console_stops_it(self):
+        (arrete, moyen, _m), kill = self.arreter(self.poste())
+        self.assertEqual((True, "console"), (arrete, moyen))
+        kill.assert_not_called()
+
+    def test_sigterm_to_its_own_pid_when_the_console_fails(self):
+        run = self.poste(kill_ok=False, ps_apres=(QEMU, QEMU, ""))
+        (arrete, moyen, _m), kill = self.arreter(run)
+        self.assertEqual((True, "sigterm"), (arrete, moyen))
+        kill.assert_called_once_with(4242, signal.SIGTERM)
+
+    def test_sigterm_when_the_console_is_ignored(self):
+        run = self.poste(ps_apres=(QEMU,))
+        (arrete, moyen, _m), kill = self.arreter(run)
+        self.assertEqual((False, "sigterm"), (arrete, moyen))
+        kill.assert_called_once_with(4242, signal.SIGTERM)
+
+    def test_reused_pid_gets_no_signal(self):
+        autre = " 4242  100 1000 python3 outil.py -avd Test_Alpha_API_33\n"
+        run = self.poste(kill_ok=False, ps_apres=(autre,))
+        (arrete, _moyen, _m), kill = self.arreter(run)
+        self.assertTrue(arrete)
+        kill.assert_not_called()
+
+    def test_without_adb_serial_only_sigterm(self):
+        run = self.poste(ps_apres=(QEMU, ""))
+        (arrete, moyen, _m), kill = self.arreter(run, serial=None)
+        self.assertEqual((True, "sigterm"), (arrete, moyen))
+        self.assertFalse([a for a in run.appels if a[0] != "ps"])
+        kill.assert_called_once_with(4242, signal.SIGTERM)
+
+    def test_phone_serial_refused_before_any_command(self):
+        run = FauxRun(lambda argv: (_ for _ in ()).throw(AssertionError(argv)))
+        kill = mock.Mock()
+        for serial in (USB, "192.0.2.10:5555", "emulator-5554\n"):
+            with self.subTest(serial=serial), self.assertRaises(ValueError):
+                self.arreter(run, serial=serial, kill=kill)
+        self.assertEqual([], run.appels)
+        kill.assert_not_called()
+
+
+class LeMenuDemarrerArreter(unittest.TestCase):
+    """[18]-[21] du menu Mobile, joués sur un TODO sans __init__."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.racine = Path(self.tmp.name)
+        pile = contextlib.ExitStack()
+        self.addCleanup(pile.close)
+        pile.callback(setattr, todo_i18n, "_current_lang", todo_i18n._current_lang)
+        todo_i18n._current_lang = "fr"
+        pile.enter_context(mock.patch.object(mobile_menu, "RACINE", self.racine))
+        pile.enter_context(
+            mock.patch.object(subprocess, "run", side_effect=AssertionError("run"))
+        )
+        pile.enter_context(
+            mock.patch.object(subprocess, "Popen", side_effect=AssertionError("Popen"))
+        )
+        pile.enter_context(
+            mock.patch.object(emu, "emulator_path", return_value=Path("/sdk/emu"))
+        )
+        pile.enter_context(mock.patch.object(emu, "kvm_problem", return_value=None))
+        pile.enter_context(
+            mock.patch.object(mobile_adb, "adb_path", return_value="adb")
+        )
+        pile.enter_context(mock.patch.dict(os.environ, {"DISPLAY": ":0"}))
+        self.start = pile.enter_context(mock.patch.object(emu, "start_emulator"))
+        self.wait = pile.enter_context(
+            mock.patch.object(
+                emu, "wait_started", return_value=("ready", "emulator-5554")
+            )
+        )
+        self.stop = pile.enter_context(
+            mock.patch.object(emu, "stop_and_wait", return_value=(True, "console", ""))
+        )
+        self.todo = TODO.__new__(TODO)
+        self.todo._mobile_emulator_statuses = lambda: [
+            emu.EmulatorStatus(
+                "Test_Alpha_API_33",
+                emu.AvdInfo("Test_Alpha_API_33", api="33"),
+                state="ready",
+                serial="emulator-5554",
+                pid=4242,
+            ),
+            emu.EmulatorStatus("Test_Gamma", None, state="no_adb", pid=4400),
+            emu.EmulatorStatus("Test_Omega", emu.AvdInfo("Test_Omega", api="30")),
+        ]
+
+    def jouer(self, methode, reponses):
+        sortie = io.StringIO()
+        with (
+            mock.patch("builtins.input", side_effect=reponses),
+            contextlib.redirect_stdout(sortie),
+        ):
+            getattr(self.todo, methode)()
+        return sortie.getvalue()
+
+    def test_start_a_stopped_avd(self):
+        sortie = self.jouer("_mobile_emulator_start", ["1", "o", "o"])
+        self.assertIn("[1] Test_Omega", sortie)
+        self.assertNotIn("Test_Alpha", sortie)
+        journal = self.racine / "private" / "mobile" / "emulators" / "Test_Omega.log"
+        self.start.assert_called_once_with(
+            Path("/sdk/emu"),
+            "Test_Omega",
+            log=journal,
+            window=False,
+            cold_boot=True,
+            prefix=None,
+        )
+        self.assertIn("Test_Omega est prêt sur emulator-5554", sortie)
+        memoire = mobile_adb.load_memory(self.racine)
+        self.assertEqual((False, True), emu.remembered_options(memoire, "Test_Omega"))
+        fichier = mobile_adb.memory_path(self.racine)
+        self.assertEqual(0o600, stat.S_IMODE(fichier.stat().st_mode))
+
+    def test_no_display_means_headless(self):
+        with mock.patch.dict(os.environ, {"DISPLAY": "", "WAYLAND_DISPLAY": ""}):
+            self.jouer("_mobile_emulator_start", ["1", ""])
+        self.assertFalse(self.start.call_args.kwargs["window"])
+
+    def test_ctrl_c_leaves_it_booting(self):
+        self.wait.side_effect = KeyboardInterrupt
+        sortie = self.jouer("_mobile_emulator_start", ["1", "", ""])
+        self.assertIn("continue de démarrer", sortie)
+        self.stop.assert_not_called()
+
+    def test_exit_shows_the_log(self):
+        self.wait.return_value = ("exited", None)
+        journal = emu.log_path(self.racine, "Test_Omega")
+        journal.write_text("init\nFATAL: no space\n", encoding="utf-8")
+        sortie = self.jouer("_mobile_emulator_start", ["1", "", ""])
+        self.assertIn("FATAL: no space", sortie)
+
+    def test_invalid_avd_name_starts_nothing(self):
+        self.start.side_effect = AssertionError("start")
+        sortie = io.StringIO()
+        with contextlib.redirect_stdout(sortie):
+            self.todo._mobile_emulator_launch(Path("/sdk/emu"), "../x", True, False)
+        self.assertIn("n'a pas pu démarrer", sortie.getvalue())
+        self.assertFalse((self.racine / "private").exists())
+
+    def test_kvm_problem_starts_nothing(self):
+        with mock.patch.object(emu, "kvm_problem", return_value=emu.KVM_DENIED):
+            sortie = self.jouer("_mobile_emulator_start", [])
+        self.assertIn(todo_i18n.TRANSLATIONS[emu.KVM_DENIED]["fr"], sortie)
+        self.start.assert_not_called()
+
+    def test_stop_one(self):
+        sortie = self.jouer("_mobile_emulator_stop", ["2"])
+        self.assertNotIn("Test_Omega", sortie)
+        self.stop.assert_called_once_with(
+            "Test_Gamma", serial=None, pid=4400, adb="adb"
+        )
+        self.assertIn("Test_Gamma arrêté par sa console", sortie)
+
+    def test_stop_all_confirmed(self):
+        self.jouer("_mobile_emulators_stop_all", [""])
+        self.stop.assert_not_called()
+        self.jouer("_mobile_emulators_stop_all", ["o"])
+        self.assertEqual(
+            ["Test_Alpha_API_33", "Test_Gamma"],
+            [c.args[0] for c in self.stop.call_args_list],
+        )
+
+    def test_restart_with_the_remembered_options(self):
+        mobile_adb.save_memory(
+            self.racine,
+            emu.remember_options({}, "Test_Alpha_API_33", False, True),
+        )
+        sortie = self.jouer("_mobile_emulator_restart", ["1", ""])
+        self.assertIn("sans fenêtre, démarrage à froid", sortie)
+        self.stop.assert_called_once_with(
+            "Test_Alpha_API_33", serial="emulator-5554", pid=4242, adb="adb"
+        )
+        options = self.start.call_args.kwargs
+        self.assertEqual((False, True), (options["window"], options["cold_boot"]))
+
+    def test_restart_asks_without_a_record(self):
+        self.jouer("_mobile_emulator_restart", ["1", "", ""])
+        options = self.start.call_args.kwargs
+        self.assertEqual((True, False), (options["window"], options["cold_boot"]))
+
+    def test_restart_starts_nothing_when_the_stop_fails(self):
+        self.stop.return_value = (False, "sigterm", "")
+        sortie = self.jouer("_mobile_emulator_restart", ["1", "", ""])
+        self.assertIn("Redémarrage annulé", sortie)
+        self.start.assert_not_called()
+
+    def test_phone_serial_refused_by_the_menu(self):
+        self.stop.side_effect = STOP_AND_WAIT
+        statut = emu.EmulatorStatus("Test_Alpha", state="ready", serial=USB, pid=1)
+        with mock.patch.object(os, "kill", side_effect=AssertionError("kill")):
+            sortie = io.StringIO()
+            with contextlib.redirect_stdout(sortie):
+                self.assertFalse(self.todo._mobile_emulator_halt(statut))
+        self.assertIn("not an emulator serial", sortie.getvalue())
+
+    def test_every_new_message_is_translated(self):
+        for cle in (
+            "Start an emulator",
+            "Stop an emulator",
+            "Restart an emulator",
+            "Stop all emulators",
+        ):
+            with self.subTest(cle=cle):
+                entree = todo_i18n.TRANSLATIONS[cle]
+                self.assertTrue(entree["fr"] and entree["en"])
 
 
 if __name__ == "__main__":

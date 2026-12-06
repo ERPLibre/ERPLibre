@@ -558,6 +558,10 @@ class TestMobileMenuNumbering(MenuCoherence, unittest.TestCase):
         "Gradle deprecation warnings": "_mobile_gradle_warnings",
         "Mobile test bench": "_mobile_bench_tui",
         "Emulator status": "_mobile_emulators_status",
+        "Start an emulator": "_mobile_emulator_start",
+        "Stop an emulator": "_mobile_emulator_stop",
+        "Restart an emulator": "_mobile_emulator_restart",
+        "Stop all emulators": "_mobile_emulators_stop_all",
     }
 
 

@@ -30049,6 +30049,131 @@ TRANSLATIONS = {
         "fr": "Peu d'espace libre sous le SDK : une image système et les données d'un AVD prennent plusieurs Gio ; en libérer avant de créer ou de démarrer un émulateur.",
         "en": "Little free space under the SDK: a system image and the data of an AVD take several GiB; free some before creating or starting an emulator.",
     },
+    # Émulateurs : démarrer, arrêter, redémarrer (menu Mobile [18]-[21])
+    "Start an emulator": {
+        "fr": "▶️ Démarrer un émulateur",
+        "en": "▶️ Start an emulator",
+    },
+    "Stop an emulator": {
+        "fr": "⏹️ Arrêter un émulateur",
+        "en": "⏹️ Stop an emulator",
+    },
+    "Restart an emulator": {
+        "fr": "🔄 Redémarrer un émulateur",
+        "en": "🔄 Restart an emulator",
+    },
+    "Stop all emulators": {
+        "fr": "⏹️ Arrêter tous les émulateurs",
+        "en": "⏹️ Stop all emulators",
+    },
+    "Emulator number, Enter to cancel: ": {
+        "fr": "Numéro de l'émulateur, Entrée pour annuler : ",
+        "en": "Emulator number, Enter to cancel: ",
+    },
+    "with a window": {
+        "fr": "avec fenêtre",
+        "en": "with a window",
+    },
+    "without a window": {
+        "fr": "sans fenêtre",
+        "en": "without a window",
+    },
+    "cold boot": {
+        "fr": "démarrage à froid",
+        "en": "cold boot",
+    },
+    "quick boot": {
+        "fr": "démarrage rapide",
+        "en": "quick boot",
+    },
+    "Without a window (headless)? (y/N): ": {
+        "fr": "Sans fenêtre (headless) ? (o/N) : ",
+        "en": "Without a window (headless)? (y/N): ",
+    },
+    "No display: the emulator starts without a window.": {
+        "fr": "Aucun affichage : l'émulateur démarre sans fenêtre.",
+        "en": "No display: the emulator starts without a window.",
+    },
+    "Cold boot, without the quick-boot snapshot? (y/N): ": {
+        "fr": "Démarrer à froid, sans l'instantané de démarrage rapide ? (o/N) : ",
+        "en": "Cold boot, without the quick-boot snapshot? (y/N): ",
+    },
+    "Starting {avd} ({options}), log: {path}": {
+        "fr": "Démarrage de {avd} ({options}), journal : {path}",
+        "en": "Starting {avd} ({options}), log: {path}",
+    },
+    "The emulator could not start:": {
+        "fr": "L'émulateur n'a pas pu démarrer :",
+        "en": "The emulator could not start:",
+    },
+    "The start options could not be remembered:": {
+        "fr": "Les options de démarrage n'ont pas pu être retenues :",
+        "en": "The start options could not be remembered:",
+    },
+    "{seconds}s, booting on {serial}": {
+        "fr": "{seconds} s, démarre sur {serial}",
+        "en": "{seconds}s, booting on {serial}",
+    },
+    "{seconds}s, waiting for adb": {
+        "fr": "{seconds} s, en attente d'adb",
+        "en": "{seconds}s, waiting for adb",
+    },
+    "Back to the menu: {avd} keeps booting in the background.": {
+        "fr": "Retour au menu : {avd} continue de démarrer en arrière-plan.",
+        "en": "Back to the menu: {avd} keeps booting in the background.",
+    },
+    "{avd} is ready on {serial}.": {
+        "fr": "{avd} est prêt sur {serial}.",
+        "en": "{avd} is ready on {serial}.",
+    },
+    "{avd} stopped while booting; the end of its log:": {
+        "fr": "{avd} s'est arrêté pendant son démarrage ; la fin de son journal :",
+        "en": "{avd} stopped while booting; the end of its log:",
+    },
+    "{avd} is not ready yet; it keeps booting, Emulator status follows it.": {
+        "fr": "{avd} n'est pas encore prêt ; il continue de démarrer, État des émulateurs le suit.",
+        "en": "{avd} is not ready yet; it keeps booting, Emulator status follows it.",
+    },
+    "No stopped AVD to start.": {
+        "fr": "Aucun AVD arrêté à démarrer.",
+        "en": "No stopped AVD to start.",
+    },
+    "No running emulator.": {
+        "fr": "Aucun émulateur en marche.",
+        "en": "No running emulator.",
+    },
+    "Stopping {avd}…": {
+        "fr": "Arrêt de {avd}…",
+        "en": "Stopping {avd}…",
+    },
+    "{avd} stopped through its console.": {
+        "fr": "{avd} arrêté par sa console.",
+        "en": "{avd} stopped through its console.",
+    },
+    "{avd} stopped by SIGTERM.": {
+        "fr": "{avd} arrêté par SIGTERM.",
+        "en": "{avd} stopped by SIGTERM.",
+    },
+    "{avd} stopped.": {
+        "fr": "{avd} arrêté.",
+        "en": "{avd} stopped.",
+    },
+    "{avd} is still running.": {
+        "fr": "{avd} tourne encore.",
+        "en": "{avd} is still running.",
+    },
+    "Stop these {count} emulators? (y/N): ": {
+        "fr": "Arrêter ces {count} émulateurs ? (o/N) : ",
+        "en": "Stop these {count} emulators? (y/N): ",
+    },
+    "Restart with the options of its last start ({options})? (Y/n): ": {
+        "fr": "Redémarrer avec les options de son dernier démarrage ({options}) ? (O/n) : ",
+        "en": "Restart with the options of its last start ({options})? (Y/n): ",
+    },
+    "Restart cancelled: the emulator did not stop.": {
+        "fr": "Redémarrage annulé : l'émulateur ne s'est pas arrêté.",
+        "en": "Restart cancelled: the emulator did not stop.",
+    },
     # Banc d'essai mobile : l'écran (mobile_bench_tui)
     "http (cleartext)": {
         "fr": "http (en clair)",

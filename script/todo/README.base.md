@@ -60,7 +60,7 @@ boundary.
 | `mobile_adb.py`, `mobile_menu.py` | the Mobile menu: Android devices over adb, adb over Wi-Fi set up through the cable or paired without one, phone logs filtered on the Stream Deck or the ERPLibre Home app, copied under `private/mobile/` |
 | `mobile_bench.py` | the test bench's pure core: names, ports, URLs, the Odoo conf and ntfy `server.yml`, `state.json` and `bench.env`, the LAN address choice, the run.py summary parsing |
 | `mobile_bench_server.py` | the bench's PostgreSQL databases, module export, Odoo, the two proxies and ntfy as processes with pidfiles and health checks |
-| `mobile_emulator.py` | the computer's Android emulators: SDK and tools, AVDs read from their `.ini` files, running emulators and their process, start and stop, environment checks, entry [17] of the Mobile menu |
+| `mobile_emulator.py` | the computer's Android emulators: SDK and tools, AVDs read from their `.ini` files, running emulators and their process, start and stop, environment checks, entries [17] to [21] of the Mobile menu |
 | `mobile_bench_phone.py` | the bench on a device: APK variant, CA push, push prerequisites, WebView floor, emulators, scenario runs and their logs |
 | `mobile_bench_control.py`, `mobile_bench_tui.py` | the `Bench` facade and the Textual screen that drives it, entry [16] of the Mobile menu |
 | `ntfy_mobile.py` | the ntfy accesses and the setup link of the chat push |
@@ -164,8 +164,17 @@ profile, size on disk; the running ones come first with their adb serial,
 booting or ready state, PID, uptime, memory, WebView version and screen
 size. The environment checks follow — `/dev/kvm`, the SDK, `emulator`,
 `sdkmanager`, `avdmanager`, adb, free space under the SDK — each failure
-with the step that fixes it. Only `emulator-<port>` serials receive a
-command; a phone never does.
+with the step that fixes it.
+
+`[18] Start an emulator` picks a stopped AVD, asks for a window or headless
+and a cold or quick boot, and starts it detached, its log in
+`private/mobile/emulators/<avd>.log`; a progress line follows the boot, and
+Ctrl+C returns to the menu while it keeps booting. `[19] Stop an emulator`
+stops it through its console (`adb emu kill`), waits for its process, then
+sends SIGTERM to that PID only once `ps` shows it still runs that AVD.
+`[20] Restart an emulator` stops it and starts it again with the options of
+its last start, or asks. `[21] Stop all emulators` asks first. Only
+`emulator-<port>` serials receive a command; a phone never does.
 
 
 <!-- [fr] -->
@@ -226,7 +235,7 @@ frontière.
 | `mobile_adb.py`, `mobile_menu.py` | le menu Mobile : les appareils Android par adb, adb par Wi-Fi configuré par le câble ou appairé sans câble, les journaux du téléphone filtrés sur le Stream Deck ou l'application ERPLibre Home, copiés dans `private/mobile/` |
 | `mobile_bench.py` | le cœur pur du banc d'essai : noms, ports, URL, la conf Odoo et le `server.yml` de ntfy, `state.json` et `bench.env`, le choix de l'adresse LAN, la lecture du résumé de run.py |
 | `mobile_bench_server.py` | les bases PostgreSQL du banc, l'export du module, Odoo, les deux mandataires et ntfy en processus avec pidfiles et vérifications de santé |
-| `mobile_emulator.py` | les émulateurs Android du poste : SDK et outils, AVD lus dans leurs `.ini`, émulateurs en marche et leur processus, démarrage et arrêt, vérifications de l'environnement, l'entrée [17] du menu Mobile |
+| `mobile_emulator.py` | les émulateurs Android du poste : SDK et outils, AVD lus dans leurs `.ini`, émulateurs en marche et leur processus, démarrage et arrêt, vérifications de l'environnement, les entrées [17] à [21] du menu Mobile |
 | `mobile_bench_phone.py` | le banc sur un appareil : variante d'APK, envoi de l'autorité, prérequis du push, plancher WebView, émulateurs, passages des scénarios et leurs journaux |
 | `mobile_bench_control.py`, `mobile_bench_tui.py` | la façade `Bench` et l'écran Textual qui la pilote, l'entrée [16] du menu Mobile |
 | `ntfy_mobile.py` | les accès ntfy et le lien de configuration du push du clavardage |
@@ -345,5 +354,16 @@ leur numéro de série adb, leur état (démarre ou prêt), leur PID, leur duré
 leur mémoire, leur version de WebView et leur taille d'écran. Suivent les
 vérifications de l'environnement — `/dev/kvm`, le SDK, `emulator`,
 `sdkmanager`, `avdmanager`, adb, l'espace libre sous le SDK —, chaque échec
-avec le geste qui le corrige. Seuls les numéros de série `emulator-<port>`
-reçoivent une commande ; un téléphone, jamais.
+avec le geste qui le corrige.
+
+`[18] Démarrer un émulateur` choisit un AVD arrêté, demande avec fenêtre ou
+sans et un démarrage à froid ou rapide, et le lance détaché, son journal
+dans `private/mobile/emulators/<avd>.log` ; une ligne de progression suit le
+démarrage, et Ctrl+C rend la main au menu pendant qu'il continue de
+démarrer. `[19] Arrêter un émulateur` l'arrête par sa console
+(`adb emu kill`), attend son processus, puis envoie SIGTERM à ce seul PID
+une fois que `ps` montre qu'il porte encore cet AVD. `[20] Redémarrer un
+émulateur` l'arrête et le relance avec les options de son dernier
+démarrage, ou les demande. `[21] Arrêter tous les émulateurs` demande
+d'abord. Seuls les numéros de série `emulator-<port>` reçoivent une
+commande ; un téléphone, jamais.
