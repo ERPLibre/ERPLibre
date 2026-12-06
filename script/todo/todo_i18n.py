@@ -31874,6 +31874,46 @@ TRANSLATIONS = {
         "fr": "colonne(s) laissée(s) par un champ devenu dépendant de la société ne se convertissent pas en jsonb. Les écarter avant OpenUpgrade ? (O/n)",
         "en": "column(s) left by a field that became company-dependent cannot be converted to jsonb. Set them aside before OpenUpgrade? (Y/n)",
     },
+    "constraint(s) of the version would meet duplicate values and can stop the update. Rename the duplicates with a [2], [3] suffix? (Y/n)": {
+        "fr": "contrainte(s) de la version rencontreraient des valeurs en double et peuvent arrêter la mise à jour. Renommer les doublons avec un suffixe [2], [3] ? (O/n)",
+        "en": "constraint(s) of the version would meet duplicate values and can stop the update. Rename the duplicates with a [2], [3] suffix? (Y/n)",
+    },
+    "Cannot check the unique constraints of": {
+        "fr": "Impossible de relever les contraintes d'unicité de",
+        "en": "Cannot check the unique constraints of",
+    },
+    "No duplicate under a unique constraint": {
+        "fr": "Aucun doublon sous une contrainte d'unicité",
+        "en": "No duplicate under a unique constraint",
+    },
+    "Renaming the duplicates failed, nothing changed": {
+        "fr": "Le renommage des doublons a échoué, rien n'a changé",
+        "en": "Renaming the duplicates failed, nothing changed",
+    },
+    "has duplicates the tool does not rename (no single text column, or one too short for a suffix): the constraint will be missing after the update": {
+        "fr": "a des doublons que l'outil ne renomme pas (pas une seule colonne textuelle, ou une trop courte pour un suffixe) : la contrainte manquera après la mise à jour",
+        "en": "has duplicates the tool does not rename (no single text column, or one too short for a suffix): the constraint will be missing after the update",
+    },
+    "Duplicates renamed under a unique constraint": {
+        "fr": "Doublons renommés sous une contrainte d'unicité",
+        "en": "Duplicates renamed under a unique constraint",
+    },
+    "A unique constraint the version adds meets the rows that share a value: copies of a record, repeated entries. Odoo then goes on without the constraint, or stops when the column also changes type. Before OpenUpgrade, the first row of each group keeps its value and the next ones get a [2], [3] suffix, as Odoo names its own copies. The count is groups / rows.": {
+        "fr": "Une contrainte d'unicité qu'ajoute la version rencontre les lignes qui partagent une valeur : copies d'un enregistrement, saisies répétées. Odoo continue alors sans la contrainte, ou s'arrête quand la colonne change aussi de type. Avant OpenUpgrade, la première ligne de chaque groupe garde sa valeur et les suivantes reçoivent un suffixe [2], [3], comme Odoo nomme ses propres copies. Le compte est groupes / lignes.",
+        "en": "A unique constraint the version adds meets the rows that share a value: copies of a record, repeated entries. Odoo then goes on without the constraint, or stops when the column also changes type. Before OpenUpgrade, the first row of each group keeps its value and the next ones get a [2], [3] suffix, as Odoo names its own copies. The count is groups / rows.",
+    },
+    "Kept: no single text column, or one too short; the constraint stays missing": {
+        "fr": "Gardée : pas une seule colonne textuelle, ou une trop courte ; la contrainte reste absente",
+        "en": "Kept: no single text column, or one too short; the constraint stays missing",
+    },
+    "Checked: no duplicate": {
+        "fr": "Relevé : aucun doublon",
+        "en": "Checked: no duplicate",
+    },
+    "Constraint": {
+        "fr": "Contrainte",
+        "en": "Constraint",
+    },
     "Cannot check the company-dependent columns of": {
         "fr": "Impossible de relever les colonnes dépendantes de la société de",
         "en": "Cannot check the company-dependent columns of",
