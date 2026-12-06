@@ -31481,6 +31481,42 @@ TRANSLATIONS = {
         "fr": "Table",
         "en": "Table",
     },
+    "Python package(s) declared by installed modules are missing from the venv of the target version: the update stops on importing them. Install them with pip? (Y/n)": {
+        "fr": "paquet(s) Python déclarés par des modules installés manquent au venv de la version cible : la mise à jour s'arrête à leur import. Les installer par pip ? (O/n)",
+        "en": "Python package(s) declared by installed modules are missing from the venv of the target version: the update stops on importing them. Install them with pip? (Y/n)",
+    },
+    "A module declares the Python packages it needs; when the venv of the target version lacks one, the update stops on importing the module. Before OpenUpgrade, the missing ones are installed with pip into that venv. The venv is shared and its poetry.lock does not list them yet: declare them in the pyproject of the version so the next install has them.": {
+        "fr": "Un module déclare les paquets Python dont il a besoin ; quand le venv de la version cible en manque un, la mise à jour s'arrête à l'import du module. Avant OpenUpgrade, ceux qui manquent sont installés par pip dans ce venv. Le venv est partagé et son poetry.lock ne les liste pas encore : déclarez-les dans le pyproject de la version pour que la prochaine installation les ait.",
+        "en": "A module declares the Python packages it needs; when the venv of the target version lacks one, the update stops on importing the module. Before OpenUpgrade, the missing ones are installed with pip into that venv. The venv is shared and its poetry.lock does not list them yet: declare them in the pyproject of the version so the next install has them.",
+    },
+    "Python packages installed in the target venv": {
+        "fr": "Paquets Python installés dans le venv cible",
+        "en": "Python packages installed in the target venv",
+    },
+    "Installed with pip, to declare in the pyproject": {
+        "fr": "Installé par pip, à déclarer dans le pyproject",
+        "en": "Installed with pip, to declare in the pyproject",
+    },
+    "Kept missing: declined": {
+        "fr": "Laissé manquant : refusé",
+        "en": "Kept missing: declined",
+    },
+    "pip failed: the update will stop on it": {
+        "fr": "pip a échoué : la mise à jour s'y arrêtera",
+        "en": "pip failed: the update will stop on it",
+    },
+    "Cannot check the Python packages of": {
+        "fr": "Impossible de vérifier les paquets Python de",
+        "en": "Cannot check the Python packages of",
+    },
+    "Every declared Python package is in the venv": {
+        "fr": "Chaque paquet Python déclaré est dans le venv",
+        "en": "Every declared Python package is in the venv",
+    },
+    "Package": {
+        "fr": "Paquet",
+        "en": "Package",
+    },
     "Migration dashboard": {
         "fr": "📊 Tableau de bord des migrations",
         "en": "📊 Migration dashboard",

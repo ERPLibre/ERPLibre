@@ -452,6 +452,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Fixed
 
+- A Python package that an installed module declares (`external_dependencies`) and the target venv lacks no longer stops a hop on « No module named … », leaving the database half migrated: before OpenUpgrade, `script/odoo/migration/python_dependencies.py -d <database> -t <version> [--apply]` reads the target manifests of the modules the database carries, checks each package in the target venv (distribution, version constraint, or importable module, as Odoo does) and installs the missing ones with pip, behind a question (Yes by default). The venv is shared and its poetry.lock does not list them: the report lists them under « Python packages installed in the target venv », to declare in the version's pyproject.
+
 - The 14 → 15 migration fix is now `script/odoo/migration/fix_migration_odoo140_to_odoo150.sql`, run through psql like the other hops, instead of a script piped into the Odoo 15 shell: on the still-14 schema, the 15 registry reads columns that 15 adds (`res_partner.plan_to_change_bike` with fleet installed) and the shell stopped before running a single line. The parts that need an optional table (stock, `ir_asset`) check it first.
 
 - A database without the website module no longer stops at the 14 → 15 hop: the migration fix and `reset_stale_cow_views.py` read `ir_ui_view.website_id`, which only that module creates, and now get null instead of « column "website_id" does not exist ». On a failed command, the error menu proposes the COW reset by default only when the database has website views, and keeps only lines shaped like view keys: a traceback no longer turns into a list of copies to reset.

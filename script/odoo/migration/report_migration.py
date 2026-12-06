@@ -3437,6 +3437,49 @@ def company_dependent_column_rows(progression):
     return lignes
 
 
+def python_dependency_rows(progression):
+    """Les paquets Python installés dans le venv d'une version, une ligne
+    par paquet, par module et par base.
+
+    `python_dependencies` est écrit par le pilote : {base: {version, rows,
+    error}}. Un relevé tombé rend une ligne `check_failed` ; une base où
+    rien ne manquait n'en rend aucune.
+    """
+    lignes = []
+    dct = progression.get("python_dependencies") or {}
+    if not isinstance(dct, dict):
+        return lignes
+    for base, rec in dct.items():
+        if not isinstance(rec, dict):
+            continue
+        version = rec.get("version") or ""
+        if rec.get("error"):
+            lignes.append(
+                {
+                    "database": base,
+                    "version": version,
+                    "module": "",
+                    "package": "",
+                    "action": "check_failed",
+                    "detail": str(rec["error"]),
+                }
+            )
+        for r in rec.get("rows") or []:
+            if not isinstance(r, dict):
+                continue
+            lignes.append(
+                {
+                    "database": base,
+                    "version": version,
+                    "module": r.get("module") or "",
+                    "package": r.get("pip") or r.get("name") or "",
+                    "action": r.get("action") or "",
+                    "detail": "",
+                }
+            )
+    return lignes
+
+
 def primary_key_rows(progression):
     """Les tables de modèle sans clé primaire, une ligne par table et par
     base.
@@ -3895,6 +3938,7 @@ def decisions(
         "unique_duplicates": unique_duplicate_rows(progression),
         "orphan_views": orphan_view_rows(progression),
         "primary_keys_restored": primary_key_rows(progression),
+        "python_dependencies": python_dependency_rows(progression),
         "cow_block_grafts": cow_block_graft_rows(progression),
         "module_actions": module_action_rows(progression),
         "answers": [
@@ -4643,6 +4687,23 @@ COMPANY_DEPENDENT_INTRO = (
     " never deleted, so the module script fills the new one."
 )
 
+PYTHON_DEPENDENCIES_INTRO = (
+    "A module declares the Python packages it needs; when the venv of the"
+    " target version lacks one, the update stops on importing the module."
+    " Before OpenUpgrade, the missing ones are installed with pip into that"
+    " venv. The venv is shared and its poetry.lock does not list them yet:"
+    " declare them in the pyproject of the version so the next install has"
+    " them."
+)
+
+# Ce qu'est devenue une ligne de `python_dependencies`.
+PYTHON_DEPENDENCIES_ACTION = {
+    "installed": "Installed with pip, to declare in the pyproject",
+    "declined": "Kept missing: declined",
+    "failed": "pip failed: the update will stop on it",
+    "check_failed": "Check failed",
+}
+
 PRIMARY_KEYS_INTRO = (
     "Odoo creates every model table with a primary key on id. A table that"
     " lost it still works in its version, but no foreign key to it can be"
@@ -4824,6 +4885,20 @@ def company_dependent_column_row_html(r):
         f"<tr{classe}><td><code>{esc(r['database'])}</code></td>"
         f"<td>{esc(r['version'])}</td>"
         f"<td><code>{esc(r['column'])}</code></td>"
+        f"<td>{esc(action)}{esc(detail)}</td></tr>"
+    )
+
+
+def python_dependency_row_html(r):
+    """Une ligne du tableau des paquets ; tout est surligné : même
+    installé, le paquet reste à déclarer dans le pyproject."""
+    action = t(PYTHON_DEPENDENCIES_ACTION.get(r["action"], r["action"]))
+    detail = f" — {r['detail']}" if r["detail"] else ""
+    return (
+        f"<tr class='s-modified'><td><code>{esc(r['database'])}</code></td>"
+        f"<td>{esc(r['version'])}</td>"
+        f"<td><code>{esc(r['module'])}</code></td>"
+        f"<td><code>{esc(r['package'])}</code></td>"
         f"<td>{esc(action)}{esc(detail)}</td></tr>"
     )
 
@@ -5177,6 +5252,19 @@ def decisions_html(report):
             f"<th>{esc(t('Version'))}</th><th>{esc(t('Column'))}</th>"
             f"<th>{esc(t('Action'))}</th></tr>"
             + "".join(company_dependent_column_row_html(r) for r in colonnes)
+            + "</table>"
+        )
+    paquets = d.get("python_dependencies") or []
+    if paquets:
+        out.append(
+            f"<h3>{esc(t('Python packages installed in the target venv'))}"
+            f" ({len(paquets)})</h3>"
+            f"<p class='sub'>{esc(t(PYTHON_DEPENDENCIES_INTRO))}</p>"
+            f"<table><tr><th>{esc(t('Database'))}</th>"
+            f"<th>{esc(t('Version'))}</th><th>{esc(t('Module'))}</th>"
+            f"<th>{esc(t('Package'))}</th>"
+            f"<th>{esc(t('Action'))}</th></tr>"
+            + "".join(python_dependency_row_html(r) for r in paquets)
             + "</table>"
         )
     cles = d.get("primary_keys_restored") or []
