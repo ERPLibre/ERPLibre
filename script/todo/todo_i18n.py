@@ -29988,6 +29988,67 @@ TRANSLATIONS = {
         "fr": "🧪 Banc d'essai mobile (TUI)",
         "en": "🧪 Mobile test bench (TUI)",
     },
+    # Émulateurs : l'entrée [17] du menu Mobile (mobile_emulator)
+    "Emulator status": {
+        "fr": "🖥️ État des émulateurs",
+        "en": "🖥️ Emulator status",
+    },
+    "Profile": {
+        "fr": "Profil",
+        "en": "Profile",
+    },
+    "Screen": {
+        "fr": "Écran",
+        "en": "Screen",
+    },
+    "Emulator: ready": {
+        "fr": "prêt",
+        "en": "ready",
+    },
+    "Emulator: booting": {
+        "fr": "démarre",
+        "en": "booting",
+    },
+    "Emulator: started, not seen by adb": {
+        "fr": "lancé, hors adb",
+        "en": "started, not seen by adb",
+    },
+    "Emulator: stopped": {
+        "fr": "arrêté",
+        "en": "stopped",
+    },
+    "No AVD in {path}: create one with Android Studio › Device Manager, or avdmanager create avd.": {
+        "fr": "Aucun AVD dans {path} : en créer un avec Android Studio › Device Manager, ou avdmanager create avd.",
+        "en": "No AVD in {path}: create one with Android Studio › Device Manager, or avdmanager create avd.",
+    },
+    "Hardware virtualisation (/dev/kvm)": {
+        "fr": "Virtualisation matérielle (/dev/kvm)",
+        "en": "Hardware virtualisation (/dev/kvm)",
+    },
+    "Android SDK": {
+        "fr": "SDK Android",
+        "en": "Android SDK",
+    },
+    "Free disk space under the SDK": {
+        "fr": "Espace disque libre sous le SDK",
+        "en": "Free disk space under the SDK",
+    },
+    "No Android SDK under $ANDROID_SDK_ROOT, $ANDROID_HOME or ~/Android/Sdk: install it with Android Studio, or set ANDROID_SDK_ROOT to the SDK directory.": {
+        "fr": "Aucun SDK Android sous $ANDROID_SDK_ROOT, $ANDROID_HOME ni ~/Android/Sdk : l'installer avec Android Studio, ou pointer ANDROID_SDK_ROOT sur le dossier du SDK.",
+        "en": "No Android SDK under $ANDROID_SDK_ROOT, $ANDROID_HOME or ~/Android/Sdk: install it with Android Studio, or set ANDROID_SDK_ROOT to the SDK directory.",
+    },
+    'The emulator is not installed: run sdkmanager "emulator", or tick Android Emulator in Android Studio › SDK Manager › SDK Tools.': {
+        "fr": "L'émulateur n'est pas installé : lancer sdkmanager \"emulator\", ou cocher Android Emulator dans Android Studio › SDK Manager › SDK Tools.",
+        "en": 'The emulator is not installed: run sdkmanager "emulator", or tick Android Emulator in Android Studio › SDK Manager › SDK Tools.',
+    },
+    "The Android SDK Command-line Tools are missing: tick them in Android Studio › SDK Manager › SDK Tools, or unpack them under <SDK>/cmdline-tools/latest.": {
+        "fr": "Les Command-line Tools du SDK Android manquent : les cocher dans Android Studio › SDK Manager › SDK Tools, ou les décompresser sous <SDK>/cmdline-tools/latest.",
+        "en": "The Android SDK Command-line Tools are missing: tick them in Android Studio › SDK Manager › SDK Tools, or unpack them under <SDK>/cmdline-tools/latest.",
+    },
+    "Little free space under the SDK: a system image and the data of an AVD take several GiB; free some before creating or starting an emulator.": {
+        "fr": "Peu d'espace libre sous le SDK : une image système et les données d'un AVD prennent plusieurs Gio ; en libérer avant de créer ou de démarrer un émulateur.",
+        "en": "Little free space under the SDK: a system image and the data of an AVD take several GiB; free some before creating or starting an emulator.",
+    },
     # Banc d'essai mobile : l'écran (mobile_bench_tui)
     "http (cleartext)": {
         "fr": "http (en clair)",

@@ -55,6 +55,7 @@ boundary.
 | `mobile_adb.py`, `mobile_menu.py` | the Mobile menu: Android devices over adb, adb over Wi-Fi set up through the cable or paired without one, phone logs filtered on the Stream Deck or the ERPLibre Home app, copied under `private/mobile/` |
 | `mobile_bench.py` | the test bench's pure core: names, ports, URLs, the Odoo conf and ntfy `server.yml`, `state.json` and `bench.env`, the LAN address choice, the run.py summary parsing |
 | `mobile_bench_server.py` | the bench's PostgreSQL databases, module export, Odoo, the two proxies and ntfy as processes with pidfiles and health checks |
+| `mobile_emulator.py` | the computer's Android emulators: SDK and tools, AVDs read from their `.ini` files, running emulators and their process, start and stop, environment checks, entry [17] of the Mobile menu |
 | `mobile_bench_phone.py` | the bench on a device: APK variant, CA push, push prerequisites, WebView floor, emulators, scenario runs and their logs |
 | `mobile_bench_control.py`, `mobile_bench_tui.py` | the `Bench` facade and the Textual screen that drives it, entry [16] of the Mobile menu |
 | `ntfy_mobile.py` | the ntfy accesses and the setup link of the chat push |
@@ -148,4 +149,16 @@ summary (each check with its status and detail, totals, duration, exit
 meaning, screenshots). The 50 newest are kept. The Tests tab shows the path of the
 last one, `g` opens it, and the end of the status line names it; when the
 screen starts, the last one is the newest log of that folder.
+
+## Emulators
+
+`TODO › Execute › Mobile › [17] Emulator status` reads, without starting or
+stopping anything, one line per AVD of the AVD directory
+(`$ANDROID_AVD_HOME`, else `~/.android/avd`): API, ABI, Play Store, device
+profile, size on disk; the running ones come first with their adb serial,
+booting or ready state, PID, uptime, memory, WebView version and screen
+size. The environment checks follow — `/dev/kvm`, the SDK, `emulator`,
+`sdkmanager`, `avdmanager`, adb, free space under the SDK — each failure
+with the step that fixes it. Only `emulator-<port>` serials receive a
+command; a phone never does.
 

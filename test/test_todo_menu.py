@@ -533,7 +533,7 @@ class TestStreamDeckMenuNumbering(MenuCoherence, unittest.TestCase):
 class TestMobileMenuNumbering(MenuCoherence, unittest.TestCase):
     """Le menu Mobile, dans script/todo/mobile_menu.py : appareils, adb
     par Wi-Fi, journaux, compilation de l'application, tests uiautomator,
-    diagnostic Gradle et banc d'essai, en sept sections."""
+    diagnostic Gradle, banc d'essai et émulateurs, en huit sections."""
 
     SOURCE = TODO_DIR / "mobile_menu.py"
     ENTRY = "def prompt_execute_mobile(self):"
@@ -557,6 +557,7 @@ class TestMobileMenuNumbering(MenuCoherence, unittest.TestCase):
         "List the scenarios": "_mobile_uia_list",
         "Gradle deprecation warnings": "_mobile_gradle_warnings",
         "Mobile test bench": "_mobile_bench_tui",
+        "Emulator status": "_mobile_emulators_status",
     }
 
 

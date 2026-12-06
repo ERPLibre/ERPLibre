@@ -56,6 +56,7 @@ frontière.
 | `mobile_adb.py`, `mobile_menu.py` | le menu Mobile : les appareils Android par adb, adb par Wi-Fi configuré par le câble ou appairé sans câble, les journaux du téléphone filtrés sur le Stream Deck ou l'application ERPLibre Home, copiés dans `private/mobile/` |
 | `mobile_bench.py` | le cœur pur du banc d'essai : noms, ports, URL, la conf Odoo et le `server.yml` de ntfy, `state.json` et `bench.env`, le choix de l'adresse LAN, la lecture du résumé de run.py |
 | `mobile_bench_server.py` | les bases PostgreSQL du banc, l'export du module, Odoo, les deux mandataires et ntfy en processus avec pidfiles et vérifications de santé |
+| `mobile_emulator.py` | les émulateurs Android du poste : SDK et outils, AVD lus dans leurs `.ini`, émulateurs en marche et leur processus, démarrage et arrêt, vérifications de l'environnement, l'entrée [17] du menu Mobile |
 | `mobile_bench_phone.py` | le banc sur un appareil : variante d'APK, envoi de l'autorité, prérequis du push, plancher WebView, émulateurs, passages des scénarios et leurs journaux |
 | `mobile_bench_control.py`, `mobile_bench_tui.py` | la façade `Bench` et l'écran Textual qui la pilote, l'entrée [16] du menu Mobile |
 | `ntfy_mobile.py` | les accès ntfy et le lien de configuration du push du clavardage |
@@ -163,3 +164,16 @@ durée, signification de la sortie, captures). Les 50 plus récents restent.
 L'onglet Tests montre le chemin du dernier, `g` l'ouvre, et la fin de la
 ligne de suivi le nomme ; au lancement de l'écran, le dernier est le
 journal le plus récent de ce dossier.
+
+## Émulateurs
+
+`TODO › Exécution › Mobile › [17] État des émulateurs` lit, sans rien
+démarrer ni arrêter, une ligne par AVD du dossier des AVD
+(`$ANDROID_AVD_HOME`, sinon `~/.android/avd`) : API, ABI, Play Store, profil
+d'appareil, taille sur le disque ; ceux qui tournent viennent d'abord, avec
+leur numéro de série adb, leur état (démarre ou prêt), leur PID, leur durée,
+leur mémoire, leur version de WebView et leur taille d'écran. Suivent les
+vérifications de l'environnement — `/dev/kvm`, le SDK, `emulator`,
+`sdkmanager`, `avdmanager`, adb, l'espace libre sous le SDK —, chaque échec
+avec le geste qui le corrige. Seuls les numéros de série `emulator-<port>`
+reçoivent une commande ; un téléphone, jamais.

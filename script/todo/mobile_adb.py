@@ -3,7 +3,7 @@
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
 """Les appareils Android vus par adb : liste, adb par Wi-Fi, appairage
 sans câble, adresse retenue et pas de reconnexion, journaux de
-l'application ERPLibre Home.
+l'application ERPLibre Home, version de la WebView servie.
 
 Le module ne contient aucune phrase affichée ni aucune invite : le menu
 (mobile_menu) traduit et affiche. Chaque commande passe par un exécuteur
@@ -673,3 +673,47 @@ def stream(argv, ecrire, popen=None):
                 proc.wait()
         proc.stdout.close()
     return proc.returncode, interrompu
+
+
+#: Les paquets de WebView interrogés quand le service de mise à jour ne
+#: nomme pas le fournisseur : celui de Google, puis celui d'AOSP.
+WEBVIEW_PACKAGES = ("com.google.android.webview", "com.android.webview")
+
+# `versionName=74.0.3729.185` de `dumpsys package`.
+_RE_VERSION_NAME = re.compile(r"^\s*versionName=(\S+)", re.M)
+# `Current WebView package (name, version): (paquet, 120.0.6099.230)` de
+# `dumpsys webviewupdate`.
+_RE_WEBVIEW_COURANT = re.compile(
+    r"Current WebView package \(name, version\):\s*\(\s*[^,\s]+\s*,\s*([^)\s]+)\s*\)"
+)
+
+
+def parse_webview_version(dumpsys):
+    """La version de WebView lue dans la sortie de `dumpsys webviewupdate`
+    (le fournisseur courant) ou de `dumpsys package` (la première
+    `versionName`, celle du paquet actif) ; None si elle n'y est pas."""
+    texte = dumpsys or ""
+    trouve = _RE_WEBVIEW_COURANT.search(texte)
+    if trouve:
+        return trouve.group(1)
+    trouve = _RE_VERSION_NAME.search(texte)
+    return trouve.group(1) if trouve else None
+
+
+def webview_version(serial, adb="adb", run=None):
+    """La version de la WebView que l'appareil sert, ou None.
+
+    `dumpsys webviewupdate` d'abord : il nomme le fournisseur courant, qui
+    peut être Chrome ; un paquet WebView resté à la version de l'image
+    système le contredirait. Ensuite les paquets de WEBVIEW_PACKAGES,
+    dans l'ordre."""
+    requetes = [["shell", "dumpsys", "webviewupdate"]]
+    requetes += [["shell", "dumpsys", "package", paquet] for paquet in WEBVIEW_PACKAGES]
+    for args in requetes:
+        code, sortie = lancer(adb, ["-s", serial] + args, run=run, erreurs=False)
+        if code != 0:
+            continue
+        version = parse_webview_version(sortie)
+        if version:
+            return version
+    return None

@@ -3,7 +3,7 @@
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
 """Menu Exécution › Mobile : les téléphones Android vus par adb.
 
-Sept sections : les appareils branchés ou connectés ; adb par Wi-Fi,
+Huit sections : les appareils branchés ou connectés ; adb par Wi-Fi,
 configuré par le câble ou appairé sans câble (Android 11+), ce qui libère
 l'unique port USB du téléphone pour un Stream Deck en OTG, l'adresse
 obtenue retenue dans `private/mobile/adb.json` ; les journaux du
@@ -19,7 +19,8 @@ des usages Gradle dépréciés du projet Android de l'application, chacun
 avec son fichier et sa ligne, à lire avant de monter de version Gradle ;
 le banc d'essai, un écran Textual (mobile_bench_tui) lancé dans son propre
 processus, qui monte un Odoo 18 et un ntfy jetables sur cet ordinateur et
-y fait passer les scénarios.
+y fait passer les scénarios ; l'état des émulateurs du poste, leurs AVD,
+ce qui tourne et l'environnement qu'il leur faut (mobile_emulator).
 
 Chaque commande adb vient de mobile_adb, et chaque ligne de commande ou
 lecture de configuration des tests de mobile_uia ; ni l'un ni l'autre ne
@@ -38,7 +39,13 @@ import sys
 
 import click
 
-from script.todo import mobile_adb, mobile_gradle, mobile_uia, todo_journal
+from script.todo import (
+    mobile_adb,
+    mobile_emulator,
+    mobile_gradle,
+    mobile_uia,
+    todo_journal,
+)
 from script.todo.todo_i18n import t
 
 # La racine du dépôt, sous laquelle vit `private/mobile/`.
@@ -77,6 +84,25 @@ REFUS = {
     "flag": "{key}: expected 1 to turn it on, 0 or empty to turn it off; nothing saved.",
     "ntfy": "{key}: expected a link starting with erplibre-ntfy:setup?; nothing saved.",
 }
+# L'état d'un AVD (mobile_emulator.STATES) -> sa clé de traduction.
+ETATS_EMULATEUR = {
+    "ready": "Emulator: ready",
+    "booting": "Emulator: booting",
+    "no_adb": "Emulator: started, not seen by adb",
+    "stopped": "Emulator: stopped",
+}
+
+
+def _colonnes(lignes):
+    """Les `lignes` (listes de cellules) alignées en colonnes séparées par
+    deux espaces, chaque colonne à la largeur de sa plus longue cellule ;
+    la dernière n'est pas complétée."""
+    largeurs = [max(len(c) for c in colonne) for colonne in zip(*lignes)]
+    return [
+        "  ".join(c.ljust(n) for c, n in zip(ligne, largeurs)).rstrip()
+        for ligne in lignes
+    ]
+
 
 # Le transport d'un appareil -> son libellé, le même dans les deux langues ;
 # "emulator" seul se traduit, par _mobile_transport.
@@ -154,6 +180,8 @@ class MobileMenuMixin:
             },
             {"section": t("Test bench")},
             {"prompt_description": t("Mobile test bench (TUI)")},
+            {"section": t("Emulators")},
+            {"prompt_description": t("Emulator status")},
         ]
         help_info = self.fill_help_info(choices)
         while True:
@@ -193,6 +221,8 @@ class MobileMenuMixin:
                 self._mobile_gradle_warnings()
             elif status == "16":
                 self._mobile_bench_tui()
+            elif status == "17":
+                self._mobile_emulators_status()
             else:
                 print(t("Command not found !"))
 
@@ -211,6 +241,69 @@ class MobileMenuMixin:
             check=False,
             jusqu_au_bout=True,
         ).returncode
+
+    def _mobile_emulators_status(self):
+        """L'état des émulateurs, en lecture seule : une ligne par AVD,
+        ceux qui tournent d'abord (mobile_emulator.snapshot), puis chaque
+        vérification de l'environnement, suivie de son conseil quand elle
+        échoue. Rien ne démarre, ne s'arrête ni ne s'écrit."""
+        print(f"{t('Emulator status')}")
+        instantane = mobile_emulator.snapshot()
+        if instantane.statuses:
+            entete = [
+                "AVD",
+                "API",
+                "ABI",
+                "Play",
+                t("Profile"),
+                t("Disk"),
+                t("State"),
+                t("Serial"),
+                "PID",
+                t("Uptime"),
+                "RAM",
+                "WebView",
+                t("Screen"),
+            ]
+            lignes = [entete]
+            lignes += [self._mobile_emulator_row(s) for s in instantane.statuses]
+            for ligne in _colonnes(lignes):
+                print(f"  {ligne}")
+        else:
+            print(
+                f"  {t('No AVD in {path}: create one with Android Studio › Device Manager, or avdmanager create avd.').format(path=instantane.avd_dir)}"
+            )
+        print()
+        print(t("Environment"))
+        for verif in instantane.checks:
+            marque = "✓" if verif.ok else "✗"
+            print(f"  {marque} {t(verif.label)}  {verif.detail}".rstrip())
+            if not verif.ok and verif.advice:
+                print(f"      → {t(verif.advice)}")
+
+    @staticmethod
+    def _mobile_emulator_row(statut):
+        """Les cellules d'un mobile_emulator.EmulatorStatus ; « – » pour
+        ce qui ne s'applique pas à un émulateur arrêté, « ? » pour ce que
+        les fichiers de l'AVD ne disent pas."""
+        avd = statut.avd or mobile_emulator.AvdInfo(statut.name)
+        vide = "–"
+        en_marche = statut.pid is not None
+        return [
+            statut.name,
+            avd.api or "?",
+            avd.abi or "?",
+            "✓" if avd.playstore else vide,
+            avd.device or "?",
+            mobile_emulator.format_size(avd.size),
+            t(ETATS_EMULATEUR.get(statut.state, statut.state)),
+            statut.serial or vide,
+            str(statut.pid) if en_marche else vide,
+            mobile_emulator.format_uptime(statut.uptime) if en_marche else vide,
+            mobile_emulator.format_size(statut.rss_kb * 1024) if en_marche else vide,
+            statut.webview or vide,
+            statut.screen or vide,
+        ]
 
     def _mobile_adb(self):
         """Le chemin d'adb, ou None après avoir dit comment l'installer."""
