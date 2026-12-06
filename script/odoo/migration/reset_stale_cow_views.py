@@ -125,9 +125,10 @@ def fetch_views(database):
         database,
         "SELECT COALESCE(json_agg(json_build_object("
         "'id', id, 'key', COALESCE(key, ''), 'inherit_id', inherit_id,"
-        "'website_id', website_id, 'active', active,"
-        # Lu par to_jsonb : la colonne manque aux bases 12.0, la clé rend
+        # Lus par to_jsonb : `website_id` n'existe qu'avec le module
+        # website, `arch_updated` manque aux bases 12.0 ; la clé rend
         # alors null au lieu de faire échouer la requête.
+        "'website_id', to_jsonb(v) -> 'website_id', 'active', active,"
         "'arch_updated', to_jsonb(v) -> 'arch_updated',"
         "'arch', arch_db::text))::text, '[]')"
         " FROM ir_ui_view v WHERE arch_db IS NOT NULL",
@@ -605,7 +606,13 @@ def main(argv=None):
     )
     config = parser.parse_args(argv)
 
-    findings = analyse(config.database)
+    # Une base illisible sort en 2, sans trace : le code 1 veut dire
+    # « trouvé », et une trace sur la sortie se lirait comme des clés.
+    try:
+        findings = analyse(config.database)
+    except RuntimeError as exc:
+        print(f"❌ {str(exc).splitlines()[0]}", file=sys.stderr)
+        return 2
     # Une sortie sans décor, pour que l'appelant construise un menu : on ne
     # connaît pas les clés de tête, et les recopier depuis un diff de mille
     # lignes est le genre de recopie où l'on se trompe.

@@ -4958,7 +4958,14 @@ class TodoUpgrade:
         )
         if status == 2:
             return []
-        return [line.strip() for line in (output or []) if line.strip()]
+        # Seules les lignes qui ont la forme d'une clé de vue : une sortie
+        # inattendue — une trace, un avertissement — ne devient pas une
+        # liste de copies à réinitialiser.
+        return [
+            line.strip()
+            for line in (output or [])
+            if re.fullmatch(r"[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)+", line.strip())
+        ]
 
     def prompt_reset_stale_cow_views(self, database_name):
         """Choisir quoi réinitialiser dans une LISTE, pas de mémoire.
@@ -7839,6 +7846,21 @@ print({fin!r})
         self.dct_progression["dct_module_per_version"] = self.dct_module_per_version
         self.write_config()
 
+    def has_website_views(self, database_name):
+        """Vrai quand ir_ui_view porte `website_id` : sans le module
+        website, une base n'a aucune copie de site, et les réparations
+        COW du menu d'erreur n'ont rien à proposer."""
+        if not database_name:
+            return False
+        return bool(
+            self.psql_lines(
+                database_name,
+                "SELECT 1 FROM information_schema.columns"
+                " WHERE table_name = 'ir_ui_view'"
+                " AND column_name = 'website_id'",
+            )
+        )
+
     def psql_lines(self, database_name, sql):
         """Les lignes non vides de `psql -tA -c sql`, ou None en échec.
 
@@ -8721,7 +8743,7 @@ print({fin!r})
             # une copie COW en retard : la réparer est presque toujours ce
             # qu'on allait faire. Sans base nommée, les options 2 à 4
             # n'existent pas et le défaut redevient « continuer ».
-            defaut = "3" if database_name else ""
+            defaut = "3" if self.has_website_views(database_name) else ""
             repare = False
             wait_status, repare = self._prompt_on_error(database_name, defaut, repare)
 
