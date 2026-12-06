@@ -170,6 +170,7 @@ STEP_OWNED_KEY = {
         "view_field_renames",
         "lang_code_repair",
         "company_dependent_columns",
+        "unique_duplicates",
         "cow_block_grafts",
     ),
 }
@@ -1067,6 +1068,11 @@ MSG_LANG_REPAIR_ASK = (
 MSG_COMPANY_DEPENDENT_ASK = (
     "column(s) left by a field that became company-dependent cannot be"
     " converted to jsonb. Set them aside before OpenUpgrade? (Y/n)"
+)
+# La question de dedupe_unique_constraints, entière pour la traduction.
+MSG_UNIQUE_DUPLICATES_ASK = (
+    "constraint(s) of the version would meet duplicate values and can stop"
+    " the update. Rename the duplicates with a [2], [3] suffix? (Y/n)"
 )
 # La question de rename_view_fields, entière pour la traduction.
 MSG_VIEW_RENAMES_ASK = (
@@ -3924,6 +3930,12 @@ class TodoUpgrade:
                 self.set_aside_company_dependent_columns(
                     database_name_upgrade, next_version
                 )
+                # Une contrainte UNIQUE que la cible ajoute échoue sur les
+                # doublons ; si la colonne change aussi de type, la
+                # reconstruction de l'index fait tomber le palier.
+                self.dedupe_unique_constraints(
+                    database_name_upgrade, next_version
+                )
                 # OpenUpgrade retire aussi ces enregistrements, mais en 13
                 # sa purge échoue sur chaque table et les laisse : les
                 # retirer ici vaut pour chaque version.
@@ -5712,6 +5724,101 @@ class TodoUpgrade:
             if fait.get("error"):
                 r["error"] = fait["error"][-300:]
         noter(lignes, stockees=stockees)
+        return lignes
+
+    def dedupe_unique_constraints(self, database_name, version):
+        """Les doublons que rencontre une contrainte UNIQUE de la version,
+        renommés avant le palier (unique_constraint_duplicates.py).
+
+        La question vaut oui par défaut : refuser laisse la contrainte
+        absente, ou le palier tomber quand la colonne change de type.
+        Chaque contrainte est gardée dans `unique_duplicates[base]` pour
+        le rapport, avec son action : renamed, declined, failed ; une
+        contrainte qui ne se répare pas va dans `manual`. Un relevé vide
+        ne remplace pas un passage qui a déjà renommé. Rend la liste,
+        None quand rien n'est à faire, False quand le relevé a échoué.
+        """
+        from script.odoo.migration import unique_constraint_duplicates as ucd
+
+        def noter(lignes, erreur="", manuelles=()):
+            dct = dict(self.dct_progression.get("unique_duplicates") or {})
+            avant = dct.get(database_name) or {}
+            if not lignes and not erreur and isinstance(avant, dict):
+                lignes = [
+                    r
+                    for r in avant.get("rows") or []
+                    if isinstance(r, dict) and r.get("action") == "renamed"
+                ]
+            dct[database_name] = {
+                "version": f"{ucd.major(version)}.0",
+                "rows": lignes,
+                "manual": list(manuelles),
+                "error": erreur,
+            }
+            self.dct_progression["unique_duplicates"] = dct
+            faites = sum(1 for r in lignes if r.get("action") == "renamed")
+            self.lst_command_executed.append(
+                f"# Unique constraints on {database_name}:"
+                f" {faites}/{len(lignes)} deduplicated"
+                + (f", check failed: {erreur}" if erreur else "")
+            )
+            self.dct_progression["command_executed"] = (
+                self.lst_command_executed
+            )
+            self.write_config()
+
+        rapport = ucd.scan(database_name, version)
+        if rapport.get("error"):
+            print(
+                f"⚠️ {t('Cannot check the unique constraints of')}"
+                f" '{database_name}' : {rapport['error'][-500:]}"
+            )
+            noter([], rapport["error"][-500:])
+            return False
+        lignes = [dict(r, action="") for r in rapport.get("rows") or []]
+        manuelles = list(rapport.get("manual") or [])
+        for r in manuelles:
+            print(
+                f"⚠️ {r['constraint']} ({', '.join(r['columns'])}):"
+                f" {r['groups']} / {r['rows']} {t(ucd.MSG_MANUAL)}"
+            )
+        if not lignes:
+            if not manuelles:
+                print(
+                    f"✅ {t('No duplicate under a unique constraint')}"
+                    f" (Odoo {ucd.major(version)}.0) — '{database_name}'"
+                )
+            noter([], manuelles=manuelles)
+            return None
+        for r in lignes:
+            print(
+                f"🔁 {r['constraint']} ({', '.join(r['columns'])}):"
+                f" {r['groups']} / {r['rows']} → {r['column']} [n]"
+            )
+        reponse = (
+            self.ask(
+                f"💬 {len(lignes)} {t(MSG_UNIQUE_DUPLICATES_ASK)} : ",
+                default="y",
+            )
+            .strip()
+            .lower()
+        )
+        if reponse in ("n", "no", "non"):
+            for r in lignes:
+                r["action"] = "declined"
+            noter(lignes, manuelles=manuelles)
+            return lignes
+        fait = ucd.apply(database_name, lignes)
+        if fait.get("error"):
+            print(
+                f"❌ {t('Renaming the duplicates failed, nothing changed')} :"
+                f" {fait['error'][-500:]}"
+            )
+        for r in lignes:
+            r["action"] = "failed" if fait.get("error") else "renamed"
+            if fait.get("error"):
+                r["error"] = fait["error"][-300:]
+        noter(lignes, manuelles=manuelles)
         return lignes
 
     def remove_obsolete_model_refs(self, database_name, version):

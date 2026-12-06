@@ -3437,6 +3437,64 @@ def company_dependent_column_rows(progression):
     return lignes
 
 
+def unique_duplicate_rows(progression):
+    """Les contraintes UNIQUE dédoublonnées avant un palier, une ligne par
+    contrainte et par base.
+
+    `unique_duplicates` est écrit par le pilote : {base: {version, rows,
+    manual, error}}. Le détail donne les groupes et les lignes en double,
+    jamais les valeurs. Une contrainte qui ne se répare pas rend une ligne
+    `manual`, surlignée ; un relevé tombé une ligne `check_failed`, un
+    relevé sans doublon une ligne `nothing_found`.
+    """
+    lignes = []
+    dct = progression.get("unique_duplicates") or {}
+    if not isinstance(dct, dict):
+        return lignes
+    for base, rec in dct.items():
+        if not isinstance(rec, dict):
+            continue
+        version = rec.get("version") or ""
+
+        def ligne(contrainte, action, detail="", base=base, version=version):
+            return {
+                "database": base,
+                "version": version,
+                "constraint": contrainte,
+                "action": action,
+                "detail": detail,
+            }
+
+        def compte(r):
+            return f"{r.get('groups')} / {r.get('rows')}"
+
+        if rec.get("error"):
+            lignes.append(ligne("", "check_failed", str(rec["error"])))
+        for r in rec.get("rows") or []:
+            if not isinstance(r, dict):
+                continue
+            lignes.append(
+                ligne(
+                    f"{r.get('constraint')} ({', '.join(r.get('columns') or [])})",
+                    r.get("action") or "",
+                    str(r.get("error") or compte(r)),
+                )
+            )
+        for r in rec.get("manual") or []:
+            if isinstance(r, dict):
+                lignes.append(
+                    ligne(
+                        f"{r.get('constraint')}"
+                        f" ({', '.join(r.get('columns') or [])})",
+                        "manual",
+                        compte(r),
+                    )
+                )
+        if not (rec.get("error") or rec.get("rows") or rec.get("manual")):
+            lignes.append(ligne("", "nothing_found"))
+    return lignes
+
+
 def cow_block_graft_rows(progression):
     """Les blocs fautifs des copies de site, une ligne par bloc et par base.
 
@@ -3739,6 +3797,7 @@ def decisions(
         "company_dependent_columns": company_dependent_column_rows(
             progression
         ),
+        "unique_duplicates": unique_duplicate_rows(progression),
         "cow_block_grafts": cow_block_graft_rows(progression),
         "module_actions": module_action_rows(progression),
         "answers": [
@@ -4487,6 +4546,25 @@ COMPANY_DEPENDENT_INTRO = (
     " never deleted, so the module script fills the new one."
 )
 
+UNIQUE_DUPLICATES_INTRO = (
+    "A unique constraint the version adds meets the rows that share a"
+    " value: copies of a record, repeated entries. Odoo then goes on"
+    " without the constraint, or stops when the column also changes type."
+    " Before OpenUpgrade, the first row of each group keeps its value and"
+    " the next ones get a [2], [3] suffix, as Odoo names its own copies."
+    " The count is groups / rows."
+)
+
+# Ce qu'est devenue une ligne de `unique_duplicates`.
+UNIQUE_DUPLICATES_ACTION = {
+    "renamed": "Renamed",
+    "declined": "Kept: declined",
+    "failed": "Failed, nothing changed",
+    "manual": "Kept: no single text column, or one too short; the constraint stays missing",
+    "check_failed": "Check failed",
+    "nothing_found": "Checked: no duplicate",
+}
+
 # Ce qu'est devenue une ligne de `company_dependent_columns`.
 COMPANY_DEPENDENT_ACTION = {
     "renamed": "Set aside",
@@ -4612,6 +4690,21 @@ def company_dependent_column_row_html(r):
         f"<tr{classe}><td><code>{esc(r['database'])}</code></td>"
         f"<td>{esc(r['version'])}</td>"
         f"<td><code>{esc(r['column'])}</code></td>"
+        f"<td>{esc(action)}{esc(detail)}</td></tr>"
+    )
+
+
+def unique_duplicate_row_html(r):
+    """Une ligne du tableau des contraintes ; ce qui n'est pas renommé
+    est surligné."""
+    action = t(UNIQUE_DUPLICATES_ACTION.get(r["action"], r["action"]))
+    fait = r["action"] in ("renamed", "nothing_found")
+    classe = "" if fait else " class='s-modified'"
+    detail = f" — {r['detail']}" if r["detail"] else ""
+    return (
+        f"<tr{classe}><td><code>{esc(r['database'])}</code></td>"
+        f"<td>{esc(r['version'])}</td>"
+        f"<td><code>{esc(r['constraint'])}</code></td>"
         f"<td>{esc(action)}{esc(detail)}</td></tr>"
     )
 
@@ -4922,6 +5015,19 @@ def decisions_html(report):
             f"<th>{esc(t('Version'))}</th><th>{esc(t('Column'))}</th>"
             f"<th>{esc(t('Action'))}</th></tr>"
             + "".join(company_dependent_column_row_html(r) for r in colonnes)
+            + "</table>"
+        )
+    uniques = d.get("unique_duplicates") or []
+    if uniques:
+        compte = sum(1 for r in uniques if r["action"] != "nothing_found")
+        out.append(
+            f"<h3>{esc(t('Duplicates renamed under a unique constraint'))}"
+            f" ({compte})</h3>"
+            f"<p class='sub'>{esc(t(UNIQUE_DUPLICATES_INTRO))}</p>"
+            f"<table><tr><th>{esc(t('Database'))}</th>"
+            f"<th>{esc(t('Version'))}</th><th>{esc(t('Constraint'))}</th>"
+            f"<th>{esc(t('Action'))}</th></tr>"
+            + "".join(unique_duplicate_row_html(r) for r in uniques)
             + "</table>"
         )
     greffes = d.get("cow_block_grafts") or []

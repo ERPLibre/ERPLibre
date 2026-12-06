@@ -157,8 +157,9 @@ class TestTheMigrationRunsIt(unittest.TestCase):
         self.assertIn(
             "if next_version == 15:", source[bake_at - 300 : bake_at]
         )
-        # OpenUpgrade est lancé par la commande cmd_upgrade, plus bas.
-        self.assertLess(source.index("cmd_upgrade,", bake_at) - bake_at, 2000)
+        # OpenUpgrade est lancé par la commande cmd_upgrade, plus bas, après
+        # les réparations qui le précèdent dans le même palier.
+        self.assertLess(source.index("cmd_upgrade,", bake_at) - bake_at, 3000)
 
 
 class TestTheMessagesAreTranslated(unittest.TestCase):
