@@ -10,6 +10,7 @@ import json
 import logging
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -172,6 +173,7 @@ STEP_OWNED_KEY = {
         "lang_code_repair",
         "company_dependent_columns",
         "unique_duplicates",
+        "python_dependencies",
         "cow_block_grafts",
     ),
 }
@@ -1101,6 +1103,12 @@ MSG_COMPANY_DEPENDENT_ASK = (
 MSG_UNIQUE_DUPLICATES_ASK = (
     "constraint(s) of the version would meet duplicate values and can stop"
     " the update. Rename the duplicates with a [2], [3] suffix? (Y/n)"
+)
+# La question de install_python_dependencies, entière pour la traduction.
+MSG_PYTHON_DEPENDENCIES_ASK = (
+    "Python package(s) declared by installed modules are missing from the"
+    " venv of the target version: the update stops on importing them."
+    " Install them with pip? (Y/n)"
 )
 # La question de restore_missing_primary_keys, entière pour la traduction.
 MSG_PRIMARY_KEYS_ASK = (
@@ -3984,6 +3992,12 @@ class TodoUpgrade:
                 self.dedupe_unique_constraints(
                     database_name_upgrade, next_version
                 )
+                # Un paquet Python qu'un module installé déclare et que le
+                # venv de la cible n'a pas fait tomber la mise à jour à
+                # l'import du module, la base à moitié migrée.
+                self.install_python_dependencies(
+                    database_name_upgrade, next_version
+                )
                 # OpenUpgrade retire aussi ces enregistrements, mais en 13
                 # sa purge échoue sur chaque table et les laisse : les
                 # retirer ici vaut pour chaque version.
@@ -5782,6 +5796,93 @@ class TodoUpgrade:
             if fait.get("error"):
                 r["error"] = fait["error"][-300:]
         noter(lignes, stockees=stockees)
+        return lignes
+
+    def install_python_dependencies(self, database_name, version):
+        """Les paquets Python que déclarent les modules installés et que
+        le venv de la version n'a pas, installés par pip
+        (python_dependencies.py).
+
+        La question vaut oui par défaut : refuser laisse la mise à jour
+        tomber à l'import du module. Le venv est celui de la version,
+        partagé par les checkouts : un paquet installé ainsi ne figure pas
+        dans son poetry.lock, et le rapport le dit pour qu'il y soit
+        déclaré. `python_dependencies[base]` garde chaque paquet et son
+        action — installed, declined, failed — ; un relevé vide ne remplace
+        pas un passage qui a déjà installé. Rend la liste, None quand rien
+        ne manque, False quand le relevé a échoué.
+        """
+        from script.odoo.migration import python_dependencies as pyd
+
+        cible = f"{pyd.major(version)}.0"
+
+        def noter(lignes, erreur=""):
+            dct = dict(self.dct_progression.get("python_dependencies") or {})
+            avant = dct.get(database_name) or {}
+            if not lignes and not erreur and isinstance(avant, dict):
+                lignes = [
+                    r
+                    for r in avant.get("rows") or []
+                    if isinstance(r, dict) and r.get("action") == "installed"
+                ]
+            dct[database_name] = {
+                "version": cible,
+                "rows": lignes,
+                "error": erreur,
+            }
+            self.dct_progression["python_dependencies"] = dct
+            faites = sum(1 for r in lignes if r.get("action") == "installed")
+            self.lst_command_executed.append(
+                f"# Python packages for Odoo {cible} on {database_name}:"
+                f" {faites}/{len(lignes)} installed"
+                + (f", check failed: {erreur}" if erreur else "")
+            )
+            self.dct_progression["command_executed"] = (
+                self.lst_command_executed
+            )
+            self.write_config()
+
+        rapport = pyd.scan(database_name, version)
+        if rapport.get("error"):
+            print(
+                f"⚠️ {t('Cannot check the Python packages of')}"
+                f" '{database_name}' : {rapport['error'][-500:]}"
+            )
+            noter([], rapport["error"][-500:])
+            return False
+        lignes = [dict(r, action="") for r in rapport.get("rows") or []]
+        if not lignes:
+            noter([])
+            return None
+        for r in lignes:
+            print(f"📦 {r['module']} : {r['name']} (pip {r['pip']})")
+        reponse = (
+            self.ask(
+                f"💬 {len(lignes)} {t(MSG_PYTHON_DEPENDENCIES_ASK)} : ",
+                default="y",
+            )
+            .strip()
+            .lower()
+        )
+        if reponse in ("n", "no", "non"):
+            for r in lignes:
+                r["action"] = "declined"
+            noter(lignes)
+            return lignes
+        commande = " ".join(
+            shlex.quote(a) for a in pyd.install_argv(rapport["venv"], lignes)
+        )
+        status, _cmd = self.todo_upgrade_execute(commande, wait_at_error=False)
+        relu = pyd.scan(database_name, version)
+        restants = {
+            (r["module"], r["name"]) for r in relu.get("rows") or []
+        }
+        for r in lignes:
+            echec = bool(
+                status or relu.get("error") or (r["module"], r["name"]) in restants
+            )
+            r["action"] = "failed" if echec else "installed"
+        noter(lignes)
         return lignes
 
     def restore_missing_primary_keys(self, database_name):
