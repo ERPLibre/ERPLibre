@@ -16,9 +16,11 @@ Ce que ces tests gardent :
   copie les `<project>` tels quels, refuse un chemin inconnu ;
 - il s'écrit deux niveaux sous la racine, ce dont la compilation web déduit
   la racine des dépôts ;
-- chacun des quatre choix produit son préfixe d'environnement, qui retire
+- chacun des cinq choix produit son préfixe d'environnement, qui retire
   les variables des sources qu'il ne pose pas, et le livereload n'en reçoit
-  aucun ;
+  aucun ; « aucune source » exclut Bundle › ERPLibre, « Bundle › ERPLibre »
+  le garde, et seuls les choix qui embarquent la source de l'application
+  posent la question de Bundle › ERPLibre ;
 - le questionnaire redemande sur un chemin inconnu ou absent du disque,
   prend le jeu de test selon `.odoo-version`, ramène au choix des sources sur
   « 0 » ou sur Entrée sans jeu de test, et l'ancienne question de la
@@ -198,6 +200,10 @@ class LePrefixeDEnvironnement(unittest.TestCase):
         attendus = {
             mobile_build.NONE: (
                 "env -u ORG_GRADLE_PROJECT_slimApk -u ERPLIBRE_MANIFEST_PATH"
+                " -u CAP_TARGET BUNDLE_SKIP_REPOS=1 BUNDLE_SKIP_ERPLIBRE=1 "
+            ),
+            mobile_build.ERPLIBRE_ONLY: (
+                "env -u ORG_GRADLE_PROJECT_slimApk -u ERPLIBRE_MANIFEST_PATH"
                 " -u BUNDLE_SKIP_ERPLIBRE -u CAP_TARGET BUNDLE_SKIP_REPOS=1 "
             ),
             mobile_build.APP: (
@@ -224,12 +230,13 @@ class LePrefixeDEnvironnement(unittest.TestCase):
         )
 
     def test_without_the_erplibre_bundle(self):
-        """Non à Bundle › ERPLibre pose BUNDLE_SKIP_ERPLIBRE=1, quel que soit
-        le choix des sources ; le livereload n'en reçoit rien."""
-        for choix in (mobile_build.NONE, mobile_build.APP, mobile_build.ALL):
+        """Non à Bundle › ERPLibre pose BUNDLE_SKIP_ERPLIBRE=1 pour chaque
+        choix qui pose la question ; le livereload n'en reçoit rien."""
+        for choix in (mobile_build.APP, mobile_build.SELECTED, mobile_build.ALL):
             with self.subTest(choix=choix):
+                self.assertTrue(mobile_build.asks_erplibre(choix))
                 prefixe = mobile_build.env_prefix(
-                    choix, include_erplibre=False
+                    choix, "/espace/m.xml", include_erplibre=False
                 )
                 self.assertIn(" BUNDLE_SKIP_ERPLIBRE=1 ", " " + prefixe)
                 self.assertNotIn("-u BUNDLE_SKIP_ERPLIBRE", prefixe)
@@ -237,6 +244,30 @@ class LePrefixeDEnvironnement(unittest.TestCase):
             "env -u CAP_TARGET ",
             mobile_build.env_prefix(None, include_erplibre=False),
         )
+
+    def test_none_and_erplibre_only_decide_the_erplibre_bundle(self):
+        """Aucune source exclut Bundle › ERPLibre, Bundle › ERPLibre le
+        garde : `include_erplibre` n'y change rien, et la question n'est pas
+        posée."""
+        for include in (True, False):
+            with self.subTest(include=include):
+                aucune = mobile_build.env_prefix(
+                    mobile_build.NONE, include_erplibre=include
+                )
+                self.assertIn(" BUNDLE_SKIP_ERPLIBRE=1 ", " " + aucune)
+                self.assertIn("BUNDLE_SKIP_REPOS=1", aucune)
+                racine = mobile_build.env_prefix(
+                    mobile_build.ERPLIBRE_ONLY, include_erplibre=include
+                )
+                self.assertIn("-u BUNDLE_SKIP_ERPLIBRE ", racine)
+                self.assertNotIn("BUNDLE_SKIP_ERPLIBRE=1", racine)
+                self.assertIn("BUNDLE_SKIP_REPOS=1", racine)
+        for choix in (mobile_build.NONE, mobile_build.ERPLIBRE_ONLY, None):
+            with self.subTest(choix=choix):
+                self.assertFalse(mobile_build.asks_erplibre(choix))
+
+    def test_the_choices_follow_the_menu(self):
+        self.assertEqual(("1", "2", "3", "4", "5"), mobile_build.CHOICES)
 
     def test_an_inherited_variable_never_contradicts_the_choice(self):
         """Le préfixe passe par un vrai shell, dont l'environnement porte
@@ -250,7 +281,11 @@ class LePrefixeDEnvironnement(unittest.TestCase):
             "BUNDLE_SKIP_ERPLIBRE": "1",
         }
         attendus = {
-            mobile_build.NONE: {"BUNDLE_SKIP_REPOS": "1"},
+            mobile_build.NONE: {
+                "BUNDLE_SKIP_REPOS": "1",
+                "BUNDLE_SKIP_ERPLIBRE": "1",
+            },
+            mobile_build.ERPLIBRE_ONLY: {"BUNDLE_SKIP_REPOS": "1"},
             mobile_build.APP: {
                 "BUNDLE_SKIP_REPOS": "1",
                 "ORG_GRADLE_PROJECT_slimApk": "false",
@@ -304,7 +339,7 @@ class LePrefixeDEnvironnement(unittest.TestCase):
     def test_the_target_closes_the_prefix_in_both_modes(self):
         self.assertEqual(
             "env -u ORG_GRADLE_PROJECT_slimApk -u ERPLIBRE_MANIFEST_PATH"
-            " -u BUNDLE_SKIP_ERPLIBRE BUNDLE_SKIP_REPOS=1"
+            " BUNDLE_SKIP_REPOS=1 BUNDLE_SKIP_ERPLIBRE=1"
             f" CAP_TARGET={SERIE_WIFI} ",
             mobile_build.env_prefix(mobile_build.NONE, target=SERIE_WIFI),
         )
@@ -374,31 +409,45 @@ class LeQuestionnaire(unittest.TestCase):
     def test_enter_takes_none_and_says_what_is_lost(self):
         rendu, sortie, _ = self._demander([""])
         self.assertEqual((mobile_build.NONE, None), rendu)
-        self.assertIn("Code › Git URL will be unavailable", sortie)
+        self.assertIn(
+            "Code › Bundle › ERPLibre, Code › Bundle › Mobile and Code › Git"
+            " URL will be unavailable",
+            sortie,
+        )
+
+    def test_erplibre_only_says_what_is_lost(self):
+        rendu, sortie, _ = self._demander(["2"])
+        self.assertEqual((mobile_build.ERPLIBRE_ONLY, None), rendu)
+        self.assertIn(
+            "Code › Bundle › Mobile and Code › Git URL will be unavailable",
+            sortie,
+        )
+        self.assertNotIn("Code › Bundle › ERPLibre, ", sortie)
 
     def test_the_options_name_every_code_tool_source(self):
-        _, sortie, _ = self._demander(["2"])
+        _, sortie, _ = self._demander(["3"])
         for attendu in (
             "Always present: 🧪 Bundle › Test; 🖥 SSH Path",
-            "[1] ⚡ No extra source",
-            "[2] 📱 Bundle › Mobile",
-            "[3] 🔗 Bundle › Mobile + Git URL",
-            "[4] 📚 Bundle › Mobile + Git URL",
+            "[1] ⚡ No extra source, without Bundle › ERPLibre",
+            "[2] 🏠 Bundle › ERPLibre: workspace root",
+            "[3] 📱 Bundle › Mobile",
+            "[4] 🔗 Bundle › Mobile + Git URL",
+            "[5] 📚 Bundle › Mobile + Git URL",
         ):
             self.assertIn(attendu, sortie)
 
     def test_application_source_only(self):
-        rendu, _, _ = self._demander(["2"])
+        rendu, _, _ = self._demander(["3"])
         self.assertEqual((mobile_build.APP, None), rendu)
 
     def test_every_repository_warns_and_asks(self):
-        rendu, sortie, entree = self._demander(["4", "", "4", "o"])
+        rendu, sortie, entree = self._demander(["5", "", "5", "o"])
         self.assertEqual((mobile_build.ALL, None), rendu)
         self.assertEqual(2, sortie.count("over 1 GB"))
         self.assertEqual(4, entree.call_count)
 
     def test_an_unknown_choice_asks_again(self):
-        rendu, sortie, _ = self._demander(["7", "2"])
+        rendu, sortie, _ = self._demander(["7", "3"])
         self.assertEqual((mobile_build.APP, None), rendu)
         self.assertIn("Unknown choice: 7", sortie)
 
@@ -414,7 +463,7 @@ class LeQuestionnaire(unittest.TestCase):
             Path(d, mobile_build.WORKSPACE_MANIFEST).write_text(manifeste)
             for chemin in defauts:
                 Path(d, chemin).mkdir(parents=True)
-            rendu, _, entree = self._demander(["3", ""], d)
+            rendu, _, entree = self._demander(["4", ""], d)
             choix, cible = rendu
             self.assertEqual(mobile_build.SELECTED, choix)
             self.assertEqual(
@@ -435,7 +484,7 @@ class LeQuestionnaire(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             _workspace(d, sur_disque=(OUTIL,))
             rendu, sortie, _ = self._demander(
-                ["3", "nulle/part", ADDONS, OUTIL], d
+                ["4", "nulle/part", ADDONS, OUTIL], d
             )
             self.assertEqual(mobile_build.SELECTED, rendu[0])
             self.assertTrue(os.path.isfile(rendu[1]))
@@ -448,12 +497,12 @@ class LeQuestionnaire(unittest.TestCase):
         manque sur le disque, et les options sont réaffichées."""
         with tempfile.TemporaryDirectory() as d:
             _workspace(d, sur_disque=())
-            rendu, sortie, _ = self._demander(["3", "", "0", "2"], d)
+            rendu, sortie, _ = self._demander(["4", "", "0", "3"], d)
             self.assertFalse(
                 os.path.exists(os.path.join(d, mobile_build.BUNDLE_MANIFEST))
             )
         self.assertEqual((mobile_build.APP, None), rendu)
-        self.assertEqual(2, sortie.count("[3] 🔗 Bundle › Mobile + Git URL"))
+        self.assertEqual(2, sortie.count("[4] 🔗 Bundle › Mobile + Git URL"))
 
     def test_enter_without_a_test_set_returns_to_the_choice(self):
         """Sans `.odoo-version`, pas de jeu de test : Entrée ne peut que
@@ -461,18 +510,18 @@ class LeQuestionnaire(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             _workspace(d)
             os.remove(os.path.join(d, ".odoo-version"))
-            rendu, sortie, entree = self._demander(["3", "", "1"], d)
+            rendu, sortie, entree = self._demander(["4", "", "1"], d)
         self.assertEqual((mobile_build.NONE, None), rendu)
         self.assertIn("No repository given.", sortie)
         self.assertEqual(3, entree.call_count)
 
     def test_a_refused_full_build_shows_the_options_again(self):
-        _, sortie, _ = self._demander(["4", "n", "2"])
+        _, sortie, _ = self._demander(["5", "n", "3"])
         self.assertEqual(2, sortie.count("[1] ⚡ No extra source"))
 
     def test_no_workspace_manifest_returns_to_the_choice(self):
         with tempfile.TemporaryDirectory() as d:
-            rendu, sortie, _ = self._demander(["3", "2"], d)
+            rendu, sortie, _ = self._demander(["4", "3"], d)
         self.assertEqual((mobile_build.APP, None), rendu)
         self.assertIn("No manifest to reduce", sortie)
 
@@ -517,7 +566,7 @@ class LaCommandeDuMenu(unittest.TestCase):
     def test_the_choice_reaches_compile_and_run(self):
         # Pas de personnalisation, source seule, Bundle › ERPLibre gardé,
         # pas de HTTP en clair.
-        commande, entree, sortie = self._lancer(["", "2", "", ""])
+        commande, entree, sortie = self._lancer(["", "3", "", ""])
         self.assertEqual(
             "env -u ERPLIBRE_MANIFEST_PATH -u BUNDLE_SKIP_ERPLIBRE"
             " -u CAP_TARGET"
@@ -529,13 +578,46 @@ class LaCommandeDuMenu(unittest.TestCase):
         self.assertIn("Capacitor will choose the target itself", sortie)
 
     def test_no_to_the_erplibre_bundle_reaches_compile_and_run(self):
-        commande, _, _ = self._lancer(["", "1", "n", ""])
+        commande, _, _ = self._lancer(["", "3", "n", ""])
         self.assertEqual(
-            "env -u ORG_GRADLE_PROJECT_slimApk -u ERPLIBRE_MANIFEST_PATH"
-            " -u CAP_TARGET BUNDLE_SKIP_REPOS=1 BUNDLE_SKIP_ERPLIBRE=1"
-            " ./mobile/compile_and_run.sh",
+            "env -u ERPLIBRE_MANIFEST_PATH -u CAP_TARGET"
+            " BUNDLE_SKIP_REPOS=1 ORG_GRADLE_PROJECT_slimApk=false"
+            " BUNDLE_SKIP_ERPLIBRE=1 ./mobile/compile_and_run.sh",
             commande,
         )
+
+    def test_none_and_erplibre_only_never_ask_the_erplibre_bundle(self):
+        """[1] et [2] décident de Bundle › ERPLibre : après le choix vient
+        directement le HTTP en clair. Pas de personnalisation, pas de HTTP
+        en clair."""
+        question = "🏠 Include Bundle › ERPLibre"
+        for choix, attendu in (
+            (
+                "1",
+                "env -u ORG_GRADLE_PROJECT_slimApk -u ERPLIBRE_MANIFEST_PATH"
+                " -u CAP_TARGET BUNDLE_SKIP_REPOS=1 BUNDLE_SKIP_ERPLIBRE=1"
+                " ./mobile/compile_and_run.sh",
+            ),
+            (
+                "2",
+                "env -u ORG_GRADLE_PROJECT_slimApk -u ERPLIBRE_MANIFEST_PATH"
+                " -u BUNDLE_SKIP_ERPLIBRE -u CAP_TARGET BUNDLE_SKIP_REPOS=1"
+                " ./mobile/compile_and_run.sh",
+            ),
+        ):
+            with self.subTest(choix=choix):
+                commande, entree, _ = self._lancer(["", choix, ""])
+                self.assertEqual(attendu, commande)
+                self.assertEqual(3, entree.call_count)
+                for appel in entree.call_args_list:
+                    self.assertNotIn(question, appel[0][0])
+
+    def test_the_source_choices_ask_the_erplibre_bundle(self):
+        commande, entree, _ = self._lancer(["", "3", "", ""])
+        self.assertIn(
+            "🏠 Include Bundle › ERPLibre", entree.call_args_list[2][0][0]
+        )
+        self.assertNotIn("BUNDLE_SKIP_ERPLIBRE=1", commande)
 
     def test_livereload_is_not_asked_the_sources(self):
         # Personnalisation : nom, paquet, site, sujet, débogage, whisper,
@@ -556,15 +638,15 @@ class LaCommandeDuMenu(unittest.TestCase):
             "MOBTEST0002", "unauthorized", "usb"
         )
         commande, entree, sortie = self._lancer(
-            ["", "1", "", ""], ADB, [non_autorise, TELEPHONE_USB]
+            ["", "1", ""], ADB, [non_autorise, TELEPHONE_USB]
         )
         self.assertEqual(
             "env -u ORG_GRADLE_PROJECT_slimApk -u ERPLIBRE_MANIFEST_PATH"
-            " -u BUNDLE_SKIP_ERPLIBRE BUNDLE_SKIP_REPOS=1"
+            " BUNDLE_SKIP_REPOS=1 BUNDLE_SKIP_ERPLIBRE=1"
             f" CAP_TARGET={SERIE_USB} ./mobile/compile_and_run.sh",
             commande,
         )
-        self.assertEqual(4, entree.call_count)
+        self.assertEqual(3, entree.call_count)
         self.assertIn(f"📱 Target: {SERIE_USB} [USB] TESTPHONE A", sortie)
         self.assertIn("⚠ MOBTEST0002 (unauthorized) : ", sortie)
 
@@ -572,7 +654,7 @@ class LaCommandeDuMenu(unittest.TestCase):
         """Le même téléphone par USB et par Wi-Fi : deux appareils prêts.
         L'invite donne le numéro du premier en USB, que prend Entrée."""
         commande, entree, sortie = self._lancer(
-            ["", "1", "", "", ""], ADB, [TELEPHONE_WIFI, TELEPHONE_USB]
+            ["", "1", "", ""], ADB, [TELEPHONE_WIFI, TELEPHONE_USB]
         )
         self.assertTrue(
             commande.endswith(
@@ -589,14 +671,14 @@ class LaCommandeDuMenu(unittest.TestCase):
 
     def test_a_number_picks_the_wifi_device(self):
         commande, _, sortie = self._lancer(
-            ["", "1", "", "", "7", "2"], ADB, [TELEPHONE_USB, TELEPHONE_WIFI]
+            ["", "1", "", "7", "2"], ADB, [TELEPHONE_USB, TELEPHONE_WIFI]
         )
         self.assertIn(f" CAP_TARGET={SERIE_WIFI} ", commande)
         self.assertIn("Unknown choice: 7", sortie)
 
     def test_zero_cancels_the_build(self):
         commande, _, sortie = self._lancer(
-            ["", "1", "", "", "0"], ADB, [TELEPHONE_USB, TELEPHONE_WIFI]
+            ["", "1", "", "0"], ADB, [TELEPHONE_USB, TELEPHONE_WIFI]
         )
         self.assertIsNone(commande)
         self.assertIn("Build cancelled.", sortie)
@@ -606,7 +688,7 @@ class LaCommandeDuMenu(unittest.TestCase):
         for reponse in ("", "n"):
             with self.subTest(reponse=reponse):
                 commande, entree, sortie = self._lancer(
-                    ["", "1", "", "", reponse], ADB, [non_autorise]
+                    ["", "1", "", reponse], ADB, [non_autorise]
                 )
                 self.assertIsNone(commande)
                 self.assertIn(f"{SERIE_USB} [USB] (unauthorized)", sortie)
@@ -619,10 +701,10 @@ class LaCommandeDuMenu(unittest.TestCase):
                 )
 
     def test_no_device_and_yes_builds_without_a_target(self):
-        commande, _, sortie = self._lancer(["", "1", "", "", "y"], ADB, [])
+        commande, _, sortie = self._lancer(["", "1", "", "y"], ADB, [])
         self.assertEqual(
             "env -u ORG_GRADLE_PROJECT_slimApk -u ERPLIBRE_MANIFEST_PATH"
-            " -u BUNDLE_SKIP_ERPLIBRE -u CAP_TARGET BUNDLE_SKIP_REPOS=1"
+            " -u CAP_TARGET BUNDLE_SKIP_REPOS=1 BUNDLE_SKIP_ERPLIBRE=1"
             " ./mobile/compile_and_run.sh",
             commande,
         )
@@ -963,13 +1045,22 @@ class LesTraductions(unittest.TestCase):
         cles = [
             "Code sources embedded in the APK (Code tool):",
             "Always present: 🧪 Bundle › Test; 🖥 SSH Path does not depend on the APK.",
-            "⚡ No extra source: fast build (default)",
+            "⚡ No extra source, without Bundle › ERPLibre: fast build (default)",
+            "🏠 Bundle › ERPLibre: workspace root, over 100 MB",
             "📱 Bundle › Mobile: application source",
             "🔗 Bundle › Mobile + Git URL: chosen repositories",
             "📚 Bundle › Mobile + Git URL: every repository of the manifest",
             "🏠 Include Bundle › ERPLibre (workspace root, over 100 MB), default Yes (N): ",
             "Choice [1]: ",
             "Unknown choice: {choice}",
+            (
+                "Code › Bundle › ERPLibre, Code › Bundle › Mobile and"
+                " Code › Git URL will be unavailable in this APK."
+            ),
+            (
+                "Code › Bundle › Mobile and Code › Git URL will be"
+                " unavailable in this APK."
+            ),
             "Build it anyway? (y/N): ",
             (
                 "Repository paths, separated by commas, default {paths},"

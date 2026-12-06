@@ -20,7 +20,10 @@ Deux étages décident de ce que l'APK porte :
 Deux autres sources ne dépendent pas de `slimApk` : la racine du workspace
 (`src/public/erplibre/`, Code › Bundle › ERPLibre), copiée sauf sous
 BUNDLE_SKIP_ERPLIBRE=1, et les documents d'affichage (`src/public/test/`,
-Code › Bundle › Test), toujours copiés.
+Code › Bundle › Test), toujours copiés. NONE et ERPLIBRE décident eux-mêmes
+de la racine du workspace, l'un l'exclut, l'autre la garde ; les choix qui
+embarquent la source de l'application la laissent à une question à part
+(`asks_erplibre`).
 
 Le module traduit un choix en préfixe d'environnement et produit le manifeste
 réduit. Les fonctions travaillent sur des chaînes et des listes, sans I/O,
@@ -34,15 +37,20 @@ import posixpath
 import shlex
 import xml.etree.ElementTree as ET
 
-#: Aucune source : la compilation la plus rapide, et l'APK le plus léger.
+#: Aucune source, pas même la racine du workspace : la compilation la plus
+#: rapide, et l'APK le plus léger.
 NONE = "1"
+#: La racine du workspace seulement (Code › Bundle › ERPLibre), plus de
+#: 100 Mo : ni la source de l'application ni aucun dépôt.
+ERPLIBRE_ONLY = "2"
 #: La source de l'application seulement (Code › Bundle › Mobile).
-APP = "2"
+APP = "3"
 #: La source de l'application et les dépôts choisis (Code › Git URL).
-SELECTED = "3"
+SELECTED = "4"
 #: La source de l'application et tous les dépôts du manifeste.
-ALL = "4"
-CHOICES = (NONE, APP, SELECTED, ALL)
+ALL = "5"
+#: Les choix, dans l'ordre du menu.
+CHOICES = (NONE, ERPLIBRE_ONLY, APP, SELECTED, ALL)
 
 #: Les variables qui portent le choix des sources, dans l'ordre où le
 #: préfixe les écrit.
@@ -155,6 +163,13 @@ def reduce_manifest(manifest_xml, paths):
     return "\n".join(lignes) + "\n"
 
 
+def asks_erplibre(sources):
+    """Vrai quand le choix `sources` laisse Bundle › ERPLibre à une question
+    à part : APP, SELECTED et ALL. NONE l'exclut et ERPLIBRE_ONLY le garde
+    d'office ; None, le livereload, n'embarque rien."""
+    return sources in (APP, SELECTED, ALL)
+
+
 def env_prefix(
     sources,
     manifest_path=None,
@@ -177,8 +192,11 @@ def env_prefix(
     pas (le mode livereload sert `src/` depuis le serveur Vite et ne lit pas
     les archives de l'APK). SELECTED exige `manifest_path`, chemin ABSOLU :
     la compilation web le résout depuis le dossier du dépôt mobile.
-    `include_erplibre` faux pose BUNDLE_SKIP_ERPLIBRE=1 : l'APK perd Code ›
-    Bundle › ERPLibre. Sans effet quand `sources` vaut None.
+    NONE pose toujours BUNDLE_SKIP_ERPLIBRE=1 et ERPLIBRE_ONLY ne le pose
+    jamais : le choix décide seul de Code › Bundle › ERPLibre.
+    `include_erplibre` ne vaut que pour les choix où `asks_erplibre` est
+    vrai ; faux, il pose BUNDLE_SKIP_ERPLIBRE=1 et l'APK perd Code › Bundle ›
+    ERPLibre.
 
     Un choix fixe chacune des SOURCE_VARIABLES : celles qu'il ne pose pas,
     `env -u` les retire. La commande part d'une copie de l'environnement de
@@ -188,6 +206,9 @@ def env_prefix(
     """
     poses = {}
     if sources == NONE:
+        poses["BUNDLE_SKIP_REPOS"] = "1"
+        poses["BUNDLE_SKIP_ERPLIBRE"] = "1"
+    elif sources == ERPLIBRE_ONLY:
         poses["BUNDLE_SKIP_REPOS"] = "1"
     elif sources == APP:
         poses["BUNDLE_SKIP_REPOS"] = "1"
@@ -201,7 +222,7 @@ def env_prefix(
         poses["ORG_GRADLE_PROJECT_slimApk"] = "false"
     elif sources is not None:
         raise ValueError(f"choix inconnu : {sources!r}")
-    if sources is not None and not include_erplibre:
+    if asks_erplibre(sources) and not include_erplibre:
         poses["BUNDLE_SKIP_ERPLIBRE"] = "1"
     morceaux = []
     retires = []

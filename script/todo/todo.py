@@ -8170,14 +8170,18 @@ class TODO(
             # HTTP en clair : il décide de ce que l'APK porte, et la seule
             # question des dépôts est celle-ci.
             sources, manifeste_reduit = self._ask_mobile_sources()
-            avec_erplibre = not self._is_no(
-                input(
-                    t(
-                        "🏠 Include Bundle › ERPLibre (workspace root, over"
-                        " 100 MB), default Yes (N): "
+            # [1] et [2] décident eux-mêmes de Bundle › ERPLibre : la
+            # question ne suit que les choix qui embarquent la source de
+            # l'application.
+            if mobile_build.asks_erplibre(sources):
+                avec_erplibre = not self._is_no(
+                    input(
+                        t(
+                            "🏠 Include Bundle › ERPLibre (workspace root,"
+                            " over 100 MB), default Yes (N): "
+                        )
                     )
                 )
-            )
             # Pose AVANT la compilation, et hors de la personnalisation :
             # c'est un choix de construction, pas d'habillage. Sans lui, la
             # politique reseau d'Android refuse le HTTP en clair vers une
@@ -8222,13 +8226,23 @@ class TODO(
                     " depend on the APK."
                 )
             )
-            print(f"[1] {t('⚡ No extra source: fast build (default)')}")
-            print(f"[2] {t('📱 Bundle › Mobile: application source')}")
             print(
-                "[3] " + t("🔗 Bundle › Mobile + Git URL: chosen repositories")
+                "[1] "
+                + t(
+                    "⚡ No extra source, without Bundle › ERPLibre: fast"
+                    " build (default)"
+                )
             )
             print(
-                "[4] "
+                "[2] "
+                + t("🏠 Bundle › ERPLibre: workspace root, over 100 MB")
+            )
+            print(f"[3] {t('📱 Bundle › Mobile: application source')}")
+            print(
+                "[4] " + t("🔗 Bundle › Mobile + Git URL: chosen repositories")
+            )
+            print(
+                "[5] "
                 + t(
                     "📚 Bundle › Mobile + Git URL: every repository of the"
                     " manifest"
@@ -8236,6 +8250,14 @@ class TODO(
             )
             choix = input(t("Choice [1]: ")).strip() or mobile_build.NONE
             if choix == mobile_build.NONE:
+                print(
+                    t(
+                        "Code › Bundle › ERPLibre, Code › Bundle › Mobile and"
+                        " Code › Git URL will be unavailable in this APK."
+                    )
+                )
+                return choix, None
+            if choix == mobile_build.ERPLIBRE_ONLY:
                 print(
                     t(
                         "Code › Bundle › Mobile and Code › Git URL will be"

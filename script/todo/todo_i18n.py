@@ -29472,9 +29472,13 @@ TRANSLATIONS = {
         "fr": "Toujours présents : 🧪 Bundle › Test ; 🖥 SSH Chemin n'en dépend pas.",
         "en": "Always present: 🧪 Bundle › Test; 🖥 SSH Path does not depend on the APK.",
     },
-    "⚡ No extra source: fast build (default)": {
-        "fr": "⚡ Aucune source de plus : compilation rapide (défaut)",
-        "en": "⚡ No extra source: fast build (default)",
+    "⚡ No extra source, without Bundle › ERPLibre: fast build (default)": {
+        "fr": "⚡ Aucune source de plus, sans Bundle › ERPLibre : compilation rapide (défaut)",
+        "en": "⚡ No extra source, without Bundle › ERPLibre: fast build (default)",
+    },
+    "🏠 Bundle › ERPLibre: workspace root, over 100 MB": {
+        "fr": "🏠 Bundle › ERPLibre : racine du workspace, plus de 100 Mo",
+        "en": "🏠 Bundle › ERPLibre: workspace root, over 100 MB",
     },
     "📱 Bundle › Mobile: application source": {
         "fr": "📱 Bundle › Mobile : source de l'application",
@@ -29499,6 +29503,10 @@ TRANSLATIONS = {
     "Unknown choice: {choice}": {
         "fr": "Choix inconnu : {choice}",
         "en": "Unknown choice: {choice}",
+    },
+    "Code › Bundle › ERPLibre, Code › Bundle › Mobile and Code › Git URL will be unavailable in this APK.": {
+        "fr": "Code › Bundle › ERPLibre, Code › Bundle › Mobile et Code › Git URL seront indisponibles dans cet APK.",
+        "en": "Code › Bundle › ERPLibre, Code › Bundle › Mobile and Code › Git URL will be unavailable in this APK.",
     },
     "Code › Bundle › Mobile and Code › Git URL will be unavailable in this APK.": {
         "fr": "Code › Bundle › Mobile et Code › Git URL seront indisponibles dans cet APK.",
