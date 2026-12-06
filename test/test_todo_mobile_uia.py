@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # © 2026 TechnoLibre (http://www.technolibre.ca)
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
-"""TODO › Exécution › Mobile : les tests uiautomator et la compilation.
+"""TODO › Exécution › Mobile : les tests uiautomator, la compilation et
+le rapport des dépréciations Gradle.
 
 Aucun adb ni run.py ne part : mobile_adb.devices est doublé, et
 l'exécution passe par un faux `execute` qui retient la commande. La racine
@@ -20,7 +21,10 @@ Ce que ces tests gardent :
 - chaque code de sortie a sa ligne ; Ctrl+C revient au menu ;
 - un UIA_CONFIG relatif se lit depuis le dépôt de l'application, comme
   run.py ; une ligne sans `=` est nommée et rien n'est réécrit ;
-- une écriture interrompue laisse l'ancien fichier entier.
+- une écriture interrompue laisse l'ancien fichier entier ;
+- le rapport Gradle : sa ligne de commande dans `android/`, gradlew absent
+  dit en une ligne, Ctrl+C revient au menu, le code de sortie a sa ligne
+  et les usages situés se comptent par fichier.
 """
 
 import contextlib
@@ -39,6 +43,7 @@ sys.path.insert(0, str(RACINE))
 sys.argv = ["todo.py"]
 
 from script.todo import mobile_adb  # noqa: E402
+from script.todo import mobile_gradle  # noqa: E402
 from script.todo import mobile_menu  # noqa: E402
 from script.todo import mobile_uia  # noqa: E402
 from script.todo import todo_i18n  # noqa: E402
@@ -448,6 +453,8 @@ class LeMenu(Base):
                     "── Tests uiautomator ──",
                     "[7] 🗃️ Lancer le test de l'historique des migrations",
                     "[12] 📋 Lister les scénarios",
+                    "── Diagnostic ──",
+                    "[13] 🔧 Avertissements de dépréciation Gradle",
                 ),
             ),
             (
@@ -459,6 +466,8 @@ class LeMenu(Base):
                     "── uiautomator tests ──",
                     "[9] ⭐ Run the sync ⭐ checks (writes to the server)",
                     "[11] ⚙️ Configure the tests (sync server, project)",
+                    "── Diagnostic ──",
+                    "[13] 🔧 Gradle deprecation warnings (before a Gradle upgrade)",
                 ),
             ),
         ):
@@ -466,17 +475,133 @@ class LeMenu(Base):
                 todo_i18n._current_lang = langue
                 with (
                     mock.patch.object(
-                        mobile_menu.click, "prompt", side_effect=["12", "0"]
+                        mobile_menu.click,
+                        "prompt",
+                        side_effect=["12", "13", "0"],
                     ) as invite,
                     mock.patch.object(TODO, "_menu_header", return_value=""),
                     mock.patch.object(TODO, "_mobile_uia_list") as lister,
+                    mock.patch.object(TODO, "_mobile_gradle_warnings") as gradle,
                     contextlib.redirect_stdout(io.StringIO()),
                 ):
                     self.assertIs(False, self.todo.prompt_execute_mobile())
                 lister.assert_called_once_with()
+                gradle.assert_called_once_with()
                 menu = invite.call_args_list[0][0][0]
                 for ligne in lignes:
                     self.assertIn(ligne, menu)
+
+
+class FauxExecuteSortie(FauxExecute):
+    """Retient chaque commande et rend (`code`, `lignes`), la forme de
+    return_status_and_output."""
+
+    def __init__(self, code=0, lignes=()):
+        super().__init__(code)
+        self.lignes = list(lignes)
+
+    def exec_command_live(self, commande, **kw):
+        self.commandes.append((commande, kw))
+        return self.code, self.lignes
+
+
+class LeRapportGradle(Base):
+    def poser_gradlew(self):
+        gradlew = self.racine / mobile_uia.APP_MOBILE / "android" / "gradlew"
+        gradlew.parent.mkdir(parents=True)
+        gradlew.write_text("")
+        return gradlew
+
+    def sortie_gradle(self, base):
+        """Une sortie de configuration inventée : deux usages dans un
+        plugin sous node_modules, un dans le projet, un hors de l'app."""
+        plugin = base / "node_modules" / "@invented" / "plugin" / "android"
+        return [
+            "> Configure project :invented-plugin",
+            f"Build file '{plugin}/build.gradle': line 12",
+            "The Invented.convention method has been deprecated.",
+            f"Build file '{plugin}/build.gradle': line 40",
+            "The Invented.convention method has been deprecated.",
+            f"Script '{base}/android/app/../invented.variables.gradle': line 3",
+            f"Build file '{base}/android/app/build.gradle': line 7",
+            "Build file '/opt/invented/init.gradle': line 1",
+            "BUILD SUCCESSFUL in 4s",
+        ]
+
+    def test_the_command_runs_gradle_help_in_android(self):
+        self.poser_gradlew()
+        self.todo.execute = FauxExecuteSortie(0, [])
+        sortie = self.jouer("_mobile_gradle_warnings")
+        ((commande, kw),) = self.todo.execute.commandes
+        dossier = self.racine / mobile_uia.APP_MOBILE / "android"
+        self.assertEqual(
+            f"cd {shlex.quote(str(dossier))} && "
+            "./gradlew help --warning-mode all",
+            commande,
+        )
+        self.assertIs(False, kw.get("source_erplibre"))
+        self.assertIs(True, kw.get("return_status_and_output"))
+        self.assertIn("rien n'est compilé", sortie)
+        self.assertIn("Rapport Gradle affiché", sortie)
+        self.assertIn("Aucun usage déprécié situé", sortie)
+
+    def test_missing_gradlew_is_said_and_nothing_runs(self):
+        sortie = self.jouer("_mobile_gradle_warnings")
+        self.assertIn("Aucun wrapper Gradle", sortie)
+        self.assertIn("erplibre_home_mobile/android/gradlew manque", sortie)
+        self.assertEqual([], self.todo.execute.commandes)
+
+    def test_ctrl_c_returns_to_the_menu(self):
+        self.poser_gradlew()
+
+        def interrompre(commande, **kw):
+            raise KeyboardInterrupt
+
+        self.todo.execute.exec_command_live = interrompre
+        sortie = self.jouer("_mobile_gradle_warnings")
+        self.assertIn("Rapport Gradle interrompu (Ctrl+C)", sortie)
+        self.assertNotIn("Rapport Gradle affiché", sortie)
+        self.assertNotIn("a échoué", sortie)
+
+    def test_a_failure_names_its_code_and_counts_nothing(self):
+        self.poser_gradlew()
+        base = self.racine / mobile_uia.APP_MOBILE
+        self.todo.execute = FauxExecuteSortie(1, self.sortie_gradle(base))
+        sortie = self.jouer("_mobile_gradle_warnings")
+        self.assertIn("Gradle a échoué avec le code 1", sortie)
+        self.assertIn("npm ci", sortie)
+        self.assertNotIn("Usages dépréciés situés", sortie)
+
+    def test_located_usages_are_counted_by_file(self):
+        self.poser_gradlew()
+        base = self.racine / mobile_uia.APP_MOBILE
+        self.todo.execute = FauxExecuteSortie(0, self.sortie_gradle(base))
+        todo_i18n._current_lang = "en"
+        sortie = self.jouer("_mobile_gradle_warnings")
+        self.assertIn("Deprecated usages located: 5, in 4 file(s):", sortie)
+        lignes = [ligne.strip() for ligne in sortie.splitlines()]
+        debut = lignes.index("Deprecated usages located: 5, in 4 file(s):")
+        self.assertEqual(
+            [
+                "2  node_modules/@invented/plugin/android/build.gradle",
+                "1  /opt/invented/init.gradle",
+                "1  android/app/build.gradle",
+                "1  android/invented.variables.gradle",
+            ],
+            lignes[debut + 1 : debut + 5],
+        )
+
+    def test_by_file_ignores_lines_that_locate_nothing(self):
+        self.assertEqual(
+            [],
+            mobile_gradle.by_file(
+                [
+                    "Deprecated Gradle features were used in this build.",
+                    "Build file 'x.gradle' line: 3",
+                ],
+                self.racine,
+            ),
+        )
 
 
 if __name__ == "__main__":

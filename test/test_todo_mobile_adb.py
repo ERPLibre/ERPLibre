@@ -993,7 +993,7 @@ class MenuMobile(unittest.TestCase):
     def test_the_menu_dispatches_and_returns_false(self):
         with (
             mock.patch.object(
-                mobile_menu.click, "prompt", side_effect=["1", "13", "0"]
+                mobile_menu.click, "prompt", side_effect=["1", "14", "0"]
             ),
             mock.patch.object(TODO, "_menu_header", return_value=""),
             mock.patch.object(TODO, "_mobile_devices") as appareils,

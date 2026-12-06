@@ -3,7 +3,7 @@
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
 """Menu Exécution › Mobile : les téléphones Android vus par adb.
 
-Cinq sections : les appareils branchés ou connectés ; adb par Wi-Fi,
+Six sections : les appareils branchés ou connectés ; adb par Wi-Fi,
 configuré par le câble ou appairé sans câble (Android 11+), ce qui libère
 l'unique port USB du téléphone pour un Stream Deck en OTG ; les journaux du
 téléphone, lus par USB ou par Wi-Fi, filtrés sur le Stream Deck ou sur
@@ -11,7 +11,9 @@ l'application ERPLibre Home, et copiés au fil de l'eau dans
 `private/mobile/` sur demande ; la compilation de l'application, la même
 que TODO › Run › Mobile, qui y choisit l'appareil où installer l'APK ; les
 tests uiautomator de l'application, lancés depuis le PC sur le téléphone
-choisi, et leur configuration écrite dans `private/mobile/`.
+choisi, et leur configuration écrite dans `private/mobile/` ; le rapport
+des usages Gradle dépréciés du projet Android de l'application, chacun
+avec son fichier et sa ligne, à lire avant de monter de version Gradle.
 
 Chaque commande adb vient de mobile_adb, et chaque ligne de commande ou
 lecture de configuration des tests de mobile_uia ; ni l'un ni l'autre ne
@@ -29,7 +31,7 @@ import sys
 
 import click
 
-from script.todo import mobile_adb, mobile_uia
+from script.todo import mobile_adb, mobile_gradle, mobile_uia
 from script.todo.todo_i18n import t
 
 # La racine du dépôt, sous laquelle vit `private/mobile/`.
@@ -102,6 +104,12 @@ class MobileMenuMixin:
                 )
             },
             {"prompt_description": t("List the scenarios")},
+            {"section": t("Diagnostic")},
+            {
+                "prompt_description": t(
+                    "Gradle deprecation warnings (before a Gradle upgrade)"
+                )
+            },
         ]
         help_info = self.fill_help_info(choices)
         while True:
@@ -133,6 +141,8 @@ class MobileMenuMixin:
                 self._mobile_uia_configure()
             elif status == "12":
                 self._mobile_uia_list()
+            elif status == "13":
+                self._mobile_gradle_warnings()
             else:
                 print(t("Command not found !"))
 
@@ -714,3 +724,57 @@ class MobileMenuMixin:
         if reponse == "-":
             return ""
         return reponse or actuel
+
+    def _mobile_gradle_warnings(self):
+        """Lance `./gradlew help --warning-mode all` dans le projet Android
+        de l'application, sortie affichée au fil de l'eau, et rend son code
+        de sortie ; None quand gradlew manque ou que Ctrl+C l'a arrêté.
+
+        La sortie, retenue par exec_command_live, donne ensuite le nombre
+        d'usages dépréciés situés, par fichier."""
+        if mobile_gradle.gradlew(RACINE) is None:
+            message = t(
+                "No Gradle wrapper: {path} is missing (mobile app not cloned?)."
+            )
+            chemin = mobile_uia.APP_MOBILE / mobile_gradle.ANDROID / "gradlew"
+            print(f"  ⚠ {message.format(path=chemin)}")
+            return None
+        print(
+            f"  {t('Shows each deprecated Gradle usage with the build file and line it comes from, plugins under node_modules included; it compiles nothing.')}"
+        )
+        dossier = shlex.quote(str(mobile_gradle.android_dir(RACINE)))
+        try:
+            code, lignes = self.execute.exec_command_live(
+                f"cd {dossier} && {shlex.join(mobile_gradle.ARGV)}",
+                source_erplibre=False,
+                return_status_and_output=True,
+            )
+        except KeyboardInterrupt:
+            print()
+            print(f"  ⚠ {t('Gradle report interrupted (Ctrl+C).')}")
+            return None
+        if code == 0:
+            print(
+                f"  ✓ {t('Gradle report printed: each warning above names its build file and line.')}"
+            )
+            self._mobile_gradle_summary(lignes)
+        else:
+            message = t(
+                "Gradle failed with code {code}: no JDK, or node_modules missing (run npm ci in the mobile app first)."
+            )
+            print(f"  ⚠ {message.format(code=code)}")
+        return code
+
+    @staticmethod
+    def _mobile_gradle_summary(lignes):
+        """Le nombre d'usages dépréciés situés, puis une ligne par fichier,
+        le plus fréquent d'abord ; une ligne quand aucun n'est situé."""
+        fichiers = mobile_gradle.by_file(lignes, mobile_uia.app_dir(RACINE))
+        if not fichiers:
+            print(f"  {t('No deprecated usage located in a build file.')}")
+            return
+        message = t("Deprecated usages located: {count}, in {files} file(s):")
+        total = sum(n for _f, n in fichiers)
+        print(f"  {message.format(count=total, files=len(fichiers))}")
+        for fichier, n in fichiers:
+            print(f"    {n:>4}  {fichier}")

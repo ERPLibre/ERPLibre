@@ -29763,6 +29763,43 @@ TRANSLATIONS = {
         "fr": "{label} [{current}], Entrée la garde, - la vide : ",
         "en": "{label} [{current}], Enter keeps it, - clears it: ",
     },
+    # Mobile : avertissements de dépréciation Gradle
+    "Diagnostic": {
+        "fr": "Diagnostic",
+        "en": "Diagnostic",
+    },
+    "Gradle deprecation warnings (before a Gradle upgrade)": {
+        "fr": "🔧 Avertissements de dépréciation Gradle (avant une mise à jour de Gradle)",
+        "en": "🔧 Gradle deprecation warnings (before a Gradle upgrade)",
+    },
+    "No Gradle wrapper: {path} is missing (mobile app not cloned?).": {
+        "fr": "Aucun wrapper Gradle : {path} manque (application mobile non clonée ?).",
+        "en": "No Gradle wrapper: {path} is missing (mobile app not cloned?).",
+    },
+    "Shows each deprecated Gradle usage with the build file and line it comes from, plugins under node_modules included; it compiles nothing.": {
+        "fr": "Affiche chaque usage Gradle déprécié avec le fichier de build et la ligne d'où il vient, plugins sous node_modules compris ; rien n'est compilé.",
+        "en": "Shows each deprecated Gradle usage with the build file and line it comes from, plugins under node_modules included; it compiles nothing.",
+    },
+    "Gradle report interrupted (Ctrl+C).": {
+        "fr": "Rapport Gradle interrompu (Ctrl+C).",
+        "en": "Gradle report interrupted (Ctrl+C).",
+    },
+    "Gradle report printed: each warning above names its build file and line.": {
+        "fr": "Rapport Gradle affiché : chaque avertissement ci-dessus nomme son fichier de build et sa ligne.",
+        "en": "Gradle report printed: each warning above names its build file and line.",
+    },
+    "Gradle failed with code {code}: no JDK, or node_modules missing (run npm ci in the mobile app first).": {
+        "fr": "Gradle a échoué avec le code {code} : aucun JDK, ou node_modules absent (lancez d'abord npm ci dans l'application mobile).",
+        "en": "Gradle failed with code {code}: no JDK, or node_modules missing (run npm ci in the mobile app first).",
+    },
+    "No deprecated usage located in a build file.": {
+        "fr": "Aucun usage déprécié situé dans un fichier de build.",
+        "en": "No deprecated usage located in a build file.",
+    },
+    "Deprecated usages located: {count}, in {files} file(s):": {
+        "fr": "Usages dépréciés situés : {count}, dans {files} fichier(s) :",
+        "en": "Deprecated usages located: {count}, in {files} file(s):",
+    },
 }
 
 
