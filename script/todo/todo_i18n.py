@@ -31517,6 +31517,10 @@ TRANSLATIONS = {
         "fr": "Paquet",
         "en": "Package",
     },
+    "Not logged in: the browser shows the login page": {
+        "fr": "Pas connecté : le navigateur montre la page de connexion",
+        "en": "Not logged in: the browser shows the login page",
+    },
     "Migration dashboard": {
         "fr": "📊 Tableau de bord des migrations",
         "en": "📊 Migration dashboard",

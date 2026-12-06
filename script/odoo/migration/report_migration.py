@@ -804,11 +804,7 @@ def crawl_backoffice(
         log(f"   ⏭ {t('Back office skipped')} : session_id")
         return []
     driver.set_window_size(*DESKTOP)
-    driver.get(base_url + "/web/login")
-    driver.delete_all_cookies()
-    driver.add_cookie(
-        {"name": "session_id", "value": cookie.value, "path": "/"}
-    )
+    hand_session(driver, base_url, cookie.value)
     lst_app = []
     for racine, premier in internal.apps(lst_menu):
         if premier is None:
@@ -823,7 +819,18 @@ def crawl_backoffice(
         try:
             driver.get(url)
             time.sleep(4)
-            app["error"] = driver.execute_script(JS_BACKOFFICE_ERROR) or ""
+            if on_login_page(driver):
+                # Le cookie de la session a été écrasé : on le repose et
+                # l'on réessaie une fois, puis on le DIT plutôt que de
+                # garder la page de connexion pour une capture.
+                hand_session(driver, base_url, cookie.value)
+                driver.get(url)
+                time.sleep(4)
+            app["error"] = (
+                t("Not logged in: the browser shows the login page")
+                if on_login_page(driver)
+                else driver.execute_script(JS_BACKOFFICE_ERROR) or ""
+            )
             fichier = os.path.join("images", side, f"app_{slug(nom)}.jpg")
             largeur, hauteur, _coupe = save_screenshot(
                 driver.get_screenshot_as_png(), os.path.join(out_dir, fichier)
@@ -837,6 +844,26 @@ def crawl_backoffice(
             app["error"] = str(exc)[:300]
         lst_app.append(app)
     return lst_app
+
+
+def hand_session(driver, base_url, sid):
+    """Donner au navigateur la session ouverte par RPC.
+
+    Un cookie ne se pose que sur une page du domaine. Pas une page à
+    JavaScript : /web/login est une page du site, dont une requête encore
+    en vol, partie avec la session publique du navigateur, rapporte son
+    propre `session_id` après la pose et l'écrase — le back-office
+    s'ouvre alors sur la page de connexion, une fois sur deux. /robots.txt
+    ne rend aucun gabarit et ne lance aucune requête.
+    """
+    driver.get(base_url + "/robots.txt")
+    driver.delete_all_cookies()
+    driver.add_cookie({"name": "session_id", "value": sid, "path": "/"})
+
+
+def on_login_page(driver):
+    """Vrai quand le navigateur a été renvoyé à la page de connexion."""
+    return "/web/login" in (driver.current_url or "")
 
 
 def compare_apps(old, new):

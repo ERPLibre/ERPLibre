@@ -452,6 +452,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Fixed
 
+- The back-office captures of the migration report no longer show the login page instead of the applications: the browser received the RPC session cookie on `/web/login`, a website page whose JavaScript, still running, set the public session back over it (seen on Odoo 12, intermittent). The cookie is now set from `/robots.txt`, an application that still opens on the login page is retried once, and one that fails again is reported « Not logged in » instead of being captured as is.
+
 - A Python package that an installed module declares (`external_dependencies`) and the target venv lacks no longer stops a hop on « No module named … », leaving the database half migrated: before OpenUpgrade, `script/odoo/migration/python_dependencies.py -d <database> -t <version> [--apply]` reads the target manifests of the modules the database carries, checks each package in the target venv (distribution, version constraint, or importable module, as Odoo does) and installs the missing ones with pip, behind a question (Yes by default). The venv is shared and its poetry.lock does not list them: the report lists them under « Python packages installed in the target venv », to declare in the version's pyproject.
 
 - The 14 → 15 migration fix is now `script/odoo/migration/fix_migration_odoo140_to_odoo150.sql`, run through psql like the other hops, instead of a script piped into the Odoo 15 shell: on the still-14 schema, the 15 registry reads columns that 15 adds (`res_partner.plan_to_change_bike` with fleet installed) and the shell stopped before running a single line. The parts that need an optional table (stock, `ir_asset`) check it first.
