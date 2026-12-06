@@ -360,10 +360,8 @@ class TestPreparer(Isolation, AsyncCase):
             sauvegarde(os.path.join(self.image_db, "gamma.zip"))
             ecran = app.screen
             ecran.toggle_file(self.a)
-            # Cocher redessine l'écran : cliquer après, sur le bouton à sa
-            # nouvelle place.
             await pilot.pause(0.2)
-            await pilot.click("#b_reload")
+            await pilot.press("f5")
             await self.attendre(pilot, lambda: "gamma.zip" in noms(arbre))
             self.assertIn("gamma.zip", noms(arbre))
             # La sauvegarde déjà cochée reste dans le tableau.
@@ -372,6 +370,34 @@ class TestPreparer(Isolation, AsyncCase):
             await pilot.press("f5")
             await self.attendre(pilot, lambda: "delta.zip" in noms(arbre))
             self.assertIn("delta.zip", noms(arbre))
+
+    def test_pas_de_bouton_de_rafraichissement(self):
+        """F5 suffit : l'aide le présente, aucun bouton ne le double."""
+        import inspect
+
+        self.assertNotIn("b_reload", inspect.getsource(tui))
+
+    async def test_f5_relit_les_bases_existantes(self):
+        """Une base effacée à la main après l'ajout de la ligne : F5 retire
+        l'alerte d'écrasement, sans rouvrir l'écran."""
+        presentes = {"alpha"}
+        app = self.app()
+        with mock.patch.object(
+            TodoUpgrade,
+            "existing_databases",
+            staticmethod(lambda lst: [n for n in lst if n in presentes]),
+        ):
+            async with app.run_test(size=(200, 50)) as pilot:
+                ecran = app.screen
+                ecran.toggle_file(self.a)
+                await pilot.pause()
+                self.assertTrue(ecran.rows[0]["overwrite"])
+                self.assertTrue(migration_batch.check_rows(ecran.rows)[1])
+                presentes.clear()
+                await pilot.press("f5")
+                await pilot.pause()
+                self.assertEqual(ecran.rows[0]["overwrite"], [])
+                self.assertEqual(migration_batch.check_rows(ecran.rows)[1], [])
 
     async def test_appliquer_la_cible_a_tous(self):
         app = self.app()

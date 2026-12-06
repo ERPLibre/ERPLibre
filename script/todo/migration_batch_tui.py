@@ -440,7 +440,6 @@ CSS = """
 #prep_body { height: 1fr; }
 #picker { border-right: solid $accent; }
 #path { margin: 0 0 1 0; }
-#b_reload { width: 100%; margin: 0 0 1 0; }
 #right { width: 1fr; }
 #rows { height: 1fr; min-height: 6; }
 #edit, #options, #prep_buttons, #dash_buttons, #answer_bar {
@@ -826,9 +825,6 @@ def build_app(pending, principal=None):
                         ),
                         id="path",
                     )
-                    yield Button(
-                        f"⟳ {t('Refresh the files')} (F5)", id="b_reload"
-                    )
                     racine = os.path.join(principal, "image_db")
                     yield ZipTree(
                         racine if os.path.isdir(racine) else principal,
@@ -1071,9 +1067,7 @@ def build_app(pending, principal=None):
 
         def on_button_pressed(self, event) -> None:
             bouton = event.button.id
-            if bouton == "b_reload":
-                self.action_reload_tree()
-            elif bouton == "b_remove":
+            if bouton == "b_remove":
                 self.action_remove_row()
             elif bouton == "b_apply_all":
                 self.apply_to_all()
@@ -1108,8 +1102,13 @@ def build_app(pending, principal=None):
         def action_reload_tree(self):
             """Relit le dossier de l'arbre : une sauvegarde déposée après
             l'ouverture de l'écran y apparaît, les cases cochées restent
-            (elles vivent dans les lignes, pas dans l'arbre)."""
+            (elles vivent dans les lignes, pas dans l'arbre). Les bases
+            existantes sont relues pour chaque ligne : une base effacée
+            depuis ne figure plus dans l'alerte d'écrasement, une base
+            créée depuis y entre."""
             self.query_one("#tree", ZipTree).reload()
+            for row in self.rows:
+                migration_batch.refresh_row(row)
             self.read_drift()
             self.refresh_view()
 
