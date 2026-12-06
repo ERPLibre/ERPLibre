@@ -30001,6 +30001,14 @@ TRANSLATIONS = {
         "fr": "Écran",
         "en": "Screen",
     },
+    "Running emulators": {
+        "fr": "Émulateurs en marche",
+        "en": "Running emulators",
+    },
+    "Emulator column: uptime": {
+        "fr": "Depuis",
+        "en": "Uptime",
+    },
     "Emulator: ready": {
         "fr": "prêt",
         "en": "ready",
@@ -30173,6 +30181,14 @@ TRANSLATIONS = {
     "Restart cancelled: the emulator did not stop.": {
         "fr": "Redémarrage annulé : l'émulateur ne s'est pas arrêté.",
         "en": "Restart cancelled: the emulator did not stop.",
+    },
+    "{seconds}s, waiting for {avd} to stop": {
+        "fr": "{seconds} s, attente de l'arrêt de {avd}",
+        "en": "{seconds}s, waiting for {avd} to stop",
+    },
+    "Back to the menu: {avd} may still be stopping.": {
+        "fr": "Retour au menu : {avd} est peut-être encore en train de s'arrêter.",
+        "en": "Back to the menu: {avd} may still be stopping.",
     },
     # Émulateurs : créer, télécharger une image, supprimer, effacer (menu Mobile [22]-[25])
     "Create an emulator": {
@@ -30391,6 +30407,14 @@ TRANSLATIONS = {
         "fr": "{avd} tourne maintenant : rien n'est supprimé.",
         "en": "{avd} is running now: nothing is deleted.",
     },
+    "{avd} is running now: its data is not wiped.": {
+        "fr": "{avd} tourne maintenant : rien n'est effacé.",
+        "en": "{avd} is running now: its data is not wiped.",
+    },
+    "ps cannot be read, so {avd} may be running: nothing is done.": {
+        "fr": "ps ne se lit pas, {avd} tourne peut-être : rien n'est fait.",
+        "en": "ps cannot be read, so {avd} may be running: nothing is done.",
+    },
     "avdmanager did not delete {avd}:": {
         "fr": "avdmanager n'a pas supprimé {avd} :",
         "en": "avdmanager did not delete {avd}:",
@@ -30470,6 +30494,10 @@ TRANSLATIONS = {
     "The app is installed on {avd}.": {
         "fr": "L'application est installée sur {avd}.",
         "en": "The app is installed on {avd}.",
+    },
+    "{serial} is not the serial of an emulator: nothing is installed.": {
+        "fr": "Le numéro de série {serial} n'est pas celui d'un émulateur : rien n'est installé.",
+        "en": "{serial} is not the serial of an emulator: nothing is installed.",
     },
     "Launch it now? (y/N): ": {
         "fr": "La lancer maintenant ? (o/N) : ",
@@ -30571,6 +30599,14 @@ TRANSLATIONS = {
         "fr": "Nom d'instantané invalide : lettres, chiffres, _ et - seulement, sans - au début.",
         "en": "Invalid snapshot name: letters, digits, _ and - only, not starting with -.",
     },
+    "(name outside TODO)": {
+        "fr": "(nom hors TODO)",
+        "en": "(name outside TODO)",
+    },
+    "{name} is not a snapshot name TODO accepts: TODO does not send it to the console. Load or delete it from Extended controls › Snapshots of the emulator window.": {
+        "fr": "{name} n'est pas un nom d'instantané que TODO accepte : TODO ne l'envoie pas à la console. Chargez-le ou supprimez-le depuis Extended controls › Snapshots de la fenêtre de l'émulateur.",
+        "en": "{name} is not a snapshot name TODO accepts: TODO does not send it to the console. Load or delete it from Extended controls › Snapshots of the emulator window.",
+    },
     "The snapshot {name} of {avd} exists: saving replaces it.": {
         "fr": "L'instantané {name} de {avd} existe : l'enregistrer le remplace.",
         "en": "The snapshot {name} of {avd} exists: saving replaces it.",
@@ -30622,6 +30658,10 @@ TRANSLATIONS = {
     "Wi-Fi: {wifi}, mobile data: {data}": {
         "fr": "Wi-Fi : {wifi}, données mobiles : {data}",
         "en": "Wi-Fi: {wifi}, mobile data: {data}",
+    },
+    "(cut by airplane mode)": {
+        "fr": "(coupés par le mode avion)",
+        "en": "(cut by airplane mode)",
     },
     "Network: download {down}, upload {up}, latency {latency}": {
         "fr": "Réseau : réception {down}, envoi {up}, latence {latency}",

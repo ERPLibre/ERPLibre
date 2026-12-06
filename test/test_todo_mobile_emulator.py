@@ -31,7 +31,10 @@ Ce que ces tests gardent :
 - l'attente du démarrage dit « ready », « exited » ou « timeout », et
   Ctrl+C rend la main au menu sans rien arrêter ;
 - tout arrêter se confirme, et le redémarrage ne relance rien d'un
-  émulateur qui ne s'est pas arrêté ;
+  émulateur qui ne s'est pas arrêté ; l'arrêt montre sa progression, et
+  Ctrl+C pendant l'arrêt rend la main au menu sans rien relancer ;
+- l'état tient dans 100 colonnes, sans les colonnes vides à chaque
+  ligne ; outils, images et espace libre se lisent dans le même SDK ;
 - les images système installées se lisent dans le dossier du SDK, une
   installation interrompue ne compte pas, et la taille d'un paquet vient
   du cache de sdkmanager, sans réseau ;
@@ -48,7 +51,7 @@ Ce que ces tests gardent :
 - le mode de navigation se pose sur un `emulator-<port>` seul, une fois,
   au premier démarrage prêt, puis de nouveau après un effacement ;
 - supprimer et effacer ne visent qu'un AVD arrêté et ne partent qu'après
-  que son nom a été retapé ; télécharger montre le paquet et sa taille,
+  que son nom a été retapé, ps relu juste avant, illisible valant refus ; télécharger montre le paquet et sa taille,
   demande, puis laisse sdkmanager au terminal, qui demande la licence ;
 - l'application ne s'installe que par `adb install -r` sur un émulateur
   prêt, et seulement quand l'APK porte les bibliothèques natives de son
@@ -286,6 +289,22 @@ class LesAvd(unittest.TestCase):
         self.assertEqual(recent, emu.sdk_tool("avdmanager", {}, self.home))
         self.assertIsNone(emu.sdk_tool("sdkmanager", {}, self.home))
 
+    def test_the_sdk_of_a_tool_is_the_one_that_holds_it(self):
+        sans_outils = self.home / "sdk_sans_outils"
+        sans_outils.mkdir()
+        sdk = self.home / "Android" / "Sdk"
+        outil = executable(sdk / "cmdline-tools" / "latest" / "bin" / "avdmanager")
+        environ = {"ANDROID_SDK_ROOT": str(sans_outils)}
+        self.assertEqual(sans_outils, emu.sdk_root(environ, self.home))
+        self.assertEqual(outil, emu.sdk_tool("avdmanager", environ, self.home))
+        self.assertEqual(sdk, emu.sdk_of_tool(outil))
+        with (
+            mock.patch.dict(os.environ, environ, clear=True),
+            mock.patch.object(Path, "home", return_value=self.home),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            self.assertEqual((outil, sdk), TODO._mobile_emulator_sdk_tool("avdmanager"))
+
 
 class LesProcessus(unittest.TestCase):
     def test_parse_ps_keeps_the_emulator_programs(self):
@@ -299,8 +318,29 @@ class LesProcessus(unittest.TestCase):
         )
         self.assertEqual(4400, procs["Test_Gamma"].pid)
 
-    def test_ps_failure_is_empty(self):
-        self.assertEqual({}, emu.emulator_processes(run=FauxRun(lambda a: (1, ""))))
+    def test_unreadable_ps_is_none_not_empty(self):
+        self.assertIsNone(emu.emulator_processes(run=FauxRun(lambda a: (1, ""))))
+
+        def panne(_argv, **_kw):
+            raise OSError("ps")
+
+        self.assertIsNone(emu.emulator_processes(run=panne))
+        init = "    1      90000   12000 /sbin/init\n"
+        self.assertEqual({}, emu.emulator_processes(run=FauxRun(lambda a: (0, init))))
+
+    def test_boot_is_never_asked_to_a_phone(self):
+        run = FauxRun(lambda a: (0, "1\n"))
+        horloge = Horloge()
+        for serial in (USB, "192.0.2.10:5555", "emulator-5554\n", None):
+            with self.subTest(serial=serial):
+                self.assertFalse(emu.boot_completed(serial, run=run))
+                self.assertFalse(
+                    emu.wait_boot(
+                        serial, run=run, clock=horloge.clock, sleep=horloge.sleep
+                    )
+                )
+        self.assertEqual([], run.appels)
+        self.assertEqual(0, horloge.t)
 
     def test_screen_size_prefers_the_override(self):
         self.assertEqual("720x1280", emu.parse_screen_size(WM_SIZE))
@@ -506,6 +546,10 @@ class LeMenu(unittest.TestCase):
         alpha = next(i for i, l in enumerate(lignes) if "Test_Alpha_API_33" in l)
         omega = next(i for i, l in enumerate(lignes) if "Test_Omega" in l)
         self.assertLess(alpha, omega)
+        # L'AVD, puis son émulateur en marche dans le second tableau.
+        marche = " ".join(l for l in lignes if "Test_Alpha_API_33" in l)
+        self.assertEqual(2, sum("Test_Alpha_API_33" in l for l in lignes))
+        self.assertEqual(1, sum("Test_Omega" in l for l in lignes))
         for attendu in (
             "prêt",
             "emulator-5554",
@@ -516,10 +560,60 @@ class LeMenu(unittest.TestCase):
             "120.0.6099.230",
             "1080x1920",
         ):
-            self.assertIn(attendu, lignes[alpha])
+            self.assertIn(attendu, marche)
+        self.assertIn("prêt", lignes[alpha])
         self.assertIn("arrêté", lignes[omega])
         self.assertIn(todo_i18n.TRANSLATIONS[emu.CHECK_KVM]["fr"], sortie)
         self.assertIn(todo_i18n.TRANSLATIONS[emu.CMDLINE_TOOLS_MISSING]["fr"], sortie)
+
+    def test_the_table_fits_100_columns(self):
+        long_ = "ERPLibre_API_36_play_2"
+        statuts = [
+            emu.EmulatorStatus(
+                long_,
+                emu.AvdInfo(
+                    long_,
+                    api="36.1",
+                    abi="arm64-v8a",
+                    playstore=True,
+                    device="pixel_9_pro",
+                    size=12 * 1024**3,
+                ),
+                state="ready",
+                serial="emulator-5584",
+                pid=4194303,
+                uptime=99 * 3600,
+                rss_kb=7 * 1024**2,
+                webview="140.0.7339.207",
+                screen="1344x2992",
+            ),
+            emu.EmulatorStatus(
+                "ERPLibre_API_29",
+                emu.AvdInfo("ERPLibre_API_29", api="29", abi="x86_64"),
+                state="no_adb",
+                pid=4194302,
+                uptime=5,
+                rss_kb=1024,
+            ),
+        ]
+        for langue in ("fr", "en"):
+            with self.subTest(langue=langue):
+                todo_i18n._current_lang = langue
+                sortie = self.jouer(emu.Snapshot(statuts, [], Path("/inventé")))
+                for ligne in sortie.splitlines():
+                    self.assertLessEqual(len(ligne), 100, ligne)
+                self.assertIn("140.0.7339.207", sortie)
+
+    def test_columns_empty_for_every_row_are_dropped(self):
+        statuts = [
+            emu.EmulatorStatus(nom, emu.AvdInfo(nom, api="30", abi="x86_64"))
+            for nom in ("Test_Omega", "Test_Psi")
+        ]
+        sortie = self.jouer(emu.Snapshot(statuts, [], Path("/inventé")))
+        entete = sortie.splitlines()[1]
+        self.assertIn("API", entete)
+        for absent in ("Play", "PID", "WebView", "Série", "–"):
+            self.assertNotIn(absent, sortie)
 
     def test_no_avd_names_the_directory(self):
         sortie = self.jouer(emu.Snapshot([], [], Path("/inventé/avd")))
@@ -642,12 +736,12 @@ class Proc:
 class LAttenteDuDemarrage(unittest.TestCase):
     def poste(self, vu_apres=1, pret_apres=2, ps=""):
         """adb ne voit l'émulateur qu'au tour `vu_apres`, prêt au tour
-        `pret_apres` ; `ps` est la sortie de ps."""
+        `pret_apres` ; `ps` est la sortie de ps, None quand ps échoue."""
         tours = {"devices": 0, "boot": 0}
 
         def repondre(argv):
             if argv[0] == "ps":
-                return 0, ps
+                return (0, ps) if ps is not None else (1, "")
             if argv[1:] == ["devices", "-l"]:
                 tours["devices"] += 1
                 if tours["devices"] <= vu_apres:
@@ -694,6 +788,10 @@ class LAttenteDuDemarrage(unittest.TestCase):
         issue, _vus = self.attendre(self.poste(), Proc(code=0))
         self.assertEqual(("exited", None), issue)
 
+    def test_launcher_gone_and_ps_unreadable_keeps_waiting(self):
+        issue, _vus = self.attendre(self.poste(ps=None), Proc(code=0))
+        self.assertEqual("ready", issue[0])
+
     def test_timeout(self):
         issue, vus = self.attendre(self.poste(pret_apres=10**6), Proc(), timeout=10)
         self.assertEqual(("timeout", "emulator-5554"), issue)
@@ -735,6 +833,21 @@ class LArret(unittest.TestCase):
         (arrete, moyen, _m), kill = self.arreter(self.poste())
         self.assertEqual((True, "console"), (arrete, moyen))
         kill.assert_not_called()
+
+    def test_progress_while_it_writes_its_snapshot(self):
+        horloge = Horloge()
+        vus = []
+        emu.stop_and_wait(
+            "Test_Alpha_API_33",
+            serial="emulator-5554",
+            pid=4242,
+            run=self.poste(ps_apres=(QEMU, QEMU, "")),
+            kill=mock.Mock(),
+            clock=horloge.clock,
+            sleep=horloge.sleep,
+            progress=vus.append,
+        )
+        self.assertEqual([0, 1], vus)
 
     def test_sigterm_to_its_own_pid_when_the_console_fails(self):
         run = self.poste(kill_ok=False, ps_apres=(QEMU, QEMU, ""))
@@ -885,9 +998,32 @@ class LeMenuDemarrerArreter(unittest.TestCase):
         sortie = self.jouer("_mobile_emulator_stop", ["2"])
         self.assertNotIn("Test_Omega", sortie)
         self.stop.assert_called_once_with(
-            "Test_Gamma", serial=None, pid=4400, adb="adb"
+            "Test_Gamma", serial=None, pid=4400, adb="adb", progress=mock.ANY
         )
         self.assertIn("Test_Gamma arrêté par sa console", sortie)
+
+    def test_stop_shows_its_progress(self):
+        def arreter(_avd, **kw):
+            kw["progress"](12)
+            return True, "console", ""
+
+        self.stop.side_effect = arreter
+        sortie = self.jouer("_mobile_emulator_stop", ["2"])
+        self.assertIn("12 s, attente de l'arrêt de Test_Gamma", sortie)
+        self.assertIn("Test_Gamma arrêté par sa console", sortie)
+
+    def test_ctrl_c_during_stop_all_returns_to_the_menu(self):
+        self.stop.side_effect = KeyboardInterrupt
+        sortie = self.jouer("_mobile_emulators_stop_all", ["o"])
+        self.assertEqual(1, self.stop.call_count)
+        self.assertIn("Test_Alpha_API_33 est peut-être encore en train", sortie)
+
+    def test_ctrl_c_during_restart_starts_nothing(self):
+        self.stop.side_effect = KeyboardInterrupt
+        sortie = self.jouer("_mobile_emulator_restart", ["1", "", ""])
+        self.assertIn("peut-être encore en train", sortie)
+        self.assertNotIn("Redémarrage annulé", sortie)
+        self.start.assert_not_called()
 
     def test_stop_all_confirmed(self):
         self.jouer("_mobile_emulators_stop_all", [""])
@@ -906,10 +1042,24 @@ class LeMenuDemarrerArreter(unittest.TestCase):
         sortie = self.jouer("_mobile_emulator_restart", ["1", ""])
         self.assertIn("sans fenêtre, démarrage à froid", sortie)
         self.stop.assert_called_once_with(
-            "Test_Alpha_API_33", serial="emulator-5554", pid=4242, adb="adb"
+            "Test_Alpha_API_33",
+            serial="emulator-5554",
+            pid=4242,
+            adb="adb",
+            progress=mock.ANY,
         )
         options = self.start.call_args.kwargs
         self.assertEqual((False, True), (options["window"], options["cold_boot"]))
+
+    def test_restart_without_display_forces_headless(self):
+        mobile_adb.save_memory(
+            self.racine,
+            emu.remember_options({}, "Test_Alpha_API_33", True, False),
+        )
+        with mock.patch.dict(os.environ, {"DISPLAY": "", "WAYLAND_DISPLAY": ""}):
+            sortie = self.jouer("_mobile_emulator_restart", ["1", ""])
+        self.assertIn("sans fenêtre, démarrage rapide", sortie)
+        self.assertFalse(self.start.call_args.kwargs["window"])
 
     def test_restart_asks_without_a_record(self):
         self.jouer("_mobile_emulator_restart", ["1", "", ""])
@@ -1416,7 +1566,8 @@ class LeMenuGererLesAvd(unittest.TestCase):
         )
         pile.enter_context(mock.patch.dict(os.environ, {"DISPLAY": ":0"}))
         patch("sdk_root", return_value=self.sdk)
-        patch("sdk_tool", side_effect=lambda nom: Path("/sdk/bin") / nom)
+        self.outils = self.sdk / "cmdline-tools" / "latest" / "bin"
+        patch("sdk_tool", side_effect=lambda nom: self.outils / nom)
         patch("avd_home", return_value=self.avd)
         patch("sdk_cache", return_value=self.cache)
         patch("host_abi", return_value="x86_64")
@@ -1514,7 +1665,7 @@ class LeMenuGererLesAvd(unittest.TestCase):
             sortie,
         )
         self.create.assert_called_once_with(
-            Path("/sdk/bin/avdmanager"),
+            self.outils / "avdmanager",
             "ERPLibre_API_29",
             "system-images;android-29;google_apis;x86_64",
             "testphone_3_xl",
@@ -1711,7 +1862,7 @@ class LeMenuGererLesAvd(unittest.TestCase):
         paquet = "system-images;android-35;google_apis_playstore;x86_64"
         self.assertIn("inconnue, sdkmanager n'a pas encore listé", sortie)
         self.terminal.assert_called_once_with(
-            [str(Path("/sdk/bin/sdkmanager")), paquet], check=False
+            [str(self.outils / "sdkmanager"), paquet], check=False
         )
         self.assertIn(f"Image système installée : {paquet}", sortie)
 
@@ -1742,7 +1893,7 @@ class LeMenuGererLesAvd(unittest.TestCase):
             self.racine, emu.remember_options({}, "Test_Omega", True, False)
         )
         sortie = self.jouer("_mobile_emulator_delete", ["1", "Test_Omega"])
-        self.delete.assert_called_once_with(Path("/sdk/bin/avdmanager"), "Test_Omega")
+        self.delete.assert_called_once_with(self.outils / "avdmanager", "Test_Omega")
         self.assertIn("Test_Omega est supprimé", sortie)
         self.assertNotIn("Test_Omega", self.memoire()["emulators"])
 
@@ -1756,10 +1907,29 @@ class LeMenuGererLesAvd(unittest.TestCase):
         self.assertIn("rien n'est supprimé", sortie)
         self.delete.assert_not_called()
 
+    def test_delete_refused_when_ps_is_unreadable(self):
+        with mock.patch.object(emu, "emulator_processes", return_value=None):
+            sortie = self.jouer("_mobile_emulator_delete", ["1", "Test_Omega"])
+        self.assertIn("ps ne se lit pas", sortie)
+        self.delete.assert_not_called()
+
     # Effacer les données
 
     def test_wipe_needs_the_typed_name(self):
         self.assertIn("Rien à faire", self.jouer("_mobile_emulator_wipe", ["1", ""]))
+        self.start.assert_not_called()
+
+    def test_wipe_refused_when_it_started_meanwhile_or_ps_is_unreadable(self):
+        for processus, attendu in (
+            ({"Test_Omega": emu.ProcInfo(1, 1, 1)}, "rien n'est effacé"),
+            (None, "ps ne se lit pas"),
+        ):
+            with (
+                self.subTest(attendu=attendu),
+                mock.patch.object(emu, "emulator_processes", return_value=processus),
+            ):
+                sortie = self.jouer("_mobile_emulator_wipe", ["1", "Test_Omega", ""])
+                self.assertIn(attendu, sortie)
         self.start.assert_not_called()
 
     def test_wipe_starts_with_wipe_data_and_sets_the_navigation_again(self):
@@ -2083,6 +2253,18 @@ class LeMenuApplication(unittest.TestCase):
         self.assertIn("ne désinstalle jamais", sortie)
         self.assertEqual(1, self.install.call_count)
 
+    def test_install_refuses_a_phone_serial(self):
+        ecrire_apk(self.apk, ["x86_64"])
+        self.todo._mobile_emulator_pick_ready = lambda: emu.EmulatorStatus(
+            "Test_Faux",
+            emu.AvdInfo("Test_Faux", abi="x86_64"),
+            state="ready",
+            serial=USB,
+        )
+        sortie = self.jouer("_mobile_emulator_install_app", [])
+        self.assertIn("n'est pas celui d'un émulateur", sortie)
+        self.install.assert_not_called()
+
     def test_no_ready_emulator_nor_phone(self):
         ecrire_apk(self.apk, ["x86_64"])
         self.statuts = [
@@ -2233,6 +2415,16 @@ class LesInstantanes(unittest.TestCase):
             [], emu.parse_snapshot_list("There is no snapshot available.\nOK\n")
         )
 
+    def test_a_name_with_spaces_is_read_whole(self):
+        ligne = (
+            "--        Un essai              398M 2026-01-03 04:05:06   00:02:00.000\n"
+        )
+        self.assertEqual(
+            [emu.AvdSnapshot("Un essai", "398M 2026-01-03 04:05:06 00:02:00.000")],
+            emu.parse_snapshot_list(ligne),
+        )
+        self.assertFalse(emu.is_snapshot_name("Un essai"))
+
     def test_list_and_loaded(self):
         run = FauxRun(
             lambda argv: (
@@ -2376,6 +2568,10 @@ class LaSimulation(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("Security exception", message)
         self.assertEqual(2, len(run.appels))
+
+    def test_missing_cmd_implementation_fails(self):
+        run = FauxRun(lambda argv: (0, "No shell command implementation.\n"))
+        self.assertFalse(emu.set_airplane("emulator-5554", True, run=run)[0])
 
     def test_profiles(self):
         emu.set_network_profile("emulator-5554", "edge", run=self.run)
@@ -2564,6 +2760,18 @@ class LeMenuInstantanesSimulation(unittest.TestCase):
         self.jouer("_mobile_emulator_snapshots", ["3", "1", "default_boot", ""])
         self.delete.assert_called_once_with("emulator-5554", "default_boot", adb="adb")
 
+    def test_a_name_todo_cannot_send_is_flagged_and_refused_at_once(self):
+        self.liste.return_value = (
+            True,
+            [emu.AvdSnapshot("Un essai", "398M"), emu.AvdSnapshot("default_boot")],
+            "",
+        )
+        sortie = self.jouer("_mobile_emulator_snapshots", ["3", "1", "2", "1", ""])
+        self.assertIn("[1] Un essai  398M  (nom hors TODO)", sortie)
+        self.assertIn("TODO ne l'envoie pas à la console", sortie)
+        self.delete.assert_not_called()
+        self.load.assert_not_called()
+
     def test_console_refusal_is_shown(self):
         self.delete.return_value = (False, "KO: snapshot busy")
         sortie = self.jouer(
@@ -2587,6 +2795,14 @@ class LeMenuInstantanesSimulation(unittest.TestCase):
         self.assertIn("100 %, en charge, chargeur branché", avant)
         self.assertIn("Wi-Fi : désactivé", apres)
         self.assertEqual(2, self.etat.call_count)
+
+    def test_airplane_mode_explains_the_network_line(self):
+        self.etat.side_effect = None
+        self.etat.return_value = emu.SimulationState(
+            True, True, True, 0, 0, 0, 0, True, "charging", 100
+        )
+        sortie = self.jouer("_mobile_emulator_simulate", [""])
+        self.assertIn("données mobiles : activé (coupés par le mode avion)", sortie)
 
     def test_every_action(self):
         self.etat.side_effect = None

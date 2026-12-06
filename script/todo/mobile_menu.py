@@ -129,6 +129,20 @@ def _colonnes(lignes):
     ]
 
 
+def _sans_colonnes_vides(lignes, vide="–"):
+    """Les `lignes` d'un tableau (l'en-tête d'abord) sans les colonnes dont
+    chaque cellule sous l'en-tête vaut `vide` ; la première colonne, qui
+    nomme la ligne, reste toujours."""
+    if len(lignes) < 2:
+        return lignes
+    gardees = [
+        i
+        for i in range(len(lignes[0]))
+        if i == 0 or any(ligne[i] != vide for ligne in lignes[1:])
+    ]
+    return [[ligne[i] for i in gardees] for ligne in lignes]
+
+
 # L'état de batterie que lit mobile_emulator.parse_power_display -> sa clé
 # de traduction.
 ETATS_BATTERIE = {
@@ -324,31 +338,38 @@ class MobileMenuMixin:
 
     def _mobile_emulators_status(self):
         """L'état des émulateurs, en lecture seule : une ligne par AVD,
-        ceux qui tournent d'abord (mobile_emulator.snapshot), puis chaque
+        ceux qui tournent d'abord (mobile_emulator.snapshot), puis un
+        second tableau pour les émulateurs en marche, puis chaque
         vérification de l'environnement, suivie de son conseil quand elle
-        échoue. Rien ne démarre, ne s'arrête ni ne s'écrit."""
+        échoue. Deux tableaux de sept colonnes, sans celles qui sont vides
+        à chaque ligne, tiennent dans 100 colonnes là où un seul de treize
+        en prendrait plus de 120. Rien ne démarre, ne s'arrête ni ne
+        s'écrit."""
         print(f"{t('Emulator status')}")
         instantane = mobile_emulator.snapshot()
         if instantane.statuses:
-            entete = [
-                "AVD",
-                "API",
-                "ABI",
-                "Play",
-                t("Profile"),
-                t("Disk"),
-                t("State"),
-                t("Serial"),
-                "PID",
-                t("Uptime"),
-                "RAM",
-                "WebView",
-                t("Screen"),
-            ]
+            entete = ["AVD", "API", "ABI", "Play", t("Profile"), t("Disk"), t("State")]
             lignes = [entete]
             lignes += [self._mobile_emulator_row(s) for s in instantane.statuses]
-            for ligne in _colonnes(lignes):
+            for ligne in _colonnes(_sans_colonnes_vides(lignes)):
                 print(f"  {ligne}")
+            en_marche = [s for s in instantane.statuses if s.state != "stopped"]
+            if en_marche:
+                print()
+                print(f"  {t('Running emulators')}")
+                entete = [
+                    "AVD",
+                    t("Serial"),
+                    "PID",
+                    t("Emulator column: uptime"),
+                    "RAM",
+                    "WebView",
+                    t("Screen"),
+                ]
+                lignes = [entete]
+                lignes += [self._mobile_emulator_run_row(s) for s in en_marche]
+                for ligne in _colonnes(_sans_colonnes_vides(lignes)):
+                    print(f"  {ligne}")
         else:
             print(
                 f"  {t('No AVD in {path}: create one with Android Studio › Device Manager, or avdmanager create avd.').format(path=instantane.avd_dir)}"
@@ -363,24 +384,34 @@ class MobileMenuMixin:
 
     @staticmethod
     def _mobile_emulator_row(statut):
-        """Les cellules d'un mobile_emulator.EmulatorStatus ; « – » pour
-        ce qui ne s'applique pas à un émulateur arrêté, « ? » pour ce que
-        les fichiers de l'AVD ne disent pas."""
+        """Les cellules de l'AVD d'un mobile_emulator.EmulatorStatus et son
+        état ; « – » sans Play Store, « ? » pour ce que les fichiers de
+        l'AVD ne disent pas."""
         avd = statut.avd or mobile_emulator.AvdInfo(statut.name)
-        vide = "–"
-        en_marche = statut.pid is not None
         return [
             statut.name,
             avd.api or "?",
             avd.abi or "?",
-            "✓" if avd.playstore else vide,
+            "✓" if avd.playstore else "–",
             avd.device or "?",
             mobile_emulator.format_size(avd.size),
             t(ETATS_EMULATEUR.get(statut.state, statut.state)),
+        ]
+
+    @staticmethod
+    def _mobile_emulator_run_row(statut):
+        """Les cellules de l'émulateur en marche d'un
+        mobile_emulator.EmulatorStatus : numéro de série, processus,
+        WebView et écran ; « – » pour ce qui ne se lit pas encore (pas de
+        processus vu, pas d'adb, Android qui démarre)."""
+        vide = "–"
+        processus = statut.pid is not None
+        return [
+            statut.name,
             statut.serial or vide,
-            str(statut.pid) if en_marche else vide,
-            mobile_emulator.format_uptime(statut.uptime) if en_marche else vide,
-            mobile_emulator.format_size(statut.rss_kb * 1024) if en_marche else vide,
+            str(statut.pid) if processus else vide,
+            mobile_emulator.format_uptime(statut.uptime) if processus else vide,
+            mobile_emulator.format_size(statut.rss_kb * 1024) if processus else vide,
             statut.webview or vide,
             statut.screen or vide,
         ]
@@ -412,11 +443,16 @@ class MobileMenuMixin:
         demarrage = t("cold boot") if cold_boot else t("quick boot")
         return f"{fenetre}, {demarrage}"
 
+    @staticmethod
+    def _mobile_has_display():
+        """Vrai quand une fenêtre peut s'ouvrir : $DISPLAY ou
+        $WAYLAND_DISPLAY non vide."""
+        return bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
+
     def _mobile_emulator_ask_window(self):
         """Vrai quand l'émulateur part avec une fenêtre. Sans affichage
-        ($DISPLAY et $WAYLAND_DISPLAY vides), il part sans, sans le
-        demander."""
-        if os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"):
+        (_mobile_has_display), il part sans, sans le demander."""
+        if self._mobile_has_display():
             return not self._is_yes(input(t("Without a window (headless)? (y/N): ")))
         print(f"  {t('No display: the emulator starts without a window.')}")
         return False
@@ -448,11 +484,12 @@ class MobileMenuMixin:
         """Lance `avd` avec ses options, retient celles-ci pour le
         redémarrage, puis suit son démarrage sur une ligne de progression.
         `wipe_data` remet d'abord ses données à l'état d'usine
-        (`-wipe-data`) ; ce lancement-là ne se retient pas. Prêt, il reçoit le mode de
-        navigation qui reste à lui poser (_mobile_emulator_apply_navigation).
-        Ctrl+C rend la main au menu : l'émulateur, dans sa propre session,
-        continue de démarrer. Rend l'issue de wait_started, None quand rien
-        n'a pu partir ou après Ctrl+C."""
+        (`-wipe-data`) ; ce lancement-là ne se retient pas. Prêt, il
+        reçoit le mode de navigation qui reste à lui poser
+        (_mobile_emulator_apply_navigation). Ctrl+C rend la main au menu :
+        l'émulateur, dans sa propre session, continue de démarrer. Rend
+        l'issue de wait_started, None quand rien n'a pu partir ou après
+        Ctrl+C."""
         options = self._mobile_emulator_options_label(window, cold_boot)
         if wipe_data:
             options += f", {t('data wiped')}"
@@ -560,19 +597,40 @@ class MobileMenuMixin:
     @staticmethod
     def _mobile_emulator_halt(statut):
         """Arrête l'émulateur de `statut` (mobile_emulator.stop_and_wait)
-        et dit comment ; rend vrai quand il est arrêté. Un numéro de série
-        hors `emulator-<port>` est refusé sans commande."""
+        et dit comment, une ligne de progression pendant l'attente ; rend
+        vrai quand il est arrêté, faux sinon. Un numéro de série hors
+        `emulator-<port>` est refusé sans commande. Ctrl+C rend None après
+        avoir dit que l'émulateur peut encore être en train de s'arrêter :
+        l'appelant rend alors la main au menu."""
         print(f"  {t('Stopping {avd}…').format(avd=statut.name)}")
+        ligne = []
+
+        def progression(secondes):
+            texte = t("{seconds}s, waiting for {avd} to stop").format(
+                seconds=int(secondes), avd=statut.name
+            )
+            print(f"\r  ⏳ {texte}\033[K", end="", flush=True)
+            ligne[:] = [True]
+
         try:
             arrete, moyen, message = mobile_emulator.stop_and_wait(
                 statut.name,
                 serial=statut.serial,
                 pid=statut.pid,
                 adb=mobile_adb.adb_path(),
+                progress=progression,
             )
         except ValueError as e:
             print(f"  ⚠ {e}")
             return False
+        except KeyboardInterrupt:
+            print()
+            print(
+                f"  {t('Back to the menu: {avd} may still be stopping.').format(avd=statut.name)}"
+            )
+            return None
+        if ligne:
+            print()
         if arrete:
             cles = {
                 "console": "{avd} stopped through its console.",
@@ -607,13 +665,15 @@ class MobileMenuMixin:
         if not self._is_yes(input(invite.format(count=len(en_marche)))):
             return
         for statut in en_marche:
-            self._mobile_emulator_halt(statut)
+            if self._mobile_emulator_halt(statut) is None:
+                return
 
     def _mobile_emulator_restart(self):
         """Arrête un émulateur en marche puis le relance : avec les
         options retenues à son dernier lancement par le menu quand on les
-        garde, sinon avec celles qu'on donne. Rien ne repart s'il ne
-        s'est pas arrêté."""
+        garde, sinon avec celles qu'on donne. Sans affichage, une fenêtre
+        retenue cède la place au mode sans fenêtre. Rien ne repart s'il
+        ne s'est pas arrêté, ni après Ctrl+C pendant l'arrêt."""
         emulateur = self._mobile_emulator_tools()
         if emulateur is None:
             return
@@ -626,6 +686,9 @@ class MobileMenuMixin:
         retenues = mobile_emulator.remembered_options(
             mobile_adb.load_memory(RACINE), statut.name
         )
+        if retenues is not None and retenues[0] and not self._mobile_has_display():
+            print(f"  {t('No display: the emulator starts without a window.')}")
+            retenues = (False, retenues[1])
         if retenues is not None:
             invite = t(
                 "Restart with the options of its last start ({options})? (Y/n): "
@@ -634,7 +697,10 @@ class MobileMenuMixin:
             if self._is_no(input(invite.format(options=libelle))):
                 retenues = None
         options = retenues or self._mobile_emulator_ask_options()
-        if not self._mobile_emulator_halt(statut):
+        arrete = self._mobile_emulator_halt(statut)
+        if arrete is None:
+            return
+        if not arrete:
             print(f"  {t('Restart cancelled: the emulator did not stop.')}")
             return
         self._mobile_emulator_launch(emulateur, statut.name, *options)
@@ -671,17 +737,18 @@ class MobileMenuMixin:
 
     @staticmethod
     def _mobile_emulator_sdk_tool(nom):
-        """Le chemin de `nom` (sdkmanager, avdmanager) et la racine du SDK ;
-        (None, None) après avoir dit ce qui manque."""
-        racine = mobile_emulator.sdk_root()
-        if racine is None:
-            print(f"  ⚠ {t(mobile_emulator.SDK_MISSING)}")
-            return None, None
+        """Le chemin de `nom` (sdkmanager, avdmanager) et la racine du SDK
+        qui le porte (mobile_emulator.sdk_of_tool) : l'outil, les images
+        et l'espace libre lus ensuite visent le même SDK. (None, None)
+        après avoir dit ce qui manque, le SDK ou ses Command-line Tools."""
         chemin = mobile_emulator.sdk_tool(nom)
-        if chemin is None:
+        if chemin is not None:
+            return chemin, mobile_emulator.sdk_of_tool(chemin)
+        if mobile_emulator.sdk_root() is None:
+            print(f"  ⚠ {t(mobile_emulator.SDK_MISSING)}")
+        else:
             print(f"  ⚠ {t(mobile_emulator.CMDLINE_TOOLS_MISSING)}")
-            return None, None
-        return chemin, racine
+        return None, None
 
     @staticmethod
     def _mobile_emulator_confirm_name(nom, avertissement):
@@ -1065,6 +1132,23 @@ class MobileMenuMixin:
                 f"  ⚠ {t('sdkmanager ended with code {code}; the image is not installed.').format(code=code)}"
             )
 
+    @staticmethod
+    def _mobile_emulator_still_stopped(nom, refus):
+        """Vrai quand ps, relu à l'instant, ne voit aucun émulateur porter
+        `nom`. Sinon dit pourquoi rien ne se fait, `refus` (clé de
+        traduction, `{avd}` à remplir) quand l'AVD tourne : un ps illisible
+        compte comme un AVD peut-être en marche, et refuse aussi."""
+        processus = mobile_emulator.emulator_processes()
+        if processus is None:
+            print(
+                f"  ⚠ {t('ps cannot be read, so {avd} may be running: nothing is done.').format(avd=nom)}"
+            )
+            return False
+        if nom in processus:
+            print(f"  ⚠ {t(refus).format(avd=nom)}")
+            return False
+        return True
+
     def _mobile_emulator_pick_stopped(self, message):
         """Un AVD arrêté choisi par son numéro ; None après avoir affiché
         `message` quand aucun ne l'est, ou sur Entrée."""
@@ -1078,7 +1162,8 @@ class MobileMenuMixin:
         """Supprime un AVD arrêté, choisi par son numéro, après que son nom
         a été retapé : `avdmanager delete avd` retire son `.ini` et son
         dossier. ps est relu juste avant : un émulateur parti entre-temps
-        sur cet AVD annule tout. Son souvenir dans le menu part avec lui."""
+        sur cet AVD, ou un ps illisible, annule tout. Son souvenir dans le
+        menu part avec lui."""
         avdmanager, _sdk = self._mobile_emulator_sdk_tool("avdmanager")
         if avdmanager is None:
             return
@@ -1096,10 +1181,9 @@ class MobileMenuMixin:
         ).format(avd=statut.name, path=chemin or "?", size=taille)
         if not self._mobile_emulator_confirm_name(statut.name, avertissement):
             return
-        if statut.name in mobile_emulator.emulator_processes():
-            print(
-                f"  ⚠ {t('{avd} is running now: nothing is deleted.').format(avd=statut.name)}"
-            )
+        if not self._mobile_emulator_still_stopped(
+            statut.name, "{avd} is running now: nothing is deleted."
+        ):
             return
         try:
             ok, sortie = mobile_emulator.delete_avd(avdmanager, statut.name)
@@ -1126,7 +1210,8 @@ class MobileMenuMixin:
         """Efface les données d'un AVD arrêté, choisi par son numéro, après
         que son nom a été retapé : il démarre avec `-wipe-data`, la manière
         que documente l'émulateur, qui remet sa partition de données à
-        l'état d'usine de l'image. Le mode de navigation retenu se pose de
+        l'état d'usine de l'image. ps est relu juste avant le lancement,
+        comme pour supprimer. Le mode de navigation retenu se pose de
         nouveau quand il est prêt."""
         emulateur = self._mobile_emulator_tools()
         if emulateur is None:
@@ -1152,6 +1237,10 @@ class MobileMenuMixin:
                 )
             except OSError as e:
                 print(f"  ⚠ {t('The start options could not be remembered:')} {e}")
+        if not self._mobile_emulator_still_stopped(
+            statut.name, "{avd} is running now: its data is not wiped."
+        ):
+            return
         self._mobile_emulator_launch(
             emulateur, statut.name, window, True, wipe_data=True
         )
@@ -1211,6 +1300,11 @@ class MobileMenuMixin:
             return
         statut = self._mobile_emulator_pick_ready()
         if statut is None:
+            return
+        if not mobile_emulator.is_emulator_serial(statut.serial):
+            print(
+                f"  ⚠ {t('{serial} is not the serial of an emulator: nothing is installed.').format(serial=statut.serial)}"
+            )
             return
         info = apk.stat()
         date = datetime.datetime.fromtimestamp(info.st_mtime)
@@ -1358,8 +1452,12 @@ class MobileMenuMixin:
         print(f"  {t('Snapshots of {avd}:').format(avd=statut.name)}")
         if not instantanes:
             print(f"    {t('No snapshot.')}")
+        hors_todo = t("(name outside TODO)")
         for i, instantane in enumerate(instantanes, 1):
-            print(f"    [{i}] {instantane.name}  {instantane.detail}".rstrip())
+            ligne = f"[{i}] {instantane.name}  {instantane.detail}".rstrip()
+            if not mobile_emulator.is_snapshot_name(instantane.name):
+                ligne += f"  {hors_todo}"
+            print(f"    {ligne}")
         charge = mobile_emulator.snapshot_loaded(statut.serial, adb=adb)
         if charge:
             print(f"  {t('Loaded in this session:')} {charge}")
@@ -1368,12 +1466,22 @@ class MobileMenuMixin:
     def _mobile_emulator_snapshot_pick(self, instantanes):
         """L'instantané choisi parmi `instantanes` par son numéro ; None
         sur Entrée, une réponse hors liste, ou après l'avoir dit quand il
-        n'y en a aucun."""
+        n'y en a aucun. Un nom hors mobile_emulator.is_snapshot_name (fait
+        par un autre outil) rend None aussitôt, avant toute confirmation :
+        la console ne le recevrait pas."""
         if not instantanes:
             print(f"  {t('No snapshot.')}")
             return None
         reponse = input(t("Snapshot number, Enter to cancel: ")).strip()
-        return self._mobile_number(instantanes, reponse)
+        instantane = self._mobile_number(instantanes, reponse)
+        if instantane is not None and not mobile_emulator.is_snapshot_name(
+            instantane.name
+        ):
+            print(
+                f"  ⚠ {t('{name} is not a snapshot name TODO accepts: TODO does not send it to the console. Load or delete it from Extended controls › Snapshots of the emulator window.').format(name=instantane.name)}"
+            )
+            return None
+        return instantane
 
     @staticmethod
     def _mobile_emulator_result(ok, message):
@@ -1512,11 +1620,16 @@ class MobileMenuMixin:
             chargeur = "?"
         else:
             chargeur = t("plugged in") if etat.ac else t("unplugged")
+        reseau = t("Wi-Fi: {wifi}, mobile data: {data}").format(
+            wifi=actif(etat.wifi), data=actif(etat.data)
+        )
+        if etat.airplane:
+            # Le mode avion coupe les radios sans remettre à 0 le réglage
+            # mobile_data que la ligne lit : « activé » y resterait seul.
+            reseau += f" {t('(cut by airplane mode)')}"
         lignes = [
             t("Airplane mode: {value}").format(value=actif(etat.airplane)),
-            t("Wi-Fi: {wifi}, mobile data: {data}").format(
-                wifi=actif(etat.wifi), data=actif(etat.data)
-            ),
+            reseau,
             t("Network: download {down}, upload {up}, latency {latency}").format(
                 down=debit(etat.down_bps), up=debit(etat.up_bps), latency=latence
             ),
@@ -1624,9 +1737,7 @@ class MobileMenuMixin:
         """Le chemin d'adb, ou None après avoir dit comment l'installer."""
         adb = mobile_adb.adb_path()
         if not adb:
-            print(
-                f"  ⚠ {t('adb is not installed: install the adb package of the distribution (adb or android-tools-adb), or the platform-tools of the Android SDK.')}"
-            )
+            print(f"  ⚠ {t(mobile_emulator.ADB_MISSING)}")
         return adb
 
     @staticmethod

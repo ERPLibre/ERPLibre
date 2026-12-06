@@ -29,8 +29,8 @@ Garde-fous :
 
 - une commande adb d'ici ne vise qu'un numéro de série de la forme
   `emulator-<port>`, hors les lectures de phone_profile : stop_emulator
-  refuse les autres avant toute commande, et les lectures d'état les
-  sautent ;
+  refuse les autres avant toute commande, et les lectures d'état
+  (boot_completed, wait_boot compris) les sautent ;
 - start_emulator ne lance, par défaut, qu'un AVD du préfixe
   `ERPLibre_` : le banc s'en tient là, le menu lève le préfixe ;
 - un signal ne part que vers le PID d'un processus d'émulateur dont la
@@ -51,9 +51,9 @@ Garde-fous :
   sert refusent, avant toute commande, un numéro de série hors
   `emulator-<port>`, et les instantanés un nom hors is_snapshot_name ;
 - les lectures (read_avds, statuses, environment, installed_images,
-  package_size, snapshot_list, simulation_state) n'écrivent rien, et rien ici ne télécharge : le menu
-  lance sdkmanager au terminal, qui demande lui-même l'acceptation des
-  licences.
+  package_size, snapshot_list, simulation_state) n'écrivent rien, et
+  rien ici ne télécharge : le menu lance sdkmanager au terminal, qui
+  demande lui-même l'acceptation des licences.
 """
 
 import dataclasses
@@ -284,6 +284,15 @@ def sdk_tool(name, environ=None, home=None):
     return None
 
 
+def sdk_of_tool(tool):
+    """La racine du SDK qui porte l'outil `tool`, chemin rendu par
+    sdk_tool (`<sdk>/cmdline-tools/<version>/bin/<name>`). Les images
+    système et l'espace libre se lisent sous elle : c'est là que
+    sdkmanager installe et qu'avdmanager cherche, quand bien même une
+    racine sans Command-line Tools passe avant dans sdk_roots."""
+    return Path(tool).parents[3]
+
+
 def user_home(environ=None, home=None):
     """Le dossier des réglages Android de l'utilisateur, dans l'ordre que
     suivent les outils du SDK : $ANDROID_USER_HOME, $ANDROID_EMULATOR_HOME
@@ -472,7 +481,10 @@ def avd_of(serial, adb="adb", run=None):
 def boot_completed(serial, adb="adb", run=None):
     """Vrai quand Android a fini de démarrer sur `serial`
     (`sys.boot_completed` vaut « 1 ») ; faux tant qu'il démarre ou
-    qu'adb ne le joint pas."""
+    qu'adb ne le joint pas. Un numéro de série hors `emulator-<port>`
+    rend faux sans commande."""
+    if not is_emulator_serial(serial):
+        return False
     code, sortie = mobile_adb.lancer(
         adb,
         ["-s", serial, "shell", "getprop", "sys.boot_completed"],
@@ -494,7 +506,11 @@ def wait_boot(
     """Interroge boot_completed toutes les `interval` secondes jusqu'à ce
     qu'il réponde vrai (rend True) ou que `timeout` secondes passent
     (rend False). Une dernière question part à l'échéance ; aucune attente
-    ne la dépasse. `clock` et `sleep` se remplacent dans les tests."""
+    ne la dépasse. Un numéro de série hors `emulator-<port>` rend False
+    aussitôt, sans commande ni attente. `clock` et `sleep` se remplacent
+    dans les tests."""
+    if not is_emulator_serial(serial):
+        return False
     fin = clock() + timeout
     while True:
         if boot_completed(serial, adb=adb, run=run):
@@ -547,17 +563,22 @@ def wait_exit(
     clock=time.monotonic,
     sleep=time.sleep,
     interval=1,
+    progress=None,
 ):
     """Attend que le processus `pid` ne porte plus l'AVD `avd`
     (process_avd) : rend True dès qu'il est parti, False après `timeout`
-    secondes. Un PID repris par un autre programme compte comme parti."""
-    fin = clock() + timeout
+    secondes. Un PID repris par un autre programme compte comme parti.
+    `progress(secondes)` est appelé à chaque tour où il le porte encore."""
+    debut = clock()
+    fin = debut + timeout
     while True:
         if process_avd(pid, run=run) != avd:
             return True
         reste = fin - clock()
         if reste <= 0:
             return False
+        if progress:
+            progress(clock() - debut)
         sleep(min(interval, reste))
 
 
@@ -572,6 +593,7 @@ def stop_and_wait(
     sleep=time.sleep,
     timeout=60,
     term_timeout=20,
+    progress=None,
 ):
     """Arrête l'émulateur de l'AVD `avd` et attend son processus ; rend
     (arrêté, moyen, message adb).
@@ -584,7 +606,8 @@ def stop_and_wait(
     a relu que ce PID porte bien `avd`. `moyen` vaut « console »,
     « sigterm » ou « » (parti de lui-même, ou rien n'a pu partir).
 
-    Sans `pid` (ps n'a rien vu), seul le verdict de la console compte."""
+    Sans `pid` (ps n'a rien vu), seul le verdict de la console compte.
+    `progress(secondes)` suit chaque attente (wait_exit)."""
     if serial is not None and not is_emulator_serial(serial):
         raise ValueError(f"not an emulator serial: {serial!r}")
     console, message = False, ""
@@ -593,7 +616,7 @@ def stop_and_wait(
     moyen = "console" if console else ""
     if pid is None:
         return console, moyen, message
-    attente = {"run": run, "clock": clock, "sleep": sleep}
+    attente = {"run": run, "clock": clock, "sleep": sleep, "progress": progress}
     if console and wait_exit(pid, avd, timeout=timeout, **attente):
         return True, moyen, message
     if process_avd(pid, run=run) != avd:
@@ -624,7 +647,8 @@ def wait_started(
     L'issue vaut « ready » quand adb le voit sous un numéro de série
     `emulator-<port>` et que boot_completed répond vrai, « exited » quand
     `proc` (le Popen de start_emulator) sort en erreur, ou sort sans
-    qu'aucun processus ne porte plus l'AVD, « timeout » après `timeout`
+    qu'aucun processus ne porte plus l'AVD (un ps illisible ne conclut
+    pas : l'attente continue), « timeout » après `timeout`
     secondes. `progress(secondes, serial)` est appelé à chaque tour,
     serial None tant qu'adb ne le voit pas. Sans `adb`, seule la sortie
     de `proc` se surveille, jusqu'à l'échéance."""
@@ -632,7 +656,10 @@ def wait_started(
     serial = None
     while True:
         if proc is not None and proc.poll() is not None:
-            if proc.returncode != 0 or avd not in emulator_processes(run=run):
+            if proc.returncode != 0:
+                return "exited", serial
+            processus = emulator_processes(run=run)
+            if processus is not None and avd not in processus:
                 return "exited", serial
             proc = None
         if adb and serial is None:
@@ -941,7 +968,9 @@ def parse_ps(texte):
 
 
 def emulator_processes(run=None):
-    """parse_ps de `ps` ; {} quand ps manque, bloque ou sort en erreur."""
+    """parse_ps de `ps` : {} quand aucun émulateur ne tourne, None quand
+    ps manque, bloque ou sort en erreur. Un refus qui protège un AVD en
+    marche (supprimer, effacer) tient None pour « peut-être en marche »."""
     run = run or subprocess.run
     try:
         res = run(
@@ -951,9 +980,9 @@ def emulator_processes(run=None):
             timeout=15,
         )
     except (subprocess.TimeoutExpired, OSError):
-        return {}
+        return None
     if res.returncode != 0:
-        return {}
+        return None
     return parse_ps(res.stdout)
 
 
@@ -1006,7 +1035,7 @@ def statuses(avds, adb="adb", run=None):
     processus vaut « no_adb »."""
     par_nom = {a.name: a for a in avds}
     en_marche = running_avds(adb=adb, run=run) if adb else {}
-    processus = emulator_processes(run=run)
+    processus = emulator_processes(run=run) or {}
     noms = list(par_nom)
     noms += [n for n in list(en_marche) + list(processus) if n not in noms]
     resultats = []
@@ -1837,9 +1866,11 @@ _RE_INSTANTANE = re.compile(r"[A-Za-z0-9_-]+")
 # Une ligne de refus de la console de l'émulateur (`KO: …`).
 _RE_CONSOLE_KO = re.compile(r"^KO\b", re.M)
 # Un échec d'une commande du shell de l'appareil : erreur d'adb ou d'un
-# service, exception Java, service ou commande inconnus.
+# service, exception Java, service ou commande inconnus, service sans
+# commande `cmd` (images antérieures à l'API 29).
 _RE_ECHEC_SHELL = re.compile(
-    r"^(?:adb: )?error\b|exception|^unknown\b|can't find service|^usage:",
+    r"^(?:adb: )?error\b|exception|^unknown\b|can't find service|^usage:"
+    r"|no shell command implementation",
     re.I | re.M,
 )
 # `download speed: 14400 bits/s`, `minimum latency: 150 ms` de
@@ -1918,15 +1949,22 @@ def parse_snapshot_list(texte):
 
     La console écrit un tableau à la `info snapshots` de QEMU : une ligne
     d'en-tête `ID TAG VM SIZE DATE VM CLOCK`, puis une ligne par instantané
-    dont le premier champ est l'identifiant (`--` ou un nombre) et le
-    second le nom. « There is no snapshot available. » et toute autre
-    ligne ne donnent rien."""
+    dont le premier champ est l'identifiant (`--` ou un nombre). La ligne
+    finit par quatre champs sans espace (taille, date, heure, horloge) :
+    le nom est tout ce qui les précède, espaces compris, et se lit entier
+    même quand un outil autre que TODO y a mis un espace. Une ligne plus
+    courte garde son deuxième champ pour nom. « There is no snapshot
+    available. » et toute autre ligne ne donnent rien."""
     instantanes = []
     for ligne in (texte or "").splitlines():
         champs = ligne.split()
         if len(champs) < 2 or not (champs[0] == "--" or champs[0].isdigit()):
             continue
-        instantanes.append(AvdSnapshot(champs[1], " ".join(champs[2:])))
+        if len(champs) >= 6:
+            nom, detail = " ".join(champs[1:-4]), champs[-4:]
+        else:
+            nom, detail = champs[1], champs[2:]
+        instantanes.append(AvdSnapshot(nom, " ".join(detail)))
     return instantanes
 
 
