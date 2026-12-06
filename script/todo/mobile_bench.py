@@ -7,14 +7,16 @@ Le banc fait tourner sur ce poste un Odoo 18 jetable (base `mobile_bench`,
 copiée du gabarit `mobile_bench_tpl`), un ntfy et deux mandataires http et
 https que le téléphone atteint par le Wi-Fi. Ce module décide les noms, les
 ports, les chemins, les URL et le contenu des fichiers ; il lit et écrit
-`state.json` et les fichiers d'environnement du banc, et rien d'autre. Les
-processus, PostgreSQL et adb vivent dans mobile_bench_server et
-mobile_bench_phone.
+`state.json` et les fichiers d'environnement du banc, et rien d'autre. Il
+lit aussi ce que les scénarios uiautomator laissent : le résumé et la
+liste de run.py, les captures et les dumps XML. Les processus, PostgreSQL
+et adb vivent dans mobile_bench_server et mobile_bench_phone.
 
 Tout ce qui est secret vit sous `private/mobile_bench/` (0700, ignoré par
 git), le reste sous `cache/mobile_bench/`. Le fichier de l'utilisateur,
 `private/mobile/uiautomator.env`, n'est jamais écrit : write_env refuse
-tout chemin hors de `private/mobile_bench/`.
+tout chemin hors de `private/mobile_bench/`, et write_uia_env refuse une
+configuration de scénarios dont une URL vise autre chose que le banc.
 
 Les messages de BenchError s'affichent tels quels.
 """
@@ -25,9 +27,12 @@ import hashlib
 import ipaddress
 import json
 import os
+import re
 import secrets
 import tempfile
+import urllib.parse
 from pathlib import Path
+from xml.etree import ElementTree
 
 from script.reverse_proxy import local_cert
 from script.todo import mobile_uia, ntfy_mobile
@@ -548,3 +553,213 @@ def template_key(module_sha, odoo_sha, post_install):
     la clé. Une clé différente marque le gabarit périmé."""
     brut = "\0".join((module_sha, odoo_sha, post_install)).encode("utf-8")
     return "mobile_bench:" + hashlib.sha256(brut).hexdigest()[:16]
+
+
+def uia_env(*, scheme, u, serial, secrets, ntfy_link, channel_id=None):
+    """Les valeurs de `uiautomator.env` du banc pour `scheme` : les deux
+    serveurs à l'URL `u[scheme]` (voir urls), la base, les deux
+    utilisateurs et leurs mots de passe de `secrets` (voir new_secrets), le
+    projet, et le lien ntfy que bench_setup colle dans l'application.
+
+    UIA_CHAT_CHANNEL porte l'id du canal `channel_id`, ou "" : run.py lit
+    un id entier, et une valeur vide le laisse employer la conversation
+    directe des deux utilisateurs. Posée vide, la clé efface celle qu'un
+    fichier précédent porterait. UIA_ALLOW_HTTP n'ouvre le http qu'au
+    schéma http. ValueError pour un autre schéma."""
+    if scheme not in SCHEMES:
+        raise ValueError(f"unknown scheme: {scheme!r}")
+    serveur = u[scheme]
+    return {
+        "UIA_SYNC_SERVER": serveur,
+        "UIA_SYNC_PROJECT": PROJECT,
+        "UIA_SERIAL": serial,
+        "UIA_CHAT_SERVER": serveur,
+        "UIA_CHAT_DB": DB,
+        "UIA_SELF_LOGIN": USERS[0],
+        "UIA_SELF_PASSWORD": secrets["BENCH_PHONE_PASSWORD"],
+        "UIA_PEER_LOGIN": USERS[1],
+        "UIA_PEER_PASSWORD": secrets["BENCH_PEER_PASSWORD"],
+        "UIA_CHAT_CHANNEL": str(channel_id) if channel_id else "",
+        "UIA_ALLOW_HTTP": "1" if scheme == "http" else "0",
+        "UIA_BENCH_SETUP": "1",
+        "UIA_NTFY_LINK": ntfy_link,
+    }
+
+
+#: Les clés d'URL que uia_env pose toujours : check_uia_env les exige.
+UIA_URL_KEYS = ("UIA_SYNC_SERVER", "UIA_CHAT_SERVER", "UIA_NTFY_LINK")
+
+#: Les ports que le téléphone joint ; celui d'Odoo n'écoute que la boucle
+#: locale et n'en est pas.
+_PORTS_LAN = ("http", "https", "ntfy_http", "ntfy_https")
+
+
+def _url_du_banc(url, lan_ip, ports_lan):
+    try:
+        morceaux = urllib.parse.urlsplit(url)
+        port = morceaux.port
+    except ValueError:
+        return False
+    return (
+        morceaux.scheme in SCHEMES
+        and morceaux.hostname is not None
+        and morceaux.hostname == lan_ip
+        and port in ports_lan
+    )
+
+
+def _urls_de(valeur):
+    """Les URL que porte `valeur` : celles de `url=` et `odoo=` pour un lien
+    `erplibre-ntfy:`, la valeur elle-même sinon. Un lien sans `url=` rend
+    une URL vide, qui ne passe pas."""
+    if not valeur.startswith(ntfy_mobile.LINK_SCHEME):
+        return [valeur]
+    requete = urllib.parse.urlsplit(valeur).query
+    champs = urllib.parse.parse_qs(requete, keep_blank_values=True)
+    return (champs.get("url") or [""]) + champs.get("odoo", [])
+
+
+def check_uia_env(values, lan_ip, ports):
+    """Les clés de `values` qui feraient sortir run.py du banc, triées :
+    celles en `_SERVER` ou `_LINK` dont une URL n'est pas http(s) sur
+    `lan_ip` à un port LAN du banc (`ports`, Odoo exclu), et celles de
+    UIA_URL_KEYS qui manquent. Une adresse dans la partie utilisateur
+    (`https://<lan>:<port>@ailleurs`) ne trompe pas : seul l'hôte compte.
+    Sans `lan_ip`, aucune URL ne passe. [] quand tout vise le banc."""
+    ports_lan = set()
+    for cle in _PORTS_LAN:
+        with contextlib.suppress(KeyError, TypeError, ValueError):
+            ports_lan.add(int(ports[cle]))
+    mauvaises = {cle for cle in UIA_URL_KEYS if cle not in values}
+    for cle, valeur in values.items():
+        if not cle.endswith(("_SERVER", "_LINK")):
+            continue
+        if not lan_ip or not all(
+            _url_du_banc(url, lan_ip, ports_lan) for url in _urls_de(str(valeur))
+        ):
+            mauvaises.add(cle)
+    return sorted(mauvaises)
+
+
+def write_uia_env(p, values, lan_ip, ports):
+    """Pose `values` dans `p.uia_env` par write_env (0600, atomique),
+    après check_uia_env : BenchError qui nomme les clés hors du banc, sans
+    rien écrire."""
+    mauvaises = check_uia_env(values, lan_ip, ports)
+    if mauvaises:
+        raise BenchError(f"not pointing at the bench: {', '.join(mauvaises)}")
+    write_env(p, p.uia_env, values)
+
+
+@dataclasses.dataclass
+class CheckResult:
+    """Une vérification de run.py : son scénario, son nom, son statut
+    (`ok`, `fail` ou `skip`) et le détail que run.py imprime après « — »
+    sur sa ligne dans le bloc du scénario ("" sans détail)."""
+
+    scenario: str
+    check: str
+    status: str
+    detail: str = ""
+
+
+#: L'étiquette de statut de run.py -> le statut de CheckResult.
+_STATUTS = {"OK": "ok", "ÉCHEC / FAIL": "fail", "IGNORÉ / SKIP": "skip"}
+_RE_RESUME = re.compile(r"^== Résumé / Summary\b")
+_RE_LIGNE_RESUME = re.compile(
+    r"^  \[(?P<statut>[^\]]+)\] (?P<scenario>\S+) › (?P<check>.+)$"
+)
+_RE_BLOC = re.compile(r"^== (?P<scenario>\S+) — ")
+_RE_LIGNE_BLOC = re.compile(r"^    \[(?P<statut>[^\]]+)\] (?P<reste>.+)$")
+
+
+def parse_run_summary(text):
+    """Les CheckResult de la sortie de run.py, dans l'ordre du résumé.
+
+    Le résumé suit la dernière ligne `== Résumé / Summary` ; chacune de ses
+    lignes `  [STATUT] scénario › vérification` donne un résultat, et un
+    statut inconnu est sauté. Le détail vient de la ligne
+    `    [STATUT] vérification — détail` du bloc `== scénario — titre` :
+    chaque ligne de bloc sert un seul résultat, dans l'ordre, pour qu'une
+    vérification répétée garde son propre détail. [] sans résumé."""
+    lignes = [ligne.rstrip("\r") for ligne in text.splitlines()]
+    debut = None
+    for i, ligne in enumerate(lignes):
+        if _RE_RESUME.match(ligne):
+            debut = i
+    if debut is None:
+        return []
+    corps = []
+    scenario = None
+    for ligne in lignes[:debut]:
+        bloc = _RE_BLOC.match(ligne)
+        if bloc:
+            scenario = bloc.group("scenario")
+            continue
+        verif = _RE_LIGNE_BLOC.match(ligne)
+        if verif and scenario:
+            corps.append([scenario, verif.group("statut"), verif.group("reste")])
+    resultats = []
+    for ligne in lignes[debut + 1 :]:
+        trouve = _RE_LIGNE_RESUME.match(ligne)
+        if not trouve or trouve.group("statut") not in _STATUTS:
+            continue
+        resultat = CheckResult(
+            trouve.group("scenario"),
+            trouve.group("check"),
+            _STATUTS[trouve.group("statut")],
+        )
+        for entree in corps:
+            s, statut, reste = entree
+            if s != resultat.scenario or statut != trouve.group("statut"):
+                continue
+            if reste == resultat.check:
+                corps.remove(entree)
+                break
+            if reste.startswith(resultat.check + " — "):
+                resultat.detail = reste[len(resultat.check) + 3 :]
+                corps.remove(entree)
+                break
+        resultats.append(resultat)
+    return resultats
+
+
+def parse_scenario_list(text):
+    """Les noms de scénario de `run.py --list` : le premier mot de chaque
+    ligne non vide qui ne commence pas par une espace ; les lignes en
+    retrait portent la description."""
+    return [
+        ligne.split()[0]
+        for ligne in text.splitlines()
+        if ligne.strip() and not ligne[0].isspace()
+    ]
+
+
+def screenshots_since(out_dir, t0):
+    """Les `.png` de `out_dir` modifiés à `t0` (temps de l'horloge murale)
+    ou après, du plus ancien au plus récent ; [] quand le dossier
+    manque."""
+    out_dir = Path(out_dir)
+    try:
+        fichiers = [(f.stat().st_mtime, f) for f in out_dir.glob("*.png")]
+    except OSError:
+        return []
+    return [f for mtime, f in sorted(fichiers) if mtime >= t0]
+
+
+def xml_texts(xml):
+    """Les attributs `text` et `content-desc` non vides (une fois les
+    espaces retirées) d'un dump uiautomator, dans l'ordre du document,
+    `text` d'abord pour chaque nœud ; [] pour un fichier absent ou
+    illisible. ElementTree ne résout aucune entité externe."""
+    try:
+        racine = ElementTree.parse(xml).getroot()
+    except (OSError, ElementTree.ParseError):
+        return []
+    textes = []
+    for noeud in racine.iter():
+        for attribut in ("text", "content-desc"):
+            valeur = (noeud.get(attribut) or "").strip()
+            if valeur:
+                textes.append(valeur)
+    return textes

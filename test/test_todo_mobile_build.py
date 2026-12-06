@@ -33,7 +33,10 @@ Ce que ces tests gardent :
 - avec CAP_TARGET, `compile_and_run.sh` construit par gradle et installe
   par `adb -s`, sans `cap run`, adb pris du PATH ou du SDK ; le livereload
   passe la série à `cap run android --target` après l'avoir trouvée dans la
-  liste des cibles de Capacitor, et s'arrête en le disant sinon.
+  liste des cibles de Capacitor, et s'arrête en le disant sinon ;
+- `--bench` ajoute `-PtrustUserCa` à `-PlanCleartext` ; une application
+  signée par une autre clé arrête le script en 3, sans rien désinstaller ni
+  lancer, et un autre échec de l'installation sort en 1.
 """
 
 import contextlib
@@ -733,13 +736,18 @@ class LaCommandeDuMenu(unittest.TestCase):
 
 
 # Sur `--list`, le bouchon rend BOUCHON_LISTE : la liste des cibles que
-# `npx cap run android --list --json` imprime.
+# `npx cap run android --list --json` imprime. La commande qui commence par
+# BOUCHON_ECHEC écrit BOUCHON_SORTIE sur l'erreur standard, comme adb dit
+# son refus, et sort en 3.
 BOUCHON = """#!/usr/bin/env bash
 echo "$(basename "$0") $*" >> "{journal}"
 if [[ " $* " == *" --list "* ]]; then
   printf '%s\\n' "${{BOUCHON_LISTE:-[]}}"
 fi
 if [[ -n "${{BOUCHON_ECHEC:-}}" && "$(basename "$0") $*" == "$BOUCHON_ECHEC"* ]]; then
+  if [[ -n "${{BOUCHON_SORTIE:-}}" ]]; then
+    printf '%s\\n' "$BOUCHON_SORTIE" >&2
+  fi
   exit 3
 fi
 """
@@ -810,6 +818,8 @@ class BancDeScript(unittest.TestCase):
                     "ANDROID_HOME",
                     "BOUCHON_LISTE",
                     "BOUCHON_ECHEC",
+                    "BOUCHON_SORTIE",
+                    "ALL_ABIS",
                 )
             }
             environ.update(env)
@@ -976,6 +986,67 @@ class LeScriptDeCompilation(BancDeScript):
         adb = [ligne for ligne in lignes if ligne.startswith("adb ")]
         self.assertTrue(adb[0].startswith("adb install -r "), adb)
         self.assertTrue(adb[1].startswith("adb shell monkey "), adb)
+
+    def test_bench_builds_the_cleartext_and_user_ca_variant(self):
+        """--bench : l'APK tolère le HTTP en clair et fait confiance aux
+        autorités que l'utilisateur installe, et le dit."""
+        lignes, sortie = self._lancer(
+            {"BUNDLE_SKIP_REPOS": "1", "CAP_TARGET": SERIE_USB},
+            ["--bench"],
+        )
+        self.assertIn(
+            "gradlew :app:assembleDebug -PlanCleartext -PtrustUserCa", lignes
+        )
+        self.assertIn("DEMONSTRATION", sortie)
+        self.assertIn("-PtrustUserCa", sortie)
+        adb = [ligne for ligne in lignes if ligne.startswith("adb ")]
+        self.assertTrue(
+            adb[0].startswith(f"adb -s {SERIE_USB} install -r "), adb
+        )
+        self.assertTrue(
+            adb[1].startswith(f"adb -s {SERIE_USB} shell monkey "), adb
+        )
+
+    def test_another_signature_exits_3_and_never_uninstalls(self):
+        """Une application signée par une autre clé ne s'installe qu'après
+        une désinstallation, qui efface ses données : le script s'arrête
+        en 3, sans lancer l'application, et ne désinstalle rien."""
+        lignes, sortie = self._lancer(
+            {
+                "BUNDLE_SKIP_REPOS": "1",
+                "CAP_TARGET": SERIE_USB,
+                "BOUCHON_ECHEC": f"adb -s {SERIE_USB} install",
+                "BOUCHON_SORTIE": (
+                    "adb: failed to install app-debug.apk: Failure"
+                    " [INSTALL_FAILED_UPDATE_INCOMPATIBLE: Package"
+                    " ca.erplibre.home signatures do not match]"
+                ),
+            },
+            ["--bench"],
+            code=3,
+        )
+        adb = [ligne for ligne in lignes if ligne.startswith("adb ")]
+        self.assertEqual(1, len(adb), lignes)
+        self.assertFalse(any("uninstall" in ligne for ligne in lignes))
+        self.assertFalse(any(" pm clear" in ligne for ligne in lignes))
+        self.assertIn("INSTALL_FAILED_UPDATE_INCOMPATIBLE", sortie)
+        self.assertIn("ne désinstalle jamais", sortie)
+
+    def test_another_install_failure_exits_1(self):
+        lignes, sortie = self._lancer(
+            {
+                "BUNDLE_SKIP_REPOS": "1",
+                "CAP_TARGET": SERIE_USB,
+                "BOUCHON_ECHEC": f"adb -s {SERIE_USB} install",
+                "BOUCHON_SORTIE": (
+                    "Failure [INSTALL_FAILED_INSUFFICIENT_STORAGE]"
+                ),
+            },
+            code=1,
+        )
+        self.assertIn("INSTALL_FAILED_INSUFFICIENT_STORAGE", sortie)
+        self.assertNotIn("ne désinstalle jamais", sortie)
+        self.assertFalse(any(" shell monkey " in ligne for ligne in lignes))
 
 
 # `npx cap run android --list --json` : un objet par cible, sans espace.

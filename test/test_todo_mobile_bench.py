@@ -51,7 +51,27 @@ Ce que ces tests gardent :
   téléphone se crée une fois, par `sh` et sans sudo, et son jeton reste
   dans `bench.env` ; le lien de configuration donne à Odoo l'URL http de
   ntfy ; le paquet d'autorités d'Odoo est celui de certifi suivi de
-  l'autorité du banc.
+  l'autorité du banc ;
+- (téléphone) aucune commande ne désinstalle ni n'efface les données de
+  l'application : l'APK se pose par `install -r` seul, et une autre
+  signature rend « incompatible_signature », code 3 du script compris ;
+  seul un `.crt` part vers le dossier Download ; la permission des
+  notifications n'est accordée qu'à partir de l'API 33, la liste blanche
+  de Doze toujours ; un appareil sans `nc` rend une joignabilité
+  inconnue ; la version de WebView vient du fournisseur courant, puis des
+  paquets, et une version inconnue ou sous le plancher bloque la cible ;
+- (émulateurs) seuls les AVD `ERPLibre_*` se listent et se lancent, dans
+  une session neuve ; l'arrêt refuse tout numéro de série qui n'est pas
+  `emulator-<port>`, avant toute commande ; un /dev/kvm absent ou
+  inaccessible dit sa raison ; l'attente du démarrage s'arrête à son
+  échéance, et aucun émulateur ne part pendant les tests ;
+- (scénarios) la configuration de run.py ne nomme que des URL du banc, et
+  une URL d'ailleurs refuse l'écriture comme le lancement, avant toute
+  commande ; aucune variable UIA_* héritée n'atteint run.py ; un run.py
+  qui ne rend pas la main reçoit SIGTERM puis SIGKILL à son groupe et
+  rend « timeout » ; un run.py sorti dont le tube reste tenu rend son
+  code ; le résumé, la liste des scénarios, les captures du run et les
+  textes d'un dump se lisent. Aucun run.py ne part.
 """
 
 import datetime
@@ -59,11 +79,13 @@ import io
 import json
 import os
 import shutil
+import signal
 import stat
 import subprocess
 import sys
 import tarfile
 import tempfile
+import threading
 import unittest
 import urllib.parse
 from pathlib import Path
@@ -73,6 +95,7 @@ RACINE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RACINE))
 
 from script.todo import mobile_bench as mb  # noqa: E402
+from script.todo import mobile_bench_phone as ph  # noqa: E402
 from script.todo import mobile_bench_server as srv  # noqa: E402
 from script.todo import ntfy_mobile as nm  # noqa: E402
 
@@ -1973,6 +1996,1065 @@ class TestNtfy(Base):
         srv.stop_ntfy(self.p, kill=kill, proc=self.proc, sleep=lambda s: None)
         kill.assert_called_once_with(700, srv.signal.SIGTERM)
         self.assertFalse((self.p.run / "ntfy.pid").exists())
+
+
+APK = Path("/build/app-debug.apk")
+DUMPSYS_WEBVIEW = (
+    "Packages:\n"
+    "  Package [com.google.android.webview] (1a2b3c):\n"
+    "    versionCode=372918535 minSdk=29 targetSdk=33\n"
+    "    versionName=74.0.3729.185\n"
+)
+WEBVIEWUPDATE = (
+    "Current WebView Update Service state\n"
+    "  Current WebView package (name, version):"
+    " (com.android.chrome, 120.0.6099.230)\n"
+)
+
+
+class TestPhone(Base):
+    """Le téléphone du banc : chaque commande passe par un FakeRun, et
+    tearDown relit chacune : aucune ne désinstalle ni n'efface les données
+    de l'application."""
+
+    def setUp(self):
+        super().setUp()
+        self.runs = []
+
+    def tearDown(self):
+        for argv in self.argvs():
+            self.assertNotIn("uninstall", argv)
+            self.assertNotIn("clear", argv)
+
+    def fake(self, answer=None):
+        run = FakeRun(answer)
+        self.runs.append(run)
+        return run
+
+    def argvs(self):
+        return [argv for run in self.runs for argv in run.argvs]
+
+    def test_install_outcome_maps_the_signature_refusal(self):
+        self.assertEqual(ph.install_outcome(3), "incompatible_signature")
+        self.assertEqual(
+            ph.install_outcome(1, "Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE: ...]"),
+            "incompatible_signature",
+        )
+        self.assertEqual(ph.install_outcome(0, "Success"), "ok")
+        self.assertEqual(ph.install_outcome(0), "ok")
+        self.assertEqual(ph.install_outcome(1, "boom"), "failed")
+        # Un adb ancien sort en 0 sur un échec : le texte tranche.
+        self.assertEqual(
+            ph.install_outcome(0, "Failure [INSTALL_FAILED_INSUFFICIENT_STORAGE]"),
+            "failed",
+        )
+
+    def test_refusal_says_the_bench_never_uninstalls(self):
+        self.assertIn("never uninstalls", ph.REFUSAL)
+        self.assertIn("erases its data", ph.REFUSAL)
+
+    def test_install_apk_is_install_r_only(self):
+        run = self.fake(lambda argv, kw: (0, "Performing Streamed Install\nSuccess\n"))
+        outcome, _ = ph.install_apk("S", APK, adb="adb", run=run)
+        self.assertEqual("ok", outcome)
+        self.assertEqual([["adb", "-s", "S", "install", "-r", str(APK)]], run.argvs)
+
+    def test_install_apk_reports_the_refusal_without_retrying(self):
+        run = self.fake(
+            lambda argv, kw: (
+                1,
+                "adb: failed to install app-debug.apk: Failure"
+                " [INSTALL_FAILED_UPDATE_INCOMPATIBLE: Package"
+                " ca.erplibre.home signatures do not match]\n",
+            )
+        )
+        outcome, sortie = ph.install_apk("S", APK, run=run)
+        self.assertEqual("incompatible_signature", outcome)
+        self.assertIn("INSTALL_FAILED_UPDATE_INCOMPATIBLE", sortie)
+        self.assertEqual(1, len(run.calls))
+
+    def test_build_argv_and_env(self):
+        script = self.racine / "mobile" / "compile_and_run.sh"
+        script.parent.mkdir(parents=True)
+        script.write_text("")
+        self.assertEqual(
+            ["bash", "mobile/compile_and_run.sh", "--bench"],
+            ph.build_argv(self.racine, True),
+        )
+        self.assertEqual(
+            ["bash", "mobile/compile_and_run.sh"],
+            ph.build_argv(self.racine, False),
+        )
+        # Un PATH sans répertoire système : il ne sert qu'à voir passer la
+        # valeur, et n'atteint aucun sudo.
+        environ = {"PATH": "/opt/bench/bin", "CAP_TARGET": "ANCIEN"}
+        env = ph.build_env("S", environ)
+        self.assertEqual("S", env["CAP_TARGET"])
+        self.assertEqual("1", env["ALL_ABIS"])
+        self.assertEqual("/opt/bench/bin", env["PATH"])
+        self.assertEqual("ANCIEN", environ["CAP_TARGET"])
+
+    def test_build_argv_without_the_script_refuses(self):
+        with self.assertRaises(mb.BenchError) as e:
+            ph.build_argv(self.racine, True)
+        self.assertIn("compile_and_run.sh", str(e.exception))
+
+    def test_no_uninstall_or_clear_command(self):
+        script = (RACINE / "mobile/compile_and_run.sh").read_text()
+        self.assertNotRegex(script, r'"\$\{ADB\}"[^\n]*\buninstall\b')
+        self.assertNotRegex(script, r"\badb\b[^\n]*\buninstall\b")
+        self.assertNotIn("pm clear", script)
+        # Chaque fonction qui parle à l'appareil, une fois ; tearDown relit
+        # leurs commandes.
+        run = self.fake()
+        ca = self.racine / "ca.crt"
+        ca.write_text("cert")
+        ph.install_apk("S", APK, run=run)
+        ph.push_ca("S", ca, run=run)
+        ph.open_security_settings("S", run=run)
+        ph.sdk_int("S", run=run)
+        ph.apply_prerequisites("S", 34, run=run)
+        ph.can_reach("S", "192.0.2.5", 18443, run=run)
+        ph.webview_version("S", run=run)
+        self.assertGreaterEqual(len(run.calls), 8)
+
+    def test_compile_and_run_bench_flag_and_exit_3(self):
+        script = (RACINE / "mobile/compile_and_run.sh").read_text()
+        for texte in (
+            "--bench)",
+            "-PtrustUserCa",
+            "INSTALL_FAILED_UPDATE_INCOMPATIBLE",
+            "exit 3",
+        ):
+            self.assertIn(texte, script)
+        self.assertEqual(3, ph.INCOMPATIBLE)
+
+    def test_push_ca_goes_to_the_download_folder(self):
+        ca = self.racine / "ca.crt"
+        ca.write_text("cert")
+        run = self.fake(lambda argv, kw: (0, "1 file pushed, 0 skipped.\n"))
+        ok, _ = ph.push_ca("S", ca, run=run)
+        self.assertTrue(ok)
+        self.assertEqual([["adb", "-s", "S", "push", str(ca), ph.CA_REMOTE]], run.argvs)
+        self.assertEqual("/sdcard/Download/erplibre-bench-ca.crt", ph.CA_REMOTE)
+
+    def test_push_ca_never_sends_the_key(self):
+        """Seul ca.crt quitte le poste : un chemin de clé est refusé avant
+        toute commande."""
+        cle = self.racine / "ca.key"
+        cle.write_text("secret")
+        run = self.fake()
+        ok, _ = ph.push_ca("S", cle, run=run)
+        self.assertFalse(ok)
+        self.assertEqual([], run.calls)
+
+    def test_push_ca_without_the_certificate_runs_nothing(self):
+        run = self.fake()
+        ok, message = ph.push_ca("S", self.racine / "absent.crt", run=run)
+        self.assertFalse(ok)
+        self.assertEqual(ph.CA_MISSING, message)
+        self.assertEqual([], run.calls)
+
+    def test_push_ca_failure(self):
+        ca = self.racine / "ca.crt"
+        ca.write_text("cert")
+        run = self.fake(lambda argv, kw: (1, "adb: error: failed to copy\n"))
+        ok, message = ph.push_ca("S", ca, run=run)
+        self.assertFalse(ok)
+        self.assertIn("failed to copy", message)
+
+    def test_open_security_settings(self):
+        run = self.fake(
+            lambda argv, kw: (
+                0,
+                "Starting: Intent { act=android.settings.SECURITY_SETTINGS }\n",
+            )
+        )
+        ok, _ = ph.open_security_settings("S", run=run)
+        self.assertTrue(ok)
+        self.assertEqual(
+            [
+                [
+                    "adb",
+                    "-s",
+                    "S",
+                    "shell",
+                    "am",
+                    "start",
+                    "-a",
+                    "android.settings.SECURITY_SETTINGS",
+                ]
+            ],
+            run.argvs,
+        )
+        run = self.fake(
+            lambda argv, kw: (0, "Error: Activity not started, unable to resolve\n")
+        )
+        self.assertFalse(ph.open_security_settings("S", run=run)[0])
+
+    def test_ca_steps_follow_the_android_version(self):
+        recent = ph.ca_steps(34)
+        ancien = ph.ca_steps(29)
+        self.assertIn(ph.CA_STEP_SETTINGS_11, recent)
+        self.assertNotIn(ph.CA_STEP_SETTINGS_OLD, recent)
+        self.assertIn(ph.CA_STEP_SETTINGS_OLD, ancien)
+        self.assertEqual(recent, ph.ca_steps(None))
+        for etapes in (recent, ancien):
+            self.assertEqual(ph.CA_STEP_FILE, etapes[0])
+            self.assertEqual(ph.CA_STEP_REMOVE, etapes[-1])
+            self.assertTrue(any(mb.CA_NAME in e for e in etapes))
+        self.assertIn("erplibre-bench-ca.crt", ph.CA_STEP_FILE)
+
+    def test_sdk_int(self):
+        self.assertEqual(34, ph.sdk_int("S", run=self.fake(lambda a, k: (0, "34\n"))))
+        self.assertIsNone(ph.sdk_int("S", run=self.fake(lambda a, k: (1, ""))))
+        self.assertIsNone(ph.sdk_int("S", run=self.fake(lambda a, k: (0, "\n"))))
+        run = self.fake(lambda a, k: (0, "33\n"))
+        ph.sdk_int("S", run=run)
+        self.assertEqual(
+            [["adb", "-s", "S", "shell", "getprop", "ro.build.version.sdk"]],
+            run.argvs,
+        )
+
+    def test_push_prerequisites_grant_only_from_api_33(self):
+        grant = [
+            "shell",
+            "pm",
+            "grant",
+            "ca.erplibre.home",
+            "android.permission.POST_NOTIFICATIONS",
+        ]
+        idle = ["shell", "dumpsys", "deviceidle", "whitelist", "+ca.erplibre.home"]
+        self.assertEqual([grant, idle], ph.push_prerequisites(33))
+        self.assertEqual([grant, idle], ph.push_prerequisites(35))
+        self.assertEqual([idle], ph.push_prerequisites(32))
+        self.assertEqual(
+            [["shell", "dumpsys", "deviceidle", "whitelist", "+org.example.app"]],
+            ph.push_prerequisites(29, package="org.example.app"),
+        )
+
+    def test_apply_prerequisites_runs_each_command_on_the_serial(self):
+        run = self.fake()
+        resultats = ph.apply_prerequisites("S", 34, run=run)
+        self.assertEqual(
+            [["adb", "-s", "S"] + args for args in ph.push_prerequisites(34)],
+            run.argvs,
+        )
+        self.assertEqual([True, True], [ok for _args, ok, _m in resultats])
+        run = self.fake(lambda a, k: (255, "Exception occurred"))
+        resultats = ph.apply_prerequisites("S", 34, run=run)
+        self.assertEqual([False, False], [ok for _args, ok, _m in resultats])
+
+    def test_can_reach_parses_nc_and_reports_missing_nc_as_none(self):
+        run = self.fake()
+        self.assertTrue(ph.can_reach("S", "192.0.2.5", 18443, run=run))
+        self.assertEqual(
+            [
+                [
+                    "adb",
+                    "-s",
+                    "S",
+                    "shell",
+                    "toybox",
+                    "nc",
+                    "-z",
+                    "-w",
+                    "2",
+                    "192.0.2.5",
+                    "18443",
+                ]
+            ],
+            run.argvs,
+        )
+        self.assertFalse(
+            ph.can_reach("S", "192.0.2.5", 18443, run=self.fake(lambda a, k: (1, "")))
+        )
+        for sortie in (
+            "toybox: Unknown command nc\n",
+            "/system/bin/sh: toybox: not found\n",
+            "nc: Unknown option 'z'\n",
+        ):
+            with self.subTest(sortie=sortie):
+                run = self.fake(lambda a, k, s=sortie: (1, s))
+                self.assertIsNone(ph.can_reach("S", "192.0.2.5", 18443, run=run))
+        # adb lui-même ne joint pas l'appareil : rien n'est su du réseau.
+        for code, sortie in ((1, "error: device offline\n"), (124, "timeout")):
+            run = self.fake(lambda a, k, c=code, s=sortie: (c, s))
+            self.assertIsNone(ph.can_reach("S", "192.0.2.5", 18443, run=run))
+
+    def test_webview_major_and_floor(self):
+        v = ph.parse_webview_version(
+            "Packages:\n  Package [com.google.android.webview]\n"
+            "    versionName=74.0.3729.185\n"
+        )
+        self.assertEqual("74.0.3729.185", v)
+        self.assertEqual(ph.webview_major(v), 74)
+        self.assertIsNotNone(ph.webview_problem(74))
+        # 111 : le Chrome minimal que l'écran de démarrage de l'app exige.
+        self.assertIsNotNone(ph.webview_problem(110))
+        self.assertIsNone(ph.webview_problem(111))
+        self.assertIn("111", ph.webview_problem(110))
+        self.assertIsNone(ph.webview_problem(120))
+        self.assertIsNotNone(ph.webview_problem(None))
+        self.assertIsNone(ph.webview_major(None))
+        self.assertIsNone(ph.webview_major("inconnue"))
+        self.assertIsNone(ph.parse_webview_version("Unable to find package\n"))
+        self.assertEqual("120.0.6099.230", ph.parse_webview_version(WEBVIEWUPDATE))
+
+    def test_webview_version_asks_the_update_service_first(self):
+        """Le fournisseur de WebView peut être Chrome : le service de mise
+        à jour nomme celui qui sert, avant tout paquet nommé d'avance."""
+        run = self.fake(lambda a, k: (0, WEBVIEWUPDATE))
+        self.assertEqual("120.0.6099.230", ph.webview_version("S", run=run))
+        self.assertEqual(
+            [["adb", "-s", "S", "shell", "dumpsys", "webviewupdate"]],
+            run.argvs,
+        )
+
+    def test_webview_version_falls_back_to_the_packages(self):
+        def answer(argv, kw):
+            if argv[-1] == "com.android.webview":
+                return 0, DUMPSYS_WEBVIEW
+            return 0, "Unable to find package\n"
+
+        run = self.fake(answer)
+        self.assertEqual("74.0.3729.185", ph.webview_version("S", run=run))
+        self.assertEqual(
+            [
+                ["adb", "-s", "S", "shell", "dumpsys", "webviewupdate"],
+                [
+                    "adb",
+                    "-s",
+                    "S",
+                    "shell",
+                    "dumpsys",
+                    "package",
+                    "com.google.android.webview",
+                ],
+                [
+                    "adb",
+                    "-s",
+                    "S",
+                    "shell",
+                    "dumpsys",
+                    "package",
+                    "com.android.webview",
+                ],
+            ],
+            run.argvs,
+        )
+        run = self.fake(lambda a, k: (1, ""))
+        self.assertIsNone(ph.webview_version("S", run=run))
+
+
+DEVICES_EMU = (
+    "List of devices attached\n"
+    "emulator-5554          device product:sdk_gphone64 model:sdk transport_id:1\n"
+    "emulator-5556          offline transport_id:2\n"
+    "USBFAKE1               device usb:1-1 product:p model:m transport_id:3\n"
+)
+
+
+class TestEmulators(Base):
+    """Les émulateurs, cibles en plus du téléphone : aucun n'est lancé,
+    chaque commande passe par un FakeRun ou un FakePopen."""
+
+    def poser_emulateur(self, racine):
+        binaire = Path(racine) / "emulator" / "emulator"
+        binaire.parent.mkdir(parents=True)
+        binaire.write_text("#!/bin/sh\n")
+        binaire.chmod(0o755)
+        return binaire
+
+    def test_emulator_path_follows_the_sdk_roots_then_home(self):
+        sdk = self.racine / "sdk"
+        home = self.racine / "home"
+        self.assertIsNone(ph.emulator_path(environ={}, home=home))
+        dans_home = self.poser_emulateur(home / "Android" / "Sdk")
+        self.assertEqual(dans_home, ph.emulator_path(environ={}, home=home))
+        dans_sdk = self.poser_emulateur(sdk)
+        for cle in ("ANDROID_SDK_ROOT", "ANDROID_HOME"):
+            with self.subTest(cle=cle):
+                self.assertEqual(
+                    dans_sdk, ph.emulator_path(environ={cle: str(sdk)}, home=home)
+                )
+        # Une racine sans émulateur passe la main à la suivante.
+        self.assertEqual(
+            dans_home,
+            ph.emulator_path(
+                environ={"ANDROID_SDK_ROOT": str(self.racine / "vide")}, home=home
+            ),
+        )
+        dans_home.chmod(0o644)
+        self.assertIsNone(ph.emulator_path(environ={}, home=home))
+
+    def test_list_avds_keeps_only_erplibre(self):
+        emulateur = Path("/sdk/emulator/emulator")
+        run = FakeRun(
+            lambda a, k: (
+                0,
+                "INFO    | Storing crashdata in: /tmp/x\n"
+                "ERPLibre_API_24\nPixel_7_API_34\nERPLibre_API_29\n\n",
+            )
+        )
+        self.assertEqual(
+            ["ERPLibre_API_24", "ERPLibre_API_29"], ph.list_avds(emulateur, run=run)
+        )
+        self.assertEqual([[str(emulateur), "-list-avds"]], run.argvs)
+        self.assertEqual(
+            [], ph.list_avds(emulateur, run=FakeRun(lambda a, k: (1, "ERPLibre_X\n")))
+        )
+
+    def test_list_avds_survives_a_missing_or_hung_binary(self):
+        def absent(argv, **kw):
+            raise FileNotFoundError(argv[0])
+
+        def bloque(argv, **kw):
+            raise subprocess.TimeoutExpired(argv, 30)
+
+        for run in (absent, bloque):
+            self.assertEqual([], ph.list_avds(Path("/sdk/emulator/emulator"), run=run))
+
+    def test_kvm_missing_names_the_reason(self):
+        absent = self.racine / "kvm"
+        self.assertEqual(ph.KVM_MISSING, ph.kvm_problem(absent))
+        absent.write_text("")
+        self.assertEqual(
+            ph.KVM_DENIED, ph.kvm_problem(absent, access=lambda p, m: False)
+        )
+        vus = []
+        self.assertIsNone(
+            ph.kvm_problem(absent, access=lambda p, m: vus.append(m) or True)
+        )
+        self.assertEqual([os.R_OK | os.W_OK], vus)
+        self.assertIn("/dev/kvm", ph.KVM_MISSING)
+        self.assertIn("kvm", ph.KVM_DENIED)
+
+    def test_start_uses_a_new_session(self):
+        popen = FakePopen()
+        emulateur = Path("/sdk/emulator/emulator")
+        processus = ph.start_emulator(emulateur, "ERPLibre_API_29", popen=popen)
+        self.assertEqual(4242, processus.pid)
+        ((argv, kw),) = popen.calls
+        self.assertEqual(
+            [str(emulateur), "-avd", "ERPLibre_API_29", "-no-boot-anim"], argv
+        )
+        self.assertTrue(kw["start_new_session"])
+        self.assertEqual(subprocess.DEVNULL, kw["stdin"])
+        self.assertEqual(subprocess.DEVNULL, kw["stdout"])
+
+    def test_start_appends_its_output_to_the_log(self):
+        popen = FakePopen()
+        journal = self.racine / "log" / "emulator.out"
+        ph.start_emulator(
+            Path("/sdk/emulator/emulator"), "ERPLibre_API_24", popen=popen, log=journal
+        )
+        ((_argv, kw),) = popen.calls
+        self.assertEqual(str(journal), kw["stdout"].name)
+        self.assertEqual("ab", kw["stdout"].mode)
+        self.assertTrue(kw["stdout"].closed)
+        self.assertEqual(subprocess.STDOUT, kw["stderr"])
+
+    def test_start_refuses_an_avd_outside_the_bench(self):
+        popen = FakePopen()
+        for avd in ("Pixel_7_API_34", "-wipe-data", "ERPLibre_", "ERPLibre_A B", ""):
+            with self.subTest(avd=avd):
+                with self.assertRaises(ValueError):
+                    ph.start_emulator(Path("/sdk/emulator/emulator"), avd, popen=popen)
+        self.assertEqual([], popen.calls)
+
+    def test_avd_of_reads_the_first_line(self):
+        run = FakeRun(lambda a, k: (0, "ERPLibre_API_29\r\nOK\r\n"))
+        self.assertEqual("ERPLibre_API_29", ph.avd_of("emulator-5554", run=run))
+        self.assertEqual(
+            [["adb", "-s", "emulator-5554", "emu", "avd", "name"]], run.argvs
+        )
+        for code, sortie in (
+            (1, "error: no emulator detected\n"),
+            (0, "\n"),
+            (0, "OK\n"),
+        ):
+            with self.subTest(sortie=sortie):
+                run = FakeRun(lambda a, k, c=code, s=sortie: (c, s))
+                self.assertIsNone(ph.avd_of("emulator-5554", run=run))
+        run = FakeRun()
+        self.assertIsNone(ph.avd_of("USBFAKE1", run=run))
+        self.assertEqual([], run.calls)
+
+    def test_boot_completed(self):
+        run = FakeRun(lambda a, k: (0, "1\n"))
+        self.assertTrue(ph.boot_completed("emulator-5554", run=run))
+        self.assertEqual(
+            [
+                [
+                    "adb",
+                    "-s",
+                    "emulator-5554",
+                    "shell",
+                    "getprop",
+                    "sys.boot_completed",
+                ]
+            ],
+            run.argvs,
+        )
+        for code, sortie in ((0, "\n"), (0, "0\n"), (1, "error: device offline\n")):
+            run = FakeRun(lambda a, k, c=code, s=sortie: (c, s))
+            self.assertFalse(ph.boot_completed("emulator-5554", run=run))
+
+    def test_wait_boot_polls_until_completed(self):
+        temps = [0.0]
+        attentes = []
+
+        def sleep(s):
+            attentes.append(s)
+            temps[0] += s
+
+        reponses = iter(["", "0\n", "1\n"])
+        run = FakeRun(lambda a, k: (0, next(reponses)))
+        self.assertTrue(
+            ph.wait_boot(
+                "emulator-5554",
+                timeout=300,
+                run=run,
+                clock=lambda: temps[0],
+                sleep=sleep,
+                interval=2,
+            )
+        )
+        self.assertEqual(3, len(run.calls))
+        self.assertEqual([2, 2], attentes)
+
+    def test_wait_boot_gives_up_at_the_timeout(self):
+        temps = [0.0]
+
+        def sleep(s):
+            temps[0] += s
+
+        run = FakeRun(lambda a, k: (0, "0\n"))
+        self.assertFalse(
+            ph.wait_boot(
+                "emulator-5554",
+                timeout=10,
+                run=run,
+                clock=lambda: temps[0],
+                sleep=sleep,
+                interval=3,
+            )
+        )
+        # Questions à 0, 3, 6, 9, puis une dernière à l'échéance : aucune
+        # attente ne la dépasse.
+        self.assertEqual(10, temps[0])
+        self.assertEqual(5, len(run.calls))
+
+    def test_stop_refuses_a_phone_serial(self):
+        run = FakeRun()
+        for serial in (
+            "192.0.2.10:5555",
+            "USBFAKE1",
+            "emulator-",
+            "emulator-5554\n",
+            "adb-FAKE._adb-tls-connect._tcp",
+            None,
+        ):
+            with self.subTest(serial=serial):
+                with self.assertRaises(ValueError):
+                    ph.stop_emulator(serial, run=run)
+        self.assertEqual([], run.calls)
+
+    def test_stop_kills_through_the_console(self):
+        run = FakeRun(lambda a, k: (0, "OK: killing emulator, bye bye\n"))
+        ok, _ = ph.stop_emulator("emulator-5554", run=run)
+        self.assertTrue(ok)
+        self.assertEqual([["adb", "-s", "emulator-5554", "emu", "kill"]], run.argvs)
+        run = FakeRun(lambda a, k: (1, "error: no emulator detected\n"))
+        self.assertFalse(ph.stop_emulator("emulator-5554", run=run)[0])
+
+    def test_emulator_states_maps_each_avd(self):
+        def answer(argv, kw):
+            if argv[1:] == ["devices", "-l"]:
+                return 0, DEVICES_EMU
+            serial = argv[2]
+            if argv[3:] == ["emu", "avd", "name"]:
+                return 0, {
+                    "emulator-5554": "ERPLibre_API_29\nOK\n",
+                    "emulator-5556": "ERPLibre_API_24\nOK\n",
+                }[serial]
+            if argv[3:] == ["shell", "getprop", "sys.boot_completed"]:
+                return (0, "1\n") if serial == "emulator-5554" else (1, "offline")
+            raise AssertionError(argv)
+
+        run = FakeRun(answer)
+        etats = ph.emulator_states(
+            ["ERPLibre_API_24", "ERPLibre_API_29", "ERPLibre_API_35"], run=run
+        )
+        self.assertEqual(
+            {
+                "ERPLibre_API_24": ("booting", "emulator-5556"),
+                "ERPLibre_API_29": ("ready", "emulator-5554"),
+                "ERPLibre_API_35": ("stopped", None),
+            },
+            etats,
+        )
+        self.assertNotIn("USBFAKE1", [a for argv in run.argvs for a in argv])
+
+
+LAN = "192.0.2.10"
+SUMMARY = (
+    "\n== Résumé / Summary (12s)\n"
+    "  [OK] create_and_sync › task created\n"
+    "  [ÉCHEC / FAIL] chat_push › notification shown\n"
+    "  [IGNORÉ / SKIP] bench_setup › ntfy link\n"
+    "  1 OK, 1 échec(s) / failed, 1 ignoré(s) / skipped\n"
+)
+RUN_OUTPUT = (
+    "Téléphone / phone: S — ca.erplibre.home 1.0 (1)\n"
+    "\n== create_and_sync — Create and sync\n"
+    "  ▸ task created\n"
+    "    [OK] task created\n"
+    "\n== chat_push — Chat push\n"
+    "    [ÉCHEC / FAIL] notification shown — nothing within 30 s\n"
+    "      capture: /out/x.png\n"
+    "\n== bench_setup — Bench setup\n"
+    "    [IGNORÉ / SKIP] ntfy link — no link given\n" + SUMMARY
+)
+LIST_OUTPUT = (
+    "migration_history    Migration history\n"
+    "                     Reads the history, writes nothing.\n"
+    "create_and_sync      Create and sync\n"
+    "                     Creates a note.\n"
+    "a_very_long_scenario_name Long\n"
+    "\n"
+)
+
+
+class HangingProcess:
+    """Un processus qui ne sort qu'à SIGKILL : sa sortie est close, poll()
+    rend None jusque-là, et wait(timeout) lève TimeoutExpired."""
+
+    def __init__(self, pid, sortie=""):
+        self.pid = pid
+        self.stdout = io.StringIO(sortie)
+        self.returncode = None
+
+    def poll(self):
+        return self.returncode
+
+    def wait(self, timeout=None):
+        if self.returncode is None:
+            raise subprocess.TimeoutExpired("run.py", timeout)
+        return self.returncode
+
+
+class FinishedProcess(HangingProcess):
+    """Un processus qui a déjà rendu `code` après avoir écrit `sortie`."""
+
+    def __init__(self, pid, sortie, code):
+        super().__init__(pid, sortie)
+        self.returncode = code
+
+
+class RunPopen:
+    """Un `popen` qui rend `processus(pid)` et note (argv, kwargs) ; `kill`
+    reçoit les signaux de groupe à sa place, et SIGKILL termine le
+    processus."""
+
+    def __init__(self, fabrique):
+        self.calls = []
+        self.fabrique = fabrique
+        self.signals = []
+        self.process = None
+
+    def __call__(self, argv, **kw):
+        self.calls.append((list(argv), kw))
+        self.process = self.fabrique(4242)
+        return self.process
+
+    def kill(self, pid, sig):
+        self.signals.append((pid, sig))
+        if sig == signal.SIGKILL:
+            self.process.returncode = -9
+
+    @property
+    def group_killed(self):
+        return [s for _p, s in self.signals] == [signal.SIGTERM, signal.SIGKILL]
+
+
+def fake_clock_stepping(pas):
+    temps = [-pas]
+
+    def clock():
+        temps[0] += pas
+        return temps[0]
+
+    return clock
+
+
+class TestRuns(Base):
+    """Les scénarios contre le banc : leur configuration ne nomme que le
+    banc, leur sortie se lit, et un run.py qui ne rend pas la main est
+    arrêté avec son groupe. Aucun run.py ne part."""
+
+    def setUp(self):
+        super().setUp()
+        self.u = mb.urls(LAN, mb.PORTS)
+        self.lien = mb.setup_link("https", self.u, "tk_x", "abc")
+        self.checkout = self.racine / "uia"
+        run_py = self.checkout / "test-uiautomator" / "run.py"
+        run_py.parent.mkdir(parents=True)
+        run_py.write_text("")
+
+    def env(self, scheme="https", **kw):
+        return mb.uia_env(
+            scheme=scheme,
+            u=self.u,
+            serial="S",
+            secrets=SECRETS,
+            ntfy_link=self.lien,
+            **kw,
+        )
+
+    def poser_banc(self, valeurs=None, lan_ip=LAN):
+        etat = mb.default_state()
+        etat["lan_ip"] = lan_ip
+        mb.save_state(self.p, etat)
+        mb.write_env(self.p, self.p.uia_env, valeurs or self.env())
+
+    def test_parse_run_summary(self):
+        r = mb.parse_run_summary(SUMMARY)
+        self.assertEqual(
+            [(x.scenario, x.check, x.status) for x in r],
+            [
+                ("create_and_sync", "task created", "ok"),
+                ("chat_push", "notification shown", "fail"),
+                ("bench_setup", "ntfy link", "skip"),
+            ],
+        )
+        self.assertEqual([], mb.parse_run_summary("== chat_push — Chat\n"))
+
+    def test_parse_run_summary_reads_the_detail_of_each_check(self):
+        r = mb.parse_run_summary(RUN_OUTPUT)
+        self.assertEqual(
+            ["", "nothing within 30 s", "no link given"], [x.detail for x in r]
+        )
+        # Les lignes des scénarios, hors du résumé, ne font pas de résultat.
+        self.assertEqual(3, len(r))
+
+    def test_uia_env_carries_only_bench_urls(self):
+        env = self.env()
+        self.assertEqual(mb.check_uia_env(env, LAN, mb.PORTS), [])
+        self.assertEqual(self.u["https"], env["UIA_SYNC_SERVER"])
+        self.assertEqual(self.u["https"], env["UIA_CHAT_SERVER"])
+        env["UIA_SYNC_SERVER"] = "https://demo.example.com"
+        self.assertEqual(mb.check_uia_env(env, LAN, mb.PORTS), ["UIA_SYNC_SERVER"])
+
+    def test_check_uia_env_names_each_url_off_the_bench(self):
+        mauvais = {
+            "UIA_SYNC_SERVER": f"https://{LAN}:443",
+            "UIA_CHAT_SERVER": f"https://{LAN}:{mb.PORTS['odoo']}",
+            "UIA_NTFY_LINK": nm.build_link(
+                "https://ntfy.example.com",
+                "tk_x",
+                "abc",
+                60,
+                odoo_url=self.u["ntfy_http"],
+            ),
+            "UIA_OTHER_SERVER": f"https://{LAN}:{mb.PORTS['https']}@example.com",
+            "UIA_SELF_LOGIN": "https://example.com",
+        }
+        self.assertEqual(
+            ["UIA_CHAT_SERVER", "UIA_NTFY_LINK", "UIA_OTHER_SERVER", "UIA_SYNC_SERVER"],
+            mb.check_uia_env(mauvais, LAN, mb.PORTS),
+        )
+        # Sans adresse LAN connue, aucune URL n'est celle du banc.
+        self.assertEqual(
+            ["UIA_CHAT_SERVER", "UIA_NTFY_LINK", "UIA_SYNC_SERVER"],
+            mb.check_uia_env(self.env(), None, mb.PORTS),
+        )
+        # Une clé d'URL que uia_env pose toujours ne peut pas manquer.
+        self.assertEqual(
+            ["UIA_CHAT_SERVER", "UIA_NTFY_LINK", "UIA_SYNC_SERVER"],
+            mb.check_uia_env({}, LAN, mb.PORTS),
+        )
+
+    def test_uia_env_values(self):
+        env = self.env(scheme="http")
+        self.assertEqual(self.u["http"], env["UIA_SYNC_SERVER"])
+        self.assertEqual("1", env["UIA_ALLOW_HTTP"])
+        self.assertEqual("0", self.env()["UIA_ALLOW_HTTP"])
+        self.assertEqual("Bench project", env["UIA_SYNC_PROJECT"])
+        self.assertEqual("S", env["UIA_SERIAL"])
+        self.assertEqual("mobile_bench", env["UIA_CHAT_DB"])
+        self.assertEqual("bench_phone", env["UIA_SELF_LOGIN"])
+        self.assertEqual(SECRETS["BENCH_PHONE_PASSWORD"], env["UIA_SELF_PASSWORD"])
+        self.assertEqual("bench_peer", env["UIA_PEER_LOGIN"])
+        self.assertEqual(SECRETS["BENCH_PEER_PASSWORD"], env["UIA_PEER_PASSWORD"])
+        self.assertEqual("1", env["UIA_BENCH_SETUP"])
+        self.assertEqual(self.lien, env["UIA_NTFY_LINK"])
+        # run.py attend un id de discuss.channel : vide, il prend la
+        # conversation directe des deux utilisateurs.
+        self.assertEqual("", env["UIA_CHAT_CHANNEL"])
+        self.assertEqual("7", self.env(channel_id=7)["UIA_CHAT_CHANNEL"])
+        with self.assertRaises(ValueError):
+            self.env(scheme="ftp")
+
+    def test_uia_env_file_is_0600_under_private_mobile_bench(self):
+        utilisateur = self.racine / "private" / "mobile" / "uiautomator.env"
+        mb.write_uia_env(self.p, self.env(), LAN, mb.PORTS)
+        self.assertEqual(0o600, stat.S_IMODE(self.p.uia_env.stat().st_mode))
+        self.assertEqual(0o700, stat.S_IMODE(self.p.private.stat().st_mode))
+        self.assertEqual(self.env(), mb.load_env(self.p.uia_env)[0])
+        self.assertFalse(utilisateur.exists())
+        # Une URL hors du banc refuse l'écriture, en nommant la clé.
+        avant = self.p.uia_env.read_text()
+        env = self.env()
+        env["UIA_CHAT_SERVER"] = "https://demo.example.com"
+        with self.assertRaises(mb.BenchError) as e:
+            mb.write_uia_env(self.p, env, LAN, mb.PORTS)
+        self.assertIn("UIA_CHAT_SERVER", str(e.exception))
+        self.assertEqual(avant, self.p.uia_env.read_text())
+
+    def test_scenario_list_and_availability(self):
+        self.assertEqual(
+            ["migration_history", "create_and_sync", "a_very_long_scenario_name"],
+            mb.parse_scenario_list(LIST_OUTPUT),
+        )
+        run = FakeRun(lambda a, k: (0, LIST_OUTPUT))
+        self.assertTrue(
+            ph.scenario_available(self.checkout, "create_and_sync", "python3", run=run)
+        )
+        ((argv, kw),) = run.calls
+        self.assertEqual(
+            ["python3", str(self.checkout / "test-uiautomator" / "run.py"), "--list"],
+            argv,
+        )
+        self.assertEqual(self.checkout, Path(kw["cwd"]))
+        self.assertFalse(
+            ph.scenario_available(self.checkout, "bench_setup", "python3", run=run)
+        )
+        # Un run.py qui échoue, bloque ou manque ne liste rien.
+        echec = FakeRun(lambda a, k: (1, LIST_OUTPUT))
+        self.assertFalse(
+            ph.scenario_available(
+                self.checkout, "create_and_sync", "python3", run=echec
+            )
+        )
+
+        def bloque(argv, **kw):
+            raise subprocess.TimeoutExpired(argv, 60)
+
+        self.assertFalse(
+            ph.scenario_available(
+                self.checkout, "create_and_sync", "python3", run=bloque
+            )
+        )
+        vide = FakeRun()
+        self.assertFalse(
+            ph.scenario_available(
+                self.racine / "x", "create_and_sync", "python3", run=vide
+            )
+        )
+        self.assertEqual([], vide.calls)
+
+    def test_tests_checkout_defaults_to_the_app_repository(self):
+        self.assertEqual(
+            self.racine / "mobile" / "erplibre_home_mobile",
+            ph.tests_checkout(self.racine, mb.default_state()),
+        )
+        self.assertEqual(
+            self.racine / "elsewhere",
+            ph.tests_checkout(self.racine, {"tests_checkout": "elsewhere"}),
+        )
+        self.assertEqual(
+            Path("/abs/uia"),
+            ph.tests_checkout(self.racine, {"tests_checkout": "/abs/uia"}),
+        )
+
+    def test_screenshots_since_keeps_newer_png_only(self):
+        sortie = self.racine / "out"
+        sortie.mkdir()
+        for nom, temps in (("old.png", 100), ("new_b.png", 300), ("new_a.png", 200)):
+            (sortie / nom).write_bytes(b"")
+            os.utime(sortie / nom, (temps, temps))
+        (sortie / "new.xml").write_text("<x/>")
+        os.utime(sortie / "new.xml", (300, 300))
+        self.assertEqual(
+            [sortie / "new_a.png", sortie / "new_b.png"],
+            mb.screenshots_since(sortie, 150),
+        )
+        self.assertEqual([], mb.screenshots_since(self.racine / "absent", 0))
+
+    def test_xml_texts_lists_the_visible_texts_in_order(self):
+        dump = self.racine / "dump.xml"
+        dump.write_text(
+            "<?xml version='1.0' encoding='UTF-8'?><hierarchy rotation='0'>"
+            "<node text='Applications' content-desc=''>"
+            "<node text='' content-desc='Add'/>"
+            "<node text='  ' content-desc='Retour'/></node>"
+            "<node text='Login' content-desc='Login button'/></hierarchy>",
+            encoding="utf-8",
+        )
+        self.assertEqual(
+            ["Applications", "Add", "Retour", "Login", "Login button"],
+            mb.xml_texts(dump),
+        )
+        dump.write_text("<hierarchy><node", encoding="utf-8")
+        self.assertEqual([], mb.xml_texts(dump))
+        self.assertEqual([], mb.xml_texts(self.racine / "absent.xml"))
+
+    def test_run_scenarios_sets_uia_config_and_ssl_cert_file(self):
+        self.poser_banc()
+        popen = RunPopen(lambda pid: FinishedProcess(pid, RUN_OUTPUT, 1))
+        lignes = []
+        # Un PATH sans répertoire système : il ne sert qu'à voir passer la
+        # valeur, et n'atteint aucun sudo.
+        environ = {
+            "PATH": "/opt/bench/bin",
+            "UIA_SYNC_SERVER": "https://demo.example.com",
+            "UIA_CONFIG": "/elsewhere.env",
+        }
+        out = ph.run_scenarios(
+            self.p,
+            self.checkout,
+            ["create_and_sync", "chat_push"],
+            "S",
+            "python3",
+            popen=popen,
+            on_line=lignes.append,
+            environ=environ,
+            kill=popen.kill,
+        )
+        ((argv, kw),) = popen.calls
+        self.assertEqual(
+            [
+                "python3",
+                str(self.checkout / "test-uiautomator" / "run.py"),
+                "create_and_sync",
+                "chat_push",
+                "--serial",
+                "S",
+            ],
+            argv,
+        )
+        env = kw["env"]
+        self.assertEqual(str(self.p.uia_env), env["UIA_CONFIG"])
+        self.assertEqual(str(self.p.tls_ca / "ca.crt"), env["SSL_CERT_FILE"])
+        # Une variable UIA_* héritée l'emporterait sur le fichier du banc.
+        self.assertNotIn("UIA_SYNC_SERVER", env)
+        self.assertEqual("/opt/bench/bin", env["PATH"])
+        self.assertEqual("1", env["PYTHONUNBUFFERED"])
+        self.assertTrue(kw["start_new_session"])
+        self.assertEqual(self.checkout, Path(kw["cwd"]))
+        self.assertEqual(1, out.code)
+        self.assertEqual("failed", out.meaning)
+        self.assertEqual(3, len(out.results))
+        self.assertIn("  [OK] create_and_sync › task created", lignes)
+        self.assertEqual([], popen.signals)
+
+    def test_run_scenarios_refuses_an_env_off_the_bench(self):
+        env = self.env()
+        env["UIA_SYNC_SERVER"] = "https://demo.example.com"
+        self.poser_banc(env)
+        popen = RunPopen(lambda pid: FinishedProcess(pid, "", 0))
+        with self.assertRaises(mb.BenchError) as e:
+            ph.run_scenarios(self.p, self.checkout, [], "S", "python3", popen=popen)
+        self.assertIn("UIA_SYNC_SERVER", str(e.exception))
+        self.assertEqual([], popen.calls)
+        # Sans fichier du banc, les URL manquent : rien ne part non plus.
+        self.p.uia_env.unlink()
+        with self.assertRaises(mb.BenchError):
+            ph.run_scenarios(self.p, self.checkout, [], "S", "python3", popen=popen)
+        self.assertEqual([], popen.calls)
+
+        # Un interpréteur absent se lit comme un refus du banc.
+        def absent(argv, **kw):
+            raise FileNotFoundError(argv[0])
+
+        self.poser_banc()
+        with self.assertRaises(mb.BenchError):
+            ph.run_scenarios(self.p, self.checkout, [], "S", "nope", popen=absent)
+        # Un checkout sans run.py ne lance rien.
+        self.poser_banc()
+        with self.assertRaises(mb.BenchError):
+            ph.run_scenarios(self.p, self.racine / "x", [], "S", "python3", popen=popen)
+        self.assertEqual([], popen.calls)
+
+    def test_run_scenarios_timeout_kills_the_group(self):
+        self.poser_banc()
+        hanging_popen = RunPopen(lambda pid: HangingProcess(pid, "== chat_push — C\n"))
+        lignes = []
+        out = ph.run_scenarios(
+            self.p,
+            self.checkout,
+            ["chat_push"],
+            "S",
+            "python3",
+            popen=hanging_popen,
+            on_line=lignes.append,
+            timeout=5,
+            clock=fake_clock_stepping(10),
+            kill=hanging_popen.kill,
+            grace=0,
+        )
+        self.assertEqual(out.meaning, "timeout")
+        self.assertIsNone(out.code)
+        self.assertTrue(hanging_popen.group_killed)
+        self.assertEqual({4242}, {pid for pid, _s in hanging_popen.signals})
+        self.assertEqual(["== chat_push — C"], lignes)
+
+    def test_run_scenarios_ends_when_run_py_exits_with_its_pipe_held(self):
+        # Un processus lancé par run.py garde le tube ouvert : la fin de
+        # sortie n'arrive pas, et l'issue suit quand même le code de run.py.
+        self.poser_banc()
+        libere = threading.Event()
+        self.addCleanup(libere.set)
+
+        class TubeTenu:
+            def __iter__(self):
+                libere.wait(30)
+                yield from ()
+
+        def fabrique(pid):
+            processus = FinishedProcess(pid, "", 0)
+            processus.stdout = TubeTenu()
+            return processus
+
+        popen = RunPopen(fabrique)
+        out = ph.run_scenarios(
+            self.p,
+            self.checkout,
+            [],
+            "S",
+            "python3",
+            popen=popen,
+            on_line=lambda ligne: None,
+            timeout=100,
+            clock=fake_clock_stepping(1),
+            kill=popen.kill,
+        )
+        self.assertEqual((0, "ok"), (out.code, out.meaning))
+        self.assertEqual([], popen.signals)
+
+    def test_run_scenarios_lists_the_screenshots_of_the_run(self):
+        self.poser_banc()
+        sortie = self.checkout / "test-uiautomator" / "out"
+        sortie.mkdir()
+        (sortie / "old.png").write_bytes(b"")
+        os.utime(sortie / "old.png", (100, 100))
+
+        def fabrique(pid):
+            (sortie / "chat_push_x.png").write_bytes(b"")
+            return FinishedProcess(pid, SUMMARY, 1)
+
+        out = ph.run_scenarios(
+            self.p,
+            self.checkout,
+            ["chat_push"],
+            "S",
+            "python3",
+            popen=RunPopen(fabrique),
+            on_line=lambda ligne: None,
+        )
+        self.assertEqual([sortie / "chat_push_x.png"], out.screenshots)
 
 
 if __name__ == "__main__":
