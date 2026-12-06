@@ -17,11 +17,15 @@ Une expression QWeb (`t-value`, `t-if`, `t-att-*`, morceaux `{{ }}` des
 `t-attf-*`… : les attributs de `view_field_renames`) qui lit
 `<receveur>.<nom>` où le receveur est une variable dont le modèle est
 connu sans registre (`RECEIVERS` : `website`, `request.website`,
-`res_company`). Le nom est jugé ABSENT quand aucun fichier Python des
-sources de la cible (`odoo<cible>.0/`, tous dépôts confondus) ne le
-définit — `def nom`, ou `nom =` n'importe où — ET qu'une version
-antérieure disponible le définit : un nom défini nulle part vient d'un
-code hors de l'arbre, et l'outil ne dit rien de ce qu'il ne voit pas.
+`res_company`), ou qui APPELLE `<receveur>.<nom>(…)` sur n'importe quel
+autre receveur — une variable de boucle comme `submenu` —, hors des
+méthodes des types Python (`strftime`, `upper`…). Le nom est
+jugé ABSENT quand aucun fichier Python des sources de la cible
+(`odoo<cible>.0/`, tous dépôts confondus, hors `tests/` et scripts de
+migration) ne le définit — `def nom`, ou `nom =` n'importe où — ET
+qu'une version antérieure disponible le définit : un nom défini nulle
+part vient d'un code hors de l'arbre, et l'outil ne dit rien de ce
+qu'il ne voit pas.
 L'analyse statique est volontairement plus large que le registre : un
 nom défini sur un autre modèle, ou en variable locale, compte comme
 présent. Elle manque donc des cas, jamais n'en invente, et ne demande ni
@@ -66,6 +70,15 @@ l'alignement ne désigne pas un équivalent unique, « no_equivalent »
 quand le module a retiré le bloc sans rien à la place. Ce qui est hors
 du bloc reste tel quel.
 
+Une copie dont un bloc reste ainsi non greffé rendrait toujours 500 :
+quand une vue module de même clé existe dans la base, la copie est
+archivée entière, comme `neutralize_cow_views` le fait — clé préfixée de
+`zz_cow_archive.`, désactivée —, et le site rend la vue module à sa
+place. `neutralize_cow_views.py --restore` la rend telle quelle ; ses
+greffes éventuelles ne sont pas écrites. Une copie sans vue module —
+page ou gabarit fait dans l'éditeur — n'est jamais archivée : elle
+disparaîtrait du site ; elle reste signalée.
+
 Langues
 -------
 Depuis la 16, `arch_db` porte une entrée par langue. La langue de
@@ -83,8 +96,8 @@ retouché, et la vue passe à « edited ».
 Écriture
 --------
 Lecture seule par défaut. `--apply` sauvegarde l'arch de chaque vue
-(toutes langues) dans un fichier JSON, écrit toutes les vues en une
-transaction, puis relit et refait l'analyse.
+(toutes langues) dans un fichier JSON, greffe et archive toutes les
+vues en une transaction, puis relit et refait l'analyse.
 
 Codes de sortie : 0 rien à greffer ni à signaler, 1 il reste quelque
 chose, 2 l'outil a échoué.
@@ -106,6 +119,7 @@ sys.path.append(
 )
 
 from script.odoo.migration import fix_cow_render as fcr  # noqa: E402
+from script.odoo.migration import neutralize_cow_views as ncv  # noqa: E402
 from script.odoo.migration import reset_stale_cow_views as rscv  # noqa: E402
 from script.odoo.migration import view_field_renames as vfr  # noqa: E402
 
@@ -129,6 +143,45 @@ RE_RECEIVER = re.compile(
     r"(?<![\w.])(request\s*\.\s*website|website|res_company)"
     r"\s*\.\s*([A-Za-z_]\w*)"
 )
+# Un APPEL de méthode sur n'importe quel receveur — variable de boucle,
+# `t-set`, chaîne d'attributs : `submenu.clean_url()`. Le modèle du
+# receveur reste inconnu ; seul l'appel, parenthèse comprise, est lu, et
+# le nom ne compte que s'il a disparu de TOUT le Python de la cible.
+RE_CALL = re.compile(
+    r"(?<![\w.])((?:[A-Za-z_]\w*\s*\.\s*)+)([A-Za-z_]\w*)\s*\("
+)
+
+
+def _builtin_methods():
+    """Les méthodes des types Python qu'une expression QWeb manipule —
+    texte, date, nombre, conteneur. Sur un receveur inconnu, `x.strftime()`
+    ou `x.upper()` est l'un d'eux plus souvent qu'une méthode de modèle,
+    et une affectation `strftime = …` d'un vieil addon ne doit pas en
+    faire une méthode « retirée »."""
+    import datetime as _dt
+    import decimal as _dec
+
+    noms = set()
+    for type_ in (
+        str,
+        bytes,
+        dict,
+        list,
+        set,
+        tuple,
+        int,
+        float,
+        _dt.date,
+        _dt.datetime,
+        _dt.time,
+        _dt.timedelta,
+        _dec.Decimal,
+    ):
+        noms |= {n for n in dir(type_) if not n.startswith("__")}
+    return frozenset(noms)
+
+
+BUILTIN_METHODS = _builtin_methods()
 # Les attributs qu'une traduction réécrit : écartés hors de la langue de
 # référence, comme les textes.
 TRANSLATABLE_ATTRS = {
@@ -141,6 +194,8 @@ TRANSLATABLE_ATTRS = {
     "value",
 }
 REFERENCE_LANGS = ("en_US", "")
+# Les dossiers dont le Python ne définit rien que le registre charge.
+EXCLUDED_DIRS = ("tests", "migrations", "upgrades", "node_modules")
 # Les statuts d'un bloc fautif.
 GRAFT = "graft"
 EDITED = "edited"
@@ -175,13 +230,20 @@ def expressions(el):
 
 
 def used_names(el):
-    """[(receveur, nom, attribut)] que lit un élément sur un receveur
-    connu, receveur normalisé (`request.website`)."""
+    """[(receveur, nom, attribut)] que lit un élément : tout nom lu sur un
+    receveur connu (RECEIVERS), et toute méthode appelée sur un autre
+    (RE_CALL). Receveur normalisé, sans blancs (`request.website`)."""
     lst = []
     for attribut, code in expressions(el):
         for m in RE_RECEIVER.finditer(code):
             receveur = re.sub(r"\s+", "", m.group(1))
             lst.append((receveur, m.group(2), attribut))
+        for m in RE_CALL.finditer(code):
+            receveur = re.sub(r"\s+", "", m.group(1)).rstrip(".")
+            if m.group(2) in BUILTIN_METHODS:
+                continue
+            if (receveur, m.group(2), attribut) not in lst:
+                lst.append((receveur, m.group(2), attribut))
     return lst
 
 
@@ -190,7 +252,7 @@ def elements(racine):
 
 
 def names_in(racine):
-    """{nom} lus sur un receveur connu, partout dans l'arbre."""
+    """{nom} que lit used_names, partout dans l'arbre."""
     return {nom for el in elements(racine) for _r, nom, _a in used_names(el)}
 
 
@@ -256,8 +318,11 @@ def defined_names(noms, arbre):
         rf"def[[:space:]]+({alternance})\b"
         rf"|\b({alternance})[[:space:]]*=([^=]|$)"
     )
+    # Les tests et les scripts de migration ne sont pas du code chargé :
+    # `def clean_url` d'un test de la cible n'en fait pas une méthode.
+    exclus = [f"--exclude-dir={d}" for d in EXCLUDED_DIRS]
     resultat = subprocess.run(
-        ["grep", "-rhoE", "--include=*.py", motif, arbre],
+        ["grep", "-rhoE", "--include=*.py", *exclus, motif, arbre],
         capture_output=True,
         text=True,
     )
@@ -804,11 +869,21 @@ def scan(database, version, root="."):
             source = source_arch(cible, c["key"], root)
             target_langs = {"": source} if source else {}
         vue = plan_view(fcr.langs_of(c["arch"]), olds, target_langs, absents)
+        # Un bloc qui ne se greffe pas laisse la copie en 500 : elle est
+        # archivée entière, et ses éventuelles greffes avec elle — mais
+        # seulement quand une vue module de même clé prend sa place. Une
+        # page ou un gabarit fait dans l'éditeur n'en a pas : archivé, il
+        # disparaîtrait du site (une page inactive rend 404) ; il reste
+        # signalé, à reprendre à la main.
+        archive = bool(c["key"] and jumelles.get(c["key"])) and any(
+            i["status"] != GRAFT for i in vue["items"]
+        )
         rapport["views"].append(
             {
                 "id": c["id"],
                 "key": c["key"] or "",
-                "langs": vue["langs"],
+                "langs": None if archive else vue["langs"],
+                "archive": archive,
                 "arch_all": fcr.langs_of(c["arch"]),
                 "items": vue["items"],
             }
@@ -817,14 +892,38 @@ def scan(database, version, root="."):
 
 
 def to_graft(rapport):
-    return [v for v in rapport.get("views") or [] if v.get("langs")]
+    return [
+        v
+        for v in rapport.get("views") or []
+        if v.get("langs") and not v.get("archive")
+    ]
+
+
+def to_archive(rapport):
+    """Les copies dont un bloc ne se greffe pas : mises de côté comme
+    neutralize_cow_views le fait — clé préfixée, désactivées —, le site
+    rend alors la vue module, et `neutralize_cow_views.py --restore` les
+    rend telles quelles."""
+    return [v for v in rapport.get("views") or [] if v.get("archive")]
+
+
+def archive_sql(vues):
+    """Préfixer la clé et désactiver, une fois : une copie déjà préfixée
+    n'est pas reprise."""
+    ids = ", ".join(str(int(v["id"])) for v in vues)
+    prefixe = ncv.DEFAULT_PREFIX
+    return (
+        f"UPDATE ir_ui_view SET key = '{prefixe}.' || key, active = false"
+        f" WHERE id IN ({ids}) AND key NOT LIKE '{prefixe}.%';"
+    )
 
 
 def remaining(rapport):
-    """Les items qui restent à faire à la main."""
+    """Les items que ni la greffe ni l'archivage ne traitent."""
     return [
         i
         for v in rapport.get("views") or []
+        if not v.get("archive")
         for i in v["items"]
         if i["status"] != GRAFT
     ]
@@ -864,19 +963,23 @@ def default_backup_dir(database):
 
 
 def apply(database, rapport, directory=None):
-    """Sauvegarder puis écrire les vues à greffer, en une transaction.
+    """Sauvegarder puis greffer et archiver, en une transaction.
 
     Rend [chemins des sauvegardes], ou None quand l'écriture échoue.
     """
     vues = to_graft(rapport)
-    if not vues:
+    archivees = to_archive(rapport)
+    if not (vues or archivees):
         return []
     directory = directory or default_backup_dir(database)
-    chemins = [backup(database, v, directory) for v in vues]
-    sql = "\n".join(
+    chemins = [backup(database, v, directory) for v in vues + archivees]
+    lst_sql = [
         fcr.write_arch_sql(v["id"], v["langs"], rapport["jsonb"])
         for v in vues
-    )
+    ]
+    if archivees:
+        lst_sql.append(archive_sql(archivees))
+    sql = "BEGIN;\n" + "\n".join(lst_sql) + "\nCOMMIT;"
     if fcr.run_psql(database, sql, read_only=False) is None:
         return None
     return chemins
@@ -891,6 +994,7 @@ def public(rapport):
             {
                 "id": v["id"],
                 "key": v["key"],
+                "archive": bool(v.get("archive")),
                 "items": [
                     {
                         k: i.get(k) or ""
@@ -930,6 +1034,10 @@ def render(rapport):
                 f"      {', '.join(i['names'])} : {statut}"
                 + (origine if i["status"] == GRAFT else "")
             )
+        if vue.get("archive"):
+            lignes.append(
+                f"      → {t('archived whole: the site shows the module view')}"
+            )
     return lignes
 
 
@@ -947,7 +1055,11 @@ def main(argv=None):
     parser.add_argument("--json", action="store_true", help="machine output")
     args = parser.parse_args(argv)
     rapport = scan(args.database, args.version, args.root)
-    if not rapport["error"] and args.apply and to_graft(rapport):
+    if (
+        not rapport["error"]
+        and args.apply
+        and (to_graft(rapport) or to_archive(rapport))
+    ):
         if apply(args.database, rapport, args.backup_dir) is None:
             print(f"❌ {t('The correction failed.')}")
             return 2
