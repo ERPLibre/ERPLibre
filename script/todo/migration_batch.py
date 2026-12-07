@@ -601,6 +601,65 @@ def run_argv(entry, principal=None):
     return argv
 
 
+def resumable(entry, st):
+    """Vrai pour une migration à reprendre : finie en échec ou session
+    fermée, avec un checkout où sa progression attend — le principal pour
+    une migration « ici », son checkout de travail sinon. Une migration
+    réussie n'a rien à reprendre."""
+    if st.get("status") not in (STATUS_FAILED, STATUS_GONE):
+        return False
+    cwd = entry.get("worktree")
+    return bool(cwd) and os.path.isdir(cwd)
+
+
+def resume_argv(entry, principal=None):
+    """La commande de la session qui reprend entry dans son checkout."""
+    principal = worktree_checkout.main_root(principal or ".")
+    return [
+        os.path.join(principal, PYTHON_BIN),
+        os.path.join(principal, SCRIPT),
+        "run",
+        "--session",
+        entry["session"],
+        "--file",
+        entry["file"],
+        "--database",
+        entry["database"],
+        "--target",
+        entry["target"],
+        "--auto-file",
+        entry["auto_file"],
+        "--prompt-file",
+        entry["prompt_file"],
+        "--auto" if entry.get("auto") else "--no-auto",
+        "--resume-in",
+        entry["worktree"],
+    ]
+
+
+def resume(entry, principal=None, auto=None):
+    """Reprend une migration finie dans son checkout ; rend l'entrée neuve.
+
+    La session garde son nom et son journal, qui reçoit la suite ; son
+    entrée est réinscrite avec l'heure de la reprise. `auto` remplace le
+    drapeau d'auto-réponse quand il est donné. BatchError quand la
+    migration n'est pas à reprendre ou que tmux refuse la session.
+    """
+    principal = worktree_checkout.main_root(principal or ".")
+    if not resumable(entry, status(entry)):
+        raise BatchError(
+            f"{t('Nothing to resume for')} {entry.get('database')}"
+        )
+    neuve = dict(
+        entry,
+        created=datetime.datetime.now().isoformat(timespec="seconds"),
+    )
+    if auto is not None:
+        neuve["auto"] = bool(auto)
+    release_session(neuve["session"], principal)
+    return start_session(neuve, resume_argv(neuve, principal), principal)
+
+
 def session_running(session):
     """Une session tmux de ce nom existe-t-elle avec son processus vivant ?
     Un panneau mort, gardé par remain-on-exit, ne compte pas."""
@@ -870,6 +929,11 @@ def migration_argv(entry_args):
     ]
 
 
+# La reprise d'une progression : « c » continue là où elle s'est arrêtée,
+# et une base de palier à moitié migrée est reconstruite.
+RESUME_ARGV = ["./todo.sh", "migration", "--resume", "c", "--ui", "cli"]
+
+
 def create_worktree(nom, database, principal, create=None):
     """Crée le checkout de travail sous nom, ou sous le premier nom libre
     quand nom est pris ; rend son chemin. Une création à la fois par
@@ -905,8 +969,25 @@ def run(argv=None, execv=os.execv):
     parser.add_argument("--no-auto", dest="auto", action="store_false")
     parser.add_argument("--here", action="store_true")
     parser.add_argument("--worktree-name", default="")
+    # Reprendre la progression de ce checkout plutôt qu'en créer un.
+    parser.add_argument("--resume-in", default="")
     args = parser.parse_args(argv)
     principal = worktree_checkout.main_root(".")
+    if args.resume_in:
+        if not os.path.isdir(args.resume_in):
+            print(f"⛔ {t('No checkout to resume:')} {args.resume_in}", flush=True)
+            return 1
+        os.environ[ENV_AUTO_FILE] = args.auto_file
+        os.environ[ENV_PROMPT_FILE] = args.prompt_file
+        print(
+            f"\n➤ {t('Resuming the migration of')} {args.database} :"
+            f" {args.resume_in}\n",
+            flush=True,
+        )
+        os.chdir(args.resume_in)
+        commande = RESUME_ARGV
+        execv(commande[0], commande)
+        return 0  # pragma: no cover - execv ne revient pas
     avertissement = (
         "" if args.here else drift_warning(tooling_drift(principal))
     )
