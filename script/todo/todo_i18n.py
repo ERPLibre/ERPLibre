@@ -29634,6 +29634,297 @@ TRANSLATIONS = {
         "fr": "Compilation annulée.",
         "en": "Build cancelled.",
     },
+    # Mobile : tests uiautomator
+    "Mobile app": {
+        "fr": "Application mobile",
+        "en": "Mobile app",
+    },
+    "uiautomator tests": {
+        "fr": "Tests uiautomator",
+        "en": "uiautomator tests",
+    },
+    "Run the migration history test (read-only)": {
+        "fr": "🗃️ Lancer le test de l'historique des migrations (lecture seule)",
+        "en": "🗃️ Run the migration history test (read-only)",
+    },
+    "Run create and sync (writes to the server)": {
+        "fr": "☁️ Lancer créer et synchroniser (écrit sur le serveur)",
+        "en": "☁️ Run create and sync (writes to the server)",
+    },
+    "Run the sync star checks (writes to the server)": {
+        "fr": "⭐ Lancer les vérifications ⭐ de la synchro (écrit sur le serveur)",
+        "en": "⭐ Run the sync ⭐ checks (writes to the server)",
+    },
+    "Run the chat notifications, app closed (writes to the server)": {
+        "fr": "💬 Lancer les notifications du clavardage app fermée (écrit sur le serveur)",
+        "en": "💬 Run the chat notifications, app closed (writes to the server)",
+    },
+    "Run the bench application setup (writes to the phone)": {
+        "fr": "🧪 Lancer la mise en place de l'application du banc d'essai (écrit sur le téléphone)",
+        "en": "🧪 Run the bench application setup (writes to the phone)",
+    },
+    "Run every scenario (writes to the server and the phone)": {
+        "fr": "▶️ Lancer tous les scénarios (écrit sur le serveur et sur le téléphone)",
+        "en": "▶️ Run every scenario (writes to the server and the phone)",
+    },
+    "Configure the tests (sync server, project, chat)": {
+        "fr": "⚙️ Configurer les tests (serveur de synchro, projet, clavardage)",
+        "en": "⚙️ Configure the tests (sync server, project, chat)",
+    },
+    "List the scenarios": {
+        "fr": "📋 Lister les scénarios",
+        "en": "📋 List the scenarios",
+    },
+    "The mobile app is not cloned: {path} is missing.": {
+        "fr": "L'application mobile n'est pas clonée : {path} manque.",
+        "en": "The mobile app is not cloned: {path} is missing.",
+    },
+    "No uiautomator tests in the mobile app: {path} is missing (a branch without them?).": {
+        "fr": "Aucun test uiautomator dans l'application mobile : {path} manque (une branche qui ne les a pas ?).",
+        "en": "No uiautomator tests in the mobile app: {path} is missing (a branch without them?).",
+    },
+    "Several devices are ready, run the tests on:": {
+        "fr": "Plusieurs appareils sont prêts, lancer les tests sur :",
+        "en": "Several devices are ready, run the tests on:",
+    },
+    "Tests cancelled.": {
+        "fr": "Tests annulés.",
+        "en": "Tests cancelled.",
+    },
+    "Sync server:": {
+        "fr": "Serveur de synchro :",
+        "en": "Sync server:",
+    },
+    "Project:": {
+        "fr": "Projet :",
+        "en": "Project:",
+    },
+    "(panel default)": {
+        "fr": "(défaut du panneau)",
+        "en": "(panel default)",
+    },
+    "No sync server configured: the checks that sync are skipped (Configure the tests sets it).": {
+        "fr": "Aucun serveur de synchro configuré : les vérifications qui synchronisent sont ignorées (Configurer les tests le règle).",
+        "en": "No sync server configured: the checks that sync are skipped (Configure the tests sets it).",
+    },
+    "These scenarios create notes on the phone and sync them to this server, where they stay.": {
+        "fr": "Ces scénarios créent des notes sur le téléphone et les synchronisent vers ce serveur, où elles restent.",
+        "en": "These scenarios create notes on the phone and sync them to this server, where they stay.",
+    },
+    "Without a server nothing is written to one: only the checks that need no server run, the others are reported as skipped.": {
+        "fr": "Sans serveur, rien n'est écrit sur un serveur : seules les vérifications qui n'en ont pas besoin tournent, les autres sont indiquées ignorées.",
+        "en": "Without a server nothing is written to one: only the checks that need no server run, the others are reported as skipped.",
+    },
+    "uiautomator tests interrupted (Ctrl+C).": {
+        "fr": "Tests uiautomator interrompus (Ctrl+C).",
+        "en": "uiautomator tests interrupted (Ctrl+C).",
+    },
+    "Line {number} has no '=': run.py refuses this file. Fix or remove it by hand; nothing saved.": {
+        "fr": "La ligne {number} n'a pas de « = » : run.py refuse ce fichier. Corrigez-la ou retirez-la à la main ; rien n'est enregistré.",
+        "en": "Line {number} has no '=': run.py refuses this file. Fix or remove it by hand; nothing saved.",
+    },
+    "Run them? (y/N): ": {
+        "fr": "Les lancer ? (o/N) : ",
+        "en": "Run them? (y/N): ",
+    },
+    "uiautomator tests: nothing failed (a skipped check does not fail).": {
+        "fr": "Tests uiautomator : rien n'a échoué (une vérification ignorée n'échoue pas).",
+        "en": "uiautomator tests: nothing failed (a skipped check does not fail).",
+    },
+    "uiautomator tests: a check failed; its screenshot and screen dump are under test-uiautomator/out/.": {
+        "fr": "Tests uiautomator : une vérification a échoué ; sa capture et le dump de l'écran sont dans test-uiautomator/out/.",
+        "en": "uiautomator tests: a check failed; its screenshot and screen dump are under test-uiautomator/out/.",
+    },
+    "uiautomator tests could not start: unknown scenario, no phone, or screen locked.": {
+        "fr": "Les tests uiautomator n'ont pas pu démarrer : scénario inconnu, aucun téléphone ou écran verrouillé.",
+        "en": "uiautomator tests could not start: unknown scenario, no phone, or screen locked.",
+    },
+    "uiautomator tests ended with code {code}.": {
+        "fr": "Les tests uiautomator se sont terminés avec le code {code}.",
+        "en": "uiautomator tests ended with code {code}.",
+    },
+    "Configuration file:": {
+        "fr": "Fichier de configuration :",
+        "en": "Configuration file:",
+    },
+    "The environment variable {key} overrides this value.": {
+        "fr": "La variable d'environnement {key} l'emporte sur cette valeur.",
+        "en": "The environment variable {key} overrides this value.",
+    },
+    "Sync server URL, as the app sync panel shows it": {
+        "fr": "URL du serveur de synchro, telle que le panneau de synchro de l'application l'affiche",
+        "en": "Sync server URL, as the app sync panel shows it",
+    },
+    "Expected a URL starting with http:// or https://: nothing saved.": {
+        "fr": "URL attendue commençant par http:// ou https:// : rien n'est enregistré.",
+        "en": "Expected a URL starting with http:// or https://: nothing saved.",
+    },
+    "Project of the new task (optional)": {
+        "fr": "Projet de la nouvelle tâche (facultatif)",
+        "en": "Project of the new task (optional)",
+    },
+    "Configuration saved:": {
+        "fr": "Configuration enregistrée :",
+        "en": "Configuration saved:",
+    },
+    "{label} [{current}], Enter keeps it, - clears it: ": {
+        "fr": "{label} [{current}], Entrée la garde, - la vide : ",
+        "en": "{label} [{current}], Enter keeps it, - clears it: ",
+    },
+    # Mobile : tests uiautomator, chat_push et bench_setup
+    "Chat server:": {
+        "fr": "Serveur du clavardage :",
+        "en": "Chat server:",
+    },
+    "Second user:": {
+        "fr": "Second utilisateur :",
+        "en": "Second user:",
+    },
+    "the second user posts messages on this server, kept; from the notification the phone replies (kept), reacts, marks read and mutes there. The reaction and the mute are undone, the read state « Marquer lu » sets is not; the phone settings it changes are restored.": {
+        "fr": "le second utilisateur publie des messages sur ce serveur, qui restent ; depuis la notification, le téléphone y répond (la réponse reste), réagit, marque lu et met en sourdine. La réaction et la sourdine sont défaites, l'état lu que pose « Marquer lu » ne l'est pas ; les réglages du téléphone qu'il change sont remis.",
+        "en": "the second user posts messages on this server, kept; from the notification the phone replies (kept), reacts, marks read and mutes there. The reaction and the mute are undone, the read state « Marquer lu » sets is not; the phone settings it changes are restored.",
+    },
+    "without {key}, the second user creates the direct chat with {login} when none exists (discuss.channel.channel_get); it stays.": {
+        "fr": "sans {key}, le second utilisateur crée la conversation directe avec {login} quand aucune n'existe (discuss.channel.channel_get) ; elle reste.",
+        "en": "without {key}, the second user creates the direct chat with {login} when none exists (discuss.channel.channel_get); it stays.",
+    },
+    "missing {keys}: every check is skipped (Configure the tests sets them).": {
+        "fr": "{keys} manquent : chaque vérification est ignorée (Configurer les tests les règle).",
+        "en": "missing {keys}: every check is skipped (Configure the tests sets them).",
+    },
+    "{key} is not 1: it writes nothing on the phone, every check is skipped.": {
+        "fr": "{key} ne vaut pas 1 : il n'écrit rien sur le téléphone, chaque vérification est ignorée.",
+        "en": "{key} is not 1: it writes nothing on the phone, every check is skipped.",
+    },
+    "missing {keys}: the application is not added (Configure the tests sets them).": {
+        "fr": "{keys} manquent : l'application n'est pas ajoutée (Configurer les tests les règle).",
+        "en": "missing {keys}: the application is not added (Configure the tests sets them).",
+    },
+    "the next checks still run on {server}, the sync server: when the phone already holds its application for {login}, they may write what follows.": {
+        "fr": "les vérifications suivantes passent tout de même sur {server}, le serveur de synchro : si le téléphone a déjà son application pour {login}, elles peuvent écrire ce qui suit.",
+        "en": "the next checks still run on {server}, the sync server: when the phone already holds its application for {login}, they may write what follows.",
+    },
+    "adds to the phone the application {server} for {login}; it stays.": {
+        "fr": "ajoute sur le téléphone l'application {server} pour {login} ; elle reste.",
+        "en": "adds to the phone the application {server} for {login}; it stays.",
+    },
+    "pastes the ntfy link on the account's card in Options › Notifications du clavardage; it stays.": {
+        "fr": "colle le lien ntfy sur la carte du compte dans Options › Notifications du clavardage ; il reste.",
+        "en": "pastes the ntfy link on the account's card in Options › Notifications du clavardage; it stays.",
+    },
+    "{key} is empty: no ntfy link is pasted.": {
+        "fr": "{key} est vide : aucun lien ntfy n'est collé.",
+        "en": "{key} is empty: no ntfy link is pasted.",
+    },
+    "if the app refuses http, ticks « Autoriser http » in Options › Synchronisation Odoo; the option is global to the app and stays ticked.": {
+        "fr": "si l'application refuse http, coche « Autoriser http » dans Options › Synchronisation Odoo ; l'option vaut pour toute l'application et reste cochée.",
+        "en": "if the app refuses http, ticks « Autoriser http » in Options › Synchronisation Odoo; the option is global to the app and stays ticked.",
+    },
+    "Also set the chat_push and bench_setup keys? (y/N): ": {
+        "fr": "Régler aussi les clés de chat_push et de bench_setup ? (o/N) : ",
+        "en": "Also set the chat_push and bench_setup keys? (y/N): ",
+    },
+    "Odoo 18 server whose chat notifications are tested, as the app knows it; empty: the sync server, and bench_setup adds no application.": {
+        "fr": "Serveur Odoo 18 dont les notifications du clavardage sont testées, tel que l'application le connaît ; vide : le serveur de synchro, et bench_setup n'ajoute aucune application.",
+        "en": "Odoo 18 server whose chat notifications are tested, as the app knows it; empty: the sync server, and bench_setup adds no application.",
+    },
+    "Its database, for the PC's JSON-RPC logins.": {
+        "fr": "Sa base de données, pour les connexions JSON-RPC du PC.",
+        "en": "Its database, for the PC's JSON-RPC logins.",
+    },
+    "Optional: the account's name in the app's chat notification options, when it is not the first DNS label of the server.": {
+        "fr": "Facultatif : le nom du compte dans Options › Notifications du clavardage, quand ce n'est pas le premier label DNS du serveur.",
+        "en": "Optional: the account's name in the app's chat notification options, when it is not the first DNS label of the server.",
+    },
+    "Optional: id of the discuss.channel the peer posts in; empty: the direct chat between the two users.": {
+        "fr": "Facultatif : l'id du discuss.channel où le second utilisateur publie ; vide : la conversation directe des deux utilisateurs.",
+        "en": "Optional: id of the discuss.channel the peer posts in; empty: the direct chat between the two users.",
+    },
+    "Login of the account the phone uses on that server.": {
+        "fr": "Identifiant du compte que le téléphone utilise sur ce serveur.",
+        "en": "Login of the account the phone uses on that server.",
+    },
+    "Its password: the PC checks on the server what the phone did, then undoes it (secret, typed without echo).": {
+        "fr": "Son mot de passe : le PC vérifie sur le serveur ce que le téléphone a fait, puis le défait (secret, tapé sans écho).",
+        "en": "Its password: the PC checks on the server what the phone did, then undoes it (secret, typed without echo).",
+    },
+    "A second user of the same server, who posts the messages the phone must notify.": {
+        "fr": "Un second utilisateur du même serveur, qui publie les messages que le téléphone doit notifier.",
+        "en": "A second user of the same server, who posts the messages the phone must notify.",
+    },
+    "The second user's password (secret, typed without echo).": {
+        "fr": "Le mot de passe du second utilisateur (secret, tapé sans écho).",
+        "en": "The second user's password (secret, typed without echo).",
+    },
+    "The erplibre-ntfy:setup link bench_setup pastes into the account's notification options (secret, typed without echo).": {
+        "fr": "Le lien erplibre-ntfy:setup que bench_setup colle dans les options de notification du compte (secret, tapé sans écho).",
+        "en": "The erplibre-ntfy:setup link bench_setup pastes into the account's notification options (secret, typed without echo).",
+    },
+    "1: the level 4 check waits up to 65 minutes for the hourly poll.": {
+        "fr": "1 : la vérification du niveau 4 attend jusqu'à 65 minutes le relevé horaire.",
+        "en": "1: the level 4 check waits up to 65 minutes for the hourly poll.",
+    },
+    "1: lets bench_setup add the bench application to the phone; otherwise it skips every check.": {
+        "fr": "1 : permet à bench_setup d'ajouter l'application du banc au téléphone ; sinon il ignore chaque vérification.",
+        "en": "1: lets bench_setup add the bench application to the phone; otherwise it skips every check.",
+    },
+    "1: accepts an http:// server; https only otherwise.": {
+        "fr": "1 : accepte un serveur http:// ; https seulement sinon.",
+        "en": "1: accepts an http:// server; https only otherwise.",
+    },
+    "{key}: expected a URL starting with http:// or https://; nothing saved.": {
+        "fr": "{key} : URL attendue commençant par http:// ou https:// ; rien n'est enregistré.",
+        "en": "{key}: expected a URL starting with http:// or https://; nothing saved.",
+    },
+    "{key}: expected a positive integer id; nothing saved.": {
+        "fr": "{key} : id entier positif attendu ; rien n'est enregistré.",
+        "en": "{key}: expected a positive integer id; nothing saved.",
+    },
+    "{key}: expected 1 to turn it on, 0 or empty to turn it off; nothing saved.": {
+        "fr": "{key} : 1 attendu pour l'activer, 0 ou vide pour le désactiver ; rien n'est enregistré.",
+        "en": "{key}: expected 1 to turn it on, 0 or empty to turn it off; nothing saved.",
+    },
+    "{key}: expected a link starting with erplibre-ntfy:setup?; nothing saved.": {
+        "fr": "{key} : lien attendu commençant par erplibre-ntfy:setup? ; rien n'est enregistré.",
+        "en": "{key}: expected a link starting with erplibre-ntfy:setup?; nothing saved.",
+    },
+    # Mobile : avertissements de dépréciation Gradle
+    "Diagnostic": {
+        "fr": "Diagnostic",
+        "en": "Diagnostic",
+    },
+    "Gradle deprecation warnings (before a Gradle upgrade)": {
+        "fr": "🔧 Avertissements de dépréciation Gradle (avant une mise à jour de Gradle)",
+        "en": "🔧 Gradle deprecation warnings (before a Gradle upgrade)",
+    },
+    "No Gradle wrapper: {path} is missing (mobile app not cloned?).": {
+        "fr": "Aucun wrapper Gradle : {path} manque (application mobile non clonée ?).",
+        "en": "No Gradle wrapper: {path} is missing (mobile app not cloned?).",
+    },
+    "Shows each deprecated Gradle usage with the build file and line it comes from, plugins under node_modules included; it compiles nothing.": {
+        "fr": "Affiche chaque usage Gradle déprécié avec le fichier de build et la ligne d'où il vient, plugins sous node_modules compris ; rien n'est compilé.",
+        "en": "Shows each deprecated Gradle usage with the build file and line it comes from, plugins under node_modules included; it compiles nothing.",
+    },
+    "Gradle report interrupted (Ctrl+C).": {
+        "fr": "Rapport Gradle interrompu (Ctrl+C).",
+        "en": "Gradle report interrupted (Ctrl+C).",
+    },
+    "Gradle report printed: each warning above names its build file and line.": {
+        "fr": "Rapport Gradle affiché : chaque avertissement ci-dessus nomme son fichier de build et sa ligne.",
+        "en": "Gradle report printed: each warning above names its build file and line.",
+    },
+    "Gradle failed with code {code}: no JDK, or node_modules missing (run npm ci in the mobile app first).": {
+        "fr": "Gradle a échoué avec le code {code} : aucun JDK, ou node_modules absent (lancez d'abord npm ci dans l'application mobile).",
+        "en": "Gradle failed with code {code}: no JDK, or node_modules missing (run npm ci in the mobile app first).",
+    },
+    "No deprecated usage located in a build file.": {
+        "fr": "Aucun usage déprécié situé dans un fichier de build.",
+        "en": "No deprecated usage located in a build file.",
+    },
+    "Deprecated usages located: {count}, in {files} file(s):": {
+        "fr": "Usages dépréciés situés : {count}, dans {files} fichier(s) :",
+        "en": "Deprecated usages located: {count}, in {files} file(s):",
+    },
 }
 
 
