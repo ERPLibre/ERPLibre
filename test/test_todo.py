@@ -428,6 +428,28 @@ class TestTestMenuDispatch(unittest.TestCase):
         longs.assert_called_once_with()
         unitaires.assert_not_called()
 
+    def test_test_a_module_opens_the_form_of_test_module_py(self):
+        """Les entrées 1 et 2 lancent script/test/test_module.py au
+        terminal, par le venv qui porte Textual ; la 2 coche la couverture."""
+        for entree, attendu in (("1", []), ("2", ["--coverage"])):
+            todo = TODO()
+            with (
+                patch("script.todo.todo.todo_journal.lancer_au_terminal") as lancer,
+                patch("click.prompt", side_effect=[entree, "0"]),
+                patch("builtins.print"),
+            ):
+                todo.prompt_execute_test()
+            cmd = lancer.call_args.args[0]
+            self.assertEqual(
+                cmd,
+                [
+                    os.path.join(".venv.erplibre", "bin", "python"),
+                    os.path.join("script", "test", "test_module.py"),
+                    *attendu,
+                ],
+            )
+            self.assertTrue(lancer.call_args.kwargs["jusqu_au_bout"])
+
 
 class TestKdbxGetExtraCommandUser(unittest.TestCase):
     """La fonction rend (fragments, variables d'environnement).
