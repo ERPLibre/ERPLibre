@@ -11418,6 +11418,18 @@ TRANSLATIONS = {
         "fr": "Effacer ces répertoires ? (o/N, défaut : non) : ",
         "en": "Delete these directories? (y/N, default: no): ",
     },
+    "libvirt logs of domains that no longer exist": {
+        "fr": "Journaux libvirt de domaines qui n'existent plus",
+        "en": "libvirt logs of domains that no longer exist",
+    },
+    "Delete these logs? (y/N): ": {
+        "fr": "Effacer ces journaux ? (o/N, défaut : non) : ",
+        "en": "Delete these logs? (y/N, default: no): ",
+    },
+    "Domain list unreadable: libvirt logs skipped.": {
+        "fr": "Liste des domaines illisible : journaux libvirt non examinés.",
+        "en": "Domain list unreadable: libvirt logs skipped.",
+    },
     "Stale codename-named Ubuntu images (duplicates):": {
         "fr": "Images Ubuntu nommées par codename (doublons) :",
         "en": "Stale codename-named Ubuntu images (duplicates):",

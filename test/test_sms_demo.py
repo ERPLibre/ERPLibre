@@ -2262,5 +2262,57 @@ class TestFichierPidReattribue(SmsDemoBase):
         self.assertIn(menu.t("sms_reset_aborted"), " ".join(dit))
 
 
+class TestRemiseAZeroVm(SmsDemoBase):
+    """La remise à zéro d'une démonstration en VM efface les journaux
+    libvirt de la VM, après un undefine réussi seulement."""
+
+    def _reset_vm(self, undefine_rc):
+        """La remise à zéro d'une démonstration en VM, subprocess.run
+        remplacé : rend les commandes lancées, dans l'ordre."""
+        import dataclasses
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        from script.todo.sms import menu
+
+        state = self.spec_mod.load("mobile")
+        state.spec = dataclasses.replace(state.spec, mode="vm")
+        lances = []
+
+        def faux(argv, **_kw):
+            lances.append(argv)
+            code = undefine_rc if "undefine" in argv else 0
+            return SimpleNamespace(returncode=code, stdout="", stderr="")
+
+        with (
+            patch("builtins.input", return_value="o"),
+            patch("builtins.print"),
+            patch("subprocess.run", faux),
+            patch.object(menu.spec_mod, "forget_secret"),
+            patch.object(menu.spec_mod, "save"),
+        ):
+            menu._reset(None, state)
+        return lances, state.spec.vm_name
+
+    def test_la_remise_a_zero_efface_les_journaux_apres_undefine(self):
+        lances, nom = self._reset_vm(0)
+        undefine = [i for i, a in enumerate(lances) if "undefine" in a]
+        journaux = [
+            i
+            for i, a in enumerate(lances)
+            if a[:2] == ["sh", "-c"] and "list --all --name" in a[2]
+        ]
+        self.assertTrue(undefine and journaux, lances)
+        self.assertLess(max(undefine), min(journaux))
+        self.assertIn(f" {nom} ", lances[journaux[0]][2])
+
+    def test_un_undefine_en_echec_garde_les_journaux(self):
+        lances, _ = self._reset_vm(1)
+        self.assertFalse(
+            [a for a in lances if a[:2] == ["sh", "-c"] and "list --all" in a[2]],
+            lances,
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

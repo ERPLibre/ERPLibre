@@ -484,6 +484,16 @@ définition. Pour recréer proprement une VM du même nom, faites `destroy` +
 conservé : tant que le domaine est défini, le déploiement est refusé, même
 avec `--force`.
 
+`undefine` garde les journaux libvirt de la VM dans `/var/log/libvirt/qemu` :
+`<vm>.log`, `<vm>-console.log` et leurs rotations. Chaque chemin de
+suppression du dépôt les efface une fois `undefine` réussi, et eux seuls ;
+une VM retirée à la main les laisse, et **TODO › Execute › Deploy ›
+QEMU/KVM › Dépanner › Nettoyer QEMU (fichiers orphelins)** propose, avec leur
+taille et après confirmation, les journaux dont le domaine n'est plus
+défini. Un journal qui peut appartenir à un domaine défini — `a-console.log`
+est à la fois la console de `a` et le journal QEMU de `a-console` — n'est
+jamais proposé.
+
 ## Le sous-réseau des VM
 
 Toute VM déployée ici vit dans le réseau libvirt « default », qui sert un /24 —

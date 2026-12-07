@@ -23,6 +23,7 @@ from script.todo.qemu_privilege import (
 )
 from script.todo.qemu_privilege import (
     ip_release_cmd,
+    logs_remove_cmd,
     sudo_prefix,
     system_path,
     virsh_argv,
@@ -3114,7 +3115,8 @@ class QemuManageMixin:
         return [n for n in res.stdout.split() if n.strip()]
 
     def _qemu_delete_vm(self):
-        """Efface une ou plusieurs VM (arrêt + undefine), disques en option."""
+        """Efface une ou plusieurs VM (arrêt + undefine, puis leurs journaux
+        libvirt), disques en option."""
         self._qemu_list_vms()
         print()
         names = self._qemu_list_domains()
@@ -3157,13 +3159,16 @@ class QemuManageMixin:
             # Éteindre si en cours, puis retirer la définition (+ nvram si
             # UEFI ; repli sans l'option pour les vieilles versions de virsh).
             # La réservation DHCP part AVANT : une MAC libérée se réattribue,
-            # et sa réservation donnerait l'adresse à une machine neuve.
+            # et sa réservation donnerait l'adresse à une machine neuve. Les
+            # journaux libvirt partent APRÈS, et seulement si l'undefine a
+            # réussi.
             cmd = (
                 ip_release_cmd(name) + f"{sudo_prefix()}virsh --connect {URI} "
                 f"destroy {q} 2>/dev/null; "
                 f"{sudo_prefix()}virsh --connect {URI} "
                 f"undefine {q} --nvram 2>/dev/null "
                 f"|| {sudo_prefix()}virsh --connect {URI} undefine {q}"
+                f" && {logs_remove_cmd(name)}"
             )
             if del_disks and fichiers:
                 cmd += "; sudo rm -f " + " ".join(shlex.quote(f) for f in fichiers)
@@ -3310,6 +3315,9 @@ class QemuManageMixin:
         # 2c) Répertoires de journal virt-install (hors de libvirt, donc
         # hors du 1).
         self._cleanup_virtinst_dirs()
+        # 2d) Journaux libvirt des domaines disparus. Après 2 et 2b : les
+        # domaines qu'ils viennent de retirer n'en protègent plus aucun.
+        self._cleanup_libvirt_logs()
         # 3) Doublons d'images nommées par codename (avant /releases/).
         dups = [
             (s, p)
@@ -3392,6 +3400,7 @@ class QemuManageMixin:
                 f"{sudo_prefix()}virsh --connect {URI} "
                 f"undefine {q} --nvram 2>/dev/null "
                 f"|| {sudo_prefix()}virsh --connect {URI} undefine {q}"
+                f" && {logs_remove_cmd(name)}"
             )
             print(f"{t('Will execute:')} {cmd}")
             self.execute.exec_command_live(cmd, source_erplibre=False)
@@ -3426,13 +3435,40 @@ class QemuManageMixin:
                 f"destroy {q} 2>/dev/null; "
                 f"{sudo_prefix()}virsh --connect {URI} "
                 f"undefine {q} --nvram 2>/dev/null "
-                f"|| {sudo_prefix()}virsh --connect {URI} undefine {q}; "
-                f"{sudo_prefix()}rm -f "
-                f"{shlex.quote(f'/var/log/libvirt/qemu/{name}.log')}"
+                f"|| {sudo_prefix()}virsh --connect {URI} undefine {q}"
+                f" && {logs_remove_cmd(name)}"
             )
             print(f"{t('Will execute:')} {cmd}")
             self.execute.exec_command_live(cmd, source_erplibre=False)
         print(f"✅ {t('Cleanup done.')}")
+
+    def _cleanup_libvirt_logs(self):
+        """Journaux libvirt de domaines qui n'existent plus -> propose de les
+        effacer.
+
+        « virsh undefine » garde les journaux d'un domaine ; les chemins de
+        suppression du dépôt les effacent, une VM retirée à la main les
+        laisse. La règle est log_orphans (deploy_qemu.py) : un journal dont
+        un propriétaire possible est défini n'est jamais proposé. Une liste
+        de domaines illisible n'en propose aucun : vide, elle rendrait
+        orphelins les journaux de toutes les VM.
+        """
+        from script.qemu.deploy_qemu import LIBVIRT_LOG_DIR, log_orphans
+
+        noms = self._qemu_virsh_read("list", "--all", "--name")
+        if noms is None:
+            print(f"\n⚠ {t('Domain list unreadable: libvirt logs skipped.')}")
+            return
+        definis = {n.strip() for n in noms.splitlines() if n.strip()}
+        par_nom = {
+            os.path.basename(chemin): (taille, chemin)
+            for taille, chemin in self._qemu_find_files(LIBVIRT_LOG_DIR, "*.log*")
+        }
+        self._cleanup_delete_files(
+            t("libvirt logs of domains that no longer exist"),
+            [par_nom[f] for f in log_orphans(sorted(par_nom), definis)],
+            t("Delete these logs? (y/N): "),
+        )
 
     # Racine où deploy_qemu.py crée le répertoire de journal de virt-install.
     VIRTINST_RACINE = "/var/tmp"

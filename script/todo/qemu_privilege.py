@@ -132,6 +132,21 @@ def ip_release_cmd(name: str) -> str:
     return ip_release_shell(name, virsh_cmd()) + "; "
 
 
+def logs_remove_cmd(name: str) -> str:
+    """L'effacement des journaux libvirt du domaine `name`, en bloc « { …; } ».
+
+    À placer APRÈS « undefine », derrière « && » : un undefine en échec garde
+    les journaux. Le bloc rend toujours 0, si bien que le verdict reste
+    celui de l'undefine. Les fichiers appartiennent à root : l'effacement
+    passe par sudo hors root, même quand virsh n'en a pas besoin. La règle
+    vit dans deploy_qemu.py (logs_remove_shell).
+    """
+    from script.qemu.deploy_qemu import logs_remove_shell
+
+    sudo = "" if os.geteuid() == 0 else " ".join(_sudo()) + " "
+    return logs_remove_shell(name, virsh_cmd(), sudo)
+
+
 def system_path(path: str = "") -> str:
     """PATH débarrassé des répertoires de venv du projet.
 

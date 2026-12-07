@@ -891,6 +891,35 @@ class TestLEtage1SIdentifiePasParSonNom(unittest.TestCase):
             self.lances,
         )
 
+    def test_the_logs_go_after_a_successful_undefine(self):
+        self._virsh()
+        self.moteur.Descente.uuid_libvirt = staticmethod(lambda nom: "LE-NOTRE")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.dp.detruire_etage1(None, "deep-pve-1", attendu="LE-NOTRE")
+        undefine = [i for i, c in enumerate(self.lances) if "undefine" in c]
+        journaux = [
+            i
+            for i, c in enumerate(self.lances)
+            if "/var/log/libvirt/qemu deep-pve-1" in c
+        ]
+        self.assertTrue(undefine and journaux, self.lances)
+        self.assertLess(max(undefine), min(journaux))
+
+    def test_a_failed_undefine_keeps_the_logs(self):
+        import types
+
+        def faux(argv, **kw):
+            self.lances.append(" ".join(argv[2:]))
+            code = 1 if "undefine" in argv else 0
+            return types.SimpleNamespace(returncode=code, stdout="", stderr="")
+
+        self.dp.subprocess.run = faux
+        self.moteur.Descente.uuid_libvirt = staticmethod(lambda nom: "LE-NOTRE")
+        with contextlib.redirect_stdout(io.StringIO()):
+            res = self.dp.detruire_etage1(None, "deep-pve-1", attendu="LE-NOTRE")
+        self.assertFalse(res)
+        self.assertFalse([c for c in self.lances if "/var/log/libvirt" in c])
+
     def test_an_old_report_without_a_uuid_says_so(self):
         """On procède alors par le nom, faute de mieux — mais on le DIT,
         plutôt que de laisser croire qu'on a vérifié."""

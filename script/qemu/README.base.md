@@ -902,6 +902,15 @@ definition. To fully recreate a VM with the same name, `destroy` + `undefine`
 it first, then redeploy with `--force` to overwrite its kept disk: while the
 domain is still defined, the deployment is refused, even with `--force`.
 
+`undefine` keeps the VM's libvirt logs in `/var/log/libvirt/qemu`:
+`<vm>.log`, `<vm>-console.log` and their rotations. Every deletion path of the
+project removes them once `undefine` has succeeded, and only them; a VM
+removed by hand leaves them, and **TODO › Execute › Deploy › QEMU/KVM ›
+Troubleshoot › Clean up QEMU (orphan files)** offers, with their size and
+after confirmation, the logs whose domain is no longer defined. A log that
+may belong to a defined domain — `a-console.log` is both the console of `a`
+and the QEMU log of `a-console` — is never offered.
+
 ## The VMs' subnet
 
 Every VM deployed here lives in the libvirt network `default`, which serves a
@@ -1237,6 +1246,16 @@ définition. Pour recréer proprement une VM du même nom, faites `destroy` +
 `undefine` d'abord, puis redéployez avec `--force` pour écraser son disque
 conservé : tant que le domaine est défini, le déploiement est refusé, même
 avec `--force`.
+
+`undefine` garde les journaux libvirt de la VM dans `/var/log/libvirt/qemu` :
+`<vm>.log`, `<vm>-console.log` et leurs rotations. Chaque chemin de
+suppression du dépôt les efface une fois `undefine` réussi, et eux seuls ;
+une VM retirée à la main les laisse, et **TODO › Execute › Deploy ›
+QEMU/KVM › Dépanner › Nettoyer QEMU (fichiers orphelins)** propose, avec leur
+taille et après confirmation, les journaux dont le domaine n'est plus
+défini. Un journal qui peut appartenir à un domaine défini — `a-console.log`
+est à la fois la console de `a` et le journal QEMU de `a-console` — n'est
+jamais proposé.
 
 ## Le sous-réseau des VM
 

@@ -503,6 +503,32 @@ class TestNeDetruireQueLeSien(unittest.TestCase):
         self.assertTrue(res)
         self.assertEqual(set(vus), {("noeud-invente-hote", "", "rebond-invente")})
 
+    def test_the_logs_go_after_a_successful_undefine(self):
+        self._parent_avec(["deep-qemu-2"])
+        with contextlib.redirect_stdout(io.StringIO()):
+            deep_qemu.detruire_une("p", "deep-qemu-2", "deep-qemu-2", None)
+        undefine = [i for i, c in enumerate(self.lances) if "undefine" in c]
+        journaux = [
+            i
+            for i, c in enumerate(self.lances)
+            if "sh -c" in c and "/var/log/libvirt/qemu deep-qemu-2" in c
+        ]
+        self.assertTrue(undefine and journaux, self.lances)
+        self.assertLess(max(undefine), min(journaux))
+
+    def test_a_failed_undefine_keeps_the_logs(self):
+        def faux(hote, remote, timeout=120):
+            self.lances.append(remote)
+            if "list --all --name" in remote:
+                return 0, "deep-qemu-2\n"
+            return (1, "") if "undefine" in remote else (0, "")
+
+        deep_qemu.pve.run = faux
+        with contextlib.redirect_stdout(io.StringIO()):
+            res = deep_qemu.detruire_une("p", "deep-qemu-2", "deep-qemu-2", None)
+        self.assertFalse(res)
+        self.assertFalse([c for c in self.lances if "/var/log/libvirt" in c])
+
     def test_an_unreachable_parent_touches_nothing(self):
         deep_qemu.pve.run = lambda h, r, t=120: (255, "")
         with contextlib.redirect_stdout(io.StringIO()) as sortie:

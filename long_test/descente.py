@@ -1271,6 +1271,19 @@ def detruire_etage1(journal, nom, dry_run=False, attendu=None, cree=True):
     if res.returncode:
         dire(f"    ✗ virsh undefine {nom} : {res.stderr.strip()[:160]}", journal)
         return False
+    # Les journaux libvirt du domaine, que « undefine » garde : seulement
+    # après un undefine réussi.
+    subprocess.run(
+        [
+            "sh",
+            "-c",
+            module_qemu().logs_remove_shell(
+                nom, "sudo virsh --connect qemu:///system", "sudo "
+            ),
+        ],
+        capture_output=True,
+        text=True,
+    )
     dire(f"    ✓ {nom} (libvirt)", journal)
     return True
 
