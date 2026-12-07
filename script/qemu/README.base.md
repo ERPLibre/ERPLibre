@@ -964,6 +964,16 @@ reserves it; it stops at once, reserving nothing, if the VM is deleted
 meanwhile. That process has no terminal: run as a non-root user whose sudo
 asks for a password, the deployment does not start it and prints the
 `--ip-reservation-only` command to run once the VM is up.
+The process writes to `~/.erplibre/qemu-install/<vm>-ip-reservation.log` of
+the user who ran the deployment — under `sudo` too, the TODO menu's case —
+and the deployment prints that path. Each run appends to it and ends with one
+timestamped line giving its outcome: reserved MAC → IP, already reserved,
+domain gone, timeout, interrupted (SIGTERM; an interruption during the
+reservation itself leaves its state uncertain, and the line says so), or
+failure with its reason.
+**Show a VM IP address** in the TODO menu prints that last line under the
+leases. Deleting the VM leaves the file: the "domain gone" line is written
+after the deletion, and a redeployment under the same name appends to it.
 The reservation is removed by every deletion path of the
 project — **Delete VM(s)**, ghost cleanup, delete or recreate from the
 installation monitor, SMS reset, and the `long_test/` teardowns — *before*
@@ -1314,6 +1324,16 @@ plus, puis le réserve ; il s'arrête aussitôt, sans rien réserver, si la VM
 est supprimée entre-temps. Ce processus n'a pas de terminal : lancé hors root
 avec un sudo qui demande un mot de passe, le déploiement ne le démarre pas et
 affiche la commande `--ip-reservation-only` à lancer une fois la VM démarrée.
+Le processus écrit dans `~/.erplibre/qemu-install/<vm>-ip-reservation.log`
+du compte qui a lancé le déploiement — sous `sudo` aussi, le cas du menu
+TODO —, et le déploiement affiche ce chemin. Chaque passage s'y ajoute et
+finit par une ligne horodatée qui dit son issue : MAC → IP réservée, déjà
+réservée, domaine disparu, délai dépassé, interrompu (SIGTERM ; arrivé pendant
+la réservation elle-même, il en laisse l'état incertain, et la ligne le dit),
+ou échec avec sa raison. **Afficher l'adresse IP d'une VM** du menu TODO reprend cette
+dernière ligne sous les baux. Supprimer la VM laisse le fichier : la ligne
+« domaine disparu » s'écrit après la suppression, et un redéploiement sous le
+même nom s'y ajoute.
 La réservation est retirée par tous les chemins de
 suppression du dépôt — **Effacer une ou plusieurs VM**, ménage des domaines
 fantômes, suppression ou recréation depuis le suivi d'installation, remise à

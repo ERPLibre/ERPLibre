@@ -79,6 +79,7 @@ import urllib.request
 import warnings
 import zlib
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 
 # --------------------------------------------------------------------------- #
@@ -7841,19 +7842,37 @@ def domain_mac_on(name: str, network: str, use_sudo: bool) -> str:
     return ""
 
 
-def ip_reserve(network: str, name: str, mac: str, ip: str, runner: Runner) -> bool:
-    """Réserve `ip` pour `mac` dans `network`. Vrai si la réservation tient.
+@dataclass(frozen=True)
+class IssueReservation:
+    """Ce qu'a donné une demande de réservation.
+
+    `tient` : la réservation est en place. `texte` : l'issue en une ligne,
+    celle que le journal du processus détaché garde. Vraie si elle tient,
+    si bien qu'un appelant qui ne veut qu'un booléen la teste telle quelle.
+    """
+
+    tient: bool
+    texte: str
+
+    def __bool__(self) -> bool:
+        return self.tient
+
+
+def ip_reserve(
+    network: str, name: str, mac: str, ip: str, runner: Runner
+) -> IssueReservation:
+    """Réserve `ip` pour `mac` dans `network`. Vraie si la réservation tient.
 
     Idempotente : relancée sur une réservation déjà exacte, elle ne change
-    rien. Une réservation périmée de la même VM ou d'une VM disparue est
-    remplacée ; celle d'un autre domaine existant est laissée, et le conflit
-    est dit sans rien changer.
+    rien et le dit. Une réservation périmée de la même VM ou d'une VM
+    disparue est remplacée ; celle d'un autre domaine existant est laissée,
+    et le conflit est dit sans rien changer.
     """
     actif, _ = network_state(network, runner.use_sudo)
     xml = virsh_out(["net-dumpxml", network], runner.use_sudo)
     if not xml and not runner.dry_run:
         print(f"  ⚠ réseau « {network} » illisible : aucune réservation.")
-        return False
+        return IssueReservation(False, f"échec : réseau « {network} » illisible")
     hotes = dhcp_hosts(xml)
     # Les MAC des domaines ne départagent que les réservations qui partagent
     # le nom ou l'adresse sous une AUTRE MAC : les lire coûte un virsh par
@@ -7869,7 +7888,7 @@ def ip_reserve(network: str, name: str, mac: str, ip: str, runner: Runner) -> bo
     )
     if conflit:
         print(f"  ⚠ Réservation DHCP non posée : {conflit}.")
-        return False
+        return IssueReservation(False, f"échec : {conflit}")
     for hote in a_retirer:
         runner.run(
             net_update_cmd(network, "delete", dhcp_host_xml(hote["mac"]), actif),
@@ -7886,12 +7905,17 @@ def ip_reserve(network: str, name: str, mac: str, ip: str, runner: Runner) -> bo
         )
         if code:
             print("  ⚠ Réservation DHCP refusée par libvirt.")
-            return False
+            return IssueReservation(
+                False, f"échec : libvirt refuse {mac} -> {ip} (réseau {network})"
+            )
     print(f"  Réservation DHCP : {mac} -> {ip} (réseau {network})")
-    return True
+    quoi = "réservée" if a_ajouter else "déjà réservée"
+    return IssueReservation(True, f"{quoi} : {mac} -> {ip} (réseau {network})")
 
 
-def ip_reserve_for(name: str, network: str | None, ip: str, runner: Runner) -> bool:
+def ip_reserve_for(
+    name: str, network: str | None, ip: str, runner: Runner
+) -> IssueReservation:
     """Réserve l'adresse `ip`, déjà obtenue par bail, pour la VM `name`.
 
     Sans réseau libvirt — un pont de l'hôte, où dnsmasq n'est pas celui de
@@ -7901,19 +7925,21 @@ def ip_reserve_for(name: str, network: str | None, ip: str, runner: Runner) -> b
     """
     if not network:
         print("  Réservation DHCP : sans objet hors d'un réseau libvirt.")
-        return False
+        return IssueReservation(False, "sans objet : hors d'un réseau libvirt")
     if not _ip_reachable(ip):
         print(f"  ⚠ {ip} ne répond pas : réservation DHCP non posée.")
-        return False
+        return IssueReservation(False, f"échec : {ip} ne répond pas en SSH")
     # Une MAC lue prouve que le domaine existait à cet instant ; sans elle,
     # domaine_present départage la VM supprimée de la lecture ratée.
     mac = domain_mac_on(name, network, runner.use_sudo)
     if not mac and domaine_present(name, runner.use_sudo) is False:
         print(f"  ⚠ {name} n'existe plus : réservation DHCP non posée.")
-        return False
+        return IssueReservation(False, ISSUE_DOMAINE_DISPARU.format(nom=name))
     if not mac:
         print(f"  ⚠ MAC de {name} sur « {network} » illisible : rien posé.")
-        return False
+        return IssueReservation(
+            False, f"échec : MAC de {name} sur « {network} » illisible"
+        )
     return ip_reserve(network, name, mac, ip, runner)
 
 
@@ -7921,6 +7947,111 @@ def ip_reserve_for(name: str, network: str | None, ip: str, runner: Runner) -> b
 # démarre lentement — émulée, ou qui télécharge au premier démarrage — met
 # plusieurs minutes à répondre en SSH.
 IP_RESERVE_TIMEOUT = 1800
+
+# L'issue « domaine disparu », la même que la VM disparaisse pendant l'attente
+# du bail ou entre le bail et la lecture de sa MAC.
+ISSUE_DOMAINE_DISPARU = "domaine disparu : {nom} n'existe plus, rien n'est réservé"
+
+
+def ip_reservation_log(name: str) -> Path:
+    """Le journal du processus détaché qui réserve l'adresse de `name`.
+
+    Rangé avec les journaux de déploiement du menu, dans
+    ~/.erplibre/qemu-install du compte qui a lancé le script, sudo compris :
+    le menu lance le déploiement sous « sudo -n », et un journal rangé chez
+    root échapperait à qui l'a demandé. Un fichier par nom de VM, ouvert en
+    ajout : un redéploiement sous le même nom y ajoute son passage au lieu
+    d'effacer le précédent. Les caractères hors [A-Za-z0-9._-] du nom
+    deviennent « _ », comme pour « <vm>-create.log ».
+    """
+    sur = "".join(c if c.isalnum() or c in "-_." else "_" for c in name)
+    return invoking_home() / ".erplibre" / "qemu-install" / f"{sur}-ip-reservation.log"
+
+
+def open_user_log(chemin: Path):
+    """Ouvre `chemin` en ajout ; le crée, lui et ses répertoires, au besoin.
+
+    Sous sudo (root, SUDO_UID et SUDO_GID posés), ce qui est créé ici — le
+    fichier et les répertoires qui manquaient — est rendu au compte qui a
+    lancé sudo : sans cela, un répertoire de son foyer appartiendrait à root
+    et le menu, qui y range ses propres journaux, ne pourrait plus y écrire.
+    Un répertoire qui existait déjà garde son propriétaire. Lève OSError.
+    """
+    manquants = [d for d in (chemin.parent.parent, chemin.parent) if not d.exists()]
+    chemin.parent.mkdir(parents=True, exist_ok=True)
+    flux = open(chemin, "a", encoding="utf-8")
+    uid, gid = os.environ.get("SUDO_UID"), os.environ.get("SUDO_GID")
+    if os.geteuid() == 0 and uid and gid:
+        try:
+            for objet in (*manquants, chemin):
+                os.chown(objet, int(uid), int(gid))
+        except (OSError, ValueError):
+            pass
+    return flux
+
+
+def horodatage() -> str:
+    """L'instant présent, en heure locale avec son décalage, pour un journal."""
+    return time.strftime("%Y-%m-%d %H:%M:%S %z")
+
+
+class ReservationInterrompue(Exception):
+    """Un signal d'arrêt est arrivé pendant l'attente du bail."""
+
+
+def reservation_only(args: argparse.Namespace, runner: Runner) -> IssueReservation:
+    """Le travail du mode --ip-reservation-only : attendre le bail, réserver.
+
+    Rend l'issue, jamais une exception : un domaine disparu, un délai
+    dépassé, une erreur imprévue, un SIGTERM — l'arrêt de l'hôte — et un
+    Ctrl+C en deviennent une, que l'appelant écrit en dernière ligne. Le
+    gestionnaire de SIGTERM ne se pose que dans le fil principal, le seul où
+    Python l'accepte, et l'ancien est remis en sortant.
+    """
+
+    def termine(_signum, _frame):
+        raise ReservationInterrompue("SIGTERM")
+
+    try:
+        precedent = signal.signal(signal.SIGTERM, termine)
+    except ValueError:
+        precedent = None
+    # Passé l'attente, virsh net-update a pu agir : un arrêt n'y garantit
+    # plus que rien n'est réservé.
+    en_reservation = False
+    try:
+        # wait_for_ip lance sudo hors de Runner.run : l'annonce le précède.
+        if runner.use_sudo:
+            runner._annoncer_sudo()
+        try:
+            ip = wait_for_ip(args.name, runner.use_sudo, args.ip_timeout)
+        except DomaineDisparu:
+            return IssueReservation(False, ISSUE_DOMAINE_DISPARU.format(nom=args.name))
+        if not ip:
+            return IssueReservation(
+                False,
+                f"délai dépassé : aucun bail pour {args.name} en"
+                f" {args.ip_timeout} s, rien n'est réservé",
+            )
+        en_reservation = True
+        return ip_reserve_for(args.name, network_name(args.network), ip, runner)
+    except (ReservationInterrompue, KeyboardInterrupt) as exc:
+        signal_recu = str(exc) or "SIGINT"
+        if en_reservation:
+            return IssueReservation(
+                False,
+                f"interrompu : {signal_recu} reçu pendant la réservation,"
+                f" état incertain : virsh net-dumpxml"
+                f" {network_name(args.network)}",
+            )
+        return IssueReservation(
+            False, f"interrompu : {signal_recu} reçu, rien n'est réservé"
+        )
+    except (Exception, SystemExit) as exc:
+        return IssueReservation(False, f"échec : {type(exc).__name__}: {exc}")
+    finally:
+        if precedent is not None:
+            signal.signal(signal.SIGTERM, precedent)
 
 
 def sudo_without_prompt() -> bool:
@@ -7959,6 +8090,11 @@ def ip_reserve_later(args: argparse.Namespace) -> None:
     sans mot de passe : sinon chacun de ses virsh échoue, il attend en vain
     jusqu'au délai et ne réserve rien, sans que personne ne le voie. La
     commande à lancer soi-même est affichée à la place.
+
+    Sa sortie va, en ajout, dans ip_reservation_log(nom), dont le chemin est
+    affiché : le processus y écrit son début, ses commandes et, en dernière
+    ligne horodatée, son issue. Un journal impossible à ouvrir ne l'empêche
+    pas de partir, sortie perdue ; l'avertissement le dit.
     """
     if not args.no_sudo and os.geteuid() != 0 and not sudo_without_prompt():
         manuel = [
@@ -7989,21 +8125,33 @@ def ip_reserve_later(args: argparse.Namespace) -> None:
     ]
     if args.no_sudo:
         cmd.append("--no-sudo")
+    journal = ip_reservation_log(args.name)
+    try:
+        flux = open_user_log(journal)
+    except OSError as exc:
+        print(f"  ⚠ journal {journal} impossible à ouvrir ({exc}).")
+        flux = None
     try:
         subprocess.Popen(
             cmd,
             stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+            stdout=flux or subprocess.DEVNULL,
+            stderr=subprocess.STDOUT if flux else subprocess.DEVNULL,
             start_new_session=True,
         )
     except (OSError, subprocess.SubprocessError) as exc:
         print(f"  ⚠ réservation DHCP non programmée ({exc}).")
         return
+    finally:
+        # L'enfant a sa propre copie du descripteur.
+        if flux:
+            flux.close()
     print(
         "  Réservation DHCP : posée en arrière-plan dès le premier bail"
         f" (au plus {IP_RESERVE_TIMEOUT // 60} min)."
     )
+    if flux:
+        print(f"    Issue, en dernière ligne de : {journal}")
 
 
 def ip_release_shell(name: str, virsh: str) -> str:
@@ -8719,20 +8867,20 @@ def main() -> None:
             dry_run=args.dry_run,
             raisons=sudo_lignes_reservation,
         )
-        # wait_for_ip lance sudo hors de Runner.run : l'annonce le précède.
-        if runner.use_sudo:
-            runner._annoncer_sudo()
-        try:
-            ip = wait_for_ip(args.name, runner.use_sudo, args.ip_timeout)
-        except DomaineDisparu:
-            sys.exit(
-                f"Le domaine {args.name} n'existe plus : attente du bail"
-                " arrêtée, rien n'est réservé."
-            )
-        if not ip:
-            sys.exit(f"Aucun bail pour {args.name} : rien n'est réservé.")
-        ok = ip_reserve_for(args.name, network_name(args.network), ip, runner)
-        sys.exit(0 if ok else 1)
+        # Sortie ligne à ligne : redirigée vers le journal, elle serait
+        # sinon tamponnée, et stdout comme stderr y arrivent dans l'ordre.
+        for flux in (sys.stdout, sys.stderr):
+            with contextlib.suppress(AttributeError, ValueError):
+                flux.reconfigure(line_buffering=True)
+        print(
+            f"{horodatage()} début : attente du premier bail de {args.name}"
+            f" (au plus {args.ip_timeout} s, réseau"
+            f" {network_name(args.network) or '-'})"
+        )
+        issue = reservation_only(args, runner)
+        # La dernière ligne de chaque passage, celle que le menu relit.
+        print(f"{horodatage()} {issue.texte}", flush=True)
+        sys.exit(0 if issue else 1)
 
     versions, default_version = DISTROS[args.distro]
     if args.version is None:

@@ -282,6 +282,9 @@ class TestUnRefusDefaitLeDisque(unittest.TestCase):
             "macs_deja_prises": lambda _r: set(),
             "virt_install": virt,
             "domaine_present": lambda *_a: False,
+            # --no-wait-ip lancerait le VRAI processus détaché de réservation,
+            # qui écrit son journal dans le foyer de l'utilisateur.
+            "ip_reserve_later": mock.Mock(),
         }
         with (
             mock.patch.object(sys, "argv", argv),

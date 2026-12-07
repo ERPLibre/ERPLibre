@@ -551,6 +551,16 @@ plus, puis le réserve ; il s'arrête aussitôt, sans rien réserver, si la VM
 est supprimée entre-temps. Ce processus n'a pas de terminal : lancé hors root
 avec un sudo qui demande un mot de passe, le déploiement ne le démarre pas et
 affiche la commande `--ip-reservation-only` à lancer une fois la VM démarrée.
+Le processus écrit dans `~/.erplibre/qemu-install/<vm>-ip-reservation.log`
+du compte qui a lancé le déploiement — sous `sudo` aussi, le cas du menu
+TODO —, et le déploiement affiche ce chemin. Chaque passage s'y ajoute et
+finit par une ligne horodatée qui dit son issue : MAC → IP réservée, déjà
+réservée, domaine disparu, délai dépassé, interrompu (SIGTERM ; arrivé pendant
+la réservation elle-même, il en laisse l'état incertain, et la ligne le dit),
+ou échec avec sa raison. **Afficher l'adresse IP d'une VM** du menu TODO reprend cette
+dernière ligne sous les baux. Supprimer la VM laisse le fichier : la ligne
+« domaine disparu » s'écrit après la suppression, et un redéploiement sous le
+même nom s'y ajoute.
 La réservation est retirée par tous les chemins de
 suppression du dépôt — **Effacer une ou plusieurs VM**, ménage des domaines
 fantômes, suppression ou recréation depuis le suivi d'installation, remise à

@@ -15,6 +15,9 @@ Ce que ces tests gardent :
 - l'attente du bail s'arrête dès que le domaine n'existe plus, sans rien
   réserver, et continue sur une erreur passagère de virsh ;
 - l'annonce de sudo du mode --ip-reservation-only dit ce que fait ce mode ;
+- le processus détaché écrit dans un journal par VM, au foyer de qui a lancé
+  le déploiement, et chaque passage y finit par une ligne horodatée qui dit
+  son issue ;
 - le script de l'invité pose « SendRelease=no » sur le fichier .network que
   systemd-networkd applique réellement, et ne fait rien sans networkd ;
 - chaque chemin de suppression retire la réservation AVANT « undefine », et
@@ -283,6 +286,12 @@ class LeDeploiement(unittest.TestCase):
         self.addCleanup(self._tmp.cleanup)
         # Les noms que wait_for_ip a reçus : un appel = un bail attendu.
         self.attentes = []
+        # Le journal du processus détaché va au foyer de l'appelant : un
+        # foyer temporaire, pour n'écrire nulle part ailleurs.
+        self.foyer = Path(self._tmp.name) / "foyer"
+        foyer = mock.patch.object(DQ, "invoking_home", return_value=self.foyer)
+        foyer.start()
+        self.addCleanup(foyer.stop)
 
     def deploie(self, *argv, ip="10.99.7.40", virt=None, sonde=None):
         """Lance main() avec chaque étape système remplacée par un faux.
@@ -441,7 +450,9 @@ class LeDeploiement(unittest.TestCase):
             mock.patch.object(DQ, "domaine_present", return_value=True) as present,
             mock.patch.object(DQ, "preflight_firmware") as sonde,
             mock.patch.object(DQ, "wait_for_ip", return_value="10.99.7.40"),
-            mock.patch.object(DQ, "ip_reserve_for", return_value=True) as reserve,
+            mock.patch.object(
+                DQ, "ip_reserve_for", return_value=DQ.IssueReservation(True, "ok")
+            ) as reserve,
             mock.patch("builtins.print"),
             self.assertRaises(SystemExit) as fin,
         ):
@@ -452,10 +463,10 @@ class LeDeploiement(unittest.TestCase):
         self.assertEqual(("vm-a", "default", "10.99.7.40"), reserve.call_args.args[:3])
 
     def test_the_background_process_has_no_terminal_and_is_not_awaited(self):
-        """Nouvelle session et flux sur /dev/null : sans terminal de
-        contrôle, aucun SIGTTIN ni SIGTTOU ne peut l'arrêter. Lancé hors de
-        Runner.run, il n'entre dans aucune surveillance d'enfant arrêté, et
-        le déploiement rend la main sans l'attendre."""
+        """Nouvelle session, entrée sur /dev/null et sortie dans un fichier :
+        sans terminal de contrôle, aucun SIGTTIN ni SIGTTOU ne peut l'arrêter.
+        Lancé hors de Runner.run, il n'entre dans aucune surveillance d'enfant
+        arrêté, et le déploiement rend la main sans l'attendre."""
         args = args_de("--no-sudo")
         with (
             mock.patch.object(DQ.subprocess, "Popen") as popen,
@@ -465,8 +476,9 @@ class LeDeploiement(unittest.TestCase):
             DQ.ip_reserve_later(args)
         kw = popen.call_args.kwargs
         self.assertTrue(kw["start_new_session"])
-        for flux in ("stdin", "stdout", "stderr"):
-            self.assertIs(subprocess.DEVNULL, kw[flux], flux)
+        self.assertIs(subprocess.DEVNULL, kw["stdin"])
+        self.assertEqual(str(DQ.ip_reservation_log("vm-a")), kw["stdout"].name)
+        self.assertIs(subprocess.STDOUT, kw["stderr"])
         surveille.assert_not_called()
         popen.return_value.wait.assert_not_called()
         popen.return_value.communicate.assert_not_called()
@@ -536,6 +548,226 @@ class LeDeploiement(unittest.TestCase):
                     else:
                         run.return_value = effet
                     self.assertFalse(DQ.sudo_without_prompt())
+
+
+class LeJournalDeReservation(unittest.TestCase):
+    """Le journal du processus détaché : où il vit, à qui il appartient, et
+    la ligne horodatée qui clôt chaque passage."""
+
+    HORO = r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d [+-]\d{4} "
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.foyer = Path(tmp.name) / "foyer"
+        self.foyer.mkdir()
+        foyer = mock.patch.object(DQ, "invoking_home", return_value=self.foyer)
+        foyer.start()
+        self.addCleanup(foyer.stop)
+
+    def test_one_log_per_vm_next_to_the_deploy_logs(self):
+        self.assertEqual(
+            self.foyer / ".erplibre/qemu-install/vm-a-ip-reservation.log",
+            DQ.ip_reservation_log("vm-a"),
+        )
+        self.assertEqual(
+            "vm_b_-ip-reservation.log", DQ.ip_reservation_log("vm/b ").name
+        )
+
+    def lance_plus_tard(self):
+        args = args_de("--no-sudo")
+        with (
+            mock.patch.object(DQ.subprocess, "Popen") as popen,
+            mock.patch("builtins.print") as imprime,
+        ):
+            DQ.ip_reserve_later(args)
+        sortie = "\n".join(str(c.args[0]) for c in imprime.call_args_list)
+        return popen.call_args.kwargs, sortie
+
+    def test_the_deploy_names_the_log_the_process_writes_to(self):
+        journal = DQ.ip_reservation_log("vm-a")
+        kw, sortie = self.lance_plus_tard()
+        self.assertEqual(str(journal), kw["stdout"].name)
+        self.assertEqual("a", kw["stdout"].mode)
+        self.assertTrue(kw["stdout"].closed)
+        self.assertIs(subprocess.STDOUT, kw["stderr"])
+        self.assertIn(str(journal), sortie)
+
+    def test_a_new_run_appends_to_the_previous_one(self):
+        journal = DQ.ip_reservation_log("vm-a")
+        journal.parent.mkdir(parents=True)
+        journal.write_text("passage précédent\n", encoding="utf-8")
+        kw, _sortie = self.lance_plus_tard()
+        self.assertEqual("passage précédent\n", journal.read_text(encoding="utf-8"))
+        self.assertEqual("a", kw["stdout"].mode)
+
+    def test_an_unopenable_log_still_starts_the_process(self):
+        with mock.patch.object(DQ, "open_user_log", side_effect=OSError("refus")):
+            kw, sortie = self.lance_plus_tard()
+        self.assertIs(subprocess.DEVNULL, kw["stdout"])
+        self.assertIn("impossible à ouvrir", sortie)
+        self.assertIn("posée en arrière-plan", sortie)
+
+    def ouvre_sous_sudo(self, chemin):
+        with (
+            mock.patch.dict(DQ.os.environ, {"SUDO_UID": "1234", "SUDO_GID": "567"}),
+            mock.patch.object(DQ.os, "geteuid", return_value=0),
+            mock.patch.object(DQ.os, "chown") as chown,
+        ):
+            DQ.open_user_log(chemin).close()
+        return [c.args for c in chown.call_args_list]
+
+    def test_under_sudo_what_is_created_goes_back_to_the_caller(self):
+        """Un répertoire du foyer laissé à root fermerait au menu le dossier
+        où il range ses propres journaux."""
+        journal = DQ.ip_reservation_log("vm-a")
+        appels = self.ouvre_sous_sudo(journal)
+        self.assertEqual(
+            [
+                (journal.parent.parent, 1234, 567),
+                (journal.parent, 1234, 567),
+                (journal, 1234, 567),
+            ],
+            appels,
+        )
+
+    def test_under_sudo_an_existing_directory_keeps_its_owner(self):
+        journal = DQ.ip_reservation_log("vm-a")
+        journal.parent.mkdir(parents=True)
+        self.assertEqual([(journal, 1234, 567)], self.ouvre_sous_sudo(journal))
+
+    def test_without_sudo_nothing_changes_owner(self):
+        with (
+            mock.patch.object(DQ.os, "geteuid", return_value=1000),
+            mock.patch.object(DQ.os, "chown") as chown,
+        ):
+            DQ.open_user_log(DQ.ip_reservation_log("vm-a")).close()
+        chown.assert_not_called()
+
+    def passe(self, attente=lambda: "10.99.7.40", reserve=None):
+        """Un passage de --ip-reservation-only ; rend (code, lignes)."""
+        lignes = []
+        reserve = reserve or mock.Mock(
+            return_value=DQ.IssueReservation(True, "réservée : x")
+        )
+        with (
+            mock.patch.object(
+                sys,
+                "argv",
+                [
+                    "deploy_qemu.py",
+                    "--ip-reservation-only",
+                    "--name",
+                    "vm-a",
+                    "--no-sudo",
+                    "--ip-timeout",
+                    "1800",
+                ],
+            ),
+            mock.patch.object(DQ, "wait_for_ip", side_effect=lambda *_a: attente()),
+            mock.patch.object(DQ, "ip_reserve_for", reserve),
+            mock.patch(
+                "builtins.print",
+                side_effect=lambda *a, **_k: lignes.append(" ".join(map(str, a))),
+            ),
+            self.assertRaises(SystemExit) as fin,
+        ):
+            DQ.main()
+        return fin.exception.code, lignes
+
+    def test_each_run_starts_and_ends_with_a_timestamped_line(self):
+        code, lignes = self.passe()
+        self.assertEqual(0, code)
+        self.assertRegex(lignes[0], self.HORO + "début : .*vm-a.*1800 s")
+        self.assertRegex(lignes[-1], self.HORO + "réservée : x$")
+
+    def test_every_outcome_is_the_last_line(self):
+        def disparu():
+            raise DQ.DomaineDisparu("vm-a")
+
+        def casse():
+            raise RuntimeError("libvirt en panne")
+
+        def tue():
+            os.kill(os.getpid(), DQ.signal.SIGTERM)
+            return "10.99.7.40"
+
+        for nom, attente, reserve, code, motif in (
+            ("disparu", disparu, None, 1, "domaine disparu : vm-a n'existe plus"),
+            ("délai", lambda: None, None, 1, "délai dépassé : .* en 1800 s"),
+            ("erreur", casse, None, 1, "échec : RuntimeError: libvirt en panne"),
+            ("sigterm", tue, None, 1, "interrompu : SIGTERM reçu, rien n'est"),
+            (
+                "sigterm pendant la réservation",
+                lambda: "10.99.7.40",
+                mock.Mock(side_effect=lambda *_a: os.kill(os.getpid(), 15)),
+                1,
+                "interrompu : SIGTERM reçu pendant la réservation, état incertain",
+            ),
+            (
+                "refus",
+                lambda: "10.99.7.40",
+                mock.Mock(return_value=DQ.IssueReservation(False, "échec : conflit")),
+                1,
+                "échec : conflit$",
+            ),
+        ):
+            with self.subTest(nom=nom):
+                rendu, lignes = self.passe(attente, reserve)
+                self.assertEqual(code, rendu)
+                self.assertRegex(lignes[-1], self.HORO + motif)
+
+    def test_the_sigterm_handler_is_restored(self):
+        avant = DQ.signal.getsignal(DQ.signal.SIGTERM)
+        self.passe()
+        self.assertIs(avant, DQ.signal.getsignal(DQ.signal.SIGTERM))
+
+    def reserve(self, xml):
+        with (
+            mock.patch.object(DQ, "network_state", return_value=(True, True)),
+            mock.patch.object(DQ, "virsh_out", return_value=xml),
+            mock.patch.object(DQ, "domain_macs", return_value=set()),
+            mock.patch("builtins.print"),
+        ):
+            return DQ.ip_reserve("default", "vm-a", MAC, "10.99.7.40", FauxRunner())
+
+    def test_a_new_and_an_existing_reservation_are_told_apart(self):
+        nouvelle = self.reserve("<network/>")
+        self.assertEqual(
+            f"réservée : {MAC} -> 10.99.7.40 (réseau default)", nouvelle.texte
+        )
+        deja = self.reserve(RESEAU_XML.format(mac=MAC, nom="vm-a", ip="10.99.7.40"))
+        self.assertTrue(deja)
+        self.assertTrue(deja.texte.startswith("déjà réservée : "))
+
+    def test_the_menu_shows_the_last_line(self):
+        journal = DQ.ip_reservation_log("vm-a")
+        journal.parent.mkdir(parents=True)
+        journal.write_text("début\n2026-01-01 réservée : x\n\n", encoding="utf-8")
+        todo = TODO.__new__(TODO)
+        self.assertEqual(
+            ("2026-01-01 réservée : x", journal),
+            todo._qemu_reservation_outcome("vm-a"),
+        )
+        self.assertEqual(
+            ("", DQ.ip_reservation_log("7")), todo._qemu_reservation_outcome("7")
+        )
+
+    def test_show_ip_mentions_the_outcome(self):
+        journal = DQ.ip_reservation_log("vm-a")
+        journal.parent.mkdir(parents=True)
+        journal.write_text("2026-01-01 réservée : x\n", encoding="utf-8")
+        todo = TODO.__new__(TODO)
+        todo.execute = mock.Mock()
+        with (
+            mock.patch.object(TODO, "_qemu_list_vms"),
+            mock.patch("builtins.input", return_value="vm-a"),
+            mock.patch("builtins.print") as imprime,
+        ):
+            todo._qemu_show_ip()
+        sortie = "\n".join(" ".join(map(str, c.args)) for c in imprime.call_args_list)
+        self.assertIn("2026-01-01 réservée : x", sortie)
+        self.assertIn(str(journal), sortie)
 
 
 def virsh_faux(domifaddr, domstate):
@@ -695,7 +927,9 @@ class LeModeReservationSeule(unittest.TestCase):
                 "wait_for_ip",
                 side_effect=lambda *_a: ordre.append("attente") or attente(),
             ),
-            mock.patch.object(DQ, "ip_reserve_for", return_value=True) as reserve,
+            mock.patch.object(
+                DQ, "ip_reserve_for", return_value=DQ.IssueReservation(True, "ok")
+            ) as reserve,
             mock.patch(
                 "builtins.print",
                 side_effect=lambda *a, **_k: ordre.append(" ".join(map(str, a))),
@@ -709,9 +943,10 @@ class LeModeReservationSeule(unittest.TestCase):
         def disparu():
             raise DQ.DomaineDisparu("vm-a")
 
-        code, _ordre, reserve = self.lance(disparu, "--no-sudo")
-        self.assertIn("vm-a n'existe plus", str(code))
-        self.assertIn("rien n'est réservé", str(code))
+        code, ordre, reserve = self.lance(disparu, "--no-sudo")
+        self.assertEqual(1, code)
+        self.assertIn("vm-a n'existe plus", ordre[-1])
+        self.assertIn("rien n'est réservé", ordre[-1])
         reserve.assert_not_called()
 
     def test_the_sudo_notice_says_what_this_mode_does(self):
