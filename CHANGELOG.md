@@ -654,6 +654,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `script/test/run_parallel_test.py`, replaced by `run_odoo_scenarios.sh`, and `aioshutil` from the `.venv.erplibre` requirements; the Odoo 12 to 15 lock files keep it until they are regenerated
 - The unfinished `add_line` of the XML to code_writer converter, which nothing called
 - `aioshutil` from the Odoo 12 to 15 requirements, pyproject files and Poetry locks: only the replaced `run_parallel_test.py` used it
+- `script/code_generator/create_from_existing_module.py`, a stub that checked a path and did nothing: `new_project.py -m <module>` puts an existing module under the generator and regenerates it in place
 
 ## Security
 

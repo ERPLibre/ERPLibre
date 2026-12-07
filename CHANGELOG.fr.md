@@ -660,6 +660,7 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `script/test/run_parallel_test.py`, remplacé par `run_odoo_scenarios.sh`, et `aioshutil` des requis de `.venv.erplibre` ; les verrous d'Odoo 12 à 15 le gardent jusqu'à leur régénération
 - La fonction `add_line` inachevée du convertisseur XML vers code_writer, que rien n'appelait
 - `aioshutil` des requirements, fichiers pyproject et verrous Poetry d'Odoo 12 à 15 : seul `run_parallel_test.py`, remplacé, l'utilisait
+- `script/code_generator/create_from_existing_module.py`, un bouchon qui vérifiait un chemin et ne faisait rien : `new_project.py -m <module>` met un module existant sous le générateur et le régénère en place
 
 ## Sécurité
 

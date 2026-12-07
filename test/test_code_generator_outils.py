@@ -3,14 +3,13 @@
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
 """Outils en ligne de commande du générateur de code.
 
-Couvre trois scripts de script/code_generator :
+Couvre deux scripts de script/code_generator :
 
 - new_project.py : ProjectManagement valide ses répertoires, réécrit les
   hooks.py des modules générés, complète l'addons_path d'une copie de la
   configuration Odoo et enchaîne les commandes de génération ;
 - search_class_model.py : main() relève les modèles et leurs champs d'un
-  module par lecture AST, et réécrit le hooks.py d'un gabarit ;
-- create_from_existing_module.py : main() refuse un répertoire absent.
+  module par lecture AST, et réécrit le hooks.py d'un gabarit.
 
 Tout est hermétique : os.system, git.Repo, uuid et tempfile.mkstemp sont
 remplacés par des doublures, et les fichiers vivent dans un répertoire
@@ -45,7 +44,6 @@ VERSION_ODOO = "18.0"
 _PILE = contextlib.ExitStack()
 np_mod = None
 scm = None
-cfem = None
 
 
 def _charger(nom, fichier, dossier_courant):
@@ -75,19 +73,14 @@ def _faire_taire(module):
 
 
 def setUpModule():
-    global np_mod, scm, cfem
+    global np_mod, scm
     dossier = tempfile.mkdtemp()
     _PILE.callback(shutil.rmtree, dossier, ignore_errors=True)
     with open(os.path.join(dossier, ".odoo-version"), "w") as f:
         f.write(VERSION_ODOO)
     np_mod = _charger("cg_outils_new_project", "new_project.py", dossier)
     scm = _charger("cg_outils_search_class_model", "search_class_model.py", dossier)
-    cfem = _charger(
-        "cg_outils_create_from_existing",
-        "create_from_existing_module.py",
-        dossier,
-    )
-    for module in (np_mod, scm, cfem):
+    for module in (np_mod, scm):
         _faire_taire(module)
 
 
@@ -884,42 +877,6 @@ class TestNewProjectMain(_AvecDossier):
         kwargs = classe.call_args.kwargs
         self.assertEqual(kwargs.get("cg_directory"), "/invalid/cg")
         self.assertEqual(kwargs.get("template_directory"), "/invalid/gabarit")
-
-
-# ---------------------------------------------------------------------------
-# create_from_existing_module.py
-# ---------------------------------------------------------------------------
-
-
-class TestCreateFromExistingModule(_AvecDossier):
-    def lancer(self, *arguments):
-        with mock.patch.object(
-            sys, "argv", ["create_from_existing_module.py", *arguments]
-        ):
-            return cfem.main()
-
-    def test_repertoire_existant(self):
-        """Un répertoire existant est accepté."""
-        self.assertEqual(
-            self.lancer("-d", self.tmp, "-m", "demo_article", "-f", "0"), 0
-        )
-
-    def test_repertoire_absent(self):
-        """Un répertoire absent rend -1 et le nomme dans le journal."""
-        absent = os.path.join(self.tmp, "absent")
-        with self.assertLogs(cfem._logger, "ERROR") as journal:
-            code = self.lancer("-d", absent, "-m", "demo_article", "-f", "0")
-        self.assertEqual(code, -1)
-        self.assertIn(absent, journal.output[0])
-
-    def test_force_obligatoire(self):
-        """-f est obligatoire : argparse refuse la ligne de commande."""
-        with (
-            contextlib.redirect_stderr(io.StringIO()),
-            self.assertRaises(SystemExit) as sortie,
-        ):
-            self.lancer("-d", self.tmp, "-m", "demo_article")
-        self.assertEqual(sortie.exception.code, 2)
 
 
 # ---------------------------------------------------------------------------

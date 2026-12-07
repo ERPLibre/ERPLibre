@@ -67,10 +67,11 @@ rewrites any `addons/` it is handed into `odoo<VERSION>/addons/`
 better than any list. Copy their shape.
 
 **Bootstrap rather than hand-roll.** `script/code_generator/new_project.py -d
-<git root dir> -m <module name>` creates a module; `create_from_existing_module.py`
-clones one. A module cloned from an existing one INHERITS its comments and
-docstrings — reread them before committing, a client or database name travels
-that way on its own.
+<git root dir> -m <module name>` creates a module; given a module that already
+exists there, it reads it into a template and regenerates it in place
+(`new_project.py:421-439`). A module regenerated from an existing one INHERITS
+its comments and docstrings — reread them before committing, a client or
+database name travels that way on its own.
 
 **Two rules bind every line you write**, and no tool checks either:
 - Nothing identifying outside `private/` — no customer or third-party
