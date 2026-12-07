@@ -426,6 +426,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Fixed
 
+- Undoing a long-test descent started from an existing host (`deep_proxmox.py` or `deep_qemu.py --hote`, and the long tests menu's undo) destroys only what the descent created: the VMs it put on the borrowed node are destroyed there, reached through the jump host the report now keeps, instead of being declared already gone; a local libvirt domain that shares the name of its first level — the borrowed node itself, when it is the root VM of an earlier descent — is never undefined; a VM still standing keeps its ssh alias and the undo exits 1 instead of reporting N / N; and a later run that created nothing no longer hides the report that names the real VMs
 - `RESTART_AFTER_GAME` in `streamdeck.conf` accepts `yes` or `no` and nothing else: `Yes` left the deck service down after a game without a word. The handover says so on stderr with the command that restarts the service, Diagnosis and the doctor (`restart_after_game_invalid`) name the installer option that rewrites it, and the TODO install question has no default until an explicit answer
 - The TODO games menu describes a game without `GAME_META` by the first line of its module docstring, where `CONTRACT.md` puts it, instead of the next non-blank line
 - The ERPLibre Home installer copies a manifest `<remote>` written over several lines whole; it copied the first line only, which left the local manifest malformed and every later `repo` call failing

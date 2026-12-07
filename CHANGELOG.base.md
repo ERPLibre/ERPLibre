@@ -874,6 +874,7 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## Corrigé
 <!-- [en] -->
 
+- Undoing a long-test descent started from an existing host (`deep_proxmox.py` or `deep_qemu.py --hote`, and the long tests menu's undo) destroys only what the descent created: the VMs it put on the borrowed node are destroyed there, reached through the jump host the report now keeps, instead of being declared already gone; a local libvirt domain that shares the name of its first level — the borrowed node itself, when it is the root VM of an earlier descent — is never undefined; a VM still standing keeps its ssh alias and the undo exits 1 instead of reporting N / N; and a later run that created nothing no longer hides the report that names the real VMs
 - `RESTART_AFTER_GAME` in `streamdeck.conf` accepts `yes` or `no` and nothing else: `Yes` left the deck service down after a game without a word. The handover says so on stderr with the command that restarts the service, Diagnosis and the doctor (`restart_after_game_invalid`) name the installer option that rewrites it, and the TODO install question has no default until an explicit answer
 - The TODO games menu describes a game without `GAME_META` by the first line of its module docstring, where `CONTRACT.md` puts it, instead of the next non-blank line
 - The ERPLibre Home installer copies a manifest `<remote>` written over several lines whole; it copied the first line only, which left the local manifest malformed and every later `repo` call failing
@@ -1079,6 +1080,7 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 <!-- [fr] -->
 
+- Défaire une descente de test long partie d'un hôte existant (`deep_proxmox.py` ou `deep_qemu.py --hote`, et le défaire du menu des tests longs) ne détruit que ce que la descente a créé : les VM posées sur le nœud emprunté y sont détruites, jointes par le rebond que le rapport garde désormais, au lieu d'être déclarées déjà absentes ; un domaine libvirt local qui porte le nom de son étage 1 — le nœud emprunté lui-même, quand c'est la VM racine d'une descente précédente — n'est jamais effacé ; une VM encore debout garde son alias ssh et le défaire sort en 1 au lieu d'annoncer N / N ; et une course ultérieure qui n'a rien créé ne masque plus le rapport qui nomme les vraies VM
 - `RESTART_AFTER_GAME` dans `streamdeck.conf` accepte `yes` ou `no` et rien d'autre : `Yes` laissait le service du deck arrêté après un jeu sans un mot. La passation le dit sur stderr avec la commande qui relance le service, le diagnostic et le docteur (`restart_after_game_invalid`) nomment l'option de l'installateur qui le réécrit, et la question d'installation de TODO n'a pas de défaut jusqu'à une réponse explicite
 - Le menu des jeux de TODO décrit un jeu sans `GAME_META` par la première ligne de la docstring de son module, où `CONTRACT.md` la place, au lieu de la ligne non vide suivante
 - L'installateur d'ERPLibre Home copie en entier un `<remote>` de manifeste écrit sur plusieurs lignes ; il n'en copiait que la première, ce qui laissait le manifeste local mal formé et faisait échouer chaque appel à `repo` ensuite

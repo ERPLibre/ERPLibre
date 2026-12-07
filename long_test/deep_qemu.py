@@ -447,9 +447,32 @@ class Descente(descente.Descente):
         qui est déterminé — avant la première commande qui peut créer quoi que
         ce soit, faute de quoi une création échouée à mi-chemin laisserait une
         machine que le rapport ne nomme nulle part.
+
+        Le nom n'est noté que s'il est LIBRE chez le parent. Noté alors qu'un
+        domaine le porte déjà — celui d'une descente précédente gardée sur le
+        même nœud, ou une machine de l'utilisateur —, il ferait désigner par
+        le rapport une machine que cette course n'a pas créée : deploy_qemu
+        refuse le nom pris, et detruire_une, qui cherche par le nom, effacerait
+        l'homonyme avec ses disques et les étages qu'il contient. Une liste
+        illisible ne prouve pas que le nom est libre : rien n'est créé.
         """
         (reseau,) = prepare
         nom = self.nom_etage(niveau)
+        code, out = self.executer(
+            parent,
+            "virsh -c qemu:///system list --all --name",
+            DELAIS["controle"],
+            "domaines",
+        )
+        if code and not self.dry_run:
+            self.dire("      ✗ domaines du parent illisibles : rien créé")
+            return None, None
+        if nom in pve.strip_ssh_noise(out).split():
+            self.dire(
+                f"      ✗ un domaine « {nom} » existe déjà chez le parent :"
+                " rien créé, rien noté"
+            )
+            return None, None
         if noter:
             noter(nom)
         if not self._envoyer_cli(parent):
@@ -507,14 +530,23 @@ class Descente(descente.Descente):
         return nom, adresse
 
 
-def detruire_une(parent_alias, identite, nom, journal):
-    """Arrête puis détruit UNE VM chez son parent, par son NOM et son UUID.
+def detruire_une(parent_alias, identite, nom, journal, hote=None):
+    """Arrête puis détruit UNE VM chez son parent, par son NOM.
 
-    Par égalité STRICTE du nom : un filtre par sous-chaîne aurait pris une
-    « deep-qemu-lab » de production, et « --remove-all-storage » efface un
-    disque pour de bon.
+    `identite` est ce que creer_enfant a noté : le nom du domaine, connu
+    avant la création, et non un UUID. creer_enfant ne le note que s'il est
+    libre chez le parent : un nom inscrit au rapport désigne donc un domaine
+    que la descente a créé, et non un homonyme qui l'y attendait. Il ne sert
+    qu'au journal ; la recherche se fait par égalité STRICTE de `nom` : un
+    filtre par sous-chaîne aurait pris une « deep-qemu-lab » de production,
+    et « --remove-all-storage » efface un disque pour de bon.
+
+    `hote` : le dict d'hôte du parent quand il ne se joint pas par son seul
+    alias — la racine empruntée, que joindre_racine rend avec son rebond et
+    son sudo déduit. Sans lui, le parent est un étage de la descente, joint
+    par son alias et sudo comme à la création.
     """
-    parent = {"target": parent_alias, "sudo": "sudo ", "jump": ""}
+    parent = hote or {"target": parent_alias, "sudo": "sudo ", "jump": ""}
     code, out = pve.run(parent, "virsh -c qemu:///system list --all --name", 180)
     if code:
         dire(f"    ✗ {parent_alias} injoignable : rien touché", journal)
