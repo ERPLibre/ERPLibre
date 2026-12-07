@@ -9,8 +9,9 @@ chat dans `cache/mobile_bench/addons_extra`, construit le gabarit
 `mobile_bench_tpl` et en copie la base `mobile_bench`, puis lance et
 arrête l'Odoo du banc. Il émet aussi le certificat serveur, signé par
 l'autorité du banc, et lance les deux mandataires http et https qui
-exposent cet Odoo sur l'adresse LAN, et le ntfy du banc, lancé depuis son
-binaire, avec l'accès du téléphone. Chaque commande passe par un `run`
+exposent cet Odoo sur l'adresse LAN, le ntfy du banc, lancé depuis son
+binaire, avec l'accès du téléphone, et le répondeur STUN (UDP) que la
+rangée `mail.ice.server` de la base désigne. Chaque commande passe par un `run`
 ou un `popen` injecté, à la signature de subprocess.run ou
 subprocess.Popen, que les tests remplacent ; `/proc` aussi s'injecte.
 
@@ -32,7 +33,7 @@ Garde-fous :
   n'est adopté, que si sa cmdline porte les arguments du banc : un pid
   repris par un autre programme après un redémarrage n'est jamais
   touché. L'adoption exige en plus que le serveur réponde ;
-- les mandataires et ntfy n'écoutent que l'adresse LAN : sans elle, ou
+- les mandataires, ntfy et STUN n'écoutent que l'adresse LAN : sans elle, ou
   devant la boucle locale ou 0.0.0.0, rien n'est lancé ;
 - rien ne passe par sudo : ntfy tourne sous l'utilisateur courant, avec
   la configuration et le fichier d'accès du banc, et le service ntfy du
@@ -63,6 +64,7 @@ from pathlib import Path
 
 from script.reverse_proxy import local_cert
 from script.todo import mobile_bench as mb
+from script.todo import mobile_bench_stun as stun
 from script.todo import ntfy_mobile
 
 #: La marque que copy_template pose sur `mobile_bench` une fois la copie
@@ -74,8 +76,8 @@ LOG_TAIL = 40
 
 #: Le script de post-installation, lu par `odoo-bin shell` sur le gabarit.
 #: Il figure dans la clé du gabarit : le modifier marque le gabarit périmé.
-#: Les mots de passe et l'URL arrivent par l'environnement du processus et
-#: n'y figurent jamais. Le shell d'Odoo annule sa transaction en sortant,
+#: Les mots de passe, l'URL et l'URI du STUN arrivent par l'environnement
+#: du processus et n'y figurent jamais. Le shell d'Odoo annule sa transaction en sortant,
 #: d'où le commit final.
 POST_INSTALL = """
 import os
@@ -134,6 +136,12 @@ for utilisateur in utilisateurs.values():
 # les tirent ensemble sur une base qui n'en a pas créent toutes deux le
 # paramètre.
 env["mail.push.device"].get_web_push_vapid_public_key()
+
+# Le STUN du banc, seule rangée ICE : sans rangée, Odoo donne aux clients
+# des serveurs STUN publics, qu'un banc hors ligne ne joint pas.
+env["mail.ice.server"].create(
+    {"server_type": "stun", "uri": os.environ["BENCH_STUN_URI"]}
+)
 
 parametres = env["ir.config_parameter"].sudo()
 parametres.set_param("web.base.url", os.environ["BENCH_BASE_URL"])
@@ -426,12 +434,15 @@ def _echec(p, etape, resultat):
     return mb.BenchError(f"{etape} failed (exit {resultat.returncode}):\n{detail}")
 
 
-def build_template(p, python, secrets, base_url, key, run=subprocess.run, log=print):
+def build_template(
+    p, python, secrets, base_url, key, run=subprocess.run, log=print, *, stun_uri
+):
     """Construit `mobile_bench_tpl` sous son nom final.
 
     Supprime l'ancien gabarit, installe MODULES sans démo, vérifie qu'ils
     sont tous installés, lance POST_INSTALL par `odoo-bin shell` avec les
-    mots de passe et `base_url` dans l'environnement, et pose la clé `key`
+    mots de passe, `base_url` et `stun_uri` (voir mobile_bench.stun_uri)
+    dans l'environnement, et pose la clé `key`
     EN DERNIER. Une étape en échec lève BenchError avec les dernières
     lignes d'Odoo et laisse un gabarit sans clé, que template_state dit
     périmé. Lit `p.odoo_conf`, qui doit exister, et exige le module
@@ -472,13 +483,14 @@ def build_template(p, python, secrets, base_url, key, run=subprocess.run, log=pr
             f" (see {p.log / 'odoo.log'})"
         )
 
-    log(f"{mb.TEMPLATE}: post-install (users, channel, project)")
+    log(f"{mb.TEMPLATE}: post-install (users, channel, project, STUN)")
     env = dict(os.environ)
     env.update(
         {
             "BENCH_PHONE_PASSWORD": secrets["BENCH_PHONE_PASSWORD"],
             "BENCH_PEER_PASSWORD": secrets["BENCH_PEER_PASSWORD"],
             "BENCH_BASE_URL": base_url,
+            "BENCH_STUN_URI": stun_uri,
         }
     )
     post = run(
@@ -572,6 +584,26 @@ def set_base_url(url, run=subprocess.run):
         db=mb.DB,
         run=run,
         variables={"url": url},
+    )
+
+
+def set_stun(uri, run=subprocess.run):
+    """Remplace toutes les rangées `mail.ice.server` de type `stun` de
+    `mobile_bench` par une seule, d'URI `uri` passée à psql comme
+    variable, dans une transaction ; puis signale le cache comme
+    set_base_url. Les rangées TURN restent telles quelles. Odoo relit la
+    table à chaque `join_call` : l'appel suivant prend la nouvelle URI."""
+    psql(
+        "BEGIN;\n"
+        "DELETE FROM mail_ice_server WHERE server_type = 'stun';\n"
+        "INSERT INTO mail_ice_server (server_type, uri, create_date, write_date)"
+        " VALUES ('stun', :'uri', now() AT TIME ZONE 'UTC',"
+        " now() AT TIME ZONE 'UTC');\n"
+        "COMMIT;\n"
+        f"{_SIGNAL_CACHE_DEFAULT};",
+        db=mb.DB,
+        run=run,
+        variables={"uri": uri},
     )
 
 
@@ -787,12 +819,16 @@ def health_odoo(base, timeout=2.0, opener=_direct_open):
     return majeure == int(mb.ODOO_VERSION.split(".")[0])
 
 
-def port_free(port, host="127.0.0.1"):
-    """Vrai quand un serveur pourrait écouter `host:port` maintenant.
-    SO_REUSEADDR, que posent aussi Odoo et le mandataire, ignore les
-    connexions en TIME_WAIT et refuse un port qu'un autre écoute."""
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as prise:
-        prise.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+def port_free(port, host="127.0.0.1", udp=False):
+    """Vrai quand un serveur pourrait écouter `host:port` maintenant, en
+    TCP, ou en UDP avec `udp`. En TCP, SO_REUSEADDR, que posent aussi Odoo
+    et le mandataire, ignore les connexions en TIME_WAIT et refuse un port
+    qu'un autre écoute. En UDP, il laisserait partager le port avec un
+    autre socket qui le pose aussi : il n'est pas posé."""
+    genre = socket.SOCK_DGRAM if udp else socket.SOCK_STREAM
+    with socket.socket(socket.AF_INET, genre) as prise:
+        if not udp:
+            prise.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
             prise.bind((host, port))
         except OSError:
@@ -800,14 +836,14 @@ def port_free(port, host="127.0.0.1"):
     return True
 
 
-def port_owner(port, run=subprocess.run):
+def port_owner(port, run=subprocess.run, udp=False):
     """« <programme> (pid <n>) » de ce qui écoute le port TCP `port`, lu
-    par `ss -ltnp` ; « unknown process » quand ss ne dit pas le
-    processus, comme pour celui d'un autre utilisateur ; None quand rien
-    n'écoute ou que ss manque."""
+    par `ss -ltnp` (le port UDP avec `udp`, par `ss -lunp`) ; « unknown
+    process » quand ss ne dit pas le processus, comme pour celui d'un
+    autre utilisateur ; None quand rien n'écoute ou que ss manque."""
     try:
         resultat = run(
-            ["ss", "-H", "-ltnp", f"sport = :{port}"],
+            ["ss", "-H", "-lunp" if udp else "-ltnp", f"sport = :{port}"],
             capture_output=True,
             text=True,
             check=False,
@@ -1388,3 +1424,93 @@ def write_ca_bundle(p, certifi_path):
     p.cache.mkdir(parents=True, exist_ok=True)
     _write_atomic(p.ca_bundle, public + banc, 0o644)
     return p.ca_bundle
+
+
+# ─── STUN ─────────────────────────────────────────────────────────────────
+
+#: Le module que lance start_stun ; son nom dans la cmdline désigne le STUN
+#: du banc.
+STUN_MODULE = "script.todo.mobile_bench_stun"
+
+
+def stun_marker(p):
+    """L'argument qui désigne le STUN du banc : le nom de son module. Le
+    pidfile, sous `p.run`, le rattache déjà à ce checkout ; l'adresse
+    d'écoute n'en fait pas partie, et un STUN resté sur une ancienne
+    adresse LAN est encore reconnu, donc arrêtable."""
+    return STUN_MODULE
+
+
+def stun_argv(lan_ip, ports, python):
+    """La commande du STUN du banc : le module lancé par `python -m`
+    depuis la racine du checkout, sur `lan_ip` et `ports["stun"]`.
+    ValueError pour une adresse que lan_listen_ip refuse."""
+    ip = mb.lan_listen_ip(lan_ip)
+    return [str(python), "-m", STUN_MODULE, "--host", ip, "--port", str(ports["stun"])]
+
+
+def start_stun(
+    p,
+    lan_ip,
+    ports=None,
+    popen=subprocess.Popen,
+    run=subprocess.run,
+    *,
+    python=sys.executable,
+    proc=Path("/proc"),
+    health=None,
+    is_free=None,
+    kill=os.killpg,
+    sleep=time.sleep,
+    wait=10.0,
+):
+    """Démarre le STUN du banc sur `lan_ip`, ou adopte celui qui tourne ;
+    rend son pid.
+
+    Avant tout lancement : BenchError « no LAN address » quand `lan_ip`
+    est None, la boucle locale ou 0.0.0.0. Puis, comme start_ntfy :
+    adopte un STUN du banc dont `health()` répond (par défaut, la sonde
+    Binding sur `lan_ip`) ; arrête un STUN du banc muet, celui d'une
+    ancienne adresse LAN compris ; refuse un port UDP occupé en nommant
+    son propriétaire et le prochain port libre ; lance, et attend jusqu'à
+    `wait` secondes qu'il réponde. Un STUN sorti ou muet est arrêté, et
+    BenchError porte la fin de sa sortie."""
+    ports = ports or mb.PORTS
+    try:
+        argv = stun_argv(lan_ip, ports, python)
+    except ValueError as e:
+        raise mb.BenchError(str(e)) from e
+    port = ports["stun"]
+    if health is None:
+
+        def health():
+            return stun.probe(lan_ip, port)
+
+    if is_free is None:
+
+        def is_free(numero):
+            return port_free(numero, lan_ip, udp=True)
+
+    marqueur = stun_marker(p)
+    pid = adopt("stun", p, marqueur, health, proc=proc)
+    if pid is not None:
+        return pid
+    stop("stun", p, marqueur, kill=kill, proc=proc, sleep=sleep)
+    if not is_free(port):
+        proprietaire = port_owner(port, run=run, udp=True) or "unknown process"
+        suivant = next_free_port(port + 1, is_free)
+        raise mb.BenchError(
+            f"UDP port {port} is busy ({proprietaire}); next free port: {suivant}"
+        )
+    pid = spawn("stun", argv, p, popen=popen)
+    cause = _await_ready(pid, marqueur, health, proc=proc, sleep=sleep, wait=wait)
+    if cause is None:
+        return pid
+    stop("stun", p, marqueur, kill=kill, proc=proc, sleep=sleep)
+    raise mb.BenchError(f"STUN {cause}:\n{_tail(p.log / 'stun.out')}")
+
+
+def stop_stun(p, **kw):
+    """Arrête le STUN du banc (voir stop) ; les arguments nommés vont à
+    stop."""
+    stop("stun", p, stun_marker(p), **kw)

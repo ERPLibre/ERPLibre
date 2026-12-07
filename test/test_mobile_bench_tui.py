@@ -2285,19 +2285,25 @@ class TestBench(BenchCase):
         self.patch("adopt", return_value=4321)
         self.patch("stop_proxies")
         self.patch("stop_ntfy")
+        arret_stun = self.patch("stop_stun")
         mandataires = self.patch("start_proxies")
         ntfy = self.patch("start_ntfy")
+        stun = self.patch("start_stun")
         self.patch("ensure_access")
         self.patch("copy_state", return_value="ok")
         url = self.patch("set_base_url")
+        ice = self.patch("set_stun")
         nouvelle = "192.0.2.20"
         self.bench(reseau(ip=nouvelle)).follow_lan_change()
         self.assertEqual(nouvelle, emission.call_args.args[1])
         self.assertEqual(nouvelle, mandataires.call_args.args[1])
         self.assertEqual(nouvelle, ntfy.call_args.args[1])
+        arret_stun.assert_called_once()
+        self.assertEqual(nouvelle, stun.call_args.args[1])
         self.assertEqual(
             f"https://{nouvelle}:{mb.PORTS['https']}", url.call_args.args[0]
         )
+        self.assertEqual(f"{nouvelle}:{mb.PORTS['stun']}", ice.call_args.args[0])
         etat, _pb = mb.load_state(self.p.state)
         self.assertEqual(nouvelle, etat["lan_ip"])
 
@@ -2333,17 +2339,52 @@ class TestBench(BenchCase):
         self.patch("copy_state", return_value="ok")
         self.patch("issue_cert")
         self.patch("start_proxies")
-        self.patch("start_ntfy")
         self.patch("ensure_access")
         ordre = mock.Mock()
-        for nom in ("set_base_url", "start_odoo"):
+        for nom in (
+            "set_base_url",
+            "set_stun",
+            "start_odoo",
+            "start_ntfy",
+            "start_stun",
+        ):
             ordre.attach_mock(self.patch(nom), nom)
         self.bench(reseau()).start_all()
         self.assertEqual(
-            ["set_base_url", "start_odoo"], [c[0] for c in ordre.mock_calls]
+            ["set_base_url", "set_stun", "start_odoo", "start_ntfy", "start_stun"],
+            [c[0] for c in ordre.mock_calls],
         )
+        self.assertEqual(f"{LAN}:{mb.PORTS['stun']}", ordre.set_stun.call_args.args[0])
+        self.assertEqual(LAN, ordre.start_stun.call_args.args[1])
         self.assertEqual(
             f"http://{LAN}:{mb.PORTS['http']}", ordre.set_base_url.call_args.args[0]
+        )
+
+    def test_start_all_without_stun_leaves_the_bench_degraded(self):
+        mb.write_env(self.p, self.p.env, mb.new_secrets())
+        self.addCleanup(mock.patch.stopall)
+        mock.patch.object(mb, "odoo_venv_python", return_value=Path("python")).start()
+        self.patch("copy_state", return_value="ok")
+        for nom in ("issue_cert", "set_base_url", "set_stun", "start_odoo"):
+            self.patch(nom)
+        mandataires = self.patch("start_proxies")
+        self.patch("start_ntfy")
+        self.patch("ensure_access")
+        self.patch("start_stun", side_effect=mb.BenchError("UDP port 3478 is busy"))
+        bench = self.bench(reseau())
+        with self.assertRaisesRegex(mb.BenchError, "STUN is not running: UDP port"):
+            bench.start_all()
+        mandataires.assert_called_once()
+        self.assertNotIn("ntfy", bench.last_error)
+
+    def test_stop_all_stops_stun_first(self):
+        ordre = mock.Mock()
+        for nom in ("stop_stun", "stop_ntfy", "stop_proxies", "stop_odoo"):
+            ordre.attach_mock(self.patch(nom), nom)
+        self.bench(reseau()).stop_all()
+        self.assertEqual(
+            ["stop_stun", "stop_ntfy", "stop_proxies", "stop_odoo"],
+            [c[0] for c in ordre.mock_calls],
         )
 
     def test_poll_logs_tails_new_lines(self):

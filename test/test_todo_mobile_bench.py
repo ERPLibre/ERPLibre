@@ -137,6 +137,24 @@ class TestPure(Base):
             with self.assertRaises(ValueError):
                 mb.assert_bench_db(name)
 
+    def test_ports_and_services_of_the_bench(self):
+        from script.todo import mobile_bench_control as ctl
+
+        self.assertEqual(
+            {
+                "odoo": 18069,
+                "http": 18080,
+                "https": 18443,
+                "ntfy_http": 18090,
+                "ntfy_https": 18453,
+                "stun": 3478,
+            },
+            mb.PORTS,
+        )
+        self.assertEqual(
+            ("odoo", "proxy_http", "proxy_https", "ntfy", "stun"), ctl.SERVICES
+        )
+
     def test_gitignore_covers_private_mobile_bench(self):
         lines = (RACINE / ".gitignore").read_text(encoding="utf-8").splitlines()
         self.assertIn("/private/mobile_bench/", lines)
@@ -731,6 +749,7 @@ class TestServerDb(Base):
             "mobile_bench:k",
             run=run,
             log=lambda *a: None,
+            stun_uri="192.0.2.10:3478",
         )
         argvs = run.argvs
         self.assertEqual(argvs[1], ["dropdb", "--if-exists", "mobile_bench_tpl"])
@@ -761,6 +780,7 @@ class TestServerDb(Base):
         self.assertEqual(shell["env"]["BENCH_PHONE_PASSWORD"], "p" * 32)
         self.assertEqual(shell["env"]["BENCH_PEER_PASSWORD"], "q" * 32)
         self.assertEqual(shell["env"]["BENCH_BASE_URL"], "https://192.0.2.10:18443")
+        self.assertEqual(shell["env"]["BENCH_STUN_URI"], "192.0.2.10:3478")
         dernier_argv, dernier_kw = run.calls[-1]
         self.assertEqual(dernier_argv[0], "psql")
         self.assertIn("COMMENT ON DATABASE", dernier_kw["input"])
@@ -783,6 +803,7 @@ class TestServerDb(Base):
                 "mobile_bench:k",
                 run=run,
                 log=lambda *a: None,
+                stun_uri="s",
             )
         self.assertIn("line 50", str(e.exception))
         self.assertIn("line 11\n", str(e.exception))
@@ -803,6 +824,7 @@ class TestServerDb(Base):
                 "mobile_bench:k",
                 run=run,
                 log=lambda *a: None,
+                stun_uri="s",
             )
         self.assertIn("erplibre_mobile_chat", str(e.exception))
         self.assertNotIn("crm", str(e.exception))
@@ -821,6 +843,7 @@ class TestServerDb(Base):
                 "mobile_bench:k",
                 run=run,
                 log=lambda *a: None,
+                stun_uri="s",
             )
         self.assertIn("__manifest__.py", str(e.exception))
         self.assertEqual(run.calls, [])
@@ -837,6 +860,7 @@ class TestServerDb(Base):
                 "mobile_bench:k",
                 run=run,
                 log=lambda *a: None,
+                stun_uri="s",
             )
         self.assertFalse(any("COMMENT" in sql for sql in run.sql()))
 
@@ -860,6 +884,7 @@ class TestServerDb(Base):
                 "mobile_bench:k",
                 run=run,
                 log=lambda *a: None,
+                stun_uri="s",
             )
         self.assertIn("KeyError", str(e.exception))
         self.assertFalse(any("COMMENT" in sql for sql in run.sql()))
@@ -875,11 +900,19 @@ class TestServerDb(Base):
                 "mobile_bench:k",
                 run=run,
                 log=lambda *a: None,
+                stun_uri="s",
             )
         self.write_conf()
         with self.assertRaises(ValueError):
             srv.build_template(
-                self.p, Path("py"), SECRETS, "u", "", run=run, log=lambda *a: None
+                self.p,
+                Path("py"),
+                SECRETS,
+                "u",
+                "",
+                run=run,
+                log=lambda *a: None,
+                stun_uri="s",
             )
         self.assertEqual(run.calls, [])
 
@@ -892,6 +925,7 @@ class TestServerDb(Base):
             "BENCH_PHONE_PASSWORD",
             "BENCH_PEER_PASSWORD",
             "BENCH_BASE_URL",
+            "BENCH_STUN_URI",
             "get_web_push_vapid_public_key",
             "web.base.url.freeze",
             "env.cr.commit()",

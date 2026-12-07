@@ -41,14 +41,17 @@ from script.todo import mobile_uia, ntfy_mobile
 DB = "mobile_bench"
 TEMPLATE = "mobile_bench_tpl"
 
-#: Odoo écoute la boucle locale ; les deux mandataires et ntfy, l'adresse
-#: LAN. Hors des ports usuels, pour ne croiser aucune instance de dev.
+#: Odoo écoute la boucle locale ; les deux mandataires, ntfy et STUN,
+#: l'adresse LAN. Hors des ports usuels, pour ne croiser aucune instance de
+#: dev, sauf STUN (UDP) : 3478 est son port normalisé, celui qu'un client
+#: suppose quand l'URI n'en donne pas.
 PORTS = {
     "odoo": 18069,
     "http": 18080,
     "https": 18443,
     "ntfy_http": 18090,
     "ntfy_https": 18453,
+    "stun": 3478,
 }
 SCHEMES = ("http", "https")
 DEFAULT_SCHEME = "https"
@@ -249,6 +252,13 @@ def urls(lan_ip, ports):
         "ntfy_http": f"http://{lan_ip}:{ports['ntfy_http']}",
         "ntfy_https": f"https://{lan_ip}:{ports['ntfy_https']}",
     }
+
+
+def stun_uri(lan_ip, ports):
+    """L'`uri` de la rangée `mail.ice.server` du STUN du banc :
+    `<lan_ip>:<port>`, sans le préfixe `stun:` qu'Odoo ajoute d'après
+    `server_type`."""
+    return f"{lan_ip}:{ports['stun']}"
 
 
 def addons_path(root):
