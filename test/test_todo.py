@@ -17,6 +17,7 @@ from pathlib import Path
 from unittest.mock import MagicMock, mock_open, patch
 
 from script.todo import todo_i18n
+from script.todo.database_manager import DatabaseManager
 from script.todo.todo import (
     ANDROID_DIR,
     CONFIG_FILE,
@@ -1295,6 +1296,56 @@ class TestRestoreFromDatabase(unittest.TestCase):
     def test_an_empty_name_restores_nothing(self):
         cmds = self.restaurer(["1", ""])
         self.assertEqual([], cmds)
+
+    def sauvegarde_hors_checkout(self, nom="base client.zip"):
+        dehors = tempfile.mkdtemp(prefix="el_dehors_")
+        self.addCleanup(shutil.rmtree, dehors, True)
+        chemin = os.path.join(dehors, nom)
+        open(chemin, "w").close()
+        return chemin
+
+    def test_restore_by_path_outside_image_db(self):
+        # source « 2 », chemin, nom par défaut, (pas de question de cache),
+        # pas de neutralisation, pas de mise à jour
+        chemin = self.sauvegarde_hors_checkout()
+        cmds = self.restaurer(["2", chemin, "", "n", ""])
+        self.assertEqual(1, len(cmds), cmds)
+        self.assertIn(f"--image '{chemin}'", cmds[0])
+        self.assertIn("-d base_client ", cmds[0])
+        self.assertIn("--ignore_cache", cmds[0])
+
+    def test_a_path_is_never_asked_about_the_cache(self):
+        chemin = self.sauvegarde_hors_checkout("client.zip")
+        questions = self.questions_posees(["2", chemin, "mydb", "", "", ""])
+        cache = todo_i18n.t(
+            "Keep a _cache_ copy, not neutralized, to speed up the"
+            " next restore of this image (y/N, default: N)? "
+        )
+        self.assertFalse(any(cache in q for q in questions), questions)
+        self.assertEqual(6, len(questions), questions)
+
+    def test_a_relative_or_missing_path_is_resolved_or_asked_again(self):
+        chemin = self.sauvegarde_hors_checkout("client.zip")
+        relatif = os.path.relpath(chemin)
+        cmds = self.restaurer(["2", "/absent/client.zip", relatif, "", "n", ""])
+        self.assertEqual(1, len(cmds), cmds)
+        self.assertIn(f"--image {chemin}", cmds[0])
+
+    def test_an_empty_path_restores_nothing(self):
+        self.assertEqual([], self.restaurer(["2", ""]))
+
+    def test_the_browser_gives_a_name_in_image_db_and_a_path_elsewhere(self):
+        image_db = os.path.join(self.dossier, "image_db")
+        dehors = self.sauvegarde_hors_checkout("client.zip")
+        with patch("sys.stdout", io.StringIO()):
+            self.assertEqual(
+                "backup.zip",
+                DatabaseManager._image_ou_chemin(
+                    os.path.join(image_db, "backup.zip"), image_db
+                ),
+            )
+            self.assertEqual(dehors, DatabaseManager._image_ou_chemin(dehors, image_db))
+            self.assertEqual("", DatabaseManager._image_ou_chemin("", image_db))
 
     def test_leaving_the_browser_restores_nothing(self):
         todo = TODO()

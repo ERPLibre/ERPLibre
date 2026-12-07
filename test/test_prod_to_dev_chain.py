@@ -2,8 +2,9 @@
 # © 2026 TechnoLibre (http://www.technolibre.ca)
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
 """make db_restore_prod_client et migrate_prod_to_test.sh suivent la chaîne
-de TODO › Database › Restore : db_restore.py --ignore_cache (et
---neutralize à partir d'Odoo 16), puis update_prod_to_dev.sh.
+de TODO › Execute › Database › Restore from backup (.zip) :
+db_restore.py --ignore_cache (et --neutralize à partir d'Odoo 16), puis
+update_prod_to_dev.sh.
 
 « make -n » seulement : aucune base n'est touchée.
 """
@@ -43,12 +44,29 @@ class TestRestoreProdClient(unittest.TestCase):
         self.assertEqual(len(lignes), 2, res.stdout)
         restore, dev = lignes
         self.assertIn("db_restore.py --database prod_client_neutralize", restore)
-        self.assertIn(f"--image {self.sauvegarde} ", restore)
+        self.assertIn(f'--image "$(realpath "{self.sauvegarde}")" ', restore)
         self.assertIn("--ignore_cache", restore)
         self.assertIn("supporte_neutralisation", restore)
         self.assertEqual(
             dev.strip(), "./script/addons/update_prod_to_dev.sh prod_client_neutralize"
         )
+
+    def test_a_path_with_spaces_stays_one_argument(self):
+        sauvegarde = os.path.join(os.path.dirname(self.sauvegarde), "a b.zip")
+        Path(sauvegarde).write_text("")
+        res = make("-n", "db_restore_prod_client", f"BACKUP={sauvegarde}")
+        restore = next(
+            ligne for ligne in res.stdout.splitlines() if "db_restore" in ligne
+        )
+        image = restore.split("--image ", 1)[1].split(" --ignore_cache", 1)[0]
+        # Le mot du shell, tel que bash le passera à db_restore.py.
+        sortie = subprocess.run(
+            ["bash", "-c", f'for mot in {image}; do echo "$mot"; done'],
+            cwd=RACINE,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(sortie.stdout.splitlines(), [sauvegarde])
 
     def test_the_database_name_is_chosen(self):
         res = make("-n", "db_restore_prod_client", f"BACKUP={self.sauvegarde}", "DB=x")

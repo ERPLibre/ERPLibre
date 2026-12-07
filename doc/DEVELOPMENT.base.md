@@ -131,11 +131,12 @@ Keep a client's backup **outside the checkout**: `image_db/` is a clone of a pub
 target database: list them first with `./odoo_bin.sh db list`, and never name a copy `test_*`, which `make db_drop_test`
 deletes.
 
-The chain is the one of TODO › Database › Restore from backup (choice `[2]`, a path): restore with Odoo's neutralization (Odoo 16
-and later), without a `_cache_` copy, then `update_prod_to_dev.sh` installs and uninstalls `user_test` (admin becomes
-test/test), `disable_mail_server`, `disable_payment_provider`, and `disable_auto_backup` when `auto_backup` is
-installed. Those modules live in `odoo<version>/addons/MathBenTech_development`, which must be in `addons_path`: an
-`addons_path` reduced to a backup's repositories keeps it with
+TODO › Execute › Database › Restore from backup (.zip), given a path (choice `[2]`), does this: it restores with Odoo's
+neutralization (Odoo 16 and later), without a `_cache_` copy, then `update_prod_to_dev.sh` installs `user_test` (admin
+becomes test/test), `disable_mail_server`, `disable_payment_provider`, and `disable_auto_backup` when `auto_backup` is
+installed, then uninstalls them: their effect stays. Those modules live in
+`odoo<version>/addons/MathBenTech_development`, which must be in `addons_path`: an `addons_path` reduced to a backup's
+repositories keeps it with
 `git_repo_update_group.py --from_backup_path <zip> --add_repo odoo<version>/addons/MathBenTech_development`.
 
 <!-- [fr] -->
@@ -145,11 +146,12 @@ Gardez la sauvegarde d'un client **hors du checkout** : `image_db/` est le clone
 REMPLACE la base cible : listez-les d'abord par `./odoo_bin.sh db list`, et ne nommez jamais une copie `test_*`, que
 `make db_drop_test` supprime.
 
-La chaîne est celle de TODO › Database › Restaurer à partir d'une sauvegarde (choix `[2]`, un chemin) : restaurer avec la neutralisation
-d'Odoo (Odoo 16 et suivants), sans copie `_cache_`, puis `update_prod_to_dev.sh` installe et désinstalle `user_test`
-(admin devient test/test), `disable_mail_server`, `disable_payment_provider`, et `disable_auto_backup` quand
-`auto_backup` est installé. Ces modules vivent dans `odoo<version>/addons/MathBenTech_development`, qui doit être dans
-`addons_path` : un `addons_path` réduit aux dépôts d'une sauvegarde le garde par
+TODO › Exécution › Database › Restaurer à partir d'une sauvegarde (.zip), avec un chemin (choix `[2]`), fait ceci : il
+restaure avec la neutralisation d'Odoo (Odoo 16 et suivants), sans copie `_cache_`, puis `update_prod_to_dev.sh`
+installe `user_test` (admin devient test/test), `disable_mail_server`, `disable_payment_provider`, et
+`disable_auto_backup` quand `auto_backup` est installé, puis les désinstalle : leur effet reste. Ces modules vivent dans
+`odoo<version>/addons/MathBenTech_development`, qui doit être dans `addons_path` : un `addons_path` réduit aux dépôts
+d'une sauvegarde le garde par
 `git_repo_update_group.py --from_backup_path <zip> --add_repo odoo<version>/addons/MathBenTech_development`.
 
 <!-- [common] -->

@@ -12,7 +12,7 @@ backup by name, is a clone of a public repository.
 | `db_restore.py -d DB [--image NAME\|PATH] [--neutralize] [--ignore_cache]` | Restores into DB, **dropped first without a question**. A name is looked up in `image_db/`, a value with `/` is a path; default `odoo<V>_base`. Without `--ignore_cache`, an image is restored once into `_cache_<image>`, not neutralized, then cloned; a path never gets a cache. `--neutralize`: Odoo 16 and later. |
 | `db_restore.py --clean_cache` | Drops every `_cache_*` database. |
 | `migrate_prod_to_test.sh DB` | Hands over to `script/addons/update_prod_to_dev.sh DB`: user test/test, mail servers, payment providers and auto backups disabled. |
-| `make db_restore_prod_client BACKUP=PATH [DB=NAME]` | Both steps, as TODO › Database › Restore from backup does them, into `NAME_neutralize`. |
+| `make db_restore_prod_client BACKUP=PATH [DB=NAME]` | Runs `db_restore.py --ignore_cache` on the backup, then `update_prod_to_dev.sh`, into `NAME_neutralize`, as TODO › Execute › Database › Restore from backup (.zip) does. |
 | `image_db_guard.py` | Excludes every untracked `.zip` of the `image_db/` clone, so a backup dropped there is never committable. Runs by itself after each repo sync (`make repo_sync`, `script/manifest/update_manifest_*.sh`). |
 | `odoo_db_legacy.py` | Translates the Odoo 18 syntax of `./odoo_bin.sh db …`, `module …` and `theme …` into the old options of the Odoo cores that lack it; `--neutralize` is refused before Odoo 16. |
 

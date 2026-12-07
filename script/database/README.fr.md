@@ -12,7 +12,7 @@ cherche une sauvegarde par son nom, est le clone d'un dépôt public.
 | `db_restore.py -d BASE [--image NOM\|CHEMIN] [--neutralize] [--ignore_cache]` | Restaure dans BASE, **supprimée d'abord sans question**. Un nom est cherché dans `image_db/`, une valeur avec `/` est un chemin ; défaut `odoo<V>_base`. Sans `--ignore_cache`, une image est restaurée une fois dans `_cache_<image>`, non neutralisée, puis clonée ; un chemin n'a jamais de cache. `--neutralize` : Odoo 16 et suivants. |
 | `db_restore.py --clean_cache` | Supprime chaque base `_cache_*`. |
 | `migrate_prod_to_test.sh BASE` | Passe la main à `script/addons/update_prod_to_dev.sh BASE` : utilisateur test/test, serveurs de courriel, fournisseurs de paiement et sauvegardes automatiques coupés. |
-| `make db_restore_prod_client BACKUP=CHEMIN [DB=NOM]` | Les deux étapes, comme TODO › Database › Restaurer à partir d'une sauvegarde, dans `NOM_neutralize`. |
+| `make db_restore_prod_client BACKUP=CHEMIN [DB=NOM]` | Lance `db_restore.py --ignore_cache` sur la sauvegarde, puis `update_prod_to_dev.sh`, dans `NOM_neutralize`, comme TODO › Exécution › Database › Restaurer à partir d'une sauvegarde (.zip). |
 | `image_db_guard.py` | Exclut toute archive `.zip` non suivie du clone `image_db/` : une sauvegarde qui y est déposée n'est jamais committable. Lancé de lui-même après chaque repo sync (`make repo_sync`, `script/manifest/update_manifest_*.sh`). |
 | `odoo_db_legacy.py` | Traduit la syntaxe d'Odoo 18 de `./odoo_bin.sh db …`, `module …` et `theme …` vers les anciennes options des cœurs d'Odoo qui ne l'ont pas ; `--neutralize` y est refusé avant Odoo 16. |
 

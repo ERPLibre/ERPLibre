@@ -201,8 +201,8 @@ class TestTheWiring(unittest.TestCase):
         # rien. Seul `drop` consulte le secret ; `--if-exists` le fait
         # répondre 0 sur la base absente qu'il vise.
         bloc = self.bloc_sonde()
-        self.assertIn(" drop --if-exists ", bloc)
-        self.assertNotIn(" list", bloc)
+        self.assertIn("Constant(value='drop'), Constant(value='--if-exists')", bloc)
+        self.assertNotIn("'list'", bloc)
 
     def test_it_never_names_a_database_that_could_exist(self):
         # La sonde DEMANDE une suppression : sur un vrai nom et avec un

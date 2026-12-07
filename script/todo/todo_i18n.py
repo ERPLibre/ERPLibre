@@ -2676,7 +2676,7 @@ TRANSLATIONS = {
         "en": "⬇  Download database to create backup (.zip)",
     },
     "Restore from backup (.zip)": {
-        "fr": "♻  Restaurer a partir d'une sauvegarde (.zip)",
+        "fr": "♻  Restaurer à partir d'une sauvegarde (.zip)",
         "en": "♻  Restore from backup (.zip)",
     },
     "Create backup (.zip)": {
@@ -20224,6 +20224,10 @@ TRANSLATIONS = {
     "By file name, from image_db": {
         "fr": "Par nom de fichier, depuis image_db",
         "en": "By file name, from image_db",
+    },
+    "By path, a backup kept outside the checkout (no cache)": {
+        "fr": "Par chemin, une sauvegarde gardée hors du checkout (sans cache)",
+        "en": "By path, a backup kept outside the checkout (no cache)",
     },
     "Browse image_db": {
         "fr": "Parcourir image_db",

@@ -51,18 +51,21 @@ db_restore_erplibre_base_db_test_module_test:
 	./script/database/db_restore.py --database test
 	./script/addons/install_addons.sh test test
 
-# restore a production backup as a development copy, the chain of TODO ›
-# Database › Restore from backup: db_restore.py --neutralize (Odoo >= 16) --ignore_cache,
-# then update_prod_to_dev.sh. BACKUP is a path to the .zip, kept outside the
+# restore a production backup as a development copy, the chain of
+# TODO › Execute › Database › Restore from backup (.zip):
+# db_restore.py --neutralize (Odoo >= 16) --ignore_cache, then
+# update_prod_to_dev.sh. BACKUP is a path to the .zip, kept outside the
 # checkout (image_db/ is a clone of a public repository); a path never gets
-# a _cache_ copy. REPLACES the database $(DB)_neutralize (DB=prod_client).
+# a _cache_ copy; realpath in the shell keeps a path with spaces whole, where
+# make's abspath splits it. REPLACES the database $(DB)_neutralize
+# (DB=prod_client).
 #   make db_restore_prod_client BACKUP=~/backups/client.zip [DB=client]
 .PHONY: db_restore_prod_client
 db_restore_prod_client: DB ?= prod_client
 db_restore_prod_client:
 	@test -n "$(BACKUP)" || { echo "BACKUP=/path/to/backup.zip is required"; exit 2; }
 	@test -f "$(BACKUP)" || { echo "No such file: $(BACKUP)"; exit 2; }
-	./script/database/db_restore.py --database $(DB)_neutralize --image $(abspath $(BACKUP)) --ignore_cache $$(./.venv.erplibre/bin/python -c "from script.database.db_duplicate import supporte_neutralisation as s; print('--neutralize' if s() else '')")
+	./script/database/db_restore.py --database $(DB)_neutralize --image "$$(realpath "$(BACKUP)")" --ignore_cache $$(./.venv.erplibre/bin/python -c "from script.database.db_duplicate import supporte_neutralisation as s; print('--neutralize' if s() else '')")
 	./script/addons/update_prod_to_dev.sh $(DB)_neutralize
 
 .PHONY: db_restore_erplibre_base_db_test_image_test
