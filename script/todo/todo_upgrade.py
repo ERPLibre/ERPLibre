@@ -1123,6 +1123,10 @@ MSG_UNIQUE_DUPLICATES_ASK = (
     "constraint(s) of the version would meet duplicate values and can stop"
     " the update. Rename the duplicates with a [2], [3] suffix? (Y/n)"
 )
+# Le journal du verrou des envois (arm_outbound_guard), dans le checkout.
+OUTBOUND_JOURNAL = os.path.join(
+    migration_state.STATE_DIR, "outbound_guard.jsonl"
+)
 # La question de install_python_dependencies, entière pour la traduction.
 MSG_PYTHON_DEPENDENCIES_ASK = (
     "Python package(s) declared by installed modules are missing from the"
@@ -2677,6 +2681,7 @@ class TodoUpgrade:
 
         if not self.use_migration_cluster():
             return
+        self.arm_outbound_guard()
         # Après le choix du serveur : use_migration_cluster exporte
         # PGHOST et PGPORT du cluster, que la vérification suit.
         if not self.verifier_postgresql(end_version):
@@ -8466,6 +8471,38 @@ print({fin!r})
             )
 
         return lst_module_missing, lst_module_duplicate
+
+    def arm_outbound_guard(self):
+        """Arme le verrou des envois pour tous les processus de la migration.
+
+        Exporte GUARD_ENV, place script/odoo/outbound_guard en tête de
+        PYTHONPATH et nomme le journal : chaque processus Python lancé
+        ensuite — Odoo par run.sh, odoo_bin.sh, un shell, OpenUpgrade, les
+        serveurs des tests et du rapport — importe sitecustomize, qui
+        bloque l'envoi de courriel, la relève, les sauvegardes d'auto_backup
+        et les tâches planifiées (erplibre_outbound_guard.py). Vaut pour
+        toute migration, neutralisée ou de production : la neutralisation
+        n'empêche pas un envoi forcé pendant la montée. Rend le chemin du
+        journal.
+        """
+        from script.odoo.outbound_guard import erplibre_outbound_guard as og
+
+        dossier = os.path.abspath(
+            os.path.join("script", "odoo", "outbound_guard")
+        )
+        chemins = [
+            c for c in os.environ.get("PYTHONPATH", "").split(os.pathsep) if c
+        ]
+        if dossier not in chemins:
+            os.environ["PYTHONPATH"] = os.pathsep.join([dossier] + chemins)
+        journal = os.path.abspath(OUTBOUND_JOURNAL)
+        os.makedirs(os.path.dirname(journal), exist_ok=True)
+        os.environ[og.GUARD_ENV] = "1"
+        os.environ[og.JOURNAL_ENV] = journal
+        print(
+            f"🔒 {t('Outbound mail, mail fetching, backups and scheduled actions are blocked in every Odoo process of this migration.')}"
+        )
+        return journal
 
     def use_migration_cluster(self):
         """Branche la migration sur le cluster PostgreSQL 16, si demandé.
