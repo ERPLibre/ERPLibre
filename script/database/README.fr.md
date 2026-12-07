@@ -1,15 +1,46 @@
 
 # Base de données
 
-Cette section concerne le migrateur de base de données du générateur de code.
+Les outils de ce dossier, par tâche. La sauvegarde d'une base est un `.zip` de `./odoo_bin.sh db dump` ou du
+gestionnaire de bases d'Odoo ; celle d'un client se garde **hors du checkout** : `image_db/`, où `db_restore.py --image`
+cherche une sauvegarde par son nom, est le clone d'un dépôt public.
 
-Cette configuration est pour l'environnement de développement.
+## Restaurer
 
-Vous devez installer le script `./script/install/install_dev_extra_ubuntu.sh`.
+| Outil | Ce qu'il fait |
+|---|---|
+| `db_restore.py -d BASE [--image NOM\|CHEMIN] [--neutralize] [--ignore_cache]` | Restaure dans BASE, **supprimée d'abord sans question**. Un nom est cherché dans `image_db/`, une valeur avec `/` est un chemin ; défaut `odoo<V>_base`. Sans `--ignore_cache`, une image est restaurée une fois dans `_cache_<image>`, non neutralisée, puis clonée ; un chemin n'a jamais de cache. `--neutralize` : Odoo 16 et suivants. |
+| `db_restore.py --clean_cache` | Supprime chaque base `_cache_*`. |
+| `migrate_prod_to_test.sh BASE` | Passe la main à `script/addons/update_prod_to_dev.sh BASE` : utilisateur test/test, serveurs de courriel, fournisseurs de paiement et sauvegardes automatiques coupés. |
+| `make db_restore_prod_client BACKUP=CHEMIN [DB=NOM]` | Les deux étapes, comme TODO › Database › Restaurer à partir d'une sauvegarde, dans `NOM_neutralize`. |
+| `image_db_guard.py` | Exclut tout fichier non suivi du clone `image_db/` : une sauvegarde qui y est déposée n'est jamais committable. Lancé de lui-même après chaque repo sync (`make repo_sync`, `script/manifest/update_manifest_*.sh`). |
+| `odoo_db_legacy.py` | Traduit la syntaxe d'Odoo 18 de `./odoo_bin.sh db …`, `module …` et `theme …` vers les anciennes options des cœurs d'Odoo qui ne l'ont pas ; `--neutralize` y est refusé avant Odoo 16. |
 
-## Restaurer une base de données
+## Avant de restaurer : ce qu'exige la sauvegarde
 
-Exécutez le script pour restaurer la base de données :
+| Outil | Ce qu'il fait |
+|---|---|
+| `get_repo_from_backup.py --backup_path CHEMIN` | Liste les dépôts qui portent les modules installés dans la sauvegarde. |
+| `compare_backup.py --backup_file_1 A --backup_file_2 B` | Modules de deux sauvegardes : différence, intersection. |
+| `script/addons/check_addons_exist.py -m a,b` | Sort en 1 quand un module manque, en 2 quand il est en double. |
+| `script/git/git_repo_update_group.py --from_backup_path CHEMIN` | Réécrit `./script/generate_config.sh` pour que `addons_path` ne garde que ces dépôts ; le lancer ensuite. |
+
+## Copier, lire, récupérer, supprimer
+
+| Outil | Ce qu'il fait |
+|---|---|
+| `db_duplicate.py -s SRC -d DST [--neutralize]` | Copie une base par Odoo, filestore compris, avec un nouvel UUID ; refuse une DST qui existe. |
+| `get_module_list_from_database.py --database BASE` | Affiche les modules installés ; `get_repo_from_module.py --module "a;b"` donne leurs dépôts. |
+| `compare_database_application.py --csv_1 A --csv_2 B --compare_key K` | Compare deux fichiers CSV sur la clé K : différence, intersection. |
+| `list_remote.py --odoo-url URL` et `download_remote.sh` | Listent les bases d'un serveur Odoo, en téléchargent une (`MASTER_PWD`, `DATABASE_NAME`, `OUTPUT_FILE_PATH`, `ODOO_URL`). |
+| `db_drop_all.py [--test_only\|--database A,B]` | Sans option, supprime **toutes** les bases du rôle ; `--test_only` : `test`, `test_*` et `new_project_*`. |
+| `delete_production.sh` | Retire un **déploiement** entier (`EL_HOME`, systemd, nginx) après une question O/n. |
+| `pg_connexion.py`, `pg_state.py`, `lib_db_select.sh` | Bibliothèques : la connexion PostgreSQL d'Odoo pour `psql`, l'état du serveur avant une migration, le choix de la base de `run.sh`. |
+
+## Générateur de code : migrateur MariaDB
+
+Cette configuration est pour l'environnement de développement. Vous devez installer le script
+`./script/install/install_dev_extra_ubuntu.sh`, puis restaurer la base d'exemple :
 
 ```bash
 ./script/database/restore_mariadb_sql_example_1.sh

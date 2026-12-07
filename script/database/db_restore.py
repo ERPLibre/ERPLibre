@@ -37,15 +37,21 @@ def get_config():
 
     :return: dict of config file settings and command line arguments
     """
-    # TODO update description
     parser = argparse.ArgumentParser(
         formatter_class=argparse.RawDescriptionHelpFormatter,
         description="""\
 DESCRIPTION
-    Restore database, use cache to clone to improve speed.
+    Restore a backup into DATABASE. DATABASE is DROPPED first when it
+    exists, without any question: list the databases with
+    ./odoo_bin.sh db list before choosing the name.
+    An image of image_db/ is restored once into a _cache_<image> database,
+    not neutralized, then cloned: the next restore of that image is faster.
+    The cache is found by its name only, and a path never gets one.
 
 SUGGESTION
     ./script/database/db_restore.py -d test
+    ./script/database/db_restore.py -d client_neutralize \\
+        --image /path/backup.zip --neutralize --ignore_cache
 """,
         epilog="""\
 """,
@@ -56,9 +62,10 @@ SUGGESTION
     parser.add_argument(
         "--image",
         help=(
-            "Image name to restore, from directory image_db, filename without"
-            " '.zip'. Example, use odoo12.0_base to use image"
-            " odoo12.0_base.zip. Default value is odoo12.0_base"
+            "Backup to restore. A name is looked up in image_db/, '.zip'"
+            " optional: odoo18.0_base reads image_db/odoo18.0_base.zip. A"
+            " value containing '/' is a path, used as is and never cached."
+            " Default: odoo<V>_base, V read from .odoo-version."
         ),
     )
     parser.add_argument(
@@ -69,17 +76,25 @@ SUGGESTION
     parser.add_argument(
         "--ignore_cache",
         action="store_true",
-        help="Ignore creating _cache_ when restoring.",
+        help=(
+            "Restore straight into DATABASE: neither use nor create the"
+            " _cache_ copy of the image."
+        ),
     )
     parser.add_argument(
         "--only_drop",
         action="store_true",
-        help="Will only drop database if exist.",
+        help="Only drop DATABASE if it exists, restore nothing.",
     )
     parser.add_argument(
         "--neutralize",
         action="store_true",
-        help="Will disable all cron.",
+        help=(
+            "Neutralize the restored database with Odoo's own neutralization"
+            " (scheduled actions, outgoing mail servers, payment providers"
+            " and the like are disabled). Odoo 16 and later only. The"
+            " _cache_ copy itself is never neutralized."
+        ),
     )
     args = parser.parse_args()
     return args
