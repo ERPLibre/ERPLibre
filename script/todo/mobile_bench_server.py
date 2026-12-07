@@ -10,8 +10,9 @@ chat dans `cache/mobile_bench/addons_extra`, construit le gabarit
 arrête l'Odoo du banc. Il émet aussi le certificat serveur, signé par
 l'autorité du banc, et lance les deux mandataires http et https qui
 exposent cet Odoo sur l'adresse LAN, le ntfy du banc, lancé depuis son
-binaire, avec l'accès du téléphone, et le répondeur STUN (UDP) que la
-rangée `mail.ice.server` de la base désigne. Chaque commande passe par un `run`
+binaire, avec l'accès du téléphone, le répondeur STUN (UDP) que la
+rangée `mail.ice.server` de la base désigne, et le pair web d'appel
+(mobile_bench_callpeer), sur la boucle locale. Chaque commande passe par un `run`
 ou un `popen` injecté, à la signature de subprocess.run ou
 subprocess.Popen, que les tests remplacent ; `/proc` aussi s'injecte.
 
@@ -1541,3 +1542,124 @@ def stop_stun(p, **kw):
     """Arrête le STUN du banc (voir stop) ; les arguments nommés vont à
     stop."""
     stop("stun", p, stun_marker(p), **kw)
+
+
+# ─── Pair web d'appel ─────────────────────────────────────────────────────
+
+#: Le module que lance start_callpeer ; son nom dans la cmdline désigne le
+#: pair web du banc.
+CALLPEER_MODULE = "script.todo.mobile_bench_callpeer"
+
+#: Les variables de `bench.env` que le pair web reçoit par son
+#: environnement : les mots de passe des utilisateurs et son jeton.
+CALLPEER_SECRETS = (*mb.USER_PASSWORDS.values(), "BENCH_CALLPEER_TOKEN")
+
+
+def callpeer_marker(p):
+    """L'argument qui désigne le pair web du banc : le nom de son module
+    (voir stun_marker)."""
+    return CALLPEER_MODULE
+
+
+def callpeer_port_file(p):
+    """Le fichier où le pair web écrit le port de son serveur de contrôle."""
+    return p.cache / "callpeer" / "port"
+
+
+def callpeer_url(p):
+    """`http://127.0.0.1:<port>` du serveur de contrôle du pair web, lu
+    dans callpeer_port_file, ou None : fichier absent, ou port illisible
+    ou hors de 1–65535."""
+    try:
+        port = int(callpeer_port_file(p).read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        return None
+    return f"http://127.0.0.1:{port}" if 0 < port < 65536 else None
+
+
+def health_callpeer(url, timeout=2.0, opener=_direct_open):
+    """Vrai quand `url` répond `{"ok": true}` à /health."""
+    requete = urllib.request.Request(url.rstrip("/") + "/health")
+    try:
+        with opener(requete, timeout=timeout) as reponse:
+            corps = json.load(reponse)
+    except (OSError, http.client.HTTPException, ValueError):
+        return False
+    return isinstance(corps, dict) and corps.get("ok") is True
+
+
+def callpeer_argv(p, ports, python):
+    """La commande du pair web : le module lancé par `python -m` depuis la
+    racine du checkout, sur l'Odoo du banc par la boucle locale. Une page
+    servie depuis 127.0.0.1 est un contexte sûr : le micro s'y ouvre sans
+    certificat."""
+    return [
+        str(python),
+        "-m",
+        CALLPEER_MODULE,
+        "--base",
+        f"http://127.0.0.1:{ports['odoo']}",
+        "--db",
+        mb.DB,
+        "--port-file",
+        str(callpeer_port_file(p)),
+    ]
+
+
+def start_callpeer(
+    p,
+    secrets,
+    popen=subprocess.Popen,
+    *,
+    ports=None,
+    python=sys.executable,
+    which=shutil.which,
+    proc=Path("/proc"),
+    health=None,
+    kill=os.killpg,
+    sleep=time.sleep,
+    wait=15.0,
+):
+    """Démarre le pair web du banc, ou adopte celui qui tourne ; rend son
+    pid.
+
+    Avant tout lancement : BenchError quand `secrets` (les valeurs de
+    `bench.env`) n'a pas BENCH_CALLPEER_TOKEN, ou que `chromium` n'est pas
+    dans le PATH. Puis : adopte un pair du banc dont `health()` répond
+    (par défaut, /health à l'adresse de callpeer_url) ; arrête un pair du
+    banc muet ; lance le module avec les mots de passe et le jeton dans
+    son environnement, jamais dans ses arguments, et attend jusqu'à `wait`
+    secondes qu'il réponde. Un pair sorti ou muet est arrêté, et
+    BenchError porte la fin de sa sortie."""
+    ports = ports or mb.PORTS
+    if not secrets.get("BENCH_CALLPEER_TOKEN"):
+        raise mb.BenchError("bench.env has no BENCH_CALLPEER_TOKEN yet: c creates it")
+    if not which("chromium"):
+        raise mb.BenchError("chromium is not in PATH: the web peer needs it")
+    if health is None:
+
+        def health():
+            url = callpeer_url(p)
+            return url is not None and health_callpeer(url)
+
+    marqueur = callpeer_marker(p)
+    pid = adopt("callpeer", p, marqueur, health, proc=proc)
+    if pid is not None:
+        return pid
+    stop("callpeer", p, marqueur, kill=kill, proc=proc, sleep=sleep)
+    _unlink(callpeer_port_file(p))
+    env = dict(os.environ)
+    env.update({nom: secrets[nom] for nom in CALLPEER_SECRETS if secrets.get(nom)})
+    pid = spawn("callpeer", callpeer_argv(p, ports, python), p, popen=popen, env=env)
+    cause = _await_ready(pid, marqueur, health, proc=proc, sleep=sleep, wait=wait)
+    if cause is None:
+        return pid
+    stop("callpeer", p, marqueur, kill=kill, proc=proc, sleep=sleep)
+    raise mb.BenchError(f"web peer {cause}:\n{_tail(p.log / 'callpeer.out')}")
+
+
+def stop_callpeer(p, **kw):
+    """Arrête le pair web du banc (voir stop) et retire son fichier de
+    port ; les arguments nommés vont à stop."""
+    stop("callpeer", p, callpeer_marker(p), **kw)
+    _unlink(callpeer_port_file(p))

@@ -152,7 +152,8 @@ class TestPure(Base):
             mb.PORTS,
         )
         self.assertEqual(
-            ("odoo", "proxy_http", "proxy_https", "ntfy", "stun"), ctl.SERVICES
+            ("odoo", "proxy_http", "proxy_https", "ntfy", "stun", "callpeer"),
+            ctl.SERVICES,
         )
 
     def test_gitignore_covers_private_mobile_bench(self):

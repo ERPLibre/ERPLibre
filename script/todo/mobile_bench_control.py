@@ -100,7 +100,14 @@ CA_STATES = ("unknown", "confirmed", "not installed")
 
 #: Les services du banc, par leur nom de pidfile, dans l'ordre où
 #: BenchStatus.degraded les nomme.
-SERVICES = ("odoo", srv.PROXIES["http"], srv.PROXIES["https"], "ntfy", "stun")
+SERVICES = (
+    "odoo",
+    srv.PROXIES["http"],
+    srv.PROXIES["https"],
+    "ntfy",
+    "stun",
+    "callpeer",
+)
 
 #: Une valeur de `bench.env` plus courte n'est pas masquée dans le
 #: journal : elle se confondrait avec des mots ordinaires.
@@ -498,10 +505,15 @@ class Bench:
         def stun_():
             return bool(lan) and stun.probe(lan, ports["stun"])
 
+        def callpeer():
+            url = srv.callpeer_url(self.p)
+            return url is not None and srv.health_callpeer(url)
+
         sondes = {
             "odoo": (srv.odoo_marker(self.p), odoo),
             "ntfy": (srv.ntfy_marker(self.p), ntfy),
             "stun": (srv.stun_marker(self.p), stun_),
+            "callpeer": (srv.callpeer_marker(self.p), callpeer),
         }
         for scheme, nom in srv.PROXIES.items():
             sondes[nom] = (srv.proxy_marker(self.p, scheme, ports), mandataire(scheme))
@@ -748,26 +760,40 @@ class Bench:
             return str(e)
         return None
 
+    def _start_callpeer(self, secrets):
+        """Démarre le pair web d'appel. Un échec se journalise et rend son
+        message sans arrêter le reste : le banc tourne alors dégradé, sans
+        pair web pour les scénarios d'appel."""
+        try:
+            srv.start_callpeer(self.p, secrets, self._popen)
+        except mb.BenchError as e:
+            self._journal("bench", f"web peer: {e}")
+            return str(e)
+        return None
+
     @staticmethod
-    def _degrade(ntfy, stun_):
-        """BenchError qui nomme ntfy et STUN restés arrêtés, None quand
-        les deux tournent."""
+    def _degrade(ntfy, stun_, callpeer=None):
+        """BenchError qui nomme ntfy, STUN et le pair web restés arrêtés,
+        None quand tous tournent."""
         erreurs = []
         if ntfy:
             erreurs.append(f"ntfy is not running: {ntfy}")
         if stun_:
             erreurs.append(f"STUN is not running: {stun_}")
+        if callpeer:
+            erreurs.append(f"the web peer is not running: {callpeer}")
         return mb.BenchError("\n".join(erreurs)) if erreurs else None
 
     def start_all(self):
-        """Démarre Odoo, les deux mandataires, ntfy et STUN, ou adopte
-        ceux qui tournent.
+        """Démarre Odoo, les deux mandataires, ntfy, STUN et le pair web,
+        ou adopte ceux qui tournent.
 
         Refuse avant tout lancement : sans adresse LAN (« no LAN
         address »), sans base `mobile_bench` complète, ou quand le venv
         d'Odoo 18 manque. Le certificat serveur s'émet quand il manque ou
         que l'adresse LAN a changé ; `web.base.url` suit le schéma actif.
-        Un ntfy ou un STUN qui ne démarre pas laisse le banc dégradé."""
+        Un ntfy, un STUN ou un pair web qui ne démarre pas laisse le banc
+        dégradé."""
         self._suivie(self._start_all)
 
     def _start_all(self):
@@ -793,9 +819,10 @@ class Bench:
             srv.start_proxies(self.p, lan, etat["ports"], self._popen, run=self._run)
             erreur = self._start_ntfy(etat, lan, secrets)
             erreur_stun = self._start_stun(etat, lan)
+            erreur_pair = self._start_callpeer(secrets)
         finally:
             self.busy = None
-        degrade = self._degrade(erreur, erreur_stun)
+        degrade = self._degrade(erreur, erreur_stun, erreur_pair)
         if degrade:
             raise degrade
 
@@ -809,14 +836,17 @@ class Bench:
         self._cache.clear()
 
     def stop_all(self):
-        """Arrête STUN, ntfy, les deux mandataires puis Odoo (voir
+        """Arrête le pair web, STUN, ntfy, les deux mandataires puis Odoo (voir
         mobile_bench_server.stop : seuls les processus du banc reçoivent
         un signal)."""
         self._suivie(self._stop_all)
 
     def _stop_all(self):
         etat, _probleme = mb.load_state(self.p.state)
-        self._journal("bench", "stopping STUN, ntfy, the proxies and Odoo")
+        self._journal(
+            "bench", "stopping the web peer, STUN, ntfy, the proxies and Odoo"
+        )
+        srv.stop_callpeer(self.p)
         srv.stop_stun(self.p)
         srv.stop_ntfy(self.p)
         srv.stop_proxies(self.p, etat["ports"])
@@ -1362,6 +1392,7 @@ class Bench:
                 serial=serial,
                 secrets=valeurs,
                 ntfy_link=lien,
+                callpeer_url=srv.callpeer_url(self.p),
             ),
             lan,
             etat["ports"],

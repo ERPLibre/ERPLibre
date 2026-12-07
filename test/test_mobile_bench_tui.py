@@ -2347,13 +2347,23 @@ class TestBench(BenchCase):
             "start_odoo",
             "start_ntfy",
             "start_stun",
+            "start_callpeer",
         ):
             ordre.attach_mock(self.patch(nom), nom)
         self.bench(reseau()).start_all()
         self.assertEqual(
-            ["set_base_url", "set_stun", "start_odoo", "start_ntfy", "start_stun"],
+            [
+                "set_base_url",
+                "set_stun",
+                "start_odoo",
+                "start_ntfy",
+                "start_stun",
+                "start_callpeer",
+            ],
             [c[0] for c in ordre.mock_calls],
         )
+        secrets, _pb = mb.load_env(self.p.env)
+        self.assertEqual(secrets, ordre.start_callpeer.call_args.args[1])
         self.assertEqual(f"{LAN}:{mb.PORTS['stun']}", ordre.set_stun.call_args.args[0])
         self.assertEqual(LAN, ordre.start_stun.call_args.args[1])
         self.assertEqual(
@@ -2371,21 +2381,44 @@ class TestBench(BenchCase):
         self.patch("start_ntfy")
         self.patch("ensure_access")
         self.patch("start_stun", side_effect=mb.BenchError("UDP port 3478 is busy"))
+        self.patch("start_callpeer")
         bench = self.bench(reseau())
         with self.assertRaisesRegex(mb.BenchError, "STUN is not running: UDP port"):
             bench.start_all()
         mandataires.assert_called_once()
         self.assertNotIn("ntfy", bench.last_error)
 
-    def test_stop_all_stops_stun_first(self):
+    def test_start_all_without_the_web_peer_leaves_the_bench_degraded(self):
+        mb.write_env(self.p, self.p.env, mb.new_secrets())
+        self.addCleanup(mock.patch.stopall)
+        mock.patch.object(mb, "odoo_venv_python", return_value=Path("python")).start()
+        self.patch("copy_state", return_value="ok")
+        for nom in (
+            "issue_cert",
+            "set_base_url",
+            "set_stun",
+            "start_odoo",
+            "start_proxies",
+            "start_ntfy",
+            "ensure_access",
+            "start_stun",
+        ):
+            self.patch(nom)
+        self.patch(
+            "start_callpeer", side_effect=mb.BenchError("chromium is not in PATH")
+        )
+        bench = self.bench(reseau())
+        with self.assertRaisesRegex(mb.BenchError, "web peer is not running: chromium"):
+            bench.start_all()
+        self.assertNotIn("STUN", bench.last_error)
+
+    def test_stop_all_stops_the_web_peer_and_stun_first(self):
         ordre = mock.Mock()
-        for nom in ("stop_stun", "stop_ntfy", "stop_proxies", "stop_odoo"):
+        noms = ("stop_callpeer", "stop_stun", "stop_ntfy", "stop_proxies", "stop_odoo")
+        for nom in noms:
             ordre.attach_mock(self.patch(nom), nom)
         self.bench(reseau()).stop_all()
-        self.assertEqual(
-            ["stop_stun", "stop_ntfy", "stop_proxies", "stop_odoo"],
-            [c[0] for c in ordre.mock_calls],
-        )
+        self.assertEqual(list(noms), [c[0] for c in ordre.mock_calls])
 
     def test_poll_logs_tails_new_lines(self):
         self.p.log.mkdir(parents=True)
