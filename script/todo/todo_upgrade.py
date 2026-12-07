@@ -18,6 +18,7 @@ import tempfile
 import zipfile
 from uuid import uuid4
 
+from script.odoo.outbound_guard import netns
 from script.todo import (
     auto_ask,
     migration_state,
@@ -443,7 +444,10 @@ def openupgrade_full_tree_command(erplibre_version, version, database):
     """La migration des données vers version, jusqu'à 13 : le lanceur de
     l'Odoo complet qu'est OpenUpgrade, avec le module de compatibilité."""
     lanceur = odoo_tree_layout(f"./odoo{version}.0/OCA_OpenUpgrade")[0]
+    # Ce lanceur ne passe pas par odoo_bin.sh : il entre lui-même dans
+    # l'espace sans réseau quand la migration le demande.
     return (
+        f"{netns.shell_prefix()}"
         f".venv.{erplibre_version}/bin/python {lanceur} -c ./config.conf"
         f" --update all {http_off_option(version)} --stop-after-init"
         f" --load=base,web,{OPENUPGRADE_COMPAT_MODULE} -d {database}"
@@ -5216,7 +5220,9 @@ class TodoUpgrade:
         if not handle:
             # Sans journal ouvert il n'y a rien à gagner et un pty à
             # payer : on retombe sur le chemin ordinaire.
-            status = subprocess.call(cmd, shell=True, executable="/bin/bash")
+            status = subprocess.call(
+                netns.wrap_command(cmd), shell=True, executable="/bin/bash"
+            )
             self.note_step_log(f"  -> {status}")
             return status
 
@@ -5252,13 +5258,15 @@ class TodoUpgrade:
             return morceau
 
         try:
-            brut = pty.spawn(["/bin/bash", "-c", cmd], lire)
+            brut = pty.spawn(["/bin/bash", "-c", netns.wrap_command(cmd)], lire)
             status = os.waitstatus_to_exitcode(brut)
         except Exception as exc:  # noqa: BLE001 - un pty peut manquer
             # Jamais au prix de l'exécution : mieux vaut la commande sans
             # son journal que pas de commande du tout.
             print(f"⚠ {t('capture unavailable')} : {exc}")
-            status = subprocess.call(cmd, shell=True, executable="/bin/bash")
+            status = subprocess.call(
+                netns.wrap_command(cmd), shell=True, executable="/bin/bash"
+            )
         else:
             ecrire(b"", dernier=True)
         self.note_step_log(f"  -> {status}")
@@ -5289,7 +5297,9 @@ class TodoUpgrade:
         print(f"\n🏠 ⬇ {t('Execute command')} :\n")
         print(cmd)
         self.note_step_log(f"$ {cmd}")
-        status = subprocess.call(cmd, shell=True, executable="/bin/bash")
+        status = subprocess.call(
+            netns.wrap_command(cmd), shell=True, executable="/bin/bash"
+        )
         self.note_step_log(f"  -> {status}")
         return status
 
@@ -8502,6 +8512,22 @@ print({fin!r})
         print(
             f"🔒 {t('Outbound mail, mail fetching, backups and scheduled actions are blocked in every Odoo process of this migration.')}"
         )
+        # Le réseau, en plus : ce qu'un module enverrait sans passer par
+        # les méthodes d'Odoo. Sans espaces de noms, ou avec un PostgreSQL
+        # joint en TCP, la coupure n'est pas armée, et cela se dit.
+        pret, raison = netns.available()
+        if pret:
+            os.environ[netns.NETNS_ENV] = "1"
+            og.journal("netns_armed")
+            print(
+                f"🔒 {t('Every Odoo process of this migration runs without outbound network.')}"
+            )
+        else:
+            os.environ.pop(netns.NETNS_ENV, None)
+            og.journal("netns_unavailable", reason=raison)
+            print(
+                f"⚠️ {t('Outbound network NOT cut for this migration:')} {raison}"
+            )
         return journal
 
     def use_migration_cluster(self):

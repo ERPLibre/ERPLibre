@@ -71,9 +71,7 @@ class TestPatch(Journal):
                 "_send": lambda self, **k: appels.append("_send"),
             },
         )
-        self.assertEqual(
-            sorted(og.patch(module)), ["MailMail._send", "MailMail.send"]
-        )
+        self.assertEqual(sorted(og.patch(module)), ["MailMail._send", "MailMail.send"])
         enr = FauxEnregistrement()
         self.assertTrue(module.MailMail.send(enr))
         self.assertTrue(module.MailMail._send(enr))
@@ -87,7 +85,10 @@ class TestPatch(Journal):
 
         module = faux_module(
             "odoo.addons.base.models.ir_mail_server",
-            IrMailServer={"send_email": lambda self, m: "sent", "connect": lambda self: 1},
+            IrMailServer={
+                "send_email": lambda self, m: "sent",
+                "connect": lambda self: 1,
+            },
         )
         module.MailDeliveryException = MailDeliveryException
         og.patch(module)
@@ -116,9 +117,7 @@ class TestPatch(Journal):
         lances = []
         module = faux_module(
             "odoo.addons.base.models.ir_cron",
-            ir_cron={
-                "_process_jobs": classmethod(lambda cls, db: lances.append(db))
-            },
+            ir_cron={"_process_jobs": classmethod(lambda cls, db: lances.append(db))},
         )
         og.patch(module)
         module.ir_cron._process_jobs("x_base")
@@ -130,16 +129,22 @@ class TestPatch(Journal):
     def test_backup_and_fetchmail_do_nothing(self):
         faits = []
         for nom, classe, methodes in (
-            ("odoo.addons.auto_backup.models.db_backup", "DbBackup",
-             ("action_backup", "action_backup_all", "cleanup")),
+            (
+                "odoo.addons.auto_backup.models.db_backup",
+                "DbBackup",
+                ("action_backup", "action_backup_all", "cleanup"),
+            ),
             ("odoo.addons.mail.models.fetchmail", "FetchmailServer", ("fetch_mail",)),
         ):
             module = faux_module(
-                nom, **{classe: {m: (lambda self, m=m: faits.append(m)) for m in methodes}}
+                nom,
+                **{classe: {m: (lambda self, m=m: faits.append(m)) for m in methodes}},
             )
             og.patch(module)
             for m in methodes:
-                self.assertTrue(getattr(getattr(module, classe), m)(FauxEnregistrement()))
+                self.assertTrue(
+                    getattr(getattr(module, classe), m)(FauxEnregistrement())
+                )
         self.assertEqual(faits, [])
 
     def test_a_class_imported_from_elsewhere_is_left_alone(self):
@@ -173,9 +178,15 @@ class TestInstall(unittest.TestCase):
         self.assertEqual(sortie.stdout.strip(), "True")
         env[og.GUARD_ENV] = "0"
         sortie = subprocess.run(
-            [sys.executable, "-c", "import sys; print(any(type(c).__name__ =="
-             " '_Chercheur' for c in sys.meta_path))"],
-            env=env, capture_output=True, text=True,
+            [
+                sys.executable,
+                "-c",
+                "import sys; print(any(type(c).__name__ =="
+                " '_Chercheur' for c in sys.meta_path))",
+            ],
+            env=env,
+            capture_output=True,
+            text=True,
         )
         self.assertEqual(sortie.stdout.strip(), "False")
 
@@ -183,9 +194,11 @@ class TestInstall(unittest.TestCase):
 class TestPilot(unittest.TestCase):
     def test_arm_sets_the_environment_for_every_child(self):
         obj = tu.TodoUpgrade.__new__(tu.TodoUpgrade)
-        with tempfile.TemporaryDirectory() as dossier, mock.patch.dict(
-            os.environ, {"PYTHONPATH": "/x_existant"}
-        ), mock.patch("builtins.print"):
+        with (
+            tempfile.TemporaryDirectory() as dossier,
+            mock.patch.dict(os.environ, {"PYTHONPATH": "/x_existant"}),
+            mock.patch("builtins.print"),
+        ):
             ancien = os.getcwd()
             os.chdir(dossier)
             try:

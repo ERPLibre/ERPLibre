@@ -1233,7 +1233,7 @@ def build_app(pending, principal=None):
                     ConfirmScreen(
                         f"{t('Migrate WITHOUT neutralization (production):')}"
                         f" {', '.join(production)} ?"
-                        f" {t('Mail servers, payments and backups stay as they are.')}",
+                        f" {t('Mail servers, payments and backups stay as they are; during the migration, mail, backups, scheduled actions and outbound network are blocked.')}",
                         yes=t("Yes, production"),
                         no=t("No, go back"),
                     ),
