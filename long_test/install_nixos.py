@@ -89,11 +89,11 @@ VCPUS = 4
 # garde la marge des générations du store Nix, que rien ne purge tout seul.
 DISQUE_GO = 40
 
-# Ce que l'installation ÉCRIT vraiment, mesuré à la fin d'une installation
-# complète : 12 Go, dont 5,5 pour le store. C'est ce chiffre-là qu'il faut
-# comparer à l'espace libre de l'hôte, et non les 40 Go ci-dessus : un qcow2
-# n'est pas préalloué, il ne prend que ce qu'on y écrit. Les confondre faisait
-# refuser le test sur une machine qui pouvait parfaitement le mener.
+# Ce qu'une installation complète ÉCRIT vraiment : 12 Go, dont 5,5 pour le
+# store. C'est ce chiffre-là qui se compare à l'espace libre de l'hôte, et non
+# les 40 Go ci-dessus : un qcow2 n'est pas préalloué, il ne prend que ce qu'on
+# y écrit. Comparer les 40 Go refuse le test sur un hôte qui a la place de le
+# mener.
 DISQUE_ECRIT_GO = 12
 
 # Ce qu'il faut à la machine AVANT de commencer, en plus de la VM elle-même.

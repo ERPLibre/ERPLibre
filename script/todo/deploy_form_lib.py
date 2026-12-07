@@ -786,8 +786,8 @@ def motifs_hors_ligne(vms):
     # Ce que les derniers déploiements hors ligne des MÊMES VM ont manqué,
     # moins ce que le cache détient depuis.
     manques = cache_offline.manques_hors_ligne(vms)
-    # Un paquet posé hors du fil observé : son absence ne remonte nulle part,
-    # et l'index de sa suite peut être en réserve sans lui.
+    # Un paquet installé hors du journal que lit le cache : son absence ne
+    # remonte nulle part, et l'index de sa suite peut être en réserve sans lui.
     paquets = cache_offline.paquets_absents(vms)
     # Les dépôts git déclarés qui n'ont pas de miroir. Une négociation git ne
     # se garde pas : sans miroir, le clone échoue une fois le réseau coupé.
