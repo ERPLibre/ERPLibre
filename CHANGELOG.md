@@ -11,6 +11,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Added
 
+- A migration can now be run for production, without neutralization: `./todo.sh migration --production` (or `--neutralize`) answers the neutralization question, and « Prepare a batch of migrations » gets a « Production » box per row, confirmed by name at launch; a batch session without it always neutralizes. In production the database keeps its name without `_neutralize`, its mail servers, payments and backups are left as they are, and the internal smoke test and back-office captures are skipped, as there is no test user. The choice is kept as `config_neutralize`.
+
 - The 17 → 18 hop no longer stops on `column "forum_id" does not exist` with website_forum installed: the migration fix renamed `forum_tag_rel.forum_id` to `forum_post_id` itself, for lack of an OpenUpgrade script, and OpenUpgrade 18 now ships that script; it is left to OpenUpgrade.
 
 - A module listed for uninstall before a hop is now really removed when OpenUpgrade left it « to upgrade » at the previous hop, unable to load it (a dependency without code in that version): `module uninstall` only sees « installed » modules and exited 0 without removing anything, and the module stopped the next hop. Every uninstall now brings such pending states back first, as step 1 already did.

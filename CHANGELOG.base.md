@@ -31,6 +31,8 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## Ajouté
 <!-- [en] -->
 
+- A migration can now be run for production, without neutralization: `./todo.sh migration --production` (or `--neutralize`) answers the neutralization question, and « Prepare a batch of migrations » gets a « Production » box per row, confirmed by name at launch; a batch session without it always neutralizes. In production the database keeps its name without `_neutralize`, its mail servers, payments and backups are left as they are, and the internal smoke test and back-office captures are skipped, as there is no test user. The choice is kept as `config_neutralize`.
+
 - The 17 → 18 hop no longer stops on `column "forum_id" does not exist` with website_forum installed: the migration fix renamed `forum_tag_rel.forum_id` to `forum_post_id` itself, for lack of an OpenUpgrade script, and OpenUpgrade 18 now ships that script; it is left to OpenUpgrade.
 
 - A module listed for uninstall before a hop is now really removed when OpenUpgrade left it « to upgrade » at the previous hop, unable to load it (a dependency without code in that version): `module uninstall` only sees « installed » modules and exited 0 without removing anything, and the module stopped the next hop. Every uninstall now brings such pending states back first, as step 1 already did.
@@ -323,6 +325,8 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `long_test/qemu_memory.py`, also in the long tests menu, moves the RAM of a real Debian 13 VM while it runs, through the same plans as the menu: virtio-mem plugged from 2 to 5 GiB then unplugged to 4 and 3, the balloon down to 2, three targets refused with their reason, the requested size kept across a reboot, and the hardware form of the shut-off VM raising, removing and re-adding the device. Each stage has its verdict, a failure skips the stages that depend on it, and `--detruire` removes only the VM the report names, by its UUID
 
 <!-- [fr] -->
+
+- Une migration peut désormais se faire pour la production, sans neutralisation : `./todo.sh migration --production` (ou `--neutralize`) répond à la question de la neutralisation, et « Préparer un lot de migrations » gagne une case « Production » par ligne, confirmée nommément au lancement ; une session du lot sans elle neutralise toujours. En production, la base garde son nom sans `_neutralize`, ses serveurs de courriel, paiements et sauvegardes restent tels quels, et le test de fumée interne et les captures du back-office sont sautés, faute d'utilisateur test. Le choix est gardé sous `config_neutralize`.
 
 - Le palier 17 → 18 ne s'arrête plus sur `column "forum_id" does not exist` avec website_forum installé : le correctif de migration renommait lui-même `forum_tag_rel.forum_id` en `forum_post_id`, faute de script OpenUpgrade, et OpenUpgrade 18 livre désormais ce script ; le renommage lui est laissé.
 

@@ -11,6 +11,8 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Ajouté
 
+- Une migration peut désormais se faire pour la production, sans neutralisation : `./todo.sh migration --production` (ou `--neutralize`) répond à la question de la neutralisation, et « Préparer un lot de migrations » gagne une case « Production » par ligne, confirmée nommément au lancement ; une session du lot sans elle neutralise toujours. En production, la base garde son nom sans `_neutralize`, ses serveurs de courriel, paiements et sauvegardes restent tels quels, et le test de fumée interne et les captures du back-office sont sautés, faute d'utilisateur test. Le choix est gardé sous `config_neutralize`.
+
 - Le palier 17 → 18 ne s'arrête plus sur `column "forum_id" does not exist` avec website_forum installé : le correctif de migration renommait lui-même `forum_tag_rel.forum_id` en `forum_post_id`, faute de script OpenUpgrade, et OpenUpgrade 18 livre désormais ce script ; le renommage lui est laissé.
 
 - Un module listé pour être désinstallé avant un palier est désormais vraiment retiré quand OpenUpgrade l'a laissé « to upgrade » au palier précédent, faute de pouvoir le charger (une dépendance sans code dans cette version) : `module uninstall` ne voit que les modules « installed » et sortait en 0 sans rien retirer, et le module faisait tomber le palier suivant. Chaque désinstallation ramène d'abord ces états en attente, comme l'étape 1 le faisait déjà.

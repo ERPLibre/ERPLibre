@@ -110,6 +110,9 @@ GLOBAL_PROGRESSION_KEY = frozenset(
         # justement ce qu'on vient consulter après être revenu.
         "lst_event",
         "config_database_name",
+        # Neutralisée ou production : décidé une fois, à l'étape 1, et
+        # porté aussi par le nom de la base.
+        "config_neutralize",
         "config_migrate_repo",
         "date_create",
         "date_update",
@@ -954,7 +957,8 @@ def parse_migration_args(argv):
     `argv` : les arguments après « migration ». Ne rend que les clés
     données : `file`, `database`, `target` (« 18.0 »), `auto` (bool, de
     --auto / --no-auto), `ui` (« cli » ou « tui »), `resume` (une réponse
-    de l'écran de reprise, « c » pour continuer), `dashboard` (True).
+    de l'écran de reprise, « c » pour continuer), `dashboard` (True),
+    `neutralize` (bool, de --neutralize / --production).
     Chaque clé présente remplace l'invite correspondante. Un argument
     inconnu termine par SystemExit(2), comme argparse.
     """
@@ -981,6 +985,21 @@ def parse_migration_args(argv):
         action="store_const",
         const=False,
         help=t("No auto-answer: wait for each answer."),
+    )
+    neutraliser = parser.add_mutually_exclusive_group()
+    neutraliser.add_argument(
+        "--neutralize",
+        dest="neutralize",
+        action="store_const",
+        const=True,
+        help=t("Neutralize the copy (test user, outbound mail off)."),
+    )
+    neutraliser.add_argument(
+        "--production",
+        dest="neutralize",
+        action="store_const",
+        const=False,
+        help=t("Production: no neutralization, the data stays as is."),
     )
     parser.add_argument(
         "--ui", choices=("cli", "tui"), help=t("Interface of the migration.")
@@ -2819,16 +2838,30 @@ class TodoUpgrade:
 
         do_neutralize = False
         if not self.dct_progression.get("state_1_neutralize_database"):
-            # « n » refuse ; « 1 » aussi, l'ancienne réponse, gardée.
-            wait_continue = (
-                self.ask_gate(
-                    "💬 "
-                    + t("Neutralize the database? Enter = yes, n = no")
-                    + f" {t('(b = go back a step, t = show the migration state)')} : "
+            # Le préréglage (--neutralize / --production) répond sans
+            # question : une migration de production lancée en lot ne doit
+            # jamais être neutralisée par l'Entrée de l'auto-réponse.
+            preset = self.preset.get("neutralize")
+            if preset is not None:
+                wait_continue = "y" if preset else "n"
+            else:
+                # « n » refuse ; « 1 » aussi, l'ancienne réponse, gardée.
+                wait_continue = (
+                    self.ask_gate(
+                        "💬 "
+                        + t("Neutralize the database? Enter = yes, n = no")
+                        + f" {t('(b = go back a step, t = show the migration state)')} : "
+                    )
+                    .strip()
+                    .lower()
                 )
-                .strip()
-                .lower()
+            self.dct_progression["config_neutralize"] = wait_continue not in (
+                "n",
+                "non",
+                "no",
+                "1",
             )
+            self.write_config()
             if wait_continue not in ("n", "non", "no", "1"):
                 do_neutralize = True
                 # Une reprise après une restauration manquée repose la
@@ -2970,8 +3003,14 @@ class TodoUpgrade:
 
         # Le nom porte « _neutralize » dès qu'elle a été choisie : à la
         # reprise, `do_neutralize` est faux même pour une base neutralisée.
-        if "_neutralize" not in database_name and not self.dct_progression.get(
-            "state_1_archive_outbound"
+        # Une migration de production ne touche pas aux serveurs de courriel
+        # ni aux paiements : la base migrée les garde pour la mise en ligne,
+        # et les verrous des processus empêchent tout envoi pendant la
+        # migration.
+        if (
+            "_neutralize" not in database_name
+            and self.dct_progression.get("config_neutralize") is not False
+            and not self.dct_progression.get("state_1_archive_outbound")
         ):
             self.prompt_archive_outbound(database_name)
 

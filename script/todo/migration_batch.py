@@ -155,8 +155,8 @@ def overwritten(database, source, target, existing=None):
 def make_row(path, versions=None, existing=None):
     """Une ligne du tableau de préparation pour la sauvegarde path.
 
-    Rend {file, database, source, targets, target, auto, overwrite,
-    problem}. `file` est absolu : la migration tourne dans un autre
+    Rend {file, database, source, targets, target, auto, production,
+    overwrite, problem}. `production` : migrer sans neutraliser. `file` est absolu : la migration tourne dans un autre
     checkout. `overwrite` liste les bases existantes que la migration
     réécrirait (vide : aucune). `versions` et `existing` remplacent le
     catalogue et l'interrogation du serveur PostgreSQL.
@@ -177,6 +177,7 @@ def make_row(path, versions=None, existing=None):
         "targets": targets,
         "target": default_target(targets, source) if targets else None,
         "auto": False,
+        "production": False,
         "overwrite": [],
         "problem": probleme,
     }
@@ -518,6 +519,7 @@ def new_entry(row, item, principal=None):
         "file": os.path.abspath(row["file"]),
         "target": row["target"],
         "auto": bool(row.get("auto")),
+        "production": bool(row.get("production")),
         "here": item["cwd"] is not None,
         "worktree_name": item["worktree_name"],
         "worktree": item["cwd"],
@@ -535,7 +537,7 @@ MSG_LOCAL_CHANGES = (
 )
 # Marque de l'outillage qui comprend les préréglages de « run » ; sans elle,
 # `./todo.sh migration` ignore --file, --target… et repose chaque question.
-PRESET_MARK = "def parse_migration_args"
+PRESET_MARK = 'dest="neutralize"'
 
 
 def tooling_drift(principal=None):
@@ -573,6 +575,12 @@ def supports_presets(chemin):
         return False
 
 
+def neutralize_flag(entry):
+    """Le préréglage de neutralisation d'une entrée : une migration de
+    production ne l'est jamais, les autres le sont sans question."""
+    return "--production" if entry.get("production") else "--neutralize"
+
+
 def run_argv(entry, principal=None):
     """La commande que la session exécute, depuis le checkout principal."""
     principal = worktree_checkout.main_root(principal or ".")
@@ -593,6 +601,7 @@ def run_argv(entry, principal=None):
         "--prompt-file",
         entry["prompt_file"],
         "--auto" if entry.get("auto") else "--no-auto",
+        neutralize_flag(entry),
     ]
     if entry.get("here"):
         argv.append("--here")
@@ -632,6 +641,7 @@ def resume_argv(entry, principal=None):
         "--prompt-file",
         entry["prompt_file"],
         "--auto" if entry.get("auto") else "--no-auto",
+        neutralize_flag(entry),
         "--resume-in",
         entry["worktree"],
     ]
@@ -924,6 +934,7 @@ def migration_argv(entry_args):
         entry_args.database,
         "--target",
         entry_args.target,
+        neutralize_flag(vars(entry_args)),
         "--ui",
         "cli",
     ]
@@ -969,6 +980,17 @@ def run(argv=None, execv=os.execv):
     parser.add_argument("--no-auto", dest="auto", action="store_false")
     parser.add_argument("--here", action="store_true")
     parser.add_argument("--worktree-name", default="")
+    # store_const et un défaut explicite : avec store_false, le défaut de
+    # --neutralize vaudrait True, et une session sans option partirait en
+    # production.
+    neutraliser = parser.add_mutually_exclusive_group()
+    neutraliser.add_argument(
+        "--neutralize", dest="production", action="store_const", const=False
+    )
+    neutraliser.add_argument(
+        "--production", dest="production", action="store_const", const=True
+    )
+    parser.set_defaults(production=False)
     # Reprendre la progression de ce checkout plutôt qu'en créer un.
     parser.add_argument("--resume-in", default="")
     args = parser.parse_args(argv)
@@ -985,7 +1007,7 @@ def run(argv=None, execv=os.execv):
             flush=True,
         )
         os.chdir(args.resume_in)
-        commande = RESUME_ARGV
+        commande = RESUME_ARGV + [neutralize_flag(vars(args))]
         execv(commande[0], commande)
         return 0  # pragma: no cover - execv ne revient pas
     avertissement = (

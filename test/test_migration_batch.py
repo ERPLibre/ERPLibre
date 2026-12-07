@@ -554,6 +554,10 @@ class TestToolingDrift(Base):
         dest = os.path.join(self.dossier.name, "neuf")
         self.assertFalse(mb.supports_presets(dest))
         outillage(dest, "def parse_migration_args(argv):\n")
+        # L'ancienne marque ne suffit plus : sans --production, la session
+        # mourrait sur l'option inconnue.
+        self.assertFalse(mb.supports_presets(dest))
+        outillage(dest, 'parser.add_argument(dest="neutralize")\n')
         self.assertTrue(mb.supports_presets(dest))
 
     def test_drift_lists_the_repositories_with_local_work(self):
@@ -777,9 +781,22 @@ class TestRun(Base):
         self.assertEqual(os.getcwd(), os.path.realpath(dest))
         self.assertEqual(
             execv.call_args[0][1],
-            ["./todo.sh", "migration", "--resume", "c", "--ui", "cli"],
+            ["./todo.sh", "migration", "--resume", "c", "--ui", "cli", "--neutralize"],
         )
         self.assertEqual(os.environ[mb.ENV_AUTO_FILE], "/f/a.auto")
+
+    def test_without_option_the_session_neutralizes(self):
+        # Le défaut d'une session est la neutralisation, jamais la
+        # production.
+        dest = os.path.join(self.dossier.name, "wt", "a")
+        os.makedirs(dest)
+        execv = mock.Mock()
+        mb.run(self.argv("--resume-in", dest), execv=execv)
+        self.assertIn("--neutralize", execv.call_args[0][1])
+        self.assertNotIn("--production", execv.call_args[0][1])
+        execv = mock.Mock()
+        mb.run(self.argv("--production", "--resume-in", dest), execv=execv)
+        self.assertIn("--production", execv.call_args[0][1])
 
     def test_resume_in_a_missing_checkout_refuses(self):
         execv = mock.Mock()

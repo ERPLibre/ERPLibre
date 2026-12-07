@@ -44,6 +44,30 @@ def upgrade(preset=None, **attrs):
 
 
 class TestTheArguments(unittest.TestCase):
+    def test_production_or_neutralize(self):
+        self.assertIs(parse_migration_args(["--production"])["neutralize"], False)
+        self.assertIs(parse_migration_args(["--neutralize"])["neutralize"], True)
+        self.assertNotIn("neutralize", parse_migration_args([]))
+        with self.assertRaises(SystemExit):
+            parse_migration_args(["--production", "--neutralize"])
+
+    def test_the_gate_takes_the_preset_before_asking(self):
+        import inspect
+
+        from script.todo.todo_upgrade import TodoUpgrade
+
+        source = inspect.getsource(TodoUpgrade)
+        preset = source.index('preset = self.preset.get("neutralize")')
+        question = source.index(
+            't("Neutralize the database? Enter = yes, n = no")'
+        )
+        self.assertLess(preset, question)
+        # La production ne passe jamais par l'archivage des envois.
+        self.assertIn(
+            'self.dct_progression.get("config_neutralize") is not False',
+            source,
+        )
+
     def test_every_option(self):
         self.assertEqual(
             parse_migration_args(

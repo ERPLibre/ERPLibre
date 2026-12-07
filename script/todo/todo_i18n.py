@@ -31565,6 +31565,30 @@ TRANSLATIONS = {
         "fr": "Reprise de la migration de",
         "en": "Resuming the migration of",
     },
+    "Neutralize the copy (test user, outbound mail off).": {
+        "fr": "Neutraliser la copie (utilisateur test, envois coupés).",
+        "en": "Neutralize the copy (test user, outbound mail off).",
+    },
+    "Production: no neutralization, the data stays as is.": {
+        "fr": "Production : pas de neutralisation, les données restent telles quelles.",
+        "en": "Production: no neutralization, the data stays as is.",
+    },
+    "Production": {
+        "fr": "Production",
+        "en": "Production",
+    },
+    "Migrate WITHOUT neutralization (production):": {
+        "fr": "Migrer SANS neutralisation (production) :",
+        "en": "Migrate WITHOUT neutralization (production):",
+    },
+    "Mail servers, payments and backups stay as they are.": {
+        "fr": "Les serveurs de courriel, les paiements et les sauvegardes restent tels quels.",
+        "en": "Mail servers, payments and backups stay as they are.",
+    },
+    "Yes, production": {
+        "fr": "Oui, production",
+        "en": "Yes, production",
+    },
     "Migration dashboard": {
         "fr": "📊 Tableau de bord des migrations",
         "en": "📊 Migration dashboard",
