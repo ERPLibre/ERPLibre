@@ -245,9 +245,7 @@ class _Chercheur(object):
                 continue
             spec = chercheur.find_spec(fullname, path, target)
             if spec is not None:
-                if spec.loader is not None and hasattr(
-                    spec.loader, "exec_module"
-                ):
+                if spec.loader is not None and hasattr(spec.loader, "exec_module"):
                     spec.loader = _Chargeur(spec.loader)
                 return spec
         return None

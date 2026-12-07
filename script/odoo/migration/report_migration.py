@@ -78,6 +78,7 @@ import smoke_public_url as smoke  # noqa: E402
 from obsolete_model_refs import KIND_LABEL, REASON_LABEL  # noqa: E402
 
 from script import lib_processus  # noqa: E402
+from script.odoo.outbound_guard import netns  # noqa: E402
 
 try:
     from script.todo.todo_i18n import t
@@ -358,7 +359,9 @@ def server_argv(version, database, port, settings, racine="."):
     ):
         if settings.get(cle):
             argv += [option, settings[cle]]
-    return argv
+    # Pendant une migration, sans réseau sortant ; un outil déjà dans
+    # l'espace (le rapport lui-même) lance son serveur tel quel.
+    return netns.wrap_argv(argv)
 
 
 def start_odoo(version, database, port, settings, log_path):
@@ -2597,7 +2600,7 @@ def shell_argv(version, database, settings, racine="."):
     ):
         if settings.get(cle):
             argv += [option, settings[cle]]
-    return argv
+    return netns.wrap_argv(argv)
 
 
 def restore_pages(report_path, lst_path=None, apply=False, config_path=None):

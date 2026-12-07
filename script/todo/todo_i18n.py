@@ -31581,9 +31581,9 @@ TRANSLATIONS = {
         "fr": "Migrer SANS neutralisation (production) :",
         "en": "Migrate WITHOUT neutralization (production):",
     },
-    "Mail servers, payments and backups stay as they are.": {
-        "fr": "Les serveurs de courriel, les paiements et les sauvegardes restent tels quels.",
-        "en": "Mail servers, payments and backups stay as they are.",
+    "Mail servers, payments and backups stay as they are; during the migration, mail, backups, scheduled actions and outbound network are blocked.": {
+        "fr": "Les serveurs de courriel, les paiements et les sauvegardes restent tels quels ; pendant la migration, courriels, sauvegardes, tâches planifiées et réseau sortant sont bloqués.",
+        "en": "Mail servers, payments and backups stay as they are; during the migration, mail, backups, scheduled actions and outbound network are blocked.",
     },
     "Yes, production": {
         "fr": "Oui, production",
@@ -31592,6 +31592,14 @@ TRANSLATIONS = {
     "Outbound mail, mail fetching, backups and scheduled actions are blocked in every Odoo process of this migration.": {
         "fr": "L'envoi de courriel, la relève, les sauvegardes et les tâches planifiées sont bloqués dans chaque processus Odoo de cette migration.",
         "en": "Outbound mail, mail fetching, backups and scheduled actions are blocked in every Odoo process of this migration.",
+    },
+    "Every Odoo process of this migration runs without outbound network.": {
+        "fr": "Chaque processus Odoo de cette migration tourne sans réseau sortant.",
+        "en": "Every Odoo process of this migration runs without outbound network.",
+    },
+    "Outbound network NOT cut for this migration:": {
+        "fr": "Réseau sortant NON coupé pour cette migration :",
+        "en": "Outbound network NOT cut for this migration:",
     },
     "Migration dashboard": {
         "fr": "📊 Tableau de bord des migrations",
