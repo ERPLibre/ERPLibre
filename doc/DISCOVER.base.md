@@ -64,8 +64,9 @@ Pour accéder à un nouveau dépôt, ajoutez son `<project>`, et son `<remote>` 
 
 <!-- [common] -->
 ```bash
-git checkout -b NEW_BRANCH
-git commit -am "Add new repo"
+git switch -c dev/add_repo master
+git add manifest/git_manifest_odoo$(cat .odoo-version).xml
+git commit -m "[ADD] manifest: add the <organisation>_<repository> repository"
 ./script/install/install_locally_dev.sh
 ./script/poetry/poetry_update.py
 ```

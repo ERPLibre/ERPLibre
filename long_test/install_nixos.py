@@ -40,7 +40,7 @@ CE QU'IL INSTALLE : LE DÉPÔT PUBLIÉ, ENVOYÉ PAR LE CODE LOCAL
 
 Deux moitiés, et il faut les distinguer. La COMMANDE vient du checkout où
 l'on est — c'est celle du menu, importée. Le CLONE qu'elle fait dans la VM
-vient du dépôt PUBLIC, sur la branche demandée, « develop » par défaut.
+vient du dépôt PUBLIC, sur la branche demandée, « master » par défaut.
 
 C'est voulu : le test mesure ce qu'un utilisateur reçoit. Mais la
 conséquence se dit avant de lancer plutôt que de se découvrir sur un rouge —
@@ -433,7 +433,7 @@ def mener(argv):
         " user@adresse) au lieu de créer une VM",
     )
     parseur.add_argument("--jump", default="", help="rebond ssh pour --hote")
-    parseur.add_argument("--branche", default="develop")
+    parseur.add_argument("--branche", default="master")
     parseur.add_argument("--memory", type=int, default=MEMOIRE_MO)
     args = parseur.parse_args(argv)
 

@@ -126,15 +126,20 @@ Pour ne fusionner que des fichiers choisis, `--input` prend une liste séparée 
 
 It freezes the repos of the active Odoo version, from dev to prod: every project receives the commit of its clone
 in its source file, next to its branch. [Freeze the versions](#freeze-the-versions) says what is written and what is skipped.
+The commit goes on a `dev/` branch, merged into `master` with `git merge --no-ff`: the `pre-commit` hook refuses a
+commit written directly on `master`.
 
 <!-- [fr] -->
 ## Créer une nouvelle version de prod
 
 Cela fige les dépôts de la version d'Odoo active, du dev vers la prod : chaque projet reçoit le commit de son clone
 dans son fichier source, à côté de sa branche. [Geler les versions](#geler-les-versions) dit ce qui est écrit et ce qui est écarté.
+Le commit va sur une branche `dev/`, fusionnée dans `master` par `git merge --no-ff` : le hook `pre-commit` refuse un
+commit écrit directement sur `master`.
 
 <!-- [common] -->
 ```bash
+git switch -c dev/freeze_v#.#.# master
 make repo_freeze
 git add manifest/
 git commit -m "[UPD] manifest: freeze the versions of v#.#.#"
@@ -772,6 +777,7 @@ ensuite `manifest/` :
 
 <!-- [common] -->
 ```bash
+git switch -c dev/freeze_upstream master
 make repo_freeze UPSTREAM=1
 git add manifest/
 git commit -m "[UPD] manifest: freeze the forks rebased on upstream"
@@ -883,6 +889,7 @@ d'eux est refusé, puisque la reconfiguration ignorerait son gel :
 <!-- [common] -->
 ```bash
 .venv.erplibre/bin/python script/git/git_freeze_manifest.py --dry-run
+git switch -c dev/freeze_v#.#.# master
 make repo_freeze
 git add manifest/
 git commit -m "[UPD] manifest: freeze the versions of v#.#.#"

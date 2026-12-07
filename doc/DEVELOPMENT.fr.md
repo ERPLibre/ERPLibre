@@ -314,12 +314,24 @@ make install_dev
 ./.venv.$(cat ".erplibre-version" | xargs)/bin/poetry lock --no-update
 ```
 
-# Commit
+# Branches et commits
 
-Utilisez ce format de commit :
+Le travail se fait sur une branche `dev/<nom>` tirée de `master`, puis fusionnée dans `master` par `git merge --no-ff`.
+Installez les hooks de `script/git/hooks` une fois par clone avec `git config core.hooksPath script/git/hooks` :
+`pre-commit` refuse un commit écrit directement sur `master`, mais conclure une fusion, un cherry-pick, un revert ou un
+rebase passe ; `commit-msg` refuse un message hors convention. `git commit --no-verify` est le contournement d'un cas
+légitime.
+
+Le message est `[TAG] scope: subject` (portée : sujet), sujet en anglais, 72 caractères au plus. La règle est dans
+`.claude/rules/04-code-conventions.md`, le mode d'emploi dans `conf/template_claude_commands_commit.md`.
 
 ```bash
-git commit -am "[#ticket] subject: short sentence"
+git config core.hooksPath script/git/hooks
+git switch -c dev/my_change master
+git add path/of/the/file
+git commit -m "[FIX] scope: short sentence in English"
+git switch master
+git merge --no-ff dev/my_change
 ```
 
 # Formatage du code

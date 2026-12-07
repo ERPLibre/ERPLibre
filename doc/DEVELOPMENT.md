@@ -89,7 +89,7 @@ Tools to display the differences between the repo and another project.
 ./script/git/git_change_remote.py --sync_to /path/to/project/erplibre --dry_sync
 ```
 
-## Showing repo differences with manifest develop
+## Showing repo differences with the dev manifest
 
 To understand the divergences with the dev manifest.
 
@@ -313,12 +313,23 @@ make install_dev
 ./.venv.$(cat ".erplibre-version" | xargs)/bin/poetry lock --no-update
 ```
 
-# Commit
+# Branches and commits
 
-Use this commit format:
+The work goes on a `dev/<name>` branch created from `master`, then merged into `master` with `git merge --no-ff`.
+Install the hooks of `script/git/hooks` once per clone with `git config core.hooksPath script/git/hooks`: `pre-commit`
+refuses a commit written directly on `master`, though concluding a merge, a cherry-pick, a revert or a rebase passes;
+`commit-msg` refuses a message off the convention. `git commit --no-verify` is the override for a legitimate case.
+
+The message is `[TAG] scope: subject`, in English, 72 characters at most. The rule is in
+`.claude/rules/04-code-conventions.md`, the manual in `conf/template_claude_commands_commit.md`.
 
 ```bash
-git commit -am "[#ticket] subject: short sentence"
+git config core.hooksPath script/git/hooks
+git switch -c dev/my_change master
+git add path/of/the/file
+git commit -m "[FIX] scope: short sentence in English"
+git switch master
+git merge --no-ff dev/my_change
 ```
 
 # Format code

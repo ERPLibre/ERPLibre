@@ -230,8 +230,10 @@ To run ONE test file inside a module, install the module first, then pass
 `make format`, the tests above, then `/commit` — which resolves the model,
 writes the `[TYPE] portée : sujet` subject under 72 characters, the bilingual
 body under ten lines per language, and the `Assisted-by:` trailer. The
-`commit-msg` hook REFUSES a message that breaks the mechanical part of that;
-the `pre-commit` hook only reports comments worth rereading and never blocks.
+`commit-msg` hook REFUSES a message that breaks the mechanical part of that.
+The `pre-commit` hook REFUSES a commit written directly on `master` — the
+work goes on a `dev/<name>` branch, merged with `--no-ff` — and otherwise
+only reports comments worth rereading.
 
 Stage by naming files. `git add -A` sweeps in `private/` and `tasks/`, which
 are untracked on purpose.

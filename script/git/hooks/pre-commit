@@ -1,11 +1,24 @@
 #!/usr/bin/env python3
 # © 2026 TechnoLibre (http://www.technolibre.ca)
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
-"""Hook pre-commit : montre les commentaires hors convention des fichiers indexés.
+"""Hook pre-commit : refuse un commit écrit sur master, puis montre les
+commentaires hors convention des fichiers indexés.
 
-Il INFORME et ne refuse jamais — le nettoyage se fait au fur et à mesure, sur
-les fichiers qu'on touche déjà, et non en une passe qui réécrirait le dépôt.
-Un hook qui bloquerait sur du style se ferait désinstaller la même semaine.
+Le travail se fait sur une branche `dev/<nom>` tirée de master, fusionnée
+dans master par `git merge --no-ff`. Un commit écrit directement sur une
+branche protégée est refusé, sauf quand il ne fait que conclure une
+opération qui reporte des commits existants : une fusion (MERGE_HEAD), un
+cherry-pick ou un revert repris après un conflit (CHERRY_PICK_HEAD,
+REVERT_HEAD), un rebase (HEAD détachée, rebase-merge, rebase-apply). Passent
+aussi un commit qui n'indexe aucun changement (`--amend` qui ne reformule
+que le message, celui d'une fusion compris) et le premier commit d'un dépôt.
+Une fusion sans conflit, un cherry-pick ou un revert sans conflit n'appellent
+pas ce hook. `git commit --no-verify` passe outre.
+
+Le reste INFORME et ne refuse jamais — le nettoyage se fait au fur et à
+mesure, sur les fichiers qu'on touche déjà, et non en une passe qui
+réécrirait le dépôt. Un hook qui bloquerait sur du style se ferait
+désinstaller la même semaine.
 
 Il relaie aussi check_python_version.py, sans bloquer davantage : le source
 indexé qui ne parse pas sous le Python de conf/python-erplibre-version.
@@ -14,12 +27,14 @@ Installation :
 
     git config core.hooksPath script/git/hooks
 
-Il sort toujours en 0. Pour l'interroger à la main, sur un fichier ou un
-répertoire :
+Il sort en 1 sur une branche protégée, en 0 sinon. Pour interroger les
+contrôles à la main, sur un fichier ou un répertoire :
 
     python3 script/analyse/check_comment_hygiene.py script/todo/todo.py
     python3 script/analyse/check_python_version.py script/todo/todo.py
 """
+
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -28,8 +43,79 @@ RACINE = Path(__file__).resolve().parents[3]
 OUTIL = RACINE / "script" / "analyse" / "check_comment_hygiene.py"
 VERSION = RACINE / "script" / "analyse" / "check_python_version.py"
 
+# En queue de sys.path, pour la même raison que dans commit_msg_lib : en
+# tête, le `test/` de la racine masquerait le paquet `test` du Python.
+sys.path.append(str(RACINE))
+
+try:
+    from script.todo.todo_i18n import t
+except Exception:  # pragma: no cover - repli si i18n indisponible
+
+    def t(key: str) -> str:
+        return key
+
+
+PROTEGEES = ("master",)
+
+# Les marques d'une opération qui reporte des commits existants : le commit
+# qui la conclut n'est pas du travail écrit sur la branche.
+EN_COURS = (
+    "MERGE_HEAD",
+    "CHERRY_PICK_HEAD",
+    "REVERT_HEAD",
+    "rebase-merge",
+    "rebase-apply",
+)
+
 # Au-delà, le rapport cesse d'être une invitation et devient un mur.
 PLAFOND = 12
+
+
+def _git(*args: str) -> subprocess.CompletedProcess:
+    """git dans le dépôt qui commit : le répertoire courant du hook, et
+    GIT_DIR / GIT_INDEX_FILE hérités de `git commit`."""
+    return subprocess.run(["git", *args], capture_output=True, text=True)
+
+
+def branche_protegee() -> str:
+    """La branche protégée sur laquelle ce commit s'écrirait, ou « »."""
+    try:
+        tete = _git("symbolic-ref", "--quiet", "--short", "HEAD")
+        if tete.returncode != 0 or tete.stdout.strip() not in PROTEGEES:
+            return ""
+        if _git("rev-parse", "--verify", "--quiet", "HEAD").returncode != 0:
+            return ""
+        for marque in EN_COURS:
+            chemin = _git("rev-parse", "--git-path", marque).stdout.strip()
+            if chemin and os.path.exists(chemin):
+                return ""
+        if _git("diff", "--cached", "--quiet", "HEAD").returncode == 0:
+            return ""
+    except OSError:
+        return ""
+    return tete.stdout.strip()
+
+
+def refuser(branche: str) -> None:
+    """Le refus, avec les commandes qui emportent l'index sur une branche."""
+    print(
+        "\n  ✗ %s\n"
+        % t("commit refused on the {branch} branch").format(branch=branche),
+        file=sys.stderr,
+    )
+    print(
+        t(
+            "  Work goes on a dev/<name> branch, merged into {branch} with"
+            " --no-ff. The staged changes follow the new branch:\n"
+            "\n    git switch -c dev/<name>\n"
+            "    git commit\n"
+            "    git switch {branch}\n"
+            "    git merge --no-ff dev/<name>\n"
+            "\n  The rule: .claude/rules/04-code-conventions.md"
+            "\n  Override for a legitimate case: git commit --no-verify\n"
+        ).format(branch=branche),
+        file=sys.stderr,
+    )
 
 
 def commentaires() -> int:
@@ -108,6 +194,10 @@ def syntaxe() -> None:
 
 
 def main() -> int:
+    branche = branche_protegee()
+    if branche:
+        refuser(branche)
+        return 1
     commentaires()
     syntaxe()
     return 0

@@ -239,7 +239,7 @@ pycups, mysqlclient — the absence of the HTML manuals, and Odoo answering.
 ERPLibre there, it does not install the system.
 
 It clones from the **published** repository, on the branch asked for
-(`develop` by default). That is deliberate — the test measures what a user
+(`master` by default). That is deliberate — the test measures what a user
 receives, not what a local checkout holds. Say it before running: a fix still
 on an unmerged branch is *not* in the VM, and the test will fail on whatever
 that fix repairs.
@@ -815,7 +815,7 @@ pycups, mysqlclient —, l'absence des manuels HTML, et Odoo qui répond.
 `--hote` attend une machine qui porte **déjà** NixOS : le script y installe
 ERPLibre, il n'y installe pas le système.
 
-Le clone vient du dépôt **publié**, sur la branche demandée (`develop` par
+Le clone vient du dépôt **publié**, sur la branche demandée (`master` par
 défaut). C'est voulu : le test mesure ce qu'un utilisateur reçoit, pas ce
 qu'un checkout local contient. À dire avant de lancer : un correctif encore
 sur une branche non fusionnée n'est *pas* dans la VM, et le test échouera sur

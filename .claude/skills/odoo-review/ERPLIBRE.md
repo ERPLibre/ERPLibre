@@ -42,8 +42,8 @@ Odoo 12-15 are not covered: there, verify every API in the active sources.
 ## [Stable vs master](SKILL.md#stable-vs-master)
 
 No target is Odoo's master: core and addons track a series branch (`18.0`,
-`18.0_dev`, `ERPLibre/18.0`); the ERPLibre root's `develop`/`master` are its
-own. By class:
+`18.0_dev`, `ERPLibre/18.0`); the ERPLibre root integrates into its own
+`master`, from `dev/<name>` branches. By class:
 
 - `odoo`: the stable policy as written. Reformatted core Python is a finding:
   `make format` leaves it as is (only `--check` lints it), and formats core

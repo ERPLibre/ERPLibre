@@ -26,15 +26,16 @@ allowed-tools:
 
 ## Task
 
-Prepare the merge of the CURRENT branch into its integration branch. Two
-deliverables, in this order: the changelog entry, then the merge message.
-Nothing is merged here — `/git_prepare_merge` prepares, the human merges.
+Prepare the merge of the CURRENT branch into `master`. Two deliverables, in
+this order: the changelog entry, then the merge message. Nothing is merged
+here — `/git_prepare_merge` prepares, the human merges.
 
 ### 0. Read the branch
 
-`master` is production, `develop` is where the work lands. Take the target
-from where the branch forked: `git merge-base HEAD develop` and
-`git merge-base HEAD master`, the closer of the two names the target.
+The work lives on a `dev/<name>` branch forked from `master` and lands there
+through `git merge --no-ff`, so the target is always `master` and the base is
+`git merge-base HEAD master`. On `master` itself there is no branch to merge:
+say so and stop.
 
 Read the WHOLE branch before writing a word — `git log -p <base>..HEAD` for
 the commits, `git diff <base>..HEAD` for the net result. A merge message
@@ -164,9 +165,13 @@ commands the human runs, with `--no-ff` so the branch keeps a merge commit and
 its history stays readable:
 
 ```bash
-git switch <target>
+git switch master
 git merge --no-ff <branch> -F tasks/merge_message.txt
 ```
+
+A merge without conflict does not call the `pre-commit` hook, and one
+concluded after a conflict passes it: only a commit written on `master`
+outside a merge is refused.
 
 Do not run them. Do not switch branch, do not merge, do not push: the merge is
 the human's decision and the last chance to read the message before it is

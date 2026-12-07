@@ -55,9 +55,9 @@ class TestRessourcesLibres(unittest.TestCase):
 class TestLesBranches(unittest.TestCase):
     """« git ls-remote » rend les branches par ordre alphabétique.
 
-    Rapporté : le formulaire Proxmox proposait « dependabot/pip/aiobotocore-
-    3.1.3 » — la première de la liste. Le bon défaut est la branche du DÉPÔT
-    qu'on a sous les yeux, puis develop, puis master.
+    La première de la liste est souvent une branche de dependabot, et n'est
+    pas un défaut. Le bon défaut est la branche du DÉPÔT qu'on a sous les
+    yeux, puis master.
     """
 
     BRANCHES = [
@@ -71,33 +71,31 @@ class TestLesBranches(unittest.TestCase):
     def test_the_checkout_branch_wins(self):
         self.assertEqual(lib.branch_default(self.BRANCHES, "dev_mobile"), "dev_mobile")
 
-    def test_without_it_develop_then_master(self):
-        self.assertEqual(lib.branch_default(self.BRANCHES, ""), "develop")
-        sans_develop = [b for b in self.BRANCHES if b != "develop"]
-        self.assertEqual(lib.branch_default(sans_develop, ""), "master")
+    def test_without_it_master(self):
+        self.assertEqual(lib.branch_default(self.BRANCHES, ""), "master")
 
     def test_a_branch_that_no_longer_exists_is_ignored(self):
         # On déploie une branche qui existe, pas celle qu'on avait localement.
         self.assertEqual(
-            lib.branch_default(self.BRANCHES, "partie-en-fumée"), "develop"
+            lib.branch_default(self.BRANCHES, "partie-en-fumée"), "master"
         )
 
     def test_the_last_resort_is_the_first_but_never_by_default(self):
         self.assertEqual(lib.branch_default(["zzz"], ""), "zzz")
-        self.assertEqual(lib.branch_default([], "develop"), "")
+        self.assertEqual(lib.branch_default([], "master"), "")
 
     def test_the_list_puts_the_useful_ones_first(self):
         ordre = lib.branch_order(self.BRANCHES, "dev_mobile")
-        self.assertEqual(ordre[:3], ["dev_mobile", "develop", "master"])
+        self.assertEqual(ordre[:3], ["dev_mobile", "master", "develop"])
 
     def test_the_robots_go_last(self):
-        ordre = lib.branch_order(self.BRANCHES, "develop")
+        ordre = lib.branch_order(self.BRANCHES, "master")
         self.assertTrue(all(b.startswith("dependabot/") for b in ordre[-2:]))
 
     def test_nothing_is_lost_nor_duplicated(self):
-        # La branche du dépôt EST souvent « develop » : la voir deux fois
+        # La branche du dépôt EST souvent « master » : la voir deux fois
         # ferait douter de la liste.
-        ordre = lib.branch_order(self.BRANCHES, "develop")
+        ordre = lib.branch_order(self.BRANCHES, "master")
         self.assertEqual(sorted(ordre), sorted(self.BRANCHES))
         self.assertEqual(len(ordre), len(set(ordre)))
 

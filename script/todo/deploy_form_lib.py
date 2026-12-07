@@ -659,18 +659,17 @@ def plan_rows(vms, domains, extra_disk_gb=0, orphelin=None):
 
 
 # Les branches qu'on veut voir en premier. « ls-remote » les rend par ordre
-# alphabétique : la liste commençait donc par « dependabot/pip/aiobotocore »,
-# et c'est CELLE-LÀ qui était proposée par défaut — rapporté.
-BRANCHES_EN_TETE = ("develop", "master")
+# alphabétique : sans elles, une branche de robot (« dependabot/… ») vient en
+# tête et serait proposée par défaut. master reçoit le travail fusionné.
+BRANCHES_EN_TETE = ("master",)
 
 
 def branch_default(branches, courante=""):
     """La branche à proposer : celle du DÉPÔT d'abord.
 
     Déployer avec la branche qu'on a sous les yeux est le cas courant ; à
-    défaut « develop », puis « master ». Le premier de la liste alphabétique
-    n'a aucune raison d'être un bon défaut, et c'était une branche de
-    dependabot.
+    défaut « master ». Le premier de la liste alphabétique n'a aucune raison
+    d'être un bon défaut : c'est souvent une branche de dependabot.
     """
     liste = list(branches or ())
     if not liste:
@@ -682,14 +681,14 @@ def branch_default(branches, courante=""):
 
 
 def branch_order(branches, courante=""):
-    """La liste réordonnée : la branche du dépôt, develop, master, puis le
-    reste, et les branches de robot à la fin.
+    """La liste réordonnée : la branche du dépôt, master, puis le reste, et
+    les branches de robot à la fin.
 
     Une liste de soixante entrées qui commence par six « dependabot/pip/… »
     demande de dérouler pour trouver ce qu'on cherche.
     """
     liste = list(branches or ())
-    # Dédoublonnée : la branche du dépôt EST souvent « develop », et la voir
+    # Dédoublonnée : la branche du dépôt EST souvent « master », et la voir
     # deux fois de suite ferait douter de la liste.
     tete, vues = [], set()
     for b in (courante,) + BRANCHES_EN_TETE:
