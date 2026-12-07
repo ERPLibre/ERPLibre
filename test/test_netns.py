@@ -119,6 +119,14 @@ class TestWiring(unittest.TestCase):
             finally:
                 os.chdir(ancien)
 
+    def test_the_interactive_test_server_keeps_the_network(self):
+        import inspect
+
+        from script.todo.todo import TODO
+
+        source = inspect.getsource(TODO.prompt_execute_selenium_and_run_db)
+        self.assertIn('new_env={"ERPLIBRE_NETNS": "0"}', source)
+
     def test_execution_points_wrap(self):
         import inspect
 
