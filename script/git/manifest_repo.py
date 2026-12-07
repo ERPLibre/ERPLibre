@@ -81,12 +81,11 @@ def url_du_projet(projet, remotes):
     return repo_upgrade.url_amont(remotes.get(projet.get("remote")), projet.get("name"))
 
 
-def projets_github(version, dossier=None):
+def projets_github(version, dossier=None, racine=None):
     """(remotes, [(projet, propriétaire, dépôt)]) des projets de `version`
-    hébergés sur GitHub, triés par chemin."""
-    remotes, projets = repo_upgrade.lire_manifestes(
-        version, dossier_manifestes(dossier)
-    )
+    hébergés sur GitHub, triés par chemin ; avec `racine`, ceux de son
+    manifeste privé compris (lire_avec_prive)."""
+    remotes, projets = lire_avec_prive(version, dossier, racine)
     res = []
     for projet in projets.values():
         depot = github_fork.depot_github(url_du_projet(projet, remotes))
@@ -96,12 +95,13 @@ def projets_github(version, dossier=None):
     return remotes, res
 
 
-def versions_du_depot(proprietaire, depot, dossier=None):
+def versions_du_depot(proprietaire, depot, dossier=None, racine=None):
     """{version: (remotes, projet)} des versions dont un manifeste clone
-    proprietaire/depot. Le premier projet trouvé par version compte."""
+    proprietaire/depot. Le premier projet trouvé par version compte. Avec
+    `racine`, le manifeste privé de chaque version compte aussi."""
     res = {}
     for version in versions_des_manifestes(dossier):
-        remotes, liste = projets_github(version, dossier)
+        remotes, liste = projets_github(version, dossier, racine)
         for projet, p, d in liste:
             if (p.lower(), d.lower()) == (proprietaire.lower(), depot.lower()):
                 res[version] = (remotes, projet)
@@ -109,9 +109,16 @@ def versions_du_depot(proprietaire, depot, dossier=None):
     return res
 
 
-def fichier_du_projet(version, name, path, dossier=None):
-    """Le fichier de manifeste de `version` qui déclare name+path, ou None."""
-    for chemin in repo_upgrade.fichiers_manifeste(version, dossier_manifestes(dossier)):
+def fichier_du_projet(version, name, path, dossier=None, racine=None):
+    """Le fichier de manifeste de `version` qui déclare name+path, ou None.
+    Avec `racine`, le manifeste privé de `version` est lu en dernier, comme
+    la fusion le lit."""
+    fichiers = repo_upgrade.fichiers_manifeste(version, dossier_manifestes(dossier))
+    if racine:
+        prive = os.path.join(racine, chemin_prive(version))
+        if os.path.isfile(prive):
+            fichiers.append(prive)
+    for chemin in fichiers:
         with open(chemin, encoding="utf-8") as fh:
             texte = fh.read()
         for _d, _f, attrs in manifest_freeze.iter_projects(texte):
@@ -128,12 +135,12 @@ def branche_du_projet(projet):
     )
 
 
-def trouver_projet(version, chemin, dossier=None):
+def trouver_projet(version, chemin, dossier=None, racine=None):
     """(remotes, projet) dont le path est `chemin`, ou se termine par
-    « /chemin » ; ValueError si aucun ou plusieurs."""
-    remotes, projets = repo_upgrade.lire_manifestes(
-        version, dossier_manifestes(dossier)
-    )
+    « /chemin » ; ValueError si aucun ou plusieurs. Avec `racine`, les
+    projets de son manifeste privé sont cherchés aussi : sans elle, un dépôt
+    privé n'est dans aucun manifeste lu."""
+    remotes, projets = lire_avec_prive(version, dossier, racine)
     cible = chemin.strip("/")
     trouves = [
         p
@@ -649,10 +656,12 @@ def prendre_le_fork(
     versions,
     toutes,
     dossier=None,
+    racine=None,
 ):
     """Fait prendre le fork aux manifestes de `versions`. Rend [(version,
-    fichier changé ou None, erreur ou None)]."""
-    par_version = versions_du_depot(proprietaire, depot, dossier)
+    fichier changé ou None, erreur ou None)]. Avec `racine`, un projet que
+    seul le manifeste privé déclare y est changé."""
+    par_version = versions_du_depot(proprietaire, depot, dossier, racine)
     res = []
     for version in versions:
         if version not in par_version:
@@ -668,7 +677,7 @@ def prendre_le_fork(
                 projet, remotes, organisation, mode, fork.get("name")
             )
             chemin = fichier_du_projet(
-                version, projet.get("name"), projet.get("path"), dossier
+                version, projet.get("name"), projet.get("path"), dossier, racine
             )
             if not chemin:
                 raise ValueError("projet introuvable dans les fichiers")
@@ -993,11 +1002,11 @@ def rafraichir(chemin, remotes):
 # ── Mettre un fork à jour depuis son amont ─────────────────────────────
 
 
-def forks_du_manifeste(version, dossier=None):
+def forks_du_manifeste(version, dossier=None, racine=None):
     """Les forks GitHub que les manifestes de `version` clonent :
     [(chemin, fork « propriétaire/dépôt », branche, amont « propriétaire/
     dépôt » ou None, branche amont ou None)], triés par chemin."""
-    remotes, liste = projets_github(version, dossier)
+    remotes, liste = projets_github(version, dossier, racine)
     res = []
     for projet, proprietaire, depot in liste:
         if not repo_upgrade.est_fork(projet):
@@ -1070,25 +1079,27 @@ def synchroniser_forks(client, forks, jobs=8):
 # ── Forks orphelins ────────────────────────────────────────────────────
 
 
-def depots_de_tous_les_manifestes(dossier=None):
+def depots_de_tous_les_manifestes(dossier=None, racine=None):
     """Les « propriétaire/dépôt », en minuscules, qu'un manifeste d'une
-    version quelconque clone."""
+    version quelconque clone ; avec `racine`, son manifeste privé compris."""
     res = set()
     for version in versions_des_manifestes(dossier):
-        _remotes, liste = projets_github(version, dossier)
+        _remotes, liste = projets_github(version, dossier, racine)
         res.update(f"{p}/{d}".lower() for _projet, p, d in liste)
     return res
 
 
-def forks_orphelins(client, organisation, dossier=None):
+def forks_orphelins(client, organisation, dossier=None, racine=None):
     """Les forks de `organisation` qu'aucun manifeste, toutes versions
     confondues, ne clone plus : ([dépôt GitHub], nombre d'archivés). Un
     fork déjà archivé n'est pas proposé, seulement compté. None si
-    l'organisation n'existe pas."""
+    l'organisation n'existe pas. Avec `racine`, un fork que seul le
+    manifeste privé clone n'est pas orphelin : sans elle, il serait
+    proposé à l'archivage."""
     depots = client.depots_du_compte(organisation)
     if depots is None:
         return None
-    clones = depots_de_tous_les_manifestes(dossier)
+    clones = depots_de_tous_les_manifestes(dossier, racine)
     orphelins, archives = [], 0
     for depot in depots:
         if not depot.get("fork"):
@@ -1106,14 +1117,16 @@ def forks_orphelins(client, organisation, dossier=None):
 # ── Pull requests ──────────────────────────────────────────────────────
 
 
-def lister_pull_requests(client, organisation, version, dossier=None, jobs=8):
+def lister_pull_requests(
+    client, organisation, version, dossier=None, jobs=8, racine=None
+):
     """Les pull requests ouvertes de chaque dépôt des manifestes de
     `version` dans `organisation` : [(chemin, nom complet, [pr] ou None)],
     None quand l'organisation n'a pas ce dépôt. Les dépôts se lisent en
     parallèle : l'API répond à chacun en une requête."""
     from concurrent.futures import ThreadPoolExecutor
 
-    _remotes, liste = projets_github(version, dossier)
+    _remotes, liste = projets_github(version, dossier, racine)
     vus, cibles = set(), []
     for projet, _proprietaire, depot in liste:
         nom = f"{organisation}/{depot}"
@@ -1171,11 +1184,11 @@ def etat_revue(avis):
     return None
 
 
-def depots_des_manifestes(version, dossier=None):
+def depots_des_manifestes(version, dossier=None, racine=None):
     """Les « propriétaire/dépôt », en minuscules, que les manifestes de
     `version` clonent, avec l'amont déclaré de chaque fork : c'est là
     qu'une pull request sur ces dépôts est ouverte."""
-    remotes, liste = projets_github(version, dossier)
+    remotes, liste = projets_github(version, dossier, racine)
     res = set()
     for projet, proprietaire, depot in liste:
         res.add(f"{proprietaire}/{depot}".lower())
@@ -1341,12 +1354,13 @@ def retirer_projet(texte, name, path):
     raise ValueError(f"{path} absent du fichier")
 
 
-def retirer_depot(version, chemin, dossier=None):
-    """Retire le projet `chemin` du manifeste de `version` qui le déclare.
-    Rend (fichier, projet, remote retiré ou None)."""
-    _remotes, projet = trouver_projet(version, chemin, dossier)
+def retirer_depot(version, chemin, dossier=None, racine=None):
+    """Retire le projet `chemin` du manifeste de `version` qui le déclare,
+    le manifeste privé de `racine` compris. Rend (fichier, projet, remote
+    retiré ou None)."""
+    _remotes, projet = trouver_projet(version, chemin, dossier, racine)
     fichier = fichier_du_projet(
-        version, projet.get("name"), projet.get("path"), dossier
+        version, projet.get("name"), projet.get("path"), dossier, racine
     )
     if not fichier:
         raise ValueError(f"{chemin} : projet introuvable dans les fichiers")
@@ -1418,7 +1432,7 @@ def regeler(version, chemin, racine, sha=None, dossier=None):
     ne pourrait récupérer."""
     from script.git import git_freeze_manifest
 
-    remotes, projet = trouver_projet(version, chemin, dossier)
+    remotes, projet = trouver_projet(version, chemin, dossier, racine)
     clone = os.path.join(racine, projet["path"])
     code, sortie = git(clone, "rev-parse", "--verify", f"{sha or 'HEAD'}^{{commit}}")
     if code:
@@ -1430,7 +1444,9 @@ def regeler(version, chemin, racine, sha=None, dossier=None):
     if amont:
         constat = git_freeze_manifest.base_amont(clone, sha, amont)
         base, motif = constat.get("base"), constat.get("motif")
-    fichier = fichier_du_projet(version, projet["name"], projet["path"], dossier)
+    fichier = fichier_du_projet(
+        version, projet["name"], projet["path"], dossier, racine
+    )
     with open(fichier, encoding="utf-8") as fh:
         texte = fh.read()
     cle = manifest_freeze.project_key(projet["name"], projet["path"])
@@ -1643,7 +1659,7 @@ def main(argv=None):
                 return 2
             total = absents = 0
             for chemin_p, nom, lot in lister_pull_requests(
-                client, args.organisation, version
+                client, args.organisation, version, racine=racine
             ):
                 if lot is None:
                     absents += 1
@@ -1659,7 +1675,7 @@ def main(argv=None):
             client = _client(racine)
             if not client:
                 return 2
-            res = forks_orphelins(client, args.organisation)
+            res = forks_orphelins(client, args.organisation, racine=racine)
             if res is None:
                 print(f"{args.organisation}: not found", file=sys.stderr)
                 return 1
@@ -1694,9 +1710,12 @@ def main(argv=None):
             client = _client(racine)
             if not client:
                 return 2
-            forks = forks_du_manifeste(version)
+            forks = forks_du_manifeste(version, racine=racine)
             if args.chemins:
-                voulus = {trouver_projet(version, c)[1]["path"] for c in args.chemins}
+                voulus = {
+                    trouver_projet(version, c, racine=racine)[1]["path"]
+                    for c in args.chemins
+                }
                 forks = [f for f in forks if f[0] in voulus]
             code_final = 0
             for entree, etat, detail in synchroniser_forks(client, forks):
@@ -1705,7 +1724,7 @@ def main(argv=None):
                     code_final = 1
             return code_final
         if args.commande == "prune":
-            remotes, projet = trouver_projet(version, args.chemin)
+            remotes, projet = trouver_projet(version, args.chemin, racine=racine)
             chemin = os.path.join(racine, projet["path"])
             client = _client(racine) if args.github else None
             if args.github and not client:
@@ -1739,7 +1758,11 @@ def main(argv=None):
             client = _client(racine)
             if not client:
                 return 2
-            depots = None if args.all_repos else depots_des_manifestes(version)
+            depots = (
+                None
+                if args.all_repos
+                else depots_des_manifestes(version, racine=racine)
+            )
             for pr in statut_pull_requests(
                 client, args.author or client.utilisateur(), depots
             ):
@@ -1754,7 +1777,7 @@ def main(argv=None):
         if args.commande == "branches":
             depots = []
             for c in args.chemins:
-                _r, p = trouver_projet(version, c)
+                _r, p = trouver_projet(version, c, racine=racine)
                 depots.append((os.path.join(racine, p["path"]), p.get("remote")))
             code = 0
             for chemin_c, etapes in brancher_plusieurs(
@@ -1767,7 +1790,7 @@ def main(argv=None):
                     )
             return 1 if code else 0
         if args.commande == "remove":
-            fichier, projet, remote = retirer_depot(version, args.chemin)
+            fichier, projet, remote = retirer_depot(version, args.chemin, racine=racine)
             print(
                 f"{os.path.relpath(fichier, racine)} : {projet['path']}"
                 f"{' + remote ' + remote if remote else ''}"
@@ -1775,7 +1798,7 @@ def main(argv=None):
             if args.apply:
                 return synchroniser(racine, local=True)
             return 0
-        remotes, projet = trouver_projet(version, args.chemin)
+        remotes, projet = trouver_projet(version, args.chemin, racine=racine)
         chemin = os.path.join(racine, projet["path"])
         if args.commande == "sync":
             return synchroniser(racine, projet["path"])
@@ -1838,6 +1861,7 @@ def main(argv=None):
             args.upstream,
             versions,
             args.all_branches,
+            racine=racine,
         ):
             if erreur:
                 code = 1
