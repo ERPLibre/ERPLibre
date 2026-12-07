@@ -3040,10 +3040,6 @@ class TodoUpgrade:
                 )
 
             if lst_module_to_uninstall:
-                # « module uninstall » ne voit que l'état « installed ».
-                self.settle_pending_modules(
-                    database_name, lst_module_to_uninstall
-                )
                 self.uninstall_from_database(
                     lst_module_to_uninstall, database_name, start_version
                 )
@@ -7698,6 +7694,10 @@ print({fin!r})
     ):
         if not lst_module_to_uninstall:
             return
+        # « module uninstall » ne voit que l'état « installed » : un module
+        # qu'OpenUpgrade a laissé « to upgrade » au palier précédent, faute
+        # de pouvoir le charger, passerait à travers sans rien dire.
+        self.settle_pending_modules(database_name, lst_module_to_uninstall)
         # Sort out what the active code still holds BEFORE calling the script:
         # it aborts on the first missing name and takes the rest down with it.
         lst_present, lst_missing = self.split_present_missing(

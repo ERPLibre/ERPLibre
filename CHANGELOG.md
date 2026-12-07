@@ -11,6 +11,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Added
 
+- A module listed for uninstall before a hop is now really removed when OpenUpgrade left it « to upgrade » at the previous hop, unable to load it (a dependency without code in that version): `module uninstall` only sees « installed » modules and exited 0 without removing anything, and the module stopped the next hop. Every uninstall now brings such pending states back first, as step 1 already did.
+
 - The « Migration dashboard » resumes a failed migration in place: « Resume » restarts, in its existing working checkout, every checked migration that failed or whose session closed (otherwise the current row), behind one confirmation, with `./todo.sh migration --resume c`: the progression continues where it stopped and a half-migrated hop database is rebuilt. The session keeps its name and its log; a running or successful migration is not touched.
 
 - The « Migration dashboard » has a check column in its list of databases: Space checks or unchecks the current migration, « Check all » checks those the list shows (filter included) and « Uncheck all » clears them. « Stop » then stops every checked migration still running, and « Clean the environment » cleans every checked one already stopped, each behind a single confirmation that names them; with nothing checked, both act on the current row as before. The count line gives the number checked.
