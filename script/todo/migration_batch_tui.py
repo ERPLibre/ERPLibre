@@ -189,7 +189,11 @@ def cli_preset(rows):
     if len(rows) > 1:
         return None
     row = rows[0]
-    preset = {"file": row["file"], "auto": bool(row.get("auto"))}
+    preset = {
+        "file": row["file"],
+        "auto": bool(row.get("auto")),
+        "neutralize": not row.get("production"),
+    }
     if row.get("database"):
         preset["database"] = row["database"]
     if row.get("target"):
@@ -882,6 +886,7 @@ def build_app(pending, principal=None):
                         yield Input(placeholder=t("Database"), id="name")
                         yield Select([], prompt=t("Target"), id="target")
                         yield Checkbox(t("Auto-answer"), id="row_auto")
+                        yield Checkbox(t("Production"), id="row_production")
                         yield Button(t("Remove"), id="b_remove")
                     with Horizontal(id="options", classes="chrome"):
                         yield Button(
@@ -916,6 +921,7 @@ def build_app(pending, principal=None):
                 t("Source version"),
                 t("Target"),
                 t("Auto-answer"),
+                t("Production"),
                 t("Alert"),
             )
             self.active = migration_batch.active_databases(principal)
@@ -976,6 +982,7 @@ def build_app(pending, principal=None):
                         row.get("source") or "?",
                         row.get("target") or "?",
                         "☑" if row.get("auto") else "☐",
+                        "🏭" if row.get("production") else "",
                         alerte,
                     )
                 if self.rows:
@@ -1013,16 +1020,19 @@ def build_app(pending, principal=None):
             nom = self.query_one("#name", Input)
             cible = self.query_one("#target", Select)
             auto = self.query_one("#row_auto", Checkbox)
-            for widget in (nom, cible, auto):
+            prod = self.query_one("#row_production", Checkbox)
+            for widget in (nom, cible, auto, prod):
                 widget.disabled = row is None
             with nom.prevent(Input.Changed), cible.prevent(
                 Select.Changed
-            ), auto.prevent(Checkbox.Changed):
+            ), auto.prevent(Checkbox.Changed), prod.prevent(Checkbox.Changed):
                 if row is None:
                     nom.value = ""
                     cible.set_options([])
                     auto.value = False
+                    prod.value = False
                     return
+                prod.value = bool(row.get("production"))
                 nom.value = row.get("database") or ""
                 cible.set_options([(v, v) for v in row.get("targets", [])])
                 if row.get("target") in row.get("targets", []):
@@ -1103,12 +1113,13 @@ def build_app(pending, principal=None):
             self.refresh_view(select=index)
 
         def on_checkbox_changed(self, event) -> None:
-            if event.checkbox.id != "row_auto":
+            if event.checkbox.id not in ("row_auto", "row_production"):
                 return
             index, row = self.current()
             if row is None:
                 return
-            row["auto"] = bool(event.value)
+            cle = "auto" if event.checkbox.id == "row_auto" else "production"
+            row[cle] = bool(event.value)
             self.refresh_view(select=index)
 
         def on_button_pressed(self, event) -> None:
@@ -1208,6 +1219,28 @@ def build_app(pending, principal=None):
                     t("Fix the errors before launching."), severity="error"
                 )
                 return
+            production = [r["database"] for r in self.rows if r.get("production")]
+            if production and not getattr(self, "production_confirmed", False):
+                # Une migration de production garde ses serveurs de courriel
+                # et ses paiements : cela se confirme, nommément, avant le
+                # départ.
+                def suite(oui):
+                    if oui:
+                        self.production_confirmed = True
+                        self.action_launch()
+
+                self.app.push_screen(
+                    ConfirmScreen(
+                        f"{t('Migrate WITHOUT neutralization (production):')}"
+                        f" {', '.join(production)} ?"
+                        f" {t('Mail servers, payments and backups stay as they are.')}",
+                        yes=t("Yes, production"),
+                        no=t("No, go back"),
+                    ),
+                    suite,
+                )
+                return
+            self.production_confirmed = False
             premiere = self.query_one("#first_here", Checkbox)
             ici = premiere.value and not premiere.disabled
             try:

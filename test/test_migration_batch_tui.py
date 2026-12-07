@@ -115,7 +115,12 @@ class TestFonctionsPures(Isolation, unittest.TestCase):
                 "database": "a",
                 "target": "18.0",
                 "auto": True,
+                "neutralize": True,
             },
+        )
+        # Une ligne de production part sans neutralisation.
+        self.assertIs(
+            tui.cli_preset([dict(row, production=True)])["neutralize"], False
         )
         self.assertIsNone(tui.cli_preset([row, dict(row)]))
 
@@ -483,6 +488,32 @@ class TestPreparer(Isolation, AsyncCase):
                 self.assertTrue(app.screen.query("#entries"))
         lance.assert_called_once()
         self.assertFalse(lance.call_args.args[1])
+
+    async def test_production_se_confirme_nommement(self):
+        app = self.app()
+        with mock.patch.object(
+            migration_batch, "launch_all", return_value=[]
+        ) as lance, mock.patch.object(
+            migration_batch, "load", return_value=[]
+        ):
+            async with app.run_test(size=(200, 50)) as pilot:
+                ecran = app.screen
+                ecran.toggle_file(self.a)
+                await pilot.pause()
+                await pilot.click("#row_production")
+                await pilot.pause()
+                self.assertTrue(ecran.rows[0]["production"])
+                await pilot.click("#b_launch")
+                await pilot.pause(0.2)
+                await pilot.click("#c_no")
+                await pilot.pause(0.2)
+                lance.assert_not_called()
+                await pilot.click("#b_launch")
+                await pilot.pause(0.2)
+                await pilot.click("#c_yes")
+                await pilot.pause(0.2)
+        lance.assert_called_once()
+        self.assertTrue(lance.call_args.args[0][0]["production"])
 
     async def test_continuer_en_cli_rend_les_preréglages(self):
         app = self.app()
