@@ -311,6 +311,9 @@ class GitRepoMenuMixin:
             print(f"⚠  {t('Synchronization failed.')} ({status})")
         else:
             print(f"✅ {t('Repositories synchronized.')}")
+            from script.database import image_db_guard
+
+            image_db_guard.proteger(RACINE)
         return status
 
     def _git_repo_synchro_sure(self, gel):

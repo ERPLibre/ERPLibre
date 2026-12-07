@@ -13,7 +13,7 @@ backup by name, is a clone of a public repository.
 | `db_restore.py --clean_cache` | Drops every `_cache_*` database. |
 | `migrate_prod_to_test.sh DB` | Hands over to `script/addons/update_prod_to_dev.sh DB`: user test/test, mail servers, payment providers and auto backups disabled. |
 | `make db_restore_prod_client BACKUP=PATH [DB=NAME]` | Both steps, as TODO › Database › Restore from backup does them, into `NAME_neutralize`. |
-| `image_db_guard.py` | Excludes every untracked file of the `image_db/` clone, so a backup dropped there is never committable. Runs by itself after each repo sync (`make repo_sync`, `script/manifest/update_manifest_*.sh`). |
+| `image_db_guard.py` | Excludes every untracked `.zip` of the `image_db/` clone, so a backup dropped there is never committable. Runs by itself after each repo sync (`make repo_sync`, `script/manifest/update_manifest_*.sh`). |
 | `odoo_db_legacy.py` | Translates the Odoo 18 syntax of `./odoo_bin.sh db …`, `module …` and `theme …` into the old options of the Odoo cores that lack it; `--neutralize` is refused before Odoo 16. |
 
 ## Before restoring: what the backup needs

@@ -70,5 +70,8 @@ manifest_shrink_guard .venv.erplibre/bin/repo || exit 1
 # sync va détacher. N'arrête jamais le script.
 .venv.erplibre/bin/python ./script/git/repo_sync_guard.py
 .venv.erplibre/bin/repo sync -c -j "$JOBS" ${REPO_VERBOSE} -m ${MANIFEST_TARGET}
+# image_db/ est le clone d'un dépôt public : ce qu'on y dépose n'est jamais
+# committable (image_db_guard.py).
+.venv.erplibre/bin/python ./script/database/image_db_guard.py
 
 kill ${DAEMON_PID}

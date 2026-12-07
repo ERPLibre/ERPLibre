@@ -408,7 +408,16 @@ class DatabaseManager:
         except Exception as exc:  # noqa: BLE001 - un rapport, pas le sujet
             print(f"ℹ️  {t('Cannot read the copy back: ')}{exc}")
 
+    @staticmethod
+    def _guard_image_db():
+        """Rendre non committable ce que la sauvegarde va écrire dans
+        image_db/, clone d'un dépôt public (image_db_guard.py)."""
+        from script.database import image_db_guard
+
+        image_db_guard.proteger(os.getcwd())
+
     def create_backup_from_database(self, show_remote_list: bool = True) -> None:
+        self._guard_image_db()
         database_name = self.select_database()
         backup_name = input("\U0001f4ac Backup name (default = name+date.zip) : ")
         if not backup_name:
@@ -494,6 +503,7 @@ class DatabaseManager:
 
         timestamp = datetime.datetime.now().strftime("%Y-%m-%d_%Hh%Mm%Ss")
         default_output_path = f"./image_db/{database_name}_{timestamp}.zip"
+        self._guard_image_db()
         output_path = input(f"Output path (default: {default_output_path}) : ").strip()
         if not output_path:
             output_path = default_output_path

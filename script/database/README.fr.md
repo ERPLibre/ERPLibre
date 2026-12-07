@@ -13,7 +13,7 @@ cherche une sauvegarde par son nom, est le clone d'un dépôt public.
 | `db_restore.py --clean_cache` | Supprime chaque base `_cache_*`. |
 | `migrate_prod_to_test.sh BASE` | Passe la main à `script/addons/update_prod_to_dev.sh BASE` : utilisateur test/test, serveurs de courriel, fournisseurs de paiement et sauvegardes automatiques coupés. |
 | `make db_restore_prod_client BACKUP=CHEMIN [DB=NOM]` | Les deux étapes, comme TODO › Database › Restaurer à partir d'une sauvegarde, dans `NOM_neutralize`. |
-| `image_db_guard.py` | Exclut tout fichier non suivi du clone `image_db/` : une sauvegarde qui y est déposée n'est jamais committable. Lancé de lui-même après chaque repo sync (`make repo_sync`, `script/manifest/update_manifest_*.sh`). |
+| `image_db_guard.py` | Exclut toute archive `.zip` non suivie du clone `image_db/` : une sauvegarde qui y est déposée n'est jamais committable. Lancé de lui-même après chaque repo sync (`make repo_sync`, `script/manifest/update_manifest_*.sh`). |
 | `odoo_db_legacy.py` | Traduit la syntaxe d'Odoo 18 de `./odoo_bin.sh db …`, `module …` et `theme …` vers les anciennes options des cœurs d'Odoo qui ne l'ont pas ; `--neutralize` y est refusé avant Odoo 16. |
 
 ## Avant de restaurer : ce qu'exige la sauvegarde
