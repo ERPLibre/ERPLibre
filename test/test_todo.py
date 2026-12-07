@@ -1010,6 +1010,78 @@ class TestDropSeveralDatabases(unittest.TestCase):
         self.assertNotIn("make db_drop_all", commandes)
 
 
+class TestPromptExecuteInstance(unittest.TestCase):
+    """Le menu Run : [1] Choose your database, puis les instances de la
+    configuration, numérotées à partir de 2. Le mobile est absent : le
+    dossier courant du test n'a pas mobile/erplibre_home_mobile."""
+
+    INSTANCES = [
+        {"prompt_description": "alpha", "makefile_cmd": "a", "database": "a"},
+        {"prompt_description": "beta", "makefile_cmd": "b", "database": "b"},
+    ]
+
+    def lancer(self, reponses, instances=None):
+        todo = TODO()
+        todo.config_file = MagicMock()
+        todo.config_file.get_config.return_value = list(
+            self.INSTANCES if instances is None else instances
+        )
+        todo.execute_from_configuration = MagicMock()
+        with (
+            patch("script.todo.todo.os.path.exists", return_value=False),
+            patch("click.prompt", side_effect=list(reponses) + ["0"]),
+            patch("click.confirm", return_value=True) as confirm,
+            patch("sys.stdout", io.StringIO()) as sortie,
+        ):
+            todo.prompt_execute_instance()
+        return todo.execute_from_configuration, confirm, sortie.getvalue()
+
+    def test_every_configured_instance_asks_and_opens_its_database(self):
+        # Chaque instance, la dernière comprise, pose la question et ouvre sa base.
+        for numero, instance in (("2", self.INSTANCES[0]), ("3", self.INSTANCES[1])):
+            with self.subTest(numero=numero):
+                executer, confirm, _ = self.lancer([numero])
+                confirm.assert_called_once()
+                executer.assert_called_once_with(
+                    instance, exec_run_db=True, ignore_makefile=False
+                )
+
+    def test_choose_your_database_runs_its_callback_only(self):
+        executer, confirm, _ = self.lancer(["1"])
+        confirm.assert_not_called()
+        self.assertEqual(1, executer.call_count)
+        (entree,), kwargs = executer.call_args
+        self.assertEqual({}, kwargs)
+        self.assertIn("callback", entree)
+
+    def test_a_number_out_of_range_runs_nothing(self):
+        for numero in ("4", "-1", "x"):
+            with self.subTest(numero=numero):
+                executer, _, sortie = self.lancer([numero])
+                executer.assert_not_called()
+                self.assertIn(todo_i18n.t("Command not found !"), sortie)
+
+    def test_a_section_title_does_not_shift_the_numbers(self):
+        instances = [{"section": "Titre"}] + self.INSTANCES
+        executer, _, _ = self.lancer(["3"], instances)
+        executer.assert_called_once_with(
+            self.INSTANCES[1], exec_run_db=True, ignore_makefile=False
+        )
+
+    def test_the_configuration_list_is_not_modified(self):
+        instances = list(self.INSTANCES)
+        todo = TODO()
+        todo.config_file = MagicMock()
+        todo.config_file.get_config.return_value = instances
+        todo.execute_from_configuration = MagicMock()
+        with (
+            patch("click.prompt", return_value="0"),
+            patch("sys.stdout", io.StringIO()),
+        ):
+            todo.prompt_execute_instance()
+        self.assertEqual(self.INSTANCES, instances)
+
+
 class TestRestoreFromDatabase(unittest.TestCase):
     """Réponses, dans l'ordre : source, fichier, nom, cache, neutraliser,
     puis la mise à jour — avant ET après la neutralisation, ou une seule

@@ -1774,57 +1774,57 @@ class TODO(
         return help_info
 
     def prompt_execute_instance(self):
+        """Le menu Run : « Choose your database », les instances de la
+        configuration, puis le mobile quand il est installé.
+
+        Une instance de la configuration demande si l'on veut une nouvelle
+        instance (sa cible make) et ouvre sa base ; les deux autres entrées
+        ne font que leur callback. Le numéro affiché saute les titres de
+        section (fill_help_info) : il désigne la n-ième ENTRÉE, et c'est
+        l'identité de l'entrée, pas sa position, qui dit d'où elle vient.
+        """
         # TODO proposer le déploiement à distance
         # TODO proposer l'exécution de docker
         # TODO proposer la création de docker
-        choices = self.config_file.get_config("instance")
-        init_len = len(choices)
-
-        # Support mobile ERPLibre
-        if os.path.exists(MOBILE_HOME_PATH):
-            menu_entry = {
-                "prompt_description": t("Mobile - Compile and run software"),
-                "callback": self.callback_make_mobile_home,
+        configurees = list(self.config_file.get_config("instance") or [])
+        choices = [
+            {
+                "prompt_description": t("Choose your database"),
+                "callback": self.callback_execute_custom_database,
             }
-            choices.append(menu_entry)
-
-        # Support custom database to execute
-        menu_entry = {
-            "prompt_description": t("Choose your database"),
-            "callback": self.callback_execute_custom_database,
-        }
-        choices.insert(0, menu_entry)
+        ] + configurees
+        if os.path.exists(MOBILE_HOME_PATH):
+            choices.append(
+                {
+                    "prompt_description": t("Mobile - Compile and run software"),
+                    "callback": self.callback_make_mobile_home,
+                }
+            )
         help_info = self.fill_help_info(choices)
+        entrees = [c for c in choices if not c.get("section")]
 
         while True:
             status = click.prompt(help_info)
             print()
             if status == "0":
                 return False
+            try:
+                int_cmd = int(status)
+            except ValueError:
+                int_cmd = 0
+            if not 1 <= int_cmd <= len(entrees):
+                print(t("Command not found !"))
+                continue
+            instance = entrees[int_cmd - 1]
+            if any(instance is c for c in configurees):
+                status = click.confirm(t("Do you want a new instance?"))
+                self.execute_from_configuration(
+                    instance,
+                    exec_run_db=True,
+                    ignore_makefile=not bool(status),
+                )
             else:
-                cmd_no_found = True
-                try:
-                    int_cmd = int(status)
-                    if 1 < int_cmd <= init_len:
-                        cmd_no_found = False
-                        status = click.confirm(t("Do you want a new instance?"))
-                        instance = choices[int_cmd - 1]
-                        self.execute_from_configuration(
-                            instance,
-                            exec_run_db=True,
-                            ignore_makefile=not bool(status),
-                        )
-                    elif int_cmd <= len(choices) or 1 == int_cmd:
-                        cmd_no_found = False
-                        # Execute dynamic instance
-                        instance = choices[int_cmd - 1]
-                        self.execute_from_configuration(
-                            instance,
-                        )
-                except ValueError:
-                    pass
-                if cmd_no_found:
-                    print(t("Command not found !"))
+                self.execute_from_configuration(instance)
 
     def prompt_execute_function(self):
         choices = self.config_file.get_config("function")
