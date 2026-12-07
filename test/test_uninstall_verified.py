@@ -123,6 +123,22 @@ class TestTheBookkeepingTellsTheTruth(unittest.TestCase):
         pilote.uninstall_from_database(["web_responsive"], "db", 17)
         self.assertEqual(pilote.dct_module_per_version[17], [])
 
+    def test_pending_states_are_settled_before_the_uninstall(self):
+        # Un module qu'OpenUpgrade a laissé « to upgrade » au palier
+        # précédent, faute de le charger, serait ignoré par la commande.
+        pilote = self.pilote([])
+        pilote.psql_lines = lambda base, sql: pilote.commandes.append(sql) or []
+        pilote.uninstall_from_database(["web_responsive"], "db", 17)
+        rang_etat = next(
+            i
+            for i, c in enumerate(pilote.commandes)
+            if "SET state = CASE state" in c and "'web_responsive'" in c
+        )
+        rang_retrait = next(
+            i for i, c in enumerate(pilote.commandes) if "uninstall_addons.sh" in c
+        )
+        self.assertLess(rang_etat, rang_retrait)
+
     def test_a_silent_success_leaves_no_alarm(self):
         pilote = self.pilote([])
         pilote.uninstall_from_database(["web_responsive"], "db", 17)
