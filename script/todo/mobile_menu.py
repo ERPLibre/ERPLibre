@@ -11,7 +11,9 @@ l'application ERPLibre Home, et copiés au fil de l'eau dans
 `private/mobile/` sur demande ; la compilation de l'application, la même
 que TODO › Run › Mobile, qui y choisit l'appareil où installer l'APK ; les
 tests uiautomator de l'application, lancés depuis le PC sur le téléphone
-choisi, et leur configuration écrite dans `private/mobile/` ; le rapport
+choisi après avoir dit ce que chaque scénario écrit, sur un serveur ou sur
+le téléphone, et leur configuration écrite dans `private/mobile/`, ses
+secrets tapés sans écho et jamais réaffichés ; le rapport
 des usages Gradle dépréciés du projet Android de l'application, chacun
 avec son fichier et sa ligne, à lire avant de monter de version Gradle.
 
@@ -25,6 +27,7 @@ celles des autres fichiers, elles s'appellent donc par « self. ».
 """
 
 import datetime
+import getpass
 import os
 import shlex
 import sys
@@ -44,6 +47,31 @@ CONSEILS_ETAT = {
     "unauthorized": "accept the RSA key fingerprint prompt on the phone (Allow USB debugging), then try again.",
     "offline": "replug the cable, or run adb kill-server then try again.",
     "no permissions": "this account cannot open the USB device: the Android udev rules are missing (android-sdk-platform-tools-common or android-udev-rules package).",
+}
+
+# Une clé de chat_push ou de bench_setup -> sa ligne d'aide, traduite par
+# t() ; le sens de chaque clé est celui de uia/config.py de l'application.
+AIDES_CLAVARDAGE = {
+    "UIA_CHAT_SERVER": "Odoo 18 server whose chat notifications are tested, as the app knows it; empty: the sync server, and bench_setup adds no application.",
+    "UIA_CHAT_DB": "Its database, for the PC's JSON-RPC logins.",
+    "UIA_CHAT_LABEL": "Optional: the account's name in the app's chat notification options, when it is not the first DNS label of the server.",
+    "UIA_CHAT_CHANNEL": "Optional: id of the discuss.channel the peer posts in; empty: the direct chat between the two users.",
+    "UIA_SELF_LOGIN": "Login of the account the phone uses on that server.",
+    "UIA_SELF_PASSWORD": "Its password: the PC checks on the server what the phone did, then undoes it (secret, typed without echo).",
+    "UIA_PEER_LOGIN": "A second user of the same server, who posts the messages the phone must notify.",
+    "UIA_PEER_PASSWORD": "The second user's password (secret, typed without echo).",
+    "UIA_NTFY_LINK": "The erplibre-ntfy:setup link bench_setup pastes into the account's notification options (secret, typed without echo).",
+    "UIA_CHAT_WAIT_HOURLY": "1: the level 4 check waits up to 65 minutes for the hourly poll.",
+    "UIA_BENCH_SETUP": "1: lets bench_setup add the bench application to the phone; otherwise it skips every check.",
+    "UIA_ALLOW_HTTP": "1: accepts an http:// server; https only otherwise.",
+}
+
+# La raison du refus d'une valeur (mobile_uia.invalid) -> son message.
+REFUS = {
+    "url": "{key}: expected a URL starting with http:// or https://; nothing saved.",
+    "integer": "{key}: expected a positive integer id; nothing saved.",
+    "flag": "{key}: expected 1 to turn it on, 0 or empty to turn it off; nothing saved.",
+    "ntfy": "{key}: expected a link starting with erplibre-ntfy:setup?; nothing saved.",
 }
 
 # Le transport d'un appareil -> son libellé, le même dans les deux langues ;
@@ -95,12 +123,22 @@ class MobileMenuMixin:
             },
             {
                 "prompt_description": t(
-                    "Run every scenario (writes to the server)"
+                    "Run the chat notifications, app closed (writes to the server)"
                 )
             },
             {
                 "prompt_description": t(
-                    "Configure the tests (sync server, project)"
+                    "Run the bench application setup (writes to the phone)"
+                )
+            },
+            {
+                "prompt_description": t(
+                    "Run every scenario (writes to the server and the phone)"
+                )
+            },
+            {
+                "prompt_description": t(
+                    "Configure the tests (sync server, project, chat)"
                 )
             },
             {"prompt_description": t("List the scenarios")},
@@ -136,12 +174,16 @@ class MobileMenuMixin:
             elif status == "9":
                 self._mobile_uia_stars()
             elif status == "10":
-                self._mobile_uia_all()
+                self._mobile_uia_chat()
             elif status == "11":
-                self._mobile_uia_configure()
+                self._mobile_uia_bench()
             elif status == "12":
-                self._mobile_uia_list()
+                self._mobile_uia_all()
             elif status == "13":
+                self._mobile_uia_configure()
+            elif status == "14":
+                self._mobile_uia_list()
+            elif status == "15":
                 self._mobile_gradle_warnings()
             else:
                 print(t("Command not found !"))
@@ -558,6 +600,12 @@ class MobileMenuMixin:
     def _mobile_uia_stars(self):
         self._mobile_uia_run([mobile_uia.ETOILES])
 
+    def _mobile_uia_chat(self):
+        self._mobile_uia_run([mobile_uia.CLAVARDAGE])
+
+    def _mobile_uia_bench(self):
+        self._mobile_uia_run([mobile_uia.BANC])
+
     def _mobile_uia_all(self):
         self._mobile_uia_run([])
 
@@ -567,8 +615,9 @@ class MobileMenuMixin:
 
         Le téléphone est le seul appareil prêt, sinon celui choisi par son
         numéro, UIA_SERIAL proposé par Entrée quand il est prêt ; sa série
-        passe en --serial. Un scénario qui écrit sur le serveur montre
-        d'abord le serveur configuré et ne part que sur un oui."""
+        passe en --serial. Un scénario qui écrit, sur un serveur ou sur le
+        téléphone, montre d'abord ce qu'il écrira et où, et ne part que sur
+        un oui."""
         run = self._mobile_uia_run_py()
         if run is None:
             return None
@@ -593,7 +642,7 @@ class MobileMenuMixin:
         if appareil is None:
             return None
         if mobile_uia.writes(scenarios) and not self._mobile_uia_confirm(
-            config
+            config, scenarios
         ):
             print(t("Tests cancelled."))
             return None
@@ -605,11 +654,27 @@ class MobileMenuMixin:
             self._mobile_uia_report(code)
         return code
 
-    def _mobile_uia_confirm(self, config):
-        """Montre le serveur et le projet que les scénarios qui écrivent
-        emploieront ; sans serveur, dit que leurs vérifications de synchro
-        sont sautées (run.py les rend SKIP) et que rien n'est écrit sur un
-        serveur. Vrai sur un oui, Entrée refuse."""
+    def _mobile_uia_confirm(self, config, scenarios):
+        """Dit ce que chaque scénario de `scenarios` qui écrit écrira, par
+        la clé de mobile_uia.ECRIT, puis demande ; vrai sur un oui, Entrée
+        refuse. Aucun secret n'est montré : seuls serveurs et logins le
+        sont."""
+        ecrit = {
+            mobile_uia.ECRIT[s] for s in mobile_uia.writers(scenarios)
+        }
+        if "sync" in ecrit:
+            self._mobile_uia_confirm_sync(config)
+        if "chat" in ecrit:
+            self._mobile_uia_confirm_chat(config)
+        if "phone" in ecrit:
+            self._mobile_uia_confirm_bench(config)
+        return self._is_yes(input(t("Run them? (y/N): ")))
+
+    @staticmethod
+    def _mobile_uia_confirm_sync(config):
+        """Le serveur et le projet de create_and_sync et sync_stars ; sans
+        serveur, dit que leurs vérifications de synchro sont sautées
+        (run.py les rend SKIP) et que rien n'est écrit sur un serveur."""
         serveur = config.get(mobile_uia.SERVEUR)
         if serveur:
             print(f"  {t('Sync server:')} {serveur}")
@@ -625,7 +690,98 @@ class MobileMenuMixin:
             print(
                 f"  {t('Without a server nothing is written to one: only the checks that need no server run, the others are reported as skipped.')}"
             )
-        return self._is_yes(input(t("Run them? (y/N): ")))
+
+    @staticmethod
+    def _mobile_uia_confirm_chat(config):
+        """Le serveur du clavardage de chat_push, puis son second
+        utilisateur et ce qu'il y écrit, ce qui n'est pas défait compris ;
+        sans UIA_CHAT_CHANNEL, la conversation directe que channel_get
+        crée quand aucune n'existe. Quand une clé requise manque, les nomme
+        à la place : chaque vérification est alors ignorée."""
+        nom = mobile_uia.CLAVARDAGE
+        print(
+            f"  {nom} : {t('Chat server:')} {mobile_uia.chat_server(config)}"
+        )
+        manque = mobile_uia.chat_missing(config)
+        if manque:
+            message = t(
+                "missing {keys}: every check is skipped (Configure the tests sets them)."
+            )
+            print(f"  ⚠ {nom} : {message.format(keys=', '.join(manque))}")
+            return
+        print(f"  {nom} : {t('Second user:')} {config[mobile_uia.PAIR]}")
+        print(
+            f"  {nom} : {t('the second user posts messages on this server, kept; from the notification the phone replies (kept), reacts, marks read and mutes there. The reaction and the mute are undone, the read state « Marquer lu » sets is not; the phone settings it changes are restored.')}"
+        )
+        if not config.get(mobile_uia.CANAL):
+            message = t(
+                "without {key}, the second user creates the direct chat with {login} when none exists (discuss.channel.channel_get); it stays."
+            )
+            print(
+                f"  {nom} : "
+                + message.format(
+                    key=mobile_uia.CANAL, login=config[mobile_uia.SOI]
+                )
+            )
+
+    @staticmethod
+    def _mobile_uia_confirm_bench(config):
+        """Ce que bench_setup écrit sur le téléphone : l'application, le
+        lien ntfy de son compte et, pour un serveur http:// avec
+        UIA_ALLOW_HTTP allumé, l'option globale « Autoriser http ». Sans
+        UIA_BENCH_SETUP allumé, dit qu'il n'écrit rien. Quand une clé de
+        mobile_uia.BANC_REQUIS manque, la nomme à la place de
+        l'application ; sans UIA_CHAT_SERVER seul, nomme encore le lien et
+        l'option que les vérifications suivantes écrivent sur le serveur
+        de repli (mobile_uia.bench_fallback)."""
+        nom = mobile_uia.BANC
+        if not mobile_uia.is_on(config.get(mobile_uia.BANC_ACTIF)):
+            message = t(
+                "{key} is not 1: it writes nothing on the phone, every check is skipped."
+            )
+            print(
+                f"  {nom} : {message.format(key=mobile_uia.BANC_ACTIF)}"
+            )
+            return
+        manque = mobile_uia.bench_missing(config)
+        if manque:
+            message = t(
+                "missing {keys}: the application is not added (Configure the tests sets them)."
+            )
+            print(f"  ⚠ {nom} : {message.format(keys=', '.join(manque))}")
+            repli = mobile_uia.bench_fallback(config)
+            if not repli:
+                return
+            message = t(
+                "the next checks still run on {server}, the sync server: when the phone already holds its application for {login}, they may write what follows."
+            )
+            print(
+                f"  {nom} : "
+                + message.format(server=repli, login=config[mobile_uia.SOI])
+            )
+        else:
+            message = t(
+                "adds to the phone the application {server} for {login}; it stays."
+            )
+            print(
+                f"  {nom} : "
+                + message.format(
+                    server=config[mobile_uia.SERVEUR_CLAVARDAGE],
+                    login=config[mobile_uia.SOI],
+                )
+            )
+        if config.get(mobile_uia.LIEN_NTFY):
+            lien = t(
+                "pastes the ntfy link on the account's card in Options › Notifications du clavardage; it stays."
+            )
+            print(f"  {nom} : {lien}")
+        else:
+            message = t("{key} is empty: no ntfy link is pasted.")
+            print(f"  {nom} : {message.format(key=mobile_uia.LIEN_NTFY)}")
+        if mobile_uia.http_option(config):
+            print(
+                f"  {nom} : {t('if the app refuses http, ticks « Autoriser http » in Options › Synchronisation Odoo; the option is global to the app and stays ticked.')}"
+            )
 
     def _mobile_uia_exec(self, commande):
         """Lance `commande` dans le dépôt de l'application, sortie affichée
@@ -673,11 +829,17 @@ class MobileMenuMixin:
 
     def _mobile_uia_configure(self):
         """Montre la configuration des tests, demande le serveur de
-        synchro et le projet, Entrée gardant la valeur actuelle et « - »
-        la vidant, puis l'écrit par mobile_uia.write_file. Une variable
-        d'environnement qui l'emporte sur une clé du fichier est nommée.
-        Un fichier qui porte une ligne sans `=` n'est pas réécrit : run.py
-        le refuse, chaque ligne fautive est nommée par son numéro."""
+        synchro et le projet, puis, sur un oui, chaque clé de chat_push et
+        de bench_setup précédée de sa ligne d'aide ; Entrée garde la valeur
+        actuelle et « - » la vide. Le tout s'écrit d'un coup par
+        mobile_uia.write_file, et rien ne s'écrit dès qu'une valeur est
+        refusée (mobile_uia.invalid).
+
+        Un secret (mobile_uia.SECRETS) se tape par getpass et s'affiche
+        masqué, dans les valeurs montrées comme dans l'invite. Une variable
+        d'environnement qui l'emporte sur une clé du fichier est nommée. Un
+        fichier qui porte une ligne sans `=` n'est pas réécrit : run.py le
+        refuse, chaque ligne fautive est nommée par son numéro."""
         chemin, fichier, _config = self._mobile_uia_config()
         print(f"  {t('Configuration file:')} {chemin}")
         sans_egal = mobile_uia.lines_without_equals(chemin)
@@ -688,8 +850,14 @@ class MobileMenuMixin:
             for numero in sans_egal:
                 print(f"  ⚠ {message.format(number=numero)}")
             return
-        for cle in (mobile_uia.SERVEUR, mobile_uia.PROJET, mobile_uia.SERIE):
-            print(f"  {cle}={fichier.get(cle, '')}")
+        cles = (
+            mobile_uia.SERVEUR,
+            mobile_uia.PROJET,
+            mobile_uia.SERIE,
+            *mobile_uia.CLES_CLAVARDAGE,
+        )
+        for cle in cles:
+            print(f"  {cle}={mobile_uia.shown(cle, fichier.get(cle, ''))}")
             if os.environ.get(cle):
                 message = t(
                     "The environment variable {key} overrides this value."
@@ -699,7 +867,7 @@ class MobileMenuMixin:
             t("Sync server URL, as the app sync panel shows it"),
             fichier.get(mobile_uia.SERVEUR, ""),
         )
-        if serveur and not serveur.startswith(("http://", "https://")):
+        if mobile_uia.invalid(mobile_uia.SERVEUR, serveur):
             print(
                 f"  ⚠ {t('Expected a URL starting with http:// or https://: nothing saved.')}"
             )
@@ -708,19 +876,37 @@ class MobileMenuMixin:
             t("Project of the new task (optional)"),
             fichier.get(mobile_uia.PROJET, ""),
         )
-        mobile_uia.write_file(
-            RACINE,
-            chemin,
-            {mobile_uia.SERVEUR: serveur, mobile_uia.PROJET: projet},
-        )
+        valeurs = {mobile_uia.SERVEUR: serveur, mobile_uia.PROJET: projet}
+        if self._is_yes(
+            input(t("Also set the chat_push and bench_setup keys? (y/N): "))
+        ):
+            for cle in mobile_uia.CLES_CLAVARDAGE:
+                print(f"  {cle} : {t(AIDES_CLAVARDAGE[cle])}")
+                valeur = self._mobile_uia_ask(
+                    cle,
+                    fichier.get(cle, ""),
+                    secret=cle in mobile_uia.SECRETS,
+                )
+                raison = mobile_uia.invalid(cle, valeur)
+                if raison:
+                    print(f"  ⚠ {t(REFUS[raison]).format(key=cle)}")
+                    return
+                valeurs[cle] = valeur
+        mobile_uia.write_file(RACINE, chemin, valeurs)
         print(f"  ✓ {t('Configuration saved:')} {chemin}")
 
     @staticmethod
-    def _mobile_uia_ask(libelle, actuel):
+    def _mobile_uia_ask(libelle, actuel, secret=False):
         """La réponse à « libellé [actuel] » : Entrée garde `actuel`, « - »
-        rend la chaîne vide."""
+        rend la chaîne vide. Un `secret` se lit par getpass, sans écho, et
+        l'invite montre mobile_uia.MASQUE à la place de `actuel`."""
         invite = t("{label} [{current}], Enter keeps it, - clears it: ")
-        reponse = input(invite.format(label=libelle, current=actuel)).strip()
+        if secret:
+            montre = mobile_uia.MASQUE if actuel else ""
+            lire = getpass.getpass
+        else:
+            montre, lire = actuel, input
+        reponse = lire(invite.format(label=libelle, current=montre)).strip()
         if reponse == "-":
             return ""
         return reponse or actuel

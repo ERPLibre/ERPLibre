@@ -550,6 +550,8 @@ class TestMobileMenuNumbering(MenuCoherence, unittest.TestCase):
         "Run the migration history test": "_mobile_uia_history",
         "Run create and sync": "_mobile_uia_create_and_sync",
         "Run the sync star checks": "_mobile_uia_stars",
+        "Run the chat notifications": "_mobile_uia_chat",
+        "Run the bench application": "_mobile_uia_bench",
         "Run every scenario": "_mobile_uia_all",
         "Configure the tests": "_mobile_uia_configure",
         "List the scenarios": "_mobile_uia_list",

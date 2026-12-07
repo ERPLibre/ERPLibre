@@ -29655,13 +29655,21 @@ TRANSLATIONS = {
         "fr": "⭐ Lancer les vérifications ⭐ de la synchro (écrit sur le serveur)",
         "en": "⭐ Run the sync ⭐ checks (writes to the server)",
     },
-    "Run every scenario (writes to the server)": {
-        "fr": "▶️ Lancer tous les scénarios (écrit sur le serveur)",
-        "en": "▶️ Run every scenario (writes to the server)",
+    "Run the chat notifications, app closed (writes to the server)": {
+        "fr": "💬 Lancer les notifications du clavardage app fermée (écrit sur le serveur)",
+        "en": "💬 Run the chat notifications, app closed (writes to the server)",
     },
-    "Configure the tests (sync server, project)": {
-        "fr": "⚙️ Configurer les tests (serveur de synchro, projet)",
-        "en": "⚙️ Configure the tests (sync server, project)",
+    "Run the bench application setup (writes to the phone)": {
+        "fr": "🧪 Lancer la mise en place de l'application du banc d'essai (écrit sur le téléphone)",
+        "en": "🧪 Run the bench application setup (writes to the phone)",
+    },
+    "Run every scenario (writes to the server and the phone)": {
+        "fr": "▶️ Lancer tous les scénarios (écrit sur le serveur et sur le téléphone)",
+        "en": "▶️ Run every scenario (writes to the server and the phone)",
+    },
+    "Configure the tests (sync server, project, chat)": {
+        "fr": "⚙️ Configurer les tests (serveur de synchro, projet, clavardage)",
+        "en": "⚙️ Configure the tests (sync server, project, chat)",
     },
     "List the scenarios": {
         "fr": "📋 Lister les scénarios",
@@ -29762,6 +29770,123 @@ TRANSLATIONS = {
     "{label} [{current}], Enter keeps it, - clears it: ": {
         "fr": "{label} [{current}], Entrée la garde, - la vide : ",
         "en": "{label} [{current}], Enter keeps it, - clears it: ",
+    },
+    # Mobile : tests uiautomator, chat_push et bench_setup
+    "Chat server:": {
+        "fr": "Serveur du clavardage :",
+        "en": "Chat server:",
+    },
+    "Second user:": {
+        "fr": "Second utilisateur :",
+        "en": "Second user:",
+    },
+    "the second user posts messages on this server, kept; from the notification the phone replies (kept), reacts, marks read and mutes there. The reaction and the mute are undone, the read state « Marquer lu » sets is not; the phone settings it changes are restored.": {
+        "fr": "le second utilisateur publie des messages sur ce serveur, qui restent ; depuis la notification, le téléphone y répond (la réponse reste), réagit, marque lu et met en sourdine. La réaction et la sourdine sont défaites, l'état lu que pose « Marquer lu » ne l'est pas ; les réglages du téléphone qu'il change sont remis.",
+        "en": "the second user posts messages on this server, kept; from the notification the phone replies (kept), reacts, marks read and mutes there. The reaction and the mute are undone, the read state « Marquer lu » sets is not; the phone settings it changes are restored.",
+    },
+    "without {key}, the second user creates the direct chat with {login} when none exists (discuss.channel.channel_get); it stays.": {
+        "fr": "sans {key}, le second utilisateur crée la conversation directe avec {login} quand aucune n'existe (discuss.channel.channel_get) ; elle reste.",
+        "en": "without {key}, the second user creates the direct chat with {login} when none exists (discuss.channel.channel_get); it stays.",
+    },
+    "missing {keys}: every check is skipped (Configure the tests sets them).": {
+        "fr": "{keys} manquent : chaque vérification est ignorée (Configurer les tests les règle).",
+        "en": "missing {keys}: every check is skipped (Configure the tests sets them).",
+    },
+    "{key} is not 1: it writes nothing on the phone, every check is skipped.": {
+        "fr": "{key} ne vaut pas 1 : il n'écrit rien sur le téléphone, chaque vérification est ignorée.",
+        "en": "{key} is not 1: it writes nothing on the phone, every check is skipped.",
+    },
+    "missing {keys}: the application is not added (Configure the tests sets them).": {
+        "fr": "{keys} manquent : l'application n'est pas ajoutée (Configurer les tests les règle).",
+        "en": "missing {keys}: the application is not added (Configure the tests sets them).",
+    },
+    "the next checks still run on {server}, the sync server: when the phone already holds its application for {login}, they may write what follows.": {
+        "fr": "les vérifications suivantes passent tout de même sur {server}, le serveur de synchro : si le téléphone a déjà son application pour {login}, elles peuvent écrire ce qui suit.",
+        "en": "the next checks still run on {server}, the sync server: when the phone already holds its application for {login}, they may write what follows.",
+    },
+    "adds to the phone the application {server} for {login}; it stays.": {
+        "fr": "ajoute sur le téléphone l'application {server} pour {login} ; elle reste.",
+        "en": "adds to the phone the application {server} for {login}; it stays.",
+    },
+    "pastes the ntfy link on the account's card in Options › Notifications du clavardage; it stays.": {
+        "fr": "colle le lien ntfy sur la carte du compte dans Options › Notifications du clavardage ; il reste.",
+        "en": "pastes the ntfy link on the account's card in Options › Notifications du clavardage; it stays.",
+    },
+    "{key} is empty: no ntfy link is pasted.": {
+        "fr": "{key} est vide : aucun lien ntfy n'est collé.",
+        "en": "{key} is empty: no ntfy link is pasted.",
+    },
+    "if the app refuses http, ticks « Autoriser http » in Options › Synchronisation Odoo; the option is global to the app and stays ticked.": {
+        "fr": "si l'application refuse http, coche « Autoriser http » dans Options › Synchronisation Odoo ; l'option vaut pour toute l'application et reste cochée.",
+        "en": "if the app refuses http, ticks « Autoriser http » in Options › Synchronisation Odoo; the option is global to the app and stays ticked.",
+    },
+    "Also set the chat_push and bench_setup keys? (y/N): ": {
+        "fr": "Régler aussi les clés de chat_push et de bench_setup ? (o/N) : ",
+        "en": "Also set the chat_push and bench_setup keys? (y/N): ",
+    },
+    "Odoo 18 server whose chat notifications are tested, as the app knows it; empty: the sync server, and bench_setup adds no application.": {
+        "fr": "Serveur Odoo 18 dont les notifications du clavardage sont testées, tel que l'application le connaît ; vide : le serveur de synchro, et bench_setup n'ajoute aucune application.",
+        "en": "Odoo 18 server whose chat notifications are tested, as the app knows it; empty: the sync server, and bench_setup adds no application.",
+    },
+    "Its database, for the PC's JSON-RPC logins.": {
+        "fr": "Sa base de données, pour les connexions JSON-RPC du PC.",
+        "en": "Its database, for the PC's JSON-RPC logins.",
+    },
+    "Optional: the account's name in the app's chat notification options, when it is not the first DNS label of the server.": {
+        "fr": "Facultatif : le nom du compte dans Options › Notifications du clavardage, quand ce n'est pas le premier label DNS du serveur.",
+        "en": "Optional: the account's name in the app's chat notification options, when it is not the first DNS label of the server.",
+    },
+    "Optional: id of the discuss.channel the peer posts in; empty: the direct chat between the two users.": {
+        "fr": "Facultatif : l'id du discuss.channel où le second utilisateur publie ; vide : la conversation directe des deux utilisateurs.",
+        "en": "Optional: id of the discuss.channel the peer posts in; empty: the direct chat between the two users.",
+    },
+    "Login of the account the phone uses on that server.": {
+        "fr": "Identifiant du compte que le téléphone utilise sur ce serveur.",
+        "en": "Login of the account the phone uses on that server.",
+    },
+    "Its password: the PC checks on the server what the phone did, then undoes it (secret, typed without echo).": {
+        "fr": "Son mot de passe : le PC vérifie sur le serveur ce que le téléphone a fait, puis le défait (secret, tapé sans écho).",
+        "en": "Its password: the PC checks on the server what the phone did, then undoes it (secret, typed without echo).",
+    },
+    "A second user of the same server, who posts the messages the phone must notify.": {
+        "fr": "Un second utilisateur du même serveur, qui publie les messages que le téléphone doit notifier.",
+        "en": "A second user of the same server, who posts the messages the phone must notify.",
+    },
+    "The second user's password (secret, typed without echo).": {
+        "fr": "Le mot de passe du second utilisateur (secret, tapé sans écho).",
+        "en": "The second user's password (secret, typed without echo).",
+    },
+    "The erplibre-ntfy:setup link bench_setup pastes into the account's notification options (secret, typed without echo).": {
+        "fr": "Le lien erplibre-ntfy:setup que bench_setup colle dans les options de notification du compte (secret, tapé sans écho).",
+        "en": "The erplibre-ntfy:setup link bench_setup pastes into the account's notification options (secret, typed without echo).",
+    },
+    "1: the level 4 check waits up to 65 minutes for the hourly poll.": {
+        "fr": "1 : la vérification du niveau 4 attend jusqu'à 65 minutes le relevé horaire.",
+        "en": "1: the level 4 check waits up to 65 minutes for the hourly poll.",
+    },
+    "1: lets bench_setup add the bench application to the phone; otherwise it skips every check.": {
+        "fr": "1 : permet à bench_setup d'ajouter l'application du banc au téléphone ; sinon il ignore chaque vérification.",
+        "en": "1: lets bench_setup add the bench application to the phone; otherwise it skips every check.",
+    },
+    "1: accepts an http:// server; https only otherwise.": {
+        "fr": "1 : accepte un serveur http:// ; https seulement sinon.",
+        "en": "1: accepts an http:// server; https only otherwise.",
+    },
+    "{key}: expected a URL starting with http:// or https://; nothing saved.": {
+        "fr": "{key} : URL attendue commençant par http:// ou https:// ; rien n'est enregistré.",
+        "en": "{key}: expected a URL starting with http:// or https://; nothing saved.",
+    },
+    "{key}: expected a positive integer id; nothing saved.": {
+        "fr": "{key} : id entier positif attendu ; rien n'est enregistré.",
+        "en": "{key}: expected a positive integer id; nothing saved.",
+    },
+    "{key}: expected 1 to turn it on, 0 or empty to turn it off; nothing saved.": {
+        "fr": "{key} : 1 attendu pour l'activer, 0 ou vide pour le désactiver ; rien n'est enregistré.",
+        "en": "{key}: expected 1 to turn it on, 0 or empty to turn it off; nothing saved.",
+    },
+    "{key}: expected a link starting with erplibre-ntfy:setup?; nothing saved.": {
+        "fr": "{key} : lien attendu commençant par erplibre-ntfy:setup? ; rien n'est enregistré.",
+        "en": "{key}: expected a link starting with erplibre-ntfy:setup?; nothing saved.",
     },
     # Mobile : avertissements de dépréciation Gradle
     "Diagnostic": {

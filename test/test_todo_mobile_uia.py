@@ -15,8 +15,12 @@ Ce que ces tests gardent :
   clés absentes, en 0600 dans un dossier en 0700 ;
 - la lecture suit run.py : guillemets, `export`, environnement par-dessus ;
 - la ligne de commande de chaque scénario, avec et sans --serial ;
-- un scénario qui écrit sur le serveur ne part que sur un oui, Entrée
-  refuse ; le scénario en lecture seule ne demande rien ;
+- un scénario qui écrit — sur le serveur ou sur le téléphone — ne part
+  que sur un oui, Entrée refuse, et la confirmation nomme ce que chacun
+  écrit ; le scénario en lecture seule ne demande rien ;
+- les clés du clavardage et du banc s'écrivent par le même menu ; un
+  secret se tape par getpass et ne s'affiche jamais, ni à la relecture ni
+  dans la confirmation ;
 - run.py absent, application absente : une ligne, et rien ne part ;
 - chaque code de sortie a sa ligne ; Ctrl+C revient au menu ;
 - un UIA_CONFIG relatif se lit depuis le dépôt de l'application, comme
@@ -53,6 +57,21 @@ ADB = "/opt/invented/platform-tools/adb"
 SERIE_A = "UIATEST0001"
 SERIE_B = "UIATEST0002"
 SERVEUR = "https://sync.example.com"
+SERVEUR_CHAT = "https://chat.example.com"
+MOT_DE_PASSE_SOI = "invented-self-secret"
+MOT_DE_PASSE_PAIR = "invented-peer-secret"
+LIEN_NTFY = "erplibre-ntfy:setup?v=1&token=inventedtoken"
+SECRETS = (MOT_DE_PASSE_SOI, MOT_DE_PASSE_PAIR, LIEN_NTFY)
+#: Une configuration complète du clavardage et du banc, valeurs inventées.
+CLAVARDAGE = {
+    "UIA_CHAT_SERVER": SERVEUR_CHAT,
+    "UIA_CHAT_DB": "invented_db",
+    "UIA_SELF_LOGIN": "invented_self",
+    "UIA_SELF_PASSWORD": MOT_DE_PASSE_SOI,
+    "UIA_PEER_LOGIN": "invented_peer",
+    "UIA_PEER_PASSWORD": MOT_DE_PASSE_PAIR,
+    "UIA_NTFY_LINK": LIEN_NTFY,
+}
 
 
 def appareil(serie, etat="device"):
@@ -97,8 +116,9 @@ class Base(unittest.TestCase):
     def config(self):
         return self.racine / "private" / "mobile" / "uiautomator.env"
 
-    def jouer(self, action, reponses=(), appareils=(), adb=ADB):
-        """La sortie de l'action, `reponses` servant input()."""
+    def jouer(self, action, reponses=(), appareils=(), adb=ADB, secrets=()):
+        """La sortie de l'action, `reponses` servant input() et `secrets`
+        getpass ; le double de getpass reste dans self.getpass."""
         with contextlib.ExitStack() as pile:
             pile.enter_context(
                 mock.patch.object(mobile_adb, "adb_path", return_value=adb)
@@ -107,6 +127,11 @@ class Base(unittest.TestCase):
                 mock.patch.object(mobile_adb, "devices", return_value=list(appareils))
             )
             pile.enter_context(mock.patch("builtins.input", side_effect=list(reponses)))
+            self.getpass = pile.enter_context(
+                mock.patch.object(
+                    mobile_menu.getpass, "getpass", side_effect=list(secrets)
+                )
+            )
             sortie = io.StringIO()
             pile.enter_context(contextlib.redirect_stdout(sortie))
             getattr(self.todo, action)()
@@ -243,14 +268,14 @@ class LaConfiguration(Base):
         self.assertNotIn("UIA_CONFIG", valeurs)
 
     def test_the_menu_entry_saves_server_and_project(self):
-        sortie = self.jouer("_mobile_uia_configure", (SERVEUR, "Projet test"))
+        sortie = self.jouer("_mobile_uia_configure", (SERVEUR, "Projet test", ""))
         self.assertIn(str(self.config()), sortie)
         self.assertEqual(
             {"UIA_SYNC_SERVER": SERVEUR, "UIA_SYNC_PROJECT": "Projet test"},
             mobile_uia.read_file(self.config()),
         )
         # Entrée garde les valeurs, « - » vide le projet.
-        self.jouer("_mobile_uia_configure", ("", "-"))
+        self.jouer("_mobile_uia_configure", ("", "-", "n"))
         self.assertEqual(
             {"UIA_SYNC_SERVER": SERVEUR, "UIA_SYNC_PROJECT": ""},
             mobile_uia.read_file(self.config()),
@@ -263,8 +288,198 @@ class LaConfiguration(Base):
 
     def test_the_menu_entry_names_an_overriding_variable(self):
         with mock.patch.dict(os.environ, {"UIA_SYNC_SERVER": SERVEUR}):
-            sortie = self.jouer("_mobile_uia_configure", ("", ""))
+            sortie = self.jouer("_mobile_uia_configure", ("", "", ""))
         self.assertIn("UIA_SYNC_SERVER l'emporte", sortie)
+
+    def chat_inputs(self):
+        """Les réponses input() de Configurer, clés du clavardage comprises,
+        dans l'ordre de CLES_CLAVARDAGE ; les secrets passent par getpass."""
+        reponses = {
+            "UIA_CHAT_SERVER": SERVEUR_CHAT,
+            "UIA_CHAT_DB": "invented_db",
+            "UIA_CHAT_LABEL": "",
+            "UIA_CHAT_CHANNEL": "42",
+            "UIA_SELF_LOGIN": "invented_self",
+            "UIA_PEER_LOGIN": "invented_peer",
+            "UIA_CHAT_WAIT_HOURLY": "",
+            "UIA_BENCH_SETUP": "1",
+            "UIA_ALLOW_HTTP": "0",
+        }
+        return [
+            reponses[c]
+            for c in mobile_uia.CLES_CLAVARDAGE
+            if c not in mobile_uia.SECRETS
+        ]
+
+    def test_the_menu_entry_saves_the_chat_keys_and_hides_the_secrets(self):
+        sortie = self.jouer(
+            "_mobile_uia_configure",
+            (SERVEUR, "", "o", *self.chat_inputs()),
+            secrets=(MOT_DE_PASSE_SOI, MOT_DE_PASSE_PAIR, LIEN_NTFY),
+        )
+        valeurs = mobile_uia.read_file(self.config())
+        self.assertEqual(
+            {
+                "UIA_SYNC_SERVER": SERVEUR,
+                "UIA_SYNC_PROJECT": "",
+                **CLAVARDAGE,
+                "UIA_CHAT_LABEL": "",
+                "UIA_CHAT_CHANNEL": "42",
+                "UIA_CHAT_WAIT_HOURLY": "",
+                "UIA_BENCH_SETUP": "1",
+                "UIA_ALLOW_HTTP": "0",
+            },
+            valeurs,
+        )
+        self.assertEqual(0o600, stat.S_IMODE(os.stat(self.config()).st_mode))
+        # Une ligne d'aide par clé, dans la langue du menu.
+        self.assertIn("pour les connexions JSON-RPC du PC", sortie)
+        self.assertIn("erplibre-ntfy:", sortie)
+        self.assertEqual(3, self.getpass.call_count)
+        # Entrée garde tout : chaque secret se relit masqué, jamais en clair,
+        # ni dans les valeurs montrées ni dans les invites de getpass.
+        sortie = self.jouer(
+            "_mobile_uia_configure",
+            ("", "", "o", *[""] * 9),
+            secrets=("", "", ""),
+        )
+        self.assertIn("UIA_SELF_PASSWORD=***", sortie)
+        self.assertIn("UIA_NTFY_LINK=***", sortie)
+        self.assertIn("UIA_CHAT_DB=invented_db", sortie)
+        invites = " ".join(str(c) for c in self.getpass.call_args_list)
+        self.assertIn("[***]", invites)
+        for secret in SECRETS:
+            self.assertNotIn(secret, sortie)
+            self.assertNotIn(secret, invites)
+            self.assertNotIn("token=inventedtoken", sortie)
+        self.assertEqual(valeurs, mobile_uia.read_file(self.config()))
+
+    def test_without_the_chat_question_no_chat_key_is_written(self):
+        self.jouer("_mobile_uia_configure", (SERVEUR, "", ""))
+        self.assertEqual(
+            {"UIA_SYNC_SERVER": SERVEUR, "UIA_SYNC_PROJECT": ""},
+            mobile_uia.read_file(self.config()),
+        )
+        self.getpass.assert_not_called()
+
+    def test_a_refused_chat_value_saves_nothing_and_echoes_no_secret(self):
+        for cle, mauvaise in (
+            ("UIA_CHAT_SERVER", "chat.example.com"),
+            ("UIA_CHAT_CHANNEL", "zero"),
+            ("UIA_BENCH_SETUP", "peut-être"),
+            ("UIA_NTFY_LINK", "https://ntfy.example.com/invented-topic"),
+            ("UIA_NTFY_LINK", "erplibre-ntfy:invented"),
+        ):
+            with self.subTest(cle=cle):
+                reponses = dict(
+                    zip(
+                        [
+                            c
+                            for c in mobile_uia.CLES_CLAVARDAGE
+                            if c not in mobile_uia.SECRETS
+                        ],
+                        self.chat_inputs(),
+                    )
+                )
+                secrets = {
+                    "UIA_SELF_PASSWORD": MOT_DE_PASSE_SOI,
+                    "UIA_PEER_PASSWORD": MOT_DE_PASSE_PAIR,
+                    "UIA_NTFY_LINK": LIEN_NTFY,
+                }
+                (secrets if cle in secrets else reponses)[cle] = mauvaise
+                sortie = self.jouer(
+                    "_mobile_uia_configure",
+                    (SERVEUR, "", "o", *reponses.values()),
+                    secrets=list(secrets.values()),
+                )
+                self.assertIn(cle, sortie)
+                self.assertIn("rien n'est enregistré", sortie)
+                self.assertFalse(self.config().exists())
+                if cle in secrets:
+                    self.assertNotIn(mauvaise, sortie)
+                if cle == "UIA_NTFY_LINK":
+                    self.assertIn("erplibre-ntfy:setup?", sortie)
+
+    def test_each_chat_key_has_its_help_and_each_refusal_its_message(self):
+        self.assertEqual(
+            set(mobile_uia.CLES_CLAVARDAGE), set(mobile_menu.AIDES_CLAVARDAGE)
+        )
+        self.assertEqual({"url", "integer", "flag", "ntfy"}, set(mobile_menu.REFUS))
+        # Vide est un choix valide, qui retire l'application du banc.
+        self.assertIn(
+            "bench_setup adds no application",
+            mobile_menu.AIDES_CLAVARDAGE["UIA_CHAT_SERVER"],
+        )
+
+    def test_secrets_flags_and_values_follow_the_app(self):
+        self.assertEqual("***", mobile_uia.shown("UIA_PEER_PASSWORD", "x"))
+        self.assertEqual("", mobile_uia.shown("UIA_SELF_PASSWORD", ""))
+        self.assertEqual("invented_db", mobile_uia.shown("UIA_CHAT_DB", "invented_db"))
+        for cle, valeur, raison in (
+            ("UIA_CHAT_SERVER", SERVEUR_CHAT, None),
+            ("UIA_CHAT_SERVER", "", None),
+            ("UIA_CHAT_SERVER", "chat.example.com", "url"),
+            ("UIA_SYNC_SERVER", "sync.example.com", "url"),
+            ("UIA_CHAT_CHANNEL", "12", None),
+            ("UIA_CHAT_CHANNEL", "0", "integer"),
+            ("UIA_CHAT_CHANNEL", "-3", "integer"),
+            ("UIA_BENCH_SETUP", "1", None),
+            ("UIA_BENCH_SETUP", "oui", None),
+            ("UIA_ALLOW_HTTP", "", None),
+            ("UIA_CHAT_WAIT_HOURLY", "2", "flag"),
+            ("UIA_NTFY_LINK", LIEN_NTFY, None),
+            ("UIA_NTFY_LINK", "https://ntfy.example.com/t", "ntfy"),
+            # Configurer de bench_setup ne prend que le lien setup? entier.
+            ("UIA_NTFY_LINK", "erplibre-ntfy:invented?v=1", "ntfy"),
+            ("UIA_NTFY_LINK", "erplibre-ntfy:setup", "ntfy"),
+            ("UIA_CHAT_DB", "n'importe quoi", None),
+        ):
+            with self.subTest(cle=cle, valeur=valeur):
+                self.assertEqual(raison, mobile_uia.invalid(cle, valeur))
+        self.assertEqual("erplibre-ntfy:setup?", mobile_uia.PREFIXE_NTFY)
+        self.assertTrue(mobile_uia.is_on("Yes"))
+        self.assertFalse(mobile_uia.is_on("0"))
+        # UIA_CHAT_SERVER retombe sur UIA_SYNC_SERVER, comme chat_config.
+        self.assertEqual(
+            SERVEUR, mobile_uia.chat_server({"UIA_SYNC_SERVER": SERVEUR})
+        )
+        self.assertEqual(
+            ("UIA_CHAT_DB", "UIA_PEER_PASSWORD"),
+            mobile_uia.chat_missing(
+                {
+                    "UIA_SYNC_SERVER": SERVEUR,
+                    "UIA_SELF_LOGIN": "s",
+                    "UIA_SELF_PASSWORD": "p",
+                    "UIA_PEER_LOGIN": "q",
+                }
+            ),
+        )
+        # application_du_banc lit UIA_CHAT_SERVER sans repli.
+        self.assertEqual(
+            ("UIA_CHAT_SERVER", "UIA_SELF_LOGIN"),
+            mobile_uia.bench_missing({"UIA_SYNC_SERVER": SERVEUR}),
+        )
+        self.assertEqual((), mobile_uia.bench_missing(CLAVARDAGE))
+        # Les vérifications qui la suivent lisent chat_config, repli
+        # compris : sans UIA_CHAT_SERVER, elles écrivent sur le compte du
+        # serveur de synchro, si le login est réglé.
+        sync_http = "http://sync.example.com"
+        repli = {"UIA_SYNC_SERVER": sync_http, "UIA_SELF_LOGIN": "s"}
+        self.assertEqual(sync_http, mobile_uia.bench_fallback(repli))
+        self.assertEqual("", mobile_uia.bench_fallback({"UIA_SYNC_SERVER": SERVEUR}))
+        self.assertEqual("", mobile_uia.bench_fallback(CLAVARDAGE))
+        self.assertTrue(mobile_uia.http_option({**repli, "UIA_ALLOW_HTTP": "1"}))
+        self.assertFalse(mobile_uia.http_option(repli))
+        self.assertFalse(
+            mobile_uia.http_option(
+                {**repli, "UIA_CHAT_SERVER": SERVEUR_CHAT, "UIA_ALLOW_HTTP": "1"}
+            )
+        )
+        self.assertTrue(
+            mobile_uia.http_option(
+                {"UIA_CHAT_SERVER": " http://chat.example.com", "UIA_ALLOW_HTTP": "1"}
+            )
+        )
 
 
 class LaLigneDeCommande(unittest.TestCase):
@@ -273,6 +488,8 @@ class LaLigneDeCommande(unittest.TestCase):
             [mobile_uia.LECTURE_SEULE],
             [mobile_uia.CREE_ET_SYNCHRONISE],
             [mobile_uia.ETOILES],
+            [mobile_uia.CLAVARDAGE],
+            [mobile_uia.BANC],
             [],
         ):
             with self.subTest(scenarios=scenarios):
@@ -293,7 +510,17 @@ class LaLigneDeCommande(unittest.TestCase):
         self.assertFalse(mobile_uia.writes([mobile_uia.LECTURE_SEULE]))
         self.assertTrue(mobile_uia.writes([mobile_uia.CREE_ET_SYNCHRONISE]))
         self.assertTrue(mobile_uia.writes([mobile_uia.ETOILES]))
+        self.assertTrue(mobile_uia.writes(["chat_push"]))
+        self.assertTrue(mobile_uia.writes(["bench_setup"]))
         self.assertTrue(mobile_uia.writes([]))
+        self.assertEqual(
+            ["create_and_sync", "sync_stars", "chat_push", "bench_setup"],
+            mobile_uia.writers([]),
+        )
+        self.assertEqual(
+            ["chat_push"],
+            mobile_uia.writers([mobile_uia.LECTURE_SEULE, "chat_push"]),
+        )
 
 
 class LeLancement(Base):
@@ -353,6 +580,193 @@ class LeLancement(Base):
                     self.commande(),
                 )
                 self.assertIn("une vérification a échoué", sortie)
+
+    def test_chat_push_names_its_server_posts_and_hides_the_secrets(self):
+        run = self.poser_run_py()
+        mobile_uia.write_file(self.racine, self.config(), CLAVARDAGE)
+        sortie = self.jouer(
+            "_mobile_uia_chat", ("",), appareils=[appareil(SERIE_A)]
+        )
+        self.assertIn(f"Serveur du clavardage : {SERVEUR_CHAT}", sortie)
+        self.assertIn("invented_peer", sortie)
+        self.assertIn("publie des messages", sortie)
+        self.assertIn("réglages du téléphone", sortie)
+        self.assertIn("« Marquer lu » ne l'est pas", sortie)
+        self.assertIn("discuss.channel.channel_get", sortie)
+        self.assertIn("conversation directe avec invented_self", sortie)
+        self.assertNotIn("vers ce serveur", sortie)
+        self.assertNotIn("bench_setup", sortie)
+        self.assertIn("Tests annulés", sortie)
+        self.assertEqual([], self.todo.execute.commandes)
+        for secret in SECRETS:
+            self.assertNotIn(secret, sortie)
+        self.jouer("_mobile_uia_chat", ("o",), appareils=[appareil(SERIE_A)])
+        self.assertEqual(
+            self.attendue(run, "chat_push", "--serial", SERIE_A),
+            self.commande(),
+        )
+
+    def test_chat_push_with_a_channel_creates_no_direct_chat(self):
+        self.poser_run_py()
+        mobile_uia.write_file(
+            self.racine,
+            self.config(),
+            {**CLAVARDAGE, mobile_uia.CANAL: "12"},
+        )
+        sortie = self.jouer(
+            "_mobile_uia_chat", ("",), appareils=[appareil(SERIE_A)]
+        )
+        self.assertIn("publie des messages", sortie)
+        self.assertNotIn("channel_get", sortie)
+
+    def test_chat_push_names_the_missing_keys(self):
+        self.poser_run_py()
+        mobile_uia.write_file(
+            self.racine, self.config(), {mobile_uia.SERVEUR: SERVEUR}
+        )
+        sortie = self.jouer(
+            "_mobile_uia_chat", ("",), appareils=[appareil(SERIE_A)]
+        )
+        self.assertIn(f"Serveur du clavardage : {SERVEUR}", sortie)
+        self.assertIn("UIA_CHAT_DB, UIA_SELF_LOGIN", sortie)
+        self.assertIn("chaque vérification est ignorée", sortie)
+        self.assertNotIn("publie des messages", sortie)
+
+    def test_bench_setup_names_the_phone_application(self):
+        run = self.poser_run_py()
+        mobile_uia.write_file(self.racine, self.config(), CLAVARDAGE)
+        sortie = self.jouer(
+            "_mobile_uia_bench", ("",), appareils=[appareil(SERIE_A)]
+        )
+        self.assertIn("UIA_BENCH_SETUP", sortie)
+        self.assertIn("n'écrit rien", sortie)
+        self.assertEqual([], self.todo.execute.commandes)
+        mobile_uia.write_file(
+            self.racine, self.config(), {"UIA_BENCH_SETUP": "1"}
+        )
+        sortie = self.jouer(
+            "_mobile_uia_bench", ("o",), appareils=[appareil(SERIE_A)]
+        )
+        self.assertIn("ajoute sur le téléphone l'application", sortie)
+        self.assertIn(SERVEUR_CHAT, sortie)
+        self.assertIn("invented_self", sortie)
+        self.assertIn("colle le lien ntfy", sortie)
+        self.assertNotIn("Autoriser http", sortie)
+        self.assertNotIn("Serveur de synchro", sortie)
+        for secret in SECRETS:
+            self.assertNotIn(secret, sortie)
+        self.assertEqual(
+            self.attendue(run, "bench_setup", "--serial", SERIE_A),
+            self.commande(),
+        )
+
+    def test_bench_setup_names_the_global_http_option(self):
+        self.poser_run_py()
+        http = "http://chat.example.com"
+        mobile_uia.write_file(
+            self.racine,
+            self.config(),
+            {**CLAVARDAGE, "UIA_CHAT_SERVER": http, "UIA_BENCH_SETUP": "1"},
+        )
+        sortie = self.jouer(
+            "_mobile_uia_bench", ("",), appareils=[appareil(SERIE_A)]
+        )
+        self.assertIn(http, sortie)
+        self.assertNotIn("Autoriser http", sortie)
+        mobile_uia.write_file(
+            self.racine, self.config(), {"UIA_ALLOW_HTTP": "1"}
+        )
+        sortie = self.jouer(
+            "_mobile_uia_bench", ("",), appareils=[appareil(SERIE_A)]
+        )
+        self.assertIn("« Autoriser http »", sortie)
+        self.assertIn("Options › Synchronisation Odoo", sortie)
+        self.assertIn("toute l'application", sortie)
+        self.assertIn("colle le lien ntfy", sortie)
+        self.assertEqual([], self.todo.execute.commandes)
+
+    def test_bench_setup_names_the_missing_keys(self):
+        self.poser_run_py()
+        # Sans UIA_SELF_LOGIN, aucune ligne d'application ne répond aux
+        # vérifications suivantes : rien n'est écrit, même en http.
+        mobile_uia.write_file(
+            self.racine,
+            self.config(),
+            {
+                mobile_uia.SERVEUR: "http://sync.example.com",
+                "UIA_NTFY_LINK": LIEN_NTFY,
+                "UIA_ALLOW_HTTP": "1",
+                "UIA_BENCH_SETUP": "1",
+            },
+        )
+        sortie = self.jouer(
+            "_mobile_uia_bench", ("",), appareils=[appareil(SERIE_A)]
+        )
+        self.assertIn("UIA_CHAT_SERVER, UIA_SELF_LOGIN", sortie)
+        self.assertIn("l'application n'est pas ajoutée", sortie)
+        self.assertNotIn("ajoute sur le téléphone", sortie)
+        self.assertNotIn(" pour ,", sortie)
+        self.assertNotIn("colle le lien ntfy", sortie)
+        self.assertNotIn("Autoriser http", sortie)
+        self.assertNotIn(LIEN_NTFY, sortie)
+        self.assertEqual([], self.todo.execute.commandes)
+
+    def test_bench_setup_names_what_it_writes_on_the_sync_server(self):
+        self.poser_run_py()
+        sync_http = "http://sync.example.com"
+        config = {k: v for k, v in CLAVARDAGE.items() if k != "UIA_CHAT_SERVER"}
+        mobile_uia.write_file(
+            self.racine,
+            self.config(),
+            {
+                **config,
+                mobile_uia.SERVEUR: sync_http,
+                "UIA_ALLOW_HTTP": "1",
+                "UIA_BENCH_SETUP": "1",
+            },
+        )
+        sortie = self.jouer(
+            "_mobile_uia_bench", ("",), appareils=[appareil(SERIE_A)]
+        )
+        self.assertIn("UIA_CHAT_SERVER manquent", sortie)
+        self.assertIn("l'application n'est pas ajoutée", sortie)
+        self.assertNotIn("ajoute sur le téléphone", sortie)
+        self.assertIn(f"passent tout de même sur {sync_http}", sortie)
+        self.assertIn("invented_self", sortie)
+        self.assertIn("colle le lien ntfy", sortie)
+        self.assertIn("« Autoriser http »", sortie)
+        self.assertIn("toute l'application", sortie)
+        for secret in SECRETS:
+            self.assertNotIn(secret, sortie)
+        self.assertEqual([], self.todo.execute.commandes)
+
+    def test_bench_setup_without_a_link_pastes_none(self):
+        self.poser_run_py()
+        config = {k: v for k, v in CLAVARDAGE.items() if k != "UIA_NTFY_LINK"}
+        mobile_uia.write_file(
+            self.racine, self.config(), {**config, "UIA_BENCH_SETUP": "1"}
+        )
+        sortie = self.jouer(
+            "_mobile_uia_bench", ("",), appareils=[appareil(SERIE_A)]
+        )
+        self.assertIn("ajoute sur le téléphone l'application", sortie)
+        self.assertIn("UIA_NTFY_LINK est vide", sortie)
+        self.assertNotIn("colle le lien ntfy", sortie)
+
+    def test_every_scenario_names_what_each_one_writes(self):
+        self.poser_run_py()
+        mobile_uia.write_file(
+            self.racine,
+            self.config(),
+            {mobile_uia.SERVEUR: SERVEUR, **CLAVARDAGE},
+        )
+        sortie = self.jouer("_mobile_uia_all", ("",), appareils=[appareil(SERIE_A)])
+        self.assertIn("vers ce serveur", sortie)
+        self.assertIn("chat_push", sortie)
+        self.assertIn("bench_setup", sortie)
+        self.assertIn("n'écrit rien", sortie)
+        for secret in SECRETS:
+            self.assertNotIn(secret, sortie)
 
     def test_several_devices_offer_the_configured_serial(self):
         run = self.poser_run_py()
@@ -452,9 +866,13 @@ class LeMenu(Base):
                     "[6] 📱 Mobile - Compiler et exécuter le logiciel",
                     "── Tests uiautomator ──",
                     "[7] 🗃️ Lancer le test de l'historique des migrations",
-                    "[12] 📋 Lister les scénarios",
+                    "[10] 💬 Lancer les notifications du clavardage app fermée"
+                    " (écrit sur le serveur)",
+                    "[11] 🧪 Lancer la mise en place de l'application du banc"
+                    " d'essai (écrit sur le téléphone)",
+                    "[14] 📋 Lister les scénarios",
                     "── Diagnostic ──",
-                    "[13] 🔧 Avertissements de dépréciation Gradle",
+                    "[15] 🔧 Avertissements de dépréciation Gradle",
                 ),
             ),
             (
@@ -465,9 +883,14 @@ class LeMenu(Base):
                     "[6] 📱 Mobile - Compile and run software",
                     "── uiautomator tests ──",
                     "[9] ⭐ Run the sync ⭐ checks (writes to the server)",
-                    "[11] ⚙️ Configure the tests (sync server, project)",
+                    "[10] 💬 Run the chat notifications, app closed"
+                    " (writes to the server)",
+                    "[11] 🧪 Run the bench application setup"
+                    " (writes to the phone)",
+                    "[12] ▶️ Run every scenario (writes to the server and the phone)",
+                    "[13] ⚙️ Configure the tests (sync server, project, chat)",
                     "── Diagnostic ──",
-                    "[13] 🔧 Gradle deprecation warnings (before a Gradle upgrade)",
+                    "[15] 🔧 Gradle deprecation warnings (before a Gradle upgrade)",
                 ),
             ),
         ):
@@ -477,7 +900,7 @@ class LeMenu(Base):
                     mock.patch.object(
                         mobile_menu.click,
                         "prompt",
-                        side_effect=["12", "13", "0"],
+                        side_effect=["14", "15", "0"],
                     ) as invite,
                     mock.patch.object(TODO, "_menu_header", return_value=""),
                     mock.patch.object(TODO, "_mobile_uia_list") as lister,

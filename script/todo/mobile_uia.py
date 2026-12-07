@@ -32,16 +32,90 @@ APP_MOBILE = Path("mobile") / "erplibre_home_mobile"
 #: Le lanceur des tests, relatif au dépôt de l'application.
 RUN_PY = Path("test-uiautomator") / "run.py"
 
-#: Le scénario en lecture seule, et ceux qui créent des notes sur le
-#: téléphone et les synchronisent vers le serveur configuré.
+#: Le scénario en lecture seule ; ceux qui créent des notes sur le
+#: téléphone et les synchronisent vers le serveur de synchro ; celui des
+#: notifications du clavardage, qui poste sur le serveur du clavardage ;
+#: celui du banc d'essai, qui ajoute une application sur le téléphone.
 LECTURE_SEULE = "migration_history"
 CREE_ET_SYNCHRONISE = "create_and_sync"
 ETOILES = "sync_stars"
-ECRIVENT = (CREE_ET_SYNCHRONISE, ETOILES)
+CLAVARDAGE = "chat_push"
+BANC = "bench_setup"
+ECRIVENT = (CREE_ET_SYNCHRONISE, ETOILES, CLAVARDAGE, BANC)
+
+#: Ce qu'écrit chaque scénario de ECRIVENT, clé du menu : "sync" des
+#: notes synchronisées vers le serveur de synchro, "chat" des messages
+#: postés sur le serveur du clavardage, "phone" une application ajoutée
+#: sur le téléphone.
+ECRIT = {
+    CREE_ET_SYNCHRONISE: "sync",
+    ETOILES: "sync",
+    CLAVARDAGE: "chat",
+    BANC: "phone",
+}
 
 SERVEUR = "UIA_SYNC_SERVER"
 PROJET = "UIA_SYNC_PROJECT"
 SERIE = "UIA_SERIAL"
+
+SERVEUR_CLAVARDAGE = "UIA_CHAT_SERVER"
+CANAL = "UIA_CHAT_CHANNEL"
+SOI = "UIA_SELF_LOGIN"
+PAIR = "UIA_PEER_LOGIN"
+LIEN_NTFY = "UIA_NTFY_LINK"
+BANC_ACTIF = "UIA_BENCH_SETUP"
+
+#: Les clés de chat_push et de bench_setup, dans l'ordre où le menu les
+#: demande ; leur sens est celui de uia/config.py de l'application.
+CLES_CLAVARDAGE = (
+    SERVEUR_CLAVARDAGE,
+    "UIA_CHAT_DB",
+    "UIA_CHAT_LABEL",
+    CANAL,
+    SOI,
+    "UIA_SELF_PASSWORD",
+    PAIR,
+    "UIA_PEER_PASSWORD",
+    LIEN_NTFY,
+    "UIA_CHAT_WAIT_HOURLY",
+    BANC_ACTIF,
+    "UIA_ALLOW_HTTP",
+)
+
+#: Les clés sans lesquelles chat_push ignore chacune de ses vérifications,
+#: dans l'ordre où l'application les nomme (CHAT_REQUIRED).
+CLAVARDAGE_REQUIS = (
+    SERVEUR_CLAVARDAGE,
+    "UIA_CHAT_DB",
+    SOI,
+    "UIA_SELF_PASSWORD",
+    PAIR,
+    "UIA_PEER_PASSWORD",
+)
+
+#: Les clés sans lesquelles application_du_banc, la première
+#: vérification de bench_setup, n'ajoute pas l'application : il lit
+#: UIA_CHAT_SERVER lui-même, sans le repli sur UIA_SYNC_SERVER. Les
+#: vérifications qui le suivent lisent chat_config, repli compris
+#: (bench_fallback).
+BANC_REQUIS = (SERVEUR_CLAVARDAGE, SOI)
+
+#: Les clés dont la valeur est un secret, masquée par MASQUE partout où
+#: elle serait montrée : les SECRET_KEYS de l'application.
+SECRETS = ("UIA_SELF_PASSWORD", "UIA_PEER_PASSWORD", LIEN_NTFY)
+MASQUE = "***"
+
+#: Les clés lues comme un interrupteur. ALLUME : les valeurs que
+#: l'application lit comme allumé ; elle lit toute autre valeur comme
+#: éteint. Le menu n'accepte qu'une valeur d'ALLUME ou d'ETEINT, pour
+#: qu'une faute de frappe ne passe pas en silence pour éteint.
+DRAPEAUX = ("UIA_CHAT_WAIT_HOURLY", BANC_ACTIF, "UIA_ALLOW_HTTP")
+ALLUME = ("1", "true", "yes", "oui")
+ETEINT = ("", "0", "false", "no", "non")
+
+#: Le début du lien que bench_setup colle dans les options de l'application :
+#: son LINK_PREFIX, hors duquel il refuse le lien.
+PREFIXE_NTFY = "erplibre-ntfy:setup?"
 
 #: Le code de sortie de run.py -> sa signification, clé du menu.
 CODES = {0: "ok", 1: "failed", 2: "not_started"}
@@ -144,7 +218,8 @@ def effective(fichier, environ=None):
 def write_file(racine, chemin, valeurs):
     """Pose `valeurs` dans le fichier `chemin`, en gardant ses autres
     lignes — clés, commentaires — à leur place ; une clé absente s'ajoute
-    à la fin. Le fichier est écrit en 0600 : il nomme un serveur.
+    à la fin. Le fichier est écrit en 0600 : il nomme un serveur, et
+    peut porter les mots de passe et le lien ntfy de SECRETS.
 
     L'écriture passe par un fichier temporaire du même dossier, créé en
     0600, qui remplace l'ancien par os.replace : une interruption laisse
@@ -202,10 +277,91 @@ def argv(python, run, scenarios=(), serial=None, lister=False):
     return commande
 
 
+def writers(scenarios):
+    """Les scénarios de `scenarios` qui écrivent, sur un serveur ou sur le
+    téléphone, dans l'ordre de ECRIVENT ; la liste vide les lance tous,
+    donc rend ECRIVENT entier."""
+    return [s for s in ECRIVENT if not scenarios or s in scenarios]
+
+
 def writes(scenarios):
-    """Vrai quand l'un des `scenarios` écrit sur le serveur ; la liste vide
-    les lance tous, donc aussi ceux qui écrivent."""
-    return not scenarios or any(s in ECRIVENT for s in scenarios)
+    """Vrai quand l'un des `scenarios` écrit (writers)."""
+    return bool(writers(scenarios))
+
+
+def shown(cle, valeur):
+    """La valeur telle qu'elle s'affiche : MASQUE pour un secret non vide,
+    la valeur elle-même sinon."""
+    return MASQUE if cle in SECRETS and valeur else valeur
+
+
+def is_on(valeur):
+    """Vrai quand l'application lit la valeur comme allumée (ALLUME)."""
+    return (valeur or "").strip().lower() in ALLUME
+
+
+def invalid(cle, valeur):
+    """None quand le menu accepte `valeur` pour `cle`, sinon la raison du
+    refus : "url" pour un serveur qui n'est pas une URL http(s), "integer"
+    pour un canal qui n'est pas un id entier positif (chat_config le
+    refuse), "flag" pour un interrupteur dont la valeur n'est ni dans
+    ALLUME ni dans ETEINT, "ntfy" pour un lien qui ne commence pas par
+    PREFIXE_NTFY (bench_setup le refuse). Une valeur vide est toujours
+    acceptée."""
+    if not valeur:
+        return None
+    if cle in (SERVEUR, SERVEUR_CLAVARDAGE):
+        return None if valeur.startswith(("http://", "https://")) else "url"
+    if cle == CANAL:
+        return None if valeur.isdigit() and int(valeur) > 0 else "integer"
+    if cle in DRAPEAUX:
+        return None if valeur.strip().lower() in ALLUME + ETEINT else "flag"
+    if cle == LIEN_NTFY:
+        return None if valeur.startswith(PREFIXE_NTFY) else "ntfy"
+    return None
+
+
+def chat_server(config):
+    """Le serveur du clavardage : UIA_CHAT_SERVER, sinon UIA_SYNC_SERVER,
+    le repli de chat_config dans l'application."""
+    return config.get(SERVEUR_CLAVARDAGE) or config.get(SERVEUR, "")
+
+
+def chat_missing(config):
+    """Les clés de CLAVARDAGE_REQUIS restées vides, repli du serveur
+    compris : chat_push ignore alors chacune de ses vérifications."""
+    valeurs = dict(config, **{SERVEUR_CLAVARDAGE: chat_server(config)})
+    return tuple(c for c in CLAVARDAGE_REQUIS if not valeurs.get(c))
+
+
+def bench_missing(config):
+    """Les clés de BANC_REQUIS restées vides, sans repli du serveur :
+    application_du_banc n'ajoute alors pas l'application."""
+    return tuple(c for c in BANC_REQUIS if not config.get(c))
+
+
+def bench_fallback(config):
+    """Le serveur où bench_setup écrit quand application_du_banc est
+    ignorée faute de UIA_CHAT_SERVER seul : UIA_SYNC_SERVER, que
+    option_http, serveur_joignable et lien_ntfy lisent par chat_config.
+    Un SKIP ne les arrête pas : sur un téléphone qui a déjà l'application
+    de ce serveur pour UIA_SELF_LOGIN, ils cochent l'option http et
+    collent le lien ntfy sur son compte. Chaîne vide quand
+    UIA_CHAT_SERVER est réglé ou qu'il n'y a pas de repli, et sans
+    UIA_SELF_LOGIN : aucune ligne d'application ne répond alors à leur
+    sonde, qui échoue avant d'écrire."""
+    if config.get(SERVEUR_CLAVARDAGE) or not config.get(SOI):
+        return ""
+    return chat_server(config).strip()
+
+
+def http_option(config):
+    """Vrai quand bench_setup peut cocher l'option globale « Autoriser
+    http » : le serveur de chat_config (UIA_CHAT_SERVER, sinon
+    UIA_SYNC_SERVER, sans espaces autour) en http:// et UIA_ALLOW_HTTP
+    allumé, comme le lit option_http."""
+    serveur = chat_server(config).strip()
+    return serveur.lower().startswith("http://") and is_on(config.get("UIA_ALLOW_HTTP"))
 
 
 def meaning(code):
