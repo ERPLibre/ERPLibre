@@ -29988,6 +29988,837 @@ TRANSLATIONS = {
         "fr": "🧪 Banc d'essai mobile (TUI)",
         "en": "🧪 Mobile test bench (TUI)",
     },
+    # Émulateurs : l'entrée [17] du menu Mobile (mobile_emulator)
+    "Emulator status": {
+        "fr": "🖥️ État des émulateurs",
+        "en": "🖥️ Emulator status",
+    },
+    "Profile": {
+        "fr": "Profil",
+        "en": "Profile",
+    },
+    "Screen": {
+        "fr": "Écran",
+        "en": "Screen",
+    },
+    "Running emulators": {
+        "fr": "Émulateurs en marche",
+        "en": "Running emulators",
+    },
+    "Emulator column: uptime": {
+        "fr": "Depuis",
+        "en": "Uptime",
+    },
+    "Emulator: ready": {
+        "fr": "prêt",
+        "en": "ready",
+    },
+    "Emulator: booting": {
+        "fr": "démarre",
+        "en": "booting",
+    },
+    "Emulator: started, not seen by adb": {
+        "fr": "lancé, hors adb",
+        "en": "started, not seen by adb",
+    },
+    "Emulator: stopped": {
+        "fr": "arrêté",
+        "en": "stopped",
+    },
+    "No AVD in {path}: create one with Android Studio › Device Manager, or avdmanager create avd.": {
+        "fr": "Aucun AVD dans {path} : en créer un avec Android Studio › Device Manager, ou avdmanager create avd.",
+        "en": "No AVD in {path}: create one with Android Studio › Device Manager, or avdmanager create avd.",
+    },
+    "Hardware virtualisation (/dev/kvm)": {
+        "fr": "Virtualisation matérielle (/dev/kvm)",
+        "en": "Hardware virtualisation (/dev/kvm)",
+    },
+    "Android SDK": {
+        "fr": "SDK Android",
+        "en": "Android SDK",
+    },
+    "Free disk space under the SDK": {
+        "fr": "Espace disque libre sous le SDK",
+        "en": "Free disk space under the SDK",
+    },
+    "No Android SDK under $ANDROID_SDK_ROOT, $ANDROID_HOME or ~/Android/Sdk: install it with Android Studio, or set ANDROID_SDK_ROOT to the SDK directory.": {
+        "fr": "Aucun SDK Android sous $ANDROID_SDK_ROOT, $ANDROID_HOME ni ~/Android/Sdk : l'installer avec Android Studio, ou pointer ANDROID_SDK_ROOT sur le dossier du SDK.",
+        "en": "No Android SDK under $ANDROID_SDK_ROOT, $ANDROID_HOME or ~/Android/Sdk: install it with Android Studio, or set ANDROID_SDK_ROOT to the SDK directory.",
+    },
+    'The emulator is not installed: run sdkmanager "emulator", or tick Android Emulator in Android Studio › SDK Manager › SDK Tools.': {
+        "fr": "L'émulateur n'est pas installé : lancer sdkmanager \"emulator\", ou cocher Android Emulator dans Android Studio › SDK Manager › SDK Tools.",
+        "en": 'The emulator is not installed: run sdkmanager "emulator", or tick Android Emulator in Android Studio › SDK Manager › SDK Tools.',
+    },
+    "The Android SDK Command-line Tools are missing: tick them in Android Studio › SDK Manager › SDK Tools, or unpack them under <SDK>/cmdline-tools/latest.": {
+        "fr": "Les Command-line Tools du SDK Android manquent : les cocher dans Android Studio › SDK Manager › SDK Tools, ou les décompresser sous <SDK>/cmdline-tools/latest.",
+        "en": "The Android SDK Command-line Tools are missing: tick them in Android Studio › SDK Manager › SDK Tools, or unpack them under <SDK>/cmdline-tools/latest.",
+    },
+    "Little free space under the SDK: a system image and the data of an AVD take several GiB; free some before creating or starting an emulator.": {
+        "fr": "Peu d'espace libre sous le SDK : une image système et les données d'un AVD prennent plusieurs Gio ; en libérer avant de créer ou de démarrer un émulateur.",
+        "en": "Little free space under the SDK: a system image and the data of an AVD take several GiB; free some before creating or starting an emulator.",
+    },
+    # Émulateurs : démarrer, arrêter, redémarrer (menu Mobile [18]-[21])
+    "Start an emulator": {
+        "fr": "▶️ Démarrer un émulateur",
+        "en": "▶️ Start an emulator",
+    },
+    "Stop an emulator": {
+        "fr": "⏹️ Arrêter un émulateur",
+        "en": "⏹️ Stop an emulator",
+    },
+    "Restart an emulator": {
+        "fr": "🔄 Redémarrer un émulateur",
+        "en": "🔄 Restart an emulator",
+    },
+    "Stop all emulators": {
+        "fr": "⏹️ Arrêter tous les émulateurs",
+        "en": "⏹️ Stop all emulators",
+    },
+    "Emulator number, Enter to cancel: ": {
+        "fr": "Numéro de l'émulateur, Entrée pour annuler : ",
+        "en": "Emulator number, Enter to cancel: ",
+    },
+    "with a window": {
+        "fr": "avec fenêtre",
+        "en": "with a window",
+    },
+    "without a window": {
+        "fr": "sans fenêtre",
+        "en": "without a window",
+    },
+    "cold boot": {
+        "fr": "démarrage à froid",
+        "en": "cold boot",
+    },
+    "quick boot": {
+        "fr": "démarrage rapide",
+        "en": "quick boot",
+    },
+    "Without a window (headless)? (y/N): ": {
+        "fr": "Sans fenêtre (headless) ? (o/N) : ",
+        "en": "Without a window (headless)? (y/N): ",
+    },
+    "No display: the emulator starts without a window.": {
+        "fr": "Aucun affichage : l'émulateur démarre sans fenêtre.",
+        "en": "No display: the emulator starts without a window.",
+    },
+    "Cold boot, without the quick-boot snapshot? (y/N): ": {
+        "fr": "Démarrer à froid, sans l'instantané de démarrage rapide ? (o/N) : ",
+        "en": "Cold boot, without the quick-boot snapshot? (y/N): ",
+    },
+    "GPU auto": {
+        "fr": "GPU auto",
+        "en": "GPU auto",
+    },
+    "GPU hardware": {
+        "fr": "GPU matériel",
+        "en": "GPU hardware",
+    },
+    "GPU software": {
+        "fr": "GPU logiciel",
+        "en": "GPU software",
+    },
+    "Graphics rendering:": {
+        "fr": "Rendu graphique :",
+        "en": "Graphics rendering:",
+    },
+    "Graphics rendering": {
+        "fr": "Rendu graphique",
+        "en": "Graphics rendering",
+    },
+    "auto: the emulator decides (hw.gpu.mode of the AVD)": {
+        "fr": "auto : l'émulateur décide (hw.gpu.mode de l'AVD)",
+        "en": "auto: the emulator decides (hw.gpu.mode of the AVD)",
+    },
+    "hardware: the computer's GPU through its OpenGL driver (-gpu host), window required": {
+        "fr": "matériel : le GPU de l'ordinateur par son pilote OpenGL (-gpu host), fenêtre requise",
+        "en": "hardware: the computer's GPU through its OpenGL driver (-gpu host), window required",
+    },
+    "software: SwiftShader on the processor (-gpu swiftshader_indirect)": {
+        "fr": "logiciel : SwiftShader sur le processeur (-gpu swiftshader_indirect)",
+        "en": "software: SwiftShader on the processor (-gpu swiftshader_indirect)",
+    },
+    "Without a window, the hardware mode is not offered: the emulator needs its window to render through the GPU of the computer.": {
+        "fr": "Sans fenêtre, le mode matériel n'est pas proposé : l'émulateur a besoin de sa fenêtre pour rendre par le GPU de l'ordinateur.",
+        "en": "Without a window, the hardware mode is not offered: the emulator needs its window to render through the GPU of the computer.",
+    },
+    "Rendering number, Enter for {mode}: ": {
+        "fr": "Numéro du rendu, Entrée pour {mode} : ",
+        "en": "Rendering number, Enter for {mode}: ",
+    },
+    "Without a window, the hardware mode gives way to auto.": {
+        "fr": "Sans fenêtre, le mode matériel cède la place à auto.",
+        "en": "Without a window, the hardware mode gives way to auto.",
+    },
+    "Wayland session: the emulator window goes through XWayland (QT_QPA_PLATFORM=xcb).": {
+        "fr": "Session Wayland : la fenêtre de l'émulateur passe par XWayland (QT_QPA_PLATFORM=xcb).",
+        "en": "Wayland session: the emulator window goes through XWayland (QT_QPA_PLATFORM=xcb).",
+    },
+    "software (SwiftShader)": {
+        "fr": "logiciel (SwiftShader)",
+        "en": "software (SwiftShader)",
+    },
+    "{mode}, at the next start": {
+        "fr": "{mode}, au prochain démarrage",
+        "en": "{mode}, at the next start",
+    },
+    "Wayland session without XWayland (DISPLAY is empty): the hardware mode is not offered, its window goes through XWayland (QT_QPA_PLATFORM=xcb).": {
+        "fr": "Session Wayland sans XWayland (DISPLAY vide) : le mode matériel n'est pas proposé, sa fenêtre passe par XWayland (QT_QPA_PLATFORM=xcb).",
+        "en": "Wayland session without XWayland (DISPLAY is empty): the hardware mode is not offered, its window goes through XWayland (QT_QPA_PLATFORM=xcb).",
+    },
+    "Wayland session without XWayland (DISPLAY is empty): the hardware mode gives way to auto.": {
+        "fr": "Session Wayland sans XWayland (DISPLAY vide) : le mode matériel cède la place à auto.",
+        "en": "Wayland session without XWayland (DISPLAY is empty): the hardware mode gives way to auto.",
+    },
+    "Host GPU (/dev/dri/renderD*)": {
+        "fr": "GPU de l'ordinateur (/dev/dri/renderD*)",
+        "en": "Host GPU (/dev/dri/renderD*)",
+    },
+    "No render node under /dev/dri: the hardware rendering mode has no GPU to use; the software mode (SwiftShader) still works.": {
+        "fr": "Aucun nœud de rendu sous /dev/dri : le mode de rendu matériel n'a pas de GPU à employer ; le mode logiciel (SwiftShader) fonctionne toujours.",
+        "en": "No render node under /dev/dri: the hardware rendering mode has no GPU to use; the software mode (SwiftShader) still works.",
+    },
+    "Starting {avd} ({options}), log: {path}": {
+        "fr": "Démarrage de {avd} ({options}), journal : {path}",
+        "en": "Starting {avd} ({options}), log: {path}",
+    },
+    "The emulator could not start:": {
+        "fr": "L'émulateur n'a pas pu démarrer :",
+        "en": "The emulator could not start:",
+    },
+    "The start options could not be remembered:": {
+        "fr": "Les options de démarrage n'ont pas pu être retenues :",
+        "en": "The start options could not be remembered:",
+    },
+    "{seconds}s, booting on {serial}": {
+        "fr": "{seconds} s, démarre sur {serial}",
+        "en": "{seconds}s, booting on {serial}",
+    },
+    "{seconds}s, waiting for adb": {
+        "fr": "{seconds} s, en attente d'adb",
+        "en": "{seconds}s, waiting for adb",
+    },
+    "Back to the menu: {avd} keeps booting in the background.": {
+        "fr": "Retour au menu : {avd} continue de démarrer en arrière-plan.",
+        "en": "Back to the menu: {avd} keeps booting in the background.",
+    },
+    "{avd} is ready on {serial}.": {
+        "fr": "{avd} est prêt sur {serial}.",
+        "en": "{avd} is ready on {serial}.",
+    },
+    "{avd} stopped while booting; the end of its log:": {
+        "fr": "{avd} s'est arrêté pendant son démarrage ; la fin de son journal :",
+        "en": "{avd} stopped while booting; the end of its log:",
+    },
+    "{avd} is not ready yet; it keeps booting, Emulator status follows it.": {
+        "fr": "{avd} n'est pas encore prêt ; il continue de démarrer, État des émulateurs le suit.",
+        "en": "{avd} is not ready yet; it keeps booting, Emulator status follows it.",
+    },
+    "No stopped AVD to start.": {
+        "fr": "Aucun AVD arrêté à démarrer.",
+        "en": "No stopped AVD to start.",
+    },
+    "No running emulator.": {
+        "fr": "Aucun émulateur en marche.",
+        "en": "No running emulator.",
+    },
+    "Stopping {avd}…": {
+        "fr": "Arrêt de {avd}…",
+        "en": "Stopping {avd}…",
+    },
+    "{avd} stopped through its console.": {
+        "fr": "{avd} arrêté par sa console.",
+        "en": "{avd} stopped through its console.",
+    },
+    "{avd} stopped by SIGTERM.": {
+        "fr": "{avd} arrêté par SIGTERM.",
+        "en": "{avd} stopped by SIGTERM.",
+    },
+    "{avd} stopped.": {
+        "fr": "{avd} arrêté.",
+        "en": "{avd} stopped.",
+    },
+    "{avd} is still running.": {
+        "fr": "{avd} tourne encore.",
+        "en": "{avd} is still running.",
+    },
+    "Stop these {count} emulators? (y/N): ": {
+        "fr": "Arrêter ces {count} émulateurs ? (o/N) : ",
+        "en": "Stop these {count} emulators? (y/N): ",
+    },
+    "Restart with the options of its last start ({options})? (Y/n): ": {
+        "fr": "Redémarrer avec les options de son dernier démarrage ({options}) ? (O/n) : ",
+        "en": "Restart with the options of its last start ({options})? (Y/n): ",
+    },
+    "Restart cancelled: the emulator did not stop.": {
+        "fr": "Redémarrage annulé : l'émulateur ne s'est pas arrêté.",
+        "en": "Restart cancelled: the emulator did not stop.",
+    },
+    "{seconds}s, waiting for {avd} to stop": {
+        "fr": "{seconds} s, attente de l'arrêt de {avd}",
+        "en": "{seconds}s, waiting for {avd} to stop",
+    },
+    "Back to the menu: {avd} may still be stopping.": {
+        "fr": "Retour au menu : {avd} est peut-être encore en train de s'arrêter.",
+        "en": "Back to the menu: {avd} may still be stopping.",
+    },
+    # Émulateurs : créer, télécharger une image, supprimer, effacer (menu Mobile [22]-[25])
+    "Create an emulator": {
+        "fr": "➕ Créer un émulateur",
+        "en": "➕ Create an emulator",
+    },
+    "Download a system image": {
+        "fr": "⬇️ Télécharger une image système",
+        "en": "⬇️ Download a system image",
+    },
+    "Delete an emulator": {
+        "fr": "🗑️ Supprimer un émulateur",
+        "en": "🗑️ Delete an emulator",
+    },
+    "Wipe the data of an emulator": {
+        "fr": "🧹 Effacer les données d'un émulateur",
+        "en": "🧹 Wipe the data of an emulator",
+    },
+    "3-button navigation": {
+        "fr": "Navigation à trois boutons",
+        "en": "3-button navigation",
+    },
+    "Gesture navigation": {
+        "fr": "Navigation par gestes",
+        "en": "Gesture navigation",
+    },
+    "data wiped": {
+        "fr": "données effacées",
+        "en": "data wiped",
+    },
+    "The navigation could not be set ({navigation}):": {
+        "fr": "La navigation n'a pas pu être posée ({navigation}) :",
+        "en": "The navigation could not be set ({navigation}):",
+    },
+    "Expected a whole number from {minimum} to {maximum}.": {
+        "fr": "Un nombre entier de {minimum} à {maximum} est attendu.",
+        "en": "Expected a whole number from {minimum} to {maximum}.",
+    },
+    "System image number, Enter to cancel: ": {
+        "fr": "Numéro de l'image système, Entrée pour annuler : ",
+        "en": "System image number, Enter to cancel: ",
+    },
+    "System image number (Enter: {number}): ": {
+        "fr": "Numéro de l'image système (Entrée : {number}) : ",
+        "en": "System image number (Enter: {number}): ",
+    },
+    "AVD name (Enter: {name}): ": {
+        "fr": "Nom de l'AVD (Entrée : {name}) : ",
+        "en": "AVD name (Enter: {name}): ",
+    },
+    "Invalid AVD name: letters, digits, . _ and - only, not starting with -.": {
+        "fr": "Nom d'AVD invalide : lettres, chiffres, . _ et - seulement, sans - au début.",
+        "en": "Invalid AVD name: letters, digits, . _ and - only, not starting with -.",
+    },
+    "An AVD named {avd} already exists.": {
+        "fr": "Un AVD nommé {avd} existe déjà.",
+        "en": "An AVD named {avd} already exists.",
+    },
+    "Reading the device profiles of avdmanager…": {
+        "fr": "Lecture des profils d'appareil d'avdmanager…",
+        "en": "Reading the device profiles of avdmanager…",
+    },
+    "Several phones are reachable: choose the one the emulator copies, or an avdmanager profile.": {
+        "fr": "Plusieurs téléphones sont joignables : choisir celui que l'émulateur copie, ou un profil d'avdmanager.",
+        "en": "Several phones are reachable: choose the one the emulator copies, or an avdmanager profile.",
+    },
+    "No phone reachable over USB or adb Wi-Fi to copy: choose an avdmanager profile.": {
+        "fr": "Aucun téléphone joignable en USB ou en Wi-Fi adb à copier : choisir un profil d'avdmanager.",
+        "en": "No phone reachable over USB or adb Wi-Fi to copy: choose an avdmanager profile.",
+    },
+    "Device profiles of avdmanager:": {
+        "fr": "Profils d'appareil d'avdmanager :",
+        "en": "Device profiles of avdmanager:",
+    },
+    "Phone number or avdmanager profile, Enter to cancel: ": {
+        "fr": "Numéro du téléphone ou profil d'avdmanager, Entrée pour annuler : ",
+        "en": "Phone number or avdmanager profile, Enter to cancel: ",
+    },
+    "avdmanager profile, Enter to cancel: ": {
+        "fr": "Profil d'avdmanager, Entrée pour annuler : ",
+        "en": "avdmanager profile, Enter to cancel: ",
+    },
+    "Nothing created: no reference phone and no device profile chosen.": {
+        "fr": "Rien n'est créé : ni téléphone de référence ni profil d'appareil choisi.",
+        "en": "Nothing created: no reference phone and no device profile chosen.",
+    },
+    "The phone {serial} could not be read: nothing is created.": {
+        "fr": "Le téléphone {serial} n'a pas pu être lu : rien n'est créé.",
+        "en": "The phone {serial} could not be read: nothing is created.",
+    },
+    "profile {device}": {
+        "fr": "profil {device}",
+        "en": "profile {device}",
+    },
+    "generic profile {device} + copied screen": {
+        "fr": "profil générique {device} + écran copié",
+        "en": "generic profile {device} + copied screen",
+    },
+    "default profile of avdmanager + copied screen": {
+        "fr": "profil par défaut d'avdmanager + écran copié",
+        "en": "default profile of avdmanager + copied screen",
+    },
+    "Reference: {model} ({link}) — screen {screen}, density {density}, Android API {api} → {target}": {
+        "fr": "Référence : {model} ({link}) — écran {screen}, densité {density}, Android API {api} → {target}",
+        "en": "Reference: {model} ({link}) — screen {screen}, density {density}, Android API {api} → {target}",
+    },
+    "Create the emulator from this reference? (Y/n): ": {
+        "fr": "Créer l'émulateur d'après cette référence ? (O/n) : ",
+        "en": "Create the emulator from this reference? (Y/n): ",
+    },
+    "Unknown device profile: {device}": {
+        "fr": "Profil d'appareil inconnu : {device}",
+        "en": "Unknown device profile: {device}",
+    },
+    "Navigation (Enter: 1): ": {
+        "fr": "Navigation (Entrée : 1) : ",
+        "en": "Navigation (Enter: 1): ",
+    },
+    "No system image installed: download one with Download a system image.": {
+        "fr": "Aucune image système installée : en télécharger une par Télécharger une image système.",
+        "en": "No system image installed: download one with Download a system image.",
+    },
+    "RAM in MiB (Enter: {value}): ": {
+        "fr": "Mémoire vive en Mio (Entrée : {value}) : ",
+        "en": "RAM in MiB (Enter: {value}): ",
+    },
+    "Data partition in GiB (Enter: {value}): ": {
+        "fr": "Partition de données en Gio (Entrée : {value}) : ",
+        "en": "Data partition in GiB (Enter: {value}): ",
+    },
+    "Creating {avd}: {package}, {device}…": {
+        "fr": "Création de {avd} : {package}, {device}…",
+        "en": "Creating {avd}: {package}, {device}…",
+    },
+    "avdmanager did not create {avd}:": {
+        "fr": "avdmanager n'a pas créé {avd} :",
+        "en": "avdmanager did not create {avd}:",
+    },
+    "The settings of the AVD could not be written:": {
+        "fr": "Les réglages de l'AVD n'ont pas pu être écrits :",
+        "en": "The settings of the AVD could not be written:",
+    },
+    "{avd} is created in {path}.": {
+        "fr": "{avd} est créé dans {path}.",
+        "en": "{avd} is created in {path}.",
+    },
+    "{navigation} is set at its first start from this menu.": {
+        "fr": "{navigation} : posée à son premier démarrage depuis ce menu.",
+        "en": "{navigation} is set at its first start from this menu.",
+    },
+    "Start it now? (y/N): ": {
+        "fr": "Le démarrer maintenant ? (o/N) : ",
+        "en": "Start it now? (y/N): ",
+    },
+    "Android API level ({minimum} to {maximum}): ": {
+        "fr": "Niveau d'API Android ({minimum} à {maximum}) : ",
+        "en": "Android API level ({minimum} to {maximum}): ",
+    },
+    "With the Play Store (google_apis_playstore)? (y/N): ": {
+        "fr": "Avec le Play Store (google_apis_playstore) ? (o/N) : ",
+        "en": "With the Play Store (google_apis_playstore)? (y/N): ",
+    },
+    "Package:": {
+        "fr": "Paquet :",
+        "en": "Package:",
+    },
+    "This system image is already installed.": {
+        "fr": "Cette image système est déjà installée.",
+        "en": "This system image is already installed.",
+    },
+    "Download size: unknown, sdkmanager has not listed this package yet; a system image weighs about 1 to 2 GiB.": {
+        "fr": "Taille du téléchargement : inconnue, sdkmanager n'a pas encore listé ce paquet ; une image système pèse de 1 à 2 Gio environ.",
+        "en": "Download size: unknown, sdkmanager has not listed this package yet; a system image weighs about 1 to 2 GiB.",
+    },
+    "Download size: unknown, this package is missing from the lists sdkmanager keeps; it may not exist for this API, tag and ABI, sdkmanager will say so.": {
+        "fr": "Taille du téléchargement : inconnue, ce paquet manque aux listes que garde sdkmanager ; il n'existe peut-être pas pour cette API, ce tag et cette ABI, sdkmanager le dira.",
+        "en": "Download size: unknown, this package is missing from the lists sdkmanager keeps; it may not exist for this API, tag and ABI, sdkmanager will say so.",
+    },
+    "Download size: about {size}; unpacked, the image takes more.": {
+        "fr": "Taille du téléchargement : environ {size} ; décompressée, l'image en prend davantage.",
+        "en": "Download size: about {size}; unpacked, the image takes more.",
+    },
+    "Free space under the SDK:": {
+        "fr": "Espace libre sous le SDK :",
+        "en": "Free space under the SDK:",
+    },
+    "If its licence is not accepted yet, sdkmanager shows it and asks: y downloads, anything else cancels.": {
+        "fr": "Si sa licence n'est pas encore acceptée, sdkmanager l'affiche et demande : y télécharge, toute autre réponse annule.",
+        "en": "If its licence is not accepted yet, sdkmanager shows it and asks: y downloads, anything else cancels.",
+    },
+    "Download it now? (y/N): ": {
+        "fr": "La télécharger maintenant ? (o/N) : ",
+        "en": "Download it now? (y/N): ",
+    },
+    "Download interrupted.": {
+        "fr": "Téléchargement interrompu.",
+        "en": "Download interrupted.",
+    },
+    "System image installed: {package}": {
+        "fr": "Image système installée : {package}",
+        "en": "System image installed: {package}",
+    },
+    "sdkmanager ended with code {code}; the image is not installed.": {
+        "fr": "sdkmanager a fini avec le code {code} ; l'image n'est pas installée.",
+        "en": "sdkmanager ended with code {code}; the image is not installed.",
+    },
+    "No stopped AVD: stop its emulator first.": {
+        "fr": "Aucun AVD arrêté : arrêter d'abord son émulateur.",
+        "en": "No stopped AVD: stop its emulator first.",
+    },
+    "This deletes {avd} and its folder {path} ({size}): its apps, data and snapshots are lost.": {
+        "fr": "Ceci supprime {avd} et son dossier {path} ({size}) : ses applications, ses données et ses instantanés sont perdus.",
+        "en": "This deletes {avd} and its folder {path} ({size}): its apps, data and snapshots are lost.",
+    },
+    "{avd} is running now: nothing is deleted.": {
+        "fr": "{avd} tourne maintenant : rien n'est supprimé.",
+        "en": "{avd} is running now: nothing is deleted.",
+    },
+    "{avd} is running now: its data is not wiped.": {
+        "fr": "{avd} tourne maintenant : rien n'est effacé.",
+        "en": "{avd} is running now: its data is not wiped.",
+    },
+    "ps cannot be read, so {avd} may be running: nothing is done.": {
+        "fr": "ps ne se lit pas, {avd} tourne peut-être : rien n'est fait.",
+        "en": "ps cannot be read, so {avd} may be running: nothing is done.",
+    },
+    "avdmanager did not delete {avd}:": {
+        "fr": "avdmanager n'a pas supprimé {avd} :",
+        "en": "avdmanager did not delete {avd}:",
+    },
+    "{avd} is deleted.": {
+        "fr": "{avd} est supprimé.",
+        "en": "{avd} is deleted.",
+    },
+    "This erases the data of {avd} (installed apps, accounts, settings): it starts again like a new device, through emulator -wipe-data.": {
+        "fr": "Ceci efface les données de {avd} (applications installées, comptes, réglages) : il redémarre comme un appareil neuf, par emulator -wipe-data.",
+        "en": "This erases the data of {avd} (installed apps, accounts, settings): it starts again like a new device, through emulator -wipe-data.",
+    },
+    "App on an emulator": {
+        "fr": "Application sur un émulateur",
+        "en": "App on an emulator",
+    },
+    "Install the app on an emulator": {
+        "fr": "📲 Installer l'application sur un émulateur",
+        "en": "📲 Install the app on an emulator",
+    },
+    "Launch the app on an emulator": {
+        "fr": "🚀 Lancer l'application sur un émulateur",
+        "en": "🚀 Launch the app on an emulator",
+    },
+    "Screenshot of an emulator": {
+        "fr": "📸 Capture d'écran d'un émulateur",
+        "en": "📸 Screenshot of an emulator",
+    },
+    "WebView of an emulator": {
+        "fr": "🌐 WebView d'un émulateur (version, mise à jour)",
+        "en": "🌐 WebView of an emulator (version, update)",
+    },
+    "No ready emulator: start one with Start an emulator.": {
+        "fr": "Aucun émulateur prêt : en démarrer un par Démarrer un émulateur.",
+        "en": "No ready emulator: start one with Start an emulator.",
+    },
+    "Emulator:": {
+        "fr": "Émulateur :",
+        "en": "Emulator:",
+    },
+    "To build it for the emulators: Mobile - Compile and run software, answer y to personalize, then y to Package all ABIs (ALL_ABIS=1); or run ALL_ABIS=1 ./mobile/compile_and_run.sh.": {
+        "fr": "Pour le compiler pour les émulateurs : Mobile - Compiler et exécuter le logiciel, répondre o à « personalize », puis o à « Package all ABIs » (ALL_ABIS=1) ; ou lancer ALL_ABIS=1 ./mobile/compile_and_run.sh.",
+        "en": "To build it for the emulators: Mobile - Compile and run software, answer y to personalize, then y to Package all ABIs (ALL_ABIS=1); or run ALL_ABIS=1 ./mobile/compile_and_run.sh.",
+    },
+    "Open Mobile - Compile and run software now? (y/N): ": {
+        "fr": "Ouvrir Mobile - Compiler et exécuter le logiciel maintenant ? (o/N) : ",
+        "en": "Open Mobile - Compile and run software now? (y/N): ",
+    },
+    "No debug APK: {path} is missing.": {
+        "fr": "Aucun APK de débogage : {path} manque.",
+        "en": "No debug APK: {path} is missing.",
+    },
+    "{path} cannot be read as an APK.": {
+        "fr": "{path} ne se lit pas comme un APK.",
+        "en": "{path} cannot be read as an APK.",
+    },
+    "Native libraries:": {
+        "fr": "Bibliothèques natives :",
+        "en": "Native libraries:",
+    },
+    "This APK has no native libraries for {abi}, the ABI of {avd}: the app would crash at start.": {
+        "fr": "Cet APK n'a pas de bibliothèques natives pour {abi}, l'ABI de {avd} : l'application planterait au démarrage.",
+        "en": "This APK has no native libraries for {abi}, the ABI of {avd}: the app would crash at start.",
+    },
+    "Installing on {avd} ({serial}) with adb install -r, which keeps the app data…": {
+        "fr": "Installation sur {avd} ({serial}) par adb install -r, qui garde les données de l'application…",
+        "en": "Installing on {avd} ({serial}) with adb install -r, which keeps the app data…",
+    },
+    "The app on {avd} is signed with another key: installing would need an uninstall, which erases its data; TODO never uninstalls.": {
+        "fr": "L'application de {avd} est signée par une autre clé : l'installer exigerait une désinstallation, qui efface ses données ; TODO ne désinstalle jamais.",
+        "en": "The app on {avd} is signed with another key: installing would need an uninstall, which erases its data; TODO never uninstalls.",
+    },
+    "adb install failed:": {
+        "fr": "adb install a échoué :",
+        "en": "adb install failed:",
+    },
+    "The app is installed on {avd}.": {
+        "fr": "L'application est installée sur {avd}.",
+        "en": "The app is installed on {avd}.",
+    },
+    "{serial} is not the serial of an emulator: nothing is installed.": {
+        "fr": "Le numéro de série {serial} n'est pas celui d'un émulateur : rien n'est installé.",
+        "en": "{serial} is not the serial of an emulator: nothing is installed.",
+    },
+    "Launch it now? (y/N): ": {
+        "fr": "La lancer maintenant ? (o/N) : ",
+        "en": "Launch it now? (y/N): ",
+    },
+    "{package} is not installed on {avd}: install it with Install the app on an emulator.": {
+        "fr": "{package} n'est pas installé sur {avd} : l'installer par Installer l'application sur un émulateur.",
+        "en": "{package} is not installed on {avd}: install it with Install the app on an emulator.",
+    },
+    "{package} is open on {avd}.": {
+        "fr": "{package} est ouvert sur {avd}.",
+        "en": "{package} is open on {avd}.",
+    },
+    "{package} did not open on {avd}:": {
+        "fr": "{package} ne s'est pas ouvert sur {avd} :",
+        "en": "{package} did not open on {avd}:",
+    },
+    "Screenshot of {avd}: {path}": {
+        "fr": "Capture d'écran de {avd} : {path}",
+        "en": "Screenshot of {avd}: {path}",
+    },
+    "The screenshot failed:": {
+        "fr": "La capture d'écran a échoué :",
+        "en": "The screenshot failed:",
+    },
+    "WebView version unknown.": {
+        "fr": "Version de WebView inconnue.",
+        "en": "WebView version unknown.",
+    },
+    "WebView {major} is older than {minimum}, the minimum of the app: update it.": {
+        "fr": "WebView {major} est plus ancienne que {minimum}, le minimum de l'application : la mettre à jour.",
+        "en": "WebView {major} is older than {minimum}, the minimum of the app: update it.",
+    },
+    "WebView {major} reaches {minimum}, the minimum of the app.": {
+        "fr": "WebView {major} atteint {minimum}, le minimum de l'application.",
+        "en": "WebView {major} reaches {minimum}, the minimum of the app.",
+    },
+    "This image has no Play Store: its WebView cannot be updated. Create an emulator on a google_apis_playstore image: Download a system image, answer y to the Play Store, then Create an emulator.": {
+        "fr": "Cette image n'a pas de Play Store : sa WebView ne peut pas se mettre à jour. Créer un émulateur sur une image google_apis_playstore : Télécharger une image système, répondre o au Play Store, puis Créer un émulateur.",
+        "en": "This image has no Play Store: its WebView cannot be updated. Create an emulator on a google_apis_playstore image: Download a system image, answer y to the Play Store, then Create an emulator.",
+    },
+    "The Play Store updates the WebView; it asks once for a Google account sign-in on this emulator.": {
+        "fr": "Le Play Store met la WebView à jour ; il demande une fois de se connecter à un compte Google sur cet émulateur.",
+        "en": "The Play Store updates the WebView; it asks once for a Google account sign-in on this emulator.",
+    },
+    "Open the WebView page of the Play Store on {avd}? (Y/n): ": {
+        "fr": "Ouvrir la page WebView du Play Store sur {avd} ? (O/n) : ",
+        "en": "Open the WebView page of the Play Store on {avd}? (Y/n): ",
+    },
+    "The WebView page is open on {avd}: sign in if asked, then tap Update.": {
+        "fr": "La page WebView est ouverte sur {avd} : se connecter si demandé, puis toucher Mettre à jour.",
+        "en": "The WebView page is open on {avd}: sign in if asked, then tap Update.",
+    },
+    "The Play Store page did not open:": {
+        "fr": "La page du Play Store ne s'est pas ouverte :",
+        "en": "The Play Store page did not open:",
+    },
+    "Snapshots and simulation": {
+        "fr": "Instantanés et simulation",
+        "en": "Snapshots and simulation",
+    },
+    "Snapshots of an emulator": {
+        "fr": "💾 Instantanés d'un émulateur (enregistrer, charger, supprimer)",
+        "en": "💾 Snapshots of an emulator (save, load, delete)",
+    },
+    "Simulate network and battery on an emulator": {
+        "fr": "📶 Simuler réseau et batterie sur un émulateur",
+        "en": "📶 Simulate network and battery on an emulator",
+    },
+    "The snapshots could not be read:": {
+        "fr": "Les instantanés n'ont pas pu être lus :",
+        "en": "The snapshots could not be read:",
+    },
+    "Snapshots of {avd}:": {
+        "fr": "Instantanés de {avd} :",
+        "en": "Snapshots of {avd}:",
+    },
+    "No snapshot.": {
+        "fr": "Aucun instantané.",
+        "en": "No snapshot.",
+    },
+    "Loaded in this session:": {
+        "fr": "Chargé dans cette session :",
+        "en": "Loaded in this session:",
+    },
+    "Snapshot number, Enter to cancel: ": {
+        "fr": "Numéro de l'instantané, Entrée pour annuler : ",
+        "en": "Snapshot number, Enter to cancel: ",
+    },
+    "The emulator refused:": {
+        "fr": "L'émulateur a refusé :",
+        "en": "The emulator refused:",
+    },
+    "Snapshot name (Enter: {name}): ": {
+        "fr": "Nom de l'instantané (Entrée : {name}) : ",
+        "en": "Snapshot name (Enter: {name}): ",
+    },
+    "Invalid snapshot name: letters, digits, _ and - only, not starting with -.": {
+        "fr": "Nom d'instantané invalide : lettres, chiffres, _ et - seulement, sans - au début.",
+        "en": "Invalid snapshot name: letters, digits, _ and - only, not starting with -.",
+    },
+    "(name outside TODO)": {
+        "fr": "(nom hors TODO)",
+        "en": "(name outside TODO)",
+    },
+    "{name} is not a snapshot name TODO accepts: TODO does not send it to the console. Load or delete it from Extended controls › Snapshots of the emulator window.": {
+        "fr": "{name} n'est pas un nom d'instantané que TODO accepte : TODO ne l'envoie pas à la console. Chargez-le ou supprimez-le depuis Extended controls › Snapshots de la fenêtre de l'émulateur.",
+        "en": "{name} is not a snapshot name TODO accepts: TODO does not send it to the console. Load or delete it from Extended controls › Snapshots of the emulator window.",
+    },
+    "The snapshot {name} of {avd} exists: saving replaces it.": {
+        "fr": "L'instantané {name} de {avd} existe : l'enregistrer le remplace.",
+        "en": "The snapshot {name} of {avd} exists: saving replaces it.",
+    },
+    "Saving {name} on {avd}…": {
+        "fr": "Enregistrement de {name} sur {avd}…",
+        "en": "Saving {name} on {avd}…",
+    },
+    "Load {name}? The current state of {avd} is replaced, what is not saved is lost. (y/N): ": {
+        "fr": "Charger {name} ? L'état en cours de {avd} est remplacé, ce qui n'est pas enregistré est perdu. (o/N) : ",
+        "en": "Load {name}? The current state of {avd} is replaced, what is not saved is lost. (y/N): ",
+    },
+    "Loading {name} on {avd}…": {
+        "fr": "Chargement de {name} sur {avd}…",
+        "en": "Loading {name} on {avd}…",
+    },
+    "This deletes the snapshot {name} of {avd}: it cannot be loaded again.": {
+        "fr": "Ceci supprime l'instantané {name} de {avd} : il ne pourra plus être chargé.",
+        "en": "This deletes the snapshot {name} of {avd}: it cannot be loaded again.",
+    },
+    "Save a snapshot": {
+        "fr": "Enregistrer un instantané",
+        "en": "Save a snapshot",
+    },
+    "Load a snapshot": {
+        "fr": "Charger un instantané",
+        "en": "Load a snapshot",
+    },
+    "Delete a snapshot": {
+        "fr": "Supprimer un instantané",
+        "en": "Delete a snapshot",
+    },
+    "no limit": {
+        "fr": "sans limite",
+        "en": "no limit",
+    },
+    "plugged in": {
+        "fr": "branché",
+        "en": "plugged in",
+    },
+    "unplugged": {
+        "fr": "débranché",
+        "en": "unplugged",
+    },
+    "Airplane mode: {value}": {
+        "fr": "Mode avion : {value}",
+        "en": "Airplane mode: {value}",
+    },
+    "Wi-Fi: {wifi}, mobile data: {data}": {
+        "fr": "Wi-Fi : {wifi}, données mobiles : {data}",
+        "en": "Wi-Fi: {wifi}, mobile data: {data}",
+    },
+    "(cut by airplane mode)": {
+        "fr": "(coupés par le mode avion)",
+        "en": "(cut by airplane mode)",
+    },
+    "Network: download {down}, upload {up}, latency {latency}": {
+        "fr": "Réseau : réception {down}, envoi {up}, latence {latency}",
+        "en": "Network: download {down}, upload {up}, latency {latency}",
+    },
+    "Battery: {level}, {status}, charger {charger}": {
+        "fr": "Batterie : {level}, {status}, chargeur {charger}",
+        "en": "Battery: {level}, {status}, charger {charger}",
+    },
+    "Battery charging": {
+        "fr": "en charge",
+        "en": "charging",
+    },
+    "Battery discharging": {
+        "fr": "en décharge",
+        "en": "discharging",
+    },
+    "Battery not charging": {
+        "fr": "pas en charge",
+        "en": "not charging",
+    },
+    "Battery full": {
+        "fr": "pleine",
+        "en": "full",
+    },
+    "Battery state unknown": {
+        "fr": "état inconnu",
+        "en": "state unknown",
+    },
+    "full (no limit, no latency)": {
+        "fr": "full (sans limite ni latence)",
+        "en": "full (no limit, no latency)",
+    },
+    "Network profile number, Enter to cancel: ": {
+        "fr": "Numéro du profil réseau, Entrée pour annuler : ",
+        "en": "Network profile number, Enter to cancel: ",
+    },
+    "Battery level in % (Enter: {value}): ": {
+        "fr": "Niveau de batterie en % (Entrée : {value}) : ",
+        "en": "Battery level in % (Enter: {value}): ",
+    },
+    "Network on (Wi-Fi and mobile data)": {
+        "fr": "Réseau allumé (Wi-Fi et données mobiles)",
+        "en": "Network on (Wi-Fi and mobile data)",
+    },
+    "Network off (Wi-Fi and mobile data)": {
+        "fr": "Réseau coupé (Wi-Fi et données mobiles)",
+        "en": "Network off (Wi-Fi and mobile data)",
+    },
+    "Airplane mode on": {
+        "fr": "Mode avion activé",
+        "en": "Airplane mode on",
+    },
+    "Airplane mode off": {
+        "fr": "Mode avion désactivé",
+        "en": "Airplane mode off",
+    },
+    "Network speed and latency (gsm, edge, umts, lte, full)": {
+        "fr": "Débit et latence du réseau (gsm, edge, umts, lte, full)",
+        "en": "Network speed and latency (gsm, edge, umts, lte, full)",
+    },
+    "Battery level": {
+        "fr": "Niveau de batterie",
+        "en": "Battery level",
+    },
+    "Charger plugged in": {
+        "fr": "Chargeur branché",
+        "en": "Charger plugged in",
+    },
+    "Charger unplugged": {
+        "fr": "Chargeur débranché",
+        "en": "Charger unplugged",
+    },
+    "Reset to normal (network on, no limit, charger, full battery)": {
+        "fr": "Retour à la normale (réseau allumé, sans limite, chargeur, batterie pleine)",
+        "en": "Reset to normal (network on, no limit, charger, full battery)",
+    },
+    "State of {avd}:": {
+        "fr": "État de {avd} :",
+        "en": "State of {avd}:",
+    },
+    "State after:": {
+        "fr": "État après :",
+        "en": "State after:",
+    },
     # Banc d'essai mobile : l'écran (mobile_bench_tui)
     "http (cleartext)": {
         "fr": "http (en clair)",

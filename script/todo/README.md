@@ -55,6 +55,7 @@ boundary.
 | `mobile_adb.py`, `mobile_menu.py` | the Mobile menu: Android devices over adb, adb over Wi-Fi set up through the cable or paired without one, phone logs filtered on the Stream Deck or the ERPLibre Home app, copied under `private/mobile/` |
 | `mobile_bench.py` | the test bench's pure core: names, ports, URLs, the Odoo conf and ntfy `server.yml`, `state.json` and `bench.env`, the LAN address choice, the run.py summary parsing |
 | `mobile_bench_server.py` | the bench's PostgreSQL databases, module export, Odoo, the two proxies and ntfy as processes with pidfiles and health checks |
+| `mobile_emulator.py` | the computer's Android emulators: SDK and tools, AVDs read from their `.ini` files, running emulators and their process, start and stop, rendering mode and renderer, environment checks, system images, AVD creation, deletion and data wipe, the app on a ready emulator (APK ABIs, launch, screenshot, Play Store WebView page), snapshots and network and battery simulation through the emulator console, entries [17] to [31] of the Mobile menu |
 | `mobile_bench_phone.py` | the bench on a device: APK variant, CA push, push prerequisites, WebView floor, emulators, scenario runs and their logs |
 | `mobile_bench_control.py`, `mobile_bench_tui.py` | the `Bench` facade and the Textual screen that drives it, entry [16] of the Mobile menu |
 | `ntfy_mobile.py` | the ntfy accesses and the setup link of the chat push |
@@ -148,4 +149,106 @@ summary (each check with its status and detail, totals, duration, exit
 meaning, screenshots). The 50 newest are kept. The Tests tab shows the path of the
 last one, `g` opens it, and the end of the status line names it; when the
 screen starts, the last one is the newest log of that folder.
+
+## Emulators
+
+`TODO › Execute › Mobile › [17] Emulator status` reads, without starting or
+stopping anything, one line per AVD of the AVD directory
+(`$ANDROID_AVD_HOME`, else `~/.android/avd`): API, ABI, Play Store, device
+profile, size on disk; the running ones come first with their adb serial,
+booting or ready state, PID, uptime, memory, WebView version and screen
+size. A Graphics rendering line per AVD follows: for a running emulator,
+the rendering mode it was started with, read from its command line
+(`/proc/<pid>/cmdline`: `-gpu host` is hardware, `swiftshader*` or
+`swangle*` software, no `-gpu` auto, any other value shown as is), then
+the renderer a ready emulator really uses, read from the `GLES:` line of
+`dumpsys SurfaceFlinger` (`GPU auto → software (SwiftShader)`,
+`GPU hardware → <host GPU>`, `?` when it cannot be read, `–` while it
+boots); for a stopped AVD, the mode remembered for its next start, else
+auto (`GPU auto, at the next start`). The environment checks
+follow — `/dev/kvm`, the SDK, `emulator`, `sdkmanager`, `avdmanager`, adb,
+the host GPU (a `/dev/dri/renderD*` render node), free space under the SDK
+— each failure with the step that fixes it.
+
+`[18] Start an emulator` picks a stopped AVD, asks for a window or headless,
+a cold or quick boot and the rendering mode: auto (no `-gpu`, the AVD's
+`hw.gpu.mode` decides), hardware (`-gpu host`, the computer's GPU through
+its OpenGL driver, window only, through XWayland with
+`QT_QPA_PLATFORM=xcb` in a Wayland session, hence offered there only when
+`DISPLAY` is set) or software
+(`-gpu swiftshader_indirect`); Enter keeps the AVD's last choice, else
+auto. It starts it detached, its log in
+`private/mobile/emulators/<avd>.log`; a progress line follows the boot, and
+Ctrl+C returns to the menu while it keeps booting. `[19] Stop an emulator`
+stops it through its console (`adb emu kill`), waits for its process, then
+sends SIGTERM to that PID only once `ps` shows it still runs that AVD.
+`[20] Restart an emulator` stops it and starts it again with the options of
+its last start, rendering mode included, or asks; a remembered hardware
+mode that cannot be used (no window, or Wayland without XWayland) gives
+way to auto, which it says. `[21] Stop all emulators` asks first.
+
+`[22] Create an emulator` imposes no device profile: it copies the
+reference phone, the only phone ready over USB, otherwise the only one over
+adb Wi-Fi; an emulator never is one. With several phones or none, it lists
+the reachable phones (model, serial reduced to its last 4 characters, link)
+and the avdmanager profiles, with no default, and Enter alone creates
+nothing. A Wi-Fi serial is reduced on its mDNS name before `._adb`, or on
+its host with its `:port` kept whole. A typed avdmanager profile, the only
+choice when no phone is reachable, is used as is, without copying a
+screen. The phone is only read (`getprop`, `wm size`, `wm density`, the
+override value before the physical one): its model gives the avdmanager
+profile (`Pixel 9 Pro` → `pixel_9_pro`) when avdmanager lists it, otherwise
+the closest generic phone profile (`medium_phone`, `small_phone`) is taken
+and `config.ini` receives the phone screen (`hw.lcd.width`, `hw.lcd.height`,
+`hw.lcd.density`). The reference, its screen, density, API and profile are
+shown, then confirmed (Yes by default). It then picks an installed system
+image, the one of the phone API offered on Enter, and asks the name
+(`ERPLibre_API_<n>`, `_play` for the Play Store), the navigation from API
+29 (3 buttons or gestures), the RAM and the data partition, each with a
+default on Enter; `avdmanager create avd` runs without the terminal, then
+`config.ini` receives the RAM, the data partition and `hw.mainKeys=no`.
+The navigation is set through `cmd overlay` at the first ready start from
+the menu.
+`[23] Download a system image` shows the package id, its size from the
+sdkmanager cache and the free space, asks, then leaves `sdkmanager` on the
+terminal, which asks for a licence not yet accepted.
+`[24] Delete an emulator` (`avdmanager delete avd`) and `[25] Wipe the data
+of an emulator` (`emulator -wipe-data`) only take a stopped AVD, and only
+once its name is typed again; the wipe starts it with its remembered
+rendering mode, with the same fallback to auto. Only `emulator-<port>` serials receive a
+command. A phone only receives the read-only commands that describe it
+(`getprop`, `wm size`, `wm density`) when it is the reference of a creation.
+
+The App on an emulator section works on a ready emulator, the only one
+taken as is. `[26] Install the app on an emulator` installs the debug APK
+(`mobile/erplibre_home_mobile/android/app/build/outputs/apk/debug/app-debug.apk`)
+with `adb install -r` only, which keeps the app data, once it carries the
+native libraries of the emulator ABI (`lib/x86_64/`), which a build with
+`ALL_ABIS=1` gives; otherwise it says how to build one and offers the
+build. An app signed with another key is never uninstalled.
+`[27] Launch the app on an emulator` runs `am start -n
+ca.erplibre.home/.MainActivity`. `[28] Screenshot of an emulator` saves
+`private/mobile/screenshots/<avd>-<timestamp>.png` (directory 0700, file
+0600) and prints its path. `[29] WebView of an emulator` shows the WebView
+version against the minimum of the app; on a Play Store image it opens the
+WebView page of the Play Store on the emulator, which asks once for a
+Google account sign-in; without the Play Store the image cannot update its
+WebView, and a `google_apis_playstore` image is the way out.
+
+The Snapshots and simulation section works on a ready emulator too.
+`[30] Snapshots of an emulator` lists the snapshots of its console
+(`adb emu avd snapshot list`) and the one loaded in the session, then
+saves one (`avd snapshot save`) under a name of letters, digits, `_` and
+`-`, loads one (`avd snapshot load`) after a yes, and replaces or deletes
+one (`avd snapshot delete`) only once its name is typed again.
+`[31] Simulate network and battery on an emulator` shows the airplane
+mode, Wi-Fi, mobile data, speed, latency, battery level and charger, then
+turns Wi-Fi and mobile data on or off (`svc wifi`, `svc data`), the
+airplane mode on or off (`cmd connectivity airplane-mode`), sets a gsm,
+edge, umts, lte or full profile (`network speed`, `network delay`), a
+battery level (`power capacity`), plugs or unplugs the charger
+(`power ac`, `power status`), or resets everything to normal; the state
+is shown again after each action. Speed, latency and battery last until
+the emulator stops; network and airplane mode are Android settings,
+which stay.
 

@@ -533,7 +533,8 @@ class TestStreamDeckMenuNumbering(MenuCoherence, unittest.TestCase):
 class TestMobileMenuNumbering(MenuCoherence, unittest.TestCase):
     """Le menu Mobile, dans script/todo/mobile_menu.py : appareils, adb
     par Wi-Fi, journaux, compilation de l'application, tests uiautomator,
-    diagnostic Gradle et banc d'essai, en sept sections."""
+    diagnostic Gradle, banc d'essai, émulateurs, application sur un
+    émulateur, instantanés et simulation, en dix sections."""
 
     SOURCE = TODO_DIR / "mobile_menu.py"
     ENTRY = "def prompt_execute_mobile(self):"
@@ -557,6 +558,21 @@ class TestMobileMenuNumbering(MenuCoherence, unittest.TestCase):
         "List the scenarios": "_mobile_uia_list",
         "Gradle deprecation warnings": "_mobile_gradle_warnings",
         "Mobile test bench": "_mobile_bench_tui",
+        "Emulator status": "_mobile_emulators_status",
+        "Start an emulator": "_mobile_emulator_start",
+        "Stop an emulator": "_mobile_emulator_stop",
+        "Restart an emulator": "_mobile_emulator_restart",
+        "Stop all emulators": "_mobile_emulators_stop_all",
+        "Create an emulator": "_mobile_emulator_create",
+        "Download a system image": "_mobile_emulator_download_image",
+        "Delete an emulator": "_mobile_emulator_delete",
+        "Wipe the data of an emulator": "_mobile_emulator_wipe",
+        "Install the app on an emulator": "_mobile_emulator_install_app",
+        "Launch the app on an emulator": "_mobile_emulator_launch_app",
+        "Screenshot of an emulator": "_mobile_emulator_screenshot",
+        "WebView of an emulator": "_mobile_emulator_webview",
+        "Snapshots of an emulator": "_mobile_emulator_snapshots",
+        "Simulate network and battery": "_mobile_emulator_simulate",
     }
 
 

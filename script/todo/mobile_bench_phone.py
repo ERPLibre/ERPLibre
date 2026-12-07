@@ -6,12 +6,14 @@
 Ce module prépare un téléphone ou un émulateur pour le banc : la
 compilation de l'APK du banc et son installation, l'autorité du banc
 déposée dans le dossier Download, les prérequis des notifications
-poussées, la joignabilité du poste et la version de WebView. Il démarre,
-attend et arrête aussi les émulateurs `ERPLibre_*`, cibles en plus du
-téléphone, et y lance les scénarios uiautomator contre le banc. Chaque commande adb passe par mobile_adb.lancer, avec un
-`run` injecté à la signature de subprocess.run, et l'émulateur part
-par un `popen` injecté : les tests remplacent les deux, et aucun ne
-lance adb ni d'émulateur.
+poussées, la joignabilité du poste et le plancher de WebView, et lance
+les scénarios uiautomator contre le banc. Les émulateurs `ERPLibre_*`,
+cibles en plus du téléphone, se démarrent, s'attendent et s'arrêtent par
+mobile_emulator, et la version de WebView se lit par mobile_adb : ce
+module en réexporte les noms, que le banc et ses tests emploient. Chaque
+commande adb passe par mobile_adb.lancer, avec un `run` injecté à la
+signature de subprocess.run, et l'émulateur part par un `popen` injecté :
+les tests remplacent les deux, et aucun ne lance adb ni d'émulateur.
 
 Garde-fous :
 
@@ -23,7 +25,7 @@ Garde-fous :
   fichier qui n'est pas un `.crt`, et la clé privée n'est jamais envoyée ;
 - seul un émulateur s'arrête : stop_emulator refuse un numéro de série
   qui n'a pas la forme `emulator-<port>`, et start_emulator un AVD hors
-  du préfixe `ERPLibre_`.
+  du préfixe `ERPLibre_` (voir mobile_emulator) ;
 - run.py ne part que contre le banc : run_scenarios refuse un
   `uiautomator.env` dont une URL sort du banc, et retire de son
   environnement toute variable UIA_*, qui l'emporterait sur le fichier.
@@ -34,8 +36,8 @@ un fichier en 0600 par run (RunLog) ; seuls les RUN_LOG_KEEP plus récents
 restent.
 
 Les phrases destinées à l'utilisateur (REFUSAL, les étapes de ca_steps,
-les problèmes de WebView et de KVM) sont des clés de todo_i18n : l'interface les
-traduit par todo_i18n.t.
+les problèmes de WebView et de KVM) sont des clés de todo_i18n :
+l'interface les traduit par todo_i18n.t.
 """
 
 import contextlib
@@ -52,8 +54,27 @@ import threading
 import time
 from pathlib import Path
 
-from script.todo import mobile_adb, mobile_uia
+from script.todo import mobile_adb, mobile_emulator, mobile_uia
 from script.todo import mobile_bench as mb
+
+# Les noms que le banc emploie depuis ce module, définis dans
+# mobile_emulator et mobile_adb : une seule définition, deux chemins.
+AVD_PREFIX = mobile_emulator.AVD_PREFIX
+KVM = mobile_emulator.KVM
+KVM_MISSING = mobile_emulator.KVM_MISSING
+KVM_DENIED = mobile_emulator.KVM_DENIED
+emulator_path = mobile_emulator.emulator_path
+list_avds = mobile_emulator.list_avds
+kvm_problem = mobile_emulator.kvm_problem
+start_emulator = mobile_emulator.start_emulator
+avd_of = mobile_emulator.avd_of
+boot_completed = mobile_emulator.boot_completed
+wait_boot = mobile_emulator.wait_boot
+stop_emulator = mobile_emulator.stop_emulator
+emulator_states = mobile_emulator.emulator_states
+WEBVIEW_PACKAGES = mobile_adb.WEBVIEW_PACKAGES
+parse_webview_version = mobile_adb.parse_webview_version
+webview_version = mobile_adb.webview_version
 
 #: Le code de sortie de compile_and_run.sh quand l'application installée
 #: porte une autre signature.
@@ -75,10 +96,6 @@ _RE_ETAPE_SCRIPT = re.compile(r"^==> \[(?P<n>\d+)/(?P<total>\d+)\] ")
 #: l'installateur de certificats d'Android parcourt.
 CA_REMOTE = "/sdcard/Download/erplibre-bench-ca.crt"
 
-#: Les paquets de WebView interrogés quand le service de mise à jour ne
-#: nomme pas le fournisseur : celui de Google, puis celui d'AOSP.
-WEBVIEW_PACKAGES = ("com.google.android.webview", "com.android.webview")
-
 #: Depuis cette API, une application ne notifie qu'avec la permission
 #: POST_NOTIFICATIONS accordée.
 API_POST_NOTIFICATIONS = 33
@@ -86,14 +103,6 @@ API_POST_NOTIFICATIONS = 33
 #: Depuis cette API (Android 11), un certificat d'autorité ne s'installe
 #: que depuis les Paramètres, par « Installer un certificat ».
 API_CA_SETTINGS = 30
-
-#: Le préfixe des AVD du banc : list_avds ne rend qu'eux, start_emulator
-#: ne lance qu'eux.
-AVD_PREFIX = "ERPLibre_"
-
-#: Le périphérique de virtualisation matérielle ; sans lui, un émulateur
-#: x86_64 ne démarre pas.
-KVM = Path("/dev/kvm")
 
 REFUSAL = (
     "The app on this device is signed with another key; installing would"
@@ -104,15 +113,6 @@ WEBVIEW_UNKNOWN = "WebView version unknown: the scenarios do not run on this tar
 WEBVIEW_TOO_OLD = (
     f"WebView older than {mb.WEBVIEW_MIN_MAJOR}: the app cannot run here,"
     " and the scenarios do not run on this target."
-)
-
-KVM_MISSING = (
-    "No /dev/kvm: hardware virtualisation is off or this computer is itself"
-    " a VM; the emulators cannot start."
-)
-KVM_DENIED = (
-    "No access to /dev/kvm: add your user to the kvm group, then open a new"
-    " session; the emulators cannot start until then."
 )
 
 CA_STEP_FILE = (
@@ -138,13 +138,6 @@ CA_STEP_REMOVE = (
     f" remove « {mb.CA_NAME} »."
 )
 
-# `versionName=74.0.3729.185` de `dumpsys package`.
-_RE_VERSION_NAME = re.compile(r"^\s*versionName=(\S+)", re.M)
-# `Current WebView package (name, version): (paquet, 120.0.6099.230)` de
-# `dumpsys webviewupdate`.
-_RE_WEBVIEW_COURANT = re.compile(
-    r"Current WebView package \(name, version\):\s*\(\s*[^,\s]+\s*,\s*([^)\s]+)\s*\)"
-)
 # Un appareil sans `nc` utilisable : toybox ne le connaît pas, toybox
 # manque, ou son nc refuse une option.
 _RE_SANS_NC = re.compile(
@@ -152,12 +145,6 @@ _RE_SANS_NC = re.compile(
 )
 # adb n'a pas joint l'appareil : la commande n'a pas tourné.
 _RE_ADB_ERREUR = re.compile(r"^(?:adb: )?error:", re.M)
-# Le numéro de série d'un émulateur local : `emulator-` et le port de sa
-# console. Lu par fullmatch : un saut de ligne final ne passe pas.
-_RE_SERIE_EMULATEUR = re.compile(r"emulator-\d+")
-# Un AVD du banc : le préfixe, puis au moins un caractère d'un nom d'AVD.
-# Un nom qui commencerait par « - » serait lu comme une option.
-_RE_AVD_BANC = re.compile(re.escape(AVD_PREFIX) + r"[A-Za-z0-9._-]+")
 
 
 def build_argv(root, bench):
@@ -363,18 +350,6 @@ def can_reach(serial, lan_ip, port, adb="adb", run=None):
     return False
 
 
-def parse_webview_version(dumpsys):
-    """La version de WebView lue dans la sortie de `dumpsys webviewupdate`
-    (le fournisseur courant) ou de `dumpsys package` (la première
-    `versionName`, celle du paquet actif) ; None si elle n'y est pas."""
-    texte = dumpsys or ""
-    trouve = _RE_WEBVIEW_COURANT.search(texte)
-    if trouve:
-        return trouve.group(1)
-    trouve = _RE_VERSION_NAME.search(texte)
-    return trouve.group(1) if trouve else None
-
-
 def webview_major(version):
     """Le numéro majeur d'une version de WebView (« 74.0.3729.185 » → 74),
     ou None."""
@@ -382,27 +357,6 @@ def webview_major(version):
         return None
     trouve = re.match(r"\s*(\d+)(?:\.|$)", version)
     return int(trouve.group(1)) if trouve else None
-
-
-def webview_version(serial, adb="adb", run=None):
-    """La version de la WebView que l'appareil sert, ou None.
-
-    `dumpsys webviewupdate` d'abord : il nomme le fournisseur courant, qui
-    peut être Chrome ; un paquet WebView resté à la version de l'image
-    système le contredirait. Ensuite les paquets de WEBVIEW_PACKAGES,
-    dans l'ordre."""
-    requetes = [["shell", "dumpsys", "webviewupdate"]]
-    requetes += [["shell", "dumpsys", "package", paquet] for paquet in WEBVIEW_PACKAGES]
-    for args in requetes:
-        code, sortie = mobile_adb.lancer(
-            adb, ["-s", serial] + args, run=run, erreurs=False
-        )
-        if code != 0:
-            continue
-        version = parse_webview_version(sortie)
-        if version:
-            return version
-    return None
 
 
 def webview_problem(major):
@@ -414,186 +368,6 @@ def webview_problem(major):
     if major < mb.WEBVIEW_MIN_MAJOR:
         return WEBVIEW_TOO_OLD
     return None
-
-
-def emulator_path(environ=None, home=None):
-    """Le chemin de l'exécutable `emulator` du SDK Android, ou None.
-
-    `emulator/emulator` sous $ANDROID_SDK_ROOT, $ANDROID_HOME, puis
-    ~/Android/Sdk, l'emplacement par défaut d'Android Studio ; la première
-    racine qui porte un exécutable l'emporte. Le PATH n'est pas lu : il
-    mène souvent à l'ancien `tools/emulator`, qui ne lance pas les images
-    récentes."""
-    environ = os.environ if environ is None else environ
-    home = Path.home() if home is None else Path(home)
-    racines = [environ.get("ANDROID_SDK_ROOT"), environ.get("ANDROID_HOME")]
-    racines.append(str(home / "Android" / "Sdk"))
-    for racine in racines:
-        if not racine:
-            continue
-        candidat = Path(racine) / "emulator" / "emulator"
-        if candidat.is_file() and os.access(candidat, os.X_OK):
-            return candidat
-    return None
-
-
-def list_avds(emulator, run=None):
-    """Les AVD du banc (préfixe AVD_PREFIX) que connaît `emulator
-    -list-avds`, dans son ordre ; liste vide quand l'exécutable manque,
-    bloque ou sort en erreur. Les lignes d'avis de l'émulateur (`INFO |
-    …`) et les autres AVD ne passent pas le filtre."""
-    run = run or subprocess.run
-    try:
-        res = run(
-            [str(emulator), "-list-avds"],
-            capture_output=True,
-            text=True,
-            timeout=30,
-        )
-    except (subprocess.TimeoutExpired, OSError):
-        return []
-    if res.returncode != 0:
-        return []
-    return [
-        ligne.strip()
-        for ligne in (res.stdout or "").splitlines()
-        if _RE_AVD_BANC.fullmatch(ligne.strip())
-    ]
-
-
-def kvm_problem(path=KVM, access=os.access):
-    """None quand `path` existe et s'ouvre en lecture et en écriture ;
-    sinon la clé qui dit pourquoi aucun émulateur ne démarre : KVM_MISSING
-    ou KVM_DENIED. Rien n'est ouvert : `access` répond pour l'utilisateur
-    courant."""
-    path = Path(path)
-    if not path.exists():
-        return KVM_MISSING
-    if not access(path, os.R_OK | os.W_OK):
-        return KVM_DENIED
-    return None
-
-
-def start_emulator(emulator, avd, popen=None, log=None):
-    """Lance l'AVD `avd` sans animation de démarrage ; rend le Popen sans
-    l'attendre.
-
-    Sa propre session le tient à l'écart des signaux du terminal de
-    l'appelant : il survit à l'interface qui l'a lancé, et stop_emulator
-    l'arrête par sa console. Sa sortie et ses erreurs s'ajoutent à `log`
-    quand il est donné, vont à /dev/null sinon. ValueError, avant tout
-    lancement, pour un AVD hors du préfixe AVD_PREFIX."""
-    if not isinstance(avd, str) or not _RE_AVD_BANC.fullmatch(avd):
-        raise ValueError(f"not a bench AVD: {avd!r}")
-    popen = popen or subprocess.Popen
-    argv = [str(emulator), "-avd", avd, "-no-boot-anim"]
-    options = {"stdin": subprocess.DEVNULL, "start_new_session": True}
-    if log is None:
-        return popen(
-            argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **options
-        )
-    log = Path(log)
-    log.parent.mkdir(parents=True, exist_ok=True)
-    with open(log, "ab") as sortie:
-        return popen(argv, stdout=sortie, stderr=subprocess.STDOUT, **options)
-
-
-def _est_emulateur(serial):
-    return isinstance(serial, str) and bool(_RE_SERIE_EMULATEUR.fullmatch(serial))
-
-
-def avd_of(serial, adb="adb", run=None):
-    """Le nom de l'AVD qui tourne sous `serial` (`adb emu avd name`,
-    première ligne), ou None. Un numéro de série qui n'est pas celui d'un
-    émulateur rend None sans commande ; la ligne « OK » de la console
-    n'est pas un nom."""
-    if not _est_emulateur(serial):
-        return None
-    code, sortie = mobile_adb.lancer(
-        adb, ["-s", serial, "emu", "avd", "name"], run=run, erreurs=False
-    )
-    if code != 0:
-        return None
-    lignes = sortie.strip().splitlines()
-    premiere = lignes[0].strip() if lignes else ""
-    if not premiere or premiere == "OK":
-        return None
-    return premiere
-
-
-def boot_completed(serial, adb="adb", run=None):
-    """Vrai quand Android a fini de démarrer sur `serial`
-    (`sys.boot_completed` vaut « 1 ») ; faux tant qu'il démarre ou
-    qu'adb ne le joint pas."""
-    code, sortie = mobile_adb.lancer(
-        adb,
-        ["-s", serial, "shell", "getprop", "sys.boot_completed"],
-        run=run,
-        erreurs=False,
-    )
-    return code == 0 and sortie.strip() == "1"
-
-
-def wait_boot(
-    serial,
-    timeout=300,
-    adb="adb",
-    run=None,
-    clock=time.monotonic,
-    sleep=time.sleep,
-    interval=2,
-):
-    """Interroge boot_completed toutes les `interval` secondes jusqu'à ce
-    qu'il réponde vrai (rend True) ou que `timeout` secondes passent
-    (rend False). Une dernière question part à l'échéance ; aucune attente
-    ne la dépasse. `clock` et `sleep` se remplacent dans les tests."""
-    fin = clock() + timeout
-    while True:
-        if boot_completed(serial, adb=adb, run=run):
-            return True
-        reste = fin - clock()
-        if reste <= 0:
-            return False
-        sleep(min(interval, reste))
-
-
-def stop_emulator(serial, adb="adb", run=None):
-    """Arrête l'émulateur `serial` par sa console (`adb emu kill`) ; rend
-    (succès, message). ValueError, avant toute commande, pour un numéro de
-    série qui n'est pas `emulator-<port>` : un téléphone, en USB ou en
-    Wi-Fi, n'est jamais visé."""
-    if not _est_emulateur(serial):
-        raise ValueError(f"not an emulator serial: {serial!r}")
-    code, sortie = mobile_adb.lancer(adb, ["-s", serial, "emu", "kill"], run=run)
-    message = sortie.strip()
-    return code == 0 and not _RE_ADB_ERREUR.search(message), message
-
-
-def emulator_states(avds, adb="adb", run=None):
-    """L'état de chaque AVD de `avds` : un dict avd → (état, serial).
-
-    « stopped » (serial None) quand aucun émulateur ne le fait tourner,
-    « booting » tant qu'Android démarre, « ready » ensuite. Les émulateurs
-    viennent de mobile_adb.devices, état `offline` compris : un émulateur
-    qui démarre s'y montre ainsi avant de passer à `device`. Les autres
-    appareils ne reçoivent aucune commande."""
-    en_marche = {}
-    for appareil in mobile_adb.devices(adb, run=run):
-        if not _est_emulateur(appareil.serial):
-            continue
-        nom = avd_of(appareil.serial, adb=adb, run=run)
-        if nom:
-            en_marche[nom] = appareil.serial
-    etats = {}
-    for avd in avds:
-        serial = en_marche.get(avd)
-        if serial is None:
-            etats[avd] = ("stopped", None)
-        elif boot_completed(serial, adb=adb, run=run):
-            etats[avd] = ("ready", serial)
-        else:
-            etats[avd] = ("booting", serial)
-    return etats
 
 
 #: Le checkout des tests quand state.json n'en nomme pas : le dépôt de
