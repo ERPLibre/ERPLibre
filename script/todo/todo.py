@@ -8392,7 +8392,12 @@ class TODO(
         self, db_name, extra_cmd_web_login="", web_login_env=None
     ):
         cmd_server = f"./run.sh -d {db_name};bash"
-        self.execute.exec_command_live(cmd_server)
+        # Ce serveur se teste depuis le navigateur de la personne : il garde
+        # le réseau, même lancé par une migration qui le coupe à ses autres
+        # processus (netns.py). Le verrou des envois, lui, reste armé.
+        self.execute.exec_command_live(
+            cmd_server, new_env={"ERPLIBRE_NETNS": "0"}
+        )
         cmd_client = f"sleep 3;./script/selenium/web_login.py{extra_cmd_web_login};bash"
         self.execute.exec_command_live(cmd_client, new_env=web_login_env or None)
 
