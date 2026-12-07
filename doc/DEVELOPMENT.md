@@ -62,15 +62,22 @@ are forked one at a time.
 
 ## Move database from prod to dev
 
-Copy the database image into `./image_db/prod_client.zip` and run `make db_restore_prod_client`. This will create a
-database
-named `prod_client` ready to test.
+Keep a client's backup **outside the checkout**: `image_db/` is a clone of a public repository. A restore REPLACES the
+target database: list them first with `./odoo_bin.sh db list`, and never name a copy `test_*`, which `make db_drop_test`
+deletes.
 
-When moving database from prod to your dev environment, you want to remove email servers, backups and install user test
-in order to test the database. Run:
+The chain is the one of TODO › Database › Restore from backup (choice `[2]`, a path): restore with Odoo's neutralization (Odoo 16
+and later), without a `_cache_` copy, then `update_prod_to_dev.sh` installs and uninstalls `user_test` (admin becomes
+test/test), `disable_mail_server`, `disable_payment_provider`, and `disable_auto_backup` when `auto_backup` is
+installed. Those modules live in `odoo<version>/addons/MathBenTech_development`, which must be in `addons_path`: an
+`addons_path` reduced to a backup's repositories keeps it with
+`git_repo_update_group.py --from_backup_path <zip> --add_repo odoo<version>/addons/MathBenTech_development`.
 
 ```bash
-./script/database/migrate_prod_to_test.sh DATABASE
+make db_restore_prod_client BACKUP=~/backups/client.zip DB=client   # creates client_neutralize
+# or step by step:
+./script/database/db_restore.py -d client_neutralize --image ~/backups/client.zip --neutralize --ignore_cache
+./script/addons/update_prod_to_dev.sh client_neutralize
 ```
 
 ## Change git url https to Git

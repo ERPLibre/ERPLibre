@@ -722,6 +722,7 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The tracked `script/generate_config.sh` no longer names a repository that only a private manifest declares: such paths go to `private/conf/addons_path_private.txt`, ignored by git, which the script reads after its own list
 - `manifest_repo.py` `remove`, `refreeze`, `sync`, `branch`, `branches`, `upstream`, `prune`, `pr`, `fork-sync`, `pulls` and `mine` find the projects of `private/manifest/git_manifest_private_odoo<V>.xml`, where they answered `0 projet(s)`; `orphans` and TODO › Execute › Git repository no longer offer to archive a fork that only the private manifest clones
 - The configuration generation warns about a manifest project that lacks the `odoo<V>` group and about a private repository the merged manifest does not hold yet, both left out of `addons_path`, and prints the fix for each
+- `make db_restore_prod_client` requires `BACKUP=<path>`, takes `DB=` (`prod_client` by default), and follows TODO's chain into `<DB>_neutralize`: `db_restore.py --ignore_cache`, with `--neutralize` from Odoo 16, then `update_prod_to_dev.sh`. `migrate_prod_to_test.sh` hands over to `update_prod_to_dev.sh`
 - Work goes on `dev/<name>` branches merged into `master` with `--no-ff`. The deployment forms offer `master` after the checkout's branch, and the NixOS long test clones `master` by default
 
 <!-- [fr] -->
@@ -878,6 +879,7 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Le `script/generate_config.sh` suivi ne nomme plus un dépôt que seul un manifeste privé déclare : ces chemins vont dans `private/conf/addons_path_private.txt`, ignoré par git, que le script lit après sa propre liste
 - `manifest_repo.py` `remove`, `refreeze`, `sync`, `branch`, `branches`, `upstream`, `prune`, `pr`, `fork-sync`, `pulls` et `mine` trouvent les projets de `private/manifest/git_manifest_private_odoo<V>.xml`, là où ils répondaient `0 projet(s)` ; `orphans` et TODO › Exécution › Répertoire git ne proposent plus d'archiver un fork que seul le manifeste privé clone
 - La génération de la configuration avertit d'un projet de manifeste sans le groupe `odoo<V>` et d'un dépôt privé que le manifeste fusionné ne porte pas encore, tous deux écartés d'`addons_path`, et affiche le correctif de chacun
+- `make db_restore_prod_client` exige `BACKUP=<chemin>`, prend `DB=` (`prod_client` par défaut) et suit la chaîne de TODO vers `<DB>_neutralize` : `db_restore.py --ignore_cache`, avec `--neutralize` dès Odoo 16, puis `update_prod_to_dev.sh`. `migrate_prod_to_test.sh` passe la main à `update_prod_to_dev.sh`
 - Le travail se fait sur des branches `dev/<nom>` fusionnées dans `master` par `--no-ff`. Les formulaires de déploiement proposent `master` après la branche du checkout, et le long test NixOS clone `master` par défaut
 
 <!-- [en] -->

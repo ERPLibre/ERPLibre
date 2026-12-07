@@ -23,7 +23,7 @@ cherche une sauvegarde par son nom, est le clone d'un dépôt public.
 | `get_repo_from_backup.py --backup_path CHEMIN` | Liste les dépôts qui portent les modules installés dans la sauvegarde. |
 | `compare_backup.py --backup_file_1 A --backup_file_2 B` | Modules de deux sauvegardes : différence, intersection. |
 | `script/addons/check_addons_exist.py -m a,b` | Sort en 1 quand un module manque, en 2 quand il est en double. |
-| `script/git/git_repo_update_group.py --from_backup_path CHEMIN` | Réécrit `./script/generate_config.sh` pour que `addons_path` ne garde que ces dépôts ; le lancer ensuite. |
+| `script/git/git_repo_update_group.py --from_backup_path CHEMIN --add_repo odoo<V>/addons/MathBenTech_development` | Réécrit `./script/generate_config.sh` pour que `addons_path` ne garde que ces dépôts ; le lancer ensuite. `--add_repo` garde le dépôt des modules qu'installe `update_prod_to_dev.sh` (`user_test`, `disable_*`), qu'aucune sauvegarde de client ne liste. |
 
 ## Copier, lire, récupérer, supprimer
 

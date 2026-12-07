@@ -428,6 +428,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The tracked `script/generate_config.sh` no longer names a repository that only a private manifest declares: such paths go to `private/conf/addons_path_private.txt`, ignored by git, which the script reads after its own list
 - `manifest_repo.py` `remove`, `refreeze`, `sync`, `branch`, `branches`, `upstream`, `prune`, `pr`, `fork-sync`, `pulls` and `mine` find the projects of `private/manifest/git_manifest_private_odoo<V>.xml`, where they answered `0 projet(s)`; `orphans` and TODO › Execute › Git repository no longer offer to archive a fork that only the private manifest clones
 - The configuration generation warns about a manifest project that lacks the `odoo<V>` group and about a private repository the merged manifest does not hold yet, both left out of `addons_path`, and prints the fix for each
+- `make db_restore_prod_client` requires `BACKUP=<path>`, takes `DB=` (`prod_client` by default), and follows TODO's chain into `<DB>_neutralize`: `db_restore.py --ignore_cache`, with `--neutralize` from Odoo 16, then `update_prod_to_dev.sh`. `migrate_prod_to_test.sh` hands over to `update_prod_to_dev.sh`
 - Work goes on `dev/<name>` branches merged into `master` with `--no-ff`. The deployment forms offer `master` after the checkout's branch, and the NixOS long test clones `master` by default
 
 ## Fixed

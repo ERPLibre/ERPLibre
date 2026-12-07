@@ -23,7 +23,7 @@ backup by name, is a clone of a public repository.
 | `get_repo_from_backup.py --backup_path PATH` | Lists the repositories that hold the modules installed in the backup. |
 | `compare_backup.py --backup_file_1 A --backup_file_2 B` | Modules of two backups: difference, intersection. |
 | `script/addons/check_addons_exist.py -m a,b` | Exits 1 when a module is missing, 2 when it is duplicated. |
-| `script/git/git_repo_update_group.py --from_backup_path PATH` | Rewrites `./script/generate_config.sh` so `addons_path` keeps only those repositories; run it afterwards. |
+| `script/git/git_repo_update_group.py --from_backup_path PATH --add_repo odoo<V>/addons/MathBenTech_development` | Rewrites `./script/generate_config.sh` so `addons_path` keeps only those repositories; run it afterwards. `--add_repo` keeps the repository of the modules that `update_prod_to_dev.sh` installs (`user_test`, `disable_*`), which no customer backup lists. |
 
 ## Copy, read, fetch, drop
 

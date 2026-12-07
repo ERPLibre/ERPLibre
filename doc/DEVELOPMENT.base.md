@@ -127,26 +127,37 @@ dépôts se forkent un à la fois.
 <!-- [en] -->
 ## Move database from prod to dev
 
-Copy the database image into `./image_db/prod_client.zip` and run `make db_restore_prod_client`. This will create a
-database
-named `prod_client` ready to test.
+Keep a client's backup **outside the checkout**: `image_db/` is a clone of a public repository. A restore REPLACES the
+target database: list them first with `./odoo_bin.sh db list`, and never name a copy `test_*`, which `make db_drop_test`
+deletes.
 
-When moving database from prod to your dev environment, you want to remove email servers, backups and install user test
-in order to test the database. Run:
+The chain is the one of TODO › Database › Restore from backup (choice `[2]`, a path): restore with Odoo's neutralization (Odoo 16
+and later), without a `_cache_` copy, then `update_prod_to_dev.sh` installs and uninstalls `user_test` (admin becomes
+test/test), `disable_mail_server`, `disable_payment_provider`, and `disable_auto_backup` when `auto_backup` is
+installed. Those modules live in `odoo<version>/addons/MathBenTech_development`, which must be in `addons_path`: an
+`addons_path` reduced to a backup's repositories keeps it with
+`git_repo_update_group.py --from_backup_path <zip> --add_repo odoo<version>/addons/MathBenTech_development`.
 
 <!-- [fr] -->
 ## Déplacer une base de données de la prod vers le dev
 
-Copiez l'image de la base de données dans `./image_db/prod_client.zip` et exécutez `make db_restore_prod_client`. Cela va créer une
-base de données
-nommée `prod_client` prête à tester.
+Gardez la sauvegarde d'un client **hors du checkout** : `image_db/` est le clone d'un dépôt public. Une restauration
+REMPLACE la base cible : listez-les d'abord par `./odoo_bin.sh db list`, et ne nommez jamais une copie `test_*`, que
+`make db_drop_test` supprime.
 
-Lorsque vous déplacez une base de données de la prod vers votre environnement de dev, vous voulez supprimer les serveurs de courriel, les sauvegardes et installer l'utilisateur de test
-afin de tester la base de données. Exécutez :
+La chaîne est celle de TODO › Database › Restaurer à partir d'une sauvegarde (choix `[2]`, un chemin) : restaurer avec la neutralisation
+d'Odoo (Odoo 16 et suivants), sans copie `_cache_`, puis `update_prod_to_dev.sh` installe et désinstalle `user_test`
+(admin devient test/test), `disable_mail_server`, `disable_payment_provider`, et `disable_auto_backup` quand
+`auto_backup` est installé. Ces modules vivent dans `odoo<version>/addons/MathBenTech_development`, qui doit être dans
+`addons_path` : un `addons_path` réduit aux dépôts d'une sauvegarde le garde par
+`git_repo_update_group.py --from_backup_path <zip> --add_repo odoo<version>/addons/MathBenTech_development`.
 
 <!-- [common] -->
 ```bash
-./script/database/migrate_prod_to_test.sh DATABASE
+make db_restore_prod_client BACKUP=~/backups/client.zip DB=client   # creates client_neutralize
+# or step by step:
+./script/database/db_restore.py -d client_neutralize --image ~/backups/client.zip --neutralize --ignore_cache
+./script/addons/update_prod_to_dev.sh client_neutralize
 ```
 
 <!-- [en] -->
