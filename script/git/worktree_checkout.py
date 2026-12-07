@@ -158,6 +158,20 @@ def _run(argv, cwd, runner):
     return done
 
 
+def registered_missing(dest, principal):
+    """Vrai quand git inscrit encore un checkout à dest alors que son
+    dossier n'existe plus."""
+    if os.path.lexists(dest):
+        return False
+    sortie = _git_out(["git", "worktree", "list", "--porcelain"], principal)
+    cible = os.path.realpath(dest)
+    for ligne in sortie.splitlines():
+        if ligne.startswith("worktree "):
+            if os.path.realpath(ligne[len("worktree ") :]) == cible:
+                return True
+    return False
+
+
 def _git_out(argv, cwd):
     """La sortie de argv dans cwd ; « » si cwd manque ou si la commande
     échoue : l'appelant a sa valeur de repli."""
@@ -464,6 +478,12 @@ def create(
     source_objets = reference_for(principal, reference, reglages["mirror"])
     revision, manifeste = manifest_settings(principal)
     os.makedirs(os.path.dirname(dest), exist_ok=True)
+    # Un checkout dont le dossier a été effacé à la main reste inscrit
+    # chez git, qui refuse alors d'en créer un au même chemin (« arbre de
+    # travail manquant mais déjà enregistré »). `prune` ne retire que les
+    # inscriptions dont le dossier manque.
+    if registered_missing(dest, principal):
+        _run(["git", "worktree", "prune"], principal, runner)
     _run(
         ["git", "worktree", "add", "--detach", dest, "HEAD"], principal, runner
     )

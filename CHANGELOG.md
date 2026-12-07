@@ -11,6 +11,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Added
 
+- Creating a working checkout no longer fails with « missing but already registered worktree » when a previous checkout of the same name was deleted by hand: git kept it registered and refused the path, which stopped a relaunched migration before it began. The registration of a checkout whose folder is gone is pruned first.
+
 - The migration report has an « Outbound safety » section: against a baseline taken right after the restore, it counts the mail created during the migration by state (a sent or failed one is a failure), the mail queued for go-live by model, the overdue scheduled actions that would run at the first start, the active mail and fetching servers, the backup destinations, and from the guard journal the armed processes, what was blocked and whether the network was cut. Read-only, counts and names only; nothing is changed, the decision is made at cut-over (`script/odoo/migration/outbound_report.py`).
 
 - Every Odoo process of a migration also runs without outbound network, when the host allows it: `odoo_bin.sh` relaunches itself in a network namespace of its own (`unshare --user --map-root-user --net`, loopback up, PostgreSQL through its Unix socket), the direct odoo-bin launches of the report and of OpenUpgrade up to 13 do the same, and the tools that start a server and query it (report, smoke tests) run whole inside it. This covers what a module would send around Odoo's methods (raw smtplib, payment APIs, IAP, SFTP). Without user namespaces, or with PostgreSQL over TCP, the cut is not armed and the driver says why. See `script/odoo/outbound_guard/netns.py`.

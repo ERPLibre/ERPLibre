@@ -31,6 +31,8 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## Ajouté
 <!-- [en] -->
 
+- Creating a working checkout no longer fails with « missing but already registered worktree » when a previous checkout of the same name was deleted by hand: git kept it registered and refused the path, which stopped a relaunched migration before it began. The registration of a checkout whose folder is gone is pruned first.
+
 - The migration report has an « Outbound safety » section: against a baseline taken right after the restore, it counts the mail created during the migration by state (a sent or failed one is a failure), the mail queued for go-live by model, the overdue scheduled actions that would run at the first start, the active mail and fetching servers, the backup destinations, and from the guard journal the armed processes, what was blocked and whether the network was cut. Read-only, counts and names only; nothing is changed, the decision is made at cut-over (`script/odoo/migration/outbound_report.py`).
 
 - Every Odoo process of a migration also runs without outbound network, when the host allows it: `odoo_bin.sh` relaunches itself in a network namespace of its own (`unshare --user --map-root-user --net`, loopback up, PostgreSQL through its Unix socket), the direct odoo-bin launches of the report and of OpenUpgrade up to 13 do the same, and the tools that start a server and query it (report, smoke tests) run whole inside it. This covers what a module would send around Odoo's methods (raw smtplib, payment APIs, IAP, SFTP). Without user namespaces, or with PostgreSQL over TCP, the cut is not armed and the driver says why. See `script/odoo/outbound_guard/netns.py`.
@@ -331,6 +333,8 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `long_test/qemu_memory.py`, also in the long tests menu, moves the RAM of a real Debian 13 VM while it runs, through the same plans as the menu: virtio-mem plugged from 2 to 5 GiB then unplugged to 4 and 3, the balloon down to 2, three targets refused with their reason, the requested size kept across a reboot, and the hardware form of the shut-off VM raising, removing and re-adding the device. Each stage has its verdict, a failure skips the stages that depend on it, and `--detruire` removes only the VM the report names, by its UUID
 
 <!-- [fr] -->
+
+- La création d'un checkout de travail n'échoue plus sur « arbre-de-travail manquant mais déjà enregistré » quand un checkout précédent du même nom a été effacé à la main : git le gardait inscrit et refusait le chemin, ce qui arrêtait une migration relancée avant son début. L'inscription d'un checkout dont le dossier a disparu est d'abord élaguée.
 
 - Le rapport de migration a une section « Sûreté des envois » : contre une référence prise juste après la restauration, elle compte les courriels créés pendant la migration par état (un envoyé ou en échec est un échec), les courriels en file pour la mise en ligne par modèle, les tâches planifiées en retard qui partiraient au premier démarrage, les serveurs de courriel et de relève actifs, les destinations de sauvegarde, et, d'après le journal du verrou, les processus armés, ce qui a été bloqué et si le réseau était coupé. En lecture seule, comptes et noms seulement ; rien n'est changé, la décision se prend à la bascule (`script/odoo/migration/outbound_report.py`).
 
