@@ -722,17 +722,7 @@ class ProxmoxMenuMixin:
                 print(f"  ⚠ {t('Unreadable VM definition.')}")
                 continue
             view, now, _dispo = lu
-            ligne = (
-                f"  RAM {hw.fmt_mib(view['actual_mib'])}"
-                f" · {t('RAM max')} {hw.fmt_mib(view['max_mib'])}"
-                f" · {t('used by the guest, cache included')}"
-                f" {hw.fmt_mib(view['used_mib'])}"
-            )
-            if view["min_mib"]:
-                ligne += f" · {t('RAM min')} {hw.fmt_mib(view['min_mib'])}"
-            if view["hotplug"]:
-                ligne += f" · {t('memory hotplug')}"
-            print(ligne)
+            print(f"  {hw.pve_ram_line(view)}")
             refus = hw.pve_balloon_refusal(view, vmid, now)
             if refus:
                 print(f"  ⚠ {refus}")

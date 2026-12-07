@@ -343,14 +343,23 @@ def statut(
     last=DERNIER,
     running=True,
     info=True,
+    device=True,
 ):
-    """JSON de « status/current », tailles en Mio converties en octets."""
+    """JSON de « status/current », tailles en Mio converties en octets.
+
+    `device=False` rend la forme d'une VM sans ballon (« balloon: 0 ») :
+    qemu-server n'y pose ni « balloon » ni « ballooninfo », faute de réponse
+    à query-balloon, et « mem » est la mémoire du cgroup de QEMU côté hôte.
+    """
     etat = {
         "status": "running" if running else "stopped",
         "qmpstatus": "running" if running else "stopped",
         "maxmem": max_mem * MIB,
-        "balloon": actual * MIB,
     }
+    if not device:
+        etat["mem"] = (max_mem // 2) * MIB
+        return json.dumps(etat)
+    etat["balloon"] = actual * MIB
     if info:
         etat["ballooninfo"] = {
             "actual": actual * MIB,
@@ -384,6 +393,8 @@ def sonde(etat=None, config=None, now=MAINTENANT, avail_kib=16 * 1024 * 1024):
 def vue(**kw):
     """balloon_view d'un statut et d'une config inventés."""
     config = {k: kw.pop(k) for k in ("memory", "balloon", "shares") if k in kw}
+    if str(config.get("balloon")) == "0":
+        kw.setdefault("device", False)
     return pve.balloon_view(json.loads(statut(**kw)), json.loads(conf(**config)))
 
 
@@ -468,6 +479,36 @@ class LaVueDuBallon(unittest.TestCase):
     def test_balloon_zero_means_no_device(self):
         self.assertFalse(vue(balloon=0)["device"])
         self.assertTrue(vue()["device"])
+
+
+class LaLigneDEtat(unittest.TestCase):
+    """hw.pve_ram_line : ce que le menu affiche avant de demander la taille."""
+
+    def test_a_balloon_shows_ram_max_and_used(self):
+        ligne = hw.pve_ram_line(vue())
+        self.assertEqual(
+            f"RAM {hw.fmt_mib(4096)} · {t('RAM max')} {hw.fmt_mib(8192)}"
+            f" · {t('used by the guest, cache included')}"
+            f" {hw.fmt_mib(3968 - 1024)}",
+            ligne,
+        )
+
+    def test_without_a_balloon_device_the_ram_is_the_ram_max(self):
+        ligne = hw.pve_ram_line(vue(balloon=0))
+        self.assertNotIn("?", ligne)
+        self.assertTrue(ligne.startswith(f"RAM {hw.fmt_mib(8192)} · "), ligne)
+        # « mem » est la vue de l'hôte : jamais lu comme la mémoire occupée.
+        self.assertNotIn(t("used by the guest, cache included"), ligne)
+
+    def test_a_silent_guest_driver_omits_the_used_memory(self):
+        ligne = hw.pve_ram_line(vue(info=False))
+        self.assertNotIn("?", ligne)
+        self.assertIn(f"RAM {hw.fmt_mib(4096)}", ligne)
+        self.assertNotIn(t("used by the guest, cache included"), ligne)
+
+    def test_a_min_is_shown(self):
+        ligne = hw.pve_ram_line(vue(balloon=2048))
+        self.assertIn(f"{t('RAM min')} {hw.fmt_mib(2048)}", ligne)
 
     def test_a_min_is_auto_managed_unless_shares_is_zero(self):
         self.assertTrue(vue(balloon=2048)["auto"])
