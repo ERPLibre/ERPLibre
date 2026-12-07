@@ -31837,6 +31837,235 @@ TRANSLATIONS = {
         "fr": "Pas un dépôt git : {path}. Taper : {command}",
         "en": "Not a git repository: {path}. Type: {command}",
     },
+    # script/migration/port_module.py et son formulaire
+    "not in a git repository": {
+        "fr": "hors d'un dépôt git",
+        "en": "not in a git repository",
+    },
+    "Warnings: to check by hand": {
+        "fr": "Avertissements : à vérifier à la main",
+        "en": "Warnings: to check by hand",
+    },
+    "Errors: to fix by hand": {
+        "fr": "Erreurs : à corriger à la main",
+        "en": "Errors: to fix by hand",
+    },
+    "port_module.py needs the versions and the paths to port.": {
+        "fr": "port_module.py a besoin des versions et des chemins à porter.",
+        "en": "port_module.py needs the versions and the paths to port.",
+    },
+    "Without argument in a terminal, a form asks for them.": {
+        "fr": "Sans argument dans un terminal, un formulaire les demande.",
+        "en": "Without argument in a terminal, a form asks for them.",
+    },
+    "Full help: port_module.py --help": {
+        "fr": "Aide complète : port_module.py --help",
+        "en": "Full help: port_module.py --help",
+    },
+    "Choose a target version.": {
+        "fr": "Choisissez une version cible.",
+        "en": "Choose a target version.",
+    },
+    "Choose at least one path.": {
+        "fr": "Choisissez au moins un chemin.",
+        "en": "Choose at least one path.",
+    },
+    "Jobs must be a whole number of at least 1.": {
+        "fr": "Le parallélisme doit être un nombre entier d'au moins 1.",
+        "en": "Jobs must be a whole number of at least 1.",
+    },
+    "--to is required.": {
+        "fr": "--to est obligatoire.",
+        "en": "--to is required.",
+    },
+    "The target version must follow the source version.": {
+        "fr": "La version cible doit suivre la version source.",
+        "en": "The target version must follow the source version.",
+    },
+    "uncommitted changes:": {
+        "fr": "changements non commités :",
+        "en": "uncommitted changes:",
+    },
+    "dry run: nothing was written": {
+        "fr": "à blanc : rien n'a été écrit",
+        "en": "dry run: nothing was written",
+    },
+    "--force skips this check.": {
+        "fr": "--force passe outre cette vérification.",
+        "en": "--force skips this check.",
+    },
+    "From the ERPLibre root, run:": {
+        "fr": "Depuis la racine d'ERPLibre, lancez :",
+        "en": "From the ERPLibre root, run:",
+    },
+    "Two modules carry the same name:": {
+        "fr": "Deux modules portent le même nom :",
+        "en": "Two modules carry the same name:",
+    },
+    "Give at least one module or addons path.": {
+        "fr": "Donnez au moins un chemin de module ou d'addons.",
+        "en": "Give at least one module or addons path.",
+    },
+    "Cannot read the Odoo version of these manifests, pass --from:": {
+        "fr": "Version d'Odoo illisible dans ces manifestes, passez --from :",
+        "en": "Cannot read the Odoo version of these manifests, pass --from:",
+    },
+    "The modules do not declare the same version:": {
+        "fr": "Les modules ne déclarent pas la même version :",
+        "en": "The modules do not declare the same version:",
+    },
+    "The OCA odoo-module-migrator has no venv. From the ERPLibre root, run:": {
+        "fr": "Le odoo-module-migrator de l'OCA n'a pas de venv. Depuis la racine d'ERPLibre, lancez :",
+        "en": "The OCA odoo-module-migrator has no venv. From the ERPLibre root, run:",
+    },
+    "Failed modules:": {
+        "fr": "Modules en échec :",
+        "en": "Failed modules:",
+    },
+    "module(s) ported": {
+        "fr": "module(s) porté(s)",
+        "en": "module(s) ported",
+    },
+    "warning(s)": {
+        "fr": "avertissement(s)",
+        "en": "warning(s)",
+    },
+    "error(s)": {
+        "fr": "erreur(s)",
+        "en": "error(s)",
+    },
+    "Not an Odoo version (expected e.g. 16.0):": {
+        "fr": "Pas une version d'Odoo (attendu, par ex., 16.0) :",
+        "en": "Not an Odoo version (expected e.g. 16.0):",
+    },
+    "Commit or stash first: a port must be reviewable with git diff.": {
+        "fr": "Commitez ou remisez d'abord : un portage doit se relire par git diff.",
+        "en": "Commit or stash first: a port must be reviewable with git diff.",
+    },
+    "Odoo 18 is not installed: upgrade_code is skipped.": {
+        "fr": "Odoo 18 n'est pas installé : upgrade_code est sauté.",
+        "en": "Odoo 18 is not installed: upgrade_code is skipped.",
+    },
+    "No module to port.": {
+        "fr": "Aucun module à porter.",
+        "en": "No module to port.",
+    },
+    "Path not found:": {
+        "fr": "Chemin introuvable :",
+        "en": "Path not found:",
+    },
+    "No Odoo module in this directory:": {
+        "fr": "Aucun module Odoo dans ce dossier :",
+        "en": "No Odoo module in this directory:",
+    },
+    "Modules not found in the given paths:": {
+        "fr": "Modules absents des chemins donnés :",
+        "en": "Modules not found in the given paths:",
+    },
+    "--commit needs a clean git tree": {
+        "fr": "--commit exige un arbre git propre",
+        "en": "--commit needs a clean git tree",
+    },
+    "It comes from manifest/git_manifest_erplibre_odoo_dev.xml.": {
+        "fr": "Il vient de manifest/git_manifest_erplibre_odoo_dev.xml.",
+        "en": "It comes from manifest/git_manifest_erplibre_odoo_dev.xml.",
+    },
+    "The OCA odoo-module-migrator is not cloned in": {
+        "fr": "Le odoo-module-migrator de l'OCA n'est pas cloné dans",
+        "en": "The OCA odoo-module-migrator is not cloned in",
+    },
+    "Module port": {
+        "fr": "Portage",
+        "en": "Module port",
+    },
+    "Port Odoo modules": {
+        "fr": "Porter des modules Odoo",
+        "en": "Port Odoo modules",
+    },
+    "Source and target Odoo versions": {
+        "fr": "Versions d'Odoo source et cible",
+        "en": "Source and target Odoo versions",
+    },
+    "Addons repositories to port": {
+        "fr": "Dépôts d'addons à porter",
+        "en": "Addons repositories to port",
+    },
+    "Other paths, comma separated (module or addons directory)": {
+        "fr": "Autres chemins, séparés par des virgules (module ou dossier d'addons)",
+        "en": "Other paths, comma separated (module or addons directory)",
+    },
+    "Only these modules, comma separated (empty: all)": {
+        "fr": "Seulement ces modules, séparés par des virgules (vide : tous)",
+        "en": "Only these modules, comma separated (empty: all)",
+    },
+    "Modules in parallel": {
+        "fr": "Modules en parallèle",
+        "en": "Modules in parallel",
+    },
+    "Dry run: show the diff, write nothing": {
+        "fr": "À blanc : montrer le diff, ne rien écrire",
+        "en": "Dry run: show the diff, write nothing",
+    },
+    "Commit each step": {
+        "fr": "Commiter chaque étape",
+        "en": "Commit each step",
+    },
+    "read from the manifests": {
+        "fr": "lue dans les manifestes",
+        "en": "read from the manifests",
+    },
+    "ignored by its git repository": {
+        "fr": "ignoré par son dépôt git",
+        "en": "ignored by its git repository",
+    },
+    "HEAD is detached, a commit would belong to no branch.": {
+        "fr": "HEAD est détachée, un commit n'appartiendrait à aucune branche.",
+        "en": "HEAD is detached, a commit would belong to no branch.",
+    },
+    "Create a branch first, from the ERPLibre root:": {
+        "fr": "Créer d'abord une branche, depuis la racine d'ERPLibre :",
+        "en": "Create a branch first, from the ERPLibre root:",
+    },
+    "A dry run writes nothing: it cannot commit.": {
+        "fr": "Un essai à blanc n'écrit rien : il ne peut pas commiter.",
+        "en": "A dry run writes nothing: it cannot commit.",
+    },
+    "The migrator renames __openerp__.py through the shell, and": {
+        "fr": "Le migrateur renomme __openerp__.py par le shell, et",
+        "en": "The migrator renames __openerp__.py through the shell, and",
+    },
+    "this path would break the command:": {
+        "fr": "ce chemin casserait la commande :",
+        "en": "this path would break the command:",
+    },
+    "Rename it to __manifest__.py first.": {
+        "fr": "Le renommer d'abord en __manifest__.py.",
+        "en": "Rename it to __manifest__.py first.",
+    },
+    "Interrupted, the stopped step is not committed, review it with git diff:": {
+        "fr": "Interrompus, l'étape arrêtée n'est pas commitée, la relire par git diff :",
+        "en": "Interrupted, the stopped step is not committed, review it with git diff:",
+    },
+    "Not ported, the stop came before their turn:": {
+        "fr": "Non portés, l'arrêt est venu avant leur tour :",
+        "en": "Not ported, the stop came before their turn:",
+    },
+    "Interrupted after the last module.": {
+        "fr": "Interrompu après le dernier module.",
+        "en": "Interrupted after the last module.",
+    },
+    "No Odoo module at this path, not ported:": {
+        "fr": "Aucun module Odoo à ce chemin, non porté :",
+        "en": "No Odoo module at this path, not ported:",
+    },
+    "Module code port to Odoo": {
+        "fr": "Portage du code des modules vers Odoo",
+        "en": "Module code port to Odoo",
+    },
+    "Stopping: fix the cause, then relaunch.": {
+        "fr": "Arrêt : corriger la cause, puis relancer.",
+        "en": "Stopping: fix the cause, then relaunch.",
+    },
 }
 
 
