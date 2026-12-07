@@ -67,8 +67,18 @@ REMOTE = "ERPLibre"
 BRANCH = "18.0_mobile_chat"
 REF = f"{REMOTE}/{BRANCH}"
 
-USERS = ("bench_phone", "bench_peer")
+#: Les trois utilisateurs du banc : le téléphone, le pair web, l'émulateur.
+USERS = ("bench_phone", "bench_peer", "bench_emu")
+#: La variable de `bench.env` qui porte le mot de passe de chacun.
+USER_PASSWORDS = {
+    "bench_phone": "BENCH_PHONE_PASSWORD",
+    "bench_peer": "BENCH_PEER_PASSWORD",
+    "bench_emu": "BENCH_EMU_PASSWORD",
+}
+#: Le groupe des trois utilisateurs.
 CHANNEL = "Bench chat"
+#: Le canal public (`channel_type` `channel`) des trois utilisateurs.
+CHANNEL_PUBLIC = "Bench channel"
 PROJECT = "Bench project"
 CA_NAME = "ERPLibre mobile bench test CA"
 
@@ -311,12 +321,13 @@ def render_odoo_conf(p, *, addons, admin_passwd, db_user, smtp_port, ports):
 
 
 def new_secrets(rng=secrets):
-    """Les mots de passe du banc, tirés de `rng` (le module secrets par
-    défaut) : 32 caractères base64url chacun."""
+    """Les secrets du banc, tirés de `rng` (le module secrets par défaut) :
+    le mot de passe d'administration, celui de chaque utilisateur de USERS
+    et le jeton du pair web d'appel ; 32 caractères base64url chacun."""
     return {
         "BENCH_ADMIN_PASSWD": rng.token_urlsafe(24),
-        "BENCH_PHONE_PASSWORD": rng.token_urlsafe(24),
-        "BENCH_PEER_PASSWORD": rng.token_urlsafe(24),
+        **{variable: rng.token_urlsafe(24) for variable in USER_PASSWORDS.values()},
+        "BENCH_CALLPEER_TOKEN": rng.token_urlsafe(24),
     }
 
 
@@ -615,30 +626,48 @@ def template_key(module_sha, odoo_sha, post_install):
     return "mobile_bench:" + hashlib.sha256(brut).hexdigest()[:16]
 
 
-def uia_env(*, scheme, u, serial, secrets, ntfy_link, channel_id=None):
+#: Le numéro de série qu'adb donne à un émulateur local.
+_SERIAL_EMULATEUR = re.compile(r"emulator-\d+")
+
+
+def uia_env(
+    *, scheme, u, serial, secrets, ntfy_link, channel_id=None, callpeer_url=None
+):
     """Les valeurs de `uiautomator.env` du banc pour `scheme` : les deux
-    serveurs à l'URL `u[scheme]` (voir urls), la base, les deux
-    utilisateurs et leurs mots de passe de `secrets` (voir new_secrets), le
-    projet, et le lien ntfy que bench_setup colle dans l'application.
+    serveurs à l'URL `u[scheme]` (voir urls), la base, les utilisateurs et
+    leurs mots de passe de `secrets` (voir new_secrets), le projet, et le
+    lien ntfy que bench_setup colle dans l'application.
+
+    L'application se connecte en UIA_SELF_LOGIN : `bench_emu` quand
+    `serial` est celui d'un émulateur (`emulator-<port>`), `bench_phone`
+    sinon ; UIA_PEER_LOGIN reste `bench_peer`. UIA_EMU_LOGIN et
+    UIA_EMU_PASSWORD sont toujours posés. UIA_CALLPEER_URL porte
+    `callpeer_url`, l'adresse de boucle locale du pair web d'appel, ou "" ;
+    UIA_CALLPEER_TOKEN son jeton ("" tant que `secrets` n'en a pas).
 
     UIA_CHAT_CHANNEL porte l'id du canal `channel_id`, ou "" : run.py lit
     un id entier, et une valeur vide le laisse employer la conversation
-    directe des deux utilisateurs. Posée vide, la clé efface celle qu'un
+    directe des deux utilisateurs. Posée vide, une clé efface celle qu'un
     fichier précédent porterait. UIA_ALLOW_HTTP n'ouvre le http qu'au
     schéma http. ValueError pour un autre schéma."""
     if scheme not in SCHEMES:
         raise ValueError(f"unknown scheme: {scheme!r}")
     serveur = u[scheme]
+    soi = USERS[2] if _SERIAL_EMULATEUR.fullmatch(serial or "") else USERS[0]
     return {
         "UIA_SYNC_SERVER": serveur,
         "UIA_SYNC_PROJECT": PROJECT,
         "UIA_SERIAL": serial,
         "UIA_CHAT_SERVER": serveur,
         "UIA_CHAT_DB": DB,
-        "UIA_SELF_LOGIN": USERS[0],
-        "UIA_SELF_PASSWORD": secrets["BENCH_PHONE_PASSWORD"],
+        "UIA_SELF_LOGIN": soi,
+        "UIA_SELF_PASSWORD": secrets[USER_PASSWORDS[soi]],
         "UIA_PEER_LOGIN": USERS[1],
-        "UIA_PEER_PASSWORD": secrets["BENCH_PEER_PASSWORD"],
+        "UIA_PEER_PASSWORD": secrets[USER_PASSWORDS[USERS[1]]],
+        "UIA_EMU_LOGIN": USERS[2],
+        "UIA_EMU_PASSWORD": secrets[USER_PASSWORDS[USERS[2]]],
+        "UIA_CALLPEER_URL": callpeer_url or "",
+        "UIA_CALLPEER_TOKEN": secrets.get("BENCH_CALLPEER_TOKEN", ""),
         "UIA_CHAT_CHANNEL": str(channel_id) if channel_id else "",
         "UIA_ALLOW_HTTP": "1" if scheme == "http" else "0",
         "UIA_BENCH_SETUP": "1",

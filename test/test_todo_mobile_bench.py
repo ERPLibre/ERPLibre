@@ -348,16 +348,22 @@ class TestPure(Base):
         self.assertNotIn(base, autres)
         self.assertEqual(len(autres), 4)
 
-    def test_new_secrets(self):
+    def test_new_secrets_draws_five_values(self):
         s = mb.new_secrets()
         self.assertEqual(
             set(s),
-            {"BENCH_ADMIN_PASSWD", "BENCH_PHONE_PASSWORD", "BENCH_PEER_PASSWORD"},
+            {
+                "BENCH_ADMIN_PASSWD",
+                "BENCH_PHONE_PASSWORD",
+                "BENCH_PEER_PASSWORD",
+                "BENCH_EMU_PASSWORD",
+                "BENCH_CALLPEER_TOKEN",
+            },
         )
         for valeur in s.values():
-            self.assertGreaterEqual(len(valeur), 24)
+            self.assertEqual(len(valeur), 32)
             self.assertRegex(valeur, r"^[A-Za-z0-9_-]+$")
-        self.assertEqual(len(set(s.values())), 3)
+        self.assertEqual(len(set(s.values())), 5)
 
     def test_default_state(self):
         state = mb.default_state()
@@ -530,6 +536,8 @@ SECRETS = {
     "BENCH_ADMIN_PASSWD": "a" * 32,
     "BENCH_PHONE_PASSWORD": "p" * 32,
     "BENCH_PEER_PASSWORD": "q" * 32,
+    "BENCH_EMU_PASSWORD": "e" * 32,
+    "BENCH_CALLPEER_TOKEN": "t" * 32,
 }
 
 
@@ -933,6 +941,46 @@ class TestServerDb(Base):
             self.assertIn(nom, srv.POST_INSTALL)
         for valeur in SECRETS.values():
             self.assertNotIn(valeur, srv.POST_INSTALL)
+
+    def test_post_install_creates_the_call_conversations(self):
+        script = srv.POST_INSTALL
+        for nom in (
+            "bench_emu",
+            "BENCH_EMU_PASSWORD",
+            mb.CHANNEL_PUBLIC,
+            "channel_create(",
+            "add_members(",
+        ):
+            self.assertIn(nom, script)
+        self.assertEqual("Bench channel", mb.CHANNEL_PUBLIC)
+        # Deux conversations directes : téléphone–pair et pair–émulateur.
+        self.assertEqual(2, script.count("channel_get("))
+        # « Bench chat » compte ses trois membres, et le script le vérifie.
+        self.assertIn("emu.partner_id.id", script)
+        self.assertRegex(
+            script,
+            r"attendus = \{\s*telephone\.partner_id\.id,\s*pair\.partner_id\.id,"
+            r"\s*emu\.partner_id\.id,?\s*\}",
+        )
+        self.assertIn('!= "channel"', script)
+
+    def test_build_template_passes_the_emu_password(self):
+        self.write_conf()
+        run = fake_db()
+        srv.build_template(
+            self.p,
+            Path("/venv/bin/python"),
+            SECRETS,
+            "https://192.0.2.10:18443",
+            "mobile_bench:k",
+            run=run,
+            log=lambda *a: None,
+            stun_uri="192.0.2.10:3478",
+        )
+        shell = next(kw for a, kw in run.calls if "shell" in a)
+        self.assertEqual("e" * 32, shell["env"]["BENCH_EMU_PASSWORD"])
+        for argv in run.argvs:
+            self.assertFalse(any("e" * 32 in a for a in argv), argv)
 
     # ── Copie ────────────────────────────────────────────────────────────
 
@@ -2815,11 +2863,11 @@ class TestRuns(Base):
         run_py.parent.mkdir(parents=True)
         run_py.write_text("")
 
-    def env(self, scheme="https", **kw):
+    def env(self, scheme="https", serial="S", **kw):
         return mb.uia_env(
             scheme=scheme,
             u=self.u,
-            serial="S",
+            serial=serial,
             secrets=SECRETS,
             ntfy_link=self.lien,
             **kw,
@@ -3051,6 +3099,37 @@ class TestRuns(Base):
         self.assertEqual("7", self.env(channel_id=7)["UIA_CHAT_CHANNEL"])
         with self.assertRaises(ValueError):
             self.env(scheme="ftp")
+
+    def test_uia_env_logs_an_emulator_in_as_bench_emu(self):
+        env = self.env(serial="emulator-5554")
+        self.assertEqual("bench_emu", env["UIA_SELF_LOGIN"])
+        self.assertEqual(SECRETS["BENCH_EMU_PASSWORD"], env["UIA_SELF_PASSWORD"])
+        self.assertEqual("bench_peer", env["UIA_PEER_LOGIN"])
+        self.assertEqual(SECRETS["BENCH_PEER_PASSWORD"], env["UIA_PEER_PASSWORD"])
+        self.assertEqual("bench_emu", env["UIA_EMU_LOGIN"])
+        self.assertEqual(SECRETS["BENCH_EMU_PASSWORD"], env["UIA_EMU_PASSWORD"])
+
+    def test_uia_env_keeps_bench_phone_for_a_phone(self):
+        # Un numéro de série qui ressemble à un émulateur sans l'être
+        # reste un téléphone.
+        for serial in ("0123456789ABCDEF", "emulator-", "my-emulator-5554"):
+            env = self.env(serial=serial)
+            self.assertEqual("bench_phone", env["UIA_SELF_LOGIN"], serial)
+            self.assertEqual(
+                SECRETS["BENCH_PHONE_PASSWORD"], env["UIA_SELF_PASSWORD"], serial
+            )
+            self.assertEqual("bench_emu", env["UIA_EMU_LOGIN"], serial)
+            self.assertEqual(SECRETS["BENCH_EMU_PASSWORD"], env["UIA_EMU_PASSWORD"])
+
+    def test_uia_env_carries_the_peer_url_and_token(self):
+        env = self.env()
+        self.assertEqual("", env["UIA_CALLPEER_URL"])
+        self.assertEqual(SECRETS["BENCH_CALLPEER_TOKEN"], env["UIA_CALLPEER_TOKEN"])
+        env = self.env(callpeer_url="http://127.0.0.1:40123")
+        self.assertEqual("http://127.0.0.1:40123", env["UIA_CALLPEER_URL"])
+        # L'URL du pair n'écoute que la boucle locale : check_uia_env ne la
+        # compte pas parmi les URL qui doivent viser le banc.
+        self.assertEqual([], mb.check_uia_env(env, LAN, mb.PORTS))
 
     def test_uia_env_file_is_0600_under_private_mobile_bench(self):
         utilisateur = self.racine / "private" / "mobile" / "uiautomator.env"

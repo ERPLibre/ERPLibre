@@ -90,6 +90,7 @@ utilisateurs = {}
 for login, nom, variable in (
     ("bench_phone", "Bench phone", "BENCH_PHONE_PASSWORD"),
     ("bench_peer", "Bench peer", "BENCH_PEER_PASSWORD"),
+    ("bench_emu", "Bench emulator", "BENCH_EMU_PASSWORD"),
 ):
     utilisateurs[login] = env["res.users"].create(
         {
@@ -101,8 +102,9 @@ for login, nom, variable in (
     )
 telephone = utilisateurs["bench_phone"]
 pair = utilisateurs["bench_peer"]
+emu = utilisateurs["bench_emu"]
 
-# Le canal de groupe des deux utilisateurs. Créé au nom de bench_peer :
+# Le canal de groupe des trois utilisateurs. Créé au nom de bench_peer :
 # create() ajoute l'utilisateur courant aux membres, qui serait sinon le
 # superutilisateur du shell. Aucun message « a rejoint » n'est posté.
 canal = (
@@ -112,15 +114,39 @@ canal = (
         {
             "name": "Bench chat",
             "channel_type": "group",
-            "channel_partner_ids": [(4, telephone.partner_id.id)],
+            "channel_partner_ids": [
+                (4, telephone.partner_id.id),
+                (4, emu.partner_id.id),
+            ],
         }
     )
     .sudo()
 )
-attendus = {telephone.partner_id.id, pair.partner_id.id}
+attendus = {
+    telephone.partner_id.id,
+    pair.partner_id.id,
+    emu.partner_id.id,
+}
 presents = set(canal.channel_member_ids.partner_id.ids)
 if presents != attendus:
     raise Exception("Bench chat members: %s != %s" % (presents, attendus))
+
+# Les conversations directes (`chat`) : téléphone–pair, et pair–émulateur,
+# qu'un appel entre deux pairs web emprunte sans faire sonner d'appareil.
+# channel_get ajoute l'utilisateur courant à la paire qu'on lui donne.
+env["discuss.channel"].with_user(telephone).channel_get([pair.partner_id.id])
+env["discuss.channel"].with_user(pair).channel_get([emu.partner_id.id])
+
+# Le canal public des trois utilisateurs, créé par bench_peer, qui en est
+# membre d'office.
+public = env["discuss.channel"].with_user(pair).channel_create("Bench channel", None)
+public.add_members(partner_ids=[telephone.partner_id.id, emu.partner_id.id])
+public = public.sudo()
+if public.channel_type != "channel":
+    raise Exception("Bench channel type: %s" % public.channel_type)
+presents = set(public.channel_member_ids.partner_id.ids)
+if presents != attendus:
+    raise Exception("Bench channel members: %s != %s" % (presents, attendus))
 
 env["project.project"].create(
     {"name": "Bench project", "privacy_visibility": "employees"}
@@ -483,12 +509,13 @@ def build_template(
             f" (see {p.log / 'odoo.log'})"
         )
 
-    log(f"{mb.TEMPLATE}: post-install (users, channel, project, STUN)")
+    log(f"{mb.TEMPLATE}: post-install (users, chats, channel, project, STUN)")
     env = dict(os.environ)
     env.update(
         {
             "BENCH_PHONE_PASSWORD": secrets["BENCH_PHONE_PASSWORD"],
             "BENCH_PEER_PASSWORD": secrets["BENCH_PEER_PASSWORD"],
+            "BENCH_EMU_PASSWORD": secrets["BENCH_EMU_PASSWORD"],
             "BENCH_BASE_URL": base_url,
             "BENCH_STUN_URI": stun_uri,
         }

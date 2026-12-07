@@ -912,16 +912,13 @@ class Bench:
         return ok, sortie
 
     def users(self):
-        """{identifiant: mot de passe} des deux utilisateurs du banc, lus
-        dans `bench.env` ("" pour un mot de passe pas encore tiré).
+        """{identifiant: mot de passe} des utilisateurs du banc (USERS),
+        lus dans `bench.env` ("" pour un mot de passe pas encore tiré).
         BenchError qui nomme le fichier quand il est illisible."""
         valeurs, probleme = mb.load_env(self.p.env)
         if probleme:
             raise mb.BenchError(probleme)
-        return {
-            mb.USERS[0]: valeurs.get("BENCH_PHONE_PASSWORD", ""),
-            mb.USERS[1]: valeurs.get("BENCH_PEER_PASSWORD", ""),
-        }
+        return {login: valeurs.get(mb.USER_PASSWORDS[login], "") for login in mb.USERS}
 
     # ─── Appareils ───────────────────────────────────────────────────────
 
@@ -1340,9 +1337,7 @@ class Bench:
         valeurs, probleme = mb.load_env(self.p.env)
         if probleme:
             raise mb.BenchError(probleme)
-        if not (
-            valeurs.get("BENCH_PHONE_PASSWORD") and valeurs.get("BENCH_PEER_PASSWORD")
-        ):
+        if not all(valeurs.get(v) for v in mb.USER_PASSWORDS.values()):
             raise mb.BenchError("bench.env has no user passwords yet: c creates them")
         _version, probleme = self.webview(serial)
         if probleme:

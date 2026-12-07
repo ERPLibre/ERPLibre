@@ -2410,10 +2410,18 @@ class TestBench(BenchCase):
         mb.write_env(
             self.p,
             self.p.env,
-            {"BENCH_PHONE_PASSWORD": "invented-a", "BENCH_PEER_PASSWORD": "invented-b"},
+            {
+                "BENCH_PHONE_PASSWORD": "invented-a",
+                "BENCH_PEER_PASSWORD": "invented-b",
+                "BENCH_EMU_PASSWORD": "invented-c",
+            },
         )
         self.assertEqual(
-            {"bench_phone": "invented-a", "bench_peer": "invented-b"},
+            {
+                "bench_phone": "invented-a",
+                "bench_peer": "invented-b",
+                "bench_emu": "invented-c",
+            },
             self.bench(reseau()).users(),
         )
 
@@ -2491,6 +2499,7 @@ class TestBenchDevices(BenchCase):
             {
                 "BENCH_PHONE_PASSWORD": "invented-phone-pw",
                 "BENCH_PEER_PASSWORD": "invented-peer-pw",
+                "BENCH_EMU_PASSWORD": "invented-emu-pw",
                 "BENCH_NTFY_TOKEN": "tk_invented",
                 "BENCH_NTFY_PREFIX": "invented",
             },
@@ -2847,13 +2856,28 @@ class TestBenchDevices(BenchCase):
         self.banc_demarre()
         self.p.env.write_text(
             "BENCH_PHONE_PASSWORD=invented-phone-pw\n"
-            "BENCH_PEER_PASSWORD=invented-peer-pw\n",
+            "BENCH_PEER_PASSWORD=invented-peer-pw\n"
+            "BENCH_EMU_PASSWORD=invented-emu-pw\n",
             encoding="utf-8",
         )
         bench = self.bench(appareils())
         with self.assertRaisesRegex(mb.BenchError, "chat_push"):
             bench.run(["chat_push"], TELEPHONE)
         self.popen.assert_not_called()
+
+    def test_scenarios_need_every_user_password(self):
+        # Un bench.env antérieur au troisième utilisateur n'a pas son mot
+        # de passe : le lancement est refusé avant d'écrire quoi que ce soit.
+        self.banc_demarre()
+        self.p.env.write_text(
+            "BENCH_PHONE_PASSWORD=invented-phone-pw\n"
+            "BENCH_PEER_PASSWORD=invented-peer-pw\n",
+            encoding="utf-8",
+        )
+        with self.assertRaisesRegex(mb.BenchError, "no user passwords"):
+            self.bench(appareils()).run(["create_and_sync"], TELEPHONE)
+        self.popen.assert_not_called()
+        self.assertFalse(self.p.uia_env.exists())
 
     def test_prerequisites_list_the_full_commands(self):
         self.banc_demarre()
