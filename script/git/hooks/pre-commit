@@ -118,6 +118,42 @@ def refuser(branche: str) -> None:
     )
 
 
+def tronque(lignes, plafond=PLAFOND):
+    """Le rapport de check_comment_hygiene ramené à `plafond` trouvailles.
+
+    Les 🔴 passent avant les 🟡 : un fichier de test lu jusqu'à ses chaînes
+    porte souvent des dizaines de signaux, et couper dans l'ordre des lignes
+    cacherait la trouvaille qui compte. Chaque trouvaille gardée garde son
+    fichier, l'ordre du rapport est conservé, et la ligne de totaux reste.
+    """
+    if len(lignes) <= plafond:
+        return lignes
+    total = lignes[-1] if lignes[-1] and not lignes[-1].startswith(" ") else ""
+    corps = [ligne for ligne in (lignes[:-1] if total else lignes) if ligne.strip()]
+    entrees, fichier = [], ""
+    for ligne in corps:
+        if ligne.startswith(" "):
+            entrees.append((fichier, ligne))
+        else:
+            fichier = ligne
+    ordre = sorted(range(len(entrees)), key=lambda i: "🔴" not in entrees[i][1])
+    gardees = set(ordre[:plafond])
+    rendu, courant = [], None
+    for i, (fichier, ligne) in enumerate(entrees):
+        if i not in gardees:
+            continue
+        if fichier != courant:
+            rendu.append(fichier)
+            courant = fichier
+        rendu.append(ligne)
+    reste = len(entrees) - len(gardees)
+    if reste:
+        rendu.append(f"  … et {reste} trouvaille(s) de plus")
+    if total:
+        rendu += ["", total]
+    return rendu
+
+
 def commentaires() -> int:
     if not OUTIL.is_file():
         return 0
@@ -146,10 +182,7 @@ def commentaires() -> int:
     if sortie.returncode != 1 or not sortie.stdout.strip():
         return 0
 
-    lignes = sortie.stdout.rstrip("\n").split("\n")
-    trop = len(lignes) - PLAFOND
-    if trop > 0:
-        lignes = lignes[:PLAFOND] + [f"  … et {trop} lignes de plus"]
+    lignes = tronque(sortie.stdout.rstrip("\n").split("\n"))
 
     print(
         "\n  ⓘ commentaires à relire dans ce que vous committez\n",
@@ -158,7 +191,7 @@ def commentaires() -> int:
     for ligne in lignes:
         print(f"   {ligne}", file=sys.stderr)
     print(
-        "\n  🔴 identifiant : à retirer. 🟡 récit : à relire — un fait durable"
+        "\n  🔴 identifiant : à retirer. 🟡 récit, chaîne : à relire — un fait durable"
         "\n     reste, l'incident où on l'a vu part."
         "\n  La règle : .claude/rules/04-code-conventions.md"
         "\n  Le commit n'est PAS bloqué. Corrigez ce que vous touchez.\n",

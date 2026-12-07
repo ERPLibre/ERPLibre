@@ -285,6 +285,77 @@ class TestCeQuiEstLu(unittest.TestCase):
         )
 
 
+class TestLesChainesDesTests(unittest.TestCase):
+    """Un gabarit de test copié d'une vraie configuration porte ses adresses
+    et ses comptes dans des CHAÎNES, qu'aucun commentaire ne cite."""
+
+    GABARIT = 'CONFIG = """Host poste\n    HostName 10.77.3.21\n    User admin\n"""\n'
+
+    def _inspect(self, source, chemin="test/test_x.py", termes=()):
+        return hygiene.inspect(chemin, source=source, termes=list(termes))
+
+    def test_une_adresse_privee_dun_gabarit_est_a_relire(self):
+        trouvailles = self._inspect(self.GABARIT)
+        self.assertEqual(
+            [(2, "chaîne", "adresse")],
+            [(f["line"], f["kind"], f["pattern"]) for f in trouvailles],
+        )
+
+    def test_hors_des_tests_les_chaines_ne_sont_pas_lues(self):
+        self.assertEqual([], self._inspect(self.GABARIT, chemin="script/x.py"))
+
+    def test_un_dossier_de_tests_compte_aussi(self):
+        self.assertTrue(self._inspect(self.GABARIT, chemin="addon/tests/common.py"))
+
+    def test_une_adresse_documentaire_passe(self):
+        self.assertEqual([], self._inspect('X = "198.51.100.7"\n'))
+
+    def test_un_compte_dans_une_chaine(self):
+        trouvailles = self._inspect('X = "/home/quelquun/.ssh/id"\n')
+        self.assertEqual(
+            {("chaîne", "compte")}, {(f["kind"], f["pattern"]) for f in trouvailles}
+        )
+
+    def test_un_courriel_dans_une_chaine_passe(self):
+        """Les tests en inventent des centaines sur des domaines fictifs."""
+        self.assertEqual([], self._inspect('X = "ana@exemple.ca"\n'))
+
+    def test_un_terme_prive_dans_une_chaine_est_une_trouvaille(self):
+        trouvailles = self._inspect('X = "base AcmeCorp"\n', termes=["acmecorp"])
+        self.assertEqual({"identifiant"}, genres(trouvailles))
+
+    def test_la_ligne_est_celle_du_source(self):
+        """Échappements, continuations et littéraux juxtaposés : la ligne
+        pointée porte l'adresse, telle qu'elle est écrite."""
+        source = (
+            'A = "\\n\\n\\n10.77.3.21"\n'
+            'B = ("a"\n     "10.77.3.22")\n'
+            'C = "x\\\ny\\\n10.77.3.23"\n'
+            'D = f"{1} 10.77.3.24"\n'
+        )
+        trouvailles = self._inspect(source)
+        self.assertEqual(
+            [
+                (1, "10.77.3.21"),
+                (3, "10.77.3.22"),
+                (6, "10.77.3.23"),
+                (7, "10.77.3.24"),
+            ],
+            [(f["line"], f["excerpt"]) for f in trouvailles],
+        )
+        lignes = source.split("\n")
+        for f in trouvailles:
+            self.assertIn(f["excerpt"], lignes[f["line"] - 1])
+
+    def test_une_docstring_nest_lue_quune_fois(self):
+        source = '"""Copie de 10.77.3.21."""\n'
+        trouvailles = self._inspect(source)
+        self.assertEqual(
+            [("identifiant", "adresse")],
+            [(f["kind"], f["pattern"]) for f in trouvailles],
+        )
+
+
 class TestLePerimetre(unittest.TestCase):
     def test_le_code_tiers_est_hors_perimetre(self):
         for chemin in (
@@ -407,6 +478,29 @@ class TestLeHook(unittest.TestCase):
         r = self._lancer_dans(racine)
         self.assertEqual(0, r.returncode)
         self.assertEqual("", r.stderr.strip())
+
+    def test_au_plafond_les_trouvailles_passent_avant_les_signaux(self):
+        """Des dizaines de 🟡 « chaîne » ne cachent ni le 🔴 ni le total."""
+        import importlib.util
+        from importlib.machinery import SourceFileLoader
+
+        chargeur = SourceFileLoader("hook_pre_commit", self.HOOK)
+        spec = importlib.util.spec_from_loader("hook_pre_commit", chargeur)
+        hook = importlib.util.module_from_spec(spec)
+        chargeur.exec_module(hook)
+        lignes = ["test/test_x.py"]
+        lignes += [f"  🟡 {n:>5}  adresse     10.77.3.{n}" for n in range(1, 30)]
+        lignes += [
+            "  🔴    40  compte      /home/quelquun/",
+            "",
+            "1 identifiant, 29 à relire",
+        ]
+        rendu = hook.tronque(lignes, plafond=5)
+        self.assertEqual("test/test_x.py", rendu[0])
+        self.assertIn("  🔴    40  compte      /home/quelquun/", rendu)
+        self.assertEqual("1 identifiant, 29 à relire", rendu[-1])
+        self.assertIn("  … et 25 trouvaille(s) de plus", rendu)
+        self.assertEqual(5, sum(1 for ligne in rendu if "🟡" in ligne or "🔴" in ligne))
 
     def test_il_sort_en_zero_hors_branche_protegee(self):
         # Un dépôt jetable sur une branche dev/ : le résultat ne dépend pas
