@@ -2676,7 +2676,7 @@ TRANSLATIONS = {
         "en": "⬇  Download database to create backup (.zip)",
     },
     "Restore from backup (.zip)": {
-        "fr": "♻  Restaurer a partir d'une sauvegarde (.zip)",
+        "fr": "♻  Restaurer à partir d'une sauvegarde (.zip)",
         "en": "♻  Restore from backup (.zip)",
     },
     "Create backup (.zip)": {
@@ -15642,6 +15642,36 @@ TRANSLATIONS = {
         "\n  The manual: conf/template_claude_commands_commit.md"
         "\n  Override for a legitimate case: git commit --no-verify\n",
     },
+    "commit refused on the {branch} branch": {
+        "fr": "commit refusé sur la branche {branch}",
+        "en": "commit refused on the {branch} branch",
+    },
+    "  Work goes on a dev/<name> branch, merged into {branch} with"
+    " --no-ff. The staged changes follow the new branch:\n"
+    "\n    git switch -c dev/<name>\n"
+    "    git commit\n"
+    "    git switch {branch}\n"
+    "    git merge --no-ff dev/<name>\n"
+    "\n  The rule: .claude/rules/04-code-conventions.md"
+    "\n  Override for a legitimate case: git commit --no-verify\n": {
+        "fr": "  Le travail se fait sur une branche dev/<nom>, fusionnée dans"
+        " {branch} avec --no-ff. Les changements indexés suivent la nouvelle"
+        " branche :\n"
+        "\n    git switch -c dev/<nom>\n"
+        "    git commit\n"
+        "    git switch {branch}\n"
+        "    git merge --no-ff dev/<nom>\n"
+        "\n  La règle : .claude/rules/04-code-conventions.md"
+        "\n  Passer outre pour un cas légitime : git commit --no-verify\n",
+        "en": "  Work goes on a dev/<name> branch, merged into {branch} with"
+        " --no-ff. The staged changes follow the new branch:\n"
+        "\n    git switch -c dev/<name>\n"
+        "    git commit\n"
+        "    git switch {branch}\n"
+        "    git merge --no-ff dev/<name>\n"
+        "\n  The rule: .claude/rules/04-code-conventions.md"
+        "\n  Override for a legitimate case: git commit --no-verify\n",
+    },
     "up to date": {
         "fr": "à jour",
         "en": "up to date",
@@ -20194,6 +20224,10 @@ TRANSLATIONS = {
     "By file name, from image_db": {
         "fr": "Par nom de fichier, depuis image_db",
         "en": "By file name, from image_db",
+    },
+    "By path, a backup kept outside the checkout (no cache)": {
+        "fr": "Par chemin, une sauvegarde gardée hors du checkout (sans cache)",
+        "en": "By path, a backup kept outside the checkout (no cache)",
     },
     "Browse image_db": {
         "fr": "Parcourir image_db",

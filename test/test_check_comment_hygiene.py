@@ -350,7 +350,10 @@ class TestLaLigneDeCommande(unittest.TestCase):
 
 
 class TestLeHook(unittest.TestCase):
-    """Le hook informe : il ne bloque jamais un commit sur du style."""
+    """Le rapport d'hygiène informe : il ne bloque jamais un commit sur du
+    style. Le seul refus du hook vise un commit écrit sur master
+    (test_git_hook_pre_commit) ; ces tests lancent le hook dans un dépôt
+    jetable que ce refus ne vise pas : sans commit, ou sur une branche dev/."""
 
     HOOK = os.path.join(
         os.path.dirname(__file__), "..", "script", "git", "hooks", "pre-commit"
@@ -405,8 +408,30 @@ class TestLeHook(unittest.TestCase):
         self.assertEqual(0, r.returncode)
         self.assertEqual("", r.stderr.strip())
 
-    def test_il_sort_toujours_en_zero(self):
-        r = subprocess.run([sys.executable, self.HOOK], capture_output=True, text=True)
+    def test_il_sort_en_zero_hors_branche_protegee(self):
+        # Un dépôt jetable sur une branche dev/ : le résultat ne dépend pas
+        # de la branche du checkout qui lance la suite.
+        racine = self._depot_jetable("# vécu sur la copie\nX = 1\n")
+        for commande in (
+            ["git", "checkout", "-q", "-b", "dev/exemple"],
+            [
+                "git",
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@exemple.invalid",
+                "commit",
+                "-q",
+                "--no-verify",
+                "-m",
+                "x",
+            ],
+        ):
+            subprocess.run(commande, cwd=racine, check=True, capture_output=True)
+        with open(os.path.join(racine, "exemple.py"), "a", encoding="utf-8") as fh:
+            fh.write("# vécu une seconde fois\n")
+        subprocess.run(["git", "add", "exemple.py"], cwd=racine, check=True)
+        r = self._lancer_dans(racine)
         self.assertEqual(0, r.returncode, r.stderr)
 
 

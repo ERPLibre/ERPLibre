@@ -31,8 +31,9 @@ To access a new repo, add a `<project>` for it, and its `<remote>` if the organi
 `./manifest/git_manifest_odoo<version>.xml`, then:
 
 ```bash
-git checkout -b NEW_BRANCH
-git commit -am "Add new repo"
+git switch -c dev/add_repo master
+git add manifest/git_manifest_odoo$(cat .odoo-version).xml
+git commit -m "[ADD] manifest: add the <organisation>_<repository> repository"
 ./script/install/install_locally_dev.sh
 ./script/poetry/poetry_update.py
 ```

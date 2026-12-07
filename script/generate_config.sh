@@ -156,6 +156,17 @@ if [[ ${EL_MINIMAL_ADDONS} = "False" ]]; then
     printf "${EL_HOME_ODOO_PROJECT}/addons/odoomates_odooapps," >> "${EL_CONFIG_FILE}"
     printf "${EL_HOME_ODOO_PROJECT}/addons/openeducat_openeducat_erp," >> "${EL_CONFIG_FILE}"
 fi
+# Les dépôts que seul un manifeste privé déclare : git_tool.py les écrit
+# dans ce fichier ignoré, un chemin relatif à EL_HOME par ligne, et jamais
+# ici. Ce fichier-ci est suivi : il se publie avec le dépôt public.
+EL_ADDONS_PATH_PRIVATE="${EL_HOME}/private/conf/addons_path_private.txt"
+if [[ ${EL_MINIMAL_ADDONS} = "False" && -f "${EL_ADDONS_PATH_PRIVATE}" ]]; then
+    while IFS= read -r chemin_prive || [[ -n "${chemin_prive}" ]]; do
+        if [[ -n "${chemin_prive}" ]]; then
+            printf "%s," "${EL_HOME}/${chemin_prive}" >> "${EL_CONFIG_FILE}"
+        fi
+    done < "${EL_ADDONS_PATH_PRIVATE}"
+fi
 printf "\n" >> "${EL_CONFIG_FILE}"
 
 printf "max_cron_threads = 2\n" >> "${EL_CONFIG_FILE}"

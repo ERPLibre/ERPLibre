@@ -58,7 +58,7 @@ class TestLesOrphelins(unittest.TestCase):
             mock.patch.object(
                 mr,
                 "projets_github",
-                side_effect=lambda v, d=None: ({}, par_version[v]),
+                side_effect=lambda v, d=None, r=None: ({}, par_version[v]),
             ),
         ):
             self.assertEqual(

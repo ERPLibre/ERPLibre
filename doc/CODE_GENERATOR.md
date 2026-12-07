@@ -246,7 +246,7 @@ make config_gen_all
 
 ## Create your first `Code_Generator`
 
-Edit [Code Generator Demo](./../addons/TechnoLibre_odoo-code-generator/code_generator_demo/hooks.py) and update `# TODO HUMAN:`
+Edit `odoo<V>/addons/TechnoLibre_odoo-code-generator-template/code_generator_demo/hooks.py` and update `# TODO HUMAN:`
 
 ### Generate a `Template`
 
@@ -398,21 +398,17 @@ TODO
 make test
 ```
 
-TODO
+A target passes when it changes nothing: each target regenerates modules into
+`odoo<V>/addons/TechnoLibre_odoo-code-generator-template` (and `OCA_server-tools/auto_backup`), then
+`check_git_change_code_generator.sh` prints PASS or FAIL from `git status` of that repository. Commit or stash that
+repository's changes first: each target runs the same check before regenerating, and fails at once on uncommitted
+changes. `make clean_code_generator_template` reverts the changes that are only a date.
 
 ```bash
-make test_code_generator_generation
-```
-
-TODO
-
-```bash
-make test_code_generator_generation_extra
-```
-TODO
-
-```bash
-make test_code_generator_template
+make test_code_generator_generation            # the demos, demo_internal_inherit, auto_backup
+make test_code_generator_generation_template   # templates: demo_portal, demo_internal_inherit, demo_sysadmin_cron
+make test_odoo_scenario S=<name>               # one scenario of script/test/config_testcase.odoo<V>.json
+make clean_code_generator_template
 ```
 
 ## Comments in generated code

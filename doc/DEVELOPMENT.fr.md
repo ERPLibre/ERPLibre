@@ -62,15 +62,23 @@ dépôts se forkent un à la fois.
 
 ## Déplacer une base de données de la prod vers le dev
 
-Copiez l'image de la base de données dans `./image_db/prod_client.zip` et exécutez `make db_restore_prod_client`. Cela va créer une
-base de données
-nommée `prod_client` prête à tester.
+Gardez la sauvegarde d'un client **hors du checkout** : `image_db/` est le clone d'un dépôt public. Une restauration
+REMPLACE la base cible : listez-les d'abord par `./odoo_bin.sh db list`, et ne nommez jamais une copie `test_*`, que
+`make db_drop_test` supprime.
 
-Lorsque vous déplacez une base de données de la prod vers votre environnement de dev, vous voulez supprimer les serveurs de courriel, les sauvegardes et installer l'utilisateur de test
-afin de tester la base de données. Exécutez :
+TODO › Exécution › Database › Restaurer à partir d'une sauvegarde (.zip), avec un chemin (choix `[2]`), fait ceci : il
+restaure avec la neutralisation d'Odoo (Odoo 16 et suivants), sans copie `_cache_`, puis `update_prod_to_dev.sh`
+installe `user_test` (admin devient test/test), `disable_mail_server`, `disable_payment_provider`, et
+`disable_auto_backup` quand `auto_backup` est installé, puis les désinstalle : leur effet reste. Ces modules vivent dans
+`odoo<version>/addons/MathBenTech_development`, qui doit être dans `addons_path` : un `addons_path` réduit aux dépôts
+d'une sauvegarde le garde par
+`git_repo_update_group.py --from_backup_path <zip> --add_repo odoo<version>/addons/MathBenTech_development`.
 
 ```bash
-./script/database/migrate_prod_to_test.sh DATABASE
+make db_restore_prod_client BACKUP=~/backups/client.zip DB=client   # creates client_neutralize
+# or step by step:
+./script/database/db_restore.py -d client_neutralize --image ~/backups/client.zip --neutralize --ignore_cache
+./script/addons/update_prod_to_dev.sh client_neutralize
 ```
 
 ## Changer les urls git de https vers Git
@@ -135,7 +143,7 @@ la version quand l'hôte l'a, sinon sa branche par défaut (`main`, par exemple)
 sans identifiants s'ajoute quand même, sans vérification ni gel. Le projet est déclaré avec le remote de son
 organisation, à `odoo<version>/addons/<organisation>_<dépôt>`, gelé sur la tête de la branche quand le manifeste est
 gelé ; un dépôt GitHub public se voit ensuite proposer un fork. Un dépôt déjà dans l'un ou l'autre manifeste est refusé.
-Committez `manifest/` ou `private/`, puis synchronisez les dépôts pour le cloner.
+Committez `manifest/`, ou `private/` sur un dépôt privé seulement, puis synchronisez les dépôts pour le cloner.
 
 Ajouter un dépôt depuis un répertoire existant liste les clones git sous les `odoo<version>/` installés qu'aucun
 manifeste ne déclare, prend un chemin tapé, ou ouvre le navigateur de fichiers sur Entrée. Sans réseau, il lit dans le clone son URL, la branche qu'il suit et son
@@ -154,7 +162,7 @@ Les mêmes outils tournent sans le menu :
 ./.venv.erplibre/bin/python ./script/git/manifest_repo.py add https://github.com/MonOrg/mes-addons --private
 
 # Déclarer un clone qui existe déjà, à son chemin et sur sa branche suivie, puis le mettre de côté pour que repo le reclone
-./.venv.erplibre/bin/python ./script/git/manifest_repo.py add-local odoo18.0/addons/addons --private --set-aside
+./.venv.erplibre/bin/python ./script/git/manifest_repo.py add-local odoo18.0/addons/MonOrg_mes-addons --private --set-aside
 
 # Forker le dépôt dans une organisation par l'API, puis faire prendre le fork au manifeste de la version active
 ./.venv.erplibre/bin/python ./script/git/manifest_repo.py fork OCA_l10n-switzerland --organisation MonOrg
@@ -213,6 +221,51 @@ branches fusionnées d'un clone et les supprime avec `--apply`, sur les remotes 
 GitHub, quand le parent GitHub du fork est l'amont déclaré. `token` donne les portées et l'adhésion du jeton ;
 `orphans` liste les forks d'une organisation qu'aucun manifeste ne clone plus. Chacun est aussi dans TODO › Exécution ›
 Répertoire git.
+
+## Les modules d'un client : de odoo<V>/addons/addons au manifeste privé
+
+Les addons d'un client vivent à l'un de deux endroits. `odoo<version>/addons/addons` est toujours dans `addons_path` (la
+ligne `addons_path` de `script/generate_config.sh`), ignoré par le `.gitignore` d'ERPLibre et monté par
+`docker-compose.yml` (`make docker_run_daemon`) : un projet y démarre. Il passe au manifeste privé dès qu'il doit vivre
+sur une autre machine, être gelé, ou compter plus d'un dépôt. Le manifeste privé est versionné dans `private/`, gelé
+comme les manifestes publics et cloné par `repo sync`, mais `docker-compose.yml` ne le monte pas.
+
+1. Donnez au dépôt un remote privé et poussez-le : `manifest_repo.py add-local` (étape 3) lit son URL dans le clone, et
+   ne gèle qu'un HEAD que la branche distante contient.
+2. Déplacez-le au chemin que donnerait `manifest_repo.py add`, `odoo<version>/addons/<organisation>_<dépôt>`, et recréez
+   un `addons/addons` vide, qui reste dans `addons_path`. Ne déclarez pas `odoo<version>/addons/addons` lui-même : repo
+   le prendrait en charge, et le prochain projet n'aurait plus d'endroit libre où démarrer.
+3. Déclarez-le par `add-local --private`. Il écrit `private/manifest/git_manifest_private_odoo<version>.xml`, le seul
+   fichier privé dont la fusion des manifestes applique les révisions gelées, avec `groups="addons,odoo<version>"` sur
+   le projet, et inscrit ce fichier dans `private/default_git_manifest.csv`, sans quoi la fusion l'ignore. `--set-aside`
+   renomme le clone en `.<nom>.avant_repo`, gardé, puis laisse repo le recloner ; supprimez la copie gardée une fois le
+   nouveau clone vérifié.
+4. Régénérez la configuration. `make config_gen_all` lit le manifeste FUSIONNÉ,
+   `.repo/local_manifests/erplibre_manifest.xml` : `--set-aside` le régénère, un `add-local` seul non. Sans
+   `--set-aside`, lancez d'abord `manifest_repo.py sync <chemin>` (ou `make repo_configure_all FREEZE=1` sur un checkout
+   gelé) ; sinon le dépôt sort d'`addons_path` et la génération le nomme dans un WARNING. Un dépôt que seul un manifeste
+   privé déclare est écrit dans `private/conf/addons_path_private.txt`, ignoré par git, que `script/generate_config.sh`
+   lit après sa propre liste : le `generate_config.sh` suivi ne le nomme jamais.
+5. Gelez-le plus tard par `make repo_freeze`, qui écrit aussi le manifeste privé, ou par `manifest_repo.py refreeze
+   <chemin>`. Les commandes de `manifest_repo.py` qui cherchent un projet par son chemin, dont `refreeze`, `remove`,
+   `sync`, `branch`, `upstream`, `prune` et `pr`, lisent le manifeste privé après les manifestes publics.
+6. Committez le manifeste privé et le CSV sur un dépôt privé seulement : ils nomment l'organisation du client et son
+   URL. `make ssh_push`, qui copie les fichiers d'ERPLibre vers un hôte par rsync, laisse `private/` et `.git/` de
+   côté ; copiez `private/` sur un hôte déployé qui porte déjà un clone git d'ERPLibre, avant son
+   `make repo_configure_all`.
+
+Un manifeste privé écrit à la main exige `groups` avec `odoo<version>` sur chaque `<project>` : sans lui, le projet est
+écarté de `addons_path`, et la génération de la configuration le nomme dans un WARNING.
+
+```bash
+git -C odoo18.0/addons/addons remote add origin <private URL>
+git -C odoo18.0/addons/addons push -u origin 18.0
+mv odoo18.0/addons/addons odoo18.0/addons/MyOrg_my-addons && mkdir odoo18.0/addons/addons
+./.venv.erplibre/bin/python ./script/git/manifest_repo.py add-local odoo18.0/addons/MyOrg_my-addons --private --version 18.0 --set-aside
+make config_gen_all
+git status --short script/generate_config.sh   # stays empty
+git remote -v                                  # a private remote, before committing private/
+```
 
 ## Retirer auto_install d'un dépôt d'addons
 
@@ -314,12 +367,24 @@ make install_dev
 ./.venv.$(cat ".erplibre-version" | xargs)/bin/poetry lock --no-update
 ```
 
-# Commit
+# Branches et commits
 
-Utilisez ce format de commit :
+Le travail se fait sur une branche `dev/<nom>` tirée de `master`, puis fusionnée dans `master` par `git merge --no-ff`.
+Installez les hooks de `script/git/hooks` une fois par clone avec `git config core.hooksPath script/git/hooks` :
+`pre-commit` refuse un commit écrit directement sur `master`, mais conclure une fusion, un cherry-pick, un revert ou un
+rebase passe ; `commit-msg` refuse un message hors convention. `git commit --no-verify` est le contournement d'un cas
+légitime.
+
+Le message est `[TAG] scope: subject` (portée : sujet), sujet en anglais, 72 caractères au plus. La règle est dans
+`.claude/rules/04-code-conventions.md`, le mode d'emploi dans `conf/template_claude_commands_commit.md`.
 
 ```bash
-git commit -am "[#ticket] subject: short sentence"
+git config core.hooksPath script/git/hooks
+git switch -c dev/my_change master
+git add path/of/the/file
+git commit -m "[FIX] scope: short sentence in English"
+git switch master
+git merge --no-ff dev/my_change
 ```
 
 # Formatage du code

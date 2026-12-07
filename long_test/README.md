@@ -234,7 +234,7 @@ pycups, mysqlclient — the absence of the HTML manuals, and Odoo answering.
 ERPLibre there, it does not install the system.
 
 It clones from the **published** repository, on the branch asked for
-(`develop` by default). That is deliberate — the test measures what a user
+(`master` by default). That is deliberate — the test measures what a user
 receives, not what a local checkout holds. Say it before running: a fix still
 on an unmerged branch is *not* in the VM, and the test will fail on whatever
 that fix repairs.

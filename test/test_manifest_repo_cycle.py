@@ -215,5 +215,110 @@ class TestLaLigneDeCommande(Base):
         self.assertEqual(executer.call_args.args[0][1][-1], "odoo18.0/addons/OCA_ai")
 
 
+PRIVE = """<?xml version="1.0" encoding="UTF-8" ?>
+<manifest>
+    <remote name="Exemple" fetch="https://git.exemple.invalid/Exemple/" />
+    <project
+        name="modules_exemple.git"
+        revision="18.0"
+        path="odoo18.0/addons/Exemple_modules_exemple"
+        remote="Exemple"
+        groups="addons,odoo18.0"
+    />
+</manifest>
+"""
+
+
+class TestLeManifestePrive(Base):
+    """Un projet du seul manifeste privé : chaque commande qui cherche un
+    projet par son chemin le trouve quand elle connaît la racine."""
+
+    CHEMIN = "odoo18.0/addons/Exemple_modules_exemple"
+    clone = TestRegeler.clone
+
+    def setUp(self):
+        super().setUp()
+        self.prive = os.path.join(self.racine, mr.chemin_prive("18.0"))
+        os.makedirs(os.path.dirname(self.prive))
+        with open(self.prive, "w") as fh:
+            fh.write(PRIVE)
+
+    def lire_prive(self):
+        with open(self.prive) as fh:
+            return fh.read()
+
+    def test_found_with_the_root_only(self):
+        with self.assertRaises(ValueError):
+            mr.trouver_projet("18.0", "Exemple_modules_exemple")
+        remotes, projet = mr.trouver_projet(
+            "18.0", "Exemple_modules_exemple", racine=self.racine
+        )
+        self.assertEqual(projet["path"], self.CHEMIN)
+        self.assertIn("Exemple", remotes)
+        self.assertEqual(
+            mr.fichier_du_projet(
+                "18.0", "modules_exemple.git", self.CHEMIN, racine=self.racine
+            ),
+            self.prive,
+        )
+
+    def test_remove_edits_the_private_manifest(self):
+        avant = self.lire()
+        fichier, _p, remote = mr.retirer_depot(
+            "18.0", "Exemple_modules_exemple", racine=self.racine
+        )
+        self.assertEqual(fichier, self.prive)
+        self.assertEqual(remote, "Exemple")
+        self.assertNotIn("modules_exemple.git", self.lire_prive())
+        self.assertEqual(self.lire(), avant)
+
+    def test_refreeze_writes_the_private_manifest(self):
+        avant = self.lire()
+        _c, tete = self.clone(self.CHEMIN)
+        res = mr.regeler("18.0", "Exemple_modules_exemple", self.racine)
+        self.assertEqual(res["fichier"], self.prive)
+        self.assertIn(f'freeze-revision="{tete}"', self.lire_prive())
+        self.assertEqual(self.lire(), avant)
+
+    def test_the_command_line_sees_the_private_project(self):
+        with (
+            mock.patch.object(mr, "_racine", return_value=self.racine),
+            mock.patch.object(mr, "executer", return_value=0) as executer,
+        ):
+            self.assertEqual(
+                mr.main(["sync", "Exemple_modules_exemple", "--version", "18.0"]), 0
+            )
+            self.assertEqual(executer.call_args.args[0][1][-1], self.CHEMIN)
+            with mock.patch("builtins.print"):
+                self.assertEqual(
+                    mr.main(["remove", "Exemple_modules_exemple", "--version", "18.0"]),
+                    0,
+                )
+        self.assertNotIn("modules_exemple.git", self.lire_prive())
+
+    def test_a_fork_only_the_private_manifest_clones_is_not_orphan(self):
+        with open(self.prive, "w") as fh:
+            fh.write(
+                PRIVE.replace(
+                    "https://git.exemple.invalid/Exemple/",
+                    "https://github.com/Exemple/",
+                )
+            )
+        client = mock.Mock()
+        client.depots_du_compte.return_value = [
+            {"full_name": "Exemple/modules_exemple", "fork": True},
+            {"full_name": "Exemple/abandonne", "fork": True},
+        ]
+        orphelins, _archives = mr.forks_orphelins(client, "Exemple", racine=self.racine)
+        self.assertEqual([d["full_name"] for d in orphelins], ["Exemple/abandonne"])
+
+    def test_the_fork_menu_lists_its_clone(self):
+        from script.todo import git_fork_menu
+
+        self.clone(self.CHEMIN)
+        _r, liste = git_fork_menu.clones("18.0", racine=self.racine)
+        self.assertIn(self.CHEMIN, [p["path"] for p in liste])
+
+
 if __name__ == "__main__":
     unittest.main()

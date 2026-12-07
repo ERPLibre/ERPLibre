@@ -76,9 +76,9 @@ SUGGESTION
     parser.add_argument(
         "--image",
         help=(
-            "Image name to restore, from directory image_db, filename without"
-            " '.zip'. Example, use odoo12.0_base to use image"
-            " odoo12.0_base.zip. Default value is odoo12.0_base"
+            "Image to generate: a key of conf/module_list_image_db_odoo.json,"
+            " written as image_db/<image>.zip. Default: odoo<V>_base, V"
+            " from --odoo_version or else .odoo-version."
         ),
     )
     parser.add_argument(

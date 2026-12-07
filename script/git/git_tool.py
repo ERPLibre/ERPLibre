@@ -30,6 +30,13 @@ EL_GITHUB_TOKEN = "EL_GITHUB_TOKEN"
 DEFAULT_PROJECT_NAME = "ERPLibre"
 DEFAULT_WEBSITE = "erplibre.ca"
 DEFAULT_REMOTE_URL = "https://github.com/ERPLibre/ERPLibre.git"
+# La liste des manifestes privés que la fusion lit, colonne « filepath ».
+PRIVATE_MANIFEST_LIST = os.path.join("private", "default_git_manifest.csv")
+# Les dépôts de addons_path que seul un manifeste privé déclare, un chemin
+# relatif à la racine par ligne. Ignoré par private/.gitignore (conf/) et
+# lu par script/generate_config.sh, qui est suivi : un chemin de dépôt
+# privé n'entre jamais dans un fichier que le dépôt public publie.
+PRIVATE_ADDONS_PATH_FILE = os.path.join("private", "conf", "addons_path_private.txt")
 # Les listes des manifestes qu'ERPLibre déclare pour lui-même, hors versions
 # d'Odoo : le mobile, le programme du deck, les jeux du Stream Deck et
 # l'extension GNOME, entre autres.
@@ -428,6 +435,95 @@ class GitTool:
         if url:
             webbrowser.open_new_tab(url)
 
+    @staticmethod
+    def _manifest_project_paths(filenames):
+        """Les « path » des <project> des fichiers `filenames` qui existent.
+        Un fichier illisible ne compte pas : il n'ajoute aucun chemin."""
+        paths = set()
+        for filename in filenames:
+            try:
+                with open(filename) as xml:
+                    manifest_data = xmltodict.parse(xml.read()).get("manifest")
+            except (OSError, xmltodict.expat.ExpatError):
+                continue
+            projects = (manifest_data or {}).get("project") or []
+            if isinstance(projects, dict):
+                projects = [projects]
+            paths.update(p.get("@path") for p in projects if p.get("@path"))
+        return paths
+
+    def private_only_paths(self, repo_path="."):
+        """Les chemins de projet que déclarent les manifestes privés (ceux de
+        private/default_git_manifest.csv) et qu'aucun manifeste de
+        manifest/ ne déclare : ceux qu'un fichier suivi ne doit pas nommer."""
+        csv_path = os.path.join(repo_path, PRIVATE_MANIFEST_LIST)
+        privates = []
+        if os.path.isfile(csv_path):
+            with open(csv_path, newline="") as f:
+                privates = [
+                    os.path.join(repo_path, row["filepath"])
+                    for row in csv.DictReader(f)
+                    if row.get("filepath")
+                ]
+        public_dir = os.path.join(repo_path, "manifest")
+        publics = (
+            [
+                os.path.join(public_dir, name)
+                for name in os.listdir(public_dir)
+                if name.endswith(".xml")
+            ]
+            if os.path.isdir(public_dir)
+            else []
+        )
+        return self._manifest_project_paths(privates) - self._manifest_project_paths(
+            publics
+        )
+
+    def paths_without_version_group(self, repo_path="."):
+        """Les projets sous odoo<V>/addons/ dont « groups » ne porte pas
+        odoo<V>, triés. get_repo_info les écarte, donc addons_path aussi :
+        le module y est introuvable sans qu'aucune erreur ne le dise."""
+        manifest_file = self.get_manifest_file(repo_path=repo_path)
+        if not manifest_file:
+            return []
+        if not os.path.isabs(manifest_file):
+            manifest_file = os.path.join(repo_path, manifest_file)
+        version = self.odoo_version_long
+        prefix = f"{version}/addons/"
+        res = []
+        try:
+            with open(manifest_file) as xml:
+                manifest_data = xmltodict.parse(xml.read()).get("manifest")
+        except (OSError, xmltodict.expat.ExpatError):
+            return []
+        projects = (manifest_data or {}).get("project") or []
+        if isinstance(projects, dict):
+            projects = [projects]
+        for project in projects:
+            path = project.get("@path") or ""
+            groups = (project.get("@groups") or "").split(",")
+            if path.startswith(prefix) and version not in groups:
+                res.append(path)
+        return sorted(res)
+
+    def private_paths_not_merged(self, repo_path="."):
+        """Les projets sous odoo<V>/addons/ que seul un manifeste privé
+        déclare et que le manifeste fusionné (get_manifest_file) ne porte
+        pas encore, triés. get_repo_info ne lit que la fusion : un tel dépôt
+        sort d'addons_path tant que la fusion n'est pas régénérée."""
+        manifest_file = self.get_manifest_file(repo_path=repo_path)
+        if not manifest_file:
+            return []
+        if not os.path.isabs(manifest_file):
+            manifest_file = os.path.join(repo_path, manifest_file)
+        prefix = f"{self.odoo_version_long}/addons/"
+        merged = self._manifest_project_paths([manifest_file])
+        return sorted(
+            path
+            for path in self.private_only_paths(repo_path)
+            if path.startswith(prefix) and path not in merged
+        )
+
     def generate_generate_config(
         self,
         repo_path=".",
@@ -437,9 +533,34 @@ class GitTool:
         add_repos=None,
         whitelist=None,
     ):
+        """Réécrit la liste des dépôts de addons_path de
+        script/generate_config.sh, et PRIVATE_ADDONS_PATH_FILE.
+
+        Un dépôt que seul un manifeste privé déclare va dans le second, que
+        generate_config.sh lit à la suite de sa liste : le premier est suivi
+        et public. Le second est supprimé quand aucun dépôt privé ne reste,
+        pour qu'un dépôt retiré ne reste pas dans addons_path.
+        """
         filename_locally = os.path.join(repo_path, "script/generate_config.sh")
         if not filter_group:
             filter_group = self.odoo_version_long
+        for path in self.paths_without_version_group(repo_path):
+            print(
+                f"{Fore.YELLOW}WARNING{Style.RESET_ALL}: {path} has no group"
+                f" {self.odoo_version_long} in its manifest and is left out of"
+                f' addons_path: add groups="addons,{self.odoo_version_long}"'
+                " to its <project>."
+            )
+        for path in self.private_paths_not_merged(repo_path):
+            print(
+                f"{Fore.YELLOW}WARNING{Style.RESET_ALL}: {path} is in a private"
+                " manifest but not in the merged manifest and is left out of"
+                " addons_path: run script/git/manifest_repo.py sync"
+                f" {path}, or make repo_configure_all FREEZE=1 on a frozen"
+                " checkout."
+            )
+        private_paths = self.private_only_paths(repo_path)
+        private_results = []
         all_repos = self.get_repo_info(repo_path=repo_path, filter_group=filter_group)
         if whitelist:
             repos = []
@@ -474,6 +595,9 @@ class GitTool:
                 if update_repo in deja:
                     continue
                 deja.add(update_repo)
+                if repo.get("path") in private_paths:
+                    private_results.append(repo.get("path"))
+                    continue
                 # str_repo = (
                 #     f'    printf "${{EL_HOME}}/{update_repo}," >> '
                 #     '"${EL_CONFIG_FILE}"\n'
@@ -532,6 +656,14 @@ class GitTool:
         # create file
         with open(filename_locally, mode="w") as file:
             file.writelines(all_lines)
+
+        private_file = os.path.join(repo_path, PRIVATE_ADDONS_PATH_FILE)
+        if private_results:
+            os.makedirs(os.path.dirname(private_file), exist_ok=True)
+            with open(private_file, mode="w") as file:
+                file.writelines(f"{path}\n" for path in private_results)
+        elif os.path.isfile(private_file):
+            os.remove(private_file)
 
     @staticmethod
     def str_insert(source_str, insert_str, pos):

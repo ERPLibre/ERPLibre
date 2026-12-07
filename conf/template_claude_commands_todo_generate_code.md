@@ -67,10 +67,11 @@ rewrites any `addons/` it is handed into `odoo<VERSION>/addons/`
 better than any list. Copy their shape.
 
 **Bootstrap rather than hand-roll.** `script/code_generator/new_project.py -d
-<git root dir> -m <module name>` creates a module; `create_from_existing_module.py`
-clones one. A module cloned from an existing one INHERITS its comments and
-docstrings — reread them before committing, a client or database name travels
-that way on its own.
+<git root dir> -m <module name>` creates a module; given a module that already
+exists there, it reads it into a template and regenerates it in place
+(`new_project.py:421-439`). A module regenerated from an existing one INHERITS
+its comments and docstrings — reread them before committing, a client or
+database name travels that way on its own.
 
 **Two rules bind every line you write**, and no tool checks either:
 - Nothing identifying outside `private/` — no customer or third-party
@@ -230,8 +231,10 @@ To run ONE test file inside a module, install the module first, then pass
 `make format`, the tests above, then `/commit` — which resolves the model,
 writes the `[TYPE] portée : sujet` subject under 72 characters, the bilingual
 body under ten lines per language, and the `Assisted-by:` trailer. The
-`commit-msg` hook REFUSES a message that breaks the mechanical part of that;
-the `pre-commit` hook only reports comments worth rereading and never blocks.
+`commit-msg` hook REFUSES a message that breaks the mechanical part of that.
+The `pre-commit` hook REFUSES a commit written directly on `master` — the
+work goes on a `dev/<name>` branch, merged with `--no-ff` — and otherwise
+only reports comments worth rereading.
 
 Stage by naming files. `git add -A` sweeps in `private/` and `tasks/`, which
 are untracked on purpose.

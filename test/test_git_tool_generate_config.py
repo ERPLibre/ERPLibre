@@ -11,6 +11,7 @@ dossier jetable ; les dépôts viennent d'un get_repo_info remplacé.
 """
 
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -100,6 +101,177 @@ class TestAddonsPathSansDoublon(unittest.TestCase):
     def test_a_repository_listed_twice_appears_once(self):
         entrees = self.generer(["odoo18.0/addons/OCA_sign", "odoo18.0/addons/OCA_sign"])
         self.assertEqual(entrees.count("/r/odoo18.0/addons/OCA_sign"), 1)
+
+
+PUBLIC = """<manifest>
+    <project name="sign.git" path="odoo18.0/addons/OCA_sign" groups="addons,odoo18.0" />
+</manifest>
+"""
+PRIVE = """<manifest>
+    <project name="m.git" path="odoo18.0/addons/Exemple_m" groups="addons,odoo18.0" />
+    <project name="sign.git" path="odoo18.0/addons/OCA_sign" groups="addons,odoo18.0" />
+</manifest>
+"""
+
+
+class TestDepotsPrives(unittest.TestCase):
+    """Un dépôt que seul un manifeste privé déclare n'entre pas dans
+    script/generate_config.sh, suivi et public, mais dans le fichier ignoré
+    private/conf/addons_path_private.txt, que le script lit."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.racine = self.tmp.name
+        for chemin, texte in (
+            ("script/generate_config.sh", GABARIT),
+            ("manifest/git_manifest_odoo18.0.xml", PUBLIC),
+            ("private/manifest/git_manifest_private_odoo18.0.xml", PRIVE),
+            (
+                "private/default_git_manifest.csv",
+                '"filepath"\nprivate/manifest/git_manifest_private_odoo18.0.xml\n',
+            ),
+        ):
+            os.makedirs(
+                os.path.join(self.racine, os.path.dirname(chemin)), exist_ok=True
+            )
+            Path(self.racine, chemin).write_text(texte)
+        self.prive = Path(self.racine, "private", "conf", "addons_path_private.txt")
+
+    def generer(self, chemins):
+        outil = GitTool.__new__(GitTool)
+        with (
+            mock.patch.object(
+                GitTool,
+                "odoo_version_long",
+                new_callable=mock.PropertyMock,
+                return_value="odoo18.0",
+            ),
+            mock.patch.object(
+                GitTool, "get_repo_info", return_value=[{"path": c} for c in chemins]
+            ),
+            mock.patch.object(GitTool, "get_manifest_file", return_value=""),
+            mock.patch("sys.stdout"),
+        ):
+            outil.generate_generate_config(repo_path=self.racine)
+        return Path(self.racine, "script", "generate_config.sh").read_text()
+
+    def test_a_private_only_repository_goes_to_the_ignored_file(self):
+        texte = self.generer(["odoo18.0/addons/OCA_sign", "odoo18.0/addons/Exemple_m"])
+        self.assertNotIn("Exemple_m", texte)
+        # Déclaré aussi par manifest/, OCA_sign reste dans le fichier suivi.
+        self.assertIn("addons/OCA_sign", texte)
+        self.assertEqual(self.prive.read_text(), "odoo18.0/addons/Exemple_m\n")
+
+    def test_the_ignored_file_goes_when_no_private_repository_remains(self):
+        self.generer(["odoo18.0/addons/Exemple_m"])
+        self.assertTrue(self.prive.exists())
+        self.generer(["odoo18.0/addons/OCA_sign"])
+        self.assertFalse(self.prive.exists())
+
+    def non_fusionnes(self, fusion):
+        """private_paths_not_merged() avec `fusion` pour manifeste fusionné."""
+        fichier = Path(self.racine, "erplibre_manifest.xml")
+        fichier.write_text(fusion)
+        outil = GitTool.__new__(GitTool)
+        with (
+            mock.patch.object(
+                GitTool,
+                "odoo_version_long",
+                new_callable=mock.PropertyMock,
+                return_value="odoo18.0",
+            ),
+            mock.patch.object(GitTool, "get_manifest_file", return_value=str(fichier)),
+        ):
+            return outil.private_paths_not_merged(self.racine)
+
+    def test_a_private_repository_missing_from_the_merge_is_named(self):
+        # La fusion d'avant l'ajout au manifeste privé : publique seulement.
+        self.assertEqual(self.non_fusionnes(PUBLIC), ["odoo18.0/addons/Exemple_m"])
+
+    def test_a_merged_private_repository_is_not_named(self):
+        self.assertEqual(self.non_fusionnes(PRIVE), [])
+
+    def test_generate_config_reads_the_ignored_file(self):
+        # Le bloc de script/generate_config.sh qui lit le fichier, lancé seul.
+        script = Path(RACINE, "script", "generate_config.sh").read_text()
+        debut = script.index('EL_ADDONS_PATH_PRIVATE="')
+        fin = script.index("\nfi\n", debut) + 4
+        self.prive.parent.mkdir(parents=True)
+        self.prive.write_text("odoo18.0/addons/Exemple_m\nodoo18.0/addons/Exemple_n")
+        config = Path(self.racine, "config.conf")
+        sortie = subprocess.run(
+            ["bash", "-c", script[debut:fin]],
+            env={
+                "EL_HOME": self.racine,
+                "EL_MINIMAL_ADDONS": "False",
+                "EL_CONFIG_FILE": str(config),
+                "PATH": os.environ["PATH"],
+            },
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(sortie.returncode, 0, sortie.stderr)
+        self.assertEqual(
+            config.read_text(),
+            f"{self.racine}/odoo18.0/addons/Exemple_m,"
+            f"{self.racine}/odoo18.0/addons/Exemple_n,",
+        )
+
+
+class TestGroupeDeVersion(unittest.TestCase):
+    def test_a_project_without_the_version_group_is_named(self):
+        with tempfile.TemporaryDirectory() as racine:
+            manifeste = Path(racine, "local.xml")
+            manifeste.write_text(
+                "<manifest>"
+                '<project name="a.git" path="odoo18.0/addons/A" groups="addons,odoo18.0"/>'
+                '<project name="b.git" path="odoo18.0/addons/B"/>'
+                '<project name="c.git" path="odoo18.0/addons/C" groups="addons"/>'
+                '<project name="d.git" path="odoo17.0/addons/D" groups="odoo17.0"/>'
+                "</manifest>"
+            )
+            outil = GitTool.__new__(GitTool)
+            with (
+                mock.patch.object(
+                    GitTool,
+                    "odoo_version_long",
+                    new_callable=mock.PropertyMock,
+                    return_value="odoo18.0",
+                ),
+                mock.patch.object(
+                    GitTool, "get_manifest_file", return_value=str(manifeste)
+                ),
+            ):
+                self.assertEqual(
+                    outil.paths_without_version_group(racine),
+                    ["odoo18.0/addons/B", "odoo18.0/addons/C"],
+                )
+
+    def test_the_generation_warns_for_it(self):
+        with tempfile.TemporaryDirectory() as racine:
+            os.makedirs(os.path.join(racine, "script"))
+            Path(racine, "script", "generate_config.sh").write_text(GABARIT)
+            outil = GitTool.__new__(GitTool)
+            with (
+                mock.patch.object(
+                    GitTool,
+                    "odoo_version_long",
+                    new_callable=mock.PropertyMock,
+                    return_value="odoo18.0",
+                ),
+                mock.patch.object(
+                    GitTool,
+                    "paths_without_version_group",
+                    return_value=["odoo18.0/addons/B"],
+                ),
+                mock.patch.object(GitTool, "get_repo_info", return_value=[]),
+                mock.patch("builtins.print") as imprime,
+            ):
+                outil.generate_generate_config(repo_path=racine)
+        texte = " ".join(str(a) for appel in imprime.call_args_list for a in appel.args)
+        self.assertIn("odoo18.0/addons/B", texte)
+        self.assertIn('groups="addons,odoo18.0"', texte)
 
 
 if __name__ == "__main__":

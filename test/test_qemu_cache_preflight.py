@@ -573,8 +573,8 @@ class TestLesComposantsQueLeCacheNaPas(SansSysteme):
         ]
 
     def test_main_seul_ne_suffit_pas(self):
-        """Le cas vécu : « main » de la suite de base était en réserve, et
-        l'écran s'est tu ; « restricted » et « -security » manquaient."""
+        """« main » de la suite de base en réserve ne suffit pas : l'écran
+        ne doit pas se taire quand « restricted » et « -security » manquent."""
         chemin = self._journal([(self.code, "main")])
         rendu = cache_offline.composants_absents([self.VM], chemin)
         self.assertEqual(len(rendu), 1)

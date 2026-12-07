@@ -6,6 +6,7 @@ import datetime
 import getpass
 import logging
 import os
+import shlex
 import zipfile
 
 from script.todo.todo_i18n import t
@@ -216,19 +217,26 @@ class DatabaseManager:
             print(f"❌ {t('Not erased:')} {', '.join(failed)}")
 
     def restore_from_database(self, show_remote_list: bool = True) -> None:
+        """Restaurer une sauvegarde : un nom d'image_db/, un chemin, ou le
+        parcours. Un chemin désigne une sauvegarde gardée HORS du checkout,
+        la place d'une base de client : image_db/ est le clone d'un dépôt
+        public, et db_restore.py ne garde jamais de cache d'un chemin."""
         path_image_db = os.path.join(os.getcwd(), "image_db")
         print(f"[1] {t('By file name, from image_db')}")
+        print(f"[2] {t('By path, a backup kept outside the checkout (no cache)')}")
         print(f"[] {t('Browse image_db')} {path_image_db}")
         status = input(f"\U0001f4ac {t('Select: ')}")
         if status == "1":
             file_name = self._ask_image_db_file_name(path_image_db)
+        elif status == "2":
+            file_name = self._ask_backup_path()
         else:
             file_name = self.open_file_image_db()
         if not file_name:
             print(t("No backup selected, nothing restored."))
             return
 
-        default_database_name = file_name.replace(" ", "_")
+        default_database_name = os.path.basename(file_name).replace(" ", "_")
         if default_database_name.endswith(".zip"):
             default_database_name = default_database_name[:-4]
 
@@ -272,6 +280,23 @@ class DatabaseManager:
                     return candidat
             print(f"❌ {t('No such file in image_db:')} {nom}")
 
+    @staticmethod
+    def _ask_backup_path():
+        """Le chemin absolu d'une sauvegarde, tapé ; "" pour renoncer. Un
+        fichier absent est redemandé, avant toute question sur la base.
+        Absolu, il porte un « / » : db_restore.py le lit tel quel et ne le
+        cherche pas dans image_db/."""
+        while True:
+            reponse = input(
+                "\U0001f4ac " + t("Path to the backup .zip (empty to cancel): ")
+            ).strip()
+            if not reponse:
+                return ""
+            chemin = os.path.abspath(os.path.expanduser(reponse))
+            if os.path.isfile(chemin):
+                return chemin
+            print(f"❌ {t('No such file: ')}{chemin}")
+
     def _restore_commands(self, file_name, database_name):
         """Poser toutes les questions, puis rendre les commandes, dans l'ordre.
 
@@ -290,10 +315,13 @@ class DatabaseManager:
         `odoo_db_legacy.py` refuse l'option et la restauration échoue dès
         la première commande. update_prod_to_dev.sh reste alors le seul
         temps de la neutralisation, et le suffixe « _neutralize » est gardé.
+
+        Un chemin (« / » dans `file_name`) n'a jamais de cache
+        (db_restore.nom_cache) : la question du cache n'est pas posée.
         """
         from script.database import db_duplicate
 
-        cache = _oui(
+        cache = "/" not in file_name and _oui(
             input(
                 "\U0001f4ac "
                 + t(
@@ -325,12 +353,13 @@ class DatabaseManager:
                 input("\U0001f4ac " + t("Update all addons (y/N, default: N)? "))
             )
 
+        database_name = shlex.quote(database_name)
         restore = f"python3 ./script/database/db_restore.py -d {database_name} "
         if neutraliser and db_duplicate.supporte_neutralisation():
             restore += "--neutralize "
         if not cache:
             restore += "--ignore_cache "
-        restore += f"--image {file_name}"
+        restore += f"--image {shlex.quote(file_name)}"
         update_all = f"./script/addons/update_addons_all.sh {database_name}"
 
         commandes = [restore]
@@ -408,7 +437,16 @@ class DatabaseManager:
         except Exception as exc:  # noqa: BLE001 - un rapport, pas le sujet
             print(f"ℹ️  {t('Cannot read the copy back: ')}{exc}")
 
+    @staticmethod
+    def _guard_image_db():
+        """Rendre non committable ce que la sauvegarde va écrire dans
+        image_db/, clone d'un dépôt public (image_db_guard.py)."""
+        from script.database import image_db_guard
+
+        image_db_guard.proteger(os.getcwd())
+
     def create_backup_from_database(self, show_remote_list: bool = True) -> None:
+        self._guard_image_db()
         database_name = self.select_database()
         backup_name = input("\U0001f4ac Backup name (default = name+date.zip) : ")
         if not backup_name:
@@ -433,6 +471,9 @@ class DatabaseManager:
         )
 
     def open_file_image_db(self) -> str:
+        """Le fichier choisi au parcours, parti d'image_db/ : son nom quand
+        il est à la racine d'image_db/, son chemin absolu ailleurs (un
+        sous-dossier, ou hors du checkout), "" quand on sort sans choisir."""
         self._dir_path = ""
         path_image_db = os.path.join(os.getcwd(), "image_db")
 
@@ -440,9 +481,17 @@ class DatabaseManager:
             path_image_db, self._on_dir_selected
         )
         file_browser.run_main_frame()
-        file_name = os.path.basename(self._dir_path)
-        print(file_name)
-        return file_name
+        return self._image_ou_chemin(self._dir_path, path_image_db)
+
+    @staticmethod
+    def _image_ou_chemin(chemin, path_image_db):
+        if not chemin:
+            return ""
+        chemin = os.path.abspath(chemin)
+        if os.path.dirname(chemin) == os.path.abspath(path_image_db):
+            chemin = os.path.basename(chemin)
+        print(chemin)
+        return chemin
 
     def select_backup_path(self, start=None) -> str | None:
         """Faire choisir une sauvegarde .zip, au parcours ou au chemin tapé.
@@ -494,6 +543,7 @@ class DatabaseManager:
 
         timestamp = datetime.datetime.now().strftime("%Y-%m-%d_%Hh%Mm%Ss")
         default_output_path = f"./image_db/{database_name}_{timestamp}.zip"
+        self._guard_image_db()
         output_path = input(f"Output path (default: {default_output_path}) : ").strip()
         if not output_path:
             output_path = default_output_path

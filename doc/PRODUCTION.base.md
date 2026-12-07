@@ -157,21 +157,27 @@ cd /[EL_USER]/erplibre
 When moving prod database to your dev environment, you want to remove email servers and install user test to test the
 database. WARNING, this is not safe for production, you will expose all data.
 
-1. Copy your database image to directory image_db, exemple the image name is `my_db.zip`
-1. Run
+1. Keep the backup **outside the checkout**, `~/backups/my_db.zip` for example: `image_db/` is a clone of a public
+   repository.
+1. Run, with a database name not yet in use (`./odoo_bin.sh db list`): the restore REPLACES any database of that name.
+   Never name a copy `test_*`, which `make db_drop_test` deletes. `--neutralize` needs Odoo 16 or later. Details in
+   [DEVELOPMENT.md](./DEVELOPMENT.md#move-database-from-prod-to-dev).
 
 <!-- [fr] -->
 ## Déplacer la base de données de production vers le développement
 
 Lorsque vous déplacez une base de données de production vers votre environnement de développement, vous souhaitez supprimer les serveurs de messagerie et installer un utilisateur de test pour tester la base de données. ATTENTION, ceci n'est pas sécuritaire pour la production, vous exposerez toutes les données.
 
-1. Copiez votre image de base de données dans le répertoire image_db, par exemple le nom de l'image est `my_db.zip`
-1. Exécutez
+1. Gardez la sauvegarde **hors du checkout**, `~/backups/my_db.zip` par exemple : `image_db/` est le clone d'un dépôt
+   public.
+1. Exécutez, avec un nom de base pas encore pris (`./odoo_bin.sh db list`) : la restauration REMPLACE toute base de ce
+   nom. Ne nommez jamais une copie `test_*`, que `make db_drop_test` supprime. `--neutralize` demande Odoo 16 ou plus.
+   Le détail est dans [DEVELOPMENT.fr.md](./DEVELOPMENT.fr.md#déplacer-une-base-de-données-de-la-prod-vers-le-dev).
 
 <!-- [common] -->
 ```bash
-./script/database/db_restore.py --clean_cache --database test_my_db --image my_db
-./script/addons/update_prod_to_dev.sh test_my_db
+./script/database/db_restore.py --database my_db_neutralize --image ~/backups/my_db.zip --neutralize --ignore_cache
+./script/addons/update_prod_to_dev.sh my_db_neutralize
 ```
 
 <!-- [en] -->

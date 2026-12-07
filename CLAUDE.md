@@ -19,6 +19,9 @@ Version Odoo par défaut : **18.0** (support officiel ERPLibre 1.8.0)
   `ls -d .venv.odoo*` plutôt que de le composer de tête
 - Les scripts ERPLibre utilisent `.venv.erplibre/bin/python`
 - Le Makefile principal inclut des fragments depuis `conf/make.*.Makefile`
+- Le travail se fait sur une branche `dev/<nom>` tirée de `master`, fusionnée
+  par `git merge --no-ff`. Le hook `pre-commit` refuse un commit écrit sur
+  `master` (section Git de `.claude/rules/04-code-conventions.md`)
 - Un module cloné depuis un module existant hérite de ses commentaires
   et de ses docstrings : les relire avant de committer, un nom de client
   ou de base y arrive tout seul

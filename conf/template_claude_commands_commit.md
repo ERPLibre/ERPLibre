@@ -38,6 +38,15 @@ python3 script/git/commit_convention.py <path of the repository> --explain
 skill with its `ERPLIBRE.md`. The `Assisted-by:` trailer, and nothing
 identifying, hold in all three.
 
+### Which branch — never `master` at the ERPLibre root
+
+ERPLibre's work goes on a `dev/<name>` branch forked from `master`, merged
+back with `git merge --no-ff`. When the current branch of the ERPLibre root
+is `master`, stop and propose `git switch -c dev/<name>` — the staged
+changes follow the new branch. The
+`pre-commit` hook refuses that commit anyway; only the conclusion of a
+merge, a cherry-pick, a revert or a rebase passes there.
+
 ### Resolve the model — `{MODEL}`
 
 Run this first. It reads the model from the CURRENT session transcript, which

@@ -138,7 +138,7 @@ class TestEcran(unittest.TestCase):
         for vm in spec["vms"]:
             self.assertIn("vmid", vm)
             self.assertIn("ip=", vm["ipconfig"])
-        self.assertEqual(spec["install"]["branch"], "develop")
+        self.assertEqual(spec["install"]["branch"], "master")
 
     def _totaux(self, app):
         return app.ligne_totaux

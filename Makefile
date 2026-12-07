@@ -276,6 +276,7 @@ repo_configure_all:
 .PHONY: repo_sync
 repo_sync:
 	.venv.erplibre/bin/repo sync -c -j$$(nproc)
+	.venv.erplibre/bin/python ./script/database/image_db_guard.py
 
 # pull every repo: dry run, questions (mode, strategy, deepen, clone), then
 # the pass pinned to the dry run (TODO › Execute › Git repository › Repo › Pull)

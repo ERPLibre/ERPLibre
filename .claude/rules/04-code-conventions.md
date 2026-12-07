@@ -53,8 +53,8 @@ ni le corps du commit ne les portent.
 Cela vaut aussi pour l'existant, mais **au fur et à mesure** : on corrige les
 commentaires du fichier qu'on touche, au moment où on le touche, et non en une
 passe qui réécrirait le dépôt. Le hook `pre-commit` liste ce qui est à relire
-dans les fichiers indexés, sans jamais bloquer le commit ; le même outil se
-lance à la main :
+dans les fichiers indexés, sans jamais bloquer le commit pour cela ; le même
+outil se lance à la main :
 
 ```bash
 python3 script/analyse/check_comment_hygiene.py script/todo/todo.py
@@ -90,7 +90,12 @@ d'où plusieurs entrées plutôt qu'une » reste : c'est la raison d'être de la
 liste, et elle est vraie demain.
 
 ## Git
-- Branches : `develop` (développement), `master` (production)
+- Branches : le travail se fait sur une branche `dev/<nom>` tirée de `master`,
+  puis fusionnée dans `master` par `git merge --no-ff` (`/git_prepare_merge`
+  prépare l'entrée du changelog et le message). Le hook `pre-commit` refuse un
+  commit écrit directement sur `master` ; la conclusion d'une fusion, d'un
+  cherry-pick, d'un revert ou d'un rebase passe, et `git commit --no-verify`
+  reste l'exception légitime
 - Pas de submodules Git — utilise **Google Repo** pour les addons
 - Manifests XML dans `manifest/` pour chaque version Odoo
 - Format de commit : `[TYPE] scope: subject`, sujet **en anglais**, à

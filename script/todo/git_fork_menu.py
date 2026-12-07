@@ -81,7 +81,7 @@ DROITS_JETON_FIN = (
 def clones(version, racine=RACINE):
     """(remotes, [projet]) des projets de `version` dont le clone existe,
     triés par chemin."""
-    remotes, projets = repo_upgrade.lire_manifestes(version)
+    remotes, projets = manifest_repo.lire_avec_prive(version, racine=racine)
     liste = [
         p
         for p in projets.values()
@@ -153,7 +153,7 @@ class GitForkMenuMixin:
         if not version:
             print(f"❌ {t('No Odoo version found')}")
             return 2
-        remotes, liste = projets_github(version)
+        remotes, liste = projets_github(version, racine=RACINE)
         choix = preselection or self._git_fork_choisir_projet(liste)
         if choix is None:
             return 0
@@ -194,7 +194,7 @@ class GitForkMenuMixin:
             )
         if not self._is_yes(input(t("Change the manifest to take this fork? (y/N): "))):
             return 0
-        par_version = versions_du_depot(proprietaire, depot)
+        par_version = versions_du_depot(proprietaire, depot, racine=RACINE)
         print(
             f"  {t('Versions whose manifest clones this repository:')}"
             f" {', '.join(par_version) or '-'}"
@@ -213,6 +213,7 @@ class GitForkMenuMixin:
             mode,
             voulues,
             toutes,
+            racine=RACINE,
         )
         changees = []
         for v, fichier, erreur in resultats:
@@ -566,7 +567,9 @@ class GitForkMenuMixin:
         """Le remote amont du clone de `chemin_projet`, relu dans le
         manifeste de `version` que le fork vient de changer."""
         try:
-            remotes, projet = manifest_repo.trouver_projet(version, chemin_projet)
+            remotes, projet = manifest_repo.trouver_projet(
+                version, chemin_projet, racine=RACINE
+            )
         except ValueError as exc:
             print(f"❌ {exc}")
             return 2
@@ -595,7 +598,7 @@ class GitForkMenuMixin:
         version = self._git_choisir_version(repo_upgrade.version_active(RACINE))
         if not version:
             return None
-        _remotes, projets = repo_upgrade.lire_manifestes(version)
+        _remotes, projets = manifest_repo.lire_avec_prive(version, racine=RACINE)
         liste = sorted(projets.values(), key=lambda p: p.get("path", ""))
         projet = self._git_filtrer(liste, lambda p: p.get("path", ""))
         return (version, projet) if projet else None
@@ -614,7 +617,9 @@ class GitForkMenuMixin:
         ):
             return 0
         try:
-            fichier, _p, remote = manifest_repo.retirer_depot(version, projet["path"])
+            fichier, _p, remote = manifest_repo.retirer_depot(
+                version, projet["path"], racine=RACINE
+            )
         except ValueError as exc:
             print(f"❌ {exc}")
             return 2
@@ -629,7 +634,8 @@ class GitForkMenuMixin:
             )
         ):
             return self._git_lancer(manifest_repo.commandes_synchro(RACINE, local=True))
-        print(f"  {t('Commit manifest/.')}")
+        prive = os.path.relpath(fichier, RACINE).startswith("private" + os.sep)
+        print(f"  {t('Commit private/.') if prive else t('Commit manifest/.')}")
         return 0
 
     def _git_synchroniser_depot(self):
@@ -741,7 +747,7 @@ class GitForkMenuMixin:
         if not version:
             print(f"❌ {t('No Odoo version found')}")
             return None
-        forks = manifest_repo.forks_du_manifeste(version)
+        forks = manifest_repo.forks_du_manifeste(version, racine=RACINE)
         if not forks:
             print(f"  {t('No fork in the manifests of this version.')}")
             return None
@@ -791,7 +797,7 @@ class GitForkMenuMixin:
         if client is None:
             return None
         try:
-            res = manifest_repo.forks_orphelins(client, organisation)
+            res = manifest_repo.forks_orphelins(client, organisation, racine=RACINE)
         except github_fork.ErreurGitHub as exc:
             self._git_erreur_github(exc)
             return None
@@ -1064,7 +1070,7 @@ class GitForkMenuMixin:
         print(f"  {t('Querying GitHub for each repository of the manifest…')}")
         try:
             resultats = manifest_repo.lister_pull_requests(
-                client, organisation, version
+                client, organisation, version, racine=RACINE
             )
         except github_fork.ErreurGitHub as exc:
             self._git_erreur_github(exc)
@@ -1090,7 +1096,11 @@ class GitForkMenuMixin:
         print(f"  {t('Querying GitHub for each pull request…')}")
         try:
             auteur = client.utilisateur()
-            depots = None if tous else manifest_repo.depots_des_manifestes(version)
+            depots = (
+                None
+                if tous
+                else manifest_repo.depots_des_manifestes(version, racine=RACINE)
+            )
             prs = manifest_repo.statut_pull_requests(client, auteur, depots)
         except github_fork.ErreurGitHub as exc:
             self._git_erreur_github(exc)

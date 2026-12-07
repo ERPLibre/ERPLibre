@@ -496,7 +496,7 @@ class TestEchecRestaurationInverifiable(unittest.TestCase):
 
 
 class TestRestaurerNeutralise(_Dossier):
-    def lancer(self, neutralize):
+    def lancer(self, neutralize, image="demo_image"):
         self.sortie_muette()
         for nom, valeur in (
             ("acces_image", None),
@@ -508,9 +508,7 @@ class TestRestaurerNeutralise(_Dossier):
         charger = self.poser(
             mock.patch.object(db_restore, "charger", return_value=(0, False))
         )
-        db_restore.restaurer(
-            ARG_BASE, "demo_image", "demo_cible", neutralize=neutralize
-        )
+        db_restore.restaurer(ARG_BASE, image, "demo_cible", neutralize=neutralize)
         return charger.call_args.args[0]
 
     def test_neutralize_est_passe_au_chargement(self):
@@ -521,6 +519,11 @@ class TestRestaurerNeutralise(_Dossier):
 
     def test_sans_neutralize_le_chargement_ne_l_a_pas(self):
         self.assertNotIn("--neutralize", self.lancer(False))
+
+    def test_un_chemin_a_espaces_reste_un_seul_argument(self):
+        chemin = "/sauvegardes/copie du jour/demo.zip"
+        argv = self.lancer(False, image=chemin)
+        self.assertEqual(argv[argv.index("--image") + 1], chemin)
 
 
 class TestCacheUtilisable(unittest.TestCase):

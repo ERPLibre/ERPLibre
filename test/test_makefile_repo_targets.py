@@ -34,8 +34,13 @@ class TestMakefileRepoTargets(unittest.TestCase):
 
     def test_repo_sync_is_the_menu_command(self):
         # make -n montre la commande avant que le shell n'y remplace nproc.
+        # La garde d'image_db suit le sync, comme dans le menu.
         self.assertEqual(
-            recette("repo_sync"), ".venv.erplibre/bin/repo sync -c -j$(nproc)"
+            recette("repo_sync").splitlines(),
+            [
+                ".venv.erplibre/bin/repo sync -c -j$(nproc)",
+                ".venv.erplibre/bin/python ./script/database/image_db_guard.py",
+            ],
         )
 
     def test_repo_pull_dry_run_moves_nothing(self):

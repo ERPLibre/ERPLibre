@@ -8,8 +8,8 @@ description: >-
 ---
 
 ERPLibre inclut un système de génération de modules Odoo :
-- `script/code_generator/new_project.py` — Créer un nouveau module
-- `script/code_generator/create_from_existing_module.py` — Cloner un module existant
+- `script/code_generator/new_project.py` — Créer un nouveau module ; sur un
+  module qui existe déjà, le mettre sous le générateur et le régénérer en place
 - `addons/TechnoLibre_odoo-code-generator/` — Moteur de génération
 - `addons/TechnoLibre_odoo-code-generator-template/` — Templates
 

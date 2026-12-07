@@ -17,6 +17,7 @@ from pathlib import Path
 from unittest.mock import MagicMock, mock_open, patch
 
 from script.todo import todo_i18n
+from script.todo.database_manager import DatabaseManager
 from script.todo.todo import (
     ANDROID_DIR,
     CONFIG_FILE,
@@ -1010,6 +1011,78 @@ class TestDropSeveralDatabases(unittest.TestCase):
         self.assertNotIn("make db_drop_all", commandes)
 
 
+class TestPromptExecuteInstance(unittest.TestCase):
+    """Le menu Run : [1] Choose your database, puis les instances de la
+    configuration, numérotées à partir de 2. Le mobile est absent : le
+    dossier courant du test n'a pas mobile/erplibre_home_mobile."""
+
+    INSTANCES = [
+        {"prompt_description": "alpha", "makefile_cmd": "a", "database": "a"},
+        {"prompt_description": "beta", "makefile_cmd": "b", "database": "b"},
+    ]
+
+    def lancer(self, reponses, instances=None):
+        todo = TODO()
+        todo.config_file = MagicMock()
+        todo.config_file.get_config.return_value = list(
+            self.INSTANCES if instances is None else instances
+        )
+        todo.execute_from_configuration = MagicMock()
+        with (
+            patch("script.todo.todo.os.path.exists", return_value=False),
+            patch("click.prompt", side_effect=list(reponses) + ["0"]),
+            patch("click.confirm", return_value=True) as confirm,
+            patch("sys.stdout", io.StringIO()) as sortie,
+        ):
+            todo.prompt_execute_instance()
+        return todo.execute_from_configuration, confirm, sortie.getvalue()
+
+    def test_every_configured_instance_asks_and_opens_its_database(self):
+        # Chaque instance, la dernière comprise, pose la question et ouvre sa base.
+        for numero, instance in (("2", self.INSTANCES[0]), ("3", self.INSTANCES[1])):
+            with self.subTest(numero=numero):
+                executer, confirm, _ = self.lancer([numero])
+                confirm.assert_called_once()
+                executer.assert_called_once_with(
+                    instance, exec_run_db=True, ignore_makefile=False
+                )
+
+    def test_choose_your_database_runs_its_callback_only(self):
+        executer, confirm, _ = self.lancer(["1"])
+        confirm.assert_not_called()
+        self.assertEqual(1, executer.call_count)
+        (entree,), kwargs = executer.call_args
+        self.assertEqual({}, kwargs)
+        self.assertIn("callback", entree)
+
+    def test_a_number_out_of_range_runs_nothing(self):
+        for numero in ("4", "-1", "x"):
+            with self.subTest(numero=numero):
+                executer, _, sortie = self.lancer([numero])
+                executer.assert_not_called()
+                self.assertIn(todo_i18n.t("Command not found !"), sortie)
+
+    def test_a_section_title_does_not_shift_the_numbers(self):
+        instances = [{"section": "Titre"}] + self.INSTANCES
+        executer, _, _ = self.lancer(["3"], instances)
+        executer.assert_called_once_with(
+            self.INSTANCES[1], exec_run_db=True, ignore_makefile=False
+        )
+
+    def test_the_configuration_list_is_not_modified(self):
+        instances = list(self.INSTANCES)
+        todo = TODO()
+        todo.config_file = MagicMock()
+        todo.config_file.get_config.return_value = instances
+        todo.execute_from_configuration = MagicMock()
+        with (
+            patch("click.prompt", return_value="0"),
+            patch("sys.stdout", io.StringIO()),
+        ):
+            todo.prompt_execute_instance()
+        self.assertEqual(self.INSTANCES, instances)
+
+
 class TestRestoreFromDatabase(unittest.TestCase):
     """Réponses, dans l'ordre : source, fichier, nom, cache, neutraliser,
     puis la mise à jour — avant ET après la neutralisation, ou une seule
@@ -1223,6 +1296,56 @@ class TestRestoreFromDatabase(unittest.TestCase):
     def test_an_empty_name_restores_nothing(self):
         cmds = self.restaurer(["1", ""])
         self.assertEqual([], cmds)
+
+    def sauvegarde_hors_checkout(self, nom="base client.zip"):
+        dehors = tempfile.mkdtemp(prefix="el_dehors_")
+        self.addCleanup(shutil.rmtree, dehors, True)
+        chemin = os.path.join(dehors, nom)
+        open(chemin, "w").close()
+        return chemin
+
+    def test_restore_by_path_outside_image_db(self):
+        # source « 2 », chemin, nom par défaut, (pas de question de cache),
+        # pas de neutralisation, pas de mise à jour
+        chemin = self.sauvegarde_hors_checkout()
+        cmds = self.restaurer(["2", chemin, "", "n", ""])
+        self.assertEqual(1, len(cmds), cmds)
+        self.assertIn(f"--image '{chemin}'", cmds[0])
+        self.assertIn("-d base_client ", cmds[0])
+        self.assertIn("--ignore_cache", cmds[0])
+
+    def test_a_path_is_never_asked_about_the_cache(self):
+        chemin = self.sauvegarde_hors_checkout("client.zip")
+        questions = self.questions_posees(["2", chemin, "mydb", "", "", ""])
+        cache = todo_i18n.t(
+            "Keep a _cache_ copy, not neutralized, to speed up the"
+            " next restore of this image (y/N, default: N)? "
+        )
+        self.assertFalse(any(cache in q for q in questions), questions)
+        self.assertEqual(6, len(questions), questions)
+
+    def test_a_relative_or_missing_path_is_resolved_or_asked_again(self):
+        chemin = self.sauvegarde_hors_checkout("client.zip")
+        relatif = os.path.relpath(chemin)
+        cmds = self.restaurer(["2", "/absent/client.zip", relatif, "", "n", ""])
+        self.assertEqual(1, len(cmds), cmds)
+        self.assertIn(f"--image {chemin}", cmds[0])
+
+    def test_an_empty_path_restores_nothing(self):
+        self.assertEqual([], self.restaurer(["2", ""]))
+
+    def test_the_browser_gives_a_name_in_image_db_and_a_path_elsewhere(self):
+        image_db = os.path.join(self.dossier, "image_db")
+        dehors = self.sauvegarde_hors_checkout("client.zip")
+        with patch("sys.stdout", io.StringIO()):
+            self.assertEqual(
+                "backup.zip",
+                DatabaseManager._image_ou_chemin(
+                    os.path.join(image_db, "backup.zip"), image_db
+                ),
+            )
+            self.assertEqual(dehors, DatabaseManager._image_ou_chemin(dehors, image_db))
+            self.assertEqual("", DatabaseManager._image_ou_chemin("", image_db))
 
     def test_leaving_the_browser_restores_nothing(self):
         todo = TODO()
