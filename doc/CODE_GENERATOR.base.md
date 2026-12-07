@@ -341,7 +341,7 @@ Pour des références techniques, voir module :
 - code_generator_demo_website_snippet;
 - demo_website_snippet.
 
-Puis dans le repo addons/ERPLibre_erplibre_theme_addons, branche code_generator_erplibre_website_snippets
+Puis dans le repo odoo<V>/addons/ERPLibre_erplibre_theme_addons, branche code_generator_erplibre_website_snippets
 - code_generator_erplibre_website_snippets
 
 <!-- [en] -->
@@ -556,7 +556,7 @@ $o-user-theme-color-palette: map-merge($o-user-theme-color-palette, o-map-omit((
 ```
 
 Plus d'exemple des variables dans le
-fichier `addons/TechnoLibre_odoo-code-generator-template/theme_website_demo_code_generator/static/src/scss/primary_variables.scss`
+fichier `odoo<V>/addons/TechnoLibre_odoo-code-generator-template/theme_website_demo_code_generator/static/src/scss/primary_variables.scss`
 
 Une fois qu'on passe en module, il n'est plus possible d'utiliser adéquatement le `website_builder`, puisqu'une mise à
 jour effacerait toutes les modifications sur le design. Il faut ainsi toujours mettre à jour le module et faire des
@@ -724,10 +724,10 @@ Le script suivant sert à démarrer un projet avec le générateur de code en ap
 ## Créer votre premier `Code_Generator`
 
 <!-- [en] -->
-Edit [Code Generator Demo](./../addons/TechnoLibre_odoo-code-generator/code_generator_demo/hooks.py) and update `# TODO HUMAN:`
+Edit `odoo<V>/addons/TechnoLibre_odoo-code-generator-template/code_generator_demo/hooks.py` and update `# TODO HUMAN:`
 
 <!-- [fr] -->
-Modifier [Code Generator Demo](./../addons/TechnoLibre_odoo-code-generator/code_generator_demo/hooks.py) et mettre à jour `# TODO HUMAN:`
+Modifier `odoo<V>/addons/TechnoLibre_odoo-code-generator-template/code_generator_demo/hooks.py` et mettre à jour `# TODO HUMAN:`
 
 <!-- [en] -->
 ### Generate a `Template`
@@ -1012,35 +1012,26 @@ make test
 ```
 
 <!-- [en] -->
-TODO
+A target passes when it changes nothing: each target regenerates modules into
+`odoo<V>/addons/TechnoLibre_odoo-code-generator-template` (and `OCA_server-tools/auto_backup`), then
+`check_git_change_code_generator.sh` prints PASS or FAIL from `git status` of that repository. Commit or stash that
+repository's changes first: each target runs the same check before regenerating, and fails at once on uncommitted
+changes. `make clean_code_generator_template` reverts the changes that are only a date.
 
 <!-- [fr] -->
-Tester les générations simples :
+Une cible réussit quand elle ne change rien : chaque cible régénère des modules dans
+`odoo<V>/addons/TechnoLibre_odoo-code-generator-template` (et `OCA_server-tools/auto_backup`), puis
+`check_git_change_code_generator.sh` affiche PASS ou FAIL d'après le `git status` de ce dépôt. Committez ses
+changements ou faites `git stash` d'abord : chaque cible lance la même vérification avant de régénérer, et échoue
+d'emblée sur des changements non committés. `make clean_code_generator_template` annule les changements qui ne sont
+qu'une date.
 
 <!-- [common] -->
 ```bash
-make test_code_generator_generation
-```
-
-<!-- [en] -->
-TODO
-
-<!-- [fr] -->
-Tester les générations extras :
-
-<!-- [common] -->
-```bash
-make test_code_generator_generation_extra
-```
-<!-- [en] -->
-TODO
-
-<!-- [fr] -->
-Tester les générations des templates :
-
-<!-- [common] -->
-```bash
-make test_code_generator_template
+make test_code_generator_generation            # the demos, demo_internal_inherit, auto_backup
+make test_code_generator_generation_template   # templates: demo_portal, demo_internal_inherit, demo_sysadmin_cron
+make test_odoo_scenario S=<name>               # one scenario of script/test/config_testcase.odoo<V>.json
+make clean_code_generator_template
 ```
 
 <!-- [en] -->

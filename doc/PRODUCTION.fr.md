@@ -88,12 +88,15 @@ cd /[EL_USER]/erplibre
 
 Lorsque vous déplacez une base de données de production vers votre environnement de développement, vous souhaitez supprimer les serveurs de messagerie et installer un utilisateur de test pour tester la base de données. ATTENTION, ceci n'est pas sécuritaire pour la production, vous exposerez toutes les données.
 
-1. Copiez votre image de base de données dans le répertoire image_db, par exemple le nom de l'image est `my_db.zip`
-1. Exécutez
+1. Gardez la sauvegarde **hors du checkout**, `~/backups/my_db.zip` par exemple : `image_db/` est le clone d'un dépôt
+   public.
+1. Exécutez, avec un nom de base pas encore pris (`./odoo_bin.sh db list`) : la restauration REMPLACE toute base de ce
+   nom. Ne nommez jamais une copie `test_*`, que `make db_drop_test` supprime. `--neutralize` demande Odoo 16 ou plus.
+   Le détail est dans [DEVELOPMENT.fr.md](./DEVELOPMENT.fr.md#déplacer-une-base-de-données-de-la-prod-vers-le-dev).
 
 ```bash
-./script/database/db_restore.py --clean_cache --database test_my_db --image my_db
-./script/addons/update_prod_to_dev.sh test_my_db
+./script/database/db_restore.py --database my_db_neutralize --image ~/backups/my_db.zip --neutralize --ignore_cache
+./script/addons/update_prod_to_dev.sh my_db_neutralize
 ```
 
 ## Mise à jour de la production

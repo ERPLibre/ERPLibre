@@ -643,6 +643,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - TODO › Execute › Run asks « Do you want a new instance? » and opens the database for the last instance of the configuration too; a negative number or a section title no longer changes the entry chosen
 - `db_restore.py` and `make db_restore_prod_client` keep a backup path with spaces as one argument
 - `db_restore.py --help` and `image_db.py --help` give the real default image, `odoo<V>_base`; `db_restore.py --help` says the target is dropped without a question and what `--neutralize` does
+- `doc/UPDATE.md` updates a checkout in its own mode and warns against `clean_repo_manifest.sh`; `doc/CODE_GENERATOR.md` cites targets that exist; `doc/PRODUCTION.md` restores a production copy by path, never under a `test_*` name that `make db_drop_test` drops
 
 ## Removed
 

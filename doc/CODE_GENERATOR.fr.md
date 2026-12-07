@@ -212,7 +212,7 @@ Pour des références techniques, voir module :
 - code_generator_demo_website_snippet;
 - demo_website_snippet.
 
-Puis dans le repo addons/ERPLibre_erplibre_theme_addons, branche code_generator_erplibre_website_snippets
+Puis dans le repo odoo<V>/addons/ERPLibre_erplibre_theme_addons, branche code_generator_erplibre_website_snippets
 - code_generator_erplibre_website_snippets
 
 Aller dans le module «Code generator» et créer un module «test».
@@ -367,7 +367,7 @@ $o-user-theme-color-palette: map-merge($o-user-theme-color-palette, o-map-omit((
 ```
 
 Plus d'exemple des variables dans le
-fichier `addons/TechnoLibre_odoo-code-generator-template/theme_website_demo_code_generator/static/src/scss/primary_variables.scss`
+fichier `odoo<V>/addons/TechnoLibre_odoo-code-generator-template/theme_website_demo_code_generator/static/src/scss/primary_variables.scss`
 
 Une fois qu'on passe en module, il n'est plus possible d'utiliser adéquatement le `website_builder`, puisqu'une mise à
 jour effacerait toutes les modifications sur le design. Il faut ainsi toujours mettre à jour le module et faire des
@@ -481,7 +481,7 @@ Le script suivant sert à démarrer un projet avec le générateur de code en ap
 
 ## Créer votre premier `Code_Generator`
 
-Modifier [Code Generator Demo](./../addons/TechnoLibre_odoo-code-generator/code_generator_demo/hooks.py) et mettre à jour `# TODO HUMAN:`
+Modifier `odoo<V>/addons/TechnoLibre_odoo-code-generator-template/code_generator_demo/hooks.py` et mettre à jour `# TODO HUMAN:`
 
 ### Générer un `Template`
 
@@ -633,21 +633,18 @@ Une bonne manière de tester un générateur de code est de valider qu'il génè
 make test
 ```
 
-Tester les générations simples :
+Une cible réussit quand elle ne change rien : chaque cible régénère des modules dans
+`odoo<V>/addons/TechnoLibre_odoo-code-generator-template` (et `OCA_server-tools/auto_backup`), puis
+`check_git_change_code_generator.sh` affiche PASS ou FAIL d'après le `git status` de ce dépôt. Committez ses
+changements ou faites `git stash` d'abord : chaque cible lance la même vérification avant de régénérer, et échoue
+d'emblée sur des changements non committés. `make clean_code_generator_template` annule les changements qui ne sont
+qu'une date.
 
 ```bash
-make test_code_generator_generation
-```
-
-Tester les générations extras :
-
-```bash
-make test_code_generator_generation_extra
-```
-Tester les générations des templates :
-
-```bash
-make test_code_generator_template
+make test_code_generator_generation            # the demos, demo_internal_inherit, auto_backup
+make test_code_generator_generation_template   # templates: demo_portal, demo_internal_inherit, demo_sysadmin_cron
+make test_odoo_scenario S=<name>               # one scenario of script/test/config_testcase.odoo<V>.json
+make clean_code_generator_template
 ```
 
 ## Les commentaires du code produit
