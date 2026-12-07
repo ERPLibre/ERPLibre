@@ -234,10 +234,10 @@ class TestLEssaiABlanc(unittest.TestCase):
         """Chaque étage annoncé est plus étroit que son parent, sur les trois
         ressources.
 
-        Deux vCPU à chaque étage imbriqué donnaient un parent aussi étroit que
-        son enfant : cent pour cent de surengagement, et l'hyperviseur à servir
-        par-dessus. Mesuré : l'installation de l'étage 4 dépassait 2 h 50
-        contre 793 s pour l'étage 3."""
+        Deux vCPU à chaque étage imbriqué donnent un parent aussi étroit que
+        son enfant : cent pour cent de surengagement, l'hyperviseur à servir
+        par-dessus, et une installation plusieurs fois plus longue que celle
+        de l'étage précédent."""
         # Par expression exacte : la ligne « machine : … Mo … Go » du haut
         # contient les mêmes unités et décalait l'index d'un cran.
         import re
@@ -394,12 +394,12 @@ class TestDefaireSansEffacerAutreChose(unittest.TestCase):
 
 
 class TestUnRapportQuiSurvitAuProcessus(unittest.TestCase):
-    """Le rapport ne s'écrivait qu'à la FIN de la descente.
+    """Le rapport s'écrit VM par VM, et non à la FIN de la descente.
 
-    Constaté : une descente de dix étages arrêtée pendant l'installation du
-    quatrième laissait quatre machines réelles, et « --detruire » répondait
+    Écrit à la fin seulement, une descente arrêtée pendant l'installation
+    d'un étage laisse des machines réelles, et « --detruire » répond
     « aucun rapport de descente : rien à défaire ». Le seul enregistrement du
-    couple (alias du parent, VMID) mourait avec le processus — il fallait
+    couple (alias du parent, VMID) meurt avec le processus — il faut alors
     retrouver ces VM à la main, c'est-à-dire par leur nom, ce que tout le
     reste de ce fichier s'applique à ne pas faire.
     """
@@ -549,9 +549,10 @@ class TestNeJamaisDetruireSousUneDescenteVivante(unittest.TestCase):
         self.assertFalse(self.dp.descente_vivante(999999999))
 
     def test_a_shell_that_merely_names_the_script_is_not_a_descent(self):
-        """Constaté sur la machine : un « pgrep -f deep_proxmox.py » posé dans
-        une boucle de surveillance donnait un shell dont la ligne de commande
-        contient le motif, et deux faux positifs sur trois."""
+        """Un « pgrep -f deep_proxmox.py » posé dans une boucle de
+        surveillance trouve aussi le shell dont la ligne de commande contient
+        le motif : un faux positif, qu'il ne faut pas prendre pour une
+        descente vivante."""
         import subprocess
 
         faux = subprocess.Popen(
@@ -1394,11 +1395,10 @@ class TestLeMenuDesDeuxTests(unittest.TestCase):
 class TestAucuneEtapeNeRepondNone(unittest.TestCase):
     """Une étape qui rend None dit « non » à l'appelant, sans dire pourquoi.
 
-    Vécu : l'extraction du moteur avait coupé `preparer_systeme` sur le
-    « return False » de sa boucle, sans son « return True » final. La descente
-    affichait « ✗ étage 1 systeme » et pas une ligne de cause — et l'essai à
-    blanc ne pouvait pas le voir, puisqu'il sort avant. Les deux piles étaient
-    cassées, aucun test ne l'a vu."""
+    Une étape coupée sur le « return False » de sa boucle, sans son
+    « return True » final, rend None : la descente affiche « ✗ étage 1
+    systeme » sans une ligne de cause, et l'essai à blanc ne peut pas le voir,
+    puisqu'il sort avant. Chaque crochet de chaque pile est donc vérifié ici."""
 
     CROCHETS = (
         "preparer_parent",

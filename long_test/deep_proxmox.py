@@ -136,13 +136,13 @@ class Descente(descente.Descente):
         Les codes de retour des LECTURES sont regardés, et c'est tout le
         sujet ici. Ailleurs dans ce dépôt un code de retour ne prouve rien —
         celui d'une commande distante composée est celui du dernier maillon.
-        Mais pour une lecture, il est la SEULE chose qui distingue « j'ai lu,
-        il n'y a rien » de « je n'ai pas pu lire ».
+        Mais pour une lecture, il est la SEULE chose qui distingue « lu, et
+        vide » de « illisible ».
 
-        La différence n'est pas académique : de l'absence de pont on
-        RECONFIGURE le réseau du parent. Un « ip link show » qui échoue — un
-        hoquet ssh, un sudo pas encore prêt — se lisait « pas de pont », et on
-        posait un pont et un NAT sur une machine qui en avait déjà un.
+        La différence n'est pas académique : de l'absence de pont, la
+        préparation RECONFIGURE le réseau du parent. Un « ip link show » qui
+        échoue — un hoquet ssh, un sudo pas encore prêt — lu comme « pas de
+        pont » ferait poser un pont et un NAT sur une machine qui en a déjà un.
         """
         code, out = self.executer(
             parent,
