@@ -19,10 +19,13 @@ fixture.
 """
 
 import json
-import sys
-import tempfile
+import os
 import pathlib
+import shutil
+import subprocess
+import sys
 import tarfile
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -520,6 +523,87 @@ class TestLeScriptDeConstruction(unittest.TestCase):
     def test_loption_annonce_ce_quelle_coute(self):
         source = self._source()
         self.assertIn("en clair", source)
+
+    # MOBILE_APP_DIR : le script construit le dépôt que la variable nomme.
+    # Ces tests lancent le VRAI script, avec `bash`, dans une racine ERPLibre
+    # temporaire. Le premier répertoire du PATH porte un faux `npm` qui note
+    # « $PWD $* » dans un fichier et sort en 1 sur `run` : le script s'arrête
+    # donc sur `npm run build || exit 1`, avant tout réseau, Gradle ou adb.
+    FAUX_NPM = (
+        "#!/bin/sh\n"
+        'echo "$PWD $*" >> "$FAUX_NPM_JOURNAL"\n'
+        'if [ "$1" = "run" ]; then exit 1; fi\n'
+        "exit 0\n"
+    )
+
+    def _lancer(self, mobile_app_dir=None, creer=()):
+        """Lance le script dans une racine temporaire.
+
+        `creer` liste les répertoires à créer sous la racine. Rend la racine,
+        le résultat de `subprocess.run` et les lignes du journal du faux npm.
+        Sans `mobile_app_dir`, la variable est retirée de l'environnement.
+        """
+        racine = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, racine, True)
+        for chemin in creer:
+            (racine / chemin).mkdir(parents=True)
+        outils = racine / "outils"
+        outils.mkdir()
+        npm = outils / "npm"
+        npm.write_text(self.FAUX_NPM, encoding="utf-8")
+        npm.chmod(0o755)
+        journal = racine / "npm.journal"
+        env = dict(os.environ)
+        env.pop("MOBILE_APP_DIR", None)
+        env["PATH"] = f"{outils}{os.pathsep}{env.get('PATH', '')}"
+        env["FAUX_NPM_JOURNAL"] = str(journal)
+        # La racine temporaire n'est dans aucun dépôt git : la recherche de
+        # git s'arrête à son parent, quel que soit TMPDIR.
+        env["GIT_CEILING_DIRECTORIES"] = str(racine.parent)
+        if mobile_app_dir is not None:
+            env["MOBILE_APP_DIR"] = mobile_app_dir.format(racine=racine)
+        script = Path(__file__).resolve().parents[1] / "mobile" / "compile_and_run.sh"
+        resultat = subprocess.run(
+            ["bash", str(script)],
+            cwd=racine,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        lignes = (
+            journal.read_text(encoding="utf-8").splitlines() if journal.exists() else []
+        )
+        return racine, resultat, lignes
+
+    def test_mobile_app_dir_choisit_le_depot_construit(self):
+        racine, resultat, lignes = self._lancer("{racine}/app", creer=("app",))
+        self.assertEqual(1, resultat.returncode, resultat.stdout + resultat.stderr)
+        self.assertTrue(lignes)
+        for ligne in lignes:
+            self.assertTrue(ligne.startswith(f"{racine}/app "), ligne)
+        premiere = resultat.stdout.splitlines()[0]
+        self.assertEqual(f"Application : {racine}/app (hors git)", premiere)
+
+    def test_sans_mobile_app_dir_le_depot_par_defaut(self):
+        defaut = "mobile/erplibre_home_mobile"
+        racine, resultat, lignes = self._lancer(creer=(defaut,))
+        self.assertEqual(1, resultat.returncode, resultat.stdout + resultat.stderr)
+        self.assertTrue(lignes)
+        for ligne in lignes:
+            self.assertTrue(ligne.startswith(f"{racine}/{defaut} "), ligne)
+        self.assertEqual(
+            f"Application : {racine}/{defaut} (hors git)",
+            resultat.stdout.splitlines()[0],
+        )
+
+    def test_un_mobile_app_dir_absent_est_refuse(self):
+        racine, resultat, lignes = self._lancer("{racine}/absent")
+        self.assertEqual(1, resultat.returncode)
+        self.assertEqual([], lignes)
+        sortie = resultat.stdout + resultat.stderr
+        self.assertIn("MOBILE_APP_DIR", sortie)
+        self.assertIn(f"{racine}/absent", sortie)
 
 
 class TestTheRealBundle(unittest.TestCase):

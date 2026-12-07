@@ -88,6 +88,18 @@
 #
 #   CAP_TARGET=<serial> ./mobile/compile_and_run.sh --bench
 #
+# ── 8. Build another checkout of the app ─────────────────────────────────
+# MOBILE_APP_DIR names the app checkout to build, relative to the ERPLibre
+# root or absolute; it defaults to mobile/erplibre_home_mobile. A git
+# worktree of the app on another branch builds this way, with this
+# script's options. The first output line is « Application : <directory>
+# (<branch>) », « hors git » outside a git checkout, so the log shows what
+# was built; a directory that does not exist stops the script before any
+# build.
+#
+#   MOBILE_APP_DIR=<app worktree> BUNDLE_SKIP_REPOS=1 BUNDLE_SKIP_ERPLIBRE=1 \
+#       BUNDLE_SKIP_WHISPER=1 CAP_TARGET=<serial> ./mobile/compile_and_run.sh --bench
+#
 # ── Progress markers ─────────────────────────────────────────────────────
 # Before each step the script prints one line "==> [n/4] <step>", n from 1
 # to 4: the web bundle (npm, vite and the bundle verifier), the Capacitor
@@ -120,8 +132,15 @@
 #       ./mobile/compile_and_run.sh
 # ─────────────────────────────────────────────────────────────────────────
 
-if [[ ! -d "./mobile/erplibre_home_mobile" ]]; then
-  echo "Please, run installation ./mobile/install_mobile_dev.sh before run this script ./mobile/compile_and_run.sh"
+# Le dépôt construit : MOBILE_APP_DIR, relatif à la racine ERPLibre ou
+# absolu, sinon le dépôt de l'application (section 8 de l'en-tête).
+APP_DIR="${MOBILE_APP_DIR:-mobile/erplibre_home_mobile}"
+if [[ ! -d "${APP_DIR}" ]]; then
+  if [[ -n "${MOBILE_APP_DIR:-}" ]]; then
+    echo "MOBILE_APP_DIR=${MOBILE_APP_DIR} : ce répertoire n'existe pas, rien n'est construit."
+  else
+    echo "Please, run installation ./mobile/install_mobile_dev.sh before run this script ./mobile/compile_and_run.sh"
+  fi
   exit 1
 fi
 
@@ -151,7 +170,8 @@ done
 
 WORKSPACE="$(pwd)"
 
-cd mobile/erplibre_home_mobile || exit 1
+cd "${APP_DIR}" || exit 1
+echo "Application : $(pwd) ($(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo 'hors git'))"
 
 echo "==> [1/4] web bundle (npm install, npm run build)"
 npm install
