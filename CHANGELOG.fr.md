@@ -279,6 +279,7 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Le hook pre-commit refuse un commit fait directement sur `master`, et nomme la branche `dev/<nom>` à créer et le `git merge --no-ff` qui la ramène. Conclure une fusion, un cherry-pick ou un revert repris après un conflit, un rebase et un commit sans rien d'indexé passent ; `git commit --no-verify` reste l'exception
 - TODO › Exécution › Database › Restaurer à partir d'une sauvegarde (.zip) prend le chemin d'une sauvegarde gardée hors du checkout, la place de la sauvegarde d'un client : `image_db/` est le clone d'un dépôt public, et un chemin n'a jamais de copie `_cache_`
 - `script/database/image_db_guard.py` exclut toute archive `.zip` non suivie du clone `image_db/` dans son `info/exclude` local : une sauvegarde qui y est déposée ne peut jamais être commitée dans le dépôt public des images. Il tourne après chaque repo sync, et avant que TODO y écrive une sauvegarde
+- `doc/DEVELOPMENT.fr.md` explique, étape par étape, comment passer les modules d'un client de `odoo<V>/addons/addons` au manifeste privé
 
 ## Modifié
 

@@ -295,6 +295,7 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The pre-commit hook refuses a commit made directly on `master`, and names the `dev/<name>` branch to create and the `git merge --no-ff` that brings it back. Concluding a merge, a cherry-pick or revert resumed after a conflict, a rebase, and a commit with nothing staged pass; `git commit --no-verify` remains the exception
 - TODO › Execute › Database › Restore from backup (.zip) takes the path of a backup kept outside the checkout, where a customer's backup belongs: `image_db/` is a clone of a public repository, and a path never gets a `_cache_` copy
 - `script/database/image_db_guard.py` excludes every untracked `.zip` of the `image_db/` clone in its local `info/exclude`, so a backup dropped there can never be committed to the public image repository. It runs after each repo sync, and before TODO writes a backup there
+- `doc/DEVELOPMENT.md` explains, step by step, how to move a customer's modules from `odoo<V>/addons/addons` to the private manifest
 
 <!-- [fr] -->
 
@@ -566,6 +567,7 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Le hook pre-commit refuse un commit fait directement sur `master`, et nomme la branche `dev/<nom>` à créer et le `git merge --no-ff` qui la ramène. Conclure une fusion, un cherry-pick ou un revert repris après un conflit, un rebase et un commit sans rien d'indexé passent ; `git commit --no-verify` reste l'exception
 - TODO › Exécution › Database › Restaurer à partir d'une sauvegarde (.zip) prend le chemin d'une sauvegarde gardée hors du checkout, la place de la sauvegarde d'un client : `image_db/` est le clone d'un dépôt public, et un chemin n'a jamais de copie `_cache_`
 - `script/database/image_db_guard.py` exclut toute archive `.zip` non suivie du clone `image_db/` dans son `info/exclude` local : une sauvegarde qui y est déposée ne peut jamais être commitée dans le dépôt public des images. Il tourne après chaque repo sync, et avant que TODO y écrive une sauvegarde
+- `doc/DEVELOPMENT.fr.md` explique, étape par étape, comment passer les modules d'un client de `odoo<V>/addons/addons` au manifeste privé
 
 <!-- [en] -->
 ## Changed

@@ -143,7 +143,7 @@ the host has it, its default branch otherwise (`main`, for instance). A private 
 credentials can still be added, unchecked and unfrozen. The project is declared with its organisation's remote, at
 `odoo<version>/addons/<organisation>_<repository>`, frozen on the head of the branch when the manifest is frozen; a
 public GitHub repository is then offered for a fork. A repository already in either manifest is refused. Commit
-`manifest/` or `private/`, then synchronise the repositories to clone it.
+`manifest/`, or `private/` on a private repository only, then synchronise the repositories to clone it.
 
 Add a repository from an existing directory lists the git clones under the installed `odoo<version>/` that no manifest
 declares, takes a typed path, or opens the file browser on Enter. Without network, it reads in the clone its URL, the branch it tracks and its HEAD,
@@ -162,7 +162,7 @@ The same tools run without the menu:
 ./.venv.erplibre/bin/python ./script/git/manifest_repo.py add https://github.com/MyOrg/my-addons --private
 
 # Declare a clone that already exists, at its path and on its tracked branch, then set it aside for repo to reclone
-./.venv.erplibre/bin/python ./script/git/manifest_repo.py add-local odoo18.0/addons/addons --private --set-aside
+./.venv.erplibre/bin/python ./script/git/manifest_repo.py add-local odoo18.0/addons/MyOrg_my-addons --private --set-aside
 
 # Fork the repository into an organisation through the API, then make the active version's manifest take the fork
 ./.venv.erplibre/bin/python ./script/git/manifest_repo.py fork OCA_l10n-switzerland --organisation MyOrg
@@ -220,6 +220,50 @@ branches of a clone and deletes them with `--apply`, on the fork remotes too wit
 merged by squash. `fork-sync` updates the manifest's forks from their upstream on GitHub, when the fork's GitHub parent
 is the declared upstream. `token` reports the token's scopes and membership; `orphans` lists the forks of an
 organisation that no manifest clones any more. Each is also in TODO › Execute › Git repository.
+
+## A customer's modules: from odoo<V>/addons/addons to the private manifest
+
+A customer's addons live in one of two places. `odoo<version>/addons/addons` is always in `addons_path` (the
+`addons_path` line of `script/generate_config.sh`), ignored by ERPLibre's `.gitignore` and mounted by
+`docker-compose.yml` (`make docker_run_daemon`): a project starts there. It moves to the private manifest once it has to
+live on another machine, be frozen, or count more than one repository. The private manifest is versioned in `private/`,
+frozen like the public ones and cloned by `repo sync`, but `docker-compose.yml` does not mount it.
+
+1. Give the repository a private remote and push it: `manifest_repo.py add-local` (step 3) reads its URL from the clone,
+   and freezes only a HEAD that the remote branch contains.
+2. Move it to the path `manifest_repo.py add` would give, `odoo<version>/addons/<organisation>_<repository>`, and
+   recreate an empty `addons/addons`, which stays in `addons_path`. Do not declare `odoo<version>/addons/addons` itself:
+   repo would then own it, and the next project would have no free place to start in.
+3. Declare it with `add-local --private`. It writes `private/manifest/git_manifest_private_odoo<version>.xml`, the only
+   private file whose frozen revisions the manifest merge applies, with `groups="addons,odoo<version>"` on the project,
+   and lists that file in `private/default_git_manifest.csv`, without which the merge ignores it. `--set-aside` renames
+   the clone `.<name>.avant_repo`, kept, then lets repo clone it again; delete the kept copy once the new clone is
+   checked.
+4. Regenerate the configuration. `make config_gen_all` reads the MERGED manifest,
+   `.repo/local_manifests/erplibre_manifest.xml`: `--set-aside` regenerates it, a plain `add-local` does not. Without
+   `--set-aside`, run `manifest_repo.py sync <path>` (or `make repo_configure_all FREEZE=1` on a frozen checkout)
+   first; otherwise the repository leaves `addons_path` and the generation names it in a WARNING. A repository that only
+   a private manifest declares is written to `private/conf/addons_path_private.txt`, ignored by git, which
+   `script/generate_config.sh` reads after its own list: the tracked `generate_config.sh` never names it.
+5. Freeze it later with `make repo_freeze`, which writes the private manifest too, or with `manifest_repo.py refreeze
+   <path>`. The `manifest_repo.py` commands that look a project up by its path, `refreeze`, `remove`, `sync`, `branch`,
+   `upstream`, `prune` and `pr` among them, read the private manifest after the public ones.
+6. Commit the private manifest and the CSV on a private repository only: they name the customer's organisation and its
+   URL. `make ssh_push`, which copies the ERPLibre files to a host with rsync, leaves `private/` and `.git/` out; copy
+   `private/` to a deployed host that already holds a git clone of ERPLibre, before its `make repo_configure_all`.
+
+A private manifest written by hand needs `groups` with `odoo<version>` on every `<project>`: without it, the project is
+left out of `addons_path`, and the configuration generation names it in a WARNING.
+
+```bash
+git -C odoo18.0/addons/addons remote add origin <private URL>
+git -C odoo18.0/addons/addons push -u origin 18.0
+mv odoo18.0/addons/addons odoo18.0/addons/MyOrg_my-addons && mkdir odoo18.0/addons/addons
+./.venv.erplibre/bin/python ./script/git/manifest_repo.py add-local odoo18.0/addons/MyOrg_my-addons --private --version 18.0 --set-aside
+make config_gen_all
+git status --short script/generate_config.sh   # stays empty
+git remote -v                                  # a private remote, before committing private/
+```
 
 ## Remove auto_install from an addons repository
 

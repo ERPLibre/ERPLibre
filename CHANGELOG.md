@@ -275,6 +275,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The pre-commit hook refuses a commit made directly on `master`, and names the `dev/<name>` branch to create and the `git merge --no-ff` that brings it back. Concluding a merge, a cherry-pick or revert resumed after a conflict, a rebase, and a commit with nothing staged pass; `git commit --no-verify` remains the exception
 - TODO › Execute › Database › Restore from backup (.zip) takes the path of a backup kept outside the checkout, where a customer's backup belongs: `image_db/` is a clone of a public repository, and a path never gets a `_cache_` copy
 - `script/database/image_db_guard.py` excludes every untracked `.zip` of the `image_db/` clone in its local `info/exclude`, so a backup dropped there can never be committed to the public image repository. It runs after each repo sync, and before TODO writes a backup there
+- `doc/DEVELOPMENT.md` explains, step by step, how to move a customer's modules from `odoo<V>/addons/addons` to the private manifest
 
 ## Changed
 
