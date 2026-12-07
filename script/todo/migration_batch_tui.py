@@ -1408,6 +1408,7 @@ def build_app(pending, principal=None):
             with Horizontal(id="dash_buttons", classes="chrome"):
                 yield Button(t("Open in CLI"), id="b_attach")
                 yield Button(t("Stop"), variant="error", id="b_stop")
+                yield Button(t("Resume"), variant="primary", id="b_resume")
                 yield Button(t("Remove from the dashboard"), id="b_forget")
                 yield Button(
                     t("Clean the environment"),
@@ -1548,6 +1549,7 @@ def build_app(pending, principal=None):
             self.query_one("#b_clean", Button).disabled = not self.targets(
                 finished=True
             )
+            self.query_one("#b_resume", Button).disabled = not self.resumable()
             self.query_one("#elapsed", Static).update(
                 Text(duration_line(self.selected_timing()))
             )
@@ -1633,6 +1635,8 @@ def build_app(pending, principal=None):
                 self.forget()
             elif bouton == "b_clean":
                 self.clean()
+            elif bouton == "b_resume":
+                self.resume()
             elif bouton == "b_check_all":
                 self.check_all(True)
             elif bouton == "b_uncheck_all":
@@ -1664,6 +1668,50 @@ def build_app(pending, principal=None):
                 self.checked,
                 self.session,
                 finished,
+            )
+
+        def resumable(self):
+            """Les migrations cochées, sinon celle choisie, finies en échec
+            ou fermées et dont le checkout existe encore."""
+            statut = {
+                e["session"]: st
+                for e, st in zip(self.all_entries, self.all_statuses)
+            }
+            return [
+                e
+                for e in self.targets(finished=True)
+                if migration_batch.resumable(e, statut[e["session"]])
+            ]
+
+        def resume(self):
+            """Reprend les migrations reprenables cochées, sinon celle
+            choisie, dans leur checkout, après un oui : la progression
+            continue (« c »), et une base de palier à moitié migrée est
+            reconstruite."""
+            cibles = self.resumable()
+            if not cibles:
+                return
+            noms = ", ".join(e["database"] for e in cibles)
+
+            def reprendre(oui):
+                if not oui:
+                    return
+                for entry in cibles:
+                    try:
+                        migration_batch.resume(entry, principal)
+                    except migration_batch.BatchError as exc:
+                        self.notify(str(exc.args[0]), severity="error")
+                self.checked -= {e["session"] for e in cibles}
+                self.refresh_all()
+
+            self.app.push_screen(
+                ConfirmScreen(
+                    f"{t('Resume the migration of')} {noms} ?"
+                    f" {t('It continues where it stopped, in its checkout.')}",
+                    yes=t("Yes, resume"),
+                    no=t("No"),
+                ),
+                reprendre,
             )
 
         def action_toggle_check(self):

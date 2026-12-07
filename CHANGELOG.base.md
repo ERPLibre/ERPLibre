@@ -31,6 +31,8 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## Ajouté
 <!-- [en] -->
 
+- The « Migration dashboard » resumes a failed migration in place: « Resume » restarts, in its existing working checkout, every checked migration that failed or whose session closed (otherwise the current row), behind one confirmation, with `./todo.sh migration --resume c`: the progression continues where it stopped and a half-migrated hop database is rebuilt. The session keeps its name and its log; a running or successful migration is not touched.
+
 - The « Migration dashboard » has a check column in its list of databases: Space checks or unchecks the current migration, « Check all » checks those the list shows (filter included) and « Uncheck all » clears them. « Stop » then stops every checked migration still running, and « Clean the environment » cleans every checked one already stopped, each behind a single confirmation that names them; with nothing checked, both act on the current row as before. The count line gives the number checked.
 
 - The « Migration dashboard » counts its batch above the list of databases: the total, how many are in progress at once (running or waiting for an answer), then the breakdown by state with the icons of the State column — `🗂 9 database(s) in the batch · 6 in progress — ▶ 4  ⏳ 2  ✅ 3`. The count covers the whole batch, filter or not.
@@ -317,6 +319,8 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `long_test/qemu_memory.py`, also in the long tests menu, moves the RAM of a real Debian 13 VM while it runs, through the same plans as the menu: virtio-mem plugged from 2 to 5 GiB then unplugged to 4 and 3, the balloon down to 2, three targets refused with their reason, the requested size kept across a reboot, and the hardware form of the shut-off VM raising, removing and re-adding the device. Each stage has its verdict, a failure skips the stages that depend on it, and `--detruire` removes only the VM the report names, by its UUID
 
 <!-- [fr] -->
+
+- Le « Tableau de bord des migrations » reprend une migration en échec sur place : « Reprendre » relance, dans son checkout de travail existant, chaque migration cochée en échec ou dont la session s'est fermée (sinon la ligne choisie), derrière une seule confirmation, par `./todo.sh migration --resume c` : la progression continue là où elle s'est arrêtée et une base de palier à moitié migrée est reconstruite. La session garde son nom et son journal ; une migration qui tourne ou qui a réussi n'est pas touchée.
 
 - Le « Tableau de bord des migrations » a une colonne de cases dans sa liste des bases : Espace coche ou décoche la migration choisie, « Tout cocher » coche celles que montre la liste (filtre compris) et « Tout décocher » les efface. « Arrêter » arrête alors toutes les migrations cochées qui tournent, et « Nettoyer l'environnement » nettoie toutes celles déjà arrêtées, chacun derrière une seule confirmation qui les nomme ; sans case cochée, les deux agissent sur la ligne choisie comme avant. La ligne du compte donne le nombre de cochées.
 

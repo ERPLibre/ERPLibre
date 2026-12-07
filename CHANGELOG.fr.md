@@ -11,6 +11,8 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Ajouté
 
+- Le « Tableau de bord des migrations » reprend une migration en échec sur place : « Reprendre » relance, dans son checkout de travail existant, chaque migration cochée en échec ou dont la session s'est fermée (sinon la ligne choisie), derrière une seule confirmation, par `./todo.sh migration --resume c` : la progression continue là où elle s'est arrêtée et une base de palier à moitié migrée est reconstruite. La session garde son nom et son journal ; une migration qui tourne ou qui a réussi n'est pas touchée.
+
 - Le « Tableau de bord des migrations » a une colonne de cases dans sa liste des bases : Espace coche ou décoche la migration choisie, « Tout cocher » coche celles que montre la liste (filtre compris) et « Tout décocher » les efface. « Arrêter » arrête alors toutes les migrations cochées qui tournent, et « Nettoyer l'environnement » nettoie toutes celles déjà arrêtées, chacun derrière une seule confirmation qui les nomme ; sans case cochée, les deux agissent sur la ligne choisie comme avant. La ligne du compte donne le nombre de cochées.
 
 - Le « Tableau de bord des migrations » compte son lot au-dessus de la liste des bases : le total, combien sont en cours à la fois (en marche ou en attente d'une réponse), puis le détail par état avec les icônes de la colonne État — `🗂 9 base(s) dans le lot · 6 en cours — ▶ 4  ⏳ 2  ✅ 3`. Le compte porte sur tout le lot, filtre ou non.

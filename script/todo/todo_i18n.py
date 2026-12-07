@@ -31537,6 +31537,34 @@ TRANSLATIONS = {
         "fr": "Cocher ou décocher la migration",
         "en": "Check or uncheck the migration",
     },
+    "Resume": {
+        "fr": "Reprendre",
+        "en": "Resume",
+    },
+    "Resume the migration of": {
+        "fr": "Reprendre la migration de",
+        "en": "Resume the migration of",
+    },
+    "It continues where it stopped, in its checkout.": {
+        "fr": "Elle continue là où elle s'est arrêtée, dans son checkout.",
+        "en": "It continues where it stopped, in its checkout.",
+    },
+    "Yes, resume": {
+        "fr": "Oui, reprendre",
+        "en": "Yes, resume",
+    },
+    "Nothing to resume for": {
+        "fr": "Rien à reprendre pour",
+        "en": "Nothing to resume for",
+    },
+    "No checkout to resume:": {
+        "fr": "Aucun checkout à reprendre :",
+        "en": "No checkout to resume:",
+    },
+    "Resuming the migration of": {
+        "fr": "Reprise de la migration de",
+        "en": "Resuming the migration of",
+    },
     "Migration dashboard": {
         "fr": "📊 Tableau de bord des migrations",
         "en": "📊 Migration dashboard",

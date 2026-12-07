@@ -1103,6 +1103,53 @@ class TestCasesCochees(TestNettoyage):
         )
 
 
+class TestReprendre(TestNettoyage):
+    """« Reprendre » relance, dans leur checkout, les migrations finies en
+    échec ; une migration qui tourne n'est pas touchée."""
+
+    def setUp(self):
+        super().setUp()
+        os.makedirs(self.entries[0]["worktree"])
+        patcher = mock.patch.object(migration_batch, "resume")
+        self.resume = patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def echouer(self):
+        self.state.return_value = {
+            "alive": False,
+            "dead": True,
+            "exit_status": 1,
+        }
+
+    async def test_une_migration_qui_tourne_ne_se_reprend_pas(self):
+        app = self.app()
+        async with app.run_test(size=(200, 50)) as pilot:
+            await pilot.pause()
+            self.assertTrue(app.screen.query_one("#b_resume").disabled)
+
+    async def test_reprendre_les_echouees_cochees(self):
+        self.echouer()
+        app = self.app()
+        async with app.run_test(size=(200, 50)) as pilot:
+            await self.repondre(pilot, "#b_check_all")
+            self.assertFalse(app.screen.query_one("#b_resume").disabled)
+            await self.repondre(pilot, "#b_resume")
+            await self.repondre(pilot, "#c_yes")
+        # beta n'a pas de checkout : seule alpha se reprend.
+        self.assertEqual(
+            [c.args[0]["session"] for c in self.resume.call_args_list],
+            ["mig_alpha"],
+        )
+
+    async def test_non_ne_reprend_rien(self):
+        self.echouer()
+        app = self.app()
+        async with app.run_test(size=(200, 50)) as pilot:
+            await self.repondre(pilot, "#b_resume")
+            await self.repondre(pilot, "#c_no")
+        self.resume.assert_not_called()
+
+
 class TestTableauDeBordRaccourcis(TestTableauDeBord):
     """Les raccourcis du tableau de bord ; alpha attend une réponse."""
 

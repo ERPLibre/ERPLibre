@@ -652,6 +652,67 @@ class TestCleanEntry(Base):
         self.assertEqual(mb.load(self.principal), [])
 
 
+class TestResume(Base):
+    def entree(self, worktree):
+        return {
+            "session": "mig_a",
+            "database": "a",
+            "file": "/sauvegardes/a.zip",
+            "target": "18.0",
+            "auto": False,
+            "here": False,
+            "worktree_name": "a",
+            "worktree": worktree,
+            "auto_file": os.path.join(self.dossier.name, "a.auto"),
+            "prompt_file": os.path.join(self.dossier.name, "a.prompt.json"),
+            "log": os.path.join(self.dossier.name, "a.log"),
+            "created": "2026-01-01T00:00:00",
+        }
+
+    def test_only_failed_or_closed_with_a_checkout(self):
+        dest = self.dossier.name
+        for etat, attendu in (
+            (mb.STATUS_FAILED, True),
+            (mb.STATUS_GONE, True),
+            (mb.STATUS_DONE, False),
+            (mb.STATUS_RUNNING, False),
+            (mb.STATUS_WAITING, False),
+        ):
+            self.assertEqual(
+                mb.resumable(self.entree(dest), {"status": etat}), attendu, etat
+            )
+        self.assertFalse(
+            mb.resumable(self.entree(None), {"status": mb.STATUS_FAILED})
+        )
+        self.assertFalse(
+            mb.resumable(
+                self.entree(os.path.join(dest, "x_gone")),
+                {"status": mb.STATUS_FAILED},
+            )
+        )
+
+    def test_resume_restarts_the_session_in_its_checkout(self):
+        entree = self.entree(self.dossier.name)
+        with (
+            mock.patch.object(mb, "status", return_value={"status": mb.STATUS_FAILED}),
+            mock.patch.object(mb, "release_session") as libere,
+            mock.patch.object(mb, "start_session", side_effect=lambda e, a, p: (e, a)) as demarre,
+        ):
+            neuve, argv = mb.resume(entree, self.principal, auto=True)
+        libere.assert_called_once_with("mig_a", self.principal)
+        demarre.assert_called_once()
+        self.assertEqual(argv[-2:], ["--resume-in", self.dossier.name])
+        self.assertIn("--auto", argv)
+        self.assertTrue(neuve["auto"])
+        self.assertNotEqual(neuve["created"], entree["created"])
+        self.assertEqual(neuve["log"], entree["log"])
+
+    def test_a_running_migration_is_not_resumed(self):
+        with mock.patch.object(mb, "status", return_value={"status": mb.STATUS_RUNNING}):
+            with self.assertRaises(mb.BatchError):
+                mb.resume(self.entree(self.dossier.name), self.principal)
+
+
 class TestRun(Base):
     def argv(self, *extra):
         return [
@@ -705,6 +766,29 @@ class TestRun(Base):
         self.assertEqual(os.environ[mb.ENV_AUTO_FILE], "/f/a.auto")
         self.assertEqual(os.environ[mb.ENV_PROMPT_FILE], "/f/a.prompt.json")
         self.assertEqual(mb.load(self.principal)[0]["worktree"], dest)
+
+    def test_resume_in_reuses_the_checkout_and_answers_continue(self):
+        dest = os.path.join(self.dossier.name, "wt", "a")
+        os.makedirs(dest)
+        execv = mock.Mock()
+        with mock.patch.object(wt, "create") as creer:
+            mb.run(self.argv("--resume-in", dest), execv=execv)
+        creer.assert_not_called()
+        self.assertEqual(os.getcwd(), os.path.realpath(dest))
+        self.assertEqual(
+            execv.call_args[0][1],
+            ["./todo.sh", "migration", "--resume", "c", "--ui", "cli"],
+        )
+        self.assertEqual(os.environ[mb.ENV_AUTO_FILE], "/f/a.auto")
+
+    def test_resume_in_a_missing_checkout_refuses(self):
+        execv = mock.Mock()
+        code = mb.run(
+            self.argv("--resume-in", os.path.join(self.dossier.name, "x_gone")),
+            execv=execv,
+        )
+        self.assertEqual(code, 1)
+        execv.assert_not_called()
 
     def test_a_taken_name_is_replaced_at_creation(self):
         os.makedirs(os.path.join(self.reglages["root"], "a"))

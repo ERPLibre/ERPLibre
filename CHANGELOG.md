@@ -11,6 +11,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Added
 
+- The « Migration dashboard » resumes a failed migration in place: « Resume » restarts, in its existing working checkout, every checked migration that failed or whose session closed (otherwise the current row), behind one confirmation, with `./todo.sh migration --resume c`: the progression continues where it stopped and a half-migrated hop database is rebuilt. The session keeps its name and its log; a running or successful migration is not touched.
+
 - The « Migration dashboard » has a check column in its list of databases: Space checks or unchecks the current migration, « Check all » checks those the list shows (filter included) and « Uncheck all » clears them. « Stop » then stops every checked migration still running, and « Clean the environment » cleans every checked one already stopped, each behind a single confirmation that names them; with nothing checked, both act on the current row as before. The count line gives the number checked.
 
 - The « Migration dashboard » counts its batch above the list of databases: the total, how many are in progress at once (running or waiting for an answer), then the breakdown by state with the icons of the State column — `🗂 9 database(s) in the batch · 6 in progress — ▶ 4  ⏳ 2  ✅ 3`. The count covers the whole batch, filter or not.
