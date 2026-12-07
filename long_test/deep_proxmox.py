@@ -253,7 +253,7 @@ class Descente(descente.Descente):
             self.dire("        pont interne, et l'enfant serait injoignable")
             return None, None
         spec = {
-            "name": nom_etage(niveau),
+            "name": self.nom_etage(niveau),
             "storage": stockage,
             "image": image,
             "memory": res["ram"],

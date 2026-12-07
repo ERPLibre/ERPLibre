@@ -377,8 +377,9 @@ class TestDefaireSansEffacerAutreChose(unittest.TestCase):
         détruire d'après un plan."""
         import inspect
 
-        src = inspect.getsource(self.dp.dernier_rapport)
+        src = inspect.getsource(self.dp.descente.rapport_defaisable)
         self.assertIn('rapport.get("dry_run")', src)
+        self.assertIn("rapport_defaisable(", inspect.getsource(self.dp.dernier_rapport))
 
     def test_destruction_honours_dry_run_and_asks(self):
         import inspect
@@ -1757,6 +1758,7 @@ class TestLeDecompteDeLaDestruction(unittest.TestCase):
                 "dernier_rapport",
                 "detruire_etage1",
                 "retirer_alias",
+                "marquer_defait",
             )
         }
         self._vraie_detruire_une = self.dp.FAMILLE.detruire_une
@@ -1765,6 +1767,8 @@ class TestLeDecompteDeLaDestruction(unittest.TestCase):
         )
         moteur.autre_descente = lambda: []
         moteur.retirer_alias = lambda *a, **k: None
+        # Le rapport n'existe pas sur le disque : sa marque « défait » non plus.
+        moteur.marquer_defait = lambda chemin: True
         moteur.dernier_rapport = lambda outil="", prefixe="": {
             "fichier": "/x.json",
             "etages": [
@@ -2244,8 +2248,13 @@ class _RapportParLaVraieDescente(unittest.TestCase):
             return 0, ""
         return 0, ""
 
-    def _parcourir(self, racine=None, parent_refuse=False, etage1_rate=False):
-        """Le rapport d'une descente de deux étages, écrit sur le disque."""
+    def _parcourir(
+        self, racine=None, parent_refuse=False, etage1_rate=False, vmids=(4101, 4201)
+    ):
+        """Le rapport d'une descente de deux étages, écrit sur le disque.
+
+        Chaque appel prend l'horodatage suivant, « 2099010<n>-000000 » :
+        sous une racine empruntée, la course n porte l'étiquette « 010n0000 »."""
         plan = {
             "demandee": 2,
             "atteignable": 2,
@@ -2258,7 +2267,7 @@ class _RapportParLaVraieDescente(unittest.TestCase):
         horodatage = f"2099010{len(os.listdir(self.dossier)) + 1}-000000"
         chemin = os.path.join(self.dossier, f"deep-pve-{horodatage}.json")
         d = self.dp.Descente(plan, None, False, chemin, racine, 1 if racine else 0)
-        vmids = iter([4101, 4201])
+        vmids = iter(vmids)
 
         def creer_enfant(parent, niveau, res, prepare, noter=None):
             vmid = next(vmids)
@@ -2288,7 +2297,8 @@ class _RapportParLaVraieDescente(unittest.TestCase):
         # Comme mener : le rapport final remplace le partiel.
         with open(chemin, "w", encoding="utf-8") as fh:
             json.dump(rapport, fh)
-        return json.loads(json.dumps(rapport))
+        # Comme dernier_rapport : le chemin accompagne le rapport relu.
+        return dict(json.loads(json.dumps(rapport)), fichier=chemin)
 
     def _racine(self, cible=NOEUD_EMPRUNTE, jump=REBOND):
         # La forme que rend joindre_racine pour un hôte joint en root.
@@ -2304,6 +2314,9 @@ class _RapportParLaVraieDescente(unittest.TestCase):
 
     def _alias(self, rapport, niveau):
         return next(e["alias"] for e in rapport["etages"] if e["niveau"] == niveau)
+
+    def _nom(self, rapport, niveau):
+        return next(e["nom"] for e in rapport["etages"] if e["niveau"] == niveau)
 
     def _machines_hote(self, rapport):
         """Les VM que le faux qm list montre : chacune chez son parent."""
@@ -2412,7 +2425,7 @@ class TestDefaireUneDescentePartieDUnHote(_RapportParLaVraieDescente):
         self.assertEqual(code, 1, texte)
         self.assertNotIn("emporté(s) avec le disque", texte)
         self.assertIn("encore debout", texte)
-        self.assertIn("deep-pve-1 (étage 1)", texte)
+        self.assertIn(f"{self._nom(rapport, 1)} (étage 1)", texte)
         self.assertEqual([a for a in self.locales if "undefine" in a], [])
 
     def test_the_borrowed_nodes_own_alias_is_never_dropped(self):
@@ -2446,7 +2459,7 @@ class TestDefaireUneDescentePartieDUnHote(_RapportParLaVraieDescente):
         self.assertNotIn("2 / 2", texte)
         self.assertNotIn("emporté(s) avec le disque", texte)
         self.assertIn("1 / 2 défait(s)", texte)
-        self.assertIn("deep-pve-1", texte.split("⚠")[-1])
+        self.assertIn(self._nom(rapport, 1), texte.split("⚠")[-1])
         self.assertEqual(self.alias_retires, [[self._alias(rapport, 2)]])
 
     def test_an_unreachable_borrowed_node_fails_the_undo(self):
@@ -2686,6 +2699,151 @@ class TestLeDefaireSeSondeEtSeRejoint(_RapportParLaVraieDescente):
         self.assertEqual(code, 1, texte)
         self.assertIn("vm-inventee-autre", texte)
         self.assertEqual(self._arrets(), [], texte)
+
+
+class TestLesCoursesEtLeursRapports(_RapportParLaVraieDescente):
+    """Deux descentes parties du même hôte emprunté ont chacune leurs noms ;
+    un rapport défait passe la main au précédent ; --rapport en choisit un."""
+
+    def _deux_courses(self):
+        un = self._parcourir(racine=self._racine())
+        deux = self._parcourir(racine=self._racine(), vmids=(4102, 4202))
+        self.machines = {}
+        for rapport in (un, deux):
+            for e in rapport["etages"]:
+                self.machines.setdefault(e["parent_alias"], []).append(
+                    (int(e["identite"]), e["nom"])
+                )
+        return un, deux
+
+    def _detruites(self):
+        return [
+            c[3].split()[2] for c in self.distantes if c[3].startswith("qm destroy")
+        ]
+
+    def _relire(self, rapport):
+        with open(rapport["fichier"], encoding="utf-8") as fh:
+            return json.load(fh)
+
+    def test_a_borrowed_run_tags_its_names_and_aliases(self):
+        un, deux = self._deux_courses()
+        self.assertEqual(self._nom(un, 1), "deep-pve-20990101000000-1")
+        self.assertEqual(self._nom(deux, 2), "deep-pve-20990102000000-2")
+        self.assertEqual(
+            self._alias(un, 1),
+            moteur.alias_de(NOEUD_EMPRUNTE, "deep-pve-20990101000000-1"),
+        )
+        self.assertNotEqual(self._alias(un, 2), self._alias(deux, 2))
+
+    def test_two_runs_of_the_same_minute_have_their_own_tag(self):
+        """Lancées dans la même minute, deux courses se distinguent encore :
+        l'étiquette garde les secondes et l'année du rapport."""
+        etiquettes = {
+            moteur.etiquette_de_course(f"deep-pve-{stamp}.json")
+            for stamp in ("20990105-123001", "20990105-123059", "21000105-123001")
+        }
+        self.assertEqual(3, len(etiquettes), etiquettes)
+
+    def test_a_local_run_keeps_the_bare_names(self):
+        """La machine de tête d'une descente locale garde son nom : c'est
+        celui que l'utilisateur emprunte ensuite comme hôte."""
+        rapport = self._parcourir()
+        self.assertEqual(self._nom(rapport, 2), "deep-pve-2")
+
+    def test_the_proxmox_vm_is_created_under_the_noted_name(self):
+        """Le nom passé à « qm create » est celui que parcourir note : le
+        défaire compare les deux, et refuse une VM dont le nom diffère."""
+        plan = {"demandee": 1, "atteignable": 1, "arret": None, "plafonds": {}}
+        chemin = os.path.join(self.dossier, "deep-pve-20990105-123000.json")
+        d = self.dp.Descente(plan, None, False, chemin, self._racine(), 1)
+        self.machines = {NOEUD_EMPRUNTE: []}
+        with contextlib.redirect_stdout(io.StringIO()):
+            d.creer_enfant(
+                self._racine(),
+                1,
+                {"ram": 2048, "vcpu": 2, "disque": 20},
+                ("local", "vmbr1", {"address": "192.0.2.1/24"}, ""),
+                noter=lambda vmid: None,
+            )
+        self.assertEqual(d.nom_etage(1), "deep-pve-20990105123000-1")
+        creations = [c[3] for c in self.distantes if c[3].startswith("qm create")]
+        self.assertTrue(creations, self.distantes)
+        self.assertIn(f"--name {d.nom_etage(1)}", creations[0])
+
+    def test_a_complete_undo_marks_its_report_and_the_previous_comes_next(self):
+        un, deux = self._deux_courses()
+        code, texte = self._detruire()
+        self.assertEqual(code, 0, texte)
+        self.assertEqual(self._detruites(), ["4202", "4102"])
+        self.assertTrue(self._relire(deux).get("defait"))
+        self.assertFalse(self._relire(un).get("defait"))
+        code, texte = self._detruire()
+        self.assertEqual(code, 0, texte)
+        self.assertEqual(self._detruites(), ["4202", "4102", "4201", "4101"])
+        code, texte = self._detruire()
+        self.assertIn("aucun rapport", texte)
+
+    def test_a_partial_undo_does_not_mark_its_report(self):
+        rapport = self._parcourir(racine=self._racine())
+        self._machines_hote(rapport)
+        self.destroy_refuse = {4101}
+        code, texte = self._detruire()
+        self.assertEqual(code, 1, texte)
+        self.assertFalse(self._relire(rapport).get("defait"))
+
+    def test_the_rapport_option_undoes_the_named_report_only(self):
+        un, _deux = self._deux_courses()
+        with contextlib.redirect_stdout(io.StringIO()) as sortie:
+            code = moteur.detruire(
+                self.dp.FAMILLE, None, choisi=os.path.basename(un["fichier"])
+            )
+        self.assertEqual(code, 0, sortie.getvalue())
+        self.assertEqual(self._detruites(), ["4201", "4101"])
+
+    def test_the_rapport_option_spares_a_newer_local_run(self):
+        """Un vieux rapport local, jamais marqué défait : une descente locale
+        plus récente a repris ses noms nus, racine comprise. Les étages que
+        désignent ses alias sont ceux de la nouvelle, et rien ne part."""
+        ancien = self._parcourir()
+        self._machines_hote(ancien)
+        self.domaine_local = "deep-pve-1"
+        self.uuid_local = "uuid-invente-nouvelle-course"
+        with contextlib.redirect_stdout(io.StringIO()) as sortie:
+            code = moteur.detruire(self.dp.FAMILLE, None, choisi=ancien["fichier"])
+        self.assertEqual(code, 1, sortie.getvalue())
+        self.assertIn("ce n'est PAS notre machine", sortie.getvalue())
+        self.assertEqual(self._detruites(), [])
+        self.assertFalse(self._relire(ancien).get("defait"))
+
+    def test_the_rapport_option_refuses_an_undone_report(self):
+        un, _deux = self._deux_courses()
+        self.assertTrue(moteur.marquer_defait(un["fichier"]))
+        with contextlib.redirect_stdout(io.StringIO()) as sortie:
+            code = moteur.detruire(self.dp.FAMILLE, None, choisi=un["fichier"])
+        self.assertEqual(code, 1, sortie.getvalue())
+        self.assertIn("déjà défait", sortie.getvalue())
+        self.assertEqual(self._detruites(), [])
+
+    def test_an_alias_never_written_is_rebuilt_from_the_noted_name(self):
+        """L'étage abandonné avant son alias : celui que retirer_alias
+        recalcule porte l'étiquette de SA course, jamais l'alias nu qu'une
+        autre descente peut porter."""
+        import script.todo.todo as module_todo
+
+        vus = []
+        vrai = module_todo.TODO._write_ssh_config_entry
+        module_todo.TODO._write_ssh_config_entry = lambda _s, h, u, ip, **kw: (
+            vus.append(kw.get("also_drop"))
+        )
+        self.addCleanup(setattr, module_todo.TODO, "_write_ssh_config_entry", vrai)
+        etage = {
+            "niveau": 1,
+            "parent_alias": NOEUD_EMPRUNTE,
+            "nom": "deep-pve-20990101000000-1",
+        }
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.vrai_retirer_alias({"etages": [etage]}, None, self.dp.NOM_BASE)
+        self.assertEqual(vus, [(moteur.alias_de(NOEUD_EMPRUNTE, etage["nom"]),)])
 
 
 if __name__ == "__main__":
