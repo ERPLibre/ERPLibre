@@ -11,6 +11,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Added
 
+- The 17 → 18 hop no longer stops on `column "forum_id" does not exist` with website_forum installed: the migration fix renamed `forum_tag_rel.forum_id` to `forum_post_id` itself, for lack of an OpenUpgrade script, and OpenUpgrade 18 now ships that script; it is left to OpenUpgrade.
+
 - A module listed for uninstall before a hop is now really removed when OpenUpgrade left it « to upgrade » at the previous hop, unable to load it (a dependency without code in that version): `module uninstall` only sees « installed » modules and exited 0 without removing anything, and the module stopped the next hop. Every uninstall now brings such pending states back first, as step 1 already did.
 
 - The « Migration dashboard » resumes a failed migration in place: « Resume » restarts, in its existing working checkout, every checked migration that failed or whose session closed (otherwise the current row), behind one confirmation, with `./todo.sh migration --resume c`: the progression continues where it stopped and a half-migrated hop database is rebuilt. The session keeps its name and its log; a running or successful migration is not touched.

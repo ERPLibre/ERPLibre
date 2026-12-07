@@ -11,6 +11,8 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Ajouté
 
+- Le palier 17 → 18 ne s'arrête plus sur `column "forum_id" does not exist` avec website_forum installé : le correctif de migration renommait lui-même `forum_tag_rel.forum_id` en `forum_post_id`, faute de script OpenUpgrade, et OpenUpgrade 18 livre désormais ce script ; le renommage lui est laissé.
+
 - Un module listé pour être désinstallé avant un palier est désormais vraiment retiré quand OpenUpgrade l'a laissé « to upgrade » au palier précédent, faute de pouvoir le charger (une dépendance sans code dans cette version) : `module uninstall` ne voit que les modules « installed » et sortait en 0 sans rien retirer, et le module faisait tomber le palier suivant. Chaque désinstallation ramène d'abord ces états en attente, comme l'étape 1 le faisait déjà.
 
 - Le « Tableau de bord des migrations » reprend une migration en échec sur place : « Reprendre » relance, dans son checkout de travail existant, chaque migration cochée en échec ou dont la session s'est fermée (sinon la ligne choisie), derrière une seule confirmation, par `./todo.sh migration --resume c` : la progression continue là où elle s'est arrêtée et une base de palier à moitié migrée est reconstruite. La session garde son nom et son journal ; une migration qui tourne ou qui a réussi n'est pas touchée.
