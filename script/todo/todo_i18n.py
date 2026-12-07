@@ -2875,6 +2875,67 @@ TRANSLATIONS = {
         "fr": "Les tests ont échoué avec le code de retour",
         "en": "Tests failed with return code",
     },
+    # script/database/db_drop.py
+    "Drop {names} and the filestore? (y/N): ": {
+        "fr": "Supprimer {names} et le filestore ? (o/N) : ",
+        "en": "Drop {names} and the filestore? (y/N): ",
+    },
+    "Nothing dropped.": {
+        "fr": "Rien n'a été supprimé.",
+        "en": "Nothing dropped.",
+    },
+    "No terminal to confirm the drop. To drop without a question, type:": {
+        "fr": "Aucun terminal pour confirmer la suppression. Pour supprimer sans question, tapez :",
+        "en": "No terminal to confirm the drop. To drop without a question, type:",
+    },
+    "Odoo's master password is needed and no terminal can ask for it. Export it, then run the command again:": {
+        "fr": "Le mot de passe maître d'Odoo est requis, et aucun terminal ne peut le demander. Exportez-le, puis relancez la commande :",
+        "en": "Odoo's master password is needed and no terminal can ask for it. Export it, then run the command again:",
+    },
+    "Odoo's master password (admin_passwd) is needed to drop {names}.": {
+        "fr": "Le mot de passe maître d'Odoo (admin_passwd) est requis pour supprimer {names}.",
+        "en": "Odoo's master password (admin_passwd) is needed to drop {names}.",
+    },
+    "No master password accepted by Odoo.": {
+        "fr": "Aucun mot de passe maître accepté par Odoo.",
+        "en": "No master password accepted by Odoo.",
+    },
+    "{name} dropped.": {
+        "fr": "{name} supprimée.",
+        "en": "{name} dropped.",
+    },
+    "{name}: Odoo's drop failed.": {
+        "fr": "{name} : la suppression par Odoo a échoué.",
+        "en": "{name}: Odoo's drop failed.",
+    },
+    "{name}: PostgreSQL does not answer, the drop is not verified.": {
+        "fr": "{name} : PostgreSQL ne répond pas, la suppression n'est pas vérifiée.",
+        "en": "{name}: PostgreSQL does not answer, the drop is not verified.",
+    },
+    "{name} still exists: Odoo's role does not list it, the role that owns it must drop it.": {
+        "fr": "{name} existe encore : le rôle d'Odoo ne la liste pas, le rôle qui la possède doit la supprimer.",
+        "en": "{name} still exists: Odoo's role does not list it, the role that owns it must drop it.",
+    },
+    "PostgreSQL does not answer: cannot check {name}.": {
+        "fr": "PostgreSQL ne répond pas : impossible de vérifier {name}.",
+        "en": "PostgreSQL does not answer: cannot check {name}.",
+    },
+    "{name}: no such database, nothing to do.": {
+        "fr": "{name} : base inexistante, rien à faire.",
+        "en": "{name}: no such database, nothing to do.",
+    },
+    "{name}: no such database (add --if-exists to accept it).": {
+        "fr": "{name} : base inexistante (ajoutez --if-exists pour l'accepter).",
+        "en": "{name}: no such database (add --if-exists to accept it).",
+    },
+    "{name}: {count} session(s) connected. Odoo's drop terminates them: stop the instance that serves {name}, then run the command again, or add --force.": {
+        "fr": "{name} : {count} session(s) connectée(s). La suppression par Odoo les termine : arrêtez l'instance qui sert {name}, puis relancez la commande, ou ajoutez --force.",
+        "en": "{name}: {count} session(s) connected. Odoo's drop terminates them: stop the instance that serves {name}, then run the command again, or add --force.",
+    },
+    "{name}: {count} session(s) connected, terminated by --force.": {
+        "fr": "{name} : {count} session(s) connectée(s), terminée(s) par --force.",
+        "en": "{name}: {count} session(s) connected, terminated by --force.",
+    },
     "Module name is required!": {
         "fr": "Le nom du module est requis!",
         "en": "Module name is required!",
@@ -29636,8 +29697,7 @@ TRANSLATIONS = {
             " 0 pour revenir : "
         ),
         "en": (
-            "Repository paths, separated by commas, default {paths},"
-            " 0 to go back: "
+            "Repository paths, separated by commas, default {paths}," " 0 to go back: "
         ),
     },
     "No repository given.": {
