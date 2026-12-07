@@ -966,7 +966,7 @@ def mener(argv, description, famille, classe, couts=None):
     if args.detruire:
         # « --dry-run » était ignoré ici : la prudence naturelle avant une
         # destruction détruisait pour de vrai.
-        return detruire(famille, journal, dry_run=args.dry_run)
+        return detruire(famille, journal, dry_run=args.dry_run, jump=args.jump)
 
     racine, profondeur_racine = None, 0
     if args.hote:
@@ -1044,12 +1044,17 @@ class Famille:
     machine a disparu. Pour l'enfant d'une racine EMPRUNTÉE, elle reçoit en
     plus `hote=`, le dict que rend joindre_racine : une pile qui peut partir
     d'un hôte existant (--hote) doit l'accepter.
+
+    `sonder_une`, facultative, prend les mêmes arguments et ne fait que lire :
+    elle dit ce que detruire_une ferait, et rend False quand celle-ci
+    échouerait. « --detruire --dry-run » l'appelle quand la pile la fournit.
     """
 
-    def __init__(self, outil, nom_base, detruire_une):
+    def __init__(self, outil, nom_base, detruire_une, sonder_une=None):
         self.outil = outil
         self.nom_base = nom_base
         self.detruire_une = detruire_une
+        self.sonder_une = sonder_une
 
 
 def dernier_rapport(outil="", prefixe=""):
@@ -1180,21 +1185,14 @@ def a_defaire(rapport, nom_base=""):
     ]
 
 
-def detruire_etage1(journal, nom, dry_run=False, attendu=None, cree=True):
-    """Le domaine libvirt du premier étage — le SEUL qui en soit un.
+def etat_racine(journal, nom, attendu=None, cree=True, muet=False):
+    """Ce qu'est le domaine libvirt local `nom` pour ce rapport, sans y toucher.
 
-    La boucle d'avant tournait sur trente niveaux avec une condition morte, et
-    sa branche « niveau == 1 » était vraie même quand la descente n'avait
-    jamais rien créé : « virsh undefine --remove-all-storage » partait alors
-    sur un domaine qui pouvait être n'importe quoi, sortie capturée, sans un
-    mot.
-
-    `attendu` : l'UUID que le rapport a noté à la création. C'est LUI qui
-    identifie la machine, pas son nom. Un nom se réutilise — la VM d'une
-    descente précédente qu'on voulait garder, ou une machine sans rapport qui
-    porte celui-là — et « --remove-all-storage » efface un disque pour de bon.
-    Un rapport ancien n'a pas d'UUID : on procède alors comme avant, par le
-    nom, faute de mieux, mais en le disant.
+    Rend « absente » (aucun domaine), « pas créée » (ni UUID ni preuve que la
+    descente l'a créé : rien à défaire), « nôtre » (l'UUID noté, ou à défaut
+    le nom d'un rapport ancien), ou "" quand il ne faut PAS y toucher : un
+    autre UUID sous ce nom, ou un état illisible. `muet` tait les messages,
+    pour un contrôle préalable dont l'appelant redit lui-même le refus.
     """
     # `nom` est OBLIGATOIRE : une fonction qui lance
     # « virsh undefine --remove-all-storage » ne devine pas sa cible. Elle le
@@ -1215,31 +1213,60 @@ def detruire_etage1(journal, nom, dry_run=False, attendu=None, cree=True):
         if "failed to get domain" in message.lower() or (
             "domain not found" in message.lower()
         ):
-            dire(f"    — {nom} : aucun domaine libvirt", journal)
-            return True
-        dire(
-            f"    ✗ virsh dominfo {nom} : {message[:160] or 'échec'}"
-            " — l'état de la machine est inconnu, rien touché",
-            journal,
-        )
-        return False
+            if not muet:
+                dire(f"    — {nom} : aucun domaine libvirt", journal)
+            return "absente"
+        if not muet:
+            dire(
+                f"    ✗ virsh dominfo {nom} : {message[:160] or 'échec'}"
+                " — l'état de la machine est inconnu, rien touché",
+                journal,
+            )
+        return ""
     if attendu:
         vu = Descente.uuid_libvirt(nom)
         if vu != attendu:
-            dire(
-                f"    ✗ {nom} : UUID {vu or '—'} au lieu de {attendu} —"
-                " ce n'est PAS notre machine, rien touché",
-                journal,
-            )
-            return False
+            if not muet:
+                dire(
+                    f"    ✗ {nom} : UUID {vu or '—'} au lieu de {attendu} —"
+                    " ce n'est PAS notre machine, rien touché",
+                    journal,
+                )
+            return ""
     elif cree:
-        dire(f"    ⚠ {nom} : rapport sans UUID, identifié par son NOM", journal)
+        if not muet:
+            dire(f"    ⚠ {nom} : rapport sans UUID, identifié par son NOM", journal)
     else:
         # Ni UUID, ni preuve que la machine est à nous : on ne touche à rien.
         # Une descente PARTIE d'un hôte existant n'a jamais d'UUID libvirt
         # local ; le repli par le nom aurait effacé un homonyme, disques
         # compris, avec « --remove-all-storage ».
-        dire(f"    — {nom} : pas créé par cette descente, rien touché", journal)
+        if not muet:
+            dire(f"    — {nom} : pas créé par cette descente, rien touché", journal)
+        return "pas créée"
+    return "nôtre"
+
+
+def detruire_etage1(journal, nom, dry_run=False, attendu=None, cree=True):
+    """Le domaine libvirt du premier étage — le SEUL qui en soit un.
+
+    La boucle d'avant tournait sur trente niveaux avec une condition morte, et
+    sa branche « niveau == 1 » était vraie même quand la descente n'avait
+    jamais rien créé : « virsh undefine --remove-all-storage » partait alors
+    sur un domaine qui pouvait être n'importe quoi, sortie capturée, sans un
+    mot.
+
+    `attendu` : l'UUID que le rapport a noté à la création. C'est LUI qui
+    identifie la machine, pas son nom. Un nom se réutilise — la VM d'une
+    descente précédente qu'on voulait garder, ou une machine sans rapport qui
+    porte celui-là — et « --remove-all-storage » efface un disque pour de bon.
+    Un rapport ancien n'a pas d'UUID : on procède alors comme avant, par le
+    nom, faute de mieux, mais en le disant.
+    """
+    etat = etat_racine(journal, nom, attendu, cree)
+    if not etat:
+        return False
+    if etat != "nôtre":
         return True
     if dry_run:
         dire(f"    [à blanc] virsh undefine {nom} --remove-all-storage", journal)
@@ -1315,7 +1342,35 @@ def racines_du_rapport(rapport, nom_base=""):
     return racines or [(nom_etage(1, nom_base), None, True)]
 
 
-def detruire(famille, journal=None, dry_run=False):
+def _sonder(famille, liste, emprunte, joindre, journal):
+    """L'essai à blanc du défaire : chaque machine lue chez son parent.
+
+    Rend le nombre de machines que le défaire ne pourrait pas atteindre. Le
+    nœud emprunté est rejoint comme au défaire — rebond, sudo déduit —, ce
+    qui dit déjà s'il répond.
+    """
+    if not famille.sonder_une:
+        return 0
+    dire("\n  état chez les parents :", journal)
+    echecs = 0
+    for _niveau, parent_alias, identite, nom in liste:
+        if emprunte and parent_alias == emprunte.get("alias"):
+            hote = joindre(parent_alias)
+            ok = bool(hote) and famille.sonder_une(
+                parent_alias, identite, nom, journal, hote=hote
+            )
+            if not hote:
+                dire(
+                    f"    ✗ {nom} ({identite}) sur {parent_alias} : injoignable",
+                    journal,
+                )
+        else:
+            ok = famille.sonder_une(parent_alias, identite, nom, journal)
+        echecs += not ok
+    return echecs
+
+
+def detruire(famille, journal=None, dry_run=False, jump=""):
     """Défait ce que le DERNIER rapport dit avoir créé, du plus profond.
 
     Rien d'autre : chaque machine visée est nommée par le rapport, avec
@@ -1328,8 +1383,21 @@ def detruire(famille, journal=None, dry_run=False):
     ses étages sont défaits chez leur parent, le nœud emprunté rejoint par
     joindre_racine avec le rebond que le rapport a noté.
 
+    `jump`, le --jump de la ligne de commande, remplace le rebond noté au
+    rapport : un rapport écrit sans lui, ou dont le rebond a changé, se
+    défait quand même.
+
+    Chaque racine locale est lue avant tout (etat_racine) : quand le rapport
+    a des étages imbriqués, une racine qui n'est pas celle du rapport, ou
+    dont l'état se lit mal, arrête le défaire avant qu'un seul ne parte.
+
+    En essai à blanc, rien n'est arrêté ni détruit : chaque machine imbriquée
+    est seulement lue chez son parent (_sonder), chaque racine en local, et le
+    code dit si le défaire les atteindrait toutes.
+
     Rend 0 quand rien ne reste debout, 1 quand une descente tourne, quand la
-    confirmation est refusée, ou quand une racine ou un étage reste debout.
+    confirmation est refusée, ou quand une racine ou un étage reste debout ;
+    en essai à blanc, 1 quand une machine imbriquée serait hors d'atteinte.
     """
     # Avant tout : refuser tant qu'une descente tourne. Elle installe encore
     # sur les machines qu'on s'apprête à détruire, et son rapport peut être
@@ -1377,27 +1445,57 @@ def detruire(famille, journal=None, dry_run=False):
         )
     for nom, _uuid, _cree in racines:
         dire(f"    étage  1  {nom} (libvirt)", journal)
+    # Le nœud emprunté se joint comme à la création : par son rebond, sudo
+    # déduit à nouveau, une seule fois pour tous ses enfants. None : il ne
+    # répond pas, et ses enfants restent debout sans qu'on les touche.
+    noeud = {}
+    rebond = jump or emprunte.get("jump") or ""
+
+    def joindre(alias):
+        if alias not in noeud:
+            noeud[alias] = joindre_racine(alias, rebond)
+        return noeud[alias]
+
+    # Les racines locales sont LUES avant tout le reste. Une racine qui n'est
+    # pas celle du rapport — même nom, autre UUID : une descente plus récente
+    # — porte des étages qui ne sont pas les siens non plus, joints par les
+    # mêmes alias : défaire ceux-ci d'abord détruirait le travail d'une autre.
+    etrangeres = [
+        (nom, uuid, cree)
+        for nom, uuid, cree in racines
+        if not etat_racine(journal, nom, uuid, cree and not emprunte, muet=True)
+    ]
     if dry_run:
+        hors_atteinte = _sonder(famille, liste, emprunte, joindre, journal)
+        for nom, uuid, cree in racines:
+            etat_racine(journal, nom, uuid, cree and not emprunte)
+        hors_atteinte += len(etrangeres)
         dire("\n  --dry-run : rien ne sera détruit.", journal)
-        return 0
+        if hors_atteinte:
+            dire(f"  ⚠ {hors_atteinte} machine(s) hors d'atteinte du défaire.", journal)
+        return 1 if hors_atteinte else 0
+    # Sans étage imbriqué, chaque racine se défait seule et detruire_etage1
+    # refuse déjà celle qui n'est pas la nôtre : seule une chaîne d'étages
+    # sous une racine douteuse justifie de tout arrêter.
+    if etrangeres and liste:
+        for nom, uuid, cree in etrangeres:
+            etat_racine(journal, nom, uuid, cree and not emprunte)
+        dire(
+            "  ⛔ une racine n'est pas celle du rapport, ou se lit mal :"
+            " rien ne sera détruit.",
+            journal,
+        )
+        return 1
     # Une confirmation, parce que « --purge » emporte les disques et que le
     # menu lance cette option d'une seule touche.
     reponse = input("\n  Détruire tout cela ? (tapez OUI) : ").strip()
     if reponse != "OUI":
         dire("  annulé.", journal)
         return 1
-    # Le nœud emprunté se joint comme à la création : par son rebond, sudo
-    # déduit à nouveau, une seule fois pour tous ses enfants. None : il ne
-    # répond pas, et ses enfants restent debout sans qu'on les touche.
-    noeud = {}
     faits, detruits, echecs = 0, [], []
     for niveau, parent_alias, identite, nom in liste:
         if emprunte and parent_alias == emprunte.get("alias"):
-            if parent_alias not in noeud:
-                noeud[parent_alias] = joindre_racine(
-                    parent_alias, emprunte.get("jump") or ""
-                )
-            hote = noeud[parent_alias]
+            hote = joindre(parent_alias)
             if hote:
                 ok = famille.detruire_une(
                     parent_alias, identite, nom, journal, hote=hote

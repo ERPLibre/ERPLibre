@@ -2309,6 +2309,8 @@ class _RapportParLaVraieDescente(unittest.TestCase):
         """Les VM que le faux qm list montre : chacune chez son parent."""
         self.machines = {}
         for e in rapport["etages"]:
+            if not e.get("parent_alias"):
+                continue  # une racine locale : un domaine libvirt, pas un VMID
             self.machines.setdefault(e["parent_alias"], []).append(
                 (int(e["identite"]), e["nom"])
             )
@@ -2584,6 +2586,106 @@ class TestLeDefaireLocalNaPasChange(_RapportParLaVraieDescente):
         code, _texte = self._detruire()
         self.assertEqual(code, 1)
         self.assertEqual([a for a in self.locales if "undefine" in a], [])
+
+
+class TestLeDefaireSeSondeEtSeRejoint(_RapportParLaVraieDescente):
+    """Ce qui rend le défaire sûr AVANT de détruire : un VMID tiré d'une
+    liste lue, un rebond qui se passe en ligne de commande, et un essai à
+    blanc qui lit chaque machine chez son parent sans la toucher."""
+
+    def _defaire(self, dry_run=False, jump=""):
+        with contextlib.redirect_stdout(io.StringIO()) as sortie:
+            code = moteur.detruire(self.dp.FAMILLE, None, dry_run=dry_run, jump=jump)
+        return code, sortie.getvalue()
+
+    def _arrets(self):
+        return [
+            c[3] for c in self.distantes if c[3].startswith(("qm stop", "qm destroy"))
+        ]
+
+    def test_an_unreadable_qm_list_creates_nothing_and_notes_nothing(self):
+        """Lue vide, la liste rendrait le premier VMID libre, qui peut être
+        celui d'une VM existante du même nom : noté, il la ferait détruire."""
+        plan = {"demandee": 1, "atteignable": 1, "arret": None, "plafonds": {}}
+        d = self.dp.Descente(plan, None, False, os.path.join(self.dossier, "x.json"))
+        self.injoignables.add(NOEUD_EMPRUNTE)
+        notes = []
+        with contextlib.redirect_stdout(io.StringIO()):
+            res = d.creer_enfant(
+                self._racine(),
+                1,
+                {"ram": 2048, "vcpu": 2, "disque": 20},
+                # Un pont interne : l'adresse fixe se dérive du VMID, et le
+                # contrôle de l'adresse ne s'arrête pas avant la liste.
+                ("local", "vmbr1", {"address": "192.0.2.1/24"}, ""),
+                noter=notes.append,
+            )
+        self.assertEqual(res, (None, None))
+        self.assertEqual(notes, [])
+        self.assertFalse([c for c in self.distantes if "qm create" in c[3]])
+
+    def test_the_command_line_jump_replaces_the_reports(self):
+        rapport = self._parcourir(racine=self._racine(jump=""))
+        self._machines_hote(rapport)
+        code, texte = self._defaire(jump=REBOND)
+        self.assertEqual(code, 0, texte)
+        rebonds = {c[2] for c in self.distantes if c[0] == NOEUD_EMPRUNTE}
+        self.assertEqual(rebonds, {REBOND}, texte)
+
+    def test_a_dry_run_reads_every_vm_and_touches_none(self):
+        rapport = self._parcourir(racine=self._racine())
+        self._machines_hote(rapport)
+        code, texte = self._defaire(dry_run=True)
+        self.assertEqual(code, 0, texte)
+        self.assertEqual(self._arrets(), [], texte)
+        self.assertIn((NOEUD_EMPRUNTE, "", REBOND, "qm list"), self.distantes)
+        self.assertEqual(texte.count("présente sur"), 2, texte)
+        self.assertEqual(self.alias_retires, [])
+
+    def test_a_dry_run_on_an_unreachable_node_fails(self):
+        rapport = self._parcourir(racine=self._racine())
+        self._machines_hote(rapport)
+        self.injoignables.add(NOEUD_EMPRUNTE)
+        code, texte = self._defaire(dry_run=True)
+        self.assertEqual(code, 1, texte)
+        self.assertIn("hors d'atteinte", texte)
+        self.assertEqual(self._arrets(), [], texte)
+
+    def test_a_foreign_root_stops_the_undo_before_any_level(self):
+        """Une descente locale plus récente a repris le nom de la racine :
+        ses étages, joints par les mêmes alias, ne sont pas les nôtres."""
+        rapport = self._parcourir()
+        self._machines_hote(rapport)
+        self.domaine_local = "deep-pve-1"
+        self.uuid_local = "uuid-invente-autre"
+        code, texte = self._defaire()
+        self.assertEqual(code, 1, texte)
+        self.assertIn("⛔", texte)
+        self.assertIn("ce n'est PAS notre machine", texte)
+        self.assertEqual(self._arrets(), [], texte)
+        self.assertEqual([a for a in self.locales if "undefine" in a], [])
+
+    def test_a_dry_run_reads_the_local_root(self):
+        rapport = self._parcourir()
+        self._machines_hote(rapport)
+        self.domaine_local = "deep-pve-1"
+        self.uuid_local = "uuid-invente-autre"
+        code, texte = self._defaire(dry_run=True)
+        self.assertEqual(code, 1, texte)
+        self.assertIn("ce n'est PAS notre machine", texte)
+        self.uuid_local = "uuid-invente-local"
+        code, texte = self._defaire(dry_run=True)
+        self.assertEqual(code, 0, texte)
+        self.assertEqual([a for a in self.locales if "undefine" in a], [])
+
+    def test_a_dry_run_flags_a_vmid_held_by_another_vm(self):
+        rapport = self._parcourir(racine=self._racine())
+        self._machines_hote(rapport)
+        self.machines[NOEUD_EMPRUNTE] = [(4101, "vm-inventee-autre")]
+        code, texte = self._defaire(dry_run=True)
+        self.assertEqual(code, 1, texte)
+        self.assertIn("vm-inventee-autre", texte)
+        self.assertEqual(self._arrets(), [], texte)
 
 
 if __name__ == "__main__":

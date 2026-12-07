@@ -530,6 +530,37 @@ class Descente(descente.Descente):
         return nom, adresse
 
 
+def _domaines_chez(parent):
+    """Les noms de domaines libvirt du parent, ou None s'il ne répond pas."""
+    code, out = pve.run(parent, "virsh -c qemu:///system list --all --name", 180)
+    if code:
+        return None
+    return [
+        ligne.strip()
+        for ligne in pve.strip_ssh_noise(out).splitlines()
+        if ligne.strip()
+    ]
+
+
+def sonder_une(parent_alias, identite, nom, journal, hote=None):
+    """Ce que detruire_une ferait de ce domaine, sans rien arrêter ni effacer.
+
+    Mêmes arguments et même lecture que detruire_une. Rend True quand le
+    défaire réussirait — domaine présent, ou déjà absent —, False quand le
+    parent ne répond pas.
+    """
+    parent = hote or {"target": parent_alias, "sudo": "sudo ", "jump": ""}
+    presents = _domaines_chez(parent)
+    if presents is None:
+        dire(f"    ✗ {parent_alias} injoignable : {nom} ne serait pas touché", journal)
+        return False
+    if nom not in presents:
+        dire(f"    — {nom} : déjà absent de {parent_alias}", journal)
+    else:
+        dire(f"    ✓ {nom} présent sur {parent_alias}", journal)
+    return True
+
+
 def detruire_une(parent_alias, identite, nom, journal, hote=None):
     """Arrête puis détruit UNE VM chez son parent, par son NOM.
 
@@ -547,15 +578,10 @@ def detruire_une(parent_alias, identite, nom, journal, hote=None):
     par son alias et sudo comme à la création.
     """
     parent = hote or {"target": parent_alias, "sudo": "sudo ", "jump": ""}
-    code, out = pve.run(parent, "virsh -c qemu:///system list --all --name", 180)
-    if code:
+    presents = _domaines_chez(parent)
+    if presents is None:
         dire(f"    ✗ {parent_alias} injoignable : rien touché", journal)
         return False
-    presents = [
-        ligne.strip()
-        for ligne in pve.strip_ssh_noise(out).splitlines()
-        if ligne.strip()
-    ]
     if nom not in presents:
         dire(f"    — {nom} : absent de {parent_alias}", journal)
         return True
@@ -587,7 +613,7 @@ def detruire_une(parent_alias, identite, nom, journal, hote=None):
     return True
 
 
-FAMILLE = Famille(OUTIL, NOM_BASE, detruire_une)
+FAMILLE = Famille(OUTIL, NOM_BASE, detruire_une, sonder_une)
 
 
 def principal(argv=None):
