@@ -50,7 +50,7 @@ Host rebond-invente+VM-Inventee01
     User admin
     StrictHostKeyChecking no
     UserKnownHostsFile /dev/null
-    IdentityFile /home/compte-invente-sshfs/.ssh/id_ed25519
+    IdentityFile /home/user/.ssh/id_ed25519
     IdentitiesOnly yes
     ProxyJump rebond-invente
 
@@ -68,7 +68,7 @@ hostname 198.51.100.50
 user admin
 port 22
 proxyjump rebond-invente
-identityfile /home/compte-invente-sshfs/.ssh/id_ed25519
+identityfile /home/user/.ssh/id_ed25519
 identityfile ~/.ssh/id_rsa
 identitiesonly yes
 stricthostkeychecking false
@@ -114,9 +114,12 @@ class TestLectureConfig(unittest.TestCase):
         self.assertNotIn("web-?", noms)
 
     def test_the_plus_alias_stays_one_name(self):
+        """« a+b » est UN alias : coupé au « + », il donnerait « b » seul, et
+        le rebond une seconde fois en plus de sa propre entrée."""
         noms = [n for n, _i in TODO._ssh_config_entries(self.chemin)]
-        self.assertNotIn("rebond-invente", noms[1:2] and [])
         self.assertIn("rebond-invente+VM-Inventee01", noms)
+        self.assertNotIn("VM-Inventee01", noms)
+        self.assertEqual(1, noms.count("rebond-invente"))
 
     def test_hostname_and_user_are_kept(self):
         hosts = dict(TODO._ssh_config_entries(self.chemin))
@@ -146,7 +149,7 @@ class TestResolution(unittest.TestCase):
         ):
             cfg = TODO._ssh_resolve("x")
         self.assertEqual(
-            "/home/compte-invente-sshfs/.ssh/id_ed25519", cfg["identityfile"]
+            "/home/user/.ssh/id_ed25519", cfg["identityfile"]
         )
 
     def test_a_failing_ssh_resolves_to_nothing(self):
@@ -178,7 +181,7 @@ class TestCommandeSshfs(unittest.TestCase):
             "user": "admin",
             "port": "22",
             "proxyjump": "rebond-invente",
-            "identityfile": "/home/compte-invente-sshfs/.ssh/id_ed25519",
+            "identityfile": "/home/user/.ssh/id_ed25519",
             "identitiesonly": "yes",
             "stricthostkeychecking": "false",
             "userknownhostsfile": "/dev/null",
@@ -199,7 +202,7 @@ class TestCommandeSshfs(unittest.TestCase):
         for attendu in (
             "-o ProxyJump=rebond-invente",
             "-o Port=22",
-            "-o IdentityFile=/home/compte-invente-sshfs/.ssh/id_ed25519",
+            "-o IdentityFile=/home/user/.ssh/id_ed25519",
             "-o IdentitiesOnly=yes",
             "-o StrictHostKeyChecking=false",
             "-o UserKnownHostsFile=/dev/null",
