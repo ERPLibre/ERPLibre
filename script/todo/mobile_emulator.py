@@ -7,16 +7,19 @@ Ce module porte ce que le banc d'essai (mobile_bench_phone, qui en
 réexporte les noms) et le menu Mobile (mobile_menu) savent des
 émulateurs : où sont le SDK et ses outils, les AVD décrits par les `.ini`
 du dossier des AVD, les émulateurs que voit adb et leur processus, le
-lancement et l'arrêt d'un émulateur, et l'environnement qu'il leur faut
-(/dev/kvm, exécutables, espace disque) ; puis la gestion des AVD : les
-images système installées et la taille de celles à télécharger, la
-création d'un AVD par avdmanager, copié du téléphone de référence que
-joint adb (son modèle, son écran, son API), et ses réglages dans son
-config.ini, sa suppression, l'effacement de ses données et son mode de
-navigation ; enfin l'application sur un émulateur prêt : les ABI que porte
-l'APK de débogage, son lancement, la capture d'écran et la page WebView du
-Play Store ; enfin les instantanés d'un émulateur en marche et ce qu'il
-simule : réseau, mode avion, débit et latence, chargeur et batterie.
+lancement et l'arrêt d'un émulateur, son mode de rendu graphique (celui
+de sa ligne de commande quand il tourne) et le moteur de rendu qu'il
+emploie réellement, et l'environnement qu'il leur faut (/dev/kvm,
+exécutables, espace disque, nœud de rendu du GPU) ; puis la gestion des
+AVD : les images système installées et la taille de celles à
+télécharger, la création d'un AVD par avdmanager, copié du téléphone de
+référence que joint adb (son modèle, son écran, son API), et ses
+réglages dans son config.ini, sa suppression, l'effacement de ses
+données et son mode de navigation ; enfin l'application sur un
+émulateur prêt : les ABI que porte l'APK de débogage, son lancement, la
+capture d'écran et la page WebView du Play Store ; enfin les instantanés
+d'un émulateur en marche et ce qu'il simule : réseau, mode avion,
+débit et latence, chargeur et batterie.
 
 Il ne contient aucune phrase affichée : ses messages (KVM_*, les
 libellés et les conseils de CHECK_*) sont des clés de todo_i18n, que
@@ -50,6 +53,10 @@ Garde-fous :
 - console, device_shell et chaque instantané ou simulation qui s'en
   sert refusent, avant toute commande, un numéro de série hors
   `emulator-<port>`, et les instantanés un nom hors is_snapshot_name ;
+- renderer, comme les autres lectures d'état, ne vise qu'un
+  `emulator-<port>` ; process_gpu_mode ne fait que lire
+  /proc/<pid>/cmdline, et ne rend un mode que pour une ligne de commande
+  qui porte l'AVD visé ;
 - les lectures (read_avds, statuses, environment, installed_images,
   package_size, snapshot_list, simulation_state) n'écrivent rien, et
   rien ici ne télécharge : le menu lance sdkmanager au terminal, qui
@@ -57,6 +64,7 @@ Garde-fous :
 """
 
 import dataclasses
+import glob
 import os
 import platform
 import re
@@ -144,6 +152,21 @@ PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 #: de son config.ini.
 DISK_MIN = 8 * 1024**3
 
+#: Les modes de rendu graphique que propose le démarrage, et l'option
+#: `-gpu` que chacun passe : « auto » n'en passe aucune, l'émulateur suit
+#: alors le `hw.gpu.mode` du config.ini de l'AVD ; « hardware » rend par
+#: le GPU du poste à travers son pilote OpenGL et exige une fenêtre ;
+#: « software » rend sur le processeur par SwiftShader.
+GPU_MODES = {"auto": None, "hardware": "host", "software": "swiftshader_indirect"}
+GPU_DEFAULT = "auto"
+
+#: Les nœuds de rendu du noyau : un par GPU qu'expose un pilote DRM.
+RENDER_NODES = "/dev/dri/renderD*"
+
+#: Le délai, en secondes, de la lecture du moteur de rendu : dumpsys
+#: SurfaceFlinger répond en moins d'une seconde sur un émulateur prêt.
+RENDERER_TIMEOUT = 10
+
 #: Les états d'un AVD dans EmulatorStatus.state, dans l'ordre où le menu
 #: les montre : ceux qui tournent d'abord.
 STATES = ("ready", "booting", "no_adb", "stopped")
@@ -161,6 +184,7 @@ CHECK_KVM = "Hardware virtualisation (/dev/kvm)"
 CHECK_SDK = "Android SDK"
 CHECK_EMULATOR = "Android emulator"
 CHECK_DISK = "Free disk space under the SDK"
+CHECK_GPU = "Host GPU (/dev/dri/renderD*)"
 
 SDK_MISSING = (
     "No Android SDK under $ANDROID_SDK_ROOT, $ANDROID_HOME or ~/Android/Sdk:"
@@ -179,6 +203,10 @@ CMDLINE_TOOLS_MISSING = (
 ADB_MISSING = (
     "adb is not installed: install the adb package of the distribution"
     " (adb or android-tools-adb), or the platform-tools of the Android SDK."
+)
+GPU_MISSING = (
+    "No render node under /dev/dri: the hardware rendering mode has no GPU"
+    " to use; the software mode (SwiftShader) still works."
 )
 DISK_LOW = (
     "Little free space under the SDK: a system image and the data of an AVD"
@@ -219,6 +247,17 @@ _RE_PAQUET_APP = re.compile(r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+"
 # Un profil d'appareil d'avdmanager (`medium_phone`, `Nexus 5X`) ; une ligne
 # d'avis (`Warning: …`) ne passe pas, ni un nom lu comme une option.
 _RE_PROFIL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._ ()-]*")
+
+# La ligne `GLES:` de `dumpsys SurfaceFlinger` : fabricant, moteur de rendu
+# et version d'OpenGL ES, séparés par des virgules. Les blancs se limitent à
+# l'espace et à la tabulation : une ligne `GLES:` vide ne prend pas la
+# suivante.
+_RE_GLES = re.compile(r"^[ \t]*GLES:[ \t]*(.*?)[ \t]*$", re.M)
+
+# Le moteur de rendu sous l'émulateur : son traducteur OpenGL ES nomme
+# entre parenthèses le moteur qui rend réellement, celui du poste ou
+# SwiftShader.
+_RE_TRADUCTEUR = re.compile(r"Android Emulator OpenGL ES Translator \((.+)\)\s*$")
 
 
 def is_emulator_serial(serial):
@@ -381,14 +420,22 @@ def _ouvrir_prive(chemin, drapeaux):
     return os.open(chemin, drapeaux, 0o600)
 
 
-def start_argv(emulator, avd, window=True, cold_boot=False, wipe_data=False):
+def start_argv(
+    emulator, avd, window=True, cold_boot=False, wipe_data=False, gpu=GPU_DEFAULT
+):
     """La ligne de commande qui lance l'AVD `avd`, sans animation de
     démarrage. `window` faux ajoute `-no-window` (sans fenêtre, l'écran
     ne se voit que par adb) ; `cold_boot` ajoute `-no-snapshot-load`,
     qui démarre à froid sans relire l'instantané de démarrage rapide,
     l'émulateur en écrivant toujours un nouveau en s'arrêtant ;
     `wipe_data` ajoute `-wipe-data`, qui remet la partition de données à
-    l'état d'usine de l'image avant de démarrer."""
+    l'état d'usine de l'image avant de démarrer ; `gpu`, une clé de
+    GPU_MODES, ajoute son option `-gpu`. ValueError pour un mode inconnu,
+    et pour « hardware » sans fenêtre."""
+    if gpu not in GPU_MODES:
+        raise ValueError(f"unknown GPU mode: {gpu!r}")
+    if gpu == "hardware" and not window:
+        raise ValueError("the hardware GPU mode needs a window")
     argv = [str(emulator), "-avd", avd, "-no-boot-anim"]
     if not window:
         argv.append("-no-window")
@@ -396,7 +443,37 @@ def start_argv(emulator, avd, window=True, cold_boot=False, wipe_data=False):
         argv.append("-no-snapshot-load")
     if wipe_data:
         argv.append("-wipe-data")
+    if GPU_MODES[gpu]:
+        argv += ["-gpu", GPU_MODES[gpu]]
     return argv
+
+
+def wayland_session(environ=None):
+    """Vrai dans une session graphique Wayland (XDG_SESSION_TYPE)."""
+    environ = os.environ if environ is None else environ
+    return environ.get("XDG_SESSION_TYPE", "").casefold() == "wayland"
+
+
+def xwayland_missing(environ=None):
+    """Vrai dans une session Wayland sans DISPLAY : XWayland, par lequel
+    passe la fenêtre du mode « hardware » (start_env), n'y est pas joint."""
+    environ = os.environ if environ is None else environ
+    return wayland_session(environ) and not environ.get("DISPLAY")
+
+
+def start_env(gpu, environ=None):
+    """L'environnement de l'émulateur lancé en mode `gpu`, ou None pour
+    qu'il hérite tel quel de celui de l'appelant (`environ`, os.environ
+    par défaut).
+
+    En mode « hardware » dans une session Wayland, il reçoit
+    QT_QPA_PLATFORM=xcb : sa fenêtre Qt passe par XWayland, la plateforme
+    X11 pour laquelle son rendu OpenGL par le GPU du poste est construit,
+    quel que soit le QT_QPA_PLATFORM qu'exporte la session."""
+    environ = os.environ if environ is None else environ
+    if gpu != "hardware" or not wayland_session(environ):
+        return None
+    return {**environ, "QT_QPA_PLATFORM": "xcb"}
 
 
 def start_emulator(
@@ -408,6 +485,8 @@ def start_emulator(
     cold_boot=False,
     prefix=AVD_PREFIX,
     wipe_data=False,
+    gpu=GPU_DEFAULT,
+    environ=None,
 ):
     """Lance l'AVD `avd` (start_argv) ; rend le Popen sans l'attendre.
 
@@ -417,14 +496,28 @@ def start_emulator(
     `log` quand il est donné, un fichier créé en 0600, et vont à /dev/null
     sinon. ValueError, avant tout lancement, pour un nom d'AVD invalide
     ou, quand `prefix` est donné (AVD_PREFIX par défaut, le banc), hors de
-    ce préfixe ; le menu passe None pour lancer n'importe quel AVD."""
+    ce préfixe ; le menu passe None pour lancer n'importe quel AVD.
+    ValueError aussi pour un mode `gpu` que start_argv refuse, et pour
+    « hardware » dans une session Wayland sans XWayland
+    (xwayland_missing). Son environnement est celui de start_env, sur
+    `environ`."""
     if not _nom_avd_valide(avd, prefix):
         raise ValueError(f"not a startable AVD: {avd!r}")
+    if gpu == "hardware" and xwayland_missing(environ):
+        raise ValueError("the hardware GPU mode needs XWayland (DISPLAY)")
     popen = popen or subprocess.Popen
     argv = start_argv(
-        emulator, avd, window=window, cold_boot=cold_boot, wipe_data=wipe_data
+        emulator,
+        avd,
+        window=window,
+        cold_boot=cold_boot,
+        wipe_data=wipe_data,
+        gpu=gpu,
     )
     options = {"stdin": subprocess.DEVNULL, "start_new_session": True}
+    env = start_env(gpu, environ)
+    if env is not None:
+        options["env"] = env
     if log is None:
         return popen(
             argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **options
@@ -707,12 +800,21 @@ def remembered_options(memory, avd):
     return window, cold
 
 
-def remember_options(memory, avd, window, cold_boot):
+def remembered_gpu(memory, avd):
+    """Le mode de rendu (clé de GPU_MODES) retenu au dernier lancement de
+    `avd` par le menu, ou None sans mode valide retenu."""
+    gpu = _souvenir(memory, avd).get("gpu")
+    return gpu if gpu in GPU_MODES else None
+
+
+def remember_options(memory, avd, window, cold_boot, gpu=GPU_DEFAULT):
     """Un nouveau souvenir : `memory` copié, les options de `avd` posées
-    sous la clé « emulators », le reste de son souvenir gardé ; `memory`
-    n'est pas modifié."""
+    sous la clé « emulators », mode de rendu compris, le reste de son
+    souvenir gardé ; `memory` n'est pas modifié."""
     return _avec_souvenir(
-        memory, avd, {"window": bool(window), "cold_boot": bool(cold_boot)}
+        memory,
+        avd,
+        {"window": bool(window), "cold_boot": bool(cold_boot), "gpu": gpu},
     )
 
 
@@ -941,6 +1043,54 @@ def _nom_avd_argv(mots):
     return None
 
 
+def gpu_option(argv):
+    """La valeur de l'option `-gpu` d'une ligne de commande d'émulateur
+    (liste de mots), ou None sans elle."""
+    for i, mot in enumerate(argv[1:], 1):
+        if mot == "-gpu" and i + 1 < len(argv):
+            return argv[i + 1]
+    return None
+
+
+def gpu_mode_of(argv):
+    """Le mode de rendu d'une ligne de commande d'émulateur : « auto »
+    sans `-gpu` (ou `-gpu auto`), « hardware » pour `-gpu host`,
+    « software » pour SwiftShader (`swiftshader*`, `swangle*`), la valeur
+    telle quelle pour une autre option `-gpu`."""
+    valeur = gpu_option(argv)
+    if valeur is None:
+        return GPU_DEFAULT
+    cle = valeur.casefold()
+    if cle == "auto":
+        return GPU_DEFAULT
+    if cle == "host":
+        return "hardware"
+    if cle.startswith(("swiftshader", "swangle")):
+        return "software"
+    return valeur
+
+
+def _lire_cmdline(pid):
+    """Les octets de /proc/<pid>/cmdline : les arguments séparés par NUL."""
+    return Path(f"/proc/{int(pid)}/cmdline").read_bytes()
+
+
+def process_gpu_mode(pid, avd, read=None):
+    """gpu_mode_of de la ligne de commande du processus `pid`, lue dans
+    /proc/<pid>/cmdline (`read`, injecté, rend ses octets) ; None quand
+    elle ne se lit pas (processus disparu, autre système que Linux) ou ne
+    porte pas l'AVD `avd`, un PID repris par un autre programme."""
+    read = read or _lire_cmdline
+    try:
+        brut = read(pid)
+    except (OSError, ValueError):
+        return None
+    mots = [m.decode("utf-8", "replace") for m in brut.split(b"\0") if m]
+    if not mots or _nom_avd_argv(mots) != avd:
+        return None
+    return gpu_mode_of(mots)
+
+
 def parse_ps(texte):
     """Un dict avd → ProcInfo, lu dans la sortie de `ps -ww -eo
     pid=,etimes=,rss=,args=`.
@@ -1012,8 +1162,10 @@ class EmulatorStatus:
     `state` est l'un de STATES : « ready » et « booting » d'après
     `sys.boot_completed` quand adb le voit, « no_adb » quand un processus
     le porte sans qu'adb le voie, « stopped » sinon. `avd` vaut None pour
-    un émulateur dont l'AVD n'est pas dans le dossier lu. La WebView et
-    l'écran ne se lisent que sur un émulateur prêt."""
+    un émulateur dont l'AVD n'est pas dans le dossier lu. La WebView,
+    l'écran et le moteur de rendu (`renderer`, renderer_name) ne se
+    lisent que sur un émulateur prêt ; le mode de rendu (`gpu_mode`,
+    process_gpu_mode) sur tout émulateur dont le processus est vu."""
 
     name: str
     avd: AvdInfo | None = None
@@ -1024,15 +1176,79 @@ class EmulatorStatus:
     rss_kb: int | None = None
     webview: str | None = None
     screen: str | None = None
+    renderer: str | None = None
+    gpu_mode: str | None = None
 
 
-def statuses(avds, adb="adb", run=None):
+def parse_gles(texte):
+    """La ligne `GLES:` de `dumpsys SurfaceFlinger`, sans son préfixe :
+    « fabricant, moteur de rendu, version » ; None sans elle ou vide."""
+    trouve = _RE_GLES.search(texte or "")
+    return (trouve.group(1) or None) if trouve else None
+
+
+def _champs(texte):
+    """Les champs de `texte` séparés par des virgules hors parenthèses,
+    sans leurs blancs : « A (x, y), B » donne « A (x, y) » et « B »."""
+    champs, courant, profondeur = [], [], 0
+    for car in texte:
+        if car == "(":
+            profondeur += 1
+        elif car == ")":
+            profondeur = max(profondeur - 1, 0)
+        elif car == "," and profondeur == 0:
+            champs.append("".join(courant).strip())
+            courant = []
+            continue
+        courant.append(car)
+    champs.append("".join(courant).strip())
+    return champs
+
+
+def renderer_name(gles):
+    """Le moteur de rendu d'une ligne GLES (parse_gles) : son deuxième
+    champ, ou, sous le traducteur OpenGL ES de l'émulateur, le moteur
+    qu'il nomme entre parenthèses, celui qui rend réellement. None pour
+    une ligne absente ou sans deuxième champ."""
+    if not gles:
+        return None
+    champs = _champs(gles)
+    if len(champs) < 2 or not champs[1]:
+        return None
+    trouve = _RE_TRADUCTEUR.fullmatch(champs[1])
+    return trouve.group(1).strip() if trouve else champs[1]
+
+
+def is_software_renderer(name):
+    """Vrai pour un moteur de rendu sur processeur : SwiftShader."""
+    return "swiftshader" in (name or "").casefold()
+
+
+def renderer(serial, adb="adb", run=None, timeout=RENDERER_TIMEOUT):
+    """Le moteur de rendu qu'emploie l'émulateur `serial` (renderer_name
+    de la ligne GLES de `dumpsys SurfaceFlinger`), ou None : numéro de
+    série hors `emulator-<port>` (aucune commande ne part), adb en échec
+    ou au-delà de `timeout` secondes, ligne absente."""
+    if not is_emulator_serial(serial):
+        return None
+    code, sortie = mobile_adb.lancer(
+        adb,
+        ["-s", serial, "shell", "dumpsys", "SurfaceFlinger"],
+        timeout=timeout,
+        run=run,
+        erreurs=False,
+    )
+    return renderer_name(parse_gles(sortie)) if code == 0 else None
+
+
+def statuses(avds, adb="adb", run=None, cmdline=None):
     """Un EmulatorStatus par AVD de `avds` (des AvdInfo), plus un par
     émulateur en marche dont l'AVD n'y est pas ; ceux qui tournent
     d'abord, dans l'ordre de STATES, puis par nom sans casse.
 
     Sans `adb` (None), aucune commande adb ne part : un AVD porté par un
-    processus vaut « no_adb »."""
+    processus vaut « no_adb ». `cmdline` lit la ligne de commande d'un
+    PID (le `read` de process_gpu_mode)."""
     par_nom = {a.name: a for a in avds}
     en_marche = running_avds(adb=adb, run=run) if adb else {}
     processus = emulator_processes(run=run) or {}
@@ -1048,6 +1264,7 @@ def statuses(avds, adb="adb", run=None):
                 proc.uptime,
                 proc.rss_kb,
             )
+            statut.gpu_mode = process_gpu_mode(proc.pid, nom, read=cmdline)
         serial = en_marche.get(nom)
         if serial:
             statut.serial = serial
@@ -1055,6 +1272,7 @@ def statuses(avds, adb="adb", run=None):
                 statut.state = "ready"
                 statut.webview = mobile_adb.webview_version(serial, adb=adb, run=run)
                 statut.screen = screen_size(serial, adb=adb, run=run)
+                statut.renderer = renderer(serial, adb=adb, run=run)
             else:
                 statut.state = "booting"
         elif proc:
@@ -1084,13 +1302,16 @@ def environment(
     access=os.access,
     free=None,
     adb_path=None,
+    render_nodes=None,
 ):
     """Les vérifications de l'environnement des émulateurs, dans l'ordre :
     /dev/kvm, la racine du SDK, `emulator`, `sdkmanager`, `avdmanager`,
-    adb, puis l'espace libre sous le SDK (DISK_MIN), qui ne se mesure
-    qu'avec un SDK trouvé. `free` rend l'espace libre d'un chemin en
-    octets (shutil.disk_usage par défaut), `adb_path` le chemin d'adb
-    (mobile_adb.adb_path par défaut)."""
+    adb, le GPU du poste (un nœud de rendu, dont seul le mode de rendu
+    « hardware » a besoin), puis l'espace libre sous le SDK (DISK_MIN),
+    qui ne se mesure qu'avec un SDK trouvé. `free` rend l'espace libre
+    d'un chemin en octets (shutil.disk_usage par défaut), `adb_path` le
+    chemin d'adb (mobile_adb.adb_path par défaut), `render_nodes` la
+    liste des nœuds de rendu (ceux de RENDER_NODES par défaut)."""
     if free is None:
 
         def free(chemin):
@@ -1117,6 +1338,13 @@ def environment(
         )
     adb = adb_path(environ, home)
     verifs.append(Check("adb", adb is not None, str(adb or ""), ADB_MISSING))
+    if render_nodes is None:
+
+        def render_nodes():
+            return sorted(glob.glob(RENDER_NODES))
+
+    noeuds = render_nodes()
+    verifs.append(Check(CHECK_GPU, bool(noeuds), ", ".join(noeuds), GPU_MISSING))
     if racine is not None:
         try:
             libre = free(racine)

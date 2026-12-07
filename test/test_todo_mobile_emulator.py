@@ -34,7 +34,20 @@ Ce que ces tests gardent :
   émulateur qui ne s'est pas arrêté ; l'arrêt montre sa progression, et
   Ctrl+C pendant l'arrêt rend la main au menu sans rien relancer ;
 - l'état tient dans 100 colonnes, sans les colonnes vides à chaque
-  ligne ; outils, images et espace libre se lisent dans le même SDK ;
+  ligne, et dit le moteur de rendu de chaque émulateur prêt, lu dans la
+  ligne `GLES:` de dumpsys SurfaceFlinger : GPU, SwiftShader ou « ? » ;
+  une ligne `GLES:` vide ne prend pas la suivante ;
+- l'état dit aussi le mode de rendu de chaque AVD : celui de la ligne de
+  commande d'un émulateur en marche (/proc/<pid>/cmdline, qui doit
+  porter l'AVD), celui retenu pour le prochain démarrage d'un AVD
+  arrêté, « auto » sans lui ;
+- le mode de rendu passe `-gpu host`, `-gpu swiftshader_indirect` ou
+  rien (auto) ; le rendu par le GPU exige une fenêtre, et XWayland
+  (DISPLAY) dans une session Wayland, où il passe par lui ; sans eux, il
+  n'est pas proposé, et un mode retenu, au redémarrage comme à
+  l'effacement, cède la place à auto ; le dernier choix d'un AVD revient
+  par Entrée ; outils, images et espace libre se lisent dans le même
+  SDK ;
 - les images système installées se lisent dans le dossier du SDK, une
   installation interrompue ne compte pas, et la taille d'un paquet vient
   du cache de sdkmanager, sans réseau ;
@@ -122,6 +135,21 @@ WEBVIEWUPDATE = (
 )
 WM_SIZE = "Physical size: 1080x1920\nOverride size: 720x1280\n"
 
+# La ligne GLES d'un émulateur qui rend par le GPU du poste, puis celle d'un
+# émulateur qui rend par SwiftShader, chacune sous l'en-tête homonyme que
+# dumpsys SurfaceFlinger écrit avant elle.
+GLES_GPU = (
+    "GLES: Google (Intel), Android Emulator OpenGL ES Translator"
+    " (Mesa Intel(R) UHD Graphics 620 (KBL GT2)),"
+    " OpenGL ES 3.0 (4.6 (Core Profile) Mesa 22.3.6)"
+)
+GLES_SWIFTSHADER = (
+    "GLES: Google (Google Inc.), Android Emulator OpenGL ES Translator"
+    " (Google SwiftShader), OpenGL ES 3.0 (OpenGL ES 3.0 SwiftShader 4.0.0.1)"
+)
+SURFACEFLINGER = f"Display 0\n ------------RE GLES (Ganesh)------------\n{GLES_GPU}\n"
+MESA = "Mesa Intel(R) UHD Graphics 620 (KBL GT2)"
+
 
 class Resultat:
     def __init__(self, code, sortie):
@@ -167,6 +195,8 @@ def reponses_poste(argv):
         return 0, WEBVIEWUPDATE
     if reste == ["shell", "wm", "size"]:
         return 0, WM_SIZE
+    if reste == ["shell", "dumpsys", "SurfaceFlinger"]:
+        return 0, SURFACEFLINGER
     raise AssertionError(argv)
 
 
@@ -377,6 +407,7 @@ class LesEtats(unittest.TestCase):
             (alpha.webview, alpha.screen, alpha.pid, alpha.uptime, alpha.rss_kb),
         )
         self.assertEqual((None, None, 4300), (beta.webview, beta.screen, beta.pid))
+        self.assertEqual((MESA, None), (alpha.renderer, beta.renderer))
         self.assertIsNone(gamma.avd)
         self.assertIsNone(omega.pid)
         self.assertNotIn(USB, run.series())
@@ -403,6 +434,122 @@ class LesEtats(unittest.TestCase):
         self.assertEqual("no_adb", resultats[0].state)
 
 
+class LeMoteurDeRendu(unittest.TestCase):
+    def test_gles_line_of_a_gpu_swiftshader_or_nothing(self):
+        self.assertEqual(GLES_GPU[len("GLES: ") :], emu.parse_gles(SURFACEFLINGER))
+        self.assertEqual(MESA, emu.renderer_name(emu.parse_gles(SURFACEFLINGER)))
+        nom = emu.renderer_name(emu.parse_gles(GLES_SWIFTSHADER))
+        self.assertEqual("Google SwiftShader", nom)
+        self.assertTrue(emu.is_software_renderer(nom))
+        self.assertFalse(emu.is_software_renderer(MESA))
+        for vide in ("", "GLES:\n", " ------------RE GLES (Ganesh)------------\n"):
+            with self.subTest(vide=vide):
+                self.assertIsNone(emu.renderer_name(emu.parse_gles(vide)))
+
+    def test_an_empty_gles_line_does_not_take_the_next_one(self):
+        texte = "GLES:\nGoogle (Intel), Faux moteur, OpenGL ES 3.0\n"
+        self.assertIsNone(emu.parse_gles(texte))
+        self.assertIsNone(emu.renderer_name(emu.parse_gles(texte)))
+        self.assertEqual("a, b, c", emu.parse_gles("  GLES: \ta, b, c \t\nsuite\n"))
+
+    def test_a_device_renderer_outside_the_translator(self):
+        gles = "GLES: ARM, Mali-G78 MP20, OpenGL ES 3.2 v1.r32p1"
+        self.assertEqual("Mali-G78 MP20", emu.renderer_name(emu.parse_gles(gles)))
+
+    def test_read_on_an_emulator_only_with_a_short_timeout(self):
+        delais = []
+
+        def run(argv, **kw):
+            delais.append(kw["timeout"])
+            return Resultat(0, SURFACEFLINGER)
+
+        self.assertEqual(MESA, emu.renderer("emulator-5554", run=run))
+        self.assertEqual([emu.RENDERER_TIMEOUT], delais)
+        self.assertLessEqual(emu.RENDERER_TIMEOUT, 15)
+        refus = FauxRun(lambda argv: (_ for _ in ()).throw(AssertionError(argv)))
+        self.assertIsNone(emu.renderer(USB, run=refus))
+        self.assertEqual([], refus.appels)
+
+    def test_unreadable_is_none(self):
+        def expire(argv, **_kw):
+            raise subprocess.TimeoutExpired(argv, 10)
+
+        self.assertIsNone(emu.renderer("emulator-5554", run=expire))
+        self.assertIsNone(
+            emu.renderer("emulator-5554", run=FauxRun(lambda argv: (1, "")))
+        )
+
+
+def cmdline(*mots):
+    """Les octets de /proc/<pid>/cmdline d'une ligne de commande."""
+    return b"".join(m.encode() + b"\0" for m in mots)
+
+
+class LeModeDeRenduEnMarche(unittest.TestCase):
+    def test_mode_of_the_gpu_option(self):
+        base = ["/sdk/qemu-system-x86_64", "-avd", "Test_A", "-no-boot-anim"]
+        for option, attendu in (
+            ([], "auto"),
+            (["-gpu", "auto"], "auto"),
+            (["-gpu", "host"], "hardware"),
+            (["-gpu", "swiftshader_indirect"], "software"),
+            (["-gpu", "swangle_indirect"], "software"),
+            (["-gpu", "swiftshader"], "software"),
+            (["-gpu", "guest"], "guest"),
+        ):
+            with self.subTest(option=option):
+                self.assertEqual(attendu, emu.gpu_mode_of(base + option))
+        self.assertIsNone(emu.gpu_option(base + ["-gpu"]))
+
+    def test_read_from_proc_cmdline_of_that_avd_only(self):
+        lus = []
+
+        def lire(pid):
+            lus.append(pid)
+            return cmdline("/sdk/emulator", "-avd", "Test_A", "-gpu", "host")
+
+        self.assertEqual("hardware", emu.process_gpu_mode(4242, "Test_A", read=lire))
+        self.assertEqual([4242], lus)
+        # Un PID repris par un autre AVD ou un autre programme : rien.
+        self.assertIsNone(emu.process_gpu_mode(4242, "Test_B", read=lire))
+        autre = cmdline("python3", "outil.py")
+        self.assertIsNone(emu.process_gpu_mode(1, "Test_A", read=lambda _p: autre))
+        arobase = cmdline("/sdk/emulator", "@Test_A")
+        self.assertEqual(
+            "auto", emu.process_gpu_mode(1, "Test_A", read=lambda _p: arobase)
+        )
+
+    def test_unreadable_or_empty_is_none(self):
+        def disparu(_pid):
+            raise FileNotFoundError("/proc/1/cmdline")
+
+        self.assertIsNone(emu.process_gpu_mode(1, "Test_A", read=disparu))
+        self.assertIsNone(emu.process_gpu_mode(1, "Test_A", read=lambda _p: b""))
+
+    def test_statuses_carry_the_mode_of_each_process(self):
+        lignes = {
+            4242: cmdline("qemu-system-x86_64", "-avd", "Test_Alpha_API_33"),
+            4300: cmdline(
+                "qemu-system-x86_64", "-avd", "Test_Beta_API_24", "-gpu", "host"
+            ),
+            4400: cmdline("emulator", "@Test_Gamma", "-gpu", "swiftshader_indirect"),
+        }
+        resultats = emu.statuses(
+            [emu.AvdInfo("Test_Omega")],
+            run=FauxRun(reponses_poste),
+            cmdline=lambda pid: lignes[pid],
+        )
+        self.assertEqual(
+            {
+                "Test_Alpha_API_33": "auto",
+                "Test_Beta_API_24": "hardware",
+                "Test_Gamma": "software",
+                "Test_Omega": None,
+            },
+            {s.name: s.gpu_mode for s in resultats},
+        )
+
+
 class LEnvironnement(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -416,12 +563,15 @@ class LEnvironnement(unittest.TestCase):
             "access": lambda p, m: True,
             "free": lambda p: 100 * 1024**3,
             "adb_path": lambda environ, home: "/sdk/platform-tools/adb",
+            "render_nodes": lambda: ["/dev/dri/renderD128"],
         }
         options.update(kw)
         return {v.label: v for v in emu.environment({}, self.home, **options)}
 
     def test_everything_missing_gives_advice(self):
-        verifs = self.verifs(adb_path=lambda environ, home: None)
+        verifs = self.verifs(
+            adb_path=lambda environ, home: None, render_nodes=lambda: []
+        )
         self.assertEqual(
             [
                 emu.CHECK_KVM,
@@ -430,6 +580,7 @@ class LEnvironnement(unittest.TestCase):
                 "sdkmanager",
                 "avdmanager",
                 "adb",
+                emu.CHECK_GPU,
             ],
             list(verifs),
         )
@@ -438,6 +589,13 @@ class LEnvironnement(unittest.TestCase):
                 self.assertFalse(verif.ok)
                 self.assertTrue(verif.advice)
         self.assertEqual(emu.KVM_MISSING, verifs[emu.CHECK_KVM].advice)
+        self.assertEqual(emu.GPU_MISSING, verifs[emu.CHECK_GPU].advice)
+
+    def test_host_gpu_render_nodes(self):
+        noeuds = ["/dev/dri/renderD128", "/dev/dri/renderD129"]
+        verif = self.verifs(render_nodes=lambda: noeuds)[emu.CHECK_GPU]
+        self.assertTrue(verif.ok)
+        self.assertEqual("/dev/dri/renderD128, /dev/dri/renderD129", verif.detail)
 
     def test_complete_sdk_and_low_disk(self):
         (self.home / "kvm").touch()
@@ -465,6 +623,8 @@ class LEnvironnement(unittest.TestCase):
             emu.CHECK_SDK,
             emu.CHECK_EMULATOR,
             emu.CHECK_DISK,
+            emu.CHECK_GPU,
+            emu.GPU_MISSING,
             emu.SDK_MISSING,
             emu.EMULATOR_MISSING,
             emu.CMDLINE_TOOLS_MISSING,
@@ -498,6 +658,10 @@ class LeMenu(unittest.TestCase):
         self.addCleanup(pile.close)
         pile.callback(setattr, todo_i18n, "_current_lang", todo_i18n._current_lang)
         todo_i18n._current_lang = "fr"
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.racine = Path(self.tmp.name)
+        pile.enter_context(mock.patch.object(mobile_menu, "RACINE", self.racine))
         self.todo = TODO.__new__(TODO)
 
     def jouer(self, instantane):
@@ -546,10 +710,10 @@ class LeMenu(unittest.TestCase):
         alpha = next(i for i, l in enumerate(lignes) if "Test_Alpha_API_33" in l)
         omega = next(i for i, l in enumerate(lignes) if "Test_Omega" in l)
         self.assertLess(alpha, omega)
-        # L'AVD, puis son émulateur en marche dans le second tableau.
+        # L'AVD, son émulateur en marche dans le second tableau, puis son rendu.
         marche = " ".join(l for l in lignes if "Test_Alpha_API_33" in l)
-        self.assertEqual(2, sum("Test_Alpha_API_33" in l for l in lignes))
-        self.assertEqual(1, sum("Test_Omega" in l for l in lignes))
+        self.assertEqual(3, sum("Test_Alpha_API_33" in l for l in lignes))
+        self.assertEqual(2, sum("Test_Omega" in l for l in lignes))
         for attendu in (
             "prêt",
             "emulator-5554",
@@ -565,6 +729,60 @@ class LeMenu(unittest.TestCase):
         self.assertIn("arrêté", lignes[omega])
         self.assertIn(todo_i18n.TRANSLATIONS[emu.CHECK_KVM]["fr"], sortie)
         self.assertIn(todo_i18n.TRANSLATIONS[emu.CMDLINE_TOOLS_MISSING]["fr"], sortie)
+
+    def test_mode_and_renderer_of_each_avd(self):
+        def statut(nom, etat, mode=None, rendu=None):
+            en_marche = etat != "stopped"
+            return emu.EmulatorStatus(
+                nom,
+                emu.AvdInfo(nom, api="33"),
+                state=etat,
+                serial="emulator-5554" if en_marche else None,
+                pid=1 if en_marche else None,
+                uptime=60 if en_marche else None,
+                rss_kb=1024 if en_marche else None,
+                renderer=rendu,
+                gpu_mode=mode,
+            )
+
+        statuts = [
+            statut("Test_Gpu", "ready", "hardware", MESA),
+            statut("Test_Logiciel", "ready", "auto", "Google SwiftShader"),
+            statut("Test_Muet", "ready", "guest"),
+            statut("Test_Illisible", "ready", None, MESA),
+            statut("Test_Demarre", "booting", "software"),
+            statut("Test_Sans_Adb", "no_adb", "auto"),
+            statut("Test_Retenu", "stopped"),
+            statut("Test_Neuf", "stopped"),
+        ]
+        mobile_adb.save_memory(
+            self.racine,
+            emu.remember_options({}, "Test_Retenu", True, False, "hardware"),
+        )
+        sortie = self.jouer(emu.Snapshot(statuts, [], Path("/inventé")))
+        lignes = sortie.splitlines()
+        debut = lignes.index("  Rendu graphique")
+        rendus = {
+            ligne.split()[0]: " ".join(ligne.split()[1:])
+            for ligne in lignes[debut + 1 : debut + 1 + len(statuts)]
+        }
+        self.assertEqual(
+            {
+                "Test_Gpu": f"GPU matériel → {MESA}",
+                "Test_Logiciel": "GPU auto → logiciel (SwiftShader)",
+                "Test_Muet": "GPU guest → ?",
+                "Test_Illisible": f"GPU ? → {MESA}",
+                "Test_Demarre": "GPU logiciel → –",
+                "Test_Sans_Adb": "GPU auto → ?",
+                "Test_Retenu": "GPU matériel, au prochain démarrage",
+                "Test_Neuf": "GPU auto, au prochain démarrage",
+            },
+            rendus,
+        )
+        todo_i18n._current_lang = "en"
+        sortie = self.jouer(emu.Snapshot(statuts, [], Path("/inventé")))
+        self.assertIn("GPU auto → software (SwiftShader)", sortie)
+        self.assertIn("GPU hardware, at the next start", sortie)
 
     def test_the_table_fits_100_columns(self):
         long_ = "ERPLibre_API_36_play_2"
@@ -586,6 +804,8 @@ class LeMenu(unittest.TestCase):
                 rss_kb=7 * 1024**2,
                 webview="140.0.7339.207",
                 screen="1344x2992",
+                renderer=MESA,
+                gpu_mode="hardware",
             ),
             emu.EmulatorStatus(
                 "ERPLibre_API_29",
@@ -665,6 +885,90 @@ class LeLancement(unittest.TestCase):
             emu.start_argv("/e", "Test_A", window=False, cold_boot=True),
         )
 
+    def test_gpu_modes(self):
+        for gpu, attendu in (
+            ("auto", []),
+            ("hardware", ["-gpu", "host"]),
+            ("software", ["-gpu", "swiftshader_indirect"]),
+        ):
+            with self.subTest(gpu=gpu):
+                argv = emu.start_argv("/e", "Test_A", gpu=gpu)
+                self.assertEqual(attendu, argv[4:])
+        self.assertNotIn("-gpu", emu.start_argv("/e", "Test_A"))
+        self.assertEqual(
+            ["-no-window", "-gpu", "swiftshader_indirect"],
+            emu.start_argv("/e", "Test_A", window=False, gpu="software")[4:],
+        )
+
+    def test_headless_or_unknown_gpu_refused_before_launch(self):
+        popen = mock.Mock()
+        for window, gpu in ((False, "hardware"), (True, "host"), (True, "")):
+            with self.subTest(gpu=gpu), self.assertRaises(ValueError):
+                emu.start_emulator(
+                    "/e", "Test_Alpha", popen=popen, window=window, gpu=gpu, prefix=None
+                )
+        popen.assert_not_called()
+
+    def test_wayland_hardware_goes_through_xwayland(self):
+        wayland = {"XDG_SESSION_TYPE": "wayland", "QT_QPA_PLATFORM": "wayland"}
+        env = emu.start_env("hardware", wayland)
+        self.assertEqual("xcb", env["QT_QPA_PLATFORM"])
+        self.assertEqual("wayland", wayland["QT_QPA_PLATFORM"])
+        self.assertIsNone(emu.start_env("software", wayland))
+        self.assertIsNone(emu.start_env("auto", wayland))
+        self.assertIsNone(emu.start_env("hardware", {"XDG_SESSION_TYPE": "x11"}))
+        popen = mock.Mock()
+        emu.start_emulator(
+            "/e",
+            "Test_Alpha",
+            popen=popen,
+            gpu="hardware",
+            prefix=None,
+            environ={"XDG_SESSION_TYPE": "wayland", "DISPLAY": ":0", "HOME": "/x"},
+        )
+        argv, options = popen.call_args
+        self.assertEqual(["-gpu", "host"], argv[0][-2:])
+        self.assertEqual(
+            {
+                "XDG_SESSION_TYPE": "wayland",
+                "DISPLAY": ":0",
+                "HOME": "/x",
+                "QT_QPA_PLATFORM": "xcb",
+            },
+            options["env"],
+        )
+        popen.reset_mock()
+        emu.start_emulator(
+            "/e", "Test_Alpha", popen=popen, gpu="hardware", prefix=None, environ={}
+        )
+        self.assertNotIn("env", popen.call_args.kwargs)
+
+    def test_hardware_under_wayland_needs_xwayland(self):
+        sans_x = {"XDG_SESSION_TYPE": "wayland", "WAYLAND_DISPLAY": "wayland-0"}
+        self.assertTrue(emu.xwayland_missing(sans_x))
+        self.assertFalse(emu.xwayland_missing({**sans_x, "DISPLAY": ":0"}))
+        self.assertFalse(emu.xwayland_missing({"XDG_SESSION_TYPE": "x11"}))
+        popen = mock.Mock()
+        with self.assertRaises(ValueError):
+            emu.start_emulator(
+                "/e",
+                "Test_Alpha",
+                popen=popen,
+                gpu="hardware",
+                prefix=None,
+                environ=sans_x,
+            )
+        popen.assert_not_called()
+        emu.start_emulator(
+            "/e",
+            "Test_Alpha",
+            popen=popen,
+            gpu="software",
+            prefix=None,
+            environ=sans_x,
+        )
+        popen.assert_called_once()
+
     def test_names_refused_before_launch(self):
         popen = mock.Mock()
         for avd, prefix in (
@@ -717,6 +1021,22 @@ class LeLancement(unittest.TestCase):
                 {"emulators": {"Test_Alpha": {"window": "oui"}}}, "Test_Alpha"
             )
         )
+
+    def test_remembered_gpu(self):
+        self.assertEqual(
+            "auto",
+            emu.remembered_gpu(
+                emu.remember_options({}, "Test_Alpha", True, False), "Test_Alpha"
+            ),
+        )
+        memoire = emu.remember_options({}, "Test_Alpha", True, False, "hardware")
+        self.assertEqual("hardware", emu.remembered_gpu(memoire, "Test_Alpha"))
+        self.assertEqual((True, False), emu.remembered_options(memoire, "Test_Alpha"))
+        self.assertIsNone(emu.remembered_gpu(memoire, "Test_Beta"))
+        ancien = {"emulators": {"Test_Alpha": {"window": True, "cold_boot": False}}}
+        self.assertIsNone(emu.remembered_gpu(ancien, "Test_Alpha"))
+        faux = {"emulators": {"Test_Alpha": {"gpu": "host"}}}
+        self.assertIsNone(emu.remembered_gpu(faux, "Test_Alpha"))
 
 
 class Proc:
@@ -943,7 +1263,7 @@ class LeMenuDemarrerArreter(unittest.TestCase):
         return sortie.getvalue()
 
     def test_start_a_stopped_avd(self):
-        sortie = self.jouer("_mobile_emulator_start", ["1", "o", "o"])
+        sortie = self.jouer("_mobile_emulator_start", ["1", "o", "o", ""])
         self.assertIn("[1] Test_Omega", sortie)
         self.assertNotIn("Test_Alpha", sortie)
         journal = self.racine / "private" / "mobile" / "emulators" / "Test_Omega.log"
@@ -955,6 +1275,7 @@ class LeMenuDemarrerArreter(unittest.TestCase):
             cold_boot=True,
             prefix=None,
             wipe_data=False,
+            gpu="auto",
         )
         self.assertIn("Test_Omega est prêt sur emulator-5554", sortie)
         memoire = mobile_adb.load_memory(self.racine)
@@ -964,12 +1285,91 @@ class LeMenuDemarrerArreter(unittest.TestCase):
 
     def test_no_display_means_headless(self):
         with mock.patch.dict(os.environ, {"DISPLAY": "", "WAYLAND_DISPLAY": ""}):
-            self.jouer("_mobile_emulator_start", ["1", ""])
+            self.jouer("_mobile_emulator_start", ["1", "", ""])
         self.assertFalse(self.start.call_args.kwargs["window"])
+
+    def test_gpu_hardware_with_a_window_then_proposed_again(self):
+        sortie = self.jouer("_mobile_emulator_start", ["1", "", "", "2"])
+        self.assertIn("[2] matériel : le GPU de l'ordinateur", sortie)
+        self.assertIn("avec fenêtre, démarrage rapide, GPU matériel", sortie)
+        self.assertEqual("hardware", self.start.call_args.kwargs["gpu"])
+        memoire = mobile_adb.load_memory(self.racine)
+        self.assertEqual("hardware", emu.remembered_gpu(memoire, "Test_Omega"))
+        with mock.patch("builtins.input", side_effect=["1", "", "", ""]) as saisie:
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.todo._mobile_emulator_start()
+        self.assertEqual(
+            "Numéro du rendu, Entrée pour GPU matériel : ", saisie.call_args.args[0]
+        )
+        self.assertEqual("hardware", self.start.call_args.kwargs["gpu"])
+
+    def test_headless_offers_auto_and_software_only(self):
+        mobile_adb.save_memory(
+            self.racine,
+            emu.remember_options({}, "Test_Omega", True, False, "hardware"),
+        )
+        sortie = self.jouer("_mobile_emulator_start", ["1", "o", "", "2"])
+        self.assertNotIn("matériel :", sortie)
+        self.assertIn("[2] logiciel : SwiftShader", sortie)
+        self.assertIn("le mode matériel n'est pas proposé", sortie)
+        options = self.start.call_args.kwargs
+        self.assertEqual((False, "software"), (options["window"], options["gpu"]))
+        mobile_adb.save_memory(
+            self.racine,
+            emu.remember_options({}, "Test_Omega", True, False, "hardware"),
+        )
+        self.jouer("_mobile_emulator_start", ["1", "o", "", "3"])
+        self.assertEqual("auto", self.start.call_args.kwargs["gpu"])
+
+    def test_wayland_hardware_is_announced(self):
+        with mock.patch.dict(os.environ, {"XDG_SESSION_TYPE": "wayland"}):
+            sortie = self.jouer("_mobile_emulator_start", ["1", "", "", "2"])
+        self.assertIn("XWayland (QT_QPA_PLATFORM=xcb)", sortie)
+        with mock.patch.dict(os.environ, {"XDG_SESSION_TYPE": "x11"}):
+            sortie = self.jouer("_mobile_emulator_start", ["1", "", "", "2"])
+        self.assertNotIn("XWayland", sortie)
+
+    def test_wayland_without_xwayland_offers_no_hardware(self):
+        mobile_adb.save_memory(
+            self.racine,
+            emu.remember_options({}, "Test_Omega", True, False, "hardware"),
+        )
+        sans_x = {
+            "XDG_SESSION_TYPE": "wayland",
+            "DISPLAY": "",
+            "WAYLAND_DISPLAY": "wayland-0",
+        }
+        with mock.patch.dict(os.environ, sans_x):
+            sortie = self.jouer("_mobile_emulator_start", ["1", "", "", ""])
+        self.assertNotIn("matériel :", sortie)
+        self.assertIn("Session Wayland sans XWayland (DISPLAY vide)", sortie)
+        self.assertIn("n'est pas proposé", sortie)
+        options = self.start.call_args.kwargs
+        self.assertEqual((True, "auto"), (options["window"], options["gpu"]))
+
+    def test_restart_under_wayland_without_xwayland_gives_way_to_auto(self):
+        mobile_adb.save_memory(
+            self.racine,
+            emu.remember_options({}, "Test_Alpha_API_33", True, False, "hardware"),
+        )
+        sans_x = {
+            "XDG_SESSION_TYPE": "wayland",
+            "DISPLAY": "",
+            "WAYLAND_DISPLAY": "wayland-0",
+        }
+        with mock.patch.dict(os.environ, sans_x):
+            sortie = self.jouer("_mobile_emulator_restart", ["1", ""])
+        self.assertIn(
+            "Session Wayland sans XWayland (DISPLAY vide) : le mode matériel cède"
+            " la place à auto.",
+            sortie,
+        )
+        options = self.start.call_args.kwargs
+        self.assertEqual((True, "auto"), (options["window"], options["gpu"]))
 
     def test_ctrl_c_leaves_it_booting(self):
         self.wait.side_effect = KeyboardInterrupt
-        sortie = self.jouer("_mobile_emulator_start", ["1", "", ""])
+        sortie = self.jouer("_mobile_emulator_start", ["1", "", "", ""])
         self.assertIn("continue de démarrer", sortie)
         self.stop.assert_not_called()
 
@@ -977,7 +1377,7 @@ class LeMenuDemarrerArreter(unittest.TestCase):
         self.wait.return_value = ("exited", None)
         journal = emu.log_path(self.racine, "Test_Omega")
         journal.write_text("init\nFATAL: no space\n", encoding="utf-8")
-        sortie = self.jouer("_mobile_emulator_start", ["1", "", ""])
+        sortie = self.jouer("_mobile_emulator_start", ["1", "", "", ""])
         self.assertIn("FATAL: no space", sortie)
 
     def test_invalid_avd_name_starts_nothing(self):
@@ -1020,7 +1420,7 @@ class LeMenuDemarrerArreter(unittest.TestCase):
 
     def test_ctrl_c_during_restart_starts_nothing(self):
         self.stop.side_effect = KeyboardInterrupt
-        sortie = self.jouer("_mobile_emulator_restart", ["1", "", ""])
+        sortie = self.jouer("_mobile_emulator_restart", ["1", "", "", ""])
         self.assertIn("peut-être encore en train", sortie)
         self.assertNotIn("Redémarrage annulé", sortie)
         self.start.assert_not_called()
@@ -1040,7 +1440,7 @@ class LeMenuDemarrerArreter(unittest.TestCase):
             emu.remember_options({}, "Test_Alpha_API_33", False, True),
         )
         sortie = self.jouer("_mobile_emulator_restart", ["1", ""])
-        self.assertIn("sans fenêtre, démarrage à froid", sortie)
+        self.assertIn("sans fenêtre, démarrage à froid, GPU auto", sortie)
         self.stop.assert_called_once_with(
             "Test_Alpha_API_33",
             serial="emulator-5554",
@@ -1050,6 +1450,21 @@ class LeMenuDemarrerArreter(unittest.TestCase):
         )
         options = self.start.call_args.kwargs
         self.assertEqual((False, True), (options["window"], options["cold_boot"]))
+        self.assertEqual("auto", options["gpu"])
+
+    def test_restart_with_the_remembered_gpu(self):
+        mobile_adb.save_memory(
+            self.racine,
+            emu.remember_options({}, "Test_Alpha_API_33", True, False, "hardware"),
+        )
+        sortie = self.jouer("_mobile_emulator_restart", ["1", ""])
+        self.assertIn("avec fenêtre, démarrage rapide, GPU matériel", sortie)
+        self.assertEqual("hardware", self.start.call_args.kwargs["gpu"])
+        with mock.patch.dict(os.environ, {"DISPLAY": "", "WAYLAND_DISPLAY": ""}):
+            sortie = self.jouer("_mobile_emulator_restart", ["1", ""])
+        self.assertIn("le mode matériel cède la place à auto", sortie)
+        options = self.start.call_args.kwargs
+        self.assertEqual((False, "auto"), (options["window"], options["gpu"]))
 
     def test_restart_without_display_forces_headless(self):
         mobile_adb.save_memory(
@@ -1062,13 +1477,14 @@ class LeMenuDemarrerArreter(unittest.TestCase):
         self.assertFalse(self.start.call_args.kwargs["window"])
 
     def test_restart_asks_without_a_record(self):
-        self.jouer("_mobile_emulator_restart", ["1", "", ""])
+        self.jouer("_mobile_emulator_restart", ["1", "", "", ""])
         options = self.start.call_args.kwargs
         self.assertEqual((True, False), (options["window"], options["cold_boot"]))
+        self.assertEqual("auto", options["gpu"])
 
     def test_restart_starts_nothing_when_the_stop_fails(self):
         self.stop.return_value = (False, "sigterm", "")
-        sortie = self.jouer("_mobile_emulator_restart", ["1", "", ""])
+        sortie = self.jouer("_mobile_emulator_restart", ["1", "", "", ""])
         self.assertIn("Redémarrage annulé", sortie)
         self.start.assert_not_called()
 
@@ -1087,6 +1503,11 @@ class LeMenuDemarrerArreter(unittest.TestCase):
             "Stop an emulator",
             "Restart an emulator",
             "Stop all emulators",
+            *mobile_menu.GPU_LIBELLES.values(),
+            *mobile_menu.GPU_CHOIX.values(),
+            *mobile_menu.MATERIEL_ECARTE.values(),
+            *mobile_menu.MATERIEL_REPLI.values(),
+            "{mode}, at the next start",
         ):
             with self.subTest(cle=cle):
                 entree = todo_i18n.TRANSLATIONS[cle]
@@ -1790,7 +2211,7 @@ class LeMenuGererLesAvd(unittest.TestCase):
         ecrire_image(self.sdk, "android-34", emu.TAG_PLAYSTORE, "x86_64")
         sortie = self.jouer(
             "_mobile_emulator_create",
-            ["", "1", "Test_New", "2", "3072", "8", "o", "", ""],
+            ["", "1", "Test_New", "2", "3072", "8", "o", "", "", ""],
         )
         self.assertEqual(
             ("Test_New", "testphone_3_xl"),
@@ -1944,6 +2365,31 @@ class LeMenuGererLesAvd(unittest.TestCase):
         self.assertIn("données effacées", sortie)
         self.navigation.assert_called_once_with("emulator-5554", "gestural", adb="adb")
         self.assertIsNone(emu.remembered_options(self.memoire(), "Test_Omega"))
+
+    def test_wipe_starts_with_the_remembered_gpu(self):
+        mobile_adb.save_memory(
+            self.racine,
+            emu.remember_options({}, "Test_Omega", True, False, "software"),
+        )
+        sortie = self.jouer("_mobile_emulator_wipe", ["1", "Test_Omega", ""])
+        self.assertEqual("software", self.start.call_args.kwargs["gpu"])
+        self.assertIn("GPU logiciel, données effacées", sortie)
+        mobile_adb.save_memory(
+            self.racine,
+            emu.remember_options({}, "Test_Omega", True, False, "hardware"),
+        )
+        self.jouer("_mobile_emulator_wipe", ["1", "Test_Omega", ""])
+        self.assertEqual("hardware", self.start.call_args.kwargs["gpu"])
+        # Sans affichage, ni fenêtre ni mode matériel : auto, et il le dit.
+        with mock.patch.dict(os.environ, {"DISPLAY": "", "WAYLAND_DISPLAY": ""}):
+            sortie = self.jouer("_mobile_emulator_wipe", ["1", "Test_Omega"])
+        self.assertIn("Sans fenêtre, le mode matériel cède la place à auto.", sortie)
+        options = self.start.call_args.kwargs
+        self.assertEqual((False, "auto"), (options["window"], options["gpu"]))
+
+    def test_wipe_without_a_record_is_auto(self):
+        self.jouer("_mobile_emulator_wipe", ["1", "Test_Omega", ""])
+        self.assertEqual("auto", self.start.call_args.kwargs["gpu"])
 
     def test_every_new_message_is_translated(self):
         for cle in (

@@ -20,11 +20,12 @@ avec son fichier et sa ligne, à lire avant de monter de version Gradle ;
 le banc d'essai, un écran Textual (mobile_bench_tui) lancé dans son propre
 processus, qui monte un Odoo 18 et un ntfy jetables sur cet ordinateur et
 y fait passer les scénarios ; les émulateurs du poste (mobile_emulator) :
-leur état, leurs AVD et l'environnement qu'il leur faut, puis démarrer,
-arrêter et redémarrer un émulateur, ou les arrêter tous ; enfin créer un
-AVD sur une image système installée, télécharger une image par
-sdkmanager, supprimer un AVD ou effacer ses données, ces deux derniers
-sur un AVD arrêté et après que son nom a été retapé ; enfin l'application
+leur état, leurs AVD, le moteur de rendu de ceux qui tournent et
+l'environnement qu'il leur faut, puis démarrer, avec le mode de rendu
+graphique choisi, arrêter et redémarrer un émulateur, ou les arrêter
+tous ; enfin créer un AVD sur une image système installée, télécharger
+une image par sdkmanager, supprimer un AVD ou effacer ses données, ces
+deux derniers sur un AVD arrêté et après que son nom a été retapé ; enfin l'application
 sur un émulateur prêt : l'installer par `adb install -r` quand l'APK de
 débogage porte les bibliothèques natives de son ABI, l'ouvrir, capturer
 son écran dans `private/mobile/screenshots/`, et sa WebView, avec la page
@@ -115,6 +116,31 @@ ETATS_EMULATEUR = {
 NAVIGATIONS = {
     "threebutton": "3-button navigation",
     "gestural": "Gesture navigation",
+}
+
+# Le mode de rendu (mobile_emulator.GPU_MODES) -> sa clé de traduction dans
+# les options d'un lancement, puis dans la liste où il se choisit.
+GPU_LIBELLES = {
+    "auto": "GPU auto",
+    "hardware": "GPU hardware",
+    "software": "GPU software",
+}
+GPU_CHOIX = {
+    "auto": "auto: the emulator decides (hw.gpu.mode of the AVD)",
+    "hardware": "hardware: the computer's GPU through its OpenGL driver (-gpu host), window required",
+    "software": "software: SwiftShader on the processor (-gpu swiftshader_indirect)",
+}
+
+# Pourquoi le mode « hardware » ne sert pas (_mobile_hardware_problem) -> la
+# clé de traduction qui le dit quand il n'est pas proposé, puis quand un
+# mode retenu cède la place à « auto ».
+MATERIEL_ECARTE = {
+    "window": "Without a window, the hardware mode is not offered: the emulator needs its window to render through the GPU of the computer.",
+    "xwayland": "Wayland session without XWayland (DISPLAY is empty): the hardware mode is not offered, its window goes through XWayland (QT_QPA_PLATFORM=xcb).",
+}
+MATERIEL_REPLI = {
+    "window": "Without a window, the hardware mode gives way to auto.",
+    "xwayland": "Wayland session without XWayland (DISPLAY is empty): the hardware mode gives way to auto.",
 }
 
 
@@ -343,8 +369,10 @@ class MobileMenuMixin:
         vérification de l'environnement, suivie de son conseil quand elle
         échoue. Deux tableaux de sept colonnes, sans celles qui sont vides
         à chaque ligne, tiennent dans 100 colonnes là où un seul de treize
-        en prendrait plus de 120. Rien ne démarre, ne s'arrête ni ne
-        s'écrit."""
+        en prendrait plus de 120 ; le rendu graphique, dont le moteur
+        d'un GPU tient une quarantaine de caractères, suit sur une ligne
+        par AVD (_mobile_emulator_gpu_cell). Rien ne démarre, ne s'arrête
+        ni ne s'écrit."""
         print(f"{t('Emulator status')}")
         instantane = mobile_emulator.snapshot()
         if instantane.statuses:
@@ -370,6 +398,15 @@ class MobileMenuMixin:
                 lignes += [self._mobile_emulator_run_row(s) for s in en_marche]
                 for ligne in _colonnes(_sans_colonnes_vides(lignes)):
                     print(f"  {ligne}")
+            memoire = mobile_adb.load_memory(RACINE)
+            print()
+            print(f"  {t('Graphics rendering')}")
+            lignes = [
+                [s.name, self._mobile_emulator_gpu_cell(s, memoire)]
+                for s in instantane.statuses
+            ]
+            for ligne in _colonnes(lignes):
+                print(f"  {ligne}")
         else:
             print(
                 f"  {t('No AVD in {path}: create one with Android Studio › Device Manager, or avdmanager create avd.').format(path=instantane.avd_dir)}"
@@ -417,6 +454,46 @@ class MobileMenuMixin:
         ]
 
     @staticmethod
+    def _mobile_emulator_renderer_cell(statut):
+        """Le moteur de rendu d'un mobile_emulator.EmulatorStatus : le nom
+        du GPU qui rend, « logiciel (SwiftShader) », « ? » quand un
+        émulateur prêt ne le dit pas ou qu'adb ne voit pas son processus,
+        « – » pendant son démarrage."""
+        if statut.state == "booting":
+            return "–"
+        if statut.state != "ready":
+            return "?"
+        if not statut.renderer:
+            return "?"
+        if mobile_emulator.is_software_renderer(statut.renderer):
+            return t("software (SwiftShader)")
+        return statut.renderer
+
+    @staticmethod
+    def _mobile_gpu_label(mode):
+        """« GPU auto », « GPU matériel », « GPU logiciel » pour un mode de
+        GPU_LIBELLES ; « GPU <valeur> » pour une autre valeur de `-gpu`,
+        « GPU ? » pour un mode qui ne se lit pas (None)."""
+        if mode in GPU_LIBELLES:
+            return t(GPU_LIBELLES[mode])
+        return f"GPU {mode or '?'}"
+
+    def _mobile_emulator_gpu_cell(self, statut, memoire):
+        """Le rendu graphique d'un mobile_emulator.EmulatorStatus. En
+        marche : le mode de sa ligne de commande, puis le moteur de rendu
+        (_mobile_emulator_renderer_cell), « GPU auto → logiciel
+        (SwiftShader) ». Arrêté : le mode retenu pour son prochain
+        démarrage dans `memoire` (le souvenir du menu), « auto » sans
+        mode retenu."""
+        if statut.state == "stopped":
+            mode = mobile_emulator.remembered_gpu(memoire, statut.name)
+            return t("{mode}, at the next start").format(
+                mode=self._mobile_gpu_label(mode or mobile_emulator.GPU_DEFAULT)
+            )
+        rendu = self._mobile_emulator_renderer_cell(statut)
+        return f"{self._mobile_gpu_label(statut.gpu_mode)} → {rendu}"
+
+    @staticmethod
     def _mobile_emulator_statuses():
         """Les mobile_emulator.EmulatorStatus du dossier des AVD, sans
         mesurer leur taille sur le disque ; ceux qui tournent d'abord."""
@@ -437,11 +514,14 @@ class MobileMenuMixin:
         return self._mobile_number(statuts, reponse)
 
     @staticmethod
-    def _mobile_emulator_options_label(window, cold_boot):
-        """« avec fenêtre, démarrage rapide », dans la langue du menu."""
+    def _mobile_emulator_options_label(
+        window, cold_boot, gpu=mobile_emulator.GPU_DEFAULT
+    ):
+        """« avec fenêtre, démarrage rapide, GPU auto », dans la langue du
+        menu."""
         fenetre = t("with a window") if window else t("without a window")
         demarrage = t("cold boot") if cold_boot else t("quick boot")
-        return f"{fenetre}, {demarrage}"
+        return f"{fenetre}, {demarrage}, {t(GPU_LIBELLES[gpu])}"
 
     @staticmethod
     def _mobile_has_display():
@@ -457,13 +537,66 @@ class MobileMenuMixin:
         print(f"  {t('No display: the emulator starts without a window.')}")
         return False
 
-    def _mobile_emulator_ask_options(self):
-        """Demande les options de lancement ; rend (fenêtre, à froid)."""
+    @staticmethod
+    def _mobile_hardware_problem(window):
+        """Pourquoi le mode « hardware » ne peut pas servir, une clé de
+        MATERIEL_ECARTE et de MATERIEL_REPLI ; None quand il le peut. Il
+        exige une fenêtre, et, dans une session Wayland, XWayland
+        (mobile_emulator.xwayland_missing), sa fenêtre partant avec
+        QT_QPA_PLATFORM=xcb."""
+        if not window:
+            return "window"
+        if mobile_emulator.xwayland_missing():
+            return "xwayland"
+        return None
+
+    def _mobile_emulator_usable_gpu(self, window, gpu):
+        """`gpu`, ou « auto » à la place de « hardware » quand celui-ci ne
+        peut pas servir (_mobile_hardware_problem), après avoir dit
+        pourquoi."""
+        if gpu != "hardware":
+            return gpu
+        probleme = self._mobile_hardware_problem(window)
+        if probleme is None:
+            return gpu
+        print(f"  {t(MATERIEL_REPLI[probleme])}")
+        return mobile_emulator.GPU_DEFAULT
+
+    def _mobile_emulator_ask_gpu(self, window, defaut=None):
+        """Le mode de rendu (clé de mobile_emulator.GPU_MODES), choisi par
+        son numéro. « hardware » exige une fenêtre, et XWayland dans une
+        session Wayland (_mobile_hardware_problem) : sans eux, il n'est
+        pas proposé, et une ligne dit pourquoi. Entrée, ou une réponse
+        hors liste, garde `defaut` (le dernier choix de l'AVD) quand il
+        est proposé, « auto » sinon."""
+        probleme = self._mobile_hardware_problem(window)
+        modes = [
+            m for m in mobile_emulator.GPU_MODES if probleme is None or m != "hardware"
+        ]
+        if defaut not in modes:
+            defaut = mobile_emulator.GPU_DEFAULT
+        print(f"  {t('Graphics rendering:')}")
+        for i, mode in enumerate(modes, 1):
+            print(f"    [{i}] {t(GPU_CHOIX[mode])}")
+        if probleme is not None:
+            print(f"  {t(MATERIEL_ECARTE[probleme])}")
+        invite = t("Rendering number, Enter for {mode}: ").format(
+            mode=t(GPU_LIBELLES[defaut])
+        )
+        return self._mobile_number(modes, input(invite).strip()) or defaut
+
+    def _mobile_emulator_ask_options(self, avd=None):
+        """Demande les options de lancement ; rend (fenêtre, à froid, mode
+        de rendu). Le mode retenu au dernier lancement de `avd` est
+        proposé par Entrée."""
         window = self._mobile_emulator_ask_window()
         cold_boot = self._is_yes(
             input(t("Cold boot, without the quick-boot snapshot? (y/N): "))
         )
-        return window, cold_boot
+        retenu = None
+        if avd is not None:
+            retenu = mobile_emulator.remembered_gpu(mobile_adb.load_memory(RACINE), avd)
+        return window, cold_boot, self._mobile_emulator_ask_gpu(window, retenu)
 
     def _mobile_emulator_tools(self):
         """Le chemin de l'émulateur quand il peut démarrer ; None après
@@ -479,10 +612,17 @@ class MobileMenuMixin:
         return emulateur
 
     def _mobile_emulator_launch(
-        self, emulateur, avd, window, cold_boot, wipe_data=False
+        self,
+        emulateur,
+        avd,
+        window,
+        cold_boot,
+        wipe_data=False,
+        gpu=mobile_emulator.GPU_DEFAULT,
     ):
-        """Lance `avd` avec ses options, retient celles-ci pour le
-        redémarrage, puis suit son démarrage sur une ligne de progression.
+        """Lance `avd` avec ses options, mode de rendu `gpu` compris,
+        retient celles-ci pour le redémarrage, puis suit son démarrage sur
+        une ligne de progression.
         `wipe_data` remet d'abord ses données à l'état d'usine
         (`-wipe-data`) ; ce lancement-là ne se retient pas. Prêt, il
         reçoit le mode de navigation qui reste à lui poser
@@ -490,7 +630,7 @@ class MobileMenuMixin:
         l'émulateur, dans sa propre session, continue de démarrer. Rend
         l'issue de wait_started, None quand rien n'a pu partir ou après
         Ctrl+C."""
-        options = self._mobile_emulator_options_label(window, cold_boot)
+        options = self._mobile_emulator_options_label(window, cold_boot, gpu)
         if wipe_data:
             options += f", {t('data wiped')}"
         try:
@@ -498,6 +638,10 @@ class MobileMenuMixin:
             print(
                 f"  {t('Starting {avd} ({options}), log: {path}').format(avd=avd, options=options, path=journal)}"
             )
+            if mobile_emulator.start_env(gpu) is not None:
+                print(
+                    f"  {t('Wayland session: the emulator window goes through XWayland (QT_QPA_PLATFORM=xcb).')}"
+                )
             proc = mobile_emulator.start_emulator(
                 emulateur,
                 avd,
@@ -506,6 +650,7 @@ class MobileMenuMixin:
                 cold_boot=cold_boot,
                 prefix=None,
                 wipe_data=wipe_data,
+                gpu=gpu,
             )
         except (OSError, ValueError) as e:
             print(f"  ⚠ {t('The emulator could not start:')} {e}")
@@ -515,7 +660,9 @@ class MobileMenuMixin:
                 memoire = mobile_adb.load_memory(RACINE)
                 mobile_adb.save_memory(
                     RACINE,
-                    mobile_emulator.remember_options(memoire, avd, window, cold_boot),
+                    mobile_emulator.remember_options(
+                        memoire, avd, window, cold_boot, gpu
+                    ),
                 )
         except OSError as e:
             print(f"  ⚠ {t('The start options could not be remembered:')} {e}")
@@ -569,7 +716,8 @@ class MobileMenuMixin:
 
     def _mobile_emulator_start(self):
         """Démarre un AVD arrêté du dossier des AVD, choisi par son
-        numéro, avec ses options demandées (_mobile_emulator_launch)."""
+        numéro, avec ses options demandées, mode de rendu compris
+        (_mobile_emulator_launch)."""
         emulateur = self._mobile_emulator_tools()
         if emulateur is None:
             return
@@ -580,8 +728,8 @@ class MobileMenuMixin:
         statut = self._mobile_emulator_pick(arretes)
         if statut is None:
             return
-        window, cold_boot = self._mobile_emulator_ask_options()
-        self._mobile_emulator_launch(emulateur, statut.name, window, cold_boot)
+        window, cold_boot, gpu = self._mobile_emulator_ask_options(statut.name)
+        self._mobile_emulator_launch(emulateur, statut.name, window, cold_boot, gpu=gpu)
 
     def _mobile_emulators_running(self):
         """Les statuts des émulateurs en marche ; None après l'avoir dit
@@ -671,9 +819,12 @@ class MobileMenuMixin:
     def _mobile_emulator_restart(self):
         """Arrête un émulateur en marche puis le relance : avec les
         options retenues à son dernier lancement par le menu quand on les
-        garde, sinon avec celles qu'on donne. Sans affichage, une fenêtre
-        retenue cède la place au mode sans fenêtre. Rien ne repart s'il
-        ne s'est pas arrêté, ni après Ctrl+C pendant l'arrêt."""
+        garde, mode de rendu compris (« auto » sans mode retenu), sinon
+        avec celles qu'on donne. Sans affichage, une fenêtre retenue cède
+        la place au mode sans fenêtre, et le rendu « hardware », qui exige
+        une fenêtre et, sous Wayland, XWayland, à « auto »
+        (_mobile_emulator_usable_gpu). Rien ne repart s'il ne s'est pas
+        arrêté, ni après Ctrl+C pendant l'arrêt."""
         emulateur = self._mobile_emulator_tools()
         if emulateur is None:
             return
@@ -683,12 +834,21 @@ class MobileMenuMixin:
         statut = self._mobile_emulator_pick(en_marche)
         if statut is None:
             return
-        retenues = mobile_emulator.remembered_options(
-            mobile_adb.load_memory(RACINE), statut.name
-        )
+        memoire = mobile_adb.load_memory(RACINE)
+        retenues = mobile_emulator.remembered_options(memoire, statut.name)
+        if retenues is not None:
+            gpu = mobile_emulator.remembered_gpu(memoire, statut.name)
+            retenues += (gpu or mobile_emulator.GPU_DEFAULT,)
         if retenues is not None and retenues[0] and not self._mobile_has_display():
             print(f"  {t('No display: the emulator starts without a window.')}")
-            retenues = (False, retenues[1])
+            retenues = (False, retenues[1], retenues[2])
+        if retenues is not None:
+            window, cold_boot, gpu = retenues
+            retenues = (
+                window,
+                cold_boot,
+                self._mobile_emulator_usable_gpu(window, gpu),
+            )
         if retenues is not None:
             invite = t(
                 "Restart with the options of its last start ({options})? (Y/n): "
@@ -696,14 +856,15 @@ class MobileMenuMixin:
             libelle = self._mobile_emulator_options_label(*retenues)
             if self._is_no(input(invite.format(options=libelle))):
                 retenues = None
-        options = retenues or self._mobile_emulator_ask_options()
+        options = retenues or self._mobile_emulator_ask_options(statut.name)
         arrete = self._mobile_emulator_halt(statut)
         if arrete is None:
             return
         if not arrete:
             print(f"  {t('Restart cancelled: the emulator did not stop.')}")
             return
-        self._mobile_emulator_launch(emulateur, statut.name, *options)
+        window, cold_boot, gpu = options
+        self._mobile_emulator_launch(emulateur, statut.name, window, cold_boot, gpu=gpu)
 
     @staticmethod
     def _mobile_emulator_apply_navigation(avd, serial, adb):
@@ -1052,8 +1213,8 @@ class MobileMenuMixin:
         emulateur = self._mobile_emulator_tools()
         if emulateur is None:
             return
-        window, cold_boot = self._mobile_emulator_ask_options()
-        self._mobile_emulator_launch(emulateur, nom, window, cold_boot)
+        window, cold_boot, gpu = self._mobile_emulator_ask_options(nom)
+        self._mobile_emulator_launch(emulateur, nom, window, cold_boot, gpu=gpu)
 
     def _mobile_emulator_download_image(self):
         """Télécharge une image système par sdkmanager : API et Play Store
@@ -1211,8 +1372,10 @@ class MobileMenuMixin:
         que son nom a été retapé : il démarre avec `-wipe-data`, la manière
         que documente l'émulateur, qui remet sa partition de données à
         l'état d'usine de l'image. ps est relu juste avant le lancement,
-        comme pour supprimer. Le mode de navigation retenu se pose de
-        nouveau quand il est prêt."""
+        comme pour supprimer. Il part avec le mode de rendu retenu de
+        l'AVD, « auto » sans lui ou quand le mode « hardware » ne peut pas
+        servir (_mobile_emulator_usable_gpu). Le mode de navigation retenu
+        se pose de nouveau quand il est prêt."""
         emulateur = self._mobile_emulator_tools()
         if emulateur is None:
             return
@@ -1241,8 +1404,12 @@ class MobileMenuMixin:
             statut.name, "{avd} is running now: its data is not wiped."
         ):
             return
+        gpu = mobile_emulator.remembered_gpu(memoire, statut.name)
+        gpu = self._mobile_emulator_usable_gpu(
+            window, gpu or mobile_emulator.GPU_DEFAULT
+        )
         self._mobile_emulator_launch(
-            emulateur, statut.name, window, True, wipe_data=True
+            emulateur, statut.name, window, True, wipe_data=True, gpu=gpu
         )
 
     def _mobile_emulators_ready(self):

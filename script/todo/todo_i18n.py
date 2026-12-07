@@ -30106,6 +30106,78 @@ TRANSLATIONS = {
         "fr": "Démarrer à froid, sans l'instantané de démarrage rapide ? (o/N) : ",
         "en": "Cold boot, without the quick-boot snapshot? (y/N): ",
     },
+    "GPU auto": {
+        "fr": "GPU auto",
+        "en": "GPU auto",
+    },
+    "GPU hardware": {
+        "fr": "GPU matériel",
+        "en": "GPU hardware",
+    },
+    "GPU software": {
+        "fr": "GPU logiciel",
+        "en": "GPU software",
+    },
+    "Graphics rendering:": {
+        "fr": "Rendu graphique :",
+        "en": "Graphics rendering:",
+    },
+    "Graphics rendering": {
+        "fr": "Rendu graphique",
+        "en": "Graphics rendering",
+    },
+    "auto: the emulator decides (hw.gpu.mode of the AVD)": {
+        "fr": "auto : l'émulateur décide (hw.gpu.mode de l'AVD)",
+        "en": "auto: the emulator decides (hw.gpu.mode of the AVD)",
+    },
+    "hardware: the computer's GPU through its OpenGL driver (-gpu host), window required": {
+        "fr": "matériel : le GPU de l'ordinateur par son pilote OpenGL (-gpu host), fenêtre requise",
+        "en": "hardware: the computer's GPU through its OpenGL driver (-gpu host), window required",
+    },
+    "software: SwiftShader on the processor (-gpu swiftshader_indirect)": {
+        "fr": "logiciel : SwiftShader sur le processeur (-gpu swiftshader_indirect)",
+        "en": "software: SwiftShader on the processor (-gpu swiftshader_indirect)",
+    },
+    "Without a window, the hardware mode is not offered: the emulator needs its window to render through the GPU of the computer.": {
+        "fr": "Sans fenêtre, le mode matériel n'est pas proposé : l'émulateur a besoin de sa fenêtre pour rendre par le GPU de l'ordinateur.",
+        "en": "Without a window, the hardware mode is not offered: the emulator needs its window to render through the GPU of the computer.",
+    },
+    "Rendering number, Enter for {mode}: ": {
+        "fr": "Numéro du rendu, Entrée pour {mode} : ",
+        "en": "Rendering number, Enter for {mode}: ",
+    },
+    "Without a window, the hardware mode gives way to auto.": {
+        "fr": "Sans fenêtre, le mode matériel cède la place à auto.",
+        "en": "Without a window, the hardware mode gives way to auto.",
+    },
+    "Wayland session: the emulator window goes through XWayland (QT_QPA_PLATFORM=xcb).": {
+        "fr": "Session Wayland : la fenêtre de l'émulateur passe par XWayland (QT_QPA_PLATFORM=xcb).",
+        "en": "Wayland session: the emulator window goes through XWayland (QT_QPA_PLATFORM=xcb).",
+    },
+    "software (SwiftShader)": {
+        "fr": "logiciel (SwiftShader)",
+        "en": "software (SwiftShader)",
+    },
+    "{mode}, at the next start": {
+        "fr": "{mode}, au prochain démarrage",
+        "en": "{mode}, at the next start",
+    },
+    "Wayland session without XWayland (DISPLAY is empty): the hardware mode is not offered, its window goes through XWayland (QT_QPA_PLATFORM=xcb).": {
+        "fr": "Session Wayland sans XWayland (DISPLAY vide) : le mode matériel n'est pas proposé, sa fenêtre passe par XWayland (QT_QPA_PLATFORM=xcb).",
+        "en": "Wayland session without XWayland (DISPLAY is empty): the hardware mode is not offered, its window goes through XWayland (QT_QPA_PLATFORM=xcb).",
+    },
+    "Wayland session without XWayland (DISPLAY is empty): the hardware mode gives way to auto.": {
+        "fr": "Session Wayland sans XWayland (DISPLAY vide) : le mode matériel cède la place à auto.",
+        "en": "Wayland session without XWayland (DISPLAY is empty): the hardware mode gives way to auto.",
+    },
+    "Host GPU (/dev/dri/renderD*)": {
+        "fr": "GPU de l'ordinateur (/dev/dri/renderD*)",
+        "en": "Host GPU (/dev/dri/renderD*)",
+    },
+    "No render node under /dev/dri: the hardware rendering mode has no GPU to use; the software mode (SwiftShader) still works.": {
+        "fr": "Aucun nœud de rendu sous /dev/dri : le mode de rendu matériel n'a pas de GPU à employer ; le mode logiciel (SwiftShader) fonctionne toujours.",
+        "en": "No render node under /dev/dri: the hardware rendering mode has no GPU to use; the software mode (SwiftShader) still works.",
+    },
     "Starting {avd} ({options}), log: {path}": {
         "fr": "Démarrage de {avd} ({options}), journal : {path}",
         "en": "Starting {avd} ({options}), log: {path}",

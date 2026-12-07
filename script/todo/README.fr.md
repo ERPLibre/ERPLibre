@@ -56,7 +56,7 @@ frontière.
 | `mobile_adb.py`, `mobile_menu.py` | le menu Mobile : les appareils Android par adb, adb par Wi-Fi configuré par le câble ou appairé sans câble, les journaux du téléphone filtrés sur le Stream Deck ou l'application ERPLibre Home, copiés dans `private/mobile/` |
 | `mobile_bench.py` | le cœur pur du banc d'essai : noms, ports, URL, la conf Odoo et le `server.yml` de ntfy, `state.json` et `bench.env`, le choix de l'adresse LAN, la lecture du résumé de run.py |
 | `mobile_bench_server.py` | les bases PostgreSQL du banc, l'export du module, Odoo, les deux mandataires et ntfy en processus avec pidfiles et vérifications de santé |
-| `mobile_emulator.py` | les émulateurs Android du poste : SDK et outils, AVD lus dans leurs `.ini`, émulateurs en marche et leur processus, démarrage et arrêt, vérifications de l'environnement, images système, création, suppression et effacement des données d'un AVD, l'application sur un émulateur prêt (ABI de l'APK, lancement, capture d'écran, page WebView du Play Store), les instantanés et la simulation du réseau et de la batterie par la console de l'émulateur, les entrées [17] à [31] du menu Mobile |
+| `mobile_emulator.py` | les émulateurs Android du poste : SDK et outils, AVD lus dans leurs `.ini`, émulateurs en marche et leur processus, démarrage et arrêt, mode et moteur de rendu, vérifications de l'environnement, images système, création, suppression et effacement des données d'un AVD, l'application sur un émulateur prêt (ABI de l'APK, lancement, capture d'écran, page WebView du Play Store), les instantanés et la simulation du réseau et de la batterie par la console de l'émulateur, les entrées [17] à [31] du menu Mobile |
 | `mobile_bench_phone.py` | le banc sur un appareil : variante d'APK, envoi de l'autorité, prérequis du push, plancher WebView, émulateurs, passages des scénarios et leurs journaux |
 | `mobile_bench_control.py`, `mobile_bench_tui.py` | la façade `Bench` et l'écran Textual qui la pilote, l'entrée [16] du menu Mobile |
 | `ntfy_mobile.py` | les accès ntfy et le lien de configuration du push du clavardage |
@@ -172,21 +172,40 @@ démarrer ni arrêter, une ligne par AVD du dossier des AVD
 (`$ANDROID_AVD_HOME`, sinon `~/.android/avd`) : API, ABI, Play Store, profil
 d'appareil, taille sur le disque ; ceux qui tournent viennent d'abord, avec
 leur numéro de série adb, leur état (démarre ou prêt), leur PID, leur durée,
-leur mémoire, leur version de WebView et leur taille d'écran. Suivent les
-vérifications de l'environnement — `/dev/kvm`, le SDK, `emulator`,
-`sdkmanager`, `avdmanager`, adb, l'espace libre sous le SDK —, chaque échec
-avec le geste qui le corrige.
+leur mémoire, leur version de WebView et leur taille d'écran. Suit une
+ligne de Rendu graphique par AVD : pour un émulateur en marche, le mode
+de rendu avec lequel il a démarré, lu dans sa ligne de commande
+(`/proc/<pid>/cmdline` : `-gpu host` est matériel, `swiftshader*` ou
+`swangle*` logiciel, sans `-gpu` auto, toute autre valeur montrée telle
+quelle), puis le moteur de rendu qu'emploie réellement un émulateur prêt,
+lu dans la ligne `GLES:` de `dumpsys SurfaceFlinger`
+(`GPU auto → logiciel (SwiftShader)`, `GPU matériel → <GPU de l'hôte>`,
+`?` quand il ne se lit pas, `–` pendant qu'il démarre) ; pour un AVD
+arrêté, le mode retenu pour son prochain démarrage, sinon auto
+(`GPU auto, au prochain démarrage`). Suivent les vérifications de
+l'environnement — `/dev/kvm`, le SDK, `emulator`, `sdkmanager`,
+`avdmanager`, adb, le GPU de l'ordinateur (un nœud de rendu
+`/dev/dri/renderD*`), l'espace libre sous le SDK —, chaque échec avec le
+geste qui le corrige.
 
 `[18] Démarrer un émulateur` choisit un AVD arrêté, demande avec fenêtre ou
-sans et un démarrage à froid ou rapide, et le lance détaché, son journal
-dans `private/mobile/emulators/<avd>.log` ; une ligne de progression suit le
+sans, un démarrage à froid ou rapide et le mode de rendu : auto (sans
+`-gpu`, le `hw.gpu.mode` de l'AVD décide), matériel (`-gpu host`, le GPU de
+l'ordinateur par son pilote OpenGL, avec fenêtre seulement, par XWayland
+avec `QT_QPA_PLATFORM=xcb` dans une session Wayland, donc proposé là
+seulement quand `DISPLAY` est posé) ou logiciel
+(`-gpu swiftshader_indirect`) ; Entrée garde le dernier choix de l'AVD,
+sinon auto. Il le lance détaché, son journal dans
+`private/mobile/emulators/<avd>.log` ; une ligne de progression suit le
 démarrage, et Ctrl+C rend la main au menu pendant qu'il continue de
 démarrer. `[19] Arrêter un émulateur` l'arrête par sa console
 (`adb emu kill`), attend son processus, puis envoie SIGTERM à ce seul PID
 une fois que `ps` montre qu'il porte encore cet AVD. `[20] Redémarrer un
 émulateur` l'arrête et le relance avec les options de son dernier
-démarrage, ou les demande. `[21] Arrêter tous les émulateurs` demande
-d'abord.
+démarrage, mode de rendu compris, ou les demande ; un mode matériel
+retenu qui ne peut pas servir (sans fenêtre, ou Wayland sans XWayland)
+cède la place à auto, ce qu'il dit. `[21] Arrêter tous les émulateurs`
+demande d'abord.
 
 `[22] Créer un émulateur` n'impose aucun profil d'appareil : il copie le
 téléphone de référence, le seul prêt en USB, sinon le seul en Wi-Fi adb ;
@@ -217,7 +236,8 @@ laisse `sdkmanager` au terminal, qui demande une licence pas encore
 acceptée. `[24] Supprimer un émulateur`
 (`avdmanager delete avd`) et `[25] Effacer les données d'un émulateur`
 (`emulator -wipe-data`) ne prennent qu'un AVD arrêté, et seulement une fois
-son nom retapé. Seuls les numéros de série `emulator-<port>` reçoivent une
+son nom retapé ; l'effacement le lance avec son mode de rendu retenu, avec
+le même repli sur auto. Seuls les numéros de série `emulator-<port>` reçoivent une
 commande. Un téléphone ne reçoit les commandes de lecture qui le décrivent
 (`getprop`, `wm size`, `wm density`) que lorsqu'il est la référence d'une
 création.
