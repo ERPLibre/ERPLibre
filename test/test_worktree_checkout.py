@@ -12,6 +12,7 @@ se rejoue à la main par script/git/worktree_checkout.py.
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -121,6 +122,41 @@ class TestWhereTheyLive(unittest.TestCase):
 
 
 class TestCreate(Base):
+    def test_a_deleted_but_registered_checkout_is_pruned_first(self):
+        # Un vrai checkout, dont le dossier est ensuite effacé à la main :
+        # git le garde inscrit et refuserait le même chemin.
+        env = dict(
+            os.environ,
+            GIT_AUTHOR_NAME="x",
+            GIT_AUTHOR_EMAIL="x@example.invalid",
+            GIT_COMMITTER_NAME="x",
+            GIT_COMMITTER_EMAIL="x@example.invalid",
+        )
+        subprocess.run(
+            ["git", "commit", "-q", "--allow-empty", "-m", "x"],
+            cwd=self.principal,
+            check=True,
+            env=env,
+        )
+        dest = wt.path_for("client_a", self.principal, self.reglages)
+        subprocess.run(
+            ["git", "worktree", "add", "-q", "--detach", dest, "HEAD"],
+            cwd=self.principal,
+            check=True,
+        )
+        shutil.rmtree(dest)
+        self.assertTrue(wt.registered_missing(dest, self.principal))
+        _chemin, runner = self.creer()
+        commandes = [a for a, _cwd in runner.lst]
+        self.assertLess(
+            commandes.index(["git", "worktree", "prune"]),
+            next(i for i, a in enumerate(commandes) if a[:3] == ["git", "worktree", "add"]),
+        )
+
+    def test_nothing_pruned_when_the_path_is_free(self):
+        _chemin, runner = self.creer()
+        self.assertNotIn(["git", "worktree", "prune"], [a for a, _c in runner.lst])
+
     def test_it_borrows_the_objects_and_starts_with_base_only(self):
         chemin, runner = self.creer()
         self.assertEqual(
