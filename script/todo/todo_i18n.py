@@ -31589,6 +31589,10 @@ TRANSLATIONS = {
         "fr": "Oui, production",
         "en": "Yes, production",
     },
+    "Outbound mail, mail fetching, backups and scheduled actions are blocked in every Odoo process of this migration.": {
+        "fr": "L'envoi de courriel, la relève, les sauvegardes et les tâches planifiées sont bloqués dans chaque processus Odoo de cette migration.",
+        "en": "Outbound mail, mail fetching, backups and scheduled actions are blocked in every Odoo process of this migration.",
+    },
     "Migration dashboard": {
         "fr": "📊 Tableau de bord des migrations",
         "en": "📊 Migration dashboard",

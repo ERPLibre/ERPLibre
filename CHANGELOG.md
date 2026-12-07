@@ -11,6 +11,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Added
 
+- No Odoo process of a migration sends mail, fetches mail, runs an auto_backup backup or a scheduled action any more, neutralized or production: the driver puts `script/odoo/outbound_guard` on `PYTHONPATH`, and its `sitecustomize` replaces, as Odoo imports them, `mail.mail.send`/`_send` (the mail stays « outgoing »), `ir.mail_server.send_email`/`connect` (Odoo's delivery error, never a fake success), `fetch_mail`, `db.backup` and `ir.cron._process_jobs`, in every process — run.sh, odoo_bin.sh, shells, OpenUpgrade, smoke and report servers. Neutralization alone did not prevent it: OpenUpgrade force-sends mail on some modules, and the smoke server ran cron threads, now off. Each block and each armed process is written to `private/migration/outbound_guard.jsonl`.
+
 - A migration can now be run for production, without neutralization: `./todo.sh migration --production` (or `--neutralize`) answers the neutralization question, and « Prepare a batch of migrations » gets a « Production » box per row, confirmed by name at launch; a batch session without it always neutralizes. In production the database keeps its name without `_neutralize`, its mail servers, payments and backups are left as they are, and the internal smoke test and back-office captures are skipped, as there is no test user. The choice is kept as `config_neutralize`.
 
 - The 17 → 18 hop no longer stops on `column "forum_id" does not exist` with website_forum installed: the migration fix renamed `forum_tag_rel.forum_id` to `forum_post_id` itself, for lack of an OpenUpgrade script, and OpenUpgrade 18 now ships that script; it is left to OpenUpgrade.

@@ -206,6 +206,9 @@ def start_server(database, port, config_path="./config.conf", log_path=None):
             # elles une trace du journal ne se rattache à aucune requête, et
             # irait à la dernière, qui n'est pas forcément la sienne.
             "--log-handler=werkzeug:INFO",
+            # Sans fil de tâches planifiées : config.conf en demande, et
+            # chaque tâche en retard — envoi, sauvegarde — y serait éligible.
+            "--max-cron-threads=0",
         ],
         stdout=handle or subprocess.DEVNULL,
         stderr=subprocess.STDOUT,
