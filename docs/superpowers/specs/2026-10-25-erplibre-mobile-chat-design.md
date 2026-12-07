@@ -58,8 +58,10 @@ the store of conversations are reused by both.
   counts its unread messages; a channel counts only its mentions (unread
   without mention shows it bold, but neither counts nor lifts it). The tile
   and the chips show a total in messages, inbox included, rather than the
-  browser's number of conversations. The server module (below) may add
-  counters later.
+  browser's number of conversations. A muted conversation is left out of
+  the total; muted means a mute date still ahead, as Odoo's
+  `Thread.isMuted`: « no_notif » only silences notifications and is not
+  muted. The server module (below) may add counters later.
 - **Offline:** the whole history the user has loaded stays on the phone.
   History loads progressively, on demand: scrolling back fetches older
   messages, and a conversation can be fetched in full on request.
@@ -84,6 +86,10 @@ the store of conversations are reused by both.
   not installed. Reading `ir.module.module` and installing need the
   settings group (`is_system`): for anyone else the status says
   « installed » or « unknown ».
+- **Deleting an application erases its chat from the phone:** its
+  conversations, messages and sync state, and its rows in the outbox. The
+  messages of that account not sent yet are announced first, by their
+  count in the deletion's confirmation.
 - **Storage:** text is always kept. Attachments download when opened and
   are cached. A purge removes cached attachments, periodically and on
   request; the space used is shown per conversation.
@@ -94,7 +100,7 @@ the store of conversations are reused by both.
   links, URLs as links, emoji, line breaks. No bold or lists: a message
   edited later in the browser must come out the same.
 - **Attachments to send:** camera photo, gallery photos, any file, voice
-  message (hold to record, as Odoo 18's voice message).
+  message (as Odoo 18's: a tap starts, a tap stops, 60 s at most).
 - **Conversations:** create a group with people, create a channel (name and
   access group), join a public channel, manage members, rename and
   describe, leave, mute (for a time or for good, as Odoo 18).
@@ -136,8 +142,8 @@ The user named four, all of them are acceptance criteria:
 - Calls and video (project 4); a call started in the browser may show as
   « call in progress » but cannot be joined.
 - Odoo 16 and 17, livechat, guests and portal users, chatter composition on
-  records (the inbox reads them; replying in a record's chatter is not
-  required).
+  records (the inbox reads them and replies in their chatter, lot 5; composing
+  in a record's chatter outside the inbox is not required).
 - iOS. Nothing in the design may depend on Android-only APIs without an
   abstraction, so iOS stays reachable.
 
@@ -240,3 +246,86 @@ user's. Each lot queues its own actions offline through the lot 1 outbox.
   grouped by server).
 - Splitting each lot into commits, and the long-test layout in
   `long_test/` (reusing the mobile sync harness where it fits).
+
+## Details decided for later lots
+
+- **Lot 2, channel access group:** the creation form starts on Odoo's
+  default group, with a control to change it on the spot.
+- **Lot 2, who to write to:** the people the user has already chatted
+  with on that server, then a search for the others (`im_search`).
+- **Lot 3, attachment cache:** no automatic purge by default. A setting
+  turns it on, with a limit of 2 GB by default that the user can change.
+  A warning appears when the cache reaches 80 % of the limit.
+- **Lot 3, camera photos:** sent as the original by default. A setting
+  changes this, and the app asks before sending whether to compress.
+- **Lot 4, reactions:** a long press offers six emoji in one touch
+  (👍 ❤️ 😂 😮 😢 🙏 at first, then the user's most used), plus « … » for
+  the full picker.
+- **Lot 4, edit and delete:** as Odoo, with no time limit; an edited
+  message shows « (edited) » as in the browser.
+- **Lot 5, server search:** message text, conversation names, people,
+  and attachments by name.
+- **Lot 5, inbox item:** opens the app's note when the record is linked to
+  one, otherwise the record in the web view.
+- **Lot 2, mute durations:** Odoo's — 15 min, 1 h, 3 h, 8 h, 24 h, and
+  until turned back on.
+- **Lot 2, a group created without a name** shows its members' names, as
+  Odoo does, until someone renames it.
+- **Lot 2, leaving** a group or a channel asks for confirmation (coming
+  back needs an invitation); hiding a direct message asks nothing.
+- **Lot 2, removing a member** is offered only when Odoo 18 allows it for
+  this user; otherwise the action is hidden.
+- **Lot 2, removing another member** is for administrators (Settings
+  group) only, through the ERPLibre module so the person is told and the
+  thread shows they left; everyone else can only leave.
+- **Lot 2, global mute** (« do not disturb » for the account) is in, as
+  Odoo: set in the chat options with the same durations; it takes every
+  conversation out of the count and hides the per-conversation mutes
+  while it is active.
+- **Lot 3, attachment size:** the server's limit (`max_file_upload_size`
+  of the session, set by `web.max_file_upload_size`, 128 MiB by default;
+  it bounds the whole request), shown before sending; a file over it is
+  refused with a message that says so.
+- **Lot 3, Wi-Fi:** chat attachments follow the sync's existing « Wi-Fi
+  only » attachment setting.
+- **Lot 5, inbox:** mentions and followed records; mark one or all as
+  read; reply in the record's chatter from the app; « Starred » is a
+  separate entry.
+- **Lot 3, voice message:** sent as MP3, as the browser does (the phone
+  converts its recording); a tap starts, a tap stops and sends, with
+  Odoo's 60 s limit and a timer that shows the time left.
+- **Lot 3, image previews:** a small preview loads by itself as soon as
+  the image is on screen, Wi-Fi or not; the original downloads when
+  opened and follows the « Wi-Fi only » setting.
+- **Lot 3, photos without the ERPLibre module:** reduced by the server as
+  in the browser (1920 px, Odoo's upload route), and the setting says so;
+  with the module the original is kept and a resent upload cannot double.
+- **Lot 3, « Wi-Fi only » downloads:** every original waits for Wi-Fi,
+  voice messages included; a touch on a waiting file offers « download
+  anyway » on mobile data, for that file only. Previews never wait.
+- **Lot 3, a file refused at sending** (too big, missing from the phone):
+  the text and the other files leave, and a notice names the refused file
+  and why.
+- **Lot 3, « ask to compress »** applies to every photo sent, from the
+  camera or the gallery.
+- **Lot 3, drafts:** each conversation keeps its draft — the text being
+  typed and the attachments not sent yet (photos just taken, voice
+  messages) — until it is sent or removed, across leaving the screen and
+  restarting the app.
+- **Lot 4, an edit that arrives late** (queued offline, the message
+  changed or was deleted in the browser meanwhile) is refused rather than
+  overwriting: the ERPLibre module (1.3) checks that the message has not
+  changed since; without it the app reads the message again just before
+  sending. The refused text stays available with a notice.
+- **Lot 5, an inbox that stays empty:** Odoo sends notifications by email
+  by default, so most users' Odoo inbox never fills. The app's inbox says
+  why and offers « Recevoir mes notifications dans Odoo », which changes
+  the user's own Odoo preference (no more of those emails).
+- **Lot 5, a reply in a record's chatter** from the inbox goes as an
+  internal note by default (no email to followers); « Envoyer comme
+  message aux abonnés » stays available, after a confirmation.
+- **Lot 5, list order:** conversations pinned on the phone come first by
+  default; a setting puts the unread ones first instead.
+- **Lot 5, a reply in a record's chatter** holds everything a
+  conversation message holds: text, mentions, emoji and attachments
+  (photos, files, voice).
