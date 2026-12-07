@@ -73,6 +73,7 @@ sys.path.append(
 )
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import outbound_report  # noqa: E402
 import smoke_internal_ui as internal  # noqa: E402
 import smoke_public_url as smoke  # noqa: E402
 from obsolete_model_refs import KIND_LABEL, REASON_LABEL  # noqa: E402
@@ -5136,6 +5137,100 @@ def restore_filestore_html(rec):
     )
 
 
+def outbound_section(progression, database):
+    """Le relevé de sûreté des envois de la base migrée (outbound_report),
+    contre la référence prise après la restauration ; le journal du verrou
+    est lu depuis le début de cette tentative."""
+    import datetime
+
+    depuis = 0.0
+    try:
+        depuis = datetime.datetime.fromisoformat(
+            str(progression.get("date_create"))
+        ).timestamp()
+    except (TypeError, ValueError):
+        pass
+    return outbound_report.final(
+        database,
+        progression.get("outbound_baseline") or {},
+        os.path.join("private", "migration", "outbound_guard.jsonl"),
+        depuis,
+    )
+
+
+OUTBOUND_INTRO = (
+    "During the migration, every Odoo process runs with outbound mail, mail"
+    " fetching, backups and scheduled actions blocked, and without outbound"
+    " network when the host allows it. What follows is what the migrated"
+    " database would do at go-live: queued mail, overdue scheduled actions,"
+    " active mail servers and backups. Nothing here is changed by the tool:"
+    " decide at cut-over."
+)
+
+OUTBOUND_VERDICT = {
+    "ok": "Nothing was sent during the migration",
+    "warn": "To check: the guard or the network cut is not proven",
+    "fail": "Mail was sent, or a send was attempted, during the migration",
+}
+
+
+def outbound_html(report):
+    """La section de sûreté des envois ; un échec ou un doute est surligné."""
+    d = report.get("outbound") or {}
+    if not d:
+        return ""
+    verdict = d.get("verdict") or "warn"
+    classe = "" if verdict == "ok" else " class='s-modified'"
+    journal = d.get("journal") or {}
+    base = d.get("baseline") or {}
+
+    def etats(dct):
+        return ", ".join(f"{k} {v}" for k, v in sorted((dct or {}).items())) or "0"
+
+    def serveurs(cle):
+        avant, apres = base.get(cle), d.get(cle)
+        texte = "-" if apres in (None, -1) else str(apres)
+        if avant not in (None, -1) and avant != apres:
+            texte += f" ({t('was')} {avant})"
+        return texte
+
+    reseau = {
+        "armed": t("cut"),
+        "unavailable": f"{t('NOT cut')} — {journal.get('reason') or ''}",
+    }.get(journal.get("netns"), t("unknown"))
+    lignes = [
+        (t("Mail created during the migration"), etats(d.get("created"))),
+        (t("Mail inherited from the backup"), etats(d.get("inherited"))),
+        (
+            t("Outgoing mail, sent at go-live"),
+            etats(d.get("outgoing_models")),
+        ),
+        (
+            t("Overdue scheduled actions, run at go-live"),
+            f"{len(d.get('overdue_crons') or [])} : "
+            + ", ".join(d.get("overdue_crons") or []),
+        ),
+        (t("Active mail servers"), serveurs("mail_servers")),
+        (t("Active mail fetching servers"), serveurs("fetchmail_servers")),
+        (t("Backup destinations"), serveurs("backups")),
+        (t("Odoo processes armed by the guard"), str(journal.get("armed", 0))),
+        (t("Blocked by the guard"), etats(journal.get("events"))),
+        (t("Outbound network"), reseau),
+    ]
+    if d.get("error"):
+        lignes.append((t("Check failed"), d["error"]))
+    return (
+        f"<h2 id='outbound'>{esc(t('Outbound safety'))}</h2>"
+        f"<p class='sub'>{esc(t(OUTBOUND_INTRO))}</p>"
+        f"<p{classe}><strong>{esc(t(OUTBOUND_VERDICT[verdict]))}</strong></p>"
+        "<table>"
+        + "".join(
+            f"<tr><th>{esc(k)}</th><td>{esc(v)}</td></tr>" for k, v in lignes
+        )
+        + "</table>"
+    )
+
+
 def decisions_html(report):
     """La section des décisions : ce que la migration a choisi ou fait, et
     chaque question posée avec sa réponse, dans l'ordre."""
@@ -5693,6 +5788,7 @@ def render(report):
         )
 
     out.append(reinstalled_html(report))
+    out.append(outbound_html(report))
     out.append(decisions_html(report))
 
     # Migration
@@ -5946,6 +6042,7 @@ def build(config, log=print):
             snapshot=bool(photo),
         ),
         "progression": progression_path,
+        "outbound": outbound_section(progression, config.target),
         "cow_history": cow_history(config.target),
         "put_aside": put_aside_views(config.target),
         "redirects": proposed_redirects(primary_entries(entries, defaut)),
