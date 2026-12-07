@@ -139,6 +139,7 @@ class FauxRunner:
 
 def _sonder(runner):
     with (
+        mock.patch.object(DQ.time, "sleep"),
         mock.patch.object(DQ.shutil, "which", return_value="/bin/timeout"),
         mock.patch.object(DQ, "virtinst_env", lambda _r: nullcontext(["env"])),
         mock.patch.object(DQ, "sonde_nom", return_value="erplibre-fwprobe-x"),
@@ -505,7 +506,29 @@ class SondeRobuste(unittest.TestCase):
     def test_define_timeout_without_domain_touches_nothing(self):
         runner = FauxRunner({"define": (124, ""), "domstate": (1, "")})
         _sonder(runner)
-        self.assertEqual(["print-xml", "define", "domstate"], runner.faits())
+        relectures = ["domstate"] * len(DQ.SONDE_RELECTURES)
+        self.assertEqual(["print-xml", "define", *relectures], runner.faits())
+
+    def test_define_registered_late_is_still_removed(self):
+        class Tardif(FauxRunner):
+            """libvirtd enregistre le domaine après la première relecture."""
+
+            lectures = 0
+
+            def run(self, cmd, **kw):
+                if self.sous_commande(cmd) == "domstate":
+                    Tardif.lectures += 1
+                    self.reponses["domstate"] = (
+                        (1, "") if Tardif.lectures == 1 else (0, "shut off\n")
+                    )
+                return super().run(cmd, **kw)
+
+        runner = Tardif({"define": (124, "")})
+        _sonder(runner)
+        self.assertEqual(
+            ["domstate", "domstate", "destroy", "undefine", "rm"],
+            runner.faits()[runner.faits().index("define") + 1 :],
+        )
 
     def test_define_refused_never_looks_the_name_up(self):
         runner = FauxRunner({"define": (1, "error: domain already exists")})
@@ -607,6 +630,59 @@ class SondeRobuste(unittest.TestCase):
         runner = Tue({"domstate": (0, "running\n")}, leve={"start": KeyError})
         with self.assertRaises(KeyError):
             _sonder(runner)
+
+    @unittest.skipUnless(hasattr(DQ.signal, "SIGTERM"), "SIGTERM requis")
+    def test_signal_at_the_first_handler_change_of_the_finally_is_noted(self):
+        """Un SIGTERM servi au premier signal.signal du « finally » : sur un
+        échange de gestionnaires, le gestionnaire qui lève serait encore là
+        et le retrait sauté ; après la bascule, il est noté."""
+        avant = DQ.signal.getsignal(DQ.signal.SIGTERM)
+        vrai_signal = DQ.signal.signal
+        armee = []
+
+        def signal_et_tir(num, gestionnaire):
+            if armee and not armee.pop():
+                os.kill(os.getpid(), DQ.signal.SIGTERM)
+            return vrai_signal(num, gestionnaire)
+
+        class Arme(FauxRunner):
+            def run(self, cmd, **kw):
+                res = super().run(cmd, **kw)
+                if self.sous_commande(cmd) == "domstate":
+                    armee.append(False)
+                return res
+
+        runner = Arme({"domstate": (0, "running\n")})
+        with (
+            mock.patch.object(DQ.signal, "signal", signal_et_tir),
+            self.assertRaises(SystemExit) as cm,
+        ):
+            _sonder(runner)
+        self.assertEqual(128 + DQ.signal.SIGTERM, cm.exception.code)
+        self.assertEqual(
+            ["destroy", "undefine", "rm"],
+            runner.faits()[runner.faits().index("domstate") + 1 :],
+        )
+        self.assertEqual(avant, DQ.signal.getsignal(DQ.signal.SIGTERM))
+
+    @unittest.skipUnless(hasattr(DQ.signal, "SIGTERM"), "SIGTERM requis")
+    def test_switched_handler_notes_instead_of_raising(self):
+        """La bascule de _poser_signaux fait noter le signal, d'un seul geste."""
+        avant = DQ.signal.getsignal(DQ.signal.SIGTERM)
+        bascule = [None]
+        anciens = DQ.Defaire._poser_signaux(bascule)
+        self.addCleanup(DQ.rendre_signaux, anciens)
+        gestionnaire = DQ.signal.getsignal(DQ.signal.SIGTERM)
+        bascule[0] = recus = []
+        gestionnaire(DQ.signal.SIGTERM, None)
+        gestionnaire(DQ.signal.SIGTERM, None)
+        self.assertEqual([DQ.signal.SIGTERM] * 2, recus)
+        bascule[0] = None
+        with self.assertRaises(SystemExit) as cm:
+            gestionnaire(DQ.signal.SIGTERM, None)
+        self.assertEqual(128 + DQ.signal.SIGTERM, cm.exception.code)
+        DQ.rendre_signaux(anciens)
+        self.assertEqual(avant, DQ.signal.getsignal(DQ.signal.SIGTERM))
 
     def test_cleanup_error_never_masks_the_result(self):
         runner = FauxRunner({"domstate": (0, "running\n")}, leve={"destroy": OSError})

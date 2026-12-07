@@ -1417,16 +1417,18 @@ def arreter_enfant(proc: subprocess.Popen, delai: float = 10) -> None:
     et le laissent sortir : un SIGKILL direct tuerait sudo ou timeout seuls,
     et la commande qu'ils lancent (virsh, virt-install) continuerait sans
     parent. SIGCONT suit SIGTERM : un processus arrêté par le noyau (état T)
-    ne recevrait le SIGTERM qu'une fois relancé. Une seconde interruption
-    pendant l'attente envoie SIGKILL tout de suite, puis remonte. Un
-    processus qu'on n'a pas le droit de signaler, ou déjà parti, est laissé
-    tel quel : l'exception en cours prime.
+    ne recevrait le SIGTERM qu'une fois relancé. SIGCONT passe par
+    send_signal, qui ne signale pas un enfant déjà récupéré : son pid, libre,
+    peut appartenir à un autre processus. Une seconde interruption pendant
+    l'attente envoie SIGKILL tout de suite, puis remonte. Un processus qu'on
+    n'a pas le droit de signaler, ou déjà parti, est laissé tel quel :
+    l'exception en cours prime.
     """
     try:
         proc.terminate()
         try:
-            os.kill(proc.pid, signal.SIGCONT)
-        except (OSError, AttributeError):
+            proc.send_signal(signal.SIGCONT)
+        except OSError:
             pass
         try:
             proc.wait(timeout=delai)
@@ -3468,6 +3470,11 @@ SONDE_MEMOIRE = 512  # Mio
 # Plafond, en secondes, de CHAQUE appel virt-install/virsh de la sonde, posé
 # par « timeout » de coreutils.
 SONDE_DELAI = 60
+# Pauses, en secondes, avant chaque lecture de « virsh domstate » qui suit un
+# « define » borné ou interrompu : libvirtd peut finir d'enregistrer le
+# domaine après la mort du client virsh, et c'est justement quand il est
+# lent que le define dépasse son délai.
+SONDE_RELECTURES = (0, 2, 5)
 # libvirt garde le journal QEMU d'un domaine après « undefine ». Le nvram
 # qu'un démarrage UEFI crée suit le nom du domaine, et reste aussi quand le
 # démarrage échoue : virt-install retire alors le domaine, pas son nvram.
@@ -6463,6 +6470,23 @@ class _SortieTolerante:
         return getattr(self._flux, nom)
 
 
+@contextlib.contextmanager
+def sortie_tolerante():
+    """Le temps du bloc, sys.stdout est une _SortieTolerante.
+
+    Pour ce qui s'exécute pendant une annulation ou un retrait : un message
+    perdu sur un terminal fermé ne doit ni empêcher le nettoyage, ni
+    remplacer l'exception en route. Rend sys.stdout tel qu'il était.
+    """
+    stdout = sys.stdout
+    if stdout is not None and not isinstance(stdout, _SortieTolerante):
+        sys.stdout = _SortieTolerante(stdout)
+    try:
+        yield
+    finally:
+        sys.stdout = stdout
+
+
 def ignorer_signaux(anciens: dict) -> None:
     """Passe à SIG_IGN les signaux de `anciens` (clé = numéro)."""
     for num in anciens:
@@ -6470,25 +6494,6 @@ def ignorer_signaux(anciens: dict) -> None:
             signal.signal(num, signal.SIG_IGN)
         except (ValueError, OSError):
             pass
-
-
-def noter_signaux(anciens: dict) -> list:
-    """Remplace les gestionnaires des signaux de `anciens` par un relevé.
-
-    Rend la liste, d'abord vide, où chaque signal reçu ajoute son numéro ;
-    rien n'est levé. rendre_signaux(anciens) remet ensuite ceux d'avant.
-    """
-    recus: list[int] = []
-
-    def noter(signum, _frame):
-        recus.append(signum)
-
-    for num in anciens:
-        try:
-            signal.signal(num, noter)
-        except (ValueError, OSError):
-            pass
-    return recus
 
 
 def rendre_signaux(anciens: dict) -> None:
@@ -6567,7 +6572,7 @@ class Defaire:
             self._rendre_signaux()
 
     @staticmethod
-    def _poser_signaux() -> dict:
+    def _poser_signaux(releve: list | None = None) -> dict:
         """Fait de SIGHUP et SIGTERM un SystemExit(128 + signal).
 
         Le premier signal lève, les suivants sont sans effet ; __exit__ les
@@ -6575,12 +6580,21 @@ class Defaire:
         (« nohup »). Hors du fil principal, signal.signal lève ValueError :
         rien n'est posé. Même geste que TODO._qemu_signaux_de_sortie, recopié
         parce que ce script reste autonome.
+
+        `releve`, une liste à un élément, d'abord None : dès que l'appelant y
+        pose une liste, chaque signal y est ajouté au lieu de lever. Une seule
+        affectation bascule ainsi les deux signaux à la fois ; un échange de
+        gestionnaires laisserait entre deux appels à signal.signal une
+        fenêtre où le signal lève encore.
         """
         if threading.current_thread() is not threading.main_thread():
             return {}
         deja: list[int] = []
 
         def sortir(signum, _frame):
+            if releve is not None and releve[0] is not None:
+                releve[0].append(signum)
+                return
             if deja:
                 return
             deja.append(signum)
@@ -7066,8 +7080,8 @@ def virtinst_env(runner: Runner):
     Le retrait essaie shutil.rmtree, silencieux ; ce que virt-install a
     écrit sous sudo appartient à root, et un « rm -rf » privilégié finit
     alors le travail, check=False pour ne jamais masquer l'erreur de
-    virt-install. Sans répertoire créable, le préfixe est vide : virt-install
-    garde son HOME.
+    virt-install, et sous sortie_tolerante(). Sans répertoire créable, le
+    préfixe est vide : virt-install garde son HOME.
     """
     try:
         dossier = tempfile.mkdtemp(prefix="erplibre-virtinst-", dir=VIRTINST_RACINE)
@@ -7080,12 +7094,16 @@ def virtinst_env(runner: Runner):
         try:
             shutil.rmtree(dossier)
         except OSError:
-            runner.run(
-                ["rm", "-rf", "--", dossier],
-                privileged=True,
-                check=False,
-                capture=True,
-            )
+            # Le bloc peut finir sur un SIGHUP, terminal déjà fermé : le
+            # « $ rm » affiché ne doit ni empêcher le rm, ni remplacer
+            # l'exception en route.
+            with sortie_tolerante():
+                runner.run(
+                    ["rm", "-rf", "--", dossier],
+                    privileged=True,
+                    check=False,
+                    capture=True,
+                )
 
 
 def sonde_nom() -> str:
@@ -7234,7 +7252,10 @@ def sonde_firmware(
     def depasse(code: int) -> str:
         return f"\n{SONDE_DEPASSEE}" if code in (124, 137) else ""
 
-    signaux = Defaire._poser_signaux()
+    # bascule[0] passe de None à la liste des signaux reçus au début du
+    # retrait : à partir de là, ils sont notés au lieu de lever.
+    bascule: list = [None]
+    signaux = Defaire._poser_signaux(bascule)
     # Vrai quand une exception sort du corps : un signal noté pendant le
     # retrait ne la remplace pas.
     en_route = False
@@ -7274,16 +7295,15 @@ def sonde_firmware(
     finally:
         # Un signal reçu pendant le retrait ne le coupe pas : il est noté,
         # puis relevé une fois le retrait fini, si aucune exception n'est
-        # déjà en route. Un terminal fermé ne fait pas échouer le retrait
-        # sur un « $ cmd » affiché.
-        recus = noter_signaux(signaux)
-        stdout = sys.stdout
-        if stdout is not None:
-            sys.stdout = _SortieTolerante(stdout)
+        # déjà en route. La bascule est la PREMIÈRE instruction du bloc, sans
+        # appel : aucun gestionnaire ne s'exécute entre la fin du corps et
+        # elle. Un terminal fermé ne fait pas échouer le retrait sur un
+        # « $ cmd » affiché.
+        bascule[0] = recus = []
         try:
-            sonde_retirer(nom, defini, define_incertain, runner, lancer)
+            with sortie_tolerante():
+                sonde_retirer(nom, defini, define_incertain, runner, lancer)
         finally:
-            sys.stdout = stdout
             rendre_signaux(signaux)
         if recus and not en_route:
             raise SystemExit(128 + recus[0])
@@ -7293,7 +7313,9 @@ def sonde_retirer(nom, defini, define_incertain, runner, lancer) -> None:
     """Le retrait du domaine de sonde `nom`, sans jamais lever.
 
     `define_incertain` : « define » interrompu ou borné ; le domaine n'est
-    retiré que si « virsh domstate » le trouve. Une erreur pendant le
+    retiré que si « virsh domstate » le trouve, relu après chaque pause de
+    SONDE_RELECTURES. Un enregistrement plus tardif encore laisse le
+    domaine, que le menu de nettoyage QEMU retrouve. Une erreur pendant le
     retrait l'abandonne en silence : l'issue de la sonde prime, et le menu
     de nettoyage QEMU retrouve les domaines de sonde restés définis. Un
     Ctrl+C, lui, remonte : l'utilisateur veut s'arrêter.
@@ -7301,8 +7323,12 @@ def sonde_retirer(nom, defini, define_incertain, runner, lancer) -> None:
     virsh = ["virsh", "--connect", LIBVIRT_URI]
     try:
         if not defini and define_incertain and not runner.dry_run:
-            code, _ = lancer(virsh + ["domstate", nom], 20, check=False, echo=False)
-            defini = code == 0
+            for pause in SONDE_RELECTURES:
+                time.sleep(pause)
+                code, _ = lancer(virsh + ["domstate", nom], 20, check=False, echo=False)
+                if code == 0:
+                    defini = True
+                    break
         if not defini:
             return
         lancer(virsh + ["destroy", nom], 20, check=False)

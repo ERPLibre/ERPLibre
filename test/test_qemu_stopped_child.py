@@ -332,9 +332,18 @@ class ArreterEnfant(unittest.TestCase):
         with mock.patch.object(DQ.os, "kill") as tuer:
             DQ.arreter_enfant(proc, delai=1)
         proc.terminate.assert_called_once_with()
-        tuer.assert_called_once_with(424242, DQ.signal.SIGCONT)
+        proc.send_signal.assert_called_once_with(DQ.signal.SIGCONT)
+        tuer.assert_not_called()
         proc.wait.assert_called_once_with(timeout=1)
         proc.kill.assert_not_called()
+
+    def test_a_reaped_child_gets_no_signal(self):
+        """Son pid, libre, peut appartenir à un autre processus."""
+        proc = subprocess.Popen(["true"])
+        proc.wait()
+        with mock.patch.object(DQ.os, "kill") as tuer:
+            DQ.arreter_enfant(proc, delai=1)
+        tuer.assert_not_called()
 
     def test_second_interrupt_kills_at_once_and_reraises(self):
         proc = mock.Mock(pid=424242)
