@@ -344,19 +344,22 @@ def statut(
     running=True,
     info=True,
     device=True,
+    taille=True,
 ):
     """JSON de « status/current », tailles en Mio converties en octets.
 
     `device=False` rend la forme d'une VM sans ballon (« balloon: 0 ») :
     qemu-server n'y pose ni « balloon » ni « ballooninfo », faute de réponse
     à query-balloon, et « mem » est la mémoire du cgroup de QEMU côté hôte.
+    `taille=False` rend la même forme pour une VM qui a le périphérique mais
+    dont query-balloon n'a pas répondu.
     """
     etat = {
         "status": "running" if running else "stopped",
         "qmpstatus": "running" if running else "stopped",
         "maxmem": max_mem * MIB,
     }
-    if not device:
+    if not device or not taille or not running:
         etat["mem"] = (max_mem // 2) * MIB
         return json.dumps(etat)
     etat["balloon"] = actual * MIB
@@ -499,6 +502,23 @@ class LaLigneDEtat(unittest.TestCase):
         self.assertTrue(ligne.startswith(f"RAM {hw.fmt_mib(8192)} · "), ligne)
         # « mem » est la vue de l'hôte : jamais lu comme la mémoire occupée.
         self.assertNotIn(t("used by the guest, cache included"), ligne)
+
+    def test_without_a_balloon_device_the_whole_line(self):
+        ligne = hw.pve_ram_line(vue(balloon=0))
+        self.assertEqual(
+            f"RAM {hw.fmt_mib(8192)} · {t('RAM max')} {hw.fmt_mib(8192)}", ligne
+        )
+
+    def test_an_unknown_balloon_size_shows_no_ram(self):
+        """Le ballon peut être gonflé : la RAM max serait une supposition."""
+        ligne = hw.pve_ram_line(vue(taille=False))
+        self.assertEqual(f"{t('RAM max')} {hw.fmt_mib(8192)}", ligne)
+
+    def test_a_stopped_vm_shows_no_ram(self):
+        """Arrêtée entre la liste et la sonde : sans ballon comme avec."""
+        for kw in ({}, {"balloon": 0}):
+            ligne = hw.pve_ram_line(vue(running=False, **kw))
+            self.assertEqual(f"{t('RAM max')} {hw.fmt_mib(8192)}", ligne, kw)
 
     def test_a_silent_guest_driver_omits_the_used_memory(self):
         ligne = hw.pve_ram_line(vue(info=False))
