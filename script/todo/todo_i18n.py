@@ -31601,6 +31601,82 @@ TRANSLATIONS = {
         "fr": "Réseau sortant NON coupé pour cette migration :",
         "en": "Outbound network NOT cut for this migration:",
     },
+    "During the migration, every Odoo process runs with outbound mail, mail fetching, backups and scheduled actions blocked, and without outbound network when the host allows it. What follows is what the migrated database would do at go-live: queued mail, overdue scheduled actions, active mail servers and backups. Nothing here is changed by the tool: decide at cut-over.": {
+        "fr": "Pendant la migration, chaque processus Odoo tourne avec l'envoi de courriel, la relève, les sauvegardes et les tâches planifiées bloqués, et sans réseau sortant quand l'hôte le permet. Ce qui suit est ce que la base migrée ferait à sa mise en ligne : courriels en file, tâches planifiées en retard, serveurs de courriel actifs et sauvegardes. L'outil ne change rien de tout cela : décidez à la bascule.",
+        "en": "During the migration, every Odoo process runs with outbound mail, mail fetching, backups and scheduled actions blocked, and without outbound network when the host allows it. What follows is what the migrated database would do at go-live: queued mail, overdue scheduled actions, active mail servers and backups. Nothing here is changed by the tool: decide at cut-over.",
+    },
+    "Nothing was sent during the migration": {
+        "fr": "Rien n'est parti pendant la migration",
+        "en": "Nothing was sent during the migration",
+    },
+    "To check: the guard or the network cut is not proven": {
+        "fr": "À vérifier : le verrou ou la coupure du réseau n'est pas prouvé",
+        "en": "To check: the guard or the network cut is not proven",
+    },
+    "Mail was sent, or a send was attempted, during the migration": {
+        "fr": "Un courriel est parti, ou un envoi a été tenté, pendant la migration",
+        "en": "Mail was sent, or a send was attempted, during the migration",
+    },
+    "was": {
+        "fr": "avant",
+        "en": "was",
+    },
+    "cut": {
+        "fr": "coupé",
+        "en": "cut",
+    },
+    "NOT cut": {
+        "fr": "NON coupé",
+        "en": "NOT cut",
+    },
+    "unknown": {
+        "fr": "inconnu",
+        "en": "unknown",
+    },
+    "Mail created during the migration": {
+        "fr": "Courriels créés pendant la migration",
+        "en": "Mail created during the migration",
+    },
+    "Mail inherited from the backup": {
+        "fr": "Courriels hérités de la sauvegarde",
+        "en": "Mail inherited from the backup",
+    },
+    "Outgoing mail, sent at go-live": {
+        "fr": "Courriels en attente, envoyés à la mise en ligne",
+        "en": "Outgoing mail, sent at go-live",
+    },
+    "Overdue scheduled actions, run at go-live": {
+        "fr": "Tâches planifiées en retard, lancées à la mise en ligne",
+        "en": "Overdue scheduled actions, run at go-live",
+    },
+    "Active mail servers": {
+        "fr": "Serveurs de courriel actifs",
+        "en": "Active mail servers",
+    },
+    "Active mail fetching servers": {
+        "fr": "Serveurs de relève actifs",
+        "en": "Active mail fetching servers",
+    },
+    "Backup destinations": {
+        "fr": "Destinations de sauvegarde",
+        "en": "Backup destinations",
+    },
+    "Odoo processes armed by the guard": {
+        "fr": "Processus Odoo armés par le verrou",
+        "en": "Odoo processes armed by the guard",
+    },
+    "Blocked by the guard": {
+        "fr": "Bloqué par le verrou",
+        "en": "Blocked by the guard",
+    },
+    "Outbound network": {
+        "fr": "Réseau sortant",
+        "en": "Outbound network",
+    },
+    "Outbound safety": {
+        "fr": "Sûreté des envois",
+        "en": "Outbound safety",
+    },
     "Migration dashboard": {
         "fr": "📊 Tableau de bord des migrations",
         "en": "📊 Migration dashboard",

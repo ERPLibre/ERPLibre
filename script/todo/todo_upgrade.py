@@ -164,6 +164,7 @@ STEP_OWNED_KEY = {
         "modules_reinstalled",
     ),
     1: (
+        "outbound_baseline",
         "primary_keys_restored",
         "foreign_keys_repaired",
         "code_ahead_updated",
@@ -2925,6 +2926,17 @@ class TodoUpgrade:
                 self.write_config()
 
         print(f"✅ -> {t('Restore the database')}")
+        # La référence du rapport de sûreté des envois : ce que la base
+        # restaurée portait AVANT que la migration ne touche à rien.
+        if self.dct_progression.get(
+            "state_1_restore_database"
+        ) and not self.dct_progression.get("outbound_baseline"):
+            from script.odoo.migration import outbound_report
+
+            self.dct_progression["outbound_baseline"] = outbound_report.baseline(
+                database_name
+            )
+            self.write_config()
         # Avant toute mise à jour : une clé étrangère absente de la
         # sauvegarde laisse des orphelines qu'Odoo 17 refuse au chargement
         # du registre, plusieurs paliers plus loin.
