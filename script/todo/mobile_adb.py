@@ -2,7 +2,8 @@
 # © 2026 TechnoLibre (http://www.technolibre.ca)
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
 """Les appareils Android vus par adb : liste, adb par Wi-Fi, appairage
-sans câble, journaux de l'application ERPLibre Home.
+sans câble, adresse retenue et pas de reconnexion, journaux de
+l'application ERPLibre Home.
 
 Le module ne contient aucune phrase affichée ni aucune invite : le menu
 (mobile_menu) traduit et affiche. Chaque commande passe par un exécuteur
@@ -14,7 +15,9 @@ ou une valeur absente (None, liste vide) : un téléphone débranché entre
 deux commandes est un cas ordinaire, pas une exception.
 """
 
+import contextlib
 import dataclasses
+import json
 import os
 import re
 import shutil
@@ -412,6 +415,124 @@ def wait_ready(
         dormir(pause)
 
 
+def remember(memory, hote_port, appareil):
+    """Un nouveau souvenir : `memory` copié, `address` = `hote_port`,
+    `model` et `serial_usb` tirés de `appareil` ; `memory` n'est pas
+    modifié.
+
+    `appareil` est l'Appareil qui a mené à la connexion : celui du câble
+    pour adb par Wi-Fi, celui de l'adresse Wi-Fi après un appairage, ou
+    None. Un appareil USB donne son série. Un appareil Wi-Fi ne le connaît
+    pas : le série retenu reste quand le modèle est le même, et devient ""
+    sinon, pour ne jamais rattacher l'adresse d'un téléphone au câble d'un
+    autre."""
+    nouveau = dict(memory)
+    modele = appareil.model if appareil else ""
+    if appareil and appareil.transport == "usb":
+        serie = appareil.serial
+    elif modele and modele == memory.get("model"):
+        serie = memory.get("serial_usb", "")
+    else:
+        serie = ""
+    nouveau.update(address=hote_port, model=modele, serial_usb=serie)
+    return nouveau
+
+
+def remembered_address(memory):
+    """L'« hôte:port » retenu, ou None s'il manque ou est mal formé."""
+    adresse = memory.get("address")
+    if isinstance(adresse, str) and valid_host_port(adresse):
+        return adresse
+    return None
+
+
+#: Ce que dit le pas de reconnexion quand plus rien ne mène au téléphone ;
+#: l'appelant le passe par t().
+MESSAGE_PERDU = "lost: plug USB or pair"
+
+#: Les essais de `adb connect` d'un pas de reconnexion. Le pas tourne à
+#: intervalle régulier : il reste court, le suivant réessaie.
+ESSAIS_PAS = 2
+
+
+def _par_usb(memory, ancienne, adb, run, dormir):
+    """Le pas 3 de reconnect_step : `wifi_ip`, `tcpip` puis connexion
+    par le câble. Rend (statut, souvenir, message)."""
+    serie = memory["serial_usb"]
+    ip = wifi_ip(serie, adb=adb, run=run)
+    if not ip:
+        return "lost", dict(memory), "no Wi-Fi address on the phone"
+    ok, message = enable_tcpip(serie, adb=adb, run=run)
+    if not ok:
+        return "lost", dict(memory), message
+    wait_ready(serie, adb=adb, run=run, dormir=dormir)
+    nouvelle = f"{ip}:{PORT_TCPIP}"
+    ok, message = connect_retry(
+        nouvelle, essais=ESSAIS_PAS, adb=adb, run=run, dormir=dormir
+    )
+    if not ok:
+        return "lost", dict(memory), message
+    statut = "reconnected" if nouvelle == ancienne else "phone_ip_changed"
+    return statut, dict(memory, address=nouvelle), message
+
+
+def reconnect_step(memory, adb="adb", run=None, dormir=None):
+    """Un pas de reconnexion du téléphone retenu ; rend (statut, nouveau
+    souvenir, message). `memory` n'est pas modifié.
+
+    Les pas, dans l'ordre, le premier qui aboutit l'emporte :
+
+    1. l'adresse retenue est prête dans `adb devices` : "ok", sans rien
+       lancer de plus ;
+    2. `connect_retry` sur l'adresse retenue : "reconnected" si une
+       relecture de `adb devices` la montre prête. Listée sans être
+       prête (offline, unauthorized), elle est d'abord déconnectée : le
+       serveur adb garde un transport perdu dans sa liste tant qu'il le
+       retente, et répond « already connected to » à toute connexion à
+       la même adresse sans rien rétablir ;
+    3. le série USB retenu est prêt par le câble : `wifi_ip`, `tcpip`,
+       connexion à la nouvelle adresse, retenue ; "phone_ip_changed" si
+       l'adresse change, "reconnected" sinon. Un échec à ce pas rend
+       "lost" avec le message d'adb : le câble est là, mDNS n'y ajoute
+       rien ;
+    4. sans câble : le port qu'annonce par mDNS l'hôte de l'adresse
+       retenue (débogage sans fil d'Android 11+, dont le port change),
+       retenu : "mdns" ;
+    5. sinon "lost" et MESSAGE_PERDU.
+
+    Le message est la sortie d'adb, ou une phrase anglaise courte que
+    l'appelant traduit ; le statut est ce qu'il affiche."""
+    adresse = remembered_address(memory)
+    appareils = devices(adb, run=run)
+    pret = {a.serial for a in appareils if a.pret}
+    if adresse and adresse in pret:
+        return "ok", dict(memory), adresse
+    if adresse:
+        if adresse in {a.serial for a in appareils}:
+            disconnect(adresse, adb=adb, run=run)
+        ok, message = connect_retry(
+            adresse, essais=ESSAIS_PAS, adb=adb, run=run, dormir=dormir
+        )
+        if ok and any(
+            a.serial == adresse and a.pret for a in devices(adb, run=run)
+        ):
+            return "reconnected", dict(memory), message
+    serie = memory.get("serial_usb")
+    usb = {a.serial for a in appareils if a.pret and a.transport == "usb"}
+    if serie and serie in usb:
+        return _par_usb(memory, adresse, adb, run, dormir)
+    if adresse:
+        hote = adresse.rsplit(":", 1)[0]
+        cible = find_connect_port(
+            hote, essais=1, adb=adb, run=run, dormir=dormir
+        )
+        if cible:
+            ok, message = connect(cible, adb=adb, run=run)
+            if ok:
+                return "mdns", dict(memory, address=cible), message
+    return "lost", dict(memory), MESSAGE_PERDU
+
+
 def app_package(racine):
     """Le paquet Android de l'application : le premier `applicationId` du
     build.gradle sous `racine` (GRADLE_APP), ou PAQUET_DEFAUT quand le
@@ -470,6 +591,42 @@ def private_dir(racine):
     dossier.mkdir(parents=True, exist_ok=True)
     os.chmod(dossier, 0o700)
     return dossier
+
+
+def memory_path(racine):
+    """`<racine>/private/mobile/adb.json`, le souvenir du menu."""
+    return Path(racine) / "private" / "mobile" / "adb.json"
+
+
+def load_memory(racine):
+    """Le souvenir du menu, ou {} : un fichier absent, illisible, mal
+    formé ou qui ne porte pas un objet JSON rend {}, sans lever."""
+    try:
+        texte = memory_path(racine).read_text(encoding="utf-8")
+        memoire = json.loads(texte)
+    except (OSError, UnicodeDecodeError, ValueError):
+        return {}
+    return memoire if isinstance(memoire, dict) else {}
+
+
+def save_memory(racine, memory):
+    """Écrit `memory` dans `private/mobile/adb.json`, en 0600, le dossier
+    remis en 0700 par private_dir. Un fichier temporaire du même dossier,
+    créé en 0600 puis renommé, remplace l'ancien : une écriture coupée
+    laisse l'ancien souvenir entier. Lève OSError."""
+    chemin = private_dir(racine) / "adb.json"
+    temporaire = chemin.with_name(f".adb.json.{os.getpid()}")
+    fd = os.open(temporaire, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(memory, f, indent=2, sort_keys=True)
+            f.write("\n")
+        os.chmod(temporaire, 0o600)
+        os.replace(temporaire, chemin)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(temporaire)
+        raise
 
 
 def log_path(racine, maintenant):

@@ -29469,6 +29469,10 @@ TRANSLATIONS = {
         "fr": "L'ordinateur et le téléphone doivent être sur le même réseau ; un réseau invité isole souvent ses clients.",
         "en": "The computer and the phone must be on the same network; a guest network often isolates its clients.",
     },
+    "The Wi-Fi address could not be remembered:": {
+        "fr": "L'adresse Wi-Fi n'a pas pu être retenue :",
+        "en": "The Wi-Fi address could not be remembered:",
+    },
     "TCP mode is lost when the phone restarts: run this entry again then.": {
         "fr": "Le mode TCP se perd au redémarrage du téléphone : relancer alors cette entrée.",
         "en": "TCP mode is lost when the phone restarts: run this entry again then.",
@@ -29974,6 +29978,731 @@ TRANSLATIONS = {
     "Deprecated usages located: {count}, in {files} file(s):": {
         "fr": "Usages dépréciés situés : {count}, dans {files} fichier(s) :",
         "en": "Deprecated usages located: {count}, in {files} file(s):",
+    },
+    # Banc d'essai mobile : l'entrée [16] du menu Mobile
+    "Test bench": {
+        "fr": "Banc d'essai",
+        "en": "Test bench",
+    },
+    "Mobile test bench (TUI)": {
+        "fr": "🧪 Banc d'essai mobile (TUI)",
+        "en": "🧪 Mobile test bench (TUI)",
+    },
+    # Banc d'essai mobile : l'écran (mobile_bench_tui)
+    "http (cleartext)": {
+        "fr": "http (en clair)",
+        "en": "http (cleartext)",
+    },
+    "ERPLibre mobile test bench": {
+        "fr": "Banc d'essai mobile ERPLibre",
+        "en": "ERPLibre mobile test bench",
+    },
+    "Server ● {state} {scheme}": {
+        "fr": "Serveur ● {state} {scheme}",
+        "en": "Server ● {state} {scheme}",
+    },
+    "Keys: c create · r reset · d drop · D drop all · s start/stop · h scheme · k certificate · m fetch module · u users · l follow LAN": {
+        "fr": "Touches : c créer · r remettre à zéro · d supprimer · D tout supprimer · s démarrer/arrêter · h schéma · k certificat · m récupérer le module · u utilisateurs · l suivre le LAN",
+        "en": "Keys: c create · r reset · d drop · D drop all · s start/stop · h scheme · k certificate · m fetch module · u users · l follow LAN",
+    },
+    "Template stale: c or r rebuilds it.": {
+        "fr": "Gabarit périmé : c ou r le reconstruit.",
+        "en": "Template stale: c or r rebuilds it.",
+    },
+    "Bench server: no db": {
+        "fr": "sans base",
+        "en": "no db",
+    },
+    "Bench server: building template": {
+        "fr": "construction du gabarit",
+        "en": "building template",
+    },
+    "Bench server: stopped": {
+        "fr": "arrêté",
+        "en": "stopped",
+    },
+    "Bench server: starting": {
+        "fr": "démarrage",
+        "en": "starting",
+    },
+    "Bench server: running": {
+        "fr": "en marche",
+        "en": "running",
+    },
+    "Bench server: degraded": {
+        "fr": "dégradé",
+        "en": "degraded",
+    },
+    "Bench server: error": {
+        "fr": "erreur",
+        "en": "error",
+    },
+    "Bench template: ok": {
+        "fr": "à jour",
+        "en": "ok",
+    },
+    "Bench template: stale": {
+        "fr": "périmé",
+        "en": "stale",
+    },
+    "Bench template: missing": {
+        "fr": "absent",
+        "en": "missing",
+    },
+    "LAN none": {
+        "fr": "LAN aucun",
+        "en": "LAN none",
+    },
+    "Phone ● none": {
+        "fr": "Téléphone ● aucun",
+        "en": "Phone ● none",
+    },
+    "Phone ● {label} {state}": {
+        "fr": "Téléphone ● {label} {state}",
+        "en": "Phone ● {label} {state}",
+    },
+    "Phone ● {model} (USB)": {
+        "fr": "Téléphone ● {model} (USB)",
+        "en": "Phone ● {model} (USB)",
+    },
+    "Phone ● {model} (Wi-Fi {address})": {
+        "fr": "Téléphone ● {model} (Wi-Fi {address})",
+        "en": "Phone ● {model} (Wi-Fi {address})",
+    },
+    "Phone ● {model} remembered, disconnected": {
+        "fr": "Téléphone ● {model} mémorisé, déconnecté",
+        "en": "Phone ● {model} remembered, disconnected",
+    },
+    "Phone ● {n} phones": {
+        "fr": "Téléphone ● {n} téléphones",
+        "en": "Phone ● {n} phones",
+    },
+    "c copies, Escape closes.": {
+        "fr": "c copie, Échap ferme.",
+        "en": "c copies, Escape closes.",
+    },
+    "Users and passwords copied.": {
+        "fr": "Utilisateurs et mots de passe copiés.",
+        "en": "Users and passwords copied.",
+    },
+    "Phone": {
+        "fr": "Téléphone",
+        "en": "Phone",
+    },
+    "Tests": {
+        "fr": "Tests",
+        "en": "Tests",
+    },
+    "Emulators": {
+        "fr": "Émulateurs",
+        "en": "Emulators",
+    },
+    "Log": {
+        "fr": "Journal",
+        "en": "Log",
+    },
+    "Create": {
+        "fr": "Créer",
+        "en": "Create",
+    },
+    "Reset": {
+        "fr": "Remettre à zéro",
+        "en": "Reset",
+    },
+    "Drop": {
+        "fr": "Supprimer",
+        "en": "Drop",
+    },
+    "Drop all": {
+        "fr": "Tout supprimer",
+        "en": "Drop all",
+    },
+    "Start/stop": {
+        "fr": "Démarrer/arrêter",
+        "en": "Start/stop",
+    },
+    "Scheme": {
+        "fr": "Schéma",
+        "en": "Scheme",
+    },
+    "Certificate": {
+        "fr": "Certificat",
+        "en": "Certificate",
+    },
+    "Fetch module": {
+        "fr": "Récupérer le module",
+        "en": "Fetch module",
+    },
+    "Users": {
+        "fr": "Utilisateurs",
+        "en": "Users",
+    },
+    "Follow LAN": {
+        "fr": "Suivre le LAN",
+        "en": "Follow LAN",
+    },
+    "Follow": {
+        "fr": "Suivre",
+        "en": "Follow",
+    },
+    "Next source": {
+        "fr": "Source suivante",
+        "en": "Next source",
+    },
+    "follow: on": {
+        "fr": "suivi : actif",
+        "en": "follow: on",
+    },
+    "follow: off": {
+        "fr": "suivi : arrêté",
+        "en": "follow: off",
+    },
+    "({services} down)": {
+        "fr": "({services} arrêté)",
+        "en": "({services} down)",
+    },
+    "Template": {
+        "fr": "Gabarit",
+        "en": "Template",
+    },
+    "LAN address changed to {ip}: l re-issues the certificate, restarts the proxies and ntfy and rewrites the base URL.": {
+        "fr": "L'adresse LAN est devenue {ip} : l réémet le certificat, relance les mandataires et ntfy et réécrit l'URL de base.",
+        "en": "LAN address changed to {ip}: l re-issues the certificate, restarts the proxies and ntfy and rewrites the base URL.",
+    },
+    "Module source fetched.": {
+        "fr": "Source du module récupérée.",
+        "en": "Module source fetched.",
+    },
+    "Fetch failed: the last exported commit stays in use (see the Log tab).": {
+        "fr": "Récupération en échec : le dernier commit exporté reste en usage (voir l'onglet Journal).",
+        "en": "Fetch failed: the last exported commit stays in use (see the Log tab).",
+    },
+    "none: no LAN address": {
+        "fr": "aucune : pas d'adresse LAN",
+        "en": "none: no LAN address",
+    },
+    "Ports": {
+        "fr": "Ports",
+        "en": "Ports",
+    },
+    "Module": {
+        "fr": "Module",
+        "en": "Module",
+    },
+    "not exported yet: c exports it": {
+        "fr": "pas encore exporté : c l'exporte",
+        "en": "not exported yet: c exports it",
+    },
+    "none yet: s issues it": {
+        "fr": "pas encore émis : s l'émet",
+        "en": "none yet: s issues it",
+    },
+    "Bench servers are running. Stop them before quitting?": {
+        "fr": "Les serveurs du banc tournent. Les arrêter avant de quitter ?",
+        "en": "Bench servers are running. Stop them before quitting?",
+    },
+    "{message} (see the Log tab)": {
+        "fr": "{message} (voir l'onglet Journal)",
+        "en": "{message} (see the Log tab)",
+    },
+    "Press y to drop {db} AND the template {template}; any other action cancels.": {
+        "fr": "Appuyez sur y pour supprimer {db} ET le gabarit {template} ; toute autre action annule.",
+        "en": "Press y to drop {db} AND the template {template}; any other action cancels.",
+    },
+    "LAN {ip} changed": {
+        "fr": "LAN {ip} changé",
+        "en": "LAN {ip} changed",
+    },
+    "LAN {ip}": {
+        "fr": "LAN {ip}",
+        "en": "LAN {ip}",
+    },
+    "newer commit available: c or r exports it": {
+        "fr": "commit plus récent disponible : c ou r l'exporte",
+        "en": "newer commit available: c or r exports it",
+    },
+    "Stop servers": {
+        "fr": "Arrêter les serveurs",
+        "en": "Stop servers",
+    },
+    "Leave running": {
+        "fr": "Laisser tourner",
+        "en": "Leave running",
+    },
+    # Banc d'essai mobile : la ligne de suivi des actions
+    "No task running.": {
+        "fr": "Aucune tâche en cours.",
+        "en": "No task running.",
+    },
+    "A task is already running: {label}": {
+        "fr": "Une tâche est déjà en cours : {label}",
+        "en": "A task is already running: {label}",
+    },
+    "Cancel task": {
+        "fr": "Annuler la tâche",
+        "en": "Cancel task",
+    },
+    "{label} cannot be cancelled: it runs to its end.": {
+        "fr": "{label} ne s'annule pas : la tâche va à son terme.",
+        "en": "{label} cannot be cancelled: it runs to its end.",
+    },
+    "cancelling…": {
+        "fr": "annulation…",
+        "en": "cancelling…",
+    },
+    "cancelled": {
+        "fr": "annulé",
+        "en": "cancelled",
+    },
+    "cancel: nothing was stopped, {label} ends on its outcome": {
+        "fr": "annulation : rien n'a été arrêté, {label} finit sur son issue",
+        "en": "cancel: nothing was stopped, {label} ends on its outcome",
+    },
+    # Banc d'essai mobile : le journal de chaque run et ses vérifications
+    "Duration": {
+        "fr": "Durée",
+        "en": "Duration",
+    },
+    "Run log": {
+        "fr": "Journal du run",
+        "en": "Run log",
+    },
+    "Copy path": {
+        "fr": "Copier le chemin",
+        "en": "Copy path",
+    },
+    "c copies the path, Escape closes.": {
+        "fr": "c copie le chemin, Échap ferme.",
+        "en": "c copies the path, Escape closes.",
+    },
+    "Cannot read the run log: {error}": {
+        "fr": "Journal du run illisible : {error}",
+        "en": "Cannot read the run log: {error}",
+    },
+    "Run log path copied: {path}": {
+        "fr": "Chemin du journal du run copié : {path}",
+        "en": "Run log path copied: {path}",
+    },
+    "Last run log: {path} (g opens it)": {
+        "fr": "Journal du dernier run : {path} (g l'ouvre)",
+        "en": "Last run log: {path} (g opens it)",
+    },
+    "log: {file}": {
+        "fr": "journal : {file}",
+        "en": "log: {file}",
+    },
+    "step {n}/{total}: {label}": {
+        "fr": "étape {n}/{total} : {label}",
+        "en": "step {n}/{total}: {label}",
+    },
+    "{ok} OK · {fail} FAIL": {
+        "fr": "{ok} OK · {fail} ÉCHEC",
+        "en": "{ok} OK · {fail} FAIL",
+    },
+    "the build or the installation failed": {
+        "fr": "la compilation ou l'installation a échoué",
+        "en": "the build or the installation failed",
+    },
+    "git fetch failed": {
+        "fr": "git fetch a échoué",
+        "en": "git fetch failed",
+    },
+    "A task is still running: {label}.": {
+        "fr": "Une tâche est encore en cours : {label}.",
+        "en": "A task is still running: {label}.",
+    },
+    "Quit when it ends": {
+        "fr": "Quitter à sa fin",
+        "en": "Quit when it ends",
+    },
+    "Cancel it and quit": {
+        "fr": "L'annuler et quitter",
+        "en": "Cancel it and quit",
+    },
+    "Stay": {
+        "fr": "Rester",
+        "en": "Stay",
+    },
+    "The bench quits once {label} ends.": {
+        "fr": "Le banc se ferme à la fin de : {label}.",
+        "en": "The bench quits once {label} ends.",
+    },
+    "web bundle (npm, vite)": {
+        "fr": "bundle web (npm, vite)",
+        "en": "web bundle (npm, vite)",
+    },
+    "Capacitor sync": {
+        "fr": "synchronisation Capacitor",
+        "en": "Capacitor sync",
+    },
+    "Gradle assembleDebug": {
+        "fr": "Gradle assembleDebug",
+        "en": "Gradle assembleDebug",
+    },
+    "adb install -r": {
+        "fr": "adb install -r",
+        "en": "adb install -r",
+    },
+    "Create the database": {
+        "fr": "Créer la base",
+        "en": "Create the database",
+    },
+    "Reset the database": {
+        "fr": "Remettre la base à zéro",
+        "en": "Reset the database",
+    },
+    "Drop the database": {
+        "fr": "Supprimer la base",
+        "en": "Drop the database",
+    },
+    "Drop the database and the template": {
+        "fr": "Supprimer la base et le gabarit",
+        "en": "Drop the database and the template",
+    },
+    "Start the servers": {
+        "fr": "Démarrer les serveurs",
+        "en": "Start the servers",
+    },
+    "Stop the servers": {
+        "fr": "Arrêter les serveurs",
+        "en": "Stop the servers",
+    },
+    "Switch the scheme": {
+        "fr": "Changer de schéma",
+        "en": "Switch the scheme",
+    },
+    "Re-issue the certificate": {
+        "fr": "Réémettre le certificat",
+        "en": "Re-issue the certificate",
+    },
+    "Fetch the module": {
+        "fr": "Récupérer le module",
+        "en": "Fetch the module",
+    },
+    "Read the users": {
+        "fr": "Lire les utilisateurs",
+        "en": "Read the users",
+    },
+    "Follow the LAN address": {
+        "fr": "Suivre l'adresse LAN",
+        "en": "Follow the LAN address",
+    },
+    "Move the phone to Wi-Fi": {
+        "fr": "Passer le téléphone en Wi-Fi",
+        "en": "Move the phone to Wi-Fi",
+    },
+    "Pair the phone": {
+        "fr": "Appairer le téléphone",
+        "en": "Pair the phone",
+    },
+    "Disconnect the phone": {
+        "fr": "Déconnecter le téléphone",
+        "en": "Disconnect the phone",
+    },
+    "Build and install the bench APK": {
+        "fr": "Compiler et installer l'APK du banc",
+        "en": "Build and install the bench APK",
+    },
+    "Build and install the normal APK": {
+        "fr": "Compiler et installer l'APK normal",
+        "en": "Build and install the normal APK",
+    },
+    "Run bench_setup": {
+        "fr": "Lancer bench_setup",
+        "en": "Run bench_setup",
+    },
+    "Read the push prerequisites": {
+        "fr": "Lire les prérequis des notifications",
+        "en": "Read the push prerequisites",
+    },
+    "Apply the push prerequisites": {
+        "fr": "Appliquer les prérequis des notifications",
+        "en": "Apply the push prerequisites",
+    },
+    "Install the CA": {
+        "fr": "Installer l'autorité",
+        "en": "Install the CA",
+    },
+    "Run the scenarios": {
+        "fr": "Lancer les scénarios",
+        "en": "Run the scenarios",
+    },
+    "Start the emulator": {
+        "fr": "Démarrer l'émulateur",
+        "en": "Start the emulator",
+    },
+    "Stop the emulator": {
+        "fr": "Arrêter l'émulateur",
+        "en": "Stop the emulator",
+    },
+    "Template ✓ {sha}": {
+        "fr": "Gabarit ✓ {sha}",
+        "en": "Template ✓ {sha}",
+    },
+    "Template {state} {sha}": {
+        "fr": "Gabarit {state} {sha}",
+        "en": "Template {state} {sha}",
+    },
+    "expires {date}": {
+        "fr": "expire le {date}",
+        "en": "expires {date}",
+    },
+    # Banc d'essai mobile : panneaux Téléphone, Tests et Émulateurs
+    "not installed by the bench": {
+        "fr": "pas installé par le banc",
+        "en": "not installed by the bench",
+    },
+    "ntfy is not running": {
+        "fr": "ntfy ne tourne pas",
+        "en": "ntfy is not running",
+    },
+    "Keys: w USB to Wi-Fi · p pair · x disconnect · b build and install the bench APK · B install the normal build · a bench_setup · n push prerequisites · i install the CA": {
+        "fr": "Touches : w USB vers Wi-Fi · p appairer · x déconnecter · b compiler et installer l'APK du banc · B installer le build normal · a bench_setup · n prérequis des notifications · i installer l'autorité",
+        "en": "Keys: w USB to Wi-Fi · p pair · x disconnect · b build and install the bench APK · B install the normal build · a bench_setup · n push prerequisites · i install the CA",
+    },
+    "no ntfy setup link yet: s starts the servers": {
+        "fr": "pas encore de lien ntfy : s démarre les serveurs",
+        "en": "no ntfy setup link yet: s starts the servers",
+    },
+    "No device seen by adb.": {
+        "fr": "adb ne voit aucun appareil.",
+        "en": "No device seen by adb.",
+    },
+    "Escape closes.": {
+        "fr": "Échap ferme.",
+        "en": "Escape closes.",
+    },
+    "USB → Wi-Fi": {
+        "fr": "USB → Wi-Fi",
+        "en": "USB → Wi-Fi",
+    },
+    "Pair": {
+        "fr": "Appairer",
+        "en": "Pair",
+    },
+    "Disconnect": {
+        "fr": "Déconnecter",
+        "en": "Disconnect",
+    },
+    "Build APK": {
+        "fr": "Compiler l'APK",
+        "en": "Build APK",
+    },
+    "Normal APK": {
+        "fr": "APK normal",
+        "en": "Normal APK",
+    },
+    "Push prerequisites": {
+        "fr": "Prérequis des notifications",
+        "en": "Push prerequisites",
+    },
+    "Install CA": {
+        "fr": "Installer l'autorité",
+        "en": "Install CA",
+    },
+    "Start emulator": {
+        "fr": "Démarrer l'émulateur",
+        "en": "Start emulator",
+    },
+    "Stop emulator": {
+        "fr": "Arrêter l'émulateur",
+        "en": "Stop emulator",
+    },
+    "Scenario": {
+        "fr": "Scénario",
+        "en": "Scenario",
+    },
+    "Check": {
+        "fr": "Vérification",
+        "en": "Check",
+    },
+    "Space ticks a scenario, Enter runs the ticked ones on the target.": {
+        "fr": "Espace coche un scénario, Entrée lance les scénarios cochés sur la cible.",
+        "en": "Space ticks a scenario, Enter runs the ticked ones on the target.",
+    },
+    "Keys: e start · q stop · b build and install · B install the normal build · a bench_setup · n push prerequisites · i install the CA": {
+        "fr": "Touches : e démarrer · q arrêter · b compiler et installer · B installer le build normal · a bench_setup · n prérequis des notifications · i installer l'autorité",
+        "en": "Keys: e start · q stop · b build and install · B install the normal build · a bench_setup · n push prerequisites · i install the CA",
+    },
+    "Auto-reconnect": {
+        "fr": "Reconnexion auto",
+        "en": "Auto-reconnect",
+    },
+    "Bench APK": {
+        "fr": "APK du banc",
+        "en": "Bench APK",
+    },
+    "Enter or Escape closes.": {
+        "fr": "Entrée ou Échap ferme.",
+        "en": "Enter or Escape closes.",
+    },
+    "Select a started emulator first.": {
+        "fr": "Choisir d'abord un émulateur démarré.",
+        "en": "Select a started emulator first.",
+    },
+    "No phone ready: w (USB) or p (pair) connects it.": {
+        "fr": "Aucun téléphone prêt : w (USB) ou p (appairage) le connecte.",
+        "en": "No phone ready: w (USB) or p (pair) connects it.",
+    },
+    "Bench APK installed.": {
+        "fr": "APK du banc installé.",
+        "en": "Bench APK installed.",
+    },
+    "Normal APK installed.": {
+        "fr": "APK normal installé.",
+        "en": "Normal APK installed.",
+    },
+    "bench_setup passed.": {
+        "fr": "bench_setup a réussi.",
+        "en": "bench_setup passed.",
+    },
+    "No emulator selected.": {
+        "fr": "Aucun émulateur choisi.",
+        "en": "No emulator selected.",
+    },
+    "No running emulator selected.": {
+        "fr": "Aucun émulateur en marche choisi.",
+        "en": "No running emulator selected.",
+    },
+    "No target ready.": {
+        "fr": "Aucune cible prête.",
+        "en": "No target ready.",
+    },
+    "Tick at least one scenario (Space).": {
+        "fr": "Cocher au moins un scénario (Espace).",
+        "en": "Tick at least one scenario (Space).",
+    },
+    "No xdg-open to show the screenshot.": {
+        "fr": "Pas de xdg-open pour montrer la capture.",
+        "en": "No xdg-open to show the screenshot.",
+    },
+    "none remembered: w (USB) or p (pair)": {
+        "fr": "aucun retenu : w (USB) ou p (appairage)",
+        "en": "none remembered: w (USB) or p (pair)",
+    },
+    "On the phone: Developer options › Wireless debugging › Pair device with pairing code.": {
+        "fr": "Sur le téléphone : Options pour les développeurs › Débogage sans fil › Associer l'appareil avec un code d'association.",
+        "en": "On the phone: Developer options › Wireless debugging › Pair device with pairing code.",
+    },
+    "No target ready: connect the phone or start an emulator.": {
+        "fr": "Aucune cible prête : connecter le téléphone ou démarrer un émulateur.",
+        "en": "No target ready: connect the phone or start an emulator.",
+    },
+    "No ERPLibre_* emulator (AVD) found.": {
+        "fr": "Aucun émulateur (AVD) ERPLibre_* trouvé.",
+        "en": "No ERPLibre_* emulator (AVD) found.",
+    },
+    "Connected over Wi-Fi: {address}": {
+        "fr": "Connecté par Wi-Fi : {address}",
+        "en": "Connected over Wi-Fi: {address}",
+    },
+    "The build or the installation failed (see the Log tab).": {
+        "fr": "La compilation ou l'installation a échoué (voir l'onglet Journal).",
+        "en": "The build or the installation failed (see the Log tab).",
+    },
+    "These commands will run:": {
+        "fr": "Ces commandes vont être lancées :",
+        "en": "These commands will run:",
+    },
+    "run.py: {meaning}": {
+        "fr": "run.py : {meaning}",
+        "en": "run.py: {meaning}",
+    },
+    "Pairing IP:port (empty: found over mDNS)": {
+        "fr": "IP:port d'appairage (vide : trouvé par mDNS)",
+        "en": "Pairing IP:port (empty: found over mDNS)",
+    },
+    "Pairing code": {
+        "fr": "Code d'appairage",
+        "en": "Pairing code",
+    },
+    "Installation refused": {
+        "fr": "Installation refusée",
+        "en": "Installation refused",
+    },
+    "bench_setup: {meaning} (see the Tests tab)": {
+        "fr": "bench_setup : {meaning} (voir l'onglet Tests)",
+        "en": "bench_setup: {meaning} (see the Tests tab)",
+    },
+    "{avd} is already {state}.": {
+        "fr": "{avd} est déjà {state}.",
+        "en": "{avd} is already {state}.",
+    },
+    "Visible texts:": {
+        "fr": "Textes visibles :",
+        "en": "Visible texts:",
+    },
+    "Install the bench CA on the device": {
+        "fr": "Installer l'autorité du banc sur l'appareil",
+        "en": "Install the bench CA on the device",
+    },
+    "Reachable from the device:": {
+        "fr": "Joignable depuis l'appareil :",
+        "en": "Reachable from the device:",
+    },
+    "no target ready": {
+        "fr": "aucune cible prête",
+        "en": "no target ready",
+    },
+    "Push prerequisites applied.": {
+        "fr": "Prérequis des notifications appliqués.",
+        "en": "Push prerequisites applied.",
+    },
+    "bench_setup is not in the tests checkout yet": {
+        "fr": "bench_setup n'est pas encore dans le checkout des tests",
+        "en": "bench_setup is not in the tests checkout yet",
+    },
+    "The app on this device is signed with another key; installing would need an uninstall, which erases its data. The bench never uninstalls.": {
+        "fr": "L'application de cet appareil est signée par une autre clé ; l'installer exigerait de la désinstaller, ce qui efface ses données. Le banc ne désinstalle jamais.",
+        "en": "The app on this device is signed with another key; installing would need an uninstall, which erases its data. The bench never uninstalls.",
+    },
+    "The bench CA does not exist yet: start the server once to issue it.": {
+        "fr": "L'autorité du banc n'existe pas encore : démarrer le serveur une fois l'émet.",
+        "en": "The bench CA does not exist yet: start the server once to issue it.",
+    },
+    "WebView version unknown: the scenarios do not run on this target.": {
+        "fr": "Version de WebView inconnue : les scénarios ne tournent pas sur cette cible.",
+        "en": "WebView version unknown: the scenarios do not run on this target.",
+    },
+    "WebView older than 111: the app cannot run here, and the scenarios do not run on this target.": {
+        "fr": "WebView antérieure à 111 : l'application ne peut pas tourner ici, et les scénarios ne tournent pas sur cette cible.",
+        "en": "WebView older than 111: the app cannot run here, and the scenarios do not run on this target.",
+    },
+    "No /dev/kvm: hardware virtualisation is off or this computer is itself a VM; the emulators cannot start.": {
+        "fr": "Pas de /dev/kvm : la virtualisation matérielle est éteinte ou ce poste est lui-même une VM ; les émulateurs ne peuvent pas démarrer.",
+        "en": "No /dev/kvm: hardware virtualisation is off or this computer is itself a VM; the emulators cannot start.",
+    },
+    "No access to /dev/kvm: add your user to the kvm group, then open a new session; the emulators cannot start until then.": {
+        "fr": "Pas d'accès à /dev/kvm : ajouter l'utilisateur au groupe kvm, puis ouvrir une nouvelle session ; les émulateurs ne démarrent pas d'ici là.",
+        "en": "No access to /dev/kvm: add your user to the kvm group, then open a new session; the emulators cannot start until then.",
+    },
+    "The CA certificate is in the Download folder: erplibre-bench-ca.crt.": {
+        "fr": "Le certificat de l'autorité est dans le dossier Download : erplibre-bench-ca.crt.",
+        "en": "The CA certificate is in the Download folder: erplibre-bench-ca.crt.",
+    },
+    "Android installs a CA only on a device with a screen lock (PIN, pattern or password).": {
+        "fr": "Android n'installe une autorité que sur un appareil verrouillé (NIP, schéma ou mot de passe).",
+        "en": "Android installs a CA only on a device with a screen lock (PIN, pattern or password).",
+    },
+    "Open Settings › Security › Encryption & credentials › Install a certificate › CA certificate (the names vary by maker: search « CA certificate » in Settings).": {
+        "fr": "Ouvrir Paramètres › Sécurité › Chiffrement et identifiants › Installer un certificat › Certificat CA (les noms varient selon le fabricant : chercher « certificat CA » dans les Paramètres).",
+        "en": "Open Settings › Security › Encryption & credentials › Install a certificate › CA certificate (the names vary by maker: search « CA certificate » in Settings).",
+    },
+    "Open Settings › Security › Install from storage, or tap the file in the Download folder, and choose « CA certificate » if asked.": {
+        "fr": "Ouvrir Paramètres › Sécurité › Installer depuis la mémoire, ou toucher le fichier dans le dossier Download, et choisir « Certificat CA » si demandé.",
+        "en": "Open Settings › Security › Install from storage, or tap the file in the Download folder, and choose « CA certificate » if asked.",
+    },
+    "Accept the warning, then pick the file in the Download folder.": {
+        "fr": "Accepter l'avertissement, puis choisir le fichier dans le dossier Download.",
+        "en": "Accept the warning, then pick the file in the Download folder.",
+    },
+    "Check that Trusted credentials › User lists « ERPLibre mobile bench test CA ».": {
+        "fr": "Vérifier que Identifiants de confiance › Utilisateur liste « ERPLibre mobile bench test CA ».",
+        "en": "Check that Trusted credentials › User lists « ERPLibre mobile bench test CA ».",
+    },
+    "To retire the bench: Settings › Security › User credentials, remove « ERPLibre mobile bench test CA ».": {
+        "fr": "Pour retirer le banc : Paramètres › Sécurité › Identifiants de l'utilisateur, supprimer « ERPLibre mobile bench test CA ».",
+        "en": "To retire the bench: Settings › Security › User credentials, remove « ERPLibre mobile bench test CA ».",
     },
 }
 

@@ -54,6 +54,11 @@ frontière.
 | `system_watch.py`, `system_watch_copie.py`, `system_watch_service.py`, `system_watch_menu.py` | la surveillance en arrière-plan : un passage et ses notifications, la copie autonome qui le lance, les unités utilisateur et leurs plans d'installation, l'entrée [14] du menu Système |
 | `system_plan_menu.py`, `system_conf.py`, `system_rapport.py`, `system_sudo.py` | le protocole commun de confirmation, la priorité des configurations systemd, les rapports sauvés dans `private/diagnostic/`, le flux sudo des programmes qui lisent en root |
 | `mobile_adb.py`, `mobile_menu.py` | le menu Mobile : les appareils Android par adb, adb par Wi-Fi configuré par le câble ou appairé sans câble, les journaux du téléphone filtrés sur le Stream Deck ou l'application ERPLibre Home, copiés dans `private/mobile/` |
+| `mobile_bench.py` | le cœur pur du banc d'essai : noms, ports, URL, la conf Odoo et le `server.yml` de ntfy, `state.json` et `bench.env`, le choix de l'adresse LAN, la lecture du résumé de run.py |
+| `mobile_bench_server.py` | les bases PostgreSQL du banc, l'export du module, Odoo, les deux mandataires et ntfy en processus avec pidfiles et vérifications de santé |
+| `mobile_bench_phone.py` | le banc sur un appareil : variante d'APK, envoi de l'autorité, prérequis du push, plancher WebView, émulateurs, passages des scénarios et leurs journaux |
+| `mobile_bench_control.py`, `mobile_bench_tui.py` | la façade `Bench` et l'écran Textual qui la pilote, l'entrée [16] du menu Mobile |
+| `ntfy_mobile.py` | les accès ntfy et le lien de configuration du push du clavardage |
 
 Les deux formulaires de déploiement — libvirt ici, Proxmox ailleurs — posent
 les mêmes questions : ils partagent donc un socle au lieu d'en garder chacun
@@ -71,3 +76,90 @@ préréglages de chaque ressource, le nom auquel une VM retombe, et ce qu'un
 verrou fige. `test_todo_deploy_form_lib.py` échoue si un formulaire redit un
 geste que le socle porte déjà — c'est ce qui empêche l'architecture de
 retomber en deux copies.
+
+## Banc d'essai mobile
+
+`TODO › Exécution › Mobile › [16] Banc d'essai mobile (TUI)` ouvre un
+écran Textual dans son propre processus. Il fait tourner sur cet ordinateur
+une pile de serveurs jetable pour les scénarios uiautomator de
+l'application mobile, que le téléphone joint par le Wi-Fi ; un passage ne
+demande aucune confirmation, et un état cassé se répare par une remise à
+zéro.
+
+- **Ce qu'il démarre** : Odoo 18.0 sur la base `mobile_bench`, copiée du
+  gabarit `mobile_bench_tpl` (`mail`, `project`, `crm`,
+  `erplibre_mobile_chat`, sans données de démonstration, utilisateurs
+  `bench_phone` et `bench_peer`) ; deux mandataires inverses devant lui,
+  http et https ; ntfy lancé depuis son binaire, jamais le service système.
+  `erplibre_mobile_chat` est exporté de `ERPLibre/18.0_mobile_chat` par
+  `git archive` ; ce dépôt n'est récupéré que sur demande, jamais extrait ni
+  remis à zéro. Seuls ces deux noms de base peuvent être supprimés ou remis
+  à zéro.
+- **Ports** : Odoo `18069` sur la boucle locale seulement ; http `18080`,
+  https `18443`, ntfy http `18090` et https `18453` sur l'adresse LAN
+  seulement, jamais `0.0.0.0`. Sans IPv4 LAN, le banc refuse de démarrer. Le
+  schéma par défaut est https ; http envoie les mots de passe en clair sur
+  le réseau local.
+- **Fichiers** : les secrets dans `private/mobile_bench/` (0700, ignoré par
+  git, fichiers secrets en 0600), les données de travail dans
+  `cache/mobile_bench/`. Les scénarios lisent
+  `private/mobile_bench/uiautomator.env` ; `private/mobile/uiautomator.env`
+  n'est jamais écrit.
+- **L'autorité, installée une fois** : le certificat https vient d'une
+  autorité à part, « ERPLibre mobile bench test CA ». La touche `i` envoie
+  `ca.crt` dans le dossier Download du téléphone et affiche les étapes :
+  Paramètres › Sécurité › Chiffrement et identifiants › Installer un
+  certificat › Certificat CA (Android exige un verrouillage d'écran). Seul
+  le certificat quitte l'ordinateur, jamais sa clé. L'APK du banc (`b`,
+  `compile_and_run.sh --bench`) fait confiance aux autorités de
+  l'utilisateur ; la compilation normale, non.
+- **Retirer l'autorité** : une autorité de l'utilisateur peut signer
+  n'importe quel nom ; quand le banc ne sert plus, supprimer « ERPLibre
+  mobile bench test CA » dans Paramètres › Sécurité › Identifiants de
+  l'utilisateur.
+- **Jamais de désinstallation** : l'APK passe par `adb install -r`
+  seulement, qui garde les données de l'application. Une application signée
+  par une autre clé répond `INSTALL_FAILED_UPDATE_INCOMPATIBLE` ; le banc
+  s'arrête alors sur son message, et ne désinstalle ni n'efface jamais les
+  données de l'application. Il ne modifie ni ne supprime jamais une
+  application déjà ajoutée dans l'app.
+
+Onglets `1` à `5` : Serveur (créer, remettre à zéro, supprimer,
+démarrer/arrêter, schéma, certificat, module, utilisateurs), Téléphone
+(Wi-Fi, appairage, APK, `bench_setup`, prérequis du push, autorité), Tests
+(cible, scénarios, résultats), Émulateurs, Journal. En quittant, l'écran
+demande s'il faut arrêter les serveurs ou les laisser tourner.
+
+Une ligne de suivi, sous l'en-tête, suit l'action en cours, une seule à la
+fois : un indicateur qui tourne, son nom, le temps écoulé, son étape et sa
+dernière ligne de sortie. La compilation de l'APK montre l'étape de
+`compile_and_run.sh` (bundle web, synchronisation Capacitor, Gradle avec sa
+tâche en cours, `adb install -r`) ; la sortie de Gradle passe par un tube,
+il n'affiche donc aucun pourcentage et la tâche en cours est le seul
+avancement montré. Un run de scénarios montre le scénario et la
+vérification en cours avec ses comptes d'OK et d'échecs. À la fin, la ligne
+garde ✅, ❌ avec sa raison, ou ⏹ jusqu'à l'action suivante. Une autre
+touche d'action est refusée pendant ce temps ; `Échap` annule la
+compilation de l'APK ou un run de scénarios (son groupe de processus est
+arrêté), les autres actions vont à leur terme, et quitter pendant une
+action demande s'il faut l'attendre. L'annulation est liée à l'action pour
+laquelle on l'a demandée et n'atteint jamais la suivante ; ⏹ ne s'affiche
+que quand le banc confirme avoir arrêté quelque chose, sinon l'action finit
+sur son issue réelle.
+
+Pendant un run de scénarios, le tableau des résultats de l'onglet Tests
+gagne une ligne dès qu'une vérification commence (⏳ et son temps écoulé),
+qui devient ✅, ❌ ou ⏭ avec sa durée et son détail quand son statut
+arrive ; une vérification encore ouverte à la fin du run devient ⏹ annulé
+si le banc a confirmé l'annulation, ⚠ interrompue sinon (échéance,
+plantage, sortie prématurée). Le résumé final de run.py n'ajoute aucune
+ligne. Chaque run
+(`Entrée` sur Tests, `a` pour `bench_setup`) garde son propre journal,
+`cache/mobile_bench/runs/<AAAAmmjj-HHMMSS>-<scénarios>.log`, les scénarios
+joints par `+` (dossier en 0700, fichier en 0600) : la ligne de commande de run.py,
+chaque ligne de sortie à son arrivée avec les secrets du banc masqués, puis
+un résumé (chaque vérification avec son statut et son détail, totaux,
+durée, signification de la sortie, captures). Les 50 plus récents restent.
+L'onglet Tests montre le chemin du dernier, `g` l'ouvre, et la fin de la
+ligne de suivi le nomme ; au lancement de l'écran, le dernier est le
+journal le plus récent de ce dossier.

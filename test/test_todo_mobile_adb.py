@@ -20,6 +20,9 @@ Ce que ces tests gardent :
   l'IP:port que si rien n'est annoncé ;
 - connect, pair, tcpip et disconnect jugent la sortie d'adb, qui sort en 0
   même sur un échec ;
+- l'adresse Wi-Fi se retient en 0600 après une connexion réussie, un
+  souvenir illisible se lit vide, et le pas de reconnexion suit l'ordre :
+  adresse listée, reconnexion, tcpip par le câble, mDNS, perdu ;
 - les filtres de logcat, le chemin et les droits de la copie du journal ;
 - le flux s'arrête sur Ctrl+C sans lever, la copie tient ce qui a été lu ;
 - chaque entrée du menu dit comment installer adb quand il manque ;
@@ -585,6 +588,261 @@ class LeJournal(unittest.TestCase):
         self.assertEqual(["a\n"], lues)
 
 
+class TestReconnect(unittest.TestCase):
+    """L'adresse retenue et le pas de reconnexion : chaque cas sert à
+    FauxRun les seules commandes qu'il attend, toute autre lève."""
+
+    ANCIENNE = "192.0.2.20:5555"
+    NOUVELLE = "192.0.2.21:5555"
+    VIDE = "List of devices attached\n"
+    USB_SEUL = f"{USB} device usb:1-1 model:TESTPHONE_A\n"
+    REFUS = "failed to connect to '{0}': Connection refused"
+
+    def pas(self, memoire, reponses):
+        run = FauxRun(reponses)
+        statut, memoire, message = mobile_adb.reconnect_step(
+            memoire, adb=ADB, run=run, dormir=lambda _s: None
+        )
+        return statut, memoire, message, run.commandes()
+
+    def test_step_does_nothing_when_the_address_is_listed(self):
+        statut, memoire, _m, commandes = self.pas(
+            {"address": WIFI},
+            {"devices -l": (0, DEVICES_USB_ET_WIFI)},
+        )
+        self.assertEqual("ok", statut)
+        self.assertEqual({"address": WIFI}, memoire)
+        self.assertEqual(["devices -l"], commandes)
+
+    def test_step_reconnects_the_remembered_address(self):
+        statut, memoire, _m, commandes = self.pas(
+            {"address": WIFI},
+            {
+                "devices -l": [(0, self.VIDE), (0, DEVICES_USB_ET_WIFI)],
+                f"connect {WIFI}": (0, f"connected to {WIFI}"),
+            },
+        )
+        self.assertEqual("reconnected", statut)
+        self.assertEqual(WIFI, memoire["address"])
+        self.assertEqual(
+            ["devices -l", f"connect {WIFI}", "devices -l"], commandes
+        )
+
+    def test_step_drops_an_offline_address_before_connecting(self):
+        # Le transport perdu reste listé offline : adb répond « already
+        # connected » sans le rétablir, le câble doit prendre le relais.
+        statut, memoire, _m, commandes = self.pas(
+            {"address": WIFI, "serial_usb": USB},
+            {
+                "devices -l": (0, f"{self.USB_SEUL}{WIFI} offline\n"),
+                f"disconnect {WIFI}": (0, f"disconnected {WIFI}"),
+                f"connect {WIFI}": (0, f"already connected to {WIFI}"),
+                f"-s {USB} shell ip -f inet addr show wlan0": (
+                    0,
+                    "    inet 192.0.2.21/24 scope global wlan0\n",
+                ),
+                f"-s {USB} tcpip 5555": (
+                    0,
+                    "restarting in TCP mode port: 5555",
+                ),
+                f"connect {self.NOUVELLE}": (
+                    0,
+                    f"connected to {self.NOUVELLE}",
+                ),
+            },
+        )
+        self.assertEqual(
+            ("phone_ip_changed", self.NOUVELLE),
+            (statut, memoire["address"]),
+        )
+        self.assertLess(
+            commandes.index(f"disconnect {WIFI}"),
+            commandes.index(f"connect {WIFI}"),
+        )
+        self.assertIn(f"-s {USB} tcpip 5555", commandes)
+
+    def test_step_over_usb_reissues_tcpip_and_stores_the_new_ip(self):
+        statut, memoire, _m, commandes = self.pas(
+            {"address": self.ANCIENNE, "serial_usb": USB},
+            {
+                "devices -l": (0, self.USB_SEUL),
+                f"connect {self.ANCIENNE}": (
+                    0,
+                    self.REFUS.format(self.ANCIENNE),
+                ),
+                f"-s {USB} shell ip -f inet addr show wlan0": (
+                    0,
+                    "    inet 192.0.2.21/24 scope global wlan0\n",
+                ),
+                f"-s {USB} tcpip 5555": (
+                    0,
+                    "restarting in TCP mode port: 5555",
+                ),
+                f"connect {self.NOUVELLE}": (
+                    0,
+                    f"connected to {self.NOUVELLE}",
+                ),
+            },
+        )
+        self.assertEqual(
+            ("phone_ip_changed", self.NOUVELLE),
+            (statut, memoire["address"]),
+        )
+        self.assertEqual(USB, memoire["serial_usb"])
+        self.assertIn(f"-s {USB} tcpip 5555", commandes)
+        self.assertNotIn("mdns services", commandes)
+
+    def test_step_over_usb_on_the_same_ip_is_a_reconnection(self):
+        statut, memoire, _m, _c = self.pas(
+            {"address": WIFI, "serial_usb": USB},
+            {
+                "devices -l": (0, self.USB_SEUL),
+                f"connect {WIFI}": [
+                    (0, self.REFUS.format(WIFI)),
+                    (0, self.REFUS.format(WIFI)),
+                    (0, self.REFUS.format(WIFI)),
+                    (0, f"connected to {WIFI}"),
+                ],
+                f"-s {USB} shell ip -f inet addr show wlan0": (
+                    0,
+                    f"    inet {IP}/24 scope global wlan0\n",
+                ),
+                f"-s {USB} tcpip 5555": (
+                    0,
+                    "restarting in TCP mode port: 5555",
+                ),
+            },
+        )
+        self.assertEqual(("reconnected", WIFI), (statut, memoire["address"]))
+
+    def test_step_without_usb_tries_mdns_on_the_same_host(self):
+        ancienne = "192.0.2.20:37001"
+        statut, memoire, _m, commandes = self.pas(
+            # Le série USB retenu n'est pas branché : pas de tcpip.
+            {"address": ancienne, "serial_usb": USB},
+            {
+                "devices -l": (0, self.VIDE),
+                f"connect {ancienne}": (0, self.REFUS.format(ancienne)),
+                "mdns services": (
+                    0,
+                    "adb-y\t_adb-tls-connect._tcp\t192.0.2.30:41000\n"
+                    "adb-x\t_adb-tls-connect._tcp\t192.0.2.20:41234\n",
+                ),
+                "connect 192.0.2.20:41234": (
+                    0,
+                    "connected to 192.0.2.20:41234",
+                ),
+            },
+        )
+        self.assertEqual(
+            ("mdns", "192.0.2.20:41234"), (statut, memoire["address"])
+        )
+        self.assertNotIn(f"-s {USB} tcpip 5555", commandes)
+        self.assertNotIn("connect 192.0.2.30:41000", commandes)
+
+    def test_step_without_anything_is_lost(self):
+        statut, memoire, message, _c = self.pas(
+            {"address": self.ANCIENNE},
+            {
+                "devices -l": (0, self.VIDE),
+                f"connect {self.ANCIENNE}": (
+                    0,
+                    self.REFUS.format(self.ANCIENNE),
+                ),
+                "mdns services": (0, "List of discovered mdns services\n"),
+            },
+        )
+        self.assertEqual("lost", statut)
+        self.assertEqual(self.ANCIENNE, memoire["address"])
+        self.assertIn("USB", message)
+        self.assertIn("pair", message)
+
+    def test_step_without_memory_is_lost_without_connecting(self):
+        statut, _mem, _m, commandes = self.pas(
+            {}, {"devices -l": (0, self.VIDE)}
+        )
+        self.assertEqual("lost", statut)
+        self.assertEqual(["devices -l"], commandes)
+
+    def test_step_keeps_the_input_memory_intact(self):
+        memoire = {"address": self.ANCIENNE}
+        self.pas(
+            memoire,
+            {
+                "devices -l": (0, self.VIDE),
+                f"connect {self.ANCIENNE}": (
+                    0,
+                    self.REFUS.format(self.ANCIENNE),
+                ),
+                "mdns services": (
+                    0,
+                    "adb-x\t_adb-tls-connect._tcp\t192.0.2.20:41234\n",
+                ),
+                "connect 192.0.2.20:41234": (
+                    0,
+                    "connected to 192.0.2.20:41234",
+                ),
+            },
+        )
+        self.assertEqual({"address": self.ANCIENNE}, memoire)
+
+    def test_remember_a_usb_phone(self):
+        usb = mobile_adb.Appareil(USB, "device", "usb", model="TESTPHONE_A")
+        memoire = mobile_adb.remember({"other": 1}, WIFI, usb)
+        self.assertEqual(
+            {
+                "other": 1,
+                "address": WIFI,
+                "model": "TESTPHONE_A",
+                "serial_usb": USB,
+            },
+            memoire,
+        )
+        self.assertEqual(WIFI, mobile_adb.remembered_address(memoire))
+
+    def test_remember_a_paired_phone_keeps_the_serial_of_the_same_model(self):
+        avant = {"address": WIFI, "model": "TESTPHONE_A", "serial_usb": USB}
+        meme = mobile_adb.Appareil(
+            "192.0.2.10:39202", "device", "wifi", model="TESTPHONE_A"
+        )
+        autre = mobile_adb.Appareil(
+            "192.0.2.11:39202", "device", "wifi", model="TESTPHONE_B"
+        )
+        self.assertEqual(
+            USB,
+            mobile_adb.remember(avant, meme.serial, meme)["serial_usb"],
+        )
+        self.assertEqual(
+            "", mobile_adb.remember(avant, autre.serial, autre)["serial_usb"]
+        )
+        self.assertEqual(WIFI, avant["address"])
+
+    def test_remembered_address_ignores_a_malformed_value(self):
+        for memoire in ({}, {"address": ""}, {"address": 5}, {"address": "x"}):
+            with self.subTest(memoire=memoire):
+                self.assertIsNone(mobile_adb.remembered_address(memoire))
+
+    def test_memory_file_is_0600(self):
+        with tempfile.TemporaryDirectory() as racine:
+            self.assertEqual({}, mobile_adb.load_memory(racine))
+            mobile_adb.save_memory(racine, {"address": WIFI})
+            chemin = Path(racine, "private", "mobile", "adb.json")
+            self.assertEqual(0o600, stat.S_IMODE(os.stat(chemin).st_mode))
+            self.assertEqual(
+                0o700, stat.S_IMODE(os.stat(chemin.parent).st_mode)
+            )
+            self.assertEqual({"address": WIFI}, mobile_adb.load_memory(racine))
+
+    def test_a_corrupt_memory_file_loads_as_empty(self):
+        with tempfile.TemporaryDirectory() as racine:
+            chemin = Path(racine, "private", "mobile", "adb.json")
+            chemin.parent.mkdir(parents=True)
+            for contenu in ('{"address": "192.0', "[1, 2]", "\xff"):
+                with self.subTest(contenu=contenu):
+                    chemin.write_text(contenu, encoding="latin-1")
+                    self.assertEqual({}, mobile_adb.load_memory(racine))
+
+
 class MenuMobile(unittest.TestCase):
     """Les actions jouées sur un TODO sans __init__, adb et le clavier
     doublés."""
@@ -690,6 +948,10 @@ class MenuMobile(unittest.TestCase):
         )
         self.assertIn(f"✓ {WIFI} est connecté par Wi-Fi", sortie)
         self.assertIn("redémarrage", sortie)
+        self.assertEqual(
+            {"address": WIFI, "model": "TESTPHONE_A", "serial_usb": USB},
+            mobile_adb.load_memory(self.racine.name),
+        )
 
     def test_wifi_auto_without_wifi_address_stops(self):
         run = FauxRun(
@@ -757,6 +1019,7 @@ class MenuMobile(unittest.TestCase):
         self.assertIn(f"adb connect a échoué : {refus}", sortie)
         self.assertIn("réseau invité", sortie)
         self.assertNotIn("redémarrage", sortie)
+        self.assertEqual({}, mobile_adb.load_memory(self.racine.name))
 
     def test_wifi_auto_without_usb_offers_pairing(self):
         run = FauxRun({"devices -l": (0, "List of devices attached\n")})
@@ -780,8 +1043,9 @@ class MenuMobile(unittest.TestCase):
         self.assertIn("[2] MOBTEST0002 [USB] TESTPHONE B", sortie)
         self.assertIn(f"-s {USB2} shell ip route", run.commandes())
 
-    def test_pairing_connects_to_the_announced_port(self):
-        run = FauxRun(
+    def appairage_annonce(self):
+        """Un FauxRun d'appairage où mDNS annonce les deux ports."""
+        return FauxRun(
             {
                 "pair 192.0.2.10:39101 123456": (
                     0,
@@ -804,11 +1068,29 @@ class MenuMobile(unittest.TestCase):
                 "devices -l": (0, "192.0.2.10:39202 device model:X\n"),
             }
         )
-        sortie, run = self.jouer("_mobile_pair", ("", "123456"), run=run)
+
+    def test_pairing_connects_to_the_announced_port(self):
+        sortie, run = self.jouer(
+            "_mobile_pair", ("", "123456"), run=self.appairage_annonce()
+        )
         self.assertIn("Adresse d'appairage trouvée : 192.0.2.10:39101", sortie)
         self.assertIn("pair 192.0.2.10:39101 123456", run.commandes())
         self.assertIn("connect 192.0.2.10:39202", run.commandes())
         self.assertIn("✓ 192.0.2.10:39202", sortie)
+        self.assertEqual(
+            {"address": "192.0.2.10:39202", "model": "X", "serial_usb": ""},
+            mobile_adb.load_memory(self.racine.name),
+        )
+
+    def test_a_memory_that_cannot_be_written_is_said(self):
+        with mock.patch.object(
+            mobile_adb, "save_memory", side_effect=PermissionError("denied")
+        ):
+            sortie, _ = self.jouer(
+                "_mobile_pair", ("", "123456"), run=self.appairage_annonce()
+            )
+        self.assertIn("✓ 192.0.2.10:39202", sortie)
+        self.assertIn("n'a pas pu être retenue : denied", sortie)
 
     def test_pairing_failure_stops_before_discovery(self):
         run = FauxRun(
@@ -993,7 +1275,7 @@ class MenuMobile(unittest.TestCase):
     def test_the_menu_dispatches_and_returns_false(self):
         with (
             mock.patch.object(
-                mobile_menu.click, "prompt", side_effect=["1", "16", "0"]
+                mobile_menu.click, "prompt", side_effect=["1", "17", "0"]
             ),
             mock.patch.object(TODO, "_menu_header", return_value=""),
             mock.patch.object(TODO, "_mobile_devices") as appareils,

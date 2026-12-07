@@ -543,6 +543,24 @@ A run kept by `--garder` is stopped and swept by the next run, or by
 `--detruire`. Exit codes: 0 all green, 1 tests failed, 2 a prerequisite is
 missing, 3 the infrastructure failed.
 
+## mobile_bench_smoke.py — does the mobile test bench hold, from database to login?
+
+The lifecycle of the bench's Odoo, on real PostgreSQL databases and a real
+Odoo 18, with no phone and no adb: export `erplibre_mobile_chat` from
+`ERPLibre/18.0_mobile_chat`, build the `mobile_bench_tpl` template when it
+is missing or stale, copy `mobile_bench` from it, start Odoo, log in over
+JSON-RPC as `bench_peer`, reset the database, log in again, then drop both
+databases — even after a failure. It prints the time of each step.
+
+It needs a checkout that holds `odoo18.0/` (a git worktree has none), named
+by `--root`; the code that runs stays the one of the checkout holding the
+script. It refuses to start when `mobile_bench` already exists or when
+something listens on the bench's Odoo port.
+
+```
+.venv.erplibre/bin/python long_test/mobile_bench_smoke.py --root <checkout>
+```
+
 ## Starting from a host you already have
 
 The three scripts take `--hote`. Creating a head VM to host a hypervisor you
@@ -1136,6 +1154,25 @@ de la course, `cache/mobile_sync/runs/`.
 Une course gardée par `--garder` est arrêtée et balayée par la course
 suivante, ou par `--detruire`. Codes de sortie : 0 tout vert, 1 des tests
 échouent, 2 un prérequis manque, 3 l'infrastructure a échoué.
+
+## mobile_bench_smoke.py — le banc d'essai mobile tient-il, de la base à la connexion ?
+
+Le cycle de vie de l'Odoo du banc, sur de vraies bases PostgreSQL et un
+vrai Odoo 18, sans téléphone ni adb : exporter `erplibre_mobile_chat` de
+`ERPLibre/18.0_mobile_chat`, construire le gabarit `mobile_bench_tpl`
+quand il manque ou est périmé, en copier `mobile_bench`, démarrer Odoo,
+s'y connecter par JSON-RPC en `bench_peer`, remettre la base à zéro, s'y
+connecter de nouveau, puis supprimer les deux bases — même après un échec.
+Il affiche la durée de chaque étape.
+
+Il lui faut un checkout qui porte `odoo18.0/` (un worktree git n'en a pas),
+nommé par `--root` ; le code exécuté reste celui du checkout qui porte le
+script. Il refuse de partir quand `mobile_bench` existe déjà ou que quelque
+chose écoute le port de l'Odoo du banc.
+
+```
+.venv.erplibre/bin/python long_test/mobile_bench_smoke.py --root <checkout>
+```
 
 ## Partir d'un hôte qu'on possède déjà
 

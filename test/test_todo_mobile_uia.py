@@ -50,7 +50,9 @@ from script.todo import mobile_adb  # noqa: E402
 from script.todo import mobile_gradle  # noqa: E402
 from script.todo import mobile_menu  # noqa: E402
 from script.todo import mobile_uia  # noqa: E402
+from script.todo import textual_setup  # noqa: E402
 from script.todo import todo_i18n  # noqa: E402
+from script.todo import todo_journal  # noqa: E402
 from script.todo.todo import TODO  # noqa: E402
 
 ADB = "/opt/invented/platform-tools/adb"
@@ -873,6 +875,8 @@ class LeMenu(Base):
                     "[14] 📋 Lister les scénarios",
                     "── Diagnostic ──",
                     "[15] 🔧 Avertissements de dépréciation Gradle",
+                    "── Banc d'essai ──",
+                    "[16] 🧪 Banc d'essai mobile (TUI)",
                 ),
             ),
             (
@@ -891,6 +895,8 @@ class LeMenu(Base):
                     "[13] ⚙️ Configure the tests (sync server, project, chat)",
                     "── Diagnostic ──",
                     "[15] 🔧 Gradle deprecation warnings (before a Gradle upgrade)",
+                    "── Test bench ──",
+                    "[16] 🧪 Mobile test bench (TUI)",
                 ),
             ),
         ):
@@ -900,19 +906,58 @@ class LeMenu(Base):
                     mock.patch.object(
                         mobile_menu.click,
                         "prompt",
-                        side_effect=["14", "15", "0"],
+                        side_effect=["14", "15", "16", "0"],
                     ) as invite,
                     mock.patch.object(TODO, "_menu_header", return_value=""),
                     mock.patch.object(TODO, "_mobile_uia_list") as lister,
                     mock.patch.object(TODO, "_mobile_gradle_warnings") as gradle,
+                    mock.patch.object(TODO, "_mobile_bench_tui") as banc,
                     contextlib.redirect_stdout(io.StringIO()),
                 ):
                     self.assertIs(False, self.todo.prompt_execute_mobile())
                 lister.assert_called_once_with()
                 gradle.assert_called_once_with()
+                banc.assert_called_once_with()
                 menu = invite.call_args_list[0][0][0]
                 for ligne in lignes:
                     self.assertIn(ligne, menu)
+
+
+class LeBanc(Base):
+    """L'entrée [16] ouvre l'écran du banc dans son propre processus."""
+
+    def lancer(self, textual=True, code=0):
+        with (
+            mock.patch.object(
+                textual_setup, "ensure", return_value=textual
+            ) as ensure,
+            mock.patch.object(
+                todo_journal,
+                "lancer_au_terminal",
+                return_value=mock.Mock(returncode=code),
+            ) as lancer,
+        ):
+            rendu = self.todo._mobile_bench_tui()
+        ensure.assert_called_once_with()
+        return rendu, lancer
+
+    def test_the_tui_runs_out_of_process_until_the_end(self):
+        rendu, lancer = self.lancer(code=3)
+        self.assertEqual(3, rendu)
+        lancer.assert_called_once_with(
+            [sys.executable, "script/todo/mobile_bench_tui.py"],
+            check=False,
+            jusqu_au_bout=True,
+        )
+
+    def test_without_textual_nothing_runs(self):
+        rendu, lancer = self.lancer(textual=False)
+        self.assertIsNone(rendu)
+        lancer.assert_not_called()
+
+    def test_the_launched_script_exists(self):
+        script = Path(mobile_menu.__file__).with_name("mobile_bench_tui.py")
+        self.assertTrue(script.is_file(), script)
 
 
 class FauxExecuteSortie(FauxExecute):

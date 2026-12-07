@@ -538,6 +538,24 @@ A run kept by `--garder` is stopped and swept by the next run, or by
 `--detruire`. Exit codes: 0 all green, 1 tests failed, 2 a prerequisite is
 missing, 3 the infrastructure failed.
 
+## mobile_bench_smoke.py — does the mobile test bench hold, from database to login?
+
+The lifecycle of the bench's Odoo, on real PostgreSQL databases and a real
+Odoo 18, with no phone and no adb: export `erplibre_mobile_chat` from
+`ERPLibre/18.0_mobile_chat`, build the `mobile_bench_tpl` template when it
+is missing or stale, copy `mobile_bench` from it, start Odoo, log in over
+JSON-RPC as `bench_peer`, reset the database, log in again, then drop both
+databases — even after a failure. It prints the time of each step.
+
+It needs a checkout that holds `odoo18.0/` (a git worktree has none), named
+by `--root`; the code that runs stays the one of the checkout holding the
+script. It refuses to start when `mobile_bench` already exists or when
+something listens on the bench's Odoo port.
+
+```
+.venv.erplibre/bin/python long_test/mobile_bench_smoke.py --root <checkout>
+```
+
 ## Starting from a host you already have
 
 The three scripts take `--hote`. Creating a head VM to host a hypervisor you

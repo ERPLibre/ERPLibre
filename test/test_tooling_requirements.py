@@ -41,6 +41,7 @@ PATTERNS = (
 # approximative qui laisserait passer une vraie absence.
 PACKAGE_OF_MODULE = {
     "dotenv": "python-dotenv",
+    "textual_image": "textual-image",
 }
 
 # Modules fournis par l'environnement, jamais par ce fichier.

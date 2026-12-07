@@ -3,9 +3,10 @@
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
 """Menu Exécution › Mobile : les téléphones Android vus par adb.
 
-Six sections : les appareils branchés ou connectés ; adb par Wi-Fi,
+Sept sections : les appareils branchés ou connectés ; adb par Wi-Fi,
 configuré par le câble ou appairé sans câble (Android 11+), ce qui libère
-l'unique port USB du téléphone pour un Stream Deck en OTG ; les journaux du
+l'unique port USB du téléphone pour un Stream Deck en OTG, l'adresse
+obtenue retenue dans `private/mobile/adb.json` ; les journaux du
 téléphone, lus par USB ou par Wi-Fi, filtrés sur le Stream Deck ou sur
 l'application ERPLibre Home, et copiés au fil de l'eau dans
 `private/mobile/` sur demande ; la compilation de l'application, la même
@@ -15,7 +16,10 @@ choisi après avoir dit ce que chaque scénario écrit, sur un serveur ou sur
 le téléphone, et leur configuration écrite dans `private/mobile/`, ses
 secrets tapés sans écho et jamais réaffichés ; le rapport
 des usages Gradle dépréciés du projet Android de l'application, chacun
-avec son fichier et sa ligne, à lire avant de monter de version Gradle.
+avec son fichier et sa ligne, à lire avant de monter de version Gradle ;
+le banc d'essai, un écran Textual (mobile_bench_tui) lancé dans son propre
+processus, qui monte un Odoo 18 et un ntfy jetables sur cet ordinateur et
+y fait passer les scénarios.
 
 Chaque commande adb vient de mobile_adb, et chaque ligne de commande ou
 lecture de configuration des tests de mobile_uia ; ni l'un ni l'autre ne
@@ -34,7 +38,7 @@ import sys
 
 import click
 
-from script.todo import mobile_adb, mobile_gradle, mobile_uia
+from script.todo import mobile_adb, mobile_gradle, mobile_uia, todo_journal
 from script.todo.todo_i18n import t
 
 # La racine du dépôt, sous laquelle vit `private/mobile/`.
@@ -148,6 +152,8 @@ class MobileMenuMixin:
                     "Gradle deprecation warnings (before a Gradle upgrade)"
                 )
             },
+            {"section": t("Test bench")},
+            {"prompt_description": t("Mobile test bench (TUI)")},
         ]
         help_info = self.fill_help_info(choices)
         while True:
@@ -185,8 +191,26 @@ class MobileMenuMixin:
                 self._mobile_uia_list()
             elif status == "15":
                 self._mobile_gradle_warnings()
+            elif status == "16":
+                self._mobile_bench_tui()
             else:
                 print(t("Command not found !"))
+
+    def _mobile_bench_tui(self):
+        """Ouvre l'écran du banc d'essai dans son propre processus, au
+        terminal : un plantage de l'écran ne fait pas tomber TODO. Rend son
+        code de retour, ou None sans Textual."""
+        from script.todo import textual_setup
+
+        if not textual_setup.ensure():
+            return None
+        # jusqu_au_bout : l'écran reçoit lui aussi le Ctrl+C du terminal et
+        # peut arrêter ses serveurs en sortant ; il doit pouvoir finir.
+        return todo_journal.lancer_au_terminal(
+            [sys.executable, "script/todo/mobile_bench_tui.py"],
+            check=False,
+            jusqu_au_bout=True,
+        ).returncode
 
     def _mobile_adb(self):
         """Le chemin d'adb, ou None après avoir dit comment l'installer."""
@@ -378,24 +402,39 @@ class MobileMenuMixin:
             )
             return
         self._mobile_confirm_wifi(adb, hote_port)
+        self._mobile_remember(hote_port, appareil)
         print(
             f"  {t('TCP mode is lost when the phone restarts: run this entry again then.')}"
         )
 
     def _mobile_confirm_wifi(self, adb, hote_port):
-        """Dit si `hote_port` est prêt par Wi-Fi ; rend vrai s'il l'est."""
+        """Dit si `hote_port` est prêt par Wi-Fi ; rend son Appareil s'il
+        l'est, None sinon."""
         for a in mobile_adb.devices(adb):
             if a.serial == hote_port and a.pret:
                 message = t(
                     "{device} is connected over Wi-Fi: the USB cable can be unplugged, the port is free for the Stream Deck."
                 )
                 print(f"  ✓ {message.format(device=hote_port)}")
-                return True
+                return a
         message = t(
             "{device} does not answer over Wi-Fi yet: list the devices again in a few seconds."
         )
         print(f"  ⚠ {message.format(device=hote_port)}")
-        return False
+        return None
+
+    def _mobile_remember(self, hote_port, appareil):
+        """Retient `hote_port` dans `private/mobile/adb.json` après une
+        connexion réussie, avec le modèle et le série USB d'`appareil`
+        (mobile_adb.remember). Un fichier qu'on ne peut écrire se dit
+        sans interrompre : la connexion, elle, a réussi."""
+        try:
+            memoire = mobile_adb.load_memory(RACINE)
+            mobile_adb.save_memory(
+                RACINE, mobile_adb.remember(memoire, hote_port, appareil)
+            )
+        except OSError as e:
+            print(f"  ⚠ {t('The Wi-Fi address could not be remembered:')} {e}")
 
     def _mobile_pairing_address(self, adb):
         """L'IP:port d'appairage : celui que le téléphone annonce par mDNS
@@ -474,7 +513,8 @@ class MobileMenuMixin:
         if not ok:
             print(f"  ⚠ {t('adb connect failed:')} {message}")
             return
-        self._mobile_confirm_wifi(adb, cible)
+        appareil = self._mobile_confirm_wifi(adb, cible)
+        self._mobile_remember(cible, appareil)
 
     def _mobile_disconnect(self):
         adb = self._mobile_adb()

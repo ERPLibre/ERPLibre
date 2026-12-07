@@ -79,6 +79,30 @@
 #
 #   CAP_TARGET=<serial> ./mobile/compile_and_run.sh
 #
+# ── 7. Bench build ───────────────────────────────────────────────────────
+# --bench builds the APK of the local mobile test bench: --lan-cleartext
+# plus the gradle property trustUserCa, which makes the APK trust the CAs
+# the user installs on the device (the bench CA among them). Gradle
+# ignores a property the app does not read: an app without it builds a
+# cleartext APK that refuses the bench certificate.
+#
+#   CAP_TARGET=<serial> ./mobile/compile_and_run.sh --bench
+#
+# ── Progress markers ─────────────────────────────────────────────────────
+# Before each step the script prints one line "==> [n/4] <step>", n from 1
+# to 4: the web bundle (npm, vite and the bundle verifier), the Capacitor
+# sync, the Gradle build, the adb install. The bench TUI reads them to show
+# the step in progress; their "==> [n/4]" form stays as it is. Without
+# CAP_TARGET or --lan-cleartext, `npx cap run android` builds and installs
+# in one go: step 3 covers both and step 4 never prints.
+#
+# ── Install refusal ──────────────────────────────────────────────────────
+# Through adb, the install is `install -r`, which keeps the app's data.
+# When the installed app is signed with another key, adb answers
+# INSTALL_FAILED_UPDATE_INCOMPATIBLE: only an uninstall would get past it,
+# and an uninstall erases the app's data. The script then prints why and
+# exits with code 3; it never uninstalls.
+#
 # ── Combos pratiques ─────────────────────────────────────────────────────
 # Emulator dev (every ABI for x86_64 host):
 #
@@ -107,10 +131,20 @@ fi
 # permitted » — et la passerelle en Wi-Fi ne joint rien. Comme une
 # reconstruction ordinaire remplace l'APK de demonstration en silence, la
 # demonstration Wi-Fi retombe a chaque passage ici sans cette option.
+#
+# `--bench` produit l'APK du banc d'essai mobile : celui de demonstration,
+# plus la propriete gradle trustUserCa, qui fait accepter a l'APK les
+# autorites que l'utilisateur installe sur l'appareil (section 7 de
+# l'en-tete).
 LAN_CLEARTEXT=""
+TRUST_USER_CA=""
 for argument in "$@"; do
   case "$argument" in
     --lan-cleartext) LAN_CLEARTEXT="oui" ;;
+    --bench)
+      LAN_CLEARTEXT="oui"
+      TRUST_USER_CA="oui"
+      ;;
     *) echo "argument inconnu : $argument"; exit 1 ;;
   esac
 done
@@ -119,6 +153,7 @@ WORKSPACE="$(pwd)"
 
 cd mobile/erplibre_home_mobile || exit 1
 
+echo "==> [1/4] web bundle (npm install, npm run build)"
 npm install
 npm run build || exit 1
 
@@ -150,6 +185,7 @@ else
   "${WORKSPACE}/script/mobile/check_bundle_transfer.py" . --workspace "${WORKSPACE}" "${SEUIL[@]}" || exit 1
 fi
 
+echo "==> [2/4] Capacitor sync"
 npx cap sync || exit 1
 
 # Sans --lan-cleartext ni CAP_TARGET, `cap run` construit, installe et
@@ -158,6 +194,7 @@ npx cap sync || exit 1
 # run` ne sait pas passer une propriété à gradle, et son déployeur ne voit
 # pas toujours l'appareil que CAP_TARGET désigne (section 6 de l'en-tête).
 if [[ -z "${LAN_CLEARTEXT}" && -z "${CAP_TARGET:-}" ]]; then
+  echo "==> [3/4] npx cap run android (Gradle build, install)"
   npx cap run android || exit 1
 else
   GRADLE_ARGS=(:app:assembleDebug)
@@ -170,6 +207,13 @@ else
     echo
     GRADLE_ARGS+=(-PlanCleartext)
   fi
+  if [[ -n "${TRUST_USER_CA}" ]]; then
+    echo "  APK du banc (-PtrustUserCa) : il fait confiance aux autorités"
+    echo "  de certification que l'utilisateur installe sur l'appareil."
+    echo
+    GRADLE_ARGS+=(-PtrustUserCa)
+  fi
+  echo "==> [3/4] Gradle ${GRADLE_ARGS[0]}"
   (cd android && ./gradlew "${GRADLE_ARGS[@]}") || exit 1
   ADB="$(command -v adb)"
   if [[ -z "${ADB}" ]]; then
@@ -184,8 +228,30 @@ else
     echo "adb introuvable : ni dans le PATH, ni sous platform-tools du SDK Android."
     exit 1
   fi
+  # La sortie d'adb passe par tee : elle s'affiche, et le refus d'une
+  # signature différente s'y lit. adb le dit sur l'erreur standard, et un
+  # adb ancien sort en 0 sur un échec : le texte tranche autant que le
+  # code. Passer ce refus exigerait une désinstallation, qui efface les
+  # données de l'application : le script sort en 3 et ne désinstalle
+  # jamais.
+  INSTALL_LOG="$(mktemp)"
+  echo "==> [4/4] adb install -r"
   "${ADB}" ${CAP_TARGET:+-s "$CAP_TARGET"} install -r \
-    android/app/build/outputs/apk/debug/app-debug.apk || exit 1
+    android/app/build/outputs/apk/debug/app-debug.apk 2>&1 | tee "${INSTALL_LOG}"
+  INSTALL_CODE="${PIPESTATUS[0]}"
+  if grep -q "INSTALL_FAILED_UPDATE_INCOMPATIBLE" "${INSTALL_LOG}"; then
+    rm -f "${INSTALL_LOG}"
+    echo
+    echo "  L'application de cet appareil est signée par une autre clé :"
+    echo "  l'installer exigerait une désinstallation, qui efface ses données."
+    echo "  Ce script ne désinstalle jamais."
+    exit 3
+  fi
+  if [[ "${INSTALL_CODE}" != "0" ]] || grep -q "^Failure" "${INSTALL_LOG}"; then
+    rm -f "${INSTALL_LOG}"
+    exit 1
+  fi
+  rm -f "${INSTALL_LOG}"
   # Le paquet installé est l'applicationId de build.gradle, que
   # rename_android.sh réécrit ; ca.erplibre.home quand il n'en déclare pas.
   APP_ID="$(sed -nE "s/^[[:space:]]*applicationId[[:space:]]*=?[[:space:]]*[\"']([A-Za-z][A-Za-z0-9_.]*)[\"'].*/\\1/p" \
