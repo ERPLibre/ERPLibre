@@ -31748,6 +31748,95 @@ TRANSLATIONS = {
         "fr": "Pour retirer le banc : Paramètres › Sécurité › Identifiants de l'utilisateur, supprimer « ERPLibre mobile bench test CA ».",
         "en": "To retire the bench: Settings › Security › User credentials, remove « ERPLibre mobile bench test CA ».",
     },
+    # Impact d'une branche sur la documentation des agents (claude_impact.py)
+    "no finding": {
+        "fr": "aucun constat",
+        "en": "no finding",
+    },
+    "deleted at HEAD": {
+        "fr": "supprimé à HEAD",
+        "en": "deleted at HEAD",
+    },
+    "merge-base of HEAD and {ref}": {
+        "fr": "fourche de HEAD et de {ref}",
+        "en": "merge-base of HEAD and {ref}",
+    },
+    "Base {commit} ({source}): {commits} commits, {files} files changed.": {
+        "fr": "Base {commit} ({source}) : {commits} commits, {files} fichiers changés.",
+        "en": "Base {commit} ({source}): {commits} commits, {files} files changed.",
+    },
+    "STALE: deleted or renamed, still cited. Fix these passages.": {
+        "fr": "PÉRIMÉ : supprimé ou renommé, encore cité. Corriger ces passages.",
+        "en": "STALE: deleted or renamed, still cited. Fix these passages.",
+    },
+    "renamed to {path}": {
+        "fr": "renommé en {path}",
+        "en": "renamed to {path}",
+    },
+    "CHANGED AND CITED: reread these passages against the diff.": {
+        "fr": "MODIFIÉ ET CITÉ : relire ces passages à la lumière du diff.",
+        "en": "CHANGED AND CITED: reread these passages against the diff.",
+    },
+    "NEW, CITED NOWHERE: does the skill of its area need to name it?": {
+        "fr": "NOUVEAU, CITÉ NULLE PART : la skill de son domaine doit-elle le nommer ?",
+        "en": "NEW, CITED NOWHERE: does the skill of its area need to name it?",
+    },
+    "its directory is cited by: {files}": {
+        "fr": "son répertoire est cité par : {files}",
+        "en": "its directory is cited by: {files}",
+    },
+    "passages naming it in words:": {
+        "fr": "passages qui le nomment en toutes lettres :",
+        "en": "passages naming it in words:",
+    },
+    "MAKE TARGETS": {
+        "fr": "CIBLES MAKE",
+        "en": "MAKE TARGETS",
+    },
+    "removed, still cited:": {
+        "fr": "retirées, encore citées :",
+        "en": "removed, still cited:",
+    },
+    "added, cited nowhere:": {
+        "fr": "ajoutées, citées nulle part :",
+        "en": "added, cited nowhere:",
+    },
+    "AGENT DOCUMENTATION ALREADY TOUCHED by the branch": {
+        "fr": "DOCUMENTATION DES AGENTS DÉJÀ TOUCHÉE par la branche",
+        "en": "AGENT DOCUMENTATION ALREADY TOUCHED by the branch",
+    },
+    "… {count} more (--json lists them all)": {
+        "fr": "… {count} de plus (--json les liste toutes)",
+        "en": "… {count} more (--json lists them all)",
+    },
+    "{count} findings to review (a to d).": {
+        "fr": "{count} constats à relire (a à d).",
+        "en": "{count} findings to review (a to d).",
+    },
+    "Nothing to review in a to d.": {
+        "fr": "Rien à relire dans a à d.",
+        "en": "Nothing to review in a to d.",
+    },
+    "Warning: tracked files carry uncommitted changes; only the commits up to HEAD are compared.": {
+        "fr": "Attention : des fichiers suivis portent des changements non commités ; seuls les commits jusqu'à HEAD sont comparés.",
+        "en": "Warning: tracked files carry uncommitted changes; only the commits up to HEAD are compared.",
+    },
+    "Neither origin/master nor master exists. Name the base: {command}": {
+        "fr": "Ni origin/master ni master n'existe. Nommer la base : {command}",
+        "en": "Neither origin/master nor master exists. Name the base: {command}",
+    },
+    "Unknown revision: {ref}. Check it with: git rev-parse --verify {ref}": {
+        "fr": "Révision inconnue : {ref}. La vérifier par : git rev-parse --verify {ref}",
+        "en": "Unknown revision: {ref}. Check it with: git rev-parse --verify {ref}",
+    },
+    "passages citing what it calls ({calls}):": {
+        "fr": "passages qui citent ce qu'il appelle ({calls}) :",
+        "en": "passages citing what it calls ({calls}):",
+    },
+    "Not a git repository: {path}. Type: {command}": {
+        "fr": "Pas un dépôt git : {path}. Taper : {command}",
+        "en": "Not a git repository: {path}. Type: {command}",
+    },
 }
 
 
