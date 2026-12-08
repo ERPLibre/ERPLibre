@@ -1,29 +1,125 @@
 ---
 name: erplibre-deployment
 description: >-
-  Déploiement ERPLibre : Docker, systemd, nginx, SSL, DNS, plateformes
-  supportées, et le choix de l'interpréteur Python (EL_PYTHON_PROVIDER)
-  comme du gestionnaire de paquets (EL_PIP_PROVIDER). À charger pour
-  déployer, installer ou changer de fournisseur Python.
+  Déploiement ERPLibre : installation de production, installation sans
+  question, déploiement distant par SSH (make ssh_*), service systemd,
+  nginx et SSL (certbot), DNS Cloudflare, Docker, VM QEMU/KVM et Proxmox,
+  VPN, NTFY, Asterisk, plateformes supportées, et le choix de
+  l'interpréteur Python (EL_PYTHON_PROVIDER) comme du gestionnaire de
+  paquets (EL_PIP_PROVIDER). À charger pour déployer, installer un
+  serveur, ou changer de fournisseur Python.
 ---
 
-- **Docker** : `docker-compose.yml` (PostgreSQL 18 + PostGIS 3.6)
-- **Systemd** : `script/systemd/` pour les services
-- **Nginx** : `script/nginx/` pour le reverse proxy
-- **SSL** : Certbot pour les certificats
-- **DNS** : `script/deployment/update_dns_cloudflare.py`
-- **VPN** : `script/vpn/` — cinq pilotes (L2TP/IPsec PSK, WireGuard,
-  OpenVPN, OpenConnect, sshuttle), profils en JSON et secrets dans un
-  coffre KeePassXC. Mode d'emploi : `script/vpn/README.md`.
+# Déploiement
 
-Plateformes supportées : Ubuntu 24.04 / 25.10 / 26.04, Linux Mint 22.3,
-Debian 12, AlmaLinux 9+, Rocky Linux 9+, openSUSE Leap 16 et Tumbleweed,
-Arch Linux,
-macOS (mise ou pyenv),
-Windows (WSL/Docker).
+## Règles d'agent
 
-Ubuntu 20.04 et 22.04 sont abandonnées : pikepdf exige qpdf >= 12.2, compilé
-en C++20, quand focal livre GCC 9.
+- Toute cible qui touche un hôte se lit d'abord : `make -n <cible> SSH_HOST=<hôte>`.
+- Ne jamais répondre à une question destructive (`delete_production.sh`,
+  `make docker_volume_clean`, qui en pose deux) : c'est à l'utilisateur.
+- `private/` ne part avec aucun déploiement : `make ssh_push` l'exclut, et
+  `install_production.sh` reclone `origin`. Copier explicitement ce que le
+  projet exige (voir la skill `erplibre-private-project`).
+
+## Installation de production
+
+`make install_production` lance `install_dev.sh` puis `install_production.sh` :
+utilisateur système `EL_USER`, rôle PostgreSQL, clone de `origin` dans
+`EL_HOME_ERPLIBRE`, dépôts extraits sur le SHA de leur `freeze-revision`
+plutôt que sur leur branche si `FREEZE=1`, service systemd, nginx si
+`EL_INSTALL_NGINX=True`. Régler d'abord `env_var.sh` : par défaut
+`EL_HOME_ERPLIBRE` vaut le dossier courant, déjà occupé, et le clone échoue.
+Dans `env_var.sh`, la valeur de production de `EL_USER`, `EL_HOME` et
+`EL_HOME_ERPLIBRE` est en commentaire, sur la ligne juste au-dessus. Détail :
+`doc/PRODUCTION.md`.
+
+Sans question (VM, CI) :
+
+```bash
+make install_non_interactive FREEZE=1
+./todo.sh install --non-interactive --help     # les réponses à fournir
+```
+
+## Déploiement distant par SSH
+
+`conf/make.ssh.Makefile` : `ssh_check`, `ssh_push`, `ssh_install`,
+`ssh_install_systemd`, `ssh_install_nginx` (`SSH_DOMAIN`), `ssh_run`,
+`ssh_stop`, `ssh_restart`, `ssh_status`, `ssh_logs`, `ssh_make`
+(`SSH_TARGET`). Variables : `SSH_HOST` (requise), `SSH_USER`, `SSH_PORT`,
+`SSH_KEY`, `SSH_PATH`.
+
+- `ssh_run` lance `make run` sur l'hôte : il bloque.
+- `ssh_stop`, `ssh_restart`, `ssh_status`, `ssh_logs` visent une unité
+  nommée `erplibre`, qui n'est pas le nom que posent les scripts systemd
+  (ci-dessous) ; leur repli appelle une cible `process_kill_odoo` qui
+  n'existe pas.
+- `ssh_install_systemd` lance `install_daemon.py` sans sudo, alors qu'il
+  exige root.
+- `ssh_push` exclut `.git/` (et `private/`, `odoo<V>/`) : il met à jour un
+  clone déjà présent dans `SSH_PATH`. Sur un hôte neuf, `ssh_install`, qui
+  lance `make install_odoo_18` dans `SSH_PATH`, échoue faute de dépôt git :
+  `script/manifest/manifest_revision.sh` lit la branche extraite pour
+  `repo init`. Cloner d'abord ERPLibre dans `SSH_PATH` par `git clone`.
+
+## systemd
+
+Trois noms d'unité, selon l'outil :
+
+- `script/systemd/install_daemon.sh` (appelé par `install_production.sh`) :
+  `EL_CONFIG`, soit `erplibre_<dossier>` (`env_var.sh`).
+- `script/systemd/install_daemon.py` : `--config-name`, sinon
+  `erplibre_<user>_<dossier>` ; il exige root, `--dry-run` compris.
+- `make ssh_*` : `erplibre`.
+
+```bash
+sudo .venv.erplibre/bin/python script/systemd/install_daemon.py --user <user> --home-erplibre <chemin> --dry-run
+sudo journalctl -feu <nom de l'unité>
+```
+
+## nginx, SSL, DNS
+
+```bash
+sudo .venv.erplibre/bin/python script/nginx/deploy_nginx_and_certbot.py --domain <domaine> --generate_nginx --run_certbot --admin_email <courriel>
+CLOUDFLARE_API_TOKEN=… .venv.erplibre/bin/python script/deployment/cloudflare_dns.py --domain <nom> --ip <adresse> --zone_name <zone>
+```
+
+Gabarits nginx par version : `script/nginx/template_nginx_*odoo_<V>.txt`.
+`script/deployment/update_dns_cloudflare.py` (DDNS par cron) vise l'API 2.x
+de cloudflare et échoue avec la bibliothèque de `.venv.erplibre`.
+
+## Docker
+
+```bash
+make docker_run_daemon        # docker compose up -d (docker-compose.yml : Odoo, PostgreSQL 18 + PostGIS 3.6)
+make docker_stop
+make docker_show_logs_live
+make docker_build_odoo_18     # docker_build_odoo_<V>, _clean : sans cache
+```
+
+`docker-compose.yml` (`make docker_run_daemon`) monte
+`odoo<V>/addons/addons`, pas les dépôts d'un manifeste privé ;
+`docker-compose-dev.yml` monte tout le checkout. Détail : `docker/README.md`.
+
+## VM et services
+
+- QEMU/KVM : `script/qemu/deploy_qemu.py --list-images`, puis `--dry-run`.
+  `script/qemu/README.md`.
+- Proxmox VE : `script/proxmox/README.md` (TODO › Execute › Deploy ›
+  Proxmox VE).
+- VPN : `script/vpn/` — cinq pilotes (L2TP/IPsec PSK, WireGuard, OpenVPN,
+  OpenConnect, sshuttle), profils en JSON, secrets dans un coffre
+  KeePassXC. `script/vpn/README.md`.
+- NTFY : `script/install/install_ntfy.sh`, accès refusé par défaut
+  (`NTFY_PUBLIC=1` le rouvre).
+- Asterisk : `script/install/install_asterisk.sh`, sans FreePBX ; ses
+  variables sont dans l'en-tête du script.
+
+## Plateformes
+
+`README.md`, section « Supported platforms » : distributions, NixOS
+(`conf/nixos/erplibre.nix`), architectures amd64, arm64 et s390x
+(`EL_ALLOW_UNSUPPORTED_ARCH=1` pour une autre). Ubuntu 20.04 et 22.04 sont
+abandonnées : pikepdf exige qpdf >= 12.2, compilé en C++20.
 
 ## Interpréteur Python
 
@@ -52,7 +148,7 @@ Pas de binaire mise pour s390x à ce jour : cette architecture reste sur pyenv.
 `conf/python-erplibre-version` (3.15.2) donne l'interpréteur de
 `.venv.erplibre`, le venv d'outillage, distinct du venv Odoo (3.12.16 pour
 Odoo 18.0). C'est la seule version que `script/` vise : là où une distribution
-ne la porte pas, pyenv la compile.
+ne la porte pas, mise en pose une précompilée, et pyenv la compile en repli.
 
 Le PATCH ne borne que le venv d'Odoo, dont le pyproject exige
 `>=3.12.16,<3.13`. Pour l'outillage, la majeure.mineure suffit : exiger le
@@ -76,7 +172,8 @@ signale le source qui ne parse pas sous cette version, sans bloquer, et dit
 quand aucun interpréteur de cette version n'était là pour vérifier.
 
 L'image Docker de production bâtit `.venv.erplibre` sur le Python d'Odoo de son
-image de base, et s'arrête si ce Python ne sait pas lire `script/`.
+image de base, et s'arrête si ce Python ne sait pas importer les points
+d'entrée que l'image lance (`docker/Dockerfile.prod.pkg`).
 
 ## Paquets Python
 

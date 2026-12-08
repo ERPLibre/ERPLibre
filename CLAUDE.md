@@ -13,10 +13,15 @@ Version Odoo par défaut : **18.0** (support officiel ERPLibre 1.8.0)
 ## Points d'attention pour Claude
 
 - Toujours vérifier la version Odoo active avant de modifier du code (`cat .odoo-version`)
-- Les addons sont dans `addons/` et gérés par Google Repo — ne pas modifier la structure des dépôts
-- Utiliser le venv approprié pour le code Odoo. Son nom porte les DEUX versions
-  (`.venv.odoo18.0_python3.12.16/bin/python`) : le retrouver par
-  `ls -d .venv.odoo*` plutôt que de le composer de tête
+- Les addons sont dans `odoo<version>/addons/<Org>_<dépôt>/`, clonés par
+  Google Repo — ne pas modifier la structure des dépôts. Il n'y a pas
+  d'`addons/` à la racine. `odoo<version>/addons/addons`, ignoré par git, est
+  toujours dans addons_path
+- Le venv Odoo actif est `.venv.$(cat .erplibre-version)` (par exemple
+  `.venv.odoo18.0_python3.12.16/bin/python`), celui qu'active `odoo_bin.sh`.
+  Son nom porte les DEUX versions : le lire dans `.erplibre-version` plutôt
+  que de le composer de tête ; `ls -d .venv.odoo*` en liste plusieurs dès que
+  plusieurs versions sont installées
 - Les scripts ERPLibre utilisent `.venv.erplibre/bin/python`
 - Le Makefile principal inclut des fragments depuis `conf/make.*.Makefile`
 - Le travail se fait sur une branche `dev/<nom>` tirée de `master`, fusionnée
@@ -27,8 +32,10 @@ Version Odoo par défaut : **18.0** (support officiel ERPLibre 1.8.0)
   ou de base y arrive tout seul
 - Les fichiers privés vont dans `private/`. C'est le SEUL endroit qui a le
   droit de porter une donnée de client — nom, base, machine, adresse,
-  chiffres. Il peut être commité, mais seulement sur un dépôt privé : sur
-  un fork public, ce qui s'y trouve devient public comme le reste
+  chiffres. Il peut être commité, mais seulement sur un dépôt privé : poussé
+  sur un dépôt public, ERPLibre ou un fork, ce qui s'y trouve devient public
+  comme le reste. `private/noms_interdits.txt` y donne aux garde-fous les
+  noms à refuser (règle 04)
 - Partout ailleurs — code, commentaires, messages de commit, documentation
   — aucune donnée identifiante, jamais. Ce sont les fichiers qui suivent le
   dépôt en amont. La règle complète, avec l'épreuve qui tranche, est dans

@@ -86,7 +86,8 @@ Run from the ERPLibre root, on any path inside the repository being committed:
   manifests pin its SHAs (`freeze-revision`). Rebase only a topic branch meant
   for an upstream PR.
 - Stage files by name, never `git add -A`, `git add .` or `git commit -a`:
-  ERPLibre keeps `private/` and `tasks/` untracked on purpose, and an addon
+  ERPLibre's `private/` is versioned only on a private repository, never in
+  the public main one, `tasks/` is not versioned on purpose, and an addon
   repo may hold unrelated work in progress. `git add -p` for a file that
   carries two subjects.
 - Commit, push or open a PR only when the user asks.

@@ -59,8 +59,8 @@ from an interactive terminal. Work solo either way.
 — the version-prefixed tree is the real addons root, and the generator
 rewrites any `addons/` it is handed into `odoo<VERSION>/addons/`
 (`script/code_generator/new_project.py:144-146`). The version is in
-`.odoo-version`; the venv carries BOTH versions in its name, so find it with
-`ls -d .venv.odoo*` rather than composing it from memory.
+`.odoo-version`; the venv carries BOTH versions in its name, and the active
+one is `.venv.$(cat .erplibre-version)` — the one `odoo_bin.sh` sources.
 
 **Read the neighbours.** Two or three in-house modules under
 `odoo<VERSION>/addons/ERPLibre_erplibre_addons/` show the conventions in force
@@ -108,7 +108,8 @@ Naming, one for one:
 - `views/<same_name>.xml` for a Model; a TransientModel's Python AND its XML
   both live in `wizards/`.
 - `ir.ui.view` ids: `<model_underscored>_view_<type>` (`_view_form`,
-  `_view_tree`, `_view_search`, `_view_kanban`).
+  `_view_list` from Odoo 18, `_view_tree` before, `_view_search`,
+  `_view_kanban`).
 - `ir.actions.act_window` ids: `<model_underscored>_<action>_action_window`;
   server actions: `<model_underscored>_<name>_server_action`.
 - `res.groups` go in `security/<module_name>.xml` — named after the module, not
@@ -161,8 +162,7 @@ and reformats differently. Nothing under `not_supported_files/` is formatted.
 **What NOT to run**, each verified absent from this checkout rather than
 assumed:
 - `./script/maintenance/autopep8.sh` — `oca-autopep8` is not installed; the
-  script exits 1. `doc/DEVELOPMENT.base.md` still recommends it; the document
-  is stale.
+  script exits 1.
 - Any `oca-*` console script (`oca-gen-addon-readme`, `oca-towncrier`, …) —
   `script/OCA_maintainer-tools` is checked out but never pip-installed, and its
   install block in `install_locally_dev.sh` is commented out. Run one as a
@@ -184,8 +184,8 @@ Neither linter runs on its own — no target, no hook, no CI invokes them, so
 running them is a deliberate act:
 
 - flake8 lives in the Odoo venv, not `.venv.erplibre`. The root `.flake8`
-  applies: max-line-length 80, max-complexity 16, `select = C,E,F,W,B,B9`,
-  ignoring E203, E501 and W503 for black compatibility.
+  applies: max-line-length 88, max-complexity 16, `select = C,E,F,W,B,B9`,
+  ignoring E203, E501 (bugbear's B950 covers the length) and W503.
 - pylint-odoo also lives in the Odoo venv:
   `.venv.odoo<...>/bin/pylint --load-plugins=pylint_odoo --rcfile=<file> <path>`.
   The `--rcfile` is not optional — the repository root ships no `.pylintrc`,
@@ -236,5 +236,5 @@ The `pre-commit` hook REFUSES a commit written directly on `master` — the
 work goes on a `dev/<name>` branch, merged with `--no-ff` — and otherwise
 only reports comments worth rereading.
 
-Stage by naming files. `git add -A` sweeps in `private/` and `tasks/`, which
-are untracked on purpose.
+Stage by naming files. `git add -A` sweeps in `private/`, which is versioned
+only on a private repository, never pushed to the public main repository.

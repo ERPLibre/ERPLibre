@@ -9,6 +9,7 @@ allowed-tools:
   - Glob
   - Bash(python3 -m py_compile:*)
   - Bash(python3 -c:*)
+  - Bash(make test_unit_file:*)
 ---
 
 ## Context
@@ -39,11 +40,12 @@ exists, implement it rather than re-deciding the design here.
 
 Used when the command needs Python logic (user prompts, conditionals, API calls).
 
-1. **Add i18n keys** in `todo_i18n.py` `TRANSLATIONS` dict:
+1. **Add i18n keys** in `todo_i18n.py` `TRANSLATIONS` dict — the key IS the
+   English sentence, repeated as the `"en"` value:
 ```python
-"my_feature_description": {
-    "fr": "Description en français",
-    "en": "English description",
+"Show the state of my feature": {
+    "fr": "Afficher l'état de ma fonction",
+    "en": "Show the state of my feature",
 },
 ```
 
@@ -51,7 +53,7 @@ Used when the command needs Python logic (user prompts, conditionals, API calls)
 ```python
 choices = [
     ...,
-    {"prompt_description": t("my_feature_description")},
+    {"prompt_description": t("Show the state of my feature")},
 ]
 ```
 
@@ -72,19 +74,20 @@ def _my_feature(self):
 
 Used when the command just runs a bash command or a make target.
 
-1. **Add i18n key** in `todo_i18n.py` (use `prompt_description_key`).
+1. **Add i18n key** in `todo_i18n.py`: the English sentence, which
+   `prompt_description_key` names.
 
 2. **Add entry** in `todo.json` under the appropriate `*_from_makefile` section:
 ```json
 {
-    "prompt_description_key": "my_i18n_key",
+    "prompt_description_key": "Run my command",
     "bash_command": "my-command --flag"
 }
 ```
 Or for make targets:
 ```json
 {
-    "prompt_description_key": "my_i18n_key",
+    "prompt_description_key": "Run my make target",
     "makefile_cmd": "my_make_target"
 }
 ```
@@ -111,11 +114,22 @@ These are automatically picked up by `execute_from_configuration()`.
 
 ### Key conventions
 
-- i18n keys: `snake_case`, grouped by section with a comment header
+- i18n keys: the English sentence itself, never a `snake_case` identifier.
+  A human reading `t("Show the state of my feature")` in the code understands
+  the message without looking up its translation, and `t()` returns the key
+  when an entry is missing, so the user still reads English rather than an
+  identifier. The `snake_case` keys already in `TRANSLATIONS` stay as they
+  are: do not rename them, do not add new ones
+- A `{field}` in a key appears, with the same name, in its `"fr"` and `"en"`
+  values; check that the key is not already in `TRANSLATIONS` before adding
+  it — Python keeps the last of two equal keys, and `test_todo_i18n.py`
+  fails on the duplicate
+- Group i18n keys by section with a comment header
 - Method names: `_private_method` for actions, `prompt_execute_*` for submenus
-- All user-facing strings must use `t("key")` — never hardcoded text
+- All user-facing strings go through `t()`, the English sentence as key —
+  `t("Show the state of my feature")`, never hardcoded text
 - Use `self.execute.exec_command_live(cmd, source_erplibre=False)` to run bash
-- Use `input(t("prompt_key")).strip()` for user input
+- Use `input(t("Name of the new branch: ")).strip()` for user input
 - Use `click.prompt(help_info)` for menu navigation
 - Menu methods return `False` on back, use `self.fill_help_info(choices)` for formatting
 
@@ -136,6 +150,7 @@ Add a new command to the todo.py menu system. The user will describe what they w
    python3 -m py_compile script/todo/todo.py
    python3 -m py_compile script/todo/todo_i18n.py
    python3 -c "import json; json.load(open('script/todo/todo.json'))"
+   make test_unit_file F=test/test_todo_i18n.py
    ```
 
 ### Rules

@@ -1,27 +1,31 @@
 ---
 name: erplibre-doc-i18n
-description: Documentation bilingue ERPLibre (mmg, fichiers .base.md) et internationalisation du CLI TODO (todo_i18n.py, clés TRANSLATIONS). À charger pour rédiger ou régénérer de la documentation, ou pour ajouter une chaîne traduisible au CLI.
+description: >-
+  Documentation bilingue ERPLibre (mmg, fichiers .base.md, CHANGELOG,
+  README, doc/) et internationalisation du CLI TODO et des scripts
+  (todo_i18n.py, t(), clés TRANSLATIONS en phrase anglaise). À charger
+  pour rédiger, corriger ou régénérer de la documentation, écrire une
+  entrée du changelog, ou ajouter une chaîne traduisible à un script.
 ---
 
-# Documentation multilingue
+# Documentation bilingue et i18n
 
-La documentation est bilingue (anglais/français) via **mmg** (Multilingual
-Markdown Generator).
+## Documentation : mmg
 
-## Fonctionnement
-- Les fichiers sources sont les `.base.md` (contiennent les deux langues)
-- `mmg` génère : `FICHIER.md` (anglais) et `FICHIER.fr.md` (français)
-- Marqueurs : `<!-- [en] -->`, `<!-- [fr] -->`, `<!-- [common] -->` (blocs de code partagés)
+Les sources sont les `.base.md`. `mmg` en génère `FICHIER.md` (anglais) et
+`FICHIER.fr.md` (français). **Ne jamais modifier un `.md` ou `.fr.md`
+généré** : la modification est perdue à la génération suivante.
 
-## Commandes
-```bash
-make doc_markdown            # Regénérer toute la doc multilingue
-```
+Marqueurs :
 
-## Convention
-- Toujours modifier le fichier `.base.md` correspondant, puis exécuter `make doc_markdown`
-- Les blocs de code vont dans `<!-- [common] -->`, le texte dans `<!-- [en] -->` et `<!-- [fr] -->`
-- En-tête obligatoire dans chaque `.base.md` :
+- `<!-- [en] -->`, `<!-- [fr] -->` : le texte de chaque langue.
+- `<!-- [common] -->` : ce qui va aux deux sorties (blocs de code, titres de
+  version du changelog).
+- `<!-- [ignore] -->`, et tout marqueur inconnu : le texte qui suit ne va
+  dans aucune sortie. Un marqueur inconnu fait échouer `--validation-only`.
+
+En-tête obligatoire :
+
 ```
 <!---------------------------->
 <!-- multilingual suffix: en, fr -->
@@ -29,32 +33,65 @@ make doc_markdown            # Regénérer toute la doc multilingue
 <!---------------------------->
 ```
 
-> Les fichiers concernés se listent par `find . -name '*.base.md'`.
+```bash
+.venv.erplibre/bin/mmg --yes doc/<X>.base.md             # un fichier
+.venv.erplibre/bin/mmg --validation-only -vv doc/<X>.base.md
+make doc_markdown                                        # tous
+```
 
-## Internationalisation du CLI TODO (i18n)
+`make doc_markdown` exclut les venvs, `odoo*`, `.repo/`, `node_modules/`,
+`mobile/` et les clones de l'extension GNOME et du Stream Deck sous
+`script/` : ce sont d'autres dépôts. Committer le `.base.md` avec la paire
+générée.
 
-Le CLI interactif `script/todo/todo.py` supporte le français et l'anglais.
+## Le changelog
 
-### Architecture
-- **`script/todo/todo_i18n.py`** — Module de traduction (dictionnaire `TRANSLATIONS`, fonctions `t()`, `get_lang()`, `set_lang()`)
-- Les chaînes traduisibles utilisent `t("clé")` au lieu de texte en dur
-- Les entrées de `todo.json` peuvent avoir un champ `prompt_description_key` résolu via `t()` (fallback sur `prompt_description`)
+`CHANGELOG.base.md`, sous `## [Unreleased]`, dans la section qui convient
+(Added / Ajouté, Changed / Modifié, Fixed / Corrigé, Removed / Retiré,
+Security / Sécurité). Les puces anglaises sous `[en]`, les françaises sous
+`[fr]`, dans le même ordre. Une puce dit ce que le logiciel FAIT ou REFUSE
+désormais, pour qui n'était pas sur la branche ; rien d'identifiant. Règles
+complètes : `conf/template_claude_commands_git_prepare_merge.md`, section
+« The changelog entry ».
 
-### Résolution de la langue (priorité)
-1. `EL_LANG` dans `env_var.sh` (lu en premier, défaut `"fr"`)
-2. Variable d'environnement `EL_LANG`
-3. Défaut : `"fr"`
+## i18n des scripts : t()
 
-### Comportement
-- Première exécution : prompt bilingue demande à l'utilisateur de choisir sa langue
-- Le choix est persisté dans `env_var.sh`
-- Changement de langue possible via TODO > Configuration > Langue
+`script/todo/todo_i18n.py` porte `TRANSLATIONS` et `t()`, importé par le
+CLI TODO et par de nombreux scripts de `script/`.
 
-### Ajouter une traduction
-1. Ajouter la clé dans `TRANSLATIONS` de `todo_i18n.py` avec les valeurs `"fr"` et `"en"`
-2. Remplacer la chaîne en dur par `t("ma_clé")` dans `todo.py`
-3. Pour les entrées JSON : ajouter `"prompt_description_key": "ma_clé"` dans `todo.json`
+**La clé est la phrase anglaise elle-même** : qui lit le code comprend le
+message sans aller chercher sa traduction, et `t()` rend la clé quand
+l'entrée manque, donc l'utilisateur lit encore de l'anglais. Les clés en
+snake_case qui existent restent ; une nouvelle clé est une phrase.
 
-> La clé EST la chaîne anglaise. Vérifier l'absence de doublon dans
-> `TRANSLATIONS` avant d'ajouter : une clé en double écrase silencieusement
-> la précédente.
+1. Ajouter `"Phrase in English": {"fr": "…", "en": "Phrase in English"}`
+   dans `TRANSLATIONS`.
+2. Remplacer la chaîne en dur par `t("Phrase in English")` dans le fichier
+   de `script/` qui l'affiche.
+3. Une entrée de `script/todo/todo.json` peut porter `prompt_description_key`,
+   résolue par `t()`.
+
+Mêmes champs `{nom}` dans les deux langues ; pas de clé en double (la
+seconde écrase la première). Les deux se vérifient :
+
+```bash
+make test_unit_file F=test/test_todo_i18n.py
+make test_unit_file F=test/test_i18n_duplicates.py
+```
+
+Pour ajouter une commande au menu TODO : `/todo_add_command`.
+
+## Langue du CLI
+
+`get_lang()` lit d'abord `EL_LANG` dans `env_var.sh`, puis la variable
+d'environnement, puis prend `fr`. `env_var.sh` est un fichier SUIVI qui
+porte déjà `EL_LANG` : la question de langue que TODO pose à la première
+exécution ne s'affiche donc jamais, et un `export EL_LANG=en` reste sans
+effet. TODO › Configuration › Langue réécrit `env_var.sh` : ne pas
+committer ce changement.
+
+## Hors de cette skill
+
+- Traductions d'un module Odoo : `./odoo_bin.sh i18n --help` (module
+  `erplibre_odoo_cli_base`).
+- Extension GNOME : `make extension_i18n_compile`.

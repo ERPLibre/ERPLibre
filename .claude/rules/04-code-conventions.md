@@ -70,6 +70,14 @@ pleinement qualifiée. Un miroir de paquets nommé dans un commentaire y
 répond, et se confirme d'un coup d'œil ; l'absence de signal ne prouve rien
 sur les noms.
 
+Les noms qu'aucune forme ne trahit — client, base, VM, hôte — viennent de
+`private/noms_interdits.txt`, que lisent `check_comment_hygiene.py` et le
+hook `commit-msg` : un terme par ligne, `#` en tête de ligne pour un
+commentaire, comparé sans casse comme une sous-chaîne, si bien qu'un terme
+trop court signale des mots ordinaires. Sans ce fichier, aucun nom de client
+n'est reconnu. Il contient les noms mêmes à cacher : il reste sous `private/`,
+versionné seulement sur un dépôt privé.
+
 Trois exemples pris dans ce dépôt, leurs noms propres masqués — une règle qui
 interdit de nommer ne se cite pas elle-même en clair.
 
@@ -109,10 +117,12 @@ liste, et elle est vraie demain.
   `python3 script/git/commit_convention.py <dépôt> --explain` donne la
   classe d'après les manifestes. `Assisted-by:` et l'interdit de
   l'identifiant valent dans les trois.
-- **Nommer les fichiers à l'indexation, jamais `git add -A`** : `private/` et
-  `tasks/` ne sont pas suivis EXPRÈS, et un ratissage les commit. Il emporte
-  aussi ce qui est en cours ailleurs dans le checkout, sous un sujet qui ne le
-  couvre pas. `git add -p` quand un fichier porte deux sujets.
+- **Nommer les fichiers à l'indexation, jamais `git add -A`** : `private/`,
+  qui porte les données de client, n'est ignoré qu'en partie, si bien qu'un
+  ratissage l'indexe ; or il ne se commite que sur un dépôt PRIVÉ. `tasks/`
+  n'est pas versionné, exprès. Un ratissage emporte aussi ce qui est en cours
+  ailleurs dans le checkout, sous un sujet qui ne le couvre pas. `git add -p`
+  quand un fichier porte deux sujets.
 
 ### Le sujet
 

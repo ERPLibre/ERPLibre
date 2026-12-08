@@ -6179,8 +6179,9 @@ class TODO(
     def _analyse_export_json(self, data, database, tool):
         """Écrire le résultat brut, et dire où.
 
-        Sous `private/`, qui n'est pas versionné par convention : un rapport
-        d'analyse porte des noms de vues, de champs et de sociétés du client.
+        Sous `private/`, qui ne se versionne que sur un dépôt privé, jamais
+        sur le dépôt public principal : un rapport d'analyse porte des noms
+        de vues, de champs et de sociétés du client.
         """
         path = self._analyse_json_path(database, tool)
         with open(path, "w", encoding="utf-8") as handle:
