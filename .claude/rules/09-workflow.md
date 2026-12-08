@@ -14,7 +14,7 @@
 - One task per subagent for focused execution
 
 ## 3. Self-Improvement Loop
-- Capture Lessons: Update AGENT.md with any change in approach the user has asked you to make.
+- Capture Lessons: Update `tasks/lessons.md` with any change in approach the user has asked you to make.
 - Write rules for yourself that prevent the same mistake
 - Ruthlessly iterate on these lessons until the mistake rate drops.
 - Review lessons at session start for relevant project
