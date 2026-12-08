@@ -59,8 +59,8 @@ from an interactive terminal. Work solo either way.
 — the version-prefixed tree is the real addons root, and the generator
 rewrites any `addons/` it is handed into `odoo<VERSION>/addons/`
 (`script/code_generator/new_project.py:144-146`). The version is in
-`.odoo-version`; the venv carries BOTH versions in its name, so find it with
-`ls -d .venv.odoo*` rather than composing it from memory.
+`.odoo-version`; the venv carries BOTH versions in its name, and the active
+one is `.venv.$(cat .erplibre-version)` — the one `odoo_bin.sh` sources.
 
 **Read the neighbours.** Two or three in-house modules under
 `odoo<VERSION>/addons/ERPLibre_erplibre_addons/` show the conventions in force
