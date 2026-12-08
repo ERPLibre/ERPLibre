@@ -1,6 +1,6 @@
 ---
 name: commit
-description: "ERPLibre commit: OCA tag, bilingual body, Assisted-by trailer per AI_POLICY.md."
+description: "ERPLibre commit convention: [TAG] scope: subject, bilingual body, Assisted-by trailer per AI_POLICY.md."
 disable-model-invocation: true
 allowed-tools:
   - Bash(git add:*)
