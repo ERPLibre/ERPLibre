@@ -1,0 +1,12 @@
+# Signatures de problèmes connues et bénignes : elles restent listées dans
+# le tableau de bord, marquées « connue », mais n'allument pas le statut
+# « Problème détecté ».
+#
+# Une expression régulière par ligne, cherchée dans la signature (message
+# sans date ni numéro de processus, chiffres remplacés par N, nom de la
+# base par <db>), puis « # » et la raison pour laquelle elle est bénigne.
+# N'ajouter une signature qu'après avoir vérifié qu'elle l'est : une ligne
+# ici fait taire le problème pour toutes les migrations suivantes.
+#
+# Exemple :
+# ^odoo\.api: Deprecated method   # avertissement de dépréciation d'Odoo, sans effet sur la migration

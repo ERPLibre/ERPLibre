@@ -9387,3 +9387,9 @@ print({fin!r})
         self.current_step = comment
         self.open_step_log(comment)
         self.write_config()
+        # Un repère d'étape dans le journal de session : le détecteur de
+        # problèmes (migration_problems.py) y rattache chaque erreur à son
+        # étape. Seuls les en-têtes numérotés en sont : ce chemin porte
+        # aussi des notes (« uninstall - … »).
+        if re.match(r"\d+(\.\d+)*(\.[A-Z])? - ", comment):
+            print(f"🔹 {comment}", flush=True)

@@ -40,6 +40,7 @@ from script.git import worktree_checkout  # noqa: E402
 from script.todo import (  # noqa: E402
     auto_ask,
     migration_batch,
+    migration_problems,
     migration_state,
     migration_status,
     migration_status_tui,
@@ -77,6 +78,9 @@ STATUS_LABEL = {
     migration_batch.STATUS_RUNNING: ("▶", "Running"),
     migration_batch.STATUS_WAITING: ("⏳", "Waiting for an answer"),
     migration_batch.STATUS_DONE: ("✅", "Finished"),
+    # Pas un état de la session : « Terminée » quand le détecteur de
+    # problèmes a relevé quelque chose (status_cells).
+    "problem": ("⚠", "Problem detected"),
     migration_batch.STATUS_FAILED: ("❌", "Failed"),
     migration_batch.STATUS_GONE: ("·", "Session closed"),
 }
@@ -215,14 +219,22 @@ def zip_files(chemin):
     return [chemin] if os.path.isfile(chemin) else []
 
 
-def status_cells(entry, st, tps=None):
+def status_cells(entry, st, tps=None, problemes=None):
     """Les cellules d'une ligne du tableau de bord : base, état, durée,
     étape. tps est le dict de migration_batch.timing, ou None ; la durée
-    est alors vide."""
+    est alors vide. problemes est l'état du détecteur
+    (migration_problems.update) : une migration terminée où il a relevé
+    une erreur ou un avertissement inconnu devient « Problème détecté »,
+    une autre porte la marque ⚠ à côté de son état."""
     icone, libelle = STATUS_LABEL.get(st["status"], ("?", st["status"]))
+    detecte = migration_problems.detected(problemes)
+    if detecte and st["status"] == migration_batch.STATUS_DONE:
+        icone, libelle = "⚠", "Problem detected"
     etat = f"{icone} {t(libelle)}"
     if st["status"] == migration_batch.STATUS_FAILED:
         etat += f" ({st.get('exit_status')})"
+    if detecte and st["status"] != migration_batch.STATUS_DONE:
+        etat += " ⚠"
     duree = migration_batch.human_duration(tps and tps["seconds"])
     return entry["database"], etat, duree, st.get("step") or ""
 
@@ -518,6 +530,11 @@ CSS = """
     background: $surface; }
 ConfirmScreen { align: center middle; }
 HelpScreen { align: center middle; }
+ProblemsScreen { align: center middle; }
+#problems { width: 95%; height: 90%; padding: 1 2;
+    border: thick $warning; background: $surface; }
+#problem_rows { height: 1fr; }
+#problem_detail { height: auto; max-height: 8; padding: 1 0 0 0; }
 #help { width: 84; max-width: 100%; height: 90%; padding: 1 2;
     border: thick $accent; background: $surface; }
 #help_body { height: 1fr; }
@@ -650,6 +667,97 @@ def build_app(pending, principal=None):
                 )
 
         def action_close_help(self):
+            self.dismiss(None)
+
+    class ProblemsScreen(ModalScreen):
+        """Bouton « Problèmes » ou touche p : ce que le détecteur a relevé
+        dans le journal de la migration choisie, une ligne par signature,
+        dans l'ordre des étapes. Le détail de la ligne sous le curseur —
+        les étapes où elle revient, un exemple, la raison quand elle est
+        connue — s'affiche dessous."""
+
+        BINDINGS = [
+            Binding("escape,q,p", "close_problems", t("Close"), show=False),
+        ]
+
+        def __init__(self, database, etat, log_path):
+            super().__init__()
+            self.database = database
+            self.items = migration_problems.problems(etat)
+            self.resume = migration_problems.summary(etat)
+            self.dropped = sum(((etat or {}).get("dropped") or {}).values())
+            self.log_path = log_path
+
+        def compose(self) -> ComposeResult:
+            with Vertical(id="problems"):
+                yield Static(
+                    Text(
+                        f"{t('Problems detected')} — {self.database} : "
+                        f"{self.resume['errors']} {t('error(s)')}, "
+                        f"{self.resume['warnings']} {t('warning(s)')}, "
+                        f"{self.resume['known']} {t('known')}"
+                        + (
+                            f" — {self.dropped} {t('more not listed (limit reached)')}"
+                            if self.dropped
+                            else ""
+                        ),
+                        style="bold",
+                    )
+                )
+                yield DataTable(id="problem_rows", cursor_type="row")
+                yield Static("", id="problem_detail")
+                yield Static(
+                    Text(
+                        f"{t('Log')} : {self.log_path}\n"
+                        + t("Escape, q or p closes this list."),
+                        style="dim",
+                    )
+                )
+
+        def on_mount(self) -> None:
+            table = self.query_one("#problem_rows", DataTable)
+            table.add_columns(
+                t("Step"), t("Severity"), t("Count"), t("Signature")
+            )
+            for item in self.items:
+                gravite = (
+                    f"✓ {t('known')}"
+                    if item.get("known")
+                    else ("❌ " if item["severity"] == "error" else "⚠ ")
+                    + t(item["severity"])
+                )
+                table.add_row(
+                    item.get("step") or "-",
+                    gravite,
+                    str(item.get("count", 0)),
+                    item.get("signature", ""),
+                )
+            if not self.items:
+                self.query_one("#problem_detail", Static).update(
+                    t("Nothing detected in this migration's log.")
+                )
+            else:
+                self.show_detail(0)
+            table.focus()
+
+        def show_detail(self, index):
+            if not 0 <= index < len(self.items):
+                return
+            item = self.items[index]
+            lignes = [
+                f"{t('Steps')} : {', '.join(s or '-' for s in item.get('steps', []))}",
+                f"{t('Example')} : {item.get('sample', '')}",
+            ]
+            if item.get("known"):
+                lignes.append(f"{t('Known')} : {item['known']}")
+            self.query_one("#problem_detail", Static).update(
+                Text("\n".join(lignes))
+            )
+
+        def on_data_table_row_highlighted(self, event) -> None:
+            self.show_detail(event.cursor_row)
+
+        def action_close_problems(self):
             self.dismiss(None)
 
     class PaneScreen(Screen):
@@ -1348,6 +1456,7 @@ def build_app(pending, principal=None):
             Binding(
                 "space", "toggle_check", t("Check or uncheck the migration")
             ),
+            Binding("p", "show_problems", t("Show the problems detected")),
         ]
         HELP_GROUPS = [
             (
@@ -1355,6 +1464,7 @@ def build_app(pending, principal=None):
                 [
                     "answer_default",
                     "toggle_auto",
+                    "show_problems",
                     "attach",
                     "open_log",
                     "open_report",
@@ -1404,6 +1514,10 @@ def build_app(pending, principal=None):
             # Les sessions cochées : « Arrêter » et « Nettoyer » agissent
             # sur elles toutes, sinon sur la ligne choisie.
             self.checked = set()
+            # {session: état du détecteur de problèmes}, lu hors du fil de
+            # l'écran : un journal pèse jusqu'à 100 Mo à la première lecture.
+            self.problem_states = {}
+            self.reading_problems = False
 
         def compose(self) -> ComposeResult:
             yield Header()
@@ -1440,6 +1554,7 @@ def build_app(pending, principal=None):
                         yield Checkbox(t("Auto-answer"), id="auto")
             with Horizontal(id="dash_buttons", classes="chrome"):
                 yield Button(t("Open in CLI"), id="b_attach")
+                yield Button(t("Problems"), id="b_problems")
                 yield Button(t("Stop"), variant="error", id="b_stop")
                 yield Button(t("Resume"), variant="primary", id="b_resume")
                 yield Button(t("Remove from the dashboard"), id="b_forget")
@@ -1533,7 +1648,15 @@ def build_app(pending, principal=None):
                     self.entries, self.statuses, self.timings
                 ):
                     coche = "☑" if entry["session"] in self.checked else "☐"
-                    table.add_row(coche, *status_cells(entry, st, tps))
+                    table.add_row(
+                        coche,
+                        *status_cells(
+                            entry,
+                            st,
+                            tps,
+                            self.problem_states.get(entry["session"]),
+                        ),
+                    )
                 if self.session in sessions:
                     table.move_cursor(row=sessions.index(self.session))
             self.query_one("#resources", Static).update(
@@ -1542,9 +1665,19 @@ def build_app(pending, principal=None):
             # Une session sortie du tableau n'est plus cochée.
             self.checked &= {e["session"] for e in self.all_entries}
             compte = count_line(self.all_statuses)
+            avec_probleme = sum(
+                1
+                for e in self.all_entries
+                if migration_problems.detected(
+                    self.problem_states.get(e["session"])
+                )
+            )
+            if avec_probleme:
+                compte += f" · ⚠ {avec_probleme} {t('with a problem detected')}"
             if self.checked:
                 compte += f" · ☑ {len(self.checked)} {t('checked')}"
             self.query_one("#count", Static).update(Text(compte))
+            self.read_problems()
             self.refresh_modes()
             self.refresh_selected()
 
@@ -1668,6 +1801,8 @@ def build_app(pending, principal=None):
                 self.forget()
             elif bouton == "b_clean":
                 self.clean()
+            elif bouton == "b_problems":
+                self.action_show_problems()
             elif bouton == "b_resume":
                 self.resume()
             elif bouton == "b_check_all":
@@ -1745,6 +1880,51 @@ def build_app(pending, principal=None):
                     no=t("No"),
                 ),
                 reprendre,
+            )
+
+        def read_problems(self):
+            """Met à jour, hors du fil de l'écran, ce que le détecteur
+            relève dans le journal de chaque migration du lot ; repeint la
+            liste quand c'est fait. Une lecture à la fois."""
+            if self.reading_problems:
+                return
+            self.reading_problems = True
+            entrees = list(self.all_entries)
+
+            def travail():
+                etats = {}
+                for entry in entrees:
+                    if entry.get("log"):
+                        etats[entry["session"]] = migration_problems.update(
+                            entry["log"], entry.get("database") or ""
+                        )
+
+                def poser():
+                    change = etats != self.problem_states
+                    self.problem_states = etats
+                    self.reading_problems = False
+                    if change:
+                        self.refresh_all()
+
+                self.app.call_from_thread(poser)
+
+            self.run_worker(
+                travail, thread=True, exclusive=True, group="problems"
+            )
+
+        def action_show_problems(self):
+            """Bouton « Problèmes » ou touche p : la liste de la migration
+            choisie."""
+            entry, _st = self.selected()
+            if entry is None or not entry.get("log"):
+                return
+            etat = self.problem_states.get(entry["session"])
+            if etat is None:
+                etat = migration_problems.update(
+                    entry["log"], entry.get("database") or ""
+                )
+            self.app.push_screen(
+                ProblemsScreen(entry["database"], etat, entry["log"])
             )
 
         def action_toggle_check(self):

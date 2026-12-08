@@ -49,6 +49,10 @@ from script.todo import (  # noqa: E402
     migration_status,
     tmux_session,
 )
+from script.todo.migration_problems import (  # noqa: E402
+    ATTEMPT_MARK,
+    RESUME_MARK,
+)
 from script.todo.todo_upgrade import (  # noqa: E402
     TodoUpgrade,
     database_name_from_file,
@@ -1002,8 +1006,8 @@ def run(argv=None, execv=os.execv):
         os.environ[ENV_AUTO_FILE] = args.auto_file
         os.environ[ENV_PROMPT_FILE] = args.prompt_file
         print(
-            f"\n➤ {t('Resuming the migration of')} {args.database} :"
-            f" {args.resume_in}\n",
+            f"\n{RESUME_MARK}\n➤ {t('Resuming the migration of')}"
+            f" {args.database} : {args.resume_in}\n",
             flush=True,
         )
         os.chdir(args.resume_in)
@@ -1039,7 +1043,8 @@ def run(argv=None, execv=os.execv):
     os.environ[ENV_AUTO_FILE] = args.auto_file
     os.environ[ENV_PROMPT_FILE] = args.prompt_file
     print(
-        f"\n➤ {t('Migration of the database')} {args.database} : {cwd}\n",
+        f"\n{ATTEMPT_MARK}\n➤ {t('Migration of the database')}"
+        f" {args.database} : {cwd}\n",
         flush=True,
     )
     os.chdir(cwd)
