@@ -29,7 +29,8 @@ Version Odoo par défaut : **18.0** (support officiel ERPLibre 1.8.0)
   droit de porter une donnée de client — nom, base, machine, adresse,
   chiffres. Il peut être commité, mais seulement sur un dépôt privé : poussé
   sur un dépôt public, ERPLibre ou un fork, ce qui s'y trouve devient public
-  comme le reste
+  comme le reste. `private/noms_interdits.txt` y donne aux garde-fous les
+  noms à refuser (règle 04)
 - Partout ailleurs — code, commentaires, messages de commit, documentation
   — aucune donnée identifiante, jamais. Ce sont les fichiers qui suivent le
   dépôt en amont. La règle complète, avec l'épreuve qui tranche, est dans

@@ -70,6 +70,14 @@ pleinement qualifiée. Un miroir de paquets nommé dans un commentaire y
 répond, et se confirme d'un coup d'œil ; l'absence de signal ne prouve rien
 sur les noms.
 
+Les noms qu'aucune forme ne trahit — client, base, VM, hôte — viennent de
+`private/noms_interdits.txt`, que lisent `check_comment_hygiene.py` et le
+hook `commit-msg` : un terme par ligne, `#` en tête de ligne pour un
+commentaire, comparé sans casse comme une sous-chaîne, si bien qu'un terme
+trop court signale des mots ordinaires. Sans ce fichier, aucun nom de client
+n'est reconnu. Il contient les noms mêmes à cacher : il reste sous `private/`,
+versionné seulement sur un dépôt privé.
+
 Trois exemples pris dans ce dépôt, leurs noms propres masqués — une règle qui
 interdit de nommer ne se cite pas elle-même en clair.
 

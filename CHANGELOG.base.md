@@ -730,7 +730,7 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The configuration generation warns about a manifest project that lacks the `odoo<V>` group and about a private repository the merged manifest does not hold yet, both left out of `addons_path`, and prints the fix for each
 - `make db_restore_prod_client` requires `BACKUP=<path>`, takes `DB=` (`prod_client` by default), and follows TODO's chain into `<DB>_neutralize`: `db_restore.py --ignore_cache`, with `--neutralize` from Odoo 16, then `update_prod_to_dev.sh`. `migrate_prod_to_test.sh` hands over to `update_prod_to_dev.sh`
 - Work goes on `dev/<name>` branches merged into `master` with `--no-ff`. The deployment forms offer `master` after the checkout's branch, and the NixOS long test clones `master` by default
-- `private/` is versioned on a private repository only, never pushed to the public ERPLibre repository.
+- `private/` is versioned on a private repository only, never pushed to the public ERPLibre repository. `private/noms_interdits.txt` lists, one per line, the customer, database, VM and host names that `script/analyse/check_comment_hygiene.py` reports in comments and the `commit-msg` hook refuses in a commit message
 
 <!-- [fr] -->
 
@@ -888,7 +888,7 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - La génération de la configuration avertit d'un projet de manifeste sans le groupe `odoo<V>` et d'un dépôt privé que le manifeste fusionné ne porte pas encore, tous deux écartés d'`addons_path`, et affiche le correctif de chacun
 - `make db_restore_prod_client` exige `BACKUP=<chemin>`, prend `DB=` (`prod_client` par défaut) et suit la chaîne de TODO vers `<DB>_neutralize` : `db_restore.py --ignore_cache`, avec `--neutralize` dès Odoo 16, puis `update_prod_to_dev.sh`. `migrate_prod_to_test.sh` passe la main à `update_prod_to_dev.sh`
 - Le travail se fait sur des branches `dev/<nom>` fusionnées dans `master` par `--no-ff`. Les formulaires de déploiement proposent `master` après la branche du checkout, et le long test NixOS clone `master` par défaut
-- `private/` se versionne sur un dépôt privé seulement, jamais poussé vers le dépôt public d'ERPLibre.
+- `private/` se versionne sur un dépôt privé seulement, jamais poussé vers le dépôt public d'ERPLibre. `private/noms_interdits.txt` donne, un par ligne, les noms de client, de base, de VM et d'hôte que `script/analyse/check_comment_hygiene.py` signale dans les commentaires et que le hook `commit-msg` refuse dans un message de commit
 
 <!-- [en] -->
 ## Fixed
