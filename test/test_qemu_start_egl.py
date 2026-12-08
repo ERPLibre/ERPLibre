@@ -187,6 +187,9 @@ class LeDiagnostic(unittest.TestCase):
         # La proposition d'outils a ses propres tests : ici elle ne ferait
         # qu'attendre une réponse que personne ne donne.
         self.todo._qemu_diag_offer_tools = lambda: False
+        # Le rapport se propose ensuite à l'écran : sans réponse fournie,
+        # input() attendrait sur une entrée standard restée ouverte.
+        self.todo._qemu_diag_show = lambda chemin, texte: None
         self.lances = []
 
     def _lancer(self, tmp):

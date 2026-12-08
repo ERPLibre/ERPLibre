@@ -42,7 +42,7 @@ class FauxRunner:
         self.use_sudo = False
         self.appels = []
 
-    def run(self, cmd, *, privileged=False, check=True, capture=False):
+    def run(self, cmd, *, privileged=False, check=True, capture=False, echo=True):
         self.appels.append((list(cmd), privileged, check, capture))
         return (0, "") if capture else None
 
@@ -102,6 +102,35 @@ class VirtinstEnv(unittest.TestCase):
             [(["rm", "-rf", "--", str(d)], True, False, True)],
             self.runner.appels,
         )
+        os.rmdir(d)
+
+    def test_a_dead_terminal_neither_blocks_the_rm_nor_replaces_the_exit(self):
+        """Un SIGHUP ferme le terminal : le « $ rm » affiché ne lève pas."""
+
+        class TerminalMort(io.StringIO):
+            def write(self, _texte):
+                raise OSError(5, "Input/output error")
+
+        class Affiche(FauxRunner):
+            def run(self, cmd, **kw):
+                print("  $ sudo " + " ".join(cmd))
+                return super().run(cmd, **kw)
+
+        runner = Affiche()
+        stdout = sys.stdout
+        with (
+            mock.patch.object(
+                DQ.shutil, "rmtree", side_effect=PermissionError(13, "refus")
+            ),
+            mock.patch.object(sys, "stdout", TerminalMort()),
+            self.assertRaises(SystemExit) as cm,
+        ):
+            with DQ.virtinst_env(runner) as env:
+                d = _dossier(env)
+                raise SystemExit(129)
+        self.assertEqual(129, cm.exception.code)
+        self.assertEqual(["rm", "-rf", "--", str(d)], runner.appels[0][0])
+        self.assertIs(stdout, sys.stdout)
         os.rmdir(d)
 
     def test_without_a_creatable_directory_the_prefix_is_empty(self):

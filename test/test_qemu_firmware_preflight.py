@@ -100,12 +100,13 @@ XML_SONDE = """<domain type="kvm">
 class FauxRunner:
     """Retient chaque appel et répond selon la sous-commande virsh."""
 
-    def __init__(self, reponses=None, leve=None, dry_run=False):
+    def __init__(self, reponses=None, leve=None, dry_run=False, sudo=True):
         self.dry_run = dry_run
-        self.use_sudo = False
+        self.use_sudo = sudo
         self.reponses = {"print-xml": (0, XML), **(reponses or {})}
         self.leve = leve or {}
         self.appels = []
+        self.echos = {}
 
     @staticmethod
     def sous_commande(cmd):
@@ -118,14 +119,19 @@ class FauxRunner:
                 return mot
         return "?"
 
-    def run(self, cmd, *, privileged=False, check=True, capture=False):
+    def run(self, cmd, *, privileged=False, check=True, capture=False, echo=True):
         sc = self.sous_commande(cmd)
         self.appels.append((sc, list(cmd), privileged, check, capture))
+        self.echos[sc] = echo
         if sc in self.leve:
             raise self.leve[sc]()
         if self.dry_run:
             return (0, "") if capture else None
-        return self.reponses.get(sc, (0, ""))
+        code, sortie = self.reponses.get(sc, (0, ""))
+        # Comme Runner : la sortie capturée s'affiche sauf avec echo=False.
+        if sortie and echo:
+            print(sortie)
+        return code, sortie
 
     def faits(self):
         return [a[0] for a in self.appels]
@@ -133,6 +139,7 @@ class FauxRunner:
 
 def _sonder(runner):
     with (
+        mock.patch.object(DQ.time, "sleep"),
         mock.patch.object(DQ.shutil, "which", return_value="/bin/timeout"),
         mock.patch.object(DQ, "virtinst_env", lambda _r: nullcontext(["env"])),
         mock.patch.object(DQ, "sonde_nom", return_value="erplibre-fwprobe-x"),
@@ -227,7 +234,15 @@ class SondeCmd(unittest.TestCase):
             dry_run = False
             use_sudo = False
 
-            def run(self, cmd, *, privileged=False, check=True, capture=False):
+            def run(
+                self,
+                cmd,
+                *,
+                privileged=False,
+                check=True,
+                capture=False,
+                echo=True,
+            ):
                 lances.append(list(cmd))
                 return (0, "") if capture else None
 
@@ -378,9 +393,16 @@ class SondeFirmware(unittest.TestCase):
         self.assertEqual(["destroy", nom], par_nom["destroy"][1][-2:])
         self.assertEqual(["undefine", nom, "--nvram"], par_nom["undefine"][1][-3:])
         rm = par_nom["rm"][1]
-        self.assertIn(f"/var/log/libvirt/qemu/{nom}.log", rm)
-        self.assertIn(f"/var/lib/libvirt/qemu/nvram/{nom}_VARS.fd", rm)
-        self.assertIn(f"/var/lib/libvirt/qemu/nvram/{nom}_VARS.qcow2", rm)
+        self.assertEqual(
+            [
+                "rm",
+                "-f",
+                f"/var/log/libvirt/qemu/{nom}.log",
+                f"/var/lib/libvirt/qemu/nvram/{nom}_VARS.fd",
+                f"/var/lib/libvirt/qemu/nvram/{nom}_VARS.qcow2",
+            ],
+            rm,
+        )
         for sc in ("destroy", "undefine", "rm"):
             self.assertFalse(par_nom[sc][3], sc)
             self.assertTrue(par_nom[sc][4], sc)
@@ -450,6 +472,257 @@ class SondeFirmware(unittest.TestCase):
     def test_without_timeout_binary_the_command_is_bare(self):
         with mock.patch.object(DQ.shutil, "which", return_value=None):
             self.assertEqual(["virsh", "x"], DQ.sonde_borne(["virsh", "x"]))
+
+
+class SondeRobuste(unittest.TestCase):
+    """Avertissements de sudo, define interrompu, signaux, sans sudo."""
+
+    def test_sudo_warning_before_domstate_is_not_a_refusal(self):
+        runner = FauxRunner(
+            {
+                "domstate": (
+                    0,
+                    "sudo: unable to resolve host hote-essai: Name or service"
+                    " not known\nrunning\n",
+                )
+            }
+        )
+        self.assertEqual((True, ""), _sonder(runner))
+
+    def test_last_line_paused_is_accepted(self):
+        runner = FauxRunner({"domstate": (0, "avertissement\npaused\n")})
+        self.assertTrue(_sonder(runner)[0])
+
+    def test_define_timeout_cleans_up_when_libvirt_kept_it(self):
+        runner = FauxRunner({"define": (124, "")})
+        ok, sortie = _sonder(runner)
+        self.assertFalse(ok)
+        self.assertIn(DQ.SONDE_DEPASSEE, sortie)
+        self.assertEqual(
+            ["domstate", "destroy", "undefine", "rm"],
+            runner.faits()[runner.faits().index("define") + 1 :],
+        )
+
+    def test_define_timeout_without_domain_touches_nothing(self):
+        runner = FauxRunner({"define": (124, ""), "domstate": (1, "")})
+        _sonder(runner)
+        relectures = ["domstate"] * len(DQ.SONDE_RELECTURES)
+        self.assertEqual(["print-xml", "define", *relectures], runner.faits())
+
+    def test_define_registered_late_is_still_removed(self):
+        class Tardif(FauxRunner):
+            """libvirtd enregistre le domaine après la première relecture."""
+
+            lectures = 0
+
+            def run(self, cmd, **kw):
+                if self.sous_commande(cmd) == "domstate":
+                    Tardif.lectures += 1
+                    self.reponses["domstate"] = (
+                        (1, "") if Tardif.lectures == 1 else (0, "shut off\n")
+                    )
+                return super().run(cmd, **kw)
+
+        runner = Tardif({"define": (124, "")})
+        _sonder(runner)
+        self.assertEqual(
+            ["domstate", "domstate", "destroy", "undefine", "rm"],
+            runner.faits()[runner.faits().index("define") + 1 :],
+        )
+
+    def test_define_refused_never_looks_the_name_up(self):
+        runner = FauxRunner({"define": (1, "error: domain already exists")})
+        _sonder(runner)
+        self.assertEqual(["print-xml", "define"], runner.faits())
+
+    def test_interrupted_define_is_cleaned_up_and_reraised(self):
+        runner = FauxRunner(
+            {"domstate": (0, "shut off\n")}, leve={"define": KeyboardInterrupt}
+        )
+        with self.assertRaises(KeyboardInterrupt):
+            _sonder(runner)
+        self.assertEqual(
+            ["print-xml", "define", "domstate", "destroy", "undefine", "rm"],
+            runner.faits(),
+        )
+
+    @unittest.skipUnless(hasattr(DQ.signal, "SIGTERM"), "SIGTERM requis")
+    def test_sigterm_during_probe_cleans_up_then_exits(self):
+        avant = DQ.signal.getsignal(DQ.signal.SIGTERM)
+
+        class Tue(FauxRunner):
+            def run(self, cmd, **kw):
+                res = super().run(cmd, **kw)
+                if self.sous_commande(cmd) == "start":
+                    os.kill(os.getpid(), DQ.signal.SIGTERM)
+                return res
+
+        runner = Tue({"domstate": (0, "running\n")})
+        with self.assertRaises(SystemExit) as cm:
+            _sonder(runner)
+        self.assertEqual(128 + DQ.signal.SIGTERM, cm.exception.code)
+        self.assertEqual(
+            ["destroy", "undefine", "rm"],
+            runner.faits()[runner.faits().index("start") + 1 :],
+        )
+        self.assertEqual(avant, DQ.signal.getsignal(DQ.signal.SIGTERM))
+
+    def test_without_sudo_the_log_is_left_and_named(self):
+        runner = FauxRunner({"domstate": (0, "running\n")}, sudo=False)
+        tampon = io.StringIO()
+        with (
+            mock.patch.object(DQ.os, "geteuid", return_value=1000),
+            mock.patch.object(DQ.os.path, "exists", return_value=True),
+            mock.patch.object(DQ.shutil, "which", return_value="/bin/timeout"),
+            mock.patch.object(DQ, "virtinst_env", lambda _r: nullcontext(["env"])),
+            mock.patch.object(DQ, "sonde_nom", return_value="erplibre-fwprobe-x"),
+            redirect_stdout(tampon),
+        ):
+            ok, _ = DQ.sonde_firmware("ubuntu24.04", ["--boot", "u"], runner)
+        self.assertTrue(ok)
+        self.assertNotIn("rm", runner.faits())
+        self.assertIn("/var/log/libvirt/qemu/erplibre-fwprobe-x.log", tampon.getvalue())
+
+    def test_without_sudo_no_message_when_no_log_exists(self):
+        runner = FauxRunner({"start": (1, "refus")}, sudo=False)
+        tampon = io.StringIO()
+        with (
+            mock.patch.object(DQ.os, "geteuid", return_value=1000),
+            mock.patch.object(DQ.os.path, "exists", return_value=False),
+            mock.patch.object(DQ.shutil, "which", return_value="/bin/timeout"),
+            mock.patch.object(DQ, "virtinst_env", lambda _r: nullcontext(["env"])),
+            mock.patch.object(DQ, "sonde_nom", return_value="erplibre-fwprobe-x"),
+            redirect_stdout(tampon),
+        ):
+            DQ.sonde_firmware("ubuntu24.04", ["--boot", "u"], runner)
+        self.assertNotIn("Journal de sonde", tampon.getvalue())
+
+    @unittest.skipUnless(hasattr(DQ.signal, "SIGTERM"), "SIGTERM requis")
+    def test_sigterm_during_cleanup_finishes_it_then_exits(self):
+        avant = DQ.signal.getsignal(DQ.signal.SIGTERM)
+
+        class TueAuRetrait(FauxRunner):
+            def run(self, cmd, **kw):
+                res = super().run(cmd, **kw)
+                if self.sous_commande(cmd) == "destroy":
+                    os.kill(os.getpid(), DQ.signal.SIGTERM)
+                return res
+
+        runner = TueAuRetrait({"domstate": (0, "running\n")})
+        with self.assertRaises(SystemExit) as cm:
+            _sonder(runner)
+        self.assertEqual(128 + DQ.signal.SIGTERM, cm.exception.code)
+        self.assertEqual(
+            ["destroy", "undefine", "rm"],
+            runner.faits()[runner.faits().index("domstate") + 1 :],
+        )
+        self.assertEqual(avant, DQ.signal.getsignal(DQ.signal.SIGTERM))
+
+    @unittest.skipUnless(hasattr(DQ.signal, "SIGTERM"), "SIGTERM requis")
+    def test_signal_during_cleanup_never_replaces_the_original_error(self):
+        class Tue(FauxRunner):
+            def run(self, cmd, **kw):
+                res = super().run(cmd, **kw)
+                if self.sous_commande(cmd) == "destroy":
+                    os.kill(os.getpid(), DQ.signal.SIGTERM)
+                return res
+
+        runner = Tue({"domstate": (0, "running\n")}, leve={"start": KeyError})
+        with self.assertRaises(KeyError):
+            _sonder(runner)
+
+    @unittest.skipUnless(hasattr(DQ.signal, "SIGTERM"), "SIGTERM requis")
+    def test_signal_at_the_first_handler_change_of_the_finally_is_noted(self):
+        """Un SIGTERM servi au premier signal.signal du « finally » : sur un
+        échange de gestionnaires, le gestionnaire qui lève serait encore là
+        et le retrait sauté ; après la bascule, il est noté."""
+        avant = DQ.signal.getsignal(DQ.signal.SIGTERM)
+        vrai_signal = DQ.signal.signal
+        armee = []
+
+        def signal_et_tir(num, gestionnaire):
+            if armee and not armee.pop():
+                os.kill(os.getpid(), DQ.signal.SIGTERM)
+            return vrai_signal(num, gestionnaire)
+
+        class Arme(FauxRunner):
+            def run(self, cmd, **kw):
+                res = super().run(cmd, **kw)
+                if self.sous_commande(cmd) == "domstate":
+                    armee.append(False)
+                return res
+
+        runner = Arme({"domstate": (0, "running\n")})
+        with (
+            mock.patch.object(DQ.signal, "signal", signal_et_tir),
+            self.assertRaises(SystemExit) as cm,
+        ):
+            _sonder(runner)
+        self.assertEqual(128 + DQ.signal.SIGTERM, cm.exception.code)
+        self.assertEqual(
+            ["destroy", "undefine", "rm"],
+            runner.faits()[runner.faits().index("domstate") + 1 :],
+        )
+        self.assertEqual(avant, DQ.signal.getsignal(DQ.signal.SIGTERM))
+
+    @unittest.skipUnless(hasattr(DQ.signal, "SIGTERM"), "SIGTERM requis")
+    def test_switched_handler_notes_instead_of_raising(self):
+        """La bascule de _poser_signaux fait noter le signal, d'un seul geste."""
+        avant = DQ.signal.getsignal(DQ.signal.SIGTERM)
+        bascule = [None]
+        anciens = DQ.Defaire._poser_signaux(bascule)
+        self.addCleanup(DQ.rendre_signaux, anciens)
+        gestionnaire = DQ.signal.getsignal(DQ.signal.SIGTERM)
+        bascule[0] = recus = []
+        gestionnaire(DQ.signal.SIGTERM, None)
+        gestionnaire(DQ.signal.SIGTERM, None)
+        self.assertEqual([DQ.signal.SIGTERM] * 2, recus)
+        bascule[0] = None
+        with self.assertRaises(SystemExit) as cm:
+            gestionnaire(DQ.signal.SIGTERM, None)
+        self.assertEqual(128 + DQ.signal.SIGTERM, cm.exception.code)
+        DQ.rendre_signaux(anciens)
+        self.assertEqual(avant, DQ.signal.getsignal(DQ.signal.SIGTERM))
+
+    def test_cleanup_error_never_masks_the_result(self):
+        runner = FauxRunner({"domstate": (0, "running\n")}, leve={"destroy": OSError})
+        self.assertEqual((True, ""), _sonder(runner))
+
+
+class SondeSilencieuse(unittest.TestCase):
+    """Le XML du domaine jetable ne s'affiche qu'en cas d'échec."""
+
+    def _sonder_et_lire(self, runner):
+        tampon = io.StringIO()
+        with (
+            mock.patch.object(DQ.shutil, "which", return_value="/bin/timeout"),
+            mock.patch.object(DQ, "virtinst_env", lambda _r: nullcontext(["env"])),
+            mock.patch.object(DQ, "sonde_nom", return_value="erplibre-fwprobe-x"),
+            redirect_stdout(tampon),
+        ):
+            ok, sortie = DQ.sonde_firmware("ubuntu24.04", ["--boot", "u"], runner)
+        return ok, sortie, tampon.getvalue()
+
+    def test_success_keeps_the_xml_off_screen(self):
+        runner = FauxRunner({"domstate": (0, "running\n")})
+        ok, _, ecran = self._sonder_et_lire(runner)
+        self.assertTrue(ok)
+        self.assertNotIn("<domain", ecran)
+        self.assertIs(False, runner.echos["print-xml"])
+        self.assertIs(True, runner.echos["start"])
+
+    def test_print_xml_failure_shows_what_virt_install_said(self):
+        runner = FauxRunner({"print-xml": (1, "ERROR  osinfo inconnu\n")})
+        ok, sortie, ecran = self._sonder_et_lire(runner)
+        self.assertFalse(ok)
+        self.assertIn("osinfo inconnu", sortie)
+        self.assertEqual(1, ecran.count("osinfo inconnu"))
+
+    def test_output_without_domain_is_shown(self):
+        runner = FauxRunner({"print-xml": (0, "avertissement seul")})
+        ok, _, ecran = self._sonder_et_lire(runner)
+        self.assertFalse(ok)
+        self.assertIn("avertissement seul\n", ecran)
 
 
 class Preflight(unittest.TestCase):

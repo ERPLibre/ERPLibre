@@ -841,12 +841,11 @@ def run_deploy_form(ctx, run_app: bool = True):
             """(Re)construit le panneau droit.
 
             Le verrou couvre TOUT le montage : poser « value= » sur un Select
-            fait émettre un Changed à Textual, que on_select_changed prenait
-            pour une saisie. Résultat mesuré — les trois champs de CHAQUE VM
-            recevaient une surcharge dès l'affichage, le profil x1..x4 ne
-            pouvait plus rien changer, et toutes les lignes portaient la
-            marque ✎. Il est relâché après le rafraîchissement, une fois ces
-            messages consommés."""
+            fait émettre un Changed à Textual, qu'on_select_changed prendrait
+            pour une saisie : les trois champs de CHAQUE VM recevraient une
+            surcharge dès l'affichage, le profil x1..x4 ne changerait plus
+            rien, et toutes les lignes porteraient la marque ✎. Il est relâché
+            après le rafraîchissement, une fois ces messages consommés."""
             self._syncing = True
             self._gen += 1
             plan = self.query_one("#plan", VerticalScroll)
@@ -1111,8 +1110,8 @@ def run_deploy_form(ctx, run_app: bool = True):
                     return
                 # Poser « value= » au montage fait émettre un Changed que
                 # Textual délivre APRÈS coup : un verrou temporel ne l'attrape
-                # pas — mesuré, les trois champs de chaque VM se retrouvaient
-                # surchargés dès l'affichage et le profil x1..x4 devenait
+                # pas. Pris pour une saisie, il surchargerait les trois champs
+                # de chaque VM dès l'affichage et rendrait le profil x1..x4
                 # inopérant. On compare donc à ce que le modèle dit déjà : une
                 # valeur identique n'est pas une saisie, c'est l'écho.
                 #

@@ -1405,9 +1405,44 @@ def run_watched(
                 except subprocess.TimeoutExpired:
                     watch.check()
         except:  # noqa: E722 — KeyboardInterrupt compris, comme subprocess.run
-            proc.kill()
+            arreter_enfant(proc)
             raise
     return proc.returncode, sortie or ""
+
+
+def arreter_enfant(proc: subprocess.Popen, delai: float = 10) -> None:
+    """Arrête `proc` : SIGTERM, puis SIGKILL après `delai` secondes.
+
+    SIGTERM d'abord, parce que « timeout » et sudo le relaient à leur enfant
+    et le laissent sortir : un SIGKILL direct tuerait sudo ou timeout seuls,
+    et la commande qu'ils lancent (virsh, virt-install) continuerait sans
+    parent. SIGCONT suit SIGTERM : un processus arrêté par le noyau (état T)
+    ne recevrait le SIGTERM qu'une fois relancé. SIGCONT passe par
+    send_signal, qui ne signale pas un enfant déjà récupéré : son pid, libre,
+    peut appartenir à un autre processus. Une seconde interruption pendant
+    l'attente envoie SIGKILL tout de suite, puis remonte. Un processus qu'on
+    n'a pas le droit de signaler, ou déjà parti, est laissé tel quel :
+    l'exception en cours prime.
+    """
+    try:
+        proc.terminate()
+        try:
+            proc.send_signal(signal.SIGCONT)
+        except OSError:
+            pass
+        try:
+            proc.wait(timeout=delai)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+        except BaseException:
+            try:
+                proc.kill()
+            except OSError:
+                pass
+            raise
+    except OSError:
+        pass
 
 
 # --------------------------------------------------------------------------- #
@@ -1452,6 +1487,7 @@ class Runner:
         privileged: bool = False,
         check: bool = True,
         capture: bool = False,
+        echo: bool = True,
     ):
         """Lance la commande. `capture` rend (code, sortie) au lieu de sortir.
 
@@ -1459,7 +1495,8 @@ class Runner:
         voulu partout où il n'y a rien à rattraper. Avec, l'appelant décide —
         seul l'appel qui SAIT réessayer autrement doit le demander. Un
         descendant arrêté par le noyau est signalé, jamais relancé : voir
-        run_watched().
+        run_watched(). `echo` à False tait la sortie capturée : l'appelant
+        la reçoit et décide de l'afficher.
         """
         cmd, stdin = detach_from_terminal(cmd)
         if privileged and self.use_sudo:
@@ -1474,7 +1511,7 @@ class Runner:
         if capture:
             # La sortie est réaffichée telle quelle : le journal garde tout,
             # et l'appelant peut lire ce que l'outil a dit.
-            if sortie:
+            if sortie and echo:
                 print(sortie, end="")
             return code, sortie
         if check and code != 0:
@@ -3433,6 +3470,11 @@ SONDE_MEMOIRE = 512  # Mio
 # Plafond, en secondes, de CHAQUE appel virt-install/virsh de la sonde, posé
 # par « timeout » de coreutils.
 SONDE_DELAI = 60
+# Pauses, en secondes, avant chaque lecture de « virsh domstate » qui suit un
+# « define » borné ou interrompu : libvirtd peut finir d'enregistrer le
+# domaine après la mort du client virsh, et c'est justement quand il est
+# lent que le define dépasse son délai.
+SONDE_RELECTURES = (0, 2, 5)
 # libvirt garde le journal QEMU d'un domaine après « undefine ». Le nvram
 # qu'un démarrage UEFI crée suit le nom du domaine, et reste aussi quand le
 # démarrage échoue : virt-install retire alors le domaine, pas son nvram.
@@ -6428,6 +6470,41 @@ class _SortieTolerante:
         return getattr(self._flux, nom)
 
 
+@contextlib.contextmanager
+def sortie_tolerante():
+    """Le temps du bloc, sys.stdout est une _SortieTolerante.
+
+    Pour ce qui s'exécute pendant une annulation ou un retrait : un message
+    perdu sur un terminal fermé ne doit ni empêcher le nettoyage, ni
+    remplacer l'exception en route. Rend sys.stdout tel qu'il était.
+    """
+    stdout = sys.stdout
+    if stdout is not None and not isinstance(stdout, _SortieTolerante):
+        sys.stdout = _SortieTolerante(stdout)
+    try:
+        yield
+    finally:
+        sys.stdout = stdout
+
+
+def ignorer_signaux(anciens: dict) -> None:
+    """Passe à SIG_IGN les signaux de `anciens` (clé = numéro)."""
+    for num in anciens:
+        try:
+            signal.signal(num, signal.SIG_IGN)
+        except (ValueError, OSError):
+            pass
+
+
+def rendre_signaux(anciens: dict) -> None:
+    """Remet les gestionnaires de `anciens` ; None redevient SIG_DFL."""
+    for num, ancien in anciens.items():
+        try:
+            signal.signal(num, signal.SIG_DFL if ancien is None else ancien)
+        except (ValueError, OSError):
+            pass
+
+
 class Defaire:
     """Défait ce que CE lancement a créé s'il s'arrête avant le domaine.
 
@@ -6495,7 +6572,7 @@ class Defaire:
             self._rendre_signaux()
 
     @staticmethod
-    def _poser_signaux() -> dict:
+    def _poser_signaux(releve: list | None = None) -> dict:
         """Fait de SIGHUP et SIGTERM un SystemExit(128 + signal).
 
         Le premier signal lève, les suivants sont sans effet ; __exit__ les
@@ -6503,12 +6580,21 @@ class Defaire:
         (« nohup »). Hors du fil principal, signal.signal lève ValueError :
         rien n'est posé. Même geste que TODO._qemu_signaux_de_sortie, recopié
         parce que ce script reste autonome.
+
+        `releve`, une liste à un élément, d'abord None : dès que l'appelant y
+        pose une liste, chaque signal y est ajouté au lieu de lever. Une seule
+        affectation bascule ainsi les deux signaux à la fois ; un échange de
+        gestionnaires laisserait entre deux appels à signal.signal une
+        fenêtre où le signal lève encore.
         """
         if threading.current_thread() is not threading.main_thread():
             return {}
         deja: list[int] = []
 
         def sortir(signum, _frame):
+            if releve is not None and releve[0] is not None:
+                releve[0].append(signum)
+                return
             if deja:
                 return
             deja.append(signum)
@@ -6527,19 +6613,11 @@ class Defaire:
 
     def _ignorer_signaux(self) -> None:
         """Passe à SIG_IGN les signaux que __enter__ a pris en charge."""
-        for num in self._signaux:
-            try:
-                signal.signal(num, signal.SIG_IGN)
-            except (ValueError, OSError):
-                pass
+        ignorer_signaux(self._signaux)
 
     def _rendre_signaux(self) -> None:
         """Remet les gestionnaires d'avant ; None redevient SIG_DFL."""
-        for num, ancien in self._signaux.items():
-            try:
-                signal.signal(num, signal.SIG_DFL if ancien is None else ancien)
-            except (ValueError, OSError):
-                pass
+        rendre_signaux(self._signaux)
         self._signaux = {}
 
     def _annuler(self) -> None:
@@ -7002,8 +7080,8 @@ def virtinst_env(runner: Runner):
     Le retrait essaie shutil.rmtree, silencieux ; ce que virt-install a
     écrit sous sudo appartient à root, et un « rm -rf » privilégié finit
     alors le travail, check=False pour ne jamais masquer l'erreur de
-    virt-install. Sans répertoire créable, le préfixe est vide : virt-install
-    garde son HOME.
+    virt-install, et sous sortie_tolerante(). Sans répertoire créable, le
+    préfixe est vide : virt-install garde son HOME.
     """
     try:
         dossier = tempfile.mkdtemp(prefix="erplibre-virtinst-", dir=VIRTINST_RACINE)
@@ -7016,12 +7094,16 @@ def virtinst_env(runner: Runner):
         try:
             shutil.rmtree(dossier)
         except OSError:
-            runner.run(
-                ["rm", "-rf", "--", dossier],
-                privileged=True,
-                check=False,
-                capture=True,
-            )
+            # Le bloc peut finir sur un SIGHUP, terminal déjà fermé : le
+            # « $ rm » affiché ne doit ni empêcher le rm, ni remplacer
+            # l'exception en route.
+            with sortie_tolerante():
+                runner.run(
+                    ["rm", "-rf", "--", dossier],
+                    privileged=True,
+                    check=False,
+                    capture=True,
+                )
 
 
 def sonde_nom() -> str:
@@ -7114,6 +7196,17 @@ def sonde_cause(sortie: str) -> str:
     return ""
 
 
+def derniere_ligne(sortie: str) -> str:
+    """La dernière ligne non vide de `sortie`, sans ses blancs ; '' sinon.
+
+    En capture, Runner mêle stderr à stdout : un avertissement de sudo
+    (« unable to resolve host », « setrlimit ») précède alors la réponse de
+    la commande, qui reste la dernière ligne.
+    """
+    lignes = [ligne.strip() for ligne in sortie.splitlines() if ligne.strip()]
+    return lignes[-1] if lignes else ""
+
+
 def sonde_firmware(
     osinfo: str, amorcage: list[str], runner: Runner
 ) -> tuple[bool, str]:
@@ -7122,62 +7215,148 @@ def sonde_firmware(
     Rend (True, '') quand libvirt le met en marche, (False, sortie) sinon,
     `sortie` étant ce que l'outil fautif a répondu. Trois étapes :
     « virt-install --print-xml », « virsh define », « virsh start », puis
-    « virsh domstate » sous locale C, qui doit répondre running ou paused.
+    « virsh domstate » sous locale C, dont la dernière ligne doit être
+    running ou paused.
 
-    Le retrait — destroy, « undefine --nvram », rm du journal QEMU et du
-    nvram — n'a lieu que si « define » a réussi : un domaine homonyme
-    préexistant n'est jamais touché. Il tourne dans un « finally », donc
-    après un échec comme après Ctrl+C. En dry-run, seule la première
-    commande est affichée, et rien n'est retiré.
+    Le retrait — destroy, « undefine --nvram », rm du journal QEMU — a lieu
+    si « define » a réussi, ou s'il a été interrompu ou borné par le délai
+    et que « virsh domstate » trouve ensuite le domaine : libvirt a pu
+    l'enregistrer. Un « define » refusé (domaine homonyme) ne retire rien.
+    Le retrait tourne dans un « finally », donc après un échec, Ctrl+C,
+    SIGTERM ou SIGHUP : ces deux signaux deviennent SystemExit(128 + n)
+    pendant la sonde ; reçus pendant le retrait, ils sont notés et relevés
+    à sa fin. Sans sudo ni root, le journal QEMU, à root, n'est pas
+    supprimable : il reste, et le menu de nettoyage QEMU le propose. En
+    dry-run, seule la première commande est affichée, et rien n'est retiré.
     """
     nom = sonde_nom()
     virsh = ["virsh", "--connect", LIBVIRT_URI]
     defini = False
+    # Vrai pendant un « define » dont l'issue reste à constater.
+    define_incertain = False
 
-    def lancer(cmd: list[str], delai: int = SONDE_DELAI, check: bool = True):
+    def lancer(
+        cmd: list[str],
+        delai: int = SONDE_DELAI,
+        check: bool = True,
+        echo: bool = True,
+    ):
         return runner.run(
-            sonde_borne(cmd, delai), privileged=True, check=check, capture=True
+            sonde_borne(cmd, delai),
+            privileged=True,
+            check=check,
+            capture=True,
+            echo=echo,
         )
 
     def depasse(code: int) -> str:
         return f"\n{SONDE_DEPASSEE}" if code in (124, 137) else ""
 
+    # bascule[0] passe de None à la liste des signaux reçus au début du
+    # retrait : à partir de là, ils sont notés au lieu de lever.
+    bascule: list = [None]
+    signaux = Defaire._poser_signaux(bascule)
+    # Vrai quand une exception sort du corps : un signal noté pendant le
+    # retrait ne la remplace pas.
+    en_route = False
     try:
+        # Le XML du domaine jetable, une centaine de lignes, ne s'affiche
+        # que si virt-install échoue : c'est alors l'explication.
         with virtinst_env(runner) as env:
-            code, out = lancer(env + sonde_xml_cmd(nom, osinfo, amorcage))
+            code, out = lancer(env + sonde_xml_cmd(nom, osinfo, amorcage), echo=False)
         if runner.dry_run:
             return True, ""
         xml = xml_du_domaine(out)
         if code != 0 or not xml:
+            if out:
+                print(out, end="" if out.endswith("\n") else "\n")
             return False, out + depasse(code)
         with fichier_xml_temporaire(xml, prefixe=SONDE_PREFIXE) as chemin:
+            define_incertain = True
             code, out = lancer(virsh + ["define", chemin])
+        # Un refus net de libvirt n'a rien enregistré ; un délai dépassé,
+        # peut-être. « defini » se pose AVANT que « define_incertain » tombe :
+        # à tout instant, l'un des deux couvre un domaine enregistré.
+        defini = code == 0
+        define_incertain = code in (124, 137)
         if code != 0:
             return False, out + depasse(code)
-        defini = True
         code, out = lancer(virsh + ["start", nom])
         if code != 0:
             return False, out + depasse(code)
         # virsh traduit l'état : « running » n'est lisible que sous locale C.
         code, etat = lancer(["env", "LC_ALL=C", "LANG=C"] + virsh + ["domstate", nom])
-        if code != 0 or etat.strip() not in ("running", "paused"):
+        if code != 0 or derniere_ligne(etat) not in ("running", "paused"):
             return False, etat + depasse(code)
         return True, ""
+    except BaseException:
+        en_route = True
+        raise
     finally:
-        if defini:
-            lancer(virsh + ["destroy", nom], 20, check=False)
-            lancer(virsh + ["undefine", nom, "--nvram"], 20, check=False)
+        # Un signal reçu pendant le retrait ne le coupe pas : il est noté,
+        # puis relevé une fois le retrait fini, si aucune exception n'est
+        # déjà en route. La bascule est la PREMIÈRE instruction du bloc, sans
+        # appel : aucun gestionnaire ne s'exécute entre la fin du corps et
+        # elle. Un terminal fermé ne fait pas échouer le retrait sur un
+        # « $ cmd » affiché.
+        bascule[0] = recus = []
+        try:
+            with sortie_tolerante():
+                sonde_retirer(nom, defini, define_incertain, runner, lancer)
+        finally:
+            rendre_signaux(signaux)
+        if recus and not en_route:
+            raise SystemExit(128 + recus[0])
+
+
+def sonde_retirer(nom, defini, define_incertain, runner, lancer) -> None:
+    """Le retrait du domaine de sonde `nom`, sans jamais lever.
+
+    `define_incertain` : « define » interrompu ou borné ; le domaine n'est
+    retiré que si « virsh domstate » le trouve, relu après chaque pause de
+    SONDE_RELECTURES. Un enregistrement plus tardif encore laisse le
+    domaine, que le menu de nettoyage QEMU retrouve. Une erreur pendant le
+    retrait l'abandonne en silence : l'issue de la sonde prime, et le menu
+    de nettoyage QEMU retrouve les domaines de sonde restés définis. Un
+    Ctrl+C, lui, remonte : l'utilisateur veut s'arrêter.
+    """
+    virsh = ["virsh", "--connect", LIBVIRT_URI]
+    try:
+        if not defini and define_incertain and not runner.dry_run:
+            for pause in SONDE_RELECTURES:
+                time.sleep(pause)
+                code, _ = lancer(virsh + ["domstate", nom], 20, check=False, echo=False)
+                if code == 0:
+                    defini = True
+                    break
+        if not defini:
+            return
+        lancer(virsh + ["destroy", nom], 20, check=False)
+        # --nvram retire le fichier de variables UEFI que libvirt connaît,
+        # quel que soit son format. Le rm qui suit couvre aussi les deux noms
+        # de NVRAM_DOMAINE : un démarrage échoué peut laisser le fichier hors
+        # de ce que libvirt rattache encore au domaine.
+        lancer(virsh + ["undefine", nom, "--nvram"], 20, check=False)
+        journal = SONDE_JOURNAL.format(nom=nom)
+        if runner.use_sudo or os.geteuid() == 0:
             runner.run(
                 [
                     "rm",
                     "-f",
-                    SONDE_JOURNAL.format(nom=nom),
+                    journal,
                     *(modele.format(nom=nom) for modele in NVRAM_DOMAINE),
                 ],
                 privileged=True,
                 check=False,
                 capture=True,
             )
+        elif os.path.exists(journal):
+            print(
+                f"  Journal de sonde laissé (root requis) : {journal}"
+                " — le menu de nettoyage QEMU le propose."
+            )
+    except Exception:
+        pass
 
 
 def preflight_firmware(args: argparse.Namespace, osinfo: str, runner: Runner) -> None:
