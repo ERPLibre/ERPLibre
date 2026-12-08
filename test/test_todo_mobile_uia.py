@@ -18,6 +18,10 @@ Ce que ces tests gardent :
 - un scénario qui écrit — sur le serveur ou sur le téléphone — ne part
   que sur un oui, Entrée refuse, et la confirmation nomme ce que chacun
   écrit ; le scénario en lecture seule ne demande rien ;
+- le scénario semi-automatique de la carte NFC n'entre dans aucun run
+  sans nom ; sa commande dit qu'une personne tient une carte de test
+  réécrite, ne part que sur un oui, et n'allume UIA_NFC_CARD que pour son
+  propre processus, sans écrire le fichier de configuration ;
 - les clés du clavardage et du banc s'écrivent par le même menu ; un
   secret se tape par getpass et ne s'affiche jamais, ni à la relecture ni
   dans la confirmation ;
@@ -293,6 +297,15 @@ class LaConfiguration(Base):
             sortie = self.jouer("_mobile_uia_configure", ("", "", ""))
         self.assertIn("UIA_SYNC_SERVER l'emporte", sortie)
 
+    def test_the_menu_entry_shows_the_card_key_without_asking_it(self):
+        self.config().parent.mkdir(parents=True, exist_ok=True)
+        self.config().write_text("UIA_NFC_CARD=1\n", encoding="utf-8")
+        with mock.patch.dict(os.environ, {"UIA_NFC_CARD": "0"}):
+            sortie = self.jouer("_mobile_uia_configure", (SERVEUR, "", "n"))
+        self.assertIn("UIA_NFC_CARD=1", sortie)
+        self.assertIn("UIA_NFC_CARD l'emporte", sortie)
+        self.assertEqual("1", mobile_uia.read_file(self.config())["UIA_NFC_CARD"])
+
     def chat_inputs(self):
         """Les réponses input() de Configurer, clés du clavardage comprises,
         dans l'ordre de CLES_CLAVARDAGE ; les secrets passent par getpass."""
@@ -429,6 +442,8 @@ class LaConfiguration(Base):
             ("UIA_BENCH_SETUP", "oui", None),
             ("UIA_ALLOW_HTTP", "", None),
             ("UIA_CHAT_WAIT_HOURLY", "2", "flag"),
+            ("UIA_NFC_CARD", "oui", None),
+            ("UIA_NFC_CARD", "peut-etre", "flag"),
             ("UIA_NTFY_LINK", LIEN_NTFY, None),
             ("UIA_NTFY_LINK", "https://ntfy.example.com/t", "ntfy"),
             # Configurer de bench_setup ne prend que le lien setup? entier.
@@ -492,6 +507,8 @@ class LaLigneDeCommande(unittest.TestCase):
             [mobile_uia.ETOILES],
             [mobile_uia.CLAVARDAGE],
             [mobile_uia.BANC],
+            [mobile_uia.NFC_UI],
+            [mobile_uia.NFC_CARD],
             [],
         ):
             with self.subTest(scenarios=scenarios):
@@ -515,10 +532,14 @@ class LaLigneDeCommande(unittest.TestCase):
         self.assertTrue(mobile_uia.writes(["chat_push"]))
         self.assertTrue(mobile_uia.writes(["bench_setup"]))
         self.assertTrue(mobile_uia.writes([]))
+        self.assertTrue(mobile_uia.writes(["nfc_ui"]))
+        self.assertTrue(mobile_uia.writes(["nfc_card"]))
+        # Tous, sauf le semi-automatique, que run.py ne lance que nommé.
         self.assertEqual(
-            ["create_and_sync", "sync_stars", "chat_push", "bench_setup"],
+            ["create_and_sync", "sync_stars", "chat_push", "bench_setup", "nfc_ui"],
             mobile_uia.writers([]),
         )
+        self.assertEqual(["nfc_card"], mobile_uia.writers(["nfc_card"]))
         self.assertEqual(
             ["chat_push"],
             mobile_uia.writers([mobile_uia.LECTURE_SEULE, "chat_push"]),
@@ -843,6 +864,159 @@ class LeLancement(Base):
                 self.assertIn(attendu, sortie.getvalue())
 
 
+class LeSemiAutomatique(Base):
+    """TODO › Exécution › Mobile › Tests semi-automatiques (carte NFC)."""
+
+    def lancement(self):
+        """(commande, options) de l'unique lancement retenu."""
+        ((commande, kw),) = self.todo.execute.commandes
+        self.assertIs(False, kw.get("source_erplibre"))
+        return commande, kw
+
+    def attendue(self, run):
+        dossier = self.racine / mobile_uia.APP_MOBILE
+        argv = [sys.executable, str(run), "nfc_card", "--serial", SERIE_A]
+        return f"cd {shlex.quote(str(dossier))} && {shlex.join(argv)}"
+
+    def test_the_card_scenario_is_never_in_a_normal_run(self):
+        self.assertEqual(("nfc_card",), mobile_uia.SEMI_AUTO)
+        self.assertNotIn("nfc_card", mobile_uia.writers([]))
+        self.poser_run_py()
+        for action in (
+            "_mobile_uia_history",
+            "_mobile_uia_create_and_sync",
+            "_mobile_uia_stars",
+            "_mobile_uia_chat",
+            "_mobile_uia_bench",
+            "_mobile_uia_all",
+        ):
+            with self.subTest(action=action):
+                self.todo.execute = FauxExecute()
+                sortie = self.jouer(action, ("o",), appareils=[appareil(SERIE_A)])
+                commande, kw = self.lancement()
+                self.assertNotIn("nfc_card", commande)
+                self.assertNotIn("new_env", kw)
+                self.assertNotIn("carte NFC de test", sortie)
+        # Tous les scénarios : run.py sans nom, et nfc_ui dit ce qu'il écrit.
+        sortie = self.jouer("_mobile_uia_all", ("",), appareils=[appareil(SERIE_A)])
+        self.assertIn("nfc_ui : crée un modèle de carte NFC", sortie)
+        self.assertEqual([], self.todo.execute.commandes[1:])
+
+    def test_what_each_nfc_scenario_writes(self):
+        self.assertEqual("phone", mobile_uia.ECRIT["nfc_ui"])
+        self.assertEqual("card", mobile_uia.ECRIT["nfc_card"])
+        self.assertEqual("UIA_NFC_CARD", mobile_uia.CARTE_NFC_ACTIVE)
+        self.assertEqual(60, mobile_uia.DELAI_CARTE)
+
+    def test_the_environment_of_one_run(self):
+        self.assertEqual(
+            {"PYTHONUNBUFFERED": "1"}, mobile_uia.semi_auto_env(False)
+        )
+        self.assertEqual(
+            {"PYTHONUNBUFFERED": "1", "UIA_NFC_CARD": "1"},
+            mobile_uia.semi_auto_env(True),
+        )
+
+    def test_a_refused_confirmation_runs_nothing(self):
+        self.poser_run_py()
+        mobile_uia.write_file(
+            self.racine, self.config(), {mobile_uia.CARTE_NFC_ACTIVE: "1"}
+        )
+        for reponse in ("", "n"):
+            with self.subTest(reponse=reponse):
+                sortie = self.jouer(
+                    "_mobile_uia_semi_auto", (reponse,), appareils=[appareil(SERIE_A)]
+                )
+                self.assertIn("une personne doit tenir une carte NFC de test", sortie)
+                self.assertIn("l'attend 60 s, sans touche à presser", sortie)
+                self.assertIn("la carte est réécrite", sortie)
+                self.assertIn("jamais verrouillée ni effacée", sortie)
+                self.assertIn("Tests annulés", sortie)
+                self.assertEqual([], self.todo.execute.commandes)
+
+    def test_the_flag_on_runs_the_card_scenario_by_name(self):
+        run = self.poser_run_py()
+        mobile_uia.write_file(
+            self.racine, self.config(), {mobile_uia.CARTE_NFC_ACTIVE: "1"}
+        )
+        avant = self.config().read_text()
+        self.todo.execute = FauxExecute(code=1)
+        # Une seule réponse : aucune question sur la clé, déjà allumée.
+        sortie = self.jouer(
+            "_mobile_uia_semi_auto", ("o",), appareils=[appareil(SERIE_A)]
+        )
+        commande, kw = self.lancement()
+        self.assertEqual(self.attendue(run), commande)
+        self.assertEqual({"PYTHONUNBUFFERED": "1"}, kw["new_env"])
+        self.assertIn("une vérification a échoué", sortie)
+        self.assertEqual(avant, self.config().read_text())
+
+    def test_the_flag_from_the_environment_counts(self):
+        run = self.poser_run_py()
+        with mock.patch.dict(os.environ, {"UIA_NFC_CARD": " Oui "}):
+            self.jouer("_mobile_uia_semi_auto", ("o",), appareils=[appareil(SERIE_A)])
+        commande, kw = self.lancement()
+        self.assertEqual(self.attendue(run), commande)
+        self.assertNotIn("UIA_NFC_CARD", kw["new_env"])
+
+    def test_the_flag_off_is_turned_on_for_this_run_only(self):
+        run = self.poser_run_py()
+        sortie = self.jouer(
+            "_mobile_uia_semi_auto", ("o", "o"), appareils=[appareil(SERIE_A)]
+        )
+        self.assertIn("UIA_NFC_CARD ne vaut pas 1", sortie)
+        self.assertIn("UIA_NFC_CARD=1 pour ce lancement seulement", sortie)
+        commande, kw = self.lancement()
+        self.assertEqual(self.attendue(run), commande)
+        self.assertEqual(
+            {"PYTHONUNBUFFERED": "1", "UIA_NFC_CARD": "1"}, kw["new_env"]
+        )
+        self.assertIn("rien n'a échoué", sortie)
+        # Le fichier de configuration n'est ni créé ni réécrit.
+        self.assertFalse(self.config().exists())
+
+    def test_the_flag_off_and_no_override_runs_nothing(self):
+        self.poser_run_py()
+        mobile_uia.write_file(
+            self.racine, self.config(), {mobile_uia.CARTE_NFC_ACTIVE: "0"}
+        )
+        avant = self.config().read_text()
+        for reponse in ("", "n"):
+            with self.subTest(reponse=reponse):
+                sortie = self.jouer(
+                    "_mobile_uia_semi_auto",
+                    ("o", reponse),
+                    appareils=[appareil(SERIE_A)],
+                )
+                self.assertIn("nfc_card ignorerait chaque vérification", sortie)
+                self.assertIn("Tests annulés", sortie)
+                self.assertEqual([], self.todo.execute.commandes)
+                self.assertEqual(avant, self.config().read_text())
+
+    def test_the_prompts_in_english(self):
+        todo_i18n._current_lang = "en"
+        self.poser_run_py()
+        sortie = self.jouer(
+            "_mobile_uia_semi_auto", ("o", ""), appareils=[appareil(SERIE_A)]
+        )
+        self.assertIn("a person must hold a test NFC card", sortie)
+        self.assertIn("never locked nor erased", sortie)
+        self.assertIn("UIA_NFC_CARD is not 1", sortie)
+        self.assertIn("Tests cancelled.", sortie)
+
+    def test_ctrl_c_returns_to_the_menu(self):
+        self.poser_run_py()
+
+        def interrompre(commande, **kw):
+            raise KeyboardInterrupt
+
+        self.todo.execute.exec_command_live = interrompre
+        sortie = self.jouer(
+            "_mobile_uia_semi_auto", ("o", "o"), appareils=[appareil(SERIE_A)]
+        )
+        self.assertIn("Tests uiautomator interrompus (Ctrl+C)", sortie)
+
+
 class LaCompilation(Base):
     def test_missing_app_is_said(self):
         with mock.patch.object(TODO, "callback_make_mobile_home") as compiler:
@@ -872,11 +1046,12 @@ class LeMenu(Base):
                     " (écrit sur le serveur)",
                     "[11] 🧪 Lancer la mise en place de l'application du banc"
                     " d'essai (écrit sur le téléphone)",
-                    "[14] 📋 Lister les scénarios",
+                    "[13] 🪪 Tests semi-automatiques (carte NFC)",
+                    "[15] 📋 Lister les scénarios",
                     "── Diagnostic ──",
-                    "[15] 🔧 Avertissements de dépréciation Gradle",
+                    "[16] 🔧 Avertissements de dépréciation Gradle",
                     "── Banc d'essai ──",
-                    "[16] 🧪 Banc d'essai mobile (TUI)",
+                    "[17] 🧪 Banc d'essai mobile (TUI)",
                 ),
             ),
             (
@@ -892,11 +1067,12 @@ class LeMenu(Base):
                     "[11] 🧪 Run the bench application setup"
                     " (writes to the phone)",
                     "[12] ▶️ Run every scenario (writes to the server and the phone)",
-                    "[13] ⚙️ Configure the tests (sync server, project, chat)",
+                    "[13] 🪪 Semi-automatic tests (NFC card)",
+                    "[14] ⚙️ Configure the tests (sync server, project, chat)",
                     "── Diagnostic ──",
-                    "[15] 🔧 Gradle deprecation warnings (before a Gradle upgrade)",
+                    "[16] 🔧 Gradle deprecation warnings (before a Gradle upgrade)",
                     "── Test bench ──",
-                    "[16] 🧪 Mobile test bench (TUI)",
+                    "[17] 🧪 Mobile test bench (TUI)",
                 ),
             ),
         ):
@@ -906,15 +1082,17 @@ class LeMenu(Base):
                     mock.patch.object(
                         mobile_menu.click,
                         "prompt",
-                        side_effect=["14", "15", "16", "0"],
+                        side_effect=["13", "15", "16", "17", "0"],
                     ) as invite,
                     mock.patch.object(TODO, "_menu_header", return_value=""),
+                    mock.patch.object(TODO, "_mobile_uia_semi_auto") as semi,
                     mock.patch.object(TODO, "_mobile_uia_list") as lister,
                     mock.patch.object(TODO, "_mobile_gradle_warnings") as gradle,
                     mock.patch.object(TODO, "_mobile_bench_tui") as banc,
                     contextlib.redirect_stdout(io.StringIO()),
                 ):
                     self.assertIs(False, self.todo.prompt_execute_mobile())
+                semi.assert_called_once_with()
                 lister.assert_called_once_with()
                 gradle.assert_called_once_with()
                 banc.assert_called_once_with()
@@ -924,7 +1102,7 @@ class LeMenu(Base):
 
 
 class LeBanc(Base):
-    """L'entrée [16] ouvre l'écran du banc dans son propre processus."""
+    """L'entrée [17] ouvre l'écran du banc dans son propre processus."""
 
     def lancer(self, textual=True, code=0):
         with (

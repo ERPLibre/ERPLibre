@@ -9,8 +9,10 @@ Le lanceur, `test-uiautomator/run.py`, vit dans le dépôt de l'application
 
     python3 run.py [scénario ...] [--serial S] [--list]
 
-Il sort en 0 quand rien n'a échoué, en 1 quand une vérification a échoué,
-en 2 quand il n'a pas pu démarrer. Sa configuration est un fichier
+Sans nom de scénario, il les lance tous sauf les semi-automatiques
+(SEMI_AUTO), qui ne partent que nommés. Il sort en 0 quand rien n'a
+échoué, en 1 quand une vérification a échoué, en 2 quand il n'a pas pu
+démarrer. Sa configuration est un fichier
 `CLÉ=VALEUR`, `private/mobile/uiautomator.env` à la racine du dépôt ou
 celui que nomme UIA_CONFIG ; une variable d'environnement UIA_* l'emporte
 sur la même clé du fichier. Ce module en lit et en écrit les mêmes règles.
@@ -35,23 +37,35 @@ RUN_PY = Path("test-uiautomator") / "run.py"
 #: Le scénario en lecture seule ; ceux qui créent des notes sur le
 #: téléphone et les synchronisent vers le serveur de synchro ; celui des
 #: notifications du clavardage, qui poste sur le serveur du clavardage ;
-#: celui du banc d'essai, qui ajoute une application sur le téléphone.
+#: celui du banc d'essai, qui ajoute une application sur le téléphone ;
+#: celui des écrans NFC, qui crée un modèle de carte puis le supprime ;
+#: celui de la carte NFC, qui réécrit une carte physique tenue par une
+#: personne et crée une note qu'il supprime.
 LECTURE_SEULE = "migration_history"
 CREE_ET_SYNCHRONISE = "create_and_sync"
 ETOILES = "sync_stars"
 CLAVARDAGE = "chat_push"
 BANC = "bench_setup"
-ECRIVENT = (CREE_ET_SYNCHRONISE, ETOILES, CLAVARDAGE, BANC)
+NFC_UI = "nfc_ui"
+NFC_CARD = "nfc_card"
+ECRIVENT = (CREE_ET_SYNCHRONISE, ETOILES, CLAVARDAGE, BANC, NFC_UI, NFC_CARD)
+
+#: Les scénarios semi-automatiques : une personne agit pendant le run.
+#: run.py ne les lance que nommés, jamais dans un run sans nom de
+#: scénario ; writers([]) les exclut de même.
+SEMI_AUTO = (NFC_CARD,)
 
 #: Ce qu'écrit chaque scénario de ECRIVENT, clé du menu : "sync" des
 #: notes synchronisées vers le serveur de synchro, "chat" des messages
-#: postés sur le serveur du clavardage, "phone" une application ajoutée
-#: sur le téléphone.
+#: postés sur le serveur du clavardage, "phone" une application ou un
+#: modèle ajouté sur le téléphone, "card" une carte NFC physique réécrite.
 ECRIT = {
     CREE_ET_SYNCHRONISE: "sync",
     ETOILES: "sync",
     CLAVARDAGE: "chat",
     BANC: "phone",
+    NFC_UI: "phone",
+    NFC_CARD: "card",
 }
 
 SERVEUR = "UIA_SYNC_SERVER"
@@ -64,6 +78,15 @@ SOI = "UIA_SELF_LOGIN"
 PAIR = "UIA_PEER_LOGIN"
 LIEN_NTFY = "UIA_NTFY_LINK"
 BANC_ACTIF = "UIA_BENCH_SETUP"
+
+#: L'interrupteur de nfc_card, lu comme les autres (ALLUME) : allumé, le
+#: scénario réécrit la carte qu'une personne lui présente ; éteint, il
+#: ignore chacune de ses vérifications sans toucher au téléphone.
+CARTE_NFC_ACTIVE = "UIA_NFC_CARD"
+
+#: Les secondes que nfc_card attend le geste de la personne à chaque
+#: étape : le CARD_TIMEOUT du scénario.
+DELAI_CARTE = 60
 
 #: Les clés de chat_push et de bench_setup, dans l'ordre où le menu les
 #: demande ; leur sens est celui de uia/config.py de l'application.
@@ -109,7 +132,7 @@ MASQUE = "***"
 #: l'application lit comme allumé ; elle lit toute autre valeur comme
 #: éteint. Le menu n'accepte qu'une valeur d'ALLUME ou d'ETEINT, pour
 #: qu'une faute de frappe ne passe pas en silence pour éteint.
-DRAPEAUX = ("UIA_CHAT_WAIT_HOURLY", BANC_ACTIF, "UIA_ALLOW_HTTP")
+DRAPEAUX = ("UIA_CHAT_WAIT_HOURLY", BANC_ACTIF, "UIA_ALLOW_HTTP", CARTE_NFC_ACTIVE)
 ALLUME = ("1", "true", "yes", "oui")
 ETEINT = ("", "0", "false", "no", "non")
 
@@ -268,7 +291,8 @@ def write_file(racine, chemin, valeurs):
 
 def argv(python, run, scenarios=(), serial=None, lister=False):
     """L'argv de run.py : `python run [scénario ...] [--serial S]`, ou
-    `python run --list`. Sans scénario, run.py les lance tous."""
+    `python run --list`. Sans scénario, run.py les lance tous, SEMI_AUTO
+    excepté."""
     if lister:
         return [str(python), str(run), "--list"]
     commande = [str(python), str(run), *scenarios]
@@ -278,15 +302,30 @@ def argv(python, run, scenarios=(), serial=None, lister=False):
 
 
 def writers(scenarios):
-    """Les scénarios de `scenarios` qui écrivent, sur un serveur ou sur le
-    téléphone, dans l'ordre de ECRIVENT ; la liste vide les lance tous,
-    donc rend ECRIVENT entier."""
-    return [s for s in ECRIVENT if not scenarios or s in scenarios]
+    """Les scénarios de `scenarios` qui écrivent, sur un serveur, sur le
+    téléphone ou sur une carte, dans l'ordre de ECRIVENT ; la liste vide
+    les lance tous sauf SEMI_AUTO, comme run.py, donc rend ECRIVENT sans
+    eux."""
+    if not scenarios:
+        return [s for s in ECRIVENT if s not in SEMI_AUTO]
+    return [s for s in ECRIVENT if s in scenarios]
 
 
 def writes(scenarios):
     """Vrai quand l'un des `scenarios` écrit (writers)."""
     return bool(writers(scenarios))
+
+
+def semi_auto_env(allumer):
+    """Les variables ajoutées à l'environnement de run.py pour un scénario
+    de SEMI_AUTO : PYTHONUNBUFFERED, pour que chaque invite s'affiche dès
+    qu'elle est écrite, et, quand `allumer`, CARTE_NFC_ACTIVE=1. Une
+    variable UIA_* l'emporte sur le fichier de configuration : elle allume
+    le scénario pour ce seul lancement, sans réécrire le fichier."""
+    env = {"PYTHONUNBUFFERED": "1"}
+    if allumer:
+        env[CARTE_NFC_ACTIVE] = "1"
+    return env
 
 
 def shown(cle, valeur):
