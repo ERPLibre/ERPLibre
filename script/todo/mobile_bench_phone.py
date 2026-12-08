@@ -28,7 +28,8 @@ Garde-fous :
   du préfixe `ERPLibre_` (voir mobile_emulator) ;
 - run.py ne part que contre le banc : run_scenarios refuse un
   `uiautomator.env` dont une URL sort du banc, et retire de son
-  environnement toute variable UIA_*, qui l'emporterait sur le fichier.
+  environnement toute variable UIA_*, qui l'emporterait sur le fichier,
+  hormis UIA_LANG, la langue du TODO, qu'il pose lui-même.
   Un run.py qui ne rend pas la main est arrêté avec son groupe.
 
 Chaque run.py laisse son journal dans `cache/mobile_bench/runs/` (0700),
@@ -54,7 +55,7 @@ import threading
 import time
 from pathlib import Path
 
-from script.todo import mobile_adb, mobile_emulator, mobile_uia
+from script.todo import mobile_adb, mobile_emulator, mobile_uia, todo_i18n
 from script.todo import mobile_bench as mb
 
 # Les noms que le banc emploie depuis ce module, définis dans
@@ -434,16 +435,18 @@ def scenario_available(checkout, name, python, run=None):
     return name in mb.parse_scenario_list(res.stdout or "")
 
 
-def run_env(p, environ=None):
+def run_env(p, environ=None, lang=None):
     """L'environnement de run.py : une copie de `environ` (os.environ par
     défaut) sans aucune variable UIA_*, avec UIA_CONFIG sur le fichier du
-    banc, SSL_CERT_FILE sur l'autorité du banc, que le client JSON-RPC de
-    run.py accepte alors, et PYTHONUNBUFFERED, pour que chaque ligne
-    arrive au fil du run. Une UIA_* héritée l'emporterait sur le fichier :
-    c'est pourquoi elles partent toutes."""
+    banc, UIA_LANG sur `lang` (la langue du TODO par défaut), SSL_CERT_FILE
+    sur l'autorité du banc, que le client JSON-RPC de run.py accepte
+    alors, et PYTHONUNBUFFERED, pour que chaque ligne arrive au fil du
+    run. Une UIA_* héritée l'emporterait sur le fichier : c'est pourquoi
+    elles partent toutes. parse_run_summary lit les deux langues."""
     environ = os.environ if environ is None else environ
     env = {k: v for k, v in environ.items() if not k.startswith("UIA_")}
     env["UIA_CONFIG"] = str(p.uia_env)
+    env.update(mobile_uia.lang_env(lang or todo_i18n.get_lang()))
     env["SSL_CERT_FILE"] = str(p.tls_ca / "ca.crt")
     env["PYTHONUNBUFFERED"] = "1"
     return env
@@ -504,9 +507,10 @@ def run_scenarios(
     kill=os.killpg,
     grace=5.0,
     now=time.time,
+    lang=None,
 ):
     """Lance `run.py [scénarios] --serial serial` du `checkout` contre le
-    banc et rend son RunOutcome.
+    banc et rend son RunOutcome ; run.py parle `lang` (run_env).
 
     Avant tout lancement, `p.uia_env` doit ne viser que le banc (voir
     _verifier_env) et run.py exister : BenchError sinon, comme pour un
@@ -531,7 +535,7 @@ def run_scenarios(
         processus = popen(
             mobile_uia.argv(python, run_py, scenarios, serial),
             cwd=str(checkout),
-            env=run_env(p, environ),
+            env=run_env(p, environ, lang),
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,

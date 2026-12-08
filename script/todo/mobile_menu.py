@@ -68,7 +68,7 @@ from script.todo import (
     todo_journal,
 )
 from script.todo.todo_couleur import retour
-from script.todo.todo_i18n import t
+from script.todo.todo_i18n import get_lang, t
 
 # La racine du dépôt, sous laquelle vit `private/mobile/`.
 RACINE = os.path.normpath(
@@ -2590,7 +2590,9 @@ class MobileMenuMixin:
     def _mobile_uia_exec(self, commande, env=None):
         """Lance `commande` dans le dépôt de l'application, sortie affichée
         au fil de l'eau ; rend son code de sortie, ou None sur Ctrl+C.
-        `env` s'ajoute à l'environnement du seul processus lancé.
+        `env` s'ajoute à l'environnement du seul processus lancé, avec
+        mobile_uia.lang_env de la langue du TODO : run.py parle la même
+        langue que le menu qui le lance.
 
         Le processus hérite du terminal pour son entrée ; sa sortie passe
         par un tube sans tampon, affichée dès qu'elle arrive. Ctrl+C
@@ -2598,12 +2600,12 @@ class MobileMenuMixin:
         ici, il arrête l'attente, le dit et revient au menu Mobile au lieu
         de fermer le TODO."""
         dossier = shlex.quote(str(mobile_uia.app_dir(RACINE)))
-        options = {"new_env": env} if env else {}
+        env = {**mobile_uia.lang_env(get_lang()), **(env or {})}
         try:
             return self.execute.exec_command_live(
                 f"cd {dossier} && {shlex.join(commande)}",
                 source_erplibre=False,
-                **options,
+                new_env=env,
             )
         except KeyboardInterrupt:
             print()

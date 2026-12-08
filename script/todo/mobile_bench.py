@@ -713,29 +713,46 @@ class CheckResult:
     detail: str = ""
 
 
-#: L'étiquette de statut de run.py -> le statut de CheckResult.
-RUN_STATUSES = {"OK": "ok", "ÉCHEC / FAIL": "fail", "IGNORÉ / SKIP": "skip"}
-_RE_RESUME = re.compile(r"^== Résumé / Summary\b")
+#: L'étiquette de statut de run.py -> le statut de CheckResult. run.py
+#: écrit le mot de sa langue (UIA_LANG) ; un checkout plus ancien écrit
+#: les deux, « ÉCHEC / FAIL ».
+RUN_STATUSES = {
+    "OK": "ok",
+    "ÉCHEC": "fail",
+    "FAIL": "fail",
+    "IGNORÉ": "skip",
+    "SKIP": "skip",
+    "ÉCHEC / FAIL": "fail",
+    "IGNORÉ / SKIP": "skip",
+}
+# L'icône que run.py met devant l'étiquette (✅ [OK], ❌ [ÉCHEC],
+# ⏭ [IGNORÉ]) ; un checkout plus ancien n'en met aucune.
+_ICONE = r"(?:(?:✅|❌|⏭)\ufe0f? )?"
+#: L'en-tête du résumé de run.py, dans l'une ou l'autre langue.
+RE_RUN_SUMMARY = re.compile(r"^== (?:Résumé|Summary)\b")
+#: La ligne d'une vérification close dans le bloc d'un scénario :
+#: « ✅ [OK] vérification » ou « ❌ [ÉCHEC] vérification — détail ».
+RE_RUN_STATUS = re.compile(r"^    " + _ICONE + r"\[(?P<statut>[^\]]+)\] (?P<reste>.+)$")
 _RE_LIGNE_RESUME = re.compile(
-    r"^  \[(?P<statut>[^\]]+)\] (?P<scenario>\S+) › (?P<check>.+)$"
+    r"^  " + _ICONE + r"\[(?P<statut>[^\]]+)\] (?P<scenario>\S+) › (?P<check>.+)$"
 )
 _RE_BLOC = re.compile(r"^== (?P<scenario>\S+) — ")
-_RE_LIGNE_BLOC = re.compile(r"^    \[(?P<statut>[^\]]+)\] (?P<reste>.+)$")
 
 
 def parse_run_summary(text):
     """Les CheckResult de la sortie de run.py, dans l'ordre du résumé.
 
-    Le résumé suit la dernière ligne `== Résumé / Summary` ; chacune de ses
-    lignes `  [STATUT] scénario › vérification` donne un résultat, et un
-    statut inconnu est sauté. Le détail vient de la ligne
-    `    [STATUT] vérification — détail` du bloc `== scénario — titre` :
+    Le résumé suit la dernière ligne `== Résumé` ou `== Summary` (voir
+    RE_RUN_SUMMARY) ; chacune de ses lignes `  ❌ [STATUT] scénario ›
+    vérification` donne un résultat, l'icône facultative, et un statut
+    hors de RUN_STATUSES est sauté. Le détail vient de la ligne
+    `    ❌ [STATUT] vérification — détail` du bloc `== scénario — titre` :
     chaque ligne de bloc sert un seul résultat, dans l'ordre, pour qu'une
     vérification répétée garde son propre détail. [] sans résumé."""
     lignes = [ligne.rstrip("\r") for ligne in text.splitlines()]
     debut = None
     for i, ligne in enumerate(lignes):
-        if _RE_RESUME.match(ligne):
+        if RE_RUN_SUMMARY.match(ligne):
             debut = i
     if debut is None:
         return []
@@ -746,7 +763,7 @@ def parse_run_summary(text):
         if bloc:
             scenario = bloc.group("scenario")
             continue
-        verif = _RE_LIGNE_BLOC.match(ligne)
+        verif = RE_RUN_STATUS.match(ligne)
         if verif and scenario:
             corps.append([scenario, verif.group("statut"), verif.group("reste")])
     resultats = []

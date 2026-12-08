@@ -25,6 +25,8 @@ Ce que ces tests gardent :
 - les clés du clavardage et du banc s'écrivent par le même menu ; un
   secret se tape par getpass et ne s'affiche jamais, ni à la relecture ni
   dans la confirmation ;
+- chaque lancement de run.py, --list compris, porte UIA_LANG à la langue
+  du TODO, qui l'emporte sur une UIA_LANG héritée ;
 - run.py absent, application absente : une ligne, et rien ne part ;
 - chaque code de sortie a sa ligne ; Ctrl+C revient au menu ;
 - un UIA_CONFIG relatif se lit depuis le dépôt de l'application, comme
@@ -895,7 +897,7 @@ class LeSemiAutomatique(Base):
                 sortie = self.jouer(action, ("o",), appareils=[appareil(SERIE_A)])
                 commande, kw = self.lancement()
                 self.assertNotIn("nfc_card", commande)
-                self.assertNotIn("new_env", kw)
+                self.assertEqual({"UIA_LANG": "fr"}, kw["new_env"])
                 self.assertNotIn("carte NFC de test", sortie)
         # Tous les scénarios : run.py sans nom, et nfc_ui dit ce qu'il écrit.
         sortie = self.jouer("_mobile_uia_all", ("",), appareils=[appareil(SERIE_A)])
@@ -947,7 +949,9 @@ class LeSemiAutomatique(Base):
         )
         commande, kw = self.lancement()
         self.assertEqual(self.attendue(run), commande)
-        self.assertEqual({"PYTHONUNBUFFERED": "1"}, kw["new_env"])
+        self.assertEqual(
+            {"UIA_LANG": "fr", "PYTHONUNBUFFERED": "1"}, kw["new_env"]
+        )
         self.assertIn("une vérification a échoué", sortie)
         self.assertEqual(avant, self.config().read_text())
 
@@ -969,7 +973,8 @@ class LeSemiAutomatique(Base):
         commande, kw = self.lancement()
         self.assertEqual(self.attendue(run), commande)
         self.assertEqual(
-            {"PYTHONUNBUFFERED": "1", "UIA_NFC_CARD": "1"}, kw["new_env"]
+            {"UIA_LANG": "fr", "PYTHONUNBUFFERED": "1", "UIA_NFC_CARD": "1"},
+            kw["new_env"],
         )
         self.assertIn("rien n'a échoué", sortie)
         # Le fichier de configuration n'est ni créé ni réécrit.
@@ -1015,6 +1020,55 @@ class LeSemiAutomatique(Base):
             "_mobile_uia_semi_auto", ("o", "o"), appareils=[appareil(SERIE_A)]
         )
         self.assertIn("Tests uiautomator interrompus (Ctrl+C)", sortie)
+
+
+class LaLangue(Base):
+    """run.py parle la langue du TODO : UIA_LANG dans l'environnement de
+    chacun de ses lancements."""
+
+    def langue_du_lancement(self):
+        ((_commande, kw),) = self.todo.execute.commandes
+        return kw["new_env"]["UIA_LANG"]
+
+    def test_lang_env(self):
+        self.assertEqual("UIA_LANG", mobile_uia.LANGUE)
+        self.assertEqual({"UIA_LANG": "fr"}, mobile_uia.lang_env("fr"))
+        self.assertEqual({"UIA_LANG": "en"}, mobile_uia.lang_env("en"))
+        # Une langue que run.py ne parle pas : son défaut, le français.
+        for langue in ("de", "", None):
+            with self.subTest(langue=langue):
+                self.assertEqual({"UIA_LANG": "fr"}, mobile_uia.lang_env(langue))
+
+    def test_every_launch_carries_the_todo_language(self):
+        self.poser_run_py()
+        mobile_uia.write_file(
+            self.racine, self.config(), {mobile_uia.CARTE_NFC_ACTIVE: "1"}
+        )
+        for langue, oui in (("fr", "o"), ("en", "y")):
+            todo_i18n._current_lang = langue
+            for action, reponses, kw in (
+                ("_mobile_uia_history", (), {"appareils": [appareil(SERIE_A)]}),
+                ("_mobile_uia_all", (oui,), {"appareils": [appareil(SERIE_A)]}),
+                ("_mobile_uia_semi_auto", (oui,), {"appareils": [appareil(SERIE_A)]}),
+                ("_mobile_uia_list", (), {"adb": None}),
+            ):
+                with self.subTest(langue=langue, action=action):
+                    self.todo.execute = FauxExecute()
+                    self.jouer(action, reponses, **kw)
+                    self.assertEqual(langue, self.langue_du_lancement())
+
+    def test_the_todo_language_wins_over_an_inherited_one(self):
+        self.poser_run_py()
+        todo_i18n._current_lang = "fr"
+        with mock.patch.dict(os.environ, {"UIA_LANG": "en"}):
+            self.jouer("_mobile_uia_history", (), appareils=[appareil(SERIE_A)])
+        self.assertEqual("fr", self.langue_du_lancement())
+
+    def test_the_configuration_file_is_not_written(self):
+        self.poser_run_py()
+        todo_i18n._current_lang = "en"
+        self.jouer("_mobile_uia_history", (), appareils=[appareil(SERIE_A)])
+        self.assertFalse(self.config().exists())
 
 
 class LaCompilation(Base):

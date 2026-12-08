@@ -90,6 +90,9 @@ phone or to a card, says what it writes and runs only on a yes.
 `[12] Run every scenario` runs `run.py` without a scenario name, which
 runs every scenario except the semi-automatic ones: `nfc_ui` among them,
 which creates an NFC card template on the phone, then deletes it.
+Every launch, the test bench included, passes the TODO's language to
+`run.py` as `UIA_LANG` (`fr` or `en`): its output is in that one
+language, whatever the configuration file says.
 
 `[13] Semi-automatic tests (NFC card)` runs `nfc_card`, which needs a
 person holding a test NFC card. It says so first: when the terminal asks,
@@ -371,7 +374,9 @@ serveur, sur le téléphone ou sur une carte, dit ce qu'il écrit et ne part
 que sur un oui. `[12] Lancer tous les scénarios` lance `run.py` sans nom
 de scénario, ce qui les lance tous sauf les semi-automatiques : `nfc_ui`
 en est, qui crée un modèle de carte NFC sur le téléphone, puis le
-supprime.
+supprime. Chaque lancement, banc d'essai compris, passe la langue du TODO
+à `run.py` par `UIA_LANG` (`fr` ou `en`) : sa sortie est dans cette seule
+langue, quoi que dise le fichier de configuration.
 
 `[13] Tests semi-automatiques (carte NFC)` lance `nfc_card`, qui demande
 une personne tenant une carte NFC de test. Il le dit d'abord : quand le

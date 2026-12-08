@@ -1132,6 +1132,35 @@ class TestJobTracking(EnAnglais, unittest.TestCase):
             tui.feed(tache, "run.py", ligne)
         self.assertEqual((1, 1), (tache.ok, tache.echecs))
 
+    def test_run_steps_read_run_py_in_one_language(self):
+        for echec, resume in (("ÉCHEC", "Résumé"), ("FAIL", "Summary")):
+            with self.subTest(langue=resume):
+                tache = self.tache("run")
+                for ligne in (
+                    "== nfc_card — Carte NFC",
+                    "  ▸ ecrire_carte",
+                    "    ⏳ en attente de la carte… 59 s",
+                    "    ✅ carte détectée (12 s)",
+                    "    ✅ [OK] ecrire_carte",
+                    "  ▸ carte_recue",
+                    "    ❌ aucune carte en 60 s",
+                    f"    ❌ [{echec}] carte_recue — rien en 60 s",
+                    "",
+                    f"== {resume} (24s)",
+                    "  ✅ [OK] nfc_card › ecrire_carte",
+                    f"  ❌ [{echec}] nfc_card › carte_recue",
+                ):
+                    tui.feed(tache, "run.py", ligne, maintenant=1.0)
+                self.assertEqual((1, 1), (tache.ok, tache.echecs))
+                self.assertTrue(tache.resume)
+                self.assertEqual(
+                    [
+                        ("ecrire_carte", "ok", ""),
+                        ("carte_recue", "fail", "rien en 60 s"),
+                    ],
+                    [(v.check, v.statut, v.detail) for v in tache.verifications],
+                )
+
     def test_checks_are_rows_as_soon_as_they_start(self):
         tache = self.tache("run")
         lignes = SORTIE_RUN.splitlines()

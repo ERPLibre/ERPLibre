@@ -140,6 +140,13 @@ ETEINT = ("", "0", "false", "no", "non")
 #: son LINK_PREFIX, hors duquel il refuse le lien.
 PREFIXE_NTFY = "erplibre-ntfy:setup?"
 
+#: La langue de tout ce que run.py affiche, son UIA_LANG : une de
+#: LANGUES, "fr" par défaut comme dans uia/lang.py de l'application.
+#: Le TODO la passe dans l'environnement de chaque lancement (lang_env),
+#: où elle l'emporte sur la même clé du fichier.
+LANGUE = "UIA_LANG"
+LANGUES = ("fr", "en")
+
 #: Le code de sortie de run.py -> sa signification, clé du menu.
 CODES = {0: "ok", 1: "failed", 2: "not_started"}
 
@@ -326,6 +333,13 @@ def semi_auto_env(allumer):
     if allumer:
         env[CARTE_NFC_ACTIVE] = "1"
     return env
+
+
+def lang_env(langue):
+    """La variable ajoutée à l'environnement de chaque run.py :
+    {LANGUE: langue}, "fr" pour une langue hors de LANGUES, pour que
+    run.py parle la langue du TODO plutôt que celle de son fichier."""
+    return {LANGUE: langue if langue in LANGUES else "fr"}
 
 
 def shown(cle, valeur):
