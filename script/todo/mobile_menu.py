@@ -17,7 +17,7 @@ le téléphone, et leur configuration écrite dans `private/mobile/`, ses
 secrets tapés sans écho et jamais réaffichés ; le scénario
 semi-automatique de la carte NFC, lancé à part, où une personne présente
 une carte de test que le scénario réécrit, ses invites affichées au fil de
-l'eau ; le rapport
+l'eau et la touche Entrée lue sur le terminal du TODO ; le rapport
 des usages Gradle dépréciés du projet Android de l'application, chacun
 avec son fichier et sa ligne, à lire avant de monter de version Gradle ;
 le banc d'essai, un écran Textual (mobile_bench_tui) lancé dans son propre
@@ -2462,12 +2462,13 @@ class MobileMenuMixin:
 
     @staticmethod
     def _mobile_uia_confirm_card():
-        """Ce que nfc_card attend d'une personne, son délai par étape
-        (mobile_uia.DELAI_CARTE), et ce qu'il écrit sur la carte et sur le
-        téléphone."""
+        """Ce que nfc_card attend d'une personne — la carte loin du
+        téléphone jusqu'à la consigne, la touche Entrée d'abord, puis la
+        carte à chaque étape dans mobile_uia.DELAI_CARTE — et ce qu'il écrit
+        sur la carte et sur le téléphone."""
         nom = mobile_uia.NFC_CARD
         message = t(
-            "semi-automatic: a person must hold a test NFC card. When the terminal asks, hold it to the back of the phone; each step waits {seconds} s for it, with no key to press."
+            "semi-automatic: a person holds a test NFC card, away from the phone until the terminal says to hold it; a card near the phone makes Android offer an app choice. The scenario first waits for Enter, once the card is away; then each step waits up to {seconds} s for the card at the back of the phone."
         )
         print(f"  {nom} : {message.format(seconds=mobile_uia.DELAI_CARTE)}")
         print(
@@ -2594,8 +2595,11 @@ class MobileMenuMixin:
         mobile_uia.lang_env de la langue du TODO : run.py parle la même
         langue que le menu qui le lance.
 
-        Le processus hérite du terminal pour son entrée ; sa sortie passe
-        par un tube sans tampon, affichée dès qu'elle arrive. Ctrl+C
+        Le processus hérite du terminal pour son entrée : exec_command_live
+        ne redirige pas stdin, et la première étape de nfc_card lit la
+        touche Entrée sur ce terminal (une entrée qui n'en est pas un la
+        fait échouer). Sa sortie passe par un tube sans tampon, affichée
+        dès qu'elle arrive. Ctrl+C
         atteint aussi run.py, du même groupe de processus au premier plan ;
         ici, il arrête l'attente, le dit et revient au menu Mobile au lieu
         de fermer le TODO."""

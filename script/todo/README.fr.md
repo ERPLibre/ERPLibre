@@ -92,11 +92,14 @@ supprime. Chaque lancement, banc d'essai compris, passe la langue du TODO
 langue, quoi que dise le fichier de configuration.
 
 `[13] Tests semi-automatiques (carte NFC)` lance `nfc_card`, qui demande
-une personne tenant une carte NFC de test. Il le dit d'abord : quand le
-terminal le demande, la carte se tient au dos du téléphone, et chaque
-étape l'attend 60 s, sans touche à presser ; la carte est réécrite,
-jamais verrouillée ni effacée ; une note est créée sur le téléphone, puis
-supprimée. Il ne part que sur un oui. Le scénario n'agit que si
+une personne tenant une carte NFC de test. Il le dit d'abord : la carte
+reste loin du téléphone jusqu'à ce que le terminal dise de la tenir, car
+une carte près du téléphone fait proposer par Android un choix d'app ; le
+scénario attend d'abord la touche Entrée, lue sur le terminal même du
+TODO, puis chaque étape attend la carte au dos du téléphone 60 s au plus ;
+la carte est réécrite, jamais verrouillée ni effacée ; une note est créée
+sur le téléphone, puis supprimée. Il ne part que sur un oui. Le scénario
+n'agit que si
 `UIA_NFC_CARD` se lit allumé (`1`, `true`, `yes` ou `oui`) ; sinon, la
 commande propose de l'allumer pour ce lancement seulement, par
 l'environnement de `run.py` (`UIA_NFC_CARD=1`), et le fichier de

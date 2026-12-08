@@ -20,8 +20,10 @@ Ce que ces tests gardent :
   écrit ; le scénario en lecture seule ne demande rien ;
 - le scénario semi-automatique de la carte NFC n'entre dans aucun run
   sans nom ; sa commande dit qu'une personne tient une carte de test
-  réécrite, ne part que sur un oui, et n'allume UIA_NFC_CARD que pour son
-  propre processus, sans écrire le fichier de configuration ;
+  réécrite, loin du téléphone jusqu'à la consigne, et que le scénario
+  attend d'abord Entrée ; elle ne part que sur un oui, n'allume
+  UIA_NFC_CARD que pour son propre processus, sans écrire le fichier de
+  configuration, et run.py lit son entrée sur le terminal du TODO ;
 - les clés du clavardage et du banc s'écrivent par le même menu ; un
   secret se tape par getpass et ne s'affiche jamais, ni à la relecture ni
   dans la confirmation ;
@@ -929,8 +931,11 @@ class LeSemiAutomatique(Base):
                 sortie = self.jouer(
                     "_mobile_uia_semi_auto", (reponse,), appareils=[appareil(SERIE_A)]
                 )
-                self.assertIn("une personne doit tenir une carte NFC de test", sortie)
-                self.assertIn("l'attend 60 s, sans touche à presser", sortie)
+                self.assertIn("une personne tient une carte NFC de test", sortie)
+                self.assertIn("loin du téléphone jusqu'à ce que le terminal", sortie)
+                self.assertIn("un choix d'app", sortie)
+                self.assertIn("attend d'abord la touche Entrée", sortie)
+                self.assertIn("au dos du téléphone 60 s au plus", sortie)
                 self.assertIn("la carte est réécrite", sortie)
                 self.assertIn("jamais verrouillée ni effacée", sortie)
                 self.assertIn("Tests annulés", sortie)
@@ -1004,7 +1009,10 @@ class LeSemiAutomatique(Base):
         sortie = self.jouer(
             "_mobile_uia_semi_auto", ("o", ""), appareils=[appareil(SERIE_A)]
         )
-        self.assertIn("a person must hold a test NFC card", sortie)
+        self.assertIn("a person holds a test NFC card", sortie)
+        self.assertIn("away from the phone until the terminal says", sortie)
+        self.assertIn("first waits for Enter", sortie)
+        self.assertIn("waits up to 60 s", sortie)
         self.assertIn("never locked nor erased", sortie)
         self.assertIn("UIA_NFC_CARD is not 1", sortie)
         self.assertIn("Tests cancelled.", sortie)
@@ -1020,6 +1028,47 @@ class LeSemiAutomatique(Base):
             "_mobile_uia_semi_auto", ("o", "o"), appareils=[appareil(SERIE_A)]
         )
         self.assertIn("Tests uiautomator interrompus (Ctrl+C)", sortie)
+
+
+class LEntreeDuTerminal(Base):
+    """run.py lit la touche Entrée sur l'entrée du TODO : _mobile_uia_exec
+    passe par le vrai Execute, dont le processus hérite du descripteur 0.
+
+    Un pseudo-terminal remplace ce descripteur le temps du test : le
+    processus lancé doit le voir comme un terminal et y lire la ligne que
+    le test y a tapée."""
+
+    def setUp(self):
+        super().setUp()
+        from script.execute.execute import Execute
+
+        self.todo.execute = Execute()
+        (self.racine / mobile_uia.APP_MOBILE).mkdir(parents=True)
+
+    def test_the_launched_process_reads_the_todo_terminal(self):
+        import pty
+
+        maitre, esclave = pty.openpty()
+        self.addCleanup(os.close, maitre)
+        sauve = os.dup(0)
+        self.addCleanup(os.close, sauve)
+        os.dup2(esclave, 0)
+        os.close(esclave)
+        try:
+            os.write(maitre, b"\n")
+            lire = (
+                "import sys; "
+                "print('tty' if sys.stdin.isatty() else 'pas-tty'); "
+                "print('lu:' + repr(sys.stdin.readline()))"
+            )
+            sortie = io.StringIO()
+            with contextlib.redirect_stdout(sortie):
+                code = self.todo._mobile_uia_exec([sys.executable, "-c", lire])
+        finally:
+            os.dup2(sauve, 0)
+        self.assertEqual(0, code)
+        self.assertIn("\ntty\n", sortie.getvalue())
+        self.assertIn("lu:'\\n'", sortie.getvalue())
 
 
 class LaLangue(Base):

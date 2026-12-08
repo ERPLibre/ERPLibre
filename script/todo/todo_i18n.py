@@ -29938,9 +29938,9 @@ TRANSLATIONS = {
         "fr": "🪪 Tests semi-automatiques (carte NFC)",
         "en": "🪪 Semi-automatic tests (NFC card)",
     },
-    "semi-automatic: a person must hold a test NFC card. When the terminal asks, hold it to the back of the phone; each step waits {seconds} s for it, with no key to press.": {
-        "fr": "semi-automatique : une personne doit tenir une carte NFC de test. Quand le terminal le demande, tenez-la au dos du téléphone ; chaque étape l'attend {seconds} s, sans touche à presser.",
-        "en": "semi-automatic: a person must hold a test NFC card. When the terminal asks, hold it to the back of the phone; each step waits {seconds} s for it, with no key to press.",
+    "semi-automatic: a person holds a test NFC card, away from the phone until the terminal says to hold it; a card near the phone makes Android offer an app choice. The scenario first waits for Enter, once the card is away; then each step waits up to {seconds} s for the card at the back of the phone.": {
+        "fr": "semi-automatique : une personne tient une carte NFC de test, loin du téléphone jusqu'à ce que le terminal dise de la tenir ; une carte près du téléphone fait proposer par Android un choix d'app. Le scénario attend d'abord la touche Entrée, la carte éloignée ; chaque étape attend ensuite la carte au dos du téléphone {seconds} s au plus.",
+        "en": "semi-automatic: a person holds a test NFC card, away from the phone until the terminal says to hold it; a card near the phone makes Android offer an app choice. The scenario first waits for Enter, once the card is away; then each step waits up to {seconds} s for the card at the back of the phone.",
     },
     "the card is rewritten (its earlier content is replaced), never locked nor erased: use a test card only. A note is created on the phone, then deleted; nothing goes to a server.": {
         "fr": "la carte est réécrite (son contenu précédent est remplacé), jamais verrouillée ni effacée : n'utilisez qu'une carte de test. Une note est créée sur le téléphone, puis supprimée ; rien ne part vers un serveur.",

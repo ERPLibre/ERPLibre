@@ -90,10 +90,13 @@ Every launch, the test bench included, passes the TODO's language to
 language, whatever the configuration file says.
 
 `[13] Semi-automatic tests (NFC card)` runs `nfc_card`, which needs a
-person holding a test NFC card. It says so first: when the terminal asks,
-the card goes to the back of the phone, and each step waits 60 s for it,
-with no key to press; the card is rewritten, never locked nor erased; a
-note is created on the phone, then deleted. It runs only on a yes. The
+person holding a test NFC card. It says so first: the card stays away
+from the phone until the terminal says to hold it, since a card near the
+phone makes Android offer an app choice; the scenario first waits for
+Enter, read from the TODO's own terminal, then each step waits up to 60 s
+for the card at the back of the phone; the card is rewritten, never
+locked nor erased; a note is created on the phone, then deleted. It runs
+only on a yes. The
 scenario acts only when `UIA_NFC_CARD` reads as on (`1`, `true`, `yes`
 or `oui`); otherwise the command offers to turn it on for this run only,
 through the environment of `run.py` (`UIA_NFC_CARD=1`), and the

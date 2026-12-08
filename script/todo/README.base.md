@@ -95,10 +95,13 @@ Every launch, the test bench included, passes the TODO's language to
 language, whatever the configuration file says.
 
 `[13] Semi-automatic tests (NFC card)` runs `nfc_card`, which needs a
-person holding a test NFC card. It says so first: when the terminal asks,
-the card goes to the back of the phone, and each step waits 60 s for it,
-with no key to press; the card is rewritten, never locked nor erased; a
-note is created on the phone, then deleted. It runs only on a yes. The
+person holding a test NFC card. It says so first: the card stays away
+from the phone until the terminal says to hold it, since a card near the
+phone makes Android offer an app choice; the scenario first waits for
+Enter, read from the TODO's own terminal, then each step waits up to 60 s
+for the card at the back of the phone; the card is rewritten, never
+locked nor erased; a note is created on the phone, then deleted. It runs
+only on a yes. The
 scenario acts only when `UIA_NFC_CARD` reads as on (`1`, `true`, `yes`
 or `oui`); otherwise the command offers to turn it on for this run only,
 through the environment of `run.py` (`UIA_NFC_CARD=1`), and the
@@ -379,11 +382,14 @@ supprime. Chaque lancement, banc d'essai compris, passe la langue du TODO
 langue, quoi que dise le fichier de configuration.
 
 `[13] Tests semi-automatiques (carte NFC)` lance `nfc_card`, qui demande
-une personne tenant une carte NFC de test. Il le dit d'abord : quand le
-terminal le demande, la carte se tient au dos du téléphone, et chaque
-étape l'attend 60 s, sans touche à presser ; la carte est réécrite,
-jamais verrouillée ni effacée ; une note est créée sur le téléphone, puis
-supprimée. Il ne part que sur un oui. Le scénario n'agit que si
+une personne tenant une carte NFC de test. Il le dit d'abord : la carte
+reste loin du téléphone jusqu'à ce que le terminal dise de la tenir, car
+une carte près du téléphone fait proposer par Android un choix d'app ; le
+scénario attend d'abord la touche Entrée, lue sur le terminal même du
+TODO, puis chaque étape attend la carte au dos du téléphone 60 s au plus ;
+la carte est réécrite, jamais verrouillée ni effacée ; une note est créée
+sur le téléphone, puis supprimée. Il ne part que sur un oui. Le scénario
+n'agit que si
 `UIA_NFC_CARD` se lit allumé (`1`, `true`, `yes` ou `oui`) ; sinon, la
 commande propose de l'allumer pour ce lancement seulement, par
 l'environnement de `run.py` (`UIA_NFC_CARD=1`), et le fichier de
