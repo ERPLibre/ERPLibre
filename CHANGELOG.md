@@ -11,6 +11,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Added
 
+- The migration report captures pages again while its tool runs without network: Selenium Manager resolves Firefox and its driver over the Internet and failed with « Unable to obtain driver for firefox », even with both in its cache. Inside the namespace, the report now gives Selenium the newest cached Firefox and geckodriver itself.
+
 - Creating a working checkout no longer fails with « missing but already registered worktree » when a previous checkout of the same name was deleted by hand: git kept it registered and refused the path, which stopped a relaunched migration before it began. The registration of a checkout whose folder is gone is pruned first.
 
 - The migration report has an « Outbound safety » section: against a baseline taken right after the restore, it counts the mail created during the migration by state (a sent or failed one is a failure), the mail queued for go-live by model, the overdue scheduled actions that would run at the first start, the active mail and fetching servers, the backup destinations, and from the guard journal the armed processes, what was blocked and whether the network was cut. Read-only, counts and names only; nothing is changed, the decision is made at cut-over (`script/odoo/migration/outbound_report.py`).

@@ -85,6 +85,32 @@ class TestAvailable(unittest.TestCase):
         self.assertIn("not permitted", raison)
 
 
+class TestBrowserWithoutNetwork(unittest.TestCase):
+    def test_the_newest_cached_firefox_and_driver(self):
+        with tempfile.TemporaryDirectory() as cache:
+            for sous, nom, versions in (
+                ("firefox", "firefox", ("9.0", "10.0.1")),
+                ("geckodriver", "geckodriver", ("0.9.0", "0.10.0")),
+            ):
+                for version in versions:
+                    dossier = os.path.join(cache, sous, "linux64", version)
+                    os.makedirs(dossier)
+                    chemin = os.path.join(dossier, nom)
+                    with open(chemin, "w") as fh:
+                        fh.write("")
+                    os.chmod(chemin, 0o755)
+            navigateur, pilote = rm.local_firefox(cache)
+        self.assertTrue(navigateur.endswith("firefox/linux64/10.0.1/firefox"))
+        self.assertTrue(pilote.endswith("geckodriver/linux64/0.10.0/geckodriver"))
+
+    def test_inside_the_namespace_the_paths_are_given(self):
+        import inspect
+
+        source = inspect.getsource(rm.new_driver)
+        self.assertIn("os.environ.get(netns.INSIDE_ENV)", source)
+        self.assertIn("Service(executable_path=pilote)", source)
+
+
 class TestWiring(unittest.TestCase):
     def test_odoo_bin_relaunches_itself_first(self):
         texte = (RACINE / "odoo_bin.sh").read_text()

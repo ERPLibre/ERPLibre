@@ -478,6 +478,34 @@ def accept_languages(lang):
     return tiret if seule == tiret else f"{tiret}, {seule}"
 
 
+def _version_key(nom):
+    return [int(p) if p.isdigit() else 0 for p in re.split(r"[.]", nom)]
+
+
+def local_firefox(cache=None):
+    """(firefox, geckodriver) les plus récents du cache de Selenium
+    Manager, ou du PATH ; None pour ce qui manque."""
+    import shutil
+
+    cache = cache or os.path.expanduser(os.path.join("~", ".cache", "selenium"))
+
+    def plus_recent(sous, nom):
+        racine = os.path.join(cache, sous, "linux64")
+        try:
+            versions = sorted(os.listdir(racine), key=_version_key, reverse=True)
+        except OSError:
+            versions = []
+        for version in versions:
+            chemin = os.path.join(racine, version, nom)
+            if os.path.isfile(chemin) and os.access(chemin, os.X_OK):
+                return chemin
+        return shutil.which(nom)
+
+    return plus_recent("firefox", "firefox"), plus_recent(
+        "geckodriver", "geckodriver"
+    )
+
+
 def new_driver(lang=None):
     """Firefox sans écran : il sait capturer la page ENTIÈRE.
 
@@ -486,12 +514,22 @@ def new_driver(lang=None):
     la langue par défaut redirige vers sa version anglaise.
     """
     from selenium import webdriver
+    from selenium.webdriver.firefox.service import Service
 
     options = webdriver.FirefoxOptions()
     options.add_argument("--headless")
     if lang:
         options.set_preference("intl.accept_languages", accept_languages(lang))
-    driver = webdriver.Firefox(options=options)
+    navigateur, pilote = local_firefox()
+    if os.environ.get(netns.INSIDE_ENV) and navigateur and pilote:
+        # Sans réseau, Selenium Manager ne sait pas résoudre Firefox ni son
+        # pilote, même en cache : on les lui donne.
+        options.binary_location = navigateur
+        driver = webdriver.Firefox(
+            options=options, service=Service(executable_path=pilote)
+        )
+    else:
+        driver = webdriver.Firefox(options=options)
     driver.set_page_load_timeout(90)
     return driver
 

@@ -11,6 +11,8 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Ajouté
 
+- Le rapport de migration capture de nouveau ses pages quand son outil tourne sans réseau : Selenium Manager résout Firefox et son pilote par Internet et échouait sur « Unable to obtain driver for firefox », même les deux en cache. Dans l'espace, le rapport donne désormais lui-même à Selenium le Firefox et le geckodriver les plus récents du cache.
+
 - La création d'un checkout de travail n'échoue plus sur « arbre-de-travail manquant mais déjà enregistré » quand un checkout précédent du même nom a été effacé à la main : git le gardait inscrit et refusait le chemin, ce qui arrêtait une migration relancée avant son début. L'inscription d'un checkout dont le dossier a disparu est d'abord élaguée.
 
 - Le rapport de migration a une section « Sûreté des envois » : contre une référence prise juste après la restauration, elle compte les courriels créés pendant la migration par état (un envoyé ou en échec est un échec), les courriels en file pour la mise en ligne par modèle, les tâches planifiées en retard qui partiraient au premier démarrage, les serveurs de courriel et de relève actifs, les destinations de sauvegarde, et, d'après le journal du verrou, les processus armés, ce qui a été bloqué et si le réseau était coupé. En lecture seule, comptes et noms seulement ; rien n'est changé, la décision se prend à la bascule (`script/odoo/migration/outbound_report.py`).
