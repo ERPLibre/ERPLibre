@@ -365,15 +365,21 @@ def attendre_jusqu_au_bout(cmd, check=False, **kwargs):
     un lanceur de tests arrête ses groupes, attend leur grâce et démonte
     ce qu'il a créé. subprocess.run, lui, tuerait l'enfant par SIGKILL un
     quart de seconde plus tard. Ignorer SIGINT dans le parent ne convient
-    pas : l'enfant hériterait de l'ignorance et ne le verrait plus."""
+    pas : l'enfant hériterait de l'ignorance et ne le verrait plus.
+
+    Le résultat porte `interrompu`, vrai quand un Ctrl+C est tombé pendant
+    l'attente : le code de l'enfant ne le dit pas toujours, un programme
+    qui sort de lui-même sur un second Ctrl+C rend 0."""
     processus = subprocess.Popen(cmd, **kwargs)
+    interrompu = False
     while True:
         try:
             code = processus.wait()
             break
         except KeyboardInterrupt:
-            continue
+            interrompu = True
     fini = subprocess.CompletedProcess(processus.args, code)
+    fini.interrompu = interrompu
     if check:
         fini.check_returncode()
     return fini

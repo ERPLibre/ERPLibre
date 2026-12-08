@@ -7401,88 +7401,22 @@ class TODO(
                 print(t("Command not found !"))
 
     def execute_test_module(self, coverage=False):
-        # Module name
-        module_name = input(t("Module name to test: ")).strip()
-        if not module_name:
-            print(t("Module name is required!"))
-            return
+        """Ouvre le formulaire de script/test/test_module.py au terminal.
 
-        # Database name
-        db_name = input(t("Temporary database name (default: test_todo_tmp): ")).strip()
-        if not db_name:
-            db_name = "test_todo_tmp"
-
-        # Extra modules
-        extra_modules = input(
-            t("Extra modules to install (comma-separated, empty for none): ")
-        ).strip()
-
-        # Log level
-        log_level = input(t("Log level (default: test): ")).strip()
-        if not log_level:
-            log_level = "test"
-
-        # Build module list
-        modules_to_install = module_name
-        if extra_modules:
-            modules_to_install += f",{extra_modules}"
-
-        # Step 1: Create temp DB
-        print(f"\n--- {t('Creating temporary database')} '{db_name}' ---")
-        cmd_restore = f"./script/database/db_restore.py --database {db_name}"
-        self.execute.exec_command_live(
-            cmd_restore,
-            source_erplibre=False,
-            single_source_erplibre=True,
-        )
-
-        # Step 2: Install modules
-        print(f"\n--- {t('Installing modules')}: {modules_to_install} ---")
-        cmd_install = (
-            f"./script/addons/install_addons.sh {db_name} {modules_to_install}"
-        )
-        self.execute.exec_command_live(
-            cmd_install,
-            source_erplibre=False,
-            single_source_erplibre=True,
-        )
-
-        # Step 3: Run tests
-        print(f"\n--- {t('Running tests')}: {module_name} ---")
-        cmd_test = (
-            f"ODOO_MODE_TEST=true"
-            f" ./run.sh"
-            f" -d {db_name}"
-            f" -u {module_name}"
-            f" --log-level={log_level}"
-        )
+        Le script porte la chaîne entière — base jetable, installation,
+        tests, suppression — et le formulaire pose chaque option de test
+        d'Odoo. L'interpréteur de .venv.erplibre, parce que Textual y est.
+        `coverage` coche la couverture d'avance. Rend le code de retour.
+        """
+        cmd = [
+            os.path.join(".venv.erplibre", "bin", "python"),
+            os.path.join("script", "test", "test_module.py"),
+        ]
         if coverage:
-            cmd_test = f"ODOO_MODE_COVERAGE=true {cmd_test}"
-        status_code, output = self.execute.exec_command_live(
-            cmd_test,
-            return_status_and_output=True,
-            source_erplibre=False,
-            single_source_erplibre=True,
-        )
-
-        if status_code == 0:
-            print(f"\n✅ {t('Tests completed successfully!')}")
-        else:
-            print(f"\n❌ {t('Tests failed with return code')} {status_code}")
-
-        # Step 4: Cleanup
-        keep_input = input(t("Keep the temporary database? (y/N): "))
-        keep = self._is_yes(keep_input)
-        if keep:
-            print(f"{t('Database kept')}: {db_name}")
-        else:
-            print(f"\n--- {t('Cleaning up temporary database')} '{db_name}' ---")
-            cmd_drop = f"./odoo_bin.sh db drop {db_name}"
-            self.execute.exec_command_live(
-                cmd_drop,
-                source_erplibre=False,
-                single_source_erplibre=True,
-            )
+            cmd.append("--coverage")
+        return todo_journal.lancer_au_terminal(
+            cmd, check=False, jusqu_au_bout=True
+        ).returncode
 
     def execute_unit_tests(self):
         """Lance toute la suite unitaire par le lanceur.

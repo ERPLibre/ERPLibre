@@ -1322,6 +1322,68 @@ def restaurer_cible(config, arg_base):
         restore_or_clone(config, arg_base, cache_database)
 
 
+def mot_de_passe_maitre_requis():
+    """True quand la configuration d'Odoo porte un « admin_passwd » autre
+    que « admin ». Sans configuration, sans la section, sans l'option ou à
+    « admin », Odoo prend « admin » et il n'y a rien à demander."""
+    config_path = chemin_config()
+    if not config_path:
+        return False
+    config_parser = configparser.ConfigParser()
+    config_parser.read(config_path)
+    has_admin_password = config_parser.get("options", "admin_passwd", fallback="admin")
+    if not has_admin_password or has_admin_password == "admin":
+        _logger.info("No master password needed... Continue")
+        return False
+    return True
+
+
+def mot_de_passe_exporte_accepte(arg_base):
+    """True quand MASTER_PWD est déjà dans l'environnement et qu'Odoo
+    l'accepte, éprouvé par « probe_master_password ».
+
+    Un appelant qui a déjà le mot de passe (un script parent, une
+    exportation au shell) le transmet ainsi sans nouvelle question. Refusé,
+    il est dit, et l'appelant demande comme sans lui.
+    """
+    mot = os.environ.get("MASTER_PWD")
+    if not mot:
+        return False
+    accepte, sortie = probe_master_password(arg_base, mot)
+    if accepte:
+        return True
+    if password_refused(sortie):
+        _logger.warning("MASTER_PWD is set, but Odoo refuses it.")
+    else:
+        _logger.error(redact_secrets(sortie.strip()[-1500:]))
+    return False
+
+
+def poser_mot_de_passe_maitre(arg_base):
+    """Rendre le mot de passe maître aux commandes « db » qui suivent.
+
+    Rien à faire quand « mot_de_passe_maitre_requis » dit non, ni quand un
+    MASTER_PWD exporté est accepté. Sinon le mot de passe est demandé,
+    éprouvé par « ask_master_password », puis posé dans MASTER_PWD. True
+    quand les commandes peuvent suivre, False quand l'opérateur renonce ou
+    que le mot est refusé.
+
+    Dans l'ENVIRONNEMENT, pas dans arg_base : les appels suivants sont des
+    enfants de ce processus et en héritent, sans que le secret traverse
+    jamais argv.
+    """
+    if not mot_de_passe_maitre_requis():
+        return True
+    if mot_de_passe_exporte_accepte(arg_base):
+        return True
+    master_password = ask_master_password(arg_base)
+    if not master_password:
+        _logger.error("Missing master password, cancel transaction.")
+        return False
+    os.environ["MASTER_PWD"] = master_password
+    return True
+
+
 def main():
     config = get_config()
 
@@ -1342,27 +1404,8 @@ def main():
             print(probleme)
             sys.exit(1)
 
-    # check if it needs master password from config file
-    config_path = chemin_config()
-    if config_path:
-        config_parser = configparser.ConfigParser()
-        config_parser.read(config_path)
-
-        # Sans l'option, ou sans la section, Odoo prend « admin ».
-        has_admin_password = config_parser.get(
-            "options", "admin_passwd", fallback="admin"
-        )
-        if has_admin_password and has_admin_password != "admin":
-            master_password = ask_master_password(arg_base)
-            if not master_password:
-                _logger.error("Missing master password, cancel transaction.")
-                sys.exit(1)
-            # Dans l'ENVIRONNEMENT, pas dans arg_base : tous les appels
-            # suivants sont des enfants de ce processus et en héritent,
-            # sans que le secret traverse jamais argv.
-            os.environ["MASTER_PWD"] = master_password
-        else:
-            _logger.info("No master password needed... Continue")
+    if not poser_mot_de_passe_maitre(arg_base):
+        sys.exit(1)
 
     if config.clean_cache:
         vider_caches(arg_base)

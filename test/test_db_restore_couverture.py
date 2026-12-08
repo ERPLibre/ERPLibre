@@ -727,6 +727,31 @@ class TestMain(_Dossier):
         self.assertNotIn("MASTER_PWD", os.environ)
         self.cible.assert_not_called()
 
+    def test_un_master_pwd_exporte_et_accepte_n_est_pas_redemande(self):
+        """Un script parent qui a déjà le mot de passe le passe par
+        l'environnement ; refusé, la question revient comme sans lui."""
+        self.configurer("[options]\nadmin_passwd = secret_demo\n")
+        os.environ["MASTER_PWD"] = "mdp_demo_exporte"
+        with mock.patch.object(
+            db_restore, "probe_master_password", return_value=(True, "")
+        ) as sonde:
+            self.lancer("-d", "demo_cible")
+        self.assertEqual(sonde.call_args.args, (ARG_BASE, "mdp_demo_exporte"))
+        self.demande.assert_not_called()
+        self.cible.assert_called_once()
+        self.demande.return_value = "mdp_demo_saisi"
+        with (
+            mock.patch.object(
+                db_restore,
+                "probe_master_password",
+                return_value=(False, "AccessDenied"),
+            ),
+            self.assertLogs(db_restore._logger, logging.WARNING),
+        ):
+            self.lancer("-d", "demo_cible")
+        self.demande.assert_called_once_with(ARG_BASE)
+        self.assertEqual(os.environ["MASTER_PWD"], "mdp_demo_saisi")
+
     def test_le_mot_de_passe_par_defaut_n_est_pas_demande(self):
         self.configurer("[options]\nadmin_passwd = admin\n")
         with self.assertLogs(db_restore._logger, logging.INFO) as journal:

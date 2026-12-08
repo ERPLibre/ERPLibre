@@ -18,6 +18,13 @@ Carte des outils : `script/database/README.md`.
 
 - `script/database/db_restore.py -d <base>` **supprime `<base>` sans
   question** s'il existe, puis restaure. `--only_drop` ne fait que supprimer.
+- `script/database/db_drop.py <base> [<base>...]` supprime des bases nommées
+  et leur filestore, après avoir contrôlé chaque nom : une base absente est
+  refusée sans `--if-exists`, une base à laquelle une session est connectée
+  sans `--force`, et la suppression se confirme au terminal, Non par défaut,
+  ou par `--yes`. Un refus ne supprime rien (sortie 2). Le préférer à
+  `./odoo_bin.sh db drop`, qui termine sans prévenir les sessions de
+  l'instance qui sert la base.
 - `script/database/db_drop_all.py` sans option supprime **toutes** les bases du
   rôle PostgreSQL, celles des autres checkouts de la machine comprises.
 - `make db_drop_test` supprime `test`, `test_*` et `new_project_*` : ne jamais
@@ -97,7 +104,8 @@ ou, d'un coup : `make db_restore_prod_client BACKUP=<chemin> [DB=<base>]`.
   `addons_path` ; sinon `check_addons_exist.py` arrête la chaîne.
 - `update_addons_all.sh <base>` entre les deux, au besoin.
 - Mot de passe maître : quand `admin_passwd` de `config.conf` n'est pas
-  `admin`, `db_restore.py` le demande au terminal. Un agent s'arrête là et
+  `admin`, `db_restore.py` et `db_drop.py` prennent un `MASTER_PWD` exporté
+  qu'Odoo accepte, sinon le demandent au terminal. Un agent s'arrête là et
   laisse l'utilisateur lancer la commande.
 
 ## Copier, sauvegarder, télécharger

@@ -1,4 +1,52 @@
 
+# Testing one Odoo module
+
+`test_module.py` runs the tests of one module on a disposable database, each
+step's output streamed live:
+
+1. `script/database/db_restore.py --database DB`: DB, `test_<module>` by
+   default, is dropped first if it exists; a database a session is
+   connected to is refused before this step, and so is any database when
+   PostgreSQL does not answer `psql`;
+2. `script/addons/install_addons.sh DB MODULE[,extra]`: in `--mode install`,
+   only the extra modules, and the step is skipped without any;
+3. `./test.sh -d DB -u MODULE` (`-i` in `--mode install`) with the test
+   options, on a free HTTP port unless `--http-port`: Odoo opens HTTP for
+   its tests even with `--no-http`, and the port of `config.conf` may be the
+   one of a running instance;
+4. unless `--keep`, `script/database/db_drop.py --yes --if-exists DB`, even
+   after a failure or a Ctrl+C.
+
+A master password other than `admin` is read from an exported `MASTER_PWD`
+that Odoo accepts, else asked once on a terminal before step 1, then passed
+to every step; without a terminal, the refusal prints what to type, exit 2.
+A Ctrl+C stops the chain, even when Odoo exits 0 on a second Ctrl+C: no
+later step runs, the database is dropped unless `--keep`, exit 130.
+
+```bash
+.venv.erplibre/bin/python script/test/test_module.py                 # the form, on a terminal
+.venv.erplibre/bin/python script/test/test_module.py my_module \
+  --test-tags /my_module,:TestSale.test_confirm,-slow --log-level test
+.venv.erplibre/bin/python script/test/test_module.py my_module --mode install \
+  --without-demo all --failure-retries 2 --coverage --keep -- --dev xml
+```
+
+| Option | Odoo |
+|---|---|
+| `--test-tags SPEC` | `[-][tag][/module][:class][.method]`, comma-separated; `/my_module` keeps the module's own tests, `-u` also tests the installed modules that depend on it |
+| `--test-file F` | only the tests of F, as `odoo-bin --test-file F` alone: `test.sh` adds `--test-enable`, which would run the whole suite of the module too, so `--test-tags=-*` selects no other test. With `--test-tags`, the selected tests run too, and those of F may run twice |
+| `--log-level`, `--log-handler PREFIX:LEVEL` (repeatable), `--without-demo`, `--screenshots DIR`, `--screencasts DIR` | the options of the same name |
+| `--failure-retries N`, `--max-failed-tests N`, `--browser-bin PATH` | `ODOO_TEST_FAILURE_RETRIES`, `ODOO_TEST_MAX_FAILED_TESTS`, `ODOO_BROWSER_BIN` |
+| `--coverage` | `ODOO_MODE_COVERAGE=true`: Odoo runs under `coverage run -p` |
+| after `--` | passed to Odoo as is |
+
+Without a module, on a terminal, a Textual form asks for every option, the
+options given on the command line filled in, completes the module name from
+the `addons_path` and shows the command it will run; F5 runs it, Escape
+cancels (exit 130). Without a terminal, the usage and an example are printed,
+exit 2, nothing asked. The exit code is the failed step's, else the tests'.
+TODO › Execute › Test › Test a module (with code coverage) opens the form.
+
 # Recording the Python tests of the requirements
 
 `record_requirement_python_tests.py` writes the result of the Python tests

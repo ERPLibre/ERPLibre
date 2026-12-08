@@ -2827,22 +2827,6 @@ TRANSLATIONS = {
         "fr": "Des tests unitaires ont échoué, code de sortie",
         "en": "Some unit tests failed, exit code",
     },
-    "Module name to test: ": {
-        "fr": "Nom du module à tester : ",
-        "en": "Module name to test: ",
-    },
-    "Temporary database name (default: test_todo_tmp): ": {
-        "fr": "Nom de la base de données temporaire (défaut: test_todo_tmp) : ",
-        "en": "Temporary database name (default: test_todo_tmp): ",
-    },
-    "Extra modules to install (comma-separated, empty for none): ": {
-        "fr": "Modules supplémentaires à installer (séparés par des virgules, vide pour aucun) : ",
-        "en": "Extra modules to install (comma-separated, empty for none): ",
-    },
-    "Log level (default: test): ": {
-        "fr": "Niveau de log (défaut: test) : ",
-        "en": "Log level (default: test): ",
-    },
     "Creating temporary database": {
         "fr": "Création de la base de données temporaire",
         "en": "Creating temporary database",
@@ -2859,10 +2843,6 @@ TRANSLATIONS = {
         "fr": "Suppression de la base de données temporaire",
         "en": "Cleaning up temporary database",
     },
-    "Keep the temporary database? (y/N): ": {
-        "fr": "Conserver la base de données temporaire? (o/N, défaut : non) : ",
-        "en": "Keep the temporary database? (y/N, default: no): ",
-    },
     "Database kept": {
         "fr": "Base de données conservée",
         "en": "Database kept",
@@ -2875,9 +2855,243 @@ TRANSLATIONS = {
         "fr": "Les tests ont échoué avec le code de retour",
         "en": "Tests failed with return code",
     },
-    "Module name is required!": {
-        "fr": "Le nom du module est requis!",
-        "en": "Module name is required!",
+    # script/database/db_drop.py
+    "Drop {names} and the filestore? (y/N): ": {
+        "fr": "Supprimer {names} et le filestore ? (o/N) : ",
+        "en": "Drop {names} and the filestore? (y/N): ",
+    },
+    "Nothing dropped.": {
+        "fr": "Rien n'a été supprimé.",
+        "en": "Nothing dropped.",
+    },
+    "No terminal to confirm the drop. To drop without a question, type:": {
+        "fr": "Aucun terminal pour confirmer la suppression. Pour supprimer sans question, tapez :",
+        "en": "No terminal to confirm the drop. To drop without a question, type:",
+    },
+    "Odoo's master password is needed and no terminal can ask for it. Export it, then run the command again:": {
+        "fr": "Le mot de passe maître d'Odoo est requis, et aucun terminal ne peut le demander. Exportez-le, puis relancez la commande :",
+        "en": "Odoo's master password is needed and no terminal can ask for it. Export it, then run the command again:",
+    },
+    "Odoo's master password (admin_passwd) is needed to drop {names}.": {
+        "fr": "Le mot de passe maître d'Odoo (admin_passwd) est requis pour supprimer {names}.",
+        "en": "Odoo's master password (admin_passwd) is needed to drop {names}.",
+    },
+    "No master password accepted by Odoo.": {
+        "fr": "Aucun mot de passe maître accepté par Odoo.",
+        "en": "No master password accepted by Odoo.",
+    },
+    "{name} dropped.": {
+        "fr": "{name} supprimée.",
+        "en": "{name} dropped.",
+    },
+    "{name}: Odoo's drop failed.": {
+        "fr": "{name} : la suppression par Odoo a échoué.",
+        "en": "{name}: Odoo's drop failed.",
+    },
+    "{name}: PostgreSQL does not answer, the drop is not verified.": {
+        "fr": "{name} : PostgreSQL ne répond pas, la suppression n'est pas vérifiée.",
+        "en": "{name}: PostgreSQL does not answer, the drop is not verified.",
+    },
+    "{name} still exists: Odoo's role does not list it, the role that owns it must drop it.": {
+        "fr": "{name} existe encore : le rôle d'Odoo ne la liste pas, le rôle qui la possède doit la supprimer.",
+        "en": "{name} still exists: Odoo's role does not list it, the role that owns it must drop it.",
+    },
+    "PostgreSQL does not answer: cannot check {name}.": {
+        "fr": "PostgreSQL ne répond pas : impossible de vérifier {name}.",
+        "en": "PostgreSQL does not answer: cannot check {name}.",
+    },
+    "{name}: no such database, nothing to do.": {
+        "fr": "{name} : base inexistante, rien à faire.",
+        "en": "{name}: no such database, nothing to do.",
+    },
+    "{name}: no such database (add --if-exists to accept it).": {
+        "fr": "{name} : base inexistante (ajoutez --if-exists pour l'accepter).",
+        "en": "{name}: no such database (add --if-exists to accept it).",
+    },
+    "{name}: {count} session(s) connected. Odoo's drop terminates them: stop the instance that serves {name}, then run the command again, or add --force.": {
+        "fr": "{name} : {count} session(s) connectée(s). La suppression par Odoo les termine : arrêtez l'instance qui sert {name}, puis relancez la commande, ou ajoutez --force.",
+        "en": "{name}: {count} session(s) connected. Odoo's drop terminates them: stop the instance that serves {name}, then run the command again, or add --force.",
+    },
+    "{name}: {count} session(s) connected, terminated by --force.": {
+        "fr": "{name} : {count} session(s) connectée(s), terminée(s) par --force.",
+        "en": "{name}: {count} session(s) connected, terminated by --force.",
+    },
+    # script/test/test_module.py et son formulaire
+    "No module given and no terminal for the form.": {
+        "fr": "Aucun module donné, et aucun terminal pour le formulaire.",
+        "en": "No module given and no terminal for the form.",
+    },
+    "Example:": {
+        "fr": "Exemple :",
+        "en": "Example:",
+    },
+    "The database was not dropped. To drop it, type:": {
+        "fr": "La base n'a pas été supprimée. Pour la supprimer, tapez :",
+        "en": "The database was not dropped. To drop it, type:",
+    },
+    "{name}: {count} session(s) connected. Restoring drops it and terminates them: stop the instance that serves it, or choose another --db.": {
+        "fr": "{name} : {count} session(s) connectée(s). La restauration la supprime et les termine : arrêtez l'instance qui la sert, ou choisissez une autre --db.",
+        "en": "{name}: {count} session(s) connected. Restoring drops it and terminates them: stop the instance that serves it, or choose another --db.",
+    },
+    "Database {name}, kept after the tests.": {
+        "fr": "Base {name}, conservée après les tests.",
+        "en": "Database {name}, kept after the tests.",
+    },
+    "Database {name}, dropped after the tests.": {
+        "fr": "Base {name}, supprimée après les tests.",
+        "en": "Database {name}, dropped after the tests.",
+    },
+    "The module to test is required.": {
+        "fr": "Le module à tester est requis.",
+        "en": "The module to test is required.",
+    },
+    "Test an Odoo module": {
+        "fr": "Tester un module Odoo",
+        "en": "Test an Odoo module",
+    },
+    "Log level": {
+        "fr": "Niveau de journal",
+        "en": "Log level",
+    },
+    "Code coverage": {
+        "fr": "Couverture de code",
+        "en": "Code coverage",
+    },
+    "Keep the database": {
+        "fr": "Conserver la base",
+        "en": "Keep the database",
+    },
+    "Module to test": {
+        "fr": "Module à tester",
+        "en": "Module to test",
+    },
+    "Required. Its name, as in its folder.": {
+        "fr": "Requis. Son nom, celui de son dossier.",
+        "en": "Required. Its name, as in its folder.",
+    },
+    "Disposable database": {
+        "fr": "Base jetable",
+        "en": "Disposable database",
+    },
+    "Dropped first if it exists. Empty: test_MODULE.": {
+        "fr": "Supprimée d'abord si elle existe. Vide : test_MODULE.",
+        "en": "Dropped first if it exists. Empty: test_MODULE.",
+    },
+    "Extra modules": {
+        "fr": "Modules supplémentaires",
+        "en": "Extra modules",
+    },
+    "Installed before the tests: m1,m2.": {
+        "fr": "Installés avant les tests : m1,m2.",
+        "en": "Installed before the tests: m1,m2.",
+    },
+    "Test tags": {
+        "fr": "Étiquettes de test",
+        "en": "Test tags",
+    },
+    "[-][tag][/module][:class][.method], comma-separated. '-' excludes; a missing tag means 'standard' (include) or '*' (exclude). Example: /my_module,:TestSale.test_confirm,-slow. Empty: the standard tests of every updated module, those that depend on the module included.": {
+        "fr": "[-][étiquette][/module][:classe][.méthode], séparés par des virgules. « - » exclut ; une étiquette absente vaut « standard » (inclusion) ou « * » (exclusion). Exemple : /mon_module,:TestSale.test_confirm,-slow. Vide : les tests standard de chaque module mis à jour, ceux qui dépendent du module compris.",
+        "en": "[-][tag][/module][:class][.method], comma-separated. '-' excludes; a missing tag means 'standard' (include) or '*' (exclude). Example: /my_module,:TestSale.test_confirm,-slow. Empty: the standard tests of every updated module, those that depend on the module included.",
+    },
+    "Test file": {
+        "fr": "Fichier de test",
+        "en": "Test file",
+    },
+    "Python test file: only its tests run, as with odoo-bin --test-file. With --test-tags, the selected tests run too, and those of the file may run twice.": {
+        "fr": "Fichier de test Python : seuls ses tests tournent, comme avec odoo-bin --test-file. Avec --test-tags, les tests sélectionnés tournent aussi, et ceux du fichier peuvent tourner deux fois.",
+        "en": "Python test file: only its tests run, as with odoo-bin --test-file. With --test-tags, the selected tests run too, and those of the file may run twice.",
+    },
+    "Log handlers": {
+        "fr": "Gestionnaires de journal",
+        "en": "Log handlers",
+    },
+    "PREFIX:LEVEL, separated by spaces, e.g. odoo.sql_db:DEBUG.": {
+        "fr": "PRÉFIXE:NIVEAU, séparés par des espaces, p. ex. odoo.sql_db:DEBUG.",
+        "en": "PREFIX:LEVEL, separated by spaces, e.g. odoo.sql_db:DEBUG.",
+    },
+    "Without demo data": {
+        "fr": "Sans données de démonstration",
+        "en": "Without demo data",
+    },
+    "all, or m1,m2: modules installed by the test run without demo data.": {
+        "fr": "all, ou m1,m2 : modules installés par la passe de test sans données de démonstration.",
+        "en": "all, or m1,m2: modules installed by the test run without demo data.",
+    },
+    "Screenshots folder": {
+        "fr": "Dossier des captures d'écran",
+        "en": "Screenshots folder",
+    },
+    "Browser tests: DIR/<database>/screenshots.": {
+        "fr": "Tests navigateur : DOSSIER/<base>/screenshots.",
+        "en": "Browser tests: DIR/<database>/screenshots.",
+    },
+    "Screencasts folder": {
+        "fr": "Dossier des enregistrements vidéo",
+        "en": "Screencasts folder",
+    },
+    "Browser tests: DIR/<database>/screencasts.": {
+        "fr": "Tests navigateur : DOSSIER/<base>/screencasts.",
+        "en": "Browser tests: DIR/<database>/screencasts.",
+    },
+    "Failure retries": {
+        "fr": "Reprises d'un échec",
+        "en": "Failure retries",
+    },
+    "Run a failed test again, up to N times.": {
+        "fr": "Relancer un test en échec, jusqu'à N fois.",
+        "en": "Run a failed test again, up to N times.",
+    },
+    "Max failed tests": {
+        "fr": "Échecs au plus",
+        "en": "Max failed tests",
+    },
+    "Stop after N failed tests. Empty: never.": {
+        "fr": "Arrêter après N tests en échec. Vide : jamais.",
+        "en": "Stop after N failed tests. Empty: never.",
+    },
+    "Browser binary": {
+        "fr": "Exécutable du navigateur",
+        "en": "Browser binary",
+    },
+    "Chrome used by the browser tests.": {
+        "fr": "Le Chrome des tests navigateur.",
+        "en": "Chrome used by the browser tests.",
+    },
+    "HTTP port": {
+        "fr": "Port HTTP",
+        "en": "HTTP port",
+    },
+    "Empty: a free port, drawn at launch.": {
+        "fr": "Vide : un port libre, tiré au lancement.",
+        "en": "Empty: a free port, drawn at launch.",
+    },
+    "Other Odoo options": {
+        "fr": "Autres options d'Odoo",
+        "en": "Other Odoo options",
+    },
+    "Passed as is, shell quoting, e.g. --dev xml.": {
+        "fr": "Passées telles quelles, guillemets du shell, p. ex. --dev xml.",
+        "en": "Passed as is, shell quoting, e.g. --dev xml.",
+    },
+    "update: install, then test with -u": {
+        "fr": "update : installer, puis tester par -u",
+        "en": "update: install, then test with -u",
+    },
+    "install: test while installing, with -i": {
+        "fr": "install : tester pendant l'installation, par -i",
+        "en": "install: test while installing, with -i",
+    },
+    "PostgreSQL does not answer: cannot check whether an instance serves {name}. Check that psql is installed and that PostgreSQL answers with the settings of config.conf.": {
+        "fr": "PostgreSQL ne répond pas : impossible de vérifier si une instance sert {name}. Vérifiez que psql est installé et que PostgreSQL répond avec les réglages de config.conf.",
+        "en": "PostgreSQL does not answer: cannot check whether an instance serves {name}. Check that psql is installed and that PostgreSQL answers with the settings of config.conf.",
+    },
+    "Odoo's master password (admin_passwd) is needed to restore {name}.": {
+        "fr": "Le mot de passe maître d'Odoo (admin_passwd) est requis pour restaurer {name}.",
+        "en": "Odoo's master password (admin_passwd) is needed to restore {name}.",
+    },
+    "Odoo's master password (admin_passwd) is needed to restore, then drop, {name}.": {
+        "fr": "Le mot de passe maître d'Odoo (admin_passwd) est requis pour restaurer, puis supprimer, {name}.",
+        "en": "Odoo's master password (admin_passwd) is needed to restore, then drop, {name}.",
     },
     # Git section
     "Git repository - Repositories and git tools": {
@@ -29636,8 +29850,7 @@ TRANSLATIONS = {
             " 0 pour revenir : "
         ),
         "en": (
-            "Repository paths, separated by commas, default {paths},"
-            " 0 to go back: "
+            "Repository paths, separated by commas, default {paths}," " 0 to go back: "
         ),
     },
     "No repository given.": {

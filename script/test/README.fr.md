@@ -1,4 +1,55 @@
 
+# Tester un module Odoo
+
+`test_module.py` lance les tests d'un module sur une base jetable, la sortie
+de chaque étape à l'écran au fil de l'eau :
+
+1. `script/database/db_restore.py --database BASE` : BASE, `test_<module>`
+   par défaut, est supprimée d'abord si elle existe ; une base à laquelle
+   une session est connectée est refusée avant cette étape, et toute base
+   quand PostgreSQL ne répond pas à `psql` ;
+2. `script/addons/install_addons.sh BASE MODULE[,extra]` : en
+   `--mode install`, les modules supplémentaires seulement, et l'étape saute
+   sans eux ;
+3. `./test.sh -d BASE -u MODULE` (`-i` en `--mode install`) et les options
+   de test, sur un port HTTP libre sauf `--http-port` : Odoo ouvre HTTP pour
+   ses tests même avec `--no-http`, et le port de `config.conf` peut être
+   celui d'une instance qui tourne ;
+4. sauf `--keep`, `script/database/db_drop.py --yes --if-exists BASE`, même
+   après un échec ou un Ctrl+C.
+
+Un mot de passe maître autre que `admin` se lit dans un `MASTER_PWD` exporté
+qu'Odoo accepte, sinon il est demandé une fois au terminal avant l'étape 1,
+puis passé à chaque étape ; sans terminal, le refus imprime quoi taper,
+sortie 2. Un Ctrl+C arrête la chaîne, même quand Odoo sort en 0 sur un second
+Ctrl+C : aucune étape suivante ne part, la base est supprimée sauf `--keep`,
+sortie 130.
+
+```bash
+.venv.erplibre/bin/python script/test/test_module.py                 # le formulaire, au terminal
+.venv.erplibre/bin/python script/test/test_module.py mon_module \
+  --test-tags /mon_module,:TestSale.test_confirm,-slow --log-level test
+.venv.erplibre/bin/python script/test/test_module.py mon_module --mode install \
+  --without-demo all --failure-retries 2 --coverage --keep -- --dev xml
+```
+
+| Option | Odoo |
+|---|---|
+| `--test-tags SPEC` | `[-][étiquette][/module][:classe][.méthode]`, séparés par des virgules ; `/mon_module` garde les tests du module, `-u` teste aussi les modules installés qui en dépendent |
+| `--test-file F` | les seuls tests de F, comme `odoo-bin --test-file F` seul : `test.sh` ajoute `--test-enable`, qui lancerait aussi toute la suite du module, d'où `--test-tags=-*`, qui ne sélectionne aucun autre test. Avec `--test-tags`, les tests sélectionnés tournent aussi, et ceux de F peuvent tourner deux fois |
+| `--log-level`, `--log-handler PRÉFIXE:NIVEAU` (répétable), `--without-demo`, `--screenshots DOSSIER`, `--screencasts DOSSIER` | les options du même nom |
+| `--failure-retries N`, `--max-failed-tests N`, `--browser-bin CHEMIN` | `ODOO_TEST_FAILURE_RETRIES`, `ODOO_TEST_MAX_FAILED_TESTS`, `ODOO_BROWSER_BIN` |
+| `--coverage` | `ODOO_MODE_COVERAGE=true` : Odoo tourne sous `coverage run -p` |
+| après `--` | passé tel quel à Odoo |
+
+Sans module, au terminal, un formulaire Textual pose chaque option,
+préremplie de celles de la ligne de commande, complète le nom du module
+depuis l'`addons_path` et montre la commande qu'il lancera ; F5 la lance,
+Échap annule (sortie 130). Sans terminal, l'usage et un exemple s'impriment,
+sortie 2, sans rien demander. Le code de sortie est celui de l'étape en
+échec, sinon celui des tests. TODO › Exécution › Test › Tester un module
+(avec couverture de code) ouvre le formulaire.
+
 # Consigner les tests Python des requis
 
 `record_requirement_python_tests.py` écrit dans Odoo le résultat des tests
