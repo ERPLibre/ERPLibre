@@ -438,6 +438,7 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - La génération de la configuration avertit d'un projet de manifeste sans le groupe `odoo<V>` et d'un dépôt privé que le manifeste fusionné ne porte pas encore, tous deux écartés d'`addons_path`, et affiche le correctif de chacun
 - `make db_restore_prod_client` exige `BACKUP=<chemin>`, prend `DB=` (`prod_client` par défaut) et suit la chaîne de TODO vers `<DB>_neutralize` : `db_restore.py --ignore_cache`, avec `--neutralize` dès Odoo 16, puis `update_prod_to_dev.sh`. `migrate_prod_to_test.sh` passe la main à `update_prod_to_dev.sh`
 - Le travail se fait sur des branches `dev/<nom>` fusionnées dans `master` par `--no-ff`. Les formulaires de déploiement proposent `master` après la branche du checkout, et le long test NixOS clone `master` par défaut
+- `private/` se versionne sur un dépôt privé seulement, jamais poussé vers le dépôt public d'ERPLibre.
 
 ## Corrigé
 

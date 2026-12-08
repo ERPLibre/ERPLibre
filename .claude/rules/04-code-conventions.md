@@ -109,10 +109,12 @@ liste, et elle est vraie demain.
   `python3 script/git/commit_convention.py <dépôt> --explain` donne la
   classe d'après les manifestes. `Assisted-by:` et l'interdit de
   l'identifiant valent dans les trois.
-- **Nommer les fichiers à l'indexation, jamais `git add -A`** : `private/` et
-  `tasks/` ne sont pas suivis EXPRÈS, et un ratissage les commit. Il emporte
-  aussi ce qui est en cours ailleurs dans le checkout, sous un sujet qui ne le
-  couvre pas. `git add -p` quand un fichier porte deux sujets.
+- **Nommer les fichiers à l'indexation, jamais `git add -A`** : `private/`,
+  qui porte les données de client, n'est ignoré qu'en partie, si bien qu'un
+  ratissage l'indexe ; or il ne se commite que sur un dépôt PRIVÉ. `tasks/`
+  n'est pas versionné, exprès. Un ratissage emporte aussi ce qui est en cours
+  ailleurs dans le checkout, sous un sujet qui ne le couvre pas. `git add -p`
+  quand un fichier porte deux sujets.
 
 ### Le sujet
 

@@ -433,6 +433,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The configuration generation warns about a manifest project that lacks the `odoo<V>` group and about a private repository the merged manifest does not hold yet, both left out of `addons_path`, and prints the fix for each
 - `make db_restore_prod_client` requires `BACKUP=<path>`, takes `DB=` (`prod_client` by default), and follows TODO's chain into `<DB>_neutralize`: `db_restore.py --ignore_cache`, with `--neutralize` from Odoo 16, then `update_prod_to_dev.sh`. `migrate_prod_to_test.sh` hands over to `update_prod_to_dev.sh`
 - Work goes on `dev/<name>` branches merged into `master` with `--no-ff`. The deployment forms offer `master` after the checkout's branch, and the NixOS long test clones `master` by default
+- `private/` is versioned on a private repository only, never pushed to the public ERPLibre repository.
 
 ## Fixed
 

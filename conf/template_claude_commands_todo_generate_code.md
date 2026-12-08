@@ -236,5 +236,5 @@ The `pre-commit` hook REFUSES a commit written directly on `master` — the
 work goes on a `dev/<name>` branch, merged with `--no-ff` — and otherwise
 only reports comments worth rereading.
 
-Stage by naming files. `git add -A` sweeps in `private/` and `tasks/`, which
-are untracked on purpose.
+Stage by naming files. `git add -A` sweeps in `private/`, which is versioned
+only on a private repository, never pushed to the public main repository.

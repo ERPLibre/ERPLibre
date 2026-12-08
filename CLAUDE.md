@@ -27,8 +27,9 @@ Version Odoo par défaut : **18.0** (support officiel ERPLibre 1.8.0)
   ou de base y arrive tout seul
 - Les fichiers privés vont dans `private/`. C'est le SEUL endroit qui a le
   droit de porter une donnée de client — nom, base, machine, adresse,
-  chiffres. Il peut être commité, mais seulement sur un dépôt privé : sur
-  un fork public, ce qui s'y trouve devient public comme le reste
+  chiffres. Il peut être commité, mais seulement sur un dépôt privé : poussé
+  sur un dépôt public, ERPLibre ou un fork, ce qui s'y trouve devient public
+  comme le reste
 - Partout ailleurs — code, commentaires, messages de commit, documentation
   — aucune donnée identifiante, jamais. Ce sont les fichiers qui suivent le
   dépôt en amont. La règle complète, avec l'épreuve qui tranche, est dans
