@@ -86,23 +86,29 @@ ss -ltn | grep -E ':(8069|8072)\b'                        # ports déjà pris ?
 
 ## Tester un module
 
-La chaîne de TODO › Execute › Test › Test a module, sur une base jetable
+`script/test/test_module.py` porte la chaîne entière sur une base jetable
 `test_<module>` (restaurée depuis l'image de base, donc vite) :
+`db_restore.py`, `install_addons.sh`, `test.sh` sur un port HTTP libre,
+puis `db_drop.py` sauf `--keep`, même après un échec ou un Ctrl+C. Il
+refuse une base à laquelle une session est connectée. Le code de sortie est
+celui des tests. TODO › Execute › Test › Test a module en ouvre le
+formulaire.
 
 ```bash
-./script/database/db_restore.py --database test_<module>
-./script/addons/install_addons.sh test_<module> <module>
-ODOO_MODE_TEST=true ./run.sh -d test_<module> -u <module> --log-level=test
-./odoo_bin.sh db drop test_<module>
+.venv.erplibre/bin/python script/test/test_module.py <module> --log-level test
+.venv.erplibre/bin/python script/test/test_module.py <module> --test-tags /<module>:<Classe>.<méthode>
+.venv.erplibre/bin/python script/test/test_module.py <module> --test-file odoo$(cat .odoo-version)/addons/<dépôt>/<module>/tests/test_x.py
 ```
 
-- Cibler : `./test.sh -d test_<module> -u <module> --test-tags /<module>:<Classe>.<méthode>`,
-  ou `--test-file=odoo$(cat .odoo-version)/addons/<dépôt>/<module>/tests/test_x.py`.
-- Couverture : seul `ODOO_MODE_COVERAGE=true` fait passer odoo-bin sous
-  `coverage run -p` ; sans lui le rapport est vide ou périmé.
+- Toujours nommer le module : sans lui, au terminal, il ouvre un formulaire
+  Textual qui attend ; hors terminal, il imprime l'usage et sort en 2.
+  `--mode install`, `--extra m1,m2`, `--db`, et tout ce qui suit `--` passe
+  à Odoo : `--help` les donne toutes.
+- Couverture : `--coverage` fait passer odoo-bin sous `coverage run -p`
+  (`ODOO_MODE_COVERAGE=true`) ; sans lui le rapport est vide ou périmé.
   ```bash
   ./.venv.erplibre/bin/coverage erase
-  ODOO_MODE_COVERAGE=true ./test.sh -d test_<module> -u <module>
+  .venv.erplibre/bin/python script/test/test_module.py <module> --coverage
   ./.venv.erplibre/bin/coverage combine -a && ./.venv.erplibre/bin/coverage report -m
   ```
 - Navigateur (tours, hoot, `HttpCase`) : sans Chrome ni `websocket-client`,
