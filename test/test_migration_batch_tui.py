@@ -1181,6 +1181,47 @@ class TestReprendre(TestNettoyage):
         self.resume.assert_not_called()
 
 
+class TestProblemes(TestTableauDeBord):
+    """Le détecteur lit le journal de chaque session : « Problème
+    détecté » remplace « Terminée », et p ouvre la liste."""
+
+    def setUp(self):
+        super().setUp()
+        with open(self.entries[0]["log"], "w") as fh:
+            fh.write("🔷 6 - Migration finished\n❌ x_selenium_failed\n")
+
+    async def test_terminee_avec_probleme_et_liste(self):
+        self.state.return_value = {"alive": False, "dead": True, "exit_status": 0}
+        app = self.app()
+        async with app.run_test(size=(200, 50)) as pilot:
+            await pilot.pause()
+            await app.workers.wait_for_complete()
+            await pilot.pause(0.3)
+            ecran = app.screen
+            table = ecran.query_one("#entries")
+            self.assertIn("Problem detected", str(table.get_row_at(0)[2]))
+            self.assertIn("Finished", str(table.get_row_at(1)[2]))
+            self.assertIn("1 with a problem detected", str(ecran.query_one("#count").render()))
+            ecran.query_one("#entries").focus()
+            await pilot.press("p")
+            await pilot.pause(0.3)
+            self.assertEqual(type(app.screen).__name__, "ProblemsScreen")
+            lignes = app.screen.query_one("#problem_rows")
+            self.assertEqual(lignes.row_count, 1)
+            self.assertEqual(str(lignes.get_row_at(0)[0]), "6 - Migration finished")
+            await pilot.press("escape")
+            await pilot.pause()
+            self.assertEqual(type(app.screen).__name__, "DashboardScreen")
+
+    def test_status_cells_mark_a_running_one(self):
+        etat = {"problems": {"x": {"severity": "error", "known": ""}}}
+        entree = {"database": "x_base"}
+        cellules = tui.status_cells(entree, {"status": migration_batch.STATUS_RUNNING}, None, etat)
+        self.assertTrue(cellules[1].endswith("⚠"))
+        cellules = tui.status_cells(entree, {"status": migration_batch.STATUS_DONE}, None, {})
+        self.assertIn("Finished", cellules[1])
+
+
 class TestTableauDeBordRaccourcis(TestTableauDeBord):
     """Les raccourcis du tableau de bord ; alpha attend une réponse."""
 

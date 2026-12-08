@@ -31677,6 +31677,66 @@ TRANSLATIONS = {
         "fr": "Sûreté des envois",
         "en": "Outbound safety",
     },
+    "Problem detected": {
+        "fr": "Problème détecté",
+        "en": "Problem detected",
+    },
+    "Problems": {
+        "fr": "Problèmes",
+        "en": "Problems",
+    },
+    "Problems detected": {
+        "fr": "Problèmes détectés",
+        "en": "Problems detected",
+    },
+    "Show the problems detected": {
+        "fr": "Afficher les problèmes détectés",
+        "en": "Show the problems detected",
+    },
+    "with a problem detected": {
+        "fr": "avec un problème détecté",
+        "en": "with a problem detected",
+    },
+    "Known": {
+        "fr": "Connue",
+        "en": "Known",
+    },
+    "warning": {
+        "fr": "avertissement",
+        "en": "warning",
+    },
+    "Severity": {
+        "fr": "Gravité",
+        "en": "Severity",
+    },
+    "Count": {
+        "fr": "Nombre",
+        "en": "Count",
+    },
+    "Signature": {
+        "fr": "Signature",
+        "en": "Signature",
+    },
+    "Example": {
+        "fr": "Exemple",
+        "en": "Example",
+    },
+    "Log": {
+        "fr": "Journal",
+        "en": "Log",
+    },
+    "Escape, q or p closes this list.": {
+        "fr": "Échap, q ou p ferme cette liste.",
+        "en": "Escape, q or p closes this list.",
+    },
+    "Nothing detected in this migration's log.": {
+        "fr": "Rien de détecté dans le journal de cette migration.",
+        "en": "Nothing detected in this migration's log.",
+    },
+    "more not listed (limit reached)": {
+        "fr": "de plus, non listées (limite atteinte)",
+        "en": "more not listed (limit reached)",
+    },
     "Migration dashboard": {
         "fr": "📊 Tableau de bord des migrations",
         "en": "📊 Migration dashboard",

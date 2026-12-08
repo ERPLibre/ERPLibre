@@ -11,6 +11,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Added
 
+- The « Migration dashboard » detects problems in each migration's session log: Python tracebacks, Odoo ERROR, CRITICAL and WARNING lines, and the tool's ❌ and ⚠ lines, grouped by signature (names, quoted strings, numbers and the database replaced), each with the step where it first appeared, the steps where it recurs and a count, for the current attempt only. A finished migration with an unknown error or warning shows « ⚠ Problem detected » instead of « Finished », a running one gets a ⚠ mark, and the count line gives how many have one. The « Problems » button or the p key opens the list by step, with an example line. Signatures checked as benign go in `script/todo/migration_problems_known.txt` with their reason: still listed, marked known, they no longer light the status. The log is read incrementally, in the background (`script/todo/migration_problems.py`); the driver now marks each numbered sub-step, each attempt and each resume in the log.
+
 - The migration report captures pages again while its tool runs without network: Selenium Manager resolves Firefox and its driver over the Internet and failed with « Unable to obtain driver for firefox », even with both in its cache. Inside the namespace, the report now gives Selenium the newest cached Firefox and geckodriver itself.
 
 - Creating a working checkout no longer fails with « missing but already registered worktree » when a previous checkout of the same name was deleted by hand: git kept it registered and refused the path, which stopped a relaunched migration before it began. The registration of a checkout whose folder is gone is pruned first.
