@@ -33,6 +33,14 @@ ones. Without `--from`, the source version is read in each manifest
 (`16.0.1.0.0` → `16.0`); modules that disagree, or whose version does not
 start with an Odoo series, are refused.
 
+In the form, **Browse…** beside the other paths opens TODO's directory
+browser (`script/todo/todo_file_browser.py`) over the suspended form: `..`
+goes up, `.` picks the current directory, `q`, Escape or Ctrl+C cancels the
+browser only. The pick is appended to the field, unless it is already there
+or its name holds a comma, the field's separator. The browser opens beside
+the last directory typed in the field, else in `odoo<source>/addons`, else
+in `odoo<target>/addons`.
+
 - `--dry-run` ports a temporary copy of each module and prints the unified
   diff between the module and its ported copy. The migrator has no dry-run
   mode, and `upgrade_code --dry-run` would not see what the migrator wrote
@@ -96,6 +104,14 @@ sous-dossiers portant un `__manifest__.py` sont portés ; `--modules` ne garde
 que ceux qu'il nomme. Sans `--from`, la version source se lit dans chaque
 manifeste (`16.0.1.0.0` → `16.0`) ; des modules en désaccord, ou dont la
 version ne commence pas par une série d'Odoo, sont refusés.
+
+Dans le formulaire, **Parcourir…**, à côté des autres chemins, ouvre le
+navigateur de dossiers de TODO (`script/todo/todo_file_browser.py`) par-dessus
+le formulaire suspendu : `..` remonte, `.` choisit le dossier courant, `q`,
+Échap ou Ctrl+C n'annule que le navigateur. Le choix s'ajoute au champ, sauf
+s'il y est déjà ou si son nom porte une virgule, le séparateur du champ. Le
+navigateur s'ouvre à côté du dernier dossier saisi dans le champ, sinon dans
+`odoo<source>/addons`, sinon dans `odoo<cible>/addons`.
 
 - `--dry-run` porte une copie temporaire de chaque module et imprime le diff
   unifié entre le module et sa copie portée. Le migrateur n'a pas de mode à

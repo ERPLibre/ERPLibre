@@ -11,6 +11,7 @@ dépôts temporaires isolés de la configuration de qui lance les tests.
 """
 
 import asyncio
+import contextlib
 import io
 import json
 import os
@@ -867,6 +868,174 @@ class TestFormulaireLogique(Base):
         self.assertEqual(["/r/x"], pm.parser().parse_args(argv).paths)
 
 
+class FausseApp:
+    """Une app dont suspend() note l'entrée et la SORTIE NORMALE du bloc :
+    textual ne reprend l'écran que dans ce cas. `a_la_reprise` s'exécute
+    juste avant la reprise, terminal encore suspendu."""
+
+    def __init__(self, a_la_reprise=None):
+        self.journal = []
+        self.a_la_reprise = a_la_reprise
+
+    @contextlib.contextmanager
+    def suspend(self):
+        self.journal.append("suspendue")
+        yield
+        if self.a_la_reprise:
+            self.a_la_reprise()
+        self.journal.append("reprise")
+
+
+def faux_navigateur(journal, choix=(), lever=None, pendant=None):
+    """Un FileBrowser qui note ses arguments, rappelle chaque choix, appelle
+    `pendant`, puis lève `lever` s'il est donné."""
+
+    class Navigateur:
+        def __init__(self, depart, rappel, open_dir=False):
+            journal.append(("init", depart, open_dir))
+            self.rappel = rappel
+
+        def run_main_frame(self):
+            journal.append("boucle")
+            for chemin in choix:
+                self.rappel(chemin)
+            if pendant is not None:
+                pendant()
+            if lever is not None:
+                raise lever
+
+    return Navigateur
+
+
+class TestParcourir(Base):
+    """Le départ du navigateur, l'ajout du dossier choisi, et le vrai
+    parcourir_dossier devant une app et un navigateur factices."""
+
+    def setUp(self):
+        super().setUp()
+        from script.migration import port_module_tui
+        from script.todo import todo_file_browser
+
+        self.tui = port_module_tui
+        self.fb = todo_file_browser
+        self.ctx = {"root": self.racine}
+
+    def test_depart_dans_les_addons_de_la_source_puis_de_la_cible(self):
+        cible = os.path.join(self.racine, "odoo18.0", "addons")
+        source = os.path.join(self.racine, "odoo16.0", "addons")
+        os.makedirs(cible)
+        self.assertEqual(cible, self.tui.depart_parcours(self.ctx, "auto", "18.0", ""))
+        os.makedirs(source)
+        self.assertEqual(source, self.tui.depart_parcours(self.ctx, "16.0", "18.0", ""))
+
+    def test_depart_a_cote_du_dernier_dossier_saisi(self):
+        depot = os.path.join(self.addons, "depot_a")
+        os.makedirs(depot)
+        saisie = f"{depot}, /chemin/qui/n/existe/pas"
+        self.assertEqual(
+            self.addons, self.tui.depart_parcours(self.ctx, "auto", "18.0", saisie)
+        )
+
+    def test_depart_a_la_racine_sans_dossier_d_addons(self):
+        self.assertEqual(
+            self.racine, self.tui.depart_parcours(self.ctx, "auto", "18.0", "")
+        )
+
+    def test_ajout_a_la_suite_sans_doublon(self):
+        self.assertEqual("/a", self.tui.ajouter_chemin("", "/a"))
+        self.assertEqual("/a, /b", self.tui.ajouter_chemin(" /a ,", "/b"))
+        self.assertIsNone(self.tui.ajouter_chemin("/a, /b", "/b/"))
+
+    def test_tilde_lu_comme_port_module_le_lit(self):
+        """port_module.py ne développe pas `~` : le formulaire non plus, sans
+        quoi le dossier parcouru passerait pour un doublon de `~/x`."""
+        maison = os.path.expanduser("~")
+        self.assertEqual(f"~, {maison}", self.tui.ajouter_chemin("~", maison))
+
+    def parcourir(self, a_la_reprise=None, **kw):
+        app, journal = FausseApp(a_la_reprise), []
+        with mock.patch.object(
+            self.fb, "FileBrowser", faux_navigateur(journal, **kw), create=True
+        ):
+            try:
+                rendu = self.tui.parcourir_dossier(app, "/depart")
+            except BaseException as exc:
+                rendu = exc
+        return rendu, app.journal, journal
+
+    def test_le_navigateur_choisit_un_dossier(self):
+        rendu, app, nav = self.parcourir(choix=["/x", "/y"])
+        self.assertEqual("/y", rendu)
+        self.assertEqual(["suspendue", "reprise"], app)
+        self.assertEqual([("init", "/depart", True), "boucle"], nav)
+
+    def test_ctrl_c_annule_le_navigateur_seul(self):
+        avant = signal.getsignal(signal.SIGINT)
+        rendu, app, _ = self.parcourir(choix=["/x"], lever=KeyboardInterrupt())
+        self.assertEqual("", rendu)
+        self.assertEqual(["suspendue", "reprise"], app)
+        self.assertIs(avant, signal.getsignal(signal.SIGINT))
+
+    def gestionnaire_du_formulaire(self):
+        """Un SIGINT d'avant l'appel, à la place de celui d'asyncio qui
+        annulerait le formulaire : il note chaque signal reçu."""
+        recus = []
+        precedent = signal.signal(signal.SIGINT, lambda *a: recus.append(a[0]))
+        self.addCleanup(signal.signal, signal.SIGINT, precedent)
+        return recus, signal.getsignal(signal.SIGINT)
+
+    def test_sigint_annule_le_navigateur_pas_le_formulaire(self):
+        recus, gestionnaire = self.gestionnaire_du_formulaire()
+        rendu, app, _ = self.parcourir(
+            choix=["/x"], pendant=lambda: signal.raise_signal(signal.SIGINT)
+        )
+        self.assertEqual("", rendu)
+        self.assertEqual(["suspendue", "reprise"], app)
+        self.assertEqual([], recus)
+        self.assertIs(gestionnaire, signal.getsignal(signal.SIGINT))
+
+    def test_second_sigint_avant_la_reprise_ignore(self):
+        """Un second Ctrl+C arrive quand le navigateur est fermé mais le
+        terminal encore suspendu : il ne doit ni lever ni annuler."""
+        recus, gestionnaire = self.gestionnaire_du_formulaire()
+        rendu, app, _ = self.parcourir(
+            a_la_reprise=lambda: signal.raise_signal(signal.SIGINT),
+            pendant=lambda: signal.raise_signal(signal.SIGINT),
+        )
+        self.assertEqual("", rendu)
+        self.assertEqual(["suspendue", "reprise"], app)
+        self.assertEqual([], recus)
+        self.assertIs(gestionnaire, signal.getsignal(signal.SIGINT))
+
+    def test_sigint_apres_un_choix_avant_la_reprise_ignore(self):
+        """Le navigateur a rendu un dossier ; un Ctrl+C arrive avant la
+        reprise : le choix reste, rien ne lève."""
+        recus, gestionnaire = self.gestionnaire_du_formulaire()
+        rendu, app, _ = self.parcourir(
+            choix=["/x"], a_la_reprise=lambda: signal.raise_signal(signal.SIGINT)
+        )
+        self.assertEqual("/x", rendu)
+        self.assertEqual(["suspendue", "reprise"], app)
+        self.assertEqual([], recus)
+        self.assertIs(gestionnaire, signal.getsignal(signal.SIGINT))
+
+    def test_une_erreur_du_navigateur_sort_apres_la_reprise(self):
+        rendu, app, _ = self.parcourir(lever=OSError("illisible"))
+        self.assertIsInstance(rendu, OSError)
+        self.assertEqual(["suspendue", "reprise"], app)
+
+    def test_urwid_qui_ne_s_importe_pas_leve_apres_la_reprise(self):
+        """urwid s'importe dans la suspension, où sys.stdout est le vrai
+        terminal ; son échec ne doit pas laisser l'écran suspendu."""
+        app = FausseApp()
+        with mock.patch.object(
+            self.fb, "_file_browser", side_effect=ImportError("wcwidth")
+        ):
+            with self.assertRaises(ImportError):
+                self.tui.parcourir_dossier(app, "/depart")
+        self.assertEqual(["suspendue", "reprise"], app.journal)
+
+
 @unittest.skipUnless(TEXTUAL, SANS_TEXTUAL)
 class TestFormulaireEcran(Base):
     def setUp(self):
@@ -927,6 +1096,108 @@ class TestFormulaireEcran(Base):
             await pilote.pause()
 
         self.assertIsNone(self.piloter(scenario)._resultat["valeurs"])
+
+    def presser_parcourir(self):
+        from textual.widgets import Input, Static
+
+        etat = {}
+
+        async def scenario(app, pilote):
+            app.query_one("#chemins", Input).value = "/deja/la"
+            await pilote.click("#parcourir")
+            await pilote.pause()
+            etat["chemins"] = app.query_one("#chemins", Input).value
+            etat["erreur"] = str(app.query_one("#erreurs", Static).render())
+            etat["focus"] = app.focused.id if app.focused else None
+
+        self.piloter(scenario)
+        return etat
+
+    def test_parcourir_ajoute_le_dossier_choisi(self):
+        with mock.patch.object(
+            self.tui, "parcourir_dossier", return_value="/choisi"
+        ) as parcourir:
+            etat = self.presser_parcourir()
+        self.assertEqual("/deja/la, /choisi", etat["chemins"])
+        self.assertEqual("chemins", etat["focus"])
+        # Le départ est la racine : ni /deja/la ni odoo18.0/addons n'existent.
+        self.assertEqual(self.racine, parcourir.call_args.args[1])
+
+    def test_parcourir_annule_ne_change_rien(self):
+        with mock.patch.object(self.tui, "parcourir_dossier", return_value=""):
+            etat = self.presser_parcourir()
+        self.assertEqual("/deja/la", etat["chemins"])
+
+    def test_parcourir_sans_urwid_propose_la_saisie(self):
+        with mock.patch.object(
+            self.tui,
+            "parcourir_dossier",
+            side_effect=ModuleNotFoundError("urwid", name="urwid"),
+        ):
+            etat = self.presser_parcourir()
+        self.assertIn(pm.t("urwid is not installed: type the path."), etat["erreur"])
+        self.assertEqual("/deja/la", etat["chemins"])
+
+    def test_parcourir_refuse_une_virgule(self):
+        with mock.patch.object(self.tui, "parcourir_dossier", return_value="/a,b"):
+            etat = self.presser_parcourir()
+        self.assertEqual("/deja/la", etat["chemins"])
+        self.assertIn("/a,b", etat["erreur"])
+
+    def test_parcourir_dit_le_doublon(self):
+        with mock.patch.object(self.tui, "parcourir_dossier", return_value="/deja/la/"):
+            etat = self.presser_parcourir()
+        self.assertEqual("/deja/la", etat["chemins"])
+        self.assertIn(
+            pm.t("Already in the list: {path}").format(path="/deja/la/"),
+            etat["erreur"],
+        )
+
+    def test_parcourir_dependance_d_urwid_cassee_dit_la_cause(self):
+        with mock.patch.object(
+            self.tui,
+            "parcourir_dossier",
+            side_effect=ModuleNotFoundError("wcwidth", name="wcwidth"),
+        ):
+            etat = self.presser_parcourir()
+        self.assertIn("wcwidth", etat["erreur"])
+        self.assertNotIn(pm.t("urwid is not installed: type the path."), etat["erreur"])
+
+    def test_parcourir_annule_efface_le_message(self):
+        from textual.widgets import Static
+
+        etat = {}
+
+        async def scenario(app, pilote):
+            with mock.patch.object(self.tui, "parcourir_dossier", return_value="/a,b"):
+                await pilote.click("#parcourir")
+                await pilote.pause()
+            etat["avant"] = str(app.query_one("#erreurs", Static).render())
+            with mock.patch.object(self.tui, "parcourir_dossier", return_value=""):
+                await pilote.click("#parcourir")
+                await pilote.pause()
+            etat["apres"] = str(app.query_one("#erreurs", Static).render())
+
+        self.piloter(scenario)
+        self.assertIn("/a,b", etat["avant"])
+        self.assertEqual("", etat["apres"].strip())
+
+    def test_parcourir_erreur_du_navigateur_affichee(self):
+        with mock.patch.object(
+            self.tui, "parcourir_dossier", side_effect=OSError("illisible")
+        ):
+            etat = self.presser_parcourir()
+        self.assertIn("illisible", etat["erreur"])
+
+    def test_parcourir_sans_terminal_propose_la_saisie(self):
+        """Le vrai parcourir_dossier : sans écran, textual refuse de se
+        suspendre, et le formulaire le dit au lieu de lever."""
+        etat = self.presser_parcourir()
+        self.assertIn(
+            pm.t("This terminal cannot open the browser: type the path."),
+            etat["erreur"],
+        )
+        self.assertEqual("chemins", etat["focus"])
 
     def test_source_lue_dans_les_manifestes_montre_tout(self):
         self.assertEqual(2, len(self.tui.depots_pour(self.ctx, self.tui.SOURCE_AUTO)))

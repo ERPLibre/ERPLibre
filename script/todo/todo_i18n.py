@@ -33705,6 +33705,32 @@ TRANSLATIONS = {
         "fr": "Autres chemins, séparés par des virgules (module ou dossier d'addons)",
         "en": "Other paths, comma separated (module or addons directory)",
     },
+    "Browse…": {
+        "fr": "Parcourir…",
+        "en": "Browse…",
+    },
+    "urwid is not installed: type the path.": {
+        "fr": "urwid n'est pas installé : saisissez le chemin.",
+        "en": "urwid is not installed: type the path.",
+    },
+    "This terminal cannot open the browser: type the path.": {
+        "fr": "Ce terminal ne peut pas ouvrir le navigateur : saisissez le chemin.",
+        "en": "This terminal cannot open the browser: type the path.",
+    },
+    "The browser failed: {error}": {
+        "fr": "Le navigateur a échoué : {error}",
+        "en": "The browser failed: {error}",
+    },
+    "A directory whose name holds a comma cannot go in this field: {path}": {
+        "fr": "Un dossier dont le nom porte une virgule ne peut pas aller dans"
+        " ce champ : {path}",
+        "en": "A directory whose name holds a comma cannot go in this field:"
+        " {path}",
+    },
+    "Already in the list: {path}": {
+        "fr": "Déjà dans la liste : {path}",
+        "en": "Already in the list: {path}",
+    },
     "Only these modules, comma separated (empty: all)": {
         "fr": "Seulement ces modules, séparés par des virgules (vide : tous)",
         "en": "Only these modules, comma separated (empty: all)",

@@ -28,6 +28,14 @@ que ceux qu'il nomme. Sans `--from`, la version source se lit dans chaque
 manifeste (`16.0.1.0.0` → `16.0`) ; des modules en désaccord, ou dont la
 version ne commence pas par une série d'Odoo, sont refusés.
 
+Dans le formulaire, **Parcourir…**, à côté des autres chemins, ouvre le
+navigateur de dossiers de TODO (`script/todo/todo_file_browser.py`) par-dessus
+le formulaire suspendu : `..` remonte, `.` choisit le dossier courant, `q`,
+Échap ou Ctrl+C n'annule que le navigateur. Le choix s'ajoute au champ, sauf
+s'il y est déjà ou si son nom porte une virgule, le séparateur du champ. Le
+navigateur s'ouvre à côté du dernier dossier saisi dans le champ, sinon dans
+`odoo<source>/addons`, sinon dans `odoo<cible>/addons`.
+
 - `--dry-run` porte une copie temporaire de chaque module et imprime le diff
   unifié entre le module et sa copie portée. Le migrateur n'a pas de mode à
   blanc, et `upgrade_code --dry-run` ne verrait pas ce que le migrateur a
