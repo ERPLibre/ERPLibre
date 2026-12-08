@@ -9,7 +9,7 @@ a path of the manifests, which would make `repo sync` fail. Without TODO, read t
 same mode: `make repo_configure_all` without `FREEZE=1` unfreezes a frozen checkout.
 
 ```bash
-git pull --ff-only
+git pull --rebase=merges
 .venv.erplibre/bin/python -c "import sys; sys.path.insert(0, '.'); from script.git import repo_state; print(repo_state.mode_du_checkout('.'))"
 make repo_pull_dry_run                 # what a pull of the repositories would move, without moving anything
 make repo_configure_all FREEZE=1       # mode 'frozen'; 'branches': make repo_configure_all

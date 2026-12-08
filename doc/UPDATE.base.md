@@ -25,7 +25,7 @@ mode : `make repo_configure_all` sans `FREEZE=1` dégèle un checkout gelé.
 
 <!-- [common] -->
 ```bash
-git pull --ff-only
+git pull --rebase=merges
 .venv.erplibre/bin/python -c "import sys; sys.path.insert(0, '.'); from script.git import repo_state; print(repo_state.mode_du_checkout('.'))"
 make repo_pull_dry_run                 # what a pull of the repositories would move, without moving anything
 make repo_configure_all FREEZE=1       # mode 'frozen'; 'branches': make repo_configure_all
