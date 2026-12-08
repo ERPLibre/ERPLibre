@@ -33705,6 +33705,10 @@ TRANSLATIONS = {
         "fr": "Autres chemins, séparés par des virgules (module ou dossier d'addons)",
         "en": "Other paths, comma separated (module or addons directory)",
     },
+    "Port Odoo modules (code only)": {
+        "fr": "🔀 Porter des modules Odoo (code seulement)",
+        "en": "🔀 Port Odoo modules (code only)",
+    },
     "Browse…": {
         "fr": "Parcourir…",
         "en": "Browse…",

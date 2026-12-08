@@ -4225,6 +4225,12 @@ class TODO(
         )
         choices.append(
             {
+                "prompt_description": t("Port Odoo modules (code only)"),
+                "method": "execute_port_module",
+            }
+        )
+        choices.append(
+            {
                 "prompt_description": t("Debug"),
                 "method": "debug_ide",
             }
@@ -7455,6 +7461,23 @@ class TODO(
         ]
         if coverage:
             cmd.append("--coverage")
+        return todo_journal.lancer_au_terminal(
+            cmd, check=False, jusqu_au_bout=True
+        ).returncode
+
+    def execute_port_module(self):
+        """Ouvre le formulaire de script/migration/port_module.py au terminal.
+
+        Le formulaire demande les versions, les dépôts et les chemins, que
+        « Parcourir… » choisit dans le navigateur de dossiers ; le script
+        porte le CODE seul, là où « Upgrade Module » migre aussi la base,
+        palier par palier. L'interpréteur de .venv.erplibre, parce que
+        Textual y est. Rend le code de retour.
+        """
+        cmd = [
+            os.path.join(".venv.erplibre", "bin", "python"),
+            os.path.join("script", "migration", "port_module.py"),
+        ]
         return todo_journal.lancer_au_terminal(
             cmd, check=False, jusqu_au_bout=True
         ).returncode

@@ -23,7 +23,8 @@ version. It chains two tools for each module:
 # Port in place, then review with git diff and commit yourself
 .venv.erplibre/bin/python script/migration/port_module.py \
   --to 18.0 --modules my_module,other_module odoo18.0/addons/<repository>
-# Without argument in a terminal: a form asks for everything
+# Without argument in a terminal: a form asks for everything; TODO ›
+# Execute › Code › Port Odoo modules (code only) opens it
 .venv.erplibre/bin/python script/migration/port_module.py
 ```
 
@@ -95,7 +96,8 @@ cible. Il enchaîne deux outils pour chaque module :
 # Porter en place, puis relire par git diff et commiter soi-même
 .venv.erplibre/bin/python script/migration/port_module.py \
   --to 18.0 --modules mon_module,autre_module odoo18.0/addons/<dépôt>
-# Sans argument dans un terminal : un formulaire demande tout
+# Sans argument dans un terminal : un formulaire demande tout ; TODO ›
+# Execute › Code › Porter des modules Odoo (code seulement) l'ouvre
 .venv.erplibre/bin/python script/migration/port_module.py
 ```
 

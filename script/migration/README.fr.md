@@ -18,7 +18,8 @@ cible. Il enchaîne deux outils pour chaque module :
 # Porter en place, puis relire par git diff et commiter soi-même
 .venv.erplibre/bin/python script/migration/port_module.py \
   --to 18.0 --modules mon_module,autre_module odoo18.0/addons/<dépôt>
-# Sans argument dans un terminal : un formulaire demande tout
+# Sans argument dans un terminal : un formulaire demande tout ; TODO ›
+# Execute › Code › Porter des modules Odoo (code seulement) l'ouvre
 .venv.erplibre/bin/python script/migration/port_module.py
 ```
 

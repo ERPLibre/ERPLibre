@@ -214,6 +214,7 @@ ignorée de `private/`.
 |---|---|
 | Execute › Run (instance de la configuration) | `make <makefile_cmd>` (la cible `makefile_cmd` de l'instance dans `script/todo/todo.json`), puis `./dev.sh -d <base> --http-port 8169 --gevent-port 8172` en arrière-plan |
 | Execute › Test › Test a module | la chaîne de « Tester un module » |
+| Execute › Code › Port Odoo modules (code only) | `script/migration/port_module.py` sans argument, son formulaire (« Porter un module vers Odoo 18 ») |
 | Execute › Test › ERPLibre unit tests | `make test_unit` |
 | Execute › Test › ERPLibre studio | `make test_odoo_scenario S=<nom>` (erplibre-code-generator) |
 | Execute › Database | `script/database/` (erplibre-database) |
