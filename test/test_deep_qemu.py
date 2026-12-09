@@ -642,6 +642,15 @@ class TestUnNomPrisNestPasNote(unittest.TestCase):
             code = self.moteur.detruire(deep_qemu.FAMILLE, None)
         return code, sortie.getvalue()
 
+    def _noms(self, numero):
+        """[(hôte, domaine)] que la course `numero` crée : son étiquette vient
+        de l'horodatage de son rapport, « 2099010<numero>-000000 »."""
+        base = f"{deep_qemu.NOM_BASE}-2099010{numero}000000"
+        return [
+            (self.NOEUD, f"{base}-1"),
+            (self.moteur.alias_de(self.NOEUD, f"{base}-1"), f"{base}-2"),
+        ]
+
     def _undefine(self):
         return [(c, r) for c, r in self.distantes if " undefine " in r]
 
@@ -652,20 +661,27 @@ class TestUnNomPrisNestPasNote(unittest.TestCase):
         texte = sortie.getvalue()
         self.assertEqual(code, 0, texte)
         self.assertEqual(self._undefine(), [], texte)
-        self.assertIn("deep-qemu-1 présent sur", texte)
+        self.assertIn(f"{self._noms(1)[0][1]} présent sur", texte)
+
+    def test_two_runs_on_one_node_keep_their_own_names(self):
+        """Une course gardée sur le nœud n'empêche pas la suivante : chacune
+        nomme ses domaines et ses alias de son étiquette, et le défaire de
+        la plus récente ne touche que les siens."""
+        self._course(1)
+        self._course(2)
+        un, deux = self._noms(1), self._noms(2)
+        self.assertEqual(self.deployes, un + deux)
+        self.assertNotEqual({n for _c, n in un}, {n for _c, n in deux})
+        code, texte = self._detruire()
+        self.assertEqual(code, 0, texte)
+        self.assertEqual([(c, r.split()[4]) for c, r in self._undefine()], deux[::-1])
 
     def test_a_name_already_taken_on_the_node_is_not_noted(self):
-        """Une course gardée a laissé « deep-qemu-1 » sur le nœud : la
-        suivante n'y crée rien, ne la note pas, et son rapport ne masque pas
-        celui de la course qui l'a créée."""
+        """Un domaine porte déjà le nom que la course s'apprête à créer : elle
+        n'y crée rien, ne le note pas, et son rapport ne masque pas celui de
+        la course précédente."""
         self._course(1)
-        self.assertEqual(
-            self.deployes,
-            [
-                (self.NOEUD, "deep-qemu-1"),
-                (deep_qemu.alias_etage(1, self.NOEUD), "deep-qemu-2"),
-            ],
-        )
+        self.domaines[self.NOEUD].append(self._noms(2)[0][1])
         rapport2 = self._course(2)
         self.assertEqual(len(self.deployes), 2)  # rien de plus créé
         (etage,) = rapport2["etages"]
@@ -679,17 +695,13 @@ class TestUnNomPrisNestPasNote(unittest.TestCase):
         code, texte = self._detruire()
         self.assertEqual(code, 0, texte)
         self.assertEqual(
-            [(c, r.split()[4]) for c, r in self._undefine()],
-            [
-                (deep_qemu.alias_etage(1, self.NOEUD), "deep-qemu-2"),
-                (self.NOEUD, "deep-qemu-1"),
-            ],
+            [(c, r.split()[4]) for c, r in self._undefine()], self._noms(1)[::-1]
         )
 
     def test_a_homonym_of_the_users_own_is_never_undefined(self):
         """Le nœud porte déjà un domaine de ce nom, que rien ne nomme : la
         course n'écrit rien à défaire, et le défaire ne touche à rien."""
-        self.domaines[self.NOEUD] = ["deep-qemu-1"]
+        self.domaines[self.NOEUD] = [self._noms(1)[0][1]]
         rapport = self._course(1)
         self.assertEqual(self.deployes, [])
         self.assertFalse(

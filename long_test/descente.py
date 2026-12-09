@@ -188,14 +188,33 @@ def nom_etage(niveau, base):
     return f"{base}-{niveau}"
 
 
-def alias_etage(niveau, parent_alias, base):
-    """L'alias ssh de l'étage : celui du parent, puis le sien.
+def alias_de(parent_alias, nom):
+    """L'alias ssh d'une machine `nom` : celui du parent, puis son nom.
 
     Chaîné, parce qu'un nom seul ne dit pas PAR OÙ passer : deux descentes
     peuvent avoir un « -2 », et OpenSSH doit savoir de quel parent il rebondit.
     """
     court = re.sub(r"[^A-Za-z0-9._-]", "-", parent_alias)
-    return f"{court}+{nom_etage(niveau, base)}"
+    return f"{court}+{nom}"
+
+
+def alias_etage(niveau, parent_alias, base):
+    """L'alias ssh de l'étage `niveau` d'une descente de préfixe `base`."""
+    return alias_de(parent_alias, nom_etage(niveau, base))
+
+
+def etiquette_de_course(chemin_json):
+    """L'étiquette d'une course, tirée de l'horodatage de son rapport, ou "".
+
+    « <préfixe>-AAAAMMJJ-HHMMSS.json » donne « AAAAMMJJHHMMSS » : l'horodatage
+    entier, aussi fin que celui du rapport. Deux descentes parties du même
+    hôte emprunté ne se disputent donc ni un nom de VM ni un alias ssh, même
+    lancées dans la même minute : seules deux courses de la même seconde le
+    feraient, et celles-là partageraient déjà leur rapport. Un nom d'étage
+    reste loin des 63 caractères d'une étiquette DNS.
+    """
+    m = re.search(r"(\d{8})-(\d{6})", os.path.basename(chemin_json or ""))
+    return f"{m.group(1)}{m.group(2)}" if m else ""
 
 
 class Descente:
@@ -271,11 +290,24 @@ class Descente:
         """
         raise NotImplementedError
 
+    def base_course(self):
+        """Le préfixe des machines de CETTE course.
+
+        Sous une racine empruntée, il porte l'étiquette de la course
+        (etiquette_de_course) : les noms et alias d'une descente précédente
+        gardée sur le même hôte restent à elle, et la suivante n'est plus
+        refusée faute de nom libre. Une descente locale garde le préfixe nu,
+        celui de sa machine de tête.
+        """
+        if self.racine and self.etiquette:
+            return f"{self.NOM_BASE}-{self.etiquette}"
+        return self.NOM_BASE
+
     def nom_etage(self, niveau):
-        return nom_etage(niveau, self.NOM_BASE)
+        return nom_etage(niveau, self.base_course())
 
     def alias_etage(self, niveau, parent_alias):
-        return alias_etage(niveau, parent_alias, self.NOM_BASE)
+        return alias_etage(niveau, parent_alias, self.base_course())
 
     def __init__(
         self,
@@ -299,6 +331,7 @@ class Descente:
         self.plan = plan
         self.journal = journal
         self.chemin_json = chemin_json
+        self.etiquette = etiquette_de_course(chemin_json)
         self.dry_run = dry_run
         self.etages = []
         self.interrompu = False
@@ -957,6 +990,12 @@ def mener(argv, description, famille, classe, couts=None):
         " au lieu de créer une VM de premier étage",
     )
     parseur.add_argument("--jump", default="", help="rebond ssh pour joindre --hote")
+    parseur.add_argument(
+        "--rapport",
+        default="",
+        help="avec --detruire : le rapport à défaire (chemin, ou nom dans"
+        " ~/.erplibre/longtest) au lieu du plus récent",
+    )
     args = parseur.parse_args(argv)
 
     journal = os.path.expanduser(
@@ -966,7 +1005,9 @@ def mener(argv, description, famille, classe, couts=None):
     if args.detruire:
         # « --dry-run » était ignoré ici : la prudence naturelle avant une
         # destruction détruisait pour de vrai.
-        return detruire(famille, journal, dry_run=args.dry_run, jump=args.jump)
+        return detruire(
+            famille, journal, dry_run=args.dry_run, jump=args.jump, choisi=args.rapport
+        )
 
     racine, profondeur_racine = None, 0
     if args.hote:
@@ -1077,44 +1118,85 @@ def dernier_rapport(outil="", prefixe=""):
       le rapport qui nomme les VM réelles : « 0 VM imbriquée(s) », puis
       l'étage 1 visé par son NOM, « --remove-all-storage » emportant les
       étages 2 et suivants sans les avoir arrêtés ni nommés.
+
+    * celui qui est DÉFAIT (marquer_defait) : ses machines sont parties, et
+      le relire masquerait le rapport plus ancien d'une descente encore
+      debout, qui devient ainsi le suivant à défaire.
     """
-    dossier = os.path.expanduser("~/.erplibre/longtest")
+    dossier = dossier_rapports()
     try:
         fichiers = sorted(f for f in os.listdir(dossier) if f.endswith(".json"))
     except OSError:
         return {}
     for nom in reversed(fichiers):
-        chemin = os.path.join(dossier, nom)
-        try:
-            with open(chemin, encoding="utf-8") as fh:
-                rapport = json.load(fh)
-        except (OSError, ValueError):
-            continue
-        if rapport.get("dry_run"):
-            continue  # un plan n'a rien créé
-        # Le rapport d'une AUTRE pile. Le dossier et le motif « *.json » sont
-        # partagés : sans ce filtre, « deep_qemu --detruire » prendrait le
-        # rapport le plus récent — pouvant être celui d'une descente Proxmox —
-        # et lancerait « virsh undefine » d'après lui.
-        #
-        # Un rapport écrit avant le champ « outil » n'en a pas. Le refuser le
-        # rendrait indéfaisable, et le laisser passer ramènerait le danger :
-        # c'est le NOM DE FICHIER qui tranche, puisqu'il porte le préfixe de
-        # la pile — « deep-pve-<horodatage>.json ».
-        if outil:
-            declare = rapport.get("outil")
-            if declare != outil and not (
-                declare is None and prefixe and nom.startswith(prefixe)
-            ):
-                continue
-        if descente_vivante(rapport.get("pid")):
-            dire(f"  ⏳ descente EN COURS ({rapport['pid']}) : {nom} ignoré")
-            continue
-        if not any(nomme_une_machine(e) for e in rapport.get("etages") or []):
-            continue  # rien créé : ne pas masquer un rapport qui nomme des VM
-        rapport["fichier"] = chemin
-        return rapport
+        rapport, raison = rapport_defaisable(os.path.join(dossier, nom), outil, prefixe)
+        if raison.startswith("descente EN COURS"):
+            dire(f"  ⏳ {raison} : {nom} ignoré")
+        if rapport:
+            return rapport
     return {}
+
+
+def dossier_rapports():
+    return os.path.expanduser("~/.erplibre/longtest")
+
+
+def rapport_defaisable(chemin, outil="", prefixe=""):
+    """(rapport, "") si le rapport `chemin` peut être défait, sinon ({}, raison).
+
+    Les filtres de dernier_rapport, pour un fichier : « --rapport » nomme un
+    rapport précis, et il passe par les mêmes refus que le plus récent.
+    """
+    nom = os.path.basename(chemin)
+    try:
+        with open(chemin, encoding="utf-8") as fh:
+            rapport = json.load(fh)
+    except (OSError, ValueError):
+        return {}, "rapport illisible"
+    if rapport.get("dry_run"):
+        return {}, "essai à blanc : il n'a rien créé"
+    # Le rapport d'une AUTRE pile. Le dossier et le motif « *.json » sont
+    # partagés : sans ce filtre, « deep_qemu --detruire » prendrait le
+    # rapport le plus récent — pouvant être celui d'une descente Proxmox —
+    # et lancerait « virsh undefine » d'après lui.
+    #
+    # Un rapport écrit avant le champ « outil » n'en a pas. Le refuser le
+    # rendrait indéfaisable, et le laisser passer ramènerait le danger :
+    # c'est le NOM DE FICHIER qui tranche, puisqu'il porte le préfixe de
+    # la pile — « deep-pve-<horodatage>.json ».
+    if outil:
+        declare = rapport.get("outil")
+        if declare != outil and not (
+            declare is None and prefixe and nom.startswith(prefixe)
+        ):
+            return {}, f"rapport d'une autre pile ({declare or '?'})"
+    if descente_vivante(rapport.get("pid")):
+        return {}, f"descente EN COURS ({rapport['pid']})"
+    if rapport.get("defait"):
+        return {}, f"déjà défait ({rapport['defait']})"
+    if not any(nomme_une_machine(e) for e in rapport.get("etages") or []):
+        return {}, "il ne nomme aucune machine créée"
+    rapport["fichier"] = chemin
+    return rapport, ""
+
+
+def marquer_defait(chemin):
+    """Note dans le rapport qu'il est défait ; rend False si l'écriture échoue.
+
+    L'écriture passe par un fichier voisin renommé : interrompue, elle laisse
+    le rapport tel qu'il était, jamais tronqué.
+    """
+    try:
+        with open(chemin, encoding="utf-8") as fh:
+            rapport = json.load(fh)
+        rapport["defait"] = time.strftime("%Y-%m-%d %H:%M:%S")
+        temporaire = chemin + ".tmp"
+        with open(temporaire, "w", encoding="utf-8") as fh:
+            json.dump(rapport, fh, indent=2)
+        os.replace(temporaire, chemin)
+    except (OSError, ValueError):
+        return False
+    return True
 
 
 def nomme_une_machine(etage):
@@ -1370,7 +1452,7 @@ def _sonder(famille, liste, emprunte, joindre, journal):
     return echecs
 
 
-def detruire(famille, journal=None, dry_run=False, jump=""):
+def detruire(famille, journal=None, dry_run=False, jump="", choisi=""):
     """Défait ce que le DERNIER rapport dit avoir créé, du plus profond.
 
     Rien d'autre : chaque machine visée est nommée par le rapport, avec
@@ -1385,7 +1467,13 @@ def detruire(famille, journal=None, dry_run=False, jump=""):
 
     `jump`, le --jump de la ligne de commande, remplace le rebond noté au
     rapport : un rapport écrit sans lui, ou dont le rebond a changé, se
-    défait quand même.
+    défait quand même. `choisi`, le --rapport de la ligne de commande,
+    nomme le rapport à défaire — un chemin, ou un nom du dossier des
+    rapports — au lieu du plus récent, avec les mêmes refus
+    (rapport_defaisable).
+
+    Un défaire dont rien ne reste debout marque son rapport « défait » :
+    relancé, il passe au rapport précédent au lieu de relire celui-ci.
 
     Chaque racine locale est lue avant tout (etat_racine) : quand le rapport
     a des étages imbriqués, une racine qui n'est pas celle du rapport, ou
@@ -1411,7 +1499,16 @@ def detruire(famille, journal=None, dry_run=False, jump=""):
         )
         dire("  Attendre qu'elle finisse, ou l'arrêter d'abord.", journal)
         return 1
-    rapport = dernier_rapport(famille.outil, famille.nom_base)
+    if choisi:
+        chemin = choisi
+        if os.path.sep not in chemin:
+            chemin = os.path.join(dossier_rapports(), chemin)
+        rapport, raison = rapport_defaisable(chemin, famille.outil, famille.nom_base)
+        if not rapport:
+            dire(f"  ✗ {chemin} : {raison}, rien à défaire.", journal)
+            return 1
+    else:
+        rapport = dernier_rapport(famille.outil, famille.nom_base)
     if not rapport:
         dire("  aucun rapport de descente : rien à défaire.", journal)
         dire(
@@ -1561,6 +1658,8 @@ def detruire(famille, journal=None, dry_run=False, jump=""):
         famille.nom_base,
     )
     if not debout and not restes:
+        if not marquer_defait(rapport["fichier"]):
+            dire(f"  ⚠ {rapport['fichier']} : impossible d'y noter « défait »", journal)
         # Tout est défait ; l'écart dit combien l'ont été avec le disque de
         # leur parent plutôt que par leur propre destruction.
         porteur = "de l'étage 1" if racine_defaite else "de leur parent"
@@ -1608,10 +1707,13 @@ def retirer_alias(rapport, journal=None, nom_base=""):
             continue
         nom = etage.get("alias")
         if not nom:
-            # L'étage abandonné avant l'écriture de son alias : le calculer,
-            # il est déterminé par (niveau, alias du parent).
+            # L'étage abandonné avant l'écriture de son alias : le calculer
+            # d'après le NOM noté, qui porte l'étiquette de sa course, et à
+            # défaut d'après (niveau, alias du parent) — les rapports anciens.
             parent = etage.get("parent_alias")
-            if parent:
+            if parent and etage.get("nom"):
+                nom = alias_de(parent, etage["nom"])
+            elif parent:
                 nom = alias_etage(int(etage["niveau"]), parent, nom_base)
         if nom and nom not in alias:
             alias.append(nom)
