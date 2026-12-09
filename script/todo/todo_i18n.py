@@ -30897,6 +30897,18 @@ TRANSLATIONS = {
         "fr": "Rafraîchir maintenant",
         "en": "Refresh now",
     },
+    "Rename the database": {
+        "fr": "Renommer la base",
+        "en": "Rename the database",
+    },
+    "Name of the migrated database, taken from the zip: rename it (F2) to keep the existing databases": {
+        "fr": "Nom de la base migrée, tiré du zip : la renommer (F2) pour garder les bases existantes",
+        "en": "Name of the migrated database, taken from the zip: rename it (F2) to keep the existing databases",
+    },
+    "F2: rename the database to keep them.": {
+        "fr": "F2 : renommer la base pour les garder.",
+        "en": "F2: rename the database to keep them.",
+    },
     "Remove the selected row": {
         "fr": "Retirer la ligne choisie",
         "en": "Remove the selected row",

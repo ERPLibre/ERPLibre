@@ -937,13 +937,14 @@ def build_app(pending, principal=None):
             Binding("f5", "reload_tree", t("Refresh the files")),
             Binding("a", "toggle_all_auto", t("Auto-answer on every row")),
             Binding("delete,x", "remove_row", t("Remove the selected row")),
+            Binding("f2,n", "rename_row", t("Rename the database")),
         ]
         HELP_GROUPS = [
             (
                 t("Batch"),
                 ["launch", "reload_tree", "cancel"],
             ),
-            (t("Rows"), ["toggle_all_auto", "remove_row"]),
+            (t("Rows"), ["rename_row", "toggle_all_auto", "remove_row"]),
             (
                 t("Display"),
                 [
@@ -991,7 +992,15 @@ def build_app(pending, principal=None):
                 with Vertical(id="right"):
                     yield DataTable(id="rows", cursor_type="row")
                     with Horizontal(id="edit"):
-                        yield Input(placeholder=t("Database"), id="name")
+                        yield Input(
+                            placeholder=t("Database"),
+                            id="name",
+                            tooltip=t(
+                                "Name of the migrated database, taken from"
+                                " the zip: rename it (F2) to keep the"
+                                " existing databases"
+                            ),
+                        )
                         yield Select([], prompt=t("Target"), id="target")
                         yield Checkbox(t("Auto-answer"), id="row_auto")
                         yield Checkbox(t("Production"), id="row_production")
@@ -1112,6 +1121,11 @@ def build_app(pending, principal=None):
                         erreurs,
                         ([derive] if derive and self.rows else [])
                         + avertissements
+                        + (
+                            [t("F2: rename the database to keep them.")]
+                            if any(r.get("overwrite") for r in self.rows)
+                            else []
+                        )
                         + est["warnings"],
                     )
                 )
@@ -1190,6 +1204,9 @@ def build_app(pending, principal=None):
                 event.input.value = ""
             elif event.input.id == "name":
                 self.edit_name(event.value, recompute=True)
+                # Entrée rend la main au tableau : ses raccourcis répondent
+                # de nouveau, et la ligne suivante se renomme par F2.
+                self.query_one("#rows", DataTable).focus()
 
         def on_input_changed(self, event) -> None:
             if event.input.id == "name":
@@ -1252,6 +1269,18 @@ def build_app(pending, principal=None):
             if row is not None:
                 del self.rows[index]
                 self.refresh_view(select=index)
+
+        def action_rename_row(self):
+            """Place le curseur dans le champ du nom de la base de la ligne
+            courante, le nom sélectionné : la frappe le remplace, Entrée
+            valide et relit l'alerte d'écrasement."""
+            _index, row = self.current()
+            if row is None:
+                self.notify(t("No database to migrate."), severity="warning")
+                return
+            nom = self.query_one("#name", Input)
+            nom.focus()
+            nom.select_all()
 
         def action_toggle_all_auto(self):
             """Coche l'auto-réponse de toutes les lignes, ou les décoche
