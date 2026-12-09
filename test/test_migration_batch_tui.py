@@ -585,6 +585,42 @@ class TestPreparer(Isolation, AsyncCase):
                 self.assertTrue(app.screen.query("#rows"))
         lance.assert_not_called()
 
+    async def test_f2_renomme_la_base_et_leve_l_alerte(self):
+        """F2 met le nom sélectionné dans le champ : la frappe le
+        remplace, Entrée relit les bases existantes et rend la main au
+        tableau ; l'alerte d'écrasement et son conseil disparaissent."""
+        app = self.app()
+        with mock.patch.object(
+            TodoUpgrade,
+            "existing_databases",
+            staticmethod(lambda lst: [n for n in lst if "existante" in n]),
+        ):
+            async with app.run_test(size=(200, 50)) as pilot:
+                ecran = app.screen
+                ecran.toggle_file(self.a)
+                ecran.edit_name("existante", recompute=True)
+                ecran.fill_edit()
+                await pilot.pause()
+                self.assertTrue(ecran.rows[0]["overwrite"])
+                messages = str(ecran.query_one("#messages").render())
+                self.assertIn(
+                    "F2: rename the database to keep them.", messages
+                )
+                ecran.query_one("#rows").focus()
+                await pilot.press("f2")
+                nom = ecran.query_one("#name")
+                self.assertIs(app.focused, nom)
+                self.assertEqual(nom.selected_text, "existante")
+                await pilot.press(*"nouvelle", "enter")
+                await pilot.pause()
+                self.assertEqual(ecran.rows[0]["database"], "nouvelle")
+                self.assertEqual(ecran.rows[0]["overwrite"], [])
+                self.assertIs(app.focused, ecran.query_one("#rows"))
+                messages = str(ecran.query_one("#messages").render())
+                self.assertNotIn(
+                    "F2: rename the database to keep them.", messages
+                )
+
     async def test_un_depart_partiel_passe_au_tableau_de_bord(self):
         app = self.app()
         actives = [[], ["alpha"]]
