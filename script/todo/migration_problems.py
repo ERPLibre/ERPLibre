@@ -83,6 +83,15 @@ def clean(ligne):
 # modules, de vues, de tables, de colonnes, chemins.
 RE_CHAINE = re.compile(r"'[^']*'|\"[^\"]*\"|`[^`]*`|\[[^\]]*\]")
 RE_IDENTIFIANT = re.compile(r"[\w./-]*[_./][\w./-]*\w")
+# Un nom sans séparateur (« date », « name ») ne se reconnaît qu'à sa
+# place : le mot qui suit « field », « model », « column »… Les mots de
+# liaison qui peuvent suivre ces noms (« column of field ») restent.
+RE_NOMME = re.compile(
+    r"\b((?:field|model|column|table|module|view|record|group|theme)s?) "
+    r"(?!(?:of|in|for|is|are|on|with|from|and|or|the|a|an|not|has|have"
+    r"|was|were|by|as|at|that|which)\b)(\w[\w-]*)\b",
+    re.IGNORECASE,
+)
 
 
 def signature(texte, database=""):
@@ -97,6 +106,7 @@ def signature(texte, database=""):
         logger, sep, message = "", "", texte
     message = RE_CHAINE.sub("…", message)
     message = RE_IDENTIFIANT.sub("…", message)
+    message = RE_NOMME.sub(r"\1 …", message)
     texte = f"{logger}{sep}{message}"
     texte = RE_NOMBRE.sub("N", texte)
     return " ".join(texte.split())[:200]
