@@ -78,9 +78,6 @@ STATUS_LABEL = {
     migration_batch.STATUS_RUNNING: ("▶", "Running"),
     migration_batch.STATUS_WAITING: ("⏳", "Waiting for an answer"),
     migration_batch.STATUS_DONE: ("✅", "Finished"),
-    # Pas un état de la session : « Terminée » quand le détecteur de
-    # problèmes a relevé quelque chose (status_cells).
-    "problem": ("⚠", "Problem detected"),
     migration_batch.STATUS_FAILED: ("❌", "Failed"),
     migration_batch.STATUS_GONE: ("·", "Session closed"),
 }
@@ -219,24 +216,39 @@ def zip_files(chemin):
     return [chemin] if os.path.isfile(chemin) else []
 
 
+def problem_cell(problemes):
+    """La cellule « Problème détecté » : vide tant que le détecteur
+    (migration_problems.update) n'a relevé aucune erreur ni aucun
+    avertissement inconnu, sinon « ⚠ » et leurs nombres."""
+    if not migration_problems.detected(problemes):
+        return ""
+    resume = migration_problems.summary(problemes)
+    parties = []
+    if resume["errors"]:
+        parties.append(f"{resume['errors']} {t('error(s)')}")
+    if resume["warnings"]:
+        parties.append(f"{resume['warnings']} {t('warning(s)')}")
+    return "⚠ " + " · ".join(parties)
+
+
 def status_cells(entry, st, tps=None, problemes=None):
-    """Les cellules d'une ligne du tableau de bord : base, état, durée,
-    étape. tps est le dict de migration_batch.timing, ou None ; la durée
-    est alors vide. problemes est l'état du détecteur
-    (migration_problems.update) : une migration terminée où il a relevé
-    une erreur ou un avertissement inconnu devient « Problème détecté »,
-    une autre porte la marque ⚠ à côté de son état."""
+    """Les cellules d'une ligne du tableau de bord : base, état, problème
+    détecté, durée, étape. L'état est celui de la session seule ; les
+    problèmes relevés dans son journal ont leur colonne (problem_cell).
+    tps est le dict de migration_batch.timing, ou None ; la durée est
+    alors vide."""
     icone, libelle = STATUS_LABEL.get(st["status"], ("?", st["status"]))
-    detecte = migration_problems.detected(problemes)
-    if detecte and st["status"] == migration_batch.STATUS_DONE:
-        icone, libelle = "⚠", "Problem detected"
     etat = f"{icone} {t(libelle)}"
     if st["status"] == migration_batch.STATUS_FAILED:
         etat += f" ({st.get('exit_status')})"
-    if detecte and st["status"] != migration_batch.STATUS_DONE:
-        etat += " ⚠"
     duree = migration_batch.human_duration(tps and tps["seconds"])
-    return entry["database"], etat, duree, st.get("step") or ""
+    return (
+        entry["database"],
+        etat,
+        problem_cell(problemes),
+        duree,
+        st.get("step") or "",
+    )
 
 
 def _clock(epoch, date=True):
@@ -1609,7 +1621,12 @@ def build_app(pending, principal=None):
             self.app.title = t("Migration dashboard")
             self.apply_stored_width()
             self.query_one("#entries", DataTable).add_columns(
-                "✓", t("Database"), t("State"), t("Duration"), t("Step")
+                "✓",
+                t("Database"),
+                t("State"),
+                t("Problem detected"),
+                t("Duration"),
+                t("Step"),
             )
             if self.launch_here:
                 try:

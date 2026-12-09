@@ -176,14 +176,15 @@ class TestFonctionsPures(Isolation, unittest.TestCase):
         self.assertEqual(cellules[0], "a")
         self.assertIn("(3)", cellules[1])
         self.assertEqual(cellules[2], "")
-        self.assertEqual(cellules[3], "2 - update")
+        self.assertEqual(cellules[3], "")
+        self.assertEqual(cellules[4], "2 - update")
         cellules = tui.status_cells(
             {"database": "a"},
             {"status": "done", "step": None},
             {"start": 0, "end": 4980, "seconds": 4980, "live": False},
         )
-        self.assertEqual(cellules[2], "1 h 23 min")
-        self.assertEqual(cellules[3], "")
+        self.assertEqual(cellules[3], "1 h 23 min")
+        self.assertEqual(cellules[4], "")
 
     def test_duration_line(self):
         debut = datetime.datetime(2030, 5, 6, 7, 8, 9).timestamp()
@@ -932,13 +933,13 @@ class TestTableauDeBord(Isolation, AsyncCase):
             async with app.run_test(size=(200, 50)) as pilot:
                 await pilot.pause()
                 table = app.screen.query_one("#entries")
-                self.assertEqual(str(table.get_row_at(0)[3]), "12 min 05 s")
+                self.assertEqual(str(table.get_row_at(0)[4]), "12 min 05 s")
                 ligne = str(app.screen.query_one("#elapsed").render())
                 self.assertIn("Elapsed: 12 min 05 s", ligne)
                 horloge.return_value = debut + 4980
                 app.screen.refresh_all()
                 await pilot.pause()
-                self.assertEqual(str(table.get_row_at(0)[3]), "1 h 23 min")
+                self.assertEqual(str(table.get_row_at(0)[4]), "1 h 23 min")
                 self.state.return_value = {
                     "alive": False,
                     "dead": True,
@@ -948,7 +949,7 @@ class TestTableauDeBord(Isolation, AsyncCase):
                 self.pane_dead_time.return_value = debut + 3600
                 app.screen.refresh_all()
                 await pilot.pause()
-                self.assertEqual(str(table.get_row_at(0)[3]), "1 h 00 min")
+                self.assertEqual(str(table.get_row_at(0)[4]), "1 h 00 min")
                 ligne = str(app.screen.query_one("#elapsed").render())
                 self.assertIn("Duration: 1 h 00 min", ligne)
 
@@ -1235,8 +1236,11 @@ class TestProblemes(TestTableauDeBord):
             await pilot.pause(0.3)
             ecran = app.screen
             table = ecran.query_one("#entries")
-            self.assertIn("Problem detected", str(table.get_row_at(0)[2]))
+            # L'état reste celui de la session ; le problème a sa colonne.
+            self.assertIn("Finished", str(table.get_row_at(0)[2]))
+            self.assertIn("⚠", str(table.get_row_at(0)[3]))
             self.assertIn("Finished", str(table.get_row_at(1)[2]))
+            self.assertEqual(str(table.get_row_at(1)[3]), "")
             self.assertIn("1 with a problem detected", str(ecran.query_one("#count").render()))
             ecran.query_one("#entries").focus()
             await pilot.press("p")
@@ -1249,13 +1253,24 @@ class TestProblemes(TestTableauDeBord):
             await pilot.pause()
             self.assertEqual(type(app.screen).__name__, "DashboardScreen")
 
-    def test_status_cells_mark_a_running_one(self):
-        etat = {"problems": {"x": {"severity": "error", "known": ""}}}
+    def test_problems_have_their_own_column(self):
+        etat = {
+            "problems": {
+                "x": {"severity": "error", "known": ""},
+                "y": {"severity": "warning", "known": ""},
+                "z": {"severity": "warning", "known": ""},
+                "k": {"severity": "warning", "known": "benign"},
+            }
+        }
         entree = {"database": "x_base"}
         cellules = tui.status_cells(entree, {"status": migration_batch.STATUS_RUNNING}, None, etat)
-        self.assertTrue(cellules[1].endswith("⚠"))
+        self.assertEqual(cellules[1], "▶ Running")
+        self.assertEqual(cellules[2], "⚠ 1 error(s) · 2 warning(s)")
         cellules = tui.status_cells(entree, {"status": migration_batch.STATUS_DONE}, None, {})
         self.assertIn("Finished", cellules[1])
+        self.assertEqual(cellules[2], "")
+        connu = {"problems": {"k": {"severity": "warning", "known": "benign"}}}
+        self.assertEqual(tui.problem_cell(connu), "")
 
 
 class TestTableauDeBordRaccourcis(TestTableauDeBord):
