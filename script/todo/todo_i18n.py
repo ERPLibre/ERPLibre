@@ -35038,9 +35038,13 @@ TRANSLATIONS = {
         "fr": "Ouverture du rapport",
         "en": "Opening the report",
     },
-    "Output / State": {
-        "fr": "Sortie / État",
-        "en": "Output / State",
+    "Output / State / Problems": {
+        "fr": "Sortie / État / Problèmes",
+        "en": "Output / State / Problems",
+    },
+    "Reading the log…": {
+        "fr": "Lecture du journal…",
+        "en": "Reading the log…",
     },
     "Refresh now": {
         "fr": "Rafraîchir maintenant",
@@ -35885,10 +35889,6 @@ TRANSLATIONS = {
     "Log": {
         "fr": "Journal",
         "en": "Log",
-    },
-    "Escape, q or p closes this list.": {
-        "fr": "Échap, q ou p ferme cette liste.",
-        "en": "Escape, q or p closes this list.",
     },
     "Nothing detected in this migration's log.": {
         "fr": "Rien de détecté dans le journal de cette migration.",
