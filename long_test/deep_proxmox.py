@@ -136,13 +136,13 @@ class Descente(descente.Descente):
         Les codes de retour des LECTURES sont regardés, et c'est tout le
         sujet ici. Ailleurs dans ce dépôt un code de retour ne prouve rien —
         celui d'une commande distante composée est celui du dernier maillon.
-        Mais pour une lecture, il est la SEULE chose qui distingue « j'ai lu,
-        il n'y a rien » de « je n'ai pas pu lire ».
+        Mais pour une lecture, il est la SEULE chose qui distingue « lu, et
+        vide » de « illisible ».
 
-        La différence n'est pas académique : de l'absence de pont on
-        RECONFIGURE le réseau du parent. Un « ip link show » qui échoue — un
-        hoquet ssh, un sudo pas encore prêt — se lisait « pas de pont », et on
-        posait un pont et un NAT sur une machine qui en avait déjà un.
+        La différence n'est pas académique : de l'absence de pont, la
+        préparation RECONFIGURE le réseau du parent. Un « ip link show » qui
+        échoue — un hoquet ssh, un sudo pas encore prêt — lu comme « pas de
+        pont » ferait poser un pont et un NAT sur une machine qui en a déjà un.
         """
         code, out = self.executer(
             parent,
@@ -225,7 +225,14 @@ class Descente(descente.Descente):
         code_img = mod.DISTROS[DISTRO][0][version][0]
         url = mod.image_url(DISTRO, code_img, "amd64", version)
         image = mod.default_image_name(DISTRO, code_img, "amd64", version)
-        _c, out = self.executer(parent, "qm list", self.delai("controle"), "qm list")
+        # Le VMID est noté AVANT « qm create » : il doit sortir d'une liste
+        # LUE. Une liste illisible rendrait le premier VMID libre d'une liste
+        # vide, qui peut être celui d'une VM existante du même nom, et le
+        # défaire la détruirait.
+        code, out = self.executer(parent, "qm list", self.delai("controle"), "qm list")
+        if code and not self.dry_run:
+            self.dire("      ✗ « qm list » illisible chez le parent : rien créé")
+            return None, None
         vmid = pve.next_vmid(pve.parse_qm_list(out))
         ipconfig = pve.ipconfig_for(info_pont, vmid)
         adresse = pve.ip_from_ipconfig(ipconfig)
@@ -350,6 +357,41 @@ class Descente(descente.Descente):
         return True
 
 
+def _vm_chez(parent):
+    """{VMID en chaîne: nom} des VM du parent, ou None s'il ne répond pas."""
+    code, out = pve.run(parent, "qm list", 180)
+    if code:
+        return None
+    return {str(v["vmid"]): (v.get("name") or "") for v in pve.parse_qm_list(out)}
+
+
+def sonder_une(parent_alias, vmid, nom, journal, hote=None):
+    """Ce que detruire_une ferait de cette VM, sans rien arrêter ni détruire.
+
+    Mêmes arguments et même lecture que detruire_une. Rend True quand le
+    défaire réussirait — VM présente sous ce nom, ou déjà absente —, False
+    quand il échouerait : parent injoignable, ou VMID porté par une autre VM.
+    """
+    parent = hote or {"target": parent_alias, "sudo": "sudo ", "jump": ""}
+    vmid = str(vmid).strip()
+    presentes = _vm_chez(parent)
+    if presentes is None:
+        dire(f"    ✗ {parent_alias} injoignable : {nom} ne serait pas touchée", journal)
+        return False
+    if vmid not in presentes:
+        dire(f"    — {nom} ({vmid}) déjà absente de {parent_alias}", journal)
+        return True
+    if presentes[vmid] != nom:
+        dire(
+            f"    ✗ {vmid} sur {parent_alias} s'appelle"
+            f" « {presentes[vmid]} », pas « {nom} » : ne serait pas touchée",
+            journal,
+        )
+        return False
+    dire(f"    ✓ {nom} ({vmid}) présente sur {parent_alias}", journal)
+    return True
+
+
 def detruire_une(parent_alias, vmid, nom, journal, hote=None):
     """Arrête puis détruit UNE VM, par son VMID. Rend True si elle a disparu.
 
@@ -371,11 +413,10 @@ def detruire_une(parent_alias, vmid, nom, journal, hote=None):
     """
     parent = hote or {"target": parent_alias, "sudo": "sudo ", "jump": ""}
     vmid = str(vmid).strip()
-    code, out = pve.run(parent, "qm list", 180)
-    if code:
+    presentes = _vm_chez(parent)
+    if presentes is None:
         dire(f"    ✗ {parent_alias} injoignable : rien touché", journal)
         return False
-    presentes = {str(v["vmid"]): (v.get("name") or "") for v in pve.parse_qm_list(out)}
     if vmid not in presentes:
         dire(f"    — {vmid} déjà absente de {parent_alias}", journal)
         return True
@@ -402,7 +443,7 @@ def detruire_une(parent_alias, vmid, nom, journal, hote=None):
     return True
 
 
-FAMILLE = Famille(OUTIL, NOM_BASE, detruire_une)
+FAMILLE = Famille(OUTIL, NOM_BASE, detruire_une, sonder_une)
 
 
 def principal(argv=None):

@@ -94,11 +94,10 @@ CONTROLE_CMD = (
     " | tail -1 | sed s/^/DISQUE=/"
 )
 
-# Les listes apt AVANT toute installation. Constaté au premier lancement
-# réel : « --setup-host » a échoué en ZÉRO seconde sur « Unable to locate
-# package qemu-system-x86 », alors que le paquet existe. La VM venait de
-# démarrer, ses listes ne portaient que « bookworm-security », et un
-# apt-get update les a complétées d'un coup.
+# Les listes apt AVANT toute installation. Sur une VM qui vient de démarrer,
+# les listes peuvent ne porter que la suite « -security » : « --setup-host »
+# échoue alors en ZÉRO seconde sur « Unable to locate package
+# qemu-system-x86 », un paquet qui existe, et un apt-get update les complète.
 #
 # Deux causes, une seule parade : cloud-init n'a pas fini de composer
 # /etc/apt, et apt-daily tient le verrou des listes au premier démarrage.
@@ -332,11 +331,11 @@ class Descente(descente.Descente):
     def rallumer_a_froid(self, parent, nom):
         """« virsh destroy » puis « start » : un processus QEMU neuf.
 
-        Mesuré sur la machine bloquée : à chaud elle restait 46 minutes au
-        même pointeur d'instruction, dans son micrologiciel ; à froid elle a
-        chargé son noyau en 60 à 90 secondes, trois fois de suite, à 2, 3 et
-        4 Go. Ce n'est donc pas la taille de la mémoire — c'est la façon de
-        redémarrer.
+        Redémarrée à chaud, une VM imbriquée peut rester des dizaines de
+        minutes au même pointeur d'instruction, dans son micrologiciel ;
+        relancée à froid, elle charge son noyau en une à deux minutes, quelle
+        que soit sa mémoire. Ce n'est donc pas la taille de la mémoire —
+        c'est la façon de redémarrer.
         """
         if self.dry_run or not parent:
             return False
@@ -412,10 +411,10 @@ class Descente(descente.Descente):
     def attendre_adresse(self, parent, nom):
         """Le bail DHCP de l'enfant, attendu. Rend l'adresse, ou "".
 
-        ATTENDU, et non lu une fois. Constaté au troisième étage : le domaine
-        était créé, en type='kvm', et « domifaddr » ne rendait rien — l'invité
-        n'avait pas encore demandé son bail. Plus l'étage est profond, plus il
-        démarre lentement, et c'est justement ce qu'on mesure.
+        ATTENDU, et non lu une fois : un domaine qui vient d'être créé n'a pas
+        encore de bail, et « domifaddr » ne rend rien tant que l'invité ne l'a
+        pas demandé. Plus l'étage est profond, plus il démarre lentement, et
+        c'est justement ce qu'on mesure.
 
         `deploy_qemu` attend lui-même l'adresse — 90 secondes par défaut — puis
         rend 0 quand il ne l'a pas trouvée. Son code de sortie ne prouve donc
@@ -530,6 +529,37 @@ class Descente(descente.Descente):
         return nom, adresse
 
 
+def _domaines_chez(parent):
+    """Les noms de domaines libvirt du parent, ou None s'il ne répond pas."""
+    code, out = pve.run(parent, "virsh -c qemu:///system list --all --name", 180)
+    if code:
+        return None
+    return [
+        ligne.strip()
+        for ligne in pve.strip_ssh_noise(out).splitlines()
+        if ligne.strip()
+    ]
+
+
+def sonder_une(parent_alias, identite, nom, journal, hote=None):
+    """Ce que detruire_une ferait de ce domaine, sans rien arrêter ni effacer.
+
+    Mêmes arguments et même lecture que detruire_une. Rend True quand le
+    défaire réussirait — domaine présent, ou déjà absent —, False quand le
+    parent ne répond pas.
+    """
+    parent = hote or {"target": parent_alias, "sudo": "sudo ", "jump": ""}
+    presents = _domaines_chez(parent)
+    if presents is None:
+        dire(f"    ✗ {parent_alias} injoignable : {nom} ne serait pas touché", journal)
+        return False
+    if nom not in presents:
+        dire(f"    — {nom} : déjà absent de {parent_alias}", journal)
+    else:
+        dire(f"    ✓ {nom} présent sur {parent_alias}", journal)
+    return True
+
+
 def detruire_une(parent_alias, identite, nom, journal, hote=None):
     """Arrête puis détruit UNE VM chez son parent, par son NOM.
 
@@ -547,15 +577,10 @@ def detruire_une(parent_alias, identite, nom, journal, hote=None):
     par son alias et sudo comme à la création.
     """
     parent = hote or {"target": parent_alias, "sudo": "sudo ", "jump": ""}
-    code, out = pve.run(parent, "virsh -c qemu:///system list --all --name", 180)
-    if code:
+    presents = _domaines_chez(parent)
+    if presents is None:
         dire(f"    ✗ {parent_alias} injoignable : rien touché", journal)
         return False
-    presents = [
-        ligne.strip()
-        for ligne in pve.strip_ssh_noise(out).splitlines()
-        if ligne.strip()
-    ]
     if nom not in presents:
         dire(f"    — {nom} : absent de {parent_alias}", journal)
         return True
@@ -587,7 +612,7 @@ def detruire_une(parent_alias, identite, nom, journal, hote=None):
     return True
 
 
-FAMILLE = Famille(OUTIL, NOM_BASE, detruire_une)
+FAMILLE = Famille(OUTIL, NOM_BASE, detruire_une, sonder_une)
 
 
 def principal(argv=None):

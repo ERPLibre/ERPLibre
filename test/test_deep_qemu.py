@@ -645,6 +645,15 @@ class TestUnNomPrisNestPasNote(unittest.TestCase):
     def _undefine(self):
         return [(c, r) for c, r in self.distantes if " undefine " in r]
 
+    def test_a_dry_run_reads_the_domains_and_undefines_none(self):
+        self._course(1)
+        with contextlib.redirect_stdout(io.StringIO()) as sortie:
+            code = self.moteur.detruire(deep_qemu.FAMILLE, None, dry_run=True)
+        texte = sortie.getvalue()
+        self.assertEqual(code, 0, texte)
+        self.assertEqual(self._undefine(), [], texte)
+        self.assertIn("deep-qemu-1 présent sur", texte)
+
     def test_a_name_already_taken_on_the_node_is_not_noted(self):
         """Une course gardée a laissé « deep-qemu-1 » sur le nœud : la
         suivante n'y crée rien, ne la note pas, et son rapport ne masque pas
