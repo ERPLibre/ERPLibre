@@ -81,6 +81,44 @@ class TestScan(unittest.TestCase):
             "odoo.modules.graph: module …: not installable",
         )
 
+    def test_a_plain_name_is_known_by_its_place(self):
+        """Un nom sans séparateur se remplace après « field », « model »… ;
+        les mots de liaison qui suivent ces noms restent."""
+        self.assertEqual(
+            mp.signature("OpenUpgrade: Not dropping the column of field date of model x"),
+            mp.signature("OpenUpgrade: Not dropping the column of field qty of model y"),
+        )
+        self.assertEqual(
+            mp.signature("OpenUpgrade: Not dropping the column of field date of model x"),
+            "OpenUpgrade: Not dropping the column of field … of model …",
+        )
+        self.assertEqual(
+            mp.signature("odoo.modules.graph: module xa-xb-addons: not installable"),
+            "odoo.modules.graph: module …: not installable",
+        )
+
+    def test_the_versioned_known_list_compiles_and_matches_its_families(self):
+        connues = mp.read_known()
+        with open(mp.KNOWN_FILE, encoding="utf-8") as fh:
+            actives = [
+                ligne for ligne in fh if ligne.strip() and not ligne.lstrip().startswith("#")
+            ]
+        self.assertEqual(len(connues), len(actives))
+        self.assertTrue(all(raison for _motif, raison in connues))
+        lignes = [
+            "OpenUpgrade: Module x_mod: Not dropping the column of field date of model x.y",
+            "odoo.modules.module: Missing 'license' key in manifest for 'x_mod', defaulting to LGPL-3",
+            "odoo.addons.user_test.hooks: User test is installed, don't forget to uninstall it.",
+            "OpenUpgrade: Failed to clean transient table x_wizard",
+        ]
+        for ligne in lignes:
+            self.assertTrue(mp.known_reason(mp.signature(ligne), connues), ligne)
+        for ligne in (
+            "odoo.modules.loading: Some modules are not loaded, some dependencies or manifest may be missing: ['x_mod']",
+            "odoo.schema: Table 'x_t': unable to set NOT NULL on column 'x_c'",
+        ):
+            self.assertFalse(mp.known_reason(mp.signature(ligne), connues), ligne)
+
     def test_numbers_and_database_are_normalized(self):
         self.assertEqual(
             mp.signature("x_base_neutralize_upgrade_13 took 3600 seconds", "x_base"),

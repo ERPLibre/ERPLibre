@@ -10,3 +10,27 @@
 #
 # Exemple :
 # ^odoo\.api: Deprecated method   # avertissement de dépréciation d'Odoo, sans effet sur la migration
+
+# --- OpenUpgrade ---------------------------------------------------------
+^OpenUpgrade: Module \S+: Not dropping the column of field    # OpenUpgrade garde les colonnes obsolètes pour ne perdre aucune donnée ; la purge les traite après
+^odoo\.addons\.openupgrade_framework\.odoo_patch\.odoo\.addons\.base\.models\.ir_ui_view: Can't render custom view    # OpenUpgrade suspend le rendu des vues pendant le palier ; les contrôles des vues COW et le rapport le vérifient
+^(odoo\.upgrade\.base\.[N.]+\.pre-migration|OpenUpgrade): Couldn't find (column|table) for (field|model) .* - not updating translations    # traductions d'un champ ou d'un modèle dont la colonne ou la table n'existe déjà plus
+^OpenUpgrade: Failed to clean transient table    # vidage d'une table d'assistant, sans donnée durable
+^OpenUpgrade: …: There.s some misconfiguration, or simply that another module    # champ déjà créé par un autre module, qu'OpenUpgrade réutilise
+
+# --- Odoo : code des modules, sans effet sur les données ----------------
+^odoo\.modules\.module: Missing … key in manifest for     # licence absente du manifeste, LGPL par défaut
+^odoo\.addons\.base\.models\.ir_model: Two fields .* have the same label    # deux champs de même libellé dans le code d'un module
+^odoo\.api: Deprecated method    # méthode dépréciée appelée par un module
+^py\.warnings: .*DeprecationWarning    # dépréciation signalée par Python
+^odoo\.fields: Field … depends on itself    # décorateur de dépendances maladroit dans un module
+^odoo\.addons\.(base_vat|attachment_indexation)\.models\.\w+: .*Python library cannot be found    # bibliothèque facultative absente : validation de TVA, indexation des PDF
+
+# --- Odoo : chargement et schéma ------------------------------------------
+^odoo\.modules\.loading: Transient module .* were reset    # Odoo remet en état des modules restés en attente
+^odoo\.addons\.base\.models\.ir_model: The model … could not be dropped because it did not exist in the registry    # modèle déjà retiré
+^odoo\.schema: Table …: unable to add constraint … as CHECK\(name NOT LIKE    # anciens identifiants externes contenant une espace ; Odoo continue sans la contrainte
+
+# --- Neutralisation et outil ----------------------------------------------
+^odoo\.addons\.user_test\.hooks: User test is installed    # rappel attendu de la neutralisation, qui installe l'utilisateur de test
+^❌ -> Installer les modules .*, les chercher ou demander à les désinstaller    # ligne de la liste d'actions de l'outil (❌ = action non faite), pas une erreur
