@@ -1317,20 +1317,28 @@ def live_ram_plan(state, stats, want_mib, host_avail_mib, now=None) -> dict:
 
 
 def pve_ram_line(view) -> str:
-    """La ligne d'état de la RAM d'une VM Proxmox, sans « ? ».
+    """La ligne d'état de la RAM d'une VM Proxmox.
 
-    `view` vient de proxmox_deploy.balloon_view. Sans périphérique ballon
-    (« balloon: 0 »), status/current ne porte ni « balloon » ni
-    « ballooninfo » : l'invité a alors toute sa RAM max, la valeur que
-    pve_memory_plan retient aussi. La mémoire occupée par l'invité ne se lit
-    que par les relevés du pilote ballon : sans eux elle est omise, et le
-    refus imprimé ensuite dit pourquoi. Le « mem » de status/current n'y
-    supplée pas : c'est la mémoire du cgroup de QEMU côté hôte, pas celle
-    de l'invité.
+    `view` vient de proxmox_deploy.balloon_view. La RAM n'y figure que si
+    elle est CONNUE : la taille du ballon rendue par QEMU, ou, sans
+    périphérique ballon (« balloon: 0 »), toute la RAM max d'une VM allumée
+    — status/current ne porte alors ni « balloon » ni « ballooninfo », et
+    pve_memory_plan compte de même. Un périphérique présent dont QEMU ne rend
+    pas la taille laisse le ballon dans un état inconnu, peut-être gonflé par
+    une cible antérieure ; une VM arrêtée entre la liste et la sonde n'a pas
+    de RAM : la ligne n'en affiche aucune plutôt qu'une supposition.
+
+    La mémoire occupée par l'invité ne se lit que par les relevés du pilote
+    ballon : sans eux elle est omise, et le refus imprimé ensuite dit
+    pourquoi. Le « mem » de status/current n'y supplée pas : c'est la mémoire
+    du cgroup de QEMU côté hôte, pas celle de l'invité. « RAM max ? » reste
+    possible quand ni status/current ni la config ne la donnent.
     """
     ram = positive_int(view.get("actual_mib"), 0)
     if not view.get("device"):
         ram = positive_int(view.get("max_mib"), 0)
+    if not view.get("running"):
+        ram = 0
     parties = []
     if ram:
         parties.append(f"RAM {fmt_mib(ram)}")
