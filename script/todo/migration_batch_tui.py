@@ -542,9 +542,8 @@ CSS = """
     background: $surface; }
 ConfirmScreen { align: center middle; }
 HelpScreen { align: center middle; }
-ProblemsScreen { align: center middle; }
-#problems { width: 95%; height: 90%; padding: 1 2;
-    border: thick $warning; background: $surface; }
+#problems_view { height: 1fr; }
+#problem_head { height: auto; }
 #problem_rows { height: 1fr; }
 #problem_detail { height: auto; max-height: 8; padding: 1 0 0 0; }
 #help { width: 84; max-width: 100%; height: 90%; padding: 1 2;
@@ -681,76 +680,108 @@ def build_app(pending, principal=None):
         def action_close_help(self):
             self.dismiss(None)
 
-    class ProblemsScreen(ModalScreen):
-        """Bouton « Problèmes » ou touche p : ce que le détecteur a relevé
-        dans le journal de la migration choisie, une ligne par signature,
-        dans l'ordre des étapes. Le détail de la ligne sous le curseur —
-        les étapes où elle revient, un exemple, la raison quand elle est
-        connue — s'affiche dessous."""
+    class ProblemsView(Vertical):
+        """L'onglet « Problèmes » du tableau de bord : ce que le détecteur
+        a relevé dans le journal de la migration choisie, une ligne par
+        signature, dans l'ordre des étapes. Le détail de la ligne sous le
+        curseur — les étapes où elle revient, un exemple, la raison quand
+        elle est connue — s'affiche dessous.
 
-        BINDINGS = [
-            Binding("escape,q,p", "close_problems", t("Close"), show=False),
-        ]
+        show() est appelé à chaque rafraîchissement du tableau de bord : le
+        tableau ne se reconstruit que si la migration ou ses problèmes ont
+        changé, et le curseur garde sa ligne tant que la migration est la
+        même."""
 
-        def __init__(self, database, etat, log_path):
-            super().__init__()
-            self.database = database
-            self.items = migration_problems.problems(etat)
-            self.resume = migration_problems.summary(etat)
-            self.dropped = sum(((etat or {}).get("dropped") or {}).values())
-            self.log_path = log_path
+        def __init__(self, **kwargs):
+            super().__init__(**kwargs)
+            self.items = []
+            self.empreinte = None
+            self.database = None
 
         def compose(self) -> ComposeResult:
-            with Vertical(id="problems"):
-                yield Static(
+            yield Static("", id="problem_head")
+            yield DataTable(id="problem_rows", cursor_type="row")
+            yield Static("", id="problem_detail")
+            yield Static("", id="problem_log")
+
+        def on_mount(self) -> None:
+            self.query_one("#problem_rows", DataTable).add_columns(
+                t("Step"), t("Severity"), t("Count"), t("Signature")
+            )
+
+        def show(self, database, etat, log_path):
+            """Affiche les problèmes de database ; etat est celui du
+            détecteur (migration_problems.update), None tant que le
+            journal n'a pas encore été lu."""
+            items = migration_problems.problems(etat)
+            empreinte = (
+                database,
+                etat is None,
+                tuple(
+                    (i.get("signature"), i.get("count"), i.get("known"))
+                    for i in items
+                ),
+            )
+            if empreinte == self.empreinte:
+                return
+            meme_base = database == self.database
+            self.empreinte = empreinte
+            self.database = database
+            self.items = items
+            table = self.query_one("#problem_rows", DataTable)
+            garde = table.cursor_row if meme_base else 0
+            with table.prevent(DataTable.RowHighlighted):
+                table.clear()
+                for item in items:
+                    gravite = (
+                        f"✓ {t('known')}"
+                        if item.get("known")
+                        else ("❌ " if item["severity"] == "error" else "⚠ ")
+                        + t(item["severity"])
+                    )
+                    table.add_row(
+                        item.get("step") or "-",
+                        gravite,
+                        str(item.get("count", 0)),
+                        item.get("signature", ""),
+                    )
+                if items:
+                    table.move_cursor(row=max(0, min(garde, len(items) - 1)))
+            tete = self.query_one("#problem_head", Static)
+            if database is None:
+                tete.update("")
+            elif etat is None:
+                tete.update(Text(t("Reading the log…"), style="dim"))
+            else:
+                resume = migration_problems.summary(etat)
+                ecartes = sum((etat.get("dropped") or {}).values())
+                tete.update(
                     Text(
-                        f"{t('Problems detected')} — {self.database} : "
-                        f"{self.resume['errors']} {t('error(s)')}, "
-                        f"{self.resume['warnings']} {t('warning(s)')}, "
-                        f"{self.resume['known']} {t('known')}"
+                        f"{t('Problems detected')} — {database} : "
+                        f"{resume['errors']} {t('error(s)')}, "
+                        f"{resume['warnings']} {t('warning(s)')}, "
+                        f"{resume['known']} {t('known')}"
                         + (
-                            f" — {self.dropped} {t('more not listed (limit reached)')}"
-                            if self.dropped
+                            f" — {ecartes} {t('more not listed (limit reached)')}"
+                            if ecartes
                             else ""
                         ),
                         style="bold",
                     )
                 )
-                yield DataTable(id="problem_rows", cursor_type="row")
-                yield Static("", id="problem_detail")
-                yield Static(
-                    Text(
-                        f"{t('Log')} : {self.log_path}\n"
-                        + t("Escape, q or p closes this list."),
-                        style="dim",
-                    )
-                )
-
-        def on_mount(self) -> None:
-            table = self.query_one("#problem_rows", DataTable)
-            table.add_columns(
-                t("Step"), t("Severity"), t("Count"), t("Signature")
+            self.query_one("#problem_log", Static).update(
+                Text(f"{t('Log')} : {log_path}", style="dim")
+                if log_path
+                else ""
             )
-            for item in self.items:
-                gravite = (
-                    f"✓ {t('known')}"
-                    if item.get("known")
-                    else ("❌ " if item["severity"] == "error" else "⚠ ")
-                    + t(item["severity"])
-                )
-                table.add_row(
-                    item.get("step") or "-",
-                    gravite,
-                    str(item.get("count", 0)),
-                    item.get("signature", ""),
-                )
-            if not self.items:
+            if items:
+                self.show_detail(table.cursor_row)
+            else:
                 self.query_one("#problem_detail", Static).update(
                     t("Nothing detected in this migration's log.")
+                    if etat is not None
+                    else ""
                 )
-            else:
-                self.show_detail(0)
-            table.focus()
 
         def show_detail(self, index):
             if not 0 <= index < len(self.items):
@@ -767,10 +798,9 @@ def build_app(pending, principal=None):
             )
 
         def on_data_table_row_highlighted(self, event) -> None:
-            self.show_detail(event.cursor_row)
-
-        def action_close_problems(self):
-            self.dismiss(None)
+            if event.data_table.id == "problem_rows":
+                event.stop()
+                self.show_detail(event.cursor_row)
 
     class PaneScreen(Screen):
         """Ce que les deux écrans partagent : l'aide (h), la largeur du
@@ -1482,7 +1512,7 @@ def build_app(pending, principal=None):
                 t("Auto-answer for every running migration"),
                 show=False,
             ),
-            Binding("t", "switch_tab", t("Output / State")),
+            Binding("t", "switch_tab", t("Output / State / Problems")),
             Binding("f", "toggle_follow", t("Follow the output")),
             Binding("l", "open_log", t("Open the full log"), show=False),
             Binding("o", "open_report", t("Open the HTML report"), show=False),
@@ -1586,6 +1616,8 @@ def build_app(pending, principal=None):
                         with TabPane(t("State"), id="tab_state"):
                             with VerticalScroll(id="state_scroll"):
                                 yield Static("", id="state")
+                        with TabPane(t("Problems"), id="tab_problems"):
+                            yield ProblemsView(id="problems_view")
                     yield Static("", id="prompt")
                     with Horizontal(id="answer_bar"):
                         yield Input(
@@ -1595,7 +1627,6 @@ def build_app(pending, principal=None):
                         yield Checkbox(t("Auto-answer"), id="auto")
             with Horizontal(id="dash_buttons", classes="chrome"):
                 yield Button(t("Open in CLI"), id="b_attach")
-                yield Button(t("Problems"), id="b_problems")
                 yield Button(t("Stop"), variant="error", id="b_stop")
                 yield Button(t("Resume"), variant="primary", id="b_resume")
                 yield Button(t("Remove from the dashboard"), id="b_forget")
@@ -1765,11 +1796,18 @@ def build_app(pending, principal=None):
             self.query_one("#elapsed", Static).update(
                 Text(duration_line(self.selected_timing()))
             )
+            vue = self.query_one("#problems_view", ProblemsView)
             if entry is None:
                 sortie.update(t("No migration in the dashboard."))
                 invite.update("")
                 self.query_one("#state", Static).update("")
+                vue.show(None, None, None)
                 return
+            vue.show(
+                entry["database"],
+                self.problem_states.get(entry["session"]),
+                entry.get("log"),
+            )
             texte = output_text(entry)
             if texte != self.last_output:
                 self.last_output = texte
@@ -1847,8 +1885,6 @@ def build_app(pending, principal=None):
                 self.forget()
             elif bouton == "b_clean":
                 self.clean()
-            elif bouton == "b_problems":
-                self.action_show_problems()
             elif bouton == "b_resume":
                 self.resume()
             elif bouton == "b_check_all":
@@ -1959,19 +1995,10 @@ def build_app(pending, principal=None):
             )
 
         def action_show_problems(self):
-            """Bouton « Problèmes » ou touche p : la liste de la migration
-            choisie."""
-            entry, _st = self.selected()
-            if entry is None or not entry.get("log"):
-                return
-            etat = self.problem_states.get(entry["session"])
-            if etat is None:
-                etat = migration_problems.update(
-                    entry["log"], entry.get("database") or ""
-                )
-            self.app.push_screen(
-                ProblemsScreen(entry["database"], etat, entry["log"])
-            )
+            """Touche p : l'onglet « Problèmes » de la migration choisie,
+            sa liste focalisée."""
+            self.query_one("#tabs", TabbedContent).active = "tab_problems"
+            self.query_one("#problem_rows", DataTable).focus()
 
         def action_toggle_check(self):
             """Espace : coche ou décoche la migration choisie."""
@@ -2195,13 +2222,17 @@ def build_app(pending, principal=None):
                 apres,
             )
 
+        TABS = {
+            "tab_out": "#out_scroll",
+            "tab_state": "#state_scroll",
+            "tab_problems": "#problem_rows",
+        }
+
         def main_focus(self):
-            """Le défilement de l'onglet visible : celui de l'autre onglet
+            """Le défilement de l'onglet visible : celui des autres onglets
             est masqué et ne peut pas recevoir le focus."""
             onglets = self.query_one("#tabs", TabbedContent)
-            if onglets.active == "tab_state":
-                return "#state_scroll"
-            return "#out_scroll"
+            return self.TABS.get(onglets.active, "#out_scroll")
 
         def action_switch_tab(self):
             onglets = self.query_one("#tabs", TabbedContent)
@@ -2209,9 +2240,9 @@ def build_app(pending, principal=None):
             # passe à celui du nouvel onglet plutôt qu'au champ de réponse,
             # qui avalerait les lettres suivantes.
             avait = self.focused is self.query_one(self.main_focus())
-            onglets.active = (
-                "tab_state" if onglets.active == "tab_out" else "tab_out"
-            )
+            ordre = list(self.TABS)
+            courant = ordre.index(onglets.active) if onglets.active in ordre else -1
+            onglets.active = ordre[(courant + 1) % len(ordre)]
             if avait:
                 self.query_one(self.main_focus()).focus()
 

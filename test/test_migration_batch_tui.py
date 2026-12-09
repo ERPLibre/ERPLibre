@@ -1219,8 +1219,9 @@ class TestReprendre(TestNettoyage):
 
 
 class TestProblemes(TestTableauDeBord):
-    """Le détecteur lit le journal de chaque session : « Problème
-    détecté » remplace « Terminée », et p ouvre la liste."""
+    """Le détecteur lit le journal de chaque session : la colonne
+    « Problème détecté » le dit, l'onglet « Problèmes » en donne la
+    liste, et p l'ouvre."""
 
     def setUp(self):
         super().setUp()
@@ -1243,14 +1244,20 @@ class TestProblemes(TestTableauDeBord):
             self.assertEqual(str(table.get_row_at(1)[3]), "")
             self.assertIn("1 with a problem detected", str(ecran.query_one("#count").render()))
             ecran.query_one("#entries").focus()
+            self.assertFalse(ecran.query("#b_problems"))
             await pilot.press("p")
             await pilot.pause(0.3)
-            self.assertEqual(type(app.screen).__name__, "ProblemsScreen")
-            lignes = app.screen.query_one("#problem_rows")
+            self.assertEqual(ecran.query_one("#tabs").active, "tab_problems")
+            lignes = ecran.query_one("#problem_rows")
+            self.assertIs(app.focused, lignes)
             self.assertEqual(lignes.row_count, 1)
             self.assertEqual(str(lignes.get_row_at(0)[0]), "6 - Migration finished")
-            await pilot.press("escape")
-            await pilot.pause()
+            self.assertIn("x_selenium_failed", str(ecran.query_one("#problem_detail").render()))
+            # La migration suivante : sa liste remplace la première.
+            ecran.query_one("#entries").focus()
+            await pilot.press("down")
+            await pilot.pause(0.3)
+            self.assertEqual(lignes.row_count, 0)
             self.assertEqual(type(app.screen).__name__, "DashboardScreen")
 
     def test_problems_have_their_own_column(self):
@@ -1427,6 +1434,9 @@ class TestTableauDeBordRaccourcis(TestTableauDeBord):
             await pilot.press("t")
             await pilot.pause()
             self.assertEqual(onglets.active, "tab_state")
+            await pilot.press("t")
+            await pilot.pause()
+            self.assertEqual(onglets.active, "tab_problems")
             await pilot.press("t")
             await pilot.pause()
             self.assertEqual(onglets.active, "tab_out")
