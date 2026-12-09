@@ -25,7 +25,15 @@ Trois familles, de sûreté très différente :
   lecteur confirme en deux secondes, là où la classe entière était invisible.
 
 Il lit les commentaires `#` et, en Python, les docstrings de module, de classe
-et de fonction. Le reste du code ne l'intéresse pas.
+et de fonction. Dans un fichier de TEST Python, il lit en plus les chaînes,
+pour la seule famille `identifiant` : un gabarit copié d'une vraie
+configuration — un ~/.ssh/config, une sortie de commande — y porte les
+adresses et les chemins de compte du parc, et un commentaire n'en dit rien.
+Une adresse hors des blocs documentaires ou un chemin de compte y sort en
+`chaîne`, un signal à relire : la plupart sont inventés, et seul le lecteur
+sait lesquels. Un terme de la liste privée y reste une trouvaille. Les
+courriels n'y sont pas cherchés : les tests en inventent des centaines, sur
+des domaines fictifs. Le reste du code ne l'intéresse pas.
 
 Il se signale lui-même : ce fichier CITE les marqueurs qu'il cherche, et ses
 citations sont des correspondances comme les autres. Ces trouvailles-là sont
@@ -360,6 +368,60 @@ def blocs_go(source):
     return _regroupe(commentaires)
 
 
+def est_un_test(chemin):
+    """Un fichier de test Python : sous un dossier `test`/`tests`, ou nommé
+    `test_*.py`."""
+    if not chemin.endswith(".py"):
+        return False
+    parties = chemin.replace(os.sep, "/").split("/")
+    return parties[-1].startswith("test_") or bool(
+        {"test", "tests"} & set(parties[:-1])
+    )
+
+
+ECHAPPEMENT = re.compile(r"\\[abfnrtv]")
+
+
+def chaines_python(source):
+    """Les chaînes d'un source Python, docstrings exclues : (ligne, texte).
+
+    Le texte est celui du SOURCE, jeton par jeton, et non la valeur décodée :
+    une adresse ou un chemin s'y lit tel qu'il est écrit, et une position s'y
+    convertit en ligne physique sans que « \\n » échappés, continuations ou
+    littéraux juxtaposés ne la décalent. Les morceaux littéraux d'une f-chaîne
+    sont des jetons à part depuis Python 3.12, une f-chaîne entière avant.
+    """
+    try:
+        arbre = ast.parse(source)
+    except SyntaxError:
+        return []
+    docstrings = set()
+    for noeud in ast.walk(arbre):
+        corps = getattr(noeud, "body", None)
+        if (
+            isinstance(
+                noeud, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+            )
+            and corps
+            and isinstance(corps[0], ast.Expr)
+            and isinstance(corps[0].value, ast.Constant)
+            and isinstance(corps[0].value.value, str)
+        ):
+            docstrings.add((corps[0].value.lineno, corps[0].value.col_offset))
+    genres = {tokenize.STRING, getattr(tokenize, "FSTRING_MIDDLE", tokenize.STRING)}
+    chaines = []
+    try:
+        for jeton in tokenize.generate_tokens(io.StringIO(source).readline):
+            if jeton.type in genres and jeton.start not in docstrings:
+                # « \\n10.0.0.1 » : l'échappement colle un « n » à l'adresse,
+                # qui ne commence plus à une frontière de mot. Deux espaces à
+                # sa place gardent les positions.
+                chaines.append((jeton.start[0], ECHAPPEMENT.sub("  ", jeton.string)))
+    except (tokenize.TokenError, IndentationError, SyntaxError):
+        return chaines
+    return chaines
+
+
 def blocs(chemin, source):
     """Les commentaires d'un fichier, selon son suffixe."""
     if chemin.endswith(".py"):
@@ -423,6 +485,20 @@ def inspect(chemin, source=None, termes=None):
             source = fh.read()
 
     trouvailles = []
+    if est_un_test(chemin):
+        for ligne, texte in chaines_python(source):
+            for motif, extrait, position in identifiants(texte, termes):
+                if motif == "courriel":
+                    continue
+                trouvailles.append(
+                    {
+                        "file": chemin,
+                        "line": ligne + texte.count("\n", 0, position),
+                        "kind": "identifiant" if motif == "nom privé" else "chaîne",
+                        "pattern": motif,
+                        "excerpt": extrait,
+                    }
+                )
     for bloc in blocs(chemin, source):
         familles = (
             ("identifiant", identifiants(bloc["text"], termes)),

@@ -68,7 +68,9 @@ limite est plus dure : un nom d'hôte NU ne se distingue mécaniquement ni d'un
 mot ordinaire ni du nom d'un logiciel, donc l'outil ne voit que la forme
 pleinement qualifiée. Un miroir de paquets nommé dans un commentaire y
 répond, et se confirme d'un coup d'œil ; l'absence de signal ne prouve rien
-sur les noms.
+sur les noms. Dans un fichier de test Python, l'outil lit aussi les chaînes :
+une adresse hors des blocs documentaires ou un chemin de compte y sort en 🟡
+`chaîne`, parce qu'un gabarit copié d'une vraie configuration se cache là.
 
 Les noms qu'aucune forme ne trahit — client, base, VM, hôte — viennent de
 `private/noms_interdits.txt`, que lisent `check_comment_hygiene.py` et le
