@@ -2980,9 +2980,8 @@ class TodoUpgrade:
             )
             if wait_continue == "1":
                 self.purge_transient_records(database_name)
-                status, cmd_executed = self.todo_upgrade_execute(
-                    f"./script/addons/update_addons_all.sh {database_name}",
-                    single_source_odoo=True,
+                status, cmd_executed = self.update_all_addons(
+                    database_name, single_source_odoo=True
                 )
 
                 if not status:
@@ -3150,9 +3149,8 @@ class TodoUpgrade:
             # est passée sans la remettre.
             self.restore_missing_primary_keys(database_name)
             self.purge_transient_records(database_name)
-            status, cmd_executed = self.todo_upgrade_execute(
-                f"./script/addons/update_addons_all.sh {database_name}",
-                single_source_odoo=True,
+            status, cmd_executed = self.update_all_addons(
+                database_name, single_source_odoo=True
             )
             if not status:
                 self.dct_progression["state_2_update_all"] = True
@@ -4192,9 +4190,7 @@ class TodoUpgrade:
                     self.deactivate_orphan_views(
                         database_name_upgrade, next_version
                     )
-                    self.todo_upgrade_execute(
-                        f"./script/addons/update_addons_all.sh {database_name_upgrade}",
-                    )
+                    self.update_all_addons(database_name_upgrade)
 
                 # Au palier 13 SEULEMENT, et après la mise à jour des
                 # modules : c'est là que MuK DMS devient OCA DMS, et donc
@@ -8997,6 +8993,36 @@ print({fin!r})
                 str_output = json.loads("".join(output))
                 return status, cmd_executed, str_output
             return status, cmd_executed, output
+        return status, cmd_executed
+
+    def update_all_addons(self, database, single_source_odoo=False):
+        """Mettre à jour tous les modules de `database` ; rendre (statut, cmd).
+
+        Le statut est celui de `todo_upgrade_execute`, après ses relances.
+        Un échec qui survit à l'invite d'erreur — « continuer », la réponse
+        par défaut d'une migration sans surveillance — laisse la base avec
+        des modules non mis à jour, et la migration poursuit. Il est donc
+        annoncé par une ligne « ❌ », que le détecteur de problèmes relève
+        dans le journal, et retenu comme événement d'échec, que le rapport
+        HTML liste.
+        """
+        status, cmd_executed = self.todo_upgrade_execute(
+            f"./script/addons/update_addons_all.sh {database}",
+            single_source_odoo=single_source_odoo,
+        )
+        if status is None or status:
+            code = status if status else 1
+            print(
+                f"❌ -> {t('The update of all modules failed on')}"
+                f" {database} ({t('status')} {code}):"
+                f" {t('the migration goes on with modules not updated.')}"
+            )
+            self.record_event(
+                "command",
+                f"update_addons_all.sh {database}",
+                code,
+                "not applied: the migration goes on with modules not updated",
+            )
         return status, cmd_executed
 
     def check_and_clone_source_to_target_migration_code(

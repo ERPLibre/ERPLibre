@@ -193,9 +193,8 @@ class TestWhereItIsCalled(unittest.TestCase):
             args["database_name"],
             self.ligne_du_texte("db_restore.py --database"),
         )
-        self.assertLess(
-            args["database_name"], self.ligne_du_texte("update_addons_all.sh")
-        )
+        premiere = min(n.lineno for n in self.appels("update_all_addons"))
+        self.assertLess(args["database_name"], premiere)
 
     def test_step_1_is_marked_done_only_when_the_check_ran(self):
         (si,) = [

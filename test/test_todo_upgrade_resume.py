@@ -46,7 +46,7 @@ class TestStepTwoRunsOnTheBaseVersion(unittest.TestCase):
         etape = source.index('msg = "2 - Succeed update all addons"')
         bascule = source.index("self.switch_odoo(odoo_actual_version)", etape)
         # Avant le premier outil de l'étape 2 qui ouvre la base.
-        self.assertLess(bascule, source.index("update_addons_all.sh", etape))
+        self.assertLess(bascule, source.index("self.update_all_addons(", etape))
         self.assertLess(bascule - etape, 600)
 
 
