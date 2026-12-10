@@ -144,8 +144,74 @@ def load(file_path):
         return json.load(f)
 
 
+def identity(view):
+    """(key, website_id) of a copy, or None when it has no key.
+
+    A version bump deletes copies and recreates them under a new id; the key
+    and the website are what survive, so they are what ties the two together.
+    """
+    if not view.get("key"):
+        return None
+    return view.get("key"), view.get("website_id")
+
+
+def changed_fields(old, new):
+    """Human-readable list of what differs between two records of one copy."""
+    lst_field = []
+    for field in ("key", "mode", "inherit_id", "active", "arch_md5"):
+        if old.get(field) != new.get(field):
+            if field == "arch_md5":
+                lst_field.append(
+                    f"{t('arch rewritten')} ({old.get('arch_len')} ->"
+                    f" {new.get('arch_len')} {t('chars')})"
+                )
+            else:
+                lst_field.append(f"{field}: {old.get(field)} -> {new.get(field)}")
+    return lst_field
+
+
+def match_recreated(map_before, map_after, removed, added):
+    """Split the ids gone from the before snapshot by what became of them.
+
+    A removed id whose (key, website_id) is held by a new id is paired with
+    it: the copy was recreated. A removed id whose identity is still held by
+    another id of the after snapshot was a duplicate, and its removal takes
+    nothing off the site.
+    Only the rest truly vanished.
+
+    Return (lst_recreated, lst_vanished, set_added_left) where lst_recreated
+    holds (old_id, new_id or None) pairs and set_added_left the new ids no
+    removed copy claimed.
+    """
+    dct_added = {}
+    for view_id in added:
+        dct_added.setdefault(identity(map_after[view_id]), []).append(view_id)
+    set_present = {identity(view) for view in map_after.values()}
+    lst_recreated = []
+    lst_vanished = []
+    set_added_left = set(added)
+    for view_id in removed:
+        key = identity(map_before[view_id])
+        candidates = dct_added.get(key) if key else None
+        if candidates:
+            new_id = candidates.pop(0)
+            set_added_left.discard(new_id)
+            lst_recreated.append((view_id, new_id))
+        elif key and key in set_present:
+            lst_recreated.append((view_id, None))
+        else:
+            lst_vanished.append(view_id)
+    return lst_recreated, lst_vanished, set_added_left
+
+
 def diff(path_before, path_after):
-    """Print what changed between two snapshots."""
+    """Print what changed between two snapshots.
+
+    Copies are matched by id, then by (key, website_id) across ids: a copy
+    recreated under a new id is listed as recreated, and only a key gone
+    from the after snapshot is reported as disappeared. A disappearance is
+    a warning, not an error: a version removes keys of its own.
+    """
     before = load(path_before)
     after = load(path_after)
     map_before = {view["id"]: view for view in before["views"]}
@@ -154,17 +220,35 @@ def diff(path_before, path_after):
     removed = sorted(set(map_before) - set(map_after))
     added = sorted(set(map_after) - set(map_before))
     common = sorted(set(map_before) & set(map_after))
+    lst_recreated, lst_vanished, set_added_left = match_recreated(
+        map_before, map_after, removed, added
+    )
+    added = sorted(set_added_left)
 
     print(
         f"📊 {before.get('label')} ({before.get('count')} {t('views')})"
         f" -> {after.get('label')} ({after.get('count')} {t('views')})"
     )
 
-    if removed:
-        print(f"❌ {len(removed)} {t('COW view(s) disappeared')} :")
-        for view_id in removed:
+    if lst_vanished:
+        print(f"⚠️ {len(lst_vanished)} {t('COW view(s) disappeared')} :")
+        for view_id in lst_vanished:
             view = map_before[view_id]
             print(f"   - id={view_id} {view.get('key')}")
+
+    if lst_recreated:
+        print(f"🔁 {len(lst_recreated)} {t('COW view(s) recreated under a new id')} :")
+        for old_id, new_id in lst_recreated:
+            old = map_before[old_id]
+            if new_id is None:
+                print(
+                    f"   - id={old_id} {old.get('key')}"
+                    f" ({t('duplicate removed, the key remains')})"
+                )
+                continue
+            print(f"   - id={old_id} -> id={new_id} {old.get('key')}")
+            for change in changed_fields(old, map_after[new_id]):
+                print(f"       {change}")
 
     if added:
         print(f"➕ {len(added)} {t('COW view(s) appeared')} :")
@@ -175,16 +259,7 @@ def diff(path_before, path_after):
     lst_changed = []
     for view_id in common:
         old, new = map_before[view_id], map_after[view_id]
-        lst_field = []
-        for field in ("key", "mode", "inherit_id", "active", "arch_md5"):
-            if old.get(field) != new.get(field):
-                if field == "arch_md5":
-                    lst_field.append(
-                        f"{t('arch rewritten')} ({old.get('arch_len')} ->"
-                        f" {new.get('arch_len')} {t('chars')})"
-                    )
-                else:
-                    lst_field.append(f"{field}: {old.get(field)} -> {new.get(field)}")
+        lst_field = changed_fields(old, new)
         if lst_field:
             lst_changed.append((view_id, new.get("key"), lst_field))
 
@@ -195,7 +270,7 @@ def diff(path_before, path_after):
             for change in lst_field:
                 print(f"       {change}")
 
-    if not (removed or added or lst_changed):
+    if not (lst_vanished or lst_recreated or added or lst_changed):
         print(f"✅ -> {t('No change on the website COW views.')}")
     return 0
 

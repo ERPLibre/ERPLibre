@@ -1510,6 +1510,36 @@ class TestLaComparaisonDesReleves(CowCase):
         self.assertIn("arch rewritten (10 -> 12 chars)", texte)
         self.assertIn("2 COW view(s) changed", texte)
 
+    def test_une_copie_recreee_sous_un_nouvel_id_n_a_pas_disparu(self):
+        """La même clé sur le même site, sous un autre id : recréée, et
+        ses changements sont nommés. Seule une clé absente de l'après est
+        signalée disparue, en avertissement et non en erreur."""
+        code, texte = self.comparer(
+            [
+                self.v(1, key="x_mod.page", website_id=1),
+                self.v(2, key="x_mod.gone", website_id=1),
+                self.v(3, key="x_mod.dup", website_id=1),
+                self.v(4, key="x_mod.dup", website_id=1),
+            ],
+            [
+                self.v(10, key="x_mod.page", website_id=1, arch_md5="b", arch_len=12),
+                self.v(11, key="x_mod.dup", website_id=1),
+                self.v(12, key="x_mod.page", website_id=2),
+            ],
+        )
+        self.assertEqual(0, code)
+        self.assertIn("⚠️ 1 COW view(s) disappeared", texte)
+        self.assertNotIn("❌", texte)
+        self.assertIn("- id=2 x_mod.gone", texte)
+        self.assertIn("3 COW view(s) recreated under a new id", texte)
+        self.assertIn("- id=1 -> id=10 x_mod.page", texte)
+        self.assertIn("arch rewritten (10 -> 12 chars)", texte)
+        self.assertIn("- id=3 -> id=11 x_mod.dup", texte)
+        self.assertIn("- id=4 x_mod.dup (duplicate removed, the key remains)", texte)
+        # La même clé sur un autre site est une autre copie : elle apparaît.
+        self.assertIn("1 COW view(s) appeared", texte)
+        self.assertIn("- id=12 x_mod.page (primary)", texte)
+
     def test_deux_releves_identiques(self):
         """Rien n'a bougé : une seule ligne verte, aucune rubrique."""
         _code, texte = self.comparer([self.v(1)], [self.v(1)])
