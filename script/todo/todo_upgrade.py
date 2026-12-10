@@ -3145,6 +3145,10 @@ class TodoUpgrade:
             # Une vue retirée du code est validée avec son parent rechargé
             # avant qu'Odoo ne la supprime : elle fait tomber la mise à jour.
             self.deactivate_orphan_views(database_name, start_version)
+            # La mise à jour crée les clés étrangères de chaque champ : une
+            # table sans clé primaire les fait refuser, même quand l'étape 1
+            # est passée sans la remettre.
+            self.restore_missing_primary_keys(database_name)
             self.purge_transient_records(database_name)
             status, cmd_executed = self.todo_upgrade_execute(
                 f"./script/addons/update_addons_all.sh {database_name}",
@@ -5953,11 +5957,12 @@ class TodoUpgrade:
 
         Une version tourne sans la clé ; le palier suivant crée une clé
         étrangère vers la table et PostgreSQL la refuse. La question vaut
-        oui par défaut. Une table aux `id` nuls ou en double est seulement
-        signalée. `primary_keys_restored[base]` garde pour le rapport
-        chaque table et son action — added, declined, failed, manual — ;
-        un relevé vide ne remplace pas un passage qui a déjà réparé. Rend
-        la liste, None quand rien ne manque, False quand le relevé a
+        oui par défaut. Une table aux `id` en double est dédoublonnée
+        avant sa clé ; une table aux `id` nuls est seulement signalée.
+        `primary_keys_restored[base]` garde pour le rapport chaque table
+        et son action — added, declined, failed, manual — ; un relevé
+        vide ne remplace pas un passage qui a déjà réparé. Rend la liste,
+        None quand rien ne manque, False quand le relevé a
         échoué.
         """
         from script.odoo.migration import missing_primary_keys as mpk

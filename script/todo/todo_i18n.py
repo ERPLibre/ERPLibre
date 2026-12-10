@@ -35798,9 +35798,9 @@ TRANSLATIONS = {
         "fr": "table(s) de modèle ont perdu leur clé primaire : aucune clé étrangère vers elles ne peut être créée, et le palier suivant échoue. Ajouter PRIMARY KEY (id) ? (O/n)",
         "en": "model table(s) have lost their primary key: no foreign key to them can be created, and the next hop fails. Add PRIMARY KEY (id)? (Y/n)",
     },
-    "Odoo creates every model table with a primary key on id. A table that lost it still works in its version, but no foreign key to it can be created, and the next hop that adds one fails. When no id is null or repeated, the key is added back as Odoo names it.": {
-        "fr": "Odoo crée chaque table de modèle avec une clé primaire sur id. Une table qui l'a perdue fonctionne encore dans sa version, mais aucune clé étrangère vers elle ne peut être créée, et le palier suivant qui en ajoute une échoue. Quand aucun id n'est nul ni répété, la clé est remise comme Odoo la nomme.",
-        "en": "Odoo creates every model table with a primary key on id. A table that lost it still works in its version, but no foreign key to it can be created, and the next hop that adds one fails. When no id is null or repeated, the key is added back as Odoo names it.",
+    "Odoo creates every model table with a primary key on id. A table that lost it still works in its version, but no foreign key to it can be created, and the next hop that adds one fails. When no id is null, the key is added back as Odoo names it; a repeated id first loses its exact copies, and every other row sharing it takes a new id from the table sequence, the first row keeping its id.": {
+        "fr": "Odoo crée chaque table de modèle avec une clé primaire sur id. Une table qui l'a perdue fonctionne encore dans sa version, mais aucune clé étrangère vers elle ne peut être créée, et le palier suivant qui en ajoute une échoue. Quand aucun id n'est nul, la clé est remise comme Odoo la nomme ; un id répété perd d'abord ses copies exactes, et chaque autre ligne qui le partage reçoit un nouvel id de la séquence de la table, la première ligne gardant le sien.",
+        "en": "Odoo creates every model table with a primary key on id. A table that lost it still works in its version, but no foreign key to it can be created, and the next hop that adds one fails. When no id is null, the key is added back as Odoo names it; a repeated id first loses its exact copies, and every other row sharing it takes a new id from the table sequence, the first row keeping its id.",
     },
     "Primary keys restored": {
         "fr": "Clés primaires remises",
@@ -35810,9 +35810,9 @@ TRANSLATIONS = {
         "fr": "Clé primaire ajoutée",
         "en": "Primary key added",
     },
-    "Kept: null or repeated id, to fix by hand": {
-        "fr": "Gardée : id nul ou répété, à corriger à la main",
-        "en": "Kept: null or repeated id, to fix by hand",
+    "Kept: null id, to fix by hand": {
+        "fr": "Gardée : id nul, à corriger à la main",
+        "en": "Kept: null id, to fix by hand",
     },
     "Cannot check the primary keys of": {
         "fr": "Impossible de vérifier les clés primaires de",
@@ -35833,6 +35833,14 @@ TRANSLATIONS = {
     "duplicate id(s)": {
         "fr": "id en double",
         "en": "duplicate id(s)",
+    },
+    "exact copy(ies) to delete": {
+        "fr": "copie(s) exacte(s) à supprimer",
+        "en": "exact copy(ies) to delete",
+    },
+    "row(s) to renumber": {
+        "fr": "ligne(s) à renuméroter",
+        "en": "row(s) to renumber",
     },
     "Table": {
         "fr": "Table",
