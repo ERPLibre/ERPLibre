@@ -189,9 +189,7 @@ class TestWiring(unittest.TestCase):
     def test_removed_before_the_update_that_follows_openupgrade(self):
         texte = PILOTE.read_text(encoding="utf-8")
         retrait = texte.index("self.remove_obsolete_model_refs(")
-        mise_a_jour = texte.index(
-            "./script/addons/update_addons_all.sh {database_name_upgrade}"
-        )
+        mise_a_jour = texte.index("self.update_all_addons(database_name_upgrade)")
         openupgrade = texte.index("lst_upgrade_odoo[index] = cmd_upgrade")
         self.assertLess(openupgrade, retrait)
         self.assertLess(retrait, mise_a_jour)

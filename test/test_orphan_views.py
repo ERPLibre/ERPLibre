@@ -178,14 +178,12 @@ class TestWiring(unittest.TestCase):
     def test_before_both_updates_of_all_modules(self):
         texte = PILOTE.read_text(encoding="utf-8")
         etape2 = texte.index("self.deactivate_orphan_views(database_name, start_version)")
-        maj2 = texte.index(
-            './script/addons/update_addons_all.sh {database_name}"', etape2
-        )
+        maj2 = texte.index("self.update_all_addons(\n                database_name,", etape2)
         self.assertLess(maj2 - etape2, 400)
         palier = texte.index(
             "self.deactivate_orphan_views(\n                        database_name_upgrade"
         )
-        maj4 = texte.index("update_addons_all.sh {database_name_upgrade}", palier)
+        maj4 = texte.index("self.update_all_addons(database_name_upgrade)", palier)
         self.assertLess(maj4 - palier, 400)
 
     def test_a_rewind_forgets_it(self):

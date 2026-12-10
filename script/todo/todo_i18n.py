@@ -15101,6 +15101,14 @@ TRANSLATIONS = {
         "fr": "Mise à jour des modules déjà faite pour Odoo",
         "en": "Module upgrade already done for Odoo",
     },
+    "The update of all modules failed on": {
+        "fr": "La mise à jour de tous les modules a échoué sur",
+        "en": "The update of all modules failed on",
+    },
+    "the migration goes on with modules not updated.": {
+        "fr": "la migration se poursuit avec des modules non mis à jour.",
+        "en": "the migration goes on with modules not updated.",
+    },
     "Database upgrade done for Odoo": {
         "fr": "Migration de la base terminée pour Odoo",
         "en": "Database upgrade done for Odoo",
