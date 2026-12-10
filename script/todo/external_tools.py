@@ -432,9 +432,11 @@ def port_libre(interface, port):
     Codes : « occupe » (un autre programme écoute, y compris sur 0.0.0.0
     quand on teste la boucle locale, ou l'inverse), « adresse_absente »
     (l'adresse n'est pas celle de cette machine), « privilegie » (un port
-    sous 1024 sans droit), « refus » sinon. SO_REUSEADDR évite qu'une
-    connexion fermée depuis peu, en TIME_WAIT, passe pour un port occupé :
-    sous Linux il n'autorise jamais le bind face à un socket en écoute.
+    sous 1024 sans droit), « refus » sinon. Le socket se lie puis se ferme
+    sans jamais appeler listen() : lié à 0.0.0.0, il n'accepte aucune
+    connexion et n'expose rien. SO_REUSEADDR évite qu'une connexion fermée
+    depuis peu, en TIME_WAIT, passe pour un port occupé : sous Linux il
+    n'autorise jamais le bind face à un socket en écoute.
     """
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     try:
