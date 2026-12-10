@@ -30359,6 +30359,10 @@ TRANSLATIONS = {
         "fr": "Retrait de la base, sans leur code :",
         "en": "Removing from the database, without their code:",
     },
+    "Not a module name, deleted from the database:": {
+        "fr": "Pas un nom de module, supprimé de la base :",
+        "en": "Not a module name, deleted from the database:",
+    },
     "Without their code, Odoo did not remove:": {
         "fr": "Sans leur code, Odoo n'a pas retiré :",
         "en": "Without their code, Odoo did not remove:",

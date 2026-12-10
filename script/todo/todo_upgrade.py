@@ -7888,11 +7888,24 @@ print({fin!r})
         par drop_xmlids_of_unloaded_models, quelle que soit la version : le
         résultat est alors celui des autres versions.
 
+        Un nom qui n'est pas un identifiant de module (un nom de dépôt à
+        tirets, par exemple) ne peut porter aucun code : Odoo ne le charge
+        ni ne le désinstalle jamais. Sa fiche est supprimée en SQL par
+        delete_module_rows. Un nom qui porte un caractère hors de
+        [A-Za-z0-9_.-] n'entre dans aucune commande et reste signalé.
+
         Rend les noms que la base porte encore (lst_module et lst_dependent),
         ou None quand elle ne répond pas.
         """
         noms = [m for m in lst_module if re.fullmatch(r"[A-Za-z0-9_]+", m)]
-        rejetes = [m for m in lst_module if m not in noms]
+        invalides = [
+            m
+            for m in lst_module
+            if m not in noms and re.fullmatch(r"[A-Za-z0-9_.\-]+", m)
+        ]
+        rejetes = [m for m in lst_module if m not in noms + invalides]
+        if invalides:
+            self.delete_module_rows(database_name, invalides)
         if noms:
             print(
                 f"🧹 {t('Removing from the database, without their code:')}"
@@ -7908,7 +7921,7 @@ print({fin!r})
                 wait_at_error=False,
             )
         lst_left = self.still_installed(
-            database_name, noms + list(lst_dependent)
+            database_name, noms + invalides + list(lst_dependent)
         )
         if lst_left is None:
             return None
@@ -7922,6 +7935,58 @@ print({fin!r})
                 f" {', '.join(lst_left)}"
             )
         return lst_left
+
+    def delete_module_rows(self, database_name, lst_module):
+        """Supprime la fiche ir_module_module de lst_module, en SQL.
+
+        Pour les noms qui ne sont pas des identifiants de module : aucun
+        code ne les porte, Odoo ne sait donc ni les charger ni les
+        désinstaller, et la fiche restée « installed » rend les états de
+        modules incohérents à chaque chargement. Partent avec elle ses
+        lignes ir_module_module_dependency et ses xmlid de modèle
+        ir.module.module. La requête est une seule instruction, donc une
+        seule transaction : tout part, ou rien.
+
+        Seuls les noms de [A-Za-z0-9_.-] entrent dans la requête. Rend les
+        noms supprimés, ou None quand la base ne répond pas.
+        """
+        noms = sorted(
+            {
+                m
+                for m in lst_module
+                if re.fullmatch(r"[A-Za-z0-9_.\-]+", m or "")
+            }
+        )
+        if not noms:
+            return []
+        print(
+            f"🧹 {t('Not a module name, deleted from the database:')}"
+            f" {', '.join(noms)}"
+        )
+        liste = ", ".join(f"'{nom}'" for nom in noms)
+        status, _cmd, output = self.todo_upgrade_execute(
+            f"psql -X -w -v ON_ERROR_STOP=1 -d {database_name} -tAc"
+            ' "WITH cible AS (SELECT id FROM ir_module_module'
+            f" WHERE name IN ({liste})), dep AS (DELETE FROM"
+            " ir_module_module_dependency WHERE module_id IN"
+            " (SELECT id FROM cible)), xid AS (DELETE FROM ir_model_data"
+            " WHERE model = 'ir.module.module' AND res_id IN"
+            " (SELECT id FROM cible)), fiche AS (DELETE FROM"
+            " ir_module_module WHERE id IN (SELECT id FROM cible)"
+            ' RETURNING name) SELECT name FROM fiche ORDER BY name;"',
+            get_output=True,
+            wait_at_error=False,
+            quiet=True,
+        )
+        if status:
+            return None
+        supprimes = [line.strip() for line in (output or []) if line.strip()]
+        if supprimes:
+            self.add_comment_progression(
+                "uninstall - invalid module name, row deleted: "
+                + ", ".join(supprimes)
+            )
+        return supprimes
 
     def drop_xmlids_of_unloaded_models(self, database_name, lst_module):
         """Retire les xmlid de lst_module qui visent un modèle hors registre.
