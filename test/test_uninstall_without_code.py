@@ -98,12 +98,19 @@ class FausseBase(TodoUpgrade):
                         if d in self.installes
                     ],
                 )
+            if "DELETE FROM ir_module_module WHERE" in cmd:
+                noms = re.findall(r"'([\w.-]+)'", cmd.split("IN (")[1])
+                supprimes = sorted(n for n in noms if n in self.installes)
+                self.installes -= set(supprimes)
+                return 0, cmd, supprimes
             if "DELETE FROM ir_model_data" in cmd:
                 return 0, cmd, [str(self.orphelins)]
             self.verifications += 1
             if self.verifications in self.verif_en_echec:
                 return 1, cmd, None
-            noms = re.findall(r"'(\w+)'", cmd.split("IN (")[1].split(")")[0])
+            noms = re.findall(
+                r"'([\w.-]+)'", cmd.split("IN (")[1].split(")")[0]
+            )
             return 0, cmd, [n for n in noms if n in self.installes]
         noms = cmd.split()[-1].split(",")
         if "uninstall_addons.sh" in cmd:
@@ -279,6 +286,53 @@ class TestWhatResistsIsReported(unittest.TestCase):
         self.assertIn(
             "uninstall - no code, not removed: x;rm", base.commentaires
         )
+
+
+class TestNameThatIsNotAModule(unittest.TestCase):
+    """Un nom à tirets ne porte aucun code : sa fiche est supprimée."""
+
+    def test_enter_deletes_its_row(self):
+        base = FausseBase(
+            ["wfu-depot-addons", "base"], sans_code=["wfu-depot-addons"]
+        )
+        base.uninstall_from_database(["wfu-depot-addons"], "db", 12)
+        self.assertEqual(base.installes, {"base"})
+        self.assertEqual(base.dct_module_per_version[12], ["base"])
+        self.assertEqual(base.commandes_de("odoo_bin.sh module uninstall"), [])
+        self.assertNotIn(
+            "uninstall - no code, not removed: wfu-depot-addons",
+            base.commentaires,
+        )
+
+    def test_its_dependencies_and_xmlids_go_with_it(self):
+        base = FausseBase(
+            ["wfu-depot-addons"], sans_code=["wfu-depot-addons"]
+        )
+        base.uninstall_from_database(["wfu-depot-addons"], "db", 12)
+        (requete,) = base.commandes_de("DELETE FROM ir_module_module WHERE")
+        self.assertIn("DELETE FROM ir_module_module_dependency", requete)
+        self.assertIn("model = 'ir.module.module'", requete)
+        self.assertIn("'wfu-depot-addons'", requete)
+
+    def test_three_deletes_nothing(self):
+        base = FausseBase(
+            ["wfu-depot-addons"], sans_code=["wfu-depot-addons"], reponse="3"
+        )
+        base.uninstall_from_database(["wfu-depot-addons"], "db", 12)
+        self.assertEqual(base.commandes_de("DELETE FROM ir_module_module"), [])
+        self.assertEqual(base.installes, {"wfu-depot-addons"})
+
+    def test_a_valid_missing_module_still_goes_through_odoo(self):
+        base = FausseBase(
+            ["wfu-depot-addons", "wfu_absent"],
+            sans_code=["wfu-depot-addons", "wfu_absent"],
+        )
+        base.uninstall_from_database(
+            ["wfu-depot-addons", "wfu_absent"], "db", 12
+        )
+        self.assertEqual(base.installes, set())
+        (commande,) = base.commandes_de("odoo_bin.sh module uninstall")
+        self.assertTrue(commande.endswith(" wfu_absent"))
 
 
 class TestXmlidsOfUnloadedModels(unittest.TestCase):
