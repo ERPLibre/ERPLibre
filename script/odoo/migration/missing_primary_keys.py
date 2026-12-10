@@ -17,9 +17,18 @@ Une table de modèle se reconnaît sans registre : une colonne `id`
 entière dont la valeur par défaut vient d'une séquence. Elle est
 relevée quand ni clé primaire ni index unique sur `id` seul ne la
 couvre. Les comptes se lisent sans les valeurs : `id` nuls, `id` en
-double. Sans l'un ni l'autre, `ALTER TABLE … ADD PRIMARY KEY (id)` :
-PostgreSQL la nomme `<table>_pkey`, comme Odoo. Sinon la table est
-seulement signalée.
+double, et parmi ces doubles les copies exactes d'une autre ligne. Sans
+`id` nul, `ALTER TABLE … ADD PRIMARY KEY (id)` : PostgreSQL la nomme
+`<table>_pkey`, comme Odoo. Une table à `id` nul est seulement signalée.
+
+Un `id` en double est d'abord défait dans la même transaction : les
+copies exactes (même texte de ligne) sont supprimées, puis chaque ligne
+restante qui partage encore son `id` en reçoit un nouveau par la valeur
+par défaut de la colonne, `nextval` de la séquence de la table. La
+première ligne de chaque `id`, dans l'ordre physique (`ctid`), le garde ;
+une ligne qui y renvoie le désigne donc toujours. La séquence est d'abord
+avancée au-delà du plus grand `id`, pour qu'un nouveau ne tombe pas sur
+un existant.
 
 Lecture seule par défaut ; `--apply` ajoute toutes les clés en une
 transaction, puis relit. Codes de sortie : 0 rien ne manque, 1 il en
@@ -104,9 +113,49 @@ def count_sql(table):
     )
 
 
+def copies_sql(table):
+    """Parmi les lignes d'un `id` en double, celles qui copient
+    exactement une autre ligne, comparées par leur texte entier."""
+    nom = ident(table)
+    return (
+        "SELECT count(*) - count(DISTINCT x::text)"
+        f" FROM {nom} x WHERE x.id IN"
+        f" (SELECT id FROM {nom} GROUP BY id HAVING count(*) > 1)"
+    )
+
+
+def dedupe_sql(table):
+    """Les instructions qui défont les `id` en double d'une table, à
+    passer avant d'ajouter sa clé : supprime les copies exactes, avance
+    la séquence de la colonne `id` au-delà du plus grand `id`, puis
+    renumérote par la valeur par défaut chaque ligne qui suit la
+    première (ordre `ctid`) d'un `id` encore répété."""
+    nom = ident(table)
+    doubles = f"(SELECT id FROM {nom} GROUP BY id HAVING count(*) > 1)"
+    return [
+        f"DELETE FROM {nom} a USING {nom} b"
+        f" WHERE a.id IN {doubles} AND a.id = b.id"
+        " AND a.ctid > b.ctid AND a::text = b::text;",
+        f"SELECT setval(q.s, greatest((SELECT max(id) FROM {nom}),"
+        " nextval(q.s))) FROM (SELECT d.refobjid::regclass AS s"
+        " FROM pg_attrdef ad"
+        " JOIN pg_attribute att ON att.attrelid = ad.adrelid"
+        " AND att.attnum = ad.adnum AND att.attname = 'id'"
+        " JOIN pg_depend d ON d.classid = 'pg_attrdef'::regclass"
+        " AND d.objid = ad.oid AND d.refclassid = 'pg_class'::regclass"
+        " JOIN pg_class sq ON sq.oid = d.refobjid AND sq.relkind = 'S'"
+        f" WHERE ad.adrelid = '{nom}'::regclass) q;",
+        f"UPDATE {nom} SET id = DEFAULT WHERE ctid IN (SELECT ctid FROM"
+        " (SELECT ctid, row_number() OVER (PARTITION BY id ORDER BY ctid)"
+        f" AS rang FROM {nom} WHERE id IN {doubles}) r WHERE rang > 1);",
+    ]
+
+
 def scan(database):
     """{rows, error} : une ligne par table sans clé primaire, {table,
-    nulls, duplicates, repairable}."""
+    nulls, duplicates, copies, repairable}. `copies` compte les doubles
+    qui sont des copies exactes ; une table réparable n'a pas d'`id`
+    nul."""
     sortie, erreur = _psql(database, TABLES_SQL)
     if erreur:
         return {"rows": [], "error": erreur}
@@ -120,24 +169,36 @@ def scan(database):
         if erreur:
             return {"rows": [], "error": erreur}
         comptes = json.loads(sortie.strip())
+        copies = 0
+        if comptes["duplicates"]:
+            sortie, erreur = _psql(database, copies_sql(table))
+            if erreur:
+                return {"rows": [], "error": erreur}
+            copies = int(sortie.strip() or 0)
         lignes.append(
             {
                 "table": table,
                 "nulls": comptes["nulls"],
                 "duplicates": comptes["duplicates"],
-                "repairable": not (comptes["nulls"] or comptes["duplicates"]),
+                "copies": copies,
+                "repairable": not comptes["nulls"],
             }
         )
     return {"rows": lignes, "error": ""}
 
 
 def apply_sql(lignes):
-    """Les clés des tables réparables, en une transaction."""
-    instructions = [
-        f"ALTER TABLE {ident(r['table'])} ADD PRIMARY KEY (id);"
-        for r in lignes
-        if r.get("repairable")
-    ]
+    """Les clés des tables réparables, en une transaction ; une table à
+    `id` en double est d'abord dédoublonnée (dedupe_sql)."""
+    instructions = []
+    for r in lignes:
+        if not r.get("repairable"):
+            continue
+        if r.get("duplicates"):
+            instructions += dedupe_sql(r["table"])
+        instructions.append(
+            f"ALTER TABLE {ident(r['table'])} ADD PRIMARY KEY (id);"
+        )
     if not instructions:
         return ""
     return "BEGIN;\n" + "\n".join(instructions) + "\nCOMMIT;"
@@ -160,7 +221,14 @@ def apply(database, lignes):
 def describe(r):
     """Une ligne lisible du relevé."""
     if r["repairable"]:
-        return f"🔑 {r['table']}"
+        if not r.get("duplicates"):
+            return f"🔑 {r['table']}"
+        copies = r.get("copies", 0)
+        return (
+            f"🔑 {r['table']} : {r['duplicates']} {t('duplicate id(s)')} —"
+            f" {copies} {t('exact copy(ies) to delete')},"
+            f" {r['duplicates'] - copies} {t('row(s) to renumber')}"
+        )
     return (
         f"⚠️ {r['table']} : {r['nulls']} {t('null id(s)')},"
         f" {r['duplicates']} {t('duplicate id(s)')}"

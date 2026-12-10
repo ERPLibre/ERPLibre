@@ -3578,6 +3578,12 @@ def primary_key_rows(progression):
             if not isinstance(r, dict):
                 continue
             detail = str(r.get("error") or "")
+            if r.get("action") == "added" and r.get("duplicates"):
+                copies = r.get("copies") or 0
+                detail = (
+                    f"{copies} exact copy deleted, "
+                    f"{r['duplicates'] - copies} renumbered"
+                )
             if r.get("action") == "manual":
                 detail = (
                     f"{r.get('nulls', 0)} null id, "
@@ -4776,8 +4782,10 @@ PYTHON_DEPENDENCIES_ACTION = {
 PRIMARY_KEYS_INTRO = (
     "Odoo creates every model table with a primary key on id. A table that"
     " lost it still works in its version, but no foreign key to it can be"
-    " created, and the next hop that adds one fails. When no id is null or"
-    " repeated, the key is added back as Odoo names it."
+    " created, and the next hop that adds one fails. When no id is null,"
+    " the key is added back as Odoo names it; a repeated id first loses its"
+    " exact copies, and every other row sharing it takes a new id from the"
+    " table sequence, the first row keeping its id."
 )
 
 # Ce qu'est devenue une ligne de `primary_keys_restored`.
@@ -4785,7 +4793,7 @@ PRIMARY_KEYS_ACTION = {
     "added": "Primary key added",
     "declined": "Kept: declined",
     "failed": "Failed, nothing changed",
-    "manual": "Kept: null or repeated id, to fix by hand",
+    "manual": "Kept: null id, to fix by hand",
     "check_failed": "Check failed",
 }
 

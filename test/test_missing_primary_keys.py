@@ -24,22 +24,32 @@ from script.todo.todo_upgrade import TodoUpgrade
 PILOTE = Path(tu.__file__)
 
 
-def ligne(table="x_msg", nulls=0, duplicates=0):
+def ligne(table="x_msg", nulls=0, duplicates=0, copies=0):
     return {
         "table": table,
         "nulls": nulls,
         "duplicates": duplicates,
-        "repairable": not (nulls or duplicates),
+        "copies": copies,
+        "repairable": not nulls,
     }
 
 
 class TestSql(unittest.TestCase):
     def test_only_repairable_tables_in_one_transaction(self):
-        sql = mpk.apply_sql([ligne(), ligne("y_dup", duplicates=2)])
+        sql = mpk.apply_sql([ligne(), ligne("y_null", nulls=2)])
         self.assertEqual(
             sql, 'BEGIN;\nALTER TABLE "x_msg" ADD PRIMARY KEY (id);\nCOMMIT;'
         )
         self.assertEqual(mpk.apply_sql([ligne("y_dup", nulls=1)]), "")
+
+    def test_repeated_ids_are_undone_before_the_key(self):
+        sql = mpk.apply_sql([ligne("y_dup", duplicates=2)])
+        dedoublonnage = "\n".join(mpk.dedupe_sql("y_dup"))
+        self.assertIn(dedoublonnage, sql)
+        self.assertLess(
+            sql.index(dedoublonnage),
+            sql.index('ALTER TABLE "y_dup" ADD PRIMARY KEY (id);'),
+        )
 
     def test_a_strange_table_name_is_refused(self):
         with self.assertRaises(ValueError):
@@ -88,15 +98,30 @@ class TestPilot(unittest.TestCase):
         self.assertEqual([r["action"] for r in lignes], ["added"])
         self.assertNotIn("s-modified", rm.primary_key_row_html(lignes[0]))
 
-    def test_repeated_ids_are_reported_without_question(self):
+    def test_null_ids_are_reported_without_question(self):
         obj = FauxPilote()
-        rendu, apply = self.lancer(obj, [ligne("y_dup", duplicates=3)])
+        rendu, apply = self.lancer(obj, [ligne("y_null", nulls=2)])
         self.assertEqual(obj.questions, [])
         apply.assert_not_called()
         self.assertEqual(rendu[0]["action"], "manual")
         lignes = rm.primary_key_rows(obj.dct_progression)
-        self.assertIn("3 duplicate id", lignes[0]["detail"])
+        self.assertIn("2 null id", lignes[0]["detail"])
         self.assertIn("s-modified", rm.primary_key_row_html(lignes[0]))
+
+    def test_repeated_ids_are_asked_then_repaired(self):
+        obj = FauxPilote(reponse=None)
+        rendu, apply = self.lancer(
+            obj,
+            [ligne("y_dup", duplicates=3, copies=1)],
+            {"added": ["y_dup"], "error": ""},
+        )
+        self.assertEqual(obj.questions[0][1], "y")
+        apply.assert_called_once()
+        self.assertEqual(rendu[0]["action"], "added")
+        lignes = rm.primary_key_rows(obj.dct_progression)
+        self.assertEqual(
+            lignes[0]["detail"], "1 exact copy deleted, 2 renumbered"
+        )
 
     def test_declined_changes_nothing(self):
         obj = FauxPilote(reponse="n")
@@ -135,6 +160,15 @@ class TestWiring(unittest.TestCase):
             )
             self.assertLess(etrangeres - cle, 200, base)
 
+    def test_again_right_before_the_update_of_step_2(self):
+        texte = PILOTE.read_text(encoding="utf-8")
+        debut = texte.index("if self.needs_update_all(self.dct_progression")
+        cle = texte.index(
+            "self.restore_missing_primary_keys(database_name)", debut
+        )
+        mise_a_jour = texte.index("update_addons_all.sh", debut)
+        self.assertLess(cle, mise_a_jour)
+
     def test_a_rewind_forgets_it(self):
         self.assertIn("primary_keys_restored", tu.STEP_OWNED_KEY[1])
 
@@ -150,6 +184,8 @@ class TestWiring(unittest.TestCase):
             "Every model table has its primary key",
             "null id(s)",
             "duplicate id(s)",
+            "exact copy(ies) to delete",
+            "row(s) to renumber",
             "Table",
         ] + list(rm.PRIMARY_KEYS_ACTION.values())
         for cle in cles:
@@ -192,8 +228,13 @@ INSERT INTO x_msg (a_text) VALUES ('a'), ('b');
 CREATE TABLE x_ok (id serial PRIMARY KEY);
 CREATE TABLE x_uniq (id serial NOT NULL);
 CREATE UNIQUE INDEX x_uniq_id ON x_uniq (id);
-CREATE TABLE y_dup (id serial NOT NULL);
-INSERT INTO y_dup VALUES (1), (1), (2);
+CREATE TABLE y_dup (id serial NOT NULL, a_text varchar, a_json json);
+INSERT INTO y_dup VALUES (1, 'a', '{}'), (1, 'a', '{}'), (1, 'b', '{}'),
+    (2, 'c', NULL), (3, 'd', NULL), (3, 'e', NULL);
+SELECT setval('y_dup_id_seq', 1);
+CREATE SEQUENCE y_null_seq;
+CREATE TABLE y_null (id int DEFAULT nextval('y_null_seq'));
+INSERT INTO y_null VALUES (1), (NULL);
 CREATE TABLE y_rel (a_id int, b_id int);
 CREATE TABLE y_noseq (id int NOT NULL);
 CREATE TABLE x_child (id serial PRIMARY KEY, msg_id int);
@@ -225,7 +266,11 @@ class TestOnARealDatabase(unittest.TestCase):
         self.assertEqual(rapport["error"], "")
         self.assertEqual(
             rapport["rows"],
-            [ligne(), ligne("y_dup", duplicates=1)],
+            [
+                ligne(),
+                ligne("y_dup", duplicates=3, copies=1),
+                ligne("y_null", nulls=1),
+            ],
         )
         _s, erreur = mpk._psql(
             self.base,
@@ -235,10 +280,10 @@ class TestOnARealDatabase(unittest.TestCase):
         self.assertIn("no unique constraint", erreur)
         self.assertEqual(
             mpk.apply(self.base, rapport["rows"]),
-            {"added": ["x_msg"], "error": ""},
+            {"added": ["x_msg", "y_dup"], "error": ""},
         )
         self.assertEqual(
-            mpk.main(["-d", self.base]), 1, "y_dup reste signalée"
+            mpk.main(["-d", self.base]), 1, "y_null reste signalée"
         )
         sortie, erreur = mpk._psql(
             self.base,
@@ -252,6 +297,21 @@ class TestOnARealDatabase(unittest.TestCase):
             " WHERE conrelid = 'x_msg'::regclass AND contype = 'p'",
         )
         self.assertEqual(sortie.strip(), "x_msg_pkey")
+
+    def test_repeated_ids_keep_the_first_row_and_renumber_the_others(self):
+        mpk.apply(self.base, mpk.scan(self.base)["rows"])
+        sortie, _ = mpk._psql(
+            self.base, "SELECT id, a_text FROM y_dup ORDER BY id"
+        )
+        self.assertEqual(
+            sortie.split(), ["1|a", "2|c", "3|d", "4|b", "5|e"]
+        )
+        sortie, _ = mpk._psql(
+            self.base,
+            "SELECT count(*) FROM pg_constraint"
+            " WHERE conrelid = 'y_dup'::regclass AND contype = 'p'",
+        )
+        self.assertEqual(sortie.strip(), "1")
 
 
 if __name__ == "__main__":
