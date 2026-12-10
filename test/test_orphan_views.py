@@ -97,6 +97,32 @@ class TestScan(unittest.TestCase):
             rapport = ov.scan("x_base", "12.0")
         self.assertEqual([r["id"] for r in rapport["rows"]], [12])
 
+    def test_reloaded_follows_the_dependents(self):
+        aretes = [["y_mod", "x_mod"], ["z_mod", "y_mod"], ["w_mod", "base"]]
+        self.assertEqual(
+            ov.reloaded(["x_mod"], aretes), {"x_mod", "y_mod", "z_mod"}
+        )
+
+    def test_modules_keep_only_the_views_the_update_reloads(self):
+        json = __import__("json")
+        lignes = [
+            ligne(),
+            ligne(id=13, module="y_mod", name="view_y"),
+            ligne(id=14, module="w_mod", name="view_w"),
+        ]
+        sorties = [
+            (json.dumps(lignes), ""),
+            (json.dumps([["y_mod", "x_mod"], ["w_mod", "base"]]), ""),
+        ]
+        with (
+            mock.patch.object(
+                ov, "declared", return_value=({"x_mod", "y_mod", "w_mod"}, set())
+            ),
+            mock.patch.object(ov, "_psql", side_effect=sorties),
+        ):
+            rapport = ov.scan("x_base", "12.0", modules=["x_mod"])
+        self.assertEqual([r["id"] for r in rapport["rows"]], [12, 13])
+
     def test_apply_deactivates_never_deletes(self):
         sql = ov.apply_sql([ligne(), ligne(id=13)])
         self.assertEqual(sql, "UPDATE ir_ui_view SET active = false WHERE id IN (12, 13);")
@@ -167,6 +193,36 @@ class TestPilot(unittest.TestCase):
         self.lancer(obj, {"rows": [], "error": ""})
         self.assertEqual(self.rec(obj)["rows"][0]["action"], "deactivated")
 
+    def test_a_second_scan_keeps_the_views_of_the_first(self):
+        obj = FauxPilote()
+        self.lancer(
+            obj,
+            {"rows": [ligne()], "error": ""},
+            {"deactivated": ["x_mod.view_gone"], "error": ""},
+        )
+        self.lancer(
+            obj,
+            {"rows": [ligne(id=13, name="view_other")], "error": ""},
+            {"deactivated": ["x_mod.view_other"], "error": ""},
+        )
+        self.assertEqual(
+            [(r["id"], r["action"]) for r in self.rec(obj)["rows"]],
+            [(12, "deactivated"), (13, "deactivated")],
+        )
+
+    def test_modules_reach_the_scan(self):
+        obj = FauxPilote()
+        with (
+            mock.patch.object(
+                ov, "scan", return_value={"rows": [], "error": ""}
+            ) as scan,
+            mock.patch("builtins.print"),
+        ):
+            TodoUpgrade.deactivate_orphan_views(
+                obj, "x_base", 12, modules=["x_mod"]
+            )
+        scan.assert_called_once_with("x_base", 12, modules=["x_mod"])
+
     def test_check_failure_is_kept(self):
         obj = FauxPilote()
         rendu, _ = self.lancer(obj, {"rows": [], "error": "boom"})
@@ -186,8 +242,45 @@ class TestWiring(unittest.TestCase):
         maj4 = texte.index("self.update_all_addons(database_name_upgrade)", palier)
         self.assertLess(maj4 - palier, 400)
 
+    def test_before_the_update_of_the_code_ahead(self):
+        """Les vues des modules en avance sont désactivées avant leur
+        premier « -u »."""
+        obj = TodoUpgrade.__new__(TodoUpgrade)
+        obj.dct_progression = {}
+        obj.lst_command_executed = []
+        ordre = []
+        obj.write_config = lambda: None
+        obj.purge_transient_records = lambda *a: None
+        obj.module_states = lambda *a: {}
+        obj.restore_pending = lambda *a: {}
+        obj.note_module_action = lambda *a: None
+        obj.deactivate_orphan_views = lambda *a, **k: ordre.append(
+            ("orphans", a, k)
+        )
+        obj.todo_upgrade_execute = lambda cmd, **k: ordre.append(("-u", cmd)) or (
+            0,
+            "",
+        )
+        avance = {
+            "x_mod": {
+                "db_version": "12.0.1.0.0",
+                "code_version": "12.0.2.0.0",
+                "missing_depends": [],
+            }
+        }
+        obj.code_ahead = mock.Mock(side_effect=[avance, {}])
+        with (
+            mock.patch.object(tu, "module_code_versions", return_value={}),
+            mock.patch("builtins.print"),
+        ):
+            TodoUpgrade.update_code_ahead(obj, "x_base", 12)
+        self.assertEqual(
+            ordre[0], ("orphans", ("x_base", 12), {"modules": ["x_mod"]})
+        )
+        self.assertEqual(ordre[1][0], "-u")
+
     def test_a_rewind_forgets_it(self):
-        self.assertIn("orphan_views", tu.STEP_OWNED_KEY[2])
+        self.assertIn("orphan_views", tu.STEP_OWNED_KEY[1])
 
     def test_messages_are_translated(self):
         from script.todo.todo_i18n import TRANSLATIONS
@@ -257,6 +350,9 @@ INSERT INTO ir_model_data VALUES
     (4, 'x_mod', 'kept_noupdate', 'ir.ui.view', 15, true),
     (5, 'x_mod', 'already_off', 'ir.ui.view', 16, false),
     (6, 'y_mod', 'not_installed', 'ir.ui.view', 17, false);
+CREATE TABLE ir_module_module_dependency (id int PRIMARY KEY, module_id int,
+    name varchar);
+INSERT INTO ir_module_module_dependency VALUES (1, 1, 'base');
 """
 
 
@@ -280,10 +376,16 @@ class TestOnARealDatabase(unittest.TestCase):
         sortie, erreur = ov._psql(self.base, SCHEMA, read_only=False)
         self.assertIsNotNone(sortie, erreur)
 
-    def scan(self):
+    def scan(self, modules=None):
         declares = ({"x_mod", "y_mod"}, {("x_mod", "view_kept")})
         with mock.patch.object(ov, "declared", return_value=declares):
-            return ov.scan(self.base, "12.0")
+            return ov.scan(self.base, "12.0", modules=modules)
+
+    def test_an_update_of_base_reaches_its_dependents(self):
+        self.assertEqual(
+            [r["name"] for r in self.scan(["base"])["rows"]], ["view_gone"]
+        )
+        self.assertEqual(self.scan(["y_mod"])["rows"], [])
 
     def test_only_the_inherited_undeclared_view_then_nothing_left(self):
         rapport = self.scan()

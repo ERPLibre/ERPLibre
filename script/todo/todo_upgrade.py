@@ -146,6 +146,8 @@ GLOBAL_PROGRESSION_KEY = frozenset(
 # l'étape 1 sur la base restaurée, enrichis avant chaque palier, une
 # entrée par module et par action. `restore_filestore`, le contrôle du
 # filestore de la restauration, ne vit que par l'étape 1 qui restaure.
+# `orphan_views` naît à l'étape 1, avant la mise à jour du code en avance,
+# et s'enrichit à l'étape 2 et à chaque palier, une entrée par base.
 # `obsolete_model_refs` naît à l'étape 4, avant la mise à jour qui suit
 # chaque palier, une entrée par base de palier.
 # `view_field_renames` aussi, par les réparations qui suivent la mise à
@@ -170,8 +172,9 @@ STEP_OWNED_KEY = {
         "code_ahead_updated",
         "module_actions",
         "restore_filestore",
+        "orphan_views",
     ),
-    2: ("state_1_update_all", "orphan_views"),
+    2: ("state_1_update_all",),
     4: (
         "obsolete_model_refs",
         "view_field_renames",
@@ -6126,29 +6129,38 @@ class TodoUpgrade:
         noter(lignes, manuelles=manuelles)
         return lignes
 
-    def deactivate_orphan_views(self, database_name, version):
+    def deactivate_orphan_views(self, database_name, version, modules=None):
         """Les vues héritées que leur module ne déclare plus, désactivées
-        avant une mise à jour de tous les modules (orphan_views.py).
+        avant une mise à jour (orphan_views.py) : de tous les modules, ou
+        des seuls `modules` et de leurs dépendants installés.
 
         Odoo les supprime à la fin du chargement, mais les valide d'abord
         avec leur parent rechargé : une ancre ou un champ disparu fait
         tomber la mise à jour. La question vaut oui par défaut. Chaque vue
         est gardée dans `orphan_views[base]` pour le rapport, avec son
-        action : deactivated, declined, failed ; un relevé vide ne
-        remplace pas un passage qui a déjà désactivé. Rend la liste, None
-        quand rien n'est à faire, False quand le relevé a échoué.
+        action : deactivated, declined, failed ; un nouveau relevé de la
+        même version garde les vues qu'un passage précédent a déjà
+        désactivées. Rend la liste, None quand rien n'est à faire, False
+        quand le relevé a échoué.
         """
         from script.odoo.migration import orphan_views as ov
 
         def noter(lignes, erreur=""):
             dct = dict(self.dct_progression.get("orphan_views") or {})
             avant = dct.get(database_name) or {}
-            if not lignes and not erreur and isinstance(avant, dict):
+            if (
+                not erreur
+                and isinstance(avant, dict)
+                and avant.get("version") == f"{ov.major(version)}.0"
+            ):
+                vues = {r.get("id") for r in lignes}
                 lignes = [
                     r
                     for r in avant.get("rows") or []
-                    if isinstance(r, dict) and r.get("action") == "deactivated"
-                ]
+                    if isinstance(r, dict)
+                    and r.get("action") == "deactivated"
+                    and r.get("id") not in vues
+                ] + lignes
             dct[database_name] = {
                 "version": f"{ov.major(version)}.0",
                 "rows": lignes,
@@ -6166,7 +6178,7 @@ class TodoUpgrade:
             )
             self.write_config()
 
-        rapport = ov.scan(database_name, version)
+        rapport = ov.scan(database_name, version, modules=modules)
         if rapport.get("error"):
             print(
                 f"⚠️ {t('Cannot check the orphan views of')}"
@@ -6820,6 +6832,12 @@ class TodoUpgrade:
             return status
 
         if lst_update:
+            # Le « -u » valide chaque parent rechargé avec ses vues
+            # héritées actives : une vue que son module ne déclare plus le
+            # ferait tomber à chaque essai.
+            self.deactivate_orphan_views(
+                database_name, start_version, modules=lst_update
+            )
             status = lancer(",".join(lst_update))
             # Un seul module dont la vue ou la migration échoue fait tomber
             # le lot entier ; Odoo garde ce qui a été validé module par

@@ -78,6 +78,7 @@ def pilote(**reponses):
         ("restore_pending", {}),
         ("settle_pending_modules", []),
         ("todo_upgrade_execute", (0, "")),
+        ("deactivate_orphan_views", None),
         ("ask", ""),
     ):
         setattr(obj, nom, note(nom, rendu))

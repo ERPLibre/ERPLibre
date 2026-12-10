@@ -4856,7 +4856,7 @@ ORPHAN_VIEWS_INTRO = (
     "At the end of a module update, Odoo removes the views its code no"
     " longer declares, but validates them first with their reloaded parent:"
     " an anchor or a field gone from the parent stops the whole update."
-    " Before each update of all modules, these inherited views are"
+    " Before each module update, these inherited views are"
     " deactivated, never deleted; Odoo then removes them itself."
 )
 
