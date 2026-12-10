@@ -40,9 +40,11 @@ MENUS_PAR_GENRE = {
 }
 
 # Les genres de cible. « tls » est hôte[:port] ; « fichier », un fichier
-# local lu par l'outil (un journal d'accès) ; « aucune », un outil sans
-# cible (un serveur seul).
-CIBLES = ("url", "hote", "tls", "fichier", "aucune")
+# local lu par l'outil (un journal d'accès) ; « domaine », un nom DNS
+# d'au moins deux étiquettes, jamais une adresse IP (une source publique
+# interrogée à son sujet) ; « aucune », un outil sans cible (un serveur
+# seul).
+CIBLES = ("url", "hote", "tls", "fichier", "domaine", "aucune")
 
 TYPES_QUESTION = ("int", "duree", "choix", "texte", "bool")
 
@@ -69,6 +71,7 @@ CATEGORIES = (
     ("securite", "Active security (authorised targets)"),
     ("charge", "Load testing (authorised targets)"),
     ("audience", "Audience and monitoring (your own sites)"),
+    ("renseignement", "Passive reconnaissance"),
 )
 CLES_CATEGORIES = tuple(cle for cle, _ in CATEGORIES)
 
@@ -105,6 +108,7 @@ PLAGES_PORTS = {
     "securite": (4600, 4699),
     "charge": (4700, 4799),
     "audience": (4800, 4899),
+    "renseignement": (4900, 4999),
 }
 
 # Les défauts antérieurs aux plages, gardés tels quels : un .env déjà écrit

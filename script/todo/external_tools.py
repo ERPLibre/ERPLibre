@@ -549,6 +549,39 @@ def valider_hote(hote):
     return None
 
 
+# Une dernière étiquette en chiffres ou en 0x… : la forme d'une adresse
+# IPv4 abrégée, jamais un domaine de premier niveau.
+_TLD_NUMERIQUE = re.compile(r"^(?:[0-9]+|0x[0-9a-f]*)$")
+
+
+def valider_domaine(texte):
+    """Le nom de domaine normalisé, ou None.
+
+    Un nom DNS d'au moins deux étiquettes, comme valider_hote le
+    normalise ; une adresse IP est refusée, y compris sous une forme
+    abrégée ou hexadécimale (« 127.1 », « 0x7f.1 ») qu'ipaddress ignore
+    mais qu'inet_aton admet : aucun domaine de premier niveau n'est
+    numérique. Un « *. » ou un « %. » de
+    tête, la syntaxe des jokers de crt.sh, tombe : la recherche couvre déjà
+    les sous-domaines.
+    """
+    texte = (texte or "").strip()
+    if texte[:2] in ("*.", "%."):
+        texte = texte[2:]
+    try:
+        ipaddress.ip_address(texte.rstrip("."))
+    except ValueError:
+        pass
+    else:
+        return None
+    domaine = valider_hote(texte)
+    if not domaine or "." not in domaine:
+        return None
+    if _TLD_NUMERIQUE.match(domaine.rsplit(".", 1)[-1]):
+        return None
+    return domaine
+
+
 def _controle(texte):
     """Le texte porte-t-il une espace ou un caractère de contrôle ?"""
     return any(c.isspace() or ord(c) < 32 or ord(c) == 127 for c in texte)

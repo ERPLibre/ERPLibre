@@ -79,6 +79,7 @@ CIBLES_ESSAI = {
     "hote": "exemple.test",
     "tls": "exemple.test:443",
     "fichier": "/tmp/acces.log",
+    "domaine": "exemple.test",
     "aucune": "",
 }
 

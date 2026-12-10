@@ -27229,6 +27229,10 @@ TRANSLATIONS = {
         "fr": "Hôte à analyser (hôte, hôte:port ou URL https ; 0 pour annuler)",
         "en": "Host to analyse (host, host:port or https URL; 0 to cancel)",
     },
+    "Not a domain name:": {
+        "fr": "Ce n'est pas un nom de domaine :",
+        "en": "Not a domain name:",
+    },
     "Not a host:": {
         "fr": "Ce n'est pas un hôte :",
         "en": "Not a host:",
@@ -27510,6 +27514,10 @@ TRANSLATIONS = {
         "fr": "Supprimer d'abord les volumes (Supprimer les données), sinon le service risque de ne pas démarrer.",
         "en": "Delete the volumes first (Delete data), or the service may not start.",
     },
+    "Domain to analyse (example.org; 0 to cancel)": {
+        "fr": "Domaine à analyser (example.org ; 0 pour annuler)",
+        "en": "Domain to analyse (example.org; 0 to cancel)",
+    },
     "Download it now? (Y/n): ": {
         "fr": "Le télécharger maintenant ? (O/n) : ",
         "en": "Download it now? (Y/n): ",
@@ -27613,6 +27621,10 @@ TRANSLATIONS = {
     "Options (Enter keeps the default, Ctrl+C cancels):": {
         "fr": "Options (Entrée garde le défaut, Ctrl+C annule) :",
         "en": "Options (Enter keeps the default, Ctrl+C cancels):",
+    },
+    "Passive reconnaissance": {
+        "fr": "Renseignement passif",
+        "en": "Passive reconnaissance",
     },
     "Performance": {
         "fr": "Performance",

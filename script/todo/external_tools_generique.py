@@ -695,6 +695,7 @@ class ExternalToolsGenericMenuMixin:
                 "Host to analyse (host, host:port or https URL; 0 to cancel)"
             ),
             "fichier": t("File to analyse (path; 0 to cancel)"),
+            "domaine": t("Domain to analyse (example.org; 0 to cancel)"),
         }
         texte = click.prompt(questions[fiche.cible]).strip()
         if texte == "0":
@@ -709,11 +710,14 @@ class ExternalToolsGenericMenuMixin:
             "url": et.valider_url,
             "hote": et.valider_hote,
             "tls": et.valider_cible_tls,
+            "domaine": et.valider_domaine,
         }[fiche.cible]
         cible = valideur(texte)
         if not cible:
             if fiche.cible == "url":
                 print(f"❌ {t('Not an http or https URL:')} {texte}")
+            elif fiche.cible == "domaine":
+                print(f"❌ {t('Not a domain name:')} {texte}")
             else:
                 print(f"❌ {t('Not a host:')} {texte}")
         return cible
@@ -1087,9 +1091,15 @@ class ExternalToolsGenericMenuMixin:
         mode ne choisit pas déjà son réseau : sous un moteur où le réseau
         de l'hôte est celui de cette machine, « --network=host » se
         propose, sauf pour un mode qui le refuse (reseau_hote=False) ;
-        ailleurs, le mode local se conseille.
+        ailleurs, le mode local se conseille. Une cible « domaine » est une
+        clé de recherche que l'outil ne contacte jamais : aucune option de
+        réseau ne s'y rattache.
         """
-        if not mo.cible_boucle_locale(cible) or mo.reseau_choisi(mode.options):
+        if (
+            fiche.cible == "domaine"
+            or not mo.cible_boucle_locale(cible)
+            or mo.reseau_choisi(mode.options)
+        ):
             return ()
         print(
             "⚠ "
