@@ -17100,6 +17100,14 @@ TRANSLATIONS = {
         "fr": "vue(s) COW sont apparues",
         "en": "COW view(s) appeared",
     },
+    "COW view(s) recreated under a new id": {
+        "fr": "vue(s) COW recréées sous un nouvel id",
+        "en": "COW view(s) recreated under a new id",
+    },
+    "duplicate removed, the key remains": {
+        "fr": "doublon retiré, la clé demeure",
+        "en": "duplicate removed, the key remains",
+    },
     "arch rewritten": {
         "fr": "arch réécrite",
         "en": "arch rewritten",
