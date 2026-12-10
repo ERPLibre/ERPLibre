@@ -134,6 +134,69 @@ class TestScan(unittest.TestCase):
         self.assertEqual(sc.state["problems"], {})
         self.assertEqual(sc.state["attempts"], 2)
 
+    def test_a_bad_query_keeps_its_table(self):
+        """odoo.sql_db garde le nom de table de la requête refusée, avec ou
+        sans guillemets ; les identifiants et chiffres restent remplacés."""
+        a = mp.signature('odoo.sql_db: bad query: DELETE FROM "x_view" WHERE id IN (12)')
+        self.assertEqual(a, "odoo.sql_db: bad query: DELETE FROM x_view WHERE id IN (N)")
+        self.assertEqual(
+            a, mp.signature("odoo.sql_db: bad query: DELETE FROM x_view WHERE id IN (3)")
+        )
+        self.assertNotEqual(
+            a, mp.signature("odoo.sql_db: bad query: DELETE FROM x_model WHERE id IN (3)")
+        )
+        # Ailleurs, la table reste remplacée.
+        self.assertEqual(
+            mp.signature("odoo.x_logger: bad query: DELETE FROM x_view WHERE id IN (3)"),
+            "odoo.x_logger: bad query: DELETE FROM … WHERE id IN (N)",
+        )
+
+    def test_a_traceback_under_an_info_line_is_not_an_error(self):
+        """Odoo journalise en INFO, avec sa trace, une exception qu'il a
+        interceptée ; ses traces enchaînées ne comptent pas non plus. Une
+        trace qui ne suit pas une ligne INFO compte toujours."""
+        sc = scanner(
+            "🔷 4 - Upgrade\n"
+            "2026-01-01 10:00:00,123 42 INFO x_base x.ir_model: Unable to delete 3@x.menu\n"
+            "Traceback (most recent call last):\n"
+            '  File "x.py", line 1, in f\n'
+            "KeyError: 3\n"
+            "\n"
+            "During handling of the above exception, another exception occurred:\n"
+            "\n"
+            "Traceback (most recent call last):\n"
+            '  File "x.py", line 2, in g\n'
+            "x.exceptions.MissingError: x_missing\n"
+            "2026-01-01 10:00:01,123 42 DEBUG x_base x.x_logger: x_debug\n"
+            "Traceback (most recent call last):\n"
+            '  File "x.py", line 3, in h\n'
+            "ValueError: x_quiet\n"
+            "x_other_line\n"
+            "Traceback (most recent call last):\n"
+            '  File "x.py", line 4, in i\n'
+            "ValueError: x_loud\n",
+        )
+        self.assertEqual(list(par_signature(sc)), ["ValueError: …"])
+        self.assertEqual(par_signature(sc)["ValueError: …"]["count"], 1)
+
+    def test_a_tool_line_cut_inside_a_traceback_takes_its_exception(self):
+        sc = scanner(
+            "❌ , line 129, in run\n"
+            "    self.x_shell()\n"
+            '  File "<string>", line 87, in <module>\n'
+            "KeyError: 'x.model'\n"
+            '❌ x_dir/x.py", line 5, in shell\n'
+            "✅ x_done\n"
+            "❌ x_real failure\n"
+        )
+        items = par_signature(sc)
+        self.assertIn("KeyError: …", items)
+        self.assertEqual(items["KeyError: …"]["kind"], "traceback")
+        # Un morceau sans trace qui le suit reste une ligne de l'outil.
+        self.assertIn('❌ …", line N, in shell', items)
+        self.assertIn("❌ … failure", items)
+        self.assertEqual(len(items), 3)
+
     def test_old_logs_take_the_step_from_the_prompt(self):
         sc = scanner(
             "💬 Appuyez pour continuer 4.2.C - Uninstall module (b = …) : \n❌ xfail\n"
