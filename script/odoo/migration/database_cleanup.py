@@ -91,6 +91,15 @@ LABEL = {
     "properties": "obsolete properties",
 }
 
+# Lignes purgées par appel à purge() : chaque appel sur des modules recharge
+# le registre une fois, et un paquet validé reste acquis si la suite est
+# interrompue. Les lignes de modules désinstallés, qui s'effacent sans
+# rechargement, vont par paquets plus gros.
+CHUNK = 50
+QUIET_CHUNK = 500
+BATCH_LABEL = "purged by batch"
+QUIET_LABEL = "removed without reloading the registry"
+
 STEP = "ERPLIBRE_CLEANUP_STEP"
 START = "ERPLIBRE_CLEANUP_START"
 END = "ERPLIBRE_CLEANUP_END"
@@ -126,7 +135,10 @@ ORDER = %(order)r
 MAX_ROUND = %(max_round)d
 DRY_RUN = %(dry_run)s
 
-t_all = "%(all_label)s"
+CHUNK = %(chunk)d
+QUIET_CHUNK = %(quiet_chunk)d
+t_batch = "%(batch_label)s"
+t_quiet = "%(quiet_label)s"
 report = {"rounds": [], "missing": [], "failed": []}
 
 
@@ -316,6 +328,66 @@ def recover():
 # annoncer « rien ne reste ».
 previous = {}
 
+
+def names_from(query, names):
+    env.cr.execute(query, (tuple(names),))
+    return {row[0] for row in env.cr.fetchall()}
+
+
+def quiet_module_names(names):
+    # Les noms de modules dont la ligne peut partir sans désinstallation :
+    # état « uninstalled » ou « uninstallable », aucun module d'un autre état
+    # qui en dépende directement (la même borne que downstream_dependencies()
+    # d'OCA, qui ne traverse pas les modules désinstallés), et aucune ligne
+    # ir_model_data à son nom, que seule la désinstallation sait défaire.
+    if not names or "ir.module.module" not in env:
+        return set()
+    quiet = names_from(
+        "SELECT name FROM ir_module_module WHERE name IN %%s"
+        " AND state IN ('uninstalled', 'uninstallable')",
+        names,
+    )
+    if quiet:
+        quiet -= names_from(
+            "SELECT d.name FROM ir_module_module_dependency d"
+            " JOIN ir_module_module m ON m.id = d.module_id"
+            " WHERE d.name IN %%s"
+            " AND m.state NOT IN ('uninstalled', 'uninstallable')",
+            quiet,
+        )
+    if quiet:
+        quiet -= names_from(
+            "SELECT DISTINCT module FROM ir_model_data WHERE module IN %%s",
+            quiet,
+        )
+    return quiet
+
+
+def drop_quiet_modules(label, wizard_lines, lst_quiet, total):
+    # Effacer ces lignes par paquets, chacun validé. Rend (nombre retiré,
+    # lignes à rendre à purge()) : un paquet refusé est annulé seul.
+    done = 0
+    lst_back = []
+    for start in range(0, len(lst_quiet), QUIET_CHUNK):
+        chunk = lst_quiet[start:start + QUIET_CHUNK]
+        step(label, t_quiet, done, total)
+        try:
+            env["ir.module.module"].search(
+                [("name", "in", [name for _line, name in chunk])]
+            ).unlink()
+            wizard_lines.browse([line.id for line, _name in chunk]).write(
+                {"purged": True}
+            )
+            env.cr.commit()
+            done += len(chunk)
+        except Exception:
+            recover()
+            lst_back.extend(chunk)
+    if lst_quiet:
+        step(label, t_quiet, done, total)
+    return done, lst_back
+
+
 try:
     for index in range(MAX_ROUND):
         this_round = []
@@ -388,46 +460,59 @@ try:
             if DRY_RUN:
                 would = [name for _line, name in todo]
             elif todo:
-                # LE LOT D'ABORD, et ce n'est pas une optimisation de
-                # confort. `purge()` d'un module appelle
-                # button_immediate_uninstall(), qui RECHARGE LE REGISTRE
-                # ENTIER — 5984 modules à relire. En purgeant ligne par
-                # ligne j'en faisais un rechargement PAR MODULE : mesuré,
-                # dix secondes chacun, dix-sept minutes pour neuf modules.
-                # Le module OCA purge le lot en un seul appel, donc un seul
-                # rechargement.
+                total = len(todo)
+                if label == "modules":
+                    # Une ligne de module déjà désinstallé, dont aucun module
+                    # actif ne dépend et qui ne possède aucune donnée, se
+                    # retire sans rien désinstaller : on efface la ligne,
+                    # sans le rechargement du registre que coûte purge().
+                    quiet = quiet_module_names([name for _line, name in todo])
+                    lst_quiet = [item for item in todo if item[1] in quiet]
+                    todo = [item for item in todo if item[1] not in quiet]
+                    done, lst_back = drop_quiet_modules(
+                        label, wizard.purge_line_ids, lst_quiet, total
+                    )
+                    ok += done
+                    todo = lst_back + todo
+                # PAR PAQUETS BORNÉS, et non ligne par ligne ni d'un bloc.
+                # `purge()` d'un module appelle button_immediate_uninstall(),
+                # qui RECHARGE LE REGISTRE ENTIER : ligne par ligne, c'est un
+                # rechargement par module. D'un seul bloc, des milliers de
+                # lignes dépassent le délai, et l'arrêt annule tout. Un
+                # paquet validé reste acquis si la suite est interrompue.
                 #
-                # L'isolement ligne à ligne garde tout son sens — un refus
-                # ne doit pas emporter la catégorie — mais il ne coûte que
-                # lorsqu'il sert vraiment, c'est-à-dire après un échec.
-                step(label, t_all, 0, len(todo))
-                try:
-                    if back or kept:
-                        # Les revenants ou les lignes gardées écartés, le
-                        # lot n'est plus celui de l'assistant : chaque ligne
-                        # restante, une à une.
-                        for ligne, _name in todo:
-                            ligne.purge()
-                    else:
-                        wizard.purge_line_ids.purge()
-                    env.cr.commit()
-                    ok = len(todo)
-                    previous[label] = set(n for _line, n in todo)
-                except Exception:
-                    recover()
-                    for index, (line, name) in enumerate(todo, start=1):
-                        step(label, name, index, len(todo))
-                        try:
-                            line.purge()
-                            # Valider ENTRÉE PAR ENTRÉE : un refus plus loin
-                            # ne doit pas emporter ce qui vient d'être
-                            # réparé.
-                            env.cr.commit()
-                            ok += 1
-                            previous.setdefault(label, set()).add(name)
-                        except Exception as exc:
-                            recover()
-                            errors.append([name, texte(exc, 160)])
+                # L'isolement ligne à ligne ne sert qu'après le refus d'un
+                # paquet : un refus ne doit pas emporter ses voisines.
+                # Ce que cette passe purge : la suivante y reconnaît les
+                # revenants (voir previous).
+                previous[label] = set()
+                for start in range(0, len(todo), CHUNK):
+                    chunk = todo[start:start + CHUNK]
+                    step(label, t_batch, ok, total)
+                    try:
+                        wizard.purge_line_ids.browse(
+                            [line.id for line, _name in chunk]
+                        ).purge()
+                        env.cr.commit()
+                        ok += len(chunk)
+                        previous[label].update(n for _l, n in chunk)
+                    except Exception:
+                        recover()
+                        for line, name in chunk:
+                            step(label, name, ok + 1, total)
+                            try:
+                                line.purge()
+                                # Valider ENTRÉE PAR ENTRÉE : un refus plus
+                                # loin ne doit pas emporter ce qui vient
+                                # d'être réparé.
+                                env.cr.commit()
+                                ok += 1
+                                previous[label].add(name)
+                            except Exception as exc:
+                                recover()
+                                errors.append([name, texte(exc, 160)])
+                if todo:
+                    step(label, t_batch, ok, total)
             purged_this_round += ok
             this_round.append({"kind": label, "purged": ok,
                                "errors": errors, "would": would})
@@ -464,7 +549,10 @@ def build_script(max_round, dry_run):
         "start": START,
         "end": END,
         "step": STEP,
-        "all_label": "the whole batch",
+        "chunk": CHUNK,
+        "quiet_chunk": QUIET_CHUNK,
+        "batch_label": BATCH_LABEL,
+        "quiet_label": QUIET_LABEL,
     }
 
 
@@ -669,10 +757,12 @@ def make_echo(depart):
         if etiquette == "pass":
             print(f"   [{secondes:>4}s] {t('pass')} {reste}")
         else:
-            print(
-                f"   [{secondes:>4}s] {t(LABEL.get(etiquette, etiquette))}"
-                f" — {t(reste) if reste == 'the whole batch' else reste}"
-            )
+            # « 50/1703 purged by batch » : seul le libellé après le compteur
+            # se traduit, un nom de module ou de colonne reste tel quel.
+            compteur, _, nom = reste.partition(" ")
+            if nom in (BATCH_LABEL, QUIET_LABEL):
+                reste = f"{compteur} {t(nom)}"
+            print(f"   [{secondes:>4}s] {t(LABEL.get(etiquette, etiquette))} — {reste}")
 
     return echo
 

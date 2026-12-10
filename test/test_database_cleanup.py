@@ -19,6 +19,7 @@ l'arrêt de la boucle sans lancer Odoo sur une vraie base.
 """
 
 import ast
+import itertools
 import os
 import sys
 import time
@@ -29,11 +30,14 @@ sys.path.insert(0, os.path.join(REPO, "script", "odoo", "migration"))
 
 import database_cleanup as cleanup  # noqa: E402
 
+# Des id uniques : browse() choisit les lignes d'un paquet par leur id.
+NEXT_ID = itertools.count(1)
+
 
 class FakeLine:
     def __init__(self, name, fails=0, journal=None):
         self.name = name
-        self.id = abs(hash(name)) % 10000
+        self.id = next(NEXT_ID)
         self.fails = fails  # nombre de refus avant de céder
         self.journal = journal if journal is not None else []
         self.purged = False
@@ -69,6 +73,15 @@ class FakeRecordset(list):
         self.journal.append(("purge_batch", len(self)))
         for line in self:
             line.purge()
+        return True
+
+    def browse(self, ids):
+        # Comme un recordset Odoo : browse() rend le sous-ensemble demandé.
+        return FakeRecordset([ln for ln in self if ln.id in ids], self.journal)
+
+    def write(self, values):
+        for line in self:
+            line.purged = values.get("purged", line.purged)
         return True
 
 
@@ -325,6 +338,189 @@ class TestOneEntryCannotSinkThePass(unittest.TestCase):
         report, _got = run_script(models, max_round=1)
         self.assertEqual(report["failed"][0][0], "models")
         self.assertIn("boom", report["failed"][0][2])
+
+
+MODULES = dict(cleanup.ORDER)["modules"]
+
+
+class FakeModuleTable:
+    """`ir_module_module` et ce qui en dépend, assez pour le tri du script.
+
+    `states` : nom -> état ; `deps` : [(module, dépendance)] ; `data` : les
+    modules qui possèdent des lignes ir_model_data.
+    """
+
+    def __init__(self, states, deps=(), data=(), journal=None):
+        self.states = dict(states)
+        self.deps = list(deps)
+        self.data = set(data)
+        self.journal = journal if journal is not None else []
+
+
+class SqlCursor(FakeCursor):
+    """Répond aux trois requêtes du tri à partir d'une FakeModuleTable."""
+
+    def __init__(self, table):
+        super().__init__(table.journal)
+        self.table = table
+        self.rows = []
+
+    def execute(self, query, params=None):
+        # Sans paramètres : la lecture des propriétaires (ownership), qui
+        # ne trouve ici aucun module à protéger.
+        if not params:
+            self.rows = []
+            return
+        names = set(params[0])
+        table = self.table
+        idle = ("uninstalled", "uninstallable")
+        if "ir_module_module_dependency" in query:
+            self.rows = [
+                (dep,)
+                for module, dep in table.deps
+                if dep in names and table.states.get(module) not in idle
+            ]
+        elif "ir_model_data" in query:
+            self.rows = [(name,) for name in names & table.data]
+        else:
+            self.rows = [(name,) for name in names if table.states.get(name) in idle]
+
+    def fetchall(self):
+        return self.rows
+
+
+class FakeModuleRows:
+    def __init__(self, table, names):
+        self.table = table
+        self.names = names
+
+    def unlink(self):
+        self.table.journal.append(("unlink", tuple(sorted(self.names))))
+        for name in self.names:
+            del self.table.states[name]
+        return True
+
+
+class FakeModuleModel:
+    def __init__(self, table):
+        self.table = table
+
+    def search(self, domain):
+        names = [name for name in domain[0][2] if name in self.table.states]
+        return FakeModuleRows(self.table, names)
+
+
+def run_modules(lines, table):
+    cursor = SqlCursor(table)
+    models = {
+        MODULES: FakeModel(lines),
+        "ir.module.module": FakeModuleModel(table),
+    }
+    return run_script(models, max_round=1, cursor=cursor)
+
+
+def installed(lines, journal):
+    return FakeModuleTable({ln.name: "installed" for ln in lines}, journal=journal)
+
+
+class TestABigModuleBatchCannotRunOutTheClock(unittest.TestCase):
+    """Des milliers de modules obsolètes purgés d'un seul appel dépassent le
+    délai, et l'arrêt annule tout le lot. Le script les sépare : les lignes
+    de modules désinstallés s'effacent sans rechargement du registre, le
+    reste passe par purge() en paquets bornés, chacun validé.
+    """
+
+    def test_uninstalled_rows_are_dropped_without_purge(self):
+        journal = []
+        table = FakeModuleTable(
+            {"x_gone": "uninstalled", "x_broken": "uninstallable"},
+            journal=journal,
+        )
+        lines = [FakeLine(n, journal=journal) for n in ("x_gone", "x_broken")]
+        report, got = run_modules(lines, table)
+        self.assertEqual(report["rounds"][0][0]["purged"], 2)
+        self.assertEqual(table.states, {})
+        # Aucun appel à purge() : c'est lui qui recharge le registre.
+        self.assertFalse([e for e in got if e[0] in ("purge", "purge_batch")])
+        self.assertTrue(all(line.purged for line in lines))
+
+    def test_what_uninstalling_would_touch_still_goes_through_purge(self):
+        journal = []
+        table = FakeModuleTable(
+            {
+                "x_gone": "uninstalled",
+                "x_needed": "uninstalled",
+                "x_owner": "uninstalled",
+                "x_live": "installed",
+                "x_user": "installed",
+            },
+            deps=[("x_user", "x_needed")],
+            data=["x_owner"],
+            journal=journal,
+        )
+        lines = [
+            FakeLine(n, journal=journal)
+            for n in ("x_gone", "x_needed", "x_owner", "x_live")
+        ]
+        report, got = run_modules(lines, table)
+        self.assertIn(("unlink", ("x_gone",)), got)
+        self.assertEqual(got.count(("purge_batch", 3)), 1)
+        self.assertNotIn(("purge", "x_gone"), got)
+        self.assertEqual(report["rounds"][0][0]["purged"], 4)
+
+    def test_the_rest_is_purged_in_bounded_committed_chunks(self):
+        journal = []
+        total = cleanup.CHUNK * 2 + 3
+        lines = [FakeLine(f"x_mod_{i}", journal=journal) for i in range(total)]
+        report, got = run_modules(lines, installed(lines, journal))
+        sizes = [size for kind, size in got if kind == "purge_batch"]
+        self.assertEqual(sizes, [cleanup.CHUNK, cleanup.CHUNK, 3])
+        self.assertEqual(report["rounds"][0][0]["purged"], total)
+        # Un COMMIT suit chaque paquet : un arrêt garde ce qui est fait.
+        # (La première validation suit la création de l'assistant.)
+        kinds = [entry[0] for entry in got if entry[0] != "purge"]
+        self.assertEqual(kinds, ["commit"] + ["purge_batch", "commit"] * 3)
+
+    def test_a_refused_chunk_isolates_only_its_own_lines(self):
+        journal = []
+        total = cleanup.CHUNK + 2
+        lines = [FakeLine(f"x_mod_{i}", journal=journal) for i in range(total)]
+        lines[-1].fails = 99
+        report, got = run_modules(lines, installed(lines, journal))
+        entry = report["rounds"][0][0]
+        self.assertEqual(entry["purged"], total - 1)
+        self.assertEqual([name for name, _msg in entry["errors"]], [lines[-1].name])
+        # Le premier paquet, sain, n'est jamais repassé ligne à ligne.
+        self.assertEqual(got.count(("purge", lines[0].name)), 1)
+
+    def test_the_progress_is_announced_per_chunk(self):
+        import contextlib
+        import io
+
+        journal = []
+        total = cleanup.CHUNK + 20
+        lines = [FakeLine(f"x_mod_{i}", journal=journal) for i in range(total)]
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            run_modules(lines, installed(lines, journal))
+        steps = [
+            line[len(cleanup.STEP) :].strip()
+            for line in out.getvalue().splitlines()
+            if line.startswith(cleanup.STEP)
+        ]
+        label = cleanup.BATCH_LABEL
+        self.assertIn(f"modules {cleanup.CHUNK}/{total} {label}", steps)
+        self.assertIn(f"modules {total}/{total} {label}", steps)
+
+    def test_the_relay_translates_the_progress_label(self):
+        import contextlib
+        import io
+
+        echo = cleanup.make_echo(time.monotonic())
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            echo(f"modules 50/120 {cleanup.BATCH_LABEL}")
+        self.assertIn(f"50/120 {cleanup.t(cleanup.BATCH_LABEL)}", out.getvalue())
 
 
 class TestTheReportSurvivesAnything(unittest.TestCase):

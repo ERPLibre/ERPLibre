@@ -16165,6 +16165,14 @@ TRANSLATIONS = {
         "fr": "addons path cela prend des minutes, pas des secondes.",
         "en": "addons path this takes minutes, not seconds.",
     },
+    "purged by batch": {
+        "fr": "purgés par paquets",
+        "en": "purged by batch",
+    },
+    "removed without reloading the registry": {
+        "fr": "retirés sans recharger le registre",
+        "en": "removed without reloading the registry",
+    },
     "Took": {
         "fr": "Durée :",
         "en": "Took",
