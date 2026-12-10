@@ -45,6 +45,7 @@ from script.todo.external_tools_spec import (
     Npm,
     Outil,
     Paquet,
+    Perso,
     Port,
     Question,
     Secret,
@@ -2360,6 +2361,29 @@ class TestServicesGeneriques(AvecDossier):
         from script.todo import external_tools_generique as generique
 
         self.assertTrue(generique.EFFETS_TYPE["perso"].strip())
+
+    def test_un_mode_perso_sans_etape_ne_dit_aucun_effet(self):
+        """Un mode Perso qui n'installe rien n'annonce pas d'étapes."""
+        from script.todo import external_tools_generique as generique
+
+        effet = generique.ExternalToolsGenericMenuMixin._ext_effet_mode
+        avec = Perso(
+            nom="p",
+            libelle=Texte(en="P", fr="P"),
+            commandes=lambda dossier: [(["true"], {}, dossier)],
+            executable=lambda dossier: "/bin/true",
+        )
+        sans = Perso(
+            nom="p",
+            libelle=Texte(en="P", fr="P"),
+            commandes=lambda dossier: [],
+            executable=lambda dossier: "/bin/true",
+        )
+        self.assertTrue(effet("essai", avec))
+        self.assertEqual(effet("essai", sans), "")
+        self.assertTrue(
+            effet("essai", Conteneur(image="docker.io/exemple/essai:1.2.3"))
+        )
 
 
 class TestMenus(AvecDossier):

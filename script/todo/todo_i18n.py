@@ -27774,9 +27774,9 @@ TRANSLATIONS = {
         "fr": "plafond",
         "en": "cap",
     },
-    "image built here (Debian Chromium)": {
-        "fr": "image construite ici (Chromium de Debian)",
-        "en": "image built here (Debian Chromium)",
+    "image built here": {
+        "fr": "image construite ici",
+        "en": "image built here",
     },
     "image built on first use": {
         "fr": "image construite au premier usage",

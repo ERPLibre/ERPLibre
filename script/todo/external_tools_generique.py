@@ -57,7 +57,7 @@ LIBELLES_TYPE = {
     "git": "sources (git clone)",
     "gem": "Ruby gems in a private GEM_HOME",
     "conteneur": "container",
-    "image_locale": "image built here (Debian Chromium)",
+    "image_locale": "image built here",
 }
 
 # Ce que chaque type de mode touche, dit avant le choix.
@@ -278,6 +278,14 @@ class ExternalToolsGenericMenuMixin:
         detail = mo.version_declaree(fiche, mode) or _version_texte(version)
         return True, f"{chemin} {detail}"
 
+    @staticmethod
+    def _ext_effet_mode(cle, mode):
+        """Ce que le mode touche, dit avant le choix ; « » pour un mode
+        Perso sans étape, qui n'installe rien."""
+        if mode.TYPE == "perso" and not mode.commandes(et.chemin_prive(cle)):
+            return ""
+        return t(EFFETS_TYPE[mode.TYPE]) if mode.TYPE in EFFETS_TYPE else ""
+
     def _ext_installer(self, cle):
         """Le mode, choisi parmi ceux de la fiche, puis son installation ;
         il n'est retenu que si l'installation a abouti."""
@@ -290,11 +298,10 @@ class ExternalToolsGenericMenuMixin:
         for mode in fiche.modes:
             ok, detail = self._ext_etat_mode(fiche, mode, moteur)
             marque = " ◀" if mode.nom == actuel else ""
-            effet = (
-                t(EFFETS_TYPE[mode.TYPE]) if mode.TYPE in EFFETS_TYPE else ""
-            )
+            effet = self._ext_effet_mode(cle, mode)
             libelles.append(
-                f"{self._ext_libelle_mode(mode)} ({effet}) —"
+                f"{self._ext_libelle_mode(mode)}"
+                f"{f' ({effet})' if effet else ''} —"
                 f" {'✅' if ok else '·'} {detail}{marque}"
             )
         noms = [m.nom for m in fiche.modes]

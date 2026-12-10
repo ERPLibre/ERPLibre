@@ -356,8 +356,9 @@ class Conteneur:
 class ImageLocale:
     """Une image construite ici depuis conf/external_tools/<clé>/Dockerfile.
 
-    Pour un outil dont l'image publiée embarque Chrome : le Dockerfile part
-    de Node sur Debian et pose le Chromium de Debian. L'étiquette est
+    Le Dockerfile versionné fixe la base et ce qu'elle installe ; un outil
+    qui pilote un navigateur y pose le Chromium d'une distribution plutôt
+    que de tirer une image publiée qui embarque Chrome. L'étiquette est
     « erplibre/<clé>:<version> » (etiquette_locale) ; `arguments_build`
     devient des « --build-arg ». `volumes` et `reseau_hote` : comme pour
     Conteneur.
