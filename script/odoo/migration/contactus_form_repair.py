@@ -185,7 +185,7 @@ def run(database, version, settings, dry):
     for ligne in done.stdout.splitlines():
         if ligne.startswith(SENTINEL):
             return json.loads(ligne[len(SENTINEL) :])
-    return {"error": (done.stderr or done.stdout).strip()[-800:]}
+    return {"error": report.shell_failure(done.stderr or done.stdout)}
 
 
 def main(argv=None):

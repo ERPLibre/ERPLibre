@@ -450,6 +450,83 @@ class TestTheServer(unittest.TestCase):
                 report.server_argv("12.0", "b", 8171, {}, racine)
 
 
+TRACE = """2026-01-01 00:00:00,000 1 INFO test_db odoo.modules.loading: loaded
+Traceback (most recent call last):
+  File "/opt/x/odoo-bin", line 8, in <module>
+    odoo.cli.main()
+  File "/opt/x/odoo/cli/shell.py", line 123, in shell
+    exec(sys.stdin.read(), local_vars)
+  File "<string>", line 87, in <module>
+  File "/opt/x/odoo/api.py", line 129, in run
+    return self.registry[model_name]._browse(self, (), ())
+KeyError: 'x_model.utils'
+"""
+
+
+class TestTheShellFailure(unittest.TestCase):
+    """Ce qu'un outil affiche derrière ❌ quand le shell Odoo échoue."""
+
+    def test_a_traceback_gives_its_final_exception(self):
+        self.assertEqual(
+            report.shell_failure(TRACE), "KeyError: 'x_model.utils'"
+        )
+
+    def test_a_long_traceback_is_never_cut_inside_a_frame(self):
+        cadres = '  File "/opt/x/m.py", line 1, in f\n    f()\n' * 200
+        sortie = "Traceback (most recent call last):\n" + cadres
+        sortie += "ValueError: Element x_anchor cannot be located\n"
+        self.assertEqual(
+            report.shell_failure(sortie),
+            "ValueError: Element x_anchor cannot be located",
+        )
+
+    def test_a_multiline_exception_keeps_its_whole_lines(self):
+        sortie = TRACE.replace(
+            "KeyError: 'x_model.utils'",
+            "odoo.tools.convert.ParseError: while parsing None:6\n"
+            "Element x_anchor cannot be located",
+        )
+        self.assertEqual(
+            report.shell_failure(sortie).splitlines(),
+            [
+                "odoo.tools.convert.ParseError: while parsing None:6",
+                "Element x_anchor cannot be located",
+            ],
+        )
+
+    def test_without_a_traceback_the_last_whole_lines_stay(self):
+        sortie = "\n".join(f"ligne {i} " + "x" * 50 for i in range(100))
+        resultat = report.shell_failure(sortie, limit=200)
+        self.assertLessEqual(len(resultat), 200)
+        lignes = resultat.splitlines()
+        self.assertEqual(lignes[-1], sortie.splitlines()[-1])
+        for ligne in lignes:
+            self.assertIn(ligne, sortie.splitlines())
+
+    def test_nothing_gives_nothing(self):
+        self.assertEqual(report.shell_failure(""), "")
+        self.assertEqual(report.shell_failure(None), "")
+
+
+class TestTheInstalledModule(unittest.TestCase):
+    def test_an_installed_module_is_found(self):
+        with mock.patch.object(
+            report.smoke, "run_psql", return_value=[["1"]]
+        ) as psql:
+            self.assertTrue(report.module_installed("test_db", "x_mod"))
+        sql = psql.call_args[0][1]
+        self.assertIn("name = 'x_mod'", sql)
+        self.assertIn("'to upgrade'", sql)
+
+    def test_an_absent_module_is_not(self):
+        with mock.patch.object(report.smoke, "run_psql", return_value=[]):
+            self.assertFalse(report.module_installed("test_db", "x_mod"))
+
+    def test_a_name_that_is_not_a_module_is_refused(self):
+        with self.assertRaises(ValueError):
+            report.module_installed("test_db", "x'; DROP TABLE x; --")
+
+
 class TestTheRedirects(unittest.TestCase):
     def test_moved_pages_go_to_their_new_address(self):
         entries = [

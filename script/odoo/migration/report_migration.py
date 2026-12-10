@@ -269,6 +269,61 @@ def database_version(database):
     return f"{morceaux[0]}.{morceaux[1]}"
 
 
+def module_installed(database, module):
+    """Vrai si `module` est installé dans la base, lu par psql.
+
+    « to upgrade » et « to remove » comptent : leurs modèles sont encore
+    dans le registre. Un nom qui n'est pas un nom de module lève ValueError.
+    """
+    if not re.fullmatch(r"\w+", module or ""):
+        raise ValueError(module)
+    rows = smoke.run_psql(
+        database,
+        "SELECT 1 FROM ir_module_module WHERE name = '%s'"
+        " AND state IN ('installed', 'to upgrade', 'to remove')" % module,
+    )
+    return bool(rows)
+
+
+def shell_failure(output, limit=800):
+    """La cause d'un échec du shell Odoo, en lignes entières.
+
+    Une trace Python se lit par sa fin : la ligne d'exception qui suit les
+    cadres du dernier « Traceback » en dit la cause, les cadres n'en
+    disent que le chemin. Rend cette exception, avec ses lignes de suite
+    tant qu'elles tiennent dans `limit` caractères. Sans trace, rend les
+    dernières lignes entières qui y tiennent. Une ligne seule plus longue
+    que `limit` est coupée à sa fin, jamais à son début.
+    """
+    lignes = [x.rstrip() for x in (output or "").splitlines() if x.strip()]
+    if not lignes:
+        return ""
+    debut = None
+    for index, ligne in enumerate(lignes):
+        if ligne.startswith("Traceback (most recent call last):"):
+            debut = index
+    if debut is not None:
+        suite = debut + 1
+        while suite < len(lignes) and lignes[suite].startswith((" ", "\t")):
+            suite += 1
+        if suite < len(lignes):
+            lignes = lignes[suite:]
+        else:
+            debut = None
+    if debut is None:
+        lignes = lignes[::-1]
+    gardees = [lignes[0][:limit]]
+    taille = len(gardees[0])
+    for ligne in lignes[1:]:
+        taille += len(ligne) + 1
+        if taille > limit:
+            break
+        gardees.append(ligne)
+    if debut is None:
+        gardees.reverse()
+    return "\n".join(gardees)
+
+
 def read_settings(config_path):
     """Les réglages de connexion et le data_dir de la configuration."""
     parser = configparser.ConfigParser()

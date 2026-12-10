@@ -20,11 +20,18 @@ site, rattachées à la page : une copie de site inactive l'emporte sur la
 vue générique de même clé, donc ni l'une ni l'autre ne s'applique plus à
 la page, en 14 comme dans les versions suivantes.
 
+Une copie de site d'extension peut garder l'arch d'une version plus
+ancienne, dont les xpath ne trouvent plus leur ancre dans la page : l'arch
+de la vue générique de même clé, celle que livre le module en 14, la
+remplace alors, et le rapport la nomme. Sans module website, l'outil n'a
+rien à faire.
+
 Codes de sortie : 0 rien à faire ou fait, 1 il y a à faire (simulation),
 2 échec.
 """
 
 import argparse
+import inspect
 import json
 import os
 import subprocess
@@ -42,6 +49,34 @@ from script.todo.todo_i18n import t  # noqa: E402
 VERSION = 14
 SENTINEL = "ERPLIBRE_CONTACTUS_BAKE "
 
+
+def apply_chain(parent, source, tree, apply, fallback, lst_stale):
+    """`source` avec les extensions de `parent` appliquées, récursivement.
+
+    Suit `tree` ({vue: [extensions]}) comme `_apply_view_inheritance`.
+    `apply(vue, arbre)` rend l'arbre modifié ou lève ValueError quand un
+    xpath ne trouve pas son ancre ; `fallback(vue)` rend la vue qui la
+    remplace alors, ou None, et l'erreur remonte. Chaque essai part d'une
+    copie : un échec ne laisse rien d'une extension à moitié appliquée.
+    Les paires (vue, remplaçante) s'ajoutent à `lst_stale` ; les enfants
+    d'une vue remplacée restent ceux de la vue de départ. Fonction pure,
+    recopiée dans le shell Odoo par build_script().
+    """
+    import copy
+
+    for vue in tree.get(parent, []):
+        try:
+            resultat = apply(vue, copy.deepcopy(source))
+        except ValueError:
+            remplacante = fallback(vue)
+            if remplacante is None:
+                raise
+            resultat = apply(remplacante, copy.deepcopy(source))
+            lst_stale.append((vue, remplacante))
+        source = apply_chain(vue, resultat, tree, apply, fallback, lst_stale)
+    return source
+
+
 SCRIPT = r"""
 import collections
 import json
@@ -51,6 +86,21 @@ from lxml import etree
 DRY = %(dry)s
 CHAIN = ("website_form.contactus_form", "website_crm.contactus_form")
 resultat = {"pages": []}
+
+%(functions)s
+
+def appliquer(vue, arbre):
+    specs = etree.fromstring(vue.arch.encode("utf-8"))
+    return vue.apply_inheritance_specs(arbre, specs)
+
+
+def generique(vue):
+    # La vue du module de même clé, pour une copie de site seulement.
+    if not vue.website_id:
+        return None
+    return View.with_context(active_test=False).search(
+        [("key", "=", vue.key), ("website_id", "=", False)], limit=1) or None
+
 
 try:
     View = env["ir.ui.view"].sudo()
@@ -72,11 +122,17 @@ try:
         if not chaine:
             continue
         source = etree.fromstring(vue.arch_db.encode("utf-8"))
+        perimees = []
         arch = etree.tostring(
-            contexte._apply_view_inheritance(source, arbre), encoding="unicode"
+            apply_chain(vue, source, arbre, appliquer, generique, perimees),
+            encoding="unicode",
         )
+        # Les traductions suivent l'arch appliquée : celles de la vue du
+        # module pour une copie périmée.
+        traduction = {v.id: g.id for v, g in perimees}
         resultat["pages"].append({"site": site.id, "view": vue.id,
-                                  "extensions": [v.key for v in chaine]})
+                                  "extensions": [v.key for v in chaine],
+                                  "stale": [v.key for v, g in perimees]})
         if DRY:
             continue
         # La dernière extension d'abord : celle de website_crm renomme les
@@ -92,7 +148,7 @@ try:
                 " SELECT 1 FROM ir_translation x WHERE x.name = t.name"
                 " AND x.type = t.type AND x.res_id = %%s"
                 " AND x.lang = t.lang AND x.src = t.src)",
-                (vue.id, extension.id, vue.id),
+                (vue.id, traduction.get(extension.id, extension.id), vue.id),
             )
         env.cr.execute("UPDATE ir_ui_view SET arch_db = %%s WHERE id = %%s",
                        (arch, vue.id))
@@ -119,7 +175,11 @@ print(%(sentinel)r + json.dumps(resultat))
 
 
 def build_script(dry):
-    return SCRIPT % {"dry": bool(dry), "sentinel": SENTINEL}
+    return SCRIPT % {
+        "dry": bool(dry),
+        "sentinel": SENTINEL,
+        "functions": inspect.getsource(apply_chain),
+    }
 
 
 def run(database, version, settings, dry):
@@ -132,7 +192,7 @@ def run(database, version, settings, dry):
     for ligne in done.stdout.splitlines():
         if ligne.startswith(SENTINEL):
             return json.loads(ligne[len(SENTINEL) :])
-    return {"error": (done.stderr or done.stdout).strip()[-800:]}
+    return {"error": report.shell_failure(done.stderr or done.stdout)}
 
 
 def main(argv=None):
@@ -147,6 +207,12 @@ def main(argv=None):
         print(f"❌ {t('Cannot read the Odoo version of')} '{args.database}'.")
         return 2
     if int(version.split(".")[0]) != VERSION:
+        return 0
+    if not report.module_installed(args.database, "website"):
+        print(
+            f"ℹ {t('The website module is not installed in')}"
+            f" '{args.database}'."
+        )
         return 0
     rapport = run(
         args.database,
@@ -165,6 +231,11 @@ def main(argv=None):
             f"   {t('Contact page')} (view {page['view']}) :"
             f" {', '.join(page['extensions'])}"
         )
+        for cle in page.get("stale") or []:
+            print(
+                f"⚠ {t('Outdated website copy replaced by its module view:')}"
+                f" {cle} (view {page['view']})"
+            )
     if not args.apply:
         print(
             f"ℹ {t('Dry-run. Add --apply to write the form into the page of')}"

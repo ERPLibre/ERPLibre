@@ -261,6 +261,30 @@ class TestTheContactPage(unittest.TestCase):
 
 
 class TestMain(unittest.TestCase):
+    def setUp(self):
+        installe = mock.patch.object(
+            fix.report, "module_installed", return_value=True
+        )
+        self.module_installed = installe.start()
+        self.addCleanup(installe.stop)
+
+    def test_without_website_nothing_runs(self):
+        self.module_installed.return_value = False
+        with mock.patch.object(
+            fix.report, "database_version", return_value="18.0"
+        ), mock.patch.object(fix, "run") as run, mock.patch(
+            "builtins.print"
+        ) as sortie:
+            self.assertEqual(fix.main(["-d", "base_inventee", "--apply"]), 0)
+        run.assert_not_called()
+        self.module_installed.assert_called_with("base_inventee", "website")
+        self.assertTrue(sortie.call_args[0][0].startswith("ℹ"))
+
+    def test_the_shell_reads_the_website_models_inside_its_try(self):
+        avant, apres = fix.SCRIPT_BODY.split("\ntry:\n", 1)
+        self.assertNotIn('env["theme.utils"]', avant)
+        self.assertIn('env["theme.utils"]', apres)
+
     def test_before_17_nothing_runs(self):
         with mock.patch.object(
             fix.report, "database_version", return_value="16.0"
