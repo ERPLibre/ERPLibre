@@ -36655,9 +36655,9 @@ TRANSLATIONS = {
         "fr": "Vues qui ne sont plus déclarées, désactivées",
         "en": "Views no longer declared, deactivated",
     },
-    "At the end of a module update, Odoo removes the views its code no longer declares, but validates them first with their reloaded parent: an anchor or a field gone from the parent stops the whole update. Before each update of all modules, these inherited views are deactivated, never deleted; Odoo then removes them itself.": {
-        "fr": "À la fin de la mise à jour d'un module, Odoo retire les vues que son code ne déclare plus, mais les valide d'abord avec leur parent rechargé : une ancre ou un champ disparu du parent arrête toute la mise à jour. Avant chaque mise à jour de tous les modules, ces vues héritées sont désactivées, jamais supprimées ; Odoo les retire ensuite lui-même.",
-        "en": "At the end of a module update, Odoo removes the views its code no longer declares, but validates them first with their reloaded parent: an anchor or a field gone from the parent stops the whole update. Before each update of all modules, these inherited views are deactivated, never deleted; Odoo then removes them itself.",
+    "At the end of a module update, Odoo removes the views its code no longer declares, but validates them first with their reloaded parent: an anchor or a field gone from the parent stops the whole update. Before each module update, these inherited views are deactivated, never deleted; Odoo then removes them itself.": {
+        "fr": "À la fin de la mise à jour d'un module, Odoo retire les vues que son code ne déclare plus, mais les valide d'abord avec leur parent rechargé : une ancre ou un champ disparu du parent arrête toute la mise à jour. Avant chaque mise à jour de modules, ces vues héritées sont désactivées, jamais supprimées ; Odoo les retire ensuite lui-même.",
+        "en": "At the end of a module update, Odoo removes the views its code no longer declares, but validates them first with their reloaded parent: an anchor or a field gone from the parent stops the whole update. Before each module update, these inherited views are deactivated, never deleted; Odoo then removes them itself.",
     },
     "Deactivated": {
         "fr": "Désactivée",

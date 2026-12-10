@@ -144,6 +144,7 @@ class TestPilot(unittest.TestCase):
         obj.lst_command_executed = []
         obj.write_config = lambda: None
         obj.purge_transient_records = lambda *a: None
+        obj.deactivate_orphan_views = lambda *a, **k: None
         obj.module_states = lambda *a: {}
         obj.restore_pending = lambda *a: {}
         obj.todo_upgrade_execute = lambda *a, **k: (0, "")

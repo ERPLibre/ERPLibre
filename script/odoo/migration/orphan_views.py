@@ -22,8 +22,14 @@ vue inactive n'entre pas dans l'arch combinée du parent, et la
 suppression reste celle qu'Odoo fait à la fin du chargement. Un
 module qui n'a pas de source dans la version est laissé de côté.
 
-Le relevé ne lit que ir_model_data, ir_module_module et les colonnes
-active / inherit_id d'ir_ui_view, jamais une arch ni une donnée.
+Avant un « -u » de quelques modules, le relevé se borne aux vues de ces
+modules et de leurs dépendants installés, que le « -u » recharge aussi :
+une vue qui hérite d'un parent rechargé appartient forcément à l'un
+d'eux, et les autres attendent la mise à jour de tous les modules.
+
+Le relevé ne lit que ir_model_data, ir_module_module, ses dépendances et
+les colonnes active / inherit_id d'ir_ui_view, jamais une arch ni une
+donnée.
 
 Codes de sortie de la ligne de commande : 0 rien à désactiver, 1 il en
 reste, 2 l'outil a échoué.
@@ -176,25 +182,59 @@ WHERE d.model = 'ir.ui.view'
 """
 
 
-def scan(database, version, racine="."):
+# [module, dépendance] des modules installés ou en attente de mise à jour.
+DEPENDS_SQL = """
+SELECT coalesce(json_agg(json_build_array(m.name, d.name)), '[]')
+FROM ir_module_module_dependency d
+JOIN ir_module_module m ON m.id = d.module_id
+WHERE m.state IN ('installed', 'to upgrade')
+"""
+
+
+def reloaded(modules, aretes):
+    """Les modules que recharge un « -u » de `modules` : eux et, de proche
+    en proche, ceux qui dépendent de l'un d'eux. `aretes` est une suite de
+    [module, dépendance]."""
+    rendu = set(modules)
+    while True:
+        ajout = {m for m, dep in aretes if dep in rendu and m not in rendu}
+        if not ajout:
+            return rendu
+        rendu |= ajout
+
+
+def _read_json(database, sql):
+    """(valeur, erreur) d'une requête qui rend un seul JSON."""
+    sortie, erreur = _psql(database, sql)
+    if erreur:
+        return None, erreur
+    try:
+        return json.loads(sortie.strip() or "[]"), ""
+    except ValueError as exc:
+        return None, str(exc)
+
+
+def scan(database, version, racine=".", modules=None):
     """{rows, error} : les vues héritées actives dont le xmlid n'est plus
     déclaré par les sources de la version. Chaque ligne porte id,
-    module, name et parent."""
-    modules, ids = declared(version, racine)
-    if not modules:
+    module, name et parent. Avec `modules`, seules les vues des modules
+    que recharge un « -u » de ceux-là sont relevées."""
+    sources, ids = declared(version, racine)
+    if not sources:
         return {"rows": [], "error": ""}
-    sortie, erreur = _psql(database, READ_SQL)
+    lignes, erreur = _read_json(database, READ_SQL)
     if erreur:
         return {"rows": [], "error": erreur}
-    try:
-        lignes = json.loads(sortie.strip() or "[]")
-    except ValueError as exc:
-        return {"rows": [], "error": str(exc)}
+    if modules is not None:
+        aretes, erreur = _read_json(database, DEPENDS_SQL)
+        if erreur:
+            return {"rows": [], "error": erreur}
+        sources = sources & reloaded(modules, aretes)
     return {
         "rows": [
             r
             for r in lignes
-            if r["module"] in modules and (r["module"], r["name"]) not in ids
+            if r["module"] in sources and (r["module"], r["name"]) not in ids
         ],
         "error": "",
     }
