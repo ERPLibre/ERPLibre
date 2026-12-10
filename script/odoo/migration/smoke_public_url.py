@@ -704,6 +704,37 @@ def internal_needs_retry(internal_report):
     return bool(internal_report.get("failures") or internal_report.get("skipped"))
 
 
+def prepare_test_user(database, config_path="./config.conf", enabled=True):
+    """Recréer l'utilisateur test d'une base neutralisée qui l'a perdu.
+
+    Rend True quand l'utilisateur est là. La neutralisation installe puis
+    désinstalle `user_test`, dont le `uninstall_hook` de 14.0 à 16.0 efface
+    le compte : sans lui, la passe back-office ne se fait jamais. Délègue à
+    `report_migration.ensure_test_user`, qui porte déjà la création et ses
+    refus. Une base non neutralisée n'est jamais lue ni touchée : un compte
+    au mot de passe connu n'a rien à faire sur une copie de production.
+
+    À appeler AVANT le serveur : le shell Odoo qui crée le compte et le
+    serveur ne tiennent pas la base en même temps.
+    """
+    if not enabled:
+        return False
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    try:
+        import report_migration
+        from database_cleanup import database_version
+    except ImportError:
+        return False
+    if not report_migration.is_neutralized(database):
+        return False
+    version = database_version(database)
+    if not version:
+        return False
+    return report_migration.ensure_test_user(
+        version, database, report_migration.read_settings(config_path), print
+    )
+
+
 def internal_phase(
     base_url,
     database,
@@ -817,6 +848,7 @@ def run(
         )
     if not forget_cached_sitemap(database):
         print(f"⚠ {t('The cached sitemap could not be cleared:')} {database}")
+    prepare_test_user(database, config_path, enabled=internal)
     server = start_server(database, port, config_path, log_path=log_path)
     try:
         if not wait_ready(base_url, timeout=boot):

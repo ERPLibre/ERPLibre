@@ -642,5 +642,75 @@ class TestLeServeurNeSertQueLaBaseTestee(unittest.TestCase):
         self.assertIsNone(re.match(motif, "ma.base_upgrade_11"))
 
 
+class TestTheTestUserIsRecreatedBeforeTheBackOffice(unittest.TestCase):
+    """De 14.0 à 16.0, désinstaller `user_test` efface le compte test : la
+    passe back-office d'une base neutralisée ne se faisait alors jamais."""
+
+    def setUp(self):
+        from unittest import mock
+
+        import database_cleanup
+        import report_migration
+
+        self.created = []
+        self.versions = []
+
+        def ensure(version, database, settings, log, racine="."):
+            self.created.append((version, database))
+            return True
+
+        def version_of(database):
+            self.versions.append(database)
+            return "15.0"
+
+        for cible, nom, faux in (
+            (report_migration, "ensure_test_user", ensure),
+            (database_cleanup, "database_version", version_of),
+        ):
+            patcher = mock.patch.object(cible, nom, faux)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_a_neutralized_database_gets_it(self):
+        self.assertTrue(smoke.prepare_test_user("x_db_neutralize_upgrade_15"))
+        self.assertEqual(
+            self.created, [("15.0", "x_db_neutralize_upgrade_15")]
+        )
+
+    def test_a_production_database_is_never_touched(self):
+        self.assertFalse(smoke.prepare_test_user("test_db"))
+        self.assertEqual(self.created, [])
+        self.assertEqual(self.versions, [])
+
+    def test_nothing_when_the_back_office_is_skipped(self):
+        self.assertFalse(
+            smoke.prepare_test_user("x_db_neutralize", enabled=False)
+        )
+        self.assertEqual(self.created, [])
+
+    def test_run_prepares_it_before_starting_the_server(self):
+        # Le shell qui crée le compte passe AVANT le serveur, et non pendant.
+        ordre = []
+        for nom, faux in (
+            ("require_matching_version", lambda db: None),
+            ("port_is_taken", lambda port, host="127.0.0.1": False),
+            ("forget_cached_sitemap", lambda db: True),
+            ("start_server", lambda *a, **k: ordre.append("start")),
+            ("wait_ready", lambda base, timeout=180, sleep=2: False),
+            ("stop_server", lambda server: None),
+            (
+                "prepare_test_user",
+                lambda db, cfg="./config.conf", enabled=True: ordre.append(
+                    ("prepare", db, enabled)
+                ),
+            ),
+        ):
+            self.addCleanup(setattr, smoke, nom, getattr(smoke, nom))
+            setattr(smoke, nom, faux)
+        with self.assertRaises(RuntimeError):
+            smoke.run("x_db_neutralize", 8169, "./config.conf")
+        self.assertEqual(ordre, [("prepare", "x_db_neutralize", True), "start"])
+
+
 if __name__ == "__main__":
     unittest.main()
