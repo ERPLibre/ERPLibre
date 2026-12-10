@@ -11,6 +11,11 @@ relève :
            ligne ERROR ou CRITICAL d'Odoo, une ligne « ❌ » de l'outil
   warning  une ligne WARNING d'Odoo, une ligne « ⚠ » de l'outil
 
+Une trace qui suit une ligne INFO ou DEBUG d'Odoo est une exception
+interceptée et journalisée (« Unable to delete … » d'une désinstallation) :
+elle ne compte pas. Une ligne « ❌ » qui n'est qu'un morceau de trace se
+rattache à l'exception qui termine cette trace.
+
 Chaque problème est regroupé par SIGNATURE — le message sans date, sans
 numéro de processus, chiffres et nom de base remplacés — et porte l'étape
 où il est apparu la première fois, les autres étapes où il revient, son
@@ -62,9 +67,21 @@ RE_PROMPT_STEP = re.compile(
 RE_ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 RE_ODOO = re.compile(
     r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d+ \d+ "
-    r"(ERROR|CRITICAL|WARNING) \S+ (.*)$"
+    r"(ERROR|CRITICAL|WARNING|INFO|DEBUG) \S+ (.*)$"
 )
 RE_NOMBRE = re.compile(r"\d+")
+# Une ligne « ❌ » qui n'est qu'un morceau de trace : la sortie d'une
+# commande tronquée au milieu d'une ligne « File "…", line N, in f ».
+RE_TOOL_FRAGMENT = re.compile(r"^❌ \S*(?: line)? \d+, in [\w<>.]+$")
+# Le nom de table d'une requête refusée, gardé dans la signature : un
+# DELETE refusé sur deux tables différentes n'est pas le même problème.
+RE_SQL_TABLE = re.compile(
+    r"\b(FROM|INTO|UPDATE|TABLE|JOIN)\s+\"?(\w+)\"?", re.IGNORECASE
+)
+# L'état de la trace en cours, quand elle ne compte pas comme erreur : une
+# trace écrite par Odoo sous une ligne INFO ou DEBUG est une exception
+# interceptée et journalisée, pas une erreur.
+TRACE_QUIET = "quiet"
 
 MAX_SAMPLE = 300
 # Une limite PAR gravité : des centaines d'avertissements distincts ne
@@ -97,19 +114,35 @@ RE_NOMME = re.compile(
 def signature(texte, database=""):
     """Le message regroupable : la base, les chaînes, les listes, les
     identifiants et les chiffres remplacés ; le nom du logger d'une ligne
-    d'Odoo (avant le premier « : ») gardé tel quel. Espaces réduits,
-    tronqué."""
+    d'Odoo (avant le premier « : ») gardé tel quel, comme les noms de
+    table d'un « bad query » d'odoo.sql_db. Espaces réduits, tronqué."""
     if database:
         texte = re.sub(re.escape(database) + r"\w*", "<db>", texte)
     logger, sep, message = texte.partition(": ")
     if not sep or " " in logger:
         logger, sep, message = "", "", texte
+    if logger == "odoo.sql_db" and message.startswith("bad query"):
+        # Les morceaux entre les noms de table se normalisent seuls ; les
+        # noms, sans leurs guillemets, restent.
+        morceaux, debut = [], 0
+        for table in RE_SQL_TABLE.finditer(message):
+            morceaux.append(_normalize(message[debut : table.start()]))
+            morceaux.append("%s %s" % table.groups())
+            debut = table.end()
+        morceaux.append(_normalize(message[debut:]))
+        message = "".join(morceaux)
+    else:
+        message = _normalize(message)
+    texte = f"{RE_NOMBRE.sub('N', logger)}{sep}{message}"
+    return " ".join(texte.split())[:200]
+
+
+def _normalize(message):
+    """Le message, chaînes, identifiants, noms et chiffres remplacés."""
     message = RE_CHAINE.sub("…", message)
     message = RE_IDENTIFIANT.sub("…", message)
     message = RE_NOMME.sub(r"\1 …", message)
-    texte = f"{logger}{sep}{message}"
-    texte = RE_NOMBRE.sub("N", texte)
-    return " ".join(texte.split())[:200]
+    return RE_NOMBRE.sub("N", message)
 
 
 def read_known(chemin=KNOWN_FILE):
@@ -197,12 +230,37 @@ class Scanner(object):
                 ligne.startswith((" ", "\t", "Traceback (most recent"))
                 or not ligne.strip()
             ):
+                if trace.startswith("❌"):
+                    # Le morceau « ❌ » est suivi de la trace : il en fait
+                    # partie, et l'exception qui la termine le remplace.
+                    self.state["traceback"] = ""
                 return
             self.state["traceback"] = None
-            if not ligne.startswith(("During handling", "The above exception")):
+            if trace.startswith("❌"):
+                # Aucune ligne de trace ne suit : le « ❌ » compte seul, et
+                # la ligne courante se lit normalement.
+                self.add("error", "tool", trace, trace)
+            elif trace == TRACE_QUIET:
+                # Les traces enchaînées (« During handling… ») d'une trace
+                # muette le restent.
+                self.state["quiet"] = True
+                return
+            elif not ligne.startswith(("During handling", "The above exception")):
                 self.add("error", "traceback", ligne, ligne)
                 return
-            self.state["traceback"] = ""
+            else:
+                self.state["traceback"] = ""
+                return
+        # « quiet » : la ligne précédente est une ligne INFO ou DEBUG d'Odoo,
+        # ou la fin d'une trace muette ; une trace qui commence maintenant
+        # ne compte pas. Les lignes vides et les phrases qui enchaînent deux
+        # traces le gardent.
+        muet = self.state.pop("quiet", False)
+        if muet and (
+            not ligne.strip()
+            or ligne.startswith(("During handling", "The above exception"))
+        ):
+            self.state["quiet"] = True
             return
         marque = self.state.pop("marked", False)
         if RE_ATTEMPT.match(ligne):
@@ -224,14 +282,20 @@ class Scanner(object):
             self.state["step"] = invite.group(1).strip()
             return
         if ligne.startswith("Traceback (most recent call last)"):
-            self.state["traceback"] = ""
+            self.state["traceback"] = TRACE_QUIET if muet else ""
             return
         odoo = RE_ODOO.match(ligne)
         if odoo:
             niveau, message = odoo.groups()
+            if niveau in ("INFO", "DEBUG"):
+                self.state["quiet"] = True
+                return
             # Le nom du logger fait partie du message utile.
             severite = "warning" if niveau == "WARNING" else "error"
             self.add(severite, "odoo", message, ligne)
+            return
+        if RE_TOOL_FRAGMENT.match(ligne):
+            self.state["traceback"] = ligne
             return
         if ligne.startswith("❌"):
             self.add("error", "tool", ligne, ligne)
