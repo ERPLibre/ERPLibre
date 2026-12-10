@@ -554,6 +554,7 @@ class TestMobileMenuNumbering(MenuCoherence, unittest.TestCase):
         "Run the chat notifications": "_mobile_uia_chat",
         "Run the bench application": "_mobile_uia_bench",
         "Run every scenario": "_mobile_uia_all",
+        "Semi-automatic tests": "_mobile_uia_semi_auto",
         "Configure the tests": "_mobile_uia_configure",
         "List the scenarios": "_mobile_uia_list",
         "Gradle deprecation warnings": "_mobile_gradle_warnings",

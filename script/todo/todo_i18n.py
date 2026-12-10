@@ -29934,6 +29934,34 @@ TRANSLATIONS = {
         "fr": "▶️ Lancer tous les scénarios (écrit sur le serveur et sur le téléphone)",
         "en": "▶️ Run every scenario (writes to the server and the phone)",
     },
+    "Semi-automatic tests (NFC card)": {
+        "fr": "🪪 Tests semi-automatiques (carte NFC)",
+        "en": "🪪 Semi-automatic tests (NFC card)",
+    },
+    "semi-automatic: a person holds a test NFC card, away from the phone until the terminal says to hold it; a card near the phone makes Android offer an app choice. The scenario first waits for Enter, once the card is away; then each step waits up to {seconds} s for the card at the back of the phone.": {
+        "fr": "semi-automatique : une personne tient une carte NFC de test, loin du téléphone jusqu'à ce que le terminal dise de la tenir ; une carte près du téléphone fait proposer par Android un choix d'app. Le scénario attend d'abord la touche Entrée, la carte éloignée ; chaque étape attend ensuite la carte au dos du téléphone {seconds} s au plus.",
+        "en": "semi-automatic: a person holds a test NFC card, away from the phone until the terminal says to hold it; a card near the phone makes Android offer an app choice. The scenario first waits for Enter, once the card is away; then each step waits up to {seconds} s for the card at the back of the phone.",
+    },
+    "the card is rewritten (its earlier content is replaced), never locked nor erased: use a test card only. A note is created on the phone, then deleted; nothing goes to a server.": {
+        "fr": "la carte est réécrite (son contenu précédent est remplacé), jamais verrouillée ni effacée : n'utilisez qu'une carte de test. Une note est créée sur le téléphone, puis supprimée ; rien ne part vers un serveur.",
+        "en": "the card is rewritten (its earlier content is replaced), never locked nor erased: use a test card only. A note is created on the phone, then deleted; nothing goes to a server.",
+    },
+    "creates an NFC card template on the phone, then deletes it; nothing goes to a server. Without NFC (an emulator), its checks after the first are skipped.": {
+        "fr": "crée un modèle de carte NFC sur le téléphone, puis le supprime ; rien ne part vers un serveur. Sans NFC (un émulateur), ses vérifications après la première sont ignorées.",
+        "en": "creates an NFC card template on the phone, then deletes it; nothing goes to a server. Without NFC (an emulator), its checks after the first are skipped.",
+    },
+    "{key} is not 1: nfc_card would skip every check.": {
+        "fr": "{key} ne vaut pas 1 : nfc_card ignorerait chaque vérification.",
+        "en": "{key} is not 1: nfc_card would skip every check.",
+    },
+    "Turn {key} on for this run only? The configuration file is not changed. (y/N): ": {
+        "fr": "Activer {key} pour ce lancement seulement ? Le fichier de configuration ne change pas. (o/N) : ",
+        "en": "Turn {key} on for this run only? The configuration file is not changed. (y/N): ",
+    },
+    "{key}=1 for this run only.": {
+        "fr": "{key}=1 pour ce lancement seulement.",
+        "en": "{key}=1 for this run only.",
+    },
     "Configure the tests (sync server, project, chat)": {
         "fr": "⚙️ Configurer les tests (serveur de synchro, projet, clavardage)",
         "en": "⚙️ Configure the tests (sync server, project, chat)",
@@ -30270,7 +30298,7 @@ TRANSLATIONS = {
         "fr": "Peu d'espace libre sous le SDK : une image système et les données d'un AVD prennent plusieurs Gio ; en libérer avant de créer ou de démarrer un émulateur.",
         "en": "Little free space under the SDK: a system image and the data of an AVD take several GiB; free some before creating or starting an emulator.",
     },
-    # Émulateurs : démarrer, arrêter, redémarrer (menu Mobile [18]-[21])
+    # Émulateurs : démarrer, arrêter, redémarrer (menu Mobile [19]-[22])
     "Start an emulator": {
         "fr": "▶️ Démarrer un émulateur",
         "en": "▶️ Start an emulator",
@@ -30475,7 +30503,7 @@ TRANSLATIONS = {
         "fr": "Retour au menu : {avd} est peut-être encore en train de s'arrêter.",
         "en": "Back to the menu: {avd} may still be stopping.",
     },
-    # Émulateurs : créer, télécharger une image, supprimer, effacer (menu Mobile [22]-[25])
+    # Émulateurs : créer, télécharger une image, supprimer, effacer (menu Mobile [23]-[26])
     "Create an emulator": {
         "fr": "➕ Créer un émulateur",
         "en": "➕ Create an emulator",

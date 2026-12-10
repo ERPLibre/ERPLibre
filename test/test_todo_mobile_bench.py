@@ -67,10 +67,12 @@ Ce que ces tests gardent :
   échéance, et aucun émulateur ne part pendant les tests ;
 - (scénarios) la configuration de run.py ne nomme que des URL du banc, et
   une URL d'ailleurs refuse l'écriture comme le lancement, avant toute
-  commande ; aucune variable UIA_* héritée n'atteint run.py ; un run.py
+  commande ; aucune variable UIA_* héritée n'atteint run.py, qui reçoit
+  UIA_LANG à la langue du TODO ; un run.py
   qui ne rend pas la main reçoit SIGTERM puis SIGKILL à son groupe et
   rend « timeout » ; un run.py sorti dont le tube reste tenu rend son
-  code ; le résumé, la liste des scénarios, les captures du run et les
+  code ; le résumé, en français, en anglais ou dans l'ancien format
+  bilingue, la liste des scénarios, les captures du run et les
   textes d'un dump se lisent ; le journal d'un run porte la date et ses
   scénarios dans son nom, s'ouvre en 0600 sous un dossier en 0700 sans
   écraser un homonyme, finit sur un résumé (vérifications, totaux, durée,
@@ -2659,6 +2661,40 @@ RUN_OUTPUT = (
     "\n== bench_setup — Bench setup\n"
     "    [IGNORÉ / SKIP] ntfy link — no link given\n" + SUMMARY
 )
+#: La sortie d'un run.py qui parle une seule langue (UIA_LANG) : icône
+#: devant chaque statut, cadre d'une demande de carte et décompte, qui ne
+#: font aucun résultat.
+RUN_OUTPUT_FR = (
+    "Téléphone : S — ca.erplibre.home 1.0 (1)\n"
+    "\n== nfc_card — Carte NFC, semi-automatique\n"
+    "  ▸ ecrire_carte\n"
+    "\n"
+    "    ╔════════\n"
+    "    ║ 🪪 👉 TENEZ LA CARTE AU DOS DU TÉLÉPHONE\n"
+    "    ║ Attente : 60 s, sans touche à presser.\n"
+    "    ╚════════\n"
+    "\n"
+    "    ⏳ en attente de la carte… 59 s\n"
+    "    ✅ carte détectée (12 s)\n"
+    "    ✅ [OK] ecrire_carte\n"
+    "  ▸ carte_recue\n"
+    "    ⏳ en attente de la carte… 0 s\n"
+    "    ❌ aucune carte en 60 s\n"
+    "    ❌ [ÉCHEC] carte_recue — rien en 60 s\n"
+    "      capture: /out/x.png\n"
+    "  ▸ note_de_la_carte\n"
+    "    ⏭ [IGNORÉ] note_de_la_carte — carte_recue n'a pas réussi\n"
+    "\n== Résumé (24s)\n"
+    "  ✅ [OK] nfc_card › ecrire_carte\n"
+    "  ❌ [ÉCHEC] nfc_card › carte_recue\n"
+    "  ⏭ [IGNORÉ] nfc_card › note_de_la_carte\n"
+    "  1 OK, 1 échec(s), 1 ignoré(s)\n"
+)
+RUN_OUTPUT_EN = (
+    RUN_OUTPUT_FR.replace("[ÉCHEC]", "[FAIL]")
+    .replace("[IGNORÉ]", "[SKIP]")
+    .replace("== Résumé", "== Summary")
+)
 LIST_OUTPUT = (
     "migration_history    Migration history\n"
     "                     Reads the history, writes nothing.\n"
@@ -2780,6 +2816,53 @@ class TestRuns(Base):
         )
         # Les lignes des scénarios, hors du résumé, ne font pas de résultat.
         self.assertEqual(3, len(r))
+
+    def test_parse_run_summary_in_one_language(self):
+        attendu = [
+            ("nfc_card", "ecrire_carte", "ok", ""),
+            ("nfc_card", "carte_recue", "fail", "rien en 60 s"),
+            ("nfc_card", "note_de_la_carte", "skip", "carte_recue n'a pas réussi"),
+        ]
+        for nom, sortie in (("fr", RUN_OUTPUT_FR), ("en", RUN_OUTPUT_EN)):
+            with self.subTest(langue=nom):
+                r = mb.parse_run_summary(sortie)
+                self.assertEqual(
+                    attendu, [(x.scenario, x.check, x.status, x.detail) for x in r]
+                )
+
+    def test_run_status_lines_and_summary_header(self):
+        for ligne in ("== Résumé (3s)", "== Summary (3s)", "== Résumé / Summary (3s)"):
+            with self.subTest(ligne=ligne):
+                self.assertTrue(mb.RE_RUN_SUMMARY.match(ligne))
+        self.assertIsNone(mb.RE_RUN_SUMMARY.match("== nfc_card — Carte NFC"))
+        for ligne, statut in (
+            ("    ✅ [OK] a", "OK"),
+            ("    ❌ [ÉCHEC] a — b", "ÉCHEC"),
+            ("    ⏭ [SKIP] a", "SKIP"),
+            ("    [ÉCHEC / FAIL] a", "ÉCHEC / FAIL"),
+        ):
+            with self.subTest(ligne=ligne):
+                self.assertEqual(statut, mb.RE_RUN_STATUS.match(ligne)["statut"])
+                self.assertIn(statut, mb.RUN_STATUSES)
+        # Le décompte, le cadre et l'issue d'une attente ne sont pas des
+        # statuts.
+        for ligne in (
+            "    ✅ carte détectée (12 s)",
+            "    ║ 🪪 👉 TENEZ LA CARTE AU DOS DU TÉLÉPHONE",
+            "    ⏳ en attente de la carte… 50 s",
+        ):
+            with self.subTest(ligne=ligne):
+                self.assertIsNone(mb.RE_RUN_STATUS.match(ligne))
+
+    def test_run_env_sets_the_language_of_run_py(self):
+        environ = {"PATH": "/opt/bench/bin", "UIA_LANG": "de"}
+        for langue in ("fr", "en"):
+            with self.subTest(langue=langue):
+                env = ph.run_env(self.p, environ, lang=langue)
+                self.assertEqual(langue, env["UIA_LANG"])
+        # Sans langue donnée, celle du TODO.
+        with mock.patch.object(ph.todo_i18n, "get_lang", return_value="en"):
+            self.assertEqual("en", ph.run_env(self.p, environ)["UIA_LANG"])
 
     def test_run_log_name_carries_the_date_and_the_scenarios(self):
         quand = datetime.datetime(2026, 12, 7, 10, 15, 0)
@@ -3060,6 +3143,7 @@ class TestRuns(Base):
             on_line=lignes.append,
             environ=environ,
             kill=popen.kill,
+            lang="en",
         )
         ((argv, kw),) = popen.calls
         self.assertEqual(
@@ -3078,6 +3162,7 @@ class TestRuns(Base):
         self.assertEqual(str(self.p.tls_ca / "ca.crt"), env["SSL_CERT_FILE"])
         # Une variable UIA_* héritée l'emporterait sur le fichier du banc.
         self.assertNotIn("UIA_SYNC_SERVER", env)
+        self.assertEqual("en", env["UIA_LANG"])
         self.assertEqual("/opt/bench/bin", env["PATH"])
         self.assertEqual("1", env["PYTHONUNBUFFERED"])
         self.assertTrue(kw["start_new_session"])

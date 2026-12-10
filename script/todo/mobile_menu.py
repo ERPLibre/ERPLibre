@@ -14,7 +14,10 @@ que TODO › Run › Mobile, qui y choisit l'appareil où installer l'APK ; les
 tests uiautomator de l'application, lancés depuis le PC sur le téléphone
 choisi après avoir dit ce que chaque scénario écrit, sur un serveur ou sur
 le téléphone, et leur configuration écrite dans `private/mobile/`, ses
-secrets tapés sans écho et jamais réaffichés ; le rapport
+secrets tapés sans écho et jamais réaffichés ; le scénario
+semi-automatique de la carte NFC, lancé à part, où une personne présente
+une carte de test que le scénario réécrit, ses invites affichées au fil de
+l'eau et la touche Entrée lue sur le terminal du TODO ; le rapport
 des usages Gradle dépréciés du projet Android de l'application, chacun
 avec son fichier et sa ligne, à lire avant de monter de version Gradle ;
 le banc d'essai, un écran Textual (mobile_bench_tui) lancé dans son propre
@@ -65,7 +68,7 @@ from script.todo import (
     todo_journal,
 )
 from script.todo.todo_couleur import retour
-from script.todo.todo_i18n import t
+from script.todo.todo_i18n import get_lang, t
 
 # La racine du dépôt, sous laquelle vit `private/mobile/`.
 RACINE = os.path.normpath(
@@ -242,6 +245,7 @@ class MobileMenuMixin:
                     "Run every scenario (writes to the server and the phone)"
                 )
             },
+            {"prompt_description": t("Semi-automatic tests (NFC card)")},
             {
                 "prompt_description": t(
                     "Configure the tests (sync server, project, chat)"
@@ -306,42 +310,44 @@ class MobileMenuMixin:
             elif status == "12":
                 self._mobile_uia_all()
             elif status == "13":
-                self._mobile_uia_configure()
+                self._mobile_uia_semi_auto()
             elif status == "14":
-                self._mobile_uia_list()
+                self._mobile_uia_configure()
             elif status == "15":
-                self._mobile_gradle_warnings()
+                self._mobile_uia_list()
             elif status == "16":
-                self._mobile_bench_tui()
+                self._mobile_gradle_warnings()
             elif status == "17":
-                self._mobile_emulators_status()
+                self._mobile_bench_tui()
             elif status == "18":
-                self._mobile_emulator_start()
+                self._mobile_emulators_status()
             elif status == "19":
-                self._mobile_emulator_stop()
+                self._mobile_emulator_start()
             elif status == "20":
-                self._mobile_emulator_restart()
+                self._mobile_emulator_stop()
             elif status == "21":
-                self._mobile_emulators_stop_all()
+                self._mobile_emulator_restart()
             elif status == "22":
-                self._mobile_emulator_create()
+                self._mobile_emulators_stop_all()
             elif status == "23":
-                self._mobile_emulator_download_image()
+                self._mobile_emulator_create()
             elif status == "24":
-                self._mobile_emulator_delete()
+                self._mobile_emulator_download_image()
             elif status == "25":
-                self._mobile_emulator_wipe()
+                self._mobile_emulator_delete()
             elif status == "26":
-                self._mobile_emulator_install_app()
+                self._mobile_emulator_wipe()
             elif status == "27":
-                self._mobile_emulator_launch_app()
+                self._mobile_emulator_install_app()
             elif status == "28":
-                self._mobile_emulator_screenshot()
+                self._mobile_emulator_launch_app()
             elif status == "29":
-                self._mobile_emulator_webview()
+                self._mobile_emulator_screenshot()
             elif status == "30":
-                self._mobile_emulator_snapshots()
+                self._mobile_emulator_webview()
             elif status == "31":
+                self._mobile_emulator_snapshots()
+            elif status == "32":
                 self._mobile_emulator_simulate()
             else:
                 print(t("Command not found !"))
@@ -2335,14 +2341,25 @@ class MobileMenuMixin:
     def _mobile_uia_all(self):
         self._mobile_uia_run([])
 
-    def _mobile_uia_run(self, scenarios):
-        """Lance run.py sur `scenarios` (tous si vide) et rend son code de
-        sortie, ou None quand rien n'est lancé ou que Ctrl+C l'a arrêté.
+    def _mobile_uia_semi_auto(self):
+        """Lance nfc_card, le seul scénario de mobile_uia.SEMI_AUTO, par le
+        même chemin que les autres : son accord est
+        _mobile_uia_card_consent."""
+        return self._mobile_uia_run(
+            [mobile_uia.NFC_CARD], accord=self._mobile_uia_card_consent
+        )
+
+    def _mobile_uia_run(self, scenarios, accord=None):
+        """Lance run.py sur `scenarios` (tous sauf SEMI_AUTO si vide) et
+        rend son code de sortie, ou None quand rien n'est lancé ou que
+        Ctrl+C l'a arrêté.
 
         Le téléphone est le seul appareil prêt, sinon celui choisi par son
         numéro, UIA_SERIAL proposé par Entrée quand il est prêt ; sa série
-        passe en --serial. Un scénario qui écrit, sur un serveur ou sur le
-        téléphone, montre d'abord ce qu'il écrira et où, et ne part que sur
+        passe en --serial. `accord(config, scenarios)` décide ensuite :
+        None ne lance rien, un dict s'ajoute à l'environnement de run.py
+        ({} n'y change rien). Par défaut, _mobile_uia_consent : un scénario
+        qui écrit montre d'abord ce qu'il écrira et où, et ne part que sur
         un oui."""
         run = self._mobile_uia_run_py()
         if run is None:
@@ -2367,34 +2384,96 @@ class MobileMenuMixin:
         appareil = self._mobile_choose(prets, defaut=defaut)
         if appareil is None:
             return None
-        if mobile_uia.writes(scenarios) and not self._mobile_uia_confirm(
-            config, scenarios
-        ):
+        env = (accord or self._mobile_uia_consent)(config, scenarios)
+        if env is None:
             print(t("Tests cancelled."))
             return None
         commande = mobile_uia.argv(
             sys.executable, run, scenarios, serial=appareil.serial
         )
-        code = self._mobile_uia_exec(commande)
+        code = self._mobile_uia_exec(commande, env=env)
         if code is not None:
             self._mobile_uia_report(code)
         return code
+
+    def _mobile_uia_consent(self, config, scenarios):
+        """L'accord par défaut de _mobile_uia_run : {} quand aucun des
+        `scenarios` n'écrit ou sur un oui à _mobile_uia_confirm, None
+        sinon."""
+        if mobile_uia.writes(scenarios) and not self._mobile_uia_confirm(
+            config, scenarios
+        ):
+            return None
+        return {}
+
+    def _mobile_uia_card_consent(self, config, scenarios):
+        """L'accord de nfc_card : l'environnement de
+        mobile_uia.semi_auto_env, ou None pour ne rien lancer.
+
+        _mobile_uia_confirm dit d'abord ce que le scénario attend d'une
+        personne et ce qu'il écrit, puis demande. Quand
+        mobile_uia.CARTE_NFC_ACTIVE est éteint, run.py ignorerait chaque
+        vérification : la question suivante l'allume pour ce seul
+        lancement, par l'environnement de run.py, sans écrire le fichier de
+        configuration ; un non ne lance rien."""
+        if not self._mobile_uia_confirm(config, scenarios):
+            return None
+        cle = mobile_uia.CARTE_NFC_ACTIVE
+        if mobile_uia.is_on(config.get(cle)):
+            return mobile_uia.semi_auto_env(False)
+        message = t("{key} is not 1: nfc_card would skip every check.")
+        print(f"  ⚠ {message.format(key=cle)}")
+        question = t(
+            "Turn {key} on for this run only? The configuration file is not changed. (y/N): "
+        )
+        if not self._is_yes(input(question.format(key=cle))):
+            return None
+        message = t("{key}=1 for this run only.")
+        print(f"  ✓ {message.format(key=cle)}")
+        return mobile_uia.semi_auto_env(True)
 
     def _mobile_uia_confirm(self, config, scenarios):
         """Dit ce que chaque scénario de `scenarios` qui écrit écrira, par
         la clé de mobile_uia.ECRIT, puis demande ; vrai sur un oui, Entrée
         refuse. Aucun secret n'est montré : seuls serveurs et logins le
         sont."""
-        ecrit = {
-            mobile_uia.ECRIT[s] for s in mobile_uia.writers(scenarios)
-        }
+        ecrivains = mobile_uia.writers(scenarios)
+        ecrit = {mobile_uia.ECRIT[s] for s in ecrivains}
         if "sync" in ecrit:
             self._mobile_uia_confirm_sync(config)
         if "chat" in ecrit:
             self._mobile_uia_confirm_chat(config)
-        if "phone" in ecrit:
+        if mobile_uia.BANC in ecrivains:
             self._mobile_uia_confirm_bench(config)
+        if mobile_uia.NFC_UI in ecrivains:
+            self._mobile_uia_confirm_nfc_ui()
+        if "card" in ecrit:
+            self._mobile_uia_confirm_card()
         return self._is_yes(input(t("Run them? (y/N): ")))
+
+    @staticmethod
+    def _mobile_uia_confirm_nfc_ui():
+        """Ce que nfc_ui écrit sur le téléphone : un modèle de carte, créé
+        puis supprimé."""
+        nom = mobile_uia.NFC_UI
+        print(
+            f"  {nom} : {t('creates an NFC card template on the phone, then deletes it; nothing goes to a server. Without NFC (an emulator), its checks after the first are skipped.')}"
+        )
+
+    @staticmethod
+    def _mobile_uia_confirm_card():
+        """Ce que nfc_card attend d'une personne — la carte loin du
+        téléphone jusqu'à la consigne, la touche Entrée d'abord, puis la
+        carte à chaque étape dans mobile_uia.DELAI_CARTE — et ce qu'il écrit
+        sur la carte et sur le téléphone."""
+        nom = mobile_uia.NFC_CARD
+        message = t(
+            "semi-automatic: a person holds a test NFC card, away from the phone until the terminal says to hold it; a card near the phone makes Android offer an app choice. The scenario first waits for Enter, once the card is away; then each step waits up to {seconds} s for the card at the back of the phone."
+        )
+        print(f"  {nom} : {message.format(seconds=mobile_uia.DELAI_CARTE)}")
+        print(
+            f"  {nom} : {t('the card is rewritten (its earlier content is replaced), never locked nor erased: use a test card only. A note is created on the phone, then deleted; nothing goes to a server.')}"
+        )
 
     @staticmethod
     def _mobile_uia_confirm_sync(config):
@@ -2509,18 +2588,28 @@ class MobileMenuMixin:
                 f"  {nom} : {t('if the app refuses http, ticks « Autoriser http » in Options › Synchronisation Odoo; the option is global to the app and stays ticked.')}"
             )
 
-    def _mobile_uia_exec(self, commande):
+    def _mobile_uia_exec(self, commande, env=None):
         """Lance `commande` dans le dépôt de l'application, sortie affichée
         au fil de l'eau ; rend son code de sortie, ou None sur Ctrl+C.
+        `env` s'ajoute à l'environnement du seul processus lancé, avec
+        mobile_uia.lang_env de la langue du TODO : run.py parle la même
+        langue que le menu qui le lance.
 
-        Ctrl+C atteint aussi run.py, du même groupe de processus au
-        premier plan ; ici, il arrête l'attente, le dit et revient au menu
-        Mobile au lieu de fermer le TODO."""
+        Le processus hérite du terminal pour son entrée : exec_command_live
+        ne redirige pas stdin, et la première étape de nfc_card lit la
+        touche Entrée sur ce terminal (une entrée qui n'en est pas un la
+        fait échouer). Sa sortie passe par un tube sans tampon, affichée
+        dès qu'elle arrive. Ctrl+C
+        atteint aussi run.py, du même groupe de processus au premier plan ;
+        ici, il arrête l'attente, le dit et revient au menu Mobile au lieu
+        de fermer le TODO."""
         dossier = shlex.quote(str(mobile_uia.app_dir(RACINE)))
+        env = {**mobile_uia.lang_env(get_lang()), **(env or {})}
         try:
             return self.execute.exec_command_live(
                 f"cd {dossier} && {shlex.join(commande)}",
                 source_erplibre=False,
+                new_env=env,
             )
         except KeyboardInterrupt:
             print()
@@ -2565,7 +2654,9 @@ class MobileMenuMixin:
         masqué, dans les valeurs montrées comme dans l'invite. Une variable
         d'environnement qui l'emporte sur une clé du fichier est nommée. Un
         fichier qui porte une ligne sans `=` n'est pas réécrit : run.py le
-        refuse, chaque ligne fautive est nommée par son numéro."""
+        refuse, chaque ligne fautive est nommée par son numéro.
+        UIA_NFC_CARD (mobile_uia.CARTE_NFC_ACTIVE) est montré, jamais
+        demandé : write_file garde la ligne que le fichier en porte."""
         chemin, fichier, _config = self._mobile_uia_config()
         print(f"  {t('Configuration file:')} {chemin}")
         sans_egal = mobile_uia.lines_without_equals(chemin)
@@ -2581,6 +2672,7 @@ class MobileMenuMixin:
             mobile_uia.PROJET,
             mobile_uia.SERIE,
             *mobile_uia.CLES_CLAVARDAGE,
+            mobile_uia.CARTE_NFC_ACTIVE,
         )
         for cle in cles:
             print(f"  {cle}={mobile_uia.shown(cle, fichier.get(cle, ''))}")

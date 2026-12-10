@@ -208,12 +208,13 @@ BUILD_STEPS = {
 # tâche en cours est le seul avancement qu'il donne.
 _RE_TACHE_GRADLE = re.compile(r"^> Task (?P<tache>:\S+)")
 # Les lignes de run.py : le bloc d'un scénario, une vérification qui
-# commence, son statut (« [OK] vérification — détail »), puis le résumé
-# final.
+# commence, son statut (« ✅ [OK] vérification — détail »), puis le résumé
+# final ; les deux derniers dans l'une ou l'autre langue, comme les lit
+# mobile_bench.parse_run_summary.
 _RE_SCENARIO = re.compile(r"^== (?P<scenario>\S+) — ")
 _RE_VERIFICATION = re.compile(r"^  ▸ (?P<verification>.+)$")
-_RE_STATUT = re.compile(r"^    \[(?P<statut>[^\]]+)\] (?P<reste>.+)$")
-_RE_RESUME = re.compile(r"^== Résumé / Summary\b")
+_RE_STATUT = mb.RE_RUN_STATUS
+_RE_RESUME = mb.RE_RUN_SUMMARY
 
 #: L'icône de chaque statut de vérification au tableau des résultats :
 #: None tant qu'elle tourne ; quand le run a fini sans lui donner de

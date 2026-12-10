@@ -56,9 +56,9 @@ frontière.
 | `mobile_adb.py`, `mobile_menu.py` | le menu Mobile : les appareils Android par adb, adb par Wi-Fi configuré par le câble ou appairé sans câble, les journaux du téléphone filtrés sur le Stream Deck ou l'application ERPLibre Home, copiés dans `private/mobile/` |
 | `mobile_bench.py` | le cœur pur du banc d'essai : noms, ports, URL, la conf Odoo et le `server.yml` de ntfy, `state.json` et `bench.env`, le choix de l'adresse LAN, la lecture du résumé de run.py |
 | `mobile_bench_server.py` | les bases PostgreSQL du banc, l'export du module, Odoo, les deux mandataires et ntfy en processus avec pidfiles et vérifications de santé |
-| `mobile_emulator.py` | les émulateurs Android du poste : SDK et outils, AVD lus dans leurs `.ini`, émulateurs en marche et leur processus, démarrage et arrêt, mode et moteur de rendu, vérifications de l'environnement, images système, création, suppression et effacement des données d'un AVD, l'application sur un émulateur prêt (ABI de l'APK, lancement, capture d'écran, page WebView du Play Store), les instantanés et la simulation du réseau et de la batterie par la console de l'émulateur, les entrées [17] à [31] du menu Mobile |
+| `mobile_emulator.py` | les émulateurs Android du poste : SDK et outils, AVD lus dans leurs `.ini`, émulateurs en marche et leur processus, démarrage et arrêt, mode et moteur de rendu, vérifications de l'environnement, images système, création, suppression et effacement des données d'un AVD, l'application sur un émulateur prêt (ABI de l'APK, lancement, capture d'écran, page WebView du Play Store), les instantanés et la simulation du réseau et de la batterie par la console de l'émulateur, les entrées [18] à [32] du menu Mobile |
 | `mobile_bench_phone.py` | le banc sur un appareil : variante d'APK, envoi de l'autorité, prérequis du push, plancher WebView, émulateurs, passages des scénarios et leurs journaux |
-| `mobile_bench_control.py`, `mobile_bench_tui.py` | la façade `Bench` et l'écran Textual qui la pilote, l'entrée [16] du menu Mobile |
+| `mobile_bench_control.py`, `mobile_bench_tui.py` | la façade `Bench` et l'écran Textual qui la pilote, l'entrée [17] du menu Mobile |
 | `ntfy_mobile.py` | les accès ntfy et le lien de configuration du push du clavardage |
 
 Les deux formulaires de déploiement — libvirt ici, Proxmox ailleurs — posent
@@ -78,9 +78,40 @@ verrou fige. `test_todo_deploy_form_lib.py` échoue si un formulaire redit un
 geste que le socle porte déjà — c'est ce qui empêche l'architecture de
 retomber en deux copies.
 
+## Tests uiautomator
+
+La section Tests uiautomator de `TODO › Exécution › Mobile` lance les
+scénarios de `test-uiautomator/run.py`, dans le dépôt de l'application
+mobile, sur le téléphone qu'elle choisit ; un scénario qui écrit, sur un
+serveur, sur le téléphone ou sur une carte, dit ce qu'il écrit et ne part
+que sur un oui. `[12] Lancer tous les scénarios` lance `run.py` sans nom
+de scénario, ce qui les lance tous sauf les semi-automatiques : `nfc_ui`
+en est, qui crée un modèle de carte NFC sur le téléphone, puis le
+supprime. Chaque lancement, banc d'essai compris, passe la langue du TODO
+à `run.py` par `UIA_LANG` (`fr` ou `en`) : sa sortie est dans cette seule
+langue, quoi que dise le fichier de configuration.
+
+`[13] Tests semi-automatiques (carte NFC)` lance `nfc_card`, qui demande
+une personne tenant une carte NFC de test. Il le dit d'abord : la carte
+reste loin du téléphone jusqu'à ce que le terminal dise de la tenir, car
+une carte près du téléphone fait proposer par Android un choix d'app ; le
+scénario attend d'abord la touche Entrée, lue sur le terminal même du
+TODO, puis chaque étape attend la carte au dos du téléphone 60 s au plus ;
+la carte est réécrite, jamais verrouillée ni effacée ; une note est créée
+sur le téléphone, puis supprimée. Il ne part que sur un oui. Le scénario
+n'agit que si
+`UIA_NFC_CARD` se lit allumé (`1`, `true`, `yes` ou `oui`) ; sinon, la
+commande propose de l'allumer pour ce lancement seulement, par
+l'environnement de `run.py` (`UIA_NFC_CARD=1`), et le fichier de
+configuration n'est jamais écrit. `[14] Configurer les tests` montre la
+clé sans la demander : pour la garder allumée, écrire `UIA_NFC_CARD=1`
+à la main dans le fichier. `run.py nfc_card --serial <série>`
+tourne dans le terminal, ses invites affichées au fil de l'eau, et son
+code de sortie reçoit la même ligne que les autres scénarios.
+
 ## Banc d'essai mobile
 
-`TODO › Exécution › Mobile › [16] Banc d'essai mobile (TUI)` ouvre un
+`TODO › Exécution › Mobile › [17] Banc d'essai mobile (TUI)` ouvre un
 écran Textual dans son propre processus. Il fait tourner sur cet ordinateur
 une pile de serveurs jetable pour les scénarios uiautomator de
 l'application mobile, que le téléphone joint par le Wi-Fi ; un passage ne
@@ -167,7 +198,7 @@ journal le plus récent de ce dossier.
 
 ## Émulateurs
 
-`TODO › Exécution › Mobile › [17] État des émulateurs` lit, sans rien
+`TODO › Exécution › Mobile › [18] État des émulateurs` lit, sans rien
 démarrer ni arrêter, une ligne par AVD du dossier des AVD
 (`$ANDROID_AVD_HOME`, sinon `~/.android/avd`) : API, ABI, Play Store, profil
 d'appareil, taille sur le disque ; ceux qui tournent viennent d'abord, avec
@@ -188,7 +219,7 @@ l'environnement — `/dev/kvm`, le SDK, `emulator`, `sdkmanager`,
 `/dev/dri/renderD*`), l'espace libre sous le SDK —, chaque échec avec le
 geste qui le corrige.
 
-`[18] Démarrer un émulateur` choisit un AVD arrêté, demande avec fenêtre ou
+`[19] Démarrer un émulateur` choisit un AVD arrêté, demande avec fenêtre ou
 sans, un démarrage à froid ou rapide et le mode de rendu : auto (sans
 `-gpu`, le `hw.gpu.mode` de l'AVD décide), matériel (`-gpu host`, le GPU de
 l'ordinateur par son pilote OpenGL, avec fenêtre seulement, par XWayland
@@ -198,16 +229,16 @@ seulement quand `DISPLAY` est posé) ou logiciel
 sinon auto. Il le lance détaché, son journal dans
 `private/mobile/emulators/<avd>.log` ; une ligne de progression suit le
 démarrage, et Ctrl+C rend la main au menu pendant qu'il continue de
-démarrer. `[19] Arrêter un émulateur` l'arrête par sa console
+démarrer. `[20] Arrêter un émulateur` l'arrête par sa console
 (`adb emu kill`), attend son processus, puis envoie SIGTERM à ce seul PID
-une fois que `ps` montre qu'il porte encore cet AVD. `[20] Redémarrer un
+une fois que `ps` montre qu'il porte encore cet AVD. `[21] Redémarrer un
 émulateur` l'arrête et le relance avec les options de son dernier
 démarrage, mode de rendu compris, ou les demande ; un mode matériel
 retenu qui ne peut pas servir (sans fenêtre, ou Wayland sans XWayland)
-cède la place à auto, ce qu'il dit. `[21] Arrêter tous les émulateurs`
+cède la place à auto, ce qu'il dit. `[22] Arrêter tous les émulateurs`
 demande d'abord.
 
-`[22] Créer un émulateur` n'impose aucun profil d'appareil : il copie le
+`[23] Créer un émulateur` n'impose aucun profil d'appareil : il copie le
 téléphone de référence, le seul prêt en USB, sinon le seul en Wi-Fi adb ;
 un émulateur ne l'est jamais. Avec plusieurs téléphones ou aucun, il liste
 les téléphones joignables (modèle, numéro de série réduit à ses 4 derniers
@@ -230,11 +261,11 @@ partition de données, chacun avec un défaut sur Entrée ; `avdmanager create
 avd` tourne sans le terminal, puis `config.ini` reçoit la mémoire, la
 partition de données et `hw.mainKeys=no`. La navigation se pose par
 `cmd overlay` au premier démarrage prêt lancé par le menu.
-`[23] Télécharger une image système` montre l'identifiant du paquet, sa
+`[24] Télécharger une image système` montre l'identifiant du paquet, sa
 taille d'après le cache de sdkmanager et l'espace libre, demande, puis
 laisse `sdkmanager` au terminal, qui demande une licence pas encore
-acceptée. `[24] Supprimer un émulateur`
-(`avdmanager delete avd`) et `[25] Effacer les données d'un émulateur`
+acceptée. `[25] Supprimer un émulateur`
+(`avdmanager delete avd`) et `[26] Effacer les données d'un émulateur`
 (`emulator -wipe-data`) ne prennent qu'un AVD arrêté, et seulement une fois
 son nom retapé ; l'effacement le lance avec son mode de rendu retenu, avec
 le même repli sur auto. Seuls les numéros de série `emulator-<port>` reçoivent une
@@ -243,18 +274,18 @@ commande. Un téléphone ne reçoit les commandes de lecture qui le décrivent
 création.
 
 La section Application sur un émulateur vise un émulateur prêt, le seul
-pris d'office. `[26] Installer l'application sur un émulateur` installe
+pris d'office. `[27] Installer l'application sur un émulateur` installe
 l'APK de débogage
 (`mobile/erplibre_home_mobile/android/app/build/outputs/apk/debug/app-debug.apk`)
 par `adb install -r` seul, qui garde les données de l'application, une
 fois qu'il porte les bibliothèques natives de l'ABI de l'émulateur
 (`lib/x86_64/`), ce que donne une compilation `ALL_ABIS=1` ; sinon il dit
 comment en compiler un et propose la compilation. Une application signée
-par une autre clé n'est jamais désinstallée. `[27] Lancer l'application
+par une autre clé n'est jamais désinstallée. `[28] Lancer l'application
 sur un émulateur` lance `am start -n ca.erplibre.home/.MainActivity`.
-`[28] Capture d'écran d'un émulateur` enregistre
+`[29] Capture d'écran d'un émulateur` enregistre
 `private/mobile/screenshots/<avd>-<horodatage>.png` (dossier 0700, fichier
-0600) et affiche son chemin. `[29] WebView d'un émulateur` montre la
+0600) et affiche son chemin. `[30] WebView d'un émulateur` montre la
 version de WebView face au minimum de l'application ; sur une image avec
 Play Store, il ouvre sur l'émulateur la page WebView du Play Store, qui
 demande une fois de se connecter à un compte Google ; sans Play Store,
@@ -262,12 +293,12 @@ l'image ne peut pas mettre sa WebView à jour, et une image
 `google_apis_playstore` est l'issue.
 
 La section Instantanés et simulation vise elle aussi un émulateur prêt.
-`[30] Instantanés d'un émulateur` liste les instantanés de sa console
+`[31] Instantanés d'un émulateur` liste les instantanés de sa console
 (`adb emu avd snapshot list`) et celui chargé dans la session, puis en
 enregistre un (`avd snapshot save`) sous un nom de lettres, chiffres, `_`
 et `-`, en charge un (`avd snapshot load`) après un oui, et n'en remplace
 ou n'en supprime un (`avd snapshot delete`) qu'une fois son nom retapé.
-`[31] Simuler réseau et batterie sur un émulateur` montre mode avion,
+`[32] Simuler réseau et batterie sur un émulateur` montre mode avion,
 Wi-Fi, données mobiles, débit, latence, niveau de batterie et chargeur,
 puis allume ou coupe le Wi-Fi et les données (`svc wifi`, `svc data`),
 active ou désactive le mode avion (`cmd connectivity airplane-mode`), pose
