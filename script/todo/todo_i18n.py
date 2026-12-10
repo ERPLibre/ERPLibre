@@ -13876,6 +13876,14 @@ TRANSLATIONS = {
         "fr": "La page « Contactez-nous » a déjà son formulaire.",
         "en": "The contact page already has its form.",
     },
+    "The website module is not installed in": {
+        "fr": "Le module website n'est pas installé dans",
+        "en": "The website module is not installed in",
+    },
+    "Outdated website copy replaced by its module view:": {
+        "fr": "Copie de site périmée, remplacée par la vue de son module :",
+        "en": "Outdated website copy replaced by its module view:",
+    },
     "Contact page": {
         "fr": "Page « Contactez-nous »",
         "en": "Contact page",

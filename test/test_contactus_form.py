@@ -140,6 +140,104 @@ class TestTheShellScripts(unittest.TestCase):
             self.assertEqual(repair.main(["-d", "db"]), 1)
 
 
+class Vue:
+    """Une vue d'extension réduite à son nom et à un remplacement xpath."""
+
+    def __init__(self, nom, cible, contenu):
+        self.nom, self.cible, self.contenu = nom, cible, contenu
+
+
+def appliquer(vue, arbre):
+    from lxml import etree
+
+    noeuds = arbre.xpath(vue.cible)
+    if not noeuds:
+        raise ValueError(f"Element {vue.cible} cannot be located")
+    noeuds[0].getparent().replace(noeuds[0], etree.fromstring(vue.contenu))
+    return arbre
+
+
+class TestTheBakeChain(unittest.TestCase):
+    """L'extension de site périmée cède la place à la vue de son module."""
+
+    def setUp(self):
+        from lxml import etree
+
+        self.source = etree.fromstring(PAGE)
+        self.form = Vue(
+            "x_form",
+            "//div[@name='mail_button']",
+            '<form id="contactus_form"><input name="name"/></form>',
+        )
+        self.module = Vue(
+            "x_crm_module",
+            "//input[@name='name']",
+            '<input name="contact_name"/>',
+        )
+        # La copie de site d'une version plus ancienne vise encore le bouton
+        # que l'extension précédente a déjà remplacé.
+        self.perimee = Vue(
+            "x_crm_site", "//div[@name='mail_button']", "<p>ancien</p>"
+        )
+
+    def test_a_stale_site_copy_falls_back_to_its_module_view(self):
+        perimees = []
+        arbre = bake.apply_chain(
+            "page",
+            self.source,
+            {"page": [self.form], self.form: [self.perimee]},
+            appliquer,
+            lambda vue: self.module if vue is self.perimee else None,
+            perimees,
+        )
+        self.assertTrue(arbre.xpath("//input[@name='contact_name']"))
+        self.assertFalse(arbre.xpath("//p[.='ancien']"))
+        self.assertEqual(perimees, [(self.perimee, self.module)])
+
+    def test_without_a_module_view_the_error_stands(self):
+        with self.assertRaises(ValueError):
+            bake.apply_chain(
+                "page",
+                self.source,
+                {"page": [self.form], self.form: [self.perimee]},
+                appliquer,
+                lambda vue: None,
+                [],
+            )
+
+    def test_a_valid_chain_applies_unchanged(self):
+        perimees = []
+        arbre = bake.apply_chain(
+            "page",
+            self.source,
+            {"page": [self.form], self.form: [self.module]},
+            appliquer,
+            lambda vue: None,
+            perimees,
+        )
+        self.assertTrue(arbre.xpath("//input[@name='contact_name']"))
+        self.assertEqual(perimees, [])
+
+    def test_the_shell_script_carries_the_chain(self):
+        script = bake.build_script(False)
+        self.assertIn("def apply_chain(", script)
+        self.assertNotIn("_apply_view_inheritance(source", script)
+
+    def test_without_website_the_bake_does_nothing(self):
+        with mock.patch.object(
+            bake.report, "database_version", return_value="14.0"
+        ), mock.patch.object(
+            bake.report, "module_installed", return_value=False
+        ), mock.patch.object(
+            bake, "run"
+        ) as run, mock.patch(
+            "builtins.print"
+        ) as sortie:
+            self.assertEqual(bake.main(["-d", "test_db", "--apply"]), 0)
+        run.assert_not_called()
+        self.assertTrue(sortie.call_args[0][0].startswith("ℹ"))
+
+
 class TestTheMigrationRunsIt(unittest.TestCase):
     def test_the_bake_comes_before_openupgrade_15(self):
         chemin = os.path.join(
@@ -175,6 +273,8 @@ class TestTheMessagesAreTranslated(unittest.TestCase):
             "The contact form repair needs Odoo 16 or later:",
             "Dry-run. Add --apply to write the form into the page of",
             "Form written into the contact page of",
+            "The website module is not installed in",
+            "Outdated website copy replaced by its module view:",
         ):
             entree = todo_i18n.TRANSLATIONS.get(cle)
             self.assertIsNotNone(entree, cle)

@@ -278,11 +278,7 @@ resultat = {"sites": [], "warnings": [], "placeholders": []}
 
 SCRIPT_BODY = r"""
 View = env["ir.ui.view"].sudo().with_context(active_test=False)
-mains = list(getattr(env["theme.utils"], "_header_templates", None)
-             or DATA["mains"])
 defaut = DATA["default"]
-existantes = set(View.search(
-    [("key", "=like", "website.template_header_%%")]).mapped("key"))
 
 
 def effectives(site, lst_key):
@@ -404,6 +400,12 @@ def reste_demo(site):
 
 
 try:
+    # Dans le try : une lecture qui échoue rend une erreur au rapport,
+    # pas une trace sur la sortie.
+    mains = list(getattr(env["theme.utils"], "_header_templates", None)
+                 or DATA["mains"])
+    existantes = set(View.search(
+        [("key", "=like", "website.template_header_%%")]).mapped("key"))
     for site in env["website"].search([]):
         source = (DATA["source"] or {}).get(str(site.id))
         actions = []
@@ -518,7 +520,7 @@ def run(database, version, settings, data):
     for ligne in done.stdout.splitlines():
         if ligne.startswith(SENTINEL):
             return json.loads(ligne[len(SENTINEL) :])
-    return {"error": (done.stderr or done.stdout).strip()[-800:]}
+    return {"error": report.shell_failure(done.stderr or done.stdout)}
 
 
 def print_result(rapport):
@@ -564,6 +566,12 @@ def main(argv=None):
         return 2
     if int(version.split(".")[0]) < FIRST_VERSION:
         print(f"ℹ {t('The header repair needs Odoo 17 or later:')} {version}.")
+        return 0
+    if not report.module_installed(args.database, "website"):
+        print(
+            f"ℹ {t('The website module is not installed in')}"
+            f" '{args.database}'."
+        )
         return 0
     source_version, etat = (None, None)
     if args.source:
