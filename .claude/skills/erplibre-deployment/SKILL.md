@@ -76,12 +76,17 @@ rebond, passée en `-J` à ssh comme à rsync).
 `script/deployment/erplibre_dist.py --racine <checkout> --sortie <dossier>`
 fait d'un ERPLibre installé UN dossier qui s'installe sans index : arbre
 Odoo tiré de chaque commit figé par `git archive`, sans module
-propriétaire, une roue par dépendance avec leur empreinte, et une épreuve
-finale (venv neuf `--no-index --require-hashes`, `base` initialisé). Il
+propriétaire, une roue par dépendance avec leur empreinte, le contrat
+Set-OPS `setops-app.yml` (interpréteur que `mise lock` verrouille, paquets
+Debian que lient les roues compilées), et une épreuve finale (venv neuf
+sur CET interpréteur, `--no-index --require-hashes`, profil
+`odoo<v>_base` de `conf/module_list_image_db_odoo.json` initialisé). Il
+exige mise et se construit sur le système de la cible (Debian 13). Il
 refuse un projet qui suit sa branche : `make repo_configure_all FREEZE=1`
 d'abord, ou `--figer`. `script/deployment/erplibre_serve.py --port <port>
 --etat <dossier>` lance l'Odoo du livrable depuis les variables libpq de
-l'hôte. Détail : `script/deployment/README.md`.
+l'hôte ; `--venv-courant` sert par le venv qui le lance (celui que pose
+Set-OPS). Détail : `script/deployment/README.md`.
 
 ## Set-OPS
 

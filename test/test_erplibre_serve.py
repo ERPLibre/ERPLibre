@@ -11,6 +11,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from script.deployment import erplibre_serve as S
 
@@ -208,6 +209,52 @@ class LeDemarrage(unittest.TestCase):
         self.assertEqual(1, len(remplace))
         self.assertEqual(
             0o600, (self.etat / "odoo.conf").stat().st_mode & 0o777
+        )
+
+    def venv(self, prefix="/v", base="/py", version="3.12.16"):
+        """Le lanceur croit tourner dans un venv de `prefix`, sur `version`,
+        dont l'interpréteur existe."""
+        (self.d / "venv" / "bin").mkdir(parents=True, exist_ok=True)
+        (self.d / "venv" / "bin" / "python3").write_text("")
+        for cible, valeur in (
+            ("sys.prefix", prefix),
+            ("sys.base_prefix", base),
+            ("sys.executable", str(self.d / "venv" / "bin" / "python3")),
+            ("platform.python_version", lambda: version),
+        ):
+            rustine = mock.patch(cible, valeur)
+            rustine.start()
+            self.addCleanup(rustine.stop)
+
+    def test_the_current_venv_serves_when_asked(self):
+        """L'hôte a posé son venv ailleurs : `.venv.<couple>` n'existe pas."""
+        S.chemins(self.racine, S.versions(self.racine))[0].unlink()
+        self.venv()
+        code, joues, remplace = self.lance(options=("--venv-courant",))
+        self.assertEqual(0, code)
+        attendu = str(self.d / "venv" / "bin" / "python3")
+        self.assertEqual(attendu, joues[-1][0])
+        self.assertEqual(attendu, remplace[0][0])
+
+    def test_the_current_venv_must_be_a_venv_of_the_couple_s_python(self):
+        for prefix, version in (("/py", "3.12.16"), ("/v", "3.13.5")):
+            with self.subTest(prefix=prefix, version=version):
+                self.venv(prefix=prefix, version=version)
+                code, joues, remplace = self.lance(
+                    options=("--venv-courant",)
+                )
+                self.assertEqual(2, code)
+                self.assertEqual(([], []), (joues, remplace))
+
+    def test_the_couple_s_python_comes_from_the_registry_first(self):
+        v = S.Versions("odoo18.0_python3.12.16", "18.0")
+        self.assertEqual("3.12.16", S.version_python(self.racine, v))
+        (self.racine / S.CONF_VERSIONS).write_text(
+            json.dumps({v.couple: {"python_version": "3.12.99"}})
+        )
+        self.assertEqual("3.12.99", S.version_python(self.racine, v))
+        self.assertEqual(
+            "", S.version_python(self.racine, S.Versions("odoo18.0", "18.0"))
         )
 
     def test_the_option_replaces_the_image_profile(self):

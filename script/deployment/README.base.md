@@ -36,6 +36,11 @@ otherwise, and REFUSES an empty database that its state
 directory had already initialised: a restore that did not happen must not be
 covered by a fresh database.
 
+It runs Odoo with `.venv.<pair>` of the checkout. `--venv-courant` uses the
+venv that runs the launcher instead, for a host that lays its own venv (the
+Set-OPS role names it after the interpreter); it refuses an interpreter that
+is not a venv's, or not the pair's Python.
+
 <!-- [fr] -->
 # erplibre_serve.py — démarrer un ERPLibre hébergé
 
@@ -54,6 +59,11 @@ de la base de référence d'ERPLibre ; `--profil` le remplace —, migre quand l
 code a changé, sert sinon, et REFUSE une base vide que son dossier d'état avait déjà
 initialisée : une restauration qui n'a pas eu lieu ne doit pas être couverte
 par une base neuve.
+
+Il lance Odoo par le `.venv.<couple>` du dépôt. `--venv-courant` prend à la
+place le venv qui exécute le lanceur, pour un hôte qui pose son propre venv
+(le rôle de Set-OPS le nomme d'après l'interpréteur) ; il refuse un
+interpréteur qui n'est pas celui d'un venv, ou pas le Python du couple.
 
 <!-- [en] -->
 With a remote database (the `distant` mode of an SSH deployment,
@@ -130,10 +140,17 @@ commit with `git archive` (no `.git`, no uncommitted or ignored file) and
 without proprietary modules (OPL-1, OEEL-1, « Other proprietary »), one wheel
 per dependency in `roues/` (those installed from git included) with
 `requirements.lock.txt` naming each by its sha256, ERPLibre's version files, a `config.conf` whose `addons_path` is
-relative, the `erplibre_serve.py` launcher, and `PROVENANCE.lock` (the
-commit of each project and the excluded modules). The build ends with a
-proof: a fresh venv installed with `--no-index --require-hashes` must
-initialise the profile in a throwaway database. The bundle carries
+relative, the `erplibre_serve.py` launcher, `PROVENANCE.lock` (the
+commit of each project, the excluded modules and the interpreter), and
+`setops-app.yml`, the Set-OPS application contract. The contract declares
+the interpreter that `mise lock` pins for the pair's Python — a
+python-build-standalone archive for x86_64 glibc, named by its sha256 —,
+the wheels and their lock, the Debian packages of the libraries that the
+compiled wheels link (`ldd`, then `dpkg -S`; a library not found refuses the
+build), and the service command. The build ends with a proof: a fresh venv
+on that interpreter — downloaded once into `~/.cache/erplibre-dist`, its sum
+checked —, installed with `--no-index --require-hashes`, must initialise the
+profile in a throwaway database. The bundle carries
 `conf/module_list_image_db_odoo.json`, and a profile module it lacks (excluded
 for its licence, or from a project outside the groups) refuses the build. Wheels built from source link the
 build host's libraries (libpq, libldap…): the target runs the same system.
@@ -171,10 +188,17 @@ propriétaires (OPL-1, OEEL-1, « Other proprietary »), une roue par dépendanc
 dans `roues/` (celles installées depuis git comprises) avec
 `requirements.lock.txt` qui nomme chacune par son sha256,
 les fichiers de version d'ERPLibre, un `config.conf` dont l'`addons_path` est
-relatif, le lanceur `erplibre_serve.py`, et `PROVENANCE.lock` (le commit de
-chaque projet et les modules exclus). La construction finit par une épreuve :
-un venv neuf, installé en `--no-index --require-hashes`, doit initialiser
-le profil dans une base jetable. Le livrable porte
+relatif, le lanceur `erplibre_serve.py`, `PROVENANCE.lock` (le commit de
+chaque projet, les modules exclus et l'interpréteur), et `setops-app.yml`, le
+contrat d'application de Set-OPS. Le contrat déclare l'interpréteur que
+`mise lock` verrouille pour le Python du couple — une archive
+python-build-standalone x86_64 glibc, nommée par son sha256 —, les roues et
+leur verrou, les paquets Debian des bibliothèques que lient les roues
+compilées (`ldd`, puis `dpkg -S` ; une bibliothèque introuvable fait refuser
+la construction), et la commande de service. La construction finit par une
+épreuve : un venv neuf sur cet interpréteur — téléchargé une fois dans
+`~/.cache/erplibre-dist`, somme vérifiée —, installé en `--no-index
+--require-hashes`, doit initialiser le profil dans une base jetable. Le livrable porte
 `conf/module_list_image_db_odoo.json`, et un module du profil qui lui manque
 (exclu pour sa licence, ou d'un projet hors des groupes) fait refuser la
 construction. Les roues construites depuis les sources lient

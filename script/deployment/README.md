@@ -23,6 +23,11 @@ otherwise, and REFUSES an empty database that its state
 directory had already initialised: a restore that did not happen must not be
 covered by a fresh database.
 
+It runs Odoo with `.venv.<pair>` of the checkout. `--venv-courant` uses the
+venv that runs the launcher instead, for a host that lays its own venv (the
+Set-OPS role names it after the interpreter); it refuses an interpreter that
+is not a venv's, or not the pair's Python.
+
 With a remote database (the `distant` mode of an SSH deployment,
 `script/remote/erplibre_base.py`), the systemd unit runs this launcher as the
 service account, with `EnvironmentFile=/etc/erplibre/erplibre.env` (root,
@@ -70,10 +75,17 @@ commit with `git archive` (no `.git`, no uncommitted or ignored file) and
 without proprietary modules (OPL-1, OEEL-1, « Other proprietary »), one wheel
 per dependency in `roues/` (those installed from git included) with
 `requirements.lock.txt` naming each by its sha256, ERPLibre's version files, a `config.conf` whose `addons_path` is
-relative, the `erplibre_serve.py` launcher, and `PROVENANCE.lock` (the
-commit of each project and the excluded modules). The build ends with a
-proof: a fresh venv installed with `--no-index --require-hashes` must
-initialise the profile in a throwaway database. The bundle carries
+relative, the `erplibre_serve.py` launcher, `PROVENANCE.lock` (the
+commit of each project, the excluded modules and the interpreter), and
+`setops-app.yml`, the Set-OPS application contract. The contract declares
+the interpreter that `mise lock` pins for the pair's Python — a
+python-build-standalone archive for x86_64 glibc, named by its sha256 —,
+the wheels and their lock, the Debian packages of the libraries that the
+compiled wheels link (`ldd`, then `dpkg -S`; a library not found refuses the
+build), and the service command. The build ends with a proof: a fresh venv
+on that interpreter — downloaded once into `~/.cache/erplibre-dist`, its sum
+checked —, installed with `--no-index --require-hashes`, must initialise the
+profile in a throwaway database. The bundle carries
 `conf/module_list_image_db_odoo.json`, and a profile module it lacks (excluded
 for its licence, or from a project outside the groups) refuses the build. Wheels built from source link the
 build host's libraries (libpq, libldap…): the target runs the same system.

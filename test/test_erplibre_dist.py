@@ -4,13 +4,17 @@
 """erplibre-dist : un ERPLibre installé devient un dépôt livrable, figé, sans
 module propriétaire, installable hors ligne."""
 
+import hashlib
+import io
 import json
 import os
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest import mock
 
@@ -31,6 +35,44 @@ GIT = [
     "-c",
     "init.defaultBranch=principale",
 ]
+
+
+VERSION_PY = "3.12.16"
+# Une publication inventée : la forme est celle de python-build-standalone.
+PUB = "20991231"
+URL_PY = (
+    "https://github.com/astral-sh/python-build-standalone/releases/download/"
+    f"{PUB}/cpython-{VERSION_PY}%2B{PUB}"
+    "-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz"
+)
+
+
+def archive_python(chemin: Path) -> str:
+    """Une archive à la forme de python-build-standalone, réduite à son
+    `python/bin/python3` ; rend sa somme."""
+    with tarfile.open(chemin, "w:gz") as tar:
+        donnees = b"#!/bin/false\n"
+        info = tarfile.TarInfo("python/bin/python3")
+        info.size, info.mode = len(donnees), 0o755
+        tar.addfile(info, io.BytesIO(donnees))
+    return hashlib.sha256(chemin.read_bytes()).hexdigest()
+
+
+def verrou_mise(somme: str, version=VERSION_PY, url=URL_PY) -> str:
+    """Un `mise.lock` tel que `mise lock --platform linux-x64` l'écrit."""
+    return (
+        f'[[tools.python]]\nversion = "{version}"\nbackend = "core:python"\n\n'
+        '[tools.python."platforms.linux-x64"]\n'
+        f'checksum = "sha256:{somme}"\nurl = "{url}"\n'
+        'provenance = "github-attestations"\n'
+    )
+
+
+LDD = (
+    "\tlinux-vdso.so.1 (0x00007ffd00000000)\n"
+    "\tlibpq.so.5 => /usr/lib/x86_64-linux-gnu/libpq.so.5 (0x1)\n"
+    "\tlibc.so.6 => /usr/lib/x86_64-linux-gnu/libc.so.6 (0x2)\n"
+)
 
 
 def depot(chemin: Path, fichiers: dict) -> str:
@@ -257,6 +299,59 @@ class LesPieces(unittest.TestCase):
         self.assertNotEqual(a.splitlines()[0], b.splitlines()[0])
 
 
+class LeVerrouDeMise(unittest.TestCase):
+    """`mise.lock` lu sans mise : la seule entrée admise est l'archive
+    python-build-standalone de la version, pour x86_64 glibc."""
+
+    SOMME = "0" * 64
+
+    def test_the_written_format_reads(self):
+        i = X.lire_verrou_mise(verrou_mise(self.SOMME), VERSION_PY)
+        self.assertEqual((VERSION_PY, URL_PY, self.SOMME), i[:3])
+        self.assertEqual("github-attestations", i.provenance)
+        self.assertEqual(
+            f"cpython-{VERSION_PY}+{PUB}-x86_64-unknown-linux-gnu"
+            "-install_only_stripped.tar.gz",
+            i.nom,
+        )
+
+    def test_a_nested_platform_table_reads_too(self):
+        texte = (
+            f'[[tools.python]]\nversion = "{VERSION_PY}"\n'
+            "[tools.python.platforms.linux-x64]\n"
+            f'checksum = "sha256:{self.SOMME}"\nurl = "{URL_PY}"\n'
+        )
+        self.assertEqual(URL_PY, X.lire_verrou_mise(texte, VERSION_PY).url)
+
+    def test_every_other_entry_refuses(self):
+        autre_pub = URL_PY.replace(f"download/{PUB}", "download/20990101")
+        cas = {
+            "version absente": verrou_mise(self.SOMME, version="3.12.15"),
+            "somme hors sha256": verrou_mise("md5:" + "0" * 32),
+            "saveur complète": verrou_mise(
+                self.SOMME, url=URL_PY.replace("_stripped", "")
+            ),
+            "autre architecture": verrou_mise(
+                self.SOMME, url=URL_PY.replace("x86_64-unknown", "aarch64-unknown")
+            ),
+            "autre hôte": verrou_mise(
+                self.SOMME, url=URL_PY.replace("github.com", "github.invente.test")
+            ),
+            "publication incohérente": verrou_mise(self.SOMME, url=autre_pub),
+            "url d'une autre version": verrou_mise(
+                self.SOMME, url=URL_PY.replace("3.12.16", "3.12.15")
+            ),
+            "plateforme absente": verrou_mise(self.SOMME).replace(
+                "linux-x64", "macos-arm64"
+            ),
+            "toml cassé": "[[tools.python",
+        }
+        for nom, texte in cas.items():
+            with self.subTest(nom):
+                with self.assertRaises(ValueError):
+                    X.lire_verrou_mise(texte, VERSION_PY)
+
+
 class LaConstruction(unittest.TestCase):
     """De bout en bout sur un faux ERPLibre aux VRAIS dépôts git, un faux
     exécuteur à la place de pip et d'Odoo."""
@@ -312,7 +407,23 @@ class LaConstruction(unittest.TestCase):
             "aaa-1.0-py3-none-any.whl",
             "bbb-2.0-cp312-cp312-linux_x86_64.whl",
             "ccc-3.0-py3-none-any.whl",
+            "ddd-4.0-cp312-cp312-manylinux_2_17_x86_64.whl",
         ]
+        self.gel += "ddd==4.0\n"
+        self.archive = self.d / "pbs.tar.gz"
+        self.somme = archive_python(self.archive)
+        self.verrou = verrou_mise(self.somme)
+        self.ldd = LDD
+        self.version_rendue = VERSION_PY
+        self.cache = self.d / "cache"
+        self.telecharges = []
+        rustine = mock.patch.object(X, "_mise", return_value="mise")
+        rustine.start()
+        self.addCleanup(rustine.stop)
+
+    def telecharger(self, url, chemin):
+        self.telecharges.append(url)
+        shutil.copy(self.archive, chemin)
 
     def images(self, modules):
         """Le profil du faux ERPLibre : l'image odoo18.0_base."""
@@ -337,10 +448,35 @@ class LaConstruction(unittest.TestCase):
                 dossier = Path(argv[argv.index("-w") + 1])
                 dossier.mkdir(parents=True, exist_ok=True)
                 for nom in self.roues:
-                    (dossier / nom).write_bytes(nom.encode())
+                    with zipfile.ZipFile(dossier / nom, "w") as z:
+                        z.writestr(f"{nom[:3]}/__init__.py", "")
+                        if "x86_64" in nom:
+                            z.writestr(f"{nom[:3]}/_c.cpython-312.so", "")
                 return subprocess.CompletedProcess(argv, 0, "", "")
-            if "-c" in argv and "_base_executable" in argv[-1]:
-                return subprocess.CompletedProcess(argv, 0, "/py\n", "")
+            if argv[:2] == ["mise", "lock"]:
+                (Path(_k["cwd"]) / "mise.lock").write_text(self.verrou)
+                return subprocess.CompletedProcess(argv, 0, "", "")
+            if argv[0] == "ldd":
+                return subprocess.CompletedProcess(argv, 0, self.ldd, "")
+            if argv[:2] == ["dpkg", "-S"]:
+                paquet = {"libpq": "libpq5", "libc.": "libc6"}
+                lignes = [
+                    f"{nom}:amd64: {chemin}"
+                    for chemin in argv[2:]
+                    for cle, nom in paquet.items()
+                    if cle in chemin
+                ]
+                return subprocess.CompletedProcess(
+                    argv, 0, "\n".join(lignes) + "\n", ""
+                )
+            if argv[0] == "dpkg-query":
+                return subprocess.CompletedProcess(
+                    argv, 0, "libc6\trequired\nlibpq5\toptional\n", ""
+                )
+            if "-c" in argv and "python_version" in argv[-1]:
+                return subprocess.CompletedProcess(
+                    argv, 0, self.version_rendue + "\n", ""
+                )
             if "--stop-after-init" in argv:
                 return subprocess.CompletedProcess(argv, odoo_rc, "", "boum")
             return subprocess.CompletedProcess(argv, 0, "", "")
@@ -368,7 +504,7 @@ class LaConstruction(unittest.TestCase):
         self.assertTrue((s / "odoo18.0/addons/Org_fige/L").is_file())
         self.assertFalse((s / "script/Org_outil").exists())
         verrou = (s / "requirements.lock.txt").read_text().splitlines()
-        self.assertEqual(3, len(verrou))
+        self.assertEqual(4, len(verrou))
         self.assertTrue(all("--hash=sha256:" in ligne for ligne in verrou))
         requis = (s / "requirements.txt").read_text()
         self.assertIn("ccc @ git+", requis)
@@ -430,7 +566,87 @@ class LaConstruction(unittest.TestCase):
 
     def test_a_dependency_without_its_wheel_is_an_ecart(self):
         self.roues = self.roues[:2]
-        self.assertEqual(["3 dépendances mais 2 roues"], self.construit())
+        self.assertEqual(["4 dépendances mais 2 roues"], self.construit())
+
+    def test_the_contract_declares_the_locked_interpreter(self):
+        self.assertEqual([], self.construit())
+        contrat = (self.sortie / X.CONTRAT).read_text()
+        self.assertIn(f'version_runtime: "{VERSION_PY}"', contrat)
+        self.assertIn(f"interpreteur_sha256: {self.somme}", contrat)
+        self.assertIn("roues_verrou: requirements.lock.txt", contrat)
+        self.assertIn("--venv-courant --port {port}", contrat)
+        provenance = (self.sortie / "PROVENANCE.lock").read_text()
+        self.assertIn(f"interpreteur\t{URL_PY}\tsha256:{self.somme}", provenance)
+
+    def test_the_contract_names_what_compiled_wheels_link(self):
+        """libpq5 reste ; libc6 est de priorité « required », toujours là ;
+        la roue manylinux embarque ses bibliothèques et n'est pas lue."""
+        self.assertEqual([], self.construit())
+        contrat = (self.sortie / X.CONTRAT).read_text()
+        self.assertIn("paquets:\n  - libpq5\n", contrat)
+        self.assertNotIn("libc6", contrat)
+        lus = [j[1] for j in self.joues if j[0] == "ldd"]
+        self.assertEqual(1, len(lus))
+        self.assertIn("bbb-2.0", lus[0])
+
+    def test_a_library_the_build_host_lacks_refuses(self):
+        self.ldd = "\tlibldap.so.2 => not found\n"
+        ecarts = self.construit()
+        self.assertEqual(1, len(ecarts))
+        self.assertIn("bibliothèque système", ecarts[0])
+        self.assertIn("libldap.so.2", ecarts[0])
+        self.assertFalse((self.sortie / X.CONTRAT).exists())
+
+    def test_an_interpreter_mise_cannot_lock_refuses_before_any_copy(self):
+        for verrou in (
+            verrou_mise(self.somme, version="3.12.15"),
+            verrou_mise("abc"),
+            verrou_mise(self.somme, url=URL_PY.replace("_stripped", "")),
+        ):
+            with self.subTest(verrou=verrou[:60]):
+                self.verrou = verrou
+                ecarts = self.construit()
+                self.assertEqual(1, len(ecarts))
+                self.assertIn("interpréteur", ecarts[0])
+                self.assertFalse(self.sortie.exists())
+
+    def test_without_mise_nothing_is_built(self):
+        with mock.patch.object(X, "_mise", return_value=None):
+            ecarts = self.construit()
+        self.assertEqual(["interpréteur : mise absent : il verrouille"
+                          " l'interpréteur"], ecarts)
+
+    def test_the_proof_runs_on_the_declared_interpreter(self):
+        self.assertEqual([], self.eprouve())
+        venv = [j for j in self.joues if j[1:3] == ["-m", "venv"]]
+        self.assertTrue(venv[0][0].endswith("python/bin/python3"))
+        self.assertEqual([URL_PY], self.telecharges)
+        self.assertTrue((self.cache / X.Interpreteur(
+            VERSION_PY, URL_PY, self.somme, "").nom).is_file())
+        self.assertEqual([], self.eprouve())
+        self.assertEqual([URL_PY], self.telecharges, "le cache sert")
+
+    def test_an_interpreter_of_another_version_fails_the_proof(self):
+        self.version_rendue = "3.12.15"
+        ecarts = self.eprouve()
+        self.assertEqual(1, len(ecarts))
+        self.assertIn("3.12.15", ecarts[0])
+        self.assertFalse(any(j[1:3] == ["-m", "venv"] for j in self.joues))
+
+    def test_a_cached_archive_whose_sum_differs_is_fetched_again(self):
+        nom = X.Interpreteur(VERSION_PY, URL_PY, self.somme, "").nom
+        self.cache.mkdir()
+        (self.cache / nom).write_bytes(b"altere")
+        self.assertEqual([], self.eprouve())
+        self.assertEqual([URL_PY], self.telecharges)
+        self.assertEqual(self.archive.read_bytes(), (self.cache / nom).read_bytes())
+
+    def test_a_download_whose_sum_differs_is_refused_and_not_cached(self):
+        self.archive.write_bytes(b"autre chose")
+        ecarts = self.eprouve()
+        self.assertEqual(1, len(ecarts))
+        self.assertIn("somme", ecarts[0])
+        self.assertEqual([], list(self.cache.iterdir()))
 
     def test_an_output_overlapping_the_checkout_is_refused(self):
         temoin = self.racine / "odoo18.0" / "odoo" / "odoo-bin"
@@ -456,13 +672,18 @@ class LaConstruction(unittest.TestCase):
         self.assertEqual("ref", (self.sortie / ".git" / "HEAD").read_text())
         self.assertFalse((self.sortie / "perime.txt").exists())
 
-    def test_the_proof_installs_offline_and_drops_its_base(self):
-        ecarts = X.construire(
+    def eprouve(self, **kw):
+        return X.construire(
             self.racine,
             self.sortie,
-            executer=self.executer(),
+            executer=self.executer(**kw),
             dire=lambda *_a: None,
+            cache=self.cache,
+            telecharger=self.telecharger,
         )
+
+    def test_the_proof_installs_offline_and_drops_its_base(self):
+        ecarts = self.eprouve()
         self.assertEqual([], ecarts)
         installe = [j for j in self.joues if "install" in j]
         self.assertTrue(installe)
@@ -505,12 +726,7 @@ class LaConstruction(unittest.TestCase):
         self.assertIn("odoo18.0_base", ecarts[0])
 
     def test_a_failed_proof_is_an_ecart_and_still_drops_its_base(self):
-        ecarts = X.construire(
-            self.racine,
-            self.sortie,
-            executer=self.executer(odoo_rc=1),
-            dire=lambda *_a: None,
-        )
+        ecarts = self.eprouve(odoo_rc=1)
         self.assertEqual(1, len(ecarts))
         self.assertIn("épreuve", ecarts[0])
         self.assertEqual("dropdb", self.joues[-1][0])

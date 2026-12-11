@@ -23,6 +23,11 @@ code a changé, sert sinon, et REFUSE une base vide que son dossier d'état avai
 initialisée : une restauration qui n'a pas eu lieu ne doit pas être couverte
 par une base neuve.
 
+Il lance Odoo par le `.venv.<couple>` du dépôt. `--venv-courant` prend à la
+place le venv qui exécute le lanceur, pour un hôte qui pose son propre venv
+(le rôle de Set-OPS le nomme d'après l'interpréteur) ; il refuse un
+interpréteur qui n'est pas celui d'un venv, ou pas le Python du couple.
+
 Avec une base distante (le mode `distant` d'un déploiement par SSH,
 `script/remote/erplibre_base.py`), l'unité systemd lance ce lanceur sous le
 compte du service, avec `EnvironmentFile=/etc/erplibre/erplibre.env` (root,
@@ -72,10 +77,17 @@ propriétaires (OPL-1, OEEL-1, « Other proprietary »), une roue par dépendanc
 dans `roues/` (celles installées depuis git comprises) avec
 `requirements.lock.txt` qui nomme chacune par son sha256,
 les fichiers de version d'ERPLibre, un `config.conf` dont l'`addons_path` est
-relatif, le lanceur `erplibre_serve.py`, et `PROVENANCE.lock` (le commit de
-chaque projet et les modules exclus). La construction finit par une épreuve :
-un venv neuf, installé en `--no-index --require-hashes`, doit initialiser
-le profil dans une base jetable. Le livrable porte
+relatif, le lanceur `erplibre_serve.py`, `PROVENANCE.lock` (le commit de
+chaque projet, les modules exclus et l'interpréteur), et `setops-app.yml`, le
+contrat d'application de Set-OPS. Le contrat déclare l'interpréteur que
+`mise lock` verrouille pour le Python du couple — une archive
+python-build-standalone x86_64 glibc, nommée par son sha256 —, les roues et
+leur verrou, les paquets Debian des bibliothèques que lient les roues
+compilées (`ldd`, puis `dpkg -S` ; une bibliothèque introuvable fait refuser
+la construction), et la commande de service. La construction finit par une
+épreuve : un venv neuf sur cet interpréteur — téléchargé une fois dans
+`~/.cache/erplibre-dist`, somme vérifiée —, installé en `--no-index
+--require-hashes`, doit initialiser le profil dans une base jetable. Le livrable porte
 `conf/module_list_image_db_odoo.json`, et un module du profil qui lui manque
 (exclu pour sa licence, ou d'un projet hors des groupes) fait refuser la
 construction. Les roues construites depuis les sources lient

@@ -29,11 +29,20 @@ Repo synchronisé, venv posé) et en tire un dossier qui se suffit :
   livrable — exclu pour sa licence, ou d'un dépôt hors des groupes — fait
   refuser ;
 - `config.conf` dont l'`addons_path` est RELATIF à la racine du livrable, le
-  lanceur `script/deployment/erplibre_serve.py`, et `PROVENANCE.lock`.
+  lanceur `script/deployment/erplibre_serve.py`, et `PROVENANCE.lock` ;
+- `setops-app.yml`, le contrat d'application de Set-OPS : l'interpréteur que
+  `mise lock` verrouille pour le Python du couple (une archive
+  python-build-standalone x86_64 glibc, nommée par sa somme), les roues et
+  leur verrou, les paquets Debian des bibliothèques que lient les roues
+  compilées sur cet hôte (`ldd`, puis `dpkg -S`), et la commande de service.
+  Une bibliothèque introuvable fait refuser ; la construction tourne donc
+  sur le système de la cible.
 
-L'ÉPREUVE suit la construction : un venv neuf, installé depuis `roues/` sans
-index, doit initialiser le profil dans une base jetable. Un livrable qui ne
-s'installe pas hors ligne n'est pas rendu comme prêt.
+L'ÉPREUVE suit la construction : un venv neuf, bâti sur l'interpréteur
+déclaré — téléchargé une fois dans ~/.cache/erplibre-dist, somme vérifiée —
+et installé depuis `roues/` sans index, doit initialiser le profil dans une
+base jetable. Un livrable qui ne s'installe pas hors ligne n'est pas rendu
+comme prêt.
 
 `--figer` joue d'abord les gardes du menu Git repository › Repo › Switch to
 production — un gel présent dans manifest/, aucun commit local qu'une
@@ -58,8 +67,12 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
 import time
+import urllib.parse
+import urllib.request
 import xml.etree.ElementTree as ET
+import zipfile
 from pathlib import Path
 from typing import NamedTuple
 
@@ -85,6 +98,22 @@ FICHIERS_DE_VERSION = (
     "script/deployment/erplibre_serve.py",
 )
 BASE_EPREUVE = "erplibre_dist_epreuve"
+# LE CONTRAT SET-OPS, à la racine du livrable : ce que l'hôte doit poser
+# pour servir ce dépôt. Il est DÉRIVÉ à chaque construction, jamais saisi.
+CONTRAT = "setops-app.yml"
+# L'interpréteur que le contrat déclare : un CPython précompilé de
+# python-build-standalone, que `mise lock` nomme avec sa somme et sa
+# provenance. Une seule cible, celle des roues compilées : x86_64 glibc.
+PLATEFORME_MISE = "linux-x64"
+URL_PBS = re.compile(
+    r"https://github\.com/astral-sh/python-build-standalone/releases/"
+    r"download/(?P<pub>\d{8})/cpython-(?P<version>\d+\.\d+\.\d+)"
+    r"(?:\+|%2B)(?P=pub)-x86_64-unknown-linux-gnu-install_only_stripped"
+    r"\.tar\.gz"
+)
+# Les paquets qu'une installation Debian porte toujours : les nommer dans
+# le contrat n'apprendrait rien à l'hôte.
+PRIORITES_DE_BASE = frozenset({"required", "important"})
 CIBLE_FIGER = (
     "make",
     "--no-print-directory",
@@ -354,13 +383,20 @@ def lignes_du_gel(texte: str) -> tuple[list[str], list[str]]:
     return gardees, refusees
 
 
-def texte_provenance(liste, exclus, couple) -> str:
+def texte_provenance(liste, exclus, couple, interp=None) -> str:
     """`PROVENANCE.lock` : la première ligne identifie la version du code,
-    ce que le lanceur lit pour décider d'une migration."""
+    ce que le lanceur lit pour décider d'une migration ; l'interpréteur
+    déclaré suit, sans entrer dans cette clé."""
     empreinte = hashlib.sha256(
         "\n".join(f"{p.chemin}={p.freeze}" for p in liste).encode()
     ).hexdigest()[:16]
     lignes = [f"{couple}-{empreinte}", ""]
+    if interp is not None:
+        lignes += [
+            f"interpreteur\t{interp.url}\tsha256:{interp.sha256}"
+            f"\t{interp.provenance}",
+            "",
+        ]
     for p in liste:
         lignes.append(f"{p.chemin}\t{p.url}\t{p.freeze}")
     if exclus:
@@ -440,6 +476,244 @@ def modules_absents(
     ]
 
 
+class Interpreteur(NamedTuple):
+    """Une archive python-build-standalone, telle que `mise lock` la
+    verrouille : sa version de CPython, son url, sa somme, sa provenance."""
+
+    version: str
+    url: str
+    sha256: str
+    provenance: str
+
+    @property
+    def nom(self) -> str:
+        return urllib.parse.unquote(self.url.rsplit("/", 1)[-1])
+
+
+def version_python(racine: Path, v) -> str:
+    from script.deployment import erplibre_serve as S
+
+    return S.version_python(racine, v)
+
+
+def lire_verrou_mise(texte: str, version: str) -> Interpreteur:
+    """L'interpréteur `version` d'un `mise.lock`, pour `PLATEFORME_MISE`.
+
+    Lève ValueError si l'entrée manque, si sa somme n'est pas un sha256, ou
+    si son url n'est pas une archive python-build-standalone de CETTE
+    version pour x86_64 glibc, saveur `install_only_stripped`."""
+    import tomllib
+
+    try:
+        verrou = tomllib.loads(texte)
+    except tomllib.TOMLDecodeError as souci:
+        raise ValueError(f"mise.lock illisible : {souci}") from None
+    entrees = (verrou.get("tools") or {}).get("python") or []
+    if isinstance(entrees, dict):
+        entrees = [entrees]
+    for entree in entrees:
+        if str(entree.get("version")) != version:
+            continue
+        cle = f"platforms.{PLATEFORME_MISE}"
+        plateforme = entree.get(cle) or (entree.get("platforms") or {}).get(
+            PLATEFORME_MISE
+        )
+        if not isinstance(plateforme, dict):
+            raise ValueError(f"mise.lock : python {version} sans {cle}")
+        somme = str(plateforme.get("checksum") or "")
+        url = str(plateforme.get("url") or "")
+        if not re.fullmatch(r"sha256:[0-9a-f]{64}", somme):
+            raise ValueError(f"mise.lock : somme « {somme} » hors sha256")
+        m = URL_PBS.fullmatch(url)
+        if not m or m["version"] != version:
+            raise ValueError(
+                f"mise.lock : « {url} » n'est pas l'archive"
+                f" install_only_stripped x86_64 de CPython {version}"
+            )
+        return Interpreteur(
+            version,
+            url,
+            somme.split(":", 1)[1],
+            str(plateforme.get("provenance") or ""),
+        )
+    raise ValueError(f"mise.lock : aucune entrée python {version}")
+
+
+def _mise() -> str | None:
+    """Le binaire mise, même hors du PATH : son installateur le pose dans
+    ~/.local/bin, comme `lib_python_provider.sh` le cherche."""
+    trouve = shutil.which("mise")
+    if trouve:
+        return trouve
+    defaut = Path(
+        os.environ.get("MISE_INSTALL_PATH")
+        or Path.home() / ".local" / "bin" / "mise"
+    )
+    return str(defaut) if os.access(defaut, os.X_OK) else None
+
+
+def verrouiller_interpreteur(
+    version: str, dossier: Path, executer=subprocess.run
+) -> Interpreteur:
+    """`mise lock` de CPython `version` dans `dossier`, jetable : aucune
+    configuration mise de l'utilisateur ni du dépôt n'y entre, et mise ne
+    compile jamais. Lève RuntimeError ou ValueError."""
+    mise = _mise()
+    if mise is None:
+        raise RuntimeError("mise absent : il verrouille l'interpréteur")
+    dossier.mkdir(parents=True, exist_ok=True)
+    (dossier / "mise.toml").write_text(
+        f'[tools]\npython = "{version}"\n', "utf-8"
+    )
+    (dossier / "mise.lock").write_text("", "utf-8")
+    env = dict(
+        os.environ,
+        MISE_CEILING_PATHS=str(dossier.parent),
+        MISE_PYTHON_COMPILE="false",
+    )
+    _jouer(
+        executer,
+        [mise, "lock", "--platform", PLATEFORME_MISE, "python"],
+        cwd=str(dossier),
+        env=env,
+    )
+    return lire_verrou_mise(
+        (dossier / "mise.lock").read_text("utf-8"), version
+    )
+
+
+def _sha256(chemin: Path) -> str:
+    h = hashlib.sha256()
+    with chemin.open("rb") as fichier:
+        for bloc in iter(lambda: fichier.read(1 << 20), b""):
+            h.update(bloc)
+    return h.hexdigest()
+
+
+def _telecharger(url: str, chemin: Path) -> None:
+    with urllib.request.urlopen(url, timeout=120) as reponse:
+        with chemin.open("wb") as fichier:
+            shutil.copyfileobj(reponse, fichier)
+
+
+def dossier_cache() -> Path:
+    base = os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache"
+    return Path(base) / "erplibre-dist"
+
+
+def archive_interpreteur(
+    interp: Interpreteur, cache: Path, telecharger=_telecharger
+) -> Path:
+    """L'archive de `interp` dans `cache`, de somme vérifiée : reprise du
+    cache si sa somme est la bonne, téléchargée sinon. Lève RuntimeError si
+    la somme téléchargée diffère ; rien de faux ne reste dans le cache."""
+    cache.mkdir(parents=True, exist_ok=True)
+    cible = cache / interp.nom
+    if cible.is_file() and _sha256(cible) == interp.sha256:
+        return cible
+    partiel = cible.with_name(cible.name + ".partiel")
+    try:
+        telecharger(interp.url, partiel)
+        vu = _sha256(partiel)
+        if vu != interp.sha256:
+            raise RuntimeError(
+                f"{interp.nom} : somme {vu}, le verrou dit {interp.sha256}"
+            )
+        partiel.replace(cible)
+    finally:
+        partiel.unlink(missing_ok=True)
+    return cible
+
+
+def extraire_interpreteur(archive: Path, dossier: Path) -> Path:
+    """Extrait l'archive dans `dossier` et rend son `python/bin/python3`.
+    Le filtre `data` refuse liens absolus, remontées et fichiers spéciaux."""
+    with tarfile.open(archive) as tar:
+        tar.extractall(dossier, filter="data")
+    python = dossier / "python" / "bin" / "python3"
+    if not python.is_file():
+        raise RuntimeError(f"{archive.name} : pas de python/bin/python3")
+    return python
+
+
+def paquets_systeme(roues: Path, executer=subprocess.run) -> list[str]:
+    """Les paquets Debian qui portent les bibliothèques que lient les roues
+    compilées sur l'hôte de construction (étiquette `linux_*`) ; une roue
+    `manylinux` embarque les siennes. Une bibliothèque introuvable lève
+    RuntimeError : l'hôte ne la trouverait pas davantage."""
+    with tempfile.TemporaryDirectory(prefix="erplibre-dist-so-") as tmp:
+        bibliotheques = set()
+        for roue in sorted(roues.glob("*.whl")):
+            if not re.search(r"-linux_[a-z0-9_]+\.whl$", roue.name):
+                continue
+            dossier = Path(tmp) / roue.name
+            with zipfile.ZipFile(roue) as z:
+                noms = [
+                    n for n in z.namelist() if re.search(r"\.so(\.|$)", n)
+                ]
+                z.extractall(dossier, noms)
+            for nom in noms:
+                sortie = _jouer(executer, ["ldd", str(dossier / nom)])
+                for ligne in sortie.splitlines():
+                    if "not found" in ligne:
+                        raise RuntimeError(
+                            f"{roue.name} : {ligne.strip()}"
+                        )
+                    m = re.search(r"=>\s*(/\S+)", ligne)
+                    if m and not m[1].startswith(tmp):
+                        bibliotheques.add(os.path.realpath(m[1]))
+        if not bibliotheques:
+            return []
+        sortie = _jouer(executer, ["dpkg", "-S", *sorted(bibliotheques)])
+        paquets = {
+            ligne.split(":", 1)[0].split(",")[0].strip()
+            for ligne in sortie.splitlines()
+            if ": " in ligne
+        }
+        priorites = _jouer(
+            executer,
+            ["dpkg-query", "-W", "-f", "${Package}\t${Priority}\n"]
+            + sorted(paquets),
+        )
+        de_base = {
+            ligne.split("\t")[0]
+            for ligne in priorites.splitlines()
+            if ligne.split("\t")[-1] in PRIORITES_DE_BASE
+        }
+        return sorted(paquets - de_base)
+
+
+def texte_contrat(interp: Interpreteur, paquets) -> str:
+    """Le `setops-app.yml` du livrable. Le service lance le lanceur par le
+    `python3` du venv que l'hôte a posé ; l'état d'Odoo vit dans `donnees`,
+    que l'hôte monte hors du code."""
+    lignes = [
+        "# Généré par erplibre-dist : ne pas éditer, reconstruire.",
+        "norme: 1",
+        "execution: python",
+        "interpreteur: mise",
+        f'version_runtime: "{interp.version}"',
+        f"interpreteur_sha256: {interp.sha256}",
+        "dependances: livrees",
+        "roues: roues",
+        "roues_verrou: requirements.lock.txt",
+    ]
+    lignes += ["paquets:"] + [f"  - {p}" for p in paquets] if paquets else [
+        "paquets: []"
+    ]
+    lignes += [
+        'demarrer: "python3 script/deployment/erplibre_serve.py'
+        ' --venv-courant --port {port} --etat donnees"',
+        "sante: /web/health",
+        "etat:",
+        "  base: postgresql",
+        "  dossier: donnees",
+        "secrets:",
+        "  - ODOO_ADMIN_PASSWD",
+    ]
+    return "\n".join(lignes) + "\n"
+
+
 def construire(
     racine: Path,
     sortie: Path,
@@ -449,6 +723,8 @@ def construire(
     dire=print,
     popen=subprocess.Popen,
     fige=False,
+    cache=None,
+    telecharger=_telecharger,
 ) -> list[str]:
     """Construit le livrable de `racine` dans `sortie`. Rend les écarts ;
     une liste vide veut dire un livrable construit ET éprouvé.
@@ -485,6 +761,17 @@ def construire(
     ecarts = ecarts_de_sortie(racine, sortie)
     if ecarts:
         return ecarts
+    version = version_python(racine, v)
+    if not version:
+        return [f"Python du couple {v.couple} illisible"]
+    try:
+        with tempfile.TemporaryDirectory(prefix="erplibre-dist-mise-") as tmp:
+            interp = verrouiller_interpreteur(
+                version, Path(tmp) / "verrou", executer
+            )
+    except (RuntimeError, ValueError) as souci:
+        return [f"interpréteur : {souci}"]
+    dire(f"  · interpréteur : {interp.nom}")
     vider_sortie(sortie)
     exclus = []
     for p in liste:
@@ -520,7 +807,7 @@ def construire(
         return [f"module du profil absent du livrable : {m}" for m in absents]
     dire(f"  · profil : {len(modules)} modules, tous présents")
     (sortie / "PROVENANCE.lock").write_text(
-        texte_provenance(liste, exclus, v.couple), "utf-8"
+        texte_provenance(liste, exclus, v.couple, interp), "utf-8"
     )
 
     python, odoo_bin = S.chemins(racine, v)
@@ -559,84 +846,102 @@ def construire(
     if len(lignes) != len(gardees):
         return [f"{len(gardees)} dépendances mais {len(lignes)} roues"]
     dire(f"  · {len(lignes)} roues")
+    try:
+        paquets = paquets_systeme(roues, executer)
+    except RuntimeError as souci:
+        return [f"bibliothèque système : {souci}"]
+    (sortie / CONTRAT).write_text(texte_contrat(interp, paquets), "utf-8")
+    dire(f"  · {CONTRAT} : {len(paquets)} paquets Debian")
     if not epreuve:
         return []
-    return eprouver(sortie, python, executer, dire)
+    return eprouver(sortie, interp, executer, dire, cache, telecharger)
 
 
 def eprouver(
     sortie: Path,
-    python_construction: Path,
+    interp: Interpreteur,
     executer=subprocess.run,
     dire=print,
+    cache=None,
+    telecharger=_telecharger,
 ) -> list[str]:
-    """Un venv neuf, installé depuis `roues/` SANS index, doit initialiser
-    le profil dans une base jetable, détruite ensuite."""
+    """Un venv neuf, bâti sur l'interpréteur que le contrat déclare et
+    installé depuis `roues/` SANS index, doit initialiser le profil dans une
+    base jetable, détruite ensuite."""
     from script.deployment import erplibre_serve as S
 
-    base = _jouer(
-        executer,
-        [
-            str(python_construction),
-            "-c",
-            "import sys; print(sys._base_executable)",
-        ],
-    ).strip()
     v = S.versions(sortie)
     venv = sortie / f".venv.{v.couple}"
-    try:
-        _jouer(executer, [base, "-m", "venv", str(venv)])
-        _jouer(
-            executer,
-            [
-                str(venv / "bin" / "python"),
-                "-m",
-                "pip",
-                "install",
-                "--no-index",
-                "--find-links",
-                str(sortie / "roues"),
-                "--require-hashes",
-                "-r",
-                str(sortie / "requirements.lock.txt"),
-            ],
-        )
-        _python, odoo_bin = S.chemins(sortie, v)
-        chemins = ",".join(
-            str(sortie / e)
-            for e in S.addons_path_de(
-                (sortie / "config.conf").read_text("utf-8")
-            ).split(",")
-            if e
-        )
-        _jouer(
-            executer,
-            [
-                str(venv / "bin" / "python"),
-                str(odoo_bin),
-                "--addons-path",
-                chemins,
-                "-d",
-                BASE_EPREUVE,
-                "-i",
-                ",".join(S.profil(sortie, v)),
-                "--stop-after-init",
-                "--without-demo",
-                "all",
-            ],
-        )
-    except (RuntimeError, ValueError) as souci:
-        return [f"épreuve : {souci}"]
-    finally:
-        # Verdict ignoré : `--if-exists` rend 0 sans base, et un échec ici ne
-        # change pas celui de l'épreuve, déjà rendu.
-        executer(
-            ["dropdb", "--if-exists", BASE_EPREUVE],
-            capture_output=True,
-            text=True,
-        )
-        shutil.rmtree(venv, ignore_errors=True)
-    dire("  · épreuve : venv hors ligne, base initialisée")
+    with tempfile.TemporaryDirectory(prefix="erplibre-dist-py-") as tmp:
+        try:
+            archive = archive_interpreteur(
+                interp, cache or dossier_cache(), telecharger
+            )
+            base = extraire_interpreteur(archive, Path(tmp))
+            vu = _jouer(
+                executer,
+                [
+                    str(base),
+                    "-c",
+                    "import platform; print(platform.python_version())",
+                ],
+            ).strip()
+            if vu != interp.version:
+                raise RuntimeError(
+                    f"{interp.nom} rend Python {vu}, pas {interp.version}"
+                )
+            _jouer(executer, [str(base), "-m", "venv", str(venv)])
+            _jouer(
+                executer,
+                [
+                    str(venv / "bin" / "python"),
+                    "-m",
+                    "pip",
+                    "install",
+                    "--no-index",
+                    "--find-links",
+                    str(sortie / "roues"),
+                    "--require-hashes",
+                    "-r",
+                    str(sortie / "requirements.lock.txt"),
+                ],
+            )
+            _python, odoo_bin = S.chemins(sortie, v)
+            chemins = ",".join(
+                str(sortie / e)
+                for e in S.addons_path_de(
+                    (sortie / "config.conf").read_text("utf-8")
+                ).split(",")
+                if e
+            )
+            _jouer(
+                executer,
+                [
+                    str(venv / "bin" / "python"),
+                    str(odoo_bin),
+                    "--addons-path",
+                    chemins,
+                    "-d",
+                    BASE_EPREUVE,
+                    "-i",
+                    ",".join(S.profil(sortie, v)),
+                    "--stop-after-init",
+                    "--without-demo",
+                    "all",
+                ],
+            )
+        except (RuntimeError, ValueError, OSError, tarfile.TarError) as souci:
+            return [f"épreuve : {souci}"]
+        finally:
+            # Verdict ignoré : `--if-exists` rend 0 sans base, et un échec ici
+            # ne change pas celui de l'épreuve, déjà rendu.
+            executer(
+                ["dropdb", "--if-exists", BASE_EPREUVE],
+                capture_output=True,
+                text=True,
+            )
+            shutil.rmtree(venv, ignore_errors=True)
+    dire(f"  · épreuve : venv hors ligne sur {interp.nom}, base initialisée")
     return []
 
 

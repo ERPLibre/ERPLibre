@@ -19,6 +19,8 @@ CE QU'IL LIT
   `conf/supported_version_erplibre.json`. Le venv et le cœur d'Odoo en
   dérivent ; aucune version n'est écrite ici.
 - `addons_path` dans le `config.conf` qu'ERPLibre a généré.
+- L'interpréteur : `.venv.<couple>` du dépôt ; avec `--venv-courant`, celui
+  du venv qui lance ce script, refusé s'il n'est pas du Python du couple.
 - Le profil, les modules d'une base neuve : l'image `odoo<version>_base` de
   `conf/module_list_image_db_odoo.json`, celle qui fabrique la base de
   référence d'ERPLibre. `--profil` le remplace.
@@ -45,6 +47,8 @@ import argparse
 import configparser
 import json
 import os
+import platform
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -137,6 +141,40 @@ def profil(racine: Path, v: Versions) -> tuple[str, ...]:
     if not modules:
         raise ValueError(f"l'image odoo{v.odoo}_base ne nomme aucun module")
     return modules
+
+
+def version_python(racine: Path, v: Versions) -> str:
+    """Le Python du couple : `python_version` du registre, sinon le suffixe
+    du couple (« odoo18.0_python3.12.16 » → « 3.12.16 ») ; « » sinon."""
+    try:
+        registre = json.loads((racine / CONF_VERSIONS).read_text("utf-8"))
+        entree = registre.get(v.couple) or {}
+    except (OSError, ValueError, AttributeError):
+        entree = {}
+    if isinstance(entree, dict) and entree.get("python_version"):
+        return str(entree["python_version"])
+    m = re.search(r"python(\d+\.\d+\.\d+)$", v.couple)
+    return m.group(1) if m else ""
+
+
+def venv_courant(racine: Path, v: Versions) -> tuple[Path | None, str]:
+    """L'interpréteur qui exécute ce lanceur, s'il est celui d'un venv et du
+    Python du couple : (chemin, « ») ; sinon (None, la raison).
+
+    Un hôte qui pose lui-même le venv (le rôle de Set-OPS, qui nomme son
+    venv d'après l'interpréteur) lance ce script par le `python3` de ce
+    venv : le `.venv.<couple>` du dépôt n'y existe pas."""
+    if sys.prefix == sys.base_prefix:
+        return None, f"{sys.executable} n'est pas celui d'un venv"
+    attendu = version_python(racine, v)
+    if not attendu:
+        return None, f"Python du couple {v.couple} illisible"
+    if platform.python_version() != attendu:
+        return None, (
+            f"Python {platform.python_version()} dans le venv courant,"
+            f" le couple {v.couple} exige {attendu}"
+        )
+    return Path(sys.executable), ""
 
 
 def _lit(chemin: Path) -> str:
@@ -283,6 +321,12 @@ def principal(argv=None, env=None, executer=subprocess.run, remplacer=None):
         "--racine", type=Path, default=Path(__file__).resolve().parents[2]
     )
     analyseur.add_argument(
+        "--venv-courant",
+        action="store_true",
+        help="servir avec l'interpréteur du venv qui lance ce script, au lieu"
+        " de .venv.<couple> ; refusé s'il n'est pas du Python du couple",
+    )
+    analyseur.add_argument(
         "--profil",
         help="modules à initialiser, séparés par des virgules ; par défaut "
         f"l'image odoo<version>_base de {CONF_IMAGES}",
@@ -303,6 +347,11 @@ def principal(argv=None, env=None, executer=subprocess.run, remplacer=None):
         )
         return 2
     python, odoo_bin = chemins(args.racine, v)
+    if args.venv_courant:
+        python, raison = venv_courant(args.racine, v)
+        if python is None:
+            print(f"erplibre-serve : --venv-courant : {raison}", file=sys.stderr)
+            return 2
     if not python.is_file() or not odoo_bin.is_file():
         print(
             f"erplibre-serve : {python} ou {odoo_bin} absent", file=sys.stderr
