@@ -46,7 +46,8 @@ NIXOS_REFUSAL = (
 class AccessMode:
     """Un mode d'accès web, et ce que le suivi en tire pour ouvrir la page.
 
-    `label` est une clé i18n. `port` est celui où écoute nginx dans
+    `label` est une clé i18n, que mode_label traduit ; celle de DIRECT
+    porte un %s, le port de l'ERP. `port` est celui où écoute nginx dans
     l'invité, None pour DIRECT, qui prend le port de l'ERP ; `tunnel_port`
     le port local du tunnel ssh qui y mène depuis l'hôte, quand la VM vit
     derrière un hôte Proxmox. `needs_domain` : la page se joint par le
@@ -78,8 +79,10 @@ MODES = (
         True,
         needs_domain=True,
     ),
-    AccessMode(DIRECT, "Direct :8069, no nginx", "http", None, None, False),
+    AccessMode(DIRECT, "Direct :%s, no nginx", "http", None, None, False),
 )
+# Port de l'ERP que nomme le libellé de DIRECT sans port donné : Odoo.
+DIRECT_LABEL_PORT = 8069
 ALL_KEYS = tuple(m.key for m in MODES)
 
 # Un nom DNS pleinement qualifié : des étiquettes de 1 à 63 caractères,
@@ -100,6 +103,14 @@ _EMAIL_LOCAL_RE = re.compile(r"^[A-Za-z0-9._%+-]{1,64}$")
 def get(key):
     """L'AccessMode de clé `key`, ou None."""
     return next((m for m in MODES if m.key == key), None)
+
+
+def mode_label(mode, port=None):
+    """Le libellé traduit de l'AccessMode `mode` ; celui de DIRECT nomme
+    `port`, le port de l'ERP, DIRECT_LABEL_PORT sans lui."""
+    if "%s" in mode.label:
+        return t(mode.label) % (port or DIRECT_LABEL_PORT)
+    return t(mode.label)
 
 
 def modes_for(keys):

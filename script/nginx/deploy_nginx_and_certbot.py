@@ -92,14 +92,22 @@ def get_config():
         help="Will configure certbot with admin email to receive information about the certificate.",
     )
     parser.add_argument(
+        "--erp",
+        choices=tuple(DEFAULT_PORT_HTTP),
+        default="odoo",
+        help="The ERP behind nginx: odoo reads"
+        " template_nginx[_ssl]_odoo_<odoo_version>.txt, another ERP"
+        " template_nginx[_ssl]_<erp>.txt.",
+    )
+    parser.add_argument(
         "--odoo_version",
         default="18.0",
         help="Specify only one version, 12.0 to 18.0",
     )
     parser.add_argument(
         "--default_port_http",
-        default=8069,
-        help="The default port for http",
+        default=None,
+        help="The default port for http: 8069 for odoo, 8000 for tryton.",
     )
     parser.add_argument(
         "--default_port_websocket",
@@ -109,6 +117,19 @@ def get_config():
 
     args = parser.parse_args()
     return args
+
+
+# Port HTTP de l'ERP derrière nginx, quand --default_port_http manque.
+DEFAULT_PORT_HTTP = {"odoo": 8069, "tryton": 8000}
+
+
+def template_path(erp, odoo_version, ssl):
+    """Le gabarit du site de `erp` : par version pour Odoo, unique pour un
+    autre ERP ; `ssl` choisit le gabarit à certificat."""
+    prefix = "./script/nginx/template_nginx" + ("_ssl" if ssl else "")
+    if erp == "odoo":
+        return f"{prefix}_odoo_{odoo_version}.txt"
+    return f"{prefix}_{erp}.txt"
 
 
 def enabled_link(site_path):
@@ -208,14 +229,10 @@ def main():
 
     # TODO support git, create a commit if exist .git
 
-    if config.ssl_exist:
-        template_name = (
-            f"./script/nginx/template_nginx_ssl_odoo_{config.odoo_version}.txt"
-        )
-    else:
-        template_name = (
-            f"./script/nginx/template_nginx_odoo_{config.odoo_version}.txt"
-        )
+    template_name = template_path(
+        config.erp, config.odoo_version, config.ssl_exist
+    )
+    port_http = config.default_port_http or DEFAULT_PORT_HTTP[config.erp]
     if not os.path.exists(template_name):
         raise ValueError(f"Cannot find template path '{template_name}'")
 
@@ -238,8 +255,9 @@ def main():
         content = (
             content.replace("DOMAIN", cmd_lst_domain)
             .replace("SERVER_NAME", main_domain_name)
-            .replace("8069", str(config.default_port_http))
+            .replace("8069", str(port_http))
             .replace("8072", str(config.default_port_websocket))
+            .replace("PORT_HTTP", str(port_http))
         )
         content = adapt_template(
             content,

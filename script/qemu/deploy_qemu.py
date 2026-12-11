@@ -3932,7 +3932,7 @@ DESKTOP_GUIDE: tuple[tuple[str, str, str], ...] = (
 # le domaine Let's Encrypt. Les mêmes clés, schémas et ports que les modes
 # nginx de script/todo/qemu_erp/access.py, que vérifie un test de parité :
 # ce script reste autonome et ne l'importe pas. Le mode « direct », absent
-# ici, garde la ligne du port d'Odoo (ERP_GUIDE).
+# ici, garde la ligne du port de l'ERP (ERP_GUIDE).
 WEB_ACCESS_DIRECT = "direct"
 WEB_ACCESS_GUIDE = {
     "selfsigned": (
@@ -3954,17 +3954,17 @@ WEB_ACCESS_GUIDE = {
 
 
 def web_access_rows(
-    access: str = WEB_ACCESS_DIRECT, domain: str = ""
+    access: str = WEB_ACCESS_DIRECT, domain: str = "", app: str = ""
 ) -> tuple[tuple[str, str, str], ...]:
     """Lignes du guide qui donnent la page web de la VM.
 
     `access` : mode d'accès web de la VM, une clé de WEB_ACCESS_GUIDE ou
-    « direct » ; une clé inconnue vaut « direct », la ligne du port d'Odoo
-    lu dans ERP_GUIDE. Avec nginx, l'URL de nginx et la commande qui le
-    recharge.
+    « direct » ; une clé inconnue vaut « direct », la ligne du port de
+    l'ERP `app` lu dans ERP_GUIDE, Odoo pour une clé vide ou inconnue.
+    Avec nginx, l'URL de nginx et la commande qui le recharge.
     """
     if access not in WEB_ACCESS_GUIDE:
-        port = ERP_GUIDE[APP_DEFAULT].port
+        port = (ERP_GUIDE.get(app) or ERP_GUIDE[APP_DEFAULT]).port
         return ((f"http://<ip>:{port}", "interface web", "web interface"),)
     url, glose_fr, glose_en = WEB_ACCESS_GUIDE[access]
     return (
@@ -4092,25 +4092,34 @@ def dolibarr_guide(
     )
 
 
-# Instance Tryton que pose le profil « Tryton » de todo.py ; la même valeur
-# que script/todo/qemu_erp/tryton.py.
+# Instance Tryton que pose le profil « Tryton » de todo.py, et clone
+# ERPLibre d'une VM de production ; les mêmes valeurs que
+# script/todo/qemu_erp/tryton.py.
 TRYTON_INSTANCE = "tryton"
+TRYTON_PROD_EL_DIR = "/opt/erplibre"
 
 
 def tryton_guide(
-    el_dir: str, *_options: str
+    el_dir: str,
+    _el_make: str = "",
+    _editor: str = "",
+    access: str = WEB_ACCESS_DIRECT,
+    domain: str = "",
 ) -> tuple[tuple[str, str, str], ...]:
-    """Commandes de l'instance Tryton de développement de la VM.
+    """Commandes de l'instance Tryton de la VM.
 
     `el_dir` : clone ERPLibre de la VM, d'où l'installateur a posé
-    l'instance. Les autres arguments de la signature commune d'ErpGuide.rows
-    ne la concernent pas : elle s'installe en développement, sans nginx. Le
-    serveur tourne dans une unité systemd --user que linger relance au
-    démarrage ; run.py la pilote. Le mot de passe admin, généré dans la VM,
-    n'est jamais écrit dans le guide : il donne la commande qui le lit.
+    l'instance ; TRYTON_PROD_EL_DIR désigne une VM de production
+    (tryton_prod_guide). La cible make et l'éditeur de la signature commune
+    d'ErpGuide.rows ne la concernent pas. En développement, le serveur
+    tourne dans une unité systemd --user que linger relance au démarrage ;
+    run.py la pilote. Le mot de passe admin, généré dans la VM, n'est
+    jamais écrit dans le guide : il donne la commande qui le lit.
     L'instance écoute sur 127.0.0.1, au port d'ERP_GUIDE : on l'ouvre
     depuis l'hôte par le tunnel du suivi.
     """
+    if el_dir == TRYTON_PROD_EL_DIR:
+        return tryton_prod_guide(el_dir, access, domain)
     port = ERP_GUIDE[APP_TRYTON].port
     return (
         (f"cd {el_dir}", "aller au dépôt", "go to the checkout"),
@@ -4140,6 +4149,56 @@ def tryton_guide(
             "écoute dans la VM seulement : touche w du suivi",
             "listens in the VM only: monitor key w",
         ),
+    )
+
+
+def tryton_prod_guide(
+    el_dir: str, access: str = WEB_ACCESS_DIRECT, domain: str = ""
+) -> tuple[tuple[str, str, str], ...]:
+    """Commandes de l'instance Tryton de production de la VM.
+
+    Trois services du système tournent sous le compte de l'instance :
+    gunicorn, qui sert trytond et sao, trytond-cron et trytond-worker ;
+    run.py les mène ensemble. `access` et `domain` donnent la ligne de la
+    page (web_access_rows) : nginx, ou gunicorn sur le port d'ERP_GUIDE
+    en accès direct.
+    """
+    base = f"erplibre-tryton-{TRYTON_INSTANCE}"
+    return (
+        (f"cd {el_dir}", "aller au dépôt", "go to the checkout"),
+        (
+            "python3 script/tryton/run.py status",
+            "état de l'instance Tryton",
+            "Tryton instance state",
+        ),
+        (
+            "python3 script/tryton/run.py restart --instance "
+            + TRYTON_INSTANCE,
+            "relancer ses trois services",
+            "restart its three services",
+        ),
+        (
+            f"journalctl -u {base} -f",
+            "suivre le journal de gunicorn",
+            "follow the gunicorn log",
+        ),
+        (
+            f"systemctl status '{base}*'",
+            "gunicorn, tâches planifiées et file",
+            "gunicorn, scheduled tasks and queue",
+        ),
+        (
+            f"sudo cat /etc/erplibre-tryton/{TRYTON_INSTANCE}/trytond.conf",
+            "sa configuration",
+            "its configuration",
+        ),
+        (
+            "grep ADMIN_PASS ~/.local/share/ERPLibre/tryton/"
+            f"{TRYTON_INSTANCE}/secrets.env",
+            "le mot de passe de l'identifiant admin",
+            "the password of the admin login",
+        ),
+        *web_access_rows(access, domain, APP_TRYTON),
     )
 
 

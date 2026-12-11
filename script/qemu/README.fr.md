@@ -437,7 +437,7 @@ s'ouvre sur 8069. Derrière un hôte Proxmox, le tunnel passe par cet hôte.
 
 ### Profil Tryton
 
-L'ERP **Tryton**, profil **Tryton 8.0 (développement, PostgreSQL)**, met
+L'ERP **Tryton**, profil **Tryton 8.0 (PostgreSQL)**, met
 Tryton dans la VM à la place d'Odoo. La VM clone ERPLibre dans
 `~/git/erplibre` et lance `script/tryton/install_native.py` par le
 `python3` du système, sans `make install_os` : l'installateur apporte
@@ -452,13 +452,24 @@ VM et y reste, dans `~/.local/share/ERPLibre/tryton/tryton/secrets.env`.
 
 Seules Debian 13 et Ubuntu 24.04 et suivantes, sur amd64, sont acceptées ;
 tout autre système, Debian 12 et Ubuntu 22.04 compris, est refusé avant que
-rien ne soit créé, nommé avec sa version. Le profil n'installe pour l'instant
-que le développement : la production ne s'y applique pas et il n'a pas de
-choix d'accès web. Un déploiement hors ligne est accepté : chaque
+rien ne soit créé, nommé avec sa version. Un déploiement hors ligne est accepté : chaque
 téléchargement de l'installateur est un GET HTTPS que le cache de
 téléchargement garde et rejoue. Le pré-vol hors ligne nomme les archives
 épinglées (sao, uv, `nvm.sh`, la roue de `trytond`) que le cache n'a jamais
 servies : une première VM Tryton déployée en ligne le remplit.
+
+Avec **Production** cochée, la VM clone ERPLibre dans `/opt/erplibre` et
+lance `install_native.py --mode prod` : un compte système `tryton_tryton`,
+le code dans `/opt/erplibre-tryton/tryton`, les données dans
+`/var/lib/erplibre-tryton/tryton`, `trytond.conf` dans
+`/etc/erplibre-tryton/tryton`, et trois unités du système activées au
+démarrage après PostgreSQL : gunicorn, qui sert trytond et sao,
+`trytond-cron` et `trytond-worker` (voir `script/tryton/README.fr.md`). Les
+quatre accès web d'Odoo s'appliquent, HTTPS autosigné par défaut ; *Direct*
+nomme le port 8000. Avec un mode nginx, gunicorn écoute sur `127.0.0.1` et
+trytond croit un niveau de `X-Forwarded-*` (`[web] num_proxies = 1`) ; avec
+*Direct*, il écoute sur toutes les interfaces et n'en croit aucun.
+
 
 Le suivi d'installation interroge une telle VM par SSH, sur la boucle locale
 de la VM. `w` ouvre sao par un tunnel SSH du port local 18000 vers le 8000
@@ -519,8 +530,15 @@ l'installation passe. `proxy_mode = True` est posé dans `config.conf`, et
 proxy. SELinux reçoit `httpd_can_network_connect`, et firewalld ouvre http
 et https quand il est là. Un paquet qui ne s'installe pas arrête
 l'installation en le nommant. NixOS est refusé pour les trois modes nginx :
-son `/etc` est en lecture seule. Dolibarr et Tryton restent en développement
-seulement et n'ont pas de choix.
+son `/etc` est en lecture seule. Dolibarr reste en développement seulement
+et n'a pas de choix.
+
+Pour Tryton, le même script écrit le site avec `--erp tryton`, depuis les
+gabarits de Tryton : tous les chemins vont à gunicorn sur le port 8000,
+sans websocket ni longpolling, et la sonde après le rechargement demande
+`/`. `config.conf`, `proxy_mode` et le complément de `erplibre.service`
+sont à Odoo seul : le réglage de mandataire de Tryton est écrit par son
+installateur.
 
 La spec porte `access`, et `domain` et `email` pour Let's Encrypt, dans le
 bloc `install` ; une VM qui a le sien porte `access`, `access_domain` et
@@ -564,7 +582,7 @@ guide de connexion donne la même URL.
   ERPLibre au guide de connexion ; omis, cette section est laissée de côté.
 - `--erplibre-make` — la cible make qui a installé la VM
   (ex. `install_odoo_18`), reprise dans le guide pour la mettre à jour.
-- `--app` — `odoo` (défaut) ou `dolibarr` : l'application installée dans la
+- `--app` — `odoo` (défaut), `dolibarr` ou `tryton` : l'application installée dans la
   VM, dont le bloc remplace celui d'ERPLibre dans le guide de connexion.
 - `--web-access`, `--web-domain` — l'accès web de production de la VM
   (`direct` par défaut, `selfsigned`, `http`, `letsencrypt`) et son domaine
@@ -590,7 +608,10 @@ après un redémarrage, la commande qui lit le mot de passe admin dans
 `secrets.env` — jamais le mot de passe lui-même — et l'adresse où elle
 écoute. Une VM du profil Tryton (`--app tryton`) reçoit un bloc Tryton du
 même genre : `run.py status`, `start` et `logs`, la commande qui lit son
-`secrets.env`, et son adresse sur le port 8000.
+`secrets.env`, et son adresse sur le port 8000. En production
+(`--erplibre-dir /opt/erplibre`), le bloc donne `run.py status` et
+`restart`, le journal et l'état des trois unités, la commande qui lit
+`trytond.conf`, et l'URL de l'accès web.
 
 `--dry-run` affiche le guide généré avec le reste du user-data. Il ne
 s'affiche PAS pour un `ssh hôte 'commande'` : les journaux d'installation

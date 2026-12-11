@@ -131,7 +131,12 @@ class QemuInstallMixin:
         redemande = any(nixos) and any(not m.nginx for m in modes)
         while True:
             mode = self._qemu_ask_pick(
-                t("Web access?"), [(t(m.label), m.key) for m in modes], defaut
+                t("Web access?"),
+                [
+                    (erp.access.mode_label(m, erp.get(cle).port), m.key)
+                    for m in modes
+                ],
+                defaut,
             )
             if not (redemande and erp.access.get(mode).nginx):
                 break
@@ -590,10 +595,17 @@ class QemuInstallMixin:
     # noms que lit le gabarit ssl sous --force_ssl_dir.
     _QEMU_SELF_SIGNED_DIR = "/etc/ssl/erplibre"
 
-    def _qemu_nginx_cmd(self, mode, domain="", email=""):
-        """Snippet shell (exécuté dans la VM, $SVC_DIR posé, service
-        erplibre en place) qui met nginx devant Odoo selon le mode d'accès
-        web `mode` ; "" pour un mode sans nginx ou inconnu.
+    def _qemu_nginx_cmd(self, mode, domain="", email="", app=None):
+        """Snippet shell (exécuté dans la VM) qui met nginx devant l'ERP
+        `app` (un ErpApp, Odoo par défaut) selon le mode d'accès web
+        `mode` ; "" pour un mode sans nginx ou inconnu.
+
+        Odoo (nginx_site_args à None) demande $SVC_DIR posé et le service
+        erplibre en place. Un autre ERP désigne son site par ses
+        nginx_site_args (gabarit, port) ; son installateur a déjà lié son
+        serveur à 127.0.0.1 et lui fait lire les X-Forwarded-* : ni
+        config.conf, ni proxy_mode, ni service erplibre ne le concernent.
+        La sonde de la page demande son nginx_probe_path.
 
         Le site est écrit par script/nginx/deploy_nginx_and_certbot.py et
         ses gabarits, ceux de l'HÔTE (nginx_kit_b64), dépaquetés dans un
@@ -604,7 +616,7 @@ class QemuInstallMixin:
         que nginx.conf inclut alors. Le site est default_server : il répond
         à l'adresse de la VM comme à un tunnel ; les « default_server » de
         nginx.conf sont retirés, deux sur un même port faisant échouer
-        nginx -t.
+        nginx -t. Ce qui suit, jusqu'aux workers, vaut pour Odoo.
 
         - self-signed : certificat openssl de 825 jours dans
           _QEMU_SELF_SIGNED_DIR, clé en 0600, CN le nom d'hôte de l'invité
@@ -637,6 +649,8 @@ class QemuInstallMixin:
         m = erp.access.get(mode)
         if m is None or not m.nginx:
             return ""
+        app = app or erp.DEFAULT
+        odoo = app.nginx_site_args is None
         le = m.needs_domain
         script = "script/nginx/deploy_nginx_and_certbot.py"
         ssl_dir = self._QEMU_SELF_SIGNED_DIR
@@ -699,15 +713,23 @@ class QemuInstallMixin:
             )
         elif mode == erp.access.HTTP:
             options = " --behind_tls_proxy"
-        site = (
-            'EL_V=$(cat "$SVC_DIR/.odoo-version"); '
-            "EL_W=$(sed -n 's/^workers *= *//p' \"$SVC_DIR/config.conf\" "
-            "2>/dev/null | head -n1); "
-            'EL_WS=8072; [ "${EL_W:-0}" -gt 0 ] 2>/dev/null || EL_WS=8069; '
+        if odoo:
+            site_args = (
+                ' --odoo_version "$EL_V" --default_port_websocket "$EL_WS"'
+            )
+            site = (
+                'EL_V=$(cat "$SVC_DIR/.odoo-version"); '
+                "EL_W=$(sed -n 's/^workers *= *//p' \"$SVC_DIR/config.conf\" "
+                "2>/dev/null | head -n1); "
+                'EL_WS=8072; [ "${EL_W:-0}" -gt 0 ] 2>/dev/null || EL_WS=8069; '
+            )
+        else:
+            site_args = f" {app.nginx_site_args}"
+            site = ""
+        site += (
             f'if ! ( cd "$EL_NGX_DIR" && sudo python3 {script}'
             ' --generate_nginx --default_server --nginx_conf "$EL_NGX_CONF"'
-            ' --domain "$EL_HOST" --odoo_version "$EL_V"'
-            f' --default_port_websocket "$EL_WS"{options} ); then '
+            f' --domain "$EL_HOST"{site_args}{options} ); then '
             + ko(t("nginx: the site was not written."))
             + "fi; "
         )
@@ -727,7 +749,7 @@ class QemuInstallMixin:
             "if command -v getenforce >/dev/null 2>&1 && "
             '[ "$(getenforce)" != Disabled ]; then '
             "sudo setsebool -P httpd_can_network_connect 1 || "
-            f'echo "   ⚠ {t("SELinux: nginx may not reach Odoo")}"; '
+            f'echo "   ⚠ {t("SELinux: nginx may not reach %s") % app.name}"; '
             f"sudo restorecon -R /etc/nginx {ssl_dir} >/dev/null 2>&1 "
             "|| true; fi; "
         )
@@ -750,17 +772,21 @@ class QemuInstallMixin:
         unite = self._QEMU_SVC_DROPIN
         avis = t("proxy_mode only in config.conf: lost if it is regenerated")
         proxy_mode = (
-            'EL_CONF="$SVC_DIR/config.conf"; '
-            "if grep -q '^proxy_mode' \"$EL_CONF\"; then "
-            "sed -i 's/^proxy_mode.*/proxy_mode = True/' \"$EL_CONF\"; "
-            "else printf 'proxy_mode = True\\n' >> \"$EL_CONF\"; fi; "
-            f"if ! {{ sudo mkdir -p {os.path.dirname(unite)} && "
-            "printf '[Service]\\nExecStart=\\nExecStart=%s --proxy-mode\\n' "
-            f'"{self._QEMU_SVC_EXEC}" | sudo tee {unite} >/dev/null; }}; then '
-            f'echo "   ⚠ {avis}"; '
-            "fi; "
-            "sudo systemctl daemon-reload; "
-            "sudo systemctl restart erplibre.service; "
+            ""
+            if not odoo
+            else (
+                'EL_CONF="$SVC_DIR/config.conf"; '
+                "if grep -q '^proxy_mode' \"$EL_CONF\"; then "
+                "sed -i 's/^proxy_mode.*/proxy_mode = True/' \"$EL_CONF\"; "
+                "else printf 'proxy_mode = True\\n' >> \"$EL_CONF\"; fi; "
+                f"if ! {{ sudo mkdir -p {os.path.dirname(unite)} && "
+                "printf '[Service]\\nExecStart=\\nExecStart=%s --proxy-mode\\n' "
+                f'"{self._QEMU_SVC_EXEC}" | sudo tee {unite} >/dev/null; }}; then '
+                f'echo "   ⚠ {avis}"; '
+                "fi; "
+                "sudo systemctl daemon-reload; "
+                "sudo systemctl restart erplibre.service; "
+            )
         )
         certbot = ""
         if le:
@@ -769,7 +795,8 @@ class QemuInstallMixin:
                 f'if ! ( cd "$EL_NGX_DIR" && sudo python3 {script}'
                 f" --run_certbot --domain {q_dom}"
                 f" --admin_email {shlex.quote(email)}"
-                ' --odoo_version "$EL_V" ); then '
+                + (' --odoo_version "$EL_V"' if odoo else site_args)
+                + " ); then "
                 + ko(t("certbot failed."))
                 + "fi; "
                 f"if ! sudo test -d /etc/letsencrypt/live/{q_dom}; then "
@@ -790,18 +817,18 @@ class QemuInstallMixin:
                 f'echo "   ⚠ {t("certbot: no renewal timer found")}"; '
             )
         verifie = (
-            f"EL_PURL={m.scheme}://127.0.0.1/web/login; "
+            f"EL_PURL={m.scheme}://127.0.0.1{app.nginx_probe_path}; "
             "EL_PCODE=$(curl -sk -o /dev/null -m 10 -w '%{http_code}' "
             '"$EL_PURL" 2>/dev/null || true); '
             'case "$EL_PCODE" in '
             '[1-4]??) echo "   nginx : $EL_PURL → $EL_PCODE.";; '
             f'*) echo "   ⚠ nginx : $EL_PURL → $EL_PCODE ;'
-            f' {t("Odoo may still be starting")}.";; '
+            f' {t("%s may still be starting") % app.name}.";; '
             "esac; "
             f'echo "   {t("Web access:")} $EL_URL"'
         )
         return (
-            f'echo "== nginx ({t(m.label)}) =="; '
+            f'echo "== nginx ({erp.access.mode_label(m)}) =="; '
             "if grep -q '^ID=nixos' /etc/os-release 2>/dev/null; then "
             + ko(t(erp.access.NIXOS_REFUSAL))
             + "fi; "

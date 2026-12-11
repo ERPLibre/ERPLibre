@@ -12,6 +12,15 @@ location spools the whole backup to nginx's temporary directory
 free disk as the largest backup; raise `20480m` past that size. nginx takes
 `k` or `m` for this directive, not `g`.
 
+## Tryton
+
+`--erp tryton` writes the site from `template_nginx_tryton.txt` and
+`template_nginx_ssl_tryton.txt`, which proxy every path to gunicorn on
+`127.0.0.1:8000`: trytond serves its sao web client itself, and has neither
+websocket nor longpolling. `--default_port_http` changes that port, and
+defaults to the ERP's own (8069 for Odoo, 8000 for Tryton). Without
+`--erp`, the script writes Odoo's site, as before.
+
 ## Support Wildcard
 
 You can support Wildcard domain, like *.mysite.com

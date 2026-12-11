@@ -1,0 +1,55 @@
+# TODO replace SERVER_NAME by your server_name, example test_mysite_com
+# TODO replace DOMAIN by your hostname, example test.mysite.com
+# TODO replace PORT_HTTP by the port of gunicorn, example 8000
+# TODO RUN Certbot to update this file
+upstream erplibre_SERVER_NAME {
+  server 127.0.0.1:PORT_HTTP;
+}
+
+server {
+    listen 80;
+
+    server_name DOMAIN;
+
+    add_header X-Frame-Options "SAMEORIGIN";
+    add_header X-Content-Type-Options "nosniff";
+
+    # erplibre request log files
+    access_log /var/log/nginx/SERVER_NAME-access.log;
+    error_log /var/log/nginx/SERVER_NAME-error.log;
+
+    # Increase proxy buffer size
+    proxy_buffers 16 64k;
+    proxy_buffer_size 128k;
+
+    proxy_read_timeout 720s;
+    proxy_connect_timeout 720s;
+    proxy_send_timeout 720s;
+
+    # Enable data compression
+    gzip on;
+    gzip_min_length 1100;
+    gzip_buffers 4 32k;
+    gzip_types text/css text/plain text/xml application/xml application/json application/javascript;
+    gzip_vary on;
+    client_header_buffer_size 4k;
+    large_client_header_buffers 4 64k;
+    # trytond accepts up to 2 GB from an authenticated client
+    # ([request] max_size_authenticated). This directive takes k or m.
+    client_max_body_size 2048m;
+
+    # gunicorn serves the trytond WSGI application and the sao web client
+    # ([web] root); trytond reads these headers through [web] num_proxies.
+    location / {
+        proxy_pass http://erplibre_SERVER_NAME;
+        proxy_redirect off;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Real-IP $remote_addr;
+    }
+
+}

@@ -9,6 +9,7 @@
             },
             "python": "3.14",
             "node": "26",
+            "gunicorn": "27.0.1",
             "modules": [
                 "party",
                 "company",

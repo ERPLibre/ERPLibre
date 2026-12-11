@@ -12,12 +12,13 @@ is one more entry under `series`.
 
 | Script | Role |
 |--------|------|
-| `install_native.py` | Installs a development instance: PostgreSQL, Python by uv, trytond and modules, Node by nvm, sao, demo data, systemd user unit |
-| `run.py` | `start`, `restart`, `stop`, `status`, `logs` of a development instance; `start` leaves a server that already answers alone, `restart` always replaces the process |
+| `install_native.py` | Installs an instance: PostgreSQL, Python by uv, trytond and modules, Node by nvm, sao, demo data; a systemd user unit in development, three system units under gunicorn in production (`--mode prod`) |
+| `run.py` | `start`, `restart`, `stop`, `status`, `logs` of an instance, development or production; `start` leaves a server that already answers alone, `restart` always replaces the process |
 | `pin.py` | `show` the pin, `update` trytond and sao to the latest release of the series, yanked releases skipped (dry run unless `--apply`) |
 | `demo_data.py` | Demo data through proteus, run by the instance's own Python |
 | `lib_tryton.py` | Pure decisions: pin, accepted systems, rendered configuration |
-| `units.py` | Pure rendering of the systemd user unit |
+| `native_prod.py` | The production steps: system account, directories, permissions, system units |
+| `units.py` | Pure rendering of the systemd units, user and system |
 
 ## Install
 
@@ -70,7 +71,8 @@ account_invoice, account_product, sale, purchase, stock,
 account_invoice_stock, plus their dependencies.
 
 Options: `--instance`, `--port` (8000), `--series`, `--lang` (`fr` or
-`en`), `--admin-email`, `--no-demo`, `--yes`, `--dry-run`.
+`en`), `--admin-email`, `--no-demo`, `--mode` (`dev` or `prod`), `--web`
+(`proxy` or `direct`, production only), `--yes`, `--dry-run`.
 
 The admin login is `admin`. Its password comes from
 `EL_TRYTON_ADMIN_PASSWORD`, or is generated; it stays in
@@ -88,6 +90,49 @@ database password.
 
 The server listens on `127.0.0.1` only and serves sao itself, at
 `http://127.0.0.1:8000/`.
+
+## Production
+
+```bash
+python3 script/tryton/install_native.py --instance tryton --mode prod --yes
+python3 script/tryton/run.py status
+```
+
+`--mode prod` runs the same steps under a dedicated account, then three
+system units in place of the user unit. An instance keeps the mode it was
+installed in: installing it again in the other mode is refused.
+
+| Path | Content |
+|------|---------|
+| `tryton_<instance>` | system account, no shell, same name as the database role |
+| `/opt/erplibre-tryton/<instance>/` | `venv/` and `sao/`, owned by the installing account, read-only for the service |
+| `/opt/erplibre-tryton/.python/` | the Python installed by uv, shared by the instances |
+| `/var/lib/erplibre-tryton/<instance>/` | the data (attachments), `tryton_<instance>` only, 0700 |
+| `/etc/erplibre-tryton/<instance>/trytond.conf` | `root:tryton_<instance>`, 0640 |
+| `/etc/systemd/system/erplibre-tryton-<instance>{,-cron,-worker}.service` | the three units |
+
+The units start after PostgreSQL and are enabled at boot:
+
+- `erplibre-tryton-<instance>.service`: gunicorn, two sync workers, serving
+  `trytond.application:app`. That WSGI application serves sao itself from
+  `[web] root`, so nginx proxies every path and serves no static file.
+  gunicorn is pinned in `conf/supported_version_tryton.json` and installed
+  in the instance's virtualenv in production only;
+- `-cron.service`: `trytond-cron`, the scheduled actions;
+- `-worker.service`: `trytond-worker`, the task queue, with
+  `[queue] worker = True` in the configuration.
+
+`--web proxy` (default) binds gunicorn to `127.0.0.1` and sets
+`[web] num_proxies = 1`: trytond trusts one level of `X-Forwarded-For`,
+`-Proto`, `-Host`, so URLs and client addresses are those nginx received.
+`--web direct` binds `0.0.0.0` and trusts no forwarded header.
+
+`trytond-admin` and the demo data run as `tryton_<instance>`, the admin
+password file written 0600 to that account and removed right after.
+`secrets.env` stays in the installing account's state directory (0600).
+`run.py` drives the three units through `sudo systemctl`; `logs` reads
+`journalctl`.
+
 
 ## Offline
 
@@ -107,6 +152,11 @@ npm's audit, which no cache can replay, is turned off.
 ## Pin
 
 ```bash
+python3 script/tryton/install_native.py --instance tryton --mode prod --yes
+python3 script/tryton/run.py status
+```
+
+```bash
 python3 script/tryton/pin.py show
 python3 script/tryton/pin.py update           # shows the change, exit 3
 python3 script/tryton/pin.py update --apply   # writes it
@@ -116,7 +166,7 @@ python3 script/tryton/pin.py update --apply   # writes it
 skipped, and the latest `sao` on `downloads.tryton.org`, checks that proteus
 and every module have a release in the series, and computes the sha256 of
 the new sao archive. `uv` and `nvm` are changed by hand, version and sha256
-together.
+together, and `gunicorn` by hand too, by its version.
 
 Node only runs `npm install` for sao: the browser runs sao, and sao's
 `package.json` sets no `engines`. The pin follows the Node line in Active

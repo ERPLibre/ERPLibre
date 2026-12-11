@@ -3,19 +3,27 @@
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
 """VM Tryton des formulaires de déploiement QEMU et Proxmox.
 
-Le profil « Tryton » installe, dans la VM, une instance de développement
-native sur PostgreSQL, sans Odoo : script/tryton/install_native.py, lancé
-depuis le clone ERPLibre de l'invité par le python3 du système. Aucun
-« make install_os » : l'installateur apporte ses paquets, uv, son Python,
-nvm et Node, à des versions épinglées par conf/supported_version_tryton.json.
+Le profil « Tryton » installe, dans la VM, une instance native sur
+PostgreSQL, sans Odoo : script/tryton/install_native.py, lancé depuis le
+clone ERPLibre de l'invité par le python3 du système. Aucun « make
+install_os » : l'installateur apporte ses paquets, uv, son Python, nvm et
+Node, à des versions épinglées par conf/supported_version_tryton.json.
+
+En développement, le serveur trytond tourne dans une unité systemd --user
+sur 127.0.0.1. En production, le clone vit dans /opt/erplibre et
+l'installateur reçoit --mode prod (prod_cmd) : gunicorn, trytond-cron et
+trytond-worker en services du système, sous un compte à l'instance. Les
+quatre modes d'accès web d'access.py s'y offrent : nginx devant gunicorn,
+lié à 127.0.0.1 et qui lit les X-Forwarded-* (--web proxy), ou gunicorn
+seul sur toutes les interfaces au port 8000 (--web direct).
 
 Ce module en tient la partie pure : une version offerte par série de cet
-épinglage, la commande de chacune, reconnue par égalité ; le refus d'un
-système, jugé par lib_tryton.system_support sur le système, sa version et
-son architecture ; la commande qui relance l'instance et celle qui en
-affiche l'identifiant ; les actions du suivi qu'une VM Tryton refuse ; la
-RAM minimale de la VM. APP est son descripteur dans le registre
-script.todo.qemu_erp.
+épinglage, la commande de chacune, reconnue par égalité, et sa forme de
+production ; le refus d'un système, jugé par lib_tryton.system_support sur
+le système, sa version et son architecture ; la commande qui relance
+l'instance et celle qui en affiche l'identifiant ; les actions du suivi
+qu'une VM Tryton refuse ; la RAM minimale de la VM. APP est son
+descripteur dans le registre script.todo.qemu_erp.
 
 Hors ligne, chaque téléchargement de l'installateur est un GET HTTPS que le
 cache de téléchargement garde et rejoue : la spec n'est pas refusée, et
@@ -32,6 +40,7 @@ from script.todo.qemu_erp import (
     APP_TRYTON,
     ErpApp,
     ErpVersion,
+    access,
     odoo_actions_refusal,
     secrets_credentials_cmd,
     t,
@@ -41,37 +50,61 @@ from script.tryton import lib_tryton
 # La racine du dépôt, quel que soit le répertoire courant.
 RACINE = Path(__file__).resolve().parents[3]
 INSTANCE = "tryton"
-# Port du serveur trytond dans l'invité, sur 127.0.0.1 seulement ; le suivi
-# l'atteint par un tunnel SSH ouvert sur TUNNEL_PORT de l'hôte.
+# Port du serveur trytond dans l'invité, sur 127.0.0.1 sauf en production
+# directe ; le suivi l'atteint par un tunnel SSH ouvert sur TUNNEL_PORT de
+# l'hôte.
 PORT = lib_tryton.DEFAULT_PORT
 TUNNEL_PORT = 18000
 ADMIN_LOGIN = lib_tryton.ADMIN_LOGIN
-# Le fichier de l'invité qui garde le mot de passe admin généré.
+# Le fichier de l'invité qui garde le mot de passe admin généré, dans le
+# dossier d'état du compte qui installe, en développement comme en
+# production.
 SECRETS_FILE = f"$HOME/.local/share/ERPLibre/tryton/{INSTANCE}/secrets.env"
 PYTHON = lib_tryton.PYTHON
+# Clone ERPLibre d'une VM de production, où vit le registre des instances.
+PROD_EL_DIR = "/opt/erplibre"
+# Le site nginx de Tryton : son gabarit, et gunicorn sur PORT.
+NGINX_SITE_ARGS = f"--erp tryton --default_port_http {PORT}"
 
 # Clés i18n : l'appelant les traduit par t().
-PROFILE_LABEL = "Tryton %s (development, PostgreSQL)"
-PROD_NOTE = (
-    "Tryton installs in development only: production is not offered yet."
-)
+PROFILE_LABEL = "Tryton %s (PostgreSQL)"
 
 
-def install_cmd(series):
+def install_cmd(series, web=None):
     """La commande du profil de la série `series`, lancée depuis le clone
-    ERPLibre de l'invité.
+    ERPLibre de l'invité ; `web`, un mode de lib_tryton.WEB_MODES, en fait
+    celle de la production.
 
     L'installateur ne demande que le python3 du système. --yes évite la
     confirmation des paquets, qui bloquerait sous « ssh -n » ; -u rend sa
     sortie au journal du suivi au fil de l'eau. Le mot de passe admin est
     généré dans l'invité et n'y quitte pas secrets.env. run.py start démarre
-    l'unité systemd --user que l'installateur a activée.
+    l'unité systemd --user, ou les services de production, que
+    l'installateur a activés, et attend que sao réponde.
     """
+    prod = f" --mode prod --web {web}" if web else ""
     return (
         f"{PYTHON} -u script/tryton/install_native.py --instance {INSTANCE}"
-        f" --port {PORT} --series {series} --yes"
+        f" --port {PORT} --series {series}{prod} --yes"
         f" && {PYTHON} script/tryton/run.py start --instance {INSTANCE}"
     )
+
+
+def prod_cmd(cmd, mode):
+    """La commande de production qui remplace `cmd`, la commande d'une
+    version, pour le mode d'accès web `mode` : gunicorn derrière nginx pour
+    un mode nginx, sur toutes les interfaces pour access.DIRECT. Rend `cmd`
+    telle quelle quand elle n'est celle d'aucune version."""
+    series = APP.version_for_cmd(cmd)
+    if series is None:
+        return cmd
+    m = access.get(mode)
+    web = (
+        lib_tryton.WEB_PROXY
+        if m is not None and m.nginx
+        else lib_tryton.WEB_DIRECT
+    )
+    return install_cmd(series, web)
 
 
 @functools.lru_cache(maxsize=1)
@@ -137,16 +170,25 @@ def distro_refusal(distro, version="", arch=""):
     return "" if ok else lib_tryton.refusal_text(raison, t)
 
 
+def _cd(el_dir):
+    """Shell qui se place dans le clone ERPLibre de l'invité : `el_dir`,
+    celui du développement, sinon PROD_EL_DIR, celui de la production ;
+    sort en 1 sans l'un ni l'autre. Le tilde d'`el_dir` s'étend : il n'est
+    pas cité."""
+    return f"cd {el_dir} 2>/dev/null || cd {PROD_EL_DIR} || exit 1; "
+
+
 def restart_cmd(el_dir):
-    """Relance l'instance depuis le clone `el_dir` de l'invité.
+    """Relance l'instance depuis le clone de l'invité (_cd).
 
     Sans clone, la commande échoue sans rien lancer. run.py restart passe
-    par systemctl --user restart : un nouveau processus principal même
-    quand le serveur répond déjà, et l'instance survit à la fin de la
-    session SSH. La commande rend 0 quand la page de sao répond ensuite."""
+    par systemctl restart, --user en développement, sudo pour les trois
+    services de production : un nouveau processus principal même quand le
+    serveur répond déjà, et l'instance survit à la fin de la session SSH.
+    La commande rend 0 quand la page de sao répond ensuite."""
     return (
-        f"cd {el_dir} || exit 1; "
-        f"{PYTHON} script/tryton/run.py restart --instance {INSTANCE}"
+        _cd(el_dir)
+        + f"{PYTHON} script/tryton/run.py restart --instance {INSTANCE}"
     )
 
 
@@ -163,7 +205,7 @@ def web_hint(ssh, el_dir):
     sort en erreur : `ssh` entre dans la VM, `el_dir` est son clone."""
     return [
         t("Tryton does not answer in the VM. Check it there:"),
-        f"   {ssh} 'cd {el_dir} && {PYTHON} script/tryton/run.py status'",
+        f"   {ssh} '{_cd(el_dir)}{PYTHON} script/tryton/run.py status'",
     ]
 
 
@@ -188,9 +230,11 @@ def offline_files(version=""):
 
 
 # RAM minimale de la VM, à laquelle raise_app_ram relève une VM plus
-# petite. Au repos, l'instance tient en environ 500 Mo (trytond ~100 Mo,
-# PostgreSQL ~140 Mo). Le pic de l'installation, trytond-admin puis npm
-# install, n'a pas de borne connue : 2 Go laissent PostgreSQL,
+# petite. Au repos, l'instance de développement tient en environ 500 Mo
+# (trytond ~100 Mo, PostgreSQL ~140 Mo) ; la production y ajoute un
+# processus par ouvrier gunicorn, trytond-cron et trytond-worker, chacun
+# de la taille d'un trytond. Le pic de l'installation, trytond-admin puis
+# npm install, n'a pas de borne connue : 2 Go laissent PostgreSQL,
 # trytond-admin et npm tenir ensemble.
 MIN_RAM_MB = 2048
 
@@ -202,8 +246,6 @@ APP = ErpApp(
     tunnel_port=TUNNEL_PORT,
     restart_button="Restart Tryton",
     restart_title="Restarting Tryton",
-    dev_only=True,
-    prod_note=PROD_NOTE,
     distro_refusal=distro_refusal,
     guest_probe=True,
     restart_cmd=restart_cmd,
@@ -213,6 +255,10 @@ APP = ErpApp(
     action_refusal=action_refusal,
     web_hint=web_hint,
     versions=versions,
+    access_modes=access.ALL_KEYS,
+    prod_cmd=prod_cmd,
+    nginx_site_args=NGINX_SITE_ARGS,
+    nginx_probe_path="/",
     offline_files=offline_files,
     min_ram_mb=MIN_RAM_MB,
     # L'installateur ne demande que le python3 du système : ni

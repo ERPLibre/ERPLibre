@@ -25,6 +25,9 @@ et « domain », « email » pour Let's Encrypt), qu'une VM surcharge par ses
 propres VM_ACCESS_KEYS ; les modes sont ceux de access.py, et chaque ErpApp
 déclare ceux qu'il sert (access_modes). vm_access et vm_access_fields
 disent ce qu'une VM reçoit vraiment, access_refusals ce qui en est refusé.
+Un ERP qui pose lui-même ses services de production déclare prod_cmd, la
+commande qui remplace celle de sa version, et nginx_site_args, le site
+que deploy_nginx_and_certbot.py écrit pour lui ; Odoo n'en déclare aucun.
 
 Un ERP déclare aussi ce que la VM doit lui donner et ce qu'elle reçoit de
 plus : min_ram_mb, la RAM sous laquelle son installation manque de mémoire
@@ -179,6 +182,17 @@ class ErpApp:
     # production ; vide, aucun champ « Accès web » n'est offert et la VM
     # reste en accès direct.
     access_modes: tuple = ()
+    # (commande, mode d'accès) -> la commande de production qui remplace
+    # celle d'une version, lancée depuis /opt/erplibre ; None : la commande
+    # de la version sert telle quelle, et qemu_deploy y ajoute le service
+    # erplibre et nginx (Odoo).
+    prod_cmd: Optional[Callable[[str, str], str]] = None
+    # Options de script/nginx/deploy_nginx_and_certbot.py qui désignent le
+    # site de l'ERP ; None : celles d'Odoo, lues dans $SVC_DIR (version
+    # d'Odoo, port du websocket), suivies de proxy_mode dans config.conf.
+    nginx_site_args: Optional[str] = None
+    # Chemin que demande la sonde de la page servie par nginx.
+    nginx_probe_path: str = "/web/login"
     # RAM, en Mo, sous laquelle l'installation de l'ERP manque de mémoire ;
     # raise_app_ram y relève une VM. 0 n'impose rien.
     min_ram_mb: int = 0
@@ -586,7 +600,7 @@ def vm_access_refusal(vm, install=None):
     if mode not in app.access_modes:
         return t("%s does not offer this web access: %s") % (
             app.name,
-            t(m.label),
+            access.mode_label(m, app.port),
         )
     if m.nginx and (vm or {}).get("distro") == "nixos":
         return t(access.NIXOS_REFUSAL)

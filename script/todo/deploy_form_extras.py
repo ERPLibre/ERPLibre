@@ -362,7 +362,7 @@ class ExtrasMixin:
             defaut = erp.access.DEFAULT
         titre = Static(f"  {t('Web access:')}", id="t_access")
         champ = Select(
-            [(t(m.label), m.key) for m in modes],
+            [(erp.access.mode_label(m), m.key) for m in modes],
             value=defaut,
             allow_blank=False,
             id="f_access",
@@ -918,9 +918,12 @@ class ExtrasMixin:
         if champ is None:
             return
         modes = self._access_modes()
-        options = [(t(m.label), m.key) for m in modes]
+        port = self._common_app().port
+        options = [(erp.access.mode_label(m, port), m.key) for m in modes]
         cles = [m.key for m in modes]
-        if cles and cles != getattr(self, "_access_keys", None):
+        # Comparés aux choix posés, libellés compris : le libellé de DIRECT
+        # porte le port de l'ERP, qui change avec lui à modes égaux.
+        if cles and options != getattr(self, "_access_options", None):
             valeur = champ.value if champ.value in cles else None
             if valeur is None:
                 valeur = (
@@ -931,7 +934,7 @@ class ExtrasMixin:
             with self.prevent(Select.Changed):
                 champ.set_options(options)
                 champ.value = valeur
-            self._access_keys = cles
+            self._access_options = options
         vu = self._access_shown()
         for sel in ("#t_access", "#f_access"):
             widget = self._widget(sel)
@@ -1022,6 +1025,12 @@ class ExtrasMixin:
             return ()
         return erp.access.modes_for(erp.app_for_cmd(cmd).access_modes)
 
+    def _row_access_options(self, i, modes):
+        """[(libellé, clé)] de la liste des modes `modes` de la rangée `i` :
+        le libellé de DIRECT nomme le port de son ERP."""
+        port = erp.app_for_cmd(self._row_cmd(i)).port
+        return [(erp.access.mode_label(m, port), m.key) for m in modes]
+
     def _row_access_shown(self, i) -> bool:
         """Vrai quand la rangée `i` a un choix d'accès web à offrir : une
         installation, en production, d'un ERP qui déclare des modes."""
@@ -1086,14 +1095,15 @@ class ExtrasMixin:
         m = erp.access.get(mode)
         commun = self.access_values()
         titre = Static(f"{t('Web access:')}", classes="vmaccesstitle")
+        options = self._row_access_options(i, modes)
         champ = Select(
-            [(t(x.label), x.key) for x in modes],
+            options,
             value=mode,
             allow_blank=False,
             classes="vmaccess",
             id=f"v{i}_access",
         )
-        champ._el_keys = [x.key for x in modes]
+        champ._el_options = options
         domaine = Input(
             value=vm.get("access_domain") or "",
             placeholder=commun["domain"] or t("Domain (Let's Encrypt)"),
@@ -1137,12 +1147,13 @@ class ExtrasMixin:
             vu = self._row_access_shown(i)
             modes = self._row_access_modes(i)
             cles = [m.key for m in modes]
+            options = self._row_access_options(i, modes)
             mode = self._row_access(i)
             try:
                 with self.prevent(Select.Changed):
-                    if cles and cles != getattr(champ, "_el_keys", None):
-                        champ.set_options([(t(m.label), m.key) for m in modes])
-                        champ._el_keys = cles
+                    if cles and options != getattr(champ, "_el_options", None):
+                        champ.set_options(options)
+                        champ._el_options = options
                     if mode in cles and champ.value != mode:
                         champ.value = mode
             except Exception:

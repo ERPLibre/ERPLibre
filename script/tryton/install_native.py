@@ -5,6 +5,7 @@
 
     python3 script/tryton/install_native.py --instance tryton \\
         [--port 8000] [--series 8.0] [--lang fr] \\
+        [--mode dev|prod] [--web proxy|direct] \\
         [--admin-email ADRESSE] [--no-demo] [--yes] [--dry-run]
 
 Amorce légère : ce script ne demande que le python3 du système (Debian 13,
@@ -23,6 +24,15 @@ par conf/supported_version_tryton.json :
   en français, exercice courant, taxes TPS et TVQ) ;
 - une unité systemd --user, et linger pour qu'elle démarre avec la
   machine.
+
+--mode prod installe la même instance en production (native_prod.py) :
+un compte système à son nom, le code sous /opt/erplibre-tryton, les
+données sous /var/lib/erplibre-tryton, trytond.conf sous
+/etc/erplibre-tryton, et trois services du système — gunicorn, qui sert
+l'application WSGI de trytond et sao, trytond-cron et trytond-worker.
+--web proxy (défaut) lie gunicorn à 127.0.0.1 derrière un nginx qui
+transmet les X-Forwarded-* ; --web direct le lie à toutes les interfaces,
+sans mandataire.
 
 Chaque téléchargement passe par curl, uv, nvm ou npm en HTTPS vers son
 adresse publique : le cache de téléchargement d'ERPLibre le sert, en
@@ -100,6 +110,16 @@ SECRET_LENGTHS = {"DB_PASSWORD": 32, "ADMIN_PASSWORD": 20}
 # de façon asynchrone après enable-linger.
 USER_MANAGER_WAIT = 10
 
+# Ce que la page d'accueil de sao porte, et que la sonde de la production
+# attend sur le port de gunicorn ; tentatives d'une seconde.
+SAO_SIGNATURE = "tryton-sao"
+PAGE_TRIES = 60
+
+# Le script des données de démonstration, à côté de celui-ci.
+DEMO_SCRIPT = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "demo_data.py"
+)
+
 # Ligne témoin que demo_data.py écrit en dernier.
 DEMO_MARKER = "ERPLIBRE_DEMO "
 
@@ -176,6 +196,7 @@ class Context:
         self.pin = pin
         self.instance = args.instance
         self.port = args.port
+        self.prod = args.mode == "prod"
         self.state = state_dir(args.instance)
         self.tools = tools_dir()
         self.downloads = os.path.join(self.tools, "downloads")
@@ -192,9 +213,37 @@ class Context:
         self.log = os.path.join(self.state, "trytond.log")
         self.unit = units.unit_name(args.instance)
         self.unit_path = os.path.join(user_unit_dir(), self.unit)
+        self.units = (self.unit,)
         self.db_name = common_db.db_name(lib_tryton.ERP, args.instance)
         self.db_user = self.db_name
         self.url = f"http://127.0.0.1:{args.port}"
+        # Production : le compte système, le Python d'uv partagé, les
+        # chemins de prod_layout, les unités du système, et l'adresse où
+        # gunicorn écoute avec le nombre de mandataires que trytond croit.
+        self.user = None
+        self.python_dir = None
+        self.host = "127.0.0.1"
+        self.num_proxies = 0
+        if self.prod:
+            layout = lib_tryton.prod_layout(args.instance)
+            self.user = layout["user"]
+            self.code = layout["code"]
+            self.python_dir = layout["python"]
+            self.venv = layout["venv"]
+            self.python = os.path.join(self.venv, "bin", "python")
+            self.sao = layout["sao"]
+            self.data = layout["data"]
+            self.etc = layout["etc"]
+            self.config = layout["config"]
+            self.passfile = layout["passfile"]
+            self.log = None
+            self.units = units.prod_unit_names(args.instance)
+            self.unit = self.units[0]
+            self.unit_path = None
+            if args.web == lib_tryton.WEB_DIRECT:
+                self.host = "0.0.0.0"
+            else:
+                self.num_proxies = 1
         self.secrets = {}
         # Vrai dès qu'une étape change ce que le serveur a chargé (venv,
         # sao, trytond.conf, schéma de la base, unité) : step_unit le
@@ -208,7 +257,10 @@ class Context:
         magasin du système : UV_SYSTEM_CERTS et NODE_EXTRA_CA_CERTS les y
         renvoient, pour que l'autorité du cache de téléchargement soit
         approuvée comme par curl. L'audit de npm interroge un service
-        qu'aucun cache ne rejoue : il est coupé.
+        qu'aucun cache ne rejoue : il est coupé. En production, uv pose son
+        Python sous python_dir, que le compte de l'instance traverse, et
+        copie les fichiers dans le venv au lieu de les lier à son cache,
+        sous le dossier personnel du compte qui installe.
         """
         env = {
             "UV_SYSTEM_CERTS": "1",
@@ -222,7 +274,24 @@ class Context:
             SYSTEM_CA_BUNDLE
         ):
             env["NODE_EXTRA_CA_CERTS"] = SYSTEM_CA_BUNDLE
+        if self.prod:
+            env["UV_PYTHON_INSTALL_DIR"] = self.python_dir
+            env["UV_LINK_MODE"] = "copy"
         return env
+
+    def uv_probe(self, *args):
+        """argv d'une sonde uv : une sonde ne reçoit pas d'environnement,
+        UV_PYTHON_INSTALL_DIR passe alors par env en production."""
+        prefix = []
+        if self.prod:
+            prefix = ["env", f"UV_PYTHON_INSTALL_DIR={self.python_dir}"]
+        return [*prefix, self.uv, *args]
+
+    def as_instance(self, argv, **env):
+        """`argv` lancé sous le compte de l'instance de production, `env`
+        posé par env : sudo ne transmet pas l'environnement."""
+        pairs = [f"{k}={v}" for k, v in sorted(env.items())]
+        return ["sudo", "-u", self.user, "env", *pairs, *argv]
 
 
 # ---------------------------------------------------------------------------
@@ -337,6 +406,13 @@ def step_preflight(ctx, runner):
             t("Tryton registry unreadable: %s") % e, resumable=False
         )
     entry = known.get(ctx.instance)
+    mode = "prod" if ctx.prod else "dev"
+    if entry and (entry.get("mode") or "dev") != mode:
+        raise StepError(
+            t("Instance %s already exists in %s mode.")
+            % (ctx.instance, entry.get("mode") or "dev"),
+            resumable=False,
+        )
     if entry and int(entry.get("port") or 0) != ctx.port:
         raise StepError(
             t("Instance %s already exists on port %s.")
@@ -369,10 +445,14 @@ def step_preflight(ctx, runner):
 
 
 def unit_active(ctx, runner):
-    """Vrai si l'unité systemd --user de l'instance tourne : le port
-    qu'elle tient est alors celui de son propre serveur, et relancer
-    l'installation le garde. XDG_RUNTIME_DIR passe par env quand la
-    session n'en a pas."""
+    """Vrai si l'unité du serveur de l'instance tourne : le port qu'elle
+    tient est alors celui de son propre serveur, et relancer l'installation
+    le garde. En développement, l'unité systemd --user, XDG_RUNTIME_DIR
+    passé par env quand la session n'en a pas ; en production, l'unité du
+    système."""
+    if ctx.prod:
+        res = runner.probe(["systemctl", "is-active", "--quiet", ctx.unit])
+        return bool(res) and res[0] == 0
     env = user_bus_env(ctx.facts["uid"]) or {}
     prefix = ["env", *(f"{k}={v}" for k, v in env.items())] if env else []
     res = runner.probe(
@@ -502,7 +582,9 @@ def step_uv(ctx, runner):
 
 def step_python(ctx, runner):
     python = ctx.pin["python"]
-    res = runner.probe([ctx.uv, "python", "find", "--managed-python", python])
+    res = runner.probe(
+        ctx.uv_probe("python", "find", "--managed-python", python)
+    )
     if res and res[0] == 0:
         return t("already done")
     code, out = runner.run(
@@ -544,13 +626,17 @@ def step_venv(ctx, runner):
 
 def step_python_packages(ctx, runner):
     names = distributions(ctx.pin)
+    probed = names + (["gunicorn"] if ctx.prod else [])
     found = {
-        _normalize(k): v for k, v in probe_versions(ctx, runner, names).items()
+        _normalize(k): v
+        for k, v in probe_versions(ctx, runner, probed).items()
     }
     series = ctx.pin["series"] + "."
     complete = found.get("trytond") == ctx.pin["trytond"] and all(
         (found.get(_normalize(n)) or "").startswith(series) for n in names
     )
+    if ctx.prod and found.get("gunicorn") != ctx.pin["gunicorn"]:
+        complete = False
     if complete:
         return t("already done")
     code, out = runner.run(packages_argv(ctx), env=ctx.env())
@@ -567,7 +653,8 @@ def packages_argv(ctx):
     toute version déjà installée satisfait : sans --upgrade-package, uv
     les garderait au correctif de la première installation pendant que
     trytond suit l'épinglage exact. Chaque distribution de la série est
-    donc remontée à son dernier correctif à chaque passage.
+    donc remontée à son dernier correctif à chaque passage. En
+    production, gunicorn s'y ajoute à sa version exacte.
     """
     upgrade = []
     for name in distributions(ctx.pin):
@@ -581,7 +668,7 @@ def packages_argv(ctx):
         "--only-binary",
         ":all:",
         *upgrade,
-        *lib_tryton.requirements(ctx.pin),
+        *lib_tryton.requirements(ctx.pin, prod=ctx.prod),
     ]
 
 
@@ -681,7 +768,14 @@ def _unpack_sao(ctx, runner, archive):
 
 
 def step_config(ctx, runner):
-    mkdirs(runner, ctx.data)
+    """trytond.conf de l'instance.
+
+    En production, [queue] worker = True confie la file à trytond-worker,
+    num_proxies suit le mode web ; le fichier, qui porte le mot de passe de
+    la base, est root:<compte de l'instance> en 0640, lu et écrit sous
+    sudo."""
+    if not ctx.prod:
+        mkdirs(runner, ctx.data)
     text = lib_tryton.render_trytond_conf(
         ctx.db_user,
         ctx.secrets["DB_PASSWORD"],
@@ -689,7 +783,23 @@ def step_config(ctx, runner):
         ctx.sao,
         ctx.data,
         ctx.args.lang,
+        host=ctx.host,
+        num_proxies=ctx.num_proxies,
+        queue_worker=ctx.prod,
     )
+    if ctx.prod:
+        if common_steps.sudo_read(runner, ctx.config) == text:
+            return t("already done")
+        runner.write(
+            ctx.config,
+            text,
+            mode=0o640,
+            sudo=True,
+            owner="root",
+            group=ctx.user,
+        )
+        ctx.restart = True
+        return t("ok")
     try:
         with open(ctx.config, encoding="utf-8") as f:
             if f.read() == text:
@@ -794,24 +904,18 @@ def step_init(ctx, runner):
         return t("already done")
     text = lib_tryton.render_passfile(ctx.secrets["ADMIN_PASSWORD"])
     try:
-        runner.write(ctx.passfile, text, mode=0o600)
-        if not runner.dry_run:
-            # Sans fichier lisible d'une seule ligne, trytond-admin
-            # attendrait une saisie au clavier : mieux vaut échouer ici.
-            with open(ctx.passfile, encoding="utf-8") as f:
-                if not lib_tryton.passfile_ok(f.read()):
-                    raise StepError(t("%s is unreadable.") % ctx.passfile)
-        env = dict(ctx.env(), TRYTONPASSFILE=ctx.passfile)
+        write_passfile(ctx, runner, text)
         argv = admin_argv(ctx, update=update, new_db=not active)
-        code, out = runner.run(argv, input="", env=env)
+        if ctx.prod:
+            argv = ctx.as_instance(argv, TRYTONPASSFILE=ctx.passfile)
+            code, out = runner.run(argv, input="", cwd="/")
+        else:
+            env = dict(ctx.env(), TRYTONPASSFILE=ctx.passfile)
+            code, out = runner.run(argv, input="", env=env)
         if code:
             raise StepError(t("trytond-admin failed."), tail(out))
     finally:
-        if not runner.dry_run:
-            try:
-                os.remove(ctx.passfile)
-            except OSError:
-                pass
+        remove_passfile(ctx, runner)
     stamp = {"versions": versions, "admin_password_sha256": password_sum}
     runner.write(
         ctx.db_stamp, json.dumps(stamp, indent=2, sort_keys=True) + "\n"
@@ -822,6 +926,49 @@ def step_init(ctx, runner):
     if initialized:
         return t("database updated")
     return t("ok")
+
+
+def write_passfile(ctx, runner, text):
+    """Pose le fichier de TRYTONPASSFILE, puis le relit.
+
+    Sans fichier lisible d'une seule ligne, trytond-admin attendrait une
+    saisie au clavier : mieux vaut échouer ici. En production, le fichier
+    va au compte de l'instance, sous qui trytond-admin tourne, et se relit
+    sous sudo."""
+    if ctx.prod:
+        runner.write(
+            ctx.passfile,
+            text,
+            mode=0o600,
+            sudo=True,
+            owner=ctx.user,
+            group=ctx.user,
+        )
+        if runner.dry_run:
+            return
+        if not lib_tryton.passfile_ok(
+            common_steps.sudo_read(runner, ctx.passfile)
+        ):
+            raise StepError(t("%s is unreadable.") % ctx.passfile)
+        return
+    runner.write(ctx.passfile, text, mode=0o600)
+    if not runner.dry_run:
+        with open(ctx.passfile, encoding="utf-8") as f:
+            if not lib_tryton.passfile_ok(f.read()):
+                raise StepError(t("%s is unreadable.") % ctx.passfile)
+
+
+def remove_passfile(ctx, runner):
+    """Retire le fichier de TRYTONPASSFILE, même après un échec."""
+    if runner.dry_run:
+        return
+    if ctx.prod:
+        runner.run(["sudo", "rm", "-f", ctx.passfile])
+        return
+    try:
+        os.remove(ctx.passfile)
+    except OSError:
+        pass
 
 
 def demo_argv(ctx):
@@ -836,9 +983,23 @@ def demo_argv(ctx):
 
 
 def step_demo(ctx, runner):
+    """Les données de démonstration de demo_data.py.
+
+    En production, le script tourne sous le compte de l'instance, qui lit
+    trytond.conf et écrit dans les données ; il lui arrive par l'entrée
+    standard, le clone ERPLibre pouvant vivre dans un dossier personnel
+    que ce compte ne traverse pas."""
     if ctx.args.no_demo:
         return t("skipped")
-    code, out = runner.run(demo_argv(ctx), env=ctx.env())
+    if ctx.prod:
+        with open(DEMO_SCRIPT, encoding="utf-8") as f:
+            script = f.read()
+        argv = ctx.as_instance(
+            [ctx.python, "-", "-c", ctx.config, "-d", ctx.db_name]
+        )
+        code, out = runner.run(argv, input=script, cwd="/")
+    else:
+        code, out = runner.run(demo_argv(ctx), env=ctx.env())
     if runner.dry_run:
         return t("ok")
     marker = [x for x in out.splitlines() if x.startswith(DEMO_MARKER)]
@@ -952,11 +1113,72 @@ def step_check(ctx, runner):
         )
     if not os.path.isfile(os.path.join(ctx.sao, "index.html")):
         raise StepError(t("sao is missing from %s.") % ctx.sao)
+    if ctx.prod and not page_answers(ctx):
+        raise StepError(
+            t("gunicorn runs, but %s does not serve sao.") % ctx.url,
+            t("See: %s") % f"sudo journalctl -u {ctx.unit} -n 40",
+        )
     return f"Tryton {version}, sao {sao_version(ctx.sao)}"
 
 
+def page_answers(ctx, tries=None):
+    """Vrai dès que la page d'accueil de ctx.url porte la signature de sao,
+    demandée une fois par seconde, `tries` (PAGE_TRIES) fois au plus :
+    gunicorn charge les modules et la base avant de servir."""
+    get = ctx.facts["http_get"]
+    sleep = ctx.facts.get("sleep", time.sleep)
+    for attempt in range(tries or PAGE_TRIES):
+        if attempt:
+            sleep(1)
+        if SAO_SIGNATURE in (get(ctx.url + "/") or ""):
+            return True
+    return False
+
+
 def step_record(ctx, runner):
-    entry = {
+    entry = record_fields(ctx)
+
+    def known():
+        try:
+            return lib_tryton.load_registry(ROOT)
+        except lib_tryton.RegistryError as e:
+            raise StepError(t("Tryton registry unreadable: %s") % e)
+
+    registry = os.path.join(ROOT, lib_tryton.REGISTRY)
+    return common_steps.record_entry(
+        runner, registry, known, ctx.instance, entry
+    )
+
+
+def record_fields(ctx):
+    """La fiche du registre de l'instance. En production, « units » nomme
+    les trois unités du système, le serveur d'abord, et la sortie va au
+    journal : la fiche n'a pas de « log »."""
+    if ctx.prod:
+        return {
+            "mode": "prod",
+            "runtime": "native",
+            "db": "postgresql",
+            "db_name": ctx.db_name,
+            "host": "local",
+            "url": ctx.url,
+            "port": ctx.port,
+            "web": ctx.args.web,
+            "bind": ctx.host,
+            "series": ctx.pin["series"],
+            "version": ctx.pin["trytond"],
+            "sao_version": ctx.pin["sao_version"],
+            "state_dir": ctx.state,
+            "venv": ctx.venv,
+            "config": ctx.config,
+            "data": ctx.data,
+            "user": ctx.user,
+            "unit": ctx.unit,
+            "units": list(ctx.units),
+            "admin_login": lib_tryton.ADMIN_LOGIN,
+            "secrets": f"file:{ctx.secrets_file}",
+        }
+    return {
         "mode": "dev",
         "runtime": "native",
         "db": "postgresql",
@@ -975,17 +1197,6 @@ def step_record(ctx, runner):
         "admin_login": lib_tryton.ADMIN_LOGIN,
         "secrets": f"file:{ctx.secrets_file}",
     }
-
-    def known():
-        try:
-            return lib_tryton.load_registry(ROOT)
-        except lib_tryton.RegistryError as e:
-            raise StepError(t("Tryton registry unreadable: %s") % e)
-
-    registry = os.path.join(ROOT, lib_tryton.REGISTRY)
-    return common_steps.record_entry(
-        runner, registry, known, ctx.instance, entry
-    )
 
 
 STEPS = (
@@ -1021,11 +1232,21 @@ def host_facts():
         "registry_committable": common_archive.committable(registry),
         # port -> vrai si un serveur peut y écouter sur 127.0.0.1.
         "port_free": common_process.port_is_free,
+        # url -> corps de la page, "" si elle ne répond pas.
+        "http_get": common_process.System().http_get,
     }
 
 
-def run_steps(ctx, runner, steps=STEPS):
-    """Joue les étapes ; rend 0, ou 1 à la première qui échoue."""
+def run_steps(ctx, runner, steps=None):
+    """Joue les étapes, celles de native_prod.STEPS en production ; rend 0,
+    ou 1 à la première qui échoue."""
+    if steps is None:
+        if ctx.prod:
+            from script.tryton import native_prod
+
+            steps = native_prod.STEPS
+        else:
+            steps = STEPS
     return common_steps.run_steps(ctx, runner, steps)
 
 
@@ -1038,6 +1259,10 @@ def build_parser():
     parser.add_argument("--port", type=int, default=lib_tryton.DEFAULT_PORT)
     parser.add_argument("--series", default=None)
     parser.add_argument("--lang", choices=("fr", "en"), default=None)
+    parser.add_argument("--mode", choices=("dev", "prod"), default="dev")
+    parser.add_argument(
+        "--web", choices=lib_tryton.WEB_MODES, default=lib_tryton.WEB_PROXY
+    )
     parser.add_argument("--admin-email", default=DEFAULT_ADMIN_EMAIL)
     parser.add_argument("--no-demo", action="store_true")
     parser.add_argument("--yes", action="store_true")
@@ -1086,10 +1311,13 @@ def main(argv=None, facts=None, runner=None):
             t("Login: %s — password in %s")
             % (lib_tryton.ADMIN_LOGIN, ctx.secrets_file)
         )
-        print(
-            t("Start it: %s")
-            % f"python3 script/tryton/run.py start --instance {ctx.instance}"
-        )
+        if ctx.prod:
+            print(t("Services: %s") % ", ".join(ctx.units))
+        else:
+            print(
+                t("Start it: %s")
+                % f"python3 script/tryton/run.py start --instance {ctx.instance}"
+            )
     return status
 
 

@@ -21,6 +21,7 @@ from test_todo_deploy_form_parity import (  # noqa: E402
     todo_muet,
 )
 
+from script.todo import qemu_erp as erp  # noqa: E402
 from script.todo.qemu_erp import APP_ODOO, APP_TRYTON  # noqa: E402
 from script.todo.qemu_erp import tryton as tq  # noqa: E402
 
@@ -119,7 +120,7 @@ class TestLesEcrans(unittest.TestCase):
             for s in (DEBIAN_13, DEBIAN_12, UBUNTU):
                 self.assertIn(s, cles, nom)
 
-    def test_tryton_8_0_is_offered_and_greys_production(self):
+    def test_tryton_8_0_is_offered_with_production_and_web_access(self):
         for nom in FORMES:
             with self.subTest(nom):
 
@@ -132,16 +133,24 @@ class TestLesEcrans(unittest.TestCase):
                     vu["versions"] = versions_offertes(app)
                     vu["grise"] = case.disabled
                     vu["note"] = app.query_one("#t_prod_note").display
+                    vu["acces"] = app.query_one("#f_access").display
+                    vu["direct"] = dict(
+                        (v, str(l))
+                        for l, v in app.query_one("#f_access")._options
+                    ).get(erp.access.DIRECT)
                     vu["install"] = app._form_values()["install"]
                     await commun(app, pilote, APP_ODOO)
                     vu["rendu"] = case.disabled
 
                 vu = scenario(nom, [DEBIAN_13], gestes)
                 self.assertEqual(["8.0"], [str(v) for v in vu["versions"]])
-                self.assertTrue(vu["grise"])
-                self.assertTrue(vu["note"])
+                self.assertFalse(vu["grise"])
+                self.assertFalse(vu["note"])
+                self.assertTrue(vu["acces"])
+                self.assertIn(":8000", vu["direct"])
                 install = vu["install"]
-                self.assertFalse(install["prod"])
+                self.assertTrue(install["prod"])
+                self.assertEqual(erp.access.SELF_SIGNED, install["access"])
                 self.assertEqual(
                     (tq.install_cmd("8.0"), APP_TRYTON, "8.0"),
                     tuple(install[k] for k in ("cmd", "app", "version")),
@@ -188,7 +197,7 @@ class TestLesEcrans(unittest.TestCase):
                 self.assertIsNone(vu["spec"])
                 self.assertIn("debian 12", vu["dit"])
 
-    def test_a_debian_13_plan_deploys_tryton_in_dev(self):
+    def test_a_debian_13_plan_deploys_tryton_in_production(self):
         async def gestes(app, pilote, vu):
             from textual.widgets import Checkbox
 
@@ -202,7 +211,7 @@ class TestLesEcrans(unittest.TestCase):
         install = spec["install"]
         self.assertEqual(tq.install_cmd("8.0"), install["cmd"])
         self.assertEqual(APP_TRYTON, install["app"])
-        self.assertFalse(install["prod"])
+        self.assertTrue(install["prod"])
 
 
 if __name__ == "__main__":

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # © 2026 TechnoLibre (http://www.technolibre.ca)
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
-"""Lancer, arrêter, surveiller une instance Tryton de développement.
+"""Lancer, arrêter, surveiller une instance Tryton.
 
     python3 script/tryton/run.py start   --instance tryton
     python3 script/tryton/run.py restart --instance tryton
@@ -9,11 +9,16 @@
     python3 script/tryton/run.py status [--instance tryton]
     python3 script/tryton/run.py logs   --instance tryton [--lines 40]
 
-Le serveur trytond d'une instance tourne dans une unité systemd --user
-qu'install_native.py a écrite et activée ; linger la relance au démarrage
-de la machine. start, restart et stop passent par systemctl --user,
-status croise l'état de l'unité et la réponse de la page de sao, logs
-relit le fichier où l'unité écrit sa sortie.
+Le serveur trytond d'une instance de développement tourne dans une unité
+systemd --user qu'install_native.py a écrite et activée ; linger la relance
+au démarrage de la machine. start, restart et stop passent par systemctl
+--user, logs relit le fichier où l'unité écrit sa sortie.
+
+Une instance de production (--mode prod) a trois unités du système,
+gunicorn, trytond-cron et trytond-worker, que sa fiche nomme dans
+« units » : start, restart et stop les mènent ensemble par sudo
+systemctl, logs relit le journal du serveur. Dans les deux modes, status
+croise l'état de l'unité du serveur et la réponse de la page de sao.
 
 start laisse en place un serveur qui répond déjà ; restart remplace
 toujours le processus, qu'il tourne ou non, puis attend la page de sao
@@ -75,26 +80,46 @@ def systemctl(*args):
     return prefix + ["systemctl", "--user", *args]
 
 
+def system_systemctl(verb, *units):
+    """argv de systemctl pour les unités du système : sudo pour agir, rien
+    pour lire leur état."""
+    sudo = [] if verb == "is-active" else ["sudo"]
+    return [*sudo, "systemctl", verb, *units]
+
+
 def serves_sao(html):
     """Vrai si `html` est la page d'accueil de sao."""
     return SAO_SIGNATURE in (html or "")
 
 
 class Instance:
-    """Une instance de développement, tirée du registre."""
+    """Une instance, tirée du registre. `units` nomme ses unités, celle du
+    serveur d'abord ; `log` est le fichier de sortie d'une instance de
+    développement, None en production, dont la sortie va au journal."""
 
     def __init__(self, name, entry):
         self.name = name
         self.entry = entry
+        self.prod = entry.get("mode") == "prod"
         self.unit = entry["unit"]
+        self.units = list(entry.get("units") or [self.unit])
         self.url = entry["url"]
-        self.log = entry["log"]
+        self.log = None if self.prod else entry["log"]
         self.version = entry.get("version") or "?"
+
+    def systemctl(self, verb, *args):
+        """argv de systemctl `verb` sur l'unité du serveur (is-active) ou
+        sur toutes les unités de l'instance (start, restart, stop)."""
+        if not self.prod:
+            return systemctl(verb, *args, self.unit)
+        if verb == "is-active":
+            return system_systemctl(verb, *args, self.unit)
+        return system_systemctl(verb, *args, *self.units)
 
 
 def state(inst, system):
     """running, starting ou stopped, selon l'unité puis la page."""
-    code, _out = system.call(systemctl("is-active", "--quiet", inst.unit))
+    code, _out = system.call(inst.systemctl("is-active", "--quiet"))
     if code:
         return "stopped"
     if serves_sao(system.http_get(inst.url + "/")):
@@ -118,7 +143,7 @@ def cmd_restart(inst, system, sleep=time.sleep):
 def _launch(inst, system, verb, sleep):
     """Lance `verb` (start ou restart) sur l'unité, puis attend la page de
     sao START_TRIES fois au plus ; rend 0 quand elle répond, 1 sinon."""
-    code, out = system.call(systemctl(verb, inst.unit))
+    code, out = system.call(inst.systemctl(verb))
     if code:
         print(t("The unit does not start:"))
         print(out.strip())
@@ -138,7 +163,7 @@ def _launch(inst, system, verb, sleep):
 
 
 def cmd_stop(inst, system):
-    code, out = system.call(systemctl("stop", inst.unit))
+    code, out = system.call(inst.systemctl("stop"))
     if code:
         print(out.strip())
         return 1
@@ -156,7 +181,23 @@ def cmd_status(instances, system):
     return 0
 
 
-def cmd_logs(inst, lines):
+def cmd_logs(inst, lines, system=None):
+    """La fin de la sortie du serveur : le fichier de l'unité --user en
+    développement, le journal de l'unité du système en production."""
+    if inst.prod:
+        code, out = (system or System()).call(
+            [
+                "sudo",
+                "journalctl",
+                "-u",
+                inst.unit,
+                "-n",
+                str(lines),
+                "--no-pager",
+            ]
+        )
+        print(out.rstrip())
+        return 1 if code else 0
     content = tail_file(inst.log, lines)
     if content is None:
         print(t("No log yet: %s") % inst.log)
@@ -183,9 +224,10 @@ def build_parser():
     return parser
 
 
-def _dev_instances(root):
+def _instances(root):
+    """Les instances de développement et de production du registre."""
     known = lib_tryton.load_registry(root)
-    return {n: e for n, e in known.items() if e.get("mode") == "dev"}
+    return {n: e for n, e in known.items() if e.get("mode") in ("dev", "prod")}
 
 
 def main(argv=None, root=None, system=None, sleep=time.sleep):
@@ -193,24 +235,24 @@ def main(argv=None, root=None, system=None, sleep=time.sleep):
     root = root or ROOT
     system = system or System()
     try:
-        dev = _dev_instances(root)
+        known = _instances(root)
     except lib_tryton.RegistryError as e:
         print(t("Tryton registry unreadable: %s") % e)
         return 2
     if args.action == "status" and not args.instance:
-        if not dev:
-            print(t("No development Tryton instance."))
+        if not known:
+            print(t("No Tryton instance."))
         return cmd_status(
-            [Instance(n, e) for n, e in sorted(dev.items())], system
+            [Instance(n, e) for n, e in sorted(known.items())], system
         )
-    if args.instance not in dev:
-        print(t("No development instance named %s.") % args.instance)
+    if args.instance not in known:
+        print(t("No Tryton instance named %s.") % args.instance)
         return 2
-    inst = Instance(args.instance, dev[args.instance])
+    inst = Instance(args.instance, known[args.instance])
     if args.action == "status":
         return cmd_status([inst], system)
     if args.action == "logs":
-        return cmd_logs(inst, args.lines)
+        return cmd_logs(inst, args.lines, system)
     if args.action == "start":
         return cmd_start(inst, system, sleep)
     if args.action == "restart":

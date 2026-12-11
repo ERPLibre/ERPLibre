@@ -96,7 +96,8 @@ class QemuDeployMixin:
         _qemu_grd_remote_cmd). `web_access` : le bloc d'installation, ou ce
         qu'il porte de l'accès web (« access », « domain », « email ») ; une
         VM Odoo de production y reçoit nginx (_qemu_nginx_cmd) selon
-        qemu_erp.effective_access. None vaut l'accès direct."""
+        qemu_erp.effective_access, une VM d'un ERP à prod_cmd (Tryton) sa
+        commande de production puis nginx. None vaut l'accès direct."""
         if not branch:
             # Bureau seul : ni clone ni make, mais on garde le prologue —
             # attente de cloud-init et coupure des mises à jour automatiques,
@@ -171,6 +172,22 @@ class QemuDeployMixin:
             if nginx:
                 svc = f"{svc}; {nginx.strip().rstrip(';')}"
             final_cmd = f"{final_cmd} && {{ {svc}; }}"
+        elif prod and erp.app_for_cmd(final_cmd).prod_cmd is not None:
+            # Un autre ERP pose lui-même ses services de production : sa
+            # commande devient celle de la production pour le mode d'accès
+            # web, jugé sur la commande du profil, et nginx suit, dans un
+            # bloc dont l'échec est celui de la VM.
+            app = erp.app_for_cmd(final_cmd)
+            champs = erp.access.fields({**(web_access or {}), "prod": prod})
+            mode = erp.effective_access(prod, final_cmd, champs["access"])
+            final_cmd = app.prod_cmd(final_cmd, mode)
+            nginx = self._qemu_nginx_cmd(
+                mode, champs["domain"], champs["email"], app
+            )
+            if nginx:
+                final_cmd = (
+                    f"{final_cmd} && {{ {nginx.strip().rstrip(';')}; }}"
+                )
         # VM de DÉVELOPPEMENT uniquement : couper les mises à jour automatiques.
         # unattended-upgrades REDÉMARRE le cluster PostgreSQL sous lui-même —
         # « received fast shutdown request » — et une migration Odoo en cours y
@@ -1208,7 +1225,9 @@ class QemuDeployMixin:
                 mode_vm = erp.access.get(champs_web["access"])
                 if mode_vm is not None:
                     apart.append(
-                        t(mode_vm.label)
+                        erp.access.mode_label(
+                            mode_vm, erp.vm_app(vm, install).port
+                        )
                         + (
                             f" ({champs_web['domain']})"
                             if champs_web["domain"]
@@ -1241,7 +1260,7 @@ class QemuDeployMixin:
             # sans ERP) reste en accès direct.
             mode_web = erp.access.get(erp.access.fields(install)["access"])
             if install["prod"] and mode_web and mode_web.nginx:
-                env += f" · {t(mode_web.label)}"
+                env += f" · {erp.access.mode_label(mode_web)}"
                 if mode_web.needs_domain:
                     env += f" ({install.get('domain', '')})"
             # « par defaut » : chaque VM peut s'en ecarter, et sa ligne le dit.

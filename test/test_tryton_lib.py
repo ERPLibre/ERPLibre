@@ -41,6 +41,7 @@ def donnees():
                 "sao": {"version": "8.0.3", "sha256": SHA},
                 "python": "3.14",
                 "node": "24",
+                "gunicorn": "23.0.0",
                 "modules": ["party", "account_invoice"],
             }
         },

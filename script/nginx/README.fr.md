@@ -13,6 +13,15 @@ Ubuntu), qui doit donc avoir autant d'espace libre que la plus grosse
 sauvegarde ; montez `20480m` au-delà de cette taille. nginx accepte `k` ou `m`
 pour cette directive, pas `g`.
 
+## Tryton
+
+`--erp tryton` écrit le site depuis `template_nginx_tryton.txt` et
+`template_nginx_ssl_tryton.txt`, qui relaient tous les chemins vers
+gunicorn sur `127.0.0.1:8000` : trytond sert lui-même son client web sao, et
+n'a ni websocket ni longpolling. `--default_port_http` change ce port, et
+vaut par défaut celui de l'ERP (8069 pour Odoo, 8000 pour Tryton). Sans
+`--erp`, le script écrit le site d'Odoo, comme avant.
+
 ## Support Wildcard
 
 Vous pouvez supporter les domaines Wildcard, comme *.mysite.com

@@ -27516,9 +27516,9 @@ TRANSLATIONS = {
         "fr": "Let's Encrypt",
         "en": "Let's Encrypt",
     },
-    "Direct :8069, no nginx": {
-        "fr": "Direct :8069, sans nginx",
-        "en": "Direct :8069, no nginx",
+    "Direct :%s, no nginx": {
+        "fr": "Direct :%s, sans nginx",
+        "en": "Direct :%s, no nginx",
     },
     "NixOS: /etc is read-only, nginx is not configured there; choose Direct :8069.": {
         "fr": "NixOS : /etc y est en lecture seule, nginx n'y est pas configuré ; choisissez Direct :8069.",
@@ -27592,9 +27592,9 @@ TRANSLATIONS = {
         "fr": "nginx : le site n'a pas été écrit.",
         "en": "nginx: the site was not written.",
     },
-    "SELinux: nginx may not reach Odoo": {
-        "fr": "SELinux : nginx risque de ne pas joindre Odoo",
-        "en": "SELinux: nginx may not reach Odoo",
+    "SELinux: nginx may not reach %s": {
+        "fr": "SELinux : nginx risque de ne pas joindre %s",
+        "en": "SELinux: nginx may not reach %s",
     },
     "nginx: invalid configuration (sudo nginx -t).": {
         "fr": "nginx : configuration invalide (sudo nginx -t).",
@@ -27620,9 +27620,9 @@ TRANSLATIONS = {
         "fr": "certbot : aucun minuteur de renouvellement trouvé",
         "en": "certbot: no renewal timer found",
     },
-    "Odoo may still be starting": {
-        "fr": "Odoo démarre peut-être encore",
-        "en": "Odoo may still be starting",
+    "%s may still be starting": {
+        "fr": "%s démarre peut-être encore",
+        "en": "%s may still be starting",
     },
     "firewalld: http and https opened": {
         "fr": "firewalld : http et https ouverts",
@@ -27721,9 +27721,13 @@ TRANSLATIONS = {
         "fr": "Aucune version %s pour : %s",
         "en": "No %s release for: %s",
     },
-    "No development Tryton instance.": {
-        "fr": "Aucune instance Tryton de développement.",
-        "en": "No development Tryton instance.",
+    "No Tryton instance.": {
+        "fr": "Aucune instance Tryton.",
+        "en": "No Tryton instance.",
+    },
+    "No Tryton instance named %s.": {
+        "fr": "Aucune instance Tryton nommée %s.",
+        "en": "No Tryton instance named %s.",
     },
     "No log yet: %s": {
         "fr": "Pas encore de journal : %s",
@@ -27882,13 +27886,41 @@ TRANSLATIONS = {
         " dans %s.",
         "en": "The systemd manager of %s does not start: no socket in %s.",
     },
-    "Tryton %s (development, PostgreSQL)": {
-        "fr": "Tryton %s (développement, PostgreSQL)",
-        "en": "Tryton %s (development, PostgreSQL)",
+    "Tryton %s (PostgreSQL)": {
+        "fr": "Tryton %s (PostgreSQL)",
+        "en": "Tryton %s (PostgreSQL)",
     },
-    "Tryton installs in development only: production is not offered yet.": {
-        "fr": "Tryton s'installe en développement seulement : la production n'est pas encore offerte.",
-        "en": "Tryton installs in development only: production is not offered yet.",
+    "Instance %s already exists in %s mode.": {
+        "fr": "L'instance %s existe déjà en mode %s.",
+        "en": "Instance %s already exists in %s mode.",
+    },
+    "gunicorn runs, but %s does not serve sao.": {
+        "fr": "gunicorn tourne, mais %s ne sert pas sao.",
+        "en": "gunicorn runs, but %s does not serve sao.",
+    },
+    "Services: %s": {
+        "fr": "Services : %s",
+        "en": "Services: %s",
+    },
+    "Cannot set the permissions of %s.": {
+        "fr": "Impossible de régler les droits de %s.",
+        "en": "Cannot set the permissions of %s.",
+    },
+    "systemctl does not answer: %s": {
+        "fr": "systemctl ne répond pas : %s",
+        "en": "systemctl does not answer: %s",
+    },
+    "Production directories": {
+        "fr": "Dossiers de production",
+        "en": "Production directories",
+    },
+    "Code permissions": {
+        "fr": "Droits du code",
+        "en": "Code permissions",
+    },
+    "systemd services": {
+        "fr": "Services systemd",
+        "en": "systemd services",
     },
     "%s unreadable (%s): Tryton is not offered.": {
         "fr": "%s illisible (%s) : Tryton n'est pas offert.",

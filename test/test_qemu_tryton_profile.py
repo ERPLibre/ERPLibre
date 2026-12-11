@@ -67,10 +67,15 @@ class TestLeDescripteur(unittest.TestCase):
         )
         self.assertTrue(tq.APP.guest_probe)
 
-    def test_development_only_until_production_lands(self):
-        self.assertTrue(tq.APP.dev_only)
-        self.assertEqual(tq.PROD_NOTE, tq.APP.prod_note)
-        self.assertEqual((), tq.APP.access_modes)
+    def test_production_is_offered_with_the_four_web_accesses(self):
+        self.assertFalse(tq.APP.dev_only)
+        self.assertIsNone(tq.APP.prod_note)
+        self.assertEqual(erp.access.ALL_KEYS, tq.APP.access_modes)
+        self.assertIs(tq.prod_cmd, tq.APP.prod_cmd)
+        self.assertEqual(
+            "--erp tryton --default_port_http 8000", tq.APP.nginx_site_args
+        )
+        self.assertEqual("/", tq.APP.nginx_probe_path)
 
     def test_offline_is_accepted(self):
         self.assertIsNone(tq.APP.offline_refusal)
@@ -339,14 +344,22 @@ class TestLeProfil(unittest.TestCase):
     def test_it_clones_erplibre_so_it_keeps_the_disk_margin(self):
         self.assertTrue(self.todo._qemu_installs_erplibre("develop", CMD))
 
-    def test_production_never_applies(self):
-        self.assertFalse(self.todo._qemu_effective_prod(True, CMD))
+    def test_production_applies(self):
+        self.assertTrue(self.todo._qemu_effective_prod(True, CMD))
+        self.assertFalse(self.todo._qemu_effective_prod(False, CMD))
 
-    def test_no_web_access_is_asked(self):
-        with mock.patch("builtins.input") as demande:
+    def test_web_access_is_asked_and_direct_names_port_8000(self):
+        sortie = io.StringIO()
+        with (
+            mock.patch("builtins.input", return_value="") as demande,
+            contextlib.redirect_stdout(sortie),
+        ):
             choix = self.todo._qemu_ask_access(CMD, ["debian"])
-        demande.assert_not_called()
-        self.assertEqual(erp.access.DIRECT, choix["access"])
+        demande.assert_called_once()
+        self.assertEqual(erp.access.SELF_SIGNED, choix["access"])
+        direct = erp.access.mode_label(erp.access.get(erp.access.DIRECT), 8000)
+        self.assertIn(direct, sortie.getvalue())
+        self.assertNotIn(":8069", sortie.getvalue())
 
 
 class TestLaCommandeDistante(unittest.TestCase):
@@ -356,10 +369,17 @@ class TestLaCommandeDistante(unittest.TestCase):
     def _cmd(self, prod):
         return self.todo._qemu_erplibre_remote_cmd("develop", CMD, prod)
 
-    def test_it_runs_from_the_clone_in_home(self):
-        cmd = self._cmd(prod=True)
+    def test_development_runs_from_the_clone_in_home(self):
+        cmd = self._cmd(prod=False)
         self.assertIn(f"cd ~/git/erplibre && {CMD}", cmd)
         self.assertNotIn("/opt/erplibre", cmd)
+
+    def test_production_runs_its_own_command_from_opt(self):
+        cmd = self._cmd(prod=True)
+        prod = tq.install_cmd("8.0", lib_tryton.WEB_DIRECT)
+        self.assertIn(f"cd /opt/erplibre && {prod}", cmd)
+        self.assertNotIn("erplibre.service", cmd)
+        self.assertNotIn("nginx", cmd)
 
     def test_no_odoo_service_and_no_nginx(self):
         cmd = self._cmd(False)
@@ -383,7 +403,7 @@ class TestLaCommandeDistante(unittest.TestCase):
 class TestLeGuide(unittest.TestCase):
     """Les arguments du guide de connexion d'une VM Tryton."""
 
-    def test_a_tryton_vm_gets_its_guide_at_home(self):
+    def test_a_production_tryton_vm_gets_its_guide_in_opt(self):
         vm = {
             "name": "essai",
             "distro": "debian",
@@ -421,9 +441,10 @@ class TestLeGuide(unittest.TestCase):
         parts = TODO.__new__(TODO)._qemu_deploy_parts_for(vm, s, dry_run=True)
         self.assertEqual("tryton", parts[parts.index("--app") + 1])
         self.assertEqual(
-            "~/git/erplibre", parts[parts.index("--erplibre-dir") + 1]
+            "/opt/erplibre", parts[parts.index("--erplibre-dir") + 1]
         )
         self.assertNotIn("--erplibre-make", parts)
+        # Une spec sans clé « access » vaut l'accès direct.
         self.assertNotIn("--web-access", parts)
 
 

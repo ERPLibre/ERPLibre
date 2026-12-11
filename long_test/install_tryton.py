@@ -113,9 +113,9 @@ NOM_BASE = "long-tryton"
 ARCH = "amd64"
 SERIE = "8.0"
 MODE_DEV = "dev"
-# La case Production de chaque mode. La production de Tryton n'existe pas
-# encore : elle sera une entrée de plus ici, dans CIBLES et dans
-# VmEprouvee.CONTROLES.
+# La case Production de chaque mode. La production de Tryton n'est pas
+# éprouvée par cette course : elle sera une entrée de plus ici, dans CIBLES
+# et dans VmEprouvee.CONTROLES.
 PRODUCTION = {MODE_DEV: False}
 
 

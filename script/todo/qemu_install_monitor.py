@@ -2225,16 +2225,14 @@ def open_tunnel(argv, popen=subprocess.Popen, sleep=time.sleep, wait=2.0):
 def web_target(vm) -> tuple:
     """(argv du tunnel ou None, URL) de la page web de `vm`.
 
-    Une VM dont l'ERP est guest_probe passe toujours par un tunnel ssh
-    vers sa boucle locale. Une VM dont l'entrée porte un accès web par
-    nginx (« access ») s'ouvre sur le port de nginx, 443 ou 80, ou par
-    https://<domain>/ pour Let's Encrypt (access.web_target). Sinon la
-    VM se joint directement sur le port de son ERP. Derrière un hôte
-    Proxmox, un tunnel à travers lui mène au port visé.
+    Une VM dont l'entrée porte un accès web par nginx (« access »)
+    s'ouvre sur le port de nginx, 443 ou 80, ou par https://<domain>/ pour
+    Let's Encrypt (access.web_target), quel que soit son ERP. Sinon, une VM
+    dont l'ERP est guest_probe passe par un tunnel ssh vers sa boucle
+    locale, et une autre se joint directement sur le port de son ERP.
+    Derrière un hôte Proxmox, un tunnel à travers lui mène au port visé.
     """
     app = erp.app_for_entry(vm)
-    if app.guest_probe:
-        return guest_tunnel_argv(vm), f"http://127.0.0.1:{app.tunnel_port}/"
     pve = (vm or {}).get("pve")
     par_nginx = erp.access.web_target(
         (vm or {}).get("access"),
@@ -2244,6 +2242,8 @@ def web_target(vm) -> tuple:
     )
     if par_nginx:
         return par_nginx
+    if app.guest_probe:
+        return guest_tunnel_argv(vm), f"http://127.0.0.1:{app.tunnel_port}/"
     argv = web_tunnel_argv(pve, app.tunnel_port, app.port)
     if argv:
         return argv, f"http://127.0.0.1:{app.tunnel_port}"

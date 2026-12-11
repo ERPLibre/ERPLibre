@@ -25,6 +25,7 @@ import os
 import re
 
 from script.erp_common import instances as common_instances
+from script.erp_common.db import db_name
 from script.erp_common.instances import (  # noqa: F401
     RegistryError,
     free_port,
@@ -80,6 +81,23 @@ _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 _MODULE = re.compile(r"^[a-z][a-z0-9_]*$")
 _NODE_MAJOR = re.compile(r"^[0-9]+$")
 _NVM_VERSION = re.compile(r"^v[0-9]+\.[0-9]+\.[0-9]+$")
+
+# Production : racines du code (venv, sao, Python d'uv), des données et de
+# la configuration ; chaque instance y prend un sous-dossier à son nom.
+# Le Python d'uv est partagé par les instances, sous PROD_PYTHON_DIR.
+PROD_ROOTS = {
+    "code": "/opt/erplibre-tryton",
+    "data": "/var/lib/erplibre-tryton",
+    "etc": "/etc/erplibre-tryton",
+}
+PROD_PYTHON_DIR = ".python"
+
+# Accès web d'une instance de production : « proxy », gunicorn sur la
+# boucle locale derrière nginx, qui transmet les en-têtes X-Forwarded-* ;
+# « direct », gunicorn sur toutes les interfaces, sans mandataire.
+WEB_PROXY = "proxy"
+WEB_DIRECT = "direct"
+WEB_MODES = (WEB_PROXY, WEB_DIRECT)
 
 
 class PinError(Exception):
@@ -146,6 +164,11 @@ def parse_pin(data, series=None):
         isinstance(node, str) and _NODE_MAJOR.match(node),
         f"{series}: node is not a major version",
     )
+    gunicorn = entry.get("gunicorn")
+    _need(
+        isinstance(gunicorn, str) and _VERSION.match(gunicorn),
+        f"{series}: gunicorn is not x.y.z",
+    )
     modules = entry.get("modules")
     _need(isinstance(modules, list) and modules, f"{series}: no modules")
     for name in modules:
@@ -170,6 +193,7 @@ def parse_pin(data, series=None):
         "sao_sha256": sao_sha,
         "python": python,
         "node": node,
+        "gunicorn": gunicorn,
         "uv_version": uv_version,
         "uv_url": UV_URL.format(version=uv_version),
         "uv_sha256": uv_sha,
@@ -193,9 +217,11 @@ def read_pin(root, series=None):
     return parse_pin(data, series)
 
 
-def requirements(pin):
+def requirements(pin, prod=False):
     """Les spécifications pip de la série : trytond à sa version exacte,
     avec le pilote PostgreSQL, proteus et chaque module à « <série>.* ».
+    `prod` y ajoute gunicorn à sa version exacte, le serveur WSGI de la
+    production.
 
     Chaque module verrouille lui-même sa série (trytond>=8.0,<8.1) : la
     contrainte « <série>.* » suffit à ne jamais en sortir.
@@ -203,6 +229,8 @@ def requirements(pin):
     series = pin["series"]
     out = [f"trytond[postgresql]=={pin['trytond']}", f"proteus=={series}.*"]
     out += [f"trytond_{m}=={series}.*" for m in pin["modules"]]
+    if prod:
+        out.append(f"gunicorn=={pin['gunicorn']}")
     return out
 
 
@@ -264,28 +292,73 @@ def valid_instance_name(name):
 
 
 def render_trytond_conf(
-    db_user, db_password, port, sao_root, data_path, language
+    db_user,
+    db_password,
+    port,
+    sao_root,
+    data_path,
+    language,
+    host="127.0.0.1",
+    num_proxies=0,
+    queue_worker=False,
 ):
-    """trytond.conf d'une instance de développement.
+    """trytond.conf d'une instance.
 
-    Le serveur n'écoute que sur 127.0.0.1 ; [web] root désigne sao, que
-    trytond sert lui-même. Le mot de passe de la base entre dans l'URI tel
-    quel : generate_secret ne rend que des lettres et des chiffres, rien
-    qu'une URI aurait à échapper. Lève ValueError pour tout autre
-    caractère.
+    Le serveur écoute sur `host`, 127.0.0.1 par défaut ; [web] root désigne
+    sao, que l'application WSGI de trytond sert elle-même. `num_proxies`
+    pose [web] num_proxies : trytond lit alors, par ProxyFix, l'adresse du
+    client, le schéma et l'hôte dans les X-Forwarded-* d'autant de
+    mandataires ; à 0 la ligne est absente et ces en-têtes sont ignorés.
+    `queue_worker` pose [queue] worker = True : les tâches différées vont
+    à trytond-worker au lieu de s'exécuter dans la requête. Le mot de passe
+    de la base entre dans l'URI tel quel : generate_secret ne rend que des
+    lettres et des chiffres, rien qu'une URI aurait à échapper. Lève
+    ValueError pour tout autre caractère.
     """
     if not re.fullmatch(r"[A-Za-z0-9]+", db_password or ""):
         raise ValueError("the database password must be [A-Za-z0-9]+")
-    return (
+    text = (
         "[database]\n"
         f"uri = postgresql://{db_user}:{db_password}@127.0.0.1:5432/\n"
         f"path = {data_path}\n"
         f"language = {language}\n"
         "\n"
         "[web]\n"
-        f"listen = 127.0.0.1:{port}\n"
+        f"listen = {host}:{port}\n"
         f"root = {sao_root}\n"
     )
+    if num_proxies:
+        text += f"num_proxies = {int(num_proxies)}\n"
+    if queue_worker:
+        text += "\n[queue]\nworker = True\n"
+    return text
+
+
+def prod_layout(instance, roots=None):
+    """Chemins et compte d'une instance de production `instance`.
+
+    Clés : user, le compte système qui fait tourner les services, du même
+    nom que le compte de la base ; code, le dossier du venv et de sao, lu
+    par ce compte sans pouvoir l'écrire ; python, le Python d'uv partagé
+    par les instances ; venv, sao ; data, le dossier [database] path, à ce
+    compte seul ; etc, le dossier de trytond.conf ; config ; passfile, le
+    fichier de TRYTONPASSFILE, le temps d'un trytond-admin. `roots` vaut
+    PROD_ROOTS par défaut.
+    """
+    roots = roots or PROD_ROOTS
+    code = os.path.join(roots["code"], instance)
+    etc = os.path.join(roots["etc"], instance)
+    return {
+        "user": db_name(ERP, instance),
+        "code": code,
+        "python": os.path.join(roots["code"], PROD_PYTHON_DIR),
+        "venv": os.path.join(code, "venv"),
+        "sao": os.path.join(code, "sao"),
+        "data": os.path.join(roots["data"], instance),
+        "etc": etc,
+        "config": os.path.join(etc, "trytond.conf"),
+        "passfile": os.path.join(etc, "admin.pass"),
+    }
 
 
 def render_passfile(password):
