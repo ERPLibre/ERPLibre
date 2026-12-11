@@ -519,8 +519,13 @@ class TestTheInstalledModule(unittest.TestCase):
         self.assertIn("'to upgrade'", sql)
 
     def test_an_absent_module_is_not(self):
-        with mock.patch.object(report.smoke, "run_psql", return_value=[]):
+        with mock.patch.object(report.smoke, "run_psql", return_value=[["0"]]):
             self.assertFalse(report.module_installed("test_db", "x_mod"))
+
+    def test_an_unreadable_database_is_not_a_database_without_it(self):
+        """psql en échec rend [] : la réponse est « inconnu », pas « non »."""
+        with mock.patch.object(report.smoke, "run_psql", return_value=[]):
+            self.assertIsNone(report.module_installed("test_db", "x_mod"))
 
     def test_a_name_that_is_not_a_module_is_refused(self):
         with self.assertRaises(ValueError):

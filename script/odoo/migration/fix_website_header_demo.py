@@ -567,7 +567,11 @@ def main(argv=None):
     if int(version.split(".")[0]) < FIRST_VERSION:
         print(f"ℹ {t('The header repair needs Odoo 17 or later:')} {version}.")
         return 0
-    if not report.module_installed(args.database, "website"):
+    site = report.module_installed(args.database, "website")
+    if site is None:
+        print(f"❌ {t('Cannot read the modules of')} '{args.database}'.")
+        return 2
+    if not site:
         print(
             f"ℹ {t('The website module is not installed in')}"
             f" '{args.database}'."

@@ -208,7 +208,11 @@ def main(argv=None):
         return 2
     if int(version.split(".")[0]) != VERSION:
         return 0
-    if not report.module_installed(args.database, "website"):
+    site = report.module_installed(args.database, "website")
+    if site is None:
+        print(f"❌ {t('Cannot read the modules of')} '{args.database}'.")
+        return 2
+    if not site:
         print(
             f"ℹ {t('The website module is not installed in')}"
             f" '{args.database}'."
