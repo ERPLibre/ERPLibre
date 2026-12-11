@@ -258,6 +258,27 @@ class TestThePausesStop(unittest.TestCase):
             missing={17: trace.MODULES},
         )
 
+    def test_each_pause_after_the_copy_says_a_stop_copies_again(self):
+        # Le code copié n'est consigné qu'après la dernière pause du palier
+        # G : chacune prévient qu'un arrêt recopie le module à la relance.
+        events = self.play(
+            (*trace.FRESH, ("What to do with the missing modules", "3")),
+            missing={17: trace.MODULES},
+        )
+        texts = [
+            event["text"]
+            for event in events
+            if "port" in event
+            and (
+                "Check the migrated code" in event["text"]
+                or "views_migration_17" in event["text"]
+            )
+        ]
+        self.assertEqual(len(texts), 3, texts)
+        for text in texts:
+            with self.subTest(text=text):
+                self.assertIn("Stopping here copies the module code", text)
+
     def test_before_the_views_are_migrated(self):
         for version in (17, 18):
             self.stops_at(

@@ -1455,6 +1455,18 @@ class TodoUpgrade:
         MigrationStop sur [0], et sur Ctrl+D hors compte à rebours, avant
         la commande suivante. Appelée par Upgrade Module et par le palier G
         de la migration de base."""
+        # Chaque lancement recopie le code des modules par-dessus la cible :
+        # un arrêt à l'une des pauses qui suivent la copie perd les
+        # corrections qui n'ont pas eu leur commit.
+        again = (
+            ". "
+            + t(
+                "Stopping here copies the module code again on the next"
+                " run: commit your fixes first."
+            )
+            if lst_module_to_migrate_all
+            else ""
+        )
         has_cmd = False
         cmd_parallel = "parallel :::"
         for dct_module in lst_module_to_migrate_all:
@@ -1494,11 +1506,7 @@ class TodoUpgrade:
                 print("List of path with migrate code :")
                 print(lst_path_git_clone_migrate)
                 print("ℹ To show repo status :\nmake repo_show_status")
-                stop = t(
-                    "Check the migrated code. Stopping here copies the module"
-                    " code again on the next run: commit your fixes first."
-                )
-                self.pause(f"💬 {stop}")
+                self.pause(f"💬 {t('Check the migrated code')}{again}")
 
             # source_module_path = dct_module_result.get(
             #     "source_module_path"
@@ -1536,7 +1544,7 @@ class TodoUpgrade:
             # TODO need odoo 18, validate python version without switch
             self.pause(
                 f"💬 {t('Validate that the repo is ready to run')}"
-                " views_migration_18"
+                f" views_migration_18{again}"
             )
             # Apply modification with views_migration_18
             has_cmd = False
@@ -1559,12 +1567,12 @@ class TodoUpgrade:
                 print("List of module with migration 18 :")
                 print(lst_module_to_migrate_all)
                 print("ℹ To show repo status :\nmake repo_show_status")
-                self.pause(f"💬 {t('Check the migrated code')} (18)")
+                self.pause(f"💬 {t('Check the migrated code')} (18){again}")
 
         if next_version == 17:
             self.pause(
                 f"💬 {t('Validate that the repo is ready to run')}"
-                " views_migration_17"
+                f" views_migration_17{again}"
             )
             # Apply modification with views_migration_17
             has_cmd = False
@@ -1591,7 +1599,7 @@ class TodoUpgrade:
                 print("List of module with migration 17 :")
                 print(lst_module_to_migrate_all)
                 print("ℹ To show repo status :\nmake repo_show_status")
-                self.pause(f"💬 {t('Check the migrated code')} (17)")
+                self.pause(f"💬 {t('Check the migrated code')} (17){again}")
 
     def execute_odoo_upgrade(self):
         # TODO update dev environment for git project
