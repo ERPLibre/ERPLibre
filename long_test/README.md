@@ -443,6 +443,60 @@ key. A failed VM stays up for inspection, and the run says how to
 `--detruire` it; a successful run removes its VMs unless `--garder`. Each
 VM has its log, every command with its reply, in the run's directory.
 
+## install_tryton.py — does a Tryton development VM install, and hold?
+
+Two VMs, Debian 13 and Ubuntu 24.04 amd64, Tryton 8.0 profile, Production
+unticked, in parallel when the host holds both (RAM, disk, one core per
+vCPU), one after the other otherwise. The systems Tryton refuses — Fedora,
+Arch, NixOS, Debian 12, Ubuntu 22.04, Debian 13 on arm64 — are tested by
+their refusals only: each goes through `_qemu_run_spec`, which must stop on
+the reason of the descriptor's `distro_refusal` without creating anything;
+Debian 13 and Ubuntu 24.04 must be accepted.
+
+Each VM takes the menu's path: the creation is the line of
+`_qemu_deploy_parts_for` under `sudo -n`, with `--app tryton` and the
+development checkout `~/git/erplibre`, and the install is the command of
+`_qemu_erplibre_remote_cmd`, sent as one ssh argument. The probes are the
+monitor's: `guest_probe_argv` in the guest, the `guest_tunnel_argv` tunnel
+from local port 18000, `restart_cmd_for` and the descriptor's
+`credentials_cmd`.
+
+**What runs in the VM comes from the published branch.** The guest clones
+`--branche` from the public repository — the current branch when origin
+has it, `develop` otherwise — so `install_native.py`, `run.py` and
+`demo_data.py` are those of the published commit; the plan names it, and
+warns when the local HEAD or `script/tryton/` differ from it. Only the
+generated command and the probes come from this checkout.
+
+The verdict, per VM: the install exits 0; the descriptor's probe answers;
+sao's page comes through the tunnel (200 and sao's signature); JSON-RPC
+`common.db.list` names the instance database and `common.db.login` of
+`admin` succeeds there, with the password read by `credentials_cmd` and
+never printed nor written to a log or the report; the company is in CAD,
+the `demo_data.TAXES` taxes exist at their rates (5 % and 9.975 %), a
+fiscal year covers today; the systemd user unit is enabled and active, and
+linger is on. The monitor's restart must leave the server answering, and
+`restart-relance-vraiment` compares the unit's main PID before and after:
+it fails while the restart command leaves the same process running. A
+guest reboot must bring back the probe, the unit and the login.
+
+The tunnel takes local port 18000, the monitor's: one VM at a time, and
+the run refuses to start when something already listens there.
+
+```
+./long_test/install_tryton.py                         # two VMs
+./long_test/install_tryton.py --dry-run               # the plan, nothing created
+./long_test/install_tryton.py --cibles debian13-dev   # one VM
+./long_test/install_tryton.py --sequentiel            # one VM after the other
+./long_test/install_tryton.py --garder                # keep the VMs
+./long_test/install_tryton.py --detruire             # undo the last run
+```
+
+It needs `sudo` without a password for the whole run, `/dev/kvm`, `virsh`
+and an ssh key. A failed VM stays up for inspection, and the run says how
+to `--detruire` it; a successful run removes its VMs unless `--garder`.
+Each VM has its log in the run's directory.
+
 ## Starting from a host you already have
 
 The three scripts take `--hote`. Creating a head VM to host a hypervisor you

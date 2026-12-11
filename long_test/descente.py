@@ -45,6 +45,7 @@ SCRIPTS = (
     "qemu_cache.py",
     "usb_passthrough.py",
     "qemu_web_access.py",
+    "install_tryton.py",
 )
 
 # L'autorité du cache de téléchargement, telle que le service l'écrit sur

@@ -1,0 +1,380 @@
+#!/usr/bin/env python3
+# © 2026 TechnoLibre (http://www.technolibre.ca)
+# License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
+"""Le test long des VM Tryton de développement, sans VM.
+
+Lui crée deux VM et prend jusqu'à une heure et demie ; ceux-ci gardent sa
+forme en quelques secondes. Ce qu'ils tiennent :
+
+- la création et l'installation sont celles du MENU : la ligne de
+  _qemu_deploy_parts_for (« --app tryton », clone de développement) et la
+  commande de _qemu_erplibre_remote_cmd ;
+- les sondes sont celles du suivi, lues sur l'entrée qu'il écrit ;
+- ses règles pures : nom des VM, disposition, mot de passe lu, décodage du
+  JSON-RPC de trytond, taxes et exercice de démonstration ;
+- les refus de système passent par _qemu_run_spec sans rien créer ;
+- il est dans long_test/, connu du verrou, du défaire et du menu, et
+  « --dry-run » ne crée rien.
+"""
+
+import ast
+import contextlib
+import datetime
+import io
+import json
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+from decimal import Decimal
+from pathlib import Path
+from unittest import mock
+
+sys.argv = ["todo.py"]
+
+RACINE = Path(__file__).resolve().parents[1]
+SCRIPT = RACINE / "long_test/install_tryton.py"
+SRC = SCRIPT.read_text(encoding="utf-8")
+
+sys.path.insert(0, str(RACINE))
+sys.path.insert(0, str(RACINE / "long_test"))
+
+import install_tryton as tryton_long  # noqa: E402
+
+from script.tryton import demo_data  # noqa: E402
+
+
+class LaPlace(unittest.TestCase):
+    def test_it_is_executable_and_parses(self):
+        self.assertTrue(os.access(SCRIPT, os.X_OK))
+        ast.parse(SRC)
+
+    def test_the_lock_the_undo_and_the_menu_know_it(self):
+        """Deux tests longs se disputent la RAM, le disque et
+        ~/.ssh/config ; le défaire du menu doit pouvoir le reprendre."""
+        import descente
+
+        from script.todo.longtest_menu import SCRIPTS_DEFAISABLES
+
+        self.assertIn("install_tryton.py", descente.SCRIPTS)
+        self.assertIn("install_tryton.py", SCRIPTS_DEFAISABLES)
+
+    def test_the_menu_dispatches_plan_and_run(self):
+        sys.argv = ["todo.py"]
+        from script.todo.todo import TODO
+
+        todo = TODO.__new__(TODO)
+        vus = []
+        todo.fill_help_info = lambda choix: ""
+        todo._longtest_run = lambda nom, args="", demander=None: vus.append(
+            (nom, args)
+        )
+        with mock.patch(
+            "script.todo.longtest_menu.click.prompt",
+            side_effect=["17", "18", "0"],
+        ):
+            with contextlib.redirect_stdout(io.StringIO()):
+                todo.prompt_execute_longtest()
+        self.assertEqual(
+            [("install_tryton.py", "--dry-run"), ("install_tryton.py", "")],
+            vus,
+        )
+
+
+class LeCheminDuMenu(unittest.TestCase):
+    def setUp(self):
+        self.todo = tryton_long.todo_menu()
+
+    def spec(self, distro="debian", version="13"):
+        return tryton_long.spec_de(
+            [("long-tryton-essai", distro, version, "amd64")],
+            tryton_long.bloc_installation("develop"),
+        )
+
+    def test_the_install_block_is_tryton_development(self):
+        bloc = tryton_long.bloc_installation("develop")
+        self.assertFalse(bloc["prod"])
+        self.assertEqual("direct", bloc["access"])
+        self.assertEqual("tryton", bloc["app"])
+        self.assertEqual(tryton_long.SERIE, bloc["version"])
+        self.assertIn("script/tryton/install_native.py", bloc["cmd"])
+        self.assertFalse(bloc["monitor"])
+
+    def test_every_target_has_its_checks(self):
+        """Un mode de plus (la production) est une entrée de plus : chaque
+        mode d'une cible a sa case Production et ses contrôles."""
+        for cible in tryton_long.CIBLES:
+            with self.subTest(cible=cible.cle):
+                self.assertIn(cible.mode, tryton_long.PRODUCTION)
+                methode = tryton_long.VmEprouvee.CONTROLES[cible.mode]
+                self.assertTrue(hasattr(tryton_long.VmEprouvee, methode))
+        self.assertEqual(
+            ["debian13-dev", "ubuntu2404-dev"],
+            [c.cle for c in tryton_long.CIBLES],
+        )
+
+    def test_the_creation_line_is_the_menu_one(self):
+        argv = tryton_long.argv_creation(self.todo, self.spec(), True)
+        self.assertNotEqual("sudo", argv[0])
+        self.assertTrue(argv[0].endswith("deploy_qemu.py"))
+        ligne = " ".join(argv)
+        self.assertIn("--app tryton", ligne)
+        self.assertIn("--erplibre-dir ~/git/erplibre", ligne)
+        self.assertNotIn("--web-access", ligne)
+        self.assertIn("--dry-run", argv)
+
+    def test_a_real_creation_never_waits_for_a_password(self):
+        argv = tryton_long.argv_creation(self.todo, self.spec(), False)
+        self.assertEqual(["sudo", "-n"], argv[:2])
+        self.assertNotIn("--dry-run", argv)
+
+    def test_the_install_is_the_development_clone(self):
+        cmd = tryton_long.commande_installation(self.todo, self.spec())
+        self.assertIn("cd ~/git/erplibre && ", cmd)
+        self.assertIn(tryton_long.commande_tryton(), cmd)
+        self.assertNotIn("/opt/erplibre", cmd)
+        self.assertNotIn("nginx", cmd)
+
+    def test_no_install_chain_is_written_here(self):
+        """Deux copies d'une chaîne d'installation divergent, et c'est la
+        copie du test qui reste verte."""
+        for appel in (
+            "_qemu_deploy_parts_for",
+            "_qemu_erplibre_remote_cmd",
+            "guest_probe_argv",
+            "guest_tunnel_argv",
+            "restart_cmd_for",
+            "credentials_cmd",
+        ):
+            with self.subTest(appel=appel):
+                self.assertIn(appel, SRC)
+        self.assertNotIn("git clone", SRC)
+        self.assertNotIn("install_native.py --", SRC)
+
+    def test_the_monitor_entry_names_tryton(self):
+        """Les sondes du suivi lisent l'ERP sur l'entrée : sans « app »,
+        elles sonderaient Odoo sur 8069."""
+        from script.todo import qemu_install_monitor as moniteur
+
+        entree = tryton_long.entree_suivi(
+            "vm-essai",
+            "10.99.0.7",
+            "compte",
+            "/chemin/cle",
+            tryton_long.commande_tryton(),
+        )
+        self.assertEqual("tryton", entree["app"])
+        sonde = moniteur.guest_probe_argv(entree)
+        self.assertIn("compte@10.99.0.7", sonde)
+        self.assertIn("http://127.0.0.1:8000/", sonde[-1])
+        tunnel = moniteur.guest_tunnel_argv(entree)
+        self.assertIn("18000:127.0.0.1:8000", tunnel)
+        self.assertIn(
+            "script/tryton/run.py start", moniteur.restart_cmd_for(entree)
+        )
+
+
+class LesRegles(unittest.TestCase):
+    def test_a_vm_name_names_its_target_and_its_run(self):
+        self.assertEqual(
+            "long-tryton-ubuntu2404-dev-20990101-000000",
+            tryton_long.nom_vm("ubuntu2404-dev", "20990101-000000"),
+        )
+
+    def test_the_host_decides_parallel_or_one_at_a_time(self):
+        m = tryton_long
+        ram = 2 * m.MEMOIRE_MO + m.MARGE_RAM_MO
+        disque = 2 * m.DISQUE_ECRIT_GO + m.MARGE_DISQUE_GO
+        coeurs = 2 * m.VCPUS
+        self.assertEqual("parallele", m.disposition(coeurs, ram, disque, 2))
+        self.assertEqual(
+            "sequentiel", m.disposition(coeurs - 1, ram, disque, 2)
+        )
+        self.assertEqual(
+            "sequentiel", m.disposition(coeurs, ram - 1, disque, 2)
+        )
+        self.assertEqual("", m.disposition(coeurs, m.MEMOIRE_MO, 999, 1))
+        self.assertEqual("", m.disposition(coeurs, 99999, 1, 1))
+
+    def test_the_password_is_read_after_its_label(self):
+        sortie = "Identifiant : admin\nMot de passe : Abc123xyz\n"
+        self.assertEqual(
+            "Abc123xyz",
+            tryton_long.mot_de_passe_de(sortie, "Mot de passe :"),
+        )
+        self.assertEqual(
+            "", tryton_long.mot_de_passe_de("Mot de passe :", "Mot de passe :")
+        )
+        self.assertEqual(
+            "", tryton_long.mot_de_passe_de("Pas de fichier", "Password:")
+        )
+        self.assertEqual("", tryton_long.mot_de_passe_de("", "Password:"))
+
+    def test_the_password_label_is_the_descriptor_one(self):
+        """La commande affiche l'étiquette traduite par le même t() que
+        celui dont le test la relit."""
+        from script.todo import qemu_erp
+        from script.todo.qemu_erp import tryton
+
+        self.assertIn(qemu_erp.t("Password:"), tryton.credentials_cmd())
+
+    def test_the_trytond_json_is_decoded(self):
+        texte = json.dumps(
+            {
+                "result": [
+                    {"rate": {"__class__": "Decimal", "decimal": "0.05"}},
+                    {
+                        "start_date": {
+                            "__class__": "date",
+                            "year": 2099,
+                            "month": 1,
+                            "day": 2,
+                        }
+                    },
+                ]
+            }
+        )
+        lu = json.loads(texte, object_hook=tryton_long.decoder_tryton)
+        self.assertEqual(Decimal("0.05"), lu["result"][0]["rate"])
+        self.assertEqual(
+            datetime.date(2099, 1, 2), lu["result"][1]["start_date"]
+        )
+        jour = datetime.date(2099, 3, 4)
+        self.assertEqual(
+            jour,
+            tryton_long.decoder_tryton(tryton_long.date_tryton(jour)),
+        )
+
+    def test_the_session_header(self):
+        import base64
+
+        entete = tryton_long.jeton_session("admin", 1, "jeton")
+        self.assertTrue(entete.startswith("Session "))
+        self.assertEqual(b"admin:1:jeton", base64.b64decode(entete.split()[1]))
+
+    def test_the_demo_taxes_are_those_of_demo_data(self):
+        lues = [
+            {"name": nom, "rate": Decimal(str(taux)) + Decimal("0.0000")}
+            for nom, taux in demo_data.TAXES
+        ]
+        self.assertEqual([], tryton_long.taxes_manquantes(lues))
+        premier = demo_data.TAXES[0][0]
+        self.assertEqual([premier], tryton_long.taxes_manquantes(lues[1:]))
+        faux = [dict(lues[0], rate=Decimal("0.06"))] + lues[1:]
+        self.assertEqual([premier], tryton_long.taxes_manquantes(faux))
+        self.assertEqual(
+            {Decimal("0.05"), Decimal("0.09975")},
+            {taux for _n, taux in demo_data.TAXES},
+        )
+
+    def test_the_fiscal_year_covers_the_day(self):
+        jour = datetime.date(2099, 6, 15)
+        couvre = [
+            {
+                "start_date": datetime.date(2099, 1, 1),
+                "end_date": datetime.date(2099, 12, 31),
+            }
+        ]
+        self.assertTrue(tryton_long.exercice_couvre(couvre, jour))
+        self.assertFalse(
+            tryton_long.exercice_couvre(couvre, datetime.date(2100, 1, 1))
+        )
+        self.assertFalse(tryton_long.exercice_couvre([], jour))
+        self.assertFalse(
+            tryton_long.exercice_couvre([{"start_date": None}], jour)
+        )
+
+    def test_a_taken_port_is_seen(self):
+        import socket
+
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            s.listen()
+            port = s.getsockname()[1]
+            self.assertFalse(tryton_long.port_libre(port))
+            self.assertTrue(tryton_long.port_ecoute(port, 0))
+        self.assertFalse(tryton_long.port_ecoute(port, 0))
+
+
+class LesRefus(unittest.TestCase):
+    def test_every_refused_system_is_refused_and_nothing_is_created(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            resultats = tryton_long.refus_systemes(None)
+        self.assertTrue(all(resultats.values()), resultats)
+        attendus = {
+            "refus-fedora-44-amd64",
+            "refus-arch-latest-amd64",
+            "refus-nixos-25.11-amd64",
+            "refus-debian-12-amd64",
+            "refus-ubuntu-22.04-amd64",
+            "refus-debian-13-amd64",
+            "refus-ubuntu-24.04-amd64",
+        }
+        self.assertLessEqual(attendus, set(resultats))
+
+    def test_the_accepted_systems_are_the_targets(self):
+        recus = {
+            (d, v) for d, v, a, refuse in tryton_long.SYSTEMES if not refuse
+        }
+        self.assertEqual(
+            recus, {(c.distro, c.version) for c in tryton_long.CIBLES}
+        )
+
+
+class LEssaiABlanc(unittest.TestCase):
+    def _mener(self, *args):
+        """Le script mené dans ce processus, sur un HOME vide. Rend (code,
+        sortie, HOME). Pas de sous-processus : un install_tryton.py vivant
+        est, pour les « --detruire » des autres tests longs que le lanceur
+        passe en parallèle, une descente en cours."""
+        import descente
+
+        maison = tempfile.mkdtemp(prefix="longtest-tryton-")
+        self.addCleanup(shutil.rmtree, maison, ignore_errors=True)
+        sortie = io.StringIO()
+        with (
+            mock.patch.dict(os.environ, {"HOME": maison}),
+            mock.patch.object(descente, "autre_descente", lambda: []),
+            mock.patch.object(tryton_long, "autre_descente", lambda: []),
+            contextlib.redirect_stdout(sortie),
+        ):
+            code = tryton_long.mener(list(args))
+        return code, sortie.getvalue(), maison
+
+    def test_it_creates_nothing_and_says_so(self):
+        code, sortie, maison = self._mener("--dry-run", "--branche", "develop")
+        self.assertEqual(0, code, sortie)
+        self.assertIn("rien n'a été créé", sortie)
+        self.assertIn("deploy_qemu.py", sortie)
+        self.assertIn("--app tryton", sortie)
+        self.assertIn("long-tryton-debian13-dev-", sortie)
+        self.assertIn("long-tryton-ubuntu2404-dev-", sortie)
+        self.assertNotIn("sudo -n", sortie)
+        rapports = os.listdir(os.path.join(maison, ".erplibre/longtest"))
+        self.assertTrue(
+            [r for r in rapports if r.endswith("-dryrun.json")], rapports
+        )
+
+    def test_an_unknown_target_is_refused(self):
+        code, sortie, _m = self._mener("--dry-run", "--cibles", "fedora44")
+        self.assertEqual(1, code)
+        self.assertIn("cibles inconnues", sortie)
+
+
+class LeReadme(unittest.TestCase):
+    def test_the_readme_documents_it_in_both_languages(self):
+        base = (RACINE / "long_test/README.base.md").read_text(
+            encoding="utf-8"
+        )
+        self.assertEqual(base.count("## install_tryton.py"), 2)
+        for nom in ("README.md", "README.fr.md"):
+            with self.subTest(nom=nom):
+                texte = (RACINE / "long_test" / nom).read_text(
+                    encoding="utf-8"
+                )
+                self.assertIn("## install_tryton.py", texte)
+
+
+if __name__ == "__main__":
+    unittest.main()

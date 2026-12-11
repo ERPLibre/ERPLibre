@@ -34,6 +34,7 @@ SCRIPTS_DEFAISABLES = (
     "install_erplibre_home.py",
     "usb_passthrough.py",
     "qemu_web_access.py",
+    "install_tryton.py",
 )
 
 # Le répertoire des tests longs, à la racine du dépôt.
@@ -157,6 +158,12 @@ class LongTestMenuMixin:
                 )
             },
             {"prompt_description": t("Production web access: run it")},
+            {
+                "prompt_description": t(
+                    "Tryton development VMs: plan only (dry-run)"
+                )
+            },
+            {"prompt_description": t("Tryton development VMs: run it")},
         ]
         # Le cache n'est pas une descente : ni profondeur, ni hôte de départ.
         # Ses entrées sont donc traitées à part plutôt que pliées dans la
@@ -184,6 +191,12 @@ class LongTestMenuMixin:
         acces_web = {
             "15": "--dry-run",
             "16": "",
+        }
+        # Les VM Tryton de développement : deux systèmes, ni profondeur ni
+        # hôte de départ. 17 et 18, à la suite.
+        tryton = {
+            "17": "--dry-run",
+            "18": "",
         }
         # Chaque choix : le script, et s'il faut demander d'où l'on part.
         scripts = {
@@ -216,6 +229,9 @@ class LongTestMenuMixin:
                 continue
             if status in acces_web:
                 self._longtest_run("qemu_web_access.py", acces_web[status])
+                continue
+            if status in tryton:
+                self._longtest_run("install_tryton.py", tryton[status])
                 continue
             if status in scripts:
                 script, demander = scripts[status]
