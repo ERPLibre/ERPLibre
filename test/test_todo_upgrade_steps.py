@@ -863,6 +863,51 @@ class TestCtrlDAtTheTypedValues(Step1Case):
         progression = self.typed("_step1_database_name")
         self.assertEqual((progression, self.writes), ({}, []))
 
+    def test_a_progression_without_a_file_asks_for_one(self):
+        # `migration_file` vide se traite comme absent : le chemin est
+        # redemandé, au lieu d'ouvrir un zip sans nom.
+        progression = self.typed(
+            "_upgrade_backup_file", {"migration_file": None}
+        )
+        self.assertEqual(
+            (progression, self.writes), ({"migration_file": None}, [])
+        )
+
+    def test_leaving_the_browser_without_a_file_stops(self):
+        # Le navigateur quitté sans choix ne rappelle pas `on_file_selected` :
+        # aucun chemin, la migration s'arrête sans rien écrire.
+        import contextlib
+        import io
+        import types
+        from unittest import mock
+
+        from script.todo import todo_upgrade
+        from script.todo.todo_upgrade import MigrationStop
+
+        opened = []
+
+        class Browser:
+            def __init__(self, directory, callback, *args, **kwargs):
+                opened.append(directory)
+
+            def run_main_frame(self):
+                pass
+
+        upgrade = self.upgrade({})
+        upgrade.file_path = None
+        run = types.SimpleNamespace(default_database_name="forged_pause_db")
+        with (
+            mock.patch("builtins.input", return_value=""),
+            mock.patch.object(
+                todo_upgrade.todo_file_browser, "FileBrowser", Browser
+            ),
+            contextlib.redirect_stdout(io.StringIO()),
+            self.assertRaises(MigrationStop),
+        ):
+            upgrade._upgrade_backup_file(run)
+        self.assertEqual(len(opened), 1)
+        self.assertEqual((upgrade.dct_progression, self.writes), ({}, []))
+
 
 class TestTheMissingModulesOfABump(Step1Case):
     """Palier F : les modules manquants de la version, un choix simple —

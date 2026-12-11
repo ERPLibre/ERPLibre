@@ -1672,16 +1672,17 @@ class TodoUpgrade:
         """La sauvegarde à migrer : `migration_file` de `dct_progression`
         quand il y est, sinon un chemin tapé, le navigateur de fichiers ou
         un téléchargement de la production, écrit ensuite dans
-        `migration_file`. Pose `self.file_path`, et sur `run` le nom de
-        base proposé (`default_database_name`), le manifeste du zip
+        `migration_file` ; un `migration_file` vide se traite comme absent.
+        Pose `self.file_path`, et sur `run` le nom de base proposé
+        (`default_database_name`), le manifeste du zip
         (`json_manifest_file_1`) et sa version d'Odoo
         (`odoo_actual_version`). Rend False quand le téléchargement
         échoue : la migration s'arrête ici ; True sinon. MigrationStop sur
-        Ctrl+D au chemin, avant d'écrire `migration_file`."""
+        Ctrl+D au chemin et sur le navigateur quitté sans fichier, avant
+        d'écrire `migration_file`."""
         default_database_name = "test"
-        if "migration_file" in self.dct_progression:
-            self.file_path = self.dct_progression["migration_file"]
-        else:
+        self.file_path = self.dct_progression.get("migration_file")
+        if not self.file_path:
             print("")
             print(t("Select the zip file of your database backup."))
 
@@ -1714,6 +1715,8 @@ class TodoUpgrade:
                     )
                     return False
 
+            if not self.file_path:
+                raise MigrationStop()
             self.dct_progression["migration_file"] = self.file_path
             self.write_config()
 
