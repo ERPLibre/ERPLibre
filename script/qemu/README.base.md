@@ -1017,7 +1017,12 @@ after the deletion, and a redeployment under the same name appends to it.
 The reservation is removed by every deletion path of the
 project — **Delete VM(s)**, ghost cleanup, delete or recreate from the
 installation monitor, SMS reset, and the `long_test/` teardowns — *before*
-`undefine`, the last moment the VM's MAC is known. A VM removed by hand with
+`undefine`, the last moment the VM's MAC is known. **Delete VM(s)** and
+ghost cleanup check the VM's UUID first, as does the installation monitor
+when its session kept that UUID: when the name now belongs to another
+domain, the deletion is refused and neither the reservation nor the libvirt
+logs are removed. A domain list that cannot be read stops them the same
+way, instead of reporting that no VM exists. A VM removed by hand with
 `virsh undefine` leaves its reservation behind. **TODO › Execute › Deploy ›
 QEMU/KVM › Troubleshoot › Remove orphan DHCP reservations** lists, on every
 libvirt network, the reservations whose MAC and name belong to no defined
@@ -1309,6 +1314,14 @@ runs, and the state is read back afterwards. A sudo refusal is reported as
 such. Disabling stops the daemon but leaves merged pages shared; removing the
 permanence does not change the current state.
 
+On NixOS, `/etc` is rebuilt from `configuration.nix`: "make permanent" and
+"remove the permanence" write nothing and print the option to set instead,
+`hardware.ksm.enable = true;` (or `false`), followed by
+`sudo nixos-rebuild switch`. Inside a container, as
+`systemd-detect-virt --container` reports it, KSM belongs to the host's
+kernel and the permanence is refused, on NixOS as elsewhere; removing a
+file left there is still allowed.
+
 ## SSH access from another machine (ProxyJump)
 
 With the default NAT network the VM is reachable **only from the KVM host**.
@@ -1404,8 +1417,14 @@ La réservation est retirée par tous les chemins de
 suppression du dépôt — **Effacer une ou plusieurs VM**, ménage des domaines
 fantômes, suppression ou recréation depuis le suivi d'installation, remise à
 zéro SMS, et les démontages de `long_test/` — *avant* `undefine`, dernier
-moment où la MAC de la VM est connue. Une VM retirée à la main par
-`virsh undefine` laisse sa réservation derrière elle. **TODO › Execute ›
+moment où la MAC de la VM est connue. **Effacer une ou plusieurs VM** et le
+ménage des domaines fantômes vérifient d'abord l'UUID de la VM, comme le
+suivi d'installation quand sa session a gardé cet UUID : quand le nom
+désigne désormais un autre domaine, la suppression est refusée et ni la
+réservation ni les journaux libvirt ne sont retirés. Une liste de domaines
+illisible les arrête de la même façon, au lieu d'annoncer qu'aucune VM
+n'existe. Une VM retirée à la main par `virsh undefine` laisse sa
+réservation derrière elle. **TODO › Execute ›
 Deploy › QEMU/KVM › Dépanner › Retirer les réservations DHCP orphelines**
 liste, sur chaque réseau libvirt, les réservations dont ni la MAC ni le nom
 n'appartiennent à une VM définie, puis retire celles qu'on choisit — ou
@@ -1713,6 +1732,14 @@ Toute écriture passe par `sudo` ; la commande est montrée et confirmée avant
 de partir, et l'état est relu après coup. Un refus de sudo est dit comme tel.
 Désactiver arrête le démon mais laisse partagé ce qui l'est ; retirer la
 permanence ne change pas l'état courant.
+
+Sur NixOS, `/etc` se reconstruit depuis `configuration.nix` : « rendre
+permanent » et « retirer la permanence » n'écrivent rien et affichent
+l'option à poser à la place, `hardware.ksm.enable = true;` (ou `false`),
+suivie de `sudo nixos-rebuild switch`. Dans un conteneur, tel que le
+signale `systemd-detect-virt --container`, KSM appartient au noyau de l'hôte
+et la permanence est refusée, sous NixOS comme ailleurs ; retirer un fichier
+qui y serait resté reste permis.
 
 ## Accès SSH depuis une autre machine (ProxyJump)
 

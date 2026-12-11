@@ -1704,6 +1704,9 @@ class QemuDeployMixin:
         péage sans contrepartie.
         """
         domaines = self._qemu_list_domains_proved()
+        if domaines is None:
+            print(f"\n⚠ {t('Domain list unreadable: nothing to verify.')}")
+            return report.DS_SKIP
         noms = [d.name for d in domaines]
         if not noms:
             print(f"\n{t('No VM found.')}")

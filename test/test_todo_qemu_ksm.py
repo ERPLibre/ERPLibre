@@ -256,5 +256,91 @@ class TestLeMenu(_Fixture):
         self.assertEqual(menu.lances, [])
 
 
+class TestLaPermanenceSelonLHote(_Fixture):
+    """Où la permanence ne s'écrit pas : NixOS, qui reconstruit /etc depuis
+    configuration.nix, et un conteneur, dont sysfs est celui de l'hôte."""
+
+    def action(self, action, nix=False, conteneur=False):
+        menu = _Menu(self.sysfs, self.tmpfiles, 0)
+        sortie = io.StringIO()
+        with (
+            patch.object(
+                qemu_ksm.system_cpu,
+                "gestionnaire",
+                lambda: "nix" if nix else "apt",
+            ),
+            patch.object(qemu_ksm, "en_conteneur", lambda: conteneur),
+            patch.object(qemu_ksm, "permanence_possible", lambda: True),
+            patch.object(qemu_ksm, "t", lambda cle: cle),
+            patch("builtins.input", return_value=""),
+            redirect_stdout(sortie),
+        ):
+            menu._qemu_ksm_action(action)
+        return menu, sortie.getvalue()
+
+    def test_nixos_gets_the_option_and_nothing_is_written(self):
+        for action, valeur in (("permanent", "true"), ("retirer", "false")):
+            with self.subTest(action=action):
+                menu, sortie = self.action(action, nix=True)
+                self.assertEqual([], menu.lances)
+                self.assertIn(f"hardware.ksm.enable = {valeur};", sortie)
+                self.assertFalse(os.path.exists(self.tmpfiles))
+
+    def test_a_container_refuses_the_permanence(self):
+        menu, sortie = self.action("permanent", conteneur=True)
+        self.assertEqual([], menu.lances)
+        self.assertIn("Inside a container", sortie)
+
+    def test_a_nixos_container_is_refused_not_given_the_option(self):
+        """L'option NixOS d'un conteneur ne règle pas le noyau de l'hôte :
+        le refus passe avant l'extrait."""
+        menu, sortie = self.action("permanent", nix=True, conteneur=True)
+        self.assertEqual([], menu.lances)
+        self.assertIn("Inside a container", sortie)
+        self.assertNotIn("hardware.ksm.enable", sortie)
+
+    def test_a_container_may_still_remove_a_stale_file(self):
+        """Retirer défait : le fichier ne réglait rien dans un conteneur, et
+        l'effacer ne touche pas au noyau de l'hôte."""
+        menu, _sortie = self.action("retirer", conteneur=True)
+        self.assertEqual(1, len(menu.lances))
+        self.assertIn("rm -f", menu.lances[0])
+
+    def test_now_gestures_are_unchanged_on_nixos_and_in_a_container(self):
+        """Contrôle : « run » vit dans sysfs, pas dans /etc."""
+        for action in ("activer", "desactiver"):
+            with self.subTest(action=action):
+                menu, _s = self.action(action, nix=True, conteneur=True)
+                self.assertEqual(1, len(menu.lances))
+                self.assertIn("tee", menu.lances[0])
+
+    def test_elsewhere_the_permanence_is_written(self):
+        """Contrôle positif : sans NixOS ni conteneur, le geste part."""
+        menu, _sortie = self.action("permanent")
+        self.assertEqual(1, len(menu.lances))
+        self.assertIn("tee", menu.lances[0])
+
+
+class TestLaDetectionDuConteneur(unittest.TestCase):
+    def test_code_zero_is_a_container(self):
+        def run(argv, **_kw):
+            self.assertIn("--container", argv)
+            return subprocess.CompletedProcess(argv, 0, "lxc\n", "")
+
+        self.assertTrue(qemu_ksm.en_conteneur(run))
+
+    def test_code_one_is_not(self):
+        def run(argv, **_kw):
+            return subprocess.CompletedProcess(argv, 1, "none\n", "")
+
+        self.assertFalse(qemu_ksm.en_conteneur(run))
+
+    def test_a_missing_tool_is_not_a_container(self):
+        def run(argv, **_kw):
+            raise FileNotFoundError(argv[0])
+
+        self.assertFalse(qemu_ksm.en_conteneur(run))
+
+
 if __name__ == "__main__":
     unittest.main()

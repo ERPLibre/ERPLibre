@@ -564,5 +564,54 @@ class LOrdreDuDeploiement(unittest.TestCase):
         self.assertEqual(1, len(appels), [n.lineno for n in appels])
 
 
+class LAdresseFixeDeLInstallateur(unittest.TestCase):
+    """`static_net_plan` choisit une adresse que l'installateur grave.
+
+    Une réservation ip-dhcp-host appartient à une MAC, que sa VM tourne ou
+    non : éteinte, elle n'a ni bail ni réponse ARP ou ping, et seule la
+    lecture du XML du réseau dit que l'adresse est prise.
+    """
+
+    NOM = "vm-essai"
+
+    @classmethod
+    def premiere(cls):
+        """L'adresse que le tirage déterministe essaie d'abord pour NOM."""
+        import zlib
+
+        return f"192.0.2.{200 + zlib.crc32(cls.NOM.encode()) % 50}"
+
+    @staticmethod
+    def xml(hotes=""):
+        return (
+            "<network><name>essai</name>"
+            "<ip address='192.0.2.1' netmask='255.255.255.0'><dhcp>"
+            "<range start='192.0.2.2' end='192.0.2.254'/>"
+            f"{hotes}</dhcp></ip></network>"
+        )
+
+    def plan(self, xml):
+        def faux_run(argv, **_kwargs):
+            sortie = xml if "net-dumpxml" in argv else ""
+            return mock.Mock(stdout=sortie, returncode=0)
+
+        with (
+            mock.patch.object(DQ.subprocess, "run", faux_run),
+            mock.patch.object(DQ, "_ip_taken", lambda _ip: False),
+        ):
+            return DQ.static_net_plan("essai", False, self.NOM)
+
+    def test_a_reservation_without_a_lease_is_not_handed_out(self):
+        reservee = self.premiere()
+        plan = self.plan(self.xml(f"<host mac='52:54:00:00:00:01' ip='{reservee}'/>"))
+        self.assertIsNotNone(plan)
+        self.assertNotEqual(reservee, plan["ip"])
+
+    def test_without_the_reservation_that_address_is_the_one_chosen(self):
+        """Contrôle positif : l'épreuve vise bien l'adresse que le tirage
+        aurait prise, sinon l'écarter ne prouverait rien."""
+        self.assertEqual(self.premiere(), self.plan(self.xml())["ip"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -588,8 +588,14 @@ La réservation est retirée par tous les chemins de
 suppression du dépôt — **Effacer une ou plusieurs VM**, ménage des domaines
 fantômes, suppression ou recréation depuis le suivi d'installation, remise à
 zéro SMS, et les démontages de `long_test/` — *avant* `undefine`, dernier
-moment où la MAC de la VM est connue. Une VM retirée à la main par
-`virsh undefine` laisse sa réservation derrière elle. **TODO › Execute ›
+moment où la MAC de la VM est connue. **Effacer une ou plusieurs VM** et le
+ménage des domaines fantômes vérifient d'abord l'UUID de la VM, comme le
+suivi d'installation quand sa session a gardé cet UUID : quand le nom
+désigne désormais un autre domaine, la suppression est refusée et ni la
+réservation ni les journaux libvirt ne sont retirés. Une liste de domaines
+illisible les arrête de la même façon, au lieu d'annoncer qu'aucune VM
+n'existe. Une VM retirée à la main par `virsh undefine` laisse sa
+réservation derrière elle. **TODO › Execute ›
 Deploy › QEMU/KVM › Dépanner › Retirer les réservations DHCP orphelines**
 liste, sur chaque réseau libvirt, les réservations dont ni la MAC ni le nom
 n'appartiennent à une VM définie, puis retire celles qu'on choisit — ou
@@ -897,6 +903,14 @@ Toute écriture passe par `sudo` ; la commande est montrée et confirmée avant
 de partir, et l'état est relu après coup. Un refus de sudo est dit comme tel.
 Désactiver arrête le démon mais laisse partagé ce qui l'est ; retirer la
 permanence ne change pas l'état courant.
+
+Sur NixOS, `/etc` se reconstruit depuis `configuration.nix` : « rendre
+permanent » et « retirer la permanence » n'écrivent rien et affichent
+l'option à poser à la place, `hardware.ksm.enable = true;` (ou `false`),
+suivie de `sudo nixos-rebuild switch`. Dans un conteneur, tel que le
+signale `systemd-detect-virt --container`, KSM appartient au noyau de l'hôte
+et la permanence est refusée, sous NixOS comme ailleurs ; retirer un fichier
+qui y serait resté reste permis.
 
 ## Accès SSH depuis une autre machine (ProxyJump)
 

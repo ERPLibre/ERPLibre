@@ -118,6 +118,20 @@ class TestLeGardeEstSurLeChemin(unittest.TestCase):
         cmd = todo.execute.vues[0]
         self.assertLess(cmd.index("REFUS"), cmd.index("undefine"))
 
+    def test_the_whole_order_guard_release_undefine_logs(self):
+        """Garde, puis retrait de la réservation DHCP — la MAC ne se lit
+        plus après l'undefine —, puis undefine, puis les journaux derrière
+        « && » : un refus du garde n'en retire aucun."""
+        todo = todo_avec()
+        jouer(todo, ["1", "n", "machine-a"])
+        cmd = todo.execute.vues[0]
+        rangs = [
+            cmd.index(morceau)
+            for morceau in ("REFUS", "net-update", " undefine ", "_noms=")
+        ]
+        self.assertEqual(sorted(rangs), rangs, cmd)
+        self.assertIn(" && ", cmd[cmd.index(" undefine ") : rangs[-1]])
+
     def test_the_proof_that_travels_is_the_one_that_was_listed(self):
         """Une preuve relevée juste avant d'effacer serait comparée à
         elle-même et ne prouverait rien."""
@@ -162,13 +176,14 @@ class TestLaLectureDeLInventaire(unittest.TestCase):
     """Le banc d'à côté remplace la lecture entière : sans cette épreuve,
     rien ne dit que la commande demande bien la preuve."""
 
-    def _lire(self, sortie="", casse=False):
+    def _lire(self, sortie="", casse=False, code=0):
         from unittest.mock import patch
 
         vues = []
 
         class Reponse:
             stdout = sortie
+            returncode = code
 
         def espion(argv, **_kwargs):
             vues.append(argv)
@@ -205,10 +220,66 @@ class TestLaLectureDeLInventaire(unittest.TestCase):
         )
         self.assertTrue(all(VM.is_armed(d) for d in domaines))
 
-    def test_a_broken_read_yields_no_domain_and_does_not_raise(self):
-        """Une liste vide ferme l'écran ; une exception le ferait tomber."""
+    def test_a_broken_read_is_none_and_does_not_raise(self):
+        """None et non une liste vide : « aucune VM » serait faux sur une
+        station qui en porte. Une exception ferait tomber l'écran."""
         domaines, _vues = self._lire(casse=True)
-        self.assertEqual((), domaines)
+        self.assertIsNone(domaines)
+
+    def test_a_failing_virsh_is_none_not_an_empty_list(self):
+        """virsh qui échoue écrit sur stderr et rend un code non nul :
+        sa sortie standard vide ne dit pas « aucun domaine »."""
+        domaines, _vues = self._lire("", code=1)
+        self.assertIsNone(domaines)
+
+    def test_an_empty_station_is_an_empty_list(self):
+        """Contrôle positif : une lecture réussie et vide reste vide."""
+        domaines, _vues = self._lire("")
+        self.assertEqual((), tuple(domaines))
+
+
+class TestUneLectureIllisibleNestPasAucuneVM(unittest.TestCase):
+    """Chaque écran qui lit l'inventaire dit « illisible » et s'arrête,
+    au lieu de conclure qu'il n'y a rien."""
+
+    def _ecran(self, methode, prepare=None):
+        import io
+        from contextlib import redirect_stdout
+
+        todo = TODO.__new__(TODO)
+        todo._qemu_list_vms = lambda: None
+        todo._qemu_list_domains_proved = lambda: None
+        todo.execute = Bancal()
+        if prepare:
+            prepare(todo)
+        tampon = io.StringIO()
+        with (
+            redirect_stdout(tampon),
+            mock.patch("builtins.input", side_effect=AssertionError),
+        ):
+            rendu = getattr(todo, methode)()
+        return todo, tampon.getvalue(), rendu
+
+    def test_every_deleting_screen_stops_and_says_unreadable(self):
+        attendu = t("Domain list unreadable: nothing was deleted.")
+        for methode in (
+            "_qemu_delete_vm",
+            "_cleanup_ghost_domains",
+            "_cleanup_probe_domains",
+        ):
+            with self.subTest(methode=methode):
+                todo, vu, _r = self._ecran(methode)
+                self.assertIn(attendu, vu)
+                self.assertNotIn(t("No VM found."), vu)
+                self.assertEqual([], todo.execute.vues)
+
+    def test_the_verification_screen_skips(self):
+        from script.todo import devstack_report as report
+
+        _todo, vu, rendu = self._ecran("_qemu_verify_vm")
+        self.assertIn(t("Domain list unreadable: nothing to verify."), vu)
+        self.assertNotIn(t("No VM found."), vu)
+        self.assertEqual(report.DS_SKIP, rendu)
 
 
 class TestUnMenuNeDesarmePas(unittest.TestCase):
@@ -387,6 +458,18 @@ class TestLesDomainesFantomes(unittest.TestCase):
         cmd = todo.execute.vues[0]
         self.assertLess(cmd.index("REFUS"), cmd.index("undefine"))
         self.assertIn("aaaaaaaa-1111-2222-3333-444444444444", cmd)
+
+    def test_the_whole_order_guard_release_undefine_logs(self):
+        """Le même ordre que l'effacement : la réservation part entre le
+        garde et l'undefine, les journaux derrière « && »."""
+        todo, _vu = self._nettoyer(INVENTAIRE, {"machine-a"}, ["y"])
+        cmd = todo.execute.vues[0]
+        rangs = [
+            cmd.index(morceau)
+            for morceau in ("REFUS", "net-update", " undefine ", "_noms=")
+        ]
+        self.assertEqual(sorted(rangs), rangs, cmd)
+        self.assertIn(" && ", cmd[cmd.index(" undefine ") : rangs[-1]])
 
     def test_a_ghost_without_proof_is_refused(self):
         todo, vu = self._nettoyer(

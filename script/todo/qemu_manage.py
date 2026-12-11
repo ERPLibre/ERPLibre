@@ -3272,17 +3272,16 @@ class QemuManageMixin:
         et ne prouverait rien ; lue ici, elle ferme la fenêtre entre ce que
         l'opérateur a vu et ce qui sera détruit — trois questions plus
         loin.
+
+        Rend None quand virsh échoue ou rend un code non nul : une lecture
+        illisible n'est pas une liste vide. Chaque appelant traite None à
+        part, sans quoi l'écran annoncerait « aucune VM » sur une station
+        qui en porte.
         """
-        try:
-            res = subprocess.run(
-                virsh_argv("list", "--all", "--uuid", "--name"),
-                capture_output=True,
-                text=True,
-                timeout=15,
-            )
-        except (OSError, subprocess.SubprocessError):
-            return ()
-        return vm_backend.parse_uuid_listing(res.stdout)
+        sortie = self._qemu_virsh_read("list", "--all", "--uuid", "--name")
+        if sortie is None:
+            return None
+        return vm_backend.parse_uuid_listing(sortie)
 
     def _qemu_delete_vm(self):
         """Efface une ou plusieurs VM (arrêt + undefine, puis leurs journaux
@@ -3290,6 +3289,9 @@ class QemuManageMixin:
         self._qemu_list_vms()
         print()
         domaines = self._qemu_list_domains_proved()
+        if domaines is None:
+            print(f"⚠ {t('Domain list unreadable: nothing was deleted.')}")
+            return
         preuves = {d.name: d for d in domaines}
         names = [d.name for d in domaines]
         if not names:
@@ -3596,7 +3598,11 @@ class QemuManageMixin:
         # Les preuves se lisent AVEC la liste, avant la question : le
         # domaine défini pendant que l'opérateur lit l'écran ne doit pas se
         # faire retirer sa définition sous un nom qu'il vient de prendre.
-        preuves = {d.name: d for d in self._qemu_list_domains_proved()}
+        domaines = self._qemu_list_domains_proved()
+        if domaines is None:
+            print(f"\n⚠ {t('Domain list unreadable: nothing was deleted.')}")
+            return
+        preuves = {d.name: d for d in domaines}
         for name in list(preuves):
             try:
                 res = subprocess.run(
@@ -3660,11 +3666,11 @@ class QemuManageMixin:
             prefixe = self._qemu_import_module().SONDE_PREFIXE
         except Exception:
             prefixe = "erplibre-fwprobe-"
-        preuves = {
-            d.name: d
-            for d in self._qemu_list_domains_proved()
-            if d.name.startswith(prefixe)
-        }
+        domaines = self._qemu_list_domains_proved()
+        if domaines is None:
+            print(f"\n⚠ {t('Domain list unreadable: nothing was deleted.')}")
+            return
+        preuves = {d.name: d for d in domaines if d.name.startswith(prefixe)}
         probes = list(preuves)
         if not probes:
             return

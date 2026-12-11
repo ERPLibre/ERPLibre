@@ -16,6 +16,11 @@ Deux réglages indépendants, et l'écran les montre séparément :
 * la permanence est un fichier systemd-tmpfiles qui réécrit « run » à chaque
   démarrage. Le retirer ne change rien à l'état courant.
 
+La permanence n'est pas écrite partout. Sur NixOS, /etc se reconstruit
+depuis configuration.nix : l'écran donne l'option à y poser, sans rien
+écrire. Dans un conteneur, sysfs est celui du noyau de l'hôte, que le
+conteneur ne règle pas au démarrage : la permanence s'y refuse.
+
 L'état se lit sans privilège. Tout changement passe par sudo, et la commande
 est montrée avant de partir. Le verdict vient de l'état RELU après coup : le
 code de retour dit seulement si la commande s'est plainte.
@@ -31,9 +36,11 @@ des autres fichiers, elles s'appellent donc par « self. » sans rien importer.
 import os
 import shlex
 import shutil
+import subprocess
 
 import click
 
+from script.todo import system_cpu
 from script.todo.todo_i18n import t
 
 SYSFS_KSM = "/sys/kernel/mm/ksm"
@@ -121,6 +128,35 @@ def permanence_possible(which=shutil.which):
     plutôt que d'annoncer un réglage qui ne tiendra pas.
     """
     return which("systemd-tmpfiles") is not None
+
+
+def en_conteneur(run=subprocess.run):
+    """systemd-detect-virt reconnaît-il un conteneur ?
+
+    « --container » rend 0 dans un conteneur et 1 ailleurs. Un outil
+    absent ou qui échoue répond non : la permanence se juge alors sur
+    permanence_possible(), qui ne la propose pas sans systemd-tmpfiles.
+    """
+    try:
+        res = run(
+            ["systemd-detect-virt", "--container"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return res.returncode == 0
+
+
+def extrait_nix(action):
+    """L'extrait de configuration.nix qui fait « action » sur NixOS.
+
+    L'option du module NixOS lance KSM à chaque démarrage, comme le fichier
+    systemd-tmpfiles ailleurs ; la retirer revient à la mettre à false.
+    """
+    valeur = "true" if action == "permanent" else "false"
+    return f"hardware.ksm.enable = {valeur};\n# sudo nixos-rebuild switch\n"
 
 
 def commande(action, sysfs=SYSFS_KSM, tmpfiles=TMPFILES_KSM, sudo="sudo"):
@@ -251,6 +287,26 @@ class QemuKsmMixin:
         if action in ("activer", "desactiver") and etat["raison"] == "absent":
             print(f"✗ {t('Nothing to change: this kernel has no KSM.')}")
             return
+        # Le conteneur d'abord : un conteneur NixOS ne règle pas davantage
+        # le noyau de l'hôte, et l'option qu'on lui donnerait resterait
+        # sans effet.
+        if action == "permanent" and en_conteneur():
+            refus = t(
+                "Inside a container: KSM belongs to the host,"
+                " no permanence here."
+            )
+            print(f"✗ {refus}")
+            return
+        if action in ("permanent", "retirer"):
+            if system_cpu.gestionnaire() == "nix":
+                print(
+                    t(
+                        "NixOS: set this in configuration.nix,"
+                        " nothing is written:"
+                    )
+                )
+                print(extrait_nix(action), end="")
+                return
         if action == "permanent" and not permanence_possible():
             print(f"✗ {t('systemd-tmpfiles is missing: no permanence here.')}")
             return

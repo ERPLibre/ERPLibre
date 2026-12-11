@@ -6090,6 +6090,11 @@ def static_net_plan(
         return None
     base = gateway.rsplit(".", 1)[0]
     taken = {gateway}
+    # Une réservation ip-dhcp-host garde son adresse pour sa MAC même quand
+    # sa VM est éteinte : aucun bail, aucune réponse ARP ni ping. Prise ici,
+    # l'adresse serait servie de nouveau à son titulaire au prochain
+    # démarrage de celui-ci.
+    taken |= {h["ip"] for h in dhcp_hosts(xml) if h["ip"]}
     lease_cmd = ["virsh", "-c", LIBVIRT_URI, "net-dhcp-leases", net]
     if use_sudo:
         lease_cmd.insert(0, "sudo")

@@ -12493,6 +12493,14 @@ TRANSLATIONS = {
         "fr": "Liste des domaines illisible : journaux libvirt non examinés.",
         "en": "Domain list unreadable: libvirt logs skipped.",
     },
+    "Domain list unreadable: nothing was deleted.": {
+        "fr": "Liste des domaines illisible : rien n'a été effacé.",
+        "en": "Domain list unreadable: nothing was deleted.",
+    },
+    "Domain list unreadable: nothing to verify.": {
+        "fr": "Liste des domaines illisible : rien à vérifier.",
+        "en": "Domain list unreadable: nothing to verify.",
+    },
     "Stale codename-named Ubuntu images (duplicates):": {
         "fr": "Images Ubuntu nommées par codename (doublons) :",
         "en": "Stale codename-named Ubuntu images (duplicates):",
@@ -13525,6 +13533,15 @@ TRANSLATIONS = {
     "Nothing to change: this kernel has no KSM.": {
         "fr": "Rien à changer : ce noyau n'a pas KSM.",
         "en": "Nothing to change: this kernel has no KSM.",
+    },
+    "NixOS: set this in configuration.nix, nothing is written:": {
+        "fr": "NixOS : à poser dans configuration.nix, rien n'est écrit :",
+        "en": "NixOS: set this in configuration.nix, nothing is written:",
+    },
+    "Inside a container: KSM belongs to the host, no permanence here.": {
+        "fr": "Dans un conteneur : KSM appartient à l'hôte, pas de permanence"
+        " ici.",
+        "en": "Inside a container: KSM belongs to the host, no permanence here.",
     },
     "systemd-tmpfiles is missing: no permanence here.": {
         "fr": "systemd-tmpfiles est absent : pas de permanence sur cet hôte.",
