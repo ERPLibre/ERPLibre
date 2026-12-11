@@ -213,7 +213,8 @@ CLICK_ABORT = {"click.Abort", "click.exceptions.Abort"}
 CATCHES_CLICK_EOF = CLICK_ABORT | {"Exception", "BaseException"}
 # Les aides qui laissent remonter EOFError par contrat, chacune avec ceux
 # qui le rattrapent : leurs propres lectures ne sont pas relevées, et
-# chacun de leurs appels `self.<aide>(…)` compte comme une lecture.
+# chacun de leurs appels `self.<aide>(…)` compte comme une lecture, qu'une
+# question le précède ou non.
 CATCHING_CALLERS = {
     "_qemu_ask_value": "_qemu_ask_cpu, _qemu_ask_ram et _qemu_ask_disk",
     "_qemu_ask_cpu": (
@@ -528,10 +529,11 @@ def _is_question(name) -> bool:
 
 
 def values_after_a_question(source) -> dict:
-    """fonction -> lignes de `source` où une valeur tapée (VALUE_READS, ou
-    un appel `self.<aide>` d'une aide de CATCHING_CALLERS) se lit après la
-    première question de sa fonction (`_is_question`), dans l'ordre du
-    source, hors d'un `try` qui rattrape EOFError (Abort, pour click).
+    """fonction -> lignes de `source` où une valeur tapée se lit hors d'un
+    `try` qui rattrape EOFError (Abort, pour click) : une lecture de
+    VALUE_READS après la première question de sa fonction
+    (`_is_question`), dans l'ordre du source, et tout appel `self.<aide>`
+    d'une aide de CATCHING_CALLERS, qu'une question le précède ou non.
     Une aide de CATCHING_CALLERS n'est pas lue elle-même : ses appelants
     le sont.
 
@@ -539,7 +541,7 @@ def values_after_a_question(source) -> dict:
     CATCHING_CALLERS, appelée après une question chez son appelant : le
     test du site la couvre. Elle ne suit pas une boucle qui repose une
     question après la lecture."""
-    reads = VALUE_READS | {f"self.{name}" for name in CATCHING_CALLERS}
+    helpers = {f"self.{name}" for name in CATCHING_CALLERS}
     found = {}
     for function in ast.walk(ast.parse(source)):
         if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -559,7 +561,8 @@ def values_after_a_question(source) -> dict:
             enough = CATCHES_EOF
             if name.startswith("click."):
                 enough = CATCHES_CLICK_EOF
-            if asked and name in reads and not caught & enough:
+            read = name in helpers or (asked and name in VALUE_READS)
+            if read and not caught & enough:
                 found.setdefault(function.name, []).append(call.lineno)
     return found
 
@@ -1197,8 +1200,9 @@ class TestGuards(unittest.TestCase):
     def test_the_value_guard_sees_each_form(self):
         # Une lecture après une question (du port, de la porte, ou d'une
         # méthode qui fait choisir), hors d'un `try` qui rattrape Ctrl+D ;
-        # un appel d'une aide qui le laisse remonter en est une, comme une
-        # lecture de click sous un simple `except EOFError`. Avant la
+        # un appel d'une aide qui le laisse remonter en est une, même sans
+        # question avant lui, comme une lecture de click sous un simple
+        # `except EOFError`. Avant la
         # question, après un `select.select`, sous `except EOFError`, sous
         # `except Abort` pour click, dans une fonction imbriquée, ou dans
         # l'aide elle-même, ce n'en est pas.
@@ -1218,6 +1222,7 @@ class TestGuards(unittest.TestCase):
             body('a = self.choose("?", xs)', 'x = self.ask("Name: ")'),
             body("p = self.select_backup_path()", "x = getpass.getpass()"),
             body('self.pause("?")', 'x = self._vpn_ask("Name", "")'),
+            body('x = self._vpn_ask("Name", "")'),
             body("vm = self._pve_pick_vm()", 'x = ui.ask("Size: ")'),
             body(
                 'ui.confirm("Go?")',
