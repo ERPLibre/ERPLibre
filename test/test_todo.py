@@ -9,6 +9,7 @@ import json
 import os
 import re
 import shutil
+import re
 import subprocess
 import sys
 import tempfile
@@ -16,16 +17,22 @@ import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, mock_open, patch
 
+# Les chemins de configuration viennent de LEUR module, jamais d'un
+# ré-export : todo.py en portait trois copies que rien ne lisait, et dont
+# l'une CONTREDISAIT l'autorité sur l'override privé. Cette épreuve
+# épinglait la copie, donc le contresens.
+from script.config.config_file import (
+    CONFIG_FILE,
+    CONFIG_OVERRIDE_FILE,
+    LOGO_ASCII_FILE,
+)
 from script.todo import todo_i18n
 from script.todo.database_manager import DatabaseManager
 from script.todo.todo import (
     ANDROID_DIR,
-    CONFIG_FILE,
-    CONFIG_OVERRIDE_FILE,
     ENABLE_CRASH,
     ERROR_LOG_PATH,
     GRADLE_FILE,
-    LOGO_ASCII_FILE,
     MOBILE_HOME_PATH,
     STRINGS_FILE,
     TODO,
@@ -283,7 +290,42 @@ class TestConstants(unittest.TestCase):
         self.assertEqual(CONFIG_FILE, "./script/todo/todo.json")
 
     def test_config_override_path(self):
-        self.assertEqual(CONFIG_OVERRIDE_FILE, "./private/todo/todo.json")
+        """LE CHEMIN QUE LE CHARGEUR LIT. Cette épreuve épinglait celui
+        d'une copie morte — « ./private/todo/todo.json » — que rien
+        n'ouvrait jamais. Qui s'y fiait écrivait un fichier de réglages
+        qu'aucune lecture ne prenait, sans message."""
+        self.assertEqual(
+            CONFIG_OVERRIDE_FILE, "./private/todo/todo_override.json"
+        )
+
+    def test_no_copy_of_these_paths_lives_elsewhere(self):
+        """Ce module est le SEUL à les nommer. Une copie reprise ailleurs
+        ne suit pas, et c'est exactement ainsi que l'une d'elles a fini par
+        désigner un fichier que personne ne lit."""
+        import ast
+        import io as _io
+
+        chemin = Path(__file__).resolve().parents[1] / "script" / "todo"
+        for fichier in sorted(chemin.glob("*.py")):
+            with _io.open(fichier, encoding="utf-8") as fh:
+                arbre = ast.parse(fh.read())
+            poses = {
+                cible.id
+                for noeud in ast.walk(arbre)
+                if isinstance(noeud, ast.Assign)
+                for cible in noeud.targets
+                if isinstance(cible, ast.Name)
+            }
+            with self.subTest(fichier=fichier.name):
+                self.assertEqual(
+                    set(),
+                    poses
+                    & {
+                        "CONFIG_FILE",
+                        "CONFIG_OVERRIDE_FILE",
+                        "LOGO_ASCII_FILE",
+                    },
+                )
 
     def test_logo_path(self):
         self.assertEqual(LOGO_ASCII_FILE, "./script/todo/logo_ascii.txt")
@@ -654,6 +696,21 @@ class TestListeCommandesClaude(unittest.TestCase):
 
     IDENTITE = 'user.name="Nom Inventé" -c user.email="nom@exemple.invalid"'
 
+    @staticmethod
+    def _identite_du_gabarit(gabarit):
+        """L'identité d'exemple, LUE dans le gabarit.
+
+        Ce que ces épreuves tiennent est le redéploiement qui garde
+        l'identité de la copie, pas l'adresse que le gabarit donne en
+        exemple. Recopiée ici, cette adresse les ferait rougir le jour où
+        le gabarit en change — un garde rouge sur une amélioration.
+        """
+        trouve = re.search(
+            r'user\.name="[^"]*" -c user\.email="[^"]*"', gabarit
+        )
+        assert trouve, "le gabarit ne montre plus d'identité git"
+        return trouve.group(0)
+
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.dossier = self._tmp.name
@@ -664,8 +721,7 @@ class TestListeCommandesClaude(unittest.TestCase):
         )
         self.gabarit_commit = gabarit
         personnalise = gabarit.replace(
-            'user.name="Your Name" -c user.email="your@email.com"',
-            self.IDENTITE,
+            self._identite_du_gabarit(gabarit), self.IDENTITE
         )
         # /commit à jour hors identité ; /todo_plan_max périmée d'une ligne ;
         # /perso hors ERPLibre ; les autres absentes.
@@ -725,8 +781,7 @@ class TestListeCommandesClaude(unittest.TestCase):
         self._ecrire(
             "commit",
             self.gabarit_commit.replace(
-                'user.name="Your Name" -c user.email="your@email.com"',
-                self.IDENTITE,
+                self._identite_du_gabarit(self.gabarit_commit), self.IDENTITE
             )
             + "vieille ligne\n",
         )
@@ -902,6 +957,7 @@ class TestDropSeveralDatabases(unittest.TestCase):
     par des espaces, après une seule confirmation qui les nomme toutes."""
 
     BASES = ["alpha", "beta", "gamma"]
+    REELLES = ()
 
     def manager(self, saisies, drops=None):
         """Un gestionnaire dont « db list » rend BASES, dont click.prompt
@@ -924,6 +980,14 @@ class TestDropSeveralDatabases(unittest.TestCase):
         )
         self.invite = invite.start()
         self.addCleanup(invite.stop)
+        # Des bases d'EXERCICE : le garde les laisse passer sans retape.
+        # Ce qu'il exige d'une base réelle s'éprouve à part, plus bas.
+        exercice = patch(
+            "script.todo.database_manager.drill_guard.is_drill_database",
+            side_effect=lambda nom: nom not in self.REELLES,
+        )
+        exercice.start()
+        self.addCleanup(exercice.stop)
         return manager
 
     def drops(self, manager):
@@ -988,6 +1052,27 @@ class TestDropSeveralDatabases(unittest.TestCase):
         question.assert_called_once()
         # Le défaut est non : rien n'est effacé.
         self.assertEqual([], self.drops(manager))
+
+    def test_une_base_reelle_exige_son_nom_retape(self):
+        """Le « oui » se tape par réflexe : une base qui ne se prouve pas
+        d'exercice ne part que si son nom est recopié, et les autres
+        partent quand même."""
+        self.REELLES = ("gamma",)
+        for retape, attendu in (
+            ("gamma", ["alpha", "gamma"]),
+            ("oui", ["alpha"]),
+        ):
+            with self.subTest(retape=retape):
+                manager = self.manager(["1 3"])
+                with (
+                    patch("builtins.input", side_effect=["oui", retape]),
+                    patch("sys.stdout", io.StringIO()),
+                ):
+                    manager._drop_selected_databases()
+                self.assertEqual(
+                    [f"./odoo_bin.sh db drop {nom}" for nom in attendu],
+                    self.drops(manager),
+                )
 
     def test_une_seule_base_garde_le_message_au_singulier(self):
         manager = self.manager(["2"])
@@ -1109,7 +1194,11 @@ class TestRestoreFromDatabase(unittest.TestCase):
     """Réponses, dans l'ordre : source, fichier, nom, cache, neutraliser,
     puis la mise à jour — avant ET après la neutralisation, ou une seule
     sans. Le dossier courant est un dépôt jetable dont image_db/ porte
-    « backup.zip »."""
+    « backup.zip ».
+
+    La garde de destruction lit la liste des bases (« db list ») avant la
+    première commande : cette lecture ne détruit rien, elle est donc
+    simulée vide et écartée des commandes comptées."""
 
     def setUp(self):
         self.dossier = tempfile.mkdtemp(prefix="el_restore_")
@@ -1134,13 +1223,16 @@ class TestRestoreFromDatabase(unittest.TestCase):
             todo.db_manager._execute.exec_command_live.return_value = (0, [])
         else:
             todo.db_manager._execute.exec_command_live.side_effect = [
-                (statut, []) for statut in statuts
-            ]
+                (0, [])
+            ] + [(statut, []) for statut in statuts]
         with patch("builtins.input", side_effect=reponses):
             todo.db_manager.restore_from_database()
         return [
             appel[0][0]
-            for appel in (todo.db_manager._execute.exec_command_live.call_args_list)
+            for appel in (
+                todo.db_manager._execute.exec_command_live.call_args_list
+            )
+            if "db list" not in appel[0][0]
         ]
 
     def test_restore_by_filename(self):
@@ -1280,8 +1372,11 @@ class TestRestoreFromDatabase(unittest.TestCase):
         todo = TODO()
         ordre = []
         todo.db_manager._execute = MagicMock()
-        todo.db_manager._execute.exec_command_live.side_effect = lambda *a, **k: (
-            ordre.append("cmd") or (0, [])
+        todo.db_manager._execute.exec_command_live.side_effect = (
+            lambda commande, **k: ordre.append(
+                "lecture" if "db list" in commande else "cmd"
+            )
+            or (0, [])
         )
 
         reponses = iter(["1", "backup", "mydb", "", "y", "o", "o"])
@@ -1292,7 +1387,7 @@ class TestRestoreFromDatabase(unittest.TestCase):
 
         with patch("builtins.input", side_effect=repondre):
             todo.db_manager.restore_from_database()
-        self.assertEqual(["question"] * 7 + ["cmd"] * 4, ordre)
+        self.assertEqual(["question"] * 7 + ["lecture"] + ["cmd"] * 4, ordre)
 
     def test_a_failed_step_stops_the_chain(self):
         cmds = self.restaurer(
@@ -1389,6 +1484,8 @@ class TestMonitoringRestore(unittest.TestCase):
         todo.execute.exec_command_live.return_value = (0, [])
         with (
             patch.object(TODO, "_monitoring_image_name", return_value="backup"),
+            # La porte avant d'écraser a ses épreuves : ouverte ici.
+            patch.object(todo.db_manager, "_may_destroy", return_value=True),
             patch(
                 "script.database.db_duplicate.supporte_neutralisation",
                 return_value=neutralisable,

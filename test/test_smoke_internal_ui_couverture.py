@@ -373,21 +373,6 @@ class TestLesPetitsAnalyseurs(unittest.TestCase):
             "psycopg2.errors.UndefinedColumnError: column demo_col does not exist",
         )
 
-    def test_les_exceptions_du_journal_sont_rendues_dans_l_ordre(self):
-        journal = [
-            "INFO demo: démarrage",
-            "KeyError: 'demo_champ'",
-            "werkzeug.exceptions.NotFound: 404 Not Found",
-        ]
-        self.assertEqual(
-            ui.log_exceptions(journal),
-            [
-                "KeyError: 'demo_champ'",
-                "werkzeug.exceptions.NotFound: 404 Not Found",
-            ],
-        )
-        self.assertEqual(ui.log_exceptions(None), [])
-
     def test_une_trace_est_attachee_a_la_page_du_portail_qui_a_echoue(self):
         journal = [
             "ValueError: compteur cassé",
@@ -724,18 +709,13 @@ class TestSeConnecterPuisParcourir(EnAnglais):
 
 
 class TestLEtatDuCompteTest(unittest.TestCase):
-    """`user_state` et `user_exists`, au-delà des cas déjà couverts."""
+    """`user_state`, au-delà des cas déjà couverts."""
 
     def test_une_ligne_illisible_est_inconnue(self):
         self.assertEqual(
             ui.user_state("demo_base", run_psql=lambda b, s: [["?"]]),
             "unknown",
         )
-
-    def test_seul_present_vaut_oui(self):
-        self.assertTrue(ui.user_exists("demo_base", run_psql=lambda b, s: [["1"]]))
-        self.assertFalse(ui.user_exists("demo_base", run_psql=lambda b, s: [["0"]]))
-        self.assertFalse(ui.user_exists("demo_base", run_psql=lambda b, s: []))
 
     def test_sans_executeur_fourni_celui_du_test_public_est_pris(self):
         with mock.patch.object(

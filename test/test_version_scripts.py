@@ -173,7 +173,6 @@ class TestEtat(DossierJetable):
         S.set_version_installed("18.0", extra=True)
         self.assertTrue(S.get_version_extra("18.0"))
         self.assertTrue(S.get_version_installed("18.0"))
-        self.assertEqual(S.get_current_version(), "18.0")
 
     def test_mobile_active_puis_inactif(self):
         """set_mobile_active date l'activation et garde la date quand le

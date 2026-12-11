@@ -89,6 +89,9 @@ class NoeudFactice:
 def _todo():
     todo = TODO.__new__(TODO)
     todo._pve_host_cache = dict(HOTE)
+    # Sans moteur Set-OPS : la garde de coexistence a ses propres épreuves,
+    # et lirait sinon le plan du moteur installé sur la station.
+    todo._pve_devis = lambda: (False, None)
     return todo
 
 

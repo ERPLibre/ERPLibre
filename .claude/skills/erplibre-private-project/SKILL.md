@@ -31,7 +31,8 @@ git add private/<fichier>                   # par nom, jamais git add -A
 
 | Sous `private/` | Statut git | Contenu |
 |---|---|---|
-| `make.private.Makefile`, `default_git_manifest.csv`, `manifest/`, `todo/todo_override.json`, `noms_interdits.txt` | committable | configuration du projet |
+| `make.private.Makefile`, `default_git_manifest.csv`, `manifest/`, `todo/todo_override.json` | committable | configuration du projet |
+| `noms_interdits.txt` | ignoré par `.gitignore` | `git add -f`, sur un dépôt privé seulement |
 | `analyse/`, `transform/`, tout `.zip` ou fichier déposé ailleurs | **non ignoré** | données brutes d'un client : ne jamais les committer |
 | `odoo/`, `conf/`, `vpn/presets/`, `repondeur/`, `sms/`, `diagnostic/`, `*.kdbx`, `sceau/`, `todo/todo_override_private.json` | ignoré | secrets, listes par base, état d'une machine |
 
@@ -113,10 +114,13 @@ La copie se nomme `<base>_neutralize`, jamais `test_*`.
 ## Garde-fous
 
 - `private/noms_interdits.txt` : un terme par ligne, `#` pour un
-  commentaire, comparé sans casse et comme sous-chaîne (un terme court
-  attrape des mots ordinaires). `script/analyse/check_comment_hygiene.py` et
-  le hook commit-msg le lisent ; sans lui, **aucun nom de client n'est
-  reconnu**.
+  commentaire, comparé sans casse à frontières de lettres, le souligné et
+  les chiffres comptant pour frontière (`<nom>_prod` et `copy_<nom>3`
+  sortent, `<nom>corp` non). `EL_NOMS_INTERDITS` en donne un autre chemin.
+  `script/analyse/check_comment_hygiene.py` et le hook commit-msg le
+  lisent ; sans lui, **aucun nom de client n'est reconnu**, ce que stderr
+  signale. Ignoré par `.gitignore` : un dépôt privé le versionne par
+  `git add -f`.
 - `python3 script/analyse/check_comment_hygiene.py --staged` avant un commit.
 - Aucun hook ne tourne dans un dépôt d'addons : vérifier un message à la
   main par `python3 script/git/hooks/commit-msg <fichier>`.

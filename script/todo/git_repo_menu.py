@@ -51,6 +51,7 @@ from script.git import (  # noqa: E402
     repo_sync_guard,
     repo_upgrade,
 )
+from script.setops import engine as setops_engine  # noqa: E402
 from script.todo.todo_couleur import bleu_poudre, retour  # noqa: E402
 from script.todo.todo_i18n import t  # noqa: E402
 
@@ -106,13 +107,22 @@ def etat_manifeste_local(racine=RACINE):
     Un projet est épinglé quand sa « revision » est un commit complet. Le
     mode du checkout se LIT ici plutôt que de s'enregistrer à part : c'est
     la dernière reconfiguration qui l'a fixé, et ce fichier en est la trace.
+
+    Le projet du groupe `setops` (le moteur Set-OPS) n'entre ni dans les
+    épinglés ni dans le total : son manifeste l'épingle toujours sur un
+    commit, quel que soit le mode, et le compter ferait passer pour gelé un
+    checkout qui suit ses branches.
     """
     try:
         with open(os.path.join(racine, MANIFESTE_LOCAL)) as fh:
             texte = fh.read()
     except OSError:
         return None
-    projets = [attrs for _, _, attrs in manifest_freeze.iter_projects(texte)]
+    projets = [
+        attrs
+        for _, _, attrs in manifest_freeze.iter_projects(texte)
+        if setops_engine.GROUP not in setops_engine.groups_of(attrs.get("groups"))
+    ]
     epingles = [p for p in projets if manifest_freeze.is_sha(p.get("revision"))]
     return len(epingles), len(projets)
 

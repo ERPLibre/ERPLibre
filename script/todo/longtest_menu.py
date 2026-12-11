@@ -15,6 +15,7 @@ rien pendant tout ce temps.
 """
 
 import os
+import shlex
 
 import click
 
@@ -35,6 +36,7 @@ SCRIPTS_DESCENTE = (
     "usb_passthrough.py",
     "qemu_memory.py",
     "pve_memory.py",
+    "setops_banc.py",
 )
 
 # Les tests longs qui CRÉENT quelque chose, donc qui savent le défaire : les
@@ -55,7 +57,8 @@ class LongTestMenuMixin:
     # Ce qui ne crée aucune machine : un plan, un rapport, une liste. Ces
     # commandes-là ne méritent pas de question — une invite qu'on apprend à
     # confirmer sans lire ne protège plus rien le jour où elle compte.
-    _LONGTEST_SANS_EFFET = ("--dry-run", "--rapport")
+    # Retirer un lancement planifié n'en crée aucun : pas de question non plus.
+    _LONGTEST_SANS_EFFET = ("--dry-run", "--rapport", "--deplanifier")
 
     @staticmethod
     def _longtest_question(args, nom=""):
@@ -84,6 +87,11 @@ class LongTestMenuMixin:
             return (
                 "This destroys the machines of this test and their disks.",
                 "Destroy the machines of this test?",
+            )
+        if "--planifier" in (args or ""):
+            return (
+                "This runs the Set-OPS bench every night, unattended.",
+                "Schedule this long test?",
             )
         return (
             "This creates real VMs and takes a while.",
@@ -166,6 +174,15 @@ class LongTestMenuMixin:
                     "Mobile sync on Odoo 16-18 and the plugged phone: run it"
                 )
             },
+            {"prompt_description": t("Set-OPS bench: plan only (dry-run)")},
+            {
+                "prompt_description": t(
+                    "Set-OPS bench: run it, building the template if absent"
+                )
+            },
+            {"prompt_description": t("Set-OPS bench: schedule it nightly")},
+            {"prompt_description": t("Set-OPS bench: unschedule it")},
+            {"prompt_description": t("Set-OPS bench: last report")},
         ]
         # Le cache n'est pas une descente : ni profondeur, ni hôte de départ.
         # Ses entrées sont donc traitées à part plutôt que pliées dans la
@@ -208,6 +225,18 @@ class LongTestMenuMixin:
             "20": "",
             "21": "--appareil",
         }
+        # LE BANC N'EST PAS UNE DESCENTE : ni profondeur, ni hôte de départ.
+        # Il prend un TERRAIN, qui est une grappe déjà là — celle du dernier
+        # étage posé, ou une qu'on possède. Ses entrées sont donc traitées à
+        # part, comme celles du cache. 22 à 26, après la synchro mobile, pour
+        # ne renuméroter aucune entrée existante ; 24, la planification, se
+        # traite à part parce qu'elle demande d'abord l'heure.
+        banc = {
+            "22": "--dry-run",
+            "23": "--batir-gabarit",
+            "25": "--deplanifier",
+            "26": "--rapport",
+        }
         # Chaque choix : le script, et s'il faut demander d'où l'on part.
         scripts = {
             "1": ("deep_proxmox.py", True),
@@ -248,6 +277,24 @@ class LongTestMenuMixin:
                         "pve_memory.py", noeud + " " + memoire_pve[status]
                     )
                 continue
+            if status in banc:
+                args = banc[status]
+                # Le terrain ne sert qu'à ce qui touche une grappe : retirer
+                # une planification ou relire un rapport n'en vise aucune.
+                if status in ("22", "23"):
+                    args += self._longtest_terrain_banc()
+                self._longtest_run("setops_banc.py", args)
+                continue
+            if status == "24":
+                heure = (
+                    input(t("Time (HH:MM, empty = 02:30): ")).strip()
+                    or "02:30"
+                )
+                args = f"--planifier {shlex.quote(heure)}"
+                self._longtest_run(
+                    "setops_banc.py", args + self._longtest_terrain_banc()
+                )
+                continue
             if status in scripts:
                 script, demander = scripts[status]
                 if script == "install_nixos.py":
@@ -268,6 +315,20 @@ class LongTestMenuMixin:
                 self._longtest_defaire()
             else:
                 print(t("Command not found !"))
+
+    def _longtest_terrain_banc(self):
+        """L'argument de terrain du banc : celui qu'on nomme, ou rien.
+
+        NOMMÉ PLUTÔT QUE DEVINÉ, quand on veut : le banc déduit le dernier
+        étage posé par le labo, ce qui sert à la répétition ; une grappe qu'on
+        possède, elle, se désigne. Une réponse vide laisse le banc déduire, et
+        son plan dit alors lequel il a pris — avant de rien créer.
+        """
+        nomme = input(
+            f"\n{t('Terrain (ssh alias, empty = the last floor laid): ')}"
+        )
+        nomme = (nomme or "").strip()
+        return f" --terrain {shlex.quote(nomme)}" if nomme else ""
 
     def _longtest_defaire(self):
         """Défaire, chaque pile la sienne.

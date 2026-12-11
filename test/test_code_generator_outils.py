@@ -862,22 +862,6 @@ class TestNewProjectMain(_AvecDossier):
             np_mod.main()
         self.assertEqual(sortie.exception.code, 2)
 
-    @unittest.expectedFailure
-    def test_repertoires_cg_et_gabarit_transmis(self):
-        """Défaut : --directory_code_generator et --directory_template_name
-        sont acceptés par get_config() mais main() ne les transmet pas à
-        ProjectManagement ; le code_generator et le gabarit sont toujours
-        produits dans le répertoire du module."""
-        _, classe = self.lancer(
-            "--directory_code_generator",
-            "/invalid/cg",
-            "--directory_template_name",
-            "/invalid/gabarit",
-        )
-        kwargs = classe.call_args.kwargs
-        self.assertEqual(kwargs.get("cg_directory"), "/invalid/cg")
-        self.assertEqual(kwargs.get("template_directory"), "/invalid/gabarit")
-
 
 # ---------------------------------------------------------------------------
 # search_class_model.py

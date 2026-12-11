@@ -141,20 +141,22 @@ le voisinage de l'hôte (`ip neigh`), qui ne demande rien à l'invité.
 <!-- [en] -->
 ## The menu, entry by entry
 
-The seventeen QEMU/KVM entries have their counterpart. Four of them are the
-**same code**, because it is the same work: reopening the install monitoring,
-the remote desktop tunnel, the Android emulator and the image catalog. They
-reach Proxmox guests through the `~/.ssh/config` entries that entry 13 writes,
-with the Proxmox host as ProxyJump.
+Every QEMU/KVM entry has its counterpart — counting them here would go
+stale the day one is added, and it did. Four of them are the **same code**,
+because it is the same work: reopening the install monitoring, the remote
+desktop tunnel, the Android emulator and the image catalog. They reach
+Proxmox guests through the `~/.ssh/config` entries the SSH configuration
+entry writes, with the Proxmox host as ProxyJump.
 
 <!-- [fr] -->
 ## Le menu, entrée par entrée
 
-Les dix-sept entrées de QEMU/KVM ont leur équivalent. Quatre sont le **même
-code**, parce que c'est le même travail : rouvrir le suivi d'installation, le
-tunnel bureau distant, l'émulateur Android et le catalogue d'images. Elles
-atteignent les invités Proxmox par les entrées `~/.ssh/config` que l'entrée 13
-écrit, avec l'hôte Proxmox en ProxyJump.
+Chaque entrée de QEMU/KVM a son équivalent — les compter ici vieillirait
+dès qu'une s'ajoute, et c'est arrivé. Quatre sont le **même code**, parce que
+c'est le même travail : rouvrir le suivi d'installation, le tunnel bureau
+distant, l'émulateur Android et le catalogue d'images. Elles atteignent les
+invités Proxmox par les entrées `~/.ssh/config` qu'écrit l'entrée de
+configuration SSH, avec l'hôte Proxmox en ProxyJump.
 
 <!-- [common] -->
 ```text
@@ -171,11 +173,11 @@ atteignent les invités Proxmox par les entrées `~/.ssh/config` que l'entrée 1
 <!-- [en] -->
 ## USB devices (Stream Deck)
 
-Entry 16 passes a USB device plugged into the Proxmox **node** to a VM: it
-lists the node's devices with `pvesh get /nodes/<node>/hardware/usb`
-(Elgato Stream Decks first), takes the first free `usbN` port and shows the
-`qm set` command before running it. The same entry lists and detaches the
-`usbN` ports of the VM.
+The USB devices entry passes a USB device plugged into the Proxmox **node**
+to a VM: it lists the node's devices with
+`pvesh get /nodes/<node>/hardware/usb` (Elgato Stream Decks first), takes the
+first free `usbN` port and shows the `qm set` command before running it. The
+same entry lists and detaches the `usbN` ports of the VM.
 
 Unlike libvirt, there is no live/config choice: `qm set -usbN` writes the VM
 configuration, so the attachment is always persistent. A running VM gets the
@@ -189,8 +191,8 @@ A VM gets `usb0` to `usb13` on PVE 8 and later, `usb0` to `usb4` before.
 <!-- [fr] -->
 ## Périphériques USB (Stream Deck)
 
-L'entrée 16 passe à une VM un périphérique USB branché sur le **nœud**
-Proxmox : elle liste les périphériques du nœud par
+L'entrée des périphériques USB passe à une VM un périphérique USB branché
+sur le **nœud** Proxmox : elle liste les périphériques du nœud par
 `pvesh get /nodes/<nœud>/hardware/usb` (les Stream Deck d'Elgato en tête),
 prend le premier port `usbN` libre et montre la commande `qm set` avant de la
 lancer. La même entrée liste et détache les ports `usbN` de la VM.

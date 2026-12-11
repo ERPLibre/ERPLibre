@@ -26,15 +26,24 @@ def get_config():
     parser = argparse.ArgumentParser(
         formatter_class=argparse.RawDescriptionHelpFormatter,
         description="""\
-        Extract all repo path from installed module into backup.
-        Use --backup_path or --backup_name
+        Extract all repo paths from a list of installed modules.
+        Use --module "module_a;module_b"
 """,
         epilog="""\
 """,
     )
     parser.add_argument("--module", required=True, help="Module list separate by ;")
-    parser.add_argument("--debug", action="store_true")
+    parser.add_argument(
+        "--debug",
+        action="store_true",
+        help="Will show all debug and execution information",
+    )
     args = parser.parse_args()
+
+    # argparse exige --module, mais laisse passer une valeur vide, que
+    # produit un appelant qui ne trouve aucun module : elle ne nommerait
+    # aucun module et ne rendrait aucun dépôt sans dire pourquoi.
+    die(not args.module, "Take --module")
 
     return args
 

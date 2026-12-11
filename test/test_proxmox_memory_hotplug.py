@@ -687,8 +687,14 @@ class LaCreationAChaudEnConsole(unittest.TestCase):
         todo._qemu_default_ssh_key = lambda: ""
         todo._qemu_vm_password_hash = lambda spec: ""
         todo._pve_user_data = lambda *a, **k: ""
-        # Nom, RAM min, mémoire à chaud, disque.
-        pile, sortie, reste = saisir(["vm-essai", "", reponse_a_chaud, ""])
+        # La posture se pose avant ces questions ; elle a ses épreuves.
+        todo._deploy_ask_posture = lambda *a, **k: {}
+        # Les réglages de l'invité ont leurs épreuves : bouchonnés ici.
+        todo._deploy_ask_guest = lambda vms, **_k: {}
+        # Nom, RAM min, mémoire à chaud, disque, installation.
+        pile, sortie, reste = saisir(
+            ["vm-essai", "", reponse_a_chaud, "", "n"]
+        )
         with pile:
             pile.enter_context(
                 mock.patch.object(pve, "pick_storage", return_value="local")

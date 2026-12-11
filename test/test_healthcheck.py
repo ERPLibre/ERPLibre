@@ -814,6 +814,37 @@ class TestManifeste(unittest.TestCase):
                 )
                 self.assertEqual(resultat.resolutions, [])
 
+    def test_the_setops_engine_gets_no_freeze_resolution(self):
+        """Le moteur Set-OPS est posé sur l'épingle de son manifeste, sans
+        « freeze-revision » : ni « mettre à jour le gel », ni « remettre au
+        gel » ne le nomment, en checkout gelé comme en mode branches."""
+        chemin = "private/repo/Moteur-Invente"
+        with tempfile.TemporaryDirectory() as racine:
+            os.makedirs(os.path.join(racine, "manifest"))
+            with open(os.path.join(racine, h.setops_engine.MANIFEST), "w") as fh:
+                fh.write(
+                    "<manifest>\n"
+                    f'  <project name="m.git" path="{chemin}"'
+                    f' revision="{"e" * 40}" groups="setops"/>\n'
+                    "</manifest>\n"
+                )
+            gele = self.depot(
+                "A/gel",
+                "a" * 40,
+                {"ahead": 0, "behind": 0, "alignment": "conforme"},
+            )
+            moteur = self.depot(chemin)
+            sans = self.depot("A/sans_gel")
+            for mode in ("frozen", "branches"):
+                with self.subTest(mode=mode):
+                    ctx = self.ctx_snapshot([gele, moteur, sans], mode=mode)
+                    ctx.racine = racine
+                    resultat = h.verifier_manifeste(ctx)
+                    nommes = [d["path"] for r in resultat.resolutions for d in r.depots]
+                    self.assertNotIn(chemin, nommes)
+                    attendu = ["A/sans_gel"] if mode == "frozen" else []
+                    self.assertEqual(nommes, attendu)
+
     def test_branch_mode_still_offers_the_other_resolutions(self):
         """Le mode branches n'écarte que SANS_GEL : un dépôt en retard sur
         son gel reste proposé à y être remis."""

@@ -64,6 +64,9 @@ boundary.
 | `mobile_bench_phone.py` | the bench on a device: APK variant, CA push, push prerequisites, WebView floor, emulators, scenario runs and their logs |
 | `mobile_bench_control.py`, `mobile_bench_tui.py` | the `Bench` facade and the Textual screen that drives it, entry [17] of the Mobile menu |
 | `ntfy_mobile.py` | the ntfy accesses and the setup link of the chat push |
+| `setops_menu.py` | the Set-OPS menu: a gesture there launches the engine, never a copy of it; the state of the integration |
+| `state_screen.py` | the render shared by the state screens: three states, one line per segment, one count |
+| `script/setops/` | outside the menu: the engine as the manifest declares it, and the survey the Set-OPS lines are decided on — see [../setops/README.md](../setops/README.md) |
 
 The two deployment forms — libvirt here, Proxmox over there — ask the same
 questions, so they share a foundation rather than each holding a copy:
@@ -350,6 +353,9 @@ frontière.
 | `mobile_bench_phone.py` | le banc sur un appareil : variante d'APK, envoi de l'autorité, prérequis du push, plancher WebView, émulateurs, passages des scénarios et leurs journaux |
 | `mobile_bench_control.py`, `mobile_bench_tui.py` | la façade `Bench` et l'écran Textual qui la pilote, l'entrée [17] du menu Mobile |
 | `ntfy_mobile.py` | les accès ntfy et le lien de configuration du push du clavardage |
+| `setops_menu.py` | le menu Set-OPS : un geste y lance le moteur, jamais une copie de lui ; l'état de l'intégration |
+| `state_screen.py` | le rendu commun des écrans d'état : trois états, une ligne par segment, un compte |
+| `script/setops/` | hors du menu : le moteur tel que le manifeste le déclare, et le relevé sur lequel se décident les lignes de Set-OPS — voir [../setops/README.fr.md](../setops/README.fr.md) |
 
 Les deux formulaires de déploiement — libvirt ici, Proxmox ailleurs — posent
 les mêmes questions : ils partagent donc un socle au lieu d'en garder chacun

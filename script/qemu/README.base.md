@@ -175,6 +175,47 @@ sudo ./script/qemu/deploy_qemu.py --name test-vm --version 24.04 \
 ```
 
 <!-- [en] -->
+## Confining a machine created directly
+
+**This script poses what it is GIVEN; it does not know postures.** Called
+without egress rules, the machine it creates has **free egress** — whatever
+you had in mind. That is not an oversight: the rules are rendered elsewhere,
+and the menu is what usually renders them.
+
+The golden rule — the couple *(posture, real data)* — is enforced at the
+menu's single crossing point. **A machine created directly bypasses it**, so
+it must not carry real data.
+
+Rules can be rendered and handed over. The posture package writes them, the
+engine lays and arms them at first boot:
+
+<!-- [fr] -->
+## Confiner une machine créée en direct
+
+**Ce script pose ce qu'on lui DONNE ; il ne connaît pas les postures.**
+Appelé sans règles de sortie, la machine qu'il crée a une **sortie libre** —
+quelle que soit l'intention. Ce n'est pas un oubli : le rendu se fait
+ailleurs, et c'est le menu qui le fait d'ordinaire.
+
+La règle d'or — le couple *(posture, données réelles)* — est tenue au point
+de passage unique du menu. **Une machine créée en direct la contourne**, et
+ne doit donc pas porter de données réelles.
+
+Les règles se rendent et se passent. Le paquet posture les écrit, le moteur
+les pose et les arme au premier démarrage :
+
+<!-- [common] -->
+```bash
+python3 -c "from script.posture import registry, rules, plan; \
+  open('/tmp/egress.nft','w').write( \
+    rules.render_egress(registry.get_posture('connected'), ())); \
+  open('/tmp/egress.service','w').write(plan.unit_text())"
+
+sudo ./script/qemu/deploy_qemu.py --name test-vm --version 24.04 \
+    --egress-file /tmp/egress.nft --egress-unit /tmp/egress.service
+```
+
+<!-- [en] -->
 Catalog, per architecture (`deploy_qemu.py` is the source of truth):
 
 | Distro | Versions | amd64 | arm64 | s390x |
@@ -506,20 +547,20 @@ GNOME Remote Desktop 47 and later read the password on their standard input.
 
 ## Main options
 
-- `--distro` — `ubuntu` (default), `debian`, `fedora`, `almalinux`,
-  `rocky`, `opensuse`, `arch`, `nixos` or `proxmox`. NixOS is the one
-  image no distribution publishes: it is rebuilt by a third party, so the
-  release is pinned and its sha256 verified at every download, and the
-  origin is printed before anything is created.
+- `--distro` — any distro of the catalogue, `ubuntu` by default. The
+  catalogue is what `--list-images` prints; naming a fixed subset here
+  would go stale the day one is added, and it has.
+  NixOS is the one image no distribution publishes: it is rebuilt
+  by a third party, and the catalogue says so.
 - `--version` — release for the distro (default: the distro's default).
 - `--list-images` — print all distros/versions and their specs, then exit.
 - `--image-dir` — image cache directory (default `/var/lib/libvirt/images/iso`).
 - `--download-only` — download the image then exit (no VM).
 - `--name` — VM name (required for deployment).
 - `--memory`, `--vcpus`, `--disk-size` — VM sizing. When omitted, `--memory`
-  and `--disk-size` default to the **minimum required by the chosen version**
-  (libosinfo values, see `--list-images`: Ubuntu 24.04+ → 3072 MB/20G, Debian
-  → 1024 MB/10G, Fedora → 2048 MB/15G); `--vcpus` defaults to 2.
+  and `--disk-size` default to the **minimum required by the chosen
+  version** — run `--list-images` for the figures, which the catalogue
+  carries and this page does not repeat; `--vcpus` defaults to 2.
 - `--ssh-key`, `--ask-password`, `--password-hash` — authentication.
 - `-y` / `--assume-yes` — auto-accept dependency installation.
 - `--no-install-deps` — never auto-install dependencies.
@@ -790,11 +831,11 @@ passe `grdctl --system`, journalise cette ligne de commande dans la VM.
 
 ## Principales options
 
-- `--distro` — `ubuntu` (défaut), `debian`, `fedora`, `almalinux`,
-  `rocky`, `opensuse`, `arch`, `nixos` ou `proxmox`. NixOS est la seule
-  image qu'aucune distribution ne publie : elle est rebâtie par un tiers,
-  donc la version est épinglée, sa somme sha256 vérifiée à chaque
-  téléchargement, et l'origine dite avant que rien ne soit créé.
+- `--distro` — une distro du catalogue, `ubuntu` par défaut. Le catalogue
+  est ce qu'affiche `--list-images` ; en figer une partie ici vieillit dès
+  qu'une distro s'ajoute, et c'est arrivé.
+  NixOS est la seule image qu'aucune distribution ne publie : elle est
+  rebâtie par un tiers, et le catalogue le dit.
 - `--version` — version de la distro (défaut : celle par défaut de la distro).
 - `--list-images` — affiche toutes les distros/versions et leurs specs.
 - `--image-dir` — répertoire de cache des images (défaut
@@ -803,9 +844,8 @@ passe `grdctl --system`, journalise cette ligne de commande dans la VM.
 - `--name` — nom de la VM (requis pour le déploiement).
 - `--memory`, `--vcpus`, `--disk-size` — dimensionnement de la VM. Omis,
   `--memory` et `--disk-size` prennent le **minimum requis par la version**
-  choisie (valeurs libosinfo, voir `--list-images` : Ubuntu 24.04+ →
-  3072 Mo/20G, Debian → 1024 Mo/10G, Fedora → 2048 Mo/15G) ; `--vcpus`
-  vaut 2 par défaut.
+  choisie — `--list-images` en donne les chiffres, que le catalogue porte et
+  que cette page ne recopie pas ; `--vcpus` vaut 2 par défaut.
 - `--ssh-key`, `--ask-password`, `--password-hash` — authentification.
 - `-y` / `--assume-yes` — accepte automatiquement l'installation des
   dépendances.
@@ -977,7 +1017,12 @@ after the deletion, and a redeployment under the same name appends to it.
 The reservation is removed by every deletion path of the
 project — **Delete VM(s)**, ghost cleanup, delete or recreate from the
 installation monitor, SMS reset, and the `long_test/` teardowns — *before*
-`undefine`, the last moment the VM's MAC is known. A VM removed by hand with
+`undefine`, the last moment the VM's MAC is known. **Delete VM(s)** and
+ghost cleanup check the VM's UUID first, as does the installation monitor
+when its session kept that UUID: when the name now belongs to another
+domain, the deletion is refused and neither the reservation nor the libvirt
+logs are removed. A domain list that cannot be read stops them the same
+way, instead of reporting that no VM exists. A VM removed by hand with
 `virsh undefine` leaves its reservation behind. **TODO › Execute › Deploy ›
 QEMU/KVM › Troubleshoot › Remove orphan DHCP reservations** lists, on every
 libvirt network, the reservations whose MAC and name belong to no defined
@@ -1243,6 +1288,40 @@ With a real Stream Deck:
 8. Detach: the deck goes back to the host, and the host deck service is
    offered a restart.
 
+## Memory shared between VMs (KSM)
+
+KSM (Kernel Samepage Merging) merges the identical memory pages of the VMs:
+several guests of the same system, or a nested hypervisor, give memory back
+to the host for a little CPU. QEMU already marks guest memory as mergeable;
+the kernel daemon still has to run.
+
+**TODO › Execute › Deploy › QEMU/KVM**, section **Host**, entry **KSM memory
+sharing** shows three lines — running or not, pages shared (in MiB, with the
+kernel's page size), permanent or not — and offers four actions: enable now,
+disable now, make permanent, remove the permanence. A kernel without KSM, or
+a file that cannot be read, is shown as *unreadable*, never as *inactive*.
+
+"Now" writes `/sys/kernel/mm/ksm/run`, which a reboot resets. "Permanent"
+writes `/etc/tmpfiles.d/erplibre-ksm.conf`, which systemd-tmpfiles applies at
+every boot:
+
+```
+w /sys/kernel/mm/ksm/run - - - - 1
+```
+
+Every write goes through `sudo`; the command is shown and confirmed before it
+runs, and the state is read back afterwards. A sudo refusal is reported as
+such. Disabling stops the daemon but leaves merged pages shared; removing the
+permanence does not change the current state.
+
+On NixOS, `/etc` is rebuilt from `configuration.nix`: "make permanent" and
+"remove the permanence" write nothing and print the option to set instead,
+`hardware.ksm.enable = true;` (or `false`), followed by
+`sudo nixos-rebuild switch`. Inside a container, as
+`systemd-detect-virt --container` reports it, KSM belongs to the host's
+kernel and the permanence is refused, on NixOS as elsewhere; removing a
+file left there is still allowed.
+
 ## SSH access from another machine (ProxyJump)
 
 With the default NAT network the VM is reachable **only from the KVM host**.
@@ -1338,8 +1417,14 @@ La réservation est retirée par tous les chemins de
 suppression du dépôt — **Effacer une ou plusieurs VM**, ménage des domaines
 fantômes, suppression ou recréation depuis le suivi d'installation, remise à
 zéro SMS, et les démontages de `long_test/` — *avant* `undefine`, dernier
-moment où la MAC de la VM est connue. Une VM retirée à la main par
-`virsh undefine` laisse sa réservation derrière elle. **TODO › Execute ›
+moment où la MAC de la VM est connue. **Effacer une ou plusieurs VM** et le
+ménage des domaines fantômes vérifient d'abord l'UUID de la VM, comme le
+suivi d'installation quand sa session a gardé cet UUID : quand le nom
+désigne désormais un autre domaine, la suppression est refusée et ni la
+réservation ni les journaux libvirt ne sont retirés. Une liste de domaines
+illisible les arrête de la même façon, au lieu d'annoncer qu'aucune VM
+n'existe. Une VM retirée à la main par `virsh undefine` laisse sa
+réservation derrière elle. **TODO › Execute ›
 Deploy › QEMU/KVM › Dépanner › Retirer les réservations DHCP orphelines**
 liste, sur chaque réseau libvirt, les réservations dont ni la MAC ni le nom
 n'appartiennent à une VM définie, puis retire celles qu'on choisit — ou
@@ -1620,6 +1705,41 @@ Avec un vrai Stream Deck :
    poste, et le deck y est coché.
 8. Détachement : le deck revient à l'hôte, et la relance du service deck de
    l'hôte est proposée.
+
+## Mémoire partagée entre les VM (KSM)
+
+KSM (Kernel Samepage Merging) fusionne les pages de mémoire identiques des
+VM : plusieurs invités du même système, ou un hyperviseur imbriqué, rendent
+de la mémoire à l'hôte pour un peu de processeur. QEMU marque déjà la mémoire
+des invités comme fusionnable ; reste à faire tourner le démon du noyau.
+
+**TODO › Execute › Deploy › QEMU/KVM**, section **Hôte**, entrée **KSM,
+partage de mémoire** affiche trois lignes — en marche ou non, pages partagées
+(en Mio, avec la taille de page du noyau), permanent ou non — et offre quatre
+gestes : activer maintenant, désactiver maintenant, rendre permanent, retirer
+la permanence. Un noyau sans KSM, ou un fichier illisible, s'affiche
+*illisible*, jamais *inactif*.
+
+« Maintenant » écrit `/sys/kernel/mm/ksm/run`, qu'un redémarrage remet à
+zéro. « Permanent » écrit `/etc/tmpfiles.d/erplibre-ksm.conf`, que
+systemd-tmpfiles applique à chaque démarrage :
+
+```
+w /sys/kernel/mm/ksm/run - - - - 1
+```
+
+Toute écriture passe par `sudo` ; la commande est montrée et confirmée avant
+de partir, et l'état est relu après coup. Un refus de sudo est dit comme tel.
+Désactiver arrête le démon mais laisse partagé ce qui l'est ; retirer la
+permanence ne change pas l'état courant.
+
+Sur NixOS, `/etc` se reconstruit depuis `configuration.nix` : « rendre
+permanent » et « retirer la permanence » n'écrivent rien et affichent
+l'option à poser à la place, `hardware.ksm.enable = true;` (ou `false`),
+suivie de `sudo nixos-rebuild switch`. Dans un conteneur, tel que le
+signale `systemd-detect-virt --container`, KSM appartient au noyau de l'hôte
+et la permanence est refusée, sous NixOS comme ailleurs ; retirer un fichier
+qui y serait resté reste permis.
 
 ## Accès SSH depuis une autre machine (ProxyJump)
 

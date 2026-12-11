@@ -28,7 +28,7 @@ Ce que ces tests gardent :
 - chaque entrée du menu dit comment installer adb quand il manque ;
 - la configuration Wi-Fi, l'appairage et les journaux enchaînent les bonnes
   commandes, et chaque échec d'adb arrête l'enchaînement sur son message ;
-- chaque libellé a ses deux langues, et l'entrée [24] d'Exécution mène au
+- chaque libellé a ses deux langues, et l'entrée [25] d'Exécution mène au
   menu Mobile.
 """
 
@@ -1308,17 +1308,17 @@ class LesTraductions(unittest.TestCase):
                 self.assertIsNotNone(entree, cle)
                 self.assertTrue(entree["fr"] and entree["en"])
 
-    def test_execute_entry_24_leads_to_mobile(self):
+    def test_execute_entry_25_leads_to_mobile(self):
         for langue, libelle in (
-            ("fr", "[24] 📱 Mobile - Appareils Android par adb"),
-            ("en", "[24] 📱 Mobile - Android devices over adb"),
+            ("fr", "[25] 📱 Mobile - Appareils Android par adb"),
+            ("en", "[25] 📱 Mobile - Android devices over adb"),
         ):
             with self.subTest(langue=langue):
                 todo_i18n._current_lang = langue
                 todo = TODO.__new__(TODO)
                 with (
                     mock.patch.object(
-                        mobile_menu.click, "prompt", side_effect=["24", "0"]
+                        mobile_menu.click, "prompt", side_effect=["25", "0"]
                     ) as invite,
                     mock.patch.object(TODO, "_menu_header", return_value=""),
                     mock.patch.object(
@@ -1330,7 +1330,7 @@ class LesTraductions(unittest.TestCase):
                 mobile.assert_called_once_with()
                 menu = invite.call_args_list[0][0][0]
                 self.assertIn(libelle, menu)
-                self.assertIn("[25] 🏠 ERPLibre Home", menu)
+                self.assertIn("[26] 🏠 ERPLibre Home", menu)
 
 
 if __name__ == "__main__":

@@ -255,7 +255,14 @@ class TestLaDemandeDeRecreationTraverseLeDeploiement(unittest.TestCase):
 
 
 class FauxTodo:
-    """Le TODO du menu, réduit à la création."""
+    """Le TODO du menu, réduit à la création.
+
+    Comme launch_installs, la création met de côté le journal de chaque VM
+    ajoutée et en pose un neuf. Sans cela, le journal de l'installation
+    précédente, et sa ligne de fin, resterait en place : un tick tombé
+    après la remise à zéro de la ligne la relirait et la reclasserait
+    terminée.
+    """
 
     def __init__(self, res=None):
         self.res = res
@@ -263,6 +270,11 @@ class FauxTodo:
 
     def _qemu_deploie_spec(self, spec, session=None):
         self.appels.append((spec, session))
+        for vm in (self.res or {}).get("added", []):
+            journal = vm.get("log")
+            if journal and os.path.exists(journal):
+                os.replace(journal, journal + ".1")
+                Path(journal).write_text("")
         return self.res
 
 
@@ -456,7 +468,16 @@ class TestLeSuivi(AsyncCase):
     async def test_a_proxmox_delete_shows_a_summary_and_reaches_the_log(self):
         lances, sortie = await self.supprime(pve=PVE)
         self.assertEqual(
-            [["bash", "-c", mon.delete_vm_cmd_pve(PVE, name="vm-a")]], lances
+            [
+                [
+                    "bash",
+                    "-c",
+                    mon.vm_verbs.delete_command(
+                        mon.pve_handle(PVE, "vm-a"), tr=mon.t
+                    ),
+                ]
+            ],
+            lances,
         )
         self.assertIn("→ ssh erplibre@hote-essai (sudo)", sortie)
         self.assertIn("qm config 101 = vm-a", sortie)
@@ -491,6 +512,8 @@ class TestLeSuivi(AsyncCase):
                 await pilot.click("#c_yes")
                 await app.workers.wait_for_complete()
                 await pilot.pause()
+            # Un tick après la remise à zéro ne reclasse pas la ligne.
+            await app._tick_table()
             spec, session = todo.appels[0]
             self.assertTrue(spec["recreate"])
             self.assertEqual(self.chemin, session)
@@ -1088,8 +1111,8 @@ class TestLaCommandeDEffacementPve(unittest.TestCase):
 
     def lance(self, gpu3d=False, **env_vm):
         # Le PATH ci-dessous perd la doublure du lanceur : ce faux sudo
-        # refuse. La suite tourne déjà sous le sudo de pve_host_cmd, elle
-        # n'en appelle aucun.
+        # refuse. La suite tourne déjà sous le sudo de
+        # vm_verbs.host_command, elle n'en appelle aucun.
         (self.bin / "sudo").write_text("#!/bin/sh\nexit 1\n")
         (self.bin / "sudo").chmod(0o755)
         self.journal.write_text("")

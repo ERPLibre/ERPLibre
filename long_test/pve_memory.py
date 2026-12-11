@@ -224,11 +224,13 @@ def cmd_demarrer(vmid):
 
 
 def cmd_detruire(vmid):
-    """La destruction du menu (pve.destroy_cmds) : « --purge » emporte les
-    disques et les entrées de sauvegarde, « --destroy-unreferenced-disks »
-    les volumes de ce VMID qu'aucune config ne nomme, ceux d'une création
-    coupée entre l'allocation du disque et l'écriture de la config."""
-    return pve.destroy_cmds(int(vmid))[1]
+    """Le « qm destroy » que joue pve.destroy_cmd, sans son garde
+    d'identité : la VM vient d'être créée par ce test sous ce VMID.
+    « --purge » emporte les disques et les entrées de sauvegarde,
+    « --destroy-unreferenced-disks » les volumes de ce VMID qu'aucune
+    config ne nomme, ceux d'une création coupée entre l'allocation du
+    disque et l'écriture de la config."""
+    return f"qm destroy {int(vmid)} --purge 1 --destroy-unreferenced-disks 1"
 
 
 def volume_extrait(stockage, vmid):

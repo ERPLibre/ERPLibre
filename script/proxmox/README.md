@@ -65,11 +65,12 @@ the host's own neighbour table (`ip neigh`), which needs nothing from the guest.
 
 ## The menu, entry by entry
 
-The seventeen QEMU/KVM entries have their counterpart. Four of them are the
-**same code**, because it is the same work: reopening the install monitoring,
-the remote desktop tunnel, the Android emulator and the image catalog. They
-reach Proxmox guests through the `~/.ssh/config` entries that entry 13 writes,
-with the Proxmox host as ProxyJump.
+Every QEMU/KVM entry has its counterpart — counting them here would go
+stale the day one is added, and it did. Four of them are the **same code**,
+because it is the same work: reopening the install monitoring, the remote
+desktop tunnel, the Android emulator and the image catalog. They reach
+Proxmox guests through the `~/.ssh/config` entries the SSH configuration
+entry writes, with the Proxmox host as ProxyJump.
 
 ```text
 [1] Déployer une VM        [8]  Redimensionner un disque   [15] Émulateur Android *
@@ -84,11 +85,11 @@ with the Proxmox host as ProxyJump.
 
 ## USB devices (Stream Deck)
 
-Entry 16 passes a USB device plugged into the Proxmox **node** to a VM: it
-lists the node's devices with `pvesh get /nodes/<node>/hardware/usb`
-(Elgato Stream Decks first), takes the first free `usbN` port and shows the
-`qm set` command before running it. The same entry lists and detaches the
-`usbN` ports of the VM.
+The USB devices entry passes a USB device plugged into the Proxmox **node**
+to a VM: it lists the node's devices with
+`pvesh get /nodes/<node>/hardware/usb` (Elgato Stream Decks first), takes the
+first free `usbN` port and shows the `qm set` command before running it. The
+same entry lists and detaches the `usbN` ports of the VM.
 
 Unlike libvirt, there is no live/config choice: `qm set -usbN` writes the VM
 configuration, so the attachment is always persistent. A running VM gets the

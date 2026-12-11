@@ -200,8 +200,13 @@ class LaVoieConsole(unittest.TestCase):
         todo._qemu_default_ssh_key = lambda: ""
         todo._qemu_vm_password_hash = lambda spec: ""
         todo._pve_user_data = lambda *a, **k: ""
-        # Nom, RAM min, mémoire à chaud, disque : dans l'ordre des questions.
-        pile, sortie, reste = saisir(["vm-essai", "2G", "", ""])
+        # La posture se pose avant ces questions ; elle a ses épreuves.
+        todo._deploy_ask_posture = lambda *a, **k: {}
+        # Les réglages de l'invité ont leurs épreuves : bouchonnés ici.
+        todo._deploy_ask_guest = lambda vms, **_k: {}
+        # Nom, RAM min, mémoire à chaud, disque, installation : dans l'ordre
+        # des questions.
+        pile, sortie, reste = saisir(["vm-essai", "2G", "", "", "n"])
         with pile:
             pile.enter_context(
                 mock.patch.object(pve, "pick_storage", return_value="local")
@@ -772,6 +777,9 @@ class LeMenuProxmoxAChaud(unittest.TestCase):
         todo = TODO.__new__(TODO)
         appels = []
         todo._pve_balloon_live = appels.append
+        # Sans moteur Set-OPS : la garde de coexistence a ses propres
+        # épreuves, et lirait sinon le plan du moteur installé sur la station.
+        todo._pve_devis = lambda: (False, None)
         vm = self._vm()
         pile, sortie, reste = saisir(["1", "4"])
         with pile:

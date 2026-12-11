@@ -66,6 +66,19 @@ class TestVmid(unittest.TestCase):
     """Proxmox refuse un VMID déjà pris, et il le dit APRÈS avoir téléchargé
     l'image : le choix se fait donc avant, d'après ce que l'hôte déclare."""
 
+    def test_a_vmid_a_setops_plan_reserves_is_skipped_like_a_taken_one(self):
+        """Une réserve n'existe pas encore sur l'hôte, donc « qm list » ne la
+        voit pas. Poser une VM là où la flotte veut la sienne ne se verrait
+        qu'au déploiement du moteur, et on n'en sort pas en renommant."""
+        from script.todo.proxmox_deploy_form import assign_vmids
+
+        lignes = [{"state": "new", "vm": {}}]
+        assign_vmids(lignes, [100, 101], 100, None)
+        self.assertEqual(102, lignes[0]["vm"]["vmid"])
+        lignes = [{"state": "new", "vm": {}}]
+        assign_vmids(lignes, [100, 101, 102, 103], 100, None)
+        self.assertEqual(104, lignes[0]["vm"]["vmid"])
+
     def test_taken_ids_are_skipped(self):
         rows = [rangee("a"), rangee("b")]
         assign_vmids(rows, [100, 101, 103], 100, lambda v: "ip=dhcp")
@@ -1292,10 +1305,49 @@ class TestLaVmCloneLeDepotDistant(unittest.TestCase):
         self.assertIn("8", texte, "et ce qui n'est pas montré, dit")
         self.assertIn("git push", texte)
 
-    def test_both_screens_say_it_before_deploying(self):
-        # L'avertissement ne vaut que là où on peut encore renoncer.
-        import inspect
+    @staticmethod
+    def _atteint(depart, cible, profondeur=2):
+        """La fonction `depart` atteint-elle `cible`, directement ou par une
+        aide qu'elle appelle sur `self` ?
 
+        L'INDIRECTION EST SUIVIE parce que la factorisation est le geste
+        évident ici : les deux écrans impriment le même bloc à quelques
+        lignes près. Une garde qui exige le nom de l'appel rougirait le
+        jour où l'on range le geste derrière une aide partagée — sur une
+        amélioration, donc, et c'est la forme qui est tombée ailleurs dans
+        ce dépôt.
+        """
+        import ast
+        import inspect
+        import textwrap
+
+        from script.todo.todo import TODO
+
+        def appels(fn):
+            arbre = ast.parse(textwrap.dedent(inspect.getsource(fn)))
+            return {
+                getattr(n.func, "attr", "") or getattr(n.func, "id", "")
+                for n in ast.walk(arbre)
+                if isinstance(n, ast.Call)
+            }
+
+        vus, a_voir = set(), [(depart, profondeur)]
+        while a_voir:
+            fn, reste = a_voir.pop()
+            noms = appels(fn)
+            if cible in noms:
+                return True
+            if reste <= 0:
+                continue
+            for nom in noms - vus:
+                vus.add(nom)
+                aide = getattr(TODO, nom, None)
+                if callable(aide) and hasattr(aide, "__code__"):
+                    a_voir.append((aide, reste - 1))
+        return False
+
+    def test_both_screens_say_it_before_deploying(self):
+        """L'avertissement ne vaut que là où on peut encore renoncer."""
         from script.todo.proxmox_menu import ProxmoxMenuMixin
         from script.todo.qemu_deploy import QemuDeployMixin
 
@@ -1304,7 +1356,21 @@ class TestLaVmCloneLeDepotDistant(unittest.TestCase):
             QemuDeployMixin._qemu_print_recap,
         ):
             with self.subTest(fonction=fn.__name__):
-                self.assertIn("_qemu_branch_gap_lines", inspect.getsource(fn))
+                self.assertTrue(
+                    self._atteint(fn, "_qemu_branch_gap_lines"),
+                    f"{fn.__name__} n'atteint plus l'avertissement",
+                )
+
+    def test_the_reach_check_can_say_no(self):
+        """Contrôle du banc : une recherche qui répond toujours oui
+        rendrait l'épreuve ci-dessus verte quoi qu'il arrive."""
+        from script.todo.qemu_deploy import QemuDeployMixin
+
+        self.assertFalse(
+            self._atteint(
+                QemuDeployMixin._qemu_print_recap, "_jamais_appele_nulle_part"
+            )
+        )
 
 
 class TestLePontQuiNeMeneraitNullePart(unittest.TestCase):
@@ -1809,13 +1875,15 @@ class TestLeGuideDeConnexion(unittest.TestCase):
         import io
 
         with contextlib.redirect_stdout(io.StringIO()):
-            ok = todo._pve_write_guide("hote+vm-a", vm, spec, mod)
-        vus["ok"] = ok
+            refus = todo._pve_write_guide("hote+vm-a", vm, spec, mod)
+        # "" = rien n'empêche d'installer. Voir la docstring de la méthode :
+        # elle rend la RAISON de refuser, pas un succès.
+        vus["refus"] = refus
         return vus
 
     def test_the_guide_goes_to_etc_motd_through_the_alias(self):
         vus = self._ecrit()
-        self.assertTrue(vus["ok"])
+        self.assertEqual("", vus["refus"])
         # Par l'ALIAS : lui seul porte le rebond vers le réseau interne.
         self.assertEqual(vus["cible"], "hote+vm-a")
         self.assertIn("/etc/motd", vus["remote"])
@@ -1861,8 +1929,12 @@ class TestLeGuideDeConnexion(unittest.TestCase):
             "install_cmd": "",
         }
         with contextlib.redirect_stdout(io.StringIO()) as sortie:
-            ok = todo._pve_write_guide("x", vm, {"user": "erplibre"}, mod)
-        self.assertFalse(ok)
+            refus = todo._pve_write_guide("x", vm, {"user": "erplibre"}, mod)
+        # DIT, MAIS PAS REFUSÉ. Cette spec ne demande aucune posture : le
+        # lot qui cède ne coûte qu'un guide, et un guide manquant n'est pas
+        # une promesse rompue. Le refus est éprouvé sous une posture, là où
+        # il change ce qui s'installe.
+        self.assertEqual("", refus)
         self.assertIn("⚠", sortie.getvalue())
 
 
@@ -2641,7 +2713,11 @@ class TestOrdreDuCatalogue(unittest.TestCase):
         from script.todo.todo import TODO
 
         class Arret(Exception):
-            """Le catalogue est bâti : la suite interroge l'hôte."""
+            """Le catalogue est bâti : la suite interroge l'hôte.
+
+            La liste des VM se lit AVANT lui — sans elle, l'écran ne
+            s'ouvre pas — et rend ici une liste vide ; c'est la lecture
+            suivante de l'hôte qui arrête l'épreuve."""
 
         todo = TODO.__new__(TODO)
         mod = todo._qemu_import_module()
@@ -2654,7 +2730,8 @@ class TestOrdreDuCatalogue(unittest.TestCase):
 
         with (
             mock.patch.object(deploy_form_lib, "catalog_order", espion),
-            mock.patch.object(TODO, "_pve_vms", side_effect=Arret),
+            mock.patch.object(TODO, "_pve_vms", return_value=[]),
+            mock.patch.object(TODO, "_pve_show", side_effect=Arret),
             contextlib.redirect_stdout(io.StringIO()),
         ):
             with self.assertRaises(Arret):
@@ -2840,6 +2917,7 @@ class TestLaRecreationProxmox(unittest.TestCase):
         """Le suivi lit le terminal pendant la création : un ssh qui en
         hériterait lui volerait des frappes."""
         from script.proxmox import proxmox_deploy as pve
+        from script.remote import appliance_ssh
         from script.todo import proxmox_menu, qemu_deploy
 
         todo = self._todo()
@@ -2849,7 +2927,9 @@ class TestLaRecreationProxmox(unittest.TestCase):
             vus.append(k.get("stdin"))
             return mock.Mock(returncode=0, stdout="", stderr="")
 
-        with mock.patch.object(pve.subprocess, "run", run):
+        # Le transport ssh vit dans script/remote/ : c'est son subprocess
+        # que `pve.run` atteint.
+        with mock.patch.object(appliance_ssh.subprocess, "run", run):
             pve.run({"target": "pve1"}, "true")
         with mock.patch.object(proxmox_menu.subprocess, "run", run):
             todo._pve_ssh("pve1+vm-a", "true")

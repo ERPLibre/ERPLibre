@@ -45,8 +45,14 @@ _SECRET_OPTION = re.compile(
     r"(?P<val>'[^']*'|\"[^\"]*\"|\S+)",
     re.IGNORECASE,
 )
+# Le même vocabulaire que celui des options : « pwd » et « api_key »
+# compris, sans égard à la casse. Le mot de passe maître passe par
+# l'ENVIRONNEMENT pour rester hors d'argv, si bien que « MASTER_PWD »,
+# « EL_PWD » ou « master_pwd » doivent sortir masqués. « PWD » et
+# « OLDPWD » seuls restent lisibles (voir _PWD_DU_SHELL).
 _SECRET_ENV = re.compile(
-    r"(?P<var>\b\w*(?:PASSWORD|PASSWD|SECRET|TOKEN|API_?KEY)\w*=)"
+    r"(?P<var>\b\w*(?:PASSWORD|PASSWD|SECRET|TOKEN|API[-_]?KEY)\w*="
+    r"|\b\w+PWD\w*=|\b\w*PWD\w+=)"
     r"(?P<val>'[^']*'|\"[^\"]*\"|\S+)",
     re.IGNORECASE,
 )
@@ -58,6 +64,11 @@ _SECRET_HEADER = re.compile(
     r"(?P<schema>\bAuthorization:\s*(?:Bearer|Basic)\s+)(?P<val>\S+)",
     re.IGNORECASE,
 )
+
+# Ce que « PWD » nomme quand il ne nomme pas un secret : le shell pose le
+# répertoire courant et le précédent sous ces deux noms exactement. Les
+# caviarder retirerait une information utile et se lirait comme un défaut.
+_PWD_DU_SHELL = frozenset({"PWD", "OLDPWD"})
 
 
 # Les formes qui ne portent pas le mot « password » dans un nom d'option ou de
@@ -127,7 +138,7 @@ def redact_secrets(text):
     text = _PEM_BLOC.sub(lambda m: m.group("debut") + masque + m.group("fin"), text)
     text = _SECRET_OPTION.sub(lambda m: m.group("opt") + masque, text)
     text = _SECRET_OUTIL.sub(lambda m: m.group("opt") + masque, text)
-    text = _SECRET_ENV.sub(lambda m: m.group("var") + masque, text)
+    text = _SECRET_ENV.sub(_caviarder_variable, text)
     text = _SECRET_CONFIG.sub(lambda m: m.group("cle") + masque, text)
     text = _SECRET_JSON.sub(lambda m: m.group("cle") + '"***"', text)
     text = _SECRET_URL.sub(lambda m: m.group("pre") + masque, text)
@@ -149,6 +160,14 @@ def _caviarder_ligne(ligne, dans_cle):
     if _PEM_DEBUT.search(ligne) and not _PEM_FIN.search(ligne):
         return ligne, True
     return redact_secrets(ligne), False
+
+
+def _caviarder_variable(trouve):
+    """La valeur d'une variable d'environnement, sauf celles du shell."""
+    var = trouve.group("var")
+    if var.rstrip("=").upper() in _PWD_DU_SHELL:
+        return trouve.group(0)
+    return var + "'***'"
 
 
 new_path = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -304,9 +323,9 @@ class Execute:
                 # made callers doing « status, cmd = exec_command_live(...) »
                 # crash with ValueError instead of seeing the failure.
                 if return_status_and_output_and_command:
-                    return 1, command, []
+                    return 1, redact_secrets(command), []
                 if return_status_and_command:
-                    return 1, command
+                    return 1, redact_secrets(command)
                 if return_status_and_output:
                     return 1, []
                 return 1
@@ -453,10 +472,17 @@ class Execute:
                 print(f"🏠 ⬆ Executed ({duration_sec:.2f} sec.) :\n")
             print(redact_secrets(command))
             print()
+        # RENDUE CAVIARDÉE. Cette valeur sert à être RELUE et jamais
+        # rejouée : les deux appelants du dépôt l'écrivent dans le fichier
+        # de progression, que deux écrans réaffichent des semaines plus
+        # tard. L'écran l'imprimait déjà caviardée et la rendait brute —
+        # le secret ressortait donc ailleurs, longtemps après.
+        #
+        # Le filtre ne retire que la valeur : la commande reste lisible.
         if return_status_and_output_and_command:
-            return exit_code, command, output_lines
+            return exit_code, redact_secrets(command), output_lines
         if return_status_and_command:
-            return exit_code, command
+            return exit_code, redact_secrets(command)
         if return_status_and_output:
             return exit_code, output_lines
         return exit_code

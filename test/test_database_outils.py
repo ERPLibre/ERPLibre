@@ -539,10 +539,19 @@ class ExecuterShell(unittest.TestCase):
 
 class DetruireLesBases(unittest.TestCase):
     """main ne détruit que les bases retenues par --database et
-    --test_only, et ne lance rien quand aucune ne l'est."""
+    --test_only, et ne lance rien quand aucune ne l'est.
+
+    Le contrôle par base (drill_guard) répond ici « jetable » pour toutes :
+    ces tests portent sur les filtres et l'annonce, le refus a les siens
+    dans test_db_drop_all."""
 
     def lancer(self, argv, liste, code_liste=0, code_drop=0):
         commandes = []
+
+        def jetable(nom, run_psql=None):
+            return db_drop_all.drill_guard.Inspection(
+                db_drop_all.drill_guard.DRILL
+            )
 
         def faux_shell(cmd):
             commandes.append(cmd)
@@ -554,6 +563,7 @@ class DetruireLesBases(unittest.TestCase):
         with (
             mock.patch.object(sys, "argv", ["db_drop_all.py", *argv]),
             mock.patch.object(db_drop_all, "execute_shell", faux_shell),
+            mock.patch.object(db_drop_all.drill_guard, "inspect", jetable),
             contextlib.redirect_stdout(sortie),
             contextlib.redirect_stderr(erreur),
         ):

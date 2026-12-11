@@ -46,6 +46,7 @@ SCRIPTS = (
     "usb_passthrough.py",
     "qemu_memory.py",
     "pve_memory.py",
+    "setops_banc.py",
 )
 
 # L'autorité du cache de téléchargement, telle que le service l'écrit sur
@@ -96,12 +97,47 @@ def dire(msg, journal=None):
             fh.write(ligne + "\n")
 
 
+CAPACITE_FORCEE = "EL_LONGTEST_CAPACITY"
+
+
+def capacite_forcee(brut):
+    """Le triple que « EL_LONGTEST_CAPACITY » impose, ou None s'il est absent.
+
+    Attend « cœurs,RAM_Mo,disque_Go ». Une valeur illisible LÈVE au lieu de
+    se rabattre sur la machine : un essai à blanc qui se croit forcé et lit
+    en fait le disque local rend un plan sans rapport avec ce qu'on relit.
+    """
+    if not brut:
+        return None
+    morceaux = brut.split(",")
+    if len(morceaux) != 3:
+        raise ValueError(
+            f"{CAPACITE_FORCEE} attend « cœurs,RAM_Mo,disque_Go » :"
+            f" {brut!r} porte {len(morceaux)} champ(s)"
+        )
+    try:
+        coeurs, ram, disque = (int(x.strip()) for x in morceaux)
+    except ValueError:
+        raise ValueError(
+            f"{CAPACITE_FORCEE} attend trois entiers : {brut!r}"
+        ) from None
+    return coeurs, ram, disque
+
+
 def capacite_hote():
     """(cœurs, RAM disponible en Mo, disque libre en Go) de la machine réelle.
 
     « available » et non « free » : c'est ce que le noyau promet de rendre sans
     mettre la machine à genoux.
+
+    « EL_LONGTEST_CAPACITY » impose le triple. Le plan se déduit de ce que la
+    machine offre, donc un essai à blanc sur une station étroite rend une
+    descente vide et sort en 1 : la couture tient l'épreuve du PLAN sur une
+    capacité connue, là où la mesure tient la descente réelle.
     """
+    force = capacite_forcee(os.environ.get(CAPACITE_FORCEE))
+    if force:
+        return force
     coeurs = os.cpu_count() or 2
     ram = 0
     try:
@@ -880,17 +916,27 @@ def descente_vivante(pid):
     return bool(pid) and _lance_une_descente(pid)
 
 
-def _ascendance(pid, proc="/proc"):
-    """`pid` et ses ancêtres, lus de parent en parent dans `proc`/<pid>/stat.
+def _ancetres(pid=None, proc="/proc"):
+    """`pid` (os.getpid() par défaut) puis ses ancêtres, dans l'ordre de la
+    remontée, lus de parent en parent dans `proc`/<pid>/stat.
+
+    Un ancêtre qui NOMME un script de descente n'est pas une autre
+    descente : c'est celle du processus courant, vue d'un cran plus haut.
+    Le shell qui lance « --detruire », comme `timeout`, `env`, `nohup` et
+    `nice`, porte le chemin du script dans ses propres arguments, et le
+    contrôle lit les arguments. Compter un ancêtre fait refuser de détruire
+    à cause de soi, et le message envoie attendre un processus de sa propre
+    chaîne.
 
     Le nom de commande, entre parenthèses, peut contenir espaces et
     parenthèses : le parent est le 2e champ après la DERNIÈRE « ) ». La
     remontée s'arrête sur un stat illisible, sur le PID 0 et sur un PID
-    déjà vu.
+    déjà vu : un /proc incohérent ne fait pas tourner la boucle sans fin.
     """
-    vus = set()
+    pid = os.getpid() if pid is None else pid
+    vus = []
     while pid > 0 and pid not in vus:
-        vus.add(pid)
+        vus.append(pid)
         try:
             with open(f"{proc}/{pid}/stat", "rb") as fh:
                 stat = fh.read()
@@ -900,12 +946,20 @@ def _ascendance(pid, proc="/proc"):
     return vus
 
 
-def autre_descente(proc="/proc", moi=None):
+def _ascendance(pid, proc="/proc"):
+    """L'ensemble de `pid` et de ses ancêtres, lus dans `proc` (_ancetres)."""
+    return set(_ancetres(pid, proc))
+
+
+def autre_descente(proc="/proc", moi=None, exclus=None):
     """Les PID des AUTRES descentes vivantes, lues dans `proc`.
 
-    `moi` (os.getpid() par défaut) et tous ses ancêtres sont exclus : le
-    shell ou le lanceur qui a démarré ce processus nomme souvent le script,
-    et ce processus-ci peut lui-même en être un.
+    Sont exclus `exclus` s'il est donné, sinon `moi` (os.getpid() par
+    défaut) et tous ses ancêtres lus dans `proc` (_ancetres) : le shell ou
+    l'enveloppe qui a démarré ce processus nomme souvent le script, et ce
+    processus-ci peut lui-même en être un. `exclus` et `moi` servent aux
+    épreuves ; un `proc` factice n'est jamais complété par la chaîne réelle,
+    dont les PID y désigneraient d'autres processus.
 
     Le contrôle ne dépend d'aucun rapport : une descente lancée avant que le
     rapport porte un PID n'en écrit jamais, et détruire pendant qu'une
@@ -913,7 +967,11 @@ def autre_descente(proc="/proc", moi=None):
     /proc plutôt que pgrep : « pgrep -f » attrape aussi le shell qui
     l'invoque.
     """
-    exclus = _ascendance(os.getpid() if moi is None else moi, proc)
+    if exclus is None and moi is None and proc == "/proc":
+        exclus = _ancetres()
+    elif exclus is None:
+        exclus = _ancetres(os.getpid() if moi is None else moi, proc)
+    exclus = set(exclus)
     vivants = []
     try:
         entrees = os.listdir(proc)
@@ -996,7 +1054,30 @@ def mener(argv, description, famille, classe, couts=None):
         help="avec --detruire : le rapport à défaire (chemin, ou nom dans"
         " ~/.erplibre/longtest) au lieu du plus récent",
     )
+    # CE QUE REÇOIT L'ÉTAGE LE PLUS PROFOND. La table de coûts dit ce qu'un
+    # hyperviseur NU demande ; un étage qui doit à son tour héberger des
+    # invités en demande davantage, et la profondeur ne le dit pas. Zéro laisse
+    # la table décider.
+    parseur.add_argument(
+        "--ram-cible",
+        type=int,
+        default=0,
+        help="Mo pour l'étage le plus profond (0 : ce que la table déclare)",
+    )
+    parseur.add_argument(
+        "--disque-cible",
+        type=int,
+        default=0,
+        help="Go pour l'étage le plus profond (0 : ce que la table déclare)",
+    )
     args = parseur.parse_args(argv)
+
+    couts, souci = nesting.couts_ajustes(
+        couts or nesting.COUTS_PVE, args.ram_cible, args.disque_cible
+    )
+    if souci:
+        print(f"\n  ✗ {souci}\n")
+        return 1
 
     journal = os.path.expanduser(
         f"~/.erplibre/longtest/{famille.nom_base}-{time.strftime('%Y%m%d-%H%M%S')}.log"
@@ -1565,6 +1646,7 @@ def detruire(famille, journal=None, dry_run=False, jump="", choisi=""):
     if dry_run:
         hors_atteinte = _sonder(famille, liste, emprunte, joindre, journal)
         for nom, uuid, cree in racines:
+            # Affichage seul : verdict déjà pris, en muet, dans etrangeres.
             etat_racine(journal, nom, uuid, cree and not emprunte)
         hors_atteinte += len(etrangeres)
         dire("\n  --dry-run : rien ne sera détruit.", journal)
@@ -1576,6 +1658,7 @@ def detruire(famille, journal=None, dry_run=False, jump="", choisi=""):
     # sous une racine douteuse justifie de tout arrêter.
     if etrangeres and liste:
         for nom, uuid, cree in etrangeres:
+            # Affichage seul : verdict déjà pris, en muet, dans etrangeres.
             etat_racine(journal, nom, uuid, cree and not emprunte)
         dire(
             "  ⛔ une racine n'est pas celle du rapport, ou se lit mal :"

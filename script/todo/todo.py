@@ -156,10 +156,13 @@ if __name__ == "__main__":
 
 from script.config import config_file
 from script.execute import execute
+from script.remote import deploy_target, host_memory
 from script.todo import (
     claude_reglages,
+    deploy_target_menu,
     dev_tools,
     healthcheck,
+    host_os,
     install_non_interactif,
     mobile_build,
     ssh_config,
@@ -172,12 +175,17 @@ from script.todo import erplibre_home_service as service
 from script.todo.assistant_menu import AssistantMenuMixin
 from script.todo.container_menu import ContainerMenuMixin
 from script.todo.database_manager import DatabaseManager
+from script.todo.deploy_target_menu import DeployTargetMenuMixin
+from script.todo.devstack_menu import DevstackMenuMixin
+from script.todo.egress_book_menu import EgressBookMenuMixin
+from script.todo.forge_menu import ForgeMenuMixin
 from script.todo.format_menu import FormatMenuMixin
 from script.todo.git_fork_menu import GitForkMenuMixin
 from script.todo.git_worktree_menu import GitWorktreeMenuMixin
 from script.todo.git_repo_menu import GitRepoMenuMixin, gel_des_sources
 from script.todo.install_update_menu import InstallUpdateMenuMixin
 from script.todo.kdbx_manager import KdbxManager
+from script.todo.lima_menu import LimaMenuMixin
 from script.todo.longtest_menu import LongTestMenuMixin
 from script.todo.mobile_menu import MobileMenuMixin
 from script.todo.module_menu import ModuleMenuMixin
@@ -187,12 +195,14 @@ from script.todo.qemu_access import QemuAccessMixin
 from script.todo.qemu_cache_menu import QemuCacheMenuMixin
 from script.todo.qemu_deploy import QemuDeployMixin
 from script.todo.qemu_install import QemuInstallMixin
+from script.todo.qemu_ksm import QemuKsmMixin
 from script.todo.qemu_manage import QemuManageMixin
 from script.todo.qemu_menu import QemuMenuMixin
 from script.todo.qemu_network import QemuNetworkMixin
 from script.todo.qemu_recover import QemuRecoverMixin
 from script.todo.qemu_usb_menu import QemuUsbMixin
 from script.todo.seal_menu import SealMenuMixin
+from script.todo.setops_menu import SetopsMenuMixin
 from script.todo.ssh_key_menu import SshKeyMenuMixin
 from script.todo import erplibre_home_status
 from script.todo.streamdeck_menu import RACINE as ERPLIBRE_HOME_RACINE
@@ -208,6 +218,7 @@ from script.todo.todo_couleur import bleu_poudre, quitter, retour
 from script.todo.todo_i18n import get_lang, lang_is_configured, set_lang, t
 from script.todo.transform_menu import TransformMenuMixin
 from script.todo.version_manager import get_odoo_version
+from script.todo.vm_backend_menu import VmBackendMenuMixin
 from script.todo.vpn_menu import VpnMenuMixin
 
 ERROR_LOG_PATH = ".erplibre.error.txt"
@@ -266,10 +277,6 @@ logging.basicConfig(
 )
 _logger = logging.getLogger(__name__)
 
-CONFIG_FILE = "./script/todo/todo.json"
-CONFIG_OVERRIDE_FILE = "./private/todo/todo.json"
-LOGO_ASCII_FILE = "./script/todo/logo_ascii.txt"
-
 
 class TODO(
     # L'ordre est celui de la lecture, pas de la résolution : aucun nom n'est
@@ -281,6 +288,7 @@ class TODO(
     QemuInstallMixin,
     QemuManageMixin,
     QemuNetworkMixin,
+    QemuKsmMixin,
     QemuRecoverMixin,
     QemuAccessMixin,
     QemuUsbMixin,
@@ -308,6 +316,13 @@ class TODO(
     SystemCrashMenuMixin,
     SystemWatchMenuMixin,
     MobileMenuMixin,
+    ForgeMenuMixin,
+    LimaMenuMixin,
+    EgressBookMenuMixin,
+    DevstackMenuMixin,
+    SetopsMenuMixin,
+    DeployTargetMenuMixin,
+    VmBackendMenuMixin,
 ):
     def __init__(self):
         self.dir_path = None
@@ -460,16 +475,17 @@ class TODO(
 
 ── {t("Deployment, network & security")} ──
 [19] {t("Deploy - Deploy ERPLibre locally")}
-[20] {t("Network - Network tools")}
-[21] {t("Security - Dependency audit and key generation")}
-[22] {t("Docker / Podman - Container engines")}
+[20] {t("Devstack - development and test stack")}
+[21] {t("Network - Network tools")}
+[22] {t("Security - Dependency audit and key generation")}
+[23] {t("Docker / Podman - Container engines")}
 
 ── {t("System")} ──
-[23] {t("System - Diagnostic and disk space")}
-[24] {t("Mobile - Android devices over adb")}
+[24] {t("System - Diagnostic and disk space")}
+[25] {t("Mobile - Android devices over adb")}
 
 ── {t("🏠 ERPLibre Home")} ──
-[25] {t("ERPLibre Home - GNOME extension and Stream Deck")}
+[26] {t("ERPLibre Home - GNOME extension and Stream Deck")}
 {retour(t("Back"))}
 """
         while True:
@@ -554,26 +570,30 @@ class TODO(
                 if status is not False:
                     return
             elif status == "20":
-                status = self.prompt_execute_network()
+                status = self.prompt_execute_devstack()
                 if status is not False:
                     return
             elif status == "21":
-                status = self.prompt_execute_security()
+                status = self.prompt_execute_network()
                 if status is not False:
                     return
             elif status == "22":
-                status = self.prompt_execute_container()
+                status = self.prompt_execute_security()
                 if status is not False:
                     return
             elif status == "23":
-                status = self.prompt_execute_system()
+                status = self.prompt_execute_container()
                 if status is not False:
                     return
             elif status == "24":
-                status = self.prompt_execute_mobile()
+                status = self.prompt_execute_system()
                 if status is not False:
                     return
             elif status == "25":
+                status = self.prompt_execute_mobile()
+                if status is not False:
+                    return
+            elif status == "26":
                 status = self.prompt_execute_streamdeck()
                 if status is not False:
                     return
@@ -1331,8 +1351,11 @@ class TODO(
         "prompt_install_update": "Update",
         "prompt_execute_function": "Automation",
         "prompt_execute_code": "Code",
+        "debug_ide": "Debug IDE",
         "prompt_execute_config": "Config",
+        "generate_config_from_preconfiguration": "Preconfiguration",
         "prompt_execute_database": "Database",
+        "execute_odoo_upgrade": "Odoo upgrade",
         "prompt_execute_analyse": "Analyse",
         "prompt_execute_transform": "Transform data",
         "prompt_execute_doc": "Doc",
@@ -1355,6 +1378,7 @@ class TODO(
         "prompt_execute_module_analysis": "Analyse module",
         "prompt_execute_instance": "Run",
         "prompt_execute_rtk": "RTK",
+        "rtk_install": "rtk",
         "prompt_execute_update": "Update",
         "prompt_execute_deploy": "Deploy",
         "prompt_execute_deploy_ssh": "SSH",
@@ -1368,8 +1392,13 @@ class TODO(
         "_cache_nettoyage_auto": "Automatic cleanup",
         "prompt_execute_qemu": "QEMU/KVM",
         "_qemu_usb_menu": "USB",
+        "_qemu_ksm_menu": "KSM",
         "prompt_execute_proxmox": "Proxmox VE",
-        "prompt_execute_vpn": "VPN",
+        "_analyse_follow_up": "Go further",
+        "prompt_execute_egress_book": "Address book",
+        "prompt_execute_forge": "Forge",
+        "prompt_execute_lima": "Lima",
+        "prompt_execute_longtest": "Long test",
         "prompt_execute_network": "Network",
         "prompt_execute_security": "Security",
         "prompt_execute_seal": "PAdES seal",
@@ -1390,10 +1419,28 @@ class TODO(
         "prompt_execute_streamdeck": "ERPLibre Home",
         "prompt_execute_streamdeck_games": "Games",
         "prompt_execute_test": "Test",
-        "prompt_execute_longtest": "Long test",
+        "prompt_execute_vpn": "VPN",
         "prompt_execute_studio": "ERPLibre studio",
+        "prompt_execute_devstack": "Devstack",
+        "prompt_execute_setops": "Set-OPS",
         "prompt_configuration": "Configuration",
     }
+
+    @classmethod
+    def menu_path(cls, *fonctions) -> str:
+        """« TODO › Execute › Deploy › QEMU/KVM », depuis des noms de menus.
+
+        LE FIL D'ARIANE NE SERT PAS ICI. Il se dérive de la pile d'appels
+        et dit donc OÙ L'ON EST ; un message qui envoie ailleurs parle
+        d'un endroit où personne ne se trouve, et n'a pas de pile à lire.
+
+        Il compose alors depuis la MÊME table, et lève sur un menu qu'elle
+        ne connaît pas : un menu renommé casse ici, à l'épreuve, et non à
+        l'écran devant quelqu'un qui cherchera le chemin indiqué. Trois
+        messages l'écrivaient à la main — l'un oubliait un niveau, deux
+        traduisaient un libellé que le fil n'affiche pas traduit.
+        """
+        return " › ".join(cls._MENU_LABELS[nom] for nom in fonctions)
 
     def _menu_header(self):
         """En-tête de menu : fil d'Ariane (dérivé de la pile d'appels) suivi de
@@ -1500,6 +1547,18 @@ class TODO(
                 ("ask", "Ask every time"),
                 ("tui", "TUI form"),
                 ("cli", "Classic questions (line by line)"),
+            ),
+        ),
+        # « Non éprouvé » est dit EN TOUTES LETTRES et non par une étoile :
+        # dans cet écran, l'étoile marque déjà la valeur courante, et une
+        # seconde étoile s'y lirait « c'est celle-là qui est active ».
+        "vm_backend": (
+            "VM backend",
+            (
+                ("auto", "Automatic (decided by the system)"),
+                ("libvirt", "libvirt/QEMU - this machine"),
+                ("pve", "Proxmox VE - a remote host"),
+                ("lima", "Lima - a VM on this machine, lighter than libvirt"),
             ),
         ),
     }
@@ -1727,6 +1786,12 @@ class TODO(
                         f"({self._pref_label('migration_ui')})"
                     )
                 },
+                {
+                    "prompt_description": (
+                        f"{t('VM backend')}  "
+                        f"({self._pref_label('vm_backend')})"
+                    )
+                },
                 {"prompt_description": t("Fork - Open TODO in a new tab")},
                 {"section": t("Maintenance")},
                 {"prompt_description": t("Reset all preferences")},
@@ -1744,10 +1809,24 @@ class TODO(
             elif status == "4":
                 self._pref_edit("migration_ui")
             elif status == "5":
-                self.execute.exec_command_live("make todo", source_erplibre=True)
+                self._pref_edit("vm_backend")
             elif status == "6":
-                n = todo_prefs.reset()
-                print(f"✅ {t('Preferences reset')} ({n})")
+                self.execute.exec_command_live("make todo", source_erplibre=True)
+            elif status == "7":
+                verdict, combien = todo_prefs.reset()
+                if verdict == todo_prefs.ECHEC_ECRITURE:
+                    print(
+                        f"✗ {t('Nothing erased: the file was not written.')}"
+                    )
+                elif verdict == todo_prefs.EFFACE_SANS_COMPTE:
+                    # « (0) » aurait dit « il n'y avait rien » sur un
+                    # fichier plein qu'on vient de remplacer.
+                    print(
+                        f"✅ {t('Preferences reset')} —"
+                        f" {t('the file did not read back, nothing counted')}"
+                    )
+                else:
+                    print(f"✅ {t('Preferences reset')} ({combien})")
             else:
                 print(t("Command not found !"))
 
@@ -1772,6 +1851,33 @@ class TODO(
             help_info += f"[{n}] " + desc + "\n"
         help_info += help_end
         return help_info
+
+    def _menu_dispatch_extra(self, choices, status):
+        """Joue l'entrée que « status » désigne parmi celles qu'aucun « elif »
+        codé en dur ne traite, et rend True si elle a été jouée.
+
+        Prend la liste affichée et le numéro tapé. Les sections ne consomment
+        pas de numéro : le rang se calcule sur les entrées réelles, comme
+        fill_help_info les numérote — sans ce filtre, une greffe posée après
+        une deuxième section joue la commande d'à côté. Une entrée qui porte
+        « method » appelle cette méthode de la classe ; les autres passent par
+        execute_from_configuration. Rend False sur un numéro hors borne ou non
+        numérique, à charge de l'appelant de le dire.
+        """
+        try:
+            rang = int(status)
+        except ValueError:
+            return False
+        reelles = [c for c in choices if not c.get("section")]
+        if not 0 < rang <= len(reelles):
+            return False
+        entree = reelles[rang - 1]
+        methode = entree.get("method")
+        if methode:
+            getattr(self, methode)()
+        else:
+            self.execute_from_configuration(entree)
+        return True
 
     def prompt_execute_instance(self):
         """Le menu Run : « Choose your database », les instances de la
@@ -1860,10 +1966,10 @@ class TODO(
         # TODO faire l'upgrade d'un odoo vers un autre
 
         choices = self.config_file.get_config("update_from_makefile")
-        # « method » porte la destination dans l'entrée elle-même. Un rang
-        # calculé sur la taille de la liste désignait l'entrée voisine dès
-        # qu'une autre s'ajoutait à la fin, et la soustraction en double du
-        # repli générique rendait la PREMIÈRE entrée injoignable.
+        # Les entrées propres au menu portent « method » plutôt qu'un
+        # rang : un « elif status == str(len(choices) - 1) » désigne une
+        # position, donc il change de cible dès que todo.json greffe une
+        # entrée de plus, et il oblige chaque branche à recompter.
         choices.append(
             {
                 "prompt_description": t("Upgrade Odoo - Migration Database"),
@@ -1883,32 +1989,21 @@ class TODO(
             print()
             if status == "0":
                 return False
-            cmd_no_found = True
-            try:
-                int_cmd = int(status)
-                if 0 < int_cmd <= len(choices):
-                    cmd_no_found = False
-                    instance = choices[int_cmd - 1]
-                    method = instance.get("method")
-                    if method:
-                        getattr(self, method)()
-                    else:
-                        self.execute_from_configuration(instance)
-            except ValueError:
-                pass
-            if cmd_no_found:
+            if not self._menu_dispatch_extra(choices, status):
                 print(t("Command not found !"))
 
     def _update_odoo_migration(self):
-        """La migration d'une base d'une version d'Odoo vers la suivante."""
+        """Joue la migration de base de données, et absorbe un rembobinage.
+
+        `MigrationRewind` signale un état DÉJÀ rembobiné et écrit : rendre la
+        main plutôt que rappeler la méthode évite de reprendre celle-ci au
+        milieu de son état local, et l'écran de reprise repart de l'étape
+        choisie au relancement.
+        """
         upgrade = todo_upgrade.TodoUpgrade(self)
         try:
             upgrade.execute_odoo_upgrade()
         except todo_upgrade.MigrationRewind:
-            # L'état est déjà rembobiné et écrit : il ne reste qu'à
-            # relancer, et l'écran de reprise repartira de l'étape
-            # choisie. Sortir d'ici plutôt que de rappeler la méthode
-            # évite de la reprendre au milieu de son état local.
             print(
                 f"\n⏪ {t('Rewound.')}"
                 f" {t('Relaunch the migration to resume from there.')}"
@@ -1940,6 +2035,69 @@ class TODO(
                 )
             },
         ]
+        # APRÈS les rangs que les « elif » codent en dur, et déclarée par
+        # « method ». Posée plus haut, elle les décalerait — et une épreuve
+        # cherche la chaîne littérale du rang 7, qu'une
+        # renumérotation pourtant correcte ferait disparaître.
+        choices.append(
+            {
+                "prompt_description": t(
+                    "Deploy - VM backends (which one this machine uses)"
+                ),
+                "method": "_deploy_vm_backends",
+            }
+        )
+        # Déclarée par « method » comme la précédente, et pour la même
+        # raison : elle suit les rangs codés en dur.
+        choices.append(
+            {
+                "prompt_description": t(
+                    "Deploy - Site address book (what a confined VM reaches)"
+                ),
+                "method": "prompt_execute_egress_book",
+            }
+        )
+        choices.append(
+            {
+                "prompt_description": t("Lima - instances (macOS, Linux)"),
+                "method": "prompt_execute_lima",
+            }
+        )
+        choices.append(
+            {
+                "prompt_description": t(
+                    "Deploy - verify this station, layer by layer"
+                ),
+                "method": "_qemu_verify_station",
+            }
+        )
+        choices.append(
+            {
+                "prompt_description": t(
+                    "Deploy - verify a deployed VM, layer by layer"
+                ),
+                "method": "_qemu_verify_vm",
+            }
+        )
+        # Déclarée par « method » comme les cinq qui la précèdent : son rang
+        # n'entre pas dans le calcul des « elif », et la greffe de todo.json
+        # qui suit s'affiche après elle.
+        choices.append(
+            {
+                "prompt_description": t(
+                    "Set-OPS - Sovereign ecosystem (plan, Ansible, Proxmox)"
+                ),
+                "method": "prompt_execute_setops",
+            }
+        )
+        # Greffe de todo.json, comme les menus QEMU/KVM et Git : une entrée
+        # ajoutée ici s'affiche APRÈS les onze entrées codées en dur, donc son
+        # numéro dépasse la chaîne d'elif et le repli la joue. Sans cette clé,
+        # étendre Deploy demande de modifier ce fichier et de décaler la
+        # chaîne à la main.
+        config_entries = self.config_file.get_config("deploy_from_makefile")
+        if config_entries:
+            choices.extend(config_entries)
         help_info = self.fill_help_info(choices)
 
         while True:
@@ -1969,12 +2127,13 @@ class TODO(
                 self._deploy_asterisk_server()
             elif status == "11":
                 self.prompt_execute_vpn()
-            else:
+            elif not self._menu_dispatch_extra(choices, status):
                 print(t("Command not found !"))
 
     def prompt_execute_deploy_ssh(self):
         """Sous-menu : opérations de déploiement sur un hôte distant via SSH."""
         print(f"🤖 {t('Deploy ERPLibre to a remote host over SSH!')}")
+        self._deploy_ssh_show_target()
         choices = [
             {"prompt_description": t("SSH - Check connection")},
             {"prompt_description": t("SSH - Sync files (rsync)")},
@@ -1987,6 +2146,17 @@ class TODO(
             {"prompt_description": t("SSH - Run make target")},
             {"prompt_description": t("SSH - Install systemd service")},
             {"prompt_description": t("SSH - Configure nginx + SSL")},
+            # DOUZIÈME, et déclarée par « method » : posée ailleurs, elle
+            # décalerait les onze rangs que les « elif » ci-dessous codent en
+            # dur, et « voir les journaux » redémarrerait Odoo.
+            {
+                "prompt_description": t("SSH - Choose the target machine"),
+                "method": "_deploy_ssh_targets",
+            },
+            {
+                "prompt_description": t("SSH - Build the offline bundle"),
+                "method": "_deploy_ssh_dist",
+            },
         ]
         help_info = self.fill_help_info(choices)
 
@@ -2017,24 +2187,18 @@ class TODO(
                 self._deploy_ssh_install_systemd()
             elif status == "11":
                 self._deploy_ssh_install_nginx()
-            else:
+            elif not self._menu_dispatch_extra(choices, status):
                 print(t("Command not found !"))
 
     @staticmethod
     def _native_arch():
-        """Architecture native de l'hôte, en jeton de deploy_qemu.py
-        (amd64/arm64/s390x). Défaut amd64 si indéterminée."""
-        try:
-            machine = os.uname().machine
-        except (AttributeError, OSError):
-            machine = ""
-        return {
-            "x86_64": "amd64",
-            "amd64": "amd64",
-            "aarch64": "arm64",
-            "arm64": "arm64",
-            "s390x": "s390x",
-        }.get(machine, "amd64")
+        """Architecture native de l'hôte, en jeton amd64/arm64/s390x.
+
+        Reste une méthode : une dizaine d'appelants la lisent sur la classe,
+        et des tests la remplacent pour figer l'architecture. Le calcul, lui,
+        vit dans host_os — il en existait deux copies identiques.
+        """
+        return host_os.arch_token()
 
     @staticmethod
     def _port_in_use(port):
@@ -2438,6 +2602,66 @@ class TODO(
         flush()
         return "".join(out)
 
+    # Ce qu'on fait de la clé d'hôte, une politique par ligne écrite.
+    _SSH_HOST_KEY_LINES = {
+        # Machines jetables dont l'IP se réutilise entre deux VM : vérifier
+        # refuserait une machine neuve à chaque fois, et known_hosts se
+        # remplirait d'entrées mortes. Ne protège de rien, et l'assume.
+        "throwaway": (
+            "    StrictHostKeyChecking no\n"
+            "    UserKnownHostsFile /dev/null\n"
+        ),
+        # La première connexion est acceptée et RETENUE : un changement
+        # ultérieur est alors refusé, ce que « no » ne fait jamais.
+        "accept-new": "    StrictHostKeyChecking accept-new\n",
+        # Rien n'est accepté qui ne soit déjà connu.
+        "strict": "    StrictHostKeyChecking yes\n",
+    }
+
+    # Les redirections, par genre. Le genre choisit la directive ; la
+    # spécification est recopiée telle quelle, après contrôle.
+    _SSH_FORWARD_DIRECTIVES = {
+        "local": "LocalForward",
+        "remote": "RemoteForward",
+        "dynamic": "DynamicForward",
+    }
+
+    @classmethod
+    def _genre_de_redirection(cls, genre):
+        """La directive OpenSSH d'un genre de redirection, ou une erreur.
+
+        Refuser un genre inconnu ICI plutôt que d'écrire une ligne que ssh
+        rejettera : il refuse alors le FICHIER entier, donc toutes les
+        machines, pour une seule entrée mal formée.
+        """
+        directive = cls._SSH_FORWARD_DIRECTIVES.get(genre)
+        if directive is None:
+            connus = ", ".join(cls._SSH_FORWARD_DIRECTIVES)
+            raise ValueError(
+                f"forwards : genre « {genre} » inconnu. Connus : {connus}."
+            )
+        return directive
+
+    @staticmethod
+    def _ssh_config_value(valeur, champ):
+        """Une valeur destinée à une ligne de ~/.ssh/config, ou une erreur.
+
+        Dans ce fichier, une LIGNE est une directive : il n'y a ni
+        guillemets ni échappement qui protégeraient. Un saut de ligne dans
+        une valeur y ajoute donc une directive que ssh appliquera à l'hôte
+        en cours — un ProxyCommand, une autre identité, n'importe laquelle —
+        et le bloc lu ensuite ne ressemblera plus à ce qui a été écrit.
+
+        Le contrôle est ici parce que c'est le SEUL endroit qui écrit : cinq
+        appelants y mènent, et le poser chez chacun en laisserait un dehors.
+        """
+        texte = "" if valeur is None else str(valeur)
+        if "\n" in texte or "\r" in texte:
+            raise ValueError(
+                f"{champ} : une valeur de ~/.ssh/config tient sur une ligne."
+            )
+        return texte
+
     def _write_ssh_config_entry(
         self,
         host,
@@ -2446,15 +2670,18 @@ class TODO(
         proxy_jump=None,
         identity_file=None,
         also_drop=(),
-        trust_any_host_key=True,
+        host_keys=None,
+        forward_agent=None,
+        forwards=(),
     ):
         """Écrit/remplace un bloc « Host <host> » dans ~/.ssh/config.
 
         `host` peut être une liste de noms : ils partagent alors un seul bloc.
 
-        `trust_any_host_key` : désactive la vérification de la clé d'hôte.
-        Juste pour une VM, dont l'IP DHCP passe d'une machine à l'autre ;
-        faux pour une machine durable, où une clé changée doit alerter.
+        `host_keys` : une clé de `_SSH_HOST_KEY_LINES`, le seul vocabulaire
+        de la clé d'hôte. None vaut « throwaway », juste pour une VM dont
+        l'IP DHCP passe d'une machine à l'autre ; une machine durable, où
+        une clé changée doit alerter, passe « accept-new » ou « strict ».
 
         `also_drop` : noms dont le bloc doit DISPARAÎTRE sans être réécrit.
         Sert quand une convention de nommage change : l'ancienne entrée ne
@@ -2469,8 +2696,36 @@ class TODO(
 
         `identity_file` : clé PRIVÉE à présenter. Sans elle, ssh propose
         toutes les identités de l'agent et un parc un peu fourni déclenche
-        « Too many authentication failures » avant d'arriver à la bonne."""
+        « Too many authentication failures » avant d'arriver à la bonne.
+
+        `forward_agent` et `forwards` viennent d'une POSTURE, `host_keys`
+        aussi quand l'appelant n'en fixe pas un lui-même. Laissés à None,
+        ils n'ajoutent au bloc que les lignes « throwaway » de la clé
+        d'hôte, sans ForwardAgent ni redirection : le bloc d'une machine
+        déployée sans posture ne dépend d'aucune posture.
+
+        `forward_agent` À FAUX écrit un refus, il n'omet pas la ligne.
+        OpenSSH ne transfère pas l'agent par défaut, donc omettre suffirait
+        techniquement — mais le fichier ne dirait alors pas la différence
+        entre « on l'a interdit » et « personne n'y a pensé », et c'est
+        justement la ligne qu'on relira le jour où on se le demandera."""
         names = [host] if isinstance(host, str) else list(host)
+        controle = self._ssh_config_value
+        names = [controle(n, "Host") for n in names]
+        also_drop = [controle(n, "Host") for n in also_drop]
+        user = controle(user, "User")
+        ip = controle(ip, "HostName")
+        proxy_jump = controle(proxy_jump, "ProxyJump")
+        identity_file = controle(identity_file, "IdentityFile")
+        if host_keys is not None and host_keys not in self._SSH_HOST_KEY_LINES:
+            connues = ", ".join(self._SSH_HOST_KEY_LINES)
+            raise ValueError(
+                f"host_keys : « {host_keys} » inconnu. Connus : {connues}."
+            )
+        redirections = [
+            (self._genre_de_redirection(genre), controle(spec, "Forward"))
+            for genre, spec in forwards
+        ]
         cfg = os.path.expanduser("~/.ssh/config")
         os.makedirs(os.path.dirname(cfg), exist_ok=True)
         existing = ""
@@ -2493,9 +2748,11 @@ class TODO(
             print(f"🗑  {t('Removed from ~/.ssh/config:')} {retires}")
             return
         block = f"Host {' '.join(names)}\n    HostName {ip}\n    User {user}\n"
-        if trust_any_host_key:
-            # IP DHCP réutilisées entre VM -> on évite l'erreur de clé d'hôte.
-            block += "    StrictHostKeyChecking no\n    UserKnownHostsFile /dev/null\n"
+        # Sans posture, « throwaway » : des IP DHCP réutilisées entre VM
+        # feraient sinon échouer la connexion sur un changement de clé qui
+        # n'en est pas un.
+        politique = "throwaway" if host_keys is None else host_keys
+        block += self._SSH_HOST_KEY_LINES[politique]
         if identity_file:
             # IdentitiesOnly : sans lui, IdentityFile s'AJOUTE aux clés de
             # l'agent au lieu de les remplacer, et le serveur coupe après
@@ -2503,6 +2760,10 @@ class TODO(
             block += f"    IdentityFile {identity_file}\n    IdentitiesOnly yes\n"
         if proxy_jump:
             block += f"    ProxyJump {proxy_jump}\n"
+        if forward_agent is not None:
+            block += f"    ForwardAgent {'yes' if forward_agent else 'no'}\n"
+        for directive, spec in redirections:
+            block += f"    {directive} {spec}\n"
         content = (existing + "\n\n" + block) if existing else block
         with open(cfg, "w", encoding="utf-8") as fh:
             fh.write(content)
@@ -3400,8 +3661,9 @@ class TODO(
     # a » — et ne consulte donc PAS ~/.ssh/config pour l'alias entier. Or c'est
     # todo.py qui nomme les VM découvertes « jump+domaine » (voir la marche
     # SSH) : ce sont les alias les plus utiles, et les seuls que sshfs échoue à
-    # monter tel quel : le montage échoue, la seconde moitié du nom étant un
-    # domaine libvirt et non un alias SSH du rebond.
+    # monter tel quel. Le montage échoue alors sur « read: Connection reset by
+    # peer », la seconde moitié du nom étant un domaine libvirt et non un alias
+    # SSH du rebond.
     SSHFS_CHAIN_SEP = "+"
 
     # Options à rendre à sshfs quand on contourne l'alias : exactement celles
@@ -3646,11 +3908,13 @@ class TODO(
         return alias, user, hostname, alias, True
 
     @staticmethod
-    def _pick_ssh_config_host(entries, indent=""):
+    def _pick_ssh_config_host(entries, indent="", empty_ok=False):
         """Fait choisir un hôte parmi `entries` de `_ssh_config_entries`.
 
         Chaque ligne montre l'alias, son adresse quand elle diffère, et son
         utilisateur. Rend (alias, info), ou None sur une saisie hors liste.
+        `empty_ok` : une réponse vide rend None sans la dire invalide,
+        l'appelant offrant alors une autre voie.
         """
         print()
         for i, (host, info) in enumerate(entries, 1):
@@ -3659,6 +3923,8 @@ class TODO(
             desc = host + (f" ({hn})" if hn != host else "")
             print(f"{indent}[{i}] {desc}{f' [{u}]' if u else ''}")
         sel = input(t("Select SSH host number: ")).strip()
+        if empty_ok and not sel:
+            return None
         if not sel.isdigit() or not 1 <= int(sel) <= len(entries):
             print(t("Invalid selection!"))
             return None
@@ -3783,8 +4049,10 @@ class TODO(
         tapée. Un alias déjà déclaré est refusé plutôt que remplacé :
         `_write_ssh_config_entry` réécrit le bloc du même nom, et celui-ci
         appartient à quelqu'un d'autre. Le bloc est montré AVANT d'être
-        écrit, et garde la vérification de la clé d'hôte : une adresse tapée
-        à la main n'est pas une VM jetable.
+        écrit. Il retient la clé d'hôte à la première connexion
+        (« accept-new ») et refuse ensuite qu'elle change : une adresse
+        tapée à la main n'est pas une VM jetable, dont la clé change avec
+        l'IP réattribuée.
 
         Un bloc plus haut dans le fichier — « Host * » qui fixe un User —
         l'emporte sur celui qu'on ajoute en fin de fichier : ssh retient la
@@ -3823,7 +4091,10 @@ class TODO(
         print(f"    Host {alias}")
         print(f"        HostName {hostname}")
         print(f"        User {user}")
-        self._write_ssh_config_entry(alias, user, hostname, trust_any_host_key=False)
+        print("        StrictHostKeyChecking accept-new")
+        self._write_ssh_config_entry(
+            alias, user, hostname, host_keys="accept-new"
+        )
         resolu = self._ssh_resolve(alias)
         if resolu and (
             resolu.get("user") != user
@@ -3965,180 +4236,209 @@ class TODO(
         print(f"nautilus {mount_point}/home/{user}")
 
     def _get_ssh_params(self):
-        """Prompt for SSH connection parameters. Returns dict or None on cancel."""
-        host = click.prompt(
-            t("Remote host (user@hostname or hostname): "), prompt_suffix=""
-        ).strip()
-        if not host:
-            print(t("SSH host is required!"))
+        """Les SSH_* de la cible retenue, ou None si personne n'en choisit.
+
+        Plus une seule invite ici. Les cinq questions que CHAQUE verbe
+        reposait — adresse, compte, port, clé, chemin — vivent maintenant
+        dans une fiche écrite une fois, et onze commandes cessent de
+        redemander ce qu'on vient de leur dire.
+
+        Sans cible retenue, l'écran de choix s'ouvre : c'est la seule
+        question qui reste, et elle ne se pose qu'une fois. Y renoncer rend
+        None, exactement comme une adresse laissée vide, de sorte que la
+        garde des onze appelants n'a pas à changer.
+        """
+        cible = deploy_target.selected()
+        if cible is None:
+            self._deploy_ssh_targets()
+            cible = deploy_target.selected()
+        if cible is None:
             return None
-        user = (
-            click.prompt(t("SSH user (default: erplibre): "), prompt_suffix="").strip()
-            or "erplibre"
-        )
-        port = (
-            click.prompt(t("SSH port (default: 22): "), prompt_suffix="").strip()
-            or "22"
-        )
-        key = click.prompt(
-            t("SSH key path (default: ~/.ssh/id_rsa, empty for none): "),
-            prompt_suffix="",
-        ).strip()
-        path = (
-            click.prompt(
-                t("Remote path (default: ~/erplibre_deploy_2): "),
-                prompt_suffix="",
-            ).strip()
-            or "~/erplibre_deploy_2"
-        )
-        return {
-            "SSH_HOST": host,
-            "SSH_USER": user,
-            "SSH_PORT": port,
-            "SSH_KEY": key,
-            "SSH_PATH": path,
-        }
+        return deploy_target.make_vars(cible, resolve=self._ssh_config_resolve)
+
+    @classmethod
+    def _ssh_config_resolve(cls, host):
+        """Ce que ~/.ssh/config déclare pour cet alias, à l'usage de make.
+
+        make recompose « compte@hôte » et ne lit pas ce fichier : sans cette
+        relecture, un alias déclarant « User root » se ferait joindre sous le
+        compte par défaut, et la commande échouerait sur des droits au lieu
+        de dire qu'elle s'est trompée de compte.
+
+        Le port n'y figure pas, et c'est voulu : le Makefile ne le pose plus
+        d'office, donc ssh applique lui-même celui de l'alias.
+        """
+        return {"user": cls._ssh_config_user(host)}
 
     def _build_ssh_make_cmd(self, target, params, extra=None):
-        """Build a make SSH command string from params dict."""
+        """Ligne « make » complète, chaque valeur citée pour le shell.
+
+        Les guillemets posés à la main ne protègent que d'une espace : une
+        valeur portant elle-même un guillemet, un point-virgule ou un accent
+        grave refermait la citation et le reste devenait des commandes. Le
+        danger grandit à mesure que ces valeurs cessent d'être retapées à
+        chaque fois pour être relues d'un fichier.
+
+        La citation est SIMPLE, ce qui laisse le tilde intact : c'est le
+        shell distant qui sait où est le compte visé, pas celui d'ici.
+        """
         parts = [f"make {target}"]
-        for k, v in params.items():
-            if v:
-                parts.append(f'{k}="{v}"')
-        if extra:
-            for k, v in extra.items():
-                if v:
-                    parts.append(f'{k}="{v}"')
+        for source in (params, extra or {}):
+            for cle, valeur in source.items():
+                if valeur:
+                    parts.append(f"{cle}={shlex.quote(str(valeur))}")
         return " ".join(parts)
 
-    def _deploy_ssh_check(self):
+    def _deploy_ssh_show_target(self):
+        """Nomme la cible retenue en tête d'écran, ou dit qu'il n'y en a pas.
+
+        Onze entrées agissent sur une machine distante, dont cinq
+        l'installent ou la redémarrent : lire à qui l'on parle AVANT de
+        choisir est ce qui évite de le découvrir après.
+        """
+        retenue = deploy_target.selected()
+        if retenue:
+            libelle = host_memory.label(
+                deploy_target.fiche(retenue), deploy_target_menu.PRODUIT
+            )
+            print(f"   🎯 {libelle}")
+        else:
+            print(f"   {t('No target selected yet.')}")
+
+    def _deploy_ssh_verb(self, cible_make, demander=None):
+        """Joue un verbe de déploiement sur l'hôte, et dit ce qu'il lance.
+
+        Les onze verbes ne diffèrent que par leur cible « make » et, pour
+        deux d'entre eux, par une question de plus. Onze copies du même corps
+        se corrigent une par une, et la onzième s'oublie : la citation des
+        valeurs, l'annonce avant exécution et la garde sur l'abandon vivent
+        donc à un seul endroit.
+
+        `demander` est posée APRÈS la connexion, dans l'ordre où l'écran les
+        enchaîne. Elle rend les variables de plus, ou None pour renoncer.
+        """
         params = self._get_ssh_params()
         if not params:
             return
-        cmd = self._build_ssh_make_cmd("ssh_check", params)
+        extra = {}
+        if demander is not None:
+            extra = demander()
+            if extra is None:
+                return
+        cmd = self._build_ssh_make_cmd(cible_make, params, extra=extra)
         print(f"{t('Will execute:')} {cmd}")
         self.execute.exec_command_live(
             cmd, source_erplibre=False, single_source_erplibre=True
         )
+
+    def _deploy_ssh_check(self):
+        # Ne passe plus par make : « ssh_check » faisait écho à une phrase
+        # qu'il composait lui-même, ce qui prouve que ssh a abouti et rien
+        # d'autre — ni que le produit est là, ni à quelle version, ni si le
+        # compte peut s'élever. Ces trois réponses décident de ce que les dix
+        # autres verbes peuvent faire.
+        self._deploy_ssh_probe()
 
     def _deploy_ssh_push(self):
-        params = self._get_ssh_params()
-        if not params:
-            return
-        cmd = self._build_ssh_make_cmd("ssh_push", params)
-        print(f"{t('Will execute:')} {cmd}")
-        self.execute.exec_command_live(
-            cmd, source_erplibre=False, single_source_erplibre=True
-        )
+        self._deploy_ssh_verb("ssh_push")
 
     def _deploy_ssh_install(self):
-        params = self._get_ssh_params()
-        if not params:
-            return
-        cmd = self._build_ssh_make_cmd("ssh_install", params)
-        print(f"{t('Will execute:')} {cmd}")
-        self.execute.exec_command_live(
-            cmd, source_erplibre=False, single_source_erplibre=True
-        )
+        self._deploy_ssh_verb("ssh_install")
 
     def _deploy_ssh_run(self):
-        params = self._get_ssh_params()
-        if not params:
-            return
-        cmd = self._build_ssh_make_cmd("ssh_run", params)
-        print(f"{t('Will execute:')} {cmd}")
-        self.execute.exec_command_live(
-            cmd, source_erplibre=False, single_source_erplibre=True
-        )
+        self._deploy_ssh_verb("ssh_run")
 
     def _deploy_ssh_stop(self):
-        params = self._get_ssh_params()
-        if not params:
-            return
-        cmd = self._build_ssh_make_cmd("ssh_stop", params)
-        print(f"{t('Will execute:')} {cmd}")
-        self.execute.exec_command_live(
-            cmd, source_erplibre=False, single_source_erplibre=True
-        )
+        self._deploy_ssh_verb("ssh_stop")
 
     def _deploy_ssh_restart(self):
-        params = self._get_ssh_params()
-        if not params:
-            return
-        cmd = self._build_ssh_make_cmd("ssh_restart", params)
-        print(f"{t('Will execute:')} {cmd}")
-        self.execute.exec_command_live(
-            cmd, source_erplibre=False, single_source_erplibre=True
-        )
+        self._deploy_ssh_verb("ssh_restart")
 
     def _deploy_ssh_status(self):
-        params = self._get_ssh_params()
-        if not params:
-            return
-        cmd = self._build_ssh_make_cmd("ssh_status", params)
-        print(f"{t('Will execute:')} {cmd}")
-        self.execute.exec_command_live(
-            cmd, source_erplibre=False, single_source_erplibre=True
-        )
+        self._deploy_ssh_verb("ssh_status")
 
     def _deploy_ssh_logs(self):
-        params = self._get_ssh_params()
-        if not params:
-            return
-        cmd = self._build_ssh_make_cmd("ssh_logs", params)
-        print(f"{t('Will execute:')} {cmd}")
-        self.execute.exec_command_live(
-            cmd, source_erplibre=False, single_source_erplibre=True
-        )
+        self._deploy_ssh_verb("ssh_logs")
 
     def _deploy_ssh_make(self):
-        params = self._get_ssh_params()
-        if not params:
-            return
-        target = click.prompt(
+        self._deploy_ssh_verb("ssh_make", demander=self._ask_make_target)
+
+    def _ask_make_target(self):
+        cible = click.prompt(
             t("Make target to run remotely: "), prompt_suffix=""
         ).strip()
-        if not target:
-            print(t("SSH host is required!"))
-            return
-        cmd = self._build_ssh_make_cmd("ssh_make", params, extra={"SSH_TARGET": target})
-        print(f"{t('Will execute:')} {cmd}")
-        self.execute.exec_command_live(
-            cmd, source_erplibre=False, single_source_erplibre=True
-        )
+        if not cible:
+            print(t("A make target is required!"))
+            return None
+        return {"SSH_TARGET": cible}
 
     def _deploy_ssh_install_systemd(self):
-        params = self._get_ssh_params()
-        if not params:
-            return
-        cmd = self._build_ssh_make_cmd("ssh_install_systemd", params)
-        print(f"{t('Will execute:')} {cmd}")
-        self.execute.exec_command_live(
-            cmd, source_erplibre=False, single_source_erplibre=True
-        )
+        self._deploy_ssh_verb("ssh_install_systemd")
+
+    def _deploy_ssh_dist(self):
+        # La cible fige SES dépôts avant de construire : c'est une machine
+        # de construction, jamais un ERPLibre qu'on y développe.
+        self._deploy_ssh_verb("ssh_dist")
 
     def _deploy_ssh_install_nginx(self):
-        params = self._get_ssh_params()
-        if not params:
-            return
-        domain = click.prompt(
-            t("Domain name (e.g.: example.com): "), prompt_suffix=""
-        ).strip()
+        self._deploy_ssh_verb("ssh_install_nginx", demander=self._ask_domain)
+
+    def _ask_domain(self):
+        """Le domaine et le courriel : lus sur la cible, demandés sinon.
+
+        Un renouvellement de certificat cesse d'être une nouvelle saisie —
+        c'est la même machine et le même domaine, et la cible les porte déjà.
+        Ce qui est saisi est refusé ICI s'il est mal formé, plutôt qu'au bout
+        d'une connexion ssh par certbot, qui dira mal pourquoi.
+        """
+        retenue = deploy_target.selected() or {}
+        domain = retenue.get("domain") or ""
+        email = retenue.get("admin_email") or ""
         if not domain:
-            print(t("SSH host is required!"))
+            domain = click.prompt(
+                t("Domain name (e.g.: example.com): "), prompt_suffix=""
+            ).strip()
+        if not domain:
+            print(t("A domain name is required!"))
+            return None
+        if not email:
+            email = click.prompt(
+                t("Admin email for SSL certificate: "), prompt_suffix=""
+            ).strip()
+        try:
+            propre = deploy_target.validate_service(domain, email)
+        except deploy_target.ValidationError as erreur:
+            print(f"✗ {t('Target refused: ')}{erreur}")
+            return None
+        self._remember_service(retenue, propre)
+        return {
+            "SSH_DOMAIN": propre["domain"],
+            "SSH_ADMIN_EMAIL": propre["admin_email"],
+        }
+
+    def _remember_service(self, retenue, propre):
+        """Propose d'écrire sur la cible ce qu'on vient de saisir.
+
+        PROPOSE, et n'écrit pas d'office : un certificat posé une fois pour
+        essai n'a pas à s'inscrire sur la fiche. Ne demande rien quand la
+        cible porte déjà ces valeurs — la question serait sans objet.
+        """
+        if not retenue.get("name"):
             return
-        email = click.prompt(
-            t("Admin email for SSL certificate: "), prompt_suffix=""
-        ).strip()
-        cmd = self._build_ssh_make_cmd(
-            "ssh_install_nginx",
-            params,
-            extra={"SSH_DOMAIN": domain, "SSH_ADMIN_EMAIL": email},
-        )
-        print(f"{t('Will execute:')} {cmd}")
-        self.execute.exec_command_live(
-            cmd, source_erplibre=False, single_source_erplibre=True
-        )
+        if (retenue.get("domain") or "") == propre["domain"] and (
+            retenue.get("admin_email") or ""
+        ) == propre["admin_email"]:
+            return
+        if not self._is_yes(
+            input(f"{t('Remember it on the target? (y/N)')} : ")
+        ):
+            return
+        try:
+            deploy_target.save(dict(retenue, **propre))
+        except deploy_target.ValidationError as erreur:
+            print(f"✗ {t('Target refused: ')}{erreur}")
+            return
+        print(f"✓ {t('Target saved: ')}{retenue['name']}")
 
     def prompt_execute_code(self):
         print(f"🤖 {t('What do you need for development?')}")
@@ -4430,6 +4730,10 @@ class TODO(
             },
             *groupes["tools"],
             {"section": t("Server")},
+            {
+                "prompt_description": t("Forge (Forgejo/Gitea)"),
+                "method": "prompt_execute_forge",
+            },
             {
                 "prompt_description": t("Local git server"),
                 "method": "prompt_execute_git_local_server",
@@ -5153,8 +5457,14 @@ class TODO(
             with open(dest_file, encoding="utf-8", errors="replace") as fh:
                 identite = self._IDENTITE_GIT.search(fh.read())
             if identite:
-                content = content.replace("Your Name", identite.group("nom")).replace(
-                    "your@email.com", identite.group("courriel")
+                # La substitution passe par l'expression qui a LU l'identité,
+                # et non par le nom et l'adresse que le gabarit donne en
+                # exemple : changés là-bas, ils ne correspondraient plus, et
+                # la copie repartirait avec l'exemple à la place du courriel
+                # de son auteur. La lambda rend le remplacement littéral,
+                # qu'aucun « \ » du nom ne soit lu comme un renvoi.
+                content = self._IDENTITE_GIT.sub(
+                    lambda _trouve: identite.group(0), content
                 )
             with open(dest_file, "w", encoding="utf-8") as fh:
                 fh.write(content)
@@ -5399,7 +5709,7 @@ class TODO(
             if personalize:
                 name = input(t("Enter your full name: ")).strip()
                 email = input(t("Enter your email: ")).strip()
-                content = content.replace("your@email.com", email)
+                content = content.replace("your@example.com", email)
                 content = content.replace("Your Name", name)
 
             os.makedirs(dest_dir, exist_ok=True)
@@ -5966,6 +6276,12 @@ class TODO(
         from script.todo import auto_ask
 
         lignes = rapport["groups"]["dead_field"]
+        # LE NOMBRE DE LA QUESTION EST CELUI DU DELETE. Le résumé
+        # ci-dessous compte des FICHIERS — il est dédoublonné par
+        # « store_fname » — et la suppression porte sur des LIGNES. Demander
+        # l'accord sur le premier pour effacer le second obtenait un « oui »
+        # sur un chiffre que rien ne reliait au geste.
+        ids = filestore.purge_dead_ids(rapport)
         sql = filestore.purge_dead_sql(rapport)
         if not sql:
             print(f"ℹ️  {t('Nothing to purge.')}")
@@ -5973,8 +6289,16 @@ class TODO(
         print()
         for texte in filestore.summarise(lignes):
             print(f"   {texte}")
+        if len(ids) != len(lignes):
+            # L'ÉCART SE DIT. Sans cette ligne, le résumé et la question
+            # portent deux nombres différents sans que rien n'explique
+            # lequel décide.
+            print(
+                f"   {len(lignes)} {t('file(s) shown')} →"
+                f" {len(ids)} {t('row(s) to delete')}"
+            )
         question = (
-            f"💬 {t('Delete these')} {len(lignes)}"
+            f"💬 {t('Delete these')} {len(ids)}"
             f" {t('attachment row(s) for good?')} (y/N) : "
         )
         if auto_ask.ask(question, default="n").strip().lower() not in (
@@ -6026,6 +6350,7 @@ class TODO(
         ).strip().lower() not in ("y", "yes", "o"):
             print(f"ℹ️  {t('Nothing was moved.')}")
             return False
+        dossier = filestore.nested_dir(rapport)
         deplaces, effaces = 0, 0
         for source, cible in remonter:
             os.makedirs(os.path.dirname(cible), exist_ok=True)
@@ -6034,10 +6359,29 @@ class TODO(
         for source, _cible in doublons:
             os.remove(source)
             effaces += 1
-        dossier = filestore.nested_dir(rapport)
-        if dossier:
-            shutil.rmtree(dossier, ignore_errors=True)
-        print(f"✅ {deplaces} {t('moved up')}, {effaces} {t('duplicate(s) removed')}.")
+        print(
+            f"✅ {deplaces} {t('moved up')}, {effaces}"
+            f" {t('duplicate(s) removed')}."
+        )
+        # ON NOMME, ON N'EFFACE PAS. Le plan ne connaît qu'une forme — un
+        # répertoire de deux caractères, puis des fichiers. Un fichier posé
+        # à la racine du nid, ou un niveau de plus, lui est invisible :
+        # jamais compté, jamais montré, jamais consenti. Le retirer d'un
+        # bloc les emportait, et « ignore_errors » taisait ce qui résistait
+        # pendant que la ligne de succès s'imprimait quand même.
+        restes = filestore.tidy_nested_leftovers(dossier)
+        if restes:
+            print(
+                f"⚠  {len(restes)}"
+                f" {t('file(s) the plan does not cover, left in place:')}"
+            )
+            for chemin in restes[:10]:
+                print(f"     {chemin}")
+            if len(restes) > 10:
+                print(f"     … {len(restes) - 10} {t('more')}")
+            print(f"   {t('Directory:')} {dossier}")
+        elif filestore.drop_empty_tree(dossier):
+            print(f"   {t('Nested directory removed (it was empty).')}")
         return True
 
     def _analyse_offer_install(self, database, rapport):
@@ -6580,7 +6924,7 @@ class TODO(
         if self._is_yes(input(f"💬 {t('Keep the digit count? (y/N): ')}")):
             extra.append("--keep-digits")
         mots = input(
-            f"💬 {t('Python file declaring MOTS (empty for the built-in): ')}"
+            f"💬 {t('JSON file of words (empty for the built-in): ')}"
         ).strip()
         if mots:
             if not os.path.isfile(os.path.expanduser(mots)):
@@ -6658,6 +7002,24 @@ class TODO(
 
         from script.analyse import monitoring
 
+        # CE QUI N'EST PAS TENU, DIT AVANT LE SECRET. L'écran de choix
+        # refuse chaque analyse avec sa raison, mais après la saisie de la
+        # clé d'API, trop tard pour renoncer : le refus vient donc ici,
+        # avant elle. Aucune analyse ne lit une session RPC : elles
+        # descendent dans des tables qu'aucune session n'expose, et la
+        # dernière écrit.
+        if not monitoring.available(monitoring.KIND_LIVE):
+            print(f"\u26a0  {t('No analysis reads a live instance yet.')}")
+            for analyse in monitoring.unavailable(monitoring.KIND_LIVE):
+                print(f"   \u2716 {t(analyse['title'])}")
+                print(f"     {t(analyse['why_not'])}")
+            print()
+            if not self._is_yes(
+                input(t("Connect anyway, to check the credentials? (y/N): "))
+            ):
+                return None
+            print()
+
         base_url = input(t("Instance URL (ex. https://example.com): ")).strip()
         if not base_url:
             return None
@@ -6722,6 +7084,18 @@ class TODO(
                 f"⚠  {t('Not neutralized: this copy can send mail and run')}"
                 f" {t('its crons from this machine.')}"
             )
+
+        # LA MÊME PORTE QUE L'AUTRE CHEMIN INTERACTIF, et elle vit dans une
+        # seule fonction : restaurer DÉTRUIT la base cible, dont le nom est
+        # du texte libre. Ce chemin-ci ne la consultait pas, et une base de
+        # production disparaissait sur une faute de frappe dans le nom par
+        # défaut — pendant que le chemin jumeau refusait la même base.
+        #
+        # APRÈS le suffixe de neutralisation : c'est le nom que db_restore
+        # efface. Garder celui qu'on a tapé protégerait une base que rien
+        # ne touche et laisserait tomber celle qu'on écrase.
+        if not self.db_manager._may_destroy(database):
+            return None
 
         status, _ = self.execute.exec_command_live(
             f"python3 ./script/database/db_restore.py -d {database} "
@@ -7156,11 +7530,51 @@ class TODO(
         if not in_path:
             self.rtk_report_path_warning()
 
-        config_path = os.path.expanduser("~/.config/rtk/config.toml")
-        if os.path.exists(config_path):
+        if self.rtk_global_hook_active():
             print(t("Global auto-rewrite hook: active"))
         else:
             print(t("Global auto-rewrite hook: inactive"))
+
+    # Là où « rtk init --global » écrit : les réglages de l'ASSISTANT, et
+    # non ceux de rtk. Son aide le dit — « add to global assistant config
+    # directory ».
+    RTK_HOOK_SETTINGS = "~/.claude/settings.json"
+    RTK_HOOK_COMMANDE = "rtk hook"
+
+    @classmethod
+    def rtk_global_hook_active(cls, chemin: str = "") -> bool:
+        """Le crochet est-il posé dans les réglages de l'assistant ?
+
+        PAS « ~/.config/rtk/config.toml » : celui-là est la configuration
+        de rtk LUI-MÊME, écrite dès qu'il tourne une fois. Le témoin y
+        répondait donc « actif » à qui n'avait jamais lancé
+        « init --global », et l'écran conseillait de ne rien faire.
+
+        Le fichier est lu en JSON et parcouru : chercher « rtk » dans le
+        texte brut répondrait oui sur un réglage qui le NOMME sans
+        l'appeler — un commentaire, un chemin, une variable.
+        """
+        chemin = os.path.expanduser(chemin or cls.RTK_HOOK_SETTINGS)
+        try:
+            with open(chemin, encoding="utf-8") as fichier:
+                reglages = json.load(fichier)
+        except (OSError, ValueError):
+            return False
+
+        def commandes(noeud):
+            if isinstance(noeud, dict):
+                for valeur in noeud.values():
+                    yield from commandes(valeur)
+            elif isinstance(noeud, list):
+                for valeur in noeud:
+                    yield from commandes(valeur)
+            elif isinstance(noeud, str):
+                yield noeud
+
+        return any(
+            c.strip().startswith(cls.RTK_HOOK_COMMANDE)
+            for c in commandes(reglages)
+        )
 
     def prompt_execute_config(self):
         print(f"🤖 {t('Manage ERPLibre and Odoo configuration!')}")
@@ -7719,6 +8133,11 @@ class TODO(
 
     def generate_config_from_database(self):
         database_name = self.db_manager.select_database()
+        # Même refus, même piège : composé tel quel, « False » devient le
+        # nom de base passé au générateur de configuration.
+        if not database_name:
+            print(t("No database selected."))
+            return False
         str_arg = f"--database {database_name}"
         self.generate_config(add_arg=str_arg)
         return False
@@ -7900,6 +8319,11 @@ class TODO(
 
     def callback_execute_custom_database(self, config):
         database_name = self.db_manager.select_database()
+        # Même refus, troisième porte. Passé tel quel, le faux traverse
+        # jusqu'à la commande, qui cherche une base nommée « False ».
+        if not database_name:
+            print(t("No database selected."))
+            return
         self.prompt_execute_selenium_and_run_db(database_name)
 
     def process_kill_from_port(self):
@@ -8144,6 +8568,12 @@ class TODO(
         status = self.execute.exec_command_live(
             f"{env_prefix}{commande}", source_erplibre=False
         )
+        # L'ÉTAT SUIT LE LANCEMENT, et non l'intention : le code de
+        # sortie de la compilation écrit « Mobile context », que lit
+        # erplibre_state ; une compilation échouée le laisse inactif.
+        from script.version import erplibre_state
+
+        erplibre_state.set_mobile_active(not status)
 
     def _ask_mobile_sources(self, workspace="."):
         """Demande les sources du code que l'APK embarque, et rend

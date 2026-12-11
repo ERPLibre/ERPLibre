@@ -21,16 +21,26 @@ gardent les modes de défaillance d'un hôte Proxmox VE 9.2 :
   répond « not running ».
 """
 
+# Le préfixe /16 exige un réseau privé de cette taille, et le pont du banc
+# est la constante CIDR_PONT_BANC de long_test/setops_banc.py.
+# hygiene-exemple: 10.10.0.1
+# hygiene-exemple: 192.168.212.1
+
 import configparser
 import json
+import os
+import re
 import shlex
+import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
 sys.argv = ["todo.py"]
 from script.proxmox import proxmox_deploy as pve  # noqa: E402
+from script.remote import appliance_ssh  # noqa: E402
 from script.todo.todo import TODO  # noqa: E402
 from script.todo.todo_i18n import t  # noqa: E402
 
@@ -297,6 +307,22 @@ class TestLesChoix(unittest.TestCase):
         )
         self.assertEqual(100, pve.next_vmid([]))
 
+    def test_a_reserved_vmid_is_skipped_like_a_taken_one(self):
+        """Un VMID qu'un plan Set-OPS DÉCLARE n'existe pas encore sur
+        l'hôte : le prendre poserait une VM là où la flotte veut la sienne,
+        et la collision ne se verrait qu'au déploiement du moteur."""
+        self.assertEqual(101, pve.next_vmid([{"vmid": 100}], reserves={100}))
+        self.assertEqual(
+            103, pve.next_vmid([{"vmid": 100}], reserves={101, 102})
+        )
+
+    def test_a_reservation_out_of_the_way_changes_nothing(self):
+        self.assertEqual(100, pve.next_vmid([], reserves={999999999}))
+
+    def test_what_is_not_a_whole_number_is_not_a_reservation(self):
+        """Une réserve illisible ne doit pas décaler le choix en silence."""
+        self.assertEqual(100, pve.next_vmid([], reserves={"100", None}))
+
     def test_the_storage_is_the_freest_active_one(self):
         st = pve.parse_storages(PVESM)
         self.assertEqual("local", pve.pick_storage(st))
@@ -376,9 +402,56 @@ class TestLesCommandes(unittest.TestCase):
         self.assertNotIn("rm", args)
 
     def test_destroy_stops_first_and_purges(self):
-        cmds = pve.destroy_cmds(100)
-        self.assertIn("qm stop 100", cmds[0])
-        self.assertIn("--purge 1", cmds[1])
+        cmd = pve.destroy_cmd(100, "vm-essai")
+        self.assertLess(cmd.index("qm stop 100"), cmd.index("qm destroy"))
+        self.assertIn("--purge 1", cmd)
+
+    def test_destroy_refuses_before_it_destroys(self):
+        """Le VMID adresse, le nom prouve : un VMID libéré est RÉATTRIBUÉ,
+        et détruire « le 101 » d'un écran d'il y a trois questions détruit
+        ce qui porte le 101 maintenant — disques et sauvegardes compris."""
+        cmd = pve.destroy_cmd(101, "vm-essai")
+        self.assertLess(cmd.index("REFUS"), cmd.index("qm destroy"))
+        self.assertIn("vm-essai", cmd)
+
+    def test_destroy_is_one_string_and_not_two(self):
+        """Rendues en deux morceaux, elles étaient jouées dans DEUX shells
+        distants : le « exit 1 » du garde ne fermait que le premier, et la
+        destruction partait quand même."""
+        cmd = pve.destroy_cmd(101, "vm-essai")
+        self.assertIsInstance(cmd, str)
+        self.assertLess(cmd.index("exit 1"), cmd.index("qm stop"))
+
+    def test_destroy_without_purge_keeps_the_disks(self):
+        """Contrôle positif : « --purge » était inconditionnel côté menu,
+        et « --destroy-unreferenced-disks » l'était tout à fait."""
+        cmd = pve.destroy_cmd(101, "vm-essai", purge=False)
+        self.assertNotIn("--purge", cmd)
+        self.assertNotIn("--destroy-unreferenced-disks", cmd)
+
+    def test_destroy_does_not_write_the_suite_itself(self):
+        """Deux copies divergent, et c'est celle du menu qui perdrait le
+        garde. Le corps vient du verbe partagé."""
+        import ast
+        import os
+
+        racine = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        chemin = os.path.join(racine, "script", "proxmox", "proxmox_deploy.py")
+        with open(chemin, encoding="utf-8") as fichier:
+            arbre = ast.parse(fichier.read())
+        corps = [
+            noeud
+            for noeud in ast.walk(arbre)
+            if isinstance(noeud, ast.FunctionDef)
+            and noeud.name == "destroy_cmd"
+        ][0]
+        appels = [
+            noeud.func.attr
+            for noeud in ast.walk(corps)
+            if isinstance(noeud, ast.Call)
+            and isinstance(noeud.func, ast.Attribute)
+        ]
+        self.assertIn("pve_delete_suite", appels)
 
     def test_the_image_is_fetched_once_on_the_host(self):
         cmd = pve.image_fetch_cmd("https://x/deb.qcow2", "deb.qcow2")
@@ -437,6 +510,10 @@ class TestLesCommandes(unittest.TestCase):
         cmd = pve.image_fetch_cmd("https://x/deb.qcow2", "deb.qcow2", sha256="ab" * 32)
         self.assertIn("false;", cmd)
 
+    # Un nom de lien montant qui ne peut pas apparaître par accident dans une
+    # commande : l'épreuve compte SES occurrences.
+    MONTANT = "enp7s0banc"
+
     def test_the_internal_bridge_never_touches_a_physical_nic(self):
         """Le point le plus important de ce module : ajouter l'interface au
         pont déplace l'adresse de l'hôte et coupe la session SSH — à distance,
@@ -448,10 +525,94 @@ class TestLesCommandes(unittest.TestCase):
         self.assertIn("MASQUERADE", joint)
         self.assertIn("ip_forward", joint)
 
-    def test_the_bridge_stanza_is_added_only_once(self):
-        cmds = pve.bridge_setup_cmds()
-        self.assertIn("grep -qE", cmds[0])
-        self.assertIn("||", cmds[0])
+    def test_the_uplink_is_named_only_as_an_iptables_output(self):
+        """MESURÉ SUR CHAQUE OCCURRENCE, et non sur une orthographe. Le garde
+        d'à côté n'interdit qu'une façon d'enrôler la carte ; cette fonction en
+        connaît une seconde — son repli monte le pont à la main, où un « ip link
+        set <montant> master <pont> » asservirait la carte physique sans qu'un
+        seul « bridge-ports » apparaisse. La catastrophe est la même : l'adresse
+        de l'hôte se déplace et la session ssh tombe, à distance, sans retour.
+
+        La seule place légitime du lien montant est la sortie d'une règle de
+        NAT. Tout autre usage, connu ou à venir, fait rougir."""
+        for vlan in (False, True):
+            joint = "\n".join(
+                pve.bridge_setup_cmds(uplink=self.MONTANT, vlan_aware=vlan)
+            )
+            self.assertIn(self.MONTANT, joint)
+            for prise in re.finditer(re.escape(self.MONTANT), joint):
+                avant = joint[max(0, prise.start() - 3) : prise.start()]
+                with self.subTest(vlan=vlan, avant=avant):
+                    self.assertEqual("-o ", avant)
+
+    def test_no_uplink_means_the_name_appears_nowhere(self):
+        self.assertNotIn(
+            self.MONTANT, "\n".join(pve.bridge_setup_cmds(uplink=""))
+        )
+
+    def test_the_idempotence_test_matches_what_the_command_adds(self):
+        """Mesuré sur l'EFFET, non sur « grep -qE » et « || » recopiés du
+        source : un motif rendu incapable de trouver la strophe qu'il ajoute
+        laissait le garde vert, et « /etc/network/interfaces » accumulait des
+        « auto vmbr0 » en double. Une réécriture équivalente en « if ! … ; then
+        … ; fi » le faisait rougir à tort."""
+        cas = [
+            (nom, vlan)
+            for nom in ("vmbr0", "vmbr42")
+            for vlan in (False, True)
+        ]
+        for nom, vlan in cas:
+            with self.subTest(nom=nom, vlan=vlan):
+                cmds = pve.bridge_setup_cmds(nom=nom, vlan_aware=vlan)
+                pose = next(c for c in cmds if "/etc/network/interfaces" in c)
+                motif = re.search(r"grep -qE '([^']+)'", pose)
+                self.assertIsNotNone(motif, pose)
+                self.assertIsNotNone(
+                    re.search(motif.group(1), f"auto {nom}", re.M),
+                    (motif.group(1), nom),
+                )
+
+    def test_the_bridge_is_not_vlan_aware_unless_asked(self):
+        """CE QUI PROTÈGE LES USAGES DÉJÀ POSÉS DESSUS. Un pont qui devient
+        conscient des VLAN filtre ce qu'il laissait passer, et le labo de
+        développement imbriqué n'a pas demandé ce changement."""
+        joint = "\n".join(pve.bridge_setup_cmds())
+        self.assertNotIn("bridge-vlan-aware", joint)
+        self.assertNotIn("bridge-vids", joint)
+
+    def test_asking_for_it_declares_both_lines(self):
+        """Une carte de VM taguée sur un pont qui ne l'est pas démarre et reste
+        injoignable : la panne ne se voit ni à la création, ni dans un code de
+        retour."""
+        joint = "\n".join(pve.bridge_setup_cmds(vlan_aware=True))
+        self.assertIn("bridge-vlan-aware yes", joint)
+        self.assertIn("bridge-vids", joint)
+
+    def test_the_vid_range_leaves_the_native_vlan_out(self):
+        """Le VID 1 est le VLAN natif, non tagué : l'annoncer ferait passer le
+        trafic sans étiquette pour du trafic étiqueté 1."""
+        joint = "\n".join(pve.bridge_setup_cmds(vlan_aware=True))
+        plage = re.search(r"bridge-vids (\d+)-(\d+)", joint)
+        self.assertIsNotNone(plage, joint)
+        bas, haut = int(plage.group(1)), int(plage.group(2))
+        self.assertEqual(2, bas)
+        self.assertEqual(pve.VLAN_MAX, haut)
+
+    def test_the_vid_range_covers_what_the_engine_derives(self):
+        """Le moteur Set-OPS dérive ses VLAN au-dessus de 1000 et sous la borne
+        du 802.1Q ; une plage plus courte refuserait celles du haut."""
+        self.assertEqual(4094, pve.VLAN_MAX)
+        joint = "\n".join(pve.bridge_setup_cmds(vlan_aware=True))
+        bas, haut = re.search(r"bridge-vids (\d+)-(\d+)", joint).groups()
+        self.assertLessEqual(int(bas), 1000)
+        self.assertGreaterEqual(int(haut), 4094)
+
+    def test_a_vlan_aware_bridge_still_touches_no_physical_nic(self):
+        joint = "\n".join(
+            pve.bridge_setup_cmds(uplink="enp1s0", vlan_aware=True)
+        )
+        self.assertIn("bridge-ports none", joint)
+        self.assertNotIn("bridge-ports enp1s0", joint)
 
     def test_an_internal_bridge_gets_a_static_address(self):
         """Aucun DHCP n'y répondrait : la VM resterait muette."""
@@ -477,6 +638,176 @@ class TestLesCommandes(unittest.TestCase):
             pve.ip_from_ipconfig("ip=10.10.10.150/24,gw=10.10.10.1"),
         )
         self.assertEqual("", pve.ip_from_ipconfig("ip=dhcp"))
+
+
+class TestLesBatisseursDeCommandeDeGestion(unittest.TestCase):
+    """Cinq fonctions composent une commande pour un shell ROOT distant.
+
+    Aucune n'avait d'épreuve. Elles ne décident rien et n'affichent rien —
+    c'est justement ce qui les rend éprouvables sans hôte, et ce qui rendait
+    leur absence de couverture facile à ne pas voir.
+
+    Ce qui se vérifie ici n'est pas l'orthographe d'une chaîne, qui ne vaut
+    qu'une relecture : ce sont les INVARIANTS QUI TRAVERSENT LES MODULES —
+    un réglage posé à la création dont une action de gestion dépend des mois
+    plus tard, et les valeurs qui, interpolées, arriveraient dans ce shell.
+    """
+
+    def test_the_serial_console_needs_what_creation_lays_down(self):
+        """« qm terminal » ouvre serial0. Retirer « --serial0 » de la
+        création laisserait cette action échouer sur des VM neuves
+        seulement, longtemps après le changement qui l'a cassée."""
+        spec = {
+            "name": "vm-essai",
+            "memory": 2048,
+            "vcpus": 2,
+            "disk": "12G",
+            "storage": "local",
+            "bridge": "vmbr0",
+            "image": "debian-13-genericcloud-amd64.qcow2",
+            "sshkey_path": "/root/.ssh/erplibre-deploy.pub",
+            "ipconfig": "ip=dhcp",
+        }
+        # Le lien est à SENS UNIQUE et ne se voit dans aucune signature :
+        # la commande de console ne nomme pas le périphérique, elle ouvre
+        # celui que la création a posé. C'est donc le côté création qui se
+        # tient ici — le seul des deux qui puisse casser l'autre.
+        creation = "\n".join(pve.create_cmds(100, spec))
+        self.assertIn("--serial0 socket", creation)
+        self.assertIn("--vga serial0", creation)
+        self.assertEqual("qm terminal 100", pve.console_cmd(100))
+
+    def test_the_guest_ip_needs_the_agent_creation_enables(self):
+        """L'adresse se demande à l'agent invité ; sans « --agent » à la
+        création, la commande rend une erreur de l'outil plutôt qu'une
+        adresse, et l'on cherche du côté du réseau."""
+        spec = {
+            "name": "vm-essai",
+            "memory": 2048,
+            "vcpus": 2,
+            "disk": "12G",
+            "storage": "local",
+            "bridge": "vmbr0",
+            "image": "debian-13-genericcloud-amd64.qcow2",
+            "sshkey_path": "/root/.ssh/erplibre-deploy.pub",
+            "ipconfig": "ip=dhcp",
+        }
+        self.assertIn("--agent", "\n".join(pve.create_cmds(100, spec)))
+        self.assertIn("guest cmd", pve.guest_ip_cmd(100))
+
+    def test_the_vmid_is_a_number_everywhere(self):
+        """Le seul jeton interpolé dans ces commandes vient de « qm list »,
+        où il est converti en entier derrière un contrôle de chiffres. Le
+        vérifier ici plutôt que de s'en souvenir : ces fonctions sont
+        publiques et le prochain appelant ne lira pas l'analyseur."""
+        vmid = pve.parse_qm_list("100 nom running 2048 disque 1234")[0]["vmid"]
+        self.assertIsInstance(vmid, int)
+        for commande in (
+            pve.status_cmd(vmid),
+            pve.console_cmd(vmid),
+            pve.guest_ip_cmd(vmid),
+            pve.resize_cmd(vmid, "+10G"),
+        ):
+            with self.subTest(commande=commande):
+                self.assertIn(" 100", commande)
+
+    def test_nothing_shell_special_survives_the_size_check(self):
+        """La taille est la SEULE valeur saisie qui entre dans ces
+        commandes. Le contrôle vit chez l'appelant ; l'épreuve tient ce
+        qu'il laisse passer, parce qu'un second appelant le recopiera."""
+        motif = re.compile(r"^\+?\d+[MGT]$")
+        for refuse in (
+            "10G; rm -rf /",
+            "$(id)",
+            "`id`",
+            "10G && reboot",
+            "10G\nreboot",
+            "",
+            "10",
+            "-5G",
+        ):
+            with self.subTest(saisie=refuse):
+                self.assertIsNone(motif.match(refuse.strip()))
+        for accepte in ("+10G", "40G", "512M", "2T"):
+            with self.subTest(saisie=accepte):
+                self.assertIsNotNone(motif.match(accepte))
+
+    def test_resize_never_builds_a_shrink_of_its_own(self):
+        """Proxmox refuse de rétrécir, et le dire AVANT évite de croire à
+        une panne de l'outil. La fonction ne compose donc rien qui
+        prétende le faire — elle recopie ce qu'on lui donne."""
+        self.assertEqual("qm resize 7 scsi0 +10G", pve.resize_cmd(7, "+10G"))
+        self.assertEqual(
+            "qm resize 7 virtio0 40G", pve.resize_cmd(7, "40G", "virtio0")
+        )
+
+    def test_the_orphan_sweep_lists_and_never_erases(self):
+        """« On les LISTE, on n'efface rien sans demander. » Un « rm » ou un
+        « pvesm free » glissé là effacerait des disques à la lecture d'un
+        écran d'inventaire."""
+        commande = pve.orphan_disks_cmd()
+        self.assertIn("pvesm list", commande)
+        for destructeur in ("rm ", "free", "destroy", "delete", "wipe"):
+            with self.subTest(mot=destructeur):
+                self.assertNotIn(destructeur, commande)
+
+    def test_the_verbose_status_asks_for_more_than_the_list_shows(self):
+        """« qm list » rend cinq colonnes ; le détail d'UNE machine demande
+        « --verbose », sans quoi cette action redirait ce qu'on vient de
+        lire."""
+        self.assertIn("--verbose", pve.status_cmd(100))
+
+
+class TestLeModeDEmploiNeCompteNiNeNumerote(unittest.TestCase):
+    """Une page qui compte des entrées de menu, ou qui en désigne une par
+    son rang, vieillit au premier ajout — et sans un mot.
+
+    Les deux sont arrivés ici : « les dix-sept entrées de QEMU/KVM » quand
+    le menu en portait vingt, et « l'entrée 13 écrit ~/.ssh/config » dans
+    la même phrase. Le lecteur n'a aucun moyen de savoir que le compte a
+    bougé ; la page reste parfaitement lisible.
+
+    Le contrôle porte sur la SOURCE bilingue et sur chaque langue : une
+    moitié corrigée laisserait l'autre mentir.
+    """
+
+    CHIFFRES = (
+        r"\d+",
+        "dix-sept|dix-huit|dix-neuf|vingt|seize|quinze",
+        "seventeen|eighteen|nineteen|twenty|sixteen|fifteen",
+    )
+
+    @classmethod
+    def moities(cls):
+        import pathlib
+
+        racine = pathlib.Path(__file__).resolve().parents[1]
+        chemin = racine / "script" / "proxmox" / "README.base.md"
+        source = chemin.read_text(encoding="utf-8")
+        anglais, _sep, francais = source.partition("<!-- [fr] -->")
+        return (("en", anglais), ("fr", francais))
+
+    def test_it_counts_no_menu_entry(self):
+        # Jusqu'à trois mots entre le nombre et « entrées » : le compte
+        # s'écrit « les vingt entrées de QEMU/KVM » comme « the twenty
+        # QEMU/KVM entries ». Exiger l'adjacence laisse passer la
+        # seconde forme.
+        motif = re.compile(
+            r"(%s)((\s+|\s*/\s*)[\w./-]+){0,3}\s+(entries|entrées)"
+            % "|".join(self.CHIFFRES),
+            re.IGNORECASE,
+        )
+        for langue, moitie in self.moities():
+            with self.subTest(langue=langue):
+                self.assertEqual([], motif.findall(moitie))
+
+    def test_it_points_at_no_entry_by_its_rank(self):
+        """Insérer une entrée au-dessus décale la cible, et la page
+        continue d'envoyer au même rang."""
+        motif = re.compile(r"(entry|entrée)\s+\d+", re.IGNORECASE)
+        for langue, moitie in self.moities():
+            with self.subTest(langue=langue):
+                self.assertEqual([], motif.findall(moitie))
 
 
 class TestLePrivilege(unittest.TestCase):
@@ -526,8 +857,8 @@ class TestChoixDeLHote(unittest.TestCase):
             "The authenticity of host '10.0.0.1' can't be established.",
             "No ED25519 host key is known for 10.0.0.1",
         ):
-            self.assertTrue(TODO._pve_hostkey_missing(texte), texte)
-        self.assertFalse(TODO._pve_hostkey_missing("Permission denied"))
+            self.assertTrue(appliance_ssh.hostkey_missing(texte), texte)
+        self.assertFalse(appliance_ssh.hostkey_missing("Permission denied"))
 
     def _confirm(self, reponses):
         """reponses : [(code, sortie)] pour chaque appel à pve.run."""
@@ -581,16 +912,6 @@ class TestChoixDeLHote(unittest.TestCase):
         host, sortie = self._confirm([(127, AVERTISSEMENT), (0, AVERTISSEMENT)])
         self.assertIsNone(host)
         self.assertNotIn("Permanently added", sortie)
-
-    def test_only_the_lines_that_teach_something_are_kept(self):
-        self.assertEqual(
-            TODO._pve_clean_output(
-                AVERTISSEMENT + "\nbash: pveversion: command not found\n"
-            ),
-            ["bash: pveversion: command not found"],
-        )
-        self.assertEqual(TODO._pve_clean_output(AVERTISSEMENT), [])
-        self.assertEqual(TODO._pve_clean_output(""), [])
 
     def test_the_install_hint_pipes_the_repo_script(self):
         # Le script est autonome : « bash -s » suffit, rien à copier d'abord.
@@ -1167,7 +1488,10 @@ class TestLeRepliQuiNeCoupePasLaLigne(unittest.TestCase):
     def test_the_fallback_builds_the_bridge_itself(self):
         derniere = pve.bridge_setup_cmds(cidr="10.10.20.1/24", uplink="eth0")[-1]
         self.assertIn("ifup vmbr0 ||", derniere)
-        self.assertIn("ip link add vmbr0 type bridge", derniere)
+        self.assertIn(
+            f"ip link add vmbr0 address {pve.mac_du_pont('vmbr0')} type bridge",
+            derniere,
+        )
         self.assertIn("ip addr add 10.10.20.1/24 dev vmbr0", derniere)
         self.assertIn("ip link set vmbr0 up", derniere)
 
@@ -1186,19 +1510,108 @@ class TestLeRepliQuiNeCoupePasLaLigne(unittest.TestCase):
         import subprocess
 
         derniere = pve.bridge_setup_cmds(cidr="10.10.20.1/24", uplink="eth0")[-1]
-        bouchons = (
-            'ip() { [ "$1 $2" = "link show" ] && return 1; return 0; }\n'
-            "iptables() { return 1; }\n"
-            "ifup() { return 1; }\n"
-            "mkdir() { :; }\n"
-        )
         res = subprocess.run(
-            ["bash", "-c", bouchons + derniere],
+            ["bash", "-c", BOUCHONS_IP + "ifup() { return 1; }\n" + derniere],
             capture_output=True,
             text=True,
             timeout=30,
         )
         self.assertEqual(res.stderr, "", res.stderr)
+        self.assertEqual(0, res.returncode)
+
+
+# UN `ip` À ÉTAT : l'interface est absente, puis créée éteinte, puis montée,
+# selon ce que la commande lui demande. `ip -o link show` imprime les drapeaux
+# comme le vrai ; c'est eux que le constat lit.
+BOUCHONS_IP = (
+    "etat=absent\n"
+    "ip() {\n"
+    '  case "$*" in\n'
+    '    "link show "*) [ "$etat" != absent ] ;;\n'
+    '    "-o link show "*) [ "$etat" = absent ] && return 1;'
+    ' [ "$etat" = up ] && f=BROADCAST,UP,LOWER_UP || f=BROADCAST;'
+    ' echo "7: x: <$f> mtu 1500" ;;\n'
+    '    "link add "*) etat=eteinte ;;\n'
+    '    "link set "*" up") [ "$ip_refuse_up" = 1 ] && return 2; etat=up ;;\n'
+    "    *) return 0 ;;\n"
+    "  esac\n"
+    "}\n"
+    "iptables() { return 1; }\n"
+    "mkdir() { :; }\n"
+)
+
+
+class TestLeMontageSeConstate(unittest.TestCase):
+    """ifup rend 0 en laissant une interface de VLAN ÉTEINTE quand son pont
+    n'a plus d'adresse MAC : sans constat, la passerelle d'une flotte est
+    dite posée et la flotte reste injoignable sans que rien ne nomme
+    l'interface."""
+
+    def joue(self, derniere, avant):
+        import subprocess
+
+        return subprocess.run(
+            ["bash", "-c", BOUCHONS_IP + avant + derniere],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+
+    def lignes(self):
+        return {
+            "pont": pve.bridge_setup_cmds(cidr="10.10.20.1/24")[-1],
+            "vlan": pve.svi_setup_cmds("vmbr9", 140, "198.51.100.1/24")[-1],
+        }
+
+    def test_an_ifup_that_leaves_it_down_fails_and_names_it(self):
+        """Le défaut d'origine : ifup rend 0, l'interface reste éteinte."""
+        for sorte, derniere in self.lignes().items():
+            with self.subTest(sorte=sorte):
+                vu = self.joue(
+                    derniere, "etat=eteinte\nifup() { return 0; }\n"
+                )
+                self.assertNotEqual(0, vu.returncode)
+                self.assertIn("pas montée", vu.stderr)
+
+    def test_an_interface_that_came_up_passes(self):
+        """Contrôle positif : un constat qui refuse tout passerait l'épreuve
+        ci-dessus."""
+        for sorte, derniere in self.lignes().items():
+            with self.subTest(sorte=sorte):
+                vu = self.joue(derniere, "etat=up\nifup() { return 0; }\n")
+                self.assertEqual(0, vu.returncode, vu.stderr)
+
+    def test_a_fallback_the_kernel_refuses_to_raise_fails_too(self):
+        """Le repli manuel est jugé de la même façon : « ip link set up »
+        refusé — ce que fait le noyau sur une MAC nulle — ne passe pas."""
+        vu = self.joue(
+            self.lignes()["vlan"],
+            "ip_refuse_up=1\nifup() { return 1; }\n",
+        )
+        self.assertNotEqual(0, vu.returncode)
+
+
+class TestLaMacDuPontInterne(unittest.TestCase):
+    """Un pont sans port physique prend la MAC de ses VM ; la dernière partie,
+    la sienne tombe à zéro, et ses interfaces de VLAN ne montent plus."""
+
+    def test_the_stanza_declares_it(self):
+        texte = "\n".join(pve.bridge_setup_cmds(nom="vmbr9", vlan_aware=True))
+        self.assertIn(f"hwaddress {pve.mac_du_pont('vmbr9')}", texte)
+
+    def test_it_is_locally_administered_and_unicast(self):
+        premier = int(pve.mac_du_pont("vmbr9").split(":")[0], 16)
+        self.assertTrue(premier & 0x02)
+        self.assertFalse(premier & 0x01)
+
+    def test_it_is_the_same_at_every_pose_and_differs_per_bridge(self):
+        self.assertEqual(pve.mac_du_pont("vmbr9"), pve.mac_du_pont("vmbr9"))
+        self.assertNotEqual(pve.mac_du_pont("vmbr9"), pve.mac_du_pont("vmbr8"))
+
+    def test_it_has_the_form_ifupdown2_takes(self):
+        self.assertRegex(
+            pve.mac_du_pont("vmbr9"), r"^([0-9a-f]{2}:){5}[0-9a-f]{2}$"
+        )
 
 
 class TestPourquoiAucunStockage(unittest.TestCase):
@@ -1504,9 +1917,9 @@ class TestReparerEtcHosts(unittest.TestCase):
         « autre-machine » de la précédente : le nom du nœud résoudrait alors
         vers l'adresse d'une AUTRE machine. awk émet un saut de ligne par
         enregistrement, donc il normalise."""
-        vu = self._joue("127.0.0.1 localhost\n127.0.1.1 pve\n192.168.1.9 autre-machine")
+        vu = self._joue("127.0.0.1 localhost\n127.0.1.1 pve\n192.0.2.9 autre-machine")
         self.assertEqual(vu["verdicts"], ["HOSTS-OK"] * 3)
-        self.assertIn("192.168.1.9 autre-machine", vu["lignes"])
+        self.assertIn("192.0.2.9 autre-machine", vu["lignes"])
         self.assertIn("10.10.10.150\tpve\t# erplibre-hosts", vu["lignes"])
         self.assertTrue(vu["brut"].endswith("\n"))
 
@@ -1837,6 +2250,319 @@ class TestConstaterLeMontage(unittest.TestCase):
 
     def test_a_mount_that_never_comes_is_absent(self):
         self.assertEqual(self._attends(False)["verdict"], "ABSENT")
+
+
+class TestLeReleveDesReseauxDeLHote(unittest.TestCase):
+    """Le choix du réseau interne lit le CODE du relevé, pas sa seule sortie.
+
+    Un relevé qui échoue ne contient aucun réseau, donc `parse_used_nets`
+    n'en trouve aucun, donc « rien n'est pris », donc le PREMIER candidat
+    est rendu — celui que l'hôte utilise peut-être déjà. Le poser sur le
+    pont rend tout le /24 local : la passerelle devient injoignable et la
+    machine s'isole au milieu de la commande qui la configure.
+
+    Les deux échecs sont nommés SÉPARÉMENT. Ils mènent au même refus mais
+    pas au même geste : libérer un réseau, ou chercher pourquoi la commande
+    distante a cédé.
+    """
+
+    def menu(self, code, sortie):
+        """Un TODO nu dont le relevé distant rend ce couple, et qui note la
+        commande réellement partie."""
+        todo = TODO.__new__(TODO)
+        self.vu = {}
+        self.addCleanup(setattr, pve, "run", pve.run)
+        pve.run = lambda host, remote, timeout=120, entree=None: (
+            self.vu.update(remote=remote) or (code, sortie)
+        )
+        return todo
+
+    def test_a_survey_that_failed_yields_no_network_at_all(self):
+        """Le défaut lui-même : sans lecture du code, le premier candidat
+        sortait d'ici."""
+        todo = self.menu(255, "timeout")
+        cidr, raison = todo._pve_internal_cidr({"target": "c@h.example"})
+        self.assertEqual("", cidr)
+        self.assertIn(t("Could not read the networks this host uses."), raison)
+
+    def test_a_full_host_says_the_other_thing(self):
+        """Le même refus, une autre raison, un autre geste. Un préfixe plus
+        large qu'un /24 écarte tous les candidats d'un coup."""
+        pris = "\n".join(f"1: x inet {c}" for c in pve.INTERNAL_CANDIDATES)
+        todo = self.menu(0, pris)
+        cidr, raison = todo._pve_internal_cidr({"target": "c@h.example"})
+        self.assertEqual("", cidr)
+        self.assertEqual(
+            t("No free subnet left for an internal bridge."), raison
+        )
+
+    def test_a_survey_that_succeeded_picks_a_free_one(self):
+        """Contrôle positif : refuser toujours passerait les deux autres."""
+        todo = self.menu(0, "1: lo inet 127.0.0.1/8")
+        cidr, raison = todo._pve_internal_cidr({"target": "c@h.example"})
+        self.assertEqual("", raison)
+        self.assertTrue(cidr)
+
+    def test_no_bridge_is_built_on_a_survey_that_failed(self):
+        """Le refus doit atteindre le GESTE, pas seulement le relevé."""
+        todo = self.menu(255, "timeout")
+        todo._pve_uplink = lambda: ""
+        # L'hôte est MÉMORISÉ, pas passé : le geste le relit lui-même.
+        todo._pve_host = lambda ask=True: {"target": "c@h.example"}
+        todo._pve_nat_reason = lambda host: ""
+        pont, raison = todo._pve_make_internal_bridge()
+        self.assertEqual("", pont)
+        self.assertIn(t("Could not read the networks this host uses."), raison)
+        # Le relevé est la SEULE commande partie : rien n'a été écrit sur
+        # l'hôte.
+        self.assertEqual(pve.USED_NETS_CMD, self.vu["remote"])
+
+
+class TestLePontRefusePlutotQueDeBatir(unittest.TestCase):
+    """UN CONSTRUCTEUR DE COMMANDES QUI NE PEUT PAS BÂTIR REFUSE. Ce chemin pose
+    le réseau d'un hyperviseur : un nom vide y écrivait une strophe « auto » sans
+    interface, que l'hôte recharge en silence, et un CIDR vide levait une erreur
+    d'indice depuis un découpage fait avant qu'on sache s'il sert."""
+
+    VALIDE = {"nom": "vmbr42", "cidr": "192.0.2.1/24"}
+
+    def test_a_valid_pair_still_builds(self):
+        """Le contrôle positif : sans lui, un constructeur qui refuse toujours
+        passerait tous les refus ci-dessous."""
+        self.assertNotEqual([], pve.bridge_setup_cmds(**self.VALIDE))
+
+    def test_it_refuses_rather_than_raise(self):
+        """LA PROPRIÉTÉ : aucune entrée ne fait LEVER. Une exception d'indice
+        remplaçait le verdict d'un geste lancé sur un hyperviseur."""
+        for change in (
+            {"nom": ""},
+            {"nom": "   "},
+            {"cidr": ""},
+            {"cidr": None},
+            {"cidr": "pas-un-cidr"},
+            {"cidr": "192.0.2.1"},
+            {"cidr": "192.0.2.1/99"},
+            {"cidr": "300.1.1.1/24"},
+        ):
+            with self.subTest(**change):
+                self.assertEqual(
+                    [], pve.bridge_setup_cmds(**{**self.VALIDE, **change})
+                )
+
+    def test_an_explicit_prefix_is_required(self):
+        """Sans préfixe, la dérivation le suppose à /32 et la strophe sort avec
+        une adresse sans masque, qu'« inet static » refuse."""
+        self.assertEqual(
+            [], pve.bridge_setup_cmds(nom="vmbr42", cidr="192.0.2.1")
+        )
+
+    def test_the_masqueraded_network_follows_the_prefix(self):
+        """LE RÉSEAU EST DÉRIVÉ, non recomposé. Remplacer le dernier octet par
+        zéro est juste en /24 et faux dès que le préfixe ne tombe pas sur un
+        octet : en /25, une adresse de la moitié haute faisait masquer la
+        moitié basse — donc les VM du pont ne sortaient pas."""
+        for cidr, attendu in (
+            ("10.10.10.1/24", "10.10.10.0/24"),
+            ("10.10.10.130/25", "10.10.10.128/25"),
+            ("10.10.10.1/25", "10.10.10.0/25"),
+            ("10.10.0.1/16", "10.10.0.0/16"),
+        ):
+            with self.subTest(cidr=cidr):
+                joint = "\n".join(
+                    pve.bridge_setup_cmds(cidr=cidr, uplink="eth0")
+                )
+                self.assertIn(attendu, joint)
+
+    def test_the_two_halves_of_a_slash_25_do_not_mix(self):
+        """Le contrôle positif du précédent : sans lui, une dérivation qui
+        rendrait toujours la moitié basse passerait pour la moitié haute."""
+        basse = "\n".join(
+            pve.bridge_setup_cmds(cidr="10.10.10.1/25", uplink="eth0")
+        )
+        self.assertNotIn("10.10.10.128/25", basse)
+
+
+class TestLInterfaceRouteeDuneVlan(unittest.TestCase):
+    """Un pont conscient des VLAN sépare les domaines de diffusion mais ne ROUTE
+    rien : une VM dont la carte est étiquetée démarre dans un domaine où aucune
+    adresse ne répond, sa passerelle reste muette, et elle ne joint que ses
+    voisines de la même étiquette. La panne ressemble à un pare-feu."""
+
+    def cmds(self, **change):
+        champs = dict(pont="vmbr9", vlan=140, cidr="198.51.100.1/24")
+        champs.update(change)
+        return pve.svi_setup_cmds(**champs)
+
+    def motif(self, cmds):
+        pose = next(c for c in cmds if "grep -qE" in c)
+        return re.search(r"grep -qE '([^']+)'", pose).group(1)
+
+    def test_the_interface_is_named_after_bridge_and_vid(self):
+        joint = "\n".join(self.cmds())
+        self.assertIn("vmbr9.140", joint)
+
+    def test_the_dot_of_the_name_is_escaped_in_the_pattern(self):
+        """LA PROPRIÉTÉ : un point est un JOKER dans une expression régulière.
+        Non échappé, le motif reconnaîtrait un nom voisin dont seul ce caractère
+        diffère, et la strophe ne serait JAMAIS ajoutée."""
+        motif = self.motif(self.cmds())
+        self.assertIsNotNone(re.search(motif, "auto vmbr9.140", re.M))
+        self.assertIsNone(re.search(motif, "auto vmbr9X140", re.M))
+
+    def test_the_bridge_does_not_see_its_own_vlan_interface(self):
+        """Sinon poser le pont après son SVI serait sauté, et le pont n'aurait
+        jamais sa strophe."""
+        motif = self.motif(pve.bridge_setup_cmds("vmbr9", "192.0.2.1/24"))
+        self.assertIsNone(re.search(motif, "auto vmbr9.140", re.M))
+
+    def test_the_parent_device_is_declared(self):
+        """Déclaré plutôt que deviné du nom : un humain qui relit le fichier ne
+        devrait pas avoir à le déduire."""
+        self.assertIn("vlan-raw-device vmbr9", "\n".join(self.cmds()))
+
+    def test_the_native_vlan_is_refused(self):
+        """Le VID 1 est le VLAN natif, non étiqueté : lui poser une interface
+        routée dédoublerait l'adresse que le pont porte déjà."""
+        self.assertEqual([], self.cmds(vlan=1))
+
+    def test_a_vid_outside_the_standard_is_refused(self):
+        for vlan in (0, 1, 4095, 9999, -1, "x", None):
+            with self.subTest(vlan=vlan):
+                self.assertEqual([], self.cmds(vlan=vlan))
+
+    def test_it_refuses_without_a_bridge_or_a_prefix(self):
+        for change in (
+            {"pont": ""},
+            {"pont": "   "},
+            {"cidr": "198.51.100.1"},
+            {"cidr": ""},
+            {"cidr": None},
+            {"cidr": "pas-un-reseau/24"},
+        ):
+            with self.subTest(**change):
+                self.assertEqual([], self.cmds(**change))
+
+    def test_a_valid_set_does_build(self):
+        """Le contrôle positif : sans lui, un constructeur qui refuse toujours
+        passerait tous les refus ci-dessus."""
+        self.assertNotEqual([], self.cmds())
+
+    def test_the_masqueraded_network_is_that_of_the_zone(self):
+        joint = "\n".join(self.cmds(uplink="eth0"))
+        self.assertIn("198.51.100.0/24", joint)
+        self.assertNotIn("198.51.100.1/24'", joint.split("POSTROUTING")[-1])
+
+    def test_no_masquerading_without_an_uplink(self):
+        """Le contrôle positif du précédent : sans montant, rien à masquer."""
+        self.assertNotIn("MASQUERADE", "\n".join(self.cmds()))
+
+    def test_the_manual_fallback_creates_a_vlan_not_a_bridge(self):
+        """Le repli est CHIRURGICAL : monter l'interface à la main sans toucher
+        à rien d'autre. Un `type bridge` y fabriquerait un second pont."""
+        montee = self.cmds()[-1]
+        self.assertIn("type vlan id 140", montee)
+        self.assertNotIn("type bridge", montee)
+
+    def test_it_shares_the_lock_lesson_with_the_bridge(self):
+        """`mkdir -p /run/network` d'abord : ifupdown2 y pose son verrou, et
+        quand le répertoire manque il annonce qu'une autre instance tourne — un
+        message qui est un mensonge."""
+        for cmds in (
+            self.cmds(),
+            pve.bridge_setup_cmds("vmbr9", "192.0.2.1/24"),
+        ):
+            with self.subTest(cmds=cmds[-1][:30]):
+                self.assertIn("mkdir -p /run/network", cmds[-1])
+
+
+class TestLeRetraitDuneInterfaceNEmporteQueLaSienne(unittest.TestCase):
+    """Ce chemin réécrit la configuration réseau d'un hôte distant. L'interface
+    voisine porte peut-être la session ssh : une suppression trop large la coupe,
+    et l'on ne revient pas sur la machine pour réparer."""
+
+    AVANT = (
+        "# autogenerated\n"
+        "auto lo\niface lo inet loopback\n\n"
+        "iface enp1s0 inet manual\n\n"
+        "auto vmbr9\niface vmbr9 inet static\n"
+        "    address 192.168.212.1/24\n"
+        "    bridge-ports none\n"
+        "    bridge-vlan-aware yes\n\n"
+        "auto vmbr9.140\niface vmbr9.140 inet static\n"
+        "    address 198.51.100.1/24\n"
+        "    vlan-raw-device vmbr9\n\n"
+        "auto vmbr9.110\niface vmbr9.110 inet static\n"
+        "    address 203.0.113.1/24\n"
+        "    vlan-raw-device vmbr9\n"
+    )
+
+    def apres(self, cible):
+        """Le fichier, une fois le filtre du module joué dessus pour de vrai.
+
+        JOUÉ, et non relu : ce qui est éprouvé est le comportement d'`awk` sur un
+        fichier, pas l'orthographe de la commande qui l'appelle. Un garde qui
+        comparerait le texte de la commande resterait vert sur une réécriture
+        équivalente et rouge sur une amélioration."""
+        dossier = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, dossier, True)
+        fichier = os.path.join(dossier, "interfaces")
+        with open(fichier, "w", encoding="utf-8") as ecrit:
+            ecrit.write(self.AVANT)
+        filtre = next(
+            c for c in pve.interface_teardown_cmds(cible) if "awk" in c
+        ).replace("/etc/network/interfaces", fichier)
+        subprocess.run(["sh", "-c", filtre], capture_output=True, text=True)
+        with open(fichier, encoding="utf-8") as lu:
+            return lu.read()
+
+    def test_the_targeted_stanza_is_gone(self):
+        self.assertNotIn("vmbr9.140", self.apres("vmbr9.140"))
+
+    def test_the_neighbour_that_differs_by_one_character_survives(self):
+        """LA PROPRIÉTÉ. Le point d'un nom d'interface de VLAN est un joker : une
+        comparaison par expression régulière emporterait la voisine."""
+        apres = self.apres("vmbr9.140")
+        self.assertIn("auto vmbr9.110", apres)
+        self.assertIn("203.0.113.1/24", apres)
+
+    def test_the_parent_bridge_survives_with_its_attributes(self):
+        """Les attributs sont INDENTÉS, donc ils ne terminent pas une strophe :
+        un filtre qui s'arrêterait à la première ligne vide en avalerait une."""
+        apres = self.apres("vmbr9.140")
+        self.assertIn("auto vmbr9\n", apres)
+        self.assertIn("bridge-vlan-aware yes", apres)
+
+    def test_the_interface_carrying_the_session_survives(self):
+        apres = self.apres("vmbr9.140")
+        self.assertIn("iface enp1s0 inet manual", apres)
+        self.assertIn("auto lo", apres)
+
+    def test_removing_the_bridge_leaves_its_vlan_stanzas(self):
+        """L'inverse : retirer le pont ne doit pas emporter ses interfaces de
+        VLAN par appariement de préfixe."""
+        apres = self.apres("vmbr9")
+        self.assertIn("auto vmbr9.140", apres)
+        self.assertIn("auto vmbr9.110", apres)
+        self.assertNotIn("bridge-vlan-aware", apres)
+
+    def test_removing_something_absent_changes_nothing(self):
+        """Le contrôle positif : sans lui, un filtre qui vide le fichier
+        passerait les épreuves de survie ci-dessus."""
+        self.assertEqual(self.AVANT, self.apres("vmbr42"))
+
+    def test_the_interface_is_brought_down_before_the_file_changes(self):
+        """L'état courant doit suivre le fichier : réécrit d'abord, l'interface
+        resterait montée sans strophe, et le prochain démarrage la perdrait sans
+        que rien ne l'ait annoncé."""
+        cmds = pve.interface_teardown_cmds("vmbr9.140")
+        descente = next(i for i, c in enumerate(cmds) if "ifdown" in c)
+        reecriture = next(i for i, c in enumerate(cmds) if "awk" in c)
+        self.assertLess(descente, reecriture)
+
+    def test_it_refuses_without_a_name(self):
+        for nom in ("", "   ", None):
+            with self.subTest(nom=nom):
+                self.assertEqual([], pve.interface_teardown_cmds(nom))
 
 
 if __name__ == "__main__":

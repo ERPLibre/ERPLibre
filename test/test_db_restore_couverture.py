@@ -30,6 +30,7 @@ from unittest import mock
 sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..")))
 
 import script.analyse as paquet_analyse  # noqa: E402
+from script.analyse import check_filestore as vrai_check_filestore  # noqa: E402
 from script.database import db_restore  # noqa: E402
 
 ARG_BASE = "./odoo_bin.sh db"
@@ -246,7 +247,13 @@ class TestDiagnosticPermission(_Dossier):
 
 
 class _FauxCheckFilestore:
-    """« check_filestore » réduit à ce que db_restore lui demande."""
+    """« check_filestore » réduit à ce que db_restore lui demande.
+
+    Le plan et le dossier niché sont imposés ; ce qui touche au disque
+    après le rangement délègue aux vraies fonctions, prises par une
+    référence directe parce que TestVerifyFilestore remplace le module
+    dans sys.modules.
+    """
 
     def __init__(self, rapport, lignes=(), plan=([], []), imbrique=""):
         self.rapport = rapport
@@ -269,6 +276,12 @@ class _FauxCheckFilestore:
 
     def nested_dir(self, rapport):
         return self.imbrique
+
+    def tidy_nested_leftovers(self, dossier):
+        return vrai_check_filestore.tidy_nested_leftovers(dossier)
+
+    def drop_empty_tree(self, dossier):
+        return vrai_check_filestore.drop_empty_tree(dossier)
 
 
 class TestVerifyFilestore(_Dossier):
@@ -333,7 +346,7 @@ class TestOfferTidy(_Dossier):
 
     def terminal(self, tty=True):
         self.poser(mock.patch.object(sys, "stdin", SimpleNamespace(isatty=lambda: tty)))
-        self.sortie_muette()
+        return self.sortie_muette()
 
     def test_sans_terminal_rien_n_est_demande(self):
         faux, a_remonter, *_ = self.preparer()
@@ -377,6 +390,21 @@ class TestOfferTidy(_Dossier):
             self.assertEqual(fichier.read(), "f1")
         self.assertFalse(os.path.exists(doublon))
         self.assertFalse(os.path.exists(imbrique))
+
+    def test_oui_laisse_en_place_ce_que_le_plan_ne_couvre_pas(self):
+        """Un fichier hors plan sous le nid est nommé, et le nid reste."""
+        faux, _a_remonter, _doublon, cible, imbrique = self.preparer()
+        hors_plan = os.path.join(imbrique, "hors_plan.txt")
+        with open(hors_plan, "w") as fichier:
+            fichier.write("x")
+        sortie = self.terminal()
+        with mock.patch("builtins.input", return_value="o"):
+            db_restore.offer_tidy(faux, {})
+        self.assertTrue(os.path.exists(cible))
+        self.assertIn("hors du plan, laissés en place", sortie.getvalue())
+        self.assertIn("hors_plan.txt", sortie.getvalue())
+        self.assertTrue(os.path.exists(hors_plan))
+        self.assertTrue(os.path.isdir(imbrique))
 
 
 class TestMesuresSysteme(_Dossier):

@@ -180,22 +180,19 @@ class TestConstructeur(BaseOutil):
         self.assertTrue(self.construire().config.use_firefox_driver)
 
 
-class TestGetArgs(unittest.TestCase):
+class TestComputeArgs(unittest.TestCase):
     def test_chrome_remet_firefox_a_faux(self):
-        """get_args désactive Firefox quand Chrome est demandé."""
-        parser = mock.Mock()
-        parser.parse_args.return_value = argparse.Namespace(
-            use_chrome_driver=True, use_firefox_driver=True
-        )
-        self.assertFalse(selenium_lib.get_args(parser).use_firefox_driver)
+        """compute_args désactive Firefox, sur place, quand Chrome est
+        demandé."""
+        ns = argparse.Namespace(use_chrome_driver=True, use_firefox_driver=True)
+        self.assertIsNone(selenium_lib.compute_args(ns))
+        self.assertFalse(ns.use_firefox_driver)
 
     def test_sans_chrome_firefox_reste(self):
         """Sans Chrome, use_firefox_driver est laissé tel quel."""
-        parser = mock.Mock()
-        parser.parse_args.return_value = argparse.Namespace(
-            use_chrome_driver=False, use_firefox_driver=True
-        )
-        self.assertTrue(selenium_lib.get_args(parser).use_firefox_driver)
+        ns = argparse.Namespace(use_chrome_driver=False, use_firefox_driver=True)
+        selenium_lib.compute_args(ns)
+        self.assertTrue(ns.use_firefox_driver)
 
     def test_valeurs_par_defaut_du_parseur(self):
         """fill_parser donne Firefox, le mode privé et la conversion mp4."""

@@ -48,6 +48,7 @@ from dataclasses import dataclass, field
 from script.database import pg_state
 from script.git import freeze_resolution
 from script.poetry import poetry_venv_drift as drift
+from script.setops import engine as setops_engine
 from script.todo import (
     container_runtime,
     onglets_terminal,
@@ -1458,12 +1459,18 @@ def _ligne_gel(depot):
     return f"   {depot['path']} — {t(ECARTS_GEL.get(alignement, alignement))}"
 
 
-def _a_resoudre(depot, gele):
+def _a_resoudre(depot, gele, moteur=None):
     """L'écart de `depot` à son gel quand une résolution s'y applique,
     sinon None. SANS_GEL ne compte que dans un checkout gelé (`gele`) : un
     dépôt sans gel y fait exception. En mode branches, chaque dépôt suit
     sa branche, et les gels des fragments communs aux versions ne font pas
-    de chaque autre dépôt une exception à geler."""
+    de chaque autre dépôt une exception à geler.
+
+    `moteur`, le chemin du moteur Set-OPS, n'a jamais de résolution : son
+    commit est l'épingle de `manifest/git_manifest_setops.xml`, que le menu
+    Set-OPS fait avancer, et aucun « freeze-revision » ne s'y écrit."""
+    if moteur and depot.get("path") == moteur:
+        return None
     alignement = freeze_resolution.hors_gel(depot)
     if alignement == freeze_resolution.SANS_GEL and not gele:
         return None
@@ -1475,7 +1482,9 @@ def resolutions_gel(ctx, depots, gele):
     `freeze_resolution.classer`, `gele` vrai dans un checkout gelé (mode
     « frozen » de `repo_state`). Un `git status` par dépôt hors du gel, et
     pour eux seuls, dit lesquels ont des fichiers modifiés."""
-    candidats = [d for d in depots if _a_resoudre(d, gele)]
+    decl = setops_engine.declaration(ctx.racine)
+    moteur = decl.path if decl else None
+    candidats = [d for d in depots if _a_resoudre(d, gele, moteur)]
     if not candidats:
         return []
 
@@ -3256,6 +3265,7 @@ def _voir_modifications(ctx, depots, demander, sortie, lancer=None):
         for action in (["status", "--short"], ["diff", "HEAD"]):
             argv = ["git", "-C", depot["path"], *action]
             sortie(f"   $ {shlex.join(argv)}")
+            # Affichage seul : le code de git status ou diff ne décide rien.
             lancer(argv)
     return False
 
@@ -3334,6 +3344,7 @@ def _epingles_du_nouveau_gel(ctx, depots, demander, sortie):
     a_monter = [e for e in ecarts if e["verdict"] == versions.PIN_BELOW]
     if a_monter:
         sortie(t("The new freeze delivers a higher contract than these pins require:"))
+        # _monter_epingles dit lui-même chaque écriture et chaque échec.
         _monter_epingles(ctx, a_monter, demander, sortie)
 
 

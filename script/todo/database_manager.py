@@ -7,8 +7,14 @@ import getpass
 import logging
 import os
 import shlex
-import zipfile
 
+from script.database import (
+    backup_ship,
+    backup_verify,
+    backup_witness,
+    drill_guard,
+)
+from script.remote import appliance_ssh, deploy_target
 from script.todo.todo_i18n import t
 
 _logger = logging.getLogger(__name__)
@@ -45,41 +51,85 @@ class DatabaseManager:
     def _on_dir_selected(self, path: str) -> None:
         self._dir_path = path
 
-    def _list_databases(self) -> list | None:
-        """Les bases que PostgreSQL expose, ou None quand il n'y en a pas.
+    def _list_databases(self) -> tuple[bool, list]:
+        """(a-t-on pu lire, les bases). DEUX réponses, jamais confondues.
 
-        Le code de retour de « db list » est vérifié AVANT de construire le
-        menu. Sans cette vérification, un PostgreSQL injoignable ne se distingue
-        pas d'une base absente : la sortie et l'erreur sont fusionnées dans le
-        même flux (`stderr=STDOUT`, execute.py), donc les lignes de la trace
-        d'appel deviendraient les entrées du menu, et « Traceback (most recent
-        call last): » un nom de base rendu à l'appelant.
+        Zéro base EST une réponse ; une liste illisible n'en est pas une.
+        Les rendre par une seule valeur fausse laisse un appelant qui
+        détruit conclure « il n'y a rien à écraser » d'un PostgreSQL muet.
+
+        Le code de retour est vérifié : la sortie et l'erreur sont fusionnées
+        dans le même flux (`stderr=STDOUT`, execute.py), donc sans lui les
+        lignes d'une trace d'appel deviennent des noms de base.
         """
-        cmd_server = "./odoo_bin.sh db list"
         status, output = self._execute.exec_command_live(
-            cmd_server,
+            "./odoo_bin.sh db list",
             return_status_and_output=True,
             quiet=True,
             source_erplibre=False,
             single_source_erplibre=True,
         )
         if status:
-            print(f"❌ {t('Cannot list the databases (exit code): ')}{status}")
+            print(
+                f"\u274c {t('Cannot list the databases (exit code): ')}"
+                f"{status}"
+            )
             print(f"   {t('Is PostgreSQL running?')}")
             for line in output[-5:]:
                 print(f"   {line}")
-            return None
+            return False, []
+        return True, [a.strip() for a in output if a.strip()]
 
-        databases = [a.strip() for a in output if a.strip()]
-        if not databases:
-            print(f"ℹ️  {t('No database on this PostgreSQL server.')}")
-            return None
-        return databases
+    def _may_destroy(self, database_name: str) -> bool:
+        """Le feu vert avant d'écraser une base. Faux arrête tout.
+
+        LE POINT DE PASSAGE de l'étage interactif. Restaurer DÉTRUIT la
+        base cible, dont le nom est du texte libre : la collision était
+        imprimée et jamais questionnée.
+
+        Trois réponses, et la troisième est la seule qui demande quelque
+        chose. Une base absente n'a rien à protéger. Une base d'exercice —
+        drapeau de neutralisation ou compte d'essai — passe, et la ligne
+        le DIT : muette, elle ne distingue plus une base reconnue d'une
+        base que rien n'a lue. Tout le reste fait retaper le nom, parce que
+        recopier oblige à regarder ce qu'on détruit là où « o » se tape par
+        réflexe.
+
+        L'étage LOT n'en veut pas : une base fraîchement restaurée n'a ni
+        drapeau ni compte d'essai, donc elle se lit réelle, et la garde y
+        refuserait les dizaines de cibles make qui recyclent leurs noms.
+        """
+        lisible, bases = self._list_databases()
+        if not lisible:
+            # Ne pas savoir n'est pas savoir qu'il n'y a rien.
+            print(f"\u274c {t('Nothing is destroyed without reading first.')}")
+            return False
+        if database_name not in bases:
+            return True
+        if drill_guard.is_drill_database(database_name):
+            print(
+                f"\u2139\ufe0f  {t('Drill database: destroying it is safe.')}"
+            )
+            return True
+        print(
+            f"\u26a0\ufe0f  {t('This database will be ERASED: ')}"
+            f"{database_name}"
+        )
+        retape = input(
+            f"\U0001f4ac {t('Retype its name to confirm: ')}"
+        ).strip()
+        if retape != database_name:
+            print(t("Database deletion cancelled."))
+            return False
+        return True
 
     def select_database(self) -> str | bool:
         """Faire choisir UNE base parmi celles que PostgreSQL expose."""
-        databases = self._list_databases()
+        lisible, databases = self._list_databases()
+        if not lisible:
+            return False
         if not databases:
+            print(f"ℹ️  {t('No database on this PostgreSQL server.')}")
             return False
 
         choices = [{"prompt_description": a} for a in databases]
@@ -107,8 +157,11 @@ class DatabaseManager:
         en entier et redemandée : effacer « ce qui était valide » d'une
         saisie fautive détruirait une base que l'on n'a peut-être pas visée.
         """
-        databases = self._list_databases()
+        lisible, databases = self._list_databases()
+        if not lisible:
+            return []
         if not databases:
+            print(f"ℹ️  {t('No database on this PostgreSQL server.')}")
             return []
 
         choices = [{"prompt_description": a} for a in databases]
@@ -200,8 +253,19 @@ class DatabaseManager:
         if not self._confirm_drop(message):
             print(t("Database deletion cancelled."))
             return
-        failed = []
+        # LA MÊME PORTE QUE LA RESTAURATION, et pour la même raison : un
+        # « oui » se tape par réflexe, recopier un nom oblige à regarder.
+        # Une base d'exercice passe sans question ; une autre fait retaper
+        # son nom, une par une.
+        #
+        # Sans elle, l'étage LOT serait plus sûr que l'unité, ce qui est à
+        # rebours : « db_drop_all » consulte le garde d'exercice et REFUSE
+        # ce qui ne se prouve pas jetable.
+        refused = [name for name in names if not self._may_destroy(name)]
+        failed = list(refused)
         for name in names:
+            if name in refused:
+                continue
             status, _output = self._execute.exec_command_live(
                 f"./odoo_bin.sh db drop {name}",
                 return_status_and_output=True,
@@ -246,7 +310,13 @@ class DatabaseManager:
         if not database_name:
             database_name = default_database_name
 
-        for commande in self._restore_commands(file_name, database_name):
+        cible, commandes = self._restore_commands(file_name, database_name)
+        # APRÈS les questions, qui peuvent encore renommer la cible
+        # (« _neutralize »), et AVANT la première commande : restaurer
+        # DÉTRUIT la base cible, dont le nom est du texte libre.
+        if not self._may_destroy(cible):
+            return
+        for commande in commandes:
             status, _output_lines = self._execute.exec_command_live(
                 commande,
                 return_status_and_output=True,
@@ -298,7 +368,8 @@ class DatabaseManager:
             print(f"❌ {t('No such file: ')}{chemin}")
 
     def _restore_commands(self, file_name, database_name):
-        """Poser toutes les questions, puis rendre les commandes, dans l'ordre.
+        """Poser toutes les questions, puis rendre (la base cible, les
+        commandes dans l'ordre).
 
         Les questions viennent AVANT la première commande : la restauration
         et les mises à jour durent, et l'on peut s'éloigner une fois la
@@ -318,6 +389,9 @@ class DatabaseManager:
 
         Un chemin (« / » dans `file_name`) n'a jamais de cache
         (db_restore.nom_cache) : la question du cache n'est pas posée.
+
+        Les deux noms sont CITÉS : ils traversent une commande exécutée par
+        bash, où un point-virgule tapé au clavier ouvre une commande.
         """
         from script.database import db_duplicate
 
@@ -353,23 +427,23 @@ class DatabaseManager:
                 input("\U0001f4ac " + t("Update all addons (y/N, default: N)? "))
             )
 
-        database_name = shlex.quote(database_name)
-        restore = f"python3 ./script/database/db_restore.py -d {database_name} "
+        base = shlex.quote(database_name)
+        restore = f"python3 ./script/database/db_restore.py -d {base} "
         if neutraliser and db_duplicate.supporte_neutralisation():
             restore += "--neutralize "
         if not cache:
             restore += "--ignore_cache "
         restore += f"--image {shlex.quote(file_name)}"
-        update_all = f"./script/addons/update_addons_all.sh {database_name}"
+        update_all = f"./script/addons/update_addons_all.sh {base}"
 
         commandes = [restore]
         if avant:
             commandes.append(update_all)
         if neutraliser:
-            commandes.append(f"./script/addons/update_prod_to_dev.sh {database_name}")
+            commandes.append(f"./script/addons/update_prod_to_dev.sh {base}")
         if apres:
             commandes.append(update_all)
-        return commandes
+        return database_name, commandes
 
     def duplicate_database(self) -> None:
         """Copier une base, et proposer de la neutraliser.
@@ -389,12 +463,12 @@ class DatabaseManager:
         source = self.select_database()
         if not source:
             return
-        defaut = f"{source}_neutralize"
-        cible = input(
-            f"\U0001f4ac {t('Name of the copy (default=')}{defaut}) : "
-        ).strip()
-        cible = cible or defaut
-
+        # LA NEUTRALISATION SE DEMANDE D'ABORD, parce qu'elle décide de ce
+        # que le nom a le droit d'annoncer. Posée après, elle laissait
+        # « <source>_neutralize » comme défaut à qui allait la décliner :
+        # taper Entrée puis « n » rendait une base au nom rassurant qui
+        # garde ses tâches planifiées, son repli SMTP et ses clés de
+        # paiement vivantes.
         reponse = (
             input(f"\U0001f4ac {t('Neutralize the copy (Y/n)? ')}").strip().lower()
         )
@@ -404,6 +478,17 @@ class DatabaseManager:
                 f"⚠️  {t('The copy will keep its scheduled actions, its')}"
                 f" {t('outgoing mail and its payment providers.')}"
             )
+        defaut = f"{source}_neutralize" if neutraliser else f"{source}_copy"
+        cible = input(
+            f"\U0001f4ac {t('Name of the copy (default=')}{defaut}) : "
+        ).strip()
+        cible = cible or defaut
+        # UN NOM CHOISI À LA MAIN N'EST PAS REFUSÉ, mais s'il annonce une
+        # neutralisation qui n'a pas lieu, le taire laisse la base mentir à
+        # qui la relira dans six mois — et le nom ne trompe pas que l'œil :
+        # le test de fumée en tirait son verdict avant de s'authentifier.
+        if not neutraliser and "neutralize" in cible.lower():
+            print(f"⚠️  {t('This name says neutralized, and it is not.')}")
 
         commande = f"python3 ./script/database/db_duplicate.py -s {source} -d {cible}"
         if neutraliser:
@@ -445,9 +530,119 @@ class DatabaseManager:
 
         image_db_guard.proteger(os.getcwd())
 
+    # Le répertoire des images du dépôt. Nommé ici parce que deux
+    # méthodes le cherchent, et qu'une seconde composition diverge le jour
+    # où il change de nom.
+    IMAGE_DIR = "image_db"
+
+    @classmethod
+    def backup_archive(cls, backup_name, exists=os.path.isfile) -> str:
+        """Le chemin de l'archive produite, ou "" si on ne la trouve pas.
+
+        "" NE VEUT PAS DIRE « absente », et les confondre ferait annoncer
+        une sauvegarde manquante là où elle est peut-être parfaite. Le nom
+        est résolu par `odoo-bin`, dont le code ne vit pas dans ce dépôt :
+        ne pas trouver le fichier dit qu'on ne sait pas où il est.
+
+        DEUX FORMES SONT CHERCHÉES parce que deux ont cours : l'option
+        `--restore_image` est documentée « nom sans .zip », et l'écran
+        propose un nom qui porte déjà le sien. Chercher les deux vaut
+        mieux que parier sur celle qui a résolu.
+
+        `exists` est injectable : la décision se vérifie sans poser un
+        fichier sur le disque.
+        """
+        for candidat in (backup_name, f"{backup_name}.zip"):
+            chemin = os.path.join(cls.IMAGE_DIR, candidat)
+            if exists(chemin):
+                return chemin
+        return ""
+
+    @staticmethod
+    def verify_and_witness(path: str, label: str = ""):
+        """Relit la sauvegarde, DIT jusqu'où, et fait survivre le constat.
+
+        Un vérificateur ne dit que ce qu'il voit à l'instant où on le
+        lance, et personne ne le relance avant d'en avoir besoin. Le
+        témoin est ce qui permet de répondre « la dernière fois qu'on a
+        regardé, c'était il y a trois semaines » — une réponse que ni le
+        fichier ni le vérificateur ne portent.
+
+        Le constat est un PLUS : ne pas pouvoir l'écrire ne doit pas
+        emporter une sauvegarde qui, elle, est faite. D'où le refus
+        DIT plutôt que levé.
+        """
+        if not path:
+            print(
+                "ℹ️  "
+                f"{t('Archive not found where expected; not verified: ')}"
+                f"{label}"
+            )
+            return None
+        constat = backup_verify.verify(path)
+        if constat.verdict == backup_verify.SOUND:
+            _logger.info(f"'{path}' : {', '.join(constat.checks)}.")
+        else:
+            _logger.error(
+                f"'{path}' : {constat.verdict}"
+                f" ({', '.join(constat.checks) or t('nothing checked')})."
+            )
+        try:
+            backup_witness.record(constat)
+        except Exception as souci:  # noqa: BLE001 - un constat, pas le sujet
+            print(f"ℹ️  {t('Finding not recorded: ')}{souci}")
+        return constat
+
+    def _backup_ship(self, constat, path, name) -> None:
+        """Dépose la sauvegarde chez la cible, ou DIT qu'il n'y en a pas.
+
+        LE CROCHET ÉTAIT PLANTÉ, ET VIDE. « backup-target » est dans le
+        socle des destinations de sortie, avec son port et sa raison — « la
+        cible des sauvegardes, l'ouvrir en sortie est ce qui permet de
+        sauvegarder sans monter le disque de la machine sur l'hôte » — et
+        rien ne le remplissait : le pare-feu d'une machine confinée ouvrait
+        cette porte sur le vide.
+
+        Une archive qui n'a pas passé les contrôles ICI ne part pas : en
+        déposer ailleurs une qu'on sait abîmée remplirait la cible de
+        copies inutilisables, et ferait croire à une sauvegarde.
+        """
+        if not constat or constat.verdict != backup_verify.SOUND:
+            return
+        cibles = [
+            cible
+            for cible in deploy_target.load_all()
+            if cible.get("kind") == deploy_target.KIND_BACKUP
+        ]
+        if not cibles:
+            # UNE FOIS, et en nommant où la créer. Se taire ferait qu'une
+            # sauvegarde qui ne part nulle part ne se distingue plus d'une
+            # sauvegarde qui part.
+            print(f"\u2139\ufe0f  {t('No backup target is configured.')}")
+            print(f"   {t('Create one in:')} {t('Deployment targets')}")
+            return
+        cible = deploy_target.with_defaults(cibles[0])
+        depot = backup_ship.ship(
+            cible,
+            deploy_target.fiche(cible),
+            path,
+            name,
+            run=appliance_ssh.run,
+        )
+        marque = "✅" if depot.verdict == backup_ship.SHIPPED else "⚠️"
+        print(f"{marque}  {cible['name']} : {depot.verdict} {depot.detail}")
+
     def create_backup_from_database(self, show_remote_list: bool = True) -> None:
         self._guard_image_db()
         database_name = self.select_database()
+        # Le refus est une réponse : `select_database` rend faux quand
+        # PostgreSQL est illisible, qu'aucune base n'existe ou que « 0 »
+        # renonce. Sans ce garde, la commande reçoit « --database False », et
+        # la question du nom de fichier, posée avant, laisse croire le choix
+        # pris.
+        if not database_name:
+            print(t("No database selected."))
+            return
         backup_name = input("\U0001f4ac Backup name (default = name+date.zip) : ")
         if not backup_name:
             backup_name = (
@@ -463,12 +658,28 @@ class DatabaseManager:
         print(backup_name)
 
         cmd = f"./odoo_bin.sh db dump {database_name} --image {backup_name}"
-        status, output_lines = self._execute.exec_command_live(
+        status, _output_lines = self._execute.exec_command_live(
             cmd,
             return_status_and_output=True,
             single_source_erplibre=True,
             source_erplibre=False,
         )
+        # Le code de retour est lu : sans lui, une sauvegarde qui échoue
+        # rend le même écran qu'une sauvegarde réussie, et relire une
+        # archive qui n'a pas été écrite dirait « absente » pour la
+        # mauvaise raison.
+        if status:
+            print(
+                f"❌ {t('The backup command failed; nothing was verified: ')}"
+                f"{backup_name}"
+            )
+            return
+        archive = self.backup_archive(backup_name)
+        constat = self.verify_and_witness(archive, backup_name)
+        # ET AILLEURS. Une sauvegarde qui ne vit que sur la machine qui l'a
+        # produite n'en est pas une : le 3-2-1 reste à une copie, un
+        # support, zéro hors-site tant que rien ne la déplace.
+        self._backup_ship(constat, archive, backup_name)
 
     def open_file_image_db(self) -> str:
         """Le fichier choisi au parcours, parti d'image_db/ : son nom quand
@@ -565,14 +776,16 @@ class DatabaseManager:
         # The script already said why it failed, and wrote no file.
         if status:
             return status, output_path, database_name
-        try:
-            with zipfile.ZipFile(output_path, "r") as zip_ref:
-                zip_ref.getinfo("manifest.json")
-            _logger.info(f"Backup file '{output_path}' is complete and validated.")
-        except Exception as e:
-            _logger.error(e)
-            _logger.error(
-                f"Failed to read manifest.json from backup file '{output_path}'."
-            )
+        # Relit LE FICHIER QUI VIENT D'ÊTRE ÉCRIT, et non celui du chemin
+        # par défaut : sans cela, un autre chemin choisi par l'opérateur
+        # fait relire une sauvegarde plus ancienne, ou rien, et annoncer
+        # quand même « validée ».
+        #
+        # Le manifeste ne prouve rien : il manque légitimement aux
+        # sauvegardes produites ailleurs, tandis que le dump est la seule
+        # pièce indispensable. Le contrôle dit JUSQU'OÙ il est allé, ce qui
+        # n'est pas la même chose que « validée ».
+        constat = self.verify_and_witness(output_path, output_path)
+        if constat is None or constat.verdict != backup_verify.SOUND:
             status = 1
         return status, output_path, database_name

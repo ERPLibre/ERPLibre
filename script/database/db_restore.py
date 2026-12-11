@@ -496,8 +496,19 @@ def offer_tidy(check_filestore, rapport):
         shutil.move(source, cible)
     for source, _cible in doublons:
         os.remove(source)
-    shutil.rmtree(check_filestore.nested_dir(rapport), ignore_errors=True)
     print(f"✅ {len(remonter)} remontés, {len(doublons)} doublons supprimés.")
+    # ON NOMME, ON N'EFFACE PAS — même raison que l'écran du menu, dont ce
+    # bloc est le jumeau : le plan ne couvre qu'une forme, et retirer le nid
+    # d'un bloc emportait ce qu'il n'avait ni compté ni montré.
+    dossier = check_filestore.nested_dir(rapport)
+    restes = check_filestore.tidy_nested_leftovers(dossier)
+    if restes:
+        print(f"⚠  {len(restes)} fichier(s) hors du plan, laissés en place :")
+        for chemin in restes[:10]:
+            print(f"     {chemin}")
+        print(f"   Dossier : {dossier}")
+    elif check_filestore.drop_empty_tree(dossier):
+        print("   Dossier imbriqué retiré (il était vide).")
 
 
 GIO = 1073741824
@@ -911,6 +922,32 @@ def restore_env(image):
     return env
 
 
+def missing_image(config, lst_db_cache, exists=os.path.isfile):
+    """Le chemin du zip qui manquera, ou "" si rien ne manque.
+
+    ELLE EST INTERROGÉE AVANT LE DROP, et c'est tout le sujet. Sans elle,
+    un « --image » mal tapé supprime la base, puis échoue sur un fichier
+    absent, et il ne reste rien : la restauration ne regarde l'archive
+    qu'APRÈS la suppression.
+
+    L'IMAGE N'EST EXIGÉE QUE SI ELLE VA SERVIR. « --only_drop » ne
+    restaure rien, et un clone depuis un cache déjà restauré n'ouvre pas
+    le zip : l'exiger dans ces deux cas refuserait des chaînes qui
+    marchent, et une garde qui refuse à tort finit désactivée. Le cache est
+    celui de « nom_cache » : une image donnée par un chemin n'en a pas.
+
+    `exists` est injectable : c'est ce qui rend la décision vérifiable
+    sans poser un fichier sur le disque.
+    """
+    if config.only_drop:
+        return ""
+    cache = nom_cache(config.image)
+    if cache and not config.ignore_cache and cache in lst_db_cache:
+        return ""
+    chemin = chemin_image(config.image)
+    return "" if exists(chemin) else chemin
+
+
 def drop_database(arg_base, database):
     """Supprimer une base par « odoo_bin.sh db drop », sortie filtrée.
 
@@ -1314,8 +1351,18 @@ def restaurer_cible(config, arg_base):
         )
     with Verrou(config.database) as verrou:
         verrou.prendre(exclusif=True)
-        if config.database in bases_existantes(arg_base):
-            _logger.info(f"## Drop {config.database} ##")
+        bases = bases_existantes(arg_base)
+        absente = missing_image(
+            config, [b for b in bases if b.startswith("_cache_")]
+        )
+        if absente:
+            _logger.error(f"Image not found: {absente} — nothing was dropped.")
+            sys.exit(1)
+        if config.database in bases:
+            # DIT, et non journalisé. `logging` part au niveau que réclame
+            # LOGLEVEL : sous « WARNING », la seule trace d'une destruction
+            # disparaîtrait. Ce qui détruit se dit toujours.
+            print(f"## Drop {config.database} ##")
             drop_database(arg_base, config.database)
         if config.only_drop:
             return

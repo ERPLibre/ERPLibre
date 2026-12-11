@@ -26,6 +26,13 @@ le même défaut sur trois VM de suite.
   ./long_test/deep_proxmox.py --depth 5        # en demander plus, sciemment
   ./long_test/deep_proxmox.py --dry-run        # le plan, rien de créé
   ./long_test/deep_proxmox.py --detruire       # défaire ce qui a été posé
+
+Un étage qui doit à son tour HÉBERGER des invités en demande plus qu'un
+hyperviseur nu, et la profondeur ne le dit pas — deux invités de 2 Gio coûtent
+la même chose au premier étage qu'au cinquième. La table de coûts dit le nu ;
+l'usage se déclare :
+
+  ./long_test/deep_proxmox.py --depth 1 --ram-cible 8192 --disque-cible 40
 """
 
 import os
@@ -43,6 +50,7 @@ import descente  # noqa: E402
 from descente import (  # noqa: E402,F401
     DELAIS,
     Famille,
+    _ancetres,
     _lance_une_descente,
     a_defaire,
     autre_descente,
@@ -66,6 +74,8 @@ from descente import (
 )
 
 from script.proxmox import proxmox_deploy as pve  # noqa: E402
+from script.vm import verbs as vm_verbs  # noqa: E402
+from script.vm.backend import pve_handle  # noqa: E402
 
 # L'image des étages imbriqués. Debian parce que install_proxmox.sh s'installe
 # SUR une Debian — Proxmox ne publie pas d'image cloud.
@@ -410,6 +420,13 @@ def detruire_une(parent_alias, vmid, nom, journal, hote=None):
     que la tâche est lancée, et sur un hyperviseur imbriqué jusqu'à 36 fois
     plus lent, « qm destroy » arrive alors que la VM tourne encore et refuse
     avec « VM is running ».
+
+    Chaque commande qui touche la VM porte en tête le garde d'identité,
+    qui relit le nom par « qm config » dans le shell même qui agit : le
+    premier arrêt, puis la chaîne de pve.destroy_cmd, jouée en UN appel.
+    La lecture de « qm list » plus haut se fait dans un autre ssh ; un VMID
+    libéré puis réattribué depuis n'est ni coupé ni détruit, et la VM qui
+    le porte reste debout.
     """
     parent = hote or {"target": parent_alias, "sudo": "sudo ", "jump": ""}
     vmid = str(vmid).strip()
@@ -427,13 +444,14 @@ def detruire_une(parent_alias, vmid, nom, journal, hote=None):
             journal,
         )
         return False
-    pve.run(parent, f"qm stop {vmid} --skiplock 1 || true", 300)
+    garde = vm_verbs.identity_guard(pve_handle({"vmid": int(vmid)}, nom))
+    pve.run(parent, garde + f"qm stop {vmid} --skiplock 1 || true", 300)
     for _ in range(20):
         _c, etat = pve.run(parent, f"qm status {vmid}", 120)
         if "stopped" in pve.strip_ssh_noise(etat):
             break
         time.sleep(6)
-    code, out = pve.run(parent, f"qm destroy {vmid} --purge 1", 600)
+    code, out = pve.run(parent, pve.destroy_cmd(int(vmid), nom), 600)
     if code:
         dire(f"    ✗ qm destroy {vmid} : code {code}", journal)
         for ligne in pve.strip_ssh_noise(out).strip().splitlines()[-3:]:

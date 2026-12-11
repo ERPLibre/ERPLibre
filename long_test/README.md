@@ -6,7 +6,72 @@ them, and take hours. They live here and **not** in `test/`, which the unit
 runner sweeps: `./script/test/run_unit_test.sh` must stay runnable in seconds
 on any machine, including one without virtualisation.
 
-Run them from the menu — `TODO › Execute › Test › Long tests` — or directly.
+The two depth descents run from the menu — `TODO › Execute › Test ›
+Long tests`. The two confrontations run **directly**: the menu does not
+carry them, and one of them cuts this machine's network.
+
+## lima_confront.py — the backend nobody has ever run
+
+The Lima backend was written with no machine to test it on. Its unit tests
+hold what it COMPOSES and what it PARSES, not what `limactl` does with any of
+it. It therefore declares itself unproven, and this script is what will lift
+that mention — not a code review.
+
+Four questions, none deducible from the code: which SHAPE the inventory
+answers in, whether it carries anything that could PROVE an identity, whether
+a compound command really survives the exec channel, and whether the rendered
+configuration actually starts.
+
+It exits 20 — dependency absent — where `limactl` is not installed.
+
+```
+./long_test/lima_confront.py              # the four questions
+./long_test/lima_confront.py --dry-run    # what it would do, nothing done
+./long_test/lima_confront.py --detruire   # remove the trial instance
+```
+
+## egress_confront.py — the forward chain nobody has ever tried
+
+The egress rules are tested on what they COMPOSE, and real `nft` accepts the
+rendered file. None of that says the FORWARD chain catches what a container
+emits: a lock hooked to the host's own output lets container traffic straight
+through, and the rules read as complete while data leaves by the window.
+
+Three questions: whether a NAMED destination is reachable from inside a
+container, whether one OUTSIDE the list is refused, and whether that refusal
+survives a restart of the container engine — which writes its own rules on
+start-up.
+
+**The ground is a disposable Lima instance**, and that is the default. The
+ruleset loads with `policy drop` on output and forward into the tables of
+whatever machine hosts it: on the host, an ssh session drops with everything
+else, including the one reading the output. The instance carries all of it,
+the host risks nothing, and `--detruire` removes it.
+
+`--terrain hote` keeps the older way, for a machine already decided to be
+disposable. It asks for a typed `OUI` before loading, and **that refusal stops
+the trial**: with no rules, the probes measure an ordinary machine and answer
+« passes » twice, which reads as a conclusive confrontation. `--dry-run`
+renders the file and loads nothing.
+
+**What made it inconclusive was the trial, not the chain.** It aimed at two
+documentation addresses, and neither answers: both probes returned the same
+exhausted timeout. Two listeners now ANSWER, alike but for their address, on a
+network separate from the prober's so the traffic crosses forward. The verdict
+is then a DIFFERENCE, and it reads without interpretation.
+
+The exit codes, and the vocabulary is closed: `0` the trial went all the way,
+`20` the tooling is missing and nothing was attempted, `30` something stopped
+it before it measured — a refusal to load, listeners that do not answer.
+Confusing `0` and `30` would read « conclusive » over a trial that confronted
+nothing.
+
+```
+./long_test/egress_confront.py                  # inside a Lima instance
+./long_test/egress_confront.py --terrain hote   # HERE, and it cuts egress
+./long_test/egress_confront.py --dry-run        # what it would do
+./long_test/egress_confront.py --detruire       # remove the ground
+```
 
 ## deep_proxmox.py — how deep does Proxmox-in-Proxmox go?
 
@@ -556,6 +621,335 @@ something listens on the bench's Odoo port.
 .venv.erplibre/bin/python long_test/mobile_bench_smoke.py --root <checkout>
 ```
 
+## setops_banc.py — does the engine hold on a disposable cluster?
+
+The Set-OPS engine is driven from TODO's menu, and its gestures are guarded
+there. Nothing says they hold against a real cluster, from the golden template
+to the razing.
+
+**The terrain is named, not guessed.** `deep_proxmox.py` serves development; the
+real case is a cluster one owns. The bench takes a terrain as an argument so the
+same trial serves the rehearsal and then the real case — and it touches no lab:
+it lays down ITS bridge and ITS API user, and modifies neither.
+
+**One floor is enough**, and the shallowest is the right one: a nested Proxmox
+is a Proxmox, and each floor deeper runs 15 to 30 times slower. The bench tries
+the engine, not the nesting.
+
+**Two repositories, not one.** The engine reaches its cluster through the vault
+of an UNDERLAY, at the hoster, and refuses without the link that names it — so a
+bench with a single repository cannot materialise a VM. The bench lays down a
+sibling pair, `SITE-…` for the fabric and `OPS-…` for the plan, and mounts both
+through the two links the engine reads BY THEIR PATH — its playbook looks at
+neither `SETOPS_UNDERLAY` nor `SETOPS_INSTANCE`. It refuses if either name is
+already taken, a dangling link included: that link is an operator's, and
+replacing it would aim their next gesture at the bench's ecosystem, whose razing
+destroys everything the inventory names. It also poses one vault key per
+repository, and undoes both LAST: a key opens the vault that carries the token,
+and the token is what joins the cluster.
+
+**The plan is activated surgically.** The shipped model declares every server
+`planifie`, and the inventory files as active only what says exactly `actif` — a
+plan copied without that flip yields an inventory with no active host, and the
+materialising and the razing then both exit zero having done nothing, which
+reads as a success. The bench flips one attribute of one line and renders the
+rest of the file as it stands, comments included.
+
+**Two passes, and they do not prove the same thing.** The first carries the token
+through the ENVIRONMENT, which the engine's playbook accepts as a fallback: it
+validates the CLUSTER. The second seals it in the bench ecosystem's vault and
+replays the loop through TODO's own doors: it validates TODO'S PATH, whose
+runner deliberately passes no `PROXMOX_*`.
+
+Exit codes, and the vocabulary is closed: `0` the trial went all the way, `20`
+the tooling is missing and nothing was attempted, `30` something stopped it
+before it measured, `40` the loop went all the way — built, deployed, razed —
+but the engine's own acceptance recipe, which closes its rebuild, did not hold.
+The recipe that failed is named; a failure that comes before the engine's
+`=== ETAPE valider` mark is a build failure and stays `30`.
+
+**A refusal carries the CAUSE, not the stack.** When a gesture of the engine
+fails, each level of `make` piles its own error on top; keeping the end of its
+output returns that pile — "Error 2" three times — and says nothing of the task
+that failed, cutting the cause in half when it barely overruns the window.
+Ansible prints its cause on a `fatal:` line, and that line is what the bench
+keeps, trimmed from the head since the message of such an object comes early.
+Where there is no such line — a script's refusal — the tail is the right
+fallback, and that is what is kept.
+
+**Every step leaves its output, green or red.** A green step says nothing of
+itself, and what it did exists only at the moment it does it: keeping only the
+failing output means replaying an hour-long loop to answer "what did it lay
+down, exactly". The bench therefore drops one file per pass and target under
+`~/.erplibre/longtest/journal/`, overwritten each run — the count of files
+follows the plan, never the count of sessions, and a journal that piles up ends
+up unread. It says where before starting, not after, since the loop lasts an
+hour. The file is `0600` inside a `0700` folder and the mode is RE-IMPOSED on
+every write, because the mode protects what the bench could not name: it knows
+only the secrets IT laid down, and a list of values to strip is incomplete by
+construction. The token it does know is stripped as well — the two defences add
+up, they do not replace each other. A lost journal does not lose the run: it is
+said, and the step goes on.
+
+**What is posed today are the DECISIONS, and they are all guarded** —
+prerequisites said before anything is created, the terrain, a free bridge, the
+shape of the token, the order of the undoing, the footprint. The verbs that
+create need a cluster to be proven, so a real run refuses and says so rather
+than running code nothing has checked.
+
+The menu of long trials offers it too, and the confirmation comes from the
+same place as the others: the plan asks nothing, since it creates nothing, and a
+prompt one learns to confirm without reading protects nothing the day it counts.
+The terrain can be NAMED there — the bench deduces the last floor the lab laid,
+which serves the rehearsal, while a cluster one owns is designated.
+
+```
+./long_test/setops_banc.py --dry-run          # the plan, nothing created
+./long_test/setops_banc.py --detruire         # undo what was laid down
+./long_test/setops_banc.py --terrain <alias>  # a cluster one owns
+./long_test/setops_banc.py --passe env        # token through the environment
+./long_test/setops_banc.py --batir-gabarit     # build the template if absent
+./long_test/setops_banc.py --planifier 02:30   # every night, user timer
+./long_test/setops_banc.py --rapport           # the last launch's report
+./long_test/setops_banc.py --deplanifier       # remove the nightly launch
+./long_test/setops_banc.py --garder-la-flotte  # last pass leaves its fleet up
+./long_test/setops_banc.py --erplibre ssh      # add the ERPLibre host (P14)
+```
+
+**The token's secret crosses memory only.** The cluster shows it once, at
+creation, and never again. It goes to two places — the environment of a gesture,
+or the tool that encrypts it, reached through standard input — and to nothing
+else: written in clear and encrypted afterwards, it would stay in the freed
+blocks and in any backup taken between the two gestures. Anything the bench
+prints or logs is redacted first, and the command line never carries it, since a
+command line is readable in the machine's process table by any account.
+
+**The tenant's secrets are forged, not asked for.** The engine's base model
+declares none, and each of its roles asserts its own non-empty: the deployment
+stops on the name of a secret without saying who should have posed it. The bench
+forges them and seals them in the TENANT's vault, which is not the hoster's —
+the latter carries the token and wins where both are read, the former carries
+what its roles demand and never leaves its repository. A SHAPE is forged, not a
+length: the assertion measures only a length, so a random string where a role
+presents an ssh key passes it and fails three roles later, on a message about
+the key format that says nothing of its origin. A shape the bench cannot forge
+makes it refuse BY NAME rather than seal something at random.
+
+**A vlan-aware bridge separates, it does not route.** The tenant's hosts come up
+with a tagged NIC in a broadcast domain where no address answers: their gateway
+stays mute, they reach only their neighbours under the same tag, and the failure
+looks like a firewall. So the bench poses one ROUTED interface per zone, and it
+does not compute which — the engine derives each zone's tag and gateway from the
+plan's single index, and the bench reads them from the GENERATED inventory. A
+second derivation written in the bench would diverge the day the engine's rule
+changes, and the bench would then route domains where nobody lives. A host
+missing one of the three values refuses the whole read: routing one zone out of
+two leaves half the fleet unreachable, and nothing in the inventory says which.
+
+**The bridge's stanza is judged before anything is created, because it alone
+says what a reboot brings back.** The pose replays `ifup` or its fallback on
+every launch, and the bridge comes up for THAT run; but it never writes over a
+stanza already declared. A stanza that lacks the address, the fixed hardware
+address or the VLAN filtering therefore survives every launch, and drops the
+bridge again at the terrain's next reboot. A stanza not declared yet passes:
+the pose will write it. Once posed, the bridge must also CARRY its address and
+its hardware address, not only be up and filtering — `ifup` can return 0 and
+leave it without an address, and the fallback swallows a failed
+`ip addr add`.
+
+**The golden template is required after the pose, and the bench builds it only
+when asked and only when it is absent.** The engine's procedure installs it from the ISO on purpose: `genericcloud` ships
+configured for the legacy PCI chipset, and converting it afterwards does not
+change a setting — it replaces the virtual hardware under a system that believes
+it knows its own. Predictable interface names derive from the PCI path, so the
+machine loses its network; disk paths move; each of the failures that follow
+looks like something other than its cause. A machine is born `q35` or it will
+never be so cleanly. The bench therefore MEASURES: is a VM of the declared name
+there, is it converted to a template, and does it carry the hardware the
+procedure requires — the very check the procedure calls "the last moment when the
+correction is free". A missing key counts as non-conforming, because the
+configuration only prints what differs from the default and the defaults are
+exactly what the procedure refuses. Every refusal names the procedure: a
+template that is there but wrong is not repaired by the bench, it is
+reinstalled.
+
+With `--batir-gabarit`, an ABSENT template is built without a screen:
+debian-installer boots straight from its kernel and initrd, its answers slipped
+INTO the initrd, and the VM is born `q35` with OVMF. Cloud-Init then gives it
+the account and key every clone inherits — the engine lays none at cloning.
+Before the engine's cleanup the bench checks what the procedure has verified
+before hand-over — an ext4 root alone, no swap, an EFI boot, the packages the
+engine takes over from — and, before conversion, the virtual hardware. It does
+not play the engine's `preparer-modele` and `verifier-modele`: the first
+requires an artefact server and a resolver that the bench's site plan does not
+declare, and the second judges what the first laid down. A failed build removes
+its draft, since a VM of the template's name that is not a template would
+refuse every later launch; the name is checked first, and a template is never
+removed. What was built is then measured by the same reader as a template the
+operator built, never on the build's word.
+
+It is required AFTER the site is posed, and not among the prerequisites,
+because the template is an artefact OF the site: the preparation the engine
+applies to it demands an artefact server and a resolver that the SITE's plan
+declares, and the site exists only once posed. Requiring it first would refuse
+on the opening round what only that round makes possible. The state is READ
+again on the cluster at that point, never carried over from a measure taken
+before the pose — in between, the operator may have built it. A refusal there
+leaves the pose standing, which `--detruire` takes back, and answers "not
+conclusive" rather than "nothing was attempted": the loop is what did not run.
+
+The tenant's placement — the file the cloning reads to know WHERE it lands —
+names the template's VMID, so it is written at that same moment. A VMID taken
+from anywhere else, the first FREE one of the range for instance, is free
+PRECISELY because the template occupies the one before it; the engine then
+refuses on "no node holds the template", and nothing says the number came
+from there.
+
+**The terrain is reached as an ordinary account, and that decides everything.**
+A hypervisor's tools live in `/usr/sbin`, which a non-interactive ssh session's
+PATH does not carry, and its cluster daemon only talks to root. Played without
+elevation, a command does not say "refused": it says "command not found", or
+complains about its communication channel — a diagnosis that sends you looking
+for a broken daemon where there is only an account without rights. The bench
+measures once whether the session is already root and whether `sudo` answers
+WITHOUT a password: a session with no terminal cannot type one, and an
+interactive sudo does not fail, it WAITS until the deadline. Every command then
+carries that decision, and the executor refuses to run anything without one.
+
+**The loop is the engine's own, not a recomposition of its pieces.**
+`reconstruire` chains the flows, the fleet's creation, the wait, the socle's
+bootstrap and then the layered deployment. The order matters there: without the
+flows FIRST, the derived-rules directory is empty and the socle lays a firewall
+that denies by default WITH NO RULE AT ALL — the fleet comes up, ssh answers
+from administration, and everything else is a wall, a failure that shows up
+neither at creation nor in an exit code. So the bench calls the target and reads
+its verdict; it does not re-sequence the steps, which is how it would drop that
+one the day the engine adds another.
+
+**The acceptance recipe is replayed after a first backup.** `reconstruire` ends
+with the engine's acceptance recipe, which restores a snapshot of every backed-up
+host — and a fleet just born has none, its timer running at night. The bench
+therefore ADDS two engine targets after it, removing nothing:
+`sauvegarder-maintenant`, then `valider`. The replayed recipe judges the same
+fleet more completely; when it holds, it replaces the earlier recipe failure,
+which is still printed. For that recipe to have something to judge, the bench
+adds a backup target (`backup-01`, the host `client_backup` aims at) and the
+public half of the backup key it forges, and names its bootstrap account after
+the mailbox the mail recipe writes to — the only person account the engine
+creates. Restoring a previous incarnation stays switched off: the bench's fleet
+is always born new. So does the report the backup target sends to monitoring,
+which the bench does not lay down: the replayed recipe restores a snapshot
+itself, which is stronger than reading metadata. Finally, the bench turns on
+TLS for internal delivery on the sender side, as a tenant does in its
+`group_vars`: the mail store requires it on its LMTP port, the shipped model
+does not set it, and without it no message reaches a mailbox.
+
+**The bench exposes a federated identity, so the HTTPS recipe judges
+something.** The shipped model exposes no application: the recipe reads the
+virtual hosts the edge serves, finds none under the internal domain, and passes
+on an empty list. The bench therefore adds Keycloak, the service every exposed
+application presumes, exposed itself through the edge under the internal
+domain, federated to the directory the model already carries, and placed in
+the directory's zone. Its PostgreSQL database sits on the same host, declared
+the way the role resolves it, and the database server accepts the tenant's
+supernet — the role's default network does not contain it. On the same host
+the bench exposes a Forgejo forge declared as an OIDC client of the identity:
+in SQLite, the engine's dependency contract asks it for nothing but the edge,
+which the model already carries. The host's size is capped at two cores and
+4 GiB: the engine sums the cores of a host's roles, and the five it would
+derive exceed a whole nested terrain. The engine's own plan validators, and
+its proof that every OIDC return address aims at an exposed name, judge what
+the bench writes. Last, every host that holds state carries `client_backup`, the
+directory's included: the engine proves it of the plan, and the replayed
+recipe restores each one — for the directory, it also checks that the restored
+LDIF replays. A green recipe is not enough: the engine answers "not
+applicable" or "to be confirmed" when it cannot conclude, which is fair at
+an operator's but not on a fleet the bench just raised with everything those
+checks need. The bench therefore demands "OK" from the HTTPS, identity,
+OIDC-client and directory-account verdicts — those the engine's recipe knows
+how to render — and a missing one counts as a recipe that did not hold.
+
+**The bench adds observability, so the metrics recipe judges every target.**
+Prometheus, Loki and Grafana share one host, capped at two cores and 3 GiB:
+Prometheus accepts only the loopback, where the co-located Grafana reads it.
+Their presence switches on the metrics exporter and the log agent on every
+host, and Grafana is exposed through the edge as a second OIDC client of the
+identity — the clients' file is now derived from the registry, one per exposed
+application whose role names an OIDC client. Prometheus scrapes a role's
+exporter as soon as its group is in the plan, while the role lays it down only
+when its secret exists: the bench seals that secret, otherwise the target
+stays down. The bench demands "OK" from every verdict the engine's recipe
+declares. Last, the fleet speaks TLS end to end like a real tenant's: the
+database, the metrics and the logs switch by pairs, both ends of a link
+together — one end alone talks clear text to the other, which waits for a
+handshake.
+
+**The bench adds supervision, so health reports are judged too.** Icinga, its
+web console and the identity gateway in front of the console share the
+observability host: the console listens on the identity's port, and only
+Icinga adds the package repository it needs. Their presence switches on the
+health report on every host and gives the backup repository back its report
+to monitoring. Each secret the plan's roles read is sealed — a missing one
+rarely fails its role, it fails the first login. To fit a nested terrain,
+every host that declares no memory is brought down to the engine's floor: it
+derives a 20 % margin above the sum of a host's roles, and on a terrain that
+carries the whole fleet those margins add up. And nothing is taken back: each
+host's balloon floor (`memoire_min`) equals its memory. Such a terrain crosses
+the threshold where Proxmox reclaims guest memory; its huge pages give it
+almost nothing back, while the guest is left with a fraction of its own.
+
+**Every pass proves disaster recovery.** Once the replayed recipe holds, the
+bench backs up, razes every host but the backup target, and rebuilds with
+restoration on. The backup target is kept because its repository IS the data:
+razed and redeployed first, it would answer "no repository", which the engine
+reads as a first life, and everything would come back empty without a
+failure. The engine judges and the bench demands: every data set must read
+`restaure`, every witness IDENTICAL or CONFORMING, and the certificate
+authority's root must keep its fingerprint — "not applicable" is not a
+recovery. Restoration goes back off whatever happens, and the recipe is
+replayed on the restored fleet.
+
+**The bench runs without anyone watching.** A real launch refuses while
+another long test runs: two launches would lay the same bridge and raze the
+same fleet. Each launch leaves `banc-rapport.txt` beside its step journals —
+its time span, its code, every verdict of each pass, and the tail of its
+output, which carries the cause — so a night's launch reads the next morning
+with `--rapport`. `--planifier HH:MM` lays a user systemd timer that runs the
+bench every night with `--batir-gabarit`, on the terrain frozen at scheduling
+time; a user timer, because the bench runs with the operator's keys and
+vaults. Without `loginctl enable-linger`, it only runs while a session is
+open, and that choice stays the operator's.
+
+**The fleet lives behind the terrain, so the bench hands ssh the jump.** The
+fleet's addresses are those of the internal network the bench laid, and the
+station does not route to them: the wait that pings the fleet would run its
+whole deadline and then call it unreachable, while it answers and the terrain
+reaches it. The jump goes into `ANSIBLE_SSH_ARGS`, APPENDED to the `ssh_args`
+the engine's own configuration declares — read there, never copied here, since
+posting the jump alone drops the engine's key-only restriction and a host that
+asked for a password would hold the deadline instead of failing at once.
+
+The bootstrap derives ITS hosts from the plan — the certificate authority first,
+then what enrols with it — so the bench reads that list instead of writing one.
+Two hosts of the shipped model are therefore activated, and the rest of the fleet
+stays planned: `reconstruire` only creates the VMs of ACTIVE hosts.
+
+**The bench declares the bootstrap resolver, because the model declares none.**
+Capturing the template EMPTIES `/etc/resolv.conf`; the socle writes it at
+deployment from the `dns_amorcage` input, before the first `apt`. Without that
+input the task is skipped, and the apt cache then fails without a word about
+the name it could not resolve. The bench reads the address the terrain itself
+resolves through — LOOPBACK EXCLUDED, since a local resolver's address sends
+the fleet back to itself — and declares it in a group_vars file of its own,
+numbered after the model's so that it adds rather than rewrites.
+
+The plan announces what each step costs, and **says when a duration is only
+announced**: ~30 s for the bridge, ~10 s for the token, ~25 min for the golden
+template when it is built (~5 s to measure it otherwise), then per pass ~5 s for each of the two inventory gestures — both
+measured — and, still to be timed, ~45 min for the reconstruction and ~2 min for
+the razing. A plan that gave both in the same tone would promise a time nobody
+has clocked.
+
 ## Starting from a host you already have
 
 The three scripts take `--hote`. Creating a head VM to host a hypervisor you
@@ -563,8 +957,8 @@ already own costs five minutes *and* one level of nesting — that is, slowness,
 which is the very thing being measured.
 
 ```
-./long_test/deep_proxmox.py --hote root@10.0.0.5      # an existing Proxmox
-./long_test/deep_qemu.py --hote erplibre@10.0.0.7     # an existing libvirt host
+./long_test/deep_proxmox.py --hote root@203.0.113.5      # an existing Proxmox
+./long_test/deep_qemu.py --hote erplibre@203.0.113.7     # an existing libvirt host
 ```
 
 Three things follow, and they are not decorative:

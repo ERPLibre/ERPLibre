@@ -1062,6 +1062,7 @@ class QemuUsbMixin:
             if self._qemu_usb_confirm_run(cmds):
                 print(f"✅ {t('Auto-reattach installed.')}")
         finally:
+            # Ménage du temporaire : son échec n'annule pas l'installation.
             self._qemu_usb_capture(["ssh", *SSH_OPTS, jump, "rm", "-rf", tmp])
 
     def _qemu_usb_reattach_remove(self, jump):

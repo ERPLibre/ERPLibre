@@ -1138,6 +1138,7 @@ class QemuCacheMenuMixin:
 
     def _cache_bypass_retirer(self, mac):
         print(f"\n{t('Will execute:')} {bypass_retrait_cmd(mac)}")
+        # bypass_retirer dit lui-même un échec, avec l'adresse MAC.
         bypass_retirer(self.execute, mac)
 
     def _cache_exceptions(self):

@@ -93,6 +93,30 @@ sudo ./script/qemu/deploy_qemu.py --name test-vm --version 24.04 \
     --ssh-key ~/.ssh/id_ed25519.pub -y
 ```
 
+## Confiner une machine créée en direct
+
+**Ce script pose ce qu'on lui DONNE ; il ne connaît pas les postures.**
+Appelé sans règles de sortie, la machine qu'il crée a une **sortie libre** —
+quelle que soit l'intention. Ce n'est pas un oubli : le rendu se fait
+ailleurs, et c'est le menu qui le fait d'ordinaire.
+
+La règle d'or — le couple *(posture, données réelles)* — est tenue au point
+de passage unique du menu. **Une machine créée en direct la contourne**, et
+ne doit donc pas porter de données réelles.
+
+Les règles se rendent et se passent. Le paquet posture les écrit, le moteur
+les pose et les arme au premier démarrage :
+
+```bash
+python3 -c "from script.posture import registry, rules, plan; \
+  open('/tmp/egress.nft','w').write( \
+    rules.render_egress(registry.get_posture('connected'), ())); \
+  open('/tmp/egress.service','w').write(plan.unit_text())"
+
+sudo ./script/qemu/deploy_qemu.py --name test-vm --version 24.04 \
+    --egress-file /tmp/egress.nft --egress-unit /tmp/egress.service
+```
+
 Catalogue, par architecture (`deploy_qemu.py` fait autorité) :
 
 | Distro | Versions | amd64 | arm64 | s390x |
@@ -380,11 +404,11 @@ passe `grdctl --system`, journalise cette ligne de commande dans la VM.
 
 ## Principales options
 
-- `--distro` — `ubuntu` (défaut), `debian`, `fedora`, `almalinux`,
-  `rocky`, `opensuse`, `arch`, `nixos` ou `proxmox`. NixOS est la seule
-  image qu'aucune distribution ne publie : elle est rebâtie par un tiers,
-  donc la version est épinglée, sa somme sha256 vérifiée à chaque
-  téléchargement, et l'origine dite avant que rien ne soit créé.
+- `--distro` — une distro du catalogue, `ubuntu` par défaut. Le catalogue
+  est ce qu'affiche `--list-images` ; en figer une partie ici vieillit dès
+  qu'une distro s'ajoute, et c'est arrivé.
+  NixOS est la seule image qu'aucune distribution ne publie : elle est
+  rebâtie par un tiers, et le catalogue le dit.
 - `--version` — version de la distro (défaut : celle par défaut de la distro).
 - `--list-images` — affiche toutes les distros/versions et leurs specs.
 - `--image-dir` — répertoire de cache des images (défaut
@@ -393,9 +417,8 @@ passe `grdctl --system`, journalise cette ligne de commande dans la VM.
 - `--name` — nom de la VM (requis pour le déploiement).
 - `--memory`, `--vcpus`, `--disk-size` — dimensionnement de la VM. Omis,
   `--memory` et `--disk-size` prennent le **minimum requis par la version**
-  choisie (valeurs libosinfo, voir `--list-images` : Ubuntu 24.04+ →
-  3072 Mo/20G, Debian → 1024 Mo/10G, Fedora → 2048 Mo/15G) ; `--vcpus`
-  vaut 2 par défaut.
+  choisie — `--list-images` en donne les chiffres, que le catalogue porte et
+  que cette page ne recopie pas ; `--vcpus` vaut 2 par défaut.
 - `--ssh-key`, `--ask-password`, `--password-hash` — authentification.
 - `-y` / `--assume-yes` — accepte automatiquement l'installation des
   dépendances.
@@ -565,8 +588,14 @@ La réservation est retirée par tous les chemins de
 suppression du dépôt — **Effacer une ou plusieurs VM**, ménage des domaines
 fantômes, suppression ou recréation depuis le suivi d'installation, remise à
 zéro SMS, et les démontages de `long_test/` — *avant* `undefine`, dernier
-moment où la MAC de la VM est connue. Une VM retirée à la main par
-`virsh undefine` laisse sa réservation derrière elle. **TODO › Execute ›
+moment où la MAC de la VM est connue. **Effacer une ou plusieurs VM** et le
+ménage des domaines fantômes vérifient d'abord l'UUID de la VM, comme le
+suivi d'installation quand sa session a gardé cet UUID : quand le nom
+désigne désormais un autre domaine, la suppression est refusée et ni la
+réservation ni les journaux libvirt ne sont retirés. Une liste de domaines
+illisible les arrête de la même façon, au lieu d'annoncer qu'aucune VM
+n'existe. Une VM retirée à la main par `virsh undefine` laisse sa
+réservation derrière elle. **TODO › Execute ›
 Deploy › QEMU/KVM › Dépanner › Retirer les réservations DHCP orphelines**
 liste, sur chaque réseau libvirt, les réservations dont ni la MAC ni le nom
 n'appartiennent à une VM définie, puis retire celles qu'on choisit — ou
@@ -847,6 +876,41 @@ Avec un vrai Stream Deck :
    poste, et le deck y est coché.
 8. Détachement : le deck revient à l'hôte, et la relance du service deck de
    l'hôte est proposée.
+
+## Mémoire partagée entre les VM (KSM)
+
+KSM (Kernel Samepage Merging) fusionne les pages de mémoire identiques des
+VM : plusieurs invités du même système, ou un hyperviseur imbriqué, rendent
+de la mémoire à l'hôte pour un peu de processeur. QEMU marque déjà la mémoire
+des invités comme fusionnable ; reste à faire tourner le démon du noyau.
+
+**TODO › Execute › Deploy › QEMU/KVM**, section **Hôte**, entrée **KSM,
+partage de mémoire** affiche trois lignes — en marche ou non, pages partagées
+(en Mio, avec la taille de page du noyau), permanent ou non — et offre quatre
+gestes : activer maintenant, désactiver maintenant, rendre permanent, retirer
+la permanence. Un noyau sans KSM, ou un fichier illisible, s'affiche
+*illisible*, jamais *inactif*.
+
+« Maintenant » écrit `/sys/kernel/mm/ksm/run`, qu'un redémarrage remet à
+zéro. « Permanent » écrit `/etc/tmpfiles.d/erplibre-ksm.conf`, que
+systemd-tmpfiles applique à chaque démarrage :
+
+```
+w /sys/kernel/mm/ksm/run - - - - 1
+```
+
+Toute écriture passe par `sudo` ; la commande est montrée et confirmée avant
+de partir, et l'état est relu après coup. Un refus de sudo est dit comme tel.
+Désactiver arrête le démon mais laisse partagé ce qui l'est ; retirer la
+permanence ne change pas l'état courant.
+
+Sur NixOS, `/etc` se reconstruit depuis `configuration.nix` : « rendre
+permanent » et « retirer la permanence » n'écrivent rien et affichent
+l'option à poser à la place, `hardware.ksm.enable = true;` (ou `false`),
+suivie de `sudo nixos-rebuild switch`. Dans un conteneur, tel que le
+signale `systemd-detect-virt --container`, KSM appartient au noyau de l'hôte
+et la permanence est refusée, sous NixOS comme ailleurs ; retirer un fichier
+qui y serait resté reste permis.
 
 ## Accès SSH depuis une autre machine (ProxyJump)
 

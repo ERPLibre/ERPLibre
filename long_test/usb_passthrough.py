@@ -1366,6 +1366,7 @@ def defaire_hote(rapport, ecrire, journal, garder_vm=False):
         return fini.returncode == 0
 
     if hote.get("autoreattach"):
+        # Ménage avant le retrait : lancer dit lui-même son échec.
         lancer(
             argv_cli(
                 "mapping",

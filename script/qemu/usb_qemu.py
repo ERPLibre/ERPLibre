@@ -919,6 +919,7 @@ def cmd_install(ctx, args) -> int:
     if models_text:
         changed |= write_file(ctx, paths["models"], models_text, 0o644)
     if created:
+        # Ce relevé ne sert qu'au retrait : rien à recharger s'il change.
         write_file(ctx, paths["created"], json.dumps(created) + "\n", 0o644)
     if not os.path.exists(paths["mapping"]):
         changed |= write_file(ctx, paths["mapping"], QU.mapping_dumps([]), 0o644)
@@ -1132,6 +1133,7 @@ def cmd_mapping(ctx, args) -> int:
             code = deck_restart_consent(ctx, args)
             if code is not None:
                 return code
+    # Seule la règle udev demande un rechargement : refresh_rule en juge.
     write_file(ctx, path, QU.mapping_dumps(entries), 0o644)
     code = refresh_rule(ctx, args, entries)
     if restart and not deck_restart(ctx, args):

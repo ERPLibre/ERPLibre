@@ -25,11 +25,13 @@ from unittest import mock
 
 sys.argv = ["todo.py"]
 from script.qemu import deploy_qemu as DQ  # noqa: E402
+from script.todo import qemu_manage  # noqa: E402
 from script.todo import qemu_privilege  # noqa: E402
 from script.todo.todo import TODO  # noqa: E402
+from script.vm import backend as vm_backend  # noqa: E402
 
-# La forme que produit libvirt : le nvram porte un attribut « template »,
-# qu'un filtre sur la seule valeur de l'élément laisse passer.
+# La forme que libvirt écrit VRAIMENT : le nvram porte un attribut
+# « template », ce qu'un filtre sur le seul nom de balise laisse passer.
 XML_MIGRATION = """<domain type='kvm'>
   <name>erplibre-ubuntu-2404-MIGRATION</name>
   <os firmware='efi'>
@@ -168,11 +170,18 @@ class TestEffacerUneVm(unittest.TestCase):
         self.assertEqual(todo._qemu_vm_own_files("vm-a"), [])
 
 
-CONFIG_SSH = """Host exo
-    HostName 132.207.112.51
+# Les adresses sont INVENTÉES, prises dans les plages de documentation
+# (RFC 5737) ou privées. Une fixture fige sa valeur pour toujours : celle-ci
+# a d'abord porté l'adresse publique réelle d'une machine tierce, recopiée
+# d'un ~/.ssh/config du parc.
+#
+# La première entrée n'est pas préfixée « erplibre- » exprès : elle tient la
+# place d'un hôte personnel, que le nettoyage ne doit jamais candidater.
+CONFIG_SSH = """Host poste-personnel
+    HostName 203.0.113.51
 
 Host erplibre-ubuntu-2404
-    HostName 192.168.123.170
+    HostName 198.51.100.170
     User erplibre
 
 Host erplibre-partie
@@ -202,7 +211,7 @@ class TestLesEntreesSsh(unittest.TestCase):
     def setUp(self):
         self.todo = TODO.__new__(TODO)
         self.domaines = {"erplibre-ubuntu-2404-MIGRATION"}
-        self.adresses = {"192.168.123.170": "erplibre-ubuntu-2404-MIGRATION"}
+        self.adresses = {"198.51.100.170": "erplibre-ubuntu-2404-MIGRATION"}
 
     def _juge(self, nom, distantes=()):
         return self.todo._ssh_entry_alive(
@@ -244,7 +253,7 @@ class TestLeRebondQuiNExistePlus(unittest.TestCase):
 
     CONFIG = """
 Host erplibre-vivante
-    HostName 192.168.123.170
+    HostName 198.51.100.170
 
 Host erplibre-proxmox-9
     HostName 192.168.123.208
@@ -309,7 +318,7 @@ Host mon-serveur-perso
 
         sans_parent = """
 Host erplibre-vivante
-    HostName 192.168.123.170
+    HostName 198.51.100.170
 
 Host erplibre-proxmox-9+enfant
     HostName 10.10.10.150
@@ -353,9 +362,9 @@ class TestLAdresseDUneVm(unittest.TestCase):
     """« --source arp » remonte les passerelles des ponts : la dernière
     candidate n'est pas la bonne.
 
-    Une VM renommée, dont le bail porte encore l'ancien nom d'hôte, n'a
-    aucune correspondance : le repli sur « la dernière » lui attribue alors
-    la passerelle du pont au lieu de sa propre adresse.
+    Une VM renommée garde dans son bail l'ancien nom d'hôte : plus aucune
+    correspondance par le nom, et le repli sur « la dernière candidate »
+    rend alors la passerelle du pont au lieu de l'adresse de la machine.
     """
 
     def _todo(self, par_source):
@@ -367,12 +376,12 @@ class TestLAdresseDUneVm(unittest.TestCase):
     def test_the_lease_wins_over_the_arp_table(self):
         todo = self._todo(
             {
-                "lease": ["192.168.123.170"],
-                "agent": ["192.168.123.170", "192.168.122.1"],
-                "arp": ["192.168.123.170", "192.168.122.1"],
+                "lease": ["198.51.100.170"],
+                "agent": ["198.51.100.170", "192.168.122.1"],
+                "arp": ["198.51.100.170", "192.168.122.1"],
             }
         )
-        self.assertEqual(todo._qemu_vm_ip_now("x"), "192.168.123.170")
+        self.assertEqual(todo._qemu_vm_ip_now("x"), "198.51.100.170")
 
     def test_without_a_lease_the_agent_speaks(self):
         todo = self._todo({"agent": ["10.0.0.5"], "arp": ["192.168.122.1"]})
@@ -447,8 +456,14 @@ class TestLesFichiersOuverts(unittest.TestCase):
 class TestLesDomainesDeSonde(unittest.TestCase):
     """Un domaine de sonde firmware resté défini est proposé au retrait."""
 
-    def _nettoyer(self, reponse):
+    UUID = "0f0f0f0f-5555-6666-7777-888888888888"
+
+    def _nettoyer(self, reponse, uuid=UUID):
         todo = todo_avec({"vm-a": "", "erplibre-fwprobe-0a1b2c3d": ""})
+        todo._qemu_list_domains_proved = lambda: (
+            vm_backend.libvirt_handle("vm-a", uuid="1" * 8 + self.UUID[8:]),
+            vm_backend.libvirt_handle("erplibre-fwprobe-0a1b2c3d", uuid=uuid),
+        )
         todo.execute = mock.Mock()
         with (
             mock.patch("builtins.input", return_value=reponse),
@@ -467,6 +482,16 @@ class TestLesDomainesDeSonde(unittest.TestCase):
         self.assertLess(cmds[0].index(" undefine "), cmds[0].index(" && { _noms="))
         self.assertIn(f"{DQ.LIBVIRT_LOG_DIR} erplibre-fwprobe-0a1b2c3d", cmds[0])
         self.assertNotIn("vm-a", cmds[0])
+
+    def test_the_identity_guard_runs_before_undefine(self):
+        """Le retrait passe par le verbe gardé : l'UUID lu avec la liste est
+        comparé avant tout « destroy »."""
+        cmd = self._nettoyer("y")[0]
+        self.assertIn(self.UUID, cmd)
+        self.assertLess(cmd.index("REFUS"), cmd.index(" destroy "))
+
+    def test_a_probe_without_proof_is_refused(self):
+        self.assertEqual([], self._nettoyer("y", uuid=""))
 
     def test_refusal_runs_nothing(self):
         self.assertEqual([], self._nettoyer("n"))
@@ -620,6 +645,7 @@ VOISINS = ["vm-ab.log", "vm-a.log.1.log", "vm-b.log", "vm-a.txt", "vm-b-console.
 FAUX_VIRSH = """#!/bin/sh
 echo "virsh $*" >> "$FAUX_JOURNAL"
 case " $* " in
+  *" domuuid "*) echo "${FAUX_UUID:-}" ;;
   *" list "*) [ "${FAUX_LIST_RC:-0}" = 0 ] || exit "$FAUX_LIST_RC"
     for d in $FAUX_DOMAINES; do echo "$d"; done ;;
   *" undefine "*) exit "${FAUX_UNDEFINE_RC:-0}" ;;
@@ -764,13 +790,26 @@ class LesProprietairesDUnJournal(unittest.TestCase):
 
 class LesCheminsDeSuppression(JournauxBase):
     """Chaque suppression du menu efface les journaux APRÈS un undefine
-    réussi, et seulement alors."""
+    réussi, et seulement alors.
+
+    L'effacement et le nettoyage des fantômes passent par le garde
+    d'identité : la liste donne à chaque domaine son UUID, et la doublure
+    virsh le rend à « domuuid », sans quoi la commande s'arrête avant
+    l'undefine."""
+
+    UUID = "0f0f0f0f-1111-2222-3333-444444444444"
+
+    def lance(self, cmd, **env_faux):
+        return super().lance(cmd, **{"FAUX_UUID": self.UUID, **env_faux})
 
     def menu(self, entrees, methode, domaines=("vm-a",)):
         todo = TODO.__new__(TODO)
         todo.execute = mock.MagicMock()
         todo._qemu_list_vms = lambda: None
         todo._qemu_list_domains = lambda: list(domaines)
+        todo._qemu_list_domains_proved = lambda: tuple(
+            vm_backend.libvirt_handle(d, uuid=self.UUID) for d in domaines
+        )
         with (
             mock.patch("builtins.input", side_effect=entrees),
             mock.patch("builtins.print"),
@@ -795,7 +834,7 @@ class LesCheminsDeSuppression(JournauxBase):
 
     def commandes(self):
         return {
-            "suppression": self.menu(["1", "n", "y"], "_qemu_delete_vm"),
+            "suppression": self.menu(["1", "n", "vm-a"], "_qemu_delete_vm"),
             "fantôme": self.fantome(),
         }
 
@@ -900,6 +939,70 @@ class LeNettoyageDesJournaux(unittest.TestCase):
         with mock.patch("sys.stdout"):
             todo._qemu_cleanup()
         todo._cleanup_libvirt_logs.assert_called_once_with()
+
+
+class TestRetirerUneEntreeSansEmporterSaVoisine(unittest.TestCase):
+    """Une ligne « Host » peut porter PLUSIEURS noms, qui partagent un corps.
+
+    Le retrait était bâti sur « ^Host <nom> » suivi d'une fin de ligne : il
+    exigeait que le nom soit SEUL. Une entrée « Host a b » était donc
+    annoncée orpheline, confirmée, et jamais retirée — sous un « nettoyage
+    fait » sur un fichier intact.
+
+    Et l'inverse compte autant : retirer le bloc entier parce qu'UN de ses
+    noms est orphelin emporterait les autres, qui mènent encore quelque
+    part. On nomme, on n'efface pas.
+    """
+
+    CONFIG = (
+        "Host erplibre-a erplibre-b\n"
+        "    HostName 192.0.2.10\n"
+        "    User erplibre\n"
+        "\n"
+        "Host erplibre-c\n"
+        "    HostName 192.0.2.11\n"
+        "\n"
+        "Host *\n"
+        "    ServerAliveInterval 30\n"
+    )
+
+    def sans(self, *noms):
+        return qemu_manage.ssh_config_without(self.CONFIG, list(noms))
+
+    def noms(self, contenu):
+        return set(qemu_manage.parse_ssh_blocks(contenu))
+
+    def test_a_shared_line_actually_loses_the_name_asked_for(self):
+        """Le défaut lui-même : rien ne partait."""
+        self.assertNotIn("erplibre-a", self.noms(self.sans("erplibre-a")))
+
+    def test_its_neighbour_on_the_same_line_stays(self):
+        reste = self.sans("erplibre-a")
+        self.assertIn("erplibre-b", self.noms(reste))
+        # Le CORPS reste avec elle : une entrée sans HostName ne mène nulle
+        # part, et l'aurait perdue sans le dire.
+        self.assertIn("192.0.2.10", reste)
+
+    def test_the_block_goes_only_when_no_name_is_left(self):
+        reste = self.sans("erplibre-a", "erplibre-b")
+        self.assertNotIn("192.0.2.10", reste)
+        self.assertIn("erplibre-c", self.noms(reste))
+
+    def test_a_lone_entry_still_goes_whole(self):
+        """Contrôle : le cas simple ne doit pas régresser."""
+        reste = self.sans("erplibre-c")
+        self.assertNotIn("192.0.2.11", reste)
+
+    def test_patterns_are_never_touched(self):
+        """« Host * » est une règle, pas une machine : elle porte souvent
+        les options de tout le fichier."""
+        reste = self.sans("erplibre-a", "erplibre-b", "erplibre-c")
+        self.assertIn("Host *", reste)
+        self.assertIn("ServerAliveInterval", reste)
+
+    def test_asking_for_nothing_changes_nothing(self):
+        """Contrôle positif : tout effacer passerait les autres."""
+        self.assertEqual(self.CONFIG, self.sans())
 
 
 if __name__ == "__main__":

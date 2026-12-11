@@ -21,11 +21,11 @@ fonction PURE, vérifiable sans hôte Proxmox. Seul `run()` parle au réseau.
 
 from __future__ import annotations
 
+import hashlib
 import ipaddress
 import json
 import re
 import shlex
-import subprocess
 
 # Réglages par défaut d'une VM Proxmox. Chacun a sa raison :
 #
@@ -47,122 +47,32 @@ VMID_MIN = 100
 DISK_CONTENT = ("images", "rootdir")
 
 
-def ssh_argv(host: dict, remote: str, tty: bool = False) -> list:
-    """Commande ssh complète pour exécuter `remote` sur l'hôte Proxmox.
-
-    `host` : {"target": "root@hyperviseur", "jump": "rebond", "port": "22"}
-    — « target » suffit quand l'alias vient de ~/.ssh/config, qui porte
-    déjà l'utilisateur, le port et le ProxyJump.
-    """
-    argv = ["ssh"]
-    if not tty:
-        argv += ["-o", "BatchMode=yes"]
-    argv += ["-o", "ConnectTimeout=10"]
-    if host.get("port"):
-        argv += ["-p", str(host["port"])]
-    if host.get("jump"):
-        argv += ["-J", host["jump"]]
-    if tty:
-        argv.append("-t")
-    argv += [host["target"], remote]
-    return argv
-
-
-def wrap_privilege(remote: str, prefix: str) -> str:
-    """Enveloppe la commande pour qu'elle tourne en root, si nécessaire.
-
-    « sudo sh -c '<tout>' » et non « sudo <tout> » : les commandes de ce module
-    sont des SUITES (« mkdir && if … fi », une boucle for, une redirection).
-    Préfixer par sudo n'élèverait que le premier mot, et la redirection
-    resterait celle du shell non privilégié — donc « permission denied » sur
-    /root ou /boot/efi.
-    """
-    if not prefix:
-        return remote
-    return "sudo sh -c " + shlex.quote(remote)
-
-
-# Ce que ssh écrit de lui-même, et qui n'est pas la réponse de l'hôte. Retiré
-# à la source : un avertissement laissé dans la sortie passerait pour un nom
-# de pont dans `parse_bridges`, et « (ED25519) » repris dans un « qm create »
-# enrobé de « sudo sh -c » le casse (« sh: 1: Syntax error: "(" unexpected »).
-# Filtrer chez chaque lecteur laisserait le suivant retomber dans le piège.
-_BRUIT_SSH = (
-    "Warning: Permanently added",
-    "Pseudo-terminal will not be allocated",
-    "Connection to ",
-    "Shared connection to ",
-    "Killed by signal",
-    "mesg: ttyname failed",
-    "stdin: is not a tty",
+# Le transport ssh vit dans script/remote/ : il ne sait rien de Proxmox, et
+# une seconde appliance en aurait fait une copie. Ces noms restent lisibles
+# ici — une quarantaine d'appels et leurs tests les nomment ainsi, et un test
+# qui REMPLACE `run` le fait sur ce module.
+from script.remote.appliance_ssh import (  # noqa: E402,F401
+    collapse_progress,
+    run,
+    ssh_argv,
+    strip_ssh_noise,
+    wrap_privilege,
 )
+from script.vm import verbs as vm_verbs  # noqa: E402
+from script.vm.backend import pve_handle  # noqa: E402
 
 
-def strip_ssh_noise(text: str) -> str:
-    """La sortie de l'hôte, débarrassée de ce que ssh y a ajouté.
+def timed_out(code: int, out: str) -> bool:
+    """`run` a-t-il rendu « délai dépassé » ? L'issue est alors INCONNUE.
 
-    Ce sont des lignes de ssh lui-même (clé d'hôte enregistrée, pseudo-terminal
-    refusé, connexion fermée) : elles n'apprennent rien sur la commande et
-    n'ont donc rien à faire dans ce qu'on analyse ou affiche.
+    Le délai expiré, le client ssh est tué, pas la commande distante : sans
+    terminal, elle continue sur l'hôte ou s'interrompt à mi-course. Ni
+    succès ni échec ne se déduit de cette réponse. Le code 255 seul ne la
+    distingue pas — ssh injoignable et les erreurs de « qm » ou de « pvesm »
+    rendent 255 aussi — : c'est la sortie que `run` pose alors qui la
+    marque.
     """
-    gardees = [
-        ligne
-        for ligne in (text or "").splitlines()
-        if not ligne.strip().startswith(_BRUIT_SSH)
-    ]
-    return "\n".join(gardees) + ("\n" if gardees else "")
-
-
-# Les lignes d'AVANCEMENT : « transferred 1.2 GiB of 3.0 GiB (40%) » répété
-# cent fois par « qm set --import-from », les points de wget. Elles ne disent
-# qu'une chose, et la dernière la dit aussi bien.
-_RE_PROGRES = re.compile(r"^\s*(transferred\s+[\d.]+|\d+K\s+\.|.*\.{10}.*\d+%)")
-
-
-def collapse_progress(text: str) -> str:
-    """Ne garde que la DERNIÈRE ligne de chaque salve d'avancement.
-
-    « qm set --import-from » écrit une centaine de lignes « transferred … »,
-    où l'erreur utile se perd. Un avancement compte pendant qu'il défile, pas
-    dans un fichier qu'on relit.
-    """
-    sortie, salve = [], 0
-    for ligne in (text or "").splitlines():
-        if _RE_PROGRES.match(ligne):
-            salve += 1
-            continue
-        if salve:
-            sortie.append(f"   … {salve} lignes d'avancement …")
-            salve = 0
-        sortie.append(ligne)
-    if salve:
-        sortie.append(f"   … {salve} lignes d'avancement …")
-    return "\n".join(sortie)
-
-
-def run(host: dict, remote: str, timeout: int = 120) -> tuple:
-    """(code, sortie) de `remote` exécuté sur l'hôte. Ne lève jamais.
-
-    `host["sudo"]` non vide -> la commande passe par sudo : « qm » exige les
-    privilèges, et l'accès offert par une VM du parc est celui d'`erplibre`.
-    """
-    remote = wrap_privilege(remote, host.get("sudo") or "")
-    # Entrée fermée : ssh_argv impose BatchMode, rien n'est demandé, et un
-    # ssh qui hériterait du terminal volerait les frappes de l'écran qui le
-    # lance — le suivi d'installation en relève l'hôte toutes les secondes.
-    try:
-        res = subprocess.run(
-            ssh_argv(host, remote),
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            stdin=subprocess.DEVNULL,
-        )
-    except subprocess.TimeoutExpired:
-        return 255, "timeout"
-    except (OSError, subprocess.SubprocessError) as exc:
-        return 255, str(exc)
-    return res.returncode, strip_ssh_noise((res.stdout or "") + (res.stderr or ""))
+    return code == 255 and (out or "").strip() == "timeout"
 
 
 # --------------------------------------------------------------------------- #
@@ -681,14 +591,21 @@ def ip_from_neigh(text: str, mac: str) -> str:
     return ""
 
 
-def next_vmid(existing, mini: int = VMID_MIN) -> int:
-    """Premier VMID libre à partir de `mini`.
+def next_vmid(existing, mini: int = VMID_MIN, reserves=()) -> int:
+    """Premier VMID libre à partir de `mini`, `reserves` comprises.
 
     Proxmox refuse un VMID déjà pris, et le message (« CT/VM 100 already
     exists ») arrive APRÈS le téléchargement de l'image : on choisit donc
     avant, d'après ce que l'hôte déclare.
+
+    `reserves` porte les VMID qu'un plan Set-OPS DÉCLARE sans les avoir
+    encore matérialisés. Les ignorer poserait une VM là où la flotte veut la
+    sienne, et la collision ne se verrait qu'au déploiement du moteur — or
+    on n'en sort pas en renommant : on change l'index de la flotte et on
+    régénère, ce qui coûte des heures.
     """
     pris = {int(v["vmid"]) for v in existing or () if str(v["vmid"]).isdigit()}
+    pris |= {int(v) for v in reserves or () if isinstance(v, int)}
     vmid = max(mini, VMID_MIN)
     while vmid in pris:
         vmid += 1
@@ -817,10 +734,17 @@ def parse_bridge_config(text: str) -> dict:
     return ponts
 
 
+# Le plus grand VID que 802.1Q permet : douze bits, 4095 réservé. Le moteur
+# Set-OPS dérive ses VLAN sous cette borne, et un pont qui n'annonce pas la
+# plage entière refuserait celles du haut.
+VLAN_MAX = 4094
+
+
 def bridge_setup_cmds(
     nom: str = INTERNAL_BRIDGE,
     cidr: str = INTERNAL_CIDR,
     uplink: str = "",
+    vlan_aware: bool = False,
 ) -> list:
     """Crée un pont INTERNE, et le masque derrière l'uplink si demandé.
 
@@ -828,28 +752,222 @@ def bridge_setup_cmds(
     l'accès à l'hôte survit. Les lignes post-up/post-down de masquerading sont
     celles que documente Proxmox pour un hôte à une seule adresse routée : sans
     elles les VM se parlent entre elles mais ne sortent pas.
+
+    `vlan_aware` ajoute `bridge-vlan-aware` et la plage de VID. IL FAUT LE
+    DEMANDER, et le défaut ne l'est pas : un pont qui devient conscient des
+    VLAN filtre ce qu'il laissait passer, et les usages déjà posés dessus n'ont
+    pas demandé ce changement. En revanche, une carte de VM TAGUÉE sur un pont
+    qui ne l'est pas démarre et reste injoignable — la panne ne se voit ni à la
+    création, ni dans un code de retour.
+
+    La plage part de 2 : le VID 1 est le VLAN natif, non tagué, et l'inclure
+    ferait passer le trafic sans étiquette pour du trafic étiqueté 1.
+
+    REFUSE PAR UNE LISTE VIDE plutôt que de bâtir. Un nom vide produisait une
+    strophe « auto » sans interface, que l'hôte recharge en silence ; un CIDR
+    vide levait une erreur d'indice depuis un découpage fait AVANT qu'on sache
+    s'il sert — sur un chemin qui pose le réseau d'un hyperviseur. L'appelant
+    qui joue une liste vide doit la lire comme un refus : rien n'a tourné.
+
+    Le réseau à masquer est DÉRIVÉ de l'interface, non recomposé à la main. Le
+    découpage de chaîne remplaçait le dernier octet par zéro, ce qui est juste
+    en /24 et faux dès que le préfixe ne tombe pas sur un octet : un /25
+    masquait la moitié basse du réseau quand l'adresse était dans la haute.
     """
-    reseau = cidr.rsplit(".", 1)[0] + ".0/" + cidr.split("/")[1]
+    # LE PRÉFIXE EST EXIGÉ, écrit. Sans lui, la dérivation le suppose à /32 et
+    # la strophe sort avec une adresse sans masque, qu'`inet static` refuse —
+    # l'ancien découpage de chaîne l'exigeait, et le relâcher serait un recul.
+    if "/" not in (cidr or ""):
+        return []
+    try:
+        interface = ipaddress.ip_interface(cidr)
+    except (ValueError, TypeError):
+        return []
+    if not (nom or "").strip():
+        return []
+    reseau = str(interface.network)
+    mac = mac_du_pont(nom)
     bloc = [
         "",
         f"auto {nom}",
         f"iface {nom} inet static",
         f"    address {cidr}",
+        # UNE MAC FIXE, parce que le pont n'a aucun port physique. Le noyau
+        # donne à un pont l'adresse de ses ports ; quand le dernier part — la
+        # dernière VM s'arrête —, la sienne tombe à 00:00:00:00:00:00, et une
+        # interface de VLAN créée à ce moment refuse de monter (« Cannot assign
+        # requested address ») pendant qu'ifup rend 0.
+        f"    hwaddress {mac}",
         "    bridge-ports none",
         "    bridge-stp off",
         "    bridge-fd 0",
     ]
-    if uplink:
+    if vlan_aware:
         bloc += [
-            f"    post-up   iptables -t nat -A POSTROUTING -s '{reseau}'"
-            f" -o {uplink} -j MASQUERADE",
-            f"    post-down iptables -t nat -D POSTROUTING -s '{reseau}'"
-            f" -o {uplink} -j MASQUERADE",
+            "    bridge-vlan-aware yes",
+            f"    bridge-vids 2-{VLAN_MAX}",
         ]
+    bloc += _lignes_masquage(reseau, uplink)
+    return _poser_interface(
+        nom,
+        bloc,
+        cidr,
+        reseau,
+        uplink,
+        f"ip link add {nom} address {mac} type bridge",
+    )
+
+
+def mac_du_pont(nom: str) -> str:
+    """La MAC fixe d'un pont interne, dérivée de son nom.
+
+    ADMINISTRÉE LOCALEMENT ET UNICAST : premier octet à `02`, bit de groupe
+    éteint, si bien qu'elle ne peut ni prendre l'adresse d'une carte réelle ni
+    passer pour une diffusion. Dérivée du nom, elle est la même à chaque pose
+    du même pont, et deux ponts d'un même hôte en ont deux différentes ; le
+    pont n'ayant aucun port physique, elle ne sort jamais de l'hôte.
+    """
+    empreinte = hashlib.sha256((nom or "").strip().encode()).digest()[:5]
+    return ":".join(["02"] + [f"{octet:02x}" for octet in empreinte])
+
+
+def _lignes_masquage(reseau, uplink):
+    """Les deux lignes de strophe qui masquent `reseau` derrière `uplink`.
+
+    Partagées par le pont et l'interface routée d'une VLAN : sans elles, les VM
+    se parlent entre elles mais ne sortent pas — et une flotte qui ne sort pas
+    n'installe rien.
+    """
+    if not uplink:
+        return []
+    return [
+        f"    post-up   iptables -t nat -A POSTROUTING -s '{reseau}'"
+        f" -o {uplink} -j MASQUERADE",
+        f"    post-down iptables -t nat -D POSTROUTING -s '{reseau}'"
+        f" -o {uplink} -j MASQUERADE",
+    ]
+
+
+def svi_setup_cmds(pont: str, vlan, cidr: str, uplink: str = "") -> list:
+    """L'interface ROUTÉE d'une VLAN sur un pont conscient des VLAN.
+
+    C'EST CE QUI RÉPOND À LA PASSERELLE D'UNE FLOTTE. Un pont conscient des VLAN
+    sépare les domaines de diffusion mais ne ROUTE rien : une VM dont la carte
+    est étiquetée démarre dans un domaine où aucune adresse ne répond, sa
+    passerelle reste muette, et elle ne joint que ses voisines de la même
+    étiquette. La panne ressemble à un pare-feu et n'en est pas un.
+
+    LE VID PART DE 2 : le 1 est le VLAN natif, non étiqueté, et lui poser une
+    interface routée dédoublerait l'adresse que le pont porte déjà.
+
+    Refuse par une liste VIDE plutôt que de bâtir : un pont sans nom, un VID hors
+    de la plage 802.1Q, un CIDR sans préfixe explicite — sans lui la dérivation
+    le suppose à /32 et la strophe sort sans masque.
+    """
+    if not (pont or "").strip():
+        return []
+    try:
+        vid = int(vlan)
+    except (TypeError, ValueError):
+        return []
+    if not 2 <= vid <= VLAN_MAX:
+        return []
+    if "/" not in (cidr or ""):
+        return []
+    try:
+        interface = ipaddress.ip_interface(cidr)
+    except (ValueError, TypeError):
+        return []
+    parent = pont.strip()
+    nom = f"{parent}.{vid}"
+    bloc = [
+        "",
+        f"auto {nom}",
+        f"iface {nom} inet static",
+        f"    address {cidr}",
+        # DÉCLARÉ plutôt que deviné du nom : ifupdown2 le déduirait, mais un
+        # humain qui relit le fichier ne devrait pas avoir à le déduire.
+        f"    vlan-raw-device {parent}",
+    ]
+    bloc += _lignes_masquage(str(interface.network), uplink)
+    return _poser_interface(
+        nom,
+        bloc,
+        cidr,
+        str(interface.network),
+        uplink,
+        f"ip link add link {parent} name {nom} type vlan id {vid}",
+    )
+
+
+def interface_teardown_cmds(
+    nom: str, reseau: str = "", uplink: str = ""
+) -> list:
+    """Retire une interface posée par ce module : strophe, lien, règle de NAT.
+
+    LE NOM S'APPARIE PAR CHAMP, jamais par expression régulière. Celui d'une
+    interface de VLAN porte un point, qui serait un joker : une comparaison de
+    champ exacte ne peut pas emporter l'interface voisine dont seul ce caractère
+    diffère — et cette interface-là porte peut-être la session ssh.
+
+    LA STROPHE PART D'UN SEUL BLOC. Le filtre saute la ligne `auto`/`iface` qui
+    porte le nom, puis TOUT ce qui suit jusqu'à la prochaine ligne `auto`/`iface`
+    — les attributs sont indentés, donc ils ne la terminent pas. Une suppression
+    par plage d'expressions régulières s'arrêterait à la première ligne vide, et
+    en avalerait la strophe suivante si l'on en a posé deux.
+
+    ÉCRITURE ATOMIQUE : le fichier est reconstruit à côté puis déplacé. Réécrit
+    en place, une coupure au mauvais moment laisserait l'hôte sans configuration
+    réseau du tout.
+
+    L'interface est DESCENDUE d'abord, pour que l'état courant suive le fichier.
+    Les échecs y sont tolérés : une interface déjà absente n'est pas une panne.
+    """
+    if not (nom or "").strip():
+        return []
+    cible = nom.strip()
+    fichier = "/etc/network/interfaces"
+    filtre = (
+        "awk -v n=" + shlex.quote(cible) + " '"
+        "/^(auto|iface) /{saute = ($2 == n)} saute{next} {print}"
+        "' " + fichier + " > " + fichier + ".banc"
+        " && mv " + fichier + ".banc " + fichier
+    )
+    cmds = [
+        f"ifdown {shlex.quote(cible)} 2>/dev/null; true",
+        f"ip link del {shlex.quote(cible)} 2>/dev/null; true",
+        # Idempotent : on ne réécrit le fichier que si la strophe y est.
+        f"grep -qE '^(auto|iface) {re.escape(cible)}( |$)' {fichier}"
+        f" && {{ {filtre}; }} || true",
+    ]
+    if uplink and reseau:
+        regle = f"POSTROUTING -s {reseau} -o {uplink} -j MASQUERADE"
+        cmds.append(
+            f"iptables -t nat -C {regle} 2>/dev/null"
+            f" && iptables -t nat -D {regle} || true"
+        )
+    return cmds
+
+
+def _poser_interface(nom, bloc, cidr, reseau, uplink, creer):
+    """Les commandes qui rendent `bloc` persistant, puis montent `nom`.
+
+    PARTAGÉ par le pont et son interface de VLAN, et ce n'est pas de
+    l'économie : toutes les leçons du montage d'une interface à DISTANCE sont
+    ici, et une seconde copie les perdrait une à une.
+
+    `creer` est la commande qui fabrique l'interface à la main, en repli. Elle
+    seule diffère d'une sorte d'interface à l'autre.
+    """
     texte = "\n".join(bloc) + "\n"
     cmds = [
-        # Idempotent : on n'ajoute la strophe que si le pont n'y est pas déjà.
-        f"grep -qE '^(auto|iface) {nom}( |$)' /etc/network/interfaces"
+        # Idempotent : on n'ajoute la strophe que si l'interface n'y est pas
+        # déjà. LE NOM EST ÉCHAPPÉ, et ce n'est pas du zèle : celui d'une
+        # interface de VLAN porte un point, qui est un JOKER dans une expression
+        # régulière — le motif reconnaîtrait alors un nom voisin dont seul ce
+        # caractère diffère, et la strophe ne serait jamais ajoutée.
+        f"grep -qE '^(auto|iface) {re.escape(nom)}( |$)'"
+        f" /etc/network/interfaces"
         f" || printf '%s' {shlex.quote(texte)} >> /etc/network/interfaces",
     ]
     if uplink:
@@ -878,7 +996,7 @@ def bridge_setup_cmds(
     # donc CHIRURGICAL : on monte le pont à la main, sans toucher à rien
     # d'autre. La strophe, elle, le rend persistant au prochain démarrage.
     manuel = [
-        f"ip link show {nom} >/dev/null 2>&1 || ip link add {nom} type bridge",
+        f"ip link show {nom} >/dev/null 2>&1 || {creer}",
         f"ip addr add {cidr} dev {nom} 2>/dev/null || true",
         f"ip link set {nom} up",
     ]
@@ -887,7 +1005,21 @@ def bridge_setup_cmds(
         manuel.append(
             f"iptables -t nat -C {regle} 2>/dev/null || iptables -t nat -A {regle}"
         )
-    cmds.append(f"mkdir -p /run/network; ifup {nom} || {{ " + "; ".join(manuel) + "; }")
+    # LE MONTAGE SE CONSTATE, IL NE SE CROIT PAS. ifup rend 0 en laissant une
+    # interface de VLAN éteinte quand son pont n'a pas d'adresse MAC : la ligne
+    # qui pose la passerelle d'une flotte réussit alors, la flotte reste
+    # injoignable, et rien ne nomme l'interface en cause.
+    # Le drapeau UP de `ip -o link` est l'état ADMINISTRATIF : il ne dépend
+    # pas d'un port branché, qu'un pont sans VM n'a pas.
+    constat = (
+        f"ip -o link show {nom} | grep -qE '[<,]UP[,>]'"
+        f" || {{ echo '{nom} : posée mais pas montée' >&2; false; }}"
+    )
+    cmds.append(
+        f"mkdir -p /run/network; {{ ifup {nom} || {{ "
+        + "; ".join(manuel)
+        + f"; }}; }}; {constat}"
+    )
     return cmds
 
 
@@ -1160,14 +1292,24 @@ def create_cmds(vmid: int, spec: dict) -> list:
     return cmds
 
 
-def destroy_cmds(vmid: int, purge: bool = True) -> list:
-    """Arrêt puis suppression. « --purge » retire aussi les disques et les
-    entrées de sauvegarde : sans lui, le stockage garde des volumes orphelins
-    que rien ne réclame plus."""
-    return [
-        f"qm stop {vmid} --skiplock 1 || true",
-        f"qm destroy {vmid} --purge {1 if purge else 0} --destroy-unreferenced-disks 1",
-    ]
+def destroy_cmd(vmid: int, name: str, purge: bool = True) -> str:
+    """Arrêt puis suppression, garde d'identité en tête. UNE seule chaîne.
+
+    « --purge » retire aussi les disques et les entrées de sauvegarde : sans
+    lui, le stockage garde des volumes orphelins que rien ne réclame plus.
+
+    LE VMID ADRESSE, LE NOM PROUVE. Un VMID libéré est RÉATTRIBUÉ : détruire
+    « le 101 » d'un écran d'il y a trois questions, c'est détruire ce qui
+    porte le 101 maintenant — avec ses disques et ses sauvegardes.
+
+    UNE CHAÎNE ET NON DEUX. Rendues en deux morceaux, elles étaient jouées
+    dans deux shells distants : le « exit 1 » du garde ne fermait que le
+    premier, et la destruction partait quand même.
+
+    Le corps vient du verbe partagé, jamais recopié ici : deux copies
+    divergent, et c'est celle du menu qui perdrait le garde.
+    """
+    return vm_verbs.pve_delete_suite(pve_handle({"vmid": vmid}, name), purge)
 
 
 def resize_cmd(vmid: int, taille: str, disque: str = "scsi0") -> str:
@@ -1679,20 +1821,127 @@ def orphan_disks_cmd() -> str:
     Proxmox ne les efface pas tout seul : un « qm destroy » sans « --purge »,
     ou une création interrompue, en laisse. On les LISTE, on n'efface rien
     sans demander.
+
+    « --content images » sur chaque stockage : un stockage répertoire porte
+    aussi des sauvegardes, des ISO et des gabarits, et « pvesm list » les
+    rend tous. La colonne VMID d'une sauvegarde est celle de la VM
+    sauvegardée ; une VM détruite y ferait passer sa sauvegarde pour un
+    disque orphelin.
+
+    L'erreur standard reste : le transport la colle APRÈS la sortie, où
+    `parse_orphans`, qui ne garde que les lignes « images », ne la lit pas,
+    et c'est elle qui dit pourquoi un stockage refuse. Le code rendu est
+    celui du dernier « pvesm list », ou celui de « pvesm status » quand
+    celui-ci échoue : la boucle tournerait sinon à vide, et rendrait 0. Un
+    stockage en panne avant le dernier ne retire de la liste que ses propres
+    volumes, qui ne sont donc jamais offerts.
     """
     return (
-        "for s in $(pvesm status --content images | awk 'NR>1 {print $1}'); "
-        'do pvesm list "$s" 2>/dev/null; done'
+        "stockages=$(pvesm status --content images) || exit; "
+        "for s in $(printf '%s\\n' \"$stockages\" | awk 'NR>1 {print $1}'); "
+        'do pvesm list "$s" --content images; done'
     )
 
 
+def cluster_vms_cmd() -> str:
+    """Les VM de TOUTE la grappe, en JSON — la référence de l'orphelinat.
+
+    « qm list » ne voit que les VM du nœud où il tourne, alors qu'un
+    stockage partagé porte aussi les disques des VM des autres nœuds.
+    « --type vm » rend les VM QEMU, les conteneurs LXC et les gabarits :
+    tous ont des volumes. Un nœud seul répond aussi, en grappe d'un nœud.
+
+    L'erreur standard reste : le transport la colle APRÈS la sortie, où
+    `parse_cluster_vmids` ne lit plus, et c'est elle qui dit pourquoi un
+    « pvesh » refuse — trop ancien pour « --output-format », droits
+    insuffisants. Le code de retour reste à lire par l'appelant.
+    """
+    return "pvesh get /cluster/resources --type vm --output-format json"
+
+
+def parse_cluster_vmids(text: str):
+    """Ensemble des VMID de la grappe, ou None si la sortie ne se lit pas.
+
+    Fermé par défaut : un document qui n'est pas une liste, ou une seule
+    entrée sans VMID entier, rend None — jamais un ensemble partiel, qui
+    ferait passer pour orphelins les disques des VM omises. Une liste vide
+    est une réponse : une grappe sans aucune VM.
+
+    Seul le PREMIER document est lu : le transport colle l'erreur standard
+    après la sortie, et une bannière sshd, un avertissement du client ssh
+    ou de sudo y suivent le document sans le rendre illisible. Un document
+    tronqué, ou précédé d'autre chose, rend None.
+    """
+    try:
+        entrees, _fin = json.JSONDecoder().raw_decode((text or "").lstrip())
+    except ValueError:
+        return None
+    if not isinstance(entrees, list):
+        return None
+    vmids = set()
+    for entree in entrees:
+        vmid = entree.get("vmid") if isinstance(entree, dict) else None
+        if isinstance(vmid, bool) or not isinstance(vmid, int):
+            return None
+        vmids.add(vmid)
+    return vmids
+
+
+def parse_cluster_guests(text: str):
+    """[(vmid, nom, nœud, pool)] de la grappe, ou None si ça ne se lit pas.
+
+    Même document que `parse_cluster_vmids`, et même appel : la liste de
+    grappe porte DÉJÀ le pool de chaque VM, si bien que savoir qui en est le
+    maître ne coûte aucun aller-retour de plus.
+
+    Fermé par défaut, pour la même raison qu'à côté : une entrée sans VMID
+    entier rend None, jamais une liste partielle — une VM omise passerait
+    pour libre. Le nom, le nœud et le pool sont facultatifs et valent « »
+    quand la grappe ne les donne pas ; un VMID, lui, est toujours là.
+    """
+    try:
+        entrees, _fin = json.JSONDecoder().raw_decode((text or "").lstrip())
+    except ValueError:
+        return None
+    if not isinstance(entrees, list):
+        return None
+    lus = []
+    for entree in entrees:
+        if not isinstance(entree, dict):
+            return None
+        vmid = entree.get("vmid")
+        if isinstance(vmid, bool) or not isinstance(vmid, int):
+            return None
+        lus.append(
+            (
+                vmid,
+                _texte(entree.get("name")),
+                _texte(entree.get("node")),
+                _texte(entree.get("pool")),
+            )
+        )
+    return lus
+
+
+def _texte(valeur) -> str:
+    """La valeur si c'est une chaîne, « » sinon : un champ facultatif que la
+    grappe rend sous une autre forme ne doit pas devenir « None »."""
+    return valeur.strip() if isinstance(valeur, str) else ""
+
+
 def parse_orphans(text: str, vmids) -> list:
-    """[(volid, taille)] des volumes dont le VMID n'existe plus."""
+    """[(volid, taille)] des disques de VM dont le VMID n'existe plus.
+
+    Seul le type « images » est retenu, quelle que soit la commande qui a
+    produit `text` : ce que rend cette fonction part à « pvesm free », et
+    une sauvegarde, un ISO ou un gabarit n'y vont jamais. Une ligne dont
+    les colonnes ne tombent pas à leur place est écartée de même.
+    """
     connus = {str(v) for v in vmids or ()}
     out = []
     for ligne in (text or "").splitlines():
         parts = ligne.split()
-        if len(parts) < 5 or parts[0] == "Volid":
+        if len(parts) < 5 or parts[2] != "images":
             continue
         volid, vmid = parts[0], parts[-1]
         if vmid.isdigit() and vmid not in connus:

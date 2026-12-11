@@ -28,11 +28,27 @@ from concurrent.futures import ThreadPoolExecutor
 
 import click
 
-from script.todo import qemu_privilege, todo_journal, todo_prefs
+from script.posture import plan as posture_plan
+from script.posture import spec as posture_spec
+from script.remote import appliance_ssh, host_memory, host_probe
+from script.setops import coexistence
+from script.todo import (
+    qemu_privilege,
+    todo_journal,
+    todo_prefs,
+    vm_profiles,
+)
 from script.todo.deploy_form_lib import VM_LOGIN_READ_CMD, VM_USER_DEFAULT
 from script.todo.qemu_privilege import virsh_argv
 from script.todo.todo_couleur import retour
 from script.todo.todo_i18n import t
+from script.vm import backend as vm_backend
+
+# La racine d'ERPLibre, deux niveaux au-dessus de ce fichier : c'est sous
+# elle que se lisent le manifeste du moteur et le plan des écosystèmes.
+RACINE_ERPLIBRE = os.path.normpath(
+    os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
+)
 
 
 class ProxmoxMenuMixin:
@@ -57,42 +73,45 @@ class ProxmoxMenuMixin:
     # vers lui : 4 laisse de la marge aux autres sessions de l'opérateur.
     _PVE_PARALLELE = 4
 
+    def _pve_memoire(self):
+        """La mémoire d'hôte de CETTE appliance, créée à la demande."""
+        memoire = getattr(self, "_pve_memoire_cache", None)
+        if memoire is None:
+            memoire = host_memory.HostMemory(self._PVE_PREF_KEY, "PVE")
+            self._pve_memoire_cache = memoire
+        return memoire
+
     def _pve_host(self, ask=True):
         """Hôte Proxmox retenu, ou None. Demande au besoin.
 
-        Mémorisé dans les préférences : le menu compte dix-sept entrées, et
+        Le menu compte dix-sept entrées qui parlent toutes à la même machine :
         redemander l'hôte à chacune serait insupportable. Le choix reste
         affiché en tête du menu, et se change par son entrée dédiée.
+
+        `_pve_host_cache` passe DEVANT la mémoire : c'est l'hôte de ce
+        processus, que `_pve_host_pinned` pose le temps d'une recréation.
+        Sans lui, les lectures de la création iraient à l'hôte mémorisé,
+        qui peut être un autre hyperviseur.
         """
-        cache = getattr(self, "_pve_host_cache", None)
-        if cache:
-            return cache
-        garde = todo_prefs.get(self._PVE_PREF_KEY) or {}
-        if garde.get("target"):
-            self._pve_host_cache = garde
-            return garde
+        epingle = getattr(self, "_pve_host_cache", None)
+        if epingle:
+            return epingle
+        retenu = self._pve_memoire().get()
+        if retenu:
+            return retenu
         return self._pve_pick_host() if ask else None
 
     def _pve_forget_host(self):
         self._pve_host_cache = None
-        todo_prefs.set(self._PVE_PREF_KEY, {})
+        self._pve_memoire().forget()
 
     def _pve_remember_host(self, host):
         self._pve_host_cache = host
-        todo_prefs.set(self._PVE_PREF_KEY, host)
+        self._pve_memoire().remember(host)
 
-    @staticmethod
-    def _pve_label(host):
-        """« root@hyperviseur (par rebond) », pour l'afficher en tête de
-        menu."""
-        if not host:
-            return ""
-        lab = host.get("target", "?")
-        if host.get("jump"):
-            lab += f" ({t('through')} {host['jump']})"
-        if host.get("version"):
-            lab += f" — PVE {host['version']}"
-        return lab
+    def _pve_label(self, host):
+        """« compte@adresse (par rebond) — PVE 9.2 », en tête de menu."""
+        return self._pve_memoire().label(host)
 
     def _pve_pick_host(self):
         """Choisit l'hôte Proxmox : VM locale, adresse, ou ~/.ssh/config."""
@@ -173,45 +192,6 @@ class ProxmoxMenuMixin:
         # L'alias SEUL : ssh y lira l'utilisateur, le port et le ProxyJump.
         return {"target": alias, "jump": ""}
 
-    @staticmethod
-    def _pve_hostkey_missing(sortie):
-        """La sortie de ssh dénonce-t-elle une clé d'hôte inconnue ou changée ?"""
-        bas = (sortie or "").lower()
-        return (
-            "host key verification failed" in bas
-            or "authenticity of host" in bas
-            or "no ed25519 host key is known" in bas
-        )
-
-    @staticmethod
-    def _pve_clean_output(sortie):
-        """Les lignes de la sortie qui APPRENNENT quelque chose.
-
-        « Warning: Permanently added … to the list of known hosts » arrive sur
-        stderr à chaque connexion d'un hôte en UserKnownHostsFile=/dev/null.
-        Affichée comme preuve d'un échec, elle envoyait chercher du côté de la
-        clé d'hôte un problème qui n'avait rien à voir — rapporté.
-        """
-        gardees = []
-        for ligne in (sortie or "").splitlines():
-            nue = ligne.strip()
-            if not nue or nue.startswith("Warning: Permanently added"):
-                continue
-            gardees.append(nue)
-        return gardees
-
-    def _pve_ssh_alive(self, host):
-        """(ssh passe-t-il ?, ce qu'il a dit) — sans rien exiger de la machine.
-
-        C'est la question qu'il fallait poser AVANT de conclure : une machine
-        qui répond mais n'a pas Proxmox n'est pas « injoignable », et les deux
-        pannes ne se corrigent pas du même côté."""
-        from script.proxmox import proxmox_deploy as pve
-
-        code, out = pve.run(host, "true", timeout=20)
-        lignes = self._pve_clean_output(out)
-        return code == 0, (lignes[0] if lignes else t("no answer"))
-
     def _pve_install_hint(self, host):
         """La commande qui poserait Proxmox VE sur cette machine.
 
@@ -267,55 +247,43 @@ class ProxmoxMenuMixin:
         from script.proxmox import proxmox_deploy as pve
 
         print(f"\n  {t('Checking')} {host['target']}…")
-        code, out = pve.run(host, "pveversion", timeout=30)
-        version = pve.parse_pveversion(out)
-        if not version and self._pve_hostkey_missing(out):
+        verdict = host_probe.diagnose(
+            host, "pveversion", pve.parse_pveversion, run=pve.run
+        )
+        if verdict.kind == host_probe.HOSTKEY:
             # Première connexion : ssh refuse un hôte dont il n'a pas la clé.
             # On ne DÉSACTIVE pas la vérification — un hyperviseur n'est pas
             # une VM jetable — on propose de l'enregistrer, une fois.
             if self._pve_add_hostkey(host):
-                code, out = pve.run(host, "pveversion", timeout=30)
-                version = pve.parse_pveversion(out)
-        if not version:
-            # Un seul message confondait deux pannes : « ou il est
-            # injoignable » envoyait vérifier le réseau alors que la machine
-            # répondait, et la seule ligne montrée était l'avertissement de
-            # ssh sur la clé d'hôte. On demande donc à ssh s'il passe.
-            joignable, detail = self._pve_ssh_alive(host)
-            # Ce que « pveversion » a répondu, et non ce que la sonde a dit :
-            # « command not found » est LA preuve utile.
-            dit = self._pve_clean_output(out)
-            if joignable:
-                print(f"  ✗ {t('Reachable, but Proxmox VE is not there:')}")
-                print(
-                    f"    ssh {host['target']} : ok — pveversion : "
-                    f"{dit[0] if dit else t('absent')}"
+                verdict = host_probe.diagnose(
+                    host, "pveversion", pve.parse_pveversion, run=pve.run
                 )
-                print(f"  → {t('Install it:')}")
-                print(f"    {self._pve_install_hint(host)}")
-                print(f"  → {t('Or redeploy the VM with the hypervisor profile.')}")
-            else:
-                print(f"  ✗ {t('SSH does not get through:')}")
-                print(f"    {detail}")
-                print(f"  → {t('Check the address, the SSH access and pveversion.')}")
+        if verdict.kind == host_probe.PRODUCT_ABSENT:
+            print(f"  ✗ {t('Reachable, but Proxmox VE is not there:')}")
+            print(
+                f"    ssh {host['target']} : ok — pveversion : "
+                f"{verdict.detail or t('absent')}"
+            )
+            print(f"  → {t('Install it:')}")
+            print(f"    {self._pve_install_hint(host)}")
+            print(f"  → {t('Or redeploy the VM with the hypervisor profile.')}")
             return None
-        # « qm » exige les privilèges. La voie « VM QEMU locale » donne
-        # l'accès d'erplibre, pas de root : il faut donc sudo, et il faut le
-        # VÉRIFIER — un sudo qui réclame un mot de passe bloquerait chaque
-        # commande du menu sur une invite que personne ne voit.
-        prefixe = ""
-        _c, qui = pve.run(host, "id -u", timeout=20)
-        if qui.strip() != "0":
-            code, _o = pve.run(host, "sudo -n true", timeout=20)
-            if code:
-                print(
-                    f"  ✗ {t('qm needs root: no root, and sudo asks for a password.')}"
-                )
-                print(f"  → {t('Connect as root@, or allow NOPASSWD sudo.')}")
-                return None
-            prefixe = "sudo "
+        if verdict.kind in (host_probe.UNREACHABLE, host_probe.HOSTKEY):
+            print(f"  ✗ {t('SSH does not get through:')}")
+            print(f"    {verdict.detail or t('no answer')}")
+            print(f"  → {t('Check the address, the SSH access and pveversion.')}")
+            return None
+        if verdict.kind == host_probe.NEEDS_ROOT:
+            # « qm » exige les privilèges. La voie « VM QEMU locale » donne
+            # l'accès d'erplibre, pas de root, et un sudo qui réclame un mot
+            # de passe bloquerait chaque commande sur une invite invisible.
+            print(f"  ✗ {t('qm needs root: no root, and sudo asks for a password.')}")
+            print(f"  → {t('Connect as root@, or allow NOPASSWD sudo.')}")
+            return None
+        if verdict.sudo:
             print(f"  ✓ sudo")
-        host = dict(host, version=version, sudo=prefixe)
+        version = verdict.version
+        host = dict(host, version=version, sudo=verdict.sudo)
         print(f"  ✓ Proxmox VE {version}")
         # Le noyau DÉCIDE de ce qui marche : sans le noyau Proxmox, ni module
         # bridge ni table NAT — donc aucun pont à créer et aucune VM à
@@ -323,7 +291,7 @@ class ProxmoxMenuMixin:
         # program is already running » au lieu de « Operation not
         # supported » : on le dit ici, une fois, plutôt que de laisser
         # chercher.
-        noyau = pve.parse_kernel(out)
+        noyau = pve.parse_kernel(verdict.raw)
         if noyau and "-pve" not in noyau:
             print(f"  ⚠ {t('Still on the distribution kernel:')} {noyau}")
             print(f"  → {t('Reboot the host: no bridge, no NAT until then.')}")
@@ -344,7 +312,9 @@ class ProxmoxMenuMixin:
         if not host:
             return 255, ""
         if not quiet:
-            self._pve_print_command(host, remote)
+            print(
+                f"\n{t('Will execute:')} {self._pve_replay_line(remote, host)}"
+            )
         code, out = pve.run(host, remote, timeout)
         if out.strip() and not quiet:
             print(out.rstrip())
@@ -352,17 +322,46 @@ class ProxmoxMenuMixin:
             print(f"  ⚠ {t('exit code')} {code}")
         return code, out
 
-    @staticmethod
-    def _pve_print_command(host, remote):
+    def _pve_print_command(self, host, remote):
         """Affiche « Will execute: » suivi de la commande ssh complète."""
+        print(f"\n{t('Will execute:')} {self._pve_replay_line(remote, host)}")
+
+    def _pve_replay_line(self, remote, host=None):
+        """La ligne ssh que `run` lance pour `remote`, prête à copier.
+
+        La forme RÉELLEMENT envoyée : enrobage sudo, rebond et port compris.
+        Sans « -J », une ligne copiée rend « no route to host » — et c'est
+        quand une étape échoue au milieu d'une réparation qu'on a besoin de
+        la rejouer à la main. `host` absent, l'hôte retenu est relu sans
+        rien demander ; sans hôte retenu, la commande distante seule.
+        """
         from script.proxmox import proxmox_deploy as pve
 
-        # La forme RÉELLEMENT envoyée : enrobage sudo, rebond et port
-        # compris. Sans « -J », la ligne copiée rend « no route to host » —
-        # et c'est quand une étape échoue au milieu d'une réparation qu'on a
-        # besoin de la rejouer à la main.
-        argv = pve.ssh_argv(host, pve.wrap_privilege(remote, host.get("sudo") or ""))
-        print(f"\n{t('Will execute:')} " + " ".join(shlex.quote(a) for a in argv))
+        host = host or self._pve_host(ask=False)
+        if not host:
+            return remote
+        argv = pve.ssh_argv(
+            host, pve.wrap_privilege(remote, host.get("sudo") or "")
+        )
+        return " ".join(shlex.quote(a) for a in argv)
+
+    def _pve_show_failure(self, remote, code, out):
+        """Ce qu'une lecture faite en silence (quiet) n'a pas montré.
+
+        La commande telle qu'envoyée, son code et les dernières lignes de
+        sa sortie, erreur standard comprise : de quoi rejouer à la main un
+        refus qui, sans eux, ne se diagnostique qu'en lisant le source. Un
+        code 0 dit que la commande a abouti et que sa sortie ne se lit pas.
+        Chaque ligne est bornée : un document JSON tient sur une seule.
+        """
+        print(f"  {t('Command:')} {self._pve_replay_line(remote)}")
+        if code:
+            print(f"  ⚠ {t('exit code')} {code}")
+        else:
+            print(f"  ⚠ {t('exit code 0, unreadable output')}")
+        lignes = [l for l in (out or "").splitlines() if l.strip()]
+        for ligne in lignes[-5:]:
+            print(f"    {ligne[:200]}")
 
     # Ce que « --vga virtio-gl » exige de l'hôte : le chemin qui le prouve,
     # et le nom qui sert à le poser. Les noms sont ceux des paquets, car
@@ -412,16 +411,47 @@ class ProxmoxMenuMixin:
         return (not manque), " ".join(manque)
 
     def _pve_vms(self):
-        """[{vmid, name, status, …}] des VM de l'hôte, ou []."""
+        """[{vmid, name, status, …}] des VM de l'hôte ; None si « qm list »
+        échoue.
+
+        [] et None ne disent pas la même chose : [] est un hôte sans VM,
+        None une liste qu'on n'a pas. Chaque appelant lit None et refuse
+        d'agir — prise pour vide, elle rend tout disque orphelin, tout
+        VMID libre et toute entrée ~/.ssh/config morte.
+        """
+        return self._pve_vms_read()[0]
+
+    def _pve_vms_read(self):
+        """(vms, lecture) : `vms` comme `_pve_vms`, et `lecture` le triplet
+        (commande, code, sortie) de « qm list », qui dit POURQUOI la liste
+        manque à qui doit le montrer."""
         from script.proxmox import proxmox_deploy as pve
 
-        code, out = self._pve_show("qm list", quiet=True)
-        return pve.parse_qm_list(out) if code == 0 else []
+        remote = "qm list"
+        code, out = self._pve_show(remote, quiet=True)
+        vms = pve.parse_qm_list(out) if code == 0 else None
+        return vms, (remote, code, out)
 
-    def _pve_pick_vm(self, titre="", multiple=False):
+    def _pve_pick_vm(self, titre="", multiple=False, vms=None, garde=None):
         """Choisit une VM de l'hôte (numéro de la liste, jamais le VMID à
-        retaper). Renvoie un dict, une liste si `multiple`, ou None."""
-        vms = self._pve_vms()
+        retaper). Renvoie un dict, une liste si `multiple`, ou None.
+
+        `garde` dit ce que le geste fera de la VM, et décide de la
+        coexistence avec Set-OPS. LE DÉFAUT EST LE PLUS STRICT : un geste
+        neuf qui ne se déclare pas hérite du refus, jamais du silence. Une
+        épreuve exige d'ailleurs que chaque appelant le déclare.
+
+        `vms` réutilise une liste DÉJÀ affichée. Sans lui, l'appelant qui
+        vient d'en montrer une en redemande une seconde : un aller-retour
+        SSH de plus, et surtout une numérotation qui peut ne plus désigner
+        les mêmes machines — une VM créée entre les deux décale tout ce qui
+        la suit, et le numéro tapé porte alors sur la voisine.
+        """
+        garde = coexistence.REFUS if garde is None else garde
+        vms = self._pve_vms() if vms is None else vms
+        if vms is None:
+            print(f"\n  ✗ {t('Unreadable VM list: « qm list » failed.')}")
+            return [] if multiple else None
         if not vms:
             print(f"\n{t('No VM on this Proxmox host.')}")
             return [] if multiple else None
@@ -433,21 +463,229 @@ class ProxmoxMenuMixin:
         brut = input(t("Selection (number): ")).strip()
         if multiple:
             if brut.lower() in ("all", "*"):
-                return vms
+                return self._pve_permis(vms, garde)
             choisis = []
             for jeton in re.split(r"[\s,]+", brut):
                 if jeton.isdigit() and 1 <= int(jeton) <= len(vms):
                     choisis.append(vms[int(jeton) - 1])
-            return choisis
+            return self._pve_permis(choisis, garde)
         if brut.isdigit() and 1 <= int(brut) <= len(vms):
-            return vms[int(brut) - 1]
+            permis = self._pve_permis([vms[int(brut) - 1]], garde)
+            return permis[0] if permis else None
         print(t("Invalid selection!"))
         return None
+
+    def _pve_collisions(self):
+        """Les VMID qu'un plan Set-OPS déclare et qu'une VM étrangère occupe.
+
+        CE CONSTAT EST LE PLUS CHER DU MENU. Une flotte ne renomme pas ses
+        machines pour contourner un VMID pris : on change l'INDEX de la
+        flotte et on régénère — sauvegarder, raser, changer l'index,
+        déployer, restaurer. Le dire AVANT un déploiement coûte une minute ;
+        le découvrir pendant en coûte des heures.
+
+        L'écran ne touche à rien : il lit le plan et la grappe, et se tait
+        sur tout le reste.
+        """
+        print(
+            f"\n🤖 {t('VMID collisions between the cluster and a Set-OPS plan')}"
+        )
+        armee, devis, invites = self._pve_maitrise()
+        if not armee:
+            print(f"  {t('Set-OPS is not set up here; nothing to compare.')}")
+            return
+        vues = coexistence.collisions(invites, devis)
+        if vues is None:
+            manque = (
+                t("the plan") if devis is None else t("the cluster VM list")
+            )
+            print(
+                f"  ✗ {t('{side} could not be read; no verdict').format(side=manque)}"
+            )
+            return
+        if not vues:
+            aucune = t(
+                "no collision: {n} planned VMID(s) checked against the cluster"
+            ).format(n=len(devis.proprietaire))
+            print(f"  ✓ {aucune}")
+            return
+        print(f"\n  ⛔ {t('{n} collision(s):').format(n=len(vues))}")
+        for vue in vues:
+            occupant = vue.occupe_par or t("unnamed")
+            pool = vue.pool_occupant or t("no pool")
+            print(
+                f"    {vue.vmid} — {t('planned for')} « {vue.nom_declare} »"
+                f" ({vue.declare_par}), {t('held by')} « {occupant} »"
+                f" ({pool})"
+            )
+        print(f"\n  {t('A fleet does not rename around a taken VMID.')}")
+        print(f"  {t('Change the fleet index and regenerate:')}")
+        for etape in (
+            t("back up"),
+            t("raze"),
+            t("change the index"),
+            t("deploy"),
+            t("restore"),
+        ):
+            print(f"    - {etape}")
+        print(f"  {t('Budget about two hours.')}")
+
+    def _pve_dire_plan_illisible(self):
+        """Refuse de créer parce que le plan des flottes ne se lit pas.
+
+        Sans lui, le VMID choisi est un PARI sur ce que la flotte ne
+        réclamera pas ; perdu, il se paie en heures et non en renommage.
+        """
+        print(f"\n  ⛔ {t('the Set-OPS plan could not be read')}")
+        print(f"    {t('a VMID chosen blind may be one the fleet claims.')}")
+        print(f"    {t('Nothing is created.')}")
+
+    def _pve_devis(self):
+        """(garde armée ?, devis des pools Set-OPS).
+
+        Séparé de la lecture de grappe parce que le déploiement n'a besoin
+        que du plan : lui imposer un aller-retour SSH de plus ne dirait rien
+        de neuf.
+        """
+        from script.setops import ansible_env, engine, runner
+
+        decl = engine.declaration(RACINE_ERPLIBRE)
+        moteur = (
+            os.path.join(RACINE_ERPLIBRE, decl.path)
+            if decl is not None and decl.path
+            else ""
+        )
+        if not moteur or not os.path.isdir(moteur):
+            return False, None
+        vu = runner.jouer(
+            runner.cible(
+                os.path.relpath(moteur, RACINE_ERPLIBRE),
+                "devis-proxmox-pools",
+                [("JSON", "1")],
+            ),
+            env=ansible_env.environnement(
+                RACINE_ERPLIBRE, moteur, runner.base()
+            ),
+            cwd=RACINE_ERPLIBRE,
+        )
+        return True, (coexistence.lit_devis(vu.sortie) if vu.reussi else None)
+
+    def _pve_reserves(self):
+        """(garde armée ?, VMID qu'un plan Set-OPS réserve).
+
+        Les réserves valent None quand le moteur est là mais que son plan ne
+        se lit pas. Créer alors une VM revient à PARIER sur un VMID que la
+        flotte réclamera peut-être, et ce pari-là se paie en heures : on ne
+        renomme pas autour d'un VMID pris, on change l'index et on régénère.
+        """
+        armee, devis = self._pve_devis()
+        if not armee:
+            return False, frozenset()
+        if devis is None:
+            return True, None
+        return True, frozenset(devis.proprietaire)
+
+    def _pve_maitrise(self):
+        """(garde armée ?, devis des pools, invités de la grappe).
+
+        LA GARDE NE S'ARME QUE SI LE MOTEUR EST SUR CE POSTE. Sans Set-OPS,
+        aucun objet n'a d'autre maître : refuser serait refuser pour
+        personne, et fermerait le menu Proxmox de tous ceux qui n'utilisent
+        pas le moteur. « Moteur présent, plan illisible » reste un refus —
+        c'est le seul cas où l'appartenance ne se prouve pas.
+
+        RIEN N'EST GARDÉ d'un écran à l'autre : l'état rendu est celui de
+        l'instant. Un relevé mis de côté dirait « libre » d'une VM que le
+        moteur vient de poser, et c'est quand les deux outils tournent en
+        même temps que la garde compte.
+        """
+        from script.proxmox import proxmox_deploy as pve
+
+        armee, devis = self._pve_devis()
+        if not armee:
+            return False, None, None
+        code, sortie = self._pve_show(pve.cluster_vms_cmd(), quiet=True)
+        bruts = pve.parse_cluster_guests(sortie) if code == 0 else None
+        invites = (
+            tuple(coexistence.Invite(*brut) for brut in bruts)
+            if bruts is not None
+            else None
+        )
+        return True, devis, invites
+
+    def _pve_permis(self, choisis, garde):
+        """Les VM choisies que la coexistence avec Set-OPS laisse toucher.
+
+        Un invité du moteur est REFUSÉ au geste destructeur et fait RETAPER
+        son nom au geste qui modifie : le palier suit le coût de l'erreur.
+        Un état inconnu — moteur là, plan ou grappe illisibles — vaut refus :
+        sans preuve d'appartenance, aucun geste.
+        """
+        if garde == coexistence.AUCUNE or not choisis:
+            return choisis
+        armee, devis, invites = self._pve_maitrise()
+        if not armee:
+            return choisis
+        par_vmid = {i.vmid: i for i in (invites or ())}
+        gardees = []
+        for vm in choisis:
+            vmid = vm.get("vmid")
+            invite = par_vmid.get(vmid) or coexistence.Invite(
+                vmid=vmid if isinstance(vmid, int) else -1,
+                nom=(vm.get("name") or "").strip(),
+                noeud="",
+                pool="",
+            )
+            etat, maitre = (
+                coexistence.etat(invite, devis)
+                if invites is not None
+                else (coexistence.INCONNU, "")
+            )
+            if etat == coexistence.LIBRE:
+                gardees.append(vm)
+            elif self._pve_dire_maitre(vm, etat, maitre, garde):
+                gardees.append(vm)
+        return gardees
+
+    def _pve_dire_maitre(self, vm, etat, maitre, garde) -> bool:
+        """Dit pourquoi cette VM n'est pas libre, et rend True si le geste
+        peut tout de même partir.
+
+        Le REFUS nomme le maître : un écran qui ferme sans dire par où
+        passer envoie chercher la réponse ailleurs.
+        """
+        nom = (vm.get("name") or "").strip()
+        ligne = f"{vm.get('vmid')} ({nom})" if nom else str(vm.get("vmid"))
+        if etat == coexistence.INCONNU:
+            raison = t("ownership could not be read")
+        elif maitre:
+            raison = t("administered by Set-OPS ({owner})").format(
+                owner=maitre
+            )
+        else:
+            raison = t("its VMID has the shape Set-OPS derives")
+        print(f"\n  ⛔ {ligne} : {raison}")
+        if garde == coexistence.REFUS:
+            print(f"    {t('Set-OPS is its master; use the engine instead.')}")
+            return False
+        if not nom:
+            print(f"    {t('no name to confirm with; refused')}")
+            return False
+        tape = input(
+            t("Retype « {name} » to go on anyway: ").format(name=nom)
+        ).strip()
+        if tape != nom:
+            print(f"    {t('Cancelled.')}")
+            return False
+        return True
 
     # -- Les commandes du menu ----------------------------------------- #
     def _pve_list(self):
         """« qm list », mis en tableau avec le total."""
         vms = self._pve_vms()
+        if vms is None:
+            print(f"\n  ✗ {t('Unreadable VM list: « qm list » failed.')}")
+            return
         if not vms:
             print(f"\n{t('No VM on this Proxmox host.')}")
             return
@@ -463,21 +701,46 @@ class ProxmoxMenuMixin:
         # Le pendant du sous-menu de QEMU/KVM : la liste est le bon endroit
         # pour agir sur ce qu'on vient de lire.
         print(f"\n  [1] {t('Change the state of one or more VMs')}")
-        if input(t("Choice (blank = back): ")).strip() == "1":
+        print(f"  [2] {t('Detail of one VM (uptime, CPU, memory)')}")
+        choix = input(t("Choice (blank = back): ")).strip()
+        if choix == "1":
             self._pve_change_state(vms)
+        elif choix == "2":
+            self._pve_detail(vms)
 
-    def _pve_change_state(self, vms=None):
-        """Démarre ou éteint des VM de l'hôte, avec double validation.
+    def _pve_detail(self, vms=None):
+        """Le détail d'UNE machine, là où la liste en résume cinq colonnes.
 
-        « shutdown » et non « stop » : on demande à l'invité de s'arrêter, ce
-        qui laisse Odoo fermer ses connexions PostgreSQL. « stop » coupe le
-        courant — il est offert en second, nommé pour ce qu'il est. [4]
-        change la RAM des VM choisies à chaud (_pve_balloon_live), sans la
-        double validation : chaque commande y est montrée et confirmée.
+        Ici plutôt que dans le menu principal : le détail se demande sur une
+        machine qu'on vient de voir, et un choix par numéro de liste évite de
+        retaper un VMID — le retaper est ce qui fait agir sur la voisine.
         """
         from script.proxmox import proxmox_deploy as pve
 
+        vm = self._pve_pick_vm(vms=vms, garde=coexistence.AUCUNE)
+        if not vm:
+            return
+        self._pve_show(pve.status_cmd(vm["vmid"]))
+
+    def _pve_change_state(self, vms=None):
+        """Démarre, éteint ou change la RAM de VM de l'hôte, avec double
+        validation.
+
+        « shutdown » et non « stop » : on demande à l'invité de s'arrêter, ce
+        qui laisse Odoo fermer ses connexions PostgreSQL. « stop » coupe le
+        courant — il est offert en second, nommé pour ce qu'il est.
+
+        Les quatre gestes passent la garde de coexistence (_pve_permis) avant
+        d'agir : « stop » au palier REFUS, parce qu'il ne se rattrape pas ;
+        « start », « shutdown » et le ballon au palier RETAPER. [4] change
+        ensuite la RAM des VM restantes à chaud (_pve_balloon_live), sans la
+        confirmation commune aux trois autres : chaque commande y est
+        montrée et confirmée.
+        """
         vms = vms if vms is not None else self._pve_vms()
+        if vms is None:
+            print(f"\n  ✗ {t('Unreadable VM list: « qm list » failed.')}")
+            return
         if not vms:
             print(f"\n{t('No VM on this Proxmox host.')}")
             return
@@ -509,12 +772,26 @@ class ProxmoxMenuMixin:
         )
         print(f"  [4] {t('Change RAM of a running VM (balloon)')}")
         geste = input(t("Choice: ")).strip()
-        if geste == "4":
-            self._pve_balloon_live(choisies)
-            return
-        verbe = {"1": "start", "2": "shutdown", "3": "stop"}.get(geste)
+        verbe = {"1": "start", "2": "shutdown", "3": "stop", "4": "balloon"}.get(geste)
         if not verbe:
             print(t("Cancelled."))
+            return
+        # LA GARDE DE COEXISTENCE PASSE ICI AUSSI. Cet écran a sa propre
+        # sélection — « all » compris — et ne traverse pas le choisisseur :
+        # sans cette ligne, couper le courant d'un invité que Set-OPS
+        # administre se fait sans que rien ne le dise. Le palier suit le
+        # geste : « stop » coupe le courant ; les autres, ballon compris,
+        # se rattrapent. Elle précède donc aussi le ballon, qui réécrit
+        # « memory » dans la configuration de l'invité.
+        choisies = self._pve_permis(
+            choisies,
+            coexistence.REFUS if verbe == "stop" else coexistence.RETAPER,
+        )
+        if not choisies:
+            print(t("Nothing selected."))
+            return
+        if verbe == "balloon":
+            self._pve_balloon_live(choisies)
             return
         print(
             f"\n  {verbe} : "
@@ -537,7 +814,12 @@ class ProxmoxMenuMixin:
         for remote in commandes:
             self._pve_print_command(host, remote)
         with ThreadPoolExecutor(max_workers=self._PVE_PARALLELE) as pool:
-            resultats = pool.map(lambda remote: pve.run(host, remote, 300), commandes)
+            # Par _pve_show, muet : la commande vient d'être affichée, et
+            # c'est le seul chemin par lequel une commande atteint l'hôte.
+            resultats = pool.map(
+                lambda remote: self._pve_show(remote, 300, quiet=True),
+                commandes,
+            )
             for vm, (code, out) in zip(choisies, resultats):
                 if out.strip():
                     print(out.rstrip())
@@ -545,9 +827,14 @@ class ProxmoxMenuMixin:
                     print(f"  ⚠ {t('exit code')} {code}")
                 marque = "✓" if code == 0 else "✗"
                 print(f"  {marque} {vm['name']}")
-        # L'état APRÈS : c'est la seule preuve que le geste a porté.
-        _c, out = self._pve_show("qm list", quiet=True)
-        for vm in pve.parse_qm_list(out):
+        # L'état APRÈS : c'est la seule preuve que le geste a porté. Illisible,
+        # il est dit tel, et non montré vide.
+        apres, lecture = self._pve_vms_read()
+        if apres is None:
+            print(f"\n  ✗ {t('Unreadable VM list: « qm list » failed.')}")
+            self._pve_show_failure(*lecture)
+            return
+        for vm in apres:
             if any(vm["vmid"] == c["vmid"] for c in choisies):
                 print(f"    {vm['name']:<34} {vm['status']}")
 
@@ -655,6 +942,7 @@ class ProxmoxMenuMixin:
             if self._is_yes(
                 input(f"  {t('Revert the pending memory value? (y/N): ')}")
             ):
+                # La relecture qui suit dit si l'annulation a pris.
                 self._pve_show(annuler, 60)
                 if self._pve_pending_memory(node, vmid):
                     print(
@@ -771,7 +1059,7 @@ class ProxmoxMenuMixin:
         Sans agent, Proxmox ne connaît PAS l'adresse de ses invités : il ne la
         distribue pas lui-même. Le dire vaut mieux qu'afficher « rien ».
         """
-        vm = self._pve_pick_vm()
+        vm = self._pve_pick_vm(garde=coexistence.AUCUNE)
         if not vm:
             return
         # _pve_guest_ip et non l'agent seul : il enchaîne agent PUIS voisinage
@@ -798,7 +1086,7 @@ class ProxmoxMenuMixin:
         l'exécuteur du dépôt, qui en a un."""
         from script.proxmox import proxmox_deploy as pve
 
-        vm = self._pve_pick_vm()
+        vm = self._pve_pick_vm(garde=coexistence.AUCUNE)
         if not vm:
             return
         host = self._pve_host()
@@ -820,7 +1108,7 @@ class ProxmoxMenuMixin:
         """Agrandit un disque. Proxmox REFUSE de rétrécir : on le dit avant."""
         from script.proxmox import proxmox_deploy as pve
 
-        vm = self._pve_pick_vm()
+        vm = self._pve_pick_vm(garde=coexistence.RETAPER)
         if not vm:
             return
         print(f"\n  ⚠ {t('Proxmox can only GROW a disk, never shrink it.')}")
@@ -835,7 +1123,7 @@ class ProxmoxMenuMixin:
         disques et les sauvegardes, il n'y a pas de retour."""
         from script.proxmox import proxmox_deploy as pve
 
-        vms = self._pve_pick_vm(multiple=True)
+        vms = self._pve_pick_vm(multiple=True, garde=coexistence.REFUS)
         if not vms:
             return
         noms = ", ".join(f"{v['vmid']} ({v['name']})" for v in vms)
@@ -846,23 +1134,113 @@ class ProxmoxMenuMixin:
         if not self._is_yes(input(t("Confirm for real? (y/N): "))):
             print(t("Cancelled."))
             return
+        # Chaque code est lu : le garde d'identité, une VM verrouillée ou un
+        # hôte injoignable font échouer la suite, et l'écran ne dit détruite
+        # que la VM dont la suite a rendu 0. Un délai dépassé laisse l'issue
+        # inconnue : la suite peut tourner encore sur l'hôte.
+        detruites, restees, inconnues = [], [], []
         for vm in vms:
-            for cmd in pve.destroy_cmds(vm["vmid"]):
-                self._pve_show(cmd, timeout=300)
+            # Le nom PROUVE : il est en main depuis la liste, et c'est lui
+            # qui empêche de détruire ce qui porte ce VMID maintenant. UN
+            # seul appel, parce que le garde ne vaut que dans le shell qu'il
+            # peut arrêter. Sans nom, rien ne part, et le bilan le compte.
+            nom = (vm.get("name") or "").strip()
+            if not nom:
+                refus = f"{vm['vmid']} : {t('no identity proof; refused')}"
+                print(f"  ⛔ {refus}")
+                restees.append(refus)
+                continue
+            code, sortie = self._pve_show(
+                pve.destroy_cmd(vm["vmid"], nom), timeout=300
+            )
+            ligne = f"{vm['vmid']} ({nom})"
+            if pve.timed_out(code, sortie):
+                inconnues.append(ligne)
+            elif code:
+                restees.append(f"{ligne} : {t('exit code')} {code}")
+            else:
+                detruites.append(ligne)
+        if detruites:
+            print(f"\n  ✓ {t('VMs destroyed:')}")
+            for ligne in detruites:
+                print(f"    {ligne}")
+        if restees:
+            print(f"\n  ✗ {t('VMs not destroyed:')}")
+            for ligne in restees:
+                print(f"    {ligne}")
+        self._pve_report_unknown(inconnues, "qm list")
+
+    def _pve_report_unknown(self, lignes, verification):
+        """Section « issue inconnue » d'un bilan : ce dont le délai a expiré,
+        puis `verification`, la commande qui dit où l'hôte en est. Muette
+        quand `lignes` est vide."""
+        if not lignes:
+            return
+        print(f"\n  ⚠ {t('Outcome unknown (timeout):')}")
+        for ligne in lignes:
+            print(f"    {ligne}")
+        conseil = t(
+            "The command may still be running on the host:"
+            " check with « {cmd} »."
+        )
+        print(f"    {conseil.format(cmd=verification)}")
 
     def _pve_cleanup(self):
-        """Volumes de disque qu'aucune VM ne réclame plus.
+        """Volumes de disque qu'aucune VM de la GRAPPE ne réclame plus.
 
         Proxmox ne les efface pas de lui-même : une création interrompue ou un
         « destroy » sans « --purge » en laisse. On les liste et on demande.
+
+        Les volumes viennent de tous les stockages d'images, partagés
+        compris ; un stockage partagé porte aussi les disques des VM des
+        autres nœuds, que « qm list » ne voit pas. La référence est donc la
+        liste de la grappe, jointe à celle du nœud : une VM connue de l'une
+        OU de l'autre garde ses volumes. Une des deux illisible, rien n'est
+        offert — un volume n'est orphelin que si l'on SAIT qu'aucune VM ne
+        le porte.
+
+        Les volumes sont lus AVANT les VM : une VM créée entre les deux
+        lectures figure dans la seconde, et son disque, absent de la
+        première, n'est jamais pris pour orphelin.
         """
         from script.proxmox import proxmox_deploy as pve
 
+        # Chaque refus montre la lecture qui manque : elles se font toutes
+        # en silence, et un refus muet ne se diagnostique pas.
+        sans_elle = t(
+            "Without it, no volume can be shown to be orphaned:"
+            " nothing is offered."
+        )
         code, out = self._pve_show(pve.orphan_disks_cmd(), quiet=True)
         if code:
-            print(f"\n  ⚠ {t('exit code')} {code}")
+            print(f"\n  ✗ {t('Unreadable volume list.')}")
+            print(f"  {sans_elle}")
+            self._pve_show_failure(pve.orphan_disks_cmd(), code, out)
             return
-        vmids = [v["vmid"] for v in self._pve_vms()]
+        locales, lecture = self._pve_vms_read()
+        if locales is None:
+            print(f"\n  ✗ {t('Unreadable VM list: « qm list » failed.')}")
+            print(f"  {sans_elle}")
+            self._pve_show_failure(*lecture)
+            return
+        code_grappe, sortie = self._pve_show(pve.cluster_vms_cmd(), quiet=True)
+        grappe = pve.parse_cluster_vmids(sortie) if code_grappe == 0 else None
+        if grappe is None:
+            print(f"\n  ✗ {t('Unreadable cluster VM list.')}")
+            print(f"  {sans_elle}")
+            self._pve_show_failure(pve.cluster_vms_cmd(), code_grappe, sortie)
+            return
+        # UN VMID QUE LE PLAN DÉCLARE RÉCLAME SES DISQUES, même sans VM en
+        # face. Entre deux matérialisations — une flotte rasée qu'on va
+        # redéployer, une VM en cours de migration — le disque existe sans
+        # que la grappe porte encore la machine. Libéré, il emporte des
+        # données que le moteur croit à lui.
+        armee, reserves = self._pve_reserves()
+        if armee and reserves is None:
+            print(f"\n  ✗ {t('the Set-OPS plan could not be read')}")
+            print(f"  {sans_elle}")
+            return
+        vmids = grappe | {v["vmid"] for v in locales} | set(reserves or ())
         orphelins = pve.parse_orphans(out, vmids)
         if not orphelins:
             print(f"\n  ✓ {t('Nothing orphaned.')}")
@@ -875,8 +1253,29 @@ class ProxmoxMenuMixin:
         if not self._is_yes(input(f"{t('Free them?')} (o/N) : ")):
             print(t("Cancelled."))
             return
+        # Chaque code est lu : un volume verrouillé ou un stockage à terre
+        # fait échouer « pvesm free », et un rapport muet laisserait croire
+        # la place rendue. Un délai dépassé n'est ni l'un ni l'autre.
+        echecs, inconnus = [], []
         for volid, _taille in orphelins:
-            self._pve_show(f"pvesm free {shlex.quote(volid)}", timeout=300)
+            code, sortie = self._pve_show(
+                f"pvesm free {shlex.quote(volid)}", timeout=300
+            )
+            if pve.timed_out(code, sortie):
+                inconnus.append(volid)
+            elif code:
+                echecs.append(volid)
+        liberes = len(orphelins) - len(echecs) - len(inconnus)
+        if liberes:
+            print(f"\n  ✓ {t('Volumes freed:')} {liberes}")
+        if echecs:
+            print(f"\n  ✗ {t('Not freed:')}")
+            for volid in echecs:
+                print(f"    {volid}")
+        stockages = sorted({v.split(":", 1)[0] for v in inconnus})
+        self._pve_report_unknown(
+            inconnus, "; ".join(f"pvesm list {s}" for s in stockages)
+        )
 
     # -- USB : périphériques du nœud passés à une VM -------------------- #
     def _pve_usb_devices(self):
@@ -945,10 +1344,14 @@ class ProxmoxMenuMixin:
         « qm set -usbN » écrit la configuration de la VM : pas de choix
         live/config comme avec libvirt, et le menu le dit avant tout.
         host=VID:PID suit le périphérique d'un rebranchement à l'autre, donc
-        aucune règle udev n'est posée sur le nœud."""
+        aucune règle udev n'est posée sur le nœud.
+
+        Le choix de la VM ne passe pas la garde de coexistence : lire ses
+        ports ne change rien. Chaque geste qui écrit la passe lui-même, au
+        moment d'agir, puisque l'écran peut rester ouvert longtemps."""
         from script.proxmox import proxmox_deploy as pve
 
-        vm = self._pve_pick_vm()
+        vm = self._pve_pick_vm(garde=coexistence.AUCUNE)
         if not vm:
             return
         avis = t(
@@ -993,6 +1396,8 @@ class ProxmoxMenuMixin:
         from script.proxmox import proxmox_deploy as pve
         from script.todo import qemu_usb as qu
 
+        if not self._pve_permis([vm], coexistence.RETAPER):
+            return
         devs = self._pve_usb_devices()
         if devs is None:
             avis = t("Cannot list the USB devices of the Proxmox node.")
@@ -1053,6 +1458,8 @@ class ProxmoxMenuMixin:
         configuration, après confirmation."""
         from script.proxmox import proxmox_deploy as pve
 
+        if not self._pve_permis([vm], coexistence.RETAPER):
+            return
         if not ports:
             print(f"\n  {t('No usbN port on this Proxmox VM.')}")
             return
@@ -1068,6 +1475,7 @@ class ProxmoxMenuMixin:
         if not self._is_yes(input(t("Confirm? (y/N): "))):
             print(t("Cancelled."))
             return
+        # _pve_show dit lui-même un code de sortie non nul.
         self._pve_show(cmd)
 
     # -- SPICE : un deck de CE poste redirigé vers une VM --------------- #
@@ -1098,6 +1506,8 @@ class ProxmoxMenuMixin:
         hote = self._pve_host(ask=False) or {}
         if not hote:
             return
+        if not self._pve_permis([vm], coexistence.RETAPER):
+            return
         display = os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")
         decks = [d for d in (self._qemu_usb_host_devices() or []) if d["is_deck"]]
         if not decks:
@@ -1116,7 +1526,7 @@ class ProxmoxMenuMixin:
         cmd = pve.spice_set_cmd(vm["vmid"], plan)
         if cmd and not self._pve_spice_enable(vm, cfg, plan, cmd):
             return
-        if not self._pve_spice_running(vm):
+        if not self._pve_spice_running(vm["vmid"]):
             return
         if not display:
             avis = t(
@@ -1186,16 +1596,19 @@ class ProxmoxMenuMixin:
         code, _out = self._pve_show(cmd)
         return code == 0
 
-    def _pve_spice_running(self, vm):
-        """Vrai quand la VM tourne avec la redirection SPICE en vigueur.
+    def _pve_spice_running(self, vmid):
+        """Vrai quand la VM `vmid` tourne avec la redirection SPICE en
+        vigueur.
 
         L'état est relu (« qm status ») : la liste du menu a pu vieillir.
         En marche, la configuration en vigueur (sans l'attente) décide ;
         il lui manque la redirection : « qm reboot » est proposé, qui
-        applique l'attente. Arrêtée : « qm start » est proposé."""
+        applique l'attente. Arrêtée : « qm start » est proposé. `vmid` vient
+        de _pve_usb_spice, qui a déjà passé la garde de coexistence au même
+        palier : la reposer ferait retaper le nom deux fois pour un geste."""
         from script.proxmox import proxmox_deploy as pve
 
-        vmid = int(vm["vmid"])
+        vmid = int(vmid)
         _c, etat = self._pve_show(f"qm status {vmid}", quiet=True)
         if re.search(r"^status:\s*running\b", etat or "", re.M):
             code, cur = self._pve_show(pve.config_current_cmd(vmid), quiet=True)
@@ -1630,11 +2043,32 @@ class ProxmoxMenuMixin:
         de sa propre PASSERELLE. La poser sur son pont rend tout le /24 local, la
         passerelle devient injoignable, et la machine s'isole au milieu de la
         commande qui la configure : « ifup » ne rend jamais la main, et la
-        machine ne répond plus, ni en ssh ni en ping."""
+        machine ne répond plus, ni en ssh ni en ping.
+
+        Rend (réseau, raison) : l'un des deux est toujours vide. LE CODE DE
+        RETOUR DU RELEVÉ EST LU, parce que sa perte fabrique exactement la
+        réponse que cette fonction existe pour éviter. `pve.run` rend
+        (255, « timeout ») à l'expiration et (255, message) sur erreur
+        système ; ce message ne contient aucun réseau, donc `parse_used_nets`
+        n'en trouve AUCUN, donc « rien n'est pris », donc le PREMIER candidat
+        est rendu — celui-là même que l'hôte utilise peut-être déjà.
+
+        Les deux échecs sont NOMMÉS séparément. « Tous les candidats sont
+        pris » et « le relevé n'a pas abouti » mènent au même refus, mais pas
+        au même geste : le premier se corrige en libérant un réseau, le
+        second en cherchant pourquoi la commande distante a cédé."""
         from script.proxmox import proxmox_deploy as pve
 
-        _c, out = pve.run(host, pve.USED_NETS_CMD, 40)
-        return pve.pick_internal_cidr(out)
+        code, out = pve.run(host, pve.USED_NETS_CMD, 40)
+        if code:
+            lignes = pve.strip_ssh_noise(out).strip().splitlines()
+            detail = lignes[-1] if lignes else ""
+            raison = t("Could not read the networks this host uses.")
+            return "", f"{raison} {detail}".strip()
+        cidr = pve.pick_internal_cidr(out)
+        if not cidr:
+            return "", t("No free subnet left for an internal bridge.")
+        return cidr, ""
 
     def _pve_nat_ready(self, host):
         """(prêt ?, lignes à dire). La table NAT existe-t-elle sur cet hôte ?
@@ -1705,9 +2139,9 @@ class ProxmoxMenuMixin:
         raison = self._pve_nat_reason(host)
         if raison:
             return "", raison
-        cidr = self._pve_internal_cidr(host)
+        cidr, raison = self._pve_internal_cidr(host)
         if not cidr:
-            return "", t("No free subnet left for an internal bridge.")
+            return "", raison
         uplink = self._pve_uplink()
         for cmd in pve.bridge_setup_cmds(cidr=cidr, uplink=uplink):
             code, sortie = pve.run(host, cmd, 180)
@@ -1736,11 +2170,13 @@ class ProxmoxMenuMixin:
         # Le réseau est LU sur l'hôte avant d'être proposé : annoncer le
         # réseau par défaut pour en poser un autre serait mentir sur
         # l'écran même où l'on demande l'accord.
-        cidr = self._pve_internal_cidr(host) if host else pve.INTERNAL_CIDR
+        cidr, raison = (
+            self._pve_internal_cidr(host) if host else (pve.INTERNAL_CIDR, "")
+        )
         print(f"\n  ⚠ {t('No network bridge on this host.')}")
         print(f"  {t('qm create needs one. Two ways:')}")
         if not cidr:
-            print(f"  ✗ {t('No free subnet left for an internal bridge.')}")
+            print(f"  ✗ {raison}")
             print(f"  {t('do it myself (bridge-ports <nic>, needs console)')}")
             return ""
         print(
@@ -1790,14 +2226,24 @@ class ProxmoxMenuMixin:
         if not host:
             return
         mod = self._qemu_import_module()
-        try:
-            from script.todo.proxmox_deploy_form import run_proxmox_form
+        # PROPOSER D'INSTALLER Textual, comme toutes les autres portes de
+        # cet écran-là dans le dépôt : sans cela, un hôte sans la
+        # bibliothèque tombe dans le repli par questions sans l'avoir
+        # demandé, et le repli est un choix offert, pas un défaut.
+        from script.todo import textual_setup
 
-            ctx = self._pve_form_context(mod, host)
-            spec = run_proxmox_form(ctx)
-        except ImportError as exc:
-            print(f"  ⚠ {t('TUI unavailable')} : {exc}")
-            spec = {}
+        spec = {}
+        if textual_setup.ensure():
+            try:
+                from script.todo.proxmox_deploy_form import run_proxmox_form
+
+                ctx = self._pve_form_context(mod, host)
+                if ctx is None:
+                    return
+                spec = run_proxmox_form(ctx)
+            except ImportError as exc:
+                print(f"  ⚠ {t('TUI unavailable')} : {exc}")
+                spec = {}
         if spec is None:
             print(t("Cancelled."))
             return
@@ -1831,11 +2277,24 @@ class ProxmoxMenuMixin:
         Chaque lecture passe par ssh, et certaines par sudo : une invite de
         mot de passe pendant que Textual affiche casserait l'écran. On paie
         donc tout ici, une fois, terminal encore à nous.
+
+        Rend None, après l'avoir dit, quand la liste des VM est illisible :
+        l'appelant n'ouvre alors ni l'écran ni les questions.
         """
         from script.proxmox import proxmox_deploy as pve
         from script.todo.deploy_form_lib import catalog_order
 
         print(f"\n{t('Loading (host, storage, bridges, VMs)...')}")
+        # Les VM d'abord : sans elles, ni le prochain VMID ni les noms pris
+        # ne se savent, et l'écran proposerait une supposition.
+        vms = self._pve_vms()
+        if vms is None:
+            print(f"  ✗ {t('Unreadable VM list: « qm list » failed.')}")
+            sans_elle = t(
+                "Without it the next free VMID is unknown: nothing is created."
+            )
+            print(f"  {sans_elle}")
+            return None
         native = self._native_arch()
         arches = ["amd64", "arm64", "s390x"]
         if native not in arches:
@@ -1853,7 +2312,6 @@ class ProxmoxMenuMixin:
             # version comparée comme un nombre.
             catalog[a] = catalog_order(entries)
 
-        vms = self._pve_vms()
         _c, out = self._pve_show("pvesm status --content images", quiet=True)
         stockages = pve.parse_storages(out)
         if not stockages:
@@ -1933,6 +2391,10 @@ class ProxmoxMenuMixin:
             print("\n" + " ".join(shlex.quote(a) for a in argv) + "\n")
             return todo_journal.lancer_au_terminal(argv).returncode == 0
 
+        armee, reserves = self._pve_reserves()
+        if armee and reserves is None:
+            self._pve_dire_plan_illisible()
+            return None
         return {
             "host": dict(host, label=self._pve_label(host)),
             "node": self._pve_node_name(),
@@ -1941,7 +2403,11 @@ class ProxmoxMenuMixin:
             "native": native,
             "names": [v["name"] for v in vms if v.get("name")],
             "vmids": [v["vmid"] for v in vms],
-            "next_vmid": pve.next_vmid(vms),
+            "next_vmid": pve.next_vmid(vms, reserves=reserves or ()),
+            # Les VMID qu'un plan Set-OPS réserve. L'écran les compte parmi
+            # les PRIS : le rang de départ qu'on tape les enjambe comme il
+            # enjambe un VMID déjà posé sur l'hôte.
+            "vmid_reserves": sorted(reserves or ()),
             "storages": [s["name"] for s in stockages if s.get("actif")],
             "storage": pve.pick_storage(stockages),
             # La place libre par stockage, en octets : « pvesm status » la
@@ -1959,7 +2425,7 @@ class ProxmoxMenuMixin:
             # réseau qui sera RÉELLEMENT posé — il dépend de l'hôte.
             "internal_bridge": (
                 pve.INTERNAL_BRIDGE,
-                (self._pve_internal_cidr(host) if not ponts else "")
+                (self._pve_internal_cidr(host)[0] if not ponts else "")
                 or pve.INTERNAL_CIDR,
             ),
             "build_command": build_command,
@@ -1967,6 +2433,15 @@ class ProxmoxMenuMixin:
             # La branche du dépôt : c'est elle qu'on déploie le plus souvent.
             "branch_current": self._qemu_repo_branch(),
             "install_profiles": self._qemu_install_profiles(),
+            # LES TROIS CLÉS DE POSTURE, que cet écran n'offrait pas :
+            # une VM Proxmox naissait sans confinement quelle que soit la
+            # demande, alors que le mécanisme existe de bout en bout.
+            #
+            # `after_boot` VRAI : ce chemin pose les règles une fois la
+            # machine joignable, donc elle sort librement pendant tout son
+            # démarrage. L'écran d'à côté écrit avant le premier boot et
+            # n'a pas cet écart — le copier tel quel mentirait ici.
+            **vm_profiles.form_context(after_boot=True),
             # Type de VM, magasin d'applications, outils, fuseau,
             # interpréteur Python : les réglages du système INVITÉ, qui ne
             # regardent pas l'hyperviseur. Cet écran n'en portait que trois —
@@ -2142,6 +2617,46 @@ class ProxmoxMenuMixin:
             vm["vmid"], detail
         )
 
+    def _pve_posture_refused(self, spec) -> bool:
+        """LA RÈGLE D'OR sur cet hôte. Vrai si le déploiement est refusé.
+
+        UNE fonction et non un bloc recopié : les DEUX voies de cet écran
+        la traversent — celle du formulaire et celle des questions, qui
+        bâtit sa propre spec et appelait « qm create » sans passer par ici.
+        Un refus posé d'un seul côté est le mécanisme de la dérive.
+
+        Elle est appelée avant que la machine existe : c'est le seul moment
+        où un refus ne coûte rien, puisque après « qm create » une posture
+        incohérente se corrige en détruisant la VM. Une posture inconnue est
+        refusée elle aussi — replier sur la plus libre déploierait en sortie
+        libre une spec qui demandait du confinement.
+        """
+        verdict = posture_spec.check(spec)
+        if verdict != posture_spec.OK:
+            print(f"\n  ✗ {t('Deployment refused:')} {verdict}")
+            print(
+                f"  {t('Network posture')} :"
+                f" « {posture_spec.posture_name(spec)} », "
+                f"{t('This machine carries real data')} :"
+                f" {posture_spec.real_data(spec)}"
+            )
+            return True
+        # SECOND REFUS, MÊME PORTE. Une posture qui nomme des rôles dont le
+        # site n'a donné aucune adresse ne peut pas être POSÉE. Sur cet hôte
+        # les règles ne s'écrivent qu'une fois la machine debout, si bien que
+        # le manque ne se découvrait qu'après « qm create » — et l'appelant
+        # l'y réduisait à un avertissement. La machine naissait alors en
+        # SORTIE LIBRE sous une posture qui promet l'inverse.
+        #
+        # Le rendu est PUR : il ne touche aucune machine, et les deux autres
+        # backends le tentent déjà avant de créer quoi que ce soit.
+        try:
+            self._qemu_egress_rules(spec)
+        except vm_backend.VmBackendError as manque:
+            print(f"\n  ✗ {t('Deployment refused:')} {manque}")
+            return True
+        return False
+
     def _pve_deploy_spec(
         self,
         host,
@@ -2178,6 +2693,8 @@ class ProxmoxMenuMixin:
         # depuis. Pris avant la première commande, création comprise.
         debut = time.time()
 
+        if self._pve_posture_refused(spec):
+            return
         # Le stockage et le pont AVANT tout : l'écran les vérifie déjà, mais
         # cette méthode s'appelle aussi d'ailleurs. Sans ce garde-fou, des
         # centaines de Mio d'image se téléchargeraient pour finir sur
@@ -2374,6 +2891,21 @@ class ProxmoxMenuMixin:
         with open(chemin, "w", encoding="utf-8") as fh:
             fh.write("\n".join(entete) + "\n")
         return chemin
+
+    @staticmethod
+    def _pve_alias_chaine(host, nom):
+        """« hôte+vm » : l'alias ~/.ssh/config d'une VM de cet hôte.
+
+        UN SEUL ENDROIT LE COMPOSE. La convention était recopiée par chaque
+        appelant — le déploiement qui l'écrit, l'écran qui réécrit le
+        fichier — et un caractère de plus admis d'un côté suffit à ce que
+        l'autre cherche un alias qui n'existe pas. Le nom composé dit où la
+        machine vit, ne peut rien voler à un domaine local, et distingue
+        deux VM homonymes sur deux hôtes.
+        """
+        court = (host.get("target") or "").split("@")[-1]
+        court = re.sub(r"[^A-Za-z0-9._-]", "-", court) or "pve"
+        return f"{court}+{nom}"
 
     def _pve_alias_names(self, nom, chaine, locaux=(), rebond=""):
         """UN seul nom pour l'entrée ~/.ssh/config : « hôte+vm ».
@@ -2739,6 +3271,9 @@ class ProxmoxMenuMixin:
     def _pve_write_guide(self, cible, vm, spec, mod):
         """Pose le guide de connexion et l'identité git DANS la VM.
 
+        Rend "" quand rien n'empêche d'installer sur cette VM, et sinon LA
+        RAISON de le refuser, en une phrase destinée à l'écran.
+
         La voie libvirt les livre par le « write_files » de cloud-init ;
         « qm set » n'offre pas cela : sans ce passage, une VM Proxmox n'aurait
         AUCUN guide, quelle que soit sa distribution.
@@ -2746,6 +3281,15 @@ class ProxmoxMenuMixin:
         Même contenu, livrée par ssh une fois la VM debout : `guide_files` est
         la source unique, comme sa docstring le promet. Un seul appel, tous les
         fichiers.
+
+        LE LOT EST UN TOUT, ET SON ÉCHEC A DEUX SENS. Les fichiers et le
+        chargement des règles partent dans la même chaîne « && ». Sans
+        posture à tenir, l'échec ne coûte qu'un guide — on le dit, et on
+        continue. Avec une posture, il laisse une VM dont le fichier de
+        règles est peut-être posé et n'a PAS été chargé : elle sort
+        librement tout en donnant l'apparence du contraire. Installer
+        dessus tiendrait pour acquise une promesse que rien n'a vérifiée,
+        et c'est précisément le couple que ce dépôt refuse.
         """
         import types
 
@@ -2753,6 +3297,7 @@ class ProxmoxMenuMixin:
 
         install = spec.get("install") or {}
         cmd_install = vm.get("install_cmd") or install.get("cmd") or ""
+        regles, unite = self._pve_egress_texts(spec, mod)
         args = types.SimpleNamespace(
             distro=vm.get("distro") or "",
             version=vm.get("version") or "",
@@ -2781,12 +3326,24 @@ class ProxmoxMenuMixin:
             ),
             no_git_identity=False,
             user=spec.get("user") or VM_USER_DEFAULT,
+            # LES RÈGLES DE SORTIE, par la même voie que le guide.
+            # `guide_files` les ajoute à sa liste dès que ces deux champs
+            # sont remplis — le chemin libvirt s'en sert depuis toujours,
+            # et celui-ci ne les remplissait jamais. Le mécanisme
+            # n'existait pas ici parce que personne ne le demandait.
+            egress_rules=regles,
+            egress_unit_text=unite,
         )
+        # La raison de refuser, si le lot cède. Composée ICI, à côté de ce
+        # qui a été PROMIS : la recomposer chez l'appelant l'obligerait à
+        # redemander la posture, et une seconde lecture est une occasion de
+        # répondre autre chose.
+        refus = t("egress rules did not load") if regles else ""
         try:
             fichiers = mod.guide_files(args)
         except Exception as exc:  # pragma: no cover - dépend du module
             print(f"  ⚠ {t('guide not written')} : {exc}")
-            return False
+            return refus
         morceaux = []
         for chemin, mode, contenu, proprio in fichiers:
             q = shlex.quote(chemin)
@@ -2796,12 +3353,68 @@ class ProxmoxMenuMixin:
             )
             if proprio:
                 morceaux.append(f"sudo chown {shlex.quote(proprio)}: {q}")
+        # ARMER DANS LE MÊME LOT. `guide_files` ÉCRIT, il ne charge rien :
+        # un fichier de règles posé et jamais chargé laisse la machine
+        # sortir pour toujours, tout en donnant l'apparence du contraire.
+        # Le chemin libvirt arme par le « runcmd » de cloud-init ; ici il
+        # n'y a que ce canal, donc l'armement le suit immédiatement.
+        morceaux.extend(self._pve_egress_arm(regles, unite, mod))
         code, _o = self._pve_ssh(cible, " && ".join(morceaux))
         if code:
             print(f"  ⚠ {t('guide not written')} ({code})")
-            return False
+            return refus
         print(f"  ✓ {t('connection guide written')}")
-        return True
+        if regles:
+            print(f"  ✓ {t('egress rules posed and armed')}")
+        return ""
+
+    def _pve_egress_texts(self, spec, mod):
+        """(règles, unité) que cette spec demande, ou ("", "").
+
+        Le rendu vient du MÊME calcul que le chemin libvirt — une recopie
+        divergerait au premier correctif, et c'est un confinement.
+        """
+        try:
+            regles = self._qemu_egress_rules(spec)
+        except Exception as exc:  # noqa: BLE001
+            # DERNIER RECOURS, et il ne devrait plus servir : le rendu est
+            # tenté à la porte, avant « qm create », comme le font les deux
+            # autres backends. S'il échoue ICI, la machine EXISTE déjà et
+            # n'aura aucune règle — s'arrêter ne la confinerait pas
+            # davantage, on la mène donc jusqu'à son guide.
+            #
+            # LE MESSAGE DIT L'ÉTAT, et non le geste manqué. « Règles non
+            # rendues » se lit comme un détail d'affichage, au milieu d'un
+            # flot de déploiement ; ce qui compte est qu'une posture de
+            # confinement n'est PAS tenue sur une machine qui tourne.
+            print(f"  ✗ {t('This VM gets NO egress rule:')} {exc}")
+            print(f"  ✗ {t('It runs with free egress, despite its posture.')}")
+            return "", ""
+        if not regles:
+            return "", ""
+        # L'unité vient du paquet posture, comme sur le chemin libvirt :
+        # c'est lui qui la possède, et `deploy_qemu` ne fait que la
+        # recevoir en argument.
+        return regles, posture_plan.unit_text()
+
+    @staticmethod
+    def _pve_egress_arm(regles, unite, mod):
+        """Les commandes qui CHARGENT les règles, [] s'il n'y en a pas.
+
+        « enable » et « nft -f » liés : armer sans charger laisse la
+        machine sortir jusqu'au premier redémarrage, charger sans armer la
+        laisse sortir à partir du deuxième. C'est la raison écrite dans le
+        chemin libvirt, et elle vaut mot pour mot ici.
+        """
+        if not regles:
+            return []
+        commandes = []
+        if unite:
+            commandes.append(
+                f"sudo systemctl enable {shlex.quote(mod.EGRESS_UNIT_NAME)}"
+            )
+        commandes.append(f"sudo nft -f {shlex.quote(mod.EGRESS_GUEST_PATH)}")
+        return commandes
 
     @staticmethod
     def _pve_ssh(cible, remote, timeout=60):
@@ -2981,18 +3594,18 @@ class ProxmoxMenuMixin:
             mod_qemu = None
 
         def alias_chaine(nom):
-            """« hôte+vm », la convention déjà utilisée pour les VM
-            imbriquées : elle dit où la machine vit, et n'entre en conflit
-            avec rien."""
-            hote = (host.get("target") or "").split("@")[-1]
-            hote = re.sub(r"[^A-Za-z0-9._-]", "-", hote) or "pve"
-            return f"{hote}+{nom}"
+            return self._pve_alias_chaine(host, nom)
 
         # {nom de VM: alias à utiliser} — le suivi doit passer par l'alias
         # qu'on a RÉELLEMENT écrit, pas par le nom.
         alias = {}
         joignables = []
         ca_cache = self._pve_cache_ca(host)
+        # Les VM jointes dont la posture n'a PAS pris, avec la raison. La
+        # liste est séparée de `joignables` parce que ces machines existent
+        # et doivent figurer au sommaire ; c'est l'installation qu'elles ne
+        # reçoivent pas, pas la mention.
+        non_confinees = []
         for vm in spec["vms"]:
             if vm["name"] not in reussies:
                 continue
@@ -3054,7 +3667,9 @@ class ProxmoxMenuMixin:
             # Le guide AVANT l'installation : il doit être là même si rien ne
             # s'installe, et l'installation ne le touche pas.
             if vm["alias"] and mod_qemu:
-                self._pve_write_guide(vm["alias"], vm, spec, mod_qemu)
+                refus = self._pve_write_guide(vm["alias"], vm, spec, mod_qemu)
+                if refus:
+                    non_confinees.append((vm["name"], refus))
             if vm["alias"]:
                 self._pve_set_timezone(vm["alias"], spec)
                 # Après le fuseau et avant l'installation : c'est
@@ -3091,6 +3706,17 @@ class ProxmoxMenuMixin:
         # Rendu à l'appelant pour son sommaire : lui seul sait ce qui a été
         # RÉELLEMENT joint.
         resultat = list(joignables)
+        # LA RÈGLE D'OR, AU DERNIER INSTANT OÙ ELLE PEUT ENCORE TENIR. Une
+        # VM dont les règles de sortie ne se sont pas chargées n'est pas
+        # confinée. Elle reste dans le sommaire — elle EXISTE, et il faut
+        # aller la défaire — mais elle ne reçoit ni installation ni suivi :
+        # les deux se lisent comme une machine en service.
+        for nom, raison in non_confinees:
+            print(f"  ✗ {nom} : {raison}")
+        if non_confinees:
+            print(f"  ✗ {t('Not installed: these are not confined.')}")
+            ecartes = {nom for nom, _ in non_confinees}
+            joignables = [vm for vm in joignables if vm["name"] not in ecartes]
         # Le suivi vient du DÉPLOIEMENT, pas de l'installation — même règle
         # qu'en QEMU/KVM. Sans elle, la case « Suivre l'installation » ne
         # commandait rien : décochée, le tableau de bord s'ouvrait quand
@@ -3157,6 +3783,12 @@ class ProxmoxMenuMixin:
                 # commande distante : la VM naissait serveur nu, sans outils.
                 prod=bool(spec.get("prod")),
                 desktop=bureau,
+                # L'AGENT CHOISI, et non celui par défaut. Le choix se fait
+                # à l'écran et voyage jusqu'ici dans la spec — il était jeté
+                # à l'appel, et la VM recevait l'agent de repli quelle que
+                # soit la réponse. Rien ne le disait : les deux agents
+                # s'installent sans bruit.
+                ai_agent=spec.get("ai_agent") or "",
                 python_provider=spec.get("python_provider") or "",
                 app_store=spec.get("app_store") or "deb",
                 vm_tools=spec.get("vm_tools") or (),
@@ -3208,6 +3840,9 @@ class ProxmoxMenuMixin:
                 vm.get("install_cmd") or commun,
                 bool(spec.get("prod")),
                 desktop=bureaux.get(vm["name"], ""),
+                # Même raison que la voie suivie : le choix est dans la
+                # spec, et il était jeté ici.
+                ai_agent=spec.get("ai_agent") or "",
                 python_provider=spec.get("python_provider") or "",
                 app_store=spec.get("app_store") or "deb",
                 vm_tools=spec.get("vm_tools") or (),
@@ -3320,6 +3955,13 @@ class ProxmoxMenuMixin:
         if not host:
             return
         mod = self._qemu_import_module()
+        # LA POSTURE EN TÊTE, et le refus tout de suite : rien de ce qui
+        # suit n'en dépend, et un couple incohérent ferait répondre à tout
+        # le questionnaire avant de l'apprendre. `after_boot` parce que sur
+        # cet hôte les règles n'arrivent qu'une fois la machine debout.
+        posture = self._deploy_ask_posture(after_boot=True)
+        if self._pve_posture_refused(posture):
+            return
         distro = self._qemu_prompt_distro()
         version = self._qemu_prompt_version(distro)
         arch = "amd64"
@@ -3337,10 +3979,6 @@ class ProxmoxMenuMixin:
             note = self._pve_hotplug_note({"memory_hotplug": True}, memoire)
             print(f"  {note.strip()}")
         disque = input(t("Disk size (default 32G): ")).strip() or "32G"
-
-        code, _v = mod.DISTROS[distro][0][version][:2]
-        url = mod.image_url(distro, code, arch, version)
-        image = mod.default_image_name(distro, code, arch, version)
 
         # Stockage et pont : demandés à l'HÔTE, jamais devinés. « local-lvm »
         # n'existe pas partout, et un pont inventé fait échouer « qm create ».
@@ -3376,54 +4014,120 @@ class ProxmoxMenuMixin:
             pont = pve.INTERNAL_BRIDGE
         # Le VMID D'ABORD : l'adresse d'un pont interne s'en déduit, et
         # l'afficher avant de l'avoir choisi ne pouvait pas marcher.
-        vmid = pve.next_vmid(self._pve_vms())
+        vms = self._pve_vms()
+        if vms is None:
+            print(f"\n  ✗ {t('Unreadable VM list: « qm list » failed.')}")
+            sans_elle = t(
+                "Without it the next free VMID is unknown: nothing is created."
+            )
+            print(f"  {sans_elle}")
+            return
+        armee, reserves = self._pve_reserves()
+        if armee and reserves is None:
+            self._pve_dire_plan_illisible()
+            return
+        vmid = pve.next_vmid(vms, reserves=reserves or ())
         ipconfig = pve.ipconfig_for(infos_ponts.get(pont, {}), vmid)
         print(f"\n  {t('storage')} : {stockage}   ({len(stockages)} {t('offered')})")
         print(f"  {t('bridge')}  : {pont}")
         print(f"  {t('address')} {ipconfig}")
         print(f"  VMID    : {vmid}")
 
+        # L'installation est demandée AVANT la création parce qu'elle DÉCIDE
+        # de la taille du disque : « qm create » la fige, et une marge posée
+        # ensuite n'existe pas. C'est aussi ce qui la fait entrer dans
+        # l'aperçu, qui montre alors le disque réellement demandé.
+        install = None
+        if self._is_yes_default_yes(
+            input(f"\n{t('Install ERPLibre on it? (Y/n): ')}")
+        ):
+            branch = self._qemu_pick_branch()
+            label, cmd = self._qemu_pick_install_profile(distro)
+            print(f"  {label}")
+            install = {"branch": branch, "cmd": cmd, "label": label}
+
+        # LES RÉGLAGES DE L'INVITÉ, par la même invite que la voie libvirt.
+        # Cette voie n'en posait AUCUN : la VM naissait serveur nu, dans le
+        # magasin par défaut, sans outil, et son disque était taillé sans la
+        # marge d'un bureau — que « qm create » fige pour de bon. Le
+        # fragment est posé AVANT la création pour cette raison.
+        # La VM telle qu'on la décrit AVANT les réglages de l'invité :
+        # l'invite partagée renomme la machine selon le type choisi — sans
+        # suffixe, une VM graphique et sa jumelle serveur portent le même
+        # nom — et c'est ce nom-là qui doit voyager ensuite.
+        vm_demande = {"name": nom, "arch": arch, "distro": distro}
+        invite = self._deploy_ask_guest([vm_demande])
+        nom = vm_demande["name"]
+
         cle_locale = self._qemu_default_ssh_key()
-        # Cette voie ne pose pas la question du mot de passe : le défaut
-        # public, par son empreinte.
-        empreinte = self._qemu_vm_password_hash({})
-        spec = {
+        # Le DNS de l'hôte, pour les VM en adresse fixe : « --ipconfig0 » ne
+        # porte aucun résolveur, et sans lui la machine route sans rien
+        # résoudre — « apt update » échoue alors sans que rien ne l'explique.
+        _c, resolv = self._pve_show(pve.RESOLV_CMD, quiet=True)
+        vm = {
             "name": nom,
-            "memory": memoire,
-            "balloon": ballon,
-            "memory_hotplug": a_chaud,
+            "vmid": vmid,
+            "distro": distro,
+            "version": version,
+            "arch": arch,
+            "ram": memoire,
             "vcpus": vcpus,
             "disk": disque,
-            "storage": stockage,
-            "bridge": pont,
-            "image": image,
-            "uefi": mod.requiert_uefi(distro),
-            "user": VM_USER_DEFAULT,
-            "password_hash": empreinte,
-            "sshkey_path": "/root/.ssh/erplibre-deploy.pub",
-            # Le user-data du dépôt, pour TOUTES les distributions : un seul
-            # cloud-init à comprendre, et celui-là est déjà éprouvé.
-            "user_data": self._pve_user_data(
-                mod,
-                distro,
-                nom,
-                cle_locale,
-                user=VM_USER_DEFAULT,
-                password_hash=empreinte,
-            ),
-            "start": True,
+            # Le type de VM vient de l'invite partagée : c'est lui qui
+            # décide du suffixe du nom et de la marge de disque.
+            "desktop": vm_demande.get("desktop") or "",
+            "install_cmd": "",
             # DHCP sur un pont qui donne sur le LAN, adresse FIXE sur un pont
             # interne : là, aucun serveur DHCP ne répondrait et la VM
             # resterait muette.
             "ipconfig": ipconfig,
         }
-        somme = mod.pinned_sha256(distro)
-        etapes = [pve.image_fetch_cmd(url, image, sha256=somme)] + pve.create_cmds(
-            vmid, spec
-        )
+        spec_finale = {
+            "host": host,
+            "storage": stockage,
+            "bridge": pont,
+            "res_label": "",
+            "vms": [vm],
+            "existing": [],
+            "user": VM_USER_DEFAULT,
+            "sshkey_path": "/root/.ssh/erplibre-deploy.pub",
+            "nameservers": pve.parse_nameservers(resolv),
+            "ssh_key": cle_locale or "",
+            "add_ssh_config": True,
+            "install": install,
+            "monitor": True,
+            # La RAM min du ballon et l'ajout de RAM à chaud :
+            # _pve_vm_commands les lit dans la spec, pas dans la VM.
+            "balloon": ballon,
+            "memory_hotplug": a_chaud,
+            # LE FRAGMENT DE L'INVITÉ : fuseau, locale, type de VM,
+            # magasin, outils, interpréteur Python, agent de code et
+            # identité git. Les mêmes clés que l'écran, par les mêmes
+            # questions que la voie libvirt.
+            **invite,
+            # LE FRAGMENT JUSQU'ICI : c'est cette spec que lit le guide, et
+            # le guide qui rend puis arme les règles. Refuser le couple
+            # incohérent sans la transmettre laissait cette voie créer la VM
+            # et n'en poser aucune, quelle que soit la posture choisie.
+            **posture,
+        }
+        # LE CONSTRUCTEUR DE L'ÉCRAN, et non une description jumelle : une
+        # règle ajoutée à « qm create » ne vaut que là où on l'écrit, et
+        # celle-ci est la voie qu'on relit le moins. Deux s'y étaient déjà
+        # perdues — le DNS de l'hôte et la marge de disque d'ERPLibre.
+        etapes = self._pve_vm_commands(mod, vm, spec_finale)
+        # La taille effective, et non celle qui a été tapée : une marge
+        # ajoutée en silence se découvre au premier « df », sur une machine
+        # dont le disque ne se reprend plus sans frais.
+        taille = self._pve_disk_with_margin(vm, spec_finale)
+        if taille != disque:
+            print(
+                f"  {t('disk')}    : {taille}  ({disque} +"
+                f" {t('margin for what will be installed')})"
+            )
         if dry_run:
             print(f"\n── {t('Would run on')} {host['target']} ──")
-            print(f"  # {t('SSH key ->')} {spec['sshkey_path']}")
+            print(f"  # {t('SSH key ->')} {spec_finale['sshkey_path']}")
             for cmd in etapes:
                 print(f"  {cmd}")
             return
@@ -3432,10 +4136,8 @@ class ProxmoxMenuMixin:
             return
         if cle_locale and not self._pve_push_key(cle_locale):
             print(f"  ⚠ {t('SSH key not pushed: password login only.')}")
-            spec.pop("sshkey_path", None)
-            etapes = [pve.image_fetch_cmd(url, image, sha256=somme)] + pve.create_cmds(
-                vmid, spec
-            )
+            spec_finale.pop("sshkey_path", None)
+            etapes = self._pve_vm_commands(mod, vm, spec_finale)
         for cmd in etapes:
             code, _out = self._pve_show(cmd, timeout=1800)
             if code:
@@ -3457,45 +4159,9 @@ class ProxmoxMenuMixin:
         # domaine local homonyme, pas de guide de connexion, pas de bloc
         # « pve » (donc aucune colonne vivante dans le suivi), pas de
         # sommaire. Trouvé par l'audit, jamais à l'usage.
-        install = None
-        if self._is_yes_default_yes(input(f"\n{t('Install ERPLibre on it? (Y/n): ')}")):
-            branch = self._qemu_pick_branch()
-            label, cmd = self._qemu_pick_install_profile(distro)
-            print(f"  {label}")
-            install = {"branch": branch, "cmd": cmd, "label": label}
-        spec_finale = {
-            "host": host,
-            "storage": stockage,
-            "bridge": pont,
-            "res_label": "",
-            "vms": [
-                {
-                    "name": nom,
-                    "vmid": vmid,
-                    "distro": distro,
-                    "version": version,
-                    "arch": arch,
-                    "ram": memoire,
-                    "vcpus": vcpus,
-                    "disk": disque,
-                    "desktop": "",
-                    "install_cmd": "",
-                    "ipconfig": ipconfig,
-                }
-            ],
-            "existing": [],
-            "user": VM_USER_DEFAULT,
-            "ssh_key": cle_locale or "",
-            "add_ssh_config": True,
-            "install": install,
-            "monitor": True,
-            "python_provider": "",
-            # La voie par questions ne demande pas le fuseau — l'écran le
-            # fait. Sans ce défaut, elle laissait la VM en UTC, alors que la
-            # voie libvirt reprend le fuseau de l'hôte depuis toujours.
-            "timezone": self._qemu_host_timezone(),
-        }
-        joignables = self._pve_after_create(host, spec_finale, [nom], cle_locale)
+        joignables = self._pve_after_create(
+            host, spec_finale, [nom], cle_locale
+        )
         self._pve_print_summary(spec_finale, joignables or [], "")
 
     def _pve_ssh_config(self):
@@ -3505,7 +4171,11 @@ class ProxmoxMenuMixin:
         host = self._pve_host()
         if not host:
             return
-        vms = [v for v in self._pve_vms() if v["status"] == "running"]
+        vms = self._pve_vms()
+        if vms is None:
+            print(f"\n  ✗ {t('Unreadable VM list: « qm list » failed.')}")
+            return
+        vms = [v for v in vms if v["status"] == "running"]
         if not vms:
             print(f"\n{t('No running VM on this Proxmox host.')}")
             return
@@ -3513,8 +4183,6 @@ class ProxmoxMenuMixin:
         # Les domaines LOCAUX : un nom partagé avec l'un d'eux ne doit pas lui
         # voler son alias — même règle que le déploiement.
         locaux = set(self._qemu_list_domains())
-        hote_court = (host.get("target") or "").split("@")[-1]
-        hote_court = re.sub(r"[^A-Za-z0-9._-]", "-", hote_court) or "pve"
         # Seule la recherche des adresses part en fils, _PVE_PARALLELE à la
         # fois : elle ne fait que des ssh muets (quiet=True) vers l'hôte déjà
         # résolu. L'écriture de ~/.ssh/config reste en série, dans l'ordre de
@@ -3529,7 +4197,7 @@ class ProxmoxMenuMixin:
                 continue
             noms, vole = self._pve_alias_names(
                 vm["name"],
-                f"{hote_court}+{vm['name']}",
+                self._pve_alias_chaine(host, vm["name"]),
                 locaux,
                 host["target"],
             )
@@ -3568,7 +4236,7 @@ class ProxmoxMenuMixin:
         Proxmox et non de libvirt — et qu'elle n'est joignable d'ici que si son
         réseau l'est. On le dit plutôt que d'ouvrir une page vide.
         """
-        vm = self._pve_pick_vm()
+        vm = self._pve_pick_vm(garde=coexistence.AUCUNE)
         if not vm:
             return
         ip = self._pve_guest_ip(vm["vmid"], attente=30)
@@ -3585,6 +4253,38 @@ class ProxmoxMenuMixin:
         url = f"http://{ip}:8069"
         print(f"→ {navigateur} {url}")
         os.system(f"{navigateur} {shlex.quote(url)}")
+
+    def _pve_verify_egress(self):
+        """La posture d'une VM Proxmox, RELUE dans la VM, quand on le demande.
+
+        LE CHEMIN PROXMOX NE RELISAIT JAMAIS. La voie libvirt sonde une fois
+        au déploiement et autant de fois qu'on le demande ; ici, le seul
+        verdict venait du code de retour du lot qui pose et charge. Un
+        rechargement qui échoue à un démarrage ULTÉRIEUR — l'analyseur
+        retiré, un fichier de règles réécrit — laisse alors la machine
+        debout et sortante, et rien ne le dit.
+
+        La sonde est celle du déploiement, mot pour mot : elle rend toujours
+        0 et répond par un mot, de sorte qu'un transport muet se distingue
+        d'une table absente. Ce qui n'a pas été lu vaut « non lu », jamais
+        « chargé ».
+        """
+        from script.todo import deploy_verify
+        from script.todo import devstack_report as report
+
+        host = self._pve_host()
+        if not host:
+            return
+        vm = self._pve_pick_vm(garde=coexistence.AUCUNE)
+        if not vm:
+            return
+        alias = self._pve_alias_chaine(host, vm["name"])
+        _code, sortie = self._pve_ssh(alias, posture_plan.probe_command())
+        lu = posture_plan.parse_probe(sortie)
+        couches = list(deploy_verify.egress_layers(lu))
+        print()
+        print(report.render_layers(couches, subject=vm["name"]))
+        return report.aggregate_layers(couches)
 
     def _pve_example(self):
         """Exemple de séquence, sans rien exécuter : de quoi voir ce que
@@ -3653,6 +4353,24 @@ class ProxmoxMenuMixin:
             {"prompt_description": t("Proxmox - example sequence (dry-run)")},
             {"section": t("Host")},
             {"prompt_description": t("Change the Proxmox host")},
+            {"section": t("Posture")},
+            # DÉCLARÉE PAR « method », et posée EN FIN DE LISTE. La chaîne
+            # d'elif au-dessus est numérotée à la main : insérer une entrée
+            # au milieu décalerait toutes les suivantes, et chaque numéro
+            # tapé porterait sur la voisine. Au-delà de la chaîne, le repli
+            # lit la clé et appelle la méthode par son nom.
+            {
+                "prompt_description": t(
+                    "Verify a VM's egress posture, layer by layer"
+                ),
+                "method": "_pve_verify_egress",
+            },
+            {
+                "prompt_description": t(
+                    "VMID collisions between the cluster and a Set-OPS plan"
+                ),
+                "method": "_pve_collisions",
+            },
         ]
         # Même extension que le menu QEMU/KVM : ce que todo.json ajoute
         # s'affiche à la suite et se lance par son numéro.
@@ -3708,19 +4426,8 @@ class ProxmoxMenuMixin:
             elif status == "19":
                 self._pve_forget_host()
                 self._pve_pick_host()
-            else:
-                introuvable = True
-                try:
-                    numero = int(status)
-                    # Les sections ne comptent pas dans la numérotation.
-                    reelles = [c for c in choices if not c.get("section")]
-                    if 0 < numero <= len(reelles):
-                        introuvable = False
-                        self.execute_from_configuration(reelles[numero - 1])
-                except ValueError:
-                    pass
-                if introuvable:
-                    print(t("Command not found !"))
+            elif not self._menu_dispatch_extra(choices, status):
+                print(t("Command not found !"))
 
     def _pve_fetch_image(self):
         """Télécharge une image cloud SUR l'hôte Proxmox.

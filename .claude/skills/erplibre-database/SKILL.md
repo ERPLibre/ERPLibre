@@ -25,10 +25,13 @@ Carte des outils : `script/database/README.md`.
   ou par `--yes`. Un refus ne supprime rien (sortie 2). Le préférer à
   `./odoo_bin.sh db drop`, qui termine sans prévenir les sessions de
   l'instance qui sert la base.
-- `script/database/db_drop_all.py` sans option supprime **toutes** les bases du
-  rôle PostgreSQL, celles des autres checkouts de la machine comprises.
-- `make db_drop_test` supprime `test`, `test_*` et `new_project_*` : ne jamais
-  nommer `test` ni `test_*` une copie à garder.
+- `script/database/db_drop_all.py` sans option examine **toutes** les bases du
+  rôle PostgreSQL, celles des autres checkouts de la machine comprises, et
+  supprime chacune que `drill_guard.py` prouve copie d'exercice ; les autres
+  sont refusées (sortie 1). `--force` passe ce contrôle et supprime tout ce
+  que le filtre retient.
+- `make db_drop_test` vise `test`, `test_*` et `new_project_*`, sous le même
+  contrôle : ne jamais nommer `test` ni `test_*` une copie à garder.
 - `make test_full_fast`, `make db_create_db_test` et les cibles
   `db_restore_*_db_test*` suppriment puis recréent `test` ; `make run_test`
   l'ouvre sur 8069 ;
