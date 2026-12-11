@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 # © 2026 TechnoLibre (http://www.technolibre.ca)
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
-"""Une VM Tryton de développement s'installe-t-elle et tient-elle ?
+"""Une VM Tryton de développement ou de production s'installe-t-elle et
+tient-elle ?
 
-Deux VM, Debian 13 et Ubuntu 24.04 amd64, profil Tryton 8.0, case
-Production décochée. Chacune est créée, installée puis jugée depuis
-l'hôte, sur ce que l'instance répond vraiment. Les systèmes que Tryton
-refuse sont éprouvés par leurs refus, sans VM.
+Trois VM amd64, profil Tryton 8.0 : Debian 13 et Ubuntu 24.04 en
+développement (case Production décochée), Ubuntu 24.04 en production avec
+l'accès web « HTTPS auto-signé ». Chacune est créée, installée puis jugée
+depuis l'hôte, sur ce que l'instance répond vraiment. Les systèmes que
+Tryton refuse sont éprouvés par leurs refus, sans VM.
 
 Il vit dans long_test/ et non dans test/ : il crée de vraies machines et
 prend de trente minutes à une heure et demie.
@@ -19,43 +21,56 @@ install_refusals, la porte de _qemu_run_spec. La création est la ligne de
 _qemu_deploy_parts_for, sous « sudo -n » ; elle porte « --app tryton ».
 L'installation est la commande de _qemu_erplibre_remote_cmd, composée
 comme _qemu_install_erplibre_monitored la compose pour une VM du suivi, et
-envoyée en UN argument ssh. Les sondes sont celles du suivi : la sonde
-dans l'invité (guest_probe_argv), le tunnel de l'hôte (guest_tunnel_argv,
-open_tunnel), la relance (restart_cmd_for) et l'identifiant
-(credentials_cmd du descripteur). Seule l'orchestration est au test.
+envoyée en UN argument ssh ; en production, elle porte la commande de
+production du descripteur (prod_cmd) puis nginx. Les sondes sont celles du
+suivi : la sonde dans l'invité (guest_probe_argv), la page qu'ouvre le
+suivi (web_target : le tunnel de guest_tunnel_argv en développement,
+https://<adresse>/ en production), la relance (restart_cmd_for) et
+l'identifiant (credentials_cmd du descripteur). Seule l'orchestration est
+au test.
 
 CE QUI EST ÉPROUVÉ : LE CODE DE L'HÔTE, SUR UN CLONE PUBLIÉ
 
 L'invité clone la branche --branche depuis le dépôt PUBLIC : ce qui
 s'exécute dans la VM — install_native.py, run.py, demo_data.py — est celui
-du commit publié. De l'hôte ne viennent que la commande générée et les
-sondes. La branche par défaut est la branche courante quand origin la
-porte, sinon « develop » ; le plan nomme le commit publié, et avertit
-quand HEAD ou script/tryton/ en diffèrent.
+du commit publié. De l'hôte ne viennent que la commande générée, le kit
+nginx qu'elle embarque et les sondes. La branche par défaut est la branche
+courante quand origin la porte, sinon « develop » ; le plan nomme le
+commit publié, et avertit quand HEAD ou script/tryton/ en diffèrent.
 
 LE VERDICT EST LA RÉPONSE, PAS LE CODE DE RETOUR
 
 Pour chaque VM : l'installation rend 0 ; la sonde du descripteur répond ;
-la page de sao est servie à travers le tunnel (200 et la signature de
+la page de sao est servie par la voie du suivi (200 et la signature de
 sao) ; JSON-RPC common.db.list nomme la base de l'instance, et
 common.db.login d'« admin » y réussit, mot de passe lu par credentials_cmd
 et jamais affiché ; la société est en CAD, les taxes de demo_data.TAXES
-existent à leur taux, chacune sur son propre compte, un exercice couvre
-la date du jour ; l'unité
-systemd --user est activée et active, linger est posé.
+existent à leur taux, chacune sur son propre compte et sur deux comptes
+distincts, le compte de charges par défaut des catégories est un compte
+de charges du compte de résultat, un exercice couvre la date du jour.
+
+En développement, l'unité systemd --user est activée et active, linger est
+posé. En production, les trois unités du système (gunicorn, trytond-cron,
+trytond-worker) sont activées et actives ; https://<adresse>/ sert sao,
+http://<adresse>/ y redirige en 301, gunicorn ne répond pas sur l'adresse
+de la VM, le certificat servi porte le nom d'hôte en CN et le nom et
+l'adresse en subjectAltName, sa clé est 0600 et à root.
 
 La relance du suivi (restart_cmd_for) doit laisser le serveur répondre ;
-« restart-relance-vraiment » compare le PID principal de l'unité avant et
-après, et échoue quand la commande laisse le même processus. Le
-redémarrage de l'invité doit ramener la sonde, l'unité et la connexion.
+« restart-relance-vraiment » compare le PID principal du serveur avant et
+après, et échoue quand la commande laisse le même processus ; en
+production, cron et worker doivent changer de processus aussi. Le
+redémarrage de l'invité doit ramener la sonde, les unités et la
+connexion.
 
 Une VM qui échoue reste en place pour être inspectée ; une course réussie
 les défait, sauf --garder. --detruire défait ce que le dernier rapport
 nomme, par UUID.
 
-  ./long_test/install_tryton.py                     # deux VM
+  ./long_test/install_tryton.py                     # trois VM
   ./long_test/install_tryton.py --dry-run           # le plan, rien de créé
   ./long_test/install_tryton.py --cibles debian13-dev   # une seule VM
+  ./long_test/install_tryton.py --cibles ubuntu2404-prod  # la production
   ./long_test/install_tryton.py --garder            # garder les VM
   ./long_test/install_tryton.py --detruire          # défaire la course
 """
@@ -75,6 +90,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal, InvalidOperation
 from typing import NamedTuple
@@ -97,7 +113,9 @@ from descente import (  # noqa: E402
 from qemu_web_access import (  # noqa: E402
     _ajouter,
     _git,
+    analyser_certificat,
     branche_par_defaut,
+    certificat_servi,
     commit_publie,
     lancer,
     rafraichir_sudo,
@@ -113,10 +131,13 @@ NOM_BASE = "long-tryton"
 ARCH = "amd64"
 SERIE = "8.0"
 MODE_DEV = "dev"
-# La case Production de chaque mode. La production de Tryton n'est pas
-# éprouvée par cette course : elle sera une entrée de plus ici, dans CIBLES
-# et dans VmEprouvee.CONTROLES.
-PRODUCTION = {MODE_DEV: False}
+MODE_PROD = "prod"
+# La case Production de chaque mode. Un mode de plus est une entrée de plus
+# ici, dans ACCES, dans CIBLES et dans VmEprouvee.CONTROLES.
+PRODUCTION = {MODE_DEV: False, MODE_PROD: True}
+# L'accès web de chaque mode, une clé de script.todo.qemu_erp.access ; ""
+# laisse access.fields juger, ce qui vaut l'accès direct hors production.
+ACCES = {MODE_DEV: "", MODE_PROD: "selfsigned"}
 
 
 class Cible(NamedTuple):
@@ -135,6 +156,7 @@ class Cible(NamedTuple):
 CIBLES = (
     Cible("debian", "13", MODE_DEV),
     Cible("ubuntu", "24.04", MODE_DEV),
+    Cible("ubuntu", "24.04", MODE_PROD),
 )
 
 # (distro, version, arch, refusé ?) jugés sans VM. Les clés de distro sont
@@ -211,10 +233,20 @@ def base_instance():
 
 
 def unite_instance():
+    """L'unité systemd --user de l'instance de développement."""
     from script.todo.qemu_erp import tryton
     from script.tryton.units import unit_name
 
     return unit_name(tryton.INSTANCE)
+
+
+def unites_prod():
+    """(serveur, cron, worker) : les unités du système de l'instance de
+    production, le serveur d'abord."""
+    from script.todo.qemu_erp import tryton
+    from script.tryton.units import prod_unit_names
+
+    return prod_unit_names(tryton.INSTANCE)
 
 
 # ── La spec, comme la CLI la compose ──────────────────────────────────────
@@ -226,15 +258,16 @@ def commande_tryton():
 
 
 def bloc_installation(branche, mode=MODE_DEV):
-    """Le bloc « install » de la spec, aux clés que la CLI écrit : sans
-    production, l'accès web est celui d'access.fields({})."""
+    """Le bloc « install » de la spec, aux clés que la CLI écrit : la case
+    Production de `mode` et son accès web, passés par access.fields comme
+    la CLI les passe."""
     erp = _erp()
     cmd = commande_tryton()
     version = _app().find_version(SERIE)
     return {
         "branch": branche,
         "prod": PRODUCTION[mode],
-        **erp.access.fields({}),
+        **erp.access.fields({"prod": PRODUCTION[mode], "access": ACCES[mode]}),
         "label": version.profile_label if version else "",
         "cmd": cmd,
         **erp.choice_fields(cmd),
@@ -312,18 +345,24 @@ def commande_installation(todo, spec):
     )
 
 
-def entree_suivi(nom, ip, utilisateur, identite, cmd):
+def entree_suivi(nom, ip, utilisateur, identite, cmd, prod=False, acces=""):
     """L'entrée de manifeste que le suivi lit pour une VM : son ERP
-    (« app », comme _qemu_install_erplibre_monitored l'écrit), son adresse,
-    son compte et sa clé. Les sondes du suivi n'en lisent pas plus."""
+    (« app »), son adresse, son compte, sa clé et, hors accès direct, son
+    accès web (« access »), écrits comme _qemu_install_erplibre_monitored
+    les écrit. Les sondes du suivi et web_target n'en lisent pas plus."""
+    erp = _erp()
     entree = {
         "name": nom,
         "ip": ip,
         "user": utilisateur,
-        "app": _erp().profile_app(cmd),
+        "app": erp.profile_app(cmd),
     }
     if identite:
         entree["identity"] = identite
+    champs = erp.access.fields({"prod": prod, "access": acces})
+    mode = erp.effective_access(prod, cmd, champs["access"])
+    if mode != erp.access.DIRECT:
+        entree["access"] = mode
     return entree
 
 
@@ -428,6 +467,62 @@ def taxes_mal_posees(lues):
     ]
 
 
+def comptes_taxes_distincts(lues):
+    """Vrai si les taxes de demo_data.TAXES lues dans `lues` portent leurs
+    montants sur autant de comptes distincts qu'il y a de taxes. Une taxe
+    absente ou sans compte rend faux. Le compte est l'identifiant lu sous
+    « invoice_account »."""
+    noms = [nom for nom, *_r in _demo().TAXES]
+    comptes = {
+        t.get("name"): t.get("invoice_account")
+        for t in lues or ()
+        if t.get("name") in noms
+    }
+    ids = [comptes.get(nom) for nom in noms]
+    return all(isinstance(i, int) for i in ids) and len(set(ids)) == len(ids)
+
+
+def code_modele(xml_id):
+    """Le code de compte du modèle d'identifiant XML `xml_id` du plan
+    universel en français : « account.account_template_5_1_1_fr » rend
+    « 5.1.1 ». Chaque modèle à code d'account_chart_fr.xml (série 8.0)
+    porte son code dans son identifiant, chiffres séparés par « _ » ;
+    "" pour un identifiant d'une autre forme."""
+    trouve = re.fullmatch(
+        r"(?:\w+\.)?account_template_(\d+(?:_\d+)*)_fr", xml_id or ""
+    )
+    return trouve.group(1).replace("_", ".") if trouve else ""
+
+
+def code_charges_attendu():
+    """Le code du compte que demo_data pose en compte de charges par
+    défaut des catégories (default_category_account_expense)."""
+    return next(
+        (
+            code_modele(xml_id)
+            for _champ, conf, xml_id, _domaine in _demo().DEFAULT_ACCOUNTS
+            if conf == "default_category_account_expense"
+        ),
+        "",
+    )
+
+
+def compte_charges_conforme(compte):
+    """Vrai si `compte` ({"code", "type.": {"statement", "expense"}}) est
+    le compte de charges que demo_data pose : son code, et un type de
+    charges du compte de résultat. Le type seul ne suffit pas : le plan
+    donne aussi le type « Dépenses » à 2.2.1, un passif."""
+    compte = compte or {}
+    genre = compte.get("type.") or {}
+    attendu = code_charges_attendu()
+    return (
+        bool(attendu)
+        and compte.get("code") == attendu
+        and genre.get("statement") == "income"
+        and genre.get("expense") is True
+    )
+
+
 def exercice_couvre(lus, jour):
     """Vrai si un exercice de `lus` ({"start_date", "end_date"}) couvre
     `jour`."""
@@ -440,6 +535,24 @@ def exercice_couvre(lus, jour):
         ):
             return True
     return False
+
+
+class Origine(NamedTuple):
+    """Où l'hôte joint la page d'une VM : hôte, port, HTTPS ou non."""
+
+    hote: str
+    port: int
+    https: bool
+
+
+def origine_de(url):
+    """L'Origine de l'URL `url` que rend web_target, ou None. Le port
+    absent vaut celui du schéma."""
+    lue = urllib.parse.urlsplit(url or "")
+    if lue.scheme not in ("http", "https") or not lue.hostname:
+        return None
+    https = lue.scheme == "https"
+    return Origine(lue.hostname, lue.port or (443 if https else 80), https)
 
 
 def port_libre(port):
@@ -522,20 +635,21 @@ def refus_systemes(journal, branche="develop"):
     return resultats
 
 
-# ── JSON-RPC à travers le tunnel ──────────────────────────────────────────
+# ── JSON-RPC par la voie du suivi ──────────────────────────────────────────
 
 
-def appel_rpc(port, chemin, methode, params, session=""):
-    """(statut HTTP, result, error) d'un appel JSON-RPC à trytond sur
-    127.0.0.1:`port`. Les Decimal et les dates sont décodés."""
+def appel_rpc(origine, chemin, methode, params, session=""):
+    """(statut HTTP, result, error) d'un appel JSON-RPC à trytond joint à
+    l'Origine `origine`. Les Decimal et les dates sont décodés."""
     corps = json.dumps({"id": 1, "method": methode, "params": params})
     entetes = {"Content-Type": "application/json"}
     if session:
         entetes["Authorization"] = session
     statut, _t, contenu = requete(
-        "127.0.0.1",
-        port,
+        origine.hote,
+        origine.port,
         chemin,
+        https=origine.https,
         methode="POST",
         corps=corps,
         entetes=entetes,
@@ -634,12 +748,16 @@ class VmEprouvee:
     rapport et les journaux ne le portent jamais."""
 
     # Les contrôles de chaque mode, après une installation réussie.
-    CONTROLES = {MODE_DEV: "controler_dev"}
+    CONTROLES = {MODE_DEV: "controler_dev", MODE_PROD: "controler_prod"}
 
     def __init__(self, course, cible):
         self.course = course
         self.cible_vm = cible
         self.cle = cible.cle
+        self.prod = PRODUCTION[cible.mode]
+        # Le nom des contrôles de la page : le tunnel du suivi en
+        # développement, nginx en HTTPS sur l'adresse de la VM en production.
+        self.voie = "https" if self.prod else "tunnel"
         self.nom = nom_vm(cible.cle, course.horodatage)
         self.log = course.log_de(cible.cle)
         self.todo = todo_menu()
@@ -669,12 +787,15 @@ class VmEprouvee:
 
     @property
     def entree(self):
+        install = self.spec["install"]
         return entree_suivi(
             self.nom,
             self.ip,
             self.utilisateur,
             self.identite,
-            self.spec["install"]["cmd"],
+            install["cmd"],
+            install["prod"],
+            install.get("access") or "",
         )
 
     def dire(self, texte):
@@ -818,29 +939,52 @@ class VmEprouvee:
             time.sleep(10)
         return self.noter(nom, False, f"muette après {delai} s")
 
-    def systemctl_user(self, *args):
-        """(code, sortie) de « systemctl --user args » dans la VM."""
-        return self.invite(
-            UNITE_ENV + "systemctl --user " + " ".join(map(shlex.quote, args))
-        )
+    def unites(self):
+        """Les unités de l'instance, le serveur d'abord : l'unité --user en
+        développement, les trois unités du système en production."""
+        return list(unites_prod()) if self.prod else [unite_instance()]
 
-    def pid_principal(self):
-        _c, pid = self.systemctl_user(
-            "show", "-p", "MainPID", "--value", unite_instance()
+    def systemctl(self, *args):
+        """(code, sortie) de systemctl `args` dans la VM : « --user » en
+        développement, le gestionnaire du système en production. Les
+        lectures (show, is-active, is-enabled) n'y demandent pas sudo."""
+        argv = " ".join(map(shlex.quote, args))
+        if self.prod:
+            return self.invite("systemctl " + argv)
+        return self.invite(UNITE_ENV + "systemctl --user " + argv)
+
+    def pid_principal(self, unite=None):
+        """Le PID principal de `unite`, le serveur par défaut, ou ""."""
+        _c, pid = self.systemctl(
+            "show", "-p", "MainPID", "--value", unite or self.unites()[0]
         )
         return pid if (pid or "").isdigit() and pid != "0" else ""
 
     def controler_unite(self, suffixe=""):
-        _c, actif = self.systemctl_user("is-active", unite_instance())
+        """L'unité --user active, et sans `suffixe` activée et linger
+        posé."""
+        _c, actif = self.systemctl("is-active", unite_instance())
         self.noter("unite-active" + suffixe, actif == "active", actif)
         if suffixe:
             return
-        _c, active = self.systemctl_user("is-enabled", unite_instance())
+        _c, active = self.systemctl("is-enabled", unite_instance())
         self.noter("unite-activee", active == "enabled", active)
         _c, linger = self.invite(
             'loginctl show-user "$(id -un)" -p Linger --value'
         )
         self.noter("linger", linger == "yes", linger or "—")
+
+    def controler_services(self, suffixe=""):
+        """Les trois unités du système actives, et sans `suffixe` activées
+        au démarrage. Chaque contrôle porte le rôle de l'unité : trytond
+        (gunicorn), trytond-cron, trytond-worker."""
+        roles = ("trytond", "trytond-cron", "trytond-worker")
+        for role, unite in zip(roles, unites_prod()):
+            _c, actif = self.systemctl("is-active", unite)
+            self.noter(f"{role}-active{suffixe}", actif == "active", actif)
+            if not suffixe:
+                _c, active = self.systemctl("is-enabled", unite)
+                self.noter(f"{role}-activee", active == "enabled", active)
 
     def lire_identifiants(self):
         """Lit le mot de passe admin par la credentials_cmd du descripteur.
@@ -899,13 +1043,32 @@ class VmEprouvee:
                     except subprocess.TimeoutExpired:
                         proc.kill()
 
+    @contextlib.contextmanager
+    def acces_web(self):
+        """Ouvre la voie de la page ; rend "" quand elle est ouverte, sinon
+        la raison. Le tunnel du suivi en développement ; rien à ouvrir en
+        production, nginx répond sur l'adresse de la VM."""
+        if self.prod:
+            yield ""
+            return
+        with self.tunnel() as raison:
+            yield raison
+
+    def origine(self):
+        """L'Origine de la page que le suivi ouvre (web_target) :
+        127.0.0.1 et le port du tunnel en développement, l'adresse de la VM
+        en HTTPS en production."""
+        _argv, url = _moniteur().web_target(self.entree)
+        return origine_de(url)
+
     def controler_sao(self, suffixe=""):
         from script.tryton.run import serves_sao
 
-        statut, _t, corps = requete("127.0.0.1", _app().tunnel_port, "/")
+        o = self.origine()
+        statut, _t, corps = requete(o.hote, o.port, "/", https=o.https)
         page = corps.decode("utf-8", "replace")
         return self.noter(
-            "sao-tunnel" + suffixe,
+            f"sao-{self.voie}" + suffixe,
             statut == 200 and serves_sao(page),
             f"HTTP {statut}, signature de sao "
             + ("présente" if serves_sao(page) else "absente"),
@@ -913,10 +1076,9 @@ class VmEprouvee:
 
     def connexion(self, suffixe=""):
         """L'en-tête de session d'admin sur la base de l'instance, ou ""."""
-        port = _app().tunnel_port
         base = base_instance()
         statut, resultat, erreur = appel_rpc(
-            port,
+            self.origine(),
             f"/{base}/rpc/",
             "common.db.login",
             [_app_login(), {"password": self._mot_de_passe}, "fr"],
@@ -935,7 +1097,7 @@ class VmEprouvee:
 
     def controler_liste(self):
         statut, bases, erreur = appel_rpc(
-            _app().tunnel_port, "/rpc/", "common.db.list", []
+            self.origine(), "/rpc/", "common.db.list", []
         )
         base = base_instance()
         return self.noter(
@@ -945,15 +1107,16 @@ class VmEprouvee:
         )
 
     def controler_demo(self, session):
-        """La société en CAD, les taxes de demo_data.TAXES, l'exercice du
-        jour, lus par JSON-RPC sous le contexte des préférences d'admin,
-        comme sao le prend."""
-        port = _app().tunnel_port
+        """La société en CAD, les taxes de demo_data.TAXES et leurs
+        comptes, le compte de charges par défaut, l'exercice du jour, lus
+        par JSON-RPC sous le contexte des préférences d'admin, comme sao le
+        prend."""
+        origine = self.origine()
         chemin = f"/{base_instance()}/rpc/"
 
         def appel(methode, params):
             statut, resultat, erreur = appel_rpc(
-                port, chemin, methode, params, session
+                origine, chemin, methode, params, session
             )
             _ajouter(
                 self.log,
@@ -987,7 +1150,9 @@ class VmEprouvee:
             f"{len(societes)} société(s), devise(s) {codes}",
         )
         taxes = lire(
-            "account.tax", [], ["name", "rate", "invoice_account.code"]
+            "account.tax",
+            [],
+            ["name", "rate", "invoice_account", "invoice_account.code"],
         )
         manquent = taxes_manquantes(taxes)
         self.noter(
@@ -1006,6 +1171,41 @@ class VmEprouvee:
                 for t in taxes
             ),
         )
+        self.noter(
+            "demo-taxes-comptes-distincts",
+            comptes_taxes_distincts(taxes),
+            "comptes "
+            + ", ".join(
+                f"{t.get('name')} → {t.get('invoice_account')}" for t in taxes
+            ),
+        )
+        configuration = appel(
+            "model.account.configuration.read",
+            [[1], ["default_category_account_expense"], contexte],
+        )
+        charges = None
+        if isinstance(configuration, list) and configuration:
+            charges = (configuration[0] or {}).get(
+                "default_category_account_expense"
+            )
+        comptes = (
+            lire(
+                "account.account",
+                [["id", "=", charges]],
+                ["code", "name", "type.statement", "type.expense"],
+            )
+            if isinstance(charges, int)
+            else []
+        )
+        compte = comptes[0] if comptes else {}
+        genre = compte.get("type.") or {}
+        self.noter(
+            "demo-compte-charges",
+            compte_charges_conforme(compte),
+            f"{compte.get('code') or '—'} {compte.get('name') or ''},"
+            f" type {genre.get('statement')}/charges {genre.get('expense')},"
+            f" attendu {code_charges_attendu()}",
+        )
         jour = datetime.date.today()
         exercices = lire(
             "account.fiscalyear",
@@ -1021,10 +1221,10 @@ class VmEprouvee:
             f"{[e.get('name') for e in exercices]} pour {jour.isoformat()}",
         )
 
-    def par_le_tunnel(self, suffixe="", complet=False):
-        """sao et la connexion à travers le tunnel ; `complet` y ajoute
+    def par_le_web(self, suffixe="", complet=False):
+        """sao et la connexion par la voie du suivi ; `complet` y ajoute
         common.db.list et les données de démonstration."""
-        with self.tunnel() as raison:
+        with self.acces_web() as raison:
             if raison:
                 return self.noter("tunnel" + suffixe, False, raison)
             self.controler_sao(suffixe)
@@ -1039,26 +1239,40 @@ class VmEprouvee:
 
     def relancer(self):
         """L'action Relancer du suivi (restart_cmd_for) : le serveur doit
-        répondre ensuite, et « restart-relance-vraiment » dit si le
-        processus a changé."""
-        avant = self.pid_principal()
+        répondre ensuite, et « restart-relance-vraiment » dit si son
+        processus a changé ; en production, « restart-relance-cron-worker »
+        le dit des deux autres unités."""
+        unites = self.unites()
+        avant = {u: self.pid_principal(u) for u in unites}
         code, _s = self.invite(
             _moniteur().restart_cmd_for(self.entree), DELAI_RELANCE
         )
         self.noter("relance-commande", code == 0, f"code {code}")
         self.attendre_sonde("relance-sonde")
-        apres = self.pid_principal()
+        apres = {u: self.pid_principal(u) for u in unites}
+
+        def change(u):
+            return bool(avant[u]) and bool(apres[u]) and avant[u] != apres[u]
+
+        def detail(u):
+            return f"{u} MainPID {avant[u] or '—'} → {apres[u] or '—'}"
+
+        serveur, autres = unites[0], unites[1:]
         self.noter(
-            "restart-relance-vraiment",
-            bool(avant) and bool(apres) and avant != apres,
-            f"MainPID {avant or '—'} → {apres or '—'}",
+            "restart-relance-vraiment", change(serveur), detail(serveur)
         )
-        if avant and avant == apres:
+        if avant[serveur] and avant[serveur] == apres[serveur]:
             self.note(
                 "la commande de relance laisse le même processus : elle"
                 " doit passer par run.py restart"
             )
-        self.par_le_tunnel("-apres-relance")
+        if autres:
+            self.noter(
+                "restart-relance-cron-worker",
+                all(change(u) for u in autres),
+                ", ".join(detail(u) for u in autres),
+            )
+        self.par_le_web("-apres-relance")
 
     def identifiant_demarrage(self):
         code, boot = self.invite(
@@ -1068,7 +1282,7 @@ class VmEprouvee:
 
     def redemarrer(self):
         """Redémarre l'invité, attend un nouvel identifiant de démarrage,
-        puis rejuge la sonde, l'unité et la connexion. L'adresse est relue
+        puis rejuge la sonde, les unités et la connexion. L'adresse est relue
         au bail pendant l'attente : une VM peut en changer."""
         avant = self.identifiant_demarrage()
         self.invite("sudo systemctl reboot", delai=60)
@@ -1096,16 +1310,68 @@ class VmEprouvee:
         ):
             return
         self.attendre_sonde("sonde-apres-redemarrage")
-        self.controler_unite("-apres-redemarrage")
-        self.par_le_tunnel("-apres-redemarrage")
+        if self.prod:
+            self.controler_services("-apres-redemarrage")
+        else:
+            self.controler_unite("-apres-redemarrage")
+        self.par_le_web("-apres-redemarrage")
 
     # ── Les modes ──
+
+    def controler_https(self):
+        """Ce que nginx sert en HTTPS auto-signé : la page que le suivi
+        ouvre est https://<adresse>/, http://<adresse>/ y redirige en 301,
+        gunicorn ne répond pas sur l'adresse de la VM, le certificat servi
+        porte le nom d'hôte en CN et le nom et l'adresse en subjectAltName,
+        sa clé est 0600 et à root."""
+        o = self.origine()
+        self.noter(
+            "acces-web-cible",
+            o == Origine(self.ip, 443, True),
+            f"{o}",
+        )
+        statut, tetes, _c = requete(self.ip, 80, "/")
+        lieu = tetes.get("location", "")
+        self.noter(
+            "http-redirige-https",
+            statut == 301 and lieu.startswith(f"https://{self.ip}/"),
+            f"HTTP {statut} → {lieu or '—'}",
+        )
+        statut, _t, _c = requete(self.ip, _app().port, "/")
+        self.noter(
+            "gunicorn-non-expose",
+            statut == 0,
+            f"{self.ip}:{_app().port} : "
+            + ("sans réponse" if statut == 0 else f"HTTP {statut}"),
+        )
+        _c, hote = self.invite("cat /proc/sys/kernel/hostname")
+        cn, sans = analyser_certificat(certificat_servi(self.ip))
+        self.noter(
+            "certificat",
+            bool(hote)
+            and cn == hote
+            and f"DNS:{hote}" in sans
+            and f"IP Address:{self.ip}" in sans,
+            f"CN {cn!r}, SAN {sans}, hôte {hote!r}",
+        )
+        cle = f"{self.todo._QEMU_SELF_SIGNED_DIR}/privkey.pem"
+        _c, droits = self.invite(f"sudo stat -c '%a %U %G' {cle}")
+        self.noter("cle-0600-root", droits == "600 root root", droits)
 
     def controler_dev(self):
         self.attendre_sonde("sonde-invite")
         self.lire_identifiants()
         self.controler_unite()
-        self.par_le_tunnel(complet=True)
+        self.par_le_web(complet=True)
+        self.relancer()
+        self.redemarrer()
+
+    def controler_prod(self):
+        self.attendre_sonde("sonde-invite")
+        self.lire_identifiants()
+        self.controler_services()
+        self.controler_https()
+        self.par_le_web(complet=True)
         self.relancer()
         self.redemarrer()
 
@@ -1139,8 +1405,13 @@ def annoncer(course, cibles, journal, mode_course):
     args = course.args
     publie = course.rapport["commit_publie"]
     app = _app()
+    modes = ", ".join(
+        f"{sum(c.mode == m for c in cibles)} en {nom}"
+        for m, nom in ((MODE_DEV, "développement"), (MODE_PROD, "production"))
+        if any(c.mode == m for c in cibles)
+    )
     dire(
-        f"  {len(cibles)} VM, Tryton {SERIE} en développement ; chacune"
+        f"  {len(cibles)} VM, Tryton {SERIE} ({modes}) ; chacune"
         f" {VCPUS} vCPU, {MEMOIRE_MO} Mo, {DISQUE} + la marge ERPLibre du"
         " menu",
         journal,
@@ -1171,17 +1442,28 @@ def annoncer(course, cibles, journal, mode_course):
                 f" {', '.join(ecarts.splitlines())}",
                 journal,
             )
-    dire(
-        f"  tunnel du suivi : 127.0.0.1:{app.tunnel_port} de l'hôte vers"
-        f" 127.0.0.1:{app.port} de l'invité, une VM à la fois",
-        journal,
-    )
+    if any(not PRODUCTION[c.mode] for c in cibles):
+        dire(
+            f"  tunnel du suivi : 127.0.0.1:{app.tunnel_port} de l'hôte vers"
+            f" 127.0.0.1:{app.port} de l'invité, une VM de développement à"
+            " la fois",
+            journal,
+        )
+    for c in cibles:
+        if PRODUCTION[c.mode]:
+            dire(
+                f"  production {c.cle} : nginx ({ACCES[c.mode]}) sur"
+                " l'adresse de la VM, jointe directement depuis l'hôte ;"
+                f" gunicorn sur 127.0.0.1:{app.port} de l'invité",
+                journal,
+            )
     dire(f"  disposition : {mode_course or 'AUCUNE VM NE TIENT'}", journal)
 
 
-def prerequis(journal):
+def prerequis(journal, tunnel=True):
     """Les manques qui empêchent une course réelle, nommés avant toute
-    création."""
+    création. `tunnel` : une VM de développement passe par le port local
+    du suivi, qui doit être libre."""
     manque = []
     if not os.path.exists("/dev/kvm"):
         manque.append("/dev/kvm absent")
@@ -1191,7 +1473,7 @@ def prerequis(journal):
     if not cle_publique():
         manque.append("aucune clé ssh publique dans ~/.ssh")
     port = _app().tunnel_port
-    if not port_libre(port):
+    if tunnel and not port_libre(port):
         manque.append(
             f"port local {port} pris : le tunnel du suivi ne s'ouvrirait pas"
         )
@@ -1266,6 +1548,7 @@ def mener(argv):
         dire(f"  ✗ cibles inconnues : {', '.join(inconnues) or '—'}", journal)
         return 1
     cibles = [c for c in CIBLES if c.cle in demandees]
+    besoin_tunnel = any(not PRODUCTION[c.mode] for c in cibles)
 
     dire(f"  journal : {journal}", journal)
     course = Course(args, journal, dossier)
@@ -1305,7 +1588,7 @@ def mener(argv):
             "  relance : " + _moniteur().restart_cmd_for({"app": _app().key}),
             journal,
         )
-        prerequis(journal)
+        prerequis(journal, tunnel=besoin_tunnel)
         course.ecrire()
         dire(f"  rapport : {course.chemin}", journal)
         dire("  --dry-run : rien n'a été créé.", journal)
@@ -1321,7 +1604,7 @@ def mener(argv):
     if not mode_course:
         dire("  ✗ l'hôte ne tient pas une VM", journal)
         return 1
-    if not prerequis(journal) or not rafraichir_sudo(journal):
+    if not prerequis(journal, besoin_tunnel) or not rafraichir_sudo(journal):
         return 1
     os.makedirs(dossier, exist_ok=True)
     course.ecrire()

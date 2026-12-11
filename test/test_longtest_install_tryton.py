@@ -1,17 +1,19 @@
 #!/usr/bin/env python3
 # © 2026 TechnoLibre (http://www.technolibre.ca)
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
-"""Le test long des VM Tryton de développement, sans VM.
+"""Le test long des VM Tryton de développement et de production, sans VM.
 
-Lui crée deux VM et prend jusqu'à une heure et demie ; ceux-ci gardent sa
+Lui crée trois VM et prend jusqu'à une heure et demie ; ceux-ci gardent sa
 forme en quelques secondes. Ce qu'ils tiennent :
 
 - la création et l'installation sont celles du MENU : la ligne de
-  _qemu_deploy_parts_for (« --app tryton », clone de développement) et la
-  commande de _qemu_erplibre_remote_cmd ;
-- les sondes sont celles du suivi, lues sur l'entrée qu'il écrit ;
+  _qemu_deploy_parts_for (« --app tryton », clone de développement ou
+  /opt/erplibre et accès web en production) et la commande de
+  _qemu_erplibre_remote_cmd ;
+- les sondes et la page sont celles du suivi, lues sur l'entrée qu'il
+  écrit (web_target : tunnel en développement, HTTPS en production) ;
 - ses règles pures : nom des VM, disposition, mot de passe lu, décodage du
-  JSON-RPC de trytond, taxes et exercice de démonstration ;
+  JSON-RPC de trytond, taxes, comptes et exercice de démonstration ;
 - les refus de système passent par _qemu_run_spec sans rien créer ;
 - il est dans long_test/, connu du verrou, du défaire et du menu, et
   « --dry-run » ne crée rien.
@@ -110,9 +112,18 @@ class LeCheminDuMenu(unittest.TestCase):
                 methode = tryton_long.VmEprouvee.CONTROLES[cible.mode]
                 self.assertTrue(hasattr(tryton_long.VmEprouvee, methode))
         self.assertEqual(
-            ["debian13-dev", "ubuntu2404-dev"],
+            ["debian13-dev", "ubuntu2404-dev", "ubuntu2404-prod"],
             [c.cle for c in tryton_long.CIBLES],
         )
+        self.assertEqual(set(tryton_long.PRODUCTION), set(tryton_long.ACCES))
+
+    def test_the_production_access_is_one_tryton_offers(self):
+        from script.todo.qemu_erp import access
+        from script.todo.qemu_erp import tryton as profil
+
+        mode = tryton_long.ACCES[tryton_long.MODE_PROD]
+        self.assertEqual(access.SELF_SIGNED, mode)
+        self.assertIn(mode, profil.APP.access_modes)
 
     def test_the_creation_line_is_the_menu_one(self):
         argv = tryton_long.argv_creation(self.todo, self.spec(), True)
@@ -152,6 +163,24 @@ class LeCheminDuMenu(unittest.TestCase):
         self.assertNotIn("git clone", SRC)
         self.assertNotIn("install_native.py --", SRC)
 
+    def test_the_development_page_is_the_monitor_tunnel(self):
+        from script.todo import qemu_install_monitor as moniteur
+
+        entree = tryton_long.entree_suivi(
+            "vm-essai",
+            "10.99.0.7",
+            "compte",
+            "",
+            tryton_long.commande_tryton(),
+        )
+        self.assertNotIn("access", entree)
+        argv, url = moniteur.web_target(entree)
+        self.assertIn("18000:127.0.0.1:8000", argv)
+        self.assertEqual(
+            tryton_long.Origine("127.0.0.1", 18000, False),
+            tryton_long.origine_de(url),
+        )
+
     def test_the_monitor_entry_names_tryton(self):
         """Les sondes du suivi lisent l'ERP sur l'entrée : sans « app »,
         elles sonderaient Odoo sur 8069."""
@@ -177,6 +206,79 @@ class LeCheminDuMenu(unittest.TestCase):
             "script/tryton/run.py restart", moniteur.restart_cmd_for(entree)
         )
         self.assertNotIn("run.py start", moniteur.restart_cmd_for(entree))
+
+
+class LaProduction(unittest.TestCase):
+    def setUp(self):
+        self.todo = tryton_long.todo_menu()
+        self.bloc = tryton_long.bloc_installation(
+            "develop", tryton_long.MODE_PROD
+        )
+        self.spec = tryton_long.spec_de(
+            [("long-tryton-essai", "ubuntu", "24.04", "amd64")], self.bloc
+        )
+
+    def test_the_install_block_is_production_https_self_signed(self):
+        self.assertTrue(self.bloc["prod"])
+        self.assertEqual("selfsigned", self.bloc["access"])
+        self.assertEqual("tryton", self.bloc["app"])
+        self.assertEqual(tryton_long.commande_tryton(), self.bloc["cmd"])
+        from script.todo import qemu_erp
+
+        self.assertEqual([], qemu_erp.install_refusals(self.spec))
+
+    def test_the_creation_line_is_the_production_one(self):
+        ligne = " ".join(tryton_long.argv_creation(self.todo, self.spec, True))
+        self.assertIn("--app tryton", ligne)
+        self.assertIn("--erplibre-dir /opt/erplibre", ligne)
+        self.assertIn("--web-access selfsigned", ligne)
+
+    def test_the_install_is_production_then_nginx(self):
+        cmd = tryton_long.commande_installation(self.todo, self.spec)
+        self.assertIn("cd /opt/erplibre && ", cmd)
+        self.assertIn("--mode prod --web proxy", cmd)
+        self.assertIn("--erp tryton --default_port_http 8000", cmd)
+        self.assertIn("openssl req -x509", cmd)
+        self.assertLess(
+            cmd.index("--mode prod"), cmd.index("--generate_nginx")
+        )
+
+    def test_the_page_is_https_on_the_vm_address(self):
+        """Le suivi ouvre la VM de production par nginx sur son adresse,
+        sans tunnel : c'est là que le test joint sao et JSON-RPC."""
+        from script.todo import qemu_install_monitor as moniteur
+
+        entree = tryton_long.entree_suivi(
+            "vm-essai",
+            "10.99.0.7",
+            "compte",
+            "",
+            tryton_long.commande_tryton(),
+            True,
+            "selfsigned",
+        )
+        self.assertEqual("selfsigned", entree["access"])
+        argv, url = moniteur.web_target(entree)
+        self.assertIsNone(argv)
+        self.assertEqual(
+            tryton_long.Origine("10.99.0.7", 443, True),
+            tryton_long.origine_de(url),
+        )
+        # La sonde du suivi reste dans l'invité : gunicorn y écoute sur la
+        # boucle locale, au port du descripteur.
+        self.assertIn(
+            "http://127.0.0.1:8000/", moniteur.guest_probe_argv(entree)[-1]
+        )
+        self.assertIn(
+            "script/tryton/run.py restart", moniteur.restart_cmd_for(entree)
+        )
+
+    def test_the_production_units_are_the_three_system_ones(self):
+        serveur, cron, worker = tryton_long.unites_prod()
+        self.assertEqual("erplibre-tryton-tryton.service", serveur)
+        self.assertTrue(cron.endswith("-cron.service"))
+        self.assertTrue(worker.endswith("-worker.service"))
+        self.assertNotIn(tryton_long.unite_instance(), (cron, worker))
 
 
 class LesRegles(unittest.TestCase):
@@ -289,6 +391,68 @@ class LesRegles(unittest.TestCase):
             tryton_long.taxes_mal_posees(partage),
         )
 
+    def test_the_demo_taxes_post_to_distinct_accounts(self):
+        noms = [nom for nom, *_r in demo_data.TAXES]
+        lues = [
+            {"name": nom, "invoice_account": 40 + i}
+            for i, nom in enumerate(noms)
+        ]
+        self.assertTrue(tryton_long.comptes_taxes_distincts(lues))
+        meme = [dict(t, invoice_account=40) for t in lues]
+        self.assertFalse(tryton_long.comptes_taxes_distincts(meme))
+        self.assertFalse(tryton_long.comptes_taxes_distincts(lues[1:]))
+        sans = [dict(lues[0], invoice_account=None)] + lues[1:]
+        self.assertFalse(tryton_long.comptes_taxes_distincts(sans))
+        self.assertFalse(tryton_long.comptes_taxes_distincts([]))
+
+    def test_the_template_code_is_read_in_its_xml_id(self):
+        self.assertEqual(
+            "5.1.1",
+            tryton_long.code_modele("account.account_template_5_1_1_fr"),
+        )
+        self.assertEqual(
+            "6.3.0", tryton_long.code_modele("account_template_6_3_0_fr")
+        )
+        self.assertEqual(
+            "", tryton_long.code_modele("account.account_type_template_fr")
+        )
+        self.assertEqual("", tryton_long.code_modele(""))
+        self.assertEqual("5.1.1", tryton_long.code_charges_attendu())
+
+    def test_the_expense_account_is_an_income_statement_expense(self):
+        """2.2.1 porte le type « Dépenses » dans le plan : seul le code et
+        le relevé du type distinguent le vrai compte de charges."""
+        bon = {
+            "code": "5.1.1",
+            "type.": {"statement": "income", "expense": True},
+        }
+        self.assertTrue(tryton_long.compte_charges_conforme(bon))
+        self.assertFalse(
+            tryton_long.compte_charges_conforme(dict(bon, code="2.2.1"))
+        )
+        bilan = {"statement": "balance", "expense": True}
+        self.assertFalse(
+            tryton_long.compte_charges_conforme(dict(bon, **{"type.": bilan}))
+        )
+        self.assertFalse(tryton_long.compte_charges_conforme({}))
+        self.assertFalse(tryton_long.compte_charges_conforme(None))
+
+    def test_an_origin_is_read_in_a_page_url(self):
+        o = tryton_long.origine_de
+        self.assertEqual(
+            tryton_long.Origine("127.0.0.1", 18000, False),
+            o("http://127.0.0.1:18000/"),
+        )
+        self.assertEqual(
+            tryton_long.Origine("10.99.0.7", 443, True),
+            o("https://10.99.0.7/"),
+        )
+        self.assertEqual(
+            tryton_long.Origine("10.99.0.7", 80, False), o("http://10.99.0.7")
+        )
+        self.assertIsNone(o("ftp://10.99.0.7/"))
+        self.assertIsNone(o(""))
+
     def test_the_fiscal_year_covers_the_day(self):
         jour = datetime.date(2099, 6, 15)
         couvre = [
@@ -371,11 +535,35 @@ class LEssaiABlanc(unittest.TestCase):
         self.assertIn("--app tryton", sortie)
         self.assertIn("long-tryton-debian13-dev-", sortie)
         self.assertIn("long-tryton-ubuntu2404-dev-", sortie)
+        self.assertIn("long-tryton-ubuntu2404-prod-", sortie)
+        self.assertIn("--web-access selfsigned", sortie)
+        self.assertIn("--erplibre-dir /opt/erplibre", sortie)
+        self.assertIn("production ubuntu2404-prod", sortie)
         self.assertNotIn("sudo -n", sortie)
         rapports = os.listdir(os.path.join(maison, ".erplibre/longtest"))
         self.assertTrue(
             [r for r in rapports if r.endswith("-dryrun.json")], rapports
         )
+
+    def test_production_alone_does_not_need_the_tunnel_port(self):
+        """Une course sans VM de développement n'ouvre pas de tunnel : le
+        port local du suivi pris ne la bloque pas."""
+        with mock.patch.object(tryton_long, "port_libre", lambda _p: False):
+            code, sortie, _m = self._mener(
+                "--dry-run",
+                "--branche",
+                "develop",
+                "--cibles",
+                "ubuntu2404-prod",
+            )
+            self.assertEqual(0, code, sortie)
+            self.assertNotIn("port local", sortie)
+            self.assertNotIn("tunnel du suivi", sortie)
+            self.assertNotIn("-dev-", sortie)
+            code, sortie, _m = self._mener(
+                "--dry-run", "--branche", "develop", "--cibles", "debian13-dev"
+            )
+        self.assertIn("port local", sortie)
 
     def test_an_unknown_target_is_refused(self):
         code, sortie, _m = self._mener("--dry-run", "--cibles", "fedora44")

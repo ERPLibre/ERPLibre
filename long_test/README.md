@@ -443,11 +443,12 @@ key. A failed VM stays up for inspection, and the run says how to
 `--detruire` it; a successful run removes its VMs unless `--garder`. Each
 VM has its log, every command with its reply, in the run's directory.
 
-## install_tryton.py — does a Tryton development VM install, and hold?
+## install_tryton.py — does a Tryton VM install, and hold, in development and in production?
 
-Two VMs, Debian 13 and Ubuntu 24.04 amd64, Tryton 8.0 profile, Production
-unticked, in parallel when the host holds both (RAM, disk, one core per
-vCPU), one after the other otherwise. The systems Tryton refuses — Fedora,
+Three VMs, amd64, Tryton 8.0 profile: Debian 13 and Ubuntu 24.04 in
+development (Production unticked), and Ubuntu 24.04 in production with the
+"HTTPS self-signed" web access. They run in parallel when the host holds
+them all (RAM, disk, one core per vCPU), one after the other otherwise. The systems Tryton refuses — Fedora,
 Arch, NixOS, Debian 12, Ubuntu 22.04, Debian 13 on arm64 — are tested by
 their refusals only: each goes through `_qemu_run_spec`, which must stop on
 the reason of the descriptor's `distro_refusal` without creating anything;
@@ -455,41 +456,66 @@ Debian 13 and Ubuntu 24.04 must be accepted.
 
 Each VM takes the menu's path: the creation is the line of
 `_qemu_deploy_parts_for` under `sudo -n`, with `--app tryton` and the
-development checkout `~/git/erplibre`, and the install is the command of
-`_qemu_erplibre_remote_cmd`, sent as one ssh argument. The probes are the
-monitor's: `guest_probe_argv` in the guest, the `guest_tunnel_argv` tunnel
-from local port 18000, `restart_cmd_for` and the descriptor's
-`credentials_cmd`.
+development checkout `~/git/erplibre` (production: `/opt/erplibre` and
+`--web-access selfsigned`), and the install is the command of
+`_qemu_erplibre_remote_cmd`, sent as one ssh argument; in production it
+carries the descriptor's production command (`--mode prod --web proxy`)
+then nginx. The probes are the monitor's: `guest_probe_argv` in the
+guest, the page `web_target` opens — the `guest_tunnel_argv` tunnel from
+local port 18000 in development, `https://<address>/` in production —,
+`restart_cmd_for` and the descriptor's `credentials_cmd`.
 
 **What runs in the VM comes from the published branch.** The guest clones
 `--branche` from the public repository — the current branch when origin
 has it, `develop` otherwise — so `install_native.py`, `run.py` and
 `demo_data.py` are those of the published commit; the plan names it, and
 warns when the local HEAD or `script/tryton/` differ from it. Only the
-generated command and the probes come from this checkout.
+generated command, the nginx kit it embeds and the probes come from this
+checkout.
 
 The verdict, per VM: the install exits 0; the descriptor's probe answers;
-sao's page comes through the tunnel (200 and sao's signature); JSON-RPC
-`common.db.list` names the instance database and `common.db.login` of
-`admin` succeeds there, with the password read by `credentials_cmd` and
-never printed nor written to a log or the report; the company is in CAD,
-the `demo_data.TAXES` taxes exist at their rates (5 % and 9.975 %), each
-on its own account (`demo-taxes-comptes`: 6.3.12 and 6.3.13), a fiscal
-year covers today; the systemd user unit is enabled and active, and
-linger is on. The monitor's restart must leave the server answering, and
-`restart-relance-vraiment` compares the unit's main PID before and after:
-it fails when the restart command leaves the same process running. The
-command is `run.py restart` (`systemctl --user restart`), which replaces
-the process even when the server already answers. A
-guest reboot must bring back the probe, the unit and the login.
+sao's page comes through the monitor's way in (200 and sao's signature);
+JSON-RPC `common.db.list` names the instance database and
+`common.db.login` of `admin` succeeds there, with the password read by
+`credentials_cmd` and never printed nor written to a log or the report;
+the company is in CAD, the `demo_data.TAXES` taxes exist at their rates
+(5 % and 9.975 %), each on its own account (`demo-taxes-comptes`: 6.3.12
+and 6.3.13) and on two distinct accounts
+(`demo-taxes-comptes-distincts`), the categories' default expense account
+is 5.1.1, an income-statement expense account (`demo-compte-charges`: the
+chart also gives the "Expenses" type to 2.2.1, a liability), a fiscal
+year covers today.
 
-The tunnel takes local port 18000, the monitor's: one VM at a time, and
-the run refuses to start when something already listens there.
+In development, the systemd user unit is enabled and active, and linger
+is on. In production, the three system units are enabled and active
+(`trytond-*`, `trytond-cron-*`, `trytond-worker-*` checks):
+`erplibre-tryton-tryton.service` (gunicorn), `…-cron.service` and
+`…-worker.service`;
+`https://<address>/` serves sao, `http://<address>/` redirects there with
+a 301, gunicorn does not answer on the VM address, the served certificate
+carries the host name as CN and the name and address as subjectAltName,
+and its key is 0600 and owned by root.
+
+The monitor's restart must leave the server answering, and
+`restart-relance-vraiment` compares the server's main PID before and
+after: it fails when the restart command leaves the same process running;
+in production, `restart-relance-cron-worker` requires the same of cron and
+worker. The command is `run.py restart` (`systemctl --user restart` in
+development, `sudo systemctl restart` of the three units in production),
+which replaces the processes even when the server already answers. A
+guest reboot must bring back the probe, the units and the login (over
+HTTPS in production).
+
+The development tunnel takes local port 18000, the monitor's: one
+development VM at a time, and the run refuses to start when something
+already listens there. The production VM opens no tunnel: a run of
+`ubuntu2404-prod` alone does not need that port.
 
 ```
-./long_test/install_tryton.py                         # two VMs
+./long_test/install_tryton.py                         # three VMs
 ./long_test/install_tryton.py --dry-run               # the plan, nothing created
 ./long_test/install_tryton.py --cibles debian13-dev   # one VM
+./long_test/install_tryton.py --cibles ubuntu2404-prod  # production only
 ./long_test/install_tryton.py --sequentiel            # one VM after the other
 ./long_test/install_tryton.py --garder                # keep the VMs
 ./long_test/install_tryton.py --detruire             # undo the last run
