@@ -1977,31 +1977,44 @@ class TodoUpgrade:
         run.database_name = database_name
 
     def _step1_neutralize_gate(self, run):
-        """La porte de la neutralisation, tant que `dct_progression` ne
-        porte pas `state_1_neutralize_database`. La réponse est celle de
-        `config_state_1_neutralize` quand il y est ; sinon « Neutraliser
-        la base ? », oui par défaut (`self.confirm`, lettres b et t), dont
-        la réponse s'y écrit : une relance ne la repose pas, et la base
-        reste celle que la restauration a créée. Oui ajoute « _neutralize »
-        à `run.database_name` et l'écrit avec la réponse, sauf quand
-        `config_database_suffixed` dit que c'est fait ou que
-        `state_1_restore_database` dit la base déjà restaurée sous ce nom ;
-        non garde le nom. MigrationStop sur Ctrl+D hors compte à rebours,
-        avant d'écrire. Un nom qui finit déjà par « _neutralize » au
-        premier passage est suffixé : restaurer sous lui supprimerait la
-        base qui le porte. Pose `run.do_neutralize`, vrai quand la
-        neutralisation est demandée."""
+        """La porte de la neutralisation, tant que `dct_progression` ne porte
+        pas `state_1_neutralize_database`. La réponse est celle de
+        `config_state_1_neutralize` quand il y est ; sinon « Neutraliser la
+        base ? », oui par défaut (`self.confirm`, lettres b et t), dont la
+        réponse s'y écrit : une relance ne la repose pas, et la base reste
+        celle que la restauration a créée. Sur une base déjà restaurée, le
+        défaut suit son nom : oui s'il finit par « _neutralize », que seul un
+        oui ajoute, non sinon. Oui ajoute « _neutralize » à `run.database_name`
+        et l'écrit avec la réponse, sauf quand `config_database_suffixed` dit
+        que c'est fait ou que `state_1_restore_database` dit la base déjà
+        restaurée sous ce nom ; non garde le nom. MigrationStop sur Ctrl+D hors
+        compte à rebours, avant d'écrire. Un nom qui finit déjà par
+        « _neutralize » au premier passage est suffixé : restaurer sous lui
+        supprimerait la base qui le porte. Pose `run.do_neutralize`, vrai
+        quand la neutralisation est demandée."""
         progression = self.dct_progression
         do_neutralize = False
         if not progression.get("state_1_neutralize_database"):
             do_neutralize = progression.get("config_state_1_neutralize")
         if do_neutralize is None:
-            do_neutralize = self.confirm(
-                f"💬 {t('Neutralize the database?')}",
-                default=True,
-                letters=self.gate_letters(),
-                back=True,
-            )
+            # Seul un oui ajoute « _neutralize » : une base restaurée sous
+            # le nom nu l'a été après un non.
+            if progression.get(
+                "state_1_restore_database"
+            ) and not run.database_name.endswith("_neutralize"):
+                do_neutralize = self.confirm(
+                    f"💬 {t('Neutralize the database?')}",
+                    default=False,
+                    letters=self.gate_letters(),
+                    back=True,
+                )
+            else:
+                do_neutralize = self.confirm(
+                    f"💬 {t('Neutralize the database?')}",
+                    default=True,
+                    letters=self.gate_letters(),
+                    back=True,
+                )
             if do_neutralize is None:
                 raise MigrationStop()
             if (

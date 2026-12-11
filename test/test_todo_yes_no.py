@@ -1094,7 +1094,7 @@ CONFIRM_DEFAULTS = {
         "script/todo/todo_upgrade.py",
         "TodoUpgrade._step1_neutralize_gate",
         "Neutralize the database?",
-    ): [True],
+    ): [False, True],
     (
         "script/todo/todo_upgrade.py",
         "TodoUpgrade._step1_update_before",

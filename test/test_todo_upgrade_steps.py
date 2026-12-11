@@ -588,6 +588,19 @@ class TestStep1KeepsTheNeutralizedName(StatusCase):
         )
         self.assertTrue(progression["config_state_1_neutralize"])
 
+    def test_a_relaunch_without_the_answer_follows_the_restored_name(self):
+        # Sans réponse gardée, la base restaurée sous le nom nu dit un non :
+        # la question revient avec non par défaut, que prend une réponse
+        # vide.
+        restored = {
+            "config_database_name": "forged_pause_db",
+            "state_1_restore_database": True,
+        }
+        name, commands, progression = self.step1(restored)
+        self.assertEqual(name, "forged_pause_db")
+        self.assertEqual(commands, [])
+        self.assertIs(progression["config_state_1_neutralize"], False)
+
     def test_a_relaunch_before_the_restore_restores_under_the_same_name(self):
         name, commands, _ = self.step1(dict(self.SUFFIXED), answer=None)
         self.assertEqual(name, "forged_pause_db_neutralize")
