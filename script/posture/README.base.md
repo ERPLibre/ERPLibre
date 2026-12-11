@@ -75,6 +75,14 @@ address. The book lives in three files that merge; the one tracked by git is
 **refused by construction**, because an IP address outside `private/` becomes
 public on the first push of a fork.
 
+`package-mirror` covers more than the distribution's mirror. `make install_os`
+wants PostgreSQL 16 or later; when the guest's distribution ships an older one
+(Debian 12, Ubuntu 22.04), it adds the PGDG repository, `apt.postgresql.org`
+(`apt-archive.postgresql.org` for a distribution PGDG no longer carries), and
+the book must then cover that host or its local mirror. The other way is
+`make install_os PG_VERSION=<the distribution's version>`, which keeps the
+distribution's package and gives up Odoo 20, whose minimum is 16.
+
 <!-- [fr] -->
 # Posture réseau
 
@@ -149,6 +157,15 @@ confinement qui n'existe pas. Quatre jetons, vocabulaire clos :
 d'adresse. Le carnet vit dans trois fichiers qui se fusionnent ; celui que
 git suit est **refusé par construction**, parce qu'une adresse IP hors de
 `private/` devient publique au premier envoi d'un fork.
+
+`package-mirror` couvre plus que le miroir de la distribution.
+`make install_os` veut PostgreSQL 16 ou plus ; quand la distribution de
+l'invité en livre un plus ancien (Debian 12, Ubuntu 22.04), il ajoute le dépôt
+PGDG, `apt.postgresql.org` (`apt-archive.postgresql.org` pour une distribution
+que PGDG ne porte plus), et le carnet doit alors couvrir cet hôte ou son miroir
+local. L'autre voie est
+`make install_os PG_VERSION=<version de la distribution>`, qui garde le paquet
+de la distribution et renonce à Odoo 20, dont le minimum est la 16.
 
 <!-- [common] -->
 ```bash

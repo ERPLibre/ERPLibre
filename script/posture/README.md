@@ -70,6 +70,14 @@ address. The book lives in three files that merge; the one tracked by git is
 **refused by construction**, because an IP address outside `private/` becomes
 public on the first push of a fork.
 
+`package-mirror` covers more than the distribution's mirror. `make install_os`
+wants PostgreSQL 16 or later; when the guest's distribution ships an older one
+(Debian 12, Ubuntu 22.04), it adds the PGDG repository, `apt.postgresql.org`
+(`apt-archive.postgresql.org` for a distribution PGDG no longer carries), and
+the book must then cover that host or its local mirror. The other way is
+`make install_os PG_VERSION=<the distribution's version>`, which keeps the
+distribution's package and gives up Odoo 20, whose minimum is 16.
+
 ```bash
 # Ce qu'une posture rend, sans machine :
 python3 -c "from script.posture import registry, rules; \

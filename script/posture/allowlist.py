@@ -104,7 +104,10 @@ SYMBOLS = {
         reason=(
             "Le miroir de la distribution, ou le cache local qui en tient"
             " lieu. Le port 80 reste : les paquets sont signés, pas le"
-            " transport, et les miroirs le servent encore."
+            " transport, et les miroirs le servent encore. Une distribution"
+            " qui livre PostgreSQL sous la 16 tire le sien du dépôt PGDG"
+            " (apt.postgresql.org) : le carnet couvre alors cet hôte, ou son"
+            " miroir local."
         ),
     ),
     "python-index": Destination(

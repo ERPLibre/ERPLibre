@@ -73,6 +73,15 @@ d'adresse. Le carnet vit dans trois fichiers qui se fusionnent ; celui que
 git suit est **refusé par construction**, parce qu'une adresse IP hors de
 `private/` devient publique au premier envoi d'un fork.
 
+`package-mirror` couvre plus que le miroir de la distribution.
+`make install_os` veut PostgreSQL 16 ou plus ; quand la distribution de
+l'invité en livre un plus ancien (Debian 12, Ubuntu 22.04), il ajoute le dépôt
+PGDG, `apt.postgresql.org` (`apt-archive.postgresql.org` pour une distribution
+que PGDG ne porte plus), et le carnet doit alors couvrir cet hôte ou son miroir
+local. L'autre voie est
+`make install_os PG_VERSION=<version de la distribution>`, qui garde le paquet
+de la distribution et renonce à Odoo 20, dont le minimum est la 16.
+
 ```bash
 # Ce qu'une posture rend, sans machine :
 python3 -c "from script.posture import registry, rules; \

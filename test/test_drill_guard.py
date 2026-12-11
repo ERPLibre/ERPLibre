@@ -134,6 +134,71 @@ class TestLesVetos(unittest.TestCase):
         self.assertEqual(G.REAL, vu.verdict)
 
 
+class TestLAutovacuumNeComptePas(unittest.TestCase):
+    """La neutralisation d'Odoo laisse active la seule tâche
+    `base.autovacuum_job` : la compter comme veto déclarerait « réelle »
+    toute copie neutralisée."""
+
+    @staticmethod
+    def compter(crons, references):
+        """Rend `CRON_ACTIVE_SQL` exécutée sur une base SQLite en mémoire.
+
+        `crons` : (id, active) ; `references` : (res_id, module, name) des
+        identifiants XML de modèle `ir.cron`. SQLite suffit : la requête
+        n'emploie que du SQL commun, et c'est son SENS qu'on éprouve ici,
+        pas sa forme."""
+        import sqlite3
+
+        con = sqlite3.connect(":memory:")
+        try:
+            con.execute("CREATE TABLE ir_cron (id INTEGER, active INTEGER)")
+            con.execute(
+                "CREATE TABLE ir_model_data"
+                " (model TEXT, res_id INTEGER, module TEXT, name TEXT)"
+            )
+            con.executemany("INSERT INTO ir_cron VALUES (?, ?)", crons)
+            con.executemany(
+                "INSERT INTO ir_model_data VALUES ('ir.cron', ?, ?, ?)",
+                references,
+            )
+            return con.execute(G.CRON_ACTIVE_SQL).fetchone()[0]
+        finally:
+            con.close()
+
+    def test_inspect_asks_the_query_that_leaves_the_autovacuum_out(self):
+        run = lecteur(flag=1)
+        G.inspect("x", run_psql=run)
+        crons = [sql for _base, sql in run.vues if "ir_cron" in sql]
+        self.assertEqual([G.CRON_ACTIVE_SQL], crons)
+
+    def test_a_neutralized_copy_counts_no_active_task(self):
+        """L'état que laisse la neutralisation : l'autovacuum seul actif."""
+        self.assertEqual(
+            0,
+            self.compter(
+                [(1, 1), (2, 0)],
+                [(1, "base", "autovacuum_job"), (2, "mail", "mail_cron")],
+            ),
+        )
+
+    def test_every_other_active_task_still_counts(self):
+        """Le même nom dans un autre module, ou une tâche sans
+        identifiant XML, reste un veto."""
+        self.assertEqual(
+            2,
+            self.compter(
+                [(1, 1), (2, 1), (3, 1)],
+                [(1, "base", "autovacuum_job"), (2, "x", "autovacuum_job")],
+            ),
+        )
+
+    def test_the_monitoring_report_still_counts_every_task(self):
+        """Le rapport de neutralisation, lui, ne change pas de question."""
+        from script.analyse.monitoring import NEUTRALIZE_SQL
+
+        self.assertNotIn("autovacuum", NEUTRALIZE_SQL["cron_active"])
+
+
 class TestCeQuOnNeSaitPasSeRefuse(unittest.TestCase):
     def test_one_unreadable_check_is_enough_to_refuse(self):
         """Se prononcer sur trois réponses quand la quatrième manque, c'est

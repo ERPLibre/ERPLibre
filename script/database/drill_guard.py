@@ -24,6 +24,12 @@ tâche planifiée active disqualifient, quel que soit le drapeau. Une copie
 qui envoie des courriels ou encaisse n'est pas un exercice, même si on l'a
 marquée comme tel.
 
+LA TÂCHE D'AUTOVACUUM DE `base` NE COMPTE PAS. La neutralisation d'Odoo
+(16 et plus) désactive toutes les tâches planifiées SAUF celle-là : la
+compter déclarerait « réelle » toute copie neutralisée. Les copies faites
+par le script d'avant Odoo 16 gardent leurs tâches actives, et restent
+donc « réelles » tant qu'on ne les a pas désactivées.
+
 TOUT EN COUNT, ET JAMAIS EN LIGNES. Une requête refusée et zéro ligne
 rendent la même liste vide : le dépôt l'a déjà payé, un identifiant ambigu
 passait pour « pas de compte d'essai » et l'outil annonçait tranquillement
@@ -56,6 +62,17 @@ DRILL_LOGIN = "test"
 # qui porte la même question s'importe par un chemin dépendant du répertoire
 # courant, et une garde ne se met pas à la merci d'un « sys.path ».
 TEST_USER_SQL = "SELECT count(*) FROM res_users WHERE login = '%s' AND active"
+
+# Les tâches planifiées actives, moins l'autovacuum de `base` que la
+# neutralisation d'Odoo laisse actif exprès. Écrit ici et non dans
+# `monitoring.NEUTRALIZE_SQL`, dont le rapport compte, lui, toutes les
+# tâches. Une tâche sans identifiant XML compte : seule celle-là sort.
+CRON_ACTIVE_SQL = (
+    "SELECT count(*) FROM ir_cron c WHERE c.active AND NOT EXISTS ("
+    "SELECT 1 FROM ir_model_data d WHERE d.model = 'ir.cron'"
+    " AND d.res_id = c.id AND d.module = 'base'"
+    " AND d.name = 'autovacuum_job')"
+)
 
 # La base est-elle seulement une base Odoo ? En COUNT comme les autres, et
 # par le MÊME lecteur : le contrôle du dépôt qui pose cette question ouvre
@@ -185,7 +202,7 @@ def inspect(database, run_psql=None) -> Inspection:
     flag = _compte(run_psql, database, NEUTRALIZE_SQL["flag"])
     utilisateur = _compte(run_psql, database, TEST_USER_SQL % DRILL_LOGIN)
     paiement = _compte(run_psql, database, NEUTRALIZE_SQL["payment_live"])
-    taches = _compte(run_psql, database, NEUTRALIZE_SQL["cron_active"])
+    taches = _compte(run_psql, database, CRON_ACTIVE_SQL)
 
     comptes = dict(
         flag=flag,

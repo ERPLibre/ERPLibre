@@ -51,6 +51,63 @@ initialisée : une restauration qui n'a pas eu lieu ne doit pas être couverte
 par une base neuve.
 
 <!-- [en] -->
+With a remote database (the `distant` mode of an SSH deployment,
+`script/remote/erplibre_base.py`), the systemd unit runs this launcher as the
+service account, with `EnvironmentFile=/etc/erplibre/erplibre.env` (root,
+0600) and the state directory `/var/lib/erplibre`. A database tool run by hand
+on that machine sees neither: the ones that read the database through
+`script/database/pg_connexion.py` (`db_restore.py`, `pg_state.py`,
+`script/analyse/lib_analyse.py` and so `drill_guard.py`, the PostgreSQL check
+of TODO's upgrade) take the connection from `ODOO_RC`, then `./config.conf`,
+then `/etc/odoo/odoo.conf`, and reach the LOCAL PostgreSQL that the
+installation still sets up. To aim at the served database, run the tool as the
+service account with both the rendered configuration and the environment file:
+
+<!-- [fr] -->
+Avec une base distante (le mode `distant` d'un déploiement par SSH,
+`script/remote/erplibre_base.py`), l'unité systemd lance ce lanceur sous le
+compte du service, avec `EnvironmentFile=/etc/erplibre/erplibre.env` (root,
+0600) et le dossier d'état `/var/lib/erplibre`. Un outil de base lancé à la
+main sur cette machine ne voit ni l'un ni l'autre : ceux qui lisent la base
+par `script/database/pg_connexion.py` (`db_restore.py`, `pg_state.py`,
+`script/analyse/lib_analyse.py` et donc `drill_guard.py`, le contrôle
+PostgreSQL de la mise à niveau de TODO) prennent la connexion dans `ODOO_RC`,
+puis `./config.conf`, puis `/etc/odoo/odoo.conf`, et joignent le PostgreSQL
+LOCAL que l'installation pose toujours. Pour viser la base servie, lancer
+l'outil sous le compte du service avec la configuration rendue ET le fichier
+d'environnement :
+
+<!-- [common] -->
+```bash
+sudo systemd-run --quiet --pipe --wait \
+  -p User=<service account> \
+  -p EnvironmentFile=/etc/erplibre/erplibre.env \
+  -p WorkingDirectory=<checkout> \
+  --setenv=ODOO_RC=/var/lib/erplibre/odoo.conf \
+  <command>
+```
+
+<!-- [en] -->
+The environment file alone is not enough: an option of the configuration file
+that carries a value replaces its libpq variable, and the `db_user` of
+`config.conf` replaces `PGUSER`. `odoo.conf` alone is not enough either: it
+holds no database password, which only the environment file carries. The
+healthcheck's PostgreSQL check does not follow `ODOO_RC`: it takes the host
+and port from `config.conf`. Never write the remote database into
+`config.conf`: each installation rewrites that file, and the database would
+silently become local again.
+
+<!-- [fr] -->
+Le fichier d'environnement seul ne suffit pas : une option du fichier de
+configuration qui porte une valeur remplace sa variable libpq, et le `db_user`
+de `config.conf` remplace `PGUSER`. `odoo.conf` seul ne suffit pas non plus :
+il ne porte aucun mot de passe de base, que seul le fichier d'environnement
+porte. Le contrôle PostgreSQL du bilan de santé ne suit pas `ODOO_RC` : il
+prend l'hôte et le port dans `config.conf`. Ne jamais écrire la base distante
+dans `config.conf` : chaque installation réécrit ce fichier, et la base
+redeviendrait locale en silence.
+
+<!-- [en] -->
 # erplibre_dist.py — building a self-contained ERPLibre
 
 `erplibre_dist.py --racine <ERPLibre checkout> --sortie <dir>` turns an

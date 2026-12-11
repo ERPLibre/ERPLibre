@@ -21,6 +21,37 @@ sert sinon, et REFUSE une base vide que son dossier d'état avait déjà
 initialisée : une restauration qui n'a pas eu lieu ne doit pas être couverte
 par une base neuve.
 
+Avec une base distante (le mode `distant` d'un déploiement par SSH,
+`script/remote/erplibre_base.py`), l'unité systemd lance ce lanceur sous le
+compte du service, avec `EnvironmentFile=/etc/erplibre/erplibre.env` (root,
+0600) et le dossier d'état `/var/lib/erplibre`. Un outil de base lancé à la
+main sur cette machine ne voit ni l'un ni l'autre : ceux qui lisent la base
+par `script/database/pg_connexion.py` (`db_restore.py`, `pg_state.py`,
+`script/analyse/lib_analyse.py` et donc `drill_guard.py`, le contrôle
+PostgreSQL de la mise à niveau de TODO) prennent la connexion dans `ODOO_RC`,
+puis `./config.conf`, puis `/etc/odoo/odoo.conf`, et joignent le PostgreSQL
+LOCAL que l'installation pose toujours. Pour viser la base servie, lancer
+l'outil sous le compte du service avec la configuration rendue ET le fichier
+d'environnement :
+
+```bash
+sudo systemd-run --quiet --pipe --wait \
+  -p User=<service account> \
+  -p EnvironmentFile=/etc/erplibre/erplibre.env \
+  -p WorkingDirectory=<checkout> \
+  --setenv=ODOO_RC=/var/lib/erplibre/odoo.conf \
+  <command>
+```
+
+Le fichier d'environnement seul ne suffit pas : une option du fichier de
+configuration qui porte une valeur remplace sa variable libpq, et le `db_user`
+de `config.conf` remplace `PGUSER`. `odoo.conf` seul ne suffit pas non plus :
+il ne porte aucun mot de passe de base, que seul le fichier d'environnement
+porte. Le contrôle PostgreSQL du bilan de santé ne suit pas `ODOO_RC` : il
+prend l'hôte et le port dans `config.conf`. Ne jamais écrire la base distante
+dans `config.conf` : chaque installation réécrit ce fichier, et la base
+redeviendrait locale en silence.
+
 # erplibre_dist.py — construire un ERPLibre autonome
 
 `erplibre_dist.py --racine <dépôt ERPLibre> --sortie <dossier>` fait d'un

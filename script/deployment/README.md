@@ -20,6 +20,36 @@ changed, serves otherwise, and REFUSES an empty database that its state
 directory had already initialised: a restore that did not happen must not be
 covered by a fresh database.
 
+With a remote database (the `distant` mode of an SSH deployment,
+`script/remote/erplibre_base.py`), the systemd unit runs this launcher as the
+service account, with `EnvironmentFile=/etc/erplibre/erplibre.env` (root,
+0600) and the state directory `/var/lib/erplibre`. A database tool run by hand
+on that machine sees neither: the ones that read the database through
+`script/database/pg_connexion.py` (`db_restore.py`, `pg_state.py`,
+`script/analyse/lib_analyse.py` and so `drill_guard.py`, the PostgreSQL check
+of TODO's upgrade) take the connection from `ODOO_RC`, then `./config.conf`,
+then `/etc/odoo/odoo.conf`, and reach the LOCAL PostgreSQL that the
+installation still sets up. To aim at the served database, run the tool as the
+service account with both the rendered configuration and the environment file:
+
+```bash
+sudo systemd-run --quiet --pipe --wait \
+  -p User=<service account> \
+  -p EnvironmentFile=/etc/erplibre/erplibre.env \
+  -p WorkingDirectory=<checkout> \
+  --setenv=ODOO_RC=/var/lib/erplibre/odoo.conf \
+  <command>
+```
+
+The environment file alone is not enough: an option of the configuration file
+that carries a value replaces its libpq variable, and the `db_user` of
+`config.conf` replaces `PGUSER`. `odoo.conf` alone is not enough either: it
+holds no database password, which only the environment file carries. The
+healthcheck's PostgreSQL check does not follow `ODOO_RC`: it takes the host
+and port from `config.conf`. Never write the remote database into
+`config.conf`: each installation rewrites that file, and the database would
+silently become local again.
+
 # erplibre_dist.py — building a self-contained ERPLibre
 
 `erplibre_dist.py --racine <ERPLibre checkout> --sortie <dir>` turns an
