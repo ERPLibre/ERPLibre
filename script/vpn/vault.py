@@ -132,12 +132,14 @@ class VpnVault:
         kdbx = self._config.get_config("kdbx")
         return bool(isinstance(kdbx, dict) and kdbx.get("password"))
 
-    def ensure_vault(self, ask=input, default_path=None) -> str:
+    def ensure_vault(self, ask=input, default_path=None, secret=None) -> str:
         """Chemin d'un coffre utilisable, "" si l'utilisateur renonce.
 
         Trois cas : déjà configuré et présent (rien à faire) ; configuré
         mais absent (on propose de le créer) ; pas configuré (on demande
-        où, puis on crée si le fichier n'existe pas).
+        où, puis on crée si le fichier n'existe pas). `ask` lit le chemin
+        et le oui/non, `secret` le mot de passe maître d'une création,
+        `getpass.getpass` quand il est None.
         """
         if importlib.util.find_spec("pykeepass") is None:
             raise VaultError(
@@ -161,19 +163,19 @@ class VpnVault:
             answer = ask(f"Créer le coffre « {path} » ? [o/N] : ")
             if (answer or "").strip().lower() not in ("o", "oui", "y", "yes"):
                 return ""
-            self._create(path)
+            self._create(path, secret or getpass.getpass)
         self._config.set_config_value(["kdbx", "path"], path)
         return path
 
-    def _create(self, path: str) -> None:
-        """Crée un coffre vide en 0600, mot de passe saisi deux fois."""
-        parent = os.path.dirname(path) or "."
-        os.makedirs(parent, exist_ok=True)
-        first = getpass.getpass("Mot de passe maître du coffre : ")
+    def _create(self, path: str, secret) -> None:
+        """Crée un coffre vide en 0600, mot de passe lu deux fois par
+        `secret`. Son dossier n'est créé qu'après les deux saisies."""
+        first = secret("Mot de passe maître du coffre : ")
         if not first:
             raise VaultError("Mot de passe vide : coffre non créé.")
-        if first != getpass.getpass("Confirmer : "):
+        if first != secret("Confirmer : "):
             raise VaultError("Les deux saisies diffèrent : coffre non créé.")
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
         # Créé puis restreint : `create_database` ne prend pas de mode, et
         # un coffre lisible par tout le monde le reste jusqu'au chmod. La
         # fenêtre existe, elle est d'un tour de boucle ; l'alternative

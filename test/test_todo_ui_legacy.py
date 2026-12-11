@@ -168,7 +168,6 @@ RAW_CALLS = {
     "script/todo/transform_menu.py": 2,
     "script/todo/ui/navigator.py": 1,
     "script/vpn/runner.py": 1,
-    "script/vpn/vault.py": 2,
 }
 # Une entrée fixe d'un menu : « [k] », k un chiffre ou une lettre.
 FIXED_ENTRY = re.compile(r"\[([0-9A-Za-z])\]")

@@ -634,7 +634,7 @@ class VpnMenuMixin:
             return
         vault = VpnVault(self.config_file, self.kdbx_manager)
         try:
-            path = vault.ensure_vault(ask=ui.ask)
+            path = vault.ensure_vault(ask=ui.ask, secret=ui.secret)
         except VaultError as error:
             print(f"✗ {error}")
             return

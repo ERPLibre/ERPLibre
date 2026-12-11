@@ -685,8 +685,9 @@ class CtrlDAtATypedValue(MenuBase):
 
     def test_ctrl_d_at_the_vault_stores_nothing(self):
         """Ctrl+D au chemin d'un coffre à configurer, à la question qui
-        propose de le créer et à son mot de passe maître : rien n'est
-        créé ni écrit, et le menu revient."""
+        propose de le créer et à son mot de passe maître, lu par le port :
+        aucun coffre ni dossier n'est créé, rien n'est écrit, et le menu
+        revient."""
         from script.todo import ui
         from script.todo.ui.port import ScriptedPort
 
@@ -698,18 +699,18 @@ class CtrlDAtATypedValue(MenuBase):
                 "ppp_user": "user",
             }
         )
-        target = os.path.join(self.tmp.name, "forged_vault.kdbx")
-        for answers, master in (
-            ([EOFError()], []),
-            ([target, EOFError()], []),
-            ([target, "o"], [EOFError()]),
+        target = os.path.join(self.tmp.name, "forged_dir", "forged.kdbx")
+        for answers in (
+            [EOFError()],
+            [target, EOFError()],
+            [target, "o", EOFError()],
         ):
             with (
-                self.subTest(answers=answers, master=master),
+                self.subTest(answers=answers),
                 patch.object(
                     self.todo, "_vpn_select_profile", return_value=self.PROFILE
                 ),
-                patch("getpass.getpass", side_effect=master) as typed,
+                patch("getpass.getpass", side_effect=AssertionError) as typed,
                 patch("pykeepass.create_database") as create,
                 patch("script.vpn.vault.VpnVault.write") as write,
                 redirect_stdout(io.StringIO()) as out,
@@ -717,11 +718,11 @@ class CtrlDAtATypedValue(MenuBase):
             ):
                 self.assertIsNone(self.todo._vpn_store_secrets())
             self.assertEqual(port.answers, [])
-            self.assertEqual(typed.call_count, len(master))
+            typed.assert_not_called()
             create.assert_not_called()
             write.assert_not_called()
             self.assertIn(t("No vault: nothing stored."), out.getvalue())
-            self.assertFalse(os.path.exists(target))
+            self.assertFalse(os.path.exists(os.path.dirname(target)))
 
 
 class SsoHelperOffer(MenuBase):
