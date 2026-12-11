@@ -96,7 +96,7 @@ class TestLOdooOrdinaireNeVoitPlusOpenUpgrade(unittest.TestCase):
             encoding="utf-8"
         )
         mise_a_jour = source.index(
-            'f"./script/addons/update_addons_all.sh {database_name_upgrade}"'
+            "self.update_all_addons(database_name_upgrade)"
         )
         sans_openupgrade = source.rindex(
             "git_repo_update_group.py && ./script/generate_config.sh",

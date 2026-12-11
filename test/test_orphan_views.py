@@ -235,7 +235,8 @@ class TestWiring(unittest.TestCase):
         texte = PILOTE.read_text(encoding="utf-8")
         etape2 = texte.index("self.deactivate_orphan_views(database_name, start_version)")
         maj2 = texte.index("self.update_all_addons(\n                database_name,", etape2)
-        self.assertLess(maj2 - etape2, 400)
+        # La mise à jour qui suit la désactivation est bien la suivante.
+        self.assertEqual(texte.index("self.update_all_addons(", etape2), maj2)
         palier = texte.index(
             "self.deactivate_orphan_views(\n                        database_name_upgrade"
         )
