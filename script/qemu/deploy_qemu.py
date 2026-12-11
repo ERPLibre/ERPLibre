@@ -9555,6 +9555,7 @@ def main() -> None:
         print(f"  {args.name} n'existe plus : attente de l'IP arrêtée.")
         return
     if ip and reserver:
+        # ip_reserve_for dit lui-même un échec ; l'IP du bail reste juste.
         ip_reserve_for(args.name, network_name(args.network), ip, runner)
     if ip:
         print(f"  IP : {ip}")

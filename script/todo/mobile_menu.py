@@ -805,6 +805,7 @@ class MobileMenuMixin:
             return
         statut = self._mobile_emulator_pick(en_marche)
         if statut is not None:
+            # _mobile_emulator_halt dit lui-même l'issue ; le menu reprend.
             self._mobile_emulator_halt(statut)
 
     def _mobile_emulators_stop_all(self):

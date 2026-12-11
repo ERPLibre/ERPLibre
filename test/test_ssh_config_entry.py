@@ -269,6 +269,7 @@ class TestUneValeurNePeutPasAjouterDeDirective(ConfigSsh):
     HORS_PIQURE = {
         "host_keys": "prend un mot du vocabulaire de ssh, pas un texte",
         "forward_agent": "un booléen ne porte pas de saut de ligne",
+        "trust_any_host_key": "un booléen, lu en condition, jamais écrit",
         "forwards": "piqué plus bas, par sa propre épreuve",
     }
 

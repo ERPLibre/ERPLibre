@@ -279,8 +279,8 @@ class SeleniumLib(object):
         self.config = config
         # --use_firefox_driver vaut vrai par défaut : avec --use_chrome_driver,
         # il désignerait encore Firefox là où il sert de test, et Chrome
-        # recevrait les extensions de Firefox. get_args le remet à faux, mais
-        # un appelant peut ne pas passer par lui.
+        # recevrait les extensions de Firefox. compute_args le remet à faux,
+        # mais un appelant peut ne pas passer par lui.
         if getattr(config, "use_chrome_driver", False):
             config.use_firefox_driver = False
         self.wait_human_time = config.human_time_speed

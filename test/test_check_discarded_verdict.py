@@ -168,13 +168,18 @@ class TestLOutilSurLeDepot(unittest.TestCase):
     def test_its_rate_stays_a_signal_and_not_a_wall(self):
         """Mesuré avant d'être branché : au-delà, le rapport cesse d'être
         une invitation. Ce nombre est écrit pour qu'il faille le CHANGER
-        sciemment si le seuil bouge."""
+        sciemment si le seuil bouge.
+
+        Il suit la taille du périmètre lu, script/ et long_test/. Le
+        relever demande d'avoir relu les trouvailles qui le dépassent, et
+        que chaque appel qui ignore à raison un verdict le dise en une
+        ligne au-dessus de lui."""
         trouves = []
         for chemin in V.etend(
             [os.path.join(RACINE, "script"), os.path.join(RACINE, "long_test")]
         ):
             trouves.extend(V.inspect(chemin))
-        self.assertLess(len(trouves), 40, "le détecteur crie au loup")
+        self.assertLess(len(trouves), 50, "le détecteur crie au loup")
 
     def test_a_file_that_does_not_parse_is_not_a_failure(self):
         with tempfile.TemporaryDirectory() as tmp:

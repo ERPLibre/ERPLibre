@@ -936,6 +936,7 @@ class ProxmoxMenuMixin:
             if self._is_yes(
                 input(f"  {t('Revert the pending memory value? (y/N): ')}")
             ):
+                # La relecture qui suit dit si l'annulation a pris.
                 self._pve_show(annuler, 60)
                 if self._pve_pending_memory(node, vmid):
                     print(
@@ -1468,6 +1469,7 @@ class ProxmoxMenuMixin:
         if not self._is_yes(input(t("Confirm? (y/N): "))):
             print(t("Cancelled."))
             return
+        # _pve_show dit lui-même un code de sortie non nul.
         self._pve_show(cmd)
 
     # -- SPICE : un deck de CE poste redirigé vers une VM --------------- #

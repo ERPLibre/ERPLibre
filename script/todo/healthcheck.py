@@ -3256,6 +3256,7 @@ def _voir_modifications(ctx, depots, demander, sortie, lancer=None):
         for action in (["status", "--short"], ["diff", "HEAD"]):
             argv = ["git", "-C", depot["path"], *action]
             sortie(f"   $ {shlex.join(argv)}")
+            # Affichage seul : le code de git status ou diff ne décide rien.
             lancer(argv)
     return False
 
@@ -3334,6 +3335,7 @@ def _epingles_du_nouveau_gel(ctx, depots, demander, sortie):
     a_monter = [e for e in ecarts if e["verdict"] == versions.PIN_BELOW]
     if a_monter:
         sortie(t("The new freeze delivers a higher contract than these pins require:"))
+        # _monter_epingles dit lui-même chaque écriture et chaque échec.
         _monter_epingles(ctx, a_monter, demander, sortie)
 
 

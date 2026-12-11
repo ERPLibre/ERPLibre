@@ -1201,9 +1201,9 @@ class TestLaDeriveDifferentielle(CowCase):
 
 
 class TestLaCopieParCle(CowCase):
-    def test_la_plus_petite_copie_et_la_plus_petite_jumelle(self):
-        """find_copy_by_key rend la copie de site d'id le plus bas et la vue
-        module d'id le plus bas pour cette clé."""
+    def test_toutes_les_copies_et_la_plus_petite_jumelle(self):
+        """find_copies_by_key rend toutes les copies de site de la clé,
+        triées par id, et la vue module d'id le plus bas pour cette clé."""
         vues = parc(
             vue(9, "website.k", "c9", website_id=2),
             vue(4, "website.k", "c4", website_id=1),
@@ -1211,9 +1211,9 @@ class TestLaCopieParCle(CowCase):
             vue(3, "website.k", "m3"),
             vue(1, "website.autre", "x", website_id=1),
         )
-        copie, jumelle = reset.find_copy_by_key(vues, "website.k")
-        self.assertEqual((4, 3), (copie["id"], jumelle["id"]))
-        self.assertEqual((None, None), reset.find_copy_by_key(vues, "absent"))
+        copies, jumelle = reset.find_copies_by_key(vues, "website.k")
+        self.assertEqual(([4, 9], 3), ([c["id"] for c in copies], jumelle["id"]))
+        self.assertEqual(([], None), reset.find_copies_by_key(vues, "absent"))
 
 
 class TestLaSauvegardeEtLaRemise(CowCase):

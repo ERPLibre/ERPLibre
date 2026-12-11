@@ -1879,6 +1879,7 @@ def mener(argv):
             journal,
         )
         for entree in systemes:
+            # À blanc, creer_vm annonce la commande et ne crée rien à suivre.
             creer_vm(nom_vm(entree, course.horodatage), entree, journal, True)
         if not arbre_propre(RACINE):
             dire(

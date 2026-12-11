@@ -255,7 +255,14 @@ class TestLaDemandeDeRecreationTraverseLeDeploiement(unittest.TestCase):
 
 
 class FauxTodo:
-    """Le TODO du menu, réduit à la création."""
+    """Le TODO du menu, réduit à la création.
+
+    Comme launch_installs, la création met de côté le journal de chaque VM
+    ajoutée et en pose un neuf. Sans cela, le journal de l'installation
+    précédente, et sa ligne de fin, resterait en place : un tick tombé
+    après la remise à zéro de la ligne la relirait et la reclasserait
+    terminée.
+    """
 
     def __init__(self, res=None):
         self.res = res
@@ -263,6 +270,11 @@ class FauxTodo:
 
     def _qemu_deploie_spec(self, spec, session=None):
         self.appels.append((spec, session))
+        for vm in (self.res or {}).get("added", []):
+            journal = vm.get("log")
+            if journal and os.path.exists(journal):
+                os.replace(journal, journal + ".1")
+                Path(journal).write_text("")
         return self.res
 
 
@@ -500,6 +512,8 @@ class TestLeSuivi(AsyncCase):
                 await pilot.click("#c_yes")
                 await app.workers.wait_for_complete()
                 await pilot.pause()
+            # Un tick après la remise à zéro ne reclasse pas la ligne.
+            await app._tick_table()
             spec, session = todo.appels[0]
             self.assertTrue(spec["recreate"])
             self.assertEqual(self.chemin, session)

@@ -1646,6 +1646,7 @@ def detruire(famille, journal=None, dry_run=False, jump="", choisi=""):
     if dry_run:
         hors_atteinte = _sonder(famille, liste, emprunte, joindre, journal)
         for nom, uuid, cree in racines:
+            # Affichage seul : verdict déjà pris, en muet, dans etrangeres.
             etat_racine(journal, nom, uuid, cree and not emprunte)
         hors_atteinte += len(etrangeres)
         dire("\n  --dry-run : rien ne sera détruit.", journal)
@@ -1657,6 +1658,7 @@ def detruire(famille, journal=None, dry_run=False, jump="", choisi=""):
     # sous une racine douteuse justifie de tout arrêter.
     if etrangeres and liste:
         for nom, uuid, cree in etrangeres:
+            # Affichage seul : verdict déjà pris, en muet, dans etrangeres.
             etat_racine(journal, nom, uuid, cree and not emprunte)
         dire(
             "  ⛔ une racine n'est pas celle du rapport, ou se lit mal :"

@@ -259,10 +259,12 @@ class TestLeCablage(unittest.TestCase):
     #   backup_archive     — rend un chemin, n'écrit aucune archive
     #   _backup_ship       — reçoit le constat déjà pris, il ne le prend pas
     #   select_backup_path — choisit un fichier qui existe déjà
+    #   _ask_backup_path   — demande le chemin d'un fichier qui existe déjà
     SANS_ARCHIVE = {
         "backup_archive": "rend un chemin, n'écrit rien",
         "_backup_ship": "reçoit le constat déjà pris",
         "select_backup_path": "choisit un fichier existant",
+        "_ask_backup_path": "demande le chemin d'un fichier existant",
     }
 
     def voies_de_sauvegarde(self):
