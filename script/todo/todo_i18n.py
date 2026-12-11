@@ -16552,6 +16552,10 @@ TRANSLATIONS = {
         "fr": "Liens cassés",
         "en": "Broken links",
     },
+    "Cannot read the modules of": {
+        "fr": "Impossible de lire les modules de",
+        "en": "Cannot read the modules of",
+    },
     "Cannot read the Odoo version of": {
         "fr": "Impossible de lire la version d'Odoo de",
         "en": "Cannot read the Odoo version of",

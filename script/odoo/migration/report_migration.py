@@ -273,16 +273,20 @@ def module_installed(database, module):
     """Vrai si `module` est installé dans la base, lu par psql.
 
     « to upgrade » et « to remove » comptent : leurs modèles sont encore
-    dans le registre. Un nom qui n'est pas un nom de module lève ValueError.
+    dans le registre. None quand la lecture échoue : une base injoignable
+    ne passe pas pour une base sans le module. Un nom qui n'est pas un nom
+    de module lève ValueError.
     """
     if not re.fullmatch(r"\w+", module or ""):
         raise ValueError(module)
     rows = smoke.run_psql(
         database,
-        "SELECT 1 FROM ir_module_module WHERE name = '%s'"
+        "SELECT count(*) FROM ir_module_module WHERE name = '%s'"
         " AND state IN ('installed', 'to upgrade', 'to remove')" % module,
     )
-    return bool(rows)
+    if not rows:
+        return None
+    return rows[0][0] != "0"
 
 
 def shell_failure(output, limit=800):
