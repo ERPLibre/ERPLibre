@@ -33,6 +33,7 @@ sys.path.insert(0, RACINE)
 
 from script.proxmox import nesting  # noqa: E402
 from script.proxmox import proxmox_deploy as pve  # noqa: E402
+from script.todo import qemu_privilege  # noqa: E402
 
 # Les scripts qui lancent une descente. Le verrou les cherche TOUS : deux
 # descentes de piles différentes se disputeraient la RAM, le disque et
@@ -46,6 +47,7 @@ SCRIPTS = (
     "usb_passthrough.py",
     "qemu_memory.py",
     "pve_memory.py",
+    "call_infra.py",
 )
 
 # L'autorité du cache de téléchargement, telle que le service l'écrit sur
@@ -73,6 +75,22 @@ def drapeaux_cache():
     if os.path.isfile(CACHE_CA):
         return ["--cache-ca", CACHE_CA]
     return ["--cache-bypass"]
+
+
+def virsh_local(*args, invite=False):
+    """Argv d'un virsh sur qemu:///system de CETTE machine.
+
+    Sans sudo quand la socket répond à l'utilisateur — le groupe libvirt
+    actif dans la session suffit à lire, détruire et retirer un domaine.
+    Sinon sudo, et « -n » sauf si `invite` ET qu'un terminal est là : une
+    lecture ne doit jamais attendre un mot de passe, et sans terminal
+    personne ne le tapera. L'URI est toujours explicite : implicite, un
+    utilisateur viserait qemu:///session, où aucun de ces domaines n'existe.
+    """
+    argv = qemu_privilege.virsh_argv(*args)
+    if argv[0] == "sudo" and not (invite and sys.stdin.isatty()):
+        argv.insert(1, "-n")
+    return argv
 
 
 # Une étape bloquée ne doit pas bloquer le test : chaque appel est borné, et le
@@ -176,12 +194,53 @@ def module_qemu():
     return mod
 
 
-def cle_publique():
+def cle_publique(creer=True):
+    """La clé publique que reçoivent les VM : la clé par défaut de
+    l'utilisateur, sinon une clé propre aux tests longs. Sans clé, une VM
+    démarre sans accès ssh et chaque test échoue à l'attente de ssh. Les
+    appelants dérivent la clé privée en ôtant « .pub ». `creer` faux (un
+    essai à blanc) rend le chemin de la clé propre sans la créer."""
     for nom in ("id_ed25519.pub", "id_rsa.pub"):
         chemin = os.path.expanduser(f"~/.ssh/{nom}")
         if os.path.exists(chemin):
             return chemin
-    return ""
+    return cle_jetable(creer=creer)
+
+
+def cle_jetable(dossier="~/.erplibre/longtest/ssh", creer=True):
+    """Une paire ed25519 sans phrase de passe, créée au premier appel dans
+    un dossier 0700 hors de ~/.ssh, puis réutilisée : elle n'ouvre que les
+    VM jetables et ne change pas l'identité ssh de l'utilisateur. Rend le
+    chemin de la clé publique, ou "" quand ssh-keygen échoue ; `creer`
+    faux rend ce chemin sans rien écrire ni lancer."""
+    dossier = os.path.expanduser(dossier)
+    prive = os.path.join(dossier, "id_ed25519")
+    if os.path.exists(prive + ".pub") or not creer:
+        return prive + ".pub"
+    try:
+        os.makedirs(dossier, mode=0o700, exist_ok=True)
+        fini = subprocess.run(
+            [
+                "ssh-keygen",
+                "-q",
+                "-t",
+                "ed25519",
+                "-N",
+                "",
+                "-C",
+                "erplibre-longtest",
+                "-f",
+                prive,
+            ],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=30,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    if fini.returncode != 0 or not os.path.exists(prive + ".pub"):
+        return ""
+    return prive + ".pub"
 
 
 def nom_etage(niveau, base):
@@ -499,12 +558,9 @@ class Descente:
     def creer_etage1(self, res):
         """Une VM locale, par la CLI QEMU/KVM. Le seul étage sur du métal."""
         nom = self.nom_etage(1)
-        # SOUS SUDO, comme le menu le fait : le dossier des images
-        # appartient à root en 755 sur une installation ordinaire de libvirt,
-        # et la CLI s'arrête à l'étape 1 sur « Permission refusée » avant
-        # d'avoir rien créé. Jamais à blanc — un essai qui n'écrit rien n'a
-        # aucune raison de demander un mot de passe.
-        argv = ([] if self.dry_run else ["sudo"]) + [
+        # SANS sudo : la CLI écrit le disque et le seed par l'API des volumes
+        # de libvirt, et ne préfixe de sudo que la commande qui exige root.
+        argv = [
             os.path.join(RACINE, ".venv.erplibre/bin/python"),
             os.path.join(RACINE, "script/qemu/deploy_qemu.py"),
             "--distro",
@@ -555,7 +611,7 @@ class Descente:
         """
         try:
             res = subprocess.run(
-                ["sudo", "-n", "virsh", "domuuid", nom],
+                virsh_local("domuuid", nom),
                 capture_output=True,
                 text=True,
                 timeout=60,
@@ -1267,6 +1323,37 @@ def a_defaire(rapport, nom_base=""):
     ]
 
 
+def rafraichir_pools():
+    """Fait relire leur répertoire aux pools libvirt actifs. Rend sans rien
+    dire, réussite ou non.
+
+    « undefine --remove-all-storage » ne retire que les disques que libvirt
+    connaît comme volumes. Un disque écrit hors libvirt (par root, sous
+    sudo) n'en est un qu'après relecture de son pool ; sinon libvirt le
+    déclare non géré et le laisse, en root 0600, hors de portée de
+    l'utilisateur. Ce n'est qu'une relecture : un échec n'empêche pas la
+    destruction, il laisse seulement ce disque-là.
+    """
+    try:
+        pools = subprocess.run(
+            virsh_local("pool-list", "--name"),
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        if pools.returncode:
+            return
+        for pool in pools.stdout.split():
+            subprocess.run(
+                virsh_local("pool-refresh", pool),
+                capture_output=True,
+                text=True,
+                timeout=120,
+            )
+    except (OSError, subprocess.SubprocessError):
+        return
+
+
 def etat_racine(journal, nom, attendu=None, cree=True, muet=False):
     """Ce qu'est le domaine libvirt local `nom` pour ce rapport, sans y toucher.
 
@@ -1281,7 +1368,7 @@ def etat_racine(journal, nom, attendu=None, cree=True, muet=False):
     # faisait — `nom_etage(1)` — et le repli désignait la machine numéro 1 de
     # la pile, quelle que soit celle dont parlait le rapport.
     existe = subprocess.run(
-        ["sudo", "-n", "virsh", "dominfo", nom],
+        virsh_local("dominfo", nom),
         capture_output=True,
         text=True,
         env=dict(os.environ, LC_ALL="C"),
@@ -1353,27 +1440,31 @@ def detruire_etage1(journal, nom, dry_run=False, attendu=None, cree=True):
     if dry_run:
         dire(f"    [à blanc] virsh undefine {nom} --remove-all-storage", journal)
         return True
+    # Les gestes visent l'UUID vérifié quand il y en a un : entre la
+    # vérification et le geste, le nom peut être passé à un autre domaine.
+    cible = attendu or nom
     # La réservation DHCP que deploy_qemu.py a posée part avant la
     # définition, qui seule dit quelle MAC la VM portait.
     subprocess.run(
         [
             "sh",
             "-c",
-            module_qemu().ip_release_shell(nom, "sudo virsh --connect qemu:///system"),
+            module_qemu().ip_release_shell(cible, shlex.join(virsh_local(invite=True))),
         ],
         capture_output=True,
         text=True,
     )
-    subprocess.run(["sudo", "virsh", "destroy", nom], capture_output=True, text=True)
+    rafraichir_pools()
+    # « --remove-all-storage » retire les VOLUMES du domaine — disque dans
+    # son pool, seed dans le sien — et laisse l'image de base du cache, qui
+    # n'est pas un disque du domaine.
+    subprocess.run(
+        virsh_local("destroy", cible, invite=True),
+        capture_output=True,
+        text=True,
+    )
     res = subprocess.run(
-        [
-            "sudo",
-            "virsh",
-            "undefine",
-            nom,
-            "--nvram",
-            "--remove-all-storage",
-        ],
+        virsh_local("undefine", cible, "--nvram", "--remove-all-storage", invite=True),
         capture_output=True,
         text=True,
     )
@@ -1381,14 +1472,17 @@ def detruire_etage1(journal, nom, dry_run=False, attendu=None, cree=True):
         dire(f"    ✗ virsh undefine {nom} : {res.stderr.strip()[:160]}", journal)
         return False
     # Les journaux libvirt du domaine, que « undefine » garde : seulement
-    # après un undefine réussi.
+    # après un undefine réussi. Leur dossier appartient à root : l'effacement
+    # passe par sudo hors root, même quand virsh n'en a pas besoin, « -n »
+    # sans terminal comme pour virsh_local.
+    sudo_rm = ""
+    if os.geteuid() != 0:
+        sudo_rm = "sudo " if sys.stdin.isatty() else "sudo -n "
     subprocess.run(
         [
             "sh",
             "-c",
-            module_qemu().logs_remove_shell(
-                nom, "sudo virsh --connect qemu:///system", "sudo "
-            ),
+            module_qemu().logs_remove_shell(nom, shlex.join(virsh_local()), sudo_rm),
         ],
         capture_output=True,
         text=True,
@@ -1452,7 +1546,7 @@ def _sonder(famille, liste, emprunte, joindre, journal):
     return echecs
 
 
-def detruire(famille, journal=None, dry_run=False, jump="", choisi=""):
+def detruire(famille, journal=None, dry_run=False, jump="", choisi="", avant=None):
     """Défait ce que le DERNIER rapport dit avoir créé, du plus profond.
 
     Rien d'autre : chaque machine visée est nommée par le rapport, avec
@@ -1482,6 +1576,12 @@ def detruire(famille, journal=None, dry_run=False, jump="", choisi=""):
     En essai à blanc, rien n'est arrêté ni détruit : chaque machine imbriquée
     est seulement lue chez son parent (_sonder), chaque racine en local, et le
     code dit si le défaire les atteindrait toutes.
+
+    `avant(a_blanc)` : ce que l'appelant défait hors des VM (bases,
+    processus), sous les mêmes garde-fous. Il n'est appelé ni quand une
+    descente tourne ni sans rapport ; avec `dry_run`, il l'est à blanc
+    (`a_blanc` vrai) après la liste des VM ; sinon après la confirmation,
+    avant la première VM, et jamais sur un refus.
 
     Rend 0 quand rien ne reste debout, 1 quand une descente tourne, quand la
     confirmation est refusée, ou quand une racine ou un étage reste debout ;
@@ -1567,6 +1667,8 @@ def detruire(famille, journal=None, dry_run=False, jump="", choisi=""):
         for nom, uuid, cree in racines:
             etat_racine(journal, nom, uuid, cree and not emprunte)
         hors_atteinte += len(etrangeres)
+        if avant is not None:
+            avant(True)
         dire("\n  --dry-run : rien ne sera détruit.", journal)
         if hors_atteinte:
             dire(f"  ⚠ {hors_atteinte} machine(s) hors d'atteinte du défaire.", journal)
@@ -1589,6 +1691,8 @@ def detruire(famille, journal=None, dry_run=False, jump="", choisi=""):
     if reponse != "OUI":
         dire("  annulé.", journal)
         return 1
+    if avant is not None:
+        avant(False)
     faits, detruits, echecs = 0, [], []
     for niveau, parent_alias, identite, nom in liste:
         if emprunte and parent_alias == emprunte.get("alias"):

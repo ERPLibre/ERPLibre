@@ -35,6 +35,7 @@ SCRIPTS_DESCENTE = (
     "usb_passthrough.py",
     "qemu_memory.py",
     "pve_memory.py",
+    "call_infra.py",
 )
 
 # Les tests longs qui CRÉENT quelque chose, donc qui savent le défaire : les
@@ -79,6 +80,18 @@ class LongTestMenuMixin:
             return (
                 "This creates throwaway Odoo databases and servers, for a few minutes.",
                 "Run the mobile sync test?",
+            )
+        if nom == "call_infra.py":
+            # Son scénario des serveurs Odoo crée aussi des bases et des
+            # serveurs Odoo sur cette machine, que sa destruction supprime.
+            if "--detruire" in (args or ""):
+                return (
+                    "This destroys the machines of this test and their disks, stops its local Odoo servers and drops its call_infra_odoo_* databases.",
+                    "Destroy the machines and databases of this test?",
+                )
+            return (
+                "This creates nine VMs one after the other (development, then production with nginx, on Debian and on Arch; then on Debian: Odoo servers on one coturn with three throwaway Odoo 18 databases on this machine, coturn and ntfy in containers under Docker, Podman and rootless Podman, and a migration from packages to containers with one more Odoo database) and installs coturn and ntfy on them. call_infra.py --scenario dev, prod, odoo, conteneur or migration runs only one, --moteur only one engine.",
+                "Run the call infrastructure test?",
             )
         if "--detruire" in (args or ""):
             return (
@@ -166,6 +179,12 @@ class LongTestMenuMixin:
                     "Mobile sync on Odoo 16-18 and the plugged phone: run it"
                 )
             },
+            {
+                "prompt_description": t(
+                    "Call infrastructure on throwaway VMs: plan only (dry-run)"
+                )
+            },
+            {"prompt_description": t("Call infrastructure on throwaway VMs: run it")},
         ]
         # Le cache n'est pas une descente : ni profondeur, ni hôte de départ.
         # Ses entrées sont donc traitées à part plutôt que pliées dans la
@@ -208,6 +227,12 @@ class LongTestMenuMixin:
             "20": "",
             "21": "--appareil",
         }
+        # L'infrastructure d'appel : une VM Debian puis une VM Arch, ni
+        # profondeur ni hôte de départ. 22 et 23, après la synchro mobile.
+        call_infra = {
+            "22": "--dry-run",
+            "23": "",
+        }
         # Chaque choix : le script, et s'il faut demander d'où l'on part.
         scripts = {
             "1": ("deep_proxmox.py", True),
@@ -231,6 +256,9 @@ class LongTestMenuMixin:
                 continue
             if status in mobile_sync:
                 self._longtest_run("mobile_sync.py", mobile_sync[status])
+                continue
+            if status in call_infra:
+                self._longtest_run("call_infra.py", call_infra[status])
                 continue
             if status in erplibre_home:
                 self._longtest_run("install_erplibre_home.py", erplibre_home[status])
@@ -394,7 +422,8 @@ class LongTestMenuMixin:
         }
 
     def _longtest_depth(self):
-        """Profondeur demandée. Trois par défaut, parce que trois marche.
+        """Profondeur demandée, trois par défaut : une réponse vide ou qui
+        n'est pas un entier positif vaut trois.
 
         Les trois premiers étages tiennent en une demi-heure ; au-delà, tout
         est 15 à 30 fois plus lent, le quatrième se compte en heures et les
