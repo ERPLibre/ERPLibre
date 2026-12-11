@@ -54,6 +54,14 @@ qu'il était.
     python test/todo_upgrade_trace.py --write    # réécrit GOLDEN
 
 GOLDEN est ce que `test_upgrade_run_trace.py` compare au code courant.
+Il épingle les sorties par `return`, pas les arrêts par MigrationStop :
+`test_upgrade_run_trace.py` joue ceux des pauses et du choix de la
+désinstallation sur ce harnais, et vérifie que rien ne s'écrit après
+eux ; ceux du chemin de la sauvegarde, du nom de la base, de la
+neutralisation et des modules manquants sont testés à l'unité dans
+`test_todo_upgrade_steps.py`, ceux de la version cible dans
+`test_target_version_default.py`, ceux du menu d'erreur dans
+`test_error_retry_loop.py`.
 """
 
 import copy
