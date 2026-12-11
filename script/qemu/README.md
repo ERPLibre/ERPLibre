@@ -380,7 +380,8 @@ The install monitor checks such a VM over SSH, never on port 8069. `w` opens
 the instance through an SSH tunnel from local port 18080 to the VM's 8080,
 and opens no page when that local port is taken. The VM actions show the
 admin login and password, read in the VM, and restart the instance with
-`run.py start`; the Odoo database restore and the update of Odoo's Python
+`run.py restart`, which stops it, waits for its daemons to exit and starts
+it again; the Odoo database restore and the update of Odoo's Python
 dependencies are refused with a message.
 
 **Test a VM**, in the QEMU/KVM and Proxmox VE menus, opens the page that
@@ -416,8 +417,17 @@ deployed online fills it.
 The install monitor checks such a VM over SSH, on the VM's loopback. `w`
 opens sao through an SSH tunnel from local port 18000 to the VM's 8000. The
 VM actions show the admin login and password, read in the VM, and restart
-the instance with `run.py start`; the Odoo database restore and the update
-of Odoo's Python dependencies are refused with a message.
+the instance with `run.py restart`, which replaces the process even when
+the server already answers; the Odoo database restore, the update of
+Odoo's Python dependencies and the git update, whose `install_git_repo.sh`
+needs ERPLibre's virtualenv, are refused with a message.
+
+A Tryton VM gets at least 2048 MB of RAM: the form, the prompts and the
+deployment raise a smaller one and say so. It has no ERPLibre virtualenv,
+so the mobile build and Android emulator tools, which need it, are refused
+for it before any VM is created, with the reason. The offline pre-flight
+does not name unmirrored Odoo addon repositories for a fleet that installs
+no Odoo, and judges the Tryton archives of the series each VM installs.
 
 ### Production web access
 

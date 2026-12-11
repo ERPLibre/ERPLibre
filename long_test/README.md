@@ -473,11 +473,14 @@ sao's page comes through the tunnel (200 and sao's signature); JSON-RPC
 `common.db.list` names the instance database and `common.db.login` of
 `admin` succeeds there, with the password read by `credentials_cmd` and
 never printed nor written to a log or the report; the company is in CAD,
-the `demo_data.TAXES` taxes exist at their rates (5 % and 9.975 %), a
-fiscal year covers today; the systemd user unit is enabled and active, and
+the `demo_data.TAXES` taxes exist at their rates (5 % and 9.975 %), each
+on its own account (`demo-taxes-comptes`: 6.3.12 and 6.3.13), a fiscal
+year covers today; the systemd user unit is enabled and active, and
 linger is on. The monitor's restart must leave the server answering, and
 `restart-relance-vraiment` compares the unit's main PID before and after:
-it fails while the restart command leaves the same process running. A
+it fails when the restart command leaves the same process running. The
+command is `run.py restart` (`systemctl --user restart`), which replaces
+the process even when the server already answers. A
 guest reboot must bring back the probe, the unit and the login.
 
 The tunnel takes local port 18000, the monitor's: one VM at a time, and

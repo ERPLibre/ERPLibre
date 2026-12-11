@@ -496,12 +496,14 @@ répond ; la page de sao passe par le tunnel (200 et la signature de sao) ;
 JSON-RPC `common.db.list` nomme la base de l'instance et `common.db.login`
 d'`admin` y réussit, avec le mot de passe lu par `credentials_cmd`, jamais
 affiché ni écrit au journal ou au rapport ; la société est en CAD, les
-taxes de `demo_data.TAXES` existent à leur taux (5 % et 9,975 %), un
+taxes de `demo_data.TAXES` existent à leur taux (5 % et 9,975 %),
+chacune sur son propre compte (`demo-taxes-comptes` : 6.3.12 et 6.3.13), un
 exercice couvre la date du jour ; l'unité systemd utilisateur est activée
 et active, et linger est posé. La relance du suivi doit laisser le serveur
 répondre, et `restart-relance-vraiment` compare le PID principal de
-l'unité avant et après : il échoue tant que la commande de relance laisse
-le même processus. Un redémarrage de l'invité doit ramener la sonde,
+l'unité avant et après : il échoue quand la commande de relance laisse le
+même processus. La commande est `run.py restart` (`systemctl --user
+restart`), qui remplace le processus même quand le serveur répond déjà. Un redémarrage de l'invité doit ramener la sonde,
 l'unité et la connexion.
 
 Le tunnel prend le port local 18000, celui du suivi : une VM à la fois, et

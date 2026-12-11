@@ -2683,8 +2683,8 @@ def update_remote_cmd(parts) -> str:
 
 def vm_action_refusal(vm, kind, parts) -> str:
     """La raison de refuser l'action `kind` sur `vm`, ou une chaîne vide :
-    l'action_refusal du descripteur de son ERP, qu'Odoo laisse vide."""
-    return erp.app_for_entry(vm).action_refusal(kind, parts)
+    qemu_erp.action_refusal de l'ERP de la VM, qu'Odoo laisse vide."""
+    return erp.action_refusal(erp.app_for_entry(vm), kind, parts)
 
 
 def restart_cmd_for(vm) -> str:
@@ -3519,14 +3519,19 @@ def run_monitor(manifest_path: str, run_app: bool = True, todo=None):
 
         def compose(self) -> ComposeResult:
             # Ce que l'ERP de la VM refuse ne s'offre pas : sans base Odoo
-            # (Dolibarr), le groupe « Odoo database » n'est pas rendu ; sans
-            # dépendances Python d'Odoo, la case « python » reste dans le
-            # DOM, décochée et grisée, parce qu'on_button_pressed lit une
-            # case par clé d'UPDATE_PARTS. vm_action_refusal reste la garde
-            # de l'action choisie.
+            # (Dolibarr), le groupe « Odoo database » n'est pas rendu ; une
+            # partie de mise à jour refusée (« python » sans Odoo, « git »
+            # sans .venv.erplibre) reste dans le DOM, décochée et grisée,
+            # parce qu'on_button_pressed lit une case par clé
+            # d'UPDATE_PARTS. vm_action_refusal reste la garde de l'action
+            # choisie.
             app = erp.app_for_entry(self._vm)
-            sans_base = bool(app.action_refusal("dbrestore", ()))
-            sans_python = bool(app.action_refusal("update", ["python"]))
+            sans_base = bool(vm_action_refusal(self._vm, "dbrestore", ()))
+            refusees = {
+                key
+                for key, _label in UPDATE_PARTS
+                if vm_action_refusal(self._vm, "update", [key])
+            }
             with Vertical(id="actbox"):
                 yield Static(
                     f"{t('Actions')} — {self._vm['name']}"
@@ -3535,11 +3540,11 @@ def run_monitor(manifest_path: str, run_app: bool = True, todo=None):
                 )
                 yield Static(t("Update"), classes="actgroup")
                 for key, label in UPDATE_PARTS:
-                    odoo_seul = sans_python and key == "python"
+                    refusee = key in refusees
                     yield Checkbox(
                         t(label),
-                        value=not odoo_seul,
-                        disabled=odoo_seul,
+                        value=not refusee,
+                        disabled=refusee,
                         id=f"u_{key}",
                     )
                 yield Button(

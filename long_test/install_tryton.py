@@ -40,7 +40,8 @@ la page de sao est servie à travers le tunnel (200 et la signature de
 sao) ; JSON-RPC common.db.list nomme la base de l'instance, et
 common.db.login d'« admin » y réussit, mot de passe lu par credentials_cmd
 et jamais affiché ; la société est en CAD, les taxes de demo_data.TAXES
-existent à leur taux, un exercice couvre la date du jour ; l'unité
+existent à leur taux, chacune sur son propre compte, un exercice couvre
+la date du jour ; l'unité
 systemd --user est activée et active, linger est posé.
 
 La relance du suivi (restart_cmd_for) doit laisser le serveur répondre ;
@@ -406,10 +407,24 @@ def taxes_manquantes(lues):
     "rate"}) ne porte à son taux."""
     return [
         nom
-        for nom, taux in _demo().TAXES
+        for nom, taux, *_compte in _demo().TAXES
         if not any(
             t.get("name") == nom and t.get("rate") == taux for t in lues or ()
         )
+    ]
+
+
+def taxes_mal_posees(lues):
+    """Les noms de demo_data.TAXES dont la taxe de `lues` ne porte pas ses
+    montants sur le compte de code attendu. Une lecture de
+    « invoice_account.code » rend ce code sous « invoice_account. »."""
+    attendus = {nom: code for nom, _taux, code, _n in _demo().TAXES}
+    return [
+        t.get("name")
+        for t in lues or ()
+        if t.get("name") in attendus
+        and ((t.get("invoice_account.") or {}).get("code"))
+        != attendus[t.get("name")]
     ]
 
 
@@ -971,13 +986,25 @@ class VmEprouvee:
             bool(societes) and codes == [demo.CURRENCY["code"]],
             f"{len(societes)} société(s), devise(s) {codes}",
         )
-        taxes = lire("account.tax", [], ["name", "rate"])
+        taxes = lire(
+            "account.tax", [], ["name", "rate", "invoice_account.code"]
+        )
         manquent = taxes_manquantes(taxes)
         self.noter(
             "demo-taxes",
             not manquent,
             f"{len(taxes)} taxe(s)"
             + (f", manquent {manquent}" if manquent else ""),
+        )
+        mal_posees = taxes_mal_posees(taxes)
+        self.noter(
+            "demo-taxes-comptes",
+            not manquent and not mal_posees,
+            ", ".join(
+                f"{t.get('name')} → "
+                f"{(t.get('invoice_account.') or {}).get('code')}"
+                for t in taxes
+            ),
         )
         jour = datetime.date.today()
         exercices = lire(
@@ -1028,8 +1055,8 @@ class VmEprouvee:
         )
         if avant and avant == apres:
             self.note(
-                "la commande de relance laisse le même processus : run.py"
-                " start ne relance pas une instance qui répond déjà"
+                "la commande de relance laisse le même processus : elle"
+                " doit passer par run.py restart"
             )
         self.par_le_tunnel("-apres-relance")
 

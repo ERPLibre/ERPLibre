@@ -125,15 +125,14 @@ class TestLaPageWeb(unittest.TestCase):
 class TestLesActions(unittest.TestCase):
     def test_db_restore_is_refused(self):
         self.assertEqual(
-            t("Dolibarr VM: no Odoo database to restore."),
+            t("%s VM: no Odoo database to restore.") % "Dolibarr",
             mon.vm_action_refusal(DOLI, "dbrestore", ["neutralize"]),
         )
 
     def test_the_python_update_is_refused(self):
         self.assertEqual(
-            t(
-                "Dolibarr VM: the Python dependencies update is Odoo's; untick it."
-            ),
+            t("%s VM: the Python dependencies update is Odoo's; untick it.")
+            % "Dolibarr",
             mon.vm_action_refusal(DOLI, "update", ["system", "python"]),
         )
 
@@ -169,7 +168,7 @@ class TestLeRedemarrage(unittest.TestCase):
             capture_output=True,
         ).returncode
 
-    def test_it_starts_the_instance_from_the_checkout(self):
+    def test_it_restarts_the_instance_from_the_checkout(self):
         bin_ = self.home / "git/erplibre/.venv.erplibre/bin"
         bin_.mkdir(parents=True)
         faux = bin_ / "python"
@@ -177,7 +176,7 @@ class TestLeRedemarrage(unittest.TestCase):
         faux.chmod(0o755)
         self.assertEqual(0, self.lance())
         self.assertIn(
-            f"{self.home}/git/erplibre script/dolibarr/run.py start"
+            f"{self.home}/git/erplibre script/dolibarr/run.py restart"
             f" --instance {qd.INSTANCE}",
             self.log.read_text(),
         )

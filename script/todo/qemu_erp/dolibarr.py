@@ -17,7 +17,6 @@ ce module.
 """
 
 import functools
-import shlex
 from pathlib import Path
 
 from script.dolibarr import lib_dolibarr
@@ -28,7 +27,9 @@ from script.todo.qemu_erp import (  # noqa: F401 - réexportés
     ErpVersion,
     app_of,
     install_refusals,
+    odoo_actions_refusal,
     profile_app,
+    secrets_credentials_cmd,
     t,
 )
 
@@ -120,47 +121,25 @@ def distro_refusal(distro, _version="", _arch=""):
 def restart_cmd(el_dir):
     """Relance l'instance depuis le clone `el_dir` de l'invité.
 
-    Sans clone, la commande échoue sans rien lancer. run.py start se
-    détache : l'instance survit à la fin de la session SSH.
+    Sans clone, la commande échoue sans rien lancer. run.py restart arrête
+    l'instance, attend la sortie de ses démons et la redémarre : de
+    nouveaux processus même quand elle répond déjà. Ils se détachent et
+    survivent à la fin de la session SSH.
     """
     return (
         f"cd {el_dir} || exit 1; "
-        f"{PYTHON} script/dolibarr/run.py start --instance {INSTANCE}"
+        f"{PYTHON} script/dolibarr/run.py restart --instance {INSTANCE}"
     )
 
 
-def credentials_cmd():
-    """Commande de l'invité qui affiche l'identifiant et le mot de passe
-    admin, lus dans SECRETS_FILE ; sans ce fichier, le dit et sort en 1.
-    Le mot de passe n'apparaît qu'à l'écran de l'invité, jamais sur l'hôte.
-    """
-    login = shlex.quote(f"{t('Login:')} {ADMIN_LOGIN}")
-    mdp = shlex.quote(t("Password:"))
-    absent = shlex.quote(
-        t("No %s: the Dolibarr install has not finished.") % SECRETS_FILE
-    )
-    return (
-        f'f="{SECRETS_FILE}"; '
-        f'if [ ! -r "$f" ]; then echo {absent}; exit 1; fi; '
-        f"echo {login}; "
-        f"printf '%s ' {mdp}; "
-        "sed -n 's/^ADMIN_PASSWORD=//p' \"$f\""
-    )
+# Affiche l'identifiant et le mot de passe admin, lus dans SECRETS_FILE.
+credentials_cmd = secrets_credentials_cmd(
+    "Dolibarr", SECRETS_FILE, ADMIN_LOGIN
+)
 
-
-def action_refusal(kind, parts):
-    """La raison de refuser l'action `kind` du suivi, ou une chaîne vide.
-
-    Une VM Dolibarr n'a ni base Odoo à restaurer ni dépendances Python
-    d'Odoo à mettre à jour ; la mise à jour du système et du dépôt git lui
-    sert, elle."""
-    if kind == "dbrestore":
-        return t("Dolibarr VM: no Odoo database to restore.")
-    if kind == "update" and "python" in (parts or ()):
-        return t(
-            "Dolibarr VM: the Python dependencies update is Odoo's; untick it."
-        )
-    return ""
+# Une VM Dolibarr n'a ni base Odoo à restaurer ni dépendances Python d'Odoo
+# à mettre à jour ; la mise à jour du système et du dépôt git lui sert.
+action_refusal = odoo_actions_refusal("Dolibarr")
 
 
 def web_hint(ssh, el_dir):
@@ -193,4 +172,7 @@ APP = ErpApp(
     action_refusal=action_refusal,
     web_hint=web_hint,
     versions=versions,
+    # Son installation ne clone aucun dépôt d'addons Odoo ; elle pose
+    # .venv.erplibre (install_erplibre.sh).
+    clones_addons=False,
 )

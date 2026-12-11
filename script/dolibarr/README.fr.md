@@ -60,6 +60,7 @@ Familles prises en charge : Debian/Ubuntu (apt), Fedora/EL (dnf), Arch
 ```bash
 ./script/dolibarr/install_native.py --mode dev --db mariadb --instance erp --port 8080
 ./script/dolibarr/run.py start --instance erp
+./script/dolibarr/run.py restart --instance erp   # new processes, even when running
 ./script/dolibarr/run.py status
 ./script/dolibarr/run.py logs --instance erp --lines 40
 ./script/dolibarr/run.py stop --instance erp

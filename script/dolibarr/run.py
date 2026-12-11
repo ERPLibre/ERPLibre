@@ -3,16 +3,21 @@
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
 """Lancer, arrêter, surveiller une instance Dolibarr de développement.
 
-    ./script/dolibarr/run.py start  --instance erp
-    ./script/dolibarr/run.py stop   --instance erp
-    ./script/dolibarr/run.py status [--instance erp]
-    ./script/dolibarr/run.py logs   --instance erp [--lines 40]
+    ./script/dolibarr/run.py start   --instance erp
+    ./script/dolibarr/run.py restart --instance erp
+    ./script/dolibarr/run.py stop    --instance erp
+    ./script/dolibarr/run.py status  [--instance erp]
+    ./script/dolibarr/run.py logs    --instance erp [--lines 40]
 
 Une instance de développement native fait tourner PHP-FPM et nginx sous le
 compte de l'utilisateur, avec les configurations que install_native.py a
 écrites dans son dossier run/ ; leurs pid y sont aussi. L'état se lit en
 trois valeurs : lancée, arrêtée, ou à moitié lancée quand un seul des deux
 démons vit.
+
+start laisse en place une instance qui tourne déjà ; restart l'arrête,
+attend que ses démons soient sortis, puis la démarre : de nouveaux
+processus, qu'elle ait tourné ou non.
 
 Une instance de développement en conteneurs (install_container.py) se pilote
 par son moteur : ses trois conteneurs démarrent base, site puis tâches, et
@@ -158,6 +163,30 @@ def cmd_start(inst, system, fpm, nginx):
     return 0
 
 
+# Tentatives d'un quart de seconde pour que PHP-FPM et nginx sortent après
+# leur signal d'arrêt, qui les laisse finir les requêtes en cours.
+STOP_TRIES = 40
+
+
+def cmd_restart(inst, system, fpm, nginx, sleep=None):
+    """Arrête l'instance, attend STOP_TRIES fois au plus que ses deux
+    démons soient sortis, puis la démarre par cmd_start. Un état illisible
+    est refusé comme au démarrage ; des démons qui ne sortent pas rendent 1
+    sans rien lancer. `sleep` vaut time.sleep par défaut."""
+    sleep = sleep or time.sleep
+    if state(inst, system) == "unknown":
+        print(t(STATE_LABELS["unknown"]))
+        print(t("Check %s before starting.") % inst.run)
+        return 1
+    cmd_stop(inst, system, nginx)
+    for _ in range(STOP_TRIES):
+        if state(inst, system) == "stopped":
+            return cmd_start(inst, system, fpm, nginx)
+        sleep(0.25)
+    print(t("The instance does not stop: %s") % inst.run)
+    return 1
+
+
 def cmd_stop(inst, system, nginx):
     fpm_pid, nginx_pid = daemons(inst, system)
     fpm_pid = None if fpm_pid == UNREADABLE else fpm_pid
@@ -254,6 +283,17 @@ def container_start(inst, system):
     return 0
 
 
+def container_restart(inst, system):
+    """Arrête puis démarre les conteneurs : le moteur attend leur sortie
+    avant de rendre la main, et container_start redémarre la base, le site
+    puis les tâches."""
+    if container_state(inst, system) == "missing":
+        print(t(CONTAINER_LABELS["missing"]))
+        return 1
+    container_stop(inst, system)
+    return container_start(inst, system)
+
+
 def container_stop(inst, system):
     system.call(inst.command(["stop", *reversed(inst.containers)]))
     print(t("Stopped: %s") % inst.name)
@@ -309,7 +349,7 @@ def build_parser():
         description=__doc__,
     )
     sub = parser.add_subparsers(dest="action", required=True)
-    for action in ("start", "stop", "logs"):
+    for action in ("start", "restart", "stop", "logs"):
         p = sub.add_parser(action)
         p.add_argument("--instance", required=True)
         if action == "logs":
@@ -374,15 +414,19 @@ def main(argv=None, root=None, system=None, binaries=None):
             return container_logs(inst, system, args.lines)
         if args.action == "start":
             return container_start(inst, system)
+        if args.action == "restart":
+            return container_restart(inst, system)
         return container_stop(inst, system)
     if args.action == "logs":
         return cmd_logs(inst, args.lines)
     fpm, nginx = binaries or _local_binaries()
-    if not nginx or (args.action == "start" and not fpm):
+    if not nginx or (args.action in ("start", "restart") and not fpm):
         print(t("PHP-FPM or nginx is missing: install the instance again."))
         return 1
     if args.action == "start":
         return cmd_start(inst, system, fpm, nginx)
+    if args.action == "restart":
+        return cmd_restart(inst, system, fpm, nginx)
     return cmd_stop(inst, system, nginx)
 
 

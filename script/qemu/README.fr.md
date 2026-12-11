@@ -425,8 +425,9 @@ Le suivi d'installation interroge une telle VM par SSH, jamais sur le port
 8069. `w` ouvre l'instance par un tunnel SSH du port local 18080 vers le
 8080 de la VM, et n'ouvre aucune page quand ce port local est pris. Les
 actions de la VM montrent l'identifiant et le mot de passe admin, lus dans la
-VM, et relancent l'instance par `run.py start` ; la restauration d'une base
-Odoo et la mise à jour des dépendances Python d'Odoo sont refusées avec un
+VM, et relancent l'instance par `run.py restart`, qui l'arrête, attend la
+sortie de ses démons et la redémarre ; la restauration d'une base Odoo et
+la mise à jour des dépendances Python d'Odoo sont refusées avec un
 message.
 
 **Tester une VM**, dans les menus QEMU/KVM et Proxmox VE, ouvre la page
@@ -462,9 +463,19 @@ servies : une première VM Tryton déployée en ligne le remplit.
 Le suivi d'installation interroge une telle VM par SSH, sur la boucle locale
 de la VM. `w` ouvre sao par un tunnel SSH du port local 18000 vers le 8000
 de la VM. Les actions de la VM montrent l'identifiant et le mot de passe
-admin, lus dans la VM, et relancent l'instance par `run.py start` ; la
-restauration d'une base Odoo et la mise à jour des dépendances Python d'Odoo
-sont refusées avec un message.
+admin, lus dans la VM, et relancent l'instance par `run.py restart`, qui
+remplace le processus même quand le serveur répond déjà ; la restauration
+d'une base Odoo, la mise à jour des dépendances Python d'Odoo et la mise à
+jour git, dont `install_git_repo.sh` demande le venv d'ERPLibre, sont
+refusées avec un message.
+
+Une VM Tryton reçoit au moins 2048 Mo de RAM : le formulaire, les invites
+et le déploiement relèvent une VM plus petite et le disent. Elle n'a pas le
+venv d'ERPLibre : les outils de compilation mobile et d'émulateur Android,
+qui en ont besoin, lui sont refusés avant que rien ne soit créé, avec la
+raison. Le pré-vol hors ligne ne nomme pas les dépôts d'addons Odoo sans
+miroir pour un parc qui n'installe pas Odoo, et juge les archives Tryton de
+la série que chaque VM installe.
 
 ### Accès web de la production
 

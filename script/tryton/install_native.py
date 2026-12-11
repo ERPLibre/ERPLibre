@@ -34,8 +34,9 @@ Node se résolvent par les index que le cache garde et rejoue.
 
 Le mot de passe de l'administrateur vient de EL_TRYTON_ADMIN_PASSWORD ;
 absent, il est généré. Saisi à la relance d'une installation finie, il
-est posé dans la base par trytond-admin -p. Les secrets passent par des fichiers 0600, jamais
-par argv : /proc/<pid>/cmdline est lisible par tout compte.
+est posé dans la base par trytond-admin -p. Les secrets passent par des
+fichiers 0600, jamais par argv : /proc/<pid>/cmdline est lisible par
+tout compte.
 
 Les étapes sont numérotées et chacune constate avant d'agir : relancer
 reprend là où une installation s'est arrêtée, et relancer une installation
@@ -63,6 +64,7 @@ if new_path not in sys.path:
 
 from script.erp_common import archive as common_archive  # noqa: E402
 from script.erp_common import db as common_db  # noqa: E402
+from script.erp_common import process as common_process  # noqa: E402
 from script.erp_common import steps as common_steps  # noqa: E402
 from script.erp_common.db import postgresql_role_sql  # noqa: E402
 from script.erp_common.db import psql as _psql  # noqa: E402
@@ -348,16 +350,35 @@ def step_preflight(ctx, runner):
                 % (ctx.port, name),
                 resumable=False,
             )
+    if not ctx.facts["port_free"](ctx.port) and not unit_active(ctx, runner):
+        raise StepError(
+            t("Port %s is already taken on 127.0.0.1: choose another --port.")
+            % ctx.port,
+            resumable=False,
+        )
     if ctx.facts["registry_committable"]:
         raise StepError(
             t(
-                "%s is not ignored by git: add it to private/.gitignore"
-                " before installing."
+                "%s is not ignored by git: add /%s/ to the .gitignore at the"
+                " root of the repository before installing."
             )
-            % lib_tryton.REGISTRY,
+            % (lib_tryton.REGISTRY, os.path.dirname(lib_tryton.REGISTRY)),
             resumable=False,
         )
     return t("ok")
+
+
+def unit_active(ctx, runner):
+    """Vrai si l'unité systemd --user de l'instance tourne : le port
+    qu'elle tient est alors celui de son propre serveur, et relancer
+    l'installation le garde. XDG_RUNTIME_DIR passe par env quand la
+    session n'en a pas."""
+    env = user_bus_env(ctx.facts["uid"]) or {}
+    prefix = ["env", *(f"{k}={v}" for k, v in env.items())] if env else []
+    res = runner.probe(
+        [*prefix, "systemctl", "--user", "is-active", "--quiet", ctx.unit]
+    )
+    return bool(res) and res[0] == 0
 
 
 def installed_packages(runner, names):
@@ -998,6 +1019,8 @@ def host_facts():
         "user": getpass.getuser(),
         "uid": os.getuid(),
         "registry_committable": common_archive.committable(registry),
+        # port -> vrai si un serveur peut y écouter sur 127.0.0.1.
+        "port_free": common_process.port_is_free,
     }
 
 

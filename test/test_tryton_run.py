@@ -6,6 +6,8 @@
 Ce qui se garde :
 - start passe par systemctl --user et attend que la page de sao réponde ;
   une unité qui tourne sans page est dite, avec le chemin des journaux ;
+- restart remplace le processus même quand la page répond déjà, puis
+  attend la page comme start ;
 - status distingue « arrêtée », « démarrée sans page » et « sert » ;
 - une instance inconnue ou un registre illisible sont refusés ;
 - XDG_RUNTIME_DIR est fourni à systemctl quand la session n'en a pas.
@@ -35,14 +37,19 @@ class FauxSysteme:
         self.page = ""
         self.echec_start = False
         self.appels = []
+        # Processus principal de l'unité : chaque (re)démarrage en pose un
+        # nouveau.
+        self.pid = 0
 
     def call(self, argv):
         self.appels.append(list(argv))
         if "is-active" in argv:
             return (0, "") if self.actif else (3, "")
-        if "start" in argv:
+        if "start" in argv or "restart" in argv:
             if self.echec_start:
                 return 1, "Unit not found."
+            if "restart" in argv or not self.actif:
+                self.pid += 1
             self.actif = True
             self.page = PAGE
         if "stop" in argv:
@@ -114,6 +121,36 @@ class TestRun(Base):
         code, _texte = self.lancer("start", "--instance", "demo")
         self.assertEqual(code, 0)
         self.assertFalse(any("start" in a for a in self.systeme.appels))
+
+    def test_restart_remplace_un_serveur_qui_repond(self):
+        self.systeme.actif, self.systeme.page = True, PAGE
+        self.systeme.pid = 41
+        code, texte = self.lancer("restart", "--instance", "demo")
+        self.assertEqual(code, 0, texte)
+        self.assertIn(
+            ["systemctl", "--user", "restart", "erplibre-tryton-demo.service"],
+            self.systeme.appels,
+        )
+        self.assertEqual(self.systeme.pid, 42)
+        self.assertNotIn(run.t("Already running: %s") % "", texte)
+        self.assertIn("8.0.15", texte)
+
+    def test_restart_d_une_unite_arretee(self):
+        code, _texte = self.lancer("restart", "--instance", "demo")
+        self.assertEqual(code, 0)
+        self.assertTrue(self.systeme.actif)
+
+    def test_restart_sans_page(self):
+        self.systeme.call = self._unite_muette(self.systeme.call)
+        code, texte = self.lancer("restart", "--instance", "demo")
+        self.assertEqual(code, 1)
+        self.assertIn("logs --instance demo", texte)
+
+    def test_restart_en_echec(self):
+        self.systeme.echec_start = True
+        code, texte = self.lancer("restart", "--instance", "demo")
+        self.assertEqual(code, 1)
+        self.assertIn("Unit not found.", texte)
 
     def test_unite_sans_page(self):
         self.systeme.call = self._unite_muette(self.systeme.call)

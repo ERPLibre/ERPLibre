@@ -66,7 +66,7 @@ class TestLaPageWeb(unittest.TestCase):
 class TestLesActions(unittest.TestCase):
     def test_db_restore_is_refused(self):
         self.assertEqual(
-            t("Tryton VM: no Odoo database to restore."),
+            t("%s VM: no Odoo database to restore.") % "Tryton",
             mon.vm_action_refusal(TRYTON, "dbrestore", ["neutralize"]),
         )
 
@@ -75,10 +75,22 @@ class TestLesActions(unittest.TestCase):
             mon.vm_action_refusal(TRYTON, "update", ["system", "python"])
         )
 
-    def test_system_and_git_updates_pass(self):
+    def test_the_system_update_passes(self):
         self.assertEqual(
-            "", mon.vm_action_refusal(TRYTON, "update", ["system", "git"])
+            "", mon.vm_action_refusal(TRYTON, "update", ["system"])
         )
+
+    def test_the_git_update_needs_the_erplibre_venv(self):
+        # install_git_repo.sh pose « repo » dans .venv.erplibre, qu'une VM
+        # Tryton n'a pas.
+        raison = mon.vm_action_refusal(TRYTON, "update", ["system", "git"])
+        self.assertIn("git", raison)
+        self.assertIn("Tryton", raison)
+        self.assertIn("install_git_repo.sh", mon.update_remote_cmd(["git"]))
+
+    def test_an_odoo_vm_keeps_the_git_update(self):
+        odoo = {"name": "vm-o", "ip": "10.0.0.9"}
+        self.assertEqual("", mon.vm_action_refusal(odoo, "update", ["git"]))
 
     def test_the_restart_follows_the_app(self):
         self.assertEqual(
@@ -114,11 +126,11 @@ class TestLeRedemarrage(unittest.TestCase):
             capture_output=True,
         ).returncode
 
-    def test_it_starts_the_instance_from_the_checkout(self):
+    def test_it_restarts_the_instance_from_the_checkout(self):
         (self.home / "git/erplibre").mkdir(parents=True)
         self.assertEqual(0, self.lance())
         self.assertIn(
-            f"{self.home}/git/erplibre script/tryton/run.py start"
+            f"{self.home}/git/erplibre script/tryton/run.py restart"
             f" --instance {tq.INSTANCE}",
             self.log.read_text(),
         )
@@ -242,10 +254,16 @@ class TestLeSuivi(AsyncCase):
             ids = {w.id for w in ecran.query("*") if w.id}
             python = ecran.query_one("#u_python", Checkbox)
             python = (python.value, python.disabled)
+            git = ecran.query_one("#u_git", Checkbox)
+            git = (git.value, git.disabled)
+            systeme = ecran.query_one("#u_system", Checkbox)
+            systeme = (systeme.value, systeme.disabled)
         self.assertIn("a_update", ids)
         self.assertIn("a_creds", ids)
         self.assertNotIn("a_dbrestore", ids)
         self.assertEqual((False, True), python)
+        self.assertEqual((False, True), git)
+        self.assertEqual((True, False), systeme)
 
     async def test_the_credentials_button_reads_them_in_the_vm(self):
         self.app = self.monte()
@@ -264,7 +282,7 @@ class TestLeSuivi(AsyncCase):
         self.assertEqual(tq.credentials_cmd(), cmd)
         self.assertEqual(t("Tryton login"), titre)
 
-    async def test_restart_runs_the_tryton_start(self):
+    async def test_restart_runs_the_tryton_restart(self):
         self.app = self.monte()
         with mock.patch.object(type(self.app), "_run_in_vm") as lance:
             async with self.app.run_test(size=(150, 40)) as pilote:

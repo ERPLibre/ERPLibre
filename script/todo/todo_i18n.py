@@ -26145,14 +26145,6 @@ TRANSLATIONS = {
         "fr": "Dolibarr s'installe en développement seulement : la production ne s'applique pas.",
         "en": "Dolibarr installs in development only: production does not apply.",
     },
-    "Dolibarr VM: no Odoo database to restore.": {
-        "fr": "VM Dolibarr : aucune base Odoo à restaurer.",
-        "en": "Dolibarr VM: no Odoo database to restore.",
-    },
-    "Dolibarr VM: the Python dependencies update is Odoo's; untick it.": {
-        "fr": "VM Dolibarr : la mise à jour des dépendances Python est celle d'Odoo ; décochez-la.",
-        "en": "Dolibarr VM: the Python dependencies update is Odoo's; untick it.",
-    },
     "SSH tunnel closed (code %s): local port taken?": {
         "fr": "Tunnel SSH fermé (code %s) : port local déjà pris ?",
         "en": "SSH tunnel closed (code %s): local port taken?",
@@ -26166,10 +26158,6 @@ TRANSLATIONS = {
     "Dolibarr login": {
         "fr": "Connexion Dolibarr",
         "en": "Dolibarr login",
-    },
-    "No %s: the Dolibarr install has not finished.": {
-        "fr": "Pas de %s : l'installation de Dolibarr n'est pas terminée.",
-        "en": "No %s: the Dolibarr install has not finished.",
     },
     "Restart Dolibarr": {
         "fr": "Redémarrer Dolibarr",
@@ -27657,10 +27645,6 @@ TRANSLATIONS = {
         "en": "%s unreadable (%s): only Odoo %s is offered.",
     },
     # Tryton : installateur natif, run.py et pin.py (script/tryton/)
-    "%s is not ignored by git: add it to private/.gitignore before installing.": {
-        "fr": "%s n'est pas ignoré par git : ajoutez-le à private/.gitignore avant d'installer.",
-        "en": "%s is not ignored by git: add it to private/.gitignore before installing.",
-    },
     "%s is unreadable.": {
         "fr": "%s est illisible.",
         "en": "%s is unreadable.",
@@ -27914,18 +27898,6 @@ TRANSLATIONS = {
         "fr": "Série Tryton non offerte : %s",
         "en": "Tryton series not offered: %s",
     },
-    "No %s: the Tryton install has not finished.": {
-        "fr": "Pas de %s : l'installation de Tryton n'est pas terminée.",
-        "en": "No %s: the Tryton install has not finished.",
-    },
-    "Tryton VM: no Odoo database to restore.": {
-        "fr": "VM Tryton : aucune base Odoo à restaurer.",
-        "en": "Tryton VM: no Odoo database to restore.",
-    },
-    "Tryton VM: the Python dependencies update is Odoo's; untick it.": {
-        "fr": "VM Tryton : la mise à jour des dépendances Python est celle d'Odoo ; décochez-la.",
-        "en": "Tryton VM: the Python dependencies update is Odoo's; untick it.",
-    },
     "Tryton does not answer in the VM. Check it there:": {
         "fr": "Tryton ne répond pas dans la VM. Vérifiez-le sur place :",
         "en": "Tryton does not answer in the VM. Check it there:",
@@ -27953,6 +27925,42 @@ TRANSLATIONS = {
     "an offline VM will not install %s: deploy one online first": {
         "fr": "une VM hors ligne n'installera pas %s : en déployer une en ligne d'abord",
         "en": "an offline VM will not install %s: deploy one online first",
+    },
+    "%s VM: no Odoo database to restore.": {
+        "fr": "VM %s : aucune base Odoo à restaurer.",
+        "en": "%s VM: no Odoo database to restore.",
+    },
+    "%s VM: the Python dependencies update is Odoo's; untick it.": {
+        "fr": "VM %s : la mise à jour des dépendances Python est celle d'Odoo ; décochez-la.",
+        "en": "%s VM: the Python dependencies update is Odoo's; untick it.",
+    },
+    "No %s: the %s install has not finished.": {
+        "fr": "Pas de %s : l'installation de %s n'est pas finie.",
+        "en": "No %s: the %s install has not finished.",
+    },
+    "%s VM: the %s update needs ERPLibre's venv, which this VM does not have; untick it.": {
+        "fr": "VM %s : la mise à jour %s demande le venv d'ERPLibre, que cette VM n'a pas ; décochez-la.",
+        "en": "%s VM: the %s update needs ERPLibre's venv, which this VM does not have; untick it.",
+    },
+    "%s does not install ERPLibre's venv, which the tools %s need; untick them.": {
+        "fr": "%s n'installe pas le venv d'ERPLibre, dont les outils %s ont besoin ; décochez-les.",
+        "en": "%s does not install ERPLibre's venv, which the tools %s need; untick them.",
+    },
+    "%s: RAM raised from %s to %s MB, the minimum %s needs.": {
+        "fr": "%s : RAM relevée de %s à %s Mo, le minimum que demande %s.",
+        "en": "%s: RAM raised from %s to %s MB, the minimum %s needs.",
+    },
+    "%s is not ignored by git: add /%s/ to the .gitignore at the root of the repository before installing.": {
+        "fr": "%s n'est pas ignoré par git : ajoutez /%s/ au .gitignore à la racine du dépôt avant d'installer.",
+        "en": "%s is not ignored by git: add /%s/ to the .gitignore at the root of the repository before installing.",
+    },
+    "Port %s is already taken on 127.0.0.1: choose another --port.": {
+        "fr": "Le port %s est déjà pris sur 127.0.0.1 : choisissez un autre --port.",
+        "en": "Port %s is already taken on 127.0.0.1: choose another --port.",
+    },
+    "The instance does not stop: %s": {
+        "fr": "L'instance ne s'arrête pas : %s",
+        "en": "The instance does not stop: %s",
     },
 }
 

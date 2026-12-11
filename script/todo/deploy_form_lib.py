@@ -683,7 +683,13 @@ def motifs_hors_ligne(vms, install=None):
     paquets = cache_offline.paquets_absents(vms)
     # Les dépôts git déclarés qui n'ont pas de miroir. Une négociation git ne
     # se garde pas : sans miroir, le clone échoue une fois le réseau coupé.
-    depots = cache_offline.miroirs_absents(_depots_declares())
+    # Jugés seulement quand une VM reçoit un ERP qui clone les dépôts
+    # d'addons (ErpApp.clones_addons) : un parc Tryton n'en clone aucun.
+    depots = (
+        cache_offline.miroirs_absents(_depots_declares())
+        if _clone_les_addons(vms, install)
+        else []
+    )
     archives = _archives_absentes(vms, install)
     if not (
         absentes or composants or manques or paquets or depots or archives
@@ -792,14 +798,24 @@ def motifs_hors_ligne(vms, install=None):
     return motifs
 
 
+def _clone_les_addons(vms, install):
+    """Vrai si l'une des `vms` reçoit, sous le bloc `install`, un ERP qui
+    clone les dépôts d'addons des manifestes (qemu_erp.vm_app). Sans bloc,
+    une VM vaut Odoo, comme pour vm_app."""
+    from script.todo import qemu_erp as erp
+
+    return any(erp.vm_app(vm, install).clones_addons for vm in vms or ())
+
+
 def _archives_absentes(vms, install):
     """[(nom de l'ERP, fragments absents)] des ERP que reçoivent les `vms`
     sous le bloc `install`, dans l'ordre de première apparition.
 
-    Les fragments sont ceux d'ErpApp.offline_files, jugés par
+    Les fragments sont ceux d'ErpApp.offline_files pour la version que la
+    VM installe (qemu_erp.vm_version), jugés par
     cache_offline.paquets_absents sur le journal du cache, comme un paquet :
-    une URL en réserve qui porte le fragment suffit. Muet sans
-    installation."""
+    une URL en réserve qui porte le fragment suffit. Un ERP installé en
+    deux versions est jugé pour chacune. Muet sans installation."""
     if not install:
         return []
     from script.qemu import cache_offline
@@ -808,10 +824,11 @@ def _archives_absentes(vms, install):
     vus, sortie = set(), []
     for vm in vms or ():
         app = erp.vm_app(vm, install)
-        if app.key in vus:
+        version = erp.vm_version(vm, install)
+        if (app.key, version) in vus:
             continue
-        vus.add(app.key)
-        fichiers = tuple(app.offline_files())
+        vus.add((app.key, version))
+        fichiers = tuple(app.offline_files(version))
         if not fichiers:
             continue
         absents = cache_offline.paquets_absents([vm], fichiers)

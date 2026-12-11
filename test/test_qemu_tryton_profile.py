@@ -482,5 +482,177 @@ class TestLeManifeste(unittest.TestCase):
         self.assertNotIn("access", par["a"])
 
 
+class LeMinimumDeRam(unittest.TestCase):
+    def test_tryton_declares_2_gb(self):
+        self.assertEqual(2048, tq.APP.min_ram_mb)
+        self.assertEqual(0, erp.get(erp.APP_ODOO).min_ram_mb)
+        self.assertEqual(0, erp.get(erp.APP_DOLIBARR).min_ram_mb)
+
+    def avec_ram(self, *vms, cmd=CMD, install=True):
+        s = spec(*[v[:4] for v in vms], cmd=cmd, install=install)
+        for vm, v in zip(s["vms"], vms):
+            vm["ram"] = v[4]
+        return s
+
+    def test_a_small_tryton_vm_is_raised_and_said(self):
+        s = self.avec_ram(("a", "debian", "13", "", 1024))
+        relevees = erp.raise_app_ram(s)
+        self.assertEqual([("a", 1024, 2048, "Tryton")], relevees)
+        self.assertEqual(2048, s["vms"][0]["ram"])
+        (note,) = erp.ram_notes(relevees)
+        self.assertIn("1024", note)
+        self.assertIn("2048", note)
+        # Relevée, elle ne l'est plus une seconde fois.
+        self.assertEqual([], erp.raise_app_ram(s))
+
+    def test_a_bigger_vm_and_odoo_vms_are_kept(self):
+        s = self.avec_ram(
+            ("a", "debian", "13", "", 4096),
+            ("b", "debian", "13", ODOO_18, 1024),
+        )
+        self.assertEqual([], erp.raise_app_ram(s))
+        self.assertEqual([4096, 1024], [v["ram"] for v in s["vms"]])
+
+    def test_a_per_vm_tryton_choice_counts(self):
+        s = self.avec_ram(("a", "debian", "13", CMD, 1024), cmd=ODOO_18)
+        self.assertEqual(1, len(erp.raise_app_ram(s)))
+
+    def test_nothing_installed_nothing_raised(self):
+        s = self.avec_ram(("a", "debian", "13", "", 1024), install=False)
+        self.assertEqual([], erp.raise_app_ram(s))
+        self.assertEqual(1024, s["vms"][0]["ram"])
+
+    def test_the_deployment_raises_before_it_refuses(self):
+        todo = TODO.__new__(TODO)
+        s = self.avec_ram(("a", "debian", "13", "", 1024))
+        s["vms"][0]["name"] = "a"
+        sortie = io.StringIO()
+        with (
+            mock.patch.object(erp, "install_refusals", return_value=["x"]),
+            contextlib.redirect_stdout(sortie),
+        ):
+            todo._qemu_run_spec(s)
+        self.assertEqual(2048, s["vms"][0]["ram"])
+        self.assertIn("2048", sortie.getvalue())
+
+
+class LeVenvErplibre(unittest.TestCase):
+    """Une VM Tryton n'a pas .venv.erplibre : les outils et la mise à jour
+    qui en dépendent sont refusés, avec la raison."""
+
+    def test_the_flags_of_each_erp(self):
+        self.assertFalse(tq.APP.erplibre_venv)
+        self.assertTrue(erp.get(erp.APP_ODOO).erplibre_venv)
+        self.assertTrue(erp.get(erp.APP_DOLIBARR).erplibre_venv)
+
+    def test_the_venv_tools_are_the_android_ones(self):
+        todo = TODO.__new__(TODO)
+        for outil in erp.VENV_TOOLS:
+            self.assertIn(outil, todo._QEMU_VM_TOOLS)
+        self.assertIn(
+            ".venv.erplibre/bin/activate",
+            todo._qemu_android_sdk_steps("~/git/erplibre"),
+        )
+
+    def test_mobile_on_a_tryton_vm_is_refused(self):
+        s = spec(("a", "debian", "13", ""), cmd=CMD)
+        s["vm_tools"] = ("aidev", "mobile", "avd")
+        (refus,) = erp.install_refusals(s)
+        self.assertTrue(refus.startswith("a: "))
+        self.assertIn("mobile, avd", refus)
+        self.assertIn("Tryton", refus)
+
+    def test_mobile_on_an_odoo_vm_passes(self):
+        s = spec(("a", "ubuntu", "24.04", ""))
+        s["vm_tools"] = ("mobile", "avd")
+        self.assertEqual([], erp.install_refusals(s))
+
+    def test_other_tools_pass_on_a_tryton_vm(self):
+        s = spec(("a", "debian", "13", ""), cmd=CMD)
+        s["vm_tools"] = ("aidev", "forgejo")
+        self.assertEqual([], erp.install_refusals(s))
+
+    def test_the_git_update_is_refused_with_a_reason(self):
+        raison = erp.action_refusal(tq.APP, "update", ["system", "git"])
+        self.assertIn("git", raison)
+        self.assertEqual("", erp.action_refusal(tq.APP, "update", ["system"]))
+        dolibarr = erp.get(erp.APP_DOLIBARR)
+        self.assertEqual(
+            "", erp.action_refusal(dolibarr, "update", ["system", "git"])
+        )
+
+
+class LesDepotsHorsLigne(unittest.TestCase):
+    """Le pré-vol hors ligne ne nomme les miroirs git absents que pour un
+    parc qui clone les dépôts d'addons d'Odoo."""
+
+    def setUp(self):
+        for nom, valeur in (
+            ("suites_absentes", []),
+            ("composants_absents", []),
+            ("manques_hors_ligne", []),
+            ("paquets_absents", []),
+            ("miroirs_absents", ["https://git.example/addons-inventes"]),
+        ):
+            patch = mock.patch.object(
+                cache_offline, nom, lambda *a, _v=valeur, **k: _v
+            )
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def motifs(self, *vms, cmd):
+        s = spec(*vms, cmd=cmd, offline=True)
+        return " ".join(motifs_hors_ligne(s["vms"], s["install"]))
+
+    def test_a_tryton_fleet_names_no_git_mirror(self):
+        joints = self.motifs(("a", "debian", "13", ""), cmd=CMD)
+        self.assertNotIn("addons-inventes", joints)
+
+    def test_an_odoo_vm_still_names_them(self):
+        joints = self.motifs(("a", "debian", "13", ""), cmd=ODOO_18)
+        self.assertIn("addons-inventes", joints)
+
+    def test_a_mixed_fleet_names_them(self):
+        joints = self.motifs(
+            ("a", "debian", "13", ""), ("b", "debian", "13", ODOO_18), cmd=CMD
+        )
+        self.assertIn("addons-inventes", joints)
+
+    def test_the_flags_of_each_erp(self):
+        self.assertTrue(erp.get(erp.APP_ODOO).clones_addons)
+        self.assertFalse(erp.get(erp.APP_DOLIBARR).clones_addons)
+        self.assertFalse(tq.APP.clones_addons)
+
+
+class LaSerieHorsLigne(unittest.TestCase):
+    """offline_files suit la série que la VM installe."""
+
+    def test_the_vm_version_is_read_on_its_command(self):
+        s = spec(("a", "debian", "13", ""), cmd=CMD)
+        self.assertEqual("8.0", erp.vm_version(s["vms"][0], s["install"]))
+        s = spec(("a", "debian", "13", ""), cmd="make autre-chose")
+        self.assertEqual("", erp.vm_version(s["vms"][0], s["install"]))
+
+    def test_an_unknown_series_asks_for_nothing(self):
+        self.assertEqual((), tq.offline_files("0.9"))
+        self.assertEqual(tq.offline_files(""), tq.offline_files("8.0"))
+
+    def test_each_series_is_judged_with_its_own_files(self):
+        from script.todo import deploy_form_lib
+
+        vues = []
+
+        def fichiers(version=""):
+            vues.append(version)
+            return ()
+
+        app = erp.get(erp.APP_TRYTON)
+        s = spec(("a", "debian", "13", ""), ("b", "debian", "13", ""), cmd=CMD)
+        remplacant = erp.ErpApp(**{**app.__dict__, "offline_files": fichiers})
+        with mock.patch.object(erp, "vm_app", lambda vm, install: remplacant):
+            deploy_form_lib._archives_absentes(s["vms"], s["install"])
+        self.assertEqual(["8.0"], vues)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

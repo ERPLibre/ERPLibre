@@ -25,8 +25,17 @@ et « domain », « email » pour Let's Encrypt), qu'une VM surcharge par ses
 propres VM_ACCESS_KEYS ; les modes sont ceux de access.py, et chaque ErpApp
 déclare ceux qu'il sert (access_modes). vm_access et vm_access_fields
 disent ce qu'une VM reçoit vraiment, access_refusals ce qui en est refusé.
+
+Un ERP déclare aussi ce que la VM doit lui donner et ce qu'elle reçoit de
+plus : min_ram_mb, la RAM sous laquelle son installation manque de mémoire
+(raise_app_ram la relève) ; erplibre_venv, faux quand l'installation ne
+pose pas .venv.erplibre, ce qui refuse les outils qui en dépendent
+(VENV_TOOLS) et la mise à jour « git » du suivi ; clones_addons, faux quand
+aucun dépôt d'addons Odoo n'est cloné, ce qui tait l'avertissement hors
+ligne sur les miroirs git.
 """
 
+import shlex
 from dataclasses import dataclass
 from typing import Callable, Optional
 
@@ -64,10 +73,21 @@ def no_versions():
     return ()
 
 
-def no_files():
+def no_files(_version=""):
     """Aucun fichier que le cache doive détenir pour un déploiement hors
     ligne."""
     return ()
+
+
+# Outils de la VM (qemu_install._QEMU_VM_TOOLS) dont la commande distante
+# exige .venv.erplibre dans le clone : la compilation mobile et l'émulateur
+# Android passent par _qemu_android_sdk_steps, qui le teste et synchronise
+# le dépôt mobile par le « repo » de ce venv.
+VENV_TOOLS = ("mobile", "avd")
+
+# Parties de la mise à jour du suivi qui exigent .venv.erplibre : « git »
+# finit par install_git_repo.sh, qui pose « repo » dans ce venv.
+VENV_UPDATE_PARTS = ("git",)
 
 
 @dataclass(frozen=True)
@@ -123,10 +143,11 @@ class ErpApp:
     prod_note: Optional[str] = None
     # Raison du refus d'une spec hors ligne ; None quand l'ERP s'y déploie.
     offline_refusal: Optional[str] = None
-    # () -> fragments d'URL que le journal du cache doit montrer en réserve
-    # pour qu'une VM hors ligne installe l'ERP ; le pré-vol hors ligne
+    # (version) -> fragments d'URL que le journal du cache doit montrer en
+    # réserve pour qu'une VM hors ligne installe cette version de l'ERP,
+    # la version par défaut quand elle est vide ; le pré-vol hors ligne
     # nomme ceux qui manquent (deploy_form_lib.motifs_hors_ligne).
-    offline_files: Callable[[], tuple] = no_files
+    offline_files: Callable[..., tuple] = no_files
     # (distro, version, arch) -> raison traduite du refus de ce système, ou
     # "". distro et version sont des clés du catalogue DISTROS, arch
     # l'architecture générique (amd64, arm64, s390x) ; version et arch
@@ -158,6 +179,17 @@ class ErpApp:
     # production ; vide, aucun champ « Accès web » n'est offert et la VM
     # reste en accès direct.
     access_modes: tuple = ()
+    # RAM, en Mo, sous laquelle l'installation de l'ERP manque de mémoire ;
+    # raise_app_ram y relève une VM. 0 n'impose rien.
+    min_ram_mb: int = 0
+    # Vrai quand l'installation pose .venv.erplibre dans le clone ; faux,
+    # les outils de VENV_TOOLS et les parties VENV_UPDATE_PARTS du suivi
+    # sont refusés (install_refusals, action_refusal).
+    erplibre_venv: bool = True
+    # Vrai quand l'installation clone les dépôts d'addons Odoo des
+    # manifestes ; faux, le pré-vol hors ligne ne nomme pas leurs miroirs
+    # absents.
+    clones_addons: bool = True
 
     def matches(self, cmd):
         """Vrai si `cmd`, comparée après strip(), est install_cmd ou la
@@ -192,6 +224,115 @@ class ErpApp:
         strip(), ou None."""
         cmd = (cmd or "").strip()
         return next((v.key for v in self.versions() if v.cmd == cmd), None)
+
+
+def odoo_actions_refusal(name):
+    """L'action_refusal d'un ERP sans Odoo dans la VM, nommé `name`.
+
+    La fonction rendue refuse la restauration d'une base Odoo et la mise à
+    jour des dépendances Python d'Odoo, et laisse passer le reste."""
+
+    def refus(kind, parts):
+        if kind == "dbrestore":
+            return t("%s VM: no Odoo database to restore.") % name
+        if kind == "update" and "python" in (parts or ()):
+            return (
+                t(
+                    "%s VM: the Python dependencies update is Odoo's; untick it."
+                )
+                % name
+            )
+        return ""
+
+    return refus
+
+
+def secrets_credentials_cmd(name, secrets_file, login):
+    """La credentials_cmd d'un ERP dont l'installateur garde le mot de passe
+    admin dans `secrets_file` de l'invité, ligne « ADMIN_PASSWORD= ».
+
+    La commande rendue affiche `login` et ce mot de passe ; sans le
+    fichier, elle dit que l'installation de `name` n'est pas finie et sort
+    en 1. Le mot de passe n'apparaît qu'à l'écran de l'invité, jamais sur
+    l'hôte."""
+
+    def cmd():
+        login_ligne = shlex.quote(f"{t('Login:')} {login}")
+        mdp = shlex.quote(t("Password:"))
+        absent = shlex.quote(
+            t("No %s: the %s install has not finished.") % (secrets_file, name)
+        )
+        return (
+            f'f="{secrets_file}"; '
+            f'if [ ! -r "$f" ]; then echo {absent}; exit 1; fi; '
+            f"echo {login_ligne}; "
+            f"printf '%s ' {mdp}; "
+            "sed -n 's/^ADMIN_PASSWORD=//p' \"$f\""
+        )
+
+    return cmd
+
+
+def action_refusal(app, kind, parts):
+    """La raison traduite de refuser l'action `kind` du suivi à une VM de
+    l'ERP `app`, ou "".
+
+    Le action_refusal du descripteur d'abord ; puis, pour un ERP sans
+    .venv.erplibre, une mise à jour qui coche une partie de
+    VENV_UPDATE_PARTS."""
+    raison = app.action_refusal(kind, parts)
+    if raison or app.erplibre_venv or kind != "update":
+        return raison
+    sans_venv = [p for p in parts or () if p in VENV_UPDATE_PARTS]
+    if sans_venv:
+        return t(
+            "%s VM: the %s update needs ERPLibre's venv, which this VM does"
+            " not have; untick it."
+        ) % (app.name, ", ".join(sans_venv))
+    return ""
+
+
+def vm_version(vm, install=None):
+    """La clé de la version de l'ERP que reçoit la VM `vm` d'une spec, ""
+    quand sa commande n'est celle d'aucune version (vm_app en juge l'ERP).
+
+    Lue sur la commande que la VM exécute : la sienne, sinon celle du bloc
+    `install`."""
+    vm, install = vm or {}, install or {}
+    cmd = vm.get("install_cmd") or install.get("cmd")
+    return vm_app(vm, install).version_for_cmd(cmd) or ""
+
+
+def raise_app_ram(spec):
+    """Relève EN PLACE la RAM de chaque VM de `spec` sous le min_ram_mb de
+    son ERP ; rend [(nom, avant, après, ERP)] des VM relevées, pour que
+    l'appelant dise ce qu'il a changé.
+
+    Sans installation, rien n'est relevé. Une RAM illisible est laissée :
+    le déploiement la refuse ailleurs."""
+    install = spec.get("install")
+    if not install:
+        return []
+    relevees = []
+    for vm in spec.get("vms") or []:
+        app = vm_app(vm, install)
+        try:
+            ram = int(vm.get("ram"))
+        except (TypeError, ValueError):
+            continue
+        if app.min_ram_mb and ram < app.min_ram_mb:
+            vm["ram"] = app.min_ram_mb
+            relevees.append((vm["name"], ram, app.min_ram_mb, app.name))
+    return relevees
+
+
+def ram_notes(relevees):
+    """Une phrase traduite par VM de raise_app_ram."""
+    return [
+        t("%s: RAM raised from %s to %s MB, the minimum %s needs.")
+        % (nom, avant, apres, app)
+        for nom, avant, apres, app in relevees
+    ]
 
 
 def get(key):
@@ -499,16 +640,19 @@ def install_refusals(spec):
     """Les raisons de refuser `spec` avant de créer quoi que ce soit.
 
     Une VM sur un système que son ERP refuse donne « <nom>: <raison> », dans
-    l'ordre des VM. Suivent les refus de l'accès web (access_refusals). Une
-    spec hors ligne ajoute enfin, une fois par ERP et dans l'ordre de
-    première apparition, le offline_refusal traduit de chaque ERP qui ne
-    s'y déploie pas. Rend [] sans installation.
+    l'ordre des VM ; de même une VM dont l'ERP ne pose pas .venv.erplibre
+    quand la spec coche un outil de VENV_TOOLS (« vm_tools »). Suivent les
+    refus de l'accès web (access_refusals). Une spec hors ligne ajoute
+    enfin, une fois par ERP et dans l'ordre de première apparition, le
+    offline_refusal traduit de chaque ERP qui ne s'y déploie pas. Rend []
+    sans installation.
     """
     install = spec.get("install")
     if not install:
         return []
     refus = []
     hors_ligne = []
+    outils_venv = [k for k in spec.get("vm_tools") or () if k in VENV_TOOLS]
     for vm in spec.get("vms") or []:
         app = vm_app(vm, install)
         if app.offline_refusal and app.offline_refusal not in hors_ligne:
@@ -518,6 +662,15 @@ def install_refusals(spec):
         )
         if raison:
             refus.append(f"{vm['name']}: {raison}")
+        if outils_venv and not app.erplibre_venv:
+            refus.append(
+                f"{vm['name']}: "
+                + t(
+                    "%s does not install ERPLibre's venv, which the tools"
+                    " %s need; untick them."
+                )
+                % (app.name, ", ".join(outils_venv))
+            )
     refus += access_refusals(spec)
     if spec.get("offline"):
         refus += [t(r) for r in hors_ligne]

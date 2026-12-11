@@ -1244,6 +1244,10 @@ def run_proxmox_form(ctx, run_app: bool = True):
                 return
             if not self.credentials_check():
                 return
+            # Une VM sous la RAM minimale de son ERP est relevée, et dite.
+            notes = erp.ram_notes(erp.raise_app_ram(spec))
+            if notes:
+                self.notify(" — ".join(notes), severity="warning", timeout=12)
             # Une VM Dolibarr sur un système qui la refuse, ou hors ligne :
             # refusé sans passage outre, la rangée en porte la raison.
             refus = erp.install_refusals(spec)

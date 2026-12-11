@@ -1678,10 +1678,13 @@ class ProxmoxMenuMixin:
         pont-ci, ce qui reste vrai pour les VM qui le traversent.
 
         Une spec que le registre qemu_erp refuse s'arrête avant toute
-        création, comme en QEMU/KVM.
+        création, comme en QEMU/KVM ; la RAM d'une VM sous le minimum de
+        son ERP est relevée avant, et dite.
         """
         from script.todo.qemu_deploy import _SansInternetImpossible
 
+        for note in erp.ram_notes(erp.raise_app_ram(spec)):
+            print(f"  ⚠ {note}")
         refus = erp.install_refusals(spec)
         if refus:
             for ligne in refus:

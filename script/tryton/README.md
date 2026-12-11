@@ -13,8 +13,8 @@ is one more entry under `series`.
 | Script | Role |
 |--------|------|
 | `install_native.py` | Installs a development instance: PostgreSQL, Python by uv, trytond and modules, Node by nvm, sao, demo data, systemd user unit |
-| `run.py` | `start`, `stop`, `status`, `logs` of a development instance |
-| `pin.py` | `show` the pin, `update` trytond and sao to the latest release of the series (dry run unless `--apply`) |
+| `run.py` | `start`, `restart`, `stop`, `status`, `logs` of a development instance; `start` leaves a server that already answers alone, `restart` always replaces the process |
+| `pin.py` | `show` the pin, `update` trytond and sao to the latest release of the series, yanked releases skipped (dry run unless `--apply`) |
 | `demo_data.py` | Demo data through proteus, run by the instance's own Python |
 | `lib_tryton.py` | Pure decisions: pin, accepted systems, rendered configuration |
 | `units.py` | Pure rendering of the systemd user unit |
@@ -34,7 +34,9 @@ refused before anything is written, with the reason.
 Steps, each checked before it acts (running again resumes where an install
 stopped, and does nothing on a finished one):
 
-1. checks: system, systemd, instance registry;
+1. checks: system, systemd, instance registry, the port free on
+   `127.0.0.1` (unless the instance's own unit holds it), and the registry
+   ignored by git through `/private/tryton/` in the root `.gitignore`;
 2. apt packages: `postgresql`, `libpq5`, `curl`, `ca-certificates`, `xz-utils`;
 3. PostgreSQL role and database `tryton_<instance>`;
 4. `uv`, downloaded from its GitHub release and checked by sha256;
@@ -51,7 +53,14 @@ stopped, and does nothing on a finished one):
    given by `TRYTONPASSFILE` and removed right after;
 10. demo data: a demo company in CAD, the universal chart of accounts in
     French, the fiscal year of the current calendar year with its monthly
-    periods, and the TPS 5 % and TVQ 9.975 % taxes (`--no-demo` skips it);
+    periods, and the TPS 5 % and TVQ 9.975 % taxes, each on its own
+    account, « TPS à payer » (6.3.12) and « TVQ à payer » (6.3.13), under
+    the chart's current tax account 6.3.0 (`--no-demo` skips it). The
+    default accounts are chosen by the XML id of their template: 1.2.1
+    receivable, 2.1.1 payable, 4.1.1 revenue and 5.1.1 expense of product
+    categories. A re-run moves a tax still on the shared 6.3.6 and an
+    expense default still on 2.2.1 « Charges à payer », a liability, and
+    keeps any other choice;
 11. a systemd user unit, enabled, and linger, so the server starts with the
     machine; a running server restarts when this run changed its packages,
     sao, its configuration, the database schema or the unit.
@@ -103,7 +112,17 @@ python3 script/tryton/pin.py update           # shows the change, exit 3
 python3 script/tryton/pin.py update --apply   # writes it
 ```
 
-`update` reads the latest `trytond` of the series on PyPI and the latest
-`sao` on `downloads.tryton.org`, checks that proteus and every module have a
-release in the series, and computes the sha256 of the new sao archive. `uv`
-and `nvm` are changed by hand, version and sha256 together.
+`update` reads the latest `trytond` of the series on PyPI, yanked releases
+skipped, and the latest `sao` on `downloads.tryton.org`, checks that proteus
+and every module have a release in the series, and computes the sha256 of
+the new sao archive. `uv` and `nvm` are changed by hand, version and sha256
+together.
+
+Node only runs `npm install` for sao: the browser runs sao, and sao's
+`package.json` sets no `engines`. The pin follows the Node line in Active
+LTS on the [release schedule](https://github.com/nodejs/Release): Node 26
+since 2026-10-28, Node 24 having entered maintenance on 2026-10-20. sao
+8.0.14 installs with Node 26 and npm 12 (`npm install --production
+--legacy-peer-deps`): every file `index.html` loads is there, and none of
+the production packages has an install script. Moving to another major is
+the same check, then the `node` value of the series.

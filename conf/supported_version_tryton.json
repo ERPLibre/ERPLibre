@@ -8,7 +8,7 @@
                 "sha256": "81de5bb86a29557f73910c5ed26e84fb6cf2d95dff67397d5bd95aaf1a639428"
             },
             "python": "3.14",
-            "node": "24",
+            "node": "26",
             "modules": [
                 "party",
                 "company",

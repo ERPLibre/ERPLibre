@@ -8,14 +8,21 @@ tiennent les enregistrements en mémoire et jouent les assistants comme
 Tryton les enchaîne. Ce qui se garde :
 - une base vide reçoit la devise CAD, une société, le plan universel en
   français, l'exercice de l'année civile et les taxes TPS et TVQ ;
-- les comptes par défaut du plan respectent le domaine de l'assistant :
-  un compte client ou fournisseur exige un tiers ;
+- les comptes par défaut sont ceux des modèles du plan désignés par leur
+  identifiant XML, et respectent le domaine de l'assistant : un compte
+  client ou fournisseur exige un tiers, le compte de charges est celui des
+  achats et non « Charges à payer » ;
+- TPS et TVQ portent leurs montants sur deux comptes distincts, créés
+  sous le parent des comptes de taxe du plan, avec son type ;
 - les types de séquence se trouvent par identifiant XML, jamais par leur
   nom traduit ;
 - relancé, le script ne crée rien de plus et le dit par « - » ;
 - relancé après un assistant ou un bouton en échec, il complète ce qui
   manque : le tiers de la société n'est pas doublé, les comptes par
-  défaut et les périodes de l'exercice sont posés.
+  défaut et les périodes de l'exercice sont posés ;
+- relancé sur une base dont le défaut de charges vaut « Charges à payer »
+  et dont les taxes partagent le compte 6.3.6, il les corrige ; un autre
+  choix est gardé.
 """
 
 import contextlib
@@ -159,6 +166,54 @@ CHAMPS_DEFAUT = (
 )
 
 
+GENRES = ("receivable", "payable", "revenue", "expense")
+
+# Extrait du plan universel en français (account_chart_fr.xml du module
+# account 8.0) : (identifiant XML du modèle, code, drapeau du type, tiers
+# exigé, fermé). Les leurres viennent en premier dans l'ordre des codes :
+# un compte client sans tiers, 2.2.1 « Charges à payer » dont le type porte
+# « dépense », et les parents fermés.
+PLAN = (
+    (None, "1.2.0", "receivable", False, False),
+    ("account_template_1_2_1_fr", "1.2.1", "receivable", True, False),
+    ("account_template_2_1_1_fr", "2.1.1", "payable", True, False),
+    ("account_template_2_2_1_fr", "2.2.1", "expense", False, False),
+    ("account_template_4_1_0_fr", "4.1.0", "revenue", False, True),
+    ("account_template_4_1_1_fr", "4.1.1", "revenue", False, False),
+    ("account_template_5_1_1_fr", "5.1.1", "expense", False, False),
+    ("account_template_6_3_0_fr", "6.3.0", None, False, True),
+    ("account_template_6_3_6_fr", "6.3.6", None, False, False),
+)
+
+
+def type_de(base, genre):
+    """Un type de compte dont seul le drapeau `genre` est vrai."""
+    t = base.creer("account.account.type")
+    for g in GENRES:
+        setattr(t, g, g == genre)
+    return t
+
+
+def creer_plan(base, societe):
+    """Les comptes de PLAN pour `societe`, chacun relié à son modèle."""
+    for xml_id, code, genre, tiers, ferme in PLAN:
+        modele = base.xml.get(f"account.{xml_id}") if xml_id else None
+        compte = base.creer(
+            "account.account",
+            company=societe,
+            type=type_de(base, genre),
+            party_required=tiers,
+            code=code,
+            name=code,
+            template=modele,
+            closed=ferme,
+        )
+        if code == "6.3.0":
+            base.parent_taxes = compte
+        if code.startswith("6.3.") and code != "6.3.0":
+            compte.parent = base.parent_taxes
+
+
 def faux_proteus(base):
     class Model:
         @staticmethod
@@ -186,45 +241,7 @@ def faux_proteus(base):
                 "account.create_chart",
                 "create_account",
             ):
-                c = self.form.company
-                types = {}
-                for genre in ("receivable", "payable", "revenue", "expense"):
-                    t = Form()
-                    for g in ("receivable", "payable", "revenue", "expense"):
-                        setattr(t, g, g == genre)
-                    types[genre] = t
-                rien = Form()
-                for g in ("receivable", "payable", "revenue", "expense"):
-                    setattr(rien, g, False)
-                base.creer("account.account", company=c, type=rien, code="1")
-                # Un compte client sans tiers exigé précède le bon : le
-                # domaine de l'assistant le refuserait.
-                base.creer(
-                    "account.account",
-                    company=c,
-                    type=types["receivable"],
-                    party_required=False,
-                    code="1.2",
-                )
-                for genre, tiers in (
-                    ("receivable", True),
-                    ("payable", True),
-                    ("revenue", False),
-                    ("expense", False),
-                ):
-                    base.creer(
-                        "account.account",
-                        company=c,
-                        type=types[genre],
-                        party_required=tiers,
-                        code=genre,
-                    )
-                base.creer(
-                    "account.account",
-                    company=c,
-                    type=rien,
-                    code=demo_data.TAX_ACCOUNT_CODE,
-                )
+                creer_plan(base, self.form.company)
                 for champ in (
                     "account_receivable",
                     "account_payable",
@@ -258,7 +275,17 @@ def nouvelle_base():
         demo_data.MOVE_SEQUENCE_TYPE: base.creer("ir.sequence.type"),
         demo_data.INVOICE_SEQUENCE_TYPE: base.creer("ir.sequence.type"),
     }
+    for xml_id, *_reste in PLAN:
+        if xml_id:
+            base.xml[f"account.{xml_id}"] = base.creer(
+                "account.account.template"
+            )
     return base
+
+
+def compte(base, code):
+    (trouve,) = [c for c in base.tables["account.account"] if c.code == code]
+    return trouve
 
 
 class TestDemo(unittest.TestCase):
@@ -273,6 +300,8 @@ class TestDemo(unittest.TestCase):
                 "company",
                 "chart",
                 "fiscal year 2031",
+                "TPS à payer",
+                "TVQ à payer",
                 "TPS 5 %",
                 "TVQ 9,975 %",
             ],
@@ -293,8 +322,26 @@ class TestDemo(unittest.TestCase):
             taux,
             {"TPS 5 %": Decimal("0.05"), "TVQ 9,975 %": Decimal("0.09975")},
         )
-        for tax in base.tables["account.tax"]:
-            self.assertEqual(tax.invoice_account.code, "6.3.6")
+        comptes = {
+            t.name: (t.invoice_account.code, t.credit_note_account.code)
+            for t in base.tables["account.tax"]
+        }
+        self.assertEqual(
+            comptes,
+            {
+                "TPS 5 %": ("6.3.12", "6.3.12"),
+                "TVQ 9,975 %": ("6.3.13", "6.3.13"),
+            },
+        )
+        parent = compte(base, "6.3.0")
+        for code, nom in (
+            ("6.3.12", "TPS à payer"),
+            ("6.3.13", "TVQ à payer"),
+        ):
+            c = compte(base, code)
+            self.assertEqual(c.name, nom)
+            self.assertIs(c.parent, parent)
+            self.assertIs(c.type, parent.type)
         # Aucun type de séquence cherché par son nom traduisible.
         self.assertFalse(
             any(nom == "ir.sequence.type" for nom, _d in base.recherches)
@@ -310,13 +357,74 @@ class TestDemo(unittest.TestCase):
         base = nouvelle_base()
         Model, Wizard, config = faux_proteus(base)
         demo_data.populate(Model, Wizard, config, AUJOURD_HUI)
-        self.assertEqual(
-            base.proprietes["account_receivable"].code, "receivable"
-        )
+        self.assertEqual(base.proprietes["account_receivable"].code, "1.2.1")
         self.assertTrue(base.proprietes["account_receivable"].party_required)
+        self.assertEqual(base.proprietes["account_payable"].code, "2.1.1")
         self.assertEqual(
-            base.proprietes["category_account_revenue"].code, "revenue"
+            base.proprietes["category_account_revenue"].code, "4.1.1"
         )
+
+    def test_compte_de_charges_est_celui_des_achats(self):
+        # 2.2.1 « Charges à payer » vient avant 5.1.1 et son type porte
+        # « dépense » : le défaut se choisit par le modèle, pas par l'ordre.
+        base = nouvelle_base()
+        Model, Wizard, config = faux_proteus(base)
+        demo_data.populate(Model, Wizard, config, AUJOURD_HUI)
+        self.assertEqual(
+            base.proprietes["category_account_expense"].code, "5.1.1"
+        )
+        self.assertEqual(
+            base.configuration.default_category_account_expense.code, "5.1.1"
+        )
+
+    def test_relance_corrige_ce_qu_un_premier_passage_avait_mal_pose(self):
+        # Une base où le défaut de charges vaut 2.2.1 et où les deux taxes
+        # portent leurs montants sur 6.3.6.
+        base = nouvelle_base()
+        Model, Wizard, config = faux_proteus(base)
+        demo_data.populate(Model, Wizard, config, AUJOURD_HUI)
+        base.configuration.default_category_account_expense = compte(
+            base, "2.2.1"
+        )
+        for tax in base.tables["account.tax"]:
+            tax.invoice_account = tax.credit_note_account = compte(
+                base, "6.3.6"
+            )
+        fait = demo_data.populate(Model, Wizard, config, AUJOURD_HUI)
+        self.assertEqual(fait, ["TPS 5 % -> 6.3.12", "TVQ 9,975 % -> 6.3.13"])
+        self.assertEqual(
+            base.configuration.default_category_account_expense.code, "5.1.1"
+        )
+        codes = sorted(
+            t.invoice_account.code for t in base.tables["account.tax"]
+        )
+        self.assertEqual(codes, ["6.3.12", "6.3.13"])
+        self.assertEqual(len(base.tables["account.tax"]), 2)
+        self.assertEqual(
+            demo_data.populate(Model, Wizard, config, AUJOURD_HUI), []
+        )
+
+    def test_taxe_posee_ailleurs_gardee(self):
+        base = nouvelle_base()
+        Model, Wizard, config = faux_proteus(base)
+        demo_data.populate(Model, Wizard, config, AUJOURD_HUI)
+        autre = base.creer("account.account", code="9")
+        tps = base.tables["account.tax"][0]
+        tps.invoice_account = autre
+        demo_data.populate(Model, Wizard, config, AUJOURD_HUI)
+        self.assertIs(tps.invoice_account, autre)
+
+    def test_compte_de_taxe_present_repris(self):
+        base = nouvelle_base()
+        Model, Wizard, config = faux_proteus(base)
+        demo_data.populate(Model, Wizard, config, AUJOURD_HUI)
+        n = len(base.tables["account.account"])
+        tvq = compte(base, "6.3.13")
+        base.tables["account.tax"].clear()
+        fait = demo_data.populate(Model, Wizard, config, AUJOURD_HUI)
+        self.assertEqual(fait, ["TPS 5 %", "TVQ 9,975 %"])
+        self.assertEqual(len(base.tables["account.account"]), n)
+        self.assertIs(base.tables["account.tax"][1].invoice_account, tvq)
 
     def test_societe_existante_reprise(self):
         base = nouvelle_base()
@@ -347,10 +455,10 @@ class TestDemo(unittest.TestCase):
         fait = demo_data.populate(Model, Wizard, config, AUJOURD_HUI)
         self.assertNotIn("chart", fait)
         conf = base.configuration
-        self.assertEqual(conf.default_account_receivable.code, "receivable")
+        self.assertEqual(conf.default_account_receivable.code, "1.2.1")
         self.assertTrue(conf.default_account_receivable.party_required)
-        self.assertEqual(conf.default_account_payable.code, "payable")
-        self.assertEqual(conf.default_category_account_expense.code, "expense")
+        self.assertEqual(conf.default_account_payable.code, "2.1.1")
+        self.assertEqual(conf.default_category_account_expense.code, "5.1.1")
 
     def test_defaut_choisi_garde(self):
         base = nouvelle_base()

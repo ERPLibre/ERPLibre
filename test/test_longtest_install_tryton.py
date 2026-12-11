@@ -170,9 +170,13 @@ class LeCheminDuMenu(unittest.TestCase):
         self.assertIn("http://127.0.0.1:8000/", sonde[-1])
         tunnel = moniteur.guest_tunnel_argv(entree)
         self.assertIn("18000:127.0.0.1:8000", tunnel)
+        # « restart-relance-vraiment » tient par construction : la relance
+        # du suivi passe par run.py restart, qui remplace le processus même
+        # quand le serveur répond déjà.
         self.assertIn(
-            "script/tryton/run.py start", moniteur.restart_cmd_for(entree)
+            "script/tryton/run.py restart", moniteur.restart_cmd_for(entree)
         )
+        self.assertNotIn("run.py start", moniteur.restart_cmd_for(entree))
 
 
 class LesRegles(unittest.TestCase):
@@ -256,7 +260,7 @@ class LesRegles(unittest.TestCase):
     def test_the_demo_taxes_are_those_of_demo_data(self):
         lues = [
             {"name": nom, "rate": Decimal(str(taux)) + Decimal("0.0000")}
-            for nom, taux in demo_data.TAXES
+            for nom, taux, _code, _compte in demo_data.TAXES
         ]
         self.assertEqual([], tryton_long.taxes_manquantes(lues))
         premier = demo_data.TAXES[0][0]
@@ -265,7 +269,24 @@ class LesRegles(unittest.TestCase):
         self.assertEqual([premier], tryton_long.taxes_manquantes(faux))
         self.assertEqual(
             {Decimal("0.05"), Decimal("0.09975")},
-            {taux for _n, taux in demo_data.TAXES},
+            {taux for _n, taux, _c, _a in demo_data.TAXES},
+        )
+
+    def test_each_demo_tax_posts_to_its_own_account(self):
+        lues = [
+            {"name": nom, "invoice_account.": {"code": code, "id": i}}
+            for i, (nom, _t, code, _a) in enumerate(demo_data.TAXES)
+        ]
+        self.assertEqual([], tryton_long.taxes_mal_posees(lues))
+        self.assertEqual(
+            2, len({code for _n, _t, code, _a in demo_data.TAXES})
+        )
+        partage = [
+            dict(t, **{"invoice_account.": {"code": "6.3.6"}}) for t in lues
+        ]
+        self.assertEqual(
+            [nom for nom, *_r in demo_data.TAXES],
+            tryton_long.taxes_mal_posees(partage),
         )
 
     def test_the_fiscal_year_covers_the_day(self):

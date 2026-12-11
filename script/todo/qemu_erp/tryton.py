@@ -13,8 +13,9 @@ Ce module en tient la partie pure : une version offerte par série de cet
 épinglage, la commande de chacune, reconnue par égalité ; le refus d'un
 système, jugé par lib_tryton.system_support sur le système, sa version et
 son architecture ; la commande qui relance l'instance et celle qui en
-affiche l'identifiant ; les actions du suivi qu'une VM Tryton refuse. APP
-est son descripteur dans le registre script.todo.qemu_erp.
+affiche l'identifiant ; les actions du suivi qu'une VM Tryton refuse ; la
+RAM minimale de la VM. APP est son descripteur dans le registre
+script.todo.qemu_erp.
 
 Hors ligne, chaque téléchargement de l'installateur est un GET HTTPS que le
 cache de téléchargement garde et rejoue : la spec n'est pas refusée, et
@@ -24,11 +25,17 @@ dise avant de déployer.
 
 import functools
 import json
-import shlex
 import sys
 from pathlib import Path
 
-from script.todo.qemu_erp import APP_TRYTON, ErpApp, ErpVersion, t
+from script.todo.qemu_erp import (
+    APP_TRYTON,
+    ErpApp,
+    ErpVersion,
+    odoo_actions_refusal,
+    secrets_credentials_cmd,
+    t,
+)
 from script.tryton import lib_tryton
 
 # La racine du dépôt, quel que soit le répertoire courant.
@@ -133,46 +140,22 @@ def distro_refusal(distro, version="", arch=""):
 def restart_cmd(el_dir):
     """Relance l'instance depuis le clone `el_dir` de l'invité.
 
-    Sans clone, la commande échoue sans rien lancer. run.py start passe par
-    systemctl --user : l'instance survit à la fin de la session SSH."""
+    Sans clone, la commande échoue sans rien lancer. run.py restart passe
+    par systemctl --user restart : un nouveau processus principal même
+    quand le serveur répond déjà, et l'instance survit à la fin de la
+    session SSH. La commande rend 0 quand la page de sao répond ensuite."""
     return (
         f"cd {el_dir} || exit 1; "
-        f"{PYTHON} script/tryton/run.py start --instance {INSTANCE}"
+        f"{PYTHON} script/tryton/run.py restart --instance {INSTANCE}"
     )
 
 
-def credentials_cmd():
-    """Commande de l'invité qui affiche l'identifiant et le mot de passe
-    admin, lus dans SECRETS_FILE ; sans ce fichier, le dit et sort en 1.
-    Le mot de passe n'apparaît qu'à l'écran de l'invité, jamais sur l'hôte.
-    """
-    login = shlex.quote(f"{t('Login:')} {ADMIN_LOGIN}")
-    mdp = shlex.quote(t("Password:"))
-    absent = shlex.quote(
-        t("No %s: the Tryton install has not finished.") % SECRETS_FILE
-    )
-    return (
-        f'f="{SECRETS_FILE}"; '
-        f'if [ ! -r "$f" ]; then echo {absent}; exit 1; fi; '
-        f"echo {login}; "
-        f"printf '%s ' {mdp}; "
-        "sed -n 's/^ADMIN_PASSWORD=//p' \"$f\""
-    )
+# Affiche l'identifiant et le mot de passe admin, lus dans SECRETS_FILE.
+credentials_cmd = secrets_credentials_cmd("Tryton", SECRETS_FILE, ADMIN_LOGIN)
 
-
-def action_refusal(kind, parts):
-    """La raison de refuser l'action `kind` du suivi, ou une chaîne vide.
-
-    Une VM Tryton n'a ni base Odoo à restaurer ni dépendances Python
-    d'Odoo à mettre à jour ; la mise à jour du système et du dépôt git lui
-    sert, elle."""
-    if kind == "dbrestore":
-        return t("Tryton VM: no Odoo database to restore.")
-    if kind == "update" and "python" in (parts or ()):
-        return t(
-            "Tryton VM: the Python dependencies update is Odoo's; untick it."
-        )
-    return ""
+# Une VM Tryton n'a ni base Odoo à restaurer ni dépendances Python d'Odoo à
+# mettre à jour ; la mise à jour « git » se refuse par erplibre_venv.
+action_refusal = odoo_actions_refusal("Tryton")
 
 
 def web_hint(ssh, el_dir):
@@ -184,15 +167,16 @@ def web_hint(ssh, el_dir):
     ]
 
 
-def offline_files():
-    """Les fragments d'URL des archives épinglées de la série par défaut
-    que le cache doit avoir servies pour qu'une VM hors ligne s'installe :
-    sao, uv, nvm.sh et la roue de trytond. Le reste (Python d'uv, Node,
-    dépendances PyPI et npm) se résout par des index que seul un
-    déploiement en ligne remplit, et que le journal des manques nomme
-    après une coupure. Vide quand l'épinglage est illisible."""
+def offline_files(version=""):
+    """Les fragments d'URL des archives épinglées de la série `version`
+    (la série par défaut quand elle est vide) que le cache doit avoir
+    servies pour qu'une VM hors ligne s'installe : sao, uv, nvm.sh et la
+    roue de trytond. Le reste (Python d'uv, Node, dépendances PyPI et npm)
+    se résout par des index que seul un déploiement en ligne remplit, et
+    que le journal des manques nomme après une coupure. Vide quand
+    l'épinglage est illisible ou ne porte pas la série."""
     pins, defaut = _pins()
-    pin = pins.get(defaut)
+    pin = pins.get(version or defaut)
     if not pin:
         return ()
     return (
@@ -201,6 +185,14 @@ def offline_files():
         f"/nvm/{pin['nvm_version']}/nvm.sh",
         f"/trytond-{pin['trytond']}-",
     )
+
+
+# RAM minimale de la VM, à laquelle raise_app_ram relève une VM plus
+# petite. Au repos, l'instance tient en environ 500 Mo (trytond ~100 Mo,
+# PostgreSQL ~140 Mo). Le pic de l'installation, trytond-admin puis npm
+# install, n'a pas de borne connue : 2 Go laissent PostgreSQL,
+# trytond-admin et npm tenir ensemble.
+MIN_RAM_MB = 2048
 
 
 APP = ErpApp(
@@ -222,4 +214,9 @@ APP = ErpApp(
     web_hint=web_hint,
     versions=versions,
     offline_files=offline_files,
+    min_ram_mb=MIN_RAM_MB,
+    # L'installateur ne demande que le python3 du système : ni
+    # .venv.erplibre, ni dépôt d'addons Odoo.
+    erplibre_venv=False,
+    clones_addons=False,
 )

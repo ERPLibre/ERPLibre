@@ -14,8 +14,8 @@ leur sha256. Ajouter une série plus tard, c'est une entrée de plus sous
 | Script | Rôle |
 |--------|------|
 | `install_native.py` | Installe une instance de développement : PostgreSQL, Python par uv, trytond et modules, Node par nvm, sao, données de démonstration, unité systemd utilisateur |
-| `run.py` | `start`, `stop`, `status`, `logs` d'une instance de développement |
-| `pin.py` | `show` l'épinglage, `update` trytond et sao à la dernière version de la série (à blanc sans `--apply`) |
+| `run.py` | `start`, `restart`, `stop`, `status`, `logs` d'une instance de développement ; `start` laisse en place un serveur qui répond déjà, `restart` remplace toujours le processus |
+| `pin.py` | `show` l'épinglage, `update` trytond et sao à la dernière version de la série, versions retirées écartées (à blanc sans `--apply`) |
 | `demo_data.py` | Données de démonstration par proteus, lancé par le Python de l'instance |
 | `lib_tryton.py` | Décisions pures : épinglage, systèmes acceptés, configuration rendue |
 | `units.py` | Rendu pur de l'unité systemd utilisateur |
@@ -35,7 +35,10 @@ système est refusé avant toute écriture, avec la raison.
 Les étapes, chacune constatée avant d'agir (relancer reprend où une
 installation s'est arrêtée, et ne refait rien sur une installation finie) :
 
-1. vérifications : système, systemd, registre des instances ;
+1. vérifications : système, systemd, registre des instances, le port libre
+   sur `127.0.0.1` (sauf quand l'unité de l'instance le tient), et le
+   registre ignoré par git par `/private/tryton/` dans le `.gitignore`
+   racine ;
 2. paquets apt : `postgresql`, `libpq5`, `curl`, `ca-certificates`,
    `xz-utils` ;
 3. rôle et base PostgreSQL `tryton_<instance>` ;
@@ -54,7 +57,14 @@ installation s'est arrêtée, et ne refait rien sur une installation finie) :
 10. données de démonstration : une société de démonstration en CAD, le
     plan comptable universel en français, l'exercice de l'année civile
     courante et ses périodes mensuelles, et les taxes TPS 5 % et TVQ
-    9,975 % (`--no-demo` les saute) ;
+    9,975 %, chacune sur son compte, « TPS à payer » (6.3.12) et « TVQ à
+    payer » (6.3.13), sous le compte des impôts courants 6.3.0 du plan
+    (`--no-demo` les saute). Les comptes par défaut se choisissent par
+    l'identifiant XML de leur modèle : 1.2.1 clients, 2.1.1 fournisseurs,
+    4.1.1 produits et 5.1.1 charges des catégories de produits. Une
+    relance déplace une taxe restée sur le 6.3.6 partagé et un défaut de
+    charges resté sur 2.2.1 « Charges à payer », un passif, et garde tout
+    autre choix ;
 11. une unité systemd utilisateur, activée, et linger, pour que le serveur
     démarre avec la machine ; un serveur qui tourne redémarre quand ce
     passage a changé ses paquets, sao, sa configuration, le schéma de la
@@ -108,7 +118,19 @@ python3 script/tryton/pin.py update           # shows the change, exit 3
 python3 script/tryton/pin.py update --apply   # writes it
 ```
 
-`update` lit le dernier `trytond` de la série sur PyPI et la dernière `sao`
-sur `downloads.tryton.org`, vérifie que proteus et chaque module ont une
-version dans la série, et calcule la somme sha256 de la nouvelle archive de
-sao. `uv` et `nvm` se changent à la main, version et sha256 ensemble.
+`update` lit le dernier `trytond` de la série sur PyPI, versions retirées
+(« yanked ») écartées, et la dernière `sao` sur `downloads.tryton.org`,
+vérifie que proteus et chaque module ont une version dans la série, et
+calcule la somme sha256 de la nouvelle archive de sao. `uv` et `nvm` se
+changent à la main, version et sha256 ensemble.
+
+Node ne sert qu'au `npm install` de sao : c'est le navigateur qui exécute
+sao, et le `package.json` de sao ne fixe aucun `engines`. L'épinglage suit
+la ligne de Node en LTS active du [calendrier de
+publication](https://github.com/nodejs/Release) : Node 26 depuis le
+2026-10-28, Node 24 étant passé en maintenance le 2026-10-20. sao 8.0.14
+s'installe avec Node 26 et npm 12 (`npm install --production
+--legacy-peer-deps`) : chaque fichier que charge `index.html` est là, et
+aucun paquet de production n'a de script d'installation. Passer à une
+autre version majeure, c'est la même vérification, puis la valeur `node`
+de la série.

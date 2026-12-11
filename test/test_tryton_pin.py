@@ -20,6 +20,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 RACINE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RACINE))
@@ -127,6 +128,23 @@ class TestPin(Base):
         code, texte = self.lancer(FauxReseau("8.0.50", "8.0.40"), "show")
         self.assertEqual(code, 0)
         self.assertIn("8.0.50", texte)
+
+    def test_versions_retirees_ecartees(self):
+        donnees = {
+            "releases": {
+                "8.0.14": [{"yanked": False}],
+                "8.0.15": [{"yanked": True}, {"yanked": True}],
+                "8.0.16": [],
+                "8.0.17": [{"yanked": True}, {"yanked": False}],
+            }
+        }
+        reseau = pin.Network()
+        with mock.patch.object(
+            reseau, "_get", return_value=json.dumps(donnees).encode()
+        ):
+            versions = reseau.releases("trytond")
+        self.assertEqual(versions, ["8.0.14", "8.0.17"])
+        self.assertEqual(pin.latest_in_series(["8.0.14"], "8.0"), "8.0.14")
 
     def test_epinglage_illisible(self):
         self.json.write_text(json.dumps({"series": {}}))

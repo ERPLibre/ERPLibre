@@ -7,12 +7,13 @@
     python3 script/tryton/pin.py update [--series 8.0] [--apply]
 
 show dit l'épinglage de la série et les dernières versions publiées de
-trytond (PyPI) et de sao (downloads.tryton.org). update vise ces
-dernières versions : il vérifie que chaque module et proteus ont une
-version dans la série, télécharge l'archive de sao pour en calculer la
-somme sha256, et montre ce qui changerait ; --apply l'écrit dans
-conf/supported_version_tryton.json. Les outils partagés (uv, nvm) ne
-bougent pas ici : leur version et leur somme se changent à la main.
+trytond (PyPI, versions retirées écartées) et de sao
+(downloads.tryton.org). update vise ces dernières versions : il vérifie
+que chaque module et proteus ont une version dans la série, télécharge
+l'archive de sao pour en calculer la somme sha256, et montre ce qui
+changerait ; --apply l'écrit dans conf/supported_version_tryton.json.
+Les outils partagés (uv, nvm) ne bougent pas ici : leur version et leur
+somme se changent à la main.
 
 Codes de sortie : 0 rien à faire ou écrit, 1 refus, 2 épinglage
 illisible, 3 (PENDING) des changements montrés et non écrits.
@@ -66,6 +67,16 @@ def latest_in_series(versions, series):
     return max(found, key=_patch) if found else None
 
 
+def installable_versions(releases):
+    """Les versions de `releases` ({version: [fichiers]} du JSON de PyPI)
+    qui ont au moins un fichier non retiré (« yanked »)."""
+    return [
+        version
+        for version, files in releases.items()
+        if any(not (f or {}).get("yanked") for f in files or ())
+    ]
+
+
 def sao_versions(listing, series):
     """Versions de sao que nomme la page d'index de downloads.tryton.org."""
     pattern = r"tryton-sao-(%s\.[0-9]+)\.tgz(?![.\w])" % re.escape(series)
@@ -81,12 +92,17 @@ class Network:
             return resp.read()
 
     def releases(self, name):
-        """Versions publiées de la distribution `name`, ou None."""
+        """Versions installables de la distribution `name`, ou None.
+
+        Une version retirée (« yanked », PEP 592 : tous ses fichiers le
+        sont) ou sans aucun fichier est écartée : pip ne la choisit pas
+        pour une contrainte « <série>.* », l'épingler la rendrait
+        introuvable."""
         try:
             data = json.loads(self._get(PYPI.format(name=name)))
         except (urllib.error.URLError, OSError, ValueError):
             return None
-        return list((data.get("releases") or {}).keys())
+        return installable_versions(data.get("releases") or {})
 
     def listing(self, series):
         """Page d'index des téléchargements de `series`, ou None."""

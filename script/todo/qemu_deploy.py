@@ -1156,12 +1156,18 @@ class QemuDeployMixin:
 
     def _qemu_print_recap(self, spec, existing):
         """État final soumis à approbation : tout ce qui va changer sur
-        l'hôte, y compris ce qui ne changera PAS (VM existantes)."""
+        l'hôte, y compris ce qui ne changera PAS (VM existantes).
+
+        La RAM d'une VM sous le minimum de son ERP y est d'abord relevée
+        (qemu_erp.raise_app_ram), et dite : le récapitulatif montre ce qui
+        sera créé."""
         from script.todo.deploy_form_lib import desktop_ram
 
         install = spec.get("install")
         branch = install["branch"] if install else None
         print(f"\n── {t('Final review before deployment')} ──")
+        for note in erp.ram_notes(erp.raise_app_ram(spec)):
+            print(f"  ⚠ {note}")
         print(f"  {t('VMs to create:')} {len(spec['vms'])}")
         for vm in spec["vms"]:
             # Le disque annoncé est celui qui sera réellement créé : ERPLibre
@@ -3511,8 +3517,11 @@ class QemuDeployMixin:
         bloc, et un « with » autour de deux cents lignes déjà indentées se
         relit mal. Une spec que le registre qemu_erp refuse (VM Dolibarr
         sur un système qui ne la reçoit pas, ou hors ligne) s'arrête avant
-        toute création, quelle que soit la voie qui l'a produite.
+        toute création, quelle que soit la voie qui l'a produite. La RAM
+        d'une VM sous le minimum de son ERP est relevée avant, et dite.
         """
+        for note in erp.ram_notes(erp.raise_app_ram(spec)):
+            print(f"  ⚠ {note}")
         refus = erp.install_refusals(spec)
         if refus:
             for ligne in refus:

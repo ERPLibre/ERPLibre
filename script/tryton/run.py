@@ -3,16 +3,21 @@
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
 """Lancer, arrêter, surveiller une instance Tryton de développement.
 
-    python3 script/tryton/run.py start  --instance tryton
-    python3 script/tryton/run.py stop   --instance tryton
+    python3 script/tryton/run.py start   --instance tryton
+    python3 script/tryton/run.py restart --instance tryton
+    python3 script/tryton/run.py stop    --instance tryton
     python3 script/tryton/run.py status [--instance tryton]
     python3 script/tryton/run.py logs   --instance tryton [--lines 40]
 
 Le serveur trytond d'une instance tourne dans une unité systemd --user
 qu'install_native.py a écrite et activée ; linger la relance au démarrage
-de la machine. start et stop passent par systemctl --user, status
-croise l'état de l'unité et la réponse de la page de sao, logs relit le
-fichier où l'unité écrit sa sortie.
+de la machine. start, restart et stop passent par systemctl --user,
+status croise l'état de l'unité et la réponse de la page de sao, logs
+relit le fichier où l'unité écrit sa sortie.
+
+start laisse en place un serveur qui répond déjà ; restart remplace
+toujours le processus, qu'il tourne ou non, puis attend la page de sao
+comme start.
 """
 
 import argparse
@@ -101,7 +106,19 @@ def cmd_start(inst, system, sleep=time.sleep):
     if state(inst, system) == "running":
         print(t("Already running: %s") % inst.url)
         return 0
-    code, out = system.call(systemctl("start", inst.unit))
+    return _launch(inst, system, "start", sleep)
+
+
+def cmd_restart(inst, system, sleep=time.sleep):
+    """systemctl --user restart : un nouveau processus principal, que
+    l'unité tourne ou non ; rend 0 quand la page de sao répond ensuite."""
+    return _launch(inst, system, "restart", sleep)
+
+
+def _launch(inst, system, verb, sleep):
+    """Lance `verb` (start ou restart) sur l'unité, puis attend la page de
+    sao START_TRIES fois au plus ; rend 0 quand elle répond, 1 sinon."""
+    code, out = system.call(systemctl(verb, inst.unit))
     if code:
         print(t("The unit does not start:"))
         print(out.strip())
@@ -156,7 +173,7 @@ def build_parser():
         description=__doc__,
     )
     sub = parser.add_subparsers(dest="action", required=True)
-    for action in ("start", "stop", "logs"):
+    for action in ("start", "restart", "stop", "logs"):
         p = sub.add_parser(action)
         p.add_argument("--instance", required=True)
         if action == "logs":
@@ -196,6 +213,8 @@ def main(argv=None, root=None, system=None, sleep=time.sleep):
         return cmd_logs(inst, args.lines)
     if args.action == "start":
         return cmd_start(inst, system, sleep)
+    if args.action == "restart":
+        return cmd_restart(inst, system, sleep)
     return cmd_stop(inst, system)
 
 

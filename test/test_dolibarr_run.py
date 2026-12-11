@@ -12,6 +12,8 @@ démarré, envoyé, interrogé. Ce qui se garde :
 - l'état se lit dans les pid de PHP-FPM et de nginx : un seul des deux
   vivant est « à moitié », un pid illisible est « inconnu », et un état
   inconnu refuse le démarrage ;
+- restart arrête puis relance une instance qui tourne : de nouveaux pid,
+  et rien de lancé tant que les anciens démons vivent ;
 - la page de connexion confirme la version servie (« Login @ 24.0.1 »).
 Le port libre et le schéma d'état à quatre valeurs (lancée, arrêtée, à
 moitié, inconnue) se vérifient dans test_erp_common_process.
@@ -24,6 +26,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 RACINE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RACINE))
@@ -305,6 +308,47 @@ class TestStopStatus(Banc):
         self.assertNotIn(run_mod.t("Stopped: %s") % "erp", sortie)
 
 
+class TestRestart(Banc):
+    def pids(self):
+        return tuple(
+            int((self.run_dir / f).read_text())
+            for f in ("php-fpm.pid", "nginx.pid")
+        )
+
+    def test_restart_replaces_a_running_instance(self):
+        self.lancer("start", "--instance", "erp")
+        avant = self.pids()
+        code, sortie = self.lancer("restart", "--instance", "erp")
+        self.assertEqual(code, 0, sortie)
+        apres = self.pids()
+        self.assertTrue(set(avant).isdisjoint(apres))
+        self.assertTrue(set(apres) <= self.sys.vivants)
+        self.assertIn((avant[0], run_mod.signal.SIGQUIT), self.sys.envoyes)
+        self.assertNotIn(run_mod.t("Already running: %s") % "", sortie)
+
+    def test_restart_starts_a_stopped_instance(self):
+        code, _sortie = self.lancer("restart", "--instance", "erp")
+        self.assertEqual(code, 0)
+        self.assertTrue(set(self.pids()) <= self.sys.vivants)
+
+    def test_daemons_that_do_not_exit_launch_nothing(self):
+        self.lancer("start", "--instance", "erp")
+        avant = self.pids()
+        self.sys.kill = lambda pid, sig: self.sys.envoyes.append((pid, sig))
+        self.sys.call = lambda argv: (0, "")
+        with mock.patch.object(run_mod.time, "sleep") as dort:
+            code, _sortie = self.lancer("restart", "--instance", "erp")
+        self.assertEqual(code, 1)
+        self.assertEqual(self.pids(), avant)
+        self.assertEqual(dort.call_count, run_mod.STOP_TRIES)
+
+    def test_restart_refuses_an_unknown_state(self):
+        (self.run_dir / "nginx.pid").write_bytes(b"\xff\xfe")
+        code, _sortie = self.lancer("restart", "--instance", "erp")
+        self.assertEqual(code, 1)
+        self.assertEqual(self.sys.lances, [])
+
+
 class TestLogs(Banc):
     def test_logs_shows_the_tail_of_each_log(self):
         (self.run_dir / "nginx-error.log").write_text(
@@ -410,6 +454,15 @@ class TestConteneurs(BancConteneur):
         self.assertIn(["podman", "start", *NOMS], self.moteur())
         self.assertIn("24.0.0", sortie)
         self.assertIn("http://127.0.0.1:8081", sortie)
+
+    def test_restart_stops_then_starts_every_container(self):
+        self.sys.conteneurs = {nom: "running" for nom in NOMS}
+        code, sortie = self.lancer("restart", "--instance", "ctr")
+        self.assertEqual(code, 0, sortie)
+        moteur = self.moteur()
+        arret = moteur.index(["podman", "stop", *reversed(NOMS)])
+        self.assertGreater(moteur.index(["podman", "start", *NOMS]), arret)
+        self.assertEqual(set(self.sys.conteneurs.values()), {"running"})
 
     def test_stop_stops_cron_then_the_site_then_the_database(self):
         self.sys.conteneurs = {nom: "running" for nom in NOMS}

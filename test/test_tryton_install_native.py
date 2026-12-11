@@ -53,6 +53,7 @@ FAITS = {
     "user": "dev",
     "uid": 1000,
     "registry_committable": False,
+    "port_free": lambda port: True,
 }
 
 
@@ -93,9 +94,12 @@ class Systeme:
         self.admin_stdin = "absent"
         self.admin_argvs = []
         self.urls = {}
+        self.unite_active = False
 
     def repondre(self, argv, cwd=None, env=None, stdin=None):
         joint = " ".join(argv)
+        if "--user" in argv and "is-active" in argv:
+            return (0, "") if self.unite_active else (3, "")
         if argv[0] == "dpkg-query":
             ok = argv[-1] in self.paquets
             return (0, "install ok installed") if ok else (1, "")
@@ -314,6 +318,29 @@ class TestRefus(Base):
         self.assertEqual(runner.lances, [])
         self.assertIn("autre", self.texte)
         self.assertEqual(self.installer("--port", "8001")[0], 0, self.texte)
+
+    def test_port_pris_par_un_autre_serveur(self):
+        code, runner = self.installer(faits={"port_free": lambda p: False})
+        self.assertEqual(code, 1)
+        self.assertEqual(runner.lances, [])
+        self.assertIn("8000", self.texte)
+        self.assertIn("127.0.0.1", self.texte)
+
+    def test_port_tenu_par_l_unite_de_l_instance(self):
+        # Relance d'une installation dont le serveur tourne : le port pris
+        # est le sien.
+        self.systeme.unite_active = True
+        code, _runner = self.installer(faits={"port_free": lambda p: False})
+        self.assertEqual(code, 0, self.texte)
+
+    def test_le_refus_git_nomme_le_gitignore_racine(self):
+        code, _runner = self.installer(faits={"registry_committable": True})
+        self.assertEqual(code, 1)
+        dossier = os.path.dirname(lib_tryton.REGISTRY)
+        self.assertIn(f"/{dossier}/", self.texte)
+        self.assertNotIn("private/.gitignore", self.texte)
+        lignes = (RACINE / ".gitignore").read_text().splitlines()
+        self.assertIn(f"/{dossier}/", lignes)
 
     def test_saisies_invalides(self):
         for argv in (
