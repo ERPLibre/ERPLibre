@@ -24,9 +24,10 @@ contacts the engine's forge. The engine is fetched by:
 ```
 
 The script fetches the engine alone, at the pinned revision, through Google
-Repo. Its three guards run before any side effect — git daemon, manifest
+Repo. Three guards run before any side effect — git daemon, manifest
 merge, `.repo/` — and only read, so a refusal leaves nothing behind. They
-all speak in the same run: one run names every refusal.
+all speak in the same run: one run names every refusal. A fourth one runs
+after `repo init`, right before `repo sync`: see below.
 
 - `.venv.erplibre/bin/repo` missing or not executable: it names
   `./script/install/install_git_repo.sh`;
@@ -46,15 +47,17 @@ names what occupies it.
 Its exit code is `3` when a folder that Google Repo did not lay out occupies
 the engine's path, `2` without a readable declaration of the engine, and
 `1` for the other refusals. Past the guards, it is that of the manifest
-merge, `repo init` or `repo sync`, whichever fails first.
+merge or of `repo init`, whichever fails first, then `1` when the shrink
+guard refuses, then that of `repo sync`.
 
-The guards never delete nor move anything. Google Repo, however, aligns
+The guards never delete nor move anything. Google Repo aligns
 `.repo/project.list` with the merged manifest on every sync, this one
-included: a project that manifest no longer names loses its tree if the
-tree is clean — its objects stay under `.repo/projects/` — and makes the
-sync fail, naming it, if it carries changes. The script merges the same
-manifests as `./script/manifest/update_manifest_local_dev.sh`, plus the
-engine.
+included, and deletes the tree of a project that manifest no longer names.
+The shrink guard, shared with the other `update_manifest_*.sh` scripts,
+reads that list after `repo init` and refuses (code `1`) a sync that would
+delete one: it names each such project and stops before `repo sync`, so
+nothing is deleted. The script merges the same manifests as
+`./script/manifest/update_manifest_local_dev.sh`, plus the engine.
 
 Moving the pin forward is a deliberate gesture: a new SHA in the manifest,
 reviewed and committed.
@@ -74,7 +77,9 @@ list lacks `setops`, on an ERPLibre branch that has no
 `--with_new_manifest` and without `--with_setops`. Google Repo deletes
 every file of the tree, those the engine's `.gitignore` hides included;
 only the targets of the `instance` and `underlay.yml` links survive, since
-they live outside it.
+they live outside it. The `update_manifest_*.sh` scripts refuse such a sync
+with their shrink guard; a `repo sync` run without them, `make repo_sync`
+included, does not.
 The following merges then leave the engine out: the station is no longer
 opted in, and `./script/manifest/update_manifest_local_setops.sh` opts it
 back in.

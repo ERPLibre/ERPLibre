@@ -1837,6 +1837,45 @@ class TestGitRepoFreezeEntries(unittest.TestCase):
             self.menu.t("follows the branches"),
         )
 
+    def test_the_setops_engine_pin_does_not_freeze_the_checkout(self):
+        """Le manifeste du moteur Set-OPS l'épingle toujours sur un commit :
+        compté, il ferait passer pour gelé un checkout en mode branches. Il
+        sort des épinglés ET du total ; un vrai gel reste « frozen »."""
+        import tempfile
+
+        from script.git import repo_state
+
+        moteur = (
+            f'  <project name="m" path="private/repo/Moteur-Invente"'
+            f' revision="{self.SHA}" groups="setops"/>\n'
+        )
+        branches = (
+            "<manifest>\n"
+            '  <project name="a" path="x/a" revision="18.0"/>\n'
+            '  <project name="b" path="x/b" revision="18.0"/>\n'
+            f"{moteur}</manifest>\n"
+        )
+        gele = (
+            "<manifest>\n"
+            f'  <project name="a" path="x/a" revision="{self.SHA}"/>\n'
+            '  <project name="b" path="x/b" revision="18.0"/>\n'
+            f"{moteur}</manifest>\n"
+        )
+        with tempfile.TemporaryDirectory() as dossier:
+            self._manifeste(dossier, branches)
+            etat = self.menu.etat_manifeste_local(dossier)
+            mode, _detail = repo_state.mode_du_checkout(dossier)
+        self.assertEqual(etat, (0, 2))
+        self.assertEqual(
+            self.menu.libelle_mode(etat), self.menu.t("follows the branches")
+        )
+        self.assertEqual(mode, "branches")
+        with tempfile.TemporaryDirectory() as dossier:
+            self._manifeste(dossier, gele)
+            self.assertEqual(self.menu.etat_manifeste_local(dossier), (1, 2))
+            mode, _detail = repo_state.mode_du_checkout(dossier)
+        self.assertEqual(mode, "frozen")
+
     def test_header_counts_the_active_version_files_only(self):
         import os
         import tempfile

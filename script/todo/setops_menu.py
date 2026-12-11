@@ -1578,7 +1578,7 @@ class SetopsMenuMixin:
         apres = engine.reecrire_revision(avant, pointe)
         if apres is None:
             print(
-                f"  ✗ {t('the manifest does not carry exactly one revision')}"
+                "  ✗ " + t("the manifest has no single setops project with a revision")
             )
             return
         try:

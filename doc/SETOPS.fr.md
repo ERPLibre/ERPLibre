@@ -25,10 +25,11 @@ rapatrie par :
 ```
 
 Le script rapatrie le moteur seul, à la révision épinglée, par Google Repo.
-Ses trois gardes passent avant tout effet de bord — démon git, fusion des
+Trois gardes passent avant tout effet de bord — démon git, fusion des
 manifestes, `.repo/` — et ne font que lire : un refus ne laisse rien
 derrière lui. Toutes parlent dans la même exécution : un seul lancement
-nomme chaque refus.
+nomme chaque refus. Une quatrième passe après `repo init`, juste avant
+`repo sync` : voir plus bas.
 
 - `.venv.erplibre/bin/repo` absent ou non exécutable : il nomme
   `./script/install/install_git_repo.sh` ;
@@ -49,15 +50,18 @@ installé, qui nomme ce qui l'occupe.
 Son code de sortie est `3` quand un dossier que Google Repo n'a pas posé
 occupe le chemin du moteur, `2` sans déclaration lisible du moteur, et `1`
 pour les autres refus. Les gardes passées, c'est celui de la fusion des
-manifestes, de `repo init` ou de `repo sync`, le premier qui échoue.
+manifestes ou de `repo init`, le premier qui échoue, puis `1` quand la garde
+de rétrécissement refuse, puis celui de `repo sync`.
 
-Les gardes ne suppriment ni ne déplacent jamais rien. Google Repo, lui,
-aligne `.repo/project.list` sur le manifeste fusionné à chaque sync, celui-ci
-compris : un projet que ce manifeste ne nomme plus perd son arbre si
-l'arbre est propre — ses objets restent sous `.repo/projects/` — et fait
-échouer le sync, en le nommant, s'il porte des modifications. Le script
-fusionne les mêmes manifestes que
-`./script/manifest/update_manifest_local_dev.sh`, plus le moteur.
+Les gardes ne suppriment ni ne déplacent jamais rien. Google Repo aligne
+`.repo/project.list` sur le manifeste fusionné à chaque sync, celui-ci
+compris, et supprime l'arbre d'un projet que ce manifeste ne nomme plus. La
+garde de rétrécissement, commune aux autres scripts `update_manifest_*.sh`,
+lit cette liste après `repo init` et refuse (code `1`) un sync qui en
+supprimerait un : elle nomme chacun de ces projets et arrête avant
+`repo sync`, si bien que rien n'est supprimé. Le script fusionne les mêmes
+manifestes que `./script/manifest/update_manifest_local_dev.sh`, plus le
+moteur.
 
 Faire avancer l'épingle est un geste délibéré : un nouveau SHA dans le
 manifeste, relu et commité.
@@ -78,7 +82,10 @@ dont la liste n'a pas `setops`, sur une branche d'ERPLibre qui n'a pas
 `--with_new_manifest` et sans `--with_setops`. Google Repo supprime
 chaque fichier de l'arbre, ceux que cache le `.gitignore` du moteur
 compris ; seules les cibles des liens `instance` et `underlay.yml`
-survivent, parce qu'elles vivent hors de lui.
+survivent, parce qu'elles vivent hors de lui. Les scripts
+`update_manifest_*.sh` refusent un tel sync par leur garde de
+rétrécissement ; un `repo sync` lancé sans eux, `make repo_sync` compris, ne
+le refuse pas.
 Les fusions suivantes laissent alors le moteur de côté : le poste n'est
 plus opté, et `./script/manifest/update_manifest_local_setops.sh` l'opte
 de nouveau.

@@ -3455,9 +3455,12 @@ def pose_erplibre(eco, hote_autorite, voie=""):
 # L'INSTALLATION D'ERPLIBRE, VOIE « ssh ». La commande est celle que le menu
 # de todo envoie à une VM, prise telle quelle : deux copies d'une chaîne
 # d'installation divergent, et c'est la copie du banc qui resterait verte
-# pendant que le produit casse. En `prod` : /opt/erplibre et son service.
-# La branche est celle de PRODUCTION : le banc prouve ce qu'un client
-# installerait, pas une branche de travail.
+# pendant que le produit casse. Elle installe la branche `master` d'ERPLibre
+# et ses dépôts d'addons sur leurs branches, comme une VM du menu QEMU.
+# « prod » y désigne /opt/erplibre et son service, pas les commits gelés de
+# manifest/ : le banc ne prouve pas le gel de production. Le prouver
+# changerait qemu_deploy._qemu_erplibre_remote_cmd, et non le banc : FREEZE=1
+# en argument de make, le Makefile remettant EL_FREEZE à 0 sans lui.
 BRANCHE_ERPLIBRE = "master"
 DELAI_INSTALLATION_ERPLIBRE = 3 * 3600
 CIBLE_INSTALLATION_ERPLIBRE = "installer-erplibre"

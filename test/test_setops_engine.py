@@ -1156,6 +1156,32 @@ class TestReecrireLaRevision(unittest.TestCase):
         deux = projet() + projet(chemin="private/repo/Autre-Invente")
         self.assertIsNone(engine.reecrire_revision(manifeste(deux), self.NEUF))
 
+    def test_a_freeze_revision_does_not_block_the_advance(self):
+        """« freeze-revision » n'est pas la révision : il reste tel quel, et
+        seule l'épingle du moteur avance."""
+        gel = "1" * 40
+        texte = manifeste(
+            projet().replace("/>", f' freeze-revision="{gel}"/>', 1)
+        )
+        neuf = engine.reecrire_revision(texte, self.NEUF)
+        self.assertIsNotNone(neuf)
+        self.assertEqual(texte.replace(SHA_INVENTE, self.NEUF), neuf)
+        self.assertIn(f'freeze-revision="{gel}"', neuf)
+
+    def test_a_revision_in_a_comment_or_another_group_stays(self):
+        """Un projet en commentaire, ou d'un autre groupe, n'est pas le
+        moteur : son « revision » ne compte pas, et ne change pas."""
+        autre = "2" * 40
+        commente = f'  <!-- <project name="x" revision="{autre}"/> -->\n'
+        voisin = projet(
+            chemin="depots/Voisin-Invente", revision=autre, groups="base"
+        )
+        texte = manifeste(commente + voisin + projet())
+        neuf = engine.reecrire_revision(texte, self.NEUF)
+        self.assertIsNotNone(neuf)
+        self.assertEqual(texte.replace(SHA_INVENTE, self.NEUF), neuf)
+        self.assertEqual(2, neuf.count(autre))
+
 
 class TestLireLeRetardSurLaForge(unittest.TestCase):
     """Le retard se lit, puis le journal se lit — et le second exige que les

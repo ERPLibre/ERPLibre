@@ -30,14 +30,17 @@ These functions work on text only:
   invented name directly under the parent, since a `folder/` rule only
   applies to a folder and git cannot tell that a path missing from the disk
   is one: the probe answers on a fresh clone too;
-- `reecrire_revision(texte, sha)`: the manifest with the revision replaced,
-  for the deliberate gesture of advancing the pin. ONE attribute changes and
-  the rest of the file comes back byte for byte, comments included — they
-  carry the reason for the pin, and a rewrite through an XML serializer would
-  lose or reformat them. Refuses anything but a full SHA, and refuses a text
-  that does not carry exactly one revision: none, and there is nothing to
-  replace; several, and one cannot tell which. The commit stays the
-  operator's; nothing here writes a file.
+- `reecrire_revision(texte, sha)`: the manifest with the engine's revision
+  replaced, for the deliberate gesture of advancing the pin. ONE attribute
+  changes and the rest of the file comes back byte for byte, comments
+  included — they carry the reason for the pin, and a rewrite through an XML
+  serializer would lose or reformat them. `manifest_freeze.rewrite` does the
+  edit: a `freeze-revision`, a project in a comment or a project of another
+  group is left as is. Refuses anything but a full SHA, and refuses a text
+  that does not declare exactly one project of the `setops` group with a
+  `revision`: without a revision there is nothing to replace; with two such
+  projects one cannot tell which. The commit stays the operator's; nothing
+  here writes a file.
 
 The others read the disk or run `git`, and never raise: an unknown verdict
 is `None` — or the `inconnue` relation — and the caller decides what to

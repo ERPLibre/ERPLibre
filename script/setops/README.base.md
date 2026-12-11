@@ -35,14 +35,17 @@ These functions work on text only:
   invented name directly under the parent, since a `folder/` rule only
   applies to a folder and git cannot tell that a path missing from the disk
   is one: the probe answers on a fresh clone too;
-- `reecrire_revision(texte, sha)`: the manifest with the revision replaced,
-  for the deliberate gesture of advancing the pin. ONE attribute changes and
-  the rest of the file comes back byte for byte, comments included — they
-  carry the reason for the pin, and a rewrite through an XML serializer would
-  lose or reformat them. Refuses anything but a full SHA, and refuses a text
-  that does not carry exactly one revision: none, and there is nothing to
-  replace; several, and one cannot tell which. The commit stays the
-  operator's; nothing here writes a file.
+- `reecrire_revision(texte, sha)`: the manifest with the engine's revision
+  replaced, for the deliberate gesture of advancing the pin. ONE attribute
+  changes and the rest of the file comes back byte for byte, comments
+  included — they carry the reason for the pin, and a rewrite through an XML
+  serializer would lose or reformat them. `manifest_freeze.rewrite` does the
+  edit: a `freeze-revision`, a project in a comment or a project of another
+  group is left as is. Refuses anything but a full SHA, and refuses a text
+  that does not declare exactly one project of the `setops` group with a
+  `revision`: without a revision there is nothing to replace; with two such
+  projects one cannot tell which. The commit stays the operator's; nothing
+  here writes a file.
 
 The others read the disk or run `git`, and never raise: an unknown verdict
 is `None` — or the `inconnue` relation — and the caller decides what to
@@ -550,14 +553,18 @@ Ces fonctions ne travaillent que sur du texte :
   règle `dossier/` ne vaut que pour un dossier et que git ne sait pas qu'un
   chemin absent du disque en est un : la sonde répond aussi sur un clone
   neuf ;
-- `reecrire_revision(texte, sha)` : le manifeste avec la révision remplacée,
-  pour le geste délibéré de faire avancer l'épingle. UN attribut change, le
-  reste du fichier revient octet pour octet, commentaires compris — ils
-  portent la raison de l'épingle, et une réécriture par sérialisation XML les
-  perdrait ou les reformaterait. Refuse tout ce qui n'est pas un SHA complet,
-  et refuse un texte qui ne porte pas exactement une révision : zéro, il n'y
-  a rien à remplacer ; plusieurs, on ne saurait laquelle. Le commit reste
-  celui de l'exploitant ; rien ici n'écrit de fichier.
+- `reecrire_revision(texte, sha)` : le manifeste avec la révision du moteur
+  remplacée, pour le geste délibéré de faire avancer l'épingle. UN attribut
+  change, le reste du fichier revient octet pour octet, commentaires
+  compris — ils portent la raison de l'épingle, et une réécriture par
+  sérialisation XML les perdrait ou les reformaterait.
+  `manifest_freeze.rewrite` fait la retouche : un `freeze-revision`, un
+  projet en commentaire ou un projet d'un autre groupe reste tel quel.
+  Refuse tout ce qui n'est pas un SHA complet, et refuse un texte qui ne
+  déclare pas exactement un projet du groupe `setops` avec une `revision` :
+  sans révision, il n'y a rien à remplacer ; avec deux tels projets, on ne
+  saurait lequel. Le commit reste celui de l'exploitant ; rien ici n'écrit
+  de fichier.
 
 Les autres lisent le disque ou lancent `git`, et ne lèvent jamais : un
 verdict inconnu vaut `None` — ou la relation `inconnue` —, et l'appelant

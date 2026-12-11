@@ -40,6 +40,8 @@ import sys
 import xml.etree.ElementTree as ET
 from typing import NamedTuple
 
+from script.git import manifest_freeze
+
 MANIFEST = os.path.join("manifest", "git_manifest_setops.xml")
 
 # Le nom de l'entrée de menu qui fait avancer l'épingle. Aucune ligne de l'écran
@@ -537,22 +539,31 @@ def journal(moteur, depuis, jusqu_a):
 
 
 def reecrire_revision(texte, sha):
-    """Le manifeste avec la révision remplacée par `sha`, ou None.
+    """Le manifeste avec la révision du moteur remplacée par `sha`, ou None.
 
     CHIRURGICAL : un seul attribut change, et tout le reste du fichier — y
     compris les commentaires, qui portent la raison de l'épingle — est rendu
     octet pour octet. Une réécriture par sérialisation XML les perdrait, ou les
-    reformaterait.
+    reformaterait. `manifest_freeze.rewrite` fait la retouche : il ne lit que
+    les balises `<project>` hors commentaire, et distingue « revision » de
+    « freeze-revision ».
 
     Rend None plutôt qu'un fichier douteux quand le SHA n'est pas un SHA complet
     — une branche ou un SHA court nomme autre chose demain — ou quand le texte
-    ne porte pas EXACTEMENT une révision : zéro, il n'y a rien à remplacer ;
-    plusieurs, on ne saurait laquelle.
+    ne porte pas EXACTEMENT un projet du groupe `setops` avec une « revision » :
+    sans révision, il n'y a rien à remplacer ; deux projets, on ne saurait
+    lequel.
     """
     if not is_pinned(sha or ""):
         return None
-    prises = list(re.finditer(r'revision="([^"]*)"', texte or ""))
-    if len(prises) != 1:
+    moteurs = [
+        attrs
+        for _, _, attrs in manifest_freeze.iter_projects(texte or "")
+        if GROUP in groups_of(attrs.get("groups"))
+    ]
+    if len(moteurs) != 1 or "revision" not in moteurs[0]:
         return None
-    prise = prises[0]
-    return texte[: prise.start(1)] + sha + texte[prise.end(1) :]
+    attrs = moteurs[0]
+    cle = manifest_freeze.project_key(attrs.get("name"), attrs.get("path"))
+    neuf, _changees = manifest_freeze.rewrite(texte, revisions={cle: sha})
+    return neuf

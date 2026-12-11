@@ -34548,9 +34548,9 @@ TRANSLATIONS = {
         "fr": "Faire avancer l'épingle vers {sha} ? (o/N) : ",
         "en": "Advance the pin to {sha}? (y/N): ",
     },
-    "the manifest does not carry exactly one revision": {
-        "fr": "le manifeste ne porte pas exactement une révision",
-        "en": "the manifest does not carry exactly one revision",
+    "the manifest has no single setops project with a revision": {
+        "fr": "le manifeste n'a pas un seul projet setops avec une révision",
+        "en": "the manifest has no single setops project with a revision",
     },
     "the pin now reads": {
         "fr": "l'épingle porte désormais",
