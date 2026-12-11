@@ -25,6 +25,7 @@ sys.path.append(RACINE)
 from script.remote import deploy_target as D  # noqa: E402
 from script.todo import deploy_target_menu as M  # noqa: E402
 from script.todo.todo import TODO  # noqa: E402
+from script.todo.todo_i18n import t  # noqa: E402
 
 
 class EcranCase(unittest.TestCase):
@@ -54,6 +55,13 @@ class EcranCase(unittest.TestCase):
         )
         prefs.start()
         self.patches.append(prefs)
+        # HOME dans le temporaire : l'ajout d'une cible propose les alias de
+        # ~/.ssh/config, et celui de la personne qui lance la suite
+        # ajouterait une question que les réponses ne prévoient pas.
+        home = patch.dict(os.environ, {"HOME": self.tmp.name})
+        home.start()
+        self.patches.append(home)
+        self.ssh_config = os.path.join(self.tmp.name, ".ssh", "config")
         self.ecran = TODO.__new__(TODO)
 
     def tearDown(self):
@@ -105,6 +113,78 @@ class TestLEcranVide(EcranCase):
         )
         self.assertEqual(["essai"], D.names())
         self.assertEqual("essai", D.selected()["name"])
+
+
+class TestLesAliasDeSshConfig(EcranCase):
+    """L'adresse d'une cible neuve se choisit parmi les alias déclarés.
+
+    Les noms et adresses sont inventés (domaine .example, plage 192.0.2.0/24
+    réservée à la documentation).
+    """
+
+    CONFIG = (
+        "Host banc-essai\n"
+        "    HostName 192.0.2.20\n"
+        "    User testeur\n"
+        "    ProxyJump rebond-essai\n"
+    )
+
+    def setUp(self):
+        super().setUp()
+        self.ecrire_config(self.CONFIG)
+
+    def ecrire_config(self, texte):
+        os.makedirs(os.path.dirname(self.ssh_config), exist_ok=True)
+        with open(self.ssh_config, "w", encoding="utf-8") as fh:
+            fh.write(texte)
+
+    def reponses_avec_liste(self, choix, adresse=""):
+        """Le formulaire, plus la réponse à la liste des alias, posée À LA
+        PLACE de l'adresse quand un alias est choisi, juste AVANT sinon."""
+        reponses = self.formulaire("essai", adresse)
+        rang = [cle for cle, _ in M.CHAMPS].index("target")
+        if adresse:
+            reponses.insert(rang, choix)
+        else:
+            reponses[rang] = choix
+        return reponses
+
+    def test_a_number_takes_the_alias_alone(self):
+        """L'alias SEUL : ssh y lit compte et rebond, qu'un « user@hôte »
+        recopié perdrait."""
+        affiche = self.jouer("a", *self.reponses_avec_liste("1"), "0")
+        self.assertIn("banc-essai (192.0.2.20) [testeur]", affiche)
+        cible = D.load("essai")
+        self.assertEqual("banc-essai", cible["target"])
+        self.assertEqual("", cible["jump"])
+
+    def test_an_empty_answer_falls_back_to_typing(self):
+        affiche = self.jouer(
+            "a",
+            *self.reponses_avec_liste("", "compte@machine.example"),
+            "0",
+        )
+        self.assertEqual("compte@machine.example", D.load("essai")["target"])
+        self.assertNotIn(t("Invalid selection!"), affiche)
+
+    def test_an_alias_the_target_refuses_is_not_offered(self):
+        """« + » est hors du motif d'une adresse de cible : offert, il ne
+        serait refusé qu'une fois la fiche entière remplie."""
+        self.ecrire_config(
+            "Host vm-essai+rebond\n    HostName 192.0.2.21\n"
+        )
+        affiche = self.jouer(
+            "a", *self.formulaire("essai", "compte@machine.example"), "0"
+        )
+        self.assertNotIn("vm-essai+rebond", affiche)
+        self.assertEqual("compte@machine.example", D.load("essai")["target"])
+
+    def test_an_existing_address_is_not_offered_a_list(self):
+        """Vide garde l'adresse en place ; une liste l'en détournerait."""
+        D.save({"name": "essai", "target": "compte@un.example"})
+        affiche = self.jouer("m", "1", *self.formulaire("", ""), "0")
+        self.assertNotIn("banc-essai", affiche)
+        self.assertEqual("compte@un.example", D.load("essai")["target"])
 
 
 class TestChoisirUneCible(EcranCase):

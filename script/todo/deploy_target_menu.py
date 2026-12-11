@@ -13,6 +13,8 @@ numérotées qui se suivent invitent à retaper le numéro de la précédente ; 
 lettre dit « autre question ».
 """
 
+import os
+
 from script.remote import deploy_target, host_memory, host_probe
 from script.todo import deploy_verify
 from script.todo import devstack_report as R
@@ -189,6 +191,11 @@ class DeployTargetMenuMixin:
             if cle == "kind":
                 brouillon[cle] = _demander_genre(brouillon.get(cle, ""))
                 continue
+            if cle == "target" and not brouillon.get(cle):
+                alias = self._deploy_target_ssh_alias()
+                if alias:
+                    brouillon[cle] = alias
+                    continue
             brouillon[cle] = _demander(t(libelle), brouillon.get(cle, ""))
         try:
             ecrite = deploy_target.save(brouillon)
@@ -197,6 +204,32 @@ class DeployTargetMenuMixin:
             return
         print(f"\n✓ {t('Target saved: ')}{ecrite['name']}")
         self._deploy_target_after_save(nom, ecrite)
+
+    def _deploy_target_ssh_alias(self):
+        """Un alias de ~/.ssh/config choisi par numéro, ou « » pour taper.
+
+        Proposé seulement quand la fiche n'a pas encore d'adresse : sur une
+        fiche existante, une réponse vide garde l'adresse en place, et une
+        liste l'en détournerait. L'alias SEUL est retenu : ssh y lit
+        l'utilisateur, le port, la clé et le ProxyJump du bloc, que les
+        champs suivants, laissés vides, ne remplacent pas. Les alias que la
+        fiche refuserait ne sont pas offerts.
+        """
+        entrees = [
+            (alias, info)
+            for alias, info in self._ssh_config_entries(
+                os.path.expanduser("~/.ssh/config")
+            )
+            if deploy_target.accepts_target(alias)
+        ]
+        if not entrees:
+            return ""
+        print(f"\n   {t('Hosts from ~/.ssh/config')}")
+        print(f"   {t('Empty: type the address by hand.')}")
+        choisi = self._pick_ssh_config_host(
+            entrees, indent="   ", empty_ok=True
+        )
+        return choisi[0] if choisi else ""
 
     @staticmethod
     def _deploy_target_after_save(ancien, ecrite):

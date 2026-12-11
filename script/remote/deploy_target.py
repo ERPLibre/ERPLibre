@@ -236,6 +236,16 @@ def validate(target: dict) -> dict:
     return full
 
 
+def accepts_target(adresse: str) -> bool:
+    """Vrai si `adresse` passe le champ « target » de `validate`.
+
+    Sert à qui PROPOSE des adresses : un alias de ~/.ssh/config que la
+    fiche refuse, comme « vm+rebond », ne doit pas s'offrir, sans quoi le
+    refus ne tombe qu'une fois la fiche entière remplie.
+    """
+    return bool(SERVER_RE.match(adresse or ""))
+
+
 def validate_service(domain, admin_email) -> dict:
     """Le domaine servi et son courriel, validés SEULS.
 

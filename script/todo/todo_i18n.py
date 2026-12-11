@@ -8929,6 +8929,10 @@ TRANSLATIONS = {
         "fr": "Hôtes de ~/.ssh/config",
         "en": "Hosts from ~/.ssh/config",
     },
+    "Empty: type the address by hand.": {
+        "fr": "Vide : saisir l'adresse à la main.",
+        "en": "Empty: type the address by hand.",
+    },
     "Type a host or an IP": {
         "fr": "Saisir un hôte ou une IP",
         "en": "Type a host or an IP",

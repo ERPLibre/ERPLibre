@@ -15,8 +15,10 @@ Ce que ces tests gardent :
   est redemandé ;
 - une adresse invalide n'est jamais écrite : un « HostName » vide ou à deux
   mots fait refuser à ssh le fichier entier ;
-- le bloc ajouté garde la vérification de la clé d'hôte ; s'il est éclipsé
-  par un bloc plus haut, la cible tapée est rendue ;
+- le bloc ajouté ne désactive jamais la vérification de la clé d'hôte : il
+  la retient à la première connexion (accept-new), l'annonce avant de
+  l'écrire, et refuse ensuite qu'elle change ; s'il est éclipsé par un bloc
+  plus haut, la cible tapée est rendue ;
 - un alias existant tapé à la main, seul ou après « utilisateur@ », reste
   un alias et n'est pas recopié ;
 - un ~/.ssh/config qui n'est pas en UTF-8 n'est pas réécrit.
@@ -129,7 +131,10 @@ class SshTarget(unittest.TestCase):
         self.assertIn("HostName srv.exemple.test", contenu)
         self.assertIn("User ops", contenu)
         self.assertIn("Host banc-essai", contenu)
-        self.assertNotIn("StrictHostKeyChecking", contenu)
+        self.assertIn("StrictHostKeyChecking accept-new", sortie)
+        self.assertIn("StrictHostKeyChecking accept-new", contenu)
+        self.assertNotIn("StrictHostKeyChecking no", contenu)
+        self.assertNotIn("UserKnownHostsFile /dev/null", contenu)
 
     def test_ip_gets_a_name_and_a_typed_name_wins(self):
         self.assertEqual(

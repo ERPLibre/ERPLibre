@@ -2670,7 +2670,6 @@ class TODO(
         proxy_jump=None,
         identity_file=None,
         also_drop=(),
-        trust_any_host_key=True,
         host_keys=None,
         forward_agent=None,
         forwards=(),
@@ -2679,10 +2678,10 @@ class TODO(
 
         `host` peut être une liste de noms : ils partagent alors un seul bloc.
 
-        `trust_any_host_key` : désactive la vérification de la clé d'hôte.
-        Juste pour une VM, dont l'IP DHCP passe d'une machine à l'autre ;
-        faux pour une machine durable, où une clé changée doit alerter.
-        Un `host_keys` donné l'emporte : la posture décide alors seule.
+        `host_keys` : une clé de `_SSH_HOST_KEY_LINES`, le seul vocabulaire
+        de la clé d'hôte. None vaut « throwaway », juste pour une VM dont
+        l'IP DHCP passe d'une machine à l'autre ; une machine durable, où
+        une clé changée doit alerter, passe « accept-new » ou « strict ».
 
         `also_drop` : noms dont le bloc doit DISPARAÎTRE sans être réécrit.
         Sert quand une convention de nommage change : l'ancienne entrée ne
@@ -2699,11 +2698,11 @@ class TODO(
         toutes les identités de l'agent et un parc un peu fourni déclenche
         « Too many authentication failures » avant d'arriver à la bonne.
 
-        `host_keys`, `forward_agent` et `forwards` viennent d'une POSTURE.
-        Laissés à None, le bloc est identique au caractère près à celui qui
-        s'écrivait avant qu'ils existent : une machine déployée sans posture
-        ne doit pas changer de configuration parce que la notion est
-        apparue.
+        `forward_agent` et `forwards` viennent d'une POSTURE, `host_keys`
+        aussi quand l'appelant n'en fixe pas un lui-même. Laissés à None,
+        ils n'ajoutent au bloc que les lignes « throwaway » de la clé
+        d'hôte, sans ForwardAgent ni redirection : le bloc d'une machine
+        déployée sans posture ne dépend d'aucune posture.
 
         `forward_agent` À FAUX écrit un refus, il n'omet pas la ligne.
         OpenSSH ne transfère pas l'agent par défaut, donc omettre suffirait
@@ -2749,13 +2748,11 @@ class TODO(
             print(f"🗑  {t('Removed from ~/.ssh/config:')} {retires}")
             return
         block = f"Host {' '.join(names)}\n    HostName {ip}\n    User {user}\n"
-        if host_keys is not None:
-            block += self._SSH_HOST_KEY_LINES[host_keys]
-        elif trust_any_host_key:
-            # Sans posture, « throwaway » : des IP DHCP réutilisées entre VM
-            # feraient sinon échouer la connexion sur un changement de clé
-            # qui n'en est pas un.
-            block += self._SSH_HOST_KEY_LINES["throwaway"]
+        # Sans posture, « throwaway » : des IP DHCP réutilisées entre VM
+        # feraient sinon échouer la connexion sur un changement de clé qui
+        # n'en est pas un.
+        politique = "throwaway" if host_keys is None else host_keys
+        block += self._SSH_HOST_KEY_LINES[politique]
         if identity_file:
             # IdentitiesOnly : sans lui, IdentityFile s'AJOUTE aux clés de
             # l'agent au lieu de les remplacer, et le serveur coupe après
@@ -3911,11 +3908,13 @@ class TODO(
         return alias, user, hostname, alias, True
 
     @staticmethod
-    def _pick_ssh_config_host(entries, indent=""):
+    def _pick_ssh_config_host(entries, indent="", empty_ok=False):
         """Fait choisir un hôte parmi `entries` de `_ssh_config_entries`.
 
         Chaque ligne montre l'alias, son adresse quand elle diffère, et son
         utilisateur. Rend (alias, info), ou None sur une saisie hors liste.
+        `empty_ok` : une réponse vide rend None sans la dire invalide,
+        l'appelant offrant alors une autre voie.
         """
         print()
         for i, (host, info) in enumerate(entries, 1):
@@ -3924,6 +3923,8 @@ class TODO(
             desc = host + (f" ({hn})" if hn != host else "")
             print(f"{indent}[{i}] {desc}{f' [{u}]' if u else ''}")
         sel = input(t("Select SSH host number: ")).strip()
+        if empty_ok and not sel:
+            return None
         if not sel.isdigit() or not 1 <= int(sel) <= len(entries):
             print(t("Invalid selection!"))
             return None
@@ -4048,8 +4049,10 @@ class TODO(
         tapée. Un alias déjà déclaré est refusé plutôt que remplacé :
         `_write_ssh_config_entry` réécrit le bloc du même nom, et celui-ci
         appartient à quelqu'un d'autre. Le bloc est montré AVANT d'être
-        écrit, et garde la vérification de la clé d'hôte : une adresse tapée
-        à la main n'est pas une VM jetable.
+        écrit. Il retient la clé d'hôte à la première connexion
+        (« accept-new ») et refuse ensuite qu'elle change : une adresse
+        tapée à la main n'est pas une VM jetable, dont la clé change avec
+        l'IP réattribuée.
 
         Un bloc plus haut dans le fichier — « Host * » qui fixe un User —
         l'emporte sur celui qu'on ajoute en fin de fichier : ssh retient la
@@ -4088,7 +4091,10 @@ class TODO(
         print(f"    Host {alias}")
         print(f"        HostName {hostname}")
         print(f"        User {user}")
-        self._write_ssh_config_entry(alias, user, hostname, trust_any_host_key=False)
+        print("        StrictHostKeyChecking accept-new")
+        self._write_ssh_config_entry(
+            alias, user, hostname, host_keys="accept-new"
+        )
         resolu = self._ssh_resolve(alias)
         if resolu and (
             resolu.get("user") != user
