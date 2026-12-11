@@ -27,6 +27,10 @@ installed ERPLibre into ONE directory that installs without an index, for a
 hosting server that reads an application from a single repository. Freeze the
 checkout first: `make repo_configure_all FREEZE=1` puts every project on its
 frozen commit, and the build refuses a project that still follows its branch.
+The build reads the local manifest, not `manifest/`: without `--figer`, each
+project whose local manifest commit differs from the one `manifest/` freezes
+is named with a warning, and the build goes on; `--figer` follows
+`manifest/`.
 
 The directory holds the Odoo tree of the version, taken from each frozen
 commit with `git archive` (no `.git`, no uncommitted or ignored file) and
@@ -39,7 +43,12 @@ proof: a fresh venv installed with `--no-index --require-hashes` must
 initialise `base` in a throwaway database. Wheels built from source link the
 build host's libraries (libpq, libldap…): the target runs the same system.
 
-`--figer` runs the freeze first. `--detache <journal>` runs the build in its
+`--figer` runs the freeze first, behind the guards of
+`Git repository › Repo › Switch to production`, run in `.venv.erplibre`:
+nothing is frozen when `manifest/` freezes no commit, or when the sync would
+discard local commits that no branch holds — each such repository is named
+with `git -C <path> switch -c <branch>`, and a missing `.venv.erplibre` is a
+refusal too. `--detache <journal>` runs the build in its
 own session and follows the journal to the verdict: a dropped connection
 stops only the follow-up, and the same command resumes it. TODO runs both on
 the selected SSH target with `Deploy › SSH › Build the offline bundle`

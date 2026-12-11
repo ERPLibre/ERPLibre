@@ -58,6 +58,10 @@ installed ERPLibre into ONE directory that installs without an index, for a
 hosting server that reads an application from a single repository. Freeze the
 checkout first: `make repo_configure_all FREEZE=1` puts every project on its
 frozen commit, and the build refuses a project that still follows its branch.
+The build reads the local manifest, not `manifest/`: without `--figer`, each
+project whose local manifest commit differs from the one `manifest/` freezes
+is named with a warning, and the build goes on; `--figer` follows
+`manifest/`.
 
 The directory holds the Odoo tree of the version, taken from each frozen
 commit with `git archive` (no `.git`, no uncommitted or ignored file) and
@@ -70,7 +74,12 @@ proof: a fresh venv installed with `--no-index --require-hashes` must
 initialise `base` in a throwaway database. Wheels built from source link the
 build host's libraries (libpq, libldap…): the target runs the same system.
 
-`--figer` runs the freeze first. `--detache <journal>` runs the build in its
+`--figer` runs the freeze first, behind the guards of
+`Git repository › Repo › Switch to production`, run in `.venv.erplibre`:
+nothing is frozen when `manifest/` freezes no commit, or when the sync would
+discard local commits that no branch holds — each such repository is named
+with `git -C <path> switch -c <branch>`, and a missing `.venv.erplibre` is a
+refusal too. `--detache <journal>` runs the build in its
 own session and follows the journal to the verdict: a dropped connection
 stops only the follow-up, and the same command resumes it. TODO runs both on
 the selected SSH target with `Deploy › SSH › Build the offline bundle`
@@ -86,7 +95,11 @@ that does not overlap the checkout.
 ERPLibre installé UN dossier qui s'installe sans index, pour un serveur
 d'hébergement qui lit une application dans un seul dépôt. Figer d'abord :
 `make repo_configure_all FREEZE=1` met chaque projet sur son commit figé, et
-la construction refuse un projet qui suit encore sa branche.
+la construction refuse un projet qui suit encore sa branche. La construction
+lit le manifeste local, pas `manifest/` : sans `--figer`, chaque projet dont
+le commit du manifeste local diffère de celui que `manifest/` gèle est nommé
+par un avertissement, et la construction continue ; `--figer` suit
+`manifest/`.
 
 Le dossier porte l'arbre Odoo de la version, tiré de chaque commit figé par
 `git archive` (ni `.git`, ni fichier non commité ou ignoré) et sans modules
@@ -101,7 +114,13 @@ un venv neuf, installé en `--no-index --require-hashes`, doit initialiser
 les bibliothèques de l'hôte de construction (libpq, libldap…) : la cible
 exécute le même système.
 
-`--figer` fige d'abord. `--detache <journal>` lance la construction dans sa
+`--figer` fige d'abord, derrière les gardes de
+`Répertoire git › Repo › Passer en production`, jouées dans `.venv.erplibre` :
+rien n'est figé quand `manifest/` ne gèle aucun commit, ou quand la
+synchronisation jetterait des commits locaux qu'aucune branche ne tient —
+chacun de ces dépôts est nommé avec `git -C <chemin> switch -c <branche>`, et
+un `.venv.erplibre` absent est aussi un refus. `--detache <journal>` lance la
+construction dans sa
 propre session et suit le journal jusqu'au verdict : une connexion perdue
 n'arrête que le suivi, et la même commande le reprend. TODO joue les deux sur
 la cible SSH retenue par `Deploy › SSH › Construire le livrable hors ligne`

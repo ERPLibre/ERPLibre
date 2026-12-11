@@ -394,6 +394,24 @@ class LaConstruction(unittest.TestCase):
             dire=lambda *_a: None,
         )
 
+    def test_the_gap_with_manifest_is_checked_unless_frozen(self):
+        """Le venv de ce faux ERPLibre manque : sans --figer, la construction
+        le dit et continue ; après --figer, la question ne se pose pas."""
+        for fige in (False, True):
+            with self.subTest(fige=fige):
+                dits = []
+                ecarts = X.construire(
+                    self.racine,
+                    self.sortie,
+                    executer=self.executer(),
+                    epreuve=False,
+                    dire=dits.append,
+                    fige=fige,
+                )
+                self.assertEqual([], ecarts)
+                avertis = [d for d in dits if "gel de manifest/" in d]
+                self.assertEqual(0 if fige else 1, len(avertis))
+
     def test_a_freeze_line_without_a_reproducible_version_refuses(self):
         self.gel = "aaa==1.0\nbizarre\n"
         ecarts = self.construit()
@@ -456,37 +474,59 @@ class LaConstruction(unittest.TestCase):
         self.assertEqual("dropdb", self.joues[-1][0])
 
 
+def racine_avec_venv(dossier: Path) -> Path:
+    """Une racine dont `.venv.erplibre/bin/python` existe et s'exécute ;
+    le faux exécuteur ne le lance jamais."""
+    python = dossier / X.PYTHON_ERPLIBRE
+    python.parent.mkdir(parents=True)
+    python.write_text("#!/bin/sh\n")
+    python.chmod(0o755)
+    return dossier
+
+
 class LeFigeage(unittest.TestCase):
-    def test_freezing_runs_erplibre_s_own_target_in_the_checkout(self):
-        vus = []
+    """Le figeage passe par les gardes de master, jouées dans le venv
+    d'ERPLibre, avant la cible qui fusionne et synchronise."""
 
+    MAKE = ["make", "--no-print-directory", "repo_configure_all", "FREEZE=1"]
+
+    def setUp(self):
+        self.d = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.d, True)
+        self.racine = racine_avec_venv(self.d)
+        self.vus = []
+
+    def faux(self, garde_rc=0, garde_sortie="", make_rc=0):
         def faux(argv, **kw):
-            vus.append((argv, kw.get("cwd")))
-            return subprocess.CompletedProcess(argv, 0, "", "")
+            self.vus.append((argv, kw.get("cwd")))
+            if argv[1:3] == ["-c", X.SCRIPT_GARDE]:
+                return subprocess.CompletedProcess(
+                    argv, garde_rc, garde_sortie, ""
+                )
+            return subprocess.CompletedProcess(argv, make_rc, "", "sync refusé")
 
-        self.assertEqual([], X.figer(Path("/r"), faux, lambda *_a: None))
+        return faux
+
+    def test_freezing_runs_erplibre_s_own_target_in_the_checkout(self):
+        self.assertEqual(
+            [], X.figer(self.racine, self.faux(), lambda *_a: None)
+        )
+        python = str(self.racine / X.PYTHON_ERPLIBRE)
         self.assertEqual(
             [
-                (
-                    [
-                        "make",
-                        "--no-print-directory",
-                        "repo_configure_all",
-                        "FREEZE=1",
-                    ],
-                    "/r",
-                )
+                ([python, "-c", X.SCRIPT_GARDE], str(self.racine)),
+                (self.MAKE, str(self.racine)),
             ],
-            vus,
+            self.vus,
         )
 
     def test_a_failed_freeze_is_an_ecart_and_nothing_is_built(self):
-        def faux(argv, **_kw):
-            return subprocess.CompletedProcess(argv, 2, "", "sync refusé")
-
-        ecarts = X.figer(Path("/r"), faux, lambda *_a: None)
+        ecarts = X.figer(self.racine, self.faux(make_rc=2), lambda *_a: None)
         self.assertEqual(1, len(ecarts))
         self.assertIn("sync refusé", ecarts[0])
+        self.assertEqual(
+            ["-c", self.MAKE], [self.vus[0][0][1], self.vus[1][0]]
+        )
         construit = []
         with (
             mock.patch.object(X, "figer", lambda _r: ["figer : non"]),
@@ -497,6 +537,196 @@ class LeFigeage(unittest.TestCase):
             code = X.principal(["--racine", "/r", "--sortie", "/s", "--figer"])
         self.assertEqual(1, code)
         self.assertEqual([], construit)
+
+    def test_a_guard_refusal_names_each_repository_and_runs_no_make(self):
+        sortie = (
+            "odoo18.0/addons/Org_a : … git -C odoo18.0/addons/Org_a"
+            " switch -c <branche>\n"
+            "odoo18.0/addons/Org_b : … git -C odoo18.0/addons/Org_b"
+            " switch -c <branche>\n"
+        )
+        ecarts = X.figer(
+            self.racine,
+            self.faux(garde_rc=1, garde_sortie=sortie),
+            lambda *_a: None,
+        )
+        self.assertEqual(2, len(ecarts))
+        self.assertIn("git -C odoo18.0/addons/Org_b switch -c", ecarts[1])
+        self.assertEqual(1, len(self.vus))
+        self.assertNotIn(self.MAKE, [argv for argv, _cwd in self.vus])
+
+    def test_without_erplibre_s_venv_nothing_is_frozen(self):
+        vide = self.d / "sans_venv"
+        vide.mkdir()
+        ecarts = X.figer(vide, self.faux(), lambda *_a: None)
+        self.assertEqual(1, len(ecarts))
+        self.assertIn(str(X.PYTHON_ERPLIBRE), ecarts[0])
+        self.assertEqual([], self.vus)
+
+
+class LEcartAvecManifest(unittest.TestCase):
+    """Sans --figer, le livrable suit le manifeste local ; un projet que
+    manifest/ gèle sur un autre commit est signalé, sans refus."""
+
+    def setUp(self):
+        self.d = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.d, True)
+        self.liste = [
+            X.Projet("a.git", "odoo18.0/addons/Org_a", "u", "1" * 40),
+            X.Projet("b.git", "odoo18.0/addons/Org_b", "u", "2" * 40),
+            X.Projet("c.git", "odoo18.0/addons/Org_c", "u", ""),
+            X.Projet("d.git", "odoo18.0/addons/Org_d", "u", "4" * 40),
+        ]
+
+    def lire(self, racine, rc=0, sortie=""):
+        vus = []
+
+        def faux(argv, **kw):
+            vus.append((argv, kw.get("cwd")))
+            return subprocess.CompletedProcess(argv, rc, sortie, "illisible")
+
+        return X.ecarts_avec_manifest(racine, self.liste, faux), vus
+
+    def test_each_project_frozen_elsewhere_in_manifest_is_named(self):
+        racine = racine_avec_venv(self.d)
+        gel = {
+            "odoo18.0/addons/Org_a": "1" * 40,
+            "odoo18.0/addons/Org_b": "9" * 40,
+            "odoo18.0/addons/Org_c": "8" * 40,
+        }
+        lignes, vus = self.lire(racine, sortie=json.dumps(gel))
+        self.assertEqual(
+            [
+                f"odoo18.0/addons/Org_b : manifeste local sur {'2' * 40},"
+                f" manifest/ gèle {'9' * 40} — relancer avec --figer pour"
+                " suivre manifest/",
+                f"odoo18.0/addons/Org_c : manifeste local sur sa branche,"
+                f" manifest/ gèle {'8' * 40} — relancer avec --figer pour"
+                " suivre manifest/",
+            ],
+            lignes,
+        )
+        self.assertEqual(
+            [
+                (
+                    [
+                        str(racine / X.PYTHON_ERPLIBRE),
+                        "-c",
+                        X.SCRIPT_GEL_MANIFESTE,
+                    ],
+                    str(racine),
+                )
+            ],
+            vus,
+        )
+
+    def test_an_unreadable_freeze_says_so(self):
+        racine = racine_avec_venv(self.d)
+        for rc, sortie in ((1, ""), (0, "pas du json"), (0, "[]")):
+            with self.subTest(rc=rc, sortie=sortie):
+                lignes, _vus = self.lire(racine, rc, sortie)
+                self.assertEqual(1, len(lignes))
+                self.assertIn("non lu", lignes[0])
+        lignes, vus = self.lire(self.d / "absente")
+        self.assertIn("non lu", lignes[0])
+        self.assertEqual([], vus)
+
+    def test_principal_skips_the_check_once_frozen(self):
+        vus = []
+        with (
+            mock.patch.object(X, "figer", lambda _r: []),
+            mock.patch.object(
+                X, "construire", lambda *a, **k: vus.append(k["fige"]) or []
+            ),
+        ):
+            X.principal(["--racine", "/r", "--sortie", "/s", "--figer"])
+            X.principal(["--racine", "/r", "--sortie", "/s"])
+        self.assertEqual([True, False], vus)
+
+
+def jouer_script(script):
+    """(code de sortie, sortie standard) de `script` joué dans ce processus,
+    comme le venv d'ERPLibre le joue : ses imports sont ceux du dépôt."""
+    import contextlib
+    import io
+
+    sortie = io.StringIO()
+    code = 0
+    with contextlib.redirect_stdout(sortie):
+        try:
+            exec(compile(script, "<script>", "exec"), {"__name__": "__main__"})
+        except SystemExit as fin:
+            code = fin.code
+    return code, sortie.getvalue()
+
+
+class LesScriptsDuVenv(unittest.TestCase):
+    """Les deux scripts que le constructeur confie au venv d'ERPLibre : la
+    garde de --figer et la lecture du gel de manifest/."""
+
+    def garde(self, sources, perdus):
+        with (
+            mock.patch(
+                "script.todo.git_repo_menu.gel_des_sources",
+                return_value=sources,
+            ) as gel,
+            mock.patch(
+                "script.git.freeze_resolution.depots_en_danger",
+                return_value=perdus,
+            ) as danger,
+        ):
+            code, sortie = jouer_script(X.SCRIPT_GARDE)
+        return code, sortie, gel, danger
+
+    def test_the_guard_refuses_an_empty_freeze_before_reading_the_clones(self):
+        code, sortie, gel, danger = self.garde((0, 5), [])
+        self.assertEqual(1, code)
+        self.assertIn("aucun commit gelé dans manifest/", sortie)
+        gel.assert_called_once_with(".")
+        danger.assert_not_called()
+
+    def test_the_guard_names_each_repository_the_sync_would_strip(self):
+        perdus = [{"path": "odoo18.0/addons/Org_a"}, {"path": "x/b"}]
+        for sources in ((3, 5), None):
+            with self.subTest(sources=sources):
+                code, sortie, _gel, danger = self.garde(sources, perdus)
+                self.assertEqual(1, code)
+                lignes = sortie.splitlines()
+                self.assertEqual(2, len(lignes))
+                self.assertIn(
+                    "git -C odoo18.0/addons/Org_a switch -c", lignes[0]
+                )
+                self.assertIn("git -C x/b switch -c", lignes[1])
+                danger.assert_called_once_with(".", gel=True)
+
+    def test_the_guard_passes_a_frozen_checkout_that_loses_nothing(self):
+        code, sortie, _gel, _danger = self.garde((3, 5), [])
+        self.assertEqual((0, ""), (code, sortie))
+
+    def test_the_freeze_of_manifest_follows_the_last_definition(self):
+        a, b = "a" * 40, "b" * 40
+        un, deux = "manifest/un.xml", "manifest/deux.xml"
+        p1 = {"name": "p1", "path": "x/p1"}
+        p3 = {"name": "p3", "path": "x/p3"}
+        definitions = {
+            "p1": [(un, p1), (deux, {**p1, "freeze-revision": a})],
+            "p2": [(un, {"name": "p2", "freeze-revision": b})],
+            "p3": [(un, {**p3, "freeze-revision": b}), (deux, p3)],
+        }
+        with (
+            mock.patch(
+                "script.git.git_freeze_manifest.honored_freeze_sources",
+                return_value=[un, deux],
+            ),
+            mock.patch(
+                "script.git.git_freeze_manifest.read_sources",
+                return_value=definitions,
+            ) as lire,
+        ):
+            code, sortie = jouer_script(X.SCRIPT_GEL_MANIFESTE)
+        self.assertEqual(0, code)
+        self.assertEqual({"x/p1": a, "p2": b}, json.loads(sortie))
+        lire.assert_called_once_with([un, deux])
 
 
 class LeDetachement(unittest.TestCase):

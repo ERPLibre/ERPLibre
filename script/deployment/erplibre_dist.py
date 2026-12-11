@@ -31,7 +31,11 @@ L'ÉPREUVE suit la construction : un venv neuf, installé depuis `roues/` sans
 index, doit initialiser `base` dans une base jetable. Un livrable qui ne
 s'installe pas hors ligne n'est pas rendu comme prêt.
 
-`--figer` joue d'abord `make repo_configure_all FREEZE=1`. `--detache
+`--figer` joue d'abord les gardes du menu Git repository › Repo › Switch to
+production — un gel présent dans manifest/, aucun commit local qu'une
+synchronisation jetterait —, puis `make repo_configure_all FREEZE=1`. Sans
+`--figer`, un projet dont le manifeste local diffère du gel de manifest/
+est signalé, et la construction continue sur le manifeste local. `--detache
 JOURNAL` relance le même constructeur hors de toute session, sa sortie dans
 JOURNAL, puis recopie ce journal jusqu'au verdict : une connexion perdue
 n'arrête que le suivi, et le relancer reprend le suivi de la construction
@@ -43,6 +47,7 @@ from __future__ import annotations
 import argparse
 import ast
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -83,6 +88,50 @@ CIBLE_FIGER = (
 )
 # La dernière ligne d'un constructeur détaché : son code de sortie.
 MARQUE_FIN = "erplibre-dist rc="
+# Le Python d'ERPLibre, relatif à la racine. Le constructeur tourne sous le
+# Python du système, sans les dépendances de todo : ce qui lit l'état des
+# dépôts ou les fichiers de manifest/ s'exécute dans ce venv, en
+# sous-processus, la racine pour dossier courant.
+PYTHON_ERPLIBRE = Path(".venv.erplibre") / "bin" / "python"
+
+# Les gardes de Git repository › Repo › Switch to production, jouées avant
+# `CIBLE_FIGER` : un gel vide dans manifest/ ne fige rien, et une
+# synchronisation sur les commits gelés jetterait les commits locaux qu'aucune
+# branche ne tient. Rend 1 et nomme chaque refus sur sa sortie standard.
+SCRIPT_GARDE = """\
+import sys
+from script.git import freeze_resolution
+from script.todo.git_repo_menu import gel_des_sources
+
+sources = gel_des_sources(".")
+if sources is not None and not sources[0]:
+    print("aucun commit gelé dans manifest/")
+    sys.exit(1)
+perdus = freeze_resolution.depots_en_danger(".", gel=True)
+for d in perdus:
+    print(
+        f"{d['path']} : la synchronisation perdrait des commits locaux,"
+        f" les mettre d'abord sur une branche : git -C {d['path']}"
+        " switch -c <branche>"
+    )
+sys.exit(1 if perdus else 0)
+"""
+
+# Le gel des fichiers de manifest/ dont la fusion applique le gel : chemin →
+# commit, en JSON. Comme dans la fusion, la dernière définition d'un projet
+# parmi ces fichiers l'emporte, et son gel avec elle.
+SCRIPT_GEL_MANIFESTE = """\
+import json
+from script.git import git_freeze_manifest as g, manifest_freeze as m
+
+gel = {}
+for definitions in g.read_sources(g.honored_freeze_sources()).values():
+    _fichier, attrs = definitions[-1]
+    sha = attrs.get(m.FREEZE_ATTR)
+    if sha:
+        gel[attrs.get("path") or attrs.get("name")] = sha
+print(json.dumps(gel))
+"""
 
 
 class Projet(NamedTuple):
@@ -325,6 +374,49 @@ def _jouer(executer, argv, **kw):
     return vu.stdout
 
 
+def _python_erplibre(racine: Path) -> Path | None:
+    python = racine / PYTHON_ERPLIBRE
+    return python if os.access(python, os.X_OK) else None
+
+
+def ecarts_avec_manifest(racine: Path, liste, executer=subprocess.run):
+    """Les projets de `liste` dont le commit du manifeste local n'est pas
+    celui que manifest/ gèle, une ligne chacun ; ou la ligne qui dit que ce
+    gel n'a pas pu être lu. Un projet que manifest/ ne gèle pas n'est pas
+    comparé."""
+    python = _python_erplibre(racine)
+    if python is None:
+        return [
+            f"gel de manifest/ non lu : {racine / PYTHON_ERPLIBRE} absent,"
+            " l'écart avec le manifeste local n'est pas vérifié"
+        ]
+    vu = executer(
+        [str(python), "-c", SCRIPT_GEL_MANIFESTE],
+        cwd=str(racine),
+        capture_output=True,
+        text=True,
+    )
+    try:
+        gel = json.loads(vu.stdout) if vu.returncode == 0 else None
+    except ValueError:
+        gel = None
+    if not isinstance(gel, dict):
+        return [
+            "gel de manifest/ non lu, l'écart avec le manifeste local n'est"
+            f" pas vérifié : {(vu.stderr or vu.stdout)[-300:]}"
+        ]
+    lignes = []
+    for p in liste:
+        attendu = gel.get(p.chemin)
+        if attendu and attendu != p.freeze:
+            lignes.append(
+                f"{p.chemin} : manifeste local sur"
+                f" {p.freeze or 'sa branche'}, manifest/ gèle {attendu}"
+                " — relancer avec --figer pour suivre manifest/"
+            )
+    return lignes
+
+
 def construire(
     racine: Path,
     sortie: Path,
@@ -333,9 +425,14 @@ def construire(
     epreuve=True,
     dire=print,
     popen=subprocess.Popen,
+    fige=False,
 ) -> list[str]:
     """Construit le livrable de `racine` dans `sortie`. Rend les écarts ;
-    une liste vide veut dire un livrable construit ET éprouvé."""
+    une liste vide veut dire un livrable construit ET éprouvé.
+
+    Sans `fige` — `figer` n'a pas tourné —, chaque projet dont le commit
+    diffère du gel de manifest/ est signalé par `dire`, sans refus : le
+    manifeste local a été généré avant le dernier gel, ou sans lui."""
     from script.deployment import erplibre_serve as S
 
     v = S.versions(racine)
@@ -347,6 +444,9 @@ def construire(
     liste = projets([manifeste.read_text("utf-8")], groupes, f"odoo{v.odoo}/")
     if not liste:
         return ["aucun projet dans les groupes demandés"]
+    if not fige:
+        for ligne in ecarts_avec_manifest(racine, liste, executer):
+            dire(f"  ⚠ {ligne}")
     tetes = {}
     for p in liste:
         vu = executer(
@@ -509,9 +609,38 @@ def eprouver(
     return []
 
 
+def garder(racine: Path, executer=subprocess.run) -> list[str]:
+    """Les refus de `SCRIPT_GARDE`, joué dans le venv d'ERPLibre, ou [].
+    Un venv absent est un refus : rien ne dirait alors ce que la
+    synchronisation perdrait."""
+    python = _python_erplibre(racine)
+    if python is None:
+        return [
+            f"garde : {racine / PYTHON_ERPLIBRE} absent, rien n'est figé"
+        ]
+    vu = executer(
+        [str(python), "-c", SCRIPT_GARDE],
+        cwd=str(racine),
+        capture_output=True,
+        text=True,
+    )
+    if vu.returncode == 0:
+        return []
+    lignes = (vu.stdout or "").strip().splitlines()
+    return [f"garde : {ligne}" for ligne in lignes] or [
+        f"garde : {(vu.stderr or '')[-300:]}"
+    ]
+
+
 def figer(racine: Path, executer=subprocess.run, dire=print) -> list[str]:
     """Met chaque projet sur son commit figé par la cible d'ERPLibre, qui
-    fusionne le manifeste en mode figé et synchronise. Rend les écarts."""
+    fusionne le manifeste en mode figé et synchronise. Rend les écarts.
+
+    `garder` passe d'abord : un refus est un écart, et la cible ne tourne
+    pas."""
+    ecarts = garder(racine, executer)
+    if ecarts:
+        return ecarts
     vu = executer(
         list(CIBLE_FIGER), cwd=str(racine), capture_output=True, text=True
     )
@@ -677,6 +806,7 @@ def principal(argv=None) -> int:
             args.sortie.resolve(),
             tuple(g for g in args.groupes.split(",") if g),
             epreuve=not args.sans_epreuve,
+            fige=args.figer,
         )
     for ecart in ecarts:
         print(f"✗ {ecart}", file=sys.stderr, flush=True)
