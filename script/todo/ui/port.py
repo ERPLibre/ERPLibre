@@ -557,7 +557,10 @@ def _line(read, *args) -> str:
 
 def _countdown(text, default, timeout) -> str:
     """La réponse au compte à rebours d'auto_ask d'origine, `default` à
-    l'échéance de `timeout` secondes."""
+    l'échéance de `timeout` secondes. Ce compte à rebours ne compte qu'en
+    mode automatique exporté (`auto_ask.enabled()`) : hors de lui, c'est
+    un `input` qui attend sans échéance, là où une page prend le défaut à
+    l'échéance."""
     from script.todo import auto_ask
 
     countdown = ORIGINAL.get("auto_ask.ask", auto_ask.ask)
