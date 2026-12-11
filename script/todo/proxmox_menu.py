@@ -723,13 +723,19 @@ class ProxmoxMenuMixin:
         self._pve_show(pve.status_cmd(vm["vmid"]))
 
     def _pve_change_state(self, vms=None):
-        """Démarre ou éteint des VM de l'hôte, avec double validation.
+        """Démarre, éteint ou change la RAM de VM de l'hôte, avec double
+        validation.
 
         « shutdown » et non « stop » : on demande à l'invité de s'arrêter, ce
         qui laisse Odoo fermer ses connexions PostgreSQL. « stop » coupe le
-        courant — il est offert en second, nommé pour ce qu'il est. [4]
-        change la RAM des VM choisies à chaud (_pve_balloon_live), sans la
-        double validation : chaque commande y est montrée et confirmée.
+        courant — il est offert en second, nommé pour ce qu'il est.
+
+        Les quatre gestes passent la garde de coexistence (_pve_permis) avant
+        d'agir : « stop » au palier REFUS, parce qu'il ne se rattrape pas ;
+        « start », « shutdown » et le ballon au palier RETAPER. [4] change
+        ensuite la RAM des VM restantes à chaud (_pve_balloon_live), sans la
+        confirmation commune aux trois autres : chaque commande y est
+        montrée et confirmée.
         """
         vms = vms if vms is not None else self._pve_vms()
         if vms is None:

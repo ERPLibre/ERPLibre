@@ -14,6 +14,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -2205,6 +2206,21 @@ def _ligne_qm(vmid, nom):
     return f"{vmid:>10} {nom:<20} running    2048              20.00 4242\n"
 
 
+def _vmid_detruit(remote):
+    """Le VMID que `remote` détruit, ou None. La destruction est la suite de
+    pve.destroy_cmd : le garde d'identité vient en tête, « qm destroy » plus
+    loin dans la même chaîne."""
+    trouve = re.search(r"qm destroy (\d+)", remote)
+    return int(trouve.group(1)) if trouve else None
+
+
+def _vmid_touche(remote):
+    """Le VMID que `remote` relit par le garde (« qm config N »), arrête ou
+    détruit, gardé ou non ; None pour une simple lecture d'état."""
+    trouve = re.search(r"qm (?:config|stop|destroy) (\d+)", remote)
+    return int(trouve.group(1)) if trouve else None
+
+
 class _RapportParLaVraieDescente(unittest.TestCase):
     """Les rapports sont écrits par le VRAI Descente.parcourir, crochets
     bouchonnés, puis défaits par le VRAI detruire.
@@ -2231,7 +2247,10 @@ class _RapportParLaVraieDescente(unittest.TestCase):
         self.addCleanup(environ.stop)
         for nom in ("autre_descente", "retirer_alias"):
             self.addCleanup(setattr, moteur, nom, getattr(moteur, nom))
-        self.addCleanup(setattr, moteur.subprocess, "run", moteur.subprocess.run)
+        # Le module subprocess est partagé : le remplacer ici le remplace
+        # aussi pour le sh qui joue la vraie suite de destruction.
+        self.vrai_run = moteur.subprocess.run
+        self.addCleanup(setattr, moteur.subprocess, "run", self.vrai_run)
         self.addCleanup(setattr, self.dp.pve, "run", self.dp.pve.run)
         self.addCleanup(setattr, builtins, "input", builtins.input)
         moteur.autre_descente = lambda: []
@@ -2252,6 +2271,12 @@ class _RapportParLaVraieDescente(unittest.TestCase):
         self.dp.pve.run = self._faux_distant
         self.injoignables = set()
         self.destroy_refuse = set()
+        # {VMID: nom que la VM porte SUR L'HÔTE après « qm list »}. Pour ces
+        # VMID, tout arrêt et toute destruction, gardés ou non, sont joués
+        # par sh contre un faux « qm » qui les inscrit : seul un garde en
+        # tête de la commande les empêche.
+        self.renommees = {}
+        self.journal_qm = []
         self.uid = "0"
 
     def _faux_local(self, argv, *a, **k):
@@ -2288,10 +2313,19 @@ class _RapportParLaVraieDescente(unittest.TestCase):
             return 0, QM_EN_TETE + "".join(
                 _ligne_qm(v, n) for v, n in self.machines.get(hote["target"], [])
             )
+        if _vmid_touche(remote) in self.renommees:
+            from test.test_proxmox_orphan_cluster import jouer_la_suite
+
+            with mock.patch.object(moteur.subprocess, "run", self.vrai_run):
+                code, sortie, inscrit = jouer_la_suite(
+                    remote, self.renommees[_vmid_touche(remote)]
+                )
+            self.journal_qm += inscrit
+            return code, sortie
         if remote.startswith("qm status"):
             return 0, "status: stopped"
-        if remote.startswith("qm destroy"):
-            vmid = int(remote.split()[2])
+        vmid = _vmid_detruit(remote)
+        if vmid is not None:
             if vmid in self.destroy_refuse:
                 return 1, "VM is locked"
             return 0, ""
@@ -2397,9 +2431,48 @@ class TestDefaireUneDescentePartieDUnHote(_RapportParLaVraieDescente):
             res = self.dp.detruire_une(parent, identite, nom, None)
         self.assertTrue(res, sortie.getvalue())
         self.assertIn(
-            f"qm destroy {identite} --purge 1", [c[3] for c in self.distantes]
+            self.dp.pve.destroy_cmd(int(identite), nom),
+            [c[3] for c in self.distantes],
         )
         self.assertNotIn("déjà absente", sortie.getvalue())
+
+    def _detruire_renommee(self, nom_sur_l_hote):
+        """(rendu, sortie, VMID) de detruire_une sur le dernier étage, quand
+        la VM porte `nom_sur_l_hote` sur l'hôte au moment de la destruction,
+        après que « qm list » l'a montrée sous son nom."""
+        rapport = self._parcourir(racine=self._racine())
+        self._machines_hote(rapport)
+        (_niveau, parent, identite, nom), *_r = moteur.a_defaire(
+            rapport, self.dp.NOM_BASE
+        )[-1:]
+        self.renommees = {int(identite): nom_sur_l_hote or nom}
+        with contextlib.redirect_stdout(io.StringIO()) as sortie:
+            res = self.dp.detruire_une(parent, identite, nom, None)
+        return res, sortie.getvalue(), identite
+
+    def test_a_vmid_reassigned_after_the_listing_is_left_alone(self):
+        """« qm list » se lit dans un ssh, l'arrêt et la destruction partent
+        dans d'autres : seul un garde joué dans le shell de chacun voit un
+        VMID réattribué entre-temps. Le faux « qm » n'inscrit rien."""
+        res, texte, identite = self._detruire_renommee("vm-renommee-essai")
+        self.assertFalse(res, texte)
+        self.assertEqual([], self.journal_qm, texte)
+        self.assertIn(f"✗ qm destroy {identite} : code 1", texte)
+
+    def test_the_guard_lets_the_same_name_through(self):
+        """Contrôle positif : les mêmes commandes, le nom concordant, vont
+        jusqu'à l'arrêt puis la destruction — le refus précédent vient donc
+        bien du nom."""
+        res, texte, identite = self._detruire_renommee("")
+        self.assertTrue(res, texte)
+        self.assertEqual(
+            ["stop", "stop", "destroy"],
+            [
+                ligne.split()[0]
+                for ligne in self.journal_qm
+                if ligne.split()[1:2] == [str(identite)]
+            ],
+        )
 
     def test_a_borrowed_root_report_has_no_local_root(self):
         rapport = self._parcourir(racine=self._racine())
@@ -2416,9 +2489,13 @@ class TestDefaireUneDescentePartieDUnHote(_RapportParLaVraieDescente):
         code, texte = self._detruire()
         self.assertEqual(self._virsh_locaux(), [], texte)
         self.assertEqual(code, 0, texte)
-        detruites = [c[3] for c in self.distantes if c[3].startswith("qm destroy")]
+        detruites = [c[3] for c in self.distantes if _vmid_detruit(c[3])]
         self.assertEqual(
-            detruites, ["qm destroy 4201 --purge 1", "qm destroy 4101 --purge 1"]
+            detruites,
+            [
+                self.dp.pve.destroy_cmd(4201, self._nom(rapport, 2)),
+                self.dp.pve.destroy_cmd(4101, self._nom(rapport, 1)),
+            ],
         )
         self.assertIn("2 / 2 défait(s)", texte)
 
@@ -2623,7 +2700,12 @@ class TestLeDefaireLocalNaPasChange(_RapportParLaVraieDescente):
         # L'étage 2 chez son parent, joint comme à la création.
         vmid = next(e["identite"] for e in rapport["etages"] if e["niveau"] == 2)
         self.assertIn(
-            ("deep-pve-1", "sudo ", "", f"qm destroy {vmid} --purge 1"),
+            (
+                "deep-pve-1",
+                "sudo ",
+                "",
+                self.dp.pve.destroy_cmd(int(vmid), self._nom(rapport, 2)),
+            ),
             self.distantes,
         )
         self.assertIn(
@@ -2662,7 +2744,7 @@ class TestLeDefaireSeSondeEtSeRejoint(_RapportParLaVraieDescente):
 
     def _arrets(self):
         return [
-            c[3] for c in self.distantes if c[3].startswith(("qm stop", "qm destroy"))
+            c[3] for c in self.distantes if re.search(r"qm (?:stop|destroy) ", c[3])
         ]
 
     def test_an_unreadable_qm_list_creates_nothing_and_notes_nothing(self):
@@ -2767,7 +2849,9 @@ class TestLesCoursesEtLeursRapports(_RapportParLaVraieDescente):
 
     def _detruites(self):
         return [
-            c[3].split()[2] for c in self.distantes if c[3].startswith("qm destroy")
+            str(_vmid_detruit(c[3]))
+            for c in self.distantes
+            if _vmid_detruit(c[3]) is not None
         ]
 
     def _relire(self, rapport):

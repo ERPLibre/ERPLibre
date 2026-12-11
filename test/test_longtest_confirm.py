@@ -340,6 +340,75 @@ class TestChaqueNumeroDuMenuMeneQuelquePart(unittest.TestCase):
             f"ces numéros sont listés mais ne mènent nulle part : {muet}",
         )
 
+    def aiguillages(self):
+        """{table: numéros} de l'aiguillage, lus dans le code du menu.
+
+        Une table est un dict littéral dont toutes les clés sont des numéros ;
+        un numéro seul est une comparaison « status == "N" ». Les tables sont
+        prises sans liste de noms : celle qu'on ajoute demain y entre d'office.
+        Les sous-sélections « status in (…) » ne sont pas des aiguillages et
+        restent dehors."""
+        import ast
+        import inspect
+        import textwrap
+
+        from script.todo import longtest_menu
+
+        source = textwrap.dedent(
+            inspect.getsource(
+                longtest_menu.LongTestMenuMixin.prompt_execute_longtest
+            )
+        )
+        tables = {}
+        for noeud in ast.walk(ast.parse(source)):
+            if (
+                isinstance(noeud, ast.Assign)
+                and isinstance(noeud.value, ast.Dict)
+                and noeud.value.keys
+                and all(
+                    isinstance(c, ast.Constant)
+                    and isinstance(c.value, str)
+                    and c.value.isdigit()
+                    for c in noeud.value.keys
+                )
+            ):
+                for cible in noeud.targets:
+                    tables[cible.id] = {c.value for c in noeud.value.keys}
+            elif (
+                isinstance(noeud, ast.Compare)
+                and isinstance(noeud.left, ast.Name)
+                and noeud.left.id == "status"
+                and len(noeud.ops) == 1
+                and isinstance(noeud.ops[0], ast.Eq)
+                and isinstance(noeud.comparators[0], ast.Constant)
+            ):
+                numero = noeud.comparators[0].value
+                tables[f"status == {numero!r}"] = {numero}
+        return tables
+
+    def test_no_number_is_routed_by_two_tables(self):
+        """Un numéro présent dans deux tables mène quelque part — dans la
+        première interrogée — et passe l'épreuve précédente en lançant le
+        mauvais script. Seule la disjonction des tables le voit."""
+        tables = self.aiguillages()
+        doubles = [
+            (a, b, sorted(tables[a] & tables[b]))
+            for i, a in enumerate(sorted(tables))
+            for b in sorted(tables)[i + 1 :]
+            if tables[a] & tables[b]
+        ]
+        self.assertEqual([], doubles)
+
+    def test_the_tables_cover_exactly_the_listed_numbers(self):
+        """L'union des aiguillages, « 0 » qui quitte mis à part, est la liste
+        affichée : ni trou, ni numéro aiguillé que l'écran ne propose pas."""
+        tables = self.aiguillages()
+        self.assertIn("scripts", tables)
+        aiguilles = set().union(*tables.values()) - {"0"}
+        self.assertEqual(
+            {str(i) for i in range(1, self.combien() + 1)}, aiguilles
+        )
+
     def test_a_number_beyond_the_list_leads_nowhere(self):
         """Le contrôle positif : sans lui, un écran qui lance toujours quelque
         chose passerait l'épreuve ci-dessus."""
