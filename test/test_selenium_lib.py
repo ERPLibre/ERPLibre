@@ -306,17 +306,18 @@ class TestConfigure(BaseOutil):
         )
         self.subprocess.check_output.assert_not_called()
 
-    def test_sans_snap_le_binaire_vient_de_which(self):
-        """Sans snap, le binaire est celui que rend « which firefox »."""
+    def test_sans_snap_le_binaire_vient_du_path(self):
+        """Sans snap, le binaire est le premier de « firefox » puis
+        « firefox-esr » trouvé dans le PATH : Debian ne livre que le second."""
         self.path.return_value.exists.return_value = False
-        self.subprocess.check_output.return_value = "/opt/demo/firefox\n"
+        trouves = {"firefox-esr": "/opt/demo/firefox-esr"}
+        self.patch(
+            mock.patch.object(selenium_lib.shutil, "which", side_effect=trouves.get)
+        )
         outil = self.outil()
         outil.configure(ignore_open_web=True)
-        self.subprocess.check_output.assert_called_once_with(
-            ["which", "firefox"], text=True
-        )
         self.assertEqual(
-            self.options(self.firefox).binary_location, "/opt/demo/firefox"
+            self.options(self.firefox).binary_location, "/opt/demo/firefox-esr"
         )
 
     def test_firefox_par_le_reseau_passe_par_la_grille(self):
@@ -422,62 +423,42 @@ class TestInstallAddon(BaseOutil):
 
 
 class TestCoffreKdbx(BaseOutil):
+    """get_kdbx délègue à KdbxManager, que test_kdbx_manager couvre : chemin,
+    fichier de mot de passe, saisie. Ici, ce que get_kdbx en fait."""
+
     def setUp(self):
         super().setUp()
-        self.keepass = self.patch(mock.patch.object(selenium_lib, "PyKeePass"))
-        self.getpass = self.patch(mock.patch.object(selenium_lib.getpass, "getpass"))
+        self.manager = self.patch(mock.patch.object(selenium_lib, "KdbxManager"))
 
-    def outil_avec(self, valeurs):
-        outil = self.outil()
+    def outil(self, *argv, **options):
+        outil = super().outil(*argv, **options)
         outil.config_file = mock.Mock()
-        outil.config_file.get_config_value.side_effect = lambda cles: valeurs.get(
-            cles[1]
-        )
         return outil
 
     def test_coffre_deja_ouvert_est_rendu_tel_quel(self):
-        """Un coffre déjà ouvert est rendu sans relire la configuration."""
-        outil = self.outil_avec({})
+        """Un coffre déjà ouvert est rendu sans rouvrir KdbxManager."""
+        outil = self.outil()
         outil.kdbx = coffre = object()
         self.assertIs(outil.get_kdbx(), coffre)
-        outil.config_file.get_config_value.assert_not_called()
+        self.manager.assert_not_called()
 
-    def test_chemin_et_mot_de_passe_de_la_configuration(self):
-        """Chemin et mot de passe configurés ouvrent le coffre sans
-        question, et le coffre est gardé."""
-        outil = self.outil_avec(
-            {"path": "/demo/coffre.kdbx", "password": "demo_secret"}
-        )
-        coffre = outil.get_kdbx()
-        self.keepass.assert_called_once_with(
-            "/demo/coffre.kdbx", password="demo_secret"
-        )
-        self.assertIs(coffre, self.keepass.return_value)
+    def test_le_coffre_vient_de_kdbx_manager_et_est_garde(self):
+        """KdbxManager reçoit la configuration de l'outil ; le coffre qu'il
+        rend est gardé pour les appels suivants."""
+        outil = self.outil()
+        coffre = self.manager.return_value.get_kdbx.return_value = object()
+        self.assertIs(outil.get_kdbx(), coffre)
+        self.manager.assert_called_once_with(outil.config_file)
         self.assertIs(outil.kdbx, coffre)
-        self.getpass.assert_not_called()
 
-    def test_sans_mot_de_passe_il_est_demande(self):
-        """Sans mot de passe configuré, il est demandé au terminal."""
-        self.getpass.return_value = "demo_saisi"
-        outil = self.outil_avec({"path": "/demo/coffre.kdbx"})
-        outil.get_kdbx()
-        self.keepass.assert_called_once_with("/demo/coffre.kdbx", password="demo_saisi")
-
-    def test_sans_chemin_ni_tkinter_rien_n_est_ouvert(self):
-        """Sans chemin et sans tkinter, l'erreur est journalisée."""
-        self.patch(mock.patch.object(selenium_lib, "tk", None))
-        outil = self.outil_avec({})
-        with self.assertLogs(selenium_lib._logger, "ERROR"):
-            self.assertIsNone(outil.get_kdbx())
-        self.keepass.assert_not_called()
-
-    def test_selecteur_annule_rien_n_est_ouvert(self):
-        """Un sélecteur de fichier fermé sans choix n'ouvre rien."""
-        self.patch(mock.patch.object(selenium_lib, "tk"))
-        dialogue = self.patch(mock.patch.object(selenium_lib, "filedialog"))
-        dialogue.askopenfilename.return_value = ""
-        self.assertIsNone(self.outil_avec({}).get_kdbx())
-        self.keepass.assert_not_called()
+    def test_un_coffre_qui_ne_s_ouvre_pas_leve_kdbx_indisponible(self):
+        """Sans coffre, KdbxIndisponible arrête le scénario au lieu d'un
+        None qui casserait plus loin."""
+        self.manager.return_value.get_kdbx.return_value = None
+        outil = self.outil()
+        with self.assertRaises(selenium_lib.KdbxIndisponible):
+            outil.get_kdbx()
+        self.assertFalse(outil.kdbx)
 
 
 class TestGenerateurs(BaseOutil):

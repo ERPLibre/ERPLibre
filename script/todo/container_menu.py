@@ -794,11 +794,15 @@ class ContainerMenuMixin:
             )
 
     def _container_erplibre(self):
-        """Les gestes qui visent le conteneur ERPLibre déjà démarré.
+        """Les gestes sur le projet docker compose ERPLibre de ce dépôt.
 
         Tous passent par les scripts de script/docker/, qui retrouvent le
-        conteneur d'après le nom du répertoire courant — les lancer depuis
-        un autre répertoire ne trouve rien.
+        projet par « docker compose config » du répertoire courant — les
+        lancer depuis un autre répertoire ne trouve rien. Les entrées 1 à 6
+        entrent dans le conteneur ERPLibre et exigent qu'il tourne ; un
+        conteneur arrêté se signale comme tel. L'entrée 7 efface les volumes
+        et retire les conteneurs du projet (docker compose down -v) ;
+        l'entrée 8 lit odoo.conf dans son volume, projet arrêté ou non.
         """
         prefixe = self._container_exige_docker()
         if prefixe is None:
@@ -815,6 +819,7 @@ class ContainerMenuMixin:
                     "Delete the volumes: databases, filestore, configuration"
                 )
             },
+            {"prompt_description": t("Show odoo.conf from its volume")},
         ]
         help_info = self.fill_help_info(choices)
         scripts = {
@@ -826,6 +831,8 @@ class ContainerMenuMixin:
             # Le script liste les volumes et demande lui-même ses deux
             # confirmations : un « y », puis le nom du projet retapé.
             "7": "./script/docker/docker_volume_clean.sh",
+            # Lit le volume, pas le conteneur : sert aussi projet arrêté.
+            "8": "./script/docker/docker_show_odoo_conf.sh",
         }
         while True:
             status = click.prompt(help_info)
