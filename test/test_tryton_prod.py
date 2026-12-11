@@ -588,12 +588,15 @@ class TestRunEnProduction(unittest.TestCase):
                     self.systeme.appels,
                 )
 
-    def test_status_reads_the_server_unit_without_sudo(self):
+    def test_status_reads_the_three_units_without_sudo(self):
+        """Une instance de production ne tourne que si le serveur, les
+        tâches planifiées et la file tournent : is-active les lit toutes,
+        sans sudo, et start relance l'instance dont l'une est tombée."""
         self.systeme.actif, self.systeme.page = True, PAGE
         code, texte = self.main("status")
         self.assertEqual(0, code)
         self.assertIn(
-            ["systemctl", "is-active", "--quiet", self.noms[0]],
+            ["systemctl", "is-active", "--quiet", *self.noms],
             self.systeme.appels,
         )
         self.assertIn("demo", texte)

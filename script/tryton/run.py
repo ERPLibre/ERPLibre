@@ -108,12 +108,13 @@ class Instance:
         self.version = entry.get("version") or "?"
 
     def systemctl(self, verb, *args):
-        """argv de systemctl `verb` sur l'unité du serveur (is-active) ou
-        sur toutes les unités de l'instance (start, restart, stop)."""
+        """argv de systemctl `verb` sur toutes les unités de l'instance.
+
+        En production, is-active rend 0 seulement quand le serveur, les
+        tâches planifiées ET la file tournent : une instance dont cron ou
+        worker est tombé se dit arrêtée, et start relance les trois."""
         if not self.prod:
             return systemctl(verb, *args, self.unit)
-        if verb == "is-active":
-            return system_systemctl(verb, *args, self.unit)
         return system_systemctl(verb, *args, *self.units)
 
 

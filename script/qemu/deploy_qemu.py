@@ -4178,7 +4178,7 @@ def tryton_prod_guide(
             "restart its three services",
         ),
         (
-            f"journalctl -u {base} -f",
+            f"sudo journalctl -u {base} -f",
             "suivre le journal de gunicorn",
             "follow the gunicorn log",
         ),

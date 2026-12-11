@@ -160,10 +160,10 @@ class LongTestMenuMixin:
             {"prompt_description": t("Production web access: run it")},
             {
                 "prompt_description": t(
-                    "Tryton development VMs: plan only (dry-run)"
+                    "Tryton VMs (dev and prod): plan only (dry-run)"
                 )
             },
-            {"prompt_description": t("Tryton development VMs: run it")},
+            {"prompt_description": t("Tryton VMs (dev and prod): run it")},
         ]
         # Le cache n'est pas une descente : ni profondeur, ni hôte de départ.
         # Ses entrées sont donc traitées à part plutôt que pliées dans la
@@ -192,7 +192,7 @@ class LongTestMenuMixin:
             "15": "--dry-run",
             "16": "",
         }
-        # Les VM Tryton de développement : deux systèmes, ni profondeur ni
+        # Les VM Tryton, développement et production : ni profondeur ni
         # hôte de départ. 17 et 18, à la suite.
         tryton = {
             "17": "--dry-run",

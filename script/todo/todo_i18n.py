@@ -25688,13 +25688,13 @@ TRANSLATIONS = {
         "fr": "Accès web de production : le lancer",
         "en": "Production web access: run it",
     },
-    "Tryton development VMs: plan only (dry-run)": {
-        "fr": "VM Tryton de développement : le plan seulement (à blanc)",
-        "en": "Tryton development VMs: plan only (dry-run)",
+    "Tryton VMs (dev and prod): plan only (dry-run)": {
+        "fr": "VM Tryton (dév. et prod.) : le plan seulement (à blanc)",
+        "en": "Tryton VMs (dev and prod): plan only (dry-run)",
     },
-    "Tryton development VMs: run it": {
-        "fr": "VM Tryton de développement : le lancer",
-        "en": "Tryton development VMs: run it",
+    "Tryton VMs (dev and prod): run it": {
+        "fr": "VM Tryton (dév. et prod.) : le lancer",
+        "en": "Tryton VMs (dev and prod): run it",
     },
     # Dolibarr (script/todo/dolibarr_menu.py, script/dolibarr/)
     "Dolibarr pin unreadable: %s": {
