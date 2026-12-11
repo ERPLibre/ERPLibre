@@ -121,8 +121,8 @@ OUTILS = (
         "parle": "sortie",
         "pied": (
             "  🔴 Ce source ne se charge pas sous le Python de"
-            " conf/python-erplibre-version.\n     black ne le voit pas : sa"
-            " cible borne ce qu'il ÉCRIT, jamais ce qu'il accepte."
+            " conf/python-erplibre-version.\n     ruff format ne le voit"
+            " pas : sa cible borne ce qu'il ÉCRIT, jamais ce qu'il accepte."
         ),
     },
 )

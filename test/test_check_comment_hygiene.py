@@ -224,6 +224,7 @@ class TestLesIdentifiants(unittest.TestCase):
         "personne@example.com",
         "compte@rebond.gamma.example",
         "quelquun@machine.localhost",
+        "url.git@forge.example.org:.pushInsteadOf",
     )
 
     def test_ce_qui_ressemble_a_un_courriel_nen_est_pas_un(self):
@@ -247,6 +248,7 @@ class TestLesIdentifiants(unittest.TestCase):
             "personne@exemple.ca",
             "a@b.ca",
             "prenom.nom@societe.fr",
+            "prenom.git@societe.fr",
         ):
             with self.subTest(texte=texte):
                 genres_vus = {t[0] for t in hygiene.identifiants(texte)}
@@ -274,6 +276,9 @@ class TestLesIdentifiants(unittest.TestCase):
         "odoo-bin shell -d acme_stage_prod_17_nov_2025",
         "psql -d client2024 -c 'SELECT 1'",
         "pg_dump -d essai_migration_18 > /tmp/x.sql",
+        "wsl --install; psql -d essai_migration_18",
+        "psql -d client_acme_prod",
+        "psql -d client_acme",
     )
 
     # Ce qui ne désigne aucune base réelle. Chacun a fait rougir le
@@ -286,6 +291,12 @@ class TestLesIdentifiants(unittest.TestCase):
         "psql -d erplibre_analyse_selftest -c x",
         "produit un -d vide dès que bd n'est pas défini",
         "ls -d .venv.odoo*",
+        "db_restore.py -d client_neutralize --image x.zip",
+        "wsl --install -d Ubuntu-24.04",
+        "wsl.exe -d Ubuntu-24.04",
+        "lancer `wsl --install -d Ubuntu-24.04` puis redémarrer",
+        # Un bloc de prose arrive aplati : la clôture précède la commande.
+        "<!-- [common] --> ```bash wsl --install -d Ubuntu-24.04 ```",
     )
 
     def test_une_base_nommee_est_trouvee(self):
@@ -666,6 +677,20 @@ class TestLaDeclarationDExemple(unittest.TestCase):
         )
         trouvailles = hygiene.inspect("x.py", source=source, termes=[])
         self.assertEqual(["172.20.99.6"], [f["excerpt"] for f in trouvailles])
+
+    def test_une_declaration_couvre_les_chaines_dun_test(self):
+        """Un test porte la valeur dans une CHAÎNE, déclarée en commentaire."""
+        source = '# hygiene-exemple: 172.20.99.5\nHOTE = "172.20.99.5"\n'
+        self.assertEqual(
+            [], hygiene.inspect("test/test_x.py", source=source, termes=[])
+        )
+
+    def test_la_meme_chaine_non_declaree_est_signalee(self):
+        source = 'HOTE = "172.20.99.5"\n'
+        trouvailles = hygiene.inspect(
+            "test/test_x.py", source=source, termes=[]
+        )
+        self.assertEqual(["chaîne"], [f["kind"] for f in trouvailles])
 
     def test_un_nom_propre_ne_se_declare_pas_invente(self):
         """Un nom de client ne s'invente pas : il se retire."""

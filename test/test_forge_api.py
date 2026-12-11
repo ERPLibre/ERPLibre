@@ -19,6 +19,15 @@ et « créer les dépôts manquants » en recréerait cent soixante-dix qui
 existent déjà.
 """
 
+# Une adresse de CHAQUE famille locale, et une routable, choisies exprès :
+# ce qui est éprouvé est la famille, que la RFC 5737 ne couvre pas.
+# hygiene-exemple: 192.168.10.5
+# hygiene-exemple: 10.0.0.1
+# hygiene-exemple: 172.16.0.1
+# hygiene-exemple: 192.168.0.1
+# hygiene-exemple: 169.254.1.1
+# hygiene-exemple: 8.8.8.8
+
 import json
 import os
 import re

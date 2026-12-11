@@ -21,6 +21,11 @@ gardent les modes de défaillance d'un hôte Proxmox VE 9.2 :
   répond « not running ».
 """
 
+# Le préfixe /16 exige un réseau privé de cette taille, et le pont du banc
+# est la constante CIDR_PONT_BANC de long_test/setops_banc.py.
+# hygiene-exemple: 10.10.0.1
+# hygiene-exemple: 192.168.212.1
+
 import configparser
 import json
 import os
@@ -1555,7 +1560,7 @@ class TestLeMontageSeConstate(unittest.TestCase):
     def lignes(self):
         return {
             "pont": pve.bridge_setup_cmds(cidr="10.10.20.1/24")[-1],
-            "vlan": pve.svi_setup_cmds("vmbr9", 3114, "10.211.19.1/24")[-1],
+            "vlan": pve.svi_setup_cmds("vmbr9", 140, "198.51.100.1/24")[-1],
         }
 
     def test_an_ifup_that_leaves_it_down_fails_and_names_it(self):
@@ -2319,7 +2324,7 @@ class TestLePontRefusePlutotQueDeBatir(unittest.TestCase):
     interface, que l'hôte recharge en silence, et un CIDR vide levait une erreur
     d'indice depuis un découpage fait avant qu'on sache s'il sert."""
 
-    VALIDE = {"nom": "vmbr42", "cidr": "10.9.9.1/24"}
+    VALIDE = {"nom": "vmbr42", "cidr": "192.0.2.1/24"}
 
     def test_a_valid_pair_still_builds(self):
         """Le contrôle positif : sans lui, un constructeur qui refuse toujours
@@ -2335,8 +2340,8 @@ class TestLePontRefusePlutotQueDeBatir(unittest.TestCase):
             {"cidr": ""},
             {"cidr": None},
             {"cidr": "pas-un-cidr"},
-            {"cidr": "10.9.9.1"},
-            {"cidr": "10.9.9.1/99"},
+            {"cidr": "192.0.2.1"},
+            {"cidr": "192.0.2.1/99"},
             {"cidr": "300.1.1.1/24"},
         ):
             with self.subTest(**change):
@@ -2348,7 +2353,7 @@ class TestLePontRefusePlutotQueDeBatir(unittest.TestCase):
         """Sans préfixe, la dérivation le suppose à /32 et la strophe sort avec
         une adresse sans masque, qu'« inet static » refuse."""
         self.assertEqual(
-            [], pve.bridge_setup_cmds(nom="vmbr42", cidr="10.9.9.1")
+            [], pve.bridge_setup_cmds(nom="vmbr42", cidr="192.0.2.1")
         )
 
     def test_the_masqueraded_network_follows_the_prefix(self):
@@ -2384,7 +2389,7 @@ class TestLInterfaceRouteeDuneVlan(unittest.TestCase):
     voisines de la même étiquette. La panne ressemble à un pare-feu."""
 
     def cmds(self, **change):
-        champs = dict(pont="vmbr9", vlan=3114, cidr="10.211.19.1/24")
+        champs = dict(pont="vmbr9", vlan=140, cidr="198.51.100.1/24")
         champs.update(change)
         return pve.svi_setup_cmds(**champs)
 
@@ -2394,21 +2399,21 @@ class TestLInterfaceRouteeDuneVlan(unittest.TestCase):
 
     def test_the_interface_is_named_after_bridge_and_vid(self):
         joint = "\n".join(self.cmds())
-        self.assertIn("vmbr9.3114", joint)
+        self.assertIn("vmbr9.140", joint)
 
     def test_the_dot_of_the_name_is_escaped_in_the_pattern(self):
         """LA PROPRIÉTÉ : un point est un JOKER dans une expression régulière.
         Non échappé, le motif reconnaîtrait un nom voisin dont seul ce caractère
         diffère, et la strophe ne serait JAMAIS ajoutée."""
         motif = self.motif(self.cmds())
-        self.assertIsNotNone(re.search(motif, "auto vmbr9.3114", re.M))
-        self.assertIsNone(re.search(motif, "auto vmbr9X3114", re.M))
+        self.assertIsNotNone(re.search(motif, "auto vmbr9.140", re.M))
+        self.assertIsNone(re.search(motif, "auto vmbr9X140", re.M))
 
     def test_the_bridge_does_not_see_its_own_vlan_interface(self):
         """Sinon poser le pont après son SVI serait sauté, et le pont n'aurait
         jamais sa strophe."""
-        motif = self.motif(pve.bridge_setup_cmds("vmbr9", "10.9.9.1/24"))
-        self.assertIsNone(re.search(motif, "auto vmbr9.3114", re.M))
+        motif = self.motif(pve.bridge_setup_cmds("vmbr9", "192.0.2.1/24"))
+        self.assertIsNone(re.search(motif, "auto vmbr9.140", re.M))
 
     def test_the_parent_device_is_declared(self):
         """Déclaré plutôt que deviné du nom : un humain qui relit le fichier ne
@@ -2429,7 +2434,7 @@ class TestLInterfaceRouteeDuneVlan(unittest.TestCase):
         for change in (
             {"pont": ""},
             {"pont": "   "},
-            {"cidr": "10.211.19.1"},
+            {"cidr": "198.51.100.1"},
             {"cidr": ""},
             {"cidr": None},
             {"cidr": "pas-un-reseau/24"},
@@ -2444,8 +2449,8 @@ class TestLInterfaceRouteeDuneVlan(unittest.TestCase):
 
     def test_the_masqueraded_network_is_that_of_the_zone(self):
         joint = "\n".join(self.cmds(uplink="eth0"))
-        self.assertIn("10.211.19.0/24", joint)
-        self.assertNotIn("10.211.19.1/24'", joint.split("POSTROUTING")[-1])
+        self.assertIn("198.51.100.0/24", joint)
+        self.assertNotIn("198.51.100.1/24'", joint.split("POSTROUTING")[-1])
 
     def test_no_masquerading_without_an_uplink(self):
         """Le contrôle positif du précédent : sans montant, rien à masquer."""
@@ -2455,7 +2460,7 @@ class TestLInterfaceRouteeDuneVlan(unittest.TestCase):
         """Le repli est CHIRURGICAL : monter l'interface à la main sans toucher
         à rien d'autre. Un `type bridge` y fabriquerait un second pont."""
         montee = self.cmds()[-1]
-        self.assertIn("type vlan id 3114", montee)
+        self.assertIn("type vlan id 140", montee)
         self.assertNotIn("type bridge", montee)
 
     def test_it_shares_the_lock_lesson_with_the_bridge(self):
@@ -2464,7 +2469,7 @@ class TestLInterfaceRouteeDuneVlan(unittest.TestCase):
         message qui est un mensonge."""
         for cmds in (
             self.cmds(),
-            pve.bridge_setup_cmds("vmbr9", "10.9.9.1/24"),
+            pve.bridge_setup_cmds("vmbr9", "192.0.2.1/24"),
         ):
             with self.subTest(cmds=cmds[-1][:30]):
                 self.assertIn("mkdir -p /run/network", cmds[-1])
@@ -2483,11 +2488,11 @@ class TestLeRetraitDuneInterfaceNEmporteQueLaSienne(unittest.TestCase):
         "    address 192.168.212.1/24\n"
         "    bridge-ports none\n"
         "    bridge-vlan-aware yes\n\n"
-        "auto vmbr9.3114\niface vmbr9.3114 inet static\n"
-        "    address 10.211.19.1/24\n"
+        "auto vmbr9.140\niface vmbr9.140 inet static\n"
+        "    address 198.51.100.1/24\n"
         "    vlan-raw-device vmbr9\n\n"
-        "auto vmbr9.3111\niface vmbr9.3111 inet static\n"
-        "    address 10.211.16.1/24\n"
+        "auto vmbr9.110\niface vmbr9.110 inet static\n"
+        "    address 203.0.113.1/24\n"
         "    vlan-raw-device vmbr9\n"
     )
 
@@ -2511,24 +2516,24 @@ class TestLeRetraitDuneInterfaceNEmporteQueLaSienne(unittest.TestCase):
             return lu.read()
 
     def test_the_targeted_stanza_is_gone(self):
-        self.assertNotIn("vmbr9.3114", self.apres("vmbr9.3114"))
+        self.assertNotIn("vmbr9.140", self.apres("vmbr9.140"))
 
     def test_the_neighbour_that_differs_by_one_character_survives(self):
         """LA PROPRIÉTÉ. Le point d'un nom d'interface de VLAN est un joker : une
         comparaison par expression régulière emporterait la voisine."""
-        apres = self.apres("vmbr9.3114")
-        self.assertIn("auto vmbr9.3111", apres)
-        self.assertIn("10.211.16.1/24", apres)
+        apres = self.apres("vmbr9.140")
+        self.assertIn("auto vmbr9.110", apres)
+        self.assertIn("203.0.113.1/24", apres)
 
     def test_the_parent_bridge_survives_with_its_attributes(self):
         """Les attributs sont INDENTÉS, donc ils ne terminent pas une strophe :
         un filtre qui s'arrêterait à la première ligne vide en avalerait une."""
-        apres = self.apres("vmbr9.3114")
+        apres = self.apres("vmbr9.140")
         self.assertIn("auto vmbr9\n", apres)
         self.assertIn("bridge-vlan-aware yes", apres)
 
     def test_the_interface_carrying_the_session_survives(self):
-        apres = self.apres("vmbr9.3114")
+        apres = self.apres("vmbr9.140")
         self.assertIn("iface enp1s0 inet manual", apres)
         self.assertIn("auto lo", apres)
 
@@ -2536,8 +2541,8 @@ class TestLeRetraitDuneInterfaceNEmporteQueLaSienne(unittest.TestCase):
         """L'inverse : retirer le pont ne doit pas emporter ses interfaces de
         VLAN par appariement de préfixe."""
         apres = self.apres("vmbr9")
-        self.assertIn("auto vmbr9.3114", apres)
-        self.assertIn("auto vmbr9.3111", apres)
+        self.assertIn("auto vmbr9.140", apres)
+        self.assertIn("auto vmbr9.110", apres)
         self.assertNotIn("bridge-vlan-aware", apres)
 
     def test_removing_something_absent_changes_nothing(self):
@@ -2549,7 +2554,7 @@ class TestLeRetraitDuneInterfaceNEmporteQueLaSienne(unittest.TestCase):
         """L'état courant doit suivre le fichier : réécrit d'abord, l'interface
         resterait montée sans strophe, et le prochain démarrage la perdrait sans
         que rien ne l'ait annoncé."""
-        cmds = pve.interface_teardown_cmds("vmbr9.3114")
+        cmds = pve.interface_teardown_cmds("vmbr9.140")
         descente = next(i for i, c in enumerate(cmds) if "ifdown" in c)
         reecriture = next(i for i, c in enumerate(cmds) if "awk" in c)
         self.assertLess(descente, reecriture)

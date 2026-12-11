@@ -31,20 +31,20 @@ from script.setops import vaults as V  # noqa: E402
 # pouvoir l'ouvrir, et un voisin sans clé.
 RAPPORT = (
     "instance    Fabrique-Nord        cle presente  "
-    "/home/exploitant/.config/setops-vault-fabrique-nord\n"
+    "/home/user/.config/setops-vault-fabrique-nord\n"
     "hebergeur   Terrain-Nord         sans cle      "
-    "/home/exploitant/.config/setops-vault-terrain-nord\n"
+    "/home/user/.config/setops-vault-terrain-nord\n"
     "voisin      Fabrique-Sud         sans cle      "
-    "/home/exploitant/.config/setops-vault-fabrique-sud\n"
+    "/home/user/.config/setops-vault-fabrique-sud\n"
 )
 
 # Le même rapport quand c'est la clé qui décide du code de sortie qui manque.
 # Le moteur ajoute alors sa prose et la commande qui règle le cas.
 BLOQUE = (
     "instance    Fabrique-Nord        CLE ABSENTE   "
-    "/home/exploitant/.config/setops-vault-fabrique-nord\n"
+    "/home/user/.config/setops-vault-fabrique-nord\n"
     "hebergeur   Terrain-Nord         sans cle      "
-    "/home/exploitant/.config/setops-vault-terrain-nord\n"
+    "/home/user/.config/setops-vault-terrain-nord\n"
     "\n"
     "La cle de l'instance montee manque — cette machine ne peut rien "
     "configurer.\n"
@@ -85,7 +85,7 @@ class TestLaLectureDuRapport(unittest.TestCase):
         lues = V.lit_etat(BLOQUE)
         self.assertEqual(2, len(lues))
         self.assertEqual(
-            "/home/exploitant/.config/setops-vault-fabrique-nord",
+            "/home/user/.config/setops-vault-fabrique-nord",
             lues[0].chemin,
         )
 
@@ -107,10 +107,10 @@ class TestLaLectureDuRapport(unittest.TestCase):
         au blanc, todo proposerait de créer la clé ailleurs."""
         lues = V.lit_etat(
             "instance    Fabrique-Nord        cle presente  "
-            "/home/exploitant/mes reglages/setops-vault-fabrique-nord\n"
+            "/home/user/mes reglages/setops-vault-fabrique-nord\n"
         )
         self.assertEqual(
-            "/home/exploitant/mes reglages/setops-vault-fabrique-nord",
+            "/home/user/mes reglages/setops-vault-fabrique-nord",
             lues[0].chemin,
         )
 

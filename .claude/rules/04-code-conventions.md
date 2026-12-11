@@ -75,10 +75,12 @@ une adresse hors des blocs documentaires ou un chemin de compte y sort en 🟡
 Les noms qu'aucune forme ne trahit — client, base, VM, hôte — viennent de
 `private/noms_interdits.txt`, que lisent `check_comment_hygiene.py` et le
 hook `commit-msg` : un terme par ligne, `#` en tête de ligne pour un
-commentaire, comparé sans casse comme une sous-chaîne, si bien qu'un terme
-trop court signale des mots ordinaires. Sans ce fichier, aucun nom de client
-n'est reconnu. Il contient les noms mêmes à cacher : il reste sous `private/`,
-versionné seulement sur un dépôt privé.
+commentaire, comparé sans casse à frontières de LETTRES. Le souligné et les
+chiffres comptent pour frontière : un terme trouve `<nom>_prod` et
+`copy_<nom>3`, pas `<nom>corp`. `EL_NOMS_INTERDITS` en donne un autre chemin.
+Sans ce fichier, aucun nom de client n'est reconnu, et son absence est dite
+sur stderr. Il contient les noms mêmes à cacher : `.gitignore` l'ignore, et
+seul un dépôt privé le versionne, par un `git add -f` délibéré.
 
 Trois exemples pris dans ce dépôt, leurs noms propres masqués — une règle qui
 interdit de nommer ne se cite pas elle-même en clair.

@@ -4,7 +4,8 @@ description: >-
   Déploiement ERPLibre : installation de production, installation sans
   question, déploiement distant par SSH (make ssh_*), service systemd,
   nginx et SSL (certbot), DNS Cloudflare, Docker, VM QEMU/KVM et Proxmox,
-  VPN, NTFY, Asterisk, plateformes supportées, et le choix de
+  livrable hors ligne (erplibre_dist), moteur Set-OPS, VPN, NTFY,
+  Asterisk, plateformes supportées, et le choix de
   l'interpréteur Python (EL_PYTHON_PROVIDER) comme du gestionnaire de
   paquets (EL_PIP_PROVIDER). À charger pour déployer, installer un
   serveur, ou changer de fournisseur Python.
@@ -45,8 +46,17 @@ make install_non_interactive FREEZE=1
 `conf/make.ssh.Makefile` : `ssh_check`, `ssh_push`, `ssh_install`,
 `ssh_install_systemd`, `ssh_install_nginx` (`SSH_DOMAIN`), `ssh_run`,
 `ssh_stop`, `ssh_restart`, `ssh_status`, `ssh_logs`, `ssh_make`
-(`SSH_TARGET`). Variables : `SSH_HOST` (requise), `SSH_USER`, `SSH_PORT`,
-`SSH_KEY`, `SSH_PATH`.
+(`SSH_TARGET`), `ssh_dist` (`SSH_DIST`). Variables : `SSH_HOST` (requise),
+`SSH_USER`, `SSH_PORT`, `SSH_KEY`, `SSH_PATH`, `SSH_JUMP` (machine de
+rebond, passée en `-J` à ssh comme à rsync).
+
+- `SSH_PORT` est vide par défaut : sans lui, le `Port` qu'un alias de
+  `~/.ssh/config` déclare fait foi. Le poser l'écrase.
+- `ssh_dist` construit SUR l'hôte le livrable hors ligne
+  (`script/deployment/erplibre_dist.py --figer`, dans `SSH_DIST`, par
+  défaut `~/erplibre-dist`), détaché : une connexion perdue n'arrête que
+  le suivi, et relancer le verbe reprend la construction en cours. Le
+  journal est `.erplibre-dist.log` dans `SSH_PATH`.
 
 - `ssh_run` lance `make run` sur l'hôte : il bloque.
 - `ssh_stop`, `ssh_restart`, `ssh_status`, `ssh_logs` visent une unité
@@ -60,6 +70,39 @@ make install_non_interactive FREEZE=1
   lance `make install_odoo_18` dans `SSH_PATH`, échoue faute de dépôt git :
   `script/manifest/manifest_revision.sh` lit la branche extraite pour
   `repo init`. Cloner d'abord ERPLibre dans `SSH_PATH` par `git clone`.
+
+## Livrable hors ligne
+
+`script/deployment/erplibre_dist.py --racine <checkout> --sortie <dossier>`
+fait d'un ERPLibre installé UN dossier qui s'installe sans index : arbre
+Odoo tiré de chaque commit figé par `git archive`, sans module
+propriétaire, une roue par dépendance avec leur empreinte, et une épreuve
+finale (venv neuf `--no-index --require-hashes`, `base` initialisé). Il
+refuse un projet qui suit sa branche : `make repo_configure_all FREEZE=1`
+d'abord, ou `--figer`. `script/deployment/erplibre_serve.py --port <port>
+--etat <dossier>` lance l'Odoo du livrable depuis les variables libpq de
+l'hôte. Détail : `script/deployment/README.md`.
+
+## Set-OPS
+
+Moteur externe qui bâtit un écosystème depuis un plan déclaratif (Ansible,
+Proxmox). ERPLibre le LANCE sans le copier, depuis TODO › Execute › Deploy
+› Set-OPS (`script/todo/setops_menu.py`). Il n'est pas installé par
+défaut : `manifest/git_manifest_setops.xml` épingle son chemin et son SHA,
+et `./script/manifest/update_manifest_local_setops.sh` est le seul geste
+qui le rapatrie. Manuel : `doc/SETOPS.md`.
+
+Les paquets d'ERPLibre qui le servent (README sauf `script/vault/`) :
+
+- `script/setops/` : lecture du manifeste, état de l'intégration,
+  environnement Ansible, écosystèmes, séquences du moteur ;
+- `script/remote/` : le contrat d'exécution à distance
+  (`appliance_ssh`), sonde d'hôte, cible de déploiement ;
+- `script/vm/` : un vocabulaire pour trois backends (libvirt, Proxmox,
+  lima) ;
+- `script/posture/` : ce que le réseau d'une VM atteint, décidé avant
+  qu'elle n'existe ;
+- `script/vault/` : la seule voie d'accès aux secrets.
 
 ## systemd
 

@@ -71,10 +71,13 @@ IPV4_DEFAUTS_EDITEUR = (
 EMAIL = re.compile(r"\b[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,}\b")
 
 # Ce qui ne désigne personne : le compte de service d'une forge en URL ssh,
-# l'adresse du propriétaire du dépôt, et les noms que la RFC 2606 réserve à
-# l'exemple — l'équivalent, pour les noms, de la RFC 5737 pour les adresses.
+# seul ou dans la clé « url.git@<forge>:.insteadOf » de la configuration de
+# git, l'adresse du propriétaire du dépôt, et les noms que la RFC 2606
+# réserve à l'exemple — l'équivalent, pour les noms, de la RFC 5737 pour
+# les adresses. « url. » est le seul préfixe admis : « prenom.git@… » reste
+# un compte.
 EMAIL_PERMIS = re.compile(
-    r"^git@"
+    r"^(?:url\.)?git@"
     r"|@(?:technolibre|erplibre)\."
     r"|\.(?:example|invalid|test|localhost)$"
     r"|@example\.(?:com|net|org)$",
@@ -94,11 +97,19 @@ BASE_NOMMEE = re.compile(r"(?:^|\s)-d\s+(?![<$\"'{])([A-Za-z_][\w.-]*)")
 # Ce qui ne désigne aucune base réelle : les noms que le dépôt emploie pour
 # ses propres exemples, ceux qu'un lecteur comprend comme un gabarit, et les
 # bases que le dépôt crée pour lui-même.
+# « client » est le gabarit des recettes de restauration : seul, ou dans sa
+# copie neutralisée « client_neutralize ». Tout autre suffixe peut porter le
+# nom d'un client réel (« client_<nom> ») et reste trouvé.
 BASE_PERMISE = re.compile(
     r"^(?:db|base|database|nom|name|dbname|test|demo|exemple|sample"
-    r"|my|mon|ma|erplibre|odoo|postgres|template\d*|\$|\{)",
+    r"|my|mon|ma|erplibre|odoo|postgres|template\d*|\$|\{"
+    r"|client(?:_neutralize)?$)",
     re.IGNORECASE,
 )
+
+# Les commandes dont le « -d » ne nomme pas une base : pour wsl, il nomme
+# une distribution (« wsl --install -d Ubuntu-24.04 »).
+COMMANDES_SANS_BASE = frozenset({"wsl", "wsl.exe"})
 
 # UN NOM DE BASE PORTE UNE STRUCTURE. Ceux qu'on trouve dans un parc
 # s'écrivent « client_env_date » ou « nom_version » : ils portent un tiret
@@ -213,6 +224,22 @@ def motif_de_termes(termes):
     )
 
 
+def commande_de(texte, position):
+    """Le mot qui porte l'option placée à `position` : le plus proche à sa
+    gauche qui n'est pas lui-même une option, sans le guillemet ou l'accent
+    grave qui l'ouvre ni son chemin, en minuscules ; « » si rien ne le
+    précède.
+
+    Lu à rebours plutôt que depuis le début de la ligne : un bloc de prose
+    arrive aplati, ses lignes jointes par des espaces, et le premier mot de
+    la « ligne » y est celui du paragraphe.
+    """
+    for mot in reversed(texte[:position].split()):
+        if not mot.startswith("-"):
+            return os.path.basename(mot.lstrip("\"'`(")).lower()
+    return ""
+
+
 def identifiants(texte, termes=(), exemples=()):
     """Les données identifiantes d'un texte : (motif, extrait, position).
 
@@ -244,6 +271,8 @@ def identifiants(texte, termes=(), exemples=()):
         if nom in exemples or BASE_PERMISE.match(nom):
             continue
         if not BASE_STRUCTUREE.search(nom):
+            continue
+        if commande_de(texte, trouve.start()) in COMMANDES_SANS_BASE:
             continue
         trouves.append(("base", nom, trouve.start(1)))
 

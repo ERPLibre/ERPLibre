@@ -241,7 +241,7 @@ class TestLePontDuBancNeReprendRien(unittest.TestCase):
         self.assertEqual("vmbr9", B.pont_libre("auto vmbr90\n"))
 
     def test_the_bench_bridge_is_vlan_aware(self):
-        joint = "\n".join(B.cmds_pont("vmbr9", "10.99.9.1/24"))
+        joint = "\n".join(B.cmds_pont("vmbr9", "192.0.2.1/24"))
         self.assertIn("bridge-vlan-aware yes", joint)
         self.assertIn("bridge-vids", joint)
 
@@ -251,7 +251,7 @@ class TestLeJetonSePasseEnDeuxMorceaux(unittest.TestCase):
     produit un 401 MUET, que le même jeton contredit en HTTP direct."""
 
     def test_the_token_id_carries_no_user_and_no_separator(self):
-        env = B.environnement_api("10.0.0.9", "s3cr3t-fictif")
+        env = B.environnement_api("192.0.2.9", "s3cr3t-fictif")
         self.assertNotIn("!", env["PROXMOX_API_TOKEN_ID"])
         self.assertNotIn("@", env["PROXMOX_API_TOKEN_ID"])
         self.assertEqual(B.UTILISATEUR_API, env["PROXMOX_API_USER"])
@@ -259,7 +259,7 @@ class TestLeJetonSePasseEnDeuxMorceaux(unittest.TestCase):
     def test_the_four_variables_the_playbook_reads_are_all_there(self):
         """Le playbook ASSERTE les quatre non vides : il en manque une, il
         refuse avant d'agir."""
-        env = B.environnement_api("10.0.0.9", "s3cr3t-fictif")
+        env = B.environnement_api("192.0.2.9", "s3cr3t-fictif")
         for nom in (
             "PROXMOX_API_HOST",
             "PROXMOX_API_USER",
@@ -273,7 +273,7 @@ class TestLeJetonSePasseEnDeuxMorceaux(unittest.TestCase):
         """Un environnement à moitié posé ferait échouer l'assertion du
         playbook sur une variable, et chercher la panne au mauvais endroit."""
         self.assertEqual({}, B.environnement_api("", "s3cr3t-fictif"))
-        self.assertEqual({}, B.environnement_api("10.0.0.9", ""))
+        self.assertEqual({}, B.environnement_api("192.0.2.9", ""))
         self.assertEqual({}, B.environnement_api(None, None))
 
     def test_the_secret_is_read_from_the_json_the_command_prints(self):
@@ -3158,7 +3158,7 @@ def inventaire_de(*hotes):
     }
 
 
-def hote_actif(vlan=3114, passerelle="10.211.19.1", cidr=24, **reste):
+def hote_actif(vlan=140, passerelle="198.51.100.1", cidr=24, **reste):
     champs = {
         "proxmox_vlan": vlan,
         "proxmox_passerelle": passerelle,
@@ -3178,13 +3178,13 @@ class TestLesZonesSeDerivnentDeLInventaire(unittest.TestCase):
         zones = B.zones_a_router(
             inventaire_de(("a", hote_actif()), ("b", hote_actif()))
         )
-        self.assertEqual([B.Zone(3114, "10.211.19.1/24")], list(zones))
+        self.assertEqual([B.Zone(140, "198.51.100.1/24")], list(zones))
 
     def test_two_tags_give_two_zones(self):
         zones = B.zones_a_router(
             inventaire_de(
                 ("a", hote_actif()),
-                ("b", hote_actif(vlan=3111, passerelle="10.211.16.1")),
+                ("b", hote_actif(vlan=110, passerelle="203.0.113.1")),
             )
         )
         self.assertEqual(2, len(zones))
@@ -3193,7 +3193,7 @@ class TestLesZonesSeDerivnentDeLInventaire(unittest.TestCase):
         """Sans préfixe, la dérivation le suppose à /32 et l'interface monte
         sans masque."""
         zone = B.zones_a_router(inventaire_de(("a", hote_actif())))[0]
-        self.assertEqual("10.211.19.1/24", zone.cidr)
+        self.assertEqual("198.51.100.1/24", zone.cidr)
 
     def test_a_host_missing_one_value_refuses_everything(self):
         """Router une zone sur deux laisse la moitié de la flotte injoignable, et
@@ -3221,7 +3221,7 @@ class TestLesZonesSeDerivnentDeLInventaire(unittest.TestCase):
                 )
 
     def test_a_tag_that_is_not_an_integer_refuses(self):
-        for vlan in ("3114", True, 3.5, None):
+        for vlan in ("140", True, 3.5, None):
             with self.subTest(vlan=vlan):
                 self.assertIsNone(
                     B.zones_a_router(
@@ -3258,15 +3258,15 @@ class TestLesZonesSeDerivnentDeLInventaire(unittest.TestCase):
     def test_the_commands_come_from_the_module_that_knows(self):
         """Une seconde strophe écrite dans le banc perdrait les leçons du
         montage à distance une à une."""
-        cmds = B.cmds_svi(B.Zone(3114, "10.211.19.1/24"), "vmbr9")
+        cmds = B.cmds_svi(B.Zone(140, "198.51.100.1/24"), "vmbr9")
         self.assertIn("mkdir -p /run/network", cmds[-1])
-        self.assertIn("type vlan id 3114", cmds[-1])
+        self.assertIn("type vlan id 140", cmds[-1])
 
     def test_no_zone_or_no_bridge_builds_nothing(self):
         for zone, pont in (
             (None, "vmbr9"),
-            (B.Zone(3114, "10.211.19.1/24"), ""),
-            (B.Zone(1, "10.211.19.1/24"), "vmbr9"),
+            (B.Zone(140, "198.51.100.1/24"), ""),
+            (B.Zone(1, "198.51.100.1/24"), "vmbr9"),
         ):
             with self.subTest(zone=zone, pont=pont):
                 self.assertEqual([], B.cmds_svi(zone, pont))
@@ -3278,7 +3278,7 @@ class TestLesInterfacesDeVlanSeDefontAvantLeurPont(unittest.TestCase):
     l'hôte sans que rien ne dise d'où elles viennent."""
 
     def gestes(self, **change):
-        return B.a_defaire(empreinte_pleine(zones=(3111, 3114), **change))
+        return B.a_defaire(empreinte_pleine(zones=(110, 140), **change))
 
     def rangs(self, gestes):
         return {
@@ -3290,7 +3290,7 @@ class TestLesInterfacesDeVlanSeDefontAvantLeurPont(unittest.TestCase):
         """Chacune a sa propre strophe : retirer celle du pont ne les emporte
         pas."""
         vlans = [g.nom for g in self.gestes() if g.genre == B.SVI]
-        self.assertEqual({"3111", "3114"}, set(vlans))
+        self.assertEqual({"110", "140"}, set(vlans))
 
     def test_they_go_before_the_bridge(self):
         rangs = self.rangs(self.gestes())
@@ -3299,7 +3299,7 @@ class TestLesInterfacesDeVlanSeDefontAvantLeurPont(unittest.TestCase):
     def test_the_gesture_names_the_interface_not_just_the_tag(self):
         """C'est le nom complet que le retrait apparie, par champ exact."""
         vises = [g.vise for g in self.gestes() if g.genre == B.SVI]
-        self.assertEqual({"vmbr9.3111", "vmbr9.3114"}, set(vises))
+        self.assertEqual({"vmbr9.110", "vmbr9.140"}, set(vises))
 
     def test_no_bridge_means_no_vlan_interface_to_undo(self):
         """Sans pont, aucune interface de VLAN n'a pu être posée : en nommer
@@ -3324,22 +3324,22 @@ class TestLesInterfacesDeVlanSeDefontAvantLeurPont(unittest.TestCase):
             [0],
             [4095],
             [9999],
-            ["3114"],
+            ["140"],
             [True],
-            [3114, 3114],
+            [140, 140],
         ):
             with self.subTest(zones=zones):
                 texte = json.loads(
-                    B.ecrit_empreinte(empreinte_pleine(zones=(3114,)))
+                    B.ecrit_empreinte(empreinte_pleine(zones=(140,)))
                 )
                 texte["zones"] = zones
                 self.assertIsNone(B.lit_empreinte(json.dumps(texte)))
 
     def test_a_footprint_of_the_bench_reads_its_zones_back(self):
         """Le contrôle positif des refus ci-dessus."""
-        empreinte = empreinte_pleine(zones=(3111, 3114))
+        empreinte = empreinte_pleine(zones=(110, 140))
         self.assertEqual(
-            (3111, 3114), B.lit_empreinte(B.ecrit_empreinte(empreinte)).zones
+            (110, 140), B.lit_empreinte(B.ecrit_empreinte(empreinte)).zones
         )
 
     def test_the_plan_announces_them_before_anything_is_created(self):
@@ -3520,11 +3520,11 @@ class TestRienNeSePoseSansAvoirEteNomme(unittest.TestCase):
     def test_every_addition_is_written(self):
         chantier = self.chantier()
         chantier.nomme(pont="vmbr9")
-        chantier.nomme(zones=(3114,))
+        chantier.nomme(zones=(140,))
         chantier.nomme(vms=((101, "banc-fictif-01"),))
         relu = self.relu(chantier)
         self.assertEqual(
-            ("vmbr9", (3114,), ((101, "banc-fictif-01"),)),
+            ("vmbr9", (140,), ((101, "banc-fictif-01"),)),
             (relu.pont, relu.zones, relu.vms),
         )
 
@@ -3566,7 +3566,7 @@ class TestLeBancReutiliseSonPontPlutotQueDenPrendreUnDePlus(unittest.TestCase):
 
     DECLARE = (
         "auto lo\niface lo inet loopback\n\n"
-        "auto vmbr9\niface vmbr9 inet static\n    address 10.0.0.1/24\n"
+        "auto vmbr9\niface vmbr9 inet static\n    address 192.0.2.1/24\n"
     )
 
     def test_its_own_declared_bridge_is_reused(self):

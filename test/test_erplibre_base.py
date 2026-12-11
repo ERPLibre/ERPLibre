@@ -50,8 +50,8 @@ class LaFiche(unittest.TestCase):
 
     def test_an_ip_address_is_accepted(self):
         self.assertEqual(
-            "10.0.0.5",
-            E.valider_base(dict(DISTANTE, db_host="10.0.0.5"))["db_host"],
+            "192.0.2.5",
+            E.valider_base(dict(DISTANTE, db_host="192.0.2.5"))["db_host"],
         )
 
     def test_remote_refusals(self):

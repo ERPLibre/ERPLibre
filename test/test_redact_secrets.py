@@ -116,7 +116,7 @@ class TestLesDeuxVocabulairesSAccordent(unittest.TestCase):
         """« PWD » et « OLDPWD » nomment le répertoire courant et le
         précédent. Les caviarder retirerait une information utile et se
         lirait comme un défaut."""
-        for forme in ("PWD=/home/essai/git", "OLDPWD=/tmp/ailleurs"):
+        for forme in ("PWD=/home/user/git", "OLDPWD=/tmp/ailleurs"):
             with self.subTest(forme=forme):
                 self.assertEqual(forme, E.redact_secrets(forme))
 
