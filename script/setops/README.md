@@ -234,7 +234,11 @@ one way only.
   reaches the tool that encrypts it: written in clear then encrypted, it would
   stay in the freed blocks and in any backup taken between the two. Without it
   the input stays CLOSED, so a gesture that would ask for a passphrase fails at
-  once instead of waiting until the deadline;
+  once instead of waiting until the deadline. A captured gesture runs in its
+  own session through `script/lib_processus.py`: at the deadline its WHOLE
+  group is stopped, what it already printed is kept, and the group is never
+  signalled once its leader is reaped — that number may by then name another
+  program's group;
 - `detacher(argv, env, cwd, journal)`: launches and hands back the PID of the
   group leader, or `None`. A NEW SESSION, and that is what makes it stoppable:
   one signal reaches both the `make` recipe and the server it starts. The
@@ -468,16 +472,21 @@ deploy to the fleet. To reach it from elsewhere a port is forwarded over SSH,
 which hands authentication back to SSH instead of removing it.
 
 A detached launch fails in silence, so the port is probed afterwards. And a PID
-is reassigned: nothing is signalled without rereading that PID's command line.
+is reassigned: the record carries the group leader's FINGERPRINT — its number
+and its start time, which the kernel does not hand out again with the number —
+and nothing is signalled that it no longer names. A record without one is
+judged by rereading that PID's command line.
 
 - `dossier(env)`, `chemin_suivi(env)`, `chemin_journal(env)`: where the record
   and the log live — the user's runtime directory first, which belongs to them
   alone, the temporary directory otherwise;
 - `lit_suivi(texte)`: the `Suivi` a record carries, or `None`. A PID below 1 is
   refused, because a signal sent to 0 hits the caller's WHOLE process group —
-  TODO would kill itself — and one sent to -1 everything the user owns;
-- `ecrit_suivi(chemin, pid, port)`, `oublie(chemin)`: note and forget it,
-  without raising. A lost record does not break anything grave;
+  TODO would kill itself — and one sent to -1 everything the user owns. The
+  `empreinte` is optional; present, it must be text starting with that same
+  PID, or the stop would aim at one process while the screen names another;
+- `ecrit_suivi(chemin, pid, port, empreinte)`, `oublie(chemin)`: note and
+  forget it, without raising. A lost record does not break anything grave;
 - `ligne_de_commande(pid, procfs)`: the command line, `ABSENT`, or `None` —
   three answers because there are three cases. `ABSENT` is what the system
   AFFIRMS when the PID's folder is gone from a mounted procfs; `None` says it

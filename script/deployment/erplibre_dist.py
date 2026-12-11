@@ -58,6 +58,7 @@ from typing import NamedTuple
 # dépôt : le paquet `script` ne s'y trouverait pas.
 sys.path.append(str(Path(__file__).resolve().parents[2]))
 
+from script import lib_processus  # noqa: E402
 from script.git.manifest_freeze import is_sha  # noqa: E402
 
 GROUPES_DEFAUT = ("odoo", "base", "addons")
@@ -538,39 +539,24 @@ def fichier_pid(journal: Path) -> Path:
     return Path(f"{journal}.pid")
 
 
-def vivant(pid: int) -> bool:
-    """Le processus `pid` existe-t-il ? Un processus d'un autre compte
-    existe aussi : le signal refusé le prouve."""
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    return True
+# Ce que porte l'argv de tout constructeur détaché (`argv_enfant`), chaque
+# élément entier : un fichier pid sans empreinte n'est reconnu que par eux.
+MARQUEURS = (str(Path(__file__).resolve()), "--marquer")
 
 
-def est_constructeur(pid: int) -> bool:
-    """Le processus `pid` est-il un constructeur ? Un numéro se réattribue
-    après la fin d'un processus : vivant ne suffit pas à dire lequel. Sans
-    /proc, la question reste ouverte et la réponse est oui."""
+def construction_en_cours(journal: Path) -> str | None:
+    """L'empreinte complète (« pid:démarrage ») de la construction encore
+    en cours sur `journal`, ou None.
+
+    Le fichier pid porte l'empreinte du constructeur : un numéro réattribué
+    à un autre processus ne la reprend pas. Un fichier qui ne porte qu'un
+    numéro n'est reconnu que si le processus porte les `MARQUEURS`."""
     try:
-        ligne = Path(f"/proc/{pid}/cmdline").read_bytes()
+        texte = fichier_pid(journal).read_text()
     except OSError:
-        return not Path("/proc/self").exists()
-    return b"erplibre_dist" in ligne
-
-
-def pid_en_cours(journal: Path, est_vivant=None, est_le_bon=None):
-    """Le pid d'une construction encore en cours sur `journal`, ou None.
-    Les deux juges sont lus à l'appel, pas à la définition."""
-    est_vivant = est_vivant or vivant
-    est_le_bon = est_le_bon or est_constructeur
-    try:
-        pid = int(fichier_pid(journal).read_text().strip())
-    except (OSError, ValueError):
         return None
-    return pid if est_vivant(pid) and est_le_bon(pid) else None
+    pid = lib_processus.retrouver(texte, MARQUEURS)
+    return lib_processus.empreinte(pid) if pid else None
 
 
 def lancer_detache(argv, journal: Path, popen=subprocess.Popen):
@@ -589,7 +575,10 @@ def lancer_detache(argv, journal: Path, popen=subprocess.Popen):
             start_new_session=True,
             env=dict(os.environ, PYTHONUNBUFFERED="1"),
         )
-    fichier_pid(journal).write_text(f"{proc.pid}\n")
+    # Sorti avant d'être lu, le constructeur n'a plus d'empreinte : son
+    # numéro seul reste reconnaissable par les `MARQUEURS`.
+    trace = lib_processus.empreinte(proc.pid) or str(proc.pid)
+    fichier_pid(journal).write_text(f"{trace}\n")
     return proc
 
 
@@ -640,10 +629,14 @@ def detacher(argv, journal: Path) -> int:
     construction neuve. Une fois rendu, le fichier est retiré, et l'appel
     suivant construit à nouveau."""
     if fichier_pid(journal).exists():
-        pid = pid_en_cours(journal)
-        if pid is not None:
+        cible = construction_en_cours(journal)
+        if cible is not None:
             print(f"construction déjà en cours, suivie : {journal}")
-            code = suivre(journal, lambda: not vivant(pid))
+            # L'empreinte, et non la ligne de commande : un processus qui
+            # sort vide sa ligne de commande avant d'être récolté.
+            code = suivre(
+                journal, lambda: not lib_processus.retrouver(cible)
+            )
         else:
             print(
                 f"construction finie hors connexion, son verdict : {journal}"

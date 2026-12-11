@@ -239,7 +239,11 @@ one way only.
   reaches the tool that encrypts it: written in clear then encrypted, it would
   stay in the freed blocks and in any backup taken between the two. Without it
   the input stays CLOSED, so a gesture that would ask for a passphrase fails at
-  once instead of waiting until the deadline;
+  once instead of waiting until the deadline. A captured gesture runs in its
+  own session through `script/lib_processus.py`: at the deadline its WHOLE
+  group is stopped, what it already printed is kept, and the group is never
+  signalled once its leader is reaped — that number may by then name another
+  program's group;
 - `detacher(argv, env, cwd, journal)`: launches and hands back the PID of the
   group leader, or `None`. A NEW SESSION, and that is what makes it stoppable:
   one signal reaches both the `make` recipe and the server it starts. The
@@ -473,16 +477,21 @@ deploy to the fleet. To reach it from elsewhere a port is forwarded over SSH,
 which hands authentication back to SSH instead of removing it.
 
 A detached launch fails in silence, so the port is probed afterwards. And a PID
-is reassigned: nothing is signalled without rereading that PID's command line.
+is reassigned: the record carries the group leader's FINGERPRINT — its number
+and its start time, which the kernel does not hand out again with the number —
+and nothing is signalled that it no longer names. A record without one is
+judged by rereading that PID's command line.
 
 - `dossier(env)`, `chemin_suivi(env)`, `chemin_journal(env)`: where the record
   and the log live — the user's runtime directory first, which belongs to them
   alone, the temporary directory otherwise;
 - `lit_suivi(texte)`: the `Suivi` a record carries, or `None`. A PID below 1 is
   refused, because a signal sent to 0 hits the caller's WHOLE process group —
-  TODO would kill itself — and one sent to -1 everything the user owns;
-- `ecrit_suivi(chemin, pid, port)`, `oublie(chemin)`: note and forget it,
-  without raising. A lost record does not break anything grave;
+  TODO would kill itself — and one sent to -1 everything the user owns. The
+  `empreinte` is optional; present, it must be text starting with that same
+  PID, or the stop would aim at one process while the screen names another;
+- `ecrit_suivi(chemin, pid, port, empreinte)`, `oublie(chemin)`: note and
+  forget it, without raising. A lost record does not break anything grave;
 - `ligne_de_commande(pid, procfs)`: the command line, `ABSENT`, or `None` —
   three answers because there are three cases. `ABSENT` is what the system
   AFFIRMS when the PID's folder is gone from a mounted procfs; `None` says it
@@ -747,7 +756,11 @@ un sens.
   secret atteint l'outil qui le chiffre : écrit en clair puis chiffré, il
   resterait dans les blocs libérés et dans toute sauvegarde prise entre les
   deux. Sans elle l'entrée reste FERMÉE, si bien qu'un geste qui réclamerait une
-  phrase de passe échoue tout de suite au lieu d'attendre jusqu'à la borne ;
+  phrase de passe échoue tout de suite au lieu d'attendre jusqu'à la borne. Un
+  geste capturé tourne dans sa propre session par `script/lib_processus.py` :
+  à la borne, TOUT son groupe est arrêté, ce qu'il a déjà dit est gardé, et le
+  groupe n'est jamais signalé une fois son chef récolté — ce numéro peut alors
+  désigner le groupe d'un autre programme ;
 - `detacher(argv, env, cwd, journal)` : lance et rend le PID du chef de
   groupe, ou `None`. NOUVELLE SESSION, et c'est ce qui permet de l'arrêter :
   un seul signal atteint la recette `make` ET le serveur qu'elle lance. Le
@@ -993,7 +1006,10 @@ peut déployer sur la flotte. Pour l'atteindre d'ailleurs, on redirige un port
 par SSH, ce qui remet l'authentification à SSH au lieu de la supprimer.
 
 Un détaché échoue en silence, donc le port se sonde après coup. Et un PID se
-réattribue : rien n'est signalé sans avoir relu la ligne de commande de ce PID.
+réattribue : le suivi porte l'EMPREINTE du chef de groupe — son numéro et
+l'instant de son démarrage, que le noyau ne réattribue pas avec le numéro — et
+rien n'est signalé qu'elle ne désigne plus. Un suivi qui n'en porte pas se juge
+en relisant la ligne de commande de ce PID.
 
 - `dossier(env)`, `chemin_suivi(env)`, `chemin_journal(env)` : où vivent le
   suivi et le journal — le dossier d'exécution de l'utilisateur d'abord, qui
@@ -1001,9 +1017,11 @@ réattribue : rien n'est signalé sans avoir relu la ligne de commande de ce PID
 - `lit_suivi(texte)` : le `Suivi` que porte un enregistrement, ou `None`. Un
   PID sous 1 est refusé, parce qu'un signal envoyé à 0 porte sur TOUT le groupe
   de processus de l'appelant — todo se tuerait lui-même — et un signal envoyé à
-  -1 sur tout ce que l'utilisateur possède ;
-- `ecrit_suivi(chemin, pid, port)`, `oublie(chemin)` : le noter et l'oublier,
-  sans lever. Un suivi perdu ne casse rien de grave ;
+  -1 sur tout ce que l'utilisateur possède. L'`empreinte` est facultative ;
+  présente, elle doit être un texte qui commence par ce même PID, sans quoi
+  l'arrêt viserait un processus pendant que l'écran en nomme un autre ;
+- `ecrit_suivi(chemin, pid, port, empreinte)`, `oublie(chemin)` : le noter et
+  l'oublier, sans lever. Un suivi perdu ne casse rien de grave ;
 - `ligne_de_commande(pid, procfs)` : la ligne de commande, `ABSENT`, ou
   `None` — trois réponses parce qu'il y a trois cas. `ABSENT` est ce que le
   système AFFIRME quand le dossier du PID a disparu d'un procfs monté ; `None`

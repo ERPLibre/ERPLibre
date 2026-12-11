@@ -31,8 +31,11 @@ import fcntl
 import hashlib
 import os
 import shlex
+import signal
 import subprocess
 from typing import NamedTuple
+
+from script import lib_processus
 
 # Les seules variables qui traversent. Tout le reste est écarté, y compris
 # ce qui semble inoffensif : une liste blanche se relit, une liste noire
@@ -66,6 +69,10 @@ SIMULE = "false"
 # Borne d'un geste, en secondes. Un déploiement dure des minutes ; la borne
 # existe pour qu'une machine qui ne répond plus rende la main.
 DELAI = 3600
+
+# Secondes laissées à un geste abattu entre SIGTERM et SIGKILL, pour qu'un
+# outil range ce qu'il tient.
+GRACE = 5
 
 
 # OÙ LE VERROU DES GESTES VIT, et c'est hors du moteur. Un fichier posé dans son
@@ -241,89 +248,101 @@ def jouer(
     imprimé sur l'erreur ferait passer une réponse d'une ligne pour une
     réponse bavarde, donc illisible.
     """
-    sortie = subprocess.PIPE if capture else None
-    erreur = (
-        (subprocess.STDOUT if fusionner else subprocess.DEVNULL)
-        if capture
-        else None
-    )
+    if capture:
+        return _jouer_en_groupe(argv, env, cwd, delai, fusionner, entree)
     try:
+        # NON CAPTURÉ, IL RESTE AU TERMINAL DE L'OPÉRATEUR : même session,
+        # c'est lui qui répond à ses questions.
         processus = subprocess.Popen(
             list(argv),
             env=env,
             cwd=cwd,
-            # `input` OU `stdin` : avec un texte à passer, le tube est ouvert
-            # ici et rempli par `communicate`. Sans lui l'entrée est fermée.
             stdin=subprocess.PIPE
             if entree is not None
             else subprocess.DEVNULL,
-            stdout=sortie,
-            stderr=erreur,
             text=True,
             encoding="utf-8",
             errors="replace",
-            # UN GESTE CAPTURÉ A SA PROPRE SESSION, donc son propre groupe :
-            # à la borne, c'est le GROUPE qui est abattu. Tuer le seul premier
-            # processus laisse ses enfants — `make` lance `ansible-playbook` —
-            # poursuivre leur travail sans personne pour lire ce qu'ils
-            # disent. Sans terminal de contrôle, un enfant qui voudrait y
-            # demander quelque chose échoue aussitôt au lieu d'attendre la
-            # borne. Un geste NON capturé reste au terminal de l'opérateur :
-            # c'est lui qui répond à ses questions.
-            start_new_session=capture,
         )
     except (OSError, ValueError, TypeError, subprocess.SubprocessError):
         return Verdict(None, "")
     try:
-        dit, _ = processus.communicate(entree, timeout=delai)
-    except subprocess.TimeoutExpired as souci:
-        _abat(processus, groupe=capture)
+        processus.communicate(entree, timeout=delai)
+    except subprocess.TimeoutExpired:
+        _abat(processus)
+        return Verdict(None, "")
+    except BaseException:
+        _abat(processus)
+        raise
+    return Verdict(processus.returncode, "")
+
+
+def _jouer_en_groupe(argv, env, cwd, delai, fusionner, entree):
+    """`jouer` capturé : le geste dans sa propre session, lu puis rendu.
+
+    UN GESTE CAPTURÉ A SA PROPRE SESSION, donc son propre groupe : à la
+    borne, c'est le GROUPE qui est abattu. Tuer le seul premier processus
+    laisse ses enfants — `make` lance `ansible-playbook` — poursuivre leur
+    travail sans personne pour lire ce qu'ils disent. Sans terminal de
+    contrôle, un enfant qui voudrait y demander quelque chose échoue aussitôt
+    au lieu d'attendre la borne.
+
+    Le groupe passe par `lib_processus`, qui ne le signale que tant que son
+    chef n'est pas récolté : une fois récolté, son numéro peut désigner le
+    groupe d'un autre programme. Le processus ne se récolte donc jamais ici.
+    """
+    try:
+        groupe = lib_processus.lancer(
+            list(argv),
+            grace=GRACE,
+            env=env,
+            cwd=cwd,
+            # `input` OU `stdin` : avec un texte à passer, le tube est ouvert
+            # ici et rempli par `communiquer`. Sans lui l'entrée est fermée.
+            stdin=subprocess.PIPE
+            if entree is not None
+            else subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT if fusionner else subprocess.DEVNULL,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+    except (OSError, ValueError, TypeError, subprocess.SubprocessError):
+        return Verdict(None, "")
+    try:
+        dit, _ = groupe.communiquer(entree, timeout=delai)
+    except subprocess.TimeoutExpired:
+        groupe.tuer()
         # CE QUI A DÉJÀ ÉTÉ DIT EST GARDÉ. Jeté, le verdict d'un déploiement
         # qui a tourné une heure en imprimant son avancement devenait celui
-        # d'un binaire introuvable. Il arrive en OCTETS, `text` ou non : la
-        # bibliothèque ne décode que la sortie d'un processus terminé.
-        return Verdict(None, _en_texte(souci.output) if capture else "")
-    except BaseException:
-        _abat(processus, groupe=capture)
-        raise
-    return Verdict(processus.returncode, dit or "")
-
-
-def _en_texte(lu):
-    """`lu` en texte, qu'il arrive en octets, en texte ou pas du tout."""
-    if isinstance(lu, bytes):
-        return lu.decode("utf-8", errors="replace")
-    return lu or ""
-
-
-def _abat(processus, groupe=False, grace=5):
-    """Arrête `processus`, et tout son groupe si `groupe`. Ne lève jamais.
-
-    TERM d'abord, pour qu'un outil range ce qu'il tient ; KILL après `grace`
-    secondes. Le groupe porte le numéro du processus, qui l'a fondé : il
-    survit à son fondateur, et ses enfants y restent.
-    """
-    import signal
-
-    def signale(signal_):
+        # d'un binaire introuvable. Le groupe abattu ferme le tube ; un
+        # descendant sorti de la session le tiendrait ouvert, d'où la borne.
         try:
-            if groupe:
-                os.killpg(processus.pid, signal_)
-            else:
-                processus.send_signal(signal_)
-        except OSError:
-            pass
+            dit, _ = groupe.communiquer(timeout=GRACE)
+        except subprocess.TimeoutExpired:
+            dit = ""
+        return Verdict(None, dit or "")
+    except BaseException:
+        groupe.tuer()
+        raise
+    return Verdict(groupe.code, dit or "")
 
-    signale(signal.SIGTERM)
-    try:
-        processus.wait(timeout=grace)
-    except subprocess.TimeoutExpired:
-        pass
-    signale(signal.SIGKILL)
-    try:
-        processus.wait(timeout=grace)
-    except subprocess.TimeoutExpired:
-        pass
+
+def _abat(processus):
+    """Arrête `processus`, qui n'a pas de session à lui. Ne lève jamais.
+
+    TERM d'abord, pour qu'un outil range ce qu'il tient ; KILL après
+    `GRACE` secondes. `send_signal` ne vise plus rien une fois le processus
+    récolté.
+    """
+    with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+        processus.send_signal(signal.SIGTERM)
+        try:
+            processus.wait(timeout=GRACE)
+        except subprocess.TimeoutExpired:
+            processus.send_signal(signal.SIGKILL)
+            processus.wait(timeout=GRACE)
 
 
 def detacher(argv, env=None, cwd=None, journal=None):

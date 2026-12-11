@@ -31,6 +31,7 @@ sys.path.append(RACINE_DEPOT)
 
 sys.argv = ["todo.py"]
 
+from script import lib_processus  # noqa: E402
 from script.setops import console, engine, runner, state, vaults  # noqa: E402
 from script.setops import runbooks as registre  # noqa: E402
 from script.todo import setops_menu, state_screen, todo_i18n  # noqa: E402
@@ -1130,13 +1131,19 @@ class CasDeConsole(CasDEcosysteme):
     """
 
     SUIVI = console.Suivi(pid=4242, port=console.PORT)
+    SUIVI_EMPREINTE = console.Suivi(4242, console.PORT, "4242:9001")
 
     def setUp(self):
         super().setUp()
         self.mesure = (console.ARRETEE, 0, None)
         self.detaches = []
         self.signales = []
+        self.ecrits = []
+        self.arretes = []
         self.pid_rendu = 4242
+        # Ce que rendent `lib_processus.empreinte` et `arreter_detache`.
+        self.empreinte_prise = "4242:9001"
+        self.arret_rendu = True
         # Le suivi s'écrit, sauf là où l'épreuve veut voir ce qui arrive quand
         # il ne s'écrit pas.
         self.suivi_ecrit = True
@@ -1157,12 +1164,24 @@ class CasDeConsole(CasDEcosysteme):
                 "port_occupe",
                 lambda *_a, **_k: vus.pop(0) if len(vus) > 1 else vus[0],
             ),
-            patch.object(console, "ecrit_suivi", lambda *_a: self.suivi_ecrit),
+            patch.object(console, "ecrit_suivi", self._ecrit_suivi),
             patch.object(console, "oublie", lambda *_a: None),
             patch("os.killpg", lambda pid, sig: self.signales.append(pid)),
             patch("time.sleep", lambda _s: None),
+            patch.object(
+                lib_processus, "empreinte", lambda _p: self.empreinte_prise
+            ),
+            patch.object(lib_processus, "arreter_detache", self._arreter),
         ):
             return self._ecran("_setops_console", saisies)
+
+    def _ecrit_suivi(self, *args):
+        self.ecrits.append(args[1:])
+        return self.suivi_ecrit
+
+    def _arreter(self, texte, *_a, **_k):
+        self.arretes.append(texte)
+        return self.arret_rendu
 
 
 class TestLaPorteSansSerrureEstAnnoncee(CasDeConsole):
@@ -1345,6 +1364,45 @@ class TestRienNestSignaleSansPreuve(CasDeConsole):
         self.assertIn(todo_i18n.t(self.todo.ARRETS[console.ARRET_TENACE]), vu)
 
 
+class TestLEmpreinteDesigneLaConsole(CasDeConsole):
+    """Le suivi porte l'empreinte du chef de groupe : un numéro réattribué
+    ne reprend pas son instant de démarrage, et l'arrêt passe par elle."""
+
+    def test_the_launch_records_the_fingerprint_of_the_leader(self):
+        self.mesure = (console.ARRETEE, 0, None)
+        self.ecran(["1"], ports=(False, True))
+        self.assertEqual([(4242, console.PORT, "4242:9001")], self.ecrits)
+
+    def test_a_leader_already_gone_records_no_fingerprint(self):
+        self.mesure = (console.ARRETEE, 0, None)
+        self.empreinte_prise = None
+        self.ecran(["1"], ports=(False, True))
+        self.assertEqual([(4242, console.PORT, "")], self.ecrits)
+
+    def test_a_record_with_a_fingerprint_is_stopped_through_it(self):
+        """La marque de la ligne de commande ne compte plus : refusée ici,
+        elle aurait fait refuser l'arrêt."""
+        self.mesure = (console.VIVANTE, 4242, self.SUIVI_EMPREINTE)
+        with patch.object(console, "tenue", lambda *_a, **_k: False):
+            vu = self.ecran(["1"], ports=(False,))
+        self.assertEqual(["4242:9001"], self.arretes)
+        self.assertEqual([], self.signales)
+        self.assertIn(todo_i18n.t(self.todo.ARRETS[console.ARRET_FAIT]), vu)
+
+    def test_a_fingerprint_that_no_longer_matches_is_refused(self):
+        self.mesure = (console.VIVANTE, 4242, self.SUIVI_EMPREINTE)
+        self.arret_rendu = None
+        vu = self.ecran(["1"])
+        self.assertEqual([], self.signales)
+        self.assertIn(todo_i18n.t(self.todo.ARRETS[console.ARRET_REFUSE]), vu)
+
+    def test_a_group_still_running_after_the_kill_is_said(self):
+        self.mesure = (console.VIVANTE, 4242, self.SUIVI_EMPREINTE)
+        self.arret_rendu = False
+        vu = self.ecran(["1"])
+        self.assertIn(todo_i18n.t(self.todo.ARRETS[console.ARRET_TENACE]), vu)
+
+
 class TestLeReleveDeLaConsole(CasDEcosysteme):
     """La mesure elle-même, le suivi POSÉ sur le disque.
 
@@ -1364,8 +1422,10 @@ class TestLeReleveDeLaConsole(CasDEcosysteme):
             os.unlink(os.path.join(self.dossier, nom))
         os.rmdir(self.dossier)
 
-    def poser_suivi(self, pid):
-        console.ecrit_suivi(console.chemin_suivi(self.env), pid, console.PORT)
+    def poser_suivi(self, pid, empreinte=""):
+        console.ecrit_suivi(
+            console.chemin_suivi(self.env), pid, console.PORT, empreinte
+        )
 
     def relever(self, ligne, occupe):
         with (
@@ -1423,6 +1483,24 @@ class TestLeReleveDeLaConsole(CasDEcosysteme):
                 mot, _pid, suivi = self.todo._setops_console_etat(self.env)
         self.assertEqual(console.INCONNU, mot)
         self.assertIsNone(suivi)
+
+    def test_a_live_fingerprint_is_our_console_whatever_its_command_line(self):
+        """Joué sur ce processus même, vivant : son empreinte réelle le
+        désigne, la ligne de commande bouchonnée n'y change rien."""
+        pid = os.getpid()
+        self.poser_suivi(pid, lib_processus.empreinte(pid))
+        mot, vu, _suivi = self.relever("autre", True)
+        self.assertEqual((console.VIVANTE, pid), (mot, vu))
+
+    def test_a_fingerprint_of_another_start_is_not_our_console(self):
+        """Le numéro est vivant et sa ligne porte la marque, mais il a
+        démarré à un autre instant : c'est un autre processus."""
+        pid = os.getpid()
+        self.poser_suivi(pid, f"{pid}:0")
+        mot, _vu, suivi = self.relever("make inventaire-ui", False)
+        self.assertEqual(console.ARRETEE, mot)
+        self.assertIsNone(suivi)
+        self.assertFalse(os.path.exists(console.chemin_suivi(self.env)))
 
     def test_an_unreadable_command_line_is_never_guessed(self):
         self.poser_suivi(4242)

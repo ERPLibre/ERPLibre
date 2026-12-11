@@ -21,9 +21,12 @@ UN DÉTACHÉ ÉCHOUE EN SILENCE. Le PID rendu par le lancement ne prouve pas que
 le serveur écoute : le port se sonde après coup, sinon todo annoncerait une
 console qui n'a jamais démarré.
 
-UN PID SE RECYCLE. Rien n'est tué sans avoir relu la ligne de commande de ce
-PID et y avoir retrouvé la marque : au moment du signal, un numéro enregistré
-désigne parfois un autre travail que celui qu'on a lancé.
+UN PID SE RECYCLE. Le suivi porte l'EMPREINTE du chef de groupe — son numéro
+et l'instant de son démarrage, que le noyau ne réattribue pas avec le numéro —
+et rien n'est tué qu'elle ne désigne encore. Un suivi sans empreinte n'est
+reconnu qu'en relisant la ligne de commande de ce PID et en y retrouvant la
+marque : au moment du signal, un numéro enregistré désigne parfois un autre
+travail que celui qu'on a lancé.
 
 Rien ici ne lance ni n'arrête quoi que ce soit : les faits arrivent mesurés.
 """
@@ -77,10 +80,16 @@ ARRETS = (ARRET_FAIT, ARRET_TENACE, ARRET_REFUSE, ARRET_IMPOSSIBLE)
 
 
 class Suivi(NamedTuple):
-    """Ce que todo a noté du dernier lancement."""
+    """Ce que todo a noté du dernier lancement.
+
+    `empreinte` vaut « pid:démarrage » (`lib_processus.empreinte`), ou « »
+    pour un suivi qui n'en porte pas : la marque de la ligne de commande
+    prouve alors seule l'identité du PID.
+    """
 
     pid: int
     port: int
+    empreinte: str = ""
 
 
 def dossier(env=None):
@@ -113,6 +122,10 @@ def lit_suivi(texte):
     zéro, un négatif ou une chaîne désigneraient un groupe de processus au
     lieu d'un seul — `kill(0)` porte sur TOUT le groupe de l'appelant, et
     `kill(-1)` sur tout ce que l'utilisateur possède.
+
+    L'`empreinte` est facultative ; présente, elle doit être une chaîne qui
+    commence par ce même PID. Une empreinte d'un autre numéro ferait agir sur
+    un processus pendant que l'écran en nomme un autre.
     """
     try:
         lu = json.loads(texte or "")
@@ -126,10 +139,15 @@ def lit_suivi(texte):
             return None
     if pid < 1 or not 0 < port < 65536:
         return None
-    return Suivi(pid=pid, port=port)
+    empreinte = lu.get("empreinte", "")
+    if not isinstance(empreinte, str):
+        return None
+    if empreinte and not empreinte.startswith(f"{pid}:"):
+        return None
+    return Suivi(pid=pid, port=port, empreinte=empreinte)
 
 
-def ecrit_suivi(chemin, pid, port) -> bool:
+def ecrit_suivi(chemin, pid, port, empreinte="") -> bool:
     """Note le lancement. Rend False sans lever si rien ne s'écrit.
 
     Un suivi perdu ne casse rien de grave : l'écran retombe sur « le port est
@@ -146,7 +164,14 @@ def ecrit_suivi(chemin, pid, port) -> bool:
             0o600,
         )
         with os.fdopen(descripteur, "w", encoding="utf-8") as tenu:
-            json.dump({"pid": int(pid), "port": int(port)}, tenu)
+            json.dump(
+                {
+                    "pid": int(pid),
+                    "port": int(port),
+                    "empreinte": str(empreinte or ""),
+                },
+                tenu,
+            )
     except (OSError, ValueError, TypeError):
         return False
     return True

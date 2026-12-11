@@ -70,6 +70,39 @@ class TestCeQuiEstSuivi(unittest.TestCase):
             with open(chemin, encoding="utf-8") as tenu:
                 self.assertEqual(C.Suivi(4242, 8765), C.lit_suivi(tenu.read()))
 
+    def test_the_fingerprint_is_written_and_reads_back(self):
+        with tempfile.TemporaryDirectory() as dossier:
+            chemin = os.path.join(dossier, C.SUIVI)
+            self.assertTrue(C.ecrit_suivi(chemin, 4242, 8765, "4242:9001"))
+            with open(chemin, encoding="utf-8") as tenu:
+                self.assertEqual(
+                    C.Suivi(4242, 8765, "4242:9001"), C.lit_suivi(tenu.read())
+                )
+
+    def test_a_record_without_a_fingerprint_still_reads(self):
+        """Un suivi d'avant les empreintes reste lisible : son PID se juge
+        alors sur la marque de la ligne de commande."""
+        lu = C.lit_suivi('{"pid": 4242, "port": 8765}')
+        self.assertEqual("", lu.empreinte)
+
+    def test_a_fingerprint_that_is_not_text_is_refused(self):
+        for empreinte in (4242, ["4242:1"], {"pid": 4242}, True):
+            with self.subTest(empreinte=empreinte):
+                texte = json.dumps(
+                    {"pid": 4242, "port": 8765, "empreinte": empreinte}
+                )
+                self.assertIsNone(C.lit_suivi(texte))
+
+    def test_a_fingerprint_of_another_pid_is_refused(self):
+        """L'arrêt viserait le processus de l'empreinte pendant que l'écran
+        nomme celui du PID."""
+        for empreinte in ("4243:9001", "42:9001", "9001"):
+            with self.subTest(empreinte=empreinte):
+                texte = json.dumps(
+                    {"pid": 4242, "port": 8765, "empreinte": empreinte}
+                )
+                self.assertIsNone(C.lit_suivi(texte))
+
     def test_the_record_is_readable_by_nobody_else(self):
         """Le dossier de repli est PARTAGÉ, et `open(…, "w")` naît en 0666
         moins l'umask."""

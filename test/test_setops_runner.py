@@ -291,7 +291,8 @@ class TestLeDelaiGardeCeQuiAEteDit(unittest.TestCase):
     avancement devenait celui d'un binaire introuvable."""
 
     def test_what_was_printed_before_the_bound_survives_it(self):
-        """Joué pour de vrai : la bibliothèque rend ce texte en octets."""
+        """Joué pour de vrai : ce qui est lu avant la borne arrive en
+        texte décodé, comme une sortie rendue dans les temps."""
         vu = R.jouer(
             ("sh", "-c", "echo 'tâche 3 sur 7 terminée'; sleep 30"), delai=1
         )
@@ -315,6 +316,54 @@ class TestLeDelaiGardeCeQuiAEteDit(unittest.TestCase):
             with open(note, encoding="utf-8") as lu:
                 enfant = int(lu.read())
         self.assertFalse(vivant(enfant))
+
+    def test_the_group_is_never_signalled_once_its_leader_is_reaped(self):
+        """Récolté, le chef libère son numéro, qui peut désigner le groupe
+        d'un autre programme : un SIGKILL envoyé ensuite à ce numéro
+        abattrait un étranger. Chaque killpg est donc jugé à l'instant où
+        il part : le chef doit encore figurer dans /proc, zombie compris."""
+        reel = os.killpg
+        apres_recolte = []
+
+        def juge(pgid, sig):
+            if not os.path.exists(f"/proc/{pgid}"):
+                apres_recolte.append((pgid, sig))
+            return reel(pgid, sig)
+
+        with mock.patch.object(os, "killpg", side_effect=juge):
+            vu = R.jouer(("sleep", "30"), delai=1)
+        self.assertIsNone(vu.code)
+        self.assertEqual([], apres_recolte)
+
+    def test_a_descendant_that_left_the_session_does_not_hold_the_verdict(
+        self,
+    ):
+        """Un descendant passé dans sa propre session survit à l'abattage du
+        groupe et garde la sortie ouverte : la lecture qui suit la borne est
+        bornée elle aussi, sans quoi le verdict attendrait sa fin."""
+        import signal
+        import time
+
+        with tempfile.TemporaryDirectory() as tmp:
+            note = os.path.join(tmp, "pid")
+            debut = time.monotonic()
+            vu = R.jouer(
+                (
+                    "sh",
+                    "-c",
+                    f"setsid sleep 120 & echo $! > {note}; sleep 120",
+                ),
+                delai=1,
+            )
+            duree = time.monotonic() - debut
+            with open(note, encoding="utf-8") as lu:
+                evade = int(lu.read())
+        try:
+            os.kill(evade, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        self.assertIsNone(vu.code)
+        self.assertLess(duree, 1 + 2 * R.GRACE + 5)
 
     def test_a_gesture_within_its_bound_is_not_touched(self):
         vu = R.jouer(("sh", "-c", "sleep 0.2; echo fini"), delai=10)

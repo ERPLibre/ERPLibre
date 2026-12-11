@@ -5,6 +5,7 @@
 module propriétaire, installable hors ligne."""
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -13,6 +14,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from script import lib_processus
 from script.deployment import erplibre_dist as X
 from script.deployment import erplibre_serve as S
 
@@ -518,11 +520,14 @@ class LeDetachement(unittest.TestCase):
         self.assertTrue(argv[1].endswith("erplibre_dist.py"))
         self.assertEqual(["--racine", ".", "--figer", "--marquer"], argv[2:])
 
-    def test_the_child_runs_in_its_own_session_and_leaves_its_pid(self):
+    def test_the_child_runs_in_its_own_session_and_leaves_a_fingerprint(self):
+        """Le fichier pid porte l'EMPREINTE du constructeur, et elle le
+        désigne tant qu'il tourne. Le constructeur simulé est ce processus
+        même : vivant, il a une empreinte réelle."""
         vus = {}
 
         class Proc:
-            pid = 4242
+            pid = os.getpid()
 
         def popen(argv, **kw):
             vus.update(kw)
@@ -531,13 +536,52 @@ class LeDetachement(unittest.TestCase):
         X.lancer_detache(["x"], self.journal, popen)
         self.assertTrue(vus["start_new_session"])
         self.assertEqual(subprocess.DEVNULL, vus["stdin"])
+        trace = lib_processus.empreinte(os.getpid())
+        self.assertEqual(
+            trace, X.fichier_pid(self.journal).read_text().strip()
+        )
+        self.assertEqual(trace, X.construction_en_cours(self.journal))
+
+    def test_a_child_gone_before_its_fingerprint_leaves_its_number(self):
+        class Proc:
+            pid = 4242
+
+        with mock.patch.object(lib_processus, "empreinte", lambda _p: None):
+            X.lancer_detache(["x"], self.journal, lambda *a, **k: Proc())
         self.assertEqual(
             "4242", X.fichier_pid(self.journal).read_text().strip()
         )
-        oui, non = (lambda _p: True), (lambda _p: False)
-        self.assertEqual(4242, X.pid_en_cours(self.journal, oui, oui))
-        self.assertIsNone(X.pid_en_cours(self.journal, non, oui))
-        self.assertIsNone(X.pid_en_cours(self.journal, oui, non))
+
+    def test_a_reused_pid_is_not_taken_for_the_build(self):
+        """Ce processus est vivant mais n'est pas un constructeur : ni une
+        empreinte d'un autre démarrage, ni son numéro nu ne le désignent."""
+        self.journal.parent.mkdir(parents=True)
+        for texte in (f"{os.getpid()}:0", str(os.getpid()), "rien", ""):
+            with self.subTest(texte=texte):
+                X.fichier_pid(self.journal).write_text(f"{texte}\n")
+                self.assertIsNone(X.construction_en_cours(self.journal))
+
+    def test_a_bare_pid_carrying_the_markers_is_the_build(self):
+        """Le contrôle positif du précédent : un numéro nu, écrit par un
+        constructeur d'avant les empreintes, le désigne encore quand le
+        processus porte les `MARQUEURS` comme arguments entiers."""
+        self.journal.parent.mkdir(parents=True)
+        fils = subprocess.Popen(
+            [
+                sys.executable,
+                "-c",
+                "import sys; sys.stdin.read()",
+                *X.MARQUEURS,
+            ],
+            stdin=subprocess.PIPE,
+        )
+        self.addCleanup(fils.wait)
+        self.addCleanup(fils.stdin.close)
+        X.fichier_pid(self.journal).write_text(f"{fils.pid}\n")
+        self.assertEqual(
+            lib_processus.empreinte(fils.pid),
+            X.construction_en_cours(self.journal),
+        )
 
     def test_the_follow_up_copies_the_journal_and_returns_its_verdict(self):
         self.journal.parent.mkdir(parents=True)
@@ -580,20 +624,23 @@ class LeDetachement(unittest.TestCase):
         """Suivie, elle est ATTENDUE : son verdict arrive après le début du
         suivi, là où une construction finie se lit d'un coup."""
         self.journal.parent.mkdir(parents=True)
+        # Un fichier d'avant les empreintes : le suivi passe quand même
+        # par l'empreinte complète que le processus a au moment où il est
+        # reconnu.
         X.fichier_pid(self.journal).write_text("77\n")
         self.journal.write_text("== début\n")
         appels = []
 
-        def vivant(_p):
-            appels.append(1)
+        def retrouver(texte, marqueurs=()):
+            appels.append(texte)
             if len(appels) == 2:
                 self.journal.write_text(f"== début\n{X.MARQUE_FIN}0\n")
-            return True
+            return 77
 
         lances = []
         with (
-            mock.patch.object(X, "vivant", vivant),
-            mock.patch.object(X, "est_constructeur", lambda _p: True),
+            mock.patch.object(lib_processus, "retrouver", retrouver),
+            mock.patch.object(lib_processus, "empreinte", lambda _p: "77:5"),
             mock.patch.object(
                 X, "lancer_detache", lambda *a: lances.append(a)
             ),
@@ -610,9 +657,10 @@ class LeDetachement(unittest.TestCase):
             )
         self.assertEqual(0, code)
         self.assertEqual([], lances)
+        self.assertEqual("77:5", appels[-1])
         self.assertFalse(X.fichier_pid(self.journal).exists())
 
-    def detache(self, vivant, constructeur, lances):
+    def detache(self, en_cours, lances):
         class Proc:
             pid = 99
 
@@ -626,8 +674,10 @@ class LeDetachement(unittest.TestCase):
             return Proc()
 
         with (
-            mock.patch.object(X, "vivant", lambda _p: vivant),
-            mock.patch.object(X, "est_constructeur", lambda _p: constructeur),
+            mock.patch.object(
+                lib_processus, "retrouver", lambda *_a: 77 if en_cours else 0
+            ),
+            mock.patch.object(lib_processus, "empreinte", lambda _p: "77:5"),
             mock.patch.object(X, "lancer_detache", lancer),
         ):
             return X.principal(
@@ -646,19 +696,43 @@ class LeDetachement(unittest.TestCase):
         X.fichier_pid(self.journal).write_text("77\n")
         self.journal.write_text(f"✗ x\n{X.MARQUE_FIN}1\n")
         lances = []
-        self.assertEqual(1, self.detache(False, True, lances))
+        self.assertEqual(1, self.detache(False, lances))
         self.assertEqual([], lances)
         self.assertFalse(X.fichier_pid(self.journal).exists())
-        self.assertEqual(0, self.detache(False, True, lances))
+        self.assertEqual(0, self.detache(False, lances))
         self.assertEqual(1, len(lances))
 
-    def test_a_reused_pid_is_not_taken_for_the_build(self):
+    def test_a_pid_file_naming_no_build_starts_nothing(self):
+        """Un fichier pid qui ne désigne plus le constructeur — numéro
+        réattribué — rend le verdict du journal, sans rien relancer. Le
+        suivi est bouchonné : suivre ce processus même ne finirait pas."""
         self.journal.parent.mkdir(parents=True)
-        X.fichier_pid(self.journal).write_text("77\n")
+        X.fichier_pid(self.journal).write_text(f"{os.getpid()}\n")
         self.journal.write_text("== début\n")
-        lances = []
-        self.assertEqual(1, self.detache(True, False, lances))
+        lances, finis = [], []
+
+        def suivre(_journal, termine):
+            finis.append(termine())
+            return 1
+
+        with (
+            mock.patch.object(X, "lancer_detache", lances.append),
+            mock.patch.object(X, "suivre", suivre),
+            mock.patch("builtins.print"),
+        ):
+            code = X.principal(
+                [
+                    "--racine",
+                    ".",
+                    "--sortie",
+                    "/s",
+                    "--detache",
+                    str(self.journal),
+                ]
+            )
+        self.assertEqual(1, code)
         self.assertEqual([], lances)
+        self.assertEqual([True], finis)
 
     def test_an_abbreviated_detach_is_refused(self):
         with (

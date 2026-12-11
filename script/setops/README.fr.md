@@ -238,7 +238,11 @@ un sens.
   secret atteint l'outil qui le chiffre : écrit en clair puis chiffré, il
   resterait dans les blocs libérés et dans toute sauvegarde prise entre les
   deux. Sans elle l'entrée reste FERMÉE, si bien qu'un geste qui réclamerait une
-  phrase de passe échoue tout de suite au lieu d'attendre jusqu'à la borne ;
+  phrase de passe échoue tout de suite au lieu d'attendre jusqu'à la borne. Un
+  geste capturé tourne dans sa propre session par `script/lib_processus.py` :
+  à la borne, TOUT son groupe est arrêté, ce qu'il a déjà dit est gardé, et le
+  groupe n'est jamais signalé une fois son chef récolté — ce numéro peut alors
+  désigner le groupe d'un autre programme ;
 - `detacher(argv, env, cwd, journal)` : lance et rend le PID du chef de
   groupe, ou `None`. NOUVELLE SESSION, et c'est ce qui permet de l'arrêter :
   un seul signal atteint la recette `make` ET le serveur qu'elle lance. Le
@@ -484,7 +488,10 @@ peut déployer sur la flotte. Pour l'atteindre d'ailleurs, on redirige un port
 par SSH, ce qui remet l'authentification à SSH au lieu de la supprimer.
 
 Un détaché échoue en silence, donc le port se sonde après coup. Et un PID se
-réattribue : rien n'est signalé sans avoir relu la ligne de commande de ce PID.
+réattribue : le suivi porte l'EMPREINTE du chef de groupe — son numéro et
+l'instant de son démarrage, que le noyau ne réattribue pas avec le numéro — et
+rien n'est signalé qu'elle ne désigne plus. Un suivi qui n'en porte pas se juge
+en relisant la ligne de commande de ce PID.
 
 - `dossier(env)`, `chemin_suivi(env)`, `chemin_journal(env)` : où vivent le
   suivi et le journal — le dossier d'exécution de l'utilisateur d'abord, qui
@@ -492,9 +499,11 @@ réattribue : rien n'est signalé sans avoir relu la ligne de commande de ce PID
 - `lit_suivi(texte)` : le `Suivi` que porte un enregistrement, ou `None`. Un
   PID sous 1 est refusé, parce qu'un signal envoyé à 0 porte sur TOUT le groupe
   de processus de l'appelant — todo se tuerait lui-même — et un signal envoyé à
-  -1 sur tout ce que l'utilisateur possède ;
-- `ecrit_suivi(chemin, pid, port)`, `oublie(chemin)` : le noter et l'oublier,
-  sans lever. Un suivi perdu ne casse rien de grave ;
+  -1 sur tout ce que l'utilisateur possède. L'`empreinte` est facultative ;
+  présente, elle doit être un texte qui commence par ce même PID, sans quoi
+  l'arrêt viserait un processus pendant que l'écran en nomme un autre ;
+- `ecrit_suivi(chemin, pid, port, empreinte)`, `oublie(chemin)` : le noter et
+  l'oublier, sans lever. Un suivi perdu ne casse rien de grave ;
 - `ligne_de_commande(pid, procfs)` : la ligne de commande, `ABSENT`, ou
   `None` — trois réponses parce qu'il y a trois cas. `ABSENT` est ce que le
   système AFFIRME quand le dossier du PID a disparu d'un procfs monté ; `None`

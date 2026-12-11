@@ -22,6 +22,7 @@ import time
 
 import click
 
+from script import lib_processus
 from script.setops import (
     ansible_env,
     console,
@@ -1142,9 +1143,7 @@ class SetopsMenuMixin:
             print(f"  ? {t('the record is there but unreadable:')} {chemin}")
             return console.INCONNU, 0, None
         portee = (
-            console.tenue(console.ligne_de_commande(suivi.pid))
-            if suivi is not None
-            else False
+            self._setops_console_portee(suivi) if suivi is not None else False
         )
         occupe = console.port_occupe(console.ADRESSE, console.PORT)
         mot, pid = console.situation(suivi, portee, occupe)
@@ -1155,6 +1154,19 @@ class SetopsMenuMixin:
             console.oublie(chemin)
             suivi = None
         return mot, pid, suivi
+
+    @staticmethod
+    def _setops_console_portee(suivi):
+        """Le processus de `suivi` est-il encore la console lancée d'ici ?
+
+        True, False, ou None quand on ne sait pas. Un suivi qui porte
+        l'empreinte du chef de groupe est jugé sur elle : un numéro
+        réattribué ne reprend pas l'instant de démarrage. Sans empreinte, la
+        marque doit se relire dans la ligne de commande de ce PID.
+        """
+        if suivi.empreinte:
+            return bool(lib_processus.retrouver(suivi.empreinte))
+        return console.tenue(console.ligne_de_commande(suivi.pid))
 
     def _setops_console(self):
         """La console web du moteur, sur la boucle locale et rien d'autre.
@@ -1247,7 +1259,12 @@ class SetopsMenuMixin:
         if pid is None:
             print(f"  ✗ {t('the gesture could not run at all')}")
             return
-        if not console.ecrit_suivi(console.chemin_suivi(), pid, console.PORT):
+        # Prise tout de suite : un détaché déjà sorti n'en a plus, et son
+        # suivi retombe alors sur la marque de la ligne de commande.
+        empreinte = lib_processus.empreinte(pid) or ""
+        if not console.ecrit_suivi(
+            console.chemin_suivi(), pid, console.PORT, empreinte
+        ):
             # Sans suivi, la visite suivante ne reconnaîtra plus cette console
             # et n'offrira plus de l'arrêter. Le dire ICI : l'écran imprimait
             # ✅ et l'opérateur découvrait la perte en revenant.
@@ -1276,17 +1293,31 @@ class SetopsMenuMixin:
 
         Le signal va au GROUPE : la recette `make` et le serveur qu'elle lance
         y sont tous les deux, et signaler le seul `make` laisserait le serveur
-        tenir le port. La ligne de commande du PID est relue JUSTE AVANT — un PID
-        se recycle, et le groupe visé serait celui d'un autre travail.
+        tenir le port. L'identité est relue JUSTE AVANT — un PID se recycle,
+        et le groupe visé serait celui d'un autre travail.
+
+        Avec une empreinte, `lib_processus.arreter_detache` mène l'arrêt :
+        SIGTERM, puis SIGKILL à ce qui reste du groupe après la grâce. Il rend
+        faux quand quelque chose tourne encore, d'où `ARRET_TENACE`. Sans
+        empreinte, un seul SIGTERM au groupe, après relecture de la marque.
         """
-        portee = (
-            console.tenue(console.ligne_de_commande(suivi.pid))
-            if suivi is not None
-            else None
-        )
-        rendu = console.arreter(
-            suivi, portee, lambda pid: os.killpg(pid, signal.SIGTERM)
-        )
+        if suivi is not None and suivi.empreinte:
+            arrete = lib_processus.arreter_detache(suivi.empreinte)
+            if arrete is None:
+                rendu = console.ARRET_REFUSE
+            elif arrete:
+                rendu = console.ARRET_FAIT
+            else:
+                rendu = console.ARRET_TENACE
+        else:
+            portee = (
+                self._setops_console_portee(suivi)
+                if suivi is not None
+                else None
+            )
+            rendu = console.arreter(
+                suivi, portee, lambda pid: os.killpg(pid, signal.SIGTERM)
+            )
         if rendu != console.ARRET_FAIT:
             print(f"  ✗ {t(self.ARRETS[rendu])}")
             return
