@@ -329,6 +329,7 @@ class TestRewindOneVersionBump(unittest.TestCase):
         return {
             "state_4_clone_odoo_lst": [True, True, True],
             "state_4_uninstall_module": [True, True, False],
+            "state_4_after_upgrade_lst": [True, True, False],
             "config_state_4_install_module": [["sale"], ["stock"], False],
             "config_state_4_module_to_migrate_code": [["m1"], ["m2"], []],
             "state_4_lst_module_missing": ["a", "b"],
@@ -359,6 +360,14 @@ class TestRewindOneVersionBump(unittest.TestCase):
     def test_the_earlier_bumps_are_untouched(self):
         kept = TodoUpgrade.rewind_version_bump(self.journal(), 2)
         self.assertEqual(kept["state_4_clone_odoo_lst"], [True, True, False])
+
+    def test_the_suite_of_the_replayed_bumps_is_cleared(self):
+        # La suite du palier I se rejoue avec OpenUpgrade : gardée finie,
+        # la relance qui suit un arrêt dans la suite la sauterait.
+        kept = TodoUpgrade.rewind_version_bump(self.journal(), 1)
+        self.assertEqual(
+            kept["state_4_after_upgrade_lst"], [True, False, False]
+        )
 
 
 class TestBackGate(unittest.TestCase):
@@ -1166,12 +1175,13 @@ class TestTheBumpSuiteResumes(StatusCase):
 
         self.addCleanup(auto_ask.export, False)
 
-    def bump_i(self, progression, answers, stop_at=None):
+    def bump_i(self, progression, answers, stop_at=None, fail_at=None):
         """(commandes et étapes notées, issue) du palier I d'une migration
         de 16 vers 17 sur `progression`, que les écritures modifient en
         place, les questions recevant `answers` ; l'issue vaut le nom de
         l'exception levée, None sinon. Une commande qui contient
-        `stop_at` lève MigrationStop."""
+        `stop_at` lève MigrationStop ; une qui contient `fail_at` rend
+        le code 1."""
         import contextlib
         import io
         import types
@@ -1191,6 +1201,8 @@ class TestTheBumpSuiteResumes(StatusCase):
             done.append(command)
             if stop_at and stop_at in command:
                 raise MigrationStop()
+            if fail_at and fail_at in command:
+                return 1, command
             return 0, command
 
         upgrade.todo_upgrade_execute = execute
@@ -1261,6 +1273,47 @@ class TestTheBumpSuiteResumes(StatusCase):
         # Une fois la suite finie, une autre relance ne fait plus rien.
         done, issue = self.bump_i(copy.deepcopy(saved), [])
         self.assertEqual((done, issue), ([], None))
+
+    def test_a_replayed_bump_replays_its_suite_after_a_stop(self):
+        import copy
+
+        # Un palier fini, rejoué depuis la reprise (4.V), qui s'arrête
+        # dans sa suite : la relance doit finir la suite.
+        progression = {}
+        self.assertEqual(self.bump_i(progression, ["", "y", ""])[1], None)
+        rewound = TodoUpgrade.rewind_version_bump(progression, 0)
+        done, issue = self.bump_i(rewound, ["", "y"], stop_at=self.UPGRADE_ALL)
+        self.assertEqual(issue, "MigrationStop")
+        self.assertEqual(
+            len([c for c in done if "--upgrade-path=" in c]), 1, done
+        )
+        done, issue = self.bump_i(copy.deepcopy(rewound), ["y", ""])
+        self.assertIsNone(issue)
+        for step in (self.CONFIG, "prompt_database_cleanup"):
+            with self.subTest(step=step):
+                self.assertIn(step, done)
+
+    def test_a_failed_upgrade_resets_what_the_clone_needs(self):
+        # Le clone reconstruit est en version précédente : la bascule E,
+        # la recherche F et la suite du palier sont à refaire sur lui.
+        progression = {
+            "state_4_clone_odoo_lst": [True],
+            "state_4_switch_odoo_lst": [True],
+            "state_4_search_missing_module": [True],
+            "state_4_after_upgrade_lst": [True],
+        }
+        _done, issue = self.bump_i(
+            progression, [""], fail_at="--upgrade-path="
+        )
+        self.assertIsNone(issue)
+        for key in (
+            "state_4_clone_odoo_lst",
+            "state_4_switch_odoo_lst",
+            "state_4_search_missing_module",
+            "state_4_after_upgrade_lst",
+        ):
+            with self.subTest(key=key):
+                self.assertEqual(progression[key], [False])
 
     def test_a_progression_without_the_list_has_its_suite_done(self):
         # Une progression écrite avant la liste de la suite : un palier

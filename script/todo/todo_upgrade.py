@@ -909,6 +909,8 @@ class TodoUpgrade:
         The answers given for a bump — STEP_4_PER_BUMP_KEY, indexed exactly
         like the flags — are trimmed too. Kept, they would make the replayed
         bump reuse the modules chosen the previous time and ask nothing.
+        So is `state_4_after_upgrade_lst`: kept done, it would make a stop
+        in the replayed suite skip the rest of it on the next run.
         """
         dct_kept = dict(old_dct_progression)
         for key, value in old_dct_progression.items():
@@ -917,7 +919,7 @@ class TodoUpgrade:
             per_bump = (
                 key.startswith("state_4_")
                 and key.endswith(("_odoo_lst", "_module"))
-            ) or key in STEP_4_PER_BUMP_KEY
+            ) or key in STEP_4_PER_BUMP_KEY + ("state_4_after_upgrade_lst",)
             if not per_bump:
                 continue
             # Vider en gardant le type : `config_state_4_module_to_migrate_code`
@@ -3153,13 +3155,13 @@ class TodoUpgrade:
         MigrationStop sur [0], et sur Ctrl+D hors compte à rebours), relève
         les vues COW et écarte celles qui ne passent pas le palier, puis lance
         OpenUpgrade sur `bump.database_name_upgrade`. Un échec remet à
-        zéro les cases du clone, du correctif, de la désinstallation et de
-        l'installation du palier, les enregistre et rend False : la
-        migration s'arrête ici. Une réussite relève les vues COW après la
-        migration, les compare au relevé d'avant, répare leur rendu, écrit
-        la commande dans la case (`state_4_upgrade_odoo_lst`), l'enregistre,
-        enchaîne la suite du palier I (`_bump_after_upgrade`) et rend
-        True."""
+        zéro les cases du clone, du correctif, de la désinstallation, de
+        l'installation, de la bascule, des manquants et de la suite du
+        palier, les enregistre et rend False : la migration s'arrête ici.
+        Une réussite relève les vues COW après la migration, les compare
+        au relevé d'avant, répare leur rendu, écrit la commande dans la
+        case (`state_4_upgrade_odoo_lst`), l'enregistre, enchaîne la suite
+        du palier I (`_bump_after_upgrade`) et rend True."""
         msg = f"4.{index}.I - Migrate database"
         self.add_comment_progression(msg)
 
@@ -3276,6 +3278,18 @@ class TodoUpgrade:
             self.dct_progression["state_4_install_module"] = (
                 bump.lst_module_install_module
             )
+            # Le clone repart de la version précédente, que B active : la
+            # bascule E, la recherche des manquants F et la suite du
+            # palier sont à refaire sur lui.
+            bump.lst_switch_odoo[index] = False
+            self.dct_progression["state_4_switch_odoo_lst"] = (
+                bump.lst_switch_odoo
+            )
+            bump.lst_module_search_missing_module[index] = False
+            self.dct_progression["state_4_search_missing_module"] = (
+                bump.lst_module_search_missing_module
+            )
+            bump.lst_after_upgrade[index] = False
             self.write_config()
             print(
                 f"\n❌ -> {t('Database migration to Odoo')}"
@@ -3314,19 +3328,18 @@ class TodoUpgrade:
         return True
 
     def _bump_after_upgrade(self, bump, index, next_version):
-        """Palier I, la suite d'une migration faite à l'instant, ou que
-        la relance trouve inachevée, sur `bump.database_name_upgrade` : le SCSS figé, la mise à jour de
-        tous les modules proposée, la réparation de DMS au palier 13, la
-        configuration sans OCA_OpenUpgrade, le nettoyage, les index en
-        double, la configuration par défaut, le test de fumée des pages
-        publiques, les modèles masqués, puis le test par Selenium
-        proposé, suivi d'une pause (`pause`) une fois le serveur ouvert.
-        Avant le test, la case du palier dans `state_4_after_upgrade_lst`
-        dit la suite finie, enregistrée aussitôt : une relance après un
-        arrêt plus tôt la rejoue. La réponse « a », Selenium à chaque
-        palier, se retient dans `dct_progression`, enregistré aussitôt.
-        MigrationStop sur [0] à la pause, et sur Ctrl+D hors compte à
-        rebours."""
+        """Palier I, la suite d'une migration faite à l'instant, ou que la
+        relance trouve inachevée, sur `bump.database_name_upgrade` : le SCSS
+        figé, la mise à jour de tous les modules proposée, la réparation de DMS
+        au palier 13, la configuration sans OCA_OpenUpgrade, le nettoyage, les
+        index en double, la configuration par défaut, le test de fumée des
+        pages publiques, les modèles masqués, puis le test par Selenium
+        proposé, suivi d'une pause (`pause`) une fois le serveur ouvert. Avant
+        le test, la case du palier dans `state_4_after_upgrade_lst` dit la
+        suite finie, enregistrée aussitôt : une relance après un arrêt plus tôt
+        la rejoue. La réponse « a », Selenium à chaque palier, se retient dans
+        `dct_progression`, enregistré aussitôt. MigrationStop sur [0] à la
+        pause, et sur Ctrl+D hors compte à rebours."""
         # ICI seulement la correction est possible : le checkout est
         # passé à la version cible, donc le shell sait faire
         # reset_asset. Et c'est le dernier moment utile — la mise à

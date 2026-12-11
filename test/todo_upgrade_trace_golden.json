@@ -1188,7 +1188,7 @@
   {"args": ["forged_pause_db_neutralize_upgrade_17", "before_17"], "call": "snapshot_cow_views"},
   {"args": [".venv.erplibre/bin/python3 ./script/odoo/migration/neutralize_cow_views.py -d forged_pause_db_neutralize_upgrade_17 -t odoo17.0"], "call": "todo_upgrade_execute", "kwargs": {"get_output": true, "wait_at_error": false}},
   {"args": ["./run.sh --upgrade-path=./odoo17.0/OCA_OpenUpgrade/openupgrade_scripts/scripts --update all -c config.conf --stop-after-init --no-http --load=base,web,openupgrade_framework -d forged_pause_db_neutralize_upgrade_17"], "call": "todo_upgrade_execute", "kwargs": {"new_env": {"OPENUPGRADE_TARGET_VERSION": "17.0"}, "wait_at_error": false}, "status": 1},
-  {"write": {"state_4_clone_odoo_lst": [false, false], "state_4_fix_migration_odoo_lst": [[], []], "state_4_install_module": [false, false], "state_4_uninstall_module": [false, false]}},
+  {"write": {"state_4_clone_odoo_lst": [false, false], "state_4_fix_migration_odoo_lst": [[], []], "state_4_install_module": [false, false], "state_4_search_missing_module": [false, false], "state_4_switch_odoo_lst": [false, false], "state_4_uninstall_module": [false, false]}},
   {"out": "\n"},
   {"out": "❌ -> Database migration to Odoo17 FAILED (status 1).\n"},
   {"out": "   'forged_pause_db_neutralize_upgrade_17' is now half migrated: replaying the command on it would never recover, so it is NOT offered.\n"},
