@@ -82,14 +82,17 @@ with open(sys.argv[2], "w") as out:
 
 # Écrans qui numérotent sans crochets des étapes à suivre dans l'ordre, et
 # non un choix : leurs numéros sont dans les clés traduites. (fichier,
-# fonction) -> raison ; la table ne fait que baisser : un écran neuf
-# numérote entre crochets, ou met ses étapes en puces.
+# fonction) -> (numérotations hors crochets, raison) ; la table ne fait que
+# baisser : un écran neuf numérote entre crochets, ou met ses étapes en
+# puces.
 PROCEDURES = {
     ("script/todo/qemu_access.py", "_qemu_scrcpy_tunnel"): (
-        "les étapes de l'émulateur puis du tunnel, à faire dans l'ordre"
+        {"dot"},
+        "les étapes de l'émulateur puis du tunnel, à faire dans l'ordre",
     ),
     ("script/todo/qemu_cache_menu.py", "_cache_sans_sudo_la_bas"): (
-        "les deux issues décrites, la seconde lancée par le oui/non qui suit"
+        {"paren"},
+        "les deux issues décrites, la seconde lancée par le oui/non qui suit",
     ),
 }
 # Les questions d'un écran : les appels bruts, la lecture à rebours de la
@@ -111,11 +114,13 @@ ASKS = {
     "self.pause",
 }
 # Écrans dont une ligne a la forme d'une numérotation sans en être une :
-# (fichier, fonction) -> ce que la ligne est. La table ne fait que baisser.
+# (fichier, fonction) -> (numérotations hors crochets, ce que la ligne
+# est). La table ne fait que baisser.
 NOT_NUMBERINGS = {
     ("script/todo/todo_upgrade.py", "_bump_missing_choice"): (
+        {"dash"},
         "« {module} - {chemin} », le libellé d'un module manquant, qu'une"
-        " puce précède"
+        " puce précède",
     ),
 }
 NUMBERINGS = {
@@ -1071,11 +1076,19 @@ class TestMenus(CaptureCase):
 
 class TestGuards(unittest.TestCase):
     def test_only_the_known_screens_number_without_brackets(self):
+        # Chaque exemption vaut pour ses seules numérotations : une autre
+        # forme dans le même écran le fait sortir de la table.
         found = screens()
-        others = {key for key, kinds in found.items() if kinds != {"bracket"}}
-        self.assertEqual(sorted(set(NOT_NUMBERINGS) - others), [])
-        others -= set(NOT_NUMBERINGS)
-        self.assertEqual(others, set(PROCEDURES))
+        others = {
+            key: kinds - {"bracket"}
+            for key, kinds in found.items()
+            if kinds != {"bracket"}
+        }
+        pinned = {
+            key: kinds
+            for key, (kinds, _why) in {**NOT_NUMBERINGS, **PROCEDURES}.items()
+        }
+        self.assertEqual(others, pinned)
         # Une recherche cassée ne trouverait aucun écran, à crochets ou non.
         self.assertGreater(len(found), 2 * len(others))
 
