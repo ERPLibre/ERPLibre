@@ -1418,8 +1418,11 @@ class TestLeReleve(CowCase):
         with mock.patch.object(snapshot, "run_psql", side_effect=psql):
             self.assertEqual([], snapshot.collect(BASE))
         self.assertIn(
-            "SELECT id, key, mode, website_id, arch_db::text AS arch_db", appels[1]
+            "SELECT v.id, v.key, v.mode, v.website_id, v.arch_db::text AS arch_db",
+            appels[1],
         )
+        # La vue standard de même clé, sans site, est relevée à côté.
+        self.assertIn("s.key = v.key AND s.website_id IS NULL", appels[1])
         self.assertNotIn("arch_updated", appels[1])
 
     def test_chaque_vue_recoit_l_empreinte_et_la_taille_de_son_arch(self):

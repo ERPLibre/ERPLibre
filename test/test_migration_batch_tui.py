@@ -1280,6 +1280,86 @@ class TestProblemes(TestTableauDeBord):
         self.assertEqual(tui.problem_cell(connu), "")
 
 
+class TestVuesEtModules(TestTableauDeBord):
+    """Les onglets « Vues modifiées » et « Modules manquants »."""
+
+    def test_missing_module_rows_put_the_code_to_provide_first(self):
+        lignes = tui.missing_module_rows(
+            {
+                "lst_module_missing": ["x_own"],
+                "state_4_lst_module_missing": ["x_hop"],
+                "modules_reinstalled": {
+                    "x_back": {"removed_at": "13.0", "reason": "r", "reinstalled_at": "18.0", "status": "ok", "detail": "reinstalled"},
+                    "x_lost": {"removed_at": "14.0", "reason": "no code in Odoo 14.0", "reinstalled_at": None, "status": "no_code_at_target", "detail": ""},
+                    "x_own": {"removed_at": "12.0", "reason": "no code in Odoo 12.0", "reinstalled_at": None, "status": "no_code_at_target", "detail": ""},
+                },
+            }
+        )
+        self.assertEqual(
+            [(l["module"], l["situation"]) for l in lignes],
+            [("x_own", "source"), ("x_hop", "hop"), ("x_lost", "no_code_at_target"), ("x_back", "ok")],
+        )
+        self.assertEqual(lignes[0]["removed_at"], "12.0")
+        self.assertEqual(tui.missing_module_rows(None), [])
+
+    def instantane(self, phase, vues):
+        dossier = os.path.join(
+            self.racine, "private", "odoo", "migration",
+            "alpha_neutralize_upgrade_13", "cow_snapshots",
+        )
+        os.makedirs(dossier, exist_ok=True)
+        with open(os.path.join(dossier, f"{phase}_13.json"), "w") as fh:
+            json.dump({"views": vues}, fh)
+
+    async def test_vues_modifiees_liste_diff_et_historique(self):
+        std = '<t t-name="x_site.x_home"><div id="wrap"/></t>'
+        def copie(arch, md5):
+            return {"id": "7", "key": "x_site.x_home", "website_id": "1", "active": "True",
+                    "mode": "primary", "arch_db": arch, "arch_md5": md5, "arch_len": "9",
+                    "std_arch_db": std}
+        self.instantane("before", [copie('<t><div id="wrap"><p>x_old</p></div></t>', "a")])
+        self.instantane("after", [copie('<t><div id="wrap"><p>x_new</p></div></t>', "b")])
+        app = self.app()
+        async with app.run_test(size=(200, 50)) as pilot:
+            ecran = app.screen
+            ecran.query_one("#tabs").active = "tab_views"
+            await pilot.pause(0.3)
+            lignes = ecran.query_one("#view_rows")
+            self.assertEqual(lignes.row_count, 1)
+            self.assertEqual(str(lignes.get_row_at(0)[0]), "x_site.x_home")
+            self.assertEqual(str(lignes.get_row_at(0)[3]), "hop 13")
+            detail = str(ecran.query_one("#view_detail").render())
+            self.assertIn("+  <p>x_new</p>", detail)
+            await pilot.click("#b_view_history")
+            await pilot.pause()
+            detail = str(ecran.query_one("#view_detail").render())
+            self.assertIn("hop 13", detail)
+            self.assertIn("-  <p>x_old</p>", detail)
+            self.assertIn("+  <p>x_new</p>", detail)
+            # La liste des vues ne change pas la migration choisie.
+            self.assertEqual(ecran.session, "mig_alpha")
+
+    async def test_modules_manquants_depuis_la_progression(self):
+        worktree = os.path.join(self.racine, "wt_alpha")
+        os.makedirs(worktree)
+        chemin = migration_state.progression_path(worktree)
+        os.makedirs(os.path.dirname(chemin), exist_ok=True)
+        with open(chemin, "w") as fh:
+            json.dump({"lst_module_missing": ["x_own"], "modules_reinstalled": {}}, fh)
+        self.entries[0]["worktree"] = worktree
+        migration_batch.save(self.entries, self.racine)
+        app = self.app()
+        async with app.run_test(size=(200, 50)) as pilot:
+            ecran = app.screen
+            ecran.query_one("#tabs").active = "tab_modules"
+            await pilot.pause(0.3)
+            lignes = ecran.query_one("#module_rows")
+            self.assertEqual(lignes.row_count, 1)
+            self.assertEqual(str(lignes.get_row_at(0)[0]), "x_own")
+            self.assertIn("code to provide", str(lignes.get_row_at(0)[1]))
+            self.assertIn("x_own", str(ecran.query_one("#modules_head").render()))
+
+
 class TestTableauDeBordRaccourcis(TestTableauDeBord):
     """Les raccourcis du tableau de bord ; alpha attend une réponse."""
 
@@ -1437,6 +1517,12 @@ class TestTableauDeBordRaccourcis(TestTableauDeBord):
             await pilot.press("t")
             await pilot.pause()
             self.assertEqual(onglets.active, "tab_problems")
+            await pilot.press("t")
+            await pilot.pause()
+            self.assertEqual(onglets.active, "tab_views")
+            await pilot.press("t")
+            await pilot.pause()
+            self.assertEqual(onglets.active, "tab_modules")
             await pilot.press("t")
             await pilot.pause()
             self.assertEqual(onglets.active, "tab_out")

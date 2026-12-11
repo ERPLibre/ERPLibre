@@ -44,6 +44,7 @@ from script.todo import (  # noqa: E402
     migration_state,
     migration_status,
     migration_status_tui,
+    migration_views,
     tmux_session,
 )
 
@@ -304,6 +305,68 @@ def state_text(dct):
     )
 
 
+# Ordre d'affichage et libellé des situations d'un module manquant.
+MODULE_SITUATION = [
+    ("source", "No code from the source: code to provide"),
+    ("failed", "Reinstall failed"),
+    ("blocked", "Reinstall blocked"),
+    ("not_loaded", "Reinstalled but not loaded"),
+    ("hop", "No code at the current hop"),
+    ("no_code_at_target", "No code at the target: removed"),
+    ("pending", "To reinstall at the target"),
+    ("updated", "Reinstalled, updated"),
+    ("ok", "Reinstalled"),
+]
+
+
+def missing_module_rows(progression):
+    """Les modules qu'une migration a trouvés sans code, d'après sa
+    progression : [{module, situation, removed_at, reason, reinstalled_at,
+    detail}], dans l'ordre de MODULE_SITUATION.
+
+    lst_module_missing : installés sans code dès la source — du code
+    propre au client qu'il faut fournir, le plus souvent ;
+    state_4_lst_module_missing : sans code au palier en cours ;
+    modules_reinstalled : chaque module retiré en chemin, avec son motif et
+    ce qu'il est devenu à la cible."""
+    dct = progression or {}
+    lignes = {}
+    for module, entree in (dct.get("modules_reinstalled") or {}).items():
+        lignes[module] = {
+            "module": module,
+            "situation": entree.get("status") or "",
+            "removed_at": entree.get("removed_at") or "",
+            "reason": entree.get("reason") or "",
+            "reinstalled_at": entree.get("reinstalled_at") or "",
+            "detail": entree.get("detail") or "",
+        }
+    for cle, situation in (
+        ("state_4_lst_module_missing", "hop"),
+        ("lst_module_missing", "source"),
+    ):
+        for module in dct.get(cle) or []:
+            ligne = lignes.setdefault(
+                module,
+                {
+                    "module": module,
+                    "removed_at": "",
+                    "reason": "",
+                    "reinstalled_at": "",
+                    "detail": "",
+                },
+            )
+            ligne["situation"] = situation
+    ordre = {cle: i for i, (cle, _l) in enumerate(MODULE_SITUATION)}
+    return sorted(
+        lignes.values(),
+        key=lambda l: (ordre.get(l["situation"], len(ordre)), l["module"]),
+    )
+
+
+def module_situation_label(situation):
+    return t(dict(MODULE_SITUATION).get(situation, situation or "?"))
+
+
 def log_tail(chemin, lines=CAPTURE_LINES):
     """La fin du journal d'une session, sans ses séquences de terminal."""
     try:
@@ -542,7 +605,13 @@ CSS = """
     background: $surface; }
 ConfirmScreen { align: center middle; }
 HelpScreen { align: center middle; }
-#problems_view { height: 1fr; }
+#problems_view, #views_view, #modules_view { height: 1fr; }
+#view_rows { height: 2fr; }
+#view_bar { height: auto; }
+#view_bar Button { min-width: 8; margin: 0 1 0 0; }
+#view_bar Select { width: 22; }
+#view_scroll { height: 3fr; }
+#module_rows { height: 1fr; }
 #problem_head { height: auto; }
 #problem_rows { height: 1fr; }
 #problem_detail { height: auto; max-height: 8; padding: 1 0 0 0; }
@@ -801,6 +870,321 @@ def build_app(pending, principal=None):
             if event.data_table.id == "problem_rows":
                 event.stop()
                 self.show_detail(event.cursor_row)
+
+    class ViewsView(Vertical):
+        """L'onglet « Vues modifiées » : les copies COW de site de la
+        migration choisie (migration_views.timeline), une ligne par clé et
+        par site, avec le palier où elle a été touchée la première fois.
+
+        Sous la liste, la vue sous le curseur, au choix : son contenu, sa
+        différence avec la vue standard de même clé, ou son historique —
+        chaque changement d'un instantané au suivant, avec le diff de son
+        arch. Le menu choisit l'instantané montré, le dernier par défaut."""
+
+        MODES = ("arch", "diff", "history")
+
+        def __init__(self, **kwargs):
+            super().__init__(**kwargs)
+            self.items = []
+            self.etapes = []
+            self.empreinte = None
+            self.racines = [principal]
+            self.mode = "diff"
+            self.label = None
+
+        def compose(self) -> ComposeResult:
+            yield Static("", id="views_head")
+            yield DataTable(id="view_rows", cursor_type="row")
+            with Horizontal(id="view_bar"):
+                yield Button(t("Content"), id="b_view_arch")
+                yield Button(t("Difference with the standard"), id="b_view_diff")
+                yield Button(t("History"), id="b_view_history")
+                yield Select([], prompt=t("Snapshot"), id="view_label")
+            with VerticalScroll(id="view_scroll"):
+                yield Static("", id="view_detail")
+
+        def on_mount(self) -> None:
+            self.query_one("#view_rows", DataTable).add_columns(
+                t("View"), t("Website"), t("At the end"), t("First impact"),
+                t("Changes"),
+            )
+
+        def show(self, database, worktree):
+            """Relit les instantanés de database quand ils ont changé."""
+            fichiers = (
+                migration_views.snapshot_files(database, principal)
+                if database
+                else []
+            )
+            empreinte = (
+                database,
+                tuple(
+                    (c, os.path.getmtime(c))
+                    for _v, _p, c in fichiers
+                    if os.path.exists(c)
+                ),
+            )
+            if empreinte == self.empreinte:
+                return
+            meme_base = self.empreinte and self.empreinte[0] == database
+            self.empreinte = empreinte
+            self.racines = [r for r in (worktree, principal) if r]
+            self.items, self.etapes = (
+                migration_views.timeline(database, principal)
+                if database
+                else ([], [])
+            )
+            table = self.query_one("#view_rows", DataTable)
+            garde = table.cursor_row if meme_base else 0
+            with table.prevent(DataTable.RowHighlighted):
+                table.clear()
+                for item in self.items:
+                    if item["present_at_end"]:
+                        fin = (
+                            f"🗄 {t('archived')}"
+                            if (item["last"][1].get("key") or "").startswith(
+                                migration_views.ARCHIVE_PREFIX
+                            )
+                            else f"✅ {t('present')}"
+                        )
+                    else:
+                        fin = f"❌ {t('gone')}"
+                    table.add_row(
+                        item["key"],
+                        item["website_id"],
+                        fin,
+                        item["first_impact"] or "-",
+                        str(len(item["events"])),
+                    )
+                if self.items:
+                    table.move_cursor(
+                        row=max(0, min(garde, len(self.items) - 1))
+                    )
+            tete = self.query_one("#views_head", Static)
+            if not database:
+                tete.update("")
+            elif not self.etapes:
+                tete.update(
+                    Text(
+                        t("No website copy snapshot for this migration yet."),
+                        style="dim",
+                    )
+                )
+            else:
+                touchees = sum(1 for i in self.items if i["events"])
+                tete.update(
+                    Text(
+                        f"{len(self.items)} {t('modified view(s)')} · "
+                        f"{touchees} {t('touched by the migration')} · "
+                        f"{t('snapshots')} "
+                        + ", ".join(
+                            migration_views.label(v, p) for v, p in self.etapes
+                        ),
+                        style="bold",
+                    )
+                )
+            self.show_detail()
+
+        def current(self):
+            index = self.query_one("#view_rows", DataTable).cursor_row
+            if 0 <= index < len(self.items):
+                return self.items[index]
+            return None
+
+        def fill_labels(self, item):
+            """Le menu des instantanés où la vue existe ; garde le choix
+            s'il y figure encore, sinon le dernier."""
+            choix = self.query_one("#view_label", Select)
+            labels = [
+                migration_views.label(v, p)
+                for v, p in self.etapes
+                if item and item["states"].get(migration_views.label(v, p))
+            ]
+            if self.label not in labels:
+                self.label = labels[-1] if labels else None
+            with choix.prevent(Select.Changed):
+                choix.set_options([(l, l) for l in labels])
+                if self.label:
+                    choix.value = self.label
+
+        def show_detail(self):
+            item = self.current()
+            self.fill_labels(item)
+            detail = self.query_one("#view_detail", Static)
+            if item is None or self.label is None:
+                detail.update("")
+                return
+            vue = item["states"][self.label]
+            if self.mode == "arch":
+                texte = Text(
+                    f"{item['key']} — {self.label} (id {vue.get('id')})\n\n",
+                    style="bold",
+                )
+                texte.append(
+                    "\n".join(
+                        migration_views.pretty_lines(vue.get("arch_db"))
+                    )
+                )
+            elif self.mode == "diff":
+                version = migration_views.odoo_version(self.label)
+                std, origine = migration_views.standard_arch(
+                    vue, version, self.racines
+                )
+                texte = Text(
+                    f"{item['key']} — {self.label} — {t('standard')} :"
+                    f" {origine}\n\n",
+                    style="bold",
+                )
+                if std is None:
+                    texte.append(
+                        t("No standard view to compare: the whole content is"
+                          " the site's own.")
+                    )
+                else:
+                    diff_text(
+                        texte,
+                        migration_views.diff_lines(
+                            std,
+                            vue.get("arch_db"),
+                            t("standard"),
+                            f"{t('copy')} {self.label}",
+                        ),
+                        t("Identical to the standard view."),
+                    )
+            else:
+                texte = Text(f"{item['key']}\n\n", style="bold")
+                if not item["events"]:
+                    texte.append(t("Untouched by the migration."))
+                for ev in item["events"]:
+                    texte.append(
+                        f"● {ev['when']} ({ev['label']}) : {ev['change']}\n",
+                        style="bold yellow",
+                    )
+                    avant, apres = ev["before"], ev["after"]
+                    if avant and apres and (
+                        avant.get("arch_md5") != apres.get("arch_md5")
+                    ):
+                        diff_text(
+                            texte,
+                            migration_views.diff_lines(
+                                avant.get("arch_db"),
+                                apres.get("arch_db"),
+                                t("before"),
+                                t("after"),
+                            )[:120],
+                            "",
+                        )
+                    texte.append("\n")
+            detail.update(texte)
+
+        def on_data_table_row_highlighted(self, event) -> None:
+            if event.data_table.id == "view_rows":
+                event.stop()
+                self.show_detail()
+
+        def on_button_pressed(self, event) -> None:
+            modes = {
+                "b_view_arch": "arch",
+                "b_view_diff": "diff",
+                "b_view_history": "history",
+            }
+            if event.button.id in modes:
+                event.stop()
+                self.mode = modes[event.button.id]
+                self.show_detail()
+
+        def on_select_changed(self, event) -> None:
+            if event.select.id == "view_label":
+                event.stop()
+                if event.value != Select.BLANK:
+                    self.label = event.value
+                    self.show_detail()
+
+    def diff_text(texte, lignes, vide):
+        """Ajoute un diff unifié coloré à texte (rich.Text)."""
+        if not lignes:
+            texte.append(vide)
+            return
+        for ligne in lignes:
+            if ligne.startswith(("+++", "---")):
+                style = "bold"
+            elif ligne.startswith("+"):
+                style = "green"
+            elif ligne.startswith("-"):
+                style = "red"
+            elif ligne.startswith("@@"):
+                style = "cyan"
+            else:
+                style = ""
+            texte.append(ligne + "\n", style=style)
+
+    class ModulesView(Vertical):
+        """L'onglet « Modules manquants » : les modules que la migration
+        choisie a trouvés sans code (missing_module_rows), ceux qu'il faut
+        fournir en tête."""
+
+        def __init__(self, **kwargs):
+            super().__init__(**kwargs)
+            self.empreinte = None
+
+        def compose(self) -> ComposeResult:
+            yield Static("", id="modules_head")
+            yield DataTable(id="module_rows", cursor_type="row")
+
+        def on_mount(self) -> None:
+            self.query_one("#module_rows", DataTable).add_columns(
+                t("Module"), t("Situation"), t("Removed at"), t("Reason"),
+                t("Reinstalled at"),
+            )
+
+        def show(self, progression, has_entry=True):
+            lignes = missing_module_rows(progression)
+            empreinte = (has_entry, tuple(tuple(l.values()) for l in lignes))
+            if empreinte == self.empreinte:
+                return
+            self.empreinte = empreinte
+            table = self.query_one("#module_rows", DataTable)
+            with table.prevent(DataTable.RowHighlighted):
+                table.clear()
+                for l in lignes:
+                    marque = {"source": "🔒 ", "failed": "❌ "}.get(
+                        l["situation"], ""
+                    )
+                    table.add_row(
+                        l["module"],
+                        marque + module_situation_label(l["situation"]),
+                        l["removed_at"],
+                        l["reason"],
+                        l["reinstalled_at"] or l["detail"],
+                    )
+            tete = self.query_one("#modules_head", Static)
+            if not has_entry:
+                tete.update("")
+                return
+            if progression is None:
+                tete.update(Text(t("No progression for this migration."), style="dim"))
+                return
+            source = [l["module"] for l in lignes if l["situation"] == "source"]
+            sans_code = sum(
+                1 for l in lignes if l["situation"] == "no_code_at_target"
+            )
+            texte = Text()
+            if source:
+                texte.append(
+                    f"🔒 {len(source)} {t('module(s) without code from the source: their code must be provided')}"
+                    f" — {', '.join(source)}\n",
+                    style="bold red",
+                )
+            texte.append(
+                f"{len(lignes)} {t('module(s) without code during the migration')}"
+                f" · {sans_code} {t('removed for lack of code at the target')}",
+                style="bold",
+            )
+            tete.update(texte)
+
+        def on_data_table_row_highlighted(self, event) -> None:
+            if event.data_table.id == "module_rows":
+                event.stop()
 
     class PaneScreen(Screen):
         """Ce que les deux écrans partagent : l'aide (h), la largeur du
@@ -1512,7 +1896,7 @@ def build_app(pending, principal=None):
                 t("Auto-answer for every running migration"),
                 show=False,
             ),
-            Binding("t", "switch_tab", t("Output / State / Problems")),
+            Binding("t", "switch_tab", t("Next tab")),
             Binding("f", "toggle_follow", t("Follow the output")),
             Binding("l", "open_log", t("Open the full log"), show=False),
             Binding("o", "open_report", t("Open the HTML report"), show=False),
@@ -1618,6 +2002,10 @@ def build_app(pending, principal=None):
                                 yield Static("", id="state")
                         with TabPane(t("Problems"), id="tab_problems"):
                             yield ProblemsView(id="problems_view")
+                        with TabPane(t("Modified views"), id="tab_views"):
+                            yield ViewsView(id="views_view")
+                        with TabPane(t("Missing modules"), id="tab_modules"):
+                            yield ModulesView(id="modules_view")
                     yield Static("", id="prompt")
                     with Horizontal(id="answer_bar"):
                         yield Input(
@@ -1797,12 +2185,21 @@ def build_app(pending, principal=None):
                 Text(duration_line(self.selected_timing()))
             )
             vue = self.query_one("#problems_view", ProblemsView)
+            onglets = self.query_one("#tabs", TabbedContent)
             if entry is None:
                 sortie.update(t("No migration in the dashboard."))
                 invite.update("")
                 self.query_one("#state", Static).update("")
                 vue.show(None, None, None)
+                self.query_one("#views_view", ViewsView).show(None, None)
+                self.query_one("#modules_view", ModulesView).show(None, False)
                 return
+            # Les instantanés de vues pèsent plusieurs Mo : relus seulement
+            # quand leur onglet est visible.
+            if onglets.active == "tab_views":
+                self.query_one("#views_view", ViewsView).show(
+                    entry["database"], entry.get("worktree")
+                )
             vue.show(
                 entry["database"],
                 self.problem_states.get(entry["session"]),
@@ -1835,9 +2232,17 @@ def build_app(pending, principal=None):
                 invite.update("")
             with auto.prevent(Checkbox.Changed):
                 auto.value = auto_ask.read_auto(entry.get("auto_file"))
+            progression = read_progression(entry)
             self.query_one("#state", Static).update(
-                Text.from_ansi(state_text(read_progression(entry)))
+                Text.from_ansi(state_text(progression))
             )
+            self.query_one("#modules_view", ModulesView).show(progression)
+
+        def on_tabbed_content_tab_activated(self, event) -> None:
+            if event.tabbed_content.id == "tabs" and (
+                event.tabbed_content.active == "tab_views"
+            ):
+                self.refresh_selected()
 
         # -- événements ------------------------------------------------- #
         def on_data_table_row_highlighted(self, event) -> None:
@@ -2226,6 +2631,8 @@ def build_app(pending, principal=None):
             "tab_out": "#out_scroll",
             "tab_state": "#state_scroll",
             "tab_problems": "#problem_rows",
+            "tab_views": "#view_rows",
+            "tab_modules": "#module_rows",
         }
 
         def main_focus(self):

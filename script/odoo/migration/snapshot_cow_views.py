@@ -95,12 +95,19 @@ def collect(database):
     if "website_id" not in available:
         return []
     lst_column = [name for name in WANTED_COLUMN if name in available]
-    select = ", ".join(lst_column) + ", arch_db::text AS arch_db"
+    select = ", ".join(f"v.{name}" for name in lst_column) + (
+        ", v.arch_db::text AS arch_db"
+        # La vue standard de même clé, celle du module, sans site : le
+        # tableau de bord en montre la différence avec la copie.
+        ", (SELECT s.arch_db::text FROM ir_ui_view s"
+        " WHERE s.key = v.key AND s.website_id IS NULL"
+        " ORDER BY s.id LIMIT 1) AS std_arch_db"
+    )
     output = run_psql(
         database,
         "SELECT COALESCE(json_agg(row_to_json(t)), '[]'::json) FROM ("
-        f" SELECT {select} FROM ir_ui_view"
-        " WHERE website_id IS NOT NULL ORDER BY id) t;",
+        f" SELECT {select} FROM ir_ui_view v"
+        " WHERE v.website_id IS NOT NULL ORDER BY v.id) t;",
     )
     lst_view = json.loads(output or "[]")
     for view in lst_view:
@@ -108,6 +115,8 @@ def collect(database):
         view["arch_md5"] = hashlib.md5(arch.encode("utf-8")).hexdigest()
         view["arch_len"] = len(arch)
         view["arch_db"] = arch
+        if not view.get("std_arch_db"):
+            view.pop("std_arch_db", None)
     return lst_view
 
 

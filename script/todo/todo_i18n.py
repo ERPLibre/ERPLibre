@@ -30889,9 +30889,201 @@ TRANSLATIONS = {
         "fr": "Ouverture du rapport",
         "en": "Opening the report",
     },
-    "Output / State / Problems": {
-        "fr": "Sortie / État / Problèmes",
-        "en": "Output / State / Problems",
+    "At the end": {
+        "fr": "À la fin",
+        "en": "At the end",
+    },
+    "Changes": {
+        "fr": "Changements",
+        "en": "Changes",
+    },
+    "Content": {
+        "fr": "Contenu",
+        "en": "Content",
+    },
+    "Difference with the standard": {
+        "fr": "Différence avec le standard",
+        "en": "Difference with the standard",
+    },
+    "First impact": {
+        "fr": "Premier impact",
+        "en": "First impact",
+    },
+    "Identical to the standard view.": {
+        "fr": "Identique à la vue standard.",
+        "en": "Identical to the standard view.",
+    },
+    "Missing modules": {
+        "fr": "Modules manquants",
+        "en": "Missing modules",
+    },
+    "Modified views": {
+        "fr": "Vues modifiées",
+        "en": "Modified views",
+    },
+    "Next tab": {
+        "fr": "Onglet suivant",
+        "en": "Next tab",
+    },
+    "No code at the current hop": {
+        "fr": "Sans code au palier en cours",
+        "en": "No code at the current hop",
+    },
+    "No code at the target: removed": {
+        "fr": "Sans code à la cible : retiré",
+        "en": "No code at the target: removed",
+    },
+    "No code from the source: code to provide": {
+        "fr": "Sans code dès la source : code à fournir",
+        "en": "No code from the source: code to provide",
+    },
+    "No progression for this migration.": {
+        "fr": "Aucune progression pour cette migration.",
+        "en": "No progression for this migration.",
+    },
+    "No standard view to compare: the whole content is the site's own.": {
+        "fr": "Aucune vue standard à comparer : tout le contenu est propre au site.",
+        "en": "No standard view to compare: the whole content is the site's own.",
+    },
+    "No website copy snapshot for this migration yet.": {
+        "fr": "Aucun instantané des copies de site pour cette migration pour l'instant.",
+        "en": "No website copy snapshot for this migration yet.",
+    },
+    "Reinstall blocked": {
+        "fr": "Réinstallation bloquée",
+        "en": "Reinstall blocked",
+    },
+    "Reinstall failed": {
+        "fr": "Réinstallation échouée",
+        "en": "Reinstall failed",
+    },
+    "Reinstalled": {
+        "fr": "Réinstallé",
+        "en": "Reinstalled",
+    },
+    "Reinstalled but not loaded": {
+        "fr": "Réinstallé mais non chargé",
+        "en": "Reinstalled but not loaded",
+    },
+    "Reinstalled, updated": {
+        "fr": "Réinstallé, mis à jour",
+        "en": "Reinstalled, updated",
+    },
+    "Situation": {
+        "fr": "Situation",
+        "en": "Situation",
+    },
+    "Snapshot": {
+        "fr": "Instantané",
+        "en": "Snapshot",
+    },
+    "To reinstall at the target": {
+        "fr": "À réinstaller à la cible",
+        "en": "To reinstall at the target",
+    },
+    "Untouched by the migration.": {
+        "fr": "Non touchée par la migration.",
+        "en": "Untouched by the migration.",
+    },
+    "after": {
+        "fr": "après",
+        "en": "after",
+    },
+    "appeared": {
+        "fr": "apparue",
+        "en": "appeared",
+    },
+    "archived by the tool": {
+        "fr": "archivée par l'outil",
+        "en": "archived by the tool",
+    },
+    "before": {
+        "fr": "avant",
+        "en": "before",
+    },
+    "deactivated": {
+        "fr": "désactivée",
+        "en": "deactivated",
+    },
+    "disappeared": {
+        "fr": "disparue",
+        "en": "disappeared",
+    },
+    "gone": {
+        "fr": "disparue",
+        "en": "gone",
+    },
+    "hop": {
+        "fr": "palier",
+        "en": "hop",
+    },
+    "in the addons of Odoo": {
+        "fr": "dans les addons d'Odoo",
+        "en": "in the addons of Odoo",
+    },
+    "modified": {
+        "fr": "modifiée",
+        "en": "modified",
+    },
+    "modified view(s)": {
+        "fr": "vue(s) modifiée(s)",
+        "en": "modified view(s)",
+    },
+    "module(s) without code during the migration": {
+        "fr": "module(s) sans code pendant la migration",
+        "en": "module(s) without code during the migration",
+    },
+    "module(s) without code from the source: their code must be provided": {
+        "fr": "module(s) sans code dès la source : leur code doit être fourni",
+        "en": "module(s) without code from the source: their code must be provided",
+    },
+    "no standard view": {
+        "fr": "aucune vue standard",
+        "en": "no standard view",
+    },
+    "no standard view: the site's own copy": {
+        "fr": "aucune vue standard : copie propre au site",
+        "en": "no standard view: the site's own copy",
+    },
+    "page or block created on the site": {
+        "fr": "page ou bloc créé sur le site",
+        "en": "page or block created on the site",
+    },
+    "reactivated": {
+        "fr": "réactivée",
+        "en": "reactivated",
+    },
+    "recreated under a new id": {
+        "fr": "recréée sous un nouvel id",
+        "en": "recreated under a new id",
+    },
+    "recreated under a new id, different arch": {
+        "fr": "recréée sous un nouvel id, arch différente",
+        "en": "recreated under a new id, different arch",
+    },
+    "removed for lack of code at the target": {
+        "fr": "retiré(s) faute de code à la cible",
+        "en": "removed for lack of code at the target",
+    },
+    "snapshots": {
+        "fr": "instantanés",
+        "en": "snapshots",
+    },
+    "standard": {
+        "fr": "standard",
+        "en": "standard",
+    },
+    "standard view of the database": {
+        "fr": "vue standard de la base",
+        "en": "standard view of the database",
+    },
+    "tool, before hop": {
+        "fr": "outil, avant le palier",
+        "en": "tool, before hop",
+    },
+    "touched by the migration": {
+        "fr": "touchée(s) par la migration",
+        "en": "touched by the migration",
     },
     "Reading the log…": {
         "fr": "Lecture du journal…",
