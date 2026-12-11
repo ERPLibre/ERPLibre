@@ -28,8 +28,11 @@ password from `ODOO_ADMIN_PASSWD`. The database password never enters the
 configuration file. The versions are ERPLibre's own: `.erplibre-version` and
 `.odoo-version`, else the default pair of `conf/supported_version_erplibre.json`.
 
-On each start it initialises an empty database, migrates when the code
-changed, serves otherwise, and REFUSES an empty database that its state
+On each start it initialises an empty database with the profile — the
+modules of the `odoo<version>_base` image of
+`conf/module_list_image_db_odoo.json`, the ones ERPLibre's reference database
+holds; `--profil` replaces it —, migrates when the code changed, serves
+otherwise, and REFUSES an empty database that its state
 directory had already initialised: a restore that did not happen must not be
 covered by a fresh database.
 
@@ -45,8 +48,10 @@ dans le fichier de configuration. Les versions sont celles d'ERPLibre :
 `.erplibre-version` et `.odoo-version`, sinon le couple par défaut de
 `conf/supported_version_erplibre.json`.
 
-À chaque démarrage, il initialise une base vide, migre quand le code a changé,
-sert sinon, et REFUSE une base vide que son dossier d'état avait déjà
+À chaque démarrage, il initialise une base vide avec le profil — les modules
+de l'image `odoo<version>_base` de `conf/module_list_image_db_odoo.json`, ceux
+de la base de référence d'ERPLibre ; `--profil` le remplace —, migre quand le
+code a changé, sert sinon, et REFUSE une base vide que son dossier d'état avait déjà
 initialisée : une restauration qui n'a pas eu lieu ne doit pas être couverte
 par une base neuve.
 
@@ -128,7 +133,9 @@ per dependency in `roues/` (those installed from git included) with
 relative, the `erplibre_serve.py` launcher, and `PROVENANCE.lock` (the
 commit of each project and the excluded modules). The build ends with a
 proof: a fresh venv installed with `--no-index --require-hashes` must
-initialise `base` in a throwaway database. Wheels built from source link the
+initialise the profile in a throwaway database. The bundle carries
+`conf/module_list_image_db_odoo.json`, and a profile module it lacks (excluded
+for its licence, or from a project outside the groups) refuses the build. Wheels built from source link the
 build host's libraries (libpq, libldap…): the target runs the same system.
 
 `--figer` runs the freeze first, behind the guards of
@@ -167,7 +174,10 @@ les fichiers de version d'ERPLibre, un `config.conf` dont l'`addons_path` est
 relatif, le lanceur `erplibre_serve.py`, et `PROVENANCE.lock` (le commit de
 chaque projet et les modules exclus). La construction finit par une épreuve :
 un venv neuf, installé en `--no-index --require-hashes`, doit initialiser
-`base` dans une base jetable. Les roues construites depuis les sources lient
+le profil dans une base jetable. Le livrable porte
+`conf/module_list_image_db_odoo.json`, et un module du profil qui lui manque
+(exclu pour sa licence, ou d'un projet hors des groupes) fait refuser la
+construction. Les roues construites depuis les sources lient
 les bibliothèques de l'hôte de construction (libpq, libldap…) : la cible
 exécute le même système.
 

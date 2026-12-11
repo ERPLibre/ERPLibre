@@ -265,7 +265,10 @@ class LaConstruction(unittest.TestCase):
         self.d = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.d, True)
         r = self.racine = self.d / "erplibre"
-        sha_coeur = depot(r / "odoo18.0" / "odoo", {"odoo-bin": ""})
+        sha_coeur = depot(
+            r / "odoo18.0" / "odoo",
+            {"odoo-bin": "", "odoo/addons/base/__manifest__.py": "{}"},
+        )
         sha_outils = depot(
             r / "odoo18.0" / "addons" / "Org_outils",
             {
@@ -291,6 +294,7 @@ class LaConstruction(unittest.TestCase):
         (r / "conf" / "supported_version_erplibre.json").write_text(
             json.dumps({"odoo18.0_python3.12.16": {"odoo_version": "18.0"}})
         )
+        self.images(["libre"])
         (r / "script" / "deployment").mkdir(parents=True)
         (r / "script" / "deployment" / "erplibre_serve.py").write_text("# x")
         (r / "config.conf").write_text(
@@ -309,6 +313,12 @@ class LaConstruction(unittest.TestCase):
             "bbb-2.0-cp312-cp312-linux_x86_64.whl",
             "ccc-3.0-py3-none-any.whl",
         ]
+
+    def images(self, modules):
+        """Le profil du faux ERPLibre : l'image odoo18.0_base."""
+        (self.racine / "conf" / "module_list_image_db_odoo.json").write_text(
+            json.dumps({"odoo18.0_base": {"image_list": [{"module": modules}]}})
+        )
 
     def executer(self, tetes=None, odoo_rc=0):
         tetes = tetes or {}
@@ -461,6 +471,38 @@ class LaConstruction(unittest.TestCase):
         self.assertEqual(
             ["dropdb", "--if-exists", X.BASE_EPREUVE], self.joues[-1]
         )
+        odoo = [j for j in self.joues if "--stop-after-init" in j]
+        self.assertEqual("libre", odoo[0][odoo[0].index("-i") + 1])
+
+    def test_the_profile_travels_with_the_bundle(self):
+        self.assertEqual([], self.construit())
+        self.assertEqual(
+            ("libre",),
+            S.profil(self.sortie, S.Versions("odoo18.0_python3.12.16", "18.0")),
+        )
+
+    def test_a_profile_module_the_bundle_lacks_refuses(self):
+        """`prive` est OPL-1, retiré du livrable : l'initialiser échouerait
+        sur l'hôte, la construction le dit avant de bâtir les roues."""
+        self.images(["libre", "prive"])
+        self.assertEqual(
+            ["module du profil absent du livrable : prive"], self.construit()
+        )
+        self.assertFalse(any("wheel" in j for j in self.joues))
+
+    def test_a_core_module_counts_as_present(self):
+        """`base` vit dans les addons du cœur, qu'Odoo ajoute de lui-même
+        et que l'addons_path ne nomme pas."""
+        self.images(["base", "libre"])
+        self.assertEqual([], self.construit())
+
+    def test_a_bundle_without_profile_refuses(self):
+        (self.racine / "conf" / "module_list_image_db_odoo.json").write_text(
+            "{}"
+        )
+        ecarts = self.construit()
+        self.assertEqual(1, len(ecarts))
+        self.assertIn("odoo18.0_base", ecarts[0])
 
     def test_a_failed_proof_is_an_ecart_and_still_drops_its_base(self):
         ecarts = X.construire(

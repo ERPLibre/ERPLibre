@@ -165,8 +165,14 @@ class LeDemarrage(unittest.TestCase):
             "[options]\naddons_path = /x\n"
         )
         self.etat = self.d / "etat"
+        (self.racine / "conf").mkdir()
+        (self.racine / S.CONF_IMAGES).write_text(
+            json.dumps(
+                {"odoo18.0_base": {"image_list": [{"module": ["m1", "m2"]}]}}
+            )
+        )
 
-    def lance(self, tables="0", init_code=0):
+    def lance(self, tables="0", init_code=0, options=()):
         joues, remplace = [], []
 
         def executer(argv, env=None, capture_output=False, text=False):
@@ -183,6 +189,7 @@ class LeDemarrage(unittest.TestCase):
                 str(self.etat),
                 "--racine",
                 str(self.racine),
+                *options,
             ],
             env=dict(ENV),
             executer=executer,
@@ -193,9 +200,7 @@ class LeDemarrage(unittest.TestCase):
     def test_an_empty_base_is_initialised_then_served(self):
         code, joues, remplace = self.lance(tables="0")
         self.assertEqual(0, code)
-        self.assertIn(
-            ["-i", ",".join(S.PROFIL_MINIMAL)], [j[-3:-1] for j in joues]
-        )
+        self.assertIn(["-i", "m1,m2"], [j[-3:-1] for j in joues])
         self.assertTrue((self.etat / S.MARQUE_INITIALISEE).exists())
         self.assertEqual(
             "v1", (self.etat / S.VERSION_NOTEE).read_text().strip()
@@ -204,6 +209,29 @@ class LeDemarrage(unittest.TestCase):
         self.assertEqual(
             0o600, (self.etat / "odoo.conf").stat().st_mode & 0o777
         )
+
+    def test_the_option_replaces_the_image_profile(self):
+        _code, joues, _r = self.lance(tables="0", options=("--profil", "zz"))
+        self.assertIn(["-i", "zz"], [j[-3:-1] for j in joues])
+
+    def test_without_a_readable_profile_nothing_is_initialised(self):
+        (self.racine / S.CONF_IMAGES).unlink()
+        code, joues, remplace = self.lance(tables="0")
+        self.assertEqual(2, code)
+        self.assertEqual([], remplace)
+        self.assertFalse(any("--stop-after-init" in j for j in joues))
+        self.assertFalse((self.etat / S.MARQUE_INITIALISEE).exists())
+
+    def test_a_served_base_needs_no_profile(self):
+        """Le profil ne sert qu'à initialiser : une base déjà là se sert
+        même sans la configuration des images."""
+        self.etat.mkdir()
+        (self.etat / S.MARQUE_INITIALISEE).touch()
+        (self.etat / S.VERSION_NOTEE).write_text("v1\n")
+        (self.racine / S.CONF_IMAGES).unlink()
+        code, _j, remplace = self.lance(tables="1")
+        self.assertEqual(0, code)
+        self.assertEqual(1, len(remplace))
 
     def test_an_empty_base_with_a_marker_is_refused_and_nothing_runs(self):
         self.etat.mkdir()
@@ -234,6 +262,51 @@ class LeDemarrage(unittest.TestCase):
         code, _j, remplace = self.lance(tables="")
         self.assertEqual(3, code)
         self.assertEqual([], remplace)
+
+
+class LeProfil(unittest.TestCase):
+    """L'image de base de données, résolue comme `image_db.py` la fabrique."""
+
+    IMAGES = {
+        "odoo18.0_base": {"image_list": [{"module": ["a", "b"]}]},
+        "odoo18.0_site": {
+            "base": "odoo18.0_base",
+            "image_list": [
+                {"pkg_name": "avant", "module": ["c"]},
+                {"module": ["d", "a"], "theme": "theme_x"},
+                {"pkg_name": "apres", "module": ["e"]},
+            ],
+        },
+        "boucle_1": {"base": "boucle_2", "image_list": []},
+        "boucle_2": {"base": "boucle_1", "image_list": []},
+    }
+
+    def test_base_chain_then_entries_up_to_the_image_itself(self):
+        self.assertEqual(
+            ("a", "b", "c", "d", "theme_x"),
+            S.profil_de_l_image(self.IMAGES, "odoo18.0_site"),
+        )
+
+    def test_unknown_image_and_loop_refuse(self):
+        for cle in ("absente", "boucle_1"):
+            with self.subTest(cle=cle):
+                with self.assertRaises(ValueError):
+                    S.profil_de_l_image(self.IMAGES, cle)
+
+    def test_every_image_of_the_repository_resolves(self):
+        """Le vrai fichier : chaque image se résout, et l'image de base de
+        chaque version nomme des modules."""
+        racine = Path(__file__).resolve().parents[1]
+        images = json.loads((racine / S.CONF_IMAGES).read_text("utf-8"))
+        for cle in images:
+            with self.subTest(cle=cle):
+                modules = S.profil_de_l_image(images, cle)
+                if cle.endswith("_base"):
+                    self.assertTrue(modules)
+        self.assertIn(
+            "queue_job",
+            S.profil(racine, S.Versions("odoo18.0_python3.12.16", "18.0")),
+        )
 
 
 class LaVersionDuCode(unittest.TestCase):

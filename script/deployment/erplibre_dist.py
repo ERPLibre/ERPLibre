@@ -23,12 +23,16 @@ Repo synchronisé, venv posé) et en tire un dossier qui se suffit :
   --require-hashes` ;
 - la configuration d'ERPLibre qui dit ses versions (`.erplibre-version`,
   `.odoo-version`, `conf/supported_version_erplibre.json`) : l'hôte y lit le
-  Python à poser, rien n'est écrit ailleurs ;
+  Python à poser, rien n'est écrit ailleurs ; et ses images de base de
+  données (`conf/module_list_image_db_odoo.json`), dont `odoo<v>_base` est le
+  PROFIL, les modules d'une base neuve. Un module du profil absent du
+  livrable — exclu pour sa licence, ou d'un dépôt hors des groupes — fait
+  refuser ;
 - `config.conf` dont l'`addons_path` est RELATIF à la racine du livrable, le
   lanceur `script/deployment/erplibre_serve.py`, et `PROVENANCE.lock`.
 
 L'ÉPREUVE suit la construction : un venv neuf, installé depuis `roues/` sans
-index, doit initialiser `base` dans une base jetable. Un livrable qui ne
+index, doit initialiser le profil dans une base jetable. Un livrable qui ne
 s'installe pas hors ligne n'est pas rendu comme prêt.
 
 `--figer` joue d'abord les gardes du menu Git repository › Repo › Switch to
@@ -77,6 +81,7 @@ FICHIERS_DE_VERSION = (
     ".erplibre-version",
     ".odoo-version",
     "conf/supported_version_erplibre.json",
+    "conf/module_list_image_db_odoo.json",
     "script/deployment/erplibre_serve.py",
 )
 BASE_EPREUVE = "erplibre_dist_epreuve"
@@ -417,6 +422,24 @@ def ecarts_avec_manifest(racine: Path, liste, executer=subprocess.run):
     return lignes
 
 
+def modules_absents(
+    sortie: Path, addons_path: str, odoo: str, modules
+) -> list[str]:
+    """Les `modules` qu'aucun dossier d'addons du livrable ne porte.
+
+    Un module est présent si `<entrée>/<module>/__manifest__.py` existe pour
+    une entrée de `addons_path` (relative à `sortie`) ou pour les addons du
+    cœur, `odoo<odoo>/odoo/odoo/addons`, qu'Odoo ajoute de lui-même.
+    """
+    dossiers = [sortie / e.strip() for e in addons_path.split(",") if e]
+    dossiers.append(sortie / f"odoo{odoo}" / "odoo" / "odoo" / "addons")
+    return [
+        m
+        for m in modules
+        if not any((d / m / "__manifest__.py").is_file() for d in dossiers)
+    ]
+
+
 def construire(
     racine: Path,
     sortie: Path,
@@ -482,12 +505,20 @@ def construire(
     absolu = S.addons_path_de(
         (racine / "config.conf").read_text("utf-8", errors="replace")
     )
-    (sortie / "config.conf").write_text(
-        "[options]\naddons_path = "
-        + addons_path_relatif(absolu, str(racine), [p.chemin for p in liste])
-        + "\n",
-        "utf-8",
+    relatif = addons_path_relatif(
+        absolu, str(racine), [p.chemin for p in liste]
     )
+    (sortie / "config.conf").write_text(
+        f"[options]\naddons_path = {relatif}\n", "utf-8"
+    )
+    try:
+        modules = S.profil(sortie, v)
+    except ValueError as souci:
+        return [f"profil : {souci}"]
+    absents = modules_absents(sortie, relatif, v.odoo, modules)
+    if absents:
+        return [f"module du profil absent du livrable : {m}" for m in absents]
+    dire(f"  · profil : {len(modules)} modules, tous présents")
     (sortie / "PROVENANCE.lock").write_text(
         texte_provenance(liste, exclus, v.couple), "utf-8"
     )
@@ -540,7 +571,7 @@ def eprouver(
     dire=print,
 ) -> list[str]:
     """Un venv neuf, installé depuis `roues/` SANS index, doit initialiser
-    `base` dans une base jetable, détruite ensuite."""
+    le profil dans une base jetable, détruite ensuite."""
     from script.deployment import erplibre_serve as S
 
     base = _jouer(
@@ -588,13 +619,13 @@ def eprouver(
                 "-d",
                 BASE_EPREUVE,
                 "-i",
-                "base",
+                ",".join(S.profil(sortie, v)),
                 "--stop-after-init",
                 "--without-demo",
                 "all",
             ],
         )
-    except RuntimeError as souci:
+    except (RuntimeError, ValueError) as souci:
         return [f"épreuve : {souci}"]
     finally:
         # Verdict ignoré : `--if-exists` rend 0 sans base, et un échec ici ne

@@ -19,6 +19,9 @@ CE QU'IL LIT
   `conf/supported_version_erplibre.json`. Le venv et le cœur d'Odoo en
   dérivent ; aucune version n'est écrite ici.
 - `addons_path` dans le `config.conf` qu'ERPLibre a généré.
+- Le profil, les modules d'une base neuve : l'image `odoo<version>_base` de
+  `conf/module_list_image_db_odoo.json`, celle qui fabrique la base de
+  référence d'ERPLibre. `--profil` le remplace.
 
 CE QU'IL DÉCIDE, une fois par démarrage, d'après la base et un marqueur posé
 dans le dossier d'état :
@@ -49,8 +52,10 @@ from typing import NamedTuple
 
 MARQUE_INITIALISEE = ".erplibre-initialise"
 VERSION_NOTEE = ".erplibre-version-code"
-PROFIL_MINIMAL = ("base", "web", "mail", "contacts")
 CONF_VERSIONS = Path("conf") / "supported_version_erplibre.json"
+# Les images de base de données d'ERPLibre : l'image « odoo<v>_base » nomme
+# les modules d'une base ERPLibre neuve, et le lanceur initialise les mêmes.
+CONF_IMAGES = Path("conf") / "module_list_image_db_odoo.json"
 
 INITIALISER = "initialiser"
 MIGRER = "migrer"
@@ -90,6 +95,48 @@ def versions_du_registre(racine: Path) -> Versions | None:
             version = str(entree.get("odoo_version") or "")
             return Versions(cle, version) if version else None
     return None
+
+
+def profil_de_l_image(images: dict, cle: str, _vus=()) -> tuple[str, ...]:
+    """Les modules de l'image `cle` de `conf/module_list_image_db_odoo.json`,
+    dans l'ordre où `image_db.py` les installe, sans doublon.
+
+    L'image part de son image `base` (résolue de même, récursivement), puis
+    installe ses entrées `image_list` dans l'ordre, thème compris. Une entrée
+    à `pkg_name` fabrique une image dérivée sur la même base : l'image `cle`
+    est sauvegardée à la première entrée SANS `pkg_name`, donc elle porte les
+    entrées jusqu'à celle-là incluse. ValueError si `cle` est inconnue ou si
+    la chaîne des bases boucle.
+    """
+    if cle in _vus:
+        raise ValueError(f"chaîne d'images en boucle : {' → '.join(_vus)}")
+    image = images.get(cle)
+    if not isinstance(image, dict):
+        raise ValueError(f"image {cle} absente de {CONF_IMAGES}")
+    modules = []
+    base = image.get("base") or ""
+    if base and base != cle:
+        modules += profil_de_l_image(images, base, (*_vus, cle))
+    for entree in image.get("image_list") or ():
+        modules += list(entree.get("module") or ())
+        if entree.get("theme"):
+            modules.append(entree["theme"])
+        if not entree.get("pkg_name"):
+            break
+    return tuple(dict.fromkeys(modules))
+
+
+def profil(racine: Path, v: Versions) -> tuple[str, ...]:
+    """Les modules qu'initialise une base neuve de la racine : l'image
+    `odoo<version>_base`. ValueError si la configuration ne la donne pas."""
+    try:
+        images = json.loads((racine / CONF_IMAGES).read_text("utf-8"))
+    except (OSError, ValueError) as souci:
+        raise ValueError(f"{CONF_IMAGES} illisible : {souci}") from souci
+    modules = profil_de_l_image(images or {}, f"odoo{v.odoo}_base")
+    if not modules:
+        raise ValueError(f"l'image odoo{v.odoo}_base ne nomme aucun module")
+    return modules
 
 
 def _lit(chemin: Path) -> str:
@@ -235,7 +282,11 @@ def principal(argv=None, env=None, executer=subprocess.run, remplacer=None):
     analyseur.add_argument(
         "--racine", type=Path, default=Path(__file__).resolve().parents[2]
     )
-    analyseur.add_argument("--profil", default=",".join(PROFIL_MINIMAL))
+    analyseur.add_argument(
+        "--profil",
+        help="modules à initialiser, séparés par des virgules ; par défaut "
+        f"l'image odoo<version>_base de {CONF_IMAGES}",
+    )
     args = analyseur.parse_args(argv)
     env = dict(os.environ if env is None else env)
 
@@ -288,9 +339,14 @@ def principal(argv=None, env=None, executer=subprocess.run, remplacer=None):
         return 4
     base = [str(python), str(odoo_bin), "-c", str(conf)]
     if action in (INITIALISER, MIGRER):
-        options = (
-            ["-i", args.profil] if action == INITIALISER else ["-u", "all"]
-        )
+        options = ["-u", "all"]
+        if action == INITIALISER:
+            try:
+                modules = args.profil or ",".join(profil(args.racine, v))
+            except ValueError as souci:
+                print(f"erplibre-serve : profil : {souci}", file=sys.stderr)
+                return 2
+            options = ["-i", modules]
         print(f"erplibre-serve : {action} — {raison}")
         vu = executer(base + options + ["--stop-after-init"], env=env)
         if vu.returncode != 0:

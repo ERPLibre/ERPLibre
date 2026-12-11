@@ -16,8 +16,10 @@ dans le fichier de configuration. Les versions sont celles d'ERPLibre :
 `.erplibre-version` et `.odoo-version`, sinon le couple par défaut de
 `conf/supported_version_erplibre.json`.
 
-À chaque démarrage, il initialise une base vide, migre quand le code a changé,
-sert sinon, et REFUSE une base vide que son dossier d'état avait déjà
+À chaque démarrage, il initialise une base vide avec le profil — les modules
+de l'image `odoo<version>_base` de `conf/module_list_image_db_odoo.json`, ceux
+de la base de référence d'ERPLibre ; `--profil` le remplace —, migre quand le
+code a changé, sert sinon, et REFUSE une base vide que son dossier d'état avait déjà
 initialisée : une restauration qui n'a pas eu lieu ne doit pas être couverte
 par une base neuve.
 
@@ -73,7 +75,10 @@ les fichiers de version d'ERPLibre, un `config.conf` dont l'`addons_path` est
 relatif, le lanceur `erplibre_serve.py`, et `PROVENANCE.lock` (le commit de
 chaque projet et les modules exclus). La construction finit par une épreuve :
 un venv neuf, installé en `--no-index --require-hashes`, doit initialiser
-`base` dans une base jetable. Les roues construites depuis les sources lient
+le profil dans une base jetable. Le livrable porte
+`conf/module_list_image_db_odoo.json`, et un module du profil qui lui manque
+(exclu pour sa licence, ou d'un projet hors des groupes) fait refuser la
+construction. Les roues construites depuis les sources lient
 les bibliothèques de l'hôte de construction (libpq, libldap…) : la cible
 exécute le même système.
 
