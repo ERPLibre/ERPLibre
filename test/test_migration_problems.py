@@ -151,10 +151,11 @@ class TestScan(unittest.TestCase):
             "odoo.x_logger: bad query: DELETE FROM … WHERE id IN (N)",
         )
 
-    def test_a_traceback_under_an_info_line_is_not_an_error(self):
-        """Odoo journalise en INFO, avec sa trace, une exception qu'il a
-        interceptée ; ses traces enchaînées ne comptent pas non plus. Une
-        trace qui ne suit pas une ligne INFO compte toujours."""
+    def test_a_traceback_under_unable_to_delete_is_not_an_error(self):
+        """Odoo journalise en INFO « Unable to delete », avec sa trace, une
+        exception qu'il a interceptée ; ses traces enchaînées ne comptent
+        pas non plus. Une trace sous une autre ligne INFO ou DEBUG — un
+        plantage après la dernière ligne de progression — compte."""
         sc = scanner(
             "🔷 4 - Upgrade\n"
             "2026-01-01 10:00:00,123 42 INFO x_base x.ir_model: Unable to delete 3@x.menu\n"
@@ -177,7 +178,7 @@ class TestScan(unittest.TestCase):
             "ValueError: x_loud\n",
         )
         self.assertEqual(list(par_signature(sc)), ["ValueError: …"])
-        self.assertEqual(par_signature(sc)["ValueError: …"]["count"], 1)
+        self.assertEqual(par_signature(sc)["ValueError: …"]["count"], 2)
 
     def test_a_tool_line_cut_inside_a_traceback_takes_its_exception(self):
         sc = scanner(

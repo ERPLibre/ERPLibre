@@ -11,9 +11,11 @@ relève :
            ligne ERROR ou CRITICAL d'Odoo, une ligne « ❌ » de l'outil
   warning  une ligne WARNING d'Odoo, une ligne « ⚠ » de l'outil
 
-Une trace qui suit une ligne INFO ou DEBUG d'Odoo est une exception
-interceptée et journalisée (« Unable to delete … » d'une désinstallation) :
-elle ne compte pas. Une ligne « ❌ » qui n'est qu'un morceau de trace se
+Une trace qui suit une ligne INFO ou DEBUG d'Odoo « Unable to delete … »
+est une exception qu'Odoo intercepte et journalise pendant une
+désinstallation : elle ne compte pas. Toute autre trace compte, même sous
+une ligne INFO : un plantage non intercepté y suit souvent la dernière
+ligne de progression. Une ligne « ❌ » qui n'est qu'un morceau de trace se
 rattache à l'exception qui termine cette trace.
 
 Chaque problème est regroupé par SIGNATURE — le message sans date, sans
@@ -79,9 +81,11 @@ RE_SQL_TABLE = re.compile(
     r"\b(FROM|INTO|UPDATE|TABLE|JOIN)\s+\"?(\w+)\"?", re.IGNORECASE
 )
 # L'état de la trace en cours, quand elle ne compte pas comme erreur : une
-# trace écrite par Odoo sous une ligne INFO ou DEBUG est une exception
-# interceptée et journalisée, pas une erreur.
+# trace écrite par Odoo sous une ligne INFO ou DEBUG qui annonce une
+# exception interceptée (RE_CAUGHT), pas une erreur.
 TRACE_QUIET = "quiet"
+# Les messages INFO ou DEBUG d'Odoo qu'une trace interceptée suit.
+RE_CAUGHT = re.compile(r"\bUnable to delete\b")
 
 MAX_SAMPLE = 300
 # Une limite PAR gravité : des centaines d'avertissements distincts ne
@@ -251,8 +255,8 @@ class Scanner(object):
             else:
                 self.state["traceback"] = ""
                 return
-        # « quiet » : la ligne précédente est une ligne INFO ou DEBUG d'Odoo,
-        # ou la fin d'une trace muette ; une trace qui commence maintenant
+        # « quiet » : la ligne précédente annonce une exception interceptée
+        # (RE_CAUGHT), ou termine une trace muette ; une trace qui commence maintenant
         # ne compte pas. Les lignes vides et les phrases qui enchaînent deux
         # traces le gardent.
         muet = self.state.pop("quiet", False)
@@ -288,7 +292,8 @@ class Scanner(object):
         if odoo:
             niveau, message = odoo.groups()
             if niveau in ("INFO", "DEBUG"):
-                self.state["quiet"] = True
+                if RE_CAUGHT.search(message):
+                    self.state["quiet"] = True
                 return
             # Le nom du logger fait partie du message utile.
             severite = "warning" if niveau == "WARNING" else "error"
