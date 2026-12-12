@@ -78,7 +78,7 @@ fait d'un ERPLibre installé UN dossier qui s'installe sans index : arbre
 Odoo tiré de chaque commit figé par `git archive`, sans module
 propriétaire, une roue par dépendance avec leur empreinte, le contrat
 Set-OPS `setops-app.yml` (interpréteur que `mise lock` verrouille, paquets
-Debian que lient les roues compilées), et une épreuve finale (venv neuf
+Debian que lient directement les roues compilées), et une épreuve finale (venv neuf
 sur CET interpréteur, `--no-index --require-hashes`, profil
 `odoo<v>_base` de `conf/module_list_image_db_odoo.json` initialisé). Il
 exige mise et se construit sur le système de la cible (Debian 13). Il

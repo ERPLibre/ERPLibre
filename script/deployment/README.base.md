@@ -146,8 +146,9 @@ commit of each project, the excluded modules and the interpreter), and
 the interpreter that `mise lock` pins for the pair's Python — a
 python-build-standalone archive for x86_64 glibc, named by its sha256 —,
 the wheels and their lock, the Debian packages of the libraries that the
-compiled wheels link (`ldd`, then `dpkg -S`; a library not found refuses the
-build), and the service command. The build ends with a proof: a fresh venv
+compiled wheels link directly (`readelf -d`, `ldd`, then `dpkg -S`; apt
+brings their dependencies, and a library not found refuses the build), and
+the service command. The build ends with a proof: a fresh venv
 on that interpreter — downloaded once into `~/.cache/erplibre-dist`, its sum
 checked —, installed with `--no-index --require-hashes`, must initialise the
 profile in a throwaway database. The bundle carries
@@ -193,9 +194,10 @@ chaque projet, les modules exclus et l'interpréteur), et `setops-app.yml`, le
 contrat d'application de Set-OPS. Le contrat déclare l'interpréteur que
 `mise lock` verrouille pour le Python du couple — une archive
 python-build-standalone x86_64 glibc, nommée par son sha256 —, les roues et
-leur verrou, les paquets Debian des bibliothèques que lient les roues
-compilées (`ldd`, puis `dpkg -S` ; une bibliothèque introuvable fait refuser
-la construction), et la commande de service. La construction finit par une
+leur verrou, les paquets Debian des bibliothèques que lient directement les
+roues compilées (`readelf -d`, `ldd`, puis `dpkg -S` ; apt tire leurs
+dépendances, et une bibliothèque introuvable fait refuser la construction),
+et la commande de service. La construction finit par une
 épreuve : un venv neuf sur cet interpréteur — téléchargé une fois dans
 `~/.cache/erplibre-dist`, somme vérifiée —, installé en `--no-index
 --require-hashes`, doit initialiser le profil dans une base jetable. Le livrable porte

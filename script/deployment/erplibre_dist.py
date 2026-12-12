@@ -33,8 +33,9 @@ Repo synchronisé, venv posé) et en tire un dossier qui se suffit :
 - `setops-app.yml`, le contrat d'application de Set-OPS : l'interpréteur que
   `mise lock` verrouille pour le Python du couple (une archive
   python-build-standalone x86_64 glibc, nommée par sa somme), les roues et
-  leur verrou, les paquets Debian des bibliothèques que lient les roues
-  compilées sur cet hôte (`ldd`, puis `dpkg -S`), et la commande de service.
+  leur verrou, les paquets Debian des bibliothèques que lient directement
+  les roues compilées sur cet hôte (`readelf -d`, `ldd`, puis `dpkg -S`), et
+  la commande de service.
   Une bibliothèque introuvable fait refuser ; la construction tourne donc
   sur le système de la cible.
 
@@ -111,9 +112,6 @@ URL_PBS = re.compile(
     r"(?:\+|%2B)(?P=pub)-x86_64-unknown-linux-gnu-install_only_stripped"
     r"\.tar\.gz"
 )
-# Les paquets qu'une installation Debian porte toujours : les nommer dans
-# le contrat n'apprendrait rien à l'hôte.
-PRIORITES_DE_BASE = frozenset({"required", "important"})
 CIBLE_FIGER = (
     "make",
     "--no-print-directory",
@@ -637,10 +635,12 @@ def extraire_interpreteur(archive: Path, dossier: Path) -> Path:
 
 
 def paquets_systeme(roues: Path, executer=subprocess.run) -> list[str]:
-    """Les paquets Debian qui portent les bibliothèques que lient les roues
-    compilées sur l'hôte de construction (étiquette `linux_*`) ; une roue
-    `manylinux` embarque les siennes. Une bibliothèque introuvable lève
-    RuntimeError : l'hôte ne la trouverait pas davantage."""
+    """Les paquets Debian des bibliothèques que lient DIRECTEMENT les roues
+    compilées sur l'hôte de construction (étiquette `linux_*`) : les entrées
+    NEEDED de `readelf -d`, résolues en chemin par `ldd`. apt tire leurs
+    propres dépendances ; une roue `manylinux` embarque les siennes. Une
+    bibliothèque introuvable, même transitive, lève RuntimeError : l'hôte
+    ne la trouverait pas davantage."""
     with tempfile.TemporaryDirectory(prefix="erplibre-dist-so-") as tmp:
         bibliotheques = set()
         for roue in sorted(roues.glob("*.whl")):
@@ -653,34 +653,29 @@ def paquets_systeme(roues: Path, executer=subprocess.run) -> list[str]:
                 ]
                 z.extractall(dossier, noms)
             for nom in noms:
-                sortie = _jouer(executer, ["ldd", str(dossier / nom)])
-                for ligne in sortie.splitlines():
+                so = str(dossier / nom)
+                directes = set(
+                    re.findall(
+                        r"\(NEEDED\)\s+Shared library: \[([^\]]+)\]",
+                        _jouer(executer, ["readelf", "-d", so]),
+                    )
+                )
+                for ligne in _jouer(executer, ["ldd", so]).splitlines():
                     if "not found" in ligne:
-                        raise RuntimeError(
-                            f"{roue.name} : {ligne.strip()}"
-                        )
-                    m = re.search(r"=>\s*(/\S+)", ligne)
-                    if m and not m[1].startswith(tmp):
-                        bibliotheques.add(os.path.realpath(m[1]))
+                        raise RuntimeError(f"{roue.name} : {ligne.strip()}")
+                    m = re.match(r"\s*(\S+)\s*=>\s*(/\S+)", ligne)
+                    if m and m[1] in directes and not m[2].startswith(tmp):
+                        bibliotheques.add(os.path.realpath(m[2]))
         if not bibliotheques:
             return []
         sortie = _jouer(executer, ["dpkg", "-S", *sorted(bibliotheques)])
-        paquets = {
-            ligne.split(":", 1)[0].split(",")[0].strip()
-            for ligne in sortie.splitlines()
-            if ": " in ligne
-        }
-        priorites = _jouer(
-            executer,
-            ["dpkg-query", "-W", "-f", "${Package}\t${Priority}\n"]
-            + sorted(paquets),
+        return sorted(
+            {
+                ligne.split(":", 1)[0].split(",")[0].strip()
+                for ligne in sortie.splitlines()
+                if ": " in ligne
+            }
         )
-        de_base = {
-            ligne.split("\t")[0]
-            for ligne in priorites.splitlines()
-            if ligne.split("\t")[-1] in PRIORITES_DE_BASE
-        }
-        return sorted(paquets - de_base)
 
 
 def texte_contrat(interp: Interpreteur, paquets) -> str:

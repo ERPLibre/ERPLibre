@@ -71,7 +71,14 @@ def verrou_mise(somme: str, version=VERSION_PY, url=URL_PY) -> str:
 LDD = (
     "\tlinux-vdso.so.1 (0x00007ffd00000000)\n"
     "\tlibpq.so.5 => /usr/lib/x86_64-linux-gnu/libpq.so.5 (0x1)\n"
+    "\tlibssl.so.3 => /usr/lib/x86_64-linux-gnu/libssl.so.3 (0x3)\n"
     "\tlibc.so.6 => /usr/lib/x86_64-linux-gnu/libc.so.6 (0x2)\n"
+)
+# libssl n'est que transitive : libpq la tire, la roue ne la lie pas.
+READELF = (
+    " 0x0000000000000001 (NEEDED)             Shared library: [libpq.so.5]\n"
+    " 0x0000000000000001 (NEEDED)             Shared library: [libc.so.6]\n"
+    " 0x000000000000000e (SONAME)             Library soname: [_c.so]\n"
 )
 
 
@@ -458,8 +465,14 @@ class LaConstruction(unittest.TestCase):
                 return subprocess.CompletedProcess(argv, 0, "", "")
             if argv[0] == "ldd":
                 return subprocess.CompletedProcess(argv, 0, self.ldd, "")
+            if argv[:2] == ["readelf", "-d"]:
+                return subprocess.CompletedProcess(argv, 0, READELF, "")
             if argv[:2] == ["dpkg", "-S"]:
-                paquet = {"libpq": "libpq5", "libc.": "libc6"}
+                paquet = {
+                    "libpq": "libpq5",
+                    "libc.": "libc6",
+                    "libssl": "libssl3t64",
+                }
                 lignes = [
                     f"{nom}:amd64: {chemin}"
                     for chemin in argv[2:]
@@ -468,10 +481,6 @@ class LaConstruction(unittest.TestCase):
                 ]
                 return subprocess.CompletedProcess(
                     argv, 0, "\n".join(lignes) + "\n", ""
-                )
-            if argv[0] == "dpkg-query":
-                return subprocess.CompletedProcess(
-                    argv, 0, "libc6\trequired\nlibpq5\toptional\n", ""
                 )
             if "-c" in argv and "python_version" in argv[-1]:
                 return subprocess.CompletedProcess(
@@ -579,12 +588,12 @@ class LaConstruction(unittest.TestCase):
         self.assertIn(f"interpreteur\t{URL_PY}\tsha256:{self.somme}", provenance)
 
     def test_the_contract_names_what_compiled_wheels_link(self):
-        """libpq5 reste ; libc6 est de priorité « required », toujours là ;
-        la roue manylinux embarque ses bibliothèques et n'est pas lue."""
+        """Les bibliothèques liées directement, pas celles qu'apt tire ;
+        la roue manylinux embarque les siennes et n'est pas lue."""
         self.assertEqual([], self.construit())
         contrat = (self.sortie / X.CONTRAT).read_text()
-        self.assertIn("paquets:\n  - libpq5\n", contrat)
-        self.assertNotIn("libc6", contrat)
+        self.assertIn("paquets:\n  - libc6\n  - libpq5\n", contrat)
+        self.assertNotIn("libssl3t64", contrat)
         lus = [j[1] for j in self.joues if j[0] == "ldd"]
         self.assertEqual(1, len(lus))
         self.assertIn("bbb-2.0", lus[0])

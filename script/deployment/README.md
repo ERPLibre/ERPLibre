@@ -81,8 +81,9 @@ commit of each project, the excluded modules and the interpreter), and
 the interpreter that `mise lock` pins for the pair's Python — a
 python-build-standalone archive for x86_64 glibc, named by its sha256 —,
 the wheels and their lock, the Debian packages of the libraries that the
-compiled wheels link (`ldd`, then `dpkg -S`; a library not found refuses the
-build), and the service command. The build ends with a proof: a fresh venv
+compiled wheels link directly (`readelf -d`, `ldd`, then `dpkg -S`; apt
+brings their dependencies, and a library not found refuses the build), and
+the service command. The build ends with a proof: a fresh venv
 on that interpreter — downloaded once into `~/.cache/erplibre-dist`, its sum
 checked —, installed with `--no-index --require-hashes`, must initialise the
 profile in a throwaway database. The bundle carries

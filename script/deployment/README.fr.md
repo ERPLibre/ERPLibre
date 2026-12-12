@@ -82,9 +82,10 @@ chaque projet, les modules exclus et l'interpréteur), et `setops-app.yml`, le
 contrat d'application de Set-OPS. Le contrat déclare l'interpréteur que
 `mise lock` verrouille pour le Python du couple — une archive
 python-build-standalone x86_64 glibc, nommée par son sha256 —, les roues et
-leur verrou, les paquets Debian des bibliothèques que lient les roues
-compilées (`ldd`, puis `dpkg -S` ; une bibliothèque introuvable fait refuser
-la construction), et la commande de service. La construction finit par une
+leur verrou, les paquets Debian des bibliothèques que lient directement les
+roues compilées (`readelf -d`, `ldd`, puis `dpkg -S` ; apt tire leurs
+dépendances, et une bibliothèque introuvable fait refuser la construction),
+et la commande de service. La construction finit par une
 épreuve : un venv neuf sur cet interpréteur — téléchargé une fois dans
 `~/.cache/erplibre-dist`, somme vérifiée —, installé en `--no-index
 --require-hashes`, doit initialiser le profil dans une base jetable. Le livrable porte
