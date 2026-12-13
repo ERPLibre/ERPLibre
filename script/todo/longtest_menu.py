@@ -227,8 +227,9 @@ class LongTestMenuMixin:
             "20": "",
             "21": "--appareil",
         }
-        # L'infrastructure d'appel : une VM Debian puis une VM Arch, ni
-        # profondeur ni hôte de départ. 22 et 23, après la synchro mobile.
+        # L'infrastructure d'appel : des VM Debian et Arch jetables, une par
+        # scénario, système et moteur de conteneurs, ni profondeur ni hôte
+        # de départ. 22 et 23, après la synchro mobile.
         call_infra = {
             "22": "--dry-run",
             "23": "",
