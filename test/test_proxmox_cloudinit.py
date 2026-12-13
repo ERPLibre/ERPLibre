@@ -23,15 +23,22 @@ réseau faute de trouver la locale. Le même lecteur en scsi1 apparaît.
 « erplibre@… shell=/bin/sh sudo-ok », Debian 13 « shell=/bin/bash sudo-ok ».
 """
 
+import contextlib
+import io
+import os
+import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.argv = ["todo.py"]
 
 RACINE = Path(__file__).resolve().parents[1]
 
 from script.proxmox import proxmox_deploy as pve  # noqa: E402
+from script.todo.todo import TODO  # noqa: E402
 
 SPEC = {
     "name": "essai",
@@ -173,10 +180,104 @@ class LeMenuFabriqueLeUserData(unittest.TestCase):
     def test_an_unreadable_key_falls_back_instead_of_locking_out(self):
         """Un user-data sans clé donnerait une VM sans aucun moyen d'entrer :
         mieux vaut la forme d'avant, qui pose au moins un compte."""
-        i = self.SRC.index("def _pve_user_data")
-        corps = self.SRC[i : i + 1600]
-        self.assertIn("SSH key unreadable:", corps)
-        self.assertIn('return ""', corps)
+        todo = TODO.__new__(TODO)
+        dossier = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, dossier, True)
+        manquante = str(Path(dossier, "absente.pub"))
+        sortie = io.StringIO()
+        with contextlib.redirect_stdout(sortie):
+            ud = todo._pve_user_data(
+                todo._qemu_import_module(), "debian", "vm-essai", manquante
+            )
+        self.assertEqual("", ud)
+        self.assertIn(manquante, sortie.getvalue())
+
+
+class LaCleDuUserData(unittest.TestCase):
+    """_pve_vm_commands met dans le user-data la clé choisie à l'écran.
+
+    « ssh_key » de la spec est la clé que le formulaire pousse sur le nœud.
+    Le user-data qui la tait laisse la VM sans cette clé : ssh y échoue dès
+    que ~/.ssh n'en a aucune, ou une autre. Le HOME est un répertoire
+    temporaire, et les clés sont inventées.
+    """
+
+    CHOISIE = "ssh-ed25519 AAAAessaiCleChoisieDansLEcran cle-choisie"
+    MAISON = "ssh-ed25519 AAAAessaiCleDuRepertoireSsh cle-maison"
+    PRIVEE = (
+        "-----BEGIN OPENSSH PRIVATE KEY-----\n"
+        "AAAAessaiSecretInventePourLeTest\n"
+        "-----END OPENSSH PRIVATE KEY-----"
+    )
+
+    def setUp(self):
+        self.dossier = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dossier, True)
+        env = mock.patch.dict(os.environ, {"HOME": self.dossier})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def _cle(self, chemin, texte):
+        Path(chemin).parent.mkdir(parents=True, exist_ok=True)
+        Path(chemin).write_text(texte + "\n", encoding="utf-8")
+        return str(chemin)
+
+    def _commandes(self, **spec):
+        todo = TODO.__new__(TODO)
+        todo._pve_disk_with_margin = lambda vm, spec: "20G"
+        todo._qemu_vm_password_hash = lambda spec: ""
+        todo._pve_usb_hostdev = lambda valeur: []
+        todo._pve_spec_usb_hostdev = lambda spec, vm: []
+        vm = {
+            "name": "vm-essai",
+            "distro": "debian",
+            "version": "13",
+            "arch": "amd64",
+            "ram": 2048,
+            "vcpus": 2,
+            "vmid": 9123,
+        }
+        spec = dict({"storage": "local", "bridge": "vmbr0"}, **spec)
+        return "\n".join(todo._pve_vm_commands(todo._qemu_import_module(), vm, spec))
+
+    def test_the_chosen_key_reaches_the_vm_without_a_key_in_home(self):
+        cle = self._cle(Path(self.dossier, "choisie", "essai.pub"), self.CHOISIE)
+        self.assertIn(self.CHOISIE, self._commandes(ssh_key=cle))
+
+    def test_the_chosen_key_wins_over_the_one_in_home(self):
+        self._cle(Path(self.dossier, ".ssh", "id_ed25519.pub"), self.MAISON)
+        cle = self._cle(Path(self.dossier, "choisie", "essai.pub"), self.CHOISIE)
+        cmds = self._commandes(ssh_key=cle)
+        self.assertIn(self.CHOISIE, cmds)
+        self.assertNotIn(self.MAISON, cmds)
+
+    def test_without_a_chosen_key_the_one_in_home_is_used(self):
+        self._cle(Path(self.dossier, ".ssh", "id_ed25519.pub"), self.MAISON)
+        self.assertIn(self.MAISON, self._commandes(ssh_key=""))
+
+    def test_a_private_key_given_as_the_chosen_one_is_never_copied(self):
+        """Le champ attend la clé publique ; la clé privée saisie à sa place
+        n'entre ni dans le user-data (affiché par l'aperçu, écrit sur l'hôte
+        et dans la VM), ni dans la poussée vers le nœud."""
+        cle = self._cle(Path(self.dossier, "choisie", "essai"), self.PRIVEE)
+        with contextlib.redirect_stdout(io.StringIO()):
+            cmds = self._commandes(ssh_key=cle)
+        self.assertNotIn("PRIVATE KEY", cmds)
+        self.assertNotIn("AAAAessaiSecret", cmds)
+        todo = TODO.__new__(TODO)
+        envoyees = []
+        todo._pve_show = lambda cmd, quiet=False: envoyees.append(cmd) or (0, "")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual("", todo._pve_push_key(cle))
+        self.assertEqual([], envoyees)
+
+    def test_a_public_key_is_still_pushed(self):
+        cle = self._cle(Path(self.dossier, "choisie", "essai.pub"), self.CHOISIE)
+        todo = TODO.__new__(TODO)
+        envoyees = []
+        todo._pve_show = lambda cmd, quiet=False: envoyees.append(cmd) or (0, "")
+        self.assertTrue(todo._pve_push_key(cle))
+        self.assertIn(self.CHOISIE, envoyees[0])
 
 
 if __name__ == "__main__":

@@ -12388,6 +12388,10 @@ TRANSLATIONS = {
         "fr": "Clé SSH illisible :",
         "en": "SSH key unreadable:",
     },
+    "Not an SSH public key, ignored:": {
+        "fr": "Pas une clé SSH publique, ignorée :",
+        "en": "Not an SSH public key, ignored:",
+    },
     "SSH key not pushed: password login only.": {
         "fr": "Clé SSH non transmise : connexion par mot de passe seulement.",
         "en": "SSH key not pushed: password login only.",

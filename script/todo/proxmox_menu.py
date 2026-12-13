@@ -1354,20 +1354,16 @@ class ProxmoxMenuMixin:
         cas de NixOS, dont le cloud.cfg nomme « nixos » : la VM démarre avec
         ce compte-là, sans la clé, donc injoignable.
 
-        Rend "" quand la clé publique est illisible : mieux vaut retomber sur
-        la forme d'avant, qui pose au moins un compte, que d'écrire un
-        user-data sans aucun moyen d'entrer.
+        Rend "" quand la clé publique est illisible, ou n'en est pas une (voir
+        _pve_read_public_key) : mieux vaut retomber sur la forme d'avant, qui
+        pose au moins un compte, que d'écrire un user-data sans aucun moyen
+        d'entrer.
 
         `user` : le compte ; vide, VM_USER_DEFAULT. `password_hash` : son
         empreinte SHA-512 crypt. Vide, le compte n'a pas de mot de passe et
         n'ouvre que par la clé : ni GDM ni xrdp ne l'acceptent alors.
         """
-        try:
-            with open(os.path.expanduser(cle_locale), encoding="utf-8") as fh:
-                cle = fh.read().strip()
-        except OSError as exc:
-            print(f"  ⚠ {t('SSH key unreadable:')} {exc}")
-            return ""
+        cle = self._pve_read_public_key(cle_locale)
         if not cle:
             return ""
         args = mod.build_parser().parse_args(
@@ -1382,14 +1378,34 @@ class ProxmoxMenuMixin:
         )
         return mod.build_cloud_config(args, password_hash or None, [cle])
 
+    @staticmethod
+    def _pve_read_public_key(chemin):
+        """Le texte de la clé PUBLIQUE rangée en `chemin`, ou "" après l'avoir
+        dit.
+
+        Le champ « clé publique » de l'écran n'est pas validé : une clé
+        PRIVÉE saisie à sa place est refusée ici, avant que le user-data ne
+        la recopie dans la commande affichée par l'aperçu, dans le snippet de
+        l'hôte et dans les ssh_authorized_keys de la VM, ou que la poussée ne
+        la dépose sur le nœud. Une clé publique tient sur une ligne ; une clé
+        privée, PEM ou OpenSSH, porte « PRIVATE KEY » et en prend plusieurs.
+        """
+        try:
+            with open(os.path.expanduser(chemin), encoding="utf-8") as fh:
+                cle = fh.read().strip()
+        except (OSError, UnicodeDecodeError) as exc:
+            print(f"  ⚠ {t('SSH key unreadable:')} {exc}")
+            return ""
+        if "PRIVATE KEY" in cle or len(cle.splitlines()) > 1:
+            print(f"  ⚠ {t('Not an SSH public key, ignored:')} {chemin}")
+            return ""
+        return cle
+
     def _pve_push_key(self, chemin_local):
         """Recopie la clé publique SUR l'hôte : « qm set --sshkeys » attend un
         FICHIER là-bas, pas une clé en ligne."""
-        try:
-            with open(os.path.expanduser(chemin_local), encoding="utf-8") as fh:
-                cle = fh.read().strip()
-        except OSError as exc:
-            print(f"  ⚠ {t('SSH key unreadable:')} {exc}")
+        cle = self._pve_read_public_key(chemin_local)
+        if not cle:
             return ""
         distant = "/root/.ssh/erplibre-deploy.pub"
         code, _out = self._pve_show(
@@ -2121,10 +2137,16 @@ class ProxmoxMenuMixin:
         }
         if spec.get("sshkey_path"):
             detail["sshkey_path"] = spec["sshkey_path"]
-        # Le user-data du dépôt, pour TOUTES les distributions. La clé locale
-        # vient de la spec de l'écran ; sans elle, on retombe sur la forme
-        # d'avant, qui pose au moins un compte.
-        cle_locale = spec.get("ssh_key_local") or self._qemu_default_ssh_key()
+        # Le user-data du dépôt, pour TOUTES les distributions. La clé est
+        # « ssh_key_local » quand un appelant la fixe, sinon « ssh_key », la
+        # clé choisie à l'écran et poussée sur le nœud par _pve_deploy_spec,
+        # sinon la première de ~/.ssh. Sans clé lisible, on retombe sur la
+        # forme d'avant, qui pose au moins un compte.
+        cle_locale = (
+            spec.get("ssh_key_local")
+            or spec.get("ssh_key")
+            or self._qemu_default_ssh_key()
+        )
         if cle_locale:
             detail["user_data"] = self._pve_user_data(
                 mod,
