@@ -1,0 +1,6 @@
+name: "ERPLibre CodeQL config"
+
+# Tests carry invented credentials and fixtures, not shipped code.
+paths-ignore:
+  - test
+  - long_test
