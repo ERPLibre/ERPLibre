@@ -574,7 +574,7 @@ class Descente:
             "--disk-size",
             f"{res['disque']}G",
         ]
-        pub = cle_publique()
+        pub = cle_publique(creer=not self.dry_run)
         if pub:
             argv += ["--ssh-key", pub]
         argv += drapeaux_cache()

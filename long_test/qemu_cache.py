@@ -635,7 +635,7 @@ def deployer(
         f"python3 {shlex.quote(CLI)} --distro {distro}"
         f" --version {version} --name {nom}"
         f" --vcpus {vcpus} --memory {memoire} --disk-size {disque}"
-        f" --ssh-key {shlex.quote(cle_publique())}"
+        f" --ssh-key {shlex.quote(cle_publique(creer=not dry_run))}"
         + (
             f" --cache-ca {shlex.quote(CA)}" + (" --offline" if hors_ligne else "")
             if avec_cache

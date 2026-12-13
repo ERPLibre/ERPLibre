@@ -1085,7 +1085,7 @@ def creer_vm(nom, entree, journal, dry_run):
             journal,
         )
         return None, "", False
-    argv = argv_creation(entree, nom, cle_publique(), drapeaux_cache())
+    argv = argv_creation(entree, nom, cle_publique(creer=not dry_run), drapeaux_cache())
     if dry_run:
         dire("      " + " ".join(shlex.quote(a) for a in argv), journal)
         return nom, "", True

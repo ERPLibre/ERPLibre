@@ -1102,7 +1102,7 @@ class LaCreation(unittest.TestCase):
 
         with (
             mock.patch.object(sd.Descente, "uuid_libvirt", side_effect=["", "u-vm"]),
-            mock.patch.object(sd, "cle_publique", lambda: None),
+            mock.patch.object(sd, "cle_publique", lambda **k: None),
             mock.patch.object(sd, "drapeaux_cache", lambda: []),
             mock.patch.object(sd.subprocess, "run", run),
             contextlib.redirect_stdout(io.StringIO()),
@@ -1812,6 +1812,8 @@ class LaCreationSansSudo(unittest.TestCase):
             mock.patch.object(
                 sd.Descente, "uuid_libvirt", staticmethod(lambda nom: "")
             ),
+            # Sans clé dans ~/.ssh, la course réelle créerait la clé jetable.
+            mock.patch.object(sd, "cle_publique", lambda **k: ""),
             contextlib.redirect_stdout(io.StringIO()),
         ):
             rendu = sd.creer_vm("long-sd-x", sd.MATRICE[0], None, False)
@@ -2128,9 +2130,7 @@ class LesCinqEtapes(unittest.TestCase):
         erplibre_streamdeck.dbus sur le bus de la session ouverte, depuis le
         clone du deck, et seul « ok » passe."""
         self.assertTrue(sd.CMD_DETECTION.startswith(sd.BUS))
-        self.assertIn(
-            "cd ~/git/erplibre/script/stream_deck/deck", sd.CMD_DETECTION
-        )
+        self.assertIn("cd ~/git/erplibre/script/stream_deck/deck", sd.CMD_DETECTION)
         self.assertIn(".venv.streamdeck/bin/python", sd.CMD_DETECTION)
         self.assertIn("dbus.available()", sd.CMD_DETECTION)
         vm = VMSimulee([self.ENTIER] * 3)

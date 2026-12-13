@@ -440,7 +440,9 @@ class LaCourse(unittest.TestCase):
         with (
             mock.patch.object(pm.pve, "run", faux_run),
             mock.patch.object(pm, "joindre_racine", lambda c, j="": dict(HOTE)),
-            mock.patch.object(pm, "cle_publique", lambda: "ssh-ed25519 AAAAessai"),
+            mock.patch.object(
+                pm, "cle_publique", lambda **k: "ssh-ed25519 AAAAessai"
+            ),
             contextlib.redirect_stdout(io.StringIO()),
         ):
             pm.etape_node(course)

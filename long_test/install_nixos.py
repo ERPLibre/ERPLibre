@@ -200,7 +200,7 @@ def creer_vm(nom, journal, dry_run, memoire=MEMOIRE_MO):
         "--disk-size",
         f"{DISQUE_GO}G",
     ]
-    pub = cle_publique()
+    pub = cle_publique(creer=not dry_run)
     if pub:
         argv += ["--ssh-key", pub]
     if dry_run:

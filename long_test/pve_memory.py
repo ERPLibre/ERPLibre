@@ -423,14 +423,15 @@ def substitue(objet, nom, valeur):
         setattr(objet, nom, avant)
 
 
-def preparer_deploiement(todo, nom, vmid, stockage, pont, ipconfig, dns):
+def preparer_deploiement(todo, nom, vmid, stockage, pont, ipconfig, dns, creer=True):
     """Les commandes de création de la VM, telles que le formulaire du menu
     les produit : la ligne de VM et la spec de build_spec, case « mémoire à
     chaud » cochée et ballon au défaut de Proxmox, puis
     TODO._pve_vm_commands. Sans installation ni bureau, le disque n'a pas
     de marge (_pve_disk_with_margin rendrait DISQUE) ; le compte n'a pas
     de mot de passe et n'ouvre que par la clé. Le user-data du dépôt, qui
-    installe l'agent invité, suit la clé publique locale."""
+    installe l'agent invité, suit la clé publique locale. `creer` faux (un
+    aperçu) nomme la clé jetable des tests longs sans la créer."""
     from script.todo import proxmox_deploy_form as pform
 
     todo._pve_disk_with_margin = lambda vm, spec: vm["disk"]
@@ -453,7 +454,7 @@ def preparer_deploiement(todo, nom, vmid, stockage, pont, ipconfig, dns):
         "bridge": pont,
         "nameservers": dns,
         "res_label": "x1",
-        "ssh_key": cle_publique(),
+        "ssh_key": cle_publique(creer=creer),
         "start": True,
         "add_ssh_config": False,
         "install": None,
@@ -1312,6 +1313,7 @@ def montrer_commandes(course):
         "<pont>",
         "<ipconfig>",
         (),
+        creer=False,
     )
     if not any(pve.snippet_name(v) in c for c in cmds):
         d(f"    {'deploy':<10} aucune clé ssh locale : pas d'extrait cloud-init")

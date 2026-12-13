@@ -342,8 +342,10 @@ class LaCreationDeLaVmSePasseDeSudo(unittest.TestCase):
         mod.subprocess.run = faux_run
         from script.todo import qemu_privilege
 
-        with mock.patch.object(
-            qemu_privilege, "needs_sudo", return_value=False
+        # Sans clé dans ~/.ssh, la course réelle créerait la clé jetable.
+        with (
+            mock.patch.object(qemu_privilege, "needs_sudo", return_value=False),
+            mock.patch.object(mod, "cle_publique", lambda **k: ""),
         ):
             rendu = mod.creer_vm("essai", None, dry_run=False)
         return vus, rendu
