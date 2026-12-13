@@ -368,6 +368,16 @@ class LeDefaire(unittest.TestCase):
         )
         self.assertIn("rien à défaire", sortie)
 
+    def test_the_journal_is_readable_by_its_owner_only(self):
+        # Sous un umask courant, un open(..., "a") donnerait 0644.
+        ancien = os.umask(0o022)
+        self.addCleanup(os.umask, ancien)
+        lancer(self.maison, "--detruire", "--dry-run")
+        journaux = [nom for nom in os.listdir(self.dossier) if nom.endswith(".log")]
+        self.assertEqual(1, len(journaux))
+        chemin = os.path.join(self.dossier, journaux[0])
+        self.assertEqual(0o600, os.stat(chemin).st_mode & 0o777)
+
     def test_another_tool_report_is_not_ours(self):
         sortie = self._defaire(
             {

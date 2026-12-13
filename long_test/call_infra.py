@@ -3951,7 +3951,11 @@ def mener(argv):
     journal = os.path.expanduser(
         f"~/.erplibre/longtest/{NOM_BASE}-{time.strftime('%Y%m%d-%H%M%S')}.log"
     )
-    os.makedirs(os.path.dirname(journal), exist_ok=True)
+    os.makedirs(os.path.dirname(journal), mode=0o700, exist_ok=True)
+    # Le journal reçoit la sortie des sondes, où passe telle quelle une
+    # configuration trouvée sur l'hôte. Il naît en 0600, quel que soit
+    # l'umask, et chaque ajout en mode « a » garde ce mode.
+    os.close(os.open(journal, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600))
 
     # `detruire_une` défait une VM IMBRIQUÉE chez son parent ; ce test n'en
     # crée aucune, le défaire partagé ne l'appelle donc jamais. Elle le dit
