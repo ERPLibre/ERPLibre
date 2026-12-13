@@ -8,6 +8,12 @@ on any machine, including one without virtualisation.
 
 Run them from the menu — `TODO › Execute › Test › Long tests` — or directly.
 
+The VMs receive `~/.ssh/id_ed25519.pub`, else `~/.ssh/id_rsa.pub`. On a host
+with neither, the first real run creates a key of their own,
+`~/.erplibre/longtest/ssh/id_ed25519`, without a passphrase, in a 0700
+directory, then reuses it: it opens only the throwaway VMs and leaves the
+user's ssh identity alone. A `--dry-run` names that key and never creates it.
+
 ## deep_proxmox.py — how deep does Proxmox-in-Proxmox go?
 
 The practicable nesting depth cannot be deduced, only measured — and one

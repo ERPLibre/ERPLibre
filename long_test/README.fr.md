@@ -10,6 +10,13 @@ compris sans virtualisation.
 Ils se lancent depuis le menu — `TODO › Execute › Test › Tests longs` — ou
 directement.
 
+Les VM reçoivent `~/.ssh/id_ed25519.pub`, sinon `~/.ssh/id_rsa.pub`. Sur un
+hôte qui n'a ni l'une ni l'autre, la première course réelle crée une clé qui
+leur est propre, `~/.erplibre/longtest/ssh/id_ed25519`, sans phrase de passe,
+dans un dossier 0700, puis la réutilise : elle n'ouvre que les VM jetables et
+ne touche pas l'identité ssh de l'utilisateur. Un `--dry-run` nomme cette clé
+et ne la crée jamais.
+
 ## deep_proxmox.py — jusqu'à quel étage un Proxmox dans un Proxmox tient-il ?
 
 La profondeur d'imbrication praticable ne se déduit pas, elle se mesure — et
