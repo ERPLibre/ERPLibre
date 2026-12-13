@@ -1529,6 +1529,32 @@ class LaProduction(unittest.TestCase):
         self.assertIsNone(lt.serie_der(b"\x30\x03\x02"))
         self.assertIsNone(lt.serie_pem("pas un certificat"))
 
+    def test_certificate_probe_refuses_tls_below_1_2(self):
+        vus = []
+
+        class Contexte:
+            # Le plancher hérité d'un openssl.cnf permissif : la sonde
+            # doit le relever elle-même, pas compter sur le défaut.
+            minimum_version = ssl.TLSVersion.TLSv1
+
+            def __init__(self, protocole):
+                self.protocole = protocole
+
+            def wrap_socket(self, brut, server_hostname=None):
+                vus.append(self.minimum_version)
+                tls = mock.MagicMock()
+                tls.__enter__.return_value.getpeercert.return_value = b"der"
+                return tls
+
+        with (
+            mock.patch.object(lt.ssl, "SSLContext", Contexte),
+            mock.patch.object(
+                lt.socket, "create_connection", return_value=mock.MagicMock()
+            ),
+        ):
+            self.assertEqual(b"der", lt.certificat_vu(IP, 5349, "turn.example.test"))
+        self.assertEqual([ssl.TLSVersion.TLSv1_2], vus)
+
     def _der(self, pem):
         return lt.ssl.PEM_cert_to_DER_cert(pem)
 

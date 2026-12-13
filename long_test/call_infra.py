@@ -803,8 +803,12 @@ def serie_pem(pem):
 def certificat_vu(adresse, port, nom, delai=DELAI_PORT):
     """Le certificat (DER) que sert `adresse`:`port` sous le nom `nom`,
     None sans poignée de main. Rien n'est vérifié : la question est QUEL
-    certificat est servi, la vérification est celle de `check_local`."""
+    certificat est servi, la vérification est celle de `check_local`.
+    TLS 1.2 au moins, posé ici plutôt qu'hérité de la configuration
+    d'OpenSSL : un serveur qui n'offre qu'un protocole plus ancien ne rend
+    aucun certificat."""
     contexte = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    contexte.minimum_version = ssl.TLSVersion.TLSv1_2
     contexte.check_hostname = False
     contexte.verify_mode = ssl.CERT_NONE
     try:
