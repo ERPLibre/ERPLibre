@@ -540,7 +540,16 @@ class LaLigneDeCommande(unittest.TestCase):
         self.assertTrue(mobile_uia.writes(["nfc_card"]))
         # Tous, sauf le semi-automatique, que run.py ne lance que nommé.
         self.assertEqual(
-            ["create_and_sync", "sync_stars", "chat_push", "bench_setup", "nfc_ui"],
+            [
+                "create_and_sync",
+                "sync_stars",
+                "chat_push",
+                "bench_setup",
+                "nfc_ui",
+                "qr_generate",
+                "note_share",
+                "maps",
+            ],
             mobile_uia.writers([]),
         )
         self.assertEqual(["nfc_card"], mobile_uia.writers(["nfc_card"]))
@@ -882,9 +891,10 @@ class LeSemiAutomatique(Base):
         argv = [sys.executable, str(run), "nfc_card", "--serial", SERIE_A]
         return f"cd {shlex.quote(str(dossier))} && {shlex.join(argv)}"
 
-    def test_the_card_scenario_is_never_in_a_normal_run(self):
-        self.assertEqual(("nfc_card",), mobile_uia.SEMI_AUTO)
+    def test_the_card_scenarios_are_never_in_a_normal_run(self):
+        self.assertEqual(("nfc_card", "nfc_read_actions"), mobile_uia.SEMI_AUTO)
         self.assertNotIn("nfc_card", mobile_uia.writers([]))
+        self.assertNotIn("nfc_read_actions", mobile_uia.writers([]))
         self.poser_run_py()
         for action in (
             "_mobile_uia_history",
@@ -899,16 +909,27 @@ class LeSemiAutomatique(Base):
                 sortie = self.jouer(action, ("o",), appareils=[appareil(SERIE_A)])
                 commande, kw = self.lancement()
                 self.assertNotIn("nfc_card", commande)
+                self.assertNotIn("nfc_read_actions", commande)
                 self.assertEqual({"UIA_LANG": "fr"}, kw["new_env"])
                 self.assertNotIn("carte NFC de test", sortie)
-        # Tous les scénarios : run.py sans nom, et nfc_ui dit ce qu'il écrit.
+        # Tous les scénarios : run.py sans nom, et chaque scénario qui
+        # écrit sur le téléphone le dit.
         sortie = self.jouer("_mobile_uia_all", ("",), appareils=[appareil(SERIE_A)])
         self.assertIn("nfc_ui : crée un modèle de carte NFC", sortie)
+        self.assertIn("qr_generate : ajoute des lignes « QR généré »", sortie)
+        self.assertIn("note_share : crée une note sur le téléphone", sortie)
+        self.assertIn("maps : change la source de carte active", sortie)
+        self.assertNotIn("nfc_read_actions", sortie)
         self.assertEqual([], self.todo.execute.commandes[1:])
 
     def test_what_each_nfc_scenario_writes(self):
         self.assertEqual("phone", mobile_uia.ECRIT["nfc_ui"])
         self.assertEqual("card", mobile_uia.ECRIT["nfc_card"])
+        self.assertEqual("card", mobile_uia.ECRIT["nfc_read_actions"])
+        for nom in ("qr_generate", "note_share", "maps"):
+            with self.subTest(nom=nom):
+                self.assertEqual("phone", mobile_uia.ECRIT[nom])
+        self.assertEqual(set(mobile_uia.ECRIVENT), set(mobile_uia.ECRIT))
         self.assertEqual("UIA_NFC_CARD", mobile_uia.CARTE_NFC_ACTIVE)
         self.assertEqual(60, mobile_uia.DELAI_CARTE)
 
@@ -929,7 +950,9 @@ class LeSemiAutomatique(Base):
         for reponse in ("", "n"):
             with self.subTest(reponse=reponse):
                 sortie = self.jouer(
-                    "_mobile_uia_semi_auto", (reponse,), appareils=[appareil(SERIE_A)]
+                    "_mobile_uia_semi_auto",
+                    ("1", reponse),
+                    appareils=[appareil(SERIE_A)],
                 )
                 self.assertIn("une personne tient une carte NFC de test", sortie)
                 self.assertIn("loin du téléphone jusqu'à ce que le terminal", sortie)
@@ -950,7 +973,7 @@ class LeSemiAutomatique(Base):
         self.todo.execute = FauxExecute(code=1)
         # Une seule réponse : aucune question sur la clé, déjà allumée.
         sortie = self.jouer(
-            "_mobile_uia_semi_auto", ("o",), appareils=[appareil(SERIE_A)]
+            "_mobile_uia_semi_auto", ("1", "o"), appareils=[appareil(SERIE_A)]
         )
         commande, kw = self.lancement()
         self.assertEqual(self.attendue(run), commande)
@@ -963,7 +986,9 @@ class LeSemiAutomatique(Base):
     def test_the_flag_from_the_environment_counts(self):
         run = self.poser_run_py()
         with mock.patch.dict(os.environ, {"UIA_NFC_CARD": " Oui "}):
-            self.jouer("_mobile_uia_semi_auto", ("o",), appareils=[appareil(SERIE_A)])
+            self.jouer(
+                "_mobile_uia_semi_auto", ("1", "o"), appareils=[appareil(SERIE_A)]
+            )
         commande, kw = self.lancement()
         self.assertEqual(self.attendue(run), commande)
         self.assertNotIn("UIA_NFC_CARD", kw["new_env"])
@@ -971,7 +996,7 @@ class LeSemiAutomatique(Base):
     def test_the_flag_off_is_turned_on_for_this_run_only(self):
         run = self.poser_run_py()
         sortie = self.jouer(
-            "_mobile_uia_semi_auto", ("o", "o"), appareils=[appareil(SERIE_A)]
+            "_mobile_uia_semi_auto", ("1", "o", "o"), appareils=[appareil(SERIE_A)]
         )
         self.assertIn("UIA_NFC_CARD ne vaut pas 1", sortie)
         self.assertIn("UIA_NFC_CARD=1 pour ce lancement seulement", sortie)
@@ -995,7 +1020,7 @@ class LeSemiAutomatique(Base):
             with self.subTest(reponse=reponse):
                 sortie = self.jouer(
                     "_mobile_uia_semi_auto",
-                    ("o", reponse),
+                    ("1", "o", reponse),
                     appareils=[appareil(SERIE_A)],
                 )
                 self.assertIn("nfc_card ignorerait chaque vérification", sortie)
@@ -1007,7 +1032,7 @@ class LeSemiAutomatique(Base):
         todo_i18n._current_lang = "en"
         self.poser_run_py()
         sortie = self.jouer(
-            "_mobile_uia_semi_auto", ("o", ""), appareils=[appareil(SERIE_A)]
+            "_mobile_uia_semi_auto", ("1", "o", ""), appareils=[appareil(SERIE_A)]
         )
         self.assertIn("a person holds a test NFC card", sortie)
         self.assertIn("away from the phone until the terminal says", sortie)
@@ -1017,6 +1042,47 @@ class LeSemiAutomatique(Base):
         self.assertIn("UIA_NFC_CARD is not 1", sortie)
         self.assertIn("Tests cancelled.", sortie)
 
+    def test_the_read_actions_scenario_is_chosen_by_its_number(self):
+        run = self.poser_run_py()
+        mobile_uia.write_file(
+            self.racine, self.config(), {mobile_uia.CARTE_NFC_ACTIVE: "1"}
+        )
+        sortie = self.jouer(
+            "_mobile_uia_semi_auto", ("2", "o"), appareils=[appareil(SERIE_A)]
+        )
+        self.assertIn("1. nfc_card : écrit un texte sur la carte", sortie)
+        self.assertIn("2. nfc_read_actions : écrit un réseau Wi-Fi", sortie)
+        self.assertIn(
+            "nfc_read_actions : la carte est réécrite avec un réseau Wi-Fi", sortie
+        )
+        self.assertIn("nfc_read_actions : semi-automatique", sortie)
+        self.assertNotIn("nfc_card : la carte est réécrite", sortie)
+        commande, kw = self.lancement()
+        dossier = self.racine / mobile_uia.APP_MOBILE
+        argv = [sys.executable, str(run), "nfc_read_actions", "--serial", SERIE_A]
+        self.assertEqual(
+            f"cd {shlex.quote(str(dossier))} && {shlex.join(argv)}", commande
+        )
+        self.assertEqual({"UIA_LANG": "fr", "PYTHONUNBUFFERED": "1"}, kw["new_env"])
+
+    def test_the_read_actions_flag_off_names_it(self):
+        self.poser_run_py()
+        sortie = self.jouer(
+            "_mobile_uia_semi_auto", ("2", "o", ""), appareils=[appareil(SERIE_A)]
+        )
+        self.assertIn("nfc_read_actions ignorerait chaque vérification", sortie)
+        self.assertEqual([], self.todo.execute.commandes)
+
+    def test_no_number_runs_nothing(self):
+        self.poser_run_py()
+        for reponse in ("", "3", "nfc_card"):
+            with self.subTest(reponse=reponse):
+                sortie = self.jouer(
+                    "_mobile_uia_semi_auto", (reponse,), appareils=[appareil(SERIE_A)]
+                )
+                self.assertIn("Tests annulés", sortie)
+                self.assertEqual([], self.todo.execute.commandes)
+
     def test_ctrl_c_returns_to_the_menu(self):
         self.poser_run_py()
 
@@ -1025,7 +1091,7 @@ class LeSemiAutomatique(Base):
 
         self.todo.execute.exec_command_live = interrompre
         sortie = self.jouer(
-            "_mobile_uia_semi_auto", ("o", "o"), appareils=[appareil(SERIE_A)]
+            "_mobile_uia_semi_auto", ("1", "o", "o"), appareils=[appareil(SERIE_A)]
         )
         self.assertIn("Tests uiautomator interrompus (Ctrl+C)", sortie)
 
@@ -1098,7 +1164,11 @@ class LaLangue(Base):
             for action, reponses, kw in (
                 ("_mobile_uia_history", (), {"appareils": [appareil(SERIE_A)]}),
                 ("_mobile_uia_all", (oui,), {"appareils": [appareil(SERIE_A)]}),
-                ("_mobile_uia_semi_auto", (oui,), {"appareils": [appareil(SERIE_A)]}),
+                (
+                    "_mobile_uia_semi_auto",
+                    ("1", oui),
+                    {"appareils": [appareil(SERIE_A)]},
+                ),
                 ("_mobile_uia_list", (), {"adb": None}),
             ):
                 with self.subTest(langue=langue, action=action):

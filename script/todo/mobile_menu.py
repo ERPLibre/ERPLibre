@@ -2341,12 +2341,28 @@ class MobileMenuMixin:
     def _mobile_uia_all(self):
         self._mobile_uia_run([])
 
+    #: Ce que fait chaque scénario de mobile_uia.SEMI_AUTO, clé de t(),
+    #: montré dans la liste de _mobile_uia_semi_auto.
+    SEMI_AUTO_DESCRIPTIONS = {
+        mobile_uia.NFC_CARD: "writes a text on the card, opens it from the home screen as « Carte reçue », makes a note of it",
+        mobile_uia.NFC_LECTURE: "writes a Wi-Fi network on the card, reads it, shares it as text without its password, makes a QR code of it",
+    }
+
     def _mobile_uia_semi_auto(self):
-        """Lance nfc_card, le seul scénario de mobile_uia.SEMI_AUTO, par le
-        même chemin que les autres : son accord est
-        _mobile_uia_card_consent."""
+        """Demande lequel des scénarios de mobile_uia.SEMI_AUTO lancer, par
+        son numéro dans la liste, puis le lance par le même chemin que les
+        autres : son accord est _mobile_uia_card_consent. Entrée, ou une
+        réponse hors de la liste, ne lance rien et rend None."""
+        print(f"🪪 {t('Semi-automatic scenario to run:')}")
+        for numero, nom in enumerate(mobile_uia.SEMI_AUTO, start=1):
+            print(f"  {numero}. {nom} : {t(self.SEMI_AUTO_DESCRIPTIONS[nom])}")
+        reponse = input(t("Number (Enter: none): ")).strip()
+        choix = {str(i): nom for i, nom in enumerate(mobile_uia.SEMI_AUTO, start=1)}
+        if reponse not in choix:
+            print(t("Tests cancelled."))
+            return None
         return self._mobile_uia_run(
-            [mobile_uia.NFC_CARD], accord=self._mobile_uia_card_consent
+            [choix[reponse]], accord=self._mobile_uia_card_consent
         )
 
     def _mobile_uia_run(self, scenarios, accord=None):
@@ -2407,8 +2423,8 @@ class MobileMenuMixin:
         return {}
 
     def _mobile_uia_card_consent(self, config, scenarios):
-        """L'accord de nfc_card : l'environnement de
-        mobile_uia.semi_auto_env, ou None pour ne rien lancer.
+        """L'accord d'un scénario de mobile_uia.SEMI_AUTO : l'environnement
+        de mobile_uia.semi_auto_env, ou None pour ne rien lancer.
 
         _mobile_uia_confirm dit d'abord ce que le scénario attend d'une
         personne et ce qu'il écrit, puis demande. Quand
@@ -2421,8 +2437,8 @@ class MobileMenuMixin:
         cle = mobile_uia.CARTE_NFC_ACTIVE
         if mobile_uia.is_on(config.get(cle)):
             return mobile_uia.semi_auto_env(False)
-        message = t("{key} is not 1: nfc_card would skip every check.")
-        print(f"  ⚠ {message.format(key=cle)}")
+        message = t("{key} is not 1: {scenario} would skip every check.")
+        print(f"  ⚠ {message.format(key=cle, scenario=', '.join(scenarios))}")
         question = t(
             "Turn {key} on for this run only? The configuration file is not changed. (y/N): "
         )
@@ -2447,9 +2463,22 @@ class MobileMenuMixin:
             self._mobile_uia_confirm_bench(config)
         if mobile_uia.NFC_UI in ecrivains:
             self._mobile_uia_confirm_nfc_ui()
-        if "card" in ecrit:
+        for nom in (mobile_uia.QR, mobile_uia.PARTAGE_NOTE, mobile_uia.CARTES):
+            if nom in ecrivains:
+                print(f"  {nom} : {t(self.PHONE_WRITES[nom])}")
+        if mobile_uia.NFC_CARD in ecrivains:
             self._mobile_uia_confirm_card()
+        if mobile_uia.NFC_LECTURE in ecrivains:
+            self._mobile_uia_confirm_card_read()
         return self._is_yes(input(t("Run them? (y/N): ")))
+
+    #: Ce que qr_generate, note_share et maps écrivent sur le
+    #: téléphone, clé de t(), dit par _mobile_uia_confirm.
+    PHONE_WRITES = {
+        mobile_uia.QR: "adds « QR généré » rows to the phone's NFC history, kept; nothing is shared, printed or sent to a server.",
+        mobile_uia.PARTAGE_NOTE: "creates a note on the phone and opens Android's share chooser, closed without sharing, then deletes the note; nothing goes to a server.",
+        mobile_uia.CARTES: "changes the phone's active map source, put back at the end; creates an offline zone, downloads its tiles from OpenFreeMap, then deletes it; records two GPS tracks into notes, then deletes those notes; no source is added nor removed.",
+    }
 
     @staticmethod
     def _mobile_uia_confirm_nfc_ui():
@@ -2473,6 +2502,19 @@ class MobileMenuMixin:
         print(f"  {nom} : {message.format(seconds=mobile_uia.DELAI_CARTE)}")
         print(
             f"  {nom} : {t('the card is rewritten (its earlier content is replaced), never locked nor erased: use a test card only. A note is created on the phone, then deleted; nothing goes to a server.')}"
+        )
+
+    @staticmethod
+    def _mobile_uia_confirm_card_read():
+        """Ce que nfc_read_actions attend d'une personne, comme nfc_card, et
+        ce qu'il écrit sur la carte et sur le téléphone."""
+        nom = mobile_uia.NFC_LECTURE
+        message = t(
+            "semi-automatic: a person holds a test NFC card, away from the phone until the terminal says to hold it; a card near the phone makes Android offer an app choice. The scenario first waits for Enter, once the card is away; then each step waits up to {seconds} s for the card at the back of the phone."
+        )
+        print(f"  {nom} : {message.format(seconds=mobile_uia.DELAI_CARTE)}")
+        print(
+            f"  {nom} : {t('the card is rewritten with a Wi-Fi network and an invented password, never locked nor erased: use a test card only. The read stays in the NFC history and a « QR généré » row is added on the phone; nothing is shared nor sent to a server.')}"
         )
 
     @staticmethod

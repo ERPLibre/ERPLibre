@@ -31445,9 +31445,41 @@ TRANSLATIONS = {
         "fr": "crée un modèle de carte NFC sur le téléphone, puis le supprime ; rien ne part vers un serveur. Sans NFC (un émulateur), ses vérifications après la première sont ignorées.",
         "en": "creates an NFC card template on the phone, then deletes it; nothing goes to a server. Without NFC (an emulator), its checks after the first are skipped.",
     },
-    "{key} is not 1: nfc_card would skip every check.": {
-        "fr": "{key} ne vaut pas 1 : nfc_card ignorerait chaque vérification.",
-        "en": "{key} is not 1: nfc_card would skip every check.",
+    "{key} is not 1: {scenario} would skip every check.": {
+        "fr": "{key} ne vaut pas 1 : {scenario} ignorerait chaque vérification.",
+        "en": "{key} is not 1: {scenario} would skip every check.",
+    },
+    "Semi-automatic scenario to run:": {
+        "fr": "Scénario semi-automatique à lancer :",
+        "en": "Semi-automatic scenario to run:",
+    },
+    "Number (Enter: none): ": {
+        "fr": "Numéro (Entrée : aucun) : ",
+        "en": "Number (Enter: none): ",
+    },
+    "writes a text on the card, opens it from the home screen as « Carte reçue », makes a note of it": {
+        "fr": "écrit un texte sur la carte, l'ouvre depuis l'accueil en « Carte reçue », en fait une note",
+        "en": "writes a text on the card, opens it from the home screen as « Carte reçue », makes a note of it",
+    },
+    "writes a Wi-Fi network on the card, reads it, shares it as text without its password, makes a QR code of it": {
+        "fr": "écrit un réseau Wi-Fi sur la carte, la lit, la partage en texte sans son mot de passe, en fait un QR code",
+        "en": "writes a Wi-Fi network on the card, reads it, shares it as text without its password, makes a QR code of it",
+    },
+    "the card is rewritten with a Wi-Fi network and an invented password, never locked nor erased: use a test card only. The read stays in the NFC history and a « QR généré » row is added on the phone; nothing is shared nor sent to a server.": {
+        "fr": "la carte est réécrite avec un réseau Wi-Fi et un mot de passe inventé, jamais verrouillée ni effacée : n'utilisez qu'une carte de test. La lecture reste dans l'historique NFC et une ligne « QR généré » s'ajoute sur le téléphone ; rien n'est partagé ni envoyé à un serveur.",
+        "en": "the card is rewritten with a Wi-Fi network and an invented password, never locked nor erased: use a test card only. The read stays in the NFC history and a « QR généré » row is added on the phone; nothing is shared nor sent to a server.",
+    },
+    "adds « QR généré » rows to the phone's NFC history, kept; nothing is shared, printed or sent to a server.": {
+        "fr": "ajoute des lignes « QR généré » à l'historique NFC du téléphone, gardées ; rien n'est partagé, imprimé ni envoyé à un serveur.",
+        "en": "adds « QR généré » rows to the phone's NFC history, kept; nothing is shared, printed or sent to a server.",
+    },
+    "creates a note on the phone and opens Android's share chooser, closed without sharing, then deletes the note; nothing goes to a server.": {
+        "fr": "crée une note sur le téléphone et ouvre le choix de partage d'Android, fermé sans rien partager, puis supprime la note ; rien ne part vers un serveur.",
+        "en": "creates a note on the phone and opens Android's share chooser, closed without sharing, then deletes the note; nothing goes to a server.",
+    },
+    "changes the phone's active map source, put back at the end; creates an offline zone, downloads its tiles from OpenFreeMap, then deletes it; records two GPS tracks into notes, then deletes those notes; no source is added nor removed.": {
+        "fr": "change la source de carte active du téléphone, remise à la fin ; crée une zone hors ligne, télécharge ses tuiles d'OpenFreeMap, puis la supprime ; enregistre deux traces GPS dans des notes, puis supprime ces notes ; aucune source n'est ajoutée ni retirée.",
+        "en": "changes the phone's active map source, put back at the end; creates an offline zone, downloads its tiles from OpenFreeMap, then deletes it; records two GPS tracks into notes, then deletes those notes; no source is added nor removed.",
     },
     "Turn {key} on for this run only? The configuration file is not changed. (y/N): ": {
         "fr": "Activer {key} pour ce lancement seulement ? Le fichier de configuration ne change pas. (o/N) : ",

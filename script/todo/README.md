@@ -83,14 +83,25 @@ scenarios of `test-uiautomator/run.py`, in the mobile app's repository,
 on the phone it picks; each scenario that writes, to a server, to the
 phone or to a card, says what it writes and runs only on a yes.
 `[12] Run every scenario` runs `run.py` without a scenario name, which
-runs every scenario except the semi-automatic ones: `nfc_ui` among them,
-which creates an NFC card template on the phone, then deletes it.
+runs every scenario except the semi-automatic ones. Before asking, it
+says what each one that writes on the phone leaves there: `nfc_ui`
+creates an NFC card template, then deletes it; `qr_generate` adds
+« QR généré » rows to the NFC history, kept; `note_share` creates a note,
+opens Android's share chooser without sharing, then deletes the note;
+`maps` changes the active map source, put back at the end, downloads
+an offline zone from OpenFreeMap, then deletes it, and records two GPS
+tracks into notes, then deletes those notes.
 Every launch, the test bench included, passes the TODO's language to
 `run.py` as `UIA_LANG` (`fr` or `en`): its output is in that one
 language, whatever the configuration file says.
 
-`[13] Semi-automatic tests (NFC card)` runs `nfc_card`, which needs a
-person holding a test NFC card. It says so first: the card stays away
+`[13] Semi-automatic tests (NFC card)` lists the semi-automatic
+scenarios, `nfc_card` and `nfc_read_actions`, and runs the one whose
+number is typed; Enter runs nothing. `nfc_read_actions` writes a Wi-Fi
+network with an invented password on the card, reads it, shares it as
+text without its password and makes a QR code of it; the read stays in
+the NFC history with a « QR généré » row. Both need a
+person holding a test NFC card. The command says so first: the card stays away
 from the phone until the terminal says to hold it, since a card near the
 phone makes Android offer an app choice; the scenario first waits for
 Enter, read from the TODO's own terminal, then each step waits up to 60 s
