@@ -24,7 +24,14 @@ Ce que ces tests gardent :
   est refusée avant la page ; le serveur de contrôle exige le jeton exact,
   route vers le pair, et répond 401, 404 ou 400 sans toucher aux pairs ;
   les mots de passe et le jeton passent au pair par l'environnement seul ;
-- (essai de fumée) le SDP raccourci garde les lignes de média et de sens.
+- (essai de fumée) le SDP raccourci garde les lignes de média et de sens ;
+- (porte de la phase 0) les lignes `[spike]` de logcat se lisent, les
+  fenêtres de 10 s et les écarts de ping se calculent, et chaque mesure
+  juge ses conditions aux seuils du plan ; m1 et m2 ne comptent que le
+  passage mesuré ; m3 juge des parts de relevés et le type exact du
+  périphérique de communication courant ; m5 attend que l'ancienne
+  connexion tombe, sinon refuse, puis chronomètre la nouvelle par son
+  `id` ; logcat se lit sans être vidé.
 """
 
 import importlib.util
@@ -360,6 +367,7 @@ class TestCallPeerPure(unittest.TestCase):
             '"mail.record/insert"',
             '"discuss.channel.rtc.session/peer_notification"',
             "SharedWorker",
+            "id: pc.__benchId",
         ):
             with self.subTest(morceau=morceau):
                 self.assertIn(morceau, peer.INIT_SCRIPT)
@@ -607,6 +615,360 @@ class TestCallsSmoke(unittest.TestCase):
             },
             fumee.nettoyer(brut, fumee.Masque()),
         )
+
+
+class Horloge:
+    """Une horloge de papier : `dormir` l'avance, rien n'attend."""
+
+    def __init__(self):
+        self.t = 0.0
+
+    def __call__(self):
+        return self.t
+
+    def dormir(self, secondes):
+        self.t += secondes
+
+
+class FauxPairM5:
+    """Le pair de m5 : une ancienne connexion encore établie
+    `lache_apres` secondes après la fermeture de l'app ; après `am start`,
+    elle se rétablit et reçoit encore (ce qu'un total compterait), et une
+    nouvelle, d'`id` neuf, reçoit son premier paquet `nouvelle_apres`
+    secondes plus tard."""
+
+    def __init__(self, horloge, lache_apres=3.0, nouvelle_apres=2.5):
+        self.h = horloge
+        self.lache_apres = lache_apres
+        self.nouvelle_apres = nouvelle_apres
+        self.ancien = 1
+        self.nouveau = None
+        self.ferme = None
+        self.lance = None
+        self.lancements = 0
+
+    def run(self, _commande, **_args):
+        return {}
+
+    def fermer(self):
+        if self.nouveau is not None:
+            self.ancien = self.nouveau
+        self.nouveau = None
+        self.ferme = self.h()
+        self.lance = None
+
+    def lancer(self):
+        self.lance = self.h()
+        self.nouveau = self.ancien + 1
+        self.lancements += 1
+
+    def connexions(self):
+        maintenant = self.h()
+        if self.lance is not None or self.ferme is None:
+            etat = "connected"
+        elif maintenant < self.ferme + self.lache_apres:
+            etat = "connected"
+        else:
+            etat = "disconnected"
+        sortie = [
+            {
+                "id": self.ancien,
+                "iceConnectionState": etat,
+                "packetsReceived": int(maintenant * 50),
+            }
+        ]
+        if self.lance is not None and maintenant >= self.lance + self.nouvelle_apres:
+            sortie.append(
+                {
+                    "id": self.nouveau,
+                    "iceConnectionState": "connected",
+                    "packetsReceived": 1
+                    + int((maintenant - self.lance - self.nouvelle_apres) * 50),
+                }
+            )
+        return sortie
+
+    def audio(self):
+        etablies = [
+            c
+            for c in self.connexions()
+            if c["iceConnectionState"] in ("connected", "completed")
+        ]
+        return (
+            sum(c["packetsReceived"] for c in etablies),
+            0.2,
+            bool(etablies),
+        )
+
+
+def _sonde():
+    """Le module des mesures de la porte, chargé par son chemin."""
+    chemin = RACINE / "long_test" / "mobile_bench_calls_spike.py"
+    spec = importlib.util.spec_from_file_location("mobile_bench_calls_spike", chemin)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class TestCallsSpikeGate(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.s = _sonde()
+
+    def stats(self, t_ms, recus, energie=0.0, hote=0.0):
+        return {"kind": "stats", "t": t_ms, "in": recus, "inE": energie, "hote": hote}
+
+    def test_spike_lines_of_the_console_and_of_java_parse(self):
+        console = (
+            "1700000000.123  4242  4242 I Capacitor/Console: File: https://localhost/"
+            'assets/index.js - Line 7 - Msg: [spike] {"t":1700000000100,"kind":"stats","in":50}'
+        )
+        natif = '1700000000.200  4242  4242 I SpikeCall: [spike] {"kind":"activity_create","t":5}'
+        self.assertEqual(
+            {"t": 1700000000100, "kind": "stats", "in": 50},
+            self.s.parse_spike_line(console),
+        )
+        self.assertEqual("activity_create", self.s.parse_spike_line(natif)["kind"])
+        self.assertIsNone(self.s.parse_spike_line("I Capacitor/Console: Msg: hello"))
+        self.assertIsNone(self.s.parse_spike_line("[spike] {not json}"))
+        self.assertIsNone(self.s.parse_spike_line("[spike] [1, 2]"))
+
+    def test_windows_take_the_delta_between_their_bounds(self):
+        releves = [(t, 50 * t, 0.2 if t != 13 else 0.005) for t in range(0, 25)]
+        fen = self.s.fenetres(releves, 10)
+        self.assertEqual([0, 10], [f["debut"] for f in fen])
+        self.assertEqual([500, 500], [f["delta"] for f in fen])
+        self.assertEqual(0.005, fen[1]["niveau"])
+
+    def test_max_gap_between_pings(self):
+        self.assertEqual(36.0, self.s.ecart_max([0, 30000, 66000, 90000]))
+        self.assertIsNone(self.s.ecart_max([1000]))
+
+    def test_phone_delta_spans_the_asked_duration(self):
+        lignes = [self.stats(t * 10000, t * 500, hote=100.0 + t * 10) for t in range(5)]
+        self.assertEqual((1000, 20.0), self.s.delta_telephone(lignes, 110.0, 20))
+        self.assertIsNone(self.s.delta_telephone(lignes, 130.0, 20))
+
+    def test_communication_device_reads_the_current_device(self):
+        texte = (
+            "Audio event log: routing\n"
+            "  Communication route clients:\n"
+            "  Computed Preferred communication device: AudioDeviceAttributes:"
+            " role:output type:speaker addr: name:\n"
+            "  Active communication device: AudioDeviceAttributes:"
+            " role:output type:bt_sco addr:00:00:5E:00:53:01 name:Headset\n"
+        )
+        jeton, ligne = self.s.communication_device(texte)
+        self.assertEqual("bt_sco", jeton)
+        self.assertTrue(ligne.startswith("Active communication device"))
+        self.assertTrue(self.s.route_correspond("bluetooth", jeton))
+        self.assertFalse(self.s.route_correspond("speaker", jeton))
+        self.assertEqual(
+            "builtin_earpiece",
+            self.s.communication_device("mCommunicationDevice: TYPE_BUILTIN_EARPIECE")[
+                0
+            ],
+        )
+        aucun = self.s.communication_device("  Active communication device: None")
+        self.assertEqual((None, "Active communication device: None"), aucun)
+        self.assertEqual((None, None), self.s.communication_device("nothing here"))
+        preferee = "Computed Preferred communication device: type:speaker"
+        self.assertEqual((None, None), self.s.communication_device(preferee))
+
+    def test_routes_match_device_types_exactly(self):
+        for route, jeton in (
+            ("wired", "wired_headset"),
+            ("wired", "wired_headphone"),
+            ("wired", "wired_headphones"),
+            ("bluetooth", "bluetooth_sco"),
+            ("bluetooth", "bt_sco_hs"),
+            ("earpiece", "earpiece"),
+            ("speaker", "builtin_speaker"),
+        ):
+            with self.subTest(jeton=jeton):
+                self.assertTrue(self.s.route_correspond(route, jeton))
+        for route, jeton in (
+            ("wired", "ble_headset"),
+            ("bluetooth", "ble_headset"),
+            ("wired", "usb_headset"),
+            ("speaker", "speaker_safe"),
+            ("bluetooth", "bt_a2dp"),
+        ):
+            with self.subTest(route=route, jeton=jeton):
+                self.assertFalse(self.s.route_correspond(route, jeton))
+
+    def m1(self, par_fenetre=500, niveau=0.2, entendu=True, finale=12.0, recus=30000):
+        releves = [(t, par_fenetre * t // 10, niveau) for t in range(0, 601)]
+        evenements = [self.stats(0, 0, 0.0), self.stats(600000, recus, 3.5)]
+        return self.s.verdict_m1(
+            releves, evenements, {1: entendu, 5: True, 10: True}, finale, 600
+        )
+
+    def test_m1_passes_at_the_plan_thresholds(self):
+        self.assertTrue(self.s.tenu(self.m1()))
+        self.assertTrue(self.s.tenu(self.m1(par_fenetre=400, recus=28500)))
+
+    def test_m1_counts_only_the_measured_span(self):
+        releves = [(t, 50 * t, 0.2) for t in range(0, 601)]
+        tardive = self.stats(700000, 33000, 4.0)
+        evenements = [self.stats(0, 0, 0.0), self.stats(600000, 28000, 3.5), tardive]
+        conditions = self.s.verdict_m1(
+            releves, evenements, {1: True, 5: True, 10: True}, 12.0, 600
+        )
+        self.assertFalse(self.s.tenu(conditions))
+        self.assertIn("+28000", [d for n, _ok, d in conditions if "phone in" in n])
+        avant = [{"kind": "ping", "t": -50000}]
+        lignes = avant + [
+            self.stats(1000, 0),
+            self.stats(601000, 1),
+            {"kind": "ping", "t": 602400},
+            self.stats(602600, 2),
+        ]
+        self.assertEqual(
+            [1000, 601000, 602400], [e["t"] for e in self.s.passage(lignes, 600)]
+        )
+        self.assertEqual([], self.s.passage(avant, 600))
+
+    def test_m1_fails_on_each_condition(self):
+        self.assertFalse(self.s.tenu(self.m1(par_fenetre=399)))
+        self.assertFalse(self.s.tenu(self.m1(niveau=0.01)))
+        self.assertFalse(self.s.tenu(self.m1(recus=28499)))
+        self.assertFalse(self.s.tenu(self.m1(entendu=False)))
+        self.assertFalse(self.s.tenu(self.m1(finale=None)))
+
+    def test_m2_bounds_the_ping_gap_and_the_session_age(self):
+        pings = [self.stats(0, 0)] + [
+            {"kind": "ping", "t": t * 30000} for t in range(5)
+        ]
+        verdict = self.s.verdict_m2
+        self.assertTrue(self.s.tenu(verdict(pings, [3.0, 31.0, 45.0], 600)))
+        tard = pings + [{"kind": "ping", "t": 156000}]
+        self.assertFalse(self.s.tenu(verdict(tard, [3.0], 600)))
+        self.assertFalse(self.s.tenu(verdict(pings, [3.0, 46.0], 600)))
+        self.assertFalse(self.s.tenu(verdict(pings, [3.0, None], 600)))
+
+    def test_m2_ignores_pings_after_the_measured_span(self):
+        evenements = [self.stats(0, 0)] + [
+            {"kind": "ping", "t": t * 30000} for t in range(21)
+        ]
+        apres = evenements + [{"kind": "ping", "t": 660000}]
+        conditions = self.s.verdict_m2(apres, [3.0], 600)
+        self.assertTrue(self.s.tenu(conditions))
+        self.assertIn("21 pings, max gap 30.0 s", conditions[0][2])
+
+    def test_m3_route_needs_level_silence_and_device(self):
+        silence = [0.0] * 9 + [0.3]
+        ok = self.s.verdict_m3_route("speaker", True, [0.01, 0.2], silence, "speaker")
+        self.assertTrue(self.s.tenu(ok))
+        self.assertEqual("50% of 2", ok[1][2])
+        self.assertEqual("90% of 10", ok[2][2])
+        bruit = self.s.verdict_m3_route("speaker", True, [0.2], [0.03, 0.04], "speaker")
+        self.assertFalse(self.s.tenu(bruit))
+        ailleurs = self.s.verdict_m3_route("bluetooth", True, [0.2], [0.0], "earpiece")
+        self.assertFalse(self.s.tenu(ailleurs))
+        ble = self.s.verdict_m3_route("wired", True, [0.2], [0.0], "ble_headset")
+        self.assertFalse(self.s.tenu(ble))
+        inconnu = self.s.verdict_m3_route("wired", True, [0.2], [0.0], None)
+        self.assertTrue(self.s.tenu(inconnu))
+        self.assertIsNone(inconnu[-1][1])
+        self.assertIn("by hand", inconnu[-1][2])
+        vide = self.s.verdict_m3_route("speaker", True, [], [], "speaker")
+        self.assertFalse(self.s.tenu(vide))
+
+    def test_m3_judges_shares_of_samples_not_peak_or_median(self):
+        pointe = self.s.verdict_m3_route(
+            "speaker", True, [0.2, 0.01, 0.01], [0.0], "speaker"
+        )
+        self.assertFalse(self.s.tenu(pointe))
+        self.assertEqual("33% of 3", pointe[1][2])
+        souffle = self.s.verdict_m3_route(
+            "speaker", True, [0.2], [0.0] * 8 + [0.03] * 2, "speaker"
+        )
+        self.assertFalse(self.s.tenu(souffle))
+        self.assertEqual("80% of 10", souffle[2][2])
+
+    def test_m4_judges_only_the_default_run(self):
+        self.assertTrue(self.s.tenu(self.s.verdict_m4(0, 2850)))
+        self.assertFalse(self.s.tenu(self.s.verdict_m4(5000, 2849)))
+
+    def test_m5_takes_the_median(self):
+        conditions = self.s.verdict_m5(
+            [(1.0, 2.0), (9.0, 2.5), (2.0, None), (3.0, 3.0), (1.5, 9.0)]
+        )
+        self.assertTrue(self.s.tenu(conditions))
+        self.assertIn("median 2.00 s over 5/5", conditions[0][2])
+        self.assertFalse(self.s.tenu(self.s.verdict_m5([(None, None)])))
+
+    def essai_m5(self, pair, horloge):
+        logcat = mock.Mock()
+        logcat.evenements.return_value = [
+            {"kind": "activity_create", "t": 1000, "hote": 0.0},
+            {"kind": "first_audio", "t": 2500, "hote": 0.0},
+        ]
+
+        def run(argv, **_kw):
+            if "pidof" in argv:
+                pair.fermer()
+                return subprocess.CompletedProcess(argv, 1, stdout="", stderr="")
+            if "am" in argv:
+                pair.lancer()
+            return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
+
+        return self.s.Essai(
+            pair,
+            logcat,
+            4,
+            "0123456789ABCDEF",
+            run=run,
+            ask=lambda _q: "",
+            sleep=horloge.dormir,
+            clock=horloge,
+        )
+
+    def test_m5_refuses_while_the_old_connection_stays_up(self):
+        horloge = Horloge()
+        pair = FauxPairM5(horloge, lache_apres=float("inf"))
+        essai = self.essai_m5(pair, horloge)
+        with mock.patch("builtins.print"), self.assertRaises(self.s.Refus) as e:
+            self.s.mesure_m5(essai)
+        self.assertIn("still holds a connected connection", str(e.exception))
+        self.assertEqual(0, pair.lancements)
+        self.assertGreaterEqual(horloge.t, self.s.M5_LIBERATION)
+
+    def test_m5_times_the_new_connection_by_its_id(self):
+        horloge = Horloge()
+        pair = FauxPairM5(horloge, lache_apres=3.0, nouvelle_apres=2.5)
+        essai = self.essai_m5(pair, horloge)
+        with mock.patch("builtins.print"):
+            conditions = self.s.mesure_m5(essai)
+        self.assertEqual(self.s.M5_ESSAIS, pair.lancements)
+        cote_pair = conditions[1][2]
+        self.assertIn("over 5/5", cote_pair)
+        mediane = float(cote_pair.split()[1])
+        self.assertGreaterEqual(mediane, 2.5)
+        self.assertLess(mediane, 2.8)
+
+    def test_m5_refuses_a_peer_without_connection_ids(self):
+        with self.assertRaises(self.s.Refus):
+            self.s.ids_connexions([{"iceConnectionState": "failed"}])
+        self.assertEqual(set(), self.s.ids_connexions([]))
+
+    def test_m7_needs_both_sides(self):
+        self.assertTrue(self.s.tenu(self.s.verdict_m7("a", 800, (800, 20.0))))
+        self.assertFalse(self.s.tenu(self.s.verdict_m7("a", 800, None)))
+        self.assertFalse(self.s.tenu(self.s.verdict_m7("a", 799, (900, 20.0))))
+
+    def test_logcat_reads_without_clearing(self):
+        argv = self.s.Logcat("0123456789ABCDEF").argv()
+        self.assertEqual(["adb", "-s", "0123456789ABCDEF", "logcat"], argv[:4])
+        self.assertNotIn("-c", argv)
+        self.assertIn("SpikeCall:V", argv)
+        self.assertIn("Capacitor/Console:V", argv)
+
+    def test_help_needs_no_device(self):
+        with mock.patch("sys.stdout"), self.assertRaises(SystemExit) as fin:
+            self.s.main(["--help"])
+        self.assertEqual(0, fin.exception.code)
 
 
 if __name__ == "__main__":

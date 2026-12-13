@@ -314,8 +314,9 @@ def js_for(command, args):
 #: Le script posé avant ceux de chaque document (Page.addScriptToEvaluateOnNewDocument).
 #:
 #: - `window.__benchPeers` tient chaque RTCPeerConnection créée, et
-#:   `window.__benchStats()` rend, par connexion encore ouverte, son état
-#:   ICE et les compteurs audio entrants et sortants additionnés ;
+#:   `window.__benchStats()` rend, par connexion encore ouverte, son `id`
+#:   (un entier propre à la page, jamais réutilisé), son état ICE et les
+#:   compteurs audio entrants et sortants additionnés ;
 #: - tant que `sessionStorage.__benchCaptureOn` vaut « 1 » (posé par
 #:   `capture start`, il survit aux navigations de l'onglet),
 #:   `window.__benchCapture` reçoit les RPC de `/mail/rtc/`, `/mail/data`
@@ -332,6 +333,7 @@ INIT_SCRIPT = """
   window.__benchInit = true;
   window.__benchPeers = [];
   window.__benchCapture = [];
+  let dernierId = 0;
   const BUS_TYPES = %s;
   const actif = () => {
     try { return sessionStorage.getItem("__benchCaptureOn") === "1"; }
@@ -354,6 +356,7 @@ INIT_SCRIPT = """
   if (Natif) {
     const Enveloppe = function (...args) {
       const pc = new Natif(...args);
+      pc.__benchId = ++dernierId;
       window.__benchPeers.push(pc);
       const creer = pc.createDataChannel.bind(pc);
       pc.createDataChannel = (...a) => {
@@ -379,7 +382,7 @@ INIT_SCRIPT = """
     const sortie = [];
     window.__benchPeers = window.__benchPeers.filter((pc) => pc.signalingState !== "closed");
     for (const pc of window.__benchPeers) {
-      const ligne = {iceConnectionState: pc.iceConnectionState,
+      const ligne = {id: pc.__benchId, iceConnectionState: pc.iceConnectionState,
         connectionState: pc.connectionState, packetsReceived: 0,
         totalAudioEnergy: 0, audioLevel: 0, packetsLost: 0, packetsSent: 0};
       const rapport = await pc.getStats();
