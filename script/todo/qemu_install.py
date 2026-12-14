@@ -2402,9 +2402,16 @@ class QemuInstallMixin:
         # Vécu aussi : le JDK est là, mais Gradle TOURNE sur un plus ancien.
         ("invalid source release", "Gradle running on too old a JDK"),
         ("cannot overwrite", "SDK already there (upstream installer replays)"),
-        # Vécu : sentencepiece bâtit protoc pour la CIBLE et l'exécute sur
-        # l'hôte. Le message est cryptique ; la cause, non.
-        ("Exec format error", "cross-compiled protoc run on the host"),
+        # Un sentencepiece qui récupère protobuf et flatbuffers exécute protoc
+        # et flatc sur l'hôte. Sans les outils hôtes du cache
+        # (android/tools/build-host-tools.sh de l'application), il les
+        # construit pour la CIBLE et le noyau refuse de les lancer. Le message
+        # est cryptique ; la cause, non.
+        (
+            "Exec format error",
+            "protoc or flatc built for the target run on the host"
+            " (host tools missing)",
+        ),
         ("Unsupported class file major version", "JDK/Gradle mismatch"),
         ("Could not determine java version", "JDK/Gradle mismatch"),
         (
@@ -2654,14 +2661,14 @@ class QemuInstallMixin:
             f'mstep "{t("native sync (capacitor)")}" '
             f"'cd {el_dir}/mobile/erplibre_home_mobile && npx cap sync android' && "
             # UNE seule ABI, celle de la VM — qui est aussi celle de
-            # l'émulateur. Deux raisons, la seconde décisive :
-            #   - quatre ABI, c'est quatre fois la compilation de whisper.cpp
-            #     et de sentencepiece, pour trois qui ne serviront jamais ici ;
-            #   - sentencepiece bâtit son « protoc » POUR LA CIBLE puis tente de
-            #     l'exécuter sur l'hôte. En arm64 cela donne « Exec format
-            #     error » et la compilation s'arrête — mesuré. En x86_64 la
-            #     cible et l'hôte coïncident, et le défaut ne se manifeste pas.
-            #     Un APK arm64 demandera un correctif au projet mobile.
+            # l'émulateur : quatre ABI, c'est quatre fois la compilation de
+            # whisper.cpp et de sentencepiece, pour trois qui ne serviront
+            # jamais ici. Le protoc et le flatc que sentencepiece exécute
+            # pendant la compilation sont des outils HÔTES, quelle que soit
+            # l'ABI : install-android.sh de l'application les construit
+            # (android/tools/build-host-tools.sh) et Gradle les lui passe. Sans
+            # eux, sentencepiece les construit pour la cible, et la compilation
+            # s'arrête sur « Exec format error » (voir _QEMU_MOBILE_DIAG).
             f'mstep "{t("debug APK (gradle)")}" '
             f"'cd {el_dir}/mobile/erplibre_home_mobile/android && "
             "./gradlew --no-daemon assembleDebug "

@@ -21774,9 +21774,9 @@ TRANSLATIONS = {
         "fr": "SDK déjà là (l'installateur amont se rejoue)",
         "en": "SDK already there (upstream installer replays)",
     },
-    "cross-compiled protoc run on the host": {
-        "fr": "protoc compilé pour la cible, exécuté sur l'hôte",
-        "en": "cross-compiled protoc run on the host",
+    "protoc or flatc built for the target run on the host (host tools missing)": {
+        "fr": "protoc ou flatc construit pour la cible, exécuté sur l'hôte (outils hôtes absents)",
+        "en": "protoc or flatc built for the target run on the host (host tools missing)",
     },
     "JDK/Gradle mismatch": {
         "fr": "JDK et Gradle incompatibles",
