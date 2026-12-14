@@ -501,6 +501,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A new i18n key of `todo_i18n.py` is the English sentence itself, so the code reads without its translation; the existing snake_case keys stay
 - `private/` is versioned on a private repository only, never pushed to the public ERPLibre repository. `private/noms_interdits.txt` lists, one per line, the customer, database, VM and host names that `script/analyse/check_comment_hygiene.py` reports in comments and the `commit-msg` hook refuses in a commit message
 - The skill `erplibre-commands` covers work on the code; restoring a database, a customer's private project, and the Google Repo repositories and manifests are in `erplibre-database`, `erplibre-private-project` and `erplibre-git-repo`
+- Every tracked shell script, a library only loaded by `source` included, starts with `#!/usr/bin/env bash`: `test/test_shell_shebang.py` refuses any other first line (`#!/bin/bash`, `#!/bin/sh`, a `# shellcheck shell=bash` directive) on the list ShellCheck checks, and the four scripts that still used `#!/bin/bash` now use it
 
 ## Fixed
 

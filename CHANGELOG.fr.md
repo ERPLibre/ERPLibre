@@ -506,6 +506,7 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Une nouvelle clé i18n de `todo_i18n.py` est la phrase anglaise elle-même, pour que le code se lise sans sa traduction ; les clés snake_case existantes restent
 - `private/` se versionne sur un dépôt privé seulement, jamais poussé vers le dépôt public d'ERPLibre. `private/noms_interdits.txt` donne, un par ligne, les noms de client, de base, de VM et d'hôte que `script/analyse/check_comment_hygiene.py` signale dans les commentaires et que le hook `commit-msg` refuse dans un message de commit
 - La skill `erplibre-commands` couvre le travail sur le code ; restaurer une base, le projet privé d'un client, et les dépôts et manifestes Google Repo sont dans `erplibre-database`, `erplibre-private-project` et `erplibre-git-repo`
+- Tout script shell suivi, y compris une bibliothèque seulement chargée par `source`, commence par `#!/usr/bin/env bash` : `test/test_shell_shebang.py` refuse toute autre première ligne (`#!/bin/bash`, `#!/bin/sh`, une directive `# shellcheck shell=bash`) sur la liste que vérifie ShellCheck, et les quatre scripts encore en `#!/bin/bash` l'adoptent
 
 ## Corrigé
 

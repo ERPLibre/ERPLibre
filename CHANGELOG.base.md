@@ -857,6 +857,7 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A new i18n key of `todo_i18n.py` is the English sentence itself, so the code reads without its translation; the existing snake_case keys stay
 - `private/` is versioned on a private repository only, never pushed to the public ERPLibre repository. `private/noms_interdits.txt` lists, one per line, the customer, database, VM and host names that `script/analyse/check_comment_hygiene.py` reports in comments and the `commit-msg` hook refuses in a commit message
 - The skill `erplibre-commands` covers work on the code; restoring a database, a customer's private project, and the Google Repo repositories and manifests are in `erplibre-database`, `erplibre-private-project` and `erplibre-git-repo`
+- Every tracked shell script, a library only loaded by `source` included, starts with `#!/usr/bin/env bash`: `test/test_shell_shebang.py` refuses any other first line (`#!/bin/bash`, `#!/bin/sh`, a `# shellcheck shell=bash` directive) on the list ShellCheck checks, and the four scripts that still used `#!/bin/bash` now use it
 
 <!-- [fr] -->
 
@@ -1023,6 +1024,7 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Une nouvelle clé i18n de `todo_i18n.py` est la phrase anglaise elle-même, pour que le code se lise sans sa traduction ; les clés snake_case existantes restent
 - `private/` se versionne sur un dépôt privé seulement, jamais poussé vers le dépôt public d'ERPLibre. `private/noms_interdits.txt` donne, un par ligne, les noms de client, de base, de VM et d'hôte que `script/analyse/check_comment_hygiene.py` signale dans les commentaires et que le hook `commit-msg` refuse dans un message de commit
 - La skill `erplibre-commands` couvre le travail sur le code ; restaurer une base, le projet privé d'un client, et les dépôts et manifestes Google Repo sont dans `erplibre-database`, `erplibre-private-project` et `erplibre-git-repo`
+- Tout script shell suivi, y compris une bibliothèque seulement chargée par `source`, commence par `#!/usr/bin/env bash` : `test/test_shell_shebang.py` refuse toute autre première ligne (`#!/bin/bash`, `#!/bin/sh`, une directive `# shellcheck shell=bash`) sur la liste que vérifie ShellCheck, et les quatre scripts encore en `#!/bin/bash` l'adoptent
 
 <!-- [en] -->
 ## Fixed
