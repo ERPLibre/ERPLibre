@@ -8476,6 +8476,62 @@ TRANSLATIONS = {
         "fr": "Ces serveurs Odoo gardent les lignes mail.ice.server au nom erplibre-… ou les paramètres erplibre_turn.* de l'outil, qui pointeront vers un coturn désinstallé : {odoos}. Retirez-les dans Odoo à la main.",
         "en": "These Odoo servers keep the tool's mail.ice.server rows named erplibre-… or erplibre_turn.* parameters, which will point at an uninstalled coturn: {odoos}. Remove them in Odoo by hand.",
     },
+    "Deploy - Install map server (tiles, OSRM)": {
+        "fr": "🗺️ Déployer - Installer le serveur de cartes (tuiles, OSRM)",
+        "en": "🗺️ Deploy - Install map server (tiles, OSRM)",
+    },
+    "Deploy a map server (tiles, style, optional OSRM routing)": {
+        "fr": "Déployer un serveur de cartes (tuiles, style, itinéraires OSRM en option)",
+        "en": "Deploy a map server (tiles, style, optional OSRM routing)",
+    },
+    "Region extract URL (.osm.pbf): ": {
+        "fr": "URL de l'extrait de la région (.osm.pbf) : ",
+        "en": "Region extract URL (.osm.pbf): ",
+    },
+    "An extract URL is required.": {
+        "fr": "Une URL d'extrait est requise.",
+        "en": "An extract URL is required.",
+    },
+    "Map name (default: region): ": {
+        "fr": "Nom de la carte (défaut : region) : ",
+        "en": "Map name (default: region): ",
+    },
+    "Public https base URL: ": {
+        "fr": "URL de base https publique : ",
+        "en": "Public https base URL: ",
+    },
+    "Server port (default: 8443): ": {
+        "fr": "Port du serveur (défaut : 8443) : ",
+        "en": "Server port (default: 8443): ",
+    },
+    "TLS certificate file (empty: behind a TLS reverse proxy): ": {
+        "fr": "Fichier du certificat TLS (vide : derrière un mandataire TLS) : ",
+        "en": "TLS certificate file (empty: behind a TLS reverse proxy): ",
+    },
+    "TLS private key file: ": {
+        "fr": "Fichier de la clé privée TLS : ",
+        "en": "TLS private key file: ",
+    },
+    "Install OSRM routing (y/N): ": {
+        "fr": "Installer le calcul d'itinéraires OSRM (o/N) : ",
+        "en": "Install OSRM routing (y/N): ",
+    },
+    "Map server install script not found: ": {
+        "fr": "Script d'installation du serveur de cartes introuvable : ",
+        "en": "Map server install script not found: ",
+    },
+    "Installing map server (requires sudo)...": {
+        "fr": "Installation du serveur de cartes (sudo requis)...",
+        "en": "Installing map server (requires sudo)...",
+    },
+    "Map server installed successfully!": {
+        "fr": "Serveur de cartes installé avec succès !",
+        "en": "Map server installed successfully!",
+    },
+    "Error installing map server: ": {
+        "fr": "Erreur lors de l'installation du serveur de cartes : ",
+        "en": "Error installing map server: ",
+    },
     # Cache de téléchargement des VM QEMU (erplibre_go_qemu_cache)
     "QEMU cache - Download mirror for local VMs": {
         "fr": "📦 Cache QEMU - Miroir de téléchargement des VM locales",

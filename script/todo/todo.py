@@ -1933,6 +1933,7 @@ class TODO(
             {"prompt_description": t("QEMU/KVM - Deploy an Ubuntu VM (libvirt)")},
             {"prompt_description": t("Proxmox VE - Deploy a VM on a remote host")},
             {"prompt_description": t("Deploy - Call infrastructure")},
+            {"prompt_description": t("Deploy - Install map server (tiles, OSRM)")},
             {"prompt_description": t("QEMU cache - Download mirror for local VMs")},
             {
                 "prompt_description": t(
@@ -1970,10 +1971,12 @@ class TODO(
             elif status == "8":
                 self.prompt_execute_call_infra()
             elif status == "9":
-                self.prompt_execute_qemu_cache()
+                self._deploy_map_server()
             elif status == "10":
-                self._deploy_asterisk_server()
+                self.prompt_execute_qemu_cache()
             elif status == "11":
+                self._deploy_asterisk_server()
+            elif status == "12":
                 self.prompt_execute_vpn()
             else:
                 print(t("Command not found !"))
@@ -3059,6 +3062,61 @@ class TODO(
                 os.environ.pop("AST_TRUNKS", None)
             else:
                 os.environ["AST_TRUNKS"] = precedent
+
+    def _deploy_map_server(self):
+        """Installe le serveur de cartes (tuiles PMTiles, style, OSRM en option).
+
+        Les réponses deviennent les variables MAP_* que lit
+        install_map_server.sh. L'application n'accepte que des sources
+        https : sans certificat, le script suppose un mandataire TLS en
+        amont (MAP_BEHIND_PROXY=1).
+        """
+        print(f"\n{t('Deploy a map server (tiles, style, optional OSRM routing)')}")
+        pbf_url = input(t("Region extract URL (.osm.pbf): ")).strip()
+        if not pbf_url:
+            print(t("An extract URL is required."))
+            return
+        name = input(t("Map name (default: region): ")).strip() or "region"
+        base_url = input(t("Public https base URL: ")).strip()
+        port = input(t("Server port (default: 8443): ")).strip() or "8443"
+        cert = input(
+            t("TLS certificate file (empty: behind a TLS reverse proxy): ")
+        ).strip()
+        env = {
+            "MAP_PBF_URL": pbf_url,
+            "MAP_NAME": name,
+            "MAP_BASE_URL": base_url,
+            "MAP_PORT": port,
+        }
+        if cert:
+            env["MAP_CERT_FILE"] = cert
+            env["MAP_KEY_FILE"] = input(t("TLS private key file: ")).strip()
+        else:
+            env["MAP_BEHIND_PROXY"] = "1"
+        osrm = input(t("Install OSRM routing (y/N): ")).strip().lower()
+        env["MAP_WITH_OSRM"] = "1" if osrm in ("y", "o", "yes", "oui") else "0"
+
+        script_path = os.path.realpath(
+            os.path.join(
+                os.path.dirname(os.path.abspath(__file__)),
+                "..",
+                "install",
+                "install_map_server.sh",
+            )
+        )
+        if not os.path.isfile(script_path):
+            print(f"{t('Map server install script not found: ')}{script_path}")
+            return
+
+        variables = " ".join(f"{k}={shlex.quote(v)}" for k, v in env.items())
+        cmd = f"sudo {variables} bash {shlex.quote(script_path)}"
+        print(f"\n{t('Installing map server (requires sudo)...')}")
+        print(f"{t('Will execute:')} {cmd}\n")
+        try:
+            self.execute.exec_command_live(cmd, source_erplibre=False)
+            print(f"\n{t('Map server installed successfully!')}")
+        except Exception as e:
+            print(f"{t('Error installing map server: ')}{e}")
 
     def _deploy_qemu_cache(self):
         """Pose le miroir de téléchargement partagé par les VM QEMU de l'hôte.

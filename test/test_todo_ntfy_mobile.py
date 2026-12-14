@@ -184,9 +184,10 @@ class TestNumbering(unittest.TestCase):
                 "6": "prompt_execute_qemu",
                 "7": "prompt_execute_proxmox",
                 "8": "prompt_execute_call_infra",
-                "9": "prompt_execute_qemu_cache",
-                "10": "_deploy_asterisk_server",
-                "11": "prompt_execute_vpn",
+                "9": "_deploy_map_server",
+                "10": "prompt_execute_qemu_cache",
+                "11": "_deploy_asterisk_server",
+                "12": "prompt_execute_vpn",
                 "1": "_deploy_clone_erplibre",
             },
         )
@@ -195,7 +196,7 @@ class TestNumbering(unittest.TestCase):
             labels[:2],
             [
                 "Deploy - Call infrastructure",
-                "QEMU cache - Download mirror for local VMs",
+                "Deploy - Install map server (tiles, OSRM)",
             ],
         )
         self.assertNotIn("Deploy - Prepare ntfy for ERPLibre mobile", body)
