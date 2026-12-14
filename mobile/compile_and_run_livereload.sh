@@ -60,11 +60,11 @@ if [[ ! -d "${APP_DIR}" ]]; then
   exit 1
 fi
 
-# `cap run` construit l'APK, compilation native comprise : même garde du
-# protoc hôte que compile_and_run.sh (script/mobile/lib_host_protoc.sh).
+# `cap run` construit l'APK, compilation native comprise : même garde des
+# outils hôtes que compile_and_run.sh (script/mobile/lib_host_tools.sh).
 . ./script/install/lib_non_interactive.sh
-. ./script/mobile/lib_host_protoc.sh
-el_host_protoc_ready "${APP_DIR}" || exit 1
+. ./script/mobile/lib_host_tools.sh
+el_host_tools_ready "${APP_DIR}" || exit 1
 
 cd "${APP_DIR}" || exit 1
 

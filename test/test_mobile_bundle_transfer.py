@@ -539,7 +539,7 @@ class TestLeScriptDeConstruction(unittest.TestCase):
     # Le script de l'application que la garde des outils hôtes interroge.
     # Celui des tests répond par `--print-path` un chemin qui n'existe pas :
     # l'outil manque toujours.
-    SCRIPT_OUTILS = "android/tools/build-host-protoc.sh"
+    SCRIPT_OUTILS = "android/tools/build-host-tools.sh"
     FAUX_SCRIPT_OUTILS = (
         "#!/bin/sh\n"
         '[ "$1" = "--print-path" ] || exit 2\n'

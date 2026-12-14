@@ -13,29 +13,30 @@
     />
 
     <!-- sentencepiece : tokeniseur SentencePiece pour MarianMT (NDK JNI)
-         Version PUBLIÉE, et non « master ». Deux raisons, la seconde
-         bloquante : « master » fait de ce dépôt une cible mouvante, et deux
-         VM construites le même jour peuvent ne pas contenir le même code ;
-         surtout, le master d'août 2026 récupère protobuf par FetchContent et
-         bâtit son « protoc » POUR LA CIBLE Android avant de l'exécuter sur
-         l'hôte — « Exec format error », la compilation s'arrête là. Mesuré sur
-         une VM Ubuntu 24.04. La v0.2.1 livre au contraire ses .pb.cc
-         pré-générés (src/builtin_pb) et n'a besoin d'aucun protoc. -->
+         Tag PUBLIÉ, jamais « master » : une branche fait du dépôt une cible
+         mouvante, et deux machines installées à des jours différents ne
+         compileraient pas le même code. La v0.2.3 récupère protobuf et
+         flatbuffers par FetchContent, et leurs protoc et flatc doivent
+         tourner sur l'hôte : android/tools/build-host-tools.sh de
+         l'application les construit, dans les versions que nomme son
+         CMakeLists. install-android.sh de l'application clone le même tag. -->
     <project
         name="sentencepiece"
         path="mobile/erplibre_home_mobile/android/app/src/main/cpp/sentencepiece"
         remote="google"
-        revision="refs/tags/v0.2.1"
+        revision="refs/tags/v0.2.3"
         clone-depth="1"
         groups="mobile"
     />
 
-    <!-- whisper.cpp : moteur de transcription audio locale (NDK JNI) -->
+    <!-- whisper.cpp : moteur de transcription audio locale (NDK JNI)
+         Tag publié, pour la même raison que sentencepiece ;
+         install-android.sh de l'application clone le même tag. -->
     <project
         name="whisper.cpp"
         path="mobile/erplibre_home_mobile/android/app/src/main/cpp/whisper"
         remote="ggerganov"
-        revision="master"
+        revision="refs/tags/v1.9.6"
         clone-depth="1"
         groups="mobile"
     />

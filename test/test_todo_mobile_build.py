@@ -791,11 +791,11 @@ class BancDeScript(unittest.TestCase):
                 racine / "mobile" / self.SCRIPT,
             )
             # Les bibliothèques que compile_and_run.sh source. Sans
-            # android/tools/build-host-protoc.sh dans l'application factice,
-            # la garde du protoc hôte passe sans rien dire.
+            # android/tools/build-host-tools.sh dans l'application factice,
+            # la garde des outils hôtes passe sans rien dire.
             for lib in (
                 "script/install/lib_non_interactive.sh",
-                "script/mobile/lib_host_protoc.sh",
+                "script/mobile/lib_host_tools.sh",
             ):
                 (racine / lib).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy(RACINE / lib, racine / lib)
