@@ -1,30 +1,33 @@
 #!/usr/bin/env bash
-# Le code de retour du script de distribution DOIT remonter : il est aujourd'hui
-# la derniere commande executee, donc propage par accident. « set -e » le rend
-# explicite, et update_env_version.py:818 s'en sert pour arreter l'installation
-# au lieu d'enchainer sur un systeme sans compilateur.
+# Le code de retour du script de distribution remonte a l'appelant : « set -e »
+# arrete ce script a la premiere commande en echec, et install_system() de
+# update_env_version.py lit ce code pour arreter l'installation au lieu
+# d'enchainer sur un systeme sans compilateur.
 set -e
 
 # « $OSTYPE » ne decrit PAS le systeme : bash le fige au triplet avec lequel il
-# a ete compile. openSUSE batit bash en « x86_64-suse-linux » et le renseigne
-# donc a « linux », la ou Debian et Fedora donnent « linux-gnu ». Le test
-# echouait, sans else, donc sans une ligne de sortie ni code d'erreur : AUCUNE
-# dependance systeme n'etait posee, install_system() rendait 0, et
-# l'installation s'arretait une heure plus tard sur « [Errno 2] ... 'cc' ».
-# « uname -s » interroge le noyau et ne depend pas de la facon dont bash a ete
-# bati. install_dev_extra_ubuntu.sh garde OSTYPE : il ne vise qu'Ubuntu.
+# a ete compile, « linux » pour un bash bati en « x86_64-suse-linux » la ou
+# Debian et Fedora donnent « linux-gnu ». Un aiguillage sur OSTYPE qui ne
+# reconnait pas le systeme ne pose aucune dependance et rend 0 : l'installation
+# s'arrete alors bien plus loin, sur un compilateur absent. « uname -s »
+# interroge le noyau et ne depend pas de la facon dont bash a ete bati.
+# install_dev_extra_ubuntu.sh garde OSTYPE : il ne vise qu'Ubuntu.
 OS_KERNEL="$(uname -s)"
+
+# Les deux bibliothèques ne posent que des fonctions, et lib_arch_check.sh
+# source à nouveau lib_non_interactive.sh : les sourcer ensemble, avant le
+# premier appel, place chaque définition avant tout usage.
+. ./script/install/lib_non_interactive.sh
+. ./script/install/lib_arch_check.sh
 
 # Mode non interactif : les outils ne posent plus de question, et un sudo qui
 # demanderait un mot de passe arrête tout ici plutôt qu'au milieu.
-. ./script/install/lib_non_interactive.sh
 el_non_interactive_env
 el_sudo_preflight || exit 1
 el_sudo_keepalive
 
 # Architecture non supportée : question avant toute dépendance système ;
 # EL_ALLOW_UNSUPPORTED_ARCH=1 y répond oui. Voir lib_arch_check.sh.
-. ./script/install/lib_arch_check.sh
 el_arch_check || exit 1
 
 if [[ "${OS_KERNEL}" == "Linux" ]]; then
@@ -53,9 +56,9 @@ if [[ "${OS_KERNEL}" == "Linux" ]]; then
     ./script/install/install_arch_linux.sh
   elif [[ "${ID}" == "nixos" ]]; then
     # NixOS ne pose pas de paquets : il applique une declaration. Sans cette
-    # branche, l'aiguillage tombait dans le « else » et appelait le script
-    # Debian, qui sortait en erreur des la detection du systeme -- avant meme
-    # d'essayer apt-get, absent de toute facon.
+    # branche, l'aiguillage tomberait dans le « else » et appellerait le
+    # script Debian, qui sort en erreur des la detection du systeme -- avant
+    # meme d'essayer apt-get, absent de toute facon.
     echo "\n---- NixOS installation process started ----"
     ./script/install/install_nixos_dependency.sh
   elif [[ "${ID}" == opensuse* || "${ID_LIKE}" == *"suse"* ]]; then
