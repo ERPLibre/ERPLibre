@@ -3095,6 +3095,16 @@ class TODO(
             env["MAP_BEHIND_PROXY"] = "1"
         osrm = input(t("Install OSRM routing (y/N): ")).strip().lower()
         env["MAP_WITH_OSRM"] = "1" if osrm in ("y", "o", "yes", "oui") else "0"
+        if env["MAP_WITH_OSRM"] == "1":
+            print(t("Each OSRM profile holds its own routing data in memory."))
+            # Le script refuse un profil inconnu : pas de validation ici.
+            profils = input(
+                t(
+                    "OSRM profiles among car, bicycle, foot"
+                    " (default: car bicycle foot): "
+                )
+            )
+            env["OSRM_PROFILES"] = " ".join(profils.split()) or "car bicycle foot"
 
         script_path = os.path.realpath(
             os.path.join(

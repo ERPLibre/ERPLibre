@@ -8516,6 +8516,14 @@ TRANSLATIONS = {
         "fr": "Installer le calcul d'itinéraires OSRM (o/N) : ",
         "en": "Install OSRM routing (y/N): ",
     },
+    "Each OSRM profile holds its own routing data in memory.": {
+        "fr": "Chaque profil OSRM garde ses propres données d'itinéraires en mémoire.",
+        "en": "Each OSRM profile holds its own routing data in memory.",
+    },
+    "OSRM profiles among car, bicycle, foot (default: car bicycle foot): ": {
+        "fr": "Profils OSRM parmi car, bicycle, foot (défaut : car bicycle foot) : ",
+        "en": "OSRM profiles among car, bicycle, foot (default: car bicycle foot): ",
+    },
     "Map server install script not found: ": {
         "fr": "Script d'installation du serveur de cartes introuvable : ",
         "en": "Map server install script not found: ",
