@@ -34,6 +34,10 @@ Ce que ces tests gardent :
   par `adb -s`, sans `cap run`, adb pris du PATH ou du SDK ; le livereload
   passe la série à `cap run android --target` après l'avoir trouvée dans la
   liste des cibles de Capacitor, et s'arrête en le disant sinon ;
+- le livereload démarre le serveur Vite, attend que son port réponde avant
+  `cap run`, refuse un port déjà pris ou que Vite n'a pas pu prendre, abandonne
+  passé LIVERELOAD_WAIT, et arrête ce serveur-là à sa sortie, Ctrl+C et
+  SIGTERM compris ;
 - `--bench` ajoute `-PtrustUserCa` à `-PlanCleartext` ; une application
   signée par une autre clé arrête le script en 3, sans rien désinstaller ni
   lancer, et un autre échec de l'installation sort en 1.
@@ -43,10 +47,13 @@ import contextlib
 import io
 import os
 import shutil
+import signal
+import socket
 import stat
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -741,6 +748,14 @@ class LaCommandeDuMenu(unittest.TestCase):
 # son refus, et sort en 3.
 BOUCHON = """#!/usr/bin/env bash
 echo "$(basename "$0") $*" >> "{journal}"
+if [[ "$(basename "$0") $1" == "npx vite" && -n "${{BOUCHON_VITE:-}}" ]]; then
+  exec python3 "$BOUCHON_VITE" "{journal}" "$@"
+fi
+if [[ -n "${{BOUCHON_ATTENTE:-}}" \\
+  && "$(basename "$0") $*" == "$BOUCHON_ATTENTE"* ]]; then
+  echo "attente" >> "{journal}"
+  sleep 30
+fi
 if [[ " $* " == *" --list "* ]]; then
   printf '%s\\n' "${{BOUCHON_LISTE:-[]}}"
 fi
@@ -763,7 +778,8 @@ class BancDeScript(unittest.TestCase):
     un chemin relatif au workspace, y reçoit `platform-tools/adb` en
     bouchon et devient ANDROID_SDK_ROOT. `gradle` est le texte de
     `android/app/build.gradle`, absent sinon. `code` est le code de sortie
-    attendu."""
+    attendu. `interrompre`, un signal, est envoyé au groupe du script dès
+    que le bouchon que nomme BOUCHON_ATTENTE est bloqué (_interrompre)."""
 
     SCRIPT = None
 
@@ -776,6 +792,7 @@ class BancDeScript(unittest.TestCase):
         sans_adb=False,
         sdk=None,
         gradle=None,
+        interrompre=None,
     ):
         with tempfile.TemporaryDirectory() as d:
             racine = Path(d)
@@ -828,12 +845,19 @@ class BancDeScript(unittest.TestCase):
                     "BOUCHON_LISTE",
                     "BOUCHON_ECHEC",
                     "BOUCHON_SORTIE",
+                    "BOUCHON_VITE",
+                    "BOUCHON_ATTENTE",
+                    "FAUX_VITE_DELAI",
+                    "FAUX_VITE_ECHEC",
+                    "LIVERELOAD_WAIT",
                     "ALL_ABIS",
                 )
             }
             environ.update(env)
             # HOME pointe dans le workspace : ~/Android/Sdk n'y existe pas.
+            # TMPDIR aussi : le journal du serveur de dev y reste.
             environ["HOME"] = str(racine)
+            environ["TMPDIR"] = str(racine)
             if sdk:
                 environ["ANDROID_SDK_ROOT"] = str(racine / sdk)
             chemin = (
@@ -842,17 +866,60 @@ class BancDeScript(unittest.TestCase):
                 else os.pathsep.join(bin_systeme)
             )
             environ["PATH"] = f"{racine / 'bin'}{os.pathsep}{chemin}"
-            fini = subprocess.run(
-                ["bash", f"mobile/{self.SCRIPT}", *arguments],
-                cwd=racine,
-                env=environ,
-                capture_output=True,
-                text=True,
-                timeout=60,
-            )
-            self.assertEqual(code, fini.returncode, fini.stderr + fini.stdout)
+            if interrompre is None:
+                fini = subprocess.run(
+                    ["bash", f"mobile/{self.SCRIPT}", *arguments],
+                    cwd=racine,
+                    env=environ,
+                    capture_output=True,
+                    text=True,
+                    timeout=60,
+                )
+                retour, sortie, erreur = (
+                    fini.returncode,
+                    fini.stdout,
+                    fini.stderr,
+                )
+            else:
+                retour, sortie, erreur = self._interrompre(
+                    ["bash", f"mobile/{self.SCRIPT}", *arguments],
+                    racine,
+                    environ,
+                    journal,
+                    interrompre,
+                )
+            self.assertEqual(code, retour, erreur + sortie)
             lignes = journal.read_text().splitlines()
-        return lignes, fini.stdout
+        return lignes, sortie
+
+    @staticmethod
+    def _interrompre(commande, racine, environ, journal, signal_):
+        """Lance `commande` dans son propre groupe de processus, attend que
+        le journal note « attente » (le bouchon bloqué), puis envoie
+        `signal_` à tout le groupe, comme Ctrl+C au terminal. Rend (code,
+        sortie, erreur)."""
+        processus = subprocess.Popen(
+            commande,
+            cwd=racine,
+            env=environ,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            start_new_session=True,
+        )
+        try:
+            limite = time.monotonic() + 30
+            while time.monotonic() < limite:
+                if journal.exists() and "attente" in journal.read_text():
+                    break
+                time.sleep(0.05)
+            os.killpg(processus.pid, signal_)
+            sortie, erreur = processus.communicate(timeout=30)
+        finally:
+            if processus.poll() is None:
+                os.killpg(processus.pid, signal.SIGKILL)
+                processus.wait()
+        return processus.returncode, sortie, erreur
 
 
 class LeScriptDeCompilation(BancDeScript):
@@ -1065,14 +1132,106 @@ LISTE_CAPACITOR = (
 )
 
 
+# Le faux serveur Vite que lance le bouchon `npx vite` : il lit --port et
+# --host, écrit « vite écoute <hôte>:<port> pid <pid> » au journal dès qu'il
+# écoute, et « vite arrêté » sur SIGTERM. FAUX_VITE_DELAI retarde l'écoute,
+# FAUX_VITE_ECHEC le fait sortir comme `--strictPort` sur un port pris.
+FAUX_VITE = """import os, signal, socket, sys, time
+journal, args = sys.argv[1], sys.argv[3:]
+port = int(args[args.index("--port") + 1])
+hote = args[args.index("--host") + 1]
+
+
+def noter(texte):
+    with open(journal, "a") as f:
+        f.write(texte + "\\n")
+
+
+def arreter(*_):
+    noter("vite arrêté")
+    sys.exit(0)
+
+
+signal.signal(signal.SIGTERM, arreter)
+if os.environ.get("FAUX_VITE_ECHEC"):
+    print("error when starting dev server:")
+    print(f"Error: Port {port} is already in use")
+    sys.exit(1)
+time.sleep(float(os.environ.get("FAUX_VITE_DELAI", "0")))
+serveur = socket.socket()
+serveur.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+serveur.bind((hote, port))
+serveur.listen()
+noter(f"vite écoute {hote}:{port} pid {os.getpid()}")
+while True:
+    connexion, _ = serveur.accept()
+    connexion.close()
+"""
+
+
+def _port_libre(hote="127.0.0.1"):
+    with socket.socket() as s:
+        s.bind((hote, 0))
+        return s.getsockname()[1]
+
+
+def _repond(hote, port):
+    try:
+        with socket.create_connection((hote, port), timeout=1):
+            return True
+    except OSError:
+        return False
+
+
 class LeScriptDeLivereload(BancDeScript):
+    """Le script démarre le serveur Vite, attend qu'il réponde, lance
+    `cap run`, puis arrête ce serveur-là à sa sortie. Chaque test prend un
+    port libre ; le mode Wi-Fi écoute sur 127.0.0.2, une adresse de
+    bouclage qui n'est ni localhost ni 127.0.0.1."""
+
     SCRIPT = "compile_and_run_livereload.sh"
 
+    @classmethod
+    def setUpClass(cls):
+        dossier = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(dossier.cleanup)
+        cls.faux_vite = Path(dossier.name) / "faux_vite.py"
+        cls.faux_vite.write_text(FAUX_VITE)
+
+    def _lancer(self, env, **kwargs):
+        env = dict(env)
+        env.setdefault("LIVERELOAD_PORT", str(_port_libre()))
+        env["BOUCHON_VITE"] = str(self.faux_vite)
+        self.port = int(env["LIVERELOAD_PORT"])
+        return super()._lancer(env, **kwargs)
+
+    @staticmethod
+    def _cap_run(lignes):
+        return [
+            ligne
+            for ligne in lignes
+            if ligne.startswith("npx cap run") and "--list" not in ligne
+        ]
+
+    def _arrete(self, lignes, hote="127.0.0.1"):
+        """Le faux serveur a reçu SIGTERM, son processus a disparu et son
+        port ne répond plus."""
+        self.assertEqual("vite arrêté", lignes[-1], lignes)
+        (ecoute,) = [ligne for ligne in lignes if ligne.startswith("vite écoute ")]
+        pid = int(ecoute.rsplit(" ", 1)[1])
+        limite = time.monotonic() + 5
+        while time.monotonic() < limite:
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                break
+            time.sleep(0.05)
+        else:
+            self.fail(f"le serveur {pid} tourne encore")
+        self.assertFalse(_repond(hote, self.port))
+
     def test_cap_target_reaches_both_modes(self):
-        for hote, attendu in (
-            ("localhost", "--forwardPorts=5173:5173"),
-            ("192.0.2.20", "--host=192.0.2.20 --port=5173"),
-        ):
+        for hote, ecoute in (("localhost", "127.0.0.1"), ("127.0.0.2",) * 2):
             with self.subTest(hote=hote):
                 lignes, _ = self._lancer(
                     {
@@ -1081,12 +1240,17 @@ class LeScriptDeLivereload(BancDeScript):
                         "BOUCHON_LISTE": LISTE_CAPACITOR,
                     }
                 )
+                p = self.port
+                attendu = (
+                    f"--forwardPorts={p}:{p}"
+                    if hote == "localhost"
+                    else f"--host={hote} --port={p}"
+                )
                 self.assertIn("npx cap run android --list --json", lignes)
-                (ligne,) = [
-                    ligne
-                    for ligne in lignes
-                    if ligne.startswith("npx ") and "--list" not in ligne
-                ]
+                self.assertIn(
+                    f"npx vite --port {p} --strictPort --host {ecoute}", lignes
+                )
+                (ligne,) = self._cap_run(lignes)
                 self.assertTrue(
                     ligne.startswith(
                         f"npx cap run android --target {SERIE_USB}"
@@ -1095,6 +1259,7 @@ class LeScriptDeLivereload(BancDeScript):
                     ligne,
                 )
                 self.assertTrue(ligne.endswith(attendu), ligne)
+                self._arrete(lignes, ecoute)
 
     def test_a_target_capacitor_does_not_list_stops_before_cap_run(self):
         """Le déployeur de `cap run` perd tous les téléphones dès qu'une
@@ -1114,10 +1279,70 @@ class LeScriptDeLivereload(BancDeScript):
 
     def test_without_cap_target_no_target(self):
         lignes, _ = self._lancer({})
-        (ligne,) = [ligne for ligne in lignes if ligne.startswith("npx ")]
+        (ligne,) = self._cap_run(lignes)
         self.assertTrue(
             ligne.startswith("npx cap run android --live-reload "), ligne
         )
+
+    def test_the_dev_server_answers_before_cap_run_and_stops_after(self):
+        """`cap run --live-reload` ne démarre aucun serveur : le script
+        lance Vite, attend que son port réponde, et l'arrête à sa sortie."""
+        lignes, sortie = self._lancer({"FAUX_VITE_DELAI": "1"})
+        vite = lignes.index(
+            f"npx vite --port {self.port} --strictPort --host 127.0.0.1"
+        )
+        (ecoute,) = [
+            i for i, ligne in enumerate(lignes) if ligne.startswith("vite écoute ")
+        ]
+        (cap,) = [lignes.index(ligne) for ligne in self._cap_run(lignes)]
+        self.assertLess(vite, ecoute)
+        self.assertLess(ecoute, cap)
+        self._arrete(lignes)
+        self.assertIn("erplibre_livereload_vite.", sortie)
+        self.assertIn("dev server stopped", sortie)
+
+    def test_a_busy_port_is_refused_before_the_dev_server(self):
+        with socket.socket() as occupant:
+            occupant.bind(("127.0.0.1", 0))
+            occupant.listen()
+            port = occupant.getsockname()[1]
+            lignes, sortie = self._lancer(
+                {"LIVERELOAD_PORT": str(port)}, code=1
+            )
+        self.assertFalse(any(ligne.startswith("npx vite") for ligne in lignes))
+        self.assertEqual([], self._cap_run(lignes))
+        self.assertIn(f"port {port} is already in use", sortie)
+        self.assertIn(f"LIVERELOAD_PORT={port + 1}", sortie)
+
+    def test_a_strict_port_failure_is_reported(self):
+        """Vite sort sur un port pris entre la sonde et son démarrage : le
+        script le dit, cite son journal et ne lance pas `cap run`."""
+        lignes, sortie = self._lancer({"FAUX_VITE_ECHEC": "1"}, code=1)
+        self.assertEqual([], self._cap_run(lignes))
+        self.assertIn(f"port {self.port} is already in use", sortie)
+        self.assertIn(f"Error: Port {self.port} is already in use", sortie)
+
+    def test_a_dev_server_that_never_answers_times_out(self):
+        lignes, sortie = self._lancer(
+            {"FAUX_VITE_DELAI": "20", "LIVERELOAD_WAIT": "1"}, code=1
+        )
+        self.assertEqual([], self._cap_run(lignes))
+        self.assertIn("within 1 s (LIVERELOAD_WAIT)", sortie)
+        self.assertEqual("vite arrêté", lignes[-1], lignes)
+
+    def test_ctrl_c_or_term_during_cap_run_stops_the_dev_server(self):
+        """Le serveur vit dans son propre groupe de processus : le signal
+        envoyé au groupe du script ne l'atteint pas, c'est le script qui
+        l'arrête en sortant."""
+        for signal_, code in ((signal.SIGINT, 130), (signal.SIGTERM, 143)):
+            with self.subTest(signal=signal_.name):
+                lignes, _ = self._lancer(
+                    {"BOUCHON_ATTENTE": "npx cap run android --live-reload"},
+                    code=code,
+                    interrompre=signal_,
+                )
+                self.assertEqual(1, len(self._cap_run(lignes)))
+                self._arrete(lignes)
 
 
 class LesTraductions(unittest.TestCase):
@@ -1161,6 +1386,15 @@ class LesTraductions(unittest.TestCase):
                 " emulators (y/N): "
             ),
             "Build cancelled.",
+            (
+                "Use Capacitor livereload — the script starts a Vite dev"
+                " server on this machine and the phone WebView loads src/"
+                " from it, hot-reload on every TS/SCSS save; Ctrl+C stops"
+                " it. Over USB through adb reverse by default, Wi-Fi only"
+                " with LIVERELOAD_HOST (same network). Native"
+                " (Java/Gradle/migrations) changes still need a regular"
+                " rebuild. default No (Y) : "
+            ),
         ]
         for cle in cles:
             with self.subTest(cle=cle):
