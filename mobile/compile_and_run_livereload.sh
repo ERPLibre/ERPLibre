@@ -52,12 +52,21 @@
 #   ✗ Asset URLs differ from prod — final QA must happen against the
 #     regular build.
 
-if [[ ! -d "./mobile/erplibre_home_mobile" ]]; then
+# Le dépôt de l'application que lance ce script, celui que vérifie la garde
+# des outils hôtes.
+APP_DIR="mobile/erplibre_home_mobile"
+if [[ ! -d "${APP_DIR}" ]]; then
   echo "Please, run installation ./mobile/install_mobile_dev.sh before run this script ./mobile/compile_and_run_livereload.sh"
   exit 1
 fi
 
-cd mobile/erplibre_home_mobile
+# `cap run` construit l'APK, compilation native comprise : même garde des
+# outils hôtes que compile_and_run.sh (script/mobile/lib_host_tools.sh).
+. ./script/install/lib_non_interactive.sh
+. ./script/mobile/lib_host_tools.sh
+el_host_tools_ready "${APP_DIR}" || exit 1
+
+cd "${APP_DIR}" || exit 1
 
 npm install
 

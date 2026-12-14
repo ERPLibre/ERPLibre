@@ -108,6 +108,19 @@ npx cap open android     # Ouvrir Android Studio
   répondeur STUN `script/todo/mobile_bench_stun.py` et pair web d'appel
   `script/todo/mobile_bench_callpeer.py` ; mode d'emploi dans
   `script/todo/README.md`
+- **Compilation native, protoc et flatc hôtes** : le manifeste fige
+  sentencepiece `v0.2.3` et whisper.cpp `v1.9.6`. sentencepiece `v0.2.3`
+  récupère protobuf et flatbuffers et exige un `protoc` et un `flatc`
+  construits pour l'hôte, dans les versions exactes de son CMakeLists.
+  `android/tools/build-host-tools.sh` les construit une fois par machine dans
+  `~/.cache/erplibre/<outil>-<version>/`, partagé par tous les worktrees ;
+  `--print-path protoc|flatc` en donne le chemin (vide : non requis), que
+  Gradle lit. Depuis la racine d'ERPLibre, `./mobile/compile_and_run.sh` les
+  vérifie avant tout (`script/mobile/lib_host_tools.sh`) et pose une seule
+  question pour ce qui manque ; sans terminal, il s'arrête avec la commande.
+  Jamais le `protobuf-compiler` ni le `flatbuffers-compiler` du système,
+  d'autres versions.
+  `BUNDLE_SKIP_WHISPER=1` saute toute la compilation native
 
 ---
 
