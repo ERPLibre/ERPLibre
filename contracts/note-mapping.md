@@ -17,6 +17,7 @@
 | entry `photo`          | `attachment_ids`      | ir.attachment    | + `<p>📷 Photo</p>` in description |
 | entry `video`          | `attachment_ids`      | ir.attachment    | + `<p>🎥 Vidéo</p>` in description |
 | entry `geolocation`    | `geo_task_point`      | GeoMultiPoint    | All lat/lon → MultiPoint GeoJSON, sent only when `fields_get` finds the field (module `erplibre_mobile_todo`) ; `<p>📍 text — lat,lon — ISO_DATE</p>` in description |
+| entry `track`          | `geo_track_ids`       | Many2many `geo.track` | Each finished track is tied by its `geo.track` id (command 4), sent only when `fields_get` finds the field (module `project_task_geo`); see GPS tracks (geo.track). `<p>🗺️ Trace : name — km — h:mm:ss</p>` in description (the name only when set) |
 
 ## Note mobile → crm.lead (opportunity)
 
@@ -32,6 +33,7 @@ per server (picker boxes Task / Opportunity).
 | entries                | `description`      | Same HTML as the task, with the marker |
 | `tags`                 | `tag_ids`          | `crm.tag`, matched by name, created if missing |
 | first `date` entry     | `date_deadline`    | Date: the day only |
+| entry `track`          | `geo_track_ids`    | Many2many `geo.track`: same ties as the task (module `crm_lead_geo`); see GPS tracks (geo.track) |
 | `archived`             | `active`           | Create only: never written after, it would revive an opportunity marked lost |
 | `done`, `pinned`       | —                  | Not mapped (no won/lost, no stars) |
 
@@ -107,6 +109,9 @@ Each note's `description` field is built by concatenating all entries in order:
 
 <!-- entry type=video -->
 <p>🎥 Vidéo — 2026-03-29T14:50:00</p>
+
+<!-- entry type=track -->
+<p>🗺️ Trace : Tour du lac — 12.34 km — 1:02:03</p>
 ```
 
 ## GeoMultiPoint format (geo_task_point)
@@ -125,6 +130,67 @@ All geolocation entries of a note are stored as a single GeoJSON MultiPoint:
 
 Order matches the order of geolocation entries. Coordinates are `[longitude, latitude]` per GeoJSON spec.
 Timestamps and text descriptions are preserved in the HTML description `<p>` lines.
+
+## GPS tracks (geo.track)
+
+A track entry of a note becomes one `geo.track` record per server, written
+by the app alone (module `geo_track`). The sync is one-way: the app never
+reads a track back, and the description line of the task or opportunity
+stays beside the record.
+
+**Sendable track:** entry `type` `track`, `params.state` `done`, at least
+two points. A track whose points draw no line is recorded as refused on
+that server, nothing written, and is tried again once it changes.
+
+**Outbox kinds** (`sync_outbox`), keyed by the track ENTRY id (`noteId` of
+the row):
+
+| Kind           | Effect on the server |
+|----------------|----------------------|
+| `track.upload` | Finds the record by `client_uuid`, writes it, or creates one |
+| `track.delete` | Finds the record by `client_uuid` and unlinks it |
+
+**Values written** (`geoTrackValues`, `create` and `write`):
+
+| geo.track field   | Value |
+|-------------------|-------|
+| `name`            | The track's name; blank: the default track title dated with the start |
+| `client_uuid`     | The entry id, unique per server: a retry finds the record again |
+| `geometry_lonlat` | GeoJSON MultiLineString as a JSON string, `[lon, lat]` WGS 84, one line per recorded segment; the server stores it in EPSG:3857 |
+| `distance_m`      | Distance, metres |
+| `elapsed_s`       | Elapsed time, seconds |
+| `moving_s`        | Moving time, seconds |
+| `started_at`      | `"YYYY-MM-DD HH:MM:SS"` UTC |
+| `ended_at`        | `"YYYY-MM-DD HH:MM:SS"` UTC, `false` when unknown |
+| `point_count`     | Points recorded, before simplification |
+| `simplify_m`      | Tolerance applied to `geometry_lonlat` |
+
+**Simplification:** Douglas-Peucker on each line, tolerance chosen in the
+map settings among 0 (none), 5, 15, 30 and 50 m, 5 by default. The
+tolerance is not part of the track's signature: changing it does not send
+again the tracks already sent.
+
+**Server:** the servers of the note's links, each of them; a note linked
+nowhere sends to the first configured server. The switch « Envoyer mes
+traces à Odoo » (map settings, on by default) governs only the tracks the
+app sends on its own: off, a track still goes up when its note's task or
+opportunity is pushed. A server without the `geo.track` model is left
+alone, probed again after 24 h.
+
+**Ties to a task or an opportunity:** each push of a task or opportunity
+link ties the note's sendable tracks with `geo_track_ids` command 4
+(`[[3, old], [4, new]]` when the id changed) and detaches with command 3 a
+track no longer sendable; the `geo.track` itself stays. The link stores
+`params.trackLinks` (entry id → `geo.track` id). A tie the task or lead
+refuses while the `geo.track` exists stays on that link, in
+`params.trackError` (entry id → Odoo message), and is tried again at the
+link's next push.
+
+**Deletion:** `unlink` runs only when a track entry is deleted from a note
+on the phone (`track.delete`, queued even with the switch off). Deleting a
+whole note keeps every `geo.track` it sent, tied to its task or
+opportunity, as it keeps every other remote record; its queued track rows
+are cancelled. The app never calls `unlink_orphans`.
 
 ## Sync ID strategy
 
