@@ -39,8 +39,13 @@ RUN_PY = Path("test-uiautomator") / "run.py"
 #: notifications du clavardage, qui poste sur le serveur du clavardage ;
 #: celui du banc d'essai, qui ajoute une application sur le téléphone ;
 #: celui des écrans NFC, qui crée un modèle de carte puis le supprime ;
-#: celui de la carte NFC, qui réécrit une carte physique tenue par une
-#: personne et crée une note qu'il supprime.
+#: ceux de la carte NFC, qui réécrivent une carte physique tenue par une
+#: personne : l'un crée une note qu'il supprime, l'autre y écrit un réseau
+#: Wi-Fi et en fait un QR code ; celui du générateur QR, qui ajoute des
+#: lignes à l'historique NFC ; celui du partage d'une note, qui crée une
+#: note puis la supprime ; celui des écrans Cartes, qui change la source
+#: active (remise à la fin), télécharge une zone hors ligne qu'il
+#: supprime et enregistre deux traces dans des notes qu'il supprime.
 LECTURE_SEULE = "migration_history"
 CREE_ET_SYNCHRONISE = "create_and_sync"
 ETOILES = "sync_stars"
@@ -48,17 +53,34 @@ CLAVARDAGE = "chat_push"
 BANC = "bench_setup"
 NFC_UI = "nfc_ui"
 NFC_CARD = "nfc_card"
-ECRIVENT = (CREE_ET_SYNCHRONISE, ETOILES, CLAVARDAGE, BANC, NFC_UI, NFC_CARD)
+NFC_LECTURE = "nfc_read_actions"
+QR = "qr_generate"
+PARTAGE_NOTE = "note_share"
+CARTES = "maps"
+ECRIVENT = (
+    CREE_ET_SYNCHRONISE,
+    ETOILES,
+    CLAVARDAGE,
+    BANC,
+    NFC_UI,
+    NFC_CARD,
+    NFC_LECTURE,
+    QR,
+    PARTAGE_NOTE,
+    CARTES,
+)
 
 #: Les scénarios semi-automatiques : une personne agit pendant le run.
 #: run.py ne les lance que nommés, jamais dans un run sans nom de
 #: scénario ; writers([]) les exclut de même.
-SEMI_AUTO = (NFC_CARD,)
+SEMI_AUTO = (NFC_CARD, NFC_LECTURE)
 
 #: Ce qu'écrit chaque scénario de ECRIVENT, clé du menu : "sync" des
 #: notes synchronisées vers le serveur de synchro, "chat" des messages
-#: postés sur le serveur du clavardage, "phone" une application ou un
-#: modèle ajouté sur le téléphone, "card" une carte NFC physique réécrite.
+#: postés sur le serveur du clavardage, "phone" ce qui est ajouté ou
+#: changé sur le téléphone (une application, un modèle, une note, une
+#: ligne d'historique, une zone hors ligne), "card" une carte NFC
+#: physique réécrite.
 ECRIT = {
     CREE_ET_SYNCHRONISE: "sync",
     ETOILES: "sync",
@@ -66,6 +88,10 @@ ECRIT = {
     BANC: "phone",
     NFC_UI: "phone",
     NFC_CARD: "card",
+    NFC_LECTURE: "card",
+    QR: "phone",
+    PARTAGE_NOTE: "phone",
+    CARTES: "phone",
 }
 
 SERVEUR = "UIA_SYNC_SERVER"
@@ -79,13 +105,15 @@ PAIR = "UIA_PEER_LOGIN"
 LIEN_NTFY = "UIA_NTFY_LINK"
 BANC_ACTIF = "UIA_BENCH_SETUP"
 
-#: L'interrupteur de nfc_card, lu comme les autres (ALLUME) : allumé, le
-#: scénario réécrit la carte qu'une personne lui présente ; éteint, il
-#: ignore chacune de ses vérifications sans toucher au téléphone.
+#: L'interrupteur des scénarios de SEMI_AUTO, lu comme les autres
+#: (ALLUME) : allumé, le scénario réécrit la carte qu'une personne lui
+#: présente ; éteint, il ignore chacune de ses vérifications sans toucher
+#: au téléphone.
 CARTE_NFC_ACTIVE = "UIA_NFC_CARD"
 
-#: Les secondes que nfc_card attend le geste de la personne à chaque
-#: étape : le CARD_TIMEOUT du scénario.
+#: Les secondes qu'un scénario de SEMI_AUTO attend le geste de la
+#: personne à chaque étape : le CARD_TIMEOUT de nfc_card, que
+#: nfc_read_actions reprend.
 DELAI_CARTE = 60
 
 #: Les clés de chat_push et de bench_setup, dans l'ordre où le menu les

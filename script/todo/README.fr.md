@@ -85,14 +85,25 @@ scénarios de `test-uiautomator/run.py`, dans le dépôt de l'application
 mobile, sur le téléphone qu'elle choisit ; un scénario qui écrit, sur un
 serveur, sur le téléphone ou sur une carte, dit ce qu'il écrit et ne part
 que sur un oui. `[12] Lancer tous les scénarios` lance `run.py` sans nom
-de scénario, ce qui les lance tous sauf les semi-automatiques : `nfc_ui`
-en est, qui crée un modèle de carte NFC sur le téléphone, puis le
-supprime. Chaque lancement, banc d'essai compris, passe la langue du TODO
+de scénario, ce qui les lance tous sauf les semi-automatiques. Avant de
+demander, il dit ce que chacun de ceux qui écrivent sur le téléphone y
+laisse : `nfc_ui` crée un modèle de carte NFC, puis le supprime ;
+`qr_generate` ajoute des lignes « QR généré » à l'historique NFC,
+gardées ; `note_share` crée une note, ouvre le choix de partage d'Android
+sans rien partager, puis supprime la note ; `maps` change la source de
+carte active, remise à la fin, télécharge une zone hors ligne
+d'OpenFreeMap, puis la supprime, et enregistre deux traces GPS dans des
+notes, puis supprime ces notes. Chaque lancement, banc d'essai compris, passe la langue du TODO
 à `run.py` par `UIA_LANG` (`fr` ou `en`) : sa sortie est dans cette seule
 langue, quoi que dise le fichier de configuration.
 
-`[13] Tests semi-automatiques (carte NFC)` lance `nfc_card`, qui demande
-une personne tenant une carte NFC de test. Il le dit d'abord : la carte
+`[13] Tests semi-automatiques (carte NFC)` liste les scénarios
+semi-automatiques, `nfc_card` et `nfc_read_actions`, et lance celui dont
+le numéro est tapé ; Entrée ne lance rien. `nfc_read_actions` écrit sur
+la carte un réseau Wi-Fi au mot de passe inventé, la lit, la partage en
+texte sans son mot de passe et en fait un QR code ; la lecture reste dans
+l'historique NFC avec une ligne « QR généré ». Les deux demandent une
+personne tenant une carte NFC de test. La commande le dit d'abord : la carte
 reste loin du téléphone jusqu'à ce que le terminal dise de la tenir, car
 une carte près du téléphone fait proposer par Android un choix d'app ; le
 scénario attend d'abord la touche Entrée, lue sur le terminal même du
