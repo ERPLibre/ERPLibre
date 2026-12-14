@@ -143,12 +143,13 @@ two points. A track whose points draw no line is recorded as refused on
 that server, nothing written, and is tried again once it changes.
 
 **Outbox kinds** (`sync_outbox`), keyed by the track ENTRY id (`noteId` of
-the row):
+the row), `record.unlink` by `unlink:<note id>`:
 
-| Kind           | Effect on the server |
-|----------------|----------------------|
-| `track.upload` | Finds the record by `client_uuid`, writes it, or creates one |
-| `track.delete` | Finds the record by `client_uuid` and unlinks it |
+| Kind            | Effect on the server |
+|-----------------|----------------------|
+| `track.upload`  | Finds the record by `client_uuid`, writes it, or creates one |
+| `track.delete`  | Finds the record by `client_uuid` and unlinks it |
+| `record.unlink` | Finds the task or lead by id, or by its client marker after the create quiet window, archived included, and unlinks it; a refusal stays blocked |
 
 **Values written** (`geoTrackValues`, `create` and `write`):
 
@@ -187,11 +188,14 @@ refuses while the `geo.track` exists stays on that link, in
 `params.trackError` (entry id → Odoo message), and is tried again at the
 link's next push.
 
-**Deletion:** `unlink` runs only when a track entry is deleted from a note
-on the phone (`track.delete`, queued even with the switch off). Deleting a
-whole note keeps every `geo.track` it sent and its ties to a task or
-opportunity, as it keeps every other remote record; its queued track rows
-are cancelled. The app never calls `unlink_orphans`.
+**Deletion:** a track entry deleted from a note on the phone unlinks its
+`geo.track` (`track.delete`, queued even with the switch off). Deleting a
+whole note offers two choices. « Supprimer partout » unlinks, on each live
+server, the note's `project.task` and `crm.lead` (`record.unlink`) and
+every `geo.track` it sent, tied ones included; an invoice and every other
+remote record stay. « Oublier sur ce téléphone » keeps everything in Odoo:
+the task, the opportunity, every `geo.track` and its ties; the note's
+queued track rows are cancelled. The app never calls `unlink_orphans`.
 
 ## Sync ID strategy
 
