@@ -31533,6 +31533,25 @@ TRANSLATIONS = {
         "fr": "Compilation annulée.",
         "en": "Build cancelled.",
     },
+    "Use Capacitor livereload — the script starts a Vite dev server on this machine and the phone WebView loads src/ from it, hot-reload on every TS/SCSS save; Ctrl+C stops it. Over USB through adb reverse by default, Wi-Fi only with LIVERELOAD_HOST (same network). Native (Java/Gradle/migrations) changes still need a regular rebuild. default No (Y) : ": {
+        "fr": (
+            "Utiliser le livereload de Capacitor — le script démarre un"
+            " serveur Vite sur cette machine, d'où la WebView du téléphone"
+            " charge src/, rechargée à chaque sauvegarde TS/SCSS ; Ctrl+C"
+            " l'arrête. Par USB avec adb reverse par défaut, en Wi-Fi"
+            " seulement avec LIVERELOAD_HOST (même réseau). Un changement"
+            " natif (Java/Gradle/migrations) exige encore une compilation"
+            " ordinaire. Non par défaut (O) : "
+        ),
+        "en": (
+            "Use Capacitor livereload — the script starts a Vite dev server"
+            " on this machine and the phone WebView loads src/ from it,"
+            " hot-reload on every TS/SCSS save; Ctrl+C stops it. Over USB"
+            " through adb reverse by default, Wi-Fi only with LIVERELOAD_HOST"
+            " (same network). Native (Java/Gradle/migrations) changes still"
+            " need a regular rebuild. default No (Y) : "
+        ),
+    },
     # Mobile : tests uiautomator
     "Mobile app": {
         "fr": "Application mobile",

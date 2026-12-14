@@ -8076,11 +8076,15 @@ class TODO(
             )
             do_livereload = self._is_yes(
                 input(
-                    "Use Capacitor livereload — phone WebView fetches src/"
-                    " from a Vite dev server on this machine, hot-reload on"
-                    " every TS/SCSS save. Phone + machine must share WiFi."
-                    " Native (Java/Gradle/migrations) changes still need a"
-                    " regular rebuild. default No (Y) : "
+                    t(
+                        "Use Capacitor livereload — the script starts a Vite"
+                        " dev server on this machine and the phone WebView"
+                        " loads src/ from it, hot-reload on every TS/SCSS"
+                        " save; Ctrl+C stops it. Over USB through adb reverse"
+                        " by default, Wi-Fi only with LIVERELOAD_HOST (same"
+                        " network). Native (Java/Gradle/migrations) changes"
+                        " still need a regular rebuild. default No (Y) : "
+                    )
                 )
             )
             do_change_picture_menu = self._is_yes(
