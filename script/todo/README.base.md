@@ -59,7 +59,9 @@ boundary.
 | `system_plan_menu.py`, `system_conf.py`, `system_rapport.py`, `system_sudo.py` | the shared confirm-and-run protocol, the systemd configuration precedence, reports saved under `private/diagnostic/`, the sudo flow of the programs that read as root |
 | `mobile_adb.py`, `mobile_menu.py` | the Mobile menu: Android devices over adb, adb over Wi-Fi set up through the cable or paired without one, phone logs filtered on the Stream Deck or the ERPLibre Home app, copied under `private/mobile/` |
 | `mobile_bench.py` | the test bench's pure core: names, ports, URLs, the Odoo conf and ntfy `server.yml`, `state.json` and `bench.env`, the LAN address choice, the run.py summary parsing |
-| `mobile_bench_server.py` | the bench's PostgreSQL databases, module export, Odoo, the two proxies and ntfy as processes with pidfiles and health checks |
+| `mobile_bench_server.py` | the bench's PostgreSQL databases, module export, Odoo, the two proxies, ntfy, STUN and the web peer as processes with pidfiles and health checks |
+| `mobile_bench_stun.py` | the bench's STUN responder: RFC 5389 Binding only, over UDP |
+| `mobile_bench_callpeer.py` | the web peer for calls: the real Odoo 18 web client in a headless Chromium per peer, driven by a loopback control server |
 | `mobile_emulator.py` | the computer's Android emulators: SDK and tools, AVDs read from their `.ini` files, running emulators and their process, start and stop, rendering mode and renderer, environment checks, system images, AVD creation, deletion and data wipe, the app on a ready emulator (APK ABIs, launch, screenshot, Play Store WebView page), snapshots and network and battery simulation through the emulator console, entries [18] to [32] of the Mobile menu |
 | `mobile_bench_phone.py` | the bench on a device: APK variant, CA push, push prerequisites, WebView floor, emulators, scenario runs and their logs |
 | `mobile_bench_control.py`, `mobile_bench_tui.py` | the `Bench` facade and the Textual screen that drives it, entry [17] of the Mobile menu |
@@ -132,16 +134,40 @@ fixed by a reset.
 
 - **What it starts**: Odoo 18.0 on the database `mobile_bench`, copied from
   the template `mobile_bench_tpl` (`mail`, `project`, `crm`,
-  `erplibre_mobile_chat`, no demo data, users `bench_phone` and
-  `bench_peer`); two reverse proxies in front of it, http and https; ntfy
-  from its binary, never the system service. `erplibre_mobile_chat` is
+  `erplibre_mobile_chat`, no demo data, users `bench_phone`, `bench_peer`
+  and `bench_emu`, the group « Bench chat », the channel « Bench channel »
+  and two direct chats); two reverse proxies in front of it, http and
+  https; ntfy from its binary, never the system service; a STUN responder,
+  the only `mail.ice.server` row of the database; the web peer for calls.
+  `erplibre_mobile_chat` is
   exported from `ERPLibre/18.0_mobile_chat` with `git archive`; that repo is
   only fetched on request, never checked out or reset. Only these two
   database names can be dropped or reset.
 - **Ports**: Odoo `18069` on loopback only; http `18080`, https `18443`,
-  ntfy http `18090` and https `18453` on the LAN address only, never
-  `0.0.0.0`. Without a LAN IPv4 the bench refuses to start. The default
-  scheme is https; http sends passwords in clear on the LAN.
+  ntfy http `18090` and https `18453`, STUN UDP `3478`, on the LAN address
+  only, never `0.0.0.0`. Without a LAN IPv4 the bench refuses to start. The
+  default scheme is https; http sends passwords in clear on the LAN.
+- **The web peer for calls**: one headless Chromium per peer (`a`, `b`…),
+  each logged in as a bench user and running the real Odoo web client on
+  `http://127.0.0.1:18069`; its microphone is a 440 Hz tone, and mDNS host
+  names are off so a phone reaches its host candidates. Its control server
+  listens on `127.0.0.1` only, on the port written to
+  `cache/mobile_bench/callpeer/port`, and every command needs
+  `Authorization: Bearer <BENCH_CALLPEER_TOKEN>` from `bench.env`:
+  `POST /peer/<name>/<command>` with JSON arguments (`login`, `open`,
+  `call`, `accept`, `decline`, `hangup`, `mute`, `state`, `stats`,
+  `capture`, `mail_data`). The passwords and the token reach it through its
+  environment, never its command line. It uses Selenium only when
+  `chromedriver` is in PATH, otherwise the DevTools protocol directly;
+  Selenium Manager never runs. A peer that does not start leaves the bench
+  degraded.
+- **Calls smoke test**: `long_test/mobile_bench_calls_smoke.py --root
+  <checkout> [--capture <dir>]`, on a started bench whose database has
+  `bench_emu` (`r` rebuilds an older one): two web peers, `bench_peer` and
+  `bench_emu`, call, answer, exchange audio, mute, hang up, then ring and
+  decline in a direct chat. `--capture` writes the seventeen reference
+  files of the call protocol, SDP shortened and IP addresses replaced by
+  documentation addresses. Exit 0 pass, 1 fail, 2 refused.
 - **Files**: secrets in `private/mobile_bench/` (0700, gitignored, secret
   files 0600), working data in `cache/mobile_bench/`. The scenarios read
   `private/mobile_bench/uiautomator.env`; `private/mobile/uiautomator.env`
@@ -356,7 +382,9 @@ frontière.
 | `system_plan_menu.py`, `system_conf.py`, `system_rapport.py`, `system_sudo.py` | le protocole commun de confirmation, la priorité des configurations systemd, les rapports sauvés dans `private/diagnostic/`, le flux sudo des programmes qui lisent en root |
 | `mobile_adb.py`, `mobile_menu.py` | le menu Mobile : les appareils Android par adb, adb par Wi-Fi configuré par le câble ou appairé sans câble, les journaux du téléphone filtrés sur le Stream Deck ou l'application ERPLibre Home, copiés dans `private/mobile/` |
 | `mobile_bench.py` | le cœur pur du banc d'essai : noms, ports, URL, la conf Odoo et le `server.yml` de ntfy, `state.json` et `bench.env`, le choix de l'adresse LAN, la lecture du résumé de run.py |
-| `mobile_bench_server.py` | les bases PostgreSQL du banc, l'export du module, Odoo, les deux mandataires et ntfy en processus avec pidfiles et vérifications de santé |
+| `mobile_bench_server.py` | les bases PostgreSQL du banc, l'export du module, Odoo, les deux mandataires, ntfy, STUN et le pair web en processus avec pidfiles et vérifications de santé |
+| `mobile_bench_stun.py` | le répondeur STUN du banc : Binding seul (RFC 5389), en UDP |
+| `mobile_bench_callpeer.py` | le pair web d'appel : le vrai client web d'Odoo 18 dans un Chromium sans écran par pair, piloté par un serveur de contrôle sur la boucle locale |
 | `mobile_emulator.py` | les émulateurs Android du poste : SDK et outils, AVD lus dans leurs `.ini`, émulateurs en marche et leur processus, démarrage et arrêt, mode et moteur de rendu, vérifications de l'environnement, images système, création, suppression et effacement des données d'un AVD, l'application sur un émulateur prêt (ABI de l'APK, lancement, capture d'écran, page WebView du Play Store), les instantanés et la simulation du réseau et de la batterie par la console de l'émulateur, les entrées [18] à [32] du menu Mobile |
 | `mobile_bench_phone.py` | le banc sur un appareil : variante d'APK, envoi de l'autorité, prérequis du push, plancher WebView, émulateurs, passages des scénarios et leurs journaux |
 | `mobile_bench_control.py`, `mobile_bench_tui.py` | la façade `Bench` et l'écran Textual qui la pilote, l'entrée [17] du menu Mobile |
@@ -433,17 +461,43 @@ zéro.
 - **Ce qu'il démarre** : Odoo 18.0 sur la base `mobile_bench`, copiée du
   gabarit `mobile_bench_tpl` (`mail`, `project`, `crm`,
   `erplibre_mobile_chat`, sans données de démonstration, utilisateurs
-  `bench_phone` et `bench_peer`) ; deux mandataires inverses devant lui,
-  http et https ; ntfy lancé depuis son binaire, jamais le service système.
+  `bench_phone`, `bench_peer` et `bench_emu`, le groupe « Bench chat », le
+  canal « Bench channel » et deux conversations directes) ; deux
+  mandataires inverses devant lui, http et https ; ntfy lancé depuis son
+  binaire, jamais le service système ; un répondeur STUN, seule rangée
+  `mail.ice.server` de la base ; le pair web d'appel.
   `erplibre_mobile_chat` est exporté de `ERPLibre/18.0_mobile_chat` par
   `git archive` ; ce dépôt n'est récupéré que sur demande, jamais extrait ni
   remis à zéro. Seuls ces deux noms de base peuvent être supprimés ou remis
   à zéro.
 - **Ports** : Odoo `18069` sur la boucle locale seulement ; http `18080`,
-  https `18443`, ntfy http `18090` et https `18453` sur l'adresse LAN
-  seulement, jamais `0.0.0.0`. Sans IPv4 LAN, le banc refuse de démarrer. Le
-  schéma par défaut est https ; http envoie les mots de passe en clair sur
-  le réseau local.
+  https `18443`, ntfy http `18090` et https `18453`, STUN UDP `3478`, sur
+  l'adresse LAN seulement, jamais `0.0.0.0`. Sans IPv4 LAN, le banc refuse
+  de démarrer. Le schéma par défaut est https ; http envoie les mots de
+  passe en clair sur le réseau local.
+- **Le pair web d'appel** : un Chromium sans écran par pair (`a`, `b`…),
+  chacun connecté sous un utilisateur du banc et faisant tourner le vrai
+  client web d'Odoo sur `http://127.0.0.1:18069` ; son micro est une
+  tonalité de 440 Hz, et les noms d'hôte mDNS sont coupés pour qu'un
+  téléphone joigne ses candidats d'hôte. Son serveur de contrôle n'écoute
+  que `127.0.0.1`, au port écrit dans `cache/mobile_bench/callpeer/port`,
+  et chaque commande exige `Authorization: Bearer <BENCH_CALLPEER_TOKEN>`
+  de `bench.env` : `POST /peer/<nom>/<commande>` avec ses arguments en
+  JSON (`login`, `open`, `call`, `accept`, `decline`, `hangup`, `mute`,
+  `state`, `stats`, `capture`, `mail_data`). Les mots de passe et le jeton
+  lui arrivent par son environnement, jamais par sa ligne de commande. Il
+  passe par Selenium seulement quand `chromedriver` est dans le PATH, sinon
+  directement par le protocole DevTools ; Selenium Manager ne part jamais.
+  Un pair qui ne démarre pas laisse le banc dégradé.
+- **Essai de fumée des appels** : `long_test/mobile_bench_calls_smoke.py
+  --root <checkout> [--capture <dossier>]`, sur un banc démarré dont la
+  base porte `bench_emu` (`r` reconstruit une base plus ancienne) : deux
+  pairs web, `bench_peer` et `bench_emu`, appellent, décrochent, échangent
+  de l'audio, coupent le micro, raccrochent, puis sonnent et refusent dans
+  une conversation directe. `--capture` écrit les dix-sept fichiers de
+  référence du protocole d'appel, le SDP raccourci et les adresses IP
+  remplacées par des adresses de documentation. Code 0 réussite, 1 échec,
+  2 refus.
 - **Fichiers** : les secrets dans `private/mobile_bench/` (0700, ignoré par
   git, fichiers secrets en 0600), les données de travail dans
   `cache/mobile_bench/`. Les scénarios lisent

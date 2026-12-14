@@ -2285,19 +2285,25 @@ class TestBench(BenchCase):
         self.patch("adopt", return_value=4321)
         self.patch("stop_proxies")
         self.patch("stop_ntfy")
+        arret_stun = self.patch("stop_stun")
         mandataires = self.patch("start_proxies")
         ntfy = self.patch("start_ntfy")
+        stun = self.patch("start_stun")
         self.patch("ensure_access")
         self.patch("copy_state", return_value="ok")
         url = self.patch("set_base_url")
+        ice = self.patch("set_stun")
         nouvelle = "192.0.2.20"
         self.bench(reseau(ip=nouvelle)).follow_lan_change()
         self.assertEqual(nouvelle, emission.call_args.args[1])
         self.assertEqual(nouvelle, mandataires.call_args.args[1])
         self.assertEqual(nouvelle, ntfy.call_args.args[1])
+        arret_stun.assert_called_once()
+        self.assertEqual(nouvelle, stun.call_args.args[1])
         self.assertEqual(
             f"https://{nouvelle}:{mb.PORTS['https']}", url.call_args.args[0]
         )
+        self.assertEqual(f"{nouvelle}:{mb.PORTS['stun']}", ice.call_args.args[0])
         etat, _pb = mb.load_state(self.p.state)
         self.assertEqual(nouvelle, etat["lan_ip"])
 
@@ -2333,18 +2339,86 @@ class TestBench(BenchCase):
         self.patch("copy_state", return_value="ok")
         self.patch("issue_cert")
         self.patch("start_proxies")
-        self.patch("start_ntfy")
         self.patch("ensure_access")
         ordre = mock.Mock()
-        for nom in ("set_base_url", "start_odoo"):
+        for nom in (
+            "set_base_url",
+            "set_stun",
+            "start_odoo",
+            "start_ntfy",
+            "start_stun",
+            "start_callpeer",
+        ):
             ordre.attach_mock(self.patch(nom), nom)
         self.bench(reseau()).start_all()
         self.assertEqual(
-            ["set_base_url", "start_odoo"], [c[0] for c in ordre.mock_calls]
+            [
+                "set_base_url",
+                "set_stun",
+                "start_odoo",
+                "start_ntfy",
+                "start_stun",
+                "start_callpeer",
+            ],
+            [c[0] for c in ordre.mock_calls],
         )
+        secrets, _pb = mb.load_env(self.p.env)
+        self.assertEqual(secrets, ordre.start_callpeer.call_args.args[1])
+        self.assertEqual(f"{LAN}:{mb.PORTS['stun']}", ordre.set_stun.call_args.args[0])
+        self.assertEqual(LAN, ordre.start_stun.call_args.args[1])
         self.assertEqual(
             f"http://{LAN}:{mb.PORTS['http']}", ordre.set_base_url.call_args.args[0]
         )
+
+    def test_start_all_without_stun_leaves_the_bench_degraded(self):
+        mb.write_env(self.p, self.p.env, mb.new_secrets())
+        self.addCleanup(mock.patch.stopall)
+        mock.patch.object(mb, "odoo_venv_python", return_value=Path("python")).start()
+        self.patch("copy_state", return_value="ok")
+        for nom in ("issue_cert", "set_base_url", "set_stun", "start_odoo"):
+            self.patch(nom)
+        mandataires = self.patch("start_proxies")
+        self.patch("start_ntfy")
+        self.patch("ensure_access")
+        self.patch("start_stun", side_effect=mb.BenchError("UDP port 3478 is busy"))
+        self.patch("start_callpeer")
+        bench = self.bench(reseau())
+        with self.assertRaisesRegex(mb.BenchError, "STUN is not running: UDP port"):
+            bench.start_all()
+        mandataires.assert_called_once()
+        self.assertNotIn("ntfy", bench.last_error)
+
+    def test_start_all_without_the_web_peer_leaves_the_bench_degraded(self):
+        mb.write_env(self.p, self.p.env, mb.new_secrets())
+        self.addCleanup(mock.patch.stopall)
+        mock.patch.object(mb, "odoo_venv_python", return_value=Path("python")).start()
+        self.patch("copy_state", return_value="ok")
+        for nom in (
+            "issue_cert",
+            "set_base_url",
+            "set_stun",
+            "start_odoo",
+            "start_proxies",
+            "start_ntfy",
+            "ensure_access",
+            "start_stun",
+        ):
+            self.patch(nom)
+        self.patch(
+            "start_callpeer", side_effect=mb.BenchError("chromium is not in PATH")
+        )
+        bench = self.bench(reseau())
+        with self.assertRaisesRegex(mb.BenchError, "web peer is not running: chromium"):
+            bench.start_all()
+        self.assertNotIn("STUN", bench.last_error)
+
+    def test_stop_all_stops_the_web_peer_and_stun_first(self):
+        ordre = mock.Mock()
+        noms = ("stop_callpeer", "stop_stun", "stop_ntfy", "stop_proxies", "stop_odoo")
+        for nom in noms:
+            ordre.attach_mock(self.patch(nom), nom)
+        self.bench(reseau()).stop_all()
+        self.assertEqual(list(noms), [c[0] for c in ordre.mock_calls])
 
     def test_poll_logs_tails_new_lines(self):
         self.p.log.mkdir(parents=True)
@@ -2369,10 +2443,18 @@ class TestBench(BenchCase):
         mb.write_env(
             self.p,
             self.p.env,
-            {"BENCH_PHONE_PASSWORD": "invented-a", "BENCH_PEER_PASSWORD": "invented-b"},
+            {
+                "BENCH_PHONE_PASSWORD": "invented-a",
+                "BENCH_PEER_PASSWORD": "invented-b",
+                "BENCH_EMU_PASSWORD": "invented-c",
+            },
         )
         self.assertEqual(
-            {"bench_phone": "invented-a", "bench_peer": "invented-b"},
+            {
+                "bench_phone": "invented-a",
+                "bench_peer": "invented-b",
+                "bench_emu": "invented-c",
+            },
             self.bench(reseau()).users(),
         )
 
@@ -2450,6 +2532,7 @@ class TestBenchDevices(BenchCase):
             {
                 "BENCH_PHONE_PASSWORD": "invented-phone-pw",
                 "BENCH_PEER_PASSWORD": "invented-peer-pw",
+                "BENCH_EMU_PASSWORD": "invented-emu-pw",
                 "BENCH_NTFY_TOKEN": "tk_invented",
                 "BENCH_NTFY_PREFIX": "invented",
             },
@@ -2806,13 +2889,28 @@ class TestBenchDevices(BenchCase):
         self.banc_demarre()
         self.p.env.write_text(
             "BENCH_PHONE_PASSWORD=invented-phone-pw\n"
-            "BENCH_PEER_PASSWORD=invented-peer-pw\n",
+            "BENCH_PEER_PASSWORD=invented-peer-pw\n"
+            "BENCH_EMU_PASSWORD=invented-emu-pw\n",
             encoding="utf-8",
         )
         bench = self.bench(appareils())
         with self.assertRaisesRegex(mb.BenchError, "chat_push"):
             bench.run(["chat_push"], TELEPHONE)
         self.popen.assert_not_called()
+
+    def test_scenarios_need_every_user_password(self):
+        # Un bench.env antérieur au troisième utilisateur n'a pas son mot
+        # de passe : le lancement est refusé avant d'écrire quoi que ce soit.
+        self.banc_demarre()
+        self.p.env.write_text(
+            "BENCH_PHONE_PASSWORD=invented-phone-pw\n"
+            "BENCH_PEER_PASSWORD=invented-peer-pw\n",
+            encoding="utf-8",
+        )
+        with self.assertRaisesRegex(mb.BenchError, "no user passwords"):
+            self.bench(appareils()).run(["create_and_sync"], TELEPHONE)
+        self.popen.assert_not_called()
+        self.assertFalse(self.p.uia_env.exists())
 
     def test_prerequisites_list_the_full_commands(self):
         self.banc_demarre()

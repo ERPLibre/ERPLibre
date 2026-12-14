@@ -137,6 +137,25 @@ class TestPure(Base):
             with self.assertRaises(ValueError):
                 mb.assert_bench_db(name)
 
+    def test_ports_and_services_of_the_bench(self):
+        from script.todo import mobile_bench_control as ctl
+
+        self.assertEqual(
+            {
+                "odoo": 18069,
+                "http": 18080,
+                "https": 18443,
+                "ntfy_http": 18090,
+                "ntfy_https": 18453,
+                "stun": 3478,
+            },
+            mb.PORTS,
+        )
+        self.assertEqual(
+            ("odoo", "proxy_http", "proxy_https", "ntfy", "stun", "callpeer"),
+            ctl.SERVICES,
+        )
+
     def test_gitignore_covers_private_mobile_bench(self):
         lines = (RACINE / ".gitignore").read_text(encoding="utf-8").splitlines()
         self.assertIn("/private/mobile_bench/", lines)
@@ -330,16 +349,22 @@ class TestPure(Base):
         self.assertNotIn(base, autres)
         self.assertEqual(len(autres), 4)
 
-    def test_new_secrets(self):
+    def test_new_secrets_draws_five_values(self):
         s = mb.new_secrets()
         self.assertEqual(
             set(s),
-            {"BENCH_ADMIN_PASSWD", "BENCH_PHONE_PASSWORD", "BENCH_PEER_PASSWORD"},
+            {
+                "BENCH_ADMIN_PASSWD",
+                "BENCH_PHONE_PASSWORD",
+                "BENCH_PEER_PASSWORD",
+                "BENCH_EMU_PASSWORD",
+                "BENCH_CALLPEER_TOKEN",
+            },
         )
         for valeur in s.values():
-            self.assertGreaterEqual(len(valeur), 24)
+            self.assertEqual(len(valeur), 32)
             self.assertRegex(valeur, r"^[A-Za-z0-9_-]+$")
-        self.assertEqual(len(set(s.values())), 3)
+        self.assertEqual(len(set(s.values())), 5)
 
     def test_default_state(self):
         state = mb.default_state()
@@ -512,6 +537,8 @@ SECRETS = {
     "BENCH_ADMIN_PASSWD": "a" * 32,
     "BENCH_PHONE_PASSWORD": "p" * 32,
     "BENCH_PEER_PASSWORD": "q" * 32,
+    "BENCH_EMU_PASSWORD": "e" * 32,
+    "BENCH_CALLPEER_TOKEN": "t" * 32,
 }
 
 
@@ -731,6 +758,7 @@ class TestServerDb(Base):
             "mobile_bench:k",
             run=run,
             log=lambda *a: None,
+            stun_uri="192.0.2.10:3478",
         )
         argvs = run.argvs
         self.assertEqual(argvs[1], ["dropdb", "--if-exists", "mobile_bench_tpl"])
@@ -761,6 +789,7 @@ class TestServerDb(Base):
         self.assertEqual(shell["env"]["BENCH_PHONE_PASSWORD"], "p" * 32)
         self.assertEqual(shell["env"]["BENCH_PEER_PASSWORD"], "q" * 32)
         self.assertEqual(shell["env"]["BENCH_BASE_URL"], "https://192.0.2.10:18443")
+        self.assertEqual(shell["env"]["BENCH_STUN_URI"], "192.0.2.10:3478")
         dernier_argv, dernier_kw = run.calls[-1]
         self.assertEqual(dernier_argv[0], "psql")
         self.assertIn("COMMENT ON DATABASE", dernier_kw["input"])
@@ -783,6 +812,7 @@ class TestServerDb(Base):
                 "mobile_bench:k",
                 run=run,
                 log=lambda *a: None,
+                stun_uri="s",
             )
         self.assertIn("line 50", str(e.exception))
         self.assertIn("line 11\n", str(e.exception))
@@ -803,6 +833,7 @@ class TestServerDb(Base):
                 "mobile_bench:k",
                 run=run,
                 log=lambda *a: None,
+                stun_uri="s",
             )
         self.assertIn("erplibre_mobile_chat", str(e.exception))
         self.assertNotIn("crm", str(e.exception))
@@ -821,6 +852,7 @@ class TestServerDb(Base):
                 "mobile_bench:k",
                 run=run,
                 log=lambda *a: None,
+                stun_uri="s",
             )
         self.assertIn("__manifest__.py", str(e.exception))
         self.assertEqual(run.calls, [])
@@ -837,6 +869,7 @@ class TestServerDb(Base):
                 "mobile_bench:k",
                 run=run,
                 log=lambda *a: None,
+                stun_uri="s",
             )
         self.assertFalse(any("COMMENT" in sql for sql in run.sql()))
 
@@ -860,6 +893,7 @@ class TestServerDb(Base):
                 "mobile_bench:k",
                 run=run,
                 log=lambda *a: None,
+                stun_uri="s",
             )
         self.assertIn("KeyError", str(e.exception))
         self.assertFalse(any("COMMENT" in sql for sql in run.sql()))
@@ -875,11 +909,19 @@ class TestServerDb(Base):
                 "mobile_bench:k",
                 run=run,
                 log=lambda *a: None,
+                stun_uri="s",
             )
         self.write_conf()
         with self.assertRaises(ValueError):
             srv.build_template(
-                self.p, Path("py"), SECRETS, "u", "", run=run, log=lambda *a: None
+                self.p,
+                Path("py"),
+                SECRETS,
+                "u",
+                "",
+                run=run,
+                log=lambda *a: None,
+                stun_uri="s",
             )
         self.assertEqual(run.calls, [])
 
@@ -892,6 +934,7 @@ class TestServerDb(Base):
             "BENCH_PHONE_PASSWORD",
             "BENCH_PEER_PASSWORD",
             "BENCH_BASE_URL",
+            "BENCH_STUN_URI",
             "get_web_push_vapid_public_key",
             "web.base.url.freeze",
             "env.cr.commit()",
@@ -899,6 +942,46 @@ class TestServerDb(Base):
             self.assertIn(nom, srv.POST_INSTALL)
         for valeur in SECRETS.values():
             self.assertNotIn(valeur, srv.POST_INSTALL)
+
+    def test_post_install_creates_the_call_conversations(self):
+        script = srv.POST_INSTALL
+        for nom in (
+            "bench_emu",
+            "BENCH_EMU_PASSWORD",
+            mb.CHANNEL_PUBLIC,
+            "channel_create(",
+            "add_members(",
+        ):
+            self.assertIn(nom, script)
+        self.assertEqual("Bench channel", mb.CHANNEL_PUBLIC)
+        # Deux conversations directes : téléphone–pair et pair–émulateur.
+        self.assertEqual(2, script.count("channel_get("))
+        # « Bench chat » compte ses trois membres, et le script le vérifie.
+        self.assertIn("emu.partner_id.id", script)
+        self.assertRegex(
+            script,
+            r"attendus = \{\s*telephone\.partner_id\.id,\s*pair\.partner_id\.id,"
+            r"\s*emu\.partner_id\.id,?\s*\}",
+        )
+        self.assertIn('!= "channel"', script)
+
+    def test_build_template_passes_the_emu_password(self):
+        self.write_conf()
+        run = fake_db()
+        srv.build_template(
+            self.p,
+            Path("/venv/bin/python"),
+            SECRETS,
+            "https://192.0.2.10:18443",
+            "mobile_bench:k",
+            run=run,
+            log=lambda *a: None,
+            stun_uri="192.0.2.10:3478",
+        )
+        shell = next(kw for a, kw in run.calls if "shell" in a)
+        self.assertEqual("e" * 32, shell["env"]["BENCH_EMU_PASSWORD"])
+        for argv in run.argvs:
+            self.assertFalse(any("e" * 32 in a for a in argv), argv)
 
     # ── Copie ────────────────────────────────────────────────────────────
 
@@ -1873,7 +1956,7 @@ class TestNtfy(Base):
         self.poser_yml()
         with self.assertRaises(mb.BenchError) as e:
             srv.ensure_access(self.p, {}, run=run, which=lambda nom: None)
-        self.assertIn("Install NTFY", str(e.exception))
+        self.assertIn(srv.NTFY_DEPLOY_ENTRY, str(e.exception))
         self.assertEqual(run.calls, [])
 
     # ── Paquet d'autorités d'Odoo ────────────────────────────────────────
@@ -1931,8 +2014,19 @@ class TestNtfy(Base):
         popen = CountingPopen()
         with self.assertRaises(mb.BenchError) as e:
             self.demarrer(popen, which=lambda nom: None)
-        self.assertIn("Deploy - Install NTFY notification server", str(e.exception))
+        self.assertIn(srv.NTFY_DEPLOY_ENTRY, str(e.exception))
         self.assertEqual(popen.calls, [])
+
+    def test_the_deploy_entry_names_the_menu_that_installs_ntfy(self):
+        """L'entrée nommée suit les libellés anglais du menu Deploy : le
+        sous-menu Call infrastructure et son choix d'installation."""
+        from script.todo.todo_i18n import TRANSLATIONS
+
+        menu = TRANSLATIONS["Deploy - Call infrastructure"]["en"]
+        choix = TRANSLATIONS["Call infra - Install on a host (coturn, ntfy)"]["en"]
+        self.assertTrue(menu.endswith("Deploy - Call infrastructure"), menu)
+        self.assertIn(f"Call infrastructure › {choix}", srv.NTFY_DEPLOY_ENTRY)
+        self.assertNotIn("NTFY notification server", srv.NTFY_DEPLOY_ENTRY)
 
     def test_start_ntfy_without_the_certificate_spawns_nothing(self):
         popen = CountingPopen()
@@ -2781,11 +2875,11 @@ class TestRuns(Base):
         run_py.parent.mkdir(parents=True)
         run_py.write_text("")
 
-    def env(self, scheme="https", **kw):
+    def env(self, scheme="https", serial="S", **kw):
         return mb.uia_env(
             scheme=scheme,
             u=self.u,
-            serial="S",
+            serial=serial,
             secrets=SECRETS,
             ntfy_link=self.lien,
             **kw,
@@ -3017,6 +3111,37 @@ class TestRuns(Base):
         self.assertEqual("7", self.env(channel_id=7)["UIA_CHAT_CHANNEL"])
         with self.assertRaises(ValueError):
             self.env(scheme="ftp")
+
+    def test_uia_env_logs_an_emulator_in_as_bench_emu(self):
+        env = self.env(serial="emulator-5554")
+        self.assertEqual("bench_emu", env["UIA_SELF_LOGIN"])
+        self.assertEqual(SECRETS["BENCH_EMU_PASSWORD"], env["UIA_SELF_PASSWORD"])
+        self.assertEqual("bench_peer", env["UIA_PEER_LOGIN"])
+        self.assertEqual(SECRETS["BENCH_PEER_PASSWORD"], env["UIA_PEER_PASSWORD"])
+        self.assertEqual("bench_emu", env["UIA_EMU_LOGIN"])
+        self.assertEqual(SECRETS["BENCH_EMU_PASSWORD"], env["UIA_EMU_PASSWORD"])
+
+    def test_uia_env_keeps_bench_phone_for_a_phone(self):
+        # Un numéro de série qui ressemble à un émulateur sans l'être
+        # reste un téléphone.
+        for serial in ("0123456789ABCDEF", "emulator-", "my-emulator-5554"):
+            env = self.env(serial=serial)
+            self.assertEqual("bench_phone", env["UIA_SELF_LOGIN"], serial)
+            self.assertEqual(
+                SECRETS["BENCH_PHONE_PASSWORD"], env["UIA_SELF_PASSWORD"], serial
+            )
+            self.assertEqual("bench_emu", env["UIA_EMU_LOGIN"], serial)
+            self.assertEqual(SECRETS["BENCH_EMU_PASSWORD"], env["UIA_EMU_PASSWORD"])
+
+    def test_uia_env_carries_the_peer_url_and_token(self):
+        env = self.env()
+        self.assertEqual("", env["UIA_CALLPEER_URL"])
+        self.assertEqual(SECRETS["BENCH_CALLPEER_TOKEN"], env["UIA_CALLPEER_TOKEN"])
+        env = self.env(callpeer_url="http://127.0.0.1:40123")
+        self.assertEqual("http://127.0.0.1:40123", env["UIA_CALLPEER_URL"])
+        # L'URL du pair n'écoute que la boucle locale : check_uia_env ne la
+        # compte pas parmi les URL qui doivent viser le banc.
+        self.assertEqual([], mb.check_uia_env(env, LAN, mb.PORTS))
 
     def test_uia_env_file_is_0600_under_private_mobile_bench(self):
         utilisateur = self.racine / "private" / "mobile" / "uiautomator.env"

@@ -95,3 +95,6 @@ segno
 # (mobile_bench_tui._image_widget), importé à l'appel : sans lui la capture
 # s'ouvre dans la visionneuse du bureau (xdg-open).
 textual-image
+# Le pilote DevTools du pair web des appels (mobile_bench_callpeer.CdpDriver)
+# quand chromedriver manque, importé à l'appel.
+websocket-client

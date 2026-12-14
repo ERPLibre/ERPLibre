@@ -59,6 +59,7 @@ from script.todo import mobile_adb
 from script.todo import mobile_bench as mb
 from script.todo import mobile_bench_phone as ph
 from script.todo import mobile_bench_server as srv
+from script.todo import mobile_bench_stun as stun
 
 #: Les sources du journal, dans l'ordre du filtre de l'interface.
 LOG_SOURCES = (
@@ -99,7 +100,14 @@ CA_STATES = ("unknown", "confirmed", "not installed")
 
 #: Les services du banc, par leur nom de pidfile, dans l'ordre où
 #: BenchStatus.degraded les nomme.
-SERVICES = ("odoo", srv.PROXIES["http"], srv.PROXIES["https"], "ntfy")
+SERVICES = (
+    "odoo",
+    srv.PROXIES["http"],
+    srv.PROXIES["https"],
+    "ntfy",
+    "stun",
+    "callpeer",
+)
 
 #: Une valeur de `bench.env` plus courte n'est pas masquée dans le
 #: journal : elle se confondrait avec des mots ordinaires.
@@ -494,9 +502,18 @@ class Bench:
         def ntfy():
             return bool(u) and srv.health_ntfy(u["ntfy_http"])
 
+        def stun_():
+            return bool(lan) and stun.probe(lan, ports["stun"])
+
+        def callpeer():
+            url = srv.callpeer_url(self.p)
+            return url is not None and srv.health_callpeer(url)
+
         sondes = {
             "odoo": (srv.odoo_marker(self.p), odoo),
             "ntfy": (srv.ntfy_marker(self.p), ntfy),
+            "stun": (srv.stun_marker(self.p), stun_),
+            "callpeer": (srv.callpeer_marker(self.p), callpeer),
         }
         for scheme, nom in srv.PROXIES.items():
             sondes[nom] = (srv.proxy_marker(self.p, scheme, ports), mandataire(scheme))
@@ -635,6 +652,9 @@ class Bench:
             base = mb.urls(ip, etat["ports"])[etat["scheme"]]
         else:
             base = f"http://127.0.0.1:{etat['ports']['odoo']}"
+        # Sans adresse LAN, la rangée STUN vise la boucle locale ; le
+        # démarrage, qui exige une adresse LAN, la réécrit (set_stun).
+        uri = mb.stun_uri(ip or "127.0.0.1", etat["ports"])
         self.busy = "building template"
         try:
             srv.build_template(
@@ -645,6 +665,7 @@ class Bench:
                 cle,
                 run=self._run,
                 log=lambda ligne: self._journal("bench", ligne),
+                stun_uri=uri,
             )
         finally:
             self.busy = None
@@ -704,13 +725,14 @@ class Bench:
             srv.drop(self.p, mb.TEMPLATE, run=self._run)
 
     def _start_odoo(self, python, secrets, etat):
-        """Pose `web.base.url` puis démarre Odoo (ou adopte celui qui
-        tourne). Dans cet ordre, ni le cron ni la première requête ne
-        mettent en cache l'URL d'avant. L'appelant a vérifié que la base
-        est complète."""
+        """Pose `web.base.url` et la rangée STUN puis démarre Odoo (ou
+        adopte celui qui tourne). Dans cet ordre, ni le cron ni la première
+        requête ne mettent en cache l'URL d'avant. L'appelant a vérifié que
+        la base est complète."""
         ip = etat.get("lan_ip")
         if ip:
             srv.set_base_url(mb.urls(ip, etat["ports"])[etat["scheme"]], run=self._run)
+            srv.set_stun(mb.stun_uri(ip, etat["ports"]), run=self._run)
         srv.start_odoo(
             self.p, python, secrets, etat["ports"], run=self._run, popen=self._popen
         )
@@ -727,15 +749,51 @@ class Bench:
             return str(e)
         return None
 
+    def _start_stun(self, etat, lan):
+        """Démarre le STUN sur `lan`. Un échec se journalise et rend son
+        message sans arrêter le reste : le banc tourne alors dégradé, et
+        les appels n'ont que leurs candidats d'hôte."""
+        try:
+            srv.start_stun(self.p, lan, etat["ports"], self._popen, run=self._run)
+        except mb.BenchError as e:
+            self._journal("bench", f"stun: {e}")
+            return str(e)
+        return None
+
+    def _start_callpeer(self, secrets):
+        """Démarre le pair web d'appel. Un échec se journalise et rend son
+        message sans arrêter le reste : le banc tourne alors dégradé, sans
+        pair web pour les scénarios d'appel."""
+        try:
+            srv.start_callpeer(self.p, secrets, self._popen)
+        except mb.BenchError as e:
+            self._journal("bench", f"web peer: {e}")
+            return str(e)
+        return None
+
+    @staticmethod
+    def _degrade(ntfy, stun_, callpeer=None):
+        """BenchError qui nomme ntfy, STUN et le pair web restés arrêtés,
+        None quand tous tournent."""
+        erreurs = []
+        if ntfy:
+            erreurs.append(f"ntfy is not running: {ntfy}")
+        if stun_:
+            erreurs.append(f"STUN is not running: {stun_}")
+        if callpeer:
+            erreurs.append(f"the web peer is not running: {callpeer}")
+        return mb.BenchError("\n".join(erreurs)) if erreurs else None
+
     def start_all(self):
-        """Démarre Odoo, les deux mandataires et ntfy, ou adopte ceux qui
-        tournent.
+        """Démarre Odoo, les deux mandataires, ntfy, STUN et le pair web,
+        ou adopte ceux qui tournent.
 
         Refuse avant tout lancement : sans adresse LAN (« no LAN
         address »), sans base `mobile_bench` complète, ou quand le venv
         d'Odoo 18 manque. Le certificat serveur s'émet quand il manque ou
         que l'adresse LAN a changé ; `web.base.url` suit le schéma actif.
-        Un ntfy qui ne démarre pas laisse le banc dégradé."""
+        Un ntfy, un STUN ou un pair web qui ne démarre pas laisse le banc
+        dégradé."""
         self._suivie(self._start_all)
 
     def _start_all(self):
@@ -760,10 +818,13 @@ class Bench:
             self._start_odoo(python, secrets, etat)
             srv.start_proxies(self.p, lan, etat["ports"], self._popen, run=self._run)
             erreur = self._start_ntfy(etat, lan, secrets)
+            erreur_stun = self._start_stun(etat, lan)
+            erreur_pair = self._start_callpeer(secrets)
         finally:
             self.busy = None
-        if erreur:
-            raise mb.BenchError(f"ntfy is not running: {erreur}")
+        degrade = self._degrade(erreur, erreur_stun, erreur_pair)
+        if degrade:
+            raise degrade
 
     def _issue(self, lan):
         hote = socket.gethostname()
@@ -775,22 +836,26 @@ class Bench:
         self._cache.clear()
 
     def stop_all(self):
-        """Arrête ntfy, les deux mandataires puis Odoo (voir
+        """Arrête le pair web, STUN, ntfy, les deux mandataires puis Odoo (voir
         mobile_bench_server.stop : seuls les processus du banc reçoivent
         un signal)."""
         self._suivie(self._stop_all)
 
     def _stop_all(self):
         etat, _probleme = mb.load_state(self.p.state)
-        self._journal("bench", "stopping ntfy, the proxies and Odoo")
+        self._journal(
+            "bench", "stopping the web peer, STUN, ntfy, the proxies and Odoo"
+        )
+        srv.stop_callpeer(self.p)
+        srv.stop_stun(self.p)
         srv.stop_ntfy(self.p)
         srv.stop_proxies(self.p, etat["ports"])
         srv.stop_odoo(self.p)
 
     def set_scheme(self, scheme):
         """Retient `scheme` (http ou https) comme schéma par défaut et y
-        pose `web.base.url` quand la base existe et que l'adresse LAN est
-        connue. BenchError pour un autre schéma."""
+        pose `web.base.url`, avec la rangée STUN, quand la base existe et
+        que l'adresse LAN est connue. BenchError pour un autre schéma."""
         self._suivie(self._set_scheme, scheme)
 
     def _set_scheme(self, scheme):
@@ -802,11 +867,12 @@ class Bench:
         ip = etat.get("lan_ip")
         if ip and srv.copy_state(run=self._run_brut) == "ok":
             srv.set_base_url(mb.urls(ip, etat["ports"])[scheme], run=self._run)
+            srv.set_stun(mb.stun_uri(ip, etat["ports"]), run=self._run)
 
     def _relancer_lan(self, etat, lan):
         """Réémet le certificat pour `lan` (même autorité), retient `lan`,
-        relance les mandataires et ntfy qui tournaient, et repose
-        `web.base.url`. Un service arrêté le reste."""
+        relance les mandataires, ntfy et STUN qui tournaient, et repose
+        `web.base.url` et la rangée STUN. Un service arrêté le reste."""
         avant = self._vivants(etat, sain=False)
         self._issue(lan)
         etat["lan_ip"] = lan
@@ -820,10 +886,16 @@ class Bench:
             srv.stop_ntfy(self.p)
             secrets, _neufs = self._secrets()
             erreur = self._start_ntfy(etat, lan, secrets)
+        erreur_stun = None
+        if avant["stun"]:
+            srv.stop_stun(self.p)
+            erreur_stun = self._start_stun(etat, lan)
         if srv.copy_state(run=self._run_brut) == "ok":
             srv.set_base_url(mb.urls(lan, ports)[etat["scheme"]], run=self._run)
-        if erreur:
-            raise mb.BenchError(f"ntfy is not running: {erreur}")
+            srv.set_stun(mb.stun_uri(lan, ports), run=self._run)
+        degrade = self._degrade(erreur, erreur_stun)
+        if degrade:
+            raise degrade
 
     def reissue_cert(self):
         """Réémet le certificat serveur sous la même autorité, pour
@@ -840,8 +912,9 @@ class Bench:
 
     def follow_lan_change(self):
         """Suit un changement d'adresse LAN : certificat réémis sous la
-        même autorité (le téléphone la garde), mandataires et ntfy
-        relancés sur la nouvelle adresse, `web.base.url` repris.
+        même autorité (le téléphone la garde), mandataires, ntfy et STUN
+        relancés sur la nouvelle adresse, `web.base.url` et la rangée STUN
+        repris.
         `uiautomator.env` se réécrit avant chaque run, avec l'adresse
         retenue ici."""
         self._suivie(self._follow_lan_change)
@@ -869,16 +942,13 @@ class Bench:
         return ok, sortie
 
     def users(self):
-        """{identifiant: mot de passe} des deux utilisateurs du banc, lus
-        dans `bench.env` ("" pour un mot de passe pas encore tiré).
+        """{identifiant: mot de passe} des utilisateurs du banc (USERS),
+        lus dans `bench.env` ("" pour un mot de passe pas encore tiré).
         BenchError qui nomme le fichier quand il est illisible."""
         valeurs, probleme = mb.load_env(self.p.env)
         if probleme:
             raise mb.BenchError(probleme)
-        return {
-            mb.USERS[0]: valeurs.get("BENCH_PHONE_PASSWORD", ""),
-            mb.USERS[1]: valeurs.get("BENCH_PEER_PASSWORD", ""),
-        }
+        return {login: valeurs.get(mb.USER_PASSWORDS[login], "") for login in mb.USERS}
 
     # ─── Appareils ───────────────────────────────────────────────────────
 
@@ -1297,9 +1367,7 @@ class Bench:
         valeurs, probleme = mb.load_env(self.p.env)
         if probleme:
             raise mb.BenchError(probleme)
-        if not (
-            valeurs.get("BENCH_PHONE_PASSWORD") and valeurs.get("BENCH_PEER_PASSWORD")
-        ):
+        if not all(valeurs.get(v) for v in mb.USER_PASSWORDS.values()):
             raise mb.BenchError("bench.env has no user passwords yet: c creates them")
         _version, probleme = self.webview(serial)
         if probleme:
@@ -1324,6 +1392,7 @@ class Bench:
                 serial=serial,
                 secrets=valeurs,
                 ntfy_link=lien,
+                callpeer_url=srv.callpeer_url(self.p),
             ),
             lan,
             etat["ports"],

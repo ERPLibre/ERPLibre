@@ -126,6 +126,9 @@ def cycle(p, python, run, chrono):
     etat = srv.template_state(p, cle, run=run)
     dire(f"  template {etat}")
     if etat != "ok":
+        # Sans adresse LAN connue, la rangée STUN vise la boucle locale,
+        # comme Bench._build ; le démarrage du banc la réécrit (set_stun).
+        uri = mb.stun_uri(state.get("lan_ip") or "127.0.0.1", ports)
         chrono.mesurer(
             "template build",
             srv.build_template,
@@ -134,6 +137,7 @@ def cycle(p, python, run, chrono):
             secrets,
             base,
             cle,
+            stun_uri=uri,
             run=run,
             log=lambda ligne: dire(f"  {ligne}"),
         )

@@ -104,6 +104,10 @@ npx cap open android     # Ouvrir Android Studio
 - **Stockage sécurisé** : `capacitor-secure-storage-plugin` (tokens, clés)
 - **SQLite** : toujours passer par `DatabaseService`, jamais directement
 - **Offline-first** : sync avec ERPLibre via `syncService.ts`
+- **Banc d'essai** (TODO › Execute › Mobile › [17]) : Odoo 18 jetable, ntfy,
+  répondeur STUN `script/todo/mobile_bench_stun.py` et pair web d'appel
+  `script/todo/mobile_bench_callpeer.py` ; mode d'emploi dans
+  `script/todo/README.md`
 
 ---
 
