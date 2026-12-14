@@ -1232,7 +1232,13 @@ def stop_proxies(p, ports=None, **kw):
 # ─── ntfy ─────────────────────────────────────────────────────────────────
 
 #: L'entrée du menu TODO qui installe ntfy, nommée quand son binaire manque.
-NTFY_DEPLOY_ENTRY = "TODO › Deploy - Install NTFY notification server"
+#: Ses deux derniers libellés sont les textes anglais des clés i18n
+#: « Deploy - Call infrastructure » et « Call infra - Install on a host
+#: (coturn, ntfy) » ; lancée sur cette machine, elle pose le binaire.
+NTFY_DEPLOY_ENTRY = (
+    "TODO › Deploy › Call infrastructure › Install on a host (coturn, ntfy),"
+    " on this machine"
+)
 
 #: L'utilisateur ntfy du téléphone du banc et le libellé de son jeton.
 NTFY_PHONE_USER = ntfy_mobile.phone_user("bench")

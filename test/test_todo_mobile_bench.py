@@ -1956,7 +1956,7 @@ class TestNtfy(Base):
         self.poser_yml()
         with self.assertRaises(mb.BenchError) as e:
             srv.ensure_access(self.p, {}, run=run, which=lambda nom: None)
-        self.assertIn("Install NTFY", str(e.exception))
+        self.assertIn(srv.NTFY_DEPLOY_ENTRY, str(e.exception))
         self.assertEqual(run.calls, [])
 
     # ── Paquet d'autorités d'Odoo ────────────────────────────────────────
@@ -2014,8 +2014,19 @@ class TestNtfy(Base):
         popen = CountingPopen()
         with self.assertRaises(mb.BenchError) as e:
             self.demarrer(popen, which=lambda nom: None)
-        self.assertIn("Deploy - Install NTFY notification server", str(e.exception))
+        self.assertIn(srv.NTFY_DEPLOY_ENTRY, str(e.exception))
         self.assertEqual(popen.calls, [])
+
+    def test_the_deploy_entry_names_the_menu_that_installs_ntfy(self):
+        """L'entrée nommée suit les libellés anglais du menu Deploy : le
+        sous-menu Call infrastructure et son choix d'installation."""
+        from script.todo.todo_i18n import TRANSLATIONS
+
+        menu = TRANSLATIONS["Deploy - Call infrastructure"]["en"]
+        choix = TRANSLATIONS["Call infra - Install on a host (coturn, ntfy)"]["en"]
+        self.assertTrue(menu.endswith("Deploy - Call infrastructure"), menu)
+        self.assertIn(f"Call infrastructure › {choix}", srv.NTFY_DEPLOY_ENTRY)
+        self.assertNotIn("NTFY notification server", srv.NTFY_DEPLOY_ENTRY)
 
     def test_start_ntfy_without_the_certificate_spawns_nothing(self):
         popen = CountingPopen()
