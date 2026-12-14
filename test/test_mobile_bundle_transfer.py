@@ -536,17 +536,42 @@ class TestLeScriptDeConstruction(unittest.TestCase):
         "exit 0\n"
     )
 
-    def _lancer(self, mobile_app_dir=None, creer=()):
+    # Le script de l'application que la garde des outils hôtes interroge.
+    # Celui des tests répond par `--print-path` un chemin qui n'existe pas :
+    # l'outil manque toujours.
+    SCRIPT_OUTILS = "android/tools/build-host-protoc.sh"
+    FAUX_SCRIPT_OUTILS = (
+        "#!/bin/sh\n"
+        '[ "$1" = "--print-path" ] || exit 2\n'
+        'echo "$PWD/cache-absent/${2:-protoc}"\n'
+    )
+
+    def _lancer(self, mobile_app_dir=None, creer=(), outils_requis=()):
         """Lance le script dans une racine temporaire.
 
-        `creer` liste les répertoires à créer sous la racine. Rend la racine,
-        le résultat de `subprocess.run` et les lignes du journal du faux npm.
-        Sans `mobile_app_dir`, la variable est retirée de l'environnement.
+        `creer` liste les répertoires à créer sous la racine, `outils_requis`
+        ceux, parmi eux, dont l'application exige un outil hôte absent. Rend
+        la racine, le résultat de `subprocess.run` et les lignes du journal
+        du faux npm. Sans `mobile_app_dir`, la variable est retirée de
+        l'environnement.
         """
         racine = Path(tempfile.mkdtemp()).resolve()
         self.addCleanup(shutil.rmtree, racine, True)
         for chemin in creer:
             (racine / chemin).mkdir(parents=True)
+        for chemin in outils_requis:
+            script_outils = racine / chemin / self.SCRIPT_OUTILS
+            script_outils.parent.mkdir(parents=True)
+            script_outils.write_text(self.FAUX_SCRIPT_OUTILS, encoding="utf-8")
+        # Les bibliothèques que compile_and_run.sh source depuis la racine.
+        source = Path(__file__).resolve().parents[1]
+        for lib in [
+            source / "script/install/lib_non_interactive.sh",
+            *sorted((source / "script/mobile").glob("lib_*.sh")),
+        ]:
+            cible = racine / lib.relative_to(source)
+            cible.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(lib, cible)
         outils = racine / "outils"
         outils.mkdir()
         npm = outils / "npm"
@@ -567,6 +592,7 @@ class TestLeScriptDeConstruction(unittest.TestCase):
             ["bash", str(script)],
             cwd=racine,
             env=env,
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             timeout=60,
@@ -596,6 +622,29 @@ class TestLeScriptDeConstruction(unittest.TestCase):
             f"Application : {racine}/{defaut} (hors git)",
             resultat.stdout.splitlines()[0],
         )
+
+    def test_la_garde_des_outils_hotes_verifie_le_depot_choisi(self):
+        """La garde interroge l'application que MOBILE_APP_DIR nomme, pas le
+        dépôt par défaut : un outil absent de l'une arrête avant npm, un
+        outil absent de l'autre ne change rien."""
+        defaut = "mobile/erplibre_home_mobile"
+        racine, resultat, lignes = self._lancer(
+            "{racine}/app", creer=("app", defaut), outils_requis=("app",)
+        )
+        sortie = resultat.stdout + resultat.stderr
+        self.assertEqual(1, resultat.returncode, sortie)
+        self.assertEqual([], lignes)
+        self.assertIn("cache-absent/", sortie)
+        self.assertIn(f"{racine}/app/{self.SCRIPT_OUTILS}", sortie)
+
+        racine, resultat, lignes = self._lancer(
+            "{racine}/app", creer=("app", defaut), outils_requis=(defaut,)
+        )
+        sortie = resultat.stdout + resultat.stderr
+        self.assertNotIn("cache-absent", sortie)
+        self.assertTrue(lignes, sortie)
+        for ligne in lignes:
+            self.assertTrue(ligne.startswith(f"{racine}/app "), ligne)
 
     def test_un_mobile_app_dir_absent_est_refuse(self):
         racine, resultat, lignes = self._lancer("{racine}/absent")

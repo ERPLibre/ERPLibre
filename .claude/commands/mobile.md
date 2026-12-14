@@ -108,6 +108,16 @@ npx cap open android     # Ouvrir Android Studio
   répondeur STUN `script/todo/mobile_bench_stun.py` et pair web d'appel
   `script/todo/mobile_bench_callpeer.py` ; mode d'emploi dans
   `script/todo/README.md`
+- **Compilation native et protoc hôte** : un sentencepiece qui récupère
+  protobuf exige un `protoc` construit pour l'hôte, dans la version exacte
+  qu'il récupère. `android/tools/build-host-protoc.sh` le construit une fois
+  par machine dans `~/.cache/erplibre/protoc-<version>/`, partagé par tous les
+  worktrees ; `--print-path` en donne le chemin (vide : aucun requis), que
+  Gradle lit. Depuis la racine d'ERPLibre, `./mobile/compile_and_run.sh` le
+  vérifie avant tout (`script/mobile/lib_host_protoc.sh`) et propose de le
+  construire ; sans terminal, il s'arrête avec la commande. Jamais le
+  `protobuf-compiler` du système, d'une autre version.
+  `BUNDLE_SKIP_WHISPER=1` saute toute la compilation native
 
 ---
 

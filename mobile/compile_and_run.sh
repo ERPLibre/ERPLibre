@@ -49,6 +49,14 @@
 #
 #   BUNDLE_SKIP_WHISPER=1 ./mobile/compile_and_run.sh
 #
+# A sentencepiece that fetches protobuf needs a host protoc for the native
+# build. Before step 1, the script asks the app's
+# android/tools/build-host-protoc.sh for it (script/mobile/lib_host_protoc.sh):
+# when it is missing, a terminal gets the question « Construire le protoc
+# hôte maintenant ? [o/N] »; no, no terminal or EL_NON_INTERACTIVE=1 stop
+# with the command to run. One build serves every checkout, from
+# ~/.cache/erplibre/protoc-<version>/. BUNDLE_SKIP_WHISPER=1 skips the check.
+#
 # ── 4. Strip ABI variants ────────────────────────────────────────────────
 # By default the APK only ships arm64-v8a (modern phones — saves ~50%
 # of the native libs section). Set ALL_ABIS=1 to package every ABI
@@ -169,6 +177,13 @@ for argument in "$@"; do
 done
 
 WORKSPACE="$(pwd)"
+
+# Le protoc hôte se règle AVANT les minutes du bundle web : une compilation
+# native qui en manque n'échouerait qu'à l'étape Gradle (section 3 de
+# l'en-tête).
+. ./script/install/lib_non_interactive.sh
+. ./script/mobile/lib_host_protoc.sh
+el_host_protoc_ready "${APP_DIR}" || exit 1
 
 cd "${APP_DIR}" || exit 1
 echo "Application : $(pwd) ($(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo 'hors git'))"

@@ -790,6 +790,15 @@ class BancDeScript(unittest.TestCase):
                 RACINE / "mobile" / self.SCRIPT,
                 racine / "mobile" / self.SCRIPT,
             )
+            # Les bibliothèques que compile_and_run.sh source. Sans
+            # android/tools/build-host-protoc.sh dans l'application factice,
+            # la garde du protoc hôte passe sans rien dire.
+            for lib in (
+                "script/install/lib_non_interactive.sh",
+                "script/mobile/lib_host_protoc.sh",
+            ):
+                (racine / lib).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy(RACINE / lib, racine / lib)
             bouchons = [
                 racine / "bin" / "npm",
                 racine / "bin" / "npx",
