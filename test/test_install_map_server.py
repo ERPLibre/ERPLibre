@@ -9,6 +9,7 @@ que de leur environnement, et on les joue dans un bac a sable. Rien n'est
 telecharge ni installe ici.
 """
 
+import hashlib
 import json
 import os
 import re
@@ -661,6 +662,133 @@ class TestBuildTiles(unittest.TestCase):
         self.assertNotIn("releases/latest", texte)
         self.assertIn('PLANETILER_VERSION="v0.10.2"', texte)
         self.assertIn("openjdk-21-jre-headless", texte)
+
+
+class TestMd5(unittest.TestCase):
+    """L'extrait téléchargé est comparé au .md5 publié à côté de lui."""
+
+    URL = "https://download.example.org/zone-latest.osm.pbf"
+    PBF = "extrait de zone factice"
+    # telecharger simulé : le .md5 rend FAUX_MD5 (absent : échec, comme un
+    # 404), puis FAUX_MD5_ENSUITE dès la seconde demande s'il est donné ;
+    # l'extrait rend FAUX_PBF ; chaque URL demandée est notée.
+    BOUCHON = r"""
+telecharger() {
+  local sortie="" url=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      -o) sortie="$2"; shift 2 ;;
+      --retry) shift 2 ;;
+      -*) shift ;;
+      *) url="$1"; shift ;;
+    esac
+  done
+  echo "$url" >>"$JOURNAL"
+  case "$url" in
+    *.md5)
+      [ -n "${FAUX_MD5+x}" ] || return 22
+      if [ -n "${FAUX_MD5_ENSUITE+x}" ] && [ "$(grep -c '[.]md5$' "$JOURNAL")" -ge 2 ]; then
+        printf '%s\n' "$FAUX_MD5_ENSUITE" >"$sortie"
+      else
+        printf '%s\n' "$FAUX_MD5" >"$sortie"
+      fi
+      ;;
+    *) printf '%s' "$FAUX_PBF" >"$sortie" ;;
+  esac
+}
+"""
+
+    def setUp(self):
+        self._dossier = tempfile.TemporaryDirectory()
+        self.journal = os.path.join(self._dossier.name, "journal")
+        self.pbf = os.path.join(self._dossier.name, "zone", "zone.osm.pbf")
+        os.makedirs(os.path.dirname(self.pbf))
+
+    def tearDown(self):
+        self._dossier.cleanup()
+
+    def _telecharge(self, **changements):
+        env = {
+            "JOURNAL": self.journal,
+            "MAP_PBF_URL": self.URL,
+            "FAUX_PBF": self.PBF,
+        }
+        env.update(changements)
+        return jouer(
+            ["fetch_md5", "download_pbf"],
+            self.BOUCHON + 'download_pbf "$PBF"\n',
+            dict(env, PBF=self.pbf),
+        )
+
+    def _demandes(self):
+        with open(self.journal) as flux:
+            return flux.read().splitlines()
+
+    def _reste(self):
+        return sorted(os.listdir(os.path.dirname(self.pbf)))
+
+    def test_une_somme_juste_installe_l_extrait(self):
+        somme = hashlib.md5(self.PBF.encode()).hexdigest()
+        fait = self._telecharge(FAUX_MD5=somme.upper() + "  zone-latest.osm.pbf")
+        self.assertEqual(fait.returncode, 0, fait.stderr)
+        with open(self.pbf) as flux:
+            self.assertEqual(flux.read(), self.PBF)
+        self.assertEqual(self._reste(), ["zone.osm.pbf"])
+        self.assertEqual(self._demandes(), [self.URL + ".md5", self.URL])
+        self.assertNotIn("non vérifiée", fait.stdout + fait.stderr)
+
+    def test_une_somme_fausse_retente_une_fois_puis_refuse(self):
+        with open(self.pbf, "w") as flux:
+            flux.write("extrait précédent")
+        fait = self._telecharge(FAUX_MD5="0" * 32 + "  zone-latest.osm.pbf")
+        self.assertNotEqual(fait.returncode, 0)
+        self.assertIn("md5", fait.stderr)
+        self.assertEqual(self._demandes().count(self.URL), 2)
+        self.assertEqual(self._demandes().count(self.URL + ".md5"), 2)
+        with open(self.pbf) as flux:
+            self.assertEqual(flux.read(), "extrait précédent")
+        self.assertEqual(self._reste(), ["zone.osm.pbf"])
+
+    def test_une_somme_fausse_puis_juste_installe_l_extrait(self):
+        """Un extrait « -latest » remplacé entre son .md5 et lui : le couple
+        retenté, .md5 compris, concorde."""
+        with open(self.pbf, "w") as flux:
+            flux.write("extrait précédent")
+        somme = hashlib.md5(self.PBF.encode()).hexdigest()
+        fait = self._telecharge(
+            FAUX_MD5="0" * 32 + "  zone-latest.osm.pbf",
+            FAUX_MD5_ENSUITE=somme + "  zone-latest.osm.pbf",
+        )
+        self.assertEqual(fait.returncode, 0, fait.stderr)
+        self.assertEqual(
+            self._demandes(), [self.URL + ".md5", self.URL, self.URL + ".md5", self.URL]
+        )
+        self.assertIn("essai 1 sur 2", fait.stdout)
+        with open(self.pbf) as flux:
+            self.assertEqual(flux.read(), self.PBF)
+        self.assertEqual(self._reste(), ["zone.osm.pbf"])
+
+    def test_sans_md5_publie_le_dit_et_continue(self):
+        fait = self._telecharge()
+        self.assertEqual(fait.returncode, 0, fait.stderr)
+        self.assertIn("non vérifiée", fait.stdout + fait.stderr)
+        self.assertEqual(self._reste(), ["zone.osm.pbf"])
+
+    def test_un_md5_illisible_compte_comme_absent(self):
+        fait = self._telecharge(FAUX_MD5="<html>")
+        self.assertEqual(fait.returncode, 0, fait.stderr)
+        self.assertIn("non vérifiée", fait.stdout + fait.stderr)
+        self.assertEqual(self._reste(), ["zone.osm.pbf"])
+
+    def test_le_flux_principal_passe_par_download_pbf(self):
+        corps = extraire_fonction("main")
+        self.assertIn('download_pbf "$pbf"', corps)
+        self.assertNotIn("telecharger", corps)
+        self.assertNotIn("MAP_PBF_URL", corps)
+        # download_pbf télécharge par telecharger, restreint à https, jamais
+        # par curl directement.
+        for ligne in extraire_fonction("download_pbf").splitlines():
+            self.assertNotIn("curl", ligne)
 
 
 class TestSyntaxe(unittest.TestCase):
