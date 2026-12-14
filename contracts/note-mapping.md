@@ -149,7 +149,7 @@ the row), `record.unlink` by `unlink:<note id>`:
 |-----------------|----------------------|
 | `track.upload`  | Finds the record by `client_uuid`, writes it, or creates one |
 | `track.delete`  | Finds the record by `client_uuid` and unlinks it |
-| `record.unlink` | Finds the task or lead by id, or by its client marker after the create quiet window, archived included, and unlinks it; a refusal stays blocked |
+| `record.unlink` | Finds the task or lead by id, or by its client marker after the create quiet window, archived included, and unlinks it; a refusal stays blocked. The marker search (`create_uid` = the session user, `description ilike`) unlinks only when exactly one record holds the exact block `<small>erplibre-mobile:{client_uuid}</small>` and was created between the send and the end of the quiet window (5 min clock gap allowed); several, or none passing, stay blocked; no match ends the row |
 
 **Values written** (`geoTrackValues`, `create` and `write`):
 
