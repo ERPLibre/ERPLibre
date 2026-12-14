@@ -1,3 +1,4 @@
+#!/usr/bin/env bash
 # Fragment à sourcer depuis la racine d'ERPLibre :
 #
 #     . ./script/manifest/manifest_revision.sh

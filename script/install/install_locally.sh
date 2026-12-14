@@ -1,3 +1,4 @@
+#!/usr/bin/env bash
 . ./env_var.sh
 EL_USER=${USER}
 EL_HOME=$PWD
@@ -37,11 +38,10 @@ el_non_interactive_env
 . ./script/install/S390x/lib_lowmem.sh
 export WITH_POETRY_INSTALLATION=1
 
-# Verbosité de l'installation Poetry. « -q » a été retiré du défaut : dans Cleo,
-# le mode silencieux coupe AUSSI la sortie d'erreur. Mesuré — « poetry -q
+# Verbosité de l'installation Poetry. Le défaut ne passe pas « -q » : dans
+# Cleo, le mode silencieux coupe AUSSI la sortie d'erreur — « poetry -q
 # commande-inexistante » rend 1 sans imprimer un caractère, quand la même sans
-# « -q » nomme le problème. Un échec devenait donc parfaitement muet, et c'est
-# pour cela qu'il avait fallu ajouter un rejeu de diagnostic plus bas.
+# « -q » nomme le problème. Avec « -q », un échec serait parfaitement muet.
 # La verbosité par défaut de Poetry tient en une ligne par paquet.
 if [[ "${EL_VERBOSE:-0}" == "1" ]]; then
     POETRY_VERBOSE="-vvv"

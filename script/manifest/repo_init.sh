@@ -1,3 +1,4 @@
+#!/usr/bin/env bash
 # Fragment à sourcer depuis la racine d'ERPLibre :
 #
 #     . ./script/manifest/repo_init.sh
