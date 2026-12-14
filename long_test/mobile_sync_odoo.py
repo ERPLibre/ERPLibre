@@ -47,8 +47,15 @@ VERSIONS = (16, 17, 18)
 MODULES = ("project", "crm", "account", "calendar")
 # Sans démo, le plan comptable générique est un module à part en 16 ; en 17
 # et 18, account le porte et la post-installation le charge.
-MODULES_EN_PLUS = {16: ("l10n_generic_coa",)}
-HARNESS_API = 1
+# Le module de chat vit dans le dépôt d'addons d'ERPLibre, présent sur le
+# chemin d'addons de la 18 seulement.
+MODULES_EN_PLUS = {
+    16: ("l10n_generic_coa",),
+    18: ("erplibre_mobile_chat",),
+}
+DEPOT_ADDONS_ERPLIBRE = "ERPLibre_erplibre_addons"
+MODULE_CHAT = "erplibre_mobile_chat"
+HARNESS_API = 8
 NODE_MINIMUM = 22
 # Le fuseau de l'administrateur des bases ET des tests : une date d'Odoo 16
 # (Date) se lit en jour local, et un écart des deux ferait glisser les jours.
@@ -100,6 +107,108 @@ env["res.users"].create(
         "groups_id": [(6, 0, groupes)],
     }
 )
+# Les réglages de chaque utilisateur interne existent d'avance : créés à la
+# demande (authentification, chat), deux requêtes simultanées qui les
+# créent toutes deux butent sur l'unicité de res.users.settings. Le modèle
+# et _find_or_create_for_user sont dans mail en 16, dans base en 17 et 18.
+for interne in env["res.users"].search([("share", "=", False)]):
+    env["res.users.settings"]._find_or_create_for_user(interne)
+env.cr.commit()
+"""
+
+
+# La partie du chat, ajoutée pour la 18 seulement : les clés des gabarits de
+# la 16 et de la 17 ne la voient pas.
+POST_INSTALLATION_CHAT = """
+# Le second utilisateur du chat et un canal de groupe où il parle avec
+# l'administrateur et inbox_user. Le gabarit se construit une fois et les courses le
+# copient : la création est idempotente.
+admin = env.ref("base.user_admin")
+utilisateur = env["res.users"].search([("login", "=", "chat_user")])
+if not utilisateur:
+    utilisateur = env["res.users"].create(
+        {
+            "name": "MS Chat",
+            "login": "chat_user",
+            "password": "chat_user",
+            "tz": FUSEAU,
+            "groups_id": [(6, 0, [env.ref("base.group_user").id])],
+        }
+    )
+# Le destinataire de la boîte de réception : un utilisateur interne notifié
+# dans Odoo, avec une adresse (une mention de canal ne notifie qu'un
+# partenaire qui en a une), utilisateur de project pour répondre sur une
+# tâche. Un seul fichier de tests le prend : ses réglages ne bougent sous
+# aucun autre.
+boite = env["res.users"].search([("login", "=", "inbox_user")])
+if not boite:
+    boite = env["res.users"].create(
+        {
+            "name": "MS Boite",
+            "login": "inbox_user",
+            "password": "inbox_user",
+            "email": "ms-inbox@example.com",
+            "tz": FUSEAU,
+            # Le groupe seul ne la change pas à la création : écrite, elle
+            # met l'utilisateur dans le groupe (inverse)
+            "notification_type": "inbox",
+            "groups_id": [
+                (
+                    6,
+                    0,
+                    [
+                        env.ref("base.group_user").id,
+                        env.ref("project.group_project_user").id,
+                        env.ref("mail.group_mail_notification_type_inbox").id,
+                    ],
+                )
+            ],
+        }
+    )
+inbox = env.ref("mail.group_mail_notification_type_inbox")
+if boite.notification_type != "inbox" or inbox not in boite.groups_id:
+    raise Exception("inbox_user : notification %s" % boite.notification_type)
+attendus = {
+    admin.partner_id.id,
+    utilisateur.partner_id.id,
+    boite.partner_id.id,
+}
+# Créé par l'administrateur : create() ajoute l'utilisateur courant, qui
+# serait sinon le superutilisateur du shell. Aucun message « a rejoint »
+# n'est posté : chat_user démarre sans non-lu.
+canal = env["discuss.channel"].search(
+    [("name", "=", "ms chat"), ("channel_type", "=", "group")], limit=1
+)
+if not canal:
+    canal = (
+        env["discuss.channel"]
+        .with_user(admin)
+        .create(
+            {
+                "name": "ms chat",
+                "channel_type": "group",
+                "channel_partner_ids": [(4, utilisateur.partner_id.id)],
+            }
+        )
+        .sudo()
+    )
+canal.sudo().add_members(
+    partner_ids=list(attendus), post_joined_message=False
+)
+canal.sudo().channel_member_ids.filtered(
+    lambda m: m.partner_id.id not in attendus
+).unlink()
+presents = set(canal.sudo().channel_member_ids.mapped("partner_id").ids)
+if presents != attendus:
+    raise Exception("membres du canal ms chat : %s != %s" % (presents, attendus))
+# chat_user et inbox_user arrivent après les réglages du commun : les leurs
+# d'avance aussi
+env["res.users.settings"]._find_or_create_for_user(utilisateur)
+env["res.users.settings"]._find_or_create_for_user(boite)
+# Les clés VAPID tirées d'avance : deux requêtes qui les tirent en même
+# temps sur une base qui n'en a pas créent toutes deux le paramètre, et la
+# seconde bute sur l'unicité de sa clé
+env["mail.push.device"].get_web_push_vapid_public_key()
 env.cr.commit()
 """
 
@@ -119,7 +228,15 @@ class VersionOdoo:
     @property
     def addons_path(self):
         base = self.odoo_bin.parent
-        return f"{base / 'addons'},{base / 'odoo' / 'addons'}"
+        chemins = [str(base / "addons"), str(base / "odoo" / "addons")]
+        if self.version >= 18:
+            chemins.append(str(self.addons_erplibre))
+        return ",".join(chemins)
+
+    @property
+    def addons_erplibre(self):
+        """Le dépôt d'addons d'ERPLibre de cette version."""
+        return self.odoo_bin.parent.parent / "addons" / DEPOT_ADDONS_ERPLIBRE
 
     @property
     def gabarit(self):
@@ -320,21 +437,52 @@ def supprimer_base(nom, executer=subprocess.run):
 # ─── Gabarits ─────────────────────────────────────────────────────────────
 
 
-def cle_gabarit(version_odoo, executer=subprocess.run):
-    """La clé d'un gabarit : révision d'Odoo, modules, post-installation.
-    Une seule de ces trois qui change, et le gabarit se reconstruit."""
-    revision = executer(
-        ["git", "-C", str(version_odoo.odoo_bin.parent), "rev-parse", "HEAD"],
+def _revision(depot, executer):
+    """La révision HEAD du dépôt git `depot`."""
+    return executer(
+        ["git", "-C", str(depot), "rev-parse", "HEAD"],
         capture_output=True,
         text=True,
         check=False,
     ).stdout.strip()
+
+
+def _empreinte_dossier(dossier):
+    """Chemins triés et contenus d'un dossier : change dès qu'un fichier
+    change, y compris non commité. "" si le dossier n'existe pas."""
+    condense = hashlib.sha256()
+    for fichier in sorted(Path(dossier).rglob("*")):
+        if fichier.is_file() and "__pycache__" not in fichier.parts:
+            condense.update(str(fichier.relative_to(dossier)).encode())
+            condense.update(fichier.read_bytes())
+    return condense.hexdigest()
+
+
+def post_installation(version):
+    """Le script de post-installation de la version : le commun, puis le
+    chat à partir de la 18."""
+    if version >= 18:
+        return POST_INSTALLATION + POST_INSTALLATION_CHAT
+    return POST_INSTALLATION
+
+
+def cle_gabarit(version_odoo, executer=subprocess.run):
+    """La clé d'un gabarit : révision d'Odoo, modules, post-installation.
+    Une seule de ces trois qui change, et le gabarit se reconstruit. En 18,
+    la révision du dépôt d'addons d'ERPLibre et le contenu du module de chat
+    en font partie."""
+    revision = _revision(version_odoo.odoo_bin.parent, executer)
+    if version_odoo.version >= 18:
+        revision += "\n" + _revision(version_odoo.addons_erplibre, executer)
+        revision += "\n" + _empreinte_dossier(
+            version_odoo.addons_erplibre / MODULE_CHAT
+        )
     empreinte = hashlib.sha256(
         "\n".join(
             [
                 revision,
                 ",".join(version_odoo.modules),
-                POST_INSTALLATION,
+                post_installation(version_odoo.version),
                 FUSEAU,
             ]
         ).encode()
@@ -351,10 +499,19 @@ def cle_posee(nom, executer=subprocess.run):
     )
 
 
-def config_odoo(version_odoo, base, port, port_gevent, repertoire):
+def config_odoo(
+    version_odoo, base, port, port_gevent, repertoire, port_smtp=None
+):
     """Le fichier de configuration d'un serveur de test : un seul processus
     sans cron (rien ne touche les données des tests dans leur dos), sur
-    127.0.0.1, sa base seule, le cœur d'Odoo seul dans l'addons_path."""
+    127.0.0.1, sa base seule, le cœur d'Odoo seul dans l'addons_path.
+
+    Le SMTP vise 127.0.0.1:port_smtp, un port où rien n'écoute (port_libre
+    par défaut) : un courriel qu'Odoo envoie après le commit échoue aussitôt
+    et son mail.mail reste, en exception, au lieu de partir par un serveur
+    de courriel de l'hôte et d'être supprimé une fois envoyé."""
+    if port_smtp is None:
+        port_smtp = port_libre()
     return "\n".join(
         [
             "[options]",
@@ -367,6 +524,8 @@ def config_odoo(version_odoo, base, port, port_gevent, repertoire):
             f"http_port = {port}",
             f"gevent_port = {port_gevent}",
             f"longpolling_port = {port_gevent}",
+            "smtp_server = 127.0.0.1",
+            f"smtp_port = {port_smtp}",
             "workers = 0",
             "max_cron_threads = 0",
             "list_db = False",
@@ -454,7 +613,7 @@ def _installer_gabarit(version_odoo, base, executer):
         )
     script = (
         f"VERSION = {version_odoo.version}\nFUSEAU = {FUSEAU!r}\n"
-        + POST_INSTALLATION
+        + post_installation(version_odoo.version)
     )
     post = executer(
         [
@@ -602,18 +761,24 @@ def arreter_serveur(serveur, delai=10):
 GARDES = "serveurs.json"
 
 
-def noter_gardes(repertoire, serveurs):
+def noter_gardes(repertoire, serveurs, ntfy=None):
     """Note, dans le répertoire de la course, les serveurs que --garder
-    laisse tourner : la course qui balaiera leurs bases les arrête d'abord."""
-    (Path(repertoire) / GARDES).write_text(
-        json.dumps(
-            [
-                {"pid": s.processus.pid, "base": s.base, "url": s.url}
-                for s in serveurs
-            ],
-            indent=2,
+    laisse tourner : la course qui balaiera leurs bases les arrête d'abord.
+    Le ntfy de la course, quand il y en a un, est noté sous la base du
+    dernier serveur : il s'arrête avec elle."""
+    gardes = [
+        {"pid": s.processus.pid, "base": s.base, "url": s.url}
+        for s in serveurs
+    ]
+    if ntfy is not None and serveurs:
+        gardes.append(
+            {
+                "pid": ntfy.processus.pid,
+                "base": serveurs[-1].base,
+                "url": ntfy.url,
+            }
         )
-    )
+    (Path(repertoire) / GARDES).write_text(json.dumps(gardes, indent=2))
 
 
 def commande_de(pid):

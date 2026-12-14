@@ -7,8 +7,14 @@ import type { Login, Target } from "./harness";
 
 export class OdooAdmin {
 	private uid: number | null = null;
+	private sessionCookie: string | null = null;
 
 	constructor(private target: Target, private user: Login = target.admin) {}
+
+	/** The url of the server this session talks to. */
+	get url(): string {
+		return this.target.url;
+	}
 
 	private async call(service: string, method: string, args: any[]): Promise<any> {
 		const response = await fetch(`${this.target.url}/jsonrpc`, {
@@ -30,6 +36,65 @@ export class OdooAdmin {
 			if (!this.uid) throw new Error(`login refusé pour ${this.user.login} sur ${this.target.url}`);
 		}
 		return this.uid;
+	}
+
+	/** Opens a web session as this user, keeping its session_id cookie for jsonRoute. */
+	async sessionLogin(): Promise<void> {
+		const response = await fetch(`${this.target.url}/web/session/authenticate`, {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({
+				jsonrpc: "2.0", method: "call",
+				params: { db: this.target.database, login: this.user.login, password: this.user.password },
+			}),
+		});
+		const body: any = await response.json();
+		if (body.error || !body.result?.uid) throw new Error(`session refusée pour ${this.user.login} sur ${this.target.url}`);
+		const cookie = response.headers.getSetCookie().map((c) => c.split(";")[0]).find((c) => c.startsWith("session_id="));
+		if (!cookie) throw new Error("pas de cookie session_id");
+		this.sessionCookie = cookie;
+	}
+
+	/** The session_id cookie sessionLogin() keeps, as a Cookie header value. */
+	get cookie(): string {
+		if (!this.sessionCookie) throw new Error("sessionLogin() d'abord");
+		return this.sessionCookie;
+	}
+
+	/** POSTs JSON-RPC params to a route (/mail/message/post, ...) as this user's browser would. */
+	async jsonRoute(path: string, params: Record<string, any> = {}): Promise<any> {
+		if (!this.sessionCookie) throw new Error("sessionLogin() d'abord");
+		const response = await fetch(`${this.target.url}${path}`, {
+			method: "POST",
+			headers: { "Content-Type": "application/json", Cookie: this.sessionCookie },
+			body: JSON.stringify({ jsonrpc: "2.0", method: "call", params }),
+		});
+		const body: any = await response.json();
+		if (body.error) {
+			const data = body.error.data ?? {};
+			throw new Error(`${data.name ?? "Odoo"}: ${data.message ?? body.error.message}`);
+		}
+		return body.result;
+	}
+
+	/**
+	 * GET path (a file: /web/content/<id>, /web/image/<id>) with the Cookie
+	 * given (a session's, as `session_id=…`), no redirect followed: its
+	 * status and its bytes.
+	 */
+	async httpGet(path: string, cookie: string): Promise<{ status: number; bytes: Buffer }> {
+		const response = await fetch(`${this.target.url}${path}`, { headers: { Cookie: cookie }, redirect: "manual" });
+		return { status: response.status, bytes: Buffer.from(await response.arrayBuffer()) };
+	}
+
+	/** A system parameter (ir.config_parameter) as this user reads it, false when it is not set. */
+	getParam(key: string): Promise<string | false> {
+		return this.execute("ir.config_parameter", "get_param", [key]);
+	}
+
+	/** Sets a system parameter (admin only), false removing it; the value it had, false when unset. */
+	setParam(key: string, value: string | false): Promise<string | false> {
+		return this.execute("ir.config_parameter", "set_param", [key, value]);
 	}
 
 	/** model.method(*args, **kwargs) as this user. */

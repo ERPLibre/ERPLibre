@@ -272,7 +272,7 @@ class Descente(descente.Descente):
         }
         # La clé publique doit être un FICHIER sur le parent : « --sshkeys »
         # n'accepte pas la clé en ligne.
-        pub = cle_publique()
+        pub = cle_publique(creer=not self.dry_run)
         if pub and not self.dry_run:
             with open(pub, encoding="utf-8") as fh:
                 contenu = fh.read().strip()

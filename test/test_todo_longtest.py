@@ -856,21 +856,71 @@ class TestLEtage1SIdentifiePasParSonNom(unittest.TestCase):
         self.vrai_uuid = moteur.Descente.__dict__["uuid_libvirt"]
         self.addCleanup(setattr, deep_proxmox.subprocess, "run", self.vrai_run)
         self.addCleanup(setattr, moteur.Descente, "uuid_libvirt", self.vrai_uuid)
+        # La socket répond sans sudo : la forme d'argv ne dépend plus du
+        # poste qui lance le test.
+        patch = mock.patch.object(
+            moteur.qemu_privilege, "needs_sudo", return_value=False
+        )
+        patch.start()
+        self.addCleanup(patch.stop)
         self.lances = []
+        self.argvs = []
 
     def _virsh(self, dominfo=0, erreur="error: failed to get domain 'x'"):
         import types
 
         def faux(argv, **kw):
+            self.argvs.append(list(argv))
             self.lances.append(" ".join(argv[2:]))
             code = dominfo if "dominfo" in argv else 0
             return types.SimpleNamespace(
                 returncode=code,
-                stdout="",
+                stdout="default\niso\n" if "pool-list" in argv else "",
                 stderr=erreur if code else "",
             )
 
         self.dp.subprocess.run = faux
+
+    def _verbes(self):
+        # Le « sh -c » du retrait des réservations DHCP n'est pas un virsh.
+        return [
+            (argv[argv.index("qemu:///system") + 1], argv)
+            for argv in self.argvs
+            if argv[:2] != ["sh", "-c"]
+        ]
+
+    def test_destroy_and_undefine_target_the_checked_uuid(self):
+        """Entre la vérification et le geste, le nom peut changer de
+        machine : viser l'UUID vérifié ferme cette fenêtre."""
+        self._virsh()
+        self.moteur.Descente.uuid_libvirt = staticmethod(lambda nom: "LE-NOTRE")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.dp.detruire_etage1(None, "deep-pve-1", attendu="LE-NOTRE")
+        gestes = {v: a for v, a in self._verbes() if v in ("destroy", "undefine")}
+        self.assertEqual({"destroy", "undefine"}, set(gestes))
+        for argv in gestes.values():
+            self.assertIn("LE-NOTRE", argv)
+            self.assertNotIn("deep-pve-1", argv)
+
+    def test_an_old_report_still_targets_the_name(self):
+        self._virsh()
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.dp.detruire_etage1(None, "deep-pve-1")
+        gestes = [a for v, a in self._verbes() if v == "undefine"]
+        self.assertIn("deep-pve-1", gestes[0])
+
+    def test_pools_are_refreshed_before_the_undefine(self):
+        """Un disque posé hors libvirt (sous root) n'est un volume qu'après
+        relecture de son pool : sans elle, --remove-all-storage le laisse,
+        en root 0600, hors de portée de l'utilisateur."""
+        self._virsh()
+        self.moteur.Descente.uuid_libvirt = staticmethod(lambda nom: "LE-NOTRE")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.dp.detruire_etage1(None, "deep-pve-1", attendu="LE-NOTRE")
+        verbes = [(v, a[-1]) if v == "pool-refresh" else v for v, a in self._verbes()]
+        self.assertIn(("pool-refresh", "default"), verbes)
+        self.assertIn(("pool-refresh", "iso"), verbes)
+        self.assertLess(verbes.index(("pool-refresh", "iso")), verbes.index("undefine"))
 
     def test_a_homonym_with_another_uuid_is_left_alone(self):
         self._virsh()
@@ -921,6 +971,58 @@ class TestLEtage1SIdentifiePasParSonNom(unittest.TestCase):
             res = self.dp.detruire_etage1(None, "deep-pve-1", attendu="LE-NOTRE")
         self.assertFalse(res)
         self.assertFalse([c for c in self.lances if "/var/log/libvirt" in c])
+
+    def test_no_sudo_when_the_socket_answers(self):
+        """Le groupe libvirt actif suffit à lire, détruire et retirer : aucun
+        argv ne porte sudo, et chacun vise qemu:///system explicitement —
+        implicite, l'utilisateur interrogerait qemu:///session, vide."""
+        self._virsh()
+        self.moteur.Descente.uuid_libvirt = staticmethod(lambda nom: "LE-NOTRE")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.dp.detruire_etage1(None, "deep-pve-1", attendu="LE-NOTRE")
+        self.assertTrue(self.argvs)
+        # Le retrait des réservations DHCP passe par un « sh -c » : son
+        # script porte les mêmes virsh, sans sudo non plus.
+        for argv in self.argvs:
+            if argv[:2] == ["sh", "-c"] and "domiflist" in argv[2]:
+                self.assertNotIn("sudo", argv[2])
+                self.assertIn("virsh --connect qemu:///system domiflist", argv[2])
+                continue
+            if argv[:2] == ["sh", "-c"]:
+                # L'effacement des journaux : sa lecture des domaines se
+                # passe de sudo ; seul l'effacement, dans un dossier de root,
+                # le garde.
+                self.assertIn("virsh --connect qemu:///system list", argv[2])
+                self.assertNotIn("sudo virsh", argv[2])
+                continue
+            self.assertNotIn("sudo", argv)
+            self.assertEqual(argv[:3], ["virsh", "--connect", "qemu:///system"])
+
+    def test_sudo_only_when_the_socket_refuses(self):
+        """Sans la socket, sudo revient — « -n » sur la lecture, qui ne doit
+        jamais attendre de mot de passe, et sur tout geste sans terminal."""
+        self._virsh()
+        self.moteur.Descente.uuid_libvirt = staticmethod(lambda nom: "LE-NOTRE")
+        with (
+            mock.patch.object(moteur.qemu_privilege, "needs_sudo", return_value=True),
+            mock.patch.object(moteur.sys, "stdin", mock.Mock(isatty=lambda: True)),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            self.dp.detruire_etage1(None, "deep-pve-1", attendu="LE-NOTRE")
+        par_verbe = {
+            argv[argv.index("qemu:///system") + 1]: argv[:2]
+            for argv in self.argvs
+            if argv[:2] != ["sh", "-c"]
+        }
+        (script,) = [
+            argv[2]
+            for argv in self.argvs
+            if argv[:2] == ["sh", "-c"] and "domiflist" in argv[2]
+        ]
+        self.assertTrue(script.startswith("for r in $(sudo virsh --connect"), script)
+        self.assertEqual(par_verbe["dominfo"], ["sudo", "-n"])
+        self.assertEqual(par_verbe["destroy"], ["sudo", "virsh"])
+        self.assertEqual(par_verbe["undefine"], ["sudo", "virsh"])
 
     def test_an_old_report_without_a_uuid_says_so(self):
         """On procède alors par le nom, faute de mieux — mais on le DIT,
@@ -1331,6 +1433,27 @@ class TestLeMenuDesDeuxTests(unittest.TestCase):
         self.assertEqual(set(moteur.SCRIPTS), set(SCRIPTS_DESCENTE))
         self.assertLessEqual(set(SCRIPTS_DESCENTE), set(SCRIPTS_DEFAISABLES))
         self.assertIn("install_nixos.py", moteur.SCRIPTS)
+
+    def test_the_call_infra_question_counts_its_vms(self):
+        """Le test de l'infrastructure d'appel crée une VM par course :
+        son avertissement en dit le nombre et nomme chaque scénario, et
+        l'option qui ne lance qu'un moteur, dans les deux langues."""
+        from script.todo import todo_i18n
+
+        avertissement, _q = self.todo._longtest_question("", "call_infra.py")
+        textes = todo_i18n.TRANSLATIONS[avertissement]
+        for langue, nombre in (("en", "nine VMs"), ("fr", "neuf VM")):
+            with self.subTest(langue=langue):
+                texte = textes[langue]
+                self.assertIn(nombre, texte)
+                for mot in (
+                    "Docker",
+                    "Podman",
+                    "migration",
+                    "conteneur",
+                    "--moteur",
+                ):
+                    self.assertIn(mot, texte)
 
     def test_the_host_options_are_built_from_the_host_dict(self):
         self.assertEqual(
@@ -1946,10 +2069,56 @@ class TestDetruireChaqueEtage1(unittest.TestCase):
         moteur.detruire_etage1 = espion
         return appels
 
-    def _lancer(self, dry_run=False):
+    def _lancer(self, dry_run=False, avant=None):
         with contextlib.redirect_stdout(io.StringIO()) as sortie:
-            code = moteur.detruire(self.famille, None, dry_run=dry_run)
+            code = moteur.detruire(
+                self.famille, None, dry_run=dry_run, avant=avant
+            )
         return code, sortie.getvalue()
+
+    def test_the_caller_undoes_its_own_after_the_yes_before_any_vm(self):
+        self._rapport(self.ALPHA)
+        appels = self._espionner_etage1()
+        vu = []
+        code, _ = self._lancer(
+            avant=lambda a_blanc: vu.append(
+                (a_blanc, len(self.questions), len(appels))
+            )
+        )
+        self.assertEqual(code, 0)
+        # Après l'unique confirmation, avant la première VM.
+        self.assertEqual(vu, [(False, 1, 0)])
+
+    def test_a_refused_confirmation_lets_the_caller_undo_nothing(self):
+        self._rapport(self.ALPHA)
+        self._espionner_etage1()
+        import builtins
+
+        builtins.input = lambda prompt="": "non"
+        vu = []
+        code, _ = self._lancer(avant=vu.append)
+        self.assertEqual(code, 1)
+        self.assertEqual(vu, [])
+
+    def test_a_running_descent_lets_the_caller_undo_nothing(self):
+        self._rapport(self.ALPHA)
+        self._espionner_etage1()
+        moteur.autre_descente = lambda: [4242]
+        vu = []
+        code, _ = self._lancer(avant=vu.append)
+        self.assertEqual(code, 1)
+        self.assertEqual(vu, [])
+        self.assertEqual(self.questions, [])
+
+    def test_a_dry_run_lets_the_caller_list_without_asking(self):
+        self._rapport(self.ALPHA)
+        appels = self._espionner_etage1()
+        vu = []
+        code, _ = self._lancer(dry_run=True, avant=vu.append)
+        self.assertEqual(code, 0)
+        self.assertEqual(vu, [True])
+        self.assertEqual(self.questions, [])
+        self.assertEqual(appels, [])
 
     def test_every_level_one_entry_is_destroyed_by_its_uuid(self):
         self._rapport(self.ALPHA, self.BETA)
@@ -1990,7 +2159,8 @@ class TestDetruireChaqueEtage1(unittest.TestCase):
 
     def test_virsh_undefines_each_root_after_checking_its_uuid(self):
         """La vraie detruire_etage1, virsh bouchonné : chaque racine est
-        lue (dominfo, UUID) puis effacée sous SON nom."""
+        lue (dominfo, UUID) puis effacée par l'UUID vérifié : son nom a pu
+        passer à un autre domaine entre-temps."""
         import types
 
         lances = []
@@ -2007,9 +2177,11 @@ class TestDetruireChaqueEtage1(unittest.TestCase):
             }.get(nom, "")
         )
         self._rapport(self.ALPHA, self.BETA)
-        code, texte = self._lancer()
-        effaces = [argv[3] for argv in lances if argv[1:3] == ["virsh", "undefine"]]
-        self.assertEqual(effaces, ["essai-sd-alpha", "essai-sd-beta"])
+        with mock.patch.object(moteur.qemu_privilege, "needs_sudo", return_value=False):
+            code, texte = self._lancer()
+        undefine = ["virsh", "--connect", "qemu:///system", "undefine"]
+        effaces = [argv[4] for argv in lances if argv[:4] == undefine]
+        self.assertEqual(effaces, ["uuid-alpha", "uuid-beta"])
         self.assertEqual(code, 0)
         self.assertIn("2 / 2 défait(s)", texte)
 
@@ -2577,12 +2749,14 @@ class TestLeDefaireLocalNaPasChange(_RapportParLaVraieDescente):
             ("deep-pve-1", "sudo ", "", f"qm destroy {vmid} --purge 1"),
             self.distantes,
         )
+        # Le geste vise l'UUID vérifié, sans sudo quand la socket répond.
         self.assertIn(
             [
-                "sudo",
                 "virsh",
+                "--connect",
+                "qemu:///system",
                 "undefine",
-                "deep-pve-1",
+                "uuid-invente-local",
                 "--nvram",
                 "--remove-all-storage",
             ],

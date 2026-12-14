@@ -310,6 +310,9 @@ class TestUneVmEmuleeNestPasUneMesure(unittest.TestCase):
         self.d.journal = None
         self.d.niveau_courant = 2
         self.d._envoyer_cli = lambda hote: True
+        # Une course réelle dans un HOME sans clé créerait la clé jetable.
+        self.addCleanup(setattr, deep_qemu, "cle_publique", deep_qemu.cle_publique)
+        deep_qemu.cle_publique = lambda *a, **k: ""
 
     def _machine(self, xml, adresse="10.0.0.9"):
         """Chaque test une seule chose : l'attente du bail est bouchonnée ici,
@@ -572,6 +575,10 @@ class TestUnNomPrisNestPasNote(unittest.TestCase):
         self.locales = []
         descente.subprocess.run = lambda argv, *a, **k: self.locales.append(argv)
         deep_qemu.pve.run = self._faux_distant
+        # Sans clé dans le HOME vide, une course réelle créerait la clé
+        # jetable par ssh-keygen : le test n'en donne aucune à ses VM.
+        self.addCleanup(setattr, deep_qemu, "cle_publique", deep_qemu.cle_publique)
+        deep_qemu.cle_publique = lambda *a, **k: ""
         # Les domaines de chaque machine, par alias : ce que « virsh list »
         # y montre, et ce que deploy_qemu refuse de recréer.
         self.domaines = {}

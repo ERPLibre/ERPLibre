@@ -4,7 +4,8 @@ description: >-
   Déploiement ERPLibre : installation de production, installation sans
   question, déploiement distant par SSH (make ssh_*), service systemd,
   nginx et SSL (certbot), DNS Cloudflare, Docker, VM QEMU/KVM et Proxmox,
-  VPN, NTFY, Asterisk, plateformes supportées, et le choix de
+  VPN, NTFY, infrastructure d'appel (coturn, ntfy, Let's Encrypt),
+  Asterisk, plateformes supportées, et le choix de
   l'interpréteur Python (EL_PYTHON_PROVIDER) comme du gestionnaire de
   paquets (EL_PIP_PROVIDER). À charger pour déployer, installer un
   serveur, ou changer de fournisseur Python.
@@ -103,6 +104,8 @@ make docker_build_odoo_18     # docker_build_odoo_<V>, _clean : sans cache
 ## VM et services
 
 - QEMU/KVM : `script/qemu/deploy_qemu.py --list-images`, puis `--dry-run`.
+  Un membre du groupe `libvirt` le lance sans sudo : disque, graine et
+  cache d'images passent par l'API de volumes de libvirt.
   `script/qemu/README.md`.
 - Proxmox VE : `script/proxmox/README.md` (TODO › Execute › Deploy ›
   Proxmox VE).
@@ -110,9 +113,39 @@ make docker_build_odoo_18     # docker_build_odoo_<V>, _clean : sans cache
   OpenConnect, sshuttle), profils en JSON, secrets dans un coffre
   KeePassXC. `script/vpn/README.md`.
 - NTFY : `script/install/install_ntfy.sh`, accès refusé par défaut
-  (`NTFY_PUBLIC=1` le rouvre).
+  (`NTFY_PUBLIC=1` le rouvre). Le menu l'installe par l'infrastructure
+  d'appel (ci-dessous).
 - Asterisk : `script/install/install_asterisk.sh`, sans FreePBX ; ses
   variables sont dans l'en-tête du script.
+
+## Infrastructure d'appel
+
+TODO › Execute › Deploy › Call infrastructure (« Déployer - Infrastructure
+d'appel ») installe sur un hôte, local ou par ssh, les serveurs des appels
+Odoo et des notifications d'ERPLibre Home Mobile : coturn (STUN/TURN) et
+ntfy, par les paquets (Debian, Ubuntu, Arch, sous systemd) ou en conteneurs
+(Docker, Podman, Podman sans root). Le sous-menu branche ou retire un
+serveur Odoo 18 (module optionnel `erplibre_turn`), prépare ntfy pour
+l'app mobile, vérifie (vraie allocation TURN) et désinstalle d'après l'état
+de l'hôte. Le mode production pose nginx devant ntfy, avec un certificat
+fourni ou de Let's Encrypt (refuse de rester sans TLS) ; Let's Encrypt est
+toujours précédé d'un essai certbot `--dry-run`.
+
+- `script/todo/call_infra_menu.py` demande et affiche ;
+  `script/todo/call_infra.py` décide et construit les scripts root, lancés
+  par `sudo` ou ssh ; `script/todo/call_infra_container.py` porte ce qui
+  est propre à Docker et à Podman (images épinglées, fichier compose).
+- Scripts root, réglés par l'environnement que pose l'appelant :
+  `script/install/install_coturn.sh`, `script/install/install_ntfy.sh`,
+  `script/install/install_nginx.sh` (son propre site seulement, défi ACME
+  puis relais https de ntfy) et `script/install/install_certbot.sh` (un
+  certificat pour tous les noms, minuteur de renouvellement).
+- `script/install/erplibre_call_deploy_hook.sh` est posé en crochet de
+  déploiement certbot : au renouvellement, il copie le certificat pour
+  coturn, qui le relit sans redémarrer.
+- Test long, sur des VM jetables : `long_test/call_infra.py --dry-run`
+  (TODO › Execute › Test › Long tests, entrées 22 et 23 ; `--scenario`,
+  `--moteur`, `--detruire`).
 
 ## Plateformes
 

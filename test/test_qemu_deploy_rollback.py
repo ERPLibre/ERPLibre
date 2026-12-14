@@ -45,6 +45,11 @@ class FauxRunner:
         self.rm_leve = rm_leve
         self.cmds = []
 
+    @property
+    def libvirt_sudo(self):
+        """Comme Runner : sudo pour libvirt seulement s'il est permis."""
+        return self.use_sudo
+
     def run(self, cmd, *, privileged=False, check=True, capture=False):
         self.cmds.append((list(cmd), privileged, check))
         if self.rm_leve is not None and cmd[:1] == ["rm"]:
@@ -321,7 +326,7 @@ class LeBlocCouvreDuDisqueAVirtInstall(unittest.TestCase):
         debut = src.index("with Defaire(")
         for appel in (
             "prepare_disk(",
-            "create_blank_disk(disk",
+            "create_blank_disk(",
             "build_seed(",
             "virt_install(args, disk",
         ):
@@ -365,11 +370,11 @@ class BoutEnBout(unittest.TestCase):
     def tearDown(self):
         self._tmp.cleanup()
 
-    def _prepare(self, image, disk, size, runner, force):
+    def _prepare(self, image, disk, size, runner, force, depot=None):
         disk.touch()
 
     @staticmethod
-    def _seed(cfg, hostname, seed, runner, net):
+    def _seed(cfg, hostname, seed, runner, net, depot=None):
         seed.touch()
 
     def _lancer(self, *extra, domaine=False, virt=None):

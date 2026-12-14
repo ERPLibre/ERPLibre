@@ -427,6 +427,9 @@ class LaCourse(unittest.TestCase):
         self.addCleanup(shutil.rmtree, dossier, True)
         course = _course(dossier)
         vus = []
+        # Une clé lisible : sans elle, le user-data et son extrait tombent.
+        cle = os.path.join(dossier, "id_ed25519.pub")
+        Path(cle).write_text("ssh-ed25519 AAAAessai\n", encoding="utf-8")
 
         def faux_run(host, remote, timeout=120):
             if remote in NOEUD:
@@ -440,7 +443,7 @@ class LaCourse(unittest.TestCase):
         with (
             mock.patch.object(pm.pve, "run", faux_run),
             mock.patch.object(pm, "joindre_racine", lambda c, j="": dict(HOTE)),
-            mock.patch.object(pm, "cle_publique", lambda: "ssh-ed25519 AAAAessai"),
+            mock.patch.object(pm, "cle_publique", lambda **k: cle),
             contextlib.redirect_stdout(io.StringIO()),
         ):
             pm.etape_node(course)

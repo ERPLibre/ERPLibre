@@ -476,7 +476,7 @@ class Descente(descente.Descente):
             noter(nom)
         if not self._envoyer_cli(parent):
             return None, None
-        pub = cle_publique()
+        pub = cle_publique(creer=not self.dry_run)
         if pub and not self.dry_run:
             with open(pub, encoding="utf-8") as fh:
                 contenu = fh.read().strip()
