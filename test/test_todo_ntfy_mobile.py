@@ -185,9 +185,10 @@ class TestNumbering(unittest.TestCase):
                 "7": "prompt_execute_proxmox",
                 "8": "prompt_execute_call_infra",
                 "9": "_deploy_map_server",
-                "10": "prompt_execute_qemu_cache",
-                "11": "_deploy_asterisk_server",
-                "12": "prompt_execute_vpn",
+                "10": "_deploy_geocoder",
+                "11": "prompt_execute_qemu_cache",
+                "12": "_deploy_asterisk_server",
+                "13": "prompt_execute_vpn",
                 "1": "_deploy_clone_erplibre",
             },
         )

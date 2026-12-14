@@ -2465,6 +2465,7 @@ class TestDeployMenuNumbering(MenuCoherence, unittest.TestCase):
         "Proxmox VE - Deploy": "prompt_execute_proxmox",
         "Deploy - Call infrastructure": "prompt_execute_call_infra",
         "Deploy - Install map server": "_deploy_map_server",
+        "Deploy - Install geocoder": "_deploy_geocoder",
         "QEMU cache - Download mirror": "prompt_execute_qemu_cache",
         "Deploy - Install Asterisk": "_deploy_asterisk_server",
         "VPN - Tunnels": "prompt_execute_vpn",

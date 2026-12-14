@@ -8540,6 +8540,75 @@ TRANSLATIONS = {
         "fr": "Erreur lors de l'installation du serveur de cartes : ",
         "en": "Error installing map server: ",
     },
+    # Géocodeur Nominatim (install_geocoder.sh)
+    "Deploy - Install geocoder (Nominatim)": {
+        "fr": "📍 Déployer - Installer le géocodeur (Nominatim)",
+        "en": "📍 Deploy - Install geocoder (Nominatim)",
+    },
+    "Deploy a geocoder (Nominatim address search)": {
+        "fr": "Déployer un géocodeur (recherche d'adresses Nominatim)",
+        "en": "Deploy a geocoder (Nominatim address search)",
+    },
+    "Geocoder name (default: region): ": {
+        "fr": "Nom du géocodeur (défaut : region) : ",
+        "en": "Geocoder name (default: region): ",
+    },
+    "Region extract URL (.osm.pbf, blank: the map server's extract): ": {
+        "fr": "URL de l'extrait de la région (.osm.pbf, vide : l'extrait du serveur de cartes) : ",
+        "en": "Region extract URL (.osm.pbf, blank: the map server's extract): ",
+    },
+    "Geocoder port (default: 8444): ": {
+        "fr": "Port du géocodeur (défaut : 8444) : ",
+        "en": "Geocoder port (default: 8444): ",
+    },
+    "Reuse the map server's certificate %s (Y/n): ": {
+        "fr": "Reprendre le certificat du serveur de cartes %s (O/n) : ",
+        "en": "Reuse the map server's certificate %s (Y/n): ",
+    },
+    "TLS reverse proxy address (default: 127.0.0.1): ": {
+        "fr": "Adresse du mandataire TLS (défaut : 127.0.0.1) : ",
+        "en": "TLS reverse proxy address (default: 127.0.0.1): ",
+    },
+    "Access mode: open, secret or allowlist (default: open): ": {
+        "fr": "Mode d'accès : open, secret ou allowlist (défaut : open) : ",
+        "en": "Access mode: open, secret or allowlist (default: open): ",
+    },
+    "Unknown access mode: %s": {
+        "fr": "Mode d'accès inconnu : %s",
+        "en": "Unknown access mode: %s",
+    },
+    "Shared secret (blank: keep the current one or generate one): ": {
+        "fr": "Secret partagé (vide : garder l'actuel ou en générer un) : ",
+        "en": "Shared secret (blank: keep the current one or generate one): ",
+    },
+    "Allowed addresses or ranges, space separated: ": {
+        "fr": "Adresses ou plages autorisées, séparées par des espaces : ",
+        "en": "Allowed addresses or ranges, space separated: ",
+    },
+    "An address list is required.": {
+        "fr": "Une liste d'adresses est requise.",
+        "en": "An address list is required.",
+    },
+    "Geocoder install script not found: ": {
+        "fr": "Script d'installation du géocodeur introuvable : ",
+        "en": "Geocoder install script not found: ",
+    },
+    "Installing geocoder (requires sudo)...": {
+        "fr": "Installation du géocodeur (sudo requis)...",
+        "en": "Installing geocoder (requires sudo)...",
+    },
+    "Geocoder installed successfully!": {
+        "fr": "Géocodeur installé avec succès !",
+        "en": "Geocoder installed successfully!",
+    },
+    "Read the shared secret with: %s": {
+        "fr": "Relire le secret partagé avec : %s",
+        "en": "Read the shared secret with: %s",
+    },
+    "Error installing geocoder: ": {
+        "fr": "Erreur lors de l'installation du géocodeur : ",
+        "en": "Error installing geocoder: ",
+    },
     # Cache de téléchargement des VM QEMU (erplibre_go_qemu_cache)
     "QEMU cache - Download mirror for local VMs": {
         "fr": "📦 Cache QEMU - Miroir de téléchargement des VM locales",

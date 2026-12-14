@@ -5,9 +5,9 @@ description: >-
   question, déploiement distant par SSH (make ssh_*), service systemd,
   nginx et SSL (certbot), DNS Cloudflare, Docker, VM QEMU/KVM et Proxmox,
   VPN, NTFY, infrastructure d'appel (coturn, ntfy, Let's Encrypt),
-  Asterisk, serveur de cartes, plateformes supportées, et le choix de
-  l'interpréteur Python (EL_PYTHON_PROVIDER) comme du gestionnaire de
-  paquets (EL_PIP_PROVIDER). À charger pour déployer, installer un
+  Asterisk, serveur de cartes, géocodeur, plateformes supportées, et le
+  choix de l'interpréteur Python (EL_PYTHON_PROVIDER) comme du gestionnaire
+  de paquets (EL_PIP_PROVIDER). À charger pour déployer, installer un
   serveur, ou changer de fournisseur Python.
 ---
 
@@ -122,6 +122,11 @@ make docker_build_odoo_18     # docker_build_odoo_<V>, _clean : sans cache
   Martin, nginx en HTTPS seul, OSRM en option ; le style MapLibre est
   réécrit par `script/install/map_style_rewrite.py`. Variables `MAP_*`
   dans l'en-tête du script.
+- Géocodeur : `script/install/install_geocoder.sh` (TODO › Execute ›
+  Deploy › Install geocoder, menu dans `script/todo/geocoder_menu.py`) —
+  import Nominatim en Docker, substitué seulement une fois complet ; nginx
+  en HTTPS seul, accès ouvert, à secret (`X-Geocoder-Key`) ou à liste
+  d'adresses. Variables `GEO_*` dans l'en-tête du script.
 
 ## Infrastructure d'appel
 

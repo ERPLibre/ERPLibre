@@ -174,6 +174,7 @@ from script.todo.call_infra_menu import CallInfraMenuMixin
 from script.todo.container_menu import ContainerMenuMixin
 from script.todo.database_manager import DatabaseManager
 from script.todo.format_menu import FormatMenuMixin
+from script.todo.geocoder_menu import GeocoderMenuMixin
 from script.todo.git_fork_menu import GitForkMenuMixin
 from script.todo.git_worktree_menu import GitWorktreeMenuMixin
 from script.todo.git_repo_menu import GitRepoMenuMixin, gel_des_sources
@@ -293,6 +294,7 @@ class TODO(
     CallInfraMenuMixin,
     TransformMenuMixin,
     VpnMenuMixin,
+    GeocoderMenuMixin,
     PythonMenuMixin,
     AssistantMenuMixin,
     ContainerMenuMixin,
@@ -1934,6 +1936,7 @@ class TODO(
             {"prompt_description": t("Proxmox VE - Deploy a VM on a remote host")},
             {"prompt_description": t("Deploy - Call infrastructure")},
             {"prompt_description": t("Deploy - Install map server (tiles, OSRM)")},
+            {"prompt_description": t("Deploy - Install geocoder (Nominatim)")},
             {"prompt_description": t("QEMU cache - Download mirror for local VMs")},
             {
                 "prompt_description": t(
@@ -1973,10 +1976,12 @@ class TODO(
             elif status == "9":
                 self._deploy_map_server()
             elif status == "10":
-                self.prompt_execute_qemu_cache()
+                self._deploy_geocoder()
             elif status == "11":
-                self._deploy_asterisk_server()
+                self.prompt_execute_qemu_cache()
             elif status == "12":
+                self._deploy_asterisk_server()
+            elif status == "13":
                 self.prompt_execute_vpn()
             else:
                 print(t("Command not found !"))
