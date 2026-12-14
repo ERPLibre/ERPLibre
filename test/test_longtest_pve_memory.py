@@ -455,6 +455,35 @@ class LaCourse(unittest.TestCase):
         self.assertEqual((rapport["vmid"], rapport["nom"]), (VMID, NOM))
         self.assertEqual(rapport["snippet"], pm.volume_extrait("local", VMID))
 
+    def test_the_vm_user_data_carries_the_throwaway_key(self):
+        """Sans clé dans ~/.ssh, les commandes de création portent la clé
+        jetable que le test met dans le formulaire : _pve_vm_commands la lit
+        dans « ssh_key », sans copie dans « ssh_key_local »."""
+        dossier = tempfile.mkdtemp(prefix="pve-mem-cle-")
+        self.addCleanup(shutil.rmtree, dossier, True)
+        maison = os.path.join(dossier, "maison")
+        os.makedirs(os.path.join(maison, ".ssh"))
+        cle = os.path.join(dossier, "id_ed25519.pub")
+        Path(cle).write_text("ssh-ed25519 AAAAjetable\n", encoding="utf-8")
+        with (
+            mock.patch.dict(os.environ, {"HOME": maison}),
+            mock.patch.object(pm, "cle_publique", lambda **k: cle),
+        ):
+            cmds = pm.preparer_deploiement(
+                pm.nouveau_menu(),
+                NOM,
+                VMID,
+                "<stockage>",
+                "<pont>",
+                "<ipconfig>",
+                (),
+                creer=False,
+            )
+        self.assertTrue(
+            any("AAAAjetable" in cmd for cmd in cmds),
+            "la clé jetable manque aux commandes de création",
+        )
+
     def test_a_failed_revert_leaves_nothing_pending(self):
         """Proxmox applique au prochain démarrage la valeur en attente :
         etape_revert tombée l'efface, sinon noballoon subirait 512 Mio."""
