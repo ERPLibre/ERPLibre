@@ -1,0 +1,75 @@
+name: "ShellCheck"
+
+on:
+  push:
+    branches: ["master"]
+  pull_request:
+    branches: ["master"]
+  workflow_dispatch:
+
+jobs:
+  shellcheck:
+    name: ShellCheck
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # upload-sarif writes the results into code scanning; on a private
+      # repository it also reads the workflow run, hence actions: read.
+      security-events: write
+      actions: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      # The runner's system Python refuses pip installs (PEP 668).
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      # shellcheck-py ships the ShellCheck binary; its version is pinned so a
+      # new release cannot turn the gate red on code that did not change.
+      - name: Install ShellCheck
+        run: python -m pip install shellcheck-py==0.11.0.1
+
+      # Tracked *.sh files and extensionless files with a sh or bash shebang.
+      # One ShellCheck run over the whole list: a file named in the list is
+      # followed when another one sources it, so the results do not depend
+      # on how the list would be split.
+      - name: List tracked shell scripts
+        run: python script/analyse/shellcheck_files.py > shellcheck_files.txt
+
+      # Warnings and errors, for code scanning. Exit code 1 only means
+      # findings; any other non-zero code (unreadable file, bad option)
+      # fails the step.
+      - name: Run ShellCheck for code scanning
+        run: |
+          mapfile -t files < shellcheck_files.txt
+          shellcheck -f json1 -S warning "${files[@]}" > shellcheck.json \
+            || [ "$?" -eq 1 ]
+
+      - name: Convert to SARIF
+        run: |
+          python script/analyse/shellcheck_sarif.py shellcheck.json \
+            --shellcheck "$(command -v shellcheck)" -o shellcheck.sarif
+
+      # The token of a pull request from a fork cannot write security
+      # events: the upload is skipped there, and the gate below still runs.
+      - name: Upload to code scanning
+        if: >-
+          always() && hashFiles('shellcheck.sarif') != '' &&
+          (github.event_name != 'pull_request' ||
+           github.event.pull_request.head.repo.full_name == github.repository)
+        uses: github/codeql-action/upload-sarif@v4
+        # A failed upload shows on this step; only the gate fails the job.
+        continue-on-error: true
+        with:
+          sarif_file: shellcheck.sarif
+          category: shellcheck
+
+      # The gate: any ShellCheck error fails the job. Warnings only reach
+      # code scanning.
+      - name: Fail on ShellCheck errors
+        run: |
+          mapfile -t files < shellcheck_files.txt
+          shellcheck -S error "${files[@]}"

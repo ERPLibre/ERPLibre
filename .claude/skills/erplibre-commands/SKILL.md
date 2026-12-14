@@ -134,9 +134,12 @@ Détail : `script/test/README.md`.
 make format                                                     # les fichiers à commiter
 ./.venv.erplibre/bin/python script/maintenance/format_addon.py --explain odoo18.0/addons/<dépôt>
 python3 script/analyse/check_comment_hygiene.py --staged        # ne lit aucun chemin contenant /addons/
+python3 script/analyse/shellcheck_files.py -z | xargs -0 shellcheck -S error   # barrière de .github/workflows/shellcheck.yml ; shellcheck de la CI : pip install shellcheck-py==0.11.0.1 dans un venv
 ./.venv.erplibre/bin/python script/analyse/check_view_type_tree.py   # <tree> restants, supprimés en 18
 ./.venv.erplibre/bin/python script/analyse/check_module_dependency.py -d <base> --no-tui   # dépendances des modules, en texte, lecture seule
 ```
+
+Tout script shell commence par `#!/usr/bin/env bash`, bibliothèques sourcées comprises : le shebang dit le dialecte à ShellCheck et au lecteur, et un fichier sourcé reste en mode 644.
 
 L'outillage (`script/`, `test/`) suit `.ruff.toml` à 88 colonnes ; un dépôt
 d'addons suit la norme qu'il déclare (`format_addon.py --explain`).
