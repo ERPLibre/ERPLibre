@@ -430,8 +430,9 @@ def preparer_deploiement(todo, nom, vmid, stockage, pont, ipconfig, dns, creer=T
     TODO._pve_vm_commands. Sans installation ni bureau, le disque n'a pas
     de marge (_pve_disk_with_margin rendrait DISQUE) ; le compte n'a pas
     de mot de passe et n'ouvre que par la clé. Le user-data du dépôt, qui
-    installe l'agent invité, suit la clé publique locale. `creer` faux (un
-    aperçu) nomme la clé jetable des tests longs sans la créer."""
+    installe l'agent invité, porte la clé du formulaire (« ssh_key »).
+    `creer` faux (un aperçu) nomme la clé jetable des tests longs sans la
+    créer."""
     from script.todo import proxmox_deploy_form as pform
 
     todo._pve_disk_with_margin = lambda vm, spec: vm["disk"]
@@ -464,9 +465,6 @@ def preparer_deploiement(todo, nom, vmid, stockage, pont, ipconfig, dns, creer=T
         "memory_hotplug": True,
     }
     spec = pform.build_spec([vm], [], form)
-    # _pve_vm_commands tire le user-data de « ssh_key_local », sinon de
-    # ~/.ssh : sur un hôte sans clé, seule cette entrée y porte la clé jetable.
-    spec["ssh_key_local"] = spec["ssh_key"]
     spec["password_hash"] = todo._qemu_vm_password_hash(spec)
     return todo._pve_vm_commands(todo._qemu_import_module(), vm, spec)
 
