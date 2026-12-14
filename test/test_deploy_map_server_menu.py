@@ -59,6 +59,7 @@ class TestMapServerMenu(unittest.TestCase):
                 "/etc/ssl/c.crt",
                 "/etc/ssl/c.key",
                 "y",
+                "",  # profils par défaut
             ]
         )
         mots = shlex.split(commande)
@@ -75,6 +76,7 @@ class TestMapServerMenu(unittest.TestCase):
                 "MAP_CERT_FILE": "/etc/ssl/c.crt",
                 "MAP_KEY_FILE": "/etc/ssl/c.key",
                 "MAP_WITH_OSRM": "1",
+                "OSRM_PROFILES": "car bicycle foot",
             },
             env,
         )
@@ -96,6 +98,32 @@ class TestMapServerMenu(unittest.TestCase):
         self.assertEqual("9000", env["MAP_PORT"])
         self.assertEqual("0", env["MAP_WITH_OSRM"])
         self.assertNotIn("MAP_CERT_FILE", env)
+        self.assertNotIn("OSRM_PROFILES", env)
+
+    def test_osrm_profiles_typed_are_kept(self):
+        commande, _ = run_handler(
+            [
+                "https://download.example.org/zone-latest.osm.pbf",
+                "",
+                "https://cartes.example.org:8443",
+                "",
+                "/etc/ssl/c.crt",
+                "/etc/ssl/c.key",
+                "y",
+                "  car   foot ",
+            ]
+        )
+        env = dict(m.split("=", 1) for m in shlex.split(commande)[1:-2])
+        self.assertEqual("car foot", env["OSRM_PROFILES"])
+
+    def test_profiles_label_in_both_languages(self):
+        entree = todo_i18n.TRANSLATIONS[
+            "OSRM profiles among car, bicycle, foot (default: car bicycle foot): "
+        ]
+        self.assertEqual(
+            "Profils OSRM parmi car, bicycle, foot (défaut : car bicycle foot) : ",
+            entree["fr"],
+        )
 
     def test_missing_url_runs_nothing(self):
         commande, _ = run_handler([""])

@@ -40,6 +40,12 @@
 #   clair se remplacent en route, et ce qu'ils contiennent est lu ou
 #   exécuté en root.
 #
+#   Un extrait téléchargé est comparé au .md5 que le fournisseur publie à
+#   côté de lui ; une somme différente retente le couple une fois (un extrait
+#   « -latest » peut être remplacé entre les deux téléchargements), puis
+#   arrête le script en gardant l'extrait précédent. Sans .md5 publié, le
+#   journal dit que l'intégrité n'est pas vérifiée, et l'installation suit.
+#
 #   Planetiler est figé à une version construite pour Java 21, et son jar
 #   vérifié par empreinte SHA-256 : à partir de 0.11, Planetiler exige
 #   Java 25, absent des dépôts d'Ubuntu 24.04.
@@ -430,11 +436,55 @@ install_packages() {
     apt-get install -y --no-install-recommends ${paquets}
 }
 
+# Télécharge <url>.md5 dans <sortie> et rend, en minuscules, les 32 chiffres
+# hexadécimaux de son premier champ (format « <somme>  <fichier> »). Un
+# téléchargement en échec ou un premier champ d'une autre forme (une page
+# d'erreur HTML) ne rend rien : code 0 dans tous les cas, l'appelant décide.
+fetch_md5() {
+    local url="$1" sortie="$2" somme=""
+    if telecharger -fsSL -o "$sortie" "${url}.md5" 2>/dev/null; then
+        read -r somme _ <"$sortie" || true
+    fi
+    if [[ "$somme" =~ ^[0-9a-fA-F]{32}$ ]]; then
+        echo "${somme,,}"
+    fi
+    return 0
+}
+
+# Télécharge MAP_PBF_URL dans <pbf>.part, le compare au .md5 publié, puis le
+# renomme en <pbf>. Le .md5 est lu AVANT l'extrait ; une somme différente
+# retente le couple une fois, une seconde arrête le script : le .part est
+# effacé et l'extrait précédent reste en place. Sans .md5 lisible, l'extrait
+# est pris tel quel et le journal le dit. <pbf>.md5.part est effacé sitôt lu.
 download_pbf() {
-    local pbf="$1"
-    log "Téléchargement de ${MAP_PBF_URL}..."
-    telecharger -fL --retry 3 -o "${pbf}.part" "${MAP_PBF_URL}"
-    mv -f "${pbf}.part" "${pbf}"
+    local pbf="$1" somme recue essai
+    mkdir -p "${pbf%/*}"
+    for essai in 1 2; do
+        rm -f "${pbf}.part" "${pbf}.md5.part"
+        somme="$(fetch_md5 "${MAP_PBF_URL}" "${pbf}.md5.part")"
+        rm -f "${pbf}.md5.part"
+        if [ -z "$somme" ]; then
+            log "pas de somme .md5 publiée pour ${MAP_PBF_URL} : intégrité de" \
+                "l'extrait non vérifiée."
+        fi
+        log "Téléchargement de ${MAP_PBF_URL}..."
+        if ! telecharger -fL --retry 3 -o "${pbf}.part" "${MAP_PBF_URL}"; then
+            rm -f "${pbf}.part"
+            die "téléchargement de l'extrait en échec ; l'extrait précédent est gardé."
+        fi
+        if [ -n "$somme" ]; then
+            recue="$(md5sum <"${pbf}.part")"
+            recue="${recue%% *}"
+        fi
+        if [ -z "$somme" ] || [ "$recue" = "$somme" ]; then
+            mv -f "${pbf}.part" "$pbf"
+            return 0
+        fi
+        log "somme md5 différente (essai ${essai} sur 2)."
+    done
+    rm -f "${pbf}.part"
+    die "somme md5 différente : extrait incomplet ou corrompu, l'extrait" \
+        "précédent est gardé."
 }
 
 # Le jar de PLANETILER_VERSION est gardé en cache sous son nom de version et
