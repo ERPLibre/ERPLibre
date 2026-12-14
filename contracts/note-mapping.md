@@ -17,7 +17,7 @@
 | entry `photo`          | `attachment_ids`      | ir.attachment    | + `<p>📷 Photo</p>` in description |
 | entry `video`          | `attachment_ids`      | ir.attachment    | + `<p>🎥 Vidéo</p>` in description |
 | entry `geolocation`    | `geo_task_point`      | GeoMultiPoint    | All lat/lon → MultiPoint GeoJSON, sent only when `fields_get` finds the field (module `erplibre_mobile_todo`) ; `<p>📍 text — lat,lon — ISO_DATE</p>` in description |
-| entry `track`          | `geo_track_ids`       | Many2many `geo.track` | Each finished track is tied by its `geo.track` id (command 4), sent only when `fields_get` finds the field (module `project_task_geo`); see GPS tracks (geo.track). `<p>🗺️ Trace : name — km — h:mm:ss</p>` in description (the name only when set) |
+| entry `track`          | `geo_track_ids`       | Many2many `geo.track` | Each sendable track, as GPS tracks (geo.track) defines it, is tied by its `geo.track` id (command 4), sent only when `fields_get` finds the field (module `project_task_geo`). `<p>🗺️ Trace : name — km — h:mm:ss</p>` in description (the name only when set) |
 
 ## Note mobile → crm.lead (opportunity)
 
@@ -174,8 +174,9 @@ again the tracks already sent.
 nowhere sends to the first configured server. The switch « Envoyer mes
 traces à Odoo » (map settings, on by default) governs only the tracks the
 app sends on its own: off, a track still goes up when its note's task or
-opportunity is pushed. A server without the `geo.track` model is left
-alone, probed again after 24 h.
+opportunity is pushed and that model has `geo_track_ids` (module
+`project_task_geo` or `crm_lead_geo`). A server without the `geo.track`
+model is left alone, probed again after 24 h.
 
 **Ties to a task or an opportunity:** each push of a task or opportunity
 link ties the note's sendable tracks with `geo_track_ids` command 4
@@ -188,7 +189,7 @@ link's next push.
 
 **Deletion:** `unlink` runs only when a track entry is deleted from a note
 on the phone (`track.delete`, queued even with the switch off). Deleting a
-whole note keeps every `geo.track` it sent, tied to its task or
+whole note keeps every `geo.track` it sent and its ties to a task or
 opportunity, as it keeps every other remote record; its queued track rows
 are cancelled. The app never calls `unlink_orphans`.
 
