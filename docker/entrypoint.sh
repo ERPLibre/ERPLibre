@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 
 set -e
 # Fix volumes of odoo.conf if not exist. Before the dev mode, which reads it.
