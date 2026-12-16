@@ -1,7 +1,7 @@
 
 # The LLM assistant — who answers, and what may be said to them
 
-`script/todo/assistant/` is what `Assistant › LLM` runs: it recognises the
+`script/todo/assistant/` is what `Assistant › IA › LLM` runs: it recognises the
 model server listening on a port, reads what that server announces it can do,
 keeps the ones you chose, and holds the conversation.
 
@@ -176,7 +176,7 @@ past.
 
 ## The menu
 
-`Assistant › LLM` carries seven entries.
+`Assistant › IA › LLM` carries seven entries.
 
 | Entry | What it does |
 |-------|--------------|
@@ -188,8 +188,8 @@ past.
 | Models on a server | install or remove a model where the family allows it; present ones are picked by letter |
 | Install ERPLibre on a target | a local path or a host of `~/.ssh/config`, refused when anything is already there |
 
-**Apertus does not add a sixth.** Its entry sits one level up, in
-`Assistant › AI`, in the same **Direct model** section as `LLM servers`, and
+**Apertus does not add an eighth.** Its entry sits one level up, in
+`Assistant › IA`, in the same **Direct model** section as `LLM servers`, and
 what it addresses is the reason. Everything in this package speaks to a server
 that is ALREADY listening; the Apertus entry installs the engine and the
 weights that make one listen — here, on a QEMU domain, or on a host of
@@ -379,7 +379,7 @@ configuration gap and not a failure.
 
 A session open elsewhere already holds a piece of work, and asking it one
 question without retyping that is worth the trip. It sits under
-`Assistant › AI`, in the **Agents** section and not among the servers: a
+`Assistant › IA`, in the **Agents** section and not among the servers: a
 session is a process addressed by identifier, a server is a host addressed by
 port, and putting the two in one section would make two mental models share
 the same digits.

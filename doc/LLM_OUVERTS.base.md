@@ -8,7 +8,7 @@
 
 This guide describes the open-weight models that can be run on a machine you
 own, and the engines that serve them. It is the long form of what
-`TODO › Assistant › AI › Open models` shows on one screen.
+`TODO › Assistant › IA › Open models` shows on one screen.
 
 Its tables are not typed here: they are **generated** from
 `script/todo/assistant/panorama.py`, which is the authority. A table copied by

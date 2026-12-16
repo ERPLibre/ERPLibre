@@ -24988,7 +24988,7 @@ TRANSLATIONS = {
         "fr": "🤖 Claude Code - sessions locales",
         "en": "🤖 Claude Code - local sessions",
     },
-    # GPT code - Odoo agent skills
+    # Assistant › IA - Odoo agent skills
     "Odoo skills for Claude - install, check upstream": {
         "fr": "🧠 Skills Odoo pour Claude - installer, vérifier l'amont",
         "en": "🧠 Odoo skills for Claude - install, check upstream",

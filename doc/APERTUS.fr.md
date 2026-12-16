@@ -393,7 +393,7 @@ l'écran puisse encore montrer ce qui a cassé la dernière fois.
 
 **[6] Vérifier et retenir le serveur** sonde le moteur et, s'il répond,
 propose de le retenir comme serveur de l'assistant — après quoi
-`Assistant › LLM` lui parle comme à n'importe quel autre.
+`Assistant › IA › LLM` lui parle comme à n'importe quel autre.
 
 **[8] Désinstaller** retire les poids et arrête le service ; il ne retire
 **pas** le moteur, qui sert peut-être d'autres modèles. Parce que c'est

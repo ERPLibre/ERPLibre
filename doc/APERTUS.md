@@ -3,7 +3,7 @@
 
 Apertus is a large language model that ERPLibre can install for you, here or
 on a server you own, and then talk to from the TODO CLI. The whole path is one
-menu entry: `TODO › Assistant › AI › Apertus`.
+menu entry: `TODO › Assistant › IA › Apertus`.
 
 This guide says what the model is, which variant and which engine to pick,
 what it costs in disk and memory, how the menu installs it, and — just as
@@ -273,11 +273,11 @@ that — not speed — is the reason to pick one on a small machine.
 
 ## 6. Installing through the menu
 
-The whole installation is `TODO › Assistant › AI › Apertus`. The screen:
+The whole installation is `TODO › Assistant › IA › Apertus`. The screen:
 
 ```text
 🇨🇭 Apertus — the open LLM of the Swiss Confederation.
-📍 TODO › Assistant › AI › Apertus
+📍 TODO › Assistant › IA › Apertus
 Command:
 
 ── 📖 Understand ──
@@ -350,7 +350,7 @@ the tail of its output, and records the progress. Coming back into **[5]**
 then opens the resume screen instead of starting over:
 
 ```text
-📍 TODO › Assistant › AI › Apertus › Resume
+📍 TODO › Assistant › IA › Apertus › Resume
 
   ✅ 1 atteindre      ✅ 2 sudo        ✅ 3 place
   ✅ 4 paquet         ⛔ 5 version     ⬜ 6 service
@@ -372,7 +372,7 @@ progress while keeping the failure history, so the screen can still show what
 went wrong last time.
 
 **[6] Check and keep the server** probes the engine and, if it answers, offers
-to keep it as the assistant's server — after which `Assistant › LLM` talks to
+to keep it as the assistant's server — after which `Assistant › IA › LLM` talks to
 it like any other.
 
 **[8] Uninstall** removes the weights and stops the service; it does **not**

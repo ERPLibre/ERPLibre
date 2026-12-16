@@ -244,6 +244,7 @@ It clones from the **published** repository, on the branch asked for
 receives, not what a local checkout holds. Say it before running: a fix still
 on an unmerged branch is *not* in the VM, and the test will fail on whatever
 that fix repairs.
+
 ## apertus_install.py — does Apertus actually install and answer?
 
 The unit tests check that the install steps come out in the right order and

@@ -256,6 +256,7 @@ défaut). C'est voulu : le test mesure ce qu'un utilisateur reçoit, pas ce
 qu'un checkout local contient. À dire avant de lancer : un correctif encore
 sur une branche non fusionnée n'est *pas* dans la VM, et le test échouera sur
 ce que ce correctif répare.
+
 ## apertus_install.py — Apertus s'installe-t-il vraiment, et répond-il ?
 
 Les tests unitaires vérifient que les étapes sortent dans le bon ordre et que

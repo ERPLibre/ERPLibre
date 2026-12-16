@@ -1,7 +1,7 @@
 
 # L'assistant LLM — qui répond, et ce qu'on a le droit de lui dire
 
-`script/todo/assistant/` est ce que lance `Assistant › LLM` : il reconnaît le
+`script/todo/assistant/` est ce que lance `Assistant › IA › LLM` : il reconnaît le
 serveur de modèle qui écoute sur un port, lit ce que ce serveur annonce
 savoir faire, garde ceux qu'on a choisis, et tient la conversation.
 
@@ -187,7 +187,7 @@ position de passer.
 
 ## Le menu
 
-`Assistant › LLM` porte sept entrées.
+`Assistant › IA › LLM` porte sept entrées.
 
 | Entrée | Ce qu'elle fait |
 |--------|-----------------|
@@ -199,7 +199,7 @@ position de passer.
 | Modèles sur un serveur | poser ou retirer un modèle là où la famille le permet ; les présents se choisissent par lettre |
 | Installer ERPLibre sur une cible | un chemin local ou un hôte de `~/.ssh/config`, refusé quand quoi que ce soit est déjà là |
 
-**Apertus n'en ajoute pas une sixième.** Son entrée est un cran au-dessus,
+**Apertus n'en ajoute pas une huitième.** Son entrée est un cran au-dessus,
 dans `Assistant › IA`, dans la même section **Modèle direct** que `Serveurs
 LLM`, et ce qu'elle adresse en est la raison. Tout dans ce paquet parle à un
 serveur qui écoute DÉJÀ ; l'entrée Apertus installe le moteur et les poids qui
