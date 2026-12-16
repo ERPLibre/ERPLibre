@@ -4024,7 +4024,7 @@ class AssistantMenuMixin:
         print(f"  [1] {t('TUI form')}")
         print(f"  [2] {t('Classic questions (line by line)')} *")
         print(f"  {t('(change the default in TODO > Configuration)')}")
-        reponse = input(t("Choice (1-2, default 1): ")).strip()
+        reponse = input(t("Choice (1-2, default 2): ")).strip()
         return "tui" if reponse == "1" else "cli"
 
     def _llm_conversation_tui(self, conversation, invite):
@@ -4795,7 +4795,7 @@ class AssistantMenuMixin:
         print(f"  [1] {t('TUI form')}")
         print(f"  [2] {t('Classic questions (line by line)')} *")
         print(f"  {t('(change the default in TODO > Configuration)')}")
-        return "tui" if input(t("Choice (1-2, default 1): ")).strip() == "1" else "cli"
+        return "tui" if input(t("Choice (1-2, default 2): ")).strip() == "1" else "cli"
 
     def _apertus_jouer(self, liste, cle, depart, moteur_cle):
         """Joue les étapes à partir de `depart`, et s'arrête à la première

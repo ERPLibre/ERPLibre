@@ -12823,6 +12823,10 @@ TRANSLATIONS = {
         "fr": "Choix (1-2, défaut 1) : ",
         "en": "Choice (1-2, default 1): ",
     },
+    "Choice (1-2, default 2): ": {
+        "fr": "Choix (1-2, défaut 2) : ",
+        "en": "Choice (1-2, default 2): ",
+    },
     "Open (start)": {
         "fr": "Ouvrir (démarrer)",
         "en": "Open (start)",
