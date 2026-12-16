@@ -50,9 +50,13 @@ CHEMINS = {
 # suffit et ne dépend pas du répertoire d'où le menu a été lancé.
 SIGNATURE = "assistant/agents/hooks/evenement.py"
 
-# Le hook vu depuis la racine du dépôt. Claude Code lance un hook avec le
-# dépôt pour répertoire courant, donc ce chemin y suffit.
+# Le hook vu depuis la racine du dépôt. Le répertoire courant d'un hook est
+# celui de la session, qui n'est pas toujours la racine : la commande du dépôt
+# le préfixe donc de $CLAUDE_PROJECT_DIR, que Claude Code pose pour chaque
+# hook. Un chemin qui ne résout pas fait sortir python3 en 2, le code par
+# lequel un hook PreToolUse refuse l'appel d'outil.
 RELATIF = "script/todo/assistant/agents/hooks/evenement.py"
+PROJET = f'"$CLAUDE_PROJECT_DIR/{RELATIF}"'
 
 # Le délai laissé au hook, en secondes. Il écrit une ligne : au-delà d'une
 # seconde, quelque chose est cassé et il vaut mieux que Claude Code passe
@@ -81,12 +85,13 @@ def commande(endroit=GLOBAL, *, python=None, script=None) -> str:
     conventions du dépôt interdisent partout hors de `private/`. Et il désigne
     un répertoire qu'aucun autre clone n'a, ce qui vide de son sens l'entrée
     « pour tout clone ». Le hook n'importe rien du dépôt et ne demande que la
-    bibliothèque standard, donc `python3` et un chemin relatif suffisent.
+    bibliothèque standard, donc `python3` suffit, et le script se nomme
+    depuis « $CLAUDE_PROJECT_DIR », comme les autres hooks de ce fichier.
     """
     import sys
 
     if endroit == DEPOT:
-        return f"{python or 'python3'} {script or RELATIF}"
+        return f"{python or 'python3'} {script or PROJET}"
     return f"{python or sys.executable} {script or _script()}"
 
 

@@ -236,6 +236,13 @@ class TestCeQuiEntreDansUnFichierSuivi(unittest.TestCase):
             pose_faite = pose.fusionner({}, pose.bloc(endroit))
             self.assertEqual(set(pose.actifs(pose_faite)), set(journal.EVENEMENTS))
 
+    def test_the_repository_command_starts_from_the_project_dir(self):
+        """Le répertoire courant d'un hook est celui de la session : seul
+        $CLAUDE_PROJECT_DIR désigne la racine depuis n'importe où."""
+        self.assertIn(
+            '"$CLAUDE_PROJECT_DIR/' + pose.RELATIF + '"', self._ligne(pose.DEPOT)
+        )
+
     def test_the_repository_hook_really_runs(self):
         """Le chemin relatif désigne bien le hook, depuis la racine."""
         racine = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
