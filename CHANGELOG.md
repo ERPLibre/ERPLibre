@@ -515,6 +515,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Fixed
 
+- The TODO telemetry screen names each command of a numbered menu after its own entry: an entry whose label is held in a variable or computed by a method was dropped from the list, so the following ones slid by one and a leaf ran another command than the one it named — in `Assistant › IA › LLM`, « Search for a server… » opened the gpt catalogue. Such a label is now read where it is built, and one that cannot be read keeps its rank
 - `deploy_qemu.py` creates a missing image cache directory under a root-owned parent with sudo, when sudo is allowed and no libvirt pool serves the cache, instead of stopping on a permission error; without sudo, the refusal still comes before any download
 - TODO rewrites `~/.ssh/config` through a temporary file renamed into place, still in 0600, whenever it adds or removes a VM alias: an ssh started during the write reads the old file or the new one, never an emptied one
 - `long_test/call_infra.py` writes its report to a temporary file, then renames it: a Ctrl-C during the write left a truncated report, which `--detruire` skipped, forgetting the VMs and Odoo databases it named; an interrupted write now leaves the previous complete report

@@ -520,6 +520,7 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Corrigé
 
+- L'écran de télémétrie de TODO nomme chaque commande d'un menu numéroté d'après sa propre entrée : une entrée dont le libellé tient dans une variable ou se calcule par une méthode sortait de la liste, si bien que les suivantes glissaient d'un cran et qu'une feuille lançait une autre commande que celle qu'elle nommait — dans `Assistant › IA › LLM`, « Search for a server… » ouvrait le catalogue gpt. Un tel libellé se lit désormais là où il se construit, et celui qui ne se lit pas garde son rang
 - `deploy_qemu.py` crée par sudo un dossier de cache d'images absent sous un dossier parent appartenant à root, quand sudo est permis et qu'aucun pool libvirt ne sert le cache, au lieu de s'arrêter sur un refus de permission ; sans sudo, le refus vient toujours avant tout téléchargement
 - TODO réécrit `~/.ssh/config` par un fichier temporaire renommé en place, toujours en 0600, chaque fois qu'il ajoute ou retire l'alias d'une VM : un ssh lancé pendant l'écriture lit l'ancien fichier ou le nouveau, jamais un fichier vidé
 - `long_test/call_infra.py` écrit son rapport dans un fichier temporaire, puis le renomme : un Ctrl-C pendant l'écriture laissait un rapport tronqué, que `--detruire` sautait en oubliant les VM et les bases Odoo qu'il nommait ; une écriture interrompue laisse désormais le rapport complet précédent

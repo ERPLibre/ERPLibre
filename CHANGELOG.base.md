@@ -1052,6 +1052,7 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## Corrigé
 <!-- [en] -->
 
+- The TODO telemetry screen names each command of a numbered menu after its own entry: an entry whose label is held in a variable or computed by a method was dropped from the list, so the following ones slid by one and a leaf ran another command than the one it named — in `Assistant › IA › LLM`, « Search for a server… » opened the gpt catalogue. Such a label is now read where it is built, and one that cannot be read keeps its rank
 - `deploy_qemu.py` creates a missing image cache directory under a root-owned parent with sudo, when sudo is allowed and no libvirt pool serves the cache, instead of stopping on a permission error; without sudo, the refusal still comes before any download
 - TODO rewrites `~/.ssh/config` through a temporary file renamed into place, still in 0600, whenever it adds or removes a VM alias: an ssh started during the write reads the old file or the new one, never an emptied one
 - `long_test/call_infra.py` writes its report to a temporary file, then renames it: a Ctrl-C during the write left a truncated report, which `--detruire` skipped, forgetting the VMs and Odoo databases it named; an interrupted write now leaves the previous complete report
@@ -1274,6 +1275,7 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 <!-- [fr] -->
 
+- L'écran de télémétrie de TODO nomme chaque commande d'un menu numéroté d'après sa propre entrée : une entrée dont le libellé tient dans une variable ou se calcule par une méthode sortait de la liste, si bien que les suivantes glissaient d'un cran et qu'une feuille lançait une autre commande que celle qu'elle nommait — dans `Assistant › IA › LLM`, « Search for a server… » ouvrait le catalogue gpt. Un tel libellé se lit désormais là où il se construit, et celui qui ne se lit pas garde son rang
 - `deploy_qemu.py` crée par sudo un dossier de cache d'images absent sous un dossier parent appartenant à root, quand sudo est permis et qu'aucun pool libvirt ne sert le cache, au lieu de s'arrêter sur un refus de permission ; sans sudo, le refus vient toujours avant tout téléchargement
 - TODO réécrit `~/.ssh/config` par un fichier temporaire renommé en place, toujours en 0600, chaque fois qu'il ajoute ou retire l'alias d'une VM : un ssh lancé pendant l'écriture lit l'ancien fichier ou le nouveau, jamais un fichier vidé
 - `long_test/call_infra.py` écrit son rapport dans un fichier temporaire, puis le renomme : un Ctrl-C pendant l'écriture laissait un rapport tronqué, que `--detruire` sautait en oubliant les VM et les bases Odoo qu'il nommait ; une écriture interrompue laisse désormais le rapport complet précédent

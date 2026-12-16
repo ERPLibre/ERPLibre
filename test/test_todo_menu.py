@@ -401,6 +401,92 @@ class TestLArbreDesMenus(unittest.TestCase):
         self.assertIsNotNone(noeud, "colonne Proxmox VE absente de l'arbre")
         self.assertGreaterEqual(len(noeud.get("children") or []), 15)
 
+    def _enfant(self, parent, libelle):
+        for enfant in parent.get("children") or []:
+            if enfant.get("label") == libelle:
+                return enfant
+        return None
+
+    def test_the_ia_menu_lists_its_entries(self):
+        # Le menu IA lance par « actions[rang - 1]() » : sans lecture des
+        # listes parallèles, ses entrées sortaient sans libellé ni méthode.
+        ia = self._noeud("IA")
+        self.assertIsNotNone(ia, "menu IA absent de l'arbre")
+        for libelle in (
+            "Claude configs",
+            "RTK",
+            "Plugins",
+            "Odoo skills",
+            "LLM",
+            "Claude Code",
+        ):
+            self.assertIsNotNone(
+                self._enfant(ia, libelle), f"« {libelle} » absent du menu IA"
+            )
+
+    def test_the_ia_submenus_open_on_launchable_commands(self):
+        ia = self._noeud("IA")
+        for libelle in ("Claude configs", "RTK", "Odoo skills", "LLM"):
+            sous_menu = self._enfant(ia, libelle)
+            self.assertTrue(sous_menu["is_menu"], libelle)
+            self.assertTrue(sous_menu["children"], f"« {libelle} » sans enfants")
+            commandes = [e for e in sous_menu["children"] if not e["is_menu"]]
+            self.assertTrue(
+                any(e.get("method") for e in commandes),
+                f"« {libelle} » sans commande lançable",
+            )
+
+    def test_the_ia_leaves_carry_their_key_and_method(self):
+        # Le libellé d'une feuille est la clé i18n, sans le compte entre
+        # parenthèses que l'écran y ajoute à l'exécution.
+        ia = self._noeud("IA")
+        feuille = self._enfant(ia, "Agent telemetry (TUI)")
+        self.assertEqual(feuille["method"], "_agents_telemetrie")
+        self.assertEqual(feuille["section"], "Measure")
+        feuille = self._enfant(ia, "Show the context given to Claude")
+        self.assertEqual(feuille["method"], "_show_claude_context")
+        self.assertEqual(feuille["section"], "Tooling")
+
+    def test_an_action_needing_runtime_data_is_not_replayed(self):
+        # « Other harnesses… » passe une liste calculée à l'exécution : la
+        # télémétrie relance par fn(**kwargs) et ne saurait pas la fournir.
+        feuille = self._enfant(self._noeud("IA"), "Other harnesses…")
+        self.assertIsNotNone(feuille)
+        self.assertIsNone(feuille["method"])
+
+    def test_the_llm_leaves_carry_their_own_label(self):
+        # Une entrée dont le libellé est une variable ou « self.m() »
+        # disparaissait de la liste : les suivantes glissaient d'un cran, et
+        # « Search for a server… » nommait la feuille du catalogue gpt.
+        llm = self._noeud("LLM")
+        self.assertIsNotNone(llm, "menu LLM absent de l'arbre")
+        par_methode = {
+            e.get("method"): e["label"] for e in llm["children"] if not e["is_menu"]
+        }
+        self.assertEqual("gpt tools", par_methode["_llm_gpt_catalogue"])
+        self.assertEqual("Server card", par_methode["_llm_server_card"])
+
+    def test_an_unreadable_label_keeps_its_rank(self):
+        import ast
+
+        from script.todo.todo_telemetry import _choice_entries
+
+        source = (
+            "def menu(self):\n"
+            "    parler = f\"{t('Talk to it')}  ({n})\"\n"
+            "    choices = [\n"
+            "        {'section': t('Talk')},\n"
+            "        {'prompt_description': parler},\n"
+            "        {'prompt_description': inconnue()},\n"
+            "        {'prompt_description': t('Third')},\n"
+            "    ]\n"
+        )
+        func = ast.parse(source).body[0]
+        self.assertEqual(
+            [("Talk to it", "Talk"), (None, "Talk"), ("Third", "Talk")],
+            [(e["label"], e["section"]) for e in _choice_entries(func)],
+        )
+
     def test_the_breadcrumb_names_the_proxmox_menu(self):
         # Sans étiquette, le fil d'Ariane sautait le menu Proxmox : on lisait
         # « TODO › Execute › Deploy » en étant deux niveaux plus bas.
