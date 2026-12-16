@@ -537,7 +537,12 @@ class Balayage(unittest.TestCase):
             patch.object(llm_disc, "sweep", return_value=touches),
             patch.object(llm_fp, "collect", side_effect=collect),
             patch.object(llm_fp, "identify", side_effect=identifier),
-            patch.object(todo, "_llm_keep", side_effect=gardes.append),
+            # `tunnels` reste hors de la capture : ces touches n'en montent aucun.
+            patch.object(
+                todo,
+                "_llm_keep",
+                side_effect=lambda trouves, tunnels=(): gardes.append(trouves),
+            ),
             redirect_stdout(sortie),
         ):
             todo._llm_probe_and_keep(["198.51.100.1"])

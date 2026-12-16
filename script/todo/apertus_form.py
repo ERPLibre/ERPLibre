@@ -165,7 +165,7 @@ def run_apertus_progress(etapes, depart, on_step=None, run_app: bool = True):
         def _conclure(self, message):
             ecoule = int(time.time() - self._t0)
             self.query_one("#resume", Static).update(
-                f"{message}   {ecoule // 60}:{ecoule % 60:02d}   ({t('Quit')} : q)"
+                f"{message}   {ecoule // 60}:{ecoule % 60:02d}   ({t('Quit: q')})"
             )
 
     app = Progress()

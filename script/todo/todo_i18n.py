@@ -15445,10 +15445,6 @@ TRANSLATIONS = {
         "fr": "Relancer",
         "en": "Restart",
     },
-    "Delete": {
-        "fr": "Supprimer",
-        "en": "Delete",
-    },
     "Attach": {
         "fr": "Attacher",
         "en": "Attach",
@@ -23648,10 +23644,6 @@ TRANSLATIONS = {
         "fr": "fin",
         "en": "end",
     },
-    "error": {
-        "fr": "erreur",
-        "en": "error",
-    },
     "cut": {
         "fr": "coupé",
         "en": "cut",
@@ -24597,10 +24589,6 @@ TRANSLATIONS = {
         "fr": "libérés",
         "en": "freed",
     },
-    "file": {
-        "fr": "fichier",
-        "en": "file",
-    },
     # Les hooks de télémétrie (script/todo/assistant/agents/pose.py). Deux
     # endroits qui ne se remplacent pas : le global mesure la machine, celui
     # du dépôt mesure ce dépôt pour tout clone.
@@ -24653,6 +24641,10 @@ TRANSLATIONS = {
     "A number acts · Esc closes": {
         "fr": "Un chiffre agit · Échap ferme",
         "en": "A number acts · Esc closes",
+    },
+    "Quit: q": {
+        "fr": "Quitter : q",
+        "en": "Quit: q",
     },
     "Quit the screen": {
         "fr": "Quitter l'écran",
@@ -24713,10 +24705,6 @@ TRANSLATIONS = {
     "global": {
         "fr": "global",
         "en": "global",
-    },
-    "repository": {
-        "fr": "dépôt",
-        "en": "repository",
     },
     "Install into ~/.claude (this machine)": {
         "fr": "🪝 Poser dans ~/.claude (cette machine)",
@@ -32706,10 +32694,6 @@ TRANSLATIONS = {
     "Transfer the LLM configuration to the new installation?": {
         "fr": "Transférer la configuration LLM vers la nouvelle installation ?",
         "en": "Transfer the LLM configuration to the new installation?",
-    },
-    "Everything": {
-        "fr": "Tout",
-        "en": "Everything",
     },
     "Choose…": {
         "fr": "Choisir…",
