@@ -4434,10 +4434,25 @@ class TodoUpgrade:
         )
         if answer not in ("", "y"):
             return
-        self.run_captured(
+        cmd = (
             f"{PYTHON_BIN} ./script/odoo/migration/report_migration.py"
             f" -s {source} -t {target}"
         )
+        status = self.run_captured(cmd)
+        if status:
+            # La migration a réussi, seul le rapport manque : une ligne
+            # « ❌ » pour le détecteur de problèmes, un événement pour l'écran
+            # d'état, et la commande qui le refait sans migrer de nouveau.
+            print(
+                f"❌ -> {t('The HTML migration report was not written')}"
+                f" ({t('status')} {status}). {t('To write it again:')} {cmd}"
+            )
+            self.record_event(
+                "command",
+                "report_migration.py",
+                status,
+                "HTML report not written: " + cmd,
+            )
 
     def _prompt_on_error(self, database_name, defaut, repare):
         """Le menu proposé quand une commande échoue. Rend (choix, réparé).

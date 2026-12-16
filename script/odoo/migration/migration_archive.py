@@ -681,7 +681,7 @@ def _row(meta):
     rapport = (
         _link(_attempt_target(meta), t("HTML report"))
         if has_report(meta)
-        else _link(_attempt_target(meta), t("Folder"))
+        else _link(_attempt_target(meta), t("Folder, no HTML report"))
     )
     precedent = meta.get("previous")
     lien_precedent = (

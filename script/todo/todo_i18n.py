@@ -36379,6 +36379,18 @@ TRANSLATIONS = {
         "fr": "Échouée à",
         "en": "Failed at",
     },
+    "To write it again:": {
+        "fr": "Pour l'écrire de nouveau :",
+        "en": "To write it again:",
+    },
+    "Folder, no HTML report": {
+        "fr": "Dossier, sans rapport HTML",
+        "en": "Folder, no HTML report",
+    },
+    "The HTML migration report was not written": {
+        "fr": "Le rapport HTML de migration n'a pas été écrit",
+        "en": "The HTML migration report was not written",
+    },
     "Folder": {
         "fr": "Dossier",
         "en": "Folder",

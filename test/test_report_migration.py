@@ -945,15 +945,32 @@ class TestTheReportReadsInBothThemes(unittest.TestCase):
 
 
 class TestTheEndOfMigrationOffersIt(unittest.TestCase):
-    def offre(self, reponse):
+    def offre(self, reponse, statut=0):
         from script.todo.todo_upgrade import TodoUpgrade
 
         upgrade = TodoUpgrade.__new__(TodoUpgrade)
         lancees = []
+        self.evenements = []
         upgrade.ask = lambda texte, default=None: reponse or default
-        upgrade.run_captured = lambda cmd: lancees.append(cmd) or 0
-        upgrade.prompt_migration_report("avant", "avant_upgrade_19")
+        upgrade.run_captured = lambda cmd: lancees.append(cmd) or statut
+        upgrade.record_event = lambda *a: self.evenements.append(a)
+        with mock.patch("sys.stdout", new_callable=io.StringIO) as sortie:
+            upgrade.prompt_migration_report("avant", "avant_upgrade_19")
+        self.sortie = sortie.getvalue()
         return lancees
+
+    def test_a_failed_report_is_a_problem_with_its_command(self):
+        """Un rapport en échec laisse une ligne « ❌ » que le détecteur relève,
+        un événement d'échec, et la commande qui le refait."""
+        lancees = self.offre("", statut=1)
+        self.assertIn("❌", self.sortie)
+        self.assertIn(lancees[0], self.sortie)
+        self.assertEqual(self.evenements[0][:3], ("command", "report_migration.py", 1))
+
+    def test_a_written_report_records_nothing(self):
+        self.offre("")
+        self.assertEqual(self.evenements, [])
+        self.assertNotIn("❌", self.sortie)
 
     def test_enter_writes_the_report_of_the_first_and_last_bases(self):
         lancees = self.offre("")

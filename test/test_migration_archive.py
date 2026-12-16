@@ -349,6 +349,8 @@ class ArchiveCase(Base):
         self.assertIn("progression.json", meta["files"])
         index = lire(ma.index_path(self.principal))
         self.assertIn(f'href="{BASE}/2026-01-05_09h07/"', index)
+        # Le lien dit qu'il n'y a pas de rapport, pas seulement « Dossier ».
+        self.assertIn(ma.t("Folder, no HTML report"), index)
 
     def test_a_failed_copy_leaves_no_partial_folder(self):
         self.checkout(self.principal, progression())
