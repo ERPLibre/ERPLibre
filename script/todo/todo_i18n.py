@@ -5438,10 +5438,6 @@ TRANSLATIONS = {
         "en": "Keyboard interrupt",
     },
     # Assistant IA section
-    "AI assistant tools for development!": {
-        "fr": "Outils d'assistant IA pour le développement!",
-        "en": "AI assistant tools for development!",
-    },
     "Configure Claude Code configurations": {
         "fr": "🛠  Configurer les configurations Claude Code",
         "en": "🛠  Configure Claude Code configurations",
@@ -23416,10 +23412,6 @@ TRANSLATIONS = {
         "en": "The harnesses this repository knows by name",
     },
     # Assistant LLM (script/todo/assistant_menu.py, script/todo/assistant/)
-    "AI question - Ask a model, local or remote": {
-        "fr": "🤖 Question IA - Interroger un modèle, local ou distant",
-        "en": "🤖 AI question - Ask a model, local or remote",
-    },
     "A server, a gpt tool, a conversation.": {
         "fr": "Un serveur, un outil gpt, une conversation.",
         "en": "A server, a gpt tool, a conversation.",
@@ -24075,6 +24067,26 @@ TRANSLATIONS = {
     "Pull the model": {
         "fr": "Tirer le modèle",
         "en": "Pull the model",
+    },
+    "Stop the service": {
+        "fr": "Arrêter le service",
+        "en": "Stop the service",
+    },
+    "Remove the model": {
+        "fr": "Retirer le modèle",
+        "en": "Remove the model",
+    },
+    "Ollama and its service, from the distribution or upstream": {
+        "fr": "Ollama et son service, de la distribution ou de l'amont",
+        "en": "Ollama and its service, from the distribution or upstream",
+    },
+    "the 8B quantized model, pulled and answered to once": {
+        "fr": "le modèle 8B quantifié, tiré et interrogé une fois",
+        "en": "the 8B quantized model, pulled and answered to once",
+    },
+    "same steps as TODO > Assistant > IA > Apertus": {
+        "fr": "mêmes étapes que TODO > Assistant > IA > Apertus",
+        "en": "same steps as TODO > Assistant > IA > Apertus",
     },
     "Check it listens": {
         "fr": "Vérifier qu'il écoute",

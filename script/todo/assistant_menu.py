@@ -628,10 +628,10 @@ class AssistantMenuMixin:
         un bouton qui lancerait une devinette. C'est la règle que le registre
         tient déjà pour le répertoire de configuration.
 
-        Le binaire n'apparaîtra pas dans CE menu une fois posé : le PATH d'un
-        processus est figé à son démarrage, et l'installateur écrit dans un
-        répertoire que le shell courant ne relit pas. La routine de pose le
-        dit elle-même en terminant.
+        Une fois posé, le binaire est vu par CE menu : la routine de pose
+        ajoute son répertoire au PATH du processus. Les autres shells, eux,
+        ne relisent leur PATH qu'à leur ouverture, et la routine le dit en
+        terminant.
         """
         from script.todo.assistant.harness import registre as reg
 

@@ -819,13 +819,13 @@ def desinstaller(moteur_cle: str, modele_cle: str, cible: dict) -> list[Etape]:
     return [
         Etape(
             cle="arret",
-            label="Start the service",
+            label="Stop the service",
             commande=enrobe(cible, arret),
             critique=False,
         ),
         Etape(
             cle="retrait",
-            label="Pull the model",
+            label="Remove the model",
             commande=enrobe(cible, retrait),
             critique=False,
         ),
