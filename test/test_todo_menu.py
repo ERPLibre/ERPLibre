@@ -2345,6 +2345,7 @@ class TestCodeMenuNumbering(MenuCoherence, unittest.TestCase):
         "Format whole repositories of the local manifest": "_code_format_depots",
         "Open SHELL": "open_shell_on_database",
         "Upgrade Module": "upgrade_module",
+        "Port Odoo modules (code only)": "execute_port_module",
         "Debug": "debug_ide",
         "Update - Update all developed staging source code": ("prompt_execute_update"),
     }

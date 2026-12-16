@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -39,6 +40,7 @@ from script.database import pg_connexion, pg_state
 from script.execute import execute
 from script.git.git_tool import GitTool
 from script.git.manifest_freeze import manifest_branch
+from script.migration import port_module  # noqa: E402
 
 _logger = logging.getLogger(__name__)
 
@@ -51,9 +53,7 @@ PATH_OCA_ODOO_MODULE_MIGRATOR = "./" + "/".join(LST_PATH_OCA_ODOO_MODULE_MIGRATO
 PATH_VENV_MODULE_MIGRATOR = os.path.join(
     PATH_OCA_ODOO_MODULE_MIGRATOR, VENV_NAME_MODULE_MIGRATOR
 )
-PATH_SOURCE_VENV_MODULE_MIGRATOR = os.path.join(
-    PATH_VENV_MODULE_MIGRATOR, "bin", "activate"
-)
+PORT_MODULE = os.path.join(".", "script", "migration", "port_module.py")
 FILENAME_ODOO_VERSION = ".odoo-version"
 LOCAL_MANIFEST = os.path.join(".repo", "local_manifests", "erplibre_manifest.xml")
 # Module lists for a version bump. The shared, versioned defaults live under
@@ -208,6 +208,79 @@ def database_name_from_file(chemin, defaut="test", limite=NOM_BASE_MAX):
     if nom[0].isdigit():
         nom = "db_" + nom
     return nom[:limite].rstrip("_") or defaut
+
+
+def chemin_saisi(chemin):
+    """Le chemin saisi, normalisé ; vide ou None reste tel quel.
+
+    Une barre oblique finale (complétion du shell) ferait du dossier d'un
+    module son propre dossier d'addons : dirname("R/a/") vaut « R/a ».
+    """
+    return os.path.normpath(chemin) if chemin else chemin
+
+
+def port_module_commands(lst_module_to_migrate_all, jobs=None):
+    """Les appels de port_module.py qui portent ces modules, un par lot.
+
+    Rend `(commandes, absents)`. Un lot réunit les modules d'un même
+    palier qui vont dans un même dossier d'addons cible : port_module.py
+    les y copie (`--copy-to`), puis porte les copies. Quand la cible est le
+    dossier source lui-même, le portage se fait en place, sans copie. Rien
+    n'est commité : `git_commit_migration_addons_path.py` le fait ensuite,
+    un commit par module.
+
+    port_module.py refuse un lot entier dès qu'un de ses chemins n'est pas
+    un module : un `source_module_path` sans manifeste est donc écarté du
+    lot et rendu dans `absents`.
+
+    La série source se lit dans chaque manifeste, et port_module.py refuse
+    un module qui n'est pas dans celle qu'on lui annonce : un lot réunit
+    donc une seule série, et `--from` n'est passé que pour un manifeste
+    qui ne la déclare pas (version « 1.0 »), où seul le palier la donne.
+
+    `--force` n'est passé que pour un lot copié vers des dossiers qui
+    n'existent pas encore : rien n'y est à perdre, même hors de git. Une
+    cible qui existe déjà garde le refus d'un arbre modifié ou non suivi.
+    """
+    lots = {}
+    absents = []
+    for dct_module in lst_module_to_migrate_all:
+        chemin = os.path.normpath(dct_module.get("source_module_path") or "")
+        if not port_module.chemin_manifeste(chemin):
+            if chemin not in absents:
+                absents.append(chemin)
+            continue
+        addons_cible = os.path.normpath(dct_module.get("target_addons_path"))
+        addons_source = os.path.normpath(dct_module.get("source_addons_path"))
+        copie = os.path.abspath(addons_cible) != os.path.abspath(addons_source)
+        serie = port_module.version_du_manifeste(chemin)
+        cle = (
+            serie or f"{dct_module.get('source_version_odoo')}.0",
+            serie is None,
+            f"{dct_module.get('target_version_odoo')}.0",
+            addons_cible,
+            addons_source,
+            copie
+            and not os.path.exists(
+                os.path.join(addons_cible, os.path.basename(chemin))
+            ),
+        )
+        if chemin not in lots.setdefault(cle, []):
+            lots[cle].append(chemin)
+    lst_cmd = []
+    for cle, chemins in lots.items():
+        source, explicite, cible, addons_cible, addons_source, force = cle
+        argv = [PYTHON_BIN, PORT_MODULE]
+        if explicite:
+            argv += ["--from", source]
+        argv += ["--to", cible]
+        if os.path.abspath(addons_cible) != os.path.abspath(addons_source):
+            argv += ["--copy-to", addons_cible]
+        if force:
+            argv.append("--force")
+        argv += ["--jobs", str(jobs or min(len(chemins), os.cpu_count() or 1))]
+        lst_cmd.append(shlex.join(argv + chemins))
+    return lst_cmd, absents
 
 
 class TodoUpgrade:
@@ -1061,6 +1134,8 @@ class TodoUpgrade:
             )
             file_browser.run_main_frame()
 
+        self.dir_path = chemin_saisi(self.dir_path)
+
         if not lst_dir_path and not os.path.exists(self.dir_path):
             _logger.error(f"Path '{self.dir_path}' not exists.")
             return
@@ -1137,11 +1212,12 @@ class TodoUpgrade:
             self.switch_odoo(next_version)
             self.install_OCA_odoo_module_migrator()
 
-            self.internal_module_upgrade(
+            if not self.internal_module_upgrade(
                 next_version,
                 lst_module_to_migrate_all,
                 lst_path_git_clone_migrate,
-            )
+            ):
+                return
 
             for commit_path in set_path_migrate_addons:
                 cmd = f"./script/code/git_commit_migration_addons_path.py --path {commit_path} --odoo_version {next_version}.0"
@@ -1158,109 +1234,45 @@ class TodoUpgrade:
         lst_module_to_migrate_all,
         lst_path_git_clone_migrate,
     ):
-        has_cmd = False
-        cmd_parallel = "parallel :::"
+        """Porter le code des modules vers `next_version` par port_module.py.
+
+        Le dépôt cible de chaque dossier d'addons est cloné d'abord s'il
+        manque ; port_module.py y copie chaque module puis enchaîne le
+        migrateur OCA et, vers 18.0, l'upgrade_code d'Odoo 18. Il refuse un
+        dépôt cible aux changements non commités.
+
+        Rend False quand un portage a échoué, une fois passée l'invite
+        d'erreur de todo_upgrade_execute : l'appelant s'arrête là, car le
+        palier suivant porterait du code que celui-ci n'a pas porté, et
+        l'étape ne doit pas être notée faite.
+        """
         for dct_module in lst_module_to_migrate_all:
             target_addons_path = dct_module.get("target_addons_path")
-            source_addons_path = dct_module.get("source_addons_path")
-            module_name = dct_module.get("module_name")
-            source_version_odoo = f"{dct_module.get('source_version_odoo')}.0"
-            target_version_odoo = f"{dct_module.get('target_version_odoo')}.0"
-            source_module_path_to_copy = dct_module.get("source_module_path")
-            # Prepare git environment for target
             if target_addons_path not in lst_path_git_clone_migrate:
                 lst_path_git_clone_migrate.append(target_addons_path)
                 self.check_and_clone_source_to_target_migration_code(
                     next_version,
-                    source_addons_path,
+                    dct_module.get("source_addons_path"),
                     target_addons_path,
                 )
 
-            cmd_migration = (
-                f"echo 'odoo_module_migrate {module_name}' && "
-                f"cp -r {source_module_path_to_copy} {target_addons_path} && "
-                f"cd {PATH_OCA_ODOO_MODULE_MIGRATOR} && "
-                f"source {VENV_NAME_MODULE_MIGRATOR}/bin/activate && "
-                f"python -m odoo_module_migrate --directory {target_addons_path} --modules {module_name} "
-                f"--init-version-name {source_version_odoo} --target-version-name {target_version_odoo} "
-                f"--no-commit && "
-                f"cd ~- "
-                # f"cp -r {source_module_path_to_copy} {target_module_path_to_copy} && "
-                # f"cd {target_module_path_to_copy} && git commit -am '[MIG] {module_name}: Migration to {target_version_odoo}' && cd ~-"
-            )
-            cmd_parallel += f' "{cmd_migration}"'
-            has_cmd = True
-
         if lst_module_to_migrate_all:
-            if has_cmd:
-                self.todo_upgrade_execute(cmd_parallel)
-                print("List of path with migrate code :")
-                print(lst_path_git_clone_migrate)
-                print("ℹ To show repo status :\nmake repo_show_status")
-                self.ask(f"💬 {t('Check the migrated code, press to continue')} : ")
-
-            # source_module_path = dct_module_result.get(
-            #     "source_module_path"
-            # )
-            # if not source_module_path:
-            #     _logger.error(
-            #         f"Missing source module path '{source_module_path}'"
-            #     )
-            # else:
-            #     if os.path.exists(
-            #         os.path.join(source_module_path, ".git")
-            #     ):
-            #         self.todo_upgrade_execute(
-            #             f"cd '{source_module_path}' && git stash && cd ~-",
-            #         )
-            #
-            # target_module_path = dct_module_result.get(
-            #     "target_module_path"
-            # )
-            # if not target_module_path:
-            #     _logger.error(
-            #         f"Missing target module path '{target_module_path}'"
-            #     )
-            # else:
-            #     # TODO check if has file to commit
-            #     self.todo_upgrade_execute(
-            #         f"cd '{target_module_path}' && git commit -am '[MIG] {len(lst_module_to_migrate_all)} modules: Migration to {next_version}' && cd ~-",
-            #     )
-
-        # TODO copie to next odoo version
-        #  do commit and continue
-        #  continue migration to loop
-
-        if next_version in [18]:
-            # TODO need odoo 18, validate python version without switch
-            status = self.ask(
-                f"💬 {t('Please validate the repo is ready to run')}"
-                f" views_migration_18, {t('press to continue')} : "
-            ).strip()
-            # Apply modification with views_migration_18
-            has_cmd = False
-            # cmd_serial = ""
-            cmd_parallel = "parallel :::"
-            for path_git_clone_migrate in lst_path_git_clone_migrate:
-                cmd_migration = (
-                    f"echo 'views_migration_18 {path_git_clone_migrate}' && "
-                    f"./.venv.odoo18.0_python3.12.16/bin/python ./script/code/odoo_upgrade_code_with_dir_module.py --path {path_git_clone_migrate}"
-                )
-                cmd_parallel += f' "{cmd_migration}"'
-                # cmd_serial += f"{cmd_migration};"
-                has_cmd = True
-
-            if has_cmd:
-                # self.todo_upgrade_execute(
-                #     cmd_serial
-                # )
-                self.todo_upgrade_execute(cmd_parallel)
-                print("List of module with migration 18 :")
-                print(lst_module_to_migrate_all)
-                print("ℹ To show repo status :\nmake repo_show_status")
-                self.ask(
-                    f"💬 {t('Check the migrated code, press to continue')} (18) : "
-                )
+            lst_cmd, lst_absent = port_module_commands(lst_module_to_migrate_all)
+            for chemin in lst_absent:
+                print(f"⚠️ {t('No Odoo module at this path, not ported:')} {chemin}")
+            for cmd in lst_cmd:
+                status, _cmd_executed = self.todo_upgrade_execute(cmd)
+                if status is None or status:
+                    print(
+                        f"❌ -> {t('Module code port to Odoo')}{next_version}"
+                        f" {t('FAILED (status')} {status})."
+                        f" {t('Stopping: fix the cause, then relaunch.')}"
+                    )
+                    return False
+            print("List of path with migrate code :")
+            print(lst_path_git_clone_migrate)
+            print("ℹ To show repo status :\nmake repo_show_status")
+            self.ask(f"💬 {t('Check the migrated code, press to continue')} : ")
 
         if next_version == 17:
             status = self.ask(
@@ -1295,6 +1307,7 @@ class TodoUpgrade:
                 self.ask(
                     f"💬 {t('Check the migrated code, press to continue')} (17) : "
                 )
+        return True
 
     def execute_odoo_upgrade(self):
         # TODO update dev environment for git project
@@ -2395,11 +2408,14 @@ class TodoUpgrade:
                 # TODO remove duplicate au lieu d'extend
                 lst_module_to_migrate_all.extend(lst_module_to_migrate)
 
-                self.internal_module_upgrade(
+                # Un portage en échec n'est pas noté fait : la reprise le
+                # rejoue, au lieu de migrer la base sur du code non porté.
+                if not self.internal_module_upgrade(
                     next_version,
                     lst_module_to_migrate_all,
                     lst_path_git_clone_migrate,
-                )
+                ):
+                    return
 
                 lst_module_migrate_odoo[index] = True
                 self.dct_progression["state_4_module_migrate_odoo_lst"] = (

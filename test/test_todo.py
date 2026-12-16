@@ -451,6 +451,25 @@ class TestTestMenuDispatch(unittest.TestCase):
             self.assertTrue(lancer.call_args.kwargs["jusqu_au_bout"])
 
 
+class TestCodeMenuPortModule(unittest.TestCase):
+    def test_port_modules_opens_the_form_of_port_module_py(self):
+        """L'entrée lance script/migration/port_module.py sans argument, donc
+        son formulaire, au terminal, par le venv qui porte Textual, jusqu'au
+        bout malgré un Ctrl+C."""
+        todo = TODO()
+        with patch("script.todo.todo.todo_journal.lancer_au_terminal") as lancer:
+            lancer.return_value.returncode = 0
+            self.assertEqual(0, todo.execute_port_module())
+        self.assertEqual(
+            lancer.call_args.args[0],
+            [
+                os.path.join(".venv.erplibre", "bin", "python"),
+                os.path.join("script", "migration", "port_module.py"),
+            ],
+        )
+        self.assertTrue(lancer.call_args.kwargs["jusqu_au_bout"])
+
+
 class TestKdbxGetExtraCommandUser(unittest.TestCase):
     """La fonction rend (fragments, variables d'environnement).
 

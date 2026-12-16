@@ -167,9 +167,22 @@ Classe odoo ou oca : skill `odoo-git`.
 
 ## Porter un module vers Odoo 18
 
+`script/migration/port_module.py` enchaîne l'odoo-module-migrator de l'OCA
+puis, pour une cible 18.0 ou plus, `upgrade_code` d'Odoo 18 :
+
 ```bash
-./odoo_bin.sh upgrade_code --from 16.0 --addons-path odoo18.0/addons/<dépôt> --dry-run
+.venv.erplibre/bin/python script/migration/port_module.py --from 16.0 --to 18.0 --dry-run odoo18.0/addons/<dépôt>
+.venv.erplibre/bin/python script/migration/port_module.py --to 18.0 --modules <module> odoo18.0/addons/<dépôt>
 ```
+
+- `--dry-run` porte une copie et affiche le diff : rien n'est écrit. Sans
+  lui, le module est porté en place et son arbre git doit être propre,
+  pour relire le portage par `git diff`.
+- Rien n'est commité sans `--commit` : un agent ne le passe que si
+  l'utilisateur le demande.
+- Le rapport liste ce qui reste à faire à la main. Sortie 0 tout a passé,
+  1 une étape a échoué, 2 refus avant toute écriture, 130 Ctrl+C.
+- Toutes les options : `--help`, et `script/migration/README.md`.
 
 En 18, les vues `tree` deviennent `list` : migrer le module, pas le générateur.
 
@@ -201,6 +214,7 @@ ignorée de `private/`.
 |---|---|
 | Execute › Run (instance de la configuration) | `make <makefile_cmd>` (la cible `makefile_cmd` de l'instance dans `script/todo/todo.json`), puis `./dev.sh -d <base> --http-port 8169 --gevent-port 8172` en arrière-plan |
 | Execute › Test › Test a module | la chaîne de « Tester un module » |
+| Execute › Code › Port Odoo modules (code only) | `script/migration/port_module.py` sans argument, son formulaire (« Porter un module vers Odoo 18 ») |
 | Execute › Test › ERPLibre unit tests | `make test_unit` |
 | Execute › Test › ERPLibre studio | `make test_odoo_scenario S=<nom>` (erplibre-code-generator) |
 | Execute › Database | `script/database/` (erplibre-database) |
