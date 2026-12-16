@@ -267,17 +267,32 @@ link. `--modele 8b-q4` asks for the real one, knowingly.
 ./long_test/apertus_install.py --dry-run           # the plan, nothing run
 ./long_test/apertus_install.py --hote <ssh-alias>  # elsewhere
 ./long_test/apertus_install.py --moteur llamacpp   # another engine
-./long_test/apertus_install.py --detruire          # undo what was installed
+./long_test/apertus_install.py --detruire          # undo what the run added
 ```
 
 It ends by asking the model a question with one reasonable answer and reading
 the reply. Two failures are told apart there: an engine that listens but
 answers nothing, and an engine that answers with `<|assistant_start|>` still
 in the text — the second means the chat template is not applied, which no exit
-code reports.
+code reports. With `--hote`, the probe goes through an ssh tunnel on a free
+local port with `ExitOnForwardFailure=yes`: an engine listening on this
+machine can never answer in the remote one's place, and a tunnel that dies
+fails the run instead of probing.
 
 A run that stops part-way can simply be relaunched: every step carries a
-completion test, so what is already done is skipped rather than redone.
+completion test, so what is already done is skipped rather than redone. Every
+step has a time limit (30 min, one hour for the engine, six for the model);
+going over it is that step's failure. A Ctrl-C stops the running step too,
+and the report marks it as begun.
+
+A real run writes `~/.erplibre/longtest/apertus-<timestamp>.json` before its
+first command, then after each step: whether the engine, its service, its
+boot activation and the model were already there or put there by the run.
+`--detruire` reads every report not yet undone — a resumed run leaves several
+— and merges them into one plan: what it will undo, what it keeps and why. It
+asks for a typed `OUI` once, then undoes only what the runs added — the model
+under Ollama, the service, the boot activation. The engine itself always
+stays: it may serve other models. With no report, it touches nothing.
 
 ## install_erplibre_home.py — does ERPLibre Home run on every distribution?
 

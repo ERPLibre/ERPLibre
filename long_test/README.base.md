@@ -272,17 +272,32 @@ link. `--modele 8b-q4` asks for the real one, knowingly.
 ./long_test/apertus_install.py --dry-run           # the plan, nothing run
 ./long_test/apertus_install.py --hote <ssh-alias>  # elsewhere
 ./long_test/apertus_install.py --moteur llamacpp   # another engine
-./long_test/apertus_install.py --detruire          # undo what was installed
+./long_test/apertus_install.py --detruire          # undo what the run added
 ```
 
 It ends by asking the model a question with one reasonable answer and reading
 the reply. Two failures are told apart there: an engine that listens but
 answers nothing, and an engine that answers with `<|assistant_start|>` still
 in the text — the second means the chat template is not applied, which no exit
-code reports.
+code reports. With `--hote`, the probe goes through an ssh tunnel on a free
+local port with `ExitOnForwardFailure=yes`: an engine listening on this
+machine can never answer in the remote one's place, and a tunnel that dies
+fails the run instead of probing.
 
 A run that stops part-way can simply be relaunched: every step carries a
-completion test, so what is already done is skipped rather than redone.
+completion test, so what is already done is skipped rather than redone. Every
+step has a time limit (30 min, one hour for the engine, six for the model);
+going over it is that step's failure. A Ctrl-C stops the running step too,
+and the report marks it as begun.
+
+A real run writes `~/.erplibre/longtest/apertus-<timestamp>.json` before its
+first command, then after each step: whether the engine, its service, its
+boot activation and the model were already there or put there by the run.
+`--detruire` reads every report not yet undone — a resumed run leaves several
+— and merges them into one plan: what it will undo, what it keeps and why. It
+asks for a typed `OUI` once, then undoes only what the runs added — the model
+under Ollama, the service, the boot activation. The engine itself always
+stays: it may serve other models. With no report, it touches nothing.
 
 ## install_erplibre_home.py — does ERPLibre Home run on every distribution?
 
@@ -1430,17 +1445,34 @@ d'éprouver le lien réseau. `--modele 8b-q4` demande le vrai, sciemment.
 ./long_test/apertus_install.py --dry-run           # le plan, rien de lancé
 ./long_test/apertus_install.py --hote <alias-ssh>  # ailleurs
 ./long_test/apertus_install.py --moteur llamacpp   # un autre moteur
-./long_test/apertus_install.py --detruire          # défaire ce qui a été posé
+./long_test/apertus_install.py --detruire          # défaire ce que la course a posé
 ```
 
 Il finit en posant au modèle une question à réponse unique et en lisant ce
 qui revient. Deux échecs s'y distinguent : un moteur qui écoute mais ne répond
 rien, et un moteur qui répond avec `<|assistant_start|>` encore dans le texte
 — le second veut dire que le gabarit de chat n'est pas appliqué, ce qu'aucun
-code de retour ne signale.
+code de retour ne signale. Avec `--hote`, la sonde passe par un tunnel ssh sur
+un port local libre, avec `ExitOnForwardFailure=yes` : un moteur qui écoute
+sur cette machine ne peut jamais répondre à la place du distant, et un tunnel
+qui meurt fait échouer la course au lieu de sonder.
 
 Une exécution interrompue se relance telle quelle : chaque étape porte un test
-de complétion, donc ce qui est déjà fait se saute au lieu d'être refait.
+de complétion, donc ce qui est déjà fait se saute au lieu d'être refait. Chaque
+étape a un délai (30 min, une heure pour le moteur, six pour le modèle) ; le
+dépasser est l'échec de l'étape. Un Ctrl-C arrête aussi l'étape en cours, que
+le rapport note comme commencée.
+
+Une course réelle écrit `~/.erplibre/longtest/apertus-<horodatage>.json` avant
+sa première commande, puis après chaque étape : le moteur, son service, son
+activation au démarrage et le modèle étaient-ils déjà là, ou la course les
+a-t-elle posés. `--detruire` lit tous les rapports pas encore défaits — une
+reprise en laisse plusieurs — et les fond en un seul plan : ce qu'il défera, ce
+qu'il garde et pourquoi. Il demande `OUI` tapé une fois, puis ne défait que ce
+que les courses ont posé — le modèle sous Ollama, le service, l'activation au
+démarrage.
+Le moteur reste toujours : il peut servir d'autres modèles. Sans rapport, rien
+n'est touché.
 
 ## install_erplibre_home.py — ERPLibre Home tourne-t-il sur chaque distribution ?
 

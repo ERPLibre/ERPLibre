@@ -280,17 +280,34 @@ d'éprouver le lien réseau. `--modele 8b-q4` demande le vrai, sciemment.
 ./long_test/apertus_install.py --dry-run           # le plan, rien de lancé
 ./long_test/apertus_install.py --hote <alias-ssh>  # ailleurs
 ./long_test/apertus_install.py --moteur llamacpp   # un autre moteur
-./long_test/apertus_install.py --detruire          # défaire ce qui a été posé
+./long_test/apertus_install.py --detruire          # défaire ce que la course a posé
 ```
 
 Il finit en posant au modèle une question à réponse unique et en lisant ce
 qui revient. Deux échecs s'y distinguent : un moteur qui écoute mais ne répond
 rien, et un moteur qui répond avec `<|assistant_start|>` encore dans le texte
 — le second veut dire que le gabarit de chat n'est pas appliqué, ce qu'aucun
-code de retour ne signale.
+code de retour ne signale. Avec `--hote`, la sonde passe par un tunnel ssh sur
+un port local libre, avec `ExitOnForwardFailure=yes` : un moteur qui écoute
+sur cette machine ne peut jamais répondre à la place du distant, et un tunnel
+qui meurt fait échouer la course au lieu de sonder.
 
 Une exécution interrompue se relance telle quelle : chaque étape porte un test
-de complétion, donc ce qui est déjà fait se saute au lieu d'être refait.
+de complétion, donc ce qui est déjà fait se saute au lieu d'être refait. Chaque
+étape a un délai (30 min, une heure pour le moteur, six pour le modèle) ; le
+dépasser est l'échec de l'étape. Un Ctrl-C arrête aussi l'étape en cours, que
+le rapport note comme commencée.
+
+Une course réelle écrit `~/.erplibre/longtest/apertus-<horodatage>.json` avant
+sa première commande, puis après chaque étape : le moteur, son service, son
+activation au démarrage et le modèle étaient-ils déjà là, ou la course les
+a-t-elle posés. `--detruire` lit tous les rapports pas encore défaits — une
+reprise en laisse plusieurs — et les fond en un seul plan : ce qu'il défera, ce
+qu'il garde et pourquoi. Il demande `OUI` tapé une fois, puis ne défait que ce
+que les courses ont posé — le modèle sous Ollama, le service, l'activation au
+démarrage.
+Le moteur reste toujours : il peut servir d'autres modèles. Sans rapport, rien
+n'est touché.
 
 ## install_erplibre_home.py — ERPLibre Home tourne-t-il sur chaque distribution ?
 
