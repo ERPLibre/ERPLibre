@@ -58,7 +58,7 @@ class TestLesDeclarationsLocales(unittest.TestCase):
                 {
                     "/c": {
                         "projects": {
-                            "/home/compte/git/projet": {
+                            "/srv/git/projet": {
                                 "mcpServers": {"local": {"command": "npx"}}
                             }
                         }

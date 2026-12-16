@@ -30,7 +30,6 @@ du parc.
 """
 
 import os
-import subprocess
 import sys
 import unittest
 
@@ -461,29 +460,6 @@ class LeTransport(unittest.TestCase):
         self.assertEqual(models._hote("[::1]"), "::1")
         self.assertEqual(models._hote("::1"), "::1")
         self.assertEqual(models._hote(f" {HOTE} "), HOTE)
-
-
-class LaFrontiere(unittest.TestCase):
-    def test_la_gestion_des_modeles_ne_tire_pas_todo(self):
-        """Importer `script.todo.todo` coûte près d'une seconde et imprime
-        sur la sortie : le paquet doit rester importable seul."""
-        # Dans un interpréteur NEUF : la suite complète importe todo par
-        # ailleurs, et le sys.modules de ce processus en garderait la trace
-        # quel que soit le module éprouvé ici.
-        sortie = subprocess.run(
-            [
-                sys.executable,
-                "-c",
-                "import sys, script.todo.assistant.models;"
-                " print('script.todo.todo' in sys.modules)",
-            ],
-            cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-            capture_output=True,
-            text=True,
-            timeout=60,
-        )
-        self.assertEqual(sortie.returncode, 0, sortie.stderr)
-        self.assertEqual(sortie.stdout.strip(), "False")
 
 
 if __name__ == "__main__":

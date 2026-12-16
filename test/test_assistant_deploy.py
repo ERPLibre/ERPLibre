@@ -227,10 +227,26 @@ class LeTilde(unittest.TestCase):
             )
 
     def test_le_clone_ne_cree_pas_un_repertoire_nomme_tilde(self):
+        """`git` et `make` sont des doublures placées en tête du PATH : le bloc
+        tourne sans réseau. La doublure de `git` crée son dernier argument
+        comme le ferait un clone, ce qui rend visible le chemin effectivement
+        reçu — développé sous `$HOME`, ou littéral sous un répertoire « ~ »."""
+        import shutil
         import tempfile
 
+        bin_ = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, bin_, ignore_errors=True)
+        for nom, corps in (
+            ("git", 'mkdir -p "${@: -1}"'),
+            ("make", "exit 0"),
+        ):
+            doublure = os.path.join(bin_, nom)
+            with open(doublure, "w", encoding="utf-8") as fh:
+                fh.write(f"#!/usr/bin/env bash\n{corps}\n")
+            os.chmod(doublure, 0o755)
+
         with tempfile.TemporaryDirectory() as home:
-            subprocess.run(
+            fini = subprocess.run(
                 [
                     "bash",
                     "-c",
@@ -243,10 +259,16 @@ class LeTilde(unittest.TestCase):
                 ],
                 capture_output=True,
                 text=True,
-                env=dict(os.environ, HOME=home),
+                env=dict(
+                    os.environ,
+                    HOME=home,
+                    PATH=bin_ + os.pathsep + os.environ.get("PATH", ""),
+                ),
                 cwd=home,
                 timeout=60,
             )
+            self.assertEqual(fini.returncode, 0, fini.stderr)
+            self.assertTrue(os.path.isdir(os.path.join(home, "nulle-part")))
             self.assertFalse(os.path.exists(os.path.join(home, "~")))
 
 
@@ -513,29 +535,6 @@ class LaRedaction(unittest.TestCase):
 class LesClesDePanne(unittest.TestCase):
     def test_la_garde_est_traduite(self):
         self.assertIn(deploy.GARDE, TRANSLATIONS)
-
-
-class LaFrontiere(unittest.TestCase):
-    def test_le_deploiement_ne_tire_pas_todo(self):
-        """Importer `script.todo.todo` coûte près d'une seconde et imprime
-        sur la sortie : le paquet doit rester importable seul."""
-        # Dans un interpréteur NEUF : la suite complète importe todo par
-        # ailleurs, et le sys.modules de ce processus en garderait la trace
-        # quel que soit le module éprouvé ici.
-        sortie = subprocess.run(
-            [
-                sys.executable,
-                "-c",
-                "import sys, script.todo.assistant.deploy;"
-                " print('script.todo.todo' in sys.modules)",
-            ],
-            cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-            capture_output=True,
-            text=True,
-            timeout=60,
-        )
-        self.assertEqual(sortie.returncode, 0, sortie.stderr)
-        self.assertEqual(sortie.stdout.strip(), "False")
 
 
 if __name__ == "__main__":

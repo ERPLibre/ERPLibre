@@ -133,23 +133,23 @@ class TestLeNomDuProjet(unittest.TestCase):
         Le nom est borné pour tenir dans une colonne, et coupé par la gauche :
         ce qui distingue une famille de dépôts est ce qui suit leur préfixe.
         """
-        agregat = st.Agregat(cwd="/home/compte/git/erplibre_new_feature_01")
+        agregat = st.Agregat(cwd="/srv/git/erplibre_new_feature_01")
         lu = tui.projet(
-            "/ignore/-home-compte-git-erplibre-new-feature-01/x.jsonl",
+            "/ignore/-srv-git-erplibre-new-feature-01/x.jsonl",
             agregat,
         )
         self.assertTrue(lu.endswith("_new_feature_01"), lu)
         self.assertLessEqual(len(lu), tui.PROJET_MAX)
 
     def test_a_trailing_slash_does_not_empty_it(self):
-        agregat = st.Agregat(cwd="/home/compte/git/projet/")
+        agregat = st.Agregat(cwd="/srv/git/projet/")
         self.assertEqual(tui.projet("/x/y/z.jsonl", agregat), "projet")
 
     def test_without_it_the_directory_name_is_a_poor_fallback(self):
         """Le repli est documenté comme mauvais, et le test le fige : c'est ce
         qui rappelle pourquoi le chemin se lit dans la transcription."""
         self.assertEqual(
-            tui.projet("/x/-home-compte-git-erplibre-new-feature-01/z.jsonl"),
+            tui.projet("/x/-srv-git-erplibre-new-feature-01/z.jsonl"),
             "01",
         )
 
@@ -177,7 +177,7 @@ class TestLesLignes(unittest.TestCase):
                     duree_api=60_000,
                     duree_outils=30_000,
                     serie=(500, 1_100),
-                    cwd="/home/compte/projet",
+                    cwd="/srv/projet",
                 )
             }
         )

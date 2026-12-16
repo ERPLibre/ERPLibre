@@ -1430,9 +1430,9 @@ class LaSuppressionDUnServeurNEnRetireQuUn(unittest.TestCase):
         # Deux entrées du MÊME hôte : l'étiquette retombe sur l'hôte quand le
         # nom est laissé vide, donc elles sont homonymes.
         return [
-            serveur("a", "10.0.0.1", "10.0.0.1", 11434),
-            serveur("b", "10.0.0.1", "10.0.0.1", 8080),
-            serveur("c", "autre", "10.0.0.2", 11434),
+            serveur("a", "198.51.100.1", "198.51.100.1", 11434),
+            serveur("b", "198.51.100.1", "198.51.100.1", 8080),
+            serveur("c", "autre", "198.51.100.2", 11434),
         ]
 
     def _supprimer(self, rang, frappe):
@@ -1455,15 +1455,15 @@ class LaSuppressionDUnServeurNEnRetireQuUn(unittest.TestCase):
         return gardes.get("restants")
 
     def test_only_the_chosen_rank_goes(self):
-        restants = self._supprimer("1", "10.0.0.1")
+        restants = self._supprimer("1", "198.51.100.1")
         self.assertEqual(
             [(s.host, s.port) for s in restants],
-            [("10.0.0.1", 8080), ("10.0.0.2", 11434)],
+            [("198.51.100.1", 8080), ("198.51.100.2", 11434)],
         )
 
     def test_the_homonym_survives(self):
         """C'est tout le défaut : les deux partaient ensemble."""
-        restants = self._supprimer("2", "10.0.0.1")
+        restants = self._supprimer("2", "198.51.100.1")
         self.assertEqual(len(restants), 2)
         self.assertIn(11434, [s.port for s in restants])
 
@@ -1472,7 +1472,7 @@ class LaSuppressionDUnServeurNEnRetireQuUn(unittest.TestCase):
 
     def test_a_rank_out_of_bounds_sends_nothing(self):
         for mauvais in ("0", "4", "-1", "x", ""):
-            self.assertIsNone(self._supprimer(mauvais, "10.0.0.1"), mauvais)
+            self.assertIsNone(self._supprimer(mauvais, "198.51.100.1"), mauvais)
 
     def test_the_screen_shows_what_tells_them_apart(self):
         """Sans l'hôte et le port, deux homonymes sont indiscernables."""
@@ -1488,8 +1488,8 @@ class LaSuppressionDUnServeurNEnRetireQuUn(unittest.TestCase):
         ):
             TODO()._llm_delete_server(self._serveurs())
         rendu = "\n".join(sorti)
-        self.assertIn("10.0.0.1:11434", rendu)
-        self.assertIn("10.0.0.1:8080", rendu)
+        self.assertIn("198.51.100.1:11434", rendu)
+        self.assertIn("198.51.100.1:8080", rendu)
 
 
 class LesRangsDuCatalogueGptNeSeVolentPas(unittest.TestCase):

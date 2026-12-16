@@ -25,6 +25,7 @@ témoin : sa présence dans l'entrée est ce qui prouve qu'il ne ressort pas.
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -74,6 +75,7 @@ class TestLeHookNeCassePasLAppel(unittest.TestCase):
 
     def setUp(self):
         self.maison = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.maison, ignore_errors=True)
 
     def test_a_normal_event_exits_zero(self):
         fini = self._lancer(json.dumps(_pre()), self.maison)
@@ -110,6 +112,7 @@ class TestCeQuiNEstPasEcrit(unittest.TestCase):
 
     def setUp(self):
         self.racine = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.racine, ignore_errors=True)
 
     def test_the_command_never_reaches_the_log(self):
         """`tool_input` porte la ligne bash. Elle n'est pas écrite."""

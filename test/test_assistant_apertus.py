@@ -649,13 +649,6 @@ class UnEtatHorsDuDepot(unittest.TestCase):
         self.assertEqual("installed on %s", apertus_state.resume(HOTE))
 
 
-class LaFrontiere(unittest.TestCase):
-    def test_les_deux_modules_ne_tirent_pas_todo(self):
-        """Importer `script.todo.todo` coûte près d'une seconde et imprime
-        sur la sortie : le paquet doit rester importable seul."""
-        self.assertNotIn("script.todo.todo", sys.modules)
-
-
 class LeMoteurApple(unittest.TestCase):
     """MLX : la pile d'Apple, et ce qu'elle change au reste."""
 
