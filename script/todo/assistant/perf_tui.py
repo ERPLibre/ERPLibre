@@ -556,7 +556,6 @@ def run_tui(
     )
 
     from script.todo import todo_prefs
-
     from script.todo.assistant import mesure as ms
 
     mesures = [] if mesures is None else mesures

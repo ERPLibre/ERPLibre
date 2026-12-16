@@ -28,7 +28,6 @@ n'y paraissent nulle part.
 """
 
 import os
-import subprocess
 import sys
 import unittest
 from pathlib import Path

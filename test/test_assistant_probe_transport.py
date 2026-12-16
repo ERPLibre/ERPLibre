@@ -25,9 +25,9 @@ contre les mêmes octets.
 """
 
 import socketserver
-from urllib.parse import urlsplit
 import time
 import unittest
+from urllib.parse import urlsplit
 
 from llm_fake_server import (
     CATALOGUE_LONG,

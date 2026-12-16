@@ -2479,8 +2479,6 @@ class LaSuiteNOuvrePasLeVraiClaude(unittest.TestCase):
         import builtins
         import os as os_module
 
-        from script.todo.todo import TODO
-
         maison = os.path.expanduser("~/.claude")
         touches = []
 

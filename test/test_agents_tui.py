@@ -2282,11 +2282,11 @@ class TestUnGesteNeFigePasLEcran(unittest.IsolatedAsyncioTestCase):
         )
 
     async def _ecran(self, lancer):
+        import subprocess
+
         from script.todo.assistant.agents import journal as jr
         from script.todo.assistant.agents import tui as t_ui
         from script.todo.assistant.harness import opencode as oc
-
-        import subprocess
 
         with (
             patch.object(t_ui, "transcriptions", lambda: []),
@@ -2755,11 +2755,11 @@ class TestLaSortieBruteVaAuTerminal(unittest.IsolatedAsyncioTestCase):
 
     async def _presser(self, flotte, touches):
         """L'écran monté sur une flotte inventée, et ce que « j » a demandé."""
+        from textual.widgets import Static
+
         from script.todo.assistant.agents import journal as jr
         from script.todo.assistant.agents import tui as t_ui
         from script.todo.assistant.harness import opencode as oc
-
-        from textual.widgets import Static
 
         montres = []
         with (

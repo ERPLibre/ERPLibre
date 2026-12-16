@@ -647,7 +647,7 @@ def _tirer(moteur: Moteur, modele: Modele) -> tuple[str, str]:
             ),
             "sh -c "
             + shlex.quote(
-                f'test -d "$HOME/.cache/huggingface/hub/models--'
+                'test -d "$HOME/.cache/huggingface/hub/models--'
                 + reference.replace("/", "--")
                 + '"'
             ),

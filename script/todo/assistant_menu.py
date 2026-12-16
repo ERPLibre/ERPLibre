@@ -1499,7 +1499,7 @@ class AssistantMenuMixin:
             trouves.append((adresse, port, empreinte))
         if not trouves:
             print(
-                f"⚠ "
+                "⚠ "
                 + t("No server on %s (%s, %s, %ss).")
                 % (
                     etiquette,
@@ -4810,7 +4810,6 @@ class AssistantMenuMixin:
         comparaison se fait donc sur sa sortie, avant que le modèle ne se
         télécharge.
         """
-        from script.todo.assistant import apertus as apt
         from script.todo.assistant import apertus_state as apt_state
 
         debut = time.time()

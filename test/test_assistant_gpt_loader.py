@@ -25,7 +25,6 @@ temporaires, et le répertoire personnel est détourné là où il compte.
 from __future__ import annotations
 
 import os
-import subprocess
 import sys
 import tempfile
 import unittest

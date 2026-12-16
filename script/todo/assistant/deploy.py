@@ -282,7 +282,6 @@ def bloc_clone(path, *, git_url, branche=BRANCHE_DEFAUT, cible_make) -> str:
     Les suites sont groupées par accolades : « cmd && a; b » ne lie que le
     premier maillon, et b tournerait quand même après un clone échoué.
     """
-    cible = shlex.quote(path)
     return (
         f"{_garde_shell(path)}; "
         f'mkdir -p "$(dirname "$p")" && '
