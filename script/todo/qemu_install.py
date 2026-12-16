@@ -1708,10 +1708,16 @@ class QemuInstallMixin:
         # arm64. Sur s390x la case se grise plutôt que de poser un binaire qui
         # ne s'exécute pas.
         #
-        # APRÈS l'installation, et pour une raison précise : la liste des
-        # étapes vit dans `script/todo/assistant/apertus.py`, donc dans le
-        # dépôt, donc après le clone. Une seule autorité décrit l'installation,
-        # qu'elle serve une VM neuve ou une machine existante.
+        # AVANT le clone : la liste des étapes est calculée SUR L'HÔTE par
+        # `script/todo/assistant/apertus.py` et part en clair dans la commande
+        # distante. Aucune étape ne lit le checkout de la VM, son venv ni
+        # `script/` : une VM en bureau seul, sans ERPLibre, les reçoit aussi.
+        # Une seule autorité décrit l'installation, qu'elle serve une VM neuve
+        # ou une machine existante.
+        #
+        # Comme tout outil de cette phase, le bloc se garde lui-même : un
+        # moteur ou un modèle qui ne vient pas se nomme dans le journal, sans
+        # faire échouer les autres outils ni l'installation d'ERPLibre.
         #
         # Disque : ~1,5 Go de moteur, ~5 Go pour le 8B quantifié, et la marge
         # couvre le cache de son premier chargement.
@@ -1732,7 +1738,7 @@ class QemuInstallMixin:
             # amont, et ni l'un ni l'autre ne survit à la reconstruction d'un
             # système déclaratif.
             "families": ("apt", "dnf", "pacman", "zypper"),
-            "phase": "after",
+            "phase": "before",
         },
         # Ni bureau ni famille de paquets : l'essentiel vient d'installateurs
         # amont, qu'aucun dépôt de distribution ne porte, et les trois outils
@@ -2902,9 +2908,11 @@ class QemuInstallMixin:
 
         Les commandes viennent de `assistant.apertus`, et de nulle part
         ailleurs : ce qui vaut pour une machine existante vaut pour une VM
-        neuve, et un correctif profite aux deux. La cible est déclarée locale
-        parce que le bloc tourne DÉJÀ dans la VM — l'enrobage ssh de la forme
-        distante y ajouterait une seconde connexion vers elle-même.
+        neuve, et un correctif profite aux deux. Elles sont calculées ici, sur
+        l'hôte, et n'appellent rien du checkout de la VM : le bloc vaut avant
+        le clone comme sans clone. La cible est déclarée locale parce que le
+        bloc tourne DÉJÀ dans la VM — l'enrobage ssh de la forme distante y
+        ajouterait une seconde connexion vers elle-même.
 
         Les étapes sont jointes par « && » : celle qui vérifie la version du
         moteur précède celle qui tire le modèle, et la franchir en ignorant son
@@ -2934,6 +2942,22 @@ class QemuInstallMixin:
         )
         return f'echo "== {t("Apertus (open LLM)")} =="; {bloc}'
 
+    def _qemu_apertus_remote_cmd(self):
+        """Le bloc Apertus de la phase « before » : _qemu_apertus_steps,
+        gardé.
+
+        Rend un fragment terminé par « ; » qui rend toujours 0, comme les
+        autres blocs de la phase : l'échec d'une étape s'y lit sur une ligne
+        « ⚠ » et laisse passer la suite, sous « set -e » compris. L'entrée
+        standard vient de /dev/null : l'installateur amont du moteur, qui
+        tourne sur un SSH sans terminal, ne reste pas pendu sur une question.
+        Aucun « timeout » en revanche : le tirage du modèle dure ce que dure
+        un téléchargement de plusieurs gigaoctets.
+        """
+        manque = f"{t('Apertus (open LLM)')} {t('not installed (see above)')}"
+        etapes = self._qemu_apertus_steps()
+        return f'{{ {etapes}; }} </dev/null || echo "   ⚠ {manque}"; '
+
     def _qemu_after_remote_cmd(self, tools, prod=False):
         """Phase d'APRÈS l'installation : prologue commun, SDK commun, puis ce
         qui a été coché.
@@ -2951,7 +2975,6 @@ class QemuInstallMixin:
                 "forgejo",
                 "erplibre_home",
                 "erplibre_home_streamdeck",
-                "apertus",
                 "mobile",
                 "avd",
             )
@@ -2980,10 +3003,6 @@ class QemuInstallMixin:
         elif "erplibre_home" in picked:
             home = self._qemu_erplibre_home_remote_cmd(prod)
             parts.append(f"{{ {home}; }}")
-        # Apertus après Forgejo et avant le SDK : quelques minutes, dont un
-        # téléchargement qui échoue vite quand le réseau manque.
-        if "apertus" in picked:
-            parts.append(f"{{ {self._qemu_apertus_steps()}; }}")
         groups = []
         if "mobile" in picked:
             groups.append(self._qemu_mobile_build_steps(el_dir))
@@ -3351,6 +3370,9 @@ class QemuInstallMixin:
             "gnome_ext": self._qemu_gnome_ext_remote_cmd,
             "pycharm": lambda: self._qemu_pycharm_remote_cmd(prod),
             "android": self._qemu_android_studio_remote_cmd,
+            # En dernier : plusieurs gigaoctets de modèle, le plus long
+            # téléchargement de la phase.
+            "apertus": self._qemu_apertus_remote_cmd,
         }
         return "".join(fn() for k, fn in blocks.items() if k in (tools or ()))
 
