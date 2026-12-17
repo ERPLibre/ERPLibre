@@ -250,11 +250,19 @@ sudo, selon `--sudo-mode` (ou `SSH_SUDO_MODE`) :
 
 - `nopasswd` : l'hôte permet sudo sans mot de passe, `sudo -n` partout ;
 - `cached` (défaut en local) : `sudo -v` passe une fois dans le terminal, les
-  étapes partagent son ticket ;
+  étapes partagent son ticket. Pendant le plan, `sudo -n -v` le prolonge
+  chaque minute sans jamais rien demander : une longue étape sans sudo
+  (`make install_odoo_*`, `docker build`) ne le laisse pas expirer avant
+  les étapes sudo suivantes ;
 - `tty` (SSH sans sudo sans mot de passe) : chaque étape sudo passe par
-  `ssh -t` et demande le mot de passe sur le terminal distant ; un fichier
-  secret est d'abord écrit en 0600 par l'utilisateur SSH, puis installé avec
-  sudo.
+  `ssh -t` et demande le mot de passe sur le terminal distant, sans limite
+  de temps pendant la saisie (Ctrl-C l'arrête) ; un fichier secret est
+  d'abord écrit en 0600 par l'utilisateur SSH, puis installé avec sudo.
+
+En root (en local, ou `root` comme utilisateur SSH), les étapes
+privilégiées passent sans sudo : un hôte sans le paquet sudo convient
+aussi. Le retour arrière d'un vhost vérifie sa sauvegarde et la remet en
+place dans la même commande : un sudo refusé ne retire jamais le vhost.
 
 ## Podman et rootless
 

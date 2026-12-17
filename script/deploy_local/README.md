@@ -245,10 +245,19 @@ Sudo, by `--sudo-mode` (or `SSH_SUDO_MODE`):
 
 - `nopasswd`: the host allows sudo without a password, `sudo -n` everywhere;
 - `cached` (local default): `sudo -v` runs once in the terminal, the steps
-  share its ticket;
+  share its ticket. While the plan runs, `sudo -n -v` extends it every
+  minute without ever asking anything, so a long step without sudo
+  (`make install_odoo_*`, `docker build`) does not let it expire before
+  the next sudo steps;
 - `tty` (SSH without passwordless sudo): each sudo step runs through
-  `ssh -t` and asks for the password on the remote terminal; a secret file
-  is first written 0600 as the SSH user, then installed with sudo.
+  `ssh -t` and asks for the password on the remote terminal, with no time
+  limit while it is typed (Ctrl-C stops it); a secret file is first
+  written 0600 as the SSH user, then installed with sudo.
+
+As root (local, or `root` as the SSH user), privileged steps run without
+sudo, so a host without the sudo package works too. A vhost rollback
+checks for its backup and restores it in the same command: a refused sudo
+never removes the vhost.
 
 ## Podman and rootless
 

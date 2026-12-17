@@ -607,6 +607,23 @@ class Banc(unittest.TestCase):
             yield sortie
 
 
+class TestTicketSudoSansSudo(Banc):
+    """Une cible locale sans le paquet sudo : `sudo -v` lève
+    FileNotFoundError, et le menu continue sans ticket."""
+
+    def test_sudo_absent_ne_fait_pas_planter_le_menu(self):
+        runner = RunnerFactice()
+        runner.sudo_ready = lambda: False
+        todo = self.todo(runner)
+        with mock.patch.object(
+            deploy_local_menu.subprocess,
+            "call",
+            side_effect=FileNotFoundError("sudo"),
+        ) as appel:
+            todo._dl_sudo_ticket()
+        appel.assert_called_once_with(["sudo", "-v"])
+
+
 class TestService(Banc):
     def test_l_etat_ne_demande_aucune_confirmation(self):
         runner = RunnerFactice()

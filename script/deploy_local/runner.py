@@ -24,7 +24,11 @@ sudo suit `sudo_mode` :
 
 - « nopasswd » : `sudo -n`, tout se capture ;
 - « cached » (défaut local) : l'appelant a lancé `sudo -v` dans le
-  terminal, les étapes partagent ce ticket par `sudo -n` ;
+  terminal, les étapes partagent ce ticket par `sudo -n`. Pendant
+  `apply`, un fil prolonge ce ticket par `sudo -n -v` toutes les
+  SUDO_KEEPALIVE_SECONDS, sans jamais rien demander : une longue étape
+  sans sudo (compilation, `docker build`) ne le laisse pas expirer sous
+  les étapes suivantes ;
 - « tty » (SSH sans sudo sans mot de passe) : chaque étape sudo passe par
   `ssh -t`, terminal hérité, et `sudo` peut demander le mot de passe. Un
   stdin ne traverse pas ce pseudo-terminal : il est d'abord déposé, sans
@@ -32,11 +36,16 @@ sudo suit `sudo_mode` :
   que la commande sudo lit par redirection puis efface. Une sortie à
   capturer prend le chemin inverse.
 
+root (euid 0 en local, uid 0 dans les faits ou utilisateur SSH « root »)
+lance ses étapes privilégiées sans sudo : un hôte sans le paquet sudo
+les exécute quand même.
+
 Compatible Python 3.8, bibliothèque standard seulement.
 """
 
 from __future__ import annotations
 
+import math
 import os
 import re
 import shlex
@@ -124,6 +133,34 @@ STAGE_SCRIPT = (
 # Les clés de ctx qu'un « @clé » d'argument peut désigner : une valeur
 # qu'une étape précédente a produite sur la cible.
 SUBSTITUTABLE = ("image", "public-ip-4", "public-ip-6")
+
+# Intervalle entre deux `sudo -n -v` du fil qui entretient le ticket
+# « cached » pendant `apply`. Bien en deçà du timestamp_timeout de sudo
+# (5 min par défaut, 15 sur Debian et Ubuntu), comme el_sudo_keepalive de
+# script/install/lib_non_interactive.sh.
+SUDO_KEEPALIVE_SECONDS = 60.0
+
+# Délai laissé à un processus au terminal pour se terminer sur SIGTERM
+# (et remettre le terminal en mode normal) avant SIGKILL.
+_TERM_GRACE_SECONDS = 5
+
+# Retour arrière d'un fichier en un seul appel, sous sudo au besoin. $1
+# sauvegarde, $2 fichier, $3 lien (facultatif). Le test d'existence et la
+# remise en place tournent dans le même shell : un sudo refusé ou une
+# connexion perdue n'exécute ni l'un ni l'autre, et n'est jamais lu comme
+# « pas de sauvegarde », qui supprimerait le fichier.
+RESTORE_SCRIPT = (
+    'if [ -e "$1" ]; then exec cp -p "$1" "$2"; fi\n'
+    'exec rm -f -- "$2" ${3:+"$3"}\n'
+)
+
+# Une commande sudo en mode tty reçoit TERM à l'échéance de son étape,
+# puis KILL après ce délai (`timeout -k`), sur l'hôte.
+TTY_KILL_AFTER = 10
+# Une connexion SSH qui ne répond plus est fermée après INTERVAL × COUNT
+# secondes : ssh se termine au lieu d'attendre sans fin.
+SSH_ALIVE_INTERVAL = 15
+SSH_ALIVE_COUNT = 4
 
 _STOP_WAIT_SECONDS = 10.0
 _STOP_POLL_SECONDS = 0.5
@@ -241,7 +278,11 @@ class Runner:
     ) -> Tuple[int, str]:
         """Lance `full` en local. `mode` : « merge » (stdout+stderr, ligne à
         ligne vers `on_output`), « stdout » (stdout seul ; stderr rendu sur
-        échec), « inherit » (terminal hérité, rien de capturé)."""
+        échec), « inherit » (terminal hérité, rien de capturé).
+
+        Un délai expiré en « inherit » envoie SIGTERM puis, après
+        _TERM_GRACE_SECONDS, SIGKILL : ssh et sudo remettent le terminal
+        en mode normal sur SIGTERM, jamais sur SIGKILL."""
         stdin = subprocess.PIPE if data is not None else None
         try:
             if mode == "inherit":
@@ -251,8 +292,12 @@ class Runner:
                 try:
                     return proc.wait(timeout=timeout), ""
                 except subprocess.TimeoutExpired:
-                    proc.kill()
-                    proc.wait()
+                    proc.terminate()
+                    try:
+                        proc.wait(timeout=_TERM_GRACE_SECONDS)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+                        proc.wait()
                     return 124, "timeout"
             if mode == "stdout":
                 proc = self._popen(
@@ -806,8 +851,17 @@ class LocalRunner(Runner):
 
     def _sudo_prefix(self) -> List[str]:
         # En local, sudo demande le mot de passe sur /dev/tty, pas sur
-        # stdin : le mode « tty » garde donc ses tubes.
+        # stdin : le mode « tty » garde donc ses tubes. root n'a pas de
+        # préfixe : sudo peut ne pas être installé.
+        if os.geteuid() == 0:
+            return []
         return ["sudo"] if self.sudo_mode == "tty" else ["sudo", "-n"]
+
+    def sudo_ready(self) -> bool:
+        """Vrai pour root sans rien lancer, sinon `sudo -n true`."""
+        if os.geteuid() == 0:
+            return True
+        return super().sudo_ready()
 
     def refresh_sudo(self) -> bool:
         """`sudo -v` dans le terminal (le mot de passe peut être demandé)
@@ -819,6 +873,48 @@ class LocalRunner(Runner):
             ["sudo", "-v"], cwd=None, data=None, timeout=120, mode="inherit"
         )
         return rc == 0
+
+    def apply(self, plan: Plan, **kwargs) -> List[StepResult]:
+        """`Runner.apply`, ticket sudo entretenu pendant tout le plan
+        (`_sudo_keepalive`)."""
+        stop = self._sudo_keepalive(plan)
+        try:
+            return super().apply(plan, **kwargs)
+        finally:
+            if stop is not None:
+                stop.set()
+
+    def _sudo_keepalive(self, plan: Plan) -> Optional[threading.Event]:
+        """En mode « cached », hors root et hors dry-run, pour un plan qui
+        a besoin de sudo : un fil lance `sudo -n -v` toutes les
+        SUDO_KEEPALIVE_SECONDS, sortie capturée, jusqu'à ce que l'Event
+        rendu soit levé. Il ne demande jamais de mot de passe (le terminal
+        peut appartenir à une étape interactive ou à un écran plein) et
+        s'arrête au premier refus : un ticket expiré ne se prolonge pas.
+        None quand rien n'est à entretenir."""
+        if (
+            self.dry_run
+            or self.sudo_mode != "cached"
+            or os.geteuid() == 0
+            or not plan.needs_sudo()
+        ):
+            return None
+        stop = threading.Event()
+
+        def _loop() -> None:
+            while not stop.wait(SUDO_KEEPALIVE_SECONDS):
+                rc, _out = self._exec(
+                    ["sudo", "-n", "-v"],
+                    cwd=None,
+                    data=None,
+                    timeout=10,
+                    mode="merge",
+                )
+                if rc != 0:
+                    return
+
+        threading.Thread(target=_loop, daemon=True).start()
+        return stop
 
     def _spawn(
         self, argv, *, sudo, cwd, env, data, timeout, mode, on_output=None
@@ -931,6 +1027,10 @@ class SshRunner(Runner):
             "ControlPath=%s/%%C" % self.control_dir,
             "-o",
             "ControlPersist=600",
+            "-o",
+            "ServerAliveInterval=%d" % SSH_ALIVE_INTERVAL,
+            "-o",
+            "ServerAliveCountMax=%d" % SSH_ALIVE_COUNT,
         ]
         if batch:
             opts += ["-o", "BatchMode=yes"]
@@ -951,18 +1051,14 @@ class SshRunner(Runner):
     ) -> str:
         """« cd -- <cwd> && [sudo [-n]] [env K=V…] argv… », chaque mot cité.
 
-        Un secret n'arrive jamais ici : `_prepare` l'a déjà mis sur stdin.
+        Pas de sudo pour root (`_as_root`). Un secret n'arrive jamais ici :
+        `_prepare` l'a déjà mis sur stdin.
         """
         words: List[str] = []
         if sudo:
-            words += (
-                ["sudo"]
-                if self.effective_sudo_mode() == "tty"
-                else [
-                    "sudo",
-                    "-n",
-                ]
-            )
+            mode = self.effective_sudo_mode()
+            if not self._as_root():
+                words += ["sudo"] if mode == "tty" else ["sudo", "-n"]
         for value in (env or {}).values():
             if isinstance(value, Secret):
                 raise ValidationError("A secret cannot go into a command line")
@@ -973,11 +1069,23 @@ class SshRunner(Runner):
             command = "cd -- %s && %s" % (shlex.quote(cwd), command)
         return command
 
+    def _as_root(self) -> bool:
+        """Vrai pour l'utilisateur SSH « root », ou quand les faits déjà
+        lus disent uid 0 (alias de ~/.ssh/config sans utilisateur)."""
+        return self.user == "root" or bool(
+            self._facts is not None and self._facts.is_root
+        )
+
     def effective_sudo_mode(self) -> str:
+        """Le mode donné, sinon lu des faits : « nopasswd » quand
+        `sudo -n true` passe ou pour root, « tty » sinon. root est
+        toujours « nopasswd » : aucune étape ne passe par `ssh -t`."""
         if self.sudo_mode is None:
             facts = self.facts()
-            self.sudo_mode = "nopasswd" if facts.sudo_nopasswd else "tty"
-        return self.sudo_mode
+            self.sudo_mode = (
+                "nopasswd" if facts.sudo_nopasswd or facts.is_root else "tty"
+            )
+        return "nopasswd" if self._as_root() else self.sudo_mode
 
     def _stage(self, data: str) -> str:
         """Dépose `data` dans un fichier 0600 de l'hôte, sans sudo ; rend
@@ -1016,6 +1124,13 @@ class SshRunner(Runner):
         """sudo par `ssh -t`, terminal hérité. stdin passe par un fichier
         déposé ; une sortie à capturer revient par un autre.
 
+        `timeout` ne s'applique pas à l'appel `ssh -t` : la saisie du mot
+        de passe en fait partie, et un délai de capture (10 s) la couperait.
+        Il borne la commande elle-même, sur l'hôte : `sudo timeout -k
+        TTY_KILL_AFTER <timeout> argv…` ne compte qu'une fois sudo
+        authentifié. Une connexion morte, elle, termine ssh par
+        ServerAliveInterval (`_options`).
+
         Le dépôt d'entrée (un .ini Cloudflare, par exemple) est retiré par
         un `trap` à la sortie du shell distant, Ctrl-C, coupure (HUP) et
         TERM compris. Celui de sortie l'est aussi sur interruption, et sinon
@@ -1024,9 +1139,19 @@ class SshRunner(Runner):
         """
         source = self._stage(data) if data is not None else None
         target = self._stage("") if mode != "inherit" else None
+        if timeout:
+            seconds = max(1, int(math.ceil(timeout)))
+            argv = ["timeout", "-k", str(TTY_KILL_AFTER), str(seconds)] + [
+                str(a) for a in argv
+            ]
         remote = self.remote_command(argv, cwd=cwd, env=env, sudo=True)
         if source:
             remote += " < %s" % shlex.quote(source)
+        elif timeout:
+            # `timeout` place la commande dans son propre groupe : hors du
+            # premier plan du pty, une lecture de stdin l'arrêterait
+            # (SIGTTIN). sudo lit le mot de passe sur /dev/tty, pas ici.
+            remote += " < /dev/null"
         if target:
             remote += " > %s 2>&1" % shlex.quote(target)
         traps = []
@@ -1046,7 +1171,7 @@ class SshRunner(Runner):
             self.ssh_base(tty=True) + [remote],
             cwd=None,
             data=None,
-            timeout=timeout,
+            timeout=None,
             mode="inherit",
         )
         if not target:
@@ -1448,16 +1573,18 @@ def _action_stop_port(runner: Runner, step: Step, ctx) -> Tuple[int, str]:
 
 def _action_restore(runner: Runner, step: Step, ctx) -> Tuple[int, str]:
     """Remet la sauvegarde que cette application a faite de `path`, ou,
-    sans sauvegarde (fichier neuf), retire le fichier et son lien."""
+    sans sauvegarde (fichier neuf), retire le fichier et son lien.
+
+    Un seul appel (RESTORE_SCRIPT) : l'existence de la sauvegarde se lit
+    dans le shell qui agit, jamais d'un appel séparé dont l'échec se
+    confondrait avec son absence."""
     args = step.action_args
     path = args["path"]
     link = args.get("link")
     sudo = bool(args.get("sudo"))
     backup = "%s.bak-%s" % (path, ctx.get("ts"))
-    if runner.exists(backup, sudo=sudo):
-        return runner.capture(["cp", "-p", backup, path], sudo=sudo)
-    argv = ["rm", "-f", "--", path] + ([link] if link else [])
-    return runner.capture(argv, sudo=sudo)
+    argv = ["sh", "-c", RESTORE_SCRIPT, "sh", backup, path]
+    return runner.capture(argv + ([link] if link else []), sudo=sudo)
 
 
 def _action_ufw_sync(runner: Runner, step: Step, ctx) -> Tuple[int, str]:

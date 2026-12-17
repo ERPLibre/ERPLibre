@@ -332,6 +332,44 @@ class TestPlanAndApply(CliCase):
         self.assertEqual(self.calls, [["sudo", "-v"]])
         self.assertEqual(len(self.runner.applied), 1)
 
+    def test_sudo_absent_ne_fait_pas_planter_la_cli(self):
+        """Sans le paquet sudo, `sudo -v` lève FileNotFoundError : le plan
+        part quand même, et ses étapes sudo rapportent leur propre échec."""
+        self.runner = FakeRunner(ready=False)
+        path = self.config(
+            image=IMAGE, list_db=False, nginx=True, domains=["example.test"]
+        )
+
+        def sans_sudo(argv):
+            raise FileNotFoundError(argv[0])
+
+        rc = cli.main(
+            ["apply", "nginx", "--config", path],
+            environ=self.environ,
+            stdin=Tty("y\n"),
+            stdout=io.StringIO(),
+            stderr=io.StringIO(),
+            runner_factory=lambda args: self.runner,
+            call=sans_sudo,
+        )
+        self.assertEqual(rc, 0)
+        self.assertEqual(len(self.runner.applied), 1)
+
+    def test_root_local_ne_demande_pas_sudo(self):
+        """root n'a besoin d'aucun ticket : ni `sudo -n true`, ni `sudo -v`."""
+
+        class RootRunner(FakeRunner):
+            sudo_ready = R.LocalRunner.sudo_ready
+
+        self.runner = RootRunner()
+        path = self.config(
+            image=IMAGE, list_db=False, nginx=True, domains=["example.test"]
+        )
+        with mock.patch.object(R.os, "geteuid", return_value=0):
+            self.main("apply", "nginx", "--config", path, stdin=Tty("y\n"))
+        self.assertEqual(self.calls, [])
+        self.assertEqual(len(self.runner.applied), 1)
+
     def test_apply_plan_file_pops_secrets(self):
         built = P.Plan(
             title="t",

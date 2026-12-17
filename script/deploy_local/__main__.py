@@ -588,6 +588,15 @@ def _plan_token(cfg) -> Optional[str]:
     return cred.source if cred is not None else None
 
 
+def _sudo_validate(cli: Cli) -> None:
+    """`sudo -v` au terminal. Sans sudo installé (OSError), rien ne lève :
+    chaque étape sudo rapporte ensuite son propre échec."""
+    try:
+        cli.call(["sudo", "-v"])
+    except OSError:
+        pass
+
+
 def _sudo_ticket(cli: Cli) -> None:
     """Un ticket sudo avant une sonde privilégiée locale : en mode
     « cached », `sudo -n` échouerait sans lui. Seulement au terminal."""
@@ -599,7 +608,7 @@ def _sudo_ticket(cli: Cli) -> None:
     ):
         isatty = getattr(cli.stdin, "isatty", None)
         if isatty and isatty():
-            cli.call(["sudo", "-v"])
+            _sudo_validate(cli)
 
 
 def _security(cli: Cli, records, facts, privileged: bool = True):
@@ -901,7 +910,7 @@ def run_plan(cli: Cli, built: plan_mod.Plan, confirm: bool = True) -> int:
     ):
         isatty = getattr(cli.stdin, "isatty", None)
         if isatty and isatty():
-            cli.call(["sudo", "-v"])
+            _sudo_validate(cli)
     runner.confirm = _operator(cli)
     results = runner.apply(built, secrets=secrets, on_event=_printer(cli))
     checks = {s.id: s.check for s in built.all_steps()}

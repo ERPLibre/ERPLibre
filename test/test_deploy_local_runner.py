@@ -15,6 +15,7 @@ import shutil
 import stat
 import subprocess
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -39,6 +40,7 @@ class FakeProc:
         self.stdin = _Sink()
         self.hang = hang
         self.killed = False
+        self.terminated = False
 
     def wait(self, timeout=None):
         if self.hang:
@@ -55,6 +57,10 @@ class FakeProc:
 
     def kill(self):
         self.killed = True
+        self.hang = False
+
+    def terminate(self):
+        self.terminated = True
         self.hang = False
 
 
@@ -147,7 +153,8 @@ def plan_of(*steps):
 
 
 class TestLocalSpawn(unittest.TestCase):
-    def test_sudo_env_and_cwd(self):
+    @mock.patch.object(R.os, "geteuid", return_value=1000)
+    def test_sudo_env_and_cwd(self, _euid):
         popen = FakePopen(default={"out": "a\nb\n"})
         runner = R.LocalRunner(popen=popen)
         lines = []
@@ -164,7 +171,8 @@ class TestLocalSpawn(unittest.TestCase):
         self.assertEqual(call.kwargs["cwd"], "/srv")
         self.assertEqual(call.kwargs["stderr"], subprocess.STDOUT)
 
-    def test_tty_mode_uses_plain_sudo(self):
+    @mock.patch.object(R.os, "geteuid", return_value=1000)
+    def test_tty_mode_uses_plain_sudo(self, _euid):
         popen = FakePopen()
         R.LocalRunner(popen=popen, sudo_mode="tty").run(["id"], sudo=True)
         self.assertEqual(popen.calls[0].argv, ["sudo", "id"])
@@ -263,7 +271,8 @@ class TestLocalSpawn(unittest.TestCase):
         with self.assertRaises(common.ProbeError):
             failing.facts()
 
-    def test_sudo_ready(self):
+    @mock.patch.object(R.os, "geteuid", return_value=1000)
+    def test_sudo_ready(self, _euid):
         self.assertTrue(R.LocalRunner(popen=FakePopen()).sudo_ready())
         popen = FakePopen(default={"rc": 1})
         self.assertFalse(R.LocalRunner(popen=popen).sudo_ready())
@@ -354,7 +363,8 @@ class TestLocalWrite(unittest.TestCase):
             ["x.ini", "x.ini.bak-20000101-000000"],
         )
 
-    def test_sudo_write_argv(self):
+    @mock.patch.object(R.os, "geteuid", return_value=1000)
+    def test_sudo_write_argv(self, _euid):
         popen = FakePopen()
         runner = R.LocalRunner(popen=popen)
         runner._ts = "20000101-000000"
@@ -851,21 +861,22 @@ class TestActions(unittest.TestCase):
             with_backup,
             ctx={"ts": "TS"},
         )
+        # Un seul appel : le test d'existence et la remise en place
+        # tournent dans le même shell (RESTORE_SCRIPT, joué pour de vrai
+        # par TestSaisieSudoAuTerminal).
         self.assertEqual(
-            runner.commands()[-1], ["cp", "-p", path + ".bak-TS", path]
-        )
-        (rc, _), runner, _ = self.action(
-            "file.restore",
-            {
-                "path": path,
-                "link": "/etc/nginx/sites-enabled/x.conf",
-                "sudo": True,
-            },
-            ctx={"ts": "TS"},
-        )
-        self.assertEqual(
-            runner.commands()[-1],
-            ["rm", "-f", "--", path, "/etc/nginx/sites-enabled/x.conf"],
+            runner.commands(),
+            [
+                [
+                    "sh",
+                    "-c",
+                    R.RESTORE_SCRIPT,
+                    "sh",
+                    path + ".bak-TS",
+                    path,
+                    "/etc/nginx/sites-enabled/x.conf",
+                ]
+            ],
         )
         self.assertTrue(runner.calls[-1]["sudo"])
 
@@ -899,6 +910,10 @@ class TestSsh(unittest.TestCase):
                 "ControlPath=/tmp/ctl-demo/%C",
                 "-o",
                 "ControlPersist=600",
+                "-o",
+                "ServerAliveInterval=15",
+                "-o",
+                "ServerAliveCountMax=4",
                 "-o",
                 "BatchMode=yes",
                 "-T",
@@ -1098,6 +1113,10 @@ class TestSsh(unittest.TestCase):
                     "ControlPath=/tmp/ctl-demo/%C",
                     "-o",
                     "ControlPersist=600",
+                    "-o",
+                    "ServerAliveInterval=15",
+                    "-o",
+                    "ServerAliveCountMax=4",
                     "-f",
                 ],
                 {"rc": 0},
@@ -1435,6 +1454,227 @@ class TestConnexionEtTerminal(unittest.TestCase):
         self.assertFalse(runner.sudo_needs_terminal())
         popen = FakePopen(default={"out": "user=exemple\nsudo_nopasswd=0\n"})
         self.assertTrue(self.ssh(popen, sudo_mode=None).sudo_needs_terminal())
+
+
+class _LongueEtape(FakePopen):
+    """FakePopen dont `make` dure jusqu'à ce qu'un `sudo -n -v` soit lancé
+    pendant qu'elle tourne, ou au plus `limite` secondes."""
+
+    def __init__(self, limite=2.0, **kw):
+        super().__init__(**kw)
+        self.limite = limite
+        self.pendant_make = []
+
+    def __call__(self, argv, **kwargs):
+        proc = super().__call__(argv, **kwargs)
+        if argv[:1] == ["make"]:
+            fin = time.monotonic() + self.limite
+            while time.monotonic() < fin and not self.pendant_make:
+                self.pendant_make = [
+                    c.argv
+                    for c in self.calls
+                    if c.argv == ["sudo", "-n", "-v"]
+                ]
+                time.sleep(0.005)
+        return proc
+
+
+class TestTicketSudoEntretenu(unittest.TestCase):
+    """Mode « cached » : le ticket pris avant le plan est prolongé pendant
+    les longues étapes sans sudo, sans jamais rien demander."""
+
+    def plan_long(self):
+        return plan_of(
+            P.Step(
+                id="install",
+                description="d",
+                argv=["make", "install_odoo_18"],
+            ),
+            P.Step(
+                id="unit-reload",
+                description="d",
+                argv=["systemctl", "daemon-reload"],
+                needs_sudo=True,
+            ),
+        )
+
+    def appliquer(self, popen, uid=1000, sudo_mode="cached"):
+        runner = R.LocalRunner(popen=popen, sudo_mode=sudo_mode)
+        with mock.patch.object(R, "SUDO_KEEPALIVE_SECONDS", 0.01):
+            with mock.patch.object(R.os, "geteuid", return_value=uid):
+                results = runner.apply(self.plan_long())
+        return results
+
+    def test_ticket_prolonge_pendant_une_longue_etape(self):
+        popen = _LongueEtape()
+        results = self.appliquer(popen)
+        self.assertEqual([r.rc for r in results], [0, 0])
+        self.assertEqual(popen.pendant_make, [["sudo", "-n", "-v"]])
+        prolongations = [
+            c for c in popen.calls if c.argv == ["sudo", "-n", "-v"]
+        ]
+        # Jamais au terminal : stdin fermé, sortie capturée.
+        self.assertIs(prolongations[0].kwargs["stdin"], subprocess.DEVNULL)
+        self.assertEqual(prolongations[0].kwargs["stdout"], subprocess.PIPE)
+        self.assertNotIn(["sudo", "-v"], [c.argv for c in popen.calls])
+
+    def test_le_fil_s_arrete_avec_le_plan(self):
+        popen = _LongueEtape()
+        self.appliquer(popen)
+        avant = len(popen.calls)
+        time.sleep(0.05)
+        self.assertEqual(len(popen.calls), avant)
+
+    def test_aucun_entretien_hors_du_mode_cached_ou_pour_root(self):
+        for mode, uid in (("nopasswd", 1000), ("tty", 1000), ("cached", 0)):
+            popen = _LongueEtape(limite=0.05)
+            self.appliquer(popen, uid=uid, sudo_mode=mode)
+            self.assertEqual(popen.pendant_make, [], mode)
+
+
+class TestRootSansSudo(unittest.TestCase):
+    """root (euid 0, ou faits uid=0) n'a besoin d'aucun préfixe sudo : un
+    hôte sans le paquet sudo garde toutes ses étapes privilégiées."""
+
+    def test_local_root_lance_sans_sudo(self):
+        popen = FakePopen(script=[(["sudo"], FileNotFoundError("sudo"))])
+        runner = R.LocalRunner(popen=popen)
+        with mock.patch.object(R.os, "geteuid", return_value=0):
+            self.assertTrue(runner.sudo_ready())
+            rc, _out = runner.run(["nginx", "-t"], sudo=True)
+        self.assertEqual(rc, 0)
+        self.assertEqual([c.argv for c in popen.calls], [["nginx", "-t"]])
+
+    def ssh(self, popen, **kw):
+        return R.SshRunner(
+            "203.0.113.10",
+            port=2222,
+            popen=popen,
+            control_dir="/tmp/ctl-demo",
+            **kw,
+        )
+
+    def test_ssh_root_d_apres_les_faits(self):
+        popen = FakePopen(
+            default={"out": "user=root\nuid=0\nsudo_nopasswd=0\n"}
+        )
+        runner = self.ssh(popen, user="exemple", sudo_mode=None)
+        self.assertNotEqual(runner.effective_sudo_mode(), "tty")
+        self.assertFalse(runner.sudo_needs_terminal())
+        runner.run(["nginx", "-t"], sudo=True)
+        derniere = popen.calls[-1].argv
+        self.assertEqual(derniere[-1], "nginx -t")
+        self.assertNotIn("-t", derniere[:-1])
+
+    def test_ssh_utilisateur_root_meme_en_mode_tty(self):
+        popen = FakePopen()
+        runner = self.ssh(popen, user="root", sudo_mode="tty")
+        runner.run(["nginx", "-t"], sudo=True)
+        self.assertEqual(len(popen.calls), 1)
+        self.assertEqual(popen.calls[0].argv[-1], "nginx -t")
+        self.assertEqual(
+            runner.remote_command(["nginx", "-t"], sudo=True), "nginx -t"
+        )
+
+
+class TestSaisieSudoAuTerminal(unittest.TestCase):
+    """Mode « tty » sur SSH : la saisie du mot de passe se fait pendant
+    l'appel `ssh -t` ; un délai court ne la coupe pas, un délai qui expire
+    laisse le terminal propre, et un retour arrière ne prend jamais un
+    échec de sudo pour une sauvegarde absente."""
+
+    def test_ssh_t_sans_delai_de_capture(self):
+        runner = R.SshRunner(
+            "203.0.113.10",
+            user="exemple",
+            popen=FakePopen(),
+            control_dir="/tmp/ctl-demo",
+            sudo_mode="tty",
+        )
+        appels = []
+
+        def fake_exec(full, **kw):
+            appels.append((full, kw["timeout"]))
+            return 0, "/home/exemple/.cache/erplibre-deploy/F\n"
+
+        runner._exec = fake_exec
+        self.assertTrue(runner.exists("/etc/nginx/x.conf.bak-TS", sudo=True))
+        interactifs = [t for full, t in appels if "-t" in full[:-1]]
+        self.assertEqual(interactifs, [None])
+
+    def test_la_commande_garde_sa_borne_sur_l_hote(self):
+        # Le délai de l'étape passe à `timeout` sous sudo : la commande
+        # reste bornée, la saisie du mot de passe ne l'est pas.
+        runner = R.SshRunner(
+            "203.0.113.10",
+            user="exemple",
+            popen=FakePopen(),
+            control_dir="/tmp/ctl-demo",
+            sudo_mode="tty",
+        )
+        appels = []
+
+        def fake_exec(full, **kw):
+            appels.append((full, kw["timeout"]))
+            return 0, "/home/exemple/.cache/erplibre-deploy/F\n"
+
+        runner._exec = fake_exec
+        runner.run(["certbot", "renew"], sudo=True, timeout=900)
+        (remote, delai), = [(f[-1], t) for f, t in appels if "-t" in f[:-1]]
+        self.assertIsNone(delai)
+        self.assertIn("sudo timeout -k 10 900 certbot renew < /dev/null", remote)
+
+    def test_delai_expire_termine_avant_de_tuer(self):
+        popen = FakePopen(default={"hang": True})
+        runner = R.LocalRunner(popen=popen)
+        self.assertEqual(runner.run(["slow"], tty=True, timeout=1)[0], 124)
+        self.assertTrue(popen.calls[0].terminated)
+        self.assertFalse(popen.calls[0].killed)
+
+    def test_restauration_ne_supprime_pas_sur_un_test_en_echec(self):
+        path = "/etc/nginx/sites-available/x.conf"
+        runner = TableRunner(
+            files={path + ".bak-TS": "old", path: "new"},
+            table=[(["test", "-e"], (124, "timeout"))],
+        )
+        ctx = {"ts": "TS"}
+        step = P.Step(
+            id="r",
+            description="d",
+            kind="action",
+            action="file.restore",
+            action_args={"path": path, "link": None, "sudo": True},
+        )
+        R.ACTIONS["file.restore"](runner, step, ctx)
+        self.assertFalse(any(c[0] == "rm" for c in runner.commands()))
+
+    def test_restauration_en_une_commande(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp)
+        path = os.path.join(tmp, "x.conf")
+        link = os.path.join(tmp, "x-lien.conf")
+        step = P.Step(
+            id="r",
+            description="d",
+            kind="action",
+            action="file.restore",
+            action_args={"path": path, "link": link, "sudo": False},
+        )
+        runner = R.LocalRunner()
+        with open(path, "w") as handle:
+            handle.write("nouveau")
+        with open(path + ".bak-TS", "w") as handle:
+            handle.write("ancien")
+        os.symlink(path, link)
+        rc, _out = R.ACTIONS["file.restore"](runner, step, {"ts": "TS"})
+        self.assertEqual(rc, 0)
+        with open(path) as handle:
+            self.assertEqual(handle.read(), "ancien")
+        self.assertTrue(os.path.lexists(link))
+        rc, _out = R.ACTIONS["file.restore"](runner, step, {"ts": "AUTRE"})
+        self.assertEqual(rc, 0)
+        self.assertFalse(os.path.lexists(path))
+        self.assertFalse(os.path.lexists(link))
 
 
 if __name__ == "__main__":

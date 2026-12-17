@@ -563,12 +563,17 @@ class DeployLocalMixin:
     def _dl_sudo_ticket(self):
         """`sudo -v` dans le terminal quand la cible est cette machine et
         qu'aucun ticket n'est en cours. Sur SSH, le mode « tty » de
-        l'exécuteur demande le mot de passe sur l'hôte."""
+        l'exécuteur demande le mot de passe sur l'hôte. Sans sudo installé
+        (OSError), rien ne lève : chaque étape sudo rapporte ensuite son
+        propre échec."""
         runner = self._dl_runner()
         if not self._dl_is_local() or getattr(runner, "dry_run", False):
             return
         if not runner.sudo_ready():
-            subprocess.call(["sudo", "-v"])
+            try:
+                subprocess.call(["sudo", "-v"])
+            except OSError:
+                pass
 
     def _dl_set_target(self, params):
         """La cible de la session : None pour cette machine, sinon les
