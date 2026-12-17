@@ -376,6 +376,9 @@ class WorkspaceRecord:
     list_db: Optional[bool] = None
     proxy_mode: Optional[bool] = None
     db_name: Optional[str] = None
+    # `--without-demo` (ou `without_demo` de odoo.conf) posé : un
+    # redéploiement le reporte avec `db_name` (plan_deploy)
+    without_demo: bool = False
     run_mode: Optional[str] = None
     service: Optional[Dict[str, object]] = None
     # Journal d'Odoo (config.conf, odoo.conf, ou arguments en méthode
@@ -951,10 +954,17 @@ def _apply_conf_summary(record: WorkspaceRecord, summary: dict) -> None:
     record.list_db = _to_bool(summary.get("list_db"))
     record.proxy_mode = _to_bool(summary.get("proxy_mode"))
     record.db_name = summary.get("db_name") or None
+    record.without_demo = _demo_off(summary.get("without_demo"))
     record.logfile = summary.get("logfile") or None
     record.log_level = summary.get("log_level") or None
     record.log_handler = list(summary.get("log_handler") or [])
     record.syslog = _to_bool(summary.get("syslog"))
+
+
+def _demo_off(value) -> bool:
+    """`without_demo` d'Odoo : une liste de modules ou « all » le pose ;
+    absent, vide ou « False » le laisse."""
+    return str(value or "").strip().lower() not in ("", "false", "0", "none")
 
 
 def _check_admin_passwd(
@@ -1166,6 +1176,7 @@ def _read_docker(
         record.list_db = _to_bool(summary.get("list_db"))
         record.proxy_mode = _to_bool(summary.get("proxy_mode"))
         record.db_name = flags.get("database") or flags.get("d") or None
+        record.without_demo = _demo_off(flags.get("without_demo"))
         record.logfile = flags.get("logfile") or None
         record.log_level = flags.get("log_level") or None
         record.log_handler = list(summary.get("log_handler") or [])

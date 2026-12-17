@@ -546,6 +546,7 @@ def odoo_args(
     dbfilter: Optional[str],
     list_db: bool,
     db_name: Optional[str] = None,
+    without_demo: bool = False,
     log_handler: Optional[List[str]] = None,
 ) -> List[str]:
     """Les arguments d'Odoo de la méthode compose (ERPLIBRE_ODOO_ARGS).
@@ -575,6 +576,8 @@ def odoo_args(
                 "Invalid database name: {name}", name=db_name
             )
         args.append(arg)
+    if without_demo:
+        args.append("--without-demo=all")
     for handler in log_handler or []:
         args.append("--log-handler=%s" % handler)
     for arg in args:

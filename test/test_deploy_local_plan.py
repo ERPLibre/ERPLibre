@@ -2111,5 +2111,141 @@ class TestRenewSafety(unittest.TestCase):
                 P.plan_renew(make_facts(), record=self.rec(mode))
 
 
+class TestDockerDeployUsable(unittest.TestCase):
+    """Un déploiement Docker aux défauts finit sur un Odoo qui sert une
+    base, n'écrase pas un workspace d'un autre mode, et construit son
+    image avec le même accès au moteur que ses étapes compose."""
+
+    @staticmethod
+    def steps_of(plan):
+        return {s.id: s for s in plan.steps}
+
+    def odoo_args(self, plan):
+        values = self.steps_of(plan)["env-update"].action_args["values"]
+        return values["ERPLIBRE_ODOO_ARGS"]
+
+    def test_default_compose_deploy_names_the_database_odoo_creates(self):
+        """Gestionnaire de bases masqué et aucun nom de base : Odoo
+        démarrerait sans base ni moyen d'en créer une. Le plan donne le
+        nom du workspace, qu'Odoo crée à son premier démarrage."""
+        for extra in ({}, {"nginx": True, "domains": ["example.test"]}):
+            with self.subTest(**extra):
+                cfg = P.DeployConfig(workspace=WS, image=IMAGE, **extra)
+                plan = P.plan_deploy(cfg, make_facts())
+                args = self.odoo_args(plan)
+                self.assertIn("--no-database-list", args)
+                self.assertIn("--database=erplibre_demo", args)
+                # La base créée ne reçoit pas les données de démonstration,
+                # et l'avertissement dit l'identifiant à changer.
+                self.assertIn("--without-demo=all", args)
+                self.assertEqual(plan.config["db_name"], "erplibre_demo")
+                (warning,) = [
+                    w
+                    for w in plan.warnings
+                    if w.key.startswith("Odoo creates the database")
+                ]
+                self.assertIn("admin, password admin", warning.key)
+
+    def test_conf_method_without_manager_names_the_database(self):
+        cfg = P.DeployConfig(workspace=WS, image=IMAGE, config_method="conf")
+        plan = P.plan_deploy(cfg, make_facts())
+        edit = odoo_conf.ConfEdit.from_dict(
+            self.steps_of(plan)["conf-edit"].action_args["edit"]
+        )
+        self.assertEqual(edit.set_options["db_name"], "erplibre_demo")
+        self.assertEqual(edit.set_options["without_demo"], "all")
+
+    def test_named_database_keeps_odoo_demo_default(self):
+        # Une base nommée par l'opérateur n'est pas celle que le plan crée :
+        # sa démo reste au défaut d'Odoo.
+        cfg = P.DeployConfig(workspace=WS, image=IMAGE, db_name="prod")
+        args = self.odoo_args(P.plan_deploy(cfg, make_facts()))
+        self.assertIn("--database=prod", args)
+        self.assertNotIn("--without-demo=all", args)
+
+    def test_database_default_leaves_explicit_choices_alone(self):
+        facts = make_facts()
+        named = P.plan_deploy(docker_cfg(db_name="production"), facts)
+        self.assertIn("--database=production", self.odoo_args(named))
+        manager = P.plan_deploy(
+            docker_cfg(
+                config_method="conf",
+                list_db=True,
+                bind="127.0.0.1",
+                admin_passwd=Secret("mot-de-passe-invente"),
+            ),
+            facts,
+        )
+        self.assertIsNone(manager.config["db_name"])
+        filtered = P.plan_deploy(docker_cfg(dbfilter="^demo$"), facts)
+        self.assertNotIn("--database=", self.odoo_args(filtered))
+        # Un redéploiement garde les bases déjà présentes : aucun nom
+        # n'est imposé à un workspace existant.
+        again = P.plan_deploy(docker_cfg(), facts, record=record())
+        self.assertNotIn("--database=", self.odoo_args(again))
+
+    def test_redeploy_keeps_the_database_the_workspace_names(self):
+        """Un premier déploiement arrêté après l'écriture du marqueur (pull,
+        seed ou up en échec) laisse un enregistrement : la reprise garde la
+        base nommée et sa démo désactivée, sans quoi Odoo démarrerait sur
+        un PostgreSQL vide, gestionnaire masqué."""
+        facts = make_facts()
+        rec = record(db_name="erplibre_demo", without_demo=True)
+        args = self.odoo_args(P.plan_deploy(docker_cfg(), facts, record=rec))
+        self.assertIn("--database=erplibre_demo", args)
+        self.assertIn("--without-demo=all", args)
+        # Un nom donné par l'opérateur l'emporte sur celui du workspace.
+        named = P.plan_deploy(
+            docker_cfg(db_name="production"), facts, record=rec
+        )
+        self.assertIn("--database=production", self.odoo_args(named))
+
+    def test_docker_into_a_git_workspace_is_refused(self):
+        """Les ports du workspace git sont les siens : sans ce refus, le
+        plan réécrirait son docker-compose.yml et son marqueur avant que
+        compose up n'échoue sur les ports pris."""
+        git_record = record(
+            mode="git",
+            compose_managed=None,
+            config_method=None,
+            compose_project=None,
+            run_mode="systemd",
+            service={"unit": "erplibre_demo", "scope": "system"},
+        )
+        facts = make_facts(listening=[22, 8069, 8072])
+        with self.assertRaises(ValidationError) as ctx:
+            P.plan_deploy(docker_cfg(), facts, record=git_record)
+        self.assertIn("is already a", ctx.exception.key)
+        self.assertEqual(ctx.exception.params["mode"], "git")
+
+    def test_git_into_a_docker_workspace_is_refused(self):
+        cfg = git_cfg(workspace=WS)
+        with self.assertRaises(ValidationError) as ctx:
+            P.plan_deploy(cfg, make_facts(), record=record())
+        self.assertIn("is already a", ctx.exception.key)
+        self.assertEqual(ctx.exception.params["mode"], "docker")
+
+    def test_local_build_runs_with_engine_sudo(self):
+        facts = make_facts(docker_without_sudo=False)
+        cfg = docker_cfg(build_local=True, image=None)
+        steps = self.steps_of(P.plan_deploy(cfg, facts))
+        self.assertTrue(steps["compose-up"].needs_sudo)
+        self.assertTrue(steps["docker-build"].needs_sudo)
+        self.assertNotIn("sudo", steps["docker-build"].argv)
+        # La vérification par grep et le nom de l'image ne parlent pas au
+        # moteur : ils restent sans sudo.
+        self.assertFalse(steps["docker-build-check"].needs_sudo)
+
+    def test_local_build_talks_to_docker_host(self):
+        sock = "unix:///run/user/1000/docker.sock"
+        facts = make_facts(docker_host=sock)
+        cfg = docker_cfg(build_local=True, image=None)
+        steps = self.steps_of(P.plan_deploy(cfg, facts))
+        self.assertEqual(steps["docker-build"].env, {"DOCKER_HOST": sock})
+        self.assertFalse(steps["docker-build"].needs_sudo)
+        plain = self.steps_of(P.plan_deploy(cfg, make_facts()))
+        self.assertEqual(plain["docker-build"].env, {})
+
+
 if __name__ == "__main__":
     unittest.main()

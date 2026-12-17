@@ -547,6 +547,7 @@ def build_edit(
     list_db: Optional[bool] = None,
     admin_passwd_hash: Optional[str] = None,
     db_name: Optional[str] = None,
+    without_demo: bool = False,
     docker_internal: bool = False,
     logfile: Optional[str] = None,
     log_handler: Optional[List[str]] = None,
@@ -620,6 +621,9 @@ def build_edit(
             edit.unset_options.append("db_name")
         else:
             options["db_name"] = check_line_value(db_name.strip())
+
+    if without_demo:
+        options["without_demo"] = "all"
 
     if logfile is not None:
         if logfile.strip() == "":
@@ -739,6 +743,7 @@ def summary(text: str, odoo_version: str) -> Dict[str, object]:
         "proxy_mode": _read_bool(conf, "proxy_mode"),
         "http_interface": read_interface(conf),
         "db_name": _read_text(conf, "db_name"),
+        "without_demo": _read_text(conf, "without_demo"),
         "server_wide_modules": modules,
         "queue_job": {
             "enabled": "queue_job" in modules,

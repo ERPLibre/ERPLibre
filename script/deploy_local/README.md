@@ -33,7 +33,9 @@ workspace: start, stop, restart, status, logs, ports, workers, dbfilter,
 nginx, SSL, renewal, or reconfigure in the assistant.
 
 Ports are checked against the ports already listening on the target and
-those declared by the other workspaces.
+those declared by the other workspaces. A directory that already holds a
+workspace of the other mode (a git checkout for a Docker deployment, or the
+reverse) is refused: choose another directory.
 
 ## Deployment modes
 
@@ -42,8 +44,10 @@ those declared by the other workspaces.
 `technolibre/erplibre` on Docker Hub, newest first, a tag of another
 architecture being marked. A local build from the checkout's
 `docker/Dockerfile` is also offered; on an SSH host it asks for an existing
-ERPLibre checkout on that host, which is not the workspace directory. Docker
-and podman (rootless included) are detected.
+ERPLibre checkout on that host, which is not the workspace directory. The
+build talks to Docker like the compose steps: through sudo when the user is
+not allowed on the Docker socket, with `DOCKER_HOST` when the probe found one.
+Docker and podman (rootless included) are detected.
 
 **git clone** — clones ERPLibre, runs `make install_odoo_<version>`, then
 Odoo runs either under a systemd unit per workspace or in the foreground.
@@ -76,6 +80,15 @@ rewritten.
   workspace and mounted on `/etc/odoo/odoo.conf`; the options are written
   there. Required for a master password of your own and for a database
   filter outside the characters a command line accepts.
+
+A new Docker workspace whose database manager is hidden, with no database
+name and no database filter, gets the name of its directory as `db_name`
+(`--database`, or `db_name` of `odoo.conf`): its PostgreSQL container starts
+empty, and Odoo creates that database at its first start, without demo data
+(`--without-demo=all`, or `without_demo = all`). Its login is `admin` with
+the password `admin`: change it at the first login, before the domain is
+public. The plan's warnings name the database and say so. A redeployment over an existing workspace keeps its databases and
+imposes no name.
 
 In git mode the file is the workspace's `config.conf`. Container ports never
 change (8069/8072): only the published host ports move. Odoo 16 and newer get

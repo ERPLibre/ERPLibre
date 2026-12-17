@@ -35,7 +35,9 @@ redémarrer, statut, journaux, ports, workers, dbfilter, nginx, SSL,
 renouvellement, ou reconfigurer dans l'assistant.
 
 Les ports sont vérifiés contre ceux déjà à l'écoute sur la cible et ceux
-déclarés par les autres workspaces.
+déclarés par les autres workspaces. Un répertoire qui porte déjà un workspace
+de l'autre mode (un checkout git pour un déploiement Docker, ou l'inverse) est
+refusé : choisir un autre répertoire.
 
 ## Modes de déploiement
 
@@ -45,7 +47,10 @@ du checkout) ; **Image Docker** liste les étiquettes de
 étiquette d'une autre architecture étant marquée. Une construction locale
 depuis le `docker/Dockerfile` du checkout est aussi proposée ; sur un hôte
 SSH, elle demande un checkout ERPLibre existant de cet hôte, qui n'est pas le
-répertoire du workspace. Docker et podman (rootless compris) sont détectés.
+répertoire du workspace. La construction parle à Docker comme les étapes
+compose : par sudo quand l'utilisateur n'a pas accès au socket de Docker, avec
+`DOCKER_HOST` quand la sonde en a trouvé un. Docker et podman (rootless
+compris) sont détectés.
 
 **git clone** — clone ERPLibre, lance `make install_odoo_<version>`, puis
 Odoo tourne soit sous une unité systemd propre au workspace, soit au premier
@@ -79,6 +84,16 @@ compose sans l'en-tête géré n'est jamais réécrit.
   et monté sur `/etc/odoo/odoo.conf` ; les options y sont écrites. Requise
   pour un mot de passe maître propre et pour un filtre de bases hors des
   caractères qu'une ligne de commande accepte.
+
+Un nouveau workspace Docker dont le gestionnaire de bases est masqué, sans
+nom de base ni filtre de bases, reçoit le nom de son répertoire pour `db_name`
+(`--database`, ou `db_name` de `odoo.conf`) : son conteneur PostgreSQL démarre
+vide, et Odoo crée cette base à son premier démarrage, sans données de
+démonstration (`--without-demo=all`, ou `without_demo = all`). Son identifiant
+est `admin`, mot de passe `admin` : le changer à la première connexion, avant
+que le domaine soit public. Les avertissements du plan nomment la base et le
+disent. Un redéploiement par-dessus un workspace existant garde ses
+bases et n'impose aucun nom.
 
 En mode git, le fichier est le `config.conf` du workspace. Les ports du
 conteneur ne changent jamais (8069/8072) : seuls les ports publiés sur l'hôte

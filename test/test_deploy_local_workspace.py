@@ -857,6 +857,20 @@ class TestInspectDocker(unittest.TestCase):
             '{"Name":"erplibre_docker-db-1","Service":"db","State":"running"}\n',
         )
 
+    def test_record_reads_the_database_odoo_creates(self):
+        # « --database » et « --without-demo » du .env : le redéploiement
+        # les reporte (plan_deploy).
+        spec = compose_spec(
+            odoo_args=["--database=erplibre_demo", "--without-demo=all"]
+        )
+        add_docker_workspace(self.host, spec=spec)
+        record = workspace.inspect(DOCKER_WS, self.host.probe(self.facts))
+        self.assertEqual(record.db_name, "erplibre_demo")
+        self.assertTrue(record.without_demo)
+        add_docker_workspace(self.host)
+        record = workspace.inspect(DOCKER_WS, self.host.probe(self.facts))
+        self.assertFalse(record.without_demo)
+
     def test_record_compose_method(self):
         record = workspace.inspect(
             DOCKER_WS, self.host.probe(self.facts), listening=[8269, 8272]

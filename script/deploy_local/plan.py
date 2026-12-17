@@ -625,6 +625,10 @@ class DeployConfig:
     # le proposent selon la sonde host.build
     install_os: bool = False
     db_name: Optional[str] = None
+    # `without_demo` : la base qu'Odoo crée à son démarrage ne reçoit pas
+    # les données de démonstration (« --without-demo=all », ou
+    # `without_demo = all` dans odoo.conf) ; vrai pour `first_database()`
+    without_demo: bool = False
     # réglages d'Odoo
     ports: Ports = field(default_factory=lambda: Ports(xmlrpcs=None))
     tuning: Optional[tuning.Tuning] = None
@@ -773,6 +777,24 @@ class DeployConfig:
         if self.mode == "docker" and self.config_method == "compose":
             return False
         return self.admin_passwd is not None or not self.exposed()
+
+    def first_database(self) -> Optional[str]:
+        """Le nom de la base qu'Odoo crée au premier démarrage d'un
+        workspace Docker neuf, ou None.
+
+        Un conteneur PostgreSQL neuf ne porte aucune base. Sans
+        gestionnaire de bases (`database_list()` faux), sans `db_name` ni
+        `dbfilter`, Odoo y démarrerait sans base et sans moyen d'en créer
+        une. Le nom vient du répertoire du workspace ; « --database » (ou
+        `db_name` de odoo.conf) fait créer la base absente par Odoo au
+        démarrage. Le gestionnaire reste masqué : il garderait le mot de
+        passe maître de l'image ou de odoo.conf.
+        """
+        if self.mode != "docker" or self.db_name or self.dbfilter:
+            return None
+        if self.database_list():
+            return None
+        return slug(posixpath.basename(self.workspace))[:63]
 
     def exposed(self) -> bool:
         """Vrai quand Odoo répond à d'autres que cette machine.
@@ -1198,6 +1220,26 @@ def _own_ports(record) -> Optional[Ports]:
         return None
 
 
+def _check_same_mode(cfg: DeployConfig, record) -> None:
+    """Lève quand `record` (le workspace déjà présent à ce chemin) est d'un
+    autre mode que `cfg`.
+
+    Les ports d'un workspace existant sont exemptés de `check_ports` : sans
+    ce refus, un déploiement Docker par-dessus un checkout git réécrirait
+    son docker-compose.yml suivi et son marqueur (que `detect_mode` lit en
+    premier) avant que compose up n'échoue sur les ports du service git.
+    Un mode inconnu ou absent ne lève pas.
+    """
+    existing = getattr(record, "mode", None) if record is not None else None
+    if existing in MODES and existing != cfg.mode:
+        raise ValidationError(
+            "The workspace {path} is already a {mode} deployment: choose"
+            " another directory",
+            path=cfg.workspace,
+            mode=existing,
+        )
+
+
 def check_names(cfg: DeployConfig, names: Dict[str, Dict[str, str]]) -> None:
     """Lève quand le projet compose, l'unité ou le nom nginx du workspace
     est déjà pris par un autre (`workspace.collect_names(…, exclude=ws)`)."""
@@ -1304,17 +1346,22 @@ def compose_argv(cfg_or_record, facts, *args) -> List[str]:
     return list(cmd) + ["-f", "docker-compose.yml", "-p", project] + list(args)
 
 
-def _compose_step(step_id, description, obj, facts, *args, **kw) -> Step:
-    env = {}
+def engine_env(facts) -> Dict[str, str]:
+    """L'environnement d'une commande qui parle au moteur de conteneurs :
+    DOCKER_HOST quand la sonde en a trouvé un (Docker sans root dont seul
+    le socket de l'utilisateur répond), rien sinon. Va de pair avec
+    `engine_sudo`."""
     docker_host = getattr(facts, "docker_host", None)
-    if docker_host:
-        env["DOCKER_HOST"] = docker_host
+    return {"DOCKER_HOST": docker_host} if docker_host else {}
+
+
+def _compose_step(step_id, description, obj, facts, *args, **kw) -> Step:
     return Step(
         id=step_id,
         description=description,
         argv=compose_argv(obj, facts, *args),
         cwd=_ident(obj)["path"],
-        env=env,
+        env=engine_env(facts),
         needs_sudo=engine_sudo(facts),
         **kw,
     )
@@ -1382,6 +1429,7 @@ def _compose_spec(cfg: DeployConfig, facts, image: str) -> compose.ComposeSpec:
             dbfilter=cfg.dbfilter,
             list_db=cfg.database_list(),
             db_name=cfg.db_name,
+            without_demo=cfg.without_demo,
             log_handler=cfg.log_handler,
         )
         channels = _queue_job_channels(cfg.tuning)
@@ -1494,7 +1542,10 @@ def plan_workspace_docker(cfg: DeployConfig, facts, record=None) -> List[Step]:
         # checkout, ni « docker compose up -d » de sa pile par défaut, qui
         # prendrait les ports publiés sur toutes les interfaces. Un
         # docker_build.sh qui ne connaît pas l'option l'ignorerait en
-        # silence : l'étape qui précède le vérifie.
+        # silence : l'étape qui précède le vérifie. Le script appelle
+        # « docker » lui-même : il reçoit le sudo et le DOCKER_HOST des
+        # étapes compose, faute de quoi il parlerait à un autre démon ou
+        # serait refusé sur son socket.
         script = "./" + BUILD_SCRIPT_REL
         steps.append(
             Step(
@@ -1517,6 +1568,8 @@ def plan_workspace_docker(cfg: DeployConfig, facts, record=None) -> List[Step]:
                     BUILD_ONLY_FLAG,
                 ],
                 cwd=checkout,
+                env=engine_env(facts),
+                needs_sudo=engine_sudo(facts),
                 interactive=True,
             )
         )
@@ -1597,16 +1650,13 @@ def plan_workspace_docker(cfg: DeployConfig, facts, record=None) -> List[Step]:
             )
         )
     if cfg.config_method == "conf":
-        env = {}
-        if getattr(facts, "docker_host", None):
-            env["DOCKER_HOST"] = facts.docker_host
         steps.append(
             Step(
                 id="conf-seed",
                 description="Copy the image's odoo.conf into the workspace",
                 kind="capture",
                 argv=_seed_argv(facts, image),
-                env=env,
+                env=engine_env(facts),
                 needs_sudo=engine_sudo(facts),
                 write=FileWrite(
                     path=ws + "/odoo.conf",
@@ -1624,6 +1674,7 @@ def plan_workspace_docker(cfg: DeployConfig, facts, record=None) -> List[Step]:
             list_db=cfg.database_list(),
             admin_passwd_hash=_admin_hash(cfg),
             db_name=cfg.db_name,
+            without_demo=cfg.without_demo,
             docker_internal=True,
             log_handler=cfg.log_handler,
         )
@@ -1831,6 +1882,7 @@ def plan_workspace_git(cfg: DeployConfig, facts) -> List[Step]:
         list_db=cfg.database_list(),
         admin_passwd_hash=_admin_hash(cfg),
         db_name=cfg.db_name,
+        without_demo=cfg.without_demo,
         logfile=cfg.logfile or None,
         log_handler=cfg.log_handler,
     )
@@ -1908,7 +1960,10 @@ def plan_deploy(
     """Le plan d'un nouveau workspace (ou d'un redéploiement par-dessus).
 
     Un port en conflit lève, sauf s'il appartient déjà au workspace
-    (`record.ports`, quand il existe). `token` : le jeton Cloudflare résolu
+    (`record.ports`, quand il existe). Un `record` d'un autre mode lève
+    aussi (`_check_same_mode`). Sans `record`, un workspace Docker sans
+    gestionnaire de bases reçoit `first_database()` pour `db_name`, que
+    les avertissements annoncent. `token` : le jeton Cloudflare résolu
     par l'appelant pour les sources kdbx et env. `cfg.firewall` et
     `cfg.fail2ban` ajoutent, après le web, le pare-feu puis fail2ban :
     ils exigent `security` (l'état de l'hôte lu avec sudo) et `records`
@@ -1928,7 +1983,29 @@ def plan_deploy(
     if (cfg.firewall or cfg.fail2ban) and security is None and not deferred:
         raise ValidationError("Read the host security state first")
     cfg = cfg.normalized(facts)
+    first = cfg.first_database() if record is None else None
+    if first:
+        cfg.db_name = first
+        cfg.without_demo = True
+    elif record is not None and cfg.mode == "docker" and not cfg.db_name:
+        # Un redéploiement garde la base que le workspace nomme déjà, et sa
+        # démo désactivée : une reprise après un premier déploiement arrêté
+        # avant le démarrage d'Odoo crée encore cette base, sans démo.
+        cfg.db_name = getattr(record, "db_name", None) or None
+        cfg.without_demo = cfg.without_demo or bool(
+            getattr(record, "without_demo", False)
+        )
     warnings = cfg.validate(facts)
+    if first:
+        warnings.append(
+            Message(
+                "Odoo creates the database {name} at its first start, without"
+                " demo data; its login is admin, password admin: change it at"
+                " the first login. The database manager stays hidden",
+                {"name": first},
+            )
+        )
+    _check_same_mode(cfg, record)
     _raise_conflicts(check_ports(cfg.ports, facts, others, _own_ports(record)))
     if names:
         check_names(cfg, names)

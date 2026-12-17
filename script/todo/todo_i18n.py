@@ -32743,9 +32743,9 @@ TRANSLATIONS = {
         "fr": "Nom de la base (facultatif)",
         "en": "Database name (optional)",
     },
-    "empty = every database": {
-        "fr": "vide = toutes les bases",
-        "en": "empty = every database",
+    "empty = every database; Docker without the manager: the directory name": {
+        "fr": "vide = toutes les bases ; Docker sans gestionnaire : le nom du répertoire",
+        "en": "empty = every database; Docker without the manager: the directory name",
     },
     "Image": {
         "fr": "Image",
@@ -35387,6 +35387,14 @@ TRANSLATIONS = {
     "No SSH server listens on port 22 of the target: SSH is not checked": {
         "fr": "Aucun serveur SSH n'écoute sur le port 22 de la cible : SSH n'est pas vérifié",
         "en": "No SSH server listens on port 22 of the target: SSH is not checked",
+    },
+    "Odoo creates the database {name} at its first start, without demo data; its login is admin, password admin: change it at the first login. The database manager stays hidden": {
+        "fr": "Odoo crée la base {name} à son premier démarrage, sans données de démonstration ; son identifiant est admin, mot de passe admin : changez-le à la première connexion. Le gestionnaire de bases reste masqué",
+        "en": "Odoo creates the database {name} at its first start, without demo data; its login is admin, password admin: change it at the first login. The database manager stays hidden",
+    },
+    "The workspace {path} is already a {mode} deployment: choose another directory": {
+        "fr": "Le workspace {path} est déjà un déploiement {mode} : choisissez un autre répertoire",
+        "en": "The workspace {path} is already a {mode} deployment: choose another directory",
     },
 }
 

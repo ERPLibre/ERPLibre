@@ -2074,7 +2074,7 @@ def run_deploy_local_form(ctx: dict, run_app: bool = True):
                         yield self._input(
                             "f_db_name",
                             tr("Database name (optional)"),
-                            tr("empty = every database"),
+                            tr("empty = every database; Docker without the manager: the directory name"),
                         )
                         yield Static("", id="ws_note", classes="note")
                 with TabPane(tr("Docker"), id="tab_docker"):
