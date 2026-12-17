@@ -190,7 +190,8 @@ Trois sources, la première par défaut :
    renouvellement. Il porte une ligne, `dns_cloudflare_api_token = <jeton>`,
    pour un jeton API doté de la permission Zone › DNS › Modifier. Un jeton
    tapé dans l'assistant (champ masqué) ou au terminal quand le fichier
-   manque le fait écrire par le plan ; vide, le plan vérifie qu'il existe ;
+   manque, ou donné à la ligne de commande dans `EL_DEPLOY_CF_TOKEN`, le
+   fait écrire par le plan ; vide, le plan vérifie qu'il existe ;
 2. **KeePass** : une entrée du coffre du TODO (`cloudflare_api_token` par
    défaut), écrite dans le `.ini` au moment de demander le certificat ;
 3. **variable d'environnement** `CLOUDFLARE_API_TOKEN`, retirée de
@@ -219,9 +220,14 @@ Options globales : `--ssh-host/--ssh-user/--ssh-port/--ssh-key` (cible
 SSH), `--dry-run`, `--json`, `--yes`, `--sudo-mode`. Types de plan :
 `deploy`, `configure`, `nginx`, `ssl`, `dns`, `service`, `renew`. Les secrets
 ne viennent que de l'environnement : `EL_DEPLOY_CF_TOKEN` (jeton Cloudflare),
-`EL_DEPLOY_ADMIN_PASSWD` (mot de passe maître). Codes de sortie : 0 succès,
-1 étape en échec, 2 saisie invalide, 3 dépendance manquante, 4 réseau
-indisponible.
+`EL_DEPLOY_ADMIN_PASSWD` (mot de passe maître). Avec la source `ini` d'un
+certificat DNS, `EL_DEPLOY_CF_TOKEN` fait écrire le `.ini` par le plan (créé
+ou remplacé, comme pour un jeton tapé dans l'assistant) ; sans elle, le plan
+vérifie le fichier, et une mise à jour d'enregistrement DNS y lit son jeton
+avec sudo, après avoir pris le ticket sudo au terminal en mode `cached` sur
+cette machine (pas sur une cible SSH).
+Codes de sortie : 0 succès, 1 étape en échec, 2 saisie invalide,
+3 dépendance manquante, 4 réseau indisponible.
 
 Un fichier de configuration est le JSON des réponses ; les champs absents
 prennent leur valeur par défaut. L'assistant l'enregistre dans

@@ -588,6 +588,21 @@ def _plan_token(cfg) -> Optional[str]:
     return cred.source if cred is not None else None
 
 
+def _ini_token(cfg, token: Optional[Secret]):
+    """`cfg` avec le jeton de l'environnement en `cloudflare_token` quand
+    sa source est « ini » (celle par défaut) pour un certificat DNS : le
+    plan écrit alors le .ini, comme pour un jeton tapé dans l'assistant,
+    au lieu d'en vérifier seulement la présence. `to_dict` ne sérialise
+    jamais ce champ."""
+    if (
+        token is not None
+        and cfg.ssl_mode == "certbot_dns"
+        and _plan_token(cfg) in (None, "ini")
+    ):
+        cfg.cloudflare_token = token
+    return cfg
+
+
 def _sudo_validate(cli: Cli) -> None:
     """`sudo -v` au terminal. Sans sudo installé (OSError), rien ne lève :
     chaque étape sudo rapporte ensuite son propre échec."""
@@ -695,7 +710,7 @@ def build_plan(cli: Cli, kind: str) -> plan_mod.Plan:
     token = cli.secrets.get("cloudflare")
     if kind == "deploy":
         cfg, record = _config(cli, facts, probe, from_record=False)
-        cfg = cfg.normalized(facts)
+        cfg = _ini_token(cfg.normalized(facts), token)
         records = _records(cli, probe)
         index = workspace.index_nginx(probe) if cfg.nginx else None
         security = None
@@ -744,7 +759,7 @@ def build_plan(cli: Cli, kind: str) -> plan_mod.Plan:
         if kind == "nginx":
             return plan_mod.plan_nginx(cfg, facts, nginx_index=index)
         return plan_mod.plan_ssl(
-            cfg,
+            _ini_token(cfg, token),
             facts,
             token=token if _plan_token(cfg) in ("kdbx", "env") else None,
             nginx_index=index,
@@ -795,6 +810,8 @@ def apply_secrets(cli: Cli, plan: plan_mod.Plan) -> Dict[str, Secret]:
 
     Source ini sans EL_DEPLOY_CF_TOKEN : le jeton se lit dans le .ini, avec
     sudo, au moment d'appliquer (jamais en dry-run, qui ne lance rien).
+    En local, en mode « cached », cette lecture passe par `sudo -n cat` :
+    `_sudo_ticket` prend d'abord le ticket au terminal, s'il manque.
     """
     if not any(s.action == "dns.upsert" for s in plan.all_steps()):
         return {}
@@ -805,6 +822,8 @@ def apply_secrets(cli: Cli, plan: plan_mod.Plan) -> Dict[str, Secret]:
             config.get("cloudflare") or {}
         )
         runner = cli.runner
+        if cred.source == "ini":
+            _sudo_ticket(cli)
         token = certificate.resolve_token(
             cred,
             environ=cli.environ,

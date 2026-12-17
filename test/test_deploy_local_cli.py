@@ -419,6 +419,98 @@ class TestPlanAndApply(CliCase):
         self.assertNotIn("EL_DEPLOY_CF_TOKEN", self.environ)
         self.assertNotIn(TOKEN, out)
 
+    def test_ini_read_takes_the_sudo_ticket_first(self):
+        """Source ini sans EL_DEPLOY_CF_TOKEN : en mode « cached », le .ini
+        root se lit par `sudo -n cat`, qui n'aboutit qu'avec un ticket ;
+        `sudo -v` le prend au terminal AVANT la lecture."""
+        self.runner = FakeRunner(ready=False)
+        lectures = []
+
+        def read_file(path, sudo=False):
+            lectures.append((path, sudo, list(self.calls)))
+            if ["sudo", "-v"] not in self.calls:
+                return None
+            return "dns_cloudflare_api_token = %s\n" % TOKEN
+
+        self.runner.read_file = read_file
+        path = self.config(
+            domains=["example.test"],
+            dns_ipv4="203.0.113.10",
+            cloudflare={"source": "ini"},
+        )
+        rc, out, err = self.main(
+            "apply", "dns", "--config", path, stdin=Tty("y\n")
+        )
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(lectures[0][2], [["sudo", "-v"]])
+        self.assertTrue(lectures[0][1])
+        secrets = self.runner.applied[0][1]
+        self.assertEqual(secrets["cloudflare"].reveal(), TOKEN)
+        self.assertNotIn(TOKEN, out + err)
+
+    def test_ini_read_with_a_ticket_asks_nothing(self):
+        """Un ticket déjà valide (ou NOPASSWD) : aucun `sudo -v`."""
+        self.runner.read_file = (
+            lambda path, sudo=False: "dns_cloudflare_api_token = %s\n" % TOKEN
+        )
+        path = self.config(
+            domains=["example.test"],
+            dns_ipv4="203.0.113.10",
+            cloudflare={"source": "ini"},
+        )
+        rc, _out, err = self.main(
+            "apply", "dns", "--config", path, stdin=Tty("y\n")
+        )
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(self.calls, [])
+
+    def test_env_token_writes_the_ini_of_the_ini_source(self):
+        """Source ini et EL_DEPLOY_CF_TOKEN : le plan écrit le .ini (comme
+        un jeton tapé dans l'assistant) au lieu de seulement le vérifier,
+        sans que le jeton paraisse dans le plan affiché ni sa config."""
+        path = self.config(
+            image=IMAGE,
+            list_db=False,
+            nginx=True,
+            domains=["*.example.test"],
+            ssl_mode="certbot_dns",
+            cloudflare={"source": "ini"},
+        )
+        for kind in ("ssl", "deploy"):
+            # chaque invocation retire la variable de l'environnement
+            self.environ["EL_DEPLOY_CF_TOKEN"] = TOKEN
+            self.runner.applied = []
+            rc, out, err = self.main("--yes", "apply", kind, "--config", path)
+            self.assertEqual(rc, 0, err)
+            plan = self.runner.applied[0][0]
+            ids = [s.id for s in plan.all_steps()]
+            self.assertIn("cf-ini-write", ids, kind)
+            self.assertNotIn("cf-ini-check", ids, kind)
+            text, _values = plan.to_json()
+            self.assertNotIn(TOKEN, out + err + text)
+            self.assertNotIn(TOKEN, json.dumps(plan.config))
+        self.environ["EL_DEPLOY_CF_TOKEN"] = TOKEN
+        rc, out, err = self.main(
+            "--json", "plan", "deploy", "--config", path
+        )
+        self.assertEqual(rc, 0, err)
+        self.assertNotIn(TOKEN, out + err)
+
+    def test_ini_source_without_env_token_checks_the_ini(self):
+        path = self.config(
+            image=IMAGE,
+            list_db=False,
+            nginx=True,
+            domains=["*.example.test"],
+            ssl_mode="certbot_dns",
+            cloudflare={"source": "ini"},
+        )
+        rc, _out, err = self.main("--yes", "apply", "ssl", "--config", path)
+        self.assertEqual(rc, 0, err)
+        ids = [s.id for s in self.runner.applied[0][0].all_steps()]
+        self.assertIn("cf-ini-check", ids)
+        self.assertNotIn("cf-ini-write", ids)
+
     def test_env_source_pops_named_variable(self):
         self.environ["MON_JETON_CF"] = TOKEN
         path = self.config(
