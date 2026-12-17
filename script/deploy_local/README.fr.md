@@ -332,15 +332,20 @@ touche à rien d'autre :
   autres (`ufw prepend`, ufw 0.36 ou plus récent). ufw compare les règles par
   leur sens (protocole, port, source) : une règle de l'administrateur
   équivalente à la nôtre, de même action, est gardée et notée, jamais
-  renommée ni supprimée ; d'action différente, le plan s'arrête ;
+  renommée ni supprimée ; d'action différente, le plan s'arrête. Une règle
+  gardée reste sous les nôtres : quand l'une des nôtres, insérée au-dessus,
+  l'annulerait (un accès SSH pour un réseau sous le refus SSH ERPLibre), le
+  plan s'arrête et nomme la règle à supprimer à la main ;
 - firewalld (0.9 ou plus récent) : un seul objet policy `erplibre`, de
   priorité -100, dans un fichier à lui ;
 - nftables : une seule table `inet erplibre`, chargée depuis
   `/etc/erplibre/firewall.nft` par l'unité `erplibre-firewall.service`.
 
-`/etc/erplibre/firewall.json` garde ce qui a changé hors de ces objets (ufw
-activé par nous, la politique d'entrée d'avant, les règles étrangères
-gardées).
+`/etc/erplibre/firewall.json` garde ce qui a changé hors de ces objets
+(l'outil activé par nous, ou installé par nous quand il manquait, la
+politique d'entrée d'avant, les règles étrangères gardées). Le retrait
+désactive un outil activé ou installé par nous, jamais celui que
+l'administrateur avait activé.
 
 **Docker.** Un moteur rootful (Docker, Podman avec netavark) publie ses ports
 par DNAT et FORWARD : ni ufw, ni firewalld, ni une règle INPUT ne les
@@ -549,7 +554,11 @@ Les workspaces se cherchent par défaut sous `~/erplibre*` et
 `~/git/erplibre*`, chemins physiques, le checkout en cours exclu sur cette
 machine. Un répertoire trouvé seulement sous `~/git/erplibre*` sans le
 marqueur du déploiement est **non géré** : listé avec `(unmanaged)`, jamais
-compté pour les ports ni les workers, ni configuré. `--root` (répétable) et
+compté pour les ports ni les workers, ni configuré, pare-feu et fail2ban
+compris. Nommer explicitement les motifs par défaut (`--root
+'~/git/erplibre*'`, `DEPLOY_LOCAL_ROOT`) garde cette règle ; toute autre
+racine, le répertoire parent ou le chemin du clone lui-même, rend géré ce
+qu'elle trouve. `--root` (répétable) et
 `--depth` changent la recherche de `workspaces`, `plan`, `apply`, `ports`,
 `firewall`, `fail2ban` et `probe` ; la racine choisie dans le menu vaut pour toute la session, pare-feu et fail2ban compris, et se
 réinitialise quand la cible change.
@@ -582,7 +591,7 @@ make ssh_deploy_local_probe SSH_HOST=hote-demo SSH_CONFIG=1 DEPLOY_LOCAL_DOMAIN=
 make ssh_deploy_local_check_external SSH_HOST=hote-demo SSH_CONFIG=1 \
      DEPLOY_LOCAL_DOMAIN='erp.example.test *.example.test'
 make ssh_deploy_local_firewall SSH_HOST=hote-demo SSH_CONFIG=1 \
-     DEPLOY_LOCAL_ROOT='~/erplibre* ~/git/erplibre*'
+     DEPLOY_LOCAL_ROOT='~/erplibre* /srv/erplibre*'
 make deploy_local_probe DEPLOY_LOCAL_PROBE_ARGS="--branch 18.0 --json"
 make deploy_local_check_external DEPLOY_LOCAL_DOMAIN=erp.example.test
 ```

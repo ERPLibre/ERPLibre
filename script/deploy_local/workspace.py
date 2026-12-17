@@ -1365,10 +1365,14 @@ def discover(
     tous les enregistrements lus.
 
     `exclude` : chemins physiques sautés (le checkout qui fait tourner ce
-    moteur, sur une cible locale). Avec les racines par défaut seulement,
-    un workspace que seuls les motifs de UNMANAGED_GLOBS trouvent et qui
-    n'a pas de marqueur sort avec `managed=False` ; une racine explicite
-    garde tout ce qu'elle trouve géré.
+    moteur, sur une cible locale). Un workspace que seuls les motifs de
+    UNMANAGED_GLOBS trouvent et qui n'a pas de marqueur sort avec
+    `managed=False`, que ces motifs viennent des racines par défaut ou
+    soient donnés explicitement (comparés une fois « ~ » développé) :
+    répéter les racines par défaut ne fait pas d'un clone de travail une
+    cible du pare-feu ni de fail2ban. Toute autre racine explicite (le
+    répertoire parent, le chemin du clone lui-même) garde tout ce qu'elle
+    trouve géré.
 
     `extra_roots` s'ajoute aux racines par défaut sans les rendre
     explicites : un clone que seuls les motifs par défaut trouvent reste
@@ -1405,12 +1409,12 @@ def discover(
         inspect(path, probe, live, nginx_index, units_index, listening)
         for path in sorted(paths)
     ]
-    if by_default:
-        for record in records:
-            found = origins.get(record.path) or set()
-            if found and found <= set(UNMANAGED_GLOBS):
-                marker = _join(record.path, WORKSPACE_MARKER)
-                record.managed = probe.is_file(marker)
+    unmanaged = {probe.expand(p) for p in UNMANAGED_GLOBS}
+    for record in records:
+        found = {probe.expand(p) for p in origins.get(record.path) or ()}
+        if found and found <= unmanaged:
+            marker = _join(record.path, WORKSPACE_MARKER)
+            record.managed = probe.is_file(marker)
     cross_warnings(records)
     return records
 

@@ -35400,6 +35400,10 @@ TRANSLATIONS = {
         "fr": "Activer {unit}",
         "en": "Enable {unit}",
     },
+    "A rule that is not ours, {rule}, would come after the ERPLibre rule {ours} and lose its effect: delete it by hand first, ERPLibre adds it in the right place": {
+        "fr": "Une règle qui n'est pas la nôtre, {rule}, passerait après la règle ERPLibre {ours} et perdrait son effet : supprimez-la à la main d'abord, ERPLibre l'ajoute au bon endroit",
+        "en": "A rule that is not ours, {rule}, would come after the ERPLibre rule {ours} and lose its effect: delete it by hand first, ERPLibre adds it in the right place",
+    },
 }
 
 

@@ -31,7 +31,9 @@ nôtre renommerait ou écraserait celle de l'administrateur. Une règle
 étrangère de même sens et de même action est donc gardée, et notée
 `kept_foreign` ; de même sens et d'action différente, le plan s'arrête.
 Toute autre règle nôtre est insérée en tête (`ufw prepend`), dans l'ordre
-inverse, et passe ainsi avant les règles étrangères.
+inverse, et passe ainsi avant les règles étrangères. Une règle gardée
+qu'une des nôtres, insérée au-dessus d'elle, annulerait (un accès SSH
+restreint sous notre refus SSH) arrête aussi le plan.
 
 **La garde SSH.** Avant le premier changement, un script de remise en état
 et un instantané des fichiers de l'outil sont posés, puis armés deux fois :
@@ -1899,11 +1901,19 @@ def ufw_partition(
     ValidationError. ufw rapproche deux règles sans regarder l'action ni le
     commentaire : envoyer la nôtre renommerait la règle étrangère, ou en
     changerait l'action sur place.
+
+    L'ordre final se raisonne ensuite : les règles envoyées passent toutes
+    en tête, une ligne gardée reste sous elles. Une règle envoyée qui suit,
+    dans `rules`, celle qu'une ligne gardée remplace, et qui en contredit
+    l'action sur des paquets communs (_shadows), passerait donc AVANT elle
+    et l'annulerait — un accès SSH restreint de l'administrateur sous
+    notre refus SSH ferme le réseau autorisé : ValidationError.
     """
     foreign = [line for line in lines if not line.ours() and line.key]
     send: List[FirewallRule] = []
     kept: List[UfwLine] = []
-    for rule in rules:
+    replaced: List[Tuple[int, UfwLine]] = []
+    for index, rule in enumerate(rules):
         match = next((ln for ln in foreign if ln.key == rule.key()), None)
         if match is None:
             send.append(rule)
@@ -1914,9 +1924,37 @@ def ufw_partition(
                 " {rule} (delete it by hand first)",
                 rule="ufw " + match.spec,
             )
+        replaced.append((index, match))
         if match not in kept:
             kept.append(match)
+    for index, match in replaced:
+        for later in rules[index + 1 :]:
+            if later in send and _shadows(later, rules[index]):
+                raise ValidationError(
+                    "A rule that is not ours, {rule}, would come after the"
+                    " ERPLibre rule {ours} and lose its effect: delete it"
+                    " by hand first, ERPLibre adds it in the right place",
+                    rule="ufw " + match.spec,
+                    ours=" ".join(ufw_rule_argv(later)[2:-2]),
+                )
     return send, kept
+
+
+def _shadows(first: FirewallRule, second: FirewallRule) -> bool:
+    """`first`, placée avant `second`, en décide-t-elle des paquets ?
+    Oui quand l'action diffère et qu'un paquet peut répondre aux deux :
+    même port, protocole commun, sources qui se recouvrent (None : toute
+    source)."""
+    if first.action == second.action or first.port != second.port:
+        return False
+    if "any" not in (first.proto, second.proto):
+        if first.proto != second.proto:
+            return False
+    if first.source is None or second.source is None:
+        return True
+    a = ipaddress.ip_network(first.source, strict=False)
+    b = ipaddress.ip_network(second.source, strict=False)
+    return a.version == b.version and a.overlaps(b)
 
 
 def ufw_sync_commands(
@@ -2445,7 +2483,8 @@ def state_content(
     prochaine application les reporte pour un workspace qu'elle ne voit
     pas (carried_closed). Un lecteur tolère son absence (schéma 1).
     `enabled_by_us` reste vrai d'une application à l'autre, et devient
-    vrai quand l'outil était vu inactif avant celle-ci ; un état inconnu
+    vrai quand l'outil était vu inactif avant celle-ci, ou absent : le
+    plan l'installe puis l'active. Un outil installé d'état inconnu
     (None) ne compte pas : on ne désactive jamais ce qu'on n'a pas vu
     désactivé. `previous_default_incoming` (ufw) garde la première valeur
     vue, avant que nous la passions à deny.
@@ -2453,8 +2492,10 @@ def state_content(
     prev = fw.state if fw.state else None
     if prev is not None and prev.get("backend") != ruleset.backend:
         prev = None
-    enabled_by_us = bool(prev and prev.get("enabled_by_us")) or (
-        is_active(fw, ruleset.backend) is False
+    enabled_by_us = (
+        bool(prev and prev.get("enabled_by_us"))
+        or is_active(fw, ruleset.backend) is False
+        or not installed(fw, ruleset.backend)
     )
     previous = prev.get("previous_default_incoming") if prev else None
     if previous is None and ruleset.backend == "ufw":

@@ -41,6 +41,7 @@ from script.deploy_local import (
     odoo_conf,
     workspace,
 )
+from script.deploy_local import plan as P
 from script.deploy_local.common import HostFacts, Message, Ports
 
 HOME = "/home/exemple"
@@ -1162,11 +1163,40 @@ class TestDefaultRootsAndManaged(unittest.TestCase):
         self.assertTrue(clone[0].managed)
 
     def test_explicit_root_keeps_everything_managed(self):
-        records = workspace.discover(
-            ["~/git/erplibre*"], self.probe(), live=False
-        )
+        records = workspace.discover([self.GIT_DIR], self.probe(), live=False)
         self.assertEqual([r.path for r in records], [self.CLONE, self.MARQUE])
         self.assertTrue(all(r.managed for r in records))
+        records = workspace.discover([self.CLONE], self.probe(), live=False)
+        self.assertTrue(records[0].managed)
+
+    def test_explicit_unmanaged_glob_stays_unmanaged(self):
+        """Les motifs par défaut donnés explicitement (`--root`,
+        DEPLOY_LOCAL_ROOT) suivent la même règle : un clone sans marqueur
+        que seul ~/git/erplibre* trouve reste non géré, donc hors du
+        pare-feu et de fail2ban."""
+        self.links = {}
+        for roots in (
+            ["~/erplibre*", "~/git/erplibre*"],
+            ["~/git/erplibre*"],
+            [HOME + "/git/erplibre*"],
+        ):
+            with self.subTest(roots=roots):
+                records = {
+                    r.path: r
+                    for r in workspace.discover(
+                        roots, self.probe(), live=False
+                    )
+                }
+                self.assertFalse(records[self.CLONE].managed)
+                self.assertTrue(records[self.MARQUE].managed)
+                paths = [
+                    rec.path
+                    for rec, _conf in P._security_items(
+                        list(records.values()), None
+                    )
+                ]
+                self.assertNotIn(self.CLONE, paths)
+                self.assertIn(self.MARQUE, paths)
 
     def test_extra_roots_keep_the_defaults_implicit(self):
         """Une racine ajoutée ne rend pas les motifs par défaut explicites :

@@ -603,14 +603,18 @@ else:
   the others (`ufw prepend`, ufw 0.36 or newer). ufw compares rules by
   meaning (protocol, port, source): an administrator's rule equivalent to ours
   with the same action is kept and recorded, never renamed nor deleted; with a
-  different action the plan stops;
+  different action the plan stops. A kept rule stays below ours: when one of
+  ours inserted above it would cancel it (an SSH allow for a network under the
+  ERPLibre SSH deny), the plan stops and names the rule to delete by hand;
 - firewalld (0.9 or newer): one policy object `erplibre`, of priority -100,
   in a file of its own;
 - nftables: one table `inet erplibre`, loaded from `/etc/erplibre/firewall.nft`
   by the unit `erplibre-firewall.service`.
 
-`/etc/erplibre/firewall.json` remembers what changed outside these objects (ufw
-enabled by us, the previous incoming policy, the foreign rules kept).
+`/etc/erplibre/firewall.json` remembers what changed outside these objects (the
+tool enabled by us, or installed by us when it was missing, the previous
+incoming policy, the foreign rules kept). Removal disables a tool enabled or
+installed by us, never one the administrator had enabled.
 
 **Docker.** A rootful engine (Docker, Podman with netavark) publishes its ports
 by DNAT and FORWARD: neither ufw, firewalld nor an INPUT rule filters them. A
@@ -675,15 +679,20 @@ touche à rien d'autre :
   autres (`ufw prepend`, ufw 0.36 ou plus récent). ufw compare les règles par
   leur sens (protocole, port, source) : une règle de l'administrateur
   équivalente à la nôtre, de même action, est gardée et notée, jamais
-  renommée ni supprimée ; d'action différente, le plan s'arrête ;
+  renommée ni supprimée ; d'action différente, le plan s'arrête. Une règle
+  gardée reste sous les nôtres : quand l'une des nôtres, insérée au-dessus,
+  l'annulerait (un accès SSH pour un réseau sous le refus SSH ERPLibre), le
+  plan s'arrête et nomme la règle à supprimer à la main ;
 - firewalld (0.9 ou plus récent) : un seul objet policy `erplibre`, de
   priorité -100, dans un fichier à lui ;
 - nftables : une seule table `inet erplibre`, chargée depuis
   `/etc/erplibre/firewall.nft` par l'unité `erplibre-firewall.service`.
 
-`/etc/erplibre/firewall.json` garde ce qui a changé hors de ces objets (ufw
-activé par nous, la politique d'entrée d'avant, les règles étrangères
-gardées).
+`/etc/erplibre/firewall.json` garde ce qui a changé hors de ces objets
+(l'outil activé par nous, ou installé par nous quand il manquait, la
+politique d'entrée d'avant, les règles étrangères gardées). Le retrait
+désactive un outil activé ou installé par nous, jamais celui que
+l'administrateur avait activé.
 
 **Docker.** Un moteur rootful (Docker, Podman avec netavark) publie ses ports
 par DNAT et FORWARD : ni ufw, ni firewalld, ni une règle INPUT ne les
@@ -957,7 +966,10 @@ Workspaces are searched under `~/erplibre*` and `~/git/erplibre*` by
 default, physical paths, the running checkout excluded on this machine. A
 directory found only under `~/git/erplibre*` without the deploy marker is
 **unmanaged**: listed with `(unmanaged)`, never counted for ports or
-workers, nor configured. `--root` (repeatable) and `--depth` change the
+workers, nor configured, firewall and fail2ban included. Naming the default
+patterns explicitly (`--root '~/git/erplibre*'`, `DEPLOY_LOCAL_ROOT`) keeps
+that rule; any other root, the parent directory or the clone's own path,
+makes what it finds managed. `--root` (repeatable) and `--depth` change the
 search for `workspaces`, `plan`, `apply`, `ports`, `firewall`, `fail2ban`
 and `probe`; the root chosen in the menu holds for the whole session, firewall and fail2ban included, and is reset when the target
 changes.
@@ -1064,7 +1076,11 @@ Les workspaces se cherchent par défaut sous `~/erplibre*` et
 `~/git/erplibre*`, chemins physiques, le checkout en cours exclu sur cette
 machine. Un répertoire trouvé seulement sous `~/git/erplibre*` sans le
 marqueur du déploiement est **non géré** : listé avec `(unmanaged)`, jamais
-compté pour les ports ni les workers, ni configuré. `--root` (répétable) et
+compté pour les ports ni les workers, ni configuré, pare-feu et fail2ban
+compris. Nommer explicitement les motifs par défaut (`--root
+'~/git/erplibre*'`, `DEPLOY_LOCAL_ROOT`) garde cette règle ; toute autre
+racine, le répertoire parent ou le chemin du clone lui-même, rend géré ce
+qu'elle trouve. `--root` (répétable) et
 `--depth` changent la recherche de `workspaces`, `plan`, `apply`, `ports`,
 `firewall`, `fail2ban` et `probe` ; la racine choisie dans le menu vaut pour toute la session, pare-feu et fail2ban compris, et se
 réinitialise quand la cible change.
@@ -1098,7 +1114,7 @@ make ssh_deploy_local_probe SSH_HOST=hote-demo SSH_CONFIG=1 DEPLOY_LOCAL_DOMAIN=
 make ssh_deploy_local_check_external SSH_HOST=hote-demo SSH_CONFIG=1 \
      DEPLOY_LOCAL_DOMAIN='erp.example.test *.example.test'
 make ssh_deploy_local_firewall SSH_HOST=hote-demo SSH_CONFIG=1 \
-     DEPLOY_LOCAL_ROOT='~/erplibre* ~/git/erplibre*'
+     DEPLOY_LOCAL_ROOT='~/erplibre* /srv/erplibre*'
 make deploy_local_probe DEPLOY_LOCAL_PROBE_ARGS="--branch 18.0 --json"
 make deploy_local_check_external DEPLOY_LOCAL_DOMAIN=erp.example.test
 ```

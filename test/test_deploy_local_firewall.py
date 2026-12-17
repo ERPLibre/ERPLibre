@@ -893,6 +893,51 @@ class TestUfw(unittest.TestCase):
             fwm.ufw_partition(lines, [rule])
         self.assertEqual(ctx.exception.params, {"rule": "ufw allow 8069/tcp"})
 
+    def test_partition_refuses_kept_allow_under_our_deny(self):
+        """Une ligne étrangère gardée reste SOUS nos règles insérées en
+        tête : équivalente à notre accès SSH restreint, le refus SSH
+        passerait avant elle et fermerait le réseau autorisé."""
+        foreign = "allow from 203.0.113.0/24 to any port 22 proto tcp"
+        rules = [
+            FirewallRule("ssh", "allow", 22, source="203.0.113.0/24"),
+            FirewallRule("ssh-deny", "deny", 22),
+            FirewallRule("web", "allow", 80),
+            FirewallRule("web", "allow", 443),
+        ]
+        lines = fwm.parse_ufw_added("ufw " + foreign + "\nufw allow 80/tcp")
+        with self.assertRaises(ValidationError) as ctx:
+            fwm.ufw_partition(lines, rules)
+        self.assertEqual("ufw " + foreign, ctx.exception.params["rule"])
+        self.assertEqual(
+            "deny proto tcp from any to any port 22",
+            ctx.exception.params["ours"],
+        )
+        with self.assertRaises(ValidationError):
+            fwm.ufw_sync_commands("ufw " + foreign, rules)
+
+    def test_partition_keeps_foreign_whose_place_is_below(self):
+        # Le refus étranger vient APRÈS notre accès restreint dans l'ordre
+        # voulu : le garder sous nos règles ne change rien.
+        rules = [
+            FirewallRule("ssh", "allow", 22, source="203.0.113.0/24"),
+            FirewallRule("ssh-deny", "deny", 22),
+        ]
+        lines = fwm.parse_ufw_added("ufw deny 22/tcp")
+        send, kept = fwm.ufw_partition(lines, rules)
+        self.assertEqual([rules[0]], send)
+        self.assertEqual(["deny 22/tcp"], [k.spec for k in kept])
+        # Un réseau disjoint du refus n'est pas masqué par lui.
+        rules = [
+            FirewallRule("ssh", "allow", 22, source="203.0.113.0/24"),
+            FirewallRule("odoo-closed", "deny", 8069),
+        ]
+        lines = fwm.parse_ufw_added(
+            "ufw allow from 203.0.113.0/24 to any port 22 proto tcp"
+        )
+        send, kept = fwm.ufw_partition(lines, rules)
+        self.assertEqual([rules[1]], send)
+        self.assertEqual(1, len(kept))
+
     def test_partition_proto_any_does_not_match(self):
         lines = fwm.parse_ufw_added("ufw allow 22")
         rule = FirewallRule("ssh", "allow", 22)
@@ -1355,6 +1400,21 @@ class TestState(unittest.TestCase):
         data = json.loads(fwm.state_content(self.ruleset(), fw, []))
         self.assertTrue(data["enabled_by_us"])
         self.assertEqual(data["previous_default_incoming"], "allow")
+
+    def test_tool_installed_by_us_is_enabled_by_us(self):
+        """Absent avant l'application, l'outil est installé et activé par
+        elle : le retrait le désactive."""
+        fw = FirewallFacts(privileged=True, ufw=False, firewalld=False)
+        data = json.loads(fwm.state_content(self.ruleset(), fw, []))
+        self.assertTrue(data["enabled_by_us"])
+        self.assertIsNone(data["previous_default_incoming"])
+        ruleset = RuleSet("firewalld", [22], self.ruleset().rules, False)
+        data = json.loads(fwm.state_content(ruleset, fw, []))
+        self.assertTrue(data["enabled_by_us"])
+        # Installé mais d'état inconnu : rien n'est supposé.
+        fw = FirewallFacts(privileged=True, firewalld=True)
+        data = json.loads(fwm.state_content(ruleset, fw, []))
+        self.assertFalse(data["enabled_by_us"])
 
     def test_unknown_is_not_enabled_by_us(self):
         fw = _facts(UNPRIVILEGED)

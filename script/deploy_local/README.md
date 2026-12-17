@@ -324,14 +324,18 @@ else:
   the others (`ufw prepend`, ufw 0.36 or newer). ufw compares rules by
   meaning (protocol, port, source): an administrator's rule equivalent to ours
   with the same action is kept and recorded, never renamed nor deleted; with a
-  different action the plan stops;
+  different action the plan stops. A kept rule stays below ours: when one of
+  ours inserted above it would cancel it (an SSH allow for a network under the
+  ERPLibre SSH deny), the plan stops and names the rule to delete by hand;
 - firewalld (0.9 or newer): one policy object `erplibre`, of priority -100,
   in a file of its own;
 - nftables: one table `inet erplibre`, loaded from `/etc/erplibre/firewall.nft`
   by the unit `erplibre-firewall.service`.
 
-`/etc/erplibre/firewall.json` remembers what changed outside these objects (ufw
-enabled by us, the previous incoming policy, the foreign rules kept).
+`/etc/erplibre/firewall.json` remembers what changed outside these objects (the
+tool enabled by us, or installed by us when it was missing, the previous
+incoming policy, the foreign rules kept). Removal disables a tool enabled or
+installed by us, never one the administrator had enabled.
 
 **Docker.** A rootful engine (Docker, Podman with netavark) publishes its ports
 by DNAT and FORWARD: neither ufw, firewalld nor an INPUT rule filters them. A
@@ -528,7 +532,10 @@ Workspaces are searched under `~/erplibre*` and `~/git/erplibre*` by
 default, physical paths, the running checkout excluded on this machine. A
 directory found only under `~/git/erplibre*` without the deploy marker is
 **unmanaged**: listed with `(unmanaged)`, never counted for ports or
-workers, nor configured. `--root` (repeatable) and `--depth` change the
+workers, nor configured, firewall and fail2ban included. Naming the default
+patterns explicitly (`--root '~/git/erplibre*'`, `DEPLOY_LOCAL_ROOT`) keeps
+that rule; any other root, the parent directory or the clone's own path,
+makes what it finds managed. `--root` (repeatable) and `--depth` change the
 search for `workspaces`, `plan`, `apply`, `ports`, `firewall`, `fail2ban`
 and `probe`; the root chosen in the menu holds for the whole session, firewall and fail2ban included, and is reset when the target
 changes.
@@ -559,7 +566,7 @@ make ssh_deploy_local_probe SSH_HOST=hote-demo SSH_CONFIG=1 DEPLOY_LOCAL_DOMAIN=
 make ssh_deploy_local_check_external SSH_HOST=hote-demo SSH_CONFIG=1 \
      DEPLOY_LOCAL_DOMAIN='erp.example.test *.example.test'
 make ssh_deploy_local_firewall SSH_HOST=hote-demo SSH_CONFIG=1 \
-     DEPLOY_LOCAL_ROOT='~/erplibre* ~/git/erplibre*'
+     DEPLOY_LOCAL_ROOT='~/erplibre* /srv/erplibre*'
 make deploy_local_probe DEPLOY_LOCAL_PROBE_ARGS="--branch 18.0 --json"
 make deploy_local_check_external DEPLOY_LOCAL_DOMAIN=erp.example.test
 ```

@@ -490,6 +490,21 @@ class TestFirewallRefusals(unittest.TestCase):
             cfg=FW_CFG(ssh_allow=["203.0.113.0/24"]),
         )
 
+    def test_kept_ssh_allow_under_our_deny_is_refused(self):
+        """L'accès SSH restreint de l'administrateur, gardé sous nos
+        règles, passerait après notre refus SSH : l'ordre final fermerait
+        le réseau autorisé, le plan s'arrête avant toute étape."""
+        foreign = "ufw allow from 192.0.2.0/24 to any port 22 proto tcp"
+        fw = probe(UFW_INACTIVE, ufw_added=foreign)
+        with self.assertRaises(ValidationError) as err:
+            P.plan_firewall(
+                FW_CFG(ssh_allow=["192.0.2.0/24"]),
+                host(target="ssh:exemple@erp.example.test"),
+                sec(fw),
+                [],
+            )
+        self.assertEqual(foreign, err.exception.params["rule"])
+
     def test_no_tool_and_no_install(self):
         with self.assertRaises(MissingDependency):
             P.plan_firewall(
@@ -510,6 +525,32 @@ class TestFirewallBackends(unittest.TestCase):
         self.assertFalse(steps["fw-ufw-default"].skip_if_sudo)
         self.assertTrue(steps["fw-ufw-enable"].skip_if_sudo)
         self.assertEqual("firewall.ufw_sync", steps["fw-ufw-sync"].action)
+
+    def test_tool_installed_by_the_plan_is_disabled_on_removal(self):
+        """ufw (apt) ou firewalld (dnf) installé par le plan : l'état le
+        note activé par nous, et le retrait le désactive au lieu de
+        laisser le refus par défaut fermer 80/443."""
+        states = {}
+        for os_id, backend in (("debian", "ufw"), ("fedora", "firewalld")):
+            with self.subTest(backend=backend):
+                built = P.plan_firewall(
+                    FW_CFG(), host(os_id=os_id), sec(probe(NOTHING, False)), []
+                )
+                state = json.loads(by_id(built)["fw-state"].write.content)
+                self.assertEqual(backend, state["backend"])
+                self.assertTrue(state["enabled_by_us"])
+                states[backend] = state
+        text = UFW_INACTIVE.replace("ufw_active=0", "ufw_active=1")
+        text += "state_json=%s\n" % json.dumps(states["ufw"])
+        built = P.plan_firewall_remove(host(), sec(probe(text, False)))
+        self.assertIn("fw-ufw-disable", ids(built))
+        self.assertEqual(
+            [], by_id(built)["fw-ufw-delete"].action_args["rules"]
+        )
+        text = FIREWALLD_RUNNING
+        text += "state_json=%s\n" % json.dumps(states["firewalld"])
+        built = P.plan_firewall_remove(host(), sec(probe(text, False)))
+        self.assertIn("fw-firewalld-stop", ids(built))
 
     def test_kept_foreign_ufw_rule_is_recorded(self):
         fw = probe(UFW_INACTIVE, False, ufw_added="ufw allow 22/tcp")
