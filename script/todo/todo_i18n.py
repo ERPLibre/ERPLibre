@@ -35396,6 +35396,10 @@ TRANSLATIONS = {
         "fr": "Le workspace {path} est déjà un déploiement {mode} : choisissez un autre répertoire",
         "en": "The workspace {path} is already a {mode} deployment: choose another directory",
     },
+    "Enable {unit}": {
+        "fr": "Activer {unit}",
+        "en": "Enable {unit}",
+    },
 }
 
 

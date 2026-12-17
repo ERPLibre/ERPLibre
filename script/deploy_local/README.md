@@ -62,6 +62,8 @@ probes find gcc, make or the Python headers missing, or cannot tell, and
 unticked when all three are present; unticked with a tool missing, the
 overview keeps a 🔶 naming it. The terminal menu asks the same question,
 its default read from the target by a short probe.
+Deploying again over an existing workspace restarts its systemd unit, so
+that Odoo reads the new `config.conf` (ports, tuning, `proxy_mode`).
 
 ### Two configuration methods (Docker)
 
@@ -165,6 +167,10 @@ from EPEL), and a certbot the plan installs gets its renewal timer enabled.
 A missing renewal timer of a certbot already there is reported with its
 command, offered to run.
 **Renew certificates** runs `certbot renew`.
+In certbot nginx mode, until the certificate exists, a port-80 vhost serves
+the challenge and answers 503 everywhere else. When it replaced the vhost of
+a site already served over HTTP, a failed certbot puts that vhost back and
+reloads nginx; a new challenge vhost stays.
 
 The Cloudflare DNS record entry creates or updates the A (and optionally
 AAAA) record of each domain to the target's public address.

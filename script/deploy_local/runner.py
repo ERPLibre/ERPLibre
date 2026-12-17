@@ -153,6 +153,8 @@ RESTORE_SCRIPT = (
     'if [ -e "$1" ]; then exec cp -p "$1" "$2"; fi\n'
     'exec rm -f -- "$2" ${3:+"$3"}\n'
 )
+# La même remise en place, sans retrait : un fichier neuf reste.
+RESTORE_KEEP_SCRIPT = 'if [ -e "$1" ]; then exec cp -p "$1" "$2"; fi\n'
 
 # Une commande sudo en mode tty reçoit TERM à l'échéance de son étape,
 # puis KILL après ce délai (`timeout -k`), sur l'hôte.
@@ -1574,6 +1576,8 @@ def _action_stop_port(runner: Runner, step: Step, ctx) -> Tuple[int, str]:
 def _action_restore(runner: Runner, step: Step, ctx) -> Tuple[int, str]:
     """Remet la sauvegarde que cette application a faite de `path`, ou,
     sans sauvegarde (fichier neuf), retire le fichier et son lien.
+    `keep_new` laisse en place un fichier neuf : seul un fichier remplacé
+    revient (RESTORE_KEEP_SCRIPT, sans la branche qui retire).
 
     Un seul appel (RESTORE_SCRIPT) : l'existence de la sauvegarde se lit
     dans le shell qui agit, jamais d'un appel séparé dont l'échec se
@@ -1583,7 +1587,8 @@ def _action_restore(runner: Runner, step: Step, ctx) -> Tuple[int, str]:
     link = args.get("link")
     sudo = bool(args.get("sudo"))
     backup = "%s.bak-%s" % (path, ctx.get("ts"))
-    argv = ["sh", "-c", RESTORE_SCRIPT, "sh", backup, path]
+    script = RESTORE_KEEP_SCRIPT if args.get("keep_new") else RESTORE_SCRIPT
+    argv = ["sh", "-c", script, "sh", backup, path]
     return runner.capture(argv + ([link] if link else []), sudo=sudo)
 
 

@@ -880,6 +880,138 @@ class TestActions(unittest.TestCase):
         )
         self.assertTrue(runner.calls[-1]["sudo"])
 
+    def test_restore_keep_new_leaves_a_new_file_in_place(self):
+        path = "/etc/nginx/sites-available/x.conf"
+        (rc, _), runner, _ = self.action(
+            "file.restore",
+            {
+                "path": path,
+                "link": "/etc/nginx/sites-enabled/x.conf",
+                "sudo": True,
+                "keep_new": True,
+            },
+            ctx={"ts": "TS"},
+        )
+        self.assertEqual(rc, 0)
+        self.assertEqual(
+            runner.commands(),
+            [
+                [
+                    "sh",
+                    "-c",
+                    R.RESTORE_KEEP_SCRIPT,
+                    "sh",
+                    path + ".bak-TS",
+                    path,
+                    "/etc/nginx/sites-enabled/x.conf",
+                ]
+            ],
+        )
+        self.assertNotIn("rm", R.RESTORE_KEEP_SCRIPT)
+
+    def test_restore_keep_new_runs_for_real(self):
+        # Joué par un vrai sh : une sauvegarde revient, sans elle le
+        # fichier neuf reste en place.
+        with tempfile.TemporaryDirectory() as d:
+            path, backup = os.path.join(d, "x.conf"), os.path.join(d, "x.bak")
+            with open(path, "w") as fh:
+                fh.write("neuf")
+            sh = ["sh", "-c", R.RESTORE_KEEP_SCRIPT, "sh", backup, path]
+            self.assertEqual(subprocess.run(sh).returncode, 0)
+            with open(path) as fh:
+                self.assertEqual(fh.read(), "neuf")
+            with open(backup, "w") as fh:
+                fh.write("ancien")
+            self.assertEqual(subprocess.run(sh).returncode, 0)
+            with open(path) as fh:
+                self.assertEqual(fh.read(), "ancien")
+
+
+class _BackupRunner(TableRunner):
+    """TableRunner dont l'écriture sauvegarde le fichier remplacé en
+    `.bak-<horodatage>` (WRITE_SCRIPT), dont `cp -p` copie et dont les
+    scripts de restauration (RESTORE_SCRIPT, RESTORE_KEEP_SCRIPT) font ce
+    que ferait sh : la sauvegarde revient, sinon le fichier neuf est retiré
+    ou, avec RESTORE_KEEP_SCRIPT, gardé."""
+
+    RESTORES = (R.RESTORE_SCRIPT, R.RESTORE_KEEP_SCRIPT)
+
+    def _spawn(self, argv, *, sudo, cwd, env, data, timeout, mode, **kw):
+        if argv[:3] == ["sh", "-c", R.WRITE_SCRIPT]:
+            path, backup, ts = argv[4], argv[8], argv[9]
+            if backup == "1" and path in self.files:
+                self.files.setdefault(path + ".bak-" + ts, self.files[path])
+        if argv[:2] == ["cp", "-p"]:
+            self.files[argv[3]] = self.files[argv[2]]
+        if argv[:2] == ["sh", "-c"] and argv[2] in self.RESTORES:
+            backup, path, links = argv[4], argv[5], argv[6:]
+            if backup in self.files:
+                self.files[path] = self.files[backup]
+            elif argv[2] == R.RESTORE_SCRIPT:
+                for gone in [path] + links:
+                    self.files.pop(gone, None)
+        return super()._spawn(
+            argv,
+            sudo=sudo,
+            cwd=cwd,
+            env=env,
+            data=data,
+            timeout=timeout,
+            mode=mode,
+            **kw,
+        )
+
+
+class TestCertbotRollback(unittest.TestCase):
+    """Un certbot --nginx en échec ne laisse pas le site sur le vhost
+    d'amorçage (503) qui a remplacé son vhost HTTP."""
+
+    def apply(self, files):
+        facts = common.HostFacts(
+            target="local",
+            user="exemple",
+            home="/home/exemple",
+            commands={"nginx": True, "certbot": True, "systemctl": True},
+            nginx_layout="debian",
+            certbot_plugins=["nginx"],
+            compose_cmd=["docker", "compose"],
+            docker_without_sudo=True,
+        )
+        cfg = P.DeployConfig(
+            workspace=WS,
+            image="docker.io/technolibre/erplibre:1.8.0_odoo_18.0_abc1234",
+            list_db=False,
+            nginx=True,
+            domains=["example.test"],
+            ssl_mode="certbot_nginx",
+        )
+        plan = P.plan_ssl(cfg, facts)
+        runner = _BackupRunner(
+            files=files, table=[(["certbot"], (1, "challenge failed"))]
+        )
+        results = runner.apply(plan)
+        return plan, runner, results
+
+    def test_live_http_vhost_comes_back(self):
+        path = "/etc/nginx/sites-available/erplibre_dl_example_test.conf"
+        plan, runner, results = self.apply({path: "server { proxy_pass; }"})
+        done = [r.step_id for r in results if not r.skipped]
+        self.assertIn("vhost-http-write", done)
+        self.assertEqual(runner.files[path], "server { proxy_pass; }")
+        self.assertEqual(done[-1], "cert-rollback-reload-http")
+        self.assertEqual(
+            runner.commands()[-1], ["systemctl", "reload-or-restart", "nginx"]
+        )
+
+    def test_first_issue_keeps_the_acme_vhost(self):
+        path = "/etc/nginx/sites-available/erplibre_dl_example_test.conf"
+        plan, runner, _results = self.apply({})
+        acme = {s.id: s for s in plan.steps}["vhost-http-write"].write
+        self.assertEqual(runner.files[path], acme.content)
+        scripts = [c[2] for c in runner.commands() if c[:2] == ["sh", "-c"]]
+        self.assertIn(R.RESTORE_KEEP_SCRIPT, scripts)
+        self.assertNotIn(R.RESTORE_SCRIPT, scripts)
+
 
 class TestSsh(unittest.TestCase):
     def runner(self, popen=None, **kw):

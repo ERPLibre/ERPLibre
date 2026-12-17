@@ -930,6 +930,39 @@ class TestGitSteps(unittest.TestCase):
             ["systemctl", "enable", "--now", "erplibre_erplibre_git"],
         )
 
+    def test_first_deploy_starts_the_unit_without_a_restart(self):
+        plan = P.plan_deploy(git_cfg(), make_facts())
+        order = ids(plan.steps)
+        self.assertEqual(order[-1], "unit-enable")
+        self.assertNotIn("service-restart", order)
+
+    def test_redeploy_restarts_the_unit_to_read_the_new_config(self):
+        unit = "erplibre_erplibre_git"
+        existing = record(
+            path="/home/exemple/erplibre_git",
+            name="erplibre_git",
+            mode="git",
+            run_mode="systemd",
+            service=unit,
+            config_method="conf",
+            ports={"http": 8069, "longpolling": 8072, "xmlrpcs": None},
+        )
+        cfg = git_cfg(ports=Ports(8169, 8172))
+        plan = P.plan_deploy(cfg, make_facts(), record=existing)
+        order = ids(plan.steps)
+        self.assertEqual(
+            order[-4:],
+            ["unit-write", "unit-reload", "unit-enable", "service-restart"],
+        )
+        steps = {s.id: s for s in plan.steps}
+        self.assertEqual(
+            steps["unit-enable"].argv, ["systemctl", "enable", unit]
+        )
+        self.assertEqual(
+            steps["service-restart"].argv, ["systemctl", "restart", unit]
+        )
+        self.assertTrue(steps["service-restart"].needs_sudo)
+
     def test_install_os_runs_after_the_clone_before_the_install(self):
         cfg = git_cfg(git_branch="18.0_s390x", install_os=True)
         plan = P.plan_deploy(cfg, make_facts())
@@ -1143,6 +1176,43 @@ class TestWebSteps(unittest.TestCase):
                 "/etc/nginx/sites-enabled/erplibre_dl_example_test.conf",
             ],
         )
+
+    def test_certbot_failure_restores_the_vhost_it_replaced(self):
+        steps = self.web(ssl_mode="certbot_nginx")
+        by = {s.id: s for s in steps}
+        live = "/etc/letsencrypt/live/example.test/fullchain.pem"
+        rollback = by["certbot"].on_failure
+        self.assertEqual(
+            ids(rollback),
+            [
+                "cert-rollback-http",
+                "cert-rollback-test-http",
+                "cert-rollback-reload-http",
+            ],
+        )
+        restore = rollback[0]
+        self.assertEqual(restore.action, "file.restore")
+        self.assertEqual(
+            restore.action_args,
+            {
+                "path": by["vhost-http-write"].write.path,
+                "link": by["vhost-http-enable"].argv[-1],
+                "sudo": True,
+                "keep_new": True,
+            },
+        )
+        for step in rollback:
+            self.assertEqual(step.skip_if, ["test", "-e", live])
+            self.assertTrue(step.skip_if_sudo)
+        self.assertEqual(
+            rollback[-1].argv, ["systemctl", "reload-or-restart", "nginx"]
+        )
+        self.assertEqual(by["cert-staging-check"].on_failure, [])
+
+    def test_other_ssl_modes_have_no_certbot_rollback(self):
+        steps = self.web(ssl_mode="certbot_dns")
+        by = {s.id: s for s in steps}
+        self.assertEqual(by["certbot"].on_failure, [])
 
     def test_confd_layout_has_no_enable_step(self):
         steps = self.web(facts=make_facts(nginx_layout="confd"))

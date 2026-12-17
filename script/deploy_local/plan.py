@@ -1805,8 +1805,13 @@ INSTALL_OS_ARGV = (
 )
 
 
-def plan_workspace_git(cfg: DeployConfig, facts) -> List[Step]:
+def plan_workspace_git(cfg: DeployConfig, facts, record=None) -> List[Step]:
     """Les étapes d'un workspace git clone, jusqu'au service démarré.
+
+    `record` (workspace déjà présent) : le service, peut-être déjà actif,
+    est activé puis redémarré (`systemctl restart`), pour qu'Odoo relise
+    config.conf et le code ; `enable --now` ne touche pas une unité qui
+    tourne. Sans `record`, `enable --now` le démarre.
 
     Avec `cfg.git_branch`, l'étape « git-switch » suit le clone : un
     workspace existant passe sur la branche demandée, et l'installation
@@ -1930,15 +1935,35 @@ def plan_workspace_git(cfg: DeployConfig, facts) -> List[Step]:
                 needs_sudo=True,
             )
         )
-        steps.append(
-            Step(
-                id="unit-enable",
-                description="Enable and start {unit}",
-                params={"unit": unit},
-                argv=["systemctl", "enable", "--now", unit],
-                needs_sudo=True,
+        if record is None:
+            steps.append(
+                Step(
+                    id="unit-enable",
+                    description="Enable and start {unit}",
+                    params={"unit": unit},
+                    argv=["systemctl", "enable", "--now", unit],
+                    needs_sudo=True,
+                )
             )
-        )
+        else:
+            steps.append(
+                Step(
+                    id="unit-enable",
+                    description="Enable {unit}",
+                    params={"unit": unit},
+                    argv=["systemctl", "enable", unit],
+                    needs_sudo=True,
+                )
+            )
+            steps.append(
+                Step(
+                    id="service-restart",
+                    description="Restart {unit}",
+                    params={"unit": unit},
+                    argv=["systemctl", "restart", unit],
+                    needs_sudo=True,
+                )
+            )
     return steps
 
 
@@ -2012,7 +2037,7 @@ def plan_deploy(
     if cfg.mode == "docker":
         steps = plan_workspace_docker(cfg, facts, record=record)
     else:
-        steps = plan_workspace_git(cfg, facts)
+        steps = plan_workspace_git(cfg, facts, record=record)
         if cfg.run_mode == "foreground":
             steps.append(
                 _message_step(
@@ -2748,19 +2773,26 @@ def _retest_step(step_id: str) -> Step:
     )
 
 
-def _restore_step(step_id: str, path: str, link: Optional[str]) -> Step:
+def _restore_step(
+    step_id: str, path: str, link: Optional[str], keep_new: bool = False, **kw
+) -> Step:
     """Retour arrière d'un vhost : la sauvegarde de cette application est
     remise en place, ou, sans sauvegarde (fichier neuf), le fichier et son
-    lien sont retirés. Action « file.restore » de l'exécuteur."""
+    lien sont retirés ; `keep_new` les laisse en place. Action
+    « file.restore » de l'exécuteur."""
+    args = {"path": path, "link": link, "sudo": True}
+    if keep_new:
+        args["keep_new"] = True
     return Step(
         id=step_id,
         description="Restore the previous nginx vhost {path}",
         params={"path": path},
         kind="action",
         action="file.restore",
-        action_args={"path": path, "link": link, "sudo": True},
+        action_args=args,
         needs_sudo=True,
         check=False,
+        **kw,
     )
 
 
@@ -3212,7 +3244,9 @@ def plan_web(
     3. certbot nginx : tant que le certificat n'existe pas, un vhost du
        port 80 sert le défi et rend 503 partout ailleurs (étapes sautées
        dès que `live` existe) : une émission qui échoue ne laisse pas Odoo
-       publié en clair.
+       publié en clair. Quand ce vhost en a remplacé un autre (un site
+       déjà servi en HTTP), un certbot en échec remet l'ancien en place et
+       recharge nginx ; un vhost d'amorçage neuf reste.
     4. Émission, puis le vhost final, testé (retour arrière sur échec),
        puis `reload-or-restart`.
     """
@@ -3233,21 +3267,46 @@ def plan_web(
         steps.extend(_dns_steps(cfg))
     if cfg.ssl_mode == "certbot_dns":
         steps.extend(_credential_steps(cfg, token))
+    issuance = _issuance_steps(cfg, spec, skip_existing=True)
     if cfg.ssl_mode == "certbot_nginx":
         live, _key = nginx_vhost.cert_paths(spec)
-        steps.extend(
-            _vhost_steps(
-                spec,
-                facts,
-                tls=False,
-                suffix="-http",
-                skip_if=["test", "-e", live],
-                acme_only=True,
-            )
+        acme = _vhost_steps(
+            spec,
+            facts,
+            tls=False,
+            suffix="-http",
+            skip_if=["test", "-e", live],
+            acme_only=True,
         )
-    steps.extend(_issuance_steps(cfg, spec, skip_existing=True))
+        steps.extend(acme)
+        _certbot_rollback(issuance, acme, live)
+    steps.extend(issuance)
     steps.extend(_vhost_steps(spec, facts, tls=None, suffix=""))
     return steps
+
+
+def _certbot_rollback(
+    issuance: List[Step], acme: List[Step], live: str
+) -> None:
+    """Attache à l'étape « certbot » de `issuance` le retour arrière du
+    vhost d'amorçage `acme` : la sauvegarde du vhost qu'il a remplacé
+    revient (`keep_new` : un vhost neuf reste), puis nginx est testé et
+    rechargé. Les trois étapes sont sautées, comme celles de `acme`, quand
+    le certificat `live` existe : rien n'a alors été remplacé."""
+    write = next(s for s in acme if s.kind == "write").write
+    enable = next((s for s in acme if s.id == "vhost-http-enable"), None)
+    link = enable.argv[-1] if enable is not None else None
+    skip = {"skip_if": ["test", "-e", live], "skip_if_sudo": True}
+    rollback = [
+        _restore_step(
+            "cert-rollback-http", write.path, link, keep_new=True, **skip
+        ),
+        replace(_retest_step("cert-rollback-test-http"), **skip),
+        _reload_step("cert-rollback-reload-http", check=False, **skip),
+    ]
+    for step in issuance:
+        if step.id == "certbot":
+            step.on_failure = rollback
 
 
 def _web_plan(title: str, cfg, facts, token, nginx_index) -> Plan:

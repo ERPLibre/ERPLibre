@@ -66,6 +66,9 @@ absents, ou ne savent pas le dire, et décochée quand les trois sont
 présents ; décochée avec un outil absent, la vue d'ensemble garde un 🔶 qui
 le nomme. Le menu du terminal pose la même question, son défaut lu sur la
 cible par une sonde courte.
+Un nouveau déploiement par-dessus un workspace existant redémarre son unité
+systemd, pour qu'Odoo relise le nouveau `config.conf` (ports, réglages,
+`proxy_mode`).
 
 ### Deux méthodes de configuration (Docker)
 
@@ -170,6 +173,10 @@ famille RHEL les prend dans EPEL), et un certbot que le plan installe voit
 son minuteur de renouvellement activé. Le minuteur manquant d'un certbot
 déjà là est signalé avec sa commande, proposée à l'exécution.
 **Renouveler les certificats** lance `certbot renew`.
+En mode certbot nginx, tant que le certificat n'existe pas, un vhost du port
+80 sert le défi et rend 503 partout ailleurs. Quand il a remplacé le vhost
+d'un site déjà servi en HTTP, un certbot en échec remet ce vhost en place et
+recharge nginx ; un vhost de défi neuf reste.
 
 L'entrée Enregistrement DNS Cloudflare crée ou met à jour l'enregistrement A
 (et AAAA au choix) de chaque domaine vers l'adresse publique de la cible.
