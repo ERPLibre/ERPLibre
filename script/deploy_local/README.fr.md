@@ -375,8 +375,11 @@ un script de remise en état, puis l'arme deux fois : un minuteur transitoire
 `erplibre-firewall-guard.service`, car un redémarrage tue le minuteur. Après
 les changements, une NOUVELLE connexion SSH, sans la connexion maîtresse
 partagée, confirme l'accès (une authentification refusée prouve quand même
-que le port est joignable) et désarme la garde. Une étape en échec entre
-l'armement et la confirmation déclenche aussitôt la remise en état. Le script
+que le port est joignable) et désarme la garde. Elle garde la famille
+d'adresses (IPv4 ou IPv6) de la session courante, sauf à travers un
+`ProxyJump` ou un `ProxyCommand`, ou quand ce poste n'a pas de route dans
+cette famille (NAT64). Une étape en échec entre l'armement et la
+confirmation déclenche aussitôt la remise en état. Le script
 de remise en état laisse un marqueur `fired` : un désarmement qui le trouve
 échoue et rien n'est enregistré. Sur une cible locale atteinte par SSH,
 l'opérateur confirme depuis une nouvelle session SSH ; à une console locale,
@@ -404,7 +407,12 @@ minutes, 1 heure de bannissement ; toutes modifiables. L'action de
 bannissement suit le pare-feu actif (`ufw`, `firewallcmd-ipset`,
 `nftables-*`, sinon `iptables-*`). Avec firewalld, `firewallcmd-rich-rules`
 n'est jamais employé : ses règles vont dans la zone par défaut, après la
-politique ERPLibre qui accepte la première. fail2ban 0.10 ou plus récent.
+politique ERPLibre qui accepte la première. L'action `ufw` demande fail2ban
+1.0.1 ou plus récent (`ufw prepend`) : les précédents bannissent par
+`ufw insert 1`, que ufw refuse pour une adresse IPv6 au-dessus des règles
+IPv4 d'ERPLibre ; `iptables-*` bannit alors à sa place, comme tant que la
+version de fail2ban est inconnue (pas encore installé). fail2ban 0.10 ou plus
+récent.
 
 Le filtre Odoo lit `Login failed for db:… login:… from <adresse>` (Odoo 12 à
 18), ancré en fin de ligne pour qu'un identifiant saisi `x from 192.0.2.10`

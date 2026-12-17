@@ -501,6 +501,33 @@ class TestBanaction(unittest.TestCase):
     def test_active_ufw(self):
         pair, _extra, _notes = self.choose(_fw({"ufw": True}, nft=True))
         self.assertEqual(pair, ("ufw", "ufw"))
+        pair, _extra, _notes = self.choose(
+            _fw({"ufw": True}), version="1.0.1"
+        )
+        self.assertEqual(pair, ("ufw", "ufw"))
+
+    def test_ufw_action_of_fail2ban_before_1_0_1_is_not_used(self):
+        # Son « ufw insert 1 » refuse une adresse IPv6 sous une règle
+        # IPv4 de tête : iptables-*, qui bannit les deux familles.
+        for version in ("0.11.2", "0.10.6", "1.0"):
+            pair, extra, notes = self.choose(
+                _fw({"ufw": True}, nft=True, iptables=True), version=version
+            )
+            self.assertEqual(pair, fail2ban.BANACTIONS["iptables"], version)
+            self.assertEqual((extra, notes), ([], []))
+        pair, extra, _notes = self.choose(
+            _fw(), "ufw", installed=False, version=None
+        )
+        self.assertEqual(pair, fail2ban.BANACTIONS["iptables"])
+        self.assertEqual(extra, ["iptables"])
+
+    def test_old_fail2ban_on_ufw_without_iptables_action(self):
+        actions = ["nftables-allports", "nftables-multiport", "ufw"]
+        pair, _e, notes = self.choose(
+            _fw({"ufw": True}, nft=True), version="0.11.2", actions=actions
+        )
+        self.assertEqual(pair, fail2ban.BANACTIONS["nftables"])
+        self.assertEqual(notes, [])
 
     def test_planned_firewalld_uses_ipset(self):
         # Jamais les règles riches : la policy erplibre les devance.

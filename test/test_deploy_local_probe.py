@@ -1393,6 +1393,70 @@ class TestSshEtAdresses(unittest.TestCase):
         )
         self.assertEqual(probe.SshEndpoint("hote-demo", 2200), point)
 
+    def test_has_route(self):
+        demandes = []
+
+        def resolve(host, port, family, kind):
+            demandes.append((host, family))
+            if family == socket.AF_INET6:
+                return [(family, kind, 6, "", ("2001:db8::7", 22, 0, 0))]
+            return [(family, kind, 6, "", ("192.0.2.10", 22))]
+
+        class FausseSocket:
+            sans_route = set()
+
+            def __init__(self, family, kind):
+                # UDP : connect() lit la table de routage sans rien envoyer.
+                demandes.append(("socket", kind))
+                self.family = family
+
+            def connect(self, address):
+                if self.family in self.sans_route:
+                    raise OSError(errno.ENETUNREACH, "Network unreachable")
+
+            def close(self):
+                pass
+
+        self.assertTrue(
+            probe.has_route(
+                "[erp.example.test]",
+                4,
+                resolve=resolve,
+                sock_factory=FausseSocket,
+            )
+        )
+        self.assertEqual(
+            [
+                ("erp.example.test", socket.AF_INET),
+                ("socket", socket.SOCK_DGRAM),
+            ],
+            demandes,
+        )
+        FausseSocket.sans_route = {socket.AF_INET}
+        self.assertFalse(
+            probe.has_route(
+                "erp.example.test",
+                4,
+                resolve=resolve,
+                sock_factory=FausseSocket,
+            )
+        )
+        self.assertTrue(
+            probe.has_route(
+                "erp.example.test",
+                6,
+                resolve=resolve,
+                sock_factory=FausseSocket,
+            )
+        )
+
+        def introuvable(*_args):
+            raise socket.gaierror("inconnu")
+
+        self.assertFalse(
+            probe.has_route("hote-demo", 4, resolve=introuvable)
+        )
+
     def test_adresses_publiques(self):
         for privee in ("10.0.0.5", "100.64.0.9", "fd00::5", "127.0.0.1"):
             self.assertIs(False, probe.is_public_address(privee), privee)

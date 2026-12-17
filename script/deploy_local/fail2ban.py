@@ -97,6 +97,12 @@ BANACTIONS = {
     "nftables": ("nftables-multiport", "nftables-allports"),
     "iptables": ("iptables-multiport", "iptables-allports"),
 }
+# Premier fail2ban dont l'action ufw ajoute par `ufw prepend` (paramètre
+# `add`). Avant, elle insère par `ufw insert 1` : ufw refuse une règle IPv6
+# à une position tenue par une règle IPv4 (« Invalid position »), et les
+# règles ERPLibre de tête en sont une. Une version plus ancienne ou
+# inconnue bannit par iptables-*, qui traite les deux familles.
+UFW_PREPEND_FAIL2BAN = (1, 0, 1)
 # Odoo 12 à 17 : « … res_users: Login failed for db:D login:L from IP ».
 # Odoo 18 ajoute le suffixe de performance du fil de la requête
 # (« 3 0.004 0.010 », un mode de curseur quand db_replica_host est réglé)
@@ -1174,8 +1180,10 @@ def choose_banaction(
     action imposée par `cfg.banaction` sert aux deux. Sinon l'outil est
     celui que le même plan configure (`planned`), puis le premier pare-feu
     actif, puis nftables ou iptables présents, puis nftables à installer.
-    Un outil dont l'action manque d'un ACTION_DIR connu cède la place à
-    nftables, puis à iptables.
+    ufw cède la place à iptables quand fail2ban précède
+    UFW_PREPEND_FAIL2BAN ou que sa version est inconnue. Un outil dont
+    l'action manque d'un ACTION_DIR connu cède la place à nftables, puis à
+    iptables.
     """
     warnings: List[Message] = []
     known = f2b.actions
@@ -1203,6 +1211,10 @@ def choose_banaction(
             tool = "iptables"
         else:
             tool = "nftables"
+    if tool == "ufw":
+        version = f2b.version_tuple()
+        if version is None or version < UFW_PREPEND_FAIL2BAN:
+            tool = "iptables"
 
     def pair_of(name: str) -> Tuple[str, str]:
         return BANACTIONS[name]

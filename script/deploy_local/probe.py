@@ -2455,6 +2455,40 @@ def ssh_endpoint(
     return SshEndpoint(hostname, found_port, via)
 
 
+def has_route(
+    host: str,
+    family: int,
+    *,
+    resolve=socket.getaddrinfo,
+    sock_factory=socket.socket,
+) -> bool:
+    """Ce poste a-t-il une route vers une adresse `family` (4 ou 6) de
+    `host` ? Le connect() d'un socket UDP consulte seulement la table de
+    routage, sans rien émettre. Faux quand le nom ne se résout pas dans
+    cette famille ou qu'aucune de ses adresses n'a de route (réseau IPv6
+    seul qui atteint l'IPv4 par NAT64)."""
+    af = socket.AF_INET if family == 4 else socket.AF_INET6
+    try:
+        infos = resolve(
+            (host or "").strip().strip("[]"), 22, af, socket.SOCK_STREAM
+        )
+    except (OSError, UnicodeError):
+        return False
+    for info in infos or []:
+        try:
+            sock = sock_factory(af, socket.SOCK_DGRAM)
+        except OSError:
+            return False
+        try:
+            sock.connect(info[4])
+            return True
+        except (OSError, IndexError, TypeError):
+            continue
+        finally:
+            sock.close()
+    return False
+
+
 def _addresses(name: str, resolve) -> Optional[List[str]]:
     """Les adresses de `name` (littéral IP ou nom résolu), None si la
     résolution échoue."""

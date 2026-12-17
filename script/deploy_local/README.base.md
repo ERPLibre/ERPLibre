@@ -649,8 +649,11 @@ then arms it twice: a transient timer (`systemd-run --on-active`, 5 minutes,
 `erplibre-firewall-guard.service`, because a reboot kills the timer. After
 the changes, a NEW SSH connection, without the shared master connection,
 confirms the access (a refused authentication still proves the port is
-reachable) and disarms the guard. A step that fails between the arm and the
-confirmation fires the rollback at once. The rollback script leaves a `fired`
+reachable) and disarms the guard. It keeps the address family (IPv4 or
+IPv6) of the current session, except through a `ProxyJump` or a
+`ProxyCommand`, or when this machine has no route in that family (NAT64). A
+step that fails between the arm and the confirmation fires the rollback at
+once. The rollback script leaves a `fired`
 marker: a disarm that finds it fails and nothing is recorded. On a local
 target reached over SSH, the operator confirms from a new SSH session; at a
 local console there is no guard. A root shell (`sudo -i`, `su -`) loses
@@ -729,8 +732,11 @@ un script de remise en état, puis l'arme deux fois : un minuteur transitoire
 `erplibre-firewall-guard.service`, car un redémarrage tue le minuteur. Après
 les changements, une NOUVELLE connexion SSH, sans la connexion maîtresse
 partagée, confirme l'accès (une authentification refusée prouve quand même
-que le port est joignable) et désarme la garde. Une étape en échec entre
-l'armement et la confirmation déclenche aussitôt la remise en état. Le script
+que le port est joignable) et désarme la garde. Elle garde la famille
+d'adresses (IPv4 ou IPv6) de la session courante, sauf à travers un
+`ProxyJump` ou un `ProxyCommand`, ou quand ce poste n'a pas de route dans
+cette famille (NAT64). Une étape en échec entre l'armement et la
+confirmation déclenche aussitôt la remise en état. Le script
 de remise en état laisse un marqueur `fired` : un désarmement qui le trouve
 échoue et rien n'est enregistré. Sur une cible locale atteinte par SSH,
 l'opérateur confirme depuis une nouvelle session SSH ; à une console locale,
@@ -759,7 +765,11 @@ port). Defaults: 5 tries in 10 minutes, 1 hour ban; all can be changed. The
 ban action follows the active firewall (`ufw`, `firewallcmd-ipset`,
 `nftables-*`, else `iptables-*`). With firewalld, `firewallcmd-rich-rules` is
 never used: its rules land in the default zone, after the ERPLibre policy that
-accepts first. fail2ban 0.10 or newer.
+accepts first. The `ufw` action needs fail2ban 1.0.1 or newer (`ufw prepend`):
+older ones add bans with `ufw insert 1`, which ufw refuses for an IPv6
+address above the ERPLibre IPv4 rules, so `iptables-*` bans instead, as it
+does while the fail2ban version is unknown (not installed yet).
+fail2ban 0.10 or newer.
 
 The Odoo filter reads `Login failed for db:… login:… from <address>` (Odoo 12
 to 18), anchored at the end of the line so that a login typed as
@@ -815,7 +825,12 @@ minutes, 1 heure de bannissement ; toutes modifiables. L'action de
 bannissement suit le pare-feu actif (`ufw`, `firewallcmd-ipset`,
 `nftables-*`, sinon `iptables-*`). Avec firewalld, `firewallcmd-rich-rules`
 n'est jamais employé : ses règles vont dans la zone par défaut, après la
-politique ERPLibre qui accepte la première. fail2ban 0.10 ou plus récent.
+politique ERPLibre qui accepte la première. L'action `ufw` demande fail2ban
+1.0.1 ou plus récent (`ufw prepend`) : les précédents bannissent par
+`ufw insert 1`, que ufw refuse pour une adresse IPv6 au-dessus des règles
+IPv4 d'ERPLibre ; `iptables-*` bannit alors à sa place, comme tant que la
+version de fail2ban est inconnue (pas encore installé). fail2ban 0.10 ou plus
+récent.
 
 Le filtre Odoo lit `Login failed for db:… login:… from <adresse>` (Odoo 12 à
 18), ancré en fin de ligne pour qu'un identifiant saisi `x from 192.0.2.10`

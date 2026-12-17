@@ -64,6 +64,7 @@ from . import (
     dockerhub,
     firewall,
     odoo_conf,
+    probe,
 )
 from .common import (
     FACTS_SCRIPT,
@@ -1124,7 +1125,10 @@ class SshRunner(Runner):
 
     def _spawn_tty_sudo(self, argv, cwd, env, data, timeout, mode):
         """sudo par `ssh -t`, terminal hérité. stdin passe par un fichier
-        déposé ; une sortie à capturer revient par un autre.
+        déposé ; une sortie à capturer revient par un autre. En « stdout »,
+        stderr va dans un troisième dépôt, comme `_exec` le sépare : la
+        lecture rend stdout sur succès, stderr (sinon stdout) sur échec.
+        « merge » réunit les deux flux dans le même dépôt.
 
         `timeout` ne s'applique pas à l'appel `ssh -t` : la saisie du mot
         de passe en fait partie, et un délai de capture (10 s) la couperait.
@@ -1135,12 +1139,13 @@ class SshRunner(Runner):
 
         Le dépôt d'entrée (un .ini Cloudflare, par exemple) est retiré par
         un `trap` à la sortie du shell distant, Ctrl-C, coupure (HUP) et
-        TERM compris. Celui de sortie l'est aussi sur interruption, et sinon
-        par la lecture qui le rapatrie ; une lecture qui échoue retente
-        l'effacement, et STAGE_SCRIPT retire tout dépôt périmé.
+        TERM compris. Ceux de sortie le sont aussi sur interruption, et
+        sinon par la lecture qui les rapatrie ; une lecture qui échoue
+        retente l'effacement, et STAGE_SCRIPT retire tout dépôt périmé.
         """
         source = self._stage(data) if data is not None else None
         target = self._stage("") if mode != "inherit" else None
+        errors = self._stage("") if mode == "stdout" else None
         if timeout:
             seconds = max(1, int(math.ceil(timeout)))
             argv = ["timeout", "-k", str(TTY_KILL_AFTER), str(seconds)] + [
@@ -1154,14 +1159,21 @@ class SshRunner(Runner):
             # premier plan du pty, une lecture de stdin l'arrêterait
             # (SIGTTIN). sudo lit le mot de passe sur /dev/tty, pas ici.
             remote += " < /dev/null"
-        if target:
+        if errors:
+            remote += " > %s 2> %s" % (
+                shlex.quote(target),
+                shlex.quote(errors),
+            )
+        elif target:
             remote += " > %s 2>&1" % shlex.quote(target)
         traps = []
         if source:
             traps.append(
                 "trap %s EXIT" % shlex.quote("rm -f -- " + shlex.quote(source))
             )
-        staged = " ".join(shlex.quote(p) for p in (source, target) if p)
+        staged = " ".join(
+            shlex.quote(p) for p in (source, target, errors) if p
+        )
         if staged:
             traps.append(
                 "trap %s HUP INT TERM"
@@ -1178,7 +1190,13 @@ class SshRunner(Runner):
         )
         if not target:
             return rc, ""
-        fetch = "cat -- {0}; rm -f -- {0}".format(shlex.quote(target))
+        outputs = " ".join(shlex.quote(p) for p in (target, errors) if p)
+        read = "cat -- %s" % shlex.quote(target)
+        if errors and rc != 0:
+            read = "test -s {0} && cat -- {0} || {1}".format(
+                shlex.quote(errors), read
+            )
+        fetch = "%s; rm -f -- %s" % (read, outputs)
         fetch_rc, out = self._exec(
             self.ssh_base() + [fetch],
             cwd=None,
@@ -1188,7 +1206,7 @@ class SshRunner(Runner):
         )
         if fetch_rc != 0:
             self._exec(
-                self.ssh_base() + ["rm -f -- %s" % shlex.quote(target)],
+                self.ssh_base() + ["rm -f -- %s" % outputs],
                 cwd=None,
                 data=None,
                 timeout=60,
@@ -1239,6 +1257,32 @@ class SshRunner(Runner):
             argv += ["-i", self.key, "-o", "IdentitiesOnly=yes"]
         return argv + ["-T", "--", self._dest(), "true"]
 
+    def probe_family(self, family: int) -> Optional[int]:
+        """`family`, ou None quand -4/-6 ne vise pas que la cible.
+
+        Imposée, la famille fait éprouver celle de la session courante,
+        pas une autre que le pare-feu traite autrement. Elle vient de
+        SSH_CONNECTION, donc du dernier saut, celui que sshd voit.
+        `ssh -G` dit si ssh passe par un ProxyJump (-4/-6 s'y appliquent
+        aussi) ou un ProxyCommand ; la famille n'est alors pas imposée. En
+        connexion directe, elle ne l'est que si ce poste a une route vers
+        une adresse de cette famille de la cible."""
+        host = self.host
+        if host.startswith("[") and host.endswith("]"):
+            host = host[1:-1]
+
+        def capture(argv, timeout=None, input=None):
+            return self._exec(
+                argv, cwd=None, data=input, timeout=timeout, mode="stdout"
+            )
+
+        endpoint = probe.ssh_endpoint(
+            host, self.port, self.user, capture=capture
+        )
+        if endpoint.via or not probe.has_route(endpoint.hostname, family):
+            return None
+        return family
+
     def fresh_probe(
         self,
         attempts: int = 3,
@@ -1252,6 +1296,8 @@ class SshRunner(Runner):
         sur « blocked » ou « unknown » : chaque authentification refusée
         compte pour MaxAuthTries de sshd et pour fail2ban.
         """
+        if family is not None:
+            family = self.probe_family(family)
         argv = self.fresh_probe_argv(timeout=timeout, family=family)
         verdict, out = "unknown", ""
         for attempt in range(max(1, int(attempts))):
@@ -1601,7 +1647,7 @@ def _action_ufw_sync(runner: Runner, step: Step, ctx) -> Tuple[int, str]:
 
     Des règles réinsérées par `ufw prepend` passent AU-DESSUS des
     bannissements que l'action ufw de fail2ban a posés en tête (`ufw
-    insert 1`) : fail2ban, s'il tourne, est redémarré après la synchro
+    prepend`) : fail2ban, s'il tourne, est redémarré après la synchro
     pour les remettre en tête."""
     rules = [
         firewall.FirewallRule.from_dict(item)

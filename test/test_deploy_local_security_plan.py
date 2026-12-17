@@ -168,6 +168,16 @@ def f2b_facts(**kw):
     return fail2ban.Fail2banFacts(**values)
 
 
+# Les actions de fail2ban 0.11 : ufw, nftables-* et iptables-*.
+OLD_UFW_ACTIONS = [
+    "iptables-allports",
+    "iptables-multiport",
+    "nftables-allports",
+    "nftables-multiport",
+    "ufw",
+]
+
+
 def sec(fw, f2b=None):
     return workspace.HostSecurity(firewall=fw, fail2ban=f2b or f2b_facts())
 
@@ -1117,6 +1127,22 @@ class TestFail2ban(unittest.TestCase):
         )
         host_jail = [s for s in steps if s.id == "f2b-jail-host"][0]
         self.assertIn("banaction = ufw", host_jail.write.content)
+
+    def test_planned_ufw_with_fail2ban_0_11_bans_through_iptables(self):
+        steps, _w = P.fail2ban_steps(
+            F2B_CFG(),
+            host(),
+            sec(
+                probe(NOTHING, False),
+                f2b_facts(version="0.11.2", actions=OLD_UFW_ACTIONS),
+            ),
+            [],
+            backend="ufw",
+        )
+        text = [s for s in steps if s.id == "f2b-jail-host"][0].write.content
+        self.assertNotIn("banaction = ufw", text)
+        self.assertIn("banaction = iptables-multiport", text)
+        self.assertIn("banaction = iptables-allports", text)
 
     def test_remove(self):
         f2b = f2b_facts(

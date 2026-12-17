@@ -364,8 +364,11 @@ then arms it twice: a transient timer (`systemd-run --on-active`, 5 minutes,
 `erplibre-firewall-guard.service`, because a reboot kills the timer. After
 the changes, a NEW SSH connection, without the shared master connection,
 confirms the access (a refused authentication still proves the port is
-reachable) and disarms the guard. A step that fails between the arm and the
-confirmation fires the rollback at once. The rollback script leaves a `fired`
+reachable) and disarms the guard. It keeps the address family (IPv4 or
+IPv6) of the current session, except through a `ProxyJump` or a
+`ProxyCommand`, or when this machine has no route in that family (NAT64). A
+step that fails between the arm and the confirmation fires the rollback at
+once. The rollback script leaves a `fired`
 marker: a disarm that finds it fails and nothing is recorded. On a local
 target reached over SSH, the operator confirms from a new SSH session; at a
 local console there is no guard. A root shell (`sudo -i`, `su -`) loses
@@ -389,7 +392,11 @@ port). Defaults: 5 tries in 10 minutes, 1 hour ban; all can be changed. The
 ban action follows the active firewall (`ufw`, `firewallcmd-ipset`,
 `nftables-*`, else `iptables-*`). With firewalld, `firewallcmd-rich-rules` is
 never used: its rules land in the default zone, after the ERPLibre policy that
-accepts first. fail2ban 0.10 or newer.
+accepts first. The `ufw` action needs fail2ban 1.0.1 or newer (`ufw prepend`):
+older ones add bans with `ufw insert 1`, which ufw refuses for an IPv6
+address above the ERPLibre IPv4 rules, so `iptables-*` bans instead, as it
+does while the fail2ban version is unknown (not installed yet).
+fail2ban 0.10 or newer.
 
 The Odoo filter reads `Login failed for db:… login:… from <address>` (Odoo 12
 to 18), anchored at the end of the line so that a login typed as

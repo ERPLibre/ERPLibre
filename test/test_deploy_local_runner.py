@@ -5,8 +5,9 @@
 
 Aucun test ne lance sudo, ssh, docker ni le réseau : `popen` est un faux
 qui enregistre l'argv, le stdin et le répertoire, ou un exécuteur dont
-`_spawn` répond depuis une table. Seul le script d'écriture POSIX tourne
-pour de vrai, sous `sh`, dans un répertoire temporaire.
+`_spawn` répond depuis une table. Seuls le script d'écriture POSIX et la
+commande distante du sudo « tty » (`_HoteLocal`, devant un faux sudo)
+tournent pour de vrai, sous `sh`, dans un répertoire temporaire.
 """
 
 import io
@@ -1355,6 +1356,45 @@ class TestSecurityRunner(unittest.TestCase):
         )
         self.assertIn("-4", self.ssh().fresh_probe_argv(family=4))
 
+    def _probe_with_family(self, ssh_g, routable=True):
+        """fresh_probe(family=4) quand `ssh -G` rend `ssh_g` ; rend
+        (argv de la connexion neuve, appels à has_route)."""
+        popen = _SeqPopen([{"rc": 0, "out": ssh_g}, {"rc": 0}])
+        with mock.patch.object(
+            R.probe, "has_route", return_value=routable
+        ) as route:
+            verdict, _out = self.ssh(popen).fresh_probe(family=4)
+        self.assertEqual("ok", verdict)
+        self.assertEqual(["ssh", "-G"], popen.calls[0].argv[:2])
+        self.assertEqual(2, len(popen.calls))
+        return popen.calls[1].argv, route.call_args_list
+
+    def test_fresh_probe_keeps_the_family_on_a_direct_hop(self):
+        argv, routes = self._probe_with_family(
+            "hostname 192.0.2.10\nproxyjump none\nproxycommand none\n"
+        )
+        self.assertEqual(["ssh", "-4"], argv[:2])
+        self.assertEqual([mock.call("192.0.2.10", 4)], routes)
+
+    def test_fresh_probe_drops_the_family_through_a_proxy_jump(self):
+        # -4 passerait aussi au saut ProxyJump, que ce poste peut ne
+        # joindre qu'en IPv6.
+        for ssh_g in (
+            "hostname 192.0.2.20\nproxyjump bastion.example.test\n",
+            "hostname 192.0.2.20\nproxycommand ssh -W %h:%p hote-demo\n",
+        ):
+            argv, routes = self._probe_with_family(ssh_g)
+            self.assertNotIn("-4", argv)
+            self.assertEqual("ssh", argv[0])
+            self.assertEqual([], routes)
+
+    def test_fresh_probe_drops_a_family_without_local_route(self):
+        # Poste en IPv6 seul derrière NAT64 : sshd voit une adresse IPv4.
+        argv, _routes = self._probe_with_family(
+            "hostname erp.example.test\nproxyjump none\n", routable=False
+        )
+        self.assertNotIn("-4", argv)
+
     def test_fresh_probe_argv_with_key(self):
         directory = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, directory)
@@ -1807,6 +1847,84 @@ class TestSaisieSudoAuTerminal(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertFalse(os.path.lexists(path))
         self.assertFalse(os.path.lexists(link))
+
+
+class _HoteLocal:
+    """`popen` d'un SshRunner qui joue la commande distante sous `sh` en
+    local : l'argv ssh se réduit à son dernier mot, HOME pointe sur un
+    répertoire temporaire et un faux sudo, en tête du PATH, lance sa
+    commande après un avertissement sur stderr."""
+
+    AVERTISSEMENT = "sudo: unable to resolve host hote-demo"
+
+    def __init__(self, home):
+        self.home = home
+        stubs = os.path.join(home, "bin")
+        os.mkdir(stubs)
+        sudo = os.path.join(stubs, "sudo")
+        with open(sudo, "w") as handle:
+            handle.write(
+                '#!/bin/sh\necho "%s" >&2\nexec "$@"\n' % self.AVERTISSEMENT
+            )
+        os.chmod(sudo, 0o755)
+        self.env = dict(
+            os.environ,
+            HOME=home,
+            PATH=stubs + os.pathsep + os.environ.get("PATH", ""),
+        )
+
+    def __call__(self, argv, **kwargs):
+        kwargs.pop("cwd", None)
+        return subprocess.Popen(
+            ["sh", "-c", argv[-1]], cwd=self.home, env=self.env, **kwargs
+        )
+
+
+class TestSudoTtyStdoutSeul(unittest.TestCase):
+    """En mode « tty », `run_stdout` rend stdout seul, comme ailleurs :
+    l'avertissement de sudo ne finit pas dans un contenu de fichier ; il
+    devient le message sur échec. « merge » garde les deux flux."""
+
+    def runner(self):
+        home = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, home)
+        hote = _HoteLocal(home)
+        runner = R.SshRunner(
+            "203.0.113.10",
+            user="exemple",
+            popen=hote,
+            control_dir=os.path.join(home, "ctl"),
+            sudo_mode="tty",
+        )
+        self.stage = os.path.join(home, ".cache", "erplibre-deploy")
+        return runner, hote
+
+    def test_stdout_seul_sans_stderr(self):
+        runner, hote = self.runner()
+        conf = os.path.join(hote.home, "odoo.conf")
+        with open(conf, "w") as handle:
+            handle.write("[options]\nhttp_port = 8069\n")
+        rc, out = runner.run_stdout(["cat", "--", conf], sudo=True)
+        self.assertEqual(rc, 0)
+        self.assertEqual(out, "[options]\nhttp_port = 8069\n")
+        self.assertEqual(os.listdir(self.stage), [])
+
+    def test_stderr_rendu_sur_echec(self):
+        runner, hote = self.runner()
+        absent = os.path.join(hote.home, "absent.conf")
+        rc, out = runner.run_stdout(["cat", "--", absent], sudo=True)
+        self.assertNotEqual(rc, 0)
+        self.assertIn(hote.AVERTISSEMENT, out)
+        self.assertIn("absent.conf", out)
+        self.assertEqual(os.listdir(self.stage), [])
+
+    def test_merge_garde_les_deux_flux(self):
+        runner, hote = self.runner()
+        rc, out = runner.run(["echo", "sortie"], sudo=True)
+        self.assertEqual(rc, 0)
+        self.assertIn("sortie", out)
+        self.assertIn(hote.AVERTISSEMENT, out)
+        self.assertEqual(os.listdir(self.stage), [])
 
 
 if __name__ == "__main__":
