@@ -561,6 +561,69 @@ something listens on the bench's Odoo port.
 .venv.erplibre/bin/python long_test/mobile_bench_smoke.py --root <checkout>
 ```
 
+## deploy_local_vm.py — does the deploy_local engine deploy for real, on a throwaway VM?
+
+The merge gate of the automatic deployment (`script/deploy_local`). One
+fresh VM — Ubuntu 24.04, or Debian 12 with `--distro debian --version 12`
+— is created by `deploy_qemu.py`, then every phase runs the engine's command
+line, `python3 -m script.deploy_local`, against it over SSH, as an operator
+would: through the `~/.ssh/config` alias the run writes (`--acces alias`,
+`--ssh-config`, the default), or through address, account and key given
+explicitly (`--acces explicite`). Its JSON configs are written next to the
+log, mode 0600.
+
+1. **vm**: the VM is created, named in the report with its UUID, answers
+   over ssh, cloud-init has finished and the apt lists are up to date;
+2. **probe**: `probe` answers with a non-empty report;
+3. **docker**: the container engine set up by `install_container.sh`;
+   `probe --config` does not block; `apply deploy` of a Docker workspace
+   (published image, nginx, self-signed certificate); Odoo answers through
+   nginx, seen from this machine (`curl --resolve`, the
+   `/web/webclient/version_info` route);
+4. **redeploy**: the same workspace deployed again on other ports; the new
+   port listens, the old one does not, and Odoo answers through nginx
+   again;
+5. **git**: a second workspace, git clone under a systemd unit; the unit
+   is active and Odoo answers on its port, seen from this machine;
+6. **firewall**: the state before is read, then `firewall plan` and
+   `apply`; a NEW ssh connection gets through (the SSH lockout guard did
+   not fire), a tool filters, no guard is pending, nginx answers, and the
+   Odoo port of the Docker workspace is closed from outside;
+7. **fail2ban**: `fail2ban apply`, then `fail2ban-client -t` and the sshd
+   jail on the VM;
+8. **check-external**: SSH, port 80 and the Odoo ports as expected; the
+   self-signed certificate is the only accepted reason for a refused HTTPS;
+9. **firewall-remove**: `firewall remove`, a new ssh connection gets
+   through, and the state read again is the one before phase 6.
+
+The phases share one VM, in that order: each starts from the state left by
+those it depends on. A failed phase stops them, and the verdict names the
+first check that fell: `FAILED(redeploy-odoo)`. Each phase prints a `PASS`
+or `FAIL` line; the exit code is 0 only when all passed, cleanup included.
+`--phases` runs a subset, its dependencies included (`--phases git` runs
+`vm` then `git`).
+
+```
+./long_test/deploy_local_vm.py                           # the nine phases
+./long_test/deploy_local_vm.py --distro debian --version 12
+./long_test/deploy_local_vm.py --acces explicite         # host, user, key
+./long_test/deploy_local_vm.py --phases docker,redeploy  # vm included
+./long_test/deploy_local_vm.py --dry-run                 # the plan and the commands
+./long_test/deploy_local_vm.py --garder                  # keep the VM
+./long_test/deploy_local_vm.py --detruire                # undo the last run
+```
+
+It needs passwordless `sudo`, `/dev/kvm`, `curl`, an ssh public key, and
+6 GiB of `MemAvailable` plus 1 GiB, 45 GiB free under
+`/var/lib/libvirt/images`. The git phase builds Odoo with `make` and counts
+in tens of minutes. The report names the VM before creating it, then its
+UUID, and the address `--acces explicite` writes into
+`~/.ssh/known_hosts`: `--detruire` destroys that domain only while it still
+carries that UUID, and drops its `~/.ssh/config` entry and that
+`known_hosts` line. The engine run by `python3 -m script.deploy_local`
+bears the same module name: while it runs, the long tests' lock counts it
+too, and another long test refuses to start.
+
 ## Starting from a host you already have
 
 The three scripts take `--hote`. Creating a head VM to host a hypervisor you
@@ -1173,6 +1236,68 @@ chose écoute le port de l'Odoo du banc.
 ```
 .venv.erplibre/bin/python long_test/mobile_bench_smoke.py --root <checkout>
 ```
+
+## deploy_local_vm.py — le moteur deploy_local déploie-t-il pour de vrai, sur une VM jetable ?
+
+La porte de fusion du déploiement automatique (`script/deploy_local`). Une
+VM neuve — Ubuntu 24.04, ou Debian 12 avec `--distro debian --version 12`
+— est créée par `deploy_qemu.py`, puis chaque phase lance la ligne de
+commande du moteur, `python3 -m script.deploy_local`, contre elle par SSH,
+comme un opérateur le ferait : par l'alias `~/.ssh/config` que la course
+écrit (`--acces alias`, `--ssh-config`, le défaut), ou par adresse, compte
+et clé donnés en clair (`--acces explicite`). Ses configs JSON sont écrites
+à côté du journal, en mode 0600.
+
+1. **vm** : la VM est créée, nommée au rapport avec son UUID, répond en
+   ssh, cloud-init a fini et les listes apt sont à jour ;
+2. **probe** : `probe` répond, sur un rapport non vide ;
+3. **docker** : le moteur de conteneurs posé par `install_container.sh` ;
+   `probe --config` ne bloque pas ; `apply deploy` d'un workspace Docker
+   (image publiée, nginx, certificat auto-signé) ; Odoo répond par nginx,
+   vu de cette machine (`curl --resolve`, la route
+   `/web/webclient/version_info`) ;
+4. **redeploy** : le même workspace redéployé sur d'autres ports ; le
+   nouveau port écoute, l'ancien non, et Odoo répond encore par nginx ;
+5. **git** : un second workspace, git clone sous une unité systemd ;
+   l'unité est active et Odoo répond sur son port, vu de cette machine ;
+6. **firewall** : l'état d'avant est relevé, puis `firewall plan` et
+   `apply` ; une NOUVELLE connexion ssh passe (la garde anti-verrouillage
+   SSH n'a pas sauté), un outil filtre, aucune garde n'attend, nginx répond,
+   et le port d'Odoo du workspace Docker est fermé de l'extérieur ;
+7. **fail2ban** : `fail2ban apply`, puis `fail2ban-client -t` et la prison
+   sshd sur la VM ;
+8. **check-external** : SSH, port 80 et ports d'Odoo comme attendus ; le
+   certificat auto-signé est la seule raison admise d'un HTTPS refusé ;
+9. **firewall-remove** : `firewall remove`, une nouvelle connexion ssh
+   passe, et l'état relu est celui d'avant la phase 6.
+
+Les phases partagent une seule VM, dans cet ordre : chacune part de l'état
+que laissent celles dont elle dépend. Une phase qui échoue les arrête, et
+le verdict nomme le premier contrôle tombé : `FAILED(redeploy-odoo)`.
+Chaque phase écrit une ligne `PASS` ou `FAIL` ; le code de sortie n'est 0
+que si toutes ont réussi, nettoyage compris. `--phases` n'en lance qu'une
+partie, dépendances comprises (`--phases git` lance `vm` puis `git`).
+
+```
+./long_test/deploy_local_vm.py                           # les neuf phases
+./long_test/deploy_local_vm.py --distro debian --version 12
+./long_test/deploy_local_vm.py --acces explicite         # hôte, compte, clé
+./long_test/deploy_local_vm.py --phases docker,redeploy  # vm comprise
+./long_test/deploy_local_vm.py --dry-run                 # le plan et les commandes
+./long_test/deploy_local_vm.py --garder                  # garder la VM
+./long_test/deploy_local_vm.py --detruire                # défaire la dernière course
+```
+
+Il demande `sudo` sans mot de passe, `/dev/kvm`, `curl`, une clé ssh
+publique, et 6 Gio de `MemAvailable` plus 1 Gio, 45 Gio libres sous
+`/var/lib/libvirt/images`. La phase git construit Odoo par `make` et se
+compte en dizaines de minutes. Le rapport nomme la VM avant de la créer,
+puis son UUID, et l'adresse que `--acces explicite` inscrit dans
+`~/.ssh/known_hosts` : `--detruire` ne détruit ce domaine que s'il porte
+encore cet UUID, et retire son entrée `~/.ssh/config` et cette ligne de
+`known_hosts`. Le moteur lancé par `python3 -m script.deploy_local` porte
+le même nom de module : pendant qu'il tourne, le verrou des tests longs le
+compte aussi, et un autre test long refuse de partir.
 
 ## Partir d'un hôte qu'on possède déjà
 

@@ -46,6 +46,9 @@ SCRIPTS = (
     "usb_passthrough.py",
     "qemu_memory.py",
     "pve_memory.py",
+    # Un nom distinct du moteur : « python3 -m script.deploy_local » compte
+    # comme « deploy_local.py », et un déploiement réel ne bloque pas le verrou.
+    "deploy_local_vm.py",
 )
 
 # L'autorité du cache de téléchargement, telle que le service l'écrit sur

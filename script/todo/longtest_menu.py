@@ -35,6 +35,7 @@ SCRIPTS_DESCENTE = (
     "usb_passthrough.py",
     "qemu_memory.py",
     "pve_memory.py",
+    "deploy_local_vm.py",
 )
 
 # Les tests longs qui CRÉENT quelque chose, donc qui savent le défaire : les
@@ -166,6 +167,17 @@ class LongTestMenuMixin:
                     "Mobile sync on Odoo 16-18 and the plugged phone: run it"
                 )
             },
+            {
+                "prompt_description": t(
+                    "Automatic deployment on a VM: plan only (dry-run)"
+                )
+            },
+            {"prompt_description": t("Automatic deployment on a VM: run it")},
+            {
+                "prompt_description": t(
+                    "Automatic deployment on a VM: run it on Debian 12"
+                )
+            },
         ]
         # Le cache n'est pas une descente : ni profondeur, ni hôte de départ.
         # Ses entrées sont donc traitées à part plutôt que pliées dans la
@@ -208,6 +220,14 @@ class LongTestMenuMixin:
             "20": "",
             "21": "--appareil",
         }
+        # Le déploiement automatique : une VM jetable où le moteur
+        # deploy_local déploie, pare-feu et fail2ban compris ; ni profondeur
+        # ni hôte de départ. 22 à 24, après la synchro mobile.
+        deploiement = {
+            "22": "--dry-run",
+            "23": "",
+            "24": "--distro debian --version 12",
+        }
         # Chaque choix : le script, et s'il faut demander d'où l'on part.
         scripts = {
             "1": ("deep_proxmox.py", True),
@@ -231,6 +251,9 @@ class LongTestMenuMixin:
                 continue
             if status in mobile_sync:
                 self._longtest_run("mobile_sync.py", mobile_sync[status])
+                continue
+            if status in deploiement:
+                self._longtest_run("deploy_local_vm.py", deploiement[status])
                 continue
             if status in erplibre_home:
                 self._longtest_run("install_erplibre_home.py", erplibre_home[status])
