@@ -522,6 +522,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Every tracked shell script, a library only loaded by `source` included, starts with `#!/usr/bin/env bash`: `test/test_shell_shebang.py` refuses any other first line (`#!/bin/bash`, `#!/bin/sh`, a `# shellcheck shell=bash` directive) on the list ShellCheck checks, and the four scripts that still used `#!/bin/bash` now use it
 
 - The AI tooling leaves `Execute` for a menu of its own: `Assistant › IA` now gathers the harnesses, the model servers, the telemetry screens and the Claude Code configuration, where `Execute › GPT code` held only part of it. `Execute` loses that entry and renumbers what followed it
+- `Assistant › IA › Installation` installs Claude Code and opencode, the same upstream installers as `Execute › Shell`, at the end of the menu so no number above moves. Each entry says when the binary is already in place; installing again fetches the latest version, and the command is shown and a yes required before anything runs
 
 ## Fixed
 

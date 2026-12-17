@@ -786,11 +786,30 @@ class SessionsClaudeCode(unittest.TestCase):
             "prompt_execute_claude_plugins",
         )
 
-    def test_la_derniere_entree_reste_joignable(self):
+    def test_la_derniere_de_l_outillage_reste_joignable(self):
         """Un décalage d'un cran la rendrait injoignable."""
         self._dispatche(
             t("Add an automation with Claude in todo.py"),
             "_claude_add_automation",
+        )
+
+    def test_installer_claude_code_depuis_le_menu(self):
+        self._dispatche(t("Install Claude Code"), "_ia_installer_claude")
+
+    def test_la_derniere_entree_installe_opencode(self):
+        """La dernière entrée : un décalage d'un cran la rendrait injoignable."""
+        self._dispatche(
+            t("Install opencode"),
+            "_ia_installer_opencode",
+            temoin="_ia_installer_claude",
+        )
+        self.assertEqual(len(self._entrees()), self._rang(t("Install opencode")))
+
+    def test_l_installation_vient_apres_tout_le_reste(self):
+        """Ajoutée en fin de menu, elle ne décale aucun numéro existant."""
+        self.assertEqual(
+            self._rang(t("Add an automation with Claude in todo.py")) + 1,
+            self._rang(t("Install Claude Code")),
         )
 
     def test_un_numero_au_dela_de_la_liste_ne_lance_rien(self):
@@ -2629,6 +2648,88 @@ class LeDefautAnnonceEstCeluiQueDonneEntree(unittest.TestCase):
                 choix, invite = self._demander(methode)
                 self.assertEqual(choix, "cli")
                 self.assertEqual(invite, t("Choice (1-2, default 2): "))
+
+
+class InstallerUnHarnaisDepuisIA(unittest.TestCase):
+    """Assistant › IA › Installation : Claude Code et opencode.
+
+    Rien ne s'installe ici : `_harnais_poser`, qui montre la commande et
+    exige un oui, est remplacé, et seul ce qui lui est passé est lu.
+    """
+
+    def _installer(self, cle, chemin):
+        import io
+        from contextlib import redirect_stdout
+
+        from script.todo.assistant.harness import registre as reg
+        from script.todo.todo import TODO
+
+        sortie = io.StringIO()
+        with (
+            patch.object(TODO, "_harnais_poser") as poser,
+            patch.object(
+                reg,
+                "etat_de",
+                side_effect=lambda h, **_: reg.Etat(harnais=h, chemin=chemin),
+            ),
+            redirect_stdout(sortie),
+        ):
+            getattr(TODO(), f"_ia_installer_{cle}")()
+        poser.assert_called_once()
+        return poser.call_args.args[0], sortie.getvalue()
+
+    def test_claude_absent_passe_par_la_pose(self):
+        harnais, sortie = self._installer("claude", "")
+        self.assertEqual(harnais.binaire, "claude")
+        self.assertNotIn(t("Installing again fetches the latest version."), sortie)
+
+    def test_opencode_absent_passe_par_la_pose(self):
+        harnais, _ = self._installer("opencode", "")
+        self.assertEqual(harnais.binaire, "opencode")
+
+    def test_un_harnais_present_dit_ou_il_est_avant_la_pose(self):
+        chemin = "/srv/outils/bin/claude"
+        harnais, sortie = self._installer("claude", chemin)
+        self.assertEqual(harnais.binaire, "claude")
+        self.assertIn(chemin, sortie)
+        self.assertIn(t("Installing again fetches the latest version."), sortie)
+
+    def test_le_libelle_dit_ce_qui_est_deja_en_place(self):
+        from script.todo.assistant.harness import registre as reg
+        from script.todo.todo import TODO
+
+        def etats():
+            return [
+                reg.Etat(harnais=h, chemin="/srv/bin/x" if h.cle == "claude" else "")
+                for h in reg.HARNAIS
+            ]
+
+        capture = []
+        with (
+            patch.object(TODO, "_harnais_etats", lambda self: etats()),
+            patch.object(
+                TODO,
+                "fill_help_info",
+                lambda self, choices: capture.extend(choices) or "",
+            ),
+            patch("script.todo.assistant.claude_sessions.fleet", return_value=[]),
+            patch(
+                "script.todo.assistant.harness.opencode.lire_base",
+                return_value=[],
+            ),
+            patch("script.todo.assistant.agents.disque.mesurer", return_value=[]),
+            patch(
+                "script.todo.assistant.agents.pose.etat",
+                return_value={"global": ("/g", []), "depot": ("/d", [])},
+            ),
+            patch("script.todo.assistant.agents.mcp.declares", return_value=[]),
+            patch("click.prompt", side_effect=["0"]),
+            patch("script.todo.todo_telemetry.record"),
+        ):
+            TODO().prompt_assistant_ia()
+        libelles = [c["prompt_description"] for c in capture if "section" not in c]
+        self.assertIn(f"{t('Install Claude Code')}  ({t('installed')})", libelles)
+        self.assertIn(t("Install opencode"), libelles)
 
 
 if __name__ == "__main__":

@@ -599,6 +599,17 @@ class AssistantMenuMixin:
             ):
                 choices.append({"prompt_description": t(cle)})
                 actions.append(methode)
+            # En dernier, pour ne décaler aucun numéro au-dessus. Les mêmes
+            # libellés que `Exécution › Shell`, qui reste l'autre porte.
+            presents = {e.harnais.cle: e.chemin for e in etats}
+            choices.append({"section": t("Installation")})
+            for cle, libelle, methode in (
+                ("claude", "Install Claude Code", self._ia_installer_claude),
+                ("opencode", "Install opencode", self._ia_installer_opencode),
+            ):
+                etat = f"  ({t('installed')})" if presents.get(cle) else ""
+                choices.append({"prompt_description": f"{t(libelle)}{etat}"})
+                actions.append(methode)
             try:
                 status = click.prompt(self.fill_help_info(choices))
             except (KeyboardInterrupt, click.exceptions.Abort):
@@ -650,6 +661,31 @@ class AssistantMenuMixin:
         if reponse.strip().lower() not in ("o", "oui", "y", "yes"):
             return
         self._shell_install_upstream_tool(harnais.binaire)
+
+    def _ia_installer_claude(self):
+        """Entrée « Installer Claude Code » d'Assistant › IA."""
+        self._ia_installer("claude")
+
+    def _ia_installer_opencode(self):
+        """Entrée « Installer opencode » d'Assistant › IA."""
+        self._ia_installer("opencode")
+
+    def _ia_installer(self, cle):
+        """Poser le harnais `cle`, présent ou non, par `_harnais_poser`.
+
+        Un harnais déjà présent dit d'abord où il est : l'installateur amont
+        tire sa dernière version, ce qui en fait aussi la mise à
+        jour. La commande s'affiche et un oui est exigé dans les deux cas.
+        Sans argument, pour que l'arbre de la télémétrie sache la relancer.
+        """
+        from script.todo.assistant.harness import registre as reg
+
+        harnais = next(h for h in reg.HARNAIS if h.cle == cle)
+        chemin = reg.etat_de(harnais).chemin
+        if chemin:
+            print(f"{MARQUE['ok']} {harnais.nom} : {chemin}")
+            print(f"   {t('Installing again fetches the latest version.')}")
+        self._harnais_poser(harnais)
 
     def _harnais_ouvrir(self, etat):
         """L'écran d'un harnais, ou la raison pour laquelle il n'y en a pas."""

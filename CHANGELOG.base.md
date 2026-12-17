@@ -895,6 +895,7 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Every tracked shell script, a library only loaded by `source` included, starts with `#!/usr/bin/env bash`: `test/test_shell_shebang.py` refuses any other first line (`#!/bin/bash`, `#!/bin/sh`, a `# shellcheck shell=bash` directive) on the list ShellCheck checks, and the four scripts that still used `#!/bin/bash` now use it
 
 - The AI tooling leaves `Execute` for a menu of its own: `Assistant › IA` now gathers the harnesses, the model servers, the telemetry screens and the Claude Code configuration, where `Execute › GPT code` held only part of it. `Execute` loses that entry and renumbers what followed it
+- `Assistant › IA › Installation` installs Claude Code and opencode, the same upstream installers as `Execute › Shell`, at the end of the menu so no number above moves. Each entry says when the binary is already in place; installing again fetches the latest version, and the command is shown and a yes required before anything runs
 
 <!-- [fr] -->
 
@@ -1065,6 +1066,7 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Tout script shell suivi, y compris une bibliothèque seulement chargée par `source`, commence par `#!/usr/bin/env bash` : `test/test_shell_shebang.py` refuse toute autre première ligne (`#!/bin/bash`, `#!/bin/sh`, une directive `# shellcheck shell=bash`) sur la liste que vérifie ShellCheck, et les quatre scripts encore en `#!/bin/bash` l'adoptent
 
 - L'outillage IA quitte `Exécution` pour un menu à lui : `Assistant › IA` réunit désormais les harnais, les serveurs de modèles, les écrans de télémétrie et la configuration de Claude Code, là où `Exécution › GPT code` n'en portait qu'une partie. `Exécution` perd cette entrée et renumérote ce qui la suivait
+- `Assistant › IA › Installation` installe Claude Code et opencode, par les mêmes installateurs amont que `Exécution › Shell`, en fin de menu pour qu'aucun numéro au-dessus ne bouge. Chaque entrée dit quand le binaire est déjà en place ; réinstaller tire la dernière version, et la commande s'affiche et un oui est exigé avant que rien ne parte
 
 <!-- [en] -->
 ## Fixed

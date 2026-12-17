@@ -23437,6 +23437,10 @@ TRANSLATIONS = {
         "fr": "L'installer maintenant ? (o/n)",
         "en": "Install it now? (y/n)",
     },
+    "Installing again fetches the latest version.": {
+        "fr": "Le réinstaller tire sa dernière version.",
+        "en": "Installing again fetches the latest version.",
+    },
     "Installing one makes it appear on its own.": {
         "fr": "En installer un le fait apparaître de lui-même.",
         "en": "Installing one makes it appear on its own.",

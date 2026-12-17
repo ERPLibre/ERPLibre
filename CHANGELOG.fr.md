@@ -527,6 +527,7 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Tout script shell suivi, y compris une bibliothèque seulement chargée par `source`, commence par `#!/usr/bin/env bash` : `test/test_shell_shebang.py` refuse toute autre première ligne (`#!/bin/bash`, `#!/bin/sh`, une directive `# shellcheck shell=bash`) sur la liste que vérifie ShellCheck, et les quatre scripts encore en `#!/bin/bash` l'adoptent
 
 - L'outillage IA quitte `Exécution` pour un menu à lui : `Assistant › IA` réunit désormais les harnais, les serveurs de modèles, les écrans de télémétrie et la configuration de Claude Code, là où `Exécution › GPT code` n'en portait qu'une partie. `Exécution` perd cette entrée et renumérote ce qui la suivait
+- `Assistant › IA › Installation` installe Claude Code et opencode, par les mêmes installateurs amont que `Exécution › Shell`, en fin de menu pour qu'aucun numéro au-dessus ne bouge. Chaque entrée dit quand le binaire est déjà en place ; réinstaller tire la dernière version, et la commande s'affiche et un oui est exigé avant que rien ne parte
 
 ## Corrigé
 
