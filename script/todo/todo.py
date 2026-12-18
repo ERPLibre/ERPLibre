@@ -1979,7 +1979,10 @@ class TODO(
             )
 
     def prompt_execute_deploy(self):
-        print(f"🤖 {t('Deploy ERPLibre to a local directory!')}")
+        title = t(
+            "Deploy ERPLibre and its services: this machine, a remote host or a VM!"
+        )
+        print(f"🤖 {title}")
         choices = [
             {"section": t("ERPLibre")},
             {
