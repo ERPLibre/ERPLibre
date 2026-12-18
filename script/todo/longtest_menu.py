@@ -105,16 +105,19 @@ class LongTestMenuMixin:
                 return int(reponse) - 1
             print(t("Command not found !"))
 
-    def _longtest_cible(self, nom, a_blanc, titre, tous, lister):
+    def _longtest_cible(
+        self, nom, a_blanc, titre, tous, lister, tous_args="", garder=True
+    ):
         """Les arguments qui ciblent tout le test long ou une seule cible.
 
         `lister(module)` rend les cibles du test, [(arguments, libellé)], lues
         dans le script lui-même et jamais recopiées. Le choix [1], par
-        défaut, est le lot entier et rend "" ; les suivants rendent les
-        arguments de leur cible. Pour une seule cible et une vraie course
-        (`a_blanc` faux), « --garder » s'ajoute sur un oui explicite ; il
-        n'est jamais offert pour le lot entier, dont les VM gardées
-        s'empileraient.
+        défaut, est le lot entier et rend `tous_args`, "" quand le script
+        mène tout son lot sans option ; les suivants rendent les arguments
+        de leur cible. Pour une seule cible et une vraie course (`a_blanc`
+        faux), « --garder » s'ajoute sur un oui explicite, et seulement si
+        `garder` dit que le script connaît l'option ; il n'est jamais offert
+        pour le lot entier, dont les VM gardées s'empileraient.
 
         Rend None quand l'opérateur renonce, ou quand le script manque ou
         ne se charge pas : le menu ne retombe alors jamais sur le lot
@@ -136,10 +139,12 @@ class LongTestMenuMixin:
         if choix is None:
             return None
         if choix == 0:
-            return ""
+            return tous_args
         args = cibles[choix - 1][0]
-        if not a_blanc and self._is_yes(
-            input(t("Keep the VM after its verdict? (y/N): "))
+        if (
+            garder
+            and not a_blanc
+            and self._is_yes(input(t("Keep the VM after its verdict? (y/N): ")))
         ):
             args += " --garder"
         return args
@@ -160,6 +165,17 @@ class LongTestMenuMixin:
                 libelle += f" · {t('rolling')}"
             cibles.append((f"--only {cle}", libelle))
         return cibles
+
+    def _longtest_systemes_cache(self, module):
+        """Les systèmes du test du cache, un « --distro <système> » chacun.
+
+        La liste et les libellés sont ceux de l'assistant du menu Cache
+        (`_cache_systemes`), lus dans `module` : les systèmes que le script
+        mesure, dans l'ordre alphabétique où « --distro tous » les enchaîne.
+        """
+        return [
+            (f"--distro {d}", libelle) for d, libelle in self._cache_systemes(module)
+        ]
 
     @staticmethod
     def _longtest_courses_call_infra(module):
@@ -233,6 +249,19 @@ class LongTestMenuMixin:
                 "This creates nine VMs one after the other (development, then production with nginx, on Debian and on Arch; then on Debian: Odoo servers on one coturn with three throwaway Odoo 18 databases on this machine, coturn and ntfy in containers under Docker, Podman and rootless Podman, and a migration from packages to containers with one more Odoo database) and installs coturn and ntfy on them. call_infra.py --scenario dev, prod, odoo, conteneur or migration runs only one, --moteur only one engine.",
                 "Run the call infrastructure test?",
             )
+        if nom == "qemu_cache.py" and "--distro" in (args or ""):
+            # Le menu des tests longs passe toujours « --distro » : « tous »
+            # enchaîne une campagne par système et défait ses VM avant le
+            # suivant ; un seul système les laisse jusqu'au défaire.
+            if "--distro tous" in args:
+                return (
+                    "This creates two VMs per system, three with the upstream cut, one system after another, destroying each system's VMs before the next, and takes hours.",
+                    "Run the download cache test on every system?",
+                )
+            return (
+                "This creates two VMs on the chosen system, three with the upstream cut, and leaves them until undone.",
+                "Run the download cache test on this system?",
+            )
         if nom == "install_erplibre_home.py" and "--detruire" not in (args or ""):
             # « --only » ne nomme qu'un système : une VM au lieu d'une par
             # système, et « --garder » la laisse debout après son verdict.
@@ -299,9 +328,21 @@ class LongTestMenuMixin:
             {"prompt_description": t("Nested Proxmox depth: run it")},
             {"prompt_description": t("Nested QEMU depth: plan only (dry-run)")},
             {"prompt_description": t("Nested QEMU depth: run it")},
-            {"prompt_description": t("Download cache: plan only (dry-run)")},
-            {"prompt_description": t("Download cache: two VMs, measure")},
-            {"prompt_description": t("Download cache: measure, then cut the upstream")},
+            {
+                "prompt_description": t(
+                    "Download cache on one or every system: plan only (dry-run)"
+                )
+            },
+            {
+                "prompt_description": t(
+                    "Download cache on one or every system: two VMs per system, measure"
+                )
+            },
+            {
+                "prompt_description": t(
+                    "Download cache on one or every system: measure, then cut the upstream"
+                )
+            },
             {"prompt_description": t("ERPLibre on NixOS: plan only (dry-run)")},
             {"prompt_description": t("ERPLibre on NixOS: run it")},
             {
@@ -349,7 +390,8 @@ class LongTestMenuMixin:
         ]
         # Le cache n'est pas une descente : ni profondeur, ni hôte de départ.
         # Ses entrées sont donc traitées à part plutôt que pliées dans la
-        # table des piles imbriquées.
+        # table des piles imbriquées. Le système est demandé d'abord : tous,
+        # par défaut, ou un seul.
         cache = {
             "5": "--dry-run",
             "6": "",
@@ -416,7 +458,22 @@ class LongTestMenuMixin:
             if status == "0":
                 return False
             if status in cache:
-                self._longtest_run("qemu_cache.py", cache[status])
+                # Aucun « --garder » : le script n'a pas cette option, et une
+                # campagne sur un seul système laisse déjà ses VM jusqu'au
+                # défaire.
+                cible = self._longtest_cible(
+                    "qemu_cache.py",
+                    cache[status] == "--dry-run",
+                    t("Which system?"),
+                    "Every system, one after another",
+                    self._longtest_systemes_cache,
+                    tous_args="--distro tous",
+                    garder=False,
+                )
+                if cible is not None:
+                    self._longtest_run(
+                        "qemu_cache.py", f"{cible} {cache[status]}".strip()
+                    )
                 continue
             if status in mobile_sync:
                 self._longtest_run("mobile_sync.py", mobile_sync[status])

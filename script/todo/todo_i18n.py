@@ -9386,17 +9386,22 @@ TRANSLATIONS = {
         "fr": "Aucune éviction n'est écrite : ce cache ne diminue jamais de lui-même",
         "en": "No eviction is written: this cache never shrinks by itself",
     },
-    "Download cache: plan only (dry-run)": {
-        "fr": "📦 Cache de téléchargement : le plan seul (à blanc)",
-        "en": "📦 Download cache: plan only (dry-run)",
+    "Download cache on one or every system: plan only (dry-run)": {
+        "fr": "📦 Cache de téléchargement sur un ou tous les systèmes : le plan"
+        " seul (à blanc)",
+        "en": "📦 Download cache on one or every system: plan only (dry-run)",
     },
-    "Download cache: two VMs, measure": {
-        "fr": "📦 Cache de téléchargement : deux VM, et la mesure",
-        "en": "📦 Download cache: two VMs, measure",
+    "Download cache on one or every system: two VMs per system, measure": {
+        "fr": "📦 Cache de téléchargement sur un ou tous les systèmes : deux VM"
+        " par système, et la mesure",
+        "en": "📦 Download cache on one or every system: two VMs per system,"
+        " measure",
     },
-    "Download cache: measure, then cut the upstream": {
-        "fr": "📦 Cache de téléchargement : mesurer, puis couper l'amont",
-        "en": "📦 Download cache: measure, then cut the upstream",
+    "Download cache on one or every system: measure, then cut the upstream": {
+        "fr": "📦 Cache de téléchargement sur un ou tous les systèmes : mesurer,"
+        " puis couper l'amont",
+        "en": "📦 Download cache on one or every system: measure, then cut the"
+        " upstream",
     },
     # QEMU / KVM (libvirt) VM deployment
     "QEMU/KVM - Deploy an Ubuntu VM (libvirt)": {
@@ -12238,6 +12243,28 @@ TRANSLATIONS = {
         " après l'autre, y installe ERPLibre Home et prend des heures.",
         "en": "This creates one desktop VM per supported system, one after"
         " another, installs ERPLibre Home on each and takes hours.",
+    },
+    "This creates two VMs per system, three with the upstream cut, one system after another, destroying each system's VMs before the next, and takes hours.": {
+        "fr": "Ceci crée deux VM par système, trois avec l'amont coupé, un"
+        " système après l'autre, en défaisant les VM de chaque système avant"
+        " le suivant, et prend des heures.",
+        "en": "This creates two VMs per system, three with the upstream cut,"
+        " one system after another, destroying each system's VMs before the"
+        " next, and takes hours.",
+    },
+    "This creates two VMs on the chosen system, three with the upstream cut, and leaves them until undone.": {
+        "fr": "Ceci crée deux VM sur le système choisi, trois avec l'amont"
+        " coupé, et les laisse jusqu'au défaire.",
+        "en": "This creates two VMs on the chosen system, three with the"
+        " upstream cut, and leaves them until undone.",
+    },
+    "Run the download cache test on every system?": {
+        "fr": "Lancer le test du cache de téléchargement sur chaque système ?",
+        "en": "Run the download cache test on every system?",
+    },
+    "Run the download cache test on this system?": {
+        "fr": "Lancer le test du cache de téléchargement sur ce système ?",
+        "en": "Run the download cache test on this system?",
     },
     "Run the ERPLibre Home test on every system?": {
         "fr": "Lancer le test ERPLibre Home sur chaque système ?",
