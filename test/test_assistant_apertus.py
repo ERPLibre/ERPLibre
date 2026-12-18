@@ -186,16 +186,52 @@ class LOrdreDesEtapes(unittest.TestCase):
                 ]
                 self.assertEqual(["service"], souples)
 
-    def test_la_desinstallation_arrete_avant_de_retirer(self):
-        """Retirer les poids d'un moteur qui les tient ouvertes échoue sur
-        certains moteurs, et le moteur lui-même n'est jamais désinstallé."""
+    def test_la_desinstallation_retire_avant_d_arreter(self):
+        """« ollama rm » parle au démon : le modèle part avant le service.
+        Aucune étape n'est critique, et le moteur n'est jamais désinstallé."""
         for moteur in apertus.MOTEURS:
             with self.subTest(moteur=moteur):
                 liste = apertus.desinstaller(
                     moteur, apertus.MODELE_DEFAUT, CIBLE_LOCALE
                 )
-                self.assertEqual(["arret", "retrait"], [e.cle for e in liste])
+                self.assertEqual(["retrait", "arret"], [e.cle for e in liste])
                 self.assertTrue(all(not e.critique for e in liste))
+
+    def test_le_plan_ollama_retire_vraiment_le_modele(self):
+        """Le plan joué tel quel contre un faux démon : « ollama rm » échoue
+        dès que le service est arrêté, comme le vrai. L'ordre inverse laisse
+        le modèle en place, et l'étape non critique ne le signale pas."""
+        racine = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        demon = racine / "demon"
+        journal = racine / "journal"
+        demon.touch()
+        bin_ = racine / "bin"
+        bin_.mkdir()
+        arreter = f'[ "$*" = "systemctl stop ollama" ] && rm -f {demon}; exit 0'
+        faux = {
+            "ollama": (
+                f'[ -e {demon} ] || {{ echo "could not connect" >&2; exit 1; }}\n'
+                f'echo "$*" >> {journal}'
+            ),
+            "sudo": arreter,
+            "pkill": f"rm -f {demon}",
+        }
+        for nom, corps in faux.items():
+            script = bin_ / nom
+            script.write_text(f"#!/bin/sh\n{corps}\n", encoding="utf-8")
+            script.chmod(0o755)
+        env = dict(os.environ, PATH=f"{bin_}:{os.environ.get('PATH', '')}")
+        liste = apertus.desinstaller("ollama", apertus.MODELE_DEFAUT, CIBLE_LOCALE)
+        codes = [
+            subprocess.run(
+                ["bash", "-c", e.commande], env=env, capture_output=True
+            ).returncode
+            for e in liste
+        ]
+        self.assertEqual([0, 0], codes)
+        reference = apertus.MODELES[apertus.MODELE_DEFAUT].reference["ollama"]
+        self.assertEqual(f"rm {reference}", journal.read_text(encoding="utf-8").strip())
+        self.assertFalse(demon.exists())
 
 
 class LeTexteDesCommandes(unittest.TestCase):

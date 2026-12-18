@@ -804,6 +804,10 @@ def etapes(moteur_cle: str, modele_cle: str, cible: dict) -> list[Etape]:
 def desinstaller(moteur_cle: str, modele_cle: str, cible: dict) -> list[Etape]:
     """Les étapes qui défont l'installation : le modèle, puis le service.
 
+    L'ordre est imposé : « ollama rm » parle au démon et échoue quand il est
+    arrêté. L'étape n'étant pas critique, l'ordre inverse laisserait les
+    poids sur le disque sans que rien ne le signale.
+
     Le moteur lui-même n'est pas retiré. Il sert peut-être d'autres modèles,
     et un menu qui désinstalle plus que ce qu'il a posé surprend.
     """
@@ -818,15 +822,15 @@ def desinstaller(moteur_cle: str, modele_cle: str, cible: dict) -> list[Etape]:
         arret = f"pkill -f {shlex.quote(moteur.binaire)} || true"
     return [
         Etape(
-            cle="arret",
-            label="Stop the service",
-            commande=enrobe(cible, arret),
-            critique=False,
-        ),
-        Etape(
             cle="retrait",
             label="Remove the model",
             commande=enrobe(cible, retrait),
+            critique=False,
+        ),
+        Etape(
+            cle="arret",
+            label="Stop the service",
+            commande=enrobe(cible, arret),
             critique=False,
         ),
     ]
