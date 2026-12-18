@@ -1880,6 +1880,7 @@ class TestLeDecompteDeLaDestruction(unittest.TestCase):
                 "autre_descente",
                 "dernier_rapport",
                 "detruire_etage1",
+                "etat_racine",
                 "retirer_alias",
                 "marquer_defait",
             )
@@ -1890,6 +1891,9 @@ class TestLeDecompteDeLaDestruction(unittest.TestCase):
         )
         moteur.autre_descente = lambda: []
         moteur.retirer_alias = lambda *a, **k: None
+        # La racine se lit par virsh avant tout défaire : sa lecture répond
+        # « nôtre » sans lancer de processus, l'hôte n'est pas interrogé.
+        moteur.etat_racine = lambda *a, **k: "nôtre"
         # Le rapport n'existe pas sur le disque : sa marque « défait » non plus.
         moteur.marquer_defait = lambda chemin: True
         moteur.dernier_rapport = lambda outil="", prefixe="": {
@@ -2028,6 +2032,7 @@ class TestDetruireChaqueEtage1(unittest.TestCase):
             "autre_descente",
             "dernier_rapport",
             "detruire_etage1",
+            "etat_racine",
             "retirer_alias",
         ):
             self.addCleanup(setattr, moteur, nom, getattr(moteur, nom))
@@ -2059,8 +2064,14 @@ class TestDetruireChaqueEtage1(unittest.TestCase):
         }
 
     def _espionner_etage1(self, debout=()):
-        """Remplace detruire_etage1 ; rend la liste (nom, attendu, cree)."""
+        """Remplace detruire_etage1 et la lecture préalable des racines
+        (etat_racine, qui répond « nôtre » sans lancer virsh) ; rend la
+        liste (nom, attendu, cree).
+
+        Les tests qui mènent la VRAIE detruire_etage1 n'y passent pas :
+        ils bouchonnent subprocess.run, et etat_racine lit ce bouchon."""
         appels = []
+        moteur.etat_racine = lambda *a, **k: "nôtre"
 
         def espion(journal, nom, dry_run=False, attendu=None, cree=True):
             appels.append((nom, attendu, cree))
