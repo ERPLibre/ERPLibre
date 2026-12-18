@@ -33,6 +33,7 @@ rien ne prouve alors que quoi que ce soit vienne du test.
   ./long_test/apertus_install.py --dry-run           # le plan, rien de lancé
   ./long_test/apertus_install.py --hote <alias-ssh>  # ailleurs
   ./long_test/apertus_install.py --moteur llamacpp   # un autre moteur
+  ./long_test/apertus_install.py --moteur vllm --gpu 0.5  # part de mémoire GPU
   ./long_test/apertus_install.py --detruire          # défaire ce que la course a posé
 """
 
@@ -820,11 +821,28 @@ def choisir_port(cible, moteur_cle, modele_cle):
     return moteur.port
 
 
+def _fraction(texte):
+    """Le type argparse de --gpu : `apertus.fraction_gpu`, son refus en
+    erreur d'usage."""
+    try:
+        return apt.fraction_gpu(texte)
+    except ValueError:
+        raise argparse.ArgumentTypeError(
+            f"{texte!r} : une fraction au-dessus de 0 et au plus 1"
+        ) from None
+
+
 def principal(argv=None):
     vue = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     vue.add_argument("--hote", default="", help="destination ssh ; vide = ici")
     vue.add_argument("--moteur", default="ollama", choices=sorted(apt.MOTEURS))
     vue.add_argument("--modele", default="mini-0.5b", choices=sorted(apt.MODELES))
+    vue.add_argument(
+        "--gpu",
+        type=_fraction,
+        default=None,
+        help="part de mémoire GPU que vLLM peut réserver ; absent = son défaut",
+    )
     vue.add_argument("--dry-run", action="store_true")
     vue.add_argument(
         "--detruire",
@@ -849,7 +867,7 @@ def principal(argv=None):
     )
     if port is None:
         return 1
-    liste = apt.etapes(args.moteur, args.modele, cible, port=port)
+    liste = apt.etapes(args.moteur, args.modele, cible, port=port, gpu=args.gpu)
     print(f"🇨🇭 {cible['label']} — {moteur.nom} ({moteur.licence})")
     print(f"   {modele.nom} — {modele.taille / 1024**3:.1f} Go")
     print(f"   {reference}")
@@ -871,6 +889,7 @@ def principal(argv=None):
         "modele": args.modele,
         "reference": reference,
         "port": port,
+        "gpu": args.gpu,
         "avant": {},
         "etapes": {},
     }

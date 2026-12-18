@@ -4940,6 +4940,8 @@ class AssistantMenuMixin:
                 },
                 "moteur": apt.MOTEUR_DEFAUT,
                 "modele": apt.MODELE_DEFAUT,
+                # La part de mémoire GPU demandée à vLLM ; None : son défaut.
+                "gpu": None,
             }
             self._apertus_adopter()
         return self._apertus_session
@@ -4966,8 +4968,9 @@ class AssistantMenuMixin:
         return moteur, modele, apt.port_effectif(moteur, port)
 
     def _apertus_adopter(self):
-        """La session prend le moteur et le modèle que le journal note pour
-        sa cible. Rien ne change quand le journal ne nomme rien de connu."""
+        """La session prend le moteur, le modèle et la part de mémoire GPU
+        que le journal note pour sa cible. Rien ne change quand le journal
+        ne nomme rien de connu ; une part illisible redevient le défaut."""
         from script.todo.assistant import apertus as apt
         from script.todo.assistant import apertus_state as apt_state
 
@@ -4975,6 +4978,10 @@ class AssistantMenuMixin:
         etat = apt_state.lire(self._apertus_cle(state["cible"]))
         if etat.get("moteur") in apt.MOTEURS and etat.get("modele") in apt.MODELES:
             state["moteur"], state["modele"] = etat["moteur"], etat["modele"]
+            try:
+                state["gpu"] = apt.fraction_gpu(etat.get("gpu"))
+            except ValueError:
+                state["gpu"] = None
 
     @staticmethod
     def _apertus_cle(cible):
@@ -5111,7 +5118,8 @@ class AssistantMenuMixin:
                 },
                 {
                     "prompt_description": (
-                        f"{t('Engine - how to serve the model')}  ({moteur.nom})"
+                        f"{t('Engine - how to serve the model')}"
+                        f"  ({moteur.nom}{self._apertus_gpu_suffixe()})"
                     )
                 },
                 {
@@ -5286,8 +5294,52 @@ class AssistantMenuMixin:
         }
         self._apertus_adopter()
 
+    def _apertus_gpu_suffixe(self):
+        """« , GPU 0.5 » quand vLLM est choisi avec une part fixée ; vide
+        sinon."""
+        state = self._apertus_state()
+        if state["moteur"] != "vllm" or not state.get("gpu"):
+            return ""
+        return f", GPU {state['gpu']:g}"
+
+    def _apertus_gpu(self):
+        """Demander la part de mémoire GPU que vLLM peut réserver.
+
+        Entrée seule garde la valeur courante ; « - » revient au défaut de
+        vLLM, que rien ne passe. Une saisie hors de ]0, 1] est refusée et la
+        valeur courante reste.
+        """
+        from script.todo.assistant import apertus as apt
+
+        state = self._apertus_state()
+        courante = state.get("gpu")
+        try:
+            saisie = click.prompt(
+                t(
+                    "GPU memory fraction for vLLM, above 0 and at most 1"
+                    " (- for the vLLM default)"
+                ),
+                default=f"{courante:g}" if courante else "-",
+                show_default=True,
+            )
+        except (KeyboardInterrupt, click.exceptions.Abort):
+            print()
+            return
+        saisie = (saisie or "").strip()
+        if saisie == "-":
+            state["gpu"] = None
+            return
+        try:
+            state["gpu"] = apt.fraction_gpu(saisie)
+        except ValueError:
+            print(t("A fraction above 0 and at most 1, such as 0.5."))
+
     def _apertus_moteur(self):
-        """Quel logiciel sert le modèle. Les quatre sont sous licence libre."""
+        """Quel logiciel sert le modèle. Les quatre sont sous licence libre.
+
+        vLLM demande ensuite la part de mémoire GPU qu'il peut réserver :
+        sans réponse, rien n'est passé et il garde son propre défaut.
+        """
         from script.todo.assistant import apertus as apt
 
         cles = list(apt.MOTEURS)
@@ -5321,6 +5373,8 @@ class AssistantMenuMixin:
             return
         if 1 <= rang <= len(cles):
             self._apertus_state()["moteur"] = cles[rang - 1]
+            if cles[rang - 1] == "vllm":
+                self._apertus_gpu()
         else:
             print(t("Command not found !"))
 
@@ -5625,7 +5679,9 @@ class AssistantMenuMixin:
             # Une reprise garde le port de la tentative : les étapes déjà
             # franchies y ont lancé le moteur.
             port = self._apertus_port()
-            liste = apt.etapes(state["moteur"], state["modele"], cible, port=port)
+            liste = apt.etapes(
+                state["moteur"], state["modele"], cible, port=port, gpu=state["gpu"]
+            )
             ctx = apt.contexte_reprise(apt_state.lire(cle), liste)
             depart = self._apertus_reprise(ctx)
             if depart is None:
@@ -5639,7 +5695,9 @@ class AssistantMenuMixin:
             port = self._apertus_choisir_port(state["moteur"], state["modele"], cible)
             if port is None:
                 return
-        liste = apt.etapes(state["moteur"], state["modele"], cible, port=port)
+        liste = apt.etapes(
+            state["moteur"], state["modele"], cible, port=port, gpu=state["gpu"]
+        )
 
         print(f"{t('Target')} : {cible['label']}")
         print(f"⚙️  {moteur.nom} ({moteur.licence})")
@@ -5675,7 +5733,12 @@ class AssistantMenuMixin:
 
         if depart == 1:
             apt_state.commencer(
-                cle, state["moteur"], state["modele"], len(liste), port=port
+                cle,
+                state["moteur"],
+                state["modele"],
+                len(liste),
+                port=port,
+                gpu=state["gpu"],
             )
         echec = None
         if self._apertus_ask_ui() == "tui":

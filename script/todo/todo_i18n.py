@@ -24308,6 +24308,14 @@ TRANSLATIONS = {
         "fr": "Cet hôte exige un mot de passe sudo interactif.",
         "en": "This host needs an interactive sudo password.",
     },
+    "GPU memory fraction for vLLM, above 0 and at most 1 (- for the vLLM default)": {
+        "fr": "Part de mémoire GPU pour vLLM, au-dessus de 0 et au plus 1 (- pour le défaut de vLLM)",
+        "en": "GPU memory fraction for vLLM, above 0 and at most 1 (- for the vLLM default)",
+    },
+    "A fraction above 0 and at most 1, such as 0.5.": {
+        "fr": "Une fraction au-dessus de 0 et au plus 1, par exemple 0.5.",
+        "en": "A fraction above 0 and at most 1, such as 0.5.",
+    },
     "The interrupted install on this target used %s and %s; this one starts over.": {
         "fr": "L'installation interrompue sur cette cible utilisait %s et %s ; celle-ci repart du début.",
         "en": "The interrupted install on this target used %s and %s; this one starts over.",

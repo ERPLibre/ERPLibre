@@ -217,6 +217,11 @@ check the build, not the calendar.
   accept only the **exact** model reference listed by `/v1/models`. Another
   model on the port is named and stops the pull at once, and a vLLM that
   dies while loading stops it too, with the end of `~/.apertus-vllm.log`.
+  vLLM reserves a share of the GPU memory when it starts, 0.9 by its own
+  default. The menu passes nothing unless asked: choosing vLLM in
+  **[3] Engine** asks for a fraction above 0 and at most 1, `-` keeping the
+  vLLM default, and the value goes into `--gpu-memory-utilization` and into
+  the install journal with the target. The long test takes it as `--gpu`.
 
 > ⚠️ **The fused xIELU CUDA kernel is deliberately not installed.** vLLM
 > suggests installing it from a source repository that carries **no LICENSE

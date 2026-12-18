@@ -108,6 +108,20 @@ class SansRienLancer(AvecMaison):
         self.assertIn("ollama pull", sortie)
         self.assertFalse(self.rapports.exists(), "un plan à blanc a écrit")
 
+    def test_la_part_gpu_ne_passe_que_demandee(self):
+        _code, sortie = _muet(ai.principal, ["--dry-run", "--moteur", "vllm"])
+        self.assertNotIn("--gpu-memory-utilization", sortie)
+        _code, sortie = _muet(
+            ai.principal, ["--dry-run", "--moteur", "vllm", "--gpu", "0.5"]
+        )
+        self.assertIn("--gpu-memory-utilization 0.5", sortie)
+
+    def test_une_part_gpu_hors_bornes_est_une_erreur_d_usage(self):
+        with mock.patch("sys.stderr", new_callable=io.StringIO):
+            with self.assertRaises(SystemExit) as fin:
+                ai.principal(["--dry-run", "--moteur", "vllm", "--gpu", "1.5"])
+        self.assertEqual(2, fin.exception.code)
+
     def test_le_plan_seul_vers_un_hote(self):
         code, sortie = _muet(ai.principal, ["--dry-run", "--hote", HOTE])
         self.assertEqual(0, code)

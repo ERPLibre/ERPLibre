@@ -3746,6 +3746,86 @@ class LeJournalFaitFoi(unittest.TestCase):
         self.assertIn("1. atteindre", sortie.getvalue())
 
 
+class LaMemoireGpuDeVllm(unittest.TestCase):
+    """La part de mémoire GPU de vLLM : demandée au choix du moteur, notée
+    au journal, reprise avec lui. Rien n'est passé tant qu'elle est vide."""
+
+    def setUp(self):
+        from script.todo.todo import TODO
+
+        _apertus_state._path().unlink(missing_ok=True)
+        self.addCleanup(_apertus_state._path().unlink, missing_ok=True)
+        self.todo = TODO()
+
+    def _choisir_vllm(self, *reponses):
+        from script.todo.assistant import apertus as apt
+
+        rang = str(list(apt.MOTEURS).index("vllm") + 1)
+        file = [rang, *reponses]
+        sortie = []
+        with (
+            patch("click.prompt", side_effect=lambda *a, **kw: file.pop(0)),
+            patch("builtins.print", side_effect=lambda *a, **kw: sortie.append(a)),
+        ):
+            self.todo._apertus_moteur()
+        self.assertEqual([], file)
+        return " ".join(str(x) for ligne in sortie for x in ligne)
+
+    def test_la_session_part_sans_part_fixee(self):
+        self.assertIsNone(self.todo._apertus_state()["gpu"])
+
+    def test_choisir_vllm_demande_la_part(self):
+        self._choisir_vllm("0.6")
+        state = self.todo._apertus_state()
+        self.assertEqual(("vllm", 0.6), (state["moteur"], state["gpu"]))
+        self.assertEqual(", GPU 0.6", self.todo._apertus_gpu_suffixe())
+
+    def test_une_part_hors_bornes_est_refusee(self):
+        self._choisir_vllm("0.6")
+        dit = self._choisir_vllm("1.5")
+        self.assertIn(t("A fraction above 0 and at most 1, such as 0.5."), dit)
+        self.assertEqual(0.6, self.todo._apertus_state()["gpu"])
+
+    def test_un_tiret_revient_au_defaut_de_vllm(self):
+        self._choisir_vllm("0.6")
+        self._choisir_vllm("-")
+        self.assertIsNone(self.todo._apertus_state()["gpu"])
+        self.assertEqual("", self.todo._apertus_gpu_suffixe())
+
+    def test_la_part_notee_est_reprise_avec_le_journal(self):
+        from script.todo.todo import TODO
+
+        _apertus_state.commencer("local", "vllm", "8b-q4", 9, port=8000, gpu=0.4)
+        self.assertEqual(0.4, TODO()._apertus_state()["gpu"])
+        _apertus_state.ecrire("local", gpu="illisible")
+        self.assertIsNone(TODO()._apertus_state()["gpu"])
+
+    def test_l_installation_passe_et_note_la_part(self):
+        state = self.todo._apertus_state()
+        state["moteur"], state["gpu"] = "vllm", 0.7
+        lances = []
+
+        def lancer(commande, **kw):
+            lances.append(commande)
+            if "seq 8000" in commande:
+                return 0, ["8000"]
+            if "command -v" in commande or "grep -qF" in commande:
+                return 1, []
+            return 0, []
+
+        with (
+            patch.object(self.todo.execute, "exec_command_live", side_effect=lancer),
+            patch("click.prompt", return_value="o"),
+            patch.object(type(self.todo), "_apertus_ask_ui", return_value="cli"),
+            patch.object(type(self.todo), "_apertus_verifier"),
+            patch("builtins.print"),
+        ):
+            self.todo._apertus_installer()
+        self.assertEqual(0.7, _apertus_state.lire("local").get("gpu"))
+        (service,) = [c for c in lances if "nohup vllm" in c]
+        self.assertIn("--gpu-memory-utilization 0.7", service)
+
+
 class LeDiagnosticApertus(unittest.TestCase):
     """Les marques fixes qu'impriment le service et l'attente du modèle sur
     la cible deviennent une phrase traduite dans le rendu texte."""

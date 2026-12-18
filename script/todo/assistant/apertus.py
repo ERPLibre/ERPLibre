@@ -678,7 +678,31 @@ def _sert_exactement(moteur: Moteur, reference: str, port: int) -> str:
     return f"{_catalogue(moteur, port)} | grep -qF {cite}"
 
 
-def _service_vllm(moteur: Moteur, modele: Modele, port: int) -> tuple[str, str]:
+def fraction_gpu(texte) -> float | None:
+    """La part de mémoire GPU que vLLM peut réserver, lue d'une saisie.
+
+    Vide ou None rend None : rien n'est passé, vLLM garde son propre
+    défaut. Sinon un nombre dans ]0, 1], la virgule décimale admise ;
+    au-dehors, ValueError. Zéro ne réserverait rien, et vLLM refuse
+    au-delà de un.
+    """
+    if texte is None:
+        return None
+    if isinstance(texte, (int, float)) and not isinstance(texte, bool):
+        valeur = float(texte)
+    else:
+        brut = str(texte).strip().replace(",", ".")
+        if not brut:
+            return None
+        valeur = float(brut)
+    if not 0 < valeur <= 1:
+        raise ValueError(texte)
+    return valeur
+
+
+def _service_vllm(
+    moteur: Moteur, modele: Modele, port: int, gpu: float | None = None
+) -> tuple[str, str]:
     """Le service vLLM, gardé contre les deux relances qui trompent.
 
     Deux gardes précèdent le lancement, dans cet ordre. NOTRE serveur encore
@@ -689,6 +713,9 @@ def _service_vllm(moteur: Moteur, modele: Modele, port: int) -> tuple[str, str]:
     trouvé, sous le même préfixe. Le sous-mot « serve » passe par une
     variable : écrit en clair à côté de la référence, il ferait reconnaître
     le motif dans la ligne du shell même qui porte ce script.
+
+    `gpu`, quand il est donné, passe en `--gpu-memory-utilization` ; absent,
+    rien n'est passé et vLLM réserve sa part par défaut.
     """
     reference = modele.reference[moteur.cle]
     motif = motif_service(moteur.cle, reference, port)
@@ -703,6 +730,7 @@ def _service_vllm(moteur: Moteur, modele: Modele, port: int) -> tuple[str, str]:
         + "s=serve; "
         + f'nohup vllm "$s" {shlex.quote(reference)} --port {port}'
         + f" --max-model-len {contexte_utile(modele)}"
+        + (f" --gpu-memory-utilization {gpu:g}" if gpu else "")
         + ' </dev/null >"$HOME/.apertus-vllm.log" 2>&1 & sleep 5'
     )
     return (
@@ -711,7 +739,9 @@ def _service_vllm(moteur: Moteur, modele: Modele, port: int) -> tuple[str, str]:
     )
 
 
-def _service(moteur: Moteur, modele: Modele, port: int) -> tuple[str, str]:
+def _service(
+    moteur: Moteur, modele: Modele, port: int, gpu: float | None = None
+) -> tuple[str, str]:
     """La commande qui met le moteur à écouter sur `port`, et son test de
     complétion.
 
@@ -774,7 +804,7 @@ def _service(moteur: Moteur, modele: Modele, port: int) -> tuple[str, str]:
             '>"$HOME/.apertus-localai.log" 2>&1 & sleep 3\'',
             f"curl -fsS http://127.0.0.1:{moteur.port}/readyz >/dev/null",
         )
-    return _service_vllm(moteur, modele, port)
+    return _service_vllm(moteur, modele, port, gpu)
 
 
 # Nombre de sondes d'attente et délai entre deux, pour un moteur qui tire le
@@ -930,21 +960,26 @@ def port_effectif(moteur_cle: str, port: int | None = None) -> int:
 
 
 def etapes(
-    moteur_cle: str, modele_cle: str, cible: dict, port: int | None = None
+    moteur_cle: str,
+    modele_cle: str,
+    cible: dict,
+    port: int | None = None,
+    gpu: float | None = None,
 ) -> list[Etape]:
     """Les étapes ordonnées d'une installation, prêtes à lancer.
 
     La vérification de version précède le téléchargement : c'est la seule
     contrainte d'ordre que le reste du code doit préserver. `port` est celui
     que `sonde_port` a retenu sur la cible ; absent, le port par défaut du
-    moteur.
+    moteur. `gpu` est la part de mémoire GPU que vLLM peut réserver, lue par
+    `fraction_gpu` ; les autres moteurs l'ignorent.
     """
     moteur = MOTEURS[moteur_cle]
     modele = MODELES[modele_cle]
     reference = modele.reference[moteur.cle]
     requis = place_requise(modele, moteur.cle)
     port = port_effectif(moteur_cle, port)
-    service_cmd, service_fait = _service(moteur, modele, port)
+    service_cmd, service_fait = _service(moteur, modele, port, gpu)
     tirer_cmd, tirer_fait = _tirer(moteur, modele, port)
     racine = f"http://127.0.0.1:{port}{moteur.chemin}"
 
