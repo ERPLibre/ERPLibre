@@ -187,7 +187,7 @@ position de passer.
 
 ## Le menu
 
-`Assistant › IA › LLM` porte sept entrées.
+`Assistant › IA › LLM` porte six entrées.
 
 | Entrée | Ce qu'elle fait |
 |--------|-----------------|
@@ -197,9 +197,8 @@ position de passer.
 | Chercher un serveur… | six sources, de la boucle locale à un réseau saisi |
 | Fiche du serveur | ce que le serveur en usage annonce savoir faire |
 | Modèles sur un serveur | poser ou retirer un modèle là où la famille le permet ; les présents se choisissent par lettre |
-| Installer ERPLibre sur une cible | un chemin local ou un hôte de `~/.ssh/config`, refusé quand quoi que ce soit est déjà là |
 
-**Apertus n'en ajoute pas une huitième.** Son entrée est un cran au-dessus,
+**Apertus n'en ajoute pas une septième.** Son entrée est un cran au-dessus,
 dans `Assistant › IA`, dans la même section **Modèle direct** que `Serveurs
 LLM`, et ce qu'elle adresse en est la raison. Tout dans ce paquet parle à un
 serveur qui écoute DÉJÀ ; l'entrée Apertus installe le moteur et les poids qui
@@ -352,28 +351,6 @@ Rien d'autre n'est écrit — **ni rapport de balayage, ni table de qui est
 vivant, ni résultat négatif, ni journal horodaté**. La liste de qui a répondu
 parmi les 254 adresses d'un `/24` décrit des machines que personne n'a
 désignées, là où un serveur retenu en désigne une seule, volontairement.
-
-## Une installation déjà là n'est jamais écrasée
-
-Le chemin est sondé **avant** toute écriture, et **ce qui n'a pas été lu compte
-pour OCCUPÉ**. Un hôte injoignable, une clé refusée et un lien coupé rendent
-tous une sortie vide, et aucun ne prouve que le chemin est libre ; lire le
-silence comme une autorisation détruit le travail de quelqu'un. La sonde
-imprime donc un jeton en dernier et sans condition, et son absence est le
-refus.
-
-Un répertoire non vide suffit à refuser, marqueur ou non — ce qui s'y trouve
-appartient à quelqu'un, ERPLibre ou non. Six marqueurs nomment l'occupant
-quand c'est un ERPLibre, car aucun n'est présent dans tous les cas : un arbre
-poussé par rsync n'a pas de dépôt, un clone frais n'a pas les fichiers de
-version — ils se génèrent à l'installation et ne suivent pas le dépôt —, et
-une pose interrompue n'a ni l'un ni l'autre.
-
-Les deux méthodes ne posent pas la même chose. Le clone donne à la cible son
-propre dépôt, à la branche demandée ; la copie lui donne cet arbre-ci. **La
-copie emporte `.git`**, contrairement à `make ssh_push` : l'installation lance
-`update_manifest_local_dev.sh`, qui sert le dépôt local par `git daemon` et
-résout sa révision par `git symbolic-ref`. Un arbre sans dépôt s'y arrête.
 
 ## Ce qu'une famille accepte n'est pas ce qu'une autre accepte
 
@@ -773,7 +750,7 @@ nul ».
 | `context.py` | ce qu'un contexte déclaré peut lire, et ce que la porte autorise |
 | `claude_sessions.py` | les sessions Claude Code de la machine : lesquelles vivent |
 | `models.py` | poser et retirer un modèle : la seule écriture du paquet |
-| `deploy.py` | où va un ERPLibre, et ce qui refuse le chemin |
+| `transfert.py` | ce que la configuration IA d'ici devient chez une autre installation : la charge et les blocs qui l'écrivent |
 | `harness/registre.py` | quels harnais d'agent cette machine porte, et ce qui manque aux autres |
 | `harness/claude.py` | l'argv des cinq sous-commandes d'un agent détaché, et ce que chacune coûte |
 | `harness/opencode.py` | les séances d'Open Code et leur coût, en lecture seule, et les trois formes que prend sa sortie |

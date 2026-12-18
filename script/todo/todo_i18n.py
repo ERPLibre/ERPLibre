@@ -1248,29 +1248,25 @@ TRANSLATIONS = {
         "fr": "Déployer ERPLibre dans un répertoire local!",
         "en": "Deploy ERPLibre to a local directory!",
     },
-    "Clone ERPLibre locally (git clone)": {
-        "fr": "📥 Cloner ERPLibre localement (git clone)",
-        "en": "📥 Clone ERPLibre locally (git clone)",
+    "ERPLibre": {
+        "fr": "📦 ERPLibre",
+        "en": "📦 ERPLibre",
     },
-    "Target directory path (default: ~/erplibre): ": {
-        "fr": "Chemin du répertoire cible (défaut: ~/erplibre) : ",
-        "en": "Target directory path (default: ~/erplibre): ",
+    "Install ERPLibre - this machine or a host of ~/.ssh/config": {
+        "fr": "🚀 Installer ERPLibre - cette machine ou un hôte de ~/.ssh/config",
+        "en": "🚀 Install ERPLibre - this machine or a host of ~/.ssh/config",
     },
-    "Directory already exists: ": {
-        "fr": "Le répertoire existe déjà : ",
-        "en": "Directory already exists: ",
+    "Clone only, without installing": {
+        "fr": "Cloner seulement, sans installer",
+        "en": "Clone only, without installing",
     },
-    "Cloning ERPLibre...": {
-        "fr": "Clonage d'ERPLibre en cours...",
-        "en": "Cloning ERPLibre...",
+    "The install failed.": {
+        "fr": "L'installation a échoué.",
+        "en": "The install failed.",
     },
-    "ERPLibre cloned successfully to: ": {
-        "fr": "ERPLibre cloné avec succès dans : ",
-        "en": "ERPLibre cloned successfully to: ",
-    },
-    "Error cloning ERPLibre: ": {
-        "fr": "Erreur lors du clonage d'ERPLibre : ",
-        "en": "Error cloning ERPLibre: ",
+    "Cloned only — the install remains to run there.": {
+        "fr": "Cloné seulement — l'installation reste à lancer là-bas.",
+        "en": "Cloned only — the install remains to run there.",
     },
     "Configure sshfs": {
         "fr": "📁 Configurer sshfs",
@@ -32915,10 +32911,6 @@ TRANSLATIONS = {
         "fr": "📦 Modèles sur un serveur",
         "en": "Models on a server",
     },
-    "Install ERPLibre on a target": {
-        "fr": "🚀 Installer ERPLibre sur une cible",
-        "en": "Install ERPLibre on a target",
-    },
     "nothing offered here": {
         "fr": "rien d'offert ici",
         "en": "nothing offered here",
@@ -32978,6 +32970,10 @@ TRANSLATIONS = {
     "Type the target path in full to install there:": {
         "fr": "Tape le chemin de la cible en entier pour y installer :",
         "en": "Type the target path in full to install there:",
+    },
+    "Type the target path in full to clone there:": {
+        "fr": "Tape le chemin de la cible en entier pour y cloner :",
+        "en": "Type the target path in full to clone there:",
     },
     "An ERPLibre is already there — nothing was touched:": {
         "fr": "Un ERPLibre est déjà là — rien n'a été touché :",
@@ -33090,10 +33086,6 @@ TRANSLATIONS = {
     "A name cannot begin with a dash.": {
         "fr": "Un nom ne peut pas commencer par un tiret.",
         "en": "A name cannot begin with a dash.",
-    },
-    "The install failed — nothing was transferred.": {
-        "fr": "L'installation a échoué — rien n'a été transféré.",
-        "en": "The install failed — nothing was transferred.",
     },
     "The stream stopped before the end.": {
         "fr": "Le flux s'est arrêté avant la fin.",

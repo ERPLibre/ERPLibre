@@ -1391,7 +1391,6 @@ class AssistantMenuMixin:
                 },
                 {"section": t("Deployment")},
                 {"prompt_description": self._llm_models_label()},
-                {"prompt_description": t("Install ERPLibre on a target")},
             ]
             try:
                 status = click.prompt(self.fill_help_info(choices))
@@ -1413,8 +1412,6 @@ class AssistantMenuMixin:
                 self._llm_server_card()
             elif status == "6":
                 self._llm_models()
-            elif status == "7":
-                self._llm_deploy()
             else:
                 print(t("Command not found !"))
 
@@ -2554,284 +2551,6 @@ class AssistantMenuMixin:
         return getattr(entree, "password", "") or ""
 
     # ------------------------------------------------------------------
-    # Poser un ERPLibre sur une cible
-
-    def _llm_deploy(self):
-        """Poser un ERPLibre sur cette machine ou sur un hôte de ~/.ssh/config.
-
-        Tout se demande AVANT de rien lancer — la cible, la méthode, le
-        chemin, la branche, le transfert — pour qu'une pose qui dure de
-        longues minutes tourne ensuite sans surveillance.
-        """
-        from script.todo.assistant import deploy as llm_deploy
-
-        cible = self._llm_deploy_cible()
-        if cible is None:
-            return
-        # La sonde AVANT la méthode : le verdict ne dépend pas d'elle, et un
-        # chemin occupé refuse alors sans avoir fait répondre à trois écrans.
-        if not self._llm_deploy_libre(cible):
-            return
-        methode = self._llm_deploy_methode(cible)
-        if methode is None:
-            return
-        commande = self._llm_deploy_commande(cible, methode)
-        if commande is None:
-            return
-        transfert = self._llm_transfert_choix(cible)
-        if transfert is None:
-            return
-        print(f"{t('Will execute:')} {commande}")
-        try:
-            frappe = click.prompt(
-                t("Type the target path in full to install there:"),
-                prompt_suffix=" ",
-            ).strip()
-        except (KeyboardInterrupt, click.exceptions.Abort):
-            print()
-            return
-        if frappe != cible.path:
-            print(t("Destination not retyped — nothing was sent."))
-            return
-        code = self.execute.exec_command_live(
-            commande, source_erplibre=False, single_source_erplibre=True
-        )
-        # La garde rejouée dans le bloc sort en 3, et une installation ratée
-        # sort autrement : dans les deux cas il n'y a rien là-bas à
-        # configurer. Transférer quand même poserait la liste des serveurs —
-        # et, si on l'a demandée, celle des noms interdits — sur un hôte où
-        # aucun ERPLibre n'a été posé.
-        if code:
-            print(f"⛔ {t('The install failed — nothing was transferred.')}")
-            return
-        if transfert:
-            self._llm_transfert_poser(cible, transfert)
-        print(f"✅ {llm_deploy.resume(cible)}")
-
-    def _llm_deploy_cible(self):
-        """Où poser : un chemin d'ici, ou un hôte de ~/.ssh/config.
-
-        Rend None quand l'utilisateur renonce. L'alias choisi n'est jamais
-        résolu en adresse : ssh lit lui-même l'utilisateur, le port et le
-        ProxyJump de son entrée.
-        """
-        from script.todo.assistant import deploy as llm_deploy
-
-        choices = [
-            {"section": t("Target")},
-            {"prompt_description": t("A path on this machine")},
-            {"prompt_description": t("A host of ~/.ssh/config")},
-        ]
-        try:
-            status = click.prompt(self.fill_help_info(choices))
-        except (KeyboardInterrupt, click.exceptions.Abort):
-            print()
-            return None
-        print()
-        if status == "1":
-            alias = ""
-        elif status == "2":
-            alias = self._llm_deploy_alias()
-            if not alias:
-                return None
-        else:
-            if status != "0":
-                print(t("Command not found !"))
-            return None
-        try:
-            chemin = click.prompt(
-                t("Path on the target"),
-                default=llm_deploy.CHEMIN_DEFAUT,
-            ).strip()
-        except (KeyboardInterrupt, click.exceptions.Abort):
-            print()
-            return None
-        if not chemin:
-            print(t("Nothing to do."))
-            return None
-        if llm_deploy.tilde_etranger(chemin):
-            # Personne ici ne sait où vit le compte d'autrui sur la cible :
-            # la sonde et l'écriture cesseraient de juger le même répertoire.
-            print(f"⛔ {t('Only ~/ is expanded — give a full path.')}")
-            return None
-        return llm_deploy.Cible(handle="cible-1", alias=alias, path=chemin)
-
-    def _llm_deploy_alias(self):
-        """L'alias choisi dans ~/.ssh/config, ou "" si l'on renonce.
-
-        La lecture ne suit pas `Include` : un alias déclaré dans un fichier
-        inclus n'apparaît pas ici, alors que ssh le résoudrait. L'écran
-        accepte donc aussi un nom TAPÉ, faute de quoi une entrée parfaitement
-        valide serait inatteignable.
-        """
-        alias = self._ssh_config_hosts()
-        if not alias:
-            print(t("~/.ssh/config absent — nothing to probe"))
-        choices = [{"section": t("SSH")}] + [
-            {"prompt_description": nom} for nom in alias
-        ]
-        choices.append({"prompt_description": t("Type a name")})
-        try:
-            status = click.prompt(self.fill_help_info(choices))
-        except (KeyboardInterrupt, click.exceptions.Abort):
-            print()
-            return ""
-        print()
-        if status == "0":
-            return ""
-        try:
-            rang = int(status)
-        except ValueError:
-            print(t("Command not found !"))
-            return ""
-        if 1 <= rang <= len(alias):
-            return alias[rang - 1]
-        if rang == len(alias) + 1:
-            try:
-                tape = click.prompt(t("Type a name")).strip()
-            except (KeyboardInterrupt, click.exceptions.Abort):
-                print()
-                return ""
-            # ssh n'accepte pas « -- » : un nom qui s'ouvre sur un tiret est
-            # lu comme une option, et « -o ProxyCommand=… » exécuterait une
-            # commande avant même que l'écran ait demandé confirmation.
-            if tape.startswith("-"):
-                print(f"⛔ {t('A name cannot begin with a dash.')}")
-                return ""
-            return tape
-        print(t("Command not found !"))
-        return ""
-
-    def _llm_deploy_methode(self, cible):
-        """Cloner depuis git, ou recopier cet arbre-ci. None si l'on renonce.
-
-        Rend ("clone", branche) ou ("copie", ""). La copie emporte `.git`,
-        sans quoi l'installation ne saurait pas résoudre la branche de son
-        manifeste.
-        """
-        from script.todo.assistant import deploy as llm_deploy
-
-        choices = [
-            {"section": t("Install")},
-            {"prompt_description": t("Clone from git")},
-            {"prompt_description": t("Copy this checkout")},
-        ]
-        try:
-            status = click.prompt(self.fill_help_info(choices))
-        except (KeyboardInterrupt, click.exceptions.Abort):
-            print()
-            return None
-        print()
-        if status == "1":
-            try:
-                branche = click.prompt(
-                    t("Branch to clone"),
-                    default=llm_deploy.BRANCHE_DEFAUT,
-                ).strip()
-            except (KeyboardInterrupt, click.exceptions.Abort):
-                print()
-                return None
-            return ("clone", branche or llm_deploy.BRANCHE_DEFAUT)
-        if status == "2":
-            return ("copie", "")
-        if status != "0":
-            print(t("Command not found !"))
-        return None
-
-    def _llm_deploy_libre(self, cible):
-        """Vrai quand le chemin est libre. Sonde AVANT toute écriture.
-
-        Ce qui n'a pas été lu compte pour occupé : une sortie vide se produit
-        aussi bien sur un hôte injoignable que sur une clé refusée, et aucun
-        des deux ne prouve qu'il n'y a rien là-bas.
-        """
-        from script.todo.assistant import deploy as llm_deploy
-
-        if cible.alias:
-            code, sortie = self._ssh_run(
-                cible.alias, llm_deploy.sonde_shell(cible.path)
-            )
-            etat = llm_deploy.lire_sonde(code, sortie)
-            vus = llm_deploy.marqueurs_vus(sortie)
-        else:
-            etat = llm_deploy.etat_local(cible.path)
-            vus = []
-        if etat == llm_deploy.LIBRE:
-            return True
-        if etat == llm_deploy.MUET:
-            avis = t("The probe said nothing — the path counts as occupied:")
-            print(f"⛔ {avis} {cible.path}")
-            return False
-        if etat == llm_deploy.ERPLIBRE:
-            trace = f" ({', '.join(vus)})" if vus else ""
-            print(
-                f"⛔ {t('An ERPLibre is already there — nothing was touched:')}"
-                f" {cible.path}{trace}"
-            )
-            return False
-        print(
-            f"⛔ {t('Something is already there — nothing was touched:')} {cible.path}"
-        )
-        return False
-
-    def _llm_deploy_commande(self, cible, methode):
-        """Le bloc shell qui posera l'installation, ou None.
-
-        La copie vers un hôte distant part d'ICI : rsync pousse l'arbre, puis
-        ssh lance l'installation là-bas. Le clone, lui, tourne entièrement
-        chez la cible.
-        """
-        from script.todo.assistant import deploy as llm_deploy
-
-        genre, branche = methode
-        make = self.ERPLIBRE_ODOO_TARGET
-        if genre == "clone":
-            bloc = llm_deploy.bloc_clone(
-                cible.path,
-                git_url=self.ERPLIBRE_GIT_URL,
-                branche=branche,
-                cible_make=make,
-            )
-            if cible.alias:
-                return llm_deploy.bloc_distant(cible.alias, bloc)
-            return bloc
-        if cible.alias:
-            return llm_deploy.bloc_copie(cible, cible_make=make)
-        return llm_deploy.bloc_local_copie(cible.path, cible_make=make)
-
-    def _ssh_run(self, alias, commande, timeout=20):
-        """(code, sortie) d'une commande courte chez `alias`, sans invite.
-
-        `BatchMode` refuse toute question : un hôte qui demanderait un mot de
-        passe bloquerait le menu sur une invite que personne ne voit venir.
-        La commande part en UN SEUL argument, que l'interpréteur de là-bas
-        relit une fois et une seule.
-
-        Seule la sortie STANDARD est rendue. Un avertissement de ssh — clé
-        d'hôte apprise, bannière — sort sur l'erreur, et le confondre avec le
-        texte de la sonde laisserait un message étranger porter un marqueur.
-        """
-        try:
-            res = subprocess.run(
-                [
-                    "ssh",
-                    "-o",
-                    "BatchMode=yes",
-                    "-o",
-                    f"ConnectTimeout={timeout}",
-                    alias,
-                    commande,
-                ],
-                capture_output=True,
-                text=True,
-                timeout=timeout + 12,
-                env=self._qemu_c_env(),
-            )
-        except (OSError, subprocess.SubprocessError):
-            return 255, ""
-        return res.returncode, res.stdout
-
-    # ------------------------------------------------------------------
     # Le transfert de la configuration LLM
 
     def _llm_transfert_choix(self, cible):
@@ -2955,19 +2674,19 @@ class AssistantMenuMixin:
         de passe du coffre et les profils VPN. La charge se bâtit clé par clé,
         et l'écriture passe par `set_config_value` de là-bas.
         """
-        from script.todo.assistant import deploy as llm_deploy
+        from script.todo.assistant import transfert as llm_transfert
 
         serveurs = [a["valeur"] for a in articles if a["genre"] == "serveur"]
         if serveurs:
-            charge = llm_deploy.payload_serveurs(serveurs)
-            bloc = llm_deploy.bloc_ecrire_config(
+            charge = llm_transfert.payload_serveurs(serveurs)
+            bloc = llm_transfert.bloc_ecrire_config(
                 cible.path, list(llm_servers.CONFIG_KEYS)
             )
             if self._llm_pousser(cible, bloc, json.dumps(charge)):
                 for serveur in serveurs:
                     print(f"  ✅ {llm_servers.redacted(serveur)}")
         if any(a["genre"] == "claude" for a in articles):
-            bloc = llm_deploy.bloc_commandes_claude(
+            bloc = llm_transfert.bloc_commandes_claude(
                 cible.path, self._QEMU_AIDEV_CLAUDE_CMDS
             )
             if self._llm_pousser(cible, bloc, ""):
@@ -2984,7 +2703,7 @@ class AssistantMenuMixin:
         configuration et non une panne.
         """
         from script.lib_identifiant import NOMS_INTERDITS
-        from script.todo.assistant import deploy as llm_deploy
+        from script.todo.assistant import transfert as llm_transfert
 
         try:
             with open(NOMS_INTERDITS, encoding="utf-8") as fh:
@@ -2995,7 +2714,7 @@ class AssistantMenuMixin:
         # `chemin_shell` et non `shlex.quote` : citer le tilde lui ôte son
         # sens, et le fichier atterrirait dans un répertoire NOMMÉ « ~ »,
         # hors de l'arbre posé, pendant que l'écran annoncerait un succès.
-        racine = llm_deploy.chemin_shell(cible.path)
+        racine = llm_transfert.chemin_shell(cible.path)
         # 0700 et 0600 comme `set_config_value` ailleurs : ce fichier porte
         # des noms de clients, et le umask du compte distant ne le protège
         # pas de lui-même.
@@ -3012,29 +2731,13 @@ class AssistantMenuMixin:
     def _llm_pousser(self, cible, bloc, entree):
         """Exécuter un bloc chez la cible, sa charge sur l'ENTRÉE STANDARD.
 
-        Ici comme là-bas : un chemin local se traite par le même chemin de
-        code qu'un alias SSH, la seule différence étant l'enveloppe `ssh`.
-        Rien de la charge n'entre dans un argument.
+        Rend vrai quand le bloc a réussi ; un échec imprime le début de
+        l'erreur. L'exécution passe par `_cible_executer`
+        (`erplibre_target_menu.py`), le même chemin que la sonde de la pose.
         """
-        argv = (
-            ["ssh", "-o", "BatchMode=yes", cible.alias, bloc]
-            if cible.alias
-            else ["bash", "-c", bloc]
-        )
-        try:
-            res = subprocess.run(
-                argv,
-                input=entree,
-                capture_output=True,
-                text=True,
-                timeout=120,
-                env=self._qemu_c_env(),
-            )
-        except (OSError, subprocess.SubprocessError) as souci:
-            print(f"  ⛔ {souci}")
-            return False
-        if res.returncode != 0:
-            print(f"  ⛔ {res.stderr.strip()[:200]}")
+        code, _, erreur = self._cible_executer(cible, bloc, entree)
+        if code != 0:
+            print(f"  ⛔ {erreur.strip()[:200]}")
             return False
         return True
 

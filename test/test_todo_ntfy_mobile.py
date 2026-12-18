@@ -189,7 +189,7 @@ class TestNumbering(unittest.TestCase):
                 "11": "prompt_execute_qemu_cache",
                 "12": "_deploy_asterisk_server",
                 "13": "prompt_execute_vpn",
-                "1": "_deploy_clone_erplibre",
+                "1": "_deploy_erplibre",
             },
         )
         labels = re.findall(r't\(\s*"(Deploy - [^"]+|QEMU cache[^"]+)"', body)

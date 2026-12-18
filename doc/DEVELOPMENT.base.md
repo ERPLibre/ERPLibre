@@ -522,6 +522,48 @@ git remote -v                                  # a private remote, before commit
 ```
 
 <!-- [en] -->
+## Putting an ERPLibre on another machine
+
+TODO › Execute › Deploy › [1] Install ERPLibre - this machine or a host of ~/.ssh/config puts a new ERPLibre on a FREE
+path: a path of this machine, or a host of `~/.ssh/config` reached with ssh in `BatchMode`, so that host must accept a
+key without asking anything. Three methods: clone at a chosen branch then install (`make install_os`, then
+`make install_odoo_18`), copy this checkout then install, or clone only. The copy carries `.git`, unlike
+`make ssh_push`: the install runs `update_manifest_local_dev.sh`, which serves the local repository over `git daemon`
+and resolves its revision with `git symbolic-ref`, and a tree without a repository stops there. It leaves `private/`,
+the virtual environments and the Odoo sources behind.
+
+The path is probed before anything is written, and what was not read counts as occupied: an unreachable host, a
+refused key and a broken link all return an empty output. A non-empty directory is refused, marker or not. Six markers
+name an ERPLibre occupant — `.git`, `.repo`, `.erplibre-version`, `.odoo-version`, `.erplibre-state.json`,
+`script/todo/todo.py` — because a tree pushed by rsync has no repository and a fresh clone has no version files. The
+command is shown, the path must be retyped in full, and the guard is replayed where the write happens.
+
+An ERPLibre already there is not touched by [1]. Deploy › SSH (remote host) › SSH - Install ERPLibre
+(`make ssh_install`) reinstalls in the existing checkout of `SSH_PATH`, and SSH - Sync files (`make ssh_push`) updates
+it with rsync, without `.git/` and `private/`.
+
+<!-- [fr] -->
+## Poser un ERPLibre sur une autre machine
+
+TODO › Exécution › Déployer › [1] Installer ERPLibre - cette machine ou un hôte de ~/.ssh/config pose un ERPLibre neuf
+sur un chemin LIBRE : un chemin de cette machine, ou un hôte de `~/.ssh/config` atteint par ssh en `BatchMode`, si bien
+que cet hôte doit accepter une clé sans rien demander. Trois méthodes : cloner à la branche voulue puis installer
+(`make install_os`, puis `make install_odoo_18`), copier ce checkout puis installer, ou cloner seulement. La copie
+emporte `.git`, contrairement à `make ssh_push` : l'installation lance `update_manifest_local_dev.sh`, qui sert le dépôt
+local par `git daemon` et résout sa révision par `git symbolic-ref`, et un arbre sans dépôt s'y arrête. Elle laisse
+`private/`, les environnements virtuels et les sources d'Odoo derrière elle.
+
+Le chemin est sondé avant toute écriture, et ce qui n'a pas été lu compte pour occupé : un hôte injoignable, une clé
+refusée et un lien coupé rendent tous une sortie vide. Un répertoire non vide est refusé, marqueur ou non. Six marqueurs
+nomment un occupant ERPLibre — `.git`, `.repo`, `.erplibre-version`, `.odoo-version`, `.erplibre-state.json`,
+`script/todo/todo.py` — parce qu'un arbre poussé par rsync n'a pas de dépôt et qu'un clone frais n'a pas les fichiers de
+version. La commande s'affiche, le chemin doit être retapé en entier, et la garde est rejouée là où l'écriture a lieu.
+
+Un ERPLibre déjà là n'est pas touché par [1]. Déployer › SSH (hôte distant) › SSH - Installer ERPLibre
+(`make ssh_install`) réinstalle dans le checkout existant de `SSH_PATH`, et SSH - Synchroniser les fichiers
+(`make ssh_push`) le met à jour par rsync, sans `.git/` ni `private/`.
+
+<!-- [en] -->
 ## Remove auto_install from an addons repository
 
 Set every `auto_install` to False in the modules of addons repositories. TODO › Execute › Analyse module › Disable

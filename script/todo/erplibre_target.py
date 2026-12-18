@@ -5,7 +5,12 @@
 
 Le module DÉCIDE et FABRIQUE : il rend un verdict sur un chemin et le bloc
 shell qui poserait l'installation. Il n'exécute rien et n'ouvre aucune
-socket — c'est le menu qui lance, après avoir montré la commande.
+socket — c'est le menu `Exécuter › Déployer › ERPLibre`
+(`erplibre_target_menu.py`) qui lance, après avoir montré la commande.
+
+Il ne dépend ni du CLI ni du paquet assistant : la pose d'un ERPLibre n'a
+rien d'une IA, et le transfert de la configuration IA
+(`assistant/transfert.py`) l'importe, jamais l'inverse.
 
 **Une installation déjà là n'est jamais écrasée.** Le chemin est sondé AVANT
 toute écriture, et ce qui n'a pas été lu compte pour OCCUPÉ : une sonde muette
@@ -19,8 +24,10 @@ pas encore ses fichiers de version, qui s'écrivent en dernier, et un clone
 frais n'a que son dépôt. `MARQUEURS` en lit six, et un seul trouvé nomme
 l'occupant.
 
-**Les deux poses ne posent pas la même chose.** Le clone donne à la cible son
-propre dépôt, à la branche demandée ; la copie lui donne l'arbre d'ici. La
+**Les poses ne posent pas la même chose.** Le clone donne à la cible son
+propre dépôt, à la branche demandée ; la copie lui donne l'arbre d'ici. Le
+clone seul s'arrête au dépôt, sans aucun `make` : l'installation reste à
+lancer là-bas, à la main ou plus tard. La
 copie EMPORTE `.git`, contrairement à `make ssh_push` : l'installation lance
 `update_manifest_local_dev.sh`, qui sert le dépôt local par `git daemon` et
 résout sa révision par `git symbolic-ref`. Un arbre sans dépôt s'y arrête sur
@@ -269,11 +276,13 @@ def etat_local(path, *, exists=None, listdir=None) -> str:
     return OCCUPE if contenu else LIBRE
 
 
-def bloc_clone(path, *, git_url, branche=BRANCHE_DEFAUT, cible_make) -> str:
+def bloc_clone(path, *, git_url, branche=BRANCHE_DEFAUT, cible_make=None) -> str:
     """Le bloc shell qui clone puis installe, et qui refuse un chemin occupé.
 
     `git_url` et `cible_make` arrivent par argument : leurs valeurs vivent sur
-    la classe TODO, que ce paquet n'importe pas.
+    la classe TODO, que ce module n'importe pas. Sans `cible_make`, le bloc
+    s'arrête au clone et ne lance aucun `make` — la méthode « cloner
+    seulement ».
 
     La garde est REJOUÉE ici, après l'avoir été à l'écran. Entre les deux, le
     temps de lire une commande et de retaper un chemin, et le shell est le
@@ -282,11 +291,16 @@ def bloc_clone(path, *, git_url, branche=BRANCHE_DEFAUT, cible_make) -> str:
     Les suites sont groupées par accolades : « cmd && a; b » ne lie que le
     premier maillon, et b tournerait quand même après un clone échoué.
     """
-    return (
+    clone = (
         f"{_garde_shell(path)}; "
         f'mkdir -p "$(dirname "$p")" && '
         f"git clone --branch {shlex.quote(branche)} "
-        f'{shlex.quote(git_url)} "$p" && '
+        f'{shlex.quote(git_url)} "$p"'
+    )
+    if not cible_make:
+        return clone
+    return (
+        f"{clone} && "
         f'{{ cd "$p" && make install_os && make {shlex.quote(cible_make)}; }}'
     )
 
@@ -361,86 +375,3 @@ def _pente(chemin) -> str:
     cran, et l'installation ne trouve plus son Makefile.
     """
     return chemin if chemin.endswith("/") else f"{chemin}/"
-
-
-# ----------------------------------------------------------------------
-# Le transfert de la configuration LLM
-
-
-def payload_serveurs(serveurs) -> list:
-    """Les serveurs à écrire chez la cible, sous la forme que `servers` lit.
-
-    La poignée n'y est pas : elle se rattribue au chargement, et un rang figé
-    survivrait à la suppression d'un voisin.
-    """
-    return [
-        {
-            "label": s.label,
-            "host": s.host,
-            "port": s.port,
-            "software": s.software,
-            "model": s.model,
-            "hosting": s.hosting,
-            "secret_ref": s.secret_ref,
-        }
-        for s in serveurs
-    ]
-
-
-def bloc_ecrire_config(path, keys) -> str:
-    """Le shell qui écrit une section de configuration chez la cible.
-
-    La charge arrive par l'ENTRÉE STANDARD et jamais par la ligne de
-    commande : elle porte des adresses, et une ligne de commande se lit dans
-    un journal comme dans la table des processus de la machine.
-
-    L'écriture passe par `set_config_value`, et par lui seul : il vise le
-    seul des trois fichiers fusionnés qui soit gitignored, il crée son
-    répertoire en 0700 et son fichier en 0600, et il écrit atomiquement. Un
-    `>` de shell ferait les trois autrement, et le mauvais des trois fichiers
-    est celui que le dépôt suit.
-
-    La section est REMPLACÉE et non étendue : la fusion des listes concatène,
-    et deux poses successives numéroteraient des doublons.
-    """
-    programme = (
-        "import json,sys;"
-        "from script.config.config_file import ConfigFile;"
-        f"ConfigFile().set_config_value({list(keys)!r},"
-        "json.load(sys.stdin))"
-    )
-    return (
-        f"cd {chemin_shell(path)} && "
-        f".venv.erplibre/bin/python -c {shlex.quote(programme)}"
-    )
-
-
-def bloc_commandes_claude(path, gabarits) -> str:
-    """Le shell qui pose les commandes Claude Code depuis le clone de la CIBLE.
-
-    Rien de `~/.claude` d'ici ne part : les gabarits viennent du dépôt que la
-    cible vient de recevoir, donc à la version qu'elle exécute, et sans le nom
-    ni le courriel de l'opérateur d'ici, que les gabarits d'ici portent déjà
-    substitués.
-
-    `gabarits` est la table (nom, fichier) que le CLI porte déjà. Un nom qui
-    ne serait pas un identifiant nu est ÉCARTÉ : la destination laisse le
-    tilde hors des guillemets pour que le shell de là-bas le développe, et
-    ce qui n'est pas cité doit alors être sûr par construction.
-    """
-    racine = chemin_shell(path)
-    lignes = ["mkdir -p ~/.claude/commands"]
-    for nom, fichier in gabarits:
-        if not _nu(nom):
-            continue
-        source = shlex.quote(f"conf/{fichier}")
-        lignes.append(f"cp -f {racine}/{source} ~/.claude/commands/{nom}.md")
-    # « && » et non « ; » : chaîné par point-virgule, le bloc rend le code du
-    # DERNIER `cp` seul, et un échec au milieu se rapporterait comme un succès.
-    return " && ".join(lignes)
-
-
-def _nu(nom) -> bool:
-    """Vrai quand ce nom ne porte que des lettres, des chiffres et des
-    soulignés, et peut donc entrer non cité dans un chemin."""
-    return bool(nom) and all(c.isalnum() or c == "_" for c in str(nom))
