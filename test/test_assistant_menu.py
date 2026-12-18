@@ -1504,6 +1504,483 @@ class LaSuppressionDUnServeurNEnRetireQuUn(unittest.TestCase):
         self.assertIn("198.51.100.1:8080", rendu)
 
 
+class LaPurgeDesServeursMuets(unittest.TestCase):
+    """Assistant › IA › LLM › Serveurs › Purger les serveurs injoignables.
+
+    La sonde et l'écriture du registre sont remplacées : rien ne part sur le
+    réseau, et seul ce que reçoit `save` est lu.
+    """
+
+    def _serveurs(self):
+        from dataclasses import replace
+
+        from script.todo.assistant import servers as llm_servers
+
+        def serveur(handle, host, port, software="ollama"):
+            return llm_servers.Server(
+                handle=handle,
+                label=f"{software} {host}",
+                host=host,
+                port=port,
+                software=software,
+                model="",
+                hosting="local",
+                secret_ref="",
+            )
+
+        return [
+            serveur("server-1", "198.51.100.1", 11434),
+            serveur("server-2", "198.51.100.2", 8080, "vllm"),
+            # Même hôte:port que le deuxième, un autre modèle : deux usages
+            # d'une même adresse, et non un doublon.
+            replace(serveur("server-3", "198.51.100.2", 8080, "vllm"), model="autre"),
+            serveur("server-4", "198.51.100.3", 52415, "exo"),
+        ]
+
+    def _purger(
+        self, vivants, reponses=("o",), courant=None, connus=None, catalogues=None
+    ):
+        """Rend (restants sauvés ou None, couples sondés, réglages, sortie).
+
+        `catalogues` donne, par couple hôte:port, les modèles annoncés ; un
+        couple absent ne laisse rien lire.
+        """
+        from types import SimpleNamespace
+
+        from script.todo.assistant import discover as llm_disc
+        from script.todo.assistant import fingerprint as llm_fp
+        from script.todo.todo import TODO
+
+        catalogues = catalogues or {}
+
+        todo = TODO()
+        todo._llm_state()["serveur"] = courant
+        reponses = list(reponses)
+        gardes, sondes = {}, {}
+
+        def sweep(jobs, **kw):
+            sondes["jobs"], sondes["reglages"] = list(jobs), kw
+            return [job for job in jobs if job in vivants]
+
+        self.invites = []
+
+        def repondre(invite, *a, **kw):
+            self.invites.append(invite)
+            return reponses.pop(0)
+
+        sorti = []
+        with (
+            patch.object(llm_disc, "sweep", side_effect=sweep),
+            patch.object(
+                llm_fp,
+                "collect",
+                side_effect=lambda host, port, **kw: (
+                    {"couple": (host, port)} if (host, port) in catalogues else {}
+                ),
+            ),
+            patch.object(
+                llm_fp,
+                "identify",
+                side_effect=lambda corps, **kw: SimpleNamespace(
+                    models=tuple(catalogues[corps["couple"]])
+                ),
+            ),
+            patch("click.prompt", side_effect=repondre),
+            patch(
+                "script.todo.assistant.servers.save",
+                side_effect=lambda restants, **kw: gardes.setdefault(
+                    "restants", list(restants)
+                ),
+            ),
+            patch(
+                "builtins.print",
+                side_effect=lambda *a, **k: sorti.append(" ".join(map(str, a))),
+            ),
+        ):
+            todo._llm_purge_servers(connus or self._serveurs())
+        self.assertEqual([], reponses)
+        self.todo = todo
+        return gardes.get("restants"), sondes, "\n".join(sorti)
+
+    def test_seuls_les_muets_partent_et_les_poignees_se_renumerotent(self):
+        restants, _, sortie = self._purger({("198.51.100.2", 8080)})
+        self.assertEqual(
+            [("server-1", "198.51.100.2"), ("server-2", "198.51.100.2")],
+            [(s.handle, s.host) for s in restants],
+        )
+        self.assertIn("198.51.100.1:11434", sortie)
+        self.assertIn("198.51.100.3:52415", sortie)
+        self.assertIn(t("Servers removed: %s") % 2, sortie)
+
+    def test_un_couple_partage_n_est_sonde_qu_une_fois(self):
+        _, sondes, _ = self._purger(set(), reponses=("n",))
+        self.assertEqual(3, len(sondes["jobs"]))
+
+    def test_le_delai_ne_descend_pas_sous_celui_de_la_purge(self):
+        """Le délai du balayage, 0,3 s, ferait passer un serveur lent pour
+        mort ; une préférence plus longue est gardée."""
+        from script.todo import assistant_menu as menu
+        from script.todo.todo import TODO
+
+        _, sondes, _ = self._purger(set(), reponses=("n",))
+        self.assertEqual(menu.PURGE_DELAI, sondes["reglages"]["timeout"])
+        with patch.object(TODO, "_llm_sweep_tuning", return_value={"timeout": 9.0}):
+            _, sondes, _ = self._purger(set(), reponses=("n",))
+        self.assertEqual(9.0, sondes["reglages"]["timeout"])
+
+    def test_refuser_ne_retire_rien(self):
+        restants, _, sortie = self._purger(set(), reponses=("n",))
+        self.assertIsNone(restants)
+        self.assertIn(t("Cancelled."), sortie)
+
+    def test_tous_repondent_rien_a_confirmer(self):
+        tous = {
+            ("198.51.100.1", 11434),
+            ("198.51.100.2", 8080),
+            ("198.51.100.3", 52415),
+        }
+        restants, _, sortie = self._purger(tous, reponses=())
+        self.assertIsNone(restants)
+        self.assertIn(t("Every server answers, as listed."), sortie)
+
+    def test_un_doublon_qui_repond_part_et_le_premier_reste(self):
+        from dataclasses import replace
+
+        premier, autre, _, _ = self._serveurs()
+        double = replace(premier, handle="server-3", label="seconde fiche")
+        tous = {("198.51.100.1", 11434), ("198.51.100.2", 8080)}
+        restants, sondes, sortie = self._purger(tous, connus=[premier, autre, double])
+        self.assertEqual([premier.label, autre.label], [s.label for s in restants])
+        self.assertIn(t("Duplicates of an entry kept:"), sortie)
+        self.assertIn("seconde fiche", sortie)
+        self.assertNotIn(t("Not answering:"), sortie)
+        self.assertIn(t("Servers removed: %s") % 1, sortie)
+
+    def test_muets_et_doublons_partent_sous_une_seule_confirmation(self):
+        from dataclasses import replace
+
+        connus = self._serveurs()
+        connus.append(replace(connus[1], handle="server-5", label="bis"))
+        restants, _, sortie = self._purger({("198.51.100.2", 8080)}, connus=connus)
+        self.assertEqual(2, len(restants))
+        self.assertIn(
+            t("Remove the listed servers (%s)?") % 3, sortie + str(self.invites)
+        )
+
+    def test_un_modele_que_le_serveur_n_annonce_plus_part(self):
+        """Un vLLM ne sert qu'un modèle : la fiche de l'ancien est périmée."""
+        from dataclasses import replace
+
+        premier, autre, _, _ = self._serveurs()
+        ancien = replace(autre, handle="server-3", model="ancien:1b")
+        neuf = replace(autre, model="neuf:2b")
+        couple = ("198.51.100.2", 8080)
+        restants, _, sortie = self._purger(
+            {couple}, connus=[neuf, ancien], catalogues={couple: ["neuf:2b"]}
+        )
+        self.assertEqual(["neuf:2b"], [s.model for s in restants])
+        self.assertIn(t("Model no longer announced:"), sortie)
+        self.assertIn(f"({t('announces')} neuf:2b)", sortie)
+
+    def test_latest_et_la_casse_ne_rendent_pas_une_fiche_perimee(self):
+        from dataclasses import replace
+
+        _, autre, _, _ = self._serveurs()
+        couple = ("198.51.100.2", 8080)
+        fiche = replace(autre, model="Llama3")
+        restants, _, sortie = self._purger(
+            {couple},
+            reponses=(),
+            connus=[fiche],
+            catalogues={couple: ["llama3:latest"]},
+        )
+        self.assertIsNone(restants)
+        self.assertIn(t("Every server answers, as listed."), sortie)
+
+    def test_un_catalogue_illisible_ou_une_fiche_sans_modele_restent(self):
+        from dataclasses import replace
+
+        _, autre, _, _ = self._serveurs()
+        lisible = ("198.51.100.2", 8080)
+        illisible = ("198.51.100.9", 8080)
+        connus = [
+            replace(autre, model=""),
+            replace(autre, host="198.51.100.9", model="quelconque"),
+        ]
+        restants, _, _ = self._purger(
+            {lisible, illisible},
+            reponses=(),
+            connus=connus,
+            catalogues={lisible: ["autre-chose"]},
+        )
+        self.assertIsNone(restants)
+
+    def test_un_catalogue_large_garde_un_modele_qui_ne_tourne_pas(self):
+        """exo annonce ce qu'il sait charger : sans instance, la fiche reste."""
+        from dataclasses import replace
+
+        _, autre, _, _ = self._serveurs()
+        couple = ("198.51.100.2", 8080)
+        fiche = replace(autre, software="exo", model="famille/modele-dormant")
+        restants, _, _ = self._purger(
+            {couple},
+            reponses=(),
+            connus=[fiche],
+            catalogues={couple: ["famille/autre", "famille/modele-dormant"]},
+        )
+        self.assertIsNone(restants)
+
+    def test_le_serveur_en_usage_perime_retombe(self):
+        from dataclasses import replace
+
+        _, autre, _, _ = self._serveurs()
+        couple = ("198.51.100.2", 8080)
+        ancien = replace(autre, model="ancien:1b")
+        self._purger(
+            {couple}, courant=ancien, connus=[ancien], catalogues={couple: ["neuf"]}
+        )
+        self.assertIsNone(self.todo._llm_state()["serveur"])
+
+    def test_le_serveur_en_usage_muet_retombe(self):
+        courant = self._serveurs()[0]
+        self._purger({("198.51.100.2", 8080)}, courant=courant)
+        self.assertIsNone(self.todo._llm_state()["serveur"])
+
+    def test_un_serveur_de_session_hors_registre_reste_en_usage(self):
+        """Il n'a pas été sondé : rien ne dit qu'il est muet."""
+        from dataclasses import replace
+
+        courant = replace(self._serveurs()[0], host="127.0.0.1", port=11434)
+        self._purger({("198.51.100.2", 8080)}, courant=courant)
+        self.assertIs(courant, self.todo._llm_state()["serveur"])
+
+    def test_l_entree_suit_supprimer_dans_la_liste_des_serveurs(self):
+        from script.todo.assistant import servers as llm_servers
+        from script.todo.todo import TODO
+
+        connus = self._serveurs()
+        invites = []
+        reponses = [str(len(connus) + 3), "0"]
+
+        def repondre(invite, *a, **kw):
+            invites.append(invite)
+            return reponses.pop(0)
+
+        with (
+            patch.object(llm_servers, "load", return_value=connus),
+            patch.object(TODO, "_llm_purge_servers") as purger,
+            patch("click.prompt", side_effect=repondre),
+            patch("builtins.print"),
+        ):
+            TODO()._llm_servers()
+        purger.assert_called_once_with(connus)
+        self.assertIn(f"[{len(connus) + 3}]", str(invites[0]))
+        self.assertIn(
+            t("Purge unreachable, duplicate or stale servers"), str(invites[0])
+        )
+
+
+class LeRegistreNeSeRemplitPasDeDoublons(unittest.TestCase):
+    """Ni la recherche, ni l'ajout à la main, ni `/model` n'écrivent une
+    entrée que le registre porte déjà (hôte, port, logiciel, modèle).
+
+    Le registre se lit et s'écrit par les deux accesseurs de l'instance,
+    remplacés : rien ne touche un fichier de configuration.
+    """
+
+    ENTREE = {
+        "label": "atelier",
+        "host": "198.51.100.7",
+        "port": 11434,
+        "software": "ollama",
+        "model": "petit-modele:7b",
+        "hosting": "lan",
+        "secret_ref": "",
+    }
+
+    def _todo(self, connus):
+        from script.todo.todo import TODO
+
+        todo = TODO()
+        self.ecrits = {}
+        todo._llm_get_config = lambda keys: [dict(c) for c in connus]
+        todo._llm_set_config = lambda keys, val: self.ecrits.update({"v": val})
+        return todo
+
+    def _empreinte(self, modele="petit-modele:7b"):
+        from script.todo.assistant import fingerprint as llm_fp
+
+        return llm_fp.Fingerprint("ollama", "", (modele,), frozenset(), ())
+
+    def _garder(self, todo, trouves):
+        sorti = []
+        with (
+            patch("click.prompt", return_value="o"),
+            patch(
+                "builtins.print",
+                side_effect=lambda *a, **k: sorti.append(" ".join(map(str, a))),
+            ),
+        ):
+            todo._llm_keep(trouves)
+        return "\n".join(sorti)
+
+    def test_la_recherche_ne_regarde_pas_ce_qui_est_deja_connu(self):
+        todo = self._todo([self.ENTREE])
+        sortie = self._garder(todo, [("198.51.100.7", 11434, self._empreinte())])
+        self.assertEqual({}, self.ecrits)
+        self.assertIn(f"1 {t('already known')}", sortie)
+
+    def test_un_serveur_touche_deux_fois_n_entre_qu_une_fois(self):
+        todo = self._todo([self.ENTREE])
+        neuf = ("198.51.100.8", 8080, self._empreinte("autre:1b"))
+        self._garder(todo, [neuf, neuf])
+        self.assertEqual(
+            [("198.51.100.7", 11434), ("198.51.100.8", 8080)],
+            [(e["host"], e["port"]) for e in self.ecrits["v"]],
+        )
+
+    def test_un_serveur_derriere_un_tunnel_se_classe_par_son_relais(self):
+        """L'adresse locale d'un tunnel est la boucle locale ; ce qui y part
+        ressort chez le relais. Le classer « loopback » retirait la retape
+        d'un tiers et le refus de la porte de contexte."""
+        from script.todo.assistant.discover import Forward
+
+        tunnel = Forward(
+            alias="azurite.invalid",
+            bind="127.0.0.1",
+            local_port=49731,
+            host="127.0.0.1",
+            port=8000,
+            # Ni locale ni privée pour `ipaddress`, contrairement aux plages
+            # de documentation : c'est l'adresse d'un tiers.
+            relais="192.88.99.1",
+        )
+        todo = self._todo([])
+        with (
+            patch("click.prompt", return_value="o"),
+            patch("builtins.print"),
+        ):
+            todo._llm_keep(
+                [
+                    ("127.0.0.1", 49731, self._empreinte()),
+                    ("127.0.0.1", 11434, self._empreinte("x:1b")),
+                ],
+                declares=[tunnel],
+            )
+        self.assertEqual(
+            {49731: "global", 11434: "loopback"},
+            {e["port"]: e["hosting"] for e in self.ecrits["v"]},
+        )
+
+    @staticmethod
+    def _tunnel_vers_un_tiers(local_port=11434):
+        from script.todo.assistant.discover import Forward
+
+        return Forward(
+            alias="azurite.invalid",
+            bind="127.0.0.1",
+            local_port=local_port,
+            host="127.0.0.1",
+            port=11434,
+            relais="192.88.99.1",
+        )
+
+    def _courant_sans_registre(self, tunnels):
+        todo = self._todo([])
+        todo._llm_state()["tunnels"] = tunnels
+        sonde = [(11434, self._empreinte())]
+        with (
+            patch.object(todo_module.TODO, "_llm_probe_loopback", lambda _s: sonde),
+            patch.object(
+                todo_module.TODO,
+                "_llm_tunnels",
+                side_effect=AssertionError("aucun ssh -G pendant un affichage"),
+            ),
+        ):
+            return todo._llm_current()
+
+    def test_sans_registre_la_boucle_d_un_tunnel_lu_se_classe_par_lui(self):
+        """Le serveur offert par la boucle locale, quand le registre est vide,
+        est l'extrémité d'un tunnel déjà lu : il se classe par son relais."""
+        courant = self._courant_sans_registre([self._tunnel_vers_un_tiers()])
+        self.assertEqual("global", courant.hosting)
+
+    def test_sans_registre_ni_tunnels_lus_la_boucle_reste_locale(self):
+        self.assertEqual("loopback", self._courant_sans_registre(None).hosting)
+        autre = self._courant_sans_registre([self._tunnel_vers_un_tiers(49731)])
+        self.assertEqual("loopback", autre.hosting)
+
+    def test_l_ajout_a_la_main_d_une_extremite_de_tunnel(self):
+        from script.todo.assistant import fingerprint as llm_fp
+
+        todo = self._todo([])
+        reponses = ["127.0.0.1", "11434", "par le tunnel"]
+        with (
+            patch("click.prompt", side_effect=lambda *a, **kw: reponses.pop(0)),
+            patch.object(llm_fp, "collect", return_value={}),
+            patch.object(llm_fp, "identify", return_value=self._empreinte()),
+            patch.object(
+                todo_module.TODO,
+                "_llm_tunnels",
+                lambda _s: [self._tunnel_vers_un_tiers()],
+            ),
+            patch("builtins.print"),
+        ):
+            todo._llm_add_server()
+        self.assertEqual(["global"], [e["hosting"] for e in self.ecrits["v"]])
+
+    def test_un_autre_modele_a_la_meme_adresse_reste_distinct(self):
+        todo = self._todo([self.ENTREE])
+        self._garder(todo, [("198.51.100.7", 11434, self._empreinte("autre:1b"))])
+        self.assertEqual(2, len(self.ecrits["v"]))
+
+    def test_l_ajout_a_la_main_d_un_serveur_connu_n_ecrit_rien(self):
+        from script.todo.assistant import fingerprint as llm_fp
+
+        todo = self._todo([self.ENTREE])
+        reponses = ["198.51.100.7", "11434", "un autre nom"]
+        sorti = []
+        with (
+            patch("click.prompt", side_effect=lambda *a, **kw: reponses.pop(0)),
+            patch.object(llm_fp, "collect", return_value={}),
+            patch.object(llm_fp, "identify", return_value=self._empreinte()),
+            patch(
+                "builtins.print",
+                side_effect=lambda *a, **k: sorti.append(" ".join(map(str, a))),
+            ),
+        ):
+            todo._llm_add_server()
+        self.assertEqual({}, self.ecrits)
+        self.assertIn(t("Already known: %s") % "atelier", "\n".join(sorti))
+
+    def test_model_ne_duplique_pas_une_entree_qui_porte_deja_le_modele(self):
+        from script.todo.assistant import servers as llm_servers
+
+        autre = dict(self.ENTREE, model="autre:1b")
+        todo = self._todo([self.ENTREE, autre])
+        choisi = llm_servers.load(get_config=todo._llm_get_config)[0]
+        todo._llm_remember_model(replace_model(choisi, "autre:1b"))
+        self.assertEqual({}, self.ecrits)
+
+    def test_model_ne_change_que_l_entree_en_usage(self):
+        from script.todo.assistant import servers as llm_servers
+
+        autre = dict(self.ENTREE, model="autre:1b")
+        todo = self._todo([self.ENTREE, autre])
+        en_usage = llm_servers.load(get_config=todo._llm_get_config)[1]
+        todo._llm_remember_model(replace_model(en_usage, "troisieme:3b"))
+        self.assertEqual(
+            ["petit-modele:7b", "troisieme:3b"],
+            [e["model"] for e in self.ecrits["v"]],
+        )
+
+
+def replace_model(serveur, modele):
+    from dataclasses import replace
+
+    return replace(serveur, model=modele)
+
+
 class LesRangsDuCatalogueGptNeSeVolentPas(unittest.TestCase):
     """Les entrées du catalogue se désignent par une LETTRE.
 
@@ -1872,118 +2349,6 @@ class LesTunnelsDansLeBalayage(unittest.TestCase):
             "azurite.invalid · exo",
             TODO._llm_found_label("azurite.invalid", "127.0.0.1", 49731, muet),
         )
-
-
-class LesTunnelsClassentLeServeurGarde(unittest.TestCase):
-    """Un serveur gardé à travers un tunnel se classe par ce qu'il joint.
-
-    Le registre se lit et s'écrit par les deux accesseurs de l'instance,
-    remplacés : rien ne touche un fichier de configuration.
-    """
-
-    def _todo(self, connus):
-        from script.todo.todo import TODO
-
-        todo = TODO()
-        self.ecrits = {}
-        todo._llm_get_config = lambda keys: [dict(c) for c in connus]
-        todo._llm_set_config = lambda keys, val: self.ecrits.update({"v": val})
-        return todo
-
-    def _empreinte(self, modele="petit-modele:7b"):
-        from script.todo.assistant import fingerprint as llm_fp
-
-        return llm_fp.Fingerprint("ollama", "", (modele,))
-
-    def test_un_serveur_derriere_un_tunnel_se_classe_par_son_relais(self):
-        """L'adresse locale d'un tunnel est la boucle locale ; ce qui y part
-        ressort chez le relais. Le classer « loopback » retirait la retape
-        d'un tiers et le refus de la porte de contexte."""
-        from script.todo.assistant.discover import Forward
-
-        tunnel = Forward(
-            alias="azurite.invalid",
-            bind="127.0.0.1",
-            local_port=49731,
-            host="127.0.0.1",
-            port=8000,
-            # Ni locale ni privée pour `ipaddress`, contrairement aux plages
-            # de documentation : c'est l'adresse d'un tiers.
-            relais="192.88.99.1",
-        )
-        todo = self._todo([])
-        with (
-            patch("click.prompt", return_value="o"),
-            patch("builtins.print"),
-        ):
-            todo._llm_keep(
-                [
-                    ("127.0.0.1", 49731, self._empreinte()),
-                    ("127.0.0.1", 11434, self._empreinte("x:1b")),
-                ],
-                declares=[tunnel],
-            )
-        self.assertEqual(
-            {49731: "global", 11434: "loopback"},
-            {e["port"]: e["hosting"] for e in self.ecrits["v"]},
-        )
-
-    @staticmethod
-    def _tunnel_vers_un_tiers(local_port=11434):
-        from script.todo.assistant.discover import Forward
-
-        return Forward(
-            alias="azurite.invalid",
-            bind="127.0.0.1",
-            local_port=local_port,
-            host="127.0.0.1",
-            port=11434,
-            relais="192.88.99.1",
-        )
-
-    def _courant_sans_registre(self, tunnels):
-        todo = self._todo([])
-        todo._llm_state()["tunnels"] = tunnels
-        sonde = [(11434, self._empreinte())]
-        with (
-            patch.object(todo_module.TODO, "_llm_probe_loopback", lambda _s: sonde),
-            patch.object(
-                todo_module.TODO,
-                "_llm_tunnels",
-                side_effect=AssertionError("aucun ssh -G pendant un affichage"),
-            ),
-        ):
-            return todo._llm_current()
-
-    def test_sans_registre_la_boucle_d_un_tunnel_lu_se_classe_par_lui(self):
-        """Le serveur offert par la boucle locale, quand le registre est vide,
-        est l'extrémité d'un tunnel déjà lu : il se classe par son relais."""
-        courant = self._courant_sans_registre([self._tunnel_vers_un_tiers()])
-        self.assertEqual("global", courant.hosting)
-
-    def test_sans_registre_ni_tunnels_lus_la_boucle_reste_locale(self):
-        self.assertEqual("loopback", self._courant_sans_registre(None).hosting)
-        autre = self._courant_sans_registre([self._tunnel_vers_un_tiers(49731)])
-        self.assertEqual("loopback", autre.hosting)
-
-    def test_l_ajout_a_la_main_d_une_extremite_de_tunnel(self):
-        from script.todo.assistant import fingerprint as llm_fp
-
-        todo = self._todo([])
-        reponses = ["127.0.0.1", "11434", "par le tunnel"]
-        with (
-            patch("click.prompt", side_effect=lambda *a, **kw: reponses.pop(0)),
-            patch.object(llm_fp, "collect", return_value={}),
-            patch.object(llm_fp, "identify", return_value=self._empreinte()),
-            patch.object(
-                todo_module.TODO,
-                "_llm_tunnels",
-                lambda _s: [self._tunnel_vers_un_tiers()],
-            ),
-            patch("builtins.print"),
-        ):
-            todo._llm_add_server()
-        self.assertEqual(["global"], [e["hosting"] for e in self.ecrits["v"]])
 
 
 class LeModeleServiEtLeModeleAnnonce(unittest.TestCase):

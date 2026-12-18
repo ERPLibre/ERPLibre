@@ -93,6 +93,11 @@ LARGEUR = 70
 # Le plafond évite de frapper tous les ports d'un même hôte en même temps.
 PARALLELE_EMPREINTES = 8
 
+# Le délai d'une connexion pour la purge des serveurs muets. Celui du balayage,
+# 0,3 s, est taillé pour un réseau local : un serveur distant lent y passerait
+# pour mort, et la purge retire ce qu'elle croit mort.
+PURGE_DELAI = 2.0
+
 # Le nombre de séances qu'on propose de reprendre. Une liste sans fin oblige
 # à défiler pour atteindre « nouvelle conversation », qui est en tête, et les
 # séances anciennes se retrouvent par leur fichier plutôt que par ce menu.
@@ -405,17 +410,24 @@ class AssistantMenuMixin:
         Un choix explicite mérite de survivre au menu, mais tout serveur en
         usage n'est pas un serveur enregistré : le repli distant n'en est pas
         un, et celui qu'offre la sonde de la boucle locale non plus. On ne
-        touche donc que l'entrée dont l'hôte ET le port correspondent, et on
+        touche donc qu'une entrée dont l'hôte ET le port correspondent, et on
         n'en crée aucune.
         """
         connus = llm_servers.load(get_config=self._llm_get_config)
-        touche = False
-        for rang, connu in enumerate(connus):
-            if connu.host == serveur.host and connu.port == serveur.port:
-                connus[rang] = replace(connu, model=serveur.model)
-                touche = True
-        if not touche:
+        rangs = [
+            rang
+            for rang, connu in enumerate(connus)
+            if connu.host == serveur.host and connu.port == serveur.port
+        ]
+        if not rangs:
             return
+        # Une entrée qui porte déjà ce modèle suffit. Sinon une SEULE entrée
+        # change, celle de la poignée en usage si elle est là : réécrire
+        # toutes celles de l'adresse en ferait des doublons exacts.
+        if any(connus[rang].model == serveur.model for rang in rangs):
+            return
+        rang = next((r for r in rangs if connus[r].handle == serveur.handle), rangs[0])
+        connus[rang] = replace(connus[rang], model=serveur.model)
         llm_servers.save(
             llm_servers.assign_handles(connus),
             set_config=self._llm_set_config,
@@ -1385,6 +1397,13 @@ class AssistantMenuMixin:
             choices.append({"section": t("Server")})
             choices.append({"prompt_description": t("Add a server by hand")})
             choices.append({"prompt_description": t("Delete a server")})
+            choices.append(
+                {
+                    "prompt_description": t(
+                        "Purge unreachable, duplicate or stale servers"
+                    )
+                }
+            )
             try:
                 status = click.prompt(self.fill_help_info(choices))
             except (KeyboardInterrupt, click.exceptions.Abort):
@@ -1406,6 +1425,9 @@ class AssistantMenuMixin:
                 connus = llm_servers.load(get_config=self._llm_get_config)
             elif rang == len(connus) + 2:
                 self._llm_delete_server(connus)
+                connus = llm_servers.load(get_config=self._llm_get_config)
+            elif rang == len(connus) + 3:
+                self._llm_purge_servers(connus)
                 connus = llm_servers.load(get_config=self._llm_get_config)
             else:
                 print(t("Command not found !"))
@@ -1431,23 +1453,175 @@ class AssistantMenuMixin:
             print(f"⚠ {t('Answered, not identified')}")
         label = click.prompt(t("Name for this server")).strip() or host
         connus = llm_servers.load(get_config=self._llm_get_config)
-        connus.append(
-            llm_servers.Server(
-                handle="",
-                label=label,
-                host=host,
-                port=port,
-                software=empreinte.software or "",
-                model=self._llm_default_model(empreinte),
-                hosting=self._llm_hebergement(host, port, lire_tunnels=True),
-                secret_ref="",
-            )
+        neuf = llm_servers.Server(
+            handle="",
+            label=label,
+            host=host,
+            port=port,
+            software=empreinte.software or "",
+            model=self._llm_default_model(empreinte),
+            hosting=self._llm_hebergement(host, port, lire_tunnels=True),
+            secret_ref="",
         )
+        deja = self._llm_already_known(connus, neuf)
+        if deja is not None:
+            print(f"{MARQUE['ok']} {t('Already known: %s') % deja.label}")
+            return
+        connus.append(neuf)
         llm_servers.save(
             llm_servers.assign_handles(connus),
             set_config=self._llm_set_config,
         )
         print(f"✅ {label}")
+
+    @staticmethod
+    def _llm_already_known(connus, serveur):
+        """L'entrée de `connus` qui est déjà `serveur`, ou `None`.
+
+        L'identité est celle du registre — hôte, port, logiciel, modèle —, si
+        bien qu'un même serveur retenu avec un autre modèle reste distinct.
+        """
+        cle = llm_servers.identity(serveur)
+        return next((c for c in connus if llm_servers.identity(c) == cle), None)
+
+    def _llm_purge_servers(self, connus):
+        """Retirer d'un coup les serveurs dont le port n'accepte plus rien.
+
+        La sonde est une connexion TCP, comme celle du balayage : un serveur
+        TLS y répond aussi bien qu'un serveur en clair, là où une lecture
+        HTTP le compterait mort. Un couple hôte:port porté par plusieurs
+        fiches n'est frappé qu'une fois. Les muets s'affichent AVANT la
+        confirmation : un tunnel SSH fermé ou une machine éteinte rendent le
+        même silence qu'un serveur disparu, et seul l'opérateur les
+        distingue.
+
+        Les doublons partent avec eux, sous la même confirmation : parmi les
+        serveurs qui répondent, la première entrée de chaque identité reste
+        (`servers.deduplicate`).
+
+        Part aussi la fiche dont le serveur ne LISTE plus le modèle. C'est le
+        catalogue qui fait foi, pas ce qui tourne : exo annonce tout ce qu'il
+        sait charger, si bien qu'une fiche exo sans instance reste. Une fiche
+        sans modèle, ou dont le serveur ne laisse pas lire sa liste, reste :
+        une liste illisible n'est pas une liste vide.
+        """
+        from script.todo.assistant import discover as llm_disc
+
+        couples = list(dict.fromkeys((s.host, s.port) for s in connus))
+        combien = self._llm_count(len(couples), "server", "servers")
+        print(f"🔎 {combien} · {t('Ctrl+C interrupts')}", flush=True)
+        reglages = self._llm_sweep_tuning()
+        reglages["timeout"] = max(reglages.get("timeout", 0.0), PURGE_DELAI)
+        try:
+            touches = set(
+                llm_disc.sweep(couples, on_event=self._llm_sweep_printer(), **reglages)
+            )
+        except KeyboardInterrupt:
+            print(f"\n⏹ {t('answer interrupted')}")
+            return
+        muets = [s for s in connus if (s.host, s.port) not in touches]
+        vivants = [s for s in connus if (s.host, s.port) in touches]
+        restants = llm_servers.deduplicate(vivants)
+        doublons = [s for s in vivants if not any(s is r for r in restants)]
+        catalogues = self._llm_catalogues({(s.host, s.port) for s in restants})
+        if catalogues is None:
+            return
+        perimes = [
+            s
+            for s in restants
+            if s.model
+            and catalogues.get((s.host, s.port))
+            and not self._llm_announced(s.model, catalogues[(s.host, s.port)])
+        ]
+        restants = [s for s in restants if not any(s is p for p in perimes)]
+        if not muets and not doublons and not perimes:
+            print(f"{MARQUE['ok']} {t('Every server answers, as listed.')}")
+            return
+        for titre, liste in (
+            (t("Not answering:"), muets),
+            (t("Duplicates of an entry kept:"), doublons),
+            (t("Model no longer announced:"), perimes),
+        ):
+            if not liste:
+                continue
+            print(titre)
+            for serveur in liste:
+                annonce = ""
+                if serveur in perimes:
+                    noms = catalogues[(serveur.host, serveur.port)]
+                    suite = ", …" if len(noms) > 3 else ""
+                    annonce = f"  ({t('announces')} {', '.join(noms[:3])}{suite})"
+                print(
+                    f"  {MARQUE['no']} {serveur.label}"
+                    f"  ({serveur.host}:{serveur.port})"
+                    f" — {self._llm_label(serveur)}{annonce}"
+                )
+        retires = len(muets) + len(doublons) + len(perimes)
+        try:
+            reponse = click.prompt(
+                f"{t('Remove the listed servers (%s)?') % retires} (o/N)",
+                default="n",
+                show_default=False,
+            )
+        except (KeyboardInterrupt, click.exceptions.Abort):
+            print()
+            return
+        if not self._is_yes(reponse):
+            print(t("Cancelled."))
+            return
+        llm_servers.save(
+            llm_servers.assign_handles(restants),
+            set_config=self._llm_set_config,
+        )
+        # Le serveur en usage ne retombe que s'il était parmi les retirés pour
+        # silence ou pour modèle périmé : un serveur de session absent du
+        # registre n'a pas été sondé, et un doublon retiré laisse son jumeau.
+        state = self._llm_state()
+        courant = state.get("serveur")
+        muets_couples = {(s.host, s.port) for s in muets}
+        perimes_ids = {llm_servers.identity(s) for s in perimes}
+        if courant is not None and (
+            (courant.host, courant.port) in muets_couples
+            or llm_servers.identity(courant) in perimes_ids
+        ):
+            state["serveur"] = None
+        print(f"✅ {t('Servers removed: %s') % retires}")
+
+    def _llm_catalogues(self, couples):
+        """Le catalogue de chaque couple hôte:port, lu en parallèle.
+
+        Rend {couple: noms annoncés}, un tuple vide pour un serveur qui ne
+        laisse rien lire, ou `None` si l'opérateur interrompt la lecture.
+        """
+        couples = sorted(couples)
+
+        def lire(couple):
+            corps = llm_fp.collect(*couple, budget=2.0)
+            if not corps:
+                return ()
+            return tuple(llm_fp.identify(corps, port=couple[1], host=couple[0]).models)
+
+        with ThreadPoolExecutor(max_workers=PARALLELE_EMPREINTES) as pool:
+            try:
+                return dict(zip(couples, pool.map(lire, couples)))
+            except KeyboardInterrupt:
+                pool.shutdown(cancel_futures=True)
+                print(f"\n⏹ {t('answer interrupted')}")
+                return None
+
+    @staticmethod
+    def _llm_announced(modele, catalogue):
+        """Vrai si `modele` figure au catalogue, casse et « :latest » ignorés.
+
+        Ollama nomme « llama3 » et « llama3:latest » le même modèle : sans
+        cette équivalence, une fiche saine passerait pour périmée.
+        """
+
+        def forme(nom):
+            nom = nom.lower()
+            return nom[: -len(":latest")] if nom.endswith(":latest") else nom
+
+        return forme(modele) in {forme(nom) for nom in catalogue}
 
     def _llm_delete_server(self, connus):
         """Supprimer un serveur, son nom retapé en entier.
@@ -2042,33 +2216,40 @@ class AssistantMenuMixin:
         for tunnel in (*tunnels, *declares):
             tunnel_de.setdefault((tunnel.bind, tunnel.local_port), tunnel)
         connus = llm_servers.load(get_config=self._llm_get_config)
+        ajoutes = 0
         for adresse, port, empreinte in trouves:
-            connus.append(
-                llm_servers.Server(
-                    handle="",
-                    label=self._llm_found_label(
-                        alias_de.get((adresse, port), ""),
-                        adresse,
-                        port,
-                        empreinte,
-                    ),
-                    host=adresse,
-                    port=port,
-                    software=empreinte.software,
-                    model=self._llm_default_model(empreinte),
-                    hosting=(
-                        llm_disc.hosting_du_tunnel(tunnel_de[(adresse, port)])
-                        if (adresse, port) in tunnel_de
-                        else llm_caps.classify_hosting(adresse)
-                    ),
-                    secret_ref="",
-                )
+            neuf = llm_servers.Server(
+                handle="",
+                label=self._llm_found_label(
+                    alias_de.get((adresse, port), ""),
+                    adresse,
+                    port,
+                    empreinte,
+                ),
+                host=adresse,
+                port=port,
+                software=empreinte.software,
+                model=self._llm_default_model(empreinte),
+                hosting=(
+                    llm_disc.hosting_du_tunnel(tunnel_de[(adresse, port)])
+                    if (adresse, port) in tunnel_de
+                    else llm_caps.classify_hosting(adresse)
+                ),
+                secret_ref="",
             )
-        llm_servers.save(
-            llm_servers.assign_handles(connus),
-            set_config=self._llm_set_config,
-        )
-        print(f"✅ {len(trouves)} {t('kept')}")
+            # La liste s'allonge pendant la boucle : un même serveur touché
+            # deux fois dans ce balayage n'entre qu'une fois.
+            if self._llm_already_known(connus, neuf) is None:
+                connus.append(neuf)
+                ajoutes += 1
+        if ajoutes:
+            llm_servers.save(
+                llm_servers.assign_handles(connus),
+                set_config=self._llm_set_config,
+            )
+        print(f"✅ {ajoutes} {t('kept')}")
+        if ajoutes < len(trouves):
+            print(f"   {len(trouves) - ajoutes} {t('already known')}")
 
     def _llm_nothing_found(self):
         """Les suites concrètes, pour qu'un balayage vide ne soit pas une

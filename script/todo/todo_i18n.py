@@ -23909,6 +23909,50 @@ TRANSLATIONS = {
         "fr": "Tape le nom du serveur en entier pour le supprimer :",
         "en": "Type the server name in full to delete it:",
     },
+    "Purge unreachable, duplicate or stale servers": {
+        "fr": "🧹 Purger les serveurs injoignables, en double ou périmés",
+        "en": "🧹 Purge unreachable, duplicate or stale servers",
+    },
+    "Model no longer announced:": {
+        "fr": "Modèle qui n'est plus annoncé :",
+        "en": "Model no longer announced:",
+    },
+    "announces": {
+        "fr": "annonce",
+        "en": "announces",
+    },
+    "servers": {
+        "fr": "serveurs",
+        "en": "servers",
+    },
+    "Every server answers, as listed.": {
+        "fr": "Tous les serveurs répondent, tels que listés.",
+        "en": "Every server answers, as listed.",
+    },
+    "Duplicates of an entry kept:": {
+        "fr": "En double d'une entrée gardée :",
+        "en": "Duplicates of an entry kept:",
+    },
+    "Already known: %s": {
+        "fr": "Déjà connu : %s",
+        "en": "Already known: %s",
+    },
+    "already known": {
+        "fr": "déjà connu(s)",
+        "en": "already known",
+    },
+    "Not answering:": {
+        "fr": "Ne répondent pas :",
+        "en": "Not answering:",
+    },
+    "Remove the listed servers (%s)?": {
+        "fr": "Retirer les serveurs listés (%s) ?",
+        "en": "Remove the listed servers (%s)?",
+    },
+    "Servers removed: %s": {
+        "fr": "Serveurs retirés : %s",
+        "en": "Servers removed: %s",
+    },
     "Delete a server": {
         "fr": "🗑 Supprimer un serveur",
         "en": "🗑 Delete a server",
