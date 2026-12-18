@@ -3927,6 +3927,30 @@ def defaire_vm(course):
     return not course.rapport["etages"]
 
 
+def courses(distro="tous", scenario="tous", moteur="tous"):
+    """Les courses que ces options mènent, [(système, scénario, moteur)].
+
+    Les valeurs sont celles des options de `mener`, « tous » compris. Les
+    scénarios d'un système se suivent, chacun sur sa VM ; seuls ceux qui
+    tournent sur ce système (odoo, conteneur, migration : Debian) sont
+    retenus, avec une course par moteur pour `conteneur` et None pour les
+    autres. Aucune vérification : un moteur nommé hors du scénario
+    conteneur est refusé par `mener`, et une liste vide dit que le scénario
+    ne tourne pas sur ce système. Le menu des tests longs y lit les courses
+    qu'il propose.
+    """
+    systemes = list(DISTROS) if distro == "tous" else [distro]
+    scenarios = list(SCENARIOS_NOMS) if scenario == "tous" else [scenario]
+    moteurs = list(MOTEURS) if moteur == "tous" else [moteur]
+    return [
+        (d, s, v)
+        for d in systemes
+        for s in scenarios
+        if d in SCENARIOS[s]
+        for v in (moteurs if s == "conteneur" else [None])
+    ]
+
+
 def mener(argv):
     parseur = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parseur.add_argument(
@@ -3981,29 +4005,15 @@ def mener(argv):
             avant=lambda a_blanc: defaire_odoo(journal, a_blanc),
         )
 
-    systemes = list(DISTROS) if args.distro == "tous" else [args.distro]
-    scenarios = (
-        list(SCENARIOS_NOMS) if args.scenario == "tous" else [args.scenario]
-    )
-    if args.moteur != "tous" and "conteneur" not in scenarios:
+    if args.moteur != "tous" and args.scenario not in ("conteneur", "tous"):
         dire(
             f"  ✗ --moteur ne sert qu'au scénario conteneur, pas à"
             f" --scenario {args.scenario}",
             journal,
         )
         return 1
-    moteurs = list(MOTEURS) if args.moteur == "tous" else [args.moteur]
-    # Les scénarios d'un système, l'un après l'autre, chacun sur sa VM ;
-    # seulement ceux qui tournent sur ce système (odoo, conteneur,
-    # migration : Debian), et une course par moteur pour `conteneur`.
-    courses = [
-        (d, s, v)
-        for d in systemes
-        for s in scenarios
-        if d in SCENARIOS[s]
-        for v in (moteurs if s == "conteneur" else [None])
-    ]
-    if not courses:
+    a_mener = courses(args.distro, args.scenario, args.moteur)
+    if not a_mener:
         dire(
             f"  ✗ --scenario {args.scenario} ne tourne pas sur"
             f" {args.distro} : seulement sur"
@@ -4013,7 +4023,7 @@ def mener(argv):
         return 1
     # Les courses d'un système prennent le même nom de VM : la première
     # gardée ferait refuser la suivante.
-    par_systeme = [d for d, _s, _v in courses]
+    par_systeme = [d for d, _s, _v in a_mener]
     if args.garder and len(par_systeme) != len(set(par_systeme)):
         dire(
             "  ✗ --garder garde une VM par système : choisir --scenario dev,"
@@ -4026,7 +4036,7 @@ def mener(argv):
     dire(f"  journal : {journal}", journal)
     if args.dry_run:
         dire("  --dry-run : rien ne sera créé.", journal)
-        for distro, scenario, variante in courses:
+        for distro, scenario, variante in a_mener:
             dire(
                 f"  ── {distro} {DISTROS[distro]}"
                 f" ({libelle(scenario, variante)})",
@@ -4051,12 +4061,12 @@ def mener(argv):
     # `--garder` laisse chaque VM debout jusqu'à la fin de la course : la
     # place se compte pour toutes. Sans lui, une VM est défaite avant la
     # suivante, et une survivante arrête la course plus bas.
-    if not plan_tient(journal, len(courses) if args.garder else 1):
+    if not plan_tient(journal, len(a_mener) if args.garder else 1):
         return 1
     os.makedirs(course.dossier, exist_ok=True)
     course.ecrire()
     dire(f"  rapport : {course.chemin}", journal)
-    for distro, scenario, variante in courses:
+    for distro, scenario, variante in a_mener:
         ligne = mener_un(course, distro, scenario, variante)
         course.noter(ligne)
         verdict = ligne["verdict"]
@@ -4084,7 +4094,7 @@ def mener(argv):
             " --detruire les défait",
             journal,
         )
-    return bilan(course.rapport["systemes"], len(courses), journal)
+    return bilan(course.rapport["systemes"], len(a_mener), journal)
 
 
 def bilan(vus, attendues, journal):
