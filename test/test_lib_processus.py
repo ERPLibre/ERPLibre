@@ -407,6 +407,39 @@ class TestDetache(Base):
         self.addCleanup(lambda: vivant(p.pid) and os.kill(p.pid, signal.SIGKILL))
         return p.pid
 
+    def programme_non_utf8(self):
+        """Un lien au nom non UTF-8 vers l'interpréteur Python, dont le nom
+        devient celui du processus dans /proc/<pid>/stat.
+
+        L'interpréteur ne dépend pas de son argv[0], contrairement à un
+        binaire multi-appel (coreutils en Rust, busybox) qui choisit son
+        outil d'après ce nom : il n'en reconnaît aucun et sort aussitôt."""
+        lien = os.path.join(os.fsencode(self.d), b"\xff\xfe")
+        os.symlink(os.fsencode(os.path.realpath(sys.executable)), lien)
+        return lien
+
+    def assert_nom_non_utf8(self, pid):
+        """Le processus tourne et son nom, dans /proc, n'est pas de l'UTF-8 :
+        sans quoi le test ne prouverait rien. Attendu au plus ATTENTE
+        secondes : le pid d'un `&` de sh désigne la copie de sh, qui ne
+        porte le nom du programme qu'une fois l'exec fait."""
+        fin = time.monotonic() + ATTENTE
+        while True:
+            self.assertTrue(
+                vivant(pid),
+                f"{pid} est sorti avant d'être examiné"
+                " (programme lancé sous un nom non UTF-8)",
+            )
+            try:
+                with open(f"/proc/{pid}/stat", "rb") as fh:
+                    stat = fh.read()
+            except FileNotFoundError:
+                stat = b""
+            if b"(\xff\xfe)" in stat or time.monotonic() >= fin:
+                break
+            time.sleep(0.01)
+        self.assertIn(b"(\xff\xfe)", stat)
+
     def test_l_empreinte_designe_le_processus(self):
         pid = self.detache()
         self.assertEqual(lp.retrouver(lp.empreinte(pid)), pid)
@@ -437,9 +470,10 @@ class TestDetache(Base):
     def test_un_nom_de_programme_non_utf8(self):
         """Le nom recopié dans /proc/<pid>/stat n'est pas forcément de
         l'UTF-8 : l'empreinte se lit quand même."""
-        lien = os.path.join(os.fsencode(self.d), b"\xff\xfe")
-        os.symlink(shutil.which("sleep").encode(), lien)
-        pid = self.detache(cmd=[lien, "30"])
+        pid = self.detache(
+            cmd=[self.programme_non_utf8(), "-c", "import time; time.sleep(30)"]
+        )
+        self.assert_nom_non_utf8(pid)
         e = lp.empreinte(pid)
         self.assertIsNotNone(e)
         self.assertEqual(lp.retrouver(e), pid)
@@ -517,12 +551,23 @@ class TestDetache(Base):
 
     def test_un_membre_au_nom_non_utf8_compte_dans_son_groupe(self):
         """Un membre illisible écourterait la grâce de son groupe."""
-        f = os.path.join(self.d, "nonutf8")
-        lien = os.path.join(os.fsencode(self.d), b"\xff\xfe")
-        os.symlink(shutil.which("sleep").encode(), lien)
-        script = lien + b" 30 & echo $! > " + os.fsencode(f) + b"; wait"
+        f = os.fsencode(os.path.join(self.d, "nonutf8"))
+        # Écrit puis renommé : lire_pid ne lit jamais un fichier à moitié
+        # écrit.
+        script = (
+            self.programme_non_utf8()
+            + b" -c 'import time; time.sleep(30)' & echo $! > "
+            + f
+            + b".t; mv "
+            + f
+            + b".t "
+            + f
+            + b"; wait"
+        )
         chef = self.detache(cmd=[b"sh", b"-c", script])
         membre = self.lire_pid(f)
+        self.addCleanup(lambda: vivant(membre) and os.kill(membre, signal.SIGKILL))
+        self.assert_nom_non_utf8(membre)
         self.assertIn(membre, lp.membres(chef))
 
     def test_texte_illisible(self):
