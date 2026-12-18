@@ -194,6 +194,10 @@ the test — and deploys a third VM, which must build from the stored index.
 ./long_test/qemu_cache.py --detruire      # undo it
 ```
 
+The long-test menu asks which system first: Enter runs every system the
+test measures with `--distro tous`, one campaign after another, and a
+number runs that one with `--distro <system>`.
+
 It needs the cache installed and running — `TODO › Deployment › QEMU cache` —
 and it refuses to create anything before saying which prerequisite is missing.
 Among those prerequisites: the rules must target the subnet libvirt actually
@@ -1321,6 +1325,10 @@ lance — et déploie une troisième VM, qui doit se bâtir sur l'index stocké.
 ./long_test/qemu_cache.py --hors-ligne    # + la troisième VM, amont coupé
 ./long_test/qemu_cache.py --detruire      # défaire
 ```
+
+Le menu des tests longs demande d'abord le système : Entrée lance chaque
+système que le test mesure avec `--distro tous`, une campagne après
+l'autre, et un numéro lance celui-là avec `--distro <système>`.
 
 Il exige le cache installé et actif — « TODO › Déploiement › Cache QEMU » — et
 refuse de rien créer avant d'avoir dit lequel des préalables manque. Parmi
