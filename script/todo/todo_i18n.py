@@ -33548,21 +33548,21 @@ TRANSLATIONS = {
         "fr": "Pas un dépôt git : {path}. Taper : {command}",
         "en": "Not a git repository: {path}. Type: {command}",
     },
-    "Keep a sound source playing next to the phone, press Home, then the power button (screen off). Enter starts the measure": {
-        "fr": "Garder une source sonore qui joue près du téléphone, appuyer sur Accueil, puis sur le bouton d'alimentation (écran éteint). Entrée lance la mesure",
-        "en": "Keep a sound source playing next to the phone, press Home, then the power button (screen off). Enter starts the measure",
+    "Press PiP on the page: the app shrinks to a small window that shows only the peer's video": {
+        "fr": "Appuyer sur PiP dans la page : l'app se réduit à une petite fenêtre qui ne montre que la vidéo du pair",
+        "en": "Press PiP on the page: the app shrinks to a small window that shows only the peer's video",
     },
-    "Press PiP on the page": {
-        "fr": "Appuyer sur PiP dans la page",
-        "en": "Press PiP on the page",
+    "Does the peer's video keep moving in the small window? The peer sends Chromium's test camera: a light-green disc that fills round like a clock hand, under a running clock and frame counter, on a green background": {
+        "fr": "La vidéo du pair bouge-t-elle encore dans la petite fenêtre ? Le pair envoie la caméra de test de Chromium : un disque vert clair qui se remplit en tournant comme une aiguille, sous une horloge et un compteur d'images qui défilent, sur fond vert",
+        "en": "Does the peer's video keep moving in the small window? The peer sends Chromium's test camera: a light-green disc that fills round like a clock hand, under a running clock and frame counter, on a green background",
     },
-    "Does the peer's video keep playing in the PiP window?": {
-        "fr": "La vidéo du pair continue-t-elle de jouer dans la fenêtre PiP ?",
-        "en": "Does the peer's video keep playing in the PiP window?",
+    "Tap the small window once to show its buttons, then tap the Hang up icon (a handset laid flat)": {
+        "fr": "Toucher une fois la petite fenêtre pour afficher ses boutons, puis toucher l'icône Hang up (un combiné couché)",
+        "en": "Tap the small window once to show its buttons, then tap the Hang up icon (a handset laid flat)",
     },
-    "Tap « Hang up » in the PiP window": {
-        "fr": "Toucher « Hang up » dans la fenêtre PiP",
-        "en": "Tap « Hang up » in the PiP window",
+    "waiting for pip_action, at most {seconds} s: {instruction}": {
+        "fr": "attente de pip_action, {seconds} s au plus : {instruction}",
+        "en": "waiting for pip_action, at most {seconds} s: {instruction}",
     },
     "peer calls phone": {
         "fr": "le pair appelle le téléphone",
@@ -33620,9 +33620,29 @@ TRANSLATIONS = {
         "fr": "le pair lâche la connexion de l'app fermée",
         "en": "peer drops the closed app's connection",
     },
-    "PiP: video keeps playing": {
-        "fr": "PiP : la vidéo continue de jouer",
-        "en": "PiP: video keeps playing",
+    "PiP: pip_mode active seen": {
+        "fr": "PiP : ligne pip_mode active vue",
+        "en": "PiP: pip_mode active seen",
+    },
+    "PiP not entered": {
+        "fr": "PiP non ouvert",
+        "en": "PiP not entered",
+    },
+    "PiP: the peer's video keeps moving": {
+        "fr": "PiP : la vidéo du pair bouge encore",
+        "en": "PiP: the peer's video keeps moving",
+    },
+    "PiP: inbound video framesDecoded grows": {
+        "fr": "PiP : framesDecoded de la vidéo entrante croît",
+        "en": "PiP: inbound video framesDecoded grows",
+    },
+    "not measured": {
+        "fr": "non mesuré",
+        "en": "not measured",
+    },
+    "+{frames} frames over {seconds:.0f} s": {
+        "fr": "+{frames} images en {seconds:.0f} s",
+        "en": "+{frames} frames over {seconds:.0f} s",
     },
     "PiP: « Hang up » logs pip_action": {
         "fr": "PiP : « Hang up » écrit pip_action",
@@ -33640,25 +33660,41 @@ TRANSLATIONS = {
         "fr": "La WebView d'un vrai téléphone porte-t-elle un appel digne d'un téléphone ?",
         "en": "Does a real phone's WebView carry a call worthy of a phone?",
     },
-    "Exit code: 0 pass, 1 fail, 2 refused.": {
-        "fr": "Code de sortie : 0 réussite, 1 échec, 2 refus.",
-        "en": "Exit code: 0 pass, 1 fail, 2 refused.",
+    "Gates: {gates}; m4: the OFF run is blocking, the ON run is information. Exit code: 0 pass, also when a measure that is not a gate only misses its targets (ABOVE, above target (info)); 1 a gate or m4's OFF run fails, or the run cannot finish; 2 refused.": {
+        "fr": "Portes : {gates} ; m4 : le passage OFF bloque, le passage ON informe. Code de sortie : 0 réussite, et aussi quand une mesure qui n'est pas une porte ne fait que manquer ses cibles (ABOVE, au-dessus de la cible (info)) ; 1 une porte ou le passage OFF de m4 échoue, ou le passage ne peut aller au bout ; 2 refus.",
+        "en": "Gates: {gates}; m4: the OFF run is blocking, the ON run is information. Exit code: 0 pass, also when a measure that is not a gate only misses its targets (ABOVE, above target (info)); 1 a gate or m4's OFF run fails, or the run cannot finish; 2 refused.",
     },
     "ERPLibre checkout that holds odoo18.0/ and the bench": {
         "fr": "dépôt ERPLibre qui contient odoo18.0/ et le banc",
         "en": "ERPLibre checkout that holds odoo18.0/ and the bench",
     },
-    "adb serial of the phone": {
-        "fr": "numéro de série adb du téléphone",
-        "en": "adb serial of the phone",
+    "adb serial of the phone (required unless --rejudge)": {
+        "fr": "numéro de série adb du téléphone (exigé sauf avec --rejudge)",
+        "en": "adb serial of the phone (required unless --rejudge)",
+    },
+    "m3 only: judge again the raw samples JSON of a past run, without phone or peer; --report appends the verdict": {
+        "fr": "m3 seulement : rejuger le JSON des relevés bruts d'un passage, sans téléphone ni pair ; --report y ajoute le verdict",
+        "en": "m3 only: judge again the raw samples JSON of a past run, without phone or peer; --report appends the verdict",
+    },
+    "--serial is required unless --rejudge is given": {
+        "fr": "--serial est exigé sauf avec --rejudge",
+        "en": "--serial is required unless --rejudge is given",
+    },
+    "{path} holds no m3 raw samples": {
+        "fr": "{path} ne porte pas de relevés bruts de m3",
+        "en": "{path} holds no m3 raw samples",
+    },
+    "## {measure} (GATE) — rejudged from {path}": {
+        "fr": "## {measure} (GATE) — rejugé d'après {path}",
+        "en": "## {measure} (GATE) — rejudged from {path}",
     },
     "m1/m2 duration in minutes": {
         "fr": "durée de m1/m2 en minutes",
         "en": "m1/m2 duration in minutes",
     },
-    "the measure to run": {
-        "fr": "la mesure à jouer",
-        "en": "the measure to run",
+    "the measure to run; {gates} are gates (FAIL), the others only inform (ABOVE when a target is missed); m4: the OFF run is blocking, the ON run is information": {
+        "fr": "la mesure à jouer ; {gates} sont des portes (FAIL), les autres informent seulement (ABOVE quand une cible est manquée) ; m4 : le passage OFF bloque, le passage ON informe",
+        "en": "the measure to run; {gates} are gates (FAIL), the others only inform (ABOVE when a target is missed); m4: the OFF run is blocking, the ON run is information",
     },
     "append the table and the verdict to this file": {
         "fr": "ajouter le tableau et le verdict à ce fichier",
@@ -33672,9 +33708,21 @@ TRANSLATIONS = {
         "fr": "absente",
         "en": "gone",
     },
-    "no current device type: check dumpsys audio by hand": {
-        "fr": "aucun type de périphérique courant : vérifier dumpsys audio à la main",
-        "en": "no current device type: check dumpsys audio by hand",
+    "{route}: Telecom route {expected} after the button and after the silence": {
+        "fr": "{route} : route Telecom {expected} après le bouton et après le silence",
+        "en": "{route}: Telecom route {expected} after the button and after the silence",
+    },
+    "Telecom route unreadable and no current device in dumpsys audio: check by hand": {
+        "fr": "route Telecom illisible et aucun périphérique courant dans dumpsys audio : vérifier à la main",
+        "en": "Telecom route unreadable and no current device in dumpsys audio: check by hand",
+    },
+    "not read": {
+        "fr": "non lue",
+        "en": "not read",
+    },
+    "{route}: Telecom route {actual}, offered: {offered}": {
+        "fr": "{route} : route Telecom {actual}, offertes : {offered}",
+        "en": "{route}: Telecom route {actual}, offered: {offered}",
     },
     "no stats lines": {
         "fr": "aucune ligne stats",
@@ -33688,10 +33736,6 @@ TRANSLATIONS = {
         "fr": "pair +paq",
         "en": "peer +pkts",
     },
-    "min level": {
-        "fr": "niv. min",
-        "en": "min level",
-    },
     "age (s)": {
         "fr": "âge (s)",
         "en": "age (s)",
@@ -33704,6 +33748,10 @@ TRANSLATIONS = {
         "fr": "échec du bluetooth : accorder BLUETOOTH_CONNECT à la main (Paramètres > Applications > autorisations) et relancer m3",
         "en": "bluetooth failed: grant BLUETOOTH_CONNECT by hand (Settings > Apps > permissions) and run m3 again",
     },
+    "Bluetooth route not taken: check the headset is connected for calls (HFP)": {
+        "fr": "route Bluetooth non prise : vérifier que le casque est connecté pour les appels (HFP)",
+        "en": "Bluetooth route not taken: check the headset is connected for calls (HFP)",
+    },
     "the end of the {seconds} s run": {
         "fr": "la fin du passage de {seconds} s",
         "en": "the end of the {seconds} s run",
@@ -33712,9 +33760,9 @@ TRANSLATIONS = {
         "fr": "Régler « Pause WebView: on », appuyer sur Accueil puis sur le bouton d'alimentation ; Entrée lance {seconds} s",
         "en": "Set « Pause WebView: on », press Home then the power button; Enter starts {seconds} s",
     },
-    "ON run: +{packets} packets, webview_pause logged: {logged}": {
-        "fr": "passage ON : +{packets} paquets, webview_pause écrit : {logged}",
-        "en": "ON run: +{packets} packets, webview_pause logged: {logged}",
+    "ON run: +{packets} packets, WebView pause logged: {logged}": {
+        "fr": "passage ON : +{packets} paquets, pause de la WebView écrite : {logged}",
+        "en": "ON run: +{packets} packets, WebView pause logged: {logged}",
     },
     "Wake the phone, back to the page, set « Pause WebView: off », press Home then the power button; Enter starts {seconds} s": {
         "fr": "Réveiller le téléphone, revenir à la page, régler « Pause WebView: off », appuyer sur Accueil puis sur le bouton d'alimentation ; Entrée lance {seconds} s",
@@ -33723,14 +33771,6 @@ TRANSLATIONS = {
     "OFF run: +{packets} packets": {
         "fr": "passage OFF : +{packets} paquets",
         "en": "OFF run: +{packets} packets",
-    },
-    "the app still runs": {
-        "fr": "l'app tourne encore",
-        "en": "the app still runs",
-    },
-    "the app process is still alive": {
-        "fr": "le processus de l'app est encore vivant",
-        "en": "the app process is still alive",
     },
     "peer audio on a new connection after start": {
         "fr": "audio du pair sur une nouvelle connexion après le démarrage",
@@ -33744,6 +33784,18 @@ TRANSLATIONS = {
         "fr": "{measure} : réussie",
         "en": "{measure}: pass",
     },
+    "{measure}: above target (info)": {
+        "fr": "{measure} : au-dessus de la cible (info)",
+        "en": "{measure}: above target (info)",
+    },
+    "above target (info)": {
+        "fr": "au-dessus de la cible (info)",
+        "en": "above target (info)",
+    },
+    "not measured (no poll of the session age)": {
+        "fr": "non mesurée (aucun relevé de l'âge de la session)",
+        "en": "not measured (no poll of the session age)",
+    },
     "{measure}: refused": {
         "fr": "{measure} : refusée",
         "en": "{measure}: refused",
@@ -33755,10 +33807,6 @@ TRANSLATIONS = {
     "{count}/{expected} windows, min {lowest}, {below} below": {
         "fr": "{count}/{expected} fenêtres, min {lowest}, {below} en dessous",
         "en": "{count}/{expected} windows, min {lowest}, {below} below",
-    },
-    "peer audioLevel > {level} in >= {share:.0%} of samples": {
-        "fr": "audioLevel du pair > {level} dans >= {share:.0%} des relevés",
-        "en": "peer audioLevel > {level} in >= {share:.0%} of samples",
     },
     "{share:.1%} of {count}": {
         "fr": "{share:.1%} sur {count}",
@@ -33812,9 +33860,9 @@ TRANSLATIONS = {
         "fr": "médiane {median:.2f} s sur {count}/{runs} : {values}",
         "en": "median {median:.2f} s over {count}/{runs}: {values}",
     },
-    "no run measured": {
-        "fr": "aucun essai mesuré",
-        "en": "no run measured",
+    "not measured (no run gave a time)": {
+        "fr": "non mesurée (aucun essai n'a donné de temps)",
+        "en": "not measured (no run gave a time)",
     },
     "{direction}: peer inbound >= {minimum} in {seconds} s": {
         "fr": "{direction} : réception du pair >= {minimum} en {seconds} s",
@@ -33864,13 +33912,29 @@ TRANSLATIONS = {
         "fr": "Entendez-vous la tonalité sur {route} seulement ?",
         "en": "Do you hear the tone on the {route} only?",
     },
-    "Hold the phone 2 m away (wired: cover the built-in mic); speak into the {route} microphone for {seconds} s after Enter": {
-        "fr": "Tenir le téléphone à 2 m (filaire : couvrir le micro intégré) ; parler dans le micro de {route} pendant {seconds} s après Entrée",
-        "en": "Hold the phone 2 m away (wired: cover the built-in mic); speak into the {route} microphone for {seconds} s after Enter",
+    "Hold the phone to your ear now; then press Enter and count aloud without stopping for {seconds} s": {
+        "fr": "Tenir le téléphone à l'oreille dès maintenant ; puis appuyer sur Entrée et compter à voix haute sans s'arrêter pendant {seconds} s",
+        "en": "Hold the phone to your ear now; then press Enter and count aloud without stopping for {seconds} s",
     },
-    "Now stay silent for {seconds} s after Enter": {
-        "fr": "Maintenant, garder le silence pendant {seconds} s après Entrée",
-        "en": "Now stay silent for {seconds} s after Enter",
+    "Place the phone on the table about 50 cm from you now; then press Enter and count aloud towards it without stopping for {seconds} s": {
+        "fr": "Poser le téléphone sur la table à environ 50 cm de vous dès maintenant ; puis appuyer sur Entrée et compter à voix haute vers lui sans s'arrêter pendant {seconds} s",
+        "en": "Place the phone on the table about 50 cm from you now; then press Enter and count aloud towards it without stopping for {seconds} s",
+    },
+    "Place the phone 2 m away and cover its microphone now; then press Enter and count aloud into the headset microphone without stopping for {seconds} s": {
+        "fr": "Poser le téléphone à 2 m et couvrir son micro dès maintenant ; puis appuyer sur Entrée et compter à voix haute dans le micro du casque sans s'arrêter pendant {seconds} s",
+        "en": "Place the phone 2 m away and cover its microphone now; then press Enter and count aloud into the headset microphone without stopping for {seconds} s",
+    },
+    "Place the phone 2 m away now; then press Enter and count aloud into the headset microphone without stopping for {seconds} s": {
+        "fr": "Poser le téléphone à 2 m dès maintenant ; puis appuyer sur Entrée et compter à voix haute dans le micro du casque sans s'arrêter pendant {seconds} s",
+        "en": "Place the phone 2 m away now; then press Enter and count aloud into the headset microphone without stopping for {seconds} s",
+    },
+    "Now stop any other sound source and stay silent for {seconds} s after Enter; the peer's tone keeps playing, that is expected": {
+        "fr": "Maintenant, arrêter toute autre source sonore et garder le silence pendant {seconds} s après Entrée ; la tonalité du pair continue de jouer, c'est prévu",
+        "en": "Now stop any other sound source and stay silent for {seconds} s after Enter; the peer's tone keeps playing, that is expected",
+    },
+    "m3 measures your own voice: stop the voice source used for m1 (radio, podcast) before the call": {
+        "fr": "m3 mesure votre propre voix : arrêter la source de voix utilisée pour m1 (radio, balado) avant l'appel",
+        "en": "m3 measures your own voice: stop the voice source used for m1 (radio, podcast) before the call",
     },
     "run {run}: phone {phone}, peer {peer}": {
         "fr": "essai {run} : téléphone {phone}, pair {peer}",
@@ -33908,9 +33972,9 @@ TRANSLATIONS = {
         "fr": "s.o.",
         "en": "n/a",
     },
-    "(counts as M1)": {
-        "fr": "(compte comme M1)",
-        "en": "(counts as M1)",
+    "the app default drops the call in background": {
+        "fr": "le défaut de l'app perd l'appel en arrière-plan",
+        "en": "the app default drops the call in background",
     },
     "+{packets} over {seconds:.0f} s": {
         "fr": "+{packets} en {seconds:.0f} s",
@@ -33920,9 +33984,161 @@ TRANSLATIONS = {
         "fr": "la minute {minute:g}",
         "en": "minute {minute:g}",
     },
-    "Do you own / want to test the {route} route?": {
-        "fr": "Possédez-vous / voulez-vous tester la route {route} ?",
-        "en": "Do you own / want to test the {route} route?",
+    "Do you want to test the {route} route ({description})?": {
+        "fr": "Voulez-vous tester la route {route} ({description}) ?",
+        "en": "Do you want to test the {route} route ({description})?",
+    },
+    "the phone's built-in earpiece at the top of the screen, phone held against the ear": {
+        "fr": "l'écouteur intégré du téléphone, en haut de l'écran, téléphone tenu contre l'oreille",
+        "en": "the phone's built-in earpiece at the top of the screen, phone held against the ear",
+    },
+    "the phone's loudspeaker, hands-free": {
+        "fr": "le haut-parleur du téléphone, mains libres",
+        "en": "the phone's loudspeaker, hands-free",
+    },
+    "a headset plugged in by cable": {
+        "fr": "un casque branché par câble",
+        "en": "a headset plugged in by cable",
+    },
+    "{read}; a Bluetooth headset took the call audio back": {
+        "fr": "{read} ; un casque Bluetooth a repris le son de l'appel",
+        "en": "{read}; a Bluetooth headset took the call audio back",
+    },
+    "Switch OFF any Bluetooth headset for now: it would take the audio of the earpiece and speaker steps": {
+        "fr": "Éteindre tout casque Bluetooth pour l'instant : il prendrait le son des étapes de l'écouteur et du haut-parleur",
+        "en": "Switch OFF any Bluetooth headset for now: it would take the audio of the earpiece and speaker steps",
+    },
+    "{route}: a Bluetooth headset is connected for calls: switch it off, then Enter": {
+        "fr": "{route} : un casque Bluetooth est connecté pour les appels : l'éteindre, puis Entrée",
+        "en": "{route}: a Bluetooth headset is connected for calls: switch it off, then Enter",
+    },
+    "the headset leaves the call": {
+        "fr": "ce que le casque quitte l'appel",
+        "en": "the headset leaves the call",
+    },
+    "{route}: a Bluetooth headset stays connected for calls, skipped": {
+        "fr": "{route} : un casque Bluetooth reste connecté pour les appels, sautée",
+        "en": "{route}: a Bluetooth headset stays connected for calls, skipped",
+    },
+    "Do you have a Bluetooth headset to test?": {
+        "fr": "Avez-vous un casque Bluetooth à tester ?",
+        "en": "Do you have a Bluetooth headset to test?",
+    },
+    "Switch the headset on and connect it for calls (Settings > Connected devices > headset ⚙ > Phone calls), then Enter": {
+        "fr": "Allumer le casque et le connecter pour les appels (Paramètres > Appareils connectés > casque ⚙ > Appels téléphoniques), puis Entrée",
+        "en": "Switch the headset on and connect it for calls (Settings > Connected devices > headset ⚙ > Phone calls), then Enter",
+    },
+    "the headset is connected for calls": {
+        "fr": "ce que le casque soit connecté pour les appels",
+        "en": "the headset is connected for calls",
+    },
+    "Telecom takes the {route} route": {
+        "fr": "ce que Telecom prenne la route {route}",
+        "en": "Telecom takes the {route} route",
+    },
+    "{read}; route still {actual} after {seconds:g} s: was the button pressed?": {
+        "fr": "{read} ; route toujours {actual} après {seconds:g} s : le bouton a-t-il été pressé ?",
+        "en": "{read}; route still {actual} after {seconds:g} s: was the button pressed?",
+    },
+    "{route}: speakerphone on during the step": {
+        "fr": "{route} : drapeau speakerphone levé pendant l'étape",
+        "en": "{route}: speakerphone on during the step",
+    },
+    "{route}: speakerphone off during the step": {
+        "fr": "{route} : drapeau speakerphone baissé pendant l'étape",
+        "en": "{route}: speakerphone off during the step",
+    },
+    "no speakerphone line from the app (older APK?)": {
+        "fr": "aucune ligne speakerphone de l'app (APK plus ancien ?)",
+        "en": "no speakerphone line from the app (older APK?)",
+    },
+    "{route}: SCO state as seen by the app (the WebView starts SCO itself: not authoritative)": {
+        "fr": "{route} : état SCO vu par l'app (la WebView démarre le SCO elle-même : ne fait pas foi)",
+        "en": "{route}: SCO state as seen by the app (the WebView starts SCO itself: not authoritative)",
+    },
+    "no sco line from the app": {
+        "fr": "aucune ligne sco de l'app",
+        "en": "no sco line from the app",
+    },
+    "flag on": {
+        "fr": "drapeau levé",
+        "en": "flag on",
+    },
+    "flag off": {
+        "fr": "drapeau baissé",
+        "en": "flag off",
+    },
+    "{read}; live call's line for another route: {lines}": {
+        "fr": "{read} ; ligne de l'appel vivant pour une autre route : {lines}",
+        "en": "{read}; live call's line for another route: {lines}",
+    },
+    "{route}: speakerphone lines only from the live call's guard": {
+        "fr": "{route} : lignes speakerphone du seul garde de l'appel vivant",
+        "en": "{route}: speakerphone lines only from the live call's guard",
+    },
+    "{read}; written by a guard other than the live call's": {
+        "fr": "{read} ; écrites par un autre garde que celui de l'appel vivant",
+        "en": "{read}; written by a guard other than the live call's",
+    },
+    "{read}; the flag differs from the step during the speech or the silence": {
+        "fr": "{read} ; le drapeau contredit l'étape pendant la parole ou le silence",
+        "en": "{read}; the flag differs from the step during the speech or the silence",
+    },
+    "{read}; no guard number (older APK): a second guard is not ruled out": {
+        "fr": "{read} ; sans numéro de garde (APK plus ancien) : un second garde n'est pas écarté",
+        "en": "{read}; no guard number (older APK): a second guard is not ruled out",
+    },
+    "{read}; the app's speakerphone correction did not take (t={times})": {
+        "fr": "{read} ; la correction du drapeau speakerphone par l'app n'a pas pris (t={times})",
+        "en": "{read}; the app's speakerphone correction did not take (t={times})",
+    },
+    "phone mic RMS during speech: no stats interval covers it": {
+        "fr": "RMS du micro du téléphone pendant la parole : aucun intervalle stats ne la couvre",
+        "en": "phone mic RMS during speech: no stats interval covers it",
+    },
+    "{rms} over {seconds:.1f} s of the speech": {
+        "fr": "{rms} sur {seconds:.1f} s de la parole",
+        "en": "{rms} over {seconds:.1f} s of the speech",
+    },
+    "phone mic RMS during speech: {values}": {
+        "fr": "RMS du micro du téléphone pendant la parole : {values}",
+        "en": "phone mic RMS during speech: {values}",
+    },
+    "{route}: peer level > {level} in speech samples": {
+        "fr": "{route} : niveau du pair > {level} dans les relevés de parole",
+        "en": "{route}: peer level > {level} in speech samples",
+    },
+    "the phone's stats line after the last speech arrives": {
+        "fr": "ce que la ligne stats du téléphone qui suit la dernière parole arrive",
+        "en": "the phone's stats line after the last speech arrives",
+    },
+    "{route}: no headset to test, skipped": {
+        "fr": "{route} : aucun casque à tester, sautée",
+        "en": "{route}: no headset to test, skipped",
+    },
+    "{route}: headset connected for calls": {
+        "fr": "{route} : casque connecté pour les appels",
+        "en": "{route}: headset connected for calls",
+    },
+    "{route}: not offered by the phone ({reason}), skipped": {
+        "fr": "{route} : non offerte par le téléphone ({reason}), sautée",
+        "en": "{route}: not offered by the phone ({reason}), skipped",
+    },
+    "the phone has no built-in earpiece": {
+        "fr": "le téléphone n'a pas d'écouteur intégré",
+        "en": "the phone has no built-in earpiece",
+    },
+    "the phone offers no loudspeaker": {
+        "fr": "le téléphone n'offre pas de haut-parleur",
+        "en": "the phone offers no loudspeaker",
+    },
+    "no wired headset connected": {
+        "fr": "aucun casque filaire branché",
+        "en": "no wired headset connected",
+    },
+    "no Bluetooth headset connected for calls": {
+        "fr": "aucun casque Bluetooth connecté pour les appels",
+        "en": "no Bluetooth headset connected for calls",
     },
     "nothing about communication": {
         "fr": "rien sur la communication",
@@ -33932,9 +34148,29 @@ TRANSLATIONS = {
         "fr": "le pair garde une connexion établie {seconds:g} s après la fermeture de l'app : un démarrage à froid mesuré maintenant compterait ses paquets ; raccrocher sur le pair, attendre, et relancer m5",
         "en": "the peer still holds a connected connection {seconds:g} s after the app was closed: a cold start measured now would count its packets; hang up on the peer, wait, and run m5 again",
     },
-    "Run {run}/{runs}: swipe the app away from Recents": {
-        "fr": "Essai {run}/{runs} : balayer l'app hors des applications récentes",
-        "en": "Run {run}/{runs}: swipe the app away from Recents",
+    "Do not press Call during m5: the script stops and restarts the app {runs} times; keep the phone unlocked and the screen on": {
+        "fr": "Ne pas appuyer sur Call pendant m5 : le script arrête et relance l'app {runs} fois ; garder le téléphone déverrouillé et l'écran allumé",
+        "en": "Do not press Call during m5: the script stops and restarts the app {runs} times; keep the phone unlocked and the screen on",
+    },
+    "run {run}/{runs}: app stopped (am force-stop)": {
+        "fr": "essai {run}/{runs} : app arrêtée (am force-stop)",
+        "en": "run {run}/{runs}: app stopped (am force-stop)",
+    },
+    "am force-stop {app} failed: {error}": {
+        "fr": "am force-stop {app} a échoué : {error}",
+        "en": "am force-stop {app} failed: {error}",
+    },
+    "app process gone after am force-stop": {
+        "fr": "processus de l'app disparu après am force-stop",
+        "en": "app process gone after am force-stop",
+    },
+    "the process of {app} is still alive {seconds:g} s after am force-stop: no cold start can be measured": {
+        "fr": "le processus de {app} est encore vivant {seconds:g} s après am force-stop : aucun démarrage à froid ne peut se mesurer",
+        "en": "the process of {app} is still alive {seconds:g} s after am force-stop: no cold start can be measured",
+    },
+    "the peer had left the call: it calls again": {
+        "fr": "le pair était sorti de l'appel : il rappelle",
+        "en": "the peer had left the call: it calls again",
     },
     "refused: {error}": {
         "fr": "refusé : {error}",
@@ -33955,6 +34191,146 @@ TRANSLATIONS = {
     "[y/n]": {
         "fr": "[o/n]",
         "en": "[y/n]",
+    },
+    "peer RMS >= {floor:.1e} in >= {share:.0%} of {window} s windows": {
+        "fr": "RMS du pair >= {floor:.1e} dans >= {share:.0%} des fenêtres de {window} s",
+        "en": "peer RMS >= {floor:.1e} in >= {share:.0%} of {window} s windows",
+    },
+    "{share:.1%} of {count} windows, no resets": {
+        "fr": "{share:.1%} de {count} fenêtres, aucune remise à zéro",
+        "en": "{share:.1%} of {count} windows, no resets",
+    },
+    "{share:.1%} of {count} windows, 1 reset": {
+        "fr": "{share:.1%} de {count} fenêtres, 1 remise à zéro",
+        "en": "{share:.1%} of {count} windows, 1 reset",
+    },
+    "{share:.1%} of {count} windows, {resets} resets": {
+        "fr": "{share:.1%} de {count} fenêtres, {resets} remises à zéro",
+        "en": "{share:.1%} of {count} windows, {resets} resets",
+    },
+    "peer audioLevel > {level} in 1 s samples": {
+        "fr": "audioLevel du pair > {level} dans les relevés de 1 s",
+        "en": "peer audioLevel > {level} in 1 s samples",
+    },
+    "phone mic RMS (media-source), median of the stats intervals": {
+        "fr": "RMS du micro du téléphone (media-source), médiane des intervalles stats",
+        "en": "phone mic RMS (media-source), median of the stats intervals",
+    },
+    "{rms:.2e} over {count}": {
+        "fr": "{rms:.2e} sur {count}",
+        "en": "{rms:.2e} over {count}",
+    },
+    "no srcE in the phone's stats lines": {
+        "fr": "aucun srcE dans les lignes stats du téléphone",
+        "en": "no srcE in the phone's stats lines",
+    },
+    "lvl med": {
+        "fr": "niv méd",
+        "en": "lvl med",
+    },
+    "lvl max": {
+        "fr": "niv max",
+        "en": "lvl max",
+    },
+    "mic RMS": {
+        "fr": "RMS micro",
+        "en": "mic RMS",
+    },
+    "restarted": {
+        "fr": "reparti",
+        "en": "restarted",
+    },
+    "raw samples: {path}": {
+        "fr": "relevés bruts : {path}",
+        "en": "raw samples: {path}",
+    },
+    "--foreground applies to m1 and m2 only": {
+        "fr": "--foreground ne vaut que pour m1 et m2",
+        "en": "--foreground applies to m1 and m2 only",
+    },
+    "Calibration run: keep the screen ON and the app visible on /debug/call-spike (screen timeout longer than the run); DO NOT touch the phone until the end; answer the questions here. Enter starts the run": {
+        "fr": "Passage d'étalonnage : garder l'écran ALLUMÉ et l'app visible sur /debug/call-spike (mise en veille de l'écran plus longue que le passage) ; NE PLUS toucher le téléphone jusqu'à la fin ; répondre aux questions ici. Entrée lance le passage",
+        "en": "Calibration run: keep the screen ON and the app visible on /debug/call-spike (screen timeout longer than the run); DO NOT touch the phone until the end; answer the questions here. Enter starts the run",
+    },
+    "Play a continuous VOICE (talk radio, podcast or sung music) from the computer or another device about 30 cm from the bottom of the phone, at normal conversation volume, for the whole run; keyboard or room noise, steady tones (fan, beep) and the phone's own 440 Hz tone do not count (call processing removes them).": {
+        "fr": "Faire jouer une VOIX continue (radio parlée, balado ou musique chantée) par l'ordinateur ou un autre appareil à environ 30 cm du bas du téléphone, au volume d'une conversation, pendant tout le passage ; le clavier ou le bruit de la pièce, un son stationnaire (ventilateur, bip) et la tonalité de 440 Hz du téléphone lui-même ne comptent pas (le traitement d'appel les retire).",
+        "en": "Play a continuous VOICE (talk radio, podcast or sung music) from the computer or another device about 30 cm from the bottom of the phone, at normal conversation volume, for the whole run; keyboard or room noise, steady tones (fan, beep) and the phone's own 440 Hz tone do not count (call processing removes them).",
+    },
+    "Press Enter here, then on the phone: Home, power button, then DO NOT touch the phone until the end; answer the questions here": {
+        "fr": "Appuyer sur Entrée ici, puis au téléphone : Accueil, bouton d'alimentation, puis NE PLUS toucher le téléphone jusqu'à la fin ; répondre aux questions ici",
+        "en": "Press Enter here, then on the phone: Home, power button, then DO NOT touch the phone until the end; answer the questions here",
+    },
+    "calibration run not in foreground: app left the foreground at t={seconds:.0f} s": {
+        "fr": "passage d'étalonnage hors du premier plan : l'app a quitté le premier plan à t={seconds:.0f} s",
+        "en": "calibration run not in foreground: app left the foreground at t={seconds:.0f} s",
+    },
+    "calibration run not in foreground: screen turned off at t={seconds:.0f} s ({wakefulness})": {
+        "fr": "passage d'étalonnage hors du premier plan : l'écran s'est éteint à t={seconds:.0f} s ({wakefulness})",
+        "en": "calibration run not in foreground: screen turned off at t={seconds:.0f} s ({wakefulness})",
+    },
+    "calibration run, information only: not the GATE verdict": {
+        "fr": "passage d'étalonnage, information seulement : pas le verdict GATE",
+        "en": "calibration run, information only: not the GATE verdict",
+    },
+    "m1/m2 calibration run: screen on, app visible on /debug/call-spike; information, never the GATE verdict": {
+        "fr": "passage d'étalonnage de m1/m2 : écran allumé, app visible sur /debug/call-spike ; une information, jamais le verdict GATE",
+        "en": "m1/m2 calibration run: screen on, app visible on /debug/call-spike; information, never the GATE verdict",
+    },
+    "minute {minute:g}: do you hear the 440 Hz tone?": {
+        "fr": "minute {minute:g} : entendez-vous la tonalité de 440 Hz ?",
+        "en": "minute {minute:g}: do you hear the 440 Hz tone?",
+    },
+    "no voice detected: check the sound source (see the instruction)": {
+        "fr": "aucune voix détectée : vérifier la source sonore (voir la consigne)",
+        "en": "no voice detected: check the sound source (see the instruction)",
+    },
+    "run not in background: app came to the foreground at t={seconds:.0f} s (process {process})": {
+        "fr": "passage hors de l'arrière-plan : l'app est revenue au premier plan à t={seconds:.0f} s (processus {process})",
+        "en": "run not in background: app came to the foreground at t={seconds:.0f} s (process {process})",
+    },
+    "app process state unreadable (dumpsys activity processes) at t={seconds:.0f} s": {
+        "fr": "état du processus de l'app illisible (dumpsys activity processes) à t={seconds:.0f} s",
+        "en": "app process state unreadable (dumpsys activity processes) at t={seconds:.0f} s",
+    },
+    "run not in background: screen turned on at t={seconds:.0f} s ({wakefulness})": {
+        "fr": "passage hors de l'arrière-plan : l'écran s'est allumé à t={seconds:.0f} s ({wakefulness})",
+        "en": "run not in background: screen turned on at t={seconds:.0f} s ({wakefulness})",
+    },
+    "screen state unreadable (dumpsys power) at t={seconds:.0f} s": {
+        "fr": "état de l'écran illisible (dumpsys power) à t={seconds:.0f} s",
+        "en": "screen state unreadable (dumpsys power) at t={seconds:.0f} s",
+    },
+    "the microphone permission of {app} is a one-time grant: Android may revoke it in the background; in the app's settings choose « Allow only while using the app », then run again": {
+        "fr": "la permission du micro de {app} est accordée une seule fois : Android peut la retirer en arrière-plan ; dans les paramètres de l'app, choisir « Autoriser seulement si l'appli est en cours d'utilisation », puis relancer",
+        "en": "the microphone permission of {app} is a one-time grant: Android may revoke it in the background; in the app's settings choose « Allow only while using the app », then run again",
+    },
+    "the phone was not seen asleep with the app in the background within {seconds:g} s (screen: {wakefulness}, app process: {process}): press Home, then the power button, and run m1 again": {
+        "fr": "le téléphone n'a pas été vu en veille avec l'app en arrière-plan en {seconds:g} s (écran : {wakefulness}, processus de l'app : {process}) : appuyer sur Accueil, puis sur le bouton d'alimentation, et relancer m1",
+        "en": "the phone was not seen asleep with the app in the background within {seconds:g} s (screen: {wakefulness}, app process: {process}): press Home, then the power button, and run m1 again",
+    },
+    "the phone was not seen awake with the app in the foreground within {seconds:g} s (screen: {wakefulness}, app in the foreground: {foreground}): open /debug/call-spike, keep the screen on, and run the calibration again": {
+        "fr": "le téléphone n'a pas été vu éveillé avec l'app au premier plan en {seconds:g} s (écran : {wakefulness}, app au premier plan : {foreground}) : ouvrir /debug/call-spike, garder l'écran allumé, et relancer l'étalonnage",
+        "en": "the phone was not seen awake with the app in the foreground within {seconds:g} s (screen: {wakefulness}, app in the foreground: {foreground}): open /debug/call-spike, keep the screen on, and run the calibration again",
+    },
+    "tone heard at minute {minute:g}, screen on": {
+        "fr": "tonalité entendue à la minute {minute:g}, écran allumé",
+        "en": "tone heard at minute {minute:g}, screen on",
+    },
+    "waiting up to {seconds:g} s for the app in the foreground, screen on": {
+        "fr": "attente, {seconds:g} s au plus, de l'app au premier plan, écran allumé",
+        "en": "waiting up to {seconds:g} s for the app in the foreground, screen on",
+    },
+    "waiting up to {seconds:g} s for the screen off, app in the background": {
+        "fr": "attente, {seconds:g} s au plus, de l'écran éteint, app en arrière-plan",
+        "en": "waiting up to {seconds:g} s for the screen off, app in the background",
+    },
+    "unreadable (dumpsys power)": {
+        "fr": "illisible (dumpsys power)",
+        "en": "unreadable (dumpsys power)",
+    },
+    "unreadable (dumpsys activity processes)": {
+        "fr": "illisible (dumpsys activity processes)",
+        "en": "unreadable (dumpsys activity processes)",
     },
 }
 
