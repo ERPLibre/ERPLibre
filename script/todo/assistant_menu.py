@@ -5111,6 +5111,12 @@ class AssistantMenuMixin:
         return f"{(octets or 0) / 1024**3:.1f} Go"
 
     @staticmethod
+    def _apertus_nom(modele, moteur_cle=""):
+        """Le nom affiché du modèle sous `moteur_cle`, la distillation
+        traduite : `Modele.nom_pour`, que le catalogue garde sans i18n."""
+        return modele.nom_pour(moteur_cle, t("distilled"))
+
+    @staticmethod
     def _apertus_mises_en_garde(modele, moteur_cle, courtes=False):
         """Ce que le build vLLM du modèle impose, traduit, une phrase par
         réserve.
@@ -5118,8 +5124,10 @@ class AssistantMenuMixin:
         Lu dans `vllm_communautaire` et `vllm_gpu` du modèle, et seulement
         sous vLLM : les autres moteurs servent d'autres builds. `courtes`
         rend les formes brèves que le menu Apertus et la liste des modèles
-        logent entre parenthèses ; sinon des phrases, pour le plan. Liste
-        vide = rien à signaler.
+        logent entre parenthèses ; sinon des phrases, pour le plan. La
+        phrase du GPU dit « sur » la génération nommée, ou « à partir »
+        d'elle quand `vllm_gpu_suivants` sait des générations plus récentes.
+        Liste vide = rien à signaler.
         """
         if moteur_cle != "vllm":
             return []
@@ -5134,15 +5142,25 @@ class AssistantMenuMixin:
                 )
             )
         if modele.vllm_gpu:
-            phrase = (
-                t("native on NVIDIA %s only")
-                if courtes
-                else t(
+            if courtes:
+                phrase = (
+                    t("native from NVIDIA %s on")
+                    if modele.vllm_gpu_suivants
+                    else t("native on NVIDIA %s")
+                )
+            elif modele.vllm_gpu_suivants:
+                phrase = t(
+                    "Its native kernels need an NVIDIA %s GPU or newer; on an"
+                    " older one, vLLM falls back by default to 16-bit"
+                    " activations if a weight-only kernel runs there (Marlin:"
+                    " Turing or later)."
+                )
+            else:
+                phrase = t(
                     "Its native kernels need an NVIDIA %s GPU; on an older one,"
                     " vLLM falls back by default to 16-bit activations if a"
                     " weight-only kernel runs there (Marlin: Turing or later)."
                 )
-            )
             notes.append(phrase % modele.vllm_gpu)
         return notes
 
@@ -5197,7 +5215,7 @@ class AssistantMenuMixin:
                 {
                     "prompt_description": (
                         f"{t('Model - full 8B, or distilled Mini')}"
-                        f"  ({modele.nom}{reserves})"
+                        f"  ({self._apertus_nom(modele, moteur.cle)}{reserves})"
                     )
                 },
                 {"section": t("Install")},
@@ -5254,7 +5272,7 @@ class AssistantMenuMixin:
         for cle, modele in apt.MODELES.items():
             marque = "🪶" if modele.distille else "🧠"
             print(
-                f"  {marque} {cle:10} {modele.nom}\n"
+                f"  {marque} {cle:10} {self._apertus_nom(modele)}\n"
                 f"     {modele.depot}\n"
                 f"     {self._apertus_gio(modele.taille)},"
                 f" {modele.contexte} ⇢ {apt.contexte_utile(modele)}"
@@ -5479,7 +5497,7 @@ class AssistantMenuMixin:
             choices.append(
                 {
                     "prompt_description": (
-                        f"{modele.nom}  ("
+                        f"{self._apertus_nom(modele, moteur_cle)}  ("
                         f"{self._apertus_gio(apt.taille_pour(modele, moteur_cle))}"
                         f" · {' · '.join(notes)})"
                     )
@@ -5795,7 +5813,7 @@ class AssistantMenuMixin:
         print(f"{t('Target')} : {cible['label']}")
         print(f"⚙️  {moteur.nom} ({moteur.licence})")
         print(
-            f"🧠 {modele.nom} —"
+            f"🧠 {self._apertus_nom(modele, moteur.cle)} —"
             f" {self._apertus_gio(apt.taille_pour(modele, state['moteur']))},"
             f" {t('%s tokens of context') % apt.contexte_utile(modele)}"
         )
@@ -6018,9 +6036,14 @@ class AssistantMenuMixin:
         # laquelle est servie, et le nom brut le dit alors mieux.
         par_reference = collections.defaultdict(list)
         for m in apt.MODELES.values():
-            par_reference[m.reference.get(moteur_cle, "").lower()].append(m.nom)
+            par_reference[m.reference.get(moteur_cle, "").lower()].append(
+                self._apertus_nom(m, moteur_cle)
+            )
         noms = {ref: n[0] for ref, n in par_reference.items() if len(n) == 1}
-        print(t("%s is not on this server. Which Apertus model?") % voulu.nom)
+        print(
+            t("%s is not on this server. Which Apertus model?")
+            % self._apertus_nom(voulu, moteur_cle)
+        )
         choices = [
             {"prompt_description": noms.get(nom.lower(), nom)} for nom in presents
         ]

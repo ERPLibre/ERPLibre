@@ -3751,20 +3751,38 @@ class LesReservesDuBuildVllm(unittest.TestCase):
             self.todo._apertus_installer()
         return sortie.getvalue()
 
+    def _ligne(self, liste, cle, moteur):
+        """La ligne de la liste qui porte le modèle `cle`, choisie par son
+        nom sous ce moteur, que le catalogue donne."""
+        from script.todo.assistant import apertus as apt
+
+        nom = self.todo._apertus_nom(apt.MODELES[cle], moteur)
+        (ligne,) = [x for x in liste.splitlines() if f"{nom}  (" in x]
+        return ligne
+
     def test_la_liste_des_modeles_signale_le_build_communautaire(self):
-        courtes = [t("community build"), t("native on NVIDIA %s only") % "Blackwell"]
+        q4 = [t("community build"), t("native on NVIDIA %s") % "Blackwell"]
+        q8 = t("native from NVIDIA %s on") % "Ada/Hopper"
         liste = self._liste_des_modeles("vllm")
-        (ligne,) = [x for x in liste.splitlines() if "(Q4_K_M)" in x]
-        for note in courtes:
+        ligne = self._ligne(liste, "8b-q4", "vllm")
+        self.assertIn("(NVFP4)", ligne)
+        for note in q4:
             self.assertIn(note, ligne)
-        (ligne,) = [x for x in liste.splitlines() if "(Q8_0)" in x]
-        self.assertNotIn(courtes[0], ligne)
+        ligne = self._ligne(liste, "8b-q8", "vllm")
+        self.assertIn("(FP8)", ligne)
+        self.assertIn(q8, ligne)
+        self.assertNotIn(q4[0], ligne)
         liste = self._liste_des_modeles("ollama")
-        for note in courtes:
+        self.assertIn("(Q4_K_M)", self._ligne(liste, "8b-q4", "ollama"))
+        for note in q4 + [q8]:
             self.assertNotIn(note, liste)
+        liste = self._liste_des_modeles("mlx")
+        self.assertIn("(MLX INT4)", self._ligne(liste, "8b-q4", "mlx"))
+        ligne = self._ligne(liste, "mini-1.5b", "mlx")
+        self.assertIn(f"({t('distilled')}, MLX INT4)", ligne)
 
     def test_le_menu_apertus_signale_le_build_sur_la_ligne_du_modele(self):
-        courtes = [t("community build"), t("native on NVIDIA %s only") % "Blackwell"]
+        courtes = [t("community build"), t("native on NVIDIA %s") % "Blackwell"]
         for moteur, attendu in (("vllm", True), ("llamacpp", False)):
             self.state["moteur"], self.state["modele"] = moteur, "8b-q4"
             with (
@@ -3781,6 +3799,8 @@ class LesReservesDuBuildVllm(unittest.TestCase):
                 ]
                 for note in courtes:
                     self.assertEqual(attendu, note in ligne)
+                schema = "(NVFP4)" if attendu else "(Q4_K_M)"
+                self.assertIn(schema, ligne)
 
     def test_le_plan_vllm_porte_les_reserves_du_build(self):
         communautaire = t(
@@ -3794,16 +3814,29 @@ class LesReservesDuBuildVllm(unittest.TestCase):
             )
             % "Blackwell"
         )
+        gpu_suivants = (
+            t(
+                "Its native kernels need an NVIDIA %s GPU or newer; on an older"
+                " one, vLLM falls back by default to 16-bit activations if a"
+                " weight-only kernel runs there (Marlin: Turing or later)."
+            )
+            % "Ada/Hopper"
+        )
         sortie = self._plan("vllm", "8b-q4")
         self.assertIn(t("Cancelled."), sortie)
+        self.assertIn("🧠 Apertus 8B Instruct (NVFP4) —", sortie)
         self.assertIn(communautaire, sortie)
         self.assertIn(gpu, sortie)
-        for moteur, modele in (("vllm", "8b-q8"), ("llamacpp", "8b-q4")):
-            with self.subTest(moteur=moteur, modele=modele):
-                sortie = self._plan(moteur, modele)
-                self.assertIn(t("Cancelled."), sortie)
-                self.assertNotIn(communautaire, sortie)
-                self.assertNotIn(gpu, sortie)
+        sortie = self._plan("vllm", "8b-q8")
+        self.assertIn("🧠 Apertus 8B Instruct (FP8) —", sortie)
+        self.assertIn(gpu_suivants, sortie)
+        self.assertNotIn(communautaire, sortie)
+        self.assertNotIn(gpu, sortie)
+        sortie = self._plan("llamacpp", "8b-q4")
+        self.assertIn(t("Cancelled."), sortie)
+        self.assertIn("🧠 Apertus 8B Instruct (Q4_K_M) —", sortie)
+        for phrase in (communautaire, gpu, gpu_suivants):
+            self.assertNotIn(phrase, sortie)
 
 
 class LeJournalFaitFoi(unittest.TestCase):
@@ -4243,7 +4276,8 @@ class DiscuterAvecApertus(unittest.TestCase):
         sortie = self._discuter(
             [{"/api/tags": (200, b"")}], [self.ref_8b], reponses=["1"]
         )
-        nom = self.apt.MODELES["mini-1.5b"].nom
+        moteur = self.todo._apertus_state()["moteur"]
+        nom = self.todo._apertus_nom(self.apt.MODELES["mini-1.5b"], moteur)
         self.assertIn(t("%s is not on this server. Which Apertus model?") % nom, sortie)
         self.assertEqual(self.ref_8b, self.parle_a[0].model)
 
@@ -4307,7 +4341,9 @@ class DiscuterAvecApertus(unittest.TestCase):
             self._discuter([{"/v1/models": (200, b"")}], [servi], reponses=["1"])
         liste = str(self.invites[0])
         self.assertIn(servi, liste)
-        self.assertNotIn(self.apt.MODELES["8b-q8"].nom, liste)
+        for cle in ("8b-q4", "8b-q8"):
+            nom = self.todo._apertus_nom(self.apt.MODELES[cle], "vllm")
+            self.assertNotIn(nom, liste)
         self.assertEqual(servi, self.parle_a[0].model)
 
     def test_sous_mlx_la_source_d_une_conversion_designe_le_converti(self):

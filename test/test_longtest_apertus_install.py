@@ -111,6 +111,10 @@ class SansRienLancer(AvecMaison):
     def test_la_part_gpu_ne_passe_que_demandee(self):
         _code, sortie = _muet(ai.principal, ["--dry-run", "--moteur", "vllm"])
         self.assertNotIn("--gpu-memory-utilization", sortie)
+        # Le nom du modèle dit le build que vLLM tire, et non le GGUF.
+        modele = apt.MODELES["mini-0.5b"]
+        self.assertIn(modele.nom_pour("vllm"), sortie)
+        self.assertNotIn(modele.nom_pour(), sortie)
         _code, sortie = _muet(
             ai.principal, ["--dry-run", "--moteur", "vllm", "--gpu", "0.5"]
         )

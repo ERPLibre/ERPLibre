@@ -222,6 +222,15 @@ check the build, not the calendar.
 
   The free-space check uses these sizes under vLLM, not the GGUF ones. The
   FP8 card reports 99.7 % of the unquantized average on its evaluation set.
+  The model is also named after the build each engine pulls: `Apertus 8B
+  Instruct (Q4_K_M)` under Ollama, llama.cpp and LocalAI, `(NVFP4)` under vLLM
+  and `(MLX INT4)` under MLX; `(Q8_0)`, `(FP8)` and `(MLX INT8)` for `8b-q8`;
+  `Apertus 70B Instruct (INT4 W4A16)` and `Apertus Mini 1.5B Instruct
+  (distilled, BF16)` under vLLM. The Apertus menu, the model menu, the plan,
+  the chat model choice and the long test's output use that name. Each model
+  carries its GGUF scheme in `schema` and, for vLLM and MLX, which pull their
+  own builds, the scheme of that build in `schemas`; `nom_pour(engine)` gives
+  the name.
 
   > ⚠️ **`8b-q4` under vLLM is a community build.** `llmat` is a Hugging Face
   > user account, neither the model's publisher nor a vendor; the card says it
@@ -235,8 +244,15 @@ check the build, not the calendar.
   > kernel runs. `VLLM_STRICT_QUANT_SCHEME=1` forbids that fallback. The
   > Apertus menu, the model menu and the plan say so under vLLM. Outside
   > Blackwell, `8b-q8` is the build with a published evaluation; its FP8
-  > (W8A8) kernels are native from Ada and Hopper on, and on Ampere it falls
-  > back the same way (W8A16).
+  > (W8A8) kernels are native from Ada and Hopper on (the hardware table lists
+  > llm-compressor FP8 W8A8 on Ada, SM 8.9, and Hopper, SM 9.0), and on Ampere
+  > it falls back the same way (W8A16). The menus and the plan flag it too:
+  > "native from NVIDIA Ada/Hopper on". `vllm_gpu` names the generation from
+  > which the build has native kernels, `A/B` for two consecutive generations
+  > that both have them. `GPU_NVIDIA` lists the NVIDIA columns of vLLM's
+  > hardware table, Volta to Hopper, then Blackwell, which that table does not
+  > list: when a newer generation follows the last one named, the note says
+  > "from … on", otherwise "on".
 
   The menu installs vLLM in `~/.venv.vllm` and looks for it there first, then
   in `~/.local/bin` (an install by `pipx`): the presence check, the version
@@ -324,7 +340,7 @@ Command:
 ── 🎯 Prepare ──
 [2] 🎯 Target — the machine to install on  (here)
 [3] ⚙️ Engine — how to serve the model  (Ollama)
-[4] 🧠 Model — full 8B, or distilled Mini  (8B-Instruct-2509, Q4_K_M)
+[4] 🧠 Model — full 8B, or distilled Mini  (Apertus 8B Instruct (Q4_K_M))
 
 ── 📦 Install ──
 [5] 📦 Install  (never run)

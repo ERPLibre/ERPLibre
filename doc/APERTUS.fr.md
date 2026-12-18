@@ -235,7 +235,15 @@ puis Metal, puis SYCL/Intel. Une cible Intel Arc exige donc bien plus que
 
   Sous vLLM, le contrôle de place utilise ces tailles et non celles des GGUF.
   La fiche du build FP8 annonce 99,7 % de la moyenne non quantifiée sur son
-  jeu d'évaluation.
+  jeu d'évaluation. Le modèle est aussi nommé d'après le build que tire chaque
+  moteur : `Apertus 8B Instruct (Q4_K_M)` sous Ollama, llama.cpp et LocalAI,
+  `(NVFP4)` sous vLLM et `(MLX INT4)` sous MLX ; `(Q8_0)`, `(FP8)` et
+  `(MLX INT8)` pour `8b-q8` ; `Apertus 70B Instruct (INT4 W4A16)` et
+  `Apertus Mini 1.5B Instruct (distillé, BF16)` sous vLLM. Le menu Apertus, le
+  menu des modèles, le plan, le choix du modèle à qui parler et la sortie du
+  test long affichent ce nom. Chaque modèle porte son schéma GGUF dans
+  `schema` et, pour vLLM et MLX, qui tirent leurs propres builds, le schéma
+  de ce build dans `schemas` ; `nom_pour(moteur)` donne le nom.
 
   > ⚠️ **`8b-q4` sous vLLM est un build communautaire.** `llmat` est un compte
   > d'utilisateur Hugging Face, ni l'éditeur du modèle ni un fournisseur ; la
@@ -250,8 +258,15 @@ puis Metal, puis SYCL/Intel. Une cible Intel Arc exige donc bien plus que
   > tourne. `VLLM_STRICT_QUANT_SCHEME=1` interdit ce repli. Le menu Apertus, le
   > menu des modèles et le plan le signalent sous vLLM. Hors Blackwell, `8b-q8`
   > est le build dont l'évaluation est publiée ; ses noyaux FP8 (W8A8) sont
-  > natifs à partir d'Ada et de Hopper, et sur Ampere il se rabat de la même
-  > façon (W8A16).
+  > natifs à partir d'Ada et de Hopper (le tableau matériel donne FP8 W8A8 de
+  > llm-compressor sur Ada, SM 8.9, et Hopper, SM 9.0), et sur Ampere il se
+  > rabat de la même façon (W8A16). Les menus et le plan le signalent aussi :
+  > « natif à partir de NVIDIA Ada/Hopper ». `vllm_gpu` nomme la génération à
+  > partir de laquelle le build a ses noyaux natifs, `A/B` pour deux
+  > générations consécutives qui les ont toutes deux. `GPU_NVIDIA` reprend les
+  > colonnes NVIDIA du tableau matériel de vLLM, de Volta à Hopper, puis
+  > Blackwell, que ce tableau ne liste pas : quand une génération plus récente
+  > suit la dernière nommée, la note dit « à partir de », sinon « sur ».
 
   Le menu installe vLLM dans `~/.venv.vllm` et l'y cherche d'abord, puis dans
   `~/.local/bin` (une installation par `pipx`) : le contrôle de présence,
@@ -346,7 +361,7 @@ Commande :
 ── 🎯 Préparer ──
 [2] 🎯 Cible — la machine où installer  (ici)
 [3] ⚙️ Moteur — comment servir le modèle  (Ollama)
-[4] 🧠 Modèle — 8B complet, ou Mini distillé  (8B-Instruct-2509, Q4_K_M)
+[4] 🧠 Modèle — 8B complet, ou Mini distillé  (Apertus 8B Instruct (Q4_K_M))
 
 ── 📦 Installer ──
 [5] 📦 Installer  (jamais lancé)
