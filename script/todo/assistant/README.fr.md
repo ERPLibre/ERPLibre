@@ -192,7 +192,7 @@ position de passer.
 
 ## Le menu
 
-`Assistant › IA › LLM` porte six entrées.
+`Assistant › IA › LLM` porte sept entrées.
 
 | Entrée | Ce qu'elle fait |
 |--------|-----------------|
@@ -202,8 +202,9 @@ position de passer.
 | Chercher un serveur… | six sources, de la boucle locale à un réseau saisi |
 | Fiche du serveur | ce que le serveur en usage annonce savoir faire |
 | Modèles sur un serveur | poser ou retirer un modèle là où la famille le permet ; les présents se choisissent par lettre |
+| Copier cette configuration IA vers une autre installation | un ERPLibre EXISTANT d'ici ou d'un hôte de `~/.ssh/config` ; fusionne avec ce qu'il porte, n'écrase jamais |
 
-**Apertus n'en ajoute pas une septième.** Son entrée est un cran au-dessus,
+**Apertus n'en ajoute pas une huitième.** Son entrée est un cran au-dessus,
 dans `Assistant › IA`, dans la même section **Modèle direct** que `Serveurs
 LLM`, et ce qu'elle adresse en est la raison. Tout dans ce paquet parle à un
 serveur qui écoute DÉJÀ ; l'entrée Apertus installe le moteur et les poids qui
@@ -385,6 +386,84 @@ ailleurs, et on ne l'atteint que par un choix explicite du menu. Aucun de ses
 chemins ne figure dans le plan de découverte, qui reste en GET seul — un
 balayage ne doit pouvoir ni charger un modèle ni dépenser un jeton — et un test
 le vérifie.
+
+## Ce qui voyage vers une autre installation, et ce qui ne voyage jamais
+
+`Assistant › IA › LLM › [7] Copier cette configuration IA vers une autre installation`
+écrit dans un ERPLibre DÉJÀ là, sur cette machine ou sur un hôte de
+`~/.ssh/config` ; en poser un neuf est l'affaire de
+`Exécution › Déployer › [1]`. Rien ne s'écrit avant quatre refus : une cible
+locale qui est cette installation même, une cible que la sonde identifie comme
+ce même répertoire de cette machine — un alias de `~/.ssh/config` qui revient
+ici —, une cible qui n'est pas prête — aucun ERPLibre, un ERPLibre dont
+l'installation n'est pas finie (`.venv.erplibre` manquant), un ERPLibre trop
+ancien pour écrire sa configuration (l'écrivain de configuration paraît en
+1.8.0), ou une sonde qui n'a rien lu —, puis un chemin qui n'est pas retapé en
+entier.
+
+L'identité que la sonde imprime tient en trois pièces : le `machine-id` de la
+machine (`/etc/machine-id`, sinon celui de dbus), le `boot_id` du démarrage en
+cours, et le périphérique et l'inode du répertoire visé. Le refus exige les
+trois, égales à celles d'ici : une VM clonée sans régénérer son `machine-id`
+en porte un identique, mais pas le même `boot_id`, et un conteneur partage le
+`boot_id` de son hôte mais pas son `machine-id`. Une pièce absente — un hôte
+sans `machine-id`, un système sans `boot_id` — ne prouve rien et ne refuse
+rien. Le déploiement d'un ERPLibre neuf n'en a pas besoin : il exige un chemin
+libre, ce qu'aucune installation existante, celle d'ici comprise, n'est.
+
+La question se pose une fois, et y répondre finement donne un numéro par
+article : un par serveur connu, puis les commandes Claude Code, puis la liste
+des noms interdits. Un seul numéro illisible annule toute la réponse, et rien
+n'est envoyé.
+
+Une ligne par serveur plutôt qu'une pour la liste : la classe d'hébergement est
+par serveur et change de sens d'une machine à l'autre — une entrée `loopback`
+déplacée ailleurs désigne la boucle locale de la cible.
+
+**Rien de ce que la cible porte n'est perdu ; chaque article fusionne.**
+
+- Les serveurs fusionnent CHEZ la cible, dans un seul programme qui lit,
+  compare et écrit. Les entrées de la cible restent telles quelles et en
+  tête, champs inconnus de cette version compris ; un serveur arrivant n'est
+  ajouté que si son identité — hôte sans casse, port, logiciel, modèle —
+  n'est ni dans le fichier privé de la cible ni dans sa vue fusionnée, si
+  bien qu'un serveur déclaré dans le `todo_override.json` de la cible ne
+  paraît pas deux fois. Un fichier privé illisible arrête l'écriture. L'écran
+  donne les comptes, ajoutés et déjà là ; aucune adresse de la cible ne
+  revient ici.
+- La liste des noms interdits devient l'union des deux listes, les lignes de
+  la cible d'abord, sans ligne vide ni doublon.
+- Une commande Claude Code n'est posée que si elle est absente : une commande
+  présente est celle de son propriétaire, et `/commit` y porte son identité.
+  Un `/commit` posé prend l'identité git du compte de la cible, lue là-bas,
+  nom et courriel tous deux, ou garde l'identité d'exemple du gabarit et le
+  dit. L'écran nomme chaque commande gardée, et chaque gabarit absent d'un checkout
+  plus ancien. Une cible locale n'offre pas cet article : `~/.claude` y est
+  celui de l'opérateur lui-même.
+
+Un article raté s'imprime ⛔, suivi de la dernière ligne de son erreur, qui
+porte la raison ; une adresse IP sur cette ligne, comme celle de l'hôte qu'un
+ssh n'a pas joint, y est masquée. Le programme Python de fusion des serveurs
+et celui de l'identité git de `/commit` voyagent encodés en base64, si bien
+que chaque bloc tient sur une seule ligne pour `sh -c`, quel que soit le shell
+de connexion du compte de la cible. Le ✅ final ne paraît que si chaque article
+a été écrit ; sinon une ligne ⚠ dit que la copie est incomplète.
+
+Les **commandes Claude Code ne se copient pas**. Elles se posent depuis le
+checkout de la cible, à la version qu'elle exécute, et rien du `~/.claude`
+d'ici ne part.
+
+Le fichier de configuration privé n'est **jamais** recopié en bloc : il porte
+aussi le mot de passe du coffre et les profils VPN. La charge se bâtit clé par
+clé, voyage sur l'**entrée standard** — une adresse en ligne de commande se lit
+dans un journal comme dans la table des processus — et s'écrit là-bas par
+`set_config_value`, le seul écrivain autorisé.
+
+La liste des noms interdits est le seul article qui déplace des noms de
+clients sur une autre machine. Elle n'est jamais prise par Tout et ne voyage
+que choisie par son numéro. Son absence là-bas **refuse tout envoi vers un
+tiers**, ce qui est un défaut de configuration et non une panne. Quand la
+cible versionne `private/`, l'union y laisse une modification non commitée.
 
 ## Les sessions Claude Code de la machine
 
@@ -747,6 +826,7 @@ nul ».
 | `context.py` | ce qu'un contexte déclaré peut lire, et ce que la porte autorise |
 | `claude_sessions.py` | les sessions Claude Code de la machine : lesquelles vivent |
 | `models.py` | poser et retirer un modèle : la seule écriture vers un serveur de modèles |
+| `transfert.py` | ce que la configuration IA d'ici devient chez une autre installation : la charge et les blocs qui l'écrivent |
 | `harness/registre.py` | quels harnais d'agent cette machine porte, et ce qui manque aux autres |
 | `harness/claude.py` | l'argv des cinq sous-commandes d'un agent détaché, et ce que chacune coûte |
 | `harness/opencode.py` | les séances d'Open Code et leur coût, en lecture seule, et les trois formes que prend sa sortie |

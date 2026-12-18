@@ -36,6 +36,7 @@ défilement piloté.
 from __future__ import annotations
 
 import collections
+import json
 import os
 import shlex
 import subprocess
@@ -70,6 +71,10 @@ COMMANDES_PHASE_1 = (
     "/m",
     "/save",
 )
+
+# La racine de CETTE installation, dont la configuration IA se copie
+# ailleurs : la copie refuse une cible locale qui la désigne.
+_RACINE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 # Le catalogue se choisit par LETTRE. Le menu qui précède numérote ses
 # entrées ; une seconde liste numérotée juste après invite à retaper un
@@ -1438,6 +1443,11 @@ class AssistantMenuMixin:
                 },
                 {"section": t("Deployment")},
                 {"prompt_description": self._llm_models_label()},
+                {
+                    "prompt_description": t(
+                        "Copy this AI configuration to another installation"
+                    )
+                },
             ]
             try:
                 status = click.prompt(self.fill_help_info(choices))
@@ -1459,6 +1469,8 @@ class AssistantMenuMixin:
                 self._llm_server_card()
             elif status == "6":
                 self._llm_models()
+            elif status == "7":
+                self._llm_copier_config()
             else:
                 print(t("Command not found !"))
 
@@ -2682,6 +2694,350 @@ class AssistantMenuMixin:
             return ""
         entree = kp.find_entries_by_title(titre, first=True)
         return getattr(entree, "password", "") or ""
+
+    # ------------------------------------------------------------------
+    # Copier cette configuration IA vers une autre installation
+
+    def _llm_copier_config(self):
+        """Copier la configuration IA d'ici vers un ERPLibre EXISTANT, sur
+        cette machine ou sur un hôte de ~/.ssh/config.
+
+        Rien ne s'écrit avant quatre refus possibles : la cible locale qui
+        est cette installation même, la cible que la sonde identifie comme
+        ce même répertoire de cette machine — un alias SSH qui revient ici
+        —, une installation qui n'est pas PRÊTE — absente, inachevée, ou que
+        la sonde n'a pas pu lire —, puis le chemin qui n'est pas retapé en
+        entier. Ce qui part FUSIONNE avec ce que la cible porte déjà
+        (`assistant/transfert.py`).
+
+        L'identité d'ici ne se calcule que si la sonde en a rendu une
+        complète : sans elle, rien ne se compare et rien ne se refuse.
+
+        Poser un ERPLibre neuf est l'affaire de `Exécution › Déployer ›
+        [1]` : cette entrée n'en pose aucun.
+
+        Le ✅ final ne s'imprime que si CHAQUE article a été écrit ; un seul
+        raté le remplace par une ligne ⚠, sous les lignes ⛔ qui disent
+        lesquels.
+        """
+        from script.todo import erplibre_target
+
+        cible = self._deploy_cible()
+        if cible is None:
+            return
+        if not cible.alias and erplibre_target.meme_installation(cible.path, _RACINE):
+            print(
+                "⛔ "
+                + t(
+                    "This is the installation the configuration comes from"
+                    " — nothing was written."
+                )
+            )
+            return
+        code, sortie, _ = self._cible_executer(
+            cible, erplibre_target.sonde_shell(cible.path), delai=32
+        )
+        distante = erplibre_target.identite(sortie)
+        if len(distante) == len(erplibre_target.IDENTITE) and (
+            erplibre_target.meme_identite(
+                distante, erplibre_target.identite_locale(_RACINE)
+            )
+        ):
+            print(
+                "⛔ "
+                + t(
+                    "This is this same installation, reached through another"
+                    " name — nothing was written:"
+                )
+                + f" {cible.alias or cible.path}"
+            )
+            return
+        etat = erplibre_target.lire_installation(code, sortie)
+        if etat != erplibre_target.PRETE:
+            refus = {
+                erplibre_target.ABSENTE: t("No ERPLibre there — nothing was written:"),
+                erplibre_target.INCOMPLETE: t(
+                    "The ERPLibre there is not installed yet — finish its"
+                    " install first:"
+                ),
+                erplibre_target.TROP_ANCIENNE: t(
+                    "The ERPLibre there is too old to receive this configuration"
+                    " (needs 1.8.0) — nothing was written:"
+                ),
+            }.get(etat, t("The probe said nothing — nothing was written:"))
+            print(f"⛔ {refus} {cible.path}")
+            return
+        articles = self._llm_transfert_choix(cible)
+        if not articles:
+            if articles is not None:
+                print(t("Nothing to do."))
+            return
+        try:
+            frappe = click.prompt(
+                t("Type the target path in full to write there:"),
+                prompt_suffix=" ",
+            ).strip()
+        except (KeyboardInterrupt, click.exceptions.Abort):
+            print()
+            return
+        if frappe != cible.path:
+            print(t("Destination not retyped — nothing was sent."))
+            return
+        if self._llm_transfert_poser(cible, articles):
+            print(f"✅ {erplibre_target.lieu(cible)}")
+        else:
+            print(
+                f"⚠ {t('Copy incomplete — see the ⛔ lines above:')}"
+                f" {erplibre_target.lieu(cible)}"
+            )
+
+    def _llm_transfert_choix(self, cible):
+        """Ce qui partira vers l'installation désignée. None si l'on renonce.
+
+        Rend une liste d'articles, vide quand l'utilisateur dit non.
+        """
+        articles = self._llm_transfert_articles(cible)
+        choices = [
+            {"section": t("Transfer")},
+            {"prompt_description": t("Everything")},
+            {"prompt_description": t("Choose…")},
+        ]
+        print(t("Which part of this AI configuration to copy?"))
+        try:
+            status = click.prompt(self.fill_help_info(choices))
+        except (KeyboardInterrupt, click.exceptions.Abort):
+            print()
+            return None
+        print()
+        if status == "0":
+            return []
+        if status == "1":
+            return [a for a in articles if not a["reserve"]]
+        if status != "2":
+            print(t("Command not found !"))
+            return None
+        return self._llm_transfert_granulaire(articles)
+
+    def _llm_transfert_granulaire(self, articles):
+        """Un numéro par article, plusieurs numéros à la fois.
+
+        Les articles RÉSERVÉS ne sont jamais pris par « tout » : celui qui
+        porte la liste des noms interdits déplace des noms de clients sur une
+        autre machine, et ne part que nommé un par un.
+        """
+        etiquettes = []
+        for rang, article in enumerate(articles, 1):
+            garde = "  ⚠" if article["reserve"] else ""
+            print(f"[{rang}] {article['label']}{garde}")
+            if article["glose"]:
+                print(f"      {article['glose']}")
+            etiquettes.append(str(rang))
+        try:
+            reponse = click.prompt(t("Choose…"))
+        except (KeyboardInterrupt, click.exceptions.Abort):
+            print()
+            return None
+        # Un seul numéro qu'on ne sait pas lire annule toute la saisie :
+        # l'écarter en gardant les autres, comme la confondre avec un « rien »,
+        # ferait passer un doigt qui a glissé pour une décision, sans un mot.
+        # Les séparateurs sont ceux de `_parse_index_selection`.
+        if any(n not in etiquettes for n in reponse.replace(",", " ").split()):
+            print(t("Command not found !"))
+            return None
+        pris = self._parse_index_selection(reponse, etiquettes)
+        return [articles[int(n) - 1] for n in pris]
+
+    def _llm_transfert_articles(self, cible):
+        """Ce qui PEUT partir, un article par ligne de l'écran granulaire.
+
+        Un serveur par ligne, et non une ligne pour la liste : la classe
+        d'hébergement est par serveur et change de sens d'une machine à
+        l'autre, et un seul oui/non forcerait à déplacer un tiers pour
+        déplacer une boucle locale.
+
+        Les commandes Claude Code ne se COPIENT pas : elles se posent depuis
+        le checkout de la cible, sans le nom ni le courriel de l'opérateur
+        d'ici. Une cible LOCALE ne les offre pas : `~/.claude` y est le
+        compte de l'opérateur lui-même, qui a déjà les siennes.
+        """
+        connus = llm_servers.load(get_config=self._llm_get_config)
+        articles = []
+        for serveur in connus:
+            glose = t(self._llm_hosting_key(serveur.hosting))
+            if serveur.hosting == "loopback":
+                boucle = t("points at the target's own loopback")
+                glose = f"{glose} — {boucle}"
+            articles.append(
+                {
+                    "genre": "serveur",
+                    "label": f"{serveur.label} — {self._llm_label(serveur)}",
+                    "glose": glose,
+                    "reserve": False,
+                    "valeur": serveur,
+                }
+            )
+        if cible.alias:
+            articles.append(
+                {
+                    "genre": "claude",
+                    "label": t("The Claude Code commands"),
+                    "glose": t("copied from the target checkout when absent there"),
+                    "reserve": False,
+                    "valeur": None,
+                }
+            )
+        articles.append(
+            {
+                "genre": "noms",
+                "label": t("The forbidden-names list"),
+                "glose": t(
+                    "carries client, database and host names; without it no"
+                    " third-party send is allowed"
+                ),
+                "reserve": True,
+                "valeur": None,
+            }
+        )
+        return articles
+
+    def _llm_transfert_poser(self, cible, articles):
+        """Porter les articles retenus sur l'installation désignée, en
+        fusionnant avec ce qu'elle porte déjà.
+
+        La liste des serveurs part par l'ENTRÉE STANDARD et jamais par la
+        ligne de commande : elle porte des adresses, et une ligne de commande
+        se lit dans un journal comme dans la table des processus. L'écran
+        n'annonce que des comptes et des noms de gabarits.
+
+        Le fichier privé n'est JAMAIS recopié en bloc : il porte aussi le mot
+        de passe du coffre et les profils VPN. La charge se bâtit clé par clé,
+        et la fusion s'écrit par `set_config_value` de là-bas.
+
+        Rend vrai quand chaque article retenu a été écrit.
+        """
+        from script.todo.assistant import transfert as llm_transfert
+
+        reussi = True
+        serveurs = [a["valeur"] for a in articles if a["genre"] == "serveur"]
+        if serveurs:
+            charge = llm_transfert.payload_serveurs(serveurs)
+            bloc = llm_transfert.bloc_fusion_serveurs(
+                cible.path, list(llm_servers.CONFIG_KEYS)
+            )
+            code, sortie, erreur = self._cible_executer(cible, bloc, json.dumps(charge))
+            if code == 0 and llm_transfert.jeton_vu(sortie, llm_transfert.FUSION_OK):
+                comptes = llm_transfert.lire_comptes(sortie)
+                print(
+                    f"  ✅ {t('Servers added:')}"
+                    f" {comptes.get(llm_transfert.AJOUTES, 0)}"
+                    f" · {t('already there, kept:')}"
+                    f" {comptes.get(llm_transfert.DEJA, 0)}"
+                )
+            else:
+                reussi = False
+                print(
+                    f"  ⛔ {t('Servers not written:')}"
+                    f" {self._llm_transfert_raison(erreur)}"
+                )
+        if any(a["genre"] == "claude" for a in articles):
+            reussi = self._llm_transfert_claude(cible) and reussi
+        if any(a["genre"] == "noms" for a in articles):
+            reussi = self._llm_transfert_noms(cible) and reussi
+        return reussi
+
+    def _llm_transfert_raison(self, erreur):
+        """La raison d'un bloc raté, telle que l'écran la montre.
+
+        La dernière ligne de l'erreur, qui porte l'exception d'une trace
+        Python ; le jeton de forme du programme de fusion devient une phrase
+        traduite. Sans aucune erreur écrite, une phrase le dit plutôt qu'une
+        ligne vide. Une adresse IP y est masquée : celle de l'hôte qu'un ssh
+        raté n'a pas joint arrive sur cette ligne, qui ne doit porter que la
+        cause ; le lieu de la cible, lui, s'écrit comme l'opérateur l'a tapé
+        sur les lignes ✅ et ⚠.
+        """
+        from script.todo.assistant import transfert as llm_transfert
+
+        raison = llm_transfert.derniere_ligne(erreur)
+        if raison == llm_transfert.FORME:
+            return t(
+                "the target's private configuration is not in the expected"
+                " form — nothing was written"
+            )
+        if not raison:
+            return t("no error output")
+        return llm_transfert.masquer_adresses(raison, t("<address>"))
+
+    def _llm_transfert_claude(self, cible):
+        """Poser les commandes Claude Code absentes du compte de la cible.
+
+        Une ligne par gabarit : posé, gardé parce que présent, ou absent du
+        checkout de la cible — un checkout plus ancien n'a pas tous les
+        gabarits d'ici. Un `/commit` posé dit en plus s'il a reçu l'identité
+        git de la cible ou gardé celle de l'exemple. Rend faux quand le bloc
+        sort en non nul, c'est-à-dire quand une copie a réellement raté ; un
+        gabarit absent n'en est pas une.
+        """
+        from script.todo.assistant import transfert as llm_transfert
+
+        bloc = llm_transfert.bloc_commandes_claude(
+            cible.path, self._QEMU_AIDEV_CLAUDE_CMDS
+        )
+        code, sortie, erreur = self._cible_executer(cible, bloc)
+        print(f"  {t('The Claude Code commands')}")
+        for nom in llm_transfert.lire_noms(sortie, llm_transfert.POSE):
+            print(f"    ✅ /{nom}")
+        for nom in llm_transfert.lire_noms(sortie, llm_transfert.IDENTITE):
+            print(f"    ✅ /{nom} — {t('git identity of the target account')}")
+        for nom in llm_transfert.lire_noms(sortie, llm_transfert.SANS_IDENTITE):
+            avis = t("no git identity on the target, example identity kept")
+            print(f"    ⚠ /{nom} — {avis}")
+        for nom in llm_transfert.lire_noms(sortie, llm_transfert.GARDE):
+            print(f"    = /{nom} — {t('already there, kept')}")
+        for nom in llm_transfert.lire_noms(sortie, llm_transfert.ABSENT):
+            print(f"    ⚠ /{nom} — {t('missing from the target checkout')}")
+        if code != 0:
+            print(f"    ⛔ {self._llm_transfert_raison(erreur)}")
+            return False
+        return True
+
+    def _llm_transfert_noms(self, cible):
+        """Ajouter la liste des noms interdits d'ici à celle de la cible.
+
+        C'est le seul article qui déplace des noms de clients sur une autre
+        machine. Il ne part que nommé, jamais par « tout », et son absence
+        là-bas REFUSE tout envoi vers un tiers — ce qui est un défaut de
+        configuration et non une panne. La liste de la cible est gardée :
+        ce qui arrive s'y AJOUTE.
+
+        Rend vrai quand l'union a été écrite. Une liste absente ICI est un
+        raté : l'article a été demandé, et rien n'est parti.
+        """
+        from script.lib_identifiant import NOMS_INTERDITS
+        from script.todo.assistant import transfert as llm_transfert
+
+        try:
+            with open(NOMS_INTERDITS, encoding="utf-8") as fh:
+                contenu = fh.read()
+        except OSError:
+            print(f"  ⛔ {t('The forbidden-names list')} — {t('Not found')}")
+            return False
+        code, sortie, erreur = self._cible_executer(
+            cible, llm_transfert.bloc_noms_union(cible.path), contenu
+        )
+        if code == 0 and llm_transfert.jeton_vu(sortie, llm_transfert.NOMS_OK):
+            ajoutes = llm_transfert.lire_comptes(sortie).get(
+                llm_transfert.NOMS_AJOUTES, 0
+            )
+            print(
+                f"  ✅ {t('The forbidden-names list')} — {t('names added:')} {ajoutes}"
+            )
+            return True
+        print(
+            f"  ⛔ {t('The forbidden-names list')} —"
+            f" {self._llm_transfert_raison(erreur)}"
+        )
+        return False
 
     # ------------------------------------------------------------------
     # Les sessions Claude Code de la machine

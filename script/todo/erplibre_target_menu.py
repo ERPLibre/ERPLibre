@@ -6,7 +6,8 @@ ou sur un hôte de ~/.ssh/config, et l'exécuteur qui atteint une cible.
 
 Les verdicts et les blocs shell viennent de `erplibre_target`, sans phrase :
 ce fichier pose les questions, montre la commande, exige le chemin retapé et
-lance.
+lance. `_cible_executer` sert aussi au transfert de la configuration IA
+(`assistant_menu.py`), qui atteint une cible par le même chemin de code.
 
 Mixin de la classe TODO : ses méthodes vivent sur la même instance que
 celles des autres fichiers, elles s'appellent donc par « self. ».
@@ -140,6 +141,15 @@ class ErplibreTargetMenuMixin:
         print(f"✅ {erplibre_target.lieu(cible)}")
         if clone_seul:
             print(t("Cloned only — the install remains to run there."))
+            return
+        # La configuration IA ne suit pas la pose : elle se copie, une fois
+        # l'installation prête, par sa propre entrée.
+        renvoi = t(
+            "To copy this AI configuration there: Assistant › IA › LLM › [7] {label}"
+        )
+        print(
+            renvoi.format(label=t("Copy this AI configuration to another installation"))
+        )
 
     def _deploy_copiable(self):
         """Vrai quand ce checkout peut être copié ; sinon le dit.

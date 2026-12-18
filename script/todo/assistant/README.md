@@ -180,7 +180,7 @@ past.
 
 ## The menu
 
-`Assistant › IA › LLM` carries six entries.
+`Assistant › IA › LLM` carries seven entries.
 
 | Entry | What it does |
 |-------|--------------|
@@ -190,8 +190,9 @@ past.
 | Search for a server… | six sources, from the loopback to a typed network |
 | Server card | what the server in use announces it can do |
 | Models on a server | install or remove a model where the family allows it; present ones are picked by letter |
+| Copy this AI configuration to another installation | an EXISTING ERPLibre here or on a host of `~/.ssh/config`; merges into what it holds, never overwrites |
 
-**Apertus does not add a seventh.** Its entry sits one level up, in
+**Apertus does not add an eighth.** Its entry sits one level up, in
 `Assistant › IA`, in the same **Direct model** section as `LLM servers`, and
 what it addresses is the reason. Everything in this package speaks to a server
 that is ALREADY listening; the Apertus entry installs the engine and the
@@ -343,6 +344,82 @@ Installing is the **only** write in a package that is read-only everywhere
 else, and it is reached only by an explicit menu choice. None of its paths
 appears in the discovery plan, which stays GET-only — a sweep must be able
 neither to load a model nor to spend a token — and a test pins it.
+
+## What travels to another installation, and what never does
+
+`Assistant › IA › LLM › [7] Copy this AI configuration to another installation`
+writes into an ERPLibre that is ALREADY there, on this machine or on a host of
+`~/.ssh/config`; putting a new one down is `Execute › Deploy › [1]`. Nothing
+is written before four refusals: a local target that is this very
+installation, a target the probe identifies as this same directory on this
+machine — a `~/.ssh/config` alias that leads back here —, a target that is not
+ready — no ERPLibre, one whose install has not finished (`.venv.erplibre`
+missing), one too old to write its configuration (the configuration writer
+appears in 1.8.0), or a probe that read nothing — and a path not retyped in
+full.
+
+The identity the probe prints has three pieces: the machine's `machine-id`
+(`/etc/machine-id`, else the dbus one), the `boot_id` of the current boot, and
+the device and inode of the target directory. The refusal needs all three,
+equal to those here: a VM cloned without regenerating its `machine-id` carries
+an identical one but not the same `boot_id`, and a container shares its host's
+`boot_id` but not its `machine-id`. A missing piece — a host without a
+`machine-id`, a system without a `boot_id` — proves nothing and refuses
+nothing. Deploying a new ERPLibre does not need it: it requires a free path,
+which no existing installation, this one included, is.
+
+The question is asked once, and answering it granularly gives one number per
+item: one per known server, then the Claude Code commands, then the
+forbidden-names list. A single number that cannot be read cancels the whole
+answer, and nothing is sent.
+
+One line per server rather than one for the list: the hosting class is per
+server and changes meaning across machines — a `loopback` entry moved
+elsewhere addresses the target's own loopback.
+
+**Nothing the target holds is lost; every item merges.**
+
+- The servers merge ON the target, in one program that reads, compares and
+  writes. The target's entries stay as they are and first, fields this
+  version does not know included; an incoming server is added only when its
+  identity — host without case, port, software, model — is in neither the
+  target's private file nor its merged view, so a server declared in the
+  target's `todo_override.json` does not appear twice. A private file that
+  does not parse stops the write. The screen gives the counts, added and
+  already there; no address of the target comes back here.
+- The forbidden-names list becomes the union of both lists, the target's
+  lines first, without blank line or duplicate.
+- A Claude Code command is put down only when it is absent: a present one is
+  its owner's, and `/commit` carries their identity. A `/commit` put down
+  takes the git identity of the target account, read over there, name and
+  email both, or keeps the template's example identity and says so. The
+  screen names each one kept, and each template missing from an older target
+  checkout. A local
+  target does not offer this item: `~/.claude` there is the operator's own.
+
+A failed item prints ⛔ with the last line of its error, which carries the
+reason; an IP address on that line, such as the host an ssh failed to reach,
+is masked. The servers' Python merge program and the git identity program of
+`/commit` travel base64-encoded, so every block stays on a single line for
+`sh -c`, whatever the login shell of the target account. The closing ✅ appears
+only when every item was written; otherwise a ⚠ line says the copy is
+incomplete.
+
+The **Claude Code commands are not copied**. They are put down from the
+target's own checkout, at the version it runs, and nothing of this machine's
+`~/.claude` leaves.
+
+The private configuration file is **never** copied whole: it also holds the
+vault password and the VPN profiles. The payload is built key by key, travels
+on **standard input** — an address on a command line is readable in a log and
+in the process table — and is written over there by `set_config_value`, the
+only authorised writer.
+
+The forbidden-names list is the one item that moves client names onto another
+machine. It is never taken by Everything and only travels when chosen by its
+number. Its absence over there **refuses every send to a third party**, which
+is a configuration gap and not a failure. When the target versions `private/`,
+the union leaves an uncommitted change there.
 
 ## The machine's Claude Code sessions
 
@@ -679,6 +756,7 @@ were showing "0 ms" and "+0/−0", which reads "measured, and nil".
 | `context.py` | what a declared context may read, and what the gate allows |
 | `claude_sessions.py` | the machine's Claude Code sessions: which live, which resume |
 | `models.py` | installing and removing a model: the only write to a model server |
+| `transfert.py` | what this AI configuration becomes on another installation: the payload and the blocks that write it |
 | `harness/registre.py` | which agent harnesses this machine carries, and what is missing from the others |
 | `harness/claude.py` | the argv of a detached agent's five subcommands, and what each one costs |
 | `harness/opencode.py` | Open Code's sessions and their cost, read only, and the three shapes its output takes |

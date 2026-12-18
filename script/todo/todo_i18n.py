@@ -1292,13 +1292,29 @@ TRANSLATIONS = {
         "fr": "Le chemin ne porte plus de pose inachevée — rien n'a été envoyé :",
         "en": "The path no longer carries an unfinished deploy — nothing was sent:",
     },
+    "No unfinished deploy there anymore, nothing was sent:": {
+        "fr": "Plus de pose inachevée là-bas, rien n'a été envoyé :",
+        "en": "No unfinished deploy there anymore, nothing was sent:",
+    },
+    "The copy cannot go into this checkout itself — nothing was touched:": {
+        "fr": "La copie ne peut pas aller dans ce checkout lui-même — rien n'a été touché :",
+        "en": "The copy cannot go into this checkout itself — nothing was touched:",
+    },
     "Sent with .git: every branch and the whole history, including what was ever committed under private/.": {
         "fr": "Envoyé avec .git : toutes les branches et tout l'historique, y compris ce qui a jamais été commité sous private/.",
         "en": "Sent with .git: every branch and the whole history, including what was ever committed under private/.",
     },
+    "Sent with .git: .git/config and the remotes it names, whose URLs may embed credentials.": {
+        "fr": "Envoyé avec .git : .git/config et les dépôts distants qu'il nomme, dont les adresses peuvent porter des identifiants.",
+        "en": "Sent with .git: .git/config and the remotes it names, whose URLs may embed credentials.",
+    },
     "file(s) committed under private/ are in the history of .git and reach the target with it. Clone from git to send none of them.": {
         "fr": "fichier(s) commité(s) sous private/ sont dans l'historique de .git et arrivent avec lui chez la cible. Clone depuis git pour n'en envoyer aucun.",
         "en": "file(s) committed under private/ are in the history of .git and reach the target with it. Clone from git to send none of them.",
+    },
+    "To copy this AI configuration there: Assistant › IA › LLM › [7] {label}": {
+        "fr": "Pour y copier cette configuration IA : Assistant › IA › LLM › [7] {label}",
+        "en": "To copy this AI configuration there: Assistant › IA › LLM › [7] {label}",
     },
     "Configure sshfs": {
         "fr": "📁 Configurer sshfs",
@@ -33391,6 +33407,94 @@ TRANSLATIONS = {
         "fr": "📦 Modèles sur un serveur",
         "en": "Models on a server",
     },
+    "Copy this AI configuration to another installation": {
+        "fr": "📤 Copier cette configuration IA vers une autre installation",
+        "en": "📤 Copy this AI configuration to another installation",
+    },
+    "Which part of this AI configuration to copy?": {
+        "fr": "Quelle partie de cette configuration IA copier ?",
+        "en": "Which part of this AI configuration to copy?",
+    },
+    "Type the target path in full to write there:": {
+        "fr": "Tape le chemin de la cible en entier pour y écrire :",
+        "en": "Type the target path in full to write there:",
+    },
+    "No ERPLibre there — nothing was written:": {
+        "fr": "Aucun ERPLibre là — rien n'a été écrit :",
+        "en": "No ERPLibre there — nothing was written:",
+    },
+    "The ERPLibre there is not installed yet — finish its install first:": {
+        "fr": "L'ERPLibre de là-bas n'est pas encore installé — termine d'abord son installation :",
+        "en": "The ERPLibre there is not installed yet — finish its install first:",
+    },
+    "The probe said nothing — nothing was written:": {
+        "fr": "La sonde n'a rien dit — rien n'a été écrit :",
+        "en": "The probe said nothing — nothing was written:",
+    },
+    "The ERPLibre there is too old to receive this configuration (needs 1.8.0) — nothing was written:": {
+        "fr": "L'ERPLibre de là-bas est trop ancien pour recevoir cette configuration (il faut 1.8.0) — rien n'a été écrit :",
+        "en": "The ERPLibre there is too old to receive this configuration (needs 1.8.0) — nothing was written:",
+    },
+    "Copy incomplete — see the ⛔ lines above:": {
+        "fr": "Copie incomplète — voir les lignes ⛔ ci-dessus :",
+        "en": "Copy incomplete — see the ⛔ lines above:",
+    },
+    "the target's private configuration is not in the expected form — nothing was written": {
+        "fr": "la configuration privée de la cible n'a pas la forme attendue — rien n'a été écrit",
+        "en": "the target's private configuration is not in the expected form — nothing was written",
+    },
+    "no error output": {
+        "fr": "aucune sortie d'erreur",
+        "en": "no error output",
+    },
+    "<address>": {
+        "fr": "<adresse>",
+        "en": "<address>",
+    },
+    "This is the installation the configuration comes from — nothing was written.": {
+        "fr": "C'est l'installation d'où vient la configuration — rien n'a été écrit.",
+        "en": "This is the installation the configuration comes from — nothing was written.",
+    },
+    "This is this same installation, reached through another name — nothing was written:": {
+        "fr": "C'est cette même installation, atteinte sous un autre nom — rien n'a été écrit :",
+        "en": "This is this same installation, reached through another name — nothing was written:",
+    },
+    "Servers added:": {
+        "fr": "Serveurs ajoutés :",
+        "en": "Servers added:",
+    },
+    "already there, kept:": {
+        "fr": "déjà là, gardés :",
+        "en": "already there, kept:",
+    },
+    "Servers not written:": {
+        "fr": "Serveurs non écrits :",
+        "en": "Servers not written:",
+    },
+    "already there, kept": {
+        "fr": "déjà là, gardée",
+        "en": "already there, kept",
+    },
+    "missing from the target checkout": {
+        "fr": "absente du checkout de la cible",
+        "en": "missing from the target checkout",
+    },
+    "git identity of the target account": {
+        "fr": "identité git du compte de la cible",
+        "en": "git identity of the target account",
+    },
+    "no git identity on the target, example identity kept": {
+        "fr": "aucune identité git sur la cible, identité d'exemple gardée",
+        "en": "no git identity on the target, example identity kept",
+    },
+    "names added:": {
+        "fr": "noms ajoutés :",
+        "en": "names added:",
+    },
+    "copied from the target checkout when absent there": {
+        "fr": "copiées depuis le checkout de la cible quand elles y manquent",
+        "en": "copied from the target checkout when absent there",
+    },
     "nothing offered here": {
         "fr": "rien d'offert ici",
         "en": "nothing offered here",
@@ -33463,21 +33567,37 @@ TRANSLATIONS = {
         "fr": "Quelque chose est déjà là — rien n'a été touché :",
         "en": "Something is already there — nothing was touched:",
     },
-    "No unfinished deploy there anymore, nothing was sent:": {
-        "fr": "Plus de pose inachevée là-bas, rien n'a été envoyé :",
-        "en": "No unfinished deploy there anymore, nothing was sent:",
-    },
-    "The copy cannot go into this checkout itself — nothing was touched:": {
-        "fr": "La copie ne peut pas aller dans ce checkout lui-même — rien n'a été touché :",
-        "en": "The copy cannot go into this checkout itself — nothing was touched:",
-    },
-    "Sent with .git: .git/config and the remotes it names, whose URLs may embed credentials.": {
-        "fr": "Envoyé avec .git : .git/config et les dépôts distants qu'il nomme, dont les adresses peuvent porter des identifiants.",
-        "en": "Sent with .git: .git/config and the remotes it names, whose URLs may embed credentials.",
-    },
     "The probe said nothing — the path counts as occupied:": {
         "fr": "La sonde n'a rien dit — le chemin compte pour occupé :",
         "en": "The probe said nothing — the path counts as occupied:",
+    },
+    "Transfer": {
+        "fr": "Transfert",
+        "en": "Transfer",
+    },
+    "Choose…": {
+        "fr": "Choisir…",
+        "en": "Choose…",
+    },
+    "points at the target's own loopback": {
+        "fr": "désigne la boucle locale de la cible",
+        "en": "points at the target's own loopback",
+    },
+    "The Claude Code commands": {
+        "fr": "Les commandes Claude Code",
+        "en": "The Claude Code commands",
+    },
+    "The forbidden-names list": {
+        "fr": "La liste des noms interdits",
+        "en": "The forbidden-names list",
+    },
+    "carries client, database and host names; without it no third-party send is allowed": {
+        "fr": "porte des noms de clients, de bases et d'hôtes ; sans elle aucun envoi vers un tiers n'est permis",
+        "en": "carries client, database and host names; without it no third-party send is allowed",
+    },
+    "Not found": {
+        "fr": "Introuvable",
+        "en": "Not found",
     },
     "Model posed.": {
         "fr": "Modèle posé.",

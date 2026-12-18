@@ -3,9 +3,10 @@
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
 """Le menu Exécution › Déployer › ERPLibre et l'exécuteur qui atteint une cible.
 
-Une pose ratée ne laisse rien croire de prêt. Un chemin occupé refuse
-avant l'écran des méthodes, et la méthode « cloner seulement » ne lance
-aucun `make`.
+La pose n'appelle jamais le transfert de la configuration IA : les deux
+sont découplés, et une pose ratée ne laisse rien croire de prêt. Un chemin
+occupé refuse avant l'écran des méthodes, et la méthode « cloner
+seulement » ne lance aucun `make`.
 
 Aucun test ne touche l'hôte : `exec_command_live` est une doublure, et
 l'exécuteur est éprouvé avec `subprocess.run` remplacé. Les chemins sont
@@ -54,13 +55,15 @@ class LaPose(unittest.TestCase):
         with (
             patch("click.prompt", side_effect=repondre),
             patch("script.todo.todo_telemetry.record"),
+            patch.object(TODO, "_llm_transfert_poser") as mock_poser,
         ):
             todo._deploy_erplibre()
+        mock_poser.assert_not_called()
         return len(posees)
 
     def test_une_installation_ratee_ne_dit_pas_succes(self):
-        """La garde rejouée sort en 3, une pose ratée sort autrement : aucun
-        ✅ dans les deux cas."""
+        """La garde rejouée sort en 3, une pose ratée sort autrement : ni ✅
+        ni transfert dans les deux cas."""
         todo = un_todo()
         todo.execute.exec_command_live.return_value = 3
         with patch("builtins.print") as mock_print:
@@ -84,6 +87,58 @@ class LaPose(unittest.TestCase):
         self.lancer(todo, ["1", self.absent, "1", "master", self.absent])
         commande = todo.execute.exec_command_live.call_args.args[0]
         self.assertIn(f"make {TODO.ERPLIBRE_ODOO_TARGET}", commande)
+
+    def test_une_pose_reussie_renvoie_a_la_copie_de_la_configuration(self):
+        """La configuration IA ne suit pas la pose : une ligne dit où la
+        copier, et seulement quand l'installation a eu lieu."""
+        renvoi = t(
+            "To copy this AI configuration there: Assistant › IA › LLM › [7] {label}"
+        ).format(label=t("Copy this AI configuration to another installation"))
+        for methode, attendu in (("1", True), ("3", False)):
+            with self.subTest(methode=methode):
+                todo = un_todo()
+                todo.execute.exec_command_live.return_value = 0
+                with patch("builtins.print") as mock_print:
+                    self.lancer(
+                        todo, ["1", self.absent, methode, "master", self.absent]
+                    )
+                imprime = [str(c.args[0]) for c in mock_print.call_args_list if c.args]
+                self.assertEqual(renvoi in imprime, attendu)
+
+    def test_le_renvoi_suit_le_fil_et_l_entree_sept_du_menu_llm(self):
+        """Le renvoi nomme le fil d'Ariane que le CLI affiche et le libellé
+        EXACT de l'entrée [7] du menu LLM, dans les deux langues : ce que
+        l'écran dit de chercher est ce que le menu montre."""
+        fil = " › ".join(
+            TODO._MENU_LABELS[m]
+            for m in ("prompt_assistant", "prompt_assistant_ia", "prompt_assistant_llm")
+        )
+        cible = erplibre_target.Cible("cible-1", "", self.absent)
+        for langue in ("fr", "en"):
+            with (
+                self.subTest(langue),
+                patch("script.todo.todo_i18n.get_lang", return_value=langue),
+            ):
+                ecrans = []
+
+                def lire_menu(texte, *a, **k):
+                    ecrans.append(texte)
+                    return "0"
+
+                with (
+                    patch("script.todo.assistant.fingerprint.collect", return_value={}),
+                    patch("script.todo.assistant.servers.load", return_value=[]),
+                    patch("click.prompt", side_effect=lire_menu),
+                    patch("script.todo.todo_telemetry.record"),
+                    patch("builtins.print"),
+                ):
+                    un_todo().prompt_assistant_llm()
+                sept = [l for l in ecrans[0].splitlines() if l.startswith("[7] ")]
+                self.assertEqual(len(sept), 1)
+                with patch("builtins.print") as mock_print:
+                    un_todo()._deploy_fini(cible)
+                derniere = str(mock_print.call_args_list[-1].args[0])
+                self.assertTrue(derniere.endswith(f"{fil} › {sept[0]}"), derniere)
 
     def test_le_succes_nomme_le_lieu_et_non_la_poignee(self):
         """L'écran dit où la pose a eu lieu — « alias:chemin » ou le chemin

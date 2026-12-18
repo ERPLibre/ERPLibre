@@ -9,7 +9,8 @@ socket — c'est le menu `Exécution › Déployer › ERPLibre`
 (`erplibre_target_menu.py`) qui lance, après avoir montré la commande.
 
 Il ne dépend ni du CLI ni du paquet assistant : la pose d'un ERPLibre n'a
-rien d'une IA.
+rien d'une IA, et le transfert de la configuration IA
+(`assistant/transfert.py`) l'importe, jamais l'inverse.
 
 **Une installation déjà là n'est jamais écrasée.** Le chemin est sondé AVANT
 toute écriture, et ce qui n'a pas été lu compte pour OCCUPÉ : une sonde muette
@@ -23,6 +24,18 @@ répertoire que `ls` ne peut pas lister compte pour non vide.
 pas encore ses fichiers de version, qui s'écrivent en dernier, et un clone
 frais n'a que son dépôt. `MARQUEURS` en lit six, et un seul trouvé nomme
 l'occupant.
+
+**La même sonde juge une installation à qui écrire.** Le transfert de la
+configuration IA vise au contraire un ERPLibre DÉJÀ là, et la sonde y lit en
+plus l'environnement Python et l'écrivain de configuration : un marqueur
+seul ne dit pas qu'une installation sait recevoir quoi que ce soit.
+
+**Un alias peut revenir ici.** Une entrée de `~/.ssh/config` qui mène à
+cette machine et à ce checkout fait de « l'autre installation » celle d'où
+part la configuration, et le transfert la fusionnerait en elle-même. La
+sonde imprime donc aussi une identité — machine, démarrage en cours,
+périphérique et inode du chemin — que `meme_identite` compare à celle d'ici.
+Une pièce manquante d'un côté ou de l'autre ne prouve rien et ne refuse rien.
 
 **Les poses ne posent pas la même chose.** Le clone donne à la cible son
 propre dépôt, à la branche demandée ; la copie lui donne l'arbre d'ici. Le
@@ -71,6 +84,13 @@ ERPLIBRE = "erplibre"
 OCCUPE = "occupe"
 MUET = "muet"
 
+# Les verdicts d'une installation à qui écrire, rendus par
+# `lire_installation`. MUET y garde son sens : rien n'a été lu.
+PRETE = "prete"
+INCOMPLETE = "incomplete"
+TROP_ANCIENNE = "trop_ancienne"
+ABSENTE = "absente"
+
 # Le jeton qui prouve que la sonde elle-même a tourné. Sans lui, un lien
 # mort, une clé refusée et un hôte injoignable rendent tous une sortie vide,
 # qui se lirait comme un chemin libre — c'est-à-dire comme l'autorisation
@@ -83,6 +103,28 @@ MARQUE = "EL_MARQUEUR"
 # Ce que la sonde imprime quand le répertoire porte quelque chose qu'aucun
 # marqueur ne nomme.
 PLEIN = "EL_PLEIN"
+
+# Ce que la sonde imprime quand l'environnement Python d'ERPLibre est là et
+# exécutable : c'est lui qui écrit la configuration chez la cible.
+VENV = "EL_VENV"
+VENV_PYTHON = ".venv.erplibre/bin/python"
+
+# Ce que la sonde imprime quand le module de configuration de la cible porte
+# l'écrivain `set_config_value`, absent des versions antérieures à 1.8.0.
+ECRIVAIN = "EL_ECRIVAIN"
+ECRIVAIN_FICHIER = "script/config/config_file.py"
+ECRIVAIN_MOTIF = "def set_config_value"
+
+# Ce que la sonde imprime devant chaque pièce de l'identité de ce qu'elle a
+# lu : la machine, le démarrage en cours, puis le périphérique et l'inode du
+# chemin. `identite` les relit, `identite_locale` les calcule ici.
+IDENTITE = {
+    "machine": "EL_MACHINE",
+    "amorce": "EL_AMORCE",
+    "inode": "EL_INODE",
+}
+MACHINE_ID = ("/etc/machine-id", "/var/lib/dbus/machine-id")
+BOOT_ID = "/proc/sys/kernel/random/boot_id"
 
 # Ce qui prouve qu'un ERPLibre occupe déjà un chemin. Six marqueurs parce
 # qu'aucun n'est présent dans tous les cas : un arbre poussé par rsync n'a pas
@@ -308,10 +350,12 @@ def sonde_shell(path) -> str:
     """Le shell qui dit si un chemin porte déjà quelque chose.
 
     Imprime un marqueur par ligne, puis `PLEIN` si le répertoire n'est pas
-    vide ou ne se laisse pas lister (`_NON_VIDE`), puis `EN_ATTENTE` quand
-    une pose n'a pas fini son installation, puis le jeton — et rien d'autre.
-    La même chaîne sert ici et par-dessus ssh : un seul texte à relire, et un
-    seul à éprouver par `bash -n`.
+    vide ou ne se laisse pas lister (`_NON_VIDE`), puis `VENV` et `ECRIVAIN`
+    quand l'installation sait recevoir une configuration, puis `EN_ATTENTE`
+    quand une pose n'a pas fini son installation, puis les pièces de
+    `IDENTITE` qu'elle a pu lire, puis le jeton — et rien d'autre. La même
+    chaîne sert ici et par-dessus ssh, pour la pose comme pour le transfert :
+    un seul texte à relire, et un seul à éprouver par `bash -n`.
 
     Le jeton s'imprime en TOUTE fin, et inconditionnellement : c'est sa
     présence qui distingue « la sonde a tourné et n'a rien vu » de « la sonde
@@ -326,10 +370,112 @@ def sonde_shell(path) -> str:
         f'if [ -e "$p/$m" ]; then echo "{MARQUE} $m"; fi; '
         f"done; "
         f"if {_NON_VIDE}; then echo {PLEIN}; fi; "
+        f'if [ -x "$p/{VENV_PYTHON}" ]; then echo {VENV}; fi; '
+        f"if grep -q {shlex.quote(ECRIVAIN_MOTIF)} "
+        f'"$p/{ECRIVAIN_FICHIER}" 2>/dev/null; then echo {ECRIVAIN}; fi; '
         f'if [ -e "$p/{TEMOIN_POSE}" ]; then '
         f'echo "{EN_ATTENTE} $(head -n 1 "$p/{TEMOIN_POSE}" 2>/dev/null)"; fi; '
+        f"{_identite_shell()}"
         f"fi; "
         f"echo {JETON}"
+    )
+
+
+def _identite_shell() -> str:
+    """Le fragment de la sonde qui imprime l'identité du chemin `$p`.
+
+    Une ligne par pièce lue, aucune pour une pièce absente : le
+    `machine-id` (`/etc` d'abord, puis l'emplacement de dbus), le
+    `boot_id` du noyau, et « périphérique:inode » du répertoire, lu sur
+    `$p/.` : le point final traverse un lien vers le répertoire lui-même,
+    sans `cd`, que `CDPATH` détournerait vers un autre répertoire pour un
+    chemin relatif. `stat -c` est la forme GNU et busybox,
+    `stat -f` celle des BSD ; les deux impriment `st_dev` et `st_ino` en
+    décimal, comme `os.stat` les rend ici.
+    """
+    machine, dbus = (shlex.quote(f) for f in MACHINE_ID)
+    return (
+        f"m=$(cat {machine} 2>/dev/null); "
+        f'if [ -z "$m" ]; then m=$(cat {dbus} 2>/dev/null); fi; '
+        f'if [ -n "$m" ]; then echo "{IDENTITE["machine"]} $m"; fi; '
+        f"b=$(cat {shlex.quote(BOOT_ID)} 2>/dev/null); "
+        f'if [ -n "$b" ]; then echo "{IDENTITE["amorce"]} $b"; fi; '
+        f'i=$(stat -c %d:%i "$p/." 2>/dev/null || '
+        f'stat -f %d:%i "$p/." 2>/dev/null); '
+        f'if [ -n "$i" ]; then echo "{IDENTITE["inode"]} $i"; fi; '
+    )
+
+
+def identite(sortie) -> dict:
+    """Les pièces d'identité que la sonde a imprimées, par clé de `IDENTITE`.
+
+    Rend un dictionnaire vide sans le jeton : une sortie que la sonde n'a
+    pas finie ne prouve l'identité de rien. Une pièce absente manque au
+    dictionnaire, et `meme_identite` ne conclut alors pas.
+    """
+    texte = sortie if isinstance(sortie, str) else ""
+    if JETON not in texte.split():
+        return {}
+    marques = {marque: cle for cle, marque in IDENTITE.items()}
+    vues = {}
+    for ligne in texte.split("\n"):
+        morceaux = ligne.strip().split(None, 1)
+        if len(morceaux) == 2 and morceaux[0] in marques:
+            vues.setdefault(marques[morceaux[0]], morceaux[1].strip())
+    return vues
+
+
+def identite_locale(racine, *, lire=None, stat=None) -> dict:
+    """Les mêmes pièces que `_identite_shell`, lues sur cette machine.
+
+    `lire` rend le texte d'un fichier, ou lève `OSError` ; `stat` vaut
+    `os.stat`. Les deux s'injectent pour qu'un test ne lise aucun fichier
+    de la machine. Une pièce illisible manque au dictionnaire.
+    """
+
+    def lire_defaut(chemin):
+        with open(chemin, encoding="utf-8") as fh:
+            return fh.read()
+
+    lire = lire_defaut if lire is None else lire
+    stat = os.stat if stat is None else stat
+    vues = {}
+    for chemin in MACHINE_ID:
+        try:
+            texte = lire(chemin).strip()
+        except OSError:
+            continue
+        if texte:
+            vues["machine"] = texte
+            break
+    try:
+        texte = lire(BOOT_ID).strip()
+    except OSError:
+        texte = ""
+    if texte:
+        vues["amorce"] = texte
+    try:
+        st = stat(os.path.expanduser(racine))
+    except OSError:
+        st = None
+    if st is not None:
+        vues["inode"] = f"{st.st_dev}:{st.st_ino}"
+    return vues
+
+
+def meme_identite(distante, locale) -> bool:
+    """Vrai quand les deux identités désignent le même répertoire, ici.
+
+    Les trois pièces doivent être là des deux côtés, et égales. Le
+    `machine-id` seul ne suffit pas : une VM clonée sans le régénérer porte
+    celui de son modèle, et le même chemin sur le même disque copié a le
+    même inode. Le `boot_id`, tiré au hasard à chaque démarrage, les
+    sépare. Un conteneur partage le `boot_id` de son hôte mais a son propre
+    `machine-id`, ou aucun. Une pièce absente rend faux : ne pas pouvoir
+    prouver n'autorise pas à refuser.
+    """
+    return all(
+        distante.get(cle) and distante.get(cle) == locale.get(cle) for cle in IDENTITE
     )
 
 
@@ -354,6 +500,52 @@ def lire_sonde(code, sortie) -> str:
     return LIBRE
 
 
+def lire_installation(code, sortie) -> str:
+    """PRETE, INCOMPLETE, TROP_ANCIENNE, ABSENTE ou MUET : l'installation
+    d'un chemin peut-elle recevoir une configuration ?
+
+    Le jeton absent vaut MUET, comme pour `lire_sonde`. Aucun marqueur vaut
+    ABSENTE, que le chemin soit vide, absent ou occupé par autre chose. Un
+    marqueur sans l'environnement Python vaut INCOMPLETE : une pose
+    interrompue ou un clone jamais installé, que finir son installation
+    suffit à rendre prêt. Un marqueur et l'environnement sans l'écrivain
+    valent TROP_ANCIENNE : l'installation est finie, mais sa version ne sait
+    pas écrire sa configuration privée, et seule une mise à jour y remédie.
+    Seuls les trois ensemble valent PRETE. Le témoin d'une pose en attente
+    vaut INCOMPLETE quoi qu'il y ait d'autre : l'installation s'est arrêtée
+    avant son dernier `make`, et l'environnement peut n'être qu'à moitié
+    construit.
+    """
+    texte = sortie if isinstance(sortie, str) else ""
+    if JETON not in texte.split():
+        return MUET
+    lignes = [ligne.strip() for ligne in texte.split("\n")]
+    if not any(ligne.startswith(f"{MARQUE} ") for ligne in lignes):
+        return ABSENTE
+    en_attente = any(ligne.split()[:1] == [EN_ATTENTE] for ligne in lignes)
+    if en_attente or VENV not in lignes:
+        return INCOMPLETE
+    if ECRIVAIN not in lignes:
+        return TROP_ANCIENNE
+    return PRETE
+
+
+def meme_installation(path, racine) -> bool:
+    """Vrai quand `path`, sur CETTE machine, désigne l'arbre `racine`.
+
+    Les deux côtés passent par `expanduser` puis `realpath` : un lien
+    symbolique, un tilde ou un chemin relatif ne déguisent pas l'arbre
+    d'ici. Ne vaut que pour une cible locale et se décide sans sonde ; un
+    alias SSH qui revient sur cette machine se reconnaît après la sonde, par
+    `meme_identite`.
+    """
+
+    def net(chemin):
+        return os.path.realpath(os.path.expanduser(chemin))
+
+    return net(path) == net(racine)
+
+
 def dans_la_source(path, racine) -> bool:
     """Vrai quand `path`, sur CETTE machine, est l'arbre `racine` ou un
     chemin sous lui.
@@ -361,8 +553,8 @@ def dans_la_source(path, racine) -> bool:
     Une copie locale y pousserait l'arbre en lui-même : un chemin relatif se
     résout sous le répertoire courant, qui est la racine du checkout, et
     « rsync -a ./ sous-chemin/ » recopie l'arbre dans l'arbre. Les deux côtés
-    passent par `expanduser` puis `realpath`. Ne vaut que pour une cible
-    locale.
+    passent par `expanduser` puis `realpath`, comme pour `meme_installation`.
+    Ne vaut que pour une cible locale.
     """
 
     def net(chemin):
