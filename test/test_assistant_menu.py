@@ -1504,6 +1504,49 @@ class LaSuppressionDUnServeurNEnRetireQuUn(unittest.TestCase):
         self.assertIn("198.51.100.1:8080", rendu)
 
 
+class LaCleOpenAINeVaQuAOpenAI(unittest.TestCase):
+    """Un `kdbx` nu ne vaut la clé OpenAI que pour api.openai.com.
+
+    Une fiche éditée ou copiée qui le porte pour un autre hôte recevait la
+    clé du coffre, en conversation comme dans l'environnement d'Aider.
+    """
+
+    def _cle(self, host):
+        from script.todo.assistant import servers as llm
+        from script.todo.todo import TODO
+
+        serveur = llm.Server(
+            handle="server-1",
+            label="fiche",
+            host=host,
+            port=443,
+            software="openai",
+            model="m",
+            hosting="global",
+            secret_ref="kdbx",
+        )
+        todo = TODO()
+        with patch.object(todo_module.TODO, "_llm_openai_key", lambda s: "cle-coffre"):
+            return todo._llm_server_key(serveur)
+
+    def test_un_autre_hote_ne_recoit_rien(self):
+        for host in ("198.51.100.9", "cinabre.invalid", "api.openai.com.invalid"):
+            with self.subTest(host):
+                self.assertEqual("", self._cle(host))
+
+    def test_api_openai_com_recoit_la_cle_sans_casse_ni_point_final(self):
+        for host in ("api.openai.com", "API.OpenAI.com."):
+            with self.subTest(host):
+                self.assertEqual("cle-coffre", self._cle(host))
+
+    def test_le_repli_distant_recoit_la_cle(self):
+        from script.todo.assistant_menu import REPLI_OPENAI
+        from script.todo.todo import TODO
+
+        with patch.object(todo_module.TODO, "_llm_openai_key", lambda s: "cle-coffre"):
+            self.assertEqual("cle-coffre", TODO()._llm_server_key(REPLI_OPENAI))
+
+
 class LaPurgeDesServeursMuets(unittest.TestCase):
     """Assistant › IA › LLM › Serveurs › Purger les serveurs injoignables.
 
@@ -3688,6 +3731,83 @@ class LaListeDesServeursDitCeQuiTourne(unittest.TestCase):
         self.assertNotIn(t("model not loaded"), lignes[0])
 
 
+class LaConversationEnvoieLaCleDuServeur(unittest.TestCase):
+    """Un serveur protégé reçoit la clé de SON entrée du coffre, jamais la
+    clé OpenAI ; le repli d'api.openai.com garde la sienne.
+
+    Le backend est remplacé par un témoin qui note la clé reçue puis coupe
+    la conversation : rien ne part sur le réseau.
+    """
+
+    class Coupe(Exception):
+        pass
+
+    def _cle_envoyee(self, serveur):
+        from script.todo.assistant import backends as llm_backends
+        from script.todo.todo import TODO
+
+        recues = []
+
+        def backend(cible, modele, api_key=None, **kw):
+            recues.append(api_key)
+            raise self.Coupe
+
+        todo = TODO()
+        todo._llm_state()["serveur"] = serveur
+        with (
+            patch.object(TODO, "_llm_current", lambda self: serveur),
+            patch.object(TODO, "_llm_runs_nothing", lambda self, s: False),
+            patch.object(TODO, "_llm_confirm_third_party", lambda self, s: True),
+            patch.object(TODO, "_llm_openai_key", lambda self: "cle-openai"),
+            patch.object(
+                TODO,
+                "_llm_server_token",
+                lambda self, s: f"cle-de-{s.secret_ref[len('kdbx:') :]}",
+            ),
+            patch.object(llm_backends, "HttpBackend", side_effect=backend),
+            patch("builtins.print"),
+            patch("click.prompt", return_value="/q"),
+        ):
+            try:
+                todo._llm_conversation()
+            except self.Coupe:
+                pass
+        return recues
+
+    def _serveur(self, secret_ref, **champs):
+        from script.todo.assistant import servers as llm_servers
+
+        base = dict(
+            handle="server-1",
+            label="essai",
+            host="198.51.100.6",
+            port=8000,
+            software="vllm",
+            model="qwen",
+            hosting="lan",
+            secret_ref=secret_ref,
+        )
+        base.update(champs)
+        return llm_servers.Server(**base)
+
+    def test_un_serveur_protege_recoit_la_cle_de_son_entree(self):
+        self.assertEqual(
+            ["cle-de-jeton-du-lan"],
+            self._cle_envoyee(self._serveur("kdbx:jeton-du-lan")),
+        )
+
+    def test_un_serveur_ouvert_ne_recoit_aucune_cle(self):
+        self.assertEqual([None], self._cle_envoyee(self._serveur("")))
+
+    def test_le_repli_openai_garde_la_cle_openai(self):
+        self.assertEqual(
+            ["cle-openai"],
+            self._cle_envoyee(
+                self._serveur("kdbx", host="api.openai.com", hosting="global")
+            ),
+        )
+
+
 class UnServeurQuiNeFaitRienTourner(unittest.TestCase):
     """Un serveur qui dit ne faire tourner aucun modèle ne reçoit rien.
 
@@ -3806,6 +3926,7 @@ class AiderSousAgents(unittest.TestCase):
         gardes = {
             "_llm_runs_nothing": False,
             "_llm_openai_key": "cle-openai",
+            "_llm_server_token": "cle-du-serveur",
         }
         gardes.update(remplacements)
         with (
@@ -3820,6 +3941,11 @@ class AiderSousAgents(unittest.TestCase):
             ),
             patch.object(
                 TODO, "_llm_openai_key", lambda self: gardes["_llm_openai_key"]
+            ),
+            patch.object(
+                TODO,
+                "_llm_server_token",
+                lambda self, s: gardes["_llm_server_token"],
             ),
             patch("click.prompt", side_effect=lambda *a, **k: reponses.pop(0)),
             redirect_stdout(sortie),
@@ -3853,14 +3979,18 @@ class AiderSousAgents(unittest.TestCase):
         self.assertEqual([], lances)
 
     def test_chaque_serveur_recoit_sa_propre_cle_et_jamais_une_autre(self):
-        for reference, attendue in (
-            ("kdbx", "cle-openai"),
-            ("", "sans-cle"),
+        # Le `kdbx` nu ne vaut la clé OpenAI que pour api.openai.com.
+        for reference, hote, attendue in (
+            ("kdbx:jeton-du-lan", None, "cle-du-serveur"),
+            ("kdbx", None, "sans-cle"),
+            ("kdbx", "api.openai.com", "cle-openai"),
+            ("", None, "sans-cle"),
         ):
-            with self.subTest(reference=reference):
-                lances, _ = self._lancer(
-                    "_aider_lancer", self._serveur(secret_ref=reference)
-                )
+            with self.subTest(reference=reference, hote=hote):
+                changes = {"secret_ref": reference}
+                if hote:
+                    changes["host"] = hote
+                lances, _ = self._lancer("_aider_lancer", self._serveur(**changes))
                 self.assertEqual(attendue, lances[0][1]["OPENAI_API_KEY"])
 
     def test_un_tiers_se_retape_a_chaque_lancement(self):

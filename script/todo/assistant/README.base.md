@@ -357,11 +357,10 @@ Aider has no session directory: it writes its history in the repository it
 runs in, which `.gitignore` keeps out of the index. Its screen launches it,
 asks it a question in `ask` mode, which edits nothing, and reads the end of
 that history. It talks to the server in use in `LLM servers`, through
-`--openai-api-base` and an `openai/` model, with the OpenAI key when that
-server names the bare `kdbx` entry and no key otherwise, never another
-server's, passed through the environment, never through argv, and set so
-that a key in `~/.env` cannot replace it. Nothing leaves for a server that
-runs no model, and a third party is retyped at EVERY launch: Aider
+`--openai-api-base` and an `openai/` model, with the key of that server's
+own vault entry passed through the environment, never through argv, and
+set so that a key in `~/.env` cannot replace it. Nothing leaves for a server
+that runs no model, and a third party is retyped at EVERY launch: Aider
 sends a map of the repository's files, not only what is typed. Without a
 chosen server, it uses its own configuration after a yes, since that may be
 a cloud provider. Every launch passes `--no-auto-commits`, Aider's own
@@ -672,6 +671,7 @@ were showing "0 ms" and "+0/−0", which reads "measured, and nil".
 | `harness/registre.py` | which agent harnesses this machine carries, and what is missing from the others |
 | `harness/claude.py` | the argv of a detached agent's five subcommands, and what each one costs |
 | `harness/opencode.py` | Open Code's sessions and their cost, read only, and the three shapes its output takes |
+| `harness/aider.py` | Aider's command lines, its question file, and its history |
 | `agents/detail.py` | a tool call's command and answer, read back from the transcript and never collected |
 | `agents/statistiques.py` | what a transcript says of a session: tokens, cost, durations, context |
 | `agents/tui.py` | the live screen, refreshed without re-reading what it already folded |
@@ -1084,10 +1084,9 @@ Aider n'a pas de répertoire de séances : il écrit son historique dans le
 dépôt où il tourne, que `.gitignore` tient hors de l'index. Son écran le
 lance, lui pose une question en mode `ask`, qui ne modifie rien, et relit la
 fin de cet historique. Il parle au serveur en usage dans `Serveurs LLM`, par
-`--openai-api-base` et un modèle `openai/`, avec la clé OpenAI quand ce
-serveur nomme l'entrée `kdbx` nue et sans clé sinon, jamais celle d'un autre
-serveur, passée par l'environnement, jamais par argv, et posée de sorte
-qu'une clé de `~/.env` ne puisse la remplacer. Rien ne part
+`--openai-api-base` et un modèle `openai/`, avec la clé de l'entrée du
+coffre propre à ce serveur, passée par l'environnement, jamais par argv, et
+posée de sorte qu'une clé de `~/.env` ne puisse la remplacer. Rien ne part
 vers un serveur qui ne fait tourner aucun modèle, et un tiers se retape à
 CHAQUE lancement : Aider envoie une carte des fichiers du dépôt, pas
 seulement ce qu'on tape. Sans serveur choisi, il prend sa propre
@@ -1426,6 +1425,7 @@ nul ».
 | `harness/registre.py` | quels harnais d'agent cette machine porte, et ce qui manque aux autres |
 | `harness/claude.py` | l'argv des cinq sous-commandes d'un agent détaché, et ce que chacune coûte |
 | `harness/opencode.py` | les séances d'Open Code et leur coût, en lecture seule, et les trois formes que prend sa sortie |
+| `harness/aider.py` | les lignes de commande d'Aider, son fichier de question, et son historique |
 | `agents/detail.py` | la commande et la réponse d'un appel, relues dans la transcription et jamais collectées |
 | `agents/statistiques.py` | ce qu'une transcription dit d'une session : jetons, coût, durées, contexte |
 | `agents/tui.py` | l'écran vivant, rafraîchi sans relire ce qu'il a déjà replié |

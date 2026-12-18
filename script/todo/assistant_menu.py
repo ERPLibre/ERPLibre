@@ -1009,20 +1009,37 @@ class AssistantMenuMixin:
             return None
         if serveur.hosting == "global" and not self._aider_retape(serveur):
             return None
-        cle = self._aider_cle(serveur)
+        cle = self._llm_server_key(serveur)
         arguments, env = aider.branchement(
             llm_servers.base_url(serveur), serveur.model, cle
         )
         print(f"   {t('Aider talks to %s.') % self._llm_label(serveur)}")
         return arguments, env
 
-    def _aider_cle(self, serveur):
-        """La clé propre au serveur : la clé OpenAI pour le repli `kdbx` nu,
-        sinon aucune. Jamais la clé d'un autre serveur."""
+    def _llm_server_key(self, serveur):
+        """La clé propre au serveur : son entrée du coffre (« kdbx:<titre> »),
+        la clé OpenAI pour le repli `kdbx` nu d'api.openai.com, sinon aucune.
+
+        Jamais la clé d'un autre serveur : un serveur protégé qui recevait la
+        clé OpenAI la refusait, et l'apprenait au passage. Le `kdbx` nu ne
+        vaut la clé OpenAI que pour api.openai.com lui-même : une fiche
+        éditée ou copiée qui le porte pour un autre hôte ne reçoit rien.
+        """
         reference = (serveur.secret_ref or "").strip()
-        if reference == "kdbx":
+        if reference.startswith("kdbx:"):
+            return self._llm_server_token(serveur)
+        if reference == "kdbx" and self._llm_est_openai(serveur):
             return self._llm_openai_key()
         return ""
+
+    @staticmethod
+    def _llm_est_openai(serveur):
+        """Vrai pour le repli distant ou un serveur dont l'hôte est
+        api.openai.com, sans casse ni point final."""
+        if serveur is REPLI_OPENAI:
+            return True
+        hote = (serveur.host or "").strip().lower().rstrip(".")
+        return hote == REPLI_OPENAI.host
 
     def _aider_oui(self, question):
         """Un oui explicite ; Entrée, Ctrl+C et tout le reste valent non."""
@@ -4361,7 +4378,7 @@ class AssistantMenuMixin:
                 return
             print(f"↑ {t('via api.openai.com (key from the vault)')}")
         elif serveur.secret_ref:
-            cle = self._llm_openai_key()
+            cle = self._llm_server_key(serveur)
         if self._llm_runs_nothing(serveur):
             return
         if not self._llm_confirm_third_party(serveur):
