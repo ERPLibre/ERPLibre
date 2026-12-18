@@ -424,6 +424,36 @@ class AssistantMenuMixin:
         print(f"  {t('It serves: %s') % ', '.join(sert)}")
         print(f"  💡 {t('/model changes it, /model <text> filters')}")
 
+    @staticmethod
+    def _llm_loaded(connus):
+        """Ce que tourne chaque couple hôte:port qui sait le dire, en parallèle.
+
+        Rend {couple: noms chargés}, un tuple vide pour un serveur qui dit ne
+        rien faire tourner ; un couple dont le logiciel ne distingue pas
+        annoncer et servir n'est pas frappé. Une interruption rend ce qui est
+        connu jusque-là, soit rien : la liste s'affiche sans les marques.
+        """
+        couples = sorted(
+            {
+                (s.host, s.port, s.software)
+                for s in connus
+                if s.software in llm_fp.SERVED_PATHS
+            }
+        )
+        if not couples:
+            return {}
+
+        def lire(couple):
+            return llm_fp.collect_serving(couple[2], couple[0], couple[1], budget=1.0)
+
+        with ThreadPoolExecutor(max_workers=PARALLELE_EMPREINTES) as pool:
+            try:
+                lus = list(pool.map(lire, couples))
+            except KeyboardInterrupt:
+                pool.shutdown(cancel_futures=True)
+                return {}
+        return {(h, p): sert for (h, p, _), sert in zip(couples, lus)}
+
     def _llm_runs_nothing(self, serveur):
         """Vrai, et dit, quand le serveur affirme ne faire tourner aucun modèle.
 
@@ -1128,6 +1158,10 @@ class AssistantMenuMixin:
 
         Une liste vide tombe dans la recherche plutôt que d'imprimer une
         erreur : l'entrée n'a jamais de raison d'être une impasse.
+
+        Chaque ligne dit, quand son serveur le sait, que rien n'y tourne ou
+        que son modèle n'y est pas chargé : c'est au moment de choisir qu'on
+        en a besoin, pas après une conversation refusée.
         """
         connus = llm_servers.load(get_config=self._llm_get_config)
         if not connus:
@@ -1136,6 +1170,7 @@ class AssistantMenuMixin:
             return
         while True:
             state = self._llm_state()
+            charges = self._llm_loaded(connus)
             choices = []
             for serveur in connus:
                 marque = (
@@ -1143,6 +1178,11 @@ class AssistantMenuMixin:
                     if state["serveur"] and state["serveur"].handle == serveur.handle
                     else ""
                 )
+                sert = charges.get((serveur.host, serveur.port))
+                if sert == ():
+                    marque += f"  ({MARQUE['no']} {t('no model loaded')})"
+                elif sert and serveur.model and serveur.model not in sert:
+                    marque += f"  ({t('model not loaded')})"
                 choices.append(
                     {
                         "prompt_description": (

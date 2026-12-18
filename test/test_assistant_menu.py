@@ -1804,6 +1804,7 @@ class LaPurgeDesServeursMuets(unittest.TestCase):
 
         with (
             patch.object(llm_servers, "load", return_value=connus),
+            patch.object(TODO, "_llm_loaded", return_value={}),
             patch.object(TODO, "_llm_purge_servers") as purger,
             patch("click.prompt", side_effect=repondre),
             patch("builtins.print"),
@@ -3460,6 +3461,82 @@ class DiscuterAvecApertus(unittest.TestCase):
         ):
             self.todo._apertus_menu()
         discuter.assert_called_once_with()
+
+
+class LaListeDesServeursDitCeQuiTourne(unittest.TestCase):
+    """Serveurs connus : chaque ligne dit, quand son serveur le sait, que
+    rien n'y tourne ou que son modèle n'y est pas chargé.
+
+    `collect_serving` est remplacé, par couple hôte:port : rien ne part sur
+    le réseau, et ce qu'il reçoit dit qui a été interrogé.
+    """
+
+    def _serveur(self, port, software, model, handle="server-1"):
+        from script.todo.assistant import servers as llm_servers
+
+        return llm_servers.Server(
+            handle=handle,
+            label=f"{software}-{port}",
+            host="198.51.100.4",
+            port=port,
+            software=software,
+            model=model,
+            hosting="lan",
+            secret_ref="",
+        )
+
+    def _lignes(self, connus, sert_par_port):
+        from script.todo.assistant import fingerprint as llm_fp
+        from script.todo.assistant import servers as llm_servers
+        from script.todo.todo import TODO
+
+        frappes, capture = [], []
+
+        def serving(software, host, port, **kw):
+            frappes.append((software, port))
+            return sert_par_port.get(port)
+
+        with (
+            patch.object(llm_servers, "load", return_value=connus),
+            patch.object(llm_fp, "collect_serving", side_effect=serving),
+            patch.object(
+                TODO,
+                "fill_help_info",
+                lambda self, choices: capture.append(list(choices)) or "",
+            ),
+            patch("click.prompt", return_value="0"),
+            patch("builtins.print"),
+        ):
+            TODO()._llm_servers()
+        lignes = [c["prompt_description"] for c in capture[0] if "section" not in c]
+        return lignes[: len(connus)], frappes
+
+    def test_un_exo_sans_instance_le_dit_sur_sa_ligne(self):
+        connus = [
+            self._serveur(52415, "exo", "famille/a"),
+            self._serveur(18001, "vllm", "qwen", handle="server-2"),
+        ]
+        lignes, frappes = self._lignes(connus, {52415: ()})
+        self.assertIn(t("no model loaded"), lignes[0])
+        self.assertNotIn(t("no model loaded"), lignes[1])
+        # Seul le logiciel qui distingue annoncer et servir est interrogé.
+        self.assertEqual([("exo", 52415)], frappes)
+
+    def test_un_autre_modele_charge_marque_la_fiche_qui_ne_l_est_pas(self):
+        connus = [
+            self._serveur(52415, "exo", "famille/a"),
+            self._serveur(52415, "exo", "famille/b", handle="server-2"),
+        ]
+        lignes, frappes = self._lignes(connus, {52415: ("famille/b",)})
+        self.assertIn(t("model not loaded"), lignes[0])
+        self.assertNotIn(t("model not loaded"), lignes[1])
+        self.assertEqual(1, len(frappes))
+
+    def test_un_silence_ne_marque_rien(self):
+        connus = [self._serveur(52415, "exo", "famille/a")]
+        lignes, _ = self._lignes(connus, {})
+        self.assertNotIn(t("no model loaded"), lignes[0])
+        self.assertNotIn(t("model not loaded"), lignes[0])
 
 
 class UnServeurQuiNeFaitRienTourner(unittest.TestCase):
