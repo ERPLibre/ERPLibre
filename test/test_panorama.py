@@ -151,8 +151,8 @@ class CeQueLesFichesPromettent(unittest.TestCase):
         "licence": 60,
         "poids": 70,
         "kv_par_jeton": 70,
-        "moteurs": 55,
-        "codage": 70,
+        "moteurs": 60,
+        "codage": 72,
     }
 
     def test_les_colonnes_tiennent_dans_une_fiche(self):
@@ -167,7 +167,7 @@ class CeQueLesFichesPromettent(unittest.TestCase):
     def test_une_phrase_de_prose_reste_une_phrase(self):
         for table, champs in [
             (panorama.MOTEURS, ("force", "faiblesse")),
-            (panorama.MODELES, ("forces", "faiblesses")),
+            (panorama.MODELES, ("forces", "faiblesses", "note")),
         ]:
             for cle, ligne in table.items():
                 for champ in champs:
@@ -189,9 +189,15 @@ class CeQueLesFichesPromettent(unittest.TestCase):
         other Open Model License Licence Apache MIT Modified community
         Linux macOS Windows CPU CUDA Vulkan Metal SYCL ROCm Apple Silicon ARM
         Small Instruct Mini Super Nano Linear Flash Next Code Coder Max
+        Lightning Bolt Medium Large Pro Preview NemoChonk
         Apertus Qwen Kimi DeepSeek MiniMax GLM Mistral Nemotron NVIDIA Alibaba
         Moonshot Swiss Initiative EPFL ETH CSCS OpenAI Zhipu Devstral
-        vLLM llama cpp Ollama LocalAI MLX SGLang mlx lm gpt oss zai org
+        OpenMDW Ecosystem open-weight non-commercial
+        vLLM llama cpp Ollama LocalAI MLX SGLang mlx-lm gpt-oss zai-org
+        qwen-community minimax-community kimi-linear flash-next
+        mistral-small mistral-medium mistral-large nemochonk-nano
+        nemochonk-flash
+        llamafile OpenVINO
         Mamba DeltaNet KDA MoonViT IQ UD XXS XS
         Terminal Bench SWE HumanEval MBPP LiveCodeBench DeepSWE ATLAS
         USAGE POLICY datacentre indépendant auto déclaré publié aucun
@@ -211,11 +217,13 @@ class CeQueLesFichesPromettent(unittest.TestCase):
         Le contrôle est une liste BLANCHE : tout mot d'au moins trois lettres
         doit être une unité, un format, un sigle ou un nom propre. Un mot
         nouveau fait échouer le test, ce qui force à trancher — l'ajouter au
-        lexique s'il est vraiment sans langue, ou l'écrire autrement. Une
+        lexique s'il est vraiment sans langue, ou l'écrire autrement. Un mot
+        à trait d'union se lit entier : admettre « non-commercial » n'admet
+        pas « non », qui est justement le mot français à refuser. Une
         arithmétique dit d'ailleurs mieux que des mots : « 2·80·8·128·2 »
         remplace « 80 couches × 8 têtes KV » et se lit partout.
         """
-        mots = re.compile(r"[A-Za-zÀ-ÿ]{3,}")
+        mots = re.compile(r"[A-Za-zÀ-ÿ]{3,}(?:-[A-Za-zÀ-ÿ]{2,})*")
         for table, colonnes in [
             (panorama.MOTEURS, panorama.COLONNES_MOTEUR),
             (panorama.MODELES, panorama.COLONNES_MODELE),
@@ -244,7 +252,11 @@ class CeQueLesFichesPromettent(unittest.TestCase):
             for m in panorama.MODELES.values()
             if any(a in m.kv_par_jeton or a in m.codage for a in aveux)
         ]
-        self.assertTrue(avoue, "aucun modèle n'admet de trou : suspect sur 24 entrées")
+        self.assertTrue(
+            avoue,
+            "aucun modèle n'admet de trou : suspect sur"
+            f" {len(panorama.MODELES)} entrées",
+        )
 
 
 class LaDocumentationNeDerivePas(unittest.TestCase):

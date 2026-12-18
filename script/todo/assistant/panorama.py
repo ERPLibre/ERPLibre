@@ -35,7 +35,7 @@ from datetime import date
 
 # Le jour du relevé. Toute modification des tables ci-dessous doit l'avancer :
 # c'est ce que le lecteur regarde pour décider s'il fait confiance au reste.
-DATE_RELEVE = date(2026, 9, 13)
+DATE_RELEVE = date(2026, 12, 18)
 
 # Les deux seuils, en jours. Le premier marque un relevé encore utilisable, le
 # second un relevé à ne plus croire sans vérifier. Ils sont courts exprès —
@@ -99,7 +99,8 @@ class Moteur:
 # rangés dans la table avec des cases vides : une ligne dont quatre colonnes
 # sur onze disent « non relevé » encombre sans renseigner, et un menu qui
 # propose un moteur qu'il ne sait pas décrire promet plus qu'il ne tient.
-NON_RELEVES = ("llamafile", "SGLang")
+# Vide, le menu n'affiche pas la ligne.
+NON_RELEVES: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -116,16 +117,18 @@ class Modele:
     plutôt que par des mots — « natifs », « sans YaRN » ou « conseillés »
     s'afficheraient en français au lecteur anglophone, et un test le refuse :
 
-        65 536                 le natif, nu
-        262 144 → 1,01 M YaRN  natif, puis ce qu'une extrapolation atteint
-        1 048 576 ⚑ 300 K      ce que l'éditeur conseille vraiment
-        262 144 (config)       seule la configuration l'affirme
+        65 536                       le natif, nu
+        262 144 → 1,01 M YaRN        natif, puis ce qu'une extrapolation atteint
+        262 144 → 1,01 M             natif, puis une extension dont la carte
+                                     ne nomme pas la méthode
+        1 048 576 (config) ⚑ 256 K   ce que l'éditeur conseille vraiment
+        204 800 (config)             seule la configuration l'affirme
 
     La distinction n'est pas cosmétique. Un contexte extrapolé se dégrade bien
     avant sa limite — un banc d'essai mesure près d'un quart de qualité perdue
-    entre la tranche des 128 k et celle du million — et un éditeur a déjà
-    retiré par écrit une annonce d'un million que sa propre configuration
-    contredisait.
+    entre la tranche des 128 k et celle du million — et une configuration peut
+    dire 262 144 sous une carte qui annonce un million : la colonne dit
+    laquelle des deux sources elle lit.
     """
 
     cle: str
@@ -208,7 +211,7 @@ MOTEURS: dict[str, Moteur] = {
             "MIT",
             11434,
             "/v1 + /api",
-            "GGUF",
+            "GGUF + safetensors (MLX)",
             "Linux, macOS, Windows",
             "0.12.6",
             "Une commande pour installer, et le pont hf.co ouvre tous les"
@@ -227,16 +230,35 @@ MOTEURS: dict[str, Moteur] = {
             8080,
             "/v1 + /health",
             "GGUF, NVFP4, MXFP4",
-            "CPU, CUDA, Vulkan, Metal, SYCL, ROCm",
+            "CPU, CUDA, Vulkan, Metal, SYCL, ROCm, OpenVINO",
             "b6671",
-            "Le seul qui s'installe sans droits d'administration, et son"
-            " gabarit de discussion s'applique tout seul.",
-            "The only one that installs without root, and its chat template"
-            " applies by itself.",
-            "Aucun binaire préconstruit pour ARM avec CUDA : sur cette"
-            " machine-là, il faut le compiler.",
-            "No prebuilt binary for ARM with CUDA: on such a machine it must"
-            " be compiled.",
+            "Il s'installe sans droits d'administration, publie un binaire"
+            " CUDA pour ARM64 comme pour x86_64, et son gabarit de discussion"
+            " s'applique tout seul.",
+            "It installs without root, ships a CUDA binary for ARM64 as well"
+            " as x86_64, and its chat template applies by itself.",
+            "Un paquet de distribution est souvent plus vieux que le minimum,"
+            " et l'échec n'arrive qu'après le téléchargement.",
+            "A distribution package is often older than the minimum, and the"
+            " failure arrives only after the download.",
+        ),
+        _m(
+            "llamafile",
+            "llamafile",
+            "Apache-2.0",
+            8080,
+            "/v1 + /health",
+            "GGUF",
+            "Linux, macOS, Windows; CUDA, Metal, ROCm, Vulkan",
+            "0.10.0",
+            "Un seul exécutable sans Python ni CUDA à installer, qui parle les"
+            " API OpenAI et Anthropic.",
+            "A single executable with no Python or CUDA to install, speaking"
+            " both the OpenAI and Anthropic APIs.",
+            "Il embarque un llama.cpp figé à sa sortie : le support d'un"
+            " modèle dépend de la version du llamafile, pas de llama.cpp.",
+            "It embeds a llama.cpp frozen at release time: model support"
+            " depends on the llamafile version, not on llama.cpp.",
         ),
         _m(
             "mlx",
@@ -244,13 +266,15 @@ MOTEURS: dict[str, Moteur] = {
             "MIT",
             8080,
             "/v1 + /health",
-            "safetensors MLX INT2-INT6",
+            "safetensors MLX INT2-INT8, MXFP4, NVFP4, MXFP8",
             "Apple Silicon",
             "0.27.1",
-            "Le cadre d'Apple : le seul qui atteigne vraiment son GPU, et il"
-            " sert les quantifications officielles de la famille Mini.",
-            "Apple's own framework: the only one that truly reaches its GPU,"
-            " and it serves the Mini family's official quantizations.",
+            "Le cadre d'Apple, qui sert les quantifications officielles de la"
+            " famille Mini, et sa branche principale lit déjà le texte"
+            " d'Apertus v1.5.",
+            "Apple's own framework, serving the Mini family's official"
+            " quantizations, and its main branch already reads Apertus v1.5"
+            " text.",
             "Son serveur n'implémente que des contrôles de sécurité"
             " élémentaires, de son propre aveu : jamais exposé sans"
             " mandataire devant.",
@@ -264,16 +288,17 @@ MOTEURS: dict[str, Moteur] = {
             8080,
             "/v1 + /api + /readyz",
             "GGUF + safetensors (via backends)",
-            "Linux x86_64, ARM64",
-            "—",
-            "Un seul cœur devant plusieurs moteurs, et il distingue"
-            " « démarré » de « prêt », ce qu'aucun autre ne fait.",
-            "One core in front of several engines, and it separates"
-            ' "started" from "ready", which no other does.',
-            "Sa galerie ne contient aucune entrée Apertus, et ses moteurs se"
-            " téléchargent à la première inférence, pas à l'installation.",
-            "Its gallery holds no Apertus entry, and its backends download"
-            " themselves on first inference, not at install time.",
+            "Linux x86_64 + ARM64, macOS ARM64, Windows x86_64",
+            "3.6.0",
+            "Un seul cœur devant plusieurs moteurs, qui parle les API OpenAI"
+            " et Anthropic et distingue « démarré » de « prêt ».",
+            "One core in front of several engines, speaking the OpenAI and"
+            ' Anthropic APIs and separating "started" from "ready".',
+            "Sa galerie ne contient aucune entrée Apertus, et chaque moteur"
+            " est une image téléchargée quand un modèle la demande, pas à"
+            " l'installation.",
+            "Its gallery holds no Apertus entry, and each backend is an image"
+            " pulled when a model needs it, not at install time.",
         ),
         _m(
             "vllm",
@@ -282,17 +307,39 @@ MOTEURS: dict[str, Moteur] = {
             8000,
             "/v1 + /health + /version",
             "safetensors bf16, FP8, NVFP4, int4",
-            "Linux + CUDA, CPU avx512",
+            "Linux + CUDA (x86_64, ARM64), ROCm; CPU avx512, ARM, Apple",
             "0.10.2",
-            "Le seul qui consomme les poids officiels de l'éditeur, et le lot"
-            " récupère tout : un flux contre trente-deux change l'échelle.",
-            "The only one that consumes the publisher's official weights, and"
+            "Il consomme directement les poids officiels de l'éditeur, et le"
+            " lot récupère tout : un flux contre trente-deux change"
+            " l'échelle.",
+            "It consumes the publisher's official weights directly, and"
             " batching recovers everything: one stream against thirty-two"
             " changes the scale.",
-            "Il n'annonce aucune de ses capacités, et sa voie processeur exige"
-            " avx512, souvent absent d'une machine virtuelle.",
-            "It announces none of its capabilities, and its CPU path needs"
-            " avx512, often absent from a virtual machine.",
+            "Il n'annonce ni ses outils ni la vision — seule la longueur de"
+            " contexte paraît dans /v1/models — et sa voie processeur n'a"
+            " toutes ses fonctions qu'avec avx512, souvent absent d'une"
+            " machine virtuelle.",
+            "It announces neither tools nor vision — only the context length"
+            " appears in /v1/models — and its CPU path has its full feature"
+            " set only with avx512, often absent from a virtual machine.",
+        ),
+        _m(
+            "sglang",
+            "SGLang",
+            "Apache-2.0",
+            30000,
+            "/v1 + /health",
+            "safetensors bf16, FP8, int4, GGUF",
+            "Linux + CUDA (x86_64, ARM64), ROCm; CPU",
+            "0.5.3",
+            "Le lot et le décodage spéculatif sont à un drapeau près, et ses"
+            " roues CUDA couvrent ARM64 comme x86_64.",
+            "Batching and speculative decoding are one flag away, and its"
+            " CUDA wheels cover ARM64 as well as x86_64.",
+            "Il exige CUDA 13 avec son compilateur, et la 1.0 a retiré les"
+            " options dépréciées de la série 0.5.",
+            "It requires CUDA 13 with its compiler, and 1.0 removed the"
+            " options deprecated during the 0.5 series.",
         ),
     )
 }
@@ -339,9 +386,10 @@ def _mod(
 
 # L'ordre répond à la question que le lecteur pose, pas à un classement.
 # Apertus d'abord, parce que c'est le sujet de ce dépôt. Puis ce qui TOURNE
-# sur une machine modeste, du plus petit au plus lourd : c'est la liste dans
-# laquelle on choisit. Les modèles qui NE TIENNENT PAS ferment la marche, du
-# moins gros au plus gros, pour que le mur se voie au lieu de se deviner.
+# sur une machine modeste, du plus petit au plus lourd en paramètres totaux :
+# c'est la liste dans laquelle on choisit. Les modèles qui NE TIENNENT PAS
+# ferment la marche, du moins gros au plus gros, pour que le mur se voie au
+# lieu de se deviner.
 MODELES: dict[str, Modele] = {
     m.cle: m
     for m in (
@@ -355,13 +403,13 @@ MODELES: dict[str, Modele] = {
             "Apache-2.0 + USAGE_POLICY",
             "bf16 16,1 Go · FP8 9,1 Go · NVFP4 6,1 Go",
             "128,0 Kio (2·32·8·128·2)",
-            "vLLM, llama.cpp, Ollama, LocalAI",
+            "vLLM, SGLang, llama.cpp, llamafile, MLX, Ollama, LocalAI",
             "HumanEval@10 67,0 · MBPP 36,2 (auto-déclaré)",
             "Le seul Apertus confortable : 15,0 Gio en bf16, sa fenêtre de"
-            " 65 K entière sur une machine, et les quatre moteurs le servent"
-            " sans correctif.",
+            " 65 K entière sur une machine, et tous les moteurs du relevé le"
+            " servent sans correctif.",
             "The only comfortable Apertus: 15.0 GiB in bf16, its full 65 K"
-            " window on one machine, and all four engines serve it"
+            " window on one machine, and every surveyed engine serves it"
             " unpatched.",
             "Gabarit de discussion non standard dont les jetons spéciaux"
             " fuient s'il est mal appliqué, et 67,0 en HumanEval contre 97,0"
@@ -369,11 +417,11 @@ MODELES: dict[str, Modele] = {
             "A non-standard chat template whose special tokens leak when it"
             " is misapplied, and 67.0 on HumanEval against 97.0 for"
             " Qwen3-32B.",
-            "Le modèle à épingler pour ce dépôt, pas v1.5. Le noyau CUDA"
-            " xIELU fusionné n'a aucune licence : pour un projet AGPL, s'en"
-            " tenir au repli PyTorch.",
-            "The model to pin for this repository, not v1.5. The fused xIELU"
-            " CUDA kernel carries no licence: on an AGPL project, stay on the"
+            "Le modèle à épingler pour ce dépôt, pas v1.5 ; le noyau CUDA"
+            " xIELU fusionné n'a aucune licence, donc un projet AGPL s'en"
+            " tient au repli PyTorch.",
+            "The model to pin for this repository, not v1.5; the fused xIELU"
+            " CUDA kernel carries no licence, so an AGPL project stays on the"
             " PyTorch fallback.",
         ),
         _mod(
@@ -446,24 +494,24 @@ MODELES: dict[str, Modele] = {
             "Apache-2.0 (gated)",
             "bf16 18,4 Go · FP8 11,4 Go · NVFP4 9,0 Go",
             "128,0 Kio (2·32·8·128·2)",
-            "fork swiss-ai/vllm uniquement",
-            "aucun publié",
+            "llama.cpp ≥ b12898, mlx-lm main (texte) ; fork vLLM",
+            "HumanEval@1 68,8 · MBPP 51,8 (auto-déclaré)",
             "262 144 jetons sur une machine sans effort, 49,1 Gio pour un"
             " créneau plein, et la seule voie multimodale d'Apertus.",
             "262 144 tokens on one machine without strain, 49.1 GiB for a"
             " full slot, and Apertus's only multimodal path.",
-            "Aucun moteur en amont ne le charge : la PR vLLM #50496 reste"
-            " ouverte, et les quantifications restent des apertus1p5 passant"
-            " par le même fork.",
-            "No upstream engine loads it: vLLM PR #50496 is still open, and"
-            " the quantizations are still apertus1p5 going through the same"
-            " fork.",
-            "Tout GGUF v1.5 est une amputation : les deux tours sont retirées"
-            " de la weight map et le vocabulaire tronqué de 266 752 à"
-            " 131 072.",
-            "Every v1.5 GGUF is an amputation: both towers are stripped from"
-            " the weight map and the vocabulary truncated from 266 752 to"
-            " 131 072.",
+            "vLLM exige encore le fork, la PR #50496 ayant manqué 0.35.0, et"
+            " llama.cpp amont ne sert que le texte, sans GGUF du dépôt"
+            " officiel chez les grands quantificateurs.",
+            "vLLM still needs the fork, PR #50496 having missed 0.35.0, and"
+            " upstream llama.cpp serves text only, with no GGUF of the"
+            " official repository from the major quantizers.",
+            "Depuis b12898 le convertisseur amont garde les 266 752 entrées du"
+            " vocabulaire mais retire les tours image et audio ; les GGUF"
+            " « -text- » antérieurs restent tronqués à 131 072.",
+            "Since b12898 the upstream converter keeps the 266 752-entry input"
+            " vocabulary but drops the image and audio towers; older -text-"
+            " GGUFs remain truncated to 131 072.",
         ),
         _mod(
             "apertus-v1.5-70b",
@@ -475,8 +523,8 @@ MODELES: dict[str, Modele] = {
             "Apache-2.0 (gated)",
             "W4A16 43,0 Go · FP8 76,2 Go · bf16 144,6 Go",
             "320,0 Kio (2·80·8·128·2)",
-            "fork swiss-ai/vllm ; llama.cpp (texte)",
-            "aucun publié",
+            "llama.cpp ≥ b12898, mlx-lm main (texte) ; fork vLLM",
+            "HumanEval@1 70,3 · MBPP 61,4 (auto-déclaré)",
             "Un seul build atteint 262 144 sur une machine, le W4A16-KV8 :"
             " 40,0 Gio de poids et 40,0 Gio de cache fp8, avec 14 Gio de"
             " marge.",
@@ -500,25 +548,25 @@ MODELES: dict[str, Modele] = {
             "qwen3.5-4b",
             "Qwen3.5-4B",
             "Alibaba (Qwen)",
-            "4 G dense",
-            "dense hybride, 8 couches d'attention sur 32",
+            "4,66 G dense (multimodal)",
+            "dense hybride multimodal, 8 couches d'attention sur 32",
             "262 144 → 1,01 M YaRN",
             "Apache-2.0",
-            "bf16 8,1 Go (7,5 Gio)",
-            "32,0 Kio (2·8·4·128·2)",
+            "bf16 9,3 Go (8,7 Gio)",
+            "32,0 Kio (2·8·4·256·2)",
             "vLLM, llama.cpp, Ollama, LocalAI",
             "aucun publié",
             "La preuve que le contexte ne suit pas la taille : quatre"
             " milliards de paramètres documentent 1,01 M de jetons, pour"
-            " 38,0 Gio au total.",
+            " 39,2 Gio au total à un million.",
             "Proof that context does not follow size: four billion parameters"
-            " document 1.01 M tokens, for 38.0 GiB all told.",
-            "À 1 M, le cache vaut quatre fois le modèle, 30,5 Gio contre 7,5,"
-            " et, étant dense, il plafonne à 34,1 jet/s sans aucun banc de"
-            " code.",
-            "At 1 M the cache is worth four times the model, 30.5 GiB against"
-            " 7.5, and being dense it tops out at 34.1 tok/s, with no coding"
-            " benchmark.",
+            " document 1.01 M tokens, for 39.2 GiB all told at a million.",
+            "À 1 M, le cache vaut trois fois et demie le modèle, 30,5 Gio"
+            " contre 8,7, et, étant dense, il plafonne à 34,1 jet/s sans"
+            " aucun banc de code.",
+            "At 1 M the cache is worth three and a half times the model,"
+            " 30.5 GiB against 8.7, and being dense it tops out at 34.1 tok/s,"
+            " with no coding benchmark.",
             "À garder au menu pour ce qu'il démontre, pas pour ce qu'il"
             " code : la longueur de contexte tient à l'encodage positionnel"
             " et à l'attention.",
@@ -527,22 +575,54 @@ MODELES: dict[str, Modele] = {
             " attention layout.",
         ),
         _mod(
+            "gpt-oss-20b",
+            "gpt-oss-20b",
+            "OpenAI",
+            "20,9 G · act. 3,6 G (MoE)",
+            "MoE, GQA, 24 couches dont 12 à fenêtre 128, 32 experts top-4",
+            "131 072",
+            "Apache-2.0",
+            "MXFP4 13,8 Go · GGUF 12,1 Go",
+            "48,0 Kio (2·24·8·64·2)",
+            "vLLM, llama.cpp, Ollama, LocalAI",
+            "SWE-bench Verified 0,607 (auto-déclaré) · 0,340 OpenHands (indépendant)",
+            "Apache-2.0 pur en 12,8 Gio, et sa fenêtre entière n'ajoute que"
+            " 6,0 Gio de cache, 3,0 si le moteur gère la fenêtre glissante :"
+            " il tient sur une carte de 24 Go.",
+            "Plain Apache-2.0 at 12.8 GiB, and its full window adds only"
+            " 6.0 GiB of cache, 3.0 when the engine honours the sliding"
+            " window: it fits a 24 GB card.",
+            "Au banc que fait tourner NVIDIA, Nemotron 3.5 Lightning le"
+            " dépasse sur Terminal-Bench 2.1, 0,246 contre 0,152, avec huit"
+            " fois plus de contexte.",
+            "On the bench NVIDIA runs, Nemotron 3.5 Lightning beats it on"
+            " Terminal-Bench 2.1, 0.246 against 0.152, with eight times the"
+            " context.",
+            "Même recette que gpt-oss-120b : 12 de ses 24 couches ne gardent"
+            " que 128 jetons de cache, d'où 24,0 Kio par jeton avec un moteur"
+            " qui gère la fenêtre.",
+            "Same recipe as gpt-oss-120b: 12 of its 24 layers keep only 128"
+            " tokens of cache, hence 24.0 KiB per token on an engine that"
+            " honours the window.",
+        ),
+        _mod(
             "qwen3.8-27b",
             "Qwen3.8-27B",
             "Alibaba (Qwen)",
-            "27,8 G dense",
-            "dense, GQA, 64 couches",
-            "262 144",
+            "27,8 G dense (multimodal)",
+            "dense hybride multimodal, 16 couches d'attention sur 64",
+            "262 144 → 1 M YaRN",
             "Apache-2.0",
-            "Q4 17,6 Go · Q8 29,0 Go · bf16 55,6 Go",
-            "256,0 Kio (2·64·4·256·2) calc.",
+            "Q4 17,6 Go · NVFP4 21,9 Go · FP8 30,9 Go · bf16 55,6 Go",
+            "64,0 Kio (2·16·4·256·2) calc.",
             "vLLM, llama.cpp, Ollama, LocalAI",
-            "Terminal-Bench 2.1 0,730 (indépendant)",
-            "Il frappe au-dessus de sa taille, 0,730 de Terminal-Bench pour"
-            " 27,8 G, et toutes ses quantifications tiennent sur une"
-            " machine.",
-            "It punches above its size, 0.730 on Terminal-Bench for 27.8 G,"
-            " and every one of its quantizations fits on a single machine.",
+            "Terminal-Bench 2.1 0,798 (indépendant) · 0,730 (auto-déclaré)",
+            "Il frappe au-dessus de sa taille, 0,798 de Terminal-Bench"
+            " indépendant pour 27,8 G, et sa fenêtre native entière ne coûte"
+            " que 16 Gio de cache.",
+            "It punches above its size, 0.798 on an independent"
+            " Terminal-Bench for 27.8 G, and its whole native window costs"
+            " only 16 GiB of cache.",
             "Dense, donc disqualifié sur le débit : son quasi-jumeau"
             " Qwen3.6-27B a été mesuré à 12,63 jet/s sur un nœud, sous la"
             " vitesse interactive.",
@@ -557,203 +637,281 @@ MODELES: dict[str, Modele] = {
             " model.",
         ),
         _mod(
-            "nemotron-3-nano-30b-a3b",
-            "Nemotron 3 Nano 30B-A3B",
+            "nemotron-3.5-lightning-30b-a3b",
+            "Nemotron 3.5 Lightning 30B-A3B",
             "NVIDIA",
-            "31,6 G · act. 3,6 G (MoE)",
-            "Mamba-2 + MoE, 6 couches d'attention sur 52",
-            "262 144 (config)",
-            "NVIDIA Open Model License",
-            "FP8 31,6 Go · bf16 63,2 Go",
+            "31,6 G · act. 3,5 G (MoE)",
+            "Mamba-2 + MoE, 6 couches d'attention sur 52, 128 experts top-6",
+            "1 048 576",
+            "OpenMDW-1.1",
+            "Q4_0 18,9 Go · NVFP4 21,6 Go · Q8_0 33,6 Go · bf16 65,8 Go",
             "6,0 Kio (2·6·2·128·2)",
-            "vLLM",
-            "aucun publié",
-            "Le cache le moins cher relevé : 5,7 Gio pour un million de"
-            " jetons, soit 64,6 Gio au total en bf16 et 32,3 Gio en FP8 sur"
+            "vLLM, llama.cpp, Ollama, LocalAI",
+            "Terminal-Bench 2.1 0,24 (indépendant) · 0,246 (auto-déclaré)",
+            "L'un des caches les moins chers relevés, et un million de jetons"
+            " que l'éditeur valide sur ce matériel : 25,8 Gio au total en"
+            " NVFP4 avec un cache bf16, sous licence permissive.",
+            "One of the cheapest caches on record, and a million tokens its"
+            " publisher validates on this hardware: 25.8 GiB all told in"
+            " NVFP4 with a bf16 cache, under a permissive licence.",
+            "Codeur modeste, 0,24 de Terminal-Bench 2.1 mesuré par un tiers,"
+            " et sur ce matériel son NVFP4 passe par des noyaux W4A16 Marlin,"
+            " pas par le FP4 natif.",
+            "A modest coder, 0.24 on Terminal-Bench 2.1 measured by a third"
+            " party, and on this hardware its NVFP4 runs through W4A16 Marlin"
+            " kernels, not native FP4.",
+            "Remplace Nemotron 3 Nano 30B-A3B, de géométrie identique et"
+            " mesuré à 0,07 au même banc tiers ; la configuration bf16 dit"
+            " encore 262 144, celle du NVFP4 1 048 576.",
+            "Replaces Nemotron 3 Nano 30B-A3B, of identical geometry and"
+            " measured at 0.07 on the same third-party bench; the bf16"
+            " configuration still says 262 144, the NVFP4 one 1 048 576.",
+        ),
+        _mod(
+            "kimi-linear-48b-a3b",
+            "Kimi-Linear-48B-A3B-Instruct",
+            "Moonshot AI",
+            "49,1 G · act. ~3 G (MoE)",
+            "MoE hybride, 7 couches MLA sur 27, le reste KDA",
+            "1 048 576",
+            "MIT",
+            "bf16 98,3 Go · Q8_0 52,2 Go · Q4_K_M 30,1 Go",
+            "7,9 Kio (MLA 7·576·2)",
+            "vLLM, SGLang, llama.cpp",
+            "LiveCodeBench v6 45,7 (auto-déclaré)",
+            "Un million de jetons natifs pour 7,9 Gio de cache, car seules"
+            " sept couches en gardent un, et le tout tient sur une machine"
+            " même en bf16 à 98,3 Go.",
+            "A native million tokens for 7.9 GiB of cache, since only seven"
+            " layers keep one, and it all fits one machine even in bf16 at"
+            " 98.3 GB.",
+            "Un modèle de recherche dont le seul score de code est"
+            " auto-déclaré, 45,7 en LiveCodeBench v6, et sans support Ollama"
+            " confirmé.",
+            "A research model whose only coding score is self-reported, 45.7"
+            " on LiveCodeBench v6, and with no confirmed Ollama support.",
+            "Son contexte vient de couches MLA sans encodage positionnel, pas"
+            " de YaRN ; l'état récurrent KDA ajoute environ 40 Mio par"
+            " séquence, quelle que soit la longueur.",
+            "Its context comes from MLA layers with no positional encoding,"
+            " not from YaRN; the KDA recurrent state adds about 40 MiB per"
+            " sequence, whatever the length.",
+        ),
+        _mod(
+            "qwen4-35b-a3b",
+            "Qwen4-35B-A3B",
+            "Alibaba (Qwen)",
+            "35 G · act. 3 G (MoE) · 56,8 G",
+            "MoE hybride multimodal, 10 couches QSA sur 40, table n-gram 20 G",
+            "1 048 576",
+            "Apache-2.0",
+            "Q4_K_M 32,9 Go · NVFP4 46,9 Go · FP8 60,2 Go · bf16 113,6 Go",
+            "20,0 Kio (2·10·2·256·2)",
+            "vLLM (≥ 0.36, nightly), llama.cpp, Ollama",
+            "Terminal-Bench 4.1 0,212 (indépendant) · DeepSWE 61,8 (auto-déclaré)",
+            "Un million de jetons natifs, sans YaRN, sous Apache-2.0, pour"
+            " 20 Kio de cache par jeton : 76 Gio au total en FP8 à 1 M sur"
             " une machine.",
-            "The cheapest cache on record: 5.7 GiB for a million tokens, so"
-            " 64.6 GiB all told in bf16 and 32.3 GiB in FP8 on one machine.",
-            "Une limite déployée de 131 072 jetons a été mesurée via l'API"
-            " NIM, avec dégradation au-delà de 128 K, et aucun score de"
-            " codage n'existe.",
-            "A deployed limit of 131 072 tokens was measured through the NIM"
-            " API, with degradation past 128 K, and no coding score exists"
-            " anywhere.",
-            "NVIDIA a reconnu par écrit que le 1 M annoncé est une erreur de"
-            " documentation : le config dit 262 144 et le README 128 K plus"
-            " 128 K.",
-            "NVIDIA acknowledged in writing that the announced 1 M is a"
-            " documentation error: the config says 262 144 and the README"
-            " 128 K plus 128 K.",
+            "A native million tokens, no YaRN, under Apache-2.0, at 20 KiB of"
+            " cache per token: 76 GiB all told in FP8 at 1 M on one machine.",
+            "Le « 35B » pèse 56,8 G avec sa table n-gram de 20 G, vLLM exige"
+            " une préversion, et sur Terminal-Bench 4.1 il reste sous"
+            " Qwen3.8-Flash-Next, 0,212 contre 0,242.",
+            'The "35B" weighs 56.8 G with its 20 G n-gram table, vLLM needs a'
+            " pre-release build, and on Terminal-Bench 4.1 it stays below"
+            " Qwen3.8-Flash-Next, 0.212 against 0.242.",
+            "Remplace Qwen3.5 et 3.6-35B-A3B, de géométrie identique ; sur"
+            " GB10, la recette vLLM demande l'image qwen4, --kv-cache-dtype"
+            " fp8 et un pilote R595+ pour l'encodeur visuel.",
+            "Replaces Qwen3.5 and 3.6-35B-A3B, of identical geometry; on GB10"
+            " the vLLM recipe asks for the qwen4 image, --kv-cache-dtype fp8"
+            " and an R595+ driver for the vision encoder.",
         ),
         _mod(
-            "qwen3.6-35b-a3b",
-            "Qwen3.6-35B-A3B",
-            "Alibaba (Qwen)",
-            "35 G · act. 3 G (MoE)",
-            "MoE hybride, 10 couches d'attention sur 40",
-            "262 144 → 1,01 M YaRN",
-            "Apache-2.0",
-            "FP8 35,0 Go · bf16 70,0 Go",
-            "20,0 Kio (2·10·2·128·2)",
-            "vLLM, llama.cpp",
-            "SWE-bench Verified 0,734 (indépendant)",
-            "Le meilleur compromis vitesse-contexte sur une machine :"
-            " 42,1 Gio en FP8 pour un million de jetons, avec 91 jet/s de"
-            " plafond.",
-            "The best speed-to-context trade-off on one machine: 42.1 GiB in"
-            " FP8 for a million tokens, with a 91 tok/s ceiling.",
-            "Le million est une extrapolation YaRN, et son grand frère"
-            " Qwen3.6-Plus tombe de 68,34 à 54,98 sur ATLAS entre 128 K et"
-            " 1 M de portée.",
-            "The million is a YaRN extrapolation, and its bigger sibling"
-            " Qwen3.6-Plus falls from 68.34 to 54.98 on ATLAS between a"
-            " 128 K and a 1 M span.",
-            "Génération plus récente de la recette de Qwen3.5-35B-A3B, à lui"
-            " préférer : géométrie identique, qualité égale ou meilleure.",
-            "A newer generation of the Qwen3.5-35B-A3B recipe, to be"
-            " preferred over it: identical geometry, equal or better"
-            " quality.",
+            "nemotron-3.5-bolt-74b-a9b",
+            "Nemotron 3.5 Bolt 74B-A9B (24GB)",
+            "NVIDIA",
+            "74,9 G · act. ~9 G (MoE)",
+            "Mamba-2 + LatentMoE, 8 couches d'attention sur 88, vision",
+            "262 144",
+            "OpenMDW-1.1",
+            "2 bits 24,1 Go · GGUF 22,0 Go · bf16 149,8 Go",
+            "8,0 Kio (2·8·2·128·2)",
+            "vLLM, llama.cpp, Ollama",
+            "Terminal-Bench 2.1 0,510 (2 bits) · 0,539 (bf16) (auto-déclaré)",
+            "Un 74,9 G livré en 24,1 Go grâce à des experts quantifiés en"
+            " 2 bits, à 0,510 sur Terminal-Bench 2.1 selon l'éditeur contre"
+            " 0,539 en bf16.",
+            "A 74.9 G model shipped at 24.1 GB thanks to experts quantized to"
+            " 2 bits, at 0.510 on Terminal-Bench 2.1 per its publisher"
+            " against 0.539 in bf16.",
+            "La perte à 2 bits n'est mesurée que par l'éditeur lui-même, et"
+            " sur une machine de 128 Go Nemotron 3.5 Super VL en NVFP4 le"
+            " domine.",
+            "The 2-bit loss is measured only by the publisher itself, and on"
+            " a 128 GB machine Nemotron 3.5 Super VL in NVFP4 dominates it.",
+            "ollama run nemotron-3.5-bolt:74b-a9b sert ce 2 bits (25 Go,"
+            " 256 K) ; sous llama.cpp, l'image demande en plus un mmproj de"
+            " 1,7 Go.",
+            "ollama run nemotron-3.5-bolt:74b-a9b serves this 2-bit build"
+            " (25 GB, 256 K); under llama.cpp, image input needs an extra"
+            " 1.7 GB mmproj.",
         ),
         _mod(
-            "qwen3.5-35b-a3b",
-            "Qwen3.5-35B-A3B",
-            "Alibaba (Qwen)",
-            "35 G · act. 3 G (MoE)",
-            "MoE hybride, 10 couches d'attention sur 40",
-            "262 144 → 1,01 M YaRN",
-            "Apache-2.0",
-            "FP8 35,0 Go · bf16 70,0 Go",
-            "20,0 Kio (2·10·2·128·2)",
-            "vLLM, llama.cpp",
-            "aucun publié",
-            "Même arithmétique que le 3.6 : 42,1 Gio au total pour un million"
-            " de jetons en FP8, avec 91 jet/s de plafond.",
-            "Same arithmetic as the 3.6: 42.1 GiB all told for a million"
-            " tokens in FP8, with a 91 tok/s ceiling.",
-            "Remplacé par Qwen3.6-35B-A3B, de géométrie identique : il n'y a"
-            " aucune raison de le déployer neuf.",
-            "Superseded by Qwen3.6-35B-A3B, of identical geometry: there is"
-            " no reason to deploy it fresh.",
-            "PÉRIMÉ au profit du 3.6, et conservé parce que c'est sur lui que"
-            " porte l'arithmétique de contexte publiée.",
-            "Superseded by the 3.6, kept here because the published context"
-            " arithmetic was done on it.",
+            "mistral-5-nano-preview",
+            "Mistral 5 Nano (NemoChonk-Nano-95B-A7B-Preview)",
+            "Mistral AI",
+            "95,2 G · act. 6,7 G (MoE)",
+            "GDP + MoE, 8 couches d'attention creuse sur 72, MXFP4 natif",
+            "1 048 576",
+            "Mistral 5 Ecosystem Open-Weight License",
+            "IQ2_M 37,0 Go · MXFP4 59,9 Go · MXFP4+FP8 63,3 Go",
+            "8,0 Kio (2·8·1·256·2)",
+            "llama.cpp (master seulement), fork Mistral de vLLM",
+            "AA Coding Agent Index v2.1 31,1 (auto-déclaré)",
+            "Le cache le plus léger des Mistral, 8 Gio pour un million de"
+            " jetons, et 36,14 jet/s mesurés par un tiers en décodage sur ce"
+            " silicium avec un GGUF MXFP4_MOE de 53,4 Go.",
+            "The lightest cache of any Mistral, 8 GiB for a million tokens,"
+            " and 36.14 tok/s measured by a third party decoding on this"
+            " silicon with a 53.4 GB MXFP4_MOE GGUF.",
+            "Une Preview qu'aucune version publiée d'un moteur ne charge :"
+            " llama.cpp sur master seulement, vLLM par un fork qui n'annonce"
+            " pas ce silicium, et rien de mesuré au-delà de 253 K.",
+            "A preview that no released engine version loads: llama.cpp on"
+            " master only, vLLM through a fork that does not list this"
+            " silicon, and nothing measured beyond 253 K.",
+            "Épingler dépôt et révision, c'est une Preview, et sa licence"
+            " exige une licence séparée pour un service hébergé ou au-delà de"
+            " 1 G$ de revenu sur douze mois.",
+            "Pin the repository and the revision, it is a preview, and its"
+            " licence requires a separate licence for a hosted service or"
+            " above US$1 billion of revenue over twelve months.",
         ),
         _mod(
             "gpt-oss-120b",
             "gpt-oss-120b",
             "OpenAI",
             "116,8 G · act. 5,1 G (MoE)",
-            "MoE, GQA, 36 couches, MXFP4 natif",
+            "MoE, GQA, 36 couches dont 18 à fenêtre 128, 128 experts top-4",
             "131 072",
             "Apache-2.0",
-            "63,0 Go (MXFP4)",
-            "72,0 Kio (2·36·8·128·2)",
+            "MXFP4 65,2 Go · GGUF 63,4 Go",
+            "72,0 Kio (2·36·8·64·2)",
             "llama.cpp, Ollama, LocalAI, vLLM",
-            "aucun publié pour 2026",
+            "SWE-bench Verified 0,624 (auto-déclaré) · 0,419 OpenHands (indépendant)",
             "La chose la plus rapide vérifiée sur ce silicium : 1 956 jet/s"
             " en préremplissage, 60,57 en décodage, et sa fenêtre entière"
             " tient.",
             "The fastest thing verified on this silicon: 1 956 tok/s in"
             " prefill, 60.57 decoding, and its entire window fits.",
             "131 072 jetons, la moitié de ce qu'un agent de dépôt demande, et"
-            " OpenAI n'a rien publié d'ouvert depuis le 4 août 2025.",
+            " OpenAI n'a publié aucun modèle généraliste ouvert depuis le"
+            " 5 août 2025.",
             "131 072 tokens, half of what a repository agent asks for, and"
-            " OpenAI has published nothing open since 4 August 2025.",
-            "Périmé comme agent principal, excellent en complétion locale."
-            " Sans le noyau NVIDIA 6.17.1, son chargement passe de 22 s à"
-            " 104 s.",
-            "Superseded as a main agent, excellent as local completion."
-            " Without the NVIDIA 6.17.1 kernel its load time goes from 22 s"
-            " to 104 s.",
+            " OpenAI has published no open general-purpose model since"
+            " 5 August 2025.",
+            "Excellent en complétion locale ; un moteur qui gère sa fenêtre"
+            " glissante ne paie que 36,0 Kio par jeton, et sans le noyau"
+            " NVIDIA 6.17.1 son chargement passe de 22 s à 104 s.",
+            "Excellent as local completion; an engine that honours its"
+            " sliding window pays only 36.0 KiB per token, and without the"
+            " NVIDIA 6.17.1 kernel its load time goes from 22 s to 104 s.",
         ),
         _mod(
             "mistral-small-4-119b-2603",
             "Mistral-Small-4-119B-2603",
             "Mistral AI",
             "119 G · act. 6,5 G (MoE)",
-            "MoE multimodal, 36 couches, 128 experts",
-            "1 048 576 (config) ⚑ 200 K",
+            "MoE multimodal, MLA, 36 couches, 128 experts",
+            "1 048 576 (config) ⚑ 256 K",
             "Apache-2.0",
-            "NVFP4 70,8 Go · IQ4_XS 58,1 Go",
-            "576,0 Kio (2·36·32·128·2)",
+            "IQ4_XS 58,1 Go · NVFP4 70,8 Go · FP8 120,9 Go",
+            "22,5 Kio (MLA 36·320·2)",
             "vLLM, llama.cpp",
             "aucun publié exploitable (cartes en images)",
-            "Le logement le plus confortable du catalogue : 65,9 Gio sur une"
-            " machine, 45 Gio réellement libres, Apache-2.0 et 6,5 G"
-            " seulement.",
-            "The most comfortable fit in the catalogue: 65.9 GiB on one"
-            " machine, 45 GiB genuinely free, Apache-2.0, and only 6.5 G"
-            " active.",
-            "Son cache est le plus cher du catalogue, vingt-quatre fois celui"
-            " du Flash-Next : les 45 Gio libres n'achètent que 82 K jetons en"
-            " bf16.",
-            "Its cache is the priciest in the catalogue, twenty-four times"
-            " the Flash-Next's: the 45 GiB free buy only 82 K tokens in"
-            " bf16.",
-            "L'exemple canonique : vérifier kv_heads x head_dim x couches"
-            " avant de croire une longueur de contexte. Budgéter 64 K à"
-            " 100 K de contexte réel.",
-            "The canonical example: check kv_heads x head_dim x layers before"
-            " believing a context length. Budget 64 K to 100 K of real"
-            " context.",
+            "Apache-2.0, 6,5 G actifs et 65,9 Gio en NVFP4 sur une machine,"
+            " avec un cache latent de 22,5 Kio qui paie sa fenêtre conseillée"
+            " de 256 K en 5,6 Gio.",
+            "Apache-2.0, 6.5 G active and 65.9 GiB in NVFP4 on one machine,"
+            " with a 22.5 KiB latent cache that pays for its recommended 256 K"
+            " window with 5.6 GiB.",
+            "Aucun score de codage exploitable, ses cartes publiant leurs"
+            " chiffres en images, et aucune entrée dans la bibliothèque"
+            " Ollama : vLLM ou llama.cpp seulement.",
+            "No usable coding score, its cards publishing their figures as"
+            " images, and no entry in the Ollama library: vLLM or llama.cpp"
+            " only.",
+            "Un cache MLA se compte latent plus RoPE, 36·(256+64)·2 : lu comme"
+            " une attention ordinaire à 32 têtes, il paraîtrait vingt-cinq"
+            " fois plus cher, et llama.cpp, qui stocke V à part, monte à"
+            " 40,5 Kio.",
+            "An MLA cache counts latent plus RoPE, 36·(256+64)·2: read as"
+            " ordinary attention with 32 heads it would look twenty-five times"
+            " dearer, and llama.cpp, storing V separately, reaches 40.5 KiB.",
         ),
         _mod(
-            "devstral-2-123b",
-            "Devstral 2 123B Instruct 2512",
-            "Mistral AI",
-            "123 G dense (Small 2 : 24 G dense)",
-            "dense, GQA, 88 couches",
-            "262 144",
-            "license:other (Mistral (custom))",
-            "Q4_K_M 74,9 Go · Small 2 en Q4 ~14 Go",
-            "—",
-            "vLLM, llama.cpp",
-            "SWE-bench Verified 72,2 (auto-déclaré)",
-            "Le petit frère Devstral Small 2 en Q4 tient en 14 Go et donne 12"
-            " à 14 jet/s pour 68,0 % de SWE-bench Verified, sous"
-            " Apache-2.0.",
-            "The little Devstral Small 2 in Q4 fits in 14 GB and gives 12 to"
-            " 14 tok/s for 68.0 % on SWE-bench Verified, under Apache-2.0.",
-            "Le 123B est dense : 74,9 Go relus à chaque jeton, 3,6 jet/s de"
-            " plafond — du travail par lots, pas un assistant interactif.",
-            "The 123B is dense: 74.9 GB reread for every token, a 3.6 tok/s"
-            " ceiling — batch work, not an interactive assistant.",
-            "PÉRIMÉ au profit de Mistral-Small-4-119B-2603, et il tient"
-            " pourtant sur une machine : « ça rentre » n'est pas un critère.",
-            "Superseded by Mistral-Small-4-119B-2603, and yet it fits on one"
-            ' machine: "it fits" is not a criterion.',
-        ),
-        _mod(
-            "nemotron-3-super-120b-a12b",
-            "Nemotron 3 Super 120B-A12B",
+            "nemotron-3.5-super-vl-120b-a12b",
+            "Nemotron 3.5 Super VL 120B-A12B",
             "NVIDIA",
-            "120,6 G · act. 12,7 G (MoE)",
-            "Mamba-2 + MoE, 8 couches d'attention sur 88",
-            "262 144 (config)",
-            "NVIDIA Open Model License",
-            "NVFP4 80,3 Go · FP8 128,4 Go",
+            "124,5 G · act. ~12 G (MoE)",
+            "Mamba-2 + LatentMoE, 8 couches d'attention sur 88, vision",
+            "1 048 576",
+            "OpenMDW-1.1",
+            "Q4_0 72,1 Go · NVFP4 75,0 Go · Q8_0 128,5 Go · bf16 248,9 Go",
             "8,0 Kio (2·8·2·128·2)",
-            "vLLM (NVFP4 natif)",
-            "aucun publié confirmable",
-            "Réglé par NVIDIA pour du silicium NVIDIA et nativement NVFP4 :"
-            " 60 Gio au total sur une machine pour un million de jetons de"
-            " contexte.",
-            "Tuned by NVIDIA for NVIDIA silicon and natively NVFP4: 60 GiB"
-            " all told on one machine for a million tokens of context.",
-            "Le FP8 à 116,1 Gio contre 117 utilisables ne tient pas en"
-            " pratique, et vLLM mesure 22,7 à 23,7 jet/s, nettement sous"
-            " l'estimation théorique.",
-            "Its FP8 at 116.1 GiB against 117 usable does not fit in"
-            " practice, and vLLM measures 22.7 to 23.7 tok/s, well under the"
-            " theoretical estimate.",
-            "NVIDIA a reconnu par écrit que l'annonce de 1 M est une erreur"
-            " de documentation : la configuration « une machine » est le"
-            " NVFP4, pas le FP8.",
-            "NVIDIA acknowledged in writing that the 1 M claim is a"
-            " documentation error: the single-machine configuration is NVFP4,"
-            " not FP8.",
+            "vLLM, llama.cpp, Ollama",
+            "Terminal-Bench 2.1 0,628 (auto-déclaré, NVFP4)",
+            "Un million de jetons natifs sur une machine : 75,0 Go de poids"
+            " NVFP4 plus 7,6 Gio de cache bf16, 77,5 Gio au total, et il lit"
+            " le texte, l'image et la vidéo.",
+            "A native million tokens on one machine: 75.0 GB of NVFP4 weights"
+            " plus 7.6 GiB of bf16 cache, 77.5 GiB all told, and it reads"
+            " text, images and video.",
+            "Aucun chiffre de codage indépendant, et la table même de NVIDIA"
+            " donne Qwen3.8-Flash-Next à 0,858 contre 0,607 sur"
+            " Terminal-Bench 2.1, en bf16.",
+            "No independent coding figure, and NVIDIA's own table gives"
+            " Qwen3.8-Flash-Next 0.858 against 0.607 on Terminal-Bench 2.1,"
+            " in bf16.",
+            "Remplace Nemotron 3 Super 120B-A12B ; la recette de l'éditeur"
+            " pour ce matériel exige une image vLLM nightly, une seule"
+            " séquence et --gpu-memory-utilization 0.75.",
+            "Replaces Nemotron 3 Super 120B-A12B; the publisher's recipe for"
+            " this hardware needs a nightly vLLM image, a single sequence and"
+            " --gpu-memory-utilization 0.75.",
+        ),
+        _mod(
+            "mistral-medium-3.5-128b",
+            "Mistral-Medium-3.5-128B",
+            "Mistral AI",
+            "127,7 G dense (Devstral Small 2 : 24 G dense)",
+            "dense multimodal, GQA, 88 couches",
+            "262 144",
+            "Modified MIT",
+            "Q4_K_M 74,9 Go · FP8 133,6 Go · Devstral Small 2 Q4 15 Go",
+            "352,0 Kio (2·88·8·128·2)",
+            "vLLM, llama.cpp, Ollama",
+            "SWE-bench Verified 0,776 (auto-déclaré)",
+            "Le successeur que Mistral désigne pour tous ses Devstral : 0,776"
+            " de SWE-bench Verified contre 0,722, multimodal, et servi par"
+            " vLLM, llama.cpp et Ollama.",
+            "The successor Mistral names for all its Devstral models: 0.776"
+            " on SWE-bench Verified against 0.722, multimodal, and served by"
+            " vLLM,"
+            " llama.cpp and Ollama.",
+            "Dense : 74,9 Go relus à chaque jeton, 3,6 jet/s de plafond en Q4,"
+            " et sa fenêtre pleine coûte 88 Gio de cache bf16, plus que ses"
+            " poids.",
+            "Dense: 74.9 GB reread for every token, a 3.6 tok/s ceiling in Q4,"
+            " and its full window costs 88 GiB of bf16 cache, more than its"
+            " weights.",
+            "Devstral Small 2, sous Apache-2.0, reste le seul modèle dédié au"
+            " code sous 24 Go ; les GGUF du 128B produits avant le commit c4be198"
+            " de sa configuration dégradent le long contexte.",
+            "Devstral Small 2, under Apache-2.0, remains the only dedicated"
+            " coding model under 24 GB; 128B GGUFs made before commit c4be198 of"
+            " its configuration degrade long context.",
         ),
         _mod(
             "qwen3.8-flash-next",
@@ -763,53 +921,28 @@ MODELES: dict[str, Modele] = {
             "MoE hybride, 12 couches d'attention sur 48",
             "262 144 → 1 M YaRN",
             "qwen-community-1.0",
-            "IQ4_XS 93,7 Go · NVFP4 132,7 Go",
-            "24,0 Kio (2·12·2·128·2)",
+            "IQ4_XS 93,7 Go · NVFP4 132,7 Go · FP8 185,5 Go · bf16 360,0 Go",
+            "24,0 Kio (2·12·2·256·2)",
             "llama.cpp, Ollama, LocalAI, vLLM",
-            "SWE-bench Pro 62,5 (auto-déclaré)",
-            "Le seul à tenir un million de jetons sur une machine : 87,3 Gio"
-            " de poids plus 11,4 Gio de cache fp8, et six milliards de"
-            " paramètres actifs.",
-            "The only one holding a million tokens on one machine: 87.3 GiB"
-            " of weights plus 11.4 GiB of fp8 cache, and six billion active"
-            " parameters.",
-            "Aucun chiffre indépendant, une licence maison à lire avant tout"
-            " déploiement commercial, et un million de jetons extrapolé"
-            " depuis 262 144.",
-            "No independent figure, a house licence to read before any"
-            " commercial deployment, and a million tokens extrapolated from"
-            " 262 144.",
+            "Terminal-Bench 2.1 0,861 (indépendant)",
+            "0,861 de Terminal-Bench 2.1 mesuré par un tiers, pour six"
+            " milliards de paramètres actifs et 87,3 Gio de poids en IQ4_XS"
+            " sur une machine.",
+            "0.861 on Terminal-Bench 2.1 measured by a third party, for six"
+            " billion active parameters and 87.3 GiB of weights in IQ4_XS on"
+            " one machine.",
+            "Sa licence exige un accord séparé pour tout service commercial"
+            " de modèle ou d'assistant IA, quel que soit le revenu, et son"
+            " million est extrapolé depuis 262 144.",
+            "Its licence requires a separate agreement for any commercial"
+            " model or AI-assistant service, whatever the revenue, and its"
+            " million is extrapolated from 262 144.",
             "Le cache bf16 porte le total à 110,2 Gio, trop serré une fois"
-            " les activations et les graphes comptés : passer"
-            " --kv-cache-dtype fp8.",
+            " les activations et les graphes comptés : passer le cache en"
+            " 8 bits, fp8 sous vLLM ou q8_0 sous llama.cpp.",
             "A bf16 cache brings the total to 110.2 GiB, too tight once"
-            " activations and graphs are counted: switch to --kv-cache-dtype"
-            " fp8.",
-        ),
-        _mod(
-            "kimi-linear-48b-a3b",
-            "Kimi-Linear-48B-A3B-Instruct",
-            "Moonshot AI",
-            "48 G · act. ~3 G (MoE)",
-            "MoE à attention linéaire, 27 couches",
-            "—",
-            "MIT",
-            "bf16 98,3 Go",
-            "—",
-            "vLLM, SGLang",
-            "aucun publié",
-            "Le seul Moonshot qui tienne confortablement sur une machine,"
-            " 98,3 Go pour 117 Gio utilisables, avec un plafond de 90 jet/s à"
-            " 3 G.",
-            "The only Moonshot model that fits comfortably on one machine,"
-            " 98.3 GB against 117 GiB usable, with a 90 tok/s ceiling at 3 G"
-            " active.",
-            "C'est un modèle de recherche sur l'attention linéaire, sans"
-            " aucun banc de code, et son contexte natif n'a pas été relevé.",
-            "It is a research model on linear attention, with no coding"
-            " benchmark at all, and its native context was not recorded.",
-            "",
-            "",
+            " activations and graphs are counted: switch the cache to 8 bits,"
+            " fp8 under vLLM or q8_0 under llama.cpp.",
         ),
         _mod(
             "minimax-m2.7",
@@ -817,169 +950,218 @@ MODELES: dict[str, Modele] = {
             "MiniMax",
             "228,7 G · act. 10 G (MoE)",
             "MoE, GQA, 62 couches, FP8 natif",
-            "204 800",
-            "Modified MIT",
-            "IQ4_XS 108,4 Go · NVFP4 139,9 Go",
+            "204 800 (config)",
+            "MiniMax M2.7 Non-Commercial License",
+            "UD-IQ4_XS 108,4 Go · NVFP4 139,9 Go · FP8 230,1 Go",
             "248,0 Kio (2·62·8·128·2)",
-            "vLLM, llama.cpp",
-            "SWE-bench Verified 0,802 (indépendant)",
-            "Le plus haut SWE-bench Verified corroboré par un tiers parmi ce"
-            " qui tient, 0,802, pour dix milliards de paramètres actifs"
-            " seulement.",
-            "The highest third-party-corroborated SWE-bench Verified among"
-            " models that fit, 0.802, for only ten billion active"
-            " parameters.",
-            "Une machine pour ses poids seulement : les 10 Gio qui restent"
-            " n'achètent que 42 K jetons, un cinquième de sa propre fenêtre"
-            " de 204 800.",
-            "One machine for its weights only: the 10 GiB left buy just 42 K"
-            " tokens, a fifth of its own 204 800-token window.",
-            "Personne n'avait calculé son cache avant de l'appeler « modèle"
-            " une machine » : sa fenêtre pleine coûte 48,4 Gio en bf16,"
-            " 24,2 en fp8.",
-            "Nobody costed its cache before calling it a single-machine"
-            " model: its full window costs 48.4 GiB in bf16, 24.2 in fp8.",
+            "vLLM, SGLang, llama.cpp",
+            "Terminal-Bench 2.1 0,487 (indépendant) · SWE-Pro 56,2 (auto-déclaré)",
+            "Dix milliards de paramètres actifs seulement, donc un décodage"
+            " rapide, et une version 4 bits de 108,4 Go qui tient sur une"
+            " machine.",
+            "Only ten billion active parameters, hence fast decoding, and a"
+            " 4-bit build at 108.4 GB that fits on one machine.",
+            "Licence non commerciale : tout usage commercial exige l'accord"
+            " écrit de MiniMax, et les 10 Gio laissés par les poids"
+            " n'achètent que 42 K jetons de contexte.",
+            "A non-commercial licence: any commercial use needs MiniMax's"
+            " written authorization, and the 10 GiB left by the weights buy"
+            " only 42 K tokens of context.",
+            "Le 0,802 de SWE-bench Verified qui circule sous son nom est le"
+            " chiffre auto-déclaré de M2.5 ; sa fenêtre pleine coûte 48,4 Gio"
+            " de cache en bf16, 24,2 en fp8.",
+            "The 0.802 SWE-bench Verified quoted under its name is M2.5's"
+            " self-reported figure; its full window costs 48.4 GiB of cache"
+            " in bf16, 24.2 in fp8.",
         ),
         _mod(
             "deepseek-v4-flash-0731",
             "DeepSeek-V4-Flash-0731",
             "DeepSeek",
             "304,2 G · act. ~13 G (MoE)",
-            "MoE, MLA, 43 couches, DSpark fusionné",
+            "MoE, 43 couches : 21 CSA ÷4, 20 HCA ÷128, 2 SWA, DSpark fusionné",
             "65 536 → 1 M YaRN",
             "MIT",
-            "IQ3_XXS 104,2 Go · NVFP4 175,6 Go",
-            "48,4 Kio (MLA 43·576·2)",
+            "FP4+FP8 166,9 Go · NVFP4 175,6 Go · IQ3_XXS 104,2 Go · IQ2_XXS 90,9 Go",
+            "6,7 Kio ((21·512/4 + 20·512/128 + 21·128/4)·2)",
             "vLLM, SGLang, llama.cpp",
-            "Terminal-Bench 2.1 0,827 (indépendant)",
-            "Le seul mesuré sur ce matériel exact : 52,87 jet/s en décodage"
-            " sur deux machines reliées en direct, sous MIT, avec un cache"
-            " MLA compact.",
-            "The only one measured on this exact hardware: 52.87 tok/s"
-            " decoding across two directly linked machines, under MIT, with a"
-            " compact MLA cache.",
-            "Deux machines en NVFP4, un TTFT de 89,36 s mesuré à 131 K, et un"
-            " million de jetons étiré par YaRN depuis une base entraînée à"
-            " 64 K.",
-            "Two machines in NVFP4, a TTFT of 89.36 s measured at 131 K, and"
-            " a million tokens YaRN-stretched from a base trained at 64 K.",
-            "DeepSeek publie cinq V4-Flash distincts, 0423, 0731, Max, DSpark"
-            " et V4.1 : épingler l'identifiant de dépôt et la révision, pas"
-            " le nom.",
-            "DeepSeek publishes five distinct V4-Flash models, 0423, 0731,"
-            " Max, DSpark and V4.1: pin the repository ID and the revision,"
-            " not the name.",
+            "Terminal-Bench 2.1 0,670 (indépendant) · 0,827 (auto-déclaré)",
+            "Le seul mesuré sur deux machines reliées de ce matériel, 52,87"
+            " jet/s, et son cache compressé loge l'IQ3_XXS avec la fenêtre de"
+            " 1 M entière sur une seule : 103,8 Gio.",
+            "The only one measured across two linked machines of this"
+            " hardware, 52.87 tok/s, and its compressed cache fits the"
+            " IQ3_XXS with the full 1 M window on one machine: 103.8 GiB.",
+            "Un million de jetons étiré par YaRN depuis une base entraînée à"
+            " 64 K, un TTFT de 89,36 s mesuré à 131 K, et une qualité à 3 bits"
+            " que personne n'a mesurée.",
+            "A million tokens YaRN-stretched from a base trained at 64 K, a"
+            " TTFT of 89.36 s measured at 131 K, and a 3-bit quality nobody"
+            " has measured.",
+            "Huit dépôts Flash coexistent chez DeepSeek, dont -Vision-Exp qui"
+            " ajoute la vue pour le même encombrement : épingler l'identifiant"
+            " de dépôt et la révision, pas le nom.",
+            "Eight Flash repositories coexist at DeepSeek, including"
+            " -Vision-Exp, which adds vision at the same footprint: pin the"
+            " repository ID and the revision, not the name.",
         ),
         _mod(
             "glm-5.3-flash",
             "GLM-5.3-Flash",
             "Z.ai / Zhipu (zai-org)",
             "321,3 G · act. 18 G (MoE)",
-            "MoE multimodal, 45 couches, attention hybride",
-            "1 048 576 ⚑ 300 K",
+            "MoE multimodal, 45 couches : 11 MLA creuses (DSA) + 34 KDA",
+            "1 048 576",
             "MIT",
-            "IQ3_XXS 120,4 Go · NVFP4 204,4 Go",
-            "50,6 Kio (MLA 45·576·2, inf.)",
-            "vLLM, llama.cpp",
-            "Terminal-Bench 2.1 0,843 (indépendant)",
-            "Le meilleur score de codage indépendant de tout ce qui tient,"
-            " 0,843 de Terminal-Bench, sous MIT et nativement multimodal.",
-            "The best independent coding score among everything that fits,"
-            " 0.843 on Terminal-Bench, under MIT and natively multimodal.",
-            "Dix-huit milliards de paramètres actifs coûtent 30 % de débit"
-            " contre DeepSeek-V4-Flash pour 1,6 point de Terminal-Bench de"
-            " plus.",
-            "Eighteen billion active parameters cost 30 % of throughput"
-            " against DeepSeek-V4-Flash for 1.6 more points of"
-            " Terminal-Bench.",
-            "Son cache est le seul inféré du catalogue, et l'UD-IQ3_XXS"
-            " tiendrait sur une machine sans qu'aucun banc rejoue ce niveau"
-            " de quantification.",
-            "Its cache is the only inferred one in the catalogue, and the"
-            " UD-IQ3_XXS would fit one machine with no benchmark replaying"
-            " that level.",
+            "FP8 328,3 Go · NVFP4 204,4 Go · IQ3_XXS 120,4 Go · IQ2_XXS 101,8 Go",
+            "11,0 Kio (MLA 11·512·2)",
+            "vLLM, SGLang, llama.cpp (fork Unsloth)",
+            "Terminal-Bench 2.1 0,629 (indépendant) · 0,843 (auto-déclaré)",
+            "Deux fois le score indépendant de V4-Flash-0731 sur"
+            " Terminal-Bench 4.0, 0,374 contre 0,187, et un million de jetons"
+            " pour 11,0 Gio de cache, sous MIT et multimodal.",
+            "Twice V4-Flash-0731's independent score on Terminal-Bench 4.0,"
+            " 0.374 against 0.187, and a million tokens for 11.0 GiB of cache,"
+            " under MIT and multimodal.",
+            "Le classement s'inverse sur Terminal-Bench 2.1, 0,629 contre"
+            " 0,670, et une machine seule ne l'a fait décoder qu'à 17,72 jet/s,"
+            " en 2 bits.",
+            "The ranking flips on Terminal-Bench 2.1, 0.629 against 0.670, and"
+            " a single machine decoded it at only 17.72 tok/s, in 2 bits.",
+            "L'IQ3_XXS laisse 5 Gio, environ 440 K jetons de cache bf16 ;"
+            " seul l'IQ2_XXS loge le million sur une machine, et aucun banc ne"
+            " rejoue ces niveaux.",
+            "The IQ3_XXS leaves 5 GiB, about 440 K tokens of bf16 cache; only"
+            " the IQ2_XXS fits the million on one machine, and no benchmark"
+            " replays those levels.",
         ),
         _mod(
-            "minimax-m3",
-            "MiniMax-M3",
+            "mistral-5-flash-preview",
+            "Mistral 5 Flash (NemoChonk-Flash-422B-A24B-Preview)",
+            "Mistral AI",
+            "422,1 G · act. 24,1 G (MoE)",
+            "GDP + MoE, 12 couches d'attention creuse sur 92, MXFP4 natif",
+            "1 048 576",
+            "Mistral 5 Ecosystem Open-Weight License",
+            "Q3_K_M 210,6 Go · MXFP4_MOE 233,5 Go · MXFP4+FP8 258,3 Go",
+            "12,0 Kio (2·12·1·256·2)",
+            "fork Mistral de vLLM, llama.cpp (master seulement)",
+            "AA Coding Agent Index v2.1 43 (indépendant)",
+            "Un cache minuscule pour 422 G, 12 Gio pour un million de jetons,"
+            " et un score de codage agentique confirmé par un tiers, 43 à"
+            " l'AA Coding Agent Index v2.1, pour 24,1 G actifs.",
+            "A tiny cache for 422 G, 12 GiB for a million tokens, and an"
+            " agentic coding score confirmed by a third party, 43 on the AA"
+            " Coding Agent Index v2.1, for 24.1 G active.",
+            "Deux machines tout juste, et seulement par un GGUF"
+            " communautaire : 233,5 Go en MXFP4_MOE contre 251 Go, quand"
+            " l'officiel à 258,3 Go et le MXFP4 de ggml-org à 255,1 Go"
+            " débordent.",
+            "Two machines barely, and only through a community GGUF: 233.5 GB"
+            " in MXFP4_MOE against 251 GB, while the official 258.3 GB and"
+            " ggml-org's 255.1 GB MXFP4 overflow.",
+            "Comme MiniMax-M3.1-Flash, il tient sur deux machines sans être"
+            " recommandé : aucune mesure de débit publiée, et le projecteur"
+            " d'image ajoute 3,4 Go ; préversion, épingler la révision.",
+            "Like MiniMax-M3.1-Flash, it fits two machines and is not"
+            " recommended: no published throughput measurement, and the image"
+            " projector adds 3.4 GB; a preview, pin the revision.",
+        ),
+        _mod(
+            "minimax-m3.1-flash",
+            "MiniMax-M3.1-Flash",
             "MiniMax",
             "~428 G · act. ~23 G (MoE)",
-            "MoE, GQA + attention creuse, 60 couches",
+            "MoE multimodal, GQA + attention creuse, 60 couches, NVFP4 natif",
             "1 048 576",
             "minimax-community",
-            "IQ3_XXS 194,9 Go · IQ4_XS 207,6 Go",
-            "120,0 Kio (2·60·4·128·2)",
-            "vLLM, llama.cpp",
-            "SWE-bench Verified 0,805 (indépendant)",
-            "Un million de jetons nativement, sans extrapolation, et l'un des"
-            " meilleurs SWE-bench Verified ouverts à 0,805.",
-            "A million tokens natively, with no extrapolation, and one of the"
-            " best open SWE-bench Verified scores at 0.805.",
-            "L'attention creuse réduit le calcul, pas le cache : les 60"
-            " couches stockent K et V en entier, 114,4 Gio à 1 M, plus qu'une"
-            " machine.",
-            "Sparse attention cuts compute, not cache: all 60 layers store K"
-            " and V in full, 114.4 GiB at 1 M, more than a whole machine.",
-            "Il tient tout juste sur deux machines sans être recommandé : à"
-            " 23 G, il décode deux fois plus lentement que M2.7 sans"
-            " rien gagner.",
-            "It barely fits two machines and is not recommended: at 23 G"
-            " active it decodes twice as slowly as M2.7 for no gain.",
+            "UD-IQ3_XXS 160,0 Go · UD-Q3_K_XL 194,0 Go · NVFP4 250,1 Go",
+            "120,0 Kio (2·60·4·128·2) + 15,0 Kio (60·128·2, inf.)",
+            "vLLM, SGLang, llama.cpp",
+            "Terminal-Bench 4.1 0,258 (indépendant) · TB 4.0 0,381 (auto-déclaré)",
+            "Ses experts sont entraînés en NVFP4 plutôt que quantifiés après"
+            " coup : le checkpoint officiel pèse 250,1 Go, et il garde le"
+            " million de jetons de M3.",
+            "Its experts are trained in NVFP4 rather than quantized after the"
+            " fact: the official checkpoint weighs 250.1 GB, and it keeps"
+            " M3's million-token window.",
+            "Ne tient pas sur une machine, son plus petit GGUF pesant"
+            " 129,4 Go, et ses 23 G actifs devraient décoder environ deux"
+            " fois moins vite que les 10 G de M2.7.",
+            "It does not fit one machine, its smallest GGUF weighing"
+            " 129.4 GB, and its 23 G active should decode about half as fast"
+            " as M2.7's 10 G.",
+            "Malgré « Flash », c'est M3 réentraîné en NVFP4 (QAT) à géométrie"
+            " identique, et la fiche de M3 le désigne comme successeur ; sur"
+            " deux machines, seul l'UD-IQ3_XXS laisse place au million en"
+            " fp8.",
+            'Despite "Flash", it is M3 retrained in NVFP4 (QAT) with identical'
+            " geometry, and M3's card names it as successor; on two machines,"
+            " only UD-IQ3_XXS leaves room for the million in fp8.",
         ),
         _mod(
             "glm-5.3",
             "GLM-5.3",
             "Z.ai / Zhipu (zai-org)",
-            "~744 G · act. —",
-            "MoE, 78 couches, 256 experts routés",
-            "1 048 576 (config)",
+            "744 G · act. 40 G (MoE)",
+            "MoE, MLA, 78 couches, 256 experts routés",
+            "1 048 576",
             "license:other « glm-5.3 »",
-            "IQ3_XXS 281,7 Go · IQ4_XS 365,3 Go · FP8 755 Go",
-            "— (cf. GLM-5.2 : 87,8 Kio)",
-            "vLLM, SGLang (classe datacentre)",
-            "Terminal-Bench 2.1 0,882 (indépendant)",
-            "Le modèle de codage ouvert le plus fort qui existe : 0,882 de"
-            " Terminal-Bench, et un CyberGym à 84,5 devant tout modèle"
-            " propriétaire.",
-            "The strongest open coding model there is: 0.882 on"
-            " Terminal-Bench, and a CyberGym of 84.5 ahead of every"
-            " proprietary model.",
+            "IQ1_S 216,7 Go · IQ3_XXS 281,7 Go · IQ4_XS 365,3 Go · FP8 755,6 Go",
+            "87,8 Kio (MLA 78·576·2)",
+            "vLLM, SGLang, llama.cpp, KTransformers",
+            "Terminal-Bench 2.1 0,715 (indépendant) · 0,882 (auto-déclaré)",
+            "Un tiers le mesure à 0,389 sur Terminal-Bench 4.0, devant"
+            " V4-Flash-0731 à 0,187 et V4.1-Flash-1017 à 0,318, avec un cache"
+            " MLA de 87,8 Kio par jeton.",
+            "A third party measures it at 0.389 on Terminal-Bench 4.0, ahead"
+            " of V4-Flash-0731 at 0.187 and V4.1-Flash-1017 at 0.318, with an"
+            " MLA cache of 87.8 KiB per token.",
             "Ne tient pas : 365,3 Go en 4 bits contre 251 Go pour deux"
-            " machines, et même le 3 bits à 281,7 Go déborde encore.",
+            " machines ; seuls l'IQ1_S à 216,7 Go et un 2 bits à 238,6 Go y"
+            " passent, qualité non mesurée.",
             "It does not fit: 365.3 GB in 4 bits against 251 GB for two"
-            " machines, and even the 3-bit at 281.7 GB still overflows.",
-            "Sa licence a quitté le MIT de GLM-5 à 5.2 : si la pureté de"
-            " licence compte, épingler GLM-5.2 ou prendre le Flash, resté"
-            " MIT.",
-            "Its licence left the MIT of GLM-5 through 5.2: if licence purity"
-            " matters, pin GLM-5.2 or take the Flash, which stayed MIT.",
+            " machines; only the IQ1_S at 216.7 GB and a 2-bit build at"
+            " 238.6 GB pass, quality unmeasured.",
+            "Sa licence ajoute au MIT une revue de sécurité de Z.ai pour tout"
+            " service hébergé de plus de 10 G$ US de revenu annuel : épingler"
+            " GLM-5.2, resté MIT, si la pureté compte.",
+            "Its licence adds to the MIT a Z.ai security review for any hosted"
+            " service above 10 billion US dollars of yearly revenue: pin"
+            " GLM-5.2, still MIT, if purity matters.",
         ),
         _mod(
-            "deepseek-v4.1-flash",
-            "DeepSeek-V4.1-Flash",
+            "deepseek-v4.1-flash-1214",
+            "DeepSeek-V4.1-Flash-1214",
             "DeepSeek",
-            "763,2 G",
-            "MoE, MLA, DSpark fusionné",
-            "1 048 576 (config)",
+            "763,2 G · act. 16 G (MoE)",
+            "MoE multimodal, encodeur 20 + décodeur 20 couches, CSA2, Engram",
+            "65 536 → 1 M YaRN",
             "MIT",
-            "FP8 510,3 Go · ~380 Go en 4 bits",
-            "—",
-            "vLLM, SGLang (classe datacentre)",
-            "Terminal-Bench 2.1 0,906, rang 1 (indépendant)",
-            "La démonstration que la frontière ouverte égale ou dépasse la"
-            " frontière propriétaire, rang 1 à 0,906, et qu'elle est sous"
-            " MIT.",
-            "The demonstration that the open frontier matches or beats the"
-            " proprietary one, rank 1 at 0.906, and that it is MIT-licensed.",
-            "Ne tient pas : environ 380 Go en 4 bits contre 251 Go pour deux machines.",
-            "It does not fit: roughly 380 GB even in 4 bits against 251 GB"
-            " for two machines.",
-            "Publié trois jours avant ce relevé, il redéfinit le haut du"
-            " classement ; le 0731 Flash est la branche exécutable de la même"
-            " famille.",
-            "Published three days before this survey, it redefines the top of"
-            " the leaderboard; the 0731 Flash is the runnable branch of the"
-            " same family.",
+            "IQ1_S 233,0 Go · IQ2_XXS 300,5 Go · FP4+FP8 510,3 Go",
+            "0,87 Kio (890 o, FP4)",
+            "vLLM, SGLang, llama.cpp (Engram par --ple)",
+            "Terminal-Bench 4.1 0,450 (indépendant) · 0,611 (auto-déclaré)",
+            "Le plus petit cache du catalogue, 890 octets par jeton, soit"
+            " 0,87 Gio pour un million de jetons, sous MIT et nativement"
+            " multimodal.",
+            "The smallest cache in the catalogue, 890 bytes per token, so"
+            " 0.87 GiB for a million tokens, under MIT and natively"
+            " multimodal.",
+            "Une machine ne le tient qu'en lisant l'Engram et des experts"
+            " depuis le disque, à un débit que personne n'a publié ; deux"
+            " machines tiennent l'IQ1_S à 233,0 Go.",
+            "One machine holds it only by reading the Engram and some experts"
+            " from disk, at a speed nobody has published; two machines hold"
+            " the IQ1_S at 233.0 GB.",
+            "Troisième version sous ce nom après celle de septembre et la"
+            " -1017, de même configuration, et sa carte dit l'extension à 1 M"
+            " entraînée : épingler le suffixe -1214, le nom nu désigne la"
+            " première.",
+            "Third build under this name after September's and the -1017,"
+            " with the same configuration, and its card says the 1 M extension"
+            " was trained: pin the -1214 suffix, the bare name designates the"
+            " first.",
         ),
         _mod(
             "kimi-k2.7-code",
@@ -989,54 +1171,120 @@ MODELES: dict[str, Modele] = {
             "MoE, MLA, 61 couches, INT4 natif",
             "262 144",
             "Modified MIT",
-            "595,2 Go (INT4)",
+            "595,2 Go (INT4) · UD-IQ1_M 303,9 Go",
             "68,6 Kio (MLA 61·576·2)",
-            "vLLM, SGLang (classe datacentre)",
-            "Kimi Code Bench v2 62,0 (auto-déclaré)",
+            "vLLM, SGLang, llama.cpp (classe datacentre)",
+            "Terminal-Bench 2.1 0,670 (indépendant)",
             "Spécialisé code, sous une licence quasi MIT sans contrainte"
             " d'usage interne, et son cache reste minuscule : 18,4 Go pour"
             " 256 K.",
             "Code-specialized, under a near-MIT licence with no internal-use"
             " constraint, and its cache stays tiny: 18.4 GB for 256 K of"
             " context.",
-            "Ne tient pas : 595,2 Go contre 251 Go pour deux machines, et il"
-            " est INT4 — descendre plus bas demanderait environ deux"
-            " bits.",
-            "It does not fit: 595.2 GB against 251 GB for two machines, and"
-            " it is already INT4 — going lower would need about two bits.",
+            "Ne tient pas : 595,2 Go en INT4 natif, et même le GGUF"
+            " communautaire à 1 bit pèse 303,9 Go contre 251 Go pour deux"
+            " machines.",
+            "It does not fit: 595.2 GB in native INT4, and even the 1-bit"
+            " community GGUF weighs 303.9 GB against 251 GB for two"
+            " machines.",
             "La variante highspeed n'a aucun poids publié : les vitesses qui"
             " en viennent ne sont pas reproductibles en auto-hébergement.",
             "The highspeed variant has no published weights: the speeds"
             " quoted from it are not reproducible when self-hosting.",
         ),
         _mod(
-            "kimi-k3",
-            "Kimi K3",
+            "mistral-large-4-1t-a52b",
+            "Mistral-Large-4-1T-A52B",
+            "Mistral AI",
+            "~1 000 G · act. 49 G (MoE)",
+            "MoE multimodal, MLA + DSA, 72 couches dont 63 cachées, 128 experts",
+            "512 → 1 M YaRN",
+            "Mistral Ecosystem Open-Weight License",
+            "IQ1_S 233,0 Go · NVFP4 610,0 Go · Q4_K_M 634,8 Go",
+            "70,9 Kio (MLA 63·576·2, inf.)",
+            "vLLM, SGLang, llama.cpp (classe datacentre)",
+            "AA Coding Agent Index v2.0 48 (indépendant)",
+            "Mille milliards de paramètres pour un cache de 70,9 Kio par jeton"
+            " seulement, latent et partagé entre couches, et 48 à l'AA Coding"
+            " Agent Index v2.0, score indépendant.",
+            "A trillion parameters for a cache of only 70.9 KiB per token,"
+            " latent and shared across layers, and 48 on the AA Coding Agent"
+            " Index v2.0, an independent score.",
+            "Ne tient pas : 634,8 Go en Q4_K_M et 610,0 Go en NVFP4 contre"
+            " 251 Go pour deux machines ; seul un build 1 bit de 233,0 Go y"
+            " entrerait, sans aucun banc à ce niveau.",
+            "It does not fit: 634.8 GB in Q4_K_M and 610.0 GB in NVFP4 against"
+            " 251 GB for two machines; only a 233.0 GB 1-bit build would"
+            " squeeze in, with no benchmark at that level.",
+            "Son million vient d'un YaRN de facteur 2048 depuis 512, recette"
+            " inhabituelle à ne pas lire comme du natif ; son cache est inféré"
+            " de params.json, 63 couches stockées sur 72.",
+            "Its million comes from a factor-2048 YaRN from 512, an unusual"
+            " recipe not to be read as native; its cache is inferred from"
+            " params.json, 63 stored layers out of 72.",
+        ),
+        _mod(
+            "qwen3.8-2.4t-a95b",
+            "Qwen3.8-2.4T-A95B",
+            "Alibaba (Qwen)",
+            "2 446 G · act. 95 G (MoE)",
+            "MoE hybride, 23 couches d'attention sur 92, 512 experts, texte seul",
+            "262 144 → 1,01 M",
+            "qwen3.8-max",
+            "UD-Q1_0 397,3 Go · UD-IQ4_XS 1 310,9 Go · FP8 2 496,1 Go",
+            "92,0 Kio (2·23·4·256·2)",
+            "vLLM, SGLang (classe datacentre)",
+            "Terminal-Bench 2.1 0,866 · SWE-bench Pro 67,7 (auto-déclaré)",
+            "Le premier Qwen de classe Max à poids ouverts, 0,866 de"
+            " Terminal-Bench auto-déclaré, et 92 Kio de cache par jeton"
+            " seulement pour 2 446 milliards de paramètres.",
+            "The first Max-class Qwen with open weights, 0.866 self-reported"
+            " on Terminal-Bench, and only 92 KiB of cache per token for"
+            " 2 446 billion parameters.",
+            "Ne tient pas : 397,3 Go même en 1 bit contre 251 Go pour deux"
+            " machines, et 1 310,9 Go en 4 bits, soit environ onze machines"
+            " pour les poids seuls.",
+            "It does not fit: 397.3 GB even in 1 bit against 251 GB for two"
+            " machines, and 1 310.9 GB in 4 bits, about eleven machines for"
+            " the weights alone.",
+            "Le 0,888 qu'un tiers mesure est celui de l'API Qwen3.8 Max"
+            " (0902), dérivée de ces poids, et la licence exige un accord"
+            " séparé pour un service de modèle au-delà de 50 M$ de revenus"
+            " annuels.",
+            "The 0.888 a third party measures belongs to the Qwen3.8 Max"
+            " (0902) API, derived from these weights, and the licence requires"
+            " a separate agreement for a model service above US$50M of annual"
+            " revenue.",
+        ),
+        _mod(
+            "kimi-k3.1-pro",
+            "Kimi K3.1 Pro",
             "Moonshot AI",
             "2 800 G · act. 104 G (MoE)",
-            "MoE, 24 couches MLA sur 93, le reste linéaire",
+            "MoE multimodal, 24 couches DSA sur 93, le reste KDA",
             "1 048 576",
-            "Kimi K3 License (Modified MIT +)",
-            "1 560,9 Go en MXFP4 (119)",
-            "27,0 Kio (MLA 24/93)",
-            "vLLM (au moins 8 GB300)",
-            "Terminal-Bench 2.1 0,883, rang 5 (indépendant)",
-            "Vingt-quatre couches seulement gardent un cache qui croît, d'où"
-            " 29 Go de KV à un million de jetons pour 2 800 milliards de"
+            "Kimi K3.1-Pro License (Modified MIT +)",
+            "MXFP4 1 561,3 Go · NVFP4 1 605,1 Go · IQ1_S 592,7 Go",
+            "27,0 Kio (MLA 24·576·2) + 3,1 Kio (24·132, inf.)",
+            "vLLM, SGLang, llama.cpp (classe datacentre)",
+            "Terminal-Bench 4.1 0,641, rang 5 (indépendant)",
+            "Cinquième au Terminal-Bench 4.1 indépendant, devant Opus 5.5, et"
+            " un cache d'environ 30 Kio par jeton pour 2 800 milliards de"
             " paramètres.",
-            "Only twenty-four layers keep a growing cache, hence 29 GB of KV"
-            " at a million tokens for 2 800 billion parameters.",
-            "Ne tient pas : 1 560,9 Go, treize machines pour les poids seuls,"
+            "Fifth on the independent Terminal-Bench 4.1, ahead of Opus 5.5,"
+            " with a cache of about 30 KiB per token for 2 800 billion"
+            " parameters.",
+            "Ne tient pas : 1 561,3 Go, treize machines pour les poids seuls,"
             " et 57 Go relus par jeton décodé donneraient 4,8 jet/s.",
-            "It does not fit: 1 560.9 GB, thirteen machines for the weights"
+            "It does not fit: 1 561.3 GB, thirteen machines for the weights"
             " alone, and 57 GB reread per decoded token would give"
             " 4.8 tok/s.",
-            "Il renvoie toujours reasoning_content, qu'il faut repasser tel"
-            " quel : un agent qui ne repasse que content perd le fil sans"
-            " erreur ni diagnostic.",
-            "It always returns reasoning_content, which must be passed back"
-            " verbatim: an agent returning only content loses the thread"
-            " silently, with no diagnosis.",
+            "Comme K3, qu'il remplace, il renvoie reasoning_content, à"
+            " repasser tel quel avec les tool_calls : un agent qui ne repasse"
+            " que content perd le fil sans erreur.",
+            "Like K3, which it replaces, it returns reasoning_content, to be"
+            " passed back verbatim with tool_calls: an agent returning only"
+            " content loses the thread with no error.",
         ),
     )
 }
