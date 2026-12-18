@@ -4953,6 +4953,87 @@ class AssistantMenuMixin:
         """
         return cible.get("destination") or "local"
 
+    def _apertus_port(self):
+        """Le port où Apertus écoute sur la cible choisie.
+
+        Celui que le journal note pour cette cible quand il nomme le moteur
+        de la session : l'installation a pu prendre un port libre autre que
+        celui du moteur. Le port par défaut sinon, le seul qu'une
+        installation sans port noté a pu prendre.
+        """
+        from script.todo.assistant import apertus as apt
+        from script.todo.assistant import apertus_state as apt_state
+
+        state = self._apertus_state()
+        etat = apt_state.lire(self._apertus_cle(state["cible"]))
+        port = etat.get("port")
+        if (
+            etat.get("moteur") == state["moteur"]
+            and type(port) is int
+            and 0 < port < 65536
+        ):
+            return apt.port_effectif(state["moteur"], port)
+        return apt.MOTEURS[state["moteur"]].port
+
+    def _apertus_choisir_port(self, moteur_cle, modele_cle, cible):
+        """Le port où servir ce modèle sur la cible, sondé sur la cible.
+
+        Seul un moteur qui reçoit son port en argument se sonde ; les autres
+        gardent le leur. La sonde reprend notre serveur là où il tourne, et
+        sinon prend le premier port libre à partir du port par défaut. Rend
+        None quand aucun port de la plage n'est libre, après l'avoir dit.
+        Une cible injoignable, ou à qui manque un outil de la sonde, rend le
+        port par défaut : les étapes diront ce qui manque, dans le plan que
+        l'utilisateur lit.
+
+        Le message suit la raison du port : un serveur de ce modèle repris
+        est dit repris, et seul un port libre pris plus loin dit le port par
+        défaut tenu.
+        """
+        import re
+
+        from script.todo.assistant import apertus as apt
+
+        moteur = apt.MOTEURS[moteur_cle]
+        if not moteur.port_au_lancement:
+            return moteur.port
+        code, sortie = self.execute.exec_command_live(
+            apt.enrobe(cible, apt.sonde_port(moteur_cle, modele_cle)),
+            source_erplibre=False,
+            quiet=True,
+            return_status_and_output=True,
+        )
+        texte = "\n".join(sortie or [])
+        port = apt.port_lu(moteur_cle, texte) if code == 0 else None
+        if port is not None:
+            if apt.MARQUE_REPRIS in texte:
+                print(
+                    "ℹ️  "
+                    + t("%s already serves this model on port %s; it is reused.")
+                    % (moteur.nom, port)
+                )
+            elif port != moteur.port:
+                print(
+                    "ℹ️  "
+                    + t("Port %s is taken on this target; %s will listen on %s.")
+                    % (moteur.port, moteur.nom, port)
+                )
+            return port
+        if apt.MARQUE_AUCUN_PORT in texte:
+            print(
+                "⛔ "
+                + t("No free port from %s to %s on this target.")
+                % (moteur.port, moteur.port + apt.PORTS_ESSAYES - 1)
+            )
+            return None
+        outil = re.search(re.escape(apt.MARQUE_OUTIL) + r": (\S+)", texte)
+        if outil:
+            phrase = t(
+                "%s is missing on this target; the port is not probed, %s keeps %s."
+            )
+            print("⚠️  " + phrase % (outil.group(1), moteur.nom, moteur.port))
+        return moteur.port
+
     @staticmethod
     def _apertus_duree(secondes):
         """Une durée en minutes et secondes, sans mot à traduire."""
@@ -5491,18 +5572,28 @@ class AssistantMenuMixin:
         cle = self._apertus_cle(cible)
         moteur = apt.MOTEURS[state["moteur"]]
         modele = apt.MODELES[state["modele"]]
-        liste = apt.etapes(state["moteur"], state["modele"], cible)
 
         depart = 1
+        port = None
         if apt_state.a_reprendre(cle):
+            # Une reprise garde le port de la tentative : les étapes déjà
+            # franchies y ont lancé le moteur.
+            port = self._apertus_port()
+            liste = apt.etapes(state["moteur"], state["modele"], cible, port=port)
             ctx = apt.contexte_reprise(apt_state.lire(cle), liste)
             depart = self._apertus_reprise(ctx)
             if depart is None:
                 return
             if depart == 1:
                 apt_state.oublier(cle)
+                port = None
             else:
                 apt_state.reprendre(cle)
+        if port is None:
+            port = self._apertus_choisir_port(state["moteur"], state["modele"], cible)
+            if port is None:
+                return
+        liste = apt.etapes(state["moteur"], state["modele"], cible, port=port)
 
         print(f"{t('Target')} : {cible['label']}")
         print(f"⚙️  {moteur.nom} ({moteur.licence})")
@@ -5537,7 +5628,9 @@ class AssistantMenuMixin:
             return
 
         if depart == 1:
-            apt_state.commencer(cle, state["moteur"], state["modele"], len(liste))
+            apt_state.commencer(
+                cle, state["moteur"], state["modele"], len(liste), port=port
+            )
         echec = None
         if self._apertus_ask_ui() == "tui":
             echec = self._apertus_jouer_tui(liste, cle, depart)
@@ -5553,24 +5646,24 @@ class AssistantMenuMixin:
         """Sonder la cible et proposer de retenir le serveur.
 
         L'enregistrement passe par le chemin existant du registre : la sonde
-        reconnaît le moteur sur son port, et l'écriture n'a qu'un seul
-        auteur dans tout le dépôt.
+        reconnaît le moteur sur le port que l'installation a noté, et
+        l'écriture n'a qu'un seul auteur dans tout le dépôt.
         """
-        from script.todo.assistant import apertus as apt
-
         state = self._apertus_state()
-        moteur = apt.MOTEURS[state["moteur"]]
         hote = state["cible"]["host"]
-        corps = llm_fp.collect(hote, moteur.port, budget=2.0)
+        port = self._apertus_port()
+        corps = llm_fp.collect(hote, port, budget=2.0)
         if not corps:
             print(t("Apertus is not installed on this target."))
             return
-        empreinte = llm_fp.identify(corps, port=moteur.port, host=hote)
+        empreinte = llm_fp.identify(corps, port=port, host=hote)
         if not empreinte.software:
             print(t("Apertus is not installed on this target."))
             return
-        print(f"✅ {empreinte.software} — {hote}:{moteur.port}")
-        self._llm_probe_and_keep([hote])
+        print(f"✅ {empreinte.software} — {hote}:{port}")
+        # Le port noté, et non un balayage des ports connus : un port libre
+        # pris par l'installation n'est pas forcément parmi eux.
+        self._llm_keep([(hote, port, empreinte)])
 
     def _apertus_discuter(self):
         """Entrée « Discuter avec le modèle » : Apertus, et nul autre serveur.
@@ -5602,11 +5695,10 @@ class AssistantMenuMixin:
         cible = state["cible"]
         moteur = apt.MOTEURS[state["moteur"]]
         hote = cible["host"]
-        adresse = f"{hote}:{moteur.port}"
-        corps = llm_fp.collect(hote, moteur.port, budget=2.0)
-        empreinte = (
-            llm_fp.identify(corps, port=moteur.port, host=hote) if corps else None
-        )
+        port = self._apertus_port()
+        adresse = f"{hote}:{port}"
+        corps = llm_fp.collect(hote, port, budget=2.0)
+        empreinte = llm_fp.identify(corps, port=port, host=hote) if corps else None
         presents = self._apertus_presents(
             empreinte.models if empreinte else (), moteur.cle
         )
@@ -5651,7 +5743,7 @@ class AssistantMenuMixin:
             (
                 s
                 for s in connus
-                if (s.host, s.port, s.software) == (hote, moteur.port, logiciel)
+                if (s.host, s.port, s.software) == (hote, port, logiciel)
             ),
             None,
         )
@@ -5661,7 +5753,7 @@ class AssistantMenuMixin:
             handle="",
             label="Apertus",
             host=hote,
-            port=moteur.port,
+            port=port,
             software=logiciel,
             model=modele,
             hosting=llm_caps.classify_hosting(hote),
@@ -5758,7 +5850,9 @@ class AssistantMenuMixin:
         if not apt_state.lire(cle):
             print(t("Apertus is not installed on this target."))
             return
-        liste = apt.desinstaller(state["moteur"], state["modele"], cible)
+        liste = apt.desinstaller(
+            state["moteur"], state["modele"], cible, port=self._apertus_port()
+        )
         print(t("Will execute:"))
         print(apt.plan_lisible(liste))
         print()

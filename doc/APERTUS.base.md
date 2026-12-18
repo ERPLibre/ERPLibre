@@ -665,6 +665,17 @@ Each step carries a completion test, so a second run skips what is already
 done. An engine already installed does not get reinstalled; weights already
 pulled do not get pulled again.
 
+**The port.** vLLM, llama.cpp and MLX take their port on their command line,
+so before printing the plan the menu probes the target over the same
+connection. Our own server of this model is reused on the port where it
+runs. Otherwise the first free port from the engine's default is taken —
+8000 to 8009 for vLLM, 8080 to 8089 for llama.cpp and MLX — and a port that
+answers with another model is skipped; with none free, nothing is run. A
+target without `curl` or `pgrep` cannot be probed: the menu says which tool
+is missing and keeps the default port. The
+port is recorded with the target in `~/.erplibre/apertus_install.json`, and
+**[6]**, **[7]** and **[8]** use it. Ollama and LocalAI keep their own port.
+
 **If a step fails**, the run stops there, prints the step, its exit code and
 the tail of its output, and records the progress. Coming back into **[5]**
 then opens the resume screen instead of starting over:
@@ -783,6 +794,17 @@ est attrapé avant les gigaoctets, pas après.
 Chaque étape porte un test de complétion : un deuxième passage saute ce qui
 est déjà fait. Un moteur déjà installé n'est pas réinstallé, des poids déjà
 tirés ne sont pas retirés.
+
+**Le port.** vLLM, llama.cpp et MLX reçoivent leur port sur leur ligne de
+commande : avant d'imprimer le plan, le menu sonde donc la cible par la même
+connexion. Notre propre serveur de ce modèle est repris sur le port où il
+tourne. Sinon, le premier port libre à partir de celui du moteur est pris —
+8000 à 8009 pour vLLM, 8080 à 8089 pour llama.cpp et MLX — et un port qui
+répond avec un autre modèle est passé ; si aucun n'est libre, rien n'est
+lancé. Une cible sans `curl` ou sans `pgrep` ne se sonde pas : le menu nomme
+l'outil qui manque et garde le port par défaut. Le port est noté avec la cible dans `~/.erplibre/apertus_install.json`,
+et **[6]**, **[7]** et **[8]** s'en servent. Ollama et LocalAI gardent leur
+port.
 
 **Si une étape échoue**, la séquence s'arrête là, imprime l'étape, son code de
 retour et la fin de sa sortie, puis enregistre la progression. Revenir dans

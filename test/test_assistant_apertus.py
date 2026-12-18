@@ -804,14 +804,28 @@ class LeMoteurVllm(unittest.TestCase):
         self.vivant = self.racine / "vivant"
         for nom in self.OUTILS:
             (self.bin / nom).symlink_to(shutil.which(nom))
+        # Le faux curl sert `catalogue-<port>` s'il existe, `catalogue`
+        # sinon, et refuse la connexion (code 7) quand aucun n'existe.
         self._faux(
             self.bin,
             "curl",
             f'echo "curl $*" >> {self.traces}\n'
+            'for a in "$@"; do case "$a" in *127.0.0.1:*) u=$a;; esac; done\n'
+            "p=${u#*127.0.0.1:}; p=${p%%/*}\n"
+            f"[ -f {self.racine}/catalogue-$p ] && exec cat {self.racine}/catalogue-$p\n"
             f"[ -f {self.catalogue} ] || exit 7\ncat {self.catalogue}",
         )
+        # Le faux pgrep trouve un processus quand `vivant` existe, ou quand
+        # son motif nomme le port écrit dans `vivant-port`.
+        self.vivant_port = self.racine / "vivant-port"
         self._faux(
-            self.bin, "pgrep", f'echo "pgrep $*" >> {self.traces}\n[ -f {self.vivant} ]'
+            self.bin,
+            "pgrep",
+            f'echo "pgrep $*" >> {self.traces}\n'
+            f"[ -f {self.vivant} ] && exit 0\n"
+            f"[ -f {self.vivant_port} ] || exit 1\n"
+            f'case "$*" in *"--port $(cat {self.vivant_port})("*) exit 0;; esac\n'
+            "exit 1",
         )
         self._faux(self.bin, "nohup", '"$@"')
         self._faux(self.bin, "sleep", "exit 0")
@@ -863,11 +877,104 @@ class LeMoteurVllm(unittest.TestCase):
                 return e
         self.fail(f"étape {cle} absente")
 
-    def _servir(self, *ids):
-        self.catalogue.write_text(
+    def _servir(self, *ids, port=None):
+        fichier = self.racine / f"catalogue-{port}" if port else self.catalogue
+        fichier.write_text(
             json.dumps({"object": "list", "data": [{"id": i} for i in ids]}),
             encoding="utf-8",
         )
+
+    def test_la_sonde_prend_le_premier_port_libre(self):
+        """Deux ports tenus par d'autres modèles : le troisième est pris."""
+        self._servir("modele-invente/autre", port=8000)
+        self._servir("modele-invente/encore", port=8001)
+        code, sortie = self._lance(apertus.sonde_port("vllm", "8b-q4"))
+        self.assertEqual(0, code, sortie)
+        self.assertEqual(8002, apertus.port_lu("vllm", sortie))
+
+    def test_la_sonde_reprend_notre_serveur_sans_le_doubler(self):
+        """Notre serveur de ce modèle tourne sur 8003 et charge encore : la
+        sonde le reprend là, même si 8000 est libre."""
+        self.vivant_port.write_text("8003", encoding="utf-8")
+        code, sortie = self._lance(apertus.sonde_port("vllm", "8b-q4"))
+        self.assertEqual(0, code, sortie)
+        self.assertEqual(8003, apertus.port_lu("vllm", sortie))
+        self.assertIn(f"{apertus.MARQUE_REPRIS}: 8003", sortie)
+
+    def test_la_sonde_reprend_le_meme_modele_deja_servi(self):
+        self._servir("modele-invente/autre", port=8000)
+        self._servir(self.ref, port=8001)
+        code, sortie = self._lance(apertus.sonde_port("vllm", "8b-q4"))
+        self.assertEqual(8001, apertus.port_lu("vllm", sortie))
+        self.assertIn(f"{apertus.MARQUE_REPRIS}: 8001", sortie)
+
+    def test_un_port_libre_ne_porte_pas_la_marque_de_reprise(self):
+        self._servir("modele-invente/autre", port=8000)
+        code, sortie = self._lance(apertus.sonde_port("vllm", "8b-q4"))
+        self.assertEqual(8001, apertus.port_lu("vllm", sortie))
+        self.assertNotIn(apertus.MARQUE_REPRIS, sortie)
+
+    def test_sans_curl_la_sonde_le_dit_au_lieu_de_tout_croire_tenu(self):
+        """curl absent sortirait 127 sur chaque port : la sonde s'arrête
+        avant, en nommant l'outil."""
+        for outil in ("curl", "pgrep"):
+            with self.subTest(outil=outil):
+                (self.bin / outil).rename(self.racine / outil)
+                try:
+                    code, sortie = self._lance(apertus.sonde_port("vllm", "8b-q4"))
+                finally:
+                    (self.racine / outil).rename(self.bin / outil)
+                self.assertEqual(2, code, sortie)
+                self.assertIn(f"{apertus.MARQUE_OUTIL}: {outil}", sortie)
+                self.assertNotIn(apertus.MARQUE_AUCUN_PORT, sortie)
+                self.assertIsNone(apertus.port_lu("vllm", sortie))
+
+    def test_sans_port_libre_la_sonde_le_dit(self):
+        self._servir("modele-invente/autre")
+        code, sortie = self._lance(apertus.sonde_port("vllm", "8b-q4"))
+        self.assertEqual(1, code)
+        self.assertIn(apertus.MARQUE_AUCUN_PORT, sortie)
+        self.assertIsNone(apertus.port_lu("vllm", sortie))
+        self.assertEqual(apertus.PORTS_ESSAYES, self._traces().count("curl "))
+
+    def test_un_port_lu_hors_de_la_plage_est_refuse(self):
+        self.assertEqual(8005, apertus.port_lu("vllm", "bruit\n8005\n"))
+        self.assertIsNone(apertus.port_lu("vllm", "22\n"))
+        self.assertIsNone(apertus.port_lu("vllm", f"{8000 + apertus.PORTS_ESSAYES}"))
+        self.assertIsNone(apertus.port_lu("vllm", ""))
+
+    def test_le_port_retenu_traverse_toutes_les_etapes(self):
+        """Service, attente, écoute, réponse et arrêt visent le port noté."""
+        for moteur in ("vllm", "llamacpp", "mlx"):
+            with self.subTest(moteur=moteur):
+                liste = apertus.etapes(moteur, "8b-q4", CIBLE_LOCALE, port=8084)
+                for e in liste:
+                    if e.cle in ("service", "tirer", "ecouter", "repondre"):
+                        texte = e.commande + e.deja_fait
+                        if moteur == "mlx" and e.cle == "tirer":
+                            continue
+                        self.assertNotIn(
+                            f":{apertus.MOTEURS[moteur].port}/", texte, e.cle
+                        )
+                arret = apertus.desinstaller(moteur, "8b-q4", CIBLE_LOCALE, port=8084)
+                self.assertIn("--port 8084", arret[1].commande)
+        service = self._etape_port("service", 8084)
+        self.assertIn("--port 8084 ", service.commande)
+        self.assertIn("127.0.0.1:8084/", service.deja_fait)
+
+    def test_un_moteur_sans_port_en_argument_garde_le_sien(self):
+        for moteur in ("ollama", "localai"):
+            with self.subTest(moteur=moteur):
+                self.assertEqual(
+                    apertus.etapes(moteur, "8b-q4", CIBLE_LOCALE),
+                    apertus.etapes(moteur, "8b-q4", CIBLE_LOCALE, port=8084),
+                )
+
+    def _etape_port(self, cle, port):
+        for e in apertus.etapes("vllm", "8b-q4", CIBLE_LOCALE, port=port):
+            if e.cle == cle:
+                return e
+        self.fail(f"étape {cle} absente")
 
     def test_la_presence_voit_l_environnement_du_depot(self):
         """`_installe_vllm` pose le moteur dans ~/.venv.vllm, qu'aucun shell

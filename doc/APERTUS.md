@@ -351,6 +351,17 @@ Each step carries a completion test, so a second run skips what is already
 done. An engine already installed does not get reinstalled; weights already
 pulled do not get pulled again.
 
+**The port.** vLLM, llama.cpp and MLX take their port on their command line,
+so before printing the plan the menu probes the target over the same
+connection. Our own server of this model is reused on the port where it
+runs. Otherwise the first free port from the engine's default is taken —
+8000 to 8009 for vLLM, 8080 to 8089 for llama.cpp and MLX — and a port that
+answers with another model is skipped; with none free, nothing is run. A
+target without `curl` or `pgrep` cannot be probed: the menu says which tool
+is missing and keeps the default port. The
+port is recorded with the target in `~/.erplibre/apertus_install.json`, and
+**[6]**, **[7]** and **[8]** use it. Ollama and LocalAI keep their own port.
+
 **If a step fails**, the run stops there, prints the step, its exit code and
 the tail of its output, and records the progress. Coming back into **[5]**
 then opens the resume screen instead of starting over:

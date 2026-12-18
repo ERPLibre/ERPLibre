@@ -11,9 +11,11 @@ fork rendu public. Écrire ici met la question hors de portée plutôt que de la
 confier à une ligne d'exclusion qu'un jour on déplace. Les préférences du CLI
 suivent déjà ce chemin, pour la même raison.
 
-Ce fichier ne sert qu'à REPRENDRE. Le serveur retenu, lui, passe par le
-registre des serveurs et par son seul écrivain : rien ici n'est une source
-de vérité sur ce qui répond.
+Ce fichier sert à REPRENDRE, et à dire ce qui a été posé : le moteur, le
+modèle et le port d'une cible se relisent ici, si bien qu'une
+désinstallation vise ce qui a été installé et non ce que le menu propose.
+Le serveur retenu, lui, passe par le registre des serveurs et par son seul
+écrivain : rien ici n'est une source de vérité sur ce qui répond.
 
 `cibles` et `echecs` sont séparés exprès. Recommencer une installation remet
 `cibles[...]` à neuf ; si l'historique vivait là, le geste effacerait
@@ -97,18 +99,25 @@ def ecrire(cible: str, **champs) -> None:
     _sauve(data)
 
 
-def commencer(cible: str, moteur: str, modele: str, total: int) -> None:
+def commencer(
+    cible: str, moteur: str, modele: str, total: int, port: int | None = None
+) -> None:
     """Ouvre une tentative NEUVE : le compteur d'étapes repart de zéro.
 
     C'est le chemin d'une première installation et celui d'un « tout
     recommencer ». Une reprise passe par `reprendre`, qui compte aussi la
     tentative mais garde les étapes déjà franchies.
+
+    `port` est celui où le moteur écoutera sur la cible. Il est noté ici
+    parce qu'un moteur peut avoir pris un port libre autre que le sien : la
+    vérification, la conversation et la désinstallation le relisent.
     """
     ancien = lire(cible)
     ecrire(
         cible,
         moteur=moteur,
         modele=modele,
+        port=port,
         etapes_total=total,
         etape_faite=0,
         etape_echouee="",

@@ -372,6 +372,17 @@ Chaque étape porte un test de complétion : un deuxième passage saute ce qui
 est déjà fait. Un moteur déjà installé n'est pas réinstallé, des poids déjà
 tirés ne sont pas retirés.
 
+**Le port.** vLLM, llama.cpp et MLX reçoivent leur port sur leur ligne de
+commande : avant d'imprimer le plan, le menu sonde donc la cible par la même
+connexion. Notre propre serveur de ce modèle est repris sur le port où il
+tourne. Sinon, le premier port libre à partir de celui du moteur est pris —
+8000 à 8009 pour vLLM, 8080 à 8089 pour llama.cpp et MLX — et un port qui
+répond avec un autre modèle est passé ; si aucun n'est libre, rien n'est
+lancé. Une cible sans `curl` ou sans `pgrep` ne se sonde pas : le menu nomme
+l'outil qui manque et garde le port par défaut. Le port est noté avec la cible dans `~/.erplibre/apertus_install.json`,
+et **[6]**, **[7]** et **[8]** s'en servent. Ollama et LocalAI gardent leur
+port.
+
 **Si une étape échoue**, la séquence s'arrête là, imprime l'étape, son code de
 retour et la fin de sa sortie, puis enregistre la progression. Revenir dans
 **[5]** ouvre alors l'écran de reprise au lieu de tout recommencer :

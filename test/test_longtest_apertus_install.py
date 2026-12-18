@@ -368,6 +368,28 @@ class LeDefaire(AvecMaison):
                     )
                 self.assertIsNone(re.search(motif, f"pkill -f -- {motif}"))
 
+    def test_l_arret_vise_le_port_que_la_course_a_note(self):
+        """vLLM servi sur un port libre autre que le sien : l'arrêt et sa
+        vérification visent ce port-là, et un rapport sans port le défaut."""
+        ref = apt.MODELES["mini-0.5b"].reference["vllm"]
+        etapes = {"paquet": "deja_fait", "service": "fait", "tirer": "fait"}
+        for port, attendu in ((8005, "8005"), (None, "8000")):
+            with self.subTest(port=port):
+                champs = {"port": port} if port else {}
+                gestes, _gardes = ai.plan_defaire(
+                    {
+                        "moteur": "vllm",
+                        "modele": "mini-0.5b",
+                        "reference": ref,
+                        "hote": "",
+                        "etapes": etapes,
+                        **champs,
+                    }
+                )
+                (service,) = [g for g in gestes if g.sorte == "service"]
+                self.assertIn(f"--port {attendu}(", service.commande)
+                self.assertIn(f"127.0.0.1:{attendu}/", service.reste)
+
 
 class LeChoixDuRapport(AvecMaison):
     def test_les_rapports_ecartes(self):
@@ -599,6 +621,36 @@ class LaCourse(AvecMaison):
         (chemin,) = self.rapports.glob("apertus-*.json")
         rapport = json.loads(chemin.read_text(encoding="utf-8"))
         self.assertEqual({"paquet": "echec"}, rapport["etapes"])
+
+    def test_la_course_note_le_port_que_la_sonde_retient(self):
+        """Un port tenu par un autre serveur : la course sert sur le
+        suivant, le note au rapport et y ouvre son tunnel."""
+
+        def faux_lance(commande, montrer=True, delai=ai.DELAI_ETAPE):
+            self.assertIn("seq 8000", commande)
+            return 0, "8001\n"
+
+        with mock.patch.object(ai, "lance", side_effect=faux_lance):
+            code, _sortie, questions = self.mener(["--moteur", "vllm"])
+        self.assertEqual(0, code)
+        self.assertEqual(["u8001/v1"] * 2, questions)
+        (chemin,) = self.rapports.glob("apertus-*.json")
+        self.assertEqual(8001, json.loads(chemin.read_text(encoding="utf-8"))["port"])
+
+    def test_sans_port_libre_la_course_ne_commence_pas(self):
+        sortie_sonde = f"{apt.MARQUE_AUCUN_PORT}: 8000-8009\n"
+        with mock.patch.object(ai, "lance", return_value=(1, sortie_sonde)):
+            code, sortie, questions = self.mener(["--moteur", "vllm"])
+        self.assertEqual(1, code)
+        self.assertEqual([], questions)
+        self.assertEqual([], list(self.rapports.glob("apertus-*.json")))
+
+    def test_une_sonde_sans_curl_garde_le_port_par_defaut(self):
+        sortie_sonde = f"{apt.MARQUE_OUTIL}: curl\n"
+        with mock.patch.object(ai, "lance", return_value=(2, sortie_sonde)):
+            port, dit = _muet(ai.choisir_port, ai.cible_de(""), "vllm", "8b-q4")
+        self.assertEqual(8000, port)
+        self.assertIn(f"{apt.MARQUE_OUTIL}: curl", dit)
 
     def test_un_tunnel_mort_ne_sonde_rien(self):
         code, sortie, questions = self.mener(
