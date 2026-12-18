@@ -23653,6 +23653,30 @@ TRANSLATIONS = {
         "fr": "Tape le nom du serveur en entier pour le supprimer :",
         "en": "Type the server name in full to delete it:",
     },
+    "Purge unreachable servers": {
+        "fr": "🧹 Purger les serveurs injoignables",
+        "en": "🧹 Purge unreachable servers",
+    },
+    "servers": {
+        "fr": "serveurs",
+        "en": "servers",
+    },
+    "Every server answers.": {
+        "fr": "Tous les serveurs répondent.",
+        "en": "Every server answers.",
+    },
+    "Not answering:": {
+        "fr": "Ne répondent pas :",
+        "en": "Not answering:",
+    },
+    "Remove the listed servers (%s)?": {
+        "fr": "Retirer les serveurs listés (%s) ?",
+        "en": "Remove the listed servers (%s)?",
+    },
+    "Servers removed: %s": {
+        "fr": "Serveurs retirés : %s",
+        "en": "Servers removed: %s",
+    },
     "Delete a server": {
         "fr": "🗑 Supprimer un serveur",
         "en": "🗑 Delete a server",

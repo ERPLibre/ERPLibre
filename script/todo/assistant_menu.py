@@ -94,6 +94,11 @@ LARGEUR = 70
 # Le plafond évite de frapper tous les ports d'un même hôte en même temps.
 PARALLELE_EMPREINTES = 8
 
+# Le délai d'une connexion pour la purge des serveurs muets. Celui du balayage,
+# 0,3 s, est taillé pour un réseau local : un serveur distant lent y passerait
+# pour mort, et la purge retire ce qu'elle croit mort.
+PURGE_DELAI = 2.0
+
 # Le nombre de séances qu'on propose de reprendre. Une liste sans fin oblige
 # à défiler pour atteindre « nouvelle conversation », qui est en tête, et les
 # séances anciennes se retrouvent par leur fichier plutôt que par ce menu.
@@ -1026,6 +1031,7 @@ class AssistantMenuMixin:
             choices.append({"section": t("Server")})
             choices.append({"prompt_description": t("Add a server by hand")})
             choices.append({"prompt_description": t("Delete a server")})
+            choices.append({"prompt_description": t("Purge unreachable servers")})
             try:
                 status = click.prompt(self.fill_help_info(choices))
             except (KeyboardInterrupt, click.exceptions.Abort):
@@ -1047,6 +1053,9 @@ class AssistantMenuMixin:
                 connus = llm_servers.load(get_config=self._llm_get_config)
             elif rang == len(connus) + 2:
                 self._llm_delete_server(connus)
+                connus = llm_servers.load(get_config=self._llm_get_config)
+            elif rang == len(connus) + 3:
+                self._llm_purge_servers(connus)
                 connus = llm_servers.load(get_config=self._llm_get_config)
             else:
                 print(t("Command not found !"))
@@ -1089,6 +1098,67 @@ class AssistantMenuMixin:
             set_config=self._llm_set_config,
         )
         print(f"✅ {label}")
+
+    def _llm_purge_servers(self, connus):
+        """Retirer d'un coup les serveurs dont le port n'accepte plus rien.
+
+        La sonde est une connexion TCP, comme celle du balayage : un serveur
+        TLS y répond aussi bien qu'un serveur en clair, là où une lecture
+        HTTP le compterait mort. Un couple hôte:port porté par plusieurs
+        fiches n'est frappé qu'une fois. Les muets s'affichent AVANT la
+        confirmation : un tunnel SSH fermé ou une machine éteinte rendent le
+        même silence qu'un serveur disparu, et seul l'opérateur les
+        distingue.
+        """
+        from script.todo.assistant import discover as llm_disc
+
+        couples = list(dict.fromkeys((s.host, s.port) for s in connus))
+        combien = self._llm_count(len(couples), "server", "servers")
+        print(f"🔎 {combien} · {t('Ctrl+C interrupts')}", flush=True)
+        reglages = self._llm_sweep_tuning()
+        reglages["timeout"] = max(reglages.get("timeout", 0.0), PURGE_DELAI)
+        try:
+            touches = set(
+                llm_disc.sweep(couples, on_event=self._llm_sweep_printer(), **reglages)
+            )
+        except KeyboardInterrupt:
+            print(f"\n⏹ {t('answer interrupted')}")
+            return
+        muets = [s for s in connus if (s.host, s.port) not in touches]
+        if not muets:
+            print(f"{MARQUE['ok']} {t('Every server answers.')}")
+            return
+        print(t("Not answering:"))
+        for serveur in muets:
+            print(
+                f"  {MARQUE['no']} {serveur.label}"
+                f"  ({serveur.host}:{serveur.port}) — {self._llm_label(serveur)}"
+            )
+        try:
+            reponse = click.prompt(
+                f"{t('Remove the listed servers (%s)?') % len(muets)} (o/N)",
+                default="n",
+                show_default=False,
+            )
+        except (KeyboardInterrupt, click.exceptions.Abort):
+            print()
+            return
+        if not self._is_yes(reponse):
+            print(t("Cancelled."))
+            return
+        restants = [s for s in connus if (s.host, s.port) in touches]
+        llm_servers.save(
+            llm_servers.assign_handles(restants),
+            set_config=self._llm_set_config,
+        )
+        # Le serveur en usage ne retombe que s'il était parmi les muets : un
+        # serveur de session absent du registre n'a pas été sondé.
+        state = self._llm_state()
+        courant = state.get("serveur")
+        muets_couples = {(s.host, s.port) for s in muets}
+        if courant is not None and (courant.host, courant.port) in muets_couples:
+            state["serveur"] = None
+        print(f"✅ {t('Servers removed: %s') % len(muets)}")
 
     def _llm_delete_server(self, connus):
         """Supprimer un serveur, son nom retapé en entier.

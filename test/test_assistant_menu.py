@@ -1511,6 +1511,148 @@ class LaSuppressionDUnServeurNEnRetireQuUn(unittest.TestCase):
         self.assertIn("198.51.100.1:8080", rendu)
 
 
+class LaPurgeDesServeursMuets(unittest.TestCase):
+    """Assistant › IA › LLM › Serveurs › Purger les serveurs injoignables.
+
+    La sonde et l'écriture du registre sont remplacées : rien ne part sur le
+    réseau, et seul ce que reçoit `save` est lu.
+    """
+
+    def _serveurs(self):
+        from script.todo.assistant import servers as llm_servers
+
+        def serveur(handle, host, port, software="ollama"):
+            return llm_servers.Server(
+                handle=handle,
+                label=f"{software} {host}",
+                host=host,
+                port=port,
+                software=software,
+                model="",
+                hosting="local",
+                secret_ref="",
+            )
+
+        return [
+            serveur("server-1", "198.51.100.1", 11434),
+            serveur("server-2", "198.51.100.2", 8080, "vllm"),
+            # Même hôte:port que le deuxième : une fiche en double.
+            serveur("server-3", "198.51.100.2", 8080, "vllm"),
+            serveur("server-4", "198.51.100.3", 52415, "exo"),
+        ]
+
+    def _purger(self, vivants, reponses=("o",), courant=None):
+        """Rend (restants sauvés ou None, couples sondés, réglages, sortie)."""
+        from script.todo.assistant import discover as llm_disc
+        from script.todo.todo import TODO
+
+        todo = TODO()
+        todo._llm_state()["serveur"] = courant
+        reponses = list(reponses)
+        gardes, sondes = {}, {}
+
+        def sweep(jobs, **kw):
+            sondes["jobs"], sondes["reglages"] = list(jobs), kw
+            return [job for job in jobs if job in vivants]
+
+        sorti = []
+        with (
+            patch.object(llm_disc, "sweep", side_effect=sweep),
+            patch("click.prompt", side_effect=lambda *a, **kw: reponses.pop(0)),
+            patch(
+                "script.todo.assistant.servers.save",
+                side_effect=lambda restants, **kw: gardes.setdefault(
+                    "restants", list(restants)
+                ),
+            ),
+            patch(
+                "builtins.print",
+                side_effect=lambda *a, **k: sorti.append(" ".join(map(str, a))),
+            ),
+        ):
+            todo._llm_purge_servers(self._serveurs())
+        self.assertEqual([], reponses)
+        self.todo = todo
+        return gardes.get("restants"), sondes, "\n".join(sorti)
+
+    def test_seuls_les_muets_partent_et_les_poignees_se_renumerotent(self):
+        restants, _, sortie = self._purger({("198.51.100.2", 8080)})
+        self.assertEqual(
+            [("server-1", "198.51.100.2"), ("server-2", "198.51.100.2")],
+            [(s.handle, s.host) for s in restants],
+        )
+        self.assertIn("198.51.100.1:11434", sortie)
+        self.assertIn("198.51.100.3:52415", sortie)
+        self.assertIn(t("Servers removed: %s") % 2, sortie)
+
+    def test_un_couple_partage_n_est_sonde_qu_une_fois(self):
+        _, sondes, _ = self._purger(set(), reponses=("n",))
+        self.assertEqual(3, len(sondes["jobs"]))
+
+    def test_le_delai_ne_descend_pas_sous_celui_de_la_purge(self):
+        """Le délai du balayage, 0,3 s, ferait passer un serveur lent pour
+        mort ; une préférence plus longue est gardée."""
+        from script.todo import assistant_menu as menu
+        from script.todo.todo import TODO
+
+        _, sondes, _ = self._purger(set(), reponses=("n",))
+        self.assertEqual(menu.PURGE_DELAI, sondes["reglages"]["timeout"])
+        with patch.object(TODO, "_llm_sweep_tuning", return_value={"timeout": 9.0}):
+            _, sondes, _ = self._purger(set(), reponses=("n",))
+        self.assertEqual(9.0, sondes["reglages"]["timeout"])
+
+    def test_refuser_ne_retire_rien(self):
+        restants, _, sortie = self._purger(set(), reponses=("n",))
+        self.assertIsNone(restants)
+        self.assertIn(t("Cancelled."), sortie)
+
+    def test_tous_repondent_rien_a_confirmer(self):
+        tous = {
+            ("198.51.100.1", 11434),
+            ("198.51.100.2", 8080),
+            ("198.51.100.3", 52415),
+        }
+        restants, _, sortie = self._purger(tous, reponses=())
+        self.assertIsNone(restants)
+        self.assertIn(t("Every server answers."), sortie)
+
+    def test_le_serveur_en_usage_muet_retombe(self):
+        courant = self._serveurs()[0]
+        self._purger({("198.51.100.2", 8080)}, courant=courant)
+        self.assertIsNone(self.todo._llm_state()["serveur"])
+
+    def test_un_serveur_de_session_hors_registre_reste_en_usage(self):
+        """Il n'a pas été sondé : rien ne dit qu'il est muet."""
+        from dataclasses import replace
+
+        courant = replace(self._serveurs()[0], host="127.0.0.1", port=11434)
+        self._purger({("198.51.100.2", 8080)}, courant=courant)
+        self.assertIs(courant, self.todo._llm_state()["serveur"])
+
+    def test_l_entree_suit_supprimer_dans_la_liste_des_serveurs(self):
+        from script.todo.assistant import servers as llm_servers
+        from script.todo.todo import TODO
+
+        connus = self._serveurs()
+        invites = []
+        reponses = [str(len(connus) + 3), "0"]
+
+        def repondre(invite, *a, **kw):
+            invites.append(invite)
+            return reponses.pop(0)
+
+        with (
+            patch.object(llm_servers, "load", return_value=connus),
+            patch.object(TODO, "_llm_purge_servers") as purger,
+            patch("click.prompt", side_effect=repondre),
+            patch("builtins.print"),
+        ):
+            TODO()._llm_servers()
+        purger.assert_called_once_with(connus)
+        self.assertIn(f"[{len(connus) + 3}]", str(invites[0]))
+        self.assertIn(t("Purge unreachable servers"), str(invites[0]))
+
+
 class LesRangsDuCatalogueGptNeSeVolentPas(unittest.TestCase):
     """Les entrées du catalogue se désignent par une LETTRE.
 
