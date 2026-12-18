@@ -23913,6 +23913,14 @@ TRANSLATIONS = {
         "fr": "🧹 Purger les serveurs injoignables, en double ou périmés",
         "en": "🧹 Purge unreachable, duplicate or stale servers",
     },
+    "no model loaded": {
+        "fr": "aucun modèle chargé",
+        "en": "no model loaded",
+    },
+    "model not loaded": {
+        "fr": "modèle non chargé",
+        "en": "model not loaded",
+    },
     "Model no longer announced:": {
         "fr": "Modèle qui n'est plus annoncé :",
         "en": "Model no longer announced:",
@@ -23920,6 +23928,14 @@ TRANSLATIONS = {
     "announces": {
         "fr": "annonce",
         "en": "announces",
+    },
+    "%s runs no model right now.": {
+        "fr": "%s ne fait tourner aucun modèle en ce moment.",
+        "en": "%s runs no model right now.",
+    },
+    "Start one in it, then open the conversation again.": {
+        "fr": "Lances-en un, puis rouvre la conversation.",
+        "en": "Start one in it, then open the conversation again.",
     },
     "servers": {
         "fr": "serveurs",

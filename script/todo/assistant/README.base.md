@@ -360,8 +360,9 @@ that history. It talks to the server in use in `LLM servers`, through
 `--openai-api-base` and an `openai/` model, with the OpenAI key when that
 server names the bare `kdbx` entry and no key otherwise, never another
 server's, passed through the environment, never through argv, and set so
-that a key in `~/.env` cannot replace it. A third party is retyped at EVERY
-launch: Aider sends a map of the repository's files, not only what is typed. Without a
+that a key in `~/.env` cannot replace it. Nothing leaves for a server that
+runs no model, and a third party is retyped at EVERY launch: Aider
+sends a map of the repository's files, not only what is typed. Without a
 chosen server, it uses its own configuration after a yes, since that may be
 a cloud provider. Every launch passes `--no-auto-commits`, Aider's own
 messages not following this repository's convention, and
@@ -1086,7 +1087,8 @@ fin de cet historique. Il parle au serveur en usage dans `Serveurs LLM`, par
 `--openai-api-base` et un modèle `openai/`, avec la clé OpenAI quand ce
 serveur nomme l'entrée `kdbx` nue et sans clé sinon, jamais celle d'un autre
 serveur, passée par l'environnement, jamais par argv, et posée de sorte
-qu'une clé de `~/.env` ne puisse la remplacer. Un tiers se retape à
+qu'une clé de `~/.env` ne puisse la remplacer. Rien ne part
+vers un serveur qui ne fait tourner aucun modèle, et un tiers se retape à
 CHAQUE lancement : Aider envoie une carte des fichiers du dépôt, pas
 seulement ce qu'on tape. Sans serveur choisi, il prend sa propre
 configuration après un oui, puisqu'elle peut viser un fournisseur en nuage.

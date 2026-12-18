@@ -442,14 +442,69 @@ class AssistantMenuMixin:
         son message, et on ne parle que si sa réponse contredit ce qu'on
         demandait — un silence ne dit rien et se tait.
         """
-        sert = llm_fp.collect_served(
+        sert = llm_fp.collect_serving(
             serveur.software, serveur.host, serveur.port, budget=2.0
         )
+        if sert == ():
+            self._llm_say_runs_nothing(serveur)
+            return
         if not sert or serveur.model in sert:
             return
         print(f"  {t('This server does not serve %s.') % serveur.model}")
         print(f"  {t('It serves: %s') % ', '.join(sert)}")
         print(f"  💡 {t('/model changes it, /model <text> filters')}")
+
+    @staticmethod
+    def _llm_loaded(connus):
+        """Ce que tourne chaque couple hôte:port qui sait le dire, en parallèle.
+
+        Rend {couple: noms chargés}, un tuple vide pour un serveur qui dit ne
+        rien faire tourner ; un couple dont le logiciel ne distingue pas
+        annoncer et servir n'est pas frappé. Une interruption rend ce qui est
+        connu jusque-là, soit rien : la liste s'affiche sans les marques.
+        """
+        couples = sorted(
+            {
+                (s.host, s.port, s.software)
+                for s in connus
+                if s.software in llm_fp.SERVED_PATHS
+            }
+        )
+        if not couples:
+            return {}
+
+        def lire(couple):
+            return llm_fp.collect_serving(couple[2], couple[0], couple[1], budget=1.0)
+
+        with ThreadPoolExecutor(max_workers=PARALLELE_EMPREINTES) as pool:
+            try:
+                lus = list(pool.map(lire, couples))
+            except KeyboardInterrupt:
+                pool.shutdown(cancel_futures=True)
+                return {}
+        return {(h, p): sert for (h, p, _), sert in zip(couples, lus)}
+
+    def _llm_runs_nothing(self, serveur):
+        """Vrai, et dit, quand le serveur affirme ne faire tourner aucun modèle.
+
+        La conversation ne s'ouvre pas alors : chaque question rendrait le
+        même refus, et le premier n'arriverait qu'après l'avoir tapée. Seul
+        un logiciel qui distingue annoncer et servir peut l'affirmer ; un
+        silence ou une réponse illisible ne ferment rien.
+        """
+        sert = llm_fp.collect_serving(
+            serveur.software, serveur.host, serveur.port, budget=2.0
+        )
+        if sert != ():
+            return False
+        self._llm_say_runs_nothing(serveur)
+        return True
+
+    @staticmethod
+    def _llm_say_runs_nothing(serveur):
+        logiciel = serveur.software or serveur.label
+        print(f"{MARQUE['no']} {t('%s runs no model right now.') % logiciel}")
+        print(f"   {t('Start one in it, then open the conversation again.')}")
 
     @staticmethod
     def _llm_found_label(alias, adresse, port, empreinte):
@@ -926,8 +981,9 @@ class AssistantMenuMixin:
 
         Sans serveur choisi, Aider part sur sa propre configuration, après un
         oui : elle peut viser un fournisseur en nuage. Rend alors ((), None).
-        Rend None — rien ne part — quand le serveur n'a pas de modèle
-        retenu, ou quand une destination tierce n'est pas retapée.
+        Rend None — rien ne part — quand le serveur dit ne faire tourner
+        aucun modèle, quand il n'a pas de modèle retenu, ou quand une
+        destination tierce n'est pas retapée.
 
         Un tiers se retape à CHAQUE lancement, sans profiter de la
         confirmation que la conversation garde pour la session : Aider
@@ -948,6 +1004,8 @@ class AssistantMenuMixin:
         if not serveur.model:
             print(f"{MARQUE['no']} {t('This server has no model chosen yet.')}")
             print(f"   {t('Choose one in LLM servers, then come back.')}")
+            return None
+        if self._llm_runs_nothing(serveur):
             return None
         if serveur.hosting == "global" and not self._aider_retape(serveur):
             return None
@@ -1372,6 +1430,10 @@ class AssistantMenuMixin:
 
         Une liste vide tombe dans la recherche plutôt que d'imprimer une
         erreur : l'entrée n'a jamais de raison d'être une impasse.
+
+        Chaque ligne dit, quand son serveur le sait, que rien n'y tourne ou
+        que son modèle n'y est pas chargé : c'est au moment de choisir qu'on
+        en a besoin, pas après une conversation refusée.
         """
         connus = llm_servers.load(get_config=self._llm_get_config)
         if not connus:
@@ -1380,6 +1442,7 @@ class AssistantMenuMixin:
             return
         while True:
             state = self._llm_state()
+            charges = self._llm_loaded(connus)
             choices = []
             for serveur in connus:
                 marque = (
@@ -1387,6 +1450,11 @@ class AssistantMenuMixin:
                     if state["serveur"] and state["serveur"].handle == serveur.handle
                     else ""
                 )
+                sert = charges.get((serveur.host, serveur.port))
+                if sert == ():
+                    marque += f"  ({MARQUE['no']} {t('no model loaded')})"
+                elif sert and serveur.model and serveur.model not in sert:
+                    marque += f"  ({t('model not loaded')})"
                 choices.append(
                     {
                         "prompt_description": (
@@ -4294,6 +4362,8 @@ class AssistantMenuMixin:
             print(f"↑ {t('via api.openai.com (key from the vault)')}")
         elif serveur.secret_ref:
             cle = self._llm_openai_key()
+        if self._llm_runs_nothing(serveur):
+            return
         if not self._llm_confirm_third_party(serveur):
             return
         print(t("Every turn is written under ~/.erplibre, and nowhere else."))

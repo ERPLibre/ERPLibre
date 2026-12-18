@@ -355,8 +355,9 @@ that history. It talks to the server in use in `LLM servers`, through
 `--openai-api-base` and an `openai/` model, with the OpenAI key when that
 server names the bare `kdbx` entry and no key otherwise, never another
 server's, passed through the environment, never through argv, and set so
-that a key in `~/.env` cannot replace it. A third party is retyped at EVERY
-launch: Aider sends a map of the repository's files, not only what is typed. Without a
+that a key in `~/.env` cannot replace it. Nothing leaves for a server that
+runs no model, and a third party is retyped at EVERY launch: Aider
+sends a map of the repository's files, not only what is typed. Without a
 chosen server, it uses its own configuration after a yes, since that may be
 a cloud provider. Every launch passes `--no-auto-commits`, Aider's own
 messages not following this repository's convention, and

@@ -396,7 +396,8 @@ fin de cet historique. Il parle au serveur en usage dans `Serveurs LLM`, par
 `--openai-api-base` et un modèle `openai/`, avec la clé OpenAI quand ce
 serveur nomme l'entrée `kdbx` nue et sans clé sinon, jamais celle d'un autre
 serveur, passée par l'environnement, jamais par argv, et posée de sorte
-qu'une clé de `~/.env` ne puisse la remplacer. Un tiers se retape à
+qu'une clé de `~/.env` ne puisse la remplacer. Rien ne part
+vers un serveur qui ne fait tourner aucun modèle, et un tiers se retape à
 CHAQUE lancement : Aider envoie une carte des fichiers du dépôt, pas
 seulement ce qu'on tape. Sans serveur choisi, il prend sa propre
 configuration après un oui, puisqu'elle peut viser un fournisseur en nuage.

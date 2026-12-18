@@ -1768,6 +1768,7 @@ class LaPurgeDesServeursMuets(unittest.TestCase):
 
         with (
             patch.object(llm_servers, "load", return_value=connus),
+            patch.object(TODO, "_llm_loaded", return_value={}),
             patch.object(TODO, "_llm_purge_servers") as purger,
             patch("click.prompt", side_effect=repondre),
             patch("builtins.print"),
@@ -2444,6 +2445,7 @@ class LeModeleServiEtLeModeleAnnonce(unittest.TestCase):
         with (
             patch.object(llm_backends, "HttpBackend", FauxBackend),
             patch.object(llm_fp, "collect_served", lambda *a, **kw: servis),
+            patch.object(llm_fp, "collect_serving", lambda *a, **kw: servis or None),
             patch.object(llm_mesure, "ecrire", lambda *a, **kw: None),
             patch.object(todo_module.TODO, "_llm_ask_ui", lambda self: "cli"),
             patch("builtins.input", lire),
@@ -2582,6 +2584,7 @@ class LeModeleServiEtLeModeleAnnonce(unittest.TestCase):
         with (
             patch.object(llm_backends, "HttpBackend", Refus),
             patch.object(llm_fp, "collect_served", lambda *a, **kw: servis),
+            patch.object(llm_fp, "collect_serving", lambda *a, **kw: servis or None),
             patch.object(llm_mesure, "ecrire", lambda *a, **kw: None),
             patch.object(todo_module.TODO, "_llm_resolve_model", lambda self, s: s),
             patch.object(todo_module.TODO, "_llm_ask_ui", lambda self: "cli"),
@@ -2730,6 +2733,7 @@ class UneConversationUneSeance(unittest.TestCase):
         with (
             patch.object(llm_backends, "HttpBackend", FauxBackend),
             patch.object(llm_fp, "collect_served", lambda *a, **kw: ()),
+            patch.object(llm_fp, "collect_serving", lambda *a, **kw: None),
             patch.object(todo_module.TODO, "_llm_ask_ui", lambda self: "cli"),
             patch("builtins.input", lire),
             patch("script.todo.todo_telemetry.record"),
@@ -3000,6 +3004,7 @@ class LeServeurDUneSeanceReprise(UneConversationUneSeance):
 
         with (
             patch.object(llm_fp, "collect_served", lambda *a, **kw: ()),
+            patch.object(llm_fp, "collect_serving", lambda *a, **kw: None),
             patch.multiple(todo_module.TODO, **renoncements),
             patch("builtins.input", lambda _invite="": "/q"),
             patch("script.todo.todo_telemetry.record"),
@@ -3607,6 +3612,159 @@ class InstallerUnHarnaisDepuisIA(unittest.TestCase):
         self.assertEqual([], poses)
 
 
+class LaListeDesServeursDitCeQuiTourne(unittest.TestCase):
+    """Serveurs connus : chaque ligne dit, quand son serveur le sait, que
+    rien n'y tourne ou que son modèle n'y est pas chargé.
+
+    `collect_serving` est remplacé, par couple hôte:port : rien ne part sur
+    le réseau, et ce qu'il reçoit dit qui a été interrogé.
+    """
+
+    def _serveur(self, port, software, model, handle="server-1"):
+        from script.todo.assistant import servers as llm_servers
+
+        return llm_servers.Server(
+            handle=handle,
+            label=f"{software}-{port}",
+            host="198.51.100.4",
+            port=port,
+            software=software,
+            model=model,
+            hosting="lan",
+            secret_ref="",
+        )
+
+    def _lignes(self, connus, sert_par_port):
+        from script.todo.assistant import fingerprint as llm_fp
+        from script.todo.assistant import servers as llm_servers
+        from script.todo.todo import TODO
+
+        frappes, capture = [], []
+
+        def serving(software, host, port, **kw):
+            frappes.append((software, port))
+            return sert_par_port.get(port)
+
+        with (
+            patch.object(llm_servers, "load", return_value=connus),
+            patch.object(llm_fp, "collect_serving", side_effect=serving),
+            patch.object(
+                TODO,
+                "fill_help_info",
+                lambda self, choices: capture.append(list(choices)) or "",
+            ),
+            patch("click.prompt", return_value="0"),
+            patch("builtins.print"),
+        ):
+            TODO()._llm_servers()
+        lignes = [c["prompt_description"] for c in capture[0] if "section" not in c]
+        return lignes[: len(connus)], frappes
+
+    def test_un_exo_sans_instance_le_dit_sur_sa_ligne(self):
+        connus = [
+            self._serveur(52415, "exo", "famille/a"),
+            self._serveur(18001, "vllm", "qwen", handle="server-2"),
+        ]
+        lignes, frappes = self._lignes(connus, {52415: ()})
+        self.assertIn(t("no model loaded"), lignes[0])
+        self.assertNotIn(t("no model loaded"), lignes[1])
+        # Seul le logiciel qui distingue annoncer et servir est interrogé.
+        self.assertEqual([("exo", 52415)], frappes)
+
+    def test_un_autre_modele_charge_marque_la_fiche_qui_ne_l_est_pas(self):
+        connus = [
+            self._serveur(52415, "exo", "famille/a"),
+            self._serveur(52415, "exo", "famille/b", handle="server-2"),
+        ]
+        lignes, frappes = self._lignes(connus, {52415: ("famille/b",)})
+        self.assertIn(t("model not loaded"), lignes[0])
+        self.assertNotIn(t("model not loaded"), lignes[1])
+        self.assertEqual(1, len(frappes))
+
+    def test_un_silence_ne_marque_rien(self):
+        connus = [self._serveur(52415, "exo", "famille/a")]
+        lignes, _ = self._lignes(connus, {})
+        self.assertNotIn(t("no model loaded"), lignes[0])
+        self.assertNotIn(t("model not loaded"), lignes[0])
+
+
+class UnServeurQuiNeFaitRienTourner(unittest.TestCase):
+    """Un serveur qui dit ne faire tourner aucun modèle ne reçoit rien.
+
+    `collect_serving` est remplacé : `()` affirme que rien ne tourne, `None`
+    ne dit rien. Aucune séance ne s'ouvre quand le serveur l'affirme.
+    """
+
+    def _serveur(self):
+        from script.todo.assistant import servers as llm_servers
+
+        return llm_servers.Server(
+            handle="server-1",
+            label="essai",
+            host="127.0.0.1",
+            port=9,
+            software="exo",
+            model="famille/modele-dormant",
+            hosting="loopback",
+            secret_ref="",
+        )
+
+    def _ouvrir(self, sert):
+        import io
+        from contextlib import redirect_stdout
+
+        from script.todo.assistant import fingerprint as llm_fp
+        from script.todo.assistant import sessions as llm_seances
+        from script.todo.todo import TODO
+
+        todo = TODO()
+        todo._llm_state()["serveur"] = self._serveur()
+        sortie = io.StringIO()
+        with (
+            patch.object(llm_fp, "collect_serving", lambda *a, **kw: sert),
+            patch.object(TODO, "_llm_confirm_third_party", return_value=False) as tiers,
+            patch.object(llm_seances, "ouvrir") as ouvrir,
+            redirect_stdout(sortie),
+        ):
+            todo._llm_conversation()
+        return sortie.getvalue(), tiers, ouvrir
+
+    def test_rien_ne_tourne_la_conversation_ne_s_ouvre_pas(self):
+        sortie, tiers, ouvrir = self._ouvrir(())
+        self.assertIn(t("%s runs no model right now.") % "exo", sortie)
+        tiers.assert_not_called()
+        ouvrir.assert_not_called()
+
+    def test_un_silence_n_empeche_rien(self):
+        """`None` : le serveur ne le dit pas, et on va plus loin."""
+        sortie, tiers, _ = self._ouvrir(None)
+        self.assertNotIn(t("%s runs no model right now.") % "exo", sortie)
+        tiers.assert_called_once()
+
+    def test_un_modele_qui_tourne_n_empeche_rien(self):
+        _, tiers, _ = self._ouvrir(("famille/modele-charge",))
+        tiers.assert_called_once()
+
+    def test_apres_un_refus_le_meme_constat_se_dit(self):
+        import io
+        from contextlib import redirect_stdout
+
+        from script.todo.assistant import fingerprint as llm_fp
+        from script.todo.todo import TODO
+
+        sortie = io.StringIO()
+        with (
+            patch.object(llm_fp, "collect_serving", lambda *a, **kw: ()),
+            redirect_stdout(sortie),
+        ):
+            TODO()._llm_say_served(self._serveur())
+        self.assertIn(t("%s runs no model right now.") % "exo", sortie.getvalue())
+        self.assertNotIn(
+            t("This server does not serve %s.") % "famille/modele-dormant",
+            sortie.getvalue(),
+        )
+
+
 class AiderSousAgents(unittest.TestCase):
     """Aider : son menu, le serveur vers lequel il part, et ce qui se lance.
 
@@ -3645,7 +3803,10 @@ class AiderSousAgents(unittest.TestCase):
         lances = []
         reponses = list(reponses)
         sortie = io.StringIO()
-        gardes = {"_llm_openai_key": "cle-openai"}
+        gardes = {
+            "_llm_runs_nothing": False,
+            "_llm_openai_key": "cle-openai",
+        }
         gardes.update(remplacements)
         with (
             patch.object(
@@ -3654,6 +3815,9 @@ class AiderSousAgents(unittest.TestCase):
                 staticmethod(lambda argv, env=None: lances.append((argv, env))),
             ),
             patch.object(TODO, "_llm_current", lambda self: serveur),
+            patch.object(
+                TODO, "_llm_runs_nothing", lambda self, s: gardes["_llm_runs_nothing"]
+            ),
             patch.object(
                 TODO, "_llm_openai_key", lambda self: gardes["_llm_openai_key"]
             ),
@@ -3724,6 +3888,10 @@ class AiderSousAgents(unittest.TestCase):
         self.assertNotIn(t("its own configuration"), todo._aider_destination())
 
     def test_rien_ne_part_quand_une_garde_refuse(self):
+        lances, _ = self._lancer(
+            "_aider_lancer", self._serveur(), _llm_runs_nothing=True
+        )
+        self.assertEqual([], lances)
         lances, sortie = self._lancer("_aider_lancer", self._serveur(model=""))
         self.assertEqual([], lances)
         self.assertIn(t("This server has no model chosen yet."), sortie)

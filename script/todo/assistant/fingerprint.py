@@ -416,7 +416,7 @@ LADDER: tuple[Probe, ...] = (
 )
 
 
-def _exo_served(bodies) -> tuple[str, ...]:
+def _exo_served(bodies) -> tuple[str, ...] | None:
     """Les modèles qu'exo tient CHARGÉS, lus dans ses instances.
 
     Son catalogue nomme tout ce qu'il sait faire tourner ; une instance est
@@ -425,11 +425,13 @@ def _exo_served(bodies) -> tuple[str, ...]:
     `modelId` nomme le modèle servi.
 
     Rend les modèles dans l'ordre de lecture, sans doublon : deux instances
-    du même modèle sont un cas normal d'un moteur réparti.
+    du même modèle sont un cas normal d'un moteur réparti. Rend `None` quand
+    les instances n'ont pas été lues, et un tuple vide quand exo dit n'en
+    tenir aucune : `{}` est sa réponse sans modèle chargé.
     """
     instances = _json(bodies, EXO_INSTANCES)
     if not isinstance(instances, dict):
-        return ()
+        return None
     found: list[str] = []
     for instance in instances.values():
         if not isinstance(instance, dict):
@@ -451,15 +453,26 @@ SERVED_PATHS: dict[str, tuple[str, ...]] = {"exo": (EXO_INSTANCES,)}
 SERVED_READERS = {"exo": _exo_served}
 
 
+def serving(software: str, bodies) -> tuple[str, ...] | None:
+    """Ce que `software` SERT, ou `None` quand il ne le dit pas. PURE.
+
+    Trois réponses à ne pas confondre : `None` — le logiciel ne répond pas à
+    la question, ce qui est le cas de presque tous, ou sa réponse n'a pas
+    été lue ; un tuple vide — il dit ne rien servir en ce moment ; un tuple
+    de noms — ce qu'il sert.
+    """
+    lecteur = SERVED_READERS.get(software)
+    return lecteur(bodies) if lecteur else None
+
+
 def served_models(software: str, bodies) -> tuple[str, ...]:
     """Ce que `software` SERT, lu dans les corps déjà collectés. PURE.
 
     Rend un tuple VIDE quand le logiciel ne répond pas à la question, ce qui
     est le cas de presque tous : c'est « il ne le dit pas », et jamais « rien
-    n'est servable ».
+    n'est servable ». `serving` garde la différence pour qui en a besoin.
     """
-    lecteur = SERVED_READERS.get(software)
-    return lecteur(bodies) if lecteur else ()
+    return serving(software, bodies) or ()
 
 
 def collect_served(
@@ -485,6 +498,28 @@ def collect_served(
     if not paths:
         return ()
     return served_models(
+        software,
+        collect(host, port, http_get=http_get, budget=budget, paths=paths),
+    )
+
+
+def collect_serving(
+    software: str,
+    host: str,
+    port: int,
+    *,
+    http_get: Callable[[str, float], tuple[int, bytes]] | None = None,
+    budget: float = 1.0,
+) -> tuple[str, ...] | None:
+    """Le pendant transporté de `serving` : `None`, vide, ou les noms servis.
+
+    Ne frappe que les chemins du logiciel nommé, comme `collect_served`, et
+    ne frappe rien pour un logiciel qui ne distingue pas annoncer et servir.
+    """
+    paths = SERVED_PATHS.get(software)
+    if not paths:
+        return None
+    return serving(
         software,
         collect(host, port, http_get=http_get, budget=budget, paths=paths),
     )
