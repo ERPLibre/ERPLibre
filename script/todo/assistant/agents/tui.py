@@ -1386,6 +1386,35 @@ def run_tui(run_app: bool = True):
             self._dire(t("Sent, waiting for the answer…"))
             self._lancer_en_fond(invite)
 
+        def _depuis_le_fil(self, rappel, *arguments):
+            """Faire exécuter `rappel` sur le fil de l'affichage, depuis un fil.
+
+            Le rappel est ABANDONNÉ quand l'application ne tourne plus. Un fil
+            ne s'interrompt pas : celui qui lit encore quand l'écran se ferme
+            rend son relevé pendant le démontage, une fois les widgets
+            retirés. `query_one` lève alors `NoMatches`, l'exception remonte
+            dans le fil, et un travailleur en échec fait sortir l'application
+            en erreur. Le rappel relancerait aussi un `_tick`, donc un fil de
+            plus, sous un écran qui se ferme.
+
+            `is_running` passe à faux dès le début de la fermeture, avant le
+            retrait des widgets. Il est lu SUR le fil de l'affichage, au
+            moment où le rappel s'exécute : lu sur le fil de lecture, il
+            laisserait la fermeture s'intercaler entre la lecture et l'appel.
+            """
+
+            def si_ouverte():
+                if self.is_running:
+                    rappel(*arguments)
+
+            # Une fois `run` revenu, la boucle n'existe plus et
+            # `call_from_thread` lève RuntimeError : le rappel est abandonné
+            # de la même façon.
+            try:
+                self.call_from_thread(si_ouverte)
+            except RuntimeError:
+                return
+
         @work(thread=True)
         def _lancer_en_fond(self, invite):
             """Lancer l'agent et rapporter son identifiant, ou ce qui a raté."""
@@ -1401,10 +1430,10 @@ def run_tui(run_app: bool = True):
                     timeout=120,
                 )
             except (OSError, subprocess.SubprocessError) as souci:
-                self.call_from_thread(self._dire, str(souci))
+                self._depuis_le_fil(self._dire, str(souci))
                 return
             identifiant = adaptateur.identifiant_lance(fini.stdout)
-            self.call_from_thread(
+            self._depuis_le_fil(
                 self._action_repondue,
                 (
                     f"{t('Agent started')} {identifiant}"
@@ -1445,12 +1474,12 @@ def run_tui(run_app: bool = True):
             try:
                 fini = subprocess.run(argv, text=True, capture_output=True, timeout=60)
             except (OSError, subprocess.SubprocessError) as souci:
-                self.call_from_thread(self._dire, str(souci))
+                self._depuis_le_fil(self._dire, str(souci))
                 return
             # L'outil répond « No job matching » avec un code de sortie NUL :
             # se fier au code laisserait annoncer un geste qui n'a pas eu lieu.
             premiere = (fini.stdout or fini.stderr or "").strip().splitlines()
-            self.call_from_thread(
+            self._depuis_le_fil(
                 self._action_repondue,
                 premiere[0] if premiere else t("Nothing was said."),
             )
@@ -1644,9 +1673,9 @@ def run_tui(run_app: bool = True):
                     lire_flotte=self._lire_flotte,
                 )
             except Exception as souci:
-                self.call_from_thread(self._lecture_a_echoue, generation, str(souci))
+                self._depuis_le_fil(self._lecture_a_echoue, generation, str(souci))
                 return
-            self.call_from_thread(self._appliquer, generation, releve)
+            self._depuis_le_fil(self._appliquer, generation, releve)
 
         def _appliquer(self, generation, releve):
             """Poser le relevé sur l'écran. Toujours sur le fil de l'affichage.

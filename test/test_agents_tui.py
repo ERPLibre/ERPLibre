@@ -2197,7 +2197,11 @@ class TestLeGelTientDeBoutEnBout(unittest.IsolatedAsyncioTestCase):
             finally:
                 dedans[0] -= 1
 
+        # La cadence est écartée : un tour de minuterie tombé après le
+        # dernier `calme` lance une lecture que rien n'attend plus, et la
+        # place serait tenue au moment de la vérifier.
         with (
+            patch.object(t_ui, "PAS", 3600.0),
             patch.object(t_ui, "transcriptions", lambda: []),
             patch.object(jr, "lire_lignes", lambda: []),
             patch.object(jr, "nettoyer", lambda *a, **k: None),
@@ -2211,8 +2215,8 @@ class TestLeGelTientDeBoutEnBout(unittest.IsolatedAsyncioTestCase):
                     for _ in range(8):
                         await pilote.press("r")
                     await calme(pilote, tours=6)
+                self.assertIsNone(app._lecture_en_cours, "et la place se rend")
         self.assertEqual(crete[0], 1, "une seule lecture à la fois")
-        self.assertIsNone(app._lecture_en_cours, "et la place se rend")
 
     async def test_le_rafraichissement_survit_a_un_r_en_plein_vol(self):
         """La place se rend à celui qui la tenait, périmé ou non.
@@ -3395,6 +3399,103 @@ class TestLesLecturesSortentDeLaBoucle(unittest.IsolatedAsyncioTestCase):
                 app._lectures = {}
                 app._appliquer(0, t_ui.Releve(lectures={"/x/y/z.jsonl": None}))
                 self.assertEqual(app._lectures, {})
+
+
+class TestUnFilQuiRendApresLaFermeture(unittest.IsolatedAsyncioTestCase):
+    """Un relevé qui arrive pendant la fermeture est abandonné, sans lever.
+
+    Un fil de lecture ne s'interrompt pas. Celui qui lit encore quand l'écran
+    se ferme rend son relevé pendant le démontage, une fois les widgets
+    retirés. Sans garde, `_peindre` y lève `NoMatches` sur « #tableau », et
+    le travailleur en échec fait sortir l'application en erreur.
+
+    Le moment est FORCÉ plutôt qu'attendu : le fil reste bloqué jusqu'à ce
+    que la fermeture ait retiré les écrans, puis il rend son relevé. Laissé
+    au hasard de l'ordonnanceur, ce moment n'arrive que sous charge.
+    """
+
+    async def test_a_reading_returned_during_teardown_is_dropped(self):
+        import threading
+
+        from script.todo.assistant.agents import journal as jr
+        from script.todo.assistant.agents import tui as t_ui
+        from script.todo.assistant.harness import opencode as oc
+
+        libre = threading.Event()
+        peints_apres = []
+        vrai_relever = t_ui.relever
+
+        def relever_retenu(*a, **k):
+            libre.wait(10)
+            return vrai_relever(*a, **k)
+
+        with (
+            patch.object(t_ui, "transcriptions", lambda: []),
+            patch.object(t_ui, "relever", relever_retenu),
+            patch.object(jr, "lire_lignes", lambda: []),
+            patch.object(jr, "nettoyer", lambda *a, **k: None),
+            patch.object(oc, "lire_base", lambda: None),
+        ):
+            app = t_ui.run_tui(run_app=False)
+            app._lire_flotte = staticmethod(lambda: [])
+            async with app.run_test(size=(160, 40)) as pilote:
+                # La lecture du montage est en vol, et le reste : tant
+                # qu'elle tient la place, aucun autre tour n'en lance.
+                await pilote.pause()
+                self.assertIsNotNone(app._lecture_en_cours)
+                fermer = app._close_all
+                peindre = app._peindre
+
+                def peindre_note():
+                    peints_apres.append(1)
+                    peindre()
+
+                async def fermer_puis_rendre():
+                    await fermer()
+                    app._peindre = peindre_note
+                    libre.set()
+                    await app.workers.wait_for_complete()
+
+                app._close_all = fermer_puis_rendre
+        self.assertTrue(libre.is_set(), "la fermeture a bien rendu le fil")
+        self.assertEqual(peints_apres, [], "rien ne se peint sur un écran fermé")
+
+    def test_every_thread_callback_goes_through_the_guard(self):
+        """`call_from_thread` n'apparaît que dans le passage gardé."""
+        import ast
+
+        chemin = os.path.join(
+            os.path.dirname(os.path.dirname(__file__)),
+            "script",
+            "todo",
+            "assistant",
+            "agents",
+            "tui.py",
+        )
+        with open(chemin, encoding="utf-8") as fh:
+            arbre = ast.parse(fh.read())
+        hors_garde = []
+
+        def chercher(noeud, fonction):
+            """Descendre sans passer d'une fonction à celle qu'elle contient.
+
+            Sans cette coupe, la fonction qui enveloppe toute l'application
+            porterait l'appel du passage gardé et se dénoncerait elle-même.
+            """
+            for enfant in ast.iter_child_nodes(noeud):
+                if isinstance(enfant, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    chercher(enfant, enfant.name)
+                    continue
+                if (
+                    isinstance(enfant, ast.Attribute)
+                    and enfant.attr == "call_from_thread"
+                    and fonction != "_depuis_le_fil"
+                ):
+                    hors_garde.append(f"{fonction} (ligne {enfant.lineno})")
+                chercher(enfant, fonction)
+
+        chercher(arbre, None)
+        self.assertEqual(hors_garde, [])
 
 
 class TestAucunTestNeToucheLaMachine(unittest.IsolatedAsyncioTestCase):
