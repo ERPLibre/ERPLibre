@@ -161,6 +161,27 @@ class LongTestMenuMixin:
             cibles.append((f"--only {cle}", libelle))
         return cibles
 
+    @staticmethod
+    def _longtest_courses_call_infra(module):
+        """Les courses du test de l'infrastructure d'appel, une par VM.
+
+        Lues dans `courses()` du script, dans l'ordre où il les mène.
+        Chaque cible nomme sa course par « --distro », « --scenario » et,
+        pour une course en conteneurs, « --moteur » : ces options n'en
+        retiennent qu'une.
+        """
+        cibles = []
+        for distro, scenario, moteur in module.courses():
+            args = f"--distro {distro} --scenario {scenario}"
+            if moteur:
+                args += f" --moteur {moteur}"
+            libelle = (
+                f"{distro} {module.DISTROS[distro]}"
+                f" ({module.libelle(scenario, moteur)})"
+            )
+            cibles.append((args, libelle))
+        return cibles
+
     # Ce qui ne crée aucune machine : un plan, un rapport, une liste. Ces
     # commandes-là ne méritent pas de question — une invite qu'on apprend à
     # confirmer sans lire ne protège plus rien le jour où elle compte.
@@ -196,6 +217,17 @@ class LongTestMenuMixin:
                 return (
                     "This destroys the machines of this test and their disks, stops its local Odoo servers and drops its call_infra_odoo_* databases.",
                     "Destroy the machines and databases of this test?",
+                )
+            # « --scenario » ne vient du menu qu'avec une seule course.
+            if "--scenario" in (args or ""):
+                if "--garder" in args:
+                    return (
+                        "This creates one VM for the chosen run, installs coturn and ntfy on it and leaves it running until undone; the odoo and migration runs also create throwaway Odoo databases on this machine.",
+                        "Run the call infrastructure test for this run?",
+                    )
+                return (
+                    "This creates one VM for the chosen run and installs coturn and ntfy on it; the odoo and migration runs also create throwaway Odoo databases on this machine.",
+                    "Run the call infrastructure test for this run?",
                 )
             return (
                 "This creates nine VMs one after the other (development, then production with nginx, on Debian and on Arch; then on Debian: Odoo servers on one coturn with three throwaway Odoo 18 databases on this machine, coturn and ntfy in containers under Docker, Podman and rootless Podman, and a migration from packages to containers with one more Odoo database) and installs coturn and ntfy on them. call_infra.py --scenario dev, prod, odoo, conteneur or migration runs only one, --moteur only one engine.",
@@ -359,7 +391,8 @@ class LongTestMenuMixin:
         }
         # L'infrastructure d'appel : des VM Debian et Arch jetables, une par
         # scénario, système et moteur de conteneurs, ni profondeur ni hôte
-        # de départ. 22 et 23, après la synchro mobile.
+        # de départ. 22 et 23, après la synchro mobile. La course est
+        # demandée d'abord : toutes, par défaut, ou une seule.
         call_infra = {
             "22": "--dry-run",
             "23": "",
@@ -389,7 +422,17 @@ class LongTestMenuMixin:
                 self._longtest_run("mobile_sync.py", mobile_sync[status])
                 continue
             if status in call_infra:
-                self._longtest_run("call_infra.py", call_infra[status])
+                cible = self._longtest_cible(
+                    "call_infra.py",
+                    call_infra[status] == "--dry-run",
+                    t("Which run?"),
+                    "All runs, one after another",
+                    self._longtest_courses_call_infra,
+                )
+                if cible is not None:
+                    self._longtest_run(
+                        "call_infra.py", f"{cible} {call_infra[status]}".strip()
+                    )
                 continue
             if status in erplibre_home:
                 cible = self._longtest_cible(

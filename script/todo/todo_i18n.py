@@ -12297,6 +12297,32 @@ TRANSLATIONS = {
         "fr": "Détruire les machines et les bases de ce test ?",
         "en": "Destroy the machines and databases of this test?",
     },
+    "Which run?": {"fr": "Quelle course ?", "en": "Which run?"},
+    "All runs, one after another": {
+        "fr": "Toutes les courses, l'une après l'autre",
+        "en": "All runs, one after another",
+    },
+    "This creates one VM for the chosen run and installs coturn and ntfy on it; the odoo and migration runs also create throwaway Odoo databases on this machine.": {
+        "fr": "Ceci crée une VM pour la course choisie et y installe coturn et"
+        " ntfy ; les courses odoo et migration créent aussi des bases Odoo"
+        " jetables sur cette machine.",
+        "en": "This creates one VM for the chosen run and installs coturn and"
+        " ntfy on it; the odoo and migration runs also create throwaway Odoo"
+        " databases on this machine.",
+    },
+    "This creates one VM for the chosen run, installs coturn and ntfy on it and leaves it running until undone; the odoo and migration runs also create throwaway Odoo databases on this machine.": {
+        "fr": "Ceci crée une VM pour la course choisie, y installe coturn et"
+        " ntfy et la laisse tourner jusqu'au défaire ; les courses odoo et"
+        " migration créent aussi des bases Odoo jetables sur cette machine.",
+        "en": "This creates one VM for the chosen run, installs coturn and"
+        " ntfy on it and leaves it running until undone; the odoo and"
+        " migration runs also create throwaway Odoo databases on this"
+        " machine.",
+    },
+    "Run the call infrastructure test for this run?": {
+        "fr": "Lancer le test de l'infrastructure d'appel pour cette course ?",
+        "en": "Run the call infrastructure test for this run?",
+    },
     "Run the call infrastructure test?": {
         "fr": "Lancer le test de l'infrastructure d'appel ?",
         "en": "Run the call infrastructure test?",

@@ -3,10 +3,12 @@
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
 """Le menu des tests longs demande la cible : tout le lot, ou une seule.
 
-Le test ERPLibre Home crée une VM par système. Le menu demande d'abord
-lequel : [1], par défaut, garde le lot entier ; chaque autre choix passe
-« --only <distro:version> ». Les systèmes offerts sont lus dans le script
-lui-même, chargé à l'appel, et jamais recopiés. Rien ici ne touche l'hôte :
+Le test ERPLibre Home crée une VM par système, celui de l'infrastructure
+d'appel une VM par course. Le menu demande d'abord laquelle : [1], par
+défaut, garde le lot entier ; chaque autre choix passe les options qui ne
+retiennent que celle-là, « --only <distro:version> » ou « --distro,
+--scenario, --moteur ». Les cibles offertes sont lues dans le script
+lui-même, chargé à l'appel, et jamais recopiées. Rien ici ne touche l'hôte :
 le lancement est retenu par un faux, et les questions sont simulées.
 """
 
@@ -23,6 +25,7 @@ RACINE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RACINE))
 sys.path.insert(0, str(RACINE / "long_test"))
 
+import call_infra as lt  # noqa: E402
 import install_erplibre_home as sd  # noqa: E402
 
 from script.todo import todo_i18n  # noqa: E402
@@ -80,9 +83,9 @@ def jouer(todo, reponses, saisie=None, confirmer=True):
     return sortie.getvalue(), confirm
 
 
-def queue(commande):
+def queue(commande, script=SCRIPT):
     """Ce qui suit le nom du script dans la commande lancée."""
-    return commande.split(SCRIPT, 1)[1].strip()
+    return commande.split(script, 1)[1].strip()
 
 
 class LesSystemesOfferts(unittest.TestCase):
@@ -225,6 +228,78 @@ class LaQuestionDuSysteme(unittest.TestCase):
         jouer(self.todo, ["12", "0"], saisie=["n"] * 20)
         self.assertIn((SCRIPT, "--detruire --dry-run"), lances)
         self.assertFalse(self.todo._longtest_module.called)
+
+
+class LaQuestionDeLaCourse(unittest.TestCase):
+    """L'infrastructure d'appel : une VM par course, et la même question,
+    toutes les courses par défaut ou une seule."""
+
+    CALL_INFRA = "call_infra.py"
+
+    def setUp(self):
+        self.todo = nouveau_menu()
+
+    def lances(self):
+        return [queue(c, self.CALL_INFRA) for c in self.todo.execute.commandes]
+
+    def test_the_offered_runs_are_those_of_the_script(self):
+        cibles = L._longtest_courses_call_infra(lt)
+        self.assertEqual(len(lt.courses()), len(cibles))
+        for (args, libelle), (distro, scenario, moteur) in zip(cibles, lt.courses()):
+            with self.subTest(args=args):
+                attendu = f"--distro {distro} --scenario {scenario}"
+                if moteur:
+                    attendu += f" --moteur {moteur}"
+                self.assertEqual(attendu, args)
+                self.assertIn(distro, libelle)
+                self.assertIn(scenario, libelle)
+
+    def test_enter_keeps_every_run(self):
+        _sortie, confirm = jouer(self.todo, ["22", "1", "23", "1", "0"])
+        self.assertEqual(["--dry-run", ""], self.lances())
+        self.assertEqual(
+            t("Run the call infrastructure test?"), confirm.call_args.args[0]
+        )
+
+    def test_one_run_passes_its_options(self):
+        premiere = L._longtest_courses_call_infra(lt)[0][0]
+        _sortie, confirm = jouer(self.todo, ["23", "2", "0"], saisie=["n"])
+        self.assertEqual([premiere], self.lances())
+        self.assertEqual(
+            t("Run the call infrastructure test for this run?"),
+            confirm.call_args.args[0],
+        )
+
+    def test_keep_is_offered_for_one_run_only(self):
+        premiere = L._longtest_courses_call_infra(lt)[0][0]
+        jouer(self.todo, ["23", "2", "0"], saisie=["y"])
+        self.assertEqual([f"{premiere} --garder"], self.lances())
+
+    def test_the_plan_of_one_engine_asks_nothing_more(self):
+        cibles = L._longtest_courses_call_infra(lt)
+        rang = next(i for i, (a, _l) in enumerate(cibles) if "--moteur" in a)
+        _sortie, confirm = jouer(self.todo, ["22", str(rang + 2), "0"])
+        self.assertEqual([f"{cibles[rang][0]} --dry-run"], self.lances())
+        self.assertFalse(confirm.called)
+
+    def test_back_runs_nothing(self):
+        _sortie, confirm = jouer(self.todo, ["23", "0", "0"])
+        self.assertEqual([], self.todo.execute.commandes)
+        self.assertFalse(confirm.called)
+
+    def test_the_question_matches_the_target(self):
+        tous = L._longtest_question("", self.CALL_INFRA)
+        une = L._longtest_question("--distro debian --scenario odoo", self.CALL_INFRA)
+        garde = L._longtest_question(
+            "--distro debian --scenario odoo --garder", self.CALL_INFRA
+        )
+        detruire = L._longtest_question("--detruire", self.CALL_INFRA)
+        self.assertEqual(4, len({tous, une, garde, detruire}))
+        self.assertIn("running", garde[0])
+        for cle in une + garde + ("Which run?", "All runs, one after another"):
+            with self.subTest(cle=cle):
+                self.assertTrue(todo_i18n.TRANSLATIONS[cle].get("fr"))
+                self.assertTrue(todo_i18n.TRANSLATIONS[cle].get("en"))
 
 
 class LaConfirmation(unittest.TestCase):

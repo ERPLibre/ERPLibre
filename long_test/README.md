@@ -1058,7 +1058,10 @@ failed.
 The VM names are fixed: a VM kept by `--garder` makes the next run refuse
 until `--detruire`. The courses of a system use the same name, so
 `--garder` needs one course per system: one scenario, and for the
-containers one `--moteur`.
+containers one `--moteur`. The long-test menu asks which course first:
+Enter keeps all of them, a number runs that one with its `--distro`, its
+`--scenario` and, for a containers course, its `--moteur`, and only
+running one course for real offers `--garder`.
 
 Each run's log is a `<scenario>-<system>.log` in the run's sub-directory,
 `conteneur-<engine>-debian.log` for a containers course; the secrets the
