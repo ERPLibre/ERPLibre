@@ -200,6 +200,10 @@ lance — et déploie une troisième VM, qui doit se bâtir sur l'index stocké.
 ./long_test/qemu_cache.py --detruire      # défaire
 ```
 
+Le menu des tests longs demande d'abord le système : Entrée lance chaque
+système que le test mesure avec `--distro tous`, une campagne après
+l'autre, et un numéro lance celui-là avec `--distro <système>`.
+
 Il exige le cache installé et actif — « TODO › Déploiement › Cache QEMU » — et
 refuse de rien créer avant d'avoir dit lequel des préalables manque. Parmi
 eux : les règles doivent viser le sous-réseau que libvirt sert vraiment, qui

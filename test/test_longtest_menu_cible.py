@@ -4,11 +4,12 @@
 """Le menu des tests longs demande la cible : tout le lot, ou une seule.
 
 Le test ERPLibre Home crée une VM par système, celui de l'infrastructure
-d'appel une VM par course. Le menu demande d'abord laquelle : [1], par
-défaut, garde le lot entier ; chaque autre choix passe les options qui ne
-retiennent que celle-là, « --only <distro:version> » ou « --distro,
---scenario, --moteur ». Les cibles offertes sont lues dans le script
-lui-même, chargé à l'appel, et jamais recopiées. Rien ici ne touche l'hôte :
+d'appel une VM par course, celui du cache deux VM par système. Le menu
+demande d'abord laquelle : [1], par défaut, garde le lot entier ; chaque
+autre choix passe les options qui ne retiennent que celle-là, « --only
+<distro:version> », « --distro, --scenario, --moteur » ou « --distro ».
+Les cibles offertes sont lues dans le script lui-même, chargé à l'appel,
+et jamais recopiées. Rien ici ne touche l'hôte :
 le lancement est retenu par un faux, et les questions sont simulées.
 """
 
@@ -27,6 +28,7 @@ sys.path.insert(0, str(RACINE / "long_test"))
 
 import call_infra as lt  # noqa: E402
 import install_erplibre_home as sd  # noqa: E402
+import qemu_cache as qc  # noqa: E402
 
 from script.todo import todo_i18n  # noqa: E402
 from script.todo.longtest_menu import LongTestMenuMixin as L  # noqa: E402
@@ -297,6 +299,120 @@ class LaQuestionDeLaCourse(unittest.TestCase):
         self.assertEqual(4, len({tous, une, garde, detruire}))
         self.assertIn("running", garde[0])
         for cle in une + garde + ("Which run?", "All runs, one after another"):
+            with self.subTest(cle=cle):
+                self.assertTrue(todo_i18n.TRANSLATIONS[cle].get("fr"))
+                self.assertTrue(todo_i18n.TRANSLATIONS[cle].get("en"))
+
+
+class LaQuestionDuSystemeDuCache(unittest.TestCase):
+    """Le cache de téléchargement, entrées 5 à 7 : tous les systèmes par
+    défaut, par « --distro tous », ou un seul par « --distro <système> ».
+    Le script n'a pas « --garder », qui n'est donc jamais demandé."""
+
+    CACHE = "qemu_cache.py"
+
+    def setUp(self):
+        self.todo = nouveau_menu()
+        self.systemes = sorted(qc.systemes_mesurables())
+
+    def lances(self):
+        return [queue(c, self.CACHE) for c in self.todo.execute.commandes]
+
+    def test_the_offered_systems_are_those_the_script_measures(self):
+        """Les systèmes offerts sont ceux que « --distro tous » enchaîne,
+        dans le même ordre, et chacun est accepté par le script."""
+        cibles = self.todo._longtest_systemes_cache(qc)
+        self.assertEqual(
+            [f"--distro {d}" for d in qc.systemes_demandes("tous")],
+            [a for a, _l in cibles],
+        )
+        for args, libelle in cibles:
+            distro = args.split()[-1]
+            with self.subTest(distro=distro):
+                self.assertEqual([distro], qc.systemes_demandes(distro))
+                self.assertIn(qc.distro_label(distro, qc.DISTROS[distro][1]), libelle)
+
+    def test_the_labels_are_those_of_the_cache_menu(self):
+        cibles = self.todo._longtest_systemes_cache(qc)
+        self.assertEqual(
+            [libelle for _d, libelle in self.todo._cache_systemes(qc)],
+            [libelle for _a, libelle in cibles],
+        )
+
+    def test_enter_runs_every_system(self):
+        _sortie, confirm = jouer(self.todo, ["5", "1", "6", "1", "7", "1", "0"])
+        self.assertEqual(
+            ["--distro tous --dry-run", "--distro tous", "--distro tous --hors-ligne"],
+            self.lances(),
+        )
+        self.assertEqual(
+            t("Run the download cache test on every system?"),
+            confirm.call_args.args[0],
+        )
+
+    def test_one_system_passes_distro_and_never_asks_keep(self):
+        """Aucune saisie n'est demandée : « --garder » n'existe pas ici."""
+        _sortie, confirm = jouer(self.todo, ["6", "2", "7", "3", "0"])
+        self.assertEqual(
+            [
+                f"--distro {self.systemes[0]}",
+                f"--distro {self.systemes[1]} --hors-ligne",
+            ],
+            self.lances(),
+        )
+        self.assertEqual(
+            t("Run the download cache test on this system?"),
+            confirm.call_args.args[0],
+        )
+
+    def test_the_plan_of_one_system_asks_nothing_more(self):
+        _sortie, confirm = jouer(self.todo, ["5", "2", "0"])
+        self.assertEqual([f"--distro {self.systemes[0]} --dry-run"], self.lances())
+        self.assertFalse(confirm.called)
+
+    def test_back_runs_nothing(self):
+        _sortie, confirm = jouer(self.todo, ["6", "0", "0"])
+        self.assertEqual([], self.todo.execute.commandes)
+        self.assertFalse(confirm.called)
+
+    def test_a_load_failure_cancels(self):
+        """Un script illisible annule : jamais de repli sur tous les systèmes."""
+        self.todo._longtest_module = mock.Mock(side_effect=SyntaxError("x"))
+        sortie, confirm = jouer(self.todo, ["6", "0"])
+        self.assertEqual([], self.todo.execute.commandes)
+        self.assertFalse(confirm.called)
+        self.assertIn(t("Cannot read the long test:"), sortie)
+
+    def test_the_question_matches_the_target(self):
+        tous = L._longtest_question("--distro tous", self.CACHE)
+        un = L._longtest_question("--distro debian", self.CACHE)
+        hors_ligne = L._longtest_question("--distro debian --hors-ligne", self.CACHE)
+        detruire = L._longtest_question("--detruire", self.CACHE)
+        self.assertEqual(un, hors_ligne)
+        self.assertEqual(3, len({tous, un, detruire}))
+        self.assertEqual(L._longtest_question("--detruire"), detruire)
+        for cle in tous + un:
+            with self.subTest(cle=cle):
+                self.assertTrue(todo_i18n.TRANSLATIONS[cle].get("fr"))
+                self.assertTrue(todo_i18n.TRANSLATIONS[cle].get("en"))
+
+    def test_the_entry_labels_name_one_or_every_system(self):
+        """Les libellés des entrées 5 à 7 disent que le lot peut couvrir
+        chaque système, comme ceux d'ERPLibre Home ; celui qui lance compte
+        les VM par système."""
+        cles = (
+            "Download cache on one or every system: plan only (dry-run)",
+            "Download cache on one or every system: two VMs per system, measure",
+            "Download cache on one or every system: measure, then cut the upstream",
+        )
+        vus = []
+        self.todo.fill_help_info = lambda choix: vus.extend(choix) or ""
+        jouer(self.todo, ["0"])
+        self.assertEqual(
+            [t(cle) for cle in cles],
+            [c["prompt_description"] for c in vus[4:7]],
+        )
+        for cle in cles:
             with self.subTest(cle=cle):
                 self.assertTrue(todo_i18n.TRANSLATIONS[cle].get("fr"))
                 self.assertTrue(todo_i18n.TRANSLATIONS[cle].get("en"))

@@ -1623,9 +1623,14 @@ class QemuCacheMenuMixin:
     _CACHE_ICONE_REPLI = "🐧"
 
     @classmethod
-    def _cache_systemes(cls):
-        """Les systèmes que le TEST accepte, avec leur libellé et son icône."""
-        module = cls._cache_module_test()
+    def _cache_systemes(cls, module=None):
+        """Les systèmes que le TEST accepte, avec leur libellé et son icône.
+
+        `module` est le test déjà chargé ; absent, il est chargé ici. Rend
+        [(distro, libellé)] dans l'ordre alphabétique des distributions.
+        """
+        if module is None:
+            module = cls._cache_module_test()
         return [
             (
                 d,
