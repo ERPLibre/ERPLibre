@@ -495,8 +495,11 @@ class TestDetache(Base):
         cmd, f = self.parent_et_enfant("detache", "wait")
         chef = self.detache(cmd=cmd)
         enfant = self.lire_pid(f)
-        cible = lp.signaler_detache(lp.empreinte(chef), signal.SIGTERM)
-        self.assertEqual(cible, lp.empreinte(chef))
+        # L'empreinte attendue se lit avant le signal : le chef qui en meurt,
+        # aussitôt récolté, n'en a plus et empreinte() rend alors None.
+        attendu = lp.empreinte(chef)
+        cible = lp.signaler_detache(attendu, signal.SIGTERM)
+        self.assertEqual(cible, attendu)
         self.assertEqual(tous_morts([chef, enfant]), [])
 
     def test_un_processus_qui_ne_mene_pas_son_groupe_est_seul_vise(self):
