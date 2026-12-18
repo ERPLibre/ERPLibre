@@ -458,33 +458,6 @@ class Defaire:
     reste: str
 
 
-def _ere(texte):
-    """`texte` cité pour une expression régulière étendue (pkill, grep -E)."""
-    return "".join("\\" + c if c in ".[]()*+?{}|^$\\" else c for c in texte)
-
-
-def _motif_service(moteur, reference):
-    """Le motif « pkill -f » du service détaché d'un moteur autre qu'Ollama.
-
-    Il nomme la ligne de commande que `apertus` lance, référence comprise et
-    bornée par une espace ou la fin : un motif plus court tuerait aussi bien
-    un autre moteur — « llama » se lit dans « ollama » — ou le même moteur
-    servant un autre modèle. Pour MLX, le chemin d'un modèle converti
-    localement arrive développé (« $HOME » remplacé), d'où le préfixe de
-    répertoire admis devant la référence. La première lettre entre crochets
-    empêche le motif de se reconnaître dans la ligne du shell qui porte
-    « pkill » lui-même.
-    """
-    ref = _ere(reference) + "( |$)"
-    texte = {
-        "llamacpp": f"-hf {ref}",
-        "mlx": rf"mlx_lm\.server --model ([^ ]*/)?{ref}",
-        "localai": f"local-ai run {ref}",
-        "vllm": f"vllm serve {ref}",
-    }[moteur]
-    return f"[{texte[0]}]{texte[1:]}"
-
-
 def plan_defaire(rapport):
     """(gestes, gardés) d'après un rapport de course.
 
@@ -564,7 +537,8 @@ def plan_defaire(rapport):
         if moteur_cle == "ollama":
             arret = "sudo -n systemctl stop ollama 2>/dev/null || pkill -x ollama"
         else:
-            arret = f"pkill -f -- {shlex.quote(_motif_service(moteur_cle, reference))}"
+            motif = apt.motif_service(moteur_cle, reference, moteur.port)
+            arret = f"pkill -f -- {shlex.quote(motif)}"
         gestes.append(
             Defaire(
                 sorte="service",

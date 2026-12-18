@@ -345,7 +345,7 @@ class LeDefaire(AvecMaison):
         _code, sortie = self.detruire()
         arrets = [c for c in self.lances if "pkill" in c]
         self.assertEqual(1, len(arrets))
-        motif = ai._motif_service("llamacpp", ref)
+        motif = apt.motif_service("llamacpp", ref)
         self.assertTrue(re.search(motif, f"llama serve -hf {ref} --port 8080"))
         self.assertIsNone(re.search(motif, "/usr/bin/ollama serve"))
         self.assertIsNone(re.search(motif, arrets[0]))
@@ -357,7 +357,7 @@ class LeDefaire(AvecMaison):
         for cle in ("mini-0.5b", "70b-q4"):
             ref = apt.MODELES[cle].reference["mlx"]
             with self.subTest(modele=cle):
-                motif = ai._motif_service("mlx", ref)
+                motif = apt.motif_service("mlx", ref)
                 ligne = f"mlx_lm.server --model {ref} --port 8080"
                 if apt.MODELES[cle].mlx_source:
                     ligne = ligne.replace(ref, f"/opt/modeles/{ref}")

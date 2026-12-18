@@ -34,6 +34,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -777,6 +778,210 @@ class LeMoteurApple(unittest.TestCase):
             if e.cle == cle:
                 return e
         self.fail(f"étape {cle} absente de {moteur}/{modele}")
+
+
+class LeMoteurVllm(unittest.TestCase):
+    """vLLM : le binaire de son environnement, la référence exacte, l'arrêt
+    borné.
+
+    Les commandes tournent pour de vrai, mais dans un bac à sable : un
+    répertoire personnel inventé et un PATH qui ne contient que des liens
+    vers quelques outils du système et de faux `vllm`, `python3`, `curl`,
+    `pgrep`, `nohup` et `sleep`. Aucun vrai curl, pgrep ni ssh ne part ;
+    chaque faux note ses arguments dans un fichier que le test relit.
+    """
+
+    OUTILS = ("sh", "grep", "head", "sort", "seq", "cat", "tail")
+
+    def setUp(self):
+        self.racine = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.maison = self.racine / "compte-invente"
+        self.maison.mkdir()
+        self.bin = self.racine / "bin"
+        self.bin.mkdir()
+        self.traces = self.racine / "traces"
+        self.catalogue = self.racine / "catalogue"
+        self.vivant = self.racine / "vivant"
+        for nom in self.OUTILS:
+            (self.bin / nom).symlink_to(shutil.which(nom))
+        self._faux(
+            self.bin,
+            "curl",
+            f'echo "curl $*" >> {self.traces}\n'
+            f"[ -f {self.catalogue} ] || exit 7\ncat {self.catalogue}",
+        )
+        self._faux(
+            self.bin, "pgrep", f'echo "pgrep $*" >> {self.traces}\n[ -f {self.vivant} ]'
+        )
+        self._faux(self.bin, "nohup", '"$@"')
+        self._faux(self.bin, "sleep", "exit 0")
+        self.ref = apertus.MODELES["8b-q4"].reference["vllm"]
+
+    def _faux(self, dossier, nom, corps):
+        dossier.mkdir(parents=True, exist_ok=True)
+        script = dossier / nom
+        script.write_text(f"#!/bin/sh\n{corps}\n", encoding="utf-8")
+        script.chmod(0o755)
+
+    def _vllm(self, dossier, version="0.11.0"):
+        """Un faux vLLM dans `dossier`, avec le python3 de son environnement."""
+        self._faux(
+            dossier,
+            "vllm",
+            f'echo "vllm $*" >> {self.traces}\n'
+            f'[ "$1" = "--version" ] && echo {version}\nexit 0',
+        )
+        self._faux(dossier, "python3", f"echo {version}")
+
+    def _lance(self, commande):
+        fini = subprocess.run(
+            ["/bin/sh", "-c", commande],
+            env={"HOME": str(self.maison), "PATH": str(self.bin)},
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        return fini.returncode, fini.stdout + fini.stderr
+
+    def _traces(self, attendre=""):
+        """Les lignes notées par les faux. `attendre` : une trace qu'un
+        processus détaché doit encore écrire, attendue au plus deux secondes."""
+        import time
+
+        fin = time.monotonic() + 2
+        while True:
+            texte = (
+                self.traces.read_text(encoding="utf-8") if self.traces.exists() else ""
+            )
+            if not attendre or attendre in texte or time.monotonic() > fin:
+                return texte
+            time.sleep(0.05)
+
+    def _etape(self, cle, modele="8b-q4"):
+        for e in apertus.etapes("vllm", modele, CIBLE_LOCALE):
+            if e.cle == cle:
+                return e
+        self.fail(f"étape {cle} absente")
+
+    def _servir(self, *ids):
+        self.catalogue.write_text(
+            json.dumps({"object": "list", "data": [{"id": i} for i in ids]}),
+            encoding="utf-8",
+        )
+
+    def test_la_presence_voit_l_environnement_du_depot(self):
+        """`_installe_vllm` pose le moteur dans ~/.venv.vllm, qu'aucun shell
+        non interactif n'a sur son PATH."""
+        moteur = apertus.MOTEURS["vllm"]
+        self.assertNotEqual(0, self._lance(moteur.presence)[0])
+        self._vllm(self.maison / ".venv.vllm" / "bin")
+        self.assertEqual(0, self._lance(moteur.presence)[0])
+        code, sortie = self._lance(moteur.version_test)
+        self.assertEqual(0, code, sortie)
+        self.assertIn("0.11.0", sortie)
+
+    def test_une_version_trop_ancienne_est_refusee_et_citee(self):
+        self._vllm(self.maison / ".venv.vllm" / "bin", version="0.10.1")
+        code, sortie = self._lance(apertus.MOTEURS["vllm"].version_test)
+        self.assertNotEqual(0, code)
+        self.assertIn("0.10.1", sortie)
+
+    def test_le_service_lance_le_binaire_que_la_presence_a_vu(self):
+        """Installé par compte, hors de l'environnement : c'est lui qui sert."""
+        self._vllm(self.maison / ".local" / "bin")
+        code, sortie = self._lance(self._etape("service").commande)
+        self.assertEqual(0, code, sortie)
+        traces = self._traces(attendre="vllm serve")
+        self.assertIn(f"vllm serve {self.ref} --port 8000 --max-model-len", traces)
+        self.assertNotIn("--gpu-memory-utilization", traces)
+
+    def test_un_port_servi_par_un_autre_modele_ne_saute_pas_le_service(self):
+        self._vllm(self.maison / ".venv.vllm" / "bin")
+        self._servir("modele-invente/autre")
+        etape = self._etape("service")
+        self.assertNotEqual(0, self._lance(etape.deja_fait)[0])
+        code, sortie = self._lance(etape.commande)
+        self.assertNotEqual(0, code)
+        self.assertIn(f"{apertus.MARQUE_PORT_PRIS}: 8000, not {self.ref}", sortie)
+        self.assertIn("modele-invente/autre", sortie)
+        self.assertNotIn("vllm serve", self._traces())
+
+    def test_un_service_qui_charge_encore_n_est_pas_relance(self):
+        """Notre vLLM charge ses poids, son port est encore fermé : le
+        relancer en ferait deux."""
+        self._vllm(self.maison / ".venv.vllm" / "bin")
+        self.vivant.touch()
+        code, sortie = self._lance(self._etape("service").commande)
+        self.assertEqual(0, code, sortie)
+        self.assertIn(apertus.MARQUE_CHARGE, sortie)
+        self.assertNotIn("vllm serve", self._traces())
+
+    def test_tirer_exige_la_reference_exacte(self):
+        refs = sorted({m.reference["vllm"] for m in apertus.MODELES.values()})
+        for cle, modele in apertus.MODELES.items():
+            ref = modele.reference["vllm"]
+            fait = self._etape("tirer", cle).deja_fait
+            with self.subTest(modele=cle):
+                autres = [r for r in refs if r != ref] + [f"{ref}-suffixe"]
+                self._servir(*autres)
+                self.assertNotEqual(0, self._lance(fait)[0])
+                self._servir("modele-invente/autre", ref)
+                self.assertEqual(0, self._lance(fait)[0])
+
+    def test_l_attente_s_arrete_tot_sur_un_autre_modele(self):
+        self._servir("modele-invente/autre")
+        code, sortie = self._lance(self._etape("tirer").commande)
+        self.assertEqual(2, code, sortie)
+        self.assertIn(f"{apertus.MARQUE_PORT_PRIS}: 8000, not {self.ref}", sortie)
+        self.assertEqual(1, self._traces().count("curl "))
+
+    def test_l_attente_s_arrete_quand_vllm_est_mort(self):
+        (self.maison / ".apertus-vllm.log").write_text(
+            "ligne inventee\nCUDA out of memory\n", encoding="utf-8"
+        )
+        code, sortie = self._lance(self._etape("tirer").commande)
+        self.assertEqual(3, code, sortie)
+        self.assertIn(apertus.MARQUE_MORT, sortie)
+        self.assertIn("CUDA out of memory", sortie)
+
+    def test_l_attente_patiente_tant_que_vllm_charge(self):
+        """Vivant et muet : l'attente épuise ses sondes, sans conclure à la
+        mort ni à un autre modèle."""
+        self.vivant.touch()
+        code, sortie = self._lance(self._etape("tirer").commande)
+        self.assertEqual(1, code, sortie)
+        self.assertEqual(apertus.ATTENTE_SONDES, self._traces().count("curl "))
+
+    def test_l_arret_ne_vise_que_ce_serveur(self):
+        motif = apertus.motif_service("vllm", self.ref, 8000)
+        ligne = (
+            "/x/.venv.vllm/bin/python3 /x/.venv.vllm/bin/vllm serve"
+            f" {self.ref} --port 8000 --max-model-len 8192"
+        )
+        self.assertTrue(re.search(motif, ligne))
+        for autre in (
+            ligne.replace("--port 8000", "--port 8001"),
+            ligne.replace(self.ref, "modele-invente/autre"),
+            ligne.replace(self.ref, f"{self.ref}-suffixe"),
+            "tail -f /x/.apertus-vllm.log",
+            f"pkill -f -- {motif}",
+            self._etape("service").commande,
+        ):
+            with self.subTest(ligne=autre[:60]):
+                self.assertIsNone(re.search(motif, autre))
+
+    def test_aucun_arret_ne_porte_un_motif_nu(self):
+        """« pkill -f llama » arrête aussi Ollama, et tout autre serveur du
+        moteur sur tous ses ports."""
+        for cle, moteur in apertus.MOTEURS.items():
+            if cle == "ollama":
+                continue
+            with self.subTest(moteur=cle):
+                arret = apertus.desinstaller(cle, "8b-q4", CIBLE_LOCALE)[1].commande
+                motif = shlex.split(arret)[3]
+                self.assertNotEqual(moteur.binaire, motif)
+                self.assertIsNone(re.search(motif, "/usr/bin/ollama serve"))
+                self.assertIsNone(re.search(motif, arret))
 
 
 if __name__ == "__main__":

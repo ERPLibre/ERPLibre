@@ -5311,11 +5311,13 @@ class AssistantMenuMixin:
             )
             texte = "\n".join(sortie or [])
             if code != 0:
+                pourquoi = self._apertus_diagnostic(etape, moteur_cle, texte)
                 if not etape.critique:
                     print(f"  ⚠️  {t(etape.label)} — {code}")
+                    if pourquoi:
+                        print(f"  ⚠️  {pourquoi}")
                     apt_state.avancer(cle, rang, int(time.time() - debut))
                     continue
-                pourquoi = self._apertus_diagnostic(etape, moteur_cle, texte)
                 if pourquoi:
                     print(f"⛔ {pourquoi}")
                 apt_state.noter_echec(cle, etape.cle, etape.label, code, texte)
@@ -5342,9 +5344,32 @@ class AssistantMenuMixin:
         commande de version n'imprime alors aucun numéro, et annoncer une
         version périmée enverrait chercher une mise à jour là où il n'y a
         rien d'installé.
+
+        Le service et l'attente du modèle impriment, sur la cible, une
+        marque fixe quand un autre modèle tient le port ou que le moteur
+        meurt au démarrage. La marque se reconnaît dans la sortie, et sa
+        phrase traduite remplace la ligne anglaise.
         """
+        import re
+
         from script.todo.assistant import apertus as apt
 
+        if etape.cle in ("service", "tirer"):
+            for marque in (apt.MARQUE_PORT_PRIS, apt.MARQUE_MORT):
+                trouve = re.search(
+                    re.escape(marque) + r": (\d+)(?:, not (\S+))?", texte or ""
+                )
+                if not trouve:
+                    continue
+                if marque == apt.MARQUE_PORT_PRIS:
+                    return t("Port %s already serves another model, not %s.") % (
+                        trouve.group(1),
+                        trouve.group(2) or "Apertus",
+                    )
+                return t("%s stopped while starting; the end of %s says why.") % (
+                    apt.MOTEURS[moteur_cle].nom,
+                    f"~/.apertus-{moteur_cle}.log",
+                )
         if etape.cle == "version":
             moteur = apt.MOTEURS[moteur_cle]
             lignes = [x for x in (texte or "").strip().splitlines() if x]
@@ -5648,7 +5673,8 @@ class AssistantMenuMixin:
         """Les noms Apertus d'un catalogue, tels qu'il faut les demander.
 
         Un nom se reconnaît à « apertus », casse ignorée : c'est ce que
-        l'installation atteste sur les moteurs autres qu'Ollama. Sous MLX, le
+        l'installation atteste sur llama.cpp et LocalAI, dont le nom servi
+        n'est pas la référence. Sous MLX, le
         dépôt source d'une conversion figure au catalogue, qui lit le cache
         Hugging Face, alors que le moteur sert le répertoire converti : la
         source se remplace par la référence convertie, celle que l'étape

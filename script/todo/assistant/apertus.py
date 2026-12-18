@@ -94,6 +94,10 @@ class Moteur:
     # répertoire sur son chemin : sans ce préfixe, l'étape suivante ne trouve
     # pas ce que la précédente vient de poser.
     prefixe: str = ""
+    # Vrai quand le moteur reçoit son port sur SA ligne de commande. Le motif
+    # qui le désigne s'y borne alors : deux serveurs du même moteur sur deux
+    # ports ne se confondent pas, ni à l'arrêt ni à la sonde.
+    port_au_lancement: bool = False
 
     @property
     def binaires(self) -> tuple[str, ...]:
@@ -172,6 +176,7 @@ MOTEURS: dict[str, Moteur] = {
         binaire="llama",
         alias=("llama-server",),
         prefixe='PATH="$HOME/.local/bin:$PATH"; ',
+        port_au_lancement=True,
     ),
     "localai": Moteur(
         cle="localai",
@@ -202,6 +207,7 @@ MOTEURS: dict[str, Moteur] = {
         prefixe='PATH="$HOME/.venv.mlx/bin:$PATH"; ',
         plateforme="Darwin",
         modele_avant_service=True,
+        port_au_lancement=True,
     ),
     "vllm": Moteur(
         cle="vllm",
@@ -211,9 +217,22 @@ MOTEURS: dict[str, Moteur] = {
         chemin="/v1",
         # Apertus y est entré avant la sortie publique du modèle.
         version_min="0.10.2",
-        version_cmd="python3 -c 'import vllm; print(vllm.__version__)'",
+        # Sous le préfixe, « python3 » est celui de l'environnement du
+        # moteur : la métadonnée du paquet se lit sans importer la pile
+        # d'apprentissage profond, qui coûte plusieurs secondes. Une
+        # installation par pipx n'expose pas ce python, d'où le repli sur le
+        # binaire lui-même.
+        version_cmd=(
+            "python3 -c 'import importlib.metadata as m;"
+            ' print(m.version("vllm"))\' 2>/dev/null || vllm --version'
+        ),
         version_regex=r"(\d+\.\d+\.\d+)",
         binaire="vllm",
+        # L'environnement que pose `_installe_vllm`, puis le répertoire d'un
+        # installateur par compte : la présence, la version et le service
+        # trouvent ainsi le même binaire.
+        prefixe='PATH="$HOME/.venv.vllm/bin:$HOME/.local/bin:$PATH"; ',
+        port_au_lancement=True,
     ),
 }
 
@@ -523,6 +542,100 @@ _INSTALLE = {
 }
 
 
+# Les lignes que les commandes impriment SUR LA CIBLE quand elles s'arrêtent
+# pour une raison nommable. Elles restent en anglais et fixes : le rendu plein
+# écran les montre telles quelles, et le rendu texte les reconnaît pour en
+# donner la phrase traduite. Le port suit, après « : » ; après
+# `MARQUE_PORT_PRIS` vient encore « , not » et la référence attendue, parce
+# qu'un autre build d'Apertus sur le port tient aussi la place.
+MARQUE_PORT_PRIS = "apertus: port taken by another model"
+MARQUE_MORT = "apertus: engine died at startup"
+MARQUE_CHARGE = "apertus: engine still loading"
+
+
+def _ere(texte: str) -> str:
+    """`texte` cité pour une expression régulière étendue (pkill, pgrep)."""
+    return "".join("\\" + c if c in ".[]()*+?{}|^$\\" else c for c in texte)
+
+
+def motif_service(moteur_cle: str, reference: str, port: int | None = None) -> str:
+    """Le motif « pgrep -f » / « pkill -f » du service détaché d'un moteur
+    autre qu'Ollama.
+
+    Il nomme la ligne de commande que `_service` lance, référence comprise et
+    bornée par une espace ou la fin : un motif plus court viserait aussi bien
+    un autre moteur — « llama » se lit dans « ollama » — ou le même moteur
+    servant un autre modèle. Sur un moteur qui reçoit son port en argument,
+    `port` borne aussi le port : un second serveur du même modèle, ailleurs,
+    reste hors d'atteinte. Pour MLX, le chemin d'un modèle converti
+    localement arrive développé (« $HOME » remplacé), d'où le préfixe de
+    répertoire admis devant la référence. La première lettre entre crochets
+    empêche le motif de se reconnaître dans la ligne du shell qui le porte.
+    """
+    ref = _ere(reference) + "( |$)"
+    texte = {
+        "llamacpp": f"-hf {ref}",
+        "mlx": rf"mlx_lm\.server --model ([^ ]*/)?{ref}",
+        "localai": f"local-ai run {ref}",
+        "vllm": f"vllm serve {ref}",
+    }[moteur_cle]
+    if port is not None and MOTEURS[moteur_cle].port_au_lancement:
+        texte += f".*--port {int(port)}( |$)"
+    return f"[{texte[0]}]{texte[1:]}"
+
+
+def _catalogue(moteur: Moteur, port: int) -> str:
+    """La commande qui imprime le catalogue servi sur `port`, ou échoue."""
+    return (
+        f"curl -fsS --max-time 5 http://127.0.0.1:{port}{moteur.chemin}/models"
+        " 2>/dev/null"
+    )
+
+
+def _sert_exactement(moteur: Moteur, reference: str, port: int) -> str:
+    """Le test qui répond 0 quand le moteur sert EXACTEMENT `reference`.
+
+    vLLM sert le modèle sous la référence passée en argument, et son
+    catalogue la cite entre guillemets : la chercher avec ses guillemets
+    écarte un autre Apertus comme une référence suffixée.
+    """
+    cite = shlex.quote(f'"{reference}"')
+    return f"{_catalogue(moteur, port)} | grep -qF {cite}"
+
+
+def _service_vllm(moteur: Moteur, modele: Modele, port: int) -> tuple[str, str]:
+    """Le service vLLM, gardé contre les deux relances qui trompent.
+
+    Deux gardes précèdent le lancement, dans cet ordre. NOTRE serveur encore
+    en train de charger n'ouvre pas son port : `pgrep` sur le motif borné le
+    voit, et l'étape sort 0 sans en lancer un second. Un AUTRE serveur qui
+    répond sur le port fait sortir l'étape en erreur, son catalogue imprimé
+    sous `MARQUE_PORT_PRIS`. Le binaire lancé est celui que la présence a
+    trouvé, sous le même préfixe. Le sous-mot « serve » passe par une
+    variable : écrit en clair à côté de la référence, il ferait reconnaître
+    le motif dans la ligne du shell même qui porte ce script.
+    """
+    reference = modele.reference[moteur.cle]
+    motif = motif_service(moteur.cle, reference, port)
+    script = (
+        moteur.prefixe
+        + f"m={shlex.quote(motif)}; "
+        + 'if pgrep -f -- "$m" >/dev/null 2>&1; then '
+        + f'echo "{MARQUE_CHARGE}: {port}"; exit 0; fi; '
+        + f"if c=$({_catalogue(moteur, port)}); then "
+        + f'echo "{MARQUE_PORT_PRIS}: {port}, not {reference}"; '
+        + 'printf "%s\\n" "$c" | head -c 2000; echo; exit 1; fi; '
+        + "s=serve; "
+        + f'nohup vllm "$s" {shlex.quote(reference)} --port {port}'
+        + f" --max-model-len {contexte_utile(modele)}"
+        + ' </dev/null >"$HOME/.apertus-vllm.log" 2>&1 & sleep 5'
+    )
+    return (
+        "sh -c " + shlex.quote(script),
+        "sh -c " + shlex.quote(_sert_exactement(moteur, reference, port)),
+    )
+
+
 def _service(moteur: Moteur, modele: Modele) -> tuple[str, str]:
     """La commande qui met le moteur à écouter, et son test de complétion.
 
@@ -585,13 +698,7 @@ def _service(moteur: Moteur, modele: Modele) -> tuple[str, str]:
             '>"$HOME/.apertus-localai.log" 2>&1 & sleep 3\'',
             f"curl -fsS http://127.0.0.1:{moteur.port}/readyz >/dev/null",
         )
-    return (
-        'sh -c \'nohup "$HOME/.venv.vllm/bin/vllm" serve '
-        f"{shlex.quote(reference)} --port {moteur.port} "
-        f"--max-model-len {contexte} "
-        '>"$HOME/.apertus-vllm.log" 2>&1 & sleep 5\'',
-        f"curl -fsS http://127.0.0.1:{moteur.port}/health >/dev/null",
-    )
+    return _service_vllm(moteur, modele, moteur.port)
 
 
 # Nombre de sondes d'attente et délai entre deux, pour un moteur qui tire le
@@ -652,6 +759,8 @@ def _tirer(moteur: Moteur, modele: Modele) -> tuple[str, str]:
                 + '"'
             ),
         )
+    if moteur.cle == "vllm":
+        return _tirer_vllm(moteur, modele, moteur.port)
     atteste = (
         f"curl -fsS http://127.0.0.1:{moteur.port}{moteur.chemin}/models"
         " 2>/dev/null | grep -qi apertus"
@@ -661,6 +770,39 @@ def _tirer(moteur: Moteur, modele: Modele) -> tuple[str, str]:
         f"{atteste} && exit 0; sleep {ATTENTE_DELAI}; done; exit 1"
     )
     return ("sh -c " + shlex.quote(attente), "sh -c " + shlex.quote(atteste))
+
+
+def _tirer_vllm(moteur: Moteur, modele: Modele, port: int) -> tuple[str, str]:
+    """L'attente de vLLM, qui exige la référence EXACTE et s'arrête tôt.
+
+    vLLM n'ouvre son port qu'une fois le modèle chargé : un catalogue qui
+    répond SANS la référence vient donc d'un autre serveur, et l'attente
+    sort 2 sous `MARQUE_PORT_PRIS` au lieu de patienter dix minutes. Un
+    serveur dont le processus a disparu ne répondra jamais : l'attente sort
+    3 sous `MARQUE_MORT`, suivie de la fin de son journal, qui porte la
+    cause. Sans `pgrep` sur la cible, ce second contrôle se tait plutôt que
+    de déclarer mort un serveur vivant.
+    """
+    reference = modele.reference[moteur.cle]
+    motif = motif_service(moteur.cle, reference, port)
+    cite = shlex.quote(f'"{reference}"')
+    attente = (
+        f"m={shlex.quote(motif)}; r={cite}; "
+        f"for _ in $(seq 1 {ATTENTE_SONDES}); do "
+        f"if c=$({_catalogue(moteur, port)}); then "
+        'printf "%s" "$c" | grep -qF "$r" && exit 0; '
+        f'echo "{MARQUE_PORT_PRIS}: {port}, not {reference}"; '
+        'printf "%s\\n" "$c" | head -c 2000; echo; exit 2; fi; '
+        "if command -v pgrep >/dev/null 2>&1"
+        ' && ! pgrep -f -- "$m" >/dev/null 2>&1; then '
+        f'echo "{MARQUE_MORT}: {port}"; '
+        'tail -n 20 "$HOME/.apertus-vllm.log" 2>/dev/null; exit 3; fi; '
+        f"sleep {ATTENTE_DELAI}; done; exit 1"
+    )
+    return (
+        "sh -c " + shlex.quote(attente),
+        "sh -c " + shlex.quote(_sert_exactement(moteur, reference, port)),
+    )
 
 
 def _service_et_modele(
@@ -818,8 +960,12 @@ def desinstaller(moteur_cle: str, modele_cle: str, cible: dict) -> list[Etape]:
         retrait = f"ollama rm {shlex.quote(reference)}"
         arret = "sudo systemctl stop ollama 2>/dev/null || pkill -x ollama"
     else:
+        # Le motif borné au moteur, à la référence et au port : un motif nu
+        # arrêterait tous les serveurs du moteur, et « llama » arrêterait
+        # aussi Ollama.
         retrait = "true"
-        arret = f"pkill -f {shlex.quote(moteur.binaire)} || true"
+        motif = motif_service(moteur.cle, reference, moteur.port)
+        arret = f"pkill -f -- {shlex.quote(motif)} || true"
     return [
         Etape(
             cle="retrait",

@@ -24308,6 +24308,14 @@ TRANSLATIONS = {
         "fr": "Cet hôte exige un mot de passe sudo interactif.",
         "en": "This host needs an interactive sudo password.",
     },
+    "Port %s already serves another model, not %s.": {
+        "fr": "Le port %s sert déjà un autre modèle, et non %s.",
+        "en": "Port %s already serves another model, not %s.",
+    },
+    "%s stopped while starting; the end of %s says why.": {
+        "fr": "%s s'est arrêté pendant son démarrage ; la fin de %s dit pourquoi.",
+        "en": "%s stopped while starting; the end of %s says why.",
+    },
     "Distilled Mini - lighter, 4096 tokens only": {
         "fr": "Mini distillé - plus léger, 4096 jetons seulement",
         "en": "Distilled Mini - lighter, 4096 tokens only",

@@ -366,6 +366,12 @@ check the build, not the calendar.
   which makes 24 GB of VRAM the real floor; a 16 GB card wants the
   `RedHatAI/Apertus-8B-Instruct-2509-FP8-dynamic` build instead (9.13 GB,
   Apache-2.0).
+  The menu installs vLLM in `~/.venv.vllm` and looks for it there first, then
+  in `~/.local/bin` (an install by `pipx`): the presence check, the version
+  check and the service all find the same binary. The service and the pull
+  accept only the **exact** model reference listed by `/v1/models`. Another
+  model on the port is named and stops the pull at once, and a vLLM that
+  dies while loading stops it too, with the end of `~/.apertus-vllm.log`.
 
 > ⚠️ **The fused xIELU CUDA kernel is deliberately not installed.** vLLM
 > suggests installing it from a source repository that carries **no LICENSE
@@ -456,6 +462,13 @@ puis Metal, puis SYCL/Intel. Une cible Intel Arc exige donc bien plus que
   poids font 16,11 Go, ce qui fait de 24 Go de VRAM le vrai plancher ; une
   carte de 16 Go veut plutôt la version
   `RedHatAI/Apertus-8B-Instruct-2509-FP8-dynamic` (9,13 Go, Apache-2.0).
+  Le menu installe vLLM dans `~/.venv.vllm` et l'y cherche d'abord, puis dans
+  `~/.local/bin` (une installation par `pipx`) : le contrôle de présence,
+  celui de version et le service trouvent le même binaire. Le service et le
+  téléchargement n'acceptent que la référence **exacte** du modèle dans
+  `/v1/models`. Un autre modèle sur le port est nommé et arrête aussitôt le
+  téléchargement, et un vLLM qui meurt en chargeant l'arrête aussi, avec la
+  fin de `~/.apertus-vllm.log`.
 
 > ⚠️ **Le noyau CUDA xIELU fusionné n'est délibérément pas installé.** vLLM
 > suggère de l'installer depuis un dépôt de sources qui ne porte **aucun
@@ -686,6 +699,9 @@ it like any other.
 remove the engine, which may well be serving other models. Because it is
 irreversible, it asks you to **retype the target's name in full** — a "yes" is
 given by reflex, retyping makes you look at which machine you are emptying.
+Outside Ollama, the service is stopped by a pattern bounded to the engine,
+the model reference and the port: another server of the same engine, or an
+Ollama next to a llama.cpp, keeps running.
 
 You can pick how progress is displayed with the `apertus_progress` preference:
 `ask`, `tui` or `cli`. Both renderings describe the same state; the TUI simply
@@ -802,7 +818,9 @@ propose de le retenir comme serveur de l'assistant — après quoi
 **pas** le moteur, qui sert peut-être d'autres modèles. Parce que c'est
 irréversible, il demande de **retaper le nom de la cible en entier** — un
 « oui » se donne par réflexe, le retaper oblige à regarder quelle machine on
-vide.
+vide. Hors d'Ollama, le service s'arrête par un motif borné au moteur, à la
+référence du modèle et au port : un autre serveur du même moteur, ou un
+Ollama voisin d'un llama.cpp, continue de tourner.
 
 L'affichage de la progression se choisit par la préférence
 `apertus_progress` : `ask`, `tui` ou `cli`. Les deux rendus décrivent le même
