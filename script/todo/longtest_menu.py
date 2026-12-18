@@ -14,18 +14,24 @@ scripts durent des heures, et une sortie capturée jusqu'à la fin ne dirait
 rien pendant tout ce temps.
 """
 
+import importlib.util
 import os
+import sys
 
 import click
 
+from script.todo.todo_couleur import retour
 from script.todo.todo_i18n import t
 
 # Les tests longs qui lancent une descente de VM.
 #
 # Seconde copie de `long_test/descente.py::SCRIPTS`, et elle l'est faute de
 # mieux : ce module-ci vit dans script/todo/ et lance les tests longs en
-# sous-processus, sans jamais importer long_test/ — qui traîne avec lui le
-# module Proxmox. Là-bas la liste sert au VERROU, ici au défaire.
+# sous-processus. Il n'importe jamais long_test/ à son CHARGEMENT — un test
+# long traîne avec lui le module Proxmox. Il ne charge un test long qu'à
+# l'appel, quand une question a besoin de son catalogue (`_longtest_module`),
+# et cette liste-ci ne doit coûter aucun chargement. Là-bas la liste sert au
+# VERROU, ici au défaire.
 SCRIPTS_DESCENTE = (
     "deep_proxmox.py",
     "deep_qemu.py",
@@ -52,6 +58,108 @@ class LongTestMenuMixin:
         """Chemin d'un test long, ou "" s'il n'est pas là."""
         chemin = os.path.join(os.getcwd(), LONGTEST_DIR, nom)
         return chemin if os.path.exists(chemin) else ""
+
+    def _longtest_module(self, nom):
+        """Le test long `nom`, chargé comme module, ou None s'il n'est pas là.
+
+        Le chemin est celui de `_longtest_script`, que `_longtest_run`
+        exécute : le catalogue que lit le menu est celui du fichier qui
+        tournera. Le chargement se fait à l'appel, jamais au démarrage du
+        menu, parce qu'il tire descente et le module Proxmox. Une erreur du
+        chargement remonte à l'appelant.
+
+        Un test long ajoute la racine du dépôt et long_test/ en tête de
+        sys.path au chargement ; sys.path est rendu tel qu'il était, pour
+        qu'une question reposée ne l'allonge pas à chaque passage.
+        """
+        chemin = self._longtest_script(nom)
+        if not chemin:
+            return None
+        spec = importlib.util.spec_from_file_location(
+            f"longtest_{os.path.splitext(nom)[0]}", chemin
+        )
+        module = importlib.util.module_from_spec(spec)
+        avant = list(sys.path)
+        try:
+            spec.loader.exec_module(module)
+        finally:
+            sys.path[:] = avant
+        return module
+
+    def _longtest_choisir(self, titre, options):
+        """Une question numérotée, le premier choix par défaut.
+
+        Rend l'indice choisi, ou None sur « 0 », qui ramène en arrière. Une
+        réponse hors de la liste repose la question au lieu de retomber sur
+        le premier choix : ce choix lance souvent le lot entier.
+        """
+        print(f"\n{titre}")
+        for i, libelle in enumerate(options, 1):
+            print(f"  [{i}] {libelle}")
+        print(f"  {retour(t('Back'))}")
+        while True:
+            reponse = click.prompt(t("Choice"), default="1").strip()
+            if reponse == "0":
+                return None
+            if reponse.isdigit() and 1 <= int(reponse) <= len(options):
+                return int(reponse) - 1
+            print(t("Command not found !"))
+
+    def _longtest_cible(self, nom, a_blanc, titre, tous, lister):
+        """Les arguments qui ciblent tout le test long ou une seule cible.
+
+        `lister(module)` rend les cibles du test, [(arguments, libellé)], lues
+        dans le script lui-même et jamais recopiées. Le choix [1], par
+        défaut, est le lot entier et rend "" ; les suivants rendent les
+        arguments de leur cible. Pour une seule cible et une vraie course
+        (`a_blanc` faux), « --garder » s'ajoute sur un oui explicite ; il
+        n'est jamais offert pour le lot entier, dont les VM gardées
+        s'empileraient.
+
+        Rend None quand l'opérateur renonce, ou quand le script manque ou
+        ne se charge pas : le menu ne retombe alors jamais sur le lot
+        entier, qui créerait toutes les VM à la place d'une.
+        """
+        try:
+            module = self._longtest_module(nom)
+        except Exception as erreur:  # noqa: BLE001 - un script illisible
+            print(f"  ✗ {t('Cannot read the long test:')} {erreur}")
+            return None
+        if module is None:
+            print(f"  ✗ {t('Script not found:')} {LONGTEST_DIR}/{nom}")
+            return None
+        cibles = lister(module)
+        choix = self._longtest_choisir(
+            titre,
+            [f"{t(tous)} ({len(cibles)})"] + [libelle for _a, libelle in cibles],
+        )
+        if choix is None:
+            return None
+        if choix == 0:
+            return ""
+        args = cibles[choix - 1][0]
+        if not a_blanc and self._is_yes(
+            input(t("Keep the VM after its verdict? (y/N): "))
+        ):
+            args += " --garder"
+        return args
+
+    @staticmethod
+    def _longtest_systemes_erplibre_home(module):
+        """Les systèmes du test ERPLibre Home, dans l'ordre de sa MATRICE.
+
+        Chaque cible est « --only <distro:version> », la clé que `plan()`
+        du script accepte ; le libellé porte la version de GNOME attendue
+        et dit si la distribution est roulante.
+        """
+        cibles = []
+        for entree in module.MATRICE:
+            cle = module.cle(entree)
+            libelle = f"{cle}  GNOME {entree['gnome_attendu']}"
+            if entree.get("roulante"):
+                libelle += f" · {t('rolling')}"
+            cibles.append((f"--only {cle}", libelle))
+        return cibles
 
     # Ce qui ne crée aucune machine : un plan, un rapport, une liste. Ces
     # commandes-là ne méritent pas de question — une invite qu'on apprend à
@@ -92,6 +200,23 @@ class LongTestMenuMixin:
             return (
                 "This creates nine VMs one after the other (development, then production with nginx, on Debian and on Arch; then on Debian: Odoo servers on one coturn with three throwaway Odoo 18 databases on this machine, coturn and ntfy in containers under Docker, Podman and rootless Podman, and a migration from packages to containers with one more Odoo database) and installs coturn and ntfy on them. call_infra.py --scenario dev, prod, odoo, conteneur or migration runs only one, --moteur only one engine.",
                 "Run the call infrastructure test?",
+            )
+        if nom == "install_erplibre_home.py" and "--detruire" not in (args or ""):
+            # « --only » ne nomme qu'un système : une VM au lieu d'une par
+            # système, et « --garder » la laisse debout après son verdict.
+            if "--only" in (args or ""):
+                if "--garder" in args:
+                    return (
+                        "This creates one desktop VM for the chosen system, installs ERPLibre Home on it and leaves it running until undone.",
+                        "Run the ERPLibre Home test on this system?",
+                    )
+                return (
+                    "This creates one desktop VM for the chosen system and installs ERPLibre Home on it.",
+                    "Run the ERPLibre Home test on this system?",
+                )
+            return (
+                "This creates one desktop VM per supported system, one after another, installs ERPLibre Home on each and takes hours.",
+                "Run the ERPLibre Home test on every system?",
             )
         if "--detruire" in (args or ""):
             return (
@@ -149,10 +274,14 @@ class LongTestMenuMixin:
             {"prompt_description": t("ERPLibre on NixOS: run it")},
             {
                 "prompt_description": t(
-                    "ERPLibre Home on every distribution: plan only (dry-run)"
+                    "ERPLibre Home on one or every distribution: plan only (dry-run)"
                 )
             },
-            {"prompt_description": t("ERPLibre Home on every distribution: run it")},
+            {
+                "prompt_description": t(
+                    "ERPLibre Home on one or every distribution: run it"
+                )
+            },
             {"prompt_description": t("Undo what the descent created")},
             {
                 "prompt_description": t(
@@ -195,7 +324,8 @@ class LongTestMenuMixin:
             "7": "--hors-ligne",
         }
         # ERPLibre Home non plus : une VM par système, ni profondeur ni hôte
-        # de départ. Sa table est interrogée avant celle des piles.
+        # de départ. Sa table est interrogée avant celle des piles, et le
+        # système est demandé d'abord : tous, par défaut, ou un seul.
         erplibre_home = {
             "10": "--dry-run",
             "11": "",
@@ -262,7 +392,18 @@ class LongTestMenuMixin:
                 self._longtest_run("call_infra.py", call_infra[status])
                 continue
             if status in erplibre_home:
-                self._longtest_run("install_erplibre_home.py", erplibre_home[status])
+                cible = self._longtest_cible(
+                    "install_erplibre_home.py",
+                    erplibre_home[status] == "--dry-run",
+                    t("Which system?"),
+                    "Every system, one after another",
+                    self._longtest_systemes_erplibre_home,
+                )
+                if cible is not None:
+                    self._longtest_run(
+                        "install_erplibre_home.py",
+                        f"{cible} {erplibre_home[status]}".strip(),
+                    )
                 continue
             if status in usb:
                 self._longtest_run("usb_passthrough.py", usb[status])

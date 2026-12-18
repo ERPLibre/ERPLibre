@@ -504,6 +504,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `private/` is versioned on a private repository only, never pushed to the public ERPLibre repository. `private/noms_interdits.txt` lists, one per line, the customer, database, VM and host names that `script/analyse/check_comment_hygiene.py` reports in comments and the `commit-msg` hook refuses in a commit message
 - The skill `erplibre-commands` covers work on the code; restoring a database, a customer's private project, and the Google Repo repositories and manifests are in `erplibre-database`, `erplibre-private-project` and `erplibre-git-repo`
 - Every tracked shell script, a library only loaded by `source` included, starts with `#!/usr/bin/env bash`: `test/test_shell_shebang.py` refuses any other first line (`#!/bin/bash`, `#!/bin/sh`, a `# shellcheck shell=bash` directive) on the list ShellCheck checks, and the four scripts that still used `#!/bin/bash` now use it
+- TODO › Execute › Test › Long tests › ERPLibre Home on one or every distribution (`[10]`, `[11]`, renamed from « on every distribution ») asks which system first, read from `long_test/install_erplibre_home.py` itself: Enter keeps every system, as before; a number runs that system alone with `--only <distro:version>`. A real run of one system then offers `--garder`, No by default; the whole matrix never does, its kept VMs would pile up. An answer outside the list asks again, `0` goes back, and a script that cannot be read cancels instead of running every system
 
 ## Fixed
 

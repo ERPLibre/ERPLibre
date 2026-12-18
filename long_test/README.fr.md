@@ -366,7 +366,9 @@ l'exception nftables d'une VM `--cache-bypass`. Sans la socket, chaque
 une VM survit à son défaire, même après `sudo -v` quand sudo est requis, la
 course s'arrête, marque les systèmes restants
 `FAILED(previous-vm-still-up)` et rend 1 ; `--detruire` la défait. `--garder` laisse chaque VM tourner, 4 Gio chacune :
-l'associer à `--only`.
+l'associer à `--only`. Le menu des tests longs demande d'abord le système :
+Entrée les garde tous, un numéro lance celui-là avec `--only`, et seule une
+vraie course d'un seul système propose `--garder`.
 
 Le rapport porte une ligne par système, avec la version de GNOME attendue et
 celle mesurée : c'est d'après ces lignes que la matrice du script se
