@@ -1334,6 +1334,7 @@ class TODO(
         "_apertus_cible": "Target",
         "_apertus_moteur": "Engine",
         "_apertus_modele": "Model",
+        "_apertus_choisir": "Model",
         "_apertus_reprise": "Resume",
         "_llm_reprendre": "Conversations",
         "_llm_dossier": "Folder",

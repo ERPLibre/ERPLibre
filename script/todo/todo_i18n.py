@@ -23437,6 +23437,29 @@ TRANSLATIONS = {
         "fr": "L'installer maintenant ? (o/n)",
         "en": "Install it now? (y/n)",
     },
+    "Nothing answers on %s.": {
+        "fr": "Rien ne répond sur %s.",
+        "en": "Nothing answers on %s.",
+    },
+    "A remote engine that listens only on its own 127.0.0.1"
+    " cannot be reached from here.": {
+        "fr": "Un moteur distant qui n'écoute que sur son propre 127.0.0.1"
+        " ne se joint pas d'ici.",
+        "en": "A remote engine that listens only on its own 127.0.0.1"
+        " cannot be reached from here.",
+    },
+    "A server": {
+        "fr": "Un serveur",
+        "en": "A server",
+    },
+    "%s answers on %s, without any Apertus model.": {
+        "fr": "%s répond sur %s, sans aucun modèle Apertus.",
+        "en": "%s answers on %s, without any Apertus model.",
+    },
+    "%s is not on this server. Which Apertus model?": {
+        "fr": "%s n'est pas sur ce serveur. Quel modèle Apertus ?",
+        "en": "%s is not on this server. Which Apertus model?",
+    },
     "Installing again fetches the latest version.": {
         "fr": "Le réinstaller tire sa dernière version.",
         "en": "Installing again fetches the latest version.",

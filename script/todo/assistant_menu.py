@@ -35,6 +35,7 @@ défilement piloté.
 
 from __future__ import annotations
 
+import collections
 import json
 import os
 import subprocess
@@ -4588,7 +4589,7 @@ class AssistantMenuMixin:
                 self._apertus_modele,
                 self._apertus_installer,
                 self._apertus_verifier,
-                self._llm_conversation,
+                self._apertus_discuter,
                 self._apertus_desinstaller,
             ]
             try:
@@ -5106,6 +5107,175 @@ class AssistantMenuMixin:
             return
         print(f"✅ {empreinte.software} — {hote}:{moteur.port}")
         self._llm_probe_and_keep([hote])
+
+    def _apertus_discuter(self):
+        """Entrée « Discuter avec le modèle » : Apertus, et nul autre serveur.
+
+        La conversation générale parle au serveur courant du menu des
+        serveurs LLM, qui peut servir un autre logiciel et un autre modèle.
+        Le serveur se construit donc ici, depuis la cible et le moteur
+        choisis, et devient le serveur courant pour le reste de la session.
+        Une cible qui ne sert aucun Apertus propose l'installation, jamais
+        un repli vers un autre serveur.
+        """
+        serveur = self._apertus_serveur(proposer=True)
+        if serveur is None:
+            return
+        self._llm_state()["serveur"] = serveur
+        self._llm_conversation()
+
+    def _apertus_serveur(self, proposer):
+        """Le serveur Apertus de la cible, son modèle choisi. `None` sinon.
+
+        Une cible retenue au registre avec le même logiciel garde sa fiche,
+        seul son modèle change. `proposer` offre l'installation quand rien ne
+        sert Apertus ; le second passage, après l'installation, ne la
+        propose plus.
+        """
+        from script.todo.assistant import apertus as apt
+
+        state = self._apertus_state()
+        cible = state["cible"]
+        moteur = apt.MOTEURS[state["moteur"]]
+        hote = cible["host"]
+        adresse = f"{hote}:{moteur.port}"
+        corps = llm_fp.collect(hote, moteur.port, budget=2.0)
+        empreinte = (
+            llm_fp.identify(corps, port=moteur.port, host=hote) if corps else None
+        )
+        presents = self._apertus_presents(
+            empreinte.models if empreinte else (), moteur.cle
+        )
+        if not presents:
+            if empreinte is None:
+                print(f"{MARQUE['no']} {t('Nothing answers on %s.') % adresse}")
+                if cible.get("kind") != "local":
+                    print(
+                        "   "
+                        + t(
+                            "A remote engine that listens only on its own"
+                            " 127.0.0.1 cannot be reached from here."
+                        )
+                    )
+            else:
+                logiciel = empreinte.software or t("A server")
+                dit = t("%s answers on %s, without any Apertus model.") % (
+                    logiciel,
+                    adresse,
+                )
+                print(f"{MARQUE['no']} {dit}")
+            if not proposer:
+                return None
+            try:
+                reponse = click.prompt(t("Install it now? (y/n)"), default="n")
+            except (KeyboardInterrupt, click.exceptions.Abort):
+                print()
+                return None
+            if not self._is_yes(reponse):
+                return None
+            self._apertus_installer()
+            return self._apertus_serveur(proposer=False)
+        modele = self._apertus_choisir(presents)
+        if not modele:
+            return None
+        connus = llm_servers.load(get_config=self._llm_get_config)
+        logiciel = empreinte.software or moteur.cle
+        # Le logiciel compte autant que l'adresse : plusieurs moteurs se
+        # partagent le port 8080, et une fiche d'un autre logiciel garderait
+        # sa racine d'API et sa clé du coffre.
+        fiche = next(
+            (
+                s
+                for s in connus
+                if (s.host, s.port, s.software) == (hote, moteur.port, logiciel)
+            ),
+            None,
+        )
+        if fiche is not None:
+            return replace(fiche, model=modele)
+        return llm_servers.Server(
+            handle="",
+            label="Apertus",
+            host=hote,
+            port=moteur.port,
+            software=logiciel,
+            model=modele,
+            hosting=llm_caps.classify_hosting(hote),
+            secret_ref="",
+        )
+
+    @staticmethod
+    def _apertus_presents(catalogue, moteur_cle):
+        """Les noms Apertus d'un catalogue, tels qu'il faut les demander.
+
+        Un nom se reconnaît à « apertus », casse ignorée : c'est ce que
+        l'installation atteste sur les moteurs autres qu'Ollama. Sous MLX, le
+        dépôt source d'une conversion figure au catalogue, qui lit le cache
+        Hugging Face, alors que le moteur sert le répertoire converti : la
+        source se remplace par la référence convertie, celle que l'étape
+        « repondre » de l'installation interroge.
+        """
+        from script.todo.assistant import apertus as apt
+
+        converti = {}
+        if moteur_cle == "mlx":
+            converti = {
+                m.mlx_source.lower(): m.reference["mlx"]
+                for m in apt.MODELES.values()
+                if m.mlx_source
+            }
+        presents = []
+        for nom in catalogue:
+            if "apertus" not in nom.lower():
+                continue
+            nom = converti.get(nom.lower(), nom)
+            if nom not in presents:
+                presents.append(nom)
+        return presents
+
+    def _apertus_choisir(self, presents):
+        """Le modèle servi à qui parler. Chaîne vide si on renonce.
+
+        Celui choisi en « Modèle » est pris sans question quand le serveur le
+        sert. Sinon la liste des Apertus présents se pose, même réduite à un
+        seul : elle apprend que ce n'est pas le modèle choisi qui répondra.
+        """
+        from script.todo.assistant import apertus as apt
+
+        state = self._apertus_state()
+        moteur_cle = state["moteur"]
+        voulu = apt.MODELES[state["modele"]]
+        reference = voulu.reference.get(moteur_cle, "").lower()
+        for nom in presents:
+            if nom.lower() == reference:
+                return nom
+        # Un nom de modèle ne s'affiche que s'il désigne une seule entrée du
+        # catalogue : sous vLLM, les deux quantifications du 8B partagent un
+        # dépôt, et le nom brut dit alors mieux ce qui est servi.
+        par_reference = collections.defaultdict(list)
+        for m in apt.MODELES.values():
+            par_reference[m.reference.get(moteur_cle, "").lower()].append(m.nom)
+        noms = {ref: n[0] for ref, n in par_reference.items() if len(n) == 1}
+        print(t("%s is not on this server. Which Apertus model?") % voulu.nom)
+        choices = [
+            {"prompt_description": noms.get(nom.lower(), nom)} for nom in presents
+        ]
+        try:
+            status = click.prompt(self.fill_help_info(choices))
+        except (KeyboardInterrupt, click.exceptions.Abort):
+            print()
+            return ""
+        print()
+        if status == "0":
+            return ""
+        try:
+            rang = int(status)
+        except ValueError:
+            rang = 0
+        if 1 <= rang <= len(presents):
+            return presents[rang - 1]
+        print(t("Command not found !"))
+        return ""
 
     def _apertus_desinstaller(self):
         """Retirer le modèle et arrêter le service. Le moteur reste posé.
