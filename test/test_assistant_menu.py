@@ -3616,5 +3616,263 @@ class UnServeurQuiNeFaitRienTourner(unittest.TestCase):
         )
 
 
+class AiderSousAgents(unittest.TestCase):
+    """Aider : son menu, le serveur vers lequel il part, et ce qui se lance.
+
+    `_harnais_lancer` est remplacé : rien ne part, et ce qu'il reçoit dit la
+    ligne de commande et l'environnement qu'Aider aurait eus.
+    """
+
+    def _serveur(self, **champs):
+        from script.todo.assistant import servers as llm_servers
+
+        base = dict(
+            handle="server-1",
+            label="essai",
+            host="127.0.0.1",
+            port=18001,
+            software="vllm",
+            model="qwen",
+            hosting="loopback",
+            secret_ref="",
+        )
+        base.update(champs)
+        return llm_servers.Server(**base)
+
+    def _lancer(self, methode, serveur, reponses=(), confirmes=(), **remplacements):
+        """Rend (lancements, sortie) après `methode` sur `serveur`.
+
+        `confirmes` simule les tiers déjà retapés pour la conversation."""
+        import io
+        from contextlib import redirect_stdout
+
+        from script.todo.todo import TODO
+
+        todo = TODO()
+        todo._llm_state()["serveur"] = serveur
+        todo._llm_state()["confirmes"].update(confirmes)
+        lances = []
+        reponses = list(reponses)
+        sortie = io.StringIO()
+        gardes = {
+            "_llm_runs_nothing": False,
+            "_llm_openai_key": "cle-openai",
+            "_llm_server_token": "cle-du-serveur",
+        }
+        gardes.update(remplacements)
+        with (
+            patch.object(
+                TODO,
+                "_harnais_lancer",
+                staticmethod(lambda argv, env=None: lances.append((argv, env))),
+            ),
+            patch.object(TODO, "_llm_current", lambda self: serveur),
+            patch.object(
+                TODO, "_llm_runs_nothing", lambda self, s: gardes["_llm_runs_nothing"]
+            ),
+            patch.object(
+                TODO, "_llm_openai_key", lambda self: gardes["_llm_openai_key"]
+            ),
+            patch.object(
+                TODO,
+                "_llm_server_token",
+                lambda self, s: gardes["_llm_server_token"],
+            ),
+            patch("click.prompt", side_effect=lambda *a, **k: reponses.pop(0)),
+            redirect_stdout(sortie),
+        ):
+            getattr(todo, methode)()
+        self.assertEqual([], reponses)
+        return lances, sortie.getvalue()
+
+    def test_lancer_part_vers_le_serveur_en_usage(self):
+        lances, sortie = self._lancer("_aider_lancer", self._serveur())
+        ((argv, env),) = lances
+        self.assertEqual("aider", argv[0])
+        self.assertIn("--no-auto-commits", argv)
+        self.assertEqual(
+            "http://127.0.0.1:18001/v1", argv[argv.index("--openai-api-base") + 1]
+        )
+        self.assertEqual("openai/qwen", argv[argv.index("--model") + 1])
+        self.assertIn("--git-commit-verify", argv)
+        self.assertEqual("sans-cle", env["OPENAI_API_KEY"])
+        self.assertEqual("sans-cle", env["AIDER_OPENAI_API_KEY"])
+
+    def test_sans_serveur_sa_propre_configuration_demande_un_oui(self):
+        lances, sortie = self._lancer("_aider_lancer", None, reponses=["o"])
+        ((argv, env),) = lances
+        self.assertNotIn("--openai-api-base", argv)
+        self.assertIsNone(env)
+        self.assertIn(
+            t("No LLM server chosen: Aider uses its own configuration."), sortie
+        )
+        lances, _ = self._lancer("_aider_lancer", None, reponses=[""])
+        self.assertEqual([], lances)
+
+    def test_chaque_serveur_recoit_sa_propre_cle_et_jamais_une_autre(self):
+        for reference, attendue in (
+            ("kdbx:jeton-du-lan", "cle-du-serveur"),
+            ("kdbx", "cle-openai"),
+            ("", "sans-cle"),
+        ):
+            with self.subTest(reference=reference):
+                lances, _ = self._lancer(
+                    "_aider_lancer", self._serveur(secret_ref=reference)
+                )
+                self.assertEqual(attendue, lances[0][1]["OPENAI_API_KEY"])
+
+    def test_un_tiers_se_retape_a_chaque_lancement(self):
+        """Une confirmation gardée par la conversation ne vaut pas pour
+        Aider, qui envoie aussi une carte du dépôt."""
+        tiers = self._serveur(host="api.exemple.invalid", hosting="global")
+        lances, sortie = self._lancer(
+            "_aider_lancer", tiers, reponses=["autre"], confirmes={tiers.host}
+        )
+        self.assertEqual([], lances)
+        self.assertIn(
+            t("Aider sends this third party a map of this repository."), sortie
+        )
+        lances, _ = self._lancer(
+            "_aider_lancer", tiers, reponses=[tiers.host], confirmes={tiers.host}
+        )
+        self.assertEqual(1, len(lances))
+
+    def test_le_libelle_et_le_lancement_designent_le_meme_serveur(self):
+        from script.todo.todo import TODO
+
+        todo = TODO()
+        todo._llm_state()["serveur"] = self._serveur(model="")
+        self.assertIn(t("no model chosen"), todo._aider_destination())
+        self.assertNotIn(t("its own configuration"), todo._aider_destination())
+
+    def test_rien_ne_part_quand_une_garde_refuse(self):
+        lances, _ = self._lancer(
+            "_aider_lancer", self._serveur(), _llm_runs_nothing=True
+        )
+        self.assertEqual([], lances)
+        lances, sortie = self._lancer("_aider_lancer", self._serveur(model=""))
+        self.assertEqual([], lances)
+        self.assertIn(t("This server has no model chosen yet."), sortie)
+
+    def test_une_question_part_en_mode_ask(self):
+        lances, _ = self._lancer(
+            "_aider_question", self._serveur(), reponses=["que fait todo.py ?"]
+        )
+        ((argv, _),) = lances
+        self.assertEqual("ask", argv[argv.index("--chat-mode") + 1])
+        self.assertEqual("que fait todo.py ?", argv[argv.index("--message") + 1])
+
+    def test_une_question_vide_ne_lance_rien(self):
+        lances, _ = self._lancer("_aider_question", self._serveur(), reponses=[""])
+        self.assertEqual([], lances)
+
+    def test_l_historique_absent_le_dit(self):
+        import tempfile
+
+        from script.todo.todo import TODO
+
+        with (
+            tempfile.TemporaryDirectory() as depot,
+            patch.object(TODO, "_agents_racine", staticmethod(lambda: depot)),
+        ):
+            _, sortie = self._lancer("_aider_historique", None)
+        self.assertIn(t("Aider has no history in this repository yet."), sortie)
+
+    def test_l_entree_aider_des_agents_ouvre_son_menu(self):
+        from script.todo.assistant.harness import registre as reg
+        from script.todo.todo import TODO
+
+        aider = next(h for h in reg.HARNAIS if h.cle == "aider")
+        etat = reg.Etat(harnais=aider, chemin="/opt/outils/aider")
+        with patch.object(TODO, "_aider_menu") as menu:
+            TODO()._harnais_ouvrir(etat)
+        menu.assert_called_once_with()
+
+
+class LesAutresHarnaisSeLancent(unittest.TestCase):
+    """« Autres harnais » : un installé se lance tel quel, un absent propose
+    sa pose."""
+
+    def _etat(self, cle, chemin):
+        from script.todo.assistant.harness import registre as reg
+
+        harnais = next(h for h in reg.HARNAIS if h.cle == cle)
+        return reg.Etat(harnais=harnais, chemin=chemin)
+
+    def test_un_installe_se_lance_par_son_chemin(self):
+        from script.todo.todo import TODO
+
+        with (
+            patch.object(TODO, "_harnais_lancer") as lancer,
+            patch.object(TODO, "_harnais_poser") as poser,
+            patch("builtins.print"),
+        ):
+            TODO()._harnais_autre_ouvrir(self._etat("goose", "/opt/outils/goose"))
+        lancer.assert_called_once_with(["/opt/outils/goose"])
+        poser.assert_not_called()
+
+    def test_un_absent_propose_sa_pose(self):
+        from script.todo.todo import TODO
+
+        with (
+            patch.object(TODO, "_harnais_lancer") as lancer,
+            patch.object(TODO, "_harnais_poser") as poser,
+            patch("builtins.print"),
+        ):
+            TODO()._harnais_autre_ouvrir(self._etat("codex", ""))
+        lancer.assert_not_called()
+        poser.assert_called_once()
+
+    def test_la_ligne_separe_installe_et_absent(self):
+        from script.todo.todo import TODO
+
+        installe = TODO._harnais_autre_libelle(self._etat("goose", "/opt/outils/goose"))
+        absent = TODO._harnais_autre_libelle(self._etat("codex", ""))
+        self.assertTrue(installe.startswith("✅"))
+        self.assertIn(
+            t("installed, launched as is: no screen of this menu drives it yet"),
+            installe,
+        )
+        self.assertTrue(absent.startswith("⛔"))
+
+    def test_le_lancement_rend_le_terminal_a_la_racine_du_depot(self):
+        import signal
+        from unittest.mock import MagicMock
+
+        from script.todo.system_io_menu import _sans_signal
+        from script.todo.todo import TODO
+
+        avant = signal.getsignal(signal.SIGINT)
+        pendant = []
+
+        def lancer(*a, **kw):
+            pendant.append(signal.getsignal(signal.SIGINT))
+            return MagicMock(returncode=0)
+
+        with patch("subprocess.run", side_effect=lancer) as run:
+            code = TODO._harnais_lancer(["aider"], {"OPENAI_API_KEY": "x"})
+        self.assertEqual(0, code)
+        # Ctrl+C revient au harnais seul : subprocess.run ne le tue pas, et
+        # le menu reprend son gestionnaire ensuite.
+        self.assertEqual([_sans_signal], pendant)
+        self.assertEqual(avant, signal.getsignal(signal.SIGINT))
+        _, kw = run.call_args
+        self.assertEqual(TODO._agents_racine(), kw["cwd"])
+        self.assertEqual("x", kw["env"]["OPENAI_API_KEY"])
+        self.assertIn("PATH", kw["env"])
+        self.assertNotIn("stdout", kw)
+        self.assertNotIn("capture_output", kw)
+
+    def test_un_binaire_qui_ne_se_lance_pas_le_dit(self):
+        from script.todo.todo import TODO
+
+        with (
+            patch("subprocess.run", side_effect=FileNotFoundError("absent")),
+            patch("builtins.print") as dit,
+        ):
+            self.assertIsNone(TODO._harnais_lancer(["/opt/outils/rien"]))
+        self.assertIn("/opt/outils/rien", str(dit.call_args))
+
+
 if __name__ == "__main__":
     unittest.main()

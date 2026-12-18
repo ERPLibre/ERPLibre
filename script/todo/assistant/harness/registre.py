@@ -33,7 +33,7 @@ NON_VERIFIE = "non_verifie"
 # chaîne anglaise, et `t()` rend une clé inconnue inchangée.
 SANS_BINAIRE = "binary not found"
 SANS_MAISON = "binary found, its configuration directory is not"
-SANS_ADAPTATEUR = "no adapter measured against this software yet"
+SANS_ADAPTATEUR = "installed, launched as is: no screen of this menu drives it yet"
 
 # Les actions qu'un harnais peut accepter. Un adaptateur les déclare ; le menu
 # n'offre que ce qui est déclaré.
@@ -41,6 +41,8 @@ LISTER = "lister"
 QUESTION = "question"
 REPRENDRE = "reprendre"
 ARRIERE_PLAN = "arriere_plan"
+LANCER = "lancer"
+HISTORIQUE = "historique"
 
 
 @dataclass(frozen=True)
@@ -67,9 +69,11 @@ class Harnais:
     actions: tuple[str, ...] = ()
 
 
-# Les harnais que ce dépôt connaît de nom. `verifie` marque ceux dont un
-# adaptateur pilote les séances : Claude Code et Open Code. Leur pose est dans
-# `dev_tools.AGENTS`, celle des autres dans `dev_tools.AGENTS_AUTRES`.
+# Les harnais que ce dépôt connaît de nom. `verifie` marque ceux qu'un
+# adaptateur pilote : Claude Code, Open Code et Aider. La pose des deux
+# premiers est dans `dev_tools.AGENTS`, que le déploiement de VM offre ;
+# celle des autres dans `dev_tools.AGENTS_AUTRES`. Un harnais sans adaptateur
+# se lance tel quel depuis « Autres harnais… ».
 #
 # Les répertoires de configuration : « ~/.claude » est lu par le paquet,
 # « ~/.local/share/opencode » par l'adaptateur d'Open Code, et « ~/.hermes »
@@ -108,7 +112,16 @@ HARNAIS: tuple[Harnais, ...] = (
     ),
     Harnais(cle="codex", nom="Codex", icone="📐", binaire="codex"),
     Harnais(cle="gemini", nom="Gemini CLI", icone="💎", binaire="gemini"),
-    Harnais(cle="aider", nom="Aider", icone="🔩", binaire="aider"),
+    # Aider n'a pas de répertoire de séances : son historique vit dans le
+    # dépôt où il tourne (`harness/aider.py`).
+    Harnais(
+        cle="aider",
+        nom="Aider",
+        icone="🔩",
+        binaire="aider",
+        verifie=True,
+        actions=(LANCER, QUESTION, HISTORIQUE),
+    ),
     Harnais(cle="goose", nom="Goose", icone="🦆", binaire="goose"),
 )
 

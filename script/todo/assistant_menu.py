@@ -861,7 +861,226 @@ class AssistantMenuMixin:
         if etat.harnais.cle == "opencode":
             self.prompt_opencode_seances()
             return
+        if etat.harnais.cle == "aider":
+            self._aider_menu()
+            return
         print(f"{MARQUE['no']} {t(reg.SANS_ADAPTATEUR)}")
+
+    @staticmethod
+    def _harnais_lancer(argv, env=None):
+        """Lancer un harnais dans CE terminal, à la racine du dépôt.
+
+        Le terminal lui est rendu tel quel — entrée, sortie, signaux — parce
+        qu'un harnais est interactif : une sortie capturée le laisserait
+        attendre une frappe qu'aucun écran ne montre. `env` s'AJOUTE à
+        l'environnement courant. Rend le code de sortie, ou None quand le
+        binaire ne se lance pas.
+        """
+        import signal
+
+        from script.todo.system_io_menu import _sans_signal
+
+        environnement = {**os.environ, **env} if env else None
+        # Ctrl+C revient au harnais seul. Sans ce gestionnaire, le menu le
+        # reçoit aussi et subprocess.run tue l'enfant par SIGKILL un quart de
+        # seconde plus tard, là où Aider, au premier Ctrl+C, ne fait
+        # qu'interrompre la réponse en cours.
+        precedent = signal.signal(signal.SIGINT, _sans_signal)
+        try:
+            return subprocess.run(
+                argv,
+                cwd=AssistantMenuMixin._agents_racine(),
+                env=environnement,
+                check=False,
+            ).returncode
+        except OSError as erreur:
+            print(f"{MARQUE['no']} {argv[0]} : {erreur}")
+            return None
+        finally:
+            signal.signal(signal.SIGINT, precedent or signal.default_int_handler)
+
+    def _aider_menu(self):
+        """Aider : le lancer, lui poser une question, relire son historique.
+
+        Les entrées sont écrites en toutes lettres, une méthode sans argument
+        chacune, pour que l'arbre de la télémétrie les relance. Chaque ligne
+        dit le serveur vers lequel Aider partira : celui du menu LLM, ou sa
+        propre configuration quand aucun n'est choisi.
+        """
+        from script.todo.assistant.agents import disque
+        from script.todo.assistant.harness import aider
+
+        print(f"🔩 {t('Aider, the pair programmer in the terminal.')}")
+        while True:
+            vers = self._aider_destination()
+            trace = aider.historique(self._agents_racine())
+            lu = (
+                disque.octets_lisibles(trace[1])
+                if trace
+                else t("none in this repository")
+            )
+            choices = []
+            actions = []
+            for libelle, note, methode in (
+                ("Launch Aider here", vers, self._aider_lancer),
+                (
+                    "Ask Aider a question",
+                    t("ask mode, edits nothing"),
+                    self._aider_question,
+                ),
+                ("Read Aider's history", lu, self._aider_historique),
+            ):
+                choices.append({"prompt_description": f"{t(libelle)}  ({note})"})
+                actions.append(methode)
+            try:
+                status = click.prompt(self.fill_help_info(choices))
+            except (KeyboardInterrupt, click.exceptions.Abort):
+                print()
+                return
+            print()
+            if status == "0":
+                return
+            try:
+                rang = int(status)
+            except ValueError:
+                print(t("Command not found !"))
+                continue
+            if 1 <= rang <= len(actions):
+                actions[rang - 1]()
+            else:
+                print(t("Command not found !"))
+
+    def _aider_destination(self):
+        """Ce que dit la ligne : le serveur LLM en usage, ou la configuration
+        propre d'Aider. Ne sonde rien : l'affichage d'un menu ne frappe pas le
+        réseau, le lancement le fait."""
+        serveur = self._llm_state().get("serveur")
+        if serveur is None:
+            connus = llm_servers.load(get_config=self._llm_get_config)
+            serveur = connus[0] if connus else None
+        if serveur is None:
+            return t("its own configuration")
+        if not serveur.model:
+            return f"{serveur.label} · {t('no model chosen')}"
+        return self._llm_label(serveur)
+
+    def _aider_branche(self):
+        """(arguments, environnement) vers le serveur en usage, ou None.
+
+        Sans serveur choisi, Aider part sur sa propre configuration, après un
+        oui : elle peut viser un fournisseur en nuage. Rend alors ((), None).
+        Rend None — rien ne part — quand le serveur dit ne faire tourner
+        aucun modèle, quand il n'a pas de modèle retenu, ou quand une
+        destination tierce n'est pas retapée.
+
+        Un tiers se retape à CHAQUE lancement, sans profiter de la
+        confirmation que la conversation garde pour la session : Aider
+        n'envoie pas seulement ce qu'on tape, mais une carte des fichiers
+        suivis du dépôt.
+        """
+        from script.todo.assistant.harness import aider
+
+        serveur = self._llm_current()
+        if serveur is None:
+            print(f"   {t('No LLM server chosen: Aider uses its own configuration.')}")
+            print(
+                f"   {t('It may target a cloud provider, with a map of this repository.')}"
+            )
+            if not self._aider_oui(t("Launch it anyway? (y/N)")):
+                return None
+            return (), None
+        if not serveur.model:
+            print(f"{MARQUE['no']} {t('This server has no model chosen yet.')}")
+            print(f"   {t('Choose one in LLM servers, then come back.')}")
+            return None
+        if self._llm_runs_nothing(serveur):
+            return None
+        if serveur.hosting == "global" and not self._aider_retape(serveur):
+            return None
+        cle = self._aider_cle(serveur)
+        arguments, env = aider.branchement(
+            llm_servers.base_url(serveur), serveur.model, cle
+        )
+        print(f"   {t('Aider talks to %s.') % self._llm_label(serveur)}")
+        return arguments, env
+
+    def _aider_cle(self, serveur):
+        """La clé propre au serveur : son entrée du coffre (« kdbx:<titre> »),
+        la clé OpenAI pour le repli `kdbx` nu, sinon aucune. Jamais la clé
+        d'un autre serveur."""
+        reference = (serveur.secret_ref or "").strip()
+        if reference.startswith("kdbx:"):
+            return self._llm_server_token(serveur)
+        if reference == "kdbx":
+            return self._llm_openai_key()
+        return ""
+
+    def _aider_oui(self, question):
+        """Un oui explicite ; Entrée, Ctrl+C et tout le reste valent non."""
+        try:
+            reponse = click.prompt(question, default="n", show_default=False)
+        except (KeyboardInterrupt, click.exceptions.Abort):
+            print()
+            return False
+        return self._is_yes(reponse)
+
+    @staticmethod
+    def _aider_retape(serveur):
+        """L'adresse d'un tiers retapée, pour ce lancement seulement."""
+        print(f"⚠ {t('Aider sends this third party a map of this repository.')}")
+        print(f"   {t('This destination is a third party. Retype it to confirm:')}")
+        try:
+            frappe = click.prompt(serveur.host).strip()
+        except (KeyboardInterrupt, click.exceptions.Abort):
+            print()
+            return False
+        if frappe != serveur.host:
+            print(t("Destination not retyped — nothing was sent."))
+            return False
+        return True
+
+    def _aider_lancer(self):
+        """Aider interactif, à la racine du dépôt, ses commits laissés à
+        l'opérateur (`harness/aider.py`)."""
+        from script.todo.assistant.harness import aider
+
+        branche = self._aider_branche()
+        if branche is None:
+            return
+        arguments, env = branche
+        self._harnais_lancer(aider.argv_lancer("aider", arguments), env)
+
+    def _aider_question(self):
+        """Une question en mode `ask` : Aider répond et ne modifie rien."""
+        from script.todo.assistant.harness import aider
+
+        try:
+            question = click.prompt(
+                t("Question for Aider"), default="", show_default=False
+            ).strip()
+        except (KeyboardInterrupt, click.exceptions.Abort):
+            print()
+            return
+        if not question:
+            return
+        branche = self._aider_branche()
+        if branche is None:
+            return
+        arguments, env = branche
+        self._harnais_lancer(aider.argv_question("aider", question, arguments), env)
+
+    def _aider_historique(self):
+        """Les dernières lignes de l'historique d'Aider dans ce dépôt."""
+        from script.todo.assistant.harness import aider
+
+        trace = aider.historique(self._agents_racine())
+        if trace is None:
+            print(t("Aider has no history in this repository yet."))
+            return
+        chemin, _, lignes = trace
+        print(f"📜 {chemin}")
+        for ligne in lignes:
+            print(f"  {ligne}")
 
     # Ce que l'écran nomme comme source de ce qu'il montre. Les deux ne
     # portent pas la même chose : la base sait sortir du répertoire courant,
@@ -1075,19 +1294,65 @@ class AssistantMenuMixin:
         )
 
     def _harnais_autres(self, autres):
-        """Les harnais restants, en prose et sans numéro.
+        """Les harnais qu'aucun adaptateur ne pilote : les lancer tels quels.
 
-        Aucun n'est ouvrable — ils sont là pour dire qu'ils existent et ce qui
-        leur manque. Une liste numérotée juste après un menu numéroté invite à
-        retaper une entrée de menu, et ce dépôt l'a déjà payé une fois.
+        Un harnais installé se lance dans ce terminal, à la racine du dépôt,
+        sans rien de plus : aucun écran ne sait lire ses séances. Un harnais
+        absent garde sa ligne, marquée, et son entrée propose sa pose quand
+        ce dépôt la connaît. L'ordre est celui du registre, si bien qu'un
+        numéro ne bouge pas quand un harnais s'installe.
         """
+        from script.todo.assistant.harness import registre as reg
+
         print(f"{t('The harnesses this repository knows by name')} :")
-        for etat in autres:
-            print(
-                f"  {MARQUE['no']} {etat.harnais.icone} {etat.harnais.nom}"
-                f" — {t(etat.raison)}"
-            )
-        print(f"  {t('Install a harness… at the bottom of this menu installs them.')}")
+        while True:
+            par_cle = {e.harnais.cle: e for e in self._harnais_etats()}
+            courants = [par_cle.get(e.harnais.cle, e) for e in autres]
+            choices = []
+            actions = []
+            for etat in courants:
+                choices.append(
+                    {"prompt_description": self._harnais_autre_libelle(etat)}
+                )
+                actions.append(lambda e=etat: self._harnais_autre_ouvrir(e))
+            try:
+                status = click.prompt(self.fill_help_info(choices))
+            except (KeyboardInterrupt, click.exceptions.Abort):
+                print()
+                return
+            print()
+            if status == "0":
+                return
+            try:
+                rang = int(status)
+            except ValueError:
+                print(t("Command not found !"))
+                continue
+            if 1 <= rang <= len(actions):
+                actions[rang - 1]()
+            else:
+                print(t("Command not found !"))
+
+    @staticmethod
+    def _harnais_autre_libelle(etat):
+        """« ✅ 🔩 Aider  (installé, se lance tel quel…) » : la marque sépare
+        un binaire présent d'un absent, la raison dit ce que l'entrée fera."""
+        from script.todo.assistant.harness import registre as reg
+
+        marque = MARQUE["no"] if etat.verdict == reg.ABSENT else MARQUE["ok"]
+        nom = f"{etat.harnais.icone} {etat.harnais.nom}"
+        return f"{marque} {nom}  ({t(etat.raison)})"
+
+    def _harnais_autre_ouvrir(self, etat):
+        """Lancer un harnais installé, ou proposer la pose d'un absent."""
+        from script.todo.assistant.harness import registre as reg
+
+        if etat.verdict == reg.ABSENT:
+            print(f"{MARQUE['no']} {etat.harnais.nom} — {t(etat.raison)}")
+            self._harnais_poser(etat.harnais)
+            return
+        print(f"▶ {etat.chemin}")
+        self._harnais_lancer([etat.chemin])
 
     def _claude_compte(self):
         """« 6 · 5 vivantes », ou ce qui le remplace quand il n'y a rien."""

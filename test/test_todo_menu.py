@@ -449,11 +449,21 @@ class TestLArbreDesMenus(unittest.TestCase):
         self.assertEqual(feuille["section"], "Tooling")
 
     def test_an_action_needing_runtime_data_is_not_replayed(self):
-        # « Other harnesses… » passe une liste calculée à l'exécution : la
-        # télémétrie relance par fn(**kwargs) et ne saurait pas la fournir.
-        feuille = self._enfant(self._noeud("IA"), "Other harnesses…")
-        self.assertIsNotNone(feuille)
-        self.assertIsNone(feuille["method"])
+        # « Other harnesses » liste les harnais présents à l'exécution : la
+        # télémétrie relance par fn(**kwargs) et ne saurait pas les fournir.
+        autres = self._enfant(self._noeud("IA"), "Other harnesses")
+        self.assertIsNotNone(autres)
+        self.assertTrue(autres["is_menu"])
+        self.assertTrue(autres["children"])
+        for feuille in autres["children"]:
+            self.assertIsNone(feuille["method"])
+
+    def test_the_aider_leaves_are_replayed(self):
+        aider = self._enfant(self._noeud("IA"), "Aider")
+        self.assertEqual(
+            ["_aider_lancer", "_aider_question", "_aider_historique"],
+            [feuille["method"] for feuille in aider["children"]],
+        )
 
     def test_the_breadcrumb_names_the_proxmox_menu(self):
         # Sans étiquette, le fil d'Ariane sautait le menu Proxmox : on lisait

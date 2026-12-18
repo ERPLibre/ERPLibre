@@ -1336,6 +1336,8 @@ class TODO(
         "_apertus_modele": "Model",
         "_apertus_choisir": "Model",
         "_ia_installation": "Installation",
+        "_aider_menu": "Aider",
+        "_harnais_autres": "Other harnesses",
         "_apertus_reprise": "Resume",
         "_llm_reprendre": "Conversations",
         "_llm_dossier": "Folder",

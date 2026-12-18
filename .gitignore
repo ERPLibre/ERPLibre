@@ -120,3 +120,7 @@ script/stream_deck/save/
 # versioned here; only ERPLibre's ERPLIBRE.md overrides are.
 .claude/skills/odoo-*/*
 !.claude/skills/odoo-*/ERPLIBRE.md
+
+# Aider writes its chat history and its tag cache at the root of the repository
+# it runs in (Assistant › IA › Agents › Aider).
+.aider*

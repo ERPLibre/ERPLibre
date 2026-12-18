@@ -23417,9 +23417,77 @@ TRANSLATIONS = {
         "fr": "binaire trouvé, son répertoire de configuration non",
         "en": "binary found, its configuration directory is not",
     },
-    "no adapter measured against this software yet": {
-        "fr": "aucun adaptateur mesuré contre ce logiciel",
-        "en": "no adapter measured against this software yet",
+    "installed, launched as is: no screen of this menu drives it yet": {
+        "fr": "installé, se lance tel quel : aucun écran de ce menu ne le pilote encore",
+        "en": "installed, launched as is: no screen of this menu drives it yet",
+    },
+    "Aider, the pair programmer in the terminal.": {
+        "fr": "Aider, le binôme de programmation dans le terminal.",
+        "en": "Aider, the pair programmer in the terminal.",
+    },
+    "Launch Aider here": {
+        "fr": "▶ Lancer Aider ici",
+        "en": "▶ Launch Aider here",
+    },
+    "Ask Aider a question": {
+        "fr": "❓ Poser une question à Aider",
+        "en": "❓ Ask Aider a question",
+    },
+    "Read Aider's history": {
+        "fr": "📜 Lire l'historique d'Aider",
+        "en": "📜 Read Aider's history",
+    },
+    "ask mode, edits nothing": {
+        "fr": "mode ask, ne modifie rien",
+        "en": "ask mode, edits nothing",
+    },
+    "none in this repository": {
+        "fr": "aucun dans ce dépôt",
+        "en": "none in this repository",
+    },
+    "its own configuration": {
+        "fr": "sa propre configuration",
+        "en": "its own configuration",
+    },
+    "No LLM server chosen: Aider uses its own configuration.": {
+        "fr": "Aucun serveur LLM choisi : Aider prend sa propre configuration.",
+        "en": "No LLM server chosen: Aider uses its own configuration.",
+    },
+    "This server has no model chosen yet.": {
+        "fr": "Ce serveur n'a pas encore de modèle choisi.",
+        "en": "This server has no model chosen yet.",
+    },
+    "Choose one in LLM servers, then come back.": {
+        "fr": "Choisis-en un dans Serveurs LLM, puis reviens.",
+        "en": "Choose one in LLM servers, then come back.",
+    },
+    "no model chosen": {
+        "fr": "aucun modèle choisi",
+        "en": "no model chosen",
+    },
+    "It may target a cloud provider, with a map of this repository.": {
+        "fr": "Elle peut viser un fournisseur en nuage, avec une carte de ce dépôt.",
+        "en": "It may target a cloud provider, with a map of this repository.",
+    },
+    "Launch it anyway? (y/N)": {
+        "fr": "Le lancer quand même ? (o/N)",
+        "en": "Launch it anyway? (y/N)",
+    },
+    "Aider sends this third party a map of this repository.": {
+        "fr": "Aider envoie à ce tiers une carte de ce dépôt.",
+        "en": "Aider sends this third party a map of this repository.",
+    },
+    "Aider talks to %s.": {
+        "fr": "Aider parle à %s.",
+        "en": "Aider talks to %s.",
+    },
+    "Question for Aider": {
+        "fr": "Question pour Aider",
+        "en": "Question for Aider",
+    },
+    "Aider has no history in this repository yet.": {
+        "fr": "Aider n'a encore aucun historique dans ce dépôt.",
+        "en": "Aider has no history in this repository yet.",
     },
     "This harness is not usable here:": {
         "fr": "Ce harnais n'est pas utilisable ici :",
@@ -23463,10 +23531,6 @@ TRANSLATIONS = {
     "Installing again fetches the latest version.": {
         "fr": "Le réinstaller tire sa dernière version.",
         "en": "Installing again fetches the latest version.",
-    },
-    "Install a harness… at the bottom of this menu installs them.": {
-        "fr": "« Installer un harnais… », en bas de ce menu, les installe.",
-        "en": "Install a harness… at the bottom of this menu installs them.",
     },
     "Install a harness…": {
         "fr": "📦 Installer un harnais…",

@@ -385,12 +385,28 @@ port, and putting the two in one section would make two mental models share
 the same digits.
 
 That screen lists the harnesses this repository knows by name, and it never
-hides one. Under Agents come those an adapter drives, Claude Code and Open
-Code: one whose binary is missing keeps its number, greyed, with what is
+hides one. Under Agents come those an adapter drives, Claude Code, Open Code
+and Aider: one whose binary is missing keeps its number, greyed, with what is
 missing said on the same line. The others are listed under `Other
-harnesses…`, each with its reason — and the reason distinguishes two things
-that call for opposite gestures: a binary to install, or an adapter nobody
-has measured yet. Declaring an action for them would offer what fails.
+harnesses…`: an installed one is launched as is, in this terminal at the
+root of the repository, since no screen reads its sessions; a missing one
+offers its install.
+
+Aider has no session directory: it writes its history in the repository it
+runs in, which `.gitignore` keeps out of the index. Its screen launches it,
+asks it a question in `ask` mode, which edits nothing, and reads the end of
+that history. It talks to the server in use in `LLM servers`, through
+`--openai-api-base` and an `openai/` model, with the key of that server's
+own vault entry passed through the environment, never through argv, and
+set so that a key in `~/.env` cannot replace it. Nothing leaves for a server
+that runs no model, and a third party is retyped at EVERY launch: Aider
+sends a map of the repository's files, not only what is typed. Without a
+chosen server, it uses its own configuration after a yes, since that may be
+a cloud provider. Every launch passes `--no-auto-commits`, Aider's own
+messages not following this repository's convention, and
+`--git-commit-verify`, so that a `/commit` typed in Aider goes through the
+repository's hooks. A first Ctrl+C reaches Aider alone, which stops the
+answer in progress.
 
 `Installation › Install a harness…` installs any of them but Gemini CLI,
 whose only install is `npm -g` and whose directory varies with the Node
