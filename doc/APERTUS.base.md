@@ -622,6 +622,9 @@ Command:
 machine of this host, or a host from your `~/.ssh/config`. A remote target is
 reached with `BatchMode` — the connection must already work without typing a
 password, or the menu would appear frozen while `ssh` waits for one.
+Choosing a target — and opening the menu, for the default one — adopts the
+engine and model the install journal records for it, so Install, its resume
+screen and Uninstall aim at what is really installed there.
 
 **[3] Engine** and **[4] Model** are the two choices of sections 3 and 4. Both
 suffixes show the current value in parentheses, so the screen always says what
@@ -706,7 +709,8 @@ went wrong last time.
 to keep it as the assistant's server — after which `Assistant › IA › LLM` talks to
 it like any other.
 
-**[8] Uninstall** removes the weights and stops the service; it does **not**
+**[8] Uninstall** removes the weights and stops the service recorded in the
+journal for that target, whatever the menu now shows; it does **not**
 remove the engine, which may well be serving other models. Because it is
 irreversible, it asks you to **retype the target's name in full** — a "yes" is
 given by reflex, retyping makes you look at which machine you are emptying.
@@ -750,7 +754,10 @@ Commande :
 virtuelle QEMU de cet hôte, ou un hôte de votre `~/.ssh/config`. Une cible
 distante est jointe en `BatchMode` — la connexion doit déjà fonctionner sans
 mot de passe à taper, sinon le menu paraîtrait figé pendant que `ssh` en
-attend un.
+attend un. Choisir une cible — et ouvrir le menu, pour celle par défaut —
+adopte le moteur et le modèle que le journal d'installation note pour elle :
+Installer, son écran de reprise et Désinstaller visent ce qui y est
+vraiment posé.
 
 **[3] Moteur** et **[4] Modèle** sont les deux choix des sections 3 et 4. Les
 deux suffixes montrent la valeur courante entre parenthèses : l'écran dit
@@ -836,7 +843,8 @@ l'écran puisse encore montrer ce qui a cassé la dernière fois.
 propose de le retenir comme serveur de l'assistant — après quoi
 `Assistant › IA › LLM` lui parle comme à n'importe quel autre.
 
-**[8] Désinstaller** retire les poids et arrête le service ; il ne retire
+**[8] Désinstaller** retire les poids et arrête le service que le journal
+note pour cette cible, quoi que montre le menu ; il ne retire
 **pas** le moteur, qui sert peut-être d'autres modèles. Parce que c'est
 irréversible, il demande de **retaper le nom de la cible en entier** — un
 « oui » se donne par réflexe, le retaper oblige à regarder quelle machine on

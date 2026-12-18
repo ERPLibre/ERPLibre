@@ -3640,6 +3640,112 @@ class LePortDApertus(unittest.TestCase):
         self.assertIn("--port 8001 ", service[0])
 
 
+class LeJournalFaitFoi(unittest.TestCase):
+    """Le journal d'installation dit ce qui a été POSÉ sur une cible ; la
+    session ne dit que ce que le menu propose. Installer, reprendre et
+    désinstaller suivent le journal. Rien ne part vers une cible."""
+
+    def setUp(self):
+        _apertus_state._path().unlink(missing_ok=True)
+        self.addCleanup(_apertus_state._path().unlink, missing_ok=True)
+
+    def _todo(self):
+        from script.todo.todo import TODO
+
+        return TODO()
+
+    def test_la_session_adopte_le_journal_a_son_ouverture(self):
+        _apertus_state.commencer("local", "vllm", "mini-1.5b", 9)
+        state = self._todo()._apertus_state()
+        self.assertEqual(("vllm", "mini-1.5b"), (state["moteur"], state["modele"]))
+
+    def test_un_journal_aux_cles_inconnues_laisse_la_session(self):
+        from script.todo.assistant import apertus as apt
+
+        _apertus_state.commencer("local", "moteur-invente", "8b-q4", 9)
+        state = self._todo()._apertus_state()
+        self.assertEqual(
+            (apt.MOTEUR_DEFAUT, apt.MODELE_DEFAUT), (state["moteur"], state["modele"])
+        )
+
+    def test_choisir_une_cible_adopte_son_journal(self):
+        from script.todo.assistant import discover as llm_disc
+
+        _apertus_state.commencer("atelier.invalid", "llamacpp", "70b-q4", 9)
+        todo = self._todo()
+        reponses = ["2", "atelier.invalid"]
+        with (
+            patch.object(llm_disc, "qemu_hosts", return_value=[]),
+            patch.object(llm_disc, "ssh_hosts", return_value=[]),
+            patch("click.prompt", side_effect=lambda *a, **kw: reponses.pop(0)),
+            patch("builtins.print"),
+        ):
+            todo._apertus_cible()
+        state = todo._apertus_state()
+        self.assertEqual("atelier.invalid", state["cible"]["destination"])
+        self.assertEqual(("llamacpp", "70b-q4"), (state["moteur"], state["modele"]))
+
+    def test_la_desinstallation_suit_le_journal_et_non_la_session(self):
+        from script.todo.assistant import apertus as apt
+
+        _apertus_state.commencer("local", "vllm", "8b-q4", 9, port=8004)
+        todo = self._todo()
+        state = todo._apertus_state()
+        state["moteur"], state["modele"] = "ollama", "mini-0.5b"
+        lances = []
+        with (
+            patch.object(
+                todo.execute,
+                "exec_command_live",
+                side_effect=lambda commande, **kw: lances.append(commande),
+            ),
+            patch("click.prompt", return_value=state["cible"]["label"]),
+            patch("builtins.print"),
+        ):
+            todo._apertus_desinstaller()
+        self.assertEqual(2, len(lances))
+        self.assertFalse([c for c in lances if "ollama" in c], lances)
+        ref = apt.MODELES["8b-q4"].reference["vllm"]
+        motif = apt.motif_service("vllm", ref, 8004)
+        self.assertIn(motif, lances[1])
+
+    def test_une_reprise_d_un_autre_moteur_repart_du_debut(self):
+        """Le rang noté pour vLLM ne désigne pas la même étape sous Ollama :
+        l'écran de reprise ne s'ouvre pas, et la tentative repart à neuf."""
+        import io
+        from contextlib import redirect_stdout
+
+        from script.todo.todo import TODO
+
+        _apertus_state.commencer("local", "vllm", "8b-q4", 9, port=8001)
+        _apertus_state.avancer("local", 4)
+        _apertus_state.noter_echec("local", "version", "version", 1, "trop ancien")
+        todo = self._todo()
+        state = todo._apertus_state()
+        state["moteur"], state["modele"] = "ollama", "mini-0.5b"
+        sortie = io.StringIO()
+        with (
+            patch.object(
+                todo.execute, "exec_command_live", return_value=(0, [])
+            ) as lanceur,
+            patch.object(TODO, "_apertus_reprise") as reprise,
+            patch("click.prompt", return_value="n"),
+            redirect_stdout(sortie),
+        ):
+            todo._apertus_installer()
+        reprise.assert_not_called()
+        lanceur.assert_not_called()
+        self.assertIn(
+            t(
+                "The interrupted install on this target used %s and %s;"
+                " this one starts over."
+            )
+            % ("vllm", "8b-q4"),
+            sortie.getvalue(),
+        )
+        self.assertIn("1. atteindre", sortie.getvalue())
+
+
 class LeDiagnosticApertus(unittest.TestCase):
     """Les marques fixes qu'impriment le service et l'attente du modèle sur
     la cible deviennent une phrase traduite dans le rendu texte."""

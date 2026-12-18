@@ -24308,6 +24308,10 @@ TRANSLATIONS = {
         "fr": "Cet hôte exige un mot de passe sudo interactif.",
         "en": "This host needs an interactive sudo password.",
     },
+    "The interrupted install on this target used %s and %s; this one starts over.": {
+        "fr": "L'installation interrompue sur cette cible utilisait %s et %s ; celle-ci repart du début.",
+        "en": "The interrupted install on this target used %s and %s; this one starts over.",
+    },
     "Port %s is taken on this target; %s will listen on %s.": {
         "fr": "Le port %s est pris sur cette cible ; %s écoutera sur %s.",
         "en": "Port %s is taken on this target; %s will listen on %s.",

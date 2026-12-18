@@ -4925,7 +4925,8 @@ class AssistantMenuMixin:
         """Les choix de la session : cible, moteur, modèle.
 
         Vit sur l'instance. Seule la PROGRESSION d'une installation descend
-        sur le disque, et elle descend hors du dépôt.
+        sur le disque, et elle descend hors du dépôt. À sa création, la
+        session adopte ce que le journal note pour la cible par défaut.
         """
         if getattr(self, "_apertus_session", None) is None:
             from script.todo.assistant import apertus as apt
@@ -4940,7 +4941,40 @@ class AssistantMenuMixin:
                 "moteur": apt.MOTEUR_DEFAUT,
                 "modele": apt.MODELE_DEFAUT,
             }
+            self._apertus_adopter()
         return self._apertus_session
+
+    def _apertus_pose(self):
+        """(moteur, modèle, port) de ce que le journal note pour la cible.
+
+        Le journal fait foi : il dit ce qui a été POSÉ, là où la session dit
+        seulement ce que le menu propose. Un journal vide ou qui nomme une
+        clé inconnue — écrit par une autre version — rend les choix de la
+        session et le port par défaut de leur moteur.
+        """
+        from script.todo.assistant import apertus as apt
+        from script.todo.assistant import apertus_state as apt_state
+
+        state = self._apertus_state()
+        etat = apt_state.lire(self._apertus_cle(state["cible"]))
+        moteur, modele = etat.get("moteur"), etat.get("modele")
+        if moteur not in apt.MOTEURS or modele not in apt.MODELES:
+            return state["moteur"], state["modele"], apt.MOTEURS[state["moteur"]].port
+        port = etat.get("port")
+        if type(port) is not int or not 0 < port < 65536:
+            port = None
+        return moteur, modele, apt.port_effectif(moteur, port)
+
+    def _apertus_adopter(self):
+        """La session prend le moteur et le modèle que le journal note pour
+        sa cible. Rien ne change quand le journal ne nomme rien de connu."""
+        from script.todo.assistant import apertus as apt
+        from script.todo.assistant import apertus_state as apt_state
+
+        state = self._apertus_state()
+        etat = apt_state.lire(self._apertus_cle(state["cible"]))
+        if etat.get("moteur") in apt.MOTEURS and etat.get("modele") in apt.MODELES:
+            state["moteur"], state["modele"] = etat["moteur"], etat["modele"]
 
     @staticmethod
     def _apertus_cle(cible):
@@ -4962,17 +4996,11 @@ class AssistantMenuMixin:
         installation sans port noté a pu prendre.
         """
         from script.todo.assistant import apertus as apt
-        from script.todo.assistant import apertus_state as apt_state
 
         state = self._apertus_state()
-        etat = apt_state.lire(self._apertus_cle(state["cible"]))
-        port = etat.get("port")
-        if (
-            etat.get("moteur") == state["moteur"]
-            and type(port) is int
-            and 0 < port < 65536
-        ):
-            return apt.port_effectif(state["moteur"], port)
+        moteur, _modele, port = self._apertus_pose()
+        if moteur == state["moteur"]:
+            return port
         return apt.MOTEURS[state["moteur"]].port
 
     def _apertus_choisir_port(self, moteur_cle, modele_cle, cible):
@@ -5163,6 +5191,10 @@ class AssistantMenuMixin:
     def _apertus_cible(self):
         """Où installer : ici, une VM libvirt, un hôte ssh, une adresse tapée.
 
+        La cible choisie, la session adopte le moteur et le modèle que le
+        journal note pour elle : installer, reprendre et désinstaller visent
+        alors ce qui y a vraiment été posé.
+
         Les énumérateurs sont ceux du balayage des serveurs — le résolveur
         d'adresse de VM est celui qui ne patiente pas, une VM éteinte suffit
         sinon à tenir le menu plusieurs minutes.
@@ -5233,6 +5265,7 @@ class AssistantMenuMixin:
             return
         if 1 <= rang <= len(cibles):
             self._apertus_state()["cible"] = cibles[rang - 1]
+            self._apertus_adopter()
             return
         if rang != len(cibles) + 1:
             print(t("Command not found !"))
@@ -5251,6 +5284,7 @@ class AssistantMenuMixin:
             "host": saisie,
             "label": saisie,
         }
+        self._apertus_adopter()
 
     def _apertus_moteur(self):
         """Quel logiciel sert le modèle. Les quatre sont sous licence libre."""
@@ -5575,7 +5609,19 @@ class AssistantMenuMixin:
 
         depart = 1
         port = None
-        if apt_state.a_reprendre(cle):
+        etat = apt_state.lire(cle)
+        a_reprendre = apt_state.a_reprendre(cle)
+        pose = (etat.get("moteur"), etat.get("modele"))
+        if a_reprendre and pose != (state["moteur"], state["modele"]):
+            # Le rang noté désigne une étape d'une AUTRE liste : la reprendre
+            # sauterait des étapes qui n'ont jamais tourné pour ce moteur.
+            phrase = t(
+                "The interrupted install on this target used %s and %s;"
+                " this one starts over."
+            )
+            print(phrase % pose)
+            a_reprendre = False
+        if a_reprendre:
             # Une reprise garde le port de la tentative : les étapes déjà
             # franchies y ont lancé le moteur.
             port = self._apertus_port()
@@ -5837,6 +5883,10 @@ class AssistantMenuMixin:
     def _apertus_desinstaller(self):
         """Retirer le modèle et arrêter le service. Le moteur reste posé.
 
+        Le moteur, le modèle et le port sont ceux du journal de la cible :
+        changer de moteur dans le menu ne fait pas désinstaller un modèle
+        qui n'a jamais été posé, en laissant tourner celui qui l'a été.
+
         La cible se retape en entier : le geste n'est pas réversible sans
         retélécharger plusieurs gigaoctets, et un menu qui l'exécute sur une
         confirmation d'une lettre se trompe de machine un jour.
@@ -5850,9 +5900,9 @@ class AssistantMenuMixin:
         if not apt_state.lire(cle):
             print(t("Apertus is not installed on this target."))
             return
-        liste = apt.desinstaller(
-            state["moteur"], state["modele"], cible, port=self._apertus_port()
-        )
+        # Ce que le journal dit posé, et non ce que la session propose.
+        moteur, modele, port = self._apertus_pose()
+        liste = apt.desinstaller(moteur, modele, cible, port=port)
         print(t("Will execute:"))
         print(apt.plan_lisible(liste))
         print()
