@@ -1198,7 +1198,7 @@ MODELES: dict[str, Modele] = {
             "Mistral AI",
             "~1 000 G · act. 49 G (MoE)",
             "MoE multimodal, MLA + DSA, 72 couches dont 63 cachées, 128 experts",
-            "512 → 1 M YaRN",
+            "1 048 576 (config)",
             "Mistral Ecosystem Open-Weight License",
             "IQ1_S 233,0 Go · NVFP4 610,0 Go · Q4_K_M 634,8 Go",
             "70,9 Kio (MLA 63·576·2, inf.)",

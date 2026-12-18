@@ -652,7 +652,7 @@ mur se voie au lieu de se deviner.
 | GLM-5.3 | Z.ai / Zhipu (zai-org) | 744 G · act. 40 G (MoE) | 1 048 576 | license:other « glm-5.3 » | IQ1_S 216,7 Go · IQ3_XXS 281,7 Go · IQ4_XS 365,3 Go · FP8 755,6 Go | 87,8 Kio (MLA 78·576·2) |
 | DeepSeek-V4.1-Flash-1214 | DeepSeek | 763,2 G · act. 16 G (MoE) | 65 536 → 1 M YaRN | MIT | IQ1_S 233,0 Go · IQ2_XXS 300,5 Go · FP4+FP8 510,3 Go | 0,87 Kio (890 o, FP4) |
 | Kimi K2.7-Code | Moonshot AI | 1 000 G · act. 32 G (MoE) | 262 144 | Modified MIT | 595,2 Go (INT4) · UD-IQ1_M 303,9 Go | 68,6 Kio (MLA 61·576·2) |
-| Mistral-Large-4-1T-A52B | Mistral AI | ~1 000 G · act. 49 G (MoE) | 512 → 1 M YaRN | Mistral Ecosystem Open-Weight License | IQ1_S 233,0 Go · NVFP4 610,0 Go · Q4_K_M 634,8 Go | 70,9 Kio (MLA 63·576·2, inf.) |
+| Mistral-Large-4-1T-A52B | Mistral AI | ~1 000 G · act. 49 G (MoE) | 1 048 576 (config) | Mistral Ecosystem Open-Weight License | IQ1_S 233,0 Go · NVFP4 610,0 Go · Q4_K_M 634,8 Go | 70,9 Kio (MLA 63·576·2, inf.) |
 | Qwen3.8-2.4T-A95B | Alibaba (Qwen) | 2 446 G · act. 95 G (MoE) | 262 144 → 1,01 M | qwen3.8-max | UD-Q1_0 397,3 Go · UD-IQ4_XS 1 310,9 Go · FP8 2 496,1 Go | 92,0 Kio (2·23·4·256·2) |
 | Kimi K3.1 Pro | Moonshot AI | 2 800 G · act. 104 G (MoE) | 1 048 576 | Kimi K3.1-Pro License (Modified MIT +) | MXFP4 1 561,3 Go · NVFP4 1 605,1 Go · IQ1_S 592,7 Go | 27,0 Kio (MLA 24·576·2) + 3,1 Kio (24·132, inf.) |
 
