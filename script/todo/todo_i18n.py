@@ -24316,6 +24316,10 @@ TRANSLATIONS = {
         "fr": "Une fraction au-dessus de 0 et au plus 1, par exemple 0.5.",
         "en": "A fraction above 0 and at most 1, such as 0.5.",
     },
+    "This target serves %s, which the catalogue no longer names for this model; remove it before installing %s.": {
+        "fr": "Cette cible sert %s, que le catalogue ne nomme plus pour ce modèle ; désinstallez-le avant d'installer %s.",
+        "en": "This target serves %s, which the catalogue no longer names for this model; remove it before installing %s.",
+    },
     "The interrupted install on this target used %s and %s; this one starts over.": {
         "fr": "L'installation interrompue sur cette cible utilisait %s et %s ; celle-ci repart du début.",
         "en": "The interrupted install on this target used %s and %s; this one starts over.",

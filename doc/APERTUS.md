@@ -207,10 +207,24 @@ check the build, not the calendar.
   back end image; that is a step of its own, not a fold of "start the server".
 - **vLLM** is a GPU engine in practice. Its CPU wheel requires the `avx512f`
   instruction set and an `LD_PRELOAD`, and a virtual machine with a default
-  CPU model often does not expose `avx512`. In bf16 the weights are 16.11 GB,
-  which makes 24 GB of VRAM the real floor; a 16 GB card wants the
-  `RedHatAI/Apertus-8B-Instruct-2509-FP8-dynamic` build instead (9.13 GB,
-  Apache-2.0).
+  CPU model often does not expose `avx512`. In bf16 the 8B weights are
+  16.11 GB, which makes 24 GB of VRAM the real floor, so the menu serves a
+  real quantization of the 8B instead, both in the compressed-tensors format
+  vLLM reads natively and under Apache-2.0:
+
+  | Model | vLLM build | Scheme | Download |
+  |---|---|---|---|
+  | `8b-q4` | [`llmat/Apertus-8B-Instruct-2509-NVFP4`](https://huggingface.co/llmat/Apertus-8B-Instruct-2509-NVFP4) | NVFP4, weights and activations, groups of 16 | 6.07 GB |
+  | `8b-q8` | [`RedHatAI/Apertus-8B-Instruct-2509-FP8-dynamic`](https://huggingface.co/RedHatAI/Apertus-8B-Instruct-2509-FP8-dynamic) | FP8 weights and activations, dynamic scale | 9.13 GB |
+  | `mini-1.5b` | `swiss-ai/Apertus-v1.1-1.5B-Instruct` | bf16 | 3.02 GB |
+  | `mini-0.5b` | `swiss-ai/Apertus-v1.1-0.5B-Instruct` | bf16 | 1.15 GB |
+  | `70b-q4` | [`RedHatAI/Apertus-70B-Instruct-2509-quantized.w4a16`](https://huggingface.co/RedHatAI/Apertus-70B-Instruct-2509-quantized.w4a16) | INT4 weights, 16-bit activations | 39.86 GB |
+
+  The free-space check uses these sizes under vLLM, not the GGUF ones. The
+  FP8 card reports 99.7 % of the unquantized average on its evaluation set.
+  NVFP4 has native kernels on Blackwell GPUs only; elsewhere vLLM falls back
+  to a slower path, or refuses the format on an older build — take `8b-q8`
+  there.
   The menu installs vLLM in `~/.venv.vllm` and looks for it there first, then
   in `~/.local/bin` (an install by `pipx`): the presence check, the version
   check and the service all find the same binary. The service and the pull
@@ -407,7 +421,10 @@ irreversible, it asks you to **retype the target's name in full** — a "yes" is
 given by reflex, retyping makes you look at which machine you are emptying.
 Outside Ollama, the service is stopped by a pattern bounded to the engine,
 the model reference and the port: another server of the same engine, or an
-Ollama next to a llama.cpp, keeps running.
+Ollama next to a llama.cpp, keeps running. The reference is the one the
+journal records as launched, not the catalogue's: a build the catalogue has
+since replaced is still the one stopped, and **[5]** refuses to install the
+new build of that model until it is.
 
 You can pick how progress is displayed with the `apertus_progress` preference:
 `ask`, `tui` or `cli`. Both renderings describe the same state; the TUI simply

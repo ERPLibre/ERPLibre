@@ -4947,12 +4947,15 @@ class AssistantMenuMixin:
         return self._apertus_session
 
     def _apertus_pose(self):
-        """(moteur, modèle, port) de ce que le journal note pour la cible.
+        """(moteur, modèle, port, référence) de ce que le journal note pour
+        la cible.
 
         Le journal fait foi : il dit ce qui a été POSÉ, là où la session dit
         seulement ce que le menu propose. Un journal vide ou qui nomme une
         clé inconnue — écrit par une autre version — rend les choix de la
-        session et le port par défaut de leur moteur.
+        session, le port par défaut de leur moteur et la référence du
+        catalogue. La référence notée passe avant celle du catalogue, qui
+        peut avoir changé de build depuis le lancement.
         """
         from script.todo.assistant import apertus as apt
         from script.todo.assistant import apertus_state as apt_state
@@ -4961,11 +4964,18 @@ class AssistantMenuMixin:
         etat = apt_state.lire(self._apertus_cle(state["cible"]))
         moteur, modele = etat.get("moteur"), etat.get("modele")
         if moteur not in apt.MOTEURS or modele not in apt.MODELES:
-            return state["moteur"], state["modele"], apt.MOTEURS[state["moteur"]].port
+            moteur, modele = state["moteur"], state["modele"]
+            return (
+                moteur,
+                modele,
+                apt.MOTEURS[moteur].port,
+                apt.MODELES[modele].reference[moteur],
+            )
         port = etat.get("port")
         if type(port) is not int or not 0 < port < 65536:
             port = None
-        return moteur, modele, apt.port_effectif(moteur, port)
+        reference = apt.reference_posee(moteur, modele, etat.get("reference"))
+        return moteur, modele, apt.port_effectif(moteur, port), reference
 
     def _apertus_adopter(self):
         """La session prend le moteur, le modèle et la part de mémoire GPU
@@ -5005,7 +5015,7 @@ class AssistantMenuMixin:
         from script.todo.assistant import apertus as apt
 
         state = self._apertus_state()
-        moteur, _modele, port = self._apertus_pose()
+        moteur, _modele, port, _reference = self._apertus_pose()
         if moteur == state["moteur"]:
             return port
         return apt.MOTEURS[state["moteur"]].port
@@ -5388,6 +5398,7 @@ class AssistantMenuMixin:
         from script.todo.assistant import apertus as apt
 
         cles = list(apt.MODELES)
+        moteur_cle = self._apertus_state()["moteur"]
         choices = []
         for c in cles:
             modele = apt.MODELES[c]
@@ -5402,7 +5413,9 @@ class AssistantMenuMixin:
             choices.append(
                 {
                     "prompt_description": (
-                        f"{modele.nom}  ({self._apertus_gio(modele.taille)} · {note})"
+                        f"{modele.nom}  ("
+                        f"{self._apertus_gio(apt.taille_pour(modele, moteur_cle))}"
+                        f" · {note})"
                     )
                 }
             )
@@ -5666,6 +5679,20 @@ class AssistantMenuMixin:
         etat = apt_state.lire(cle)
         a_reprendre = apt_state.a_reprendre(cle)
         pose = (etat.get("moteur"), etat.get("modele"))
+        if pose == (state["moteur"], state["modele"]):
+            # Le même modèle, posé sous une référence que le catalogue ne
+            # nomme plus : reprendre tirerait l'autre build à côté du
+            # premier, et recommencer effacerait la seule trace de celui
+            # qui tourne. La désinstallation, qui lit la référence notée,
+            # passe d'abord.
+            servie = self._apertus_pose()[3]
+            if servie != modele.reference[moteur.cle]:
+                phrase = t(
+                    "This target serves %s, which the catalogue no longer names"
+                    " for this model; remove it before installing %s."
+                )
+                print("⛔ " + phrase % (servie, modele.reference[moteur.cle]))
+                return
         if a_reprendre and pose != (state["moteur"], state["modele"]):
             # Le rang noté désigne une étape d'une AUTRE liste : la reprendre
             # sauterait des étapes qui n'ont jamais tourné pour ce moteur.
@@ -5703,11 +5730,13 @@ class AssistantMenuMixin:
         print(f"⚙️  {moteur.nom} ({moteur.licence})")
         print(
             f"🧠 {modele.nom} —"
-            f" {self._apertus_gio(modele.taille)},"
+            f" {self._apertus_gio(apt.taille_pour(modele, state['moteur']))},"
             f" {t('%s tokens of context') % apt.contexte_utile(modele)}"
         )
         besoin = apt.place_requise(modele, state["moteur"])
         print(f"💾 {self._apertus_gio(besoin)}")
+        if moteur.cle == "vllm":
+            print(f"   {modele.reference['vllm']}")
         if moteur.cle == "mlx" and modele.mlx_source:
             # La conversion tire les poids pleins AVANT d'écrire la version
             # quantifiée : annoncer la seule taille finale tromperait de 130 Go.
@@ -5739,6 +5768,7 @@ class AssistantMenuMixin:
                 len(liste),
                 port=port,
                 gpu=state["gpu"],
+                reference=modele.reference[moteur.cle],
             )
         echec = None
         if self._apertus_ask_ui() == "tui":
@@ -5916,8 +5946,8 @@ class AssistantMenuMixin:
             if nom.lower() == reference:
                 return nom
         # Un nom de modèle ne s'affiche que s'il désigne une seule entrée du
-        # catalogue : sous vLLM, les deux quantifications du 8B partagent un
-        # dépôt, et le nom brut dit alors mieux ce qui est servi.
+        # catalogue : deux entrées qui partagent une référence ne disent pas
+        # laquelle est servie, et le nom brut le dit alors mieux.
         par_reference = collections.defaultdict(list)
         for m in apt.MODELES.values():
             par_reference[m.reference.get(moteur_cle, "").lower()].append(m.nom)
@@ -5964,8 +5994,8 @@ class AssistantMenuMixin:
             print(t("Apertus is not installed on this target."))
             return
         # Ce que le journal dit posé, et non ce que la session propose.
-        moteur, modele, port = self._apertus_pose()
-        liste = apt.desinstaller(moteur, modele, cible, port=port)
+        moteur, modele, port, reference = self._apertus_pose()
+        liste = apt.desinstaller(moteur, modele, cible, port=port, reference=reference)
         print(t("Will execute:"))
         print(apt.plan_lisible(liste))
         print()

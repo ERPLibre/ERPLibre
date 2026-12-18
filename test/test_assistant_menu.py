@@ -3615,6 +3615,8 @@ class LePortDApertus(unittest.TestCase):
         self.assertIn("--port 8004", arrets[0])
 
     def test_l_installation_note_le_port_retenu(self):
+        from script.todo.assistant import apertus as apt
+
         lances = []
 
         def lancer(commande, **kw):
@@ -3635,6 +3637,10 @@ class LePortDApertus(unittest.TestCase):
         ):
             self.todo._apertus_installer()
         self.assertEqual(8001, _apertus_state.lire("local").get("port"))
+        self.assertEqual(
+            apt.MODELES["8b-q4"].reference["vllm"],
+            _apertus_state.lire("local").get("reference"),
+        )
         service = [c for c in lances if "nohup vllm" in c]
         self.assertEqual(1, len(service))
         self.assertIn("--port 8001 ", service[0])
@@ -3688,7 +3694,8 @@ class LeJournalFaitFoi(unittest.TestCase):
     def test_la_desinstallation_suit_le_journal_et_non_la_session(self):
         from script.todo.assistant import apertus as apt
 
-        _apertus_state.commencer("local", "vllm", "8b-q4", 9, port=8004)
+        ref = apt.MODELES["8b-q4"].reference["vllm"]
+        _apertus_state.commencer("local", "vllm", "8b-q4", 9, port=8004, reference=ref)
         todo = self._todo()
         state = todo._apertus_state()
         state["moteur"], state["modele"] = "ollama", "mini-0.5b"
@@ -3705,9 +3712,79 @@ class LeJournalFaitFoi(unittest.TestCase):
             todo._apertus_desinstaller()
         self.assertEqual(2, len(lances))
         self.assertFalse([c for c in lances if "ollama" in c], lances)
-        ref = apt.MODELES["8b-q4"].reference["vllm"]
         motif = apt.motif_service("vllm", ref, 8004)
         self.assertIn(motif, lances[1])
+
+    def _desinstaller(self, todo):
+        lances = []
+        with (
+            patch.object(
+                todo.execute,
+                "exec_command_live",
+                side_effect=lambda commande, **kw: lances.append(commande),
+            ),
+            patch("click.prompt", return_value=todo._apertus_state()["cible"]["label"]),
+            patch("builtins.print"),
+        ):
+            todo._apertus_desinstaller()
+        return lances
+
+    def test_la_desinstallation_arrete_la_reference_notee(self):
+        """Le catalogue a changé de build depuis le lancement : l'arrêt vise
+        ce qui tourne, et non ce que le catalogue nomme aujourd'hui."""
+        from script.todo.assistant import apertus as apt
+
+        _apertus_state.commencer(
+            "local", "vllm", "8b-q4", 9, port=8000, reference="modele-invente/lance"
+        )
+        lances = self._desinstaller(self._todo())
+        self.assertIn(
+            apt.motif_service("vllm", "modele-invente/lance", 8000), lances[1]
+        )
+        catalogue = apt.MODELES["8b-q4"].reference["vllm"]
+        self.assertNotIn(catalogue, lances[1])
+        self.assertEqual({}, _apertus_state.lire("local"))
+
+    def test_un_journal_sans_reference_arrete_les_poids_pleins_du_8b(self):
+        from script.todo.assistant import apertus as apt
+
+        _apertus_state.commencer("local", "vllm", "8b-q8", 9)
+        lances = self._desinstaller(self._todo())
+        depot = apt.MODELES["8b-q8"].depot
+        self.assertIn(apt.motif_service("vllm", depot, 8000), lances[1])
+
+    def test_un_autre_build_pose_bloque_l_installation(self):
+        """Reprendre tirerait le nouveau build à côté de l'ancien ;
+        recommencer effacerait la seule trace de celui qui tourne."""
+        import io
+        from contextlib import redirect_stdout
+
+        from script.todo.assistant import apertus as apt
+
+        _apertus_state.commencer("local", "vllm", "8b-q4", 9, port=8000)
+        _apertus_state.avancer("local", 6)
+        _apertus_state.noter_echec("local", "tirer", "tirer", 1, "")
+        avant = _apertus_state.lire("local")
+        todo = self._todo()
+        sortie = io.StringIO()
+        with (
+            patch.object(todo.execute, "exec_command_live") as lanceur,
+            patch("click.prompt") as question,
+            redirect_stdout(sortie),
+        ):
+            todo._apertus_installer()
+        lanceur.assert_not_called()
+        question.assert_not_called()
+        modele = apt.MODELES["8b-q4"]
+        self.assertIn(
+            t(
+                "This target serves %s, which the catalogue no longer names"
+                " for this model; remove it before installing %s."
+            )
+            % (modele.depot, modele.reference["vllm"]),
+            sortie.getvalue(),
+        )
+        self.assertEqual(avant, _apertus_state.lire("local"))
 
     def test_une_reprise_d_un_autre_moteur_repart_du_debut(self):
         """Le rang noté pour vLLM ne désigne pas la même étape sous Ollama :
@@ -4056,12 +4133,18 @@ class DiscuterAvecApertus(unittest.TestCase):
         )
 
     def test_un_nom_partage_par_deux_modeles_s_affiche_brut(self):
-        """Sous vLLM, Q4 et Q8 du 8B partagent un dépôt : aucun des deux noms
-        ne dit ce qui est servi, le nom du dépôt si."""
+        """Deux entrées du catalogue qui partagent une référence : aucun des
+        deux noms ne dit ce qui est servi, le nom du dépôt si. Le catalogue
+        réel n'en a plus ; un jumeau inventé tient le cas."""
+        from dataclasses import replace
+
         state = self.todo._apertus_state()
         state["moteur"], state["modele"] = "vllm", "mini-1.5b"
         servi = self.apt.MODELES["8b-q4"].reference["vllm"]
-        self._discuter([{"/v1/models": (200, b"")}], [servi], reponses=["1"])
+        q8 = self.apt.MODELES["8b-q8"]
+        jumeau = replace(q8, reference={**q8.reference, "vllm": servi})
+        with patch.dict(self.apt.MODELES, {"8b-q8": jumeau}):
+            self._discuter([{"/v1/models": (200, b"")}], [servi], reponses=["1"])
         liste = str(self.invites[0])
         self.assertIn(servi, liste)
         self.assertNotIn(self.apt.MODELES["8b-q8"].nom, liste)

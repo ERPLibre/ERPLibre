@@ -869,7 +869,7 @@ def principal(argv=None):
         return 1
     liste = apt.etapes(args.moteur, args.modele, cible, port=port, gpu=args.gpu)
     print(f"🇨🇭 {cible['label']} — {moteur.nom} ({moteur.licence})")
-    print(f"   {modele.nom} — {modele.taille / 1024**3:.1f} Go")
+    print(f"   {modele.nom} — {apt.taille_pour(modele, args.moteur) / 1024**3:.1f} Go")
     print(f"   {reference}")
     print(f"   contexte {apt.contexte_utile(modele)}, port {port}")
     print()

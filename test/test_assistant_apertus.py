@@ -198,6 +198,45 @@ class LOrdreDesEtapes(unittest.TestCase):
                 self.assertEqual(["retrait", "arret"], [e.cle for e in liste])
                 self.assertTrue(all(not e.critique for e in liste))
 
+    def test_la_reference_notee_fait_foi(self):
+        """Notée, elle passe avant le catalogue ; absente, le catalogue,
+        sauf sous vLLM pour le 8B, qui servait alors ses poids pleins."""
+        self.assertEqual(
+            "modele-invente/lance",
+            apertus.reference_posee("vllm", "8b-q4", "modele-invente/lance"),
+        )
+        for modele in ("8b-q4", "8b-q8"):
+            with self.subTest(modele=modele):
+                self.assertEqual(
+                    apertus.MODELES[modele].depot,
+                    apertus.reference_posee("vllm", modele, None),
+                )
+        self.assertEqual(
+            apertus.MODELES["mini-1.5b"].reference["vllm"],
+            apertus.reference_posee("vllm", "mini-1.5b", ""),
+        )
+        self.assertEqual(
+            apertus.MODELES["8b-q4"].reference["ollama"],
+            apertus.reference_posee("ollama", "8b-q4", None),
+        )
+
+    def test_la_desinstallation_arrete_le_build_lance_et_non_le_catalogue(self):
+        """Un vLLM lancé sur les poids pleins du 8B : le motif de la
+        référence notée le reconnaît, celui du catalogue non."""
+        lance = (
+            "/compte-invente/.venv.vllm/bin/python3"
+            " /compte-invente/.venv.vllm/bin/vllm serve"
+            " swiss-ai/Apertus-8B-Instruct-2509 --port 8000 --max-model-len 65536"
+        )
+        ancienne = apertus.reference_posee("vllm", "8b-q4", None)
+        for reference, attendu in ((ancienne, True), (None, False)):
+            with self.subTest(reference=reference):
+                arret = apertus.desinstaller(
+                    "vllm", "8b-q4", CIBLE_LOCALE, port=8000, reference=reference
+                )[1].commande
+                motif = shlex.split(arret.split("pkill -f -- ", 1)[1])[0]
+                self.assertEqual(attendu, bool(re.search(motif, lance)), motif)
+
     def test_le_plan_ollama_retire_vraiment_le_modele(self):
         """Le plan joué tel quel contre un faux démon : « ollama rm » échoue
         dès que le service est arrêté, comme le vrai. L'ordre inverse laisse
@@ -466,6 +505,38 @@ class LeCatalogue(unittest.TestCase):
         for cle, modele in apertus.MODELES.items():
             with self.subTest(modele=cle):
                 self.assertGreater(apertus.place_requise(modele), modele.taille)
+
+    def test_vllm_sert_une_vraie_quantification_du_8b(self):
+        """Sous vLLM, Q4 et Q8 désignent deux builds quantifiés distincts, et
+        aucun n'est le dépôt en poids pleins."""
+        q4 = apertus.MODELES["8b-q4"].reference["vllm"]
+        q8 = apertus.MODELES["8b-q8"].reference["vllm"]
+        self.assertNotEqual(q4, q8)
+        for reference in (q4, q8):
+            self.assertNotEqual(apertus.MODELES["8b-q4"].depot, reference)
+            self.assertIn("Apertus-8B-Instruct-2509-", reference)
+        refs = [m.reference["vllm"] for m in apertus.MODELES.values()]
+        self.assertEqual(len(refs), len(set(refs)))
+
+    def test_la_place_exigee_sous_vllm_suit_ce_que_vllm_tire(self):
+        """vLLM tire des safetensors, pas le GGUF : 5 Go annoncés pour un
+        build qui en pèse 6, ou 1,2 pour des poids qui en pèsent 3, et
+        l'échec arrive en plein téléchargement."""
+        for cle, modele in apertus.MODELES.items():
+            with self.subTest(modele=cle):
+                self.assertGreater(modele.taille_vllm, 0)
+                self.assertEqual(
+                    modele.taille_vllm + apertus.MARGE_DISQUE,
+                    apertus.place_requise(modele, "vllm"),
+                )
+                self.assertEqual(
+                    modele.taille + apertus.MARGE_DISQUE,
+                    apertus.place_requise(modele, "ollama"),
+                )
+                place = apertus.etapes("vllm", cle, CIBLE_LOCALE)[2]
+                self.assertIn(
+                    str(apertus.place_requise(modele, "vllm")), place.commande
+                )
 
     def test_les_quatre_moteurs_sont_sous_licence_libre(self):
         for cle, moteur in apertus.MOTEURS.items():
