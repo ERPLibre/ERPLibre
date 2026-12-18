@@ -285,7 +285,9 @@ version. La commande s'affiche, le chemin doit être retapé en entier, et la ga
 
 Un ERPLibre déjà là n'est pas touché par [1]. Déployer › SSH (hôte distant) › SSH - Installer ERPLibre
 (`make ssh_install`) réinstalle dans le checkout existant de `SSH_PATH`, et SSH - Synchroniser les fichiers
-(`make ssh_push`) le met à jour par rsync, sans `.git/` ni `private/`.
+(`make ssh_push`) le met à jour par rsync, sans `.git/` ni `private/`. Une fois une installation prête, Assistant ›
+IA › Serveurs LLM › Copier cette configuration IA vers une autre installation y fusionne les serveurs connus, la liste
+des noms interdits et les commandes Claude Code d'ici ; la pose elle-même ne les emporte jamais.
 
 ## Retirer auto_install d'un dépôt d'addons
 

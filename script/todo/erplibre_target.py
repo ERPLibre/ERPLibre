@@ -5,7 +5,7 @@
 
 Le module DÉCIDE et FABRIQUE : il rend un verdict sur un chemin et le bloc
 shell qui poserait l'installation. Il n'exécute rien et n'ouvre aucune
-socket — c'est le menu `Exécuter › Déployer › ERPLibre`
+socket — c'est le menu `Exécution › Déployer › ERPLibre`
 (`erplibre_target_menu.py`) qui lance, après avoir montré la commande.
 
 Il ne dépend ni du CLI ni du paquet assistant : la pose d'un ERPLibre n'a
@@ -24,11 +24,16 @@ pas encore ses fichiers de version, qui s'écrivent en dernier, et un clone
 frais n'a que son dépôt. `MARQUEURS` en lit six, et un seul trouvé nomme
 l'occupant.
 
+**La même sonde juge une installation à qui écrire.** Le transfert de la
+configuration IA vise au contraire un ERPLibre DÉJÀ là, et la sonde y lit en
+plus l'environnement Python et l'écrivain de configuration : un marqueur
+seul ne dit pas qu'une installation sait recevoir quoi que ce soit.
+
 **Les poses ne posent pas la même chose.** Le clone donne à la cible son
 propre dépôt, à la branche demandée ; la copie lui donne l'arbre d'ici. Le
 clone seul s'arrête au dépôt, sans aucun `make` : l'installation reste à
-lancer là-bas, à la main ou plus tard. La
-copie EMPORTE `.git`, contrairement à `make ssh_push` : l'installation lance
+lancer là-bas, à la main ou plus tard. La copie EMPORTE `.git`,
+contrairement à `make ssh_push` : l'installation lance
 `update_manifest_local_dev.sh`, qui sert le dépôt local par `git daemon` et
 résout sa révision par `git symbolic-ref`. Un arbre sans dépôt s'y arrête sur
 « impossible de déterminer une branche pour repo init ».
@@ -50,6 +55,13 @@ ERPLIBRE = "erplibre"
 OCCUPE = "occupe"
 MUET = "muet"
 
+# Les verdicts d'une installation à qui écrire, rendus par
+# `lire_installation`. MUET y garde son sens : rien n'a été lu.
+PRETE = "prete"
+INCOMPLETE = "incomplete"
+TROP_ANCIENNE = "trop_ancienne"
+ABSENTE = "absente"
+
 # Le jeton qui prouve que la sonde elle-même a tourné. Sans lui, un lien
 # mort, une clé refusée et un hôte injoignable rendent tous une sortie vide,
 # qui se lirait comme un chemin libre — c'est-à-dire comme l'autorisation
@@ -62,6 +74,17 @@ MARQUE = "EL_MARQUEUR"
 # Ce que la sonde imprime quand le répertoire porte quelque chose qu'aucun
 # marqueur ne nomme.
 PLEIN = "EL_PLEIN"
+
+# Ce que la sonde imprime quand l'environnement Python d'ERPLibre est là et
+# exécutable : c'est lui qui écrit la configuration chez la cible.
+VENV = "EL_VENV"
+VENV_PYTHON = ".venv.erplibre/bin/python"
+
+# Ce que la sonde imprime quand le module de configuration de la cible porte
+# l'écrivain `set_config_value`, absent des versions antérieures à 1.8.0.
+ECRIVAIN = "EL_ECRIVAIN"
+ECRIVAIN_FICHIER = "script/config/config_file.py"
+ECRIVAIN_MOTIF = "def set_config_value"
 
 # Ce qui prouve qu'un ERPLibre occupe déjà un chemin. Six marqueurs parce
 # qu'aucun n'est présent dans tous les cas : un arbre poussé par rsync n'a pas
@@ -192,9 +215,10 @@ def sonde_shell(path) -> str:
     """Le shell qui dit si un chemin porte déjà quelque chose.
 
     Imprime un marqueur par ligne, puis `PLEIN` si le répertoire n'est pas
-    vide, puis le jeton — et rien d'autre. La même chaîne sert ici et
-    par-dessus ssh : un seul texte à relire, et un seul à éprouver par
-    `bash -n`.
+    vide, puis `VENV` et `ECRIVAIN` quand l'installation sait recevoir une
+    configuration, puis le jeton — et rien d'autre. La même chaîne sert ici
+    et par-dessus ssh, pour la pose comme pour le transfert : un seul texte
+    à relire, et un seul à éprouver par `bash -n`.
 
     Le jeton s'imprime en TOUTE fin, et inconditionnellement : c'est sa
     présence qui distingue « la sonde a tourné et n'a rien vu » de « la sonde
@@ -209,6 +233,9 @@ def sonde_shell(path) -> str:
         f'if [ -e "$p/$m" ]; then echo "{MARQUE} $m"; fi; '
         f"done; "
         f'if [ -n "$(ls -A "$p" 2>/dev/null)" ]; then echo {PLEIN}; fi; '
+        f'if [ -x "$p/{VENV_PYTHON}" ]; then echo {VENV}; fi; '
+        f"if grep -q {shlex.quote(ECRIVAIN_MOTIF)} "
+        f'"$p/{ECRIVAIN_FICHIER}" 2>/dev/null; then echo {ECRIVAIN}; fi; '
         f"fi; "
         f"echo {JETON}"
     )
@@ -233,6 +260,47 @@ def lire_sonde(code, sortie) -> str:
     if PLEIN in [ligne.strip() for ligne in lignes]:
         return OCCUPE
     return LIBRE
+
+
+def lire_installation(code, sortie) -> str:
+    """PRETE, INCOMPLETE, TROP_ANCIENNE, ABSENTE ou MUET : l'installation
+    d'un chemin peut-elle recevoir une configuration ?
+
+    Le jeton absent vaut MUET, comme pour `lire_sonde`. Aucun marqueur vaut
+    ABSENTE, que le chemin soit vide, absent ou occupé par autre chose. Un
+    marqueur sans l'environnement Python vaut INCOMPLETE : une pose
+    interrompue ou un clone jamais installé, que finir son installation
+    suffit à rendre prêt. Un marqueur et l'environnement sans l'écrivain
+    valent TROP_ANCIENNE : l'installation est finie, mais sa version ne sait
+    pas écrire sa configuration privée, et seule une mise à jour y remédie.
+    Seuls les trois ensemble valent PRETE.
+    """
+    texte = sortie if isinstance(sortie, str) else ""
+    if JETON not in texte.split():
+        return MUET
+    lignes = [ligne.strip() for ligne in texte.split("\n")]
+    if not any(ligne.startswith(f"{MARQUE} ") for ligne in lignes):
+        return ABSENTE
+    if VENV not in lignes:
+        return INCOMPLETE
+    if ECRIVAIN not in lignes:
+        return TROP_ANCIENNE
+    return PRETE
+
+
+def meme_installation(path, racine) -> bool:
+    """Vrai quand `path`, sur CETTE machine, désigne l'arbre `racine`.
+
+    Les deux côtés passent par `expanduser` puis `realpath` : un lien
+    symbolique, un tilde ou un chemin relatif ne déguisent pas l'arbre
+    d'ici. Ne vaut que pour une cible locale — un alias SSH qui revient sur
+    cette machine n'est pas reconnu.
+    """
+
+    def net(chemin):
+        return os.path.realpath(os.path.expanduser(chemin))
+
+    return net(path) == net(racine)
 
 
 def marqueurs_vus(sortie) -> list:

@@ -454,6 +454,116 @@ class LeShellFabrique(unittest.TestCase):
         self.assertIn("'echo un deux trois'", bloc)
 
 
+class LInstallationPrete(unittest.TestCase):
+    """Le transfert de la configuration IA écrit chez un ERPLibre DÉJÀ là :
+    la sonde y lit en plus l'environnement Python et l'écrivain, et seul un
+    ERPLibre qui porte les trois reçoit quoi que ce soit."""
+
+    def sonder(self, chemin):
+        res = subprocess.run(
+            ["bash", "-c", erplibre_target.sonde_shell(chemin)],
+            capture_output=True,
+            text=True,
+        )
+        return res.returncode, res.stdout
+
+    def test_sans_jeton_rien_n_a_ete_lu(self):
+        for sortie in ("", "un message d'erreur", f"{erplibre_target.MARQUE} .git"):
+            with self.subTest(sortie):
+                self.assertEqual(
+                    erplibre_target.lire_installation(0, sortie),
+                    erplibre_target.MUET,
+                )
+
+    def test_les_verdicts_d_apres_la_sortie(self):
+        marque = f"{erplibre_target.MARQUE} .git"
+        venv = erplibre_target.VENV
+        ecrivain = erplibre_target.ECRIVAIN
+        jeton = erplibre_target.JETON
+        for lignes, attendu in (
+            ([jeton], erplibre_target.ABSENTE),
+            ([erplibre_target.PLEIN, jeton], erplibre_target.ABSENTE),
+            ([marque, jeton], erplibre_target.INCOMPLETE),
+            ([marque, venv, jeton], erplibre_target.TROP_ANCIENNE),
+            ([marque, ecrivain, jeton], erplibre_target.INCOMPLETE),
+            ([marque, venv, ecrivain, jeton], erplibre_target.PRETE),
+        ):
+            with self.subTest(lignes):
+                self.assertEqual(
+                    erplibre_target.lire_installation(0, "\n".join(lignes)),
+                    attendu,
+                )
+
+    def test_les_lignes_neuves_ne_changent_pas_le_verdict_de_la_pose(self):
+        """Un chemin qui porte un ERPLibre prêt reste occupé pour la pose."""
+        sortie = (
+            f"{erplibre_target.MARQUE} .git\n{erplibre_target.PLEIN}\n"
+            f"{erplibre_target.VENV}\n{erplibre_target.ECRIVAIN}\n"
+            f"{erplibre_target.JETON}\n"
+        )
+        self.assertEqual(
+            erplibre_target.lire_sonde(0, sortie), erplibre_target.ERPLIBRE
+        )
+        self.assertEqual(erplibre_target.marqueurs_vus(sortie), [".git"])
+
+    def test_la_sonde_executee_rend_chaque_verdict(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            vide = os.path.join(tmp, "vide")
+            os.mkdir(vide)
+            clone = os.path.join(tmp, "clone")
+            os.makedirs(os.path.join(clone, ".git"))
+            installees = {}
+            for nom, ecrivain in (
+                ("prete", "    def set_config_value(self, keys, value):\n"),
+                ("ancienne", "    def get_config_value(self, keys):\n"),
+            ):
+                racine = os.path.join(tmp, nom)
+                os.makedirs(os.path.join(racine, ".git"))
+                os.makedirs(os.path.join(racine, ".venv.erplibre", "bin"))
+                python = os.path.join(racine, erplibre_target.VENV_PYTHON)
+                with open(python, "w", encoding="utf-8") as fh:
+                    fh.write("#!/bin/sh\n")
+                os.chmod(python, 0o755)
+                os.makedirs(os.path.join(racine, "script", "config"))
+                with open(
+                    os.path.join(racine, erplibre_target.ECRIVAIN_FICHIER),
+                    "w",
+                    encoding="utf-8",
+                ) as fh:
+                    fh.write(ecrivain)
+                installees[nom] = racine
+            for chemin, attendu in (
+                (os.path.join(tmp, "rien"), erplibre_target.ABSENTE),
+                (vide, erplibre_target.ABSENTE),
+                (clone, erplibre_target.INCOMPLETE),
+                (installees["ancienne"], erplibre_target.TROP_ANCIENNE),
+                (installees["prete"], erplibre_target.PRETE),
+            ):
+                with self.subTest(os.path.basename(chemin)):
+                    self.assertEqual(
+                        erplibre_target.lire_installation(*self.sonder(chemin)),
+                        attendu,
+                    )
+
+    def test_meme_installation_voit_a_travers_un_lien_et_le_tilde(self):
+        import tempfile
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as home:
+            arbre = os.path.join(home, "el")
+            os.mkdir(arbre)
+            lien = os.path.join(home, "lien")
+            os.symlink(arbre, lien)
+            autre = os.path.join(home, "autre")
+            os.mkdir(autre)
+            with patch.dict(os.environ, {"HOME": home}):
+                self.assertTrue(erplibre_target.meme_installation(lien, arbre))
+                self.assertTrue(erplibre_target.meme_installation("~/el", arbre))
+                self.assertFalse(erplibre_target.meme_installation(autre, arbre))
+
+
 class LaRedaction(unittest.TestCase):
     def test_le_resume_ne_nomme_ni_l_alias_ni_le_chemin(self):
         """Le détecteur du dépôt reconnaît les adresses, les courriels et

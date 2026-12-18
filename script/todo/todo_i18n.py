@@ -1268,6 +1268,10 @@ TRANSLATIONS = {
         "fr": "Cloné seulement — l'installation reste à lancer là-bas.",
         "en": "Cloned only — the install remains to run there.",
     },
+    "To copy this AI configuration there: Assistant › AI › LLM servers › Copy this AI configuration to another installation.": {
+        "fr": "Pour y copier cette configuration IA : Assistant › IA › Serveurs LLM › Copier cette configuration IA vers une autre installation.",
+        "en": "To copy this AI configuration there: Assistant › AI › LLM servers › Copy this AI configuration to another installation.",
+    },
     "Configure sshfs": {
         "fr": "📁 Configurer sshfs",
         "en": "📁 Configure sshfs",
@@ -32911,6 +32915,78 @@ TRANSLATIONS = {
         "fr": "📦 Modèles sur un serveur",
         "en": "Models on a server",
     },
+    "Copy this AI configuration to another installation": {
+        "fr": "📤 Copier cette configuration IA vers une autre installation",
+        "en": "📤 Copy this AI configuration to another installation",
+    },
+    "Which part of this AI configuration to copy?": {
+        "fr": "Quelle partie de cette configuration IA copier ?",
+        "en": "Which part of this AI configuration to copy?",
+    },
+    "Type the target path in full to write there:": {
+        "fr": "Tape le chemin de la cible en entier pour y écrire :",
+        "en": "Type the target path in full to write there:",
+    },
+    "No ERPLibre there — nothing was written:": {
+        "fr": "Aucun ERPLibre là — rien n'a été écrit :",
+        "en": "No ERPLibre there — nothing was written:",
+    },
+    "The ERPLibre there is not installed yet — finish its install first:": {
+        "fr": "L'ERPLibre de là-bas n'est pas encore installé — termine d'abord son installation :",
+        "en": "The ERPLibre there is not installed yet — finish its install first:",
+    },
+    "The probe said nothing — nothing was written:": {
+        "fr": "La sonde n'a rien dit — rien n'a été écrit :",
+        "en": "The probe said nothing — nothing was written:",
+    },
+    "The ERPLibre there is too old to receive this configuration (needs 1.8.0) — nothing was written:": {
+        "fr": "L'ERPLibre de là-bas est trop ancien pour recevoir cette configuration (il faut 1.8.0) — rien n'a été écrit :",
+        "en": "The ERPLibre there is too old to receive this configuration (needs 1.8.0) — nothing was written:",
+    },
+    "Copy incomplete — see the ⛔ lines above:": {
+        "fr": "Copie incomplète — voir les lignes ⛔ ci-dessus :",
+        "en": "Copy incomplete — see the ⛔ lines above:",
+    },
+    "the target's private configuration is not in the expected form — nothing was written": {
+        "fr": "la configuration privée de la cible n'a pas la forme attendue — rien n'a été écrit",
+        "en": "the target's private configuration is not in the expected form — nothing was written",
+    },
+    "no error output": {
+        "fr": "aucune sortie d'erreur",
+        "en": "no error output",
+    },
+    "This is the installation the configuration comes from — nothing was written.": {
+        "fr": "C'est l'installation d'où vient la configuration — rien n'a été écrit.",
+        "en": "This is the installation the configuration comes from — nothing was written.",
+    },
+    "Servers added:": {
+        "fr": "Serveurs ajoutés :",
+        "en": "Servers added:",
+    },
+    "already there, kept:": {
+        "fr": "déjà là, gardés :",
+        "en": "already there, kept:",
+    },
+    "Servers not written:": {
+        "fr": "Serveurs non écrits :",
+        "en": "Servers not written:",
+    },
+    "already there, kept": {
+        "fr": "déjà là, gardée",
+        "en": "already there, kept",
+    },
+    "missing from the target checkout": {
+        "fr": "absente du checkout de la cible",
+        "en": "missing from the target checkout",
+    },
+    "names added:": {
+        "fr": "noms ajoutés :",
+        "en": "names added:",
+    },
+    "copied from the target checkout when absent there": {
+        "fr": "copiées depuis le checkout de la cible quand elles y manquent",
+        "en": "copied from the target checkout when absent there",
+    },
     "nothing offered here": {
         "fr": "rien d'offert ici",
         "en": "nothing offered here",
@@ -32991,10 +33067,6 @@ TRANSLATIONS = {
         "fr": "Transfert",
         "en": "Transfer",
     },
-    "Transfer the LLM configuration to the new installation?": {
-        "fr": "Transférer la configuration LLM vers la nouvelle installation ?",
-        "en": "Transfer the LLM configuration to the new installation?",
-    },
     "Choose…": {
         "fr": "Choisir…",
         "en": "Choose…",
@@ -33006,10 +33078,6 @@ TRANSLATIONS = {
     "The Claude Code commands": {
         "fr": "Les commandes Claude Code",
         "en": "The Claude Code commands",
-    },
-    "posed from the target own checkout": {
-        "fr": "posées depuis le checkout de la cible",
-        "en": "posed from the target own checkout",
     },
     "The forbidden-names list": {
         "fr": "La liste des noms interdits",

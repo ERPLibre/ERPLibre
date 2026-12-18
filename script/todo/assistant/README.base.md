@@ -181,7 +181,7 @@ past.
 
 ## The menu
 
-`Assistant › IA › LLM` carries six entries.
+`Assistant › IA › LLM` carries seven entries.
 
 | Entry | What it does |
 |-------|--------------|
@@ -191,8 +191,9 @@ past.
 | Search for a server… | six sources, from the loopback to a typed network |
 | Server card | what the server in use announces it can do |
 | Models on a server | install or remove a model where the family allows it; present ones are picked by letter |
+| Copy this AI configuration to another installation | an EXISTING ERPLibre here or on a host of `~/.ssh/config`; merges into what it holds, never overwrites |
 
-**Apertus does not add a seventh.** Its entry sits one level up, in
+**Apertus does not add an eighth.** Its entry sits one level up, in
 `Assistant › IA`, in the same **Direct model** section as `LLM servers`, and
 what it addresses is the reason. Everything in this package speaks to a server
 that is ALREADY listening; the Apertus entry installs the engine and the
@@ -332,7 +333,16 @@ else, and it is reached only by an explicit menu choice. None of its paths
 appears in the discovery plan, which stays GET-only — a sweep must be able
 neither to load a model nor to spend a token — and a test pins it.
 
-## What travels to a new installation, and what never does
+## What travels to another installation, and what never does
+
+`Copy this AI configuration to another installation` writes into an ERPLibre
+that is ALREADY there, on this machine or on a host of `~/.ssh/config`;
+putting a new one down is `Execute › Deploy › [1]`. Nothing is written before
+three refusals: a local target that is this very installation, a target that
+is not ready — no ERPLibre, one whose install has not finished
+(`.venv.erplibre` missing), one too old to write its configuration (the
+configuration writer appears in 1.8.0), or a probe that read nothing — and a
+path not retyped in full.
 
 The question is asked once, and answering it granularly gives one number per
 item: one per known server, then the Claude Code commands, then the
@@ -342,9 +352,30 @@ One line per server rather than one for the list: the hosting class is per
 server and changes meaning across machines — a `loopback` entry moved
 elsewhere addresses the target's own loopback.
 
+**Nothing the target holds is lost; every item merges.**
+
+- The servers merge ON the target, in one program that reads, compares and
+  writes. The target's entries stay as they are and first, fields this
+  version does not know included; an incoming server is added only when its
+  identity — host without case, port, software, model — is in neither the
+  target's private file nor its merged view, so a server declared in the
+  target's `todo_override.json` does not appear twice. A private file that
+  does not parse stops the write. The screen gives the counts, added and
+  already there; no address of the target comes back here.
+- The forbidden-names list becomes the union of both lists, the target's
+  lines first, without blank line or duplicate.
+- A Claude Code command is put down only when it is absent: a present one is
+  its owner's, and `/commit` carries their identity. The screen names each
+  one kept, and each template missing from an older target checkout. A local
+  target does not offer this item: `~/.claude` there is the operator's own.
+
+A failed item prints ⛔ with the last line of its error, which carries the
+reason. The closing ✅ appears only when every item was written; otherwise a
+⚠ line says the copy is incomplete.
+
 The **Claude Code commands are not copied**. They are put down from the
-checkout the target has just received, at the version it runs, and nothing of
-this machine's `~/.claude` leaves.
+target's own checkout, at the version it runs, and nothing of this machine's
+`~/.claude` leaves.
 
 The private configuration file is **never** copied whole: it also holds the
 vault password and the VPN profiles. The payload is built key by key, travels
@@ -352,10 +383,11 @@ on **standard input** — an address on a command line is readable in a log and
 in the process table — and is written over there by `set_config_value`, the
 only authorised writer.
 
-The forbidden-names list is the one item that moves client names onto a new
-machine. It is never taken by "everything" and only travels when named. Its
-absence over there **refuses every send to a third party**, which is a
-configuration gap and not a failure.
+The forbidden-names list is the one item that moves client names onto
+another machine. It is never taken by "everything" and only travels when
+named. Its absence over there **refuses every send to a third party**, which
+is a configuration gap and not a failure. When the target versions
+`private/`, the union leaves an uncommitted change there.
 
 ## The machine's Claude Code sessions
 
@@ -899,7 +931,7 @@ position de passer.
 
 ## Le menu
 
-`Assistant › IA › LLM` porte six entrées.
+`Assistant › IA › LLM` porte sept entrées.
 
 | Entrée | Ce qu'elle fait |
 |--------|-----------------|
@@ -909,8 +941,9 @@ position de passer.
 | Chercher un serveur… | six sources, de la boucle locale à un réseau saisi |
 | Fiche du serveur | ce que le serveur en usage annonce savoir faire |
 | Modèles sur un serveur | poser ou retirer un modèle là où la famille le permet ; les présents se choisissent par lettre |
+| Copier cette configuration IA vers une autre installation | un ERPLibre EXISTANT d'ici ou d'un hôte de `~/.ssh/config` ; fusionne avec ce qu'il porte, n'écrase jamais |
 
-**Apertus n'en ajoute pas une septième.** Son entrée est un cran au-dessus,
+**Apertus n'en ajoute pas une huitième.** Son entrée est un cran au-dessus,
 dans `Assistant › IA`, dans la même section **Modèle direct** que `Serveurs
 LLM`, et ce qu'elle adresse en est la raison. Tout dans ce paquet parle à un
 serveur qui écoute DÉJÀ ; l'entrée Apertus installe le moteur et les poids qui
@@ -1079,7 +1112,16 @@ chemins ne figure dans le plan de découverte, qui reste en GET seul — un
 balayage ne doit pouvoir ni charger un modèle ni dépenser un jeton — et un test
 le vérifie.
 
-## Ce qui voyage vers une installation neuve, et ce qui ne voyage jamais
+## Ce qui voyage vers une autre installation, et ce qui ne voyage jamais
+
+`Copier cette configuration IA vers une autre installation` écrit dans un
+ERPLibre DÉJÀ là, sur cette machine ou sur un hôte de `~/.ssh/config` ; en
+poser un neuf est l'affaire de `Exécution › Déployer › [1]`. Rien ne s'écrit
+avant trois refus : une cible locale qui est cette installation même, une
+cible qui n'est pas prête — aucun ERPLibre, un ERPLibre dont l'installation
+n'est pas finie (`.venv.erplibre` manquant), un ERPLibre trop ancien pour
+écrire sa configuration (l'écrivain de configuration paraît en 1.8.0), ou une
+sonde qui n'a rien lu —, puis un chemin qui n'est pas retapé en entier.
 
 La question se pose une fois, et y répondre finement donne un numéro par
 article : un par serveur connu, puis les commandes Claude Code, puis la liste
@@ -1089,9 +1131,32 @@ Une ligne par serveur plutôt qu'une pour la liste : la classe d'hébergement es
 par serveur et change de sens d'une machine à l'autre — une entrée `loopback`
 déplacée ailleurs désigne la boucle locale de la cible.
 
+**Rien de ce que la cible porte n'est perdu ; chaque article fusionne.**
+
+- Les serveurs fusionnent CHEZ la cible, dans un seul programme qui lit,
+  compare et écrit. Les entrées de la cible restent telles quelles et en
+  tête, champs inconnus de cette version compris ; un serveur arrivant n'est
+  ajouté que si son identité — hôte sans casse, port, logiciel, modèle —
+  n'est ni dans le fichier privé de la cible ni dans sa vue fusionnée, si
+  bien qu'un serveur déclaré dans le `todo_override.json` de la cible ne
+  paraît pas deux fois. Un fichier privé illisible arrête l'écriture. L'écran
+  donne les comptes, ajoutés et déjà là ; aucune adresse de la cible ne
+  revient ici.
+- La liste des noms interdits devient l'union des deux listes, les lignes de
+  la cible d'abord, sans ligne vide ni doublon.
+- Une commande Claude Code n'est posée que si elle est absente : une commande
+  présente est celle de son propriétaire, et `/commit` y porte son identité.
+  L'écran nomme chaque commande gardée, et chaque gabarit absent d'un checkout
+  plus ancien. Une cible locale n'offre pas cet article : `~/.claude` y est
+  celui de l'opérateur lui-même.
+
+Un article raté s'imprime ⛔, suivi de la dernière ligne de son erreur, qui
+porte la raison. Le ✅ final ne paraît que si chaque article a été écrit ;
+sinon une ligne ⚠ dit que la copie est incomplète.
+
 Les **commandes Claude Code ne se copient pas**. Elles se posent depuis le
-checkout que la cible vient de recevoir, à la version qu'elle exécute, et rien
-du `~/.claude` d'ici ne part.
+checkout de la cible, à la version qu'elle exécute, et rien du `~/.claude`
+d'ici ne part.
 
 Le fichier de configuration privé n'est **jamais** recopié en bloc : il porte
 aussi le mot de passe du coffre et les profils VPN. La charge se bâtit clé par
@@ -1100,9 +1165,10 @@ dans un journal comme dans la table des processus — et s'écrit là-bas par
 `set_config_value`, le seul écrivain autorisé.
 
 La liste des noms interdits est le seul article qui déplace des noms de clients
-sur une machine neuve. Elle n'est jamais prise par « tout » et ne voyage que
+sur une autre machine. Elle n'est jamais prise par « tout » et ne voyage que
 nommée. Son absence là-bas **refuse tout envoi vers un tiers**, ce qui est un
-défaut de configuration et non une panne.
+défaut de configuration et non une panne. Quand la cible versionne `private/`,
+l'union y laisse une modification non commitée.
 
 ## Les sessions Claude Code de la machine
 

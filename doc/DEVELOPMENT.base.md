@@ -540,7 +540,9 @@ command is shown, the path must be retyped in full, and the guard is replayed wh
 
 An ERPLibre already there is not touched by [1]. Deploy › SSH (remote host) › SSH - Install ERPLibre
 (`make ssh_install`) reinstalls in the existing checkout of `SSH_PATH`, and SSH - Sync files (`make ssh_push`) updates
-it with rsync, without `.git/` and `private/`.
+it with rsync, without `.git/` and `private/`. Once an install is ready, Assistant › AI › LLM servers › Copy this AI
+configuration to another installation merges this machine's known servers, forbidden-names list and Claude Code
+commands into it; the install itself never carries them.
 
 <!-- [fr] -->
 ## Poser un ERPLibre sur une autre machine
@@ -561,7 +563,9 @@ version. La commande s'affiche, le chemin doit être retapé en entier, et la ga
 
 Un ERPLibre déjà là n'est pas touché par [1]. Déployer › SSH (hôte distant) › SSH - Installer ERPLibre
 (`make ssh_install`) réinstalle dans le checkout existant de `SSH_PATH`, et SSH - Synchroniser les fichiers
-(`make ssh_push`) le met à jour par rsync, sans `.git/` ni `private/`.
+(`make ssh_push`) le met à jour par rsync, sans `.git/` ni `private/`. Une fois une installation prête, Assistant ›
+IA › Serveurs LLM › Copier cette configuration IA vers une autre installation y fusionne les serveurs connus, la liste
+des noms interdits et les commandes Claude Code d'ici ; la pose elle-même ne les emporte jamais.
 
 <!-- [en] -->
 ## Remove auto_install from an addons repository

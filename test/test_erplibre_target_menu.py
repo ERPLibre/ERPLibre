@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # © 2026 TechnoLibre (http://www.technolibre.ca)
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
-"""Le menu Exécuter › Déployer › ERPLibre et l'exécuteur qui atteint une cible.
+"""Le menu Exécution › Déployer › ERPLibre et l'exécuteur qui atteint une cible.
 
 La pose n'appelle jamais le transfert de la configuration IA : les deux
 sont découplés, et une pose ratée ne laisse rien croire de prêt. Un chemin
@@ -87,6 +87,24 @@ class LaPose(unittest.TestCase):
         self.lancer(todo, ["1", self.absent, "1", "master", self.absent])
         commande = todo.execute.exec_command_live.call_args.args[0]
         self.assertIn(f"make {TODO.ERPLIBRE_ODOO_TARGET}", commande)
+
+    def test_une_pose_reussie_renvoie_a_la_copie_de_la_configuration(self):
+        """La configuration IA ne suit pas la pose : une ligne dit où la
+        copier, et seulement quand l'installation a eu lieu."""
+        renvoi = t(
+            "To copy this AI configuration there: Assistant › AI › LLM servers ›"
+            " Copy this AI configuration to another installation."
+        )
+        for methode, attendu in (("1", True), ("3", False)):
+            with self.subTest(methode=methode):
+                todo = un_todo()
+                todo.execute.exec_command_live.return_value = 0
+                with patch("builtins.print") as mock_print:
+                    self.lancer(
+                        todo, ["1", self.absent, methode, "master", self.absent]
+                    )
+                imprime = [str(c.args[0]) for c in mock_print.call_args_list if c.args]
+                self.assertEqual(renvoi in imprime, attendu)
 
     def test_un_chemin_occupe_refuse_avant_les_methodes(self):
         """Deux questions seulement — la cible et le chemin — puis le

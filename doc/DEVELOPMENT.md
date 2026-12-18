@@ -283,7 +283,9 @@ command is shown, the path must be retyped in full, and the guard is replayed wh
 
 An ERPLibre already there is not touched by [1]. Deploy › SSH (remote host) › SSH - Install ERPLibre
 (`make ssh_install`) reinstalls in the existing checkout of `SSH_PATH`, and SSH - Sync files (`make ssh_push`) updates
-it with rsync, without `.git/` and `private/`.
+it with rsync, without `.git/` and `private/`. Once an install is ready, Assistant › AI › LLM servers › Copy this AI
+configuration to another installation merges this machine's known servers, forbidden-names list and Claude Code
+commands into it; the install itself never carries them.
 
 ## Remove auto_install from an addons repository
 

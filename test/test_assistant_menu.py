@@ -164,14 +164,15 @@ class Cablage(unittest.TestCase):
         mock_llm.assert_not_called()
 
     def test_six_dispatche_vers_les_modeles_seulement(self):
-        """La section « Déploiement » ne consomme aucun numéro : `[6]` suit
-        la fiche du serveur, et les cinq entrées d'avant gardent les
-        leurs."""
+        """La section « Déploiement » ne consomme aucun numéro : `[6]` et
+        `[7]` suivent la fiche du serveur, et les cinq entrées d'avant
+        gardent les leurs."""
         from script.todo.todo import TODO
 
         todo = TODO()
         with (
             patch.object(TODO, "_llm_models") as mock_models,
+            patch.object(TODO, "_llm_copier_config") as mock_copie,
             patch("script.todo.assistant.fingerprint.collect", return_value={}),
             patch("script.todo.assistant.servers.load", return_value=[]),
             patch("click.prompt", side_effect=["6", "0"]),
@@ -179,12 +180,30 @@ class Cablage(unittest.TestCase):
         ):
             todo.prompt_assistant_llm()
         mock_models.assert_called_once_with()
+        mock_copie.assert_not_called()
+
+    def test_sept_dispatche_vers_la_copie_de_la_configuration(self):
+        from script.todo.todo import TODO
+
+        todo = TODO()
+        with (
+            patch.object(TODO, "_llm_models") as mock_models,
+            patch.object(TODO, "_llm_copier_config") as mock_copie,
+            patch("script.todo.assistant.fingerprint.collect", return_value={}),
+            patch("script.todo.assistant.servers.load", return_value=[]),
+            patch("click.prompt", side_effect=["7", "0"]),
+            patch("script.todo.todo_telemetry.record"),
+        ):
+            todo.prompt_assistant_llm()
+        mock_copie.assert_called_once_with()
+        mock_models.assert_not_called()
 
     def test_les_deux_ecrans_neufs_se_situent_dans_le_fil(self):
         from script.todo.todo import TODO
 
         for methode, miette in (
             ("_llm_models", "Models"),
+            ("_llm_copier_config", "Copy configuration"),
             ("_llm_transfert_choix", "Transfer"),
         ):
             with self.subTest(methode):
@@ -210,8 +229,8 @@ class Cablage(unittest.TestCase):
     def test_la_liste_des_noms_ne_cite_pas_le_tilde(self):
         """Tout ce que la fonctionnalité écrit passe par `chemin_shell` : le
         citer ferait atterrir la liste des noms de clients dans un répertoire
-        NOMMÉ « ~ », hors de l'arbre posé, pendant que l'écran annoncerait un
-        succès."""
+        NOMMÉ « ~ », hors de l'arbre visé, pendant que l'écran annoncerait un
+        succès. La liste part sur l'entrée standard."""
         import tempfile
 
         from script.todo import erplibre_target
@@ -230,20 +249,26 @@ class Cablage(unittest.TestCase):
                 patch("script.lib_identifiant.NOMS_INTERDITS", liste),
                 patch.object(
                     TODO,
-                    "_llm_pousser",
-                    side_effect=lambda c, b, e: vus.append(b),
+                    "_cible_executer",
+                    side_effect=lambda c, b, e="", **k: (
+                        vus.append((b, e)) or (1, "", "")
+                    ),
                 ),
                 patch("script.todo.todo_telemetry.record"),
+                patch("builtins.print"),
             ):
                 todo._llm_transfert_noms(cible)
         finally:
             os.unlink(liste)
         self.assertTrue(vus, "aucun bloc n'a été poussé")
-        self.assertNotIn("'~", vus[0])
-        self.assertIn('"$HOME"/erplibre', vus[0])
+        bloc, entree = vus[0]
+        self.assertNotIn("'~", bloc)
+        self.assertIn('"$HOME"/erplibre', bloc)
+        self.assertNotIn("fonderie-exemple", bloc)
+        self.assertEqual(entree, "fonderie-exemple\n")
         # Le fichier porte des noms de clients : il ne dépend pas du umask.
-        self.assertIn("chmod 600", vus[0])
-        self.assertIn("chmod 700", vus[0])
+        self.assertIn("chmod 600", bloc)
+        self.assertIn("chmod 700", bloc)
 
     def test_le_sous_menu_s_ouvre_sans_aucun_serveur_configure(self):
         """Une machine sans serveur est le cas de la PREMIÈRE utilisation.
@@ -261,6 +286,276 @@ class Cablage(unittest.TestCase):
             patch("script.todo.todo_telemetry.record"),
         ):
             todo.prompt_assistant_llm()
+
+
+class LaCopieDeLaConfiguration(unittest.TestCase):
+    """`Copier cette configuration IA vers une autre installation` n'écrit
+    que chez un ERPLibre PRÊT, désigné et retapé, qui n'est pas celui d'ici.
+
+    `_cible_executer` est une doublure : la sonde rend la sortie voulue, et
+    tout autre bloc est noté — un seul suffit à prouver une écriture."""
+
+    ALIAS = "atelier-nord"
+    CHEMIN = "/srv/fonderie/erplibre"
+
+    def sortie(self, *lignes):
+        from script.todo import erplibre_target
+
+        return "\n".join(list(lignes) + [erplibre_target.JETON]) + "\n"
+
+    def prete(self):
+        from script.todo import erplibre_target
+
+        return self.sortie(
+            f"{erplibre_target.MARQUE} .git",
+            erplibre_target.VENV,
+            erplibre_target.ECRIVAIN,
+        )
+
+    def lancer(
+        self, sonde, reponses, alias=None, chemin=None, choix="noms", reussi=True
+    ):
+        """Rend (écritures, appel de _llm_transfert_poser, impressions).
+
+        `reussi` est ce que la pose doublée rend."""
+        from script.todo import erplibre_target
+        from script.todo.todo import TODO
+
+        todo = TODO()
+        cible = erplibre_target.Cible(
+            "cible-1",
+            self.ALIAS if alias is None else alias,
+            chemin or self.CHEMIN,
+        )
+        ecritures = []
+
+        def executer(c, bloc, entree="", **k):
+            if bloc == erplibre_target.sonde_shell(cible.path):
+                return (0, sonde, "")
+            ecritures.append(bloc)
+            return (0, "", "")
+
+        pile = iter(reponses)
+        with (
+            patch.object(TODO, "_deploy_cible", return_value=cible),
+            patch.object(TODO, "_cible_executer", side_effect=executer),
+            patch.object(
+                TODO,
+                "_llm_transfert_choix",
+                return_value=[{"genre": "noms"}] if choix == "noms" else choix,
+            ),
+            patch.object(
+                TODO, "_llm_transfert_poser", return_value=reussi
+            ) as mock_poser,
+            patch("click.prompt", side_effect=lambda *a, **k: next(pile)),
+            patch("script.todo.todo_telemetry.record"),
+            patch("builtins.print") as mock_print,
+        ):
+            todo._llm_copier_config()
+        imprime = " ".join(str(c.args[0]) for c in mock_print.call_args_list if c.args)
+        return ecritures, mock_poser, imprime
+
+    def test_une_installation_prete_et_retapee_recoit_la_copie(self):
+        ecritures, poser, imprime = self.lancer(self.prete(), [self.CHEMIN])
+        poser.assert_called_once()
+        self.assertEqual(ecritures, [])
+        self.assertIn("✅", imprime)
+
+    def test_une_copie_ratee_ne_finit_pas_sur_un_succes(self):
+        ecritures, poser, imprime = self.lancer(
+            self.prete(), [self.CHEMIN], reussi=False
+        )
+        poser.assert_called_once()
+        self.assertNotIn("✅", imprime)
+        self.assertIn(t("Copy incomplete — see the ⛔ lines above:"), imprime)
+
+    def test_chaque_verdict_autre_que_prete_refuse_sans_ecrire(self):
+        from script.todo import erplibre_target
+
+        marque = f"{erplibre_target.MARQUE} .git"
+        for nom, sonde, raison in (
+            ("absente", self.sortie(), "No ERPLibre there — nothing was written:"),
+            (
+                "incomplete",
+                self.sortie(marque, erplibre_target.ECRIVAIN),
+                "The ERPLibre there is not installed yet — finish its install first:",
+            ),
+            (
+                "trop_ancienne",
+                self.sortie(marque, erplibre_target.VENV),
+                "The ERPLibre there is too old to receive this configuration"
+                " (needs 1.8.0) — nothing was written:",
+            ),
+            ("muette", "", "The probe said nothing — nothing was written:"),
+        ):
+            with self.subTest(nom):
+                ecritures, poser, imprime = self.lancer(sonde, [self.CHEMIN])
+                poser.assert_not_called()
+                self.assertEqual(ecritures, [])
+                self.assertIn(f"⛔ {t(raison)} {self.CHEMIN}", imprime)
+
+    def test_un_chemin_non_retape_n_ecrit_rien(self):
+        _, poser, _ = self.lancer(self.prete(), ["/ailleurs"])
+        poser.assert_not_called()
+
+    def test_renoncer_au_choix_n_ecrit_rien(self):
+        for choix in ([], None):
+            with self.subTest(choix=choix):
+                ecritures, poser, _ = self.lancer(self.prete(), [], choix=choix)
+                poser.assert_not_called()
+                self.assertEqual(ecritures, [])
+
+    def test_cette_installation_meme_est_refusee_avant_la_sonde(self):
+        """Copier une configuration sur elle-même n'a pas de sens, et la
+        fusion y doublerait la liste des noms en place."""
+        ici = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        ecritures, poser, imprime = self.lancer(
+            self.prete(), [ici], alias="", chemin=ici
+        )
+        poser.assert_not_called()
+        self.assertEqual(ecritures, [])
+        self.assertIn("⛔", imprime)
+
+    def test_une_cible_locale_n_offre_pas_les_commandes_claude(self):
+        """`~/.claude` y est le compte de l'opérateur lui-même."""
+        from script.todo import erplibre_target
+        from script.todo.todo import TODO
+
+        todo = TODO()
+        with patch("script.todo.assistant.servers.load", return_value=[]):
+            locale = todo._llm_transfert_articles(
+                erplibre_target.Cible("cible-1", "", self.CHEMIN)
+            )
+            distante = todo._llm_transfert_articles(
+                erplibre_target.Cible("cible-1", self.ALIAS, self.CHEMIN)
+            )
+        self.assertNotIn("claude", [a["genre"] for a in locale])
+        self.assertIn("claude", [a["genre"] for a in distante])
+
+    def poser(self, articles, executer):
+        """Rend (succès rendu par _llm_transfert_poser, impressions)."""
+        from script.todo import erplibre_target
+        from script.todo.todo import TODO
+
+        todo = TODO()
+        cible = erplibre_target.Cible("cible-1", self.ALIAS, self.CHEMIN)
+        with (
+            patch.object(TODO, "_cible_executer", side_effect=executer),
+            patch("builtins.print") as mock_print,
+        ):
+            reussi = todo._llm_transfert_poser(cible, articles)
+        imprime = " ".join(str(c.args[0]) for c in mock_print.call_args_list if c.args)
+        return reussi, imprime
+
+    def serveur(self):
+        from script.todo.assistant import servers
+
+        return servers.Server(
+            handle="llm-1",
+            label="Forge",
+            host="forge.invalid",
+            port=8000,
+            software="vllm",
+            model="m",
+            hosting="lan",
+            secret_ref="",
+        )
+
+    def test_une_fusion_ratee_rend_faux_et_dit_la_raison(self):
+        """La dernière ligne de la trace porte l'exception ; son en-tête ne
+        dit rien."""
+        trace = (
+            "Traceback (most recent call last):\n"
+            '  File "<string>", line 33, in <module>\n'
+            "ValueError: une raison inventée\n"
+        )
+        reussi, imprime = self.poser(
+            [{"genre": "serveur", "valeur": self.serveur()}],
+            lambda c, b, e="", **k: (1, "", trace),
+        )
+        self.assertFalse(reussi)
+        self.assertIn("ValueError: une raison inventée", imprime)
+        self.assertNotIn("Traceback", imprime)
+
+    def test_un_prive_mal_forme_se_dit_en_phrase(self):
+        from script.todo.assistant import transfert
+
+        reussi, imprime = self.poser(
+            [{"genre": "serveur", "valeur": self.serveur()}],
+            lambda c, b, e="", **k: (1, "", f"{transfert.FORME}\n"),
+        )
+        self.assertFalse(reussi)
+        self.assertNotIn(transfert.FORME, imprime)
+        self.assertIn(
+            t(
+                "the target's private configuration is not in the expected"
+                " form — nothing was written"
+            ),
+            imprime,
+        )
+
+    def test_un_seul_article_rate_suffit_a_rendre_faux(self):
+        """Les serveurs écrits, la liste des noms ratée : la pose rend faux."""
+        import tempfile
+
+        from script.todo.assistant import transfert
+
+        def executer(c, bloc, e="", **k):
+            if "noms_interdits" in bloc:
+                return (1, "", "mv: une erreur inventée\n")
+            return (0, f"{transfert.AJOUTES} 1\n{transfert.FUSION_OK}\n", "")
+
+        with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as fh:
+            fh.write("fonderie-exemple\n")
+            liste = fh.name
+        self.addCleanup(os.unlink, liste)
+        with patch("script.lib_identifiant.NOMS_INTERDITS", liste):
+            reussi, imprime = self.poser(
+                [
+                    {"genre": "serveur", "valeur": self.serveur()},
+                    {"genre": "noms", "valeur": None},
+                ],
+                executer,
+            )
+        self.assertFalse(reussi)
+        self.assertIn("mv: une erreur inventée", imprime)
+
+    def test_une_pose_complete_rend_vrai(self):
+        from script.todo.assistant import transfert
+
+        reussi, _ = self.poser(
+            [{"genre": "serveur", "valeur": self.serveur()}],
+            lambda c, b, e="", **k: (
+                0,
+                f"{transfert.AJOUTES} 1\n{transfert.FUSION_OK}\n",
+                "",
+            ),
+        )
+        self.assertTrue(reussi)
+
+    def test_la_pose_dit_ce_qui_a_ete_garde(self):
+        """Les lignes marquées du bloc arrivent à l'écran : une commande
+        gardée ou absente se dit, par son nom de gabarit."""
+        from script.todo import erplibre_target
+        from script.todo.assistant import transfert
+        from script.todo.todo import TODO
+
+        todo = TODO()
+        cible = erplibre_target.Cible("cible-1", self.ALIAS, self.CHEMIN)
+        sortie = (
+            f"{transfert.GARDE} commit\n{transfert.POSE} plan\n"
+            f"{transfert.ABSENT} revue\n"
+        )
+        with (
+            patch.object(TODO, "_cible_executer", return_value=(0, sortie, "")),
+            patch("builtins.print") as mock_print,
+        ):
+            todo._llm_transfert_claude(cible)
+        imprime = " ".join(str(c.args[0]) for c in mock_print.call_args_list if c.args)
+        self.assertIn("/commit", imprime)
+        self.assertIn(t("already there, kept"), imprime)
+        self.assertIn("/plan", imprime)
+        self.assertIn(t("missing from the target checkout"), imprime)
 
 
 class ClesDeTraduction(unittest.TestCase):

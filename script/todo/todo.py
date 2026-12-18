@@ -1350,6 +1350,7 @@ class TODO(
         "_llm_search": "Search",
         "_llm_search_remote": "Over SSH",
         "_llm_models": "Models",
+        "_llm_copier_config": "Copy configuration",
         "_llm_transfert_choix": "Transfer",
         "prompt_install": "Install",
         "prompt_install_update": "Update",

@@ -7,8 +7,23 @@ Le module FABRIQUE : la charge des serveurs connus et les blocs shell qui
 l'écrivent chez la cible. Il n'exécute rien — c'est le menu qui lance, par
 l'exécuteur de `erplibre_target_menu.py`, ici par `bash` ou là-bas par ssh.
 
-Le chemin de la cible passe par `erplibre_target.chemin_shell`, le même que
-la pose : un tilde cité désignerait un répertoire NOMMÉ « ~ », et
+**La cible est une installation EXISTANTE, et rien de ce qu'elle porte n'est
+perdu.** Chaque article FUSIONNE au lieu d'écraser :
+
+- les serveurs se fusionnent CHEZ la cible, dans un seul programme qui lit,
+  compare et écrit : les entrées de là-bas restent telles quelles et en tête,
+  et un arrivant n'est ajouté que si son identité (hôte sans casse, port,
+  logiciel, modèle) n'y est pas déjà. Aucune adresse de la cible ne revient
+  ici, et le programme ne dépend pas de la version de `servers.py` là-bas ;
+- la liste des noms interdits devient l'UNION des lignes des deux listes ;
+- une commande Claude Code n'est posée que si elle est absente : une
+  commande présente est celle que son propriétaire a réglée, et `/commit`
+  y porte son identité.
+
+Chaque bloc imprime ce qu'il a fait sur des lignes marquées, que le menu
+relit pour le dire à l'écran : des comptes et des noms de gabarits, jamais
+une adresse. Le chemin de la cible passe par `erplibre_target.chemin_shell`,
+le même que la pose : un tilde cité désignerait un répertoire NOMMÉ « ~ », et
 l'écriture atterrirait hors de l'arbre visé.
 """
 
@@ -16,7 +31,95 @@ from __future__ import annotations
 
 import shlex
 
-from script.todo.erplibre_target import chemin_shell
+from script.todo.erplibre_target import VENV_PYTHON, chemin_shell
+
+# Les lignes que le programme de fusion des serveurs imprime : le nombre
+# d'entrées ajoutées, le nombre d'arrivants déjà connus, puis le jeton qui
+# prouve que l'écriture a abouti.
+AJOUTES = "EL_AJOUTES"
+DEJA = "EL_DEJA"
+FUSION_OK = "EL_FUSION_OK"
+
+# Ce que le programme de fusion écrit sur l'erreur, seul, quand le fichier
+# privé de la cible ne porte pas la section attendue sous forme de liste.
+FORME = "EL_FORME"
+
+# Les lignes du bloc des noms interdits : les lignes neuves, puis le jeton.
+NOMS_AJOUTES = "EL_NOMS_AJOUTES"
+NOMS_OK = "EL_NOMS_OK"
+
+# Les lignes du bloc des commandes Claude Code, une par gabarit, suivies de
+# son nom : posée, gardée parce que présente, ou absente du checkout de la
+# cible.
+POSE = "EL_POSE"
+GARDE = "EL_GARDE"
+ABSENT = "EL_ABSENT"
+
+# Le programme qui fusionne les serveurs, exécuté CHEZ la cible depuis sa
+# racine. Il lit les arrivants sur l'entrée standard et SEULEMENT le fichier
+# privé de la cible ; la vue fusionnée (base, privé, override) ne sert qu'à
+# reconnaître un serveur déjà déclaré ailleurs, que l'ajouter au privé
+# ferait paraître deux fois. Un fichier privé illisible, ou dont la section
+# n'est pas une liste, fait sortir en non nul SANS rien écrire.
+_PROGRAMME_FUSION = """
+import json, os, sys
+from script.config.config_file import CONFIG_OVERRIDE_PRIVATE_FILE, ConfigFile
+
+
+def identite(entree):
+    if not isinstance(entree, dict):
+        return None
+    hote = entree.get("host")
+    hote = hote.strip().lower() if isinstance(hote, str) else ""
+    try:
+        port = int(entree.get("port"))
+    except (TypeError, ValueError):
+        return None
+    if not hote:
+        return None
+
+    def texte(cle):
+        valeur = entree.get(cle)
+        return valeur.strip() if isinstance(valeur, str) else ""
+
+    return (hote, port, texte("software"), texte("model"))
+
+
+arrivants = json.load(sys.stdin)
+prive = {}
+if os.path.exists(CONFIG_OVERRIDE_PRIVATE_FILE):
+    with open(CONFIG_OVERRIDE_PRIVATE_FILE) as fh:
+        prive = json.load(fh)
+noeud = prive
+for cle in CLES[:-1]:
+    noeud = noeud.get(cle, {}) if isinstance(noeud, dict) else None
+existants = noeud.get(CLES[-1], []) if isinstance(noeud, dict) else None
+if not isinstance(existants, list):
+    sys.exit(FORME)
+try:
+    vue = ConfigFile().get_config_value(CLES)
+except Exception:
+    vue = []
+if not isinstance(vue, list):
+    vue = []
+connus = {identite(e) for e in existants + vue} - {None}
+ajoutes = []
+deja = 0
+for entree in arrivants if isinstance(arrivants, list) else []:
+    cle = identite(entree)
+    if cle is None:
+        continue
+    if cle in connus:
+        deja += 1
+        continue
+    connus.add(cle)
+    ajoutes.append(entree)
+if ajoutes:
+    ConfigFile().set_config_value(CLES, existants + ajoutes)
+print("%s %d" % (AJOUTES, len(ajoutes)))
+print("%s %d" % (DEJA, deja))
+print(FUSION_OK)
+"""
 
 
 def payload_serveurs(serveurs) -> list:
@@ -39,57 +142,148 @@ def payload_serveurs(serveurs) -> list:
     ]
 
 
-def bloc_ecrire_config(path, keys) -> str:
-    """Le shell qui écrit une section de configuration chez la cible.
+def programme_fusion(keys) -> str:
+    """Le programme Python de la fusion, ses constantes en tête.
+
+    Rendu seul pour qu'un test l'exécute dans un répertoire temporaire, sans
+    passer par le shell ni par l'environnement de la cible.
+    """
+    entete = (
+        f"CLES = {list(keys)!r}\n"
+        f"AJOUTES = {AJOUTES!r}\n"
+        f"DEJA = {DEJA!r}\n"
+        f"FUSION_OK = {FUSION_OK!r}\n"
+        f"FORME = {FORME!r}\n"
+    )
+    return entete + _PROGRAMME_FUSION
+
+
+def bloc_fusion_serveurs(path, keys) -> str:
+    """Le shell qui fusionne les serveurs reçus dans la configuration de la
+    cible.
 
     La charge arrive par l'ENTRÉE STANDARD et jamais par la ligne de
     commande : elle porte des adresses, et une ligne de commande se lit dans
     un journal comme dans la table des processus de la machine.
 
-    L'écriture passe par `set_config_value`, et par lui seul : il vise le
-    seul des trois fichiers fusionnés qui soit gitignored, il crée son
-    répertoire en 0700 et son fichier en 0600, et il écrit atomiquement. Un
-    `>` de shell ferait les trois autrement, et le mauvais des trois fichiers
-    est celui que le dépôt suit.
-
-    La section est REMPLACÉE et non étendue : la fusion des listes concatène,
-    et deux poses successives numéroteraient des doublons.
+    L'écriture passe par `set_config_value` de la cible, et par lui seul : il
+    vise le seul des trois fichiers fusionnés qui soit gitignored, crée son
+    répertoire en 0700 et son fichier en 0600, et écrit atomiquement. Il
+    REMPLACE la feuille qu'on lui donne, d'où la liste complète — celle de
+    la cible, puis les ajouts — qu'il reçoit.
     """
-    programme = (
-        "import json,sys;"
-        "from script.config.config_file import ConfigFile;"
-        f"ConfigFile().set_config_value({list(keys)!r},"
-        "json.load(sys.stdin))"
-    )
     return (
         f"cd {chemin_shell(path)} && "
-        f".venv.erplibre/bin/python -c {shlex.quote(programme)}"
+        f"{VENV_PYTHON} -c {shlex.quote(programme_fusion(keys))}"
+    )
+
+
+def bloc_noms_union(path) -> str:
+    """Le shell qui ajoute à la liste des noms interdits de la cible les
+    lignes reçues sur l'entrée standard.
+
+    Rend l'UNION : les lignes de la cible d'abord, dans leur ordre, puis les
+    lignes reçues qu'elle n'a pas, sans ligne vide ni doublon. Le `echo` entre
+    les deux sources sépare une dernière ligne sans fin de ligne de la
+    première ligne reçue.
+
+    Le fichier porte des noms de clients : il s'écrit sous `umask 077` dans un
+    fichier temporaire, passe en 0600, puis remplace l'ancien par `mv`, qui
+    est atomique dans un même répertoire. `private/` passe en 0700. Le umask
+    du compte de la cible ne les protège pas de lui-même.
+    """
+    racine = chemin_shell(path)
+    return (
+        f'r={racine}; d="$r/private"; f="$d/noms_interdits.txt"; '
+        f'mkdir -p "$d" && chmod 700 "$d" && '
+        f"avant=$(awk 'NF && !vu[$0]++' \"$f\" 2>/dev/null | wc -l) && "
+        f'( umask 077; {{ cat "$f" 2>/dev/null; echo; cat; }} '
+        f"| awk 'NF && !vu[$0]++' > \"$f.tmp\" ) && "
+        f'chmod 600 "$f.tmp" && mv "$f.tmp" "$f" && '
+        f'apres=$(wc -l < "$f") && '
+        f'echo "{NOMS_AJOUTES} $((apres - avant))" && echo {NOMS_OK}'
     )
 
 
 def bloc_commandes_claude(path, gabarits) -> str:
-    """Le shell qui pose les commandes Claude Code depuis le clone de la CIBLE.
+    """Le shell qui pose les commandes Claude Code absentes du compte de la
+    cible, depuis le checkout de la CIBLE.
 
-    Rien de `~/.claude` d'ici ne part : les gabarits viennent du dépôt que la
-    cible vient de recevoir, donc à la version qu'elle exécute, et sans le nom
-    ni le courriel de l'opérateur d'ici, que les gabarits d'ici portent déjà
-    substitués.
+    Rien de `~/.claude` d'ici ne part : les gabarits viennent du dépôt de la
+    cible, donc à la version qu'elle exécute, et sans le nom ni le courriel
+    de l'opérateur d'ici, que les gabarits d'ici portent déjà substitués.
+
+    Une commande PRÉSENTE est gardée et se dit `GARDE` ; un gabarit absent
+    du checkout se dit `ABSENT` sans arrêter les autres ; une commande posée
+    se dit `POSE`. Seul un `cp` réellement raté fait sortir le bloc en non
+    nul : il se note dans `rc`, que la dernière commande rend, et ne se
+    rapporte donc jamais comme un succès.
 
     `gabarits` est la table (nom, fichier) que le CLI porte déjà. Un nom qui
-    ne serait pas un identifiant nu est ÉCARTÉ : la destination laisse le
-    tilde hors des guillemets pour que le shell de là-bas le développe, et
-    ce qui n'est pas cité doit alors être sûr par construction.
+    ne serait pas un identifiant nu est ÉCARTÉ : il entre non cité dans un
+    chemin et dans une ligne relue par le menu.
     """
     racine = chemin_shell(path)
-    lignes = ["mkdir -p ~/.claude/commands"]
+    lignes = [
+        f'r={racine}; c="$HOME/.claude/commands"; mkdir -p "$c"; rc=0',
+    ]
     for nom, fichier in gabarits:
         if not _nu(nom):
             continue
-        source = shlex.quote(f"conf/{fichier}")
-        lignes.append(f"cp -f {racine}/{source} ~/.claude/commands/{nom}.md")
-    # « && » et non « ; » : chaîné par point-virgule, le bloc rend le code du
-    # DERNIER `cp` seul, et un échec au milieu se rapporterait comme un succès.
-    return " && ".join(lignes)
+        source = f'"$r"/{shlex.quote(f"conf/{fichier}")}'
+        cible = f'"$c/{nom}.md"'
+        lignes.append(
+            f"if [ ! -f {source} ]; then echo {ABSENT} {nom}; "
+            f"elif [ -e {cible} ]; then echo {GARDE} {nom}; "
+            f"elif cp {source} {cible}; then echo {POSE} {nom}; "
+            f"else rc=1; fi"
+        )
+    lignes.append('[ "$rc" = 0 ]')
+    return "; ".join(lignes)
+
+
+def lire_comptes(sortie) -> dict:
+    """{marque: entier} des lignes « MARQUE n » d'une sortie de bloc.
+
+    Une ligne dont le nombre ne se lit pas est ignorée : un compte absent se
+    distingue d'un zéro mesuré.
+    """
+    comptes = {}
+    for ligne in (sortie or "").split("\n"):
+        morceaux = ligne.split()
+        if len(morceaux) == 2:
+            try:
+                comptes[morceaux[0]] = int(morceaux[1])
+            except ValueError:
+                continue
+    return comptes
+
+
+def lire_noms(sortie, marque) -> list:
+    """Les noms qui suivent `marque` dans une sortie de bloc, dans l'ordre."""
+    noms = []
+    for ligne in (sortie or "").split("\n"):
+        morceaux = ligne.split()
+        if len(morceaux) == 2 and morceaux[0] == marque:
+            noms.append(morceaux[1])
+    return noms
+
+
+def derniere_ligne(erreur) -> str:
+    """La dernière ligne non vide de l'erreur d'un bloc, ou "".
+
+    C'est elle qui porte la raison : une trace Python s'ouvre sur son
+    en-tête et finit sur l'exception, et ssh comme bash finissent sur le
+    message de la commande qui a échoué.
+    """
+    lignes = [ligne.strip() for ligne in (erreur or "").split("\n")]
+    lignes = [ligne for ligne in lignes if ligne]
+    return lignes[-1] if lignes else ""
+
+
+def jeton_vu(sortie, jeton) -> bool:
+    """Vrai quand le bloc a imprimé son jeton, sur une ligne à lui."""
+    return jeton in [ligne.strip() for ligne in (sortie or "").split("\n")]
 
 
 def _nu(nom) -> bool:

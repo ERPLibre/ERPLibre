@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # © 2026 TechnoLibre (http://www.technolibre.ca)
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
-"""Menu Exécuter › Déployer › ERPLibre : poser un ERPLibre sur cette machine
+"""Menu Exécution › Déployer › ERPLibre : poser un ERPLibre sur cette machine
 ou sur un hôte de ~/.ssh/config, et l'exécuteur qui atteint une cible.
 
 Les verdicts et les blocs shell viennent de `erplibre_target`, sans phrase :
@@ -78,6 +78,15 @@ class ErplibreTargetMenuMixin:
         print(f"✅ {erplibre_target.resume(cible)}")
         if methode[0] == "clone_seul":
             print(t("Cloned only — the install remains to run there."))
+            return
+        # La configuration IA ne suit pas la pose : elle se copie, une fois
+        # l'installation prête, par sa propre entrée.
+        print(
+            t(
+                "To copy this AI configuration there: Assistant › AI › LLM servers ›"
+                " Copy this AI configuration to another installation."
+            )
+        )
 
     def _deploy_cible(self):
         """Où poser : un chemin d'ici, ou un hôte de ~/.ssh/config.

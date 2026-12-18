@@ -3,24 +3,278 @@
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
 """Ce que la configuration IA d'ici devient chez une autre installation.
 
-La charge des serveurs voyage sur l'entrée standard, jamais dans un
-argument ; les commandes Claude Code se posent depuis le checkout de la
-cible ; un tilde de tête n'est jamais cité.
+La cible est une installation EXISTANTE : rien de ce qu'elle porte n'est
+perdu. Les serveurs se fusionnent par identité, les entrées de la cible
+gardées telles quelles et en tête ; la liste des noms interdits devient
+l'union des deux ; une commande Claude Code présente est gardée. La charge
+des serveurs voyage sur l'entrée standard, jamais dans un argument, et un
+tilde de tête n'est jamais cité.
 
-Les valeurs sont INVENTÉES, comme `.claude/rules/04-code-conventions.md`
-l'exige, et vérifiées absentes du reste du dépôt.
+Les blocs et le programme de fusion s'exécutent pour de vrai, dans un
+répertoire temporaire et sous un `HOME` détourné : rien du compte de qui
+lance la suite n'est lu ni écrit. Les valeurs sont INVENTÉES, comme
+`.claude/rules/04-code-conventions.md` l'exige.
 """
 
+import json
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
 
-sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..")))
+RACINE = os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
+sys.path.append(RACINE)
 
-from script.todo.assistant import transfert  # noqa: E402
+from script.todo.assistant import servers, transfert  # noqa: E402
 
 CHEMIN = "/srv/fonderie/erplibre"
+CLES = ["assistant", "servers"]
+PRIVE = os.path.join("private", "todo", "todo_override_private.json")
+OVERRIDE = os.path.join("private", "todo", "todo_override.json")
+
+
+def parse(bloc):
+    """Le bloc passe-t-il `bash -n` ? Rend (code, erreur)."""
+    res = subprocess.run(["bash", "-n"], input=bloc, text=True, capture_output=True)
+    return res.returncode, res.stderr.strip()
+
+
+def entree(host, port=11434, software="ollama", model="", **plus):
+    champs = {"host": host, "port": port, "software": software, "model": model}
+    champs.update(plus)
+    return champs
+
+
+class LaFusionDesServeurs(unittest.TestCase):
+    """Le programme tourne comme chez la cible : depuis la racine d'une
+    installation, ici un répertoire temporaire, le dépôt sur PYTHONPATH."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.racine = self._tmp.name
+        os.makedirs(os.path.join(self.racine, "private", "todo"))
+
+    def ecrire(self, relatif, contenu):
+        with open(os.path.join(self.racine, relatif), "w", encoding="utf-8") as fh:
+            fh.write(contenu if isinstance(contenu, str) else json.dumps(contenu))
+
+    def lire_prive(self):
+        with open(os.path.join(self.racine, PRIVE), encoding="utf-8") as fh:
+            return json.load(fh)
+
+    def fusionner(self, arrivants):
+        return subprocess.run(
+            [sys.executable, "-c", transfert.programme_fusion(CLES)],
+            input=json.dumps(arrivants),
+            capture_output=True,
+            text=True,
+            cwd=self.racine,
+            env=dict(os.environ, PYTHONPATH=RACINE),
+            timeout=60,
+        )
+
+    def test_les_entrees_de_la_cible_restent_telles_quelles_et_en_tete(self):
+        """Un champ que cette version ne connaît pas, et une entrée qu'elle
+        refuserait de lire, restent aussi : seule l'identité se calcule."""
+        existante = entree("atelier.invalid", label="Atelier", inconnu=7)
+        illisible = {"label": "sans hôte"}
+        self.ecrire(
+            PRIVE,
+            {
+                "kdbx": {"path": "coffre"},
+                "assistant": {"servers": [existante, illisible]},
+            },
+        )
+        fini = self.fusionner([entree("forge.invalid", 8000, "vllm", "m")])
+        self.assertEqual(fini.returncode, 0, fini.stderr)
+        prive = self.lire_prive()
+        self.assertEqual(
+            prive["assistant"]["servers"],
+            [existante, illisible, entree("forge.invalid", 8000, "vllm", "m")],
+        )
+        self.assertEqual(prive["kdbx"], {"path": "coffre"})
+
+    def test_un_doublon_d_identite_n_est_pas_ajoute(self):
+        """L'hôte se compare sans casse ; l'étiquette n'entre pas dans
+        l'identité."""
+        self.ecrire(PRIVE, {"assistant": {"servers": [entree("Atelier.invalid")]}})
+        fini = self.fusionner(
+            [entree("atelier.invalid", label="autre nom"), entree("forge.invalid")]
+        )
+        self.assertEqual(fini.returncode, 0, fini.stderr)
+        comptes = transfert.lire_comptes(fini.stdout)
+        self.assertEqual(comptes[transfert.AJOUTES], 1)
+        self.assertEqual(comptes[transfert.DEJA], 1)
+        self.assertTrue(transfert.jeton_vu(fini.stdout, transfert.FUSION_OK))
+        hotes = [e["host"] for e in self.lire_prive()["assistant"]["servers"]]
+        self.assertEqual(hotes, ["Atelier.invalid", "forge.invalid"])
+
+    def test_un_serveur_declare_dans_l_override_n_est_ni_ajoute_ni_recopie(self):
+        """Le recopier dans le privé le ferait paraître deux fois dans la
+        vue fusionnée."""
+        self.ecrire(OVERRIDE, {"assistant": {"servers": [entree("atelier.invalid")]}})
+        fini = self.fusionner([entree("atelier.invalid")])
+        self.assertEqual(fini.returncode, 0, fini.stderr)
+        self.assertEqual(transfert.lire_comptes(fini.stdout)[transfert.AJOUTES], 0)
+        self.assertFalse(os.path.exists(os.path.join(self.racine, PRIVE)))
+
+    def test_un_prive_abime_fait_echouer_sans_rien_ecrire(self):
+        self.ecrire(PRIVE, "{ pas du json")
+        fini = self.fusionner([entree("forge.invalid")])
+        self.assertNotEqual(fini.returncode, 0)
+        self.assertFalse(transfert.jeton_vu(fini.stdout, transfert.FUSION_OK))
+        with open(os.path.join(self.racine, PRIVE), encoding="utf-8") as fh:
+            self.assertEqual(fh.read(), "{ pas du json")
+
+    def test_un_prive_abime_se_dit_par_sa_derniere_ligne(self):
+        """L'en-tête d'une trace ne dit rien : la raison est l'exception, sur
+        la dernière ligne de l'erreur."""
+        self.ecrire(PRIVE, "{ pas du json")
+        fini = self.fusionner([entree("forge.invalid")])
+        raison = transfert.derniere_ligne(fini.stderr)
+        self.assertIn("JSONDecodeError", raison)
+        self.assertNotIn("Traceback", raison)
+
+    def test_une_section_qui_n_est_pas_une_liste_fait_echouer(self):
+        self.ecrire(PRIVE, {"assistant": {"servers": {"host": "atelier.invalid"}}})
+        fini = self.fusionner([entree("forge.invalid")])
+        self.assertNotEqual(fini.returncode, 0)
+        self.assertEqual(transfert.derniere_ligne(fini.stderr), transfert.FORME)
+        self.assertEqual(
+            self.lire_prive(), {"assistant": {"servers": {"host": "atelier.invalid"}}}
+        )
+
+    def test_le_fichier_ecrit_est_en_0600(self):
+        fini = self.fusionner([entree("forge.invalid")])
+        self.assertEqual(fini.returncode, 0, fini.stderr)
+        mode = os.stat(os.path.join(self.racine, PRIVE)).st_mode & 0o777
+        self.assertEqual(mode, 0o600)
+
+    def test_le_bloc_passe_par_l_entree_standard_et_l_ecrivain_de_la_cible(self):
+        """La charge porte des adresses : une ligne de commande se lit dans un
+        journal comme dans la table des processus."""
+        bloc = transfert.bloc_fusion_serveurs(CHEMIN, CLES)
+        self.assertIn("sys.stdin", bloc)
+        self.assertIn("set_config_value", bloc)
+        self.assertIn(".venv.erplibre/bin/python", bloc)
+        self.assertNotIn("atelier.invalid", bloc)
+        self.assertEqual(parse(bloc), (0, ""))
+
+
+class LaListeDesNoms(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.racine = self._tmp.name
+        self.liste = os.path.join(self.racine, "private", "noms_interdits.txt")
+
+    def unir(self, recus):
+        return subprocess.run(
+            ["bash", "-c", transfert.bloc_noms_union(self.racine)],
+            input=recus,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+
+    def test_l_union_garde_l_ordre_de_la_cible_sans_doublon(self):
+        os.makedirs(os.path.dirname(self.liste))
+        with open(self.liste, "w", encoding="utf-8") as fh:
+            # Une dernière ligne sans fin de ligne ne se colle pas à la
+            # première ligne reçue.
+            fh.write("fonderie-a\nfonderie-b")
+        fini = self.unir("fonderie-b\n\nfonderie-c\n")
+        self.assertEqual(fini.returncode, 0, fini.stderr)
+        with open(self.liste, encoding="utf-8") as fh:
+            self.assertEqual(fh.read(), "fonderie-a\nfonderie-b\nfonderie-c\n")
+        self.assertEqual(transfert.lire_comptes(fini.stdout)[transfert.NOMS_AJOUTES], 1)
+        self.assertTrue(transfert.jeton_vu(fini.stdout, transfert.NOMS_OK))
+
+    def test_les_modes_du_fichier_et_du_dossier(self):
+        fini = self.unir("fonderie-a\n")
+        self.assertEqual(fini.returncode, 0, fini.stderr)
+        self.assertEqual(os.stat(self.liste).st_mode & 0o777, 0o600)
+        self.assertEqual(os.stat(os.path.dirname(self.liste)).st_mode & 0o777, 0o700)
+        self.assertEqual(transfert.lire_comptes(fini.stdout)[transfert.NOMS_AJOUTES], 1)
+
+
+class LesCommandesClaude(unittest.TestCase):
+    GABARITS = (("commit", "a.md"), ("plan", "b.md"), ("revue", "manque.md"))
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.racine = os.path.join(self._tmp.name, "el")
+        self.home = os.path.join(self._tmp.name, "home")
+        self.commandes = os.path.join(self.home, ".claude", "commands")
+        os.makedirs(os.path.join(self.racine, "conf"))
+        os.makedirs(self.commandes)
+        for fichier in ("a.md", "b.md"):
+            with open(
+                os.path.join(self.racine, "conf", fichier), "w", encoding="utf-8"
+            ) as fh:
+                fh.write(f"gabarit {fichier}\n")
+
+    def poser(self):
+        # HOME détourné : le bloc écrit sous « $HOME/.claude/commands », qui
+        # serait sinon le compte de qui lance la suite.
+        return subprocess.run(
+            [
+                "bash",
+                "-c",
+                transfert.bloc_commandes_claude(self.racine, self.GABARITS),
+            ],
+            capture_output=True,
+            text=True,
+            env=dict(os.environ, HOME=self.home),
+            timeout=30,
+        )
+
+    def test_une_commande_presente_est_gardee_et_les_absentes_posees(self):
+        with open(
+            os.path.join(self.commandes, "commit.md"), "w", encoding="utf-8"
+        ) as fh:
+            fh.write("réglée par son propriétaire\n")
+        fini = self.poser()
+        self.assertEqual(fini.returncode, 0, fini.stderr)
+        with open(os.path.join(self.commandes, "commit.md"), encoding="utf-8") as fh:
+            self.assertEqual(fh.read(), "réglée par son propriétaire\n")
+        with open(os.path.join(self.commandes, "plan.md"), encoding="utf-8") as fh:
+            self.assertEqual(fh.read(), "gabarit b.md\n")
+        self.assertEqual(transfert.lire_noms(fini.stdout, transfert.GARDE), ["commit"])
+        self.assertEqual(transfert.lire_noms(fini.stdout, transfert.POSE), ["plan"])
+        # Un gabarit absent du checkout de la cible n'arrête pas les autres.
+        self.assertEqual(transfert.lire_noms(fini.stdout, transfert.ABSENT), ["revue"])
+
+    @unittest.skipIf(
+        os.geteuid() == 0, "root écrit dans un répertoire en lecture seule"
+    )
+    def test_un_cp_reellement_rate_fait_echouer_le_bloc(self):
+        """Un échec au milieu ne se rapporte jamais comme un succès."""
+        os.chmod(self.commandes, 0o500)
+        self.addCleanup(os.chmod, self.commandes, 0o700)
+        fini = self.poser()
+        self.assertNotEqual(fini.returncode, 0)
+        self.assertEqual(transfert.lire_noms(fini.stdout, transfert.POSE), [])
+
+    def test_la_source_est_le_checkout_de_la_cible(self):
+        """Rien de `~/.claude` d'ici ne part : les gabarits d'ici portent le
+        nom et le courriel de l'opérateur d'ici, déjà substitués."""
+        bloc = transfert.bloc_commandes_claude(
+            CHEMIN, (("commit", "template_claude_commands_commit.md"),)
+        )
+        self.assertIn(f"r={CHEMIN};", bloc)
+        self.assertIn('"$r"/conf/template_claude_commands_commit.md', bloc)
+        self.assertIn('"$c/commit.md"', bloc)
+        self.assertEqual(parse(bloc), (0, ""))
+
+    def test_un_nom_de_commande_douteux_est_ecarte(self):
+        """Le nom entre non cité dans un chemin et dans une ligne relue par
+        le menu : ce qui n'est pas cité doit être sûr par construction."""
+        bloc = transfert.bloc_commandes_claude(CHEMIN, (("; rm -rf ~", "gabarit.md"),))
+        self.assertNotIn("rm -rf", bloc)
 
 
 class LeTilde(unittest.TestCase):
@@ -28,83 +282,21 @@ class LeTilde(unittest.TestCase):
         """Citer le tilde le prive de son sens : l'écriture atterrirait dans
         un répertoire NOMMÉ « ~ », hors de l'arbre visé."""
         blocs = (
-            transfert.bloc_ecrire_config("~/erplibre", ["assistant"]),
+            transfert.bloc_fusion_serveurs("~/erplibre", CLES),
+            transfert.bloc_noms_union("~/erplibre"),
             transfert.bloc_commandes_claude("~/erplibre", (("c", "t.md"),)),
         )
         for bloc in blocs:
             with self.subTest(bloc[:40]):
                 self.assertNotIn("'~", bloc)
                 self.assertIn('"$HOME"', bloc)
+                self.assertEqual(parse(bloc), (0, ""))
 
 
-class LeTransfert(unittest.TestCase):
-    def test_la_charge_passe_par_l_entree_standard(self):
-        """Elle porte des adresses, et une ligne de commande se lit dans un
-        journal comme dans la table des processus."""
-        bloc = transfert.bloc_ecrire_config(CHEMIN, ["assistant", "servers"])
-        self.assertIn("sys.stdin", bloc)
-        self.assertIn("set_config_value", bloc)
-
-    def test_l_ecriture_passe_par_le_seul_ecrivain_autorise(self):
-        """`set_config_value` vise le seul des trois fichiers fusionnés qui
-        soit gitignored, crée son répertoire en 0700 et écrit atomiquement.
-        Un « > » de shell ferait les trois autrement."""
-        bloc = transfert.bloc_ecrire_config(CHEMIN, ["assistant", "servers"])
-        self.assertIn("ConfigFile", bloc)
-        self.assertNotIn("todo_override.json", bloc)
-
-    def test_les_copies_de_commandes_sont_chainees_par_et(self):
-        """Chaîné par point-virgule, le bloc rend le code du DERNIER `cp`
-        seul : un échec au milieu se rapporterait comme un succès, et le
-        menu n'inspecte que le code de retour."""
-        bloc = transfert.bloc_commandes_claude(
-            CHEMIN, (("commit", "a.md"), ("plan", "b.md"))
-        )
-        self.assertNotIn("; cp", bloc)
-        self.assertIn("&& cp", bloc)
-
-    def test_un_cp_rate_fait_echouer_le_bloc_entier(self):
-        bloc = transfert.bloc_commandes_claude(
-            "/chemin/qui/n/existe/pas", (("commit", "a.md"), ("plan", "b.md"))
-        )
-        import tempfile
-
-        with tempfile.TemporaryDirectory() as home:
-            # HOME détourné : le bloc commence par « mkdir -p
-            # ~/.claude/commands », qui créerait le répertoire dans le vrai
-            # compte de qui lance la suite.
-            res = subprocess.run(
-                ["bash", "-c", bloc],
-                capture_output=True,
-                text=True,
-                env=dict(os.environ, HOME=home),
-            )
-        self.assertNotEqual(res.returncode, 0)
-
-    def test_les_commandes_claude_viennent_du_checkout_de_la_cible(self):
-        """Rien de `~/.claude` d'ici ne part : les gabarits d'ici portent le
-        nom et le courriel de l'opérateur d'ici, déjà substitués."""
-        bloc = transfert.bloc_commandes_claude(
-            CHEMIN, (("commit", "template_claude_commands_commit.md"),)
-        )
-        # La SOURCE est sous le checkout de la cible, la DESTINATION sous le
-        # compte de la cible. Aucun chemin ne part de la machine d'ici.
-        self.assertIn(f"{CHEMIN}/conf/template_claude_commands_commit.md", bloc)
-        self.assertIn("~/.claude/commands/commit.md", bloc)
-        self.assertLess(bloc.index(CHEMIN), bloc.index("~/.claude/commands/commit.md"))
-
-    def test_un_nom_de_commande_douteux_est_ecarte(self):
-        """La destination laisse le tilde hors des guillemets pour que le
-        shell le développe : ce qui n'est pas cité doit être sûr par
-        construction."""
-        bloc = transfert.bloc_commandes_claude(CHEMIN, (("; rm -rf ~", "gabarit.md"),))
-        self.assertNotIn("rm -rf", bloc)
-
+class LaCharge(unittest.TestCase):
     def test_la_charge_des_serveurs_ne_porte_pas_de_poignee(self):
         """La poignée se rattribue au chargement : un rang figé survivrait à
         la suppression d'un voisin."""
-        from script.todo.assistant import servers
-
         serveur = servers.Server(
             handle="server-3",
             label="Atelier",
@@ -118,6 +310,16 @@ class LeTransfert(unittest.TestCase):
         charge = transfert.payload_serveurs([serveur])
         self.assertNotIn("handle", charge[0])
         self.assertEqual(charge[0]["host"], "cinabre.invalid")
+
+    def test_la_derniere_ligne_ignore_les_lignes_vides(self):
+        self.assertEqual(transfert.derniere_ligne("en-tête\n  raison  \n\n"), "raison")
+        self.assertEqual(transfert.derniere_ligne(""), "")
+        self.assertEqual(transfert.derniere_ligne(None), "")
+
+    def test_un_compte_illisible_n_est_pas_un_zero(self):
+        comptes = transfert.lire_comptes(f"{transfert.AJOUTES} x\n{transfert.DEJA} 2\n")
+        self.assertNotIn(transfert.AJOUTES, comptes)
+        self.assertEqual(comptes[transfert.DEJA], 2)
 
 
 if __name__ == "__main__":
