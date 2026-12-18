@@ -1419,7 +1419,10 @@ class TestLeMenuDesDeuxTests(unittest.TestCase):
         """Le verrou (long_test/descente.py) et le défaire (le menu) portent
         chacun la liste des tests longs, faute de pouvoir la partager : le
         menu lance ces scripts en sous-processus et n'importe jamais
-        long_test/, qui traîne avec lui le module Proxmox.
+        long_test/ à son chargement, parce qu'un test long traîne avec lui
+        le module Proxmox. Il ne charge un test long qu'à l'appel, pour le
+        catalogue d'une question, et la liste du défaire ne doit coûter aucun
+        chargement.
 
         L'égalité, dans les deux sens, et chacun de ses sens couvre une
         panne : un test long absent du VERROU laisse une autre descente

@@ -348,6 +348,9 @@ when a VM survives its destroy, even after `sudo -v` when sudo is needed,
 the run stops, marks the remaining systems `FAILED(previous-vm-still-up)`
 and exits 1; `--detruire` undoes it.
 `--garder` keeps every VM running, 4 GiB each: pair it with `--only`.
+The long-test menu asks which system first: Enter keeps every system, a
+number runs that one with `--only`, and only a real run of one system offers
+`--garder`.
 
 The report lists one line per system, with the GNOME version expected and
 the one measured: the matrix in the script is corrected from those lines. On

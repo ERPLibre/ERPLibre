@@ -12210,13 +12210,54 @@ TRANSLATIONS = {
         "en": "Use a NixOS machine you already have",
     },
     # ERPLibre Home installé sur chaque distribution, extension ACTIVE.
-    "ERPLibre Home on every distribution: plan only (dry-run)": {
-        "fr": "ERPLibre Home sur chaque distribution : le plan seulement (à blanc)",
-        "en": "ERPLibre Home on every distribution: plan only (dry-run)",
+    "ERPLibre Home on one or every distribution: plan only (dry-run)": {
+        "fr": "ERPLibre Home sur une ou toutes les distributions : le plan seulement"
+        " (à blanc)",
+        "en": "ERPLibre Home on one or every distribution: plan only (dry-run)",
     },
-    "ERPLibre Home on every distribution: run it": {
-        "fr": "ERPLibre Home sur chaque distribution : le lancer",
-        "en": "ERPLibre Home on every distribution: run it",
+    "ERPLibre Home on one or every distribution: run it": {
+        "fr": "ERPLibre Home sur une ou toutes les distributions : le lancer",
+        "en": "ERPLibre Home on one or every distribution: run it",
+    },
+    # La question qui précède : tout le lot, par défaut, ou une seule cible.
+    "Every system, one after another": {
+        "fr": "Tous les systèmes, l'un après l'autre",
+        "en": "Every system, one after another",
+    },
+    "rolling": {"fr": "roulante", "en": "rolling"},
+    "Keep the VM after its verdict? (y/N): ": {
+        "fr": "Garder la VM après son verdict ? (o/N) : ",
+        "en": "Keep the VM after its verdict? (y/N): ",
+    },
+    "Cannot read the long test:": {
+        "fr": "Impossible de lire le test long :",
+        "en": "Cannot read the long test:",
+    },
+    "This creates one desktop VM per supported system, one after another, installs ERPLibre Home on each and takes hours.": {
+        "fr": "Ceci crée une VM de bureau par système pris en charge, l'une"
+        " après l'autre, y installe ERPLibre Home et prend des heures.",
+        "en": "This creates one desktop VM per supported system, one after"
+        " another, installs ERPLibre Home on each and takes hours.",
+    },
+    "Run the ERPLibre Home test on every system?": {
+        "fr": "Lancer le test ERPLibre Home sur chaque système ?",
+        "en": "Run the ERPLibre Home test on every system?",
+    },
+    "This creates one desktop VM for the chosen system and installs ERPLibre Home on it.": {
+        "fr": "Ceci crée une VM de bureau pour le système choisi et y installe"
+        " ERPLibre Home.",
+        "en": "This creates one desktop VM for the chosen system and installs"
+        " ERPLibre Home on it.",
+    },
+    "This creates one desktop VM for the chosen system, installs ERPLibre Home on it and leaves it running until undone.": {
+        "fr": "Ceci crée une VM de bureau pour le système choisi, y installe"
+        " ERPLibre Home et la laisse tourner jusqu'au défaire.",
+        "en": "This creates one desktop VM for the chosen system, installs"
+        " ERPLibre Home on it and leaves it running until undone.",
+    },
+    "Run the ERPLibre Home test on this system?": {
+        "fr": "Lancer le test ERPLibre Home sur ce système ?",
+        "en": "Run the ERPLibre Home test on this system?",
     },
     "Call infrastructure on throwaway VMs: plan only (dry-run)": {
         "fr": "Infrastructure d'appel sur des VM jetables : le plan seulement"
