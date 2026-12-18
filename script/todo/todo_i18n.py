@@ -33548,6 +33548,414 @@ TRANSLATIONS = {
         "fr": "Pas un dépôt git : {path}. Taper : {command}",
         "en": "Not a git repository: {path}. Type: {command}",
     },
+    "Keep a sound source playing next to the phone, press Home, then the power button (screen off). Enter starts the measure": {
+        "fr": "Garder une source sonore qui joue près du téléphone, appuyer sur Accueil, puis sur le bouton d'alimentation (écran éteint). Entrée lance la mesure",
+        "en": "Keep a sound source playing next to the phone, press Home, then the power button (screen off). Enter starts the measure",
+    },
+    "Press PiP on the page": {
+        "fr": "Appuyer sur PiP dans la page",
+        "en": "Press PiP on the page",
+    },
+    "Does the peer's video keep playing in the PiP window?": {
+        "fr": "La vidéo du pair continue-t-elle de jouer dans la fenêtre PiP ?",
+        "en": "Does the peer's video keep playing in the PiP window?",
+    },
+    "Tap « Hang up » in the PiP window": {
+        "fr": "Toucher « Hang up » dans la fenêtre PiP",
+        "en": "Tap « Hang up » in the PiP window",
+    },
+    "peer calls phone": {
+        "fr": "le pair appelle le téléphone",
+        "en": "peer calls phone",
+    },
+    "phone calls peer": {
+        "fr": "le téléphone appelle le pair",
+        "en": "phone calls peer",
+    },
+    "{measure}: fail": {
+        "fr": "{measure} : échouée",
+        "en": "{measure}: fail",
+    },
+    "the bench web peer gives no connection id: stop it and start it again (TUI: s) so it loads the current script": {
+        "fr": "le pair web du banc ne donne pas d'id de connexion : l'arrêter et le relancer (TUI : s) pour qu'il charge le script actuel",
+        "en": "the bench web peer gives no connection id: stop it and start it again (TUI: s) so it loads the current script",
+    },
+    "phone in grows >= {required:g}": {
+        "fr": "in du téléphone croît d'au moins {required:g}",
+        "en": "phone in grows >= {required:g}",
+    },
+    "phone rtc session exists at the end": {
+        "fr": "la session rtc du téléphone existe encore à la fin",
+        "en": "phone rtc session exists at the end",
+    },
+    "phone first_audio - activity_create < {target:g} s": {
+        "fr": "téléphone first_audio - activity_create < {target:g} s",
+        "en": "phone first_audio - activity_create < {target:g} s",
+    },
+    "peer first packet - am start < {target:g} s": {
+        "fr": "premier paquet du pair - am start < {target:g} s",
+        "en": "peer first packet - am start < {target:g} s",
+    },
+    "peer rings": {
+        "fr": "le pair sonne",
+        "en": "peer rings",
+    },
+    "call connected with audio at the peer": {
+        "fr": "appel établi, audio reçu par le pair",
+        "en": "call connected with audio at the peer",
+    },
+    "call connected (phone -> peer)": {
+        "fr": "appel établi (téléphone -> pair)",
+        "en": "call connected (phone -> peer)",
+    },
+    "The phone rings: press « Answer last invite » on the page": {
+        "fr": "Le téléphone sonne : appuyer sur « Answer last invite » dans la page",
+        "en": "The phone rings: press « Answer last invite » on the page",
+    },
+    "Press « Hang up » on the page (if the call is still shown)": {
+        "fr": "Appuyer sur « Hang up » dans la page (si l'appel est encore affiché)",
+        "en": "Press « Hang up » on the page (if the call is still shown)",
+    },
+    "peer drops the closed app's connection": {
+        "fr": "le pair lâche la connexion de l'app fermée",
+        "en": "peer drops the closed app's connection",
+    },
+    "PiP: video keeps playing": {
+        "fr": "PiP : la vidéo continue de jouer",
+        "en": "PiP: video keeps playing",
+    },
+    "PiP: « Hang up » logs pip_action": {
+        "fr": "PiP : « Hang up » écrit pip_action",
+        "en": "PiP: « Hang up » logs pip_action",
+    },
+    "phone stats lines": {
+        "fr": "lignes stats du téléphone",
+        "en": "phone stats lines",
+    },
+    "the bench web peer is not running: s starts it": {
+        "fr": "le pair web du banc ne tourne pas : s le démarre",
+        "en": "the bench web peer is not running: s starts it",
+    },
+    "Does a real phone's WebView carry a call worthy of a phone?": {
+        "fr": "La WebView d'un vrai téléphone porte-t-elle un appel digne d'un téléphone ?",
+        "en": "Does a real phone's WebView carry a call worthy of a phone?",
+    },
+    "Exit code: 0 pass, 1 fail, 2 refused.": {
+        "fr": "Code de sortie : 0 réussite, 1 échec, 2 refus.",
+        "en": "Exit code: 0 pass, 1 fail, 2 refused.",
+    },
+    "ERPLibre checkout that holds odoo18.0/ and the bench": {
+        "fr": "dépôt ERPLibre qui contient odoo18.0/ et le banc",
+        "en": "ERPLibre checkout that holds odoo18.0/ and the bench",
+    },
+    "adb serial of the phone": {
+        "fr": "numéro de série adb du téléphone",
+        "en": "adb serial of the phone",
+    },
+    "m1/m2 duration in minutes": {
+        "fr": "durée de m1/m2 en minutes",
+        "en": "m1/m2 duration in minutes",
+    },
+    "the measure to run": {
+        "fr": "la mesure à jouer",
+        "en": "the measure to run",
+    },
+    "append the table and the verdict to this file": {
+        "fr": "ajouter le tableau et le verdict à ce fichier",
+        "en": "append the table and the verdict to this file",
+    },
+    "phone inE grows": {
+        "fr": "inE du téléphone croît",
+        "en": "phone inE grows",
+    },
+    "gone": {
+        "fr": "absente",
+        "en": "gone",
+    },
+    "no current device type: check dumpsys audio by hand": {
+        "fr": "aucun type de périphérique courant : vérifier dumpsys audio à la main",
+        "en": "no current device type: check dumpsys audio by hand",
+    },
+    "no stats lines": {
+        "fr": "aucune ligne stats",
+        "en": "no stats lines",
+    },
+    "t (s)": {
+        "fr": "t (s)",
+        "en": "t (s)",
+    },
+    "peer +pkts": {
+        "fr": "pair +paq",
+        "en": "peer +pkts",
+    },
+    "min level": {
+        "fr": "niv. min",
+        "en": "min level",
+    },
+    "age (s)": {
+        "fr": "âge (s)",
+        "en": "age (s)",
+    },
+    "phone [spike]": {
+        "fr": "téléphone [spike]",
+        "en": "phone [spike]",
+    },
+    "bluetooth failed: grant BLUETOOTH_CONNECT by hand (Settings > Apps > permissions) and run m3 again": {
+        "fr": "échec du bluetooth : accorder BLUETOOTH_CONNECT à la main (Paramètres > Applications > autorisations) et relancer m3",
+        "en": "bluetooth failed: grant BLUETOOTH_CONNECT by hand (Settings > Apps > permissions) and run m3 again",
+    },
+    "the end of the {seconds} s run": {
+        "fr": "la fin du passage de {seconds} s",
+        "en": "the end of the {seconds} s run",
+    },
+    "Set « Pause WebView: on », press Home then the power button; Enter starts {seconds} s": {
+        "fr": "Régler « Pause WebView: on », appuyer sur Accueil puis sur le bouton d'alimentation ; Entrée lance {seconds} s",
+        "en": "Set « Pause WebView: on », press Home then the power button; Enter starts {seconds} s",
+    },
+    "ON run: +{packets} packets, webview_pause logged: {logged}": {
+        "fr": "passage ON : +{packets} paquets, webview_pause écrit : {logged}",
+        "en": "ON run: +{packets} packets, webview_pause logged: {logged}",
+    },
+    "Wake the phone, back to the page, set « Pause WebView: off », press Home then the power button; Enter starts {seconds} s": {
+        "fr": "Réveiller le téléphone, revenir à la page, régler « Pause WebView: off », appuyer sur Accueil puis sur le bouton d'alimentation ; Entrée lance {seconds} s",
+        "en": "Wake the phone, back to the page, set « Pause WebView: off », press Home then the power button; Enter starts {seconds} s",
+    },
+    "OFF run: +{packets} packets": {
+        "fr": "passage OFF : +{packets} paquets",
+        "en": "OFF run: +{packets} packets",
+    },
+    "the app still runs": {
+        "fr": "l'app tourne encore",
+        "en": "the app still runs",
+    },
+    "the app process is still alive": {
+        "fr": "le processus de l'app est encore vivant",
+        "en": "the app process is still alive",
+    },
+    "peer audio on a new connection after start": {
+        "fr": "audio du pair sur une nouvelle connexion après le démarrage",
+        "en": "peer audio on a new connection after start",
+    },
+    "## {measure}{gate} — channel {channel}, {when}": {
+        "fr": "## {measure}{gate} — canal {channel}, {when}",
+        "en": "## {measure}{gate} — channel {channel}, {when}",
+    },
+    "{measure}: pass": {
+        "fr": "{measure} : réussie",
+        "en": "{measure}: pass",
+    },
+    "{measure}: refused": {
+        "fr": "{measure} : refusée",
+        "en": "{measure}: refused",
+    },
+    "peer inbound >= {minimum} per {window} s window": {
+        "fr": "réception du pair >= {minimum} par fenêtre de {window} s",
+        "en": "peer inbound >= {minimum} per {window} s window",
+    },
+    "{count}/{expected} windows, min {lowest}, {below} below": {
+        "fr": "{count}/{expected} fenêtres, min {lowest}, {below} en dessous",
+        "en": "{count}/{expected} windows, min {lowest}, {below} below",
+    },
+    "peer audioLevel > {level} in >= {share:.0%} of samples": {
+        "fr": "audioLevel du pair > {level} dans >= {share:.0%} des relevés",
+        "en": "peer audioLevel > {level} in >= {share:.0%} of samples",
+    },
+    "{share:.1%} of {count}": {
+        "fr": "{share:.1%} sur {count}",
+        "en": "{share:.1%} of {count}",
+    },
+    "max gap between pings <= {seconds} s": {
+        "fr": "écart maximal entre deux pings <= {seconds} s",
+        "en": "max gap between pings <= {seconds} s",
+    },
+    "{count} pings, max gap {gap}": {
+        "fr": "{count} pings, écart maximal {gap}",
+        "en": "{count} pings, max gap {gap}",
+    },
+    "rtc session age <= {seconds} s at every poll": {
+        "fr": "âge de la session rtc <= {seconds} s à chaque relevé",
+        "en": "rtc session age <= {seconds} s at every poll",
+    },
+    "{count} polls, {missing} missing, max {highest}": {
+        "fr": "{count} relevés, {missing} manquants, max {highest}",
+        "en": "{count} polls, {missing} missing, max {highest}",
+    },
+    "{route}: tone on this route only": {
+        "fr": "{route} : tonalité sur cette route seule",
+        "en": "{route}: tone on this route only",
+    },
+    "{route}: peer level > {level} in >= {share:.0%} of speech samples": {
+        "fr": "{route} : niveau du pair > {level} dans >= {share:.0%} des relevés de parole",
+        "en": "{route}: peer level > {level} in >= {share:.0%} of speech samples",
+    },
+    "{share:.0%} of {count}": {
+        "fr": "{share:.0%} sur {count}",
+        "en": "{share:.0%} of {count}",
+    },
+    "{route}: peer level < {level} in >= {share:.0%} of silence samples": {
+        "fr": "{route} : niveau du pair < {level} dans >= {share:.0%} des relevés de silence",
+        "en": "{route}: peer level < {level} in >= {share:.0%} of silence samples",
+    },
+    "{route}: dumpsys current communication device": {
+        "fr": "{route} : périphérique de communication courant de dumpsys",
+        "en": "{route}: dumpsys current communication device",
+    },
+    "switch ON (WebView paused): {packets}+ packets in {seconds} s": {
+        "fr": "bascule ON (WebView en pause) : {packets}+ paquets en {seconds} s",
+        "en": "switch ON (WebView paused): {packets}+ packets in {seconds} s",
+    },
+    "switch OFF (app default): {packets}+ packets in {seconds} s": {
+        "fr": "bascule OFF (défaut de l'app) : {packets}+ paquets en {seconds} s",
+        "en": "switch OFF (app default): {packets}+ packets in {seconds} s",
+    },
+    "median {median:.2f} s over {count}/{runs}: {values}": {
+        "fr": "médiane {median:.2f} s sur {count}/{runs} : {values}",
+        "en": "median {median:.2f} s over {count}/{runs}: {values}",
+    },
+    "no run measured": {
+        "fr": "aucun essai mesuré",
+        "en": "no run measured",
+    },
+    "{direction}: peer inbound >= {minimum} in {seconds} s": {
+        "fr": "{direction} : réception du pair >= {minimum} en {seconds} s",
+        "en": "{direction}: peer inbound >= {minimum} in {seconds} s",
+    },
+    "{direction}: phone in >= {minimum} in {seconds} s": {
+        "fr": "{direction} : in du téléphone >= {minimum} en {seconds} s",
+        "en": "{direction}: phone in >= {minimum} in {seconds} s",
+    },
+    "[Enter]": {
+        "fr": "[Entrée]",
+        "en": "[Enter]",
+    },
+    "answer y or n": {
+        "fr": "répondre o ou n",
+        "en": "answer y or n",
+    },
+    "waiting until {until} (about {seconds:.0f} s); typing now is ignored": {
+        "fr": "attente jusqu'à {until} (environ {seconds:.0f} s) ; ce qui est tapé maintenant est ignoré",
+        "en": "waiting until {until} (about {seconds:.0f} s); typing now is ignored",
+    },
+    "On the phone, page /debug/call-spike: account {account}, channel id {channel}, then press Call": {
+        "fr": "Sur le téléphone, page /debug/call-spike : compte {account}, id du canal {channel}, puis appuyer sur Call",
+        "en": "On the phone, page /debug/call-spike: account {account}, channel id {channel}, then press Call",
+    },
+    "call connected (peer -> phone, {kind})": {
+        "fr": "appel établi (pair -> téléphone, {kind})",
+        "en": "call connected (peer -> phone, {kind})",
+    },
+    "minute {minute:g}: screen still off, do you hear the 440 Hz tone?": {
+        "fr": "minute {minute:g} : écran toujours éteint, entendez-vous la tonalité de 440 Hz ?",
+        "en": "minute {minute:g}: screen still off, do you hear the 440 Hz tone?",
+    },
+    "sampling stopped: {error}": {
+        "fr": "les relevés se sont arrêtés : {error}",
+        "en": "sampling stopped: {error}",
+    },
+    "Press the {route} button on the page": {
+        "fr": "Appuyer sur le bouton {route} dans la page",
+        "en": "Press the {route} button on the page",
+    },
+    "{route}: dumpsys says {line}": {
+        "fr": "{route} : dumpsys dit {line}",
+        "en": "{route}: dumpsys says {line}",
+    },
+    "Do you hear the tone on the {route} only?": {
+        "fr": "Entendez-vous la tonalité sur {route} seulement ?",
+        "en": "Do you hear the tone on the {route} only?",
+    },
+    "Hold the phone 2 m away (wired: cover the built-in mic); speak into the {route} microphone for {seconds} s after Enter": {
+        "fr": "Tenir le téléphone à 2 m (filaire : couvrir le micro intégré) ; parler dans le micro de {route} pendant {seconds} s après Entrée",
+        "en": "Hold the phone 2 m away (wired: cover the built-in mic); speak into the {route} microphone for {seconds} s after Enter",
+    },
+    "Now stay silent for {seconds} s after Enter": {
+        "fr": "Maintenant, garder le silence pendant {seconds} s après Entrée",
+        "en": "Now stay silent for {seconds} s after Enter",
+    },
+    "run {run}: phone {phone}, peer {peer}": {
+        "fr": "essai {run} : téléphone {phone}, pair {peer}",
+        "en": "run {run}: phone {phone}, peer {peer}",
+    },
+    "the bench Odoo does not answer on {url}: s starts it": {
+        "fr": "l'Odoo du banc ne répond pas sur {url} : s le démarre",
+        "en": "the bench Odoo does not answer on {url}: s starts it",
+    },
+    "adb does not list {serial} as a device": {
+        "fr": "adb ne liste pas {serial} comme appareil",
+        "en": "adb does not list {serial} as a device",
+    },
+    "{database} has no {phone}–{peer} chat: r resets it": {
+        "fr": "{database} n'a pas de conversation {phone}–{peer} : r la réinitialise",
+        "en": "{database} has no {phone}–{peer} chat: r resets it",
+    },
+    "call channel id (default: the {phone}–{peer} chat)": {
+        "fr": "id du canal d'appel (défaut : la conversation {phone}–{peer})",
+        "en": "call channel id (default: the {phone}–{peer} chat)",
+    },
+    "{count} stats lines": {
+        "fr": "{count} lignes stats",
+        "en": "{count} stats lines",
+    },
+    "tone heard at minute {minute:g}, screen off": {
+        "fr": "tonalité entendue à la minute {minute:g}, écran éteint",
+        "en": "tone heard at minute {minute:g}, screen off",
+    },
+    "age {seconds:.0f} s": {
+        "fr": "âge {seconds:.0f} s",
+        "en": "age {seconds:.0f} s",
+    },
+    "n/a": {
+        "fr": "s.o.",
+        "en": "n/a",
+    },
+    "(counts as M1)": {
+        "fr": "(compte comme M1)",
+        "en": "(counts as M1)",
+    },
+    "+{packets} over {seconds:.0f} s": {
+        "fr": "+{packets} en {seconds:.0f} s",
+        "en": "+{packets} over {seconds:.0f} s",
+    },
+    "minute {minute:g}": {
+        "fr": "la minute {minute:g}",
+        "en": "minute {minute:g}",
+    },
+    "Do you own / want to test the {route} route?": {
+        "fr": "Possédez-vous / voulez-vous tester la route {route} ?",
+        "en": "Do you own / want to test the {route} route?",
+    },
+    "nothing about communication": {
+        "fr": "rien sur la communication",
+        "en": "nothing about communication",
+    },
+    "the peer still holds a connected connection {seconds:g} s after the app was closed: a cold start measured now would count its packets; hang up on the peer, wait, and run m5 again": {
+        "fr": "le pair garde une connexion établie {seconds:g} s après la fermeture de l'app : un démarrage à froid mesuré maintenant compterait ses paquets ; raccrocher sur le pair, attendre, et relancer m5",
+        "en": "the peer still holds a connected connection {seconds:g} s after the app was closed: a cold start measured now would count its packets; hang up on the peer, wait, and run m5 again",
+    },
+    "Run {run}/{runs}: swipe the app away from Recents": {
+        "fr": "Essai {run}/{runs} : balayer l'app hors des applications récentes",
+        "en": "Run {run}/{runs}: swipe the app away from Recents",
+    },
+    "refused: {error}": {
+        "fr": "refusé : {error}",
+        "en": "refused: {error}",
+    },
+    "peer {command}: HTTP {code} {body}": {
+        "fr": "pair {command} : HTTP {code} {body}",
+        "en": "peer {command}: HTTP {code} {body}",
+    },
+    "peer {command}: {error}": {
+        "fr": "pair {command} : {error}",
+        "en": "peer {command}: {error}",
+    },
+    "{what}: not within {seconds:g} s": {
+        "fr": "{what} : pas en moins de {seconds:g} s",
+        "en": "{what}: not within {seconds:g} s",
+    },
+    "[y/n]": {
+        "fr": "[o/n]",
+        "en": "[y/n]",
+    },
 }
 
 

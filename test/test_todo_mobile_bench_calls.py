@@ -31,10 +31,19 @@ Ce que ces tests gardent :
   passage mesuré ; m3 juge des parts de relevés et le type exact du
   périphérique de communication courant ; m5 attend que l'ancienne
   connexion tombe, sinon refuse, puis chronomètre la nouvelle par son
-  `id` ; logcat se lit sans être vidé.
+  `id` ; logcat se lit sans être vidé ; chaque invite jette d'abord
+  l'entrée frappée pendant l'attente, et seulement sur un terminal ; une
+  réponse ni oui ni non affiche un rappel et repose la question ; une
+  longue attente avant une question s'annonce ;
+- (langue de la porte) chaque clé t() du script a sa traduction
+  française ; en français, une question s'affiche avec [o/n], « oui »
+  y répond, une condition se lit traduite, et STALL reste STALL. Les
+  autres tests de la porte fixent l'anglais.
 """
 
+import contextlib
 import importlib.util
+import io
 import json
 import socket
 import subprocess
@@ -48,6 +57,11 @@ import wave
 from pathlib import Path
 from unittest import mock
 
+try:
+    import termios
+except ImportError:  # pas de terminal POSIX
+    termios = None
+
 RACINE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RACINE))
 
@@ -55,6 +69,7 @@ from script.todo import mobile_bench as mb  # noqa: E402
 from script.todo import mobile_bench_callpeer as peer  # noqa: E402
 from script.todo import mobile_bench_server as srv  # noqa: E402
 from script.todo import mobile_bench_stun as stun  # noqa: E402
+from script.todo import todo_i18n  # noqa: E402
 from test.test_todo_mobile_bench import Base, FakePopen, FakeRun  # noqa: E402
 
 TXID = bytes(range(12))
@@ -710,10 +725,21 @@ def _sonde():
     return module
 
 
+def _langue(test, langue):
+    """Fixe la langue de t() à `langue` pour la durée de `test`, quel que
+    soit EL_LANG de env_var.sh ou de l'environnement."""
+    avant = todo_i18n._current_lang
+    todo_i18n._current_lang = langue
+    test.addCleanup(setattr, todo_i18n, "_current_lang", avant)
+
+
 class TestCallsSpikeGate(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.s = _sonde()
+
+    def setUp(self):
+        _langue(self, "en")
 
     def stats(self, t_ms, recus, energie=0.0, hote=0.0):
         return {"kind": "stats", "t": t_ms, "in": recus, "inE": energie, "hote": hote}
@@ -921,6 +947,7 @@ class TestCallsSpikeGate(unittest.TestCase):
             "0123456789ABCDEF",
             run=run,
             ask=lambda _q: "",
+            vider=lambda: None,
             sleep=horloge.dormir,
             clock=horloge,
         )
@@ -958,6 +985,116 @@ class TestCallsSpikeGate(unittest.TestCase):
         self.assertFalse(self.s.tenu(self.s.verdict_m7("a", 800, None)))
         self.assertFalse(self.s.tenu(self.s.verdict_m7("a", 799, (900, 20.0))))
 
+    def essai_invite(self, reponses, journal, horloge=None):
+        """Un Essai dont `ask` rend `reponses` dans l'ordre et dont chaque
+        appel, vider ou ask, s'inscrit dans `journal`."""
+        reponses = iter(reponses)
+
+        def ask(invite):
+            journal.append(("ask", invite))
+            return next(reponses)
+
+        horloge = Horloge() if horloge is None else horloge
+        return self.s.Essai(
+            mock.Mock(),
+            mock.Mock(),
+            4,
+            "0123456789ABCDEF",
+            ask=ask,
+            vider=lambda: journal.append(("vider", None)),
+            sleep=horloge.dormir,
+            clock=horloge,
+        )
+
+    def test_each_prompt_first_discards_pending_input(self):
+        journal = []
+        essai = self.essai_invite(["", "y"], journal)
+        with contextlib.redirect_stdout(io.StringIO()):
+            essai.faire("Press Call")
+            self.assertTrue(essai.oui("tone?"))
+        self.assertEqual(
+            ["vider", "ask", "vider", "ask"], [genre for genre, _i in journal]
+        )
+
+    def test_unclear_answer_prints_a_hint_and_asks_again(self):
+        journal = []
+        essai = self.essai_invite(["", "maybe", "n"], journal)
+        sortie = io.StringIO()
+        with contextlib.redirect_stdout(sortie):
+            self.assertFalse(essai.oui("tone?"))
+        invites = [i for genre, i in journal if genre == "ask"]
+        self.assertEqual(3, len(invites))
+        self.assertEqual(3, sum(1 for genre, _i in journal if genre == "vider"))
+        self.assertEqual(["    answer y or n"] * 2, sortie.getvalue().splitlines())
+        self.assertEqual([], essai.lignes)
+
+    @unittest.skipIf(termios is None, "termios absent")
+    def test_discard_flushes_a_terminal_only(self):
+        terminal = mock.Mock()
+        terminal.isatty.return_value = True
+        tube = mock.Mock()
+        tube.isatty.return_value = False
+        ferme = mock.Mock()
+        ferme.isatty.side_effect = ValueError("I/O operation on closed file")
+        with mock.patch.object(self.s.termios, "tcflush") as tcflush:
+            self.s.vider_entree(terminal)
+            tcflush.assert_called_once_with(terminal, self.s.termios.TCIFLUSH)
+            tcflush.reset_mock()
+            self.s.vider_entree(tube)
+            self.s.vider_entree(ferme)
+            tcflush.assert_not_called()
+        erreur = self.s.termios.error(25, "Inappropriate ioctl for device")
+        with mock.patch.object(self.s.termios, "tcflush", side_effect=erreur):
+            self.s.vider_entree(terminal)
+        with mock.patch.object(self.s, "termios", None):
+            self.s.vider_entree(terminal)
+
+    def test_discard_defaults_to_stdin(self):
+        sans_terminal = mock.patch.object(sys, "stdin", None)
+        with sans_terminal:
+            self.s.vider_entree()
+        if self.s.termios is None:
+            return
+        terminal = mock.Mock()
+        terminal.isatty.return_value = True
+        with (
+            mock.patch.object(sys, "stdin", terminal),
+            mock.patch.object(self.s.termios, "tcflush") as tcflush,
+        ):
+            self.s.vider_entree()
+        tcflush.assert_called_once_with(terminal, self.s.termios.TCIFLUSH)
+
+    def test_m1_questions_announce_each_wait(self):
+        journal = []
+        horloge = Horloge()
+        essai = self.essai_invite(["y", "y", "n"], journal, horloge)
+        sortie = io.StringIO()
+        with contextlib.redirect_stdout(sortie):
+            entendu = self.s.ecouter(essai, 0.0, 600)
+        self.assertEqual({1.0: True, 5.0: True, 10.0: False}, entendu)
+        self.assertEqual(600.0, horloge.t)
+        self.assertEqual(
+            [
+                "waiting until minute 1 (about 60 s); typing now is ignored",
+                "waiting until minute 5 (about 240 s); typing now is ignored",
+                "waiting until minute 10 (about 300 s); typing now is ignored",
+            ],
+            sortie.getvalue().splitlines(),
+        )
+        self.assertEqual([], essai.lignes)
+
+    def test_m4_run_announces_its_wait(self):
+        journal = []
+        essai = self.essai_invite([""], journal)
+        essai.pair.audio.side_effect = [(100, 0.2, True), (3100, 0.2, True)]
+        sortie = io.StringIO()
+        with contextlib.redirect_stdout(sortie):
+            delta, _debut = self.s.passage_arriere_plan(essai, "Press Home")
+        self.assertEqual(3000, delta)
+        self.assertIn(
+            f"waiting until the end of the {self.s.M4_DUREE} s run", sortie.getvalue()
+        )
+
     def test_logcat_reads_without_clearing(self):
         argv = self.s.Logcat("0123456789ABCDEF").argv()
         self.assertEqual(["adb", "-s", "0123456789ABCDEF", "logcat"], argv[:4])
@@ -969,6 +1106,107 @@ class TestCallsSpikeGate(unittest.TestCase):
         with mock.patch("sys.stdout"), self.assertRaises(SystemExit) as fin:
             self.s.main(["--help"])
         self.assertEqual(0, fin.exception.code)
+
+
+class TestCallsSpikeLangue(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.s = _sonde()
+        cls.source = (RACINE / "long_test" / "mobile_bench_calls_spike.py").read_text(
+            encoding="utf-8"
+        )
+
+    def setUp(self):
+        _langue(self, "fr")
+
+    def cles(self):
+        """Les clés littérales des appels t() du script, lues par l'AST :
+        les chaînes concaténées sur plusieurs lignes y sont déjà jointes."""
+        import ast
+
+        return {
+            n.args[0].value
+            for n in ast.walk(ast.parse(self.source))
+            if isinstance(n, ast.Call)
+            and isinstance(n.func, ast.Name)
+            and n.func.id == "t"
+            and n.args
+            and isinstance(n.args[0], ast.Constant)
+        }
+
+    def test_every_key_has_a_french_translation(self):
+        cles = self.cles()
+        self.assertGreater(len(cles), 50)
+        sans = sorted(
+            c for c in cles if not todo_i18n.TRANSLATIONS.get(c, {}).get("fr")
+        )
+        self.assertEqual([], sans)
+
+    def test_every_t_call_takes_a_literal(self):
+        """Une clé calculée échapperait à test_every_key_has_a_french_translation."""
+        import ast
+
+        for n in ast.walk(ast.parse(self.source)):
+            if (
+                isinstance(n, ast.Call)
+                and isinstance(n.func, ast.Name)
+                and n.func.id == "t"
+            ):
+                with self.subTest(ligne=n.lineno):
+                    self.assertIsInstance(n.args[0], ast.Constant)
+
+    def test_french_question_shows_o_n_and_accepts_oui(self):
+        invites = []
+        reponses = iter(["peut-être", "oui"])
+
+        def ask(invite):
+            invites.append(invite)
+            return next(reponses)
+
+        horloge = Horloge()
+        essai = self.s.Essai(
+            mock.Mock(),
+            mock.Mock(),
+            4,
+            "0123456789ABCDEF",
+            ask=ask,
+            vider=lambda: None,
+            sleep=horloge.dormir,
+            clock=horloge,
+        )
+        sortie = io.StringIO()
+        with contextlib.redirect_stdout(sortie):
+            self.assertTrue(
+                essai.oui(
+                    todo_i18n.t("Do you hear the tone on the {route} only?").format(
+                        route="speaker"
+                    )
+                )
+            )
+        self.assertEqual(
+            "\a??? Entendez-vous la tonalité sur speaker seulement ? [o/n] ",
+            invites[0],
+        )
+        self.assertEqual(["    répondre o ou n"], sortie.getvalue().splitlines())
+
+    def test_french_verdict_line(self):
+        conditions = self.s.verdict_m7(todo_i18n.t("peer calls phone"), 800, None)
+        self.assertEqual(
+            (
+                "le pair appelle le téléphone : réception du pair >= 800 en 20 s",
+                True,
+                "+800",
+            ),
+            conditions[0],
+        )
+        self.assertEqual("aucune ligne stats", conditions[1][2])
+        m2 = self.s.verdict_m2([], [], 600)
+        self.assertEqual("0 pings, écart maximal s.o.", m2[0][2])
+
+    def test_stall_stays_a_fixed_token_in_french(self):
+        on, off = self.s.verdict_m4(100, 200)
+        self.assertEqual("+100 STALL", on[2])
+        self.assertEqual("+200 STALL (compte comme M1)", off[2])
 
 
 if __name__ == "__main__":

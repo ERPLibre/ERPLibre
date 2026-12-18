@@ -63,6 +63,15 @@ le fichier de `--report`, en ajout.
   --report tasks/mobile_calls_spike.md
 ```
 
+Chaque texte affiché ou écrit au rapport passe par `t()` de
+script/todo/todo_i18n.py, dans la langue de `EL_LANG` ; un gabarit se
+traduit avant que `.format()` le remplisse. Restent les mêmes dans les
+deux langues : les marques PASS, FAIL et info d'une condition, GATE,
+STALL, les identifiants mN, les noms des routes (ceux des boutons de la
+page) et les genres des lignes `[spike]`. Rien ne relit le rapport ; ces
+jetons fixes le gardent lisible par grep quand des passages des deux
+langues s'y suivent.
+
 Code de sortie : 0 quand chaque condition jugée tient, 1 sur un échec,
 2 sur un refus (banc arrêté, pair absent ou trop ancien pour donner l'`id`
 de ses connexions, téléphone absent, ancienne connexion qui ne tombe pas
@@ -82,11 +91,17 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+try:
+    import termios
+except ImportError:  # pas de terminal POSIX : rien à vider
+    termios = None
+
 RACINE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RACINE))
 
 from script.todo import mobile_bench as mb  # noqa: E402
 from script.todo import mobile_bench_server as srv  # noqa: E402
+from script.todo.todo_i18n import t  # noqa: E402
 
 MESURES = ("m1", "m2", "m3", "m4", "m5", "m6", "m7")
 PORTES = ("m1", "m3", "m7")
@@ -293,8 +308,10 @@ def ids_connexions(connexions):
     ids = {c.get("id") for c in connexions}
     if None in ids:
         raise Refus(
-            "the bench web peer gives no connection id: stop it and start it"
-            " again (TUI: s) so it loads the current script"
+            t(
+                "the bench web peer gives no connection id: stop it and start it"
+                " again (TUI: s) so it loads the current script"
+            )
         )
     return ids
 
@@ -332,46 +349,60 @@ def verdict_m1(releves, evenements, entendu, session_finale, duree):
     faibles = [f for f in fen if f["delta"] < M1_MINIMUM_FENETRE]
     conditions.append(
         (
-            f"peer inbound >= {M1_MINIMUM_FENETRE} per {FENETRE} s window",
+            t("peer inbound >= {minimum} per {window} s window").format(
+                minimum=M1_MINIMUM_FENETRE, window=FENETRE
+            ),
             len(fen) >= attendues and not faibles,
-            f"{len(fen)}/{attendues} windows, min "
-            f"{min((f['delta'] for f in fen), default=0)}, "
-            f"{len(faibles)} below",
+            t("{count}/{expected} windows, min {lowest}, {below} below").format(
+                count=len(fen),
+                expected=attendues,
+                lowest=min((f["delta"] for f in fen), default=0),
+                below=len(faibles),
+            ),
         )
     )
     niveaux = [r[2] for r in releves]
     part = sum(1 for n in niveaux if n > M1_NIVEAU) / len(niveaux) if niveaux else 0
     conditions.append(
         (
-            f"peer audioLevel > {M1_NIVEAU} in >= {M1_PART_NIVEAU:.0%} of samples",
+            t("peer audioLevel > {level} in >= {share:.0%} of samples").format(
+                level=M1_NIVEAU, share=M1_PART_NIVEAU
+            ),
             part >= M1_PART_NIVEAU,
-            f"{part:.1%} of {len(niveaux)}",
+            t("{share:.1%} of {count}").format(share=part, count=len(niveaux)),
         )
     )
     stats = de_genre(evenements, "stats")
     exige = M1_PAQUETS_PAR_SECONDE * duree
+    croissance = t("phone in grows >= {required:g}").format(required=exige)
     if len(stats) >= 2:
         recus = stats[-1]["in"] - stats[0]["in"]
         energie = stats[-1]["inE"] - stats[0]["inE"]
-        conditions.append((f"phone in grows >= {exige:g}", recus >= exige, f"+{recus}"))
-        conditions.append(("phone inE grows", energie > 0, f"+{energie:.4f}"))
+        conditions.append((croissance, recus >= exige, f"+{recus}"))
+        conditions.append((t("phone inE grows"), energie > 0, f"+{energie:.4f}"))
     else:
         conditions.append(
-            (f"phone in grows >= {exige:g}", False, f"{len(stats)} stats lines")
+            (
+                croissance,
+                False,
+                t("{count} stats lines").format(count=len(stats)),
+            )
         )
     for minute, oui in sorted(entendu.items()):
         conditions.append(
             (
-                f"tone heard at minute {minute:g}, screen off",
+                t("tone heard at minute {minute:g}, screen off").format(minute=minute),
                 oui,
-                "yes" if oui else "no",
+                oui_non(oui),
             )
         )
     conditions.append(
         (
-            "phone rtc session exists at the end",
+            t("phone rtc session exists at the end"),
             session_finale is not None,
-            "gone" if session_finale is None else f"age {session_finale:.0f} s",
+            t("gone")
+            if session_finale is None
+            else t("age {seconds:.0f} s").format(seconds=session_finale),
         )
     )
     return conditions
@@ -387,16 +418,21 @@ def verdict_m2(evenements, ages, duree):
     presents = [a for a in ages if a is not None]
     return [
         (
-            f"max gap between pings <= {M2_ECART_PING} s",
+            t("max gap between pings <= {seconds} s").format(seconds=M2_ECART_PING),
             ecart is not None and ecart <= M2_ECART_PING,
-            f"{len(pings)} pings, max gap "
-            + ("n/a" if ecart is None else f"{ecart:.1f} s"),
+            t("{count} pings, max gap {gap}").format(
+                count=len(pings),
+                gap=t("n/a") if ecart is None else f"{ecart:.1f} s",
+            ),
         ),
         (
-            f"rtc session age <= {M2_AGE} s at every poll",
+            t("rtc session age <= {seconds} s at every poll").format(seconds=M2_AGE),
             bool(ages) and len(presents) == len(ages) and max(presents) <= M2_AGE,
-            f"{len(ages)} polls, {len(ages) - len(presents)} missing, max "
-            + (f"{max(presents):.0f} s" if presents else "n/a"),
+            t("{count} polls, {missing} missing, max {highest}").format(
+                count=len(ages),
+                missing=len(ages) - len(presents),
+                highest=f"{max(presents):.0f} s" if presents else t("n/a"),
+            ),
         ),
     ]
 
@@ -413,23 +449,29 @@ def verdict_m3_route(route, entendu, parole, silence, jeton):
     parle = part(parole, lambda n: n > M3_PAROLE)
     tait = part(silence, lambda n: n < M3_SILENCE)
     return [
-        (f"{route}: tone on this route only", entendu, "yes" if entendu else "no"),
         (
-            f"{route}: peer level > {M3_PAROLE} in >= {M3_PART_PAROLE:.0%}"
-            " of speech samples",
+            t("{route}: tone on this route only").format(route=route),
+            entendu,
+            oui_non(entendu),
+        ),
+        (
+            t(
+                "{route}: peer level > {level} in >= {share:.0%} of speech samples"
+            ).format(route=route, level=M3_PAROLE, share=M3_PART_PAROLE),
             parle >= M3_PART_PAROLE,
-            f"{parle:.0%} of {len(parole)}",
+            t("{share:.0%} of {count}").format(share=parle, count=len(parole)),
         ),
         (
-            f"{route}: peer level < {M3_SILENCE} in >= {M3_PART_SILENCE:.0%}"
-            " of silence samples",
+            t(
+                "{route}: peer level < {level} in >= {share:.0%} of silence samples"
+            ).format(route=route, level=M3_SILENCE, share=M3_PART_SILENCE),
             tait >= M3_PART_SILENCE,
-            f"{tait:.0%} of {len(silence)}",
+            t("{share:.0%} of {count}").format(share=tait, count=len(silence)),
         ),
         (
-            f"{route}: dumpsys current communication device",
+            t("{route}: dumpsys current communication device").format(route=route),
             route_correspond(route, jeton) if jeton else None,
-            jeton or "no current device type: check dumpsys audio by hand",
+            jeton or t("no current device type: check dumpsys audio by hand"),
         ),
     ]
 
@@ -440,14 +482,19 @@ def verdict_m4(delta_on, delta_off):
     ON est seulement relevé."""
     return [
         (
-            f"switch ON (WebView paused): {M4_CALE}+ packets in {M4_DUREE} s",
+            t("switch ON (WebView paused): {packets}+ packets in {seconds} s").format(
+                packets=M4_CALE, seconds=M4_DUREE
+            ),
             None,
             f"+{delta_on}" + (" STALL" if delta_on < M4_CALE else ""),
         ),
         (
-            f"switch OFF (app default): {M4_CALE}+ packets in {M4_DUREE} s",
+            t("switch OFF (app default): {packets}+ packets in {seconds} s").format(
+                packets=M4_CALE, seconds=M4_DUREE
+            ),
             delta_off >= M4_CALE,
-            f"+{delta_off}" + (" STALL (counts as M1)" if delta_off < M4_CALE else ""),
+            f"+{delta_off}"
+            + (" STALL " + t("(counts as M1)") if delta_off < M4_CALE else ""),
         ),
     ]
 
@@ -456,40 +503,55 @@ def verdict_m5(essais):
     """m5 : `essais` liste de (secondes côté téléphone ou None, secondes
     côté pair ou None). Médianes relevées, cible M5_CIBLE."""
     conditions = []
-    for nom, rang in (
-        ("phone first_audio - activity_create", 0),
-        ("peer first packet - am start", 1),
+    for gabarit, rang in (
+        (t("phone first_audio - activity_create < {target:g} s"), 0),
+        (t("peer first packet - am start < {target:g} s"), 1),
     ):
+        nom = gabarit.format(target=M5_CIBLE)
         valeurs = [e[rang] for e in essais if e[rang] is not None]
         if valeurs:
             mediane = statistics.median(valeurs)
-            detail = (
-                f"median {mediane:.2f} s over {len(valeurs)}/{len(essais)}: "
-                + ", ".join(f"{v:.2f}" for v in valeurs)
+            detail = t("median {median:.2f} s over {count}/{runs}: {values}").format(
+                median=mediane,
+                count=len(valeurs),
+                runs=len(essais),
+                values=", ".join(f"{v:.2f}" for v in valeurs),
             )
-            conditions.append((f"{nom} < {M5_CIBLE:g} s", mediane < M5_CIBLE, detail))
+            conditions.append((nom, mediane < M5_CIBLE, detail))
         else:
-            conditions.append((f"{nom} < {M5_CIBLE:g} s", False, "no run measured"))
+            conditions.append((nom, False, t("no run measured")))
     return conditions
 
 
 def verdict_m7(sens, delta_pair, delta_tel):
-    """Les conditions d'un sens de m7 : `delta_tel` (delta, secondes) ou
-    None quand les lignes `stats` manquent."""
+    """Les conditions d'un sens de m7 : `sens` le libellé du sens, déjà
+    traduit, `delta_tel` (delta, secondes) ou None quand les lignes
+    `stats` manquent."""
     return [
         (
-            f"{sens}: peer inbound >= {M7_MINIMUM} in {M7_DUREE} s",
+            t("{direction}: peer inbound >= {minimum} in {seconds} s").format(
+                direction=sens, minimum=M7_MINIMUM, seconds=M7_DUREE
+            ),
             delta_pair >= M7_MINIMUM,
             f"+{delta_pair}",
         ),
         (
-            f"{sens}: phone in >= {M7_MINIMUM} in {M7_DUREE} s",
+            t("{direction}: phone in >= {minimum} in {seconds} s").format(
+                direction=sens, minimum=M7_MINIMUM, seconds=M7_DUREE
+            ),
             delta_tel is not None and delta_tel[0] >= M7_MINIMUM,
-            "no stats lines"
+            t("no stats lines")
             if delta_tel is None
-            else f"+{delta_tel[0]} over {delta_tel[1]:.0f} s",
+            else t("+{packets} over {seconds:.0f} s").format(
+                packets=delta_tel[0], seconds=delta_tel[1]
+            ),
         ),
     ]
+
+
+def oui_non(valeur):
+    """« yes » ou « no » traduit, selon la vérité de `valeur`."""
+    return t("yes") if valeur else t("no")
 
 
 def tenu(conditions):
@@ -525,9 +587,15 @@ class Pair:
                 return json.load(reponse)
         except urllib.error.HTTPError as e:
             corps = e.read().decode(errors="replace").strip()
-            raise Echec(f"peer {commande}: HTTP {e.code} {corps}") from e
+            raise Echec(
+                t("peer {command}: HTTP {code} {body}").format(
+                    command=commande, code=e.code, body=corps
+                )
+            ) from e
         except (OSError, http.client.HTTPException, ValueError) as e:
-            raise Echec(f"peer {commande}: {e}") from e
+            raise Echec(
+                t("peer {command}: {error}").format(command=commande, error=e)
+            ) from e
 
     def connexions(self):
         """Les connexions encore ouvertes du pair, une par dict : `id`,
@@ -645,9 +713,26 @@ def adb_connecte(serial, run=subprocess.run):
 # ─── Le déroulé, avec l'utilisateur ───────────────────────────────────────
 
 
+def vider_entree(flux=None):
+    """Jette ce que le terminal de `flux` (défaut : sys.stdin) a reçu sans
+    qu'on le lise encore, ligne entamée comprise : une touche frappée
+    pendant une attente répondrait sinon à la question suivante. Sans effet
+    quand `flux` n'est pas un terminal, sans termios, ou sur une erreur."""
+    flux = sys.stdin if flux is None else flux
+    if termios is None:
+        return
+    try:
+        if flux.isatty():
+            termios.tcflush(flux, termios.TCIFLUSH)
+    except (termios.error, OSError, ValueError, AttributeError):
+        pass
+
+
 class Essai:
     """Ce que partagent les mesures : le pair, logcat, le canal, la base,
-    l'invite à l'utilisateur et la sortie (gardée pour --report)."""
+    l'invite à l'utilisateur et la sortie (gardée pour --report). `ask`
+    pose une invite et rend la réponse ; `vider` jette l'entrée en attente
+    juste avant chaque invite."""
 
     def __init__(
         self,
@@ -658,6 +743,7 @@ class Essai:
         *,
         run=subprocess.run,
         ask=input,
+        vider=vider_entree,
         sleep=time.sleep,
         clock=time.monotonic,
     ):
@@ -667,6 +753,7 @@ class Essai:
         self.serial = serial
         self.run = run
         self._ask = ask
+        self._vider = vider
         self.sleep = sleep
         self.clock = clock
         self.lignes = []
@@ -675,26 +762,59 @@ class Essai:
         print(texte, flush=True)
         self.lignes.append(texte)
 
+    def signaler(self, texte):
+        """Une ligne à l'écran seulement, hors du rapport."""
+        print(texte, flush=True)
+
+    def demander(self, invite):
+        """La réponse à `invite`, l'entrée frappée avant elle jetée."""
+        self._vider()
+        return self._ask(invite)
+
     def faire(self, texte):
-        """Une consigne à l'utilisateur ; rend quand il appuie sur Entrée."""
-        self._ask(f"\a>>> {texte}\n    [Enter] ")
+        """Une consigne à l'utilisateur, `texte` déjà traduit ; rend quand
+        il appuie sur Entrée."""
+        self.demander(f"\a>>> {texte}\n    {t('[Enter]')} ")
 
     def oui(self, question):
+        """Vrai sur y/yes/o/oui, faux sur n/no/non, dans les deux langues ;
+        l'invite montre [y/n] ou [o/n] selon la langue. Toute autre réponse
+        affiche un rappel sur sa propre ligne et repose la question.
+        `question` arrive déjà traduite."""
         while True:
-            reponse = self._ask(f"\a??? {question} [y/n] ").strip().lower()
+            reponse = self.demander(f"\a??? {question} {t('[y/n]')} ").strip().lower()
             if reponse in ("y", "o", "yes", "oui"):
                 return True
             if reponse in ("n", "no", "non"):
                 return False
+            self.signaler("    " + t("answer y or n"))
+
+    def patienter(self, secondes, jusqu_a):
+        """Dort `secondes` après avoir annoncé l'attente, `jusqu_a` déjà
+        traduit : ce qui est frappé pendant ce temps sera jeté à l'invite
+        suivante."""
+        self.signaler(
+            t(
+                "waiting until {until} (about {seconds:.0f} s); typing now is ignored"
+            ).format(until=jusqu_a, seconds=secondes)
+        )
+        self.sleep(secondes)
 
     def attendre(self, quoi, condition, delai, pas=0.5):
+        """La première valeur vraie de `condition()`, relue tous les `pas`
+        secondes ; Echec après `delai` secondes, `quoi` (déjà traduit) en
+        tête du message."""
         limite = self.clock() + delai
         while True:
             valeur = condition()
             if valeur:
                 return valeur
             if self.clock() > limite:
-                raise Echec(f"{quoi}: not within {delai:g} s")
+                raise Echec(
+                    t("{what}: not within {seconds:g} s").format(
+                        what=quoi, seconds=delai
+                    )
+                )
             self.sleep(pas)
 
     def adb(self, *args):
@@ -715,25 +835,29 @@ class Essai:
 
     def appel_du_telephone(self):
         self.faire(
-            f"On the phone, page /debug/call-spike: account {TELEPHONE},"
-            f" channel id {self.canal}, then press Call"
+            t(
+                "On the phone, page /debug/call-spike: account {account},"
+                " channel id {channel}, then press Call"
+            ).format(account=TELEPHONE, channel=self.canal)
         )
         self.attendre(
-            "peer rings", lambda: self.canal in self.pair.run("state")["ringing"], 120
+            t("peer rings"),
+            lambda: self.canal in self.pair.run("state")["ringing"],
+            120,
         )
         self.pair.run("accept")
-        self.attendre("call connected with audio at the peer", self.connecte, 30)
-        self.dire("call connected (phone -> peer)")
+        self.attendre(t("call connected with audio at the peer"), self.connecte, 30)
+        self.dire(t("call connected (phone -> peer)"))
 
     def appel_du_pair(self, genre="voice"):
         self.pair.run("call", channel_id=self.canal, kind=genre)
-        self.faire("The phone rings: press « Answer last invite » on the page")
-        self.attendre("call connected with audio at the peer", self.connecte, 60)
-        self.dire(f"call connected (peer -> phone, {genre})")
+        self.faire(t("The phone rings: press « Answer last invite » on the page"))
+        self.attendre(t("call connected with audio at the peer"), self.connecte, 60)
+        self.dire(t("call connected (peer -> phone, {kind})").format(kind=genre))
 
     def raccrocher(self):
         self.pair.run("hangup")
-        self.faire("Press « Hang up » on the page (if the call is still shown)")
+        self.faire(t("Press « Hang up » on the page (if the call is still shown)"))
 
 
 class Echantillonneur(threading.Thread):
@@ -756,15 +880,15 @@ class Echantillonneur(threading.Thread):
         prochain_age = 0.0
         try:
             while True:
-                t = e.clock() - self.debut
+                instant = e.clock() - self.debut
                 paquets, niveau, _etablie = e.pair.audio()
-                self.releves.append((t, paquets, niveau))
-                if t >= prochain_age:
-                    self.ages.append((t, age_session(e.canal, e.run)))
+                self.releves.append((instant, paquets, niveau))
+                if instant >= prochain_age:
+                    self.ages.append((instant, age_session(e.canal, e.run)))
                     prochain_age += FENETRE
-                if t >= self.duree:
+                if instant >= self.duree:
                     return
-                e.sleep(min(self.pas, self.duree - t))
+                e.sleep(min(self.pas, self.duree - instant))
         except (Echec, mb.BenchError) as erreur:
             self.erreur = erreur
 
@@ -773,12 +897,13 @@ def tableau(essai, ech, evenements):
     """Le tableau par fenêtre : paquets du pair, niveau le plus bas, âge
     de la session, genres des lignes `[spike]` reçues."""
     essai.dire(
-        f"{'t (s)':>6} {'peer +pkts':>10} {'min level':>9} {'age (s)':>7}  phone [spike]"
+        f"{t('t (s)'):>6} {t('peer +pkts'):>10} {t('min level'):>9}"
+        f" {t('age (s)'):>7}  {t('phone [spike]')}"
     )
     for f in fenetres(ech.releves):
         debut, fin = f["debut"], f["debut"] + FENETRE
-        ages = [a for t, a in ech.ages if debut <= t < fin]
-        age = "-" if not ages else ("gone" if ages[0] is None else f"{ages[0]:.0f}")
+        ages = [a for instant, a in ech.ages if debut <= instant < fin]
+        age = "-" if not ages else (t("gone") if ages[0] is None else f"{ages[0]:.0f}")
         resume = " ".join(
             e["kind"] + (f"(in={e.get('in')})" if e["kind"] == "stats" else "")
             for e in evenements
@@ -788,29 +913,42 @@ def tableau(essai, ech, evenements):
         essai.dire(f"{debut:>6} {f['delta']:>10} {niveau:>9} {age:>7}  {resume}")
 
 
+def ecouter(essai, debut, duree):
+    """{minute: bool} : la question de la tonalité, posée aux instants
+    M1_QUESTIONS inférieurs à `duree` puis à `duree`, en secondes depuis
+    `debut` (horloge de l'essai). Un instant déjà passé est posé sans
+    attendre."""
+    entendu = {}
+    for instant in [q for q in M1_QUESTIONS if q < duree] + [duree]:
+        reste = instant - (essai.clock() - debut)
+        if reste > 0:
+            essai.patienter(reste, t("minute {minute:g}").format(minute=instant / 60))
+        entendu[instant / 60] = essai.oui(
+            t(
+                "minute {minute:g}: screen still off, do you hear the 440 Hz tone?"
+            ).format(minute=instant / 60)
+        )
+    return entendu
+
+
 def mesure_m1(essai, duree):
     """m1 et m2 sur un même passage de `duree` secondes."""
     essai.preparer()
     essai.appel_du_telephone()
     essai.faire(
-        "Keep a sound source playing next to the phone, press Home, then the"
-        " power button (screen off). Enter starts the measure"
+        t(
+            "Keep a sound source playing next to the phone, press Home, then the"
+            " power button (screen off). Enter starts the measure"
+        )
     )
     ech = Echantillonneur(essai, duree)
     ech.start()
     while ech.debut is None:
         essai.sleep(0.05)
-    entendu = {}
-    for instant in [q for q in M1_QUESTIONS if q < duree] + [duree]:
-        reste = instant - (essai.clock() - ech.debut)
-        if reste > 0:
-            essai.sleep(reste)
-        entendu[instant / 60] = essai.oui(
-            f"minute {instant / 60:g}: screen still off, do you hear the 440 Hz tone?"
-        )
+    entendu = ecouter(essai, ech.debut, duree)
     ech.join()
     if ech.erreur is not None:
-        raise Echec(f"sampling stopped: {ech.erreur}")
+        raise Echec(t("sampling stopped: {error}").format(error=ech.erreur))
     evenements = essai.logcat.evenements(ech.debut)
     tableau(essai, ech, passage(evenements, duree))
     # Le dernier âge relevé, à `duree` : la fin du passage, pas l'instant
@@ -827,27 +965,41 @@ def mesure_m3(essai):
     essai.appel_du_telephone()
     conditions = []
     for route in ROUTES:
-        if not essai.oui(f"Do you own / want to test the {route} route?"):
+        if not essai.oui(
+            t("Do you own / want to test the {route} route?").format(route=route)
+        ):
             continue
-        essai.faire(f"Press the {route} button on the page")
+        essai.faire(t("Press the {route} button on the page").format(route=route))
         jeton, ligne = communication_device(
             essai.adb("shell", "dumpsys", "audio").stdout
         )
-        essai.dire(f"{route}: dumpsys says {ligne or 'nothing about communication'}")
-        entendu = essai.oui(f"Do you hear the tone on the {route} only?")
+        essai.dire(
+            t("{route}: dumpsys says {line}").format(
+                route=route, line=ligne or t("nothing about communication")
+            )
+        )
+        entendu = essai.oui(
+            t("Do you hear the tone on the {route} only?").format(route=route)
+        )
         essai.faire(
-            "Hold the phone 2 m away (wired: cover the built-in mic); speak into"
-            f" the {route} microphone for {M3_DUREE} s after Enter"
+            t(
+                "Hold the phone 2 m away (wired: cover the built-in mic); speak into"
+                " the {route} microphone for {seconds} s after Enter"
+            ).format(route=route, seconds=M3_DUREE)
         )
         parole = releve_niveaux(essai, M3_DUREE)
-        essai.faire(f"Now stay silent for {M3_DUREE} s after Enter")
+        essai.faire(
+            t("Now stay silent for {seconds} s after Enter").format(seconds=M3_DUREE)
+        )
         silence = releve_niveaux(essai, M3_DUREE)
         resultat = verdict_m3_route(route, entendu, parole, silence, jeton)
         conditions += resultat
         if route == "bluetooth" and not tenu(resultat):
             essai.dire(
-                "bluetooth failed: grant BLUETOOTH_CONNECT by hand"
-                " (Settings > Apps > permissions) and run m3 again"
+                t(
+                    "bluetooth failed: grant BLUETOOTH_CONNECT by hand"
+                    " (Settings > Apps > permissions) and run m3 again"
+                )
             )
     essai.raccrocher()
     return conditions
@@ -866,7 +1018,9 @@ def passage_arriere_plan(essai, consigne):
     essai.faire(consigne)
     debut = essai.clock()
     avant = essai.pair.audio()[0]
-    essai.sleep(M4_DUREE)
+    essai.patienter(
+        M4_DUREE, t("the end of the {seconds} s run").format(seconds=M4_DUREE)
+    )
     return essai.pair.audio()[0] - avant, debut
 
 
@@ -875,17 +1029,25 @@ def mesure_m4(essai):
     essai.appel_du_telephone()
     on, debut_on = passage_arriere_plan(
         essai,
-        "Set « Pause WebView: on », press Home then the power button;"
-        f" Enter starts {M4_DUREE} s",
+        t(
+            "Set « Pause WebView: on », press Home then the power button;"
+            " Enter starts {seconds} s"
+        ).format(seconds=M4_DUREE),
     )
     pauses = de_genre(essai.logcat.evenements(debut_on), "webview_pause")
-    essai.dire(f"ON run: +{on} packets, webview_pause logged: {bool(pauses)}")
+    essai.dire(
+        t("ON run: +{packets} packets, webview_pause logged: {logged}").format(
+            packets=on, logged=oui_non(pauses)
+        )
+    )
     off, _debut = passage_arriere_plan(
         essai,
-        "Wake the phone, back to the page, set « Pause WebView: off »,"
-        f" press Home then the power button; Enter starts {M4_DUREE} s",
+        t(
+            "Wake the phone, back to the page, set « Pause WebView: off »,"
+            " press Home then the power button; Enter starts {seconds} s"
+        ).format(seconds=M4_DUREE),
     )
-    essai.dire(f"OFF run: +{off} packets")
+    essai.dire(t("OFF run: +{packets} packets").format(packets=off))
     conditions = verdict_m4(on, off)
     essai.raccrocher()
     return conditions
@@ -896,15 +1058,17 @@ def liberer(essai, delai=M5_LIBERATION):
     connexion établie ; Refus sinon. Rend les `id` de ses connexions."""
     try:
         essai.attendre(
-            "peer drops the closed app's connection",
+            t("peer drops the closed app's connection"),
             lambda: not any(etablie(c) for c in essai.pair.connexions()),
             delai,
         )
     except Echec as e:
         raise Refus(
-            f"the peer still holds a connected connection {delai:g} s after"
-            " the app was closed: a cold start measured now would count its"
-            " packets; hang up on the peer, wait, and run m5 again"
+            t(
+                "the peer still holds a connected connection {seconds:g} s after"
+                " the app was closed: a cold start measured now would count its"
+                " packets; hang up on the peer, wait, and run m5 again"
+            ).format(seconds=delai)
         ) from e
     return ids_connexions(essai.pair.connexions())
 
@@ -915,12 +1079,16 @@ def mesure_m5(essai):
     essais = []
     for n in range(1, M5_ESSAIS + 1):
         for _ in range(3):
-            essai.faire(f"Run {n}/{M5_ESSAIS}: swipe the app away from Recents")
+            essai.faire(
+                t("Run {run}/{runs}: swipe the app away from Recents").format(
+                    run=n, runs=M5_ESSAIS
+                )
+            )
             if essai.adb("shell", "pidof", APP).returncode != 0:
                 break
-            essai.dire("the app still runs")
+            essai.dire(t("the app still runs"))
         else:
-            raise Echec("the app process is still alive")
+            raise Echec(t("the app process is still alive"))
         connues = liberer(essai)
         t0 = essai.clock()
         essai.adb(
@@ -935,7 +1103,7 @@ def mesure_m5(essai):
         )
         try:
             essai.attendre(
-                "peer audio on a new connection after start",
+                t("peer audio on a new connection after start"),
                 lambda: nouvelle_reception(essai.pair.connexions(), connues),
                 30,
                 0.2,
@@ -955,10 +1123,11 @@ def mesure_m5(essai):
         except Echec:
             cote_tel = None
         essai.dire(
-            f"run {n}: phone "
-            + ("n/a" if cote_tel is None else f"{cote_tel:.2f} s")
-            + ", peer "
-            + ("n/a" if cote_pair is None else f"{cote_pair:.2f} s")
+            t("run {run}: phone {phone}, peer {peer}").format(
+                run=n,
+                phone=t("n/a") if cote_tel is None else f"{cote_tel:.2f} s",
+                peer=t("n/a") if cote_pair is None else f"{cote_pair:.2f} s",
+            )
         )
         essais.append((cote_tel, cote_pair))
         essai.sleep(5)
@@ -970,9 +1139,9 @@ def mesure_m6(essai):
     essai.preparer()
     essai.appel_du_pair("video")
     t0 = essai.clock()
-    essai.faire("Press PiP on the page")
-    joue = essai.oui("Does the peer's video keep playing in the PiP window?")
-    essai.faire("Tap « Hang up » in the PiP window")
+    essai.faire(t("Press PiP on the page"))
+    joue = essai.oui(t("Does the peer's video keep playing in the PiP window?"))
+    essai.faire(t("Tap « Hang up » in the PiP window"))
     try:
         essai.attendre(
             "pip_action",
@@ -984,19 +1153,21 @@ def mesure_m6(essai):
         action = False
     essai.pair.run("hangup")
     return [
-        ("PiP: video keeps playing", None, "yes" if joue else "no"),
-        ("PiP: « Hang up » logs pip_action", None, "yes" if action else "no"),
+        (t("PiP: video keeps playing"), None, oui_non(joue)),
+        (t("PiP: « Hang up » logs pip_action"), None, oui_non(action)),
     ]
 
 
 def sens_m7(essai, sens):
     debut = essai.clock()
     avant = essai.pair.audio()[0]
-    essai.sleep(M7_DUREE)
+    essai.patienter(
+        M7_DUREE, t("the end of the {seconds} s run").format(seconds=M7_DUREE)
+    )
     delta_pair = essai.pair.audio()[0] - avant
     try:
         delta_tel = essai.attendre(
-            "phone stats lines",
+            t("phone stats lines"),
             lambda: delta_telephone(essai.logcat.evenements(), debut, M7_DUREE),
             20,
         )
@@ -1008,11 +1179,11 @@ def sens_m7(essai, sens):
 def mesure_m7(essai):
     essai.preparer()
     essai.appel_du_pair("voice")
-    conditions = sens_m7(essai, "peer calls phone")
+    conditions = sens_m7(essai, t("peer calls phone"))
     essai.raccrocher()
     essai.sleep(5)
     essai.appel_du_telephone()
-    conditions += sens_m7(essai, "phone calls peer")
+    conditions += sens_m7(essai, t("phone calls peer"))
     essai.raccrocher()
     return conditions
 
@@ -1035,56 +1206,75 @@ def ouvrir(args, run=subprocess.run):
     etat, _probleme = mb.load_state(p.state)
     base = f"http://127.0.0.1:{etat['ports']['odoo']}"
     if not srv.health_odoo(base):
-        raise Refus(f"the bench Odoo does not answer on {base}: s starts it")
+        raise Refus(
+            t("the bench Odoo does not answer on {url}: s starts it").format(url=base)
+        )
     secrets, probleme = mb.load_env(p.env)
     if probleme:
         raise Refus(probleme)
     jeton = secrets.get("BENCH_CALLPEER_TOKEN")
     url = srv.callpeer_url(p)
     if not jeton or not url or not srv.health_callpeer(url):
-        raise Refus("the bench web peer is not running: s starts it")
+        raise Refus(t("the bench web peer is not running: s starts it"))
     if not adb_connecte(args.serial, run):
-        raise Refus(f"adb does not list {args.serial} as a device")
+        raise Refus(
+            t("adb does not list {serial} as a device").format(serial=args.serial)
+        )
     canal = args.channel or conversation_directe(run)
     if not canal:
-        raise Refus(f"{mb.DB} has no {TELEPHONE}–{PAIR_LOGIN} chat: r resets it")
+        raise Refus(
+            t("{database} has no {phone}–{peer} chat: r resets it").format(
+                database=mb.DB, phone=TELEPHONE, peer=PAIR_LOGIN
+            )
+        )
     return Pair(url, jeton), canal
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(
-        description=__doc__.splitlines()[0],
-        epilog="Exit code: 0 pass, 1 fail, 2 refused.",
+        description=t("Does a real phone's WebView carry a call worthy of a phone?"),
+        epilog=t("Exit code: 0 pass, 1 fail, 2 refused."),
     )
     parser.add_argument(
         "--root",
         type=Path,
         default=RACINE,
-        help="ERPLibre checkout that holds odoo18.0/ and the bench",
+        help=t("ERPLibre checkout that holds odoo18.0/ and the bench"),
     )
-    parser.add_argument("--serial", required=True, help="adb serial of the phone")
+    parser.add_argument("--serial", required=True, help=t("adb serial of the phone"))
     parser.add_argument(
         "--channel",
         type=int,
-        help=f"call channel id (default: the {TELEPHONE}–{PAIR_LOGIN} chat)",
+        help=t("call channel id (default: the {phone}–{peer} chat)").format(
+            phone=TELEPHONE, peer=PAIR_LOGIN
+        ),
     )
-    parser.add_argument("--minutes", type=float, default=10, help="m1/m2 duration")
-    parser.add_argument("--measure", choices=MESURES, default="m1")
     parser.add_argument(
-        "--report", type=Path, help="append the table and the verdict to this file"
+        "--minutes", type=float, default=10, help=t("m1/m2 duration in minutes")
+    )
+    parser.add_argument(
+        "--measure", choices=MESURES, default="m1", help=t("the measure to run")
+    )
+    parser.add_argument(
+        "--report", type=Path, help=t("append the table and the verdict to this file")
     )
     args = parser.parse_args(argv)
     try:
         pair, canal = ouvrir(args)
     except (Refus, mb.BenchError) as e:
-        print(f"refused: {e}", flush=True)
+        print(t("refused: {error}").format(error=e), flush=True)
         return 2
     logcat = Logcat(args.serial)
     logcat.start()
     essai = Essai(pair, logcat, canal, args.serial)
     porte = " (GATE)" if args.measure in PORTES else ""
     essai.dire(
-        f"## {args.measure}{porte} — channel {canal}, {time.strftime('%Y-%m-%d %H:%M')}"
+        t("## {measure}{gate} — channel {channel}, {when}").format(
+            measure=args.measure,
+            gate=porte,
+            channel=canal,
+            when=time.strftime("%Y-%m-%d %H:%M"),
+        )
     )
     code = 0
     try:
@@ -1095,13 +1285,13 @@ def main(argv=None):
             essai.dire(f"- {marque} {nom}: {detail}")
         code = 0 if tenu(conditions) else 1
     except Refus as e:
-        essai.dire(f"refused: {e}")
+        essai.dire(t("refused: {error}").format(error=e))
         code = 2
     except Echec as e:
-        essai.dire(f"FAILED: {e}")
+        essai.dire(t("FAILED: {error}").format(error=e))
         code = 1
     except KeyboardInterrupt:
-        essai.dire("interrupted")
+        essai.dire(t("interrupted"))
         code = 1
     finally:
         try:
@@ -1109,7 +1299,10 @@ def main(argv=None):
         except Echec:
             pass
         logcat.stop()
-    essai.dire(f"{args.measure}: {({0: 'pass', 2: 'refused'}).get(code, 'fail')}")
+    bilan = {0: t("{measure}: pass"), 2: t("{measure}: refused")}.get(
+        code, t("{measure}: fail")
+    )
+    essai.dire(bilan.format(measure=args.measure))
     if args.report is not None:
         with args.report.open("a", encoding="utf-8") as f:
             f.write("\n".join(essai.lignes) + "\n\n")
