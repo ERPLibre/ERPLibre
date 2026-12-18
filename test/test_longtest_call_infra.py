@@ -611,14 +611,21 @@ class LeMenu(unittest.TestCase):
         self.todo = TODO.__new__(TODO)
 
     def test_the_menu_launches_the_plan_and_the_run(self):
+        """Le « 1 » qui suit 22 et 23 répond à la question de la course :
+        toutes, comme avant elle."""
         vus = []
         self.todo.fill_help_info = lambda choix: ""
         self.todo._longtest_run = lambda nom, args="", demander=None: (
             vus.append((nom, args))
         )
+        # La question de la course lit le script réel : son chemin ne
+        # dépend pas du répertoire courant.
+        self.todo._longtest_script = lambda nom: str(
+            RACINE / "long_test" / nom
+        )
         with mock.patch(
             "script.todo.longtest_menu.click.prompt",
-            side_effect=["22", "23", "0"],
+            side_effect=["22", "1", "23", "1", "0"],
         ):
             with contextlib.redirect_stdout(io.StringIO()):
                 self.todo.prompt_execute_longtest()
@@ -684,6 +691,85 @@ class LeMenu(unittest.TestCase):
             with self.subTest(langue=langue):
                 self.assertIn("Odoo", textes[langue])
                 self.assertIn("odoo", textes[langue])
+
+
+class LesCoursesOffertes(unittest.TestCase):
+    """`courses()` liste ce que `mener` mène ; le menu y lit les courses
+    qu'il propose, et chacune se lance seule, gardée ou non."""
+
+    # Assez pour une VM et sa marge, pas pour deux.
+    UNE = (8, lt.MEMOIRE_MO + lt.MARGE_RAM_MO + 512, 100)
+
+    def setUp(self):
+        self.maison = tempfile.mkdtemp(prefix="longtest-call-infra-")
+        self.addCleanup(shutil.rmtree, self.maison, ignore_errors=True)
+
+    def _mener(self, *args):
+        crees = []
+
+        def vu(_course, distro, scenario, variante=None):
+            crees.append((distro, scenario, variante))
+            return {"distro": distro, "scenario": scenario, "verdict": "OK"}
+
+        with (
+            mock.patch.object(lt, "capacite_hote", return_value=self.UNE),
+            mock.patch.object(lt, "mener_un", side_effect=vu),
+        ):
+            code, _sortie = lancer(self.maison, *args)
+        return code, crees
+
+    def test_the_default_is_the_nine_runs(self):
+        self.assertEqual(
+            [
+                ("debian", "dev", None),
+                ("debian", "prod", None),
+                ("debian", "odoo", None),
+                ("debian", "conteneur", "docker"),
+                ("debian", "conteneur", "podman"),
+                ("debian", "conteneur", "podman-rootless"),
+                ("debian", "migration", None),
+                ("arch", "dev", None),
+                ("arch", "prod", None),
+            ],
+            lt.courses(),
+        )
+
+    def test_a_scenario_off_its_system_has_no_run(self):
+        self.assertEqual([], lt.courses("arch", "odoo"))
+        self.assertEqual([], lt.courses("arch", "conteneur", "docker"))
+
+    def test_mener_runs_what_courses_lists(self):
+        for options, valeurs in (
+            ((), ()),
+            (("--distro", "arch"), ("arch",)),
+            (("--scenario", "conteneur"), ("tous", "conteneur")),
+            (
+                ("--scenario", "conteneur", "--moteur", "podman"),
+                ("tous", "conteneur", "podman"),
+            ),
+        ):
+            with self.subTest(options=options):
+                attendu = lt.courses(*valeurs)
+                code, crees = self._mener(*options)
+                self.assertEqual(0, code)
+                self.assertEqual(attendu, crees)
+
+    def test_an_engine_off_the_container_scenario_is_still_refused(self):
+        code, crees = self._mener("--scenario", "dev", "--moteur", "docker")
+        self.assertEqual((1, []), (code, crees))
+
+    def test_each_menu_target_is_one_run_mener_accepts_kept(self):
+        """Chaque cible du menu ne mène qu'une course, et « --garder »,
+        que le menu propose pour une seule course, y est accepté."""
+        from script.todo.longtest_menu import LongTestMenuMixin as L
+
+        cibles = L._longtest_courses_call_infra(lt)
+        self.assertEqual(len(lt.courses()), len(cibles))
+        for (args, _libelle), course in zip(cibles, lt.courses()):
+            with self.subTest(args=args):
+                code, crees = self._mener(*args.split(), "--garder")
+                self.assertEqual(0, code)
+                self.assertEqual([course], crees)
 
 
 class LeReadme(unittest.TestCase):

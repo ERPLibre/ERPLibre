@@ -1133,7 +1133,11 @@ n'est ni un vert ni un échec, et le test sort par 2 quand rien d'autre n'a
 Les noms des VM sont fixes : une VM gardée par `--garder` fait refuser la
 course suivante jusqu'au `--detruire`. Les courses d'un système prennent le
 même nom : `--garder` demande donc une seule course par système, un seul
-scénario et, pour les conteneurs, un seul `--moteur`.
+scénario et, pour les conteneurs, un seul `--moteur`. Le menu des tests
+longs demande d'abord la course : Entrée les garde toutes, un numéro lance
+celle-là avec son `--distro`, son `--scenario` et, pour une course en
+conteneurs, son `--moteur`, et seul le lancement réel d'une seule course
+propose `--garder`.
 
 Le journal de chaque course est un `<scénario>-<système>.log` dans le
 sous-dossier de la course, `conteneur-<moteur>-debian.log` pour une course
