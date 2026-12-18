@@ -1335,6 +1335,7 @@ class TODO(
         "_apertus_moteur": "Engine",
         "_apertus_modele": "Model",
         "_apertus_choisir": "Model",
+        "_ia_installation": "Installation",
         "_apertus_reprise": "Resume",
         "_llm_reprendre": "Conversations",
         "_llm_dossier": "Folder",
@@ -4805,8 +4806,11 @@ class TODO(
     def _shell_install_opencode(self):
         self._shell_install_upstream_tool("opencode")
 
-    def _shell_install_upstream_tool(self, binaire):
+    def _shell_install_upstream_tool(self, binaire, pose=None):
         """Lancer l'installateur amont d'un assistant, puis garantir le PATH.
+
+        `pose` est le couple (commande, répertoire) quand l'appelant l'a déjà
+        lu au registre des harnais ; sinon il se lit dans `_UPSTREAM_TOOLS`.
 
         Ces installateurs posent leur binaire dans un répertoire du HOME que
         le PATH d'un shell ne porte pas toujours : sans la ligne d'export, le
@@ -4815,7 +4819,7 @@ class TODO(
         démarrage : le menu voit le binaire aussitôt, seuls les autres shells
         sont à rouvrir.
         """
-        commande, repertoire = self._UPSTREAM_TOOLS[binaire]
+        commande, repertoire = pose or self._UPSTREAM_TOOLS[binaire]
         status = self.execute.exec_command_live(
             commande,
             source_erplibre=False,

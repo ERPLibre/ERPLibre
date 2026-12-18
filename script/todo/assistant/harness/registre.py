@@ -67,13 +67,16 @@ class Harnais:
     actions: tuple[str, ...] = ()
 
 
-# Les harnais que ce dépôt connaît de nom. `claude` est le seul mesuré.
+# Les harnais que ce dépôt connaît de nom. `verifie` marque ceux dont un
+# adaptateur pilote les séances : Claude Code et Open Code. Leur pose est dans
+# `dev_tools.AGENTS`, celle des autres dans `dev_tools.AGENTS_AUTRES`.
 #
-# Les répertoires : « ~/.claude » est lu par le paquet depuis la première
-# phase. « ~/.hermes » est nommé par la documentation du harnais, qui y place
-# son fichier d'instructions global. Les quatre autres n'ont pas de répertoire
-# déclaré ici — ce dépôt ne les a jamais installés, et un chemin supposé
-# afficherait une devinette comme un fait.
+# Les répertoires de configuration : « ~/.claude » est lu par le paquet,
+# « ~/.local/share/opencode » par l'adaptateur d'Open Code, et « ~/.hermes »
+# est nommé par la documentation du harnais, qui y place son fichier
+# d'instructions global. Les quatre autres n'en déclarent aucun ici : aucun
+# adaptateur ne les lit, et un chemin supposé afficherait une devinette
+# comme un fait.
 HARNAIS: tuple[Harnais, ...] = (
     Harnais(
         cle="claude",
@@ -163,20 +166,23 @@ class Etat:
 def installation(harnais, *, table=None):
     """La pose CONNUE de ce harnais — (commande, répertoire) — ou None.
 
-    None dit « ce dépôt n'a pas mesuré son installation », jamais « ce
-    logiciel ne s'installe pas ». La distinction est la même que celle du
+    None dit « ce dépôt ne connaît pas son installation », jamais « ce
+    logiciel ne s'installe pas ». Une pose de `AGENTS_AUTRES` est connue
+    par sa documentation officielle sans avoir été lancée ici, et l'écran
+    de pose le dit. La distinction est la même que celle du
     répertoire de configuration, et pour la même raison : afficher une
     commande devinée la présenterait comme vérifiée, et elle est ici passée
     à un shell.
 
     La table vit dans `dev_tools`, d'où le déploiement QEMU tire les mêmes
     poses : deux copies d'une URL amont dérivent dès que l'une change. Elle
-    est injectable, donc la garde se vérifie sans lire le disque.
+    réunit `AGENTS` et `AGENTS_AUTRES`, ceux que la VM n'offre pas. Elle est
+    injectable, donc la garde se vérifie sans lire le disque.
     """
     if table is None:
         from script.todo import dev_tools
 
-        table = dev_tools.AGENTS
+        table = {**dev_tools.AGENTS, **dev_tools.AGENTS_AUTRES}
     pose = table.get(harnais.binaire)
     if not pose:
         return None

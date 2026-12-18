@@ -217,18 +217,24 @@ class LaPoseConnue(unittest.TestCase):
         """Une entrée vide ne doit pas produire une commande vide."""
         self.assertIsNone(R.installation(self.HARNAIS_CONNU, table={"essai-bin": ()}))
 
-    def test_the_two_measured_harnesses_are_the_ones_we_can_install(self):
-        """Les harnais mesurés sont exactement ceux que le dépôt sait poser.
+    def test_the_measured_harnesses_are_the_ones_a_vm_is_offered(self):
+        """La VM n'offre que les harnais dont le menu pilote les séances.
 
-        Offrir la pose d'un harnais sans adaptateur poserait un logiciel que
-        le menu ne saurait ensuite pas piloter.
+        Les autres se posent sur cette machine seulement, depuis
+        « Installer un harnais… » : une VM livrée avec un harnais que rien
+        ne pilote ne servirait qu'à la main.
         """
         from script.todo import dev_tools
 
+        mesures = {h.binaire for h in R.HARNAIS if h.verifie}
+        self.assertEqual(mesures, set(dev_tools.AGENTS))
+        self.assertEqual(set(), set(dev_tools.AGENTS) & set(dev_tools.AGENTS_AUTRES))
+
+    def test_every_harness_installs_but_gemini_cli(self):
+        """Gemini CLI ne se pose que par « npm -g », dont le répertoire
+        varie : sans répertoire connu, le PATH ne se garantit pas."""
         posables = {h.cle for h in R.HARNAIS if R.installation(h) is not None}
-        mesures = {h.cle for h in R.HARNAIS if h.verifie}
-        self.assertEqual(posables, mesures)
-        self.assertEqual(posables, set(dev_tools.AGENTS) & posables)
+        self.assertEqual({h.cle for h in R.HARNAIS} - {"gemini"}, posables)
 
 
 if __name__ == "__main__":

@@ -54,7 +54,7 @@ from script.todo.todo import TODO  # noqa: E402
 # installateur root se pose derrière sudo, seule place d'où elle peut le tuer.
 TUBE = re.compile(
     r"curl\s+((?:[^\n|;&]|\\\n)*?)"
-    r"\|\s*(?:sudo(?:\s+(?:-\S+|\w+=\S+))*\s+)?"
+    r"\|\s*(?:\w+=\S+\s+)*(?:sudo(?:\s+(?:-\S+|\w+=\S+))*\s+)?"
     r"(?:timeout(?:\s+(?:-[ks]\s+\S+|-\S+))*\s+\d+(?:\.\d+)?[smhd]?\s+)?"
     r"(?:ba)?sh\b"
 )
@@ -249,6 +249,8 @@ def commandes_de_lhote():
             f"_qemu_aidev_remote_cmd({agent})",
             todo._qemu_aidev_remote_cmd(agent),
         )
+    for agent, (commande, _repertoire) in sorted(dev_tools.AGENTS_AUTRES.items()):
+        yield f"dev_tools.AGENTS_AUTRES[{agent}]", commande
     yield "_qemu_mise_remote_cmd(mise)", todo._qemu_mise_remote_cmd("mise")
     yield "_qemu_gnome_ext_remote_cmd", todo._qemu_gnome_ext_remote_cmd()
     yield "_qemu_pycharm_remote_cmd", todo._qemu_pycharm_remote_cmd()
@@ -429,6 +431,17 @@ class TestUnTelechargementTubeDansUnShell(unittest.TestCase):
         """
         trouves = sum(len(TUBE.findall(src)) for _c, src in scripts())
         self.assertGreaterEqual(trouves, 3, f"seulement {trouves} trouvés")
+
+    def test_une_affectation_devant_l_interpreteur_ne_cache_pas_le_tube(self):
+        """« | VAR=1 sh » est la forme qui coupe les questions d'un
+        installateur ; le motif doit la voir, sans quoi le « -f » n'est plus
+        contrôlé sur ces commandes-là."""
+        for agent, (commande, _r) in dev_tools.AGENTS_AUTRES.items():
+            with self.subTest(agent=agent):
+                self.assertEqual(1, len(TUBE.findall(commande)), commande)
+        self.assertEqual(
+            1, len(TUBE.findall("curl -s https://example.invalid/i | A=1 B=2 sh"))
+        )
 
     def test_les_commandes_de_lhote_sont_bien_lues(self):
         """Même garde pour les commandes composées par l'hôte : rtk,

@@ -390,11 +390,19 @@ port, and putting the two in one section would make two mental models share
 the same digits.
 
 That screen lists the harnesses this repository knows by name, and it never
-hides one. A harness whose binary is missing keeps its number, greyed, with
-what is missing said on the same line — and the reason distinguishes two
-things that call for opposite gestures: a binary to install, or an adapter
-nobody has measured yet. Only `claude` is measured; declaring an action for
-the others would offer what fails.
+hides one. Under Agents come those an adapter drives, Claude Code and Open
+Code: one whose binary is missing keeps its number, greyed, with what is
+missing said on the same line. The others are listed under `Other
+harnesses…`, each with its reason — and the reason distinguishes two things
+that call for opposite gestures: a binary to install, or an adapter nobody
+has measured yet. Declaring an action for them would offer what fails.
+
+`Installation › Install a harness…` installs any of them but Gemini CLI,
+whose only install is `npm -g` and whose directory varies with the Node
+install. Claude Code and opencode use the installers a VM deployment uses;
+the four others use their official installers, read in their documentation
+and their install script but not yet run by this repository, which the
+install screen says before showing the command and asking for a yes.
 
 Two hazards had to be measured before offering it. A pid does not prove a
 session lives — pids are recycled, so liveness needs the pid AND the process's
@@ -1136,11 +1144,20 @@ les mettre dans une même section ferait partager les mêmes chiffres à deux
 modèles mentaux.
 
 Cet écran liste les harnais que ce dépôt connaît de nom, et il n'en cache
-jamais un. Un harnais dont le binaire manque garde son numéro, grisé, avec ce
-qui manque dit sur la même ligne — et la raison distingue deux choses qui
-appellent des gestes opposés : un binaire à installer, ou un adaptateur que
-personne n'a mesuré. Seul `claude` l'est ; déclarer une action pour les autres
-offrirait ce qui échoue.
+jamais un. Sous Agents viennent ceux qu'un adaptateur pilote, Claude Code et
+Open Code : celui dont le binaire manque garde son numéro, grisé, avec ce qui
+manque dit sur la même ligne. Les autres sont listés sous `Autres harnais…`,
+chacun avec sa raison — et la raison distingue deux choses qui appellent des
+gestes opposés : un binaire à installer, ou un adaptateur que personne n'a
+mesuré. Déclarer une action pour eux offrirait ce qui échoue.
+
+`Installation › Installer un harnais…` les installe tous sauf Gemini CLI, dont
+la seule pose est `npm -g` et dont le répertoire varie avec l'installation de
+Node. Claude Code et opencode passent par les installateurs du déploiement de
+VM ; les quatre autres par leurs installateurs officiels, lus dans leur
+documentation et leur script d'installation mais pas encore lancés par ce
+dépôt, ce que l'écran de pose dit avant d'afficher la commande et d'exiger un
+oui.
 
 Deux dangers ont dû être mesurés avant de le proposer. Un pid ne prouve pas
 qu'une session vit — les pids se recyclent, donc la vivacité exige le pid ET

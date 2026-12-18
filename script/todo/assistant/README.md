@@ -385,11 +385,19 @@ port, and putting the two in one section would make two mental models share
 the same digits.
 
 That screen lists the harnesses this repository knows by name, and it never
-hides one. A harness whose binary is missing keeps its number, greyed, with
-what is missing said on the same line — and the reason distinguishes two
-things that call for opposite gestures: a binary to install, or an adapter
-nobody has measured yet. Only `claude` is measured; declaring an action for
-the others would offer what fails.
+hides one. Under Agents come those an adapter drives, Claude Code and Open
+Code: one whose binary is missing keeps its number, greyed, with what is
+missing said on the same line. The others are listed under `Other
+harnesses…`, each with its reason — and the reason distinguishes two things
+that call for opposite gestures: a binary to install, or an adapter nobody
+has measured yet. Declaring an action for them would offer what fails.
+
+`Installation › Install a harness…` installs any of them but Gemini CLI,
+whose only install is `npm -g` and whose directory varies with the Node
+install. Claude Code and opencode use the installers a VM deployment uses;
+the four others use their official installers, read in their documentation
+and their install script but not yet run by this repository, which the
+install screen says before showing the command and asking for a yes.
 
 Two hazards had to be measured before offering it. A pid does not prove a
 session lives — pids are recycled, so liveness needs the pid AND the process's
