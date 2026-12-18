@@ -1519,6 +1519,8 @@ class LaPurgeDesServeursMuets(unittest.TestCase):
     """
 
     def _serveurs(self):
+        from dataclasses import replace
+
         from script.todo.assistant import servers as llm_servers
 
         def serveur(handle, host, port, software="ollama"):
@@ -1536,12 +1538,13 @@ class LaPurgeDesServeursMuets(unittest.TestCase):
         return [
             serveur("server-1", "198.51.100.1", 11434),
             serveur("server-2", "198.51.100.2", 8080, "vllm"),
-            # Même hôte:port que le deuxième : une fiche en double.
-            serveur("server-3", "198.51.100.2", 8080, "vllm"),
+            # Même hôte:port que le deuxième, un autre modèle : deux usages
+            # d'une même adresse, et non un doublon.
+            replace(serveur("server-3", "198.51.100.2", 8080, "vllm"), model="autre"),
             serveur("server-4", "198.51.100.3", 52415, "exo"),
         ]
 
-    def _purger(self, vivants, reponses=("o",), courant=None):
+    def _purger(self, vivants, reponses=("o",), courant=None, connus=None):
         """Rend (restants sauvés ou None, couples sondés, réglages, sortie)."""
         from script.todo.assistant import discover as llm_disc
         from script.todo.todo import TODO
@@ -1555,10 +1558,16 @@ class LaPurgeDesServeursMuets(unittest.TestCase):
             sondes["jobs"], sondes["reglages"] = list(jobs), kw
             return [job for job in jobs if job in vivants]
 
+        self.invites = []
+
+        def repondre(invite, *a, **kw):
+            self.invites.append(invite)
+            return reponses.pop(0)
+
         sorti = []
         with (
             patch.object(llm_disc, "sweep", side_effect=sweep),
-            patch("click.prompt", side_effect=lambda *a, **kw: reponses.pop(0)),
+            patch("click.prompt", side_effect=repondre),
             patch(
                 "script.todo.assistant.servers.save",
                 side_effect=lambda restants, **kw: gardes.setdefault(
@@ -1570,7 +1579,7 @@ class LaPurgeDesServeursMuets(unittest.TestCase):
                 side_effect=lambda *a, **k: sorti.append(" ".join(map(str, a))),
             ),
         ):
-            todo._llm_purge_servers(self._serveurs())
+            todo._llm_purge_servers(connus or self._serveurs())
         self.assertEqual([], reponses)
         self.todo = todo
         return gardes.get("restants"), sondes, "\n".join(sorti)
@@ -1614,7 +1623,31 @@ class LaPurgeDesServeursMuets(unittest.TestCase):
         }
         restants, _, sortie = self._purger(tous, reponses=())
         self.assertIsNone(restants)
-        self.assertIn(t("Every server answers."), sortie)
+        self.assertIn(t("Every server answers, none is duplicated."), sortie)
+
+    def test_un_doublon_qui_repond_part_et_le_premier_reste(self):
+        from dataclasses import replace
+
+        premier, autre, _, _ = self._serveurs()
+        double = replace(premier, handle="server-3", label="seconde fiche")
+        tous = {("198.51.100.1", 11434), ("198.51.100.2", 8080)}
+        restants, sondes, sortie = self._purger(tous, connus=[premier, autre, double])
+        self.assertEqual([premier.label, autre.label], [s.label for s in restants])
+        self.assertIn(t("Duplicates of an entry kept:"), sortie)
+        self.assertIn("seconde fiche", sortie)
+        self.assertNotIn(t("Not answering:"), sortie)
+        self.assertIn(t("Servers removed: %s") % 1, sortie)
+
+    def test_muets_et_doublons_partent_sous_une_seule_confirmation(self):
+        from dataclasses import replace
+
+        connus = self._serveurs()
+        connus.append(replace(connus[1], handle="server-5", label="bis"))
+        restants, _, sortie = self._purger({("198.51.100.2", 8080)}, connus=connus)
+        self.assertEqual(2, len(restants))
+        self.assertIn(
+            t("Remove the listed servers (%s)?") % 3, sortie + str(self.invites)
+        )
 
     def test_le_serveur_en_usage_muet_retombe(self):
         courant = self._serveurs()[0]
@@ -1650,7 +1683,118 @@ class LaPurgeDesServeursMuets(unittest.TestCase):
             TODO()._llm_servers()
         purger.assert_called_once_with(connus)
         self.assertIn(f"[{len(connus) + 3}]", str(invites[0]))
-        self.assertIn(t("Purge unreachable servers"), str(invites[0]))
+        self.assertIn(t("Purge unreachable and duplicate servers"), str(invites[0]))
+
+
+class LeRegistreNeSeRemplitPasDeDoublons(unittest.TestCase):
+    """Ni la recherche, ni l'ajout à la main, ni `/model` n'écrivent une
+    entrée que le registre porte déjà (hôte, port, logiciel, modèle).
+
+    Le registre se lit et s'écrit par les deux accesseurs de l'instance,
+    remplacés : rien ne touche un fichier de configuration.
+    """
+
+    ENTREE = {
+        "label": "atelier",
+        "host": "198.51.100.7",
+        "port": 11434,
+        "software": "ollama",
+        "model": "petit-modele:7b",
+        "hosting": "lan",
+        "secret_ref": "",
+    }
+
+    def _todo(self, connus):
+        from script.todo.todo import TODO
+
+        todo = TODO()
+        self.ecrits = {}
+        todo._llm_get_config = lambda keys: [dict(c) for c in connus]
+        todo._llm_set_config = lambda keys, val: self.ecrits.update({"v": val})
+        return todo
+
+    def _empreinte(self, modele="petit-modele:7b"):
+        from script.todo.assistant import fingerprint as llm_fp
+
+        return llm_fp.Fingerprint("ollama", "", (modele,), frozenset(), ())
+
+    def _garder(self, todo, trouves):
+        sorti = []
+        with (
+            patch("click.prompt", return_value="o"),
+            patch(
+                "builtins.print",
+                side_effect=lambda *a, **k: sorti.append(" ".join(map(str, a))),
+            ),
+        ):
+            todo._llm_keep(trouves)
+        return "\n".join(sorti)
+
+    def test_la_recherche_ne_regarde_pas_ce_qui_est_deja_connu(self):
+        todo = self._todo([self.ENTREE])
+        sortie = self._garder(todo, [("198.51.100.7", 11434, self._empreinte())])
+        self.assertEqual({}, self.ecrits)
+        self.assertIn(f"1 {t('already known')}", sortie)
+
+    def test_un_serveur_touche_deux_fois_n_entre_qu_une_fois(self):
+        todo = self._todo([self.ENTREE])
+        neuf = ("198.51.100.8", 8080, self._empreinte("autre:1b"))
+        self._garder(todo, [neuf, neuf])
+        self.assertEqual(
+            [("198.51.100.7", 11434), ("198.51.100.8", 8080)],
+            [(e["host"], e["port"]) for e in self.ecrits["v"]],
+        )
+
+    def test_un_autre_modele_a_la_meme_adresse_reste_distinct(self):
+        todo = self._todo([self.ENTREE])
+        self._garder(todo, [("198.51.100.7", 11434, self._empreinte("autre:1b"))])
+        self.assertEqual(2, len(self.ecrits["v"]))
+
+    def test_l_ajout_a_la_main_d_un_serveur_connu_n_ecrit_rien(self):
+        from script.todo.assistant import fingerprint as llm_fp
+
+        todo = self._todo([self.ENTREE])
+        reponses = ["198.51.100.7", "11434", "un autre nom"]
+        sorti = []
+        with (
+            patch("click.prompt", side_effect=lambda *a, **kw: reponses.pop(0)),
+            patch.object(llm_fp, "collect", return_value={}),
+            patch.object(llm_fp, "identify", return_value=self._empreinte()),
+            patch(
+                "builtins.print",
+                side_effect=lambda *a, **k: sorti.append(" ".join(map(str, a))),
+            ),
+        ):
+            todo._llm_add_server()
+        self.assertEqual({}, self.ecrits)
+        self.assertIn(t("Already known: %s") % "atelier", "\n".join(sorti))
+
+    def test_model_ne_duplique_pas_une_entree_qui_porte_deja_le_modele(self):
+        from script.todo.assistant import servers as llm_servers
+
+        autre = dict(self.ENTREE, model="autre:1b")
+        todo = self._todo([self.ENTREE, autre])
+        choisi = llm_servers.load(get_config=todo._llm_get_config)[0]
+        todo._llm_remember_model(replace_model(choisi, "autre:1b"))
+        self.assertEqual({}, self.ecrits)
+
+    def test_model_ne_change_que_l_entree_en_usage(self):
+        from script.todo.assistant import servers as llm_servers
+
+        autre = dict(self.ENTREE, model="autre:1b")
+        todo = self._todo([self.ENTREE, autre])
+        en_usage = llm_servers.load(get_config=todo._llm_get_config)[1]
+        todo._llm_remember_model(replace_model(en_usage, "troisieme:3b"))
+        self.assertEqual(
+            ["petit-modele:7b", "troisieme:3b"],
+            [e["model"] for e in self.ecrits["v"]],
+        )
+
+
+def replace_model(serveur, modele):
+    from dataclasses import replace
+
+    return replace(serveur, model=modele)
 
 
 class LesRangsDuCatalogueGptNeSeVolentPas(unittest.TestCase):

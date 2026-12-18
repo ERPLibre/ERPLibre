@@ -380,17 +380,24 @@ class AssistantMenuMixin:
         Un choix explicite mérite de survivre au menu, mais tout serveur en
         usage n'est pas un serveur enregistré : le repli distant n'en est pas
         un, et celui qu'offre la sonde de la boucle locale non plus. On ne
-        touche donc que l'entrée dont l'hôte ET le port correspondent, et on
+        touche donc qu'une entrée dont l'hôte ET le port correspondent, et on
         n'en crée aucune.
         """
         connus = llm_servers.load(get_config=self._llm_get_config)
-        touche = False
-        for rang, connu in enumerate(connus):
-            if connu.host == serveur.host and connu.port == serveur.port:
-                connus[rang] = replace(connu, model=serveur.model)
-                touche = True
-        if not touche:
+        rangs = [
+            rang
+            for rang, connu in enumerate(connus)
+            if connu.host == serveur.host and connu.port == serveur.port
+        ]
+        if not rangs:
             return
+        # Une entrée qui porte déjà ce modèle suffit. Sinon une SEULE entrée
+        # change, celle de la poignée en usage si elle est là : réécrire
+        # toutes celles de l'adresse en ferait des doublons exacts.
+        if any(connus[rang].model == serveur.model for rang in rangs):
+            return
+        rang = next((r for r in rangs if connus[r].handle == serveur.handle), rangs[0])
+        connus[rang] = replace(connus[rang], model=serveur.model)
         llm_servers.save(
             llm_servers.assign_handles(connus),
             set_config=self._llm_set_config,
@@ -1031,7 +1038,9 @@ class AssistantMenuMixin:
             choices.append({"section": t("Server")})
             choices.append({"prompt_description": t("Add a server by hand")})
             choices.append({"prompt_description": t("Delete a server")})
-            choices.append({"prompt_description": t("Purge unreachable servers")})
+            choices.append(
+                {"prompt_description": t("Purge unreachable and duplicate servers")}
+            )
             try:
                 status = click.prompt(self.fill_help_info(choices))
             except (KeyboardInterrupt, click.exceptions.Abort):
@@ -1081,23 +1090,36 @@ class AssistantMenuMixin:
             print(f"⚠ {t('Answered, not identified')}")
         label = click.prompt(t("Name for this server")).strip() or host
         connus = llm_servers.load(get_config=self._llm_get_config)
-        connus.append(
-            llm_servers.Server(
-                handle="",
-                label=label,
-                host=host,
-                port=port,
-                software=empreinte.software or "",
-                model=self._llm_default_model(empreinte),
-                hosting=llm_caps.classify_hosting(host),
-                secret_ref="",
-            )
+        neuf = llm_servers.Server(
+            handle="",
+            label=label,
+            host=host,
+            port=port,
+            software=empreinte.software or "",
+            model=self._llm_default_model(empreinte),
+            hosting=llm_caps.classify_hosting(host),
+            secret_ref="",
         )
+        deja = self._llm_already_known(connus, neuf)
+        if deja is not None:
+            print(f"{MARQUE['ok']} {t('Already known: %s') % deja.label}")
+            return
+        connus.append(neuf)
         llm_servers.save(
             llm_servers.assign_handles(connus),
             set_config=self._llm_set_config,
         )
         print(f"✅ {label}")
+
+    @staticmethod
+    def _llm_already_known(connus, serveur):
+        """L'entrée de `connus` qui est déjà `serveur`, ou `None`.
+
+        L'identité est celle du registre — hôte, port, logiciel, modèle —, si
+        bien qu'un même serveur retenu avec un autre modèle reste distinct.
+        """
+        cle = llm_servers.identity(serveur)
+        return next((c for c in connus if llm_servers.identity(c) == cle), None)
 
     def _llm_purge_servers(self, connus):
         """Retirer d'un coup les serveurs dont le port n'accepte plus rien.
@@ -1109,6 +1131,10 @@ class AssistantMenuMixin:
         confirmation : un tunnel SSH fermé ou une machine éteinte rendent le
         même silence qu'un serveur disparu, et seul l'opérateur les
         distingue.
+
+        Les doublons partent avec eux, sous la même confirmation : parmi les
+        serveurs qui répondent, la première entrée de chaque identité reste
+        (`servers.deduplicate`).
         """
         from script.todo.assistant import discover as llm_disc
 
@@ -1125,18 +1151,29 @@ class AssistantMenuMixin:
             print(f"\n⏹ {t('answer interrupted')}")
             return
         muets = [s for s in connus if (s.host, s.port) not in touches]
-        if not muets:
-            print(f"{MARQUE['ok']} {t('Every server answers.')}")
+        vivants = [s for s in connus if (s.host, s.port) in touches]
+        restants = llm_servers.deduplicate(vivants)
+        doublons = [s for s in vivants if not any(s is r for r in restants)]
+        if not muets and not doublons:
+            print(f"{MARQUE['ok']} {t('Every server answers, none is duplicated.')}")
             return
-        print(t("Not answering:"))
-        for serveur in muets:
-            print(
-                f"  {MARQUE['no']} {serveur.label}"
-                f"  ({serveur.host}:{serveur.port}) — {self._llm_label(serveur)}"
-            )
+        for titre, liste in (
+            (t("Not answering:"), muets),
+            (t("Duplicates of an entry kept:"), doublons),
+        ):
+            if not liste:
+                continue
+            print(titre)
+            for serveur in liste:
+                print(
+                    f"  {MARQUE['no']} {serveur.label}"
+                    f"  ({serveur.host}:{serveur.port})"
+                    f" — {self._llm_label(serveur)}"
+                )
+        retires = len(muets) + len(doublons)
         try:
             reponse = click.prompt(
-                f"{t('Remove the listed servers (%s)?') % len(muets)} (o/N)",
+                f"{t('Remove the listed servers (%s)?') % retires} (o/N)",
                 default="n",
                 show_default=False,
             )
@@ -1146,7 +1183,6 @@ class AssistantMenuMixin:
         if not self._is_yes(reponse):
             print(t("Cancelled."))
             return
-        restants = [s for s in connus if (s.host, s.port) in touches]
         llm_servers.save(
             llm_servers.assign_handles(restants),
             set_config=self._llm_set_config,
@@ -1158,7 +1194,7 @@ class AssistantMenuMixin:
         muets_couples = {(s.host, s.port) for s in muets}
         if courant is not None and (courant.host, courant.port) in muets_couples:
             state["serveur"] = None
-        print(f"✅ {t('Servers removed: %s') % len(muets)}")
+        print(f"✅ {t('Servers removed: %s') % retires}")
 
     def _llm_delete_server(self, connus):
         """Supprimer un serveur, son nom retapé en entier.
@@ -1740,29 +1776,36 @@ class AssistantMenuMixin:
             (tunnel.bind, tunnel.local_port): tunnel.alias for tunnel in tunnels
         }
         connus = llm_servers.load(get_config=self._llm_get_config)
+        ajoutes = 0
         for adresse, port, empreinte in trouves:
-            connus.append(
-                llm_servers.Server(
-                    handle="",
-                    label=self._llm_found_label(
-                        alias_de.get((adresse, port), ""),
-                        adresse,
-                        port,
-                        empreinte,
-                    ),
-                    host=adresse,
-                    port=port,
-                    software=empreinte.software,
-                    model=self._llm_default_model(empreinte),
-                    hosting=llm_caps.classify_hosting(adresse),
-                    secret_ref="",
-                )
+            neuf = llm_servers.Server(
+                handle="",
+                label=self._llm_found_label(
+                    alias_de.get((adresse, port), ""),
+                    adresse,
+                    port,
+                    empreinte,
+                ),
+                host=adresse,
+                port=port,
+                software=empreinte.software,
+                model=self._llm_default_model(empreinte),
+                hosting=llm_caps.classify_hosting(adresse),
+                secret_ref="",
             )
-        llm_servers.save(
-            llm_servers.assign_handles(connus),
-            set_config=self._llm_set_config,
-        )
-        print(f"✅ {len(trouves)} {t('kept')}")
+            # La liste s'allonge pendant la boucle : un même serveur touché
+            # deux fois dans ce balayage n'entre qu'une fois.
+            if self._llm_already_known(connus, neuf) is None:
+                connus.append(neuf)
+                ajoutes += 1
+        if ajoutes:
+            llm_servers.save(
+                llm_servers.assign_handles(connus),
+                set_config=self._llm_set_config,
+            )
+        print(f"✅ {ajoutes} {t('kept')}")
+        if ajoutes < len(trouves):
+            print(f"   {len(trouves) - ajoutes} {t('already known')}")
 
     def _llm_nothing_found(self):
         """Les suites concrètes, pour qu'un balayage vide ne soit pas une

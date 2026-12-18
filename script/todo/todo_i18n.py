@@ -23653,17 +23653,29 @@ TRANSLATIONS = {
         "fr": "Tape le nom du serveur en entier pour le supprimer :",
         "en": "Type the server name in full to delete it:",
     },
-    "Purge unreachable servers": {
-        "fr": "🧹 Purger les serveurs injoignables",
-        "en": "🧹 Purge unreachable servers",
+    "Purge unreachable and duplicate servers": {
+        "fr": "🧹 Purger les serveurs injoignables ou en double",
+        "en": "🧹 Purge unreachable and duplicate servers",
     },
     "servers": {
         "fr": "serveurs",
         "en": "servers",
     },
-    "Every server answers.": {
-        "fr": "Tous les serveurs répondent.",
-        "en": "Every server answers.",
+    "Every server answers, none is duplicated.": {
+        "fr": "Tous les serveurs répondent, aucun n'est en double.",
+        "en": "Every server answers, none is duplicated.",
+    },
+    "Duplicates of an entry kept:": {
+        "fr": "En double d'une entrée gardée :",
+        "en": "Duplicates of an entry kept:",
+    },
+    "Already known: %s": {
+        "fr": "Déjà connu : %s",
+        "en": "Already known: %s",
+    },
+    "already known": {
+        "fr": "déjà connu(s)",
+        "en": "already known",
     },
     "Not answering:": {
         "fr": "Ne répondent pas :",

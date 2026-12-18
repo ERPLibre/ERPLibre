@@ -188,6 +188,38 @@ class OuLEcritureVa(unittest.TestCase):
         self.assertEqual(ecrits[0][0]["secret_ref"], "")
 
 
+class Identite(unittest.TestCase):
+    """Deux entrées sont le même serveur par hôte, port, logiciel, modèle."""
+
+    def test_la_casse_de_l_hote_ne_compte_pas(self):
+        self.assertEqual(
+            servers.identity(a_server(host="Atelier.invalid")),
+            servers.identity(a_server(host="atelier.invalid")),
+        )
+
+    def test_l_etiquette_la_poignee_et_le_coffre_ne_comptent_pas(self):
+        self.assertEqual(
+            servers.identity(a_server()),
+            servers.identity(
+                a_server(label="autre", handle="server-9", secret_ref="kdbx:x")
+            ),
+        )
+
+    def test_un_autre_modele_est_un_autre_serveur(self):
+        self.assertNotEqual(
+            servers.identity(a_server()),
+            servers.identity(a_server(model="autre:1b")),
+        )
+
+    def test_la_premiere_entree_reste_et_l_ordre_tient(self):
+        premier = a_server(label="premier")
+        autre = a_server(model="autre:1b")
+        double = a_server(label="double", handle="server-3")
+        entree = [premier, autre, double]
+        self.assertEqual([premier, autre], servers.deduplicate(entree))
+        self.assertEqual(3, len(entree))
+
+
 class Chargement(unittest.TestCase):
     def test_une_configuration_vide_est_une_liste_vide(self):
         self.assertEqual(servers.load(get_config=lambda keys: None), [])
