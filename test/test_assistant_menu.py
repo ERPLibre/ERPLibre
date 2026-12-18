@@ -1573,10 +1573,21 @@ class LaPurgeDesServeursMuets(unittest.TestCase):
             serveur("server-4", "198.51.100.3", 52415, "exo"),
         ]
 
-    def _purger(self, vivants, reponses=("o",), courant=None, connus=None):
-        """Rend (restants sauvés ou None, couples sondés, réglages, sortie)."""
+    def _purger(
+        self, vivants, reponses=("o",), courant=None, connus=None, catalogues=None
+    ):
+        """Rend (restants sauvés ou None, couples sondés, réglages, sortie).
+
+        `catalogues` donne, par couple hôte:port, les modèles annoncés ; un
+        couple absent ne laisse rien lire.
+        """
+        from types import SimpleNamespace
+
         from script.todo.assistant import discover as llm_disc
+        from script.todo.assistant import fingerprint as llm_fp
         from script.todo.todo import TODO
+
+        catalogues = catalogues or {}
 
         todo = TODO()
         todo._llm_state()["serveur"] = courant
@@ -1596,6 +1607,20 @@ class LaPurgeDesServeursMuets(unittest.TestCase):
         sorti = []
         with (
             patch.object(llm_disc, "sweep", side_effect=sweep),
+            patch.object(
+                llm_fp,
+                "collect",
+                side_effect=lambda host, port, **kw: (
+                    {"couple": (host, port)} if (host, port) in catalogues else {}
+                ),
+            ),
+            patch.object(
+                llm_fp,
+                "identify",
+                side_effect=lambda corps, **kw: SimpleNamespace(
+                    models=tuple(catalogues[corps["couple"]])
+                ),
+            ),
             patch("click.prompt", side_effect=repondre),
             patch(
                 "script.todo.assistant.servers.save",
@@ -1652,7 +1677,7 @@ class LaPurgeDesServeursMuets(unittest.TestCase):
         }
         restants, _, sortie = self._purger(tous, reponses=())
         self.assertIsNone(restants)
-        self.assertIn(t("Every server answers, none is duplicated."), sortie)
+        self.assertIn(t("Every server answers, as listed."), sortie)
 
     def test_un_doublon_qui_repond_part_et_le_premier_reste(self):
         from dataclasses import replace
@@ -1677,6 +1702,80 @@ class LaPurgeDesServeursMuets(unittest.TestCase):
         self.assertIn(
             t("Remove the listed servers (%s)?") % 3, sortie + str(self.invites)
         )
+
+    def test_un_modele_que_le_serveur_n_annonce_plus_part(self):
+        """Un vLLM ne sert qu'un modèle : la fiche de l'ancien est périmée."""
+        from dataclasses import replace
+
+        premier, autre, _, _ = self._serveurs()
+        ancien = replace(autre, handle="server-3", model="ancien:1b")
+        neuf = replace(autre, model="neuf:2b")
+        couple = ("198.51.100.2", 8080)
+        restants, _, sortie = self._purger(
+            {couple}, connus=[neuf, ancien], catalogues={couple: ["neuf:2b"]}
+        )
+        self.assertEqual(["neuf:2b"], [s.model for s in restants])
+        self.assertIn(t("Model no longer announced:"), sortie)
+        self.assertIn(f"({t('announces')} neuf:2b)", sortie)
+
+    def test_latest_et_la_casse_ne_rendent_pas_une_fiche_perimee(self):
+        from dataclasses import replace
+
+        _, autre, _, _ = self._serveurs()
+        couple = ("198.51.100.2", 8080)
+        fiche = replace(autre, model="Llama3")
+        restants, _, sortie = self._purger(
+            {couple},
+            reponses=(),
+            connus=[fiche],
+            catalogues={couple: ["llama3:latest"]},
+        )
+        self.assertIsNone(restants)
+        self.assertIn(t("Every server answers, as listed."), sortie)
+
+    def test_un_catalogue_illisible_ou_une_fiche_sans_modele_restent(self):
+        from dataclasses import replace
+
+        _, autre, _, _ = self._serveurs()
+        lisible = ("198.51.100.2", 8080)
+        illisible = ("198.51.100.9", 8080)
+        connus = [
+            replace(autre, model=""),
+            replace(autre, host="198.51.100.9", model="quelconque"),
+        ]
+        restants, _, _ = self._purger(
+            {lisible, illisible},
+            reponses=(),
+            connus=connus,
+            catalogues={lisible: ["autre-chose"]},
+        )
+        self.assertIsNone(restants)
+
+    def test_un_catalogue_large_garde_un_modele_qui_ne_tourne_pas(self):
+        """exo annonce ce qu'il sait charger : sans instance, la fiche reste."""
+        from dataclasses import replace
+
+        _, autre, _, _ = self._serveurs()
+        couple = ("198.51.100.2", 8080)
+        fiche = replace(autre, software="exo", model="famille/modele-dormant")
+        restants, _, _ = self._purger(
+            {couple},
+            reponses=(),
+            connus=[fiche],
+            catalogues={couple: ["famille/autre", "famille/modele-dormant"]},
+        )
+        self.assertIsNone(restants)
+
+    def test_le_serveur_en_usage_perime_retombe(self):
+        from dataclasses import replace
+
+        _, autre, _, _ = self._serveurs()
+        couple = ("198.51.100.2", 8080)
+        ancien = replace(autre, model="ancien:1b")
+        self._purger(
+            {couple}, courant=ancien, connus=[ancien], catalogues={couple: ["neuf"]}
+        )
+        self.assertIsNone(self.todo._llm_state()["serveur"])
 
     def test_le_serveur_en_usage_muet_retombe(self):
         courant = self._serveurs()[0]
@@ -1712,7 +1811,9 @@ class LaPurgeDesServeursMuets(unittest.TestCase):
             TODO()._llm_servers()
         purger.assert_called_once_with(connus)
         self.assertIn(f"[{len(connus) + 3}]", str(invites[0]))
-        self.assertIn(t("Purge unreachable and duplicate servers"), str(invites[0]))
+        self.assertIn(
+            t("Purge unreachable, duplicate or stale servers"), str(invites[0])
+        )
 
 
 class LeRegistreNeSeRemplitPasDeDoublons(unittest.TestCase):
@@ -2281,6 +2382,7 @@ class LeModeleServiEtLeModeleAnnonce(unittest.TestCase):
         with (
             patch.object(llm_backends, "HttpBackend", FauxBackend),
             patch.object(llm_fp, "collect_served", lambda *a, **kw: servis),
+            patch.object(llm_fp, "collect_serving", lambda *a, **kw: servis or None),
             patch.object(llm_mesure, "ecrire", lambda *a, **kw: None),
             patch.object(todo_module.TODO, "_llm_ask_ui", lambda self: "cli"),
             patch("builtins.input", lire),
@@ -2419,6 +2521,7 @@ class LeModeleServiEtLeModeleAnnonce(unittest.TestCase):
         with (
             patch.object(llm_backends, "HttpBackend", Refus),
             patch.object(llm_fp, "collect_served", lambda *a, **kw: servis),
+            patch.object(llm_fp, "collect_serving", lambda *a, **kw: servis or None),
             patch.object(llm_mesure, "ecrire", lambda *a, **kw: None),
             patch.object(todo_module.TODO, "_llm_resolve_model", lambda self, s: s),
             patch.object(todo_module.TODO, "_llm_ask_ui", lambda self: "cli"),
@@ -2567,6 +2670,7 @@ class UneConversationUneSeance(unittest.TestCase):
         with (
             patch.object(llm_backends, "HttpBackend", FauxBackend),
             patch.object(llm_fp, "collect_served", lambda *a, **kw: ()),
+            patch.object(llm_fp, "collect_serving", lambda *a, **kw: None),
             patch.object(todo_module.TODO, "_llm_ask_ui", lambda self: "cli"),
             patch("builtins.input", lire),
             patch("script.todo.todo_telemetry.record"),
@@ -3356,6 +3460,83 @@ class DiscuterAvecApertus(unittest.TestCase):
         ):
             self.todo._apertus_menu()
         discuter.assert_called_once_with()
+
+
+class UnServeurQuiNeFaitRienTourner(unittest.TestCase):
+    """Un serveur qui dit ne faire tourner aucun modèle ne reçoit rien.
+
+    `collect_serving` est remplacé : `()` affirme que rien ne tourne, `None`
+    ne dit rien. Aucune séance ne s'ouvre quand le serveur l'affirme.
+    """
+
+    def _serveur(self):
+        from script.todo.assistant import servers as llm_servers
+
+        return llm_servers.Server(
+            handle="server-1",
+            label="essai",
+            host="127.0.0.1",
+            port=9,
+            software="exo",
+            model="famille/modele-dormant",
+            hosting="loopback",
+            secret_ref="",
+        )
+
+    def _ouvrir(self, sert):
+        import io
+        from contextlib import redirect_stdout
+
+        from script.todo.assistant import fingerprint as llm_fp
+        from script.todo.assistant import sessions as llm_seances
+        from script.todo.todo import TODO
+
+        todo = TODO()
+        todo._llm_state()["serveur"] = self._serveur()
+        sortie = io.StringIO()
+        with (
+            patch.object(llm_fp, "collect_serving", lambda *a, **kw: sert),
+            patch.object(TODO, "_llm_confirm_third_party", return_value=False) as tiers,
+            patch.object(llm_seances, "ouvrir") as ouvrir,
+            redirect_stdout(sortie),
+        ):
+            todo._llm_conversation()
+        return sortie.getvalue(), tiers, ouvrir
+
+    def test_rien_ne_tourne_la_conversation_ne_s_ouvre_pas(self):
+        sortie, tiers, ouvrir = self._ouvrir(())
+        self.assertIn(t("%s runs no model right now.") % "exo", sortie)
+        tiers.assert_not_called()
+        ouvrir.assert_not_called()
+
+    def test_un_silence_n_empeche_rien(self):
+        """`None` : le serveur ne le dit pas, et on va plus loin."""
+        sortie, tiers, _ = self._ouvrir(None)
+        self.assertNotIn(t("%s runs no model right now.") % "exo", sortie)
+        tiers.assert_called_once()
+
+    def test_un_modele_qui_tourne_n_empeche_rien(self):
+        _, tiers, _ = self._ouvrir(("famille/modele-charge",))
+        tiers.assert_called_once()
+
+    def test_apres_un_refus_le_meme_constat_se_dit(self):
+        import io
+        from contextlib import redirect_stdout
+
+        from script.todo.assistant import fingerprint as llm_fp
+        from script.todo.todo import TODO
+
+        sortie = io.StringIO()
+        with (
+            patch.object(llm_fp, "collect_serving", lambda *a, **kw: ()),
+            redirect_stdout(sortie),
+        ):
+            TODO()._llm_say_served(self._serveur())
+        self.assertIn(t("%s runs no model right now.") % "exo", sortie.getvalue())
+        self.assertNotIn(
+            t("This server does not serve %s.") % "famille/modele-dormant",
+            sortie.getvalue(),
+        )
 
 
 if __name__ == "__main__":

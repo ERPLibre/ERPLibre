@@ -412,14 +412,39 @@ class AssistantMenuMixin:
         son message, et on ne parle que si sa réponse contredit ce qu'on
         demandait — un silence ne dit rien et se tait.
         """
-        sert = llm_fp.collect_served(
+        sert = llm_fp.collect_serving(
             serveur.software, serveur.host, serveur.port, budget=2.0
         )
+        if sert == ():
+            self._llm_say_runs_nothing(serveur)
+            return
         if not sert or serveur.model in sert:
             return
         print(f"  {t('This server does not serve %s.') % serveur.model}")
         print(f"  {t('It serves: %s') % ', '.join(sert)}")
         print(f"  💡 {t('/model changes it, /model <text> filters')}")
+
+    def _llm_runs_nothing(self, serveur):
+        """Vrai, et dit, quand le serveur affirme ne faire tourner aucun modèle.
+
+        La conversation ne s'ouvre pas alors : chaque question rendrait le
+        même refus, et le premier n'arriverait qu'après l'avoir tapée. Seul
+        un logiciel qui distingue annoncer et servir peut l'affirmer ; un
+        silence ou une réponse illisible ne ferment rien.
+        """
+        sert = llm_fp.collect_serving(
+            serveur.software, serveur.host, serveur.port, budget=2.0
+        )
+        if sert != ():
+            return False
+        self._llm_say_runs_nothing(serveur)
+        return True
+
+    @staticmethod
+    def _llm_say_runs_nothing(serveur):
+        logiciel = serveur.software or serveur.label
+        print(f"{MARQUE['no']} {t('%s runs no model right now.') % logiciel}")
+        print(f"   {t('Start one in it, then open the conversation again.')}")
 
     @staticmethod
     def _llm_found_label(alias, adresse, port, empreinte):
@@ -1129,7 +1154,11 @@ class AssistantMenuMixin:
             choices.append({"prompt_description": t("Add a server by hand")})
             choices.append({"prompt_description": t("Delete a server")})
             choices.append(
-                {"prompt_description": t("Purge unreachable and duplicate servers")}
+                {
+                    "prompt_description": t(
+                        "Purge unreachable, duplicate or stale servers"
+                    )
+                }
             )
             try:
                 status = click.prompt(self.fill_help_info(choices))
@@ -1225,6 +1254,12 @@ class AssistantMenuMixin:
         Les doublons partent avec eux, sous la même confirmation : parmi les
         serveurs qui répondent, la première entrée de chaque identité reste
         (`servers.deduplicate`).
+
+        Part aussi la fiche dont le serveur ne LISTE plus le modèle. C'est le
+        catalogue qui fait foi, pas ce qui tourne : exo annonce tout ce qu'il
+        sait charger, si bien qu'une fiche exo sans instance reste. Une fiche
+        sans modèle, ou dont le serveur ne laisse pas lire sa liste, reste :
+        une liste illisible n'est pas une liste vide.
         """
         from script.todo.assistant import discover as llm_disc
 
@@ -1244,23 +1279,40 @@ class AssistantMenuMixin:
         vivants = [s for s in connus if (s.host, s.port) in touches]
         restants = llm_servers.deduplicate(vivants)
         doublons = [s for s in vivants if not any(s is r for r in restants)]
-        if not muets and not doublons:
-            print(f"{MARQUE['ok']} {t('Every server answers, none is duplicated.')}")
+        catalogues = self._llm_catalogues({(s.host, s.port) for s in restants})
+        if catalogues is None:
+            return
+        perimes = [
+            s
+            for s in restants
+            if s.model
+            and catalogues.get((s.host, s.port))
+            and not self._llm_announced(s.model, catalogues[(s.host, s.port)])
+        ]
+        restants = [s for s in restants if not any(s is p for p in perimes)]
+        if not muets and not doublons and not perimes:
+            print(f"{MARQUE['ok']} {t('Every server answers, as listed.')}")
             return
         for titre, liste in (
             (t("Not answering:"), muets),
             (t("Duplicates of an entry kept:"), doublons),
+            (t("Model no longer announced:"), perimes),
         ):
             if not liste:
                 continue
             print(titre)
             for serveur in liste:
+                annonce = ""
+                if serveur in perimes:
+                    noms = catalogues[(serveur.host, serveur.port)]
+                    suite = ", …" if len(noms) > 3 else ""
+                    annonce = f"  ({t('announces')} {', '.join(noms[:3])}{suite})"
                 print(
                     f"  {MARQUE['no']} {serveur.label}"
                     f"  ({serveur.host}:{serveur.port})"
-                    f" — {self._llm_label(serveur)}"
+                    f" — {self._llm_label(serveur)}{annonce}"
                 )
-        retires = len(muets) + len(doublons)
+        retires = len(muets) + len(doublons) + len(perimes)
         try:
             reponse = click.prompt(
                 f"{t('Remove the listed servers (%s)?') % retires} (o/N)",
@@ -1277,14 +1329,55 @@ class AssistantMenuMixin:
             llm_servers.assign_handles(restants),
             set_config=self._llm_set_config,
         )
-        # Le serveur en usage ne retombe que s'il était parmi les muets : un
-        # serveur de session absent du registre n'a pas été sondé.
+        # Le serveur en usage ne retombe que s'il était parmi les retirés pour
+        # silence ou pour modèle périmé : un serveur de session absent du
+        # registre n'a pas été sondé, et un doublon retiré laisse son jumeau.
         state = self._llm_state()
         courant = state.get("serveur")
         muets_couples = {(s.host, s.port) for s in muets}
-        if courant is not None and (courant.host, courant.port) in muets_couples:
+        perimes_ids = {llm_servers.identity(s) for s in perimes}
+        if courant is not None and (
+            (courant.host, courant.port) in muets_couples
+            or llm_servers.identity(courant) in perimes_ids
+        ):
             state["serveur"] = None
         print(f"✅ {t('Servers removed: %s') % retires}")
+
+    def _llm_catalogues(self, couples):
+        """Le catalogue de chaque couple hôte:port, lu en parallèle.
+
+        Rend {couple: noms annoncés}, un tuple vide pour un serveur qui ne
+        laisse rien lire, ou `None` si l'opérateur interrompt la lecture.
+        """
+        couples = sorted(couples)
+
+        def lire(couple):
+            corps = llm_fp.collect(*couple, budget=2.0)
+            if not corps:
+                return ()
+            return tuple(llm_fp.identify(corps, port=couple[1], host=couple[0]).models)
+
+        with ThreadPoolExecutor(max_workers=PARALLELE_EMPREINTES) as pool:
+            try:
+                return dict(zip(couples, pool.map(lire, couples)))
+            except KeyboardInterrupt:
+                pool.shutdown(cancel_futures=True)
+                print(f"\n⏹ {t('answer interrupted')}")
+                return None
+
+    @staticmethod
+    def _llm_announced(modele, catalogue):
+        """Vrai si `modele` figure au catalogue, casse et « :latest » ignorés.
+
+        Ollama nomme « llama3 » et « llama3:latest » le même modèle : sans
+        cette équivalence, une fiche saine passerait pour périmée.
+        """
+
+        def forme(nom):
+            nom = nom.lower()
+            return nom[: -len(":latest")] if nom.endswith(":latest") else nom
+
+        return forme(modele) in {forme(nom) for nom in catalogue}
 
     def _llm_delete_server(self, connus):
         """Supprimer un serveur, son nom retapé en entier.
@@ -4326,6 +4419,8 @@ class AssistantMenuMixin:
             print(f"↑ {t('via api.openai.com (key from the vault)')}")
         elif serveur.secret_ref:
             cle = self._llm_openai_key()
+        if self._llm_runs_nothing(serveur):
+            return
         if not self._llm_confirm_third_party(serveur):
             return
         from script.todo.assistant import sessions as llm_seances

@@ -317,6 +317,19 @@ class Signatures(unittest.TestCase):
                 )
         self.assertEqual((), served_models("exo", {}))
 
+    def test_rien_ne_tourne_se_distingue_de_ne_rien_dire(self):
+        """`{}` est la réponse d'exo sans instance : un vide AFFIRMÉ. Un corps
+        illisible, un logiciel qui ne distingue rien, rendent `None`."""
+        from script.todo.assistant.fingerprint import EXO_INSTANCES, serving
+
+        self.assertEqual((), serving("exo", {EXO_INSTANCES: (200, b"{}")}))
+        for abime in (b"", b"<html>", b"[]", b"null"):
+            with self.subTest(abime=abime):
+                self.assertIsNone(serving("exo", {EXO_INSTANCES: (200, abime)}))
+        self.assertIsNone(serving("exo", {EXO_INSTANCES: (404, b"{}")}))
+        self.assertIsNone(serving("exo", {}))
+        self.assertIsNone(serving("vllm", {"/v1/models": (200, b"{}")}))
+
     def test_un_401_sur_le_chemin_model_singulier_est_un_accord(self):
         fp = identify(FIXTURES["tabbyapi"])
         self.assertEqual(fp.software, "tabbyapi")

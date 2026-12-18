@@ -23689,17 +23689,33 @@ TRANSLATIONS = {
         "fr": "Tape le nom du serveur en entier pour le supprimer :",
         "en": "Type the server name in full to delete it:",
     },
-    "Purge unreachable and duplicate servers": {
-        "fr": "🧹 Purger les serveurs injoignables ou en double",
-        "en": "🧹 Purge unreachable and duplicate servers",
+    "Purge unreachable, duplicate or stale servers": {
+        "fr": "🧹 Purger les serveurs injoignables, en double ou périmés",
+        "en": "🧹 Purge unreachable, duplicate or stale servers",
+    },
+    "Model no longer announced:": {
+        "fr": "Modèle qui n'est plus annoncé :",
+        "en": "Model no longer announced:",
+    },
+    "announces": {
+        "fr": "annonce",
+        "en": "announces",
+    },
+    "%s runs no model right now.": {
+        "fr": "%s ne fait tourner aucun modèle en ce moment.",
+        "en": "%s runs no model right now.",
+    },
+    "Start one in it, then open the conversation again.": {
+        "fr": "Lances-en un, puis rouvre la conversation.",
+        "en": "Start one in it, then open the conversation again.",
     },
     "servers": {
         "fr": "serveurs",
         "en": "servers",
     },
-    "Every server answers, none is duplicated.": {
-        "fr": "Tous les serveurs répondent, aucun n'est en double.",
-        "en": "Every server answers, none is duplicated.",
+    "Every server answers, as listed.": {
+        "fr": "Tous les serveurs répondent, tels que listés.",
+        "en": "Every server answers, as listed.",
     },
     "Duplicates of an entry kept:": {
         "fr": "En double d'une entrée gardée :",
