@@ -46,6 +46,19 @@ from processus_reels import (  # noqa: E402
 
 from script import lib_processus as lp  # noqa: E402
 
+# Ignore SIGTERM, PUIS écrit son pid dans sys.argv[1] par un fichier
+# temporaire renommé, et dort 30 s. Le fichier présent, le gestionnaire est
+# en place : l'attendre par lire_pid ne suppose aucun délai, et le pid lu
+# n'est jamais à moitié écrit.
+IGNORE_TERM = """\
+import os, signal, sys, time
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
+with open(sys.argv[1] + ".t", "w") as fh:
+    fh.write(str(os.getpid()))
+os.replace(sys.argv[1] + ".t", sys.argv[1])
+time.sleep(30)
+"""
+
 
 class Base(unittest.TestCase):
     def setUp(self):
@@ -392,12 +405,19 @@ class TestDetache(Base):
 
     def detache(self, *args, env=None, cmd=None, ignore_term=False):
         """Un processus dans sa propre session, récolté dès sa sortie comme
-        le ferait init pour un service dont le lanceur est parti."""
+        le ferait init pour un service dont le lanceur est parti.
+
+        Avec `ignore_term`, le processus est IGNORE_TERM et la méthode ne
+        rend son pid qu'une fois SIGTERM ignoré, ou lève TimeoutError après
+        ATTENTE secondes. `ignore_term` fournit sa propre commande : le
+        combiner avec `cmd` lève ValueError plutôt que d'écarter `cmd`."""
         code = "import time; time.sleep(30)"
+        pret = None
         if ignore_term:
-            code = "import signal, time; " + (
-                "signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(30)"
-            )
+            if cmd is not None:
+                raise ValueError("ignore_term et cmd s'excluent")
+            pret = os.path.join(tempfile.mkdtemp(dir=self.d), "pret")
+            cmd = [sys.executable, "-c", IGNORE_TERM, pret, *args]
         p = subprocess.Popen(
             cmd or [sys.executable, "-c", code, *args],
             start_new_session=True,
@@ -405,6 +425,8 @@ class TestDetache(Base):
         )
         threading.Thread(target=p.wait, daemon=True).start()
         self.addCleanup(lambda: vivant(p.pid) and os.kill(p.pid, signal.SIGKILL))
+        if pret:
+            self.assertEqual(self.lire_pid(pret), p.pid)
         return p.pid
 
     def programme_non_utf8(self):
@@ -495,8 +517,11 @@ class TestDetache(Base):
         cmd, f = self.parent_et_enfant("detache", "wait")
         chef = self.detache(cmd=cmd)
         enfant = self.lire_pid(f)
-        cible = lp.signaler_detache(lp.empreinte(chef), signal.SIGTERM)
-        self.assertEqual(cible, lp.empreinte(chef))
+        # L'empreinte attendue se lit avant le signal : le chef qui en meurt,
+        # aussitôt récolté, n'en a plus et empreinte() rend alors None.
+        attendu = lp.empreinte(chef)
+        cible = lp.signaler_detache(attendu, signal.SIGTERM)
+        self.assertEqual(cible, attendu)
         self.assertEqual(tous_morts([chef, enfant]), [])
 
     def test_un_processus_qui_ne_mene_pas_son_groupe_est_seul_vise(self):
@@ -511,7 +536,6 @@ class TestDetache(Base):
 
     def test_arreter_passe_a_sigkill_apres_la_grace(self):
         pid = self.detache(ignore_term=True)
-        time.sleep(0.2)  # le temps d'installer le gestionnaire de SIGTERM
         debut = time.monotonic()
         self.assertIs(lp.arreter_detache(lp.empreinte(pid), grace=0.5), True)
         self.assertGreaterEqual(time.monotonic() - debut, 0.5)
@@ -524,20 +548,21 @@ class TestDetache(Base):
 
     def test_arreter_tue_les_membres_restes_apres_leur_chef(self):
         """Le chef sort sur SIGTERM, un membre de son groupe l'ignore :
-        l'arrêt ne rend la main qu'une fois le membre tué par SIGKILL."""
+        l'arrêt ne rend la main qu'une fois le membre tué par SIGKILL, au
+        plus tôt après la grâce. Le membre écrit lui-même son pid, une fois
+        SIGTERM ignoré : le lire, c'est le savoir prêt."""
         f = os.path.join(self.d, "membre")
         code = (
-            "import signal, subprocess, sys, time; "
-            "p = subprocess.Popen([sys.executable, '-c', "
-            "'import signal, time; signal.signal(signal.SIGTERM, "
-            "signal.SIG_IGN); time.sleep(30)']); "
-            f"open({f!r}, 'w').write(str(p.pid)); time.sleep(30)"
+            "import subprocess, sys, time; "
+            f"subprocess.Popen([sys.executable, '-c', {IGNORE_TERM!r}, {f!r}]); "
+            "time.sleep(30)"
         )
         chef = self.detache(cmd=[sys.executable, "-c", code])
         membre = self.lire_pid(f)
-        time.sleep(0.3)  # le temps d'installer le gestionnaire de SIGTERM
         self.addCleanup(lambda: vivant(membre) and os.kill(membre, signal.SIGKILL))
+        debut = time.monotonic()
         self.assertIs(lp.arreter_detache(lp.empreinte(chef), grace=0.5), True)
+        self.assertGreaterEqual(time.monotonic() - debut, 0.5)
         self.assertEqual(tous_morts([chef, membre]), [])
 
     def test_un_processus_d_un_autre_compte_n_est_pas_arrete(self):
