@@ -1244,9 +1244,9 @@ TRANSLATIONS = {
         "fr": "🚀 Déploiement - Déployer ERPLibre localement",
         "en": "🚀 Deploy - Deploy ERPLibre locally",
     },
-    "Deploy ERPLibre to a local directory!": {
-        "fr": "Déployer ERPLibre dans un répertoire local!",
-        "en": "Deploy ERPLibre to a local directory!",
+    "Deploy ERPLibre and its services: this machine, a remote host or a VM!": {
+        "fr": "Déployer ERPLibre et ses services : cette machine, un hôte distant ou une VM !",
+        "en": "Deploy ERPLibre and its services: this machine, a remote host or a VM!",
     },
     "ERPLibre": {
         "fr": "📦 ERPLibre",
