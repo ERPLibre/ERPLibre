@@ -3539,6 +3539,83 @@ class LaListeDesServeursDitCeQuiTourne(unittest.TestCase):
         self.assertNotIn(t("model not loaded"), lignes[0])
 
 
+class LaConversationEnvoieLaCleDuServeur(unittest.TestCase):
+    """Un serveur protégé reçoit la clé de SON entrée du coffre, jamais la
+    clé OpenAI ; le repli d'api.openai.com garde la sienne.
+
+    Le backend est remplacé par un témoin qui note la clé reçue puis coupe
+    la conversation : rien ne part sur le réseau.
+    """
+
+    class Coupe(Exception):
+        pass
+
+    def _cle_envoyee(self, serveur):
+        from script.todo.assistant import backends as llm_backends
+        from script.todo.todo import TODO
+
+        recues = []
+
+        def backend(cible, modele, api_key=None, **kw):
+            recues.append(api_key)
+            raise self.Coupe
+
+        todo = TODO()
+        todo._llm_state()["serveur"] = serveur
+        with (
+            patch.object(TODO, "_llm_current", lambda self: serveur),
+            patch.object(TODO, "_llm_runs_nothing", lambda self, s: False),
+            patch.object(TODO, "_llm_confirm_third_party", lambda self, s: True),
+            patch.object(TODO, "_llm_openai_key", lambda self: "cle-openai"),
+            patch.object(
+                TODO,
+                "_llm_server_token",
+                lambda self, s: f"cle-de-{s.secret_ref[len('kdbx:') :]}",
+            ),
+            patch.object(llm_backends, "HttpBackend", side_effect=backend),
+            patch("builtins.print"),
+            patch("click.prompt", return_value="/q"),
+        ):
+            try:
+                todo._llm_conversation()
+            except self.Coupe:
+                pass
+        return recues
+
+    def _serveur(self, secret_ref, **champs):
+        from script.todo.assistant import servers as llm_servers
+
+        base = dict(
+            handle="server-1",
+            label="essai",
+            host="198.51.100.6",
+            port=8000,
+            software="vllm",
+            model="qwen",
+            hosting="lan",
+            secret_ref=secret_ref,
+        )
+        base.update(champs)
+        return llm_servers.Server(**base)
+
+    def test_un_serveur_protege_recoit_la_cle_de_son_entree(self):
+        self.assertEqual(
+            ["cle-de-jeton-du-lan"],
+            self._cle_envoyee(self._serveur("kdbx:jeton-du-lan")),
+        )
+
+    def test_un_serveur_ouvert_ne_recoit_aucune_cle(self):
+        self.assertEqual([None], self._cle_envoyee(self._serveur("")))
+
+    def test_le_repli_openai_garde_la_cle_openai(self):
+        self.assertEqual(
+            ["cle-openai"],
+            self._cle_envoyee(
+                self._serveur("kdbx", host="api.openai.com", hosting="global")
+            ),
+        )
+
+
 class UnServeurQuiNeFaitRienTourner(unittest.TestCase):
     """Un serveur qui dit ne faire tourner aucun modèle ne reçoit rien.
 
