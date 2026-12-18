@@ -333,11 +333,23 @@ neither to load a model nor to spend a token — and a test pins it.
 `Copy this AI configuration to another installation` writes into an ERPLibre
 that is ALREADY there, on this machine or on a host of `~/.ssh/config`;
 putting a new one down is `Execute › Deploy › [1]`. Nothing is written before
-three refusals: a local target that is this very installation, a target that
+four refusals: a local target that is this very installation, a target the
+probe identifies as this same directory on this machine — a `~/.ssh/config`
+alias that leads back here —, a target that
 is not ready — no ERPLibre, one whose install has not finished
 (`.venv.erplibre` missing), one too old to write its configuration (the
 configuration writer appears in 1.8.0), or a probe that read nothing — and a
 path not retyped in full.
+
+The identity the probe prints has three pieces: the machine's `machine-id`
+(`/etc/machine-id`, else the dbus one), the `boot_id` of the current boot, and
+the device and inode of the target directory. The refusal needs all three,
+equal to those here: a VM cloned without regenerating its `machine-id` carries
+an identical one but not the same `boot_id`, and a container shares its host's
+`boot_id` but not its `machine-id`. A missing piece — a host without a
+`machine-id`, a system without a `boot_id` — proves nothing and refuses
+nothing. Deploying a new ERPLibre does not need it: it requires a free path,
+which no existing installation, this one included, is.
 
 The question is asked once, and answering it granularly gives one number per
 item: one per known server, then the Claude Code commands, then the

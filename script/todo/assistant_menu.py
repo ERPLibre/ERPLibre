@@ -2568,11 +2568,16 @@ class AssistantMenuMixin:
         """Copier la configuration IA d'ici vers un ERPLibre EXISTANT, sur
         cette machine ou sur un hôte de ~/.ssh/config.
 
-        Rien ne s'écrit avant trois refus possibles : la cible locale qui
-        est cette installation même, une installation qui n'est pas PRÊTE
-        — absente, inachevée, ou que la sonde n'a pas pu lire —, puis le
-        chemin qui n'est pas retapé en entier. Ce qui part FUSIONNE avec ce
-        que la cible porte déjà (`assistant/transfert.py`).
+        Rien ne s'écrit avant quatre refus possibles : la cible locale qui
+        est cette installation même, la cible que la sonde identifie comme
+        ce même répertoire de cette machine — un alias SSH qui revient ici
+        —, une installation qui n'est pas PRÊTE — absente, inachevée, ou que
+        la sonde n'a pas pu lire —, puis le chemin qui n'est pas retapé en
+        entier. Ce qui part FUSIONNE avec ce que la cible porte déjà
+        (`assistant/transfert.py`).
+
+        L'identité d'ici ne se calcule que si la sonde en a rendu une
+        complète : sans elle, rien ne se compare et rien ne se refuse.
 
         Poser un ERPLibre neuf est l'affaire de `Exécution › Déployer ›
         [1]` : cette entrée n'en pose aucun.
@@ -2598,6 +2603,21 @@ class AssistantMenuMixin:
         code, sortie, _ = self._cible_executer(
             cible, erplibre_target.sonde_shell(cible.path), delai=32
         )
+        distante = erplibre_target.identite(sortie)
+        if len(distante) == len(erplibre_target.IDENTITE) and (
+            erplibre_target.meme_identite(
+                distante, erplibre_target.identite_locale(_RACINE)
+            )
+        ):
+            print(
+                "⛔ "
+                + t(
+                    "This is this same installation, reached through another"
+                    " name — nothing was written:"
+                )
+                + f" {cible.alias or cible.path}"
+            )
+            return
         etat = erplibre_target.lire_installation(code, sortie)
         if etat != erplibre_target.PRETE:
             refus = {

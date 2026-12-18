@@ -29,6 +29,13 @@ configuration IA vise au contraire un ERPLibre DÉJÀ là, et la sonde y lit en
 plus l'environnement Python et l'écrivain de configuration : un marqueur
 seul ne dit pas qu'une installation sait recevoir quoi que ce soit.
 
+**Un alias peut revenir ici.** Une entrée de `~/.ssh/config` qui mène à
+cette machine et à ce checkout fait de « l'autre installation » celle d'où
+part la configuration, et le transfert la fusionnerait en elle-même. La
+sonde imprime donc aussi une identité — machine, démarrage en cours,
+périphérique et inode du chemin — que `meme_identite` compare à celle d'ici.
+Une pièce manquante d'un côté ou de l'autre ne prouve rien et ne refuse rien.
+
 **Les poses ne posent pas la même chose.** Le clone donne à la cible son
 propre dépôt, à la branche demandée ; la copie lui donne l'arbre d'ici. Le
 clone seul s'arrête au dépôt, sans aucun `make` : l'installation reste à
@@ -85,6 +92,17 @@ VENV_PYTHON = ".venv.erplibre/bin/python"
 ECRIVAIN = "EL_ECRIVAIN"
 ECRIVAIN_FICHIER = "script/config/config_file.py"
 ECRIVAIN_MOTIF = "def set_config_value"
+
+# Ce que la sonde imprime devant chaque pièce de l'identité de ce qu'elle a
+# lu : la machine, le démarrage en cours, puis le périphérique et l'inode du
+# chemin. `identite` les relit, `identite_locale` les calcule ici.
+IDENTITE = {
+    "machine": "EL_MACHINE",
+    "amorce": "EL_AMORCE",
+    "inode": "EL_INODE",
+}
+MACHINE_ID = ("/etc/machine-id", "/var/lib/dbus/machine-id")
+BOOT_ID = "/proc/sys/kernel/random/boot_id"
 
 # Ce qui prouve qu'un ERPLibre occupe déjà un chemin. Six marqueurs parce
 # qu'aucun n'est présent dans tous les cas : un arbre poussé par rsync n'a pas
@@ -216,7 +234,8 @@ def sonde_shell(path) -> str:
 
     Imprime un marqueur par ligne, puis `PLEIN` si le répertoire n'est pas
     vide, puis `VENV` et `ECRIVAIN` quand l'installation sait recevoir une
-    configuration, puis le jeton — et rien d'autre. La même chaîne sert ici
+    configuration, puis les pièces de `IDENTITE` qu'elle a pu lire, puis le
+    jeton — et rien d'autre. La même chaîne sert ici
     et par-dessus ssh, pour la pose comme pour le transfert : un seul texte
     à relire, et un seul à éprouver par `bash -n`.
 
@@ -236,8 +255,107 @@ def sonde_shell(path) -> str:
         f'if [ -x "$p/{VENV_PYTHON}" ]; then echo {VENV}; fi; '
         f"if grep -q {shlex.quote(ECRIVAIN_MOTIF)} "
         f'"$p/{ECRIVAIN_FICHIER}" 2>/dev/null; then echo {ECRIVAIN}; fi; '
+        f"{_identite_shell()}"
         f"fi; "
         f"echo {JETON}"
+    )
+
+
+def _identite_shell() -> str:
+    """Le fragment de la sonde qui imprime l'identité du chemin `$p`.
+
+    Une ligne par pièce lue, aucune pour une pièce absente : le
+    `machine-id` (`/etc` d'abord, puis l'emplacement de dbus), le
+    `boot_id` du noyau, et « périphérique:inode » du répertoire, lu sur
+    `$p/.` : le point final traverse un lien vers le répertoire lui-même,
+    sans `cd`, que `CDPATH` détournerait vers un autre répertoire pour un
+    chemin relatif. `stat -c` est la forme GNU et busybox,
+    `stat -f` celle des BSD ; les deux impriment `st_dev` et `st_ino` en
+    décimal, comme `os.stat` les rend ici.
+    """
+    machine, dbus = (shlex.quote(f) for f in MACHINE_ID)
+    return (
+        f"m=$(cat {machine} 2>/dev/null); "
+        f'if [ -z "$m" ]; then m=$(cat {dbus} 2>/dev/null); fi; '
+        f'if [ -n "$m" ]; then echo "{IDENTITE["machine"]} $m"; fi; '
+        f"b=$(cat {shlex.quote(BOOT_ID)} 2>/dev/null); "
+        f'if [ -n "$b" ]; then echo "{IDENTITE["amorce"]} $b"; fi; '
+        f'i=$(stat -c %d:%i "$p/." 2>/dev/null || '
+        f'stat -f %d:%i "$p/." 2>/dev/null); '
+        f'if [ -n "$i" ]; then echo "{IDENTITE["inode"]} $i"; fi; '
+    )
+
+
+def identite(sortie) -> dict:
+    """Les pièces d'identité que la sonde a imprimées, par clé de `IDENTITE`.
+
+    Rend un dictionnaire vide sans le jeton : une sortie que la sonde n'a
+    pas finie ne prouve l'identité de rien. Une pièce absente manque au
+    dictionnaire, et `meme_identite` ne conclut alors pas.
+    """
+    texte = sortie if isinstance(sortie, str) else ""
+    if JETON not in texte.split():
+        return {}
+    marques = {marque: cle for cle, marque in IDENTITE.items()}
+    vues = {}
+    for ligne in texte.split("\n"):
+        morceaux = ligne.strip().split(None, 1)
+        if len(morceaux) == 2 and morceaux[0] in marques:
+            vues.setdefault(marques[morceaux[0]], morceaux[1].strip())
+    return vues
+
+
+def identite_locale(racine, *, lire=None, stat=None) -> dict:
+    """Les mêmes pièces que `_identite_shell`, lues sur cette machine.
+
+    `lire` rend le texte d'un fichier, ou lève `OSError` ; `stat` vaut
+    `os.stat`. Les deux s'injectent pour qu'un test ne lise aucun fichier
+    de la machine. Une pièce illisible manque au dictionnaire.
+    """
+
+    def lire_defaut(chemin):
+        with open(chemin, encoding="utf-8") as fh:
+            return fh.read()
+
+    lire = lire_defaut if lire is None else lire
+    stat = os.stat if stat is None else stat
+    vues = {}
+    for chemin in MACHINE_ID:
+        try:
+            texte = lire(chemin).strip()
+        except OSError:
+            continue
+        if texte:
+            vues["machine"] = texte
+            break
+    try:
+        texte = lire(BOOT_ID).strip()
+    except OSError:
+        texte = ""
+    if texte:
+        vues["amorce"] = texte
+    try:
+        st = stat(os.path.expanduser(racine))
+    except OSError:
+        st = None
+    if st is not None:
+        vues["inode"] = f"{st.st_dev}:{st.st_ino}"
+    return vues
+
+
+def meme_identite(distante, locale) -> bool:
+    """Vrai quand les deux identités désignent le même répertoire, ici.
+
+    Les trois pièces doivent être là des deux côtés, et égales. Le
+    `machine-id` seul ne suffit pas : une VM clonée sans le régénérer porte
+    celui de son modèle, et le même chemin sur le même disque copié a le
+    même inode. Le `boot_id`, tiré au hasard à chaque démarrage, les
+    sépare. Un conteneur partage le `boot_id` de son hôte mais a son propre
+    `machine-id`, ou aucun. Une pièce absente rend faux : ne pas pouvoir
+    prouver n'autorise pas à refuser.
+    """
+    return all(
+        distante.get(cle) and distante.get(cle) == locale.get(cle) for cle in IDENTITE
     )
 
 
@@ -293,8 +411,9 @@ def meme_installation(path, racine) -> bool:
 
     Les deux côtés passent par `expanduser` puis `realpath` : un lien
     symbolique, un tilde ou un chemin relatif ne déguisent pas l'arbre
-    d'ici. Ne vaut que pour une cible locale — un alias SSH qui revient sur
-    cette machine n'est pas reconnu.
+    d'ici. Ne vaut que pour une cible locale et se décide sans sonde ; un
+    alias SSH qui revient sur cette machine se reconnaît après la sonde, par
+    `meme_identite`.
     """
 
     def net(chemin):

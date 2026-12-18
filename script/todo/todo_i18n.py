@@ -33015,6 +33015,10 @@ TRANSLATIONS = {
         "fr": "C'est l'installation d'où vient la configuration — rien n'a été écrit.",
         "en": "This is the installation the configuration comes from — nothing was written.",
     },
+    "This is this same installation, reached through another name — nothing was written:": {
+        "fr": "C'est cette même installation, atteinte sous un autre nom — rien n'a été écrit :",
+        "en": "This is this same installation, reached through another name — nothing was written:",
+    },
     "Servers added:": {
         "fr": "Serveurs ajoutés :",
         "en": "Servers added:",

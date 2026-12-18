@@ -373,11 +373,23 @@ le vérifie.
 `Copier cette configuration IA vers une autre installation` écrit dans un
 ERPLibre DÉJÀ là, sur cette machine ou sur un hôte de `~/.ssh/config` ; en
 poser un neuf est l'affaire de `Exécution › Déployer › [1]`. Rien ne s'écrit
-avant trois refus : une cible locale qui est cette installation même, une
+avant quatre refus : une cible locale qui est cette installation même, une
+cible que la sonde identifie comme ce même répertoire de cette machine — un
+alias de `~/.ssh/config` qui revient ici —, une
 cible qui n'est pas prête — aucun ERPLibre, un ERPLibre dont l'installation
 n'est pas finie (`.venv.erplibre` manquant), un ERPLibre trop ancien pour
 écrire sa configuration (l'écrivain de configuration paraît en 1.8.0), ou une
 sonde qui n'a rien lu —, puis un chemin qui n'est pas retapé en entier.
+
+L'identité que la sonde imprime tient en trois pièces : le `machine-id` de la
+machine (`/etc/machine-id`, sinon celui de dbus), le `boot_id` du démarrage en
+cours, et le périphérique et l'inode du répertoire visé. Le refus exige les
+trois, égales à celles d'ici : une VM clonée sans régénérer son `machine-id`
+en porte un identique, mais pas le même `boot_id`, et un conteneur partage le
+`boot_id` de son hôte mais pas son `machine-id`. Une pièce absente — un hôte
+sans `machine-id`, un système sans `boot_id` — ne prouve rien et ne refuse
+rien. Le déploiement d'un ERPLibre neuf n'en a pas besoin : il exige un chemin
+libre, ce qu'aucune installation existante, celle d'ici comprise, n'est.
 
 La question se pose une fois, et y répondre finement donne un numéro par
 article : un par serveur connu, puis les commandes Claude Code, puis la liste

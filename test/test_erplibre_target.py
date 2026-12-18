@@ -564,6 +564,169 @@ class LInstallationPrete(unittest.TestCase):
                 self.assertFalse(erplibre_target.meme_installation(autre, arbre))
 
 
+class LIdentiteDuChemin(unittest.TestCase):
+    """Un alias de `~/.ssh/config` peut mener à cette machine et à ce
+    checkout : la sonde imprime l'identité de ce qu'elle a lu, et seule une
+    identité COMPLÈTE et égale à celle d'ici désigne cette installation.
+
+    Les identifiants sont inventés ; la sonde exécutée, elle, lit ceux de la
+    machine qui lance la suite et les compare à `identite_locale`."""
+
+    MACHINE = "0123456789abcdef0123456789abcdef"
+    AMORCE = "00000000-0000-4000-8000-000000000001"
+    INODE = "2049:4242"
+
+    def sortie(self, *lignes, jeton=True):
+        fin = [erplibre_target.JETON] if jeton else []
+        return "\n".join(list(lignes) + fin) + "\n"
+
+    def complete(self):
+        return {"machine": self.MACHINE, "amorce": self.AMORCE, "inode": self.INODE}
+
+    def test_l_identite_se_lit_ligne_par_ligne(self):
+        marques = erplibre_target.IDENTITE
+        sortie = self.sortie(
+            f"{erplibre_target.MARQUE} .git",
+            f"{marques['machine']} {self.MACHINE}",
+            f"{marques['amorce']} {self.AMORCE}",
+            f"{marques['inode']} {self.INODE}",
+            "EL_INCONNU rien",
+        )
+        self.assertEqual(erplibre_target.identite(sortie), self.complete())
+
+    def test_sans_jeton_aucune_identite(self):
+        sortie = self.sortie(
+            f"{erplibre_target.IDENTITE['machine']} {self.MACHINE}", jeton=False
+        )
+        self.assertEqual(erplibre_target.identite(sortie), {})
+        self.assertEqual(erplibre_target.identite(None), {})
+
+    def test_les_lignes_d_identite_ne_changent_pas_les_verdicts(self):
+        marques = erplibre_target.IDENTITE
+        sortie = self.sortie(
+            f"{marques['machine']} {self.MACHINE}",
+            f"{marques['inode']} {self.INODE}",
+        )
+        self.assertEqual(erplibre_target.lire_sonde(0, sortie), erplibre_target.LIBRE)
+        self.assertEqual(
+            erplibre_target.lire_installation(0, sortie), erplibre_target.ABSENTE
+        )
+
+    def test_l_identite_locale_se_lit_par_les_fonctions_injectees(self):
+        class Stat:
+            st_dev = 2049
+            st_ino = 4242
+
+        def lire(fichiers):
+            def lecteur(chemin):
+                if chemin not in fichiers:
+                    raise FileNotFoundError(chemin)
+                return fichiers[chemin]
+
+            return lecteur
+
+        etc, dbus = erplibre_target.MACHINE_ID
+        boot = erplibre_target.BOOT_ID
+        for nom, fichiers, attendu in (
+            (
+                "etc",
+                {etc: self.MACHINE + "\n", boot: self.AMORCE + "\n"},
+                self.complete(),
+            ),
+            (
+                "etc_vide_puis_dbus",
+                {etc: "", dbus: self.MACHINE, boot: self.AMORCE},
+                self.complete(),
+            ),
+            (
+                "sans_machine_id",
+                {boot: self.AMORCE},
+                {"amorce": self.AMORCE, "inode": self.INODE},
+            ),
+        ):
+            with self.subTest(nom):
+                self.assertEqual(
+                    erplibre_target.identite_locale(
+                        CHEMIN, lire=lire(fichiers), stat=lambda c: Stat()
+                    ),
+                    attendu,
+                )
+
+        def stat_absent(chemin):
+            raise FileNotFoundError(chemin)
+
+        self.assertNotIn(
+            "inode",
+            erplibre_target.identite_locale(CHEMIN, lire=lire({}), stat=stat_absent),
+        )
+
+    def test_seule_une_identite_complete_et_egale_refuse(self):
+        ici = self.complete()
+        self.assertTrue(erplibre_target.meme_identite(dict(ici), ici))
+        for nom, change in (
+            ("sans_machine_id", {"machine": None}),
+            ("vm_clonee", {"amorce": "00000000-0000-4000-8000-000000000002"}),
+            ("autre_repertoire", {"inode": "2049:4243"}),
+            ("autre_machine", {"machine": "f" * 32}),
+        ):
+            with self.subTest(nom):
+                la_bas = {k: v for k, v in {**ici, **change}.items() if v}
+                self.assertFalse(erplibre_target.meme_identite(la_bas, ici))
+        self.assertFalse(erplibre_target.meme_identite({}, {}))
+
+    def test_la_sonde_executee_rend_l_identite_d_ici(self):
+        """Le même répertoire, atteint par un lien, a l'identité que Python
+        calcule ici ; un répertoire voisin a un autre inode."""
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            arbre = os.path.join(tmp, "arbre")
+            os.mkdir(arbre)
+            lien = os.path.join(tmp, "lien")
+            os.symlink(arbre, lien)
+            autre = os.path.join(tmp, "autre")
+            os.mkdir(autre)
+            ici = erplibre_target.identite_locale(arbre)
+            for chemin, meme in ((arbre, True), (lien, True), (autre, False)):
+                with self.subTest(os.path.basename(chemin)):
+                    res = subprocess.run(
+                        ["bash", "-c", erplibre_target.sonde_shell(chemin)],
+                        capture_output=True,
+                        text=True,
+                    )
+                    vue = erplibre_target.identite(res.stdout)
+                    self.assertEqual(vue.get("inode") == ici["inode"], meme)
+                    for cle in ("machine", "amorce"):
+                        self.assertEqual(vue.get(cle), ici.get(cle))
+
+    def test_cdpath_ne_detourne_pas_l_inode_d_un_chemin_relatif(self):
+        """Un `CDPATH` exporté qui porte un répertoire du même nom ne change
+        ni le répertoire lu ni la forme « périphérique:inode »."""
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ici_rep = os.path.join(tmp, "ici")
+            leurre = os.path.join(tmp, "leurre")
+            os.makedirs(os.path.join(ici_rep, "erp"))
+            os.makedirs(os.path.join(leurre, "erp"))
+            attendu = erplibre_target.identite_locale(os.path.join(ici_rep, "erp"))
+            res = subprocess.run(
+                ["bash", "-c", erplibre_target.sonde_shell("erp")],
+                capture_output=True,
+                text=True,
+                cwd=ici_rep,
+                env={**os.environ, "CDPATH": leurre},
+            )
+            self.assertEqual(
+                erplibre_target.identite(res.stdout).get("inode"),
+                attendu["inode"],
+            )
+
+    def test_la_sonde_reste_un_shell_valide(self):
+        self.assertEqual(parse(erplibre_target.sonde_shell(CHEMIN)), (0, ""))
+        self.assertEqual(parse(erplibre_target.sonde_shell("~/erplibre")), (0, ""))
+
+
 class LaRedaction(unittest.TestCase):
     def test_le_resume_ne_nomme_ni_l_alias_ni_le_chemin(self):
         """Le détecteur du dépôt reconnaît les adresses, les courriels et

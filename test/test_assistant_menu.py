@@ -425,6 +425,68 @@ class LaCopieDeLaConfiguration(unittest.TestCase):
         self.assertEqual(ecritures, [])
         self.assertIn("⛔", imprime)
 
+    def identifiee(self, **change):
+        """Une sonde PRÊTE qui porte une identité, inventée."""
+        from script.todo import erplibre_target
+
+        pieces = {
+            "machine": "0123456789abcdef0123456789abcdef",
+            "amorce": "00000000-0000-4000-8000-000000000001",
+            "inode": "2049:4242",
+        }
+        pieces.update(change)
+        return self.sortie(
+            f"{erplibre_target.MARQUE} .git",
+            erplibre_target.VENV,
+            erplibre_target.ECRIVAIN,
+            *(
+                f"{erplibre_target.IDENTITE[cle]} {valeur}"
+                for cle, valeur in pieces.items()
+                if valeur
+            ),
+        )
+
+    def lancer_identifie(self, sonde):
+        """`lancer`, l'identité d'ici doublée par celle de `identifiee()`."""
+        ici = {
+            "machine": "0123456789abcdef0123456789abcdef",
+            "amorce": "00000000-0000-4000-8000-000000000001",
+            "inode": "2049:4242",
+        }
+        with patch(
+            "script.todo.erplibre_target.identite_locale", return_value=ici
+        ) as mock_ici:
+            resultat = self.lancer(sonde, [self.CHEMIN])
+        return resultat + (mock_ici,)
+
+    def test_un_alias_qui_revient_ici_est_refuse_sans_ecrire(self):
+        """Un alias de `~/.ssh/config` qui mène à cette machine et à ce
+        checkout fusionnerait la configuration en elle-même."""
+        ecritures, poser, imprime, _ = self.lancer_identifie(self.identifiee())
+        poser.assert_not_called()
+        self.assertEqual(ecritures, [])
+        raison = t(
+            "This is this same installation, reached through another name"
+            " — nothing was written:"
+        )
+        self.assertIn(f"⛔ {raison} {self.ALIAS}", imprime)
+
+    def test_une_identite_differente_ou_incomplete_n_arrete_rien(self):
+        for nom, change in (
+            ("autre_repertoire", {"inode": "2049:4243"}),
+            ("vm_clonee", {"amorce": "00000000-0000-4000-8000-000000000002"}),
+            ("sans_machine_id", {"machine": None}),
+        ):
+            with self.subTest(nom):
+                ecritures, poser, imprime, mock_ici = self.lancer_identifie(
+                    self.identifiee(**change)
+                )
+                poser.assert_called_once()
+                self.assertIn("✅", imprime)
+                if nom == "sans_machine_id":
+                    # Rien à comparer : l'identité d'ici n'est pas lue.
+                    mock_ici.assert_not_called()
+
     def test_une_cible_locale_n_offre_pas_les_commandes_claude(self):
         """`~/.claude` y est le compte de l'opérateur lui-même."""
         from script.todo import erplibre_target
