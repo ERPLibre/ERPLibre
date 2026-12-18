@@ -518,6 +518,22 @@ class LeCatalogue(unittest.TestCase):
         refs = [m.reference["vllm"] for m in apertus.MODELES.values()]
         self.assertEqual(len(refs), len(set(refs)))
 
+    def test_les_reserves_du_build_vllm_suivent_sa_reference(self):
+        """Un build vLLM publié ni par l'éditeur ni par Red Hat est marqué
+        communautaire ; un build NVFP4 exige les GPU Blackwell, seuls à
+        calculer ses activations en FP4."""
+        for cle, modele in apertus.MODELES.items():
+            reference = modele.reference["vllm"]
+            with self.subTest(modele=cle):
+                self.assertEqual(
+                    not reference.startswith(("swiss-ai/", "RedHatAI/")),
+                    modele.vllm_communautaire,
+                )
+                self.assertEqual(
+                    "Blackwell" if "NVFP4" in reference else "", modele.vllm_gpu
+                )
+        self.assertTrue(apertus.MODELES["8b-q4"].vllm_communautaire)
+
     def test_la_place_exigee_sous_vllm_suit_ce_que_vllm_tire(self):
         """vLLM tire des safetensors, pas le GGUF : 5 Go annoncés pour un
         build qui en pèse 6, ou 1,2 pour des poids qui en pèsent 3, et

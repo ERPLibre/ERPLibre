@@ -268,6 +268,15 @@ class Modele:
     # safetensors de sa référence. vLLM ne lit pas le GGUF que mesure
     # `taille`, et ses builds pèsent autre chose. 0 = `taille`.
     taille_vllm: int = 0
+    # Le build vLLM vient d'un compte tiers, ni l'éditeur du modèle ni un
+    # fournisseur qui publie ses évaluations : le menu le signale sous vLLM.
+    vllm_communautaire: bool = False
+    # La génération de GPU NVIDIA dont le build vLLM exige les noyaux natifs,
+    # nommée telle que le menu l'affiche. Sur un GPU plus ancien, vLLM se
+    # rabat par défaut sur un noyau qui ne quantifie que les poids, s'il en
+    # tourne un (Marlin : Turing et suivants), et calcule les activations en
+    # 16 bits. Vide = aucune exigence propre au build.
+    vllm_gpu: str = ""
 
 
 _GGUF_8B = "unsloth/Apertus-8B-Instruct-2509-GGUF"
@@ -278,7 +287,8 @@ _GGUF_70B = "unsloth/Apertus-70B-Instruct-2509-GGUF"
 # Les builds quantifiés du 8B que vLLM charge, au format compressed-tensors
 # et sous licence déclarée. L'éditeur n'en publie aucun pour le 8B.
 # NVFP4 : poids et activations en virgule flottante sur 4 bits, groupes de
-# 16 ; FP8 : poids et activations sur 8 bits, échelle dynamique.
+# 16, dont seuls les GPU Blackwell calculent les activations en FP4 ; FP8 :
+# poids et activations sur 8 bits, échelle dynamique.
 _VLLM_8B_Q4 = "llmat/Apertus-8B-Instruct-2509-NVFP4"
 _VLLM_8B_Q8 = "RedHatAI/Apertus-8B-Instruct-2509-FP8-dynamic"
 
@@ -317,6 +327,8 @@ MODELES: dict[str, Modele] = {
             "mlx": f"{_MLX_8B}-4bit",
         },
         taille_vllm=6_074_019_112,
+        vllm_communautaire=True,
+        vllm_gpu="Blackwell",
     ),
     "8b-q8": Modele(
         cle="8b-q8",

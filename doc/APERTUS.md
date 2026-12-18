@@ -222,9 +222,22 @@ check the build, not the calendar.
 
   The free-space check uses these sizes under vLLM, not the GGUF ones. The
   FP8 card reports 99.7 % of the unquantized average on its evaluation set.
-  NVFP4 has native kernels on Blackwell GPUs only; elsewhere vLLM falls back
-  to a slower path, or refuses the format on an older build — take `8b-q8`
-  there.
+
+  > ⚠️ **`8b-q4` under vLLM is a community build.** `llmat` is a Hugging Face
+  > user account, neither the model's publisher nor a vendor; the card says it
+  > was produced with llm-compressor and publishes no evaluation. Its
+  > `config.json` quantizes weights **and** activations to NVFP4 (W4A4), which
+  > only **NVIDIA Blackwell** GPUs compute natively. On an older GPU, the vLLM
+  > documentation ("Activation Quantization Fallbacks") has vLLM fall back by
+  > default to a weight-only kernel such as Marlin: the 4-bit weights stay, the
+  > activations run in 16 bits (W4A16). Its hardware table gives Marlin from
+  > Turing on, not on Volta, and does not say what vLLM does when no such
+  > kernel runs. `VLLM_STRICT_QUANT_SCHEME=1` forbids that fallback. The
+  > Apertus menu, the model menu and the plan say so under vLLM. Outside
+  > Blackwell, `8b-q8` is the build with a published evaluation; its FP8
+  > (W8A8) kernels are native from Ada and Hopper on, and on Ampere it falls
+  > back the same way (W8A16).
+
   The menu installs vLLM in `~/.venv.vllm` and looks for it there first, then
   in `~/.local/bin` (an install by `pipx`): the presence check, the version
   check and the service all find the same binary. The service and the pull

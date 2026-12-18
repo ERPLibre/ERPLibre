@@ -3646,6 +3646,104 @@ class LePortDApertus(unittest.TestCase):
         self.assertIn("--port 8001 ", service[0])
 
 
+class LesReservesDuBuildVllm(unittest.TestCase):
+    """Le build vLLM d'un modèle porte ses réserves en données — provenance
+    communautaire, génération de GPU exigée — et le menu les affiche sous
+    vLLM seulement : ligne du modèle du menu Apertus, liste des modèles et
+    plan. Rien ne part vers une cible."""
+
+    def setUp(self):
+        from script.todo.todo import TODO
+
+        _apertus_state._path().unlink(missing_ok=True)
+        self.addCleanup(_apertus_state._path().unlink, missing_ok=True)
+        self.todo = TODO()
+        self.state = self.todo._apertus_state()
+
+    def _liste_des_modeles(self, moteur):
+        self.state["moteur"] = moteur
+        with (
+            patch("click.prompt", return_value="0") as question,
+            patch("builtins.print"),
+        ):
+            self.todo._apertus_modele()
+        return question.call_args.args[0]
+
+    def _plan(self, moteur, modele):
+        import io
+        from contextlib import redirect_stdout
+
+        self.state["moteur"], self.state["modele"] = moteur, modele
+
+        def lancer(commande, **kw):
+            if "seq " in commande:
+                return 0, [str(self.todo._apertus_port())]
+            return 1, []
+
+        sortie = io.StringIO()
+        with (
+            patch.object(self.todo.execute, "exec_command_live", side_effect=lancer),
+            patch("click.prompt", return_value="n"),
+            redirect_stdout(sortie),
+        ):
+            self.todo._apertus_installer()
+        return sortie.getvalue()
+
+    def test_la_liste_des_modeles_signale_le_build_communautaire(self):
+        courtes = [t("community build"), t("native on NVIDIA %s only") % "Blackwell"]
+        liste = self._liste_des_modeles("vllm")
+        (ligne,) = [x for x in liste.splitlines() if "(Q4_K_M)" in x]
+        for note in courtes:
+            self.assertIn(note, ligne)
+        (ligne,) = [x for x in liste.splitlines() if "(Q8_0)" in x]
+        self.assertNotIn(courtes[0], ligne)
+        liste = self._liste_des_modeles("ollama")
+        for note in courtes:
+            self.assertNotIn(note, liste)
+
+    def test_le_menu_apertus_signale_le_build_sur_la_ligne_du_modele(self):
+        courtes = [t("community build"), t("native on NVIDIA %s only") % "Blackwell"]
+        for moteur, attendu in (("vllm", True), ("llamacpp", False)):
+            self.state["moteur"], self.state["modele"] = moteur, "8b-q4"
+            with (
+                self.subTest(moteur=moteur),
+                patch.object(self.todo, "_apertus_label", return_value=""),
+                patch("click.prompt", return_value="0") as question,
+                patch("builtins.print"),
+            ):
+                self.todo._apertus_menu()
+                (ligne,) = [
+                    x
+                    for x in question.call_args.args[0].splitlines()
+                    if t("Model - full 8B, or distilled Mini") in x
+                ]
+                for note in courtes:
+                    self.assertEqual(attendu, note in ligne)
+
+    def test_le_plan_vllm_porte_les_reserves_du_build(self):
+        communautaire = t(
+            "Community build, published by neither the model's publisher nor a vendor."
+        )
+        gpu = (
+            t(
+                "Its native kernels need an NVIDIA %s GPU; on an older one, vLLM"
+                " falls back by default to 16-bit activations if a weight-only"
+                " kernel runs there (Marlin: Turing or later)."
+            )
+            % "Blackwell"
+        )
+        sortie = self._plan("vllm", "8b-q4")
+        self.assertIn(t("Cancelled."), sortie)
+        self.assertIn(communautaire, sortie)
+        self.assertIn(gpu, sortie)
+        for moteur, modele in (("vllm", "8b-q8"), ("llamacpp", "8b-q4")):
+            with self.subTest(moteur=moteur, modele=modele):
+                sortie = self._plan(moteur, modele)
+                self.assertIn(t("Cancelled."), sortie)
+                self.assertNotIn(communautaire, sortie)
+                self.assertNotIn(gpu, sortie)
+
+
 class LeJournalFaitFoi(unittest.TestCase):
     """Le journal d'installation dit ce qui a été POSÉ sur une cible ; la
     session ne dit que ce que le menu propose. Installer, reprendre et

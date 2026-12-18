@@ -5090,6 +5090,42 @@ class AssistantMenuMixin:
         """Des octets en gigaoctets, à une décimale."""
         return f"{(octets or 0) / 1024**3:.1f} Go"
 
+    @staticmethod
+    def _apertus_mises_en_garde(modele, moteur_cle, courtes=False):
+        """Ce que le build vLLM du modèle impose, traduit, une phrase par
+        réserve.
+
+        Lu dans `vllm_communautaire` et `vllm_gpu` du modèle, et seulement
+        sous vLLM : les autres moteurs servent d'autres builds. `courtes`
+        rend les formes brèves que le menu Apertus et la liste des modèles
+        logent entre parenthèses ; sinon des phrases, pour le plan. Liste
+        vide = rien à signaler.
+        """
+        if moteur_cle != "vllm":
+            return []
+        notes = []
+        if modele.vllm_communautaire:
+            notes.append(
+                t("community build")
+                if courtes
+                else t(
+                    "Community build, published by neither the model's"
+                    " publisher nor a vendor."
+                )
+            )
+        if modele.vllm_gpu:
+            phrase = (
+                t("native on NVIDIA %s only")
+                if courtes
+                else t(
+                    "Its native kernels need an NVIDIA %s GPU; on an older one,"
+                    " vLLM falls back by default to 16-bit activations if a"
+                    " weight-only kernel runs there (Marlin: Turing or later)."
+                )
+            )
+            notes.append(phrase % modele.vllm_gpu)
+        return notes
+
     def _apertus_label(self):
         """Le suffixe de l'entrée du menu : où en est l'installation."""
         from script.todo.assistant import apertus_state as apt_state
@@ -5116,6 +5152,12 @@ class AssistantMenuMixin:
             state = self._apertus_state()
             moteur = apt.MOTEURS[state["moteur"]]
             modele = apt.MODELES[state["modele"]]
+            reserves = "".join(
+                f" · {note}"
+                for note in self._apertus_mises_en_garde(
+                    modele, moteur.cle, courtes=True
+                )
+            )
             choices = [
                 {"section": t("Understand")},
                 {"prompt_description": t("Guide - what Apertus is, and how to use it")},
@@ -5134,7 +5176,8 @@ class AssistantMenuMixin:
                 },
                 {
                     "prompt_description": (
-                        f"{t('Model - full 8B, or distilled Mini')}  ({modele.nom})"
+                        f"{t('Model - full 8B, or distilled Mini')}"
+                        f"  ({modele.nom}{reserves})"
                     )
                 },
                 {"section": t("Install")},
@@ -5410,12 +5453,15 @@ class AssistantMenuMixin:
                 if modele.distille
                 else t("%s tokens of context") % modele.contexte
             )
+            notes = [note] + self._apertus_mises_en_garde(
+                modele, moteur_cle, courtes=True
+            )
             choices.append(
                 {
                     "prompt_description": (
                         f"{modele.nom}  ("
                         f"{self._apertus_gio(apt.taille_pour(modele, moteur_cle))}"
-                        f" · {note})"
+                        f" · {' · '.join(notes)})"
                     )
                 }
             )
@@ -5737,6 +5783,8 @@ class AssistantMenuMixin:
         print(f"💾 {self._apertus_gio(besoin)}")
         if moteur.cle == "vllm":
             print(f"   {modele.reference['vllm']}")
+        for phrase in self._apertus_mises_en_garde(modele, moteur.cle):
+            print(f"   ⚠️  {phrase}")
         if moteur.cle == "mlx" and modele.mlx_source:
             # La conversion tire les poids pleins AVANT d'écrire la version
             # quantifiée : annoncer la seule taille finale tromperait de 130 Go.

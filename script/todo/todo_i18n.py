@@ -24316,6 +24316,22 @@ TRANSLATIONS = {
         "fr": "Une fraction au-dessus de 0 et au plus 1, par exemple 0.5.",
         "en": "A fraction above 0 and at most 1, such as 0.5.",
     },
+    "community build": {
+        "fr": "build communautaire",
+        "en": "community build",
+    },
+    "native on NVIDIA %s only": {
+        "fr": "natif sur NVIDIA %s seulement",
+        "en": "native on NVIDIA %s only",
+    },
+    "Community build, published by neither the model's publisher nor a vendor.": {
+        "fr": "Build communautaire, publié ni par l'éditeur du modèle ni par un fournisseur.",
+        "en": "Community build, published by neither the model's publisher nor a vendor.",
+    },
+    "Its native kernels need an NVIDIA %s GPU; on an older one, vLLM falls back by default to 16-bit activations if a weight-only kernel runs there (Marlin: Turing or later).": {
+        "fr": "Ses noyaux natifs exigent un GPU NVIDIA %s ; sur un GPU plus ancien, vLLM se rabat par défaut sur des activations en 16 bits si un noyau qui ne quantifie que les poids y tourne (Marlin : Turing ou plus récent).",
+        "en": "Its native kernels need an NVIDIA %s GPU; on an older one, vLLM falls back by default to 16-bit activations if a weight-only kernel runs there (Marlin: Turing or later).",
+    },
     "This target serves %s, which the catalogue no longer names for this model; remove it before installing %s.": {
         "fr": "Cette cible sert %s, que le catalogue ne nomme plus pour ce modèle ; désinstallez-le avant d'installer %s.",
         "en": "This target serves %s, which the catalogue no longer names for this model; remove it before installing %s.",
