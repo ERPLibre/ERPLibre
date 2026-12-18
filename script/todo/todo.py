@@ -1331,6 +1331,8 @@ class TODO(
         "_agents_mcp": "MCP",
         "prompt_assistant_llm": "LLM",
         "_ia_installation": "Installation",
+        "_aider_menu": "Aider",
+        "_harnais_autres": "Other harnesses",
         "_llm_servers": "Servers",
         "_llm_search": "Search",
         "_llm_search_remote": "Over SSH",

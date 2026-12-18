@@ -171,12 +171,28 @@ port, and putting the two in one section would make two mental models share
 the same digits.
 
 That screen lists the harnesses this repository knows by name, and it never
-hides one. Under Agents come those an adapter drives, Claude Code and Open
-Code: one whose binary is missing keeps its number, greyed, with what is
+hides one. Under Agents come those an adapter drives, Claude Code, Open Code
+and Aider: one whose binary is missing keeps its number, greyed, with what is
 missing said on the same line. The others are listed under `Other
-harnesses…`, each with its reason — and the reason distinguishes two things
-that call for opposite gestures: a binary to install, or an adapter nobody
-has measured yet. Declaring an action for them would offer what fails.
+harnesses…`: an installed one is launched as is, in this terminal at the
+root of the repository, since no screen reads its sessions; a missing one
+offers its install.
+
+Aider has no session directory: it writes its history in the repository it
+runs in, which `.gitignore` keeps out of the index. Its screen launches it,
+asks it a question in `ask` mode, which edits nothing, and reads the end of
+that history. It talks to the server in use in `LLM servers`, through
+`--openai-api-base` and an `openai/` model, with the OpenAI key when that
+server names the bare `kdbx` entry and no key otherwise, never another
+server's, passed through the environment, never through argv, and set so
+that a key in `~/.env` cannot replace it. A third party is retyped at EVERY
+launch: Aider sends a map of the repository's files, not only what is typed. Without a
+chosen server, it uses its own configuration after a yes, since that may be
+a cloud provider. Every launch passes `--no-auto-commits`, Aider's own
+messages not following this repository's convention, and
+`--git-commit-verify`, so that a `/commit` typed in Aider goes through the
+repository's hooks. A first Ctrl+C reaches Aider alone, which stops the
+answer in progress.
 
 `Installation › Install a harness…` installs any of them but Gemini CLI,
 whose only install is `npm -g` and whose directory varies with the Node
@@ -687,12 +703,27 @@ les mettre dans une même section ferait partager les mêmes chiffres à deux
 modèles mentaux.
 
 Cet écran liste les harnais que ce dépôt connaît de nom, et il n'en cache
-jamais un. Sous Agents viennent ceux qu'un adaptateur pilote, Claude Code et
-Open Code : celui dont le binaire manque garde son numéro, grisé, avec ce qui
-manque dit sur la même ligne. Les autres sont listés sous `Autres harnais…`,
-chacun avec sa raison — et la raison distingue deux choses qui appellent des
-gestes opposés : un binaire à installer, ou un adaptateur que personne n'a
-mesuré. Déclarer une action pour eux offrirait ce qui échoue.
+jamais un. Sous Agents viennent ceux qu'un adaptateur pilote, Claude Code,
+Open Code et Aider : celui dont le binaire manque garde son numéro, grisé,
+avec ce qui manque dit sur la même ligne. Les autres sont listés sous `Autres
+harnais…` : un installé se lance tel quel, dans ce terminal à la racine du
+dépôt, puisqu'aucun écran ne lit ses séances ; un absent propose sa pose.
+
+Aider n'a pas de répertoire de séances : il écrit son historique dans le
+dépôt où il tourne, que `.gitignore` tient hors de l'index. Son écran le
+lance, lui pose une question en mode `ask`, qui ne modifie rien, et relit la
+fin de cet historique. Il parle au serveur en usage dans `Serveurs LLM`, par
+`--openai-api-base` et un modèle `openai/`, avec la clé OpenAI quand ce
+serveur nomme l'entrée `kdbx` nue et sans clé sinon, jamais celle d'un autre
+serveur, passée par l'environnement, jamais par argv, et posée de sorte
+qu'une clé de `~/.env` ne puisse la remplacer. Un tiers se retape à
+CHAQUE lancement : Aider envoie une carte des fichiers du dépôt, pas
+seulement ce qu'on tape. Sans serveur choisi, il prend sa propre
+configuration après un oui, puisqu'elle peut viser un fournisseur en nuage.
+Tout lancement passe `--no-auto-commits`, les messages d'Aider ne suivant
+pas la convention de ce dépôt, et `--git-commit-verify`, pour qu'un
+`/commit` tapé dans Aider passe par les hooks du dépôt. Un premier Ctrl+C
+n'atteint qu'Aider, qui arrête la réponse en cours.
 
 `Installation › Installer un harnais…` les installe tous sauf Gemini CLI, dont
 la seule pose est `npm -g` et dont le répertoire varie avec l'installation de

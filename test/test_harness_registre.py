@@ -147,7 +147,7 @@ class TestCeQueLeDepotDeclare(unittest.TestCase):
         « non vérifié », ce qui envoie chercher du code plutôt qu'une
         installation."""
         mesures = [h.cle for h in R.HARNAIS if h.verifie]
-        self.assertEqual(mesures, ["claude", "opencode"])
+        self.assertEqual(mesures, ["claude", "opencode", "aider"])
 
     def test_a_measured_harness_declares_only_what_it_can_do(self):
         """Open Code ne déclare que la lecture : son `run` écrit dans l'arbre
@@ -217,18 +217,29 @@ class LaPoseConnue(unittest.TestCase):
         """Une entrée vide ne doit pas produire une commande vide."""
         self.assertIsNone(R.installation(self.HARNAIS_CONNU, table={"essai-bin": ()}))
 
-    def test_the_measured_harnesses_are_the_ones_a_vm_is_offered(self):
-        """La VM n'offre que les harnais dont le menu pilote les séances.
+    def test_a_vm_is_offered_only_measured_harnesses(self):
+        """La VM n'offre que des harnais qu'un adaptateur pilote, et chacun
+        de ceux-là se pose aussi sur cette machine.
 
-        Les autres se posent sur cette machine seulement, depuis
-        « Installer un harnais… » : une VM livrée avec un harnais que rien
-        ne pilote ne servirait qu'à la main.
+        Les poses de `AGENTS_AUTRES` ne sont jamais offertes à une VM : elles
+        n'ont pas été lancées par ce dépôt, et une VM se déploie sans témoin.
         """
         from script.todo import dev_tools
 
         mesures = {h.binaire for h in R.HARNAIS if h.verifie}
-        self.assertEqual(mesures, set(dev_tools.AGENTS))
+        self.assertLessEqual(set(dev_tools.AGENTS), mesures)
         self.assertEqual(set(), set(dev_tools.AGENTS) & set(dev_tools.AGENTS_AUTRES))
+        for harnais in R.HARNAIS:
+            if harnais.verifie:
+                with self.subTest(harnais=harnais.cle):
+                    self.assertIsNotNone(R.installation(harnais))
+
+    def test_aider_declares_launch_question_and_history(self):
+        """Aider n'a pas de séances à lister : son historique vit dans le
+        dépôt où il tourne, et c'est ce qui se relit."""
+        aider = next(h for h in R.HARNAIS if h.cle == "aider")
+        self.assertEqual((R.LANCER, R.QUESTION, R.HISTORIQUE), aider.actions)
+        self.assertNotIn(R.LISTER, aider.actions)
 
     def test_every_harness_installs_but_gemini_cli(self):
         """Gemini CLI ne se pose que par « npm -g », dont le répertoire

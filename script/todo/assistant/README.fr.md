@@ -194,12 +194,27 @@ les mettre dans une même section ferait partager les mêmes chiffres à deux
 modèles mentaux.
 
 Cet écran liste les harnais que ce dépôt connaît de nom, et il n'en cache
-jamais un. Sous Agents viennent ceux qu'un adaptateur pilote, Claude Code et
-Open Code : celui dont le binaire manque garde son numéro, grisé, avec ce qui
-manque dit sur la même ligne. Les autres sont listés sous `Autres harnais…`,
-chacun avec sa raison — et la raison distingue deux choses qui appellent des
-gestes opposés : un binaire à installer, ou un adaptateur que personne n'a
-mesuré. Déclarer une action pour eux offrirait ce qui échoue.
+jamais un. Sous Agents viennent ceux qu'un adaptateur pilote, Claude Code,
+Open Code et Aider : celui dont le binaire manque garde son numéro, grisé,
+avec ce qui manque dit sur la même ligne. Les autres sont listés sous `Autres
+harnais…` : un installé se lance tel quel, dans ce terminal à la racine du
+dépôt, puisqu'aucun écran ne lit ses séances ; un absent propose sa pose.
+
+Aider n'a pas de répertoire de séances : il écrit son historique dans le
+dépôt où il tourne, que `.gitignore` tient hors de l'index. Son écran le
+lance, lui pose une question en mode `ask`, qui ne modifie rien, et relit la
+fin de cet historique. Il parle au serveur en usage dans `Serveurs LLM`, par
+`--openai-api-base` et un modèle `openai/`, avec la clé OpenAI quand ce
+serveur nomme l'entrée `kdbx` nue et sans clé sinon, jamais celle d'un autre
+serveur, passée par l'environnement, jamais par argv, et posée de sorte
+qu'une clé de `~/.env` ne puisse la remplacer. Un tiers se retape à
+CHAQUE lancement : Aider envoie une carte des fichiers du dépôt, pas
+seulement ce qu'on tape. Sans serveur choisi, il prend sa propre
+configuration après un oui, puisqu'elle peut viser un fournisseur en nuage.
+Tout lancement passe `--no-auto-commits`, les messages d'Aider ne suivant
+pas la convention de ce dépôt, et `--git-commit-verify`, pour qu'un
+`/commit` tapé dans Aider passe par les hooks du dépôt. Un premier Ctrl+C
+n'atteint qu'Aider, qui arrête la réponse en cours.
 
 `Installation › Installer un harnais…` les installe tous sauf Gemini CLI, dont
 la seule pose est `npm -g` et dont le répertoire varie avec l'installation de
