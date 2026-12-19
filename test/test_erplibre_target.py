@@ -247,7 +247,7 @@ class LeTilde(unittest.TestCase):
         bin_ = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, bin_, ignore_errors=True)
         for nom, corps in (
-            ("git", 'mkdir -p "${@: -1}"'),
+            ("git", 'mkdir -p "${@: -1}/.git"'),
             ("make", "exit 0"),
         ):
             doublure = os.path.join(bin_, nom)
@@ -326,6 +326,42 @@ class LaGardeEstRejoueePartout(unittest.TestCase):
             with self.subTest(nom):
                 self.assertLess(bloc.index(erplibre_target.GARDE), bloc.index(ecriture))
 
+    def test_la_reprise_rejoue_sa_garde_avant_d_ecrire(self):
+        """La reprise ne rejoue pas la garde d'une pose neuve — l'arbre est
+        le sien —, mais la sienne : sans témoin, rien n'est poussé ni
+        installé, ici comme chez un alias."""
+        for nom, bloc, ecriture in (
+            (
+                "copie ssh",
+                erplibre_target.bloc_reprise(
+                    une_cible(), cible_make=MAKE, methode=erplibre_target.COPIE
+                ),
+                "rsync",
+            ),
+            (
+                "copie locale",
+                erplibre_target.bloc_reprise(
+                    une_cible(alias=""), cible_make=MAKE, methode=erplibre_target.COPIE
+                ),
+                "rsync",
+            ),
+            (
+                "clone ssh",
+                erplibre_target.bloc_reprise(une_cible(), cible_make=MAKE),
+                "make install_os",
+            ),
+            (
+                "clone local",
+                erplibre_target.bloc_reprise(une_cible(alias=""), cible_make=MAKE),
+                "make install_os",
+            ),
+        ):
+            with self.subTest(nom):
+                garde = bloc.index(erplibre_target.GARDE_REPRISE)
+                self.assertLess(bloc.index(erplibre_target.TEMOIN_POSE), garde)
+                self.assertLess(garde, bloc.index(ecriture))
+                self.assertEqual(parse(bloc), (0, ""))
+
     def test_la_garde_dit_la_meme_chose_que_la_sonde(self):
         """Un répertoire VIDE est libre pour la sonde : la garde doit le
         laisser passer, sans quoi le menu accepte et le shell refuse."""
@@ -360,7 +396,7 @@ class LaGardeEstRejoueePartout(unittest.TestCase):
     def test_la_copie_distante_cree_le_repertoire_avant_rsync(self):
         """rsync sans `--mkpath` ne crée que le dernier segment."""
         bloc = erplibre_target.bloc_copie(une_cible(), cible_make=MAKE)
-        self.assertIn('mkdir -p "$p"', bloc)
+        self.assertIn('mkdir -p "$p/.git"', bloc)
         self.assertLess(bloc.index("mkdir -p"), bloc.index("rsync"))
 
 
@@ -434,7 +470,7 @@ class LeShellFabrique(unittest.TestCase):
         environnements virtuels se reconstruisent et pèsent des
         gigaoctets."""
         bloc = erplibre_target.bloc_copie(une_cible(), cible_make=MAKE)
-        for exclu in ("private/", ".venv.*/", "addons/"):
+        for exclu in ("/private/", "/.venv*", "/addons/", "/image_db/"):
             with self.subTest(exclu):
                 self.assertIn(exclu, bloc)
 
@@ -452,6 +488,506 @@ class LeShellFabrique(unittest.TestCase):
         bloc = erplibre_target.bloc_distant(ALIAS, "echo un deux trois")
         self.assertIn("BatchMode=yes", bloc)
         self.assertIn("'echo un deux trois'", bloc)
+
+
+def rsync_absent():
+    import shutil
+
+    return shutil.which("rsync") is None
+
+
+def poser_arbre(racine, fichiers):
+    """Crée chaque fichier de `fichiers` sous `racine`, parents compris."""
+    for rel in fichiers:
+        chemin = os.path.join(racine, rel)
+        os.makedirs(os.path.dirname(chemin), exist_ok=True)
+        with open(chemin, "w", encoding="utf-8") as fh:
+            fh.write("x\n")
+
+
+def envoyes(source, exclus):
+    """Les fichiers que rsync enverrait de `source`, à blanc : `-n` ne
+    touche à rien, et la destination reste un répertoire vide."""
+    import shlex
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as vers:
+        res = subprocess.run(
+            ["rsync", "-an", "--out-format=%n"]
+            + shlex.split(erplibre_target._options_exclus(exclus))
+            + [erplibre_target._pente(source), vers + "/"],
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+    if res.returncode:
+        raise AssertionError(res.stderr)
+    return {ligne for ligne in res.stdout.splitlines() if not ligne.endswith("/")}
+
+
+class LaCopieAncree(unittest.TestCase):
+    """Les motifs de la copie sont ANCRÉS à la racine du transfert : sans
+    ancre, rsync les applique à toute profondeur, et « addons/ » emportait
+    `script/addons/`, suivi par le dépôt et appelé par le Makefile. Ce qui
+    ne regarde que cette machine — sauvegardes de bases, notes, objets de
+    Google Repo, configuration — ne part pas."""
+
+    ENVOYES = (
+        "Makefile",
+        "odoo_bin.sh",
+        ".git/HEAD",
+        ".claude/settings.json",
+        "script/addons/install_addons.sh",
+        "script/cache/garde.py",
+        "doc/node_modules.md",
+    )
+    GARDES = (
+        "private/coffre.txt",
+        "image_db/base.zip",
+        "tasks/todo.md",
+        ".repo/manifest.xml",
+        "node_modules/paquet/index.js",
+        "cache/objet.bin",
+        ".aider.chat.history.md",
+        ".claude/settings.local.json",
+        ".erplibre.error.txt",
+        "config.conf",
+        ".erplibre-state.json",
+        ".venv.erplibre/bin/python",
+        "odoo18.0/odoo-bin",
+        "addons/racine.py",
+        "script/__pycache__/x.cpython-312.pyc",
+        "script/vieux.pyc",
+        "script/OCA_outils/outil.py",
+    )
+
+    def setUp(self):
+        import tempfile
+
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.source = os.path.join(self.tmp.name, "src")
+        poser_arbre(self.source, self.ENVOYES + self.GARDES)
+        with open(
+            os.path.join(self.source, erplibre_target.LISTE_REPO),
+            "w",
+            encoding="utf-8",
+        ) as fh:
+            fh.write("odoo18.0/addons/OCA_web\nscript/OCA_outils\n")
+
+    def test_chaque_motif_hors_des_caches_est_ancre(self):
+        for motif in erplibre_target.EXCLUS:
+            with self.subTest(motif):
+                if motif in ("__pycache__/", "*.pyc"):
+                    continue
+                self.assertTrue(motif.startswith("/"), motif)
+
+    def test_les_checkouts_de_repo_s_ajoutent_sans_doublon(self):
+        exclus = erplibre_target.exclusions(self.source)
+        self.assertEqual(exclus[: len(erplibre_target.EXCLUS)], erplibre_target.EXCLUS)
+        self.assertEqual(
+            exclus[len(erplibre_target.EXCLUS) :], ("/script/OCA_outils/",)
+        )
+        self.assertEqual(
+            erplibre_target.exclusions(self.source, lire=self._illisible),
+            erplibre_target.EXCLUS,
+        )
+
+    @staticmethod
+    def _illisible(chemin):
+        raise FileNotFoundError(chemin)
+
+    @unittest.skipIf(rsync_absent(), "rsync absent")
+    def test_rsync_envoie_l_arbre_et_garde_ce_qui_est_d_ici(self):
+        vus = envoyes(self.source, erplibre_target.exclusions(self.source))
+        for rel in self.ENVOYES:
+            with self.subTest(envoye=rel):
+                self.assertIn(rel, vus)
+        for rel in self.GARDES:
+            with self.subTest(garde=rel):
+                self.assertNotIn(rel, vus)
+
+    @unittest.skipIf(rsync_absent(), "rsync absent")
+    def test_tout_fichier_suivi_hors_de_private_part(self):
+        """L'épreuve sur CE dépôt : rsync à blanc depuis sa racine, comparé
+        à `git ls-files`. Seul `private/` en est retenu, exprès."""
+        racine = os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
+        res = subprocess.run(
+            ["git", "-C", racine, "ls-files", "-z"],
+            capture_output=True,
+            text=True,
+        )
+        if res.returncode:
+            self.skipTest("pas un dépôt git")
+        suivis = {
+            f
+            for f in res.stdout.split("\0")
+            if f
+            and not f.startswith("private/")
+            and os.path.lexists(os.path.join(racine, f))
+        }
+        vus = envoyes(racine, erplibre_target.exclusions(racine))
+        self.assertEqual(sorted(suivis - vus), [])
+
+
+class LHistoriquePrive(unittest.TestCase):
+    """La copie emporte `.git`, donc tout son historique : un fichier
+    commité sous `private/` y reste lisible même retiré de l'arbre, et
+    `EXCLUS` ne l'arrête pas. `prive_en_historique` compte ceux que le dépôt
+    public ne versionne pas lui-même."""
+
+    def test_seuls_les_fichiers_d_une_installation_comptent(self):
+        sortie = "\n".join(
+            [
+                "private/.gitignore",
+                "",
+                "private/__init__.py",
+                "private/TODO.md",
+                "private/repo/.gitkeep",
+                "private/exemple_inventee/notes.md",
+                "",
+                "private/exemple_inventee/notes.md",
+                "script/ailleurs.py",
+            ]
+        )
+        self.assertEqual(
+            erplibre_target.prive_en_historique(sortie),
+            ["private/exemple_inventee/notes.md"],
+        )
+        self.assertEqual(erplibre_target.prive_en_historique(""), [])
+        self.assertEqual(erplibre_target.prive_en_historique(None), [])
+
+    def test_la_commande_voit_un_fichier_retire_et_une_autre_branche(self):
+        """Dans un dépôt temporaire, sans la configuration git du compte :
+        un fichier ajouté puis retiré, et un autre commité sur une branche
+        que la copie emporte aussi, restent dans l'historique."""
+        import shutil
+        import tempfile
+
+        if shutil.which("git") is None:
+            self.skipTest("git absent")
+        racine = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, racine, ignore_errors=True)
+        env = dict(
+            os.environ,
+            GIT_CONFIG_GLOBAL=os.devnull,
+            GIT_CONFIG_NOSYSTEM="1",
+            GIT_AUTHOR_NAME="essai",
+            GIT_AUTHOR_EMAIL="essai@exemple.invalid",
+            GIT_COMMITTER_NAME="essai",
+            GIT_COMMITTER_EMAIL="essai@exemple.invalid",
+        )
+
+        def git(*args):
+            subprocess.run(
+                ["git", *args], cwd=racine, env=env, check=True, capture_output=True
+            )
+
+        git("init", "-q", "-b", "principale")
+        poser_arbre(racine, ("private/.gitignore", "private/inventee/a.md"))
+        git("add", ".")
+        git("commit", "-q", "-m", "a")
+        git("rm", "-q", "private/inventee/a.md")
+        git("commit", "-q", "-m", "b")
+        git("checkout", "-q", "-b", "autre")
+        poser_arbre(racine, ("private/inventee/b.md",))
+        git("add", ".")
+        git("commit", "-q", "-m", "c")
+        git("checkout", "-q", "principale")
+        res = subprocess.run(
+            list(erplibre_target.HISTORIQUE_PRIVE),
+            cwd=racine,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        self.assertEqual(
+            erplibre_target.prive_en_historique(res.stdout),
+            ["private/inventee/a.md", "private/inventee/b.md"],
+        )
+
+
+class LeDepotCopie(unittest.TestCase):
+    """La copie emporte `.git` : il doit être un RÉPERTOIRE. Dans un
+    worktree lié, c'est un fichier « gitdir: <chemin absolu d'ici> », qui ne
+    mène à rien chez la cible ; le lien d'un checkout de Google Repo non
+    plus."""
+
+    def test_seul_un_repertoire_git_se_copie(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            principal = os.path.join(tmp, "principal")
+            os.makedirs(os.path.join(principal, ".git"))
+            lie = os.path.join(tmp, "lie")
+            os.mkdir(lie)
+            with open(os.path.join(lie, ".git"), "w", encoding="utf-8") as fh:
+                fh.write("gitdir: /srv/fonderie/depot/.git/worktrees/lie\n")
+            lien = os.path.join(tmp, "lien")
+            os.mkdir(lien)
+            os.symlink(os.path.join(principal, ".git"), os.path.join(lien, ".git"))
+            for chemin, attendu in (
+                (principal, True),
+                (lie, False),
+                (lien, False),
+                (os.path.join(tmp, "absent"), False),
+            ):
+                with self.subTest(os.path.basename(chemin)):
+                    self.assertEqual(erplibre_target.depot_copiable(chemin), attendu)
+
+
+class LaPoseSeReprend(unittest.TestCase):
+    """Une installation qui échoue — sudo sans terminal, réseau, dépendance
+    — laisse un arbre que la garde refuserait ensuite pour toujours. Le
+    témoin, posé avant le premier `make` et retiré par le dernier, le
+    distingue de l'installation d'un autre : la sonde l'annonce, et le
+    menu propose de reprendre."""
+
+    def setUp(self):
+        import shutil
+        import tempfile
+
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.bin = os.path.join(self.tmp, "bin")
+        os.mkdir(self.bin)
+        self.source = os.path.join(self.tmp, "src")
+        poser_arbre(self.source, ("Makefile", ".git/HEAD"))
+        self.dest = os.path.join(self.tmp, "dest")
+
+    def doublure_make(self, code):
+        chemin = os.path.join(self.bin, "make")
+        with open(chemin, "w", encoding="utf-8") as fh:
+            fh.write(f"#!/bin/sh\nexit {code}\n")
+        os.chmod(chemin, 0o755)
+
+    def lancer(self, bloc):
+        return subprocess.run(
+            ["bash", "-c", bloc],
+            capture_output=True,
+            text=True,
+            env=dict(
+                os.environ,
+                PATH=self.bin + os.pathsep + os.environ.get("PATH", ""),
+            ),
+            timeout=60,
+        )
+
+    def sonder(self):
+        res = self.lancer(erplibre_target.sonde_shell(self.dest))
+        return res.stdout
+
+    @unittest.skipIf(rsync_absent(), "rsync absent")
+    def test_une_copie_ratee_se_reprend_puis_s_efface(self):
+        self.doublure_make(2)
+        bloc = erplibre_target.bloc_local_copie(
+            self.dest, source=self.source, cible_make=MAKE
+        )
+        self.assertNotEqual(self.lancer(bloc).returncode, 0)
+        self.assertTrue(os.path.exists(os.path.join(self.dest, "Makefile")))
+        sortie = self.sonder()
+        self.assertEqual(
+            erplibre_target.lire_sonde(0, sortie), erplibre_target.ERPLIBRE
+        )
+        self.assertEqual(erplibre_target.pose_en_attente(sortie), erplibre_target.COPIE)
+        self.assertEqual(
+            erplibre_target.pose_en_attente_locale(self.dest), erplibre_target.COPIE
+        )
+        self.assertEqual(
+            erplibre_target.lire_installation(0, sortie), erplibre_target.INCOMPLETE
+        )
+        # Une copie reprise repousse l'arbre : un fichier perdu revient.
+        os.unlink(os.path.join(self.dest, "Makefile"))
+        reprise = erplibre_target.bloc_reprise(
+            une_cible(alias="", path=self.dest),
+            cible_make=MAKE,
+            methode=erplibre_target.COPIE,
+            source=self.source,
+        )
+        self.assertNotIn(erplibre_target.GARDE, reprise)
+        # La reprise échouée garde le témoin, la réussie le retire.
+        self.assertNotEqual(self.lancer(reprise).returncode, 0)
+        self.assertTrue(os.path.exists(os.path.join(self.dest, "Makefile")))
+        self.assertTrue(erplibre_target.pose_en_attente_locale(self.dest))
+        self.doublure_make(0)
+        self.assertEqual(self.lancer(reprise).returncode, 0)
+        self.assertFalse(erplibre_target.pose_en_attente_locale(self.dest))
+        self.assertFalse(erplibre_target.pose_en_attente(self.sonder()))
+
+    def doublures_journal(self):
+        """`rsync` et `make` qui notent leur appel dans un journal, et un
+        `ssh` qui fait lire sa dernière commande par `sh`, comme
+        l'interpréteur de connexion d'un compte de la cible. Rend le chemin
+        du journal."""
+        journal = os.path.join(self.tmp, "journal")
+        for nom in ("rsync", "make"):
+            chemin = os.path.join(self.bin, nom)
+            with open(chemin, "w", encoding="utf-8") as fh:
+                fh.write(f'#!/bin/sh\necho {nom} >> "{journal}"\nexit 0\n')
+            os.chmod(chemin, 0o755)
+        chemin = os.path.join(self.bin, "ssh")
+        with open(chemin, "w", encoding="utf-8") as fh:
+            fh.write(
+                '#!/bin/sh\nfor a in "$@"; do last="$a"; done\nexec sh -c "$last"\n'
+            )
+        os.chmod(chemin, 0o755)
+        return journal
+
+    def lancer_chez(self, bloc, home):
+        return subprocess.run(
+            ["bash", "-c", bloc],
+            capture_output=True,
+            text=True,
+            env=dict(
+                os.environ,
+                HOME=home,
+                PATH=self.bin + os.pathsep + os.environ.get("PATH", ""),
+            ),
+            timeout=60,
+        )
+
+    def test_une_reprise_sans_temoin_n_ecrit_rien(self):
+        """Entre la sonde et l'exécution, l'installation a pu finir ailleurs
+        ou l'alias mener à une autre machine : sans témoin, la reprise sort
+        en 3 avant rsync et avant tout `make`. Avec lui, elle pousse puis
+        installe, et le dernier `make` retire le témoin."""
+        journal = self.doublures_journal()
+        home = os.path.join(self.tmp, "home")
+        for alias, chemin, racine in (
+            ("", self.dest, self.dest),
+            (ALIAS, "~/el", os.path.join(home, "el")),
+        ):
+            for methode in (erplibre_target.COPIE, erplibre_target.CLONE):
+                with self.subTest(alias=alias, methode=methode):
+                    poser_arbre(racine, ("Makefile", ".git/HEAD"))
+                    temoin = os.path.join(racine, erplibre_target.TEMOIN_POSE)
+                    if os.path.exists(journal):
+                        os.unlink(journal)
+                    bloc = erplibre_target.bloc_reprise(
+                        une_cible(alias=alias, path=chemin),
+                        cible_make=MAKE,
+                        methode=methode,
+                        source=self.source,
+                    )
+                    res = self.lancer_chez(bloc, home)
+                    self.assertEqual(res.returncode, 3, res.stderr)
+                    self.assertIn(erplibre_target.GARDE_REPRISE, res.stdout)
+                    self.assertFalse(os.path.exists(journal))
+                    with open(temoin, "w", encoding="utf-8") as fh:
+                        fh.write(f"{methode}\n")
+                    res = self.lancer_chez(bloc, home)
+                    self.assertEqual(res.returncode, 0, res.stderr)
+                    with open(journal, encoding="utf-8") as fh:
+                        appels = fh.read().split()
+                    attendus = ["make", "make"]
+                    if methode == erplibre_target.COPIE:
+                        attendus = ["rsync"] + attendus
+                    self.assertEqual(appels, attendus)
+                    self.assertFalse(os.path.exists(temoin))
+
+    def test_le_clone_pose_le_temoin_avant_le_premier_make(self):
+        bloc = erplibre_target.bloc_clone(
+            CHEMIN, git_url=DEPOT, branche="master", cible_make=MAKE
+        )
+        temoin = bloc.index(erplibre_target.TEMOIN_POSE)
+        self.assertLess(bloc.index("git clone"), temoin)
+        self.assertLess(temoin, bloc.index("make install_os"))
+        self.assertTrue(bloc.rstrip(" ;}").endswith(erplibre_target.TEMOIN_POSE))
+        seul = erplibre_target.bloc_clone(CHEMIN, git_url=DEPOT, branche="master")
+        self.assertNotIn(erplibre_target.TEMOIN_POSE, seul)
+
+    def test_le_temoin_dit_la_methode_et_la_reprise_la_suit(self):
+        """Un clone repris ne relance que les `make` ; un témoin au contenu
+        inconnu se lit comme un clone : rien n'est poussé sans le savoir."""
+        racine = os.path.join(self.tmp, "el")
+        os.makedirs(os.path.join(racine, ".git"))
+        temoin = os.path.join(racine, erplibre_target.TEMOIN_POSE)
+        for contenu, attendu in (
+            ("clone\n", erplibre_target.CLONE),
+            ("copie\n", erplibre_target.COPIE),
+            ("", erplibre_target.CLONE),
+            ("autre chose\n", erplibre_target.CLONE),
+        ):
+            with self.subTest(contenu=contenu):
+                with open(temoin, "w", encoding="utf-8") as fh:
+                    fh.write(contenu)
+                self.assertEqual(
+                    erplibre_target.pose_en_attente_locale(racine), attendu
+                )
+                sortie = self.lancer(erplibre_target.sonde_shell(racine)).stdout
+                self.assertEqual(erplibre_target.pose_en_attente(sortie), attendu)
+        clone = erplibre_target.bloc_reprise(une_cible(), cible_make=MAKE)
+        self.assertNotIn("rsync", clone)
+        self.assertIn("make install_os", clone)
+
+    def test_sans_jeton_aucune_pose_en_attente(self):
+        self.assertFalse(erplibre_target.pose_en_attente(erplibre_target.EN_ATTENTE))
+        self.assertFalse(erplibre_target.pose_en_attente(None))
+
+
+class LeShellDistant(unittest.TestCase):
+    """sshd fait lire la commande par l'interpréteur de CONNEXION du compte,
+    qui peut être fish ou tcsh. Le bloc part donc dans « sh -c '…' », que
+    tous lisent ; et l'installation a un terminal, sans lequel sudo ne peut
+    pas demander son mot de passe."""
+
+    def commande_recue(self, ligne):
+        """La commande que l'interpréteur de là-bas reçoit de `ligne`."""
+        import shlex
+
+        argv = shlex.split(ligne)
+        self.assertEqual(argv[0], "ssh")
+        return argv[-1]
+
+    def test_le_bloc_part_dans_sh_c(self):
+        import shlex
+
+        sonde = erplibre_target.sonde_shell("~/erplibre")
+        recue = self.commande_recue(erplibre_target.bloc_distant(ALIAS, sonde))
+        self.assertEqual(shlex.split(recue), ["sh", "-c", sonde])
+
+    def test_un_interpreteur_posix_rend_le_jeton(self):
+        recue = self.commande_recue(
+            erplibre_target.bloc_distant(ALIAS, erplibre_target.sonde_shell(CHEMIN))
+        )
+        res = subprocess.run(["sh", "-c", recue], capture_output=True, text=True)
+        self.assertEqual(
+            erplibre_target.lire_sonde(0, res.stdout), erplibre_target.LIBRE
+        )
+
+    def test_aucun_bloc_ne_porte_ce_que_fish_ou_tcsh_relirait(self):
+        """fish lit une barre oblique inverse jusque dans les apostrophes,
+        tcsh refuse un saut de ligne entre elles."""
+        for nom, bloc in (
+            ("sonde", erplibre_target.sonde_shell("~/erplibre")),
+            (
+                "clone",
+                erplibre_target.bloc_clone(CHEMIN, git_url=DEPOT, cible_make=MAKE),
+            ),
+            ("prepare", erplibre_target._prepare_copie(CHEMIN)),
+            (
+                "reprise",
+                erplibre_target.bloc_reprise(une_cible(alias=""), cible_make=MAKE),
+            ),
+            ("garde de reprise", erplibre_target._garde_reprise("~/erplibre")),
+        ):
+            with self.subTest(nom):
+                self.assertNotIn("\\", bloc)
+                self.assertNotIn("\n", bloc)
+
+    def test_l_installation_distante_a_un_terminal(self):
+        import shlex
+
+        bloc = erplibre_target.bloc_copie(une_cible(), cible_make=MAKE)
+        prepare, _, reste = bloc.partition(" && rsync ")
+        self.assertNotIn(" -t ", prepare)
+        installation = reste.partition(" && ")[2].strip("{}; ")
+        self.assertEqual(
+            shlex.split(installation)[:4], ["ssh", "-o", "BatchMode=yes", "-t"]
+        )
+        self.assertIn("make install_os", installation)
+        self.assertNotIn("-t", shlex.split(erplibre_target.bloc_distant(ALIAS, "true")))
 
 
 class LInstallationPrete(unittest.TestCase):

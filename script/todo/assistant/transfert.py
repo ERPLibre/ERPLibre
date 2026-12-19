@@ -29,6 +29,7 @@ l'écriture atterrirait hors de l'arbre visé.
 
 from __future__ import annotations
 
+import base64
 import shlex
 
 from script.todo.erplibre_target import VENV_PYTHON, chemin_shell
@@ -171,11 +172,15 @@ def bloc_fusion_serveurs(path, keys) -> str:
     répertoire en 0700 et son fichier en 0600, et écrit atomiquement. Il
     REMPLACE la feuille qu'on lui donne, d'où la liste complète — celle de
     la cible, puis les ajouts — qu'il reçoit.
+
+    Le programme voyage encodé en base64 sur une seule ligne, que Python
+    décode et exécute : le bloc ne porte ainsi ni saut de ligne ni barre
+    oblique inverse, que l'interpréteur de connexion d'un compte en tcsh ou
+    en fish relirait avant `sh -c` (voir `erplibre_target.commande_sh`).
     """
-    return (
-        f"cd {chemin_shell(path)} && "
-        f"{VENV_PYTHON} -c {shlex.quote(programme_fusion(keys))}"
-    )
+    code = base64.b64encode(programme_fusion(keys).encode("utf-8")).decode("ascii")
+    lanceur = f'import base64; exec(base64.b64decode("{code}").decode("utf-8"))'
+    return f"cd {chemin_shell(path)} && {VENV_PYTHON} -c {shlex.quote(lanceur)}"
 
 
 def bloc_noms_union(path) -> str:

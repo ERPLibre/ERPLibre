@@ -1268,6 +1268,38 @@ TRANSLATIONS = {
         "fr": "Cloné seulement — l'installation reste à lancer là-bas.",
         "en": "Cloned only — the install remains to run there.",
     },
+    "This checkout has no .git directory of its own (linked git worktree): its copy would point to a repository of this machine. Clone from git, or copy from the main checkout.": {
+        "fr": "Ce checkout n'a pas de répertoire .git à lui (worktree git lié) : sa copie désignerait un dépôt de cette machine. Clone depuis git, ou copie depuis le checkout principal.",
+        "en": "This checkout has no .git directory of its own (linked git worktree): its copy would point to a repository of this machine. Clone from git, or copy from the main checkout.",
+    },
+    "Not sent by the copy:": {
+        "fr": "Non envoyé par la copie :",
+        "en": "Not sent by the copy:",
+    },
+    "The tree stays there: run this menu again on the same path to resume the install.": {
+        "fr": "L'arbre reste là-bas : relance ce menu sur le même chemin pour reprendre l'installation.",
+        "en": "The tree stays there: run this menu again on the same path to resume the install.",
+    },
+    "A previous deploy stopped before the end of its install — its tree is kept:": {
+        "fr": "Une pose précédente s'est arrêtée avant la fin de son installation — son arbre est gardé :",
+        "en": "A previous deploy stopped before the end of its install — its tree is kept:",
+    },
+    "Type the target path in full to resume the install there:": {
+        "fr": "Tape le chemin de la cible en entier pour y reprendre l'installation :",
+        "en": "Type the target path in full to resume the install there:",
+    },
+    "The path no longer carries an unfinished deploy — nothing was sent:": {
+        "fr": "Le chemin ne porte plus de pose inachevée — rien n'a été envoyé :",
+        "en": "The path no longer carries an unfinished deploy — nothing was sent:",
+    },
+    "Sent with .git: every branch and the whole history, including what was ever committed under private/.": {
+        "fr": "Envoyé avec .git : toutes les branches et tout l'historique, y compris ce qui a jamais été commité sous private/.",
+        "en": "Sent with .git: every branch and the whole history, including what was ever committed under private/.",
+    },
+    "file(s) committed under private/ are in the history of .git and reach the target with it. Clone from git to send none of them.": {
+        "fr": "fichier(s) commité(s) sous private/ sont dans l'historique de .git et arrivent avec lui chez la cible. Clone depuis git pour n'en envoyer aucun.",
+        "en": "file(s) committed under private/ are in the history of .git and reach the target with it. Clone from git to send none of them.",
+    },
     "To copy this AI configuration there: Assistant › AI › LLM servers › Copy this AI configuration to another installation.": {
         "fr": "Pour y copier cette configuration IA : Assistant › IA › Serveurs LLM › Copier cette configuration IA vers une autre installation.",
         "en": "To copy this AI configuration there: Assistant › AI › LLM servers › Copy this AI configuration to another installation.",

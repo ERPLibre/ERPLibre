@@ -272,8 +272,25 @@ path: a path of this machine, or a host of `~/.ssh/config` reached with ssh in `
 key without asking anything. Three methods: clone at a chosen branch then install (`make install_os`, then
 `make install_odoo_18`), copy this checkout then install, or clone only. The copy carries `.git`, unlike
 `make ssh_push`: the install runs `update_manifest_local_dev.sh`, which serves the local repository over `git daemon`
-and resolves its revision with `git symbolic-ref`, and a tree without a repository stops there. It leaves `private/`,
-the virtual environments and the Odoo sources behind.
+and resolves its revision with `git symbolic-ref`, and a tree without a repository stops there. It is therefore refused
+from a linked git worktree, whose `.git` is a file pointing to a repository of this machine. The screen lists what the
+copy does not send, each pattern anchored to the root of the tree (`EXCLUS` in `script/todo/erplibre_target.py`): the
+virtual environments, the Odoo sources and the Google Repo checkouts listed in `.repo/project.list`, which the install
+rebuilds, `private/`, the database backups of `image_db/`, `tasks/`, `.repo/`, `node_modules/`, `cache/`, the `.aider*`
+files, `.claude/settings.local.json`, `.erplibre.error.txt`, and `config.conf` and `.erplibre-state.json`, which
+describe this machine. `.git` itself goes with every branch and its whole history: what was ever committed under
+`private/` reaches the target with it, even when removed from the working tree. The screen says so, and counts those
+files beyond the ones the public repository versions itself (`prive_en_historique`); cloning sends none of them.
+
+On a remote host, the blocks go through `sh -c` on a single line, without newline or backslash, so the account's login
+shell can be fish or tcsh; the AI configuration copy sends its merge program base64-encoded for the same reason. The
+install runs with a terminal (`ssh -t`): `make install_os` calls sudo, which can then ask for its password on the
+operator's screen. A marker in the target's `.git` (`erplibre-deploy-pending`), which names the method, is written
+before the copy or right after the clone, and removed by the last `make`. A failed copy or install leaves it: [1] on
+the same path then recognises its own tree and offers to resume instead of refusing the path. A copy is pushed again
+by rsync, which completes it without deleting anything, then installed; a clone only runs the `make` again. The resume
+checks again on the target, before writing, that the marker is still there, and exits with 3 otherwise. After a
+failure, the path is read again, and the way to resume is shown only when the marker is still there.
 
 The path is probed before anything is written, and what was not read counts as occupied: an unreachable host, a
 refused key and a broken link all return an empty output. A non-empty directory is refused, marker or not. Six markers

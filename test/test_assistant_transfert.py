@@ -155,12 +155,35 @@ class LaFusionDesServeurs(unittest.TestCase):
     def test_le_bloc_passe_par_l_entree_standard_et_l_ecrivain_de_la_cible(self):
         """La charge porte des adresses : une ligne de commande se lit dans un
         journal comme dans la table des processus."""
+        programme = transfert.programme_fusion(CLES)
+        self.assertIn("sys.stdin", programme)
+        self.assertIn("set_config_value", programme)
         bloc = transfert.bloc_fusion_serveurs(CHEMIN, CLES)
-        self.assertIn("sys.stdin", bloc)
-        self.assertIn("set_config_value", bloc)
         self.assertIn(".venv.erplibre/bin/python", bloc)
         self.assertNotIn("atelier.invalid", bloc)
         self.assertEqual(parse(bloc), (0, ""))
+
+    def test_le_bloc_execute_par_le_shell_fusionne(self):
+        """Le programme voyage encodé sur une seule ligne : le bloc entier,
+        lancé comme chez la cible — `sh` dans sa racine, son Python
+        d'environnement —, fusionne comme le programme lancé seul."""
+        python = os.path.join(self.racine, ".venv.erplibre", "bin", "python")
+        os.makedirs(os.path.dirname(python))
+        os.symlink(sys.executable, python)
+        fini = subprocess.run(
+            ["sh", "-c", transfert.bloc_fusion_serveurs(self.racine, CLES)],
+            input=json.dumps([entree("forge.invalid")]),
+            capture_output=True,
+            text=True,
+            env=dict(os.environ, PYTHONPATH=RACINE),
+            timeout=60,
+        )
+        self.assertEqual(fini.returncode, 0, fini.stderr)
+        self.assertTrue(transfert.jeton_vu(fini.stdout, transfert.FUSION_OK))
+        self.assertEqual(
+            [s["host"] for s in self.lire_prive()["assistant"]["servers"]],
+            ["forge.invalid"],
+        )
 
 
 class LaListeDesNoms(unittest.TestCase):
@@ -291,6 +314,23 @@ class LeTilde(unittest.TestCase):
                 self.assertNotIn("'~", bloc)
                 self.assertIn('"$HOME"', bloc)
                 self.assertEqual(parse(bloc), (0, ""))
+
+
+class LeShellDeConnexion(unittest.TestCase):
+    def test_aucun_bloc_ne_porte_ce_que_fish_ou_tcsh_relirait(self):
+        """Chaque bloc part chez un alias dans « sh -c '…' », relu d'abord
+        par l'interpréteur de connexion du compte : fish lit une barre
+        oblique inverse jusque dans les apostrophes, tcsh refuse un saut de
+        ligne entre elles."""
+        blocs = (
+            transfert.bloc_fusion_serveurs("~/erplibre", CLES),
+            transfert.bloc_noms_union("~/erplibre"),
+            transfert.bloc_commandes_claude("~/erplibre", (("c", "t.md"),)),
+        )
+        for bloc in blocs:
+            with self.subTest(bloc[:40]):
+                self.assertNotIn("\n", bloc)
+                self.assertNotIn("\\", bloc)
 
 
 class LaCharge(unittest.TestCase):

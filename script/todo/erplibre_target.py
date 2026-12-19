@@ -43,7 +43,23 @@ lancer là-bas, à la main ou plus tard. La copie EMPORTE `.git`,
 contrairement à `make ssh_push` : l'installation lance
 `update_manifest_local_dev.sh`, qui sert le dépôt local par `git daemon` et
 résout sa révision par `git symbolic-ref`. Un arbre sans dépôt s'y arrête sur
-« impossible de déterminer une branche pour repo init ».
+« impossible de déterminer une branche pour repo init ». Elle exige donc un
+`.git` RÉPERTOIRE (`depot_copiable`) : celui d'un worktree lié est un
+fichier qui désigne un dépôt d'ici. Ce qu'elle laisse est dans `EXCLUS`,
+ancré à la racine de l'arbre — mais `.git` porte tout son historique, et ce
+qui a été commité sous `private/` part avec lui (`prive_en_historique`).
+
+**Une pose ratée se reprend.** L'installation lance sudo, et peut échouer
+après que l'arbre est posé ; une copie peut se couper en route. Le témoin
+`TEMOIN_POSE`, écrit avant la copie ou dès le clone fini et retiré par le
+dernier `make`, distingue cet arbre de l'installation d'un autre : la sonde
+l'annonce avec sa méthode, et le menu propose de reprendre au lieu de
+refuser le chemin pour toujours (`bloc_reprise`). La reprise rejoue chez la
+cible sa propre garde : sans témoin, elle n'écrit rien.
+
+**Un bloc distant passe par `sh -c`.** sshd le ferait lire par
+l'interpréteur de connexion du compte, qui n'est pas toujours un shell
+POSIX (`commande_sh`).
 
 Rien ici n'entre dans une invite : les chemins et les alias désignent des
 machines qui ne s'annoncent nulle part ailleurs, et `resume` est ce qu'une
@@ -52,6 +68,7 @@ cible a le droit de devenir hors de l'écran.
 
 from __future__ import annotations
 
+import fnmatch
 import os
 import shlex
 from dataclasses import dataclass
@@ -128,23 +145,81 @@ BRANCHE_DEFAUT = "master"
 # de la cible, jamais sous un chemin absolu qui porterait un nom de compte.
 CHEMIN_DEFAUT = "~/erplibre"
 
-# Ce que la copie laisse derrière elle. Les environnements virtuels et les
-# sources d'Odoo se reconstruisent à l'installation et pèsent des gigaoctets ;
-# `private/` porte le coffre et les identifiants, et ne sort pas d'ici.
+# Ce que la copie laisse derrière elle, en motifs de `--exclude` de rsync.
+# Un motif qui s'ouvre sur « / » est ANCRÉ à la racine du transfert : sans
+# ancre, rsync l'applique à toute profondeur, et « addons/ » emporterait
+# aussi `script/addons/`, que le dépôt suit et que le Makefile appelle.
+# Seuls les caches de Python restent sans ancre : ils sont partout.
+#
+# Les environnements virtuels et les sources d'Odoo se reconstruisent à
+# l'installation et pèsent des gigaoctets. `private/` porte le coffre et les
+# identifiants ; `image_db/` des sauvegardes de bases, qui peuvent être celles
+# d'un client ; `tasks/` les notes non versionnées ; `.repo/` les objets de
+# Google Repo, que l'installation de la cible refait. `config.conf` et
+# `.erplibre-state.json` décrivent CETTE machine — ses chemins, ses mots de
+# passe, ce qui y est installé — et la cible les écrit en s'installant.
 # `.git`, lui, PART — voir l'en-tête du module.
 EXCLUS = (
-    ".venv.*/",
-    "addons/",
-    "odoo12.0/",
-    "odoo13.0/",
-    "odoo14.0/",
-    "odoo15.0/",
-    "odoo16.0/",
-    "odoo17.0/",
-    "odoo18.0/",
-    "private/",
+    "/.venv*",
+    "/addons/",
+    "/odoo[0-9]*/",
+    "/private/",
+    "/image_db/",
+    "/tasks/",
+    "/.repo/",
+    "/node_modules/",
+    "/cache/",
+    "/.aider*",
+    "/.claude/settings.local.json",
+    "/.erplibre.error.txt",
+    "/config.conf",
+    "/.erplibre-state.json",
     "__pycache__/",
     "*.pyc",
+)
+
+# La liste des checkouts de Google Repo, un chemin relatif par ligne. Leur
+# `.git` est un lien vers `.repo/`, qui ne part pas : copiés, ils
+# arriveraient avec un dépôt mort que `repo sync` refuserait ensuite de
+# remplacer. `exclusions` les ajoute donc à `EXCLUS`.
+LISTE_REPO = ".repo/project.list"
+
+# Le témoin d'une pose dont l'installation n'a pas fini, posé dans le `.git`
+# de la cible — invisible à `git status` — avant la copie ou dès le clone
+# fini, et retiré par le dernier `make` réussi. Il porte la méthode de la
+# pose, `COPIE` ou `CLONE`. La sonde l'annonce par `EN_ATTENTE` suivi de la
+# méthode, et le menu propose alors de REPRENDRE au lieu de refuser le
+# chemin pour toujours : une copie reprise repousse l'arbre, que rsync
+# complète sans rien effacer, un clone repris relance seulement les `make`.
+TEMOIN_POSE = ".git/erplibre-deploy-pending"
+EN_ATTENTE = "EL_EN_ATTENTE"
+COPIE = "copie"
+CLONE = "clone"
+
+# Ce que la garde d'une reprise imprime avant de renoncer : le témoin n'est
+# plus là, et l'arbre n'est donc plus celui d'une pose inachevée.
+GARDE_REPRISE = "No unfinished deploy there anymore, nothing was sent."
+
+# La commande qui liste les fichiers jamais ajoutés sous `private/`, dans
+# toutes les références : la copie emporte `.git`, donc tout ce que son
+# historique porte, même ce que `EXCLUS` retire de l'arbre de travail.
+HISTORIQUE_PRIVE = (
+    "git",
+    "log",
+    "--all",
+    "--format=",
+    "--name-only",
+    "--diff-filter=A",
+    "--",
+    "private/",
+)
+
+# Les fichiers de `private/` que le dépôt public versionne lui-même : ils ne
+# portent rien d'une installation. Un `.gitkeep` n'en porte pas davantage.
+PRIVE_GENERIQUES = (
+    "private/.gitignore",
+    "private/__init__.py",
+    "private/TODO.md",
 )
 
 
@@ -234,7 +309,8 @@ def sonde_shell(path) -> str:
 
     Imprime un marqueur par ligne, puis `PLEIN` si le répertoire n'est pas
     vide, puis `VENV` et `ECRIVAIN` quand l'installation sait recevoir une
-    configuration, puis les pièces de `IDENTITE` qu'elle a pu lire, puis le
+    configuration, puis `EN_ATTENTE` quand une pose n'a pas fini son
+    installation, puis les pièces de `IDENTITE` qu'elle a pu lire, puis le
     jeton — et rien d'autre. La même chaîne sert ici
     et par-dessus ssh, pour la pose comme pour le transfert : un seul texte
     à relire, et un seul à éprouver par `bash -n`.
@@ -255,6 +331,8 @@ def sonde_shell(path) -> str:
         f'if [ -x "$p/{VENV_PYTHON}" ]; then echo {VENV}; fi; '
         f"if grep -q {shlex.quote(ECRIVAIN_MOTIF)} "
         f'"$p/{ECRIVAIN_FICHIER}" 2>/dev/null; then echo {ECRIVAIN}; fi; '
+        f'if [ -e "$p/{TEMOIN_POSE}" ]; then '
+        f'echo "{EN_ATTENTE} $(head -n 1 "$p/{TEMOIN_POSE}" 2>/dev/null)"; fi; '
         f"{_identite_shell()}"
         f"fi; "
         f"echo {JETON}"
@@ -391,7 +469,10 @@ def lire_installation(code, sortie) -> str:
     suffit à rendre prêt. Un marqueur et l'environnement sans l'écrivain
     valent TROP_ANCIENNE : l'installation est finie, mais sa version ne sait
     pas écrire sa configuration privée, et seule une mise à jour y remédie.
-    Seuls les trois ensemble valent PRETE.
+    Seuls les trois ensemble valent PRETE. Le témoin d'une pose en attente
+    vaut INCOMPLETE quoi qu'il y ait d'autre : l'installation s'est arrêtée
+    avant son dernier `make`, et l'environnement peut n'être qu'à moitié
+    construit.
     """
     texte = sortie if isinstance(sortie, str) else ""
     if JETON not in texte.split():
@@ -399,7 +480,8 @@ def lire_installation(code, sortie) -> str:
     lignes = [ligne.strip() for ligne in texte.split("\n")]
     if not any(ligne.startswith(f"{MARQUE} ") for ligne in lignes):
         return ABSENTE
-    if VENV not in lignes:
+    en_attente = any(ligne.split()[:1] == [EN_ATTENTE] for ligne in lignes)
+    if en_attente or VENV not in lignes:
         return INCOMPLETE
     if ECRIVAIN not in lignes:
         return TROP_ANCIENNE
@@ -439,6 +521,117 @@ def marqueurs_vus(sortie) -> list:
     return vus
 
 
+def _methode_du_temoin(texte) -> str:
+    """`COPIE` quand le témoin le dit, `CLONE` pour tout autre contenu : à
+    défaut de savoir, la reprise ne relance que les `make`, sans rien
+    pousser."""
+    return COPIE if texte.strip() == COPIE else CLONE
+
+
+def pose_en_attente(sortie) -> str:
+    """La méthode d'une pose inachevée que la sonde a vue, ou "".
+
+    Sans le jeton, "" : une sortie que la sonde n'a pas finie ne prouve
+    rien, et le chemin reste alors refusé comme MUET.
+    """
+    texte = sortie if isinstance(sortie, str) else ""
+    if JETON not in texte.split():
+        return ""
+    for ligne in texte.split("\n"):
+        morceaux = ligne.strip().split(None, 1)
+        if morceaux[:1] == [EN_ATTENTE]:
+            return _methode_du_temoin(morceaux[1] if len(morceaux) == 2 else "")
+    return ""
+
+
+def pose_en_attente_locale(path, *, lire=None) -> str:
+    """La même lecture du témoin, pour un chemin de cette machine.
+
+    `lire` rend le texte d'un fichier, ou lève `OSError` ; un témoin absent
+    ou illisible rend "".
+    """
+
+    def lire_defaut(chemin):
+        with open(chemin, encoding="utf-8") as fh:
+            return fh.read()
+
+    lire = lire_defaut if lire is None else lire
+    try:
+        texte = lire(os.path.join(os.path.expanduser(path), TEMOIN_POSE))
+    except OSError:
+        return ""
+    return _methode_du_temoin(texte.split("\n", 1)[0])
+
+
+def exclusions(source=".", *, lire=None) -> tuple:
+    """`EXCLUS`, plus un motif ancré par checkout de Google Repo de `source`.
+
+    Les chemins viennent de `LISTE_REPO`. Ceux qu'un motif de `EXCLUS` couvre
+    déjà — tout ce qui vit sous `odoo18.0/` — n'y sont pas répétés : la
+    commande affichée reste lisible. Sans liste lisible, rend `EXCLUS` seul.
+    `lire` rend le texte d'un fichier, ou lève `OSError` ; il s'injecte pour
+    qu'un test ne lise aucun fichier de la machine.
+    """
+
+    def lire_defaut(chemin):
+        with open(chemin, encoding="utf-8") as fh:
+            return fh.read()
+
+    lire = lire_defaut if lire is None else lire
+    try:
+        texte = lire(os.path.join(source, LISTE_REPO))
+    except OSError:
+        return EXCLUS
+    racines = [m[1:].rstrip("/") for m in EXCLUS if m.startswith("/")]
+    en_plus = []
+    for ligne in texte.splitlines():
+        chemin = ligne.strip().strip("/")
+        if not chemin or ".." in chemin.split("/"):
+            continue
+        tete = chemin.split("/", 1)[0]
+        if any(fnmatch.fnmatchcase(tete, r) for r in racines):
+            continue
+        motif = f"/{chemin}/"
+        if motif not in en_plus:
+            en_plus.append(motif)
+    return EXCLUS + tuple(en_plus)
+
+
+def prive_en_historique(sortie) -> list:
+    """Les fichiers de `private/` que l'historique de `.git` porte, hors de
+    `PRIVE_GENERIQUES` et des `.gitkeep`, triés et sans doublon.
+
+    `sortie` est ce que rend `HISTORIQUE_PRIVE` : un chemin par ligne, des
+    lignes vides entre les commits. Une liste vide dit que l'historique ne
+    porte que ce que le dépôt public versionne déjà.
+    """
+    vus = set()
+    for ligne in (sortie or "").split("\n"):
+        chemin = ligne.strip()
+        if not chemin.startswith("private/") or chemin in PRIVE_GENERIQUES:
+            continue
+        if os.path.basename(chemin) == ".gitkeep":
+            continue
+        vus.add(chemin)
+    return sorted(vus)
+
+
+def depot_copiable(source=".", *, isdir=None, islink=None) -> bool:
+    """Vrai quand le `.git` de `source` est un vrai répertoire.
+
+    Dans un worktree lié, `.git` est un FICHIER « gitdir: <chemin absolu> »
+    qui désigne le dépôt d'ICI : copié, il ne mène à rien chez une cible
+    distante, et une copie locale partagerait l'index et le HEAD du worktree
+    source. Un `.git` lien symbolique, celui d'un checkout de Google Repo,
+    mène de même hors de l'arbre. Dans les deux cas, l'installation n'aurait
+    pas de dépôt pour résoudre sa branche.
+    """
+    isdir = os.path.isdir if isdir is None else isdir
+    islink = os.path.islink if islink is None else islink
+    depot = os.path.join(source, ".git")
+    return isdir(depot) and not islink(depot)
+
+
 def etat_local(path, *, exists=None, listdir=None) -> str:
     """Le même verdict sans passer par un interpréteur, pour cette machine.
 
@@ -475,6 +668,10 @@ def bloc_clone(path, *, git_url, branche=BRANCHE_DEFAUT, cible_make=None) -> str
     temps de lire une commande et de retaper un chemin, et le shell est le
     seul des deux à s'exécuter là où l'écriture aura lieu.
 
+    Le témoin de pose s'écrit dès le clone fini, avant le premier `make` :
+    une installation qui échoue laisse un chemin que la sonde sait REPRENDRE.
+    Un clone échoué, lui, ne laisse rien — git retire ce qu'il a créé.
+
     Les suites sont groupées par accolades : « cmd && a; b » ne lie que le
     premier maillon, et b tournerait quand même après un clone échoué.
     """
@@ -488,69 +685,166 @@ def bloc_clone(path, *, git_url, branche=BRANCHE_DEFAUT, cible_make=None) -> str
         return clone
     return (
         f"{clone} && "
-        f'{{ cd "$p" && make install_os && make {shlex.quote(cible_make)}; }}'
+        f'{{ echo {CLONE} > "$p/{TEMOIN_POSE}" && '
+        f'cd "$p" && {_installer(cible_make)}; }}'
     )
 
 
-def bloc_copie(cible, *, source=".", cible_make) -> str:
+def bloc_copie(cible, *, source=".", cible_make, exclus=EXCLUS) -> str:
     """Le bloc shell qui recopie cet arbre chez la cible, puis y installe.
 
     La copie emporte `.git`, à la différence de `make ssh_push` : sans dépôt,
     l'installation s'arrête sur la résolution de la branche du manifeste.
-    Elle laisse en revanche `private/`, les environnements virtuels et les
-    sources d'Odoo, qui se reconstruisent ou ne sortent pas d'ici.
+    Elle laisse en revanche ce que nomme `exclus` — `EXCLUS`, ou ce que rend
+    `exclusions` —, qui se reconstruit ou ne sort pas d'ici.
 
     `--delete` n'y est pas : le chemin a déjà été jugé libre, et un
     effacement récursif n'a rien à faire dans une pose neuve.
 
     Trois temps, et non un seul : la garde est rejouée CHEZ la cible et y crée
-    le répertoire, puis rsync pousse, puis l'installation tourne là-bas. rsync
-    seul ne crée que le dernier segment du chemin, et ne vérifie rien.
+    le répertoire et le témoin de pose, puis rsync pousse, puis
+    l'installation tourne là-bas, avec un terminal (voir `bloc_distant`).
+    rsync seul ne crée que le dernier segment du chemin, et ne vérifie rien.
+    Les deux derniers temps sont ceux de `bloc_reprise`, sans sa garde : le
+    témoin vient de s'écrire.
     """
-    exclus = " ".join(f"--exclude={shlex.quote(m)}" for m in EXCLUS)
-    distant = shlex.quote(f"{cible.alias}:{_pente(cible.path)}")
-    prepare = f'{_garde_shell(cible.path)}; mkdir -p "$p"'
     return (
-        f"{bloc_distant(cible.alias, prepare)} && "
-        f"rsync -az {exclus} "
-        f"-e {shlex.quote('ssh -o BatchMode=yes')} "
-        f"{shlex.quote(_pente(source))} {distant} && "
-        f"{bloc_distant(cible.alias, _bloc_install(cible.path, cible_make))}"
+        f"{bloc_distant(cible.alias, _prepare_copie(cible.path))} && "
+        f"{_pousser_installer(cible, cible_make, source, exclus)}"
     )
 
 
-def bloc_local_copie(path, *, source=".", cible_make) -> str:
+def bloc_local_copie(path, *, source=".", cible_make, exclus=EXCLUS) -> str:
     """La même copie, mais vers un chemin de CETTE machine.
 
     rsync sert aussi en local : il honore les mêmes exclusions, là où `cp -a`
     emporterait les environnements virtuels et les sources d'Odoo.
     """
-    exclus = " ".join(f"--exclude={shlex.quote(m)}" for m in EXCLUS)
+    locale = Cible(handle="", alias="", path=path)
     return (
-        f"{_garde_shell(path)}; "
-        f'mkdir -p "$p" && '
-        f'rsync -a {exclus} {shlex.quote(_pente(source))} "$p"/ && '
-        f'{{ cd "$p" && make install_os && make {shlex.quote(cible_make)}; }}'
+        f"{_prepare_copie(path)} && "
+        f"{_pousser_installer(locale, cible_make, source, exclus)}"
     )
 
 
-def bloc_distant(alias, commande) -> str:
+def bloc_reprise(cible, *, cible_make, methode=CLONE, source=".", exclus=EXCLUS) -> str:
+    """Le bloc qui REPREND une pose dont le témoin est resté : il repousse
+    l'arbre d'une copie puis installe, ou installe seulement dans l'arbre
+    d'un clone.
+
+    Une copie reprise repousse l'arbre — rsync, sans `--delete`, complète ce
+    qui manque et n'efface rien —, un clone repris ne fait que les `make`.
+    Le témoin ne part qu'avec le dernier `make` réussi.
+
+    La garde de reprise est REJOUÉE chez la cible, avant toute écriture :
+    entre la sonde du menu et l'exécution, l'installation a pu finir
+    ailleurs, ou l'alias mener à une autre machine. Sans témoin, le bloc
+    imprime `GARDE_REPRISE` et sort en 3 sans rien pousser ni installer.
+    Pour un clone, garde et installation partagent une seule connexion.
+    """
+    garde = _garde_reprise(cible.path)
+    if methode != COPIE:
+        bloc = f'{garde}; cd "$p" && {_installer(cible_make)}'
+        if cible.alias:
+            return bloc_distant(cible.alias, bloc, terminal=True)
+        return bloc
+    if cible.alias:
+        garde = bloc_distant(cible.alias, garde)
+    return f"{garde} && {_pousser_installer(cible, cible_make, source, exclus)}"
+
+
+def _garde_reprise(path) -> str:
+    """Le fragment qui renonce quand le témoin de pose n'est plus là.
+
+    Pose `p` comme `_garde_shell`, et rend 0 quand le témoin est présent :
+    il s'enchaîne par `&&` comme par `;`.
+    """
+    return (
+        f"p={chemin_shell(path)}; "
+        f'if [ -e "$p/{TEMOIN_POSE}" ]; then :; else '
+        f'echo "{GARDE_REPRISE}"; exit 3; fi'
+    )
+
+
+def _pousser_installer(cible, cible_make, source, exclus) -> str:
+    """rsync pousse l'arbre de `source`, puis l'installation tourne chez la
+    cible, avec un terminal quand elle est distante (voir `bloc_distant`)."""
+    installer = f"cd {chemin_shell(cible.path)} && {_installer(cible_make)}"
+    if cible.alias:
+        installer = bloc_distant(cible.alias, installer, terminal=True)
+        vers = shlex.quote(f"{cible.alias}:{_pente(cible.path)}")
+        pousser = (
+            f"rsync -az {_options_exclus(exclus)} "
+            f"-e {shlex.quote('ssh -o BatchMode=yes')} "
+            f"{shlex.quote(_pente(source))} {vers}"
+        )
+    else:
+        pousser = (
+            f"rsync -a {_options_exclus(exclus)} "
+            f"{shlex.quote(_pente(source))} {chemin_shell(cible.path)}/"
+        )
+    return f"{pousser} && {{ {installer}; }}"
+
+
+def commande_sh(bloc) -> str:
+    """Le bloc enveloppé dans `sh -c`, cité une fois : la commande distante.
+
+    sshd fait lire la commande par l'interpréteur de CONNEXION du compte, qui
+    peut être fish ou tcsh : ni l'un ni l'autre ne lit `p=…; if [ … ]; then`.
+    Les trois lisent en revanche « sh -c '…' », et c'est alors `sh` qui lit
+    le bloc. La citation de `shlex.quote` n'emploie que des apostrophes et
+    des guillemets ; fish interprète une barre oblique inverse jusque dans
+    les apostrophes, et tcsh refuse un saut de ligne entre elles : les blocs
+    de ce module ne portent ni l'une ni l'autre.
+    """
+    return f"sh -c {shlex.quote(bloc)}"
+
+
+def bloc_distant(alias, commande, *, terminal=False) -> str:
     """La commande, à exécuter chez `alias`, citée en UN SEUL morceau.
 
     Sans la citation, l'interpréteur d'ici découperait la commande et ssh
-    n'en recevrait que le premier mot ; avec elle, c'est l'interpréteur de
-    là-bas qui la relit, une fois, ce que le bloc attend.
+    n'en recevrait que le premier mot ; avec elle, l'interpréteur de
+    connexion de là-bas lit « sh -c '…' » (voir `commande_sh`), et `sh`
+    relit le bloc une fois, ce que le bloc attend.
 
-    `BatchMode` refuse toute question : un hôte qui demanderait un mot de
-    passe bloquerait sur une invite que personne ne voit venir.
+    `BatchMode` refuse toute question À SSH : un hôte qui demanderait un mot
+    de passe de connexion bloquerait sur une invite que personne ne voit
+    venir. `terminal` ajoute `-t` pour l'installation : `make install_os`
+    appelle sudo, qui sans terminal ne peut pas demander son mot de passe et
+    échoue. Avec `-t`, l'invite de sudo arrive à l'écran de l'opérateur,
+    comme pour une pose locale.
     """
-    return f"ssh -o BatchMode=yes {shlex.quote(alias)} {shlex.quote(commande)}"
-
-
-def _bloc_install(path, cible_make) -> str:
-    """Les deux `make` de l'installation, dans le chemin posé."""
+    option = " -t" if terminal else ""
     return (
-        f"cd {chemin_shell(path)} && make install_os && make {shlex.quote(cible_make)}"
+        f"ssh -o BatchMode=yes{option} {shlex.quote(alias)} "
+        f"{shlex.quote(commande_sh(commande))}"
+    )
+
+
+def _prepare_copie(path) -> str:
+    """La garde, puis le répertoire et le témoin de pose, avant tout rsync.
+
+    Le témoin s'écrit AVANT la copie : une copie interrompue laisse elle
+    aussi un chemin que la sonde sait reprendre. rsync fusionne ensuite le
+    `.git` d'ici dans ce `.git` sans effacer le témoin.
+    """
+    return (
+        f'{_garde_shell(path)}; mkdir -p "$p/.git" && echo {COPIE} > "$p/{TEMOIN_POSE}"'
+    )
+
+
+def _options_exclus(exclus) -> str:
+    """Les motifs en options `--exclude=`, chacun cité pour l'interpréteur."""
+    return " ".join(f"--exclude={shlex.quote(m)}" for m in exclus)
+
+
+def _installer(cible_make) -> str:
+    """Les deux `make` de l'installation, lancés dans l'arbre posé, puis le
+    retrait du témoin de pose, qui n'a lieu qu'après leur succès."""
+    return (
+        f"make install_os && make {shlex.quote(cible_make)} && "
+        f"rm -f {shlex.quote(TEMOIN_POSE)}"
     )
 
 

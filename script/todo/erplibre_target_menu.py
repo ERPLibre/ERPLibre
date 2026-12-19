@@ -39,20 +39,30 @@ class ErplibreTargetMenuMixin:
 
         Le chemin visé doit être libre : une installation déjà là se
         réinstalle par `SSH (hôte distant) › SSH - Installer ERPLibre`, qui
-        travaille dans un checkout existant.
+        travaille dans un checkout existant. Seule exception, un arbre que
+        porte encore le témoin d'une pose inachevée : il est à nous, et
+        `_deploy_reprendre` y relance l'installation.
         """
         cible = self._deploy_cible()
         if cible is None:
             return
         # La sonde AVANT la méthode : le verdict ne dépend pas d'elle, et un
         # chemin occupé refuse alors sans avoir fait répondre à trois écrans.
-        if not self._deploy_libre(cible):
+        verdict, en_attente = self._deploy_libre(cible)
+        if verdict == erplibre_target.EN_ATTENTE:
+            self._deploy_reprendre(cible, en_attente)
+            return
+        if verdict != erplibre_target.LIBRE:
             return
         methode = self._deploy_methode()
         if methode is None:
             return
+        if methode[0] == "copie" and not self._deploy_copiable():
+            return
         commande = self._deploy_commande(cible, methode)
         print(f"{t('Will execute:')} {commande}")
+        if methode[0] == "copie":
+            self._deploy_non_envoye()
         # L'invite nomme ce qui va réellement se faire : un clone seul
         # n'installe rien.
         if methode[0] == "clone_seul":
@@ -73,10 +83,49 @@ class ErplibreTargetMenuMixin:
         # La garde rejouée dans le bloc sort en 3, une pose ratée sort
         # autrement : aucun des deux ne laisse une installation prête.
         if code:
-            print(f"⛔ {t('The install failed.')}")
+            self._deploy_echec(cible, code)
             return
+        self._deploy_fini(cible, clone_seul=methode[0] == "clone_seul")
+
+    def _deploy_temoin_reste(self, cible):
+        """Vrai quand le chemin porte encore le témoin d'une pose inachevée,
+        relu par la même sonde ; une sonde muette rend faux."""
+        if cible.alias:
+            _, sortie, _ = self._cible_executer(
+                cible, erplibre_target.sonde_shell(cible.path), delai=32
+            )
+            return bool(erplibre_target.pose_en_attente(sortie))
+        return bool(erplibre_target.pose_en_attente_locale(cible.path))
+
+    def _deploy_echec(self, cible, code, reprise=False):
+        """Dit l'échec d'une pose ou d'une reprise, d'après le chemin RELU.
+
+        Le code de sortie ne suffit pas : un clone raté ne laisse rien, une
+        connexion refusée non plus, et rsync sort lui aussi en 3. La façon
+        de reprendre ne s'affiche donc que si le témoin est encore là. Une
+        reprise sortie en 3 sans témoin est sa garde qui a renoncé : rien
+        n'a été poussé ni installé.
+        """
+        reste = self._deploy_temoin_reste(cible)
+        if reprise and code == 3 and not reste:
+            avis = t(
+                "The path no longer carries an unfinished deploy — nothing was sent:"
+            )
+            print(f"⛔ {avis} {cible.path}")
+            return
+        print(f"⛔ {t('The install failed.')}")
+        if reste:
+            print(
+                t(
+                    "The tree stays there: run this menu again on the same path"
+                    " to resume the install."
+                )
+            )
+
+    def _deploy_fini(self, cible, clone_seul=False):
+        """Ce qui s'affiche après une pose réussie, ou une reprise."""
         print(f"✅ {erplibre_target.resume(cible)}")
-        if methode[0] == "clone_seul":
+        if clone_seul:
             print(t("Cloned only — the install remains to run there."))
             return
         # La configuration IA ne suit pas la pose : elle se copie, une fois
@@ -87,6 +136,108 @@ class ErplibreTargetMenuMixin:
                 " Copy this AI configuration to another installation."
             )
         )
+
+    def _deploy_copiable(self):
+        """Vrai quand ce checkout peut être copié ; sinon le dit.
+
+        Un worktree lié n'a qu'un fichier `.git` qui désigne le dépôt d'ici :
+        copié, il ne mène à rien, et rien n'a encore été écrit.
+        """
+        if erplibre_target.depot_copiable("."):
+            return True
+        avis = t(
+            "This checkout has no .git directory of its own (linked git"
+            " worktree): its copy would point to a repository of this"
+            " machine. Clone from git, or copy from the main checkout."
+        )
+        print(f"⛔ {avis}")
+        return False
+
+    def _deploy_non_envoye(self):
+        """Ce que la copie n'envoie pas, en clair : la commande le porte en
+        options de rsync, que personne ne relit motif par motif.
+
+        Puis ce qu'elle envoie malgré `EXCLUS` : `.git` part avec toutes ses
+        branches et tout son historique, et un fichier commité sous
+        `private/` y reste lisible, même retiré de l'arbre de travail. Le
+        nombre de ces fichiers, hors de ceux que le dépôt public versionne,
+        se lit par `HISTORIQUE_PRIVE` ; un git qui ne répond pas laisse
+        l'avertissement général seul. L'avis précède le chemin à retaper,
+        qui vaut confirmation.
+        """
+        print(
+            f"{t('Not sent by the copy:')} {', '.join(erplibre_target.exclusions('.'))}"
+        )
+        print(
+            t(
+                "Sent with .git: every branch and the whole history, including"
+                " what was ever committed under private/."
+            )
+        )
+        try:
+            res = subprocess.run(
+                list(erplibre_target.HISTORIQUE_PRIVE),
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+        except (OSError, subprocess.SubprocessError):
+            return
+        if res.returncode:
+            return
+        prives = erplibre_target.prive_en_historique(res.stdout)
+        if prives:
+            avis = t(
+                "file(s) committed under private/ are in the history of .git and"
+                " reach the target with it. Clone from git to send none of them."
+            )
+            print(f"⚠ {len(prives)} {avis}")
+
+    def _deploy_reprendre(self, cible, methode):
+        """Reprendre la pose inachevée dont le témoin porte `methode`.
+
+        Rien n'est recloné : l'arbre est déjà là. Une copie reprise le
+        repousse d'ici, rsync complétant ce qu'une copie coupée a laissé, et
+        un clone repris ne relance que l'installation, qui a pu échouer sur
+        sudo, le réseau ou une dépendance. Le chemin se retape comme pour
+        une pose, et le témoin ne part qu'avec le dernier `make` réussi : une
+        reprise ratée se reprend à son tour.
+        """
+        avis = t(
+            "A previous deploy stopped before the end of its install — its"
+            " tree is kept:"
+        )
+        print(f"⚠ {avis} {cible.path}")
+        copie = methode == erplibre_target.COPIE
+        if copie and not self._deploy_copiable():
+            return
+        commande = erplibre_target.bloc_reprise(
+            cible,
+            cible_make=self.ERPLIBRE_ODOO_TARGET,
+            methode=methode,
+            exclus=erplibre_target.exclusions(".") if copie else (),
+        )
+        print(f"{t('Will execute:')} {commande}")
+        if copie:
+            self._deploy_non_envoye()
+        try:
+            frappe = click.prompt(
+                t("Type the target path in full to resume the install there:"),
+                prompt_suffix=" ",
+            ).strip()
+        except (KeyboardInterrupt, click.exceptions.Abort):
+            print()
+            return
+        if frappe != cible.path:
+            print(t("Destination not retyped — nothing was sent."))
+            return
+        code = self.execute.exec_command_live(
+            commande, source_erplibre=False, single_source_erplibre=True
+        )
+        if code:
+            self._deploy_echec(cible, code, reprise=True)
+            return
+        self._deploy_fini(cible)
 
     def _deploy_cible(self):
         """Où poser : un chemin d'ici, ou un hôte de ~/.ssh/config.
@@ -218,7 +369,12 @@ class ErplibreTargetMenuMixin:
         return None
 
     def _deploy_libre(self, cible):
-        """Vrai quand le chemin est libre. Sonde AVANT toute écriture.
+        """Le verdict du chemin, sondé AVANT toute écriture.
+
+        Rend (verdict, méthode) : `erplibre_target.LIBRE`,
+        `erplibre_target.EN_ATTENTE` pour l'arbre d'une pose inachevée, avec
+        la méthode que porte son témoin, ou "" après avoir dit pourquoi le
+        chemin est refusé. La méthode ne vaut que pour EN_ATTENTE.
 
         Ce qui n'a pas été lu compte pour occupé : une sortie vide se produit
         aussi bien sur un hôte injoignable que sur une clé refusée, et aucun
@@ -230,33 +386,38 @@ class ErplibreTargetMenuMixin:
             )
             etat = erplibre_target.lire_sonde(code, sortie)
             vus = erplibre_target.marqueurs_vus(sortie)
+            en_attente = erplibre_target.pose_en_attente(sortie)
         else:
             etat = erplibre_target.etat_local(cible.path)
             vus = []
+            en_attente = erplibre_target.pose_en_attente_locale(cible.path)
         if etat == erplibre_target.LIBRE:
-            return True
+            return erplibre_target.LIBRE, ""
         if etat == erplibre_target.MUET:
             avis = t("The probe said nothing — the path counts as occupied:")
             print(f"⛔ {avis} {cible.path}")
-            return False
+            return "", ""
+        if etat == erplibre_target.ERPLIBRE and en_attente:
+            return erplibre_target.EN_ATTENTE, en_attente
         if etat == erplibre_target.ERPLIBRE:
             trace = f" ({', '.join(vus)})" if vus else ""
             print(
                 f"⛔ {t('An ERPLibre is already there — nothing was touched:')}"
                 f" {cible.path}{trace}"
             )
-            return False
+            return "", ""
         print(
             f"⛔ {t('Something is already there — nothing was touched:')} {cible.path}"
         )
-        return False
+        return "", ""
 
     def _deploy_commande(self, cible, methode):
         """Le bloc shell qui posera l'installation.
 
         La copie vers un hôte distant part d'ICI : rsync pousse l'arbre, puis
         ssh lance l'installation là-bas. Le clone, avec ou sans installation,
-        tourne entièrement chez la cible.
+        tourne entièrement chez la cible, avec un terminal quand il installe :
+        sudo doit pouvoir y demander son mot de passe.
         """
         genre, branche = methode
         make = self.ERPLIBRE_ODOO_TARGET
@@ -268,11 +429,16 @@ class ErplibreTargetMenuMixin:
                 cible_make=make if genre == "clone" else None,
             )
             if cible.alias:
-                return erplibre_target.bloc_distant(cible.alias, bloc)
+                return erplibre_target.bloc_distant(
+                    cible.alias, bloc, terminal=genre == "clone"
+                )
             return bloc
+        exclus = erplibre_target.exclusions(".")
         if cible.alias:
-            return erplibre_target.bloc_copie(cible, cible_make=make)
-        return erplibre_target.bloc_local_copie(cible.path, cible_make=make)
+            return erplibre_target.bloc_copie(cible, cible_make=make, exclus=exclus)
+        return erplibre_target.bloc_local_copie(
+            cible.path, cible_make=make, exclus=exclus
+        )
 
     def _cible_executer(self, cible, bloc, entree="", delai=120):
         """(code, sortie, erreur) d'un bloc exécuté chez la cible.
@@ -284,8 +450,9 @@ class ErplibreTargetMenuMixin:
 
         `BatchMode` refuse toute question : un hôte qui demanderait un mot de
         passe bloquerait le menu sur une invite que personne ne voit venir.
-        La commande part en UN SEUL argument, que l'interpréteur de là-bas
-        relit une fois et une seule.
+        La commande part en UN SEUL argument, « sh -c '<bloc>' », que
+        l'interpréteur de connexion de là-bas relit une fois : c'est `sh` qui
+        lit le bloc, même chez un compte dont le shell est fish ou tcsh.
 
         La sortie STANDARD et l'erreur sont rendues séparément. Un
         avertissement de ssh — clé d'hôte apprise, bannière — sort sur
@@ -302,7 +469,7 @@ class ErplibreTargetMenuMixin:
                 "-o",
                 f"ConnectTimeout={CONNEXION_SSH}",
                 cible.alias,
-                bloc,
+                erplibre_target.commande_sh(bloc),
             ]
         else:
             argv = ["bash", "-c", bloc]
