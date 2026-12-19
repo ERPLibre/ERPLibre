@@ -17,7 +17,7 @@ class LesLignesDeCommande(unittest.TestCase):
     def test_tout_lancement_laisse_les_commits_a_l_operateur(self):
         for argv in (
             A.argv_lancer("aider"),
-            A.argv_question("aider", "pourquoi ?"),
+            A.argv_question("aider", "/chemin-invente/question.txt"),
         ):
             with self.subTest(argv=argv):
                 self.assertIn("--no-auto-commits", argv)
@@ -26,10 +26,31 @@ class LesLignesDeCommande(unittest.TestCase):
                 self.assertIn("--no-analytics", argv)
 
     def test_une_question_ne_modifie_rien_et_ne_recharge_rien(self):
-        argv = A.argv_question("aider", "que fait ce module ?")
+        argv = A.argv_question("aider", "/chemin-invente/question.txt")
         self.assertEqual(["--chat-mode", "ask"], argv[argv.index("--chat-mode") :][:2])
         self.assertIn("--no-restore-chat-history", argv)
-        self.assertEqual("que fait ce module ?", argv[argv.index("--message") + 1])
+        self.assertEqual(
+            "/chemin-invente/question.txt", argv[argv.index("--message-file") + 1]
+        )
+        self.assertNotIn("--message", argv)
+
+    def test_la_question_part_par_un_fichier_prive_retire_apres(self):
+        """Une ligne de commande se lit dans /proc par tout compte de la
+        machine : la question n'y paraît jamais."""
+        with tempfile.TemporaryDirectory() as dossier:
+            with A.question_en_fichier("question inventée ?", dossier=dossier) as f:
+                self.assertEqual(0o600, os.stat(f).st_mode & 0o777)
+                with open(f, encoding="utf-8") as fichier:
+                    self.assertEqual("question inventée ?", fichier.read())
+                self.assertNotIn("question inventée ?", A.argv_question("aider", f))
+            self.assertFalse(os.path.exists(f))
+
+    def test_le_fichier_part_meme_sur_une_interruption(self):
+        with tempfile.TemporaryDirectory() as dossier:
+            with self.assertRaises(KeyboardInterrupt):
+                with A.question_en_fichier("q", dossier=dossier) as f:
+                    raise KeyboardInterrupt
+            self.assertFalse(os.path.exists(f))
 
     def test_le_branchement_route_le_modele_vers_la_base(self):
         arguments, env = A.branchement("http://192.0.2.7:8000/v1", "qwen")

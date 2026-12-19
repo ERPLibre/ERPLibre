@@ -5346,7 +5346,30 @@ class AiderSousAgents(unittest.TestCase):
         )
         ((argv, _),) = lances
         self.assertEqual("ask", argv[argv.index("--chat-mode") + 1])
-        self.assertEqual("que fait todo.py ?", argv[argv.index("--message") + 1])
+        self.assertNotIn("que fait todo.py ?", argv)
+        self.assertIn("--message-file", argv)
+
+    def test_la_question_est_dans_le_fichier_pendant_le_lancement(self):
+        """Lu PENDANT qu'Aider tourne, et parti après."""
+        from script.todo.todo import TODO
+
+        vu = {}
+
+        def lancer(argv, env=None):
+            vu["chemin"] = argv[argv.index("--message-file") + 1]
+            with open(vu["chemin"], encoding="utf-8") as fichier:
+                vu["texte"] = fichier.read()
+
+        todo = TODO()
+        todo._llm_state()["serveur"] = self._serveur()
+        with (
+            patch.object(TODO, "_harnais_lancer", staticmethod(lancer)),
+            patch.object(TODO, "_aider_branche", lambda self: ([], {})),
+            patch("click.prompt", return_value="que fait todo.py ?"),
+        ):
+            todo._aider_question()
+        self.assertEqual("que fait todo.py ?", vu["texte"])
+        self.assertFalse(os.path.exists(vu["chemin"]))
 
     def test_une_question_vide_ne_lance_rien(self):
         lances, _ = self._lancer("_aider_question", self._serveur(), reponses=[""])

@@ -1117,7 +1117,8 @@ class AssistantMenuMixin:
         if branche is None:
             return
         arguments, env = branche
-        self._harnais_lancer(aider.argv_question("aider", question, arguments), env)
+        with aider.question_en_fichier(question) as fichier:
+            self._harnais_lancer(aider.argv_question("aider", fichier, arguments), env)
 
     def _aider_historique(self):
         """Les dernières lignes de l'historique d'Aider dans ce dépôt."""

@@ -2,7 +2,8 @@
 # © 2026 TechnoLibre (http://www.technolibre.ca)
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
 """L'adaptateur d'Aider : les lignes de commande qu'on lui passe, et son
-historique. PUR, sauf `historique` qui lit un fichier.
+historique. PUR, sauf `historique` qui lit un fichier et
+`question_en_fichier` qui en écrit un, temporaire.
 
 Aider n'a pas de répertoire de séances : il écrit son historique dans le
 dépôt où on le lance, en `.aider.chat.history.md`. Lancé ici, c'est la
@@ -20,7 +21,9 @@ Quatre options valent pour tout lancement :
   qui ne soit pas demandée, et aucune question d'adhésion au démarrage.
 """
 
+import contextlib
 import os
+import tempfile
 
 HISTORIQUE = ".aider.chat.history.md"
 
@@ -68,12 +71,17 @@ def argv_lancer(binaire: str, branche=()) -> list[str]:
     return [binaire, *COMMUNES, *branche]
 
 
-def argv_question(binaire: str, question: str, branche=()) -> list[str]:
+def argv_question(binaire: str, fichier_question: str, branche=()) -> list[str]:
     """Une question, une réponse, puis Aider rend la main.
 
     Le mode `ask` répond sans modifier aucun fichier : c'est ce qui en fait
     une question et non une consigne. L'historique de la séance précédente
     n'est pas rechargé, si bien que la réponse ne dépend que de la question.
+
+    La question arrive par `--message-file`, jamais en argument : une ligne
+    de commande se lit dans /proc par tout compte de la machine tant
+    qu'Aider tourne. `fichier_question` est le chemin que rend
+    `question_en_fichier`.
     """
     return [
         binaire,
@@ -82,9 +90,30 @@ def argv_question(binaire: str, question: str, branche=()) -> list[str]:
         "--chat-mode",
         "ask",
         "--no-restore-chat-history",
-        "--message",
-        question,
+        "--message-file",
+        fichier_question,
     ]
+
+
+@contextlib.contextmanager
+def question_en_fichier(question: str, *, dossier=None):
+    """Le chemin d'un fichier qui porte `question`, retiré à la sortie.
+
+    `mkstemp` crée le fichier en 0600 et sous un nom imprévisible : seul le
+    compte qui lance Aider le lit, et aucun autre ne peut le préparer à
+    l'avance. Le fichier part à la sortie du bloc, qu'Aider ait réussi,
+    échoué ou été interrompu.
+    """
+    descripteur, chemin = tempfile.mkstemp(
+        prefix="aider-question-", suffix=".txt", dir=dossier
+    )
+    try:
+        with os.fdopen(descripteur, "w", encoding="utf-8") as fichier:
+            fichier.write(question)
+        yield chemin
+    finally:
+        with contextlib.suppress(OSError):
+            os.unlink(chemin)
 
 
 def historique(repertoire: str, *, lignes: int = 40):
