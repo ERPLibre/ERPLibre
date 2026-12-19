@@ -2187,6 +2187,12 @@ class LaPurgeDesServeursMuets(unittest.TestCase):
                     "restants", list(restants)
                 ),
             ),
+            # Le registre relu après la purge est celui que le test a sauvé,
+            # jamais celui du checkout qui lance la suite.
+            patch(
+                "script.todo.assistant.servers.load",
+                side_effect=lambda **kw: list(gardes.get("restants", [])),
+            ),
             patch(
                 "builtins.print",
                 side_effect=lambda *a, **k: sorti.append(" ".join(map(str, a))),
@@ -2345,9 +2351,16 @@ class LaPurgeDesServeursMuets(unittest.TestCase):
         """Il n'a pas été sondé : rien ne dit qu'il est muet."""
         from dataclasses import replace
 
+        from script.todo.assistant import servers as llm_servers
+
         courant = replace(self._serveurs()[0], host="127.0.0.1", port=11434)
-        self._purger({("198.51.100.2", 8080)}, courant=courant)
-        self.assertIs(courant, self.todo._llm_state()["serveur"])
+        restants, _, _ = self._purger({("198.51.100.2", 8080)}, courant=courant)
+        en_usage = self.todo._llm_state()["serveur"]
+        self.assertEqual(replace(courant, handle=en_usage.handle), en_usage)
+        # Sa poignée désignait une fiche du registre qui n'est pas lui : elle
+        # ne lui reste pas, sans quoi /model réécrirait cette autre fiche.
+        self.assertEqual(llm_servers.UNASSIGNED_HANDLE, en_usage.handle)
+        self.assertNotIn(en_usage.handle, [s.handle for s in restants or []])
 
     def test_l_entree_suit_supprimer_dans_la_liste_des_serveurs(self):
         from script.todo.assistant import servers as llm_servers
