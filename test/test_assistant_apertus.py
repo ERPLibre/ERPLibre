@@ -90,15 +90,23 @@ def toutes_les_commandes():
     Rend un ensemble : les quatre moteurs partagent des étapes identiques,
     et `bash -n` sur un doublon ne prouve rien de plus.
     """
-    vues = set()
+    vues = {apertus.pose_cle()}
     for moteur in apertus.MOTEURS:
+        for cle in (False, True):
+            vues.add(apertus.sonde_modeles(moteur, 8000, cle))
         for modele in apertus.MODELES:
             for cible in (CIBLE_LOCALE, CIBLE_SSH):
-                liste = apertus.etapes(moteur, modele, cible)
+                liste = []
+                for ecoute in (apertus.ECOUTE_LOCALE, apertus.ECOUTE_RESEAU):
+                    for cle in (False, True):
+                        liste += apertus.etapes(
+                            moteur, modele, cible, ecoute=ecoute, cle=cle
+                        )
                 for lance in (False, True):
-                    liste += apertus.desinstaller(
-                        moteur, modele, cible, service_lance=lance
-                    )
+                    for cle in (False, True):
+                        liste += apertus.desinstaller(
+                            moteur, modele, cible, service_lance=lance, cle=cle
+                        )
                 for etape in liste:
                     vues.add(etape.commande)
                     if etape.deja_fait:
@@ -403,6 +411,112 @@ class LeTexteDesCommandes(unittest.TestCase):
         for rang, etape in enumerate(liste, 1):
             self.assertIn(f"{rang}. {etape.cle}", lignes[rang - 1])
             self.assertIn(etape.commande, lignes[rang - 1])
+
+
+class LEcouteEtLaCle(unittest.TestCase):
+    """Où le moteur écoute, et la clé qui le protège : ce que le plan passe
+    à chaque moteur."""
+
+    def _service(self, moteur, **kw):
+        return etape_de(apertus.etapes(moteur, "8b-q4", CIBLE_LOCALE, **kw), "service")
+
+    def test_chaque_moteur_qui_prend_une_adresse_recoit_la_boucle_locale(self):
+        """vLLM et LocalAI écoutent sur toutes les interfaces sans option :
+        le défaut du plan est la boucle locale, pour tous."""
+        attendu = {
+            "vllm": "--host 127.0.0.1",
+            "llamacpp": "--host 127.0.0.1",
+            "mlx": "--host 127.0.0.1",
+            "localai": "--address 127.0.0.1:8080",
+        }
+        for moteur, option in attendu.items():
+            with self.subTest(moteur=moteur):
+                self.assertIn(option, self._service(moteur).commande)
+
+    def test_le_reseau_se_demande_moteur_par_moteur(self):
+        attendu = {
+            "vllm": "--host 0.0.0.0",
+            "llamacpp": "--host 0.0.0.0",
+            "mlx": "--host 0.0.0.0",
+            "localai": "--address 0.0.0.0:8080",
+        }
+        for moteur, option in attendu.items():
+            with self.subTest(moteur=moteur):
+                commande = self._service(moteur, ecoute=apertus.ECOUTE_RESEAU).commande
+                self.assertIn(option, commande)
+                self.assertNotIn(option.replace("0.0.0.0", "127.0.0.1"), commande)
+
+    def test_ollama_garde_l_ecoute_de_son_service(self):
+        locale = self._service("ollama").commande
+        reseau = self._service("ollama", ecoute=apertus.ECOUTE_RESEAU).commande
+        self.assertEqual(locale, reseau)
+        self.assertNotIn("0.0.0.0", reseau)
+
+    def test_une_ecoute_illisible_revient_a_la_boucle_locale(self):
+        self.assertEqual(apertus.ECOUTE_LOCALE, apertus.ecoute_lue(None))
+        self.assertEqual(apertus.ECOUTE_LOCALE, apertus.ecoute_lue("10.0.0.0"))
+        self.assertEqual(apertus.ECOUTE_RESEAU, apertus.ecoute_lue("0.0.0.0"))
+        commande = self._service("vllm", ecoute="; rm -rf ~").commande
+        self.assertIn("--host 127.0.0.1", commande)
+
+    def test_la_cle_se_verifie_juste_avant_le_service(self):
+        for moteur in ("vllm", "llamacpp", "localai"):
+            with self.subTest(moteur=moteur):
+                cles = [
+                    e.cle
+                    for e in apertus.etapes(moteur, "8b-q4", CIBLE_LOCALE, cle=True)
+                ]
+                self.assertEqual(cles.index("version") + 1, cles.index("cle"))
+                self.assertLess(cles.index("cle"), cles.index("service"))
+
+    def test_un_moteur_sans_cle_ignore_la_demande(self):
+        for moteur in ("ollama", "mlx"):
+            with self.subTest(moteur=moteur):
+                self.assertEqual(
+                    apertus.etapes(moteur, "8b-q4", CIBLE_LOCALE),
+                    apertus.etapes(moteur, "8b-q4", CIBLE_LOCALE, cle=True),
+                )
+
+    def test_chaque_sonde_d_un_moteur_protege_presente_l_entete(self):
+        for moteur in ("vllm", "llamacpp", "localai"):
+            liste = apertus.etapes(moteur, "8b-q4", CIBLE_LOCALE, cle=True)
+            for etape in liste:
+                if etape.cle == "paquet":
+                    # Les installateurs amont ne reçoivent jamais la clé.
+                    self.assertNotIn(apertus.FICHIER_ENTETE, etape.commande)
+                    continue
+                for commande in (etape.commande, etape.deja_fait):
+                    for appel in re.findall(r"curl [^|;&]*127\.0\.0\.1", commande):
+                        with self.subTest(moteur=moteur, etape=etape.cle):
+                            self.assertIn("-H @", appel)
+
+    def test_la_desinstallation_retire_les_fichiers_de_la_cle(self):
+        sans = apertus.desinstaller("vllm", "8b-q4", CIBLE_LOCALE)
+        avec = apertus.desinstaller("vllm", "8b-q4", CIBLE_LOCALE, cle=True)
+        self.assertEqual(["arret"], [e.cle for e in sans])
+        self.assertEqual(["arret", "cle"], [e.cle for e in avec])
+        self.assertIn(apertus.FICHIER_ENTETE, avec[-1].commande)
+
+    def test_a_pose_compte_l_etape_de_la_cle(self):
+        """Avec la clé, le service est une étape plus loin : le rang noté au
+        journal se lit dans SA liste."""
+        cles = [e.cle for e in apertus.etapes("vllm", "8b-q4", CIBLE_LOCALE, cle=True)]
+        # Toutes les étapes avant la clé sont faites : la clé est atteinte,
+        # pas encore le service. Sans clé, ce même rang est le service.
+        rang = cles.index("cle")
+        etat = {"moteur": "vllm", "modele": "8b-q4", "etape_faite": rang}
+        self.assertFalse(apertus.a_pose({**etat, "cle": "Apertus invente"}))
+        self.assertTrue(apertus.a_pose(etat))
+
+    def test_la_sonde_distante_lit_le_catalogue(self):
+        commande = apertus.sonde_modeles("ollama", 11434)
+        self.assertIn("http://127.0.0.1:11434/v1/models", commande)
+        self.assertIn("-H @", apertus.sonde_modeles("vllm", 8000, cle=True))
+        sortie = json.dumps({"data": [{"id": "a"}, {"id": "b"}, {"id": "a"}]})
+        self.assertEqual(["a", "b"], apertus.modeles_lus("bruit\n" + sortie))
+        self.assertIsNone(apertus.modeles_lus(""))
+        self.assertIsNone(apertus.modeles_lus("<html>"))
+        self.assertIsNone(apertus.modeles_lus('{"data": 3}'))
 
 
 class LEnrobage(unittest.TestCase):
@@ -779,10 +893,12 @@ class RienDIdentifiant(unittest.TestCase):
             yield module.__name__, Path(module.__file__).read_text(encoding="utf-8")
 
     def test_la_seule_adresse_est_la_boucle_locale(self):
+        """La boucle locale, et le joker qui désigne toutes les interfaces
+        de la cible : ni l'un ni l'autre ne nomme une machine."""
         for nom, source in self._sources():
             with self.subTest(module=nom):
                 trouvees = set(self.ADRESSE.findall(source))
-                self.assertLessEqual(trouvees, {"127.0.0.1"}, trouvees)
+                self.assertLessEqual(trouvees, {"127.0.0.1", "0.0.0.0"}, trouvees)
 
     def test_aucun_courriel_ni_chemin_de_compte(self):
         for nom, source in self._sources():
@@ -1396,8 +1512,77 @@ class LeMoteurVllm(unittest.TestCase):
         code, sortie = self._lance(self._etape("service").commande)
         self.assertEqual(0, code, sortie)
         traces = self._traces(attendre="vllm serve")
-        self.assertIn(f"vllm serve {self.ref} --port 8000 --max-model-len", traces)
+        self.assertIn(
+            f"vllm serve {self.ref} --port 8000 --host 127.0.0.1 --max-model-len",
+            traces,
+        )
         self.assertNotIn("--gpu-memory-utilization", traces)
+
+    def _poser_cle(self, cle):
+        fini = subprocess.run(
+            ["/bin/sh", "-c", apertus.pose_cle()],
+            input=cle,
+            env={"HOME": str(self.maison), "PATH": str(self.bin)},
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        return fini.returncode
+
+    def test_la_cle_se_pose_par_l_entree_standard_en_0600(self):
+        self.assertEqual(0, self._poser_cle("cle-inventee-1234"))
+        brut = self.maison / apertus.FICHIER_CLE
+        entete = self.maison / apertus.FICHIER_ENTETE
+        self.assertEqual("cle-inventee-1234", brut.read_text(encoding="utf-8"))
+        self.assertEqual(
+            "Authorization: Bearer cle-inventee-1234\n",
+            entete.read_text(encoding="utf-8"),
+        )
+        for fichier in (brut, entete):
+            self.assertEqual(0o600, fichier.stat().st_mode & 0o777)
+        self.assertNotIn("cle-inventee", apertus.pose_cle())
+
+    def test_une_cle_vide_n_ecrit_rien(self):
+        self.assertNotEqual(0, self._poser_cle(""))
+        self.assertFalse((self.maison / apertus.FICHIER_CLE).exists())
+
+    def test_le_service_protege_lit_sa_cle_dans_l_environnement(self):
+        """La clé passe par `VLLM_API_KEY`, jamais par la ligne de commande,
+        et chaque sonde présente l'en-tête du compte."""
+        self._faux(
+            self.maison / ".venv.vllm" / "bin",
+            "vllm",
+            f'echo "vllm $* env=$VLLM_API_KEY" >> {self.traces}\nexit 0',
+        )
+        self.assertEqual(0, self._poser_cle("cle-inventee-5678"))
+        liste = apertus.etapes(
+            "vllm", "8b-q4", CIBLE_LOCALE, ecoute=apertus.ECOUTE_RESEAU, cle=True
+        )
+        code, sortie = self._lance(etape_de(liste, "cle").commande)
+        self.assertEqual(0, code, sortie)
+        service = etape_de(liste, "service")
+        self.assertNotIn("cle-inventee", service.commande)
+        code, sortie = self._lance(service.commande)
+        self.assertEqual(0, code, sortie)
+        traces = self._traces(attendre="vllm serve")
+        self.assertIn("--host 0.0.0.0", traces)
+        self.assertIn("env=cle-inventee-5678", traces)
+        (ligne,) = [x for x in traces.splitlines() if x.startswith("vllm serve")]
+        self.assertNotIn("cle-inventee", ligne.split(" env=")[0])
+        entete = f"-H @{self.maison}/{apertus.FICHIER_ENTETE}"
+        for curl in [x for x in traces.splitlines() if x.startswith("curl")]:
+            self.assertIn(entete, curl)
+
+    def test_sans_fichier_de_cle_le_service_ne_part_pas(self):
+        """Un fichier de clé absent laisserait partir un moteur ouvert à qui
+        le joint : le service s'arrête sous sa marque."""
+        self._vllm(self.maison / ".venv.vllm" / "bin")
+        liste = apertus.etapes("vllm", "8b-q4", CIBLE_LOCALE, cle=True)
+        self.assertNotEqual(0, self._lance(etape_de(liste, "cle").commande)[0])
+        code, sortie = self._lance(etape_de(liste, "service").commande)
+        self.assertEqual(1, code, sortie)
+        self.assertIn(apertus.MARQUE_CLE, sortie)
+        self.assertNotIn("vllm serve", self._traces())
 
     def test_un_port_servi_par_un_autre_modele_ne_saute_pas_le_service(self):
         self._vllm(self.maison / ".venv.vllm" / "bin")
@@ -1571,6 +1756,13 @@ class LeMoteurLocalAI(unittest.TestCase):
         code, sortie = self._lance(etape_de(self.liste, "service").commande)
         self.assertEqual(0, code, sortie)
         attendu = f"local-ai run {self.ref}"
+        self.assertIn(attendu, self._traces(attendre=attendu))
+
+    def test_localai_ecoute_sur_la_boucle_locale_par_defaut(self):
+        """Le défaut de LocalAI, « :8080 », écoute sur toutes les
+        interfaces : l'adresse est toujours passée."""
+        self._lance(etape_de(self.liste, "service").commande)
+        attendu = f"local-ai run {self.ref} --address 127.0.0.1:8080"
         self.assertIn(attendu, self._traces(attendre=attendu))
 
     def test_localai_pret_qui_annonce_apertus_atteste(self):

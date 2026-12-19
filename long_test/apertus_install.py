@@ -34,6 +34,7 @@ rien ne prouve alors que quoi que ce soit vienne du test.
   ./long_test/apertus_install.py --hote <alias-ssh>  # ailleurs
   ./long_test/apertus_install.py --moteur llamacpp   # un autre moteur
   ./long_test/apertus_install.py --moteur vllm --gpu 0.5  # part de mémoire GPU
+  ./long_test/apertus_install.py --ecoute reseau     # toutes les interfaces
   ./long_test/apertus_install.py --detruire          # défaire ce que la course a posé
 """
 
@@ -103,6 +104,11 @@ DELAIS = {
     "paquet": 60 * 60,
     "tirer": 6 * 60 * 60,
 }
+
+# Les valeurs de `--ecoute`, et l'adresse que chacune passe au moteur. Le
+# test ne pose aucune clé d'API : il tourne sans coffre ni question, et une
+# clé générée ici ne pourrait se ranger nulle part.
+ECOUTES = {"locale": apt.ECOUTE_LOCALE, "reseau": apt.ECOUTE_RESEAU}
 
 # Le tunnel vers un moteur distant doit accepter une connexion dans ce délai,
 # en secondes : ssh s'authentifie et ouvre sa redirection en quelques secondes,
@@ -221,7 +227,9 @@ def tunnel(hote, port, delai=DELAI_TUNNEL):
     Un moteur distant écoute sur la boucle locale de SA machine : il n'est
     pas joignable d'ici sans redirection. Le test en ouvre une plutôt que de
     demander au moteur d'écouter sur toutes les interfaces, ce qui
-    l'exposerait au réseau pour la durée d'un test.
+    l'exposerait au réseau pour la durée d'un test. Sous `--ecoute reseau`,
+    la sonde passe encore par le tunnel : la boucle locale fait partie de
+    toutes les interfaces, et le verdict reste comparable.
 
     Le côté local de la redirection est un port ÉPHÉMÈRE, jamais celui du
     moteur : un moteur local sur ce port-là répondrait à la place de l'hôte
@@ -845,6 +853,13 @@ def principal(argv=None):
         default=None,
         help="part de mémoire GPU que vLLM peut réserver ; absent = son défaut",
     )
+    vue.add_argument(
+        "--ecoute",
+        choices=sorted(ECOUTES),
+        default="locale",
+        help="où le moteur écoute sur la cible : locale (127.0.0.1) ou reseau"
+        " (toutes les interfaces) ; Ollama garde celle de son service",
+    )
     vue.add_argument("--dry-run", action="store_true")
     vue.add_argument(
         "--detruire",
@@ -869,14 +884,17 @@ def principal(argv=None):
     )
     if port is None:
         return 1
-    liste = apt.etapes(args.moteur, args.modele, cible, port=port, gpu=args.gpu)
+    ecoute = ECOUTES[args.ecoute]
+    liste = apt.etapes(
+        args.moteur, args.modele, cible, port=port, gpu=args.gpu, ecoute=ecoute
+    )
     print(f"🇨🇭 {cible['label']} — {moteur.nom} ({moteur.licence})")
     print(
         f"   {modele.nom_pour(args.moteur)} —"
         f" {apt.taille_pour(modele, args.moteur) / 1024**3:.1f} Go"
     )
     print(f"   {reference}")
-    print(f"   contexte {apt.contexte_utile(modele)}, port {port}")
+    print(f"   contexte {apt.contexte_utile(modele)}, port {port}, écoute {ecoute}")
     print()
     print(apt.plan_lisible(liste))
     if args.dry_run:
@@ -895,6 +913,7 @@ def principal(argv=None):
         "reference": reference,
         "port": port,
         "gpu": args.gpu,
+        "ecoute": ecoute,
         "avant": {},
         "etapes": {},
     }

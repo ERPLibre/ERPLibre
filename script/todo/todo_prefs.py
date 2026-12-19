@@ -33,6 +33,11 @@ DEFAULTS = {
     # Affichage pendant l'installation d'Apertus : "cli" (sortie texte,
     # facile à copier) ou "tui" (une étape par bloc). "ask" demande.
     "apertus_progress": "ask",
+    # Où l'installation d'Apertus fait écouter le moteur, proposé par défaut
+    # à la question posée à chaque installation, qui retient la dernière
+    # réponse : "loopback" (la machine seule) ou "network" (toutes les
+    # interfaces).
+    "apertus_listen": "loopback",
     # Interface de la conversation avec un modèle : "cli" garde les tours
     # en ligne, faciles à copier depuis le terminal ; "tui" ouvre un écran
     # où la réponse se peint à mesure et s'annule sans attendre sa fin.

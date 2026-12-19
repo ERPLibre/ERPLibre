@@ -107,6 +107,8 @@ def commencer(
     port: int | None = None,
     gpu: float | None = None,
     reference: str = "",
+    ecoute: str = "",
+    cle: str = "",
 ) -> None:
     """Ouvre une tentative NEUVE : le compteur d'étapes repart de zéro.
 
@@ -120,7 +122,11 @@ def commencer(
     `gpu` est la part de mémoire GPU demandée à vLLM, None pour son défaut :
     la session la reprend avec le moteur et le modèle. `reference` est la
     chaîne que le moteur sert : le catalogue peut changer de build, et la
-    désinstallation doit arrêter celui qui a été lancé.
+    désinstallation doit arrêter celui qui a été lancé. `ecoute` est
+    l'adresse où le moteur écoute sur la cible, et `cle` le titre de
+    l'entrée du coffre qui garde sa clé d'API, vide sans clé : la reprise
+    rebâtit les mêmes étapes, la vérification et la conversation savent par
+    où le joindre et quelle clé présenter.
 
     `service_lance` survit à une nouvelle tentative du MÊME moteur : le
     service qu'une tentative précédente a lancé tourne encore, et la
@@ -136,6 +142,8 @@ def commencer(
         port=port,
         gpu=gpu,
         reference=reference,
+        ecoute=ecoute,
+        cle=cle,
         etapes_total=total,
         etape_faite=0,
         etape_echouee="",

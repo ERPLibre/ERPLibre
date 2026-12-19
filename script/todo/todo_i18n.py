@@ -23734,13 +23734,6 @@ TRANSLATIONS = {
         "fr": "%s n'est pas sur ce serveur. Quel modèle Apertus ?",
         "en": "%s is not on this server. Which Apertus model?",
     },
-    "A remote engine that listens only on its own 127.0.0.1"
-    " cannot be reached from here.": {
-        "fr": "Un moteur distant qui n'écoute que sur son propre 127.0.0.1"
-        " ne se joint pas d'ici.",
-        "en": "A remote engine that listens only on its own 127.0.0.1"
-        " cannot be reached from here.",
-    },
     "Installing again fetches the latest version.": {
         "fr": "Le réinstaller tire sa dernière version.",
         "en": "Installing again fetches the latest version.",
@@ -24501,6 +24494,111 @@ TRANSLATIONS = {
     "Install the engine": {
         "fr": "Installer le moteur",
         "en": "Install the engine",
+    },
+    "Check the API key": {
+        "fr": "Vérifier la clé d'API",
+        "en": "Check the API key",
+    },
+    "Remove the API key": {
+        "fr": "Retirer la clé d'API",
+        "en": "Remove the API key",
+    },
+    "%s listens on 127.0.0.1, as its own service decides.": {
+        "fr": "%s écoute sur 127.0.0.1, comme son propre service le décide.",
+        "en": "%s listens on 127.0.0.1, as its own service decides.",
+    },
+    "%s will answer every machine that reaches this target; nothing filters who"
+    " asks.": {
+        "fr": "%s répondra à toute machine qui joint cette cible ; rien ne"
+        " filtre qui demande.",
+        "en": "%s will answer every machine that reaches this target; nothing"
+        " filters who asks.",
+    },
+    "%s takes no API key.": {
+        "fr": "%s ne prend aucune clé d'API.",
+        "en": "%s takes no API key.",
+    },
+    "Protect it with a generated API key, kept in the vault?": {
+        "fr": "Le protéger par une clé d'API générée, gardée dans le coffre ?",
+        "en": "Protect it with a generated API key, kept in the vault?",
+    },
+    "No vault to keep the key in; %s listens on 127.0.0.1 instead.": {
+        "fr": "Aucun coffre où garder la clé ; %s écoute plutôt sur"
+        " 127.0.0.1.",
+        "en": "No vault to keep the key in; %s listens on 127.0.0.1 instead.",
+    },
+    "The vault cannot be opened; nothing was run.": {
+        "fr": "Le coffre ne s'ouvre pas ; rien n'a été lancé.",
+        "en": "The vault cannot be opened; nothing was run.",
+    },
+    "The vault could not keep the key:": {
+        "fr": "Le coffre n'a pas pu garder la clé :",
+        "en": "The vault could not keep the key:",
+    },
+    "The key could not be written on the target.": {
+        "fr": "La clé n'a pas pu s'écrire sur la cible.",
+        "en": "The key could not be written on the target.",
+    },
+    "API key kept in the vault under %s.": {
+        "fr": "Clé d'API gardée dans le coffre sous %s.",
+        "en": "API key kept in the vault under %s.",
+    },
+    "No free port from %s to %s on this machine.": {
+        "fr": "Aucun port libre de %s à %s sur cette machine.",
+        "en": "No free port from %s to %s on this machine.",
+    },
+    "The engine listens only on the target's own 127.0.0.1; an SSH tunnel reaches"
+    " it from 127.0.0.1:%s here.": {
+        "fr": "Le moteur n'écoute que sur le 127.0.0.1 de sa cible ; un"
+        " tunnel SSH le joint depuis 127.0.0.1:%s ici.",
+        "en": "The engine listens only on the target's own 127.0.0.1; an SSH"
+        " tunnel reaches it from 127.0.0.1:%s here.",
+    },
+    "%s does not answer from this machine (a firewall?); an SSH tunnel reaches"
+    " the engine from 127.0.0.1:%s here.": {
+        "fr": "%s ne répond pas depuis cette machine (un pare-feu ?) ; un"
+        " tunnel SSH joint le moteur depuis 127.0.0.1:%s ici.",
+        "en": "%s does not answer from this machine (a firewall?); an SSH"
+        " tunnel reaches the engine from 127.0.0.1:%s here.",
+    },
+    "%s answers on the target, but not from here through %s.": {
+        "fr": "%s répond sur la cible, mais pas d'ici par %s.",
+        "en": "%s answers on the target, but not from here through %s.",
+    },
+    "This tunnel lasts only for this session, so the server is not kept;"
+    " declare the tunnel in ~/.ssh/config to keep it.": {
+        "fr": "Ce tunnel ne vit que pour cette session : le serveur n'est"
+        " pas retenu ; déclarez le tunnel dans ~/.ssh/config pour le garder.",
+        "en": "This tunnel lasts only for this session, so the server is not"
+        " kept; declare the tunnel in ~/.ssh/config to keep it.",
+    },
+    "Declare it in ~/.ssh/config?": {
+        "fr": "Le déclarer dans ~/.ssh/config ?",
+        "en": "Declare it in ~/.ssh/config?",
+    },
+    "Open it for this session only?": {
+        "fr": "L'ouvrir pour cette session seulement ?",
+        "en": "Open it for this session only?",
+    },
+    "No Host block of ~/.ssh/config names %s; it is left as is.": {
+        "fr": "Aucun bloc Host de ~/.ssh/config ne nomme %s ; le fichier"
+        " reste tel quel.",
+        "en": "No Host block of ~/.ssh/config names %s; it is left as is.",
+    },
+    "Nothing answers on port %s of this target.": {
+        "fr": "Rien ne répond sur le port %s de cette cible.",
+        "en": "Nothing answers on port %s of this target.",
+    },
+    "No Apertus can be reached on port %s of this target.": {
+        "fr": "Aucun Apertus ne se joint sur le port %s de cette cible.",
+        "en": "No Apertus can be reached on port %s of this target.",
+    },
+    "The API key is missing on the target; Start over sets it again from the"
+    " vault.": {
+        "fr": "La clé d'API manque sur la cible ; Tout recommencer la repose"
+        " depuis le coffre.",
+        "en": "The API key is missing on the target; Start over sets it again"
+        " from the vault.",
     },
     "Check the engine version": {
         "fr": "Vérifier la version du moteur",

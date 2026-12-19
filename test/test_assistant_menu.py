@@ -43,6 +43,7 @@ from unittest.mock import patch
 
 from script.todo import todo as todo_module
 from script.todo import todo_telemetry as _telemetrie
+from script.todo import todo_prefs as _todo_prefs
 from script.todo.assistant import apertus_state as _apertus_state
 from script.todo.assistant import mesure as _mesure
 from script.todo.assistant import sessions as _sessions
@@ -75,9 +76,13 @@ def setUpModule():
     _apertus_state._path = lambda: Path(racine) / "apertus_install.json"
     _ECRIVAINS.append(_telemetrie._path)
     _telemetrie._path = lambda: Path(racine) / "todo_telemetry.json"
+    # Les préférences : l'installation d'Apertus retient où le moteur écoute.
+    _ECRIVAINS.append(_todo_prefs._path)
+    _todo_prefs._path = lambda: Path(racine) / "todo_prefs.json"
 
 
 def tearDownModule():
+    _todo_prefs._path = _ECRIVAINS[5]
     _telemetrie._path = _ECRIVAINS[4]
     _apertus_state._path = _ECRIVAINS[3]
     _mesure.ecrire = _ECRIVAINS[2]
@@ -4011,6 +4016,9 @@ class LePortDApertus(unittest.TestCase):
             patch.object(self.todo.execute, "exec_command_live", side_effect=lancer),
             patch("click.prompt", return_value="o"),
             patch.object(type(self.todo), "_apertus_ask_ui", return_value="cli"),
+            patch.object(
+                type(self.todo), "_apertus_ecoute", return_value=("127.0.0.1", "")
+            ),
             patch.object(type(self.todo), "_apertus_verifier"),
             patch("builtins.print"),
         ):
@@ -4063,6 +4071,9 @@ class LesReservesDuBuildVllm(unittest.TestCase):
         with (
             patch.object(self.todo.execute, "exec_command_live", side_effect=lancer),
             patch("click.prompt", return_value="n"),
+            patch.object(
+                type(self.todo), "_apertus_ecoute", return_value=("127.0.0.1", "")
+            ),
             redirect_stdout(sortie),
         ):
             self.todo._apertus_installer()
@@ -4574,6 +4585,9 @@ class LaMemoireGpuDeVllm(unittest.TestCase):
             patch.object(self.todo.execute, "exec_command_live", side_effect=lancer),
             patch("click.prompt", return_value="o"),
             patch.object(type(self.todo), "_apertus_ask_ui", return_value="cli"),
+            patch.object(
+                type(self.todo), "_apertus_ecoute", return_value=("127.0.0.1", "")
+            ),
             patch.object(type(self.todo), "_apertus_verifier"),
             patch("builtins.print"),
         ):
@@ -4746,16 +4760,54 @@ class DiscuterAvecApertus(unittest.TestCase):
         self.assertIn(dit, sortie)
         self.assertEqual([], self.parle_a)
 
-    def test_une_cible_distante_muette_nomme_la_boucle_locale(self):
+    def _distante(self):
+        """Une cible ssh dont l'adresse est un exemple documentaire."""
         self.todo._apertus_state()["cible"] = {
             "kind": "ssh",
             "destination": "atelier.invalid",
-            "host": "atelier.invalid",
+            "host": "192.0.2.10",
             "label": "atelier.invalid",
+            "alias": True,
         }
-        sortie = self._discuter([{}], reponses=["n"])
-        self.assertIn("atelier.invalid:11434", sortie)
-        self.assertIn("127.0.0.1", sortie.split("atelier.invalid:11434", 1)[1])
+
+    def test_une_cible_distante_muette_n_ouvre_aucun_tunnel(self):
+        """Rien ne répond SUR la cible : aucun tunnel ne s'ouvre vers rien,
+        et rien ne part d'ici vers son adresse."""
+        from script.todo.todo import TODO
+
+        self._distante()
+        with (
+            patch.object(TODO, "_apertus_sonde_distante", return_value=None) as sonde,
+            patch.object(TODO, "_apertus_tunnel") as tunnel,
+        ):
+            sortie = self._discuter([], reponses=["n"])
+        sonde.assert_called_once()
+        tunnel.assert_not_called()
+        self.assertIn(
+            t("No Apertus can be reached on port %s of this target.") % 11434, sortie
+        )
+
+    def test_une_cible_distante_se_joint_par_son_tunnel(self):
+        """Le moteur écoute sur la boucle locale de la cible : la
+        conversation passe par l'extrémité locale du tunnel, et la fiche
+        porte la classe de la CIBLE, non celle de la boucle locale d'ici."""
+        from script.todo.assistant import capabilities as llm_caps
+        from script.todo.assistant import discover as llm_disc
+        from script.todo.todo import TODO
+
+        self._distante()
+        tunnel = llm_disc.Forward(
+            "atelier.invalid", "127.0.0.1", 11435, "127.0.0.1", 11434
+        )
+        with (
+            patch.object(TODO, "_apertus_sonde_distante", return_value=[self.ref_8b]),
+            patch.object(TODO, "_apertus_tunnel", return_value=tunnel),
+        ):
+            self._discuter([{"/api/tags": (200, b"")}], [self.ref_8b])
+        serveur = self.parle_a[0]
+        self.assertEqual(("127.0.0.1", 11435), (serveur.host, serveur.port))
+        self.assertEqual(llm_caps.classify_hosting("192.0.2.10"), serveur.hosting)
+        self.assertNotEqual("loopback", serveur.hosting)
 
     def test_le_modele_choisi_absent_demande_lequel(self):
         """Mini choisi, 8B servi : la liste se pose, même d'une ligne."""
@@ -5371,6 +5423,653 @@ class LesAutresHarnaisSeLancent(unittest.TestCase):
         ):
             self.assertIsNone(TODO._harnais_lancer(["/opt/outils/rien"]))
         self.assertIn("/opt/outils/rien", str(dit.call_args))
+
+
+class LaVerificationDApertusADistance(unittest.TestCase):
+    """Vérifier et retenir le serveur sur une cible distante. Rien ne part :
+    le lanceur, la collecte, le tunnel et le registre sont remplacés."""
+
+    CIBLE = {
+        "kind": "ssh",
+        "destination": "atelier.invalid",
+        "host": "192.0.2.10",
+        "label": "atelier.invalid",
+        "alias": True,
+    }
+
+    def setUp(self):
+        from script.todo.assistant import apertus as apt
+        from script.todo.todo import TODO
+
+        _apertus_state._path().unlink(missing_ok=True)
+        self.addCleanup(_apertus_state._path().unlink, missing_ok=True)
+        self.apt = apt
+        self.todo = TODO()
+        state = self.todo._apertus_state()
+        state["cible"] = dict(self.CIBLE)
+        state["moteur"], state["modele"] = "ollama", "8b-q4"
+        self.ref = apt.MODELES["8b-q4"].reference["ollama"]
+
+    def _verifier(self, lignes, code=0, acces=None, corps=None):
+        import io
+        import json as _json
+        from contextlib import redirect_stdout
+
+        from script.todo.assistant import fingerprint as llm_fp
+        from script.todo.todo import TODO
+
+        if lignes is None:
+            lignes = [_json.dumps({"data": [{"id": self.ref}]})]
+        sortie = io.StringIO()
+        with (
+            patch.object(
+                self.todo.execute, "exec_command_live", return_value=(code, lignes)
+            ) as lanceur,
+            patch.object(TODO, "_apertus_acces", return_value=acces),
+            patch.object(llm_fp, "collect", return_value=corps or {}) as collecte,
+            patch.object(
+                llm_fp,
+                "identify",
+                return_value=llm_fp.Fingerprint(
+                    self.todo._apertus_state()["moteur"], "", (), frozenset(), ()
+                ),
+            ),
+            patch.object(TODO, "_llm_keep") as garder,
+            redirect_stdout(sortie),
+        ):
+            self.todo._apertus_verifier()
+        self.lanceur, self.collecte, self.garder = lanceur, collecte, garder
+        return sortie.getvalue()
+
+    def test_la_sonde_part_de_la_cible_et_non_d_ici(self):
+        """Un moteur sur la boucle locale de la cible ne répond pas d'ici :
+        la vérification le demande à la cible, par ssh."""
+        sortie = self._verifier(None)
+        commande = self.lanceur.call_args.args[0]
+        self.assertTrue(commande.startswith("ssh "), commande)
+        self.assertIn("127.0.0.1:11434/v1/models", commande)
+        self.assertIn("atelier.invalid:11434", sortie)
+        self.assertNotIn(t("Apertus is not installed on this target."), sortie)
+        self.collecte.assert_not_called()
+
+    def test_une_cible_muette_le_dit_sans_contredire_l_installation(self):
+        sortie = self._verifier([], code=7)
+        self.assertIn(t("Nothing answers on port %s of this target.") % 11434, sortie)
+        self.assertNotIn(t("Apertus is not installed on this target."), sortie)
+
+    def test_le_serveur_se_retient_au_bout_du_tunnel_classe_par_la_cible(self):
+        from script.todo.assistant import discover as llm_disc
+
+        tunnel = llm_disc.Forward(
+            "atelier.invalid", "127.0.0.1", 11435, "127.0.0.1", 11434
+        )
+        corps = {"/api/tags": (200, b"{}")}
+        self._verifier(None, acces=("127.0.0.1", 11435, tunnel), corps=corps)
+        self.assertEqual("127.0.0.1", self.collecte.call_args.args[0])
+        self.assertEqual(11435, self.collecte.call_args.args[1])
+        (trouves,), options = self.garder.call_args
+        self.assertEqual(("127.0.0.1", 11435), trouves[0][:2])
+        self.assertEqual([tunnel], options["tunnels"])
+        # L'hébergement n'est pas forcé ici : _llm_keep classe un serveur
+        # joint par un tunnel d'après ce que le tunnel joint.
+        self.assertEqual({("127.0.0.1", 11435): {}}, options["reglages"])
+
+    def test_un_moteur_protege_presente_sa_cle_et_la_note(self):
+        """Ouvert au réseau sous une clé : la collecte la présente, et la
+        fiche retient sa référence au coffre."""
+        from script.todo.todo import TODO
+
+        self.todo._apertus_state()["moteur"] = "vllm"
+        _apertus_state.commencer(
+            "atelier.invalid",
+            "vllm",
+            "8b-q4",
+            10,
+            port=8000,
+            ecoute="0.0.0.0",
+            cle="Apertus atelier.invalid",
+        )
+        ref = self.apt.MODELES["8b-q4"].reference["vllm"]
+        import json as _json
+
+        lignes = [_json.dumps({"data": [{"id": ref}]})]
+        corps = {"/version": (200, b'{"version": "0.11.0"}')}
+        with patch.object(TODO, "_apertus_jeton", return_value="jeton-invente"):
+            self._verifier(lignes, acces=("192.0.2.10", 8000, None), corps=corps)
+        self.assertIn(self.apt.FICHIER_ENTETE, self.lanceur.call_args.args[0])
+        self.assertIsNotNone(self.collecte.call_args.kwargs["http_get"])
+        reglages = self.garder.call_args.kwargs["reglages"][("192.0.2.10", 8000)]
+        self.assertEqual("kdbx:Apertus atelier.invalid", reglages["secret_ref"])
+
+    def test_injoignable_d_ici_ne_se_dit_pas_absent(self):
+        """La sonde sur la cible a trouvé le modèle : une collecte d'ici
+        qui échoue dit que le moteur ne se joint pas d'ici, sans le dire
+        absent."""
+        sortie = self._verifier(None, acces=("192.0.2.10", 11434, None))
+        self.assertNotIn(t("Apertus is not installed on this target."), sortie)
+        self.assertIn(
+            t("%s answers on the target, but not from here through %s.")
+            % ("Ollama", "192.0.2.10:11434"),
+            sortie,
+        )
+        self.garder.assert_not_called()
+
+    def test_un_tunnel_de_session_ne_se_retient_pas(self):
+        """La fiche survivrait au tunnel : elle désignerait un port d'ici
+        libre, que n'importe quel processus pourrait prendre."""
+        from script.todo.assistant import discover as llm_disc
+
+        tunnel = llm_disc.Forward(
+            "atelier.invalid", "127.0.0.1", 11435, "127.0.0.1", 11434
+        )
+        self.todo._apertus_state()["tunnels"] = {("atelier.invalid", 11434): tunnel}
+        corps = {"/api/tags": (200, b"{}")}
+        sortie = self._verifier(None, acces=("127.0.0.1", 11435, tunnel), corps=corps)
+        self.garder.assert_not_called()
+        self.assertIn(
+            t(
+                "This tunnel lasts only for this session, so the server is not"
+                " kept; declare the tunnel in ~/.ssh/config to keep it."
+            ),
+            sortie,
+        )
+
+
+class LAccesAApertusADistance(unittest.TestCase):
+    """`_apertus_acces` : par où joindre d'ici un moteur distant. Les sockets
+    et le tunnel sont remplacés."""
+
+    CIBLE = {
+        "kind": "ssh",
+        "destination": "atelier.invalid",
+        "host": "192.0.2.10",
+        "label": "atelier.invalid",
+        "alias": True,
+    }
+
+    def _acces(self, ecoute, repond):
+        from script.todo.assistant import discover as llm_disc
+        from script.todo.todo import TODO
+
+        tunnel = llm_disc.Forward(
+            "atelier.invalid", "127.0.0.1", 8001, "127.0.0.1", 8000
+        )
+        with (
+            patch.object(TODO, "_apertus_repond_ici", return_value=repond),
+            patch.object(TODO, "_apertus_tunnel", return_value=tunnel) as creuser,
+        ):
+            rendu = TODO()._apertus_acces(dict(self.CIBLE), 8000, ecoute)
+        self.creuser = creuser
+        return rendu, tunnel
+
+    def test_ouvert_au_reseau_et_joignable_se_joint_en_direct(self):
+        rendu, _ = self._acces("0.0.0.0", True)
+        self.assertEqual(("192.0.2.10", 8000, None), rendu)
+        self.creuser.assert_not_called()
+
+    def test_ouvert_au_reseau_mais_injoignable_passe_par_un_tunnel(self):
+        """Un pare-feu sur la cible ou un rebond ssh : le moteur écoute
+        aussi sur la boucle locale de sa machine, que le tunnel atteint."""
+        rendu, tunnel = self._acces("0.0.0.0", False)
+        self.assertEqual(("127.0.0.1", 8001, tunnel), rendu)
+        self.assertTrue(self.creuser.call_args.kwargs["injoignable"])
+
+    def test_sur_la_boucle_locale_passe_par_un_tunnel(self):
+        rendu, tunnel = self._acces("127.0.0.1", True)
+        self.assertEqual(("127.0.0.1", 8001, tunnel), rendu)
+        self.assertFalse(self.creuser.call_args.kwargs["injoignable"])
+
+
+class LeTunnelDApertus(unittest.TestCase):
+    """Le tunnel vers la boucle locale d'une cible distante. Le répertoire
+    personnel est un dossier temporaire, ssh et les sockets sont remplacés :
+    rien ne se lie, rien ne se connecte, aucun ~/.ssh/config réel n'est lu."""
+
+    CONFIG = (
+        "Host atelier.invalid\n"
+        "    HostName 192.0.2.10\n"
+        "    User invente\n"
+        "\n"
+        "# le voisin\n"
+        "Host autre.invalid\n"
+        "    HostName 192.0.2.11\n"
+    )
+
+    def setUp(self):
+        import tempfile
+
+        from script.todo.todo import TODO
+
+        maison = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (maison / ".ssh").mkdir()
+        self.config = maison / ".ssh" / "config"
+        self.config.write_text(self.CONFIG, encoding="utf-8")
+        self.enterContext(patch.dict(os.environ, {"HOME": str(maison)}))
+        self.todo = TODO()
+        self.todo._llm_state()["tunnels"] = []
+        self.cible = {
+            "kind": "ssh",
+            "destination": "atelier.invalid",
+            "host": "192.0.2.10",
+            "label": "atelier.invalid",
+            "alias": True,
+        }
+
+    def _tunnel(self, reponses, *, declares=(), repond=False, libre=lambda p: True):
+        from script.todo.todo import TODO
+
+        reponses = list(reponses)
+        with (
+            patch.object(TODO, "_llm_tunnels", return_value=list(declares)),
+            patch.object(TODO, "_apertus_repond_ici", return_value=repond),
+            patch.object(TODO, "_apertus_port_libre_ici", side_effect=libre),
+            patch.object(TODO, "_llm_mount_tunnel", return_value=True) as monter,
+            patch("click.prompt", side_effect=lambda *a, **k: reponses.pop(0)),
+            patch("builtins.print"),
+        ):
+            rendu = self.todo._apertus_tunnel(self.cible, 11434)
+        self.assertEqual([], reponses)
+        self.monter = monter
+        return rendu
+
+    def test_un_tunnel_declare_qui_repond_est_repris_sans_question(self):
+        from script.todo.assistant import discover as llm_disc
+
+        declare = llm_disc.Forward(
+            "atelier.invalid", "127.0.0.1", 11500, "127.0.0.1", 11434
+        )
+        self.assertIs(declare, self._tunnel([], declares=[declare], repond=True))
+        self.monter.assert_not_called()
+
+    def test_un_tunnel_declare_muet_se_monte_apres_un_oui(self):
+        from script.todo.assistant import discover as llm_disc
+
+        declare = llm_disc.Forward(
+            "atelier.invalid", "127.0.0.1", 11500, "127.0.0.1", 11434
+        )
+        self.assertIs(declare, self._tunnel(["o"], declares=[declare]))
+        self.monter.assert_called_once_with("atelier.invalid")
+        self.assertEqual(self.CONFIG, self.config.read_text(encoding="utf-8"))
+
+    def test_un_alias_recoit_son_localforward_apres_un_oui(self):
+        rendu = self._tunnel(["o"])
+        self.assertEqual(("127.0.0.1", 11434), (rendu.bind, rendu.local_port))
+        attendu = self.CONFIG.replace(
+            "    User invente\n",
+            "    User invente\n    LocalForward 127.0.0.1:11434 127.0.0.1:11434\n",
+        )
+        self.assertEqual(attendu, self.config.read_text(encoding="utf-8"))
+        self.monter.assert_called_once_with("atelier.invalid")
+        self.assertIsNone(self.todo._llm_state()["tunnels"])
+
+    def test_un_port_local_pris_passe_au_suivant(self):
+        """Un moteur local sur le même port répondrait à la place de la
+        cible : le tunnel prend le port suivant."""
+        rendu = self._tunnel(["o"], libre=lambda p: p != 11434)
+        self.assertEqual(11435, rendu.local_port)
+        self.assertIn(
+            "LocalForward 127.0.0.1:11435 127.0.0.1:11434",
+            self.config.read_text(encoding="utf-8"),
+        )
+
+    def test_sans_alias_le_tunnel_ne_vit_que_la_session(self):
+        self.cible = {
+            "kind": "ssh",
+            "destination": "192.0.2.10",
+            "host": "192.0.2.10",
+            "label": "192.0.2.10",
+        }
+        rendu = self._tunnel(["o"])
+        self.monter.assert_called_once_with(
+            "192.0.2.10", ["-L", "127.0.0.1:11434:127.0.0.1:11434"]
+        )
+        self.assertEqual(self.CONFIG, self.config.read_text(encoding="utf-8"))
+        # La session le garde : le second appel le reprend sans question.
+        self.assertIs(rendu, self._tunnel([], repond=True))
+        self.monter.assert_not_called()
+
+    def test_un_moteur_injoignable_annonce_le_tunnel_comme_tel(self):
+        """Ouvert au réseau mais muet d'ici : l'annonce ne prétend pas qu'il
+        n'écoute que sur sa boucle locale."""
+        from script.todo.todo import TODO
+
+        with (
+            patch.object(TODO, "_llm_tunnels", return_value=[]),
+            patch.object(TODO, "_apertus_port_libre_ici", return_value=True),
+            patch.object(TODO, "_llm_mount_tunnel", return_value=True),
+            patch("click.prompt", return_value="n"),
+            patch("builtins.print") as dit,
+        ):
+            self.todo._apertus_tunnel(self.cible, 11434, injoignable=True)
+        texte = " ".join(str(c) for c in dit.call_args_list)
+        self.assertIn(
+            t(
+                "%s does not answer from this machine (a firewall?); an SSH"
+                " tunnel reaches the engine from 127.0.0.1:%s here."
+            )
+            % ("192.0.2.10:11434", 11434),
+            texte,
+        )
+
+    def test_deux_refus_ne_lancent_et_n_ecrivent_rien(self):
+        self.assertIsNone(self._tunnel(["n", "n"]))
+        self.monter.assert_not_called()
+        self.assertEqual(self.CONFIG, self.config.read_text(encoding="utf-8"))
+
+
+class LaLigneAjouteeAUnBlocHost(unittest.TestCase):
+    """`_ssh_config_add_line` : une ligne dans le bloc qui nomme l'alias, et
+    nulle part ailleurs. Fonction pure, aucun fichier."""
+
+    def _ajoute(self, contenu, nom="atelier.invalid"):
+        from script.todo.todo import TODO
+
+        return TODO._ssh_config_add_line(contenu, nom, "LocalForward 1 h:2")
+
+    def test_la_ligne_suit_le_dernier_reglage_avant_la_queue(self):
+        contenu = (
+            "Host atelier.invalid\n  HostName 192.0.2.10\n\n# note\nHost b\n  User x\n"
+        )
+        self.assertEqual(
+            "Host atelier.invalid\n  HostName 192.0.2.10\n  LocalForward 1 h:2\n"
+            "\n# note\nHost b\n  User x\n",
+            self._ajoute(contenu),
+        )
+
+    def test_un_bloc_a_plusieurs_noms_et_sans_fin_de_ligne(self):
+        self.assertEqual(
+            "Host a atelier.invalid\n    User x\n    LocalForward 1 h:2\n",
+            self._ajoute("Host a atelier.invalid\n    User x"),
+        )
+
+    def test_un_match_ferme_le_bloc(self):
+        self.assertEqual(
+            "Host atelier.invalid\n    User x\n    LocalForward 1 h:2\n"
+            "Match all\n    User y\n",
+            self._ajoute("Host atelier.invalid\n    User x\nMatch all\n    User y\n"),
+        )
+
+    def test_un_alias_sans_bloc_propre_rend_none(self):
+        self.assertIsNone(self._ajoute("Host *.invalid\n    User x\n"))
+        self.assertIsNone(self._ajoute(""))
+
+    def test_une_ligne_deja_la_ne_se_double_pas(self):
+        contenu = "Host atelier.invalid\n    localforward  1   h:2\n"
+        self.assertEqual(contenu, self._ajoute(contenu))
+
+
+class LEcouteDApertus(unittest.TestCase):
+    """La question de l'écoute, posée à l'installation : son défaut vient
+    de la préférence, que la réponse remplace. Les préférences vivent dans
+    le dossier temporaire du module."""
+
+    def setUp(self):
+        from script.todo.todo import TODO
+
+        _todo_prefs._path().unlink(missing_ok=True)
+        self.addCleanup(_todo_prefs._path().unlink, missing_ok=True)
+        self.todo = TODO()
+        self.cible = self.todo._apertus_state()["cible"]
+
+    def _ecoute(self, moteur, reponses, coffre=None):
+        from script.todo.todo import TODO
+
+        reponses = list(reponses)
+        self.defauts = []
+
+        def repondre(question, default=None, **kw):
+            self.defauts.append(default)
+            reponse = reponses.pop(0)
+            return default if reponse is None else reponse
+
+        sortie = []
+        with (
+            patch("click.prompt", side_effect=repondre),
+            patch.object(TODO, "_apertus_coffre", return_value=coffre),
+            patch(
+                "builtins.print",
+                side_effect=lambda *a, **k: sortie.append(" ".join(map(str, a))),
+            ),
+        ):
+            rendu = self.todo._apertus_ecoute(moteur, self.cible)
+        self.assertEqual([], reponses)
+        self.sortie = "\n".join(sortie)
+        return rendu
+
+    def test_le_defaut_vient_de_la_preference_et_la_reponse_la_remplace(self):
+        self.assertEqual(("127.0.0.1", ""), self._ecoute("vllm", [None]))
+        self.assertEqual("1", self.defauts[0])
+        self.assertEqual(("0.0.0.0", ""), self._ecoute("vllm", ["2", "n"]))
+        self.assertEqual("network", _todo_prefs.get("apertus_listen"))
+        self.assertEqual(("0.0.0.0", ""), self._ecoute("llamacpp", [None, "n"]))
+        self.assertEqual("2", self.defauts[0])
+
+    def test_ollama_ne_pose_pas_la_question(self):
+        self.assertEqual(("127.0.0.1", ""), self._ecoute("ollama", []))
+
+    def test_sans_coffre_la_cle_retombe_sur_la_boucle_locale(self):
+        self.assertEqual(("127.0.0.1", ""), self._ecoute("vllm", ["2", "o"]))
+        self.assertIn(
+            t("No vault to keep the key in; %s listens on 127.0.0.1 instead.") % "vLLM",
+            self.sortie,
+        )
+
+    def test_avec_coffre_la_cle_porte_le_titre_de_la_cible(self):
+        self.assertEqual(
+            ("0.0.0.0", "Apertus local"),
+            self._ecoute("localai", ["2", "o"], coffre=object()),
+        )
+
+    def test_mlx_au_reseau_ne_propose_pas_de_cle(self):
+        self.assertEqual(("0.0.0.0", ""), self._ecoute("mlx", ["2"]))
+        self.assertIn(t("%s takes no API key.") % "MLX (Apple Silicon)", self.sortie)
+
+
+class LaCleDApertus(unittest.TestCase):
+    """La clé d'API : rangée dans le coffre, puis posée sur la cible par
+    l'entrée standard. Le coffre est un faux, et `subprocess.run` aussi."""
+
+    class Coffre:
+        def __init__(self, existante=""):
+            from types import SimpleNamespace
+
+            self.root_group = SimpleNamespace(subgroups=[])
+            self.entrees = {}
+            if existante:
+                self.entrees["Apertus atelier.invalid"] = SimpleNamespace(
+                    password=existante
+                )
+            self.sauvegardes = 0
+
+        def find_entries_by_title(self, titre, first=True):
+            return self.entrees.get(titre)
+
+        def add_group(self, parent, nom):
+            from types import SimpleNamespace
+
+            groupe = SimpleNamespace(name=nom)
+            parent.subgroups.append(groupe)
+            return groupe
+
+        def add_entry(self, groupe, titre, utilisateur, mot_de_passe):
+            from types import SimpleNamespace
+
+            entree = SimpleNamespace(password=mot_de_passe, groupe=groupe.name)
+            self.entrees[titre] = entree
+            return entree
+
+        def save(self):
+            self.sauvegardes += 1
+
+    CIBLE = {"kind": "ssh", "destination": "atelier.invalid", "label": "x"}
+
+    def _poser(self, coffre, code=0):
+        import subprocess as sp
+
+        from script.todo import assistant_menu
+        from script.todo.todo import TODO
+
+        todo = TODO()
+        with (
+            patch.object(TODO, "_apertus_coffre", return_value=coffre),
+            patch.object(
+                assistant_menu.subprocess,
+                "run",
+                return_value=sp.CompletedProcess([], code, "", ""),
+            ) as lancer,
+            patch("builtins.print"),
+        ):
+            rendu = todo._apertus_poser_cle(self.CIBLE, "Apertus atelier.invalid")
+        self.lancer = lancer
+        return rendu
+
+    def test_la_cle_generee_va_au_coffre_puis_a_la_cible_par_l_entree(self):
+        coffre = self.Coffre()
+        self.assertTrue(self._poser(coffre))
+        jeton = coffre.entrees["Apertus atelier.invalid"].password
+        self.assertGreaterEqual(len(jeton), 32)
+        self.assertEqual("Apertus", coffre.entrees["Apertus atelier.invalid"].groupe)
+        self.assertEqual(1, coffre.sauvegardes)
+        commande = self.lancer.call_args.args[0]
+        self.assertEqual(jeton, self.lancer.call_args.kwargs["input"])
+        self.assertNotIn(jeton, commande)
+        self.assertTrue(commande.startswith("ssh "), commande)
+
+    def test_une_cle_deja_rangee_est_reprise(self):
+        coffre = self.Coffre(existante="jeton-invente-existant")
+        self.assertTrue(self._poser(coffre))
+        self.assertEqual(
+            "jeton-invente-existant", self.lancer.call_args.kwargs["input"]
+        )
+        self.assertEqual(0, coffre.sauvegardes)
+
+    def test_une_cible_qui_refuse_la_cle_arrete_tout(self):
+        self.assertFalse(self._poser(self.Coffre(), code=1))
+
+    def test_sans_coffre_rien_ne_part(self):
+        self.assertFalse(self._poser(None))
+        self.lancer.assert_not_called()
+
+    def test_la_collecte_d_un_serveur_protege_presente_la_cle(self):
+        """Sans l'en-tête, un moteur protégé répond 401 à son catalogue et
+        Apertus paraît absent. La connexion est un faux : rien ne part."""
+        import http.client
+
+        from script.todo.todo import TODO
+
+        vus = {}
+
+        class Lien:
+            def __init__(self, hote, port, timeout):
+                vus["ou"] = (hote, port)
+
+            def request(self, methode, chemin, headers=None):
+                vus["requete"] = (methode, chemin, headers)
+
+            def getresponse(self):
+                from types import SimpleNamespace
+
+                return SimpleNamespace(status=200, read=lambda n: b"{}")
+
+            def close(self):
+                vus["ferme"] = True
+
+        self.assertIsNone(TODO._apertus_http_get(""))
+        get = TODO._apertus_http_get("jeton-invente")
+        with patch.object(http.client, "HTTPConnection", Lien):
+            self.assertEqual((200, b"{}"), get("http://127.0.0.1:8000/v1/models", 2))
+        self.assertEqual(("127.0.0.1", 8000), vus["ou"])
+        self.assertEqual(
+            ("GET", "/v1/models", {"Authorization": "Bearer jeton-invente"}),
+            vus["requete"],
+        )
+        self.assertTrue(vus["ferme"])
+
+
+class LInstallationProtegee(unittest.TestCase):
+    """Une installation ouverte au réseau sous une clé : la clé est posée
+    après le oui, et le journal note l'écoute et le titre."""
+
+    def setUp(self):
+        from script.todo.todo import TODO
+
+        _apertus_state._path().unlink(missing_ok=True)
+        self.addCleanup(_apertus_state._path().unlink, missing_ok=True)
+        self.todo = TODO()
+        state = self.todo._apertus_state()
+        state["moteur"], state["modele"] = "vllm", "8b-q4"
+
+    def _installer(self, reponse, poser=True):
+        from script.todo.todo import TODO
+
+        lances = []
+
+        def lancer(commande, **kw):
+            lances.append(commande)
+            if "seq 8000" in commande:
+                return 0, ["8000"]
+            if "command -v" in commande or "grep -qF" in commande:
+                return 1, []
+            return 0, []
+
+        with (
+            patch.object(self.todo.execute, "exec_command_live", side_effect=lancer),
+            patch("click.prompt", return_value=reponse),
+            patch.object(TODO, "_apertus_ask_ui", return_value="cli"),
+            patch.object(
+                TODO, "_apertus_ecoute", return_value=("0.0.0.0", "Apertus local")
+            ),
+            patch.object(TODO, "_apertus_poser_cle", return_value=poser) as pose,
+            patch.object(TODO, "_apertus_verifier"),
+            patch("builtins.print"),
+        ):
+            self.todo._apertus_installer()
+        self.pose = pose
+        return lances
+
+    def test_la_cle_est_posee_et_l_ecoute_notee(self):
+        lances = self._installer("o")
+        self.pose.assert_called_once()
+        etat = _apertus_state.lire("local")
+        self.assertEqual("0.0.0.0", etat.get("ecoute"))
+        self.assertEqual("Apertus local", etat.get("cle"))
+        (service,) = [c for c in lances if "nohup vllm" in c]
+        self.assertIn("--host 0.0.0.0", service)
+        self.assertIn("VLLM_API_KEY", service)
+
+    def test_un_non_au_plan_ne_pose_aucune_cle(self):
+        self._installer("n")
+        self.pose.assert_not_called()
+        self.assertEqual({}, _apertus_state.lire("local"))
+
+    def test_une_cle_qui_ne_se_pose_pas_n_ouvre_aucun_journal(self):
+        lances = self._installer("o", poser=False)
+        self.assertEqual({}, _apertus_state.lire("local"))
+        self.assertEqual([], [c for c in lances if "nohup vllm" in c])
+
+
+class LeRegistreRetientCeQueLAppelantSait(unittest.TestCase):
+    """`_llm_keep(reglages=...)` : l'hébergement et la clé que l'appelant
+    connaît remplacent ceux que l'adresse aurait donnés."""
+
+    def test_les_reglages_remplacent_les_champs_de_la_fiche(self):
+        from script.todo.assistant import fingerprint as llm_fp
+        from script.todo.todo import TODO
+
+        todo = TODO()
+        ecrits = {}
+        todo._llm_get_config = lambda keys: []
+        todo._llm_set_config = lambda keys, val: ecrits.update({"v": val})
+        empreinte = llm_fp.Fingerprint("ollama", "", ("m:1b",), frozenset(), ())
+        with patch("click.prompt", return_value="o"), patch("builtins.print"):
+            todo._llm_keep(
+                [("127.0.0.1", 11435, empreinte)],
+                reglages={
+                    ("127.0.0.1", 11435): {"hosting": "lan", "secret_ref": "kdbx:x"}
+                },
+            )
+        (fiche,) = ecrits["v"]
+        self.assertEqual(("lan", "kdbx:x"), (fiche["hosting"], fiche["secret_ref"]))
 
 
 if __name__ == "__main__":
