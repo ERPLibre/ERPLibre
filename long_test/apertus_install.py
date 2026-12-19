@@ -95,7 +95,7 @@ CODE_DELAI = 124
 # muet ou une invite invisible fige le test sans rien dire ; un délai trop
 # court fait échouer une installation saine. D'où un défaut large, et plus
 # large pour le paquet (vLLM tire plusieurs gigaoctets de dépendances) et pour
-# le modèle, qui pèse plusieurs gigaoctets.
+# le modèle (le 70B pèse plus de 40 Go).
 DELAI_SONDE = 60
 DELAI_ETAPE = 30 * 60
 DELAIS = {
@@ -458,30 +458,6 @@ class Defaire:
     reste: str
 
 
-def _ere(texte):
-    """`texte` cité pour une expression régulière étendue (pkill, grep -E)."""
-    return "".join("\\" + c if c in ".[]()*+?{}|^$\\" else c for c in texte)
-
-
-def _motif_service(moteur, reference):
-    """Le motif « pkill -f » du service détaché d'un moteur autre qu'Ollama.
-
-    Il nomme la ligne de commande que `apertus` lance, référence comprise et
-    bornée par une espace ou la fin : un motif plus court tuerait aussi bien
-    un autre moteur — « llama » se lit dans « ollama » — ou le même moteur
-    servant un autre modèle. La première lettre entre crochets empêche le
-    motif de se reconnaître dans la ligne du shell qui porte « pkill »
-    lui-même.
-    """
-    ref = _ere(reference) + "( |$)"
-    texte = {
-        "llamacpp": f"-hf {ref}",
-        "localai": f"local-ai run {ref}",
-        "vllm": f"vllm serve {ref}",
-    }[moteur]
-    return f"[{texte[0]}]{texte[1:]}"
-
-
 def plan_defaire(rapport):
     """(gestes, gardés) d'après un rapport de course.
 
@@ -561,7 +537,8 @@ def plan_defaire(rapport):
         if moteur_cle == "ollama":
             arret = "sudo -n systemctl stop ollama 2>/dev/null || pkill -x ollama"
         else:
-            arret = f"pkill -f -- {shlex.quote(_motif_service(moteur_cle, reference))}"
+            motif = apt.motif_service(moteur_cle, reference, moteur.port)
+            arret = f"pkill -f -- {shlex.quote(motif)}"
         gestes.append(
             Defaire(
                 sorte="service",

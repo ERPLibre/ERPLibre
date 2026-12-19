@@ -4981,8 +4981,9 @@ class AssistantMenuMixin:
         print()
         for cle, moteur in apt.MOTEURS.items():
             print(
-                f"  ⚙️  {cle:10} {moteur.nom:10} {moteur.licence:11}"
+                f"  ⚙️  {cle:10} {moteur.nom:21} {moteur.licence:11}"
                 f" :{moteur.port}{moteur.chemin}  ≥ {moteur.version_min}"
+                + (f"  [{moteur.plateforme}]" if moteur.plateforme else "")
             )
         print()
         print("  📖 doc/APERTUS.md · doc/APERTUS.fr.md")
@@ -5084,15 +5085,20 @@ class AssistantMenuMixin:
         from script.todo.assistant import apertus as apt
 
         cles = list(apt.MOTEURS)
-        choices = [
-            {
-                "prompt_description": (
-                    f"{apt.MOTEURS[c].nom}  ({apt.MOTEURS[c].licence},"
-                    f" :{apt.MOTEURS[c].port}, ≥ {apt.MOTEURS[c].version_min})"
-                )
-            }
-            for c in cles
-        ]
+        choices = []
+        for c in cles:
+            moteur = apt.MOTEURS[c]
+            # La plateforme exigée se dit ICI. Apprise à l'étape 2 d'une
+            # installation, elle aurait déjà coûté une question et un choix.
+            ou = f", {moteur.plateforme}" if moteur.plateforme else ""
+            choices.append(
+                {
+                    "prompt_description": (
+                        f"{moteur.nom}  ({moteur.licence},"
+                        f" :{moteur.port}, ≥ {moteur.version_min}{ou})"
+                    )
+                }
+            )
         print(t("Which engine should serve the model?"))
         try:
             status = click.prompt(self.fill_help_info(choices))
@@ -5125,10 +5131,13 @@ class AssistantMenuMixin:
         choices = []
         for c in cles:
             modele = apt.MODELES[c]
+            # Le contexte du modèle, et non une phrase qui nomme une taille :
+            # la même phrase servait au 8B et au 70B, et annonçait « 8B » pour
+            # les deux.
             note = (
                 t("Distilled Mini - lighter, 4096 tokens only")
                 if modele.distille
-                else t("Full 8B - 65536 tokens of context")
+                else t("%s tokens of context") % modele.contexte
             )
             choices.append(
                 {
@@ -5211,11 +5220,13 @@ class AssistantMenuMixin:
             )
             texte = "\n".join(sortie or [])
             if code != 0:
+                pourquoi = self._apertus_diagnostic(etape, moteur_cle, texte)
                 if not etape.critique:
                     print(f"  ⚠️  {t(etape.label)} — {code}")
+                    if pourquoi:
+                        print(f"  ⚠️  {pourquoi}")
                     apt_state.avancer(cle, rang, int(time.time() - debut))
                     continue
-                pourquoi = self._apertus_diagnostic(etape, moteur_cle, texte)
                 if pourquoi:
                     print(f"⛔ {pourquoi}")
                 apt_state.noter_echec(cle, etape.cle, etape.label, code, texte)
@@ -5242,9 +5253,32 @@ class AssistantMenuMixin:
         commande de version n'imprime alors aucun numéro, et annoncer une
         version périmée enverrait chercher une mise à jour là où il n'y a
         rien d'installé.
+
+        Le service et l'attente du modèle impriment, sur la cible, une
+        marque fixe quand un autre modèle tient le port ou que le moteur
+        meurt au démarrage. La marque se reconnaît dans la sortie, et sa
+        phrase traduite remplace la ligne anglaise.
         """
+        import re
+
         from script.todo.assistant import apertus as apt
 
+        if etape.cle in ("service", "tirer"):
+            for marque in (apt.MARQUE_PORT_PRIS, apt.MARQUE_MORT):
+                trouve = re.search(
+                    re.escape(marque) + r": (\d+)(?:, not (\S+))?", texte or ""
+                )
+                if not trouve:
+                    continue
+                if marque == apt.MARQUE_PORT_PRIS:
+                    return t("Port %s already serves another model, not %s.") % (
+                        trouve.group(1),
+                        trouve.group(2) or "Apertus",
+                    )
+                return t("%s stopped while starting; the end of %s says why.") % (
+                    apt.MOTEURS[moteur_cle].nom,
+                    f"~/.apertus-{moteur_cle}.log",
+                )
         if etape.cle == "version":
             moteur = apt.MOTEURS[moteur_cle]
             lignes = [x for x in (texte or "").strip().splitlines() if x]
@@ -5255,12 +5289,19 @@ class AssistantMenuMixin:
                 lignes[-1][:40],
                 moteur.version_min,
             )
+        if etape.cle == "plateforme":
+            return (
+                t("This engine needs %s; this target runs something else.")
+                % apt.MOTEURS[moteur_cle].plateforme
+            )
         if etape.cle == "sudo":
             return t("This host needs an interactive sudo password.")
         if etape.cle == "place":
             modele = apt.MODELES[self._apertus_state()["modele"]]
             return t("Not enough space: %s needed, %s free.") % (
-                self._apertus_gio(apt.place_requise(modele)),
+                self._apertus_gio(
+                    apt.place_requise(modele, self._apertus_state()["moteur"])
+                ),
                 "?",
             )
         return ""
@@ -5399,7 +5440,14 @@ class AssistantMenuMixin:
             f" {self._apertus_gio(modele.taille)},"
             f" {t('%s tokens of context') % apt.contexte_utile(modele)}"
         )
-        print(f"💾 {self._apertus_gio(apt.place_requise(modele))}")
+        besoin = apt.place_requise(modele, state["moteur"])
+        print(f"💾 {self._apertus_gio(besoin)}")
+        if moteur.cle == "mlx" and modele.mlx_source:
+            # La conversion tire les poids pleins AVANT d'écrire la version
+            # quantifiée : annoncer la seule taille finale tromperait de 130 Go.
+            print(
+                "   " + t("No MLX build is published; the model is converted locally.")
+            )
         print()
         print(t("Will execute:"))
         print(apt.plan_lisible(liste[depart - 1 :]))
@@ -5554,12 +5602,27 @@ class AssistantMenuMixin:
         """Les noms Apertus d'un catalogue, tels qu'il faut les demander.
 
         Un nom se reconnaît à « apertus », casse ignorée : c'est ce que
-        l'installation atteste sur les moteurs autres qu'Ollama.
+        l'installation atteste sur llama.cpp et LocalAI, dont le nom servi
+        n'est pas la référence. Sous MLX, le
+        dépôt source d'une conversion figure au catalogue, qui lit le cache
+        Hugging Face, alors que le moteur sert le répertoire converti : la
+        source se remplace par la référence convertie, celle que l'étape
+        « repondre » de l'installation interroge.
         """
+        from script.todo.assistant import apertus as apt
+
+        converti = {}
+        if moteur_cle == "mlx":
+            converti = {
+                m.mlx_source.lower(): m.reference["mlx"]
+                for m in apt.MODELES.values()
+                if m.mlx_source
+            }
         presents = []
         for nom in catalogue:
             if "apertus" not in nom.lower():
                 continue
+            nom = converti.get(nom.lower(), nom)
             if nom not in presents:
                 presents.append(nom)
         return presents

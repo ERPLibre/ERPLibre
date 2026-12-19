@@ -24222,6 +24222,22 @@ TRANSLATIONS = {
         "fr": "Interface de la conversation",
         "en": "Chat interface",
     },
+    "Check the platform": {
+        "fr": "Vérifier la plateforme",
+        "en": "Check the platform",
+    },
+    "Convert the model": {
+        "fr": "Convertir le modèle",
+        "en": "Convert the model",
+    },
+    "This engine needs %s; this target runs something else.": {
+        "fr": "Ce moteur exige %s ; cette cible tourne autre chose.",
+        "en": "This engine needs %s; this target runs something else.",
+    },
+    "No MLX build is published; the model is converted locally.": {
+        "fr": "Aucun build MLX n'est publié ; le modèle se convertit sur place.",
+        "en": "No MLX build is published; the model is converted locally.",
+    },
     "Apertus (open LLM)": {
         "fr": "Apertus (LLM ouvert)",
         "en": "Apertus (open LLM)",
@@ -24362,6 +24378,14 @@ TRANSLATIONS = {
         "fr": "Cet hôte exige un mot de passe sudo interactif.",
         "en": "This host needs an interactive sudo password.",
     },
+    "Port %s already serves another model, not %s.": {
+        "fr": "Le port %s sert déjà un autre modèle, et non %s.",
+        "en": "Port %s already serves another model, not %s.",
+    },
+    "%s stopped while starting; the end of %s says why.": {
+        "fr": "%s s'est arrêté pendant son démarrage ; la fin de %s dit pourquoi.",
+        "en": "%s stopped while starting; the end of %s says why.",
+    },
     "Distilled Mini - lighter, 4096 tokens only": {
         "fr": "Mini distillé - plus léger, 4096 jetons seulement",
         "en": "Distilled Mini - lighter, 4096 tokens only",
@@ -24441,10 +24465,6 @@ TRANSLATIONS = {
     "Check it answers": {
         "fr": "Vérifier qu'il répond",
         "en": "Check it answers",
-    },
-    "Full 8B - 65536 tokens of context": {
-        "fr": "8B complet - 65536 jetons de contexte",
-        "en": "Full 8B - 65536 tokens of context",
     },
     "Resume": {
         "fr": "Reprendre",

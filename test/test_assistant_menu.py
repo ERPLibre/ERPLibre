@@ -3846,6 +3846,50 @@ class InstallerUnHarnaisDepuisIA(unittest.TestCase):
         self.assertEqual([], poses)
 
 
+class LeDiagnosticApertus(unittest.TestCase):
+    """Les marques fixes qu'impriment le service et l'attente du modèle sur
+    la cible deviennent une phrase traduite dans le rendu texte."""
+
+    def setUp(self):
+        from script.todo.todo import TODO
+
+        self.todo = TODO()
+
+    def _etape(self, cle):
+        from script.todo.assistant import apertus as apt
+
+        return apt.Etape(cle=cle, label=cle, commande="true")
+
+    def test_un_moteur_mort_au_demarrage_nomme_son_journal(self):
+        from script.todo.assistant import apertus as apt
+
+        texte = f"{apt.MARQUE_MORT}: 8000\nCUDA out of memory"
+        dit = self.todo._apertus_diagnostic(self._etape("tirer"), "vllm", texte)
+        self.assertEqual(
+            t("%s stopped while starting; the end of %s says why.")
+            % ("vLLM", "~/.apertus-vllm.log"),
+            dit,
+        )
+
+    def test_un_port_tenu_par_un_autre_modele_le_dit(self):
+        from script.todo.assistant import apertus as apt
+
+        for cle in ("service", "tirer"):
+            with self.subTest(etape=cle):
+                marque = f"{apt.MARQUE_PORT_PRIS}: 8003, not modele-invente/attendu"
+                texte = f"{marque}\n{{}}"
+                dit = self.todo._apertus_diagnostic(self._etape(cle), "vllm", texte)
+                self.assertEqual(
+                    t("Port %s already serves another model, not %s.")
+                    % ("8003", "modele-invente/attendu"),
+                    dit,
+                )
+
+    def test_une_sortie_sans_marque_ne_dit_rien_de_plus(self):
+        dit = self.todo._apertus_diagnostic(self._etape("tirer"), "vllm", "rien")
+        self.assertEqual("", dit)
+
+
 class DiscuterAvecApertus(unittest.TestCase):
     """Assistant › IA › Apertus › Discuter : Apertus, et nul autre serveur.
 
@@ -4042,6 +4086,18 @@ class DiscuterAvecApertus(unittest.TestCase):
         self.assertIn(servi, liste)
         self.assertNotIn(self.apt.MODELES["8b-q8"].nom, liste)
         self.assertEqual(servi, self.parle_a[0].model)
+
+    def test_sous_mlx_la_source_d_une_conversion_designe_le_converti(self):
+        from script.todo.todo import TODO
+
+        modele = self.apt.MODELES["70b-q4"]
+        catalogue = [modele.mlx_source, "un-autre/modele"]
+        self.assertEqual(
+            [modele.reference["mlx"]], TODO._apertus_presents(catalogue, "mlx")
+        )
+        self.assertEqual(
+            [modele.mlx_source], TODO._apertus_presents(catalogue, "ollama")
+        )
 
     def test_l_entree_7_du_menu_apertus_y_mene(self):
         from script.todo.todo import TODO

@@ -34,6 +34,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -89,21 +90,23 @@ def toutes_les_commandes():
 
 
 class LOrdreDesEtapes(unittest.TestCase):
-    def test_les_quatre_moteurs_rendent_les_etapes_connues(self):
+    def test_un_moteur_sans_plateforme_rend_les_etapes_connues(self):
         """Mêmes clés, même ordre : la clé sert de reprise, donc un moteur
         qui en saute une rendrait une progression illisible. Seul le
         contrôle de sudo dépend du moteur."""
         for moteur, spec in apertus.MOTEURS.items():
+            if spec.plateforme:
+                continue
             with self.subTest(moteur=moteur):
                 liste = apertus.etapes(moteur, apertus.MODELE_DEFAUT, CIBLE_LOCALE)
                 attendu = [c for c in ORDRE if spec.sudo or c != "sudo"]
                 self.assertEqual(attendu, [e.cle for e in liste])
 
     def test_seul_un_moteur_qui_passe_par_sudo_le_controle(self):
-        """llama.cpp et vLLM s'installent et servent sous le compte : un
-        sudo qui réclame un mot de passe ne doit pas les arrêter à la
-        deuxième étape. Ollama et LocalAI passent par sudo, et le contrôle
-        les arrête avant toute installation."""
+        """llama.cpp, vLLM et MLX s'installent et servent sous le compte :
+        un sudo qui réclame un mot de passe, comme sur un Mac ordinaire, ne
+        doit pas les arrêter à la deuxième étape. Ollama et LocalAI passent
+        par sudo, et le contrôle les arrête avant toute installation."""
         avec = {
             moteur
             for moteur in apertus.MOTEURS
@@ -114,6 +117,45 @@ class LOrdreDesEtapes(unittest.TestCase):
             with self.subTest(moteur=moteur):
                 for e in apertus.etapes(moteur, "8b-q4", CIBLE_LOCALE):
                     self.assertNotIn("sudo", e.commande + e.deja_fait, e.cle)
+
+    def test_un_moteur_lie_a_une_plateforme_la_verifie_en_deuxieme(self):
+        """La garde passe AVANT la place disque et avant l'installation.
+
+        Mesurer un disque ou compiler une roue pour un moteur qui n'existe
+        pas sur ce noyau est du travail perdu, et le diagnostic arriverait
+        après. Elle suit « atteindre » parce qu'il faut d'abord joindre la
+        cible pour lui demander son noyau.
+        """
+        for moteur, spec in apertus.MOTEURS.items():
+            if not spec.plateforme:
+                continue
+            with self.subTest(moteur=moteur):
+                cles = [
+                    e.cle
+                    for e in apertus.etapes(moteur, apertus.MODELE_DEFAUT, CIBLE_LOCALE)
+                ]
+                self.assertEqual("plateforme", cles[1], cles)
+                self.assertLess(cles.index("plateforme"), cles.index("place"), cles)
+                self.assertLess(cles.index("plateforme"), cles.index("paquet"), cles)
+
+    def test_le_modele_precede_le_service_quand_le_moteur_l_exige(self):
+        """L'ordre n'est pas une préférence.
+
+        Un moteur qui charge un chemin au démarrage exige que ce chemin
+        EXISTE : à l'envers, le service échouerait sur un répertoire absent et
+        la conversion suivrait un serveur déjà mort. La conversion devient
+        alors critique, un service lancé sur rien n'apprenant rien.
+        """
+        for moteur, spec in apertus.MOTEURS.items():
+            with self.subTest(moteur=moteur):
+                liste = apertus.etapes(moteur, apertus.MODELE_DEFAUT, CIBLE_LOCALE)
+                cles = [e.cle for e in liste]
+                par_cle = {e.cle: e for e in liste}
+                if spec.modele_avant_service:
+                    self.assertLess(cles.index("tirer"), cles.index("service"), cles)
+                    self.assertTrue(par_cle["tirer"].critique)
+                else:
+                    self.assertLess(cles.index("service"), cles.index("tirer"), cles)
 
     def test_la_version_se_verifie_avant_le_telechargement(self):
         """L'invariant qui porte tout le reste.
@@ -374,6 +416,57 @@ class LesVersions(unittest.TestCase):
                     apertus.version_suffisante(moteur, "command not found")
                 )
 
+    def test_llamacpp_lit_la_sortie_de_llama_server(self):
+        """« llama-server --version » imprime « version: N (empreinte) »
+        puis « built with ». Le « b » d'une empreinte hexadécimale ou de
+        « built » n'est pas un numéro de construction."""
+        suite = "\nbuilt with cc (GCC) 15.2.1 for x86_64-pc-linux-gnu"
+        for sortie, attendu in (
+            ("version: 7000 (8a8c4ce0)" + suite, True),
+            ("version: 7000 (1b2c3d4e)" + suite, True),
+            ("version: 6000 (b7000ab1)" + suite, False),
+            ("build 10909", True),
+            ("b6670", False),
+            ("built with cc for x86_64", False),
+        ):
+            with self.subTest(sortie=sortie[:24]):
+                self.assertEqual(
+                    attendu, apertus.version_suffisante("llamacpp", sortie)
+                )
+
+    def test_le_controle_de_version_de_llamacpp_lit_llama_server(self):
+        """Le contrôle tel que le plan le lance, contre un faux
+        `llama-server` qui imprime ce que le vrai imprime ; aucun `llama`
+        sur le chemin, comme avec un paquet de distribution."""
+        racine = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        bin_ = racine / "bin"
+        bin_.mkdir()
+        for nom in ("sh", "grep", "head", "sort"):
+            (bin_ / nom).symlink_to(shutil.which(nom))
+        faux = bin_ / "llama-server"
+        suite = "built with cc (GCC) 15.2.1 for x86_64-pc-linux-gnu"
+        for empreinte, numero, code in (
+            ("8a8c4ce0", 7000, 0),
+            ("1b2c3d4e", 7000, 0),
+            ("1b2c3d4e", 6000, 1),
+        ):
+            with self.subTest(empreinte=empreinte, numero=numero):
+                faux.write_text(
+                    f"#!/bin/sh\necho 'version: {numero} ({empreinte})'\n"
+                    f"echo '{suite}'\n",
+                    encoding="utf-8",
+                )
+                faux.chmod(0o755)
+                fini = subprocess.run(
+                    ["/bin/sh", "-c", apertus.MOTEURS["llamacpp"].version_test],
+                    env={"HOME": str(racine), "PATH": str(bin_)},
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                )
+                self.assertEqual(code, fini.returncode, fini.stdout + fini.stderr)
+                self.assertEqual(f"b{numero}", fini.stdout.strip())
+
     def test_chaque_moteur_atteint_son_propre_minimum(self):
         for cle, moteur in apertus.MOTEURS.items():
             with self.subTest(moteur=cle):
@@ -405,6 +498,7 @@ class LeCatalogue(unittest.TestCase):
         self.assertEqual(
             {
                 "swiss-ai/Apertus-8B-Instruct-2509",
+                "swiss-ai/Apertus-70B-Instruct-2509",
                 "swiss-ai/Apertus-v1.1-1.5B-Instruct",
                 "swiss-ai/Apertus-v1.1-0.5B-Instruct",
             },
@@ -658,6 +752,340 @@ class UnEtatHorsDuDepot(unittest.TestCase):
         self.assertEqual("step %s/%s - failed", apertus_state.resume(HOTE))
         apertus_state.terminer(HOTE)
         self.assertEqual("installed on %s", apertus_state.resume(HOTE))
+
+
+class LeMoteurApple(unittest.TestCase):
+    """MLX : la pile d'Apple, et ce qu'elle change au reste."""
+
+    def test_la_place_se_mesure_avec_le_df_de_macos(self):
+        """Le df de BSD et de macOS n'a ni « -B » ni « --output » : le
+        contrôle de place doit passer par la forme POSIX, qui y existe.
+        Un faux df refuse les deux options GNU, comme celui de macOS."""
+        racine = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        bin_ = racine / "bin"
+        bin_.mkdir()
+        for nom in ("sh", "awk", "cat"):
+            (bin_ / nom).symlink_to(shutil.which(nom))
+        libre = racine / "libre"
+        df = bin_ / "df"
+        df.write_text(
+            "#!/bin/sh\n"
+            'for a in "$@"; do case "$a" in -B*|--output*)'
+            ' echo "df: illegal option" >&2; exit 1;; esac; done\n'
+            '[ "$1" = "-Pk" ] || exit 1\n'
+            "echo 'Filesystem 1024-blocks Used Available Capacity Mounted on'\n"
+            f'echo "/dev/disk3s1 994662584 1 $(cat {libre}) 1% /"\n',
+            encoding="utf-8",
+        )
+        df.chmod(0o755)
+        modele = apertus.MODELES["8b-q4"]
+        kio = -(-apertus.place_requise(modele, "mlx") // 1024)
+        place = self._etape("mlx", "8b-q4", "place")
+        for disponible, code in ((kio, 0), (kio - 1, 1)):
+            with self.subTest(disponible=disponible):
+                libre.write_text(str(disponible), encoding="utf-8")
+                fini = subprocess.run(
+                    ["/bin/sh", "-c", place.commande],
+                    env={"HOME": str(racine), "PATH": str(bin_)},
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                )
+                self.assertEqual(code, fini.returncode, fini.stderr)
+
+    def test_le_chemin_du_compte_s_etend_vraiment(self):
+        """La faute à ne pas refaire.
+
+        Un chemin cité par `shlex.quote` arrive dans le script entre
+        apostrophes simples, et « $HOME » n'y est plus une variable mais
+        quatre caractères. Le modèle serait alors converti dans un répertoire
+        littéralement nommé « $HOME », et servi depuis un chemin qui n'existe
+        pas. Le dollar doit rester hors de la citation.
+        """
+        chemin = apertus.sous_le_compte(".apertus-mlx/essai")
+        vu = subprocess.run(
+            ["sh", "-c", f"printf %s {chemin}"],
+            env={"HOME": "/tmp/compte-invente", "PATH": os.environ["PATH"]},
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual("/tmp/compte-invente/.apertus-mlx/essai", vu.stdout)
+
+    def test_la_conversion_ecrit_sous_le_compte_et_non_dans_le_depot(self):
+        """Des dizaines de gigaoctets ne vivent jamais dans le dépôt."""
+        etape = self._etape("mlx", "70b-q4", "tirer")
+        self.assertIn('"$HOME"/.apertus-mlx/', etape.commande)
+        self.assertNotIn("'$HOME", etape.commande)
+
+    def test_le_moteur_est_borne_a_apple(self):
+        self.assertEqual("Darwin", apertus.MOTEURS["mlx"].plateforme)
+        self.assertEqual(
+            [],
+            [c for c, m in apertus.MOTEURS.items() if c != "mlx" and m.plateforme],
+        )
+
+    def test_chaque_modele_a_sa_reference_mlx(self):
+        for cle, modele in apertus.MODELES.items():
+            with self.subTest(modele=cle):
+                self.assertIn("mlx", modele.reference)
+                self.assertTrue(modele.reference["mlx"])
+
+    def test_seul_le_70b_se_convertit(self):
+        """Les autres ont un build publié ; lui n'en a aucun."""
+        a_convertir = [c for c, m in apertus.MODELES.items() if m.mlx_source]
+        self.assertEqual(["70b-q4"], a_convertir)
+        for cle in a_convertir:
+            modele = apertus.MODELES[cle]
+            # La source est le dépôt en poids pleins, la cible un chemin local.
+            self.assertIn("swiss-ai/", modele.mlx_source)
+            self.assertTrue(modele.reference["mlx"].startswith(apertus.MLX_LOCAL))
+            self.assertGreater(modele.mlx_source_taille, modele.taille)
+
+    def test_les_builds_publies_sont_des_depots_et_non_des_chemins(self):
+        for cle, modele in apertus.MODELES.items():
+            if modele.mlx_source:
+                continue
+            with self.subTest(modele=cle):
+                reference = modele.reference["mlx"]
+                self.assertIn("/", reference)
+                self.assertFalse(reference.startswith("."))
+                self.assertNotIn("$", reference)
+
+    def test_la_place_requise_compte_la_conversion(self):
+        """Annoncer la seule taille finale tromperait de plus de 100 Go.
+
+        La conversion tire les poids pleins AVANT d'écrire la version
+        quantifiée, et les deux coexistent sur le disque. L'échec arriverait
+        après une heure de téléchargement.
+        """
+        modele = apertus.MODELES["70b-q4"]
+        sans = apertus.place_requise(modele, "ollama")
+        avec = apertus.place_requise(modele, "mlx")
+        self.assertGreater(avec, sans + modele.mlx_source_taille - 1)
+        # Un modèle qui a son build publié ne paie rien de plus sur MLX.
+        publie = apertus.MODELES["8b-q4"]
+        self.assertEqual(
+            apertus.place_requise(publie, "mlx"),
+            apertus.place_requise(publie, "ollama"),
+        )
+
+    def test_la_version_minimale_est_celle_qui_connait_xielu(self):
+        """En dessous, l'activation d'Apertus n'existe pas dans la pile."""
+        self.assertEqual("0.27.1", apertus.MOTEURS["mlx"].version_min)
+        self.assertTrue(apertus.version_suffisante("mlx", "0.27.1"))
+        self.assertTrue(apertus.version_suffisante("mlx", "1.0.0"))
+        self.assertFalse(apertus.version_suffisante("mlx", "0.27.0"))
+        self.assertFalse(apertus.version_suffisante("mlx", ""))
+
+    def _etape(self, moteur, modele, cle):
+        for e in apertus.etapes(moteur, modele, CIBLE_LOCALE):
+            if e.cle == cle:
+                return e
+        self.fail(f"étape {cle} absente de {moteur}/{modele}")
+
+
+class LeMoteurVllm(unittest.TestCase):
+    """vLLM : le binaire de son environnement, la référence exacte, l'arrêt
+    borné.
+
+    Les commandes tournent pour de vrai, mais dans un bac à sable : un
+    répertoire personnel inventé et un PATH qui ne contient que des liens
+    vers quelques outils du système et de faux `vllm`, `python3`, `curl`,
+    `pgrep`, `nohup` et `sleep`. Aucun vrai curl, pgrep ni ssh ne part ;
+    chaque faux note ses arguments dans un fichier que le test relit.
+    """
+
+    OUTILS = ("sh", "grep", "head", "sort", "seq", "cat", "tail")
+
+    def setUp(self):
+        self.racine = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.maison = self.racine / "compte-invente"
+        self.maison.mkdir()
+        self.bin = self.racine / "bin"
+        self.bin.mkdir()
+        self.traces = self.racine / "traces"
+        self.catalogue = self.racine / "catalogue"
+        self.vivant = self.racine / "vivant"
+        for nom in self.OUTILS:
+            (self.bin / nom).symlink_to(shutil.which(nom))
+        self._faux(
+            self.bin,
+            "curl",
+            f'echo "curl $*" >> {self.traces}\n'
+            f"[ -f {self.catalogue} ] || exit 7\ncat {self.catalogue}",
+        )
+        self._faux(
+            self.bin, "pgrep", f'echo "pgrep $*" >> {self.traces}\n[ -f {self.vivant} ]'
+        )
+        self._faux(self.bin, "nohup", '"$@"')
+        self._faux(self.bin, "sleep", "exit 0")
+        self.ref = apertus.MODELES["8b-q4"].reference["vllm"]
+
+    def _faux(self, dossier, nom, corps):
+        dossier.mkdir(parents=True, exist_ok=True)
+        script = dossier / nom
+        script.write_text(f"#!/bin/sh\n{corps}\n", encoding="utf-8")
+        script.chmod(0o755)
+
+    def _vllm(self, dossier, version="0.11.0"):
+        """Un faux vLLM dans `dossier`, avec le python3 de son environnement."""
+        self._faux(
+            dossier,
+            "vllm",
+            f'echo "vllm $*" >> {self.traces}\n'
+            f'[ "$1" = "--version" ] && echo {version}\nexit 0',
+        )
+        self._faux(dossier, "python3", f"echo {version}")
+
+    def _lance(self, commande):
+        fini = subprocess.run(
+            ["/bin/sh", "-c", commande],
+            env={"HOME": str(self.maison), "PATH": str(self.bin)},
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        return fini.returncode, fini.stdout + fini.stderr
+
+    def _traces(self, attendre=""):
+        """Les lignes notées par les faux. `attendre` : une trace qu'un
+        processus détaché doit encore écrire, attendue au plus deux secondes."""
+        import time
+
+        fin = time.monotonic() + 2
+        while True:
+            texte = (
+                self.traces.read_text(encoding="utf-8") if self.traces.exists() else ""
+            )
+            if not attendre or attendre in texte or time.monotonic() > fin:
+                return texte
+            time.sleep(0.05)
+
+    def _etape(self, cle, modele="8b-q4"):
+        for e in apertus.etapes("vllm", modele, CIBLE_LOCALE):
+            if e.cle == cle:
+                return e
+        self.fail(f"étape {cle} absente")
+
+    def _servir(self, *ids):
+        self.catalogue.write_text(
+            json.dumps({"object": "list", "data": [{"id": i} for i in ids]}),
+            encoding="utf-8",
+        )
+
+    def test_la_presence_voit_l_environnement_du_depot(self):
+        """`_installe_vllm` pose le moteur dans ~/.venv.vllm, qu'aucun shell
+        non interactif n'a sur son PATH."""
+        moteur = apertus.MOTEURS["vllm"]
+        self.assertNotEqual(0, self._lance(moteur.presence)[0])
+        self._vllm(self.maison / ".venv.vllm" / "bin")
+        self.assertEqual(0, self._lance(moteur.presence)[0])
+        code, sortie = self._lance(moteur.version_test)
+        self.assertEqual(0, code, sortie)
+        self.assertIn("0.11.0", sortie)
+
+    def test_une_version_trop_ancienne_est_refusee_et_citee(self):
+        self._vllm(self.maison / ".venv.vllm" / "bin", version="0.10.1")
+        code, sortie = self._lance(apertus.MOTEURS["vllm"].version_test)
+        self.assertNotEqual(0, code)
+        self.assertIn("0.10.1", sortie)
+
+    def test_le_service_lance_le_binaire_que_la_presence_a_vu(self):
+        """Installé par compte, hors de l'environnement : c'est lui qui sert."""
+        self._vllm(self.maison / ".local" / "bin")
+        code, sortie = self._lance(self._etape("service").commande)
+        self.assertEqual(0, code, sortie)
+        traces = self._traces(attendre="vllm serve")
+        self.assertIn(f"vllm serve {self.ref} --port 8000 --max-model-len", traces)
+        self.assertNotIn("--gpu-memory-utilization", traces)
+
+    def test_un_port_servi_par_un_autre_modele_ne_saute_pas_le_service(self):
+        self._vllm(self.maison / ".venv.vllm" / "bin")
+        self._servir("modele-invente/autre")
+        etape = self._etape("service")
+        self.assertNotEqual(0, self._lance(etape.deja_fait)[0])
+        code, sortie = self._lance(etape.commande)
+        self.assertNotEqual(0, code)
+        self.assertIn(f"{apertus.MARQUE_PORT_PRIS}: 8000, not {self.ref}", sortie)
+        self.assertIn("modele-invente/autre", sortie)
+        self.assertNotIn("vllm serve", self._traces())
+
+    def test_un_service_qui_charge_encore_n_est_pas_relance(self):
+        """Notre vLLM charge ses poids, son port est encore fermé : le
+        relancer en ferait deux."""
+        self._vllm(self.maison / ".venv.vllm" / "bin")
+        self.vivant.touch()
+        code, sortie = self._lance(self._etape("service").commande)
+        self.assertEqual(0, code, sortie)
+        self.assertIn(apertus.MARQUE_CHARGE, sortie)
+        self.assertNotIn("vllm serve", self._traces())
+
+    def test_tirer_exige_la_reference_exacte(self):
+        refs = sorted({m.reference["vllm"] for m in apertus.MODELES.values()})
+        for cle, modele in apertus.MODELES.items():
+            ref = modele.reference["vllm"]
+            fait = self._etape("tirer", cle).deja_fait
+            with self.subTest(modele=cle):
+                autres = [r for r in refs if r != ref] + [f"{ref}-suffixe"]
+                self._servir(*autres)
+                self.assertNotEqual(0, self._lance(fait)[0])
+                self._servir("modele-invente/autre", ref)
+                self.assertEqual(0, self._lance(fait)[0])
+
+    def test_l_attente_s_arrete_tot_sur_un_autre_modele(self):
+        self._servir("modele-invente/autre")
+        code, sortie = self._lance(self._etape("tirer").commande)
+        self.assertEqual(2, code, sortie)
+        self.assertIn(f"{apertus.MARQUE_PORT_PRIS}: 8000, not {self.ref}", sortie)
+        self.assertEqual(1, self._traces().count("curl "))
+
+    def test_l_attente_s_arrete_quand_vllm_est_mort(self):
+        (self.maison / ".apertus-vllm.log").write_text(
+            "ligne inventee\nCUDA out of memory\n", encoding="utf-8"
+        )
+        code, sortie = self._lance(self._etape("tirer").commande)
+        self.assertEqual(3, code, sortie)
+        self.assertIn(apertus.MARQUE_MORT, sortie)
+        self.assertIn("CUDA out of memory", sortie)
+
+    def test_l_attente_patiente_tant_que_vllm_charge(self):
+        """Vivant et muet : l'attente épuise ses sondes, sans conclure à la
+        mort ni à un autre modèle."""
+        self.vivant.touch()
+        code, sortie = self._lance(self._etape("tirer").commande)
+        self.assertEqual(1, code, sortie)
+        self.assertEqual(apertus.ATTENTE_SONDES, self._traces().count("curl "))
+
+    def test_l_arret_ne_vise_que_ce_serveur(self):
+        motif = apertus.motif_service("vllm", self.ref, 8000)
+        ligne = (
+            "/x/.venv.vllm/bin/python3 /x/.venv.vllm/bin/vllm serve"
+            f" {self.ref} --port 8000 --max-model-len 8192"
+        )
+        self.assertTrue(re.search(motif, ligne))
+        for autre in (
+            ligne.replace("--port 8000", "--port 8001"),
+            ligne.replace(self.ref, "modele-invente/autre"),
+            ligne.replace(self.ref, f"{self.ref}-suffixe"),
+            "tail -f /x/.apertus-vllm.log",
+            f"pkill -f -- {motif}",
+            self._etape("service").commande,
+        ):
+            with self.subTest(ligne=autre[:60]):
+                self.assertIsNone(re.search(motif, autre))
+
+    def test_aucun_arret_ne_porte_un_motif_nu(self):
+        """« pkill -f llama » arrête aussi Ollama, et tout autre serveur du
+        moteur sur tous ses ports."""
+        for cle, moteur in apertus.MOTEURS.items():
+            if cle == "ollama":
+                continue
+            with self.subTest(moteur=cle):
+                arret = apertus.desinstaller(cle, "8b-q4", CIBLE_LOCALE)[1].commande
+                motif = shlex.split(arret)[3]
+                self.assertNotEqual(moteur.binaire, motif)
+                self.assertIsNone(re.search(motif, "/usr/bin/ollama serve"))
+                self.assertIsNone(re.search(motif, arret))
 
 
 if __name__ == "__main__":

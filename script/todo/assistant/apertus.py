@@ -34,7 +34,7 @@ téléchargée. Aucun des quatre moteurs ne la sert aujourd'hui.
 from __future__ import annotations
 
 import shlex
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 # Le modèle par défaut et le moteur par défaut, quand rien n'a été choisi.
 MOTEUR_DEFAUT = "ollama"
@@ -49,6 +49,10 @@ CONTEXTE_PLAFOND = 8192
 # Marge disque exigée en plus de la taille du modèle, en octets. Couvre les
 # fichiers intermédiaires d'un téléchargement et le fichier de service.
 MARGE_DISQUE = 2 * 1024**3
+
+# Taille de groupe de la quantification MLX. C'est le défaut de l'outil, et
+# le descendre gagne de la qualité contre de la mémoire.
+MLX_GROUPE = 64
 
 
 @dataclass(frozen=True)
@@ -71,10 +75,46 @@ class Moteur:
     version_cmd: str
     version_regex: str
     binaire: str
+    # Les autres noms sous lesquels le MÊME moteur s'installe. llama.cpp a
+    # remplacé ses binaires par un exécutable unifié, et les paquets de
+    # distribution livrent encore les anciens : chercher un seul nom déclare
+    # absent un moteur présent.
+    alias: tuple[str, ...] = ()
+    # Le noyau que le moteur exige, tel que « uname -s » le rend. Vide = tous.
+    # MLX est la pile d'Apple : elle ne s'installe pas ailleurs, et l'annoncer
+    # tôt vaut mieux qu'un pip qui échoue à la compilation.
+    plateforme: str = ""
+    # Vrai quand le service charge un modèle qui doit DÉJÀ être sur le disque.
+    # Ollama lance un démon qui ignore les modèles, et les trois autres tirent
+    # le leur au premier lancement ; MLX, lui, refuse de démarrer sur un
+    # chemin qui n'existe pas encore. L'ordre des étapes en dépend.
+    modele_avant_service: bool = False
+    # Ce qui doit précéder toute commande du moteur. Un installateur sans
+    # privilège écrit sous le compte, et un shell non interactif n'a pas ce
+    # répertoire sur son chemin : sans ce préfixe, l'étape suivante ne trouve
+    # pas ce que la précédente vient de poser.
+    prefixe: str = ""
+    # Vrai quand le moteur reçoit son port sur SA ligne de commande. Le motif
+    # qui le désigne s'y borne alors : deux serveurs du même moteur sur deux
+    # ports ne se confondent pas, ni à l'arrêt ni à la sonde.
+    port_au_lancement: bool = False
     # Vrai quand l'installation ou le service du moteur passe par sudo. Le
     # contrôle de sudo n'entre dans le plan que pour lui : un moteur posé sous
     # le compte n'a que faire d'un sudo qui réclame un mot de passe.
     sudo: bool = False
+
+    @property
+    def binaires(self) -> tuple[str, ...]:
+        """Tous les noms qui valent « le moteur est là »."""
+        return (self.binaire,) + self.alias
+
+    @property
+    def presence(self) -> str:
+        """La commande qui répond 0 quand le moteur est installé."""
+        tests = " || ".join(
+            f"command -v {nom} >/dev/null 2>&1" for nom in self.binaires
+        )
+        return f"sh -c {shlex.quote(self.prefixe + tests)}"
 
     @property
     def version_test(self) -> str:
@@ -87,22 +127,34 @@ class Moteur:
         trouvée est imprimée AVANT le test : c'est elle que le message
         d'erreur cite.
         """
-        lecture = "{ " + self.version_cmd + " ; } 2>&1"
+        lecture = "{ " + self.prefixe + self.version_cmd + " ; } 2>&1"
         if self.cle == "llamacpp":
             seuil = self.version_min.lstrip("b")
             garde = f'[ "$v" -ge {seuil} ]'
-            extrait = r'grep -oE "b[0-9]+" | head -1 | tr -d b'
-            echo = 'echo "b$v"'
-        else:
-            garde = (
-                "[ \"$(printf '%s\\n%s\\n' "
-                f'"{self.version_min}" "$v" | sort -V | head -1)" '
-                f'= "{self.version_min}" ]'
+            # « version: N » d'abord, la forme que le serveur imprime ; puis
+            # « bN » ou « build N » bornés de part et d'autre par autre chose
+            # qu'une lettre ou un chiffre. Sans ces bornes, le « b » d'une
+            # empreinte de commit (« 1b2c3d4e ») ou de « built with » se lit
+            # comme un numéro de construction. La sortie est gardée dans `s` :
+            # les deux lectures la relisent, dans cet ordre, sans relancer le
+            # binaire.
+            borne = "[^[:alnum:]]"
+            relit = """printf '%s\\n' "$s" | grep -oE"""
+            return "sh -c " + shlex.quote(
+                f"s=$({lecture}); "
+                f"v=$({{ {relit} 'version: [0-9]+'; "
+                f"{relit} '(^|{borne})(b|build )[0-9]+({borne}|$)'; }}"
+                " | head -1 | grep -oE '[0-9]+' | head -1); "
+                f'echo "b$v"; test -n "$v" && {garde}'
             )
-            extrait = r'grep -oE "[0-9]+\.[0-9]+\.[0-9]+" | head -1'
-            echo = 'echo "$v"'
+        garde = (
+            "[ \"$(printf '%s\\n%s\\n' "
+            f'"{self.version_min}" "$v" | sort -V | head -1)" '
+            f'= "{self.version_min}" ]'
+        )
+        extrait = r'grep -oE "[0-9]+\.[0-9]+\.[0-9]+" | head -1'
         return "sh -c " + shlex.quote(
-            f'v=$({lecture} | {extrait}); {echo}; test -n "$v" && {garde}'
+            f'v=$({lecture} | {extrait}); echo "$v"; test -n "$v" && {garde}'
         )
 
 
@@ -128,11 +180,20 @@ MOTEURS: dict[str, Moteur] = {
         port=8080,
         chemin="/v1",
         # Numéro de construction, pas un numéro sémantique : la comparaison
-        # se fait sur l'entier qui suit le « b ».
+        # se fait sur l'entier.
         version_min="b6671",
-        version_cmd="llama-server --version 2>&1 || llama serve --version 2>&1",
-        version_regex=r"b(\d+)",
-        binaire="llama-server",
+        version_cmd="llama --version 2>&1 || llama-server --version 2>&1",
+        # Trois formes pour le même numéro : « version: 6671 (8a8c4ce0) »,
+        # que le serveur imprime, « b6671 » et « build 6671 ». Le « b » nu est
+        # borné : une empreinte de commit en hexadécimal en contient, et la
+        # lire donnerait un moteur trop ancien alors qu'il convient.
+        version_regex=(
+            r"version: (\d+)|(?<![0-9A-Za-z])(?:b|build )(\d+)(?![0-9A-Za-z])"
+        ),
+        binaire="llama",
+        alias=("llama-server",),
+        prefixe='PATH="$HOME/.local/bin:$PATH"; ',
+        port_au_lancement=True,
     ),
     "localai": Moteur(
         cle="localai",
@@ -148,6 +209,25 @@ MOTEURS: dict[str, Moteur] = {
         # Son script amont pose le binaire sous /usr/local par sudo.
         sudo=True,
     ),
+    "mlx": Moteur(
+        cle="mlx",
+        nom="MLX (Apple Silicon)",
+        licence="MIT",
+        port=8080,
+        chemin="/v1",
+        # La version où l'activation xIELU d'Apertus est arrivée dans
+        # `mlx_lm/models/activations.py` : un jour après la sortie du modèle.
+        version_min="0.27.1",
+        version_cmd=(
+            "python3 -c 'import importlib.metadata as m; print(m.version(\"mlx-lm\"))'"
+        ),
+        version_regex=r"(\d+\.\d+\.\d+)",
+        binaire="mlx_lm.server",
+        prefixe='PATH="$HOME/.venv.mlx/bin:$PATH"; ',
+        plateforme="Darwin",
+        modele_avant_service=True,
+        port_au_lancement=True,
+    ),
     "vllm": Moteur(
         cle="vllm",
         nom="vLLM",
@@ -156,9 +236,22 @@ MOTEURS: dict[str, Moteur] = {
         chemin="/v1",
         # Apertus y est entré avant la sortie publique du modèle.
         version_min="0.10.2",
-        version_cmd="python3 -c 'import vllm; print(vllm.__version__)'",
+        # Sous le préfixe, « python3 » est celui de l'environnement du
+        # moteur : la métadonnée du paquet se lit sans importer la pile
+        # d'apprentissage profond, qui coûte plusieurs secondes. Une
+        # installation par pipx n'expose pas ce python, d'où le repli sur le
+        # binaire lui-même.
+        version_cmd=(
+            "python3 -c 'import importlib.metadata as m;"
+            ' print(m.version("vllm"))\' 2>/dev/null || vllm --version'
+        ),
         version_regex=r"(\d+\.\d+\.\d+)",
         binaire="vllm",
+        # L'environnement que pose `_installe_vllm`, puis le répertoire d'un
+        # installateur par compte : la présence, la version et le service
+        # trouvent ainsi le même binaire.
+        prefixe='PATH="$HOME/.venv.vllm/bin:$HOME/.local/bin:$PATH"; ',
+        port_au_lancement=True,
     ),
 }
 
@@ -181,11 +274,36 @@ class Modele:
     taille: int
     distille: bool
     reference: dict[str, str]
+    # Le dépôt à CONVERTIR quand aucun build MLX n'est publié. La conversion
+    # télécharge les poids pleins avant d'écrire la version quantifiée, donc
+    # elle demande bien plus de place que le résultat : `place_requise` en
+    # tient compte. Vide = un build existe, rien à convertir.
+    mlx_source: str = ""
+    # Taille des poids pleins à télécharger pour cette conversion, en octets.
+    mlx_source_taille: int = 0
 
 
 _GGUF_8B = "unsloth/Apertus-8B-Instruct-2509-GGUF"
 _GGUF_MINI_15 = "mradermacher/Apertus-v1.1-1.5B-Instruct-GGUF"
 _GGUF_MINI_05 = "mradermacher/Apertus-v1.1-0.5B-Instruct-GGUF"
+_GGUF_70B = "unsloth/Apertus-70B-Instruct-2509-GGUF"
+
+# Les builds MLX. Ceux du 8B viennent de `mlx-community`, ceux de la famille
+# Mini sont les quantifications OFFICIELLES de l'éditeur — les seules de tout
+# son catalogue qui servent sur du matériel Apple, les autres visant vLLM.
+_MLX_8B = "mlx-community/Apertus-8B-Instruct-2509"
+_MLX_MINI_15 = "swiss-ai/Apertus-v1.1-1.5B-Instruct-MLX-INT4"
+_MLX_MINI_05 = "swiss-ai/Apertus-v1.1-0.5B-Instruct-MLX-INT4"
+
+# Où atterrissent les modèles convertis à la main, RELATIVEMENT au compte.
+# Le chemin est relatif exprès : « $HOME » pris dans des apostrophes simples
+# ne s'étend pas, et toutes les commandes d'ici sont citées d'un bloc. Les
+# appelants passent donc par `sous_le_compte`, qui laisse le dollar dehors.
+MLX_LOCAL = ".apertus-mlx"
+
+# Les poids pleins du 70B, à convertir puisque personne ne publie de build MLX
+# de ce modèle. Le quatrième chiffre est ce que la conversion télécharge.
+_HF_70B = "swiss-ai/Apertus-70B-Instruct-2509"
 
 MODELES: dict[str, Modele] = {
     "8b-q4": Modele(
@@ -197,11 +315,12 @@ MODELES: dict[str, Modele] = {
         distille=False,
         reference={
             "ollama": f"hf.co/{_GGUF_8B}:Q4_K_M",
-            "llamacpp": f"{_GGUF_8B}/Apertus-8B-Instruct-2509-Q4_K_M.gguf",
+            "llamacpp": f"{_GGUF_8B}:Q4_K_M",
             "localai": (
                 f"huggingface://{_GGUF_8B}/Apertus-8B-Instruct-2509-Q4_K_M.gguf"
             ),
             "vllm": "swiss-ai/Apertus-8B-Instruct-2509",
+            "mlx": f"{_MLX_8B}-4bit",
         },
     ),
     "8b-q8": Modele(
@@ -213,9 +332,10 @@ MODELES: dict[str, Modele] = {
         distille=False,
         reference={
             "ollama": f"hf.co/{_GGUF_8B}:Q8_0",
-            "llamacpp": f"{_GGUF_8B}/Apertus-8B-Instruct-2509-Q8_0.gguf",
+            "llamacpp": f"{_GGUF_8B}:Q8_0",
             "localai": (f"huggingface://{_GGUF_8B}/Apertus-8B-Instruct-2509-Q8_0.gguf"),
             "vllm": "swiss-ai/Apertus-8B-Instruct-2509",
+            "mlx": f"{_MLX_8B}-8bit",
         },
     ),
     "mini-1.5b": Modele(
@@ -228,11 +348,12 @@ MODELES: dict[str, Modele] = {
         distille=True,
         reference={
             "ollama": f"hf.co/{_GGUF_MINI_15}:Q4_K_M",
-            "llamacpp": f"{_GGUF_MINI_15}/Apertus-v1.1-1.5B-Instruct.Q4_K_M.gguf",
+            "llamacpp": f"{_GGUF_MINI_15}:Q4_K_M",
             "localai": (
                 f"huggingface://{_GGUF_MINI_15}/Apertus-v1.1-1.5B-Instruct.Q4_K_M.gguf"
             ),
             "vllm": "swiss-ai/Apertus-v1.1-1.5B-Instruct",
+            "mlx": _MLX_MINI_15,
         },
     ),
     "mini-0.5b": Modele(
@@ -244,12 +365,39 @@ MODELES: dict[str, Modele] = {
         distille=True,
         reference={
             "ollama": f"hf.co/{_GGUF_MINI_05}:Q4_K_M",
-            "llamacpp": f"{_GGUF_MINI_05}/Apertus-v1.1-0.5B-Instruct.Q4_K_M.gguf",
+            "llamacpp": f"{_GGUF_MINI_05}:Q4_K_M",
             "localai": (
                 f"huggingface://{_GGUF_MINI_05}/Apertus-v1.1-0.5B-Instruct.Q4_K_M.gguf"
             ),
             "vllm": "swiss-ai/Apertus-v1.1-0.5B-Instruct",
+            "mlx": _MLX_MINI_05,
         },
+    ),
+    # Le 70B. Il ne tient que sur une machine qui a de la mémoire à revendre —
+    # 20 Gio de cache clé-valeur au contexte plein, contre 8 pour le 8B, parce
+    # qu'il paie ses 80 couches. Sur un moteur dense il lit TOUS ses poids à
+    # chaque jeton : compter quelques jetons par seconde, pas quelques dizaines.
+    "70b-q4": Modele(
+        cle="70b-q4",
+        nom="Apertus 70B Instruct (4 bits)",
+        depot=_HF_70B,
+        contexte=65536,
+        taille=43_720_000_000,
+        distille=False,
+        reference={
+            "ollama": f"hf.co/{_GGUF_70B}:Q4_K_M",
+            "llamacpp": f"{_GGUF_70B}:Q4_K_M",
+            "localai": (
+                f"huggingface://{_GGUF_70B}/Apertus-70B-Instruct-2509-Q4_K_M.gguf"
+            ),
+            # Le seul build quantifié du 70B qui déclare sa licence et chiffre
+            # ce que la quantification coûte : ~0,6 % de moyenne sous le bf16.
+            "vllm": "RedHatAI/Apertus-70B-Instruct-2509-quantized.w4a16",
+            # Personne ne publie de build MLX de ce modèle : il se convertit.
+            "mlx": f"{MLX_LOCAL}/Apertus-70B-Instruct-2509-4bit",
+        },
+        mlx_source=_HF_70B,
+        mlx_source_taille=141_200_000_000,
     ),
 }
 
@@ -272,14 +420,32 @@ class Etape:
     critique: bool = True
 
 
+def sous_le_compte(chemin: str) -> str:
+    """Un chemin relatif au compte, cité pour le shell, dollar au-dehors.
+
+    `"$HOME"/x` s'étend ; `'$HOME/x'` non. Toute commande d'ici étant citée
+    d'un bloc, le chemin se recolle de cette façon-là et pas d'une autre.
+    """
+    return '"$HOME"/' + shlex.quote(chemin)
+
+
 def contexte_utile(modele: Modele) -> int:
     """Le contexte demandé au moteur : celui du modèle, plafonné."""
     return min(modele.contexte, CONTEXTE_PLAFOND)
 
 
-def place_requise(modele: Modele) -> int:
-    """Octets à avoir libres avant de lancer : le modèle, plus la marge."""
-    return modele.taille + MARGE_DISQUE
+def place_requise(modele: Modele, moteur_cle: str = "") -> int:
+    """Octets à avoir libres avant de lancer.
+
+    Le modèle et la marge — sauf sur un moteur qui doit CONVERTIR les poids :
+    la conversion télécharge la version pleine avant d'écrire la quantifiée,
+    et les deux coexistent sur le disque. Ignorer ce terme promet 45 Go là où
+    il en faut 185, et l'échec arrive après une heure de téléchargement.
+    """
+    besoin = modele.taille + MARGE_DISQUE
+    if moteur_cle == "mlx" and modele.mlx_source:
+        besoin += modele.mlx_source_taille
+    return besoin
 
 
 def enrobe(cible: dict, commande: str) -> str:
@@ -342,10 +508,7 @@ def _installe_llamacpp() -> str:
     chargement du modèle. L'installateur amont pose un binaire récent sous
     le compte courant.
     """
-    return (
-        "sh -c 'curl -fsSL https://llama.app/install.sh | sh && "
-        'export PATH="$HOME/.local/bin:$PATH"\''
-    )
+    return "sh -c " + shlex.quote("curl -fsSL https://llama.app/install.sh | sh")
 
 
 def _installe_localai() -> str:
@@ -356,6 +519,20 @@ def _installe_localai() -> str:
     moteur d'inférence, qui a sa propre étape.
     """
     return "sh -c 'curl -fsSL https://localai.io/install.sh | sh'"
+
+
+def _installe_mlx() -> str:
+    """Installe mlx-lm dans un environnement virtuel dédié.
+
+    Ni privilège ni gestionnaire de paquets : MLX est une roue Python, et
+    l'isoler évite qu'elle ne déplace les dépendances du système. Rien à
+    compiler — Apple publie des roues pour son propre silicium.
+    """
+    return "sh -c " + shlex.quote(
+        'python3 -m venv "$HOME/.venv.mlx" && '
+        '"$HOME/.venv.mlx/bin/pip" install --upgrade pip && '
+        '"$HOME/.venv.mlx/bin/pip" install "mlx-lm>=0.27.1"'
+    )
 
 
 def _installe_vllm() -> str:
@@ -376,11 +553,106 @@ def _installe_vllm() -> str:
 
 
 _INSTALLE = {
+    "mlx": _installe_mlx,
     "ollama": _installe_ollama,
     "llamacpp": _installe_llamacpp,
     "localai": _installe_localai,
     "vllm": _installe_vllm,
 }
+
+
+# Les lignes que les commandes impriment SUR LA CIBLE quand elles s'arrêtent
+# pour une raison nommable. Elles restent en anglais et fixes : le rendu plein
+# écran les montre telles quelles, et le rendu texte les reconnaît pour en
+# donner la phrase traduite. Le port suit, après « : » ; après
+# `MARQUE_PORT_PRIS` vient encore « , not » et la référence attendue, parce
+# qu'un autre build d'Apertus sur le port tient aussi la place.
+MARQUE_PORT_PRIS = "apertus: port taken by another model"
+MARQUE_MORT = "apertus: engine died at startup"
+MARQUE_CHARGE = "apertus: engine still loading"
+
+
+def _ere(texte: str) -> str:
+    """`texte` cité pour une expression régulière étendue (pkill, pgrep)."""
+    return "".join("\\" + c if c in ".[]()*+?{}|^$\\" else c for c in texte)
+
+
+def motif_service(moteur_cle: str, reference: str, port: int | None = None) -> str:
+    """Le motif « pgrep -f » / « pkill -f » du service détaché d'un moteur
+    autre qu'Ollama.
+
+    Il nomme la ligne de commande que `_service` lance, référence comprise et
+    bornée par une espace ou la fin : un motif plus court viserait aussi bien
+    un autre moteur — « llama » se lit dans « ollama » — ou le même moteur
+    servant un autre modèle. Sur un moteur qui reçoit son port en argument,
+    `port` borne aussi le port : un second serveur du même modèle, ailleurs,
+    reste hors d'atteinte. Pour MLX, le chemin d'un modèle converti
+    localement arrive développé (« $HOME » remplacé), d'où le préfixe de
+    répertoire admis devant la référence. La première lettre entre crochets
+    empêche le motif de se reconnaître dans la ligne du shell qui le porte.
+    """
+    ref = _ere(reference) + "( |$)"
+    texte = {
+        "llamacpp": f"-hf {ref}",
+        "mlx": rf"mlx_lm\.server --model ([^ ]*/)?{ref}",
+        "localai": f"local-ai run {ref}",
+        "vllm": f"vllm serve {ref}",
+    }[moteur_cle]
+    if port is not None and MOTEURS[moteur_cle].port_au_lancement:
+        texte += f".*--port {int(port)}( |$)"
+    return f"[{texte[0]}]{texte[1:]}"
+
+
+def _catalogue(moteur: Moteur, port: int) -> str:
+    """La commande qui imprime le catalogue servi sur `port`, ou échoue."""
+    return (
+        f"curl -fsS --max-time 5 http://127.0.0.1:{port}{moteur.chemin}/models"
+        " 2>/dev/null"
+    )
+
+
+def _sert_exactement(moteur: Moteur, reference: str, port: int) -> str:
+    """Le test qui répond 0 quand le moteur sert EXACTEMENT `reference`.
+
+    vLLM sert le modèle sous la référence passée en argument, et son
+    catalogue la cite entre guillemets : la chercher avec ses guillemets
+    écarte un autre Apertus comme une référence suffixée.
+    """
+    cite = shlex.quote(f'"{reference}"')
+    return f"{_catalogue(moteur, port)} | grep -qF {cite}"
+
+
+def _service_vllm(moteur: Moteur, modele: Modele, port: int) -> tuple[str, str]:
+    """Le service vLLM, gardé contre les deux relances qui trompent.
+
+    Deux gardes précèdent le lancement, dans cet ordre. NOTRE serveur encore
+    en train de charger n'ouvre pas son port : `pgrep` sur le motif borné le
+    voit, et l'étape sort 0 sans en lancer un second. Un AUTRE serveur qui
+    répond sur le port fait sortir l'étape en erreur, son catalogue imprimé
+    sous `MARQUE_PORT_PRIS`. Le binaire lancé est celui que la présence a
+    trouvé, sous le même préfixe. Le sous-mot « serve » passe par une
+    variable : écrit en clair à côté de la référence, il ferait reconnaître
+    le motif dans la ligne du shell même qui porte ce script.
+    """
+    reference = modele.reference[moteur.cle]
+    motif = motif_service(moteur.cle, reference, port)
+    script = (
+        moteur.prefixe
+        + f"m={shlex.quote(motif)}; "
+        + 'if pgrep -f -- "$m" >/dev/null 2>&1; then '
+        + f'echo "{MARQUE_CHARGE}: {port}"; exit 0; fi; '
+        + f"if c=$({_catalogue(moteur, port)}); then "
+        + f'echo "{MARQUE_PORT_PRIS}: {port}, not {reference}"; '
+        + 'printf "%s\\n" "$c" | head -c 2000; echo; exit 1; fi; '
+        + "s=serve; "
+        + f'nohup vllm "$s" {shlex.quote(reference)} --port {port}'
+        + f" --max-model-len {contexte_utile(modele)}"
+        + ' </dev/null >"$HOME/.apertus-vllm.log" 2>&1 & sleep 5'
+    )
+    return (
+        "sh -c " + shlex.quote(script),
+        "sh -c " + shlex.quote(_sert_exactement(moteur, reference, port)),
+    )
 
 
 def _service(moteur: Moteur, modele: Modele) -> tuple[str, str]:
@@ -398,12 +670,45 @@ def _service(moteur: Moteur, modele: Modele) -> tuple[str, str]:
             "pgrep -x ollama >/dev/null",
         )
     if moteur.cle == "llamacpp":
+        # « llama serve » est la forme actuelle ; les paquets de distribution
+        # livrent encore « llama-server », d'où le repli. Le dépôt et la
+        # quantification tiennent en UNE référence : « -hf » attend
+        # « <compte>/<dépôt>[:quant] » et refuse un nom de fichier accolé.
+        lance = (
+            f"llama serve -hf {shlex.quote(reference)}"
+            f" --port {moteur.port} --ctx-size {contexte} --jinja"
+        )
+        repli = lance.replace("llama serve", "llama-server", 1)
+        interne = shlex.quote(f"{lance} || {repli}")
         return (
-            "sh -c 'nohup llama-server -hf "
-            f"{shlex.quote(reference)} --port {moteur.port} "
-            f"--ctx-size {contexte} --jinja "
-            '>"$HOME/.apertus-llamacpp.log" 2>&1 & sleep 3\'',
+            "sh -c "
+            + shlex.quote(
+                moteur.prefixe
+                + f"nohup sh -c {interne}"
+                + ' >"$HOME/.apertus-llamacpp.log" 2>&1 & sleep 3'
+            ),
             f"curl -fsS http://127.0.0.1:{moteur.port}/health >/dev/null",
+        )
+    if moteur.cle == "mlx":
+        # Aucun plafond de contexte à passer : MLX n'alloue pas son cache
+        # d'avance, il grandit avec la conversation. Le plafond des autres
+        # moteurs existe pour empêcher une réservation initiale de plusieurs
+        # gigaoctets, et cette réservation n'a pas lieu ici.
+        return (
+            "sh -c "
+            + shlex.quote(
+                moteur.prefixe
+                + "nohup mlx_lm.server --model "
+                + (
+                    sous_le_compte(reference)
+                    if modele.mlx_source
+                    else shlex.quote(reference)
+                )
+                + f" --port {moteur.port}"
+                + ' >"$HOME/.apertus-mlx.log" 2>&1 & sleep 5'
+            ),
+            f"curl -fsS http://127.0.0.1:{moteur.port}{moteur.chemin}/models"
+            " >/dev/null",
         )
     if moteur.cle == "localai":
         return (
@@ -412,21 +717,30 @@ def _service(moteur: Moteur, modele: Modele) -> tuple[str, str]:
             '>"$HOME/.apertus-localai.log" 2>&1 & sleep 3\'',
             f"curl -fsS http://127.0.0.1:{moteur.port}/readyz >/dev/null",
         )
-    return (
-        'sh -c \'nohup "$HOME/.venv.vllm/bin/vllm" serve '
-        f"{shlex.quote(reference)} --port {moteur.port} "
-        f"--max-model-len {contexte} "
-        '>"$HOME/.apertus-vllm.log" 2>&1 & sleep 5\'',
-        f"curl -fsS http://127.0.0.1:{moteur.port}/health >/dev/null",
-    )
+    return _service_vllm(moteur, modele, moteur.port)
+
+
+# Nombre de sondes d'attente et délai entre deux, pour un moteur qui tire le
+# modèle à son premier lancement. Le produit borne l'attente à dix minutes.
+#
+# Une attente FIXE ne peut pas marcher ici : un modèle déjà en cache se charge
+# en quelques secondes, un premier téléchargement de plusieurs gigaoctets prend
+# des minutes, et le moteur répond 503 tant qu'il n'a pas fini. Un modèle d'un
+# demi-milliard de paramètres DÉJÀ téléchargé met une huitaine de secondes à
+# charger : c'est déjà plus qu'une attente de cinq secondes, et le plus petit
+# cas possible.
+ATTENTE_SONDES = 120
+ATTENTE_DELAI = 5
 
 
 def _tirer(moteur: Moteur, modele: Modele) -> tuple[str, str]:
     """La commande qui rapatrie les poids, et son test de complétion.
 
-    Seul Ollama sépare le téléchargement du service ; les trois autres
-    tirent le modèle au premier lancement, et l'étape se réduit alors à
-    constater que le moteur l'annonce.
+    Seul Ollama sépare le téléchargement du service. Les trois autres tirent
+    le modèle à leur premier lancement, et l'étape devient une ATTENTE : on
+    sonde jusqu'à ce que le moteur annonce le modèle, parce qu'il répond 503
+    pendant tout le chargement et qu'aucune durée fixe ne couvre à la fois un
+    cache chaud et un téléchargement neuf.
     """
     reference = modele.reference[moteur.cle]
     if moteur.cle == "ollama":
@@ -434,11 +748,119 @@ def _tirer(moteur: Moteur, modele: Modele) -> tuple[str, str]:
             f"ollama pull {shlex.quote(reference)}",
             f"ollama list | grep -qF {shlex.quote(reference)}",
         )
+    if moteur.cle == "mlx" and modele.mlx_source:
+        # Personne ne publie de build MLX de ce modèle : on le fabrique. La
+        # conversion tire les poids pleins puis écrit la version quantifiée,
+        # donc elle dure et elle occupe les deux tailles à la fois.
+        local = sous_le_compte(reference)
+        return (
+            "sh -c "
+            + shlex.quote(
+                moteur.prefixe
+                + f"mlx_lm.convert --hf-path {shlex.quote(modele.mlx_source)}"
+                + f" --mlx-path {local}"
+                + f" -q --q-bits 4 --q-group-size {MLX_GROUPE}"
+            ),
+            "sh -c " + shlex.quote(f"test -f {local}/config.json"),
+        )
+    if moteur.cle == "mlx":
+        return (
+            "sh -c "
+            + shlex.quote(
+                moteur.prefixe
+                + f"mlx_lm.generate --model {shlex.quote(reference)}"
+                + " --prompt ping --max-tokens 1 >/dev/null"
+            ),
+            "sh -c "
+            + shlex.quote(
+                'test -d "$HOME/.cache/huggingface/hub/models--'
+                + reference.replace("/", "--")
+                + '"'
+            ),
+        )
+    if moteur.cle == "vllm":
+        return _tirer_vllm(moteur, modele, moteur.port)
     atteste = (
         f"curl -fsS http://127.0.0.1:{moteur.port}{moteur.chemin}/models"
-        " | grep -qi apertus"
+        " 2>/dev/null | grep -qi apertus"
     )
-    return (f"sh -c 'sleep 5; {atteste}'", atteste)
+    attente = (
+        f"for _ in $(seq 1 {ATTENTE_SONDES}); do "
+        f"{atteste} && exit 0; sleep {ATTENTE_DELAI}; done; exit 1"
+    )
+    return ("sh -c " + shlex.quote(attente), "sh -c " + shlex.quote(atteste))
+
+
+def _tirer_vllm(moteur: Moteur, modele: Modele, port: int) -> tuple[str, str]:
+    """L'attente de vLLM, qui exige la référence EXACTE et s'arrête tôt.
+
+    vLLM n'ouvre son port qu'une fois le modèle chargé : un catalogue qui
+    répond SANS la référence vient donc d'un autre serveur, et l'attente
+    sort 2 sous `MARQUE_PORT_PRIS` au lieu de patienter dix minutes. Un
+    serveur dont le processus a disparu ne répondra jamais : l'attente sort
+    3 sous `MARQUE_MORT`, suivie de la fin de son journal, qui porte la
+    cause. Sans `pgrep` sur la cible, ce second contrôle se tait plutôt que
+    de déclarer mort un serveur vivant.
+    """
+    reference = modele.reference[moteur.cle]
+    motif = motif_service(moteur.cle, reference, port)
+    cite = shlex.quote(f'"{reference}"')
+    attente = (
+        f"m={shlex.quote(motif)}; r={cite}; "
+        f"for _ in $(seq 1 {ATTENTE_SONDES}); do "
+        f"if c=$({_catalogue(moteur, port)}); then "
+        'printf "%s" "$c" | grep -qF "$r" && exit 0; '
+        f'echo "{MARQUE_PORT_PRIS}: {port}, not {reference}"; '
+        'printf "%s\\n" "$c" | head -c 2000; echo; exit 2; fi; '
+        "if command -v pgrep >/dev/null 2>&1"
+        ' && ! pgrep -f -- "$m" >/dev/null 2>&1; then '
+        f'echo "{MARQUE_MORT}: {port}"; '
+        'tail -n 20 "$HOME/.apertus-vllm.log" 2>/dev/null; exit 3; fi; '
+        f"sleep {ATTENTE_DELAI}; done; exit 1"
+    )
+    return (
+        "sh -c " + shlex.quote(attente),
+        "sh -c " + shlex.quote(_sert_exactement(moteur, reference, port)),
+    )
+
+
+def _service_et_modele(
+    moteur: Moteur, modele: Modele, srv_cmd, srv_fait, tirer_cmd, tirer_fait
+) -> list[Etape]:
+    """Le démarrage du service et l'obtention du modèle, dans le bon ordre.
+
+    L'ordre n'est pas une préférence. Un démon qui ignore les modèles se lance
+    d'abord, et le modèle se tire ensuite ; un moteur qui charge un chemin au
+    démarrage exige que ce chemin EXISTE, donc la conversion passe devant. À
+    l'envers, le service échouerait sur un répertoire absent et l'étape de
+    conversion suivrait un serveur déjà mort.
+    """
+    service = Etape(
+        cle="service",
+        label="Start the service",
+        commande=srv_cmd,
+        deja_fait=srv_fait,
+        # Un hôte sans systemd sert quand même le modèle : c'est l'étape
+        # d'écoute qui tranche, pas celle-ci.
+        critique=False,
+    )
+    modele_pret = Etape(
+        cle="tirer",
+        # Convertir et tirer ne se ressemblent pas : l'une dure des minutes,
+        # l'autre peut durer une heure et occuper le double sur le disque.
+        label=(
+            "Convert the model"
+            if moteur.cle == "mlx" and modele.mlx_source
+            else "Pull the model"
+        ),
+        commande=tirer_cmd,
+        deja_fait=tirer_fait,
+    )
+    if moteur.modele_avant_service:
+        # La conversion devient alors critique : un service lancé sur rien
+        # n'apprend rien à personne.
+        return [replace(modele_pret, critique=True), service]
+    return [service, modele_pret]
 
 
 def etapes(moteur_cle: str, modele_cle: str, cible: dict) -> list[Etape]:
@@ -450,7 +872,7 @@ def etapes(moteur_cle: str, modele_cle: str, cible: dict) -> list[Etape]:
     moteur = MOTEURS[moteur_cle]
     modele = MODELES[modele_cle]
     reference = modele.reference[moteur.cle]
-    requis = place_requise(modele)
+    requis = place_requise(modele, moteur.cle)
     service_cmd, service_fait = _service(moteur, modele)
     tirer_cmd, tirer_fait = _tirer(moteur, modele)
     racine = f"http://127.0.0.1:{moteur.port}{moteur.chemin}"
@@ -462,6 +884,21 @@ def etapes(moteur_cle: str, modele_cle: str, cible: dict) -> list[Etape]:
             commande="true",
         ),
     ]
+    if moteur.plateforme:
+        # AVANT tout le reste, et surtout avant la place disque : un moteur
+        # qui n'existe pas pour ce noyau ne mérite pas qu'on mesure un disque.
+        brutes.append(
+            Etape(
+                cle="plateforme",
+                label="Check the platform",
+                commande=(
+                    "sh -c "
+                    + shlex.quote(
+                        f'test "$(uname -s)" = {shlex.quote(moteur.plateforme)}'
+                    )
+                ),
+            )
+        )
     if moteur.sudo:
         brutes.append(
             Etape(
@@ -491,7 +928,7 @@ def etapes(moteur_cle: str, modele_cle: str, cible: dict) -> list[Etape]:
             cle="paquet",
             label="Install the engine",
             commande=_INSTALLE[moteur.cle](),
-            deja_fait=f"command -v {moteur.binaire} >/dev/null 2>&1",
+            deja_fait=moteur.presence,
         ),
         Etape(
             cle="version",
@@ -500,20 +937,8 @@ def etapes(moteur_cle: str, modele_cle: str, cible: dict) -> list[Etape]:
             # découvre pour quelques octets plutôt que pour plusieurs Go.
             commande=moteur.version_test,
         ),
-        Etape(
-            cle="service",
-            label="Start the service",
-            commande=service_cmd,
-            deja_fait=service_fait,
-            # Un hôte sans systemd sert quand même le modèle : c'est
-            # l'étape d'écoute qui tranche, pas celle-ci.
-            critique=False,
-        ),
-        Etape(
-            cle="tirer",
-            label="Pull the model",
-            commande=tirer_cmd,
-            deja_fait=tirer_fait,
+        *_service_et_modele(
+            moteur, modele, service_cmd, service_fait, tirer_cmd, tirer_fait
         ),
         Etape(
             cle="ecouter",
@@ -563,8 +988,12 @@ def desinstaller(moteur_cle: str, modele_cle: str, cible: dict) -> list[Etape]:
         retrait = f"ollama rm {shlex.quote(reference)}"
         arret = "sudo systemctl stop ollama 2>/dev/null || pkill -x ollama"
     else:
+        # Le motif borné au moteur, à la référence et au port : un motif nu
+        # arrêterait tous les serveurs du moteur, et « llama » arrêterait
+        # aussi Ollama.
         retrait = "true"
-        arret = f"pkill -f {shlex.quote(moteur.binaire)} || true"
+        motif = motif_service(moteur.cle, reference, moteur.port)
+        arret = f"pkill -f -- {shlex.quote(motif)} || true"
     return [
         Etape(
             cle="retrait",
@@ -645,7 +1074,10 @@ def version_suffisante(moteur_cle: str, brut: str) -> bool:
     if not attendu:
         return False
 
-    def pieces(texte):
+    def pieces(correspondance):
+        # Le premier groupe rempli : l'expression de llama.cpp en a un par
+        # forme de numéro.
+        texte = next(g for g in correspondance.groups() if g)
         return [int(x) for x in texte.split(".") if x.isdigit()]
 
-    return pieces(trouve.group(1)) >= pieces(attendu.group(1))
+    return pieces(trouve) >= pieces(attendu)

@@ -345,11 +345,28 @@ class LeDefaire(AvecMaison):
         _code, sortie = self.detruire()
         arrets = [c for c in self.lances if "pkill" in c]
         self.assertEqual(1, len(arrets))
-        motif = ai._motif_service("llamacpp", ref)
+        motif = apt.motif_service("llamacpp", ref)
         self.assertTrue(re.search(motif, f"llama serve -hf {ref} --port 8080"))
         self.assertIsNone(re.search(motif, "/usr/bin/ollama serve"))
         self.assertIsNone(re.search(motif, arrets[0]))
         self.assertIn("aucun retrait connu", sortie)
+
+    def test_le_motif_de_mlx_nomme_le_modele(self):
+        """MLX : le motif ne reconnaît que le serveur de CE modèle, sa
+        référence de dépôt comme son chemin local développé."""
+        for cle in ("mini-0.5b", "70b-q4"):
+            ref = apt.MODELES[cle].reference["mlx"]
+            with self.subTest(modele=cle):
+                motif = apt.motif_service("mlx", ref)
+                ligne = f"mlx_lm.server --model {ref} --port 8080"
+                if apt.MODELES[cle].mlx_source:
+                    ligne = ligne.replace(ref, f"/opt/modeles/{ref}")
+                self.assertTrue(re.search(motif, ligne), (motif, ligne))
+                for autre in (f"{ref}-8bit", "mlx-community/autre-modele"):
+                    self.assertIsNone(
+                        re.search(motif, f"mlx_lm.server --model {autre} --port 9")
+                    )
+                self.assertIsNone(re.search(motif, f"pkill -f -- {motif}"))
 
 
 class LeChoixDuRapport(AvecMaison):
