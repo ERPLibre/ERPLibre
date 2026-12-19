@@ -447,6 +447,24 @@ class LeRapportUnique(unittest.TestCase):
         self.assertTrue(fil.is_alive())
         self.assertEqual([], self._lu()["systemes"])
 
+    def test_an_interrupted_write_keeps_the_previous_report(self):
+        """Ctrl-C au milieu de `json.dump` sur le fil principal : le
+        rapport précédent reste entier et lisible, et aucun voisin
+        temporaire ne traîne dans le dossier des rapports."""
+        self.course.inscrire({"niveau": 1, "nom": "vm-a", "uuid": "u"})
+
+        def coupe(obj, fh, **kw):
+            fh.write('{"outil": "tronqu')
+            raise KeyboardInterrupt
+
+        with mock.patch.object(lt.json, "dump", side_effect=coupe):
+            with self.assertRaises(KeyboardInterrupt):
+                self.course.noter({"tard": True})
+        self.assertEqual(["vm-a"], [e["nom"] for e in self._lu()["etages"]])
+        self.assertEqual(
+            [os.path.basename(self.course.chemin)], os.listdir(self.dossier)
+        )
+
     def test_undoing_one_run_leaves_the_others(self):
         for nom in ("vm-a", "vm-b"):
             self.course.inscrire({"niveau": 1, "nom": nom, "uuid": "u"})

@@ -2808,6 +2808,29 @@ def arreter_serveurs(
             continue
 
 
+def ecrire_rapport(chemin, rapport):
+    """Remplace le rapport `chemin` par `rapport`, d'un seul geste.
+
+    Le JSON va dans un voisin `<chemin>.tmp`, qui prend la place du rapport
+    par `os.replace` : une écriture interrompue (Ctrl-C sur le fil
+    principal, disque plein) laisse le rapport précédent entier, jamais
+    tronqué. Un rapport illisible est ignoré par `--detruire`, qui
+    oublierait alors les VM et les bases qu'il nomme. Le voisin ne finit
+    pas en `.json` : les lecteurs du dossier ne le prennent pas pour un
+    rapport, et un échec le retire."""
+    temporaire = chemin + ".tmp"
+    try:
+        with open(temporaire, "w", encoding="utf-8") as fh:
+            json.dump(rapport, fh, indent=2)
+        os.replace(temporaire, chemin)
+    except BaseException:
+        try:
+            os.unlink(temporaire)
+        except OSError:
+            pass
+        raise
+
+
 def defaire_odoo(journal, dry_run, dossier=None):
     """Ce qu'une course du scénario `odoo` n'a pas pu défaire (tuée,
     coupée), avant les VM de `detruire` : pour chaque rapport de ce test,
@@ -2866,8 +2889,7 @@ def defaire_odoo(journal, dry_run, dossier=None):
             mso.supprimer_base(base)
         restantes = bases_restantes(bases)
         rapport["odoo"] = {"bases": restantes}
-        with open(chemin, "w", encoding="utf-8") as fh:
-            json.dump(rapport, fh, indent=2)
+        ecrire_rapport(chemin, rapport)
         if restantes:
             dire(f"  ✗ bases restantes : {', '.join(restantes)}", journal)
     if dry_run and total:
@@ -3919,8 +3941,7 @@ class Course:
 
     def ecrire(self):
         with self._verrou:
-            with open(self.chemin, "w", encoding="utf-8") as fh:
-                json.dump(self.rapport, fh, indent=2)
+            ecrire_rapport(self.chemin, self.rapport)
 
     def inscrire(self, etage):
         """Écrit l'étage AVANT la suite : une course qui meurt laisse de
