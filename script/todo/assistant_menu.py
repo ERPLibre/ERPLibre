@@ -51,7 +51,7 @@ from script.todo.assistant import mesure as llm_mesure
 from script.todo.assistant import perf_tui as llm_perf
 from script.todo.assistant import servers as llm_servers
 from script.todo.todo_couleur import retour
-from script.todo.todo_i18n import t
+from script.todo.todo_i18n import get_lang, t
 
 # Les commandes que cette boucle sert, DANS L'ORDRE où « /? » les liste. Elle
 # décide de ce qui paraît ; `chat.COMMANDS` fournit le texte de chaque ligne.
@@ -625,6 +625,15 @@ class AssistantMenuMixin:
                 }
             )
             actions.append(self._apertus_menu)
+            choices.append(
+                {
+                    "prompt_description": (
+                        f"{t('Open models - engines, licences and resources')}"
+                        f"  ({self._panorama_label()})"
+                    )
+                }
+            )
+            actions.append(self._panorama)
             choices.append({"prompt_description": self._llm_gpt_label()})
             actions.append(self._llm_gpt_catalogue)
             choices.append(
@@ -6878,3 +6887,128 @@ class AssistantMenuMixin:
         if self._is_yes(reponse):
             apt_state.oublier(cle)
             print(t("Forgotten."))
+
+    # ------------------------------------------------------------------
+    # Panorama : ce qui existe, ce que ça coûte, et depuis quand on le sait.
+    # ------------------------------------------------------------------
+
+    def _panorama_label(self):
+        """L'âge du relevé, en suffixe de l'entrée de menu. Le menu lit
+        l'horloge ; le module du panorama la reçoit.
+
+        L'âge passe avant le verdict parce que c'est lui qui se vérifie : un
+        lecteur qui voit « 200 jours » n'a pas besoin qu'on lui dise que
+        c'est vieux.
+        """
+        from datetime import date
+
+        from script.todo.assistant import panorama as pan
+
+        aujourdhui = date.today()
+        return (
+            t("%s d") % pan.age_jours(aujourdhui) + f" · {t(pan.fraicheur(aujourdhui))}"
+        )
+
+    def _panorama(self):
+        """Le panorama : les moteurs, les modèles, et la date du relevé."""
+        from datetime import date
+
+        from script.todo.assistant import panorama as pan
+
+        print(f"🗺 {t('A survey has a shelf life; this one carries its date.')}")
+        while True:
+            choices = [
+                {"prompt_description": (f"{t('The engines')}  ({len(pan.MOTEURS)})")},
+                {
+                    "prompt_description": (
+                        f"{t('The open models')}  ({len(pan.MODELES)})"
+                    )
+                },
+                {"prompt_description": t("The full guide")},
+            ]
+            aujourdhui = date.today()
+            print(
+                t("Surveyed on %s, %s days ago.")
+                % (pan.DATE_RELEVE.isoformat(), pan.age_jours(aujourdhui))
+                + f"  {t(pan.fraicheur(aujourdhui))}"
+            )
+            try:
+                status = click.prompt(self.fill_help_info(choices))
+            except (KeyboardInterrupt, click.exceptions.Abort):
+                print()
+                return
+            print()
+            if status == "0":
+                return
+            if status == "1":
+                self._panorama_moteurs()
+            elif status == "2":
+                self._panorama_modeles()
+            elif status == "3":
+                print("  📖 doc/LLM_OUVERTS.md · doc/LLM_OUVERTS.fr.md")
+            else:
+                print(t("Command not found !"))
+
+    @staticmethod
+    def _panorama_dit(etiquette, valeur, largeur=22):
+        """Une ligne de fiche : une étiquette alignée, puis sa valeur."""
+        print(f"     {etiquette:<{largeur}} {valeur}")
+
+    def _panorama_moteurs(self):
+        """Les moteurs, une fiche chacun.
+
+        Une fiche plutôt qu'un tableau : les colonnes utiles ici sont des
+        phrases — les formats consommés, les plateformes — et un tableau les
+        tronquerait ou déborderait de la largeur du terminal.
+        """
+        from script.todo.assistant import panorama as pan
+
+        langue = get_lang()
+
+        def ecrit(valeur):
+            return pan.typographie(valeur, langue)
+
+        for moteur in pan.MOTEURS.values():
+            print(
+                f"\n  ⚙️  {moteur.nom}  ·  {ecrit(moteur.licence)}"
+                f"  ·  :{moteur.port}{moteur.api}"
+            )
+            self._panorama_dit(t("formats"), ecrit(moteur.formats))
+            self._panorama_dit(t("platforms"), ecrit(moteur.plateformes))
+            self._panorama_dit(t("minimum for Apertus"), ecrit(moteur.version_min))
+            print(f"     ✅ {moteur.force[langue]}")
+            print(f"     ⚠️  {moteur.faiblesse[langue]}")
+        if pan.NON_RELEVES:
+            print(f"\n  {t('Not surveyed yet: %s') % ', '.join(pan.NON_RELEVES)}")
+
+    def _panorama_modeles(self):
+        """Les modèles ouverts, une fiche chacun.
+
+        Le cache par jeton est affiché à côté du contexte, et non ailleurs :
+        c'est leur produit qui dit si une fenêtre annoncée est payable, et les
+        séparer laisserait croire que le contexte est gratuit. La note vient
+        en dernier, quand elle existe : certaines mises en garde — une
+        fenêtre extrapolée, un champ qu'un agent doit renvoyer — n'existent
+        que là.
+        """
+        from script.todo.assistant import panorama as pan
+
+        langue = get_lang()
+
+        def ecrit(valeur):
+            return pan.typographie(valeur, langue)
+
+        for modele in pan.MODELES.values():
+            print(f"\n  🧠 {modele.nom}  ·  {modele.editeur}")
+            self._panorama_dit(t("parameters"), ecrit(modele.parametres))
+            self._panorama_dit(t("architecture"), modele.architecture[langue])
+            self._panorama_dit(t("context"), ecrit(modele.contexte))
+            self._panorama_dit(t("KV cache per token"), ecrit(modele.kv_par_jeton))
+            self._panorama_dit(t("licence"), ecrit(modele.licence))
+            self._panorama_dit(t("weights"), ecrit(modele.poids))
+            self._panorama_dit(t("engines"), modele.moteurs[langue])
+            self._panorama_dit(t("coding"), modele.codage[langue])
+            print(f"     ✅ {modele.forces[langue]}")
+            print(f"     ⚠️  {modele.faiblesses[langue]}")
+            if modele.note[langue]:
+                print(f"     ℹ️  {modele.note[langue]}")

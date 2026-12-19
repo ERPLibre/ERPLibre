@@ -738,6 +738,7 @@ nul ».
 | `mesure.py` | ce qu'un tour a coûté, et la ligne qu'il écrit sous `private/` |
 | `perf_tui.py` | l'écran vivant : le tableau des tours, le flux, la saisie |
 | `sessions.py` | les conversations gardées sous `~/.erplibre`, et reprises |
+| `panorama.py` | le relevé des modèles ouverts et des moteurs, et l'âge de ce relevé |
 | `apertus.py` | installer Apertus : quelles étapes, dans quel ordre, sur quelle machine |
 | `apertus_state.py` | où en est l'installation d'Apertus de chaque machine, gardé sous `~/.erplibre` |
 | `agents/specialistes.py` | les agents spécialisés déclarés ici, et ce qu'on confie à chacun |

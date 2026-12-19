@@ -675,6 +675,7 @@ were showing "0 ms" and "+0/−0", which reads "measured, and nil".
 | `mesure.py` | what a turn cost, and the line it writes under `private/` |
 | `perf_tui.py` | the live screen: the turns table, the stream, the input |
 | `sessions.py` | conversations kept under `~/.erplibre`, and resumed |
+| `panorama.py` | the survey of open models and engines, and how old the survey is |
 | `apertus.py` | installing Apertus: which steps, in which order, on which machine |
 | `apertus_state.py` | how far each machine's Apertus install went, kept under `~/.erplibre` |
 | `agents/specialistes.py` | the specialised agents declared here, and what each is trusted with |
@@ -1444,6 +1445,7 @@ nul ».
 | `mesure.py` | ce qu'un tour a coûté, et la ligne qu'il écrit sous `private/` |
 | `perf_tui.py` | l'écran vivant : le tableau des tours, le flux, la saisie |
 | `sessions.py` | les conversations gardées sous `~/.erplibre`, et reprises |
+| `panorama.py` | le relevé des modèles ouverts et des moteurs, et l'âge de ce relevé |
 | `apertus.py` | installer Apertus : quelles étapes, dans quel ordre, sur quelle machine |
 | `apertus_state.py` | où en est l'installation d'Apertus de chaque machine, gardé sous `~/.erplibre` |
 | `agents/specialistes.py` | les agents spécialisés déclarés ici, et ce qu'on confie à chacun |
