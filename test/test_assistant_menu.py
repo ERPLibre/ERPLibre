@@ -3661,7 +3661,7 @@ class LeDefautAnnonceEstCeluiQueDonneEntree(unittest.TestCase):
         return choix, invites[0]
 
     def test_enter_picks_the_starred_line_by_line_prompts(self):
-        for methode in ("_llm_ask_ui",):
+        for methode in ("_llm_ask_ui", "_apertus_ask_ui"):
             with self.subTest(methode=methode):
                 choix, invite = self._demander(methode)
                 self.assertEqual(choix, "cli")
@@ -3844,6 +3844,217 @@ class InstallerUnHarnaisDepuisIA(unittest.TestCase):
 
         _, poses = self._sous_menu([str(len(reg.HARNAIS) + 1), "x", "0"])
         self.assertEqual([], poses)
+
+
+class DiscuterAvecApertus(unittest.TestCase):
+    """Assistant › IA › Apertus › Discuter : Apertus, et nul autre serveur.
+
+    Rien ne part sur le réseau : la sonde, l'empreinte, le registre, la
+    conversation et l'installation sont remplacés, et seul ce qu'ils
+    reçoivent est lu. Le serveur courant de départ est un AUTRE logiciel :
+    la conversation ne lui parle jamais.
+    """
+
+    def setUp(self):
+        from script.todo.assistant import apertus as apt
+        from script.todo.assistant import servers as llm_servers
+        from script.todo.todo import TODO
+
+        self.apt = apt
+        self.todo = TODO()
+        self.ref_8b = apt.MODELES["8b-q4"].reference["ollama"]
+        self.ref_mini = apt.MODELES["mini-1.5b"].reference["ollama"]
+        self.autre = llm_servers.Server(
+            handle="server-1",
+            label="exo",
+            host="127.0.0.1",
+            port=52415,
+            software="exo",
+            model="un-autre-modele",
+            hosting="loopback",
+            secret_ref="",
+        )
+        self.todo._llm_state()["serveur"] = self.autre
+        self.parle_a = []
+
+    def _discuter(self, sondes, modeles=(), reponses=(), connus=()):
+        """Lance l'entrée ; rend la sortie. `sondes` : corps rendus tour à tour."""
+        import io
+        from contextlib import redirect_stdout
+        from types import SimpleNamespace
+
+        from script.todo.assistant import fingerprint as llm_fp
+        from script.todo.assistant import servers as llm_servers
+        from script.todo.todo import TODO
+
+        sondes = list(sondes)
+        reponses = list(reponses)
+        self.invites = []
+
+        def repondre(invite, *a, **kw):
+            self.invites.append(invite)
+            return reponses.pop(0)
+
+        def conversation(moi):
+            self.parle_a.append(moi._llm_state()["serveur"])
+
+        sortie = io.StringIO()
+        with (
+            patch.object(llm_fp, "collect", side_effect=lambda *a, **kw: sondes.pop(0)),
+            patch.object(
+                llm_fp,
+                "identify",
+                return_value=SimpleNamespace(software="ollama", models=tuple(modeles)),
+            ),
+            patch.object(llm_servers, "load", return_value=list(connus)),
+            patch.object(TODO, "_llm_conversation", conversation),
+            patch.object(TODO, "_apertus_installer") as installer,
+            patch("click.prompt", side_effect=repondre),
+            redirect_stdout(sortie),
+        ):
+            self.todo._apertus_discuter()
+        self.installer = installer
+        # Chaque réponse prévue a été lue : une question attendue qui ne se
+        # pose plus fait échouer le test au lieu d'y passer inaperçue.
+        self.assertEqual([], reponses)
+        return sortie.getvalue()
+
+    def test_le_modele_choisi_parle_et_devient_le_serveur_courant(self):
+        """Le serveur courant de départ, exo, cède la place à Apertus."""
+        self._discuter([{"/api/tags": (200, b"")}], [self.ref_8b, "qwen3:8b"])
+        self.assertEqual(1, len(self.parle_a))
+        serveur = self.parle_a[0]
+        self.assertEqual(
+            ("127.0.0.1", 11434, "ollama", self.ref_8b),
+            (serveur.host, serveur.port, serveur.software, serveur.model),
+        )
+        self.assertIs(serveur, self.todo._llm_state()["serveur"])
+        self.installer.assert_not_called()
+
+    def test_la_casse_du_nom_servi_ne_compte_pas(self):
+        servi = self.ref_8b.lower()
+        self._discuter([{"/api/tags": (200, b"")}], [servi])
+        self.assertEqual(servi, self.parle_a[0].model)
+
+    def test_rien_ne_repond_propose_l_installation_sans_repli(self):
+        sortie = self._discuter([{}], reponses=["n"])
+        self.assertIn(t("Nothing answers on %s.") % "127.0.0.1:11434", sortie)
+        self.assertEqual([], self.parle_a)
+        self.installer.assert_not_called()
+        self.assertIs(self.autre, self.todo._llm_state()["serveur"])
+
+    def test_oui_installe_puis_parle_au_modele_pose(self):
+        self._discuter([{}, {"/api/tags": (200, b"")}], [self.ref_8b], reponses=["o"])
+        self.installer.assert_called_once()
+        self.assertEqual(self.ref_8b, self.parle_a[0].model)
+
+    def test_une_installation_ratee_ne_repropose_pas(self):
+        """Le second passage dit ce qui manque et s'arrête : pas de boucle."""
+        self._discuter([{}, {}], reponses=["o"])
+        self.installer.assert_called_once()
+        self.assertEqual([], self.parle_a)
+
+    def test_un_serveur_sans_apertus_le_dit(self):
+        sortie = self._discuter(
+            [{"/api/tags": (200, b"")}], ["qwen3:8b"], reponses=["n"]
+        )
+        dit = t("%s answers on %s, without any Apertus model.") % (
+            "ollama",
+            "127.0.0.1:11434",
+        )
+        self.assertIn(dit, sortie)
+        self.assertEqual([], self.parle_a)
+
+    def test_une_cible_distante_muette_nomme_la_boucle_locale(self):
+        self.todo._apertus_state()["cible"] = {
+            "kind": "ssh",
+            "destination": "atelier.invalid",
+            "host": "atelier.invalid",
+            "label": "atelier.invalid",
+        }
+        sortie = self._discuter([{}], reponses=["n"])
+        self.assertIn("atelier.invalid:11434", sortie)
+        self.assertIn("127.0.0.1", sortie.split("atelier.invalid:11434", 1)[1])
+
+    def test_le_modele_choisi_absent_demande_lequel(self):
+        """Mini choisi, 8B servi : la liste se pose, même d'une ligne."""
+        self.todo._apertus_state()["modele"] = "mini-1.5b"
+        sortie = self._discuter(
+            [{"/api/tags": (200, b"")}], [self.ref_8b], reponses=["1"]
+        )
+        nom = self.apt.MODELES["mini-1.5b"].nom
+        self.assertIn(t("%s is not on this server. Which Apertus model?") % nom, sortie)
+        self.assertEqual(self.ref_8b, self.parle_a[0].model)
+
+    def test_renoncer_au_choix_n_ouvre_rien(self):
+        self.todo._apertus_state()["modele"] = "mini-1.5b"
+        self._discuter([{"/api/tags": (200, b"")}], [self.ref_8b], reponses=["0"])
+        self.assertEqual([], self.parle_a)
+        self.assertIs(self.autre, self.todo._llm_state()["serveur"])
+
+    def test_une_fiche_connue_garde_sa_poignee(self):
+        from dataclasses import replace
+
+        fiche = replace(
+            self.autre,
+            handle="server-2",
+            label="poste",
+            port=11434,
+            software="ollama",
+            model="",
+        )
+        self._discuter([{"/api/tags": (200, b"")}], [self.ref_8b], connus=[fiche])
+        serveur = self.parle_a[0]
+        self.assertEqual(("server-2", "poste"), (serveur.handle, serveur.label))
+        self.assertEqual(self.ref_8b, serveur.model)
+
+    def test_un_serveur_sans_apertus_propose_aussi_l_installation(self):
+        tags = {"/api/tags": (200, b"")}
+        self._discuter([tags, tags], ["qwen3:8b"], reponses=["o"])
+        self.installer.assert_called_once()
+        self.assertEqual([], self.parle_a)
+
+    def test_une_fiche_d_un_autre_logiciel_au_meme_port_n_est_pas_reprise(self):
+        """Sa racine d'API et sa clé du coffre partiraient vers Apertus."""
+        from dataclasses import replace
+
+        fiche = replace(
+            self.autre,
+            handle="server-2",
+            port=11434,
+            software="open-webui",
+            secret_ref="kdbx:une-entree",
+        )
+        self._discuter([{"/api/tags": (200, b"")}], [self.ref_8b], connus=[fiche])
+        serveur = self.parle_a[0]
+        self.assertEqual(
+            ("", "ollama", ""), (serveur.handle, serveur.software, serveur.secret_ref)
+        )
+
+    def test_un_nom_partage_par_deux_modeles_s_affiche_brut(self):
+        """Sous vLLM, Q4 et Q8 du 8B partagent un dépôt : aucun des deux noms
+        ne dit ce qui est servi, le nom du dépôt si."""
+        state = self.todo._apertus_state()
+        state["moteur"], state["modele"] = "vllm", "mini-1.5b"
+        servi = self.apt.MODELES["8b-q4"].reference["vllm"]
+        self._discuter([{"/v1/models": (200, b"")}], [servi], reponses=["1"])
+        liste = str(self.invites[0])
+        self.assertIn(servi, liste)
+        self.assertNotIn(self.apt.MODELES["8b-q8"].nom, liste)
+        self.assertEqual(servi, self.parle_a[0].model)
+
+    def test_l_entree_7_du_menu_apertus_y_mene(self):
+        from script.todo.todo import TODO
+
+        reponses = ["7", "0"]
+        with (
+            patch.object(TODO, "_apertus_discuter") as discuter,
+            patch.object(TODO, "_apertus_label", return_value=""),
+            patch("click.prompt", side_effect=lambda *a, **kw: reponses.pop(0)),
+            patch("builtins.print"),
+        ):
+            self.todo._apertus_menu()
+        discuter.assert_called_once_with()
 
 
 class LaListeDesServeursDitCeQuiTourne(unittest.TestCase):

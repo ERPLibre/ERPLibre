@@ -657,6 +657,8 @@ were showing "0 ms" and "+0/−0", which reads "measured, and nil".
 | `mesure.py` | what a turn cost, and the line it writes under `private/` |
 | `perf_tui.py` | the live screen: the turns table, the stream, the input |
 | `sessions.py` | conversations kept under `~/.erplibre`, and resumed |
+| `apertus.py` | installing Apertus: which steps, in which order, on which machine |
+| `apertus_state.py` | how far each machine's Apertus install went, kept under `~/.erplibre` |
 | `agents/specialistes.py` | the specialised agents declared here, and what each is trusted with |
 | `agents/fond.py` | agents run detached: what is running, what came back, what is gone |
 | `gpt.py` | the catalogue: loading, refusing, and never crashing the menu |

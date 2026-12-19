@@ -1330,9 +1330,15 @@ class TODO(
         "_agents_disque": "Disk",
         "_agents_mcp": "MCP",
         "prompt_assistant_llm": "LLM",
+        "_apertus_menu": "Apertus",
+        "_apertus_cible": "Target",
+        "_apertus_moteur": "Engine",
+        "_apertus_modele": "Model",
+        "_apertus_choisir": "Model",
         "_ia_installation": "Installation",
         "_aider_menu": "Aider",
         "_harnais_autres": "Other harnesses",
+        "_apertus_reprise": "Resume",
         "_llm_reprendre": "Conversations",
         "_llm_dossier": "Folder",
         "_llm_specialistes": "Specialists",
@@ -1511,6 +1517,22 @@ class TODO(
             (
                 ("cli", "CLI output (easy to copy)"),
                 ("tui", "TUI, collapsible blocks per VM"),
+            ),
+        ),
+        "chat_ui": (
+            "Chat interface",
+            (
+                ("ask", "Ask every time"),
+                ("tui", "TUI form"),
+                ("cli", "Classic questions (line by line)"),
+            ),
+        ),
+        "apertus_progress": (
+            "Display while installing Apertus",
+            (
+                ("ask", "Ask every time"),
+                ("tui", "TUI form"),
+                ("cli", "Classic questions (line by line)"),
             ),
         ),
         "migration_ui": (
@@ -1747,6 +1769,17 @@ class TODO(
                     )
                 },
                 {"prompt_description": t("Fork - Open TODO in a new tab")},
+                {
+                    "prompt_description": (
+                        f"{t('Display while installing Apertus')}  "
+                        f"({self._pref_label('apertus_progress')})"
+                    )
+                },
+                {
+                    "prompt_description": (
+                        f"{t('Chat interface')}  ({self._pref_label('chat_ui')})"
+                    )
+                },
                 {"section": t("Maintenance")},
                 {"prompt_description": t("Reset all preferences")},
             ]
@@ -1765,6 +1798,10 @@ class TODO(
             elif status == "5":
                 self.execute.exec_command_live("make todo", source_erplibre=True)
             elif status == "6":
+                self._pref_edit("apertus_progress")
+            elif status == "7":
+                self._pref_edit("chat_ui")
+            elif status == "8":
                 n = todo_prefs.reset()
                 print(f"✅ {t('Preferences reset')} ({n})")
             else:

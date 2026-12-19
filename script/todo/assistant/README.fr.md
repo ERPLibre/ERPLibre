@@ -725,6 +725,8 @@ nul ».
 | `mesure.py` | ce qu'un tour a coûté, et la ligne qu'il écrit sous `private/` |
 | `perf_tui.py` | l'écran vivant : le tableau des tours, le flux, la saisie |
 | `sessions.py` | les conversations gardées sous `~/.erplibre`, et reprises |
+| `apertus.py` | installer Apertus : quelles étapes, dans quel ordre, sur quelle machine |
+| `apertus_state.py` | où en est l'installation d'Apertus de chaque machine, gardé sous `~/.erplibre` |
 | `agents/specialistes.py` | les agents spécialisés déclarés ici, et ce qu'on confie à chacun |
 | `agents/fond.py` | les agents détachés : ce qui tourne, ce qui revient, ce qui est perdu |
 | `gpt.py` | le catalogue : charger, refuser, et ne jamais casser le menu |
