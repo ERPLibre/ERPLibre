@@ -745,7 +745,7 @@ Will execute:
 Run these 9 steps? (y/N)
 ```
 
-The nine steps, in this order:
+The nine steps of Ollama, in this order:
 
 | # | Step | What it does |
 |---|---|---|
@@ -759,8 +759,14 @@ The nine steps, in this order:
 | 8 | `ecouter` | does the API answer on `/v1/models` |
 | 9 | `repondre` | a real completion comes back |
 
-The order is deliberate: **step 5 comes before step 7**. An engine that is too
-old is caught before the gigabytes, not after.
+The `sudo` step exists only for Ollama and LocalAI, whose installers go
+through `sudo`: llama.cpp, vLLM and MLX install and serve under your own
+account, so a `sudo` that asks for a password does not stop them, and they
+run eight steps. MLX adds `plateforme` second, and converts or pulls its
+model before starting its service.
+
+The order is deliberate: **`version` comes before `tirer`**. An engine that is
+too old is caught before the gigabytes, not after.
 
 Each step carries a completion test, so a second run skips what is already
 done. An engine already installed does not get reinstalled; weights already
@@ -775,7 +781,12 @@ answers with another model is skipped; with none free, nothing is run. A
 target without `curl` or `pgrep` cannot be probed: the menu says which tool
 is missing and keeps the default port. The
 port is recorded with the target in `~/.erplibre/apertus_install.json`, and
-**[6]**, **[7]** and **[8]** use it. Ollama and LocalAI keep their own port.
+**[6]**, **[7]** and **[8]** use it. Ollama and LocalAI keep their own port;
+LocalAI does not start when another server already answers on 8080, and its
+wait only accepts LocalAI itself, so an Apertus served there by llama.cpp is
+never taken for it. Looking for our own server only ever looks at the
+processes of your account: on a shared host, another user's server with the
+same command line is not yours.
 
 **If a step fails**, the run stops there, prints the step, its exit code and
 the tail of its output, and records the progress. Coming back into **[5]**
@@ -882,7 +893,7 @@ Will execute:
 Lancer ces 9 étapes ? (o/N)
 ```
 
-Les neuf étapes, dans cet ordre :
+Les neuf étapes d'Ollama, dans cet ordre :
 
 | # | Étape | Ce qu'elle fait |
 |---|---|---|
@@ -896,7 +907,13 @@ Les neuf étapes, dans cet ordre :
 | 8 | `ecouter` | l'API répond-elle sur `/v1/models` |
 | 9 | `repondre` | une vraie complétion revient |
 
-L'ordre est délibéré : **l'étape 5 précède l'étape 7**. Un moteur trop ancien
+L'étape `sudo` n'existe que pour Ollama et LocalAI, dont les installateurs
+passent par `sudo` : llama.cpp, vLLM et MLX s'installent et servent sous
+votre propre compte, si bien qu'un `sudo` qui réclame un mot de passe ne les
+arrête pas, et ils comptent huit étapes. MLX ajoute `plateforme` en
+deuxième, et convertit ou tire son modèle avant de lancer son service.
+
+L'ordre est délibéré : **`version` précède `tirer`**. Un moteur trop ancien
 est attrapé avant les gigaoctets, pas après.
 
 Chaque étape porte un test de complétion : un deuxième passage saute ce qui
@@ -912,7 +929,12 @@ répond avec un autre modèle est passé ; si aucun n'est libre, rien n'est
 lancé. Une cible sans `curl` ou sans `pgrep` ne se sonde pas : le menu nomme
 l'outil qui manque et garde le port par défaut. Le port est noté avec la cible dans `~/.erplibre/apertus_install.json`,
 et **[6]**, **[7]** et **[8]** s'en servent. Ollama et LocalAI gardent leur
-port.
+port ; LocalAI ne démarre pas quand un autre serveur répond déjà sur 8080, et
+son attente n'accepte que LocalAI lui-même, si bien qu'un Apertus que
+llama.cpp y sert n'est jamais pris pour lui. La recherche de notre propre
+serveur ne regarde que les processus de votre compte : sur un hôte partagé,
+le serveur d'un autre utilisateur à la même ligne de commande n'est pas le
+vôtre.
 
 **Si une étape échoue**, la séquence s'arrête là, imprime l'étape, son code de
 retour et la fin de sa sortie, puis enregistre la progression. Revenir dans

@@ -546,7 +546,9 @@ def plan_defaire(rapport):
             motif = apt.motif_service(
                 moteur_cle, reference, apt.port_effectif(moteur_cle, port)
             )
-            arret = f"pkill -f -- {shlex.quote(motif)}"
+            # Le compte courant seulement : le serveur d'un autre
+            # utilisateur, à la même ligne de commande, n'est pas le nôtre.
+            arret = f"pkill {apt.DU_COMPTE} -f -- {shlex.quote(motif)}"
         gestes.append(
             Defaire(
                 sorte="service",

@@ -105,6 +105,10 @@ class Moteur:
     # qui le désigne s'y borne alors : deux serveurs du même moteur sur deux
     # ports ne se confondent pas, ni à l'arrêt ni à la sonde.
     port_au_lancement: bool = False
+    # Vrai quand l'installation ou le service du moteur passe par sudo. Le
+    # contrôle de sudo n'entre dans le plan que pour lui : un moteur posé sous
+    # le compte n'a que faire d'un sudo qui réclame un mot de passe.
+    sudo: bool = False
 
     @property
     def binaires(self) -> tuple[str, ...]:
@@ -134,21 +138,30 @@ class Moteur:
         if self.cle == "llamacpp":
             seuil = self.version_min.lstrip("b")
             garde = f'[ "$v" -ge {seuil} ]'
-            extrait = (
-                r"grep -oE '(b|build )[0-9]+' | head -1"
-                r" | grep -oE '[0-9]+'"
+            # « version: N » d'abord, la forme que le serveur imprime ; puis
+            # « bN » ou « build N » bornés de part et d'autre par autre chose
+            # qu'une lettre ou un chiffre. Sans ces bornes, le « b » d'une
+            # empreinte de commit (« 1b2c3d4e ») ou de « built with » se lit
+            # comme un numéro de construction. La sortie est gardée dans `s` :
+            # les deux lectures la relisent, dans cet ordre, sans relancer le
+            # binaire.
+            borne = "[^[:alnum:]]"
+            relit = """printf '%s\\n' "$s" | grep -oE"""
+            return "sh -c " + shlex.quote(
+                f"s=$({lecture}); "
+                f"v=$({{ {relit} 'version: [0-9]+'; "
+                f"{relit} '(^|{borne})(b|build )[0-9]+({borne}|$)'; }}"
+                " | head -1 | grep -oE '[0-9]+' | head -1); "
+                f'echo "b$v"; test -n "$v" && {garde}'
             )
-            echo = 'echo "b$v"'
-        else:
-            garde = (
-                "[ \"$(printf '%s\\n%s\\n' "
-                f'"{self.version_min}" "$v" | sort -V | head -1)" '
-                f'= "{self.version_min}" ]'
-            )
-            extrait = r'grep -oE "[0-9]+\.[0-9]+\.[0-9]+" | head -1'
-            echo = 'echo "$v"'
+        garde = (
+            "[ \"$(printf '%s\\n%s\\n' "
+            f'"{self.version_min}" "$v" | sort -V | head -1)" '
+            f'= "{self.version_min}" ]'
+        )
+        extrait = r'grep -oE "[0-9]+\.[0-9]+\.[0-9]+" | head -1'
         return "sh -c " + shlex.quote(
-            f'v=$({lecture} | {extrait}); {echo}; test -n "$v" && {garde}'
+            f'v=$({lecture} | {extrait}); echo "$v"; test -n "$v" && {garde}'
         )
 
 
@@ -165,6 +178,7 @@ MOTEURS: dict[str, Moteur] = {
         version_cmd="ollama --version",
         version_regex=r"(\d+\.\d+\.\d+)",
         binaire="ollama",
+        sudo=True,
     ),
     "llamacpp": Moteur(
         cle="llamacpp",
@@ -173,13 +187,16 @@ MOTEURS: dict[str, Moteur] = {
         port=8080,
         chemin="/v1",
         # Numéro de construction, pas un numéro sémantique : la comparaison
-        # se fait sur l'entier qui suit le « b ».
+        # se fait sur l'entier.
         version_min="b6671",
         version_cmd="llama --version 2>&1 || llama-server --version 2>&1",
-        # Deux formes pour le même numéro : l'installateur annonce « b10909 »
-        # et le binaire « build 10909 ». N'en reconnaître qu'une rend une
-        # version vide, donc un moteur déclaré trop ancien alors qu'il convient.
-        version_regex=r"(?:b|build )(\d+)",
+        # Trois formes pour le même numéro : « version: 6671 (8a8c4ce0) »,
+        # que le serveur imprime, « b6671 » et « build 6671 ». Le « b » nu est
+        # borné : une empreinte de commit en hexadécimal en contient, et la
+        # lire donnerait un moteur trop ancien alors qu'il convient.
+        version_regex=(
+            r"version: (\d+)|(?<![0-9A-Za-z])(?:b|build )(\d+)(?![0-9A-Za-z])"
+        ),
         binaire="llama",
         alias=("llama-server",),
         prefixe='PATH="$HOME/.local/bin:$PATH"; ',
@@ -196,6 +213,8 @@ MOTEURS: dict[str, Moteur] = {
         version_cmd="local-ai --version",
         version_regex=r"(\d+\.\d+\.\d+)",
         binaire="local-ai",
+        # Son script amont pose le binaire sous /usr/local par sudo.
+        sudo=True,
     ),
     "mlx": Moteur(
         cle="mlx",
@@ -689,6 +708,14 @@ def _ere(texte: str) -> str:
     return "".join("\\" + c if c in ".[]()*+?{}|^$\\" else c for c in texte)
 
 
+# Les options de « pgrep » et « pkill » qui bornent la recherche aux
+# processus du compte courant. Sur un hôte partagé, le serveur d'un autre
+# utilisateur peut porter la même ligne de commande : il n'est pas le nôtre,
+# ni à reprendre, ni à attendre, ni à arrêter. Le shell de la cible étend
+# l'identifiant, d'où le « $( ) » laissé hors de toute citation simple.
+DU_COMPTE = '-u "$(id -u)"'
+
+
 def motif_service(moteur_cle: str, reference: str, port: int | None = None) -> str:
     """Le motif « pgrep -f » / « pkill -f » du service détaché d'un moteur
     autre qu'Ollama.
@@ -764,7 +791,7 @@ def sonde_port(moteur_cle: str, modele_cle: str) -> str:
         f' || {{ echo "{MARQUE_OUTIL}: $o"; exit 2; }}; done; '
         f"m={shlex.quote(motif_service(moteur_cle, reference))}; "
         f"for p in {plage}; do "
-        'pgrep -f -- "$m.*--port $p( |\\$)" >/dev/null 2>&1'
+        f'pgrep {DU_COMPTE} -f -- "$m.*--port $p( |\\$)" >/dev/null 2>&1'
         f' && {{ echo "{MARQUE_REPRIS}: $p"; echo "$p"; exit 0; }}; done; '
         f"for p in {plage}; do "
         f'c=$(curl -sS --max-time 3 "http://127.0.0.1:$p{moteur.chemin}/models"'
@@ -853,7 +880,7 @@ def _service_vllm(
     script = (
         moteur.prefixe
         + f"m={shlex.quote(motif)}; "
-        + 'if pgrep -f -- "$m" >/dev/null 2>&1; then '
+        + f'if pgrep {DU_COMPTE} -f -- "$m" >/dev/null 2>&1; then '
         + f'echo "{MARQUE_CHARGE}: {port}"; exit 0; fi; '
         + f"if c=$({_catalogue(moteur, port)}); then "
         + f'echo "{MARQUE_PORT_PRIS}: {port}, not {reference}"; '
@@ -929,11 +956,21 @@ def _service(
             f"curl -fsS http://127.0.0.1:{port}{moteur.chemin}/models >/dev/null",
         )
     if moteur.cle == "localai":
+        # LocalAI garde son port : un serveur qui y répond déjà sans être
+        # LocalAI — le test de complétion, « /readyz », l'aurait reconnu —
+        # tient la place. Lancé quand même, LocalAI échouerait à écouter en
+        # arrière-plan, et l'attente puis les contrôles passeraient sur
+        # l'autre serveur.
         return (
-            "sh -c 'nohup local-ai run "
-            f"{shlex.quote(reference)} "
-            '>"$HOME/.apertus-localai.log" 2>&1 & sleep 3\'',
-            f"curl -fsS http://127.0.0.1:{moteur.port}/readyz >/dev/null",
+            "sh -c "
+            + shlex.quote(
+                f"if c=$({_catalogue(moteur, moteur.port)}); then "
+                f'echo "{MARQUE_PORT_PRIS}: {moteur.port}, not {reference}"; '
+                'printf "%s\\n" "$c" | head -c 2000; echo; exit 1; fi; '
+                f"nohup local-ai run {shlex.quote(reference)}"
+                ' >"$HOME/.apertus-localai.log" 2>&1 & sleep 3'
+            ),
+            _pret_localai(moteur),
         )
     return _service_vllm(moteur, modele, port, gpu)
 
@@ -949,6 +986,16 @@ def _service(
 # cas possible.
 ATTENTE_SONDES = 120
 ATTENTE_DELAI = 5
+
+
+def _pret_localai(moteur: Moteur) -> str:
+    """Le test qui répond 0 quand LocalAI lui-même écoute sur son port.
+
+    « /readyz » est propre à LocalAI : llama.cpp, MLX et vLLM ne servent pas
+    ce chemin, si bien qu'un autre serveur sur le même port ne passe pas pour
+    lui.
+    """
+    return f"curl -fsS http://127.0.0.1:{moteur.port}/readyz >/dev/null 2>&1"
 
 
 def _tirer(moteur: Moteur, modele: Modele, port: int) -> tuple[str, str]:
@@ -998,6 +1045,8 @@ def _tirer(moteur: Moteur, modele: Modele, port: int) -> tuple[str, str]:
         )
     if moteur.cle == "vllm":
         return _tirer_vllm(moteur, modele, port)
+    if moteur.cle == "localai":
+        return _tirer_localai(moteur, modele)
     atteste = (
         f"curl -fsS http://127.0.0.1:{port}{moteur.chemin}/models"
         " 2>/dev/null | grep -qi apertus"
@@ -1007,6 +1056,32 @@ def _tirer(moteur: Moteur, modele: Modele, port: int) -> tuple[str, str]:
         f"{atteste} && exit 0; sleep {ATTENTE_DELAI}; done; exit 1"
     )
     return ("sh -c " + shlex.quote(attente), "sh -c " + shlex.quote(atteste))
+
+
+def _tirer_localai(moteur: Moteur, modele: Modele) -> tuple[str, str]:
+    """L'attente de LocalAI, qui n'atteste que LocalAI.
+
+    Un catalogue qui annonce Apertus ne suffit pas : llama.cpp ou MLX
+    peuvent servir Apertus sur le même port. Le catalogue ne compte que
+    lorsque « /readyz » répond aussi. Un port qui sert un catalogue sans
+    « /readyz » est tenu par un autre serveur : l'attente sort 2 sous
+    `MARQUE_PORT_PRIS` au lieu de patienter dix minutes.
+    """
+    reference = modele.reference[moteur.cle]
+    pret = _pret_localai(moteur)
+    annonce = f"{_catalogue(moteur, moteur.port)} | grep -qi apertus"
+    attente = (
+        f"for _ in $(seq 1 {ATTENTE_SONDES}); do "
+        f"if {pret}; then {annonce} && exit 0; "
+        f"elif c=$({_catalogue(moteur, moteur.port)}); then "
+        f'echo "{MARQUE_PORT_PRIS}: {moteur.port}, not {reference}"; '
+        'printf "%s\\n" "$c" | head -c 2000; echo; exit 2; fi; '
+        f"sleep {ATTENTE_DELAI}; done; exit 1"
+    )
+    return (
+        "sh -c " + shlex.quote(attente),
+        "sh -c " + shlex.quote(f"{pret} && {annonce}"),
+    )
 
 
 def _tirer_vllm(moteur: Moteur, modele: Modele, port: int) -> tuple[str, str]:
@@ -1031,7 +1106,7 @@ def _tirer_vllm(moteur: Moteur, modele: Modele, port: int) -> tuple[str, str]:
         f'echo "{MARQUE_PORT_PRIS}: {port}, not {reference}"; '
         'printf "%s\\n" "$c" | head -c 2000; echo; exit 2; fi; '
         "if command -v pgrep >/dev/null 2>&1"
-        ' && ! pgrep -f -- "$m" >/dev/null 2>&1; then '
+        f' && ! pgrep {DU_COMPTE} -f -- "$m" >/dev/null 2>&1; then '
         f'echo "{MARQUE_MORT}: {port}"; '
         'tail -n 20 "$HOME/.apertus-vllm.log" 2>/dev/null; exit 3; fi; '
         f"sleep {ATTENTE_DELAI}; done; exit 1"
@@ -1136,20 +1211,29 @@ def etapes(
                 ),
             )
         )
+    if moteur.sudo:
+        brutes.append(
+            Etape(
+                cle="sudo",
+                label="Check sudo",
+                # Un hôte qui réclame un mot de passe se signale ici plutôt
+                # que de bloquer sans rien afficher au milieu d'une
+                # installation.
+                commande="sudo -n true 2>/dev/null || test ! -x /usr/bin/sudo",
+            )
+        )
     brutes += [
-        Etape(
-            cle="sudo",
-            label="Check sudo",
-            # Un hôte qui réclame un mot de passe se signale ici plutôt que
-            # de bloquer sans rien afficher au milieu d'une installation.
-            commande="sudo -n true 2>/dev/null || test ! -x /usr/bin/sudo",
-        ),
         Etape(
             cle="place",
             label="Check free space",
+            # « df -P » est la sortie POSIX, que rendent aussi les df de BSD
+            # et de macOS : la quatrième colonne de la deuxième ligne est la
+            # place disponible, en Kio sous « -k ». La comparaison se fait en
+            # Kio, arrondis au-dessus : un awk qui imprimerait des octets
+            # passerait en notation scientifique au-delà de 2^31.
             commande=(
-                'sh -c \'libre=$(df -B1 --output=avail "$HOME" | tail -1); '
-                f'test "$libre" -ge {requis}\''
+                'sh -c \'libre=$(df -Pk "$HOME" | awk "NR==2{print \\$4}"); '
+                f'test "$libre" -ge {-(-requis // 1024)}\''
             ),
         ),
         Etape(
@@ -1314,7 +1398,10 @@ def version_suffisante(moteur_cle: str, brut: str) -> bool:
     if not attendu:
         return False
 
-    def pieces(texte):
+    def pieces(correspondance):
+        # Le premier groupe rempli : l'expression de llama.cpp en a un par
+        # forme de numéro.
+        texte = next(g for g in correspondance.groups() if g)
         return [int(x) for x in texte.split(".") if x.isdigit()]
 
-    return pieces(trouve.group(1)) >= pieces(attendu.group(1))
+    return pieces(trouve) >= pieces(attendu)

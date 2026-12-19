@@ -363,6 +363,8 @@ class LeDefaire(AvecMaison):
         _code, sortie = self.detruire()
         arrets = [c for c in self.lances if "pkill" in c]
         self.assertEqual(1, len(arrets))
+        # Le serveur d'un autre compte, à la même ligne, n'est pas le nôtre.
+        self.assertIn('pkill -u "$(id -u)" -f -- ', arrets[0])
         motif = apt.motif_service("llamacpp", ref)
         self.assertTrue(re.search(motif, f"llama serve -hf {ref} --port 8080"))
         self.assertIsNone(re.search(motif, "/usr/bin/ollama serve"))
