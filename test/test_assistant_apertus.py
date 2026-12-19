@@ -39,6 +39,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
@@ -220,6 +221,45 @@ class LOrdreDesEtapes(unittest.TestCase):
                 )
                 self.assertEqual(["retrait", "arret"], [e.cle for e in liste])
                 self.assertTrue(all(not e.critique for e in liste))
+
+    def test_la_reference_notee_fait_foi(self):
+        """Notée, elle passe avant le catalogue ; absente, le catalogue,
+        sauf sous vLLM pour le 8B, qui servait alors ses poids pleins."""
+        self.assertEqual(
+            "modele-invente/lance",
+            apertus.reference_posee("vllm", "8b-q4", "modele-invente/lance"),
+        )
+        for modele in ("8b-q4", "8b-q8"):
+            with self.subTest(modele=modele):
+                self.assertEqual(
+                    apertus.MODELES[modele].depot,
+                    apertus.reference_posee("vllm", modele, None),
+                )
+        self.assertEqual(
+            apertus.MODELES["mini-1.5b"].reference["vllm"],
+            apertus.reference_posee("vllm", "mini-1.5b", ""),
+        )
+        self.assertEqual(
+            apertus.MODELES["8b-q4"].reference["ollama"],
+            apertus.reference_posee("ollama", "8b-q4", None),
+        )
+
+    def test_la_desinstallation_arrete_le_build_lance_et_non_le_catalogue(self):
+        """Un vLLM lancé sur les poids pleins du 8B : le motif de la
+        référence notée le reconnaît, celui du catalogue non."""
+        lance = (
+            "/compte-invente/.venv.vllm/bin/python3"
+            " /compte-invente/.venv.vllm/bin/vllm serve"
+            " swiss-ai/Apertus-8B-Instruct-2509 --port 8000 --max-model-len 65536"
+        )
+        ancienne = apertus.reference_posee("vllm", "8b-q4", None)
+        for reference, attendu in ((ancienne, True), (None, False)):
+            with self.subTest(reference=reference):
+                arret = apertus.desinstaller(
+                    "vllm", "8b-q4", CIBLE_LOCALE, port=8000, reference=reference
+                )[1].commande
+                motif = shlex.split(arret.split("pkill -f -- ", 1)[1])[0]
+                self.assertEqual(attendu, bool(re.search(motif, lance)), motif)
 
     def test_le_plan_ollama_retire_vraiment_le_modele(self):
         """Le plan joué tel quel contre un faux démon : « ollama rm » échoue
@@ -540,6 +580,108 @@ class LeCatalogue(unittest.TestCase):
         for cle, modele in apertus.MODELES.items():
             with self.subTest(modele=cle):
                 self.assertGreater(apertus.place_requise(modele), modele.taille)
+
+    def test_vllm_sert_une_vraie_quantification_du_8b(self):
+        """Sous vLLM, Q4 et Q8 désignent deux builds quantifiés distincts, et
+        aucun n'est le dépôt en poids pleins."""
+        q4 = apertus.MODELES["8b-q4"].reference["vllm"]
+        q8 = apertus.MODELES["8b-q8"].reference["vllm"]
+        self.assertNotEqual(q4, q8)
+        for reference in (q4, q8):
+            self.assertNotEqual(apertus.MODELES["8b-q4"].depot, reference)
+            self.assertIn("Apertus-8B-Instruct-2509-", reference)
+        refs = [m.reference["vllm"] for m in apertus.MODELES.values()]
+        self.assertEqual(len(refs), len(set(refs)))
+
+    def test_les_reserves_du_build_vllm_suivent_sa_reference(self):
+        """Un build vLLM publié ni par l'éditeur ni par Red Hat est marqué
+        communautaire ; un build NVFP4 exige les GPU Blackwell, seuls à
+        calculer ses activations en FP4, un build FP8 les GPU Ada ou
+        Hopper."""
+        for cle, modele in apertus.MODELES.items():
+            reference = modele.reference["vllm"]
+            with self.subTest(modele=cle):
+                self.assertEqual(
+                    not reference.startswith(("swiss-ai/", "RedHatAI/")),
+                    modele.vllm_communautaire,
+                )
+                attendu = ""
+                if "NVFP4" in reference:
+                    attendu = "Blackwell"
+                elif "FP8" in reference:
+                    attendu = "Ada/Hopper"
+                self.assertEqual(attendu, modele.vllm_gpu)
+                for generation in filter(None, modele.vllm_gpu.split("/")):
+                    self.assertIn(generation, apertus.GPU_NVIDIA)
+        self.assertTrue(apertus.MODELES["8b-q4"].vllm_communautaire)
+
+    def test_la_phrase_du_gpu_suit_l_ordre_des_generations(self):
+        """« sur » la plus récente génération connue, « à partir » d'une
+        génération que d'autres suivent : l'ordre de `GPU_NVIDIA` en
+        décide, sans cas propre à une clé."""
+        modeles = apertus.MODELES
+        self.assertFalse(modeles["8b-q4"].vllm_gpu_suivants)
+        self.assertTrue(modeles["8b-q8"].vllm_gpu_suivants)
+        self.assertFalse(modeles["70b-q4"].vllm_gpu_suivants)
+        plus_recente = replace(modeles["8b-q8"], vllm_gpu="Ampere")
+        self.assertTrue(plus_recente.vllm_gpu_suivants)
+        with patch.object(apertus, "GPU_NVIDIA", apertus.GPU_NVIDIA + ("Rubin",)):
+            self.assertTrue(modeles["8b-q4"].vllm_gpu_suivants)
+
+    def test_le_nom_affiche_porte_le_schema_du_build_du_moteur(self):
+        """Sous vLLM et MLX le nom dit le build que ce moteur tire, et non
+        le GGUF des trois autres."""
+        attendus = {
+            "8b-q4": ("Q4_K_M", "NVFP4", "MLX INT4"),
+            "8b-q8": ("Q8_0", "FP8", "MLX INT8"),
+            "mini-1.5b": ("d, Q4_K_M", "d, BF16", "d, MLX INT4"),
+            "mini-0.5b": ("d, Q4_K_M", "d, BF16", "d, MLX INT4"),
+            "70b-q4": ("Q4_K_M", "INT4 W4A16", "MLX INT4"),
+        }
+        self.assertEqual(set(attendus), set(apertus.MODELES))
+        self.assertEqual(
+            {"ollama", "llamacpp", "localai", "vllm", "mlx"}, set(apertus.MOTEURS)
+        )
+        for cle, (gguf, vllm, mlx) in attendus.items():
+            modele = apertus.MODELES[cle]
+            with self.subTest(modele=cle):
+                self.assertEqual(f"{modele.nom} ({gguf})", modele.nom_pour("", "d"))
+                for moteur in ("ollama", "llamacpp", "localai"):
+                    self.assertTrue(
+                        modele.reference[moteur].endswith(f"{modele.schema}.gguf")
+                        or modele.reference[moteur].endswith(f":{modele.schema}")
+                    )
+                    self.assertEqual(
+                        modele.nom_pour("", "d"), modele.nom_pour(moteur, "d")
+                    )
+                self.assertEqual(f"{modele.nom} ({vllm})", modele.nom_pour("vllm", "d"))
+                self.assertEqual(f"{modele.nom} ({mlx})", modele.nom_pour("mlx", "d"))
+        self.assertEqual(
+            "Apertus Mini 0.5B Instruct (distillé, Q4_K_M)",
+            apertus.MODELES["mini-0.5b"].nom_pour(),
+        )
+        nu = replace(apertus.MODELES["8b-q4"], schema="", schemas={})
+        self.assertEqual(nu.nom, nu.nom_pour("vllm"))
+
+    def test_la_place_exigee_sous_vllm_suit_ce_que_vllm_tire(self):
+        """vLLM tire des safetensors, pas le GGUF : 5 Go annoncés pour un
+        build qui en pèse 6, ou 1,2 pour des poids qui en pèsent 3, et
+        l'échec arrive en plein téléchargement."""
+        for cle, modele in apertus.MODELES.items():
+            with self.subTest(modele=cle):
+                self.assertGreater(modele.taille_vllm, 0)
+                self.assertEqual(
+                    modele.taille_vllm + apertus.MARGE_DISQUE,
+                    apertus.place_requise(modele, "vllm"),
+                )
+                self.assertEqual(
+                    modele.taille + apertus.MARGE_DISQUE,
+                    apertus.place_requise(modele, "ollama"),
+                )
+                # La commande compare des Kio, arrondis au-dessus.
+                place = etape_de(apertus.etapes("vllm", cle, CIBLE_LOCALE), "place")
+                kio = -(-apertus.place_requise(modele, "vllm") // 1024)
+                self.assertIn(f"-ge {kio}'", place.commande)
 
     def test_les_quatre_moteurs_sont_sous_licence_libre(self):
         for cle, moteur in apertus.MOTEURS.items():

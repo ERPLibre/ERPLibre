@@ -3994,6 +3994,8 @@ class LePortDApertus(unittest.TestCase):
         self.assertIn("--port 8004", arrets[0])
 
     def test_l_installation_note_le_port_retenu(self):
+        from script.todo.assistant import apertus as apt
+
         lances = []
 
         def lancer(commande, **kw):
@@ -4014,9 +4016,144 @@ class LePortDApertus(unittest.TestCase):
         ):
             self.todo._apertus_installer()
         self.assertEqual(8001, _apertus_state.lire("local").get("port"))
+        self.assertEqual(
+            apt.MODELES["8b-q4"].reference["vllm"],
+            _apertus_state.lire("local").get("reference"),
+        )
         service = [c for c in lances if "nohup vllm" in c]
         self.assertEqual(1, len(service))
         self.assertIn("--port 8001 ", service[0])
+
+
+class LesReservesDuBuildVllm(unittest.TestCase):
+    """Le build vLLM d'un modèle porte ses réserves en données — provenance
+    communautaire, génération de GPU exigée — et le menu les affiche sous
+    vLLM seulement : ligne du modèle du menu Apertus, liste des modèles et
+    plan. Rien ne part vers une cible."""
+
+    def setUp(self):
+        from script.todo.todo import TODO
+
+        _apertus_state._path().unlink(missing_ok=True)
+        self.addCleanup(_apertus_state._path().unlink, missing_ok=True)
+        self.todo = TODO()
+        self.state = self.todo._apertus_state()
+
+    def _liste_des_modeles(self, moteur):
+        self.state["moteur"] = moteur
+        with (
+            patch("click.prompt", return_value="0") as question,
+            patch("builtins.print"),
+        ):
+            self.todo._apertus_modele()
+        return question.call_args.args[0]
+
+    def _plan(self, moteur, modele):
+        import io
+        from contextlib import redirect_stdout
+
+        self.state["moteur"], self.state["modele"] = moteur, modele
+
+        def lancer(commande, **kw):
+            if "seq " in commande:
+                return 0, [str(self.todo._apertus_port())]
+            return 1, []
+
+        sortie = io.StringIO()
+        with (
+            patch.object(self.todo.execute, "exec_command_live", side_effect=lancer),
+            patch("click.prompt", return_value="n"),
+            redirect_stdout(sortie),
+        ):
+            self.todo._apertus_installer()
+        return sortie.getvalue()
+
+    def _ligne(self, liste, cle, moteur):
+        """La ligne de la liste qui porte le modèle `cle`, choisie par son
+        nom sous ce moteur, que le catalogue donne."""
+        from script.todo.assistant import apertus as apt
+
+        nom = self.todo._apertus_nom(apt.MODELES[cle], moteur)
+        (ligne,) = [x for x in liste.splitlines() if f"{nom}  (" in x]
+        return ligne
+
+    def test_la_liste_des_modeles_signale_le_build_communautaire(self):
+        q4 = [t("community build"), t("native on NVIDIA %s") % "Blackwell"]
+        q8 = t("native from NVIDIA %s on") % "Ada/Hopper"
+        liste = self._liste_des_modeles("vllm")
+        ligne = self._ligne(liste, "8b-q4", "vllm")
+        self.assertIn("(NVFP4)", ligne)
+        for note in q4:
+            self.assertIn(note, ligne)
+        ligne = self._ligne(liste, "8b-q8", "vllm")
+        self.assertIn("(FP8)", ligne)
+        self.assertIn(q8, ligne)
+        self.assertNotIn(q4[0], ligne)
+        liste = self._liste_des_modeles("ollama")
+        self.assertIn("(Q4_K_M)", self._ligne(liste, "8b-q4", "ollama"))
+        for note in q4 + [q8]:
+            self.assertNotIn(note, liste)
+        liste = self._liste_des_modeles("mlx")
+        self.assertIn("(MLX INT4)", self._ligne(liste, "8b-q4", "mlx"))
+        ligne = self._ligne(liste, "mini-1.5b", "mlx")
+        self.assertIn(f"({t('distilled')}, MLX INT4)", ligne)
+
+    def test_le_menu_apertus_signale_le_build_sur_la_ligne_du_modele(self):
+        courtes = [t("community build"), t("native on NVIDIA %s") % "Blackwell"]
+        for moteur, attendu in (("vllm", True), ("llamacpp", False)):
+            self.state["moteur"], self.state["modele"] = moteur, "8b-q4"
+            with (
+                self.subTest(moteur=moteur),
+                patch.object(self.todo, "_apertus_label", return_value=""),
+                patch("click.prompt", return_value="0") as question,
+                patch("builtins.print"),
+            ):
+                self.todo._apertus_menu()
+                (ligne,) = [
+                    x
+                    for x in question.call_args.args[0].splitlines()
+                    if t("Model - full 8B, or distilled Mini") in x
+                ]
+                for note in courtes:
+                    self.assertEqual(attendu, note in ligne)
+                schema = "(NVFP4)" if attendu else "(Q4_K_M)"
+                self.assertIn(schema, ligne)
+
+    def test_le_plan_vllm_porte_les_reserves_du_build(self):
+        communautaire = t(
+            "Community build, published by neither the model's publisher nor a vendor."
+        )
+        gpu = (
+            t(
+                "Its native kernels need an NVIDIA %s GPU; on an older one, vLLM"
+                " falls back by default to 16-bit activations if a weight-only"
+                " kernel runs there (Marlin: Turing or later)."
+            )
+            % "Blackwell"
+        )
+        gpu_suivants = (
+            t(
+                "Its native kernels need an NVIDIA %s GPU or newer; on an older"
+                " one, vLLM falls back by default to 16-bit activations if a"
+                " weight-only kernel runs there (Marlin: Turing or later)."
+            )
+            % "Ada/Hopper"
+        )
+        sortie = self._plan("vllm", "8b-q4")
+        self.assertIn(t("Cancelled."), sortie)
+        self.assertIn("🧠 Apertus 8B Instruct (NVFP4) —", sortie)
+        self.assertIn(communautaire, sortie)
+        self.assertIn(gpu, sortie)
+        sortie = self._plan("vllm", "8b-q8")
+        self.assertIn("🧠 Apertus 8B Instruct (FP8) —", sortie)
+        self.assertIn(gpu_suivants, sortie)
+        self.assertNotIn(communautaire, sortie)
+        self.assertNotIn(gpu, sortie)
+        sortie = self._plan("llamacpp", "8b-q4")
+        self.assertIn(t("Cancelled."), sortie)
+        self.assertIn("🧠 Apertus 8B Instruct (Q4_K_M) —", sortie)
+        for phrase in (communautaire, gpu, gpu_suivants):
+            self.assertNotIn(phrase, sortie)
 
 
 class LeJournalFaitFoi(unittest.TestCase):
@@ -4067,7 +4204,8 @@ class LeJournalFaitFoi(unittest.TestCase):
     def test_la_desinstallation_suit_le_journal_et_non_la_session(self):
         from script.todo.assistant import apertus as apt
 
-        _apertus_state.commencer("local", "vllm", "8b-q4", 9, port=8004)
+        ref = apt.MODELES["8b-q4"].reference["vllm"]
+        _apertus_state.commencer("local", "vllm", "8b-q4", 9, port=8004, reference=ref)
         todo = self._todo()
         state = todo._apertus_state()
         state["moteur"], state["modele"] = "ollama", "mini-0.5b"
@@ -4084,9 +4222,79 @@ class LeJournalFaitFoi(unittest.TestCase):
             todo._apertus_desinstaller()
         self.assertEqual(2, len(lances))
         self.assertFalse([c for c in lances if "ollama" in c], lances)
-        ref = apt.MODELES["8b-q4"].reference["vllm"]
         motif = apt.motif_service("vllm", ref, 8004)
         self.assertIn(motif, lances[1])
+
+    def _desinstaller(self, todo):
+        lances = []
+        with (
+            patch.object(
+                todo.execute,
+                "exec_command_live",
+                side_effect=lambda commande, **kw: lances.append(commande),
+            ),
+            patch("click.prompt", return_value=todo._apertus_state()["cible"]["label"]),
+            patch("builtins.print"),
+        ):
+            todo._apertus_desinstaller()
+        return lances
+
+    def test_la_desinstallation_arrete_la_reference_notee(self):
+        """Le catalogue a changé de build depuis le lancement : l'arrêt vise
+        ce qui tourne, et non ce que le catalogue nomme aujourd'hui."""
+        from script.todo.assistant import apertus as apt
+
+        _apertus_state.commencer(
+            "local", "vllm", "8b-q4", 9, port=8000, reference="modele-invente/lance"
+        )
+        lances = self._desinstaller(self._todo())
+        self.assertIn(
+            apt.motif_service("vllm", "modele-invente/lance", 8000), lances[1]
+        )
+        catalogue = apt.MODELES["8b-q4"].reference["vllm"]
+        self.assertNotIn(catalogue, lances[1])
+        self.assertEqual({}, _apertus_state.lire("local"))
+
+    def test_un_journal_sans_reference_arrete_les_poids_pleins_du_8b(self):
+        from script.todo.assistant import apertus as apt
+
+        _apertus_state.commencer("local", "vllm", "8b-q8", 9)
+        lances = self._desinstaller(self._todo())
+        depot = apt.MODELES["8b-q8"].depot
+        self.assertIn(apt.motif_service("vllm", depot, 8000), lances[1])
+
+    def test_un_autre_build_pose_bloque_l_installation(self):
+        """Reprendre tirerait le nouveau build à côté de l'ancien ;
+        recommencer effacerait la seule trace de celui qui tourne."""
+        import io
+        from contextlib import redirect_stdout
+
+        from script.todo.assistant import apertus as apt
+
+        _apertus_state.commencer("local", "vllm", "8b-q4", 9, port=8000)
+        _apertus_state.avancer("local", 6)
+        _apertus_state.noter_echec("local", "tirer", "tirer", 1, "")
+        avant = _apertus_state.lire("local")
+        todo = self._todo()
+        sortie = io.StringIO()
+        with (
+            patch.object(todo.execute, "exec_command_live") as lanceur,
+            patch("click.prompt") as question,
+            redirect_stdout(sortie),
+        ):
+            todo._apertus_installer()
+        lanceur.assert_not_called()
+        question.assert_not_called()
+        modele = apt.MODELES["8b-q4"]
+        self.assertIn(
+            t(
+                "This target serves %s, which the catalogue no longer names"
+                " for this model; remove it before installing %s."
+            )
+            % (modele.depot, modele.reference["vllm"]),
+            sortie.getvalue(),
+        )
+        self.assertEqual(avant, _apertus_state.lire("local"))
 
     def test_une_reprise_d_un_autre_moteur_repart_du_debut(self):
         """Le rang noté pour vLLM ne désigne pas la même étape sous Ollama :
@@ -4385,7 +4593,8 @@ class DiscuterAvecApertus(unittest.TestCase):
         sortie = self._discuter(
             [{"/api/tags": (200, b"")}], [self.ref_8b], reponses=["1"]
         )
-        nom = self.apt.MODELES["mini-1.5b"].nom
+        moteur = self.todo._apertus_state()["moteur"]
+        nom = self.todo._apertus_nom(self.apt.MODELES["mini-1.5b"], moteur)
         self.assertIn(t("%s is not on this server. Which Apertus model?") % nom, sortie)
         self.assertEqual(self.ref_8b, self.parle_a[0].model)
 
@@ -4435,15 +4644,23 @@ class DiscuterAvecApertus(unittest.TestCase):
         )
 
     def test_un_nom_partage_par_deux_modeles_s_affiche_brut(self):
-        """Sous vLLM, Q4 et Q8 du 8B partagent un dépôt : aucun des deux noms
-        ne dit ce qui est servi, le nom du dépôt si."""
+        """Deux entrées du catalogue qui partagent une référence : aucun des
+        deux noms ne dit ce qui est servi, le nom du dépôt si. Le catalogue
+        réel n'en a plus ; un jumeau inventé tient le cas."""
+        from dataclasses import replace
+
         state = self.todo._apertus_state()
         state["moteur"], state["modele"] = "vllm", "mini-1.5b"
         servi = self.apt.MODELES["8b-q4"].reference["vllm"]
-        self._discuter([{"/v1/models": (200, b"")}], [servi], reponses=["1"])
+        q8 = self.apt.MODELES["8b-q8"]
+        jumeau = replace(q8, reference={**q8.reference, "vllm": servi})
+        with patch.dict(self.apt.MODELES, {"8b-q8": jumeau}):
+            self._discuter([{"/v1/models": (200, b"")}], [servi], reponses=["1"])
         liste = str(self.invites[0])
         self.assertIn(servi, liste)
-        self.assertNotIn(self.apt.MODELES["8b-q8"].nom, liste)
+        for cle in ("8b-q4", "8b-q8"):
+            nom = self.todo._apertus_nom(self.apt.MODELES[cle], "vllm")
+            self.assertNotIn(nom, liste)
         self.assertEqual(servi, self.parle_a[0].model)
 
     def test_sous_mlx_la_source_d_une_conversion_designe_le_converti(self):

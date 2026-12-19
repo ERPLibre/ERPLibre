@@ -207,10 +207,53 @@ check the build, not the calendar.
   back end image; that is a step of its own, not a fold of "start the server".
 - **vLLM** is a GPU engine in practice. Its CPU wheel requires the `avx512f`
   instruction set and an `LD_PRELOAD`, and a virtual machine with a default
-  CPU model often does not expose `avx512`. In bf16 the weights are 16.11 GB,
-  which makes 24 GB of VRAM the real floor; a 16 GB card wants the
-  `RedHatAI/Apertus-8B-Instruct-2509-FP8-dynamic` build instead (9.13 GB,
-  Apache-2.0).
+  CPU model often does not expose `avx512`. In bf16 the 8B weights are
+  16.11 GB, which makes 24 GB of VRAM the real floor, so the menu serves a
+  real quantization of the 8B instead, both in the compressed-tensors format
+  vLLM reads natively and under Apache-2.0:
+
+  | Model | vLLM build | Scheme | Download |
+  |---|---|---|---|
+  | `8b-q4` | [`llmat/Apertus-8B-Instruct-2509-NVFP4`](https://huggingface.co/llmat/Apertus-8B-Instruct-2509-NVFP4) | NVFP4, weights and activations, groups of 16 | 6.07 GB |
+  | `8b-q8` | [`RedHatAI/Apertus-8B-Instruct-2509-FP8-dynamic`](https://huggingface.co/RedHatAI/Apertus-8B-Instruct-2509-FP8-dynamic) | FP8 weights and activations, dynamic scale | 9.13 GB |
+  | `mini-1.5b` | `swiss-ai/Apertus-v1.1-1.5B-Instruct` | bf16 | 3.02 GB |
+  | `mini-0.5b` | `swiss-ai/Apertus-v1.1-0.5B-Instruct` | bf16 | 1.15 GB |
+  | `70b-q4` | [`RedHatAI/Apertus-70B-Instruct-2509-quantized.w4a16`](https://huggingface.co/RedHatAI/Apertus-70B-Instruct-2509-quantized.w4a16) | INT4 weights, 16-bit activations | 39.86 GB |
+
+  The free-space check uses these sizes under vLLM, not the GGUF ones. The
+  FP8 card reports 99.7 % of the unquantized average on its evaluation set.
+  The model is also named after the build each engine pulls: `Apertus 8B
+  Instruct (Q4_K_M)` under Ollama, llama.cpp and LocalAI, `(NVFP4)` under vLLM
+  and `(MLX INT4)` under MLX; `(Q8_0)`, `(FP8)` and `(MLX INT8)` for `8b-q8`;
+  `Apertus 70B Instruct (INT4 W4A16)` and `Apertus Mini 1.5B Instruct
+  (distilled, BF16)` under vLLM. The Apertus menu, the model menu, the plan,
+  the chat model choice and the long test's output use that name. Each model
+  carries its GGUF scheme in `schema` and, for vLLM and MLX, which pull their
+  own builds, the scheme of that build in `schemas`; `nom_pour(engine)` gives
+  the name.
+
+  > ⚠️ **`8b-q4` under vLLM is a community build.** `llmat` is a Hugging Face
+  > user account, neither the model's publisher nor a vendor; the card says it
+  > was produced with llm-compressor and publishes no evaluation. Its
+  > `config.json` quantizes weights **and** activations to NVFP4 (W4A4), which
+  > only **NVIDIA Blackwell** GPUs compute natively. On an older GPU, the vLLM
+  > documentation ("Activation Quantization Fallbacks") has vLLM fall back by
+  > default to a weight-only kernel such as Marlin: the 4-bit weights stay, the
+  > activations run in 16 bits (W4A16). Its hardware table gives Marlin from
+  > Turing on, not on Volta, and does not say what vLLM does when no such
+  > kernel runs. `VLLM_STRICT_QUANT_SCHEME=1` forbids that fallback. The
+  > Apertus menu, the model menu and the plan say so under vLLM. Outside
+  > Blackwell, `8b-q8` is the build with a published evaluation; its FP8
+  > (W8A8) kernels are native from Ada and Hopper on (the hardware table lists
+  > llm-compressor FP8 W8A8 on Ada, SM 8.9, and Hopper, SM 9.0), and on Ampere
+  > it falls back the same way (W8A16). The menus and the plan flag it too:
+  > "native from NVIDIA Ada/Hopper on". `vllm_gpu` names the generation from
+  > which the build has native kernels, `A/B` for two consecutive generations
+  > that both have them. `GPU_NVIDIA` lists the NVIDIA columns of vLLM's
+  > hardware table, Volta to Hopper, then Blackwell, which that table does not
+  > list: when a newer generation follows the last one named, the note says
+  > "from … on", otherwise "on".
+
   The menu installs vLLM in `~/.venv.vllm` and looks for it there first, then
   in `~/.local/bin` (an install by `pipx`): the presence check, the version
   check and the service all find the same binary. The service and the pull
@@ -297,7 +340,7 @@ Command:
 ── 🎯 Prepare ──
 [2] 🎯 Target — the machine to install on  (here)
 [3] ⚙️ Engine — how to serve the model  (Ollama)
-[4] 🧠 Model — full 8B, or distilled Mini  (8B-Instruct-2509, Q4_K_M)
+[4] 🧠 Model — full 8B, or distilled Mini  (Apertus 8B Instruct (Q4_K_M))
 
 ── 📦 Install ──
 [5] 📦 Install  (never run)
@@ -418,7 +461,10 @@ irreversible, it asks you to **retype the target's name in full** — a "yes" is
 given by reflex, retyping makes you look at which machine you are emptying.
 Outside Ollama, the service is stopped by a pattern bounded to the engine,
 the model reference and the port: another server of the same engine, or an
-Ollama next to a llama.cpp, keeps running.
+Ollama next to a llama.cpp, keeps running. The reference is the one the
+journal records as launched, not the catalogue's: a build the catalogue has
+since replaced is still the one stopped, and **[5]** refuses to install the
+new build of that model until it is.
 
 You can pick how progress is displayed with the `apertus_progress` preference:
 `ask`, `tui` or `cli`. Both renderings describe the same state; the TUI simply

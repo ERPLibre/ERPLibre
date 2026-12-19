@@ -221,9 +221,53 @@ puis Metal, puis SYCL/Intel. Une cible Intel Arc exige donc bien plus que
 - **vLLM** est un moteur à GPU en pratique. Sa roue processeur exige le jeu
   d'instructions `avx512f` et un `LD_PRELOAD`, et une machine virtuelle au
   modèle de processeur par défaut n'expose souvent pas `avx512`. En bf16 les
-  poids font 16,11 Go, ce qui fait de 24 Go de VRAM le vrai plancher ; une
-  carte de 16 Go veut plutôt la version
-  `RedHatAI/Apertus-8B-Instruct-2509-FP8-dynamic` (9,13 Go, Apache-2.0).
+  poids du 8B font 16,11 Go, ce qui fait de 24 Go de VRAM le vrai plancher :
+  le menu sert donc une vraie quantification du 8B, les deux au format
+  compressed-tensors que vLLM lit nativement et sous Apache-2.0 :
+
+  | Modèle | Build vLLM | Schéma | Téléchargement |
+  |---|---|---|---|
+  | `8b-q4` | [`llmat/Apertus-8B-Instruct-2509-NVFP4`](https://huggingface.co/llmat/Apertus-8B-Instruct-2509-NVFP4) | NVFP4, poids et activations, groupes de 16 | 6,07 Go |
+  | `8b-q8` | [`RedHatAI/Apertus-8B-Instruct-2509-FP8-dynamic`](https://huggingface.co/RedHatAI/Apertus-8B-Instruct-2509-FP8-dynamic) | poids et activations FP8, échelle dynamique | 9,13 Go |
+  | `mini-1.5b` | `swiss-ai/Apertus-v1.1-1.5B-Instruct` | bf16 | 3,02 Go |
+  | `mini-0.5b` | `swiss-ai/Apertus-v1.1-0.5B-Instruct` | bf16 | 1,15 Go |
+  | `70b-q4` | [`RedHatAI/Apertus-70B-Instruct-2509-quantized.w4a16`](https://huggingface.co/RedHatAI/Apertus-70B-Instruct-2509-quantized.w4a16) | poids INT4, activations 16 bits | 39,86 Go |
+
+  Sous vLLM, le contrôle de place utilise ces tailles et non celles des GGUF.
+  La fiche du build FP8 annonce 99,7 % de la moyenne non quantifiée sur son
+  jeu d'évaluation. Le modèle est aussi nommé d'après le build que tire chaque
+  moteur : `Apertus 8B Instruct (Q4_K_M)` sous Ollama, llama.cpp et LocalAI,
+  `(NVFP4)` sous vLLM et `(MLX INT4)` sous MLX ; `(Q8_0)`, `(FP8)` et
+  `(MLX INT8)` pour `8b-q8` ; `Apertus 70B Instruct (INT4 W4A16)` et
+  `Apertus Mini 1.5B Instruct (distillé, BF16)` sous vLLM. Le menu Apertus, le
+  menu des modèles, le plan, le choix du modèle à qui parler et la sortie du
+  test long affichent ce nom. Chaque modèle porte son schéma GGUF dans
+  `schema` et, pour vLLM et MLX, qui tirent leurs propres builds, le schéma
+  de ce build dans `schemas` ; `nom_pour(moteur)` donne le nom.
+
+  > ⚠️ **`8b-q4` sous vLLM est un build communautaire.** `llmat` est un compte
+  > d'utilisateur Hugging Face, ni l'éditeur du modèle ni un fournisseur ; la
+  > fiche le dit produit avec llm-compressor et ne publie aucune évaluation. Son
+  > `config.json` quantifie les poids **et** les activations en NVFP4 (W4A4),
+  > que seuls les GPU **NVIDIA Blackwell** calculent nativement. Sur un GPU plus
+  > ancien, d'après la documentation de vLLM (« Activation Quantization
+  > Fallbacks »), vLLM se rabat par défaut sur un noyau qui ne quantifie que les
+  > poids, comme Marlin : les poids sur 4 bits restent, les activations passent
+  > en 16 bits (W4A16). Son tableau matériel donne Marlin à partir de Turing,
+  > pas sur Volta, et ne dit pas ce que fait vLLM quand aucun tel noyau ne
+  > tourne. `VLLM_STRICT_QUANT_SCHEME=1` interdit ce repli. Le menu Apertus, le
+  > menu des modèles et le plan le signalent sous vLLM. Hors Blackwell, `8b-q8`
+  > est le build dont l'évaluation est publiée ; ses noyaux FP8 (W8A8) sont
+  > natifs à partir d'Ada et de Hopper (le tableau matériel donne FP8 W8A8 de
+  > llm-compressor sur Ada, SM 8.9, et Hopper, SM 9.0), et sur Ampere il se
+  > rabat de la même façon (W8A16). Les menus et le plan le signalent aussi :
+  > « natif à partir de NVIDIA Ada/Hopper ». `vllm_gpu` nomme la génération à
+  > partir de laquelle le build a ses noyaux natifs, `A/B` pour deux
+  > générations consécutives qui les ont toutes deux. `GPU_NVIDIA` reprend les
+  > colonnes NVIDIA du tableau matériel de vLLM, de Volta à Hopper, puis
+  > Blackwell, que ce tableau ne liste pas : quand une génération plus récente
+  > suit la dernière nommée, la note dit « à partir de », sinon « sur ».
+
   Le menu installe vLLM dans `~/.venv.vllm` et l'y cherche d'abord, puis dans
   `~/.local/bin` (une installation par `pipx`) : le contrôle de présence,
   celui de version et le service trouvent le même binaire. Le service et le
@@ -317,7 +361,7 @@ Commande :
 ── 🎯 Préparer ──
 [2] 🎯 Cible — la machine où installer  (ici)
 [3] ⚙️ Moteur — comment servir le modèle  (Ollama)
-[4] 🧠 Modèle — 8B complet, ou Mini distillé  (8B-Instruct-2509, Q4_K_M)
+[4] 🧠 Modèle — 8B complet, ou Mini distillé  (Apertus 8B Instruct (Q4_K_M))
 
 ── 📦 Installer ──
 [5] 📦 Installer  (jamais lancé)
@@ -440,7 +484,10 @@ irréversible, il demande de **retaper le nom de la cible en entier** — un
 « oui » se donne par réflexe, le retaper oblige à regarder quelle machine on
 vide. Hors d'Ollama, le service s'arrête par un motif borné au moteur, à la
 référence du modèle et au port : un autre serveur du même moteur, ou un
-Ollama voisin d'un llama.cpp, continue de tourner.
+Ollama voisin d'un llama.cpp, continue de tourner. La référence est celle
+que le journal note comme lancée, et non celle du catalogue : un build que
+le catalogue a remplacé depuis reste celui qu'on arrête, et **[5]** refuse
+d'installer le nouveau build de ce modèle tant qu'il tourne.
 
 L'affichage de la progression se choisit par la préférence
 `apertus_progress` : `ask`, `tui` ou `cli`. Les deux rendus décrivent le même

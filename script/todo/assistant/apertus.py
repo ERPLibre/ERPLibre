@@ -34,7 +34,7 @@ téléchargée. Aucun des quatre moteurs ne la sert aujourd'hui.
 from __future__ import annotations
 
 import shlex
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 # Le modèle par défaut et le moteur par défaut, quand rien n'a été choisi.
 MOTEUR_DEFAUT = "ollama"
@@ -53,6 +53,13 @@ MARGE_DISQUE = 2 * 1024**3
 # Taille de groupe de la quantification MLX. C'est le défaut de l'outil, et
 # le descendre gagne de la qualité contre de la mémoire.
 MLX_GROUPE = 64
+
+# Les générations de GPU NVIDIA, de la plus ancienne à la plus récente : les
+# colonnes NVIDIA du tableau matériel de la documentation de vLLM, de Volta à
+# Hopper, puis Blackwell (SM 10.x), que ce tableau ne liste pas.
+# `Modele.vllm_gpu` en nomme une ou plusieurs ; l'ordre dit si d'autres, plus
+# récentes, les suivent.
+GPU_NVIDIA = ("Volta", "Turing", "Ampere", "Ada", "Hopper", "Blackwell")
 
 
 @dataclass(frozen=True)
@@ -262,9 +269,15 @@ class Modele:
 
     `reference` associe une clé de moteur à la chaîne que ce moteur attend :
     les quatre veulent quatre formes incompatibles pour les mêmes poids.
-    `taille` sert à la vérification de place AVANT téléchargement ; elle est
-    approchée pour les variantes dont la taille de fichier n'est pas publiée,
-    et la marge disque couvre l'écart.
+    Sous vLLM la référence est un build quantifié propre à ce moteur, et non
+    les poids pleins : la quantification choisie s'y retrouve. `taille` sert
+    à la vérification de place AVANT téléchargement ; elle est approchée pour
+    les variantes dont la taille de fichier n'est pas publiée, et la marge
+    disque couvre l'écart. `taille_vllm` la remplace sous vLLM.
+
+    `nom` est le nom nu du modèle ; ce qui s'affiche est `nom_pour(moteur)`,
+    qui y ajoute la distillation et le schéma du build que CE moteur tire :
+    `schemas` pour les moteurs qui ne lisent pas le GGUF, `schema` sinon.
     """
 
     cle: str
@@ -281,6 +294,55 @@ class Modele:
     mlx_source: str = ""
     # Taille des poids pleins à télécharger pour cette conversion, en octets.
     mlx_source_taille: int = 0
+    # Taille de ce que vLLM télécharge, en octets : la somme des fichiers
+    # safetensors de sa référence. vLLM ne lit pas le GGUF que mesure
+    # `taille`, et ses builds pèsent autre chose. 0 = `taille`.
+    taille_vllm: int = 0
+    # Le build vLLM vient d'un compte tiers, ni l'éditeur du modèle ni un
+    # fournisseur qui publie ses évaluations : le menu le signale sous vLLM.
+    vllm_communautaire: bool = False
+    # La génération de GPU NVIDIA à partir de laquelle le build vLLM a ses
+    # noyaux natifs, nommée telle que le menu l'affiche. « A/B » nomme deux
+    # générations consécutives qui les ont toutes deux nativement ; la
+    # dernière décide de la phrase. Chaque nom figure dans `GPU_NVIDIA`, dont
+    # l'ordre dit s'il existe des générations plus récentes :
+    # `vllm_gpu_suivants`. Sur un GPU plus
+    # ancien, vLLM se rabat par défaut sur un noyau qui ne quantifie que les
+    # poids, s'il en tourne un (Marlin : Turing et suivants), et calcule les
+    # activations en 16 bits. Vide = aucune exigence propre au build.
+    vllm_gpu: str = ""
+    # Le schéma de quantification du build GGUF, celui que tirent Ollama,
+    # llama.cpp et LocalAI, que le nom affiché porte entre parenthèses.
+    # Vide = le nom n'en porte aucun.
+    schema: str = ""
+    # Clé de moteur → schéma du build que CE moteur tire, quand ce n'est pas
+    # le GGUF : vLLM et MLX ont leurs propres builds. Un moteur absent prend
+    # `schema`.
+    schemas: dict[str, str] = field(default_factory=dict)
+
+    def nom_pour(self, moteur_cle: str = "", distille: str = "distillé") -> str:
+        """Le nom affiché du modèle quand `moteur_cle` le sert.
+
+        Les parenthèses portent `distille` pour un modèle distillé, puis le
+        schéma de ce que ce moteur télécharge : `schemas[moteur_cle]`, sinon
+        `schema`. Sans moteur, le nom du build GGUF, que décrivent `taille`
+        et le guide. `distille` est le mot affiché, que l'appelant traduit ;
+        le défaut sert les sorties en français seul. Aucune qualité = le nom
+        nu.
+        """
+        schema = self.schemas.get(moteur_cle) or self.schema
+        qualites = ([distille] if self.distille else []) + ([schema] if schema else [])
+        return f"{self.nom} ({', '.join(qualites)})" if qualites else self.nom
+
+    @property
+    def vllm_gpu_suivants(self) -> bool:
+        """Vrai quand une génération de `GPU_NVIDIA` plus récente que
+        `vllm_gpu` existe : la phrase dit alors « à partir de », sinon
+        « sur ». Faux sans exigence de GPU."""
+        if not self.vllm_gpu:
+            return False
+        derniere = self.vllm_gpu.split("/")[-1]
+        return GPU_NVIDIA.index(derniere) < len(GPU_NVIDIA) - 1
 
 
 _GGUF_8B = "unsloth/Apertus-8B-Instruct-2509-GGUF"
@@ -288,9 +350,20 @@ _GGUF_MINI_15 = "mradermacher/Apertus-v1.1-1.5B-Instruct-GGUF"
 _GGUF_MINI_05 = "mradermacher/Apertus-v1.1-0.5B-Instruct-GGUF"
 _GGUF_70B = "unsloth/Apertus-70B-Instruct-2509-GGUF"
 
+# Les builds quantifiés du 8B que vLLM charge, au format compressed-tensors
+# et sous licence déclarée. L'éditeur n'en publie aucun pour le 8B.
+# NVFP4 : poids et activations en virgule flottante sur 4 bits, groupes de
+# 16, dont seuls les GPU Blackwell calculent les activations en FP4 ; FP8 :
+# poids et activations sur 8 bits, échelle dynamique, natifs à partir d'Ada
+# et de Hopper.
+_VLLM_8B_Q4 = "llmat/Apertus-8B-Instruct-2509-NVFP4"
+_VLLM_8B_Q8 = "RedHatAI/Apertus-8B-Instruct-2509-FP8-dynamic"
+
 # Les builds MLX. Ceux du 8B viennent de `mlx-community`, ceux de la famille
 # Mini sont les quantifications OFFICIELLES de l'éditeur — les seules de tout
 # son catalogue qui servent sur du matériel Apple, les autres visant vLLM.
+# Tous sont en quantification affine entière de MLX, groupes de 64 : 4 ou 8
+# bits selon le build, 6 bits pour les plongements et la tête des Mini.
 _MLX_8B = "mlx-community/Apertus-8B-Instruct-2509"
 _MLX_MINI_15 = "swiss-ai/Apertus-v1.1-1.5B-Instruct-MLX-INT4"
 _MLX_MINI_05 = "swiss-ai/Apertus-v1.1-0.5B-Instruct-MLX-INT4"
@@ -308,7 +381,7 @@ _HF_70B = "swiss-ai/Apertus-70B-Instruct-2509"
 MODELES: dict[str, Modele] = {
     "8b-q4": Modele(
         cle="8b-q4",
-        nom="Apertus 8B Instruct (Q4_K_M)",
+        nom="Apertus 8B Instruct",
         depot="swiss-ai/Apertus-8B-Instruct-2509",
         contexte=65536,
         taille=5_060_000_000,
@@ -319,13 +392,18 @@ MODELES: dict[str, Modele] = {
             "localai": (
                 f"huggingface://{_GGUF_8B}/Apertus-8B-Instruct-2509-Q4_K_M.gguf"
             ),
-            "vllm": "swiss-ai/Apertus-8B-Instruct-2509",
+            "vllm": _VLLM_8B_Q4,
             "mlx": f"{_MLX_8B}-4bit",
         },
+        taille_vllm=6_074_019_112,
+        vllm_communautaire=True,
+        vllm_gpu="Blackwell",
+        schema="Q4_K_M",
+        schemas={"vllm": "NVFP4", "mlx": "MLX INT4"},
     ),
     "8b-q8": Modele(
         cle="8b-q8",
-        nom="Apertus 8B Instruct (Q8_0)",
+        nom="Apertus 8B Instruct",
         depot="swiss-ai/Apertus-8B-Instruct-2509",
         contexte=65536,
         taille=8_570_000_000,
@@ -334,13 +412,17 @@ MODELES: dict[str, Modele] = {
             "ollama": f"hf.co/{_GGUF_8B}:Q8_0",
             "llamacpp": f"{_GGUF_8B}:Q8_0",
             "localai": (f"huggingface://{_GGUF_8B}/Apertus-8B-Instruct-2509-Q8_0.gguf"),
-            "vllm": "swiss-ai/Apertus-8B-Instruct-2509",
+            "vllm": _VLLM_8B_Q8,
             "mlx": f"{_MLX_8B}-8bit",
         },
+        taille_vllm=9_129_722_400,
+        vllm_gpu="Ada/Hopper",
+        schema="Q8_0",
+        schemas={"vllm": "FP8", "mlx": "MLX INT8"},
     ),
     "mini-1.5b": Modele(
         cle="mini-1.5b",
-        nom="Apertus Mini 1.5B Instruct (distillé)",
+        nom="Apertus Mini 1.5B Instruct",
         depot="swiss-ai/Apertus-v1.1-1.5B-Instruct",
         # La distillation coûte le contexte : 4096 jetons au lieu de 65536.
         contexte=4096,
@@ -355,10 +437,14 @@ MODELES: dict[str, Modele] = {
             "vllm": "swiss-ai/Apertus-v1.1-1.5B-Instruct",
             "mlx": _MLX_MINI_15,
         },
+        # Les poids bf16 : vLLM ne lit pas le GGUF.
+        taille_vllm=3_020_063_528,
+        schema="Q4_K_M",
+        schemas={"vllm": "BF16", "mlx": "MLX INT4"},
     ),
     "mini-0.5b": Modele(
         cle="mini-0.5b",
-        nom="Apertus Mini 0.5B Instruct (distillé)",
+        nom="Apertus Mini 0.5B Instruct",
         depot="swiss-ai/Apertus-v1.1-0.5B-Instruct",
         contexte=4096,
         taille=500_000_000,
@@ -372,6 +458,9 @@ MODELES: dict[str, Modele] = {
             "vllm": "swiss-ai/Apertus-v1.1-0.5B-Instruct",
             "mlx": _MLX_MINI_05,
         },
+        taille_vllm=1_145_165_288,
+        schema="Q4_K_M",
+        schemas={"vllm": "BF16", "mlx": "MLX INT4"},
     ),
     # Le 70B. Il ne tient que sur une machine qui a de la mémoire à revendre —
     # 20 Gio de cache clé-valeur au contexte plein, contre 8 pour le 8B, parce
@@ -379,7 +468,7 @@ MODELES: dict[str, Modele] = {
     # chaque jeton : compter quelques jetons par seconde, pas quelques dizaines.
     "70b-q4": Modele(
         cle="70b-q4",
-        nom="Apertus 70B Instruct (4 bits)",
+        nom="Apertus 70B Instruct",
         depot=_HF_70B,
         contexte=65536,
         taille=43_720_000_000,
@@ -398,6 +487,11 @@ MODELES: dict[str, Modele] = {
         },
         mlx_source=_HF_70B,
         mlx_source_taille=141_200_000_000,
+        taille_vllm=39_860_403_512,
+        schema="Q4_K_M",
+        # vLLM : poids entiers sur 4 bits par groupes de 128, activations en
+        # 16 bits. MLX : la conversion locale, sur `MLX_GROUPE`.
+        schemas={"vllm": "INT4 W4A16", "mlx": "MLX INT4"},
     ),
 }
 
@@ -434,15 +528,52 @@ def contexte_utile(modele: Modele) -> int:
     return min(modele.contexte, CONTEXTE_PLAFOND)
 
 
+# Les modèles dont la référence vLLM n'est pas celle qu'a servie une
+# installation notée SANS champ `reference` : un tel journal vient d'une
+# version qui servait, sous vLLM, les poids pleins `Modele.depot` du 8B pour
+# ses deux quantifications.
+_VLLM_POIDS_PLEINS_SANS_NOTE = frozenset({"8b-q4", "8b-q8"})
+
+
+def reference_posee(moteur_cle: str, modele_cle: str, notee=None) -> str:
+    """La référence qu'une installation sert, d'après son journal.
+
+    `notee` est le champ `reference` du journal : non vide, il fait foi,
+    car le catalogue peut avoir changé de build depuis le lancement. Absent,
+    la référence du catalogue, sauf pour un modèle de
+    `_VLLM_POIDS_PLEINS_SANS_NOTE` sous vLLM, qui servait ses poids pleins.
+    La désinstallation arrête ce serveur-là, et l'installation refuse de
+    reprendre par-dessus un autre build du même modèle.
+    """
+    if isinstance(notee, str) and notee:
+        return notee
+    modele = MODELES[modele_cle]
+    if moteur_cle == "vllm" and modele_cle in _VLLM_POIDS_PLEINS_SANS_NOTE:
+        return modele.depot
+    return modele.reference[moteur_cle]
+
+
+def taille_pour(modele: Modele, moteur_cle: str = "") -> int:
+    """Ce que le moteur télécharge pour ce modèle, en octets.
+
+    vLLM tire des safetensors et non le GGUF des autres moteurs : sa taille
+    propre, quand le catalogue la porte, remplace celle du GGUF.
+    """
+    if moteur_cle == "vllm" and modele.taille_vllm:
+        return modele.taille_vllm
+    return modele.taille
+
+
 def place_requise(modele: Modele, moteur_cle: str = "") -> int:
     """Octets à avoir libres avant de lancer.
 
-    Le modèle et la marge — sauf sur un moteur qui doit CONVERTIR les poids :
-    la conversion télécharge la version pleine avant d'écrire la quantifiée,
-    et les deux coexistent sur le disque. Ignorer ce terme promet 45 Go là où
-    il en faut 185, et l'échec arrive après une heure de téléchargement.
+    Le modèle, à la taille que CE moteur télécharge, et la marge — plus, sur
+    un moteur qui doit CONVERTIR les poids, la version pleine : la
+    conversion la télécharge avant d'écrire la quantifiée, et les deux
+    coexistent sur le disque. Ignorer ce terme promet 45 Go là où il en faut
+    185, et l'échec arrive après une heure de téléchargement.
     """
-    besoin = modele.taille + MARGE_DISQUE
+    besoin = taille_pour(modele, moteur_cle) + MARGE_DISQUE
     if moteur_cle == "mlx" and modele.mlx_source:
         besoin += modele.mlx_source_taille
     return besoin
@@ -1153,13 +1284,20 @@ def etapes(
 
 
 def desinstaller(
-    moteur_cle: str, modele_cle: str, cible: dict, port: int | None = None
+    moteur_cle: str,
+    modele_cle: str,
+    cible: dict,
+    port: int | None = None,
+    reference: str | None = None,
 ) -> list[Etape]:
     """Les étapes qui défont l'installation : le modèle, puis le service.
 
     `port` est celui que l'installation a retenu ; absent, le port par
     défaut du moteur, le seul qu'une installation sans port noté a pu
-    prendre.
+    prendre. `reference` est celle que l'installation sert, lue au journal
+    par `reference_posee` ; absente, celle du catalogue. Le motif d'arrêt
+    la nomme : un build lancé avant un changement du catalogue reste ainsi
+    à portée.
 
     L'ordre est imposé : « ollama rm » parle au démon et échoue quand il est
     arrêté. L'étape n'étant pas critique, l'ordre inverse laisserait les
@@ -1169,8 +1307,7 @@ def desinstaller(
     et un menu qui désinstalle plus que ce qu'il a posé surprend.
     """
     moteur = MOTEURS[moteur_cle]
-    modele = MODELES[modele_cle]
-    reference = modele.reference[moteur.cle]
+    reference = reference or MODELES[modele_cle].reference[moteur.cle]
     if moteur.cle == "ollama":
         retrait = f"ollama rm {shlex.quote(reference)}"
         arret = "sudo systemctl stop ollama 2>/dev/null || pkill -x ollama"

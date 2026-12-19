@@ -106,6 +106,7 @@ def commencer(
     total: int,
     port: int | None = None,
     gpu: float | None = None,
+    reference: str = "",
 ) -> None:
     """Ouvre une tentative NEUVE : le compteur d'étapes repart de zéro.
 
@@ -117,7 +118,9 @@ def commencer(
     parce qu'un moteur peut avoir pris un port libre autre que le sien : la
     vérification, la conversation et la désinstallation le relisent.
     `gpu` est la part de mémoire GPU demandée à vLLM, None pour son défaut :
-    la session la reprend avec le moteur et le modèle.
+    la session la reprend avec le moteur et le modèle. `reference` est la
+    chaîne que le moteur sert : le catalogue peut changer de build, et la
+    désinstallation doit arrêter celui qui a été lancé.
     """
     ancien = lire(cible)
     ecrire(
@@ -126,6 +129,7 @@ def commencer(
         modele=modele,
         port=port,
         gpu=gpu,
+        reference=reference,
         etapes_total=total,
         etape_faite=0,
         etape_echouee="",
