@@ -43,17 +43,20 @@ from pathlib import Path
 from unittest.mock import patch
 
 from script.todo import todo as todo_module
+from script.todo import todo_telemetry as _telemetrie
 from script.todo.assistant import apertus_state as _apertus_state
 from script.todo.assistant import mesure as _mesure
 from script.todo.assistant import sessions as _sessions
 from script.todo.todo_i18n import t
 
-# Les DEUX écrivains que la boucle de conversation nourrit, détournés pour
-# tout le fichier. Chacun vise le dossier personnel de qui lance la suite —
-# le journal des mesures et les séances gardées — et un test qui les
-# oublierait y laisserait des tours qui n'ont jamais eu lieu, au milieu de
-# vrais. Les détourner ICI couvre aussi les tests qu'on écrira demain, là où
-# un correctif par aide ne couvre que ceux d'aujourd'hui.
+# Les écrivains que ces menus nourrissent, détournés pour tout le fichier.
+# Chacun vise le dossier personnel de qui lance la suite — le journal des
+# mesures, les séances gardées, l'état de l'installation d'Apertus et les
+# compteurs de navigation que chaque menu affiché incrémente — et un test
+# qui les oublierait y laisserait des tours ou des visites qui n'ont jamais
+# eu lieu, au milieu de vrais. Les détourner ICI couvre aussi les tests
+# qu'on écrira demain, là où un correctif par aide ne couvre que ceux
+# d'aujourd'hui.
 _ECRIVAINS = []
 
 
@@ -71,9 +74,12 @@ def setUpModule():
     _mesure.__dict__["_vrai_ecrire"] = _ECRIVAINS[2]
     _ECRIVAINS.append(_apertus_state._path)
     _apertus_state._path = lambda: Path(racine) / "apertus_install.json"
+    _ECRIVAINS.append(_telemetrie._path)
+    _telemetrie._path = lambda: Path(racine) / "todo_telemetry.json"
 
 
 def tearDownModule():
+    _telemetrie._path = _ECRIVAINS[4]
     _apertus_state._path = _ECRIVAINS[3]
     _mesure.ecrire = _ECRIVAINS[2]
     _sessions.BASE = _ECRIVAINS[1]
@@ -123,6 +129,19 @@ def cles_de_traduction(chemin):
                 if valeur is not None:
                     cles.add(valeur)
     return cles
+
+
+class LesEcrivainsSontDetournes(unittest.TestCase):
+    """Chaque écrivain que setUpModule détourne vise bien le dossier
+    temporaire du fichier, et non le dossier personnel de qui lance la
+    suite."""
+
+    def test_les_compteurs_de_navigation_vont_dans_le_dossier_du_fichier(self):
+        """TODO._prompt_header appelle todo_telemetry.record() à chaque menu
+        affiché : sans détournement, chaque passage de la suite ajouterait
+        ses menus aux statistiques réelles de l'utilisateur."""
+        racine = Path(_ECRIVAINS[0].name)
+        self.assertEqual(racine, _telemetrie._path().parent)
 
 
 class Cablage(unittest.TestCase):

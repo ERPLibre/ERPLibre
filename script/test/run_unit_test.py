@@ -55,6 +55,9 @@ HERMÉTIQUE. Un test unitaire ne touche pas l'hôte :
    un appel non bouchonné échoue de la même façon sur tous les postes, au
    lieu d'interroger les VM du poste, le téléphone qui y est branché, ou le
    réseau ;
+ - les compteurs de navigation du TODO, qu'un test écrit dès qu'il
+   affiche un menu, vont dans le répertoire de travail du passage et non
+   dans ~/.erplibre ;
  - chaque fichier a son propre TMPDIR, sous le répertoire de travail du
    lanceur : ce qu'un test oublie d'y supprimer est compté, nommé au bilan
    pour un fichier qui a fini de lui-même, puis supprimé dans tous les cas.
@@ -153,6 +156,11 @@ REFUSEES = {
     "ollama": 1,
     "nix": 1,
 }
+
+# La variable qui détourne les compteurs de navigation du TODO, celle que lit
+# script/todo/todo_telemetry.py. Nommée ici plutôt qu'importée : le lanceur
+# ne charge pas le TODO.
+TELEMETRIE = "ERPLIBRE_TODO_TELEMETRY"
 
 # Ce qu'une doublure accepte quand même : une question qui ne touche ni
 # l'hôte ni le réseau. « ssh -V » en est une, et git-repo la pose à chaque
@@ -313,6 +321,10 @@ class CampagneUnitaire(moteur.Campagne):
             PATH=doublures(travail) + os.pathsep + os.environ.get("PATH", ""),
             PYTHONPATH=".",
         )
+        # Les compteurs de navigation du TODO (todo_telemetry.ENV_FICHIER)
+        # vont dans le répertoire de travail du passage, hors du TMPDIR de
+        # chaque fichier, où un reste serait signalé au bilan.
+        env[TELEMETRIE] = os.path.join(travail, "todo_telemetry.json")
         # Les données vont dans le répertoire du jeu, HORS du TMPDIR de
         # chaque fichier, que le lanceur supprime.
         if self.couverture:
