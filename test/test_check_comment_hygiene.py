@@ -479,6 +479,47 @@ class TestLeHook(unittest.TestCase):
         self.assertEqual(0, r.returncode)
         self.assertEqual("", r.stderr.strip())
 
+    def test_dans_un_clone_il_lit_l_index_du_clone(self):
+        """Un clone dont core.hooksPath pointe ici : son index, pas celui d'ici.
+
+        Le dépôt du hook a lui aussi un fichier indexé ; il ne doit pas
+        apparaître dans le rapport d'un commit fait dans le clone.
+        """
+        racine = self._depot_jetable("# vécu sur la copie, en 10.0.0.42\nX = 1\n")
+        clone = os.path.join(racine, "script", "clone")
+        os.makedirs(clone)
+        with open(os.path.join(clone, "module.py"), "w", encoding="utf-8") as fh:
+            fh.write("# annoncée en 10.0.0.43\nY = 2\n")
+        vide = os.path.join(racine, "gitconfig_vide")
+        open(vide, "w").close()
+        env = dict(os.environ, GIT_CONFIG_GLOBAL=vide, GIT_CONFIG_NOSYSTEM="1")
+        hooks = os.path.join(racine, "script", "git", "hooks")
+        git = [
+            "git",
+            "-c",
+            "user.name=Essai",
+            "-c",
+            "user.email=essai@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            f"core.hooksPath={hooks}",
+        ]
+        for commande in (
+            ["git", "init", "-q"],
+            ["git", "checkout", "-q", "-b", "dev/essai"],
+            ["git", "add", "module.py"],
+            git + ["commit", "-q", "-m", "essai"],
+        ):
+            r = subprocess.run(
+                commande, cwd=clone, capture_output=True, text=True, env=env
+            )
+            self.assertEqual(0, r.returncode, r.stderr)
+        self.assertIn("module.py", r.stderr)
+        self.assertIn("10.0.0.43", r.stderr)
+        self.assertNotIn("exemple.py", r.stderr)
+        self.assertNotIn("10.0.0.42", r.stderr)
+
     def test_au_plafond_les_trouvailles_passent_avant_les_signaux(self):
         """Des dizaines de 🟡 « chaîne » ne cachent ni le 🔴 ni le total."""
         import importlib.util

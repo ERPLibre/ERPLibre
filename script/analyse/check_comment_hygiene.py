@@ -520,22 +520,30 @@ def inspect(chemin, source=None, termes=None):
 
 
 def fichiers_indexes():
-    """Les fichiers ajoutés à l'index git, filtrés sur les suffixes lisibles."""
+    """Les fichiers ajoutés à l'index git, filtrés sur les suffixes lisibles.
+
+    L'index lu est celui du dépôt du répertoire courant, comme pour git : le
+    hook pre-commit sert aussi aux clones dont core.hooksPath pointe ici, et
+    git le lance à la racine du clone. Les chemins rendus sont relatifs au
+    répertoire courant ; hors d'un dépôt, la liste est vide.
+    """
+    haut = subprocess.run(
+        ["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True
+    ).stdout.strip()
+    if not haut:
+        return []
     sortie = subprocess.run(
         ["git", "diff", "--cached", "--name-only", "--diff-filter=ACMR"],
         capture_output=True,
         text=True,
-        cwd=RACINE,
+        cwd=haut,
     )
     chemins = []
     for nom in sortie.stdout.split("\n"):
         nom = nom.strip()
-        if (
-            nom.endswith(SUFFIXES)
-            and a_balayer(nom)
-            and os.path.isfile(os.path.join(RACINE, nom))
-        ):
-            chemins.append(nom)
+        complet = os.path.join(haut, nom)
+        if nom.endswith(SUFFIXES) and a_balayer(nom) and os.path.isfile(complet):
+            chemins.append(os.path.relpath(complet))
     return chemins
 
 

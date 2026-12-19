@@ -106,11 +106,17 @@ def est_python(chemin):
 
 
 def fichiers(args):
-    """Les fichiers Python désignés : l'index git, ou les chemins parcourus."""
+    """Les fichiers Python désignés : l'index git, ou les chemins parcourus.
+
+    L'index est celui du dépôt du répertoire courant, comme pour git : le hook
+    pre-commit sert aussi aux clones dont core.hooksPath pointe ici."""
     if args.staged:
+        haut = lance(["git", "rev-parse", "--show-toplevel"]).strip()
+        if not haut:
+            return []
         git = ["git", "diff", "--cached", "--name-only", "--diff-filter=ACMR"]
-        noms = lance(git, cwd=RACINE).splitlines()
-        chemins = [os.path.relpath(os.path.join(RACINE, n)) for n in noms]
+        noms = lance(git, cwd=haut).splitlines()
+        chemins = [os.path.relpath(os.path.join(haut, n)) for n in noms]
         return [c for c in chemins if est_python(c)]
     trouves = []
     for chemin in args.paths:

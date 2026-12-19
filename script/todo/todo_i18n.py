@@ -31042,6 +31042,10 @@ TRANSLATIONS = {
         "fr": "Installer whisper.cpp pour le traducteur",
         "en": "Install whisper.cpp for the translator",
     },
+    "Point the clones at the ERPLibre git hooks": {
+        "fr": "Pointer les clones sur les hooks git d'ERPLibre",
+        "en": "Point the clones at the ERPLibre git hooks",
+    },
     "Install the Claude hooks": {
         "fr": "Installer les hooks Claude",
         "en": "Install the Claude hooks",
@@ -31169,6 +31173,10 @@ TRANSLATIONS = {
     "The translator lacks a tool": {
         "fr": "Il manque un outil au traducteur",
         "en": "The translator lacks a tool",
+    },
+    "A clone does not run the ERPLibre git hooks": {
+        "fr": "Un clone ne lance pas les hooks git d'ERPLibre",
+        "en": "A clone does not run the ERPLibre git hooks",
     },
     "The Claude hook is not installed": {
         "fr": "Le hook Claude n'est pas installé",
