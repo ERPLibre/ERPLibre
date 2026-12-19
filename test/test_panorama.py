@@ -161,8 +161,10 @@ class CeQueLesFichesPromettent(unittest.TestCase):
         for cle, modele in panorama.MODELES.items():
             for champ, largeur in self.LARGEURS.items():
                 valeur = getattr(modele, champ)
-                with self.subTest(modele=cle, champ=champ):
-                    self.assertLessEqual(len(valeur), largeur, valeur)
+                textes = valeur.values() if isinstance(valeur, dict) else [valeur]
+                for texte in textes:
+                    with self.subTest(modele=cle, champ=champ):
+                        self.assertLessEqual(len(texte), largeur, texte)
 
     def test_une_phrase_de_prose_reste_une_phrase(self):
         for table, champs in [
@@ -200,8 +202,22 @@ class CeQueLesFichesPromettent(unittest.TestCase):
         llamafile OpenVINO
         Mamba DeltaNet KDA MoonViT IQ UD XXS XS
         Terminal Bench SWE HumanEval MBPP LiveCodeBench DeepSWE ATLAS
-        USAGE POLICY datacentre indépendant auto déclaré publié aucun
-        couches jeton
+        USAGE POLICY
+        """.split()
+    }
+
+    # Ce que le côté anglais des champs mixtes — moteurs, codage — admet en
+    # plus du LEXIQUE : des noms de bancs et de logiciels, et les
+    # qualificatifs anglais qui traduisent « auto-déclaré », « master
+    # seulement » ou « classe datacentre ». Un mot français y fait échouer
+    # le test au lieu de s'afficher au lecteur anglophone.
+    ANGLAIS = {
+        w.lower()
+        for w in """
+        AA Coding Agent Index Engram KTransformers OpenHands SWE-Pro
+        SWE-bench Terminal-Bench Unsloth Verified nightly main master ple
+        self-reported independent none published usable cards publish images
+        official builds only text fork datacentre class rank
         """.split()
     }
 
@@ -240,6 +256,47 @@ class CeQueLesFichesPromettent(unittest.TestCase):
                                 f" {mot!r} dans {valeur!r}",
                             )
 
+    MIXTES = ("moteurs", "codage")
+
+    def test_les_champs_mixtes_portent_les_deux_langues(self):
+        """Le menu affiche `moteurs` et `codage` dans la langue du lecteur :
+        une langue manquante lèverait KeyError au milieu de la fiche."""
+        for cle, modele in panorama.MODELES.items():
+            for champ in self.MIXTES:
+                valeur = getattr(modele, champ)
+                with self.subTest(modele=cle, champ=champ):
+                    self.assertEqual({"fr", "en"}, set(valeur))
+                    self.assertTrue(valeur["fr"].strip())
+                    self.assertTrue(valeur["en"].strip())
+
+    def test_les_deux_langues_disent_les_memes_nombres(self):
+        """La duplication invite une moitié à dériver de l'autre : les deux
+        langues portent les mêmes nombres, dans le même ordre, seule la
+        virgule décimale changeant de forme."""
+        nombres = re.compile(r"\d+")
+        for cle, modele in panorama.MODELES.items():
+            for champ in self.MIXTES:
+                valeur = getattr(modele, champ)
+                with self.subTest(modele=cle, champ=champ):
+                    self.assertEqual(
+                        nombres.findall(valeur["fr"]),
+                        nombres.findall(valeur["en"]),
+                        valeur,
+                    )
+
+    def test_le_cote_anglais_des_champs_mixtes_est_anglais(self):
+        """Le côté anglais ne porte que le LEXIQUE sans langue et les mots
+        anglais admis : « auto-déclaré » ou « master seulement » n'y
+        passent plus."""
+        mots = re.compile(r"[A-Za-zÀ-ÿ]{3,}(?:-[A-Za-zÀ-ÿ]{2,})*")
+        admis = self.LEXIQUE | self.ANGLAIS
+        for cle, modele in panorama.MODELES.items():
+            for champ in self.MIXTES:
+                texte = getattr(modele, champ)["en"]
+                for mot in mots.findall(texte):
+                    with self.subTest(modele=cle, champ=champ, mot=mot):
+                        self.assertIn(mot.lower(), admis, texte)
+
     def test_un_chiffre_absent_se_dit_plutot_que_de_se_deviner(self):
         """Le catalogue admet ce qu'il ignore.
 
@@ -250,13 +307,59 @@ class CeQueLesFichesPromettent(unittest.TestCase):
         avoue = [
             m.cle
             for m in panorama.MODELES.values()
-            if any(a in m.kv_par_jeton or a in m.codage for a in aveux)
+            if any(a in m.kv_par_jeton or a in m.codage["fr"] for a in aveux)
         ]
         self.assertTrue(
             avoue,
             "aucun modèle n'admet de trou : suspect sur"
             f" {len(panorama.MODELES)} entrées",
         )
+
+
+class LaFicheDansLaLangueDuLecteur(unittest.TestCase):
+    """Les fiches du menu, telles qu'un lecteur anglophone les voit."""
+
+    FRANCAIS = (
+        "auto-déclaré",
+        "indépendant",
+        "aucun publié",
+        "seulement",
+        "classe datacentre",
+        "officielles",
+        "(texte)",
+        "fork Mistral de",
+    )
+
+    def _fiches(self, langue):
+        import contextlib
+        import io
+        from unittest import mock
+
+        from script.todo import todo_i18n
+        from script.todo.assistant_menu import AssistantMenuMixin
+
+        class Menu(AssistantMenuMixin):
+            pass
+
+        sortie = io.StringIO()
+        with (
+            mock.patch.object(todo_i18n, "_current_lang", langue),
+            contextlib.redirect_stdout(sortie),
+        ):
+            Menu()._panorama_modeles()
+        return sortie.getvalue()
+
+    def test_l_anglais_ne_voit_aucun_qualificatif_francais(self):
+        fiches = self._fiches("en")
+        for mot in self.FRANCAIS:
+            with self.subTest(mot=mot):
+                self.assertNotIn(mot, fiches)
+        self.assertIn("(self-reported)", fiches)
+
+    def test_le_francais_garde_les_siens(self):
+        fiches = self._fiches("fr")
+        self.assertIn("(auto-déclaré)", fiches)
+        self.assertNotIn("(self-reported)", fiches)
 
 
 class LesChiffresSuiventLeBudget(unittest.TestCase):

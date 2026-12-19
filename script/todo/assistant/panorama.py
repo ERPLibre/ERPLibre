@@ -19,8 +19,11 @@ calendrier de qui le lance.
 Les champs de PROSE — une force, une faiblesse — portent les deux langues et
 tiennent en une phrase. Les champs de CHIFFRES n'en portent aucune : une taille
 en gigaoctets et un nombre de couches se lisent pareil dans les deux, et les
-dupliquer inviterait une moitié à dériver de l'autre. Le long format vit dans
-la documentation, qui est déjà outillée pour le bilinguisme.
+dupliquer inviterait une moitié à dériver de l'autre. Les moteurs et le score
+de codage mêlent les deux — des noms et des nombres, mais aussi « auto-déclaré »
+ou « master seulement » — et portent donc les deux langues ; un test vérifie
+que les deux disent les mêmes nombres. Le long format vit dans la
+documentation, qui est déjà outillée pour le bilinguisme.
 
 Ce que ce panorama n'est pas : un classement. Deux modèles à trois points
 d'écart sur un banc d'essai sont à égalité, l'échafaudage qui les appelle
@@ -140,8 +143,8 @@ class Modele:
     licence: str
     poids: str
     kv_par_jeton: str
-    moteurs: str
-    codage: str
+    moteurs: dict[str, str]
+    codage: dict[str, str]
     forces: dict[str, str]
     faiblesses: dict[str, str]
     note: dict[str, str]
@@ -345,6 +348,14 @@ MOTEURS: dict[str, Moteur] = {
 }
 
 
+def _deux_langues(valeur) -> dict[str, str]:
+    """{"fr", "en"} depuis une chaîne sans langue ou une paire (fr, en)."""
+    if isinstance(valeur, str):
+        return {"fr": valeur, "en": valeur}
+    francais, anglais = valeur
+    return {"fr": francais, "en": anglais}
+
+
 def _mod(
     cle,
     nom,
@@ -365,7 +376,11 @@ def _mod(
     nen,
 ) -> Modele:
     """Un modèle, écrit court. Les trois dernières paires sont forces,
-    faiblesses puis note, français d'abord."""
+    faiblesses puis note, français d'abord.
+
+    `moteurs` et `codage` sont une chaîne sans langue, rendue telle quelle
+    dans les deux, ou une paire (français, anglais) dès qu'un mot s'y
+    traduit."""
     return Modele(
         cle=cle,
         nom=nom,
@@ -376,8 +391,8 @@ def _mod(
         licence=licence,
         poids=poids,
         kv_par_jeton=kv,
-        moteurs=moteurs,
-        codage=codage,
+        moteurs=_deux_langues(moteurs),
+        codage=_deux_langues(codage),
         forces={"fr": ffr, "en": fen},
         faiblesses={"fr": wfr, "en": wen},
         note={"fr": nfr, "en": nen},
@@ -404,7 +419,10 @@ MODELES: dict[str, Modele] = {
             "bf16 16,1 Go · FP8 9,1 Go · NVFP4 6,1 Go",
             "128,0 Kio (2·32·8·128·2)",
             "vLLM, SGLang, llama.cpp, llamafile, MLX, Ollama, LocalAI",
-            "HumanEval@10 67,0 · MBPP 36,2 (auto-déclaré)",
+            (
+                "HumanEval@10 67,0 · MBPP 36,2 (auto-déclaré)",
+                "HumanEval@10 67.0 · MBPP 36.2 (self-reported)",
+            ),
             "Le seul Apertus confortable : 15,0 Gio en bf16, sa fenêtre de"
             " 65 K entière sur une machine, et tous les moteurs du relevé le"
             " servent sans correctif.",
@@ -435,7 +453,10 @@ MODELES: dict[str, Modele] = {
             "4 bits 39,9 Go · FP8 72,8 Go · bf16 141,2 Go",
             "320,0 Kio (2·80·8·128·2)",
             "vLLM, llama.cpp, Ollama, LocalAI",
-            "HumanEval@10 73,0 · MBPP 47,0 (auto-déclaré)",
+            (
+                "HumanEval@10 73,0 · MBPP 47,0 (auto-déclaré)",
+                "HumanEval@10 73.0 · MBPP 47.0 (self-reported)",
+            ),
             "Ouvert par ses données autant que par ses poids, 1811 langues,"
             " et une quantification 4 bits tient largement sur une machine à"
             " 39,9 Go.",
@@ -465,8 +486,11 @@ MODELES: dict[str, Modele] = {
             "Apache-2.0 + USAGE_POLICY",
             "4B 7,7 Go · 1.5B 3,0 Go · 0.5B 1,1 Go",
             "96,0 / 32,0 / 20,0 Kio (4B / 1,5B / 0,5B)",
-            "vLLM, llama.cpp (officielles en MLX)",
-            "aucun publié",
+            (
+                "vLLM, llama.cpp (officielles en MLX)",
+                "vLLM, llama.cpp (official builds in MLX)",
+            ),
+            ("aucun publié", "none published"),
             "Les six dépôts tiennent ensemble en 21,8 Gio, et le 1.5B"
             " plafonne à 90 jet/s : de quoi tout garder résident sur une"
             " petite machine.",
@@ -494,8 +518,14 @@ MODELES: dict[str, Modele] = {
             "Apache-2.0 (gated)",
             "bf16 18,4 Go · FP8 11,4 Go · NVFP4 9,0 Go",
             "128,0 Kio (2·32·8·128·2)",
-            "llama.cpp ≥ b12898, mlx-lm main (texte) ; fork vLLM",
-            "HumanEval@1 68,8 · MBPP 51,8 (auto-déclaré)",
+            (
+                "llama.cpp ≥ b12898, mlx-lm main (texte) ; fork vLLM",
+                "llama.cpp ≥ b12898, mlx-lm main (text); vLLM fork",
+            ),
+            (
+                "HumanEval@1 68,8 · MBPP 51,8 (auto-déclaré)",
+                "HumanEval@1 68.8 · MBPP 51.8 (self-reported)",
+            ),
             "262 144 jetons sur une machine sans effort, 49,1 Gio pour un"
             " créneau plein, et la seule voie multimodale d'Apertus.",
             "262 144 tokens on one machine without strain, 49.1 GiB for a"
@@ -523,8 +553,14 @@ MODELES: dict[str, Modele] = {
             "Apache-2.0 (gated)",
             "W4A16 43,0 Go · FP8 76,2 Go · bf16 144,6 Go",
             "320,0 Kio (2·80·8·128·2)",
-            "llama.cpp ≥ b12898, mlx-lm main (texte) ; fork vLLM",
-            "HumanEval@1 70,3 · MBPP 61,4 (auto-déclaré)",
+            (
+                "llama.cpp ≥ b12898, mlx-lm main (texte) ; fork vLLM",
+                "llama.cpp ≥ b12898, mlx-lm main (text); vLLM fork",
+            ),
+            (
+                "HumanEval@1 70,3 · MBPP 61,4 (auto-déclaré)",
+                "HumanEval@1 70.3 · MBPP 61.4 (self-reported)",
+            ),
             "Un cache fp8 ouvre 262 144 sur une machine : le W4A16-KV8, seul"
             " build livré avec ses échelles fp8 calibrées, y tient en 40,0 Gio"
             " de poids et 40,0 Gio de cache, avec 35 Gio de marge.",
@@ -555,7 +591,7 @@ MODELES: dict[str, Modele] = {
             "bf16 9,3 Go (8,7 Gio)",
             "32,0 Kio (2·8·4·256·2)",
             "vLLM, llama.cpp, Ollama, LocalAI",
-            "aucun publié",
+            ("aucun publié", "none published"),
             "La preuve que le contexte ne suit pas la taille : quatre"
             " milliards de paramètres documentent 1,01 M de jetons, pour"
             " 39,5 Gio au total à cette longueur.",
@@ -585,7 +621,10 @@ MODELES: dict[str, Modele] = {
             "MXFP4 13,8 Go · GGUF 12,1 Go",
             "48,0 Kio (2·24·8·64·2)",
             "vLLM, llama.cpp, Ollama, LocalAI",
-            "SWE-bench Verified 0,607 (auto-déclaré) · 0,340 OpenHands (indépendant)",
+            (
+                "SWE-bench Verified 0,607 (auto-déclaré) · 0,340 OpenHands (indépendant)",
+                "SWE-bench Verified 0.607 (self-reported) · 0.340 OpenHands (independent)",
+            ),
             "Apache-2.0 pur en 12,8 Gio, et sa fenêtre entière n'ajoute que"
             " 6,0 Gio de cache, 3,0 si le moteur gère la fenêtre glissante :"
             " il tient sur une carte de 24 Go.",
@@ -616,7 +655,10 @@ MODELES: dict[str, Modele] = {
             "Q4 17,6 Go · NVFP4 21,9 Go · FP8 30,9 Go · bf16 55,6 Go",
             "64,0 Kio (2·16·4·256·2) calc.",
             "vLLM, llama.cpp, Ollama, LocalAI",
-            "Terminal-Bench 2.1 0,798 (indépendant) · 0,730 (auto-déclaré)",
+            (
+                "Terminal-Bench 2.1 0,798 (indépendant) · 0,730 (auto-déclaré)",
+                "Terminal-Bench 2.1 0.798 (independent) · 0.730 (self-reported)",
+            ),
             "Il frappe au-dessus de sa taille, 0,798 de Terminal-Bench"
             " indépendant pour 27,8 G, et sa fenêtre native entière ne coûte"
             " que 16 Gio de cache.",
@@ -647,7 +689,10 @@ MODELES: dict[str, Modele] = {
             "Q4_0 18,9 Go · NVFP4 21,6 Go · Q8_0 33,6 Go · bf16 65,8 Go",
             "6,0 Kio (2·6·2·128·2)",
             "vLLM, llama.cpp, Ollama, LocalAI",
-            "Terminal-Bench 2.1 0,24 (indépendant) · 0,246 (auto-déclaré)",
+            (
+                "Terminal-Bench 2.1 0,24 (indépendant) · 0,246 (auto-déclaré)",
+                "Terminal-Bench 2.1 0.24 (independent) · 0.246 (self-reported)",
+            ),
             "L'un des caches les moins chers relevés, et un million de jetons"
             " que l'éditeur valide sur ce matériel : 26,1 Gio au total en"
             " NVFP4 avec un cache bf16, sous licence permissive.",
@@ -678,7 +723,10 @@ MODELES: dict[str, Modele] = {
             "bf16 98,3 Go · Q8_0 52,2 Go · Q4_K_M 30,1 Go",
             "7,9 Kio (MLA 7·576·2)",
             "vLLM, SGLang, llama.cpp",
-            "LiveCodeBench v6 45,7 (auto-déclaré)",
+            (
+                "LiveCodeBench v6 45,7 (auto-déclaré)",
+                "LiveCodeBench v6 45.7 (self-reported)",
+            ),
             "Un million de jetons natifs pour 7,9 Gio de cache, car seules"
             " sept couches en gardent un, et le tout tient sur une machine"
             " même en bf16 à 98,3 Go.",
@@ -708,7 +756,10 @@ MODELES: dict[str, Modele] = {
             "Q4_K_M 32,9 Go · NVFP4 46,9 Go · FP8 60,2 Go · bf16 113,6 Go",
             "20,0 Kio (2·10·2·256·2)",
             "vLLM (≥ 0.36, nightly), llama.cpp, Ollama",
-            "Terminal-Bench 4.1 0,212 (indépendant) · DeepSWE 61,8 (auto-déclaré)",
+            (
+                "Terminal-Bench 4.1 0,212 (indépendant) · DeepSWE 61,8 (auto-déclaré)",
+                "Terminal-Bench 4.1 0.212 (independent) · DeepSWE 61.8 (self-reported)",
+            ),
             "Un million de jetons natifs, sans YaRN, sous Apache-2.0, pour"
             " 20 Kio de cache par jeton : 76 Gio au total en FP8 à 1 M sur"
             " une machine.",
@@ -738,7 +789,10 @@ MODELES: dict[str, Modele] = {
             "2 bits 24,1 Go · GGUF 22,0 Go · bf16 149,8 Go",
             "8,0 Kio (2·8·2·128·2)",
             "vLLM, llama.cpp, Ollama",
-            "Terminal-Bench 2.1 0,510 (2 bits) · 0,539 (bf16) (auto-déclaré)",
+            (
+                "Terminal-Bench 2.1 0,510 (2 bits) · 0,539 (bf16) (auto-déclaré)",
+                "Terminal-Bench 2.1 0.510 (2 bits) · 0.539 (bf16) (self-reported)",
+            ),
             "Un 74,9 G livré en 24,1 Go grâce à des experts quantifiés en"
             " 2 bits, à 0,510 sur Terminal-Bench 2.1 selon l'éditeur contre"
             " 0,539 en bf16.",
@@ -767,8 +821,14 @@ MODELES: dict[str, Modele] = {
             "Mistral 5 Ecosystem Open-Weight License",
             "IQ2_M 37,0 Go · MXFP4 59,9 Go · MXFP4+FP8 63,3 Go",
             "8,0 Kio (2·8·1·256·2)",
-            "llama.cpp (master seulement), fork Mistral de vLLM",
-            "AA Coding Agent Index v2.1 31,1 (auto-déclaré)",
+            (
+                "llama.cpp (master seulement), fork Mistral de vLLM",
+                "llama.cpp (master only), Mistral's vLLM fork",
+            ),
+            (
+                "AA Coding Agent Index v2.1 31,1 (auto-déclaré)",
+                "AA Coding Agent Index v2.1 31.1 (self-reported)",
+            ),
             "Le cache le plus léger des Mistral, 8 Gio pour un million de"
             " jetons, et 36,14 jet/s mesurés par un tiers en décodage sur ce"
             " silicium avec un GGUF MXFP4_MOE de 53,4 Go.",
@@ -799,7 +859,10 @@ MODELES: dict[str, Modele] = {
             "MXFP4 65,2 Go · GGUF 63,4 Go",
             "72,0 Kio (2·36·8·64·2)",
             "llama.cpp, Ollama, LocalAI, vLLM",
-            "SWE-bench Verified 0,624 (auto-déclaré) · 0,419 OpenHands (indépendant)",
+            (
+                "SWE-bench Verified 0,624 (auto-déclaré) · 0,419 OpenHands (indépendant)",
+                "SWE-bench Verified 0.624 (self-reported) · 0.419 OpenHands (independent)",
+            ),
             "La chose la plus rapide vérifiée sur ce silicium : 1 956 jet/s"
             " en préremplissage, 60,57 en décodage, et sa fenêtre entière"
             " tient.",
@@ -829,7 +892,10 @@ MODELES: dict[str, Modele] = {
             "IQ4_XS 58,1 Go · NVFP4 70,8 Go · FP8 120,9 Go",
             "22,5 Kio (MLA 36·320·2)",
             "vLLM, llama.cpp",
-            "aucun publié exploitable (cartes en images)",
+            (
+                "aucun publié exploitable (cartes en images)",
+                "none usable (cards publish images)",
+            ),
             "Apache-2.0, 6,5 G actifs et 65,9 Gio en NVFP4 sur une machine,"
             " avec un cache latent de 22,5 Kio qui paie sa fenêtre conseillée"
             " de 256 K en 5,6 Gio.",
@@ -861,7 +927,10 @@ MODELES: dict[str, Modele] = {
             "Q4_0 72,1 Go · NVFP4 75,0 Go · Q8_0 128,5 Go · bf16 248,9 Go",
             "8,0 Kio (2·8·2·128·2)",
             "vLLM, llama.cpp, Ollama",
-            "Terminal-Bench 2.1 0,628 (auto-déclaré, NVFP4)",
+            (
+                "Terminal-Bench 2.1 0,628 (auto-déclaré, NVFP4)",
+                "Terminal-Bench 2.1 0.628 (self-reported, NVFP4)",
+            ),
             "Un million de jetons natifs sur une machine : 75,0 Go de poids"
             " NVFP4 plus 8,0 Gio de cache bf16, 77,8 Gio au total, et il lit"
             " le texte, l'image et la vidéo.",
@@ -892,7 +961,10 @@ MODELES: dict[str, Modele] = {
             "Q4_K_M 74,9 Go · FP8 133,6 Go · Devstral Small 2 Q4 15 Go",
             "352,0 Kio (2·88·8·128·2)",
             "vLLM, llama.cpp, Ollama",
-            "SWE-bench Verified 0,776 (auto-déclaré)",
+            (
+                "SWE-bench Verified 0,776 (auto-déclaré)",
+                "SWE-bench Verified 0.776 (self-reported)",
+            ),
             "Le successeur que Mistral désigne pour tous ses Devstral : 0,776"
             " de SWE-bench Verified contre 0,722, multimodal, et servi par"
             " vLLM, llama.cpp et Ollama.",
@@ -924,7 +996,10 @@ MODELES: dict[str, Modele] = {
             "IQ4_XS 93,7 Go · NVFP4 132,7 Go · FP8 185,5 Go · bf16 360,0 Go",
             "24,0 Kio (2·12·2·256·2)",
             "llama.cpp, Ollama, LocalAI, vLLM",
-            "Terminal-Bench 2.1 0,861 (indépendant)",
+            (
+                "Terminal-Bench 2.1 0,861 (indépendant)",
+                "Terminal-Bench 2.1 0.861 (independent)",
+            ),
             "0,861 de Terminal-Bench 2.1 mesuré par un tiers, pour six"
             " milliards de paramètres actifs et 87,3 Gio de poids en IQ4_XS"
             " sur une machine.",
@@ -955,7 +1030,10 @@ MODELES: dict[str, Modele] = {
             "UD-IQ4_XS 108,4 Go · NVFP4 139,9 Go · FP8 230,1 Go",
             "248,0 Kio (2·62·8·128·2)",
             "vLLM, SGLang, llama.cpp",
-            "Terminal-Bench 2.1 0,487 (indépendant) · SWE-Pro 56,2 (auto-déclaré)",
+            (
+                "Terminal-Bench 2.1 0,487 (indépendant) · SWE-Pro 56,2 (auto-déclaré)",
+                "Terminal-Bench 2.1 0.487 (independent) · SWE-Pro 56.2 (self-reported)",
+            ),
             "Dix milliards de paramètres actifs seulement, donc un décodage"
             " rapide, et une version 4 bits de 108,4 Go qui tient sur une"
             " machine.",
@@ -985,7 +1063,10 @@ MODELES: dict[str, Modele] = {
             "FP4+FP8 166,9 Go · NVFP4 175,6 Go · IQ3_XXS 104,2 Go · IQ2_XXS 90,9 Go",
             "6,7 Kio ((21·512/4 + 20·512/128 + 21·128/4)·2)",
             "vLLM, SGLang, llama.cpp",
-            "Terminal-Bench 2.1 0,670 (indépendant) · 0,827 (auto-déclaré)",
+            (
+                "Terminal-Bench 2.1 0,670 (indépendant) · 0,827 (auto-déclaré)",
+                "Terminal-Bench 2.1 0.670 (independent) · 0.827 (self-reported)",
+            ),
             "Le seul mesuré sur deux machines reliées de ce matériel, 52,87"
             " jet/s, et son cache compressé loge l'IQ3_XXS avec la fenêtre de"
             " 1 M entière sur une seule : 103,8 Gio.",
@@ -1015,8 +1096,14 @@ MODELES: dict[str, Modele] = {
             "MIT",
             "FP8 328,3 Go · NVFP4 204,4 Go · IQ3_XXS 120,4 Go · IQ2_XXS 101,8 Go",
             "11,0 Kio (MLA 11·512·2)",
-            "vLLM, SGLang, llama.cpp (fork Unsloth)",
-            "Terminal-Bench 2.1 0,629 (indépendant) · 0,843 (auto-déclaré)",
+            (
+                "vLLM, SGLang, llama.cpp (fork Unsloth)",
+                "vLLM, SGLang, llama.cpp (Unsloth fork)",
+            ),
+            (
+                "Terminal-Bench 2.1 0,629 (indépendant) · 0,843 (auto-déclaré)",
+                "Terminal-Bench 2.1 0.629 (independent) · 0.843 (self-reported)",
+            ),
             "Deux fois le score indépendant de V4-Flash-0731 sur"
             " Terminal-Bench 4.0, 0,374 contre 0,187, et un million de jetons"
             " pour 11,0 Gio de cache, sous MIT et multimodal.",
@@ -1045,8 +1132,14 @@ MODELES: dict[str, Modele] = {
             "Mistral 5 Ecosystem Open-Weight License",
             "Q3_K_M 210,6 Go · MXFP4_MOE 233,5 Go · MXFP4+FP8 258,3 Go",
             "12,0 Kio (2·12·1·256·2)",
-            "fork Mistral de vLLM, llama.cpp (master seulement)",
-            "AA Coding Agent Index v2.1 43 (indépendant)",
+            (
+                "fork Mistral de vLLM, llama.cpp (master seulement)",
+                "Mistral's vLLM fork, llama.cpp (master only)",
+            ),
+            (
+                "AA Coding Agent Index v2.1 43 (indépendant)",
+                "AA Coding Agent Index v2.1 43 (independent)",
+            ),
             "Un cache minuscule pour 422 G, 12 Gio pour un million de jetons,"
             " et un score de codage agentique confirmé par un tiers, 43 à"
             " l'AA Coding Agent Index v2.1, pour 24,1 G actifs.",
@@ -1078,7 +1171,10 @@ MODELES: dict[str, Modele] = {
             "UD-IQ3_XXS 160,0 Go · UD-Q3_K_XL 194,0 Go · NVFP4 250,1 Go",
             "120,0 Kio (2·60·4·128·2) + 15,0 Kio (60·128·2, inf.)",
             "vLLM, SGLang, llama.cpp",
-            "Terminal-Bench 4.1 0,258 (indépendant) · TB 4.0 0,381 (auto-déclaré)",
+            (
+                "Terminal-Bench 4.1 0,258 (indépendant) · TB 4.0 0,381 (auto-déclaré)",
+                "Terminal-Bench 4.1 0.258 (independent) · TB 4.0 0.381 (self-reported)",
+            ),
             "Ses experts sont entraînés en NVFP4 plutôt que quantifiés après"
             " coup : le checkpoint officiel pèse 250,1 Go, et il garde le"
             " million de jetons de M3.",
@@ -1110,7 +1206,10 @@ MODELES: dict[str, Modele] = {
             "IQ1_S 216,7 Go · IQ3_XXS 281,7 Go · IQ4_XS 365,3 Go · FP8 755,6 Go",
             "87,8 Kio (MLA 78·576·2)",
             "vLLM, SGLang, llama.cpp, KTransformers",
-            "Terminal-Bench 2.1 0,715 (indépendant) · 0,882 (auto-déclaré)",
+            (
+                "Terminal-Bench 2.1 0,715 (indépendant) · 0,882 (auto-déclaré)",
+                "Terminal-Bench 2.1 0.715 (independent) · 0.882 (self-reported)",
+            ),
             "Un tiers le mesure à 0,389 sur Terminal-Bench 4.0, devant"
             " V4-Flash-0731 à 0,187 et V4.1-Flash-1017 à 0,318, avec un cache"
             " MLA de 87,8 Kio par jeton.",
@@ -1140,8 +1239,14 @@ MODELES: dict[str, Modele] = {
             "MIT",
             "IQ1_S 233,0 Go · IQ2_XXS 300,5 Go · FP4+FP8 510,3 Go",
             "0,87 Kio (890 o, FP4)",
-            "vLLM, SGLang, llama.cpp (Engram par --ple)",
-            "Terminal-Bench 4.1 0,450 (indépendant) · 0,611 (auto-déclaré)",
+            (
+                "vLLM, SGLang, llama.cpp (Engram par --ple)",
+                "vLLM, SGLang, llama.cpp (Engram via --ple)",
+            ),
+            (
+                "Terminal-Bench 4.1 0,450 (indépendant) · 0,611 (auto-déclaré)",
+                "Terminal-Bench 4.1 0.450 (independent) · 0.611 (self-reported)",
+            ),
             "Le plus petit cache du catalogue, 890 octets par jeton, soit"
             " 0,87 Gio pour un million de jetons, sous MIT et nativement"
             " multimodal.",
@@ -1173,8 +1278,14 @@ MODELES: dict[str, Modele] = {
             "Modified MIT",
             "595,2 Go (INT4) · UD-IQ1_M 303,9 Go",
             "68,6 Kio (MLA 61·576·2)",
-            "vLLM, SGLang, llama.cpp (classe datacentre)",
-            "Terminal-Bench 2.1 0,670 (indépendant)",
+            (
+                "vLLM, SGLang, llama.cpp (classe datacentre)",
+                "vLLM, SGLang, llama.cpp (datacentre class)",
+            ),
+            (
+                "Terminal-Bench 2.1 0,670 (indépendant)",
+                "Terminal-Bench 2.1 0.670 (independent)",
+            ),
             "Spécialisé code, sous une licence quasi MIT sans contrainte"
             " d'usage interne, et son cache reste minuscule : 18,4 Go pour"
             " 256 K.",
@@ -1202,8 +1313,14 @@ MODELES: dict[str, Modele] = {
             "Mistral Ecosystem Open-Weight License",
             "IQ1_S 233,0 Go · NVFP4 610,0 Go · Q4_K_M 634,8 Go",
             "70,9 Kio (MLA 63·576·2, inf.)",
-            "vLLM, SGLang, llama.cpp (classe datacentre)",
-            "AA Coding Agent Index v2.0 48 (indépendant)",
+            (
+                "vLLM, SGLang, llama.cpp (classe datacentre)",
+                "vLLM, SGLang, llama.cpp (datacentre class)",
+            ),
+            (
+                "AA Coding Agent Index v2.0 48 (indépendant)",
+                "AA Coding Agent Index v2.0 48 (independent)",
+            ),
             "Mille milliards de paramètres pour un cache de 70,9 Kio par jeton"
             " seulement, latent et partagé entre couches, et 48 à l'AA Coding"
             " Agent Index v2.0, score indépendant.",
@@ -1233,8 +1350,11 @@ MODELES: dict[str, Modele] = {
             "qwen3.8-max",
             "UD-Q1_0 397,3 Go · UD-IQ4_XS 1 310,9 Go · FP8 2 496,1 Go",
             "92,0 Kio (2·23·4·256·2)",
-            "vLLM, SGLang (classe datacentre)",
-            "Terminal-Bench 2.1 0,866 · SWE-bench Pro 67,7 (auto-déclaré)",
+            ("vLLM, SGLang (classe datacentre)", "vLLM, SGLang (datacentre class)"),
+            (
+                "Terminal-Bench 2.1 0,866 · SWE-bench Pro 67,7 (auto-déclaré)",
+                "Terminal-Bench 2.1 0.866 · SWE-bench Pro 67.7 (self-reported)",
+            ),
             "Le premier Qwen de classe Max à poids ouverts, 0,866 de"
             " Terminal-Bench auto-déclaré, et 92 Kio de cache par jeton"
             " seulement pour 2 446 milliards de paramètres.",
@@ -1266,8 +1386,14 @@ MODELES: dict[str, Modele] = {
             "Kimi K3.1-Pro License (Modified MIT +)",
             "MXFP4 1 561,3 Go · NVFP4 1 605,1 Go · IQ1_S 592,7 Go",
             "27,0 Kio (MLA 24·576·2) + 3,1 Kio (24·132, inf.)",
-            "vLLM, SGLang, llama.cpp (classe datacentre)",
-            "Terminal-Bench 4.1 0,641, rang 5 (indépendant)",
+            (
+                "vLLM, SGLang, llama.cpp (classe datacentre)",
+                "vLLM, SGLang, llama.cpp (datacentre class)",
+            ),
+            (
+                "Terminal-Bench 4.1 0,641, rang 5 (indépendant)",
+                "Terminal-Bench 4.1 0.641, rank 5 (independent)",
+            ),
             "Cinquième au Terminal-Bench 4.1 indépendant, devant Opus 5.5, et"
             " un cache d'environ 30 Kio par jeton pour 2 800 milliards de"
             " paramètres.",
