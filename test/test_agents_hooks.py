@@ -425,6 +425,52 @@ class TestUnFichierQuOnNaPasSuRelire(unittest.TestCase):
         for _, (_, actifs) in etat.items():
             self.assertIsNone(actifs)
 
+    def test_a_malformed_hooks_block_is_refused_not_rewritten(self):
+        """Un objet seul à la place d'une liste : la fusion en garderait les
+        CLÉS comme entrées, et réécrirait le fichier ainsi abîmé."""
+        for reglages in (
+            {"hooks": {"PreToolUse": {"matcher": "*"}}},
+            {"hooks": "x"},
+        ):
+            for geste in (pose.poser, pose.retirer):
+                ecrits = {}
+                with self.assertRaises(OSError):
+                    geste(
+                        pose.GLOBAL,
+                        charger=lambda c, r=reglages: r,
+                        ecrire=lambda c, d: ecrits.__setitem__(c, d),
+                    )
+                self.assertEqual(ecrits, {}, reglages)
+
+    def test_the_refusal_speaks_the_language_of_the_menu(self):
+        """L'écran de pose imprime le refus tel quel : il suit la langue
+        choisie, pour les deux refus."""
+        from script.todo import todo_i18n
+
+        self.addCleanup(setattr, todo_i18n, "_current_lang", todo_i18n._current_lang)
+        cas = (
+            (lambda c: None, "Unreadable settings", "Réglages illisibles"),
+            (lambda c: {"hooks": "x"}, "unexpected shape", "forme inattendue"),
+        )
+        for charger, anglais, francais in cas:
+            for langue, attendu, absent in (
+                ("en", anglais, francais),
+                ("fr", francais, anglais),
+            ):
+                todo_i18n._current_lang = langue
+                with self.assertRaises(OSError) as refus:
+                    pose.poser(pose.GLOBAL, charger=charger, ecrire=lambda c, d: None)
+                self.assertIn(attendu, str(refus.exception))
+                self.assertNotIn(absent, str(refus.exception))
+
+    def test_a_malformed_hooks_block_reads_as_unknown(self):
+        etat = pose.etat(
+            racine_depot="/un/depot", charger=lambda c: {"hooks": {"Stop": {}}}
+        )
+        for _, (_, actifs) in etat.items():
+            self.assertIsNone(actifs)
+        self.assertEqual(pose.anciennes_formes(charger=lambda c: {"hooks": "x"}), {})
+
     def test_a_missing_file_is_still_installable(self):
         """Refuser l'illisible ne doit pas refuser l'absent : la première pose
         se fait sur un fichier qui n'existe pas."""

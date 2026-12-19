@@ -25272,6 +25272,14 @@ TRANSLATIONS = {
         "fr": "Ce fichier est suivi par git.",
         "en": "That file is tracked by git.",
     },
+    "The hooks block has an unexpected shape, nothing is written:": {
+        "fr": "Le bloc « hooks » a une forme inattendue, rien n'est écrit :",
+        "en": "The hooks block has an unexpected shape, nothing is written:",
+    },
+    "Unreadable settings, nothing is written:": {
+        "fr": "Réglages illisibles, rien n'est écrit :",
+        "en": "Unreadable settings, nothing is written:",
+    },
     "The log lives under": {
         "fr": "Le journal vit sous",
         "en": "The log lives under",

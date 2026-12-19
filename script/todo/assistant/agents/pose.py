@@ -46,6 +46,7 @@ import shlex
 import tempfile
 
 from script.todo.assistant.agents import journal
+from script.todo.todo_i18n import t
 
 # Les deux endroits, et la clé qui les nomme dans le menu.
 GLOBAL = "global"
@@ -171,6 +172,24 @@ def _charger(chemin) -> dict | None:
     return donnees if isinstance(donnees, dict) else None
 
 
+def _forme_attendue(reglages) -> bool:
+    """Vrai si `hooks` est absent, ou un objet dont chaque valeur est une liste.
+
+    C'est la forme que Claude Code lit. Une autre — un objet seul à la place
+    de la liste d'un événement, une chaîne à la place de `hooks` — ferait
+    lire à la fusion les CLÉS de l'objet comme des entrées, et réécrire le
+    fichier avec l'entrée de l'utilisateur réduite à ces clés.
+    """
+    if not isinstance(reglages, dict):
+        return False
+    hooks = reglages.get("hooks")
+    if hooks is None:
+        return True
+    if not isinstance(hooks, dict):
+        return False
+    return all(isinstance(v, list) for v in hooks.values())
+
+
 def _ecrire(chemin, donnees) -> None:
     """Écriture atomique : un temporaire du même répertoire, puis `os.replace`.
 
@@ -293,7 +312,8 @@ def etat(*, racine_depot=None, charger=None) -> dict:
     Les deux endroits sont TOUJOURS rendus, même absents : c'est ce qui permet
     de dire « posé ici, pas là » plutôt que de taire celui qui manque. Les
     événements valent None quand le fichier est là sans être relisible, ce qui
-    n'est pas « aucun hook posé » : on ne sait pas.
+    n'est pas « aucun hook posé » : on ne sait pas. Un bloc `hooks` d'une
+    forme que Claude Code ne lit pas vaut de même None.
     """
     charger = charger or _charger
     rapport = {}
@@ -302,7 +322,7 @@ def etat(*, racine_depot=None, charger=None) -> dict:
         reglages = charger(chemin)
         rapport[endroit] = (
             chemin,
-            None if reglages is None else actifs(reglages),
+            actifs(reglages) if _forme_attendue(reglages) else None,
         )
     return rapport
 
@@ -317,7 +337,7 @@ def anciennes_formes(*, racine_depot=None, charger=None) -> dict:
     rapport = {}
     for endroit in (GLOBAL, DEPOT):
         reglages = charger(chemin_de(endroit, racine_depot=racine_depot))
-        if reglages is None:
+        if not _forme_attendue(reglages):
             continue
         evenements = a_reecrire(reglages)
         if evenements:
@@ -330,11 +350,17 @@ def _relire(chemin, charger) -> dict:
 
     C'est le seul endroit qui transforme « illisible » en refus. Écrire
     par-dessus un fichier qu'on n'a pas su relire remplacerait tout ce qu'il
-    portait par nos seules entrées.
+    portait par nos seules entrées. Un bloc `hooks` d'une forme inattendue
+    est refusé de même, par une OSError que l'écran de pose rapporte.
     """
     reglages = charger(chemin)
     if reglages is None:
-        raise OSError(f"réglages illisibles, rien n'est écrit : {chemin}")
+        raise OSError(f"{t('Unreadable settings, nothing is written:')} {chemin}")
+    if not _forme_attendue(reglages):
+        raise OSError(
+            f"{t('The hooks block has an unexpected shape, nothing is written:')}"
+            f" {chemin}"
+        )
     return reglages
 
 
