@@ -15664,6 +15664,10 @@ TRANSLATIONS = {
         "fr": "Invite du nouvel agent :",
         "en": "Prompt for the new agent:",
     },
+    "The highlighted agent has left; press again to act on": {
+        "fr": "L'agent surligné est parti ; redonner la touche pour agir sur",
+        "en": "The highlighted agent has left; press again to act on",
+    },
     "Pick a detached agent first.": {
         "fr": "Choisis d'abord un agent détaché.",
         "en": "Pick a detached agent first.",

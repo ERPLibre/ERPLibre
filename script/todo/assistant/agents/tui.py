@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import glob
 import os
+import shlex
 import time
 from dataclasses import dataclass, field
 
@@ -811,6 +812,51 @@ def relever(precedentes, *, besoins=(), avec_flotte=False, lire_flotte=None) -> 
     )
 
 
+def sans_attendre_les_tubes(run, argv, *, entree=None, delai) -> tuple[str, str]:
+    """Lancer `argv`, n'attendre QUE lui, et rendre `(sortie, erreurs)`.
+
+    Un lanceur d'agent détaché laisse derrière lui un processus qui hérite de
+    sa sortie et de ses erreurs. Sur des tubes, attendre leur fin revient à
+    attendre la mort de l'agent : le délai expire alors qu'il a démarré, et
+    son identifiant reste dans un tampon que personne ne lit. Les deux flux
+    vont donc dans des fichiers temporaires anonymes, que l'agent peut garder
+    ouverts sans retenir personne, et seul le lanceur est attendu.
+
+    Le prix de ce choix : ce que l'agent écrit encore sur ces flux après le
+    retour s'accumule dans un fichier déjà supprimé, que rien ne lit, et
+    l'espace n'est rendu qu'à sa mort. L'autre voie, un tube dont on ferme
+    la lecture une fois le lanceur fini, borne l'espace mais rend à l'agent
+    une écriture en échec (EPIPE, ou SIGPIPE s'il ne l'ignore pas), qui
+    peut le tuer : un agent vivant vaut mieux qu'un octet de disque.
+
+    `run` est `subprocess.run`, que l'appelant passe depuis son fil. Sans
+    `entree`, l'entrée standard est vide plutôt que celle du terminal. Le
+    lancement ouvre une nouvelle session : l'agent ne partage pas le groupe
+    de processus de l'écran, et un Ctrl+C donné à l'écran ne l'atteint pas.
+    Lève ce que `run` lève, `TimeoutExpired` compris.
+    """
+    import subprocess
+    import tempfile
+
+    flux = {"input": entree} if entree is not None else {"stdin": subprocess.DEVNULL}
+    with (
+        tempfile.TemporaryFile("w+", encoding="utf-8", errors="replace") as sortie,
+        tempfile.TemporaryFile("w+", encoding="utf-8", errors="replace") as erreurs,
+    ):
+        run(
+            argv,
+            text=True,
+            stdout=sortie,
+            stderr=erreurs,
+            timeout=delai,
+            start_new_session=True,
+            **flux,
+        )
+        sortie.seek(0)
+        erreurs.seek(0)
+        return sortie.read(), erreurs.read()
+
+
 def colonnes_visibles(largeur_ecran, colonnes=None) -> tuple:
     """Les colonnes qui tiennent, dans l'ordre d'importance. Fonction PURE.
 
@@ -886,6 +932,11 @@ def run_tui(run_app: bool = True):
             # divergent, et viser la ligne surlignée dans la liste fraîche
             # arrêterait un autre agent que celui qu'on regarde.
             self._agents_peints: list = []
+            # Vrai quand l'agent surligné a quitté la flotte depuis le dernier
+            # geste : le curseur est retombé sur une AUTRE ligne, que
+            # personne n'a choisie. Le geste suivant est refusé une fois, en
+            # nommant l'agent désormais surligné.
+            self._cible_perdue = False
             self._appels_peints: list = []
             # {identifiant: (valeur, colonnable)} — lu dans les
             # transcriptions à la demande, jamais écrit nulle part, et sans
@@ -1073,9 +1124,8 @@ def run_tui(run_app: bool = True):
             cette action-ci ne demande aucune confirmation, là où `rm` exige
             de retaper l'identifiant en entier.
             """
-            session = self._agent_choisi()
+            session = self._agent_vise()
             if session is None:
-                self._dire(t("Pick a detached agent first."))
                 return
             self._lancer_action(adaptateur_claude().ARRETER, session.poignee)
 
@@ -1088,14 +1138,15 @@ def run_tui(run_app: bool = True):
             terminal qu'on vient de rendre est le genre de chose qui laisse un
             affichage à moitié effacé.
             """
-            session = self._agent_choisi()
+            session = self._agent_vise()
             if session is None:
-                self._dire(t("Pick a detached agent first."))
                 return
             argv = adaptateur_claude().argv_action(
                 adaptateur_claude().ATTACHER, session.poignee
             )
-            self.exit(" ".join(argv))
+            # La commande rendue passe par un shell : chaque mot est cité,
+            # l'identifiant venant tel quel du listage de l'outil.
+            self.exit(shlex.join(argv))
 
         def action_journal(self):
             """L'écran récent de l'agent surligné, dans le VRAI terminal.
@@ -1116,9 +1167,8 @@ def run_tui(run_app: bool = True):
             retour, parce que l'outil ouvre par un effacement d'écran et que
             tout ce qui précède est perdu.
             """
-            session = self._agent_choisi()
+            session = self._agent_vise()
             if session is None:
-                self._dire(t("Pick a detached agent first."))
                 return
             adaptateur = adaptateur_claude()
             self._montrer_dans_le_terminal(
@@ -1166,9 +1216,8 @@ def run_tui(run_app: bool = True):
             mais une confirmation simple : la conversation, elle, survit, et
             c'est ce qui sépare ce geste du suivant.
             """
-            session = self._agent_choisi()
+            session = self._agent_vise()
             if session is None:
-                self._dire(t("Pick a detached agent first."))
                 return
             self._cible = session
             self._ouvrir_saisie(
@@ -1185,9 +1234,8 @@ def run_tui(run_app: bool = True):
             par réflexe ; recopier un identifiant entier oblige à regarder ce
             qu'on détruit.
             """
-            session = self._agent_choisi()
+            session = self._agent_vise()
             if session is None:
-                self._dire(t("Pick a detached agent first."))
                 return
             self._cible = session
             self._ouvrir_saisie(
@@ -1377,11 +1425,10 @@ def run_tui(run_app: bool = True):
             Jamais en positionnel : `/proc/<pid>/cmdline` est lisible par tout
             compte de la machine.
 
-            Sur un FIL, comme les autres sous-processus. « L'appel rend la main
-            tout de suite » était faux : `capture_output` attend la fin des
-            DEUX tubes, et un agent détaché en hérite — ils ne se ferment qu'à
-            sa mort. L'écran tenait donc jusqu'à deux minutes sans une touche,
-            juste après qu'on lui a confié une invite.
+            Sur un FIL, comme les autres sous-processus : le lanceur peut
+            tarder, et l'écran garde la main pendant ce temps. Seul le lanceur
+            est attendu, jamais l'agent qu'il laisse derrière lui — voir
+            `sans_attendre_les_tubes`.
             """
             self._dire(t("Sent, waiting for the answer…"))
             self._lancer_en_fond(invite)
@@ -1422,17 +1469,13 @@ def run_tui(run_app: bool = True):
 
             adaptateur = adaptateur_claude()
             try:
-                fini = subprocess.run(
-                    adaptateur.argv_lancer(),
-                    input=invite,
-                    text=True,
-                    capture_output=True,
-                    timeout=120,
+                sortie, _ = sans_attendre_les_tubes(
+                    subprocess.run, adaptateur.argv_lancer(), entree=invite, delai=120
                 )
             except (OSError, subprocess.SubprocessError) as souci:
                 self._depuis_le_fil(self._dire, str(souci))
                 return
-            identifiant = adaptateur.identifiant_lance(fini.stdout)
+            identifiant = adaptateur.identifiant_lance(sortie)
             self._depuis_le_fil(
                 self._action_repondue,
                 (
@@ -1445,11 +1488,9 @@ def run_tui(run_app: bool = True):
         def _lancer_action(self, sous_commande, poignee):
             """Une action sur un agent, sur un FIL comme les lectures.
 
-            `subprocess.run` attend ici jusqu'à soixante secondes. Lancé sur la
-            boucle d'événements, un outil qui ne rend pas la main figeait
-            l'écran d'autant — plus une touche, plus même « q ». C'est le même
-            défaut que les lectures avaient, en pire : une minute au lieu de
-            quinze secondes, et sur un geste qu'on vient de demander.
+            La sous-commande est attendue jusqu'à soixante secondes. Lancée
+            sur la boucle d'événements, un outil qui ne rend pas la main
+            figerait l'écran d'autant — plus une touche, plus même « q ».
 
             L'argv est construit AVANT et non sur le fil : un identifiant vide
             ou une sous-commande inconnue sont des refus immédiats, et les
@@ -1468,17 +1509,23 @@ def run_tui(run_app: bool = True):
 
         @work(thread=True)
         def _agir_en_fond(self, argv):
-            """Lancer la sous-commande, et rapporter ce qu'elle a dit."""
+            """Lancer la sous-commande, et rapporter ce qu'elle a dit.
+
+            `respawn` démarre un nouveau processus détaché : comme pour le
+            lancement, seule la sous-commande est attendue.
+            """
             import subprocess
 
             try:
-                fini = subprocess.run(argv, text=True, capture_output=True, timeout=60)
+                sortie, erreurs = sans_attendre_les_tubes(
+                    subprocess.run, argv, delai=60
+                )
             except (OSError, subprocess.SubprocessError) as souci:
                 self._depuis_le_fil(self._dire, str(souci))
                 return
             # L'outil répond « No job matching » avec un code de sortie NUL :
             # se fier au code laisserait annoncer un geste qui n'a pas eu lieu.
-            premiere = (fini.stdout or fini.stderr or "").strip().splitlines()
+            premiere = (sortie or erreurs or "").strip().splitlines()
             self._depuis_le_fil(
                 self._action_repondue,
                 premiere[0] if premiere else t("Nothing was said."),
@@ -1724,14 +1771,16 @@ def run_tui(run_app: bool = True):
             """Refaire un tableau SANS perdre la ligne qu'on avait choisie.
 
             Le curseur est rattaché à la ligne par sa clé, jamais à son rang :
-            un tour de rafraîchissement le remettait en tête, et le geste
-            suivant visait la première ligne au lieu de celle qu'on avait
-            surlignée. Deux secondes suffisaient, et « s » n'a pas de
-            confirmation pour rattraper.
+            sans cela, chaque tour de rafraîchissement le remettrait en tête,
+            et le geste suivant viserait la première ligne au lieu de celle
+            qu'on a surlignée, ce que « s », sans confirmation, ne rattrape
+            pas.
 
             Une ligne qui a disparu depuis le dernier tour ne se retrouve pas,
-            et le curseur reste alors où Textual le met : l'agent visé n'existe
-            plus, donc il n'y a rien à viser.
+            et le curseur reste alors où `clear` le met, sur la première
+            ligne, qui n'est pas celle qu'on avait choisie. La fonction rend
+            alors True, pour que l'appelant refuse d'agir sur cette ligne-là
+            sans un nouveau geste ; elle rend False dans tous les autres cas.
 
             Une clé en double ne ferme PAS l'écran. `add_row` lève
             `DuplicateKey`, et une exception dans un gestionnaire de message
@@ -1757,18 +1806,22 @@ def run_tui(run_app: bool = True):
                     marque = f"{marque}#{rang}"
                 vues.add(marque)
                 table.add_row(*[ligne[c] for c, _ in colonnes], key=marque)
-            if avant is not None:
-                # `move_cursor` ne prend qu'un RANG : la clé se retraduit donc
-                # en index après le repeint, ce qui est précisément le point —
-                # le rang a pu changer, la ligne non.
-                try:
-                    table.move_cursor(row=table.get_row_index(avant))
-                except Exception:
-                    pass
+            if avant is None:
+                return False
+            # `move_cursor` ne prend qu'un RANG : la clé se retraduit donc en
+            # index après le repeint, ce qui est précisément le point — le
+            # rang a pu changer, la ligne non.
+            try:
+                table.move_cursor(row=table.get_row_index(avant))
+            except Exception:
+                return True
+            return False
 
         def _peindre(self):
+            # Pas de `clear` ici : `_repeindre` vide le tableau lui-même, APRÈS
+            # avoir noté la ligne du curseur. Le vider avant lui ferait perdre
+            # cette ligne à chaque tour.
             tableau = self.query_one("#tableau", DataTable)
-            tableau.clear()
             self._repeindre(
                 tableau,
                 lignes(self._lectures, self._temps) + lignes_opencode(self._seances),
@@ -1796,7 +1849,14 @@ def run_tui(run_app: bool = True):
             )
             agents = self.query_one("#agents", DataTable)
             self._agents_peints = list(self._agents)
-            self._repeindre(agents, lignes_agents(self._agents), COLONNES_AGENTS, "cle")
+            if self._repeindre(
+                agents, lignes_agents(self._agents), COLONNES_AGENTS, "cle"
+            ):
+                self._cible_perdue = True
+            if not self._agents_peints:
+                # Sans agent, il n'y a plus de choix à protéger : le premier
+                # qui paraîtra n'en remplace aucun.
+                self._cible_perdue = False
             self.query_one("#titre_outils", Static).update(
                 self._titre_du_panneau(groupes)
             )
@@ -1835,6 +1895,28 @@ def run_tui(run_app: bool = True):
             if rang is None or not 0 <= rang < len(self._agents_peints):
                 return None
             return self._agents_peints[rang]
+
+        def _agent_vise(self):
+            """L'agent sur lequel un geste porte, ou None une fois l'écran
+            informé de la raison.
+
+            Quand l'agent surligné a quitté la flotte, le curseur est retombé
+            sur une ligne que personne n'a choisie : le geste est refusé UNE
+            fois, l'écran nomme l'agent désormais surligné, et le même geste
+            redonné porte sur lui. « s » n'a pas d'autre confirmation.
+            """
+            session = self._agent_choisi()
+            if session is None:
+                self._dire(t("Pick a detached agent first."))
+                return None
+            if self._cible_perdue:
+                self._cible_perdue = False
+                self._dire(
+                    f"{t('The highlighted agent has left; press again to act on')}"
+                    f" {session.poignee}"
+                )
+                return None
+            return session
 
         def _titre_du_panneau(self, groupes):
             """Ce que le panneau du bas montre, et pourquoi il est vide.

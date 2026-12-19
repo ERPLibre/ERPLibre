@@ -38,6 +38,7 @@ from __future__ import annotations
 import collections
 import json
 import os
+import shlex
 import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -3531,7 +3532,11 @@ class AssistantMenuMixin:
         if exigence == "id" and not self._claude_retape_id(session):
             return
         argv = adaptateur.argv_action(sous_commande, session.poignee)
-        self.execute.exec_command_live(" ".join(argv), source_erplibre=False)
+        # La ligne passe par un shell : chaque mot est cité, l'identifiant
+        # venant tel quel du listage de l'outil.
+        self.execute.exec_command_live(
+            " ".join(shlex.quote(m) for m in argv), source_erplibre=False
+        )
 
     def _claude_dit_oui(self, session):
         """Une confirmation simple, pour ce qui coupe sans détruire."""

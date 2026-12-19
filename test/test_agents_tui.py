@@ -1522,7 +1522,7 @@ class TestCeQueLEcranRendEnSortant(unittest.IsolatedAsyncioTestCase):
     et il ne restait ni écran ni commande.
     """
 
-    async def _sortir(self, avec_agent=True):
+    async def _sortir(self, avec_agent=True, court=""):
         from script.todo.assistant import claude_sessions as cs
         from script.todo.assistant.agents import journal as jr
         from script.todo.assistant.agents import tui as t_ui
@@ -1532,6 +1532,7 @@ class TestCeQueLEcranRendEnSortant(unittest.IsolatedAsyncioTestCase):
             [
                 cs.Session(
                     session_id="aaaaaaaa-1111-4111-8111-111111111111",
+                    court=court,
                     kind="background",
                     live=True,
                     cwd="/un/depot",
@@ -1560,6 +1561,14 @@ class TestCeQueLEcranRendEnSortant(unittest.IsolatedAsyncioTestCase):
 
     async def test_attaching_hands_the_command_back(self):
         self.assertEqual(await self._sortir(), "claude attach aaaaaaaa")
+
+    async def test_the_handle_is_quoted_for_the_shell(self):
+        """La commande rendue passe par un shell : l'identifiant, lu tel quel
+        dans le listage, y reste un seul mot."""
+        import shlex
+
+        rendu = await self._sortir(court="ab;cd ef")
+        self.assertEqual(shlex.split(rendu), ["claude", "attach", "ab;cd ef"])
 
     async def test_the_command_carries_the_short_identifier(self):
         """Les sous-commandes n'acceptent que lui."""
@@ -1953,6 +1962,119 @@ class TestLeGestePorteSurCeQuiEstPeint(unittest.IsolatedAsyncioTestCase):
                 await calme(pilote)
         self.assertEqual(demandes, [vise])
 
+    async def _vers_les_agents(self, app, pilote):
+        for _ in range(len(app.VUES)):
+            if app.VUES[app._vue] == "agents":
+                break
+            await pilote.press("v")
+            await calme(pilote)
+
+    async def test_un_agent_parti_ne_cede_pas_le_geste_a_son_voisin(self):
+        """L'agent surligné quitte la flotte : le curseur retombe en tête, sur
+        un agent que personne n'a choisi. « s » n'a aucune confirmation, donc
+        le premier geste est refusé en nommant l'agent désormais surligné, et
+        le même geste redonné porte sur lui."""
+        from textual.widgets import Static
+
+        from script.todo.assistant.agents import journal as jr
+        from script.todo.assistant.agents import tui as t_ui
+        from script.todo.assistant.harness import opencode as oc
+
+        flotte = [self._agent(c) for c in ("11111111", "22222222", "33333333")]
+        envoyes = []
+        with (
+            patch.object(t_ui, "transcriptions", lambda: []),
+            patch.object(jr, "lire_lignes", lambda: []),
+            patch.object(jr, "nettoyer", lambda *a, **k: None),
+            patch.object(oc, "lire_base", lambda: None),
+        ):
+            app = t_ui.run_tui(run_app=False)
+            app._lire_flotte = staticmethod(lambda: list(flotte))
+            async with app.run_test(size=(120, 40)) as pilote:
+                await calme(pilote)
+                app._lancer_action = lambda sc, p: envoyes.append((sc, p))
+                await self._vers_les_agents(app, pilote)
+                await pilote.press("down")
+                await pilote.press("down")
+                await calme(pilote)
+                self.assertEqual(app._agent_choisi().poignee, "33333333")
+                flotte[:] = [self._agent(c) for c in ("11111111", "22222222")]
+                app._flotte_a_relire = True
+                app._tick()
+                await calme(pilote)
+                await pilote.press("s")
+                await calme(pilote)
+                self.assertEqual(envoyes, [])
+                self.assertIn("11111111", str(app.query_one("#etat", Static).render()))
+                await pilote.press("s")
+                await calme(pilote)
+        self.assertEqual(envoyes, [("stop", "11111111")])
+
+    async def test_un_agent_qui_reste_garde_le_geste_direct(self):
+        """Le refus ne vaut que pour une cible perdue : un repeint qui
+        retrouve l'agent surligné laisse « s » partir du premier coup."""
+        from script.todo.assistant.agents import journal as jr
+        from script.todo.assistant.agents import tui as t_ui
+        from script.todo.assistant.harness import opencode as oc
+
+        flotte = [self._agent(c) for c in ("11111111", "22222222", "33333333")]
+        envoyes = []
+        with (
+            patch.object(t_ui, "transcriptions", lambda: []),
+            patch.object(jr, "lire_lignes", lambda: []),
+            patch.object(jr, "nettoyer", lambda *a, **k: None),
+            patch.object(oc, "lire_base", lambda: None),
+        ):
+            app = t_ui.run_tui(run_app=False)
+            app._lire_flotte = staticmethod(lambda: list(flotte))
+            async with app.run_test(size=(120, 40)) as pilote:
+                await calme(pilote)
+                app._lancer_action = lambda sc, p: envoyes.append((sc, p))
+                await self._vers_les_agents(app, pilote)
+                await pilote.press("down")
+                await calme(pilote)
+                flotte[:] = [self._agent(c) for c in ("22222222", "33333333")]
+                app._flotte_a_relire = True
+                app._tick()
+                await calme(pilote)
+                await pilote.press("s")
+                await calme(pilote)
+        self.assertEqual(envoyes, [("stop", "22222222")])
+
+    async def test_le_tableau_des_sessions_garde_son_curseur(self):
+        """`_repeindre` note la ligne du curseur AVANT de vider le tableau :
+        un tableau vidé avant lui n'a plus de ligne à noter, et le curseur
+        retomberait en tête à chaque tour."""
+        from textual.widgets import DataTable
+
+        from script.todo.assistant.agents import journal as jr
+        from script.todo.assistant.agents import tui as t_ui
+        from script.todo.assistant.harness import opencode as oc
+
+        def fausses_lignes(lectures, temps=None):
+            return [
+                {"cle": f"/t/{rang}.jsonl", **{c: str(rang) for c, _ in t_ui.COLONNES}}
+                for rang in range(4)
+            ]
+
+        with (
+            patch.object(t_ui, "transcriptions", lambda: []),
+            patch.object(t_ui, "lignes", fausses_lignes),
+            patch.object(jr, "lire_lignes", lambda: []),
+            patch.object(jr, "nettoyer", lambda *a, **k: None),
+            patch.object(oc, "lire_base", lambda: None),
+        ):
+            app = t_ui.run_tui(run_app=False)
+            app._lire_flotte = staticmethod(lambda: [])
+            async with app.run_test(size=(120, 40)) as pilote:
+                await calme(pilote)
+                tableau = app.query_one("#tableau", DataTable)
+                tableau.move_cursor(row=2)
+                await calme(pilote)
+                app._peindre()
+                await calme(pilote)
+                self.assertEqual(tableau.cursor_row, 2)
+
     async def test_le_geste_ne_part_pas_d_un_panneau_qu_on_ne_voit_pas(self):
         """Deux agents PEINTS, mais le panneau des outils à l'écran."""
         from script.todo.assistant.agents import journal as jr
@@ -2317,7 +2439,7 @@ class TestUnGesteNeFigePasLEcran(unittest.IsolatedAsyncioTestCase):
 
         def dort(argv, **kw):
             horloge.sleep(lent)
-            return type("F", (), {"stdout": "stopped aaaaaaaa", "stderr": ""})
+            kw["stdout"].write("stopped aaaaaaaa")
 
         async for app, pilote in self._ecran(dort):
             depart = horloge.perf_counter()
@@ -2332,7 +2454,7 @@ class TestUnGesteNeFigePasLEcran(unittest.IsolatedAsyncioTestCase):
         from textual.widgets import Static
 
         def muet(argv, **kw):
-            return type("F", (), {"stdout": "No job matching aaaaaaaa", "stderr": ""})
+            kw["stdout"].write("No job matching aaaaaaaa")
 
         async for app, pilote in self._ecran(muet):
             await pilote.press("s")
@@ -2363,7 +2485,7 @@ class TestUnGesteNeFigePasLEcran(unittest.IsolatedAsyncioTestCase):
 
         def dort(argv, **kw):
             horloge.sleep(lent)
-            return type("F", (), {"stdout": "backgrounded · abcd1234"})
+            kw["stdout"].write("backgrounded · abcd1234")
 
         async for app, pilote in self._ecran(dort):
             depart = horloge.perf_counter()
@@ -2381,7 +2503,7 @@ class TestUnGesteNeFigePasLEcran(unittest.IsolatedAsyncioTestCase):
 
         def compte(argv, **kw):
             vus.append((argv, kw.get("input")))
-            return type("F", (), {"stdout": "backgrounded · abcd1234"})
+            kw["stdout"].write("backgrounded · abcd1234")
 
         async for app, pilote in self._ecran(compte):
             app._lancer_agent("une invite qui ne doit pas fuir")
@@ -2402,13 +2524,113 @@ class TestUnGesteNeFigePasLEcran(unittest.IsolatedAsyncioTestCase):
 
         def compte(argv, **kw):
             lances.append(argv)
-            return type("F", (), {"stdout": "", "stderr": ""})
 
         async for app, pilote in self._ecran(compte):
             app._lancer_action("stop", "")
             await calme(pilote)
             self.assertEqual(lances, [])
             self.assertTrue(str(app.query_one("#etat", Static).render()))
+
+
+class TestSeulLeLanceurEstAttendu(unittest.IsolatedAsyncioTestCase):
+    """Un lanceur d'agent détaché laisse un processus qui hérite de ses flux.
+
+    Le faux lanceur est un `sh` qui détache un `sleep` — l'agent — puis
+    imprime l'identifiant et sort. Le `sleep` garde la sortie ouverte : sur
+    des tubes, l'attente durerait autant que lui, et l'identifiant resterait
+    non lue. Le pid du `sleep` est noté pour l'arrêter en fin de test.
+    """
+
+    def _faux_lanceur(self):
+        import shutil
+        import tempfile
+
+        dossier = tempfile.mkdtemp()
+        # Les nettoyages passent en ordre inverse : l'agent est arrêté AVANT
+        # que le dossier qui porte son pid ne disparaisse.
+        self.addCleanup(shutil.rmtree, dossier, True)
+        fichier_pid = os.path.join(dossier, "pid")
+
+        def arreter():
+            try:
+                with open(fichier_pid, encoding="utf-8") as fh:
+                    os.kill(int(fh.read().strip()), 15)
+            except (OSError, ValueError):
+                pass
+
+        self.addCleanup(arreter)
+        return [
+            "/bin/sh",
+            "-c",
+            f'sleep 30 & echo $! > "{fichier_pid}"; echo "backgrounded · 1a2b3c4d"',
+        ]
+
+    def test_l_identifiant_revient_sans_attendre_l_agent(self):
+        import subprocess
+        import tempfile
+        import time as horloge
+
+        from script.todo.assistant.harness import claude as adaptateur
+
+        argv = self._faux_lanceur()
+        depart = horloge.monotonic()
+        sortie, _ = tui.sans_attendre_les_tubes(
+            subprocess.run, argv, entree="une invite", delai=10
+        )
+        ecoule = horloge.monotonic() - depart
+        self.assertLess(ecoule, 5)
+        self.assertEqual(adaptateur.identifiant_lance(sortie), "1a2b3c4d")
+
+    def test_sans_entree_le_terminal_n_est_pas_lu(self):
+        """Une sous-commande sans invite reçoit une entrée vide, et part dans
+        sa propre session de processus."""
+        import subprocess
+
+        vus = []
+
+        def run(argv, **kw):
+            vus.append(kw)
+
+        tui.sans_attendre_les_tubes(run, ["claude", "stop", "aaaaaaaa"], delai=60)
+        (kw,) = vus
+        self.assertIs(kw["stdin"], subprocess.DEVNULL)
+        self.assertNotIn("input", kw)
+        self.assertTrue(kw["start_new_session"])
+
+    async def test_l_ecran_annonce_l_agent_lance(self):
+        """De bout en bout : « n » rapporte l'identifiant, pas un délai."""
+        import types
+
+        from textual.widgets import Static
+
+        from script.todo.assistant.agents import journal as jr
+        from script.todo.assistant.harness import claude as adaptateur
+        from script.todo.assistant.harness import opencode as oc
+
+        argv = self._faux_lanceur()
+        faux = types.SimpleNamespace(
+            argv_lancer=lambda: argv,
+            identifiant_lance=adaptateur.identifiant_lance,
+        )
+        with (
+            patch.object(tui, "transcriptions", lambda: []),
+            patch.object(tui, "adaptateur_claude", lambda: faux),
+            patch.object(jr, "lire_lignes", lambda: []),
+            patch.object(jr, "nettoyer", lambda *a, **k: None),
+            patch.object(oc, "lire_base", lambda: None),
+        ):
+            app = tui.run_tui(run_app=False)
+            app._lire_flotte = staticmethod(lambda: [])
+            async with app.run_test(size=(120, 40)) as pilote:
+                await calme(pilote)
+                app._lancer_agent("une invite")
+                rendu = ""
+                for _ in range(50):
+                    await pilote.pause(0.1)
+                    rendu = str(app.query_one("#etat", Static).render())
+                    if "1a2b3c4d" in rendu:
+                        break
+        self.assertIn(f"{t('Agent started')} 1a2b3c4d", rendu)
 
 
 class TestLePanneauDesTouches(unittest.IsolatedAsyncioTestCase):

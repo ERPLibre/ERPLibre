@@ -1299,6 +1299,34 @@ class LeCablageDesAgents(unittest.TestCase):
         self._dispatche("6", "_claude_gerer")
 
 
+class LActionSurUnAgentCiteSesMots(unittest.TestCase):
+    """La ligne d'une action part dans un shell : l'identifiant y est cité.
+
+    Il vient tel quel du listage de l'outil. Non cité, un caractère du shell
+    qu'il porterait ferait lancer une autre commande que celle demandée.
+    """
+
+    def test_the_handle_reaches_the_shell_as_one_word(self):
+        import shlex
+
+        from script.todo.assistant import claude_sessions as cs
+        from script.todo.todo import TODO
+
+        session = cs.Session(
+            session_id="aaaaaaaa-1111-4111-8111-111111111111",
+            court="ab;cd ef",
+            kind="background",
+            live=True,
+        )
+        todo = TODO()
+        lignes = []
+        todo.execute = unittest.mock.Mock()
+        todo.execute.exec_command_live.side_effect = lambda c, **k: lignes.append(c)
+        todo._claude_lancer_action("stop", session)
+        (ligne,) = lignes
+        self.assertEqual(shlex.split(ligne), ["claude", "stop", "ab;cd ef"])
+
+
 class LaPoseDUnHarnaisAbsent(unittest.TestCase):
     """Un harnais absent OFFRE sa pose au lieu de constater son absence.
 
