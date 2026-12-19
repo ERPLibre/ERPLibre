@@ -5681,6 +5681,10 @@ TRANSLATIONS = {
         "fr": "Rien à faire.",
         "en": "Nothing to do.",
     },
+    "An answer is still arriving: wait for it, or cancel it with Ctrl+C, before a new conversation.": {
+        "fr": "Une réponse arrive encore : l'attendre, ou l'annuler par Ctrl+C, avant une nouvelle conversation.",
+        "en": "An answer is still arriving: wait for it, or cancel it with Ctrl+C, before a new conversation.",
+    },
     "File created successfully: ": {
         "fr": "Fichier créé avec succès : ",
         "en": "File created successfully: ",

@@ -3184,6 +3184,157 @@ class LesDossiersDeConversation(UneConversationUneSeance):
         self.assertIsNone(todo._llm_serveur_du_dossier(vu))
 
 
+class ViderLHistoriqueChangeDeSeance(UneConversationUneSeance):
+    """`/new` et `/model` vident l'historique ET ouvrent une séance neuve.
+
+    Vider en mémoire seulement laissait les tours suivants s'ajouter au
+    fichier de ceux qu'on venait d'écarter : une reprise rejouait les deux
+    comme une seule conversation, et l'en-tête nommait l'ancien modèle.
+    """
+
+    def test_new_separe_les_echanges_en_deux_seances(self):
+        from script.todo.assistant import sessions as llm_seances
+
+        todo = self._todo()
+        self._parler(todo, "question avant", suite=["/new", "question après"])
+        vues = self._seances()
+        self.assertEqual(2, len(vues))
+        for vue in vues:
+            textes = [tour.text for tour in llm_seances.charger(vue.chemin)]
+            self.assertEqual(2, len(textes), textes)
+        self.assertEqual({"question avant", "question après"}, {v.titre for v in vues})
+
+    def test_new_garde_le_dossier_de_la_seance(self):
+        todo = self._todo()
+        self._parler(
+            todo,
+            "question avant",
+            dossier="dossier-invente",
+            suite=["/new", "question après"],
+        )
+        self.assertEqual(
+            ["dossier-invente", "dossier-invente"],
+            [vue.dossier for vue in self._seances()],
+        )
+
+    def test_model_ouvre_une_seance_au_nom_du_nouveau_modele(self):
+        from dataclasses import replace
+
+        todo = self._todo()
+        with (
+            patch.object(
+                todo_module.TODO,
+                "_llm_pick_model",
+                lambda self, serveur, filtre: replace(serveur, model="modele-autre"),
+            ),
+            patch.object(todo_module.TODO, "_llm_remember_model", lambda self, s: None),
+        ):
+            self._parler(todo, "question avant", suite=["/model", "question après"])
+        vues = {vue.titre: vue for vue in self._seances()}
+        self.assertEqual(2, len(vues))
+        self.assertEqual(self.SERVI, vues["question avant"].modele)
+        self.assertEqual("modele-autre", vues["question après"].modele)
+        self.assertEqual(1, vues["question après"].tours)
+
+
+class LeServeurDUneSeanceReprise(UneConversationUneSeance):
+    """Une reprise suit le serveur de SA séance, et un dossier ouvert sans
+    rien choisir ne touche pas au serveur du menu."""
+
+    def _connus(self):
+        from dataclasses import replace
+
+        premier = self._serveur()
+        second = replace(
+            premier, handle="server-2", label="autre", port=10, model="modele-b"
+        )
+        return [premier, second]
+
+    def _todo(self):
+        todo = super()._todo()
+        connus = self._connus()
+        todo._llm_get_config = lambda keys: [
+            {
+                "label": s.label,
+                "host": s.host,
+                "port": s.port,
+                "software": s.software,
+                "model": s.model,
+                "hosting": s.hosting,
+                "secret_ref": "",
+            }
+            for s in connus
+        ]
+        return todo
+
+    def test_revenir_par_zero_laisse_le_serveur_du_menu(self):
+        import io
+        from contextlib import redirect_stdout
+
+        todo = self._todo()
+        premier, second = self._connus()
+        todo._llm_state()["serveur"] = premier
+        self._parler(todo, "une question", dossier="dossier-invente")
+        todo._llm_state()["serveur"] = second
+        with (
+            patch("click.prompt", lambda *a, **kw: "0"),
+            patch("script.todo.todo_telemetry.record"),
+            redirect_stdout(io.StringIO()),
+        ):
+            todo._llm_dossier("dossier-invente")
+        self.assertEqual(10, todo._llm_state()["serveur"].port)
+
+    def test_une_reprise_repart_contre_le_serveur_de_sa_seance(self):
+        todo = self._todo()
+        premier, second = self._connus()
+        todo._llm_state()["serveur"] = premier
+        self._parler(todo, "une question")
+        (vue,) = self._seances()
+        todo._llm_state()["serveur"] = second
+        self._parler(todo, "la suite", reprise=vue.chemin)
+        courant = todo._llm_state()["serveur"]
+        self.assertEqual((premier.port, premier.model), (courant.port, courant.model))
+
+    def _renoncer(self, todo, reprise, **renoncements):
+        """Rouvre `reprise` en renonçant avant l'ouverture : chaque entrée de
+        `renoncements` remplace une méthode du menu. La saisie rend « /q »,
+        si bien qu'une conversation ouverte quand même se referme aussitôt."""
+        import io
+        from contextlib import redirect_stdout
+
+        from script.todo.assistant import fingerprint as llm_fp
+
+        with (
+            patch.object(llm_fp, "collect_served", lambda *a, **kw: ()),
+            patch.object(llm_fp, "collect_serving", lambda *a, **kw: None),
+            patch.multiple(todo_module.TODO, **renoncements),
+            patch("builtins.input", lambda _invite="": "/q"),
+            patch("script.todo.todo_telemetry.record"),
+            redirect_stdout(io.StringIO()),
+        ):
+            todo._llm_conversation(reprise=reprise)
+
+    def test_renoncer_a_la_porte_du_contexte_garde_le_serveur_du_menu(self):
+        """Le serveur de la séance reprise ne remplace celui du menu qu'à
+        l'ouverture : un refus de la porte du contexte n'y touche pas."""
+        from types import SimpleNamespace
+
+        todo = self._todo()
+        premier, second = self._connus()
+        todo._llm_state()["serveur"] = premier
+        self._parler(todo, "une question")
+        (vue,) = self._seances()
+        todo._llm_state()["serveur"] = second
+        todo._llm_state()["gpt"] = SimpleNamespace(system="", params={}, stem="x")
+        self._renoncer(
+            todo,
+            vue.chemin,
+            _llm_context_gate=lambda self, outil, serveur: None,
+            _llm_ask_ui=lambda self: "cli",
+        )
+        self.assertIs(second, todo._llm_state()["serveur"])
+
+
 class LesAgentsSpecialises(unittest.TestCase):
     """Ce qu'un agent peut, dit AVANT qu'on le lance.
 
