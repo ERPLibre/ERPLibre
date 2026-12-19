@@ -9,9 +9,12 @@ ce filtrage, et qu'un outil qui échoue ne fait pas tomber l'installation
 d'ERPLibre avec lui — celle-ci ayant duré une heure.
 """
 
+import os
 import pathlib
+import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -149,6 +152,134 @@ class TestToolDisk(unittest.TestCase):
         self.assertEqual(f"{expected}G", size)
 
 
+# Ce que le bloc d'outils appelle et qui toucherait l'hôte ou le réseau :
+# installateurs, gestionnaires de paquets, élévation, services, et python3,
+# qui télécharge le flux des versions de PyCharm. Chacun devient une doublure
+# qui note son appel puis échoue.
+DOUBLURES = (
+    "curl",
+    "wget",
+    "sudo",
+    "pkexec",
+    "doas",
+    "tar",
+    "ln",
+    "tee",
+    "mktemp",
+    "ollama",
+    "nohup",
+    "pgrep",
+    "systemctl",
+    "nix",
+    "git",
+    "python",
+    "python3",
+    "pip",
+    "pip3",
+    "npm",
+    "rtk",
+    "starship",
+    "claude",
+    "apt-get",
+    "dnf",
+    "zypper",
+    "pacman",
+    "snap",
+    "flatpak",
+    "gnome-shell",
+    "gnome-extensions",
+    "dbus-run-session",
+    "ssh",
+)
+
+# Les utilitaires que le bloc emploie et qui n'écrivent que là où on les
+# envoie — HOME et TMPDIR, tous deux temporaires ici. Ils sont liés vers les
+# vrais binaires ; tout autre nom rend 127, un échec comme un autre.
+OUTILS = (
+    "bash",
+    "sh",
+    "awk",
+    "cat",
+    "chmod",
+    "cut",
+    "df",
+    "grep",
+    "head",
+    "ls",
+    "mkdir",
+    "printf",
+    "rm",
+    "sleep",
+    "sort",
+    "tail",
+    "timeout",
+    "touch",
+    "tr",
+    "uname",
+)
+
+
+def executer_hermetique(test, todo, fabrique):
+    """Exécute sous bash le script que rend `fabrique()`, sans rien laisser
+    atteindre l'hôte.
+
+    Le PATH ne contient QU'UN répertoire temporaire : des liens vers OUTILS
+    et une doublure par nom de DOUBLURES. Des fonctions bash exportées ne
+    suffisent pas, car le bloc lance ses poses par « sh -c » et dash
+    n'importe pas les fonctions exportées : le vrai curl y répondrait. HOME
+    et TMPDIR sont temporaires eux aussi, si bien que « git config
+    --global », ~/.bashrc ou ~/.claude n'existent que là.
+
+    `todo._QEMU_NIX_BIN`, le seul chemin absolu que le bloc exécute, vise
+    la doublure nix avant que `fabrique` ne construise le script. Rend
+    (résultat, appels notés), un appel par ligne, « nom arguments ».
+    """
+    racine = tempfile.TemporaryDirectory()
+    test.addCleanup(racine.cleanup)
+    bin_dir = os.path.join(racine.name, "bin")
+    maison = os.path.join(racine.name, "home")
+    tmp = os.path.join(racine.name, "tmp")
+    for dossier in (bin_dir, maison, tmp):
+        os.mkdir(dossier)
+    journal = os.path.join(racine.name, "appels.log")
+    for nom in OUTILS:
+        vrai = shutil.which(nom)
+        if vrai:
+            os.symlink(vrai, os.path.join(bin_dir, nom))
+    for nom in DOUBLURES:
+        chemin = os.path.join(bin_dir, nom)
+        with open(chemin, "w", encoding="utf-8") as fh:
+            fh.write(
+                "#!/bin/sh\n"
+                f'printf "%s\\n" "{nom} $*" >> "$DOUBLURES_JOURNAL"\n'
+                "exit 7\n"
+            )
+        os.chmod(chemin, 0o755)
+    todo._QEMU_NIX_BIN = os.path.join(bin_dir, "nix")
+    script = fabrique()
+    test.assertNotIn("/nix/var/nix", script, "nix réel encore visé")
+    res = subprocess.run(
+        [os.path.join(bin_dir, "bash"), "-c", script],
+        capture_output=True,
+        text=True,
+        stdin=subprocess.DEVNULL,
+        env={
+            "PATH": bin_dir,
+            "HOME": maison,
+            "TMPDIR": tmp,
+            "LANG": "C.UTF-8",
+            "DOUBLURES_JOURNAL": journal,
+        },
+        timeout=120,
+    )
+    try:
+        with open(journal, encoding="utf-8") as fh:
+            appels = fh.read().splitlines()
+    except FileNotFoundError:
+        appels = []
+    return res, appels
+
+
 class TestToolRemoteCommand(unittest.TestCase):
     def setUp(self):
         self.todo = TODO.__new__(TODO)
@@ -210,29 +341,47 @@ class TestToolRemoteCommand(unittest.TestCase):
     def test_a_failing_tool_never_masks_a_failing_install(self):
         """Le code de sortie doit rester celui de l'installation : c'est lui que
         lit le tableau de bord pour dire ✅ ou ❌."""
-        script = (
-            "set -e\n"
-            "curl() { return 7; }; sudo() { return 7; }\n"
-            + self.todo._qemu_tools_remote_cmd(("pycharm", "android"), False)
-            + "\nexit 3\n"  # l'installation qui suit, en échec
+        # « exit 3 » : l'installation qui suit, en échec.
+        res, _ = executer_hermetique(
+            self,
+            self.todo,
+            lambda: (
+                "set -e\n"
+                + self.todo._qemu_tools_remote_cmd(("pycharm", "android"), False)
+                + "\nexit 3\n"
+            ),
         )
-        res = subprocess.run(["bash", "-c", script], capture_output=True, text=True)
         self.assertEqual(3, res.returncode, res.stdout + res.stderr)
 
     def test_a_failing_tool_still_returns_zero(self):
         """Le bloc d'outils est lui-même gardé : PyCharm indisponible ne doit
-        pas transformer une installation réussie en échec."""
-        script = "set -e\n" + self.todo._qemu_tools_remote_cmd(self.all, False)
-        # Tout ce qui pourrait réussir est neutralisé : ni réseau, ni sudo.
-        stub = (
-            "curl() { return 7; }; sudo() { return 7; }; tar() { return 7; }; "
-            "export -f curl sudo tar 2>/dev/null || true\n"
-        )
-        res = subprocess.run(
-            ["bash", "-c", stub + script], capture_output=True, text=True
+        pas transformer une installation réussie en échec. Tout ce qui
+        pourrait réussir échoue ici sur une doublure, sans réseau ni sudo."""
+        res, _ = executer_hermetique(
+            self,
+            self.todo,
+            lambda: "set -e\n" + self.todo._qemu_tools_remote_cmd(self.all, False),
         )
         self.assertEqual(0, res.returncode, res.stderr)
         self.assertIn("PyCharm", res.stdout)
+
+    def test_the_tools_reached_through_sh_hit_the_doubles(self):
+        """Les poses lancées par « sh -c » ou « timeout » atteignent les
+        doublures, et non les vrais binaires : c'est ce qui garde la machine
+        qui lance la suite de tout téléchargement, de toute écriture dans son
+        ~/.gitconfig et de tout « nix profile install »."""
+        _, appels = executer_hermetique(
+            self,
+            self.todo,
+            lambda: self.todo._qemu_tools_remote_cmd(self.all, False),
+        )
+        self.assertIn("curl -fsSL https://claude.ai/install.sh", appels)
+        self.assertIn("git config --global merge.conflictStyle zdiff3", appels)
+        self.assertIn(
+            "nix --extra-experimental-features nix-command flakes profile"
+            " install github:nix-community/nixos-anywhere",
+            appels,
+        )
 
 
 class TestToolDiscoverability(unittest.TestCase):
@@ -287,9 +436,13 @@ class TestMobileBuild(unittest.TestCase):
         nixos-anywhere non plus : ils installent NixOS sur une AUTRE machine,
         depuis une ligne de commande."""
         got = self.todo._qemu_tools_for(self.all, "amd64", "", "ubuntu")
-        self.assertEqual(["mobile", "forgejo", "aidev", "nixanywhere", "avd"], got)
+        self.assertEqual(
+            ["mobile", "forgejo", "apertus", "aidev", "nixanywhere", "avd"],
+            got,
+        )
         # Forgejo est là pour la même raison que la compilation : un
-        # service ne demande pas d'écran.
+        # service ne demande pas d'écran. Apertus non plus — il répond sur
+        # une API HTTP, et c'est par elle qu'on s'en sert.
 
     def test_it_is_bounded_to_apt(self):
         """install-android.sh du dépôt mobile commence par « sudo apt install

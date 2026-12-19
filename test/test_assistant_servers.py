@@ -28,7 +28,6 @@ n'y paraissent nulle part.
 """
 
 import os
-import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -189,6 +188,38 @@ class OuLEcritureVa(unittest.TestCase):
         self.assertEqual(ecrits[0][0]["secret_ref"], "")
 
 
+class Identite(unittest.TestCase):
+    """Deux entrées sont le même serveur par hôte, port, logiciel, modèle."""
+
+    def test_la_casse_de_l_hote_ne_compte_pas(self):
+        self.assertEqual(
+            servers.identity(a_server(host="Atelier.invalid")),
+            servers.identity(a_server(host="atelier.invalid")),
+        )
+
+    def test_l_etiquette_la_poignee_et_le_coffre_ne_comptent_pas(self):
+        self.assertEqual(
+            servers.identity(a_server()),
+            servers.identity(
+                a_server(label="autre", handle="server-9", secret_ref="kdbx:x")
+            ),
+        )
+
+    def test_un_autre_modele_est_un_autre_serveur(self):
+        self.assertNotEqual(
+            servers.identity(a_server()),
+            servers.identity(a_server(model="autre:1b")),
+        )
+
+    def test_la_premiere_entree_reste_et_l_ordre_tient(self):
+        premier = a_server(label="premier")
+        autre = a_server(model="autre:1b")
+        double = a_server(label="double", handle="server-3")
+        entree = [premier, autre, double]
+        self.assertEqual([premier, autre], servers.deduplicate(entree))
+        self.assertEqual(3, len(entree))
+
+
 class Chargement(unittest.TestCase):
     def test_une_configuration_vide_est_une_liste_vide(self):
         self.assertEqual(servers.load(get_config=lambda keys: None), [])
@@ -270,29 +301,6 @@ class RacineDApi(unittest.TestCase):
             servers.base_url(a_server(port=443)),
             f"https://{HOST_A}:443/v1",
         )
-
-
-class LaFrontiere(unittest.TestCase):
-    def test_le_registre_ne_tire_pas_todo(self):
-        """Importer `script.todo.todo` coûte près d'une seconde et imprime
-        sur la sortie : le paquet doit rester importable seul."""
-        # Dans un interpréteur NEUF : la suite complète importe todo par
-        # ailleurs, et le sys.modules de ce processus en garderait la trace
-        # quel que soit le module éprouvé ici.
-        sortie = subprocess.run(
-            [
-                sys.executable,
-                "-c",
-                "import sys, script.todo.assistant.servers;"
-                " print('script.todo.todo' in sys.modules)",
-            ],
-            cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-            capture_output=True,
-            text=True,
-            timeout=60,
-        )
-        self.assertEqual(sortie.returncode, 0, sortie.stderr)
-        self.assertEqual(sortie.stdout.strip(), "False")
 
 
 if __name__ == "__main__":

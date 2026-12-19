@@ -60,7 +60,10 @@ make install_non_interactive FREEZE=1
   clone déjà présent dans `SSH_PATH`. Sur un hôte neuf, `ssh_install`, qui
   lance `make install_odoo_18` dans `SSH_PATH`, échoue faute de dépôt git :
   `script/manifest/manifest_revision.sh` lit la branche extraite pour
-  `repo init`. Cloner d'abord ERPLibre dans `SSH_PATH` par `git clone`.
+  `repo init`. Cloner d'abord ERPLibre dans `SSH_PATH` par `git clone`, ou
+  le poser par TODO › Exécution › Déployer › [1] Installer ERPLibre, qui
+  clone et installe sur un chemin LIBRE d'ici ou d'un hôte de
+  `~/.ssh/config`.
 
 ## systemd
 

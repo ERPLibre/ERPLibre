@@ -522,6 +522,88 @@ git remote -v                                  # a private remote, before commit
 ```
 
 <!-- [en] -->
+## Putting an ERPLibre on another machine
+
+TODO › Execute › Deploy › [1] Install ERPLibre - this machine or a host of ~/.ssh/config puts a new ERPLibre on a FREE
+path: a path of this machine, or a host of `~/.ssh/config` reached with ssh in `BatchMode`, so that host must accept a
+key without asking anything. Three methods: clone at a chosen branch then install (`make install_os`, then
+`make install_odoo_18`), copy this checkout then install, or clone only. The copy carries `.git`, unlike
+`make ssh_push`: the install runs `update_manifest_local_dev.sh`, which serves the local repository over `git daemon`
+and resolves its revision with `git symbolic-ref`, and a tree without a repository stops there. It is therefore refused
+from a linked git worktree, whose `.git` is a file pointing to a repository of this machine. The screen lists what the
+copy does not send, each pattern anchored to the root of the tree (`EXCLUS` in `script/todo/erplibre_target.py`): the
+virtual environments, the Odoo sources and the Google Repo checkouts listed in `.repo/project.list`, which the install
+rebuilds, `private/`, the database backups of `image_db/`, `tasks/`, `.repo/`, `node_modules/`, `cache/`, the `.aider*`
+files, `.claude/settings.local.json`, `.erplibre.error.txt`, and `config.conf` and `.erplibre-state.json`, which
+describe this machine. `.git` itself goes with every branch and its whole history: what was ever committed under
+`private/` reaches the target with it, even when removed from the working tree. The screen says so, and counts those
+files beyond the ones the public repository versions itself (`prive_en_historique`); cloning sends none of them.
+
+On a remote host, the blocks go through `sh -c` on a single line, without newline or backslash, so the account's login
+shell can be fish or tcsh; the AI configuration copy sends its merge program base64-encoded for the same reason. The
+install runs with a terminal (`ssh -t`): `make install_os` calls sudo, which can then ask for its password on the
+operator's screen. A marker in the target's `.git` (`erplibre-deploy-pending`), which names the method, is written
+before the copy or right after the clone, and removed by the last `make`. A failed copy or install leaves it: [1] on
+the same path then recognises its own tree and offers to resume instead of refusing the path. A copy is pushed again
+by rsync, which completes it without deleting anything, then installed; a clone only runs the `make` again. The resume
+checks again on the target, before writing, that the marker is still there, and exits with 3 otherwise. After a
+failure, the path is read again, and the way to resume is shown only when the marker is still there.
+
+The path is probed before anything is written, and what was not read counts as occupied: an unreachable host, a
+refused key and a broken link all return an empty output. A non-empty directory is refused, marker or not. Six markers
+name an ERPLibre occupant — `.git`, `.repo`, `.erplibre-version`, `.odoo-version`, `.erplibre-state.json`,
+`script/todo/todo.py` — because a tree pushed by rsync has no repository and a fresh clone has no version files. The
+command is shown, the path must be retyped in full, and the guard is replayed where the write happens.
+
+An ERPLibre already there is not touched by [1]. Deploy › SSH (remote host) › SSH - Install ERPLibre
+(`make ssh_install`) reinstalls in the existing checkout of `SSH_PATH`, and SSH - Sync files (`make ssh_push`) updates
+it with rsync, without `.git/` and `private/`. Once an install is ready, Assistant › AI › LLM servers › Copy this AI
+configuration to another installation merges this machine's known servers, forbidden-names list and Claude Code
+commands into it; the install itself never carries them.
+
+<!-- [fr] -->
+## Poser un ERPLibre sur une autre machine
+
+TODO › Exécution › Déployer › [1] Installer ERPLibre - cette machine ou un hôte de ~/.ssh/config pose un ERPLibre neuf
+sur un chemin LIBRE : un chemin de cette machine, ou un hôte de `~/.ssh/config` atteint par ssh en `BatchMode`, si bien
+que cet hôte doit accepter une clé sans rien demander. Trois méthodes : cloner à la branche voulue puis installer
+(`make install_os`, puis `make install_odoo_18`), copier ce checkout puis installer, ou cloner seulement. La copie
+emporte `.git`, contrairement à `make ssh_push` : l'installation lance `update_manifest_local_dev.sh`, qui sert le dépôt
+local par `git daemon` et résout sa révision par `git symbolic-ref`, et un arbre sans dépôt s'y arrête. Elle est donc
+refusée depuis un worktree git lié, dont le `.git` est un fichier qui désigne un dépôt de cette machine. L'écran liste ce
+que la copie n'envoie pas, chaque motif ancré à la racine de l'arbre (`EXCLUS` dans `script/todo/erplibre_target.py`) :
+les environnements virtuels, les sources d'Odoo et les checkouts de Google Repo listés dans `.repo/project.list`, que
+l'installation reconstruit, `private/`, les sauvegardes de bases de `image_db/`, `tasks/`, `.repo/`, `node_modules/`,
+`cache/`, les fichiers `.aider*`, `.claude/settings.local.json`, `.erplibre.error.txt`, ainsi que `config.conf` et
+`.erplibre-state.json`, qui décrivent cette machine. `.git` lui-même part avec toutes ses branches et tout son
+historique : ce qui a jamais été commité sous `private/` arrive avec lui chez la cible, même retiré de l'arbre de
+travail. L'écran le dit, et compte ces fichiers hors de ceux que le dépôt public versionne lui-même
+(`prive_en_historique`) ; le clone n'en envoie aucun.
+
+Sur un hôte distant, les blocs passent par `sh -c` sur une seule ligne, sans saut de ligne ni barre oblique inverse, si
+bien que le shell de connexion du compte peut être fish ou tcsh ; la copie de la configuration IA envoie pour la même
+raison son programme de fusion encodé en base64. L'installation tourne avec un terminal (`ssh -t`) : `make install_os`
+appelle sudo, qui peut alors demander son mot de passe à l'écran de l'opérateur. Un témoin dans le `.git` de la cible
+(`erplibre-deploy-pending`), qui nomme la méthode, s'écrit avant la copie ou dès le clone fini, et part avec le dernier
+`make`. Une copie ou une installation ratée le laisse : [1] sur le même chemin reconnaît alors son propre arbre et
+propose de reprendre au lieu de refuser le chemin. Une copie est repoussée par rsync, qui la complète sans rien effacer,
+puis installée ; un clone ne relance que les `make`. La reprise revérifie chez la cible, avant d'écrire, que le témoin
+est toujours là, et sort en 3 sinon. Après un échec, le chemin est relu, et la façon de reprendre ne s'affiche que si le
+témoin y est encore.
+
+Le chemin est sondé avant toute écriture, et ce qui n'a pas été lu compte pour occupé : un hôte injoignable, une clé
+refusée et un lien coupé rendent tous une sortie vide. Un répertoire non vide est refusé, marqueur ou non. Six marqueurs
+nomment un occupant ERPLibre — `.git`, `.repo`, `.erplibre-version`, `.odoo-version`, `.erplibre-state.json`,
+`script/todo/todo.py` — parce qu'un arbre poussé par rsync n'a pas de dépôt et qu'un clone frais n'a pas les fichiers de
+version. La commande s'affiche, le chemin doit être retapé en entier, et la garde est rejouée là où l'écriture a lieu.
+
+Un ERPLibre déjà là n'est pas touché par [1]. Déployer › SSH (hôte distant) › SSH - Installer ERPLibre
+(`make ssh_install`) réinstalle dans le checkout existant de `SSH_PATH`, et SSH - Synchroniser les fichiers
+(`make ssh_push`) le met à jour par rsync, sans `.git/` ni `private/`. Une fois une installation prête, Assistant ›
+IA › Serveurs LLM › Copier cette configuration IA vers une autre installation y fusionne les serveurs connus, la liste
+des noms interdits et les commandes Claude Code d'ici ; la pose elle-même ne les emporte jamais.
+
+<!-- [en] -->
 ## Remove auto_install from an addons repository
 
 Set every `auto_install` to False in the modules of addons repositories. TODO › Execute › Analyse module › Disable

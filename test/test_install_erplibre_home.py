@@ -2789,9 +2789,13 @@ class TestAvecVraiRepo(CopieDuCheckout):
         self.assertEqual(0, fait.returncode, fait.stdout + fait.stderr)
         demarre = self.repo("start", "travail", JEUX_CHEMIN)
         self.assertEqual(0, demarre.returncode, demarre.stderr)
-        # repo ne rebase que les commits dont le committer est user.email
-        # du projet : il remet la branche sur main sans les autres.
+        # repo ne rebase que les commits dont le committer est l'identité
+        # du projet (git var GIT_COMMITTER_IDENT) : il remet la branche sur
+        # main sans les autres. Sous le HOME temporaire, sans user.name, git
+        # prend le champ GECOS du compte, vide sur bien des hôtes, et
+        # repo sync -l échoue.
         _git(self.jeux, "config", "user.email", "test@example.invalid")
+        _git(self.jeux, "config", "user.name", "Test")
         (self.jeux / "game_local.py").write_text("")
         _git(self.jeux, "add", "game_local.py")
         _git(self.jeux, "commit", "-q", "-m", "local")

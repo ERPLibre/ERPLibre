@@ -39,10 +39,23 @@ except Exception:  # pragma: no cover - repli si i18n indisponible
 _LAST = [None]
 
 
+# Variable d'environnement qui remplace le fichier des compteurs. Le lanceur
+# des tests unitaires la pose : un test qui affiche un menu y écrit, et non
+# dans les statistiques de qui lance la suite.
+ENV_FICHIER = "ERPLIBRE_TODO_TELEMETRY"
+
+
 def _path() -> Path:
-    base = Path(os.path.expanduser("~/.erplibre"))
-    base.mkdir(parents=True, exist_ok=True)
-    return base / "todo_telemetry.json"
+    """Le fichier des compteurs : ENV_FICHIER s'il est posé, sinon
+    ~/.erplibre/todo_telemetry.json. Crée son répertoire."""
+    choisi = os.environ.get(ENV_FICHIER, "").strip()
+    chemin = (
+        Path(choisi)
+        if choisi
+        else Path(os.path.expanduser("~/.erplibre")) / "todo_telemetry.json"
+    )
+    chemin.parent.mkdir(parents=True, exist_ok=True)
+    return chemin
 
 
 def load() -> dict:
@@ -53,10 +66,19 @@ def load() -> dict:
 
 
 def _save(data: dict) -> None:
+    """Écrit par un fichier voisin puis os.replace : un lecteur voit
+    l'ancien contenu ou le nouveau, jamais un fichier à moitié écrit. Une
+    lecture tronquée rendrait des compteurs vides, que record() réécrirait
+    par-dessus tout l'historique."""
+    provisoire = None
     try:
-        _path().write_text(json.dumps(data, ensure_ascii=False, indent=2))
+        chemin = _path()
+        provisoire = chemin.with_name(f"{chemin.name}.{os.getpid()}.tmp")
+        provisoire.write_text(json.dumps(data, ensure_ascii=False, indent=2))
+        os.replace(provisoire, chemin)
     except OSError:
-        pass
+        if provisoire is not None:
+            provisoire.unlink(missing_ok=True)
 
 
 def record(path: str) -> None:
@@ -118,10 +140,86 @@ def _str_of(node) -> str | None:
     return None
 
 
-def _choice_entries(func) -> list:
+def _resolve(node, env):
+    """Le nœud lié par `env` (boucle ou affectation), ou le nœud lui-même.
+
+    Le nombre de sauts est borné : deux noms liés l'un à l'autre ne font pas
+    tourner la lecture sans fin.
+    """
+    for _ in range(16):
+        if not (isinstance(node, ast.Name) and node.id in env):
+            break
+        node = env[node.id]
+    return node
+
+
+def _label_of(node, env, methods, depth=0):
+    """La clé i18n qui nomme une entrée de menu, ou None.
+
+    Lit « t(clé) », la première clé d'une f-string (« f"{t('Clé')}  ({n})" » :
+    la parenthèse ne dit que l'état du moment), un nom lié dans `env`, et un
+    libellé calculé par « self.m() », lu dans le premier « return » de `m`
+    qui en porte une. Retombe sur `_str_of` pour un littéral.
+    """
+    node = _resolve(node, env)
+    if (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "t"
+        and node.args
+    ):
+        cle = _resolve(node.args[0], env)
+        if isinstance(cle, ast.Constant) and isinstance(cle.value, str):
+            return cle.value
+        return None
+    if isinstance(node, ast.JoinedStr):
+        for part in node.values:
+            if isinstance(part, ast.FormattedValue):
+                cle = _label_of(part.value, env, methods, depth)
+                if cle:
+                    return cle
+        return _str_of(node)
+    if (
+        depth < 1
+        and isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and isinstance(node.func.value, ast.Name)
+        and node.func.value.id == "self"
+        and node.func.attr in (methods or {})
+    ):
+        for n in ast.walk(methods[node.func.attr]):
+            if isinstance(n, ast.Return) and n.value is not None:
+                cle = _label_of(n.value, {}, methods, depth + 1)
+                if cle:
+                    return cle
+        return None
+    return _str_of(node)
+
+
+def _assigned_names(func) -> dict:
+    """{nom: valeur} des affectations simples de `func`, la PREMIÈRE gardée.
+
+    Un libellé posé dans une variable avant la liste — une branche par cas,
+    chacune sur la même clé — se lit ainsi comme s'il était écrit en place.
+    """
+    env = {}
+    for node in ast.walk(func):
+        if isinstance(node, ast.Assign) and len(node.targets) == 1:
+            cible = node.targets[0]
+            if isinstance(cible, ast.Name):
+                env.setdefault(cible.id, node.value)
+    return env
+
+
+def _choice_entries(func, methods=None) -> list:
     """Entrées NUMÉROTÉES d'un menu « choices = [...] », dans l'ordre : chaque
     commande est {« label », « section »}, la section étant le dernier marqueur
-    {"section": …} rencontré (fill_help_info ne numérote pas les sections)."""
+    {"section": …} rencontré (fill_help_info ne numérote pas les sections).
+
+    Une entrée dont le libellé ne se lit pas garde sa PLACE, libellé None :
+    l'écarter décalerait toutes les suivantes contre les numéros du
+    « status == "N" », et une feuille porterait le nom de sa voisine."""
+    env = None
     for node in ast.walk(func):
         if (
             isinstance(node, ast.Assign)
@@ -130,20 +228,30 @@ def _choice_entries(func) -> list:
             )
             and isinstance(node.value, ast.List)
         ):
+            if env is None:
+                env = {
+                    nom: valeur
+                    for nom, valeur in _assigned_names(func).items()
+                    if nom != "choices"
+                }
             entries, section = [], None
             for el in node.value.elts:
                 if not isinstance(el, ast.Dict):
                     continue
-                d = {}
-                for k, v in zip(el.keys, el.values):
-                    if isinstance(k, ast.Constant):
-                        d[k.value] = _str_of(v)
-                if d.get("section"):
-                    section = d["section"]
+                d = {
+                    k.value: v
+                    for k, v in zip(el.keys, el.values)
+                    if isinstance(k, ast.Constant)
+                }
+                if "section" in d:
+                    section = _label_of(d["section"], env, methods)
                     continue
-                lab = d.get("prompt_description") or d.get("prompt_description_key")
-                if lab:
-                    entries.append({"label": lab, "section": section})
+                valeur = d.get("prompt_description") or d.get("prompt_description_key")
+                if valeur is None:
+                    continue
+                entries.append(
+                    {"label": _label_of(valeur, env, methods), "section": section}
+                )
             return entries
     return []
 
@@ -386,6 +494,197 @@ def _choices_children(func, todo_dir):
     return children
 
 
+def _dispatches_by_list(func) -> bool:
+    """Vrai si le menu lance son entrée par « actions[rang - 1]() ».
+
+    Ce menu tient deux listes parallèles, « choices » pour l'affichage et
+    « actions » pour ce que lance chaque entrée : le numéro saisi indexe la
+    seconde, aucune branche « status == "N" » ne nomme la méthode.
+    """
+    return any(
+        isinstance(n, ast.Call)
+        and isinstance(n.func, ast.Subscript)
+        and isinstance(n.func.value, ast.Name)
+        and n.func.value.id == "actions"
+        for n in ast.walk(func)
+    )
+
+
+def _list_children(func, methods) -> list:
+    """Commandes d'un menu à listes parallèles « choices » / « actions ».
+
+    Renvoie [(label, méthode, kwargs, section, rejouable)] dans l'ordre
+    affiché : la n-ième entrée numérotée de « choices » est lancée par le
+    n-ième élément de « actions ». Les instructions se lisent dans l'ordre du
+    source, branches et boucles comprises, ce qui couvre les deux formes :
+    listes littérales posées d'un bloc, ou paires « choices.append(…) » /
+    « actions.append(…) » construites entrée par entrée.
+
+    Une boucle sur un tuple LITTÉRAL de tuples se déroule : chaque élément
+    lie les noms de la cible, et « t(cle) » se résout en la clé qu'il porte.
+    Une boucle sur une donnée d'exécution ne se déroule pas : son corps se lit
+    une fois, comme une entrée représentative.
+
+    `rejouable` est faux quand l'action passe à sa méthode un argument connu
+    seulement à l'exécution (« lambda e=etat: self.m(e) ») : la télémétrie ne
+    saurait pas la relancer seule.
+    """
+    entries, actions = [], []
+    section = [None]
+    resolve = _resolve
+
+    def label_of(node, env):
+        return _label_of(node, env, methods)
+
+    def action_of(node, env):
+        """(méthode, kwargs, rejouable) d'un élément de « actions »."""
+        node = resolve(node, env)
+        if isinstance(node, ast.Lambda):
+            appel = node.body
+            if not (
+                isinstance(appel, ast.Call)
+                and isinstance(appel.func, ast.Attribute)
+                and isinstance(appel.func.value, ast.Name)
+                and appel.func.value.id == "self"
+            ):
+                return None, {}, False
+            kwargs = {
+                kw.arg: kw.value.value
+                for kw in appel.keywords
+                if kw.arg and isinstance(kw.value, ast.Constant)
+            }
+            # La télémétrie relance par fn(**kwargs) : seuls des mots-clés
+            # littéraux se rejouent, un positionnel ne se transmet pas.
+            rejouable = not appel.args and all(
+                kw.arg and isinstance(kw.value, ast.Constant) for kw in appel.keywords
+            )
+            return appel.func.attr, kwargs, rejouable
+        if (
+            isinstance(node, ast.Attribute)
+            and isinstance(node.value, ast.Name)
+            and node.value.id == "self"
+        ):
+            return node.attr, {}, True
+        return None, {}, False
+
+    def add_choice(el, env):
+        el = resolve(el, env)
+        if not isinstance(el, ast.Dict):
+            return
+        d = {
+            k.value: v
+            for k, v in zip(el.keys, el.values)
+            if isinstance(k, ast.Constant)
+        }
+        if "section" in d:
+            section[0] = label_of(d["section"], env)
+            return
+        lab = d.get("prompt_description") or d.get("prompt_description_key")
+        if lab is not None:
+            entries.append((label_of(lab, env), section[0]))
+
+    def list_call(stmt):
+        """(« choices » | « actions », méthode, argument) d'un appel de liste."""
+        if not (
+            isinstance(stmt, ast.Expr)
+            and isinstance(stmt.value, ast.Call)
+            and isinstance(stmt.value.func, ast.Attribute)
+            and isinstance(stmt.value.func.value, ast.Name)
+            and stmt.value.func.value.id in ("choices", "actions")
+            and stmt.value.args
+        ):
+            return None
+        call = stmt.value
+        return call.func.value.id, call.func.attr, call.args[0]
+
+    def visit(body, env):
+        for stmt in body:
+            if (
+                isinstance(stmt, ast.Assign)
+                and len(stmt.targets) == 1
+                and isinstance(stmt.targets[0], ast.Name)
+                and stmt.targets[0].id in ("choices", "actions")
+                and isinstance(stmt.value, ast.List)
+            ):
+                if stmt.targets[0].id == "choices":
+                    entries.clear()
+                    section[0] = None
+                    for el in stmt.value.elts:
+                        add_choice(el, env)
+                else:
+                    actions.clear()
+                    actions.extend(action_of(el, env) for el in stmt.value.elts)
+                continue
+            appel = list_call(stmt)
+            if appel:
+                liste, verbe, arg = appel
+                elements = (
+                    [arg]
+                    if verbe == "append"
+                    else (arg.elts if isinstance(arg, ast.List) else [])
+                )
+                for el in elements:
+                    if liste == "choices":
+                        add_choice(el, env)
+                    else:
+                        actions.append(action_of(el, env))
+                continue
+            if isinstance(stmt, ast.For):
+                it = stmt.iter
+                if isinstance(it, (ast.Tuple, ast.List)) and all(
+                    isinstance(e, (ast.Tuple, ast.List, ast.Constant)) for e in it.elts
+                ):
+                    for elt in it.elts:
+                        lie = dict(env)
+                        if isinstance(stmt.target, ast.Name):
+                            lie[stmt.target.id] = elt
+                        elif isinstance(stmt.target, ast.Tuple) and isinstance(
+                            elt, (ast.Tuple, ast.List)
+                        ):
+                            for nom, val in zip(stmt.target.elts, elt.elts):
+                                if isinstance(nom, ast.Name):
+                                    lie[nom.id] = val
+                        visit(stmt.body, lie)
+                else:
+                    visit(stmt.body, env)
+                continue
+            for champ in ("body", "orelse", "finalbody"):
+                sous = getattr(stmt, champ, None)
+                if isinstance(sous, list) and not isinstance(
+                    stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+                ):
+                    visit(sous, env)
+            for handler in getattr(stmt, "handlers", []) or []:
+                visit(handler.body, env)
+
+    visit(func.body, {})
+    out = []
+    for (lab, sect), (method, kwargs, rejouable) in zip(entries, actions):
+        out.append((lab, method, kwargs, sect, rejouable))
+    return out
+
+
+def _menus_called(func, labels) -> list:
+    """Les menus (méthodes de _MENU_LABELS) que `func` appelle par « self.m() »,
+    dans l'ordre du source et sans doublon."""
+    appels = sorted(
+        (
+            (n.lineno, n.col_offset, n.func.attr)
+            for n in ast.walk(func)
+            if isinstance(n, ast.Call)
+            and isinstance(n.func, ast.Attribute)
+            and isinstance(n.func.value, ast.Name)
+            and n.func.value.id == "self"
+            and n.func.attr in labels
+        ),
+    )
+    ordre = []
+    for _ln, _col, nom in appels:
+        if nom not in ordre:
+            ordre.append(nom)
+    return ordre
+
+
 def _mixin_files(todo_py: Path) -> list:
     """Les fichiers des mixins que todo.py assemble sur la classe TODO.
 
@@ -454,14 +753,14 @@ def build_code_tree(todo_path=None) -> dict | None:
         seen.add(method)
         func = methods[method]
         disp = _dispatch(func)
-        centries = _choice_entries(func)
+        centries = _choice_entries(func, methods)
         for num in sorted(disp):
             target, kwargs = disp[num]
             if target in labels:  # sous-menu
                 node["children"].append(build(target))
             else:  # commande (feuille) exécutable
                 entry = centries[num - 1] if 0 <= num - 1 < len(centries) else None
-                lab = entry["label"] if entry else target.lstrip("_").replace("_", " ")
+                lab = (entry or {}).get("label") or target.lstrip("_").replace("_", " ")
                 node["children"].append(
                     {
                         "label": lab,
@@ -472,6 +771,39 @@ def build_code_tree(todo_path=None) -> dict | None:
                         "section": entry["section"] if entry else None,
                     }
                 )
+        # Menus à listes parallèles, lancés par « actions[rang - 1]() ».
+        if not disp and _dispatches_by_list(func):
+            vus = set()
+            for lab, tmethod, tkwargs, sect, rejouable in _list_children(func, methods):
+                if tmethod in labels:
+                    if tmethod not in vus:
+                        vus.add(tmethod)
+                        node["children"].append(build(tmethod))
+                    continue
+                if not rejouable and tmethod in methods:
+                    # Une action qui attend une donnée d'exécution ne se
+                    # relance pas d'ici ; les menus qu'elle ouvre, eux, si.
+                    # Une boucle sur des données y mène : une entrée par
+                    # élément, qui ouvre l'un ou l'autre de ces menus.
+                    ouverts = _menus_called(methods[tmethod], labels)
+                    if ouverts:
+                        for cible in ouverts:
+                            if cible not in vus:
+                                vus.add(cible)
+                                node["children"].append(build(cible))
+                        continue
+                node["children"].append(
+                    {
+                        "label": lab or (tmethod or "?").lstrip("_").replace("_", " "),
+                        "is_menu": False,
+                        "children": [],
+                        "method": tmethod if rejouable else None,
+                        "kwargs": tkwargs,
+                        "section": sect,
+                    }
+                )
+            seen.discard(method)
+            return node
         # Menus bâtis par « choices » (get_config + append) sans dispatch
         # littéral « status == "N" » : Code, Update, Git, Database…
         if not disp:

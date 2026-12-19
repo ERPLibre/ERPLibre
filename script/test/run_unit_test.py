@@ -50,10 +50,14 @@ HERMÉTIQUE. Un test unitaire ne touche pas l'hôte :
    le PATH, par exemple — échoue aussitôt sur « a terminal is required » au
    lieu de demander un mot de passe que personne ne voit, et un input()
    oublié échoue sur EOFError au lieu d'attendre ;
- - sudo, pkexec, doas, virsh, ssh et adb sont remplacés, en tête du PATH,
-   par une commande qui refuse en le disant : un appel non bouchonné échoue
-   de la même façon sur tous les postes, au lieu d'interroger les VM du
-   poste ou le téléphone qui y est branché ;
+ - sudo, pkexec, doas, virsh, ssh, adb, wget, ollama et nix sont
+   remplacés, en tête du PATH, par une commande qui refuse en le disant :
+   un appel non bouchonné échoue de la même façon sur tous les postes, au
+   lieu d'interroger les VM du poste, le téléphone qui y est branché, ou le
+   réseau ;
+ - les compteurs de navigation du TODO, qu'un test écrit dès qu'il
+   affiche un menu, vont dans le répertoire de travail du passage et non
+   dans ~/.erplibre ;
  - chaque fichier a son propre TMPDIR, sous le répertoire de travail du
    lanceur : ce qu'un test oublie d'y supprimer est compté, nommé au bilan
    pour un fichier qui a fini de lui-même, puis supprimé dans tous les cas.
@@ -138,6 +142,9 @@ ECHECS = os.path.join(os.path.dirname(DURATIONS), "run_unit_test.failed")
 UNIT_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "unit_file.py")
 
 # Les commandes refusées et le code d'échec que leur appelant attend.
+# wget, ollama et nix téléchargent ou installent : un test qui en atteint
+# un a manqué sa doublure. curl n'y est pas, des tests l'exécutent pour de
+# bon sur une URL file:// afin de vérifier qu'il la refuse.
 REFUSEES = {
     "sudo": 1,
     "pkexec": 1,
@@ -145,7 +152,15 @@ REFUSEES = {
     "virsh": 1,
     "ssh": 255,
     "adb": 1,
+    "wget": 1,
+    "ollama": 1,
+    "nix": 1,
 }
+
+# La variable qui détourne les compteurs de navigation du TODO, celle que lit
+# script/todo/todo_telemetry.py. Nommée ici plutôt qu'importée : le lanceur
+# ne charge pas le TODO.
+TELEMETRIE = "ERPLIBRE_TODO_TELEMETRY"
 
 # Ce qu'une doublure accepte quand même : une question qui ne touche ni
 # l'hôte ni le réseau. « ssh -V » en est une, et git-repo la pose à chaque
@@ -306,6 +321,10 @@ class CampagneUnitaire(moteur.Campagne):
             PATH=doublures(travail) + os.pathsep + os.environ.get("PATH", ""),
             PYTHONPATH=".",
         )
+        # Les compteurs de navigation du TODO (todo_telemetry.ENV_FICHIER)
+        # vont dans le répertoire de travail du passage, hors du TMPDIR de
+        # chaque fichier, où un reste serait signalé au bilan.
+        env[TELEMETRIE] = os.path.join(travail, "todo_telemetry.json")
         # Les données vont dans le répertoire du jeu, HORS du TMPDIR de
         # chaque fichier, que le lanceur supprime.
         if self.couverture:

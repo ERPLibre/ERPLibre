@@ -17,6 +17,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 import xml.etree.ElementTree as ET
 import zipfile
@@ -173,6 +174,7 @@ from script.todo.assistant_menu import AssistantMenuMixin
 from script.todo.call_infra_menu import CallInfraMenuMixin
 from script.todo.container_menu import ContainerMenuMixin
 from script.todo.database_manager import DatabaseManager
+from script.todo.erplibre_target_menu import ErplibreTargetMenuMixin
 from script.todo.format_menu import FormatMenuMixin
 from script.todo.geocoder_menu import GeocoderMenuMixin
 from script.todo.git_fork_menu import GitForkMenuMixin
@@ -302,6 +304,7 @@ class TODO(
     GitForkMenuMixin,
     GitWorktreeMenuMixin,
     InstallUpdateMenuMixin,
+    ErplibreTargetMenuMixin,
     ModuleMenuMixin,
     FormatMenuMixin,
     SealMenuMixin,
@@ -415,7 +418,7 @@ class TODO(
 
         while True:
             help_info = f"""{self._menu_header()}
-[1] {t("AI question - Ask a model, local or remote")}
+[1] {t("AI - Agents, models and telemetry")}
 [2] {t("mail_menu")}
 [3] {t("sms_menu")}
 [4] {t("modem_menu")}
@@ -425,7 +428,7 @@ class TODO(
             if status == "0":
                 return
             if status == "1":
-                self.prompt_assistant_llm()
+                self.prompt_assistant_ia()
             elif status == "2":
                 prompt_execute_mail(self)
             elif status == "3":
@@ -461,21 +464,20 @@ class TODO(
 [16] {t("Doc - Documentation search")}
 
 ── {t("AI & automation")} ──
-[17] {t("GPT code - AI assistant tools")}
-[18] {t("Automation - Demonstration of developed features")}
+[17] {t("Automation - Demonstration of developed features")}
 
 ── {t("Deployment, network & security")} ──
-[19] {t("Deploy - Deploy ERPLibre locally")}
-[20] {t("Network - Network tools")}
-[21] {t("Security - Dependency audit and key generation")}
-[22] {t("Docker / Podman - Container engines")}
+[18] {t("Deploy - Deploy ERPLibre locally")}
+[19] {t("Network - Network tools")}
+[20] {t("Security - Dependency audit and key generation")}
+[21] {t("Docker / Podman - Container engines")}
 
 ── {t("System")} ──
-[23] {t("System - Diagnostic and disk space")}
-[24] {t("Mobile - Android devices over adb")}
+[22] {t("System - Diagnostic and disk space")}
+[23] {t("Mobile - Android devices over adb")}
 
 ── {t("🏠 ERPLibre Home")} ──
-[25] {t("ERPLibre Home - GNOME extension and Stream Deck")}
+[24] {t("ERPLibre Home - GNOME extension and Stream Deck")}
 {retour(t("Back"))}
 """
         while True:
@@ -548,38 +550,34 @@ class TODO(
                 if status is not False:
                     return
             elif status == "17":
-                status = self.prompt_execute_gpt_code()
-                if status is not False:
-                    return
-            elif status == "18":
                 status = self.prompt_execute_function()
                 if status is not False:
                     return
-            elif status == "19":
+            elif status == "18":
                 status = self.prompt_execute_deploy()
                 if status is not False:
                     return
-            elif status == "20":
+            elif status == "19":
                 status = self.prompt_execute_network()
                 if status is not False:
                     return
-            elif status == "21":
+            elif status == "20":
                 status = self.prompt_execute_security()
                 if status is not False:
                     return
-            elif status == "22":
+            elif status == "21":
                 status = self.prompt_execute_container()
                 if status is not False:
                     return
-            elif status == "23":
+            elif status == "22":
                 status = self.prompt_execute_system()
                 if status is not False:
                     return
-            elif status == "24":
+            elif status == "23":
                 status = self.prompt_execute_mobile()
                 if status is not False:
                     return
-            elif status == "25":
+            elif status == "24":
                 status = self.prompt_execute_streamdeck()
                 if status is not False:
                     return
@@ -1329,10 +1327,32 @@ class TODO(
         "prompt_healthcheck": "Healthcheck",
         "prompt_execute": "Execute",
         "prompt_assistant": "Assistant",
+        "prompt_assistant_ia": "IA",
+        "_agents_hooks": "Hooks",
+        "_agents_disque": "Disk",
+        "_agents_mcp": "MCP",
         "prompt_assistant_llm": "LLM",
+        "_apertus_menu": "Apertus",
+        "_panorama": "Panorama",
+        "_apertus_cible": "Target",
+        "_apertus_moteur": "Engine",
+        "_apertus_modele": "Model",
+        "_apertus_choisir": "Model",
+        "_ia_installation": "Installation",
+        "_aider_menu": "Aider",
+        "_harnais_autres": "Other harnesses",
+        "_apertus_reprise": "Resume",
+        "_llm_reprendre": "Conversations",
+        "_llm_dossier": "Folder",
+        "_llm_specialistes": "Specialists",
+        "_llm_courses": "Background",
+        "_llm_specialiste_agir": "Agent",
         "_llm_servers": "Servers",
         "_llm_search": "Search",
         "_llm_search_remote": "Over SSH",
+        "_llm_models": "Models",
+        "_llm_copier_config": "Copy configuration",
+        "_llm_transfert_choix": "Transfer",
         "prompt_install": "Install",
         "prompt_install_update": "Update",
         "prompt_execute_function": "Automation",
@@ -1348,13 +1368,15 @@ class TODO(
         "prompt_execute_git_repo": "Repo",
         "prompt_execute_git_local_server": "Git local server",
         "_prompt_git_server_actions": "Actions",
-        "prompt_execute_gpt_code": "GPT code",
         "_prompt_claude_configs": "Claude configs",
         "_claude_reglages_depot": "Repository settings",
         "_healthcheck_une_verification": "One check",
         "prompt_execute_claude_plugins": "Plugins",
         "prompt_claude_sessions": "Claude Code",
         "prompt_execute_skills_odoo": "Odoo skills",
+        "prompt_opencode_seances": "Open Code",
+        "_opencode_cout": "Cost",
+        "_claude_gerer": "Manage",
         "prompt_execute_process": "Process",
         "prompt_execute_uninstall": "Uninstall",
         "prompt_execute_image_db": "Image Odoo",
@@ -1364,6 +1386,10 @@ class TODO(
         "prompt_execute_update": "Update",
         "prompt_execute_deploy": "Deploy",
         "prompt_execute_deploy_ssh": "SSH",
+        "_deploy_erplibre": "Install ERPLibre",
+        "_deploy_cible": "Target",
+        "_deploy_cible_alias": "SSH",
+        "_deploy_methode": "Method",
         "prompt_execute_qemu_cache": "QEMU cache",
         "prompt_execute_call_infra": "Call infrastructure",
         "prompt_execute_ntfy_mobile": "ntfy mobile",
@@ -1500,6 +1526,22 @@ class TODO(
             (
                 ("cli", "CLI output (easy to copy)"),
                 ("tui", "TUI, collapsible blocks per VM"),
+            ),
+        ),
+        "chat_ui": (
+            "Chat interface",
+            (
+                ("ask", "Ask every time"),
+                ("tui", "TUI form"),
+                ("cli", "Classic questions (line by line)"),
+            ),
+        ),
+        "apertus_progress": (
+            "Display while installing Apertus",
+            (
+                ("ask", "Ask every time"),
+                ("tui", "TUI form"),
+                ("cli", "Classic questions (line by line)"),
             ),
         ),
         "migration_ui": (
@@ -1736,6 +1778,17 @@ class TODO(
                     )
                 },
                 {"prompt_description": t("Fork - Open TODO in a new tab")},
+                {
+                    "prompt_description": (
+                        f"{t('Display while installing Apertus')}  "
+                        f"({self._pref_label('apertus_progress')})"
+                    )
+                },
+                {
+                    "prompt_description": (
+                        f"{t('Chat interface')}  ({self._pref_label('chat_ui')})"
+                    )
+                },
                 {"section": t("Maintenance")},
                 {"prompt_description": t("Reset all preferences")},
             ]
@@ -1754,6 +1807,10 @@ class TODO(
             elif status == "5":
                 self.execute.exec_command_live("make todo", source_erplibre=True)
             elif status == "6":
+                self._pref_edit("apertus_progress")
+            elif status == "7":
+                self._pref_edit("chat_ui")
+            elif status == "8":
                 n = todo_prefs.reset()
                 print(f"✅ {t('Preferences reset')} ({n})")
             else:
@@ -1923,10 +1980,18 @@ class TODO(
             )
 
     def prompt_execute_deploy(self):
-        print(f"🤖 {t('Deploy ERPLibre to a local directory!')}")
+        title = t(
+            "Deploy ERPLibre and its services: this machine, a remote host or a VM!"
+        )
+        print(f"🤖 {title}")
         choices = [
+            {"section": t("ERPLibre")},
+            {
+                "prompt_description": t(
+                    "Install ERPLibre - this machine or a host of ~/.ssh/config"
+                )
+            },
             {"section": t("Local")},
-            {"prompt_description": t("Clone ERPLibre locally (git clone)")},
             {"prompt_description": t("Configure sshfs")},
             {"prompt_description": t("SSH port forwarding (open Odoo in the browser)")},
             {"prompt_description": t("Configure a SOCKS proxy over SSH")},
@@ -1958,7 +2023,7 @@ class TODO(
             if status == "0":
                 return False
             elif status == "1":
-                self._deploy_clone_erplibre()
+                self._deploy_erplibre()
             elif status == "2":
                 self._configure_sshfs()
             elif status == "3":
@@ -2452,6 +2517,55 @@ class TODO(
         flush()
         return "".join(out)
 
+    @staticmethod
+    def _ssh_config_add_line(content, name, line):
+        """`content` avec `line` ajoutée au bloc « Host » qui nomme `name`.
+
+        Rend None quand aucun bloc ne nomme `name` en toutes lettres : un
+        alias déclaré par un motif, ou dans un fichier inclus, n'a pas de
+        bloc ici où écrire, et en créer un changerait la façon dont ssh le
+        résout. Le premier bloc qui le nomme reçoit la ligne, comme ssh lit
+        la première valeur d'un mot-clé. Une ligne déjà présente, à la casse
+        et aux espaces près, rend `content` tel quel.
+
+        La ligne se place après le dernier réglage du bloc, avec son
+        indentation, et avant sa queue de lignes vides et de commentaires,
+        qui précède le plus souvent le bloc SUIVANT.
+        """
+        lignes = content.splitlines(keepends=True)
+        debut = None
+        for rang, texte in enumerate(lignes):
+            if re.match(r"^[ \t]*Host[ \t]+", texte, re.I):
+                if debut is not None:
+                    fin = rang
+                    break
+                if name in texte.split()[1:]:
+                    debut = rang
+            elif re.match(r"^[ \t]*Match[ \t]+", texte, re.I) and debut is not None:
+                fin = rang
+                break
+        else:
+            fin = len(lignes)
+        if debut is None:
+            return None
+        voulu = " ".join(line.split()).lower()
+        for texte in lignes[debut + 1 : fin]:
+            if " ".join(texte.split()).lower() == voulu:
+                return content
+        dernier = debut
+        for rang in range(debut + 1, fin):
+            texte = lignes[rang].strip()
+            if texte and not texte.startswith("#"):
+                dernier = rang
+        marge = "    "
+        if dernier > debut:
+            modele = lignes[dernier]
+            marge = modele[: len(modele) - len(modele.lstrip())]
+        if not lignes[dernier].endswith("\n"):
+            lignes[dernier] += "\n"
+        lignes.insert(dernier + 1, f"{marge}{line}\n")
+        return "".join(lignes)
+
     def _write_ssh_config_entry(
         self,
         host,
@@ -2500,9 +2614,7 @@ class TODO(
             # le ~/.ssh/config de l'utilisateur — un bloc sans nom, suivi d'un
             # « HostName » vide, qui s'applique alors à rien et brouille la
             # lecture du fichier.
-            with open(cfg, "w", encoding="utf-8") as fh:
-                fh.write(existing + "\n" if existing else "")
-            os.chmod(cfg, 0o600)
+            self._ssh_config_replace(cfg, existing + "\n" if existing else "")
             retires = ", ".join(also_drop)
             print(f"🗑  {t('Removed from ~/.ssh/config:')} {retires}")
             return
@@ -2518,10 +2630,34 @@ class TODO(
         if proxy_jump:
             block += f"    ProxyJump {proxy_jump}\n"
         content = (existing + "\n\n" + block) if existing else block
-        with open(cfg, "w", encoding="utf-8") as fh:
-            fh.write(content)
-        os.chmod(cfg, 0o600)
+        self._ssh_config_replace(cfg, content)
         print(f"✅ {t('Added to ~/.ssh/config:')} ssh {names[0]}")
+
+    @staticmethod
+    def _ssh_config_replace(cfg, content):
+        """Remplace le fichier `cfg` par `content` d'un seul geste, en 0600.
+
+        Le texte va dans un temporaire du même dossier, qui prend la place
+        de la cible par os.replace : un ssh lancé pendant l'écriture lit
+        l'ancien fichier entier ou le nouveau, jamais un fichier vidé par
+        l'ouverture en écriture. Un `cfg` lien symbolique reste un lien :
+        c'est sa cible qui est remplacée. Un échec laisse l'ancien fichier
+        intact et retire le temporaire."""
+        cible = os.path.realpath(cfg)
+        fd, tmp = tempfile.mkstemp(
+            dir=os.path.dirname(cible), prefix=".config.", suffix=".tmp"
+        )
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(content)
+            os.chmod(tmp, 0o600)
+            os.replace(tmp, cible)
+        except BaseException:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            raise
 
     @staticmethod
     def _human_size(n):
@@ -2950,25 +3086,6 @@ class TODO(
     # ---------------------------------------------------------------- #
     # Déploiement : catalogue (pur) -> collecte (CLI ou TUI) -> exécution
     # ---------------------------------------------------------------- #
-
-    def _deploy_clone_erplibre(self):
-        default_path = os.path.expanduser("~/erplibre")
-        target_path = (
-            input(t("Target directory path (default: ~/erplibre): ")).strip()
-            or default_path
-        )
-        target_path = os.path.expanduser(target_path)
-        if os.path.exists(target_path):
-            print(f"{t('Directory already exists: ')}{target_path}")
-            return
-        print(t("Cloning ERPLibre..."))
-        cmd = f"git clone https://github.com/erplibre/erplibre {target_path}"
-        print(f"{t('Will execute:')} {cmd}")
-        try:
-            self.execute.exec_command_live(cmd, source_erplibre=False)
-            print(f"{t('ERPLibre cloned successfully to: ')}{target_path}")
-        except Exception as e:
-            print(f"{t('Error cloning ERPLibre: ')}{e}")
 
     def _deploy_asterisk_server(self):
         """Installe un serveur VoIP Asterisk, nu et durci.
@@ -3514,11 +3631,20 @@ class TODO(
         return hosts
 
     @staticmethod
-    def _ssh_resolve(alias):
-        """Configuration RÉSOLUE de l'alias, telle que ssh la voit (ssh -G).
+    def _ssh_resolve_all(alias):
+        """Configuration RÉSOLUE de l'alias, TOUTES ses valeurs (ssh -G).
+
+        Rend {mot-clé en minuscules: [valeurs, dans l'ordre de la sortie]},
+        et {} quand ssh ne répond pas, expire ou refuse l'alias.
 
         On délègue à ssh au lieu de relire le fichier : lui seul connaît les
         Include, les Match, l'ordre des motifs et ses propres défauts.
+
+        Les LISTES sont ce qui sépare ce lecteur de `_ssh_resolve`. Plusieurs
+        mots-clés de ssh_config se répètent légitimement : `identityfile`
+        déclare plusieurs clés, `localforward` plusieurs tunnels. Une seule
+        valeur par mot-clé fait disparaître tout ce qui suit la première, et
+        un hôte qui ouvre trois tunnels n'en annonce alors qu'un.
         """
         try:
             res = subprocess.run(
@@ -3535,10 +3661,22 @@ class TODO(
         out = {}
         for ligne in res.stdout.splitlines():
             cle, _, val = ligne.strip().partition(" ")
-            # ssh -G répète « identityfile » : la PREMIÈRE est celle qui compte.
-            if cle and val and cle.lower() not in out:
-                out[cle.lower()] = val
+            if cle and val:
+                out.setdefault(cle.lower(), []).append(val)
         return out
+
+    @staticmethod
+    def _ssh_resolve(alias):
+        """Configuration résolue de l'alias, UNE valeur par mot-clé.
+
+        La PREMIÈRE gagne, et c'est ce qu'attendent ses lecteurs : devant un
+        `identityfile` répété, la première entrée est celle que ssh présente
+        en premier. Ce qui a besoin des répétitions appelle
+        `_ssh_resolve_all`, dont cette vue n'est que le premier élément.
+        """
+        return {
+            cle: valeurs[0] for cle, valeurs in TODO._ssh_resolve_all(alias).items()
+        }
 
     def _sshfs_command(self, alias, mount_point, resolved=None):
         """(commande sshfs, alias contourné ?) pour monter cet alias.
@@ -4637,8 +4775,17 @@ class TODO(
             fh.write(f"{ligne}\n")
         return chemin
 
-    def _shell_path_line(self, shell, repertoire):
-        """La ligne qui met un répertoire dans le PATH, selon le shell."""
+    @staticmethod
+    def _shell_path_line(shell, repertoire):
+        """La ligne qui met un répertoire dans le PATH, selon le shell.
+
+        Le tilde devient `$HOME` : entre guillemets, un shell NE l'étend PAS,
+        et la ligne ajoute alors un répertoire littéralement nommé « ~ » que
+        rien ne porte. Le défaut reste invisible tant qu'un installateur amont
+        écrit sa propre ligne juste à côté.
+        """
+        if repertoire.startswith("~/"):
+            repertoire = "$HOME/" + repertoire[2:]
         if shell == "fish":
             return f"fish_add_path {repertoire}"
         return f'export PATH="{repertoire}:$PATH"'
@@ -4725,16 +4872,20 @@ class TODO(
     def _shell_install_opencode(self):
         self._shell_install_upstream_tool("opencode")
 
-    def _shell_install_upstream_tool(self, binaire):
+    def _shell_install_upstream_tool(self, binaire, pose=None):
         """Lancer l'installateur amont d'un assistant, puis garantir le PATH.
+
+        `pose` est le couple (commande, répertoire) quand l'appelant l'a déjà
+        lu au registre des harnais ; sinon il se lit dans `_UPSTREAM_TOOLS`.
 
         Ces installateurs posent leur binaire dans un répertoire du HOME que
         le PATH d'un shell ne porte pas toujours : sans la ligne d'export, le
-        binaire est là et la commande reste introuvable. Le PATH du processus
-        courant, lui, est figé depuis son démarrage — le menu ne verra pas le
-        binaire avant d'être relancé.
+        binaire est là et la commande reste introuvable. Le répertoire est
+        aussi ajouté en tête du PATH de CE processus, figé depuis son
+        démarrage : le menu voit le binaire aussitôt, seuls les autres shells
+        sont à rouvrir.
         """
-        commande, repertoire = self._UPSTREAM_TOOLS[binaire]
+        commande, repertoire = pose or self._UPSTREAM_TOOLS[binaire]
         status = self.execute.exec_command_live(
             commande,
             source_erplibre=False,
@@ -4747,8 +4898,14 @@ class TODO(
         if not os.path.exists(pose):
             print(f"⚠ {t('Binary not found at: ')}{pose}")
             return
+        # Le PATH du processus est figé à son démarrage : sans cette ligne,
+        # l'écran qui vient de poser le binaire continue de le déclarer
+        # introuvable, et seul un redémarrage du menu le révélerait.
+        os.environ["PATH"] = os.pathsep.join(
+            [os.path.dirname(pose), os.environ.get("PATH", "")]
+        )
         print(f"✅ {binaire} : {pose}")
-        print(f"   {t('Open a new shell to see it.')}")
+        print(f"   {t('Other shells need to be reopened to see it.')}")
 
     def prompt_execute_git_local_server(self):
         print(f"🤖 {t('Manage local git repository server!')}")
@@ -4832,53 +4989,6 @@ class TODO(
             cmd,
             source_erplibre=False,
         )
-
-    def prompt_execute_gpt_code(self):
-        print(f"🤖 {t('AI assistant tools for development!')}")
-        choices = [
-            {"prompt_description": t("Configure Claude Code configurations")},
-            {"prompt_description": t("Add an automation with Claude in todo.py")},
-            {
-                "prompt_description": t(
-                    "RTK - CLI proxy to reduce LLM token consumption"
-                )
-            },
-            {"prompt_description": t("Show the context given to Claude")},
-            {
-                "prompt_description": t(
-                    "Claude Code plugins - marketplaces and ERPLibre list"
-                )
-            },
-            {"prompt_description": t("Claude Code - local sessions")},
-            {
-                "prompt_description": t(
-                    "Odoo skills for Claude - install, check upstream"
-                )
-            },
-        ]
-        help_info = self.fill_help_info(choices)
-
-        while True:
-            status = click.prompt(help_info)
-            print()
-            if status == "0":
-                return False
-            elif status == "1":
-                self._prompt_claude_configs()
-            elif status == "2":
-                self._claude_add_automation()
-            elif status == "3":
-                self.prompt_execute_rtk()
-            elif status == "4":
-                self._show_claude_context()
-            elif status == "5":
-                self.prompt_execute_claude_plugins()
-            elif status == "6":
-                self.prompt_claude_sessions()
-            elif status == "7":
-                self.prompt_execute_skills_odoo()
-            else:
-                print(t("Command not found !"))
 
     def prompt_execute_skills_odoo(self):
         """Les skills d'agent d'Odoo de .claude/skills/odoo-* : chaque

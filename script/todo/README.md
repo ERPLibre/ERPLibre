@@ -44,6 +44,7 @@ boundary.
 | `qemu_manage.py` | lifecycle, disks, hardware, cleanup, addresses |
 | `qemu_access.py` | SSH, tunnels, consoles, Android emulator |
 | `proxmox_menu.py` | the same, on a REMOTE Proxmox VE host |
+| `erplibre_target.py`, `erplibre_target_menu.py` | Execute › Deploy › [1]: putting an ERPLibre on a free path here or on a host of `~/.ssh/config`, the probe that refuses an occupied path, and the runner that reaches a target |
 | `system_menu.py` | the System menu, grouped in sections: overview, disk, memory, process resources, incidents and logs |
 | `system_fd.py`, `system_fd_menu.py` | open file descriptors per process, watching, `prlimit` and the session default limit |
 | `system_journal.py`, `system_journal_menu.py` | `journalctl` queries, grouping, ready searches, journal persistence |

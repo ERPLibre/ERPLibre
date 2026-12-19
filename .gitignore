@@ -67,6 +67,12 @@ private/todo/todo_override_private.json
 /private/mobile/adb.json
 /private/mobile/emulators/
 /private/mobile/screenshots/
+
+# Le journal des tours de conversation LLM : une ligne par question posée,
+# donc un fichier qui grossit à chaque séance. Le suivre ferait d'un simple
+# usage du menu une modification à committer, et son contenu ne décrit que
+# cette machine-ci — durées, débits, modèles servis.
+/private/assistant/mesures-*.jsonl
 .erplibre.error.txt
 /mobile/erplibre_home_mobile/
 # Manifeste réduit que TODO › Run › Mobile regénère à chaque compilation. La
@@ -114,3 +120,7 @@ script/stream_deck/save/
 # versioned here; only ERPLibre's ERPLIBRE.md overrides are.
 .claude/skills/odoo-*/*
 !.claude/skills/odoo-*/ERPLIBRE.md
+
+# Aider writes its chat history and its tag cache at the root of the repository
+# it runs in (Assistant › IA › Agents › Aider).
+.aider*

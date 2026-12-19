@@ -20,6 +20,8 @@ millisecondes. Ce qu'ils tiennent :
 """
 
 import ast
+import contextlib
+import io
 import json
 import os
 import shutil
@@ -116,6 +118,11 @@ class LePlan(unittest.TestCase):
 
 class LEssaiABlanc(unittest.TestCase):
     def test_it_creates_nothing_and_says_so(self):
+        """Mené sur un HOME temporaire : l'essai à blanc écrit son journal
+        et son rapport sous ~/.erplibre/longtest, que le menu des tests
+        longs relit pour ses estimations, et lit ~/.ssh."""
+        maison = tempfile.mkdtemp(prefix="longtest-nixos-")
+        self.addCleanup(shutil.rmtree, maison, ignore_errors=True)
         fini = subprocess.run(
             [
                 str(RACINE / ".venv.erplibre/bin/python"),
@@ -126,12 +133,18 @@ class LEssaiABlanc(unittest.TestCase):
             text=True,
             timeout=180,
             cwd=RACINE,
+            env=dict(os.environ, HOME=maison),
         )
         self.assertEqual(0, fini.returncode, fini.stderr)
         self.assertIn("--dry-run", fini.stdout)
         # Le plan montre la commande de création, sans la lancer.
         self.assertIn("deploy_qemu.py", fini.stdout)
         self.assertIn("--distro nixos", fini.stdout)
+        # Le rapport et le journal sont dans le HOME du test, nulle part
+        # ailleurs.
+        ecrits = os.listdir(os.path.join(maison, ".erplibre", "longtest"))
+        self.assertTrue(any(n.endswith("-dryrun.json") for n in ecrits), ecrits)
+        self.assertTrue(any(n.endswith(".log") for n in ecrits), ecrits)
 
     def test_the_dry_run_report_is_named_apart(self):
         """Un rapport d'essai à blanc n'a rien créé : le confondre avec un
@@ -207,21 +220,30 @@ class LeDefaire(unittest.TestCase):
             encoding="utf-8",
         ) as fh:
             json.dump(rapport, fh)
-        env = dict(os.environ, HOME=self.maison)
-        fini = subprocess.run(
-            [
-                str(RACINE / ".venv.erplibre/bin/python"),
-                str(SCRIPT),
-                "--detruire",
-                "--dry-run",
-            ],
-            capture_output=True,
-            text=True,
-            timeout=180,
-            cwd=RACINE,
-            env=env,
-        )
-        return fini.stdout
+        # Mené dans ce processus, et non en sous-processus : seul ainsi
+        # les lectures de l'hôte se bouchonnent. Le défaire lit la racine
+        # locale par virsh avant de confirmer, même à blanc, et cherche une
+        # autre descente en cours ; ici la racine répond « nôtre » et aucune
+        # descente ne tourne. Tout autre processus lancé fait échouer le
+        # test au lieu d'interroger l'hôte.
+        sys.path.insert(0, str(RACINE / "long_test"))
+        import descente
+        import install_nixos
+
+        def aucun_processus(argv, *a, **k):
+            raise AssertionError(f"processus lancé par le défaire : {argv}")
+
+        sortie = io.StringIO()
+        with (
+            mock.patch.dict(os.environ, {"HOME": self.maison}),
+            mock.patch.object(descente, "autre_descente", lambda: []),
+            mock.patch.object(descente, "etat_racine", lambda *a, **k: "nôtre"),
+            mock.patch.object(descente.subprocess, "run", aucun_processus),
+            mock.patch.object(descente.subprocess, "Popen", aucun_processus),
+            contextlib.redirect_stdout(sortie),
+        ):
+            install_nixos.mener(["--detruire", "--dry-run"])
+        return sortie.getvalue()
 
     def test_the_machine_named_is_the_one_the_report_carries(self):
         """Et non un nom recalculé : le script nomme ses VM avec l'heure, là

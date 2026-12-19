@@ -35,7 +35,6 @@ from urllib.parse import urljoin, urlsplit
 import click
 
 from script.qemu import cache_offline
-from script.todo.todo_couleur import retour
 from script.todo.todo_i18n import get_lang, t
 
 # Ce que l'installateur pose. Ces chemins sont comparés à ceux du script par
@@ -1624,9 +1623,14 @@ class QemuCacheMenuMixin:
     _CACHE_ICONE_REPLI = "🐧"
 
     @classmethod
-    def _cache_systemes(cls):
-        """Les systèmes que le TEST accepte, avec leur libellé et son icône."""
-        module = cls._cache_module_test()
+    def _cache_systemes(cls, module=None):
+        """Les systèmes que le TEST accepte, avec leur libellé et son icône.
+
+        `module` est le test déjà chargé ; absent, il est chargé ici. Rend
+        [(distro, libellé)] dans l'ordre alphabétique des distributions.
+        """
+        if module is None:
+            module = cls._cache_module_test()
         return [
             (
                 d,
@@ -1650,20 +1654,11 @@ class QemuCacheMenuMixin:
         """Une question numérotée, le premier choix par défaut.
 
         Rend l'indice choisi, ou None si l'on renonce. Les trois questions de
-        l'assistant partagent cette forme : une seule façon de répondre, et
-        « 0 » ramène en arrière partout.
+        l'assistant partagent cette forme, celle de `_longtest_choisir` qui
+        la porte : une seule façon de répondre, et « 0 » ramène en arrière
+        partout.
         """
-        print(f"\n{titre}")
-        for i, libelle in enumerate(options, 1):
-            print(f"  [{i}] {libelle}")
-        print(f"  {retour(t('Back'))}")
-        while True:
-            reponse = click.prompt(t("Choice"), default="1").strip()
-            if reponse == "0":
-                return None
-            if reponse.isdigit() and 1 <= int(reponse) <= len(options):
-                return int(reponse) - 1
-            print(t("Command not found !"))
+        return self._longtest_choisir(titre, options)
 
     def _cache_assistant(self):
         """Trois questions, puis les essais choisis, l'un après l'autre.

@@ -43,6 +43,18 @@ TRANSLATIONS = {
         "fr": "🔀 Fork - Ouvre TODO dans une nouvelle tabulation",
         "en": "🔀 Fork - Open TODO in a new tab",
     },
+    "Agent started": {
+        "fr": "Lancé",
+        "en": "Agent started",
+    },
+    "failed calls": {
+        "fr": "échoués",
+        "en": "failed calls",
+    },
+    "interrupted calls": {
+        "fr": "interrompus",
+        "en": "interrupted calls",
+    },
     "Quit": {
         "fr": "Quitter",
         "en": "Quit",
@@ -1232,33 +1244,65 @@ TRANSLATIONS = {
         "fr": "🚀 Déploiement - Déployer ERPLibre localement",
         "en": "🚀 Deploy - Deploy ERPLibre locally",
     },
-    "Deploy ERPLibre to a local directory!": {
-        "fr": "Déployer ERPLibre dans un répertoire local!",
-        "en": "Deploy ERPLibre to a local directory!",
+    "Deploy ERPLibre and its services: this machine, a remote host or a VM!": {
+        "fr": "Déployer ERPLibre et ses services : cette machine, un hôte distant ou une VM !",
+        "en": "Deploy ERPLibre and its services: this machine, a remote host or a VM!",
     },
-    "Clone ERPLibre locally (git clone)": {
-        "fr": "📥 Cloner ERPLibre localement (git clone)",
-        "en": "📥 Clone ERPLibre locally (git clone)",
+    "ERPLibre": {
+        "fr": "📦 ERPLibre",
+        "en": "📦 ERPLibre",
     },
-    "Target directory path (default: ~/erplibre): ": {
-        "fr": "Chemin du répertoire cible (défaut: ~/erplibre) : ",
-        "en": "Target directory path (default: ~/erplibre): ",
+    "Install ERPLibre - this machine or a host of ~/.ssh/config": {
+        "fr": "🚀 Installer ERPLibre - cette machine ou un hôte de ~/.ssh/config",
+        "en": "🚀 Install ERPLibre - this machine or a host of ~/.ssh/config",
     },
-    "Directory already exists: ": {
-        "fr": "Le répertoire existe déjà : ",
-        "en": "Directory already exists: ",
+    "Clone only, without installing": {
+        "fr": "Cloner seulement, sans installer",
+        "en": "Clone only, without installing",
     },
-    "Cloning ERPLibre...": {
-        "fr": "Clonage d'ERPLibre en cours...",
-        "en": "Cloning ERPLibre...",
+    "The install failed.": {
+        "fr": "L'installation a échoué.",
+        "en": "The install failed.",
     },
-    "ERPLibre cloned successfully to: ": {
-        "fr": "ERPLibre cloné avec succès dans : ",
-        "en": "ERPLibre cloned successfully to: ",
+    "Cloned only — the install remains to run there.": {
+        "fr": "Cloné seulement — l'installation reste à lancer là-bas.",
+        "en": "Cloned only — the install remains to run there.",
     },
-    "Error cloning ERPLibre: ": {
-        "fr": "Erreur lors du clonage d'ERPLibre : ",
-        "en": "Error cloning ERPLibre: ",
+    "This checkout has no .git directory of its own (linked git worktree): its copy would point to a repository of this machine. Clone from git, or copy from the main checkout.": {
+        "fr": "Ce checkout n'a pas de répertoire .git à lui (worktree git lié) : sa copie désignerait un dépôt de cette machine. Clone depuis git, ou copie depuis le checkout principal.",
+        "en": "This checkout has no .git directory of its own (linked git worktree): its copy would point to a repository of this machine. Clone from git, or copy from the main checkout.",
+    },
+    "Not sent by the copy:": {
+        "fr": "Non envoyé par la copie :",
+        "en": "Not sent by the copy:",
+    },
+    "The tree stays there: run this menu again on the same path to resume the install.": {
+        "fr": "L'arbre reste là-bas : relance ce menu sur le même chemin pour reprendre l'installation.",
+        "en": "The tree stays there: run this menu again on the same path to resume the install.",
+    },
+    "A previous deploy stopped before the end of its install — its tree is kept:": {
+        "fr": "Une pose précédente s'est arrêtée avant la fin de son installation — son arbre est gardé :",
+        "en": "A previous deploy stopped before the end of its install — its tree is kept:",
+    },
+    "Type the target path in full to resume the install there:": {
+        "fr": "Tape le chemin de la cible en entier pour y reprendre l'installation :",
+        "en": "Type the target path in full to resume the install there:",
+    },
+    "The path no longer carries an unfinished deploy — nothing was sent:": {
+        "fr": "Le chemin ne porte plus de pose inachevée — rien n'a été envoyé :",
+        "en": "The path no longer carries an unfinished deploy — nothing was sent:",
+    },
+    "Sent with .git: every branch and the whole history, including what was ever committed under private/.": {
+        "fr": "Envoyé avec .git : toutes les branches et tout l'historique, y compris ce qui a jamais été commité sous private/.",
+        "en": "Sent with .git: every branch and the whole history, including what was ever committed under private/.",
+    },
+    "file(s) committed under private/ are in the history of .git and reach the target with it. Clone from git to send none of them.": {
+        "fr": "fichier(s) commité(s) sous private/ sont dans l'historique de .git et arrivent avec lui chez la cible. Clone depuis git pour n'en envoyer aucun.",
+        "en": "file(s) committed under private/ are in the history of .git and reach the target with it. Clone from git to send none of them.",
+    },
+    "To copy this AI configuration there: Assistant › AI › LLM servers › Copy this AI configuration to another installation.": {
+        "fr": "Pour y copier cette configuration IA : Assistant › IA › Serveurs LLM › Copier cette configuration IA vers une autre installation.",
+        "en": "To copy this AI configuration there: Assistant › AI › LLM servers › Copy this AI configuration to another installation.",
     },
     "Configure sshfs": {
         "fr": "📁 Configurer sshfs",
@@ -5221,6 +5265,10 @@ TRANSLATIONS = {
         "fr": "starship accroché à : ",
         "en": "starship hooked into: ",
     },
+    "Other shells need to be reopened to see it.": {
+        "fr": "Les autres shells doivent être rouverts pour le voir.",
+        "en": "Other shells need to be reopened to see it.",
+    },
     "Open a new shell to see it.": {
         "fr": "Ouvrir un nouveau shell pour le voir.",
         "en": "Open a new shell to see it.",
@@ -5278,7 +5326,7 @@ TRANSLATIONS = {
         "fr": "Erreur lors de la configuration : ",
         "en": "Error during configuration: ",
     },
-    # GPT code - Claude automation
+    # Assistant IA - Claude automation
     "Add an automation with Claude in todo.py": {
         "fr": "🤖 Ajouter une automatisation avec Claude dans todo.py",
         "en": "🤖 Add an automation with Claude in todo.py",
@@ -5421,15 +5469,7 @@ TRANSLATIONS = {
         "fr": "Interruption clavier",
         "en": "Keyboard interrupt",
     },
-    # GPT code section
-    "GPT code - AI assistant tools": {
-        "fr": "🤖 GPT code - Outils d'assistant IA",
-        "en": "🤖 GPT code - AI assistant tools",
-    },
-    "AI assistant tools for development!": {
-        "fr": "Outils d'assistant IA pour le développement!",
-        "en": "AI assistant tools for development!",
-    },
+    # Assistant IA section
     "Configure Claude Code configurations": {
         "fr": "🛠  Configurer les configurations Claude Code",
         "en": "🛠  Configure Claude Code configurations",
@@ -5640,6 +5680,10 @@ TRANSLATIONS = {
     "Nothing to do.": {
         "fr": "Rien à faire.",
         "en": "Nothing to do.",
+    },
+    "An answer is still arriving: wait for it, or cancel it with Ctrl+C, before a new conversation.": {
+        "fr": "Une réponse arrive encore : l'attendre, ou l'annuler par Ctrl+C, avant une nouvelle conversation.",
+        "en": "An answer is still arriving: wait for it, or cancel it with Ctrl+C, before a new conversation.",
     },
     "File created successfully: ": {
         "fr": "Fichier créé avec succès : ",
@@ -9386,17 +9430,22 @@ TRANSLATIONS = {
         "fr": "Aucune éviction n'est écrite : ce cache ne diminue jamais de lui-même",
         "en": "No eviction is written: this cache never shrinks by itself",
     },
-    "Download cache: plan only (dry-run)": {
-        "fr": "📦 Cache de téléchargement : le plan seul (à blanc)",
-        "en": "📦 Download cache: plan only (dry-run)",
+    "Download cache on one or every system: plan only (dry-run)": {
+        "fr": "📦 Cache de téléchargement sur un ou tous les systèmes : le plan"
+        " seul (à blanc)",
+        "en": "📦 Download cache on one or every system: plan only (dry-run)",
     },
-    "Download cache: two VMs, measure": {
-        "fr": "📦 Cache de téléchargement : deux VM, et la mesure",
-        "en": "📦 Download cache: two VMs, measure",
+    "Download cache on one or every system: two VMs per system, measure": {
+        "fr": "📦 Cache de téléchargement sur un ou tous les systèmes : deux VM"
+        " par système, et la mesure",
+        "en": "📦 Download cache on one or every system: two VMs per system,"
+        " measure",
     },
-    "Download cache: measure, then cut the upstream": {
-        "fr": "📦 Cache de téléchargement : mesurer, puis couper l'amont",
-        "en": "📦 Download cache: measure, then cut the upstream",
+    "Download cache on one or every system: measure, then cut the upstream": {
+        "fr": "📦 Cache de téléchargement sur un ou tous les systèmes : mesurer,"
+        " puis couper l'amont",
+        "en": "📦 Download cache on one or every system: measure, then cut the"
+        " upstream",
     },
     # QEMU / KVM (libvirt) VM deployment
     "QEMU/KVM - Deploy an Ubuntu VM (libvirt)": {
@@ -12210,13 +12259,76 @@ TRANSLATIONS = {
         "en": "Use a NixOS machine you already have",
     },
     # ERPLibre Home installé sur chaque distribution, extension ACTIVE.
-    "ERPLibre Home on every distribution: plan only (dry-run)": {
-        "fr": "ERPLibre Home sur chaque distribution : le plan seulement (à blanc)",
-        "en": "ERPLibre Home on every distribution: plan only (dry-run)",
+    "ERPLibre Home on one or every distribution: plan only (dry-run)": {
+        "fr": "ERPLibre Home sur une ou toutes les distributions : le plan seulement"
+        " (à blanc)",
+        "en": "ERPLibre Home on one or every distribution: plan only (dry-run)",
     },
-    "ERPLibre Home on every distribution: run it": {
-        "fr": "ERPLibre Home sur chaque distribution : le lancer",
-        "en": "ERPLibre Home on every distribution: run it",
+    "ERPLibre Home on one or every distribution: run it": {
+        "fr": "ERPLibre Home sur une ou toutes les distributions : le lancer",
+        "en": "ERPLibre Home on one or every distribution: run it",
+    },
+    # La question qui précède : tout le lot, par défaut, ou une seule cible.
+    "Every system, one after another": {
+        "fr": "Tous les systèmes, l'un après l'autre",
+        "en": "Every system, one after another",
+    },
+    "rolling": {"fr": "roulante", "en": "rolling"},
+    "Keep the VM after its verdict? (y/N): ": {
+        "fr": "Garder la VM après son verdict ? (o/N) : ",
+        "en": "Keep the VM after its verdict? (y/N): ",
+    },
+    "Cannot read the long test:": {
+        "fr": "Impossible de lire le test long :",
+        "en": "Cannot read the long test:",
+    },
+    "This creates one desktop VM per supported system, one after another, installs ERPLibre Home on each and takes hours.": {
+        "fr": "Ceci crée une VM de bureau par système pris en charge, l'une"
+        " après l'autre, y installe ERPLibre Home et prend des heures.",
+        "en": "This creates one desktop VM per supported system, one after"
+        " another, installs ERPLibre Home on each and takes hours.",
+    },
+    "This creates two VMs per system, three with the upstream cut, one system after another, destroying each system's VMs before the next, and takes hours.": {
+        "fr": "Ceci crée deux VM par système, trois avec l'amont coupé, un"
+        " système après l'autre, en défaisant les VM de chaque système avant"
+        " le suivant, et prend des heures.",
+        "en": "This creates two VMs per system, three with the upstream cut,"
+        " one system after another, destroying each system's VMs before the"
+        " next, and takes hours.",
+    },
+    "This creates two VMs on the chosen system, three with the upstream cut, and leaves them until undone.": {
+        "fr": "Ceci crée deux VM sur le système choisi, trois avec l'amont"
+        " coupé, et les laisse jusqu'au défaire.",
+        "en": "This creates two VMs on the chosen system, three with the"
+        " upstream cut, and leaves them until undone.",
+    },
+    "Run the download cache test on every system?": {
+        "fr": "Lancer le test du cache de téléchargement sur chaque système ?",
+        "en": "Run the download cache test on every system?",
+    },
+    "Run the download cache test on this system?": {
+        "fr": "Lancer le test du cache de téléchargement sur ce système ?",
+        "en": "Run the download cache test on this system?",
+    },
+    "Run the ERPLibre Home test on every system?": {
+        "fr": "Lancer le test ERPLibre Home sur chaque système ?",
+        "en": "Run the ERPLibre Home test on every system?",
+    },
+    "This creates one desktop VM for the chosen system and installs ERPLibre Home on it.": {
+        "fr": "Ceci crée une VM de bureau pour le système choisi et y installe"
+        " ERPLibre Home.",
+        "en": "This creates one desktop VM for the chosen system and installs"
+        " ERPLibre Home on it.",
+    },
+    "This creates one desktop VM for the chosen system, installs ERPLibre Home on it and leaves it running until undone.": {
+        "fr": "Ceci crée une VM de bureau pour le système choisi, y installe"
+        " ERPLibre Home et la laisse tourner jusqu'au défaire.",
+        "en": "This creates one desktop VM for the chosen system, installs"
+        " ERPLibre Home on it and leaves it running until undone.",
+    },
+    "Run the ERPLibre Home test on this system?": {
+        "fr": "Lancer le test ERPLibre Home sur ce système ?",
+        "en": "Run the ERPLibre Home test on this system?",
     },
     "Call infrastructure on throwaway VMs: plan only (dry-run)": {
         "fr": "Infrastructure d'appel sur des VM jetables : le plan seulement"
@@ -12256,9 +12368,176 @@ TRANSLATIONS = {
         "fr": "Détruire les machines et les bases de ce test ?",
         "en": "Destroy the machines and databases of this test?",
     },
+    "Which run?": {"fr": "Quelle course ?", "en": "Which run?"},
+    "All runs": {"fr": "Toutes les courses", "en": "All runs"},
+    "Several runs, chosen by number": {
+        "fr": "Plusieurs courses, choisies par leur numéro",
+        "en": "Several runs, chosen by number",
+    },
+    "Run numbers, separated by commas (0 = back)": {
+        "fr": "Numéros des courses, séparés par des virgules (0 = retour)",
+        "en": "Run numbers, separated by commas (0 = back)",
+    },
+    "Numbers between 2 and": {
+        "fr": "Des numéros entre 2 et",
+        "en": "Numbers between 2 and",
+    },
+    "Estimated total duration:": {
+        "fr": "Durée totale estimée :",
+        "en": "Estimated total duration:",
+    },
+    "at once:": {"fr": "à la fois :", "en": "at once:"},
+    "Durations measured by previous reports:": {
+        "fr": "Durées mesurées par les rapports précédents :",
+        "en": "Durations measured by previous reports:",
+    },
+    "At launch, the script lowers the number at once to what the host's RAM and disk can hold.": {
+        "fr": "Au lancement, le script ramène le nombre à la fois à ce que la RAM et le disque de l'hôte peuvent porter.",
+        "en": "At launch, the script lowers the number at once to what the host's RAM and disk can hold.",
+    },
+    "per-scenario constants:": {
+        "fr": "constantes par scénario :",
+        "en": "per-scenario constants:",
+    },
+    "Runs at once (0 = back)": {
+        "fr": "Courses à la fois (0 = retour)",
+        "en": "Runs at once (0 = back)",
+    },
+    "Open the selection screen (TUI)": {
+        "fr": "Ouvrir l'écran de sélection (TUI)",
+        "en": "Open the selection screen (TUI)",
+    },
+    "The selection screen needs Textual and a terminal: answer by number.": {
+        "fr": "L'écran de sélection demande Textual et un terminal : répondre"
+        " par numéro.",
+        "en": "The selection screen needs Textual and a terminal: answer by"
+        " number.",
+    },
+    "Space checks or unchecks, F2 checks all, F3 unchecks all, F5 runs, Escape goes back.": {
+        "fr": "Espace coche ou décoche, F2 coche tout, F3 décoche tout, F5"
+        " lance, Échap revient en arrière.",
+        "en": "Space checks or unchecks, F2 checks all, F3 unchecks all, F5"
+        " runs, Escape goes back.",
+    },
+    "Check all": {"fr": "Tout cocher", "en": "Check all"},
+    "Uncheck all": {"fr": "Tout décocher", "en": "Uncheck all"},
+    "Plan only (dry-run)": {
+        "fr": "Le plan seulement (à blanc)",
+        "en": "Plan only (dry-run)",
+    },
+    "Keep the VM after its verdict (--garder)": {
+        "fr": "Garder la VM après son verdict (--garder)",
+        "en": "Keep the VM after its verdict (--garder)",
+    },
+    "Install with extras (--extras) on": {
+        "fr": "Installer avec les extras (--extras) sur",
+        "en": "Install with extras (--extras) on",
+    },
+    "Runs at once:": {"fr": "Courses à la fois :", "en": "Runs at once:"},
+    "Runs at once: a whole number, 1 or more.": {
+        "fr": "Courses à la fois : un nombre entier, 1 au moins.",
+        "en": "Runs at once: a whole number, 1 or more.",
+    },
+    "Check at least one.": {
+        "fr": "En cocher au moins un.",
+        "en": "Check at least one.",
+    },
+    "Arguments:": {"fr": "Arguments :", "en": "Arguments:"},
+    "run(s),": {"fr": "course(s),", "en": "run(s),"},
+    "This creates two VMs per chosen system, three with the upstream cut, one system after another, destroying each system's VMs before the next.": {
+        "fr": "Ceci crée deux VM par système choisi, trois avec l'amont"
+        " coupé, un système après l'autre, en détruisant les VM de chacun"
+        " avant le suivant.",
+        "en": "This creates two VMs per chosen system, three with the"
+        " upstream cut, one system after another, destroying each system's"
+        " VMs before the next.",
+    },
+    "Run the download cache test on these systems?": {
+        "fr": "Lancer le test du cache de téléchargement sur ces systèmes ?",
+        "en": "Run the download cache test on these systems?",
+    },
+    "This creates one desktop VM per chosen system, one after another, and installs ERPLibre Home on each.": {
+        "fr": "Ceci crée une VM de bureau par système choisi, l'une après"
+        " l'autre, et installe ERPLibre Home sur chacune.",
+        "en": "This creates one desktop VM per chosen system, one after"
+        " another, and installs ERPLibre Home on each.",
+    },
+    "Run the ERPLibre Home test on these systems?": {
+        "fr": "Lancer le test ERPLibre Home sur ces systèmes ?",
+        "en": "Run the ERPLibre Home test on these systems?",
+    },
+    "This creates one VM per chosen run, several at once when asked, and installs coturn and ntfy on each; the odoo and migration runs also create throwaway Odoo databases on this machine.": {
+        "fr": "Ceci crée une VM par course choisie, plusieurs à la fois si"
+        " demandé, et installe coturn et ntfy sur chacune ; les courses odoo"
+        " et migration créent aussi des bases Odoo jetables sur cette"
+        " machine.",
+        "en": "This creates one VM per chosen run, several at once when"
+        " asked, and installs coturn and ntfy on each; the odoo and"
+        " migration runs also create throwaway Odoo databases on this"
+        " machine.",
+    },
+    "Run the call infrastructure test for these runs?": {
+        "fr": "Lancer le test de l'infrastructure d'appel pour ces courses ?",
+        "en": "Run the call infrastructure test for these runs?",
+    },
+    "This creates one VM for the chosen run and installs coturn and ntfy on it; the odoo and migration runs also create throwaway Odoo databases on this machine.": {
+        "fr": "Ceci crée une VM pour la course choisie et y installe coturn et"
+        " ntfy ; les courses odoo et migration créent aussi des bases Odoo"
+        " jetables sur cette machine.",
+        "en": "This creates one VM for the chosen run and installs coturn and"
+        " ntfy on it; the odoo and migration runs also create throwaway Odoo"
+        " databases on this machine.",
+    },
+    "This creates one VM for the chosen run, installs coturn and ntfy on it and leaves it running until undone; the odoo and migration runs also create throwaway Odoo databases on this machine.": {
+        "fr": "Ceci crée une VM pour la course choisie, y installe coturn et"
+        " ntfy et la laisse tourner jusqu'au défaire ; les courses odoo et"
+        " migration créent aussi des bases Odoo jetables sur cette machine.",
+        "en": "This creates one VM for the chosen run, installs coturn and"
+        " ntfy on it and leaves it running until undone; the odoo and"
+        " migration runs also create throwaway Odoo databases on this"
+        " machine.",
+    },
+    "Run the call infrastructure test for this run?": {
+        "fr": "Lancer le test de l'infrastructure d'appel pour cette course ?",
+        "en": "Run the call infrastructure test for this run?",
+    },
     "Run the call infrastructure test?": {
         "fr": "Lancer le test de l'infrastructure d'appel ?",
         "en": "Run the call infrastructure test?",
+    },
+    # L'installation d'Apertus : un moteur, son service et un modèle posés sur
+    # cette machine, défaits d'après le rapport du test.
+    "Apertus install on this machine: plan only (dry-run)": {
+        "fr": "Installation d'Apertus sur cette machine : le plan seulement (à blanc)",
+        "en": "Apertus install on this machine: plan only (dry-run)",
+    },
+    "Apertus install on this machine: run it": {
+        "fr": "Installation d'Apertus sur cette machine : la lancer",
+        "en": "Apertus install on this machine: run it",
+    },
+    "This installs an LLM engine package, starts it as a system service and downloads an Apertus model on THIS machine (or on the --hote target), and leaves them in place until undone.": {
+        "fr": "Cela installe le paquet d'un moteur de LLM, le démarre comme"
+        " service système et télécharge un modèle Apertus sur CETTE machine"
+        " (ou sur la cible --hote), et les laisse en place jusqu'à ce qu'on"
+        " les défasse.",
+        "en": "This installs an LLM engine package, starts it as a system"
+        " service and downloads an Apertus model on THIS machine (or on the"
+        " --hote target), and leaves them in place until undone.",
+    },
+    "Run the Apertus install test?": {
+        "fr": "Lancer le test d'installation d'Apertus ?",
+        "en": "Run the Apertus install test?",
+    },
+    "This removes the Apertus model and stops the engine service, only where the install test report says the test added them.": {
+        "fr": "Cela retire le modèle Apertus et arrête le service du moteur,"
+        " seulement là où le rapport du test d'installation dit que le test"
+        " les a posés.",
+        "en": "This removes the Apertus model and stops the engine service,"
+        " only where the install test report says the test added them.",
+    },
+    "Undo what the Apertus install test added?": {
+        "fr": "Défaire ce que le test d'installation d'Apertus a posé ?",
+        "en": "Undo what the Apertus install test added?",
     },
     "Nested QEMU depth: run it": {
         "fr": "Profondeur QEMU imbriqué : le lancer",
@@ -12810,6 +13089,10 @@ TRANSLATIONS = {
     "Choice (1-2, default 1): ": {
         "fr": "Choix (1-2, défaut 1) : ",
         "en": "Choice (1-2, default 1): ",
+    },
+    "Choice (1-2, default 2): ": {
+        "fr": "Choix (1-2, défaut 2) : ",
+        "en": "Choice (1-2, default 2): ",
     },
     "Open (start)": {
         "fr": "Ouvrir (démarrer)",
@@ -15377,6 +15660,170 @@ TRANSLATIONS = {
     "Installations": {"fr": "Installations", "en": "Installations"},
     "Total": {"fr": "Total", "en": "Total"},
     "succeeded": {"fr": "réussies", "en": "succeeded"},
+    "Latest tool calls, newest first": {
+        "fr": "Derniers appels d'outil, du plus récent",
+        "en": "Latest tool calls, newest first",
+    },
+    "Prompt for the new agent:": {
+        "fr": "Invite du nouvel agent :",
+        "en": "Prompt for the new agent:",
+    },
+    "Still answering: the question stays in the field.": {
+        "fr": "Réponse en cours : la question reste dans le champ.",
+        "en": "Still answering: the question stays in the field.",
+    },
+    "The highlighted agent has left; press again to act on": {
+        "fr": "L'agent surligné est parti ; redonner la touche pour agir sur",
+        "en": "The highlighted agent has left; press again to act on",
+    },
+    "Pick a detached agent first.": {
+        "fr": "Choisis d'abord un agent détaché.",
+        "en": "Pick a detached agent first.",
+    },
+    "Output": {
+        "fr": "Sortie",
+        "en": "Output",
+    },
+    "Shown, not kept: nothing of this was written.": {
+        "fr": "Montré, pas gardé : rien de ceci n'a été écrit.",
+        "en": "Shown, not kept: nothing of this was written.",
+    },
+    "Enter to go back to the screen…": {
+        "fr": "Entrée pour revenir à l'écran…",
+        "en": "Enter to go back to the screen…",
+    },
+    "This terminal cannot suspend the screen.": {
+        "fr": "Ce terminal ne sait pas suspendre l'écran.",
+        "en": "This terminal cannot suspend the screen.",
+    },
+    "The agent did not report an identifier.": {
+        "fr": "L'agent n'a pas rapporté d'identifiant.",
+        "en": "The agent did not report an identifier.",
+    },
+    "Nothing was said.": {
+        "fr": "Rien n'a été dit.",
+        "en": "Nothing was said.",
+    },
+    "The work in progress is cut. Type yes:": {
+        "fr": "Le travail en cours est coupé. Tape oui :",
+        "en": "The work in progress is cut. Type yes:",
+    },
+    "This deletes the session and its worktree. Retype:": {
+        "fr": "Ceci supprime la séance et son arbre. Retape :",
+        "en": "This deletes the session and its worktree. Retype:",
+    },
+    "start agent": {
+        "fr": "Lancer",
+        "en": "Start",
+    },
+    "stop agent": {
+        "fr": "Arrêter",
+        "en": "Stop",
+    },
+    "restart agent": {
+        "fr": "Relancer",
+        "en": "Restart",
+    },
+    "Attach": {
+        "fr": "Attacher",
+        "en": "Attach",
+    },
+    "Detached agents running now": {
+        "fr": "Agents détachés qui tournent en ce moment",
+        "en": "Detached agents running now",
+    },
+    "No detached agent. Press n to start one.": {
+        "fr": "Aucun agent détaché. « n » en lance un.",
+        "en": "No detached agent. Press n to start one.",
+    },
+    "agent": {
+        "fr": "agent",
+        "en": "agent",
+    },
+    "state": {
+        "fr": "état",
+        "en": "state",
+    },
+    "pid": {
+        "fr": "pid",
+        "en": "pid",
+    },
+    "busy": {
+        "fr": "occupé",
+        "en": "busy",
+    },
+    "idle": {
+        "fr": "au repos",
+        "en": "idle",
+    },
+    "This pane shows conversation content.": {
+        "fr": "Ce volet montre du contenu de conversation.",
+        "en": "This pane shows conversation content.",
+    },
+    "This call was not found in the transcript.": {
+        "fr": "Cet appel est introuvable dans la transcription.",
+        "en": "This call was not found in the transcript.",
+    },
+    "Pick a tool call in the stream first.": {
+        "fr": "Choisis d'abord un appel dans le flux.",
+        "en": "Pick a tool call in the stream first.",
+    },
+    "No answer yet.": {
+        "fr": "Pas encore de réponse.",
+        "en": "No answer yet.",
+    },
+    "The command answered nothing.": {
+        "fr": "La commande n'a rien répondu.",
+        "en": "The command answered nothing.",
+    },
+    "The tool reported an error.": {
+        "fr": "L'outil a signalé une erreur.",
+        "en": "The tool reported an error.",
+    },
+    "the identifier in full": {
+        "fr": "l'identifiant en entier",
+        "en": "the identifier in full",
+    },
+    "Reading everything again…": {
+        "fr": "Tout est relu…",
+        "en": "Reading everything again…",
+    },
+    "content": {
+        "fr": "contenu",
+        "en": "content",
+    },
+    "command": {
+        "fr": "commande",
+        "en": "command",
+    },
+    "failure": {
+        "fr": "échec",
+        "en": "failure",
+    },
+    "interruption": {
+        "fr": "interruption",
+        "en": "interruption",
+    },
+    "no ending": {
+        "fr": "sans clôture",
+        "en": "no ending",
+    },
+    "time": {
+        "fr": "heure",
+        "en": "time",
+    },
+    "duration": {
+        "fr": "durée",
+        "en": "duration",
+    },
+    "outcome": {
+        "fr": "fin",
+        "en": "outcome",
+    },
+    "session": {
+        "fr": "session",
+        "en": "session",
+    },
     "failed": {"fr": "échouées", "en": "failed"},
     "Period": {"fr": "Période", "en": "Period"},
     "days": {"fr": "jours", "en": "days"},
@@ -15396,7 +15843,6 @@ TRANSLATIONS = {
     "stopped": {"fr": "arrêtées", "en": "stopped"},
     "Disk used": {"fr": "Disque utilisé", "en": "Disk used"},
     "image": {"fr": "image", "en": "image"},
-    "failure": {"fr": "échec", "en": "failure"},
     "Reset the statistics": {
         "fr": "Réinitialiser les statistiques",
         "en": "Reset the statistics",
@@ -17669,10 +18115,6 @@ TRANSLATIONS = {
         "fr": "terminée",
         "en": "finished",
     },
-    "duration": {
-        "fr": "durée",
-        "en": "duration",
-    },
     "Panels": {
         "fr": "Panneaux",
         "en": "Panels",
@@ -18483,10 +18925,6 @@ TRANSLATIONS = {
     "unknown to this database": {
         "fr": "inconnu de cette base",
         "en": "unknown to this database",
-    },
-    "state": {
-        "fr": "état",
-        "en": "state",
     },
     "author": {
         "fr": "auteur",
@@ -21659,7 +22097,6 @@ TRANSLATIONS = {
         "fr": "ouvrir le projet une fois puis fermer PyCharm : le .idea qu'il écrit est ce que l'installation configure",
         "en": "open the project once and close PyCharm; the .idea it writes is what the install configures",
     },
-    "command": {"fr": "commande", "en": "command"},
     "release feed unreachable: unified build, it will ask for a JetBrains account": {
         "fr": "flux des versions injoignable : build unifié, il demandera un compte JetBrains",
         "en": "release feed unreachable: unified build, it will ask for a JetBrains account",
@@ -23186,11 +23623,194 @@ TRANSLATIONS = {
         "fr": "Aucun réseau routé pour l'instant : ce tunnel ne joindra que l'hôte distant. Monter une fois — l'adresse obtenue dira quel réseau ajouter.",
         "en": "No network routed yet: this tunnel will only reach the remote host. Connect once — the address you get tells you which network to add.",
     },
-    # Assistant LLM (script/todo/assistant_menu.py, script/todo/assistant/)
-    "AI question - Ask a model, local or remote": {
-        "fr": "🤖 Question IA - Interroger un modèle, local ou distant",
-        "en": "🤖 AI question - Ask a model, local or remote",
+    # Agents IA (script/todo/assistant/harness/, assistant_menu.py). Les
+    # verdicts d'un harnais : le binaire manque, ou l'adaptateur n'a pas été
+    # mesuré, et les deux n'appellent pas le même geste.
+    "AI - Agents, models and telemetry": {
+        "fr": "🤖 IA - Agents, modèles et télémétrie",
+        "en": "🤖 AI - Agents, models and telemetry",
     },
+    "An agent, a model, a conversation.": {
+        "fr": "Un agent, un modèle, une conversation.",
+        "en": "An agent, a model, a conversation.",
+    },
+    "Agents": {
+        "fr": "🤖 Agents",
+        "en": "🤖 Agents",
+    },
+    "Direct model": {
+        "fr": "💬 Modèle direct",
+        "en": "💬 Direct model",
+    },
+    "Tooling": {
+        "fr": "🛠 Outillage",
+        "en": "🛠 Tooling",
+    },
+    "LLM servers": {
+        "fr": "💬 Serveurs LLM",
+        "en": "💬 LLM servers",
+    },
+    "Other harnesses…": {
+        "fr": "🔎 Autres harnais…",
+        "en": "🔎 Other harnesses…",
+    },
+    "binary not found": {
+        "fr": "binaire introuvable",
+        "en": "binary not found",
+    },
+    "binary found, its configuration directory is not": {
+        "fr": "binaire trouvé, son répertoire de configuration non",
+        "en": "binary found, its configuration directory is not",
+    },
+    "installed, launched as is: no screen of this menu drives it yet": {
+        "fr": "installé, se lance tel quel : aucun écran de ce menu ne le pilote encore",
+        "en": "installed, launched as is: no screen of this menu drives it yet",
+    },
+    "Aider, the pair programmer in the terminal.": {
+        "fr": "Aider, le binôme de programmation dans le terminal.",
+        "en": "Aider, the pair programmer in the terminal.",
+    },
+    "Launch Aider here": {
+        "fr": "▶ Lancer Aider ici",
+        "en": "▶ Launch Aider here",
+    },
+    "Ask Aider a question": {
+        "fr": "❓ Poser une question à Aider",
+        "en": "❓ Ask Aider a question",
+    },
+    "Read Aider's history": {
+        "fr": "📜 Lire l'historique d'Aider",
+        "en": "📜 Read Aider's history",
+    },
+    "ask mode, edits nothing": {
+        "fr": "mode ask, ne modifie rien",
+        "en": "ask mode, edits nothing",
+    },
+    "none in this repository": {
+        "fr": "aucun dans ce dépôt",
+        "en": "none in this repository",
+    },
+    "its own configuration": {
+        "fr": "sa propre configuration",
+        "en": "its own configuration",
+    },
+    "No LLM server chosen: Aider uses its own configuration.": {
+        "fr": "Aucun serveur LLM choisi : Aider prend sa propre configuration.",
+        "en": "No LLM server chosen: Aider uses its own configuration.",
+    },
+    "This server has no model chosen yet.": {
+        "fr": "Ce serveur n'a pas encore de modèle choisi.",
+        "en": "This server has no model chosen yet.",
+    },
+    "Choose one in LLM servers, then come back.": {
+        "fr": "Choisis-en un dans Serveurs LLM, puis reviens.",
+        "en": "Choose one in LLM servers, then come back.",
+    },
+    "no model chosen": {
+        "fr": "aucun modèle choisi",
+        "en": "no model chosen",
+    },
+    "It may target a cloud provider, with a map of this repository.": {
+        "fr": "Elle peut viser un fournisseur en nuage, avec une carte de ce dépôt.",
+        "en": "It may target a cloud provider, with a map of this repository.",
+    },
+    "Launch it anyway? (y/N)": {
+        "fr": "Le lancer quand même ? (o/N)",
+        "en": "Launch it anyway? (y/N)",
+    },
+    "Aider sends this third party a map of this repository.": {
+        "fr": "Aider envoie à ce tiers une carte de ce dépôt.",
+        "en": "Aider sends this third party a map of this repository.",
+    },
+    "Aider talks to %s.": {
+        "fr": "Aider parle à %s.",
+        "en": "Aider talks to %s.",
+    },
+    "Question for Aider": {
+        "fr": "Question pour Aider",
+        "en": "Question for Aider",
+    },
+    "Aider has no history in this repository yet.": {
+        "fr": "Aider n'a encore aucun historique dans ce dépôt.",
+        "en": "Aider has no history in this repository yet.",
+    },
+    "This harness is not usable here:": {
+        "fr": "Ce harnais n'est pas utilisable ici :",
+        "en": "This harness is not usable here:",
+    },
+    "This repository knows how to install it:": {
+        "fr": "Ce dépôt sait l'installer :",
+        "en": "This repository knows how to install it:",
+    },
+    "This repository has not measured its install.": {
+        "fr": "Ce dépôt n'a pas mesuré son installation.",
+        "en": "This repository has not measured its install.",
+    },
+    "Install it now? (y/n)": {
+        "fr": "L'installer maintenant ? (o/n)",
+        "en": "Install it now? (y/n)",
+    },
+    "Nothing answers on %s.": {
+        "fr": "Rien ne répond sur %s.",
+        "en": "Nothing answers on %s.",
+    },
+    "A server": {
+        "fr": "Un serveur",
+        "en": "A server",
+    },
+    "%s answers on %s, without any Apertus model.": {
+        "fr": "%s répond sur %s, sans aucun modèle Apertus.",
+        "en": "%s answers on %s, without any Apertus model.",
+    },
+    "%s is not on this server. Which Apertus model?": {
+        "fr": "%s n'est pas sur ce serveur. Quel modèle Apertus ?",
+        "en": "%s is not on this server. Which Apertus model?",
+    },
+    "Installing again fetches the latest version.": {
+        "fr": "Le réinstaller tire sa dernière version.",
+        "en": "Installing again fetches the latest version.",
+    },
+    "Install a harness…": {
+        "fr": "📦 Installer un harnais…",
+        "en": "📦 Install a harness…",
+    },
+    "Install Hermes": {
+        "fr": "🪯 Installer Hermes",
+        "en": "🪯 Install Hermes",
+    },
+    "Install Codex": {
+        "fr": "📐 Installer Codex",
+        "en": "📐 Install Codex",
+    },
+    "Install Gemini CLI": {
+        "fr": "💎 Installer Gemini CLI",
+        "en": "💎 Install Gemini CLI",
+    },
+    "Install Aider": {
+        "fr": "🔩 Installer Aider",
+        "en": "🔩 Install Aider",
+    },
+    "Install Goose": {
+        "fr": "🦆 Installer Goose",
+        "en": "🦆 Install Goose",
+    },
+    "Its official installer, not yet run by this repository:": {
+        "fr": "Son installateur officiel, pas encore lancé par ce dépôt :",
+        "en": "Its official installer, not yet run by this repository:",
+    },
+    "Which harness to install?": {
+        "fr": "Quel harnais installer ?",
+        "en": "Which harness to install?",
+    },
+    "install not measured": {
+        "fr": "installation non mesurée",
+        "en": "install not measured",
+    },
+    "The harnesses this repository knows by name": {
+        "fr": "Les harnais que ce dépôt connaît de nom",
+        "en": "The harnesses this repository knows by name",
+    },
+    # Assistant LLM (script/todo/assistant_menu.py, script/todo/assistant/)
     "A server, a gpt tool, a conversation.": {
         "fr": "Un serveur, un outil gpt, une conversation.",
         "en": "A server, a gpt tool, a conversation.",
@@ -23231,9 +23851,9 @@ TRANSLATIONS = {
         "fr": "joignable",
         "en": "reachable",
     },
-    "The history lives in memory and dies with this menu. /save writes it to a file.": {
-        "fr": "L'historique vit en mémoire et meurt avec ce menu. /save l'écrit dans un fichier.",
-        "en": "The history lives in memory and dies with this menu. /save writes it to a file.",
+    "Every turn is kept under ~/.erplibre/assistant/sessions. /save exports a Markdown copy.": {
+        "fr": "Chaque tour est gardé sous ~/.erplibre/assistant/sessions. /save en exporte une copie en Markdown.",
+        "en": "Every turn is kept under ~/.erplibre/assistant/sessions. /save exports a Markdown copy.",
     },
     "Commands start with a slash. /? lists them.": {
         "fr": "Les commandes commencent par une barre oblique. /? les liste.",
@@ -23371,6 +23991,66 @@ TRANSLATIONS = {
         "fr": "Tape le nom du serveur en entier pour le supprimer :",
         "en": "Type the server name in full to delete it:",
     },
+    "Purge unreachable, duplicate or stale servers": {
+        "fr": "🧹 Purger les serveurs injoignables, en double ou périmés",
+        "en": "🧹 Purge unreachable, duplicate or stale servers",
+    },
+    "no model loaded": {
+        "fr": "aucun modèle chargé",
+        "en": "no model loaded",
+    },
+    "model not loaded": {
+        "fr": "modèle non chargé",
+        "en": "model not loaded",
+    },
+    "Model no longer announced:": {
+        "fr": "Modèle qui n'est plus annoncé :",
+        "en": "Model no longer announced:",
+    },
+    "announces": {
+        "fr": "annonce",
+        "en": "announces",
+    },
+    "%s runs no model right now.": {
+        "fr": "%s ne fait tourner aucun modèle en ce moment.",
+        "en": "%s runs no model right now.",
+    },
+    "Start one in it, then open the conversation again.": {
+        "fr": "Lances-en un, puis rouvre la conversation.",
+        "en": "Start one in it, then open the conversation again.",
+    },
+    "servers": {
+        "fr": "serveurs",
+        "en": "servers",
+    },
+    "Every server answers, as listed.": {
+        "fr": "Tous les serveurs répondent, tels que listés.",
+        "en": "Every server answers, as listed.",
+    },
+    "Duplicates of an entry kept:": {
+        "fr": "En double d'une entrée gardée :",
+        "en": "Duplicates of an entry kept:",
+    },
+    "Already known: %s": {
+        "fr": "Déjà connu : %s",
+        "en": "Already known: %s",
+    },
+    "already known": {
+        "fr": "déjà connu(s)",
+        "en": "already known",
+    },
+    "Not answering:": {
+        "fr": "Ne répondent pas :",
+        "en": "Not answering:",
+    },
+    "Remove the listed servers (%s)?": {
+        "fr": "Retirer les serveurs listés (%s) ?",
+        "en": "Remove the listed servers (%s)?",
+    },
+    "Servers removed: %s": {
+        "fr": "Serveurs retirés : %s",
+        "en": "Servers removed: %s",
+    },
     "Delete a server": {
         "fr": "🗑 Supprimer un serveur",
         "en": "🗑 Delete a server",
@@ -23383,9 +24063,804 @@ TRANSLATIONS = {
         "fr": "en usage",
         "en": "in use",
     },
-    "11 ports, instant": {
-        "fr": "11 ports, instantané",
-        "en": "11 ports, instant",
+    "instant": {
+        "fr": "instantané",
+        "en": "instant",
+    },
+    "tunnel": {
+        "fr": "tunnel",
+        "en": "tunnel",
+    },
+    "tunnels": {
+        "fr": "tunnels",
+        "en": "tunnels",
+    },
+    "SSH tunnels": {
+        "fr": "tunnels SSH",
+        "en": "SSH tunnels",
+    },
+    "turn": {
+        "fr": "tour",
+        "en": "turn",
+    },
+    "answer": {
+        "fr": "réponse",
+        "en": "answer",
+    },
+    "tok/s": {
+        "fr": "j/s",
+        "en": "tok/s",
+    },
+    "first token": {
+        "fr": "1er jeton",
+        "en": "first token",
+    },
+    "end": {
+        "fr": "fin",
+        "en": "end",
+    },
+    "cut": {
+        "fr": "coupé",
+        "en": "cut",
+    },
+    "no turn yet": {
+        "fr": "aucun tour pour l'instant",
+        "en": "no turn yet",
+    },
+    "%s total": {
+        "fr": "%s au total",
+        "en": "%s total",
+    },
+    "token": {
+        "fr": "jeton",
+        "en": "token",
+    },
+    "%s without a count": {
+        "fr": "%s sans compte",
+        "en": "%s without a count",
+    },
+    "%s tok/s": {
+        "fr": "%s j/s",
+        "en": "%s tok/s",
+    },
+    "first at %s": {
+        "fr": "1er à %s",
+        "en": "first at %s",
+    },
+    "fragment": {
+        "fr": "fragment",
+        "en": "fragment",
+    },
+    "fragments": {
+        "fr": "fragments",
+        "en": "fragments",
+    },
+    "character": {
+        "fr": "caractère",
+        "en": "character",
+    },
+    "Your question": {
+        "fr": "Votre question",
+        "en": "Your question",
+    },
+    "back": {
+        "fr": "retour",
+        "en": "back",
+    },
+    "agents": {
+        "fr": "agents",
+        "en": "agents",
+    },
+    "%s can write": {
+        "fr": "%s écrivent",
+        "en": "%s can write",
+    },
+    "Background agents": {
+        "fr": "🛰 Agents en arrière-plan",
+        "en": "🛰 Background agents",
+    },
+    "No background agent has been started.": {
+        "fr": "Aucun agent n'a été lancé en arrière-plan.",
+        "en": "No background agent has been started.",
+    },
+    "Ask a question": {
+        "fr": "Poser une question",
+        "en": "Ask a question",
+    },
+    "Run it in the background": {
+        "fr": "Lancer en arrière-plan",
+        "en": "Run it in the background",
+    },
+    "Running in the background": {
+        "fr": "Lancé en arrière-plan",
+        "en": "Running in the background",
+    },
+    "Its answer lands in": {
+        "fr": "Sa réponse arrivera dans",
+        "en": "Its answer lands in",
+    },
+    "%s running": {
+        "fr": "%s en cours",
+        "en": "%s running",
+    },
+    "returned": {
+        "fr": "revenu",
+        "en": "returned",
+    },
+    "returned-plural": {
+        "fr": "revenus",
+        "en": "returned",
+    },
+    "Specialised agents": {
+        "fr": "🧑‍🔧 Agents spécialisés",
+        "en": "🧑‍🔧 Specialised agents",
+    },
+    "No specialised agent is declared here.": {
+        "fr": "Aucun agent spécialisé n'est déclaré ici.",
+        "en": "No specialised agent is declared here.",
+    },
+    "default model": {
+        "fr": "modèle par défaut",
+        "en": "default model",
+    },
+    "read-only": {
+        "fr": "lecture seule",
+        "en": "read-only",
+    },
+    "May write here: %s": {
+        "fr": "Peut écrire ici : %s",
+        "en": "May write here: %s",
+    },
+    "Folders": {
+        "fr": "Dossiers",
+        "en": "Folders",
+    },
+    "New conversation here": {
+        "fr": "✨ Nouvelle conversation dans ce dossier",
+        "en": "✨ New conversation here",
+    },
+    "This conversation is not being kept.": {
+        "fr": "Cette conversation n'est pas gardée.",
+        "en": "This conversation is not being kept.",
+    },
+    "Could not file this conversation.": {
+        "fr": "Impossible de ranger cette conversation.",
+        "en": "Could not file this conversation.",
+    },
+    "Filed under %s": {
+        "fr": "Rangée dans %s",
+        "en": "Filed under %s",
+    },
+    "Taken out of its folder.": {
+        "fr": "Sortie de son dossier.",
+        "en": "Taken out of its folder.",
+    },
+    "file this conversation: /dossier <name>, empty to take it out": {
+        "fr": ("ranger cette conversation : /dossier <nom>, vide pour l'en sortir"),
+        "en": ("file this conversation: /dossier <name>, empty to take it out"),
+    },
+    "New conversation": {
+        "fr": "Nouvelle conversation",
+        "en": "New conversation",
+    },
+    "Chat interface": {
+        "fr": "Interface de la conversation",
+        "en": "Chat interface",
+    },
+    "parameters": {
+        "fr": "paramètres",
+        "en": "parameters",
+    },
+    "licence": {
+        "fr": "licence",
+        "en": "licence",
+    },
+    "engines": {
+        "fr": "moteurs",
+        "en": "engines",
+    },
+    "formats": {
+        "fr": "formats",
+        "en": "formats",
+    },
+    "Open models - engines, licences and resources": {
+        "fr": "🗺 Modèles ouverts - moteurs, licences et ressources",
+        "en": "🗺 Open models - engines, licences and resources",
+    },
+    "A survey has a shelf life; this one carries its date.": {
+        "fr": "Un relevé périme ; celui-ci porte sa date.",
+        "en": "A survey has a shelf life; this one carries its date.",
+    },
+    "Surveyed on %s, %s days ago.": {
+        "fr": "Relevé du %s, il y a %s jours.",
+        "en": "Surveyed on %s, %s days ago.",
+    },
+    "survey is fresh": {
+        "fr": "✅ relevé frais",
+        "en": "✅ survey is fresh",
+    },
+    "survey should be re-read": {
+        "fr": "⚠️ relevé à relire",
+        "en": "⚠️ survey should be re-read",
+    },
+    "survey is stale — check before trusting it": {
+        "fr": "⛔ relevé périmé — vérifier avant de s'y fier",
+        "en": "⛔ survey is stale — check before trusting it",
+    },
+    "The engines": {
+        "fr": "⚙️ Les moteurs",
+        "en": "⚙️ The engines",
+    },
+    "The open models": {
+        "fr": "🧠 Les modèles ouverts",
+        "en": "🧠 The open models",
+    },
+    "The full guide": {
+        "fr": "📖 Le guide complet",
+        "en": "📖 The full guide",
+    },
+    "Not surveyed yet: %s": {
+        "fr": "Pas encore relevés : %s",
+        "en": "Not surveyed yet: %s",
+    },
+    "platforms": {
+        "fr": "plateformes",
+        "en": "platforms",
+    },
+    "minimum for Apertus": {
+        "fr": "minimum pour Apertus",
+        "en": "minimum for Apertus",
+    },
+    "weights": {
+        "fr": "poids",
+        "en": "weights",
+    },
+    "KV cache per token": {
+        "fr": "cache KV par jeton",
+        "en": "KV cache per token",
+    },
+    "coding": {
+        "fr": "codage",
+        "en": "coding",
+    },
+    "Check the platform": {
+        "fr": "Vérifier la plateforme",
+        "en": "Check the platform",
+    },
+    "Convert the model": {
+        "fr": "Convertir le modèle",
+        "en": "Convert the model",
+    },
+    "This engine needs %s; this target runs something else.": {
+        "fr": "Ce moteur exige %s ; cette cible tourne autre chose.",
+        "en": "This engine needs %s; this target runs something else.",
+    },
+    "No MLX build is published; the model is converted locally.": {
+        "fr": "Aucun build MLX n'est publié ; le modèle se convertit sur place.",
+        "en": "No MLX build is published; the model is converted locally.",
+    },
+    "Apertus (open LLM)": {
+        "fr": "Apertus (LLM ouvert)",
+        "en": "Apertus (open LLM)",
+    },
+    "local model answering on :11434, no account": {
+        "fr": "modèle local qui répond sur :11434, sans compte",
+        "en": "local model answering on :11434, no account",
+    },
+    "%s tokens of context": {
+        "fr": "%s jetons de contexte",
+        "en": "%s tokens of context",
+    },
+    "Apertus - The open LLM, here or on a server": {
+        "fr": "🇨🇭 Apertus - Le LLM ouvert, ici ou sur un serveur",
+        "en": "🇨🇭 Apertus - The open LLM, here or on a server",
+    },
+    "Apertus, the open LLM of the Swiss Confederation.": {
+        "fr": "Apertus, le LLM ouvert de la Confédération suisse.",
+        "en": "Apertus, the open LLM of the Swiss Confederation.",
+    },
+    "Understand": {
+        "fr": "📖 Comprendre",
+        "en": "📖 Understand",
+    },
+    "Prepare": {
+        "fr": "🎯 Préparer",
+        "en": "🎯 Prepare",
+    },
+    "Use": {
+        "fr": "💬 Utiliser",
+        "en": "💬 Use",
+    },
+    "Guide - what Apertus is, and how to use it": {
+        "fr": "📖 Guide - ce qu'est Apertus, et comment s'en servir",
+        "en": "📖 Guide - what Apertus is, and how to use it",
+    },
+    "Target - the machine to install on": {
+        "fr": "🎯 Cible - la machine où installer",
+        "en": "🎯 Target - the machine to install on",
+    },
+    "Engine - how to serve the model": {
+        "fr": "⚙️ Moteur - comment servir le modèle",
+        "en": "⚙️ Engine - how to serve the model",
+    },
+    "Model - full 8B, or distilled Mini": {
+        "fr": "🧠 Modèle - 8B complet, ou Mini distillé",
+        "en": "🧠 Model - full 8B, or distilled Mini",
+    },
+    "Install or resume": {
+        "fr": "📦 Installer ou reprendre",
+        "en": "📦 Install or resume",
+    },
+    "Check and keep the server": {
+        "fr": "🩺 Vérifier et retenir le serveur",
+        "en": "🩺 Check and keep the server",
+    },
+    "Chat with the model": {
+        "fr": "💬 Discuter avec le modèle",
+        "en": "💬 Chat with the model",
+    },
+    "Uninstall": {
+        "fr": "🧹 Désinstaller",
+        "en": "🧹 Uninstall",
+    },
+    "never run": {
+        "fr": "jamais lancé",
+        "en": "never run",
+    },
+    "installed on %s": {
+        "fr": "installé le %s",
+        "en": "installed on %s",
+    },
+    "step %s/%s - failed": {
+        "fr": "étape %s/%s - échec",
+        "en": "step %s/%s - failed",
+    },
+    "no target chosen": {
+        "fr": "aucune cible choisie",
+        "en": "no target chosen",
+    },
+    "Where should I install Apertus?": {
+        "fr": "Où installer Apertus ?",
+        "en": "Where should I install Apertus?",
+    },
+    "Which engine should serve the model?": {
+        "fr": "Quel moteur doit servir le modèle ?",
+        "en": "Which engine should serve the model?",
+    },
+    "Which model?": {
+        "fr": "Quel modèle ?",
+        "en": "Which model?",
+    },
+    "Run these %s steps?": {
+        "fr": "Lancer ces %s étapes ?",
+        "en": "Run these %s steps?",
+    },
+    "Step %s/%s (%s) failed with code %s.": {
+        "fr": "L'étape %s/%s (%s) a échoué, code %s.",
+        "en": "Step %s/%s (%s) failed with code %s.",
+    },
+    "Resume at step %s": {
+        "fr": "▶️ Reprendre à l'étape %s",
+        "en": "▶️ Resume at step %s",
+    },
+    "Start over": {
+        "fr": "🔄 Tout recommencer",
+        "en": "🔄 Start over",
+    },
+    "See the full last output": {
+        "fr": "📜 Voir la dernière sortie complète",
+        "en": "📜 See the full last output",
+    },
+    "%s/%s steps, %s elapsed, %s attempts.": {
+        "fr": "%s/%s étapes, %s écoulées, %s tentatives.",
+        "en": "%s/%s steps, %s elapsed, %s attempts.",
+    },
+    "Last error: %s": {
+        "fr": "Dernière erreur : %s",
+        "en": "Last error: %s",
+    },
+    "Interrupted install on %s.": {
+        "fr": "Installation interrompue le %s.",
+        "en": "Interrupted install on %s.",
+    },
+    "Apertus answers on this target.": {
+        "fr": "✅ Apertus répond sur cette cible.",
+        "en": "✅ Apertus answers on this target.",
+    },
+    "%s %s is too old; Apertus needs %s (xIELU activation).": {
+        "fr": "%s %s est trop ancien ; Apertus exige %s (activation xIELU).",
+        "en": "%s %s is too old; Apertus needs %s (xIELU activation).",
+    },
+    "Not enough space: %s needed, %s free.": {
+        "fr": "Place insuffisante : %s requis, %s libres.",
+        "en": "Not enough space: %s needed, %s free.",
+    },
+    "This host needs an interactive sudo password.": {
+        "fr": "Cet hôte exige un mot de passe sudo interactif.",
+        "en": "This host needs an interactive sudo password.",
+    },
+    "GPU memory fraction for vLLM, above 0 and at most 1 (- for the vLLM default)": {
+        "fr": "Part de mémoire GPU pour vLLM, au-dessus de 0 et au plus 1 (- pour le défaut de vLLM)",
+        "en": "GPU memory fraction for vLLM, above 0 and at most 1 (- for the vLLM default)",
+    },
+    "A fraction above 0 and at most 1, such as 0.5.": {
+        "fr": "Une fraction au-dessus de 0 et au plus 1, par exemple 0.5.",
+        "en": "A fraction above 0 and at most 1, such as 0.5.",
+    },
+    "community build": {
+        "fr": "build communautaire",
+        "en": "community build",
+    },
+    "distilled": {
+        "fr": "distillé",
+        "en": "distilled",
+    },
+    "native on NVIDIA %s": {
+        "fr": "natif sur NVIDIA %s",
+        "en": "native on NVIDIA %s",
+    },
+    "native from NVIDIA %s on": {
+        "fr": "natif à partir de NVIDIA %s",
+        "en": "native from NVIDIA %s on",
+    },
+    "Community build, published by neither the model's publisher nor a vendor.": {
+        "fr": "Build communautaire, publié ni par l'éditeur du modèle ni par un fournisseur.",
+        "en": "Community build, published by neither the model's publisher nor a vendor.",
+    },
+    "Its native kernels need an NVIDIA %s GPU; on an older one, vLLM falls back by default to 16-bit activations if a weight-only kernel runs there (Marlin: Turing or later).": {
+        "fr": "Ses noyaux natifs exigent un GPU NVIDIA %s ; sur un GPU plus ancien, vLLM se rabat par défaut sur des activations en 16 bits si un noyau qui ne quantifie que les poids y tourne (Marlin : Turing ou plus récent).",
+        "en": "Its native kernels need an NVIDIA %s GPU; on an older one, vLLM falls back by default to 16-bit activations if a weight-only kernel runs there (Marlin: Turing or later).",
+    },
+    "Its native kernels need an NVIDIA %s GPU or newer; on an older one, vLLM falls back by default to 16-bit activations if a weight-only kernel runs there (Marlin: Turing or later).": {
+        "fr": "Ses noyaux natifs exigent un GPU NVIDIA %s ou plus récent ; sur un GPU plus ancien, vLLM se rabat par défaut sur des activations en 16 bits si un noyau qui ne quantifie que les poids y tourne (Marlin : Turing ou plus récent).",
+        "en": "Its native kernels need an NVIDIA %s GPU or newer; on an older one, vLLM falls back by default to 16-bit activations if a weight-only kernel runs there (Marlin: Turing or later).",
+    },
+    "This target serves %s, which the catalogue no longer names for this model; remove it before installing %s.": {
+        "fr": "Cette cible sert %s, que le catalogue ne nomme plus pour ce modèle ; désinstallez-le avant d'installer %s.",
+        "en": "This target serves %s, which the catalogue no longer names for this model; remove it before installing %s.",
+    },
+    "The interrupted install on this target used %s and %s; this one starts over.": {
+        "fr": "L'installation interrompue sur cette cible utilisait %s et %s ; celle-ci repart du début.",
+        "en": "The interrupted install on this target used %s and %s; this one starts over.",
+    },
+    "Port %s is taken on this target; %s will listen on %s.": {
+        "fr": "Le port %s est pris sur cette cible ; %s écoutera sur %s.",
+        "en": "Port %s is taken on this target; %s will listen on %s.",
+    },
+    "No free port from %s to %s on this target.": {
+        "fr": "Aucun port libre de %s à %s sur cette cible.",
+        "en": "No free port from %s to %s on this target.",
+    },
+    "%s already serves this model on port %s; it is reused.": {
+        "fr": "%s sert déjà ce modèle sur le port %s ; il est repris.",
+        "en": "%s already serves this model on port %s; it is reused.",
+    },
+    "%s is missing on this target; the port is not probed, %s keeps %s.": {
+        "fr": "%s manque sur cette cible ; le port n'est pas sondé, %s garde le %s.",
+        "en": "%s is missing on this target; the port is not probed, %s keeps %s.",
+    },
+    "Port %s already serves another model, not %s.": {
+        "fr": "Le port %s sert déjà un autre modèle, et non %s.",
+        "en": "Port %s already serves another model, not %s.",
+    },
+    "%s stopped while starting; the end of %s says why.": {
+        "fr": "%s s'est arrêté pendant son démarrage ; la fin de %s dit pourquoi.",
+        "en": "%s stopped while starting; the end of %s says why.",
+    },
+    "Distilled Mini - lighter, 4096 tokens only": {
+        "fr": "Mini distillé - plus léger, 4096 jetons seulement",
+        "en": "Distilled Mini - lighter, 4096 tokens only",
+    },
+    "No official GGUF exists; this build is community-made.": {
+        "fr": "Aucun GGUF officiel n'existe ; cette version est communautaire.",
+        "en": "No official GGUF exists; this build is community-made.",
+    },
+    "Apertus is not installed on this target.": {
+        "fr": "Apertus n'est pas installé sur cette cible.",
+        "en": "Apertus is not installed on this target.",
+    },
+    "Retype the target in full to remove it": {
+        "fr": "Retapez la cible en entier pour la retirer",
+        "en": "Retype the target in full to remove it",
+    },
+    "Removed.": {
+        "fr": "Retiré.",
+        "en": "Removed.",
+    },
+    "Interrupted before step %s/%s; Install or resume picks up there.": {
+        "fr": "Interrompu avant l'étape %s/%s ; Installer ou reprendre repart de là.",
+        "en": "Interrupted before step %s/%s; Install or resume picks up there.",
+    },
+    "This target already has %s with %s; uninstall it before installing another engine or model.": {
+        "fr": "Cette cible porte déjà %s avec %s ; désinstallez-le avant d'installer un autre moteur ou un autre modèle.",
+        "en": "This target already has %s with %s; uninstall it before installing another engine or model.",
+    },
+    "The install record of this target is kept, so Uninstall can retry.": {
+        "fr": "Le journal d'installation de cette cible est gardé : Désinstaller peut réessayer.",
+        "en": "The install record of this target is kept, so Uninstall can retry.",
+    },
+    "Forget this install anyway?": {
+        "fr": "Oublier quand même cette installation ?",
+        "en": "Forget this install anyway?",
+    },
+    "Forgotten.": {
+        "fr": "Oublié.",
+        "en": "Forgotten.",
+    },
+    "Reach the target": {
+        "fr": "Atteindre la cible",
+        "en": "Reach the target",
+    },
+    "Check sudo": {
+        "fr": "Vérifier sudo",
+        "en": "Check sudo",
+    },
+    "Check free space": {
+        "fr": "Vérifier la place disque",
+        "en": "Check free space",
+    },
+    "Install the engine": {
+        "fr": "Installer le moteur",
+        "en": "Install the engine",
+    },
+    "Check the API key": {
+        "fr": "Vérifier la clé d'API",
+        "en": "Check the API key",
+    },
+    "Remove the API key": {
+        "fr": "Retirer la clé d'API",
+        "en": "Remove the API key",
+    },
+    "%s listens on 127.0.0.1, as its own service decides.": {
+        "fr": "%s écoute sur 127.0.0.1, comme son propre service le décide.",
+        "en": "%s listens on 127.0.0.1, as its own service decides.",
+    },
+    "%s will answer every machine that reaches this target; nothing filters who"
+    " asks.": {
+        "fr": "%s répondra à toute machine qui joint cette cible ; rien ne"
+        " filtre qui demande.",
+        "en": "%s will answer every machine that reaches this target; nothing"
+        " filters who asks.",
+    },
+    "%s takes no API key.": {
+        "fr": "%s ne prend aucune clé d'API.",
+        "en": "%s takes no API key.",
+    },
+    "Protect it with a generated API key, kept in the vault?": {
+        "fr": "Le protéger par une clé d'API générée, gardée dans le coffre ?",
+        "en": "Protect it with a generated API key, kept in the vault?",
+    },
+    "No vault to keep the key in; %s listens on 127.0.0.1 instead.": {
+        "fr": "Aucun coffre où garder la clé ; %s écoute plutôt sur"
+        " 127.0.0.1.",
+        "en": "No vault to keep the key in; %s listens on 127.0.0.1 instead.",
+    },
+    "The vault cannot be opened; nothing was run.": {
+        "fr": "Le coffre ne s'ouvre pas ; rien n'a été lancé.",
+        "en": "The vault cannot be opened; nothing was run.",
+    },
+    "The vault could not keep the key:": {
+        "fr": "Le coffre n'a pas pu garder la clé :",
+        "en": "The vault could not keep the key:",
+    },
+    "The key could not be written on the target.": {
+        "fr": "La clé n'a pas pu s'écrire sur la cible.",
+        "en": "The key could not be written on the target.",
+    },
+    "API key kept in the vault under %s.": {
+        "fr": "Clé d'API gardée dans le coffre sous %s.",
+        "en": "API key kept in the vault under %s.",
+    },
+    "No free port from %s to %s on this machine.": {
+        "fr": "Aucun port libre de %s à %s sur cette machine.",
+        "en": "No free port from %s to %s on this machine.",
+    },
+    "The engine listens only on the target's own 127.0.0.1; an SSH tunnel reaches"
+    " it from 127.0.0.1:%s here.": {
+        "fr": "Le moteur n'écoute que sur le 127.0.0.1 de sa cible ; un"
+        " tunnel SSH le joint depuis 127.0.0.1:%s ici.",
+        "en": "The engine listens only on the target's own 127.0.0.1; an SSH"
+        " tunnel reaches it from 127.0.0.1:%s here.",
+    },
+    "%s does not answer from this machine (a firewall?); an SSH tunnel reaches"
+    " the engine from 127.0.0.1:%s here.": {
+        "fr": "%s ne répond pas depuis cette machine (un pare-feu ?) ; un"
+        " tunnel SSH joint le moteur depuis 127.0.0.1:%s ici.",
+        "en": "%s does not answer from this machine (a firewall?); an SSH"
+        " tunnel reaches the engine from 127.0.0.1:%s here.",
+    },
+    "%s answers on the target, but not from here through %s.": {
+        "fr": "%s répond sur la cible, mais pas d'ici par %s.",
+        "en": "%s answers on the target, but not from here through %s.",
+    },
+    "This tunnel lasts only for this session, so the server is not kept;"
+    " declare the tunnel in ~/.ssh/config to keep it.": {
+        "fr": "Ce tunnel ne vit que pour cette session : le serveur n'est"
+        " pas retenu ; déclarez le tunnel dans ~/.ssh/config pour le garder.",
+        "en": "This tunnel lasts only for this session, so the server is not"
+        " kept; declare the tunnel in ~/.ssh/config to keep it.",
+    },
+    "Declare it in ~/.ssh/config?": {
+        "fr": "Le déclarer dans ~/.ssh/config ?",
+        "en": "Declare it in ~/.ssh/config?",
+    },
+    "Open it for this session only?": {
+        "fr": "L'ouvrir pour cette session seulement ?",
+        "en": "Open it for this session only?",
+    },
+    "No Host block of ~/.ssh/config names %s; it is left as is.": {
+        "fr": "Aucun bloc Host de ~/.ssh/config ne nomme %s ; le fichier"
+        " reste tel quel.",
+        "en": "No Host block of ~/.ssh/config names %s; it is left as is.",
+    },
+    "Nothing answers on port %s of this target.": {
+        "fr": "Rien ne répond sur le port %s de cette cible.",
+        "en": "Nothing answers on port %s of this target.",
+    },
+    "No Apertus can be reached on port %s of this target.": {
+        "fr": "Aucun Apertus ne se joint sur le port %s de cette cible.",
+        "en": "No Apertus can be reached on port %s of this target.",
+    },
+    "The API key is missing on the target; Start over sets it again from the"
+    " vault.": {
+        "fr": "La clé d'API manque sur la cible ; Tout recommencer la repose"
+        " depuis le coffre.",
+        "en": "The API key is missing on the target; Start over sets it again"
+        " from the vault.",
+    },
+    "Check the engine version": {
+        "fr": "Vérifier la version du moteur",
+        "en": "Check the engine version",
+    },
+    "Start the service": {
+        "fr": "Démarrer le service",
+        "en": "Start the service",
+    },
+    "Pull the model": {
+        "fr": "Tirer le modèle",
+        "en": "Pull the model",
+    },
+    "Stop the service": {
+        "fr": "Arrêter le service",
+        "en": "Stop the service",
+    },
+    "Remove the model": {
+        "fr": "Retirer le modèle",
+        "en": "Remove the model",
+    },
+    "Ollama and its service, from the distribution or upstream": {
+        "fr": "Ollama et son service, de la distribution ou de l'amont",
+        "en": "Ollama and its service, from the distribution or upstream",
+    },
+    "the 8B quantized model, pulled and answered to once": {
+        "fr": "le modèle 8B quantifié, tiré et interrogé une fois",
+        "en": "the 8B quantized model, pulled and answered to once",
+    },
+    "same steps as TODO > Assistant > IA > Apertus": {
+        "fr": "mêmes étapes que TODO > Assistant > IA > Apertus",
+        "en": "same steps as TODO > Assistant > IA > Apertus",
+    },
+    "Check it listens": {
+        "fr": "Vérifier qu'il écoute",
+        "en": "Check it listens",
+    },
+    "Check it answers": {
+        "fr": "Vérifier qu'il répond",
+        "en": "Check it answers",
+    },
+    "Resume": {
+        "fr": "Reprendre",
+        "en": "Resume",
+    },
+    "%s resumed": {
+        "fr": "%s repris",
+        "en": "%s resumed",
+    },
+    "Every turn is written under ~/.erplibre, and nowhere else.": {
+        "fr": ("Chaque tour est écrit sous ~/.erplibre, et nulle part ailleurs."),
+        "en": "Every turn is written under ~/.erplibre, and nowhere else.",
+    },
+    "theme": {
+        "fr": "thème",
+        "en": "theme",
+    },
+    "question colour": {
+        "fr": "couleur des questions",
+        "en": "question colour",
+    },
+    "answer colour": {
+        "fr": "couleur des réponses",
+        "en": "answer colour",
+    },
+    "show reasoning": {
+        "fr": "montrer le raisonnement",
+        "en": "show reasoning",
+    },
+    "timings at start": {
+        "fr": "durées au démarrage",
+        "en": "timings at start",
+    },
+    "time of each turn": {
+        "fr": "heure de chaque tour",
+        "en": "time of each turn",
+    },
+    "text colour": {
+        "fr": "couleur du texte",
+        "en": "text colour",
+    },
+    "column": {
+        "fr": "colonne",
+        "en": "column",
+    },
+    "options": {
+        "fr": "options",
+        "en": "options",
+    },
+    "Colour in hexadecimal, or empty": {
+        "fr": "Couleur en hexadécimal, ou vide",
+        "en": "Colour in hexadecimal, or empty",
+    },
+    "h: type a colour · enter: cycle · escape: close": {
+        "fr": "h : saisir une couleur · entrée : faire tourner · échap : fermer",
+        "en": "h: type a colour · enter: cycle · escape: close",
+    },
+    "timings": {
+        "fr": "durées",
+        "en": "timings",
+    },
+    "interrupt": {
+        "fr": "interrompre",
+        "en": "interrupt",
+    },
+    "open the live screen, with the timings of each turn": {
+        "fr": "ouvrir l'écran vivant, avec les durées de chaque tour",
+        "en": "open the live screen, with the timings of each turn",
+    },
+    "loaded": {
+        "fr": "chargé",
+        "en": "loaded",
+    },
+    "Which model": {
+        "fr": "Quel modèle",
+        "en": "Which model",
+    },
+    "No model under that name on this server.": {
+        "fr": "Aucun modèle de ce nom sur ce serveur.",
+        "en": "No model under that name on this server.",
+    },
+    "%s is not loaded; this server serves %s.": {
+        "fr": "%s n'est pas chargé ; ce serveur sert %s.",
+        "en": "%s is not loaded; this server serves %s.",
+    },
+    "This server does not serve %s.": {
+        "fr": "Ce serveur ne sert pas %s.",
+        "en": "This server does not serve %s.",
+    },
+    "It serves: %s": {
+        "fr": "Il sert : %s",
+        "en": "It serves: %s",
+    },
+    "/model changes it, /model <text> filters": {
+        "fr": "/model en change, /model <texte> filtre",
+        "en": "/model changes it, /model <text> filters",
+    },
+    "change model on this server, history CLEARED; /model <text> filters": {
+        "fr": (
+            "changer de modèle sur ce serveur, historique VIDÉ ; /model <texte> filtre"
+        ),
+        "en": ("change model on this server, history CLEARED; /model <text> filters"),
+    },
+    "declared tunnel without an answer": {
+        "fr": "tunnel déclaré sans réponse",
+        "en": "declared tunnel without an answer",
+    },
+    "declared tunnels without an answer": {
+        "fr": "tunnels déclarés sans réponse",
+        "en": "declared tunnels without an answer",
+    },
+    "Mount the tunnels of %s?": {
+        "fr": "Monter les tunnels de %s ?",
+        "en": "Mount the tunnels of %s?",
     },
     "The QEMU VMs of this machine (virsh)": {
         "fr": "🖥 Les VM QEMU de cette machine (virsh)",
@@ -23586,12 +25061,614 @@ TRANSLATIONS = {
         "fr": "produire ou réparer un .base.md, son en-tête et ses blocs de langue",
         "en": "Produce or fix a .base.md, its header and its language blocks",
     },
+    # Contexte et environnement d'une session (agents/contexte.py et
+    # agents/environnement.py). Une valeur d'environnement ne s'affiche
+    # que si son nom est déclaré ET que sa valeur a la forme attendue.
+    "Inspect": {
+        "fr": "Inspecter",
+        "en": "Inspect",
+    },
+    "Context and environment of a session": {
+        "fr": "📇 Contexte et environnement d'une session",
+        "en": "📇 Context and environment of a session",
+    },
+    "No transcript for this session.": {
+        "fr": "Aucune transcription pour cette session.",
+        "en": "No transcript for this session.",
+    },
+    "CONTEXT": {
+        "fr": "CONTEXTE",
+        "en": "CONTEXT",
+    },
+    "knowledge cutoff": {
+        "fr": "coupure de connaissances",
+        "en": "knowledge cutoff",
+    },
+    "machine": {
+        "fr": "machine",
+        "en": "machine",
+    },
+    "git repository": {
+        "fr": "· dépôt git",
+        "en": "· git repository",
+    },
+    "skills": {
+        "fr": "skills",
+        "en": "skills",
+    },
+    "permissions": {
+        "fr": "permissions",
+        "en": "permissions",
+    },
+    "announcements": {
+        "fr": "annonces",
+        "en": "announcements",
+    },
+    "latest": {
+        "fr": "dernière",
+        "en": "latest",
+    },
+    "instructions": {
+        "fr": "instructions",
+        "en": "instructions",
+    },
+    "hook": {
+        "fr": "hook",
+        "en": "hook",
+    },
+    "not carried by this CLI version": {
+        "fr": "non porté par cette version du CLI",
+        "en": "not carried by this CLI version",
+    },
+    "Unmask one variable (empty to skip):": {
+        "fr": "Démasquer une variable (vide pour passer) :",
+        "en": "Unmask one variable (empty to skip):",
+    },
+    "No masked variable by that name.": {
+        "fr": "Aucune variable masquée de ce nom.",
+        "en": "No masked variable by that name.",
+    },
+    "A secret is never unmasked here.": {
+        "fr": "Un secret ne se démasque jamais ici.",
+        "en": "A secret is never unmasked here.",
+    },
+    "unreadable, nothing will be written": {
+        "fr": "illisible, rien ne sera écrit",
+        "en": "unreadable, nothing will be written",
+    },
+    "Older hook form: it blocks Claude Code if its script goes missing. Rewrite it with": {
+        "fr": "Forme antérieure du hook : elle bloque Claude Code si son script disparaît. La réécrire par",
+        "en": "Older hook form: it blocks Claude Code if its script goes missing. Rewrite it with",
+    },
+    "ENVIRONMENT": {
+        "fr": "ENVIRONNEMENT",
+        "en": "ENVIRONMENT",
+    },
+    "unreadable: the process is gone": {
+        "fr": "illisible : le processus n'existe plus",
+        "en": "unreadable: the process is gone",
+    },
+    "total · in clear · masked · secret": {
+        "fr": "total · en clair · masquées · secrètes",
+        "en": "total · in clear · masked · secret",
+    },
+    "The process carries the login shell environment,": {
+        "fr": "Le processus porte l'environnement du shell de connexion,",
+        "en": "The process carries the login shell environment,",
+    },
+    "frozen at exec; Claude Code sets its own in children.": {
+        "fr": "figé à l'exec ; Claude Code pose les siennes dans ses enfants.",
+        "en": "frozen at exec; Claude Code sets its own in children.",
+    },
+    # Serveurs MCP (script/todo/assistant/agents/mcp.py). Deux populations :
+    # les déclarations locales se lisent, les connecteurs du compte se
+    # demandent — et la demande attend le réseau.
+    "MCP servers": {
+        "fr": "🔌 Serveurs MCP",
+        "en": "🔌 MCP servers",
+    },
+    "to be queried": {
+        "fr": "à interroger",
+        "en": "to be queried",
+    },
+    "declared": {
+        "fr": "déclarés",
+        "en": "declared",
+    },
+    "no server declared here": {
+        "fr": "aucun serveur déclaré ici",
+        "en": "no server declared here",
+    },
+    "Locally declared MCP servers": {
+        "fr": "Serveurs MCP déclarés ici",
+        "en": "Locally declared MCP servers",
+    },
+    "Account connectors live in no file here.": {
+        "fr": "Les connecteurs du compte ne vivent dans aucun fichier ici.",
+        "en": "Account connectors live in no file here.",
+    },
+    "Query the servers (network)": {
+        "fr": "🔍 Interroger les serveurs (réseau)",
+        "en": "🔍 Query the servers (network)",
+    },
+    "Detail one server (network)": {
+        "fr": "📇 Détailler un serveur (réseau)",
+        "en": "📇 Detail one server (network)",
+    },
+    "Server name": {
+        "fr": "Nom du serveur",
+        "en": "Server name",
+    },
+    "Checking over the network…": {
+        "fr": "Interrogation par le réseau…",
+        "en": "Checking over the network…",
+    },
+    # Disque et ménage (script/todo/assistant/agents/disque.py). L'écran
+    # descend sous le total : une session, et son plus gros fichier capturé.
+    "Disk and cleanup": {
+        "fr": "💾 Disque et ménage",
+        "en": "💾 Disk and cleanup",
+    },
+    "What Claude Code occupies": {
+        "fr": "Ce que Claude Code occupe",
+        "en": "What Claude Code occupies",
+    },
+    "File history, per session": {
+        "fr": "Historique des fichiers, par session",
+        "en": "File history, per session",
+    },
+    "largest": {
+        "fr": "plus gros",
+        "en": "largest",
+    },
+    "alive, not offered": {
+        "fr": "vivante, non proposée",
+        "en": "alive, not offered",
+    },
+    "removable": {
+        "fr": "retirable",
+        "en": "removable",
+    },
+    "Nothing can be removed:": {
+        "fr": "Rien ne peut être retiré :",
+        "en": "Nothing can be removed:",
+    },
+    "every session with a history is alive.": {
+        "fr": "toute session qui porte un historique est vivante.",
+        "en": "every session with a history is alive.",
+    },
+    "not asked: the listing did not answer": {
+        "fr": "non demandé : le listage n'a pas répondu",
+        "en": "not asked: the listing did not answer",
+    },
+    "the listing did not answer, so nothing is offered.": {
+        "fr": "le listage n'a pas répondu, donc rien n'est proposé.",
+        "en": "the listing did not answer, so nothing is offered.",
+    },
+    "Remove one session's file history": {
+        "fr": "🗑 Retirer l'historique des fichiers d'une session",
+        "en": "🗑 Remove one session's file history",
+    },
+    "This loses the ability to restore a file": {
+        "fr": "Ceci fait perdre la restauration d'un fichier",
+        "en": "This loses the ability to restore a file",
+    },
+    "to an earlier version within that session.": {
+        "fr": "à une version antérieure, dans cette session.",
+        "en": "to an earlier version within that session.",
+    },
+    "freed": {
+        "fr": "libérés",
+        "en": "freed",
+    },
+    # Les hooks de télémétrie (script/todo/assistant/agents/pose.py). Deux
+    # endroits qui ne se remplacent pas : le global mesure la machine, celui
+    # du dépôt mesure ce dépôt pour tout clone.
+    "Telemetry hooks": {
+        "fr": "🪝 Hooks de télémétrie",
+        "en": "🪝 Telemetry hooks",
+    },
+    "Where the telemetry hooks are installed": {
+        "fr": "Où les hooks de télémétrie sont posés",
+        "en": "Where the telemetry hooks are installed",
+    },
+    "none installed": {
+        "fr": "aucun posé",
+        "en": "none installed",
+    },
+    "Interrupted; back to the screen.": {
+        "fr": "Interrompu ; retour à l'écran.",
+        "en": "Interrupted; back to the screen.",
+    },
+    "Sent, waiting for the answer…": {
+        "fr": "Envoyé, en attente de la réponse…",
+        "en": "Sent, waiting for the answer…",
+    },
+    "Open Code rows carry a database cost, stable over the whole session.": {
+        "fr": (
+            "Les rangées Open Code portent un coût de base, stable sur toute la séance."
+        ),
+        "en": ("Open Code rows carry a database cost, stable over the whole session."),
+    },
+    "Act": {
+        "fr": "Agir",
+        "en": "Act",
+    },
+    "Keys": {
+        "fr": "Touches",
+        "en": "Keys",
+    },
+    "Keys and actions": {
+        "fr": "Touches et actions",
+        "en": "Keys and actions",
+    },
+    "Display": {
+        "fr": "Affichage",
+        "en": "Display",
+    },
+    "On the highlighted row": {
+        "fr": "Sur la ligne surlignée",
+        "en": "On the highlighted row",
+    },
+    "A number acts · Esc closes": {
+        "fr": "Un chiffre agit · Échap ferme",
+        "en": "A number acts · Esc closes",
+    },
+    "Quit: q": {
+        "fr": "Quitter : q",
+        "en": "Quit: q",
+    },
+    "Quit the screen": {
+        "fr": "Quitter l'écran",
+        "en": "Quit the screen",
+    },
+    "Freeze the display; the reads go on underneath": {
+        "fr": "Geler l'affichage ; les lectures continuent dessous",
+        "en": "Freeze the display; the reads go on underneath",
+    },
+    "Read everything again from the start": {
+        "fr": "Tout relire depuis le début",
+        "en": "Read everything again from the start",
+    },
+    "Switch the bottom panel": {
+        "fr": "Permuter le panneau du bas",
+        "en": "Switch the bottom panel",
+    },
+    "Show this panel": {
+        "fr": "Afficher ce panneau",
+        "en": "Show this panel",
+    },
+    "Detail of the highlighted call (shows content)": {
+        "fr": "Détail de l'appel surligné (montre du contenu)",
+        "en": "Detail of the highlighted call (shows content)",
+    },
+    "Raw output of the agent (shows content)": {
+        "fr": "Sortie brute de l'agent (montre du contenu)",
+        "en": "Raw output of the agent (shows content)",
+    },
+    "Start a detached agent": {
+        "fr": "Lancer un agent détaché",
+        "en": "Start a detached agent",
+    },
+    "Stop the highlighted agent": {
+        "fr": "Arrêter l'agent surligné",
+        "en": "Stop the highlighted agent",
+    },
+    "Restart it on the current binary (confirms)": {
+        "fr": "Le relancer sur le binaire courant (confirme)",
+        "en": "Restart it on the current binary (confirms)",
+    },
+    "Delete it and its worktree (retype the identifier)": {
+        "fr": "Le supprimer avec son arbre de travail (retaper l'identifiant)",
+        "en": "Delete it and its worktree (retype the identifier)",
+    },
+    "Attach to it — this closes the screen": {
+        "fr": "S'y attacher — ferme cet écran",
+        "en": "Attach to it — this closes the screen",
+    },
+    "unreadable settings": {
+        "fr": "réglages illisibles",
+        "en": "unreadable settings",
+    },
+    "both": {
+        "fr": "les deux",
+        "en": "both",
+    },
+    "global": {
+        "fr": "global",
+        "en": "global",
+    },
+    "Install into ~/.claude (this machine)": {
+        "fr": "🪝 Poser dans ~/.claude (cette machine)",
+        "en": "🪝 Install into ~/.claude (this machine)",
+    },
+    "Install into the repository (every clone)": {
+        "fr": "🪝 Poser dans le dépôt (tout clone)",
+        "en": "🪝 Install into the repository (every clone)",
+    },
+    "Remove from ~/.claude": {
+        "fr": "🗑 Retirer de ~/.claude",
+        "en": "🗑 Remove from ~/.claude",
+    },
+    "Remove from the repository": {
+        "fr": "🗑 Retirer du dépôt",
+        "en": "🗑 Remove from the repository",
+    },
+    "That file is tracked by git.": {
+        "fr": "Ce fichier est suivi par git.",
+        "en": "That file is tracked by git.",
+    },
+    "The hooks block has an unexpected shape, nothing is written:": {
+        "fr": "Le bloc « hooks » a une forme inattendue, rien n'est écrit :",
+        "en": "The hooks block has an unexpected shape, nothing is written:",
+    },
+    "Unreadable settings, nothing is written:": {
+        "fr": "Réglages illisibles, rien n'est écrit :",
+        "en": "Unreadable settings, nothing is written:",
+    },
+    "The log lives under": {
+        "fr": "Le journal vit sous",
+        "en": "The log lives under",
+    },
+    # « days » existe déjà plus haut, avec la même traduction : réutilisée.
+    "Per tool": {
+        "fr": "Par outil",
+        "en": "Per tool",
+    },
+    "tool": {
+        "fr": "outil",
+        "en": "tool",
+    },
+    "calls": {
+        "fr": "appels",
+        "en": "calls",
+    },
+    "median": {
+        "fr": "médiane",
+        "en": "median",
+    },
+    "peak": {
+        "fr": "pointe",
+        "en": "peak",
+    },
+    "unfinished": {
+        "fr": "inachevés",
+        "en": "unfinished",
+    },
+    "No hook installed: the per-tool figures need one.": {
+        "fr": "Aucun hook posé : les chiffres par outil en demandent un.",
+        "en": "No hook installed: the per-tool figures need one.",
+    },
+    # Télémétrie des agents (script/todo/assistant/agents/). Chaque chiffre
+    # dit sa source : les jetons sont sommés, le coût est lu.
+    "Measure": {
+        "fr": "📊 Mesure",
+        "en": "📊 Measure",
+    },
+    "Agent telemetry (TUI)": {
+        "fr": "📊 Télémétrie des agents (TUI)",
+        "en": "📊 Agent telemetry (TUI)",
+    },
+    "Agent telemetry": {
+        "fr": "Télémétrie des agents",
+        "en": "Agent telemetry",
+    },
+    "Freeze": {
+        "fr": "Geler",
+        "en": "Freeze",
+    },
+    "frozen": {
+        "fr": "gelé",
+        "en": "frozen",
+    },
+    "Read again": {
+        "fr": "Tout relire",
+        "en": "Read again",
+    },
+    "sessions": {
+        "fr": "sessions",
+        "en": "sessions",
+    },
+    # « project » existe déjà plus haut, avec exactement cette traduction :
+    # une clé répétée écrase la précédente en silence, donc elle est réutilisée
+    # plutôt que redéclarée.
+    "turns": {
+        "fr": "tours",
+        "en": "turns",
+    },
+    "prompt": {
+        "fr": "invite",
+        "en": "prompt",
+    },
+    "output": {
+        "fr": "sortie",
+        "en": "output",
+    },
+    "thinking": {
+        "fr": "réflexion",
+        "en": "thinking",
+    },
+    "cache": {
+        "fr": "cache",
+        "en": "cache",
+    },
+    "context": {
+        "fr": "contexte",
+        "en": "context",
+    },
+    "growth": {
+        "fr": "croissance",
+        "en": "growth",
+    },
+    "cost": {
+        "fr": "coût",
+        "en": "cost",
+    },
+    "attention": {
+        "fr": "attention",
+        "en": "attention",
+    },
+    "tokens": {
+        "fr": "jetons",
+        "en": "tokens",
+    },
+    "cache read": {
+        "fr": "cache lu",
+        "en": "cache read",
+    },
+    "Sessions opened from this directory": {
+        "fr": "🧊 Séances ouvertes depuis ce répertoire",
+        "en": "🧊 Sessions opened from this directory",
+    },
+    "None here. The listing sees this directory only.": {
+        "fr": "Aucune ici. Le listage ne voit que ce répertoire.",
+        "en": "None here. The listing sees this directory only.",
+    },
+    "What one session cost": {
+        "fr": "💰 Ce qu'une séance a coûté",
+        "en": "💰 What one session cost",
+    },
+    "Statistics, by tool and by model (all projects)": {
+        "fr": "📊 Statistiques, par outil et par modèle (tous projets)",
+        "en": "📊 Statistics, by tool and by model (all projects)",
+    },
+    "No session to read here.": {
+        "fr": "Aucune séance à lire ici.",
+        "en": "No session to read here.",
+    },
+    "This session could not be read.": {
+        "fr": "Cette séance n'a pas pu être lue.",
+        "en": "This session could not be read.",
+    },
+    "Open Code cut its own output.": {
+        "fr": "Open Code a coupé sa propre sortie.",
+        "en": "Open Code cut its own output.",
+    },
+    "Sessions everywhere on this machine": {
+        "fr": "🧊 Séances de toute la machine",
+        "en": "🧊 Sessions everywhere on this machine",
+    },
+    "Every directory of this machine": {
+        "fr": "🌐 Tous les répertoires de la machine",
+        "en": "🌐 Every directory of this machine",
+    },
+    "This directory only": {
+        "fr": "📁 Ce répertoire seulement",
+        "en": "📁 This directory only",
+    },
+    "None in this directory.": {
+        "fr": "Aucune dans ce répertoire.",
+        "en": "None in this directory.",
+    },
+    "No Open Code session on this machine.": {
+        "fr": "Aucune séance Open Code sur cette machine.",
+        "en": "No Open Code session on this machine.",
+    },
+    "read from": {
+        "fr": "lu depuis",
+        "en": "read from",
+    },
+    "its database": {
+        "fr": "sa base",
+        "en": "its database",
+    },
+    "its command line": {
+        "fr": "sa ligne de commande",
+        "en": "its command line",
+    },
+    "The database is not readable.": {
+        "fr": "La base n'est pas lisible.",
+        "en": "The database is not readable.",
+    },
+    "It happens past roughly 60 kB of export.": {
+        "fr": "Cela arrive au-delà d'une soixantaine de ko d'export.",
+        "en": "It happens past roughly 60 kB of export.",
+    },
+    "nothing here": {
+        "fr": "rien ici",
+        "en": "nothing here",
+    },
+    "session here": {
+        "fr": "séance ici",
+        "en": "session here",
+    },
+    "sessions here": {
+        "fr": "séances ici",
+        "en": "sessions here",
+    },
+    "tools": {
+        "fr": "outils",
+        "en": "tools",
+    },
+    "Tokens are summed from each message. Cost and durations are read from"
+    " the last cost-state, which a compaction resets.": {
+        "fr": (
+            "Les jetons sont sommés message par message. Le coût et les"
+            " durées sont lus dans le dernier cost-state, qu'une compaction"
+            " remet à zéro."
+        ),
+        "en": (
+            "Tokens are summed from each message. Cost and durations are read"
+            " from the last cost-state, which a compaction resets."
+        ),
+    },
+    # Agents d'arrière-plan (script/todo/assistant/harness/claude.py). Les
+    # cinq sous-commandes ne coûtent pas la même chose : « stop » garde la
+    # conversation, « respawn » coupe le travail, « rm » détruit l'arbre.
+    "Background": {
+        "fr": "Arrière-plan",
+        "en": "Background",
+    },
+    "Attach a background agent": {
+        "fr": "🔗 Attacher un agent d'arrière-plan",
+        "en": "🔗 Attach a background agent",
+    },
+    "Read a background agent's output": {
+        "fr": "📜 Lire la sortie d'un agent d'arrière-plan",
+        "en": "📜 Read a background agent's output",
+    },
+    "Stop, restart or delete a background agent…": {
+        "fr": "🛑 Arrêter, relancer ou supprimer un agent…",
+        "en": "🛑 Stop, restart or delete a background agent…",
+    },
+    "no background agent": {
+        "fr": "aucun agent en arrière-plan",
+        "en": "no background agent",
+    },
+    "The work in progress is cut.": {
+        "fr": "Le travail en cours est coupé.",
+        "en": "The work in progress is cut.",
+    },
+    "Restart it? (y/N)": {
+        "fr": "La relancer ? (o/N)",
+        "en": "Restart it? (y/N)",
+    },
+    "This deletes the session and its worktree.": {
+        "fr": "Ceci supprime la session ET son arbre de travail.",
+        "en": "This deletes the session and its worktree.",
+    },
+    "Type the session identifier in full to delete it:": {
+        "fr": "Tape l'identifiant de session en entier pour la supprimer :",
+        "en": "Type the session identifier in full to delete it:",
+    },
+    "Stop it, keeping its conversation": {
+        "fr": "🛑 L'arrêter, en gardant sa conversation",
+        "en": "🛑 Stop it, keeping its conversation",
+    },
+    "Restart it on the current binary": {
+        "fr": "🔄 La relancer sur le binaire courant",
+        "en": "🔄 Restart it on the current binary",
+    },
+    "Delete it, and its worktree": {
+        "fr": "🗑 La supprimer, et son arbre de travail",
+        "en": "🗑 Delete it, and its worktree",
+    },
     # Sessions Claude Code locales (script/todo/assistant/claude_sessions.py).
     "Claude Code - local sessions": {
         "fr": "🤖 Claude Code - sessions locales",
         "en": "🤖 Claude Code - local sessions",
     },
-    # GPT code - Odoo agent skills
+    # Assistant › IA - Odoo agent skills
     "Odoo skills for Claude - install, check upstream": {
         "fr": "🧠 Skills Odoo pour Claude - installer, vérifier l'amont",
         "en": "🧠 Odoo skills for Claude - install, check upstream",
@@ -23953,6 +26030,10 @@ TRANSLATIONS = {
     "Advanced options? (y/N): ": {
         "fr": "Options avancées ? (o/N) : ",
         "en": "Advanced options? (y/N): ",
+    },
+    "Start a new conversation": {
+        "fr": "✨ Nouvelle conversation",
+        "en": "✨ New conversation",
     },
     "every sheet": {
         "fr": "toutes les feuilles",
@@ -31205,6 +33286,293 @@ TRANSLATIONS = {
     "Extension: disabled": {
         "fr": "Extension : désactivée",
         "en": "Extension: disabled",
+    },
+    "Models on a server": {
+        "fr": "📦 Modèles sur un serveur",
+        "en": "Models on a server",
+    },
+    "Copy this AI configuration to another installation": {
+        "fr": "📤 Copier cette configuration IA vers une autre installation",
+        "en": "📤 Copy this AI configuration to another installation",
+    },
+    "Which part of this AI configuration to copy?": {
+        "fr": "Quelle partie de cette configuration IA copier ?",
+        "en": "Which part of this AI configuration to copy?",
+    },
+    "Type the target path in full to write there:": {
+        "fr": "Tape le chemin de la cible en entier pour y écrire :",
+        "en": "Type the target path in full to write there:",
+    },
+    "No ERPLibre there — nothing was written:": {
+        "fr": "Aucun ERPLibre là — rien n'a été écrit :",
+        "en": "No ERPLibre there — nothing was written:",
+    },
+    "The ERPLibre there is not installed yet — finish its install first:": {
+        "fr": "L'ERPLibre de là-bas n'est pas encore installé — termine d'abord son installation :",
+        "en": "The ERPLibre there is not installed yet — finish its install first:",
+    },
+    "The probe said nothing — nothing was written:": {
+        "fr": "La sonde n'a rien dit — rien n'a été écrit :",
+        "en": "The probe said nothing — nothing was written:",
+    },
+    "The ERPLibre there is too old to receive this configuration (needs 1.8.0) — nothing was written:": {
+        "fr": "L'ERPLibre de là-bas est trop ancien pour recevoir cette configuration (il faut 1.8.0) — rien n'a été écrit :",
+        "en": "The ERPLibre there is too old to receive this configuration (needs 1.8.0) — nothing was written:",
+    },
+    "Copy incomplete — see the ⛔ lines above:": {
+        "fr": "Copie incomplète — voir les lignes ⛔ ci-dessus :",
+        "en": "Copy incomplete — see the ⛔ lines above:",
+    },
+    "the target's private configuration is not in the expected form — nothing was written": {
+        "fr": "la configuration privée de la cible n'a pas la forme attendue — rien n'a été écrit",
+        "en": "the target's private configuration is not in the expected form — nothing was written",
+    },
+    "no error output": {
+        "fr": "aucune sortie d'erreur",
+        "en": "no error output",
+    },
+    "This is the installation the configuration comes from — nothing was written.": {
+        "fr": "C'est l'installation d'où vient la configuration — rien n'a été écrit.",
+        "en": "This is the installation the configuration comes from — nothing was written.",
+    },
+    "This is this same installation, reached through another name — nothing was written:": {
+        "fr": "C'est cette même installation, atteinte sous un autre nom — rien n'a été écrit :",
+        "en": "This is this same installation, reached through another name — nothing was written:",
+    },
+    "Servers added:": {
+        "fr": "Serveurs ajoutés :",
+        "en": "Servers added:",
+    },
+    "already there, kept:": {
+        "fr": "déjà là, gardés :",
+        "en": "already there, kept:",
+    },
+    "Servers not written:": {
+        "fr": "Serveurs non écrits :",
+        "en": "Servers not written:",
+    },
+    "already there, kept": {
+        "fr": "déjà là, gardée",
+        "en": "already there, kept",
+    },
+    "missing from the target checkout": {
+        "fr": "absente du checkout de la cible",
+        "en": "missing from the target checkout",
+    },
+    "git identity of the target account": {
+        "fr": "identité git du compte de la cible",
+        "en": "git identity of the target account",
+    },
+    "no git identity on the target, example identity kept": {
+        "fr": "aucune identité git sur la cible, identité d'exemple gardée",
+        "en": "no git identity on the target, example identity kept",
+    },
+    "names added:": {
+        "fr": "noms ajoutés :",
+        "en": "names added:",
+    },
+    "copied from the target checkout when absent there": {
+        "fr": "copiées depuis le checkout de la cible quand elles y manquent",
+        "en": "copied from the target checkout when absent there",
+    },
+    "nothing offered here": {
+        "fr": "rien d'offert ici",
+        "en": "nothing offered here",
+    },
+    "Install a model": {
+        "fr": "Poser un modèle",
+        "en": "Install a model",
+    },
+    "Remove a model": {
+        "fr": "Retirer un modèle",
+        "en": "Remove a model",
+    },
+    "No model on this server.": {
+        "fr": "Aucun modèle sur ce serveur.",
+        "en": "No model on this server.",
+    },
+    "Model name": {
+        "fr": "Nom du modèle",
+        "en": "Model name",
+    },
+    "Type the model name in full to remove it:": {
+        "fr": "Tape le nom du modèle en entier pour le retirer :",
+        "en": "Type the model name in full to remove it:",
+    },
+    "Pulling — Ctrl+C interrupts": {
+        "fr": "Pose en cours — Ctrl+C interrompt",
+        "en": "Pulling — Ctrl+C interrupts",
+    },
+    "A path on this machine": {
+        "fr": "Un chemin sur cette machine",
+        "en": "A path on this machine",
+    },
+    "A host of ~/.ssh/config": {
+        "fr": "Un hôte de ~/.ssh/config",
+        "en": "A host of ~/.ssh/config",
+    },
+    "Type a name": {
+        "fr": "Taper un nom",
+        "en": "Type a name",
+    },
+    "Clone from git": {
+        "fr": "Cloner depuis git",
+        "en": "Clone from git",
+    },
+    "Copy this checkout": {
+        "fr": "Copier ce checkout",
+        "en": "Copy this checkout",
+    },
+    "Path on the target": {
+        "fr": "Chemin sur la cible",
+        "en": "Path on the target",
+    },
+    "Branch to clone": {
+        "fr": "Branche à cloner",
+        "en": "Branch to clone",
+    },
+    "Type the target path in full to install there:": {
+        "fr": "Tape le chemin de la cible en entier pour y installer :",
+        "en": "Type the target path in full to install there:",
+    },
+    "Type the target path in full to clone there:": {
+        "fr": "Tape le chemin de la cible en entier pour y cloner :",
+        "en": "Type the target path in full to clone there:",
+    },
+    "An ERPLibre is already there — nothing was touched:": {
+        "fr": "Un ERPLibre est déjà là — rien n'a été touché :",
+        "en": "An ERPLibre is already there — nothing was touched:",
+    },
+    "Something is already there — nothing was touched:": {
+        "fr": "Quelque chose est déjà là — rien n'a été touché :",
+        "en": "Something is already there — nothing was touched:",
+    },
+    "The probe said nothing — the path counts as occupied:": {
+        "fr": "La sonde n'a rien dit — le chemin compte pour occupé :",
+        "en": "The probe said nothing — the path counts as occupied:",
+    },
+    "Transfer": {
+        "fr": "Transfert",
+        "en": "Transfer",
+    },
+    "Choose…": {
+        "fr": "Choisir…",
+        "en": "Choose…",
+    },
+    "points at the target own loopback": {
+        "fr": "désigne la boucle locale de la cible",
+        "en": "points at the target own loopback",
+    },
+    "The Claude Code commands": {
+        "fr": "Les commandes Claude Code",
+        "en": "The Claude Code commands",
+    },
+    "The forbidden-names list": {
+        "fr": "La liste des noms interdits",
+        "en": "The forbidden-names list",
+    },
+    "carries client, database and host names; without it no third-party send is allowed": {
+        "fr": "porte des noms de clients, de bases et d'hôtes ; sans elle aucun envoi vers un tiers n'est permis",
+        "en": "carries client, database and host names; without it no third-party send is allowed",
+    },
+    "Not found": {
+        "fr": "Introuvable",
+        "en": "Not found",
+    },
+    "Model posed.": {
+        "fr": "Modèle posé.",
+        "en": "Model posed.",
+    },
+    "Model removed.": {
+        "fr": "Modèle retiré.",
+        "en": "Model removed.",
+    },
+    "Interrupted before the server answered; the model list tells what it did.": {
+        "fr": "Interrompu avant la réponse du serveur ; la liste des modèles dira ce qu'il a fait.",
+        "en": "Interrupted before the server answered; the model list tells what it did.",
+    },
+    "The pull is running at the server.": {
+        "fr": "La pose continue chez le serveur.",
+        "en": "The pull is running at the server.",
+    },
+    "The server refused:": {
+        "fr": "Le serveur a refusé :",
+        "en": "The server refused:",
+    },
+    "The server said nothing.": {
+        "fr": "Le serveur n'a rien dit.",
+        "en": "The server said nothing.",
+    },
+    "No model name given.": {
+        "fr": "Aucun nom de modèle donné.",
+        "en": "No model name given.",
+    },
+    "This server does not offer model management.": {
+        "fr": "Ce serveur n'offre pas la gestion des modèles.",
+        "en": "This server does not offer model management.",
+    },
+    "This server needs a key — set it on the server card.": {
+        "fr": "Ce serveur exige une clé — pose-la sur la fiche du serveur.",
+        "en": "This server needs a key — set it on the server card.",
+    },
+    "Jan installs its models from its own desktop application.": {
+        "fr": "Jan installe ses modèles depuis sa propre application de bureau.",
+        "en": "Jan installs its models from its own desktop application.",
+    },
+    "GPT4All serves what its desktop application already loaded.": {
+        "fr": "GPT4All sert ce que son application de bureau a déjà chargé.",
+        "en": "GPT4All serves what its desktop application already loaded.",
+    },
+    "KoboldCpp serves one model chosen when its process started.": {
+        "fr": "KoboldCpp sert un modèle choisi au lancement de son processus.",
+        "en": "KoboldCpp serves one model chosen when its process started.",
+    },
+    "Text generation web UI downloads its models from its own host.": {
+        "fr": "Text generation web UI télécharge ses modèles depuis son propre hôte.",
+        "en": "Text generation web UI downloads its models from its own host.",
+    },
+    "vLLM serves one model chosen when its process started.": {
+        "fr": "vLLM sert un modèle choisi au lancement de son processus.",
+        "en": "vLLM serves one model chosen when its process started.",
+    },
+    "A remote provider serves its own models.": {
+        "fr": "Un fournisseur distant sert ses propres modèles.",
+        "en": "A remote provider serves its own models.",
+    },
+    "Only ~/ is expanded — give a full path.": {
+        "fr": "Seul ~/ est développé — donne un chemin complet.",
+        "en": "Only ~/ is expanded — give a full path.",
+    },
+    "A name cannot begin with a dash.": {
+        "fr": "Un nom ne peut pas commencer par un tiret.",
+        "en": "A name cannot begin with a dash.",
+    },
+    "The stream stopped before the end.": {
+        "fr": "Le flux s'est arrêté avant la fin.",
+        "en": "The stream stopped before the end.",
+    },
+    "LM Studio has no endpoint that deletes weights.": {
+        "fr": "LM Studio n'a aucun point de terminaison qui supprime des poids.",
+        "en": "LM Studio has no endpoint that deletes weights.",
+    },
+    "TabbyAPI has no endpoint that deletes weights.": {
+        "fr": "TabbyAPI n'a aucun point de terminaison qui supprime des poids.",
+        "en": "TabbyAPI has no endpoint that deletes weights.",
+    },
+    "EXO removes the model card, never the weights it downloaded.": {
+        "fr": "EXO retire la fiche du modèle, jamais les poids téléchargés.",
+        "en": "EXO removes the model card, never the weights it downloaded.",
+    },
+    # Apertus (script/todo/assistant_menu.py, script/todo/assistant/apertus*.py).
+    # Les libellés d'étape servent AUSSI de clé de reprise côté
+    # `apertus.py` : les renommer invalide les progressions gardées.
+    "Display while installing Apertus": {
+        "fr": "Affichage pendant l'installation d'Apertus",
+        "en": "Display while installing Apertus",
+    },
+    "Save the conversation": {
+        "fr": "Sauver la conversation",
+        "en": "Save the conversation",
     },
     # Mobile : adb
     "Mobile - Android devices over adb": {

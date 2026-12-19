@@ -4,10 +4,11 @@
 """coturn et ntfy s'installent-ils, se vérifient-ils et se désinstallent-ils
 sur de vraies machines Debian et Arch ?
 
-Une VM par système et par scénario, l'une après l'autre :
-`long-call-infra-debian` (Debian 13) et `long-call-infra-arch` (Arch, image
-du jour). Il vit dans long_test/
-et non dans test/ : il crée de vraies machines et y installe des paquets.
+Une VM par course — un système, un scénario et, pour les conteneurs, un
+moteur —, nommée d'après elle : `long-call-infra-debian-dev` (Debian 13),
+`long-call-infra-arch-prod` (Arch, image du jour),
+`long-call-infra-debian-conteneur-docker`. Il vit dans long_test/ et non
+dans test/ : il crée de vraies machines et y installe des paquets.
 
 CE QU'IL ENVOIE : LES BRIQUES DU MENU
 
@@ -70,8 +71,16 @@ aux conteneurs Podman en root sans rien rebrancher, puis retour aux
 paquets quand ntfy le permet. Une image refusée par la limite du registre
 (Docker Hub) donne le verdict `limite-registre`, distinct d'un échec.
 
-Chaque course part d'une VM neuve, au même nom : celles d'un système
-tournent l'une après l'autre.
+UNE LISTE DE COURSES, UN RAPPORT
+
+Chaque course part d'une VM neuve. `--courses` en nomme une liste,
+`système:scénario[:moteur]` séparés par des virgules (« tous » vaut pour
+chaque champ, un moteur omis vaut les trois), et un seul rapport les
+couvre. Elles se suivent par défaut ; `--paralleles N` en mène jusqu'à N à
+la fois, dans ce processus, les plus longues d'abord. Le plan et le menu
+annoncent la durée totale estimée, d'après la durée de chaque course :
+celle que mesure le dernier rapport où elle a réussi, sinon l'ordre de
+grandeur de `DUREES_SCENARIO`.
 
   ./long_test/call_infra.py                  # Debian puis Arch, chaque scénario
   ./long_test/call_infra.py --distro arch    # un seul système
@@ -79,8 +88,11 @@ tournent l'une après l'autre.
   ./long_test/call_infra.py --scenario odoo  # les serveurs Odoo, Debian
   ./long_test/call_infra.py --scenario conteneur --moteur docker
   ./long_test/call_infra.py --scenario migration   # paquets ↔ conteneurs
+  ./long_test/call_infra.py --courses debian:dev,arch:prod
+  ./long_test/call_infra.py --courses debian:conteneur:docker,arch:dev
+  ./long_test/call_infra.py --paralleles 3   # neuf courses, trois à la fois
   ./long_test/call_infra.py --dry-run        # le plan, rien de créé
-  ./long_test/call_infra.py --garder --scenario dev   # garder les VM
+  ./long_test/call_infra.py --garder --distro arch --scenario dev
   ./long_test/call_infra.py --detruire       # défaire la dernière course
 """
 
@@ -92,14 +104,17 @@ import datetime
 import hashlib
 import json
 import os
+import queue
 import re
 import secrets
 import shlex
+import shutil
 import signal
 import socket
 import ssl
 import subprocess
 import sys
+import threading
 import time
 import urllib.parse
 from pathlib import Path
@@ -118,7 +133,6 @@ from descente import (  # noqa: E402
     descente_vivante,
     detruire,
     detruire_etage1,
-    dire,
     drapeaux_cache,
     retirer_alias,
 )
@@ -133,6 +147,17 @@ from script.todo import turn_client  # noqa: E402
 
 OUTIL = "call_infra"
 NOM_BASE = "long-call-infra"
+
+# L'étiquette de la course que mène le fil courant, posée seulement quand
+# plusieurs courses tournent à la fois (`mener_les_courses`).
+_FIL = threading.local()
+# ~/.ssh/config : chaque course y écrit l'entrée de sa VM et la retire ;
+# deux réécritures simultanées perdraient l'une des deux.
+_VERROU_SSH = threading.Lock()
+# Le gabarit Odoo 18 et les serveurs d'un harnais : deux harnais préparés
+# ensemble se disputeraient sa construction et le même port libre.
+_VERROU_HARNAIS = threading.Lock()
+
 # L'utilisateur que deploy_qemu.py crée, avec un sudo sans mot de passe.
 UTILISATEUR = "erplibre"
 
@@ -170,6 +195,19 @@ SECRETS = (cim.ADMIN_PASSWORD_LINE, *cim.CHECK_HIDDEN)
 JETON = re.compile(r"tk_[A-Za-z0-9]+")
 
 SCENARIOS_NOMS = ("dev", "prod", "odoo", "conteneur", "migration")
+
+# La durée d'une course, création de la VM comprise, en secondes, par
+# scénario : un ordre de grandeur qui ne sert qu'à estimer la durée totale
+# tant qu'aucun rapport ne porte la durée de la course (`durees_mesurees`).
+# Odoo et la migration construisent d'abord le gabarit Odoo 18 de cette
+# machine ; chaque course `conteneur` tire ses images.
+DUREES_SCENARIO = {
+    "dev": 25 * 60,
+    "prod": 35 * 60,
+    "odoo": 50 * 60,
+    "conteneur": 40 * 60,
+    "migration": 55 * 60,
+}
 
 # Les moteurs d'une course `conteneur` : (moteur, rootless) des `Answers`,
 # dans l'ordre où leurs courses tournent par défaut.
@@ -510,11 +548,25 @@ OPTIONS_SSH = [
 ]
 
 
-def nom_vm(distro):
-    """Le domaine libvirt, qui sert aussi d'alias ssh. Fixe : une VM
-    gardée par `--garder` fait refuser la course suivante jusqu'au
-    `--detruire`, plutôt que d'empiler une seconde VM."""
-    return f"{NOM_BASE}-{distro}"
+def dire(msg, journal=None):
+    """`descente.dire`, l'étiquette de la course du fil insérée après
+    l'indentation du message quand des courses tournent en parallèle : les
+    lignes de plusieurs courses s'entremêlent à l'écran et au journal."""
+    etiquette = getattr(_FIL, "etiquette", "")
+    if etiquette:
+        texte = msg.lstrip(" ")
+        msg = f"{msg[: len(msg) - len(texte)]}[{etiquette}] {texte}"
+    descente.dire(msg, journal)
+
+
+def nom_vm(distro, scenario, variante=None):
+    """Le domaine libvirt d'une course, qui sert aussi d'alias ssh :
+    `long-call-infra-<système>-<scénario>[-<moteur>]`. Propre à la course,
+    il laisse tourner ensemble des courses d'un même système ; une VM
+    laissée par une course précédente fait refuser la suivante
+    (`reste_a_defaire`) plutôt que d'en empiler une seconde."""
+    suffixe = f"-{variante}" if variante else ""
+    return f"{NOM_BASE}-{distro}-{scenario}{suffixe}"
 
 
 def argv_creation(distro, nom, cle_pub="", drapeaux=()):
@@ -1171,7 +1223,10 @@ def adresse_de(nom, journal):
         return ""
     pub = cle_publique()
     prive = pub[:-4] if pub else None
-    todo._write_ssh_config_entry([nom], UTILISATEUR, ip, identity_file=prive)
+    with _VERROU_SSH:
+        todo._write_ssh_config_entry(
+            [nom], UTILISATEUR, ip, identity_file=prive
+        )
     dire(f"      {nom} : {ip}", journal)
     return ip
 
@@ -2601,8 +2656,12 @@ class Harnais:
     Le gabarit Odoo 18 de `mobile_sync_odoo` (construit une fois, gardé),
     copié en une base `noms_bases` par lettre, puis un serveur par base
     sur des ports libres de 127.0.0.1, sans worker ni cron, filtré sur sa
-    base, son dossier dans celui de la course (`odoo-<lettre>`). Le chemin
-    d'addons de la 18 porte `ERPLibre_erplibre_addons`, donc
+    base, son dossier dans celui de la course (`odoo-<base>`, propre à la
+    base : les harnais des scénarios `odoo` et `migration` d'un même
+    lancement s'y côtoient). Une seule préparation à la fois
+    (`_VERROU_HARNAIS`) : le gabarit se construit une fois, et un port
+    libre est pris par son serveur avant qu'un autre harnais ne cherche le
+    sien. Le chemin d'addons de la 18 porte `ERPLibre_erplibre_addons`, donc
     `erplibre_turn` : installable, non installé. Chaque base entre au
     rapport (`course`) AVANT d'exister : une course tuée laisse de quoi la
     supprimer (`defaire_odoo`)."""
@@ -2629,6 +2688,10 @@ class Harnais:
     def preparer(self):
         """(ok, détail) : les trois serveurs debout ({lettre: url}), ou la
         raison d'un échec."""
+        with _VERROU_HARNAIS:
+            return self._preparer()
+
+    def _preparer(self):
         try:
             version = mso.versions_installees(demandees=(18,))[18]
             mso.construire_gabarit(
@@ -2639,7 +2702,7 @@ class Harnais:
                 if self.course is not None:
                     self.course.noter_base(base)
                 mso.copier_gabarit(version, base)
-                dossier = Path(self.dossier) / f"odoo-{lettre}"
+                dossier = Path(self.dossier) / f"odoo-{base}"
                 dossier.mkdir(parents=True, exist_ok=True)
                 self.serveurs[lettre] = mso.demarrer_serveur(
                     version, base, dossier
@@ -2667,15 +2730,15 @@ class Harnais:
 
     def defaire(self):
         """Serveurs arrêtés, bases inscrites supprimées avec leur
-        filestore. Rend celles qui restent ; aucune, et le rapport les
-        oublie."""
+        filestore. Rend celles qui restent ; aucune, et le rapport oublie
+        celles de ce harnais, pas celles d'un autre harnais du lancement."""
         for serveur in self.serveurs.values():
             mso.arreter_serveur(serveur)
         for base in self.inscrites:
             mso.supprimer_base(base)
         restantes = bases_restantes(self.inscrites) if self.inscrites else []
         if not restantes and self.course is not None:
-            self.course.oublier_odoo()
+            self.course.oublier_odoo(self.inscrites)
         return restantes
 
 
@@ -2745,6 +2808,29 @@ def arreter_serveurs(
             continue
 
 
+def ecrire_rapport(chemin, rapport):
+    """Remplace le rapport `chemin` par `rapport`, d'un seul geste.
+
+    Le JSON va dans un voisin `<chemin>.tmp`, qui prend la place du rapport
+    par `os.replace` : une écriture interrompue (Ctrl-C sur le fil
+    principal, disque plein) laisse le rapport précédent entier, jamais
+    tronqué. Un rapport illisible est ignoré par `--detruire`, qui
+    oublierait alors les VM et les bases qu'il nomme. Le voisin ne finit
+    pas en `.json` : les lecteurs du dossier ne le prennent pas pour un
+    rapport, et un échec le retire."""
+    temporaire = chemin + ".tmp"
+    try:
+        with open(temporaire, "w", encoding="utf-8") as fh:
+            json.dump(rapport, fh, indent=2)
+        os.replace(temporaire, chemin)
+    except BaseException:
+        try:
+            os.unlink(temporaire)
+        except OSError:
+            pass
+        raise
+
+
 def defaire_odoo(journal, dry_run, dossier=None):
     """Ce qu'une course du scénario `odoo` n'a pas pu défaire (tuée,
     coupée), avant les VM de `detruire` : pour chaque rapport de ce test,
@@ -2803,8 +2889,7 @@ def defaire_odoo(journal, dry_run, dossier=None):
             mso.supprimer_base(base)
         restantes = bases_restantes(bases)
         rapport["odoo"] = {"bases": restantes}
-        with open(chemin, "w", encoding="utf-8") as fh:
-            json.dump(rapport, fh, indent=2)
+        ecrire_rapport(chemin, rapport)
         if restantes:
             dire(f"  ✗ bases restantes : {', '.join(restantes)}", journal)
     if dry_run and total:
@@ -3833,7 +3918,12 @@ class Course:
     entrée de niveau 1 par VM encore debout. « systemes » est à ce test, et
     « odoo » aussi : les bases du harnais encore à supprimer
     (`defaire_odoo`). `identifiant` (`<pid>_<horodatage>`) nomme ces
-    bases."""
+    bases.
+
+    Un seul rapport pour toutes les courses d'un lancement, parallèles
+    comprises : chaque changement et chaque écriture passent par un verrou,
+    et `figer` le garde pris pour que plus rien ne réécrive le rapport
+    pendant que le processus s'arrête."""
 
     def __init__(self, dry_run, journal):
         self.journal = journal
@@ -3847,35 +3937,52 @@ class Course:
             "etages": [],
             "systemes": [],
         }
+        self._verrou = threading.RLock()
 
     def ecrire(self):
-        with open(self.chemin, "w", encoding="utf-8") as fh:
-            json.dump(self.rapport, fh, indent=2)
+        with self._verrou:
+            ecrire_rapport(self.chemin, self.rapport)
 
     def inscrire(self, etage):
         """Écrit l'étage AVANT la suite : une course qui meurt laisse de
         quoi défaire sa VM."""
-        self.rapport["etages"].append(etage)
-        self.ecrire()
+        with self._verrou:
+            self.rapport["etages"].append(etage)
+            self.ecrire()
 
     def retirer(self, etage):
-        self.rapport["etages"].remove(etage)
-        self.ecrire()
+        with self._verrou:
+            self.rapport["etages"].remove(etage)
+            self.ecrire()
 
     def noter(self, ligne):
-        self.rapport["systemes"].append(ligne)
-        self.ecrire()
+        with self._verrou:
+            self.rapport["systemes"].append(ligne)
+            self.ecrire()
 
     def noter_base(self, base):
         """Écrit la base AVANT sa création, comme `inscrire` une VM."""
-        bloc = self.rapport.setdefault("odoo", {"bases": []})
-        bloc["bases"].append(base)
-        self.ecrire()
+        with self._verrou:
+            bloc = self.rapport.setdefault("odoo", {"bases": []})
+            bloc["bases"].append(base)
+            self.ecrire()
 
-    def oublier_odoo(self):
-        """Les bases supprimées : plus rien à défaire hors des VM."""
-        self.rapport["odoo"] = {"bases": []}
-        self.ecrire()
+    def oublier_odoo(self, bases=None):
+        """Les `bases` supprimées, toutes sans elles : plus rien à défaire
+        hors des VM pour elles. Celles d'un autre harnais restent."""
+        with self._verrou:
+            if bases is None:
+                self.rapport["odoo"] = {"bases": []}
+            else:
+                bloc = self.rapport.setdefault("odoo", {"bases": []})
+                bloc["bases"] = [b for b in bloc["bases"] if b not in bases]
+            self.ecrire()
+
+    def figer(self):
+        """Prend le verrou sans le rendre : une écriture en cours finit,
+        aucune autre ne commence. Pour un arrêt (Ctrl-C) pendant que des
+        courses tournent encore dans leurs fils."""
+        self._verrou.acquire()
 
 
 def libelle(scenario, variante=None):
@@ -3892,7 +3999,7 @@ def mener_un(course, distro, scenario, variante=None):
     sc = Scenario(
         distro, log, course.journal, scenario, course=course, variante=variante
     )
-    nom = nom_vm(distro)
+    nom = nom_vm(distro, scenario, variante)
     dire(
         f"  ── {distro} {DISTROS[distro]} ({libelle(scenario, variante)})"
         f" : {nom}",
@@ -3915,35 +4022,453 @@ def mener_un(course, distro, scenario, variante=None):
     return sc.ligne()
 
 
-def defaire_vm(course):
-    """Détruit les VM encore au rapport ; rend vrai quand il n'en reste
-    aucune. Jamais detruire() en cours de course : il demande « OUI »."""
+def defaire_vm(course, noms=None):
+    """Détruit les VM encore au rapport, ou parmi elles celles de `noms` ;
+    rend vrai quand il n'en reste aucune de celles visées. Les VM des
+    courses qui tournent encore ne sont jamais visées : leurs noms ne sont
+    pas dans `noms`. Jamais detruire() en cours de course : il demande
+    « OUI »."""
     for etage in list(course.rapport["etages"]):
+        if noms is not None and etage["nom"] not in noms:
+            continue
         if detruire_etage1(
             course.journal, etage["nom"], attendu=etage["uuid"] or None
         ):
-            retirer_alias({"etages": [etage]}, course.journal, NOM_BASE)
+            with _VERROU_SSH:
+                retirer_alias({"etages": [etage]}, course.journal, NOM_BASE)
             course.retirer(etage)
-    return not course.rapport["etages"]
+    return not any(
+        noms is None or etage["nom"] in noms
+        for etage in course.rapport["etages"]
+    )
 
 
-def mener(argv):
+def courses(distro="tous", scenario="tous", moteur="tous"):
+    """Les courses que ces options mènent, [(système, scénario, moteur)].
+
+    Les valeurs sont celles des options de `mener`, « tous » compris. Les
+    scénarios d'un système se suivent, chacun sur sa VM ; seuls ceux qui
+    tournent sur ce système (odoo, conteneur, migration : Debian) sont
+    retenus, avec une course par moteur pour `conteneur` et None pour les
+    autres. Aucune vérification : un moteur nommé hors du scénario
+    conteneur est refusé par `mener`, et une liste vide dit que le scénario
+    ne tourne pas sur ce système. Le menu des tests longs y lit les courses
+    qu'il propose.
+    """
+    systemes = list(DISTROS) if distro == "tous" else [distro]
+    scenarios = list(SCENARIOS_NOMS) if scenario == "tous" else [scenario]
+    moteurs = list(MOTEURS) if moteur == "tous" else [moteur]
+    return [
+        (d, s, v)
+        for d in systemes
+        for s in scenarios
+        if d in SCENARIOS[s]
+        for v in (moteurs if s == "conteneur" else [None])
+    ]
+
+
+def cle_course(distro, scenario, variante=None):
+    """`système:scénario[:moteur]`, l'élément de `--courses` qui ne retient
+    que cette course."""
+    return f"{distro}:{scenario}:{variante}" if variante else (
+        f"{distro}:{scenario}"
+    )
+
+
+def courses_de_liste(texte):
+    """Les courses d'une valeur de `--courses`, dans l'ordre de la liste.
+
+    Chaque élément, séparé par une virgule, est `système:scénario` ou
+    `système:scénario:moteur`, chaque champ pouvant valoir « tous » ; un
+    moteur omis vaut « tous », comme `--moteur`. Un élément s'étend par
+    `courses()`, et une course déjà retenue par un élément précédent ne
+    revient pas. ValueError, au message lisible, pour un élément mal formé,
+    une valeur inconnue, un moteur hors du scénario conteneur, un élément
+    qui ne retient aucune course ou une liste vide."""
+    retenues = []
+    for element in texte.split(","):
+        element = element.strip()
+        if not element:
+            continue
+        champs = element.split(":")
+        if len(champs) not in (2, 3):
+            raise ValueError(
+                f"« {element} » : système:scénario[:moteur] attendu"
+            )
+        distro, scenario = champs[0], champs[1]
+        moteur = champs[2] if len(champs) == 3 else "tous"
+        for valeur, permises in (
+            (distro, DISTROS),
+            (scenario, SCENARIOS_NOMS),
+            (moteur, MOTEURS),
+        ):
+            if valeur not in (*permises, "tous"):
+                raise ValueError(
+                    f"« {element} » : {valeur} inconnu, parmi"
+                    f" {', '.join((*permises, 'tous'))}"
+                )
+        if moteur != "tous" and scenario not in ("conteneur", "tous"):
+            raise ValueError(
+                f"« {element} » : le moteur ne sert qu'au scénario conteneur"
+            )
+        trouvees = courses(distro, scenario, moteur)
+        if not trouvees:
+            raise ValueError(
+                f"« {element} » : {scenario} ne tourne que sur"
+                f" {', '.join(SCENARIOS[scenario])}"
+            )
+        retenues += [c for c in trouvees if c not in retenues]
+    if not retenues:
+        raise ValueError("liste de courses vide")
+    return retenues
+
+
+# --- Durées -------------------------------------------------------------
+
+
+def durees_mesurees(dossier=None):
+    """{(système, scénario, moteur): secondes} que mesurent les rapports de
+    ce test : la `duree_s` de chaque course VERTE, la plus récente l'emporte
+    (les noms de rapport portent leur horodatage). Une course en échec
+    s'arrête tôt et ne dit rien de sa durée ; un rapport à blanc, illisible
+    ou d'un autre outil est ignoré."""
+    dossier = dossier or descente.dossier_rapports()
+    try:
+        fichiers = sorted(
+            f
+            for f in os.listdir(dossier)
+            if f.startswith(NOM_BASE) and f.endswith(".json")
+        )
+    except OSError:
+        return {}
+    mesurees = {}
+    for nom in fichiers:
+        try:
+            with open(os.path.join(dossier, nom), encoding="utf-8") as fh:
+                rapport = json.load(fh)
+        except (OSError, ValueError):
+            continue
+        if (
+            not isinstance(rapport, dict)
+            or rapport.get("outil") != OUTIL
+            or rapport.get("dry_run")
+        ):
+            continue
+        for ligne in rapport.get("systemes") or []:
+            if not isinstance(ligne, dict) or ligne.get("verdict") != "OK":
+                continue
+            duree = ligne.get("duree_s")
+            if isinstance(duree, (int, float)) and duree > 0:
+                cle = (
+                    ligne.get("distro"),
+                    ligne.get("scenario"),
+                    ligne.get("variante"),
+                )
+                mesurees[cle] = int(duree)
+    return mesurees
+
+
+def durees_estimees(a_mener, mesurees=None):
+    """({course: secondes}, {course: source}) des courses `a_mener` : la
+    mesure d'un rapport précédent (`durees_mesurees`), source « rapport »,
+    sinon `DUREES_SCENARIO`, source « constante »."""
+    if mesurees is None:
+        mesurees = durees_mesurees()
+    durees, sources = {}, {}
+    for course in a_mener:
+        if course in mesurees:
+            durees[course], sources[course] = mesurees[course], "rapport"
+        else:
+            durees[course] = DUREES_SCENARIO[course[1]]
+            sources[course] = "constante"
+    return durees, sources
+
+
+def ordre_de_lancement(a_mener, durees, paralleles):
+    """L'ordre où partent les courses : celui de la liste quand elles se
+    suivent ; les plus longues d'abord quand plusieurs tournent à la fois
+    (ordonnancement LPT), à durée égale dans l'ordre de la liste. Une
+    longue course partie en dernier laisserait les autres places vides
+    jusqu'à sa fin."""
+    if paralleles <= 1:
+        return list(a_mener)
+    return sorted(a_mener, key=lambda c: -durees[c])
+
+
+def duree_totale(durees, paralleles):
+    """La durée de `durees` (liste, dans l'ordre de lancement) menées par
+    `paralleles` places : chaque course prend la première place libre, la
+    durée est celle de la place qui finit la dernière. Une place vaut la
+    somme ; autant de places que de courses, la plus longue."""
+    places = [0] * max(1, paralleles)
+    for duree in durees:
+        libre = places.index(min(places))
+        places[libre] += duree
+    return max(places)
+
+
+def duree_lisible(secondes):
+    """« 25 min » sous l'heure, « 2 h 05 » au-delà, à la minute près."""
+    minutes = int(round(secondes / 60))
+    if minutes < 60:
+        return f"{minutes} min"
+    return f"{minutes // 60} h {minutes % 60:02d}"
+
+
+def estimation(a_mener, paralleles, mesurees=None):
+    """L'estimation que montrent le plan et le menu : (ordre de lancement,
+    durées par course, durée totale en secondes, texte de la source)."""
+    durees, sources = durees_estimees(a_mener, mesurees)
+    ordre = ordre_de_lancement(a_mener, durees, paralleles)
+    total = duree_totale([durees[c] for c in ordre], paralleles)
+    rapports = sum(1 for s in sources.values() if s == "rapport")
+    constantes = len(sources) - rapports
+    morceaux = []
+    if rapports:
+        morceaux.append(f"{rapports} mesurée(s) par les rapports précédents")
+    if constantes:
+        morceaux.append(f"{constantes} d'après DUREES_SCENARIO")
+    return ordre, durees, total, ", ".join(morceaux)
+
+
+def paralleles_tenables(voulu, capacite):
+    """(places, avertissements) : `voulu` ramené à ce que l'hôte porte.
+
+    `capacite` est (cœurs, RAM disponible en Mo, disque libre en Go), celle
+    de `capacite_hote`. Chaque VM compte sa mémoire et son disque écrit,
+    les marges une seule fois, comme `plan_tient` : `voulu` est ramené au
+    nombre de VM qui tiennent, jamais sous 1 (`plan_tient` refuse ensuite
+    un hôte qui n'en porte aucune). Des vCPU plus nombreux que les cœurs ne
+    ramènent rien — KVM les partage — mais ralentissent chaque course :
+    un avertissement le dit."""
+    coeurs, ram, disque = capacite
+    par_ram = (ram - MARGE_RAM_MO) // MEMOIRE_MO
+    par_disque = (disque - MARGE_DISQUE_GO) // DISQUE_ECRIT_GO
+    places = max(1, min(voulu, par_ram, par_disque))
+    avertissements = []
+    if places < voulu:
+        avertissements.append(
+            f"l'hôte porte {places} VM à la fois ({ram} Mo de RAM,"
+            f" {disque} Go de disque) : {places} course(s) à la fois au"
+            f" lieu de {voulu}"
+        )
+    if places * VCPUS > coeurs:
+        avertissements.append(
+            f"{places * VCPUS} vCPU pour {coeurs} cœurs : les courses"
+            " ralentissent, l'estimation est optimiste"
+        )
+    return places, avertissements
+
+
+def dire_estimation(a_mener, paralleles, journal, mesurees=None):
+    """Écrit la durée estimée et sa source ; rend (ordre de lancement,
+    durées par course)."""
+    ordre, durees, total, source = estimation(a_mener, paralleles, mesurees)
+    facon = (
+        "l'une après l'autre"
+        if paralleles <= 1
+        else f"{paralleles} à la fois, les plus longues d'abord"
+    )
+    dire(
+        f"  durée estimée : ~{duree_lisible(total)} pour {len(a_mener)}"
+        f" course(s), {facon}",
+        journal,
+    )
+    dire(f"  durées par course : {source}", journal)
+    return ordre, durees
+
+
+# --- Lancement ----------------------------------------------------------
+
+
+def mener_les_courses(a_mener, paralleles, mener_course, apres_course):
+    """Mène les courses `a_mener`, au plus `paralleles` à la fois.
+
+    `mener_course(course)` rend la ligne du rapport ; `apres_course(course,
+    ligne)` la note et rend faux pour qu'aucune nouvelle course ne parte
+    (les courses en cours finissent). Une place : tout se passe dans ce
+    fil, l'une après l'autre. Plusieurs : chaque course tourne dans un fil
+    démon de ce processus, qui garde le verrou des tests longs et le
+    rapport ; `apres_course` est toujours appelé dans le fil appelant, une
+    course à la fois. Un Ctrl-C lève KeyboardInterrupt dans le fil
+    appelant seul. Un fil démon ne retient pas le processus : à sa sortie,
+    les courses en cours sont abandonnées sans passer par leurs `finally`
+    (le défaire d'un harnais n'y tourne pas), et ce qu'elles n'ont pas
+    inscrit au rapport échappe à `--detruire`."""
+    if paralleles <= 1:
+        for course in a_mener:
+            if not apres_course(course, mener_course(course)):
+                return
+        return
+    finies = queue.Queue()
+
+    def travail(course):
+        # Une ligne part toujours vers `finies`, même quand la course lève :
+        # sans elle, le fil appelant attendrait sans fin.
+        ligne = None
+        try:
+            _FIL.etiquette = " ".join(str(champ) for champ in course if champ)
+            ligne = mener_course(course)
+        except Exception as souci:  # noqa: BLE001 - une course, pas les autres
+            ligne = {"details": {"exception": repr(souci)}}
+        finally:
+            if ligne is None:
+                ligne = {"details": {"exception": "arrêt du fil"}}
+            if "verdict" not in ligne:
+                ligne.update(
+                    dict(zip(("distro", "scenario", "variante"), course)),
+                    verdict="ECHEC(exception)",
+                    etapes={"exception": False},
+                )
+            finies.put((course, ligne))
+
+    en_attente = list(a_mener)
+    en_cours = 0
+    lancer = True
+    while (lancer and en_attente) or en_cours:
+        while lancer and en_attente and en_cours < paralleles:
+            course = en_attente.pop(0)
+            fil = threading.Thread(target=travail, args=(course,), daemon=True)
+            fil.start()
+            en_cours += 1
+        course, ligne = finies.get()
+        en_cours -= 1
+        if not apres_course(course, ligne):
+            lancer = False
+
+
+# Le renouvellement du jeton de sudo pendant les courses parallèles, en
+# secondes : bien sous les 15 minutes que sudo accorde par défaut.
+INTERVALLE_SUDO = 60
+
+
+def autoriser_sudo(
+    paralleles,
+    journal,
+    lancer=None,
+    euid=None,
+    trouver=None,
+):
+    """(places, garder) : l'autorisation sudo que partagent les courses
+    parallèles, demandée une fois avant leur départ.
+
+    Chaque course lance son deploy_qemu.py, qui peut passer par sudo ;
+    plusieurs invites de mot de passe ensemble sur le même terminal se
+    mélangent. Rien à faire pour une seule place, sous root ou sans sudo :
+    (paralleles, False). Sinon « sudo -n true » dit si le jeton est déjà
+    valide ; faute de quoi « sudo -v » le demande ici, une fois, dans le
+    fil principal et devant le terminal hérité. Un refus (mauvais mot de
+    passe, Ctrl-C, pas de terminal) ramène à (1, False) : les courses se
+    suivent et chaque invite est seule. Avec un jeton, `garder` est vrai :
+    `garder_sudo` doit le renouveler tant que les courses tournent.
+
+    `lancer`, `euid` et `trouver` remplacent subprocess.run, os.geteuid et
+    shutil.which, lus à l'appel et non à la définition : un test qui
+    bouchonne subprocess.run atteint aussi cette fonction."""
+    lancer = lancer or subprocess.run
+    euid = euid or os.geteuid
+    trouver = trouver or shutil.which
+    if paralleles <= 1 or euid() == 0 or trouver("sudo") is None:
+        return paralleles, False
+    try:
+        deja = lancer(
+            ["sudo", "-n", "true"],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+        )
+        if deja.returncode == 0:
+            return paralleles, True
+    except (OSError, subprocess.SubprocessError):
+        pass
+    dire(
+        f"  🔑 sudo, une fois pour les {paralleles} courses à la fois :"
+        " elles partagent la même autorisation plutôt que de demander"
+        " chacune le mot de passe en même temps",
+        journal,
+    )
+    try:
+        accorde = lancer(["sudo", "-v"]).returncode == 0
+    except (OSError, subprocess.SubprocessError, KeyboardInterrupt):
+        accorde = False
+    if accorde:
+        return paralleles, True
+    dire(
+        "  ⚠ sudo n'a pas été accordé : les courses se suivent, une à la"
+        " fois, chacune demandant sudo seule",
+        journal,
+    )
+    return 1, False
+
+
+def garder_sudo(lancer=None, intervalle=INTERVALLE_SUDO):
+    """Renouvelle le jeton de sudo toutes les `intervalle` secondes par
+    « sudo -n -v », dans un fil démon, jusqu'à ce que l'Event rendu soit
+    posé. « -n » échoue au lieu de demander un mot de passe : un échec ne
+    dit rien, la course qui a besoin de sudo le demande alors elle-même.
+    `lancer` remplace subprocess.run, lu à l'appel."""
+    lancer = lancer or subprocess.run
+    arret = threading.Event()
+
+    def renouveler():
+        while not arret.wait(intervalle):
+            try:
+                lancer(
+                    ["sudo", "-n", "-v"],
+                    stdin=subprocess.DEVNULL,
+                    capture_output=True,
+                    timeout=30,
+                )
+            except (OSError, subprocess.SubprocessError):
+                pass
+
+    threading.Thread(target=renouveler, daemon=True).start()
+    return arret
+
+
+def reste_a_defaire(journal):
+    """Vrai, et le dit, quand un rapport de ce test nomme encore une VM
+    (`dernier_rapport`) : une course précédente l'a gardée ou laissée. Le
+    lancement attend `--detruire` plutôt que d'empiler ses VM sur les
+    siennes."""
+    rapport = dernier_rapport(OUTIL, NOM_BASE)
+    if not rapport:
+        return False
+    noms = [e.get("nom") or "?" for e in rapport.get("etages") or []]
+    dire(
+        f"  ✗ {os.path.basename(rapport.get('fichier', ''))} nomme encore"
+        f" {', '.join(noms)} : --detruire d'abord",
+        journal,
+    )
+    return True
+
+
+def mener(argv, horloge=None):
+    """Le point d'entrée : `argv` sans le nom du script ; rend le code de
+    sortie. `horloge` (time.monotonic par défaut, lu à l'appel) mesure la
+    durée de chaque course, que le rapport garde en `duree_s`."""
+    horloge = horloge or time.monotonic
     parseur = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parseur.add_argument(
-        "--distro", choices=(*DISTROS, "tous"), default="tous"
-    )
-    parseur.add_argument(
-        "--scenario", choices=(*SCENARIOS_NOMS, "tous"), default="tous"
-    )
+    parseur.add_argument("--distro", choices=(*DISTROS, "tous"))
+    parseur.add_argument("--scenario", choices=(*SCENARIOS_NOMS, "tous"))
     parseur.add_argument(
         "--moteur",
         choices=(*MOTEURS, "tous"),
-        default="tous",
         help="le moteur des courses conteneur (les trois par défaut)",
+    )
+    parseur.add_argument(
+        "--courses",
+        help="liste système:scénario[:moteur],... (« tous » par champ),"
+        " à la place de --distro, --scenario et --moteur",
+    )
+    parseur.add_argument(
+        "--paralleles",
+        type=int,
+        default=1,
+        help="courses menées à la fois (1, l'une après l'autre, par défaut)",
     )
     parseur.add_argument("--dry-run", action="store_true")
     parseur.add_argument(
-        "--garder", action="store_true", help="garder chaque VM"
+        "--garder", action="store_true", help="garder la VM d'une course"
     )
     parseur.add_argument("--detruire", action="store_true")
     args = parseur.parse_args(argv)
@@ -3981,58 +4506,43 @@ def mener(argv):
             avant=lambda a_blanc: defaire_odoo(journal, a_blanc),
         )
 
-    systemes = list(DISTROS) if args.distro == "tous" else [args.distro]
-    scenarios = (
-        list(SCENARIOS_NOMS) if args.scenario == "tous" else [args.scenario]
-    )
-    if args.moteur != "tous" and "conteneur" not in scenarios:
+    a_mener = choisir_courses(args, journal)
+    if a_mener is None:
+        return 1
+    if args.paralleles < 1:
+        dire(f"  ✗ --paralleles {args.paralleles} : 1 au moins", journal)
+        return 1
+    if args.garder and len(a_mener) > 1:
         dire(
-            f"  ✗ --moteur ne sert qu'au scénario conteneur, pas à"
-            f" --scenario {args.scenario}",
+            f"  ✗ --garder garde la VM d'UNE course, pas de {len(a_mener)} :"
+            " choisir --scenario dev, --scenario prod, --scenario odoo,"
+            " --scenario migration ou --scenario conteneur --moteur, avec un"
+            " --distro, ou un seul élément de --courses",
             journal,
         )
         return 1
-    moteurs = list(MOTEURS) if args.moteur == "tous" else [args.moteur]
-    # Les scénarios d'un système, l'un après l'autre, chacun sur sa VM ;
-    # seulement ceux qui tournent sur ce système (odoo, conteneur,
-    # migration : Debian), et une course par moteur pour `conteneur`.
-    courses = [
-        (d, s, v)
-        for d in systemes
-        for s in scenarios
-        if d in SCENARIOS[s]
-        for v in (moteurs if s == "conteneur" else [None])
-    ]
-    if not courses:
-        dire(
-            f"  ✗ --scenario {args.scenario} ne tourne pas sur"
-            f" {args.distro} : seulement sur"
-            f" {', '.join(SCENARIOS[args.scenario])}",
-            journal,
+    paralleles = min(args.paralleles, len(a_mener))
+    if paralleles > 1:
+        paralleles, avertissements = paralleles_tenables(
+            paralleles, capacite_hote()
         )
-        return 1
-    # Les courses d'un système prennent le même nom de VM : la première
-    # gardée ferait refuser la suivante.
-    par_systeme = [d for d, _s, _v in courses]
-    if args.garder and len(par_systeme) != len(set(par_systeme)):
-        dire(
-            "  ✗ --garder garde une VM par système : choisir --scenario dev,"
-            " --scenario prod, --scenario odoo, --scenario migration, ou"
-            " --scenario conteneur avec un --moteur",
-            journal,
-        )
-        return 1
+        for avertissement in avertissements:
+            dire(f"  ⚠ {avertissement}", journal)
     course = Course(args.dry_run, journal)
+    course.rapport["paralleles"] = paralleles
     dire(f"  journal : {journal}", journal)
     if args.dry_run:
         dire("  --dry-run : rien ne sera créé.", journal)
-        for distro, scenario, variante in courses:
+        ordre, durees = dire_estimation(a_mener, paralleles, journal)
+        for distro, scenario, variante in ordre:
             dire(
                 f"  ── {distro} {DISTROS[distro]}"
                 f" ({libelle(scenario, variante)})",
                 journal,
             )
-            creer_vm(nom_vm(distro), distro, journal, True)
+            creer_vm(nom_vm(distro, scenario, variante), distro, journal, True)
+            duree = durees[(distro, scenario, variante)]
+            dire(f"      durée estimée : ~{duree_lisible(duree)}", journal)
             dire(
                 "      étapes : "
                 + ", ".join(etapes_de(scenario, distro, variante)),
@@ -4048,16 +4558,44 @@ def mener(argv):
         dire(f"  rapport : {course.chemin}", journal)
         return 0
 
-    # `--garder` laisse chaque VM debout jusqu'à la fin de la course : la
-    # place se compte pour toutes. Sans lui, une VM est défaite avant la
-    # suivante, et une survivante arrête la course plus bas.
-    if not plan_tient(journal, len(courses) if args.garder else 1):
+    # Un autre test long se dispute la RAM, le disque et ~/.ssh/config ;
+    # une VM qu'un rapport nomme encore serait empilée sous les nouvelles.
+    autres = descente.autre_descente()
+    if autres:
+        dire(
+            f"  ⛔ un test long tourne ({', '.join(map(str, autres))}) :"
+            " rien ne sera lancé.",
+            journal,
+        )
         return 1
+    if reste_a_defaire(journal):
+        return 1
+    # Une VM par place : `--garder` n'a qu'une course, et sans lui chaque
+    # VM est défaite avant que sa place ne serve à la suivante. Une
+    # survivante arrête les lancements plus bas.
+    if not plan_tient(journal, paralleles):
+        return 1
+    # Avant l'estimation : un sudo refusé ramène à une place, et l'ordre
+    # comme la durée annoncés changent avec elle.
+    paralleles, garder = autoriser_sudo(paralleles, journal)
+    course.rapport["paralleles"] = paralleles
+    ordre, _durees = dire_estimation(a_mener, paralleles, journal)
+    if paralleles > 1:
+        # La clé jetable, créée au premier appel : une fois, avant que
+        # deux courses ne la créent ensemble.
+        cle_publique(creer=True)
     os.makedirs(course.dossier, exist_ok=True)
     course.ecrire()
     dire(f"  rapport : {course.chemin}", journal)
-    for distro, scenario, variante in courses:
-        ligne = mener_un(course, distro, scenario, variante)
+
+    def mener_course(cle):
+        debut = horloge()
+        ligne = mener_un(course, *cle)
+        ligne["duree_s"] = int(horloge() - debut)
+        return ligne
+
+    def apres_course(cle, ligne):
+        distro, scenario, variante = cle
         course.noter(ligne)
         verdict = ligne["verdict"]
         marque = {"OK": "✅", LIMITE_REGISTRE: "⏳"}.get(verdict, "❌")
@@ -4068,23 +4606,81 @@ def mener(argv):
             journal,
         )
         if args.garder:
-            continue
-        # Une VM encore en vie arrête la course : sans `--garder`,
-        # plan_tient n'a compté la place que d'une seule.
-        if not defaire_vm(course):
+            return True
+        # Une VM encore en vie arrête les lancements : plan_tient n'a
+        # compté qu'une VM par place.
+        if not defaire_vm(course, [nom_vm(distro, scenario, variante)]):
             dire(
-                "  ✗ VM toujours en vie : la course s'arrête,"
+                "  ✗ VM toujours en vie : plus aucune course ne part,"
                 " --detruire la défait",
                 journal,
             )
-            break
+            return False
+        return True
+
+    arret_sudo = garder_sudo() if garder else None
+    try:
+        mener_les_courses(ordre, paralleles, mener_course, apres_course)
+    except KeyboardInterrupt:
+        course.figer()
+        restantes = [e["nom"] for e in course.rapport["etages"]]
+        dire(
+            f"  ✗ interrompu : {len(restantes)} VM au rapport"
+            f" ({', '.join(restantes) or 'aucune'}), --detruire les défait"
+            " avec les bases Odoo",
+            journal,
+        )
+        return 130
+    finally:
+        if arret_sudo is not None:
+            arret_sudo.set()
     if course.rapport["etages"]:
         dire(
             f"  {len(course.rapport['etages'])} VM gardée(s) :"
             " --detruire les défait",
             journal,
         )
-    return bilan(course.rapport["systemes"], len(courses), journal)
+    return bilan(course.rapport["systemes"], len(a_mener), journal)
+
+
+def choisir_courses(args, journal):
+    """Les courses que retiennent les options, ou None après avoir dit
+    pourquoi aucune : `--courses` exclut `--distro`, `--scenario` et
+    `--moteur` ; un moteur hors du scénario conteneur, une liste mal formée
+    ou un scénario hors de son système sont refusés."""
+    if args.courses is not None:
+        anciennes = (args.distro, args.scenario, args.moteur)
+        if any(v is not None for v in anciennes):
+            dire(
+                "  ✗ --courses remplace --distro, --scenario et --moteur",
+                journal,
+            )
+            return None
+        try:
+            return courses_de_liste(args.courses)
+        except ValueError as souci:
+            dire(f"  ✗ --courses : {souci}", journal)
+            return None
+    distro = args.distro or "tous"
+    scenario = args.scenario or "tous"
+    moteur = args.moteur or "tous"
+    if moteur != "tous" and scenario not in ("conteneur", "tous"):
+        dire(
+            f"  ✗ --moteur ne sert qu'au scénario conteneur, pas à"
+            f" --scenario {scenario}",
+            journal,
+        )
+        return None
+    a_mener = courses(distro, scenario, moteur)
+    if not a_mener:
+        dire(
+            f"  ✗ --scenario {scenario} ne tourne pas sur"
+            f" {distro} : seulement sur"
+            f" {', '.join(SCENARIOS[scenario])}",
+            journal,
+        )
+        return None
+    return a_mener
 
 
 def bilan(vus, attendues, journal):

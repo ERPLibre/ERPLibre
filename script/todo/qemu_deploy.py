@@ -81,9 +81,11 @@ class QemuDeployMixin:
         SELinux confiné. `desktop` : ajoute GNOME et son accès distant.
         `python_provider` : « mise » pour un CPython précompilé, sinon le
         comportement par défaut du dépôt (pyenv, qui compile). `tools` : outils
-        de développement cochés (PyCharm, Android Studio, extensions GNOME),
-        posés APRÈS ERPLibre — PyCharm a besoin du venv du dépôt pour écrire la
-        configuration du projet. `distro` : système de la VM, transmis au bloc
+        cochés, déjà filtrés pour cette VM ; ceux de la phase « before » sont
+        posés avant le clone, et aussi sans clone, ceux de la phase « after »
+        après l'installation, dont ils ont besoin (voir _QEMU_VM_TOOLS).
+        L'ouverture du projet par PyCharm vient elle aussi après le make : elle
+        a besoin du venv du dépôt. `distro` : système de la VM, transmis au bloc
         du bureau, dont les paquets et l'accès distant en dépendent au-delà
         du seul gestionnaire de paquets ; « » quand l'appelant l'ignore.
         `keep_login` : le bloc GNOME Remote Desktop laisse en place le
