@@ -178,25 +178,141 @@ class LongTestMenuMixin:
         ]
 
     @staticmethod
-    def _longtest_courses_call_infra(module):
+    def _longtest_courses_call_infra(module, durees=None):
         """Les courses du test de l'infrastructure d'appel, une par VM.
 
         Lues dans `courses()` du script, dans l'ordre où il les mène.
         Chaque cible nomme sa course par « --distro », « --scenario » et,
         pour une course en conteneurs, « --moteur » : ces options n'en
-        retiennent qu'une.
+        retiennent qu'une. Le libellé porte la durée estimée de la course,
+        celle de `durees` ({course: secondes}) ou, sans elles, celle que
+        le script estime (`durees_estimees`).
         """
+        courses = module.courses()
+        if durees is None:
+            durees, _sources = module.durees_estimees(courses)
         cibles = []
-        for distro, scenario, moteur in module.courses():
+        for course in courses:
+            distro, scenario, moteur = course
             args = f"--distro {distro} --scenario {scenario}"
             if moteur:
                 args += f" --moteur {moteur}"
             libelle = (
                 f"{distro} {module.DISTROS[distro]}"
                 f" ({module.libelle(scenario, moteur)})"
+                f"  ~{module.duree_lisible(durees[course])}"
             )
             cibles.append((args, libelle))
         return cibles
+
+    def _longtest_cible_call_infra(self, a_blanc):
+        """Les arguments de call_infra.py : toutes les courses, une seule,
+        ou plusieurs choisies par leur numéro, puis combien à la fois.
+
+        [1], par défaut, rend toutes les courses ; chaque choix suivant,
+        une seule, par « --distro », « --scenario » et « --moteur »,
+        « --garder » s'ajoutant sur un oui explicite pour une vraie course ;
+        le dernier demande des numéros et rend « --courses
+        système:scénario[:moteur],... ». Pour plusieurs courses, la durée
+        totale estimée s'affiche pour chaque nombre de courses à la fois,
+        et « --paralleles N » s'ajoute pour N au-delà de 1 : le script
+        ramène lui-même N à ce que l'hôte porte. Rend None quand
+        l'opérateur renonce, ou quand le script manque ou ne se charge pas.
+        """
+        nom = "call_infra.py"
+        try:
+            module = self._longtest_module(nom)
+        except Exception as erreur:  # noqa: BLE001 - un script illisible
+            print(f"  ✗ {t('Cannot read the long test:')} {erreur}")
+            return None
+        if module is None:
+            print(f"  ✗ {t('Script not found:')} {LONGTEST_DIR}/{nom}")
+            return None
+        toutes = module.courses()
+        mesurees = module.durees_mesurees()
+        durees, _sources = module.durees_estimees(toutes, mesurees)
+        cibles = self._longtest_courses_call_infra(module, durees)
+        choix = self._longtest_choisir(
+            t("Which run?"),
+            [f"{t('All runs')} ({len(cibles)})"]
+            + [libelle for _a, libelle in cibles]
+            + [t("Several runs, chosen by number")],
+        )
+        if choix is None:
+            return None
+        if 1 <= choix <= len(cibles):
+            args = cibles[choix - 1][0]
+            if not a_blanc and self._is_yes(
+                input(t("Keep the VM after its verdict? (y/N): "))
+            ):
+                args += " --garder"
+            return args
+        if choix == 0:
+            retenues, args = toutes, ""
+        else:
+            rangs = self._longtest_numeros(len(cibles))
+            if rangs is None:
+                return None
+            retenues = [toutes[r - 2] for r in rangs]
+            if len(retenues) == 1:
+                return cibles[rangs[0] - 2][0]
+            args = "--courses " + ",".join(module.cle_course(*c) for c in retenues)
+        paralleles = self._longtest_paralleles(module, retenues, mesurees)
+        if paralleles is None:
+            return None
+        if paralleles > 1:
+            args = f"{args} --paralleles {paralleles}".strip()
+        return args
+
+    def _longtest_numeros(self, nombre):
+        """Les numéros des courses retenues, ceux de la question des
+        courses (2 à `nombre` + 1), dans l'ordre donné et sans doublon.
+
+        Séparés par des virgules ou des espaces ; une réponse qui en sort
+        repose la question, « 0 » rend None."""
+        dernier = nombre + 1
+        while True:
+            reponse = click.prompt(
+                t("Run numbers, separated by commas (0 = back)"), default="0"
+            ).strip()
+            if reponse == "0":
+                return None
+            morceaux = reponse.replace(",", " ").split()
+            if morceaux and all(
+                m.isdigit() and 2 <= int(m) <= dernier for m in morceaux
+            ):
+                return list(dict.fromkeys(int(m) for m in morceaux))
+            print(f"  {t('Numbers between 2 and')} {dernier}")
+
+    _LONGTEST_PLAFOND_HOTE = "At launch, the script lowers the number at once to what the host's RAM and disk can hold."
+
+    def _longtest_paralleles(self, module, retenues, mesurees):
+        """Combien de courses à la fois : la durée totale estimée pour
+        chaque nombre jusqu'à quatre, la source des durées, puis la
+        question, 1 par défaut. Rend None sur « 0 ».
+
+        Les totaux supposent que l'hôte porte N VM : le menu ne sonde pas
+        l'hôte, c'est le script qui ramène N à ce que la RAM et le disque
+        permettent, au lancement ; la ligne qui suit les totaux le dit."""
+        plafond = min(len(retenues), 4)
+        print(f"\n{t('Estimated total duration:')}")
+        for n in range(1, plafond + 1):
+            _ordre, _durees, total, _source = module.estimation(retenues, n, mesurees)
+            print(f"  {n} {t('at once:')} ~{module.duree_lisible(total)}")
+        _durees, sources = module.durees_estimees(retenues, mesurees)
+        mesures = sum(1 for s in sources.values() if s == "rapport")
+        print(
+            f"  {t('Durations measured by previous reports:')} {mesures},"
+            f" {t('per-scenario constants:')} {len(sources) - mesures}"
+        )
+        print(f"  {t(self._LONGTEST_PLAFOND_HOTE)}")
+        while True:
+            reponse = click.prompt(t("Runs at once (0 = back)"), default="1").strip()
+            if reponse == "0":
+                return None
+            if reponse.isdigit() and int(reponse) >= 1:
+                return int(reponse)
+            print(t("Command not found !"))
 
     # Ce qui ne crée aucune machine : un plan, un rapport, une liste. Ces
     # commandes-là ne méritent pas de question — une invite qu'on apprend à
@@ -233,6 +349,13 @@ class LongTestMenuMixin:
                 return (
                     "This destroys the machines of this test and their disks, stops its local Odoo servers and drops its call_infra_odoo_* databases.",
                     "Destroy the machines and databases of this test?",
+                )
+            # « --courses » et « --paralleles » ne viennent du menu qu'avec
+            # plusieurs courses.
+            if "--courses" in (args or "") or "--paralleles" in (args or ""):
+                return (
+                    "This creates one VM per chosen run, several at once when asked, and installs coturn and ntfy on each; the odoo and migration runs also create throwaway Odoo databases on this machine.",
+                    "Run the call infrastructure test for these runs?",
                 )
             # « --scenario » ne vient du menu qu'avec une seule course.
             if "--scenario" in (args or ""):
@@ -433,8 +556,9 @@ class LongTestMenuMixin:
         }
         # L'infrastructure d'appel : des VM Debian et Arch jetables, une par
         # scénario, système et moteur de conteneurs, ni profondeur ni hôte
-        # de départ. 22 et 23, après la synchro mobile. La course est
-        # demandée d'abord : toutes, par défaut, ou une seule.
+        # de départ. 22 et 23, après la synchro mobile. Les courses sont
+        # demandées d'abord : toutes, par défaut, une seule ou plusieurs,
+        # puis combien à la fois.
         call_infra = {
             "22": "--dry-run",
             "23": "",
@@ -479,12 +603,8 @@ class LongTestMenuMixin:
                 self._longtest_run("mobile_sync.py", mobile_sync[status])
                 continue
             if status in call_infra:
-                cible = self._longtest_cible(
-                    "call_infra.py",
-                    call_infra[status] == "--dry-run",
-                    t("Which run?"),
-                    "All runs, one after another",
-                    self._longtest_courses_call_infra,
+                cible = self._longtest_cible_call_infra(
+                    call_infra[status] == "--dry-run"
                 )
                 if cible is not None:
                     self._longtest_run(
