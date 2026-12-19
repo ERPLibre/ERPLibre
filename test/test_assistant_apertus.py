@@ -70,6 +70,12 @@ ORDRE = [
 ]
 
 
+def etape_de(liste, cle):
+    """L'étape `cle` d'une liste, quel que soit son rang."""
+    (etape,) = [e for e in liste if e.cle == cle]
+    return etape
+
+
 def toutes_les_commandes():
     """Chaque chaîne de shell que les deux générateurs savent produire.
 
@@ -895,7 +901,7 @@ class LeMoteurVllm(unittest.TestCase):
     chaque faux note ses arguments dans un fichier que le test relit.
     """
 
-    OUTILS = ("sh", "grep", "head", "sort", "seq", "cat", "tail")
+    OUTILS = ("sh", "grep", "head", "sort", "seq", "cat", "tail", "id")
 
     def setUp(self):
         self.racine = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -908,14 +914,28 @@ class LeMoteurVllm(unittest.TestCase):
         self.vivant = self.racine / "vivant"
         for nom in self.OUTILS:
             (self.bin / nom).symlink_to(shutil.which(nom))
+        # Le faux curl sert `catalogue-<port>` s'il existe, `catalogue`
+        # sinon, et refuse la connexion (code 7) quand aucun n'existe.
         self._faux(
             self.bin,
             "curl",
             f'echo "curl $*" >> {self.traces}\n'
+            'for a in "$@"; do case "$a" in *127.0.0.1:*) u=$a;; esac; done\n'
+            "p=${u#*127.0.0.1:}; p=${p%%/*}\n"
+            f"[ -f {self.racine}/catalogue-$p ] && exec cat {self.racine}/catalogue-$p\n"
             f"[ -f {self.catalogue} ] || exit 7\ncat {self.catalogue}",
         )
+        # Le faux pgrep trouve un processus quand `vivant` existe, ou quand
+        # son motif nomme le port écrit dans `vivant-port`.
+        self.vivant_port = self.racine / "vivant-port"
         self._faux(
-            self.bin, "pgrep", f'echo "pgrep $*" >> {self.traces}\n[ -f {self.vivant} ]'
+            self.bin,
+            "pgrep",
+            f'echo "pgrep $*" >> {self.traces}\n'
+            f"[ -f {self.vivant} ] && exit 0\n"
+            f"[ -f {self.vivant_port} ] || exit 1\n"
+            f'case "$*" in *"--port $(cat {self.vivant_port})("*) exit 0;; esac\n'
+            "exit 1",
         )
         self._faux(self.bin, "nohup", '"$@"')
         self._faux(self.bin, "sleep", "exit 0")
@@ -967,11 +987,117 @@ class LeMoteurVllm(unittest.TestCase):
                 return e
         self.fail(f"étape {cle} absente")
 
-    def _servir(self, *ids):
-        self.catalogue.write_text(
+    def _servir(self, *ids, port=None):
+        fichier = self.racine / f"catalogue-{port}" if port else self.catalogue
+        fichier.write_text(
             json.dumps({"object": "list", "data": [{"id": i} for i in ids]}),
             encoding="utf-8",
         )
+
+    def test_la_sonde_prend_le_premier_port_libre(self):
+        """Deux ports tenus par d'autres modèles : le troisième est pris."""
+        self._servir("modele-invente/autre", port=8000)
+        self._servir("modele-invente/encore", port=8001)
+        code, sortie = self._lance(apertus.sonde_port("vllm", "8b-q4"))
+        self.assertEqual(0, code, sortie)
+        self.assertEqual(8002, apertus.port_lu("vllm", sortie))
+
+    def test_la_sonde_reprend_notre_serveur_sans_le_doubler(self):
+        """Notre serveur de ce modèle tourne sur 8003 et charge encore : la
+        sonde le reprend là, même si 8000 est libre."""
+        self.vivant_port.write_text("8003", encoding="utf-8")
+        code, sortie = self._lance(apertus.sonde_port("vllm", "8b-q4"))
+        self.assertEqual(0, code, sortie)
+        self.assertEqual(8003, apertus.port_lu("vllm", sortie))
+        self.assertIn(f"{apertus.MARQUE_REPRIS}: 8003", sortie)
+
+    def test_la_sonde_reprend_le_meme_modele_deja_servi(self):
+        self._servir("modele-invente/autre", port=8000)
+        self._servir(self.ref, port=8001)
+        code, sortie = self._lance(apertus.sonde_port("vllm", "8b-q4"))
+        self.assertEqual(8001, apertus.port_lu("vllm", sortie))
+        self.assertIn(f"{apertus.MARQUE_REPRIS}: 8001", sortie)
+
+    def test_un_port_libre_ne_porte_pas_la_marque_de_reprise(self):
+        self._servir("modele-invente/autre", port=8000)
+        code, sortie = self._lance(apertus.sonde_port("vllm", "8b-q4"))
+        self.assertEqual(8001, apertus.port_lu("vllm", sortie))
+        self.assertNotIn(apertus.MARQUE_REPRIS, sortie)
+
+    def test_la_sonde_ne_cherche_que_les_processus_du_compte(self):
+        """Sur un hôte partagé, le vLLM d'un autre utilisateur, à la même
+        ligne de commande, n'est pas le nôtre : la sonde, le service et
+        l'attente ne cherchent que les processus de ce compte."""
+        self._vllm(self.maison / ".venv.vllm" / "bin")
+        self._lance(apertus.sonde_port("vllm", "8b-q4"))
+        self._lance(self._etape("service").commande)
+        self._lance(self._etape("tirer").commande)
+        appels = [x for x in self._traces().splitlines() if x.startswith("pgrep")]
+        self.assertTrue(appels)
+        for appel in appels:
+            self.assertTrue(appel.startswith(f"pgrep -u {os.getuid()} -f "), appel)
+
+    def test_sans_curl_la_sonde_le_dit_au_lieu_de_tout_croire_tenu(self):
+        """curl absent sortirait 127 sur chaque port : la sonde s'arrête
+        avant, en nommant l'outil."""
+        for outil in ("curl", "pgrep"):
+            with self.subTest(outil=outil):
+                (self.bin / outil).rename(self.racine / outil)
+                try:
+                    code, sortie = self._lance(apertus.sonde_port("vllm", "8b-q4"))
+                finally:
+                    (self.racine / outil).rename(self.bin / outil)
+                self.assertEqual(2, code, sortie)
+                self.assertIn(f"{apertus.MARQUE_OUTIL}: {outil}", sortie)
+                self.assertNotIn(apertus.MARQUE_AUCUN_PORT, sortie)
+                self.assertIsNone(apertus.port_lu("vllm", sortie))
+
+    def test_sans_port_libre_la_sonde_le_dit(self):
+        self._servir("modele-invente/autre")
+        code, sortie = self._lance(apertus.sonde_port("vllm", "8b-q4"))
+        self.assertEqual(1, code)
+        self.assertIn(apertus.MARQUE_AUCUN_PORT, sortie)
+        self.assertIsNone(apertus.port_lu("vllm", sortie))
+        self.assertEqual(apertus.PORTS_ESSAYES, self._traces().count("curl "))
+
+    def test_un_port_lu_hors_de_la_plage_est_refuse(self):
+        self.assertEqual(8005, apertus.port_lu("vllm", "bruit\n8005\n"))
+        self.assertIsNone(apertus.port_lu("vllm", "22\n"))
+        self.assertIsNone(apertus.port_lu("vllm", f"{8000 + apertus.PORTS_ESSAYES}"))
+        self.assertIsNone(apertus.port_lu("vllm", ""))
+
+    def test_le_port_retenu_traverse_toutes_les_etapes(self):
+        """Service, attente, écoute, réponse et arrêt visent le port noté."""
+        for moteur in ("vllm", "llamacpp", "mlx"):
+            with self.subTest(moteur=moteur):
+                liste = apertus.etapes(moteur, "8b-q4", CIBLE_LOCALE, port=8084)
+                for e in liste:
+                    if e.cle in ("service", "tirer", "ecouter", "repondre"):
+                        texte = e.commande + e.deja_fait
+                        if moteur == "mlx" and e.cle == "tirer":
+                            continue
+                        self.assertNotIn(
+                            f":{apertus.MOTEURS[moteur].port}/", texte, e.cle
+                        )
+                arret = apertus.desinstaller(moteur, "8b-q4", CIBLE_LOCALE, port=8084)
+                self.assertIn("--port 8084", etape_de(arret, "arret").commande)
+        service = self._etape_port("service", 8084)
+        self.assertIn("--port 8084 ", service.commande)
+        self.assertIn("127.0.0.1:8084/", service.deja_fait)
+
+    def test_un_moteur_sans_port_en_argument_garde_le_sien(self):
+        for moteur in ("ollama", "localai"):
+            with self.subTest(moteur=moteur):
+                self.assertEqual(
+                    apertus.etapes(moteur, "8b-q4", CIBLE_LOCALE),
+                    apertus.etapes(moteur, "8b-q4", CIBLE_LOCALE, port=8084),
+                )
+
+    def _etape_port(self, cle, port):
+        for e in apertus.etapes("vllm", "8b-q4", CIBLE_LOCALE, port=port):
+            if e.cle == cle:
+                return e
+        self.fail(f"étape {cle} absente")
 
     def test_la_presence_voit_l_environnement_du_depot(self):
         """`_installe_vllm` pose le moteur dans ~/.venv.vllm, qu'aucun shell
@@ -1086,6 +1212,99 @@ class LeMoteurVllm(unittest.TestCase):
                 self.assertNotEqual(moteur.binaire, motif)
                 self.assertIsNone(re.search(motif, "/usr/bin/ollama serve"))
                 self.assertIsNone(re.search(motif, arret))
+
+
+class LeMoteurLocalAI(unittest.TestCase):
+    """LocalAI garde son port : un autre serveur qui y répond n'est pas pris
+    pour lui. Faux `curl`, `nohup`, `local-ai` et `sleep` dans un bac à
+    sable ; `/readyz` ne répond que si le fichier `pret` existe, le
+    catalogue que si `catalogue` existe."""
+
+    def setUp(self):
+        self.racine = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.bin = self.racine / "bin"
+        self.bin.mkdir()
+        self.traces = self.racine / "traces"
+        self.catalogue = self.racine / "catalogue"
+        self.pret = self.racine / "pret"
+        for nom in ("sh", "grep", "head", "seq", "cat"):
+            (self.bin / nom).symlink_to(shutil.which(nom))
+        faux = {
+            "curl": (
+                f'echo "curl $*" >> {self.traces}\n'
+                'case "$*" in *readyz*)'
+                f" [ -f {self.pret} ] && exit 0; exit 22;; esac\n"
+                f"[ -f {self.catalogue} ] || exit 7\ncat {self.catalogue}"
+            ),
+            "local-ai": f'echo "local-ai $*" >> {self.traces}',
+            "nohup": '"$@"',
+            "sleep": "exit 0",
+        }
+        for nom, corps in faux.items():
+            script = self.bin / nom
+            script.write_text(f"#!/bin/sh\n{corps}\n", encoding="utf-8")
+            script.chmod(0o755)
+        self.liste = apertus.etapes("localai", "8b-q4", CIBLE_LOCALE)
+        self.ref = apertus.MODELES["8b-q4"].reference["localai"]
+
+    def _lance(self, commande):
+        fini = subprocess.run(
+            ["/bin/sh", "-c", commande],
+            env={"HOME": str(self.racine), "PATH": str(self.bin)},
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        return fini.returncode, fini.stdout + fini.stderr
+
+    def _traces(self, attendre=""):
+        """Les lignes notées par les faux. `attendre` : une trace qu'un
+        processus détaché doit encore écrire, attendue au plus deux secondes."""
+        import time
+
+        fin = time.monotonic() + 2
+        while True:
+            texte = (
+                self.traces.read_text(encoding="utf-8") if self.traces.exists() else ""
+            )
+            if not attendre or attendre in texte or time.monotonic() > fin:
+                return texte
+            time.sleep(0.05)
+
+    def _servir_apertus(self):
+        self.catalogue.write_text(
+            json.dumps({"data": [{"id": "Apertus-8B-Instruct-2509-Q4_K_M"}]}),
+            encoding="utf-8",
+        )
+
+    def test_un_autre_serveur_sur_le_port_n_est_pas_pris_pour_lui(self):
+        """llama.cpp sert déjà Apertus sur 8080 : le service refuse de
+        lancer LocalAI, l'attente s'arrête aussitôt, et rien n'atteste."""
+        self._servir_apertus()
+        service = etape_de(self.liste, "service")
+        tirer = etape_de(self.liste, "tirer")
+        self.assertNotEqual(0, self._lance(service.deja_fait)[0])
+        code, sortie = self._lance(service.commande)
+        self.assertEqual(1, code, sortie)
+        self.assertIn(f"{apertus.MARQUE_PORT_PRIS}: 8080, not {self.ref}", sortie)
+        self.assertNotIn("local-ai run", self._traces())
+        self.assertNotEqual(0, self._lance(tirer.deja_fait)[0])
+        code, sortie = self._lance(tirer.commande)
+        self.assertEqual(2, code, sortie)
+        self.assertIn(apertus.MARQUE_PORT_PRIS, sortie)
+
+    def test_un_port_libre_lance_localai(self):
+        code, sortie = self._lance(etape_de(self.liste, "service").commande)
+        self.assertEqual(0, code, sortie)
+        attendu = f"local-ai run {self.ref}"
+        self.assertIn(attendu, self._traces(attendre=attendu))
+
+    def test_localai_pret_qui_annonce_apertus_atteste(self):
+        self._servir_apertus()
+        self.pret.touch()
+        tirer = etape_de(self.liste, "tirer")
+        self.assertEqual(0, self._lance(tirer.deja_fait)[0])
+        self.assertEqual(0, self._lance(tirer.commande)[0])
 
 
 if __name__ == "__main__":

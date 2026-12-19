@@ -577,6 +577,14 @@ def _ere(texte: str) -> str:
     return "".join("\\" + c if c in ".[]()*+?{}|^$\\" else c for c in texte)
 
 
+# Les options de « pgrep » et « pkill » qui bornent la recherche aux
+# processus du compte courant. Sur un hôte partagé, le serveur d'un autre
+# utilisateur peut porter la même ligne de commande : il n'est pas le nôtre,
+# ni à reprendre, ni à attendre, ni à arrêter. Le shell de la cible étend
+# l'identifiant, d'où le « $( ) » laissé hors de toute citation simple.
+DU_COMPTE = '-u "$(id -u)"'
+
+
 def motif_service(moteur_cle: str, reference: str, port: int | None = None) -> str:
     """Le motif « pgrep -f » / « pkill -f » du service détaché d'un moteur
     autre qu'Ollama.
@@ -601,6 +609,81 @@ def motif_service(moteur_cle: str, reference: str, port: int | None = None) -> s
     if port is not None and MOTEURS[moteur_cle].port_au_lancement:
         texte += f".*--port {int(port)}( |$)"
     return f"[{texte[0]}]{texte[1:]}"
+
+
+# Combien de ports, à partir du port par défaut du moteur, l'installation
+# essaie avant de renoncer. Dix couvrent plusieurs serveurs voisins sans
+# balayer une plage qu'un autre service revendique.
+PORTS_ESSAYES = 10
+
+MARQUE_AUCUN_PORT = "apertus: no free port"
+# Imprimée par `sonde_port` avant le port d'un serveur qui sert DÉJÀ ce
+# modèle et qu'elle reprend : le port ne dit alors rien d'un conflit.
+MARQUE_REPRIS = "apertus: this model already serves on"
+# Imprimée par `sonde_port`, suivie du nom de l'outil, quand curl ou pgrep
+# manque sur la cible : sans eux, la sonde ne distingue pas un port libre
+# d'un port tenu.
+MARQUE_OUTIL = "apertus: probe tool missing"
+
+
+def sonde_port(moteur_cle: str, modele_cle: str) -> str:
+    """La commande qui imprime, sur la cible, le port où servir ce modèle.
+
+    Elle ne vaut que pour un moteur qui reçoit son port en argument. Deux
+    passes sur les `PORTS_ESSAYES` ports qui suivent le port par défaut. La
+    première cherche NOTRE serveur de ce modèle, par le motif borné de
+    `motif_service` : il est repris là où il tourne, jamais doublé. La
+    seconde prend le premier port qui refuse la connexion — curl sort alors
+    7 — ou, sous vLLM, qui sert déjà exactement ce modèle. Un port qui
+    répond autre chose est tenu par un autre serveur, et passé. Sans port
+    retenu, la commande imprime `MARQUE_AUCUN_PORT` et sort 1.
+
+    Un port repris porte `MARQUE_REPRIS` sur la ligne qui le précède ; un
+    port libre est imprimé seul. Sans curl ou sans pgrep, la commande
+    imprime `MARQUE_OUTIL` et l'outil, et sort 2 avant de rien sonder :
+    curl absent sortirait 127 partout, et la plage entière passerait pour
+    tenue.
+    """
+    moteur = MOTEURS[moteur_cle]
+    reference = MODELES[modele_cle].reference[moteur_cle]
+    premier, dernier = moteur.port, moteur.port + PORTS_ESSAYES - 1
+    plage = f"$(seq {premier} {dernier})"
+    meme = ""
+    if moteur_cle == "vllm":
+        cite = shlex.quote(f'"{reference}"')
+        meme = (
+            f'[ "$e" -eq 0 ] && printf "%s" "$c" | grep -qF {cite}'
+            f' && {{ echo "{MARQUE_REPRIS}: $p"; echo "$p"; exit 0; }}; '
+        )
+    script = (
+        "for o in curl pgrep; do command -v $o >/dev/null 2>&1"
+        f' || {{ echo "{MARQUE_OUTIL}: $o"; exit 2; }}; done; '
+        f"m={shlex.quote(motif_service(moteur_cle, reference))}; "
+        f"for p in {plage}; do "
+        f'pgrep {DU_COMPTE} -f -- "$m.*--port $p( |\\$)" >/dev/null 2>&1'
+        f' && {{ echo "{MARQUE_REPRIS}: $p"; echo "$p"; exit 0; }}; done; '
+        f"for p in {plage}; do "
+        f'c=$(curl -sS --max-time 3 "http://127.0.0.1:$p{moteur.chemin}/models"'
+        " 2>/dev/null); e=$?; "
+        '[ "$e" -eq 7 ] && { echo "$p"; exit 0; }; '
+        + meme
+        + f'done; echo "{MARQUE_AUCUN_PORT}: {premier}-{dernier}"; exit 1'
+    )
+    return "sh -c " + shlex.quote(script)
+
+
+def port_lu(moteur_cle: str, sortie: str) -> int | None:
+    """Le port qu'a imprimé `sonde_port`, ou None s'il n'est pas lisible ou
+    sort de la plage essayée."""
+    moteur = MOTEURS[moteur_cle]
+    for ligne in reversed((sortie or "").strip().splitlines()):
+        ligne = ligne.strip()
+        if ligne.isdigit():
+            port = int(ligne)
+            if moteur.port <= port < moteur.port + PORTS_ESSAYES:
+                return port
+            return None
+    return None
 
 
 def _catalogue(moteur: Moteur, port: int) -> str:
@@ -639,7 +722,7 @@ def _service_vllm(moteur: Moteur, modele: Modele, port: int) -> tuple[str, str]:
     script = (
         moteur.prefixe
         + f"m={shlex.quote(motif)}; "
-        + 'if pgrep -f -- "$m" >/dev/null 2>&1; then '
+        + f'if pgrep {DU_COMPTE} -f -- "$m" >/dev/null 2>&1; then '
         + f'echo "{MARQUE_CHARGE}: {port}"; exit 0; fi; '
         + f"if c=$({_catalogue(moteur, port)}); then "
         + f'echo "{MARQUE_PORT_PRIS}: {port}, not {reference}"; '
@@ -655,11 +738,13 @@ def _service_vllm(moteur: Moteur, modele: Modele, port: int) -> tuple[str, str]:
     )
 
 
-def _service(moteur: Moteur, modele: Modele) -> tuple[str, str]:
-    """La commande qui met le moteur à écouter, et son test de complétion.
+def _service(moteur: Moteur, modele: Modele, port: int) -> tuple[str, str]:
+    """La commande qui met le moteur à écouter sur `port`, et son test de
+    complétion.
 
     Ollama pose son propre service ; les trois autres se lancent détachés,
-    parce qu'aucun ne livre d'unité systemd prête à l'emploi.
+    parce qu'aucun ne livre d'unité systemd prête à l'emploi. `port` ne
+    change rien aux moteurs qui ne le reçoivent pas en argument.
     """
     contexte = contexte_utile(modele)
     reference = modele.reference[moteur.cle]
@@ -676,7 +761,7 @@ def _service(moteur: Moteur, modele: Modele) -> tuple[str, str]:
         # « <compte>/<dépôt>[:quant] » et refuse un nom de fichier accolé.
         lance = (
             f"llama serve -hf {shlex.quote(reference)}"
-            f" --port {moteur.port} --ctx-size {contexte} --jinja"
+            f" --port {port} --ctx-size {contexte} --jinja"
         )
         repli = lance.replace("llama serve", "llama-server", 1)
         interne = shlex.quote(f"{lance} || {repli}")
@@ -687,7 +772,7 @@ def _service(moteur: Moteur, modele: Modele) -> tuple[str, str]:
                 + f"nohup sh -c {interne}"
                 + ' >"$HOME/.apertus-llamacpp.log" 2>&1 & sleep 3'
             ),
-            f"curl -fsS http://127.0.0.1:{moteur.port}/health >/dev/null",
+            f"curl -fsS http://127.0.0.1:{port}/health >/dev/null",
         )
     if moteur.cle == "mlx":
         # Aucun plafond de contexte à passer : MLX n'alloue pas son cache
@@ -704,20 +789,29 @@ def _service(moteur: Moteur, modele: Modele) -> tuple[str, str]:
                     if modele.mlx_source
                     else shlex.quote(reference)
                 )
-                + f" --port {moteur.port}"
+                + f" --port {port}"
                 + ' >"$HOME/.apertus-mlx.log" 2>&1 & sleep 5'
             ),
-            f"curl -fsS http://127.0.0.1:{moteur.port}{moteur.chemin}/models"
-            " >/dev/null",
+            f"curl -fsS http://127.0.0.1:{port}{moteur.chemin}/models >/dev/null",
         )
     if moteur.cle == "localai":
+        # LocalAI garde son port : un serveur qui y répond déjà sans être
+        # LocalAI — le test de complétion, « /readyz », l'aurait reconnu —
+        # tient la place. Lancé quand même, LocalAI échouerait à écouter en
+        # arrière-plan, et l'attente puis les contrôles passeraient sur
+        # l'autre serveur.
         return (
-            "sh -c 'nohup local-ai run "
-            f"{shlex.quote(reference)} "
-            '>"$HOME/.apertus-localai.log" 2>&1 & sleep 3\'',
-            f"curl -fsS http://127.0.0.1:{moteur.port}/readyz >/dev/null",
+            "sh -c "
+            + shlex.quote(
+                f"if c=$({_catalogue(moteur, moteur.port)}); then "
+                f'echo "{MARQUE_PORT_PRIS}: {moteur.port}, not {reference}"; '
+                'printf "%s\\n" "$c" | head -c 2000; echo; exit 1; fi; '
+                f"nohup local-ai run {shlex.quote(reference)}"
+                ' >"$HOME/.apertus-localai.log" 2>&1 & sleep 3'
+            ),
+            _pret_localai(moteur),
         )
-    return _service_vllm(moteur, modele, moteur.port)
+    return _service_vllm(moteur, modele, port)
 
 
 # Nombre de sondes d'attente et délai entre deux, pour un moteur qui tire le
@@ -733,7 +827,17 @@ ATTENTE_SONDES = 120
 ATTENTE_DELAI = 5
 
 
-def _tirer(moteur: Moteur, modele: Modele) -> tuple[str, str]:
+def _pret_localai(moteur: Moteur) -> str:
+    """Le test qui répond 0 quand LocalAI lui-même écoute sur son port.
+
+    « /readyz » est propre à LocalAI : llama.cpp, MLX et vLLM ne servent pas
+    ce chemin, si bien qu'un autre serveur sur le même port ne passe pas pour
+    lui.
+    """
+    return f"curl -fsS http://127.0.0.1:{moteur.port}/readyz >/dev/null 2>&1"
+
+
+def _tirer(moteur: Moteur, modele: Modele, port: int) -> tuple[str, str]:
     """La commande qui rapatrie les poids, et son test de complétion.
 
     Seul Ollama sépare le téléchargement du service. Les trois autres tirent
@@ -779,9 +883,11 @@ def _tirer(moteur: Moteur, modele: Modele) -> tuple[str, str]:
             ),
         )
     if moteur.cle == "vllm":
-        return _tirer_vllm(moteur, modele, moteur.port)
+        return _tirer_vllm(moteur, modele, port)
+    if moteur.cle == "localai":
+        return _tirer_localai(moteur, modele)
     atteste = (
-        f"curl -fsS http://127.0.0.1:{moteur.port}{moteur.chemin}/models"
+        f"curl -fsS http://127.0.0.1:{port}{moteur.chemin}/models"
         " 2>/dev/null | grep -qi apertus"
     )
     attente = (
@@ -789,6 +895,32 @@ def _tirer(moteur: Moteur, modele: Modele) -> tuple[str, str]:
         f"{atteste} && exit 0; sleep {ATTENTE_DELAI}; done; exit 1"
     )
     return ("sh -c " + shlex.quote(attente), "sh -c " + shlex.quote(atteste))
+
+
+def _tirer_localai(moteur: Moteur, modele: Modele) -> tuple[str, str]:
+    """L'attente de LocalAI, qui n'atteste que LocalAI.
+
+    Un catalogue qui annonce Apertus ne suffit pas : llama.cpp ou MLX
+    peuvent servir Apertus sur le même port. Le catalogue ne compte que
+    lorsque « /readyz » répond aussi. Un port qui sert un catalogue sans
+    « /readyz » est tenu par un autre serveur : l'attente sort 2 sous
+    `MARQUE_PORT_PRIS` au lieu de patienter dix minutes.
+    """
+    reference = modele.reference[moteur.cle]
+    pret = _pret_localai(moteur)
+    annonce = f"{_catalogue(moteur, moteur.port)} | grep -qi apertus"
+    attente = (
+        f"for _ in $(seq 1 {ATTENTE_SONDES}); do "
+        f"if {pret}; then {annonce} && exit 0; "
+        f"elif c=$({_catalogue(moteur, moteur.port)}); then "
+        f'echo "{MARQUE_PORT_PRIS}: {moteur.port}, not {reference}"; '
+        'printf "%s\\n" "$c" | head -c 2000; echo; exit 2; fi; '
+        f"sleep {ATTENTE_DELAI}; done; exit 1"
+    )
+    return (
+        "sh -c " + shlex.quote(attente),
+        "sh -c " + shlex.quote(f"{pret} && {annonce}"),
+    )
 
 
 def _tirer_vllm(moteur: Moteur, modele: Modele, port: int) -> tuple[str, str]:
@@ -813,7 +945,7 @@ def _tirer_vllm(moteur: Moteur, modele: Modele, port: int) -> tuple[str, str]:
         f'echo "{MARQUE_PORT_PRIS}: {port}, not {reference}"; '
         'printf "%s\\n" "$c" | head -c 2000; echo; exit 2; fi; '
         "if command -v pgrep >/dev/null 2>&1"
-        ' && ! pgrep -f -- "$m" >/dev/null 2>&1; then '
+        f' && ! pgrep {DU_COMPTE} -f -- "$m" >/dev/null 2>&1; then '
         f'echo "{MARQUE_MORT}: {port}"; '
         'tail -n 20 "$HOME/.apertus-vllm.log" 2>/dev/null; exit 3; fi; '
         f"sleep {ATTENTE_DELAI}; done; exit 1"
@@ -863,19 +995,33 @@ def _service_et_modele(
     return [service, modele_pret]
 
 
-def etapes(moteur_cle: str, modele_cle: str, cible: dict) -> list[Etape]:
+def port_effectif(moteur_cle: str, port: int | None = None) -> int:
+    """Le port où le moteur écoute : `port` s'il le reçoit en argument et
+    qu'il est donné, son port par défaut sinon."""
+    moteur = MOTEURS[moteur_cle]
+    if port is None or not moteur.port_au_lancement:
+        return moteur.port
+    return int(port)
+
+
+def etapes(
+    moteur_cle: str, modele_cle: str, cible: dict, port: int | None = None
+) -> list[Etape]:
     """Les étapes ordonnées d'une installation, prêtes à lancer.
 
     La vérification de version précède le téléchargement : c'est la seule
-    contrainte d'ordre que le reste du code doit préserver.
+    contrainte d'ordre que le reste du code doit préserver. `port` est celui
+    que `sonde_port` a retenu sur la cible ; absent, le port par défaut du
+    moteur.
     """
     moteur = MOTEURS[moteur_cle]
     modele = MODELES[modele_cle]
     reference = modele.reference[moteur.cle]
     requis = place_requise(modele, moteur.cle)
-    service_cmd, service_fait = _service(moteur, modele)
-    tirer_cmd, tirer_fait = _tirer(moteur, modele)
-    racine = f"http://127.0.0.1:{moteur.port}{moteur.chemin}"
+    port = port_effectif(moteur_cle, port)
+    service_cmd, service_fait = _service(moteur, modele, port)
+    tirer_cmd, tirer_fait = _tirer(moteur, modele, port)
+    racine = f"http://127.0.0.1:{port}{moteur.chemin}"
 
     brutes = [
         Etape(
@@ -971,8 +1117,14 @@ def etapes(moteur_cle: str, modele_cle: str, cible: dict) -> list[Etape]:
     ]
 
 
-def desinstaller(moteur_cle: str, modele_cle: str, cible: dict) -> list[Etape]:
+def desinstaller(
+    moteur_cle: str, modele_cle: str, cible: dict, port: int | None = None
+) -> list[Etape]:
     """Les étapes qui défont l'installation : le modèle, puis le service.
+
+    `port` est celui que l'installation a retenu ; absent, le port par
+    défaut du moteur, le seul qu'une installation sans port noté a pu
+    prendre.
 
     L'ordre est imposé : « ollama rm » parle au démon et échoue quand il est
     arrêté. L'étape n'étant pas critique, l'ordre inverse laisserait les
@@ -992,7 +1144,7 @@ def desinstaller(moteur_cle: str, modele_cle: str, cible: dict) -> list[Etape]:
         # arrêterait tous les serveurs du moteur, et « llama » arrêterait
         # aussi Ollama.
         retrait = "true"
-        motif = motif_service(moteur.cle, reference, moteur.port)
+        motif = motif_service(moteur.cle, reference, port_effectif(moteur_cle, port))
         arret = f"pkill -f -- {shlex.quote(motif)} || true"
     return [
         Etape(

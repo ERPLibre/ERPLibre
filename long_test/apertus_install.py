@@ -478,7 +478,12 @@ def plan_defaire(rapport):
     cible = cible_de(rapport.get("hote") or "")
     etapes = rapport.get("etapes") or {}
     avant = rapport.get("avant") or {}
-    service_de = {e.cle: e for e in apt.etapes(moteur_cle, rapport["modele"], cible)}
+    # Le port que la course a retenu ; un rapport qui n'en note pas vient
+    # d'une course qui servait sur le port par défaut.
+    port = rapport.get("port") if type(rapport.get("port")) is int else None
+    service_de = {
+        e.cle: e for e in apt.etapes(moteur_cle, rapport["modele"], cible, port=port)
+    }
     gestes, gardes = [], []
 
     paquet = etapes.get("paquet")
@@ -537,8 +542,12 @@ def plan_defaire(rapport):
         if moteur_cle == "ollama":
             arret = "sudo -n systemctl stop ollama 2>/dev/null || pkill -x ollama"
         else:
-            motif = apt.motif_service(moteur_cle, reference, moteur.port)
-            arret = f"pkill -f -- {shlex.quote(motif)}"
+            motif = apt.motif_service(
+                moteur_cle, reference, apt.port_effectif(moteur_cle, port)
+            )
+            # Le compte courant seulement : le serveur d'un autre
+            # utilisateur, à la même ligne de commande, n'est pas le nôtre.
+            arret = f"pkill {apt.DU_COMPTE} -f -- {shlex.quote(motif)}"
         gestes.append(
             Defaire(
                 sorte="service",
@@ -785,6 +794,34 @@ def juger(reponses, modele, lieu=""):
     return 1
 
 
+def choisir_port(cible, moteur_cle, modele_cle):
+    """Le port où servir sur la cible, par la sonde de `apertus`.
+
+    Celui d'un serveur de ce modèle déjà lancé par nous, sinon le premier
+    port libre à partir du port par défaut. None, après l'avoir dit, quand
+    aucun port de la plage n'est libre. Une sonde qui ne répond pas rend le
+    port par défaut : la première étape dira que la cible manque. Une sonde
+    à qui manque curl ou pgrep le rend aussi, après avoir nommé l'outil.
+    """
+    moteur = apt.MOTEURS[moteur_cle]
+    if not moteur.port_au_lancement:
+        return moteur.port
+    code, sortie = lance(
+        apt.enrobe(cible, apt.sonde_port(moteur_cle, modele_cle)),
+        montrer=False,
+        delai=DELAI_SONDE,
+    )
+    port = apt.port_lu(moteur_cle, sortie) if code == 0 else None
+    if port is not None:
+        return port
+    if apt.MARQUE_AUCUN_PORT in sortie:
+        print(f"⛔ {sortie.strip()[-200:]}")
+        return None
+    if apt.MARQUE_OUTIL in sortie:
+        print(f"⚠️  {sortie.strip()[-200:]} ; port {moteur.port} sans sonde")
+    return moteur.port
+
+
 def principal(argv=None):
     vue = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     vue.add_argument("--hote", default="", help="destination ssh ; vide = ici")
@@ -808,11 +845,17 @@ def principal(argv=None):
     modele = apt.MODELES[args.modele]
     reference = modele.reference[args.moteur]
 
-    liste = apt.etapes(args.moteur, args.modele, cible)
+    # À blanc, rien ne part vers la cible : le port est celui par défaut.
+    port = (
+        moteur.port if args.dry_run else choisir_port(cible, args.moteur, args.modele)
+    )
+    if port is None:
+        return 1
+    liste = apt.etapes(args.moteur, args.modele, cible, port=port)
     print(f"🇨🇭 {cible['label']} — {moteur.nom} ({moteur.licence})")
     print(f"   {modele.nom} — {modele.taille / 1024**3:.1f} Go")
     print(f"   {reference}")
-    print(f"   contexte {apt.contexte_utile(modele)}")
+    print(f"   contexte {apt.contexte_utile(modele)}, port {port}")
     print()
     print(apt.plan_lisible(liste))
     if args.dry_run:
@@ -829,6 +872,7 @@ def principal(argv=None):
         "moteur": args.moteur,
         "modele": args.modele,
         "reference": reference,
+        "port": port,
         "avant": {},
         "etapes": {},
     }
@@ -861,7 +905,7 @@ def principal(argv=None):
         print(f"   défaire : ./long_test/{SCRIPT} --detruire")
         return 1
 
-    proc, racine, erreur = tunnel(args.hote, moteur.port)
+    proc, racine, erreur = tunnel(args.hote, port)
     if erreur:
         print(f"\n⛔ {erreur.strip()[:300]}")
         print("   rien n'a été sondé : le moteur distant n'a pas été joint.")

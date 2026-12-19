@@ -308,6 +308,9 @@ Command:
 machine of this host, or a host from your `~/.ssh/config`. A remote target is
 reached with `BatchMode` — the connection must already work without typing a
 password, or the menu would appear frozen while `ssh` waits for one.
+Choosing a target — and opening the menu, for the default one — adopts the
+engine and model the install journal records for it, so Install, its resume
+screen and Uninstall aim at what is really installed there.
 
 **[3] Engine** and **[4] Model** are the two choices of sections 3 and 4. Both
 suffixes show the current value in parentheses, so the screen always says what
@@ -357,6 +360,22 @@ Each step carries a completion test, so a second run skips what is already
 done. An engine already installed does not get reinstalled; weights already
 pulled do not get pulled again.
 
+**The port.** vLLM, llama.cpp and MLX take their port on their command line,
+so before printing the plan the menu probes the target over the same
+connection. Our own server of this model is reused on the port where it
+runs. Otherwise the first free port from the engine's default is taken —
+8000 to 8009 for vLLM, 8080 to 8089 for llama.cpp and MLX — and a port that
+answers with another model is skipped; with none free, nothing is run. A
+target without `curl` or `pgrep` cannot be probed: the menu says which tool
+is missing and keeps the default port. The
+port is recorded with the target in `~/.erplibre/apertus_install.json`, and
+**[6]**, **[7]** and **[8]** use it. Ollama and LocalAI keep their own port;
+LocalAI does not start when another server already answers on 8080, and its
+wait only accepts LocalAI itself, so an Apertus served there by llama.cpp is
+never taken for it. Looking for our own server only ever looks at the
+processes of your account: on a shared host, another user's server with the
+same command line is not yours.
+
 **If a step fails**, the run stops there, prints the step, its exit code and
 the tail of its output, and records the progress. Coming back into **[5]**
 then opens the resume screen instead of starting over:
@@ -387,7 +406,8 @@ went wrong last time.
 to keep it as the assistant's server — after which `Assistant › IA › LLM` talks to
 it like any other.
 
-**[8] Uninstall** removes the weights and stops the service; it does **not**
+**[8] Uninstall** removes the weights and stops the service recorded in the
+journal for that target, whatever the menu now shows; it does **not**
 remove the engine, which may well be serving other models. Because it is
 irreversible, it asks you to **retype the target's name in full** — a "yes" is
 given by reflex, retyping makes you look at which machine you are emptying.

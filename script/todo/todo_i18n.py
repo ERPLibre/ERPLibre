@@ -24378,6 +24378,26 @@ TRANSLATIONS = {
         "fr": "Cet hôte exige un mot de passe sudo interactif.",
         "en": "This host needs an interactive sudo password.",
     },
+    "The interrupted install on this target used %s and %s; this one starts over.": {
+        "fr": "L'installation interrompue sur cette cible utilisait %s et %s ; celle-ci repart du début.",
+        "en": "The interrupted install on this target used %s and %s; this one starts over.",
+    },
+    "Port %s is taken on this target; %s will listen on %s.": {
+        "fr": "Le port %s est pris sur cette cible ; %s écoutera sur %s.",
+        "en": "Port %s is taken on this target; %s will listen on %s.",
+    },
+    "No free port from %s to %s on this target.": {
+        "fr": "Aucun port libre de %s à %s sur cette cible.",
+        "en": "No free port from %s to %s on this target.",
+    },
+    "%s already serves this model on port %s; it is reused.": {
+        "fr": "%s sert déjà ce modèle sur le port %s ; il est repris.",
+        "en": "%s already serves this model on port %s; it is reused.",
+    },
+    "%s is missing on this target; the port is not probed, %s keeps %s.": {
+        "fr": "%s manque sur cette cible ; le port n'est pas sondé, %s garde le %s.",
+        "en": "%s is missing on this target; the port is not probed, %s keeps %s.",
+    },
     "Port %s already serves another model, not %s.": {
         "fr": "Le port %s sert déjà un autre modèle, et non %s.",
         "en": "Port %s already serves another model, not %s.",

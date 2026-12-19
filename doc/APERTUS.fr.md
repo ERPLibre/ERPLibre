@@ -327,7 +327,10 @@ Commande :
 virtuelle QEMU de cet hôte, ou un hôte de votre `~/.ssh/config`. Une cible
 distante est jointe en `BatchMode` — la connexion doit déjà fonctionner sans
 mot de passe à taper, sinon le menu paraîtrait figé pendant que `ssh` en
-attend un.
+attend un. Choisir une cible — et ouvrir le menu, pour celle par défaut —
+adopte le moteur et le modèle que le journal d'installation note pour elle :
+Installer, son écran de reprise et Désinstaller visent ce qui y est
+vraiment posé.
 
 **[3] Moteur** et **[4] Modèle** sont les deux choix des sections 3 et 4. Les
 deux suffixes montrent la valeur courante entre parenthèses : l'écran dit
@@ -378,6 +381,22 @@ Chaque étape porte un test de complétion : un deuxième passage saute ce qui
 est déjà fait. Un moteur déjà installé n'est pas réinstallé, des poids déjà
 tirés ne sont pas retirés.
 
+**Le port.** vLLM, llama.cpp et MLX reçoivent leur port sur leur ligne de
+commande : avant d'imprimer le plan, le menu sonde donc la cible par la même
+connexion. Notre propre serveur de ce modèle est repris sur le port où il
+tourne. Sinon, le premier port libre à partir de celui du moteur est pris —
+8000 à 8009 pour vLLM, 8080 à 8089 pour llama.cpp et MLX — et un port qui
+répond avec un autre modèle est passé ; si aucun n'est libre, rien n'est
+lancé. Une cible sans `curl` ou sans `pgrep` ne se sonde pas : le menu nomme
+l'outil qui manque et garde le port par défaut. Le port est noté avec la cible dans `~/.erplibre/apertus_install.json`,
+et **[6]**, **[7]** et **[8]** s'en servent. Ollama et LocalAI gardent leur
+port ; LocalAI ne démarre pas quand un autre serveur répond déjà sur 8080, et
+son attente n'accepte que LocalAI lui-même, si bien qu'un Apertus que
+llama.cpp y sert n'est jamais pris pour lui. La recherche de notre propre
+serveur ne regarde que les processus de votre compte : sur un hôte partagé,
+le serveur d'un autre utilisateur à la même ligne de commande n'est pas le
+vôtre.
+
 **Si une étape échoue**, la séquence s'arrête là, imprime l'étape, son code de
 retour et la fin de sa sortie, puis enregistre la progression. Revenir dans
 **[5]** ouvre alors l'écran de reprise au lieu de tout recommencer :
@@ -408,7 +427,8 @@ l'écran puisse encore montrer ce qui a cassé la dernière fois.
 propose de le retenir comme serveur de l'assistant — après quoi
 `Assistant › IA › LLM` lui parle comme à n'importe quel autre.
 
-**[8] Désinstaller** retire les poids et arrête le service ; il ne retire
+**[8] Désinstaller** retire les poids et arrête le service que le journal
+note pour cette cible, quoi que montre le menu ; il ne retire
 **pas** le moteur, qui sert peut-être d'autres modèles. Parce que c'est
 irréversible, il demande de **retaper le nom de la cible en entier** — un
 « oui » se donne par réflexe, le retaper oblige à regarder quelle machine on

@@ -26,6 +26,10 @@ laisse des tours qui n'ont jamais eu lieu — durée nulle, comptes absents — 
 milieu de vrais, et rien ne les distingue à la relecture. Les deux sont donc
 détournés vers un dossier temporaire pour TOUT le fichier, par `setUpModule` :
 un correctif posé dans chaque aide ne protège que les tests déjà écrits.
+
+Le journal d'installation d'Apertus suit le même chemin : le menu le LIT dès
+qu'il ouvre l'état d'Apertus, et le journal réel de qui lance la suite
+déciderait sinon du moteur et du port que les tests voient.
 """
 
 from __future__ import annotations
@@ -34,19 +38,24 @@ import ast
 import collections
 import os
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from script.todo import todo as todo_module
+from script.todo import todo_telemetry as _telemetrie
+from script.todo.assistant import apertus_state as _apertus_state
 from script.todo.assistant import mesure as _mesure
 from script.todo.assistant import sessions as _sessions
 from script.todo.todo_i18n import t
 
-# Les DEUX écrivains que la boucle de conversation nourrit, détournés pour
-# tout le fichier. Chacun vise le dossier personnel de qui lance la suite —
-# le journal des mesures et les séances gardées — et un test qui les
-# oublierait y laisserait des tours qui n'ont jamais eu lieu, au milieu de
-# vrais. Les détourner ICI couvre aussi les tests qu'on écrira demain, là où
-# un correctif par aide ne couvre que ceux d'aujourd'hui.
+# Les écrivains que ces menus nourrissent, détournés pour tout le fichier.
+# Chacun vise le dossier personnel de qui lance la suite — le journal des
+# mesures, les séances gardées, l'état de l'installation d'Apertus et les
+# compteurs de navigation que chaque menu affiché incrémente — et un test
+# qui les oublierait y laisserait des tours ou des visites qui n'ont jamais
+# eu lieu, au milieu de vrais. Les détourner ICI couvre aussi les tests
+# qu'on écrira demain, là où un correctif par aide ne couvre que ceux
+# d'aujourd'hui.
 _ECRIVAINS = []
 
 
@@ -62,9 +71,15 @@ def setUpModule():
         mesure, racine=racine
     )
     _mesure.__dict__["_vrai_ecrire"] = _ECRIVAINS[2]
+    _ECRIVAINS.append(_apertus_state._path)
+    _apertus_state._path = lambda: Path(racine) / "apertus_install.json"
+    _ECRIVAINS.append(_telemetrie._path)
+    _telemetrie._path = lambda: Path(racine) / "todo_telemetry.json"
 
 
 def tearDownModule():
+    _telemetrie._path = _ECRIVAINS[4]
+    _apertus_state._path = _ECRIVAINS[3]
     _mesure.ecrire = _ECRIVAINS[2]
     _sessions.BASE = _ECRIVAINS[1]
     _ECRIVAINS[0].cleanup()
@@ -113,6 +128,19 @@ def cles_de_traduction(chemin):
                 if valeur is not None:
                     cles.add(valeur)
     return cles
+
+
+class LesEcrivainsSontDetournes(unittest.TestCase):
+    """Chaque écrivain que setUpModule détourne vise bien le dossier
+    temporaire du fichier, et non le dossier personnel de qui lance la
+    suite."""
+
+    def test_les_compteurs_de_navigation_vont_dans_le_dossier_du_fichier(self):
+        """TODO._prompt_header appelle todo_telemetry.record() à chaque menu
+        affiché : sans détournement, chaque passage de la suite ajouterait
+        ses menus aux statistiques réelles de l'utilisateur."""
+        racine = Path(_ECRIVAINS[0].name)
+        self.assertEqual(racine, _telemetrie._path().parent)
 
 
 class Cablage(unittest.TestCase):
@@ -3844,6 +3872,257 @@ class InstallerUnHarnaisDepuisIA(unittest.TestCase):
 
         _, poses = self._sous_menu([str(len(reg.HARNAIS) + 1), "x", "0"])
         self.assertEqual([], poses)
+
+
+class LePortDApertus(unittest.TestCase):
+    """Le port que l'installation retient et note, puis que la vérification,
+    la conversation et la désinstallation relisent. Rien ne part vers une
+    cible : le lanceur de commandes est remplacé, et le journal vit dans le
+    dossier temporaire du module."""
+
+    def setUp(self):
+        from script.todo.todo import TODO
+
+        _apertus_state._path().unlink(missing_ok=True)
+        self.addCleanup(_apertus_state._path().unlink, missing_ok=True)
+        self.todo = TODO()
+        self.state = self.todo._apertus_state()
+        self.state["moteur"], self.state["modele"] = "vllm", "8b-q4"
+
+    def _sonde(self, code, lignes):
+        import io
+        from contextlib import redirect_stdout
+
+        sortie = io.StringIO()
+        with (
+            patch.object(
+                self.todo.execute,
+                "exec_command_live",
+                return_value=(code, lignes),
+            ) as lanceur,
+            redirect_stdout(sortie),
+        ):
+            port = self.todo._apertus_choisir_port("vllm", "8b-q4", self.state["cible"])
+        self.lanceur = lanceur
+        return port, sortie.getvalue()
+
+    def test_le_port_note_est_relu_pour_le_meme_moteur(self):
+        _apertus_state.commencer("local", "vllm", "8b-q4", 9, port=8003)
+        self.assertEqual(8003, self.todo._apertus_port())
+
+    def test_un_journal_d_un_autre_moteur_rend_le_port_par_defaut(self):
+        _apertus_state.commencer("local", "llamacpp", "8b-q4", 9, port=8083)
+        self.assertEqual(8000, self.todo._apertus_port())
+
+    def test_un_journal_sans_port_rend_le_port_par_defaut(self):
+        _apertus_state.commencer("local", "vllm", "8b-q4", 9)
+        self.assertEqual(8000, self.todo._apertus_port())
+
+    def test_la_sonde_retient_un_port_libre_et_le_dit(self):
+        port, sortie = self._sonde(0, ["8002"])
+        self.assertEqual(8002, port)
+        self.assertIn(
+            t("Port %s is taken on this target; %s will listen on %s.")
+            % (8000, "vLLM", 8002),
+            sortie,
+        )
+        self.assertIn("seq 8000", self.lanceur.call_args.args[0])
+
+    def test_notre_serveur_repris_n_est_pas_dit_port_pris(self):
+        """8000 est libre, notre serveur tourne sur 8003 : il est repris, et
+        rien n'annonce un conflit sur 8000."""
+        from script.todo.assistant import apertus as apt
+
+        port, sortie = self._sonde(0, [f"{apt.MARQUE_REPRIS}: 8003", "8003"])
+        self.assertEqual(8003, port)
+        self.assertIn(
+            t("%s already serves this model on port %s; it is reused.")
+            % ("vLLM", 8003),
+            sortie,
+        )
+        self.assertNotIn(
+            t("Port %s is taken on this target; %s will listen on %s.")
+            % (8000, "vLLM", 8003),
+            sortie,
+        )
+
+    def test_un_outil_manquant_garde_le_port_par_defaut_et_le_dit(self):
+        from script.todo.assistant import apertus as apt
+
+        port, sortie = self._sonde(2, [f"{apt.MARQUE_OUTIL}: curl"])
+        self.assertEqual(8000, port)
+        self.assertIn(
+            t("%s is missing on this target; the port is not probed, %s keeps %s.")
+            % ("curl", "vLLM", 8000),
+            sortie,
+        )
+
+    def test_sans_port_libre_l_installation_s_arrete(self):
+        port, sortie = self._sonde(1, ["apertus: no free port: 8000-8009"])
+        self.assertIsNone(port)
+        self.assertIn(
+            t("No free port from %s to %s on this target.") % (8000, 8009), sortie
+        )
+
+    def test_une_sonde_muette_rend_le_port_par_defaut(self):
+        port, _sortie = self._sonde(255, [])
+        self.assertEqual(8000, port)
+
+    def test_un_moteur_sans_port_en_argument_ne_sonde_rien(self):
+        with patch.object(self.todo.execute, "exec_command_live") as lanceur:
+            port = self.todo._apertus_choisir_port(
+                "ollama", "8b-q4", self.state["cible"]
+            )
+        self.assertEqual(11434, port)
+        lanceur.assert_not_called()
+
+    def test_la_desinstallation_vise_le_port_note(self):
+        _apertus_state.commencer("local", "vllm", "8b-q4", 9, port=8004)
+        lances = []
+        with (
+            patch.object(
+                self.todo.execute,
+                "exec_command_live",
+                side_effect=lambda commande, **kw: lances.append(commande),
+            ),
+            patch("click.prompt", return_value=self.state["cible"]["label"]),
+            patch("builtins.print"),
+        ):
+            self.todo._apertus_desinstaller()
+        arrets = [c for c in lances if "pkill" in c]
+        self.assertEqual(1, len(arrets))
+        self.assertIn("--port 8004", arrets[0])
+
+    def test_l_installation_note_le_port_retenu(self):
+        lances = []
+
+        def lancer(commande, **kw):
+            lances.append(commande)
+            if "seq 8000" in commande:
+                return 0, ["8001"]
+            # Les tests de complétion échouent : chaque étape se joue.
+            if "command -v" in commande or "grep -qF" in commande:
+                return 1, []
+            return 0, []
+
+        with (
+            patch.object(self.todo.execute, "exec_command_live", side_effect=lancer),
+            patch("click.prompt", return_value="o"),
+            patch.object(type(self.todo), "_apertus_ask_ui", return_value="cli"),
+            patch.object(type(self.todo), "_apertus_verifier"),
+            patch("builtins.print"),
+        ):
+            self.todo._apertus_installer()
+        self.assertEqual(8001, _apertus_state.lire("local").get("port"))
+        service = [c for c in lances if "nohup vllm" in c]
+        self.assertEqual(1, len(service))
+        self.assertIn("--port 8001 ", service[0])
+
+
+class LeJournalFaitFoi(unittest.TestCase):
+    """Le journal d'installation dit ce qui a été POSÉ sur une cible ; la
+    session ne dit que ce que le menu propose. Installer, reprendre et
+    désinstaller suivent le journal. Rien ne part vers une cible."""
+
+    def setUp(self):
+        _apertus_state._path().unlink(missing_ok=True)
+        self.addCleanup(_apertus_state._path().unlink, missing_ok=True)
+
+    def _todo(self):
+        from script.todo.todo import TODO
+
+        return TODO()
+
+    def test_la_session_adopte_le_journal_a_son_ouverture(self):
+        _apertus_state.commencer("local", "vllm", "mini-1.5b", 9)
+        state = self._todo()._apertus_state()
+        self.assertEqual(("vllm", "mini-1.5b"), (state["moteur"], state["modele"]))
+
+    def test_un_journal_aux_cles_inconnues_laisse_la_session(self):
+        from script.todo.assistant import apertus as apt
+
+        _apertus_state.commencer("local", "moteur-invente", "8b-q4", 9)
+        state = self._todo()._apertus_state()
+        self.assertEqual(
+            (apt.MOTEUR_DEFAUT, apt.MODELE_DEFAUT), (state["moteur"], state["modele"])
+        )
+
+    def test_choisir_une_cible_adopte_son_journal(self):
+        from script.todo.assistant import discover as llm_disc
+
+        _apertus_state.commencer("atelier.invalid", "llamacpp", "70b-q4", 9)
+        todo = self._todo()
+        reponses = ["2", "atelier.invalid"]
+        with (
+            patch.object(llm_disc, "qemu_hosts", return_value=[]),
+            patch.object(llm_disc, "ssh_hosts", return_value=[]),
+            patch("click.prompt", side_effect=lambda *a, **kw: reponses.pop(0)),
+            patch("builtins.print"),
+        ):
+            todo._apertus_cible()
+        state = todo._apertus_state()
+        self.assertEqual("atelier.invalid", state["cible"]["destination"])
+        self.assertEqual(("llamacpp", "70b-q4"), (state["moteur"], state["modele"]))
+
+    def test_la_desinstallation_suit_le_journal_et_non_la_session(self):
+        from script.todo.assistant import apertus as apt
+
+        _apertus_state.commencer("local", "vllm", "8b-q4", 9, port=8004)
+        todo = self._todo()
+        state = todo._apertus_state()
+        state["moteur"], state["modele"] = "ollama", "mini-0.5b"
+        lances = []
+        with (
+            patch.object(
+                todo.execute,
+                "exec_command_live",
+                side_effect=lambda commande, **kw: lances.append(commande),
+            ),
+            patch("click.prompt", return_value=state["cible"]["label"]),
+            patch("builtins.print"),
+        ):
+            todo._apertus_desinstaller()
+        self.assertEqual(2, len(lances))
+        self.assertFalse([c for c in lances if "ollama" in c], lances)
+        ref = apt.MODELES["8b-q4"].reference["vllm"]
+        motif = apt.motif_service("vllm", ref, 8004)
+        self.assertIn(motif, lances[1])
+
+    def test_une_reprise_d_un_autre_moteur_repart_du_debut(self):
+        """Le rang noté pour vLLM ne désigne pas la même étape sous Ollama :
+        l'écran de reprise ne s'ouvre pas, et la tentative repart à neuf."""
+        import io
+        from contextlib import redirect_stdout
+
+        from script.todo.todo import TODO
+
+        _apertus_state.commencer("local", "vllm", "8b-q4", 9, port=8001)
+        _apertus_state.avancer("local", 4)
+        _apertus_state.noter_echec("local", "version", "version", 1, "trop ancien")
+        todo = self._todo()
+        state = todo._apertus_state()
+        state["moteur"], state["modele"] = "ollama", "mini-0.5b"
+        sortie = io.StringIO()
+        with (
+            patch.object(
+                todo.execute, "exec_command_live", return_value=(0, [])
+            ) as lanceur,
+            patch.object(TODO, "_apertus_reprise") as reprise,
+            patch("click.prompt", return_value="n"),
+            redirect_stdout(sortie),
+        ):
+            todo._apertus_installer()
+        reprise.assert_not_called()
+        lanceur.assert_not_called()
+        self.assertIn(
+            t(
+                "The interrupted install on this target used %s and %s;"
+                " this one starts over."
+            )
+            % ("vllm", "8b-q4"),
+            sortie.getvalue(),
+        )
+        self.assertIn("1. atteindre", sortie.getvalue())
 
 
 class LeDiagnosticApertus(unittest.TestCase):
