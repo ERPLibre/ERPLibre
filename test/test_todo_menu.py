@@ -458,6 +458,39 @@ class TestLArbreDesMenus(unittest.TestCase):
         for feuille in autres["children"]:
             self.assertIsNone(feuille["method"])
 
+    def test_the_llm_leaves_carry_their_own_label(self):
+        # Une entrée dont le libellé est une variable ou « self.m() »
+        # disparaissait de la liste : les suivantes glissaient d'un cran, et
+        # « Search for a server… » nommait la feuille du catalogue gpt.
+        llm = self._noeud("LLM")
+        self.assertIsNotNone(llm, "menu LLM absent de l'arbre")
+        par_methode = {
+            e.get("method"): e["label"] for e in llm["children"] if not e["is_menu"]
+        }
+        self.assertEqual("gpt tools", par_methode["_llm_gpt_catalogue"])
+        self.assertEqual("Server card", par_methode["_llm_server_card"])
+
+    def test_an_unreadable_label_keeps_its_rank(self):
+        import ast
+
+        from script.todo.todo_telemetry import _choice_entries
+
+        source = (
+            "def menu(self):\n"
+            "    parler = f\"{t('Talk to it')}  ({n})\"\n"
+            "    choices = [\n"
+            "        {'section': t('Talk')},\n"
+            "        {'prompt_description': parler},\n"
+            "        {'prompt_description': inconnue()},\n"
+            "        {'prompt_description': t('Third')},\n"
+            "    ]\n"
+        )
+        func = ast.parse(source).body[0]
+        self.assertEqual(
+            [("Talk to it", "Talk"), (None, "Talk"), ("Third", "Talk")],
+            [(e["label"], e["section"]) for e in _choice_entries(func)],
+        )
+
     def test_the_aider_leaves_are_replayed(self):
         aider = self._enfant(self._noeud("IA"), "Aider")
         self.assertEqual(

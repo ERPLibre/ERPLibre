@@ -140,10 +140,86 @@ def _str_of(node) -> str | None:
     return None
 
 
-def _choice_entries(func) -> list:
+def _resolve(node, env):
+    """Le nœud lié par `env` (boucle ou affectation), ou le nœud lui-même.
+
+    Le nombre de sauts est borné : deux noms liés l'un à l'autre ne font pas
+    tourner la lecture sans fin.
+    """
+    for _ in range(16):
+        if not (isinstance(node, ast.Name) and node.id in env):
+            break
+        node = env[node.id]
+    return node
+
+
+def _label_of(node, env, methods, depth=0):
+    """La clé i18n qui nomme une entrée de menu, ou None.
+
+    Lit « t(clé) », la première clé d'une f-string (« f"{t('Clé')}  ({n})" » :
+    la parenthèse ne dit que l'état du moment), un nom lié dans `env`, et un
+    libellé calculé par « self.m() », lu dans le premier « return » de `m`
+    qui en porte une. Retombe sur `_str_of` pour un littéral.
+    """
+    node = _resolve(node, env)
+    if (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "t"
+        and node.args
+    ):
+        cle = _resolve(node.args[0], env)
+        if isinstance(cle, ast.Constant) and isinstance(cle.value, str):
+            return cle.value
+        return None
+    if isinstance(node, ast.JoinedStr):
+        for part in node.values:
+            if isinstance(part, ast.FormattedValue):
+                cle = _label_of(part.value, env, methods, depth)
+                if cle:
+                    return cle
+        return _str_of(node)
+    if (
+        depth < 1
+        and isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and isinstance(node.func.value, ast.Name)
+        and node.func.value.id == "self"
+        and node.func.attr in (methods or {})
+    ):
+        for n in ast.walk(methods[node.func.attr]):
+            if isinstance(n, ast.Return) and n.value is not None:
+                cle = _label_of(n.value, {}, methods, depth + 1)
+                if cle:
+                    return cle
+        return None
+    return _str_of(node)
+
+
+def _assigned_names(func) -> dict:
+    """{nom: valeur} des affectations simples de `func`, la PREMIÈRE gardée.
+
+    Un libellé posé dans une variable avant la liste — une branche par cas,
+    chacune sur la même clé — se lit ainsi comme s'il était écrit en place.
+    """
+    env = {}
+    for node in ast.walk(func):
+        if isinstance(node, ast.Assign) and len(node.targets) == 1:
+            cible = node.targets[0]
+            if isinstance(cible, ast.Name):
+                env.setdefault(cible.id, node.value)
+    return env
+
+
+def _choice_entries(func, methods=None) -> list:
     """Entrées NUMÉROTÉES d'un menu « choices = [...] », dans l'ordre : chaque
     commande est {« label », « section »}, la section étant le dernier marqueur
-    {"section": …} rencontré (fill_help_info ne numérote pas les sections)."""
+    {"section": …} rencontré (fill_help_info ne numérote pas les sections).
+
+    Une entrée dont le libellé ne se lit pas garde sa PLACE, libellé None :
+    l'écarter décalerait toutes les suivantes contre les numéros du
+    « status == "N" », et une feuille porterait le nom de sa voisine."""
+    env = None
     for node in ast.walk(func):
         if (
             isinstance(node, ast.Assign)
@@ -152,20 +228,30 @@ def _choice_entries(func) -> list:
             )
             and isinstance(node.value, ast.List)
         ):
+            if env is None:
+                env = {
+                    nom: valeur
+                    for nom, valeur in _assigned_names(func).items()
+                    if nom != "choices"
+                }
             entries, section = [], None
             for el in node.value.elts:
                 if not isinstance(el, ast.Dict):
                     continue
-                d = {}
-                for k, v in zip(el.keys, el.values):
-                    if isinstance(k, ast.Constant):
-                        d[k.value] = _str_of(v)
-                if d.get("section"):
-                    section = d["section"]
+                d = {
+                    k.value: v
+                    for k, v in zip(el.keys, el.values)
+                    if isinstance(k, ast.Constant)
+                }
+                if "section" in d:
+                    section = _label_of(d["section"], env, methods)
                     continue
-                lab = d.get("prompt_description") or d.get("prompt_description_key")
-                if lab:
-                    entries.append({"label": lab, "section": section})
+                valeur = d.get("prompt_description") or d.get("prompt_description_key")
+                if valeur is None:
+                    continue
+                entries.append(
+                    {"label": _label_of(valeur, env, methods), "section": section}
+                )
             return entries
     return []
 
@@ -445,51 +531,10 @@ def _list_children(func, methods) -> list:
     """
     entries, actions = [], []
     section = [None]
+    resolve = _resolve
 
-    def resolve(node, env):
-        """Le nœud lié par la boucle en cours, ou le nœud lui-même."""
-        while isinstance(node, ast.Name) and node.id in env:
-            node = env[node.id]
-        return node
-
-    def label_of(node, env, depth=0):
-        node = resolve(node, env)
-        if (
-            isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Name)
-            and node.func.id == "t"
-            and node.args
-        ):
-            cle = resolve(node.args[0], env)
-            if isinstance(cle, ast.Constant) and isinstance(cle.value, str):
-                return cle.value
-            return None
-        if isinstance(node, ast.JoinedStr):
-            # « f"{t('Clé')}  ({compte})" » : la clé traduite porte le sens,
-            # la parenthèse ne dit que l'état du moment.
-            for part in node.values:
-                if isinstance(part, ast.FormattedValue):
-                    cle = label_of(part.value, env, depth)
-                    if cle:
-                        return cle
-            return _str_of(node)
-        if (
-            depth < 1
-            and isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Attribute)
-            and isinstance(node.func.value, ast.Name)
-            and node.func.value.id == "self"
-            and node.func.attr in methods
-        ):
-            # Un libellé calculé par « self.m() » : la clé de son premier
-            # « return » qui en porte une.
-            for n in ast.walk(methods[node.func.attr]):
-                if isinstance(n, ast.Return) and n.value is not None:
-                    cle = label_of(n.value, {}, depth + 1)
-                    if cle:
-                        return cle
-            return None
-        return _str_of(node)
+    def label_of(node, env):
+        return _label_of(node, env, methods)
 
     def action_of(node, env):
         """(méthode, kwargs, rejouable) d'un élément de « actions »."""
@@ -708,14 +753,14 @@ def build_code_tree(todo_path=None) -> dict | None:
         seen.add(method)
         func = methods[method]
         disp = _dispatch(func)
-        centries = _choice_entries(func)
+        centries = _choice_entries(func, methods)
         for num in sorted(disp):
             target, kwargs = disp[num]
             if target in labels:  # sous-menu
                 node["children"].append(build(target))
             else:  # commande (feuille) exécutable
                 entry = centries[num - 1] if 0 <= num - 1 < len(centries) else None
-                lab = entry["label"] if entry else target.lstrip("_").replace("_", " ")
+                lab = (entry or {}).get("label") or target.lstrip("_").replace("_", " ")
                 node["children"].append(
                     {
                         "label": lab,
