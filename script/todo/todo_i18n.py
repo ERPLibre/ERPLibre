@@ -12359,6 +12359,69 @@ TRANSLATIONS = {
         "fr": "Courses à la fois (0 = retour)",
         "en": "Runs at once (0 = back)",
     },
+    "Open the selection screen (TUI)": {
+        "fr": "Ouvrir l'écran de sélection (TUI)",
+        "en": "Open the selection screen (TUI)",
+    },
+    "The selection screen needs Textual and a terminal: answer by number.": {
+        "fr": "L'écran de sélection demande Textual et un terminal : répondre"
+        " par numéro.",
+        "en": "The selection screen needs Textual and a terminal: answer by"
+        " number.",
+    },
+    "Space checks or unchecks, F2 checks all, F3 unchecks all, F5 runs, Escape goes back.": {
+        "fr": "Espace coche ou décoche, F2 coche tout, F3 décoche tout, F5"
+        " lance, Échap revient en arrière.",
+        "en": "Space checks or unchecks, F2 checks all, F3 unchecks all, F5"
+        " runs, Escape goes back.",
+    },
+    "Check all": {"fr": "Tout cocher", "en": "Check all"},
+    "Uncheck all": {"fr": "Tout décocher", "en": "Uncheck all"},
+    "Plan only (dry-run)": {
+        "fr": "Le plan seulement (à blanc)",
+        "en": "Plan only (dry-run)",
+    },
+    "Keep the VM after its verdict (--garder)": {
+        "fr": "Garder la VM après son verdict (--garder)",
+        "en": "Keep the VM after its verdict (--garder)",
+    },
+    "Install with extras (--extras) on": {
+        "fr": "Installer avec les extras (--extras) sur",
+        "en": "Install with extras (--extras) on",
+    },
+    "Runs at once:": {"fr": "Courses à la fois :", "en": "Runs at once:"},
+    "Runs at once: a whole number, 1 or more.": {
+        "fr": "Courses à la fois : un nombre entier, 1 au moins.",
+        "en": "Runs at once: a whole number, 1 or more.",
+    },
+    "Check at least one.": {
+        "fr": "En cocher au moins un.",
+        "en": "Check at least one.",
+    },
+    "Arguments:": {"fr": "Arguments :", "en": "Arguments:"},
+    "run(s),": {"fr": "course(s),", "en": "run(s),"},
+    "This creates two VMs per chosen system, three with the upstream cut, one system after another, destroying each system's VMs before the next.": {
+        "fr": "Ceci crée deux VM par système choisi, trois avec l'amont"
+        " coupé, un système après l'autre, en détruisant les VM de chacun"
+        " avant le suivant.",
+        "en": "This creates two VMs per chosen system, three with the"
+        " upstream cut, one system after another, destroying each system's"
+        " VMs before the next.",
+    },
+    "Run the download cache test on these systems?": {
+        "fr": "Lancer le test du cache de téléchargement sur ces systèmes ?",
+        "en": "Run the download cache test on these systems?",
+    },
+    "This creates one desktop VM per chosen system, one after another, and installs ERPLibre Home on each.": {
+        "fr": "Ceci crée une VM de bureau par système choisi, l'une après"
+        " l'autre, et installe ERPLibre Home sur chacune.",
+        "en": "This creates one desktop VM per chosen system, one after"
+        " another, and installs ERPLibre Home on each.",
+    },
+    "Run the ERPLibre Home test on these systems?": {
+        "fr": "Lancer le test ERPLibre Home sur ces systèmes ?",
+        "en": "Run the ERPLibre Home test on these systems?",
+    },
     "This creates one VM per chosen run, several at once when asked, and installs coturn and ntfy on each; the odoo and migration runs also create throwaway Odoo databases on this machine.": {
         "fr": "Ceci crée une VM par course choisie, plusieurs à la fois si"
         " demandé, et installe coturn et ntfy sur chacune ; les courses odoo"

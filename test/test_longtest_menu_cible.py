@@ -346,9 +346,21 @@ class LaQuestionDeLaCourse(unittest.TestCase):
         self.assertIn(t("Numbers between 2 and"), sortie)
 
     def test_back_from_the_numbers_or_the_count_runs_nothing(self):
-        jouer(self.todo, ["23", self._plusieurs(), "0", "0"])
-        jouer(self.todo, ["23", "1", "0", "0"])
+        """« 0 » aux numéros ou au nombre à la fois repose la question des
+        courses, comme le retour de l'écran ; son « 0 » ramène au menu."""
+        for reponses in (
+            ["23", self._plusieurs(), "0", "0", "0"],
+            ["23", "1", "0", "0", "0"],
+        ):
+            with self.subTest(reponses=reponses):
+                sortie, _c = jouer(self.todo, reponses)
+                self.assertEqual(2, sortie.count(t("Which run?")))
         self.assertEqual([], self.todo.execute.commandes)
+
+    def test_back_from_the_count_then_another_choice(self):
+        premiere = L._longtest_courses_call_infra(lt)[0][0]
+        jouer(self.todo, ["22", "1", "0", "2", "0"])
+        self.assertEqual([f"{premiere} --dry-run"], self.lances())
 
     def test_each_label_carries_its_estimate(self):
         for _args, libelle in L._longtest_courses_call_infra(lt):
