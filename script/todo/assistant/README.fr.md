@@ -114,17 +114,22 @@ d'abord, chacune montrée par sa date, son modèle et la QUESTION qui l'a
 ouverte : une date et un modèle ne distinguent pas deux conversations du même
 après-midi. Reprendre recharge les tours dans l'historique — le modèle reçoit
 au tour suivant ce qu'il aurait reçu sans l'interruption — et la suite
-s'ajoute au MÊME fichier.
+s'ajoute au MÊME fichier, contre le serveur et le modèle que cette séance a
+notés quand le registre les connaît encore. `/new`, `/model` et Ctrl+N vident
+l'historique ET ouvrent une séance neuve dans le même dossier : laissés dans
+le même fichier, les tours écartés reviendraient avec les suivants à la
+première reprise.
 
 Une séance peut appartenir à un DOSSIER, et le dossier n'est rien qu'un nom
 dont ses séances se réclament : rien ne le déclare, rien ne le crée, et le
 départ de la dernière le fait disparaître — ce qui évite une seconde liste à
 tenir d'accord avec la première. Ses défauts — serveur, modèle, outil — sont
-ceux de sa séance la plus récente, si bien qu'un fil de travail garde son
-modèle sans qu'on le lui dise, et que rien qu'on tienne à jour ne peut mentir
-à son sujet. Ranger AJOUTE une ligne au lieu de réécrire la première : refaire
-le fichier perdrait les tours qu'un autre écrivain y ajoute au même moment, et
-la dernière ligne fait foi.
+ceux de sa séance la plus récente, si bien qu'une conversation NEUVE y garde
+le modèle du fil sans qu'on le lui dise, et que rien qu'on tienne à jour ne
+peut mentir à son sujet ; ouvrir un dossier ne change rien tant qu'aucune
+conversation ne s'ouvre. Ranger AJOUTE une ligne au lieu de réécrire la
+première : refaire le fichier perdrait les tours qu'un autre écrivain y ajoute
+au même moment, et la dernière ligne fait foi.
 
 TOUS les écrans écrivent, parce qu'ils parlent à la même conversation : la
 boucle en ligne, l'écran des durées et le formulaire plein écran. Celui qui
@@ -222,12 +227,13 @@ fois par session, et pour cette destination seulement. Une frappe sur « o »
 se donne par réflexe ; recopier l'adresse oblige à regarder où part le
 texte.
 
-L'historique de la conversation vit **en mémoire et nulle part ailleurs** —
-rien dans `chat.py` n'ouvre un fichier. Il meurt avec le menu, et `/save` est
-le seul moyen d'en garder une trace, ce que l'en-tête dit AVANT la
-conversation qui méritait d'être gardée. Toute commande porte une barre
-oblique initiale et aucun nombre nu n'en est une : une question collée sur
-plusieurs lignes devient autant de tours, et une ligne collée valant `0`
+`chat.py` tient l'historique en mémoire et n'ouvre aucun fichier ; c'est le
+MENU qui écrit chaque tour à mesure qu'il arrive sous
+`~/.erplibre/assistant/sessions/`, en fichiers 0600 (voir « Les conversations
+sont gardées, et se reprennent »), ce que l'en-tête dit avant la première
+question. `/save` en exporte une copie en Markdown. Toute commande porte une
+barre oblique initiale et aucun nombre nu n'en est une : une question collée
+sur plusieurs lignes devient autant de tours, et une ligne collée valant `0`
 déclencherait sinon une entrée de menu.
 
 La découverte d'hôtes au-delà de la boucle locale — domaines QEMU,
@@ -805,16 +811,20 @@ nul ».
 | `mesure.py` | ce qu'un tour a coûté, et la ligne qu'il écrit sous `private/` |
 | `perf_tui.py` | l'écran vivant : le tableau des tours, le flux, la saisie |
 | `sessions.py` | les conversations gardées sous `~/.erplibre`, et reprises |
+| `panorama.py` | le relevé des modèles ouverts et des moteurs, et l'âge de ce relevé |
+| `apertus.py` | installer Apertus : quelles étapes, dans quel ordre, sur quelle machine |
+| `apertus_state.py` | où en est l'installation d'Apertus de chaque machine, gardé sous `~/.erplibre` |
 | `agents/specialistes.py` | les agents spécialisés déclarés ici, et ce qu'on confie à chacun |
 | `agents/fond.py` | les agents détachés : ce qui tourne, ce qui revient, ce qui est perdu |
 | `gpt.py` | le catalogue : charger, refuser, et ne jamais casser le menu |
 | `context.py` | ce qu'un contexte déclaré peut lire, et ce que la porte autorise |
 | `claude_sessions.py` | les sessions Claude Code de la machine : lesquelles vivent |
-| `models.py` | poser et retirer un modèle : la seule écriture du paquet |
+| `models.py` | poser et retirer un modèle : la seule écriture vers un serveur de modèles |
 | `transfert.py` | ce que la configuration IA d'ici devient chez une autre installation : la charge et les blocs qui l'écrivent |
 | `harness/registre.py` | quels harnais d'agent cette machine porte, et ce qui manque aux autres |
 | `harness/claude.py` | l'argv des cinq sous-commandes d'un agent détaché, et ce que chacune coûte |
 | `harness/opencode.py` | les séances d'Open Code et leur coût, en lecture seule, et les trois formes que prend sa sortie |
+| `harness/aider.py` | les lignes de commande d'Aider, son fichier de question, et son historique |
 | `agents/detail.py` | la commande et la réponse d'un appel, relues dans la transcription et jamais collectées |
 | `agents/statistiques.py` | ce qu'une transcription dit d'une session : jetons, coût, durées, contexte |
 | `agents/tui.py` | l'écran vivant, rafraîchi sans relire ce qu'il a déjà replié |

@@ -109,16 +109,20 @@ shown by its date, its model and the QUESTION that opened it: a date and a
 model do not tell two conversations of the same afternoon apart. Resuming
 loads the turns back into the history — the model receives, on the next turn,
 what it would have received without the interruption — and the rest is
-appended to the SAME file.
+appended to the SAME file, against the server and model that session recorded
+when the registry still knows them. `/new`, `/model` and Ctrl+N empty the
+history AND open a new session in the same folder: left in the same file, the
+dropped turns would come back with the next ones at the first resume.
 
 A session may belong to a FOLDER, and the folder is nothing but a name its
 sessions claim: nothing declares it, nothing creates it, and the last session
 to leave makes it vanish — which spares a second list to keep in agreement
 with the first. Its defaults — server, model, tool — are those of its most
-recent session, so a working thread keeps its model without being told to, and
-nothing kept up to date can lie about it. Filing appends a line rather than
-rewriting the first one: remaking the file would lose the turns another writer
-is appending at that moment, and the last line wins.
+recent session, so a NEW conversation in it keeps the thread's model without
+being told to, and nothing kept up to date can lie about it; opening a folder
+changes nothing until a conversation actually opens. Filing appends a line
+rather than rewriting the first one: remaking the file would lose the turns
+another writer is appending at that moment, and the last line wins.
 
 EVERY screen writes, because they all speak to the same conversation: the
 line-by-line loop, the timings screen and the full-screen form. One that did
@@ -210,12 +214,13 @@ A third-party destination has to be **retyped** before the first send —
 once per session, and for that destination only. A keystroke on "y" is given
 by reflex; copying the address makes you look at where the text goes.
 
-The conversation history lives **in memory and nowhere else** — nothing in
-`chat.py` opens a file. It dies with the menu, and `/save` is the only way to
-keep a trace of it, which the header says before the conversation that
-deserved keeping. Every command carries a leading slash and no bare number is
-one: a question pasted over several lines becomes that many turns, and a
-pasted line reading `0` would otherwise trigger a menu entry.
+`chat.py` keeps the history in memory and opens no file; the MENU writes each
+turn as it lands under `~/.erplibre/assistant/sessions/`, in 0600 files (see
+"Conversations are kept, and resumed"), which the header says before the first
+question. `/save` exports a Markdown copy of the conversation. Every command
+carries a leading slash and no bare number is one: a question pasted over
+several lines becomes that many turns, and a pasted line reading `0` would
+otherwise trigger a menu entry.
 
 ## Finding a server that is not here
 
@@ -737,16 +742,20 @@ were showing "0 ms" and "+0/−0", which reads "measured, and nil".
 | `mesure.py` | what a turn cost, and the line it writes under `private/` |
 | `perf_tui.py` | the live screen: the turns table, the stream, the input |
 | `sessions.py` | conversations kept under `~/.erplibre`, and resumed |
+| `panorama.py` | the survey of open models and engines, and how old the survey is |
+| `apertus.py` | installing Apertus: which steps, in which order, on which machine |
+| `apertus_state.py` | how far each machine's Apertus install went, kept under `~/.erplibre` |
 | `agents/specialistes.py` | the specialised agents declared here, and what each is trusted with |
 | `agents/fond.py` | agents run detached: what is running, what came back, what is gone |
 | `gpt.py` | the catalogue: loading, refusing, and never crashing the menu |
 | `context.py` | what a declared context may read, and what the gate allows |
 | `claude_sessions.py` | the machine's Claude Code sessions: which live, which resume |
-| `models.py` | installing and removing a model: the only write in the package |
+| `models.py` | installing and removing a model: the only write to a model server |
 | `transfert.py` | what this AI configuration becomes on another installation: the payload and the blocks that write it |
 | `harness/registre.py` | which agent harnesses this machine carries, and what is missing from the others |
 | `harness/claude.py` | the argv of a detached agent's five subcommands, and what each one costs |
 | `harness/opencode.py` | Open Code's sessions and their cost, read only, and the three shapes its output takes |
+| `harness/aider.py` | Aider's command lines, its question file, and its history |
 | `agents/detail.py` | a tool call's command and answer, read back from the transcript and never collected |
 | `agents/statistiques.py` | what a transcript says of a session: tokens, cost, durations, context |
 | `agents/tui.py` | the live screen, refreshed without re-reading what it already folded |

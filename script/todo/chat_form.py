@@ -125,8 +125,8 @@ def run_chat(
         def on_mount(self):
             self._noter(
                 t(
-                    "The history lives in memory and dies with this menu."
-                    " /save writes it to a file."
+                    "Every turn is kept under ~/.erplibre/assistant/sessions."
+                    " /save exports a Markdown copy."
                 )
             )
             self.query_one("#saisie", Input).focus()

@@ -200,6 +200,12 @@ class LEcranSeMonte(unittest.TestCase):
         saisies, _ = asyncio.run(scenario())
         self.assertEqual(saisies, 1)
 
+    def test_l_en_tete_dit_ou_les_tours_sont_gardes(self):
+        """Le menu archive chaque tour : un en-tête qui promettait un
+        historique en mémoire seulement invitait à y taper un secret."""
+        vues, _ = scene(FausseConversation([]), [])
+        self.assertIn("~/.erplibre/assistant/sessions", vues[0])
+
     def test_le_titre_porte_la_ligne_d_etat(self):
         async def scenario():
             app = run_chat(FausseConversation([]), "server-1 · 8B ▸ ", run_app=False)
