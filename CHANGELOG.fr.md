@@ -727,6 +727,7 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `db_restore.py` et `make db_restore_prod_client` gardent en un seul argument un chemin de sauvegarde à espaces
 - `db_restore.py --help` et `image_db.py --help` donnent la vraie image par défaut, `odoo<V>_base` ; `db_restore.py --help` dit que la cible est supprimée sans question et ce que fait `--neutralize`
 - `doc/UPDATE.fr.md` met à jour un checkout dans son propre mode et met en garde contre `clean_repo_manifest.sh` ; `doc/CODE_GENERATOR.fr.md` cite des cibles qui existent ; `doc/PRODUCTION.fr.md` restaure une copie de production par chemin, jamais sous un nom `test_*` que `make db_drop_test` supprime
+- La télémétrie de navigation de TODO s'écrit dans un fichier temporaire puis renommé : un TODO qui la lit pendant qu'un autre l'écrit ne voit plus un fichier vide et ne remet plus tous les compteurs à zéro. Le lanceur des tests unitaires envoie les compteurs des menus qu'affichent ses tests dans son répertoire de travail plutôt que dans `~/.erplibre/todo_telemetry.json`
 
 ## Retiré
 

@@ -16,13 +16,32 @@ import io
 import json
 import re
 import shlex
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from script.todo import call_infra as ci
 from script.todo import ntfy_mobile as nm
+from script.todo import todo_telemetry
 from script.todo.todo_i18n import TRANSLATIONS, t
+
+# Un menu affiché incrémente les compteurs de navigation du TODO : détournés
+# pour tout le fichier vers un dossier temporaire, ils n'atteignent pas ceux
+# de qui lance la suite.
+_TELEMETRIE = []
+
+
+def setUpModule():
+    dossier = tempfile.TemporaryDirectory()
+    _TELEMETRIE.extend((dossier, todo_telemetry._path))
+    todo_telemetry._path = lambda: Path(dossier.name) / "todo_telemetry.json"
+
+
+def tearDownModule():
+    todo_telemetry._path = _TELEMETRIE[1]
+    _TELEMETRIE[0].cleanup()
+
 
 REPO = Path(__file__).resolve().parent.parent
 TODO_PY = REPO / "script" / "todo" / "todo.py"
@@ -228,6 +247,11 @@ class TestNumbering(unittest.TestCase):
         prep.assert_called_once_with()
         lst.assert_called_once_with()
         rev.assert_called_once_with()
+
+    def test_the_menu_counts_its_visit_outside_the_real_home(self):
+        """Le sous-menu compte sa visite dans les compteurs détournés par
+        setUpModule, et non dans ~/.erplibre."""
+        self.assertEqual(Path(_TELEMETRIE[0].name), todo_telemetry._path().parent)
 
 
 class TestPrepare(MenuCase):

@@ -1250,6 +1250,7 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `db_restore.py` and `make db_restore_prod_client` keep a backup path with spaces as one argument
 - `db_restore.py --help` and `image_db.py --help` give the real default image, `odoo<V>_base`; `db_restore.py --help` says the target is dropped without a question and what `--neutralize` does
 - `doc/UPDATE.md` updates a checkout in its own mode and warns against `clean_repo_manifest.sh`; `doc/CODE_GENERATOR.md` cites targets that exist; `doc/PRODUCTION.md` restores a production copy by path, never under a `test_*` name that `make db_drop_test` drops
+- TODO navigation telemetry is written through a temporary file then renamed: a TODO reading it while another writes no longer sees an empty file and no longer rewrites every counter to zero. The unit test runner sends the counters of the menus its tests display to its work directory instead of `~/.erplibre/todo_telemetry.json`
 
 <!-- [fr] -->
 
@@ -1468,6 +1469,7 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `db_restore.py` et `make db_restore_prod_client` gardent en un seul argument un chemin de sauvegarde à espaces
 - `db_restore.py --help` et `image_db.py --help` donnent la vraie image par défaut, `odoo<V>_base` ; `db_restore.py --help` dit que la cible est supprimée sans question et ce que fait `--neutralize`
 - `doc/UPDATE.fr.md` met à jour un checkout dans son propre mode et met en garde contre `clean_repo_manifest.sh` ; `doc/CODE_GENERATOR.fr.md` cite des cibles qui existent ; `doc/PRODUCTION.fr.md` restaure une copie de production par chemin, jamais sous un nom `test_*` que `make db_drop_test` supprime
+- La télémétrie de navigation de TODO s'écrit dans un fichier temporaire puis renommé : un TODO qui la lit pendant qu'un autre l'écrit ne voit plus un fichier vide et ne remet plus tous les compteurs à zéro. Le lanceur des tests unitaires envoie les compteurs des menus qu'affichent ses tests dans son répertoire de travail plutôt que dans `~/.erplibre/todo_telemetry.json`
 
 <!-- [en] -->
 ## Removed
