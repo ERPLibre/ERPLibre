@@ -108,6 +108,7 @@ import queue
 import re
 import secrets
 import shlex
+import shutil
 import signal
 import socket
 import ssl
@@ -4315,6 +4316,94 @@ def mener_les_courses(a_mener, paralleles, mener_course, apres_course):
             lancer = False
 
 
+# Le renouvellement du jeton de sudo pendant les courses parallèles, en
+# secondes : bien sous les 15 minutes que sudo accorde par défaut.
+INTERVALLE_SUDO = 60
+
+
+def autoriser_sudo(
+    paralleles,
+    journal,
+    lancer=None,
+    euid=None,
+    trouver=None,
+):
+    """(places, garder) : l'autorisation sudo que partagent les courses
+    parallèles, demandée une fois avant leur départ.
+
+    Chaque course lance son deploy_qemu.py, qui peut passer par sudo ;
+    plusieurs invites de mot de passe ensemble sur le même terminal se
+    mélangent. Rien à faire pour une seule place, sous root ou sans sudo :
+    (paralleles, False). Sinon « sudo -n true » dit si le jeton est déjà
+    valide ; faute de quoi « sudo -v » le demande ici, une fois, dans le
+    fil principal et devant le terminal hérité. Un refus (mauvais mot de
+    passe, Ctrl-C, pas de terminal) ramène à (1, False) : les courses se
+    suivent et chaque invite est seule. Avec un jeton, `garder` est vrai :
+    `garder_sudo` doit le renouveler tant que les courses tournent.
+
+    `lancer`, `euid` et `trouver` remplacent subprocess.run, os.geteuid et
+    shutil.which, lus à l'appel et non à la définition : un test qui
+    bouchonne subprocess.run atteint aussi cette fonction."""
+    lancer = lancer or subprocess.run
+    euid = euid or os.geteuid
+    trouver = trouver or shutil.which
+    if paralleles <= 1 or euid() == 0 or trouver("sudo") is None:
+        return paralleles, False
+    try:
+        deja = lancer(
+            ["sudo", "-n", "true"],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+        )
+        if deja.returncode == 0:
+            return paralleles, True
+    except (OSError, subprocess.SubprocessError):
+        pass
+    dire(
+        f"  🔑 sudo, une fois pour les {paralleles} courses à la fois :"
+        " elles partagent la même autorisation plutôt que de demander"
+        " chacune le mot de passe en même temps",
+        journal,
+    )
+    try:
+        accorde = lancer(["sudo", "-v"]).returncode == 0
+    except (OSError, subprocess.SubprocessError, KeyboardInterrupt):
+        accorde = False
+    if accorde:
+        return paralleles, True
+    dire(
+        "  ⚠ sudo n'a pas été accordé : les courses se suivent, une à la"
+        " fois, chacune demandant sudo seule",
+        journal,
+    )
+    return 1, False
+
+
+def garder_sudo(lancer=None, intervalle=INTERVALLE_SUDO):
+    """Renouvelle le jeton de sudo toutes les `intervalle` secondes par
+    « sudo -n -v », dans un fil démon, jusqu'à ce que l'Event rendu soit
+    posé. « -n » échoue au lieu de demander un mot de passe : un échec ne
+    dit rien, la course qui a besoin de sudo le demande alors elle-même.
+    `lancer` remplace subprocess.run, lu à l'appel."""
+    lancer = lancer or subprocess.run
+    arret = threading.Event()
+
+    def renouveler():
+        while not arret.wait(intervalle):
+            try:
+                lancer(
+                    ["sudo", "-n", "-v"],
+                    stdin=subprocess.DEVNULL,
+                    capture_output=True,
+                    timeout=30,
+                )
+            except (OSError, subprocess.SubprocessError):
+                pass
+
+    threading.Thread(target=renouveler, daemon=True).start()
+    return arret
+
+
 def reste_a_defaire(journal):
     """Vrai, et le dit, quand un rapport de ce test nomme encore une VM
     (`dernier_rapport`) : une course précédente l'a gardée ou laissée. Le
@@ -4465,6 +4554,10 @@ def mener(argv, horloge=None):
     # survivante arrête les lancements plus bas.
     if not plan_tient(journal, paralleles):
         return 1
+    # Avant l'estimation : un sudo refusé ramène à une place, et l'ordre
+    # comme la durée annoncés changent avec elle.
+    paralleles, garder = autoriser_sudo(paralleles, journal)
+    course.rapport["paralleles"] = paralleles
     ordre, _durees = dire_estimation(a_mener, paralleles, journal)
     if paralleles > 1:
         # La clé jetable, créée au premier appel : une fois, avant que
@@ -4504,6 +4597,7 @@ def mener(argv, horloge=None):
             return False
         return True
 
+    arret_sudo = garder_sudo() if garder else None
     try:
         mener_les_courses(ordre, paralleles, mener_course, apres_course)
     except KeyboardInterrupt:
@@ -4516,6 +4610,9 @@ def mener(argv, horloge=None):
             journal,
         )
         return 130
+    finally:
+        if arret_sudo is not None:
+            arret_sudo.set()
     if course.rapport["etages"]:
         dire(
             f"  {len(course.rapport['etages'])} VM gardée(s) :"

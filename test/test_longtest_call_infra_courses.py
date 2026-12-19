@@ -39,13 +39,32 @@ def _aucun_processus(argv, *args, **kwargs):
     raise AssertionError(f"processus lancé : {argv}")
 
 
-def lancer(maison, *args, descentes=(), capacite=LARGE, mener_un=None):
+def _sudo_inutile(paralleles, journal):
+    return paralleles, False
+
+
+def lancer(
+    maison,
+    *args,
+    descentes=(),
+    capacite=LARGE,
+    mener_un=None,
+    sudo=_sudo_inutile,
+    garder_sudo=None,
+):
     """`mener(args)` dans ce processus, sur un HOME vide, sans processus.
 
     `mener_un` remplace la course d'une VM ; `capacite` est celle de
-    l'hôte. Rend (code, sortie)."""
+    l'hôte ; `sudo` remplace `autoriser_sudo`, qui sinon lancerait sudo,
+    et `garder_sudo`, quand il est donné, le fil qui renouvelle son jeton.
+    Rend (code, sortie)."""
     sortie = io.StringIO()
     with contextlib.ExitStack() as pile:
+        pile.enter_context(mock.patch.object(lt, "autoriser_sudo", side_effect=sudo))
+        if garder_sudo is not None:
+            pile.enter_context(
+                mock.patch.object(lt, "garder_sudo", side_effect=garder_sudo)
+            )
         pile.enter_context(mock.patch.dict(os.environ, {"HOME": maison}))
         pile.enter_context(
             mock.patch.object(descente, "autre_descente", lambda: list(descentes))
@@ -797,6 +816,169 @@ class LaLigneDeCommande(unittest.TestCase):
         )
         self.assertEqual(0, code)
         self.assertEqual([("debian", "conteneur", "podman")], menees)
+
+
+class LeSudoPartage(unittest.TestCase):
+    """Les courses parallèles partagent une autorisation sudo, demandée une
+    fois avant leur départ. `lancer` est un faux : sudo ne part jamais."""
+
+    def setUp(self):
+        self.journal = os.path.join(tempfile.mkdtemp(prefix="sudo-"), "j.log")
+        self.addCleanup(
+            shutil.rmtree, os.path.dirname(self.journal), ignore_errors=True
+        )
+        self.appels = []
+
+    def faux(self, codes):
+        """Un lancer qui note chaque argv et rend le code que `codes`
+        associe à « -n » ou « -v », ou lève l'exception qu'il y range."""
+
+        def lancer(argv, **_kwargs):
+            self.appels.append(argv)
+            code = codes["-n" if "-n" in argv else "-v"]
+            if isinstance(code, BaseException):
+                raise code
+            return mock.Mock(returncode=code)
+
+        return lancer
+
+    def autoriser(self, paralleles, codes, euid=1000, sudo="/usr/bin/sudo"):
+        with contextlib.redirect_stdout(io.StringIO()) as sortie:
+            rendu = lt.autoriser_sudo(
+                paralleles,
+                self.journal,
+                lancer=self.faux(codes),
+                euid=lambda: euid,
+                trouver=lambda _nom: sudo,
+            )
+        return rendu, sortie.getvalue()
+
+    def test_a_valid_token_asks_no_password(self):
+        rendu, sortie = self.autoriser(3, {"-n": 0, "-v": 1})
+        self.assertEqual((3, True), rendu)
+        self.assertEqual([["sudo", "-n", "true"]], self.appels)
+        self.assertEqual("", sortie)
+
+    def test_the_password_is_asked_once_then_kept(self):
+        rendu, sortie = self.autoriser(3, {"-n": 1, "-v": 0})
+        self.assertEqual((3, True), rendu)
+        self.assertEqual([["sudo", "-n", "true"], ["sudo", "-v"]], self.appels)
+        self.assertIn("une fois pour les 3 courses", sortie)
+
+    def test_a_refusal_runs_the_courses_one_at_a_time(self):
+        for refus in (1, KeyboardInterrupt(), OSError("sans terminal")):
+            with self.subTest(refus=refus):
+                self.appels.clear()
+                rendu, sortie = self.autoriser(3, {"-n": 1, "-v": refus})
+                self.assertEqual((1, False), rendu)
+                self.assertIn("une à la fois", sortie)
+
+    def test_root_no_sudo_or_one_place_ask_nothing(self):
+        for paralleles, euid, sudo in ((3, 0, "/usr/bin/sudo"), (3, 1000, None)):
+            with self.subTest(euid=euid, sudo=sudo):
+                rendu, _s = self.autoriser(
+                    paralleles, {"-n": 1, "-v": 1}, euid=euid, sudo=sudo
+                )
+                self.assertEqual((3, False), rendu)
+        rendu, _s = self.autoriser(1, {"-n": 1, "-v": 1})
+        self.assertEqual((1, False), rendu)
+        self.assertEqual([], self.appels)
+
+    def test_the_token_is_renewed_until_stopped(self):
+        deux = threading.Event()
+
+        def renouveler(argv, **_kwargs):
+            self.appels.append(argv)
+            if len(self.appels) >= 2:
+                deux.set()
+            raise OSError("un échec ne dit rien")
+
+        arret = lt.garder_sudo(lancer=renouveler, intervalle=0.001)
+        self.assertTrue(deux.wait(5))
+        arret.set()
+        threading.Event().wait(0.05)
+        vus = len(self.appels)
+        threading.Event().wait(0.05)
+        self.assertEqual(vus, len(self.appels))
+        self.assertTrue(all(a == ["sudo", "-n", "-v"] for a in self.appels))
+
+
+class LeSudoDuLancement(unittest.TestCase):
+    def setUp(self):
+        self.maison = tempfile.mkdtemp(prefix="longtest-call-infra-")
+        self.addCleanup(shutil.rmtree, self.maison, ignore_errors=True)
+        self.arrets = []
+
+    def garder(self):
+        arret = threading.Event()
+        self.arrets.append(arret)
+        return arret
+
+    def _rapport(self):
+        dossier = os.path.join(self.maison, ".erplibre/longtest")
+        (nom,) = [f for f in os.listdir(dossier) if f.endswith(".json")]
+        with open(os.path.join(dossier, nom), encoding="utf-8") as fh:
+            return json.load(fh)
+
+    def test_the_plan_asks_no_sudo(self):
+        sudo = mock.Mock(side_effect=AssertionError("sudo au plan"))
+        code, _s = lancer(self.maison, "--dry-run", "--paralleles", "3", sudo=sudo)
+        self.assertEqual(0, code)
+        sudo.assert_not_called()
+
+    def test_the_token_is_kept_while_the_courses_run(self):
+        code, _s = lancer(
+            self.maison,
+            "--courses",
+            "debian:dev,arch:dev",
+            "--paralleles",
+            "2",
+            mener_un=lambda c, d, s, v=None: ligne_verte(d, s, v),
+            sudo=lambda paralleles, journal: (paralleles, True),
+            garder_sudo=self.garder,
+        )
+        self.assertEqual(0, code)
+        self.assertEqual(1, len(self.arrets))
+        self.assertTrue(self.arrets[0].is_set())
+        self.assertEqual(2, self._rapport()["paralleles"])
+
+    def test_ctrl_c_stops_the_renewal(self):
+        def mener_un(course, d, s, v=None):
+            raise KeyboardInterrupt
+
+        code, _s = lancer(
+            self.maison,
+            "--courses",
+            "debian:dev",
+            mener_un=mener_un,
+            sudo=lambda paralleles, journal: (paralleles, True),
+            garder_sudo=self.garder,
+        )
+        self.assertEqual(130, code)
+        self.assertTrue(self.arrets[0].is_set())
+
+    def test_a_refused_sudo_runs_one_at_a_time(self):
+        fils = set()
+
+        def mener_un(course, d, s, v=None):
+            fils.add(threading.get_ident())
+            return ligne_verte(d, s, v)
+
+        code, sortie = lancer(
+            self.maison,
+            "--courses",
+            "debian:dev,arch:dev",
+            "--paralleles",
+            "2",
+            mener_un=mener_un,
+            sudo=lambda paralleles, journal: (1, False),
+            garder_sudo=self.garder,
+        )
+        self.assertEqual(0, code)
+        self.assertEqual([], self.arrets)
+        self.assertEqual({threading.get_ident()}, fils)
+        self.assertEqual(1, self._rapport()["paralleles"])
+        self.assertIn("l'une après l'autre", sortie)
 
 
 if __name__ == "__main__":

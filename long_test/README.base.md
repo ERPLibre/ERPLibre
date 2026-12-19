@@ -1150,6 +1150,17 @@ own session, keep running. `--detruire` undoes the VMs and Odoo databases
 already in the report and stops those servers; a VM still being created
 at that moment can stay outside the report.
 
+Several courses at once share one sudo authorisation: each course runs
+its own `deploy_qemu.py`, which may go through sudo, and several password
+prompts on one terminal would mix. Before the first course leaves, outside
+root and when sudo exists, `sudo -n true` checks whether the token is
+already valid; otherwise `sudo -v` asks for the password once, explaining
+why. A refusal (wrong password, Ctrl-C, no terminal) does not stop the
+launch: the courses then run one after the other, each prompt on its own.
+While they run, a background thread renews the token every 60 s with
+`sudo -n -v`, silent when it fails. The plan (`--dry-run`) asks for
+nothing.
+
 The plan (`--dry-run`) and the long-test menu show the estimated total
 duration: each course takes the first free place, in launch order. A
 course's duration is the `duree_s` of the latest report where it was
@@ -2448,6 +2459,18 @@ elles en sont, et les serveurs Odoo locaux, lancés dans leur propre
 session, continuent de tourner. `--detruire` défait les VM et les bases
 Odoo déjà au rapport et arrête ces serveurs ; une VM en cours de création
 à cet instant peut rester hors du rapport.
+
+Plusieurs courses à la fois partagent une même autorisation sudo : chaque
+course lance son propre `deploy_qemu.py`, qui peut passer par sudo, et
+plusieurs invites de mot de passe sur un même terminal se mélangeraient.
+Avant le départ de la première course, hors root et quand sudo existe,
+`sudo -n true` vérifie si le jeton est déjà valide ; sinon `sudo -v`
+demande le mot de passe une fois, en disant pourquoi. Un refus (mauvais
+mot de passe, Ctrl-C, pas de terminal) n'arrête pas le lancement : les
+courses se suivent alors, chaque invite seule. Pendant qu'elles tournent,
+un fil en arrière-plan renouvelle le jeton toutes les 60 s par
+`sudo -n -v`, sans rien dire s'il échoue. Le plan (`--dry-run`) ne demande
+rien.
 
 Le plan (`--dry-run`) et le menu des tests longs annoncent la durée totale
 estimée : chaque course prend la première place libre, dans l'ordre de

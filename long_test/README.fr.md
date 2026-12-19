@@ -1225,6 +1225,18 @@ session, continuent de tourner. `--detruire` défait les VM et les bases
 Odoo déjà au rapport et arrête ces serveurs ; une VM en cours de création
 à cet instant peut rester hors du rapport.
 
+Plusieurs courses à la fois partagent une même autorisation sudo : chaque
+course lance son propre `deploy_qemu.py`, qui peut passer par sudo, et
+plusieurs invites de mot de passe sur un même terminal se mélangeraient.
+Avant le départ de la première course, hors root et quand sudo existe,
+`sudo -n true` vérifie si le jeton est déjà valide ; sinon `sudo -v`
+demande le mot de passe une fois, en disant pourquoi. Un refus (mauvais
+mot de passe, Ctrl-C, pas de terminal) n'arrête pas le lancement : les
+courses se suivent alors, chaque invite seule. Pendant qu'elles tournent,
+un fil en arrière-plan renouvelle le jeton toutes les 60 s par
+`sudo -n -v`, sans rien dire s'il échoue. Le plan (`--dry-run`) ne demande
+rien.
+
 Le plan (`--dry-run`) et le menu des tests longs annoncent la durée totale
 estimée : chaque course prend la première place libre, dans l'ordre de
 lancement. La durée d'une course est la `duree_s` du dernier rapport où

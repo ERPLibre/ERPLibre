@@ -1145,6 +1145,17 @@ own session, keep running. `--detruire` undoes the VMs and Odoo databases
 already in the report and stops those servers; a VM still being created
 at that moment can stay outside the report.
 
+Several courses at once share one sudo authorisation: each course runs
+its own `deploy_qemu.py`, which may go through sudo, and several password
+prompts on one terminal would mix. Before the first course leaves, outside
+root and when sudo exists, `sudo -n true` checks whether the token is
+already valid; otherwise `sudo -v` asks for the password once, explaining
+why. A refusal (wrong password, Ctrl-C, no terminal) does not stop the
+launch: the courses then run one after the other, each prompt on its own.
+While they run, a background thread renews the token every 60 s with
+`sudo -n -v`, silent when it fails. The plan (`--dry-run`) asks for
+nothing.
+
 The plan (`--dry-run`) and the long-test menu show the estimated total
 duration: each course takes the first free place, in launch order. A
 course's duration is the `duree_s` of the latest report where it was
