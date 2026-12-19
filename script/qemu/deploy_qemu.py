@@ -3123,11 +3123,18 @@ def download_image(
     try:
         cible.mkdir(parents=True, exist_ok=True)
     except PermissionError:
-        sys.exit(
-            f"\nPermission refusée pour écrire dans {cible}.\n"
-            "  Relancez avec sudo, ou choisissez --image-dir vers un dossier"
-            " accessible en écriture."
-        )
+        # Un répertoire de cache absent, sous un parent de root, se crée
+        # avec le même droit que le reste du dépôt de l'image : sudo quand il
+        # est permis. En voie volume, libvirtd reçoit l'image et rien ne se
+        # crée ici avec sudo.
+        if not volume and runner is not None and runner.use_sudo:
+            runner.run(["mkdir", "-p", "--", str(cible)], privileged=True)
+        else:
+            sys.exit(
+                f"\nPermission refusée pour écrire dans {cible}.\n"
+                "  Relancez avec sudo, ou choisissez --image-dir vers un"
+                " dossier accessible en écriture."
+            )
     # En voie volume, libvirtd écrit pour l'appelant : ni sudo, ni verrou
     # posé à côté de l'image (verrou_image se replie dans staging_dir()).
     if not volume and not os.access(dest.parent, os.W_OK):
