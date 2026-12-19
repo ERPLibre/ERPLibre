@@ -755,6 +755,37 @@ class Releve:
     commandes: dict = field(default_factory=dict)
 
 
+# Le dernier repli du journal : (clé, appels, temps). Un tour où rien ne
+# s'est ajouté au journal reprend le repli précédent au lieu de le refaire.
+_REPLI: list = [None, [], None]
+
+
+def _replier(evenements) -> tuple[list, dict | None]:
+    """Les appels appariés et le temps d'attention, repris quand rien ne change.
+
+    La clé est le nombre d'événements et le dernier d'entre eux, comparé par
+    IDENTITÉ : la lecture par reprise rend les mêmes objets d'un tour à
+    l'autre, si bien qu'un journal inchangé rend la même clé, et qu'une ligne
+    ajoutée la change. Le dernier événement est gardé dans la clé, ce qui
+    empêche son identité d'être reprise par un autre objet.
+    Le temps d'ATTENTION vient du journal, pas de l'horloge de session :
+    celle-ci compte aussi les heures où personne ne regardait.
+    """
+    cle = _REPLI[0]
+    if (
+        evenements
+        and cle is not None
+        and cle[0] == len(evenements)
+        and cle[1] is evenements[-1]
+    ):
+        return _REPLI[1], _REPLI[2]
+    appels = jr.apparier(evenements)
+    temps = jr.temps_actif(evenements) or None
+    dernier = evenements[-1] if evenements else None
+    _REPLI[:] = [(len(evenements), dernier), appels, temps]
+    return appels, temps
+
+
 def relever(precedentes, *, besoins=(), avec_flotte=False, lire_flotte=None) -> Releve:
     """Tout ce qu'un tour lit sur le disque. Ne touche à AUCUN widget.
 
@@ -776,13 +807,10 @@ def relever(precedentes, *, besoins=(), avec_flotte=False, lire_flotte=None) -> 
     lectures = {
         chemin: st.lire(chemin, precedentes.get(chemin)) for chemin in transcriptions()
     }
-    # Le journal est relu en entier : il ne pèse que quelques lignes par
-    # appel d'outil, là où une transcription pèse des mégaoctets.
+    # Le journal se relit par reprise : seuls les octets ajoutés depuis le
+    # tour précédent sont décodés.
     evenements = jr.lire_lignes()
-    appels = jr.apparier(evenements)
-    # Le temps d'ATTENTION vient du journal, pas de l'horloge de session :
-    # celle-ci compte aussi les heures où personne ne regardait.
-    temps = jr.temps_actif(evenements) or None
+    appels, temps = _replier(evenements)
     # La base d'Open Code se lit en moins d'une milliseconde. Son `export`,
     # lui, coûte presque une seconde PAR séance et se tronque : il n'a rien à
     # faire dans un écran vivant.

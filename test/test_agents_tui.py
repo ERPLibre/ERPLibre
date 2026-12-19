@@ -2532,6 +2532,37 @@ class TestUnGesteNeFigePasLEcran(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(str(app.query_one("#etat", Static).render()))
 
 
+class TestLeRepliDuJournalSeReprend(unittest.TestCase):
+    """Un tour où le journal n'a pas bougé reprend le repli précédent : les
+    relectures en rafale du démarrage ne le refont pas."""
+
+    def test_an_unchanged_journal_is_not_folded_again(self):
+        from script.todo.assistant.agents import journal as jr
+
+        evenements = [
+            {"hook_event_name": "PreToolUse", "tool_use_id": "u1", "ts": 0},
+            {"hook_event_name": "PostToolUse", "tool_use_id": "u1", "ts": 5},
+        ]
+        vrai = jr.apparier
+        replis = []
+
+        def espion(lignes):
+            replis.append(len(lignes))
+            return vrai(lignes)
+
+        with patch.object(jr, "apparier", espion):
+            premier = tui._replier(list(evenements))
+            second = tui._replier(list(evenements))
+            evenements.append({"session_id": "a", "ts": 9})
+            troisieme = tui._replier(list(evenements))
+        self.assertEqual(replis, [2, 3])
+        self.assertIs(premier[0], second[0])
+        self.assertEqual(len(troisieme[0]), 1)
+
+    def test_an_empty_journal_is_folded(self):
+        self.assertEqual(tui._replier([]), ([], None))
+
+
 class TestSeulLeLanceurEstAttendu(unittest.IsolatedAsyncioTestCase):
     """Un lanceur d'agent détaché laisse un processus qui hérite de ses flux.
 

@@ -31,6 +31,7 @@ from __future__ import annotations
 import json
 import os
 import statistics
+import threading
 import time
 from dataclasses import dataclass
 
@@ -274,6 +275,79 @@ def par_outil(appels) -> list[ParOutil]:
 INACTIVITE_MS = 5 * 60 * 1000
 
 
+def _decoder(texte) -> list[dict]:
+    """Les objets JSON d'un texte ligne à ligne ; une ligne illisible est
+    sautée."""
+    lignes = []
+    for brute in texte.splitlines():
+        brute = brute.strip()
+        if not brute:
+            continue
+        try:
+            decodee = json.loads(brute)
+        except (ValueError, TypeError):
+            continue
+        if isinstance(decodee, dict):
+            lignes.append(decodee)
+    return lignes
+
+
+@dataclass(frozen=True)
+class _Suivi:
+    """Ce qui est déjà décodé d'un journal : son inode, l'octet qui suit la
+    dernière ligne complète, et les événements de cette partie."""
+
+    inode: int
+    offset: int
+    lignes: tuple
+
+
+# {chemin: _Suivi} des journaux lus sur le disque. L'écran relit les journaux
+# à chaque tour : sans cette mémoire, chaque tour redécoderait toute la
+# rétention, et le coût croît avec elle. Le verrou couvre la lecture et le
+# remplacement du dictionnaire, appelé depuis un fil de lecture.
+_SUIVIS: dict = {}
+_VERROU = threading.Lock()
+
+
+def _reprendre(chemin, precedent) -> _Suivi | None:
+    """Le suivi d'un journal mis à jour par les seuls octets ajoutés.
+
+    Un fichier dont l'inode change ou qui RÉTRÉCIT est relu en entier : ce
+    n'est plus le même journal, et reprendre à l'ancien offset décoderait le
+    milieu d'une ligne. Seules les lignes TERMINÉES par un saut de ligne sont
+    décodées : la dernière peut être en cours d'écriture, et elle le sera au
+    tour suivant. Rend None quand le fichier ne se lit pas.
+    """
+    try:
+        etat = os.stat(chemin)
+    except OSError:
+        return None
+    if (
+        precedent is None
+        or precedent.inode != etat.st_ino
+        or etat.st_size < precedent.offset
+    ):
+        precedent = _Suivi(etat.st_ino, 0, ())
+    if etat.st_size == precedent.offset:
+        return precedent
+    try:
+        with open(chemin, "rb") as fh:
+            fh.seek(precedent.offset)
+            brut = fh.read()
+    except OSError:
+        return None
+    fin = brut.rfind(b"\n")
+    if fin < 0:
+        return precedent
+    texte = brut[: fin + 1].decode("utf-8", errors="replace")
+    return _Suivi(
+        precedent.inode,
+        precedent.offset + fin + 1,
+        precedent.lignes + tuple(_decoder(texte)),
+    )
+
+
 def lire_lignes(*, racine=None, lister=None, lire_texte=None) -> list[dict]:
     """Les événements des journaux présents, décodés, dans l'ordre du disque.
 
@@ -284,29 +358,35 @@ def lire_lignes(*, racine=None, lister=None, lire_texte=None) -> list[dict]:
     Une ligne illisible est sautée : un journal en cours d'écriture finit sur
     une ligne coupée, et le hook d'une session qui travaille écrit pendant
     qu'on lit.
+
+    Sans `lire_texte`, les fichiers sont lus sur le disque par reprise : seuls
+    les octets ajoutés depuis l'appel précédent sont décodés, et les
+    événements déjà décodés sont repris de la mémoire du module. Les
+    dictionnaires rendus sont donc partagés d'un appel à l'autre, et
+    l'appelant ne les modifie pas. Avec `lire_texte`, chaque fichier est relu
+    en entier par cette fonction.
     """
-    if lire_texte is None:
-
-        def lire_texte(chemin):
-            with open(chemin, encoding="utf-8", errors="replace") as fh:
-                return fh.read()
-
+    chemins = fichiers(racine=racine, lister=lister)
     lignes = []
-    for chemin in fichiers(racine=racine, lister=lister):
+    if lire_texte is None:
+        with _VERROU:
+            suivis = {}
+            for chemin in chemins:
+                suivi = _reprendre(chemin, _SUIVIS.get(chemin))
+                if suivi is None:
+                    continue
+                suivis[chemin] = suivi
+                lignes.extend(suivi.lignes)
+            # Un journal retiré par le ménage quitte aussi la mémoire.
+            _SUIVIS.clear()
+            _SUIVIS.update(suivis)
+        return lignes
+    for chemin in chemins:
         try:
             texte = lire_texte(chemin)
         except OSError:
             continue
-        for brute in texte.splitlines():
-            brute = brute.strip()
-            if not brute:
-                continue
-            try:
-                decodee = json.loads(brute)
-            except (ValueError, TypeError):
-                continue
-            if isinstance(decodee, dict):
-                lignes.append(decodee)
+        lignes.extend(_decoder(texte))
     return lignes
 
 

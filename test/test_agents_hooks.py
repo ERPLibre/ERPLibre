@@ -603,6 +603,73 @@ class TestLeTempsPasseEtLeTempsEcoule(unittest.TestCase):
         self.assertEqual(journal.apparier(lignes), [])
 
 
+class TestLeJournalSeLitParReprise(unittest.TestCase):
+    """L'écran relit les journaux à chaque tour : seuls les octets ajoutés
+    depuis le tour précédent sont décodés, et le résultat est le même que
+    celui d'une relecture entière."""
+
+    def setUp(self):
+        self.racine = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.racine, True)
+        self.chemin = os.path.join(self.racine, "2026-01-01.jsonl")
+        self.decodes = []
+        vrai = journal._decoder
+
+        def espion(texte):
+            self.decodes.append(texte)
+            return vrai(texte)
+
+        correctif = unittest.mock.patch.object(journal, "_decoder", espion)
+        correctif.start()
+        self.addCleanup(correctif.stop)
+
+    def _ajouter(self, texte):
+        with open(self.chemin, "a", encoding="utf-8") as fh:
+            fh.write(texte)
+
+    @staticmethod
+    def _ligne(rang):
+        return json.dumps({"session_id": "a", "ts": rang}) + "\n"
+
+    def test_only_the_appended_bytes_are_decoded(self):
+        self._ajouter(self._ligne(1) + self._ligne(2))
+        self.assertEqual(len(journal.lire_lignes(racine=self.racine)), 2)
+        self._ajouter(self._ligne(3))
+        self.decodes.clear()
+        lignes = journal.lire_lignes(racine=self.racine)
+        self.assertEqual([l["ts"] for l in lignes], [1, 2, 3])
+        self.assertEqual(self.decodes, [self._ligne(3)])
+
+    def test_an_unchanged_journal_decodes_nothing(self):
+        self._ajouter(self._ligne(1))
+        journal.lire_lignes(racine=self.racine)
+        self.decodes.clear()
+        self.assertEqual(len(journal.lire_lignes(racine=self.racine)), 1)
+        self.assertEqual(self.decodes, [])
+
+    def test_a_line_being_written_waits_for_its_end(self):
+        """Une ligne sans saut de ligne est encore en cours d'écriture."""
+        self._ajouter(self._ligne(1) + '{"session_id": "a", "ts"')
+        self.assertEqual(len(journal.lire_lignes(racine=self.racine)), 1)
+        self._ajouter(": 2}\n")
+        lignes = journal.lire_lignes(racine=self.racine)
+        self.assertEqual([l["ts"] for l in lignes], [1, 2])
+
+    def test_a_shrunk_journal_is_read_again_in_full(self):
+        self._ajouter(self._ligne(1) + self._ligne(2))
+        journal.lire_lignes(racine=self.racine)
+        with open(self.chemin, "w", encoding="utf-8") as fh:
+            fh.write(self._ligne(9))
+        lignes = journal.lire_lignes(racine=self.racine)
+        self.assertEqual([l["ts"] for l in lignes], [9])
+
+    def test_a_removed_journal_leaves_the_result(self):
+        self._ajouter(self._ligne(1))
+        journal.lire_lignes(racine=self.racine)
+        os.unlink(self.chemin)
+        self.assertEqual(journal.lire_lignes(racine=self.racine), [])
+
+
 class TestLesQuatreFinsDUnAppel(unittest.TestCase):
     """« Inachevé » recouvrait trois situations sans rapport.
 
