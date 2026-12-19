@@ -1547,6 +1547,151 @@ class LaCleOpenAINeVaQuAOpenAI(unittest.TestCase):
             self.assertEqual("cle-coffre", TODO()._llm_server_key(REPLI_OPENAI))
 
 
+class LaPoigneeDuServeurEnUsageSuitSaFiche(unittest.TestCase):
+    """Les poignées se rattribuent par le rang ; le serveur en usage suit sa
+    FICHE, pas son ancien rang.
+
+    Après le retrait d'une fiche d'avant, la poignée du serveur en usage
+    désignait une autre fiche : la marque « en usage » tombait sur la
+    mauvaise ligne, et `/model` réécrivait la mauvaise entrée.
+    """
+
+    def _registre(self):
+        return [
+            {
+                "label": f"fiche-{rang}",
+                "host": "198.51.100.5",
+                "port": 11434,
+                "software": "ollama",
+                "model": f"modele-{rang}",
+                "hosting": "lan",
+                "secret_ref": "",
+            }
+            for rang in (1, 2, 3)
+        ]
+
+    def _todo(self):
+        from script.todo.assistant import servers as llm
+        from script.todo.todo import TODO
+
+        self.registre = self._registre()
+        todo = TODO()
+        todo._llm_session = None
+        todo._llm_get_config = lambda keys: [dict(e) for e in self.registre]
+
+        def ecrire(keys, valeur):
+            self.registre = [dict(e) for e in valeur]
+
+        todo._llm_set_config = ecrire
+        connus = llm.load(get_config=todo._llm_get_config)
+        todo._llm_state()["serveur"] = connus[2]
+        return todo, connus
+
+    def test_retirer_une_fiche_d_avant_recale_la_poignee(self):
+        todo, connus = self._todo()
+        with (
+            patch("click.prompt", side_effect=["1", "fiche-1"]),
+            patch("builtins.print"),
+        ):
+            todo._llm_delete_server(connus)
+        courant = todo._llm_state()["serveur"]
+        self.assertEqual("modele-3", courant.model)
+        self.assertEqual("server-2", courant.handle)
+
+    def test_model_reecrit_la_fiche_en_usage_et_pas_sa_voisine(self):
+        from dataclasses import replace
+
+        todo, connus = self._todo()
+        with (
+            patch("click.prompt", side_effect=["1", "fiche-1"]),
+            patch("builtins.print"),
+        ):
+            todo._llm_delete_server(connus)
+        courant = todo._llm_state()["serveur"]
+        todo._llm_remember_model(replace(courant, model="modele-neuf"))
+        self.assertEqual(
+            ["modele-2", "modele-neuf"], [e["model"] for e in self.registre]
+        )
+
+    def test_la_marque_en_usage_tombe_sur_la_bonne_ligne(self):
+        todo, connus = self._todo()
+        with (
+            patch("click.prompt", side_effect=["1", "fiche-1"]),
+            patch("builtins.print"),
+        ):
+            todo._llm_delete_server(connus)
+        # Le recalage est neutralisé : la marque seule doit tenir.
+        todo._llm_state()["serveur"] = connus[2]
+        vu = []
+
+        def prompt(texte, *a, **kw):
+            vu.append(texte)
+            return "0"
+
+        with (
+            patch("click.prompt", prompt),
+            patch.object(todo_module.TODO, "_llm_loaded", lambda self, c: {}),
+            patch("script.todo.todo_telemetry.record"),
+            patch("builtins.print"),
+        ):
+            todo._llm_servers()
+        marquees = [ligne for ligne in vu[0].splitlines() if t("in use") in ligne]
+        self.assertEqual(1, len(marquees), vu[0])
+        self.assertIn("fiche-3", marquees[0])
+
+    def _marquees(self, todo):
+        vu = []
+
+        def prompt(texte, *a, **kw):
+            vu.append(texte)
+            return "0"
+
+        with (
+            patch("click.prompt", prompt),
+            patch.object(todo_module.TODO, "_llm_loaded", lambda self, c: {}),
+            patch("script.todo.todo_telemetry.record"),
+            patch("builtins.print"),
+        ):
+            todo._llm_servers()
+        return [ligne for ligne in vu[0].splitlines() if t("in use") in ligne]
+
+    def test_un_autre_modele_en_usage_garde_la_marque_de_sa_fiche(self):
+        """Une séance reprise sur son propre modèle tient un serveur dont le
+        modèle n'est pas celui de sa fiche : la fiche reste marquée."""
+        from dataclasses import replace
+
+        todo, connus = self._todo()
+        todo._llm_state()["serveur"] = replace(connus[2], model="modele-ancien")
+        marquees = self._marquees(todo)
+        self.assertEqual(1, len(marquees), marquees)
+        self.assertIn("fiche-3", marquees[0])
+
+    def test_un_autre_modele_en_usage_suit_sa_fiche_au_retrait(self):
+        from dataclasses import replace
+
+        todo, connus = self._todo()
+        todo._llm_state()["serveur"] = replace(connus[2], model="modele-ancien")
+        with (
+            patch("click.prompt", side_effect=["1", "fiche-1"]),
+            patch("builtins.print"),
+        ):
+            todo._llm_delete_server(connus)
+        courant = todo._llm_state()["serveur"]
+        self.assertEqual(("server-2", "modele-ancien"), (courant.handle, courant.model))
+
+    def test_retirer_sa_fiche_retire_un_autre_modele_en_usage(self):
+        from dataclasses import replace
+
+        todo, connus = self._todo()
+        todo._llm_state()["serveur"] = replace(connus[2], model="modele-ancien")
+        with (
+            patch("click.prompt", side_effect=["3", "fiche-3"]),
+            patch("builtins.print"),
+        ):
+            todo._llm_delete_server(connus)
+        self.assertIsNone(todo._llm_state()["serveur"])
+
+
 class LaPurgeDesServeursMuets(unittest.TestCase):
     """Assistant › IA › LLM › Serveurs › Purger les serveurs injoignables.
 
@@ -1634,6 +1779,12 @@ class LaPurgeDesServeursMuets(unittest.TestCase):
                 side_effect=lambda restants, **kw: gardes.setdefault(
                     "restants", list(restants)
                 ),
+            ),
+            # Le registre relu après la purge est celui que le test a sauvé,
+            # jamais celui du checkout qui lance la suite.
+            patch(
+                "script.todo.assistant.servers.load",
+                side_effect=lambda **kw: list(gardes.get("restants", [])),
             ),
             patch(
                 "builtins.print",
@@ -1793,9 +1944,16 @@ class LaPurgeDesServeursMuets(unittest.TestCase):
         """Il n'a pas été sondé : rien ne dit qu'il est muet."""
         from dataclasses import replace
 
+        from script.todo.assistant import servers as llm_servers
+
         courant = replace(self._serveurs()[0], host="127.0.0.1", port=11434)
-        self._purger({("198.51.100.2", 8080)}, courant=courant)
-        self.assertIs(courant, self.todo._llm_state()["serveur"])
+        restants, _, _ = self._purger({("198.51.100.2", 8080)}, courant=courant)
+        en_usage = self.todo._llm_state()["serveur"]
+        self.assertEqual(replace(courant, handle=en_usage.handle), en_usage)
+        # Sa poignée désignait une fiche du registre qui n'est pas lui : elle
+        # ne lui reste pas, sans quoi /model réécrirait cette autre fiche.
+        self.assertEqual(llm_servers.UNASSIGNED_HANDLE, en_usage.handle)
+        self.assertNotIn(en_usage.handle, [s.handle for s in restants or []])
 
     def test_l_entree_suit_supprimer_dans_la_liste_des_serveurs(self):
         from script.todo.assistant import servers as llm_servers

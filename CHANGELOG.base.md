@@ -1084,6 +1084,7 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## Corrigé
 <!-- [en] -->
 
+- `Assistant › IA › LLM › Known servers` finds the server in use by its identity, host, port, software and model, rather than by its number, which entries receive by rank: once an entry listed before it was deleted, the `in use` mark landed on another line and `/model` rewrote that neighbour in its place. Deleting an entry drops the server in use only when it is that entry
 - `Assistant › IA › LLM › Known servers › Add a server by hand` returns to the menu, saving nothing, on Ctrl+C while the server is being recognised or named: the interruption ended the whole TODO
 - Installing Claude Code, opencode or another harness from TODO writes `$HOME` rather than `~` in the PATH line it appends to the shell's startup file: a shell does not expand the tilde inside double quotes, so the line added a directory literally named `~` to the PATH, and the command stayed unreachable wherever the upstream installer did not write its own line
 - The TODO telemetry screen names each command of a numbered menu after its own entry: an entry whose label is held in a variable or computed by a method was dropped from the list, so the following ones slid by one and a leaf ran another command than the one it named — in `Assistant › IA › LLM`, « Search for a server… » opened the gpt catalogue. Such a label is now read where it is built, and one that cannot be read keeps its rank
@@ -1313,6 +1314,7 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 <!-- [fr] -->
 
+- `Assistant › IA › LLM › Serveurs connus` retrouve le serveur en usage par son identité, hôte, port, logiciel et modèle, plutôt que par son numéro, que les fiches reçoivent par rang : dès qu'une fiche placée avant lui était supprimée, la marque `en usage` tombait sur une autre ligne et `/model` réécrivait cette voisine à sa place. Supprimer une fiche ne fait tomber le serveur en usage que si c'est cette fiche
 - `Assistant › IA › LLM › Serveurs connus › Ajouter un serveur à la main` revient au menu, sans rien enregistrer, sur un Ctrl+C pendant la reconnaissance du serveur ou la saisie de son nom : l'interruption terminait tout le TODO
 - Installer Claude Code, opencode ou un autre harnais depuis TODO écrit `$HOME` plutôt que `~` dans la ligne de PATH ajoutée au fichier de démarrage du shell : entre guillemets, un shell n'étend pas le tilde, si bien que la ligne ajoutait au PATH un répertoire littéralement nommé `~`, et la commande restait introuvable là où l'installateur amont n'écrivait pas sa propre ligne
 - L'écran de télémétrie de TODO nomme chaque commande d'un menu numéroté d'après sa propre entrée : une entrée dont le libellé tient dans une variable ou se calcule par une méthode sortait de la liste, si bien que les suivantes glissaient d'un cran et qu'une feuille lançait une autre commande que celle qu'elle nommait — dans `Assistant › IA › LLM`, « Search for a server… » ouvrait le catalogue gpt. Un tel libellé se lit désormais là où il se construit, et celui qui ne se lit pas garde son rang
