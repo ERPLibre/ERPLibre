@@ -188,8 +188,8 @@ values separately, as llama.cpp can, raises it to 40.5 KiB, still fourteen times
 less.
 
 **At a million tokens the cache can outgrow the weights.** The clearest case in
-the table is a 4.7-billion-parameter model: 8.7 GiB of weights against 30.5 GiB
-of cache. The cache is three and a half times the model.
+the table is a 4.7-billion-parameter model: 8.7 GiB of weights against 30.8 GiB
+of cache at its 1 010 000 tokens. The cache is three and a half times the model.
 
 ### 2.2 Active parameters, not total, decide decode speed
 
@@ -225,8 +225,8 @@ A **4.7 G dense model** documents 1 010 000 tokens. A **70 G dense model** stops
 at 65 536. The small one wins because only **8 of its 32 layers** are
 full-attention, so its cache grows four times more slowly; the large one pays
 all 80 of its layers on every token. Another model in the table keeps only
-**6 attention layers out of 52** and pays 6 KiB per token, 5.7 GiB for a
-million tokens.
+**6 attention layers out of 52** and pays 6 KiB per token, 6.0 GiB for its
+1 048 576 tokens.
 
 What actually sets a context length is (a) the positional encoding — the RoPE
 base, YaRN or NTK interpolation, layers without positional encoding at all —
@@ -342,7 +342,8 @@ moins.
 
 **À un million de jetons, le cache peut dépasser les poids.** Le cas le plus net
 du tableau est un modèle de 4,7 milliards de paramètres : 8,7 Gio de poids
-contre 30,5 Gio de cache. Le cache vaut trois fois et demie le modèle.
+contre 30,8 Gio de cache à ses 1 010 000 jetons. Le cache vaut trois fois et
+demie le modèle.
 
 ### 2.2 Ce sont les paramètres ACTIFS, pas le total, qui décident du débit
 
@@ -379,8 +380,8 @@ Un modèle **dense de 4,7 G** documente 1 010 000 jetons. Un modèle **dense de
 70 G** s'arrête à 65 536. Le petit gagne parce que seules **8 de ses 32
 couches** sont à attention pleine, donc son cache croît quatre fois moins
 vite ; le gros paie ses 80 couches à chaque jeton. Un autre modèle du tableau
-ne garde que **6 couches d'attention sur 52** et paie 6 Kio par jeton, 5,7 Gio
-pour un million de jetons.
+ne garde que **6 couches d'attention sur 52** et paie 6 Kio par jeton, 6,0 Gio
+pour ses 1 048 576 jetons.
 
 Ce qui fixe réellement une longueur de contexte, c'est (a) l'encodage
 positionnel — la base RoPE, l'interpolation YaRN ou NTK, les couches sans
@@ -1344,11 +1345,13 @@ is the normal path — though a v1.5 fine-tune converted upstream by one of them
 shows that the pipeline works.
 
 What v1.5 buys: 262 144 tokens instead of 65 536, a full slot at 49.1 GiB for
-the 8 B, and Apertus's only multimodal path. For the 70 B, a single community
-build reaches the full 262 144 on one machine — 40 GiB of weights plus 40 GiB
-of fp8 cache, with about 14 GiB to spare — and the irony worth seeing before
-committing is that this build sits on the *least* supported software path of
-all. Also note that one of its NVFP4 builds is not uniform: its own
+the 8 B, and Apertus's only multimodal path. For the 70 B, the full 262 144 fits
+on one machine only with an fp8 cache, 40 GiB of it. The one community build
+that ships calibrated fp8 cache scales adds 40 GiB of weights, leaving about 35
+GiB of the 115 GiB budget; the NVFP4 build fits with about 27 GiB to spare and
+the FP8 build with 4, on an uncalibrated cache. The irony worth seeing before
+committing is that the calibrated build sits on the *least* supported software
+path of all. Also note that one of its NVFP4 builds is not uniform: its own
 configuration declares a mixed-precision scheme, NVFP4 on the feed-forward
 projections and FP8 on attention, which is why it weighs 51.5 GB instead of
 about 43. The technical report explains the choice: partners' tests it cites
@@ -1377,7 +1380,7 @@ it proves rather than for what it does. That model documents 1 010 000 tokens
 at under five billion parameters under Apache-2.0 — the same window as a model
 five hundred times its size — because only 8 of its 32 layers are
 full-attention. The inversion to look at is that its 8.7 GiB of weights carry
-30.5 GiB of cache at a million tokens, three and a half times the model, and
+30.8 GiB of cache at that window, three and a half times the model, and
 being dense it tops out near 34 tokens per second, with no coding benchmark
 published. Keep it for the demonstration.
 
@@ -1447,23 +1450,22 @@ competitor running another harness measured 0.419: section 6.1 in two numbers.
 Superseded as a main agent, excellent as fast local completion and as a tool
 caller.
 
-Two hybrid models make long context nearly free in memory. One keeps 6
-attention layers out of 52 and costs 6 KiB per token — 5.7 GiB for a million
-tokens — and its publisher validates that million on this class of hardware:
-25.8 GiB all told with NVFP4 weights and a bf16 cache, under a permissive
-licence. The other is the first open Qwen4. It keeps 10 full-attention layers
-out of 40 at 20 KiB per token, and its 1 048 576 tokens are **native**: its
-configuration carries no YaRN entry at all. The whole window costs 20.0 GiB of
-bf16 cache, 76 GiB all told with its FP8 weights. Its 20 KiB is a floor: the
-sparse-attention indexer keeps a small key cache of its own, which the
-publisher does not cost. Both come with a caveat. The first is a modest coder,
-0.24 on an independent terminal benchmark, and on this hardware its NVFP4
-weights run through weight-only W4A16 kernels rather than native FP4; it
-replaces a predecessor of identical geometry, which the same independent run
-puts at 0.07 and which has left the table. The second is called 35B and weighs
-56.8 G, because a 20 G n-gram table comes on top of the experts, and serving it
-with vLLM needs a build that is not yet released at this survey; llama.cpp and
-Ollama already load it.
+Two hybrid models make long context nearly free in memory. One keeps 6 attention
+layers out of 52 and costs 6 KiB per token — 6.0 GiB for its 1 048 576 tokens —
+and its publisher validates that million on this class of hardware: 26.1 GiB all
+told with NVFP4 weights and a bf16 cache, under a permissive licence. The other
+is the first open Qwen4. It keeps 10 full-attention layers out of 40 at 20 KiB
+per token, and its 1 048 576 tokens are **native**: its configuration carries no
+YaRN entry at all. The whole window costs 20.0 GiB of bf16 cache, 76 GiB all
+told with its FP8 weights. Its 20 KiB is a floor: the sparse-attention indexer
+keeps a small key cache of its own, which the publisher does not cost. Both come
+with a caveat. The first is a modest coder, 0.24 on an independent terminal
+benchmark, and on this hardware its NVFP4 weights run through weight-only W4A16
+kernels rather than native FP4; it replaces a predecessor of identical geometry,
+which the same independent run puts at 0.07 and which has left the table. The
+second is called 35B and weighs 56.8 G, because a 20 G n-gram table comes on top
+of the experts, and serving it with vLLM needs a build that is not yet released
+at this survey; llama.cpp and Ollama already load it.
 
 On a GB10-class machine, the vLLM recipe for that Qwen4 runs the FP8 checkpoint
 with `--gpu-memory-utilization 0.75` and an fp8 KV cache, which halves the
@@ -1475,8 +1477,8 @@ pool, so the totals above still hold. Its reference tokenizer needs
 pass `reasoning_content` back, as section 4.3 explains for another model.
 
 The largest Qwen that fits one machine is a 125 G / 6 G-active hybrid: 87.3 GiB
-of weights in a 4-bit GGUF, plus 11.4 GiB of fp8 cache at a million tokens. A
-bf16 cache brings the total to 110.2 GiB, too tight once activations and graphs
+of weights in a 4-bit GGUF, plus 12.0 GiB of fp8 cache at 1 048 576 tokens. A
+bf16 cache brings the total to 111.3 GiB, too tight once activations and graphs
 are counted, so switch the cache to fp8. It carries **the best independent
 terminal score of anything that fits one machine**, 0.861. Its first cost is a
 house licence. Unlike its Apache-2.0 siblings, it requires a separate agreement
@@ -1486,8 +1488,8 @@ extrapolation from 262 144, which the 35 G Qwen4 above no longer needs.
 
 A 124.5 G / ~12 G-active hybrid also holds a million tokens on one machine,
 natively: its configuration declares 1 048 576 and its publisher validates that
-span on this class of hardware. NVFP4 weights of 75.0 GB plus 7.6 GiB of bf16
-cache come to 77.5 GiB all told, and it reads text, images and video. Every
+span on this class of hardware. NVFP4 weights of 75.0 GB plus 8.0 GiB of bf16
+cache come to 77.8 GiB all told, and it reads text, images and video. Every
 coding figure is the publisher's (0.628 on Terminal-Bench 2.1 for the NVFP4
 build), and the publisher's own comparison table, in bf16, puts the 125 G hybrid
 above at 0.858 against 0.607 on that benchmark. Its recipe for this hardware
@@ -1518,15 +1520,15 @@ demonstrates: linear attention degrades *gracefully*, gaining ranks as the
 evaluated span widens.
 
 One 229 G MoE with 10 G active fits one machine **for its weights only**. Its
-4-bit build weighs 108.4 GB. The roughly 10 GiB left buy about 42 K tokens of a
-cache that costs 248 KiB per token. That is a fifth of its own 204 800-token
-window, whose full cost is 48.4 GiB in bf16 and 24.2 GiB in fp8. Two more facts
-weigh on it. First, its licence is **non-commercial**: any commercial use needs
-the publisher's prior written authorization. The "Modified MIT" label that
-circulates comes from a community quantization's card, not from the publisher.
-Second, the 0.802 SWE-bench Verified often quoted under its name is its
-predecessor's self-reported figure. On the independent terminal benchmark it
-scores 0.487.
+4-bit build weighs 108.4 GB. The roughly 14 GiB left of the 115 GiB budget buy
+about 59 K tokens of a cache that costs 248 KiB per token. That is under a third
+of its own 204 800-token window, whose full cost is 48.4 GiB in bf16 and 24.2
+GiB in fp8. Two more facts weigh on it. First, its licence is
+**non-commercial**: any commercial use needs the publisher's prior written
+authorization. The "Modified MIT" label that circulates comes from a community
+quantization's card, not from the publisher. Second, the 0.802 SWE-bench
+Verified often quoted under its name is its predecessor's self-reported figure.
+On the independent terminal benchmark it scores 0.487.
 
 **No model whose publisher names a successor remains in the table, apart from
 Apertus 2509, kept on purpose.** Two earlier 35 G Qwen mixtures-of-experts have
@@ -1566,14 +1568,14 @@ million tokens is a factor-16 YaRN stretch of a base trained at 64 K, so aim at
 128 to 256 K as a working window.
 
 The other is a 321 G / 18 G-active multimodal MoE, also MIT, and it is the
-clearest illustration of section 6.1: the same independent evaluator puts it
-4.1 points **below** the previous model on one version of the terminal
-benchmark (0.629 against 0.670), and twice as high on the next version (0.374
-against 0.187). Its configuration gives 11 latent-attention layers out of 45,
-the other 34 being linear layers with a fixed state, hence 11.0 KiB per token.
-Its 3-bit build at 112.1 GiB leaves about 5 GiB, roughly 440 K tokens of bf16
-cache; its 2-bit build at 94.9 GiB holds the full million. One published
-single-machine measurement gives 17.72 tokens per second decoding at
+clearest illustration of section 6.1: the same independent evaluator puts it 4.1
+points **below** the previous model on one version of the terminal benchmark
+(0.629 against 0.670), and twice as high on the next version (0.374 against
+0.187). Its configuration gives 11 latent-attention layers out of 45, the other
+34 being linear layers with a fixed state, hence 11.0 KiB per token. Its 3-bit
+build at 112.1 GiB leaves about 2.9 GiB of the 115 GiB budget, roughly 275 K
+tokens of bf16 cache; its 2-bit build at 94.9 GiB holds the full million. One
+published single-machine measurement gives 17.72 tokens per second decoding at
 concurrency 1, in a 2-bit build with a 65 536-token context. Read section 6.3
 before taking either road.
 
@@ -1860,17 +1862,19 @@ sont, donc convertir soi-même est la voie normale — un affinage de v1.5
 converti en amont par l'un d'eux montre toutefois que la chaîne fonctionne.
 
 Ce que v1.5 achète : 262 144 jetons au lieu de 65 536, un créneau plein à 49,1
-Gio pour le 8 B, et la seule voie multimodale d'Apertus. Pour le 70 B, une
-seule version communautaire atteint les 262 144 pleins sur une machine — 40 Gio
-de poids plus 40 Gio de cache fp8, avec environ 14 Gio de marge — et l'ironie à
-voir avant de s'engager est que cette version-là est sur le chemin logiciel *le
-moins* supporté de tous. À noter aussi qu'une de ses versions NVFP4 n'est pas
-uniforme : sa propre configuration déclare un schéma de précision mixte, NVFP4
-sur les projections de propagation avant et FP8 sur l'attention, ce qui
-explique ses 51,5 Go au lieu d'environ 43. Le rapport technique explique ce
-choix : les essais de partenaires qu'il cite trouvent que le NVFP4 sur
-l'attention donne des logits NaN sur le 8 B, attribués au terme quadratique de
-xIELU, alors que le FP8 W8A8 est quasi sans perte.
+Gio pour le 8 B, et la seule voie multimodale d'Apertus. Pour le 70 B, les 262
+144 pleins ne tiennent sur une machine qu'avec un cache fp8, de 40 Gio. La seule
+version communautaire livrée avec des échelles fp8 calibrées pour ce cache y
+ajoute 40 Gio de poids, et laisse environ 35 Gio du budget de 115 Gio ; la
+version NVFP4 tient avec environ 27 Gio de marge et la version FP8 avec 4, sur
+un cache non calibré. L'ironie à voir avant de s'engager est que la version
+calibrée est sur le chemin logiciel *le moins* supporté de tous. À noter aussi
+qu'une de ses versions NVFP4 n'est pas uniforme : sa propre configuration
+déclare un schéma de précision mixte, NVFP4 sur les projections de propagation
+avant et FP8 sur l'attention, ce qui explique ses 51,5 Go au lieu d'environ 43.
+Le rapport technique explique ce choix : les essais de partenaires qu'il cite
+trouvent que le NVFP4 sur l'attention donne des logits NaN sur le 8 B, attribués
+au terme quadratique de xIELU, alors que le FP8 W8A8 est quasi sans perte.
 
 **Le rapport technique existe désormais** : arXiv:2610.15542, soumis le 11
 octobre 2026, et tous ses chiffres sont auto-déclarés. Code, en pass@1 sans
@@ -1895,7 +1899,7 @@ pour ce qu'il prouve plutôt que pour ce qu'il fait. Ce modèle documente 1 010
 000 jetons à moins de cinq milliards de paramètres sous Apache-2.0 — la même
 fenêtre qu'un modèle cinq cents fois plus gros — parce que seules 8 de ses 32
 couches sont à attention pleine. L'inversion à regarder, c'est que ses 8,7 Gio
-de poids portent 30,5 Gio de cache à un million de jetons, trois fois et demie
+de poids portent 30,8 Gio de cache à cette fenêtre, trois fois et demie
 le modèle, et que, étant dense, il plafonne vers 34 jetons par seconde, sans
 aucun banc de code publié. Gardez-le pour la démonstration.
 
@@ -1971,22 +1975,22 @@ raisonnement maximal, et un concurrent qui le fait tourner dans un autre
 principal, excellent comme complétion locale rapide et comme appelant d'outils.
 
 Deux modèles hybrides rendent le contexte long presque gratuit en mémoire. L'un
-garde 6 couches d'attention sur 52 et coûte 6 Kio par jeton — 5,7 Gio pour un
-million de jetons — et son éditeur valide ce million sur cette classe de
-matériel : 25,8 Gio au total avec des poids NVFP4 et un cache bf16, sous une
-licence permissive. L'autre est le premier Qwen4 ouvert. Il garde 10 couches à
-attention pleine sur 40, à 20 Kio par jeton, et ses 1 048 576 jetons sont
-**natifs** : sa configuration ne porte aucune entrée YaRN. La fenêtre entière
-coûte 20,0 Gio de cache bf16, 76 Gio au total avec ses poids FP8. Ces 20 Kio
-sont un plancher : l'indexeur de l'attention creuse garde un petit cache de
-clés à lui, que l'éditeur ne chiffre pas. Les deux ont leur réserve. Le premier
-est un codeur modeste, 0,24 sur un banc de terminal indépendant, et sur ce
-matériel ses poids NVFP4 passent par des noyaux W4A16 à poids seuls plutôt que
-par le FP4 natif ; il remplace un prédécesseur de géométrie identique, que la
-même mesure indépendante place à 0,07 et qui a quitté le tableau. Le second
-s'appelle 35B et pèse 56,8 G, parce qu'une table n-gram de 20 G s'ajoute aux
-experts, et le servir avec vLLM demande une version qui n'est pas encore
-publiée au moment de ce relevé ; llama.cpp et Ollama le chargent déjà.
+garde 6 couches d'attention sur 52 et coûte 6 Kio par jeton — 6,0 Gio pour ses 1
+048 576 jetons — et son éditeur valide ce million sur cette classe de matériel :
+26,1 Gio au total avec des poids NVFP4 et un cache bf16, sous une licence
+permissive. L'autre est le premier Qwen4 ouvert. Il garde 10 couches à attention
+pleine sur 40, à 20 Kio par jeton, et ses 1 048 576 jetons sont **natifs** : sa
+configuration ne porte aucune entrée YaRN. La fenêtre entière coûte 20,0 Gio de
+cache bf16, 76 Gio au total avec ses poids FP8. Ces 20 Kio sont un plancher :
+l'indexeur de l'attention creuse garde un petit cache de clés à lui, que
+l'éditeur ne chiffre pas. Les deux ont leur réserve. Le premier est un codeur
+modeste, 0,24 sur un banc de terminal indépendant, et sur ce matériel ses poids
+NVFP4 passent par des noyaux W4A16 à poids seuls plutôt que par le FP4 natif ;
+il remplace un prédécesseur de géométrie identique, que la même mesure
+indépendante place à 0,07 et qui a quitté le tableau. Le second s'appelle 35B et
+pèse 56,8 G, parce qu'une table n-gram de 20 G s'ajoute aux experts, et le
+servir avec vLLM demande une version qui n'est pas encore publiée au moment de
+ce relevé ; llama.cpp et Ollama le chargent déjà.
 
 Sur une machine de classe GB10, la recette vLLM de ce Qwen4 sert le point de
 contrôle FP8 avec `--gpu-memory-utilization 0.75` et un cache clé-valeur fp8,
@@ -1999,8 +2003,8 @@ raisonnement est conservé d'un tour à l'autre par défaut : repassez
 `reasoning_content`, comme l'explique la section 4.3 pour un autre modèle.
 
 Le plus gros Qwen qui tienne sur une machine est un hybride de 125 G à 6 G
-actifs : 87,3 Gio de poids en GGUF 4 bits, plus 11,4 Gio de cache fp8 à un
-million de jetons. Un cache bf16 porte le total à 110,2 Gio, trop serré une fois
+actifs : 87,3 Gio de poids en GGUF 4 bits, plus 12,0 Gio de cache fp8 à 1 048
+576 jetons. Un cache bf16 porte le total à 111,3 Gio, trop serré une fois
 les activations et les graphes comptés : passez le cache en fp8. Il porte **le
 meilleur score de terminal indépendant de tout ce qui tient sur une machine**,
 0,861. Son premier coût est une licence maison. Contrairement à ses frères sous
@@ -2012,7 +2016,7 @@ YaRN depuis 262 144, dont le Qwen4 de 35 G ci-dessus n'a plus besoin.
 Un hybride de 124,5 G à ~12 G actifs tient lui aussi un million de jetons sur
 une machine, et nativement : sa configuration déclare 1 048 576 et son éditeur
 valide cette portée sur cette classe de matériel. Des poids NVFP4 de 75,0 Go
-plus 7,6 Gio de cache bf16 font 77,5 Gio au total, et il lit le texte, l'image
+plus 8,0 Gio de cache bf16 font 77,8 Gio au total, et il lit le texte, l'image
 et la vidéo. Tous ses chiffres de codage sont ceux de l'éditeur (0,628 sur
 Terminal-Bench 2.1 pour la version NVFP4), et la table comparative de l'éditeur
 lui-même, en bf16, place l'hybride de 125 G ci-dessus à 0,858 contre 0,607 sur
@@ -2045,16 +2049,16 @@ démontre : l'attention linéaire se dégrade *gracieusement*, et gagne des rang
 quand la portée évaluée s'étend.
 
 Un MoE de 229 G à 10 G actifs tient sur une machine **pour ses poids
-seulement**. Sa version 4 bits pèse 108,4 Go. Les quelque 10 Gio qui restent
-achètent environ 42 K jetons d'un cache qui coûte 248 Kio par jeton. C'est un
-cinquième de sa propre fenêtre de 204 800 jetons, dont le coût plein est de
-48,4 Gio en bf16 et de 24,2 Gio en fp8. Deux autres faits pèsent sur lui.
-D'abord, sa licence est **non commerciale** : tout usage commercial exige
-l'autorisation écrite préalable de l'éditeur. L'étiquette « Modified MIT » qui
-circule vient de la carte d'une quantification communautaire, pas de l'éditeur.
-Ensuite, le 0,802 de SWE-bench Verified souvent cité sous son nom est le
-chiffre auto-déclaré de son prédécesseur. Au banc de terminal indépendant, il
-fait 0,487.
+seulement**. Sa version 4 bits pèse 108,4 Go. Les quelque 14 Gio qui restent du
+budget de 115 Gio achètent environ 59 K jetons d'un cache qui coûte 248 Kio par
+jeton. C'est moins d'un tiers de sa propre fenêtre de 204 800 jetons, dont le
+coût plein est de 48,4 Gio en bf16 et de 24,2 Gio en fp8. Deux autres faits
+pèsent sur lui. D'abord, sa licence est **non commerciale** : tout usage
+commercial exige l'autorisation écrite préalable de l'éditeur. L'étiquette «
+Modified MIT » qui circule vient de la carte d'une quantification communautaire,
+pas de l'éditeur. Ensuite, le 0,802 de SWE-bench Verified souvent cité sous son
+nom est le chiffre auto-déclaré de son prédécesseur. Au banc de terminal
+indépendant, il fait 0,487.
 
 **Aucun modèle dont l'éditeur désigne un successeur ne reste au tableau, hormis
 Apertus 2509, gardé exprès.** Deux MoE Qwen de 35 G plus anciens l'ont quitté :
@@ -2099,13 +2103,13 @@ L'autre est un MoE multimodal de 321 G à 18 G actifs, MIT lui aussi, et c'est
 l'illustration la plus nette de la section 6.1 : le même évaluateur indépendant
 le place 4,1 points **sous** le précédent sur une version du banc de terminal
 (0,629 contre 0,670), et deux fois plus haut sur la version suivante (0,374
-contre 0,187). Sa configuration donne 11 couches à attention latente sur 45,
-les 34 autres étant des couches linéaires à état fixe, d'où 11,0 Kio par jeton.
-Sa version 3 bits à 112,1 Gio laisse environ 5 Gio, soit à peu près 440 K
-jetons de cache bf16 ; sa version 2 bits à 94,9 Gio tient le million entier.
-Une mesure publiée sur une seule machine donne 17,72 jetons par seconde en
-décodage à concurrence 1, dans une version 2 bits avec un contexte de 65 536
-jetons. Lisez la section 6.3 avant de prendre l'un ou l'autre chemin.
+contre 0,187). Sa configuration donne 11 couches à attention latente sur 45, les
+34 autres étant des couches linéaires à état fixe, d'où 11,0 Kio par jeton. Sa
+version 3 bits à 112,1 Gio laisse environ 2,9 Gio du budget de 115 Gio, soit à
+peu près 275 K jetons de cache bf16 ; sa version 2 bits à 94,9 Gio tient le
+million entier. Une mesure publiée sur une seule machine donne 17,72 jetons par
+seconde en décodage à concurrence 1, dans une version 2 bits avec un contexte de
+65 536 jetons. Lisez la section 6.3 avant de prendre l'un ou l'autre chemin.
 
 Un troisième, à ~428 G dont ~23 G actifs, est le premier point de contrôle de sa
 famille dont les experts sont *entraînés* en NVFP4 plutôt que quantifiés après

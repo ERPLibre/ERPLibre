@@ -119,8 +119,8 @@ values separately, as llama.cpp can, raises it to 40.5 KiB, still fourteen times
 less.
 
 **At a million tokens the cache can outgrow the weights.** The clearest case in
-the table is a 4.7-billion-parameter model: 8.7 GiB of weights against 30.5 GiB
-of cache. The cache is three and a half times the model.
+the table is a 4.7-billion-parameter model: 8.7 GiB of weights against 30.8 GiB
+of cache at its 1 010 000 tokens. The cache is three and a half times the model.
 
 ### 2.2 Active parameters, not total, decide decode speed
 
@@ -156,8 +156,8 @@ A **4.7 G dense model** documents 1 010 000 tokens. A **70 G dense model** stops
 at 65 536. The small one wins because only **8 of its 32 layers** are
 full-attention, so its cache grows four times more slowly; the large one pays
 all 80 of its layers on every token. Another model in the table keeps only
-**6 attention layers out of 52** and pays 6 KiB per token, 5.7 GiB for a
-million tokens.
+**6 attention layers out of 52** and pays 6 KiB per token, 6.0 GiB for its
+1 048 576 tokens.
 
 What actually sets a context length is (a) the positional encoding — the RoPE
 base, YaRN or NTK interpolation, layers without positional encoding at all —
@@ -708,11 +708,13 @@ is the normal path — though a v1.5 fine-tune converted upstream by one of them
 shows that the pipeline works.
 
 What v1.5 buys: 262 144 tokens instead of 65 536, a full slot at 49.1 GiB for
-the 8 B, and Apertus's only multimodal path. For the 70 B, a single community
-build reaches the full 262 144 on one machine — 40 GiB of weights plus 40 GiB
-of fp8 cache, with about 14 GiB to spare — and the irony worth seeing before
-committing is that this build sits on the *least* supported software path of
-all. Also note that one of its NVFP4 builds is not uniform: its own
+the 8 B, and Apertus's only multimodal path. For the 70 B, the full 262 144 fits
+on one machine only with an fp8 cache, 40 GiB of it. The one community build
+that ships calibrated fp8 cache scales adds 40 GiB of weights, leaving about 35
+GiB of the 115 GiB budget; the NVFP4 build fits with about 27 GiB to spare and
+the FP8 build with 4, on an uncalibrated cache. The irony worth seeing before
+committing is that the calibrated build sits on the *least* supported software
+path of all. Also note that one of its NVFP4 builds is not uniform: its own
 configuration declares a mixed-precision scheme, NVFP4 on the feed-forward
 projections and FP8 on attention, which is why it weighs 51.5 GB instead of
 about 43. The technical report explains the choice: partners' tests it cites
@@ -741,7 +743,7 @@ it proves rather than for what it does. That model documents 1 010 000 tokens
 at under five billion parameters under Apache-2.0 — the same window as a model
 five hundred times its size — because only 8 of its 32 layers are
 full-attention. The inversion to look at is that its 8.7 GiB of weights carry
-30.5 GiB of cache at a million tokens, three and a half times the model, and
+30.8 GiB of cache at that window, three and a half times the model, and
 being dense it tops out near 34 tokens per second, with no coding benchmark
 published. Keep it for the demonstration.
 
@@ -811,23 +813,22 @@ competitor running another harness measured 0.419: section 6.1 in two numbers.
 Superseded as a main agent, excellent as fast local completion and as a tool
 caller.
 
-Two hybrid models make long context nearly free in memory. One keeps 6
-attention layers out of 52 and costs 6 KiB per token — 5.7 GiB for a million
-tokens — and its publisher validates that million on this class of hardware:
-25.8 GiB all told with NVFP4 weights and a bf16 cache, under a permissive
-licence. The other is the first open Qwen4. It keeps 10 full-attention layers
-out of 40 at 20 KiB per token, and its 1 048 576 tokens are **native**: its
-configuration carries no YaRN entry at all. The whole window costs 20.0 GiB of
-bf16 cache, 76 GiB all told with its FP8 weights. Its 20 KiB is a floor: the
-sparse-attention indexer keeps a small key cache of its own, which the
-publisher does not cost. Both come with a caveat. The first is a modest coder,
-0.24 on an independent terminal benchmark, and on this hardware its NVFP4
-weights run through weight-only W4A16 kernels rather than native FP4; it
-replaces a predecessor of identical geometry, which the same independent run
-puts at 0.07 and which has left the table. The second is called 35B and weighs
-56.8 G, because a 20 G n-gram table comes on top of the experts, and serving it
-with vLLM needs a build that is not yet released at this survey; llama.cpp and
-Ollama already load it.
+Two hybrid models make long context nearly free in memory. One keeps 6 attention
+layers out of 52 and costs 6 KiB per token — 6.0 GiB for its 1 048 576 tokens —
+and its publisher validates that million on this class of hardware: 26.1 GiB all
+told with NVFP4 weights and a bf16 cache, under a permissive licence. The other
+is the first open Qwen4. It keeps 10 full-attention layers out of 40 at 20 KiB
+per token, and its 1 048 576 tokens are **native**: its configuration carries no
+YaRN entry at all. The whole window costs 20.0 GiB of bf16 cache, 76 GiB all
+told with its FP8 weights. Its 20 KiB is a floor: the sparse-attention indexer
+keeps a small key cache of its own, which the publisher does not cost. Both come
+with a caveat. The first is a modest coder, 0.24 on an independent terminal
+benchmark, and on this hardware its NVFP4 weights run through weight-only W4A16
+kernels rather than native FP4; it replaces a predecessor of identical geometry,
+which the same independent run puts at 0.07 and which has left the table. The
+second is called 35B and weighs 56.8 G, because a 20 G n-gram table comes on top
+of the experts, and serving it with vLLM needs a build that is not yet released
+at this survey; llama.cpp and Ollama already load it.
 
 On a GB10-class machine, the vLLM recipe for that Qwen4 runs the FP8 checkpoint
 with `--gpu-memory-utilization 0.75` and an fp8 KV cache, which halves the
@@ -839,8 +840,8 @@ pool, so the totals above still hold. Its reference tokenizer needs
 pass `reasoning_content` back, as section 4.3 explains for another model.
 
 The largest Qwen that fits one machine is a 125 G / 6 G-active hybrid: 87.3 GiB
-of weights in a 4-bit GGUF, plus 11.4 GiB of fp8 cache at a million tokens. A
-bf16 cache brings the total to 110.2 GiB, too tight once activations and graphs
+of weights in a 4-bit GGUF, plus 12.0 GiB of fp8 cache at 1 048 576 tokens. A
+bf16 cache brings the total to 111.3 GiB, too tight once activations and graphs
 are counted, so switch the cache to fp8. It carries **the best independent
 terminal score of anything that fits one machine**, 0.861. Its first cost is a
 house licence. Unlike its Apache-2.0 siblings, it requires a separate agreement
@@ -850,8 +851,8 @@ extrapolation from 262 144, which the 35 G Qwen4 above no longer needs.
 
 A 124.5 G / ~12 G-active hybrid also holds a million tokens on one machine,
 natively: its configuration declares 1 048 576 and its publisher validates that
-span on this class of hardware. NVFP4 weights of 75.0 GB plus 7.6 GiB of bf16
-cache come to 77.5 GiB all told, and it reads text, images and video. Every
+span on this class of hardware. NVFP4 weights of 75.0 GB plus 8.0 GiB of bf16
+cache come to 77.8 GiB all told, and it reads text, images and video. Every
 coding figure is the publisher's (0.628 on Terminal-Bench 2.1 for the NVFP4
 build), and the publisher's own comparison table, in bf16, puts the 125 G hybrid
 above at 0.858 against 0.607 on that benchmark. Its recipe for this hardware
@@ -882,15 +883,15 @@ demonstrates: linear attention degrades *gracefully*, gaining ranks as the
 evaluated span widens.
 
 One 229 G MoE with 10 G active fits one machine **for its weights only**. Its
-4-bit build weighs 108.4 GB. The roughly 10 GiB left buy about 42 K tokens of a
-cache that costs 248 KiB per token. That is a fifth of its own 204 800-token
-window, whose full cost is 48.4 GiB in bf16 and 24.2 GiB in fp8. Two more facts
-weigh on it. First, its licence is **non-commercial**: any commercial use needs
-the publisher's prior written authorization. The "Modified MIT" label that
-circulates comes from a community quantization's card, not from the publisher.
-Second, the 0.802 SWE-bench Verified often quoted under its name is its
-predecessor's self-reported figure. On the independent terminal benchmark it
-scores 0.487.
+4-bit build weighs 108.4 GB. The roughly 14 GiB left of the 115 GiB budget buy
+about 59 K tokens of a cache that costs 248 KiB per token. That is under a third
+of its own 204 800-token window, whose full cost is 48.4 GiB in bf16 and 24.2
+GiB in fp8. Two more facts weigh on it. First, its licence is
+**non-commercial**: any commercial use needs the publisher's prior written
+authorization. The "Modified MIT" label that circulates comes from a community
+quantization's card, not from the publisher. Second, the 0.802 SWE-bench
+Verified often quoted under its name is its predecessor's self-reported figure.
+On the independent terminal benchmark it scores 0.487.
 
 **No model whose publisher names a successor remains in the table, apart from
 Apertus 2509, kept on purpose.** Two earlier 35 G Qwen mixtures-of-experts have
@@ -930,14 +931,14 @@ million tokens is a factor-16 YaRN stretch of a base trained at 64 K, so aim at
 128 to 256 K as a working window.
 
 The other is a 321 G / 18 G-active multimodal MoE, also MIT, and it is the
-clearest illustration of section 6.1: the same independent evaluator puts it
-4.1 points **below** the previous model on one version of the terminal
-benchmark (0.629 against 0.670), and twice as high on the next version (0.374
-against 0.187). Its configuration gives 11 latent-attention layers out of 45,
-the other 34 being linear layers with a fixed state, hence 11.0 KiB per token.
-Its 3-bit build at 112.1 GiB leaves about 5 GiB, roughly 440 K tokens of bf16
-cache; its 2-bit build at 94.9 GiB holds the full million. One published
-single-machine measurement gives 17.72 tokens per second decoding at
+clearest illustration of section 6.1: the same independent evaluator puts it 4.1
+points **below** the previous model on one version of the terminal benchmark
+(0.629 against 0.670), and twice as high on the next version (0.374 against
+0.187). Its configuration gives 11 latent-attention layers out of 45, the other
+34 being linear layers with a fixed state, hence 11.0 KiB per token. Its 3-bit
+build at 112.1 GiB leaves about 2.9 GiB of the 115 GiB budget, roughly 275 K
+tokens of bf16 cache; its 2-bit build at 94.9 GiB holds the full million. One
+published single-machine measurement gives 17.72 tokens per second decoding at
 concurrency 1, in a 2-bit build with a 65 536-token context. Read section 6.3
 before taking either road.
 

@@ -525,22 +525,22 @@ MODELES: dict[str, Modele] = {
             "320,0 Kio (2·80·8·128·2)",
             "llama.cpp ≥ b12898, mlx-lm main (texte) ; fork vLLM",
             "HumanEval@1 70,3 · MBPP 61,4 (auto-déclaré)",
-            "Un seul build atteint 262 144 sur une machine, le W4A16-KV8 :"
-            " 40,0 Gio de poids et 40,0 Gio de cache fp8, avec 14 Gio de"
-            " marge.",
-            "One build alone reaches 262 144 on a single machine, W4A16-KV8:"
-            " 40.0 GiB of weights and 40.0 GiB of fp8 cache, with 14 GiB to"
-            " spare.",
-            "Ce sont les 80 Gio de cache qui ferment la porte, pas les poids,"
-            " et le débit plafonne entre 2,5 et 5,1 jet/s selon la"
+            "Un cache fp8 ouvre 262 144 sur une machine : le W4A16-KV8, seul"
+            " build livré avec ses échelles fp8 calibrées, y tient en 40,0 Gio"
+            " de poids et 40,0 Gio de cache, avec 35 Gio de marge.",
+            "An fp8 cache opens 262 144 on one machine: W4A16-KV8, the only"
+            " build shipping calibrated fp8 scales, fits in 40.0 GiB of"
+            " weights and 40.0 GiB of cache, with 35 GiB to spare.",
+            "Ce sont les 80 Gio de cache bf16 qui ferment la porte, pas les"
+            " poids, et le débit plafonne entre 3,6 et 6,3 jet/s selon la"
             " quantification.",
-            "It is the 80 GiB of cache that shuts the door, not the weights,"
-            " and throughput tops out between 2.5 and 5.1 tok/s depending on"
-            " quantization.",
-            "Le seul build qui tienne le contexte plein est le moins"
+            "It is the 80 GiB of bf16 cache that shuts the door, not the"
+            " weights, and throughput tops out between 3.6 and 6.3 tok/s"
+            " depending on quantization.",
+            "Le seul build livré avec un cache fp8 calibré est le moins"
             " supporté, et le NVFP4 d'onprem-ai est mixte : NVFP4 sur les"
             " MLP, FP8 sur l'attention.",
-            "The only build that holds the full context is the least"
+            "The only build shipping a calibrated fp8 cache is the least"
             " supported, and onprem-ai's NVFP4 is mixed: NVFP4 on the MLPs,"
             " FP8 on attention.",
         ),
@@ -558,14 +558,14 @@ MODELES: dict[str, Modele] = {
             "aucun publié",
             "La preuve que le contexte ne suit pas la taille : quatre"
             " milliards de paramètres documentent 1,01 M de jetons, pour"
-            " 39,2 Gio au total à un million.",
+            " 39,5 Gio au total à cette longueur.",
             "Proof that context does not follow size: four billion parameters"
-            " document 1.01 M tokens, for 39.2 GiB all told at a million.",
-            "À 1 M, le cache vaut trois fois et demie le modèle, 30,5 Gio"
+            " document 1.01 M tokens, for 39.5 GiB all told at that length.",
+            "À 1,01 M, le cache vaut trois fois et demie le modèle, 30,8 Gio"
             " contre 8,7, et, étant dense, il plafonne à 34,1 jet/s sans"
             " aucun banc de code.",
-            "At 1 M the cache is worth three and a half times the model,"
-            " 30.5 GiB against 8.7, and being dense it tops out at 34.1 tok/s,"
+            "At 1.01 M the cache is worth three and a half times the model,"
+            " 30.8 GiB against 8.7, and being dense it tops out at 34.1 tok/s,"
             " with no coding benchmark.",
             "À garder au menu pour ce qu'il démontre, pas pour ce qu'il"
             " code : la longueur de contexte tient à l'encodage positionnel"
@@ -649,10 +649,10 @@ MODELES: dict[str, Modele] = {
             "vLLM, llama.cpp, Ollama, LocalAI",
             "Terminal-Bench 2.1 0,24 (indépendant) · 0,246 (auto-déclaré)",
             "L'un des caches les moins chers relevés, et un million de jetons"
-            " que l'éditeur valide sur ce matériel : 25,8 Gio au total en"
+            " que l'éditeur valide sur ce matériel : 26,1 Gio au total en"
             " NVFP4 avec un cache bf16, sous licence permissive.",
             "One of the cheapest caches on record, and a million tokens its"
-            " publisher validates on this hardware: 25.8 GiB all told in"
+            " publisher validates on this hardware: 26.1 GiB all told in"
             " NVFP4 with a bf16 cache, under a permissive licence.",
             "Codeur modeste, 0,24 de Terminal-Bench 2.1 mesuré par un tiers,"
             " et sur ce matériel son NVFP4 passe par des noyaux W4A16 Marlin,"
@@ -863,10 +863,10 @@ MODELES: dict[str, Modele] = {
             "vLLM, llama.cpp, Ollama",
             "Terminal-Bench 2.1 0,628 (auto-déclaré, NVFP4)",
             "Un million de jetons natifs sur une machine : 75,0 Go de poids"
-            " NVFP4 plus 7,6 Gio de cache bf16, 77,5 Gio au total, et il lit"
+            " NVFP4 plus 8,0 Gio de cache bf16, 77,8 Gio au total, et il lit"
             " le texte, l'image et la vidéo.",
             "A native million tokens on one machine: 75.0 GB of NVFP4 weights"
-            " plus 7.6 GiB of bf16 cache, 77.5 GiB all told, and it reads"
+            " plus 8.0 GiB of bf16 cache, 77.8 GiB all told, and it reads"
             " text, images and video.",
             "Aucun chiffre de codage indépendant, et la table même de NVIDIA"
             " donne Qwen3.8-Flash-Next à 0,858 contre 0,607 sur"
@@ -937,10 +937,10 @@ MODELES: dict[str, Modele] = {
             "Its licence requires a separate agreement for any commercial"
             " model or AI-assistant service, whatever the revenue, and its"
             " million is extrapolated from 262 144.",
-            "Le cache bf16 porte le total à 110,2 Gio, trop serré une fois"
+            "Le cache bf16 porte le total à 111,3 Gio, trop serré une fois"
             " les activations et les graphes comptés : passer le cache en"
             " 8 bits, fp8 sous vLLM ou q8_0 sous llama.cpp.",
-            "A bf16 cache brings the total to 110.2 GiB, too tight once"
+            "A bf16 cache brings the total to 111.3 GiB, too tight once"
             " activations and graphs are counted: switch the cache to 8 bits,"
             " fp8 under vLLM or q8_0 under llama.cpp.",
         ),
@@ -962,11 +962,11 @@ MODELES: dict[str, Modele] = {
             "Only ten billion active parameters, hence fast decoding, and a"
             " 4-bit build at 108.4 GB that fits on one machine.",
             "Licence non commerciale : tout usage commercial exige l'accord"
-            " écrit de MiniMax, et les 10 Gio laissés par les poids"
-            " n'achètent que 42 K jetons de contexte.",
+            " écrit de MiniMax, et les 14 Gio laissés par les poids"
+            " n'achètent que 59 K jetons de contexte.",
             "A non-commercial licence: any commercial use needs MiniMax's"
-            " written authorization, and the 10 GiB left by the weights buy"
-            " only 42 K tokens of context.",
+            " written authorization, and the 14 GiB left by the weights buy"
+            " only 59 K tokens of context.",
             "Le 0,802 de SWE-bench Verified qui circule sous son nom est le"
             " chiffre auto-déclaré de M2.5 ; sa fenêtre pleine coûte 48,4 Gio"
             " de cache en bf16, 24,2 en fp8.",
@@ -1028,10 +1028,10 @@ MODELES: dict[str, Modele] = {
             " en 2 bits.",
             "The ranking flips on Terminal-Bench 2.1, 0.629 against 0.670, and"
             " a single machine decoded it at only 17.72 tok/s, in 2 bits.",
-            "L'IQ3_XXS laisse 5 Gio, environ 440 K jetons de cache bf16 ;"
+            "L'IQ3_XXS laisse 2,9 Gio, environ 275 K jetons de cache bf16 ;"
             " seul l'IQ2_XXS loge le million sur une machine, et aucun banc ne"
             " rejoue ces niveaux.",
-            "The IQ3_XXS leaves 5 GiB, about 440 K tokens of bf16 cache; only"
+            "The IQ3_XXS leaves 2.9 GiB, about 275 K tokens of bf16 cache; only"
             " the IQ2_XXS fits the million on one machine, and no benchmark"
             " replays those levels.",
         ),

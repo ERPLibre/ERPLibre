@@ -259,6 +259,109 @@ class CeQueLesFichesPromettent(unittest.TestCase):
         )
 
 
+class LesChiffresSuiventLeBudget(unittest.TestCase):
+    """Les marges citées en prose se recalculent depuis les colonnes.
+
+    Le budget est celui que le guide pose en §5.1 pour une machine unifiée
+    de 128 Go, une fois comptés les activations, le contexte de
+    l'accélérateur et la fragmentation ; un « million » de jetons est la
+    fenêtre que déclare la configuration, 1 048 576 sauf mention contraire.
+    Une marge calculée contre un autre budget, ou un million compté à
+    10**6, se lit pareil et dit faux.
+    """
+
+    BUDGET_GIO = 115
+    BANDE_GO_S = 273
+    GUIDE = Path(__file__).resolve().parents[1] / "doc" / "LLM_OUVERTS.base.md"
+
+    @staticmethod
+    def _gio(modele, build):
+        """Le poids d'un build de la colonne `poids`, converti en Gio."""
+        trouve = re.search(rf"{re.escape(build)} ([0-9]+,[0-9]) Go", modele.poids)
+        return float(trouve.group(1).replace(",", ".")) * 1e9 / 2**30
+
+    @staticmethod
+    def _kio(modele):
+        """Le cache bf16 par jeton, premier nombre de `kv_par_jeton`."""
+        return float(modele.kv_par_jeton.split()[0].replace(",", "."))
+
+    def _dit(self, modele, champ, fr, en):
+        """La prose porte la valeur dans les deux langues."""
+        texte = getattr(panorama.MODELES[modele], champ)
+        self.assertIn(fr, texte["fr"])
+        self.assertIn(en, texte["en"])
+
+    def test_le_budget_est_celui_du_guide(self):
+        if not self.GUIDE.exists():
+            self.skipTest("le guide n'est pas encore écrit")
+        texte = self.GUIDE.read_text(encoding="utf-8")
+        self.assertIn(f"budgets **{self.BUDGET_GIO} GiB**", texte)
+        self.assertIn(f"budgète **{self.BUDGET_GIO} Gio**", texte)
+
+    def test_apertus_70b_en_fp8_garde_sa_marge(self):
+        m = panorama.MODELES["apertus-v1.5-70b"]
+        cache = self._kio(m) / 2 * 262_144 / 2**20
+        marge = self.BUDGET_GIO - self._gio(m, "W4A16") - cache
+        self._dit(m.cle, "forces", f"{marge:.0f} Gio de marge", f"{marge:.0f} GiB to")
+        lent = self.BANDE_GO_S / float(
+            m.poids.split("FP8 ")[1].split()[0].replace(",", ".")
+        )
+        vite = self.BANDE_GO_S / 43.0
+        self._dit(
+            m.cle,
+            "faiblesses",
+            f"{lent:.1f} et {vite:.1f}".replace(".", ","),
+            f"{lent:.1f} and {vite:.1f}",
+        )
+
+    def test_minimax_ne_loge_que_ce_qui_reste(self):
+        m = panorama.MODELES["minimax-m2.7"]
+        reste = self.BUDGET_GIO - self._gio(m, "UD-IQ4_XS")
+        jetons = reste * 2**20 / self._kio(m)
+        self._dit(m.cle, "faiblesses", f"{reste:.0f} Gio", f"{reste:.0f} GiB")
+        self._dit(
+            m.cle,
+            "faiblesses",
+            f"{jetons / 1000:.0f} K jetons",
+            f"{jetons / 1000:.0f} K tokens",
+        )
+
+    def test_glm_flash_en_3_bits_ne_loge_qu_une_part(self):
+        m = panorama.MODELES["glm-5.3-flash"]
+        reste = self.BUDGET_GIO - self._gio(m, "IQ3_XXS")
+        jetons = reste * 2**20 / self._kio(m)
+        self._dit(
+            m.cle,
+            "note",
+            f"{reste:.1f} Gio".replace(".", ","),
+            f"{reste:.1f} GiB",
+        )
+        self._dit(
+            m.cle,
+            "note",
+            f"{5 * round(jetons / 5000)} K",
+            f"{5 * round(jetons / 5000)} K",
+        )
+
+    def test_un_million_vaut_la_fenetre_declaree(self):
+        """Cache bf16 à 1 048 576 jetons, plus les poids du build cité."""
+        cas = [
+            ("nemotron-3.5-super-vl-120b-a12b", "NVFP4", "forces"),
+            ("nemotron-3.5-lightning-30b-a3b", "NVFP4", "forces"),
+            ("qwen3.8-flash-next", "IQ4_XS", "note"),
+        ]
+        for cle, build, champ in cas:
+            m = panorama.MODELES[cle]
+            total = self._gio(m, build) + self._kio(m)
+            with self.subTest(modele=cle):
+                self._dit(
+                    cle,
+                    champ,
+                    f"{total:.1f} Gio".replace(".", ","),
+                    f"{total:.1f} GiB",
+                )
+
+
 class LaDocumentationNeDerivePas(unittest.TestCase):
     """Les tableaux du guide sont RÉGÉNÉRÉS, jamais recopiés.
 
