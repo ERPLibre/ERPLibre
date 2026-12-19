@@ -20,15 +20,17 @@ qui lèverait là rendrait l'écran noir sur la session la plus intéressante,
 celle qui travaille.
 
 Les fixtures reprennent la forme d'une vraie transcription — les noms de champ
-viennent de là, pas d'une supposition. Un test en lit une en entier quand la
-machine en porte une, et se saute sinon : une machine d'intégration n'a pas de
-sessions Claude Code.
+viennent de là, pas d'une supposition. Une transcription synthétique les
+assemble en un fichier entier ; une vraie ne se lit que si
+ERPLIBRE_TEST_TRANSCRIPTION la nomme, et seulement ses premières lignes,
+recopiées : aucun test ne fouille ~/.claude.
 """
 
 import json
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 from script.todo.assistant.agents import statistiques as st
 
@@ -325,27 +327,72 @@ class TestLaSomme(unittest.TestCase):
         self.assertEqual(st.somme([]), st.Agregat())
 
 
-class TestContreUneVraieTranscription(unittest.TestCase):
-    """La fixture se vérifie contre la chose réelle, quand elle est là.
+# Une transcription entière dans la forme réelle : une ligne utilisateur,
+# des messages d'assistant porteurs d'un instant et d'un modèle, un résumé
+# de compaction, deux `cost-state` dont le second remet le coût à un autre
+# segment, des types que le paquet ignore, et une dernière ligne coupée,
+# comme celle d'une session qui écrit pendant qu'on lit.
+def _transcription_synthetique():
+    def message(jour, sortie, **jetons):
+        charge = _assistant(sortie=sortie, **jetons)
+        charge["timestamp"] = f"{jour}T08:00:00.000Z"
+        charge["message"]["model"] = "un-modele"
+        return charge
 
-    Sans ce test, la forme des champs ne serait qu'une supposition recopiée
-    dans les fixtures. Avec lui, une transcription réelle doit produire un
-    agrégat cohérent — et le test se saute là où il n'y a pas de session,
-    plutôt que d'échouer sur l'absence de données d'un tiers.
+    lignes = [
+        {"type": "user", "message": {"content": "bonjour"}},
+        message("2026-09-08", 40, entree=12, lu=3_000, cree=400),
+        {"type": "attachment", "quoi": "que ce soit"},
+        message("2026-09-08", 25, entree=3, lu=3_400, cree=60),
+        _cout(0.42, horloge=60_000, plus=12),
+        {"type": "user", "isCompactSummary": True, "message": {}},
+        message("2026-09-09", 18, entree=5, lu=900, cree=30),
+        _cout(0.11, horloge=20_000, plus=3),
+    ]
+    texte = "".join(json.dumps(ligne) + "\n" for ligne in lignes)
+    return texte + '{"type": "assist'
+
+
+# Le chemin d'une VRAIE transcription à confronter aux fixtures, donné
+# explicitement : aucun test ne la cherche sous ~/.claude. Seules ses
+# LIGNES_REELLES premières lignes sont lues, recopiées dans un fichier
+# temporaire, au repos et de taille bornée.
+ENV_TRANSCRIPTION = "ERPLIBRE_TEST_TRANSCRIPTION"
+LIGNES_REELLES = 2_000
+
+
+class TestUneTranscriptionEntiere(unittest.TestCase):
+    """Les fixtures, repliées ensemble comme le fait la lecture d'un fichier.
+
+    Les tests ci-dessus vérifient chaque champ isolément ; celui-ci vérifie
+    qu'une transcription complète produit un agrégat cohérent. Une vraie
+    transcription ne sert qu'à la demande (ENV_TRANSCRIPTION) : celle de la
+    machine qui lance la suite est privée, sa taille et donc la durée du test
+    dépendent du poste, et la session en cours, qui grandit pendant la
+    lecture, ferait échouer la relecture.
     """
 
-    def _une_transcription(self):
-        import glob
+    def _ecrire(self, texte):
+        fh = tempfile.NamedTemporaryFile(
+            "w", suffix=".jsonl", delete=False, encoding="utf-8"
+        )
+        fh.write(texte)
+        fh.close()
+        self.addCleanup(os.unlink, fh.name)
+        return fh.name
 
-        motif = os.path.expanduser("~/.claude/projects/*/*.jsonl")
-        trouves = sorted(glob.glob(motif), key=os.path.getsize, reverse=True)
-        return trouves[0] if trouves else None
+    def _transcription(self):
+        """Le chemin du fichier lu : la copie bornée de la transcription
+        demandée par ENV_TRANSCRIPTION, sinon la synthétique."""
+        demandee = os.environ.get(ENV_TRANSCRIPTION, "").strip()
+        if not demandee:
+            return self._ecrire(_transcription_synthetique())
+        with open(demandee, encoding="utf-8", errors="replace") as fh:
+            lignes = [ligne for _, ligne in zip(range(LIGNES_REELLES), fh)]
+        return self._ecrire("".join(lignes))
 
-    def test_a_real_transcript_aggregates(self):
-        chemin = self._une_transcription()
-        if not chemin:
-            self.skipTest("aucune transcription sur cette machine")
-        agregat = st.lire(chemin).agregat
+    def test_a_transcript_aggregates(self):
+        agregat = st.lire(self._transcription()).agregat
         self.assertGreater(agregat.tours, 0, "aucun tour lu")
         self.assertGreater(agregat.sortie, 0, "aucun jeton de sortie")
         self.assertGreater(agregat.contexte, 0, "aucune taille de contexte")
@@ -354,14 +401,63 @@ class TestContreUneVraieTranscription(unittest.TestCase):
             self.assertGreaterEqual(agregat.reutilisation, 0.0)
             self.assertLessEqual(agregat.reutilisation, 1.0)
 
+    def test_the_synthetic_transcript_gives_its_known_totals(self):
+        """La ligne coupée attend, la compaction se voit, et le coût est
+        celui du dernier segment."""
+        with mock.patch.dict(os.environ):
+            os.environ.pop(ENV_TRANSCRIPTION, None)
+            agregat = st.lire(self._transcription()).agregat
+        self.assertEqual(agregat.tours, 3)
+        self.assertEqual(agregat.sortie, 83)
+        self.assertEqual(agregat.compactions, 1)
+        self.assertEqual(agregat.segments, 2)
+        self.assertAlmostEqual(agregat.cout, 0.11)
+        self.assertEqual(agregat.contexte, 935)
+        self.assertEqual(agregat.pointe, 3_463)
+
     def test_reading_it_twice_adds_nothing(self):
         """L'incrémental doit être idempotent sur un fichier au repos."""
-        chemin = self._une_transcription()
-        if not chemin:
-            self.skipTest("aucune transcription sur cette machine")
+        chemin = self._transcription()
         une = st.lire(chemin)
         deux = st.lire(chemin, une)
         self.assertEqual(une.agregat.tours, deux.agregat.tours)
+
+    def test_no_test_here_reads_the_real_home(self):
+        """Sans ENV_TRANSCRIPTION, rien n'est lu ni cherché sous ~/.claude."""
+        import builtins
+        import glob
+
+        maison = os.path.expanduser("~/.claude")
+        touches = []
+        vrai_open, vrai_glob = builtins.open, glob.glob
+
+        def guette_open(fichier, *a, **kw):
+            if str(fichier).startswith(maison):
+                touches.append(str(fichier))
+            return vrai_open(fichier, *a, **kw)
+
+        def guette_glob(motif, *a, **kw):
+            if str(motif).startswith(maison):
+                touches.append(str(motif))
+            return vrai_glob(motif, *a, **kw)
+
+        suite = unittest.TestSuite(
+            TestUneTranscriptionEntiere(nom)
+            for nom in (
+                "test_a_transcript_aggregates",
+                "test_reading_it_twice_adds_nothing",
+            )
+        )
+        with (
+            mock.patch.dict(os.environ),
+            mock.patch.object(builtins, "open", guette_open),
+            mock.patch.object(glob, "glob", guette_glob),
+        ):
+            os.environ.pop(ENV_TRANSCRIPTION, None)
+            resultat = unittest.TestResult()
+            suite.run(resultat)
+        self.assertTrue(resultat.wasSuccessful(), resultat.failures)
+        self.assertEqual([], touches)
 
 
 class TestLesSeriesQueLeDisquePortait(unittest.TestCase):
