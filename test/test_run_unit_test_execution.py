@@ -26,6 +26,27 @@ sys.path.insert(0, os.path.join(RACINE, "script", "test"))
 
 import run_unit_test as r  # noqa: E402
 
+# Les doublures que pose un Lanceur vont, hors test, dans le cache de
+# l'utilisateur, celui-là même qu'emploie le vrai lanceur : le banc les pose
+# dans un répertoire jetable, pour tout le fichier.
+_CACHE = []
+
+
+def setUpModule():
+    _CACHE.append(tempfile.TemporaryDirectory())
+    _CACHE.append(
+        mock.patch.object(
+            r, "DOUBLURES", os.path.join(_CACHE[0].name, "run_unit_test.bin")
+        )
+    )
+    _CACHE[1].start()
+
+
+def tearDownModule():
+    _CACHE[1].stop()
+    _CACHE[0].cleanup()
+
+
 # Un fichier de tests qui imprime plus de lignes que le bilan n'en montre,
 # puis échoue.
 BAVARD = """import unittest

@@ -22,12 +22,14 @@ import io
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
 
 sys.argv = ["todo.py"]
 from script.todo import qemu_install_monitor as mon  # noqa: E402
 from script.todo.qemu_deploy_form import build_spec  # noqa: E402
 from script.todo.todo import TODO  # noqa: E402
+from systemctl_factice import env_systemctl_factice  # noqa: E402
 
 
 class TestLaCommandeDistante(unittest.TestCase):
@@ -78,9 +80,14 @@ class TestLaCommandeDistante(unittest.TestCase):
         cmd = self._sans_rien().replace(
             "sudo timeout 900 cloud-init status --wait", "true"
         )
-        res = subprocess.run(
-            ["bash", "-c", cmd], capture_output=True, text=True, timeout=60
-        )
+        with tempfile.TemporaryDirectory() as dossier:
+            res = subprocess.run(
+                ["bash", "-c", cmd],
+                capture_output=True,
+                text=True,
+                timeout=60,
+                env=env_systemctl_factice(dossier),
+            )
         self.assertEqual(0, res.returncode, res.stderr[-300:])
         self.assertIn("===>", res.stdout)
         self.assertIn("<===", res.stdout)
