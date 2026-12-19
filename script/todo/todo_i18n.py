@@ -12473,6 +12473,40 @@ TRANSLATIONS = {
         "fr": "Lancer le test de l'infrastructure d'appel ?",
         "en": "Run the call infrastructure test?",
     },
+    # L'installation d'Apertus : un moteur, son service et un modèle posés sur
+    # cette machine, défaits d'après le rapport du test.
+    "Apertus install on this machine: plan only (dry-run)": {
+        "fr": "Installation d'Apertus sur cette machine : le plan seulement (à blanc)",
+        "en": "Apertus install on this machine: plan only (dry-run)",
+    },
+    "Apertus install on this machine: run it": {
+        "fr": "Installation d'Apertus sur cette machine : la lancer",
+        "en": "Apertus install on this machine: run it",
+    },
+    "This installs an LLM engine package, starts it as a system service and downloads an Apertus model on THIS machine (or on the --hote target), and leaves them in place until undone.": {
+        "fr": "Cela installe le paquet d'un moteur de LLM, le démarre comme"
+        " service système et télécharge un modèle Apertus sur CETTE machine"
+        " (ou sur la cible --hote), et les laisse en place jusqu'à ce qu'on"
+        " les défasse.",
+        "en": "This installs an LLM engine package, starts it as a system"
+        " service and downloads an Apertus model on THIS machine (or on the"
+        " --hote target), and leaves them in place until undone.",
+    },
+    "Run the Apertus install test?": {
+        "fr": "Lancer le test d'installation d'Apertus ?",
+        "en": "Run the Apertus install test?",
+    },
+    "This removes the Apertus model and stops the engine service, only where the install test report says the test added them.": {
+        "fr": "Cela retire le modèle Apertus et arrête le service du moteur,"
+        " seulement là où le rapport du test d'installation dit que le test"
+        " les a posés.",
+        "en": "This removes the Apertus model and stops the engine service,"
+        " only where the install test report says the test added them.",
+    },
+    "Undo what the Apertus install test added?": {
+        "fr": "Défaire ce que le test d'installation d'Apertus a posé ?",
+        "en": "Undo what the Apertus install test added?",
+    },
     "Nested QEMU depth: run it": {
         "fr": "Profondeur QEMU imbriqué : le lancer",
         "en": "Nested QEMU depth: run it",
@@ -24387,6 +24421,18 @@ TRANSLATIONS = {
     "Remove the model": {
         "fr": "Retirer le modèle",
         "en": "Remove the model",
+    },
+    "Ollama and its service, from the distribution or upstream": {
+        "fr": "Ollama et son service, de la distribution ou de l'amont",
+        "en": "Ollama and its service, from the distribution or upstream",
+    },
+    "the 8B quantized model, pulled and answered to once": {
+        "fr": "le modèle 8B quantifié, tiré et interrogé une fois",
+        "en": "the 8B quantized model, pulled and answered to once",
+    },
+    "same steps as TODO > Assistant > IA > Apertus": {
+        "fr": "mêmes étapes que TODO > Assistant > IA > Apertus",
+        "en": "same steps as TODO > Assistant > IA > Apertus",
     },
     "Check it listens": {
         "fr": "Vérifier qu'il écoute",

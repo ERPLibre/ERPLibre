@@ -1699,6 +1699,47 @@ class QemuInstallMixin:
             # ni d'Odoo.
             "phase": "after",
         },
+        # Ni bureau ni famille de paquets : Ollama pose un binaire statique et
+        # son propre service, et le modèle est un fichier. Une VM serveur le
+        # prend donc aussi bien qu'une VM graphique — c'est par son API HTTP
+        # qu'on s'en sert, pas par un écran.
+        #
+        # Les architectures sont bornées par l'amont, qui publie amd64 et
+        # arm64. Sur s390x la case se grise plutôt que de poser un binaire qui
+        # ne s'exécute pas.
+        #
+        # AVANT le clone : la liste des étapes est calculée SUR L'HÔTE par
+        # `script/todo/assistant/apertus.py` et part en clair dans la commande
+        # distante. Aucune étape ne lit le checkout de la VM, son venv ni
+        # `script/` : une VM en bureau seul, sans ERPLibre, les reçoit aussi.
+        # Une seule autorité décrit l'installation, qu'elle serve une VM neuve
+        # ou une machine existante.
+        #
+        # Comme tout outil de cette phase, le bloc se garde lui-même : un
+        # moteur ou un modèle qui ne vient pas se nomme dans le journal, sans
+        # faire échouer les autres outils ni l'installation d'ERPLibre.
+        #
+        # Disque : ~1,5 Go de moteur, ~5 Go pour le 8B quantifié, et la marge
+        # couvre le cache de son premier chargement.
+        "apertus": {
+            "label": "Apertus (open LLM)",
+            "help": (
+                "Ollama and its service, from the distribution or upstream",
+                "the 8B quantized model, pulled and answered to once",
+                "same steps as TODO > Assistant > IA > Apertus",
+            ),
+            "hint": "local model answering on :11434, no account",
+            "disk_gb": 9,
+            "arches": ("amd64", "arm64"),
+            "desktops": (),
+            "needs_desktop": False,
+            # Les quatre gestionnaires de paquets, comme ses voisins : la pose
+            # passe par le dépôt de la distribution ou par un installateur
+            # amont, et ni l'un ni l'autre ne survit à la reconstruction d'un
+            # système déclaratif.
+            "families": ("apt", "dnf", "pacman", "zypper"),
+            "phase": "before",
+        },
         # Ni bureau ni famille de paquets : l'essentiel vient d'installateurs
         # amont, qu'aucun dépôt de distribution ne porte, et les trois outils
         # de terminal (tig, htop, vim) existent sous le même nom dans les
@@ -2862,6 +2903,61 @@ class QemuInstallMixin:
             f"{self._QEMU_ERPLIBRE_VENV_CMD} && {commande})"
         )
 
+    def _qemu_apertus_steps(self):
+        """Pose Apertus dans la VM, par la même liste d'étapes que le menu.
+
+        Les commandes viennent de `assistant.apertus`, et de nulle part
+        ailleurs : ce qui vaut pour une machine existante vaut pour une VM
+        neuve, et un correctif profite aux deux. Elles sont calculées ici, sur
+        l'hôte, et n'appellent rien du checkout de la VM : le bloc vaut avant
+        le clone comme sans clone. La cible est déclarée locale parce que le
+        bloc tourne DÉJÀ dans la VM — l'enrobage ssh de la forme distante y
+        ajouterait une seconde connexion vers elle-même.
+
+        Les étapes sont jointes par « && » : celle qui vérifie la version du
+        moteur précède celle qui tire le modèle, et la franchir en ignorant son
+        échec téléchargerait plusieurs gigaoctets pour un moteur qui ne sait
+        pas les lire.
+        """
+        from script.todo.assistant import apertus as apt
+
+        cible = {
+            "kind": "local",
+            "destination": "",
+            "host": "127.0.0.1",
+            "label": "",
+        }
+        etapes = apt.etapes(apt.MOTEUR_DEFAUT, apt.MODELE_DEFAUT, cible)
+        bloc = " && ".join(
+            (
+                f"{{ {e.deja_fait} || {e.commande}; }}"
+                if e.deja_fait
+                else (
+                    f"{{ {e.commande} || true; }}"
+                    if not e.critique
+                    else f"{{ {e.commande}; }}"
+                )
+            )
+            for e in etapes
+        )
+        return f'echo "== {t("Apertus (open LLM)")} =="; {bloc}'
+
+    def _qemu_apertus_remote_cmd(self):
+        """Le bloc Apertus de la phase « before » : _qemu_apertus_steps,
+        gardé.
+
+        Rend un fragment terminé par « ; » qui rend toujours 0, comme les
+        autres blocs de la phase : l'échec d'une étape s'y lit sur une ligne
+        « ⚠ » et laisse passer la suite, sous « set -e » compris. L'entrée
+        standard vient de /dev/null : l'installateur amont du moteur, qui
+        tourne sur un SSH sans terminal, ne reste pas pendu sur une question.
+        Aucun « timeout » en revanche : le tirage du modèle dure ce que dure
+        un téléchargement de plusieurs gigaoctets.
+        """
+        manque = f"{t('Apertus (open LLM)')} {t('not installed (see above)')}"
+        etapes = self._qemu_apertus_steps()
+        return f'{{ {etapes}; }} </dev/null || echo "   ⚠ {manque}"; '
+
     def _qemu_after_remote_cmd(self, tools, prod=False):
         """Phase d'APRÈS l'installation : prologue commun, SDK commun, puis ce
         qui a été coché.
@@ -3280,6 +3376,9 @@ class QemuInstallMixin:
             "gnome_ext": self._qemu_gnome_ext_remote_cmd,
             "pycharm": lambda: self._qemu_pycharm_remote_cmd(prod),
             "android": self._qemu_android_studio_remote_cmd,
+            # En dernier : plusieurs gigaoctets de modèle, le plus long
+            # téléchargement de la phase.
+            "apertus": self._qemu_apertus_remote_cmd,
         }
         return "".join(fn() for k, fn in blocks.items() if k in (tools or ()))
 

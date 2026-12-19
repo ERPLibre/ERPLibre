@@ -45,9 +45,11 @@ SCRIPTS_DESCENTE = (
 )
 
 # Les tests longs qui CRÉENT quelque chose, donc qui savent le défaire : les
-# descentes, et la synchro mobile, qui crée des bases et des serveurs Odoo
-# mais aucune VM, et ne prend donc pas le verrou.
-SCRIPTS_DEFAISABLES = SCRIPTS_DESCENTE + ("mobile_sync.py",)
+# descentes, la synchro mobile, qui crée des bases et des serveurs Odoo, et
+# l'installation d'Apertus, qui pose un moteur, son service et un modèle. Les
+# deux derniers ne créent aucune VM et ne prennent donc pas le verrou. Chacun
+# lit son rapport, liste à blanc ce qu'il défera, et demande « OUI ».
+SCRIPTS_DEFAISABLES = SCRIPTS_DESCENTE + ("mobile_sync.py", "apertus_install.py")
 
 # Le répertoire des tests longs, à la racine du dépôt.
 LONGTEST_DIR = "long_test"
@@ -479,6 +481,18 @@ class LongTestMenuMixin:
                 "This creates nine VMs one after the other (development, then production with nginx, on Debian and on Arch; then on Debian: Odoo servers on one coturn with three throwaway Odoo 18 databases on this machine, coturn and ntfy in containers under Docker, Podman and rootless Podman, and a migration from packages to containers with one more Odoo database) and installs coturn and ntfy on them. call_infra.py --scenario dev, prod, odoo, conteneur or migration runs only one, --moteur only one engine.",
                 "Run the call infrastructure test?",
             )
+        if nom == "apertus_install.py":
+            # Aucune VM : un paquet, un service système et un modèle, sur
+            # CETTE machine ou sur l'hôte --hote, laissés en place ensuite.
+            if "--detruire" in (args or ""):
+                return (
+                    "This removes the Apertus model and stops the engine service, only where the install test report says the test added them.",
+                    "Undo what the Apertus install test added?",
+                )
+            return (
+                "This installs an LLM engine package, starts it as a system service and downloads an Apertus model on THIS machine (or on the --hote target), and leaves them in place until undone.",
+                "Run the Apertus install test?",
+            )
         if nom == "qemu_cache.py" and "--distro" in (args or ""):
             # Le menu des tests longs passe toujours « --distro » : « tous »
             # enchaîne une campagne par système et défait ses VM avant le
@@ -637,6 +651,12 @@ class LongTestMenuMixin:
                 )
             },
             {"prompt_description": t("Call infrastructure on throwaway VMs: run it")},
+            {
+                "prompt_description": t(
+                    "Apertus install on this machine: plan only (dry-run)"
+                )
+            },
+            {"prompt_description": t("Apertus install on this machine: run it")},
         ]
         # Le cache n'est pas une descente : ni profondeur, ni hôte de départ.
         # Ses entrées sont donc traitées à part plutôt que pliées dans la
@@ -691,6 +711,12 @@ class LongTestMenuMixin:
             "22": "--dry-run",
             "23": "",
         }
+        # L'installation d'Apertus : aucune VM, un moteur, son service et un
+        # modèle sur cette machine. 24 et 25, après l'infrastructure d'appel.
+        apertus = {
+            "24": "--dry-run",
+            "25": "",
+        }
         # Chaque choix : le script, et s'il faut demander d'où l'on part.
         scripts = {
             "1": ("deep_proxmox.py", True),
@@ -733,6 +759,9 @@ class LongTestMenuMixin:
                 cible = self._longtest_cible_call_infra(call_infra[status])
                 if cible is not None:
                     self._longtest_run("call_infra.py", cible)
+                continue
+            if status in apertus:
+                self._longtest_run("apertus_install.py", apertus[status])
                 continue
             if status in erplibre_home:
                 nom = "install_erplibre_home.py"
