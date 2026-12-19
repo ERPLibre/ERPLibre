@@ -5441,6 +5441,7 @@ class AssistantMenuMixin:
         comparaison se fait donc sur sa sortie, avant que le modèle ne se
         télécharge.
         """
+        from script.todo.assistant import apertus as apt
         from script.todo.assistant import apertus_state as apt_state
 
         debut = time.time()
@@ -5459,6 +5460,10 @@ class AssistantMenuMixin:
                 if fait == 0:
                     apt_state.avancer(cle, rang, int(time.time() - debut))
                     continue
+            if apt.lance_le_service(moteur_cle, etape.cle):
+                # Noté AVANT de lancer : une commande interrompue a pu
+                # démarrer le service.
+                apt_state.noter_service(cle)
             code, sortie = self.execute.exec_command_live(
                 etape.commande,
                 source_erplibre=False,
@@ -5552,7 +5557,7 @@ class AssistantMenuMixin:
             )
         return ""
 
-    def _apertus_jouer_tui(self, liste, cle, depart):
+    def _apertus_jouer_tui(self, liste, cle, depart, moteur_cle):
         """Le même jeu d'étapes, en plein écran.
 
         Rend le rang de l'étape en échec, 0 si tout est passé, et None
@@ -5561,12 +5566,14 @@ class AssistantMenuMixin:
         n'a pas de prérequis.
 
         Le journal suit le rendu texte : une étape non critique en échec
-        compte comme franchie.
+        compte comme franchie, et l'étape qui lance le service, quand elle
+        tourne, est notée.
         Un écran fermé avant la fin rend le rang de la première étape qui
         n'a pas abouti, notée interrompue : l'installation se reprend là,
         au lieu de passer pour terminée.
         """
         from script.todo import textual_setup
+        from script.todo.assistant import apertus as apt
         from script.todo.assistant import apertus_state as apt_state
 
         if not textual_setup.ensure():
@@ -5581,6 +5588,8 @@ class AssistantMenuMixin:
         def note(rang, etape_cle, code, texte, secondes, sautee=False):
             vu["rang"] = rang
             etape = liste[rang - 1]
+            if apt.lance_le_service(moteur_cle, etape_cle) and not sautee:
+                apt_state.noter_service(cle)
             if code == 0 or not etape.critique:
                 apt_state.avancer(cle, rang, secondes)
             else:
@@ -5672,6 +5681,24 @@ class AssistantMenuMixin:
         etat = apt_state.lire(cle)
         a_reprendre = apt_state.a_reprendre(cle)
         pose = (etat.get("moteur"), etat.get("modele"))
+        if pose != (state["moteur"], state["modele"]) and apt.a_pose(etat):
+            # Le journal ne tient qu'une installation par cible : en ouvrir
+            # une autre effacerait la seule trace d'un serveur qui tourne
+            # peut-être encore, ou de poids sur le disque, et Désinstaller
+            # ne saurait plus les atteindre.
+            phrase = t(
+                "This target already has %s with %s; uninstall it before"
+                " installing another engine or model."
+            )
+            print(
+                "⛔ "
+                + phrase
+                % (
+                    apt.MOTEURS[pose[0]].nom,
+                    self._apertus_nom(apt.MODELES[pose[1]], pose[0]),
+                )
+            )
+            return
         if pose == (state["moteur"], state["modele"]):
             # Le même modèle, posé sous une référence que le catalogue ne
             # nomme plus : reprendre tirerait l'autre build à côté du
@@ -5707,7 +5734,10 @@ class AssistantMenuMixin:
             if depart is None:
                 return
             if depart == 1:
-                apt_state.oublier(cle)
+                # Tout recommencer sonde de nouveau le port. Le journal reste
+                # tel quel jusqu'à la confirmation, où `commencer` le
+                # remplace : renoncer avant ne perd pas la trace de ce que la
+                # tentative précédente a lancé.
                 port = None
             else:
                 apt_state.reprendre(cle)
@@ -5767,7 +5797,7 @@ class AssistantMenuMixin:
             )
         echec = None
         if self._apertus_ask_ui() == "tui":
-            echec = self._apertus_jouer_tui(liste, cle, depart)
+            echec = self._apertus_jouer_tui(liste, cle, depart, state["moteur"])
         if echec is None:
             echec = self._apertus_jouer(liste, cle, depart, state["moteur"])
         print()
@@ -5974,11 +6004,14 @@ class AssistantMenuMixin:
         return ""
 
     def _apertus_desinstaller(self):
-        """Retirer le modèle et arrêter le service. Le moteur reste posé.
+        """Défaire ce que le journal note pour la cible : les gestes de
+        `apertus.desinstaller`, selon le moteur. Le moteur reste posé.
 
-        Le moteur, le modèle et le port sont ceux du journal de la cible :
-        changer de moteur dans le menu ne fait pas désinstaller un modèle
-        qui n'a jamais été posé, en laissant tourner celui qui l'a été.
+        Le moteur, le modèle, le port et la note du service lancé sont ceux
+        du journal de la cible : changer de moteur dans le menu ne fait pas
+        désinstaller un modèle qui n'a jamais été posé, en laissant tourner
+        celui qui l'a été. Le journal n'est oublié que si chaque geste a
+        réussi, ou sur demande.
 
         La cible se retape en entier : le geste n'est pas réversible sans
         retélécharger plusieurs gigaoctets, et un menu qui l'exécute sur une
@@ -5990,12 +6023,20 @@ class AssistantMenuMixin:
         state = self._apertus_state()
         cible = state["cible"]
         cle = self._apertus_cle(cible)
-        if not apt_state.lire(cle):
+        etat = apt_state.lire(cle)
+        if not etat:
             print(t("Apertus is not installed on this target."))
             return
         # Ce que le journal dit posé, et non ce que la session propose.
         moteur, modele, port, reference = self._apertus_pose()
-        liste = apt.desinstaller(moteur, modele, cible, port=port, reference=reference)
+        liste = apt.desinstaller(
+            moteur,
+            modele,
+            cible,
+            port=port,
+            reference=reference,
+            service_lance=bool(etat.get("service_lance")),
+        )
         print(t("Will execute:"))
         print(apt.plan_lisible(liste))
         print()
@@ -6007,7 +6048,36 @@ class AssistantMenuMixin:
         if saisie != cible["label"]:
             print(t("Destination not retyped — nothing was sent."))
             return
-        for etape in liste:
-            self.execute.exec_command_live(etape.commande, source_erplibre=False)
-        apt_state.oublier(cle)
-        print(t("Removed."))
+        # Chaque étape joue, même après un échec : le service s'arrête même
+        # quand le retrait des poids n'a pas abouti.
+        echecs = []
+        for rang, etape in enumerate(liste, 1):
+            code = self.execute.exec_command_live(etape.commande, source_erplibre=False)
+            if code != 0:
+                echecs.append((rang, etape, code))
+        if not echecs:
+            apt_state.oublier(cle)
+            print(t("Removed."))
+            return
+        # Le journal est la seule trace du moteur, du modèle, du port et de
+        # la référence : il n'est effacé que sur demande explicite, une
+        # cible injoignable ou un démon arrêté pouvant laisser le serveur.
+        for rang, etape, code in echecs:
+            print(
+                "⛔ "
+                + t("Step %s/%s (%s) failed with code %s.")
+                % (rang, len(liste), t(etape.label), code)
+            )
+        print(t("The install record of this target is kept, so Uninstall can retry."))
+        try:
+            reponse = click.prompt(
+                f"{t('Forget this install anyway?')} (o/N)",
+                default="n",
+                show_default=False,
+            )
+        except (KeyboardInterrupt, click.exceptions.Abort):
+            print()
+            return
+        if self._is_yes(reponse):
+            apt_state.oublier(cle)
+            print(t("Forgotten."))

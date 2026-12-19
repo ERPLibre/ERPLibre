@@ -1289,8 +1289,10 @@ def desinstaller(
     cible: dict,
     port: int | None = None,
     reference: str | None = None,
+    service_lance: bool = False,
 ) -> list[Etape]:
-    """Les étapes qui défont l'installation : le modèle, puis le service.
+    """Les étapes qui défont l'installation, chacune sortant 0 quand ce
+    qu'elle retire n'est plus là.
 
     `port` est celui que l'installation a retenu ; absent, le port par
     défaut du moteur, le seul qu'une installation sans port noté a pu
@@ -1299,38 +1301,71 @@ def desinstaller(
     la nomme : un build lancé avant un changement du catalogue reste ainsi
     à portée.
 
-    L'ordre est imposé : « ollama rm » parle au démon et échoue quand il est
-    arrêté. L'étape n'étant pas critique, l'ordre inverse laisserait les
-    poids sur le disque sans que rien ne le signale.
+    Sous Ollama, le démon sert tous les modèles de la machine : seul le
+    nôtre est déchargé puis retiré. « ollama rm » d'un modèle déjà absent
+    échoue ; l'étape sort alors 0 si le démon répond et ne le liste plus.
+    Le démon n'est arrêté, et son démarrage automatique retiré, que si
+    `service_lance` dit que l'installation l'a lancé elle-même — le
+    journal le note quand une étape qui le démarre a tourné au lieu d'être
+    sautée (`lance_le_service`). « systemctl » atteint aussi le démon que
+    l'unité amont fait tourner sous le compte « ollama » ; « pkill », borné
+    au compte courant, ne sert qu'à un démon lancé hors systemd.
+    Le retrait passe avant l'arrêt : « ollama rm » parle au démon.
 
-    Le moteur lui-même n'est pas retiré. Il sert peut-être d'autres modèles,
-    et un menu qui désinstalle plus que ce qu'il a posé surprend.
+    Sous les autres moteurs, le service est notre processus détaché, et
+    l'arrêter est le seul geste : ses poids restent dans le cache du moteur,
+    qui peut les partager avec d'autres modèles. « pkill » sort 1 quand rien
+    ne correspond, ce qui veut dire « déjà arrêté » : seul un code au-delà
+    compte comme un échec.
+
+    Le moteur lui-même n'est jamais retiré. Il sert peut-être d'autres
+    modèles, et un menu qui désinstalle plus que ce qu'il a posé surprend.
     """
     moteur = MOTEURS[moteur_cle]
     reference = reference or MODELES[modele_cle].reference[moteur.cle]
+    gestes = []
     if moteur.cle == "ollama":
-        retrait = f"ollama rm {shlex.quote(reference)}"
-        arret = "sudo systemctl stop ollama 2>/dev/null || pkill -x ollama"
+        ref = shlex.quote(reference)
+        gestes.append(
+            (
+                "retrait",
+                "Remove the model",
+                f"ollama stop {ref} >/dev/null 2>&1; ollama rm {ref}"
+                f" || {{ l=$(ollama list) && ! printf '%s\\n' \"$l\""
+                f" | grep -qF {ref}; }}",
+            )
+        )
+        if service_lance:
+            # « ollama serve » ancré en tête de la ligne, chemin admis devant :
+            # un client « ollama run » du même compte n'est pas le démon.
+            gestes.append(
+                (
+                    "arret",
+                    "Stop the service",
+                    "sudo systemctl disable --now ollama 2>/dev/null"
+                    f" || pkill {DU_COMPTE} -f -- '^([^ ]*/)?ollama serve( |$)'",
+                )
+            )
     else:
         # Le motif borné au moteur, à la référence et au port : un motif nu
         # arrêterait tous les serveurs du moteur, et « llama » arrêterait
         # aussi Ollama.
-        retrait = "true"
         motif = motif_service(moteur.cle, reference, port_effectif(moteur_cle, port))
-        arret = f"pkill -f -- {shlex.quote(motif)} || true"
+        gestes.append(
+            (
+                "arret",
+                "Stop the service",
+                f"pkill {DU_COMPTE} -f -- {shlex.quote(motif)}; test $? -le 1",
+            )
+        )
     return [
         Etape(
-            cle="retrait",
-            label="Remove the model",
-            commande=enrobe(cible, retrait),
+            cle=cle,
+            label=label,
+            commande=enrobe(cible, "sh -c " + shlex.quote(commande)),
             critique=False,
-        ),
-        Etape(
-            cle="arret",
-            label="Stop the service",
-            commande=enrobe(cible, arret),
-            critique=False,
-        ),
+        )
+        for cle, label, commande in gestes
     ]
 
 
@@ -1379,6 +1414,51 @@ def contexte_reprise(etat: dict, liste: list[Etape]) -> dict:
         "erreur": etat.get("erreur") or "",
         "code": etat.get("code"),
     }
+
+
+def lance_le_service(moteur_cle: str, etape_cle: str) -> bool:
+    """Vrai quand l'étape `etape_cle`, si elle TOURNE au lieu d'être sautée,
+    peut démarrer le service du moteur : le journal le note alors pour que
+    la désinstallation l'arrête.
+
+    L'étape de service le fait sous tout moteur. Sous Ollama, l'étape
+    d'installation aussi : l'installateur amont écrit l'unité systemd,
+    l'active et la démarre, si bien que l'étape de service qui suit trouve
+    le démon en marche et se saute. Cette étape ne tourne que si aucun
+    binaire Ollama n'était là, donc aucun démon d'avant ne peut être pris
+    pour le nôtre.
+    """
+    return etape_cle == "service" or (moteur_cle == "ollama" and etape_cle == "paquet")
+
+
+# Les étapes à partir desquelles une installation a pu laisser quelque chose
+# sur la cible : un serveur lancé, des poids tirés.
+_ETAPES_QUI_POSENT = ("service", "tirer")
+
+
+def a_pose(etat: dict) -> bool:
+    """Vrai quand l'installation que décrit `etat`, une entrée du journal, a
+    pu laisser un serveur ou des poids sur la cible.
+
+    C'est le cas d'une installation terminée, de celle dont l'étape de
+    service a tourné (`service_lance`), et de celle qui a atteint la
+    première étape de service ou de téléchargement de SA liste : l'étape en
+    échec si elle est notée, sinon celle qui suit les étapes franchies, qui
+    a pu être interrompue en route. Un journal qui nomme un moteur ou un
+    modèle inconnu rend faux : rien ici ne saurait le défaire.
+    """
+    moteur, modele = etat.get("moteur"), etat.get("modele")
+    if moteur not in MOTEURS or modele not in MODELES:
+        return False
+    if etat.get("fin") or etat.get("service_lance"):
+        return True
+    cles = [e.cle for e in etapes(moteur, modele, {"kind": "local"})]
+    echouee = etat.get("etape_echouee")
+    if echouee in cles:
+        atteinte = cles.index(echouee)
+    else:
+        atteinte = int(etat.get("etape_faite") or 0)
+    return atteinte >= min(cles.index(c) for c in _ETAPES_QUI_POSENT)
 
 
 def version_suffisante(moteur_cle: str, brut: str) -> bool:

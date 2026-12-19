@@ -24470,6 +24470,22 @@ TRANSLATIONS = {
         "fr": "Interrompu avant l'étape %s/%s ; Installer ou reprendre repart de là.",
         "en": "Interrupted before step %s/%s; Install or resume picks up there.",
     },
+    "This target already has %s with %s; uninstall it before installing another engine or model.": {
+        "fr": "Cette cible porte déjà %s avec %s ; désinstallez-le avant d'installer un autre moteur ou un autre modèle.",
+        "en": "This target already has %s with %s; uninstall it before installing another engine or model.",
+    },
+    "The install record of this target is kept, so Uninstall can retry.": {
+        "fr": "Le journal d'installation de cette cible est gardé : Désinstaller peut réessayer.",
+        "en": "The install record of this target is kept, so Uninstall can retry.",
+    },
+    "Forget this install anyway?": {
+        "fr": "Oublier quand même cette installation ?",
+        "en": "Forget this install anyway?",
+    },
+    "Forgotten.": {
+        "fr": "Oublié.",
+        "en": "Forgotten.",
+    },
     "Reach the target": {
         "fr": "Atteindre la cible",
         "en": "Reach the target",

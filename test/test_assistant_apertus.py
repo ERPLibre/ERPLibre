@@ -71,6 +71,13 @@ ORDRE = [
 ]
 
 
+def motif_d_arret(commande):
+    """Le motif que « pkill -f -- » reçoit dans une étape d'arrêt."""
+    script = shlex.split(commande)[-1]
+    mots = shlex.split(script.replace(";", " ; "))
+    return mots[mots.index("--") + 1]
+
+
 def etape_de(liste, cle):
     """L'étape `cle` d'une liste, quel que soit son rang."""
     (etape,) = [e for e in liste if e.cle == cle]
@@ -88,7 +95,10 @@ def toutes_les_commandes():
         for modele in apertus.MODELES:
             for cible in (CIBLE_LOCALE, CIBLE_SSH):
                 liste = apertus.etapes(moteur, modele, cible)
-                liste += apertus.desinstaller(moteur, modele, cible)
+                for lance in (False, True):
+                    liste += apertus.desinstaller(
+                        moteur, modele, cible, service_lance=lance
+                    )
                 for etape in liste:
                     vues.add(etape.commande)
                     if etape.deja_fait:
@@ -211,16 +221,28 @@ class LOrdreDesEtapes(unittest.TestCase):
                 ]
                 self.assertEqual(["service"], souples)
 
-    def test_la_desinstallation_retire_avant_d_arreter(self):
-        """« ollama rm » parle au démon : le modèle part avant le service.
-        Aucune étape n'est critique, et le moteur n'est jamais désinstallé."""
-        for moteur in apertus.MOTEURS:
-            with self.subTest(moteur=moteur):
+    def test_la_desinstallation_ne_fait_que_ce_qu_elle_peut_defaire(self):
+        """Sous Ollama, le modèle part, et le démon ne s'arrête que si
+        l'installation l'a lancé ; « ollama rm » parlant au démon, le
+        retrait passe avant. Ailleurs, seul notre serveur s'arrête : aucune
+        étape « true » ne prétend retirer des poids qui restent dans le
+        cache du moteur. Aucune étape n'est critique."""
+        cas = [("ollama", False, ["retrait"]), ("ollama", True, ["retrait", "arret"])]
+        cas += [
+            (m, lance, ["arret"])
+            for m in apertus.MOTEURS
+            if m != "ollama"
+            for lance in (False, True)
+        ]
+        for moteur, lance, attendu in cas:
+            with self.subTest(moteur=moteur, service_lance=lance):
                 liste = apertus.desinstaller(
-                    moteur, apertus.MODELE_DEFAUT, CIBLE_LOCALE
+                    moteur, apertus.MODELE_DEFAUT, CIBLE_LOCALE, service_lance=lance
                 )
-                self.assertEqual(["retrait", "arret"], [e.cle for e in liste])
+                self.assertEqual(attendu, [e.cle for e in liste])
                 self.assertTrue(all(not e.critique for e in liste))
+                for e in liste:
+                    self.assertNotEqual("true", shlex.split(e.commande)[-1])
 
     def test_la_reference_notee_fait_foi(self):
         """Notée, elle passe avant le catalogue ; absente, le catalogue,
@@ -257,25 +279,34 @@ class LOrdreDesEtapes(unittest.TestCase):
             with self.subTest(reference=reference):
                 arret = apertus.desinstaller(
                     "vllm", "8b-q4", CIBLE_LOCALE, port=8000, reference=reference
-                )[1].commande
-                motif = shlex.split(arret.split("pkill -f -- ", 1)[1])[0]
+                )[0].commande
+                motif = motif_d_arret(arret)
                 self.assertEqual(attendu, bool(re.search(motif, lance)), motif)
 
-    def test_le_plan_ollama_retire_vraiment_le_modele(self):
-        """Le plan joué tel quel contre un faux démon : « ollama rm » échoue
-        dès que le service est arrêté, comme le vrai. L'ordre inverse laisse
-        le modèle en place, et l'étape non critique ne le signale pas."""
+    def _faux_ollama(self, liste_modeles=None):
+        """Un faux démon Ollama dans un bac à sable : `ollama` échoue quand
+        le fichier `demon` manque, comme le vrai quand le démon est arrêté,
+        et note ses arguments ; `ollama list` imprime `liste_modeles`, et
+        « rm » le vide. `sudo systemctl disable --now ollama` et `pkill`
+        suppriment le démon. Rend (racine, env)."""
         racine = Path(self.enterContext(tempfile.TemporaryDirectory()))
         demon = racine / "demon"
         journal = racine / "journal"
+        modeles = racine / "modeles"
         demon.touch()
+        modeles.write_text(liste_modeles or "", encoding="utf-8")
         bin_ = racine / "bin"
         bin_.mkdir()
-        arreter = f'[ "$*" = "systemctl stop ollama" ] && rm -f {demon}; exit 0'
+        arreter = (
+            f'[ "$*" = "systemctl disable --now ollama" ] && rm -f {demon}; exit 0'
+        )
         faux = {
             "ollama": (
                 f'[ -e {demon} ] || {{ echo "could not connect" >&2; exit 1; }}\n'
-                f'echo "$*" >> {journal}'
+                f'echo "$*" >> {journal}\n'
+                f'[ "$1" = list ] && cat {modeles}\n'
+                f'[ "$1" = rm ] && {{ grep -qF "$2" {modeles} || exit 1; : > {modeles}; }}\n'
+                "exit 0"
             ),
             "sudo": arreter,
             "pkill": f"rm -f {demon}",
@@ -285,17 +316,49 @@ class LOrdreDesEtapes(unittest.TestCase):
             script.write_text(f"#!/bin/sh\n{corps}\n", encoding="utf-8")
             script.chmod(0o755)
         env = dict(os.environ, PATH=f"{bin_}:{os.environ.get('PATH', '')}")
-        liste = apertus.desinstaller("ollama", apertus.MODELE_DEFAUT, CIBLE_LOCALE)
-        codes = [
+        return racine, env
+
+    def _joue(self, liste, env):
+        return [
             subprocess.run(
                 ["bash", "-c", e.commande], env=env, capture_output=True
             ).returncode
             for e in liste
         ]
-        self.assertEqual([0, 0], codes)
+
+    def test_le_plan_ollama_retire_le_modele_et_laisse_le_demon(self):
+        """Le démon sert tous les modèles de la machine : sans note d'un
+        lancement par l'installation, seul notre modèle part, déchargé puis
+        retiré, et le démon continue de tourner."""
         reference = apertus.MODELES[apertus.MODELE_DEFAUT].reference["ollama"]
-        self.assertEqual(f"rm {reference}", journal.read_text(encoding="utf-8").strip())
-        self.assertFalse(demon.exists())
+        racine, env = self._faux_ollama(f"{reference}  5.1 GB\n")
+        liste = apertus.desinstaller("ollama", apertus.MODELE_DEFAUT, CIBLE_LOCALE)
+        self.assertEqual([0], self._joue(liste, env))
+        appels = (racine / "journal").read_text(encoding="utf-8").split("\n")
+        self.assertEqual([f"stop {reference}", f"rm {reference}"], appels[:2])
+        self.assertTrue((racine / "demon").exists())
+
+    def test_le_plan_ollama_arrete_le_demon_qu_il_a_lance(self):
+        """Lancé par l'installation, le démon s'arrête et perd son démarrage
+        automatique, APRÈS le retrait : « ollama rm » parle au démon."""
+        reference = apertus.MODELES[apertus.MODELE_DEFAUT].reference["ollama"]
+        racine, env = self._faux_ollama(f"{reference}  5.1 GB\n")
+        liste = apertus.desinstaller(
+            "ollama", apertus.MODELE_DEFAUT, CIBLE_LOCALE, service_lance=True
+        )
+        self.assertEqual([0, 0], self._joue(liste, env))
+        self.assertIn(f"rm {reference}", (racine / "journal").read_text())
+        self.assertFalse((racine / "demon").exists())
+
+    def test_un_modele_ollama_deja_absent_compte_pour_retire(self):
+        """« ollama rm » échoue sur un modèle absent ; le démon qui répond
+        sans le lister dit qu'il n'y a plus rien à retirer. Un démon muet ne
+        prouve rien, et l'étape échoue."""
+        racine, env = self._faux_ollama("modele-invente:latest  1 GB\n")
+        liste = apertus.desinstaller("ollama", apertus.MODELE_DEFAUT, CIBLE_LOCALE)
+        self.assertEqual([0], self._joue(liste, env))
+        (racine / "demon").unlink()
+        self.assertNotEqual([0], self._joue(liste, env))
 
 
 class LeTexteDesCommandes(unittest.TestCase):
@@ -517,6 +580,19 @@ class LesVersions(unittest.TestCase):
         for cle, moteur in apertus.MOTEURS.items():
             with self.subTest(moteur=cle):
                 self.assertTrue(apertus.version_suffisante(cle, moteur.version_min))
+
+
+class LesCommandesDuCompte(unittest.TestCase):
+    def test_chaque_recherche_de_processus_par_motif_se_borne_au_compte(self):
+        """Un « pgrep -f » ou un « pkill -f » sans « -u » prend pour le
+        nôtre le serveur d'un autre utilisateur : la sonde le reprendrait,
+        le service le croirait en train de charger, l'arrêt le viserait."""
+        vus = 0
+        for commande in toutes_les_commandes():
+            for trouve in re.finditer(r"\bp(?:grep|kill) ([^;|&]*?)-f\b", commande):
+                vus += 1
+                self.assertIn('-u "$(id -u)"', trouve.group(1), commande)
+        self.assertGreater(vus, 0)
 
 
 class LeCatalogue(unittest.TestCase):
@@ -890,6 +966,32 @@ class UnEtatHorsDuDepot(unittest.TestCase):
         apertus_state.ecrire(HOTE, etape_faite=1)
         self.assertEqual({}, apertus_state.lire(HOTE))
         chemin.rmdir()
+
+    def test_le_service_lance_survit_a_une_tentative_du_meme_moteur(self):
+        """Le démon qu'une tentative a lancé tourne encore à la suivante, qui
+        saute l'étape de service : la note reste, et Désinstaller l'arrête.
+        Un autre moteur repart sans elle."""
+        apertus_state.commencer(HOTE, "ollama", "8b-q4", 9)
+        self.assertFalse(apertus_state.lire(HOTE)["service_lance"])
+        apertus_state.noter_service(HOTE)
+        apertus_state.reprendre(HOTE)
+        self.assertTrue(apertus_state.lire(HOTE)["service_lance"])
+        apertus_state.commencer(HOTE, "ollama", "mini-0.5b", 9)
+        self.assertTrue(apertus_state.lire(HOTE)["service_lance"])
+        apertus_state.commencer(HOTE, "vllm", "mini-0.5b", 8)
+        self.assertFalse(apertus_state.lire(HOTE)["service_lance"])
+
+    def test_une_interruption_propose_la_reprise(self):
+        """Ni terminée, ni effacée : l'étape qui n'a pas abouti est notée,
+        sans entrée dans l'historique des échecs."""
+        apertus_state.commencer(HOTE, "ollama", "8b-q4", 9)
+        apertus_state.avancer(HOTE, 3)
+        apertus_state.interrompre(HOTE, "paquet")
+        etat = apertus_state.lire(HOTE)
+        self.assertEqual("paquet", etat["etape_echouee"])
+        self.assertFalse(etat["fin"])
+        self.assertTrue(apertus_state.a_reprendre(HOTE))
+        self.assertEqual({}, apertus_state.dernier_echec(HOTE))
 
     def test_le_resume_dit_l_etat_en_un_mot(self):
         """Une CLÉ de traduction, jamais une phrase : la traduction
@@ -1379,8 +1481,8 @@ class LeMoteurVllm(unittest.TestCase):
             if cle == "ollama":
                 continue
             with self.subTest(moteur=cle):
-                arret = apertus.desinstaller(cle, "8b-q4", CIBLE_LOCALE)[1].commande
-                motif = shlex.split(arret)[3]
+                arret = apertus.desinstaller(cle, "8b-q4", CIBLE_LOCALE)[0].commande
+                motif = motif_d_arret(arret)
                 self.assertNotEqual(moteur.binaire, motif)
                 self.assertIsNone(re.search(motif, "/usr/bin/ollama serve"))
                 self.assertIsNone(re.search(motif, arret))
@@ -1477,6 +1579,53 @@ class LeMoteurLocalAI(unittest.TestCase):
         tirer = etape_de(self.liste, "tirer")
         self.assertEqual(0, self._lance(tirer.deja_fait)[0])
         self.assertEqual(0, self._lance(tirer.commande)[0])
+
+
+class CeQuUneInstallationAPose(unittest.TestCase):
+    """`a_pose` : le journal d'une installation qui a pu laisser un serveur
+    ou des poids sur la cible ne doit pas être remplacé en silence."""
+
+    def _etat(self, moteur="vllm", **champs):
+        return {"moteur": moteur, "modele": "8b-q4", **champs}
+
+    def test_une_installation_terminee_a_pose(self):
+        self.assertTrue(apertus.a_pose(self._etat(fin="2026-01-01T00:00:00")))
+
+    def test_l_installateur_d_ollama_lance_le_service(self):
+        """L'installateur amont d'Ollama démarre le démon ; celui des autres
+        moteurs ne pose qu'un binaire, que l'étape de service lance."""
+        self.assertTrue(apertus.lance_le_service("ollama", "paquet"))
+        for moteur in apertus.MOTEURS:
+            with self.subTest(moteur=moteur):
+                self.assertTrue(apertus.lance_le_service(moteur, "service"))
+                self.assertFalse(apertus.lance_le_service(moteur, "tirer"))
+                if moteur != "ollama":
+                    self.assertFalse(apertus.lance_le_service(moteur, "paquet"))
+
+    def test_un_service_lance_a_pose(self):
+        self.assertTrue(apertus.a_pose(self._etat(service_lance=True)))
+
+    def test_l_etape_atteinte_decide(self):
+        """Arrêtée avant le service ou le téléchargement, une tentative n'a
+        rien laissé ; l'ayant atteint, elle a pu."""
+        for moteur in apertus.MOTEURS:
+            cles = [e.cle for e in apertus.etapes(moteur, "8b-q4", CIBLE_LOCALE)]
+            premiere = min(cles.index("service"), cles.index("tirer"))
+            with self.subTest(moteur=moteur):
+                for rang, cle in enumerate(cles):
+                    attendu = rang >= premiere
+                    self.assertEqual(
+                        attendu,
+                        apertus.a_pose(self._etat(moteur, etape_echouee=cle)),
+                        cle,
+                    )
+                    self.assertEqual(
+                        attendu, apertus.a_pose(self._etat(moteur, etape_faite=rang))
+                    )
+
+    def test_un_journal_vide_ou_inconnu_n_a_rien_pose(self):
+        self.assertFalse(apertus.a_pose({}))
+        self.assertFalse(apertus.a_pose({"moteur": "invente", "fin": "x"}))
 
 
 if __name__ == "__main__":

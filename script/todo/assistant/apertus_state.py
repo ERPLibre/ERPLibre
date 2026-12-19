@@ -121,6 +121,12 @@ def commencer(
     la session la reprend avec le moteur et le modèle. `reference` est la
     chaîne que le moteur sert : le catalogue peut changer de build, et la
     désinstallation doit arrêter celui qui a été lancé.
+
+    `service_lance` survit à une nouvelle tentative du MÊME moteur : le
+    service qu'une tentative précédente a lancé tourne encore, et la
+    suivante saute l'étape qui l'aurait noté. Sous un autre moteur, il
+    repart à faux, et `noter_service` le lève quand l'étape de service
+    tourne.
     """
     ancien = lire(cible)
     ecrire(
@@ -139,6 +145,8 @@ def commencer(
         fin="",
         secondes=0,
         tentatives=int(ancien.get("tentatives") or 0) + 1,
+        service_lance=bool(ancien.get("service_lance"))
+        and ancien.get("moteur") == moteur,
     )
 
 
@@ -163,6 +171,18 @@ def reprendre(cible: str) -> None:
 def avancer(cible: str, rang: int, secondes: int = 0) -> None:
     """Note qu'une étape est franchie, et le temps cumulé depuis le début."""
     ecrire(cible, etape_faite=rang, secondes=secondes, etape_echouee="")
+
+
+def noter_service(cible: str) -> None:
+    """Note que l'étape de service a TOURNÉ sur la cible, au lieu d'être
+    sautée parce que le service répondait déjà.
+
+    La désinstallation s'en sert sous Ollama : elle n'arrête le démon que
+    si cette installation l'a lancé, car un démon trouvé en marche sert
+    peut-être d'autres modèles. Le champ survit aux reprises et ne retombe
+    qu'à `commencer`.
+    """
+    ecrire(cible, service_lance=True)
 
 
 def interrompre(cible: str, etape_cle: str) -> None:
