@@ -61,6 +61,14 @@ class TestLesCommandesRefusees(unittest.TestCase):
                     self.assertEqual(res.returncode, code)
                     self.assertIn(f"{commande} devices", res.stderr)
 
+    def test_the_downloaders_and_installers_are_refused(self):
+        """wget, ollama et nix téléchargent ou installent : un bloc
+        d'installation exécuté par un test qui en aurait manqué la doublure
+        échoue, au lieu de tirer un modèle ou de modifier un profil nix."""
+        for commande in ("wget", "ollama", "nix"):
+            with self.subTest(commande):
+                self.assertIn(commande, r.REFUSEES)
+
     def test_ssh_answers_its_version_and_refuses_the_rest(self):
         """git-repo lance « ssh -V » à chaque « repo sync », même vers des
         dépôts file:// : un refus arrête la synchronisation. La version se

@@ -3191,6 +3191,12 @@ class QemuInstallMixin:
     # décrit par un flake. La cible n'a besoin que d'un SSH root.
     _QEMU_NIXANYWHERE_FLAKE = "github:nix-community/nixos-anywhere"
 
+    # Le binaire nix que pose l'installateur multi-utilisateur. Un attribut
+    # de classe et non une constante locale : un test qui exécute le bloc
+    # le remplace par une doublure, sans quoi ce chemin absolu, qui échappe
+    # au PATH, atteindrait le nix de la machine qui lance la suite.
+    _QEMU_NIX_BIN = "/nix/var/nix/profiles/default/bin/nix"
+
     def _qemu_nixanywhere_remote_cmd(self):
         """Nix et nixos-anywhere dans la VM, sur le moule d'aidev.
 
@@ -3212,7 +3218,7 @@ class QemuInstallMixin:
         /etc/nix/nix.conf : l'écriture demande sudo et peut échouer, l'appel
         doit réussir quand même.
         """
-        nix = "/nix/var/nix/profiles/default/bin/nix"
+        nix = self._QEMU_NIX_BIN
         outil = "$HOME/.nix-profile/bin/nixos-anywhere"
 
         def pose(cmd, secondes):
