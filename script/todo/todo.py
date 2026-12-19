@@ -17,6 +17,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 import xml.etree.ElementTree as ET
 import zipfile
@@ -2500,9 +2501,7 @@ class TODO(
             # le ~/.ssh/config de l'utilisateur — un bloc sans nom, suivi d'un
             # « HostName » vide, qui s'applique alors à rien et brouille la
             # lecture du fichier.
-            with open(cfg, "w", encoding="utf-8") as fh:
-                fh.write(existing + "\n" if existing else "")
-            os.chmod(cfg, 0o600)
+            self._ssh_config_replace(cfg, existing + "\n" if existing else "")
             retires = ", ".join(also_drop)
             print(f"🗑  {t('Removed from ~/.ssh/config:')} {retires}")
             return
@@ -2518,10 +2517,34 @@ class TODO(
         if proxy_jump:
             block += f"    ProxyJump {proxy_jump}\n"
         content = (existing + "\n\n" + block) if existing else block
-        with open(cfg, "w", encoding="utf-8") as fh:
-            fh.write(content)
-        os.chmod(cfg, 0o600)
+        self._ssh_config_replace(cfg, content)
         print(f"✅ {t('Added to ~/.ssh/config:')} ssh {names[0]}")
+
+    @staticmethod
+    def _ssh_config_replace(cfg, content):
+        """Remplace le fichier `cfg` par `content` d'un seul geste, en 0600.
+
+        Le texte va dans un temporaire du même dossier, qui prend la place
+        de la cible par os.replace : un ssh lancé pendant l'écriture lit
+        l'ancien fichier entier ou le nouveau, jamais un fichier vidé par
+        l'ouverture en écriture. Un `cfg` lien symbolique reste un lien :
+        c'est sa cible qui est remplacée. Un échec laisse l'ancien fichier
+        intact et retire le temporaire."""
+        cible = os.path.realpath(cfg)
+        fd, tmp = tempfile.mkstemp(
+            dir=os.path.dirname(cible), prefix=".config.", suffix=".tmp"
+        )
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(content)
+            os.chmod(tmp, 0o600)
+            os.replace(tmp, cible)
+        except BaseException:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            raise
 
     @staticmethod
     def _human_size(n):

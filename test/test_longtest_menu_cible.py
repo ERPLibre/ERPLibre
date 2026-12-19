@@ -15,7 +15,10 @@ le lancement est retenu par un faux, et les questions sont simulées.
 
 import contextlib
 import io
+import os
+import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -46,6 +49,17 @@ class FauxExecute:
 
     def exec_command_live(self, cmd, **_kw):
         self.commandes.append(cmd)
+
+
+def maison_vide(test):
+    """Pose HOME sur un dossier vide pour la durée de `test` : les durées
+    estimées lisent les rapports de ~/.erplibre/longtest, que ni le
+    contenu ni la taille du dossier réel ne doivent changer."""
+    maison = tempfile.mkdtemp(prefix="longtest-menu-")
+    test.addCleanup(shutil.rmtree, maison, ignore_errors=True)
+    patch = mock.patch.dict(os.environ, {"HOME": maison})
+    patch.start()
+    test.addCleanup(patch.stop)
 
 
 def nouveau_menu():
@@ -239,6 +253,7 @@ class LaQuestionDeLaCourse(unittest.TestCase):
     CALL_INFRA = "call_infra.py"
 
     def setUp(self):
+        maison_vide(self)
         self.todo = nouveau_menu()
 
     def lances(self):
@@ -257,7 +272,9 @@ class LaQuestionDeLaCourse(unittest.TestCase):
                 self.assertIn(scenario, libelle)
 
     def test_enter_keeps_every_run(self):
-        _sortie, confirm = jouer(self.todo, ["22", "1", "23", "1", "0"])
+        """[1] puis une course à la fois, les deux par défaut : les
+        options d'avant, aucune."""
+        _sortie, confirm = jouer(self.todo, ["22", "1", "1", "23", "1", "1", "0"])
         self.assertEqual(["--dry-run", ""], self.lances())
         self.assertEqual(
             t("Run the call infrastructure test?"), confirm.call_args.args[0]
@@ -289,16 +306,72 @@ class LaQuestionDeLaCourse(unittest.TestCase):
         self.assertEqual([], self.todo.execute.commandes)
         self.assertFalse(confirm.called)
 
+    def _plusieurs(self):
+        """Le rang du choix « plusieurs courses », après la dernière."""
+        return str(len(lt.courses()) + 2)
+
+    def test_every_run_several_at_once(self):
+        sortie, _c = jouer(self.todo, ["22", "1", "3", "0"])
+        self.assertEqual(["--paralleles 3 --dry-run"], self.lances())
+        # La durée totale estimée pour chaque nombre de courses à la fois.
+        for n in range(1, 5):
+            self.assertIn(f"  {n} {t('at once:')} ~", sortie)
+        self.assertIn(t("per-scenario constants:"), sortie)
+        # Le menu ne sonde pas l'hôte : il dit que le script ramène N.
+        self.assertIn(t(L._LONGTEST_PLAFOND_HOTE), sortie)
+
+    def test_several_runs_chosen_by_number(self):
+        courses = lt.courses()
+        _sortie, confirm = jouer(self.todo, ["23", self._plusieurs(), "4, 2", "2", "0"])
+        cles = ",".join(lt.cle_course(*c) for c in (courses[2], courses[0]))
+        self.assertEqual([f"--courses {cles} --paralleles 2"], self.lances())
+        self.assertEqual(
+            t("Run the call infrastructure test for these runs?"),
+            confirm.call_args.args[0],
+        )
+        # Ce que le menu passe, le script l'accepte, dans cet ordre.
+        self.assertEqual([courses[2], courses[0]], lt.courses_de_liste(cles))
+
+    def test_several_runs_one_after_another(self):
+        jouer(self.todo, ["22", self._plusieurs(), "3,5", "1", "0"])
+        cles = ",".join(lt.cle_course(*lt.courses()[i]) for i in (1, 3))
+        self.assertEqual([f"--courses {cles} --dry-run"], self.lances())
+
+    def test_a_wrong_number_asks_again(self):
+        sortie, _c = jouer(self.todo, ["22", self._plusieurs(), "1,99", "x", "2", "0"])
+        # Un seul numéro retenu : la cible de cette course, sans question
+        # sur le nombre à la fois.
+        premiere = L._longtest_courses_call_infra(lt)[0][0]
+        self.assertEqual([f"{premiere} --dry-run"], self.lances())
+        self.assertIn(t("Numbers between 2 and"), sortie)
+
+    def test_back_from_the_numbers_or_the_count_runs_nothing(self):
+        jouer(self.todo, ["23", self._plusieurs(), "0", "0"])
+        jouer(self.todo, ["23", "1", "0", "0"])
+        self.assertEqual([], self.todo.execute.commandes)
+
+    def test_each_label_carries_its_estimate(self):
+        for _args, libelle in L._longtest_courses_call_infra(lt):
+            with self.subTest(libelle=libelle):
+                self.assertRegex(libelle, r"~\d+ (min|h \d\d)$")
+
     def test_the_question_matches_the_target(self):
+        plusieurs = L._longtest_question("--courses debian:dev", self.CALL_INFRA)
+        self.assertEqual(
+            plusieurs, L._longtest_question("--paralleles 2", self.CALL_INFRA)
+        )
+        for cle in plusieurs:
+            with self.subTest(cle=cle):
+                self.assertTrue(todo_i18n.TRANSLATIONS[cle].get("fr"))
         tous = L._longtest_question("", self.CALL_INFRA)
         une = L._longtest_question("--distro debian --scenario odoo", self.CALL_INFRA)
         garde = L._longtest_question(
             "--distro debian --scenario odoo --garder", self.CALL_INFRA
         )
         detruire = L._longtest_question("--detruire", self.CALL_INFRA)
-        self.assertEqual(4, len({tous, une, garde, detruire}))
+        self.assertEqual(5, len({tous, une, garde, detruire, plusieurs}))
         self.assertIn("running", garde[0])
-        for cle in une + garde + ("Which run?", "All runs, one after another"):
+        for cle in une + garde + ("Which run?", "All runs"):
             with self.subTest(cle=cle):
                 self.assertTrue(todo_i18n.TRANSLATIONS[cle].get("fr"))
                 self.assertTrue(todo_i18n.TRANSLATIONS[cle].get("en"))
