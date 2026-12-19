@@ -380,5 +380,61 @@ class TestRepertoireRefuse(Cas):
         self.assertNotIn("mv", runner.outils())
 
 
+class TestRepertoireAbsentSousRoot(Cas):
+    """Le répertoire du cache n'existe pas et son parent est à root :
+    Path.mkdir lève PermissionError pour lui seul."""
+
+    def setUp(self):
+        super().setUp()
+        self.rep_cache = self.rep / "iso"
+        self.dest = self.rep_cache / NOM
+        vrai_mkdir = Path.mkdir
+        vrai_access = os.access
+        rep_cache = self.rep_cache
+
+        def mkdir(chemin, *a, **k):
+            if chemin == rep_cache:
+                raise PermissionError(13, "Permission denied")
+            return vrai_mkdir(chemin, *a, **k)
+
+        def access(chemin, mode, *a, **k):
+            if str(chemin) == str(rep_cache) and mode & os.W_OK:
+                return False
+            return vrai_access(chemin, mode, *a, **k)
+
+        for patch in (
+            mock.patch.object(d.Path, "mkdir", mkdir),
+            mock.patch.object(d.os, "access", access),
+        ):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_sans_sudo_le_refus_est_dit_avant_tout_octet(self):
+        reseau = FauxReseau()
+        with reseau.actif(), contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaises(SystemExit) as sortie:
+                d.download_image([URL], self.dest, False, runner=None)
+        self.assertIn("Permission refusée", str(sortie.exception))
+        self.assertIn("--image-dir", str(sortie.exception))
+        self.assertEqual([], reseau.demandes)
+
+    def test_no_sudo_vaut_sans_sudo(self):
+        runner = RunnerSansSudo()
+        runner.use_sudo = False
+        with FauxReseau().actif(), contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaises(SystemExit):
+                d.download_image([URL], self.dest, False, runner=runner)
+        self.assertEqual([], runner.commandes)
+
+    def test_avec_sudo_le_repertoire_se_cree_puis_l_image_s_y_pose(self):
+        runner = RunnerSansSudo()
+        with FauxReseau().actif(), contextlib.redirect_stdout(io.StringIO()):
+            self.assertTrue(d.download_image([URL], self.dest, False, runner=runner))
+        mkdir, privileged, _check = runner.commandes[0]
+        self.assertEqual(["mkdir", "-p", "--", str(self.rep_cache)], mkdir)
+        self.assertTrue(privileged)
+        self.assertEqual(NOUVELLE, self.dest.read_bytes())
+
+
 if __name__ == "__main__":
     unittest.main()
