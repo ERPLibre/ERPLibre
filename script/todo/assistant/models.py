@@ -74,6 +74,14 @@ POSE_LANCEE = "The pull is running at the server."
 REFUS_COUPE = "The stream stopped before the end."
 POSE_FAITE = "Model posed."
 RETRAIT_FAIT = "Model removed."
+REFUS_INTERROMPU = (
+    "Interrupted before the server answered; the model list tells what it did."
+)
+
+# Ce que `_emettre` rend quand Ctrl+C coupe l'attente de la réponse. Un objet
+# à part et non None : None dit « le serveur n'a pas répondu », ceci dit
+# « on a cessé d'attendre », et le menu ne formule pas les deux pareil.
+INTERROMPU = object()
 
 # Ce qu'une dernière ligne annonce quand la pose est ALLÉE AU BOUT. Ollama
 # clôt sur « success » ; un flux qui s'arrête ailleurs s'est arrêté en route,
@@ -315,7 +323,7 @@ def listing(server, *, jeton="", requete=None) -> list:
         return []
     envoyer = requete if requete is not None else _emettre
     reponse = envoyer(server, "GET", table.liste, None, jeton, False, False)
-    if reponse is None or not _abouti(reponse[0]):
+    if reponse is None or reponse is INTERROMPU or not _abouti(reponse[0]):
         return []
     return _noms(reponse[1], table)
 
@@ -381,6 +389,8 @@ def _agir(server, modele, geste, *, jeton="", requete=None, sur_evenement=None):
         gabarit.flux,
         gabarit.flux or gabarit.long,
     )
+    if reponse is INTERROMPU:
+        return Resultat(False, REFUS_INTERROMPU)
     if reponse is None:
         return Resultat(False, REFUS_MUET)
     statut, charge = reponse
@@ -485,6 +495,10 @@ def _emettre(server, methode, chemin, corps, jeton, flux, long=False):
     pas.
 
     `charge` est un itérateur de lignes quand `flux`, et des octets sinon.
+    Rend `INTERROMPU` quand Ctrl+C coupe l'attente, la connexion fermée :
+    une pose `long` attend sa réponse jusqu'à une heure sans rien diffuser,
+    et l'interruption remonterait sinon jusqu'à `__main__`, qui termine le
+    CLI entier.
     `http.client` plutôt que `urllib` pour deux raisons : lui seul nomme son
     verbe — `urllib` choisit GET ou POST sur la présence d'un corps, et ne
     peut donc pas dire DELETE — et lui seul rend un objet qu'on lit ligne à
@@ -499,13 +513,18 @@ def _emettre(server, methode, chemin, corps, jeton, flux, long=False):
     if jeton:
         entetes["Authorization"] = f"Bearer {jeton}"
     budget = BUDGET_POSE if (flux or long) else BUDGET_COURT
+    lien = None
     try:
         lien = _lien(server, budget)
         lien.request(methode, chemin, body=charge, headers=entetes)
         reponse = lien.getresponse()
+    except KeyboardInterrupt:
+        _fermer(lien)
+        return INTERROMPU
     except (OSError, http.client.HTTPException, ValueError):
         # Socket refusée, délai dépassé, réponse illisible : la requête n'a
         # rien appris, et l'appelant le dira comme un serveur muet.
+        _fermer(lien)
         return None
     # Seul un flux ABOUTI garde la connexion ouverte, le générateur la
     # fermant à sa fin. Un flux refusé est lu comme un corps ordinaire :
@@ -514,6 +533,8 @@ def _emettre(server, methode, chemin, corps, jeton, flux, long=False):
         return reponse.status, _lignes(reponse, lien)
     try:
         return reponse.status, reponse.read(PLAFOND_CORPS)
+    except KeyboardInterrupt:
+        return INTERROMPU
     except (OSError, http.client.HTTPException):
         return reponse.status, b""
     finally:

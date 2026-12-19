@@ -3426,6 +3426,80 @@ class LeServeurDUneSeanceReprise(UneConversationUneSeance):
         )
         self.assertIs(second, todo._llm_state()["serveur"])
 
+    def test_renoncer_au_choix_de_l_interface_garde_le_serveur_du_menu(self):
+        todo = self._todo()
+        premier, second = self._connus()
+        todo._llm_state()["serveur"] = premier
+        self._parler(todo, "une question")
+        (vue,) = self._seances()
+        todo._llm_state()["serveur"] = second
+        self._renoncer(todo, vue.chemin, _llm_ask_ui=lambda self: None)
+        self.assertIs(second, todo._llm_state()["serveur"])
+
+
+class CtrlCRendLaMainAuMenu(unittest.TestCase):
+    """Ctrl+C à une invite de l'assistant rend la main au menu.
+
+    Une interruption qui n'est pas attrapée remonte jusqu'à `__main__`, qui
+    termine le CLI entier : le nom d'un serveur ajouté à la main et le choix
+    de l'interface y échappaient.
+    """
+
+    def _todo(self):
+        from script.todo.todo import TODO
+
+        todo = TODO()
+        todo._llm_session = None
+        self.ecrits = []
+        todo._llm_get_config = lambda keys: []
+        todo._llm_set_config = lambda keys, val: self.ecrits.append(val)
+        return todo
+
+    def test_ctrl_c_au_nom_du_serveur_n_enregistre_rien(self):
+        import click
+
+        from script.todo.assistant import fingerprint as llm_fp
+
+        todo = self._todo()
+        with (
+            patch(
+                "click.prompt",
+                side_effect=["198.51.100.4", "11434", click.exceptions.Abort()],
+            ),
+            patch.object(llm_fp, "collect", lambda *a, **kw: {}),
+            patch("builtins.print"),
+        ):
+            todo._llm_add_server()
+        self.assertEqual([], self.ecrits)
+
+    def test_ctrl_c_pendant_la_reconnaissance_n_enregistre_rien(self):
+        from script.todo.assistant import fingerprint as llm_fp
+
+        def couper(*_a, **_kw):
+            raise KeyboardInterrupt
+
+        todo = self._todo()
+        with (
+            patch("click.prompt", side_effect=["198.51.100.4", "11434"]),
+            patch.object(llm_fp, "collect", couper),
+            patch("builtins.print"),
+        ):
+            todo._llm_add_server()
+        self.assertEqual([], self.ecrits)
+
+    def test_ctrl_c_au_choix_de_l_interface_rend_none(self):
+        from script.todo import todo_prefs
+
+        todo = self._todo()
+        for coupure in (KeyboardInterrupt, EOFError):
+            with self.subTest(coupure.__name__):
+                with (
+                    patch.object(todo_prefs, "get", lambda *a, **kw: None),
+                    patch("builtins.input", side_effect=coupure),
+                    patch("builtins.print"),
+                ):
+                    self.assertIsNone(todo._llm_ask_ui())
+
 
 class LesAgentsSpecialises(unittest.TestCase):
     """Ce qu'un agent peut, dit AVANT qu'on le lance.

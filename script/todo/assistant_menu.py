@@ -1540,22 +1540,23 @@ class AssistantMenuMixin:
         """Saisir un hôte et un port, puis reconnaître ce qui répond.
 
         La reconnaissance passe par le corps de la réponse : un port ne dit
-        jamais quel logiciel écoute derrière lui.
+        jamais quel logiciel écoute derrière lui. Ctrl+C à toute étape, la
+        reconnaissance comprise, rend la main au menu sans rien enregistrer.
         """
         try:
             host = click.prompt(t("Host or IP")).strip()
             port = int(click.prompt(t("Port")).strip())
+            corps = llm_fp.collect(host, port, budget=2.0)
+            empreinte = llm_fp.identify(corps, port=port, host=host)
+            if not empreinte.software:
+                print(f"⚠ {t('Answered, not identified')}")
+            label = click.prompt(t("Name for this server")).strip() or host
         except (KeyboardInterrupt, click.exceptions.Abort):
             print()
             return
         except ValueError:
             print(t("Command not found !"))
             return
-        corps = llm_fp.collect(host, port, budget=2.0)
-        empreinte = llm_fp.identify(corps, port=port, host=host)
-        if not empreinte.software:
-            print(f"⚠ {t('Answered, not identified')}")
-        label = click.prompt(t("Name for this server")).strip() or host
         connus = llm_servers.load(get_config=self._llm_get_config)
         neuf = llm_servers.Server(
             handle="",
@@ -4584,6 +4585,9 @@ class AssistantMenuMixin:
         Le choix se pose ICI plutôt qu'à l'entrée du menu : il dépend de ce
         qu'on vient faire — copier une réponse depuis le terminal appelle les
         tours en ligne, suivre une longue génération appelle l'écran.
+
+        Rend None quand Ctrl+C ou Ctrl+D coupe la question : l'appelant
+        rend alors la main au menu, sans ouvrir ni l'un ni l'autre.
         """
         from script.todo import todo_prefs
 
@@ -4594,7 +4598,11 @@ class AssistantMenuMixin:
         print(f"  [1] {t('TUI form')}")
         print(f"  [2] {t('Classic questions (line by line)')} *")
         print(f"  {t('(change the default in TODO > Configuration)')}")
-        reponse = input(t("Choice (1-2, default 2): ")).strip()
+        try:
+            reponse = input(t("Choice (1-2, default 2): ")).strip()
+        except (KeyboardInterrupt, click.exceptions.Abort, EOFError):
+            print()
+            return None
         return "tui" if reponse == "1" else "cli"
 
     def _llm_conversation_tui(self, conversation, invite, *, nouvelle=None):
@@ -4740,9 +4748,11 @@ class AssistantMenuMixin:
             combien = self._llm_count(len(conversation.turns) // 2, "turn", "turns")
             print(f"  ↩ {t('%s resumed') % combien}")
         interface = self._llm_ask_ui()
+        if interface is None:
+            return
         # Le serveur imposé ne devient celui du menu qu'ICI : la porte du
-        # contexte peut encore annuler, et une conversation qui ne s'ouvre
-        # pas laisse le menu comme il était.
+        # contexte et le choix de l'interface peuvent encore annuler, et une
+        # conversation qui ne s'ouvre pas laisse le menu comme il était.
         if impose:
             etat["serveur"] = serveur
         if interface == "tui" and self._llm_conversation_tui(

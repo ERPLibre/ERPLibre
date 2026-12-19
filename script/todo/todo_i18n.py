@@ -33369,6 +33369,10 @@ TRANSLATIONS = {
         "fr": "Modèle retiré.",
         "en": "Model removed.",
     },
+    "Interrupted before the server answered; the model list tells what it did.": {
+        "fr": "Interrompu avant la réponse du serveur ; la liste des modèles dira ce qu'il a fait.",
+        "en": "Interrupted before the server answered; the model list tells what it did.",
+    },
     "The pull is running at the server.": {
         "fr": "La pose continue chez le serveur.",
         "en": "The pull is running at the server.",

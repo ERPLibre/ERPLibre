@@ -35,10 +35,12 @@ import unittest
 
 sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..")))
 
-from script.todo.assistant import capabilities  # noqa: E402
-from script.todo.assistant import fingerprint  # noqa: E402
-from script.todo.assistant import models  # noqa: E402
-from script.todo.assistant import servers  # noqa: E402
+from script.todo.assistant import (  # noqa: E402
+    capabilities,
+    fingerprint,
+    models,
+    servers,
+)
 from script.todo.todo_i18n import TRANSLATIONS  # noqa: E402
 
 # Un hôte qui n'existe pas, et ne peut pas exister.
@@ -433,6 +435,7 @@ class LesClesDePanne(unittest.TestCase):
             models.POSE_LANCEE,
             models.POSE_FAITE,
             models.RETRAIT_FAIT,
+            models.REFUS_INTERROMPU,
         ]
         cles += list(models.SANS_POSE.values())
         cles += list(models.SANS_RETRAIT.values())
@@ -445,6 +448,65 @@ class LesClesDePanne(unittest.TestCase):
             for raison in (table.raison_pose, table.raison_retrait):
                 with self.subTest(f"{nom} {raison}"):
                     self.assertIn(raison, TRANSLATIONS)
+
+
+class LInterruption(unittest.TestCase):
+    """Ctrl+C pendant l'attente d'une réponse rend un résultat, jamais
+    l'exception.
+
+    Une pose `long` attend sa réponse jusqu'à une heure sans rien diffuser :
+    l'interruption traversait `pose`, puis le menu, jusqu'à `__main__`, qui
+    termine le CLI entier en laissant la connexion ouverte.
+    """
+
+    class LienQuiAttend:
+        """Une connexion dont l'attente est coupée par Ctrl+C."""
+
+        def __init__(self, ou):
+            self.ou = ou
+            self.ferme = False
+
+        def request(self, *a, **kw):
+            if self.ou == "request":
+                raise KeyboardInterrupt
+
+        def getresponse(self):
+            if self.ou == "getresponse":
+                raise KeyboardInterrupt
+            return self
+
+        # La connexion sert aussi de réponse : seul `read` reste à couper.
+        status = 200
+
+        def read(self, *_a):
+            raise KeyboardInterrupt
+
+        def close(self):
+            self.ferme = True
+
+    def _poser(self, ou):
+        from unittest.mock import patch
+
+        lien = self.LienQuiAttend(ou)
+        with patch.object(models, "_lien", lambda *a, **kw: lien):
+            issue = models.pose(
+                un_serveur(software="tabbyapi"), "org/depot", jeton="une-cle"
+            )
+        return issue, lien
+
+    def test_ctrl_c_pendant_l_attente_rend_un_resultat_et_ferme(self):
+        for ou in ("request", "getresponse", "read"):
+            with self.subTest(ou):
+                issue, lien = self._poser(ou)
+                self.assertFalse(issue.ok)
+                self.assertEqual(models.REFUS_INTERROMPU, issue.detail)
+                self.assertTrue(lien.ferme, "la connexion est restée ouverte")
+
+    def test_la_lecture_de_la_liste_interrompue_rend_vide(self):
+        self.assertEqual(
+            [],
+            models.listing(un_serveur(), requete=lambda *a: models.INTERROMPU),
+        )
 
 
 class LeTransport(unittest.TestCase):
