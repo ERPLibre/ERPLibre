@@ -118,6 +118,11 @@ class LePlan(unittest.TestCase):
 
 class LEssaiABlanc(unittest.TestCase):
     def test_it_creates_nothing_and_says_so(self):
+        """Mené sur un HOME temporaire : l'essai à blanc écrit son journal
+        et son rapport sous ~/.erplibre/longtest, que le menu des tests
+        longs relit pour ses estimations, et lit ~/.ssh."""
+        maison = tempfile.mkdtemp(prefix="longtest-nixos-")
+        self.addCleanup(shutil.rmtree, maison, ignore_errors=True)
         fini = subprocess.run(
             [
                 str(RACINE / ".venv.erplibre/bin/python"),
@@ -128,12 +133,18 @@ class LEssaiABlanc(unittest.TestCase):
             text=True,
             timeout=180,
             cwd=RACINE,
+            env=dict(os.environ, HOME=maison),
         )
         self.assertEqual(0, fini.returncode, fini.stderr)
         self.assertIn("--dry-run", fini.stdout)
         # Le plan montre la commande de création, sans la lancer.
         self.assertIn("deploy_qemu.py", fini.stdout)
         self.assertIn("--distro nixos", fini.stdout)
+        # Le rapport et le journal sont dans le HOME du test, nulle part
+        # ailleurs.
+        ecrits = os.listdir(os.path.join(maison, ".erplibre", "longtest"))
+        self.assertTrue(any(n.endswith("-dryrun.json") for n in ecrits), ecrits)
+        self.assertTrue(any(n.endswith(".log") for n in ecrits), ecrits)
 
     def test_the_dry_run_report_is_named_apart(self):
         """Un rapport d'essai à blanc n'a rien créé : le confondre avec un
