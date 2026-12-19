@@ -300,6 +300,117 @@ class LesCommandesClaude(unittest.TestCase):
         self.assertNotIn("rm -rf", bloc)
 
 
+class LIdentiteDuCommitPose(unittest.TestCase):
+    """Un `/commit` posé chez la cible commite sous l'identité de la cible.
+
+    Le gabarit porte une identité d'exemple ; copié tel quel, il faisait
+    commiter Claude sous cette identité. L'identité vient de la configuration
+    git du compte de la cible, jamais d'ici.
+    """
+
+    # La ligne du gabarit, bâtie sur les marques que le module remplace.
+    GABARIT = 'git -c user.name="{}" -c user.email="{}" commit\n'.format(
+        *(marque for marque, _cle in transfert.MARQUES_IDENTITE)
+    )
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.racine = os.path.join(self._tmp.name, "el")
+        self.home = os.path.join(self._tmp.name, "home")
+        self.commit = os.path.join(self.home, ".claude", "commands", "commit.md")
+        os.makedirs(os.path.join(self.racine, "conf"))
+        os.makedirs(os.path.dirname(self.commit))
+        with open(
+            os.path.join(self.racine, "conf", "c.md"), "w", encoding="utf-8"
+        ) as fh:
+            fh.write(self.GABARIT)
+
+    def _identite(self, nom, courriel):
+        lignes = ["[user]"]
+        if nom:
+            # Les guillemets d'une valeur git se citent, sinon git les retire.
+            cite = nom.replace('"', '\\"')
+            lignes.append(f"\tname = {cite}")
+        if courriel:
+            lignes.append(f"\temail = {courriel}")
+        with open(os.path.join(self.home, ".gitconfig"), "w", encoding="utf-8") as fh:
+            fh.write("\n".join(lignes) + "\n")
+
+    def poser(self):
+        # HOME détourné, et les deux variables qui feraient lire à git une
+        # autre configuration globale que celle d'essai retirées.
+        env = {
+            cle: val
+            for cle, val in os.environ.items()
+            if cle not in ("GIT_CONFIG_GLOBAL", "XDG_CONFIG_HOME")
+        }
+        env["HOME"] = self.home
+        return subprocess.run(
+            [
+                "bash",
+                "-c",
+                transfert.bloc_commandes_claude(self.racine, (("commit", "c.md"),)),
+            ],
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=30,
+        )
+
+    def _lu(self):
+        with open(self.commit, encoding="utf-8") as fh:
+            return fh.read()
+
+    def test_l_identite_de_la_cible_remplace_l_exemple(self):
+        self._identite("Prenom Invente", "invente@example.invalid")
+        fini = self.poser()
+        self.assertEqual(fini.returncode, 0, fini.stderr)
+        self.assertEqual(
+            'git -c user.name="Prenom Invente"'
+            ' -c user.email="invente@example.invalid" commit\n',
+            self._lu(),
+        )
+        self.assertEqual(
+            ["commit"], transfert.lire_noms(fini.stdout, transfert.IDENTITE)
+        )
+        self.assertEqual([], transfert.lire_noms(fini.stdout, transfert.SANS_IDENTITE))
+
+    def test_une_identite_incomplete_laisse_l_exemple_et_le_dit(self):
+        """Un nom réel avec un courriel d'exemple serait pire que l'exemple."""
+        self._identite("Prenom Invente", "")
+        fini = self.poser()
+        self.assertEqual(fini.returncode, 0, fini.stderr)
+        self.assertEqual(self.GABARIT, self._lu())
+        self.assertEqual(
+            ["commit"], transfert.lire_noms(fini.stdout, transfert.SANS_IDENTITE)
+        )
+
+    def test_un_guillemet_dans_le_nom_ne_casse_pas_la_ligne_de_shell(self):
+        self._identite('Nom "Surnom" $HOME', "invente@example.invalid")
+        fini = self.poser()
+        self.assertEqual(fini.returncode, 0, fini.stderr)
+        ligne = self._lu().strip()
+        self.assertIn('user.name="Nom \\"Surnom\\" \\$HOME"', ligne)
+        # La ligne relue par un shell où `git` ne fait qu'imprimer ses
+        # arguments : le nom doit en sortir intact, en un seul argument.
+        sortie = subprocess.run(
+            ["bash", "-c", "git() { printf '%s\\n' \"$@\"; }; " + ligne],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        self.assertIn('user.name=Nom "Surnom" $HOME', sortie.stdout.splitlines())
+
+    def test_une_commande_gardee_n_est_pas_retouchee(self):
+        self._identite("Prenom Invente", "invente@example.invalid")
+        with open(self.commit, "w", encoding="utf-8") as fh:
+            fh.write(self.GABARIT)
+        fini = self.poser()
+        self.assertEqual(self.GABARIT, self._lu())
+        self.assertEqual([], transfert.lire_noms(fini.stdout, transfert.IDENTITE))
+
+
 class LeTilde(unittest.TestCase):
     def test_aucun_bloc_ne_cite_le_tilde_de_tete(self):
         """Citer le tilde le prive de son sens : l'écriture atterrirait dans

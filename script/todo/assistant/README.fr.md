@@ -427,7 +427,9 @@ déplacée ailleurs désigne la boucle locale de la cible.
   la cible d'abord, sans ligne vide ni doublon.
 - Une commande Claude Code n'est posée que si elle est absente : une commande
   présente est celle de son propriétaire, et `/commit` y porte son identité.
-  L'écran nomme chaque commande gardée, et chaque gabarit absent d'un checkout
+  Un `/commit` posé prend l'identité git du compte de la cible, lue là-bas,
+  nom et courriel tous deux, ou garde l'identité d'exemple du gabarit et le
+  dit. L'écran nomme chaque commande gardée, et chaque gabarit absent d'un checkout
   plus ancien. Une cible locale n'offre pas cet article : `~/.claude` y est
   celui de l'opérateur lui-même.
 

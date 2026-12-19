@@ -33241,6 +33241,14 @@ TRANSLATIONS = {
         "fr": "absente du checkout de la cible",
         "en": "missing from the target checkout",
     },
+    "git identity of the target account": {
+        "fr": "identité git du compte de la cible",
+        "en": "git identity of the target account",
+    },
+    "no git identity on the target, example identity kept": {
+        "fr": "aucune identité git sur la cible, identité d'exemple gardée",
+        "en": "no git identity on the target, example identity kept",
+    },
     "names added:": {
         "fr": "noms ajoutés :",
         "en": "names added:",

@@ -389,8 +389,11 @@ elsewhere addresses the target's own loopback.
 - The forbidden-names list becomes the union of both lists, the target's
   lines first, without blank line or duplicate.
 - A Claude Code command is put down only when it is absent: a present one is
-  its owner's, and `/commit` carries their identity. The screen names each
-  one kept, and each template missing from an older target checkout. A local
+  its owner's, and `/commit` carries their identity. A `/commit` put down
+  takes the git identity of the target account, read over there, name and
+  email both, or keeps the template's example identity and says so. The
+  screen names each one kept, and each template missing from an older target
+  checkout. A local
   target does not offer this item: `~/.claude` there is the operator's own.
 
 A failed item prints ⛔ with the last line of its error, which carries the
@@ -1195,7 +1198,9 @@ déplacée ailleurs désigne la boucle locale de la cible.
   la cible d'abord, sans ligne vide ni doublon.
 - Une commande Claude Code n'est posée que si elle est absente : une commande
   présente est celle de son propriétaire, et `/commit` y porte son identité.
-  L'écran nomme chaque commande gardée, et chaque gabarit absent d'un checkout
+  Un `/commit` posé prend l'identité git du compte de la cible, lue là-bas,
+  nom et courriel tous deux, ou garde l'identité d'exemple du gabarit et le
+  dit. L'écran nomme chaque commande gardée, et chaque gabarit absent d'un checkout
   plus ancien. Une cible locale n'offre pas cet article : `~/.claude` y est
   celui de l'opérateur lui-même.
 

@@ -2881,8 +2881,10 @@ class AssistantMenuMixin:
 
         Une ligne par gabarit : posé, gardé parce que présent, ou absent du
         checkout de la cible — un checkout plus ancien n'a pas tous les
-        gabarits d'ici. Rend faux quand le bloc sort en non nul, c'est-à-dire
-        quand une copie a réellement raté ; un gabarit absent n'en est pas une.
+        gabarits d'ici. Un `/commit` posé dit en plus s'il a reçu l'identité
+        git de la cible ou gardé celle de l'exemple. Rend faux quand le bloc
+        sort en non nul, c'est-à-dire quand une copie a réellement raté ; un
+        gabarit absent n'en est pas une.
         """
         from script.todo.assistant import transfert as llm_transfert
 
@@ -2893,6 +2895,11 @@ class AssistantMenuMixin:
         print(f"  {t('The Claude Code commands')}")
         for nom in llm_transfert.lire_noms(sortie, llm_transfert.POSE):
             print(f"    ✅ /{nom}")
+        for nom in llm_transfert.lire_noms(sortie, llm_transfert.IDENTITE):
+            print(f"    ✅ /{nom} — {t('git identity of the target account')}")
+        for nom in llm_transfert.lire_noms(sortie, llm_transfert.SANS_IDENTITE):
+            avis = t("no git identity on the target, example identity kept")
+            print(f"    ⚠ /{nom} — {avis}")
         for nom in llm_transfert.lire_noms(sortie, llm_transfert.GARDE):
             print(f"    = /{nom} — {t('already there, kept')}")
         for nom in llm_transfert.lire_noms(sortie, llm_transfert.ABSENT):

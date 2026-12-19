@@ -384,8 +384,11 @@ elsewhere addresses the target's own loopback.
 - The forbidden-names list becomes the union of both lists, the target's
   lines first, without blank line or duplicate.
 - A Claude Code command is put down only when it is absent: a present one is
-  its owner's, and `/commit` carries their identity. The screen names each
-  one kept, and each template missing from an older target checkout. A local
+  its owner's, and `/commit` carries their identity. A `/commit` put down
+  takes the git identity of the target account, read over there, name and
+  email both, or keeps the template's example identity and says so. The
+  screen names each one kept, and each template missing from an older target
+  checkout. A local
   target does not offer this item: `~/.claude` there is the operator's own.
 
 A failed item prints ⛔ with the last line of its error, which carries the

@@ -18,7 +18,8 @@ perdu.** Chaque article FUSIONNE au lieu d'écraser :
 - la liste des noms interdits devient l'UNION des lignes des deux listes ;
 - une commande Claude Code n'est posée que si elle est absente : une
   commande présente est celle que son propriétaire a réglée, et `/commit`
-  y porte son identité.
+  y porte son identité. Un `/commit` posé reçoit l'identité git du compte
+  de la cible, lue là-bas.
 
 Chaque bloc imprime ce qu'il a fait sur des lignes marquées, que le menu
 relit pour le dire à l'écran : des comptes et des noms de gabarits, jamais
@@ -55,6 +56,59 @@ NOMS_OK = "EL_NOMS_OK"
 POSE = "EL_POSE"
 GARDE = "EL_GARDE"
 ABSENT = "EL_ABSENT"
+
+# Les lignes qui suivent la pose de `/commit` : l'identité git de la cible a
+# remplacé celle du gabarit, ou la cible n'en a pas et le gabarit garde son
+# exemple.
+IDENTITE = "EL_IDENTITE"
+SANS_IDENTITE = "EL_SANS_IDENTITE"
+
+# La commande dont le gabarit porte une identité git d'exemple, et ce que
+# l'identité de la cible y remplace : (texte du gabarit, clé git).
+COMMANDE_IDENTITE = "commit"
+MARQUES_IDENTITE = (
+    ("Your Name", "user.name"),
+    ("your@email.com", "user.email"),
+)
+
+# Le programme qui substitue l'identité git de la cible dans la commande
+# posée, exécuté CHEZ la cible avec le chemin de la commande en argument.
+# Les deux valeurs sont exigées : une identité à moitié remplacée commiterait
+# sous un nom réel et un courriel d'exemple. Le gabarit place chaque marque
+# entre guillemets doubles dans une ligne de shell, d'où l'échappement de ce
+# que ces guillemets interpréteraient.
+_PROGRAMME_IDENTITE = r"""
+import pathlib, subprocess, sys
+
+
+def lire(cle):
+    try:
+        fini = subprocess.run(
+            ["git", "config", "--global", "--get", cle],
+            capture_output=True, text=True, timeout=10,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return fini.stdout.strip()
+
+
+def echapper(valeur):
+    for brut in ("\\", '"', "$", "`"):
+        valeur = valeur.replace(brut, "\\" + brut)
+    return valeur
+
+
+valeurs = [(marque, lire(cle)) for marque, cle in MARQUES]
+if not all(valeur for _, valeur in valeurs):
+    print(SANS_IDENTITE, NOM)
+    sys.exit(0)
+chemin = pathlib.Path(sys.argv[1])
+texte = chemin.read_text(encoding="utf-8")
+for marque, valeur in valeurs:
+    texte = texte.replace(marque, echapper(valeur))
+chemin.write_text(texte, encoding="utf-8")
+print(IDENTITE, NOM)
+"""
 
 # Le programme qui fusionne les serveurs, exécuté CHEZ la cible depuis sa
 # racine. Il lit les arrivants sur l'entrée standard et SEULEMENT le fichier
@@ -210,6 +264,37 @@ def bloc_noms_union(path) -> str:
     )
 
 
+def programme_identite() -> str:
+    """Le programme Python de la substitution d'identité, ses constantes en
+    tête.
+
+    Rendu seul pour qu'un test l'exécute sur un fichier temporaire, avec un
+    `HOME` détourné qui porte la configuration git d'essai.
+    """
+    entete = (
+        f"MARQUES = {list(MARQUES_IDENTITE)!r}\n"
+        f"IDENTITE = {IDENTITE!r}\n"
+        f"SANS_IDENTITE = {SANS_IDENTITE!r}\n"
+        f"NOM = {COMMANDE_IDENTITE!r}\n"
+    )
+    return entete + _PROGRAMME_IDENTITE
+
+
+def bloc_identite(cible) -> str:
+    """Le shell qui substitue l'identité git de la cible dans `cible`.
+
+    Imprime `IDENTITE commit` quand l'identité est posée, `SANS_IDENTITE
+    commit` sinon — compte sans identité, python3 absent ou fichier
+    illisible. Ne sort jamais en non nul : la commande est posée, et
+    l'identité qui lui manque se dit sans faire échouer la copie.
+    """
+    return (
+        f"{{ command -v python3 >/dev/null 2>&1 && "
+        f"python3 -c {shlex.quote(programme_identite())} {cible}; }} "
+        f"|| echo {SANS_IDENTITE} {COMMANDE_IDENTITE}"
+    )
+
+
 def bloc_commandes_claude(path, gabarits) -> str:
     """Le shell qui pose les commandes Claude Code absentes du compte de la
     cible, depuis le checkout de la CIBLE.
@@ -217,6 +302,9 @@ def bloc_commandes_claude(path, gabarits) -> str:
     Rien de `~/.claude` d'ici ne part : les gabarits viennent du dépôt de la
     cible, donc à la version qu'elle exécute, et sans le nom ni le courriel
     de l'opérateur d'ici, que les gabarits d'ici portent déjà substitués.
+    Un `/commit` POSÉ reçoit ensuite l'identité git du compte de la cible
+    (`bloc_identite`) : le gabarit porte une identité d'exemple, sous
+    laquelle Claude commiterait sinon.
 
     Une commande PRÉSENTE est gardée et se dit `GARDE` ; un gabarit absent
     du checkout se dit `ABSENT` sans arrêter les autres ; une commande posée
@@ -237,10 +325,11 @@ def bloc_commandes_claude(path, gabarits) -> str:
             continue
         source = f'"$r"/{shlex.quote(f"conf/{fichier}")}'
         cible = f'"$c/{nom}.md"'
+        apres = f"; {bloc_identite(cible)}" if nom == COMMANDE_IDENTITE else ""
         lignes.append(
             f"if [ ! -f {source} ]; then echo {ABSENT} {nom}; "
             f"elif [ -e {cible} ]; then echo {GARDE} {nom}; "
-            f"elif cp {source} {cible}; then echo {POSE} {nom}; "
+            f"elif cp {source} {cible}; then echo {POSE} {nom}{apres}; "
             f"else rc=1; fi"
         )
     lignes.append('[ "$rc" = 0 ]')
