@@ -8,6 +8,16 @@ on any machine, including one without virtualisation.
 
 Run them from the menu — `TODO › Execute › Test › Long tests` — or directly.
 
+For the download cache, ERPLibre Home and the call infrastructure, the
+menu's question on the systems or courses ends with an entry that opens a
+selection screen: every item checked, the plan or the real run, `--garder`
+once a single item is checked for a real run, `--extras` for ERPLibre Home
+when its system is checked and, for the call infrastructure, how many
+courses at once with the estimated total rewritten on each change. It
+passes a subset as one list (`--only`, `--distro` or `--courses`); Escape
+returns to the question, and without Textual or a terminal the menu says
+so and asks the question again.
+
 The VMs receive `~/.ssh/id_ed25519.pub`, else `~/.ssh/id_rsa.pub`. On a host
 with neither, the first real run creates a key of their own,
 `~/.erplibre/longtest/ssh/id_ed25519`, without a passphrase, in a 0700
@@ -1147,8 +1157,8 @@ an interrupted run) makes the next launch refuse until `--detruire`.
 `--garder` keeps the VM of ONE course: it is refused with several. The
 long-test menu asks which courses first: Enter keeps all of them, a
 number runs that one with its `--distro`, its `--scenario` and, for a
-containers course, its `--moteur`, and the last entry takes several
-numbers and passes them as `--courses`. For several courses it prints the
+containers course, its `--moteur`, and the entry after them takes
+several numbers and passes them as `--courses`. For several courses it prints the
 estimated total for one to four at once and asks how many, 1 by default,
 passed as `--paralleles`. Only running one course for real offers
 `--garder`.

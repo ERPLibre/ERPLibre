@@ -107,24 +107,89 @@ class LongTestMenuMixin:
                 return int(reponse) - 1
             print(t("Command not found !"))
 
+    # Le dernier choix des questions de cible : l'écran de sélection.
+    _LONGTEST_ECRAN = "Open the selection screen (TUI)"
+
     def _longtest_cible(
-        self, nom, a_blanc, titre, tous, lister, tous_args="", garder=True
+        self,
+        nom,
+        options,
+        titre,
+        tous,
+        lister,
+        tous_args="",
+        garder=True,
+        option_liste="",
+        extras=None,
     ):
-        """Les arguments qui ciblent tout le test long ou une seule cible.
+        """Les arguments complets d'un test long : sa cible, puis `options`.
 
         `lister(module)` rend les cibles du test, [(arguments, libellé)], lues
         dans le script lui-même et jamais recopiées. Le choix [1], par
         défaut, est le lot entier et rend `tous_args`, "" quand le script
         mène tout son lot sans option ; les suivants rendent les arguments
-        de leur cible. Pour une seule cible et une vraie course (`a_blanc`
-        faux), « --garder » s'ajoute sur un oui explicite, et seulement si
-        `garder` dit que le script connaît l'option ; il n'est jamais offert
-        pour le lot entier, dont les VM gardées s'empileraient.
+        de leur cible. Pour une seule cible et une vraie course (« --dry-run »
+        absent de `options`, les options de l'entrée du menu), « --garder »
+        s'ajoute sur un oui explicite, et seulement si `garder` dit que le
+        script connaît l'option ; il n'est jamais offert pour le lot entier,
+        dont les VM gardées s'empileraient.
+
+        Le dernier choix ouvre l'écran de sélection (`_longtest_ecran`) : un
+        sous-ensemble y est joint par `option_liste` (« --only k1,k2 »), le
+        mode y est reposé, et `extras(module)`, quand il est donné, y nomme
+        la cible qui rend « --extras » utile. Revenir de l'écran, ou un
+        écran qui ne peut s'ouvrir, repose la question.
 
         Rend None quand l'opérateur renonce, ou quand le script manque ou
         ne se charge pas : le menu ne retombe alors jamais sur le lot
         entier, qui créerait toutes les VM à la place d'une.
         """
+        module = self._longtest_charger(nom)
+        if module is None:
+            return None
+        cibles = lister(module)
+        libelles = (
+            [f"{t(tous)} ({len(cibles)})"]
+            + [libelle for _a, libelle in cibles]
+            + [t(self._LONGTEST_ECRAN)]
+        )
+        a_blanc = "--dry-run" in options.split()
+        while True:
+            choix = self._longtest_choisir(titre, libelles)
+            if choix is None:
+                return None
+            if choix == len(libelles) - 1:
+                from script.todo import longtest_selection as sel
+
+                args = self._longtest_ecran(
+                    sel.contexte(
+                        titre,
+                        cibles,
+                        [a.split(f"{option_liste} ", 1)[-1] for a, _l in cibles],
+                        tous_args,
+                        option_liste,
+                        options,
+                        garder=garder,
+                        extras=extras(module) if extras else None,
+                    )
+                )
+                if args is None:
+                    continue
+                return args
+            if choix == 0:
+                return f"{tous_args} {options}".strip()
+            args = cibles[choix - 1][0]
+            if (
+                garder
+                and not a_blanc
+                and self._is_yes(input(t("Keep the VM after its verdict? (y/N): ")))
+            ):
+                args += " --garder"
+            return f"{args} {options}".strip()
+
+    def _longtest_charger(self, nom):
+        """Le test long `nom` chargé, ou None après avoir dit pourquoi :
+        script absent ou illisible."""
         try:
             module = self._longtest_module(nom)
         except Exception as erreur:  # noqa: BLE001 - un script illisible
@@ -132,24 +197,33 @@ class LongTestMenuMixin:
             return None
         if module is None:
             print(f"  ✗ {t('Script not found:')} {LONGTEST_DIR}/{nom}")
+        return module
+
+    def _longtest_ecran(self, ctx):
+        """L'écran de sélection de `ctx` ; rend ses arguments, ou None.
+
+        None quand l'opérateur revient en arrière, et quand l'écran ne peut
+        pas s'ouvrir : sans terminal des deux côtés, ou sans Textual. Le
+        menu le dit alors et repose la question numérotée, qui mène aux
+        mêmes tests. Textual n'est jamais installé d'ici : la question
+        numérotée répond déjà.
+        """
+        if not (sys.stdin.isatty() and sys.stdout.isatty()):
+            print(f"  ✗ {t(self._LONGTEST_ECRAN_IMPOSSIBLE)}")
             return None
-        cibles = lister(module)
-        choix = self._longtest_choisir(
-            titre,
-            [f"{t(tous)} ({len(cibles)})"] + [libelle for _a, libelle in cibles],
-        )
-        if choix is None:
+        try:
+            from script.todo import longtest_selection, textual_setup
+
+            if not textual_setup.available():
+                raise ImportError("textual")
+            return longtest_selection.run_selection(ctx)
+        except ImportError:
+            print(f"  ✗ {t(self._LONGTEST_ECRAN_IMPOSSIBLE)}")
             return None
-        if choix == 0:
-            return tous_args
-        args = cibles[choix - 1][0]
-        if (
-            garder
-            and not a_blanc
-            and self._is_yes(input(t("Keep the VM after its verdict? (y/N): ")))
-        ):
-            args += " --garder"
-        return args
+
+    _LONGTEST_ECRAN_IMPOSSIBLE = (
+        "The selection screen needs Textual and a terminal: answer by number."
+    )
 
     @staticmethod
     def _longtest_systemes_erplibre_home(module):
@@ -207,64 +281,97 @@ class LongTestMenuMixin:
             cibles.append((args, libelle))
         return cibles
 
-    def _longtest_cible_call_infra(self, a_blanc):
-        """Les arguments de call_infra.py : toutes les courses, une seule,
-        ou plusieurs choisies par leur numéro, puis combien à la fois.
+    def _longtest_cible_call_infra(self, options):
+        """Les arguments complets de call_infra.py : toutes les courses, une
+        seule, plusieurs choisies par leur numéro, ou l'écran de sélection,
+        puis `options`, celles de l'entrée du menu.
 
         [1], par défaut, rend toutes les courses ; chaque choix suivant,
         une seule, par « --distro », « --scenario » et « --moteur »,
         « --garder » s'ajoutant sur un oui explicite pour une vraie course ;
-        le dernier demande des numéros et rend « --courses
+        l'avant-dernier demande des numéros et rend « --courses
         système:scénario[:moteur],... ». Pour plusieurs courses, la durée
         totale estimée s'affiche pour chaque nombre de courses à la fois,
         et « --paralleles N » s'ajoute pour N au-delà de 1 : le script
-        ramène lui-même N à ce que l'hôte porte. Rend None quand
-        l'opérateur renonce, ou quand le script manque ou ne se charge pas.
+        ramène lui-même N à ce que l'hôte porte. Le dernier ouvre l'écran
+        de sélection, qui coche les courses, pose le mode, « --garder » et
+        le nombre à la fois, et récrit la durée totale estimée à chaque
+        changement. Revenir de l'écran, ou répondre « 0 » aux numéros ou
+        au nombre à la fois, repose la question des courses. Rend None sur
+        « 0 » à cette question, ou quand le script manque ou ne se charge
+        pas.
         """
-        nom = "call_infra.py"
-        try:
-            module = self._longtest_module(nom)
-        except Exception as erreur:  # noqa: BLE001 - un script illisible
-            print(f"  ✗ {t('Cannot read the long test:')} {erreur}")
-            return None
+        module = self._longtest_charger("call_infra.py")
         if module is None:
-            print(f"  ✗ {t('Script not found:')} {LONGTEST_DIR}/{nom}")
             return None
         toutes = module.courses()
         mesurees = module.durees_mesurees()
         durees, _sources = module.durees_estimees(toutes, mesurees)
         cibles = self._longtest_courses_call_infra(module, durees)
-        choix = self._longtest_choisir(
-            t("Which run?"),
+        libelles = (
             [f"{t('All runs')} ({len(cibles)})"]
             + [libelle for _a, libelle in cibles]
-            + [t("Several runs, chosen by number")],
+            + [t("Several runs, chosen by number"), t(self._LONGTEST_ECRAN)]
         )
-        if choix is None:
-            return None
-        if 1 <= choix <= len(cibles):
-            args = cibles[choix - 1][0]
-            if not a_blanc and self._is_yes(
-                input(t("Keep the VM after its verdict? (y/N): "))
-            ):
-                args += " --garder"
-            return args
-        if choix == 0:
-            retenues, args = toutes, ""
-        else:
-            rangs = self._longtest_numeros(len(cibles))
-            if rangs is None:
+        a_blanc = "--dry-run" in options.split()
+        while True:
+            choix = self._longtest_choisir(t("Which run?"), libelles)
+            if choix is None:
                 return None
-            retenues = [toutes[r - 2] for r in rangs]
-            if len(retenues) == 1:
-                return cibles[rangs[0] - 2][0]
-            args = "--courses " + ",".join(module.cle_course(*c) for c in retenues)
-        paralleles = self._longtest_paralleles(module, retenues, mesurees)
-        if paralleles is None:
-            return None
-        if paralleles > 1:
-            args = f"{args} --paralleles {paralleles}".strip()
-        return args
+            if choix == len(libelles) - 1:
+                args = self._longtest_ecran(
+                    self._longtest_contexte_call_infra(
+                        module, toutes, cibles, mesurees, options
+                    )
+                )
+                if args is None:
+                    continue
+                return args
+            if 1 <= choix <= len(cibles):
+                args = cibles[choix - 1][0]
+                if not a_blanc and self._is_yes(
+                    input(t("Keep the VM after its verdict? (y/N): "))
+                ):
+                    args += " --garder"
+                return f"{args} {options}".strip()
+            if choix == 0:
+                retenues, args = toutes, ""
+            else:
+                rangs = self._longtest_numeros(len(cibles))
+                if rangs is None:
+                    continue
+                retenues = [toutes[r - 2] for r in rangs]
+                if len(retenues) == 1:
+                    return f"{cibles[rangs[0] - 2][0]} {options}".strip()
+                args = "--courses " + ",".join(module.cle_course(*c) for c in retenues)
+            paralleles = self._longtest_paralleles(module, retenues, mesurees)
+            if paralleles is None:
+                continue
+            if paralleles > 1:
+                args = f"{args} --paralleles {paralleles}".strip()
+            return f"{args} {options}".strip()
+
+    @staticmethod
+    def _longtest_contexte_call_infra(module, toutes, cibles, mesurees, options):
+        """Le contexte de l'écran de sélection des courses : leurs clés de
+        « --courses », « --garder », le nombre à la fois et l'estimation,
+        celle de `estimation` du script, sur les durées `mesurees` déjà
+        lues, pour qu'un changement de case ne relise aucun rapport."""
+        from script.todo import longtest_selection as sel
+
+        return sel.contexte(
+            t("Which run?"),
+            cibles,
+            [module.cle_course(*c) for c in toutes],
+            "",
+            "--courses",
+            options,
+            garder=True,
+            paralleles=True,
+            estimer=lambda rangs, n: sel.texte_estimation(
+                module, [toutes[r] for r in rangs], n, mesurees
+            ),
+        )
 
     def _longtest_numeros(self, nombre):
         """Les numéros des courses retenues, ceux de la question des
@@ -389,19 +496,31 @@ class LongTestMenuMixin:
         if nom == "qemu_cache.py" and "--distro" in (args or ""):
             # Le menu des tests longs passe toujours « --distro » : « tous »
             # enchaîne une campagne par système et défait ses VM avant le
-            # suivant ; un seul système les laisse jusqu'au défaire.
+            # suivant, une liste fait de même pour les systèmes qu'elle
+            # nomme ; un seul système les laisse jusqu'au défaire.
             if "--distro tous" in args:
                 return (
                     "This creates two VMs per system, three with the upstream cut, one system after another, destroying each system's VMs before the next, and takes hours.",
                     "Run the download cache test on every system?",
+                )
+            if "," in LongTestMenuMixin._longtest_valeur(args, "--distro"):
+                return (
+                    "This creates two VMs per chosen system, three with the upstream cut, one system after another, destroying each system's VMs before the next.",
+                    "Run the download cache test on these systems?",
                 )
             return (
                 "This creates two VMs on the chosen system, three with the upstream cut, and leaves them until undone.",
                 "Run the download cache test on this system?",
             )
         if nom == "install_erplibre_home.py" and "--detruire" not in (args or ""):
-            # « --only » ne nomme qu'un système : une VM au lieu d'une par
-            # système, et « --garder » la laisse debout après son verdict.
+            # « --only » nomme un système ou une liste : une VM par système
+            # nommé, et « --garder » laisse celle d'un seul debout après son
+            # verdict.
+            if "," in LongTestMenuMixin._longtest_valeur(args, "--only"):
+                return (
+                    "This creates one desktop VM per chosen system, one after another, and installs ERPLibre Home on each.",
+                    "Run the ERPLibre Home test on these systems?",
+                )
             if "--only" in (args or ""):
                 if "--garder" in args:
                     return (
@@ -425,6 +544,14 @@ class LongTestMenuMixin:
             "This creates real VMs and takes a while.",
             "Run this long test?",
         )
+
+    @staticmethod
+    def _longtest_valeur(args, option):
+        """La valeur qui suit `option` dans `args`, ou "" sans elle."""
+        morceaux = (args or "").split()
+        if option in morceaux[:-1]:
+            return morceaux[morceaux.index(option) + 1]
+        return ""
 
     def _longtest_run(self, nom, args="", demander=None):
         """Lance un test long, sortie en DIRECT.
@@ -534,7 +661,7 @@ class LongTestMenuMixin:
         # Le cache n'est pas une descente : ni profondeur, ni hôte de départ.
         # Ses entrées sont donc traitées à part plutôt que pliées dans la
         # table des piles imbriquées. Le système est demandé d'abord : tous,
-        # par défaut, ou un seul.
+        # par défaut, un seul, ou ceux que l'écran de sélection coche.
         cache = {
             "5": "--dry-run",
             "6": "",
@@ -542,7 +669,8 @@ class LongTestMenuMixin:
         }
         # ERPLibre Home non plus : une VM par système, ni profondeur ni hôte
         # de départ. Sa table est interrogée avant celle des piles, et le
-        # système est demandé d'abord : tous, par défaut, ou un seul.
+        # système est demandé d'abord : tous, par défaut, un seul, ou ceux
+        # que l'écran de sélection coche.
         erplibre_home = {
             "10": "--dry-run",
             "11": "",
@@ -578,7 +706,7 @@ class LongTestMenuMixin:
         # scénario, système et moteur de conteneurs, ni profondeur ni hôte
         # de départ. 22 et 23, après la synchro mobile. Les courses sont
         # demandées d'abord : toutes, par défaut, une seule ou plusieurs,
-        # puis combien à la fois.
+        # puis combien à la fois, ou tout cela sur l'écran de sélection.
         call_infra = {
             "22": "--dry-run",
             "23": "",
@@ -613,46 +741,41 @@ class LongTestMenuMixin:
                 # défaire.
                 cible = self._longtest_cible(
                     "qemu_cache.py",
-                    cache[status] == "--dry-run",
+                    cache[status],
                     t("Which system?"),
                     "Every system, one after another",
                     self._longtest_systemes_cache,
                     tous_args="--distro tous",
                     garder=False,
+                    option_liste="--distro",
                 )
                 if cible is not None:
-                    self._longtest_run(
-                        "qemu_cache.py", f"{cible} {cache[status]}".strip()
-                    )
+                    self._longtest_run("qemu_cache.py", cible)
                 continue
             if status in mobile_sync:
                 self._longtest_run("mobile_sync.py", mobile_sync[status])
                 continue
             if status in call_infra:
-                cible = self._longtest_cible_call_infra(
-                    call_infra[status] == "--dry-run"
-                )
+                cible = self._longtest_cible_call_infra(call_infra[status])
                 if cible is not None:
-                    self._longtest_run(
-                        "call_infra.py", f"{cible} {call_infra[status]}".strip()
-                    )
+                    self._longtest_run("call_infra.py", cible)
                 continue
             if status in apertus:
                 self._longtest_run("apertus_install.py", apertus[status])
                 continue
             if status in erplibre_home:
+                nom = "install_erplibre_home.py"
                 cible = self._longtest_cible(
-                    "install_erplibre_home.py",
-                    erplibre_home[status] == "--dry-run",
+                    nom,
+                    erplibre_home[status],
                     t("Which system?"),
                     "Every system, one after another",
                     self._longtest_systemes_erplibre_home,
+                    option_liste="--only",
+                    extras=lambda module: module.SYSTEME_EXTRAS,
                 )
                 if cible is not None:
-                    self._longtest_run(
-                        "install_erplibre_home.py",
-                        f"{cible} {erplibre_home[status]}".strip(),
-                    )
+                    self._longtest_run(nom, cible)
                 continue
             if status in usb:
                 self._longtest_run("usb_passthrough.py", usb[status])

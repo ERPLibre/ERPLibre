@@ -10,6 +10,16 @@ compris sans virtualisation.
 Ils se lancent depuis le menu — `TODO › Execute › Test › Tests longs` — ou
 directement.
 
+Pour le cache de téléchargement, ERPLibre Home et l'infrastructure
+d'appel, la question du menu sur les systèmes ou les courses finit par une
+entrée qui ouvre un écran de sélection : tout coché, le plan ou la vraie
+course, `--garder` dès qu'un seul élément est coché pour une vraie course,
+`--extras` pour ERPLibre Home quand son système est coché et, pour
+l'infrastructure d'appel, combien de courses à la fois avec le total estimé
+récrit à chaque changement. Il passe un sous-ensemble en une seule liste
+(`--only`, `--distro` ou `--courses`) ; Échap revient à la question, et sans
+Textual ou sans terminal le menu le dit et repose la question.
+
 Les VM reçoivent `~/.ssh/id_ed25519.pub`, sinon `~/.ssh/id_rsa.pub`. Sur un
 hôte qui n'a ni l'une ni l'autre, la première course réelle crée une clé qui
 leur est propre, `~/.erplibre/longtest/ssh/id_ed25519`, sans phrase de passe,
@@ -1227,8 +1237,8 @@ laissée par une course interrompue) fait refuser le lancement suivant
 jusqu'au `--detruire`. `--garder` garde la VM d'UNE course : il est refusé
 avec plusieurs. Le menu des tests longs demande d'abord les courses :
 Entrée les garde toutes, un numéro lance celle-là avec son `--distro`, son
-`--scenario` et, pour une course en conteneurs, son `--moteur`, et la
-dernière entrée prend plusieurs numéros et les passe en `--courses`. Pour
+`--scenario` et, pour une course en conteneurs, son `--moteur`, et
+l'entrée qui les suit prend plusieurs numéros et les passe en `--courses`. Pour
 plusieurs courses, il affiche le total estimé pour une à quatre à la fois
 et demande combien, 1 par défaut, passé en `--paralleles`. Seul le
 lancement réel d'une seule course propose `--garder`.
