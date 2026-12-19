@@ -529,7 +529,9 @@ class LaPlaceDesVM(unittest.TestCase):
         crees.append((distro, scenario, *([variante] if variante else [])))
         return {"distro": distro, "scenario": scenario, "verdict": "OK"}
 
-    def test_keeping_every_vm_asks_room_for_each(self):
+    def test_keeping_two_systems_is_refused(self):
+        """`--garder` ne garde que la VM d'une course : deux systèmes
+        d'un scénario sont refusés avant toute création."""
         code, crees = self._mener("--garder", "--scenario", "dev")
         self.assertEqual(1, code)
         self.assertEqual([], crees)
@@ -541,9 +543,9 @@ class LaPlaceDesVM(unittest.TestCase):
         self.assertEqual([("arch", "prod")], crees)
 
     def test_keeping_needs_one_scenario(self):
-        """Les deux scénarios d'un système prennent le même nom de VM :
-        garder la première ferait refuser la seconde. La course le dit
-        avant de rien créer, même quand la place ne manque pas."""
+        """`--garder` n'a de sens que pour une course : avec plusieurs, la
+        course le dit avant de rien créer, même quand la place ne manque
+        pas."""
         crees = []
         large = (16, 10 * (lt.MEMOIRE_MO + lt.MARGE_RAM_MO), 1000)
         with (
@@ -559,7 +561,7 @@ class LaPlaceDesVM(unittest.TestCase):
         self.assertEqual([], crees)
         self.assertIn("--scenario dev", sortie)
         _code, crees = self._mener("--garder", "--scenario", "dev")
-        self.assertEqual([], crees, "la place pour deux VM manque")
+        self.assertEqual([], crees, "deux courses, une par système")
 
     def test_both_scenarios_run_one_after_the_other(self):
         code, crees = self._mener()
@@ -580,8 +582,8 @@ class LaPlaceDesVM(unittest.TestCase):
         )
 
     def test_keeping_one_engine_keeps_one_vm(self):
-        """Les courses d'un système prennent le même nom de VM : trois
-        moteurs ne se gardent pas ensemble, un seul oui."""
+        """Trois moteurs sont trois courses : ils ne se gardent pas
+        ensemble, un seul oui."""
         code, crees = self._mener("--garder", "--scenario", "conteneur")
         self.assertEqual((1, []), (code, crees))
         _code, crees = self._mener(
@@ -608,11 +610,19 @@ class LeMenu(unittest.TestCase):
     def setUp(self):
         from script.todo.todo import TODO
 
+        # Les durées estimées du menu lisent les rapports du HOME : un
+        # HOME vide les rend constantes.
+        maison = tempfile.mkdtemp(prefix="longtest-call-infra-")
+        self.addCleanup(shutil.rmtree, maison, ignore_errors=True)
+        patch = mock.patch.dict(os.environ, {"HOME": maison})
+        patch.start()
+        self.addCleanup(patch.stop)
         self.todo = TODO.__new__(TODO)
 
     def test_the_menu_launches_the_plan_and_the_run(self):
-        """Le « 1 » qui suit 22 et 23 répond à la question de la course :
-        toutes, comme avant elle."""
+        """Les deux « 1 » qui suivent 22 et 23 répondent aux questions de
+        la course et du nombre à la fois : toutes, l'une après l'autre,
+        comme avant elles."""
         vus = []
         self.todo.fill_help_info = lambda choix: ""
         self.todo._longtest_run = lambda nom, args="", demander=None: (
@@ -625,7 +635,7 @@ class LeMenu(unittest.TestCase):
         )
         with mock.patch(
             "script.todo.longtest_menu.click.prompt",
-            side_effect=["22", "1", "23", "1", "0"],
+            side_effect=["22", "1", "1", "23", "1", "1", "0"],
         ):
             with contextlib.redirect_stdout(io.StringIO()):
                 self.todo.prompt_execute_longtest()
@@ -703,6 +713,11 @@ class LesCoursesOffertes(unittest.TestCase):
     def setUp(self):
         self.maison = tempfile.mkdtemp(prefix="longtest-call-infra-")
         self.addCleanup(shutil.rmtree, self.maison, ignore_errors=True)
+        # Hors de `lancer` aussi : les durées estimées des cibles du menu
+        # lisent les rapports du HOME.
+        patch = mock.patch.dict(os.environ, {"HOME": self.maison})
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def _mener(self, *args):
         crees = []
@@ -851,8 +866,24 @@ class LeReadme(unittest.TestCase):
 
 class LesBriques(unittest.TestCase):
     def test_vm_names(self):
-        self.assertEqual("long-call-infra-debian", lt.nom_vm("debian"))
-        self.assertEqual("long-call-infra-arch", lt.nom_vm("arch"))
+        """Un nom par course : deux courses d'un système tournent
+        ensemble sans se disputer leur domaine ni leur alias."""
+        self.assertEqual(
+            "long-call-infra-debian-dev", lt.nom_vm("debian", "dev")
+        )
+        self.assertEqual(
+            "long-call-infra-arch-prod", lt.nom_vm("arch", "prod")
+        )
+        self.assertEqual(
+            "long-call-infra-debian-conteneur-podman-rootless",
+            lt.nom_vm("debian", "conteneur", "podman-rootless"),
+        )
+        noms = {lt.nom_vm(*c) for c in lt.courses()}
+        self.assertEqual(len(lt.courses()), len(noms))
+        for nom in noms:
+            with self.subTest(nom=nom):
+                self.assertLessEqual(len(nom), 63)
+                self.assertTrue(nom.startswith(lt.NOM_BASE + "-"))
 
     def test_creation_line(self):
         argv = lt.argv_creation(
@@ -2533,7 +2564,9 @@ class LeHarnais(unittest.TestCase):
             self.assertEqual([], harnais.defaire())
         arreter.assert_called_once_with(serveur)
         supprimer.assert_called_once_with("call_infra_odoo_1_19990101000000_a")
-        course.oublier_odoo.assert_called_once_with()
+        course.oublier_odoo.assert_called_once_with(
+            ["call_infra_odoo_1_19990101000000_a"]
+        )
         # Une base qui reste garde sa place au rapport.
         course = self._course()
         harnais = lt.Harnais(self.dossier, "1_19990101000000", course)

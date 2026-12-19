@@ -993,8 +993,10 @@ d'où ce mode réservé à un téléphone dont le volet ne porte rien d'autre.
 
 ## call_infra.py — coturn et ntfy s'installent-ils, se vérifient-ils et se désinstallent-ils sur de vraies machines ?
 
-Une VM par système, l'une après l'autre : `long-call-infra-debian` (Debian
-13) et `long-call-infra-arch` (Arch, l'image du jour), créées par
+Une VM par course — un système, un scénario et, pour les conteneurs, un
+moteur —, nommée d'après elle : `long-call-infra-debian-dev` (Debian 13),
+`long-call-infra-arch-prod` (Arch, l'image du jour),
+`long-call-infra-debian-conteneur-docker`, toutes créées par
 `deploy_qemu.py` avec les drapeaux du cache de téléchargement. Chaque étape
 du produit est celle du menu `Déployer › Infrastructure d'appel`, sans ses
 questions : les réponses sont écrites dans le script, et la sonde, le plan,
@@ -1181,28 +1183,65 @@ n'est ni un vert ni un échec, et le test sort par 2 quand rien d'autre n'a
 ./long_test/call_infra.py --scenario odoo  # les serveurs Odoo, Debian
 ./long_test/call_infra.py --scenario conteneur --moteur podman-rootless
 ./long_test/call_infra.py --scenario migration   # paquets ↔ conteneurs
+./long_test/call_infra.py --courses debian:dev,arch:prod   # une liste
+./long_test/call_infra.py --courses debian:conteneur,arch:dev --paralleles 2
+./long_test/call_infra.py --paralleles 3   # les neuf courses, trois à la fois
 ./long_test/call_infra.py --dry-run        # le plan, rien de créé
-./long_test/call_infra.py --garder --scenario dev   # garder les VM
+./long_test/call_infra.py --garder --distro debian --scenario dev  # la garder
 ./long_test/call_infra.py --detruire       # défaire la dernière course
 ```
 
-Les noms des VM sont fixes : une VM gardée par `--garder` fait refuser la
-course suivante jusqu'au `--detruire`. Les courses d'un système prennent le
-même nom : `--garder` demande donc une seule course par système, un seul
-scénario et, pour les conteneurs, un seul `--moteur`. Le menu des tests
-longs demande d'abord la course : Entrée les garde toutes, un numéro lance
-celle-là avec son `--distro`, son `--scenario` et, pour une course en
-conteneurs, son `--moteur`, et seul le lancement réel d'une seule course
-propose `--garder`.
+`--courses` nomme une liste de courses, `système:scénario[:moteur]`
+séparés par des virgules ; `tous` vaut pour chaque valeur d'un champ, et
+un moteur omis vaut les trois moteurs, comme `--moteur`. Une course nommée
+deux fois ne tourne qu'une fois. Elle remplace `--distro`, `--scenario` et
+`--moteur`, qui fonctionnent toujours. Un seul rapport couvre toutes les
+courses du lancement.
+
+Les courses se suivent par défaut. `--paralleles N` en mène jusqu'à N à la
+fois, les plus longues d'abord, dans ce seul processus : il tient le
+verrou des tests longs (un autre test long en cours fait refuser le
+lancement), et chaque VM de chaque course entre au même rapport. N est
+ramené aux VM que l'hôte peut porter (2 Gio de RAM et 6 Go de disque écrit
+chacune, les marges comptées une fois) ; des vCPU plus nombreux que les
+cœurs ne font qu'avertir, chaque course ralentissant alors. Chaque VM écrit
+son entrée de `~/.ssh/config` sous un verrou, le gabarit Odoo 18 et les
+serveurs Odoo locaux des courses `odoo` et `migration` se préparent un
+harnais à la fois, et chaque serveur prend un dossier nommé d'après sa
+base. Ctrl-C met fin au lancement : une course menée dans le fil principal
+s'arrête avec lui, les courses menées en parallèle sont abandonnées là où
+elles en sont, et les serveurs Odoo locaux, lancés dans leur propre
+session, continuent de tourner. `--detruire` défait les VM et les bases
+Odoo déjà au rapport et arrête ces serveurs ; une VM en cours de création
+à cet instant peut rester hors du rapport.
+
+Le plan (`--dry-run`) et le menu des tests longs annoncent la durée totale
+estimée : chaque course prend la première place libre, dans l'ordre de
+lancement. La durée d'une course est la `duree_s` du dernier rapport où
+elle a réussi, sinon l'ordre de grandeur de `DUREES_SCENARIO` dans le
+script (dev 25 min, prod 35, odoo 50, conteneur 40, migration 55) ; la
+sortie dit combien de durées viennent de chaque source.
+
+Une VM qu'un rapport précédent nomme encore (gardée par `--garder`, ou
+laissée par une course interrompue) fait refuser le lancement suivant
+jusqu'au `--detruire`. `--garder` garde la VM d'UNE course : il est refusé
+avec plusieurs. Le menu des tests longs demande d'abord les courses :
+Entrée les garde toutes, un numéro lance celle-là avec son `--distro`, son
+`--scenario` et, pour une course en conteneurs, son `--moteur`, et la
+dernière entrée prend plusieurs numéros et les passe en `--courses`. Pour
+plusieurs courses, il affiche le total estimé pour une à quatre à la fois
+et demande combien, 1 par défaut, passé en `--paralleles`. Seul le
+lancement réel d'une seule course propose `--garder`.
 
 Le journal de chaque course est un `<scénario>-<système>.log` dans le
 sous-dossier de la course, `conteneur-<moteur>-debian.log` pour une course
 des conteneurs ; les secrets qu'impriment les scripts (le mot de passe
 administrateur de ntfy, la clé du compte de contrôle, le jeton ntfy du
-téléphone) y sont masqués. Le rapport donne un verdict par système et par
-scénario, `OK`, `ECHEC(<première étape en échec>)` ou `limite-registre`,
-avec chaque étape, les lignes de la vérification et, pour le crochet, les
-numéros de série attendus et servis.
+téléphone) y sont masqués. Avec plusieurs courses à la fois, chaque ligne
+de l'écran et du journal du lancement porte l'étiquette de sa course. Le rapport donne un verdict par système et par scénario, `OK`,
+`ECHEC(<première étape en échec>)` ou `limite-registre`, avec chaque étape,
+sa durée (`duree_s`), les lignes de la vérification et, pour le crochet,
+les numéros de série attendus et servis.
 
 ## mobile_bench_smoke.py — le banc d'essai mobile tient-il, de la base à la connexion ?
 

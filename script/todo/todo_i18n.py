@@ -12333,9 +12333,53 @@ TRANSLATIONS = {
         "en": "Destroy the machines and databases of this test?",
     },
     "Which run?": {"fr": "Quelle course ?", "en": "Which run?"},
-    "All runs, one after another": {
-        "fr": "Toutes les courses, l'une après l'autre",
-        "en": "All runs, one after another",
+    "All runs": {"fr": "Toutes les courses", "en": "All runs"},
+    "Several runs, chosen by number": {
+        "fr": "Plusieurs courses, choisies par leur numéro",
+        "en": "Several runs, chosen by number",
+    },
+    "Run numbers, separated by commas (0 = back)": {
+        "fr": "Numéros des courses, séparés par des virgules (0 = retour)",
+        "en": "Run numbers, separated by commas (0 = back)",
+    },
+    "Numbers between 2 and": {
+        "fr": "Des numéros entre 2 et",
+        "en": "Numbers between 2 and",
+    },
+    "Estimated total duration:": {
+        "fr": "Durée totale estimée :",
+        "en": "Estimated total duration:",
+    },
+    "at once:": {"fr": "à la fois :", "en": "at once:"},
+    "Durations measured by previous reports:": {
+        "fr": "Durées mesurées par les rapports précédents :",
+        "en": "Durations measured by previous reports:",
+    },
+    "At launch, the script lowers the number at once to what the host's RAM and disk can hold.": {
+        "fr": "Au lancement, le script ramène le nombre à la fois à ce que la RAM et le disque de l'hôte peuvent porter.",
+        "en": "At launch, the script lowers the number at once to what the host's RAM and disk can hold.",
+    },
+    "per-scenario constants:": {
+        "fr": "constantes par scénario :",
+        "en": "per-scenario constants:",
+    },
+    "Runs at once (0 = back)": {
+        "fr": "Courses à la fois (0 = retour)",
+        "en": "Runs at once (0 = back)",
+    },
+    "This creates one VM per chosen run, several at once when asked, and installs coturn and ntfy on each; the odoo and migration runs also create throwaway Odoo databases on this machine.": {
+        "fr": "Ceci crée une VM par course choisie, plusieurs à la fois si"
+        " demandé, et installe coturn et ntfy sur chacune ; les courses odoo"
+        " et migration créent aussi des bases Odoo jetables sur cette"
+        " machine.",
+        "en": "This creates one VM per chosen run, several at once when"
+        " asked, and installs coturn and ntfy on each; the odoo and"
+        " migration runs also create throwaway Odoo databases on this"
+        " machine.",
+    },
+    "Run the call infrastructure test for these runs?": {
+        "fr": "Lancer le test de l'infrastructure d'appel pour ces courses ?",
+        "en": "Run the call infrastructure test for these runs?",
     },
     "This creates one VM for the chosen run and installs coturn and ntfy on it; the odoo and migration runs also create throwaway Odoo databases on this machine.": {
         "fr": "Ceci crée une VM pour la course choisie et y installe coturn et"
