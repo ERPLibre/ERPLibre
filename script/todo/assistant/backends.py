@@ -109,6 +109,11 @@ class Backend(Protocol):
     `keeps_history` dit si la destination garde l'histoire de son côté : quand
     il vaut vrai, l'appelant n'envoie QUE le nouveau tour.
 
+    `streams` dit si `on_chunk` reçoit les fragments PENDANT la génération.
+    Quand il vaut faux, l'unique fragment arrive une fois la réponse entière
+    reçue et payée : lever depuis ce rappel ne coupe plus rien, et ferait
+    seulement perdre les faits du tour.
+
     `send` rend `(texte, faits)`. Quand `on_chunk` est fourni, chaque fragment
     lui est passé au fil de l'arrivée et la somme des fragments EST le texte
     rendu — l'appelant imprime les fragments ou le texte, jamais les deux.
@@ -116,6 +121,7 @@ class Backend(Protocol):
     """
 
     keeps_history: bool
+    streams: bool
 
     def send(
         self, messages, *, on_chunk=None
@@ -190,6 +196,7 @@ class HttpBackend:
     """
 
     keeps_history = False
+    streams = True
 
     def __init__(self, server, model, *, api_key=None, params=None, client=None):
         self.server = server
@@ -417,6 +424,7 @@ class ClaudeCliBackend:
     """
 
     keeps_history = True
+    streams = False
 
     def __init__(
         self,

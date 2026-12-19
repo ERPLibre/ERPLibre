@@ -617,6 +617,177 @@ class LEcranTourneVraiment(unittest.IsolatedAsyncioTestCase):
             await calme(pilote)
             self.assertIn("fini", str(app.query_one("#echange").render()))
 
+    async def test_une_question_tapee_pendant_la_generation_reste_au_champ(self):
+        """Effacée avant le test d'occupation, elle disparaîtrait sans un mot."""
+        import threading
+
+        libere = threading.Event()
+        commence = threading.Event()
+
+        class Lent(FauxBackend):
+            def send(self, messages, *, on_chunk=None):
+                commence.set()
+                libere.wait(5)
+                return "fini", {"usage": {"completion_tokens": 1}}
+
+        app = self._app(backend=Lent())
+        async with app.run_test(size=(160, 40)) as pilote:
+            await pilote.pause()
+            app.query_one("#saisie").value = "une question lente"
+            await pilote.press("enter")
+            await asyncio.to_thread(commence.wait, 5)
+            app.query_one("#saisie").value = "la suite"
+            await pilote.press("enter")
+            await pilote.pause()
+            self.assertEqual("la suite", app.query_one("#saisie").value)
+            libere.set()
+            await calme(pilote)
+
+    async def _fermer_pendant_le_tour(self, backend, libere, commence):
+        """Ferme l'écran au milieu d'un tour, puis laisse le tour finir.
+
+        Rend (conversation, mesures, archives, erreurs de fil). Le fil de la
+        génération survit à l'écran : la fin du tour se lit au journal, que
+        le fil appelle en dernier.
+        """
+        import threading
+
+        from script.todo.assistant import chat as llm_chat
+
+        conversation = llm_chat.Conversation(backend)
+        mesures, archives, erreurs = [], [], []
+        journalise = threading.Event()
+
+        def journal(_m):
+            journalise.set()
+
+        crochet = threading.excepthook
+        threading.excepthook = lambda args: erreurs.append(args.exc_value)
+        self.addCleanup(setattr, threading, "excepthook", crochet)
+        app = pf.run_tui(
+            conversation,
+            SERVEUR,
+            mesures=mesures,
+            seance="seance-inventee",
+            journal=journal,
+            archiver=archives.append,
+            prefs=FauxPrefs(),
+            montre=lambda: "09:42",
+            run_app=False,
+        )
+        async with app.run_test(size=(160, 40)) as pilote:
+            await pilote.pause()
+            app.query_one("#saisie").value = "une question coupée"
+            await pilote.press("enter")
+            await asyncio.to_thread(commence.wait, 5)
+            await pilote.press("escape")
+            await pilote.pause()
+        libere.set()
+        await asyncio.to_thread(journalise.wait, 5)
+        return conversation, mesures, archives, erreurs
+
+    async def test_fermer_pendant_un_flux_garde_le_tour_recu(self):
+        """Le fragment suivant la fermeture coupe le flux comme une
+        interruption : le texte reçu, payé, reste dans la séance et le tour
+        est mesuré."""
+        import threading
+
+        from script.todo.assistant.backends import Interrupted
+
+        libere, commence = threading.Event(), threading.Event()
+        coupes = []
+
+        class Flux(FauxBackend):
+            def send(self, messages, *, on_chunk=None):
+                recus = []
+                try:
+                    for morceau in ("bon", "jour", "née"):
+                        recus.append(morceau)
+                        on_chunk(morceau)
+                        commence.set()
+                        libere.wait(5)
+                except KeyboardInterrupt:
+                    coupes.append("".join(recus))
+                    raise Interrupted("".join(recus), {}) from None
+                return "".join(recus), {}
+
+        conversation, mesures, archives, erreurs = await self._fermer_pendant_le_tour(
+            Flux(), libere, commence
+        )
+        self.assertEqual(["bonjour"], coupes, "le flux s'arrête à la fermeture")
+        self.assertEqual([], erreurs)
+        self.assertEqual(1, len(mesures))
+        self.assertTrue(mesures[0].interrompu)
+        self.assertEqual(["user", "assistant"], [t.role for t in archives])
+        self.assertEqual("bonjour", archives[1].text)
+        self.assertEqual(2, len(conversation.turns))
+
+    async def test_fermer_pendant_un_envoi_d_un_bloc_garde_la_reponse(self):
+        """Un backend qui ne diffuse pas rend tout en un fragment, à la fin :
+        la réponse entière reste, avec ses faits, et n'est pas marquée
+        interrompue — elle a été reçue en entier."""
+        import threading
+
+        libere, commence = threading.Event(), threading.Event()
+        faits = {
+            "model": "modele-servi",
+            "finish_reason": "stop",
+            "total_cost_usd": 0.5,
+        }
+
+        class Bloc(FauxBackend):
+            streams = False
+
+            def send(self, messages, *, on_chunk=None):
+                commence.set()
+                libere.wait(5)
+                on_chunk("une réponse entière")
+                return "une réponse entière", dict(faits)
+
+        conversation, mesures, archives, erreurs = await self._fermer_pendant_le_tour(
+            Bloc(), libere, commence
+        )
+        self.assertEqual([], erreurs)
+        self.assertEqual(1, len(mesures))
+        self.assertFalse(mesures[0].interrompu)
+        self.assertEqual("modele-servi", mesures[0].modele)
+        self.assertEqual("stop", mesures[0].fin)
+        self.assertEqual(0.5, conversation.last_meta.get("total_cost_usd"))
+        self.assertFalse(conversation.turns[-1].interrupted)
+        self.assertEqual("une réponse entière", archives[-1].text)
+        self.assertEqual("une réponse entière", conversation.turns[-1].text)
+
+    async def test_fermer_pendant_un_tour_claude_garde_cout_et_session(self):
+        """La session `claude -p` réelle, lanceur injecté : fermée pendant le
+        tour, elle garde la session adoptée et le coût du tour payé."""
+        import json
+        import threading
+
+        from script.todo.assistant.backends import ClaudeCliBackend
+
+        libere, commence = threading.Event(), threading.Event()
+        enveloppe = {
+            "result": "réponse entière",
+            "session_id": "session-inventee",
+            "num_turns": 1,
+            "total_cost_usd": 0.12,
+        }
+
+        def lanceur(_argv, _invite):
+            commence.set()
+            libere.wait(5)
+            return 0, json.dumps(enveloppe), ""
+
+        backend = ClaudeCliBackend(session_id="origine-inventee", run=lanceur)
+        conversation, mesures, _archives, erreurs = await self._fermer_pendant_le_tour(
+            backend, libere, commence
+        )
+        self.assertEqual([], erreurs)
+        self.assertFalse(mesures[0].interrompu)
+        self.assertEqual(0.12, conversation.last_meta.get("total_cost_usd"))
+        self.assertEqual("session-inventee", conversation.last_meta.get("session_id"))
+        self.assertEqual("réponse entière", conversation.turns[-1].text)
+
     async def test_aucun_raccourci_n_est_avale_par_la_saisie(self):
         """Le mode de défaillance : la saisie garde le focus pendant toute la
         vie de l'écran — c'est de là qu'on pose ses questions — donc une

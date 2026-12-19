@@ -514,6 +514,21 @@ def en_cours(fragments, caracteres, ecoule, premier) -> str:
 PAS = 0.2
 
 
+class EcranFerme(KeyboardInterrupt):
+    """Levée par le rappel d'un fragment quand l'écran s'est fermé.
+
+    Sous-classe de KeyboardInterrupt : un backend qui diffuse la traite comme
+    une interruption, ferme son flux et lève `Interrupted` avec ce qu'il a
+    reçu. `partial` porte le texte reçu jusque-là, fragment courant compris,
+    pour un backend qui laisse remonter l'interruption sans la traiter :
+    `Conversation.ask` garde alors ce texte au lieu de perdre le tour.
+    """
+
+    def __init__(self, partial=""):
+        super().__init__(partial)
+        self.partial = partial
+
+
 def run_tui(
     conversation,
     serveur,
@@ -865,8 +880,14 @@ def run_tui(
                 self._poser_couleur(evenement.value)
                 return
             texte = (evenement.value or "").strip()
+            if self._occupe:
+                # La question reste dans le champ, pour partir une fois le
+                # tour en cours fini : l'effacer la perdrait sans un mot.
+                if texte:
+                    self.notify(t("Still answering: the question stays in the field."))
+                return
             evenement.input.value = ""
-            if not texte or self._occupe:
+            if not texte:
                 return
             self._occupe = True
             self._debut = horloge()
@@ -886,10 +907,23 @@ def run_tui(
             La mener sur la boucle gèlerait l'écran pour toute sa durée, qui
             se compte en minutes sur un modèle local : ni les touches ni le
             compteur ne répondraient, et rien ne dirait que l'écran est vivant.
+
+            L'écran peut se fermer pendant la génération. Pour un backend
+            qui diffuse, le fragment suivant lève alors `EcranFerme`, qu'il
+            traite comme une interruption : le flux se ferme, et le tour garde
+            le texte reçu, qui a été payé. Un backend qui ne diffuse pas
+            (`streams` faux) n'appelle le rappel qu'une fois la réponse
+            entière reçue : rien n'est levé, et le tour garde ses faits (coût,
+            session) sans être marqué interrompu. Le tour est ensuite mesuré
+            et archivé sur ce fil, puisque l'écran n'est plus là pour le faire.
             """
+            recu = []
+            diffuse = getattr(getattr(conversation, "backend", None), "streams", True)
 
             def au_fil(morceau):
-                self.call_from_thread(self._fragment, morceau)
+                recu.append(morceau or "")
+                if not self._depuis_le_fil(self._fragment, morceau) and diffuse:
+                    raise EcranFerme("".join(recu))
 
             try:
                 tour = conversation.ask(texte, on_chunk=au_fil)
@@ -897,9 +931,33 @@ def run_tui(
                 # Un fil qui meurt laisse l'écran occupé pour toujours, et
                 # aucune trace ne dit pourquoi : la panne revient par le même
                 # chemin que la réussite.
-                self.call_from_thread(self._fini, None, texte, souci)
+                if not self._depuis_le_fil(self._fini, None, texte, souci):
+                    self._consigner(None, texte, souci)
                 return
-            self.call_from_thread(self._fini, tour, texte, None)
+            if not self._depuis_le_fil(self._fini, tour, texte, None):
+                self._consigner(tour, texte, None)
+
+        def _depuis_le_fil(self, rappel, *arguments) -> bool:
+            """Exécuter `rappel` sur le fil de l'affichage ; False s'il ne
+            tourne plus.
+
+            `is_running` est lu SUR le fil de l'affichage, au moment où le
+            rappel s'exécute : la fermeture ne peut pas s'intercaler entre la
+            lecture et l'appel, et le rappel ne touche jamais des widgets déjà
+            retirés. Une fois `run` revenu, `call_from_thread` lève
+            RuntimeError, qui se lit de même comme « fermé ».
+            """
+
+            def si_ouverte():
+                if not self.is_running:
+                    return False
+                rappel(*arguments)
+                return True
+
+            try:
+                return bool(self.call_from_thread(si_ouverte))
+            except RuntimeError:
+                return False
 
         def _poser_couleur(self, brut) -> None:
             """Range la couleur tapée dans le réglage surligné.
@@ -960,6 +1018,23 @@ def run_tui(
             if minuteur is not None:
                 minuteur.stop()
                 self._minuteur = None
+            prise, erreur = self._consigner(tour, question, souci)
+            self._occupe = False
+            self._question = ""
+            self._texte = ""
+            self._ecrire_echange()
+            etat = self.query_one("#etat", Static)
+            etat.update(pied(prise) if not erreur else f"⚠ {erreur}")
+            self._peindre()
+            self.query_one("#saisie", Input).focus()
+
+        def _consigner(self, tour, question, souci):
+            """Mesurer, archiver et journaliser un tour clos, sans widget.
+
+            Rend `(mesure, erreur)`. Sans widget parce que le fil de la
+            génération l'appelle lui-même quand l'écran s'est fermé pendant
+            le tour : le tour reste alors dans la séance et dans le journal.
+            """
             duree = horloge() - self._debut
             faits = getattr(conversation, "last_meta", {}) or {}
             erreur = ""
@@ -992,14 +1067,7 @@ def run_tui(
             except Exception:  # noqa: BLE001
                 # Compter ne doit jamais interrompre une conversation.
                 pass
-            self._occupe = False
-            self._question = ""
-            self._texte = ""
-            self._ecrire_echange()
-            etat = self.query_one("#etat", Static)
-            etat.update(pied(prise) if not erreur else f"⚠ {erreur}")
-            self._peindre()
-            self.query_one("#saisie", Input).focus()
+            return prise, erreur
 
         def action_interrompre(self) -> None:
             """Ctrl+C ferme l'écran, comme il rend la main à l'invite texte.

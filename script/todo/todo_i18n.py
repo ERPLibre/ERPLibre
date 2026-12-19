@@ -15664,6 +15664,10 @@ TRANSLATIONS = {
         "fr": "Invite du nouvel agent :",
         "en": "Prompt for the new agent:",
     },
+    "Still answering: the question stays in the field.": {
+        "fr": "Réponse en cours : la question reste dans le champ.",
+        "en": "Still answering: the question stays in the field.",
+    },
     "The highlighted agent has left; press again to act on": {
         "fr": "L'agent surligné est parti ; redonner la touche pour agir sur",
         "en": "The highlighted agent has left; press again to act on",
