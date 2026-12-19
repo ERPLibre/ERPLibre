@@ -231,6 +231,12 @@ puis Metal, puis SYCL/Intel. Une cible Intel Arc exige donc bien plus que
   `/v1/models`. Un autre modèle sur le port est nommé et arrête aussitôt le
   téléchargement, et un vLLM qui meurt en chargeant l'arrête aussi, avec la
   fin de `~/.apertus-vllm.log`.
+  vLLM réserve une part de la mémoire du GPU à son démarrage, 0,9 par son
+  propre défaut. Le menu ne passe rien sauf demande : choisir vLLM dans
+  **[3] Moteur** demande une fraction au-dessus de 0 et au plus 1, `-`
+  gardant le défaut de vLLM, et la valeur part dans
+  `--gpu-memory-utilization` et dans le journal d'installation avec la cible.
+  Le test long la prend par `--gpu`.
 
 > ⚠️ **Le noyau CUDA xIELU fusionné n'est délibérément pas installé.** vLLM
 > suggère de l'installer depuis un dépôt de sources qui ne porte **aucun

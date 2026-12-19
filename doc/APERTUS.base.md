@@ -372,6 +372,11 @@ check the build, not the calendar.
   accept only the **exact** model reference listed by `/v1/models`. Another
   model on the port is named and stops the pull at once, and a vLLM that
   dies while loading stops it too, with the end of `~/.apertus-vllm.log`.
+  vLLM reserves a share of the GPU memory when it starts, 0.9 by its own
+  default. The menu passes nothing unless asked: choosing vLLM in
+  **[3] Engine** asks for a fraction above 0 and at most 1, `-` keeping the
+  vLLM default, and the value goes into `--gpu-memory-utilization` and into
+  the install journal with the target. The long test takes it as `--gpu`.
 
 > ⚠️ **The fused xIELU CUDA kernel is deliberately not installed.** vLLM
 > suggests installing it from a source repository that carries **no LICENSE
@@ -469,6 +474,12 @@ puis Metal, puis SYCL/Intel. Une cible Intel Arc exige donc bien plus que
   `/v1/models`. Un autre modèle sur le port est nommé et arrête aussitôt le
   téléchargement, et un vLLM qui meurt en chargeant l'arrête aussi, avec la
   fin de `~/.apertus-vllm.log`.
+  vLLM réserve une part de la mémoire du GPU à son démarrage, 0,9 par son
+  propre défaut. Le menu ne passe rien sauf demande : choisir vLLM dans
+  **[3] Moteur** demande une fraction au-dessus de 0 et au plus 1, `-`
+  gardant le défaut de vLLM, et la valeur part dans
+  `--gpu-memory-utilization` et dans le journal d'installation avec la cible.
+  Le test long la prend par `--gpu`.
 
 > ⚠️ **Le noyau CUDA xIELU fusionné n'est délibérément pas installé.** vLLM
 > suggère de l'installer depuis un dépôt de sources qui ne porte **aucun

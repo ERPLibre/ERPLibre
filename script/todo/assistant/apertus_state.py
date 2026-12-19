@@ -100,7 +100,12 @@ def ecrire(cible: str, **champs) -> None:
 
 
 def commencer(
-    cible: str, moteur: str, modele: str, total: int, port: int | None = None
+    cible: str,
+    moteur: str,
+    modele: str,
+    total: int,
+    port: int | None = None,
+    gpu: float | None = None,
 ) -> None:
     """Ouvre une tentative NEUVE : le compteur d'étapes repart de zéro.
 
@@ -111,6 +116,8 @@ def commencer(
     `port` est celui où le moteur écoutera sur la cible. Il est noté ici
     parce qu'un moteur peut avoir pris un port libre autre que le sien : la
     vérification, la conversation et la désinstallation le relisent.
+    `gpu` est la part de mémoire GPU demandée à vLLM, None pour son défaut :
+    la session la reprend avec le moteur et le modèle.
     """
     ancien = lire(cible)
     ecrire(
@@ -118,6 +125,7 @@ def commencer(
         moteur=moteur,
         modele=modele,
         port=port,
+        gpu=gpu,
         etapes_total=total,
         etape_faite=0,
         etape_echouee="",

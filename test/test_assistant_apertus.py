@@ -1093,6 +1093,36 @@ class LeMoteurVllm(unittest.TestCase):
                     apertus.etapes(moteur, "8b-q4", CIBLE_LOCALE, port=8084),
                 )
 
+    def test_la_memoire_gpu_n_est_passee_que_si_elle_est_choisie(self):
+        """Par défaut rien : vLLM garde sa propre part. Choisie, elle passe
+        telle quelle, et aucun autre moteur ne la reçoit."""
+        self._vllm(self.maison / ".venv.vllm" / "bin")
+        service = etape_de(
+            apertus.etapes("vllm", "8b-q4", CIBLE_LOCALE, gpu=0.5), "service"
+        )
+        code, sortie = self._lance(service.commande)
+        self.assertEqual(0, code, sortie)
+        traces = self._traces(attendre="vllm serve")
+        self.assertIn("--gpu-memory-utilization 0.5", traces)
+        for moteur in ("ollama", "llamacpp", "localai", "mlx"):
+            with self.subTest(moteur=moteur):
+                self.assertEqual(
+                    apertus.etapes(moteur, "8b-q4", CIBLE_LOCALE),
+                    apertus.etapes(moteur, "8b-q4", CIBLE_LOCALE, gpu=0.5),
+                )
+
+    def test_la_fraction_gpu_se_borne_a_zero_un(self):
+        self.assertIsNone(apertus.fraction_gpu(""))
+        self.assertIsNone(apertus.fraction_gpu("  "))
+        self.assertIsNone(apertus.fraction_gpu(None))
+        self.assertEqual(0.5, apertus.fraction_gpu("0,5"))
+        self.assertEqual(1.0, apertus.fraction_gpu("1"))
+        self.assertEqual(0.25, apertus.fraction_gpu(0.25))
+        for refus in ("0", "-0.2", "1.01", "beaucoup", "nan", True):
+            with self.subTest(saisie=refus):
+                with self.assertRaises(ValueError):
+                    apertus.fraction_gpu(refus)
+
     def _etape_port(self, cle, port):
         for e in apertus.etapes("vllm", "8b-q4", CIBLE_LOCALE, port=port):
             if e.cle == cle:
