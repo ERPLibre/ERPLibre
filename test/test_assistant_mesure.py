@@ -210,6 +210,28 @@ class LeFichierMensuel(unittest.TestCase):
                 fichier.write("")
             self.assertIsNone(mesure.ecrire(une_mesure(), racine=dossier))
 
+    def test_le_journal_n_est_lisible_que_par_son_proprietaire(self):
+        """Chaque ligne situe une machine : le masque du compte la laissait
+        lisible par tous les comptes de la machine."""
+        with tempfile.TemporaryDirectory() as dossier:
+            ancien = os.umask(0o002)
+            try:
+                cible = mesure.ecrire(une_mesure(), racine=dossier)
+            finally:
+                os.umask(ancien)
+            self.assertEqual(0o600, os.stat(cible).st_mode & 0o777)
+            self.assertEqual(0o700, os.stat(cible.parent).st_mode & 0o777)
+
+    def test_un_journal_trop_ouvert_est_resserre(self):
+        with tempfile.TemporaryDirectory() as dossier:
+            cible = mesure.ecrire(une_mesure(rang=1), racine=dossier)
+            os.chmod(cible, 0o664)
+            os.chmod(cible.parent, 0o775)
+            mesure.ecrire(une_mesure(rang=2), racine=dossier)
+            self.assertEqual(0o600, os.stat(cible).st_mode & 0o777)
+            self.assertEqual(0o700, os.stat(cible.parent).st_mode & 0o777)
+            self.assertEqual(2, len(mesure.lire(cible)))
+
     def test_une_ligne_abimee_n_emporte_pas_les_voisines(self):
         """Un disque plein coupe une ligne en deux ; les suivantes restent
         lisibles, et c'est ce qui rend le journal réparable."""

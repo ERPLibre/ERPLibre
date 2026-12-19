@@ -44,6 +44,13 @@ from pathlib import Path
 # endroit qui a le droit de porter un nom d'hôte ou un nom de modèle.
 JOURNAL_DIR = ("private", "assistant")
 
+# Les droits du journal : un dossier que seul son propriétaire traverse, des
+# fichiers que seul lui lit. Chaque ligne porte un hôte, un port et un modèle,
+# ce qui situe une machine ; le masque du compte les laisserait souvent
+# lisibles par tous, comme le sont les séances sans ces deux valeurs.
+MODE_DOSSIER = 0o700
+MODE_FICHIER = 0o600
+
 # Le radical d'un fichier mensuel. Un fichier unique grossit sans fin et se
 # relit mal ; un fichier par jour en ferait des centaines. Le mois est la
 # granularité qui laisse un `grep` utilisable et un dossier lisible.
@@ -235,11 +242,19 @@ def ecrire(mesure: Mesure, *, racine=None) -> Path | None:
     L'ouverture en AJOUT est ce qui rend deux écrivains inoffensifs l'un pour
     l'autre : chacun écrit sa ligne entière à la fin, là où une
     relecture-réécriture perdrait celle de l'autre.
+
+    Le dossier est mis en 0700 et le fichier en 0600 à chaque écriture, ce
+    qui resserre aussi un journal créé plus largement : le fichier est créé
+    avec ses droits plutôt qu'avec le masque du compte.
     """
     cible = chemin(mesure.horodatage, racine=racine)
     try:
-        os.makedirs(cible.parent, exist_ok=True)
-        with open(cible, "a", encoding="utf-8") as fichier:
+        cible.parent.mkdir(parents=True, mode=MODE_DOSSIER, exist_ok=True)
+        os.chmod(cible.parent, MODE_DOSSIER)
+        drapeaux = os.O_WRONLY | os.O_CREAT | os.O_APPEND
+        descripteur = os.open(cible, drapeaux, MODE_FICHIER)
+        with os.fdopen(descripteur, "a", encoding="utf-8") as fichier:
+            os.fchmod(descripteur, MODE_FICHIER)
             fichier.write(ligne(mesure) + "\n")
     except OSError:
         return None
