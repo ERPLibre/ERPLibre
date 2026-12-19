@@ -3216,11 +3216,17 @@ class AssistantMenuMixin:
         Rien n'est écrit sans que l'écran ait d'abord montré les deux états :
         poser à l'aveugle sur une machine où le dépôt en porte déjà ferait
         compter deux fois chaque appel d'outil.
+
+        Un endroit dont nos entrées n'ont pas la forme sûre est signalé avec
+        le choix qui le répare : reposer au même endroit réécrit nos entrées,
+        puisque la fusion les remplace au lieu de les doubler.
         """
         from script.todo.assistant.agents import journal, pose
 
+        reparer = {pose.GLOBAL: "1", pose.DEPOT: "2"}
         while True:
             etat = pose.etat(racine_depot=self._agents_racine())
+            anciennes = pose.anciennes_formes(racine_depot=self._agents_racine())
             print(f"{t('Where the telemetry hooks are installed')} :")
             for endroit in (pose.GLOBAL, pose.DEPOT):
                 chemin, actifs = etat[endroit]
@@ -3239,6 +3245,14 @@ class AssistantMenuMixin:
                     else t("none installed")
                 )
                 print(f"  {marque} {chemin}  ({compte})")
+                if endroit in anciennes:
+                    # La forme antérieure sort en 2 quand son script manque,
+                    # ce qui bloque chaque appel d'outil des sessions.
+                    consigne = t(
+                        "Older hook form: it blocks Claude Code if its script"
+                        " goes missing. Rewrite it with"
+                    )
+                    print(f"    {MARQUE['unknown']} {consigne} [{reparer[endroit]}]")
             print(
                 f"  {t('The log lives under')} {journal.RACINE},"
                 f" {journal.RETENTION_JOURS} {t('days')}"

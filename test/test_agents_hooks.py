@@ -25,11 +25,13 @@ témoin : sa présence dans l'entrée est ce qui prouve qu'il ne ressort pas.
 
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 
 from script.todo.assistant.agents import journal, pose
 from script.todo.assistant.agents.hooks import evenement
@@ -199,7 +201,8 @@ class TestLaFusionDesReglages(unittest.TestCase):
 
     def test_the_interpreter_is_named_in_full(self):
         """« python3 » du PATH ferait dépendre la télémétrie du shell."""
-        self.assertTrue(pose.commande().startswith("/"))
+        interprete = shlex.split(pose.commande())[5]
+        self.assertTrue(interprete.startswith("/"), interprete)
 
 
 class TestCeQuiEntreDansUnFichierSuivi(unittest.TestCase):
@@ -228,9 +231,11 @@ class TestCeQuiEntreDansUnFichierSuivi(unittest.TestCase):
 
     def test_the_global_command_stays_absolute(self):
         """Le fichier du compte ne suit pas le dépôt et ne vaut que pour cette
-        machine : l'interpréteur y reste nommé en entier."""
-        for mot in self._ligne(pose.GLOBAL).split():
-            self.assertTrue(mot.startswith("/"))
+        machine : l'interpréteur et le script y restent nommés en entier."""
+        mots = shlex.split(self._ligne(pose.GLOBAL))
+        for chemin in (sys.executable, pose._script()):
+            self.assertTrue(chemin.startswith("/"), chemin)
+            self.assertIn(chemin, mots)
 
     def test_both_places_stay_recognisable(self):
         """La signature reconnaît NOS entrées : sans elle, le retrait ne
@@ -250,6 +255,134 @@ class TestCeQuiEntreDansUnFichierSuivi(unittest.TestCase):
         """Le chemin relatif désigne bien le hook, depuis la racine."""
         racine = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         self.assertTrue(os.path.isfile(os.path.join(racine, pose.RELATIF)))
+
+
+class TestLaCommandeLaissePasserSansSonScript(unittest.TestCase):
+    """Un hook qui sort en 2 bloque l'appel d'outil et la requête.
+
+    La commande est LANCÉE ici, par le shell, comme Claude Code la lance :
+    lire sa forme ne prouve pas ce que le shell en fait. Un script absent,
+    un interpréteur absent ou une espace dans un chemin doivent tous rendre
+    zéro, et le script présent doit toujours tourner.
+    """
+
+    FAUX_HOOK = (
+        "import pathlib, sys\n"
+        "pathlib.Path(sys.argv[0]).with_suffix('.vu').write_text(sys.stdin.read())\n"
+    )
+
+    def setUp(self):
+        self.dossier = tempfile.mkdtemp(prefix="pose ")
+        self.addCleanup(shutil.rmtree, self.dossier, True)
+
+    def _lancer(self, ligne, env=None):
+        fini = subprocess.run(
+            ["/bin/sh", "-c", ligne],
+            input='{"hook_event_name": "PreToolUse"}',
+            text=True,
+            capture_output=True,
+            timeout=30,
+            env={**os.environ, **(env or {})},
+        )
+        return fini.returncode
+
+    def _faux_hook(self, chemin):
+        os.makedirs(os.path.dirname(chemin), exist_ok=True)
+        with open(chemin, "w", encoding="utf-8") as fh:
+            fh.write(self.FAUX_HOOK)
+        return chemin[: -len(".py")] + ".vu"
+
+    def test_a_missing_global_script_exits_zero(self):
+        absent = os.path.join(self.dossier, "a b", "evenement.py")
+        ligne = pose.commande(pose.GLOBAL, python=sys.executable, script=absent)
+        self.assertEqual(self._lancer(ligne), 0, ligne)
+
+    def test_a_missing_interpreter_exits_zero(self):
+        script = os.path.join(self.dossier, "a b", "evenement.py")
+        self._faux_hook(script)
+        ligne = pose.commande(
+            pose.GLOBAL, python=os.path.join(self.dossier, "rien"), script=script
+        )
+        self.assertEqual(self._lancer(ligne), 0, ligne)
+
+    def test_a_present_global_script_with_a_space_still_runs(self):
+        script = os.path.join(self.dossier, "a b", "evenement.py")
+        vu = self._faux_hook(script)
+        ligne = pose.commande(pose.GLOBAL, python=sys.executable, script=script)
+        self.assertEqual(self._lancer(ligne), 0, ligne)
+        with open(vu, encoding="utf-8") as fh:
+            self.assertIn("PreToolUse", fh.read())
+
+    def test_a_missing_repository_script_exits_zero(self):
+        """La forme du dépôt passe par $CLAUDE_PROJECT_DIR, espace comprise."""
+        projet = os.path.join(self.dossier, "un projet")
+        os.makedirs(projet)
+        ligne = pose.commande(pose.DEPOT, python=sys.executable)
+        self.assertEqual(self._lancer(ligne, {"CLAUDE_PROJECT_DIR": projet}), 0)
+
+    def test_a_present_repository_script_still_runs(self):
+        projet = os.path.join(self.dossier, "un projet")
+        vu = self._faux_hook(os.path.join(projet, pose.RELATIF))
+        ligne = pose.commande(pose.DEPOT, python=sys.executable)
+        self.assertEqual(self._lancer(ligne, {"CLAUDE_PROJECT_DIR": projet}), 0)
+        self.assertTrue(os.path.isfile(vu), ligne)
+
+    def test_every_installed_command_has_the_safe_form(self):
+        for endroit in (pose.GLOBAL, pose.DEPOT):
+            for entrees in pose.bloc(endroit).values():
+                for entree in entrees:
+                    for hook in entree["hooks"]:
+                        self.assertTrue(pose.forme_sure(hook["command"]))
+
+
+class TestUneFormeAnterieureSeReecrit(unittest.TestCase):
+    """Une pose antérieure a laissé `PY SCRIPT`, sans garde ni citation.
+
+    Elle reste reconnue comme nôtre, l'écran la signale, et reposer au même
+    endroit la remplace par la forme sûre sans la doubler.
+    """
+
+    ANCIENNE = "/opt/venv/bin/python /opt/depot/" + pose.RELATIF
+
+    def _ancienne_pose(self):
+        entree = {"hooks": [{"type": "command", "command": self.ANCIENNE}]}
+        return {
+            "hooks": {
+                "PreToolUse": [{"matcher": "*", **entree}],
+                "SessionEnd": [entree],
+            }
+        }
+
+    def test_the_old_form_is_not_safe(self):
+        self.assertFalse(pose.forme_sure(self.ANCIENNE))
+        self.assertEqual(
+            set(pose.a_reecrire(self._ancienne_pose())), {"PreToolUse", "SessionEnd"}
+        )
+
+    def test_installing_again_rewrites_it(self):
+        apres = pose.fusionner(self._ancienne_pose(), pose.bloc(pose.GLOBAL))
+        self.assertEqual(pose.a_reecrire(apres), ())
+        self.assertEqual(len(apres["hooks"]["PreToolUse"]), 1)
+        self.assertEqual(len(apres["hooks"]["SessionEnd"]), 1)
+
+    def test_the_screen_learns_where_to_rewrite(self):
+        reglages = {
+            "/g/settings.json": self._ancienne_pose(),
+            "/un/depot/.claude/settings.json": pose.fusionner(
+                {}, pose.bloc(pose.DEPOT)
+            ),
+        }
+        with unittest.mock.patch.object(
+            pose,
+            "chemin_de",
+            lambda e, racine_depot=None: (
+                "/g/settings.json"
+                if e == pose.GLOBAL
+                else "/un/depot/.claude/settings.json"
+            ),
+        ):
+            rapport = pose.anciennes_formes(charger=reglages.get)
+        self.assertEqual(set(rapport), {pose.GLOBAL})
 
 
 class TestUnFichierQuOnNaPasSuRelire(unittest.TestCase):

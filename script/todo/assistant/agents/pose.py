@@ -23,6 +23,15 @@ remplacer par les nôtres retirerait silencieusement le travail de quelqu'un
 d'autre. La pose n'ajoute que ses propres entrées, reconnaissables à leur
 commande, et le retrait n'enlève que celles-là.
 
+**La commande laisse passer quand son script manque.** Un hook qui sort en 2
+fait refuser l'appel d'outil (`PreToolUse`) ou la requête
+(`UserPromptSubmit`), et `python3` sort justement en 2 sur un script
+introuvable : un checkout déplacé, effacé, ou ramené sur une révision qui ne
+porte pas encore le hook bloquerait alors toutes les sessions qui lisent ce
+fichier de réglages. La commande teste donc l'existence du script avant de le
+lancer et finit toujours par `exit 0`, et ses chemins sont cités pour le
+shell, si bien qu'une espace dans un chemin ne la casse pas non plus.
+
 **L'écriture est atomique.** Un fichier de réglages à moitié écrit empêche
 Claude Code de démarrer, donc le nouveau contenu passe par un temporaire du
 même répertoire puis un `os.replace`, qui ne laisse jamais de fichier
@@ -33,6 +42,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import tempfile
 
 from script.todo.assistant.agents import journal
@@ -53,10 +63,15 @@ SIGNATURE = "assistant/agents/hooks/evenement.py"
 # Le hook vu depuis la racine du dépôt. Le répertoire courant d'un hook est
 # celui de la session, qui n'est pas toujours la racine : la commande du dépôt
 # le préfixe donc de $CLAUDE_PROJECT_DIR, que Claude Code pose pour chaque
-# hook. Un chemin qui ne résout pas fait sortir python3 en 2, le code par
-# lequel un hook PreToolUse refuse l'appel d'outil.
+# hook. Il est entre guillemets DOUBLES, les seuls qui laissent le shell
+# développer la variable tout en gardant une espace du chemin dans le mot.
 RELATIF = "script/todo/assistant/agents/hooks/evenement.py"
 PROJET = f'"$CLAUDE_PROJECT_DIR/{RELATIF}"'
+
+# La fin de toute commande posée : le code de sortie du hook ne dépend ni de
+# la présence du script ni de celle de l'interpréteur. C'est aussi ce qui
+# distingue la forme sûre d'une forme antérieure à réécrire.
+SORTIE_SURE = "; exit 0"
 
 # Le délai laissé au hook, en secondes. Il écrit une ligne : au-delà d'une
 # seconde, quelque chose est cassé et il vaut mieux que Claude Code passe
@@ -87,12 +102,33 @@ def commande(endroit=GLOBAL, *, python=None, script=None) -> str:
     « pour tout clone ». Le hook n'importe rien du dépôt et ne demande que la
     bibliothèque standard, donc `python3` suffit, et le script se nomme
     depuis « $CLAUDE_PROJECT_DIR », comme les autres hooks de ce fichier.
+
+    Aux deux endroits, la ligne a la forme `[ -f S ] && PY S; exit 0` : le
+    script ne se lance que s'il existe, et la sortie vaut zéro quoi qu'il
+    arrive. Un `script` passé en argument est cité comme un chemin ; seul le
+    chemin par défaut du dépôt garde ses guillemets doubles, qui laissent le
+    shell développer `$CLAUDE_PROJECT_DIR`.
     """
     import sys
 
     if endroit == DEPOT:
-        return f"{python or 'python3'} {script or PROJET}"
-    return f"{python or sys.executable} {script or _script()}"
+        interprete = shlex.quote(python or "python3")
+        cible = PROJET if script is None else shlex.quote(script)
+    else:
+        interprete = shlex.quote(python or sys.executable)
+        cible = shlex.quote(script or _script())
+    return f"[ -f {cible} ] && {interprete} {cible}{SORTIE_SURE}"
+
+
+def forme_sure(ligne) -> bool:
+    """Vrai si une commande posée laisse passer quand son script manque.
+
+    Une entrée à nous qui ne l'est pas vient d'une pose antérieure : elle se
+    réécrit en reposant les hooks au même endroit, puisque la fusion remplace
+    nos entrées plutôt que de les doubler.
+    """
+    ligne = str(ligne or "").strip()
+    return ligne.startswith("[ -f ") and ligne.endswith(SORTIE_SURE)
 
 
 def bloc(endroit=GLOBAL, *, python=None, script=None) -> dict:
@@ -218,6 +254,30 @@ def actifs(reglages) -> tuple[str, ...]:
     )
 
 
+def a_reecrire(reglages) -> tuple[str, ...]:
+    """Les événements où l'une de NOS entrées n'a pas la forme sûre."""
+    hooks = reglages.get("hooks") if isinstance(reglages, dict) else None
+    if not isinstance(hooks, dict):
+        return ()
+    trouves = []
+    for evenement in journal.EVENEMENTS:
+        entrees = hooks.get(evenement)
+        if not isinstance(entrees, list):
+            continue
+        for entree in entrees:
+            if not _est_le_notre(entree):
+                continue
+            if any(
+                SIGNATURE in str(h.get("command") or "")
+                and not forme_sure(h.get("command"))
+                for h in entree.get("hooks") or ()
+                if isinstance(h, dict)
+            ):
+                trouves.append(evenement)
+                break
+    return tuple(trouves)
+
+
 def chemin_de(endroit, *, racine_depot=None) -> str:
     """Le fichier de réglages d'un endroit, chemin absolu."""
     brut = CHEMINS[endroit]
@@ -244,6 +304,24 @@ def etat(*, racine_depot=None, charger=None) -> dict:
             chemin,
             None if reglages is None else actifs(reglages),
         )
+    return rapport
+
+
+def anciennes_formes(*, racine_depot=None, charger=None) -> dict:
+    """{endroit: événements à réécrire}, pour les endroits qui en ont.
+
+    Un fichier illisible n'apparaît pas : `etat` le signale déjà, et on ne
+    sait rien de ses entrées.
+    """
+    charger = charger or _charger
+    rapport = {}
+    for endroit in (GLOBAL, DEPOT):
+        reglages = charger(chemin_de(endroit, racine_depot=racine_depot))
+        if reglages is None:
+            continue
+        evenements = a_reecrire(reglages)
+        if evenements:
+            rapport[endroit] = evenements
     return rapport
 
 

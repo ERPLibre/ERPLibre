@@ -25006,6 +25006,10 @@ TRANSLATIONS = {
         "fr": "illisible, rien ne sera écrit",
         "en": "unreadable, nothing will be written",
     },
+    "Older hook form: it blocks Claude Code if its script goes missing. Rewrite it with": {
+        "fr": "Forme antérieure du hook : elle bloque Claude Code si son script disparaît. La réécrire par",
+        "en": "Older hook form: it blocks Claude Code if its script goes missing. Rewrite it with",
+    },
     "ENVIRONMENT": {
         "fr": "ENVIRONNEMENT",
         "en": "ENVIRONMENT",

@@ -3375,6 +3375,51 @@ class UnReglageIllisibleNEstPasUnReglageSansHooks(unittest.TestCase):
         self.assertNotIn(MARQUE["unknown"], libelle)
 
 
+class UneFormeAnterieureDesHooksSeSignale(unittest.TestCase):
+    """L'écran des hooks nomme l'endroit dont la forme est à réécrire.
+
+    Une forme antérieure sort en 2 quand son script manque, et le choix qui
+    la répare est celui qui pose au même endroit.
+    """
+
+    def _ecran(self, anciennes):
+        from script.todo.assistant.agents import pose
+        from script.todo.todo import TODO
+
+        sorti = []
+        etat = {
+            pose.GLOBAL: ("/g/settings.json", ("PreToolUse",)),
+            pose.DEPOT: ("/un/depot/.claude/settings.json", ()),
+        }
+        with (
+            patch.object(pose, "etat", lambda **kw: etat),
+            patch.object(pose, "anciennes_formes", lambda **kw: anciennes),
+            patch.object(TODO, "fill_help_info", lambda self, c: ""),
+            patch("click.prompt", side_effect=["0"]),
+            patch(
+                "builtins.print",
+                side_effect=lambda *a, **k: sorti.append(" ".join(str(x) for x in a)),
+            ),
+            patch("script.todo.todo_telemetry.record"),
+        ):
+            TODO()._agents_hooks()
+        return "\n".join(sorti)
+
+    def test_an_old_global_form_names_the_choice_that_rewrites_it(self):
+        from script.todo.assistant.agents import pose
+
+        rendu = self._ecran({pose.GLOBAL: ("PreToolUse",)})
+        consigne = t(
+            "Older hook form: it blocks Claude Code if its script"
+            " goes missing. Rewrite it with"
+        )
+        self.assertIn(f"{consigne} [1]", rendu)
+
+    def test_a_safe_form_says_nothing(self):
+        rendu = self._ecran({})
+        self.assertNotIn(t("Older hook form"), rendu)
+
+
 class LeDefautAnnonceEstCeluiQueDonneEntree(unittest.TestCase):
     """L'étoile, l'invite et Entrée désignent la même interface.
 
