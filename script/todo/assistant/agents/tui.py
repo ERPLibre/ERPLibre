@@ -662,9 +662,9 @@ COLONNE_LARGEUR = 12
 
 # Les touches, et c'est la SEULE liste. Le pied de page, le panneau d'aide et
 # les numéros qui agissent la lisent tous, donc une touche ajoutée ne peut pas
-# manquer à l'un des trois — c'est arrivé : quatre touches tombaient
-# hors d'un pied de page de quatre-vingts colonnes, dont les deux qui
-# détruisent, et rien à l'écran ne disait qu'elles existaient.
+# manquer à l'un des trois. Le pied de page se coupe à droite sur un terminal
+# étroit : c'est le panneau d'aide qui garantit que chaque touche, celles qui
+# détruisent comprises, reste annoncée quelque part.
 #
 # (touche, action, libellé du pied de page, ce que la touche fait)
 #
@@ -821,10 +821,10 @@ def relever(precedentes, *, besoins=(), avec_flotte=False, lire_flotte=None) -> 
         trouve = dl.pour(appel)
         # Ni la SORTIE ni le CONTENU ne sont gardés. Le cache ne sert qu'à la
         # colonne, donc il ne retient que ce qu'elle a le droit de montrer :
-        # une invite de sous-agent ou un motif de recherche y restaient en
-        # mémoire pour toute la durée de la séance alors que la colonne
-        # affichait « contenu » à leur place. Le volet, lui, les relit dans la
-        # transcription au moment où quelqu'un les demande.
+        # une invite de sous-agent ou un motif de recherche, que la colonne
+        # remplace par « contenu », n'y restent pas en mémoire pour la durée
+        # de la séance. Le volet, lui, les relit dans la transcription au
+        # moment où quelqu'un les demande.
         commandes[appel.identifiant] = (
             (trouve.commande, True)
             if trouve.colonnable

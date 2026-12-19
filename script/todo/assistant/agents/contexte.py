@@ -11,19 +11,19 @@ voit. Les deux écrans sont complémentaires et ne partagent aucun champ.
 
 **Un delta n'est pas un état, et c'est le piège principal.** Plusieurs de ces
 enregistrements sont émis à répétition et ne portent qu'un changement. Lire la
-dernière occurrence donne « un fichier d'instructions » là où sept sont
-chargés, et « une skill » là où trente-neuf le sont. Deux formes se
+dernière occurrence donne « un fichier d'instructions » quand plusieurs sont
+chargés, et « une skill » quand il y en a des dizaines. Trois formes se
 distinguent :
 
 - `skill_listing` porte `isInitial` : l'entrée initiale fait autorité, et les
   suivantes sont des changements. Le compte vient donc de l'initiale.
 - `instructions` renvoie, en cours de session, les seuls fichiers CHANGÉS.
-  Remplacer la liste fait tomber une session de sept fichiers à un seul.
-  L'accumulation se fait donc par chemin.
+  Remplacer la liste ferait tomber une session de plusieurs fichiers à un
+  seul. L'accumulation se fait donc par chemin.
 - `command_permissions` ne porte QUE `allowedTools` — ni marqueur initial, ni
-  ajout, ni retrait. Ses tailles successives redescendent — 10, 0, 0, 6, 6,
-  11, 6, 6, 11 sur une session réelle — donc ce n'est pas un
-  cumul, et rien ne dit si une entrée ajoute ou remplace. Aucun total n'est
+  ajout, ni retrait. Ses tailles successives montent et redescendent d'une
+  annonce à l'autre, jusqu'à zéro, donc ce n'est pas un cumul, et rien ne
+  dit si une entrée ajoute ou remplace. Aucun total n'est
   donc affiché — seulement le NOMBRE d'annonces et la taille de la dernière,
   ce qui est vrai sans supposer la sémantique.
 

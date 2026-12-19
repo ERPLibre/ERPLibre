@@ -6,11 +6,10 @@
 Un répertoire qui grossit ne dit pas POURQUOI il grossit, et « historique des
 fichiers : 10 Go » n'est pas une information sur laquelle agir. Ce module
 descend d'un cran : l'historique se range par session, et une session porte
-un plus gros fichier capturé. C'est là que la réponse se trouve — sur la
-machine qui a servi à écrire ce module, une seule session portait la
-quasi-totalité du volume, et dans un seul fichier : une image disque de
-machine virtuelle, entrée dans l'historique parce qu'une session l'a touchée.
-Un tableau par répertoire n'aurait jamais montré ça.
+un plus gros fichier capturé. C'est là que la réponse se trouve : une seule
+session peut porter l'essentiel du volume, et dans un seul fichier — un
+gros fichier binaire entre dans l'historique dès qu'une session le touche.
+Un tableau par répertoire ne montre pas cela.
 
 **Ce module ne supprime rien.** Il mesure, il classe, et il dit ce qu'une
 suppression ferait perdre. Le geste appartient à l'écran, qui exige

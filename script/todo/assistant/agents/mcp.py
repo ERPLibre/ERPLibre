@@ -9,10 +9,10 @@ Deux populations, et une seule est lisible sans réseau.
 `mcpServers` global, un bloc par projet, et le `.mcp.json` d'un dépôt. Les
 lire est instantané et ne demande rien à personne.
 
-**Les connecteurs du compte** n'y sont pas. Sur la machine où ce module a été
-écrit, la configuration ne déclarait AUCUN serveur et `claude mcp list` en
-annonçait huit — des connecteurs provisionnés côté compte, que seule cette
-commande connaît. Il n'y a donc pas de fichier à lire pour eux.
+**Les connecteurs du compte** n'y sont pas. Ils sont provisionnés côté
+compte, et seule `claude mcp list` les connaît : une configuration qui ne
+déclare aucun serveur peut s'accompagner de plusieurs connecteurs annoncés
+par cette commande. Il n'y a donc pas de fichier à lire pour eux.
 
 **Et c'est ce qui commande la forme de l'écran.** `claude mcp list` interroge
 la SANTÉ de chaque serveur en réseau : il commence par « Checking MCP server

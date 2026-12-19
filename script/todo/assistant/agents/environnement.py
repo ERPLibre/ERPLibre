@@ -13,9 +13,9 @@ valeur affichée à tort ne se retire plus.
 
 **Le découpage d'abord, parce que c'est lui qui fuit.** Une valeur peut porter
 des sauts de ligne — une invite de shell en porte — donc `tr '\\0' '\\n'` puis
-`cut -d= -f1` rend des fragments de VALEUR au milieu d'une liste de NOMS : sur
-un processus mesuré, vingt-neuf « noms » pour vingt-sept variables, dont un de
-deux cent cinquante-neuf caractères. La lecture se fait donc en binaire, la
+`cut -d= -f1` rend des fragments de VALEUR au milieu d'une liste de NOMS :
+plus de « noms » que de variables, dont certains longs de centaines de
+caractères. La lecture se fait donc en binaire, la
 séparation sur l'octet nul, la coupure sur le PREMIER `=`, et tout nom qui
 n'est pas un identifiant est rejeté.
 
