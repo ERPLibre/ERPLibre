@@ -1521,22 +1521,23 @@ class AssistantMenuMixin:
         """Saisir un hôte et un port, puis reconnaître ce qui répond.
 
         La reconnaissance passe par le corps de la réponse : un port ne dit
-        jamais quel logiciel écoute derrière lui.
+        jamais quel logiciel écoute derrière lui. Ctrl+C à toute étape, la
+        reconnaissance comprise, rend la main au menu sans rien enregistrer.
         """
         try:
             host = click.prompt(t("Host or IP")).strip()
             port = int(click.prompt(t("Port")).strip())
+            corps = llm_fp.collect(host, port, budget=2.0)
+            empreinte = llm_fp.identify(corps, port=port, host=host)
+            if not empreinte.software:
+                print(f"⚠ {t('Answered, not identified')}")
+            label = click.prompt(t("Name for this server")).strip() or host
         except (KeyboardInterrupt, click.exceptions.Abort):
             print()
             return
         except ValueError:
             print(t("Command not found !"))
             return
-        corps = llm_fp.collect(host, port, budget=2.0)
-        empreinte = llm_fp.identify(corps, port=port, host=host)
-        if not empreinte.software:
-            print(f"⚠ {t('Answered, not identified')}")
-        label = click.prompt(t("Name for this server")).strip() or host
         connus = llm_servers.load(get_config=self._llm_get_config)
         neuf = llm_servers.Server(
             handle="",

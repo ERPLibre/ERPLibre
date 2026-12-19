@@ -3090,7 +3090,8 @@ class CtrlCRendLaMainAuMenu(unittest.TestCase):
     """Ctrl+C à une invite de l'assistant rend la main au menu.
 
     Une interruption qui n'est pas attrapée remonte jusqu'à `__main__`, qui
-    termine le CLI entier : le choix de l'interface y échappait.
+    termine le CLI entier : le nom d'un serveur ajouté à la main et le choix
+    de l'interface y échappaient.
     """
 
     def _todo(self):
@@ -3102,6 +3103,38 @@ class CtrlCRendLaMainAuMenu(unittest.TestCase):
         todo._llm_get_config = lambda keys: []
         todo._llm_set_config = lambda keys, val: self.ecrits.append(val)
         return todo
+
+    def test_ctrl_c_au_nom_du_serveur_n_enregistre_rien(self):
+        import click
+
+        from script.todo.assistant import fingerprint as llm_fp
+
+        todo = self._todo()
+        with (
+            patch(
+                "click.prompt",
+                side_effect=["198.51.100.4", "11434", click.exceptions.Abort()],
+            ),
+            patch.object(llm_fp, "collect", lambda *a, **kw: {}),
+            patch("builtins.print"),
+        ):
+            todo._llm_add_server()
+        self.assertEqual([], self.ecrits)
+
+    def test_ctrl_c_pendant_la_reconnaissance_n_enregistre_rien(self):
+        from script.todo.assistant import fingerprint as llm_fp
+
+        def couper(*_a, **_kw):
+            raise KeyboardInterrupt
+
+        todo = self._todo()
+        with (
+            patch("click.prompt", side_effect=["198.51.100.4", "11434"]),
+            patch.object(llm_fp, "collect", couper),
+            patch("builtins.print"),
+        ):
+            todo._llm_add_server()
+        self.assertEqual([], self.ecrits)
 
     def test_ctrl_c_au_choix_de_l_interface_rend_none(self):
         from script.todo import todo_prefs
