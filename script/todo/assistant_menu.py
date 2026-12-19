@@ -120,6 +120,10 @@ OUTILS_QUI_ECRIVENT = ("Write", "Edit", "Bash", "NotebookEdit", "Agent")
 # tiendrait le menu jusqu'à ce que la pile TCP renonce d'elle-même.
 DELAI_TUNNEL = 40
 
+# Le groupe du coffre où l'installation d'Apertus range les clés d'API
+# qu'elle génère, une entrée par cible.
+GROUPE_COFFRE_APERTUS = "Apertus"
+
 # Le serveur distant que le coffre sait déjà servir. Il porte une poignée comme
 # les autres : c'est elle, et non son adresse, qui a le droit de circuler.
 REPLI_OPENAI = llm_servers.Server(
@@ -2308,9 +2312,13 @@ class AssistantMenuMixin:
             )
         return repris
 
-    def _llm_mount_tunnel(self, alias):
+    def _llm_mount_tunnel(self, alias, redirections=()):
         """Monter les redirections d'un alias par un ssh détaché. Vrai si
         elles tiennent.
+
+        `redirections` sont des arguments « -L » à monter EN PLUS de celles
+        que la configuration déclare : un tunnel ouvert pour la session
+        seulement, vers une destination qu'aucune entrée ne porte.
 
         `ExitOnForwardFailure` est ce qui rend le code de retour croyable :
         sans lui, un ssh détaché rend 0 alors qu'aucune redirection n'a pu
@@ -2331,7 +2339,15 @@ class AssistantMenuMixin:
         """
         import subprocess
 
-        commande = ["ssh", "-f", "-N", "-o", "ExitOnForwardFailure=yes", alias]
+        commande = [
+            "ssh",
+            "-f",
+            "-N",
+            "-o",
+            "ExitOnForwardFailure=yes",
+            *redirections,
+            alias,
+        ]
         try:
             res = subprocess.run(
                 commande,
@@ -2349,7 +2365,7 @@ class AssistantMenuMixin:
             return False
         return True
 
-    def _llm_keep(self, trouves, tunnels=(), declares=()):
+    def _llm_keep(self, trouves, tunnels=(), declares=(), reglages=None):
         """Proposer de garder ce qui a été reconnu.
 
         Seuls les serveurs RETENUS descendent sur le disque. Aucun rapport de
@@ -2364,6 +2380,12 @@ class AssistantMenuMixin:
         est toujours la boucle locale. Un tunnel tombé dans le produit des
         ports connus compte ici aussi : ce qui répond peut être lui, et le
         classer local retirerait la retape d'un tiers.
+
+        `reglages` associe un couple (adresse, port) aux champs de sa fiche
+        que l'appelant connaît mieux que l'adresse : l'hébergement d'un
+        serveur joint par un tunnel, que l'adresse locale classerait sur la
+        boucle locale, ou la référence au coffre d'un serveur protégé. Ils
+        remplacent ceux que la fiche aurait reçus.
         """
         from script.todo.assistant import discover as llm_disc
 
@@ -2403,6 +2425,7 @@ class AssistantMenuMixin:
                 ),
                 secret_ref="",
             )
+            neuf = replace(neuf, **(reglages or {}).get((adresse, port), {}))
             # La liste s'allonge pendant la boucle : un même serveur touché
             # deux fois dans ce balayage n'entre qu'une fois.
             if self._llm_already_known(connus, neuf) is None:
@@ -5297,6 +5320,426 @@ class AssistantMenuMixin:
             print("⚠️  " + phrase % (outil.group(1), moteur.nom, moteur.port))
         return moteur.port
 
+    def _apertus_note(self):
+        """L'écoute et le titre de clé que le journal note pour la cible.
+
+        {"ecoute": adresse, "cle": titre du coffre, vide sans clé}. Lus
+        seulement quand le journal nomme le moteur de la session, comme le
+        port : une autre installation ne dit rien de celle-ci. Sinon, la
+        boucle locale et aucune clé, ce que tout moteur fait par défaut.
+        """
+        from script.todo.assistant import apertus as apt
+        from script.todo.assistant import apertus_state as apt_state
+
+        state = self._apertus_state()
+        etat = apt_state.lire(self._apertus_cle(state["cible"]))
+        if etat.get("moteur") != state["moteur"]:
+            return {"ecoute": apt.ECOUTE_LOCALE, "cle": ""}
+        titre = etat.get("cle")
+        return {
+            "ecoute": apt.ecoute_lue(etat.get("ecoute")),
+            "cle": titre if isinstance(titre, str) else "",
+        }
+
+    def _apertus_ecoute(self, moteur_cle, cible):
+        """Demander où le moteur écoutera, et s'il est protégé par une clé.
+
+        Rend (adresse, titre du coffre), le titre vide sans clé, ou None
+        quand on renonce. Le défaut proposé est la préférence
+        `apertus_listen`, et la réponse la remplace. Un moteur sans option
+        d'écoute ne pose pas la question : il garde la boucle locale.
+
+        Ouvrir au réseau sert l'API à toute machine qui joint la cible. Un
+        moteur qui lit une clé propose d'en générer une, rangée dans le
+        coffre — c'est là que la conversation lit la clé d'un serveur
+        protégé. Sans coffre configuré ou ouvrable, la clé ne pourrait pas
+        être relue : le moteur reste alors sur la boucle locale.
+        """
+        from script.todo import todo_prefs
+        from script.todo.assistant import apertus as apt
+
+        moteur = apt.MOTEURS[moteur_cle]
+        if not moteur.option_ecoute:
+            print(
+                "ℹ️  "
+                + t("%s listens on 127.0.0.1, as its own service decides.") % moteur.nom
+            )
+            return apt.ECOUTE_LOCALE, ""
+        defaut = "2" if todo_prefs.get("apertus_listen") == "network" else "1"
+        print(t("Listen on:"))
+        print(f"  [1] {t('Local only (127.0.0.1)')}")
+        print(f"  [2] {t('Whole network (0.0.0.0)')}")
+        try:
+            choix = click.prompt(t("Choice"), default=defaut).strip()
+        except (KeyboardInterrupt, click.exceptions.Abort):
+            print()
+            return None
+        if choix not in ("1", "2"):
+            print(t("Command not found !"))
+            return None
+        todo_prefs.set("apertus_listen", "network" if choix == "2" else "loopback")
+        if choix == "1":
+            return apt.ECOUTE_LOCALE, ""
+        print(
+            "⚠️  "
+            + t(
+                "%s will answer every machine that reaches this target;"
+                " nothing filters who asks."
+            )
+            % moteur.nom
+        )
+        if not moteur.variable_cle:
+            print("⚠️  " + t("%s takes no API key.") % moteur.nom)
+            return apt.ECOUTE_RESEAU, ""
+        question = t("Protect it with a generated API key, kept in the vault?")
+        if not self._aider_oui(f"{question} (o/N)"):
+            return apt.ECOUTE_RESEAU, ""
+        if self._apertus_coffre() is None:
+            print(
+                "⛔ "
+                + t("No vault to keep the key in; %s listens on 127.0.0.1 instead.")
+                % moteur.nom
+            )
+            return apt.ECOUTE_LOCALE, ""
+        return apt.ECOUTE_RESEAU, f"Apertus {self._apertus_cle(cible)}"
+
+    def _apertus_coffre(self):
+        """Le coffre ouvert, ou None quand aucun n'est configuré ou qu'il ne
+        s'ouvre pas. Un chemin absent de la configuration rend None sans
+        ouvrir le sélecteur de fichier du gestionnaire."""
+        config = getattr(self, "config_file", None)
+        gestion = getattr(self, "kdbx_manager", None)
+        if not (config and gestion and config.get_config_value(["kdbx", "path"])):
+            return None
+        try:
+            return gestion.get_kdbx() or None
+        except Exception:
+            return None
+
+    def _apertus_poser_cle(self, cible, titre):
+        """Ranger la clé d'API sous `titre` dans le coffre, puis la poser sur
+        la cible. Vrai quand les deux ont abouti.
+
+        Une entrée qui porte déjà une clé la garde : un serveur relancé par
+        une nouvelle tentative continue de lire la même. La clé passe sur
+        l'entrée standard de `apertus.pose_cle`, jamais dans une ligne de
+        commande ni dans le journal de session.
+        """
+        import secrets
+
+        from script.todo.assistant import apertus as apt
+
+        kp = self._apertus_coffre()
+        if kp is None:
+            print("⛔ " + t("The vault cannot be opened; nothing was run."))
+            return False
+        entree = kp.find_entries_by_title(titre, first=True)
+        jeton = getattr(entree, "password", "") or ""
+        if not jeton:
+            jeton = secrets.token_urlsafe(32)
+            try:
+                if entree is None:
+                    groupe = next(
+                        (
+                            g
+                            for g in kp.root_group.subgroups
+                            if g.name == GROUPE_COFFRE_APERTUS
+                        ),
+                        None,
+                    ) or kp.add_group(kp.root_group, GROUPE_COFFRE_APERTUS)
+                    kp.add_entry(groupe, titre, "", jeton)
+                else:
+                    entree.password = jeton
+                kp.save()
+            except Exception as souci:
+                print(f"⛔ {t('The vault could not keep the key:')} {souci}")
+                return False
+        try:
+            fini = subprocess.run(
+                apt.enrobe(cible, apt.pose_cle()),
+                shell=True,
+                input=jeton,
+                text=True,
+                capture_output=True,
+                timeout=DELAI_TUNNEL,
+            )
+        except (OSError, subprocess.SubprocessError) as souci:
+            print(f"⛔ {souci}")
+            return False
+        if fini.returncode:
+            print(
+                "⛔ "
+                + t("The key could not be written on the target.")
+                + f" {(fini.stderr or '').strip()[:200]}"
+            )
+            return False
+        print("🔑 " + t("API key kept in the vault under %s.") % titre)
+        return True
+
+    def _apertus_jeton(self, titre):
+        """La clé d'API rangée sous `titre`, ou une chaîne vide."""
+        if not titre:
+            return ""
+        return self._llm_server_token(
+            llm_servers.Server(
+                handle="",
+                label="",
+                host="",
+                port=0,
+                software="",
+                model="",
+                hosting="",
+                secret_ref=f"kdbx:{titre}",
+            )
+        )
+
+    @staticmethod
+    def _apertus_http_get(jeton):
+        """Le transport de `fingerprint.collect` pour un serveur protégé, ou
+        None pour le transport ordinaire.
+
+        Il présente `jeton` en en-tête « Authorization » : sans lui, un
+        moteur protégé répond 401 à son catalogue, et Apertus paraît absent.
+        Le corps est plafonné comme celui du transport ordinaire.
+        """
+        if not jeton:
+            return None
+        import http.client
+        import urllib.parse
+
+        def get(url, delai):
+            morceaux = urllib.parse.urlsplit(url)
+            lien = http.client.HTTPConnection(
+                morceaux.hostname or "", morceaux.port or 80, timeout=delai
+            )
+            try:
+                lien.request(
+                    "GET",
+                    morceaux.path or "/",
+                    headers={"Authorization": f"Bearer {jeton}"},
+                )
+                reponse = lien.getresponse()
+                return reponse.status, reponse.read(llm_fp.CATALOG_CAP)
+            finally:
+                lien.close()
+
+        return get
+
+    def _apertus_sonde_distante(self, cible, moteur_cle, port, cle):
+        """Les modèles Apertus que sert le moteur, demandés SUR la cible par
+        la même connexion que l'installation. None quand rien n'y répond.
+
+        C'est ce qui vérifie un moteur qui n'écoute que sur la boucle locale
+        de sa machine : une requête d'ici n'y arriverait pas.
+        """
+        from script.todo.assistant import apertus as apt
+
+        code, sortie = self.execute.exec_command_live(
+            apt.enrobe(cible, apt.sonde_modeles(moteur_cle, port, cle)),
+            source_erplibre=False,
+            quiet=True,
+            return_status_and_output=True,
+        )
+        noms = apt.modeles_lus("\n".join(sortie or [])) if code == 0 else None
+        if noms is None:
+            return None
+        return self._apertus_presents(noms, moteur_cle)
+
+    def _apertus_acces(self, cible, port, ecoute):
+        """(hôte, port, tunnel) par où joindre le moteur D'ICI, ou None.
+
+        Une cible locale se joint sur la boucle locale, un moteur ouvert au
+        réseau sur l'adresse de sa cible. Un moteur distant qui n'écoute que
+        sur la boucle locale de sa machine se joint par un tunnel ssh, rendu
+        en troisième : `_apertus_tunnel`.
+
+        Un moteur ouvert au réseau que cette machine n'atteint pas — un
+        pare-feu sur la cible, une cible joignable seulement par rebond —
+        se joint aussi par le tunnel : il écoute sur toutes les interfaces,
+        donc sur la boucle locale de sa machine.
+        """
+        from script.todo.assistant import apertus as apt
+
+        if cible.get("kind") == "local":
+            return "127.0.0.1", port, None
+        injoignable = False
+        if ecoute == apt.ECOUTE_RESEAU:
+            if self._apertus_repond_ici(cible["host"], port):
+                return cible["host"], port, None
+            injoignable = True
+        tunnel = self._apertus_tunnel(cible, port, injoignable=injoignable)
+        if tunnel is None:
+            return None
+        return tunnel.bind, tunnel.local_port, tunnel
+
+    def _apertus_tunnel(self, cible, port, injoignable=False):
+        """Le tunnel qui mène à la boucle locale de la cible sur `port`, en
+        état de servir, ou None. `injoignable` dit que le moteur écoute sur
+        le réseau sans répondre d'ici : l'annonce du tunnel le dit au lieu
+        de prétendre qu'il n'écoute que sur sa boucle locale.
+
+        Trois sources, dans cet ordre. Un `LocalForward` que
+        `~/.ssh/config` déclare déjà pour l'alias vers ce port : monté s'il
+        ne répond pas, après un oui, par le chemin du balayage. Un tunnel
+        ouvert plus tôt dans la session. Sinon un tunnel neuf, sur le
+        premier port libre d'ici à partir de celui du moteur : déclaré dans
+        `~/.ssh/config` quand la cible est un alias et qu'on y consent — il
+        survit alors à la session et le balayage des serveurs le retrouve —,
+        ouvert pour la session seulement sinon. Rien n'est écrit ni lancé
+        sans un oui.
+        """
+        from script.todo.assistant import apertus as apt
+        from script.todo.assistant import discover as llm_disc
+
+        destination = cible["destination"]
+        declare = next(
+            (
+                f
+                for f in self._llm_tunnels()
+                if f.alias == destination and f.host in apt.BOUCLES and f.port == port
+            ),
+            None,
+        )
+        if declare is not None:
+            if self._apertus_repond_ici(declare.bind, declare.local_port):
+                return declare
+            question = t("Mount the tunnels of %s?") % destination
+            if self._aider_oui(f"{question} (o/N)") and self._llm_mount_tunnel(
+                destination
+            ):
+                return declare
+            return None
+        ouverts = self._apertus_state().setdefault("tunnels", {})
+        ouvert = ouverts.get((destination, port))
+        if ouvert is not None and self._apertus_repond_ici(
+            ouvert.bind, ouvert.local_port
+        ):
+            return ouvert
+        local = self._apertus_port_ici(port)
+        if local is None:
+            print(
+                "⛔ "
+                + t("No free port from %s to %s on this machine.")
+                % (port, port + apt.PORTS_ESSAYES - 1)
+            )
+            return None
+        if injoignable:
+            print(
+                t(
+                    "%s does not answer from this machine (a firewall?); an"
+                    " SSH tunnel reaches the engine from 127.0.0.1:%s here."
+                )
+                % (f"{cible['host']}:{port}", local)
+            )
+        else:
+            print(
+                t(
+                    "The engine listens only on the target's own 127.0.0.1; an"
+                    " SSH tunnel reaches it from 127.0.0.1:%s here."
+                )
+                % local
+            )
+        tunnel = llm_disc.Forward(
+            alias=destination,
+            bind=llm_disc.LOOPBACK,
+            local_port=local,
+            host="127.0.0.1",
+            port=port,
+        )
+        if cible.get("alias"):
+            ligne = f"LocalForward 127.0.0.1:{local} 127.0.0.1:{port}"
+            print(f"   Host {destination}  ·  {ligne}")
+            question = t("Declare it in ~/.ssh/config?")
+            if self._aider_oui(f"{question} (o/N)"):
+                if self._apertus_declarer_tunnel(destination, ligne):
+                    # La déclaration lue en début de session est périmée.
+                    self._llm_state()["tunnels"] = None
+                    return tunnel if self._llm_mount_tunnel(destination) else None
+        question = t("Open it for this session only?")
+        if not self._aider_oui(f"{question} (o/N)"):
+            return None
+        redirection = ["-L", f"127.0.0.1:{local}:127.0.0.1:{port}"]
+        if not self._llm_mount_tunnel(destination, redirection):
+            return None
+        ouverts[(destination, port)] = tunnel
+        return tunnel
+
+    def _apertus_declarer_tunnel(self, alias, ligne):
+        """Ajouter `ligne` au bloc « Host » de `alias` dans ~/.ssh/config.
+        Vrai quand elle y est.
+
+        L'écriture passe par `_ssh_config_replace`, qui remplace le fichier
+        d'un seul geste. Un alias qu'aucun bloc du fichier ne nomme en
+        toutes lettres — déclaré par un motif ou dans un fichier inclus —
+        n'est pas modifié : le dire vaut mieux qu'un bloc créé à côté.
+        """
+        chemin = os.path.expanduser("~/.ssh/config")
+        try:
+            with open(chemin, encoding="utf-8") as fichier:
+                contenu = fichier.read()
+        except OSError as souci:
+            print(f"⛔ {souci}")
+            return False
+        neuf = self._ssh_config_add_line(contenu, alias, ligne)
+        if neuf is None:
+            print(
+                "⚠️  "
+                + t("No Host block of ~/.ssh/config names %s; it is left as is.")
+                % alias
+            )
+            return False
+        if neuf != contenu:
+            try:
+                self._ssh_config_replace(chemin, neuf)
+            except OSError as souci:
+                print(f"⛔ {souci}")
+                return False
+        print(f"✅ {t('Added to ~/.ssh/config:')} {ligne}")
+        return True
+
+    def _apertus_port_ici(self, port):
+        """Le premier port de cette machine, à partir de `port`, qu'aucun
+        tunnel déclaré ne revendique et qui se lie. None si les
+        `PORTS_ESSAYES` sont pris.
+
+        Le port du moteur d'abord : le tunnel le rappelle. Un moteur local
+        qui l'occupe déjà le fait passer — sinon il répondrait à la place de
+        la cible.
+        """
+        from script.todo.assistant import apertus as apt
+
+        pris = {f.local_port for f in self._llm_tunnels()}
+        pris |= {
+            f.local_port for f in self._apertus_state().get("tunnels", {}).values()
+        }
+        for candidat in range(port, port + apt.PORTS_ESSAYES):
+            if candidat not in pris and self._apertus_port_libre_ici(candidat):
+                return candidat
+        return None
+
+    @staticmethod
+    def _apertus_port_libre_ici(port):
+        """Vrai quand 127.0.0.1:`port` se lie sur cette machine."""
+        import socket
+
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as prise:
+            try:
+                prise.bind(("127.0.0.1", port))
+            except OSError:
+                return False
+        return True
+
+    @staticmethod
+    def _apertus_repond_ici(hote, port):
+        """Vrai quand `hote`:`port` accepte une connexion depuis ici."""
+        import socket
+
+        try:
+            with socket.create_connection((hote, port), timeout=1):
+                return True
+        except OSError:
+            return False
+
     @staticmethod
     def _apertus_duree(secondes):
         """Une durée en minutes et secondes, sans mot à traduire."""
@@ -5543,6 +5986,9 @@ class AssistantMenuMixin:
                     "destination": alias,
                     "host": hote or alias,
                     "label": alias,
+                    # Un bloc « Host » le déclare : un tunnel peut s'y
+                    # ajouter.
+                    "alias": True,
                 }
             )
         choices.append({"prompt_description": t("An address I type")})
@@ -5823,6 +6269,11 @@ class AssistantMenuMixin:
 
         from script.todo.assistant import apertus as apt
 
+        if etape.cle == "cle" or apt.MARQUE_CLE in (texte or ""):
+            return t(
+                "The API key is missing on the target; Start over sets it again"
+                " from the vault."
+            )
         if etape.cle in ("service", "tirer"):
             for marque in (apt.MARQUE_PORT_PRIS, apt.MARQUE_MORT):
                 trouve = re.search(
@@ -5975,6 +6426,12 @@ class AssistantMenuMixin:
         Le plan complet s'affiche AVANT la confirmation : tirer plusieurs
         gigaoctets sur une machine qu'on ne possède pas se décide en voyant
         les commandes, pas après.
+
+        Une installation neuve demande où le moteur écoutera
+        (`_apertus_ecoute`) ; une reprise garde l'écoute et la clé que note
+        le journal. La clé d'une installation protégée se range dans le
+        coffre et se pose sur la cible après le oui, avant la première
+        étape.
         """
         from script.todo.assistant import apertus as apt
         from script.todo.assistant import apertus_state as apt_state
@@ -6031,12 +6488,20 @@ class AssistantMenuMixin:
             )
             print(phrase % pose)
             a_reprendre = False
+        note = self._apertus_note()
+        ecoute, titre_cle = note["ecoute"], note["cle"]
         if a_reprendre:
             # Une reprise garde le port de la tentative : les étapes déjà
             # franchies y ont lancé le moteur.
             port = self._apertus_port()
             liste = apt.etapes(
-                state["moteur"], state["modele"], cible, port=port, gpu=state["gpu"]
+                state["moteur"],
+                state["modele"],
+                cible,
+                port=port,
+                gpu=state["gpu"],
+                ecoute=ecoute,
+                cle=bool(titre_cle),
             )
             ctx = apt.contexte_reprise(apt_state.lire(cle), liste)
             depart = self._apertus_reprise(ctx)
@@ -6054,8 +6519,18 @@ class AssistantMenuMixin:
             port = self._apertus_choisir_port(state["moteur"], state["modele"], cible)
             if port is None:
                 return
+            choix = self._apertus_ecoute(state["moteur"], cible)
+            if choix is None:
+                return
+            ecoute, titre_cle = choix
         liste = apt.etapes(
-            state["moteur"], state["modele"], cible, port=port, gpu=state["gpu"]
+            state["moteur"],
+            state["modele"],
+            cible,
+            port=port,
+            gpu=state["gpu"],
+            ecoute=ecoute,
+            cle=bool(titre_cle),
         )
 
         print(f"{t('Target')} : {cible['label']}")
@@ -6067,6 +6542,11 @@ class AssistantMenuMixin:
         )
         besoin = apt.place_requise(modele, state["moteur"])
         print(f"💾 {self._apertus_gio(besoin)}")
+        if moteur.option_ecoute:
+            print(
+                f"🔌 {ecoute}:{port}"
+                + (f"  🔑 {titre_cle}" if titre_cle and moteur.variable_cle else "")
+            )
         if moteur.cle == "vllm":
             print(f"   {modele.reference['vllm']}")
         for phrase in self._apertus_mises_en_garde(modele, moteur.cle):
@@ -6095,6 +6575,8 @@ class AssistantMenuMixin:
             return
 
         if depart == 1:
+            if titre_cle and not self._apertus_poser_cle(cible, titre_cle):
+                return
             apt_state.commencer(
                 cle,
                 state["moteur"],
@@ -6103,6 +6585,8 @@ class AssistantMenuMixin:
                 port=port,
                 gpu=state["gpu"],
                 reference=modele.reference[moteur.cle],
+                ecoute=ecoute,
+                cle=titre_cle,
             )
         echec = None
         if self._apertus_ask_ui() == "tui":
@@ -6118,25 +6602,84 @@ class AssistantMenuMixin:
     def _apertus_verifier(self):
         """Sonder la cible et proposer de retenir le serveur.
 
-        L'enregistrement passe par le chemin existant du registre : la sonde
-        reconnaît le moteur sur le port que l'installation a noté, et
-        l'écriture n'a qu'un seul auteur dans tout le dépôt.
+        Une cible distante se sonde d'abord SUR elle-même, par la connexion
+        de l'installation : un moteur qui n'écoute que sur sa boucle locale
+        ne répond pas d'ici, et le dire absent serait faux. Le serveur se
+        retient ensuite là où il se joint d'ici — sa boucle locale, son
+        adresse, ou l'extrémité locale d'un tunnel (`_apertus_acces`).
+
+        L'enregistrement passe par le chemin existant du registre, qui
+        n'a qu'un seul auteur dans tout le dépôt. L'hébergement noté est
+        celui de la CIBLE : derrière un tunnel, l'adresse locale classerait
+        sur la boucle locale un serveur d'une autre machine. Un serveur
+        protégé est noté avec la référence de sa clé au coffre.
+
+        Un serveur joint par un tunnel de session n'est pas retenu : la
+        fiche survivrait au tunnel et désignerait un port d'ici libre, que
+        n'importe quel processus pourrait prendre — et recevoir la clé. Seul
+        un `LocalForward` déclaré, que le balayage remonte, le rend durable.
         """
+        from script.todo.assistant import apertus as apt
+
         state = self._apertus_state()
-        hote = state["cible"]["host"]
+        cible = state["cible"]
+        moteur = apt.MOTEURS[state["moteur"]]
         port = self._apertus_port()
-        corps = llm_fp.collect(hote, port, budget=2.0)
-        if not corps:
-            print(t("Apertus is not installed on this target."))
+        note = self._apertus_note()
+        cle = bool(note["cle"]) and bool(moteur.variable_cle)
+        if cible.get("kind") != "local":
+            presents = self._apertus_sonde_distante(cible, moteur.cle, port, cle)
+            if presents is None:
+                print(t("Nothing answers on port %s of this target.") % port)
+                return
+            if not presents:
+                print(
+                    t("%s answers on %s, without any Apertus model.")
+                    % (moteur.nom, f"{cible['label']}:{port}")
+                )
+                return
+            print(f"✅ {moteur.nom} — {cible['label']}:{port} · {', '.join(presents)}")
+        acces = self._apertus_acces(cible, port, note["ecoute"])
+        if acces is None:
             return
-        empreinte = llm_fp.identify(corps, port=port, host=hote)
-        if not empreinte.software:
-            print(t("Apertus is not installed on this target."))
+        hote, port_ici, tunnel = acces
+        jeton = self._apertus_jeton(note["cle"]) if cle else ""
+        corps = llm_fp.collect(
+            hote, port_ici, budget=2.0, http_get=self._apertus_http_get(jeton)
+        )
+        empreinte = llm_fp.identify(corps, port=port_ici, host=hote) if corps else None
+        if empreinte is None or not empreinte.software:
+            if cible.get("kind") == "local":
+                print(t("Apertus is not installed on this target."))
+            else:
+                # La sonde sur la cible a répondu : le moteur est posé.
+                print(
+                    t("%s answers on the target, but not from here through %s.")
+                    % (moteur.nom, f"{hote}:{port_ici}")
+                )
             return
-        print(f"✅ {empreinte.software} — {hote}:{port}")
+        print(f"✅ {empreinte.software} — {hote}:{port_ici}")
+        if any(tunnel is o for o in state.get("tunnels", {}).values()):
+            print(
+                t(
+                    "This tunnel lasts only for this session, so the server is"
+                    " not kept; declare the tunnel in ~/.ssh/config to keep it."
+                )
+            )
+            return
+        # L'hébergement se décide dans _llm_keep : un serveur joint par un
+        # tunnel est classé par ce que le tunnel joint, un serveur joint
+        # directement par son adresse, qui est alors celle de la cible.
+        reglages = {}
+        if cle:
+            reglages["secret_ref"] = f"kdbx:{note['cle']}"
         # Le port noté, et non un balayage des ports connus : un port libre
         # pris par l'installation n'est pas forcément parmi eux.
-        self._llm_keep([(hote, port, empreinte)])
+        self._llm_keep(
+            [(hote, port_ici, empreinte)],
+            tunnels=[tunnel] if tunnel else (),
+            reglages={(hote, port_ici): reglages},
+        )
 
     def _apertus_discuter(self):
         """Entrée « Discuter avec le modèle » : Apertus, et nul autre serveur.
@@ -6161,31 +6704,46 @@ class AssistantMenuMixin:
         seul son modèle change. `proposer` offre l'installation quand rien ne
         sert Apertus ; le second passage, après l'installation, ne la
         propose plus.
+
+        Le serveur se joint par `_apertus_acces` : un moteur distant qui
+        n'écoute que sur sa boucle locale passe par un tunnel ssh, sondé
+        d'abord sur la cible pour ne pas en ouvrir un vers rien. Sa fiche
+        porte l'hébergement de la cible et, s'il est protégé, la référence
+        de sa clé au coffre, que la conversation lui présente.
         """
         from script.todo.assistant import apertus as apt
 
         state = self._apertus_state()
         cible = state["cible"]
         moteur = apt.MOTEURS[state["moteur"]]
-        hote = cible["host"]
         port = self._apertus_port()
+        note = self._apertus_note()
+        cle = bool(note["cle"]) and bool(moteur.variable_cle)
+        acces = None
+        if cible.get("kind") == "local" or self._apertus_sonde_distante(
+            cible, moteur.cle, port, cle
+        ):
+            acces = self._apertus_acces(cible, port, note["ecoute"])
+        hote, port, _tunnel = acces or (cible["host"], port, None)
         adresse = f"{hote}:{port}"
-        corps = llm_fp.collect(hote, port, budget=2.0)
+        corps = None
+        if acces is not None:
+            jeton = self._apertus_jeton(note["cle"]) if cle else ""
+            corps = llm_fp.collect(
+                hote, port, budget=2.0, http_get=self._apertus_http_get(jeton)
+            )
         empreinte = llm_fp.identify(corps, port=port, host=hote) if corps else None
         presents = self._apertus_presents(
             empreinte.models if empreinte else (), moteur.cle
         )
         if not presents:
-            if empreinte is None:
+            if empreinte is None and cible.get("kind") != "local":
+                print(
+                    f"{MARQUE['no']} "
+                    + t("No Apertus can be reached on port %s of this target.") % port
+                )
+            elif empreinte is None:
                 print(f"{MARQUE['no']} {t('Nothing answers on %s.') % adresse}")
-                if cible.get("kind") != "local":
-                    print(
-                        "   "
-                        + t(
-                            "A remote engine that listens only on its own"
-                            " 127.0.0.1 cannot be reached from here."
-                        )
-                    )
             else:
                 logiciel = empreinte.software or t("A server")
                 dit = t("%s answers on %s, without any Apertus model.") % (
@@ -6229,8 +6787,10 @@ class AssistantMenuMixin:
             port=port,
             software=logiciel,
             model=modele,
-            hosting=llm_caps.classify_hosting(hote),
-            secret_ref="",
+            # La classe de la CIBLE : derrière un tunnel, `hote` est la
+            # boucle locale d'ici et classerait local un serveur distant.
+            hosting=llm_caps.classify_hosting(cible["host"]),
+            secret_ref=f"kdbx:{note['cle']}" if cle else "",
         )
 
     @staticmethod
@@ -6345,6 +6905,7 @@ class AssistantMenuMixin:
             port=port,
             reference=reference,
             service_lance=bool(etat.get("service_lance")),
+            cle=bool(etat.get("cle")),
         )
         print(t("Will execute:"))
         print(apt.plan_lisible(liste))

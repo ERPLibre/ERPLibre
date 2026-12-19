@@ -111,7 +111,8 @@ installation that works today works the same in five years, offline.
 what makes the CLI's assistant usable on real work: an ERP question carries
 the data it is about — a customer name, an amount, a database name. Sent to a
 hosted model, that data leaves. Served by an engine listening on `127.0.0.1`,
-it never leaves the machine that already holds it.
+it never leaves the machine that already holds it — which is where the menu
+makes every engine listen unless you choose the network at install time.
 
 This is the same reasoning that runs through the rest of the assistant: the
 repository's rule is that an address, a host name or a database name never
@@ -137,7 +138,8 @@ administrez. C'est ce qui rend l'assistant du CLI utilisable sur du vrai
 travail : une question d'ERP transporte la donnée dont elle parle — un nom de
 client, un montant, un nom de base. Envoyée à un modèle hébergé, cette donnée
 part. Servie par un moteur qui écoute sur `127.0.0.1`, elle ne quitte jamais
-la machine qui la détenait déjà.
+la machine qui la détenait déjà — et c'est là que le menu fait écouter chaque
+moteur, sauf si vous choisissez le réseau à l'installation.
 
 C'est le même raisonnement que dans le reste de l'assistant : la règle du
 dépôt veut qu'une adresse, un nom d'hôte ou un nom de base ne devienne jamais
@@ -788,6 +790,37 @@ never taken for it. Looking for our own server only ever looks at the
 processes of your account: on a shared host, another user's server with the
 same command line is not yours.
 
+**Where the engine listens.** Before the plan, a new install asks:
+
+```text
+Listen on:
+  [1] 🏠 This machine only (127.0.0.1)
+  [2] 🌐 Whole network (0.0.0.0)
+```
+
+The default is your last answer, kept as the `apertus_listen` preference
+(`loopback` or `network`), and the answer is recorded with the target in the
+install journal, so a resume rebuilds the same steps. Every engine that takes
+an address on its command line receives it — `--host` for vLLM, llama.cpp and
+MLX, `--address` for LocalAI — so none of them falls back to its own default,
+which for vLLM and LocalAI is every interface. Ollama keeps the address of its
+own service, `127.0.0.1`, and is not asked.
+
+The network serves the model to every machine that reaches the target, and
+the menu says so. vLLM, llama.cpp and LocalAI then offer to protect it with a
+**generated API key**, kept in your KeePass vault under `Apertus <target>` in
+an `Apertus` group — the same place the chat reads the key of any protected
+server. After the plan's yes, the key goes into the vault, then onto the
+target through the connection's standard input, into `~/.apertus-key` and
+`~/.apertus-key.header`, both `0600`. The engine reads it from its environment
+(`VLLM_API_KEY`, `LLAMA_API_KEY`, `LOCALAI_API_KEY`) and every probe of the
+plan sends the header file with `curl -H @file`: the key never appears on a
+command line, which every account of the machine can read. A `cle` step checks
+that both files are there before the service starts, and the service refuses
+to start without them rather than serve unprotected. With no vault configured,
+or one that does not open, the key cannot be kept for the chat: the engine
+stays on `127.0.0.1`. MLX has no API key: on the network, nothing protects it.
+
 **If a step fails**, the run stops there, prints the step, its exit code and
 the tail of its output, and records the progress. Coming back into **[5]**
 then opens the resume screen instead of starting over. Closing the full-screen
@@ -826,7 +859,31 @@ over.
 
 **[6] Check and keep the server** probes the engine and, if it answers, offers
 to keep it as the assistant's server — after which `Assistant › IA › LLM` talks to
-it like any other.
+it like any other. On a remote target the probe runs **on the target**, over
+the install's ssh connection: an engine listening on its own `127.0.0.1` does
+not answer from here, and calling it absent would be wrong.
+
+To keep it, and to chat with it through **[7]**, the menu has to reach it from
+here. An engine on the network is reached at its target's address; when that
+address does not answer from here — a firewall on the target, a target reached
+only through a jump host — it goes through the tunnel below, since an engine
+on every interface also listens on its own loopback. One on the
+target's loopback is reached through an **SSH tunnel**: a `LocalForward` that
+`~/.ssh/config` already declares for that alias towards the engine's port is
+used, and mounted after a yes if it does not answer. Otherwise the menu picks a
+free local port, starting from the engine's own and skipping one a local
+engine already holds, and asks before adding
+`LocalForward 127.0.0.1:<local> 127.0.0.1:<port>` to the alias's `Host`
+block — the file is replaced in one go, and an alias declared by a pattern or
+in an included file is left alone. A declared tunnel outlives the session and
+the server search of `Assistant › IA › LLM` finds it again; a target that is
+not an alias, or a declaration you decline, gets a tunnel for this session
+only, after a yes. A session tunnel serves Chat but the server is not kept:
+the entry would outlive the tunnel and point at a free local port that any
+process could take, and be sent the key. Only a declared tunnel makes it
+durable. The server is kept at the tunnel's local end, but its
+hosting class is the target's, so a remote machine is never filed as this one.
+A protected server is kept with its vault reference, `kdbx:Apertus <target>`.
 
 **[8] Uninstall** undoes what the journal records for that target, whatever
 the menu now shows; it does **not** remove the engine, which may well be
@@ -845,6 +902,9 @@ at which machine you are emptying.
   running. **The weights stay** in the engine's cache — the Hugging Face cache,
   llama.cpp's own, or `~/.apertus-mlx` for a 70B converted for MLX — where
   other models may share them; remove them by hand to get the space back.
+- An install protected by a key also loses `~/.apertus-key` and
+  `~/.apertus-key.header` on the target; the vault entry stays, and a new
+  install of that target reuses it.
 
 The reference is the one the journal records as launched, not the
 catalogue's: a build the catalogue has since replaced is still the one
@@ -959,6 +1019,39 @@ serveur ne regarde que les processus de votre compte : sur un hôte partagé,
 le serveur d'un autre utilisateur à la même ligne de commande n'est pas le
 vôtre.
 
+**Où le moteur écoute.** Avant le plan, une installation neuve demande :
+
+```text
+Écoute :
+  [1] 🏠 Cette machine seulement (127.0.0.1)
+  [2] 🌐 Tout le réseau (0.0.0.0)
+```
+
+Le défaut est votre dernière réponse, gardée dans la préférence
+`apertus_listen` (`loopback` ou `network`), et la réponse est notée avec la
+cible dans le journal d'installation : une reprise rebâtit les mêmes étapes.
+Tout moteur qui reçoit une adresse sur sa ligne de commande la reçoit —
+`--host` pour vLLM, llama.cpp et MLX, `--address` pour LocalAI —, si bien
+qu'aucun ne retombe sur son propre défaut, qui est toutes les interfaces pour
+vLLM et LocalAI. Ollama garde l'adresse de son propre service, `127.0.0.1`,
+et la question ne lui est pas posée.
+
+Le réseau sert le modèle à toute machine qui joint la cible, et le menu le
+dit. vLLM, llama.cpp et LocalAI proposent alors de le protéger par une **clé
+d'API générée**, gardée dans votre coffre KeePass sous `Apertus <cible>`, dans
+un groupe `Apertus` — là même où la conversation lit la clé de tout serveur
+protégé. Après le oui au plan, la clé entre dans le coffre, puis gagne la
+cible par l'entrée standard de la connexion, dans `~/.apertus-key` et
+`~/.apertus-key.header`, tous deux en `0600`. Le moteur la lit dans son
+environnement (`VLLM_API_KEY`, `LLAMA_API_KEY`, `LOCALAI_API_KEY`) et chaque
+sonde du plan envoie le fichier d'en-tête par `curl -H @fichier` : la clé
+n'apparaît sur aucune ligne de commande, que tout compte de la machine peut
+lire. Une étape `cle` vérifie que les deux fichiers sont là avant le service,
+et le service refuse de démarrer sans eux plutôt que de servir sans
+protection. Sans coffre configuré, ou s'il ne s'ouvre pas, la clé ne pourrait
+pas être gardée pour la conversation : le moteur reste sur `127.0.0.1`. MLX
+n'a pas de clé d'API : sur le réseau, rien ne le protège.
+
 **Si une étape échoue**, la séquence s'arrête là, imprime l'étape, son code de
 retour et la fin de sa sortie, puis enregistre la progression. Revenir dans
 **[5]** ouvre alors l'écran de reprise au lieu de tout recommencer. Fermer
@@ -997,7 +1090,33 @@ téléchargement —, **[5]** refuse d'installer par-dessus : passez d'abord par
 
 **[6] Vérifier et retenir le serveur** sonde le moteur et, s'il répond,
 propose de le retenir comme serveur de l'assistant — après quoi
-`Assistant › IA › LLM` lui parle comme à n'importe quel autre.
+`Assistant › IA › LLM` lui parle comme à n'importe quel autre. Sur une cible
+distante, la sonde tourne **sur la cible**, par la connexion ssh de
+l'installation : un moteur qui écoute sur son propre `127.0.0.1` ne répond pas
+d'ici, et le dire absent serait faux.
+
+Pour le retenir, et pour discuter avec lui par **[7]**, le menu doit le
+joindre d'ici. Un moteur ouvert au réseau se joint à l'adresse de sa cible ;
+quand cette adresse ne répond pas d'ici — un pare-feu sur la cible, une cible
+joignable seulement par rebond —, il passe par le tunnel ci-dessous, puisqu'un
+moteur sur toutes les interfaces écoute aussi sur sa propre boucle locale.
+Un moteur sur la boucle locale de sa cible se joint par un **tunnel SSH** :
+un `LocalForward` que `~/.ssh/config` déclare déjà pour cet alias vers le port
+du moteur sert, monté après un oui s'il ne répond pas. Sinon, le menu prend
+un port local libre, à partir de celui du moteur et en sautant celui qu'un
+moteur local tient déjà, et demande avant d'ajouter
+`LocalForward 127.0.0.1:<local> 127.0.0.1:<port>` au bloc `Host` de l'alias
+— le fichier est remplacé d'un seul geste, et un alias déclaré par un motif
+ou dans un fichier inclus reste intact. Un tunnel déclaré survit à la session,
+et la recherche de serveurs d'`Assistant › IA › LLM` le retrouve ; une cible
+qui n'est pas un alias, ou une déclaration refusée, reçoit un tunnel pour la
+session seulement, après un oui. Un tunnel de session sert à Discuter, mais le
+serveur n'est pas retenu : la fiche survivrait au tunnel et désignerait un port
+local libre, que n'importe quel processus pourrait prendre, et recevoir la clé.
+Seul un tunnel déclaré le rend durable. Le serveur est retenu à l'extrémité
+locale du tunnel, mais sa classe d'hébergement est celle de la cible : une machine
+distante n'est jamais rangée comme celle-ci. Un serveur protégé est retenu
+avec sa référence au coffre, `kdbx:Apertus <cible>`.
 
 **[8] Désinstaller** défait ce que le journal note pour cette cible, quoi
 que montre le menu ; il ne retire **pas** le moteur, qui sert peut-être
@@ -1018,6 +1137,9 @@ oblige à regarder quelle machine on vide.
   Hugging Face, celui de llama.cpp, ou `~/.apertus-mlx` pour un 70B converti
   pour MLX —, où d'autres modèles peuvent les partager ; retirez-les à la
   main pour récupérer la place.
+- Une installation protégée par une clé perd aussi `~/.apertus-key` et
+  `~/.apertus-key.header` sur la cible ; l'entrée du coffre reste, et une
+  nouvelle installation de cette cible la reprend.
 
 La référence est celle que le journal note comme lancée, et non celle du
 catalogue : un build que le catalogue a remplacé depuis reste celui qu'on
@@ -1067,8 +1189,10 @@ quantized build for the 8B and the 70B, the full weights for a Mini.
 `GET /v1/models` on the running engine always tells you which string it
 accepts.
 
-No API key is required on a local engine. If a client library demands one, any
-non-empty string does.
+No API key is required on an engine installed without one. If a client
+library demands one, any non-empty string does. An engine protected at install
+time wants `Authorization: Bearer <key>`, the key being the vault entry
+`Apertus <target>`.
 
 <!-- [fr] -->
 ## 7. S'en servir
@@ -1107,8 +1231,11 @@ quantifié pour le 8B et le 70B, les poids pleins pour un Mini.
 `GET /v1/models` sur le moteur en marche dit toujours quelle chaîne il
 accepte.
 
-Aucune clé d'API n'est nécessaire sur un moteur local. Si une bibliothèque
-cliente en exige une, n'importe quelle chaîne non vide fait l'affaire.
+Aucune clé d'API n'est nécessaire sur un moteur installé sans clé. Si une
+bibliothèque cliente en exige une, n'importe quelle chaîne non vide fait
+l'affaire. Un moteur protégé à l'installation veut
+`Authorization: Bearer <clé>`, la clé étant l'entrée du coffre
+`Apertus <cible>`.
 
 <!-- [en] -->
 ## 8. What is NOT official

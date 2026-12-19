@@ -61,6 +61,24 @@ MLX_GROUPE = 64
 # récentes, les suivent.
 GPU_NVIDIA = ("Volta", "Turing", "Ampere", "Ada", "Hopper", "Blackwell")
 
+# Les deux adresses d'écoute qu'offre l'installation. La boucle locale garde
+# le modèle sur la cible : seul un tunnel ssh l'atteint d'ailleurs. Le joker
+# ouvre toutes les interfaces, donc l'API à toute machine qui joint la cible.
+ECOUTE_LOCALE = "127.0.0.1"
+ECOUTE_RESEAU = "0.0.0.0"
+
+# Les fichiers, RELATIFS au compte de la cible, qui portent la clé d'API d'un
+# moteur protégé : la clé nue, que le service exporte dans la variable de son
+# moteur, et l'en-tête complet, que curl lit par « -H @fichier ». Ni l'un ni
+# l'autre ne passe la clé sur une ligne de commande, que /proc montre à tout
+# compte de la machine ; l'environnement d'un processus, lui, ne se lit que
+# par son propriétaire.
+FICHIER_CLE = ".apertus-key"
+FICHIER_ENTETE = ".apertus-key.header"
+
+# Les noms qui désignent la boucle locale de la cible au bout d'un tunnel.
+BOUCLES = ("127.0.0.1", "localhost", "::1")
+
 
 @dataclass(frozen=True)
 class Moteur:
@@ -109,6 +127,13 @@ class Moteur:
     # contrôle de sudo n'entre dans le plan que pour lui : un moteur posé sous
     # le compte n'a que faire d'un sudo qui réclame un mot de passe.
     sudo: bool = False
+    # L'option qui fixe l'adresse d'écoute sur la ligne de commande du
+    # moteur. Vide : le moteur n'en reçoit aucune, et c'est son propre
+    # service qui décide — Ollama écoute sur la boucle locale.
+    option_ecoute: str = ""
+    # La variable d'environnement où le moteur lit sa clé d'API. Vide : il
+    # n'en connaît aucune, et rien ne le protège une fois ouvert au réseau.
+    variable_cle: str = ""
 
     @property
     def binaires(self) -> tuple[str, ...]:
@@ -201,6 +226,8 @@ MOTEURS: dict[str, Moteur] = {
         alias=("llama-server",),
         prefixe='PATH="$HOME/.local/bin:$PATH"; ',
         port_au_lancement=True,
+        option_ecoute="--host",
+        variable_cle="LLAMA_API_KEY",
     ),
     "localai": Moteur(
         cle="localai",
@@ -215,6 +242,10 @@ MOTEURS: dict[str, Moteur] = {
         binaire="local-ai",
         # Son script amont pose le binaire sous /usr/local par sudo.
         sudo=True,
+        # « --address » prend l'hôte ET le port ; son défaut, « :8080 »,
+        # écoute sur toutes les interfaces.
+        option_ecoute="--address",
+        variable_cle="LOCALAI_API_KEY",
     ),
     "mlx": Moteur(
         cle="mlx",
@@ -234,6 +265,9 @@ MOTEURS: dict[str, Moteur] = {
         plateforme="Darwin",
         modele_avant_service=True,
         port_au_lancement=True,
+        # mlx_lm.server n'a aucune clé d'API : ouvert au réseau, il sert qui
+        # le joint.
+        option_ecoute="--host",
     ),
     "vllm": Moteur(
         cle="vllm",
@@ -259,6 +293,9 @@ MOTEURS: dict[str, Moteur] = {
         # trouvent ainsi le même binaire.
         prefixe='PATH="$HOME/.venv.vllm/bin:$HOME/.local/bin:$PATH"; ',
         port_au_lancement=True,
+        # Sans « --host », vLLM écoute sur toutes les interfaces.
+        option_ecoute="--host",
+        variable_cle="VLLM_API_KEY",
     ),
 }
 
@@ -596,6 +633,115 @@ def enrobe(cible: dict, commande: str) -> str:
     )
 
 
+def ecoute_lue(valeur) -> str:
+    """L'adresse d'écoute que note un journal : `ECOUTE_RESEAU` s'il la
+    nomme, `ECOUTE_LOCALE` pour tout le reste. Un journal écrit avant que le
+    choix n'existe, ou illisible, rend la boucle locale, la seule adresse
+    qu'on ne regrette pas d'avoir supposée."""
+    return ECOUTE_RESEAU if valeur == ECOUTE_RESEAU else ECOUTE_LOCALE
+
+
+def _ecoute(moteur: Moteur, ecoute: str, port: int) -> str:
+    """Les options qui fixent l'adresse d'écoute, espace en tête, ou une
+    chaîne vide pour un moteur qui n'en reçoit aucune.
+
+    LocalAI prend l'hôte et le port d'une seule valeur ; les autres prennent
+    l'hôte seul, leur port passant par « --port ».
+    """
+    if not moteur.option_ecoute:
+        return ""
+    valeur = f"{ecoute}:{port}" if moteur.cle == "localai" else ecoute
+    return f" {moteur.option_ecoute} {shlex.quote(valeur)}"
+
+
+def _curl(cle: bool) -> str:
+    """« curl », suivi de l'en-tête d'autorisation quand le moteur est
+    protégé par une clé. L'en-tête vient du fichier `FICHIER_ENTETE` de la
+    cible : la clé n'entre pas dans la ligne de commande de curl."""
+    if not cle:
+        return "curl"
+    return f"curl -H @{sous_le_compte(FICHIER_ENTETE)}"
+
+
+# Imprimée par le service quand le fichier de la clé manque ou est vide :
+# lancer le moteur sans elle l'ouvrirait sans protection.
+MARQUE_CLE = "apertus: API key file missing"
+
+
+def _exporte_cle(moteur: Moteur, cle: bool) -> str:
+    """Le fragment de shell qui exporte la clé dans la variable du moteur,
+    ou une chaîne vide sans clé.
+
+    La valeur est lue dans `FICHIER_CLE` par le shell de la cible. Un
+    fichier absent ou vide arrête le service sous `MARQUE_CLE` : sans cette
+    garde, le moteur partirait sans clé, ouvert à qui le joint.
+    """
+    if not cle or not moteur.variable_cle:
+        return ""
+    var = moteur.variable_cle
+    return (
+        f"{var}=$(cat {sous_le_compte(FICHIER_CLE)} 2>/dev/null); "
+        f'[ -n "${var}" ] || {{ echo "{MARQUE_CLE}"; exit 1; }}; '
+        f"export {var}; "
+    )
+
+
+def pose_cle() -> str:
+    """La commande qui écrit, sur la cible, la clé reçue sur son entrée
+    standard : `FICHIER_CLE` et `FICHIER_ENTETE`, en 0600.
+
+    La clé n'arrive que par l'entrée standard et ne repart que par
+    « printf », intégré au shell : elle ne figure dans aucune ligne de
+    commande. Une entrée vide sort 1 sans rien écrire.
+    """
+    script = (
+        "umask 077; k=$(cat); "
+        '[ -n "$k" ] || exit 1; '
+        f'printf "%s" "$k" > {sous_le_compte(FICHIER_CLE)} && '
+        f'printf "Authorization: Bearer %s\\n" "$k" > {sous_le_compte(FICHIER_ENTETE)}'
+    )
+    return "sh -c " + shlex.quote(script)
+
+
+def sonde_modeles(moteur_cle: str, port: int, cle: bool = False) -> str:
+    """La commande qui imprime, SUR la cible, le catalogue que sert le
+    moteur sur sa boucle locale. Elle sort en erreur quand rien n'y répond.
+
+    C'est la vérification d'une cible distante dont le moteur n'écoute que
+    sur sa boucle locale : la requête part de la cible elle-même, par la
+    même connexion que l'installation.
+    """
+    moteur = MOTEURS[moteur_cle]
+    return (
+        f"{_curl(cle)} -fsS --max-time 5"
+        f" http://127.0.0.1:{int(port)}{moteur.chemin}/models"
+    )
+
+
+def modeles_lus(sortie: str):
+    """Les noms d'un catalogue « /v1/models » imprimé par `sonde_modeles`,
+    dans l'ordre, ou None quand la sortie n'en est pas un."""
+    import json
+
+    texte = (sortie or "").strip()
+    debut = texte.find("{")
+    if debut < 0:
+        return None
+    try:
+        donnees = json.loads(texte[debut:])
+    except ValueError:
+        return None
+    entrees = donnees.get("data") if isinstance(donnees, dict) else None
+    if not isinstance(entrees, list):
+        return None
+    noms = []
+    for entree in entrees:
+        nom = entree.get("id") if isinstance(entree, dict) else None
+        if isinstance(nom, str) and nom and nom not in noms:
+            noms.append(nom)
+    return noms
+
+
 # Détecte le gestionnaire de paquets plutôt que la distribution : c'est lui
 # qui décide de la commande, et deux distributions parentes le partagent.
 _GESTIONNAIRE = (
@@ -817,15 +963,17 @@ def port_lu(moteur_cle: str, sortie: str) -> int | None:
     return None
 
 
-def _catalogue(moteur: Moteur, port: int) -> str:
+def _catalogue(moteur: Moteur, port: int, cle: bool = False) -> str:
     """La commande qui imprime le catalogue servi sur `port`, ou échoue."""
     return (
-        f"curl -fsS --max-time 5 http://127.0.0.1:{port}{moteur.chemin}/models"
-        " 2>/dev/null"
+        f"{_curl(cle)} -fsS --max-time 5"
+        f" http://127.0.0.1:{port}{moteur.chemin}/models 2>/dev/null"
     )
 
 
-def _sert_exactement(moteur: Moteur, reference: str, port: int) -> str:
+def _sert_exactement(
+    moteur: Moteur, reference: str, port: int, cle: bool = False
+) -> str:
     """Le test qui répond 0 quand le moteur sert EXACTEMENT `reference`.
 
     vLLM sert le modèle sous la référence passée en argument, et son
@@ -833,7 +981,7 @@ def _sert_exactement(moteur: Moteur, reference: str, port: int) -> str:
     écarte un autre Apertus comme une référence suffixée.
     """
     cite = shlex.quote(f'"{reference}"')
-    return f"{_catalogue(moteur, port)} | grep -qF {cite}"
+    return f"{_catalogue(moteur, port, cle)} | grep -qF {cite}"
 
 
 def fraction_gpu(texte) -> float | None:
@@ -859,7 +1007,12 @@ def fraction_gpu(texte) -> float | None:
 
 
 def _service_vllm(
-    moteur: Moteur, modele: Modele, port: int, gpu: float | None = None
+    moteur: Moteur,
+    modele: Modele,
+    port: int,
+    gpu: float | None = None,
+    ecoute: str = ECOUTE_LOCALE,
+    cle: bool = False,
 ) -> tuple[str, str]:
     """Le service vLLM, gardé contre les deux relances qui trompent.
 
@@ -873,7 +1026,10 @@ def _service_vllm(
     le motif dans la ligne du shell même qui porte ce script.
 
     `gpu`, quand il est donné, passe en `--gpu-memory-utilization` ; absent,
-    rien n'est passé et vLLM réserve sa part par défaut.
+    rien n'est passé et vLLM réserve sa part par défaut. `ecoute` passe en
+    `--host` : sans lui, vLLM écouterait sur toutes les interfaces. `cle`
+    exporte la clé du compte dans `VLLM_API_KEY`, et les sondes la
+    présentent.
     """
     reference = modele.reference[moteur.cle]
     motif = motif_service(moteur.cle, reference, port)
@@ -882,23 +1038,30 @@ def _service_vllm(
         + f"m={shlex.quote(motif)}; "
         + f'if pgrep {DU_COMPTE} -f -- "$m" >/dev/null 2>&1; then '
         + f'echo "{MARQUE_CHARGE}: {port}"; exit 0; fi; '
-        + f"if c=$({_catalogue(moteur, port)}); then "
+        + f"if c=$({_catalogue(moteur, port, cle)}); then "
         + f'echo "{MARQUE_PORT_PRIS}: {port}, not {reference}"; '
         + 'printf "%s\\n" "$c" | head -c 2000; echo; exit 1; fi; '
+        + _exporte_cle(moteur, cle)
         + "s=serve; "
         + f'nohup vllm "$s" {shlex.quote(reference)} --port {port}'
+        + _ecoute(moteur, ecoute, port)
         + f" --max-model-len {contexte_utile(modele)}"
         + (f" --gpu-memory-utilization {gpu:g}" if gpu else "")
         + ' </dev/null >"$HOME/.apertus-vllm.log" 2>&1 & sleep 5'
     )
     return (
         "sh -c " + shlex.quote(script),
-        "sh -c " + shlex.quote(_sert_exactement(moteur, reference, port)),
+        "sh -c " + shlex.quote(_sert_exactement(moteur, reference, port, cle)),
     )
 
 
 def _service(
-    moteur: Moteur, modele: Modele, port: int, gpu: float | None = None
+    moteur: Moteur,
+    modele: Modele,
+    port: int,
+    gpu: float | None = None,
+    ecoute: str = ECOUTE_LOCALE,
+    cle: bool = False,
 ) -> tuple[str, str]:
     """La commande qui met le moteur à écouter sur `port`, et son test de
     complétion.
@@ -906,6 +1069,12 @@ def _service(
     Ollama pose son propre service ; les trois autres se lancent détachés,
     parce qu'aucun ne livre d'unité systemd prête à l'emploi. `port` ne
     change rien aux moteurs qui ne le reçoivent pas en argument.
+
+    `ecoute` est l'adresse que reçoit tout moteur qui a une option pour
+    elle, la boucle locale par défaut : vLLM et LocalAI écouteraient sinon
+    sur toutes les interfaces. Ollama garde celle de son service. `cle` dit
+    que le moteur est protégé : sa clé est exportée depuis `FICHIER_CLE`, et
+    les tests de complétion présentent `FICHIER_ENTETE`.
     """
     contexte = contexte_utile(modele)
     reference = modele.reference[moteur.cle]
@@ -923,6 +1092,7 @@ def _service(
         lance = (
             f"llama serve -hf {shlex.quote(reference)}"
             f" --port {port} --ctx-size {contexte} --jinja"
+            + _ecoute(moteur, ecoute, port)
         )
         repli = lance.replace("llama serve", "llama-server", 1)
         interne = shlex.quote(f"{lance} || {repli}")
@@ -930,10 +1100,14 @@ def _service(
             "sh -c "
             + shlex.quote(
                 moteur.prefixe
+                + _exporte_cle(moteur, cle)
                 + f"nohup sh -c {interne}"
                 + ' >"$HOME/.apertus-llamacpp.log" 2>&1 & sleep 3'
             ),
-            f"curl -fsS http://127.0.0.1:{port}/health >/dev/null",
+            "sh -c "
+            + shlex.quote(
+                f"{_curl(cle)} -fsS http://127.0.0.1:{port}/health >/dev/null"
+            ),
         )
     if moteur.cle == "mlx":
         # Aucun plafond de contexte à passer : MLX n'alloue pas son cache
@@ -951,6 +1125,7 @@ def _service(
                     else shlex.quote(reference)
                 )
                 + f" --port {port}"
+                + _ecoute(moteur, ecoute, port)
                 + ' >"$HOME/.apertus-mlx.log" 2>&1 & sleep 5'
             ),
             f"curl -fsS http://127.0.0.1:{port}{moteur.chemin}/models >/dev/null",
@@ -964,15 +1139,17 @@ def _service(
         return (
             "sh -c "
             + shlex.quote(
-                f"if c=$({_catalogue(moteur, moteur.port)}); then "
+                f"if c=$({_catalogue(moteur, moteur.port, cle)}); then "
                 f'echo "{MARQUE_PORT_PRIS}: {moteur.port}, not {reference}"; '
                 'printf "%s\\n" "$c" | head -c 2000; echo; exit 1; fi; '
-                f"nohup local-ai run {shlex.quote(reference)}"
-                ' >"$HOME/.apertus-localai.log" 2>&1 & sleep 3'
+                + _exporte_cle(moteur, cle)
+                + f"nohup local-ai run {shlex.quote(reference)}"
+                + _ecoute(moteur, ecoute, moteur.port)
+                + ' >"$HOME/.apertus-localai.log" 2>&1 & sleep 3'
             ),
-            _pret_localai(moteur),
+            "sh -c " + shlex.quote(_pret_localai(moteur, cle)),
         )
-    return _service_vllm(moteur, modele, port, gpu)
+    return _service_vllm(moteur, modele, port, gpu, ecoute, cle)
 
 
 # Nombre de sondes d'attente et délai entre deux, pour un moteur qui tire le
@@ -988,17 +1165,19 @@ ATTENTE_SONDES = 120
 ATTENTE_DELAI = 5
 
 
-def _pret_localai(moteur: Moteur) -> str:
+def _pret_localai(moteur: Moteur, cle: bool = False) -> str:
     """Le test qui répond 0 quand LocalAI lui-même écoute sur son port.
 
     « /readyz » est propre à LocalAI : llama.cpp, MLX et vLLM ne servent pas
     ce chemin, si bien qu'un autre serveur sur le même port ne passe pas pour
     lui.
     """
-    return f"curl -fsS http://127.0.0.1:{moteur.port}/readyz >/dev/null 2>&1"
+    return f"{_curl(cle)} -fsS http://127.0.0.1:{moteur.port}/readyz >/dev/null 2>&1"
 
 
-def _tirer(moteur: Moteur, modele: Modele, port: int) -> tuple[str, str]:
+def _tirer(
+    moteur: Moteur, modele: Modele, port: int, cle: bool = False
+) -> tuple[str, str]:
     """La commande qui rapatrie les poids, et son test de complétion.
 
     Seul Ollama sépare le téléchargement du service. Les trois autres tirent
@@ -1044,11 +1223,11 @@ def _tirer(moteur: Moteur, modele: Modele, port: int) -> tuple[str, str]:
             ),
         )
     if moteur.cle == "vllm":
-        return _tirer_vllm(moteur, modele, port)
+        return _tirer_vllm(moteur, modele, port, cle)
     if moteur.cle == "localai":
-        return _tirer_localai(moteur, modele)
+        return _tirer_localai(moteur, modele, cle)
     atteste = (
-        f"curl -fsS http://127.0.0.1:{port}{moteur.chemin}/models"
+        f"{_curl(cle)} -fsS http://127.0.0.1:{port}{moteur.chemin}/models"
         " 2>/dev/null | grep -qi apertus"
     )
     attente = (
@@ -1058,7 +1237,9 @@ def _tirer(moteur: Moteur, modele: Modele, port: int) -> tuple[str, str]:
     return ("sh -c " + shlex.quote(attente), "sh -c " + shlex.quote(atteste))
 
 
-def _tirer_localai(moteur: Moteur, modele: Modele) -> tuple[str, str]:
+def _tirer_localai(
+    moteur: Moteur, modele: Modele, cle: bool = False
+) -> tuple[str, str]:
     """L'attente de LocalAI, qui n'atteste que LocalAI.
 
     Un catalogue qui annonce Apertus ne suffit pas : llama.cpp ou MLX
@@ -1068,12 +1249,12 @@ def _tirer_localai(moteur: Moteur, modele: Modele) -> tuple[str, str]:
     `MARQUE_PORT_PRIS` au lieu de patienter dix minutes.
     """
     reference = modele.reference[moteur.cle]
-    pret = _pret_localai(moteur)
-    annonce = f"{_catalogue(moteur, moteur.port)} | grep -qi apertus"
+    pret = _pret_localai(moteur, cle)
+    annonce = f"{_catalogue(moteur, moteur.port, cle)} | grep -qi apertus"
     attente = (
         f"for _ in $(seq 1 {ATTENTE_SONDES}); do "
         f"if {pret}; then {annonce} && exit 0; "
-        f"elif c=$({_catalogue(moteur, moteur.port)}); then "
+        f"elif c=$({_catalogue(moteur, moteur.port, cle)}); then "
         f'echo "{MARQUE_PORT_PRIS}: {moteur.port}, not {reference}"; '
         'printf "%s\\n" "$c" | head -c 2000; echo; exit 2; fi; '
         f"sleep {ATTENTE_DELAI}; done; exit 1"
@@ -1084,7 +1265,9 @@ def _tirer_localai(moteur: Moteur, modele: Modele) -> tuple[str, str]:
     )
 
 
-def _tirer_vllm(moteur: Moteur, modele: Modele, port: int) -> tuple[str, str]:
+def _tirer_vllm(
+    moteur: Moteur, modele: Modele, port: int, cle: bool = False
+) -> tuple[str, str]:
     """L'attente de vLLM, qui exige la référence EXACTE et s'arrête tôt.
 
     vLLM n'ouvre son port qu'une fois le modèle chargé : un catalogue qui
@@ -1101,7 +1284,7 @@ def _tirer_vllm(moteur: Moteur, modele: Modele, port: int) -> tuple[str, str]:
     attente = (
         f"m={shlex.quote(motif)}; r={cite}; "
         f"for _ in $(seq 1 {ATTENTE_SONDES}); do "
-        f"if c=$({_catalogue(moteur, port)}); then "
+        f"if c=$({_catalogue(moteur, port, cle)}); then "
         'printf "%s" "$c" | grep -qF "$r" && exit 0; '
         f'echo "{MARQUE_PORT_PRIS}: {port}, not {reference}"; '
         'printf "%s\\n" "$c" | head -c 2000; echo; exit 2; fi; '
@@ -1113,7 +1296,7 @@ def _tirer_vllm(moteur: Moteur, modele: Modele, port: int) -> tuple[str, str]:
     )
     return (
         "sh -c " + shlex.quote(attente),
-        "sh -c " + shlex.quote(_sert_exactement(moteur, reference, port)),
+        "sh -c " + shlex.quote(_sert_exactement(moteur, reference, port, cle)),
     )
 
 
@@ -1171,6 +1354,8 @@ def etapes(
     cible: dict,
     port: int | None = None,
     gpu: float | None = None,
+    ecoute: str = ECOUTE_LOCALE,
+    cle: bool = False,
 ) -> list[Etape]:
     """Les étapes ordonnées d'une installation, prêtes à lancer.
 
@@ -1179,14 +1364,23 @@ def etapes(
     que `sonde_port` a retenu sur la cible ; absent, le port par défaut du
     moteur. `gpu` est la part de mémoire GPU que vLLM peut réserver, lue par
     `fraction_gpu` ; les autres moteurs l'ignorent.
+
+    `ecoute` est l'adresse où le moteur écoute, la boucle locale par
+    défaut ; un moteur sans option d'écoute l'ignore. `cle` dit que le
+    moteur est protégé par une clé d'API, déjà posée sur la cible par
+    `pose_cle` : l'étape `cle` vérifie sa présence avant le service, et
+    toute sonde du moteur la présente. Un moteur sans variable de clé
+    l'ignore.
     """
     moteur = MOTEURS[moteur_cle]
     modele = MODELES[modele_cle]
     reference = modele.reference[moteur.cle]
     requis = place_requise(modele, moteur.cle)
     port = port_effectif(moteur_cle, port)
-    service_cmd, service_fait = _service(moteur, modele, port, gpu)
-    tirer_cmd, tirer_fait = _tirer(moteur, modele, port)
+    cle = bool(cle and moteur.variable_cle)
+    ecoute = ecoute_lue(ecoute)
+    service_cmd, service_fait = _service(moteur, modele, port, gpu, ecoute, cle)
+    tirer_cmd, tirer_fait = _tirer(moteur, modele, port, cle)
     racine = f"http://127.0.0.1:{port}{moteur.chemin}"
 
     brutes = [
@@ -1249,19 +1443,33 @@ def etapes(
             # découvre pour quelques octets plutôt que pour plusieurs Go.
             commande=moteur.version_test,
         ),
+    ]
+    if cle:
+        brutes.append(
+            Etape(
+                cle="cle",
+                label="Check the API key",
+                commande="sh -c "
+                + shlex.quote(
+                    f"test -s {sous_le_compte(FICHIER_CLE)}"
+                    f" && test -s {sous_le_compte(FICHIER_ENTETE)}"
+                ),
+            )
+        )
+    brutes += [
         *_service_et_modele(
             moteur, modele, service_cmd, service_fait, tirer_cmd, tirer_fait
         ),
         Etape(
             cle="ecouter",
             label="Check it listens",
-            commande=f"curl -fsS {racine}/models >/dev/null",
+            commande=f"{_curl(cle)} -fsS {racine}/models >/dev/null",
         ),
         Etape(
             cle="repondre",
             label="Check it answers",
             commande=(
-                f"curl -fsS {racine}/chat/completions "
+                f"{_curl(cle)} -fsS {racine}/chat/completions "
                 "-H 'Content-Type: application/json' -d "
                 + shlex.quote(
                     '{"model": "%s", "max_tokens": 8, "messages": '
@@ -1290,6 +1498,7 @@ def desinstaller(
     port: int | None = None,
     reference: str | None = None,
     service_lance: bool = False,
+    cle: bool = False,
 ) -> list[Etape]:
     """Les étapes qui défont l'installation, chacune sortant 0 quand ce
     qu'elle retire n'est plus là.
@@ -1320,6 +1529,9 @@ def desinstaller(
 
     Le moteur lui-même n'est jamais retiré. Il sert peut-être d'autres
     modèles, et un menu qui désinstalle plus que ce qu'il a posé surprend.
+
+    `cle` dit que l'installation a posé une clé d'API : ses deux fichiers
+    sont retirés après l'arrêt du serveur qui les lisait.
     """
     moteur = MOTEURS[moteur_cle]
     reference = reference or MODELES[modele_cle].reference[moteur.cle]
@@ -1356,6 +1568,14 @@ def desinstaller(
                 "arret",
                 "Stop the service",
                 f"pkill {DU_COMPTE} -f -- {shlex.quote(motif)}; test $? -le 1",
+            )
+        )
+    if cle:
+        gestes.append(
+            (
+                "cle",
+                "Remove the API key",
+                f"rm -f {sous_le_compte(FICHIER_CLE)} {sous_le_compte(FICHIER_ENTETE)}",
             )
         )
     return [
@@ -1452,7 +1672,10 @@ def a_pose(etat: dict) -> bool:
         return False
     if etat.get("fin") or etat.get("service_lance"):
         return True
-    cles = [e.cle for e in etapes(moteur, modele, {"kind": "local"})]
+    cles = [
+        e.cle
+        for e in etapes(moteur, modele, {"kind": "local"}, cle=bool(etat.get("cle")))
+    ]
     echouee = etat.get("etape_echouee")
     if echouee in cles:
         atteinte = cles.index(echouee)

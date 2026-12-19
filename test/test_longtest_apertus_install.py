@@ -120,6 +120,15 @@ class SansRienLancer(AvecMaison):
         )
         self.assertIn("--gpu-memory-utilization 0.5", sortie)
 
+    def test_l_ecoute_suit_le_drapeau_et_reste_locale_par_defaut(self):
+        _code, sortie = _muet(ai.principal, ["--dry-run", "--moteur", "vllm"])
+        self.assertIn("--host 127.0.0.1", sortie)
+        self.assertNotIn("0.0.0.0", sortie)
+        _code, sortie = _muet(
+            ai.principal, ["--dry-run", "--moteur", "vllm", "--ecoute", "reseau"]
+        )
+        self.assertIn("--host 0.0.0.0", sortie)
+
     def test_une_part_gpu_hors_bornes_est_une_erreur_d_usage(self):
         with mock.patch("sys.stderr", new_callable=io.StringIO):
             with self.assertRaises(SystemExit) as fin:

@@ -57,7 +57,8 @@ installation that works today works the same in five years, offline.
 what makes the CLI's assistant usable on real work: an ERP question carries
 the data it is about — a customer name, an amount, a database name. Sent to a
 hosted model, that data leaves. Served by an engine listening on `127.0.0.1`,
-it never leaves the machine that already holds it.
+it never leaves the machine that already holds it — which is where the menu
+makes every engine listen unless you choose the network at install time.
 
 This is the same reasoning that runs through the rest of the assistant: the
 repository's rule is that an address, a host name or a database name never
@@ -424,6 +425,37 @@ never taken for it. Looking for our own server only ever looks at the
 processes of your account: on a shared host, another user's server with the
 same command line is not yours.
 
+**Where the engine listens.** Before the plan, a new install asks:
+
+```text
+Listen on:
+  [1] 🏠 This machine only (127.0.0.1)
+  [2] 🌐 Whole network (0.0.0.0)
+```
+
+The default is your last answer, kept as the `apertus_listen` preference
+(`loopback` or `network`), and the answer is recorded with the target in the
+install journal, so a resume rebuilds the same steps. Every engine that takes
+an address on its command line receives it — `--host` for vLLM, llama.cpp and
+MLX, `--address` for LocalAI — so none of them falls back to its own default,
+which for vLLM and LocalAI is every interface. Ollama keeps the address of its
+own service, `127.0.0.1`, and is not asked.
+
+The network serves the model to every machine that reaches the target, and
+the menu says so. vLLM, llama.cpp and LocalAI then offer to protect it with a
+**generated API key**, kept in your KeePass vault under `Apertus <target>` in
+an `Apertus` group — the same place the chat reads the key of any protected
+server. After the plan's yes, the key goes into the vault, then onto the
+target through the connection's standard input, into `~/.apertus-key` and
+`~/.apertus-key.header`, both `0600`. The engine reads it from its environment
+(`VLLM_API_KEY`, `LLAMA_API_KEY`, `LOCALAI_API_KEY`) and every probe of the
+plan sends the header file with `curl -H @file`: the key never appears on a
+command line, which every account of the machine can read. A `cle` step checks
+that both files are there before the service starts, and the service refuses
+to start without them rather than serve unprotected. With no vault configured,
+or one that does not open, the key cannot be kept for the chat: the engine
+stays on `127.0.0.1`. MLX has no API key: on the network, nothing protects it.
+
 **If a step fails**, the run stops there, prints the step, its exit code and
 the tail of its output, and records the progress. Coming back into **[5]**
 then opens the resume screen instead of starting over. Closing the full-screen
@@ -462,7 +494,31 @@ over.
 
 **[6] Check and keep the server** probes the engine and, if it answers, offers
 to keep it as the assistant's server — after which `Assistant › IA › LLM` talks to
-it like any other.
+it like any other. On a remote target the probe runs **on the target**, over
+the install's ssh connection: an engine listening on its own `127.0.0.1` does
+not answer from here, and calling it absent would be wrong.
+
+To keep it, and to chat with it through **[7]**, the menu has to reach it from
+here. An engine on the network is reached at its target's address; when that
+address does not answer from here — a firewall on the target, a target reached
+only through a jump host — it goes through the tunnel below, since an engine
+on every interface also listens on its own loopback. One on the
+target's loopback is reached through an **SSH tunnel**: a `LocalForward` that
+`~/.ssh/config` already declares for that alias towards the engine's port is
+used, and mounted after a yes if it does not answer. Otherwise the menu picks a
+free local port, starting from the engine's own and skipping one a local
+engine already holds, and asks before adding
+`LocalForward 127.0.0.1:<local> 127.0.0.1:<port>` to the alias's `Host`
+block — the file is replaced in one go, and an alias declared by a pattern or
+in an included file is left alone. A declared tunnel outlives the session and
+the server search of `Assistant › IA › LLM` finds it again; a target that is
+not an alias, or a declaration you decline, gets a tunnel for this session
+only, after a yes. A session tunnel serves Chat but the server is not kept:
+the entry would outlive the tunnel and point at a free local port that any
+process could take, and be sent the key. Only a declared tunnel makes it
+durable. The server is kept at the tunnel's local end, but its
+hosting class is the target's, so a remote machine is never filed as this one.
+A protected server is kept with its vault reference, `kdbx:Apertus <target>`.
 
 **[8] Uninstall** undoes what the journal records for that target, whatever
 the menu now shows; it does **not** remove the engine, which may well be
@@ -481,6 +537,9 @@ at which machine you are emptying.
   running. **The weights stay** in the engine's cache — the Hugging Face cache,
   llama.cpp's own, or `~/.apertus-mlx` for a 70B converted for MLX — where
   other models may share them; remove them by hand to get the space back.
+- An install protected by a key also loses `~/.apertus-key` and
+  `~/.apertus-key.header` on the target; the vault entry stays, and a new
+  install of that target reuses it.
 
 The reference is the one the journal records as launched, not the
 catalogue's: a build the catalogue has since replaced is still the one
@@ -529,8 +588,10 @@ quantized build for the 8B and the 70B, the full weights for a Mini.
 `GET /v1/models` on the running engine always tells you which string it
 accepts.
 
-No API key is required on a local engine. If a client library demands one, any
-non-empty string does.
+No API key is required on an engine installed without one. If a client
+library demands one, any non-empty string does. An engine protected at install
+time wants `Authorization: Bearer <key>`, the key being the vault entry
+`Apertus <target>`.
 
 ## 8. What is NOT official
 

@@ -2517,6 +2517,55 @@ class TODO(
         flush()
         return "".join(out)
 
+    @staticmethod
+    def _ssh_config_add_line(content, name, line):
+        """`content` avec `line` ajoutée au bloc « Host » qui nomme `name`.
+
+        Rend None quand aucun bloc ne nomme `name` en toutes lettres : un
+        alias déclaré par un motif, ou dans un fichier inclus, n'a pas de
+        bloc ici où écrire, et en créer un changerait la façon dont ssh le
+        résout. Le premier bloc qui le nomme reçoit la ligne, comme ssh lit
+        la première valeur d'un mot-clé. Une ligne déjà présente, à la casse
+        et aux espaces près, rend `content` tel quel.
+
+        La ligne se place après le dernier réglage du bloc, avec son
+        indentation, et avant sa queue de lignes vides et de commentaires,
+        qui précède le plus souvent le bloc SUIVANT.
+        """
+        lignes = content.splitlines(keepends=True)
+        debut = None
+        for rang, texte in enumerate(lignes):
+            if re.match(r"^[ \t]*Host[ \t]+", texte, re.I):
+                if debut is not None:
+                    fin = rang
+                    break
+                if name in texte.split()[1:]:
+                    debut = rang
+            elif re.match(r"^[ \t]*Match[ \t]+", texte, re.I) and debut is not None:
+                fin = rang
+                break
+        else:
+            fin = len(lignes)
+        if debut is None:
+            return None
+        voulu = " ".join(line.split()).lower()
+        for texte in lignes[debut + 1 : fin]:
+            if " ".join(texte.split()).lower() == voulu:
+                return content
+        dernier = debut
+        for rang in range(debut + 1, fin):
+            texte = lignes[rang].strip()
+            if texte and not texte.startswith("#"):
+                dernier = rang
+        marge = "    "
+        if dernier > debut:
+            modele = lignes[dernier]
+            marge = modele[: len(modele) - len(modele.lstrip())]
+        if not lignes[dernier].endswith("\n"):
+            lignes[dernier] += "\n"
+        lignes.insert(dernier + 1, f"{marge}{line}\n")
+        return "".join(lignes)
+
     def _write_ssh_config_entry(
         self,
         host,
