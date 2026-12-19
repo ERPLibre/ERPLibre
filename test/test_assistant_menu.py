@@ -1906,6 +1906,194 @@ class LaSuppressionDUnServeurNEnRetireQuUn(unittest.TestCase):
         self.assertIn("198.51.100.1:8080", rendu)
 
 
+class LaCleOpenAINeVaQuAOpenAI(unittest.TestCase):
+    """Un `kdbx` nu ne vaut la clé OpenAI que pour api.openai.com.
+
+    Une fiche éditée ou copiée qui le porte pour un autre hôte recevait la
+    clé du coffre, en conversation comme dans l'environnement d'Aider.
+    """
+
+    def _cle(self, host):
+        from script.todo.assistant import servers as llm
+        from script.todo.todo import TODO
+
+        serveur = llm.Server(
+            handle="server-1",
+            label="fiche",
+            host=host,
+            port=443,
+            software="openai",
+            model="m",
+            hosting="global",
+            secret_ref="kdbx",
+        )
+        todo = TODO()
+        with patch.object(todo_module.TODO, "_llm_openai_key", lambda s: "cle-coffre"):
+            return todo._llm_server_key(serveur)
+
+    def test_un_autre_hote_ne_recoit_rien(self):
+        for host in ("198.51.100.9", "cinabre.invalid", "api.openai.com.invalid"):
+            with self.subTest(host):
+                self.assertEqual("", self._cle(host))
+
+    def test_api_openai_com_recoit_la_cle_sans_casse_ni_point_final(self):
+        for host in ("api.openai.com", "API.OpenAI.com."):
+            with self.subTest(host):
+                self.assertEqual("cle-coffre", self._cle(host))
+
+    def test_le_repli_distant_recoit_la_cle(self):
+        from script.todo.assistant_menu import REPLI_OPENAI
+        from script.todo.todo import TODO
+
+        with patch.object(todo_module.TODO, "_llm_openai_key", lambda s: "cle-coffre"):
+            self.assertEqual("cle-coffre", TODO()._llm_server_key(REPLI_OPENAI))
+
+
+class LaPoigneeDuServeurEnUsageSuitSaFiche(unittest.TestCase):
+    """Les poignées se rattribuent par le rang ; le serveur en usage suit sa
+    FICHE, pas son ancien rang.
+
+    Après le retrait d'une fiche d'avant, la poignée du serveur en usage
+    désignait une autre fiche : la marque « en usage » tombait sur la
+    mauvaise ligne, et `/model` réécrivait la mauvaise entrée.
+    """
+
+    def _registre(self):
+        return [
+            {
+                "label": f"fiche-{rang}",
+                "host": "198.51.100.5",
+                "port": 11434,
+                "software": "ollama",
+                "model": f"modele-{rang}",
+                "hosting": "lan",
+                "secret_ref": "",
+            }
+            for rang in (1, 2, 3)
+        ]
+
+    def _todo(self):
+        from script.todo.assistant import servers as llm
+        from script.todo.todo import TODO
+
+        self.registre = self._registre()
+        todo = TODO()
+        todo._llm_session = None
+        todo._llm_get_config = lambda keys: [dict(e) for e in self.registre]
+
+        def ecrire(keys, valeur):
+            self.registre = [dict(e) for e in valeur]
+
+        todo._llm_set_config = ecrire
+        connus = llm.load(get_config=todo._llm_get_config)
+        todo._llm_state()["serveur"] = connus[2]
+        return todo, connus
+
+    def test_retirer_une_fiche_d_avant_recale_la_poignee(self):
+        todo, connus = self._todo()
+        with (
+            patch("click.prompt", side_effect=["1", "fiche-1"]),
+            patch("builtins.print"),
+        ):
+            todo._llm_delete_server(connus)
+        courant = todo._llm_state()["serveur"]
+        self.assertEqual("modele-3", courant.model)
+        self.assertEqual("server-2", courant.handle)
+
+    def test_model_reecrit_la_fiche_en_usage_et_pas_sa_voisine(self):
+        from dataclasses import replace
+
+        todo, connus = self._todo()
+        with (
+            patch("click.prompt", side_effect=["1", "fiche-1"]),
+            patch("builtins.print"),
+        ):
+            todo._llm_delete_server(connus)
+        courant = todo._llm_state()["serveur"]
+        todo._llm_remember_model(replace(courant, model="modele-neuf"))
+        self.assertEqual(
+            ["modele-2", "modele-neuf"], [e["model"] for e in self.registre]
+        )
+
+    def test_la_marque_en_usage_tombe_sur_la_bonne_ligne(self):
+        todo, connus = self._todo()
+        with (
+            patch("click.prompt", side_effect=["1", "fiche-1"]),
+            patch("builtins.print"),
+        ):
+            todo._llm_delete_server(connus)
+        # Le recalage est neutralisé : la marque seule doit tenir.
+        todo._llm_state()["serveur"] = connus[2]
+        vu = []
+
+        def prompt(texte, *a, **kw):
+            vu.append(texte)
+            return "0"
+
+        with (
+            patch("click.prompt", prompt),
+            patch.object(todo_module.TODO, "_llm_loaded", lambda self, c: {}),
+            patch("script.todo.todo_telemetry.record"),
+            patch("builtins.print"),
+        ):
+            todo._llm_servers()
+        marquees = [ligne for ligne in vu[0].splitlines() if t("in use") in ligne]
+        self.assertEqual(1, len(marquees), vu[0])
+        self.assertIn("fiche-3", marquees[0])
+
+    def _marquees(self, todo):
+        vu = []
+
+        def prompt(texte, *a, **kw):
+            vu.append(texte)
+            return "0"
+
+        with (
+            patch("click.prompt", prompt),
+            patch.object(todo_module.TODO, "_llm_loaded", lambda self, c: {}),
+            patch("script.todo.todo_telemetry.record"),
+            patch("builtins.print"),
+        ):
+            todo._llm_servers()
+        return [ligne for ligne in vu[0].splitlines() if t("in use") in ligne]
+
+    def test_un_autre_modele_en_usage_garde_la_marque_de_sa_fiche(self):
+        """Une séance reprise sur son propre modèle tient un serveur dont le
+        modèle n'est pas celui de sa fiche : la fiche reste marquée."""
+        from dataclasses import replace
+
+        todo, connus = self._todo()
+        todo._llm_state()["serveur"] = replace(connus[2], model="modele-ancien")
+        marquees = self._marquees(todo)
+        self.assertEqual(1, len(marquees), marquees)
+        self.assertIn("fiche-3", marquees[0])
+
+    def test_un_autre_modele_en_usage_suit_sa_fiche_au_retrait(self):
+        from dataclasses import replace
+
+        todo, connus = self._todo()
+        todo._llm_state()["serveur"] = replace(connus[2], model="modele-ancien")
+        with (
+            patch("click.prompt", side_effect=["1", "fiche-1"]),
+            patch("builtins.print"),
+        ):
+            todo._llm_delete_server(connus)
+        courant = todo._llm_state()["serveur"]
+        self.assertEqual(("server-2", "modele-ancien"), (courant.handle, courant.model))
+
+    def test_retirer_sa_fiche_retire_un_autre_modele_en_usage(self):
+        from dataclasses import replace
+
+        todo, connus = self._todo()
+        todo._llm_state()["serveur"] = replace(connus[2], model="modele-ancien")
+        with (
+            patch("click.prompt", side_effect=["3", "fiche-3"]),
+            patch("builtins.print"),
+        ):
+            todo._llm_delete_server(connus)
+        self.assertIsNone(todo._llm_state()["serveur"])
+
+
 class LaPurgeDesServeursMuets(unittest.TestCase):
     """Assistant › IA › LLM › Serveurs › Purger les serveurs injoignables.
 
@@ -5105,15 +5293,18 @@ class AiderSousAgents(unittest.TestCase):
         self.assertEqual([], lances)
 
     def test_chaque_serveur_recoit_sa_propre_cle_et_jamais_une_autre(self):
-        for reference, attendue in (
-            ("kdbx:jeton-du-lan", "cle-du-serveur"),
-            ("kdbx", "cle-openai"),
-            ("", "sans-cle"),
+        # Le `kdbx` nu ne vaut la clé OpenAI que pour api.openai.com.
+        for reference, hote, attendue in (
+            ("kdbx:jeton-du-lan", None, "cle-du-serveur"),
+            ("kdbx", None, "sans-cle"),
+            ("kdbx", "api.openai.com", "cle-openai"),
+            ("", None, "sans-cle"),
         ):
-            with self.subTest(reference=reference):
-                lances, _ = self._lancer(
-                    "_aider_lancer", self._serveur(secret_ref=reference)
-                )
+            with self.subTest(reference=reference, hote=hote):
+                changes = {"secret_ref": reference}
+                if hote:
+                    changes["host"] = hote
+                lances, _ = self._lancer("_aider_lancer", self._serveur(**changes))
                 self.assertEqual(attendue, lances[0][1]["OPENAI_API_KEY"])
 
     def test_un_tiers_se_retape_a_chaque_lancement(self):

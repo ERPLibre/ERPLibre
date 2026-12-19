@@ -1045,14 +1045,25 @@ class AssistantMenuMixin:
         la clé OpenAI pour le repli `kdbx` nu d'api.openai.com, sinon aucune.
 
         Jamais la clé d'un autre serveur : un serveur protégé qui recevait la
-        clé OpenAI la refusait, et l'apprenait au passage.
+        clé OpenAI la refusait, et l'apprenait au passage. Le `kdbx` nu ne
+        vaut la clé OpenAI que pour api.openai.com lui-même : une fiche
+        éditée ou copiée qui le porte pour un autre hôte ne reçoit rien.
         """
         reference = (serveur.secret_ref or "").strip()
         if reference.startswith("kdbx:"):
             return self._llm_server_token(serveur)
-        if reference == "kdbx":
+        if reference == "kdbx" and self._llm_est_openai(serveur):
             return self._llm_openai_key()
         return ""
+
+    @staticmethod
+    def _llm_est_openai(serveur):
+        """Vrai pour le repli distant ou un serveur dont l'hôte est
+        api.openai.com, sans casse ni point final."""
+        if serveur is REPLI_OPENAI:
+            return True
+        hote = (serveur.host or "").strip().lower().rstrip(".")
+        return hote == REPLI_OPENAI.host
 
     def _aider_oui(self, question):
         """Un oui explicite ; Entrée, Ctrl+C et tout le reste valent non."""
@@ -1480,12 +1491,9 @@ class AssistantMenuMixin:
             state = self._llm_state()
             charges = self._llm_loaded(connus)
             choices = []
+            en_usage = self._llm_fiche_en_usage(connus, state["serveur"])
             for serveur in connus:
-                marque = (
-                    f"  ({t('in use')})"
-                    if state["serveur"] and state["serveur"].handle == serveur.handle
-                    else ""
-                )
+                marque = f"  ({t('in use')})" if serveur is en_usage else ""
                 sert = charges.get((serveur.host, serveur.port))
                 if sert == ():
                     marque += f"  ({MARQUE['no']} {t('no model loaded')})"
@@ -1578,6 +1586,30 @@ class AssistantMenuMixin:
             set_config=self._llm_set_config,
         )
         print(f"✅ {label}")
+
+    @staticmethod
+    def _llm_fiche_en_usage(connus, courant):
+        """La fiche de `connus` qui est le serveur en usage, ou `None`.
+
+        L'identité exacte d'abord. Le modèle en usage peut ensuite différer
+        de celui de sa fiche — une séance reprise sur son propre modèle, un
+        modèle résolu à l'ouverture — et la fiche se reconnaît alors à son
+        hôte, son port et son logiciel. La poignée ne fait que départager
+        deux fiches de ce même trio : elle se rattribue par le rang, et
+        seule elle désignerait une autre fiche dès qu'une fiche d'avant part.
+        """
+        if courant is None:
+            return None
+        cle = llm_servers.identity(courant)
+        exacte = next((c for c in connus if llm_servers.identity(c) == cle), None)
+        if exacte is not None:
+            return exacte
+        lieu = cle[:3]
+        memes = [c for c in connus if llm_servers.identity(c)[:3] == lieu]
+        return next(
+            (c for c in memes if c.handle == courant.handle),
+            memes[0] if memes else None,
+        )
 
     @staticmethod
     def _llm_already_known(connus, serveur):
@@ -1690,6 +1722,7 @@ class AssistantMenuMixin:
             or llm_servers.identity(courant) in perimes_ids
         ):
             state["serveur"] = None
+        self._llm_recaler_courant(self._llm_fiche_en_usage(connus, courant))
         print(f"✅ {t('Servers removed: %s') % retires}")
 
     def _llm_catalogues(self, couples):
@@ -1766,13 +1799,40 @@ class AssistantMenuMixin:
             llm_servers.assign_handles(restants),
             set_config=self._llm_set_config,
         )
+        # Le serveur en usage ne tombe que si C'EST la fiche retirée, lue
+        # par `_llm_fiche_en_usage` dans la liste d'avant le retrait. Une
+        # voisine au même hôte et port le laisse en place, sa poignée recalée.
+        state = self._llm_state()
+        fiche = self._llm_fiche_en_usage(connus, state.get("serveur"))
+        if fiche is cible:
+            state["serveur"] = None
+        self._llm_recaler_courant(fiche)
+
+    def _llm_recaler_courant(self, fiche):
+        """Redonner au serveur en usage la poignée que le registre lui donne
+        MAINTENANT.
+
+        Les poignées se rattribuent par le rang : après un retrait, celle du
+        serveur en usage peut désigner une autre fiche, que `/model`
+        réécrirait alors à sa place. `fiche` est l'entrée qu'il était dans
+        le registre AVANT le retrait, lue par `_llm_fiche_en_usage` tant
+        que sa poignée la désignait encore ; elle est retrouvée par son
+        identité exacte. Sans fiche, ou si elle est partie, le serveur perd
+        une poignée qui ne le désigne plus.
+        """
         state = self._llm_state()
         courant = state.get("serveur")
-        if courant is not None and (courant.host, courant.port) == (
-            cible.host,
-            cible.port,
-        ):
-            state["serveur"] = None
+        if courant is None:
+            return
+        connus = llm_servers.load(get_config=self._llm_get_config)
+        meme = None
+        if fiche is not None:
+            cle = llm_servers.identity(fiche)
+            meme = next((c for c in connus if llm_servers.identity(c) == cle), None)
+        if meme is not None:
+            state["serveur"] = replace(courant, handle=meme.handle)
+        elif any(c.handle == courant.handle for c in connus):
+            state["serveur"] = replace(courant, handle=llm_servers.UNASSIGNED_HANDLE)
 
     def _llm_search(self):
         """Où chercher un serveur.
