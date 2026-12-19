@@ -877,7 +877,9 @@ class Balayage(unittest.TestCase):
             patch.object(
                 todo,
                 "_llm_keep",
-                side_effect=lambda trouves, tunnels=(): gardes.append(trouves),
+                side_effect=lambda trouves, tunnels=(), declares=(): gardes.append(
+                    trouves
+                ),
             ),
             redirect_stdout(sortie),
         ):
@@ -2239,6 +2241,96 @@ class LeRegistreNeSeRemplitPasDeDoublons(unittest.TestCase):
             [("198.51.100.7", 11434), ("198.51.100.8", 8080)],
             [(e["host"], e["port"]) for e in self.ecrits["v"]],
         )
+
+    def test_un_serveur_derriere_un_tunnel_se_classe_par_son_relais(self):
+        """L'adresse locale d'un tunnel est la boucle locale ; ce qui y part
+        ressort chez le relais. Le classer « loopback » retirait la retape
+        d'un tiers et le refus de la porte de contexte."""
+        from script.todo.assistant.discover import Forward
+
+        tunnel = Forward(
+            alias="azurite.invalid",
+            bind="127.0.0.1",
+            local_port=49731,
+            host="127.0.0.1",
+            port=8000,
+            # Ni locale ni privée pour `ipaddress`, contrairement aux plages
+            # de documentation : c'est l'adresse d'un tiers.
+            relais="192.88.99.1",
+        )
+        todo = self._todo([])
+        with (
+            patch("click.prompt", return_value="o"),
+            patch("builtins.print"),
+        ):
+            todo._llm_keep(
+                [
+                    ("127.0.0.1", 49731, self._empreinte()),
+                    ("127.0.0.1", 11434, self._empreinte("x:1b")),
+                ],
+                declares=[tunnel],
+            )
+        self.assertEqual(
+            {49731: "global", 11434: "loopback"},
+            {e["port"]: e["hosting"] for e in self.ecrits["v"]},
+        )
+
+    @staticmethod
+    def _tunnel_vers_un_tiers(local_port=11434):
+        from script.todo.assistant.discover import Forward
+
+        return Forward(
+            alias="azurite.invalid",
+            bind="127.0.0.1",
+            local_port=local_port,
+            host="127.0.0.1",
+            port=11434,
+            relais="192.88.99.1",
+        )
+
+    def _courant_sans_registre(self, tunnels):
+        todo = self._todo([])
+        todo._llm_state()["tunnels"] = tunnels
+        sonde = [(11434, self._empreinte())]
+        with (
+            patch.object(todo_module.TODO, "_llm_probe_loopback", lambda _s: sonde),
+            patch.object(
+                todo_module.TODO,
+                "_llm_tunnels",
+                side_effect=AssertionError("aucun ssh -G pendant un affichage"),
+            ),
+        ):
+            return todo._llm_current()
+
+    def test_sans_registre_la_boucle_d_un_tunnel_lu_se_classe_par_lui(self):
+        """Le serveur offert par la boucle locale, quand le registre est vide,
+        est l'extrémité d'un tunnel déjà lu : il se classe par son relais."""
+        courant = self._courant_sans_registre([self._tunnel_vers_un_tiers()])
+        self.assertEqual("global", courant.hosting)
+
+    def test_sans_registre_ni_tunnels_lus_la_boucle_reste_locale(self):
+        self.assertEqual("loopback", self._courant_sans_registre(None).hosting)
+        autre = self._courant_sans_registre([self._tunnel_vers_un_tiers(49731)])
+        self.assertEqual("loopback", autre.hosting)
+
+    def test_l_ajout_a_la_main_d_une_extremite_de_tunnel(self):
+        from script.todo.assistant import fingerprint as llm_fp
+
+        todo = self._todo([])
+        reponses = ["127.0.0.1", "11434", "par le tunnel"]
+        with (
+            patch("click.prompt", side_effect=lambda *a, **kw: reponses.pop(0)),
+            patch.object(llm_fp, "collect", return_value={}),
+            patch.object(llm_fp, "identify", return_value=self._empreinte()),
+            patch.object(
+                todo_module.TODO,
+                "_llm_tunnels",
+                lambda _s: [self._tunnel_vers_un_tiers()],
+            ),
+            patch("builtins.print"),
+        ):
+            todo._llm_add_server()
+        self.assertEqual(["global"], [e["hosting"] for e in self.ecrits["v"]])
 
     def test_un_autre_modele_a_la_meme_adresse_reste_distinct(self):
         todo = self._todo([self.ENTREE])

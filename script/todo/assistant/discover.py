@@ -61,9 +61,9 @@ import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from concurrent.futures import TimeoutError as PoolTimeout
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
-from script.todo.assistant import fingerprint
+from script.todo.assistant import capabilities, fingerprint
 
 # La borne d'un numéro de port est un fait du protocole, et `servers` la
 # porte déjà pour la saisie à la main. L'importer plutôt que la réécrire
@@ -155,10 +155,29 @@ LOOPBACK = "127.0.0.1"
 # « Address already in use ».
 LOOPBACK6 = "::1"
 
+# Le mot-clé résolu qui nomme la machine que joint un alias. `ssh -G` le
+# remplit toujours, avec l'alias lui-même quand la configuration n'en
+# déclare aucun.
+SSH_HOSTNAME_KEY = "hostname"
+
 # Le mot-clé résolu qui déclare un tunnel local. `ssh -G` le rend une fois
 # par tunnel, en minuscules, et c'est pourquoi sa lecture exige un résolveur
 # qui garde les RÉPÉTITIONS : une valeur par mot-clé n'en montre qu'un.
 SSH_FORWARD_KEY = "localforward"
+
+# Les mots-clés résolus qui font passer une connexion par une autre machine
+# avant son `HostName`. `ProxyJump` nomme des sauts, séparés par des
+# virgules ; `ProxyCommand` lance une commande que rien ne sait lire. La
+# valeur « none » les désactive l'un comme l'autre.
+SSH_PROXYJUMP_KEY = "proxyjump"
+SSH_PROXYCOMMAND_KEY = "proxycommand"
+SSH_PROXY_NONE = "none"
+
+# Le nombre de sauts suivis au plus pour un même tunnel, sauts des sauts
+# compris. Au-delà, le chemin compte comme illisible : une chaîne plus
+# longue est rare, et une configuration qui boucle ne doit pas lancer un
+# `ssh -G` sans fin.
+SSH_SAUTS_MAX = 8
 
 # Les extrémités de liaison que ssh lie sur les DEUX familles d'adresses, et
 # qui se sondent donc par la boucle locale v4. Le champ vide est le port nu,
@@ -205,7 +224,14 @@ class Forward:
     existe pour contourner.
 
     `alias` est ce qui monte le tunnel, donc ce qu'une invite peut proposer
-    de lancer.
+    de lancer. `relais` est le `HostName` que `ssh -G` résout pour cet
+    alias : la machine où le tunnel débouche, celle qui reçoit le trafic
+    avant de le remettre à `host`. Vide quand la résolution ne l'a pas dit.
+
+    `sauts` sont les machines par où passe la connexion avant le relais
+    (`ProxyJump`, sauts des sauts compris), chacune par son `HostName`
+    résolu. `opaque` dit que le chemin compte une étape que rien ne lit : un
+    `ProxyCommand`, ou une chaîne de sauts plus longue que `SSH_SAUTS_MAX`.
     """
 
     alias: str
@@ -213,6 +239,9 @@ class Forward:
     local_port: int
     host: str
     port: int
+    relais: str = ""
+    sauts: tuple[str, ...] = ()
+    opaque: bool = False
 
 
 def _c_env():
@@ -470,6 +499,10 @@ def ssh_forwards(*, list_aliases=None, resolve_all=None) -> list[Forward]:
     `ssh` échouerait à le lier : le premier déclaré est retenu.
 
     L'ordre est celui des alias, puis celui des tunnels dans chaque alias.
+    Chaque tunnel porte en `relais` le `HostName` résolu de son alias, lu
+    dans la MÊME résolution : un sous-processus par alias, pas deux. Un alias
+    qui passe par des sauts en coûte un de plus par saut, pour lire le
+    `HostName` de chacun (`_ssh_chemin`).
     """
     if list_aliases is None or resolve_all is None:
         return []
@@ -486,10 +519,15 @@ def ssh_forwards(*, list_aliases=None, resolve_all=None) -> list[Forward]:
         if not _is_machine(alias) or alias in seen_aliases:
             continue
         seen_aliases.add(alias)
-        for value in _ssh_values(alias, resolve_all, SSH_FORWARD_KEY):
+        config = _ssh_resolved(alias, resolve_all)
+        relais = next(iter(_ssh_values(config, SSH_HOSTNAME_KEY)), "").strip()
+        valeurs = _ssh_values(config, SSH_FORWARD_KEY)
+        sauts, opaque = _ssh_chemin(config, resolve_all) if valeurs else ((), False)
+        for value in valeurs:
             forward = _forward(alias, value)
             if forward is None:
                 continue
+            forward = replace(forward, relais=relais, sauts=sauts, opaque=opaque)
             here = (forward.bind, forward.local_port)
             if here in taken:
                 continue
@@ -498,26 +536,128 @@ def ssh_forwards(*, list_aliases=None, resolve_all=None) -> list[Forward]:
     return found
 
 
-def _ssh_values(alias, resolve_all, key) -> list[str]:
-    """Les valeurs d'un mot-clé résolu, ou une liste vide.
+def _ssh_resolved(alias, resolve_all) -> dict:
+    """La configuration résolue d'un alias, ou un dictionnaire vide.
 
     Absorbe tout ce qu'un résolveur injecté peut rendre à la place d'un
-    dictionnaire de listes : lever, rendre None, rendre un type inattendu ou
-    ranger une chaîne nue là où une liste est attendue. Aucun n'est une
+    dictionnaire : lever, rendre None ou un type inattendu. Aucun n'est une
     raison d'empêcher les autres alias d'être lus.
     """
     try:
         config = resolve_all(alias)
     except Exception:
-        return []
-    if not isinstance(config, dict):
-        return []
+        return {}
+    return config if isinstance(config, dict) else {}
+
+
+def _ssh_values(config, key) -> list[str]:
+    """Les valeurs textuelles d'un mot-clé résolu, ou une liste vide.
+
+    Une chaîne nue rangée là où une liste est attendue compte pour une
+    valeur ; tout autre type ne compte pour rien.
+    """
     values = config.get(key)
     if isinstance(values, str):
         return [values]
     if not isinstance(values, (list, tuple)):
         return []
     return [one for one in values if isinstance(one, str)]
+
+
+def _ssh_chemin(config, resolve_all) -> tuple[tuple[str, ...], bool]:
+    """(sauts, opaque) : par où passe la connexion d'une configuration
+    résolue avant d'atteindre son `HostName`.
+
+    Chaque saut de `ProxyJump` est résolu à son tour par `resolve_all`, qui
+    donne son `HostName` et ses propres sauts ; les sauts sont rendus dans
+    l'ordre de lecture, sans doublon. `opaque` est vrai quand une étape ne se
+    lit pas : un `ProxyCommand` actif, ici ou chez un saut, ou plus de
+    `SSH_SAUTS_MAX` sauts à suivre.
+    """
+    opaque = _ssh_commande_active(config)
+    a_voir = _ssh_sauts(config)
+    vus: list[str] = []
+    sauts: list[str] = []
+    while a_voir:
+        nom = a_voir.pop(0)
+        if nom in vus:
+            continue
+        if len(vus) >= SSH_SAUTS_MAX:
+            opaque = True
+            break
+        vus.append(nom)
+        saut = _ssh_resolved(nom, resolve_all)
+        hote = next(iter(_ssh_values(saut, SSH_HOSTNAME_KEY)), "").strip() or nom
+        if hote not in sauts:
+            sauts.append(hote)
+        opaque = opaque or _ssh_commande_active(saut)
+        a_voir.extend(_ssh_sauts(saut))
+    return tuple(sauts), opaque
+
+
+def _ssh_commande_active(config) -> bool:
+    """Vrai si la configuration résolue lance un `ProxyCommand`."""
+    return any(
+        valeur.strip() and valeur.strip().lower() != SSH_PROXY_NONE
+        for valeur in _ssh_values(config, SSH_PROXYCOMMAND_KEY)
+    )
+
+
+def _ssh_sauts(config) -> list[str]:
+    """Les noms des sauts de `ProxyJump`, dans l'ordre. Fonction PURE.
+
+    Un saut s'écrit `[utilisateur@]hôte[:port]` ou en URI `ssh://` ; seul
+    l'hôte est gardé, sans crochets. « none » ne déclare aucun saut.
+    """
+    noms: list[str] = []
+    for valeur in _ssh_values(config, SSH_PROXYJUMP_KEY):
+        for brut in valeur.split(","):
+            saut = brut.strip()
+            if not saut or saut.lower() == SSH_PROXY_NONE:
+                continue
+            if saut.lower().startswith("ssh://"):
+                saut = saut[len("ssh://") :]
+            saut = saut.rpartition("@")[2]
+            if saut.startswith("["):
+                saut = saut[1:].partition("]")[0]
+            elif saut.count(":") == 1:
+                saut = saut.partition(":")[0]
+            if saut:
+                noms.append(saut)
+    return noms
+
+
+def hosting_du_tunnel(forward, *, resolve=None) -> str:
+    """La classe d'hébergement de ce que joint un tunnel : loopback, lan ou
+    global.
+
+    L'extrémité locale d'un tunnel est sur la boucle locale, et la classer
+    ferait passer pour local un trafic qui quitte la machine : ce qu'on y
+    envoie ressort chez `forward.relais`, puis va à `forward.host`. La classe
+    rendue est donc la PIRE des deux. `forward.host` ne compte pas quand il
+    désigne la boucle locale, qui est alors celle du relais lui-même.
+
+    Derrière des sauts (`forward.sauts`), le trafic les traverse avant le
+    relais, et le relais se résout depuis le dernier saut : chaque saut
+    entre donc dans la pire classe. Un chemin `opaque` rend `global`.
+
+    Un relais inconnu rend `global` : sans savoir où débouche le tunnel,
+    seule la lecture pessimiste ne présente jamais un tiers comme local. Un
+    nom qui ne se résout pas d'ici compte aussi pour `global`, comme partout
+    dans `capabilities.classify_hosting`, dont `resolve` est la couture.
+    """
+    relais = (getattr(forward, "relais", "") or "").strip()
+    if not relais or getattr(forward, "opaque", False):
+        return capabilities.HOSTING_ORDER[-1]
+    classes = [capabilities.classify_hosting(relais, resolve=resolve)]
+    for saut in getattr(forward, "sauts", ()) or ():
+        classes.append(capabilities.classify_hosting(saut, resolve=resolve))
+    distant = (forward.host or "").strip()
+    if distant:
+        classe = capabilities.classify_hosting(distant, resolve=resolve)
+        if classe != capabilities.HOSTING_ORDER[0]:
+            classes.append(classe)
+    return max(classes, key=capabilities.HOSTING_ORDER.index)
 
 
 def _forward(alias: str, value: str):

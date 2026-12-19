@@ -461,6 +461,210 @@ class LesTunnelsSsh(unittest.TestCase):
         )
 
 
+class LHebergementDUnTunnel(unittest.TestCase):
+    """Un tunnel se classe par ce qu'il JOINT, jamais par sa boucle locale.
+
+    Son extrémité locale est toujours 127.0.0.1 ou ::1. La classer donnait
+    « loopback » à un trafic qui ressort chez un tiers, et retirait la retape
+    d'un tiers comme le refus de la porte de contexte.
+    """
+
+    # Une adresse que `ipaddress` ne tient ni pour locale ni pour privée,
+    # celle que les tests de `capabilities` prennent pour un tiers : les
+    # plages de documentation sont, pour lui, privées.
+    TIERS = "192.88.99.1"
+
+    @staticmethod
+    def _tunnel(relais, host="127.0.0.1"):
+        return discover.Forward(
+            alias="azurite.invalid",
+            bind="127.0.0.1",
+            local_port=49731,
+            host=host,
+            port=8000,
+            relais=relais,
+        )
+
+    @staticmethod
+    def _resolve(table):
+        return lambda nom: table.get(nom, [])
+
+    def test_la_resolution_porte_le_relais_de_l_alias(self):
+        table = {
+            "azurite.invalid": {
+                "hostname": ["192.0.2.31"],
+                "localforward": ["49731 127.0.0.1:8000"],
+            }
+        }
+        (tunnel,) = discover.ssh_forwards(
+            list_aliases=lambda: ["azurite.invalid"],
+            resolve_all=resolveur_complet(table=table),
+        )
+        self.assertEqual("192.0.2.31", tunnel.relais)
+
+    def test_un_relais_global_rend_global(self):
+        self.assertEqual("global", discover.hosting_du_tunnel(self._tunnel(self.TIERS)))
+
+    def test_un_relais_du_reseau_local_rend_lan(self):
+        self.assertEqual("lan", discover.hosting_du_tunnel(self._tunnel("192.0.2.7")))
+
+    def test_une_destination_globale_l_emporte_sur_un_relais_local(self):
+        tunnel = self._tunnel("192.0.2.7", host=self.TIERS)
+        self.assertEqual("global", discover.hosting_du_tunnel(tunnel))
+
+    def test_un_relais_inconnu_ou_irresoluble_rend_global(self):
+        self.assertEqual("global", discover.hosting_du_tunnel(self._tunnel("")))
+        tunnel = self._tunnel("basalte.invalid", host="localhost")
+        self.assertEqual(
+            "global",
+            discover.hosting_du_tunnel(tunnel, resolve=self._resolve({})),
+        )
+
+    def test_un_nom_resolu_suit_ses_adresses(self):
+        tunnel = self._tunnel("basalte.invalid", host="localhost")
+        resolve = self._resolve(
+            {"basalte.invalid": ["192.0.2.8"], "localhost": ["127.0.0.1"]}
+        )
+        self.assertEqual("lan", discover.hosting_du_tunnel(tunnel, resolve=resolve))
+
+
+class LeCheminDUnTunnel(unittest.TestCase):
+    """Derrière `ProxyJump`, le `HostName` se joint depuis le dernier saut.
+
+    Une adresse privée derrière un bastion public désigne le réseau d'un
+    tiers : la classer seule rendait « lan » à un trafic qui sort par le
+    bastion.
+    """
+
+    @staticmethod
+    def _tunnel(table, alias="vanadium.invalid"):
+        (tunnel,) = discover.ssh_forwards(
+            list_aliases=lambda: [alias],
+            resolve_all=resolveur_complet(table=table),
+        )
+        return tunnel
+
+    @staticmethod
+    def _aucun_nom(_nom):
+        return []
+
+    def test_un_bastion_irresoluble_rend_global(self):
+        tunnel = self._tunnel(
+            {
+                "vanadium.invalid": {
+                    "hostname": ["192.0.2.175"],
+                    "proxyjump": ["bastion.example.invalid"],
+                    "localforward": ["11434 127.0.0.1:11434"],
+                }
+            }
+        )
+        self.assertEqual(("bastion.example.invalid",), tunnel.sauts)
+        self.assertEqual(
+            "global", discover.hosting_du_tunnel(tunnel, resolve=self._aucun_nom)
+        )
+
+    def test_un_saut_se_classe_par_son_hostname_resolu(self):
+        tunnel = self._tunnel(
+            {
+                "vanadium.invalid": {
+                    "hostname": ["192.0.2.175"],
+                    "proxyjump": ["op@passerelle.invalid:2222"],
+                    "localforward": ["11434 127.0.0.1:11434"],
+                },
+                "passerelle.invalid": {"hostname": ["192.0.2.40"]},
+            }
+        )
+        self.assertEqual(("192.0.2.40",), tunnel.sauts)
+        self.assertFalse(tunnel.opaque)
+        self.assertEqual(
+            "lan", discover.hosting_du_tunnel(tunnel, resolve=self._aucun_nom)
+        )
+
+    def test_un_saut_global_l_emporte(self):
+        tunnel = self._tunnel(
+            {
+                "vanadium.invalid": {
+                    "hostname": ["192.0.2.175"],
+                    "proxyjump": ["passerelle.invalid"],
+                    "localforward": ["11434 127.0.0.1:11434"],
+                },
+                "passerelle.invalid": {"hostname": [LHebergementDUnTunnel.TIERS]},
+            }
+        )
+        self.assertEqual("global", discover.hosting_du_tunnel(tunnel))
+
+    def test_un_proxycommand_rend_global(self):
+        for ici in (True, False):
+            with self.subTest(sur_l_alias=ici):
+                table = {
+                    "vanadium.invalid": {
+                        "hostname": ["192.0.2.7"],
+                        "localforward": ["11434 127.0.0.1:11434"],
+                    },
+                    "passerelle.invalid": {"hostname": ["192.0.2.40"]},
+                }
+                commande = {"proxycommand": ["nc %h %p"]}
+                if ici:
+                    table["vanadium.invalid"].update(commande)
+                else:
+                    table["vanadium.invalid"]["proxyjump"] = ["passerelle.invalid"]
+                    table["passerelle.invalid"].update(commande)
+                tunnel = self._tunnel(table)
+                self.assertTrue(tunnel.opaque)
+                self.assertEqual("global", discover.hosting_du_tunnel(tunnel))
+
+    def test_none_ne_declare_aucun_detour(self):
+        tunnel = self._tunnel(
+            {
+                "vanadium.invalid": {
+                    "hostname": ["192.0.2.7"],
+                    "proxyjump": ["none"],
+                    "proxycommand": ["none"],
+                    "localforward": ["11434 127.0.0.1:11434"],
+                }
+            }
+        )
+        self.assertEqual(((), False), (tunnel.sauts, tunnel.opaque))
+        self.assertEqual("lan", discover.hosting_du_tunnel(tunnel))
+
+    def test_des_sauts_qui_bouclent_s_arretent(self):
+        appels = []
+        (tunnel,) = discover.ssh_forwards(
+            list_aliases=lambda: ["vanadium.invalid"],
+            resolve_all=resolveur_complet(
+                table={
+                    "vanadium.invalid": {
+                        "hostname": ["192.0.2.7"],
+                        "proxyjump": ["a.invalid"],
+                        "localforward": ["11434 127.0.0.1:11434"],
+                    },
+                    "a.invalid": {
+                        "hostname": ["192.0.2.41"],
+                        "proxyjump": ["b.invalid"],
+                    },
+                    "b.invalid": {
+                        "hostname": ["192.0.2.42"],
+                        "proxyjump": ["a.invalid"],
+                    },
+                },
+                appels=appels,
+            ),
+        )
+        self.assertEqual(("192.0.2.41", "192.0.2.42"), tunnel.sauts)
+        self.assertEqual(3, len(appels))
+
+    def test_les_formes_d_un_saut(self):
+        config = {
+            "proxyjump": [
+                "op@a.invalid:22,ssh://op@b.invalid:2222,[2001:db8::5]:22,c.invalid"
+            ]
+        }
+        self.assertEqual(
+            ["a.invalid", "b.invalid", "2001:db8::5", "c.invalid"],
+            discover._ssh_sauts(config),
+        )
+
+
 class LesVmQemu(unittest.TestCase):
     def test_zero_domaine_libvirt_est_une_source_vide(self):
         """« libvirt répond, aucune VM définie » est un FAIT : le résolveur

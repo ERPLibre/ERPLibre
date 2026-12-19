@@ -240,7 +240,19 @@ repetitions: the one that keeps a single value per keyword suits
 `identityfile`, whose first entry is the one that counts, and it silently
 reduces three declared tunnels to one. A declared tunnel whose local port is
 closed is not an absent server but a tunnel to mount, and it is offered as
-such; nothing is launched without a yes.
+such; nothing is launched without a yes. A server kept through a tunnel is
+classed by where the tunnel LEADS — the HostName ssh resolves for its alias,
+and the forwarded host when it is not that machine's own loopback — and the
+worse of the two wins; its local end is always the loopback, and classing that
+would spare a third party its retype. Behind ProxyJump, every hop is crossed
+before that HostName, which is then reached from the last hop: each hop, by
+its own resolved HostName, enters the worst class too. An end that does not
+resolve, and a path with a ProxyCommand that nothing can read, count as a
+third party (`discover.hosting_du_tunnel`). The loopback server offered when
+the registry is empty, and one added by hand on the loopback, are classed the
+same way when a declared tunnel binds their port; the first only once the
+tunnels have been read by a search, since reading them runs one `ssh -G` per
+alias and the server in use is computed while a screen is drawn.
 
 A server often lives on a network this machine does not CARRY, reachable
 through the gateway: when the CLI runs inside a virtual machine, the "local
@@ -1028,7 +1040,20 @@ valeur par mot-clé convient à `identityfile`, dont la première entrée est
 celle qui compte, et il réduit en silence trois tunnels déclarés à un seul.
 Un tunnel déclaré dont le port local est fermé n'est pas une absence de
 serveur mais un tunnel à monter, et il est proposé comme tel ; rien n'est
-lancé sans un oui.
+lancé sans un oui. Un serveur gardé à travers un tunnel est classé par ce que
+le tunnel JOINT — le HostName que ssh résout pour son alias, et l'hôte renvoyé
+quand il n'est pas la boucle locale de cette machine-là — et le pire des deux
+l'emporte ; son extrémité locale est toujours la boucle locale, et la classer
+épargnerait sa retape à un tiers. Derrière ProxyJump, chaque saut est
+traversé avant ce HostName, qui se joint alors depuis le dernier saut : chaque
+saut, par son propre HostName résolu, entre lui aussi dans la pire classe. Une
+extrémité qui ne se résout pas, et un chemin qui passe par un ProxyCommand que
+rien ne sait lire, comptent pour un tiers (`discover.hosting_du_tunnel`). Le
+serveur de la boucle locale offert quand le registre est vide, et celui
+ajouté à la main sur la boucle locale, se classent de la même façon quand un
+tunnel déclaré lie leur port ; le premier seulement une fois les tunnels lus
+par une recherche, puisque les lire lance un `ssh -G` par alias et que le
+serveur en usage se calcule pendant qu'un écran s'affiche.
 
 Un serveur vit souvent sur un réseau que cette machine ne PORTE pas, joignable
 par la passerelle : quand le CLI tourne dans une machine virtuelle, le

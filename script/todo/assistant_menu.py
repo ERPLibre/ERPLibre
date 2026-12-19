@@ -245,12 +245,42 @@ class AssistantMenuMixin:
                 port=port,
                 software=empreinte.software,
                 model=self._llm_default_model(empreinte),
-                hosting="loopback",
+                hosting=self._llm_hebergement("127.0.0.1", port),
                 secret_ref="",
             )
             state["serveur"] = serveur
             return serveur
         return None
+
+    def _llm_hebergement(self, adresse, port, *, lire_tunnels=False):
+        """La classe d'hébergement de `adresse:port` : loopback, lan ou global.
+
+        Un port de la boucle locale qu'un tunnel déclaré lie se classe par ce
+        que le tunnel joint (`discover.hosting_du_tunnel`) : son extrémité
+        locale ne dit rien de l'endroit où part le trafic. Toute autre
+        adresse se classe par elle-même.
+
+        Les tunnels ne sont lus que si `lire_tunnels` le demande, ou s'ils
+        l'ont déjà été dans la session : les lire lance un `ssh -G` par
+        alias, et le serveur en usage se calcule pendant qu'un écran
+        s'affiche. Non lus, ils ne comptent pas, et la boucle locale reste
+        `loopback`.
+        """
+        from script.todo.assistant import discover as llm_disc
+
+        classe = llm_caps.classify_hosting(adresse)
+        if classe != llm_caps.HOSTING_ORDER[0]:
+            return classe
+        if lire_tunnels:
+            tunnels = self._llm_tunnels()
+        else:
+            tunnels = self._llm_state().get("tunnels") or ()
+        for tunnel in tunnels:
+            if tunnel.local_port == port and (
+                llm_caps.classify_hosting(tunnel.bind) == llm_caps.HOSTING_ORDER[0]
+            ):
+                return llm_disc.hosting_du_tunnel(tunnel)
+        return classe
 
     def _llm_get_config(self, keys):
         return self.config_file.get_config_value(keys)
@@ -1534,7 +1564,7 @@ class AssistantMenuMixin:
             port=port,
             software=empreinte.software or "",
             model=self._llm_default_model(empreinte),
-            hosting=llm_caps.classify_hosting(host),
+            hosting=self._llm_hebergement(host, port, lire_tunnels=True),
             secret_ref="",
         )
         deja = self._llm_already_known(connus, neuf)
@@ -2162,7 +2192,7 @@ class AssistantMenuMixin:
             f" {self._llm_count(len(adresses), 'host swept', 'hosts swept')}"
             f" ({self._fmt_dur(duree)})"
         )
-        self._llm_keep(trouves, tunnels=propres)
+        self._llm_keep(trouves, tunnels=propres, declares=tunnels)
 
     def _llm_mount_tunnels(self, tunnels, touches):
         """Proposer de monter les tunnels déclarés qui ne répondent pas.
@@ -2257,14 +2287,24 @@ class AssistantMenuMixin:
             return False
         return True
 
-    def _llm_keep(self, trouves, tunnels=()):
+    def _llm_keep(self, trouves, tunnels=(), declares=()):
         """Proposer de garder ce qui a été reconnu.
 
         Seuls les serveurs RETENUS descendent sur le disque. Aucun rapport de
         balayage, aucune table de vivacité, aucun résultat négatif : la liste
         de qui a répondu parmi 254 adresses décrit des machines que personne
         n'a nommées, et elle est plus sensible que le serveur voulu.
+
+        `tunnels` prêtent leur alias à l'étiquette. `declares` sont TOUS les
+        tunnels déclarés, et décident de l'hébergement : un couple qu'un
+        tunnel lie est classé par ce que le tunnel joint
+        (`discover.hosting_du_tunnel`), jamais par son adresse locale, qui
+        est toujours la boucle locale. Un tunnel tombé dans le produit des
+        ports connus compte ici aussi : ce qui répond peut être lui, et le
+        classer local retirerait la retape d'un tiers.
         """
+        from script.todo.assistant import discover as llm_disc
+
         try:
             reponse = click.prompt(f"{t('Keep them all')} (o/N)")
         except (KeyboardInterrupt, click.exceptions.Abort):
@@ -2276,6 +2316,9 @@ class AssistantMenuMixin:
         alias_de = {
             (tunnel.bind, tunnel.local_port): tunnel.alias for tunnel in tunnels
         }
+        tunnel_de = {}
+        for tunnel in (*tunnels, *declares):
+            tunnel_de.setdefault((tunnel.bind, tunnel.local_port), tunnel)
         connus = llm_servers.load(get_config=self._llm_get_config)
         ajoutes = 0
         for adresse, port, empreinte in trouves:
@@ -2291,7 +2334,11 @@ class AssistantMenuMixin:
                 port=port,
                 software=empreinte.software,
                 model=self._llm_default_model(empreinte),
-                hosting=llm_caps.classify_hosting(adresse),
+                hosting=(
+                    llm_disc.hosting_du_tunnel(tunnel_de[(adresse, port)])
+                    if (adresse, port) in tunnel_de
+                    else llm_caps.classify_hosting(adresse)
+                ),
                 secret_ref="",
             )
             # La liste s'allonge pendant la boucle : un même serveur touché

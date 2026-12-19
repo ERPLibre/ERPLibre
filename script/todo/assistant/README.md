@@ -235,7 +235,19 @@ repetitions: the one that keeps a single value per keyword suits
 `identityfile`, whose first entry is the one that counts, and it silently
 reduces three declared tunnels to one. A declared tunnel whose local port is
 closed is not an absent server but a tunnel to mount, and it is offered as
-such; nothing is launched without a yes.
+such; nothing is launched without a yes. A server kept through a tunnel is
+classed by where the tunnel LEADS — the HostName ssh resolves for its alias,
+and the forwarded host when it is not that machine's own loopback — and the
+worse of the two wins; its local end is always the loopback, and classing that
+would spare a third party its retype. Behind ProxyJump, every hop is crossed
+before that HostName, which is then reached from the last hop: each hop, by
+its own resolved HostName, enters the worst class too. An end that does not
+resolve, and a path with a ProxyCommand that nothing can read, count as a
+third party (`discover.hosting_du_tunnel`). The loopback server offered when
+the registry is empty, and one added by hand on the loopback, are classed the
+same way when a declared tunnel binds their port; the first only once the
+tunnels have been read by a search, since reading them runs one `ssh -G` per
+alias and the server in use is computed while a screen is drawn.
 
 A server often lives on a network this machine does not CARRY, reachable
 through the gateway: when the CLI runs inside a virtual machine, the "local
