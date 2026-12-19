@@ -1688,6 +1688,13 @@ class TestFormatSh(unittest.TestCase):
     def setUp(self):
         self.racine = tempfile.mkdtemp(prefix="format_sh_")
         self.addCleanup(shutil.rmtree, self.racine, ignore_errors=True)
+        # format.sh passe par GNU parallel, qui tient son état sous
+        # $PARALLEL_HOME, ~/.parallel par défaut : il reste dans le banc.
+        environ = mock.patch.dict(
+            os.environ, PARALLEL_HOME=os.path.join(self.racine, ".parallel")
+        )
+        environ.start()
+        self.addCleanup(environ.stop)
         maintenance = os.path.join(self.racine, "script", "maintenance")
         os.makedirs(maintenance)
         for nom in ("format.sh", "zone_formatage.sh"):

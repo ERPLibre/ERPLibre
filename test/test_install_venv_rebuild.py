@@ -77,6 +77,13 @@ class BancInstallVenv(unittest.TestCase):
         )
         self.bin = self.coin / "bin"
         self.bin.mkdir()
+        # Un curl qui échoue comme sur une erreur HTTP, devant celui de
+        # l'hôte : sans interpréteur, le script va chercher l'installateur de
+        # pyenv, et cette requête ne doit jamais quitter la machine.
+        self.appels_curl = self.coin / "curl.log"
+        curl = self.bin / "curl"
+        curl.write_text(f'#!/bin/sh\necho "$*" >> "{self.appels_curl}"\nexit 22\n')
+        curl.chmod(0o755)
 
     def env(self):
         return dict(
@@ -268,6 +275,8 @@ class TestSansInterpreteur(BancInstallVenv):
         )
         self.assertEqual(1, fin.returncode)
         self.assertTrue((venv / "TEMOIN").exists())
+        # L'installateur a été demandé au curl du banc, pas à celui de l'hôte.
+        self.assertIn("pyenv-installer", self.appels_curl.read_text())
 
 
 if __name__ == "__main__":
