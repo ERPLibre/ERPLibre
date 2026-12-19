@@ -4263,7 +4263,7 @@ class LePortDApertus(unittest.TestCase):
             patch.object(
                 self.todo.execute,
                 "exec_command_live",
-                side_effect=lambda commande, **kw: lances.append(commande),
+                side_effect=lambda commande, **kw: lances.append(commande) or 0,
             ),
             patch("click.prompt", return_value=self.state["cible"]["label"]),
             patch("builtins.print"),
@@ -4494,30 +4494,200 @@ class LeJournalFaitFoi(unittest.TestCase):
             patch.object(
                 todo.execute,
                 "exec_command_live",
-                side_effect=lambda commande, **kw: lances.append(commande),
+                side_effect=lambda commande, **kw: lances.append(commande) or 0,
             ),
             patch("click.prompt", return_value=state["cible"]["label"]),
             patch("builtins.print"),
         ):
             todo._apertus_desinstaller()
-        self.assertEqual(2, len(lances))
+        self.assertEqual(1, len(lances))
         self.assertFalse([c for c in lances if "ollama" in c], lances)
         motif = apt.motif_service("vllm", ref, 8004)
-        self.assertIn(motif, lances[1])
+        self.assertIn(motif, lances[0])
 
-    def _desinstaller(self, todo):
+    def _desinstaller(self, todo, code=0, reponses=()):
+        """Désinstalle, chaque commande rendant `code`. La cible se retape
+        d'abord, puis viennent `reponses`. Rend (commandes, sortie)."""
+        import io
+        from contextlib import redirect_stdout
+
         lances = []
+        file = [todo._apertus_state()["cible"]["label"], *reponses]
+        sortie = io.StringIO()
         with (
             patch.object(
                 todo.execute,
                 "exec_command_live",
-                side_effect=lambda commande, **kw: lances.append(commande),
+                side_effect=lambda commande, **kw: lances.append(commande) or code,
             ),
-            patch("click.prompt", return_value=todo._apertus_state()["cible"]["label"]),
-            patch("builtins.print"),
+            patch("click.prompt", side_effect=lambda *a, **kw: file.pop(0)),
+            redirect_stdout(sortie),
         ):
             todo._apertus_desinstaller()
+        self.assertEqual([], file)
+        self.sortie = sortie.getvalue()
         return lances
+
+    def test_une_desinstallation_en_echec_garde_le_journal(self):
+        """Cible injoignable : ssh sort 255. Le journal est la seule trace
+        du serveur qui tourne peut-être encore ; il reste, et ne s'efface
+        que sur un oui explicite."""
+        _apertus_state.commencer("local", "vllm", "8b-q4", 8, port=8001)
+        avant = _apertus_state.lire("local")
+        self._desinstaller(self._todo(), code=255, reponses=["n"])
+        self.assertEqual(avant, _apertus_state.lire("local"))
+        self.assertNotIn(t("Removed."), self.sortie)
+        self.assertIn(
+            t("The install record of this target is kept, so Uninstall can retry."),
+            self.sortie,
+        )
+        self._desinstaller(self._todo(), code=255, reponses=["o"])
+        self.assertEqual({}, _apertus_state.lire("local"))
+
+    def test_sous_ollama_le_demon_ne_s_arrete_que_s_il_a_ete_lance(self):
+        """Un démon trouvé en marche sert peut-être d'autres modèles : seul
+        le modèle part. Lancé par l'installation, il s'arrête aussi."""
+        for lance, arret in ((False, False), (True, True)):
+            with self.subTest(service_lance=lance):
+                _apertus_state.commencer("local", "ollama", "8b-q4", 9)
+                if lance:
+                    _apertus_state.noter_service("local")
+                lances = self._desinstaller(self._todo())
+                self.assertIn("ollama rm", lances[0])
+                self.assertEqual(
+                    arret, any("systemctl" in c or "pkill" in c for c in lances)
+                )
+                self.assertEqual({}, _apertus_state.lire("local"))
+
+    def test_le_rendu_texte_note_le_service_qu_il_lance(self):
+        """Le service qui répondait déjà est sauté, et n'est pas noté ;
+        celui que l'étape lance l'est, même si elle échoue. Sous Ollama,
+        l'installation du moteur compte aussi : l'installateur amont démarre
+        le démon, et l'étape de service se saute ensuite."""
+        from script.todo.assistant import apertus as apt
+
+        cible = {"kind": "local", "destination": ""}
+        liste = apt.etapes("ollama", "8b-q4", cible)
+        service = [e for e in liste if e.cle == "service"][0]
+        paquet = [e for e in liste if e.cle == "paquet"][0]
+        for present, deja, attendu in ((0, 0, False), (0, 1, True), (1, 0, True)):
+            with self.subTest(moteur_present=present == 0, service_actif=deja == 0):
+                # Sans l'oubli, le champ survivrait d'un cas au suivant.
+                _apertus_state.oublier("local")
+                _apertus_state.commencer("local", "ollama", "8b-q4", len(liste))
+
+                def lancer(commande, **kw):
+                    # Le service échoue ; les autres tests de complétion
+                    # échouent, leurs étapes passent.
+                    if commande == service.deja_fait:
+                        return deja, []
+                    if commande == paquet.deja_fait:
+                        return present, []
+                    if commande == service.commande:
+                        return 1, []
+                    return (1 if commande in faits else 0), []
+
+                faits = {e.deja_fait for e in liste if e.deja_fait}
+
+                todo = self._todo()
+                with (
+                    patch.object(todo.execute, "exec_command_live", side_effect=lancer),
+                    patch("builtins.print"),
+                ):
+                    todo._apertus_jouer(liste, "local", 1, "ollama")
+                self.assertEqual(
+                    attendu, _apertus_state.lire("local").get("service_lance")
+                )
+
+    def test_tout_recommencer_puis_renoncer_garde_le_journal(self):
+        """Le journal d'une tentative interrompue ne s'efface pas avant la
+        confirmation : renoncer au plan laisse la trace de ce qu'elle a
+        lancé."""
+        from script.todo.todo import TODO
+
+        _apertus_state.commencer("local", "vllm", "8b-q4", 8, port=8003)
+        _apertus_state.noter_service("local")
+        _apertus_state.avancer("local", 5)
+        _apertus_state.noter_echec("local", "tirer", "tirer", 1, "")
+        avant = _apertus_state.lire("local")
+        todo = self._todo()
+        with (
+            patch.object(todo.execute, "exec_command_live", return_value=(0, ["8003"])),
+            patch.object(TODO, "_apertus_reprise", return_value=1),
+            patch("click.prompt", return_value="n"),
+            patch("builtins.print"),
+        ):
+            todo._apertus_installer()
+        self.assertEqual(avant, _apertus_state.lire("local"))
+
+    def test_une_installation_posee_bloque_un_autre_moteur(self):
+        """Le journal ne tient qu'une installation par cible : en ouvrir une
+        autre ferait perdre à Désinstaller le serveur qui tourne."""
+        import io
+        from contextlib import redirect_stdout
+
+        from script.todo.assistant import apertus as apt
+
+        _apertus_state.commencer("local", "vllm", "8b-q4", 8, port=8000)
+        _apertus_state.terminer("local")
+        avant = _apertus_state.lire("local")
+        todo = self._todo()
+        state = todo._apertus_state()
+        state["moteur"], state["modele"] = "llamacpp", "8b-q4"
+        sortie = io.StringIO()
+        with (
+            patch.object(todo.execute, "exec_command_live") as lanceur,
+            patch("click.prompt") as question,
+            redirect_stdout(sortie),
+        ):
+            todo._apertus_installer()
+        lanceur.assert_not_called()
+        question.assert_not_called()
+        self.assertIn(
+            t(
+                "This target already has %s with %s; uninstall it before"
+                " installing another engine or model."
+            )
+            % ("vLLM", todo._apertus_nom(apt.MODELES["8b-q4"], "vllm")),
+            sortie.getvalue(),
+        )
+        self.assertEqual(avant, _apertus_state.lire("local"))
+
+    def test_un_ecran_ferme_en_route_laisse_une_reprise(self):
+        """L'écran plein fermé après deux étapes : la troisième est notée
+        interrompue, rien n'est dit installé, et ni la vérification ni le
+        message de succès ne suivent."""
+        from script.todo import apertus_form, textual_setup
+        from script.todo.assistant import apertus as apt
+
+        def ferme_en_route(liste, depart, on_step=None):
+            on_step(1, liste[0].cle, 0, "", 0, False)
+            on_step(2, liste[1].cle, 0, "", 0, True)
+            return None
+
+        todo = self._todo()
+        verifier = []
+        with (
+            patch.object(
+                todo.execute, "exec_command_live", return_value=(0, ["11434"])
+            ),
+            patch("click.prompt", return_value="o"),
+            patch.object(type(todo), "_apertus_ask_ui", return_value="tui"),
+            patch.object(
+                type(todo), "_apertus_verifier", side_effect=lambda: verifier.append(1)
+            ),
+            patch.object(textual_setup, "ensure", return_value=True),
+            patch.object(apertus_form, "run_apertus_progress", ferme_en_route),
+            patch("builtins.print"),
+        ):
+            todo._apertus_installer()
+        liste = apt.etapes("ollama", "8b-q4", {"kind": "local"})
+        etat = _apertus_state.lire("local")
+        self.assertEqual(liste[2].cle, etat["etape_echouee"])
+        self.assertEqual(2, etat["etape_faite"])
+        self.assertFalse(etat.get("fin"))
+        self.assertTrue(_apertus_state.a_reprendre("local"))
+        self.assertEqual([], verifier)
 
     def test_la_desinstallation_arrete_la_reference_notee(self):
         """Le catalogue a changé de build depuis le lancement : l'arrêt vise
@@ -4529,10 +4699,10 @@ class LeJournalFaitFoi(unittest.TestCase):
         )
         lances = self._desinstaller(self._todo())
         self.assertIn(
-            apt.motif_service("vllm", "modele-invente/lance", 8000), lances[1]
+            apt.motif_service("vllm", "modele-invente/lance", 8000), lances[0]
         )
         catalogue = apt.MODELES["8b-q4"].reference["vllm"]
-        self.assertNotIn(catalogue, lances[1])
+        self.assertNotIn(catalogue, lances[0])
         self.assertEqual({}, _apertus_state.lire("local"))
 
     def test_un_journal_sans_reference_arrete_les_poids_pleins_du_8b(self):
@@ -4541,7 +4711,7 @@ class LeJournalFaitFoi(unittest.TestCase):
         _apertus_state.commencer("local", "vllm", "8b-q8", 9)
         lances = self._desinstaller(self._todo())
         depot = apt.MODELES["8b-q8"].depot
-        self.assertIn(apt.motif_service("vllm", depot, 8000), lances[1])
+        self.assertIn(apt.motif_service("vllm", depot, 8000), lances[0])
 
     def test_un_autre_build_pose_bloque_l_installation(self):
         """Reprendre tirerait le nouveau build à côté de l'ancien ;

@@ -20,10 +20,16 @@ coûterait plusieurs gigaoctets pour rien.
 
 Un bloc reste DÉPLIÉ tant que son étape tourne, se replie dès qu'elle passe,
 et reste ouvert si elle échoue — puisque c'est celui-là qu'on veut lire.
+
+Fermer l'écran avant la fin n'est pas un succès. L'étape en cours va à son
+terme, puisque l'interrompre au milieu d'une installation de paquet laisserait
+pire qu'une étape à refaire, mais aucune autre ne démarre ensuite, et le
+résultat le dit.
 """
 
 from __future__ import annotations
 
+import threading
 import time
 
 from script.todo.todo_i18n import t
@@ -33,13 +39,16 @@ def run_apertus_progress(etapes, depart, on_step=None, run_app: bool = True):
     """Joue `etapes` à partir du rang `depart`, un bloc repliable par étape.
 
     `etapes` est une liste d'objets portant `cle`, `label`, `commande`,
-    `deja_fait` et `critique`. `on_step(rang, cle, code, texte, secondes)`
-    est appelé après chaque étape, depuis le fil de travail, pour que la
-    progression descende sur le disque au fur et à mesure plutôt qu'à la
-    fermeture de l'écran.
+    `deja_fait` et `critique`. `on_step(rang, cle, code, texte, secondes,
+    sautee)` est appelé après chaque étape, depuis le fil de travail, pour
+    que la progression descende sur le disque au fur et à mesure plutôt qu'à
+    la fermeture de l'écran. `sautee` est vrai quand le test de complétion a
+    répondu 0 et que la commande n'a pas tourné.
 
-    Rend le rang de l'étape en échec, ou 0 si tout est passé. `run_app=False`
-    rend l'application sans la lancer, pour un test sans terminal.
+    Rend le rang de l'étape critique en échec, 0 si la liste est allée à son
+    terme, ou None si l'écran s'est fermé avant : l'appelant sait alors, par
+    `on_step`, jusqu'où elle est allée. `run_app=False` rend l'application
+    sans la lancer, pour un test sans terminal.
     """
     import subprocess
 
@@ -47,7 +56,15 @@ def run_apertus_progress(etapes, depart, on_step=None, run_app: bool = True):
     from textual.containers import VerticalScroll
     from textual.widgets import Collapsible, Footer, Header, RichLog, Static
 
-    resultat = {"echec": 0}
+    # None tant que la liste n'est pas allée au bout ni tombée sur un échec
+    # critique : un écran fermé en route rend donc None, et non un succès.
+    resultat = {"echec": None}
+    # Levé quand l'écran se ferme : le fil de travail ne lance plus rien.
+    arret = threading.Event()
+    # Levés quand le fil de travail démarre, puis quand il rend la main,
+    # quelle qu'en soit la raison.
+    demarre = threading.Event()
+    fini = threading.Event()
 
     def slug(cle):
         """Identifiant de widget : Textual refuse un point ou un tiret en
@@ -103,7 +120,29 @@ def run_apertus_progress(etapes, depart, on_step=None, run_app: bool = True):
             yield Footer()
 
         def on_mount(self):
-            self.run_worker(self._jouer, thread=True)
+            self.run_worker(self._suivre, thread=True)
+
+        def _suivre(self):
+            demarre.set()
+            try:
+                self._jouer()
+            finally:
+                fini.set()
+
+        def exit(self, *args, **kwargs):
+            # Toute fermeture passe par ici, « q » comme une interruption.
+            arret.set()
+            super().exit(*args, **kwargs)
+
+        def _ui(self, fonction, *args):
+            """Retouche l'écran depuis le fil de travail. Un écran déjà
+            fermé refuse l'appel : l'arrêt est alors levé, sans exception."""
+            if arret.is_set():
+                return
+            try:
+                self.call_from_thread(fonction, *args)
+            except RuntimeError:
+                arret.set()
 
         def _titre(self, etape, rang, icone):
             bloc = self.query_one(f"#{slug(etape.cle)}", Collapsible)
@@ -129,38 +168,41 @@ def run_apertus_progress(etapes, depart, on_step=None, run_app: bool = True):
             for rang, etape in enumerate(etapes, 1):
                 if rang < depart:
                     continue
-                self.call_from_thread(self._titre, etape, rang, "⏳")
+                if arret.is_set():
+                    return
+                self._ui(self._titre, etape, rang, "⏳")
                 debut = time.time()
                 if etape.deja_fait:
                     fait, _ = lance(etape.deja_fait)
                     if fait == 0:
-                        self.call_from_thread(self._titre, etape, rang, "⏭")
-                        self.call_from_thread(self._replier, etape, True)
+                        self._ui(self._titre, etape, rang, "⏭")
+                        self._ui(self._replier, etape, True)
                         if on_step:
-                            on_step(rang, etape.cle, 0, "", 0)
+                            on_step(rang, etape.cle, 0, "", 0, True)
                         continue
                 code, texte = lance(etape.commande)
                 secondes = int(time.time() - debut)
-                self.call_from_thread(self._ecrire, etape, texte)
+                self._ui(self._ecrire, etape, texte)
                 if on_step:
-                    on_step(rang, etape.cle, code, texte, secondes)
+                    on_step(rang, etape.cle, code, texte, secondes, False)
                 if code == 0:
-                    self.call_from_thread(self._titre, etape, rang, "✅")
-                    self.call_from_thread(self._replier, etape, True)
+                    self._ui(self._titre, etape, rang, "✅")
+                    self._ui(self._replier, etape, True)
                     continue
                 if not etape.critique:
-                    self.call_from_thread(self._titre, etape, rang, "⚠️")
+                    self._ui(self._titre, etape, rang, "⚠️")
                     continue
-                self.call_from_thread(self._titre, etape, rang, "⛔")
-                self.call_from_thread(self._replier, etape, False)
+                self._ui(self._titre, etape, rang, "⛔")
+                self._ui(self._replier, etape, False)
                 resultat["echec"] = rang
-                self.call_from_thread(
+                self._ui(
                     self._conclure,
                     t("Step %s/%s (%s) failed with code %s.")
                     % (rang, len(etapes), t(etape.label), code),
                 )
                 return
-            self.call_from_thread(self._conclure, t("Apertus answers on this target."))
+            resultat["echec"] = 0
+            self._ui(self._conclure, t("Apertus answers on this target."))
 
         def _conclure(self, message):
             ecoule = int(time.time() - self._t0)
@@ -176,4 +218,10 @@ def run_apertus_progress(etapes, depart, on_step=None, run_app: bool = True):
     if not run_app:
         return app
     app.run()
+    # L'étape en cours va à son terme : le résultat n'est lu qu'une fois le
+    # fil de travail rendu, et `on_step` a alors tout noté. Un fil jamais
+    # démarré n'a rien à attendre.
+    arret.set()
+    if demarre.is_set():
+        fini.wait()
     return resultat["echec"]

@@ -15,8 +15,10 @@ touchée, et le test reste dans la seconde.
 
 import asyncio
 import sys
+import tempfile
 import unittest
 from dataclasses import dataclass
+from pathlib import Path
 
 sys.argv = ["todo.py"]
 from script.todo.apertus_form import run_apertus_progress  # noqa: E402
@@ -131,6 +133,48 @@ class LArretSurEchec(unittest.TestCase):
         self.assertEqual(echec, 0, vus)
         self.assertTrue(vus[1].startswith("⚠️"), vus)
         self.assertTrue(vus[2].startswith("✅"), vus)
+
+
+@unittest.skipUnless(TEXTUAL, "Textual absent")
+class LaFermetureEnRoute(unittest.TestCase):
+    def test_fermer_l_ecran_n_est_pas_un_succes(self):
+        """« q » pendant la première étape : elle va à son terme, la
+        suivante ne démarre pas, et le résultat n'est pas 0 — 0 ferait
+        noter l'installation terminée, et aucune reprise ne serait
+        proposée pour l'étape qui n'a jamais tourné."""
+        temoin = Path(self.enterContext(tempfile.TemporaryDirectory())) / "b"
+        notes = []
+        etapes = [
+            Etape("a", "Reach the target", "sleep 1"),
+            Etape("b", "Check free space", f"touch {temoin}"),
+        ]
+        app = run_apertus_progress(
+            etapes, 1, on_step=lambda *fait: notes.append(fait), run_app=False
+        )
+
+        async def scenario():
+            async with app.run_test(size=(100, 40)) as pilote:
+                await asyncio.sleep(0.3)
+                await pilote.press("q")
+
+        # `asyncio.run` rend la main une fois le fil de travail rendu.
+        asyncio.run(scenario())
+        self.assertIsNone(app.resultat["echec"])
+        self.assertEqual([1], [n[0] for n in notes])
+        self.assertFalse(temoin.exists())
+
+    def test_une_etape_sautee_est_annoncee_comme_telle(self):
+        """Le dernier argument de `on_step` distingue une étape dont le test
+        de complétion a répondu 0 d'une commande qui a tourné."""
+        notes = []
+        joue(
+            [
+                Etape("a", "Start the service", "true", deja_fait="true"),
+                Etape("b", "Start the service", "true", deja_fait="false"),
+            ],
+            notes=notes,
+        )
+        self.assertEqual([True, False], [n[5] for n in notes])
 
 
 @unittest.skipUnless(TEXTUAL, "Textual absent")

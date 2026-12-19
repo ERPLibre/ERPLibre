@@ -790,7 +790,10 @@ same command line is not yours.
 
 **If a step fails**, the run stops there, prints the step, its exit code and
 the tail of its output, and records the progress. Coming back into **[5]**
-then opens the resume screen instead of starting over:
+then opens the resume screen instead of starting over. Closing the full-screen
+view before the end is an interruption too: the step running goes to its end,
+no other one starts, and the resume screen picks up at the first step that did
+not finish.
 
 ```text
 📍 TODO › Assistant › IA › Apertus › Resume
@@ -810,25 +813,45 @@ then opens the resume screen instead of starting over:
 That progress lives in `~/.erplibre/apertus_install.json`, **outside the
 repository** — one entry per target machine. It is written there and not in
 the tree on purpose: a progress record names its machine, and everything in
-the tree follows the repository upstream. Starting over resets that target's
-progress while keeping the failure history, so the screen can still show what
+the tree follows the repository upstream. Starting over replaces that
+target's progress once the new plan is confirmed — answering no leaves it as
+it was — while keeping the failure history, so the screen can still show what
 went wrong last time.
+
+The journal holds one install per target. When it records another engine or
+model that may have left a server or weights there — a finished install, or
+one that reached its service or download step — **[5]** refuses to install
+over it: run **[8]** first. An attempt that stopped earlier is simply started
+over.
 
 **[6] Check and keep the server** probes the engine and, if it answers, offers
 to keep it as the assistant's server — after which `Assistant › IA › LLM` talks to
 it like any other.
 
-**[8] Uninstall** removes the weights and stops the service recorded in the
-journal for that target, whatever the menu now shows; it does **not**
-remove the engine, which may well be serving other models. Because it is
-irreversible, it asks you to **retype the target's name in full** — a "yes" is
-given by reflex, retyping makes you look at which machine you are emptying.
-Outside Ollama, the service is stopped by a pattern bounded to the engine,
-the model reference and the port: another server of the same engine, or an
-Ollama next to a llama.cpp, keeps running. The reference is the one the
-journal records as launched, not the catalogue's: a build the catalogue has
-since replaced is still the one stopped, and **[5]** refuses to install the
-new build of that model until it is.
+**[8] Uninstall** undoes what the journal records for that target, whatever
+the menu now shows; it does **not** remove the engine, which may well be
+serving other models. Because it is irreversible, it asks you to **retype the
+target's name in full** — a "yes" is given by reflex, retyping makes you look
+at which machine you are emptying.
+
+- **Ollama**: the model is unloaded and removed (`ollama rm`). The daemon
+  serves every model of the machine, so it is stopped, and its start at boot
+  removed, only when this install started it — by its service step, or by
+  installing Ollama, whose upstream installer enables and starts its systemd
+  unit; a daemon that was already running keeps running.
+- **llama.cpp, LocalAI, MLX, vLLM**: our server is stopped, by a pattern
+  bounded to the engine, the model reference, the port and your account:
+  another server of the same engine, or an Ollama next to a llama.cpp, keeps
+  running. **The weights stay** in the engine's cache — the Hugging Face cache,
+  llama.cpp's own, or `~/.apertus-mlx` for a 70B converted for MLX — where
+  other models may share them; remove them by hand to get the space back.
+
+The reference is the one the journal records as launched, not the
+catalogue's: a build the catalogue has since replaced is still the one
+stopped, and **[5]** refuses to install the new build of that model until it
+is. When a step fails — an unreachable target, a daemon that does not answer
+— the journal is kept, so Uninstall can try again, and it is forgotten only
+if you say so.
 
 You can pick how progress is displayed with the `apertus_progress` preference:
 `ask`, `tui` or `cli`. Both renderings describe the same state; the TUI simply
@@ -938,7 +961,10 @@ vôtre.
 
 **Si une étape échoue**, la séquence s'arrête là, imprime l'étape, son code de
 retour et la fin de sa sortie, puis enregistre la progression. Revenir dans
-**[5]** ouvre alors l'écran de reprise au lieu de tout recommencer :
+**[5]** ouvre alors l'écran de reprise au lieu de tout recommencer. Fermer
+l'écran plein avant la fin est aussi une interruption : l'étape en cours va à
+son terme, aucune autre ne démarre, et l'écran de reprise repart de la
+première étape qui n'a pas abouti.
 
 ```text
 📍 TODO › Assistant › IA › Apertus › Reprise
@@ -958,25 +984,47 @@ retour et la fin de sa sortie, puis enregistre la progression. Revenir dans
 Cette progression vit dans `~/.erplibre/apertus_install.json`, **hors du
 dépôt** — une entrée par machine cible. Elle est écrite là et non dans
 l'arborescence exprès : une progression nomme sa machine, et tout ce qui est
-dans l'arborescence suit le dépôt en amont. Tout recommencer remet à zéro la
-progression de cette cible en gardant l'historique des échecs, pour que
+dans l'arborescence suit le dépôt en amont. Tout recommencer remplace la
+progression de cette cible une fois le nouveau plan confirmé — répondre non
+la laisse telle quelle — en gardant l'historique des échecs, pour que
 l'écran puisse encore montrer ce qui a cassé la dernière fois.
+
+Le journal tient une installation par cible. Quand il note un autre moteur
+ou un autre modèle qui a pu y laisser un serveur ou des poids — une
+installation terminée, ou une qui a atteint son étape de service ou de
+téléchargement —, **[5]** refuse d'installer par-dessus : passez d'abord par
+**[8]**. Une tentative arrêtée plus tôt repart simplement du début.
 
 **[6] Vérifier et retenir le serveur** sonde le moteur et, s'il répond,
 propose de le retenir comme serveur de l'assistant — après quoi
 `Assistant › IA › LLM` lui parle comme à n'importe quel autre.
 
-**[8] Désinstaller** retire les poids et arrête le service que le journal
-note pour cette cible, quoi que montre le menu ; il ne retire
-**pas** le moteur, qui sert peut-être d'autres modèles. Parce que c'est
-irréversible, il demande de **retaper le nom de la cible en entier** — un
-« oui » se donne par réflexe, le retaper oblige à regarder quelle machine on
-vide. Hors d'Ollama, le service s'arrête par un motif borné au moteur, à la
-référence du modèle et au port : un autre serveur du même moteur, ou un
-Ollama voisin d'un llama.cpp, continue de tourner. La référence est celle
-que le journal note comme lancée, et non celle du catalogue : un build que
-le catalogue a remplacé depuis reste celui qu'on arrête, et **[5]** refuse
-d'installer le nouveau build de ce modèle tant qu'il tourne.
+**[8] Désinstaller** défait ce que le journal note pour cette cible, quoi
+que montre le menu ; il ne retire **pas** le moteur, qui sert peut-être
+d'autres modèles. Parce que c'est irréversible, il demande de **retaper le
+nom de la cible en entier** — un « oui » se donne par réflexe, le retaper
+oblige à regarder quelle machine on vide.
+
+- **Ollama** : le modèle est déchargé puis retiré (`ollama rm`). Le démon
+  sert tous les modèles de la machine : il n'est arrêté, et son démarrage
+  automatique retiré, que si cette installation l'a lancé — par son étape de
+  service, ou en installant Ollama, dont l'installateur amont active et
+  démarre son unité systemd ; un démon qui tournait déjà continue de
+  tourner.
+- **llama.cpp, LocalAI, MLX, vLLM** : notre serveur est arrêté, par un motif
+  borné au moteur, à la référence du modèle, au port et à votre compte : un
+  autre serveur du même moteur, ou un Ollama voisin d'un llama.cpp, continue
+  de tourner. **Les poids restent** dans le cache du moteur — le cache
+  Hugging Face, celui de llama.cpp, ou `~/.apertus-mlx` pour un 70B converti
+  pour MLX —, où d'autres modèles peuvent les partager ; retirez-les à la
+  main pour récupérer la place.
+
+La référence est celle que le journal note comme lancée, et non celle du
+catalogue : un build que le catalogue a remplacé depuis reste celui qu'on
+arrête, et **[5]** refuse d'installer le nouveau build de ce modèle tant
+qu'il tourne. Quand une étape échoue — une cible injoignable, un démon qui ne
+répond pas —, le journal est gardé, pour que Désinstaller puisse réessayer,
+et il n'est oublié que si vous le demandez.
 
 L'affichage de la progression se choisit par la préférence
 `apertus_progress` : `ask`, `tui` ou `cli`. Les deux rendus décrivent le même
@@ -1013,9 +1061,11 @@ curl -fsS http://127.0.0.1:11434/v1/chat/completions \
 Two things change from one engine to another, and only two: the **port** (see
 the table in section 4) and the string to put in `"model"`. Ollama wants the
 `hf.co/<repository>:<quantization>` bridge form, LocalAI wants a
-`huggingface://` URI, llama.cpp wants the GGUF file, and vLLM wants the
-upstream repository name. `GET /v1/models` on the running engine always tells
-you which string it accepts.
+`huggingface://` URI, llama.cpp the `<repository>:<quantization>` reference it
+was started with, and vLLM the repository of the build it serves — a
+quantized build for the 8B and the 70B, the full weights for a Mini.
+`GET /v1/models` on the running engine always tells you which string it
+accepts.
 
 No API key is required on a local engine. If a client library demands one, any
 non-empty string does.
@@ -1051,8 +1101,10 @@ curl -fsS http://127.0.0.1:11434/v1/chat/completions \
 Deux choses changent d'un moteur à l'autre, et deux seulement : le **port**
 (voir le tableau de la section 4) et la chaîne à mettre dans `"model"`. Ollama
 veut la forme de pont `hf.co/<dépôt>:<quantification>`, LocalAI veut une URI
-`huggingface://`, llama.cpp veut le fichier GGUF, et vLLM veut le nom du dépôt
-amont. `GET /v1/models` sur le moteur en marche dit toujours quelle chaîne il
+`huggingface://`, llama.cpp la référence `<dépôt>:<quantification>` avec
+laquelle il a été lancé, et vLLM le dépôt du build qu'il sert — un build
+quantifié pour le 8B et le 70B, les poids pleins pour un Mini.
+`GET /v1/models` sur le moteur en marche dit toujours quelle chaîne il
 accepte.
 
 Aucune clé d'API n'est nécessaire sur un moteur local. Si une bibliothèque
