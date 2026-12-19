@@ -1464,7 +1464,8 @@ class LeVerrouEtLeMenu(unittest.TestCase):
 
     def test_the_menu_dispatches_plan_run_and_undo(self):
         """10 : le plan, 11 : la course, 12 : le défaire. Aucun ne passe
-        « --depth » : il n'y a pas d'étages ici."""
+        « --depth » : il n'y a pas d'étages ici. Le « 1 » qui suit 10 et 11
+        répond à la question du système : tous, comme avant elle."""
         from unittest import mock
 
         vus = []
@@ -1473,9 +1474,12 @@ class LeVerrouEtLeMenu(unittest.TestCase):
             (nom, args)
         )
         self.todo._longtest_defaire = lambda: vus.append("défaire")
+        # La question du système lit le script réel : son chemin ne dépend
+        # pas du répertoire courant.
+        self.todo._longtest_script = lambda nom: str(RACINE / "long_test" / nom)
         with mock.patch(
             "script.todo.longtest_menu.click.prompt",
-            side_effect=["10", "11", "12", "0"],
+            side_effect=["10", "1", "11", "1", "12", "0"],
         ):
             with contextlib.redirect_stdout(io.StringIO()):
                 self.todo.prompt_execute_longtest()
@@ -1492,8 +1496,8 @@ class LeVerrouEtLeMenu(unittest.TestCase):
         from script.todo.todo_i18n import TRANSLATIONS
 
         for cle in (
-            "ERPLibre Home on every distribution: plan only (dry-run)",
-            "ERPLibre Home on every distribution: run it",
+            "ERPLibre Home on one or every distribution: plan only (dry-run)",
+            "ERPLibre Home on one or every distribution: run it",
         ):
             with self.subTest(cle=cle):
                 self.assertIn(cle, TRANSLATIONS)

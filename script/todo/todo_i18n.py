@@ -9386,17 +9386,22 @@ TRANSLATIONS = {
         "fr": "Aucune éviction n'est écrite : ce cache ne diminue jamais de lui-même",
         "en": "No eviction is written: this cache never shrinks by itself",
     },
-    "Download cache: plan only (dry-run)": {
-        "fr": "📦 Cache de téléchargement : le plan seul (à blanc)",
-        "en": "📦 Download cache: plan only (dry-run)",
+    "Download cache on one or every system: plan only (dry-run)": {
+        "fr": "📦 Cache de téléchargement sur un ou tous les systèmes : le plan"
+        " seul (à blanc)",
+        "en": "📦 Download cache on one or every system: plan only (dry-run)",
     },
-    "Download cache: two VMs, measure": {
-        "fr": "📦 Cache de téléchargement : deux VM, et la mesure",
-        "en": "📦 Download cache: two VMs, measure",
+    "Download cache on one or every system: two VMs per system, measure": {
+        "fr": "📦 Cache de téléchargement sur un ou tous les systèmes : deux VM"
+        " par système, et la mesure",
+        "en": "📦 Download cache on one or every system: two VMs per system,"
+        " measure",
     },
-    "Download cache: measure, then cut the upstream": {
-        "fr": "📦 Cache de téléchargement : mesurer, puis couper l'amont",
-        "en": "📦 Download cache: measure, then cut the upstream",
+    "Download cache on one or every system: measure, then cut the upstream": {
+        "fr": "📦 Cache de téléchargement sur un ou tous les systèmes : mesurer,"
+        " puis couper l'amont",
+        "en": "📦 Download cache on one or every system: measure, then cut the"
+        " upstream",
     },
     # QEMU / KVM (libvirt) VM deployment
     "QEMU/KVM - Deploy an Ubuntu VM (libvirt)": {
@@ -12210,13 +12215,76 @@ TRANSLATIONS = {
         "en": "Use a NixOS machine you already have",
     },
     # ERPLibre Home installé sur chaque distribution, extension ACTIVE.
-    "ERPLibre Home on every distribution: plan only (dry-run)": {
-        "fr": "ERPLibre Home sur chaque distribution : le plan seulement (à blanc)",
-        "en": "ERPLibre Home on every distribution: plan only (dry-run)",
+    "ERPLibre Home on one or every distribution: plan only (dry-run)": {
+        "fr": "ERPLibre Home sur une ou toutes les distributions : le plan seulement"
+        " (à blanc)",
+        "en": "ERPLibre Home on one or every distribution: plan only (dry-run)",
     },
-    "ERPLibre Home on every distribution: run it": {
-        "fr": "ERPLibre Home sur chaque distribution : le lancer",
-        "en": "ERPLibre Home on every distribution: run it",
+    "ERPLibre Home on one or every distribution: run it": {
+        "fr": "ERPLibre Home sur une ou toutes les distributions : le lancer",
+        "en": "ERPLibre Home on one or every distribution: run it",
+    },
+    # La question qui précède : tout le lot, par défaut, ou une seule cible.
+    "Every system, one after another": {
+        "fr": "Tous les systèmes, l'un après l'autre",
+        "en": "Every system, one after another",
+    },
+    "rolling": {"fr": "roulante", "en": "rolling"},
+    "Keep the VM after its verdict? (y/N): ": {
+        "fr": "Garder la VM après son verdict ? (o/N) : ",
+        "en": "Keep the VM after its verdict? (y/N): ",
+    },
+    "Cannot read the long test:": {
+        "fr": "Impossible de lire le test long :",
+        "en": "Cannot read the long test:",
+    },
+    "This creates one desktop VM per supported system, one after another, installs ERPLibre Home on each and takes hours.": {
+        "fr": "Ceci crée une VM de bureau par système pris en charge, l'une"
+        " après l'autre, y installe ERPLibre Home et prend des heures.",
+        "en": "This creates one desktop VM per supported system, one after"
+        " another, installs ERPLibre Home on each and takes hours.",
+    },
+    "This creates two VMs per system, three with the upstream cut, one system after another, destroying each system's VMs before the next, and takes hours.": {
+        "fr": "Ceci crée deux VM par système, trois avec l'amont coupé, un"
+        " système après l'autre, en défaisant les VM de chaque système avant"
+        " le suivant, et prend des heures.",
+        "en": "This creates two VMs per system, three with the upstream cut,"
+        " one system after another, destroying each system's VMs before the"
+        " next, and takes hours.",
+    },
+    "This creates two VMs on the chosen system, three with the upstream cut, and leaves them until undone.": {
+        "fr": "Ceci crée deux VM sur le système choisi, trois avec l'amont"
+        " coupé, et les laisse jusqu'au défaire.",
+        "en": "This creates two VMs on the chosen system, three with the"
+        " upstream cut, and leaves them until undone.",
+    },
+    "Run the download cache test on every system?": {
+        "fr": "Lancer le test du cache de téléchargement sur chaque système ?",
+        "en": "Run the download cache test on every system?",
+    },
+    "Run the download cache test on this system?": {
+        "fr": "Lancer le test du cache de téléchargement sur ce système ?",
+        "en": "Run the download cache test on this system?",
+    },
+    "Run the ERPLibre Home test on every system?": {
+        "fr": "Lancer le test ERPLibre Home sur chaque système ?",
+        "en": "Run the ERPLibre Home test on every system?",
+    },
+    "This creates one desktop VM for the chosen system and installs ERPLibre Home on it.": {
+        "fr": "Ceci crée une VM de bureau pour le système choisi et y installe"
+        " ERPLibre Home.",
+        "en": "This creates one desktop VM for the chosen system and installs"
+        " ERPLibre Home on it.",
+    },
+    "This creates one desktop VM for the chosen system, installs ERPLibre Home on it and leaves it running until undone.": {
+        "fr": "Ceci crée une VM de bureau pour le système choisi, y installe"
+        " ERPLibre Home et la laisse tourner jusqu'au défaire.",
+        "en": "This creates one desktop VM for the chosen system, installs"
+        " ERPLibre Home on it and leaves it running until undone.",
+    },
+    "Run the ERPLibre Home test on this system?": {
+        "fr": "Lancer le test ERPLibre Home sur ce système ?",
+        "en": "Run the ERPLibre Home test on this system?",
     },
     "Call infrastructure on throwaway VMs: plan only (dry-run)": {
         "fr": "Infrastructure d'appel sur des VM jetables : le plan seulement"
@@ -12255,6 +12323,139 @@ TRANSLATIONS = {
     "Destroy the machines and databases of this test?": {
         "fr": "Détruire les machines et les bases de ce test ?",
         "en": "Destroy the machines and databases of this test?",
+    },
+    "Which run?": {"fr": "Quelle course ?", "en": "Which run?"},
+    "All runs": {"fr": "Toutes les courses", "en": "All runs"},
+    "Several runs, chosen by number": {
+        "fr": "Plusieurs courses, choisies par leur numéro",
+        "en": "Several runs, chosen by number",
+    },
+    "Run numbers, separated by commas (0 = back)": {
+        "fr": "Numéros des courses, séparés par des virgules (0 = retour)",
+        "en": "Run numbers, separated by commas (0 = back)",
+    },
+    "Numbers between 2 and": {
+        "fr": "Des numéros entre 2 et",
+        "en": "Numbers between 2 and",
+    },
+    "Estimated total duration:": {
+        "fr": "Durée totale estimée :",
+        "en": "Estimated total duration:",
+    },
+    "at once:": {"fr": "à la fois :", "en": "at once:"},
+    "Durations measured by previous reports:": {
+        "fr": "Durées mesurées par les rapports précédents :",
+        "en": "Durations measured by previous reports:",
+    },
+    "At launch, the script lowers the number at once to what the host's RAM and disk can hold.": {
+        "fr": "Au lancement, le script ramène le nombre à la fois à ce que la RAM et le disque de l'hôte peuvent porter.",
+        "en": "At launch, the script lowers the number at once to what the host's RAM and disk can hold.",
+    },
+    "per-scenario constants:": {
+        "fr": "constantes par scénario :",
+        "en": "per-scenario constants:",
+    },
+    "Runs at once (0 = back)": {
+        "fr": "Courses à la fois (0 = retour)",
+        "en": "Runs at once (0 = back)",
+    },
+    "Open the selection screen (TUI)": {
+        "fr": "Ouvrir l'écran de sélection (TUI)",
+        "en": "Open the selection screen (TUI)",
+    },
+    "The selection screen needs Textual and a terminal: answer by number.": {
+        "fr": "L'écran de sélection demande Textual et un terminal : répondre"
+        " par numéro.",
+        "en": "The selection screen needs Textual and a terminal: answer by"
+        " number.",
+    },
+    "Space checks or unchecks, F2 checks all, F3 unchecks all, F5 runs, Escape goes back.": {
+        "fr": "Espace coche ou décoche, F2 coche tout, F3 décoche tout, F5"
+        " lance, Échap revient en arrière.",
+        "en": "Space checks or unchecks, F2 checks all, F3 unchecks all, F5"
+        " runs, Escape goes back.",
+    },
+    "Check all": {"fr": "Tout cocher", "en": "Check all"},
+    "Uncheck all": {"fr": "Tout décocher", "en": "Uncheck all"},
+    "Plan only (dry-run)": {
+        "fr": "Le plan seulement (à blanc)",
+        "en": "Plan only (dry-run)",
+    },
+    "Keep the VM after its verdict (--garder)": {
+        "fr": "Garder la VM après son verdict (--garder)",
+        "en": "Keep the VM after its verdict (--garder)",
+    },
+    "Install with extras (--extras) on": {
+        "fr": "Installer avec les extras (--extras) sur",
+        "en": "Install with extras (--extras) on",
+    },
+    "Runs at once:": {"fr": "Courses à la fois :", "en": "Runs at once:"},
+    "Runs at once: a whole number, 1 or more.": {
+        "fr": "Courses à la fois : un nombre entier, 1 au moins.",
+        "en": "Runs at once: a whole number, 1 or more.",
+    },
+    "Check at least one.": {
+        "fr": "En cocher au moins un.",
+        "en": "Check at least one.",
+    },
+    "Arguments:": {"fr": "Arguments :", "en": "Arguments:"},
+    "run(s),": {"fr": "course(s),", "en": "run(s),"},
+    "This creates two VMs per chosen system, three with the upstream cut, one system after another, destroying each system's VMs before the next.": {
+        "fr": "Ceci crée deux VM par système choisi, trois avec l'amont"
+        " coupé, un système après l'autre, en détruisant les VM de chacun"
+        " avant le suivant.",
+        "en": "This creates two VMs per chosen system, three with the"
+        " upstream cut, one system after another, destroying each system's"
+        " VMs before the next.",
+    },
+    "Run the download cache test on these systems?": {
+        "fr": "Lancer le test du cache de téléchargement sur ces systèmes ?",
+        "en": "Run the download cache test on these systems?",
+    },
+    "This creates one desktop VM per chosen system, one after another, and installs ERPLibre Home on each.": {
+        "fr": "Ceci crée une VM de bureau par système choisi, l'une après"
+        " l'autre, et installe ERPLibre Home sur chacune.",
+        "en": "This creates one desktop VM per chosen system, one after"
+        " another, and installs ERPLibre Home on each.",
+    },
+    "Run the ERPLibre Home test on these systems?": {
+        "fr": "Lancer le test ERPLibre Home sur ces systèmes ?",
+        "en": "Run the ERPLibre Home test on these systems?",
+    },
+    "This creates one VM per chosen run, several at once when asked, and installs coturn and ntfy on each; the odoo and migration runs also create throwaway Odoo databases on this machine.": {
+        "fr": "Ceci crée une VM par course choisie, plusieurs à la fois si"
+        " demandé, et installe coturn et ntfy sur chacune ; les courses odoo"
+        " et migration créent aussi des bases Odoo jetables sur cette"
+        " machine.",
+        "en": "This creates one VM per chosen run, several at once when"
+        " asked, and installs coturn and ntfy on each; the odoo and"
+        " migration runs also create throwaway Odoo databases on this"
+        " machine.",
+    },
+    "Run the call infrastructure test for these runs?": {
+        "fr": "Lancer le test de l'infrastructure d'appel pour ces courses ?",
+        "en": "Run the call infrastructure test for these runs?",
+    },
+    "This creates one VM for the chosen run and installs coturn and ntfy on it; the odoo and migration runs also create throwaway Odoo databases on this machine.": {
+        "fr": "Ceci crée une VM pour la course choisie et y installe coturn et"
+        " ntfy ; les courses odoo et migration créent aussi des bases Odoo"
+        " jetables sur cette machine.",
+        "en": "This creates one VM for the chosen run and installs coturn and"
+        " ntfy on it; the odoo and migration runs also create throwaway Odoo"
+        " databases on this machine.",
+    },
+    "This creates one VM for the chosen run, installs coturn and ntfy on it and leaves it running until undone; the odoo and migration runs also create throwaway Odoo databases on this machine.": {
+        "fr": "Ceci crée une VM pour la course choisie, y installe coturn et"
+        " ntfy et la laisse tourner jusqu'au défaire ; les courses odoo et"
+        " migration créent aussi des bases Odoo jetables sur cette machine.",
+        "en": "This creates one VM for the chosen run, installs coturn and"
+        " ntfy on it and leaves it running until undone; the odoo and"
+        " migration runs also create throwaway Odoo databases on this"
+        " machine.",
+    },
+    "Run the call infrastructure test for this run?": {
+        "fr": "Lancer le test de l'infrastructure d'appel pour cette course ?",
+        "en": "Run the call infrastructure test for this run?",
     },
     "Run the call infrastructure test?": {
         "fr": "Lancer le test de l'infrastructure d'appel ?",
