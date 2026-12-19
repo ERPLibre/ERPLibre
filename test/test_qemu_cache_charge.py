@@ -20,6 +20,7 @@ ce que l'on ne découvrirait qu'en le lançant.
 
 import importlib.util
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -180,14 +181,17 @@ class TestLaCharge(unittest.TestCase):
         import time
 
         from script.qemu.deploy_qemu import attente_cloud_final
+        from systemctl_factice import env_systemctl_factice
 
         debut = time.monotonic()
-        res = subprocess.run(
-            ["sh", "-c", attente_cloud_final()],
-            capture_output=True,
-            text=True,
-            timeout=30,
-        )
+        with tempfile.TemporaryDirectory() as dossier:
+            res = subprocess.run(
+                ["sh", "-c", attente_cloud_final()],
+                capture_output=True,
+                text=True,
+                timeout=30,
+                env=env_systemctl_factice(dossier),
+            )
         self.assertEqual(0, res.returncode, res.stderr[-200:])
         self.assertLess(
             time.monotonic() - debut,

@@ -39,10 +39,23 @@ except Exception:  # pragma: no cover - repli si i18n indisponible
 _LAST = [None]
 
 
+# Variable d'environnement qui remplace le fichier des compteurs. Le lanceur
+# des tests unitaires la pose : un test qui affiche un menu y écrit, et non
+# dans les statistiques de qui lance la suite.
+ENV_FICHIER = "ERPLIBRE_TODO_TELEMETRY"
+
+
 def _path() -> Path:
-    base = Path(os.path.expanduser("~/.erplibre"))
-    base.mkdir(parents=True, exist_ok=True)
-    return base / "todo_telemetry.json"
+    """Le fichier des compteurs : ENV_FICHIER s'il est posé, sinon
+    ~/.erplibre/todo_telemetry.json. Crée son répertoire."""
+    choisi = os.environ.get(ENV_FICHIER, "").strip()
+    chemin = (
+        Path(choisi)
+        if choisi
+        else Path(os.path.expanduser("~/.erplibre")) / "todo_telemetry.json"
+    )
+    chemin.parent.mkdir(parents=True, exist_ok=True)
+    return chemin
 
 
 def load() -> dict:
@@ -53,10 +66,19 @@ def load() -> dict:
 
 
 def _save(data: dict) -> None:
+    """Écrit par un fichier voisin puis os.replace : un lecteur voit
+    l'ancien contenu ou le nouveau, jamais un fichier à moitié écrit. Une
+    lecture tronquée rendrait des compteurs vides, que record() réécrirait
+    par-dessus tout l'historique."""
+    provisoire = None
     try:
-        _path().write_text(json.dumps(data, ensure_ascii=False, indent=2))
+        chemin = _path()
+        provisoire = chemin.with_name(f"{chemin.name}.{os.getpid()}.tmp")
+        provisoire.write_text(json.dumps(data, ensure_ascii=False, indent=2))
+        os.replace(provisoire, chemin)
     except OSError:
-        pass
+        if provisoire is not None:
+            provisoire.unlink(missing_ok=True)
 
 
 def record(path: str) -> None:

@@ -1194,6 +1194,9 @@ def _mener(*args, maison):
     with (
         mock.patch.dict(os.environ, {"HOME": maison}),
         mock.patch.object(descente, "autre_descente", lambda: []),
+        # La racine locale se lit par virsh avant tout défaire, même à blanc :
+        # sa lecture répond « nôtre » sans lancer de processus.
+        mock.patch.object(descente, "etat_racine", lambda *a, **k: "nôtre"),
         contextlib.redirect_stdout(sortie),
     ):
         code = sd.mener(list(args))

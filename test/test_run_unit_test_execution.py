@@ -26,6 +26,27 @@ sys.path.insert(0, os.path.join(RACINE, "script", "test"))
 
 import run_unit_test as r  # noqa: E402
 
+# Les doublures que pose un Lanceur vont, hors test, dans le cache de
+# l'utilisateur, celui-là même qu'emploie le vrai lanceur : le banc les pose
+# dans un répertoire jetable, pour tout le fichier.
+_CACHE = []
+
+
+def setUpModule():
+    _CACHE.append(tempfile.TemporaryDirectory())
+    _CACHE.append(
+        mock.patch.object(
+            r, "DOUBLURES", os.path.join(_CACHE[0].name, "run_unit_test.bin")
+        )
+    )
+    _CACHE[1].start()
+
+
+def tearDownModule():
+    _CACHE[1].stop()
+    _CACHE[0].cleanup()
+
+
 # Un fichier de tests qui imprime plus de lignes que le bilan n'en montre,
 # puis échoue.
 BAVARD = """import unittest
@@ -60,6 +81,31 @@ class TestLesCommandesRefusees(unittest.TestCase):
                     )
                     self.assertEqual(res.returncode, code)
                     self.assertIn(f"{commande} devices", res.stderr)
+
+    def test_the_downloaders_and_installers_are_refused(self):
+        """wget, ollama et nix téléchargent ou installent : un bloc
+        d'installation exécuté par un test qui en aurait manqué la doublure
+        échoue, au lieu de tirer un modèle ou de modifier un profil nix."""
+        for commande in ("wget", "ollama", "nix"):
+            with self.subTest(commande):
+                self.assertIn(commande, r.REFUSEES)
+
+    def test_the_navigation_counters_go_to_the_work_dir(self):
+        """Un test qui affiche un menu du TODO incrémente ses compteurs de
+        navigation : le lanceur les envoie dans son répertoire de travail,
+        et non dans ~/.erplibre de qui lance la suite."""
+        from script.todo import todo_telemetry
+
+        self.assertEqual(r.TELEMETRIE, todo_telemetry.ENV_FICHIER)
+        doublures = tempfile.TemporaryDirectory()
+        self.addCleanup(doublures.cleanup)
+        with mock.patch.object(r, "DOUBLURES", doublures.name):
+            lanceur = r.Lanceur([], sys.executable, 1, 60, {})
+        self.addCleanup(lanceur.nettoyer)
+        self.assertEqual(
+            os.path.join(lanceur.travail, "todo_telemetry.json"),
+            lanceur.env[r.TELEMETRIE],
+        )
 
     def test_ssh_answers_its_version_and_refuses_the_rest(self):
         """git-repo lance « ssh -V » à chaque « repo sync », même vers des
