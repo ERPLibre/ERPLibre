@@ -1975,10 +1975,18 @@ class AssistantMenuMixin:
         par-dessus, et deux blocs de hooks écrivent chaque événement deux
         fois. L'écran de pose le distinguait déjà ; le libellé du menu, qui
         est ce qu'on lit d'abord, non.
+
+        Un endroit posé dans une forme antérieure, ou dont un fichier nommé
+        est introuvable, porte la même marque : son compte est vrai, et rien
+        ne s'enregistre, ou Claude Code est bloqué.
         """
         from script.todo.assistant.agents import pose
 
-        etat = pose.etat(racine_depot=self._agents_racine())
+        racine = self._agents_racine()
+        etat = pose.etat(racine_depot=racine)
+        a_voir = pose.anciennes_formes(racine_depot=racine) or pose.introuvables(
+            racine_depot=racine
+        )
         poses = [nom for nom, (_, actifs) in etat.items() if actifs]
         inconnus = [nom for nom, (_, actifs) in etat.items() if actifs is None]
         if len(poses) == 2:
@@ -1989,9 +1997,9 @@ class AssistantMenuMixin:
             return t("unreadable settings")
         else:
             return t("none installed")
-        # Un endroit posé, l'autre illisible : le libellé est vrai et
-        # incomplet, et la marque est ce qui le dit.
-        return f"{libelle} {MARQUE['unknown']}" if inconnus else libelle
+        # Un endroit posé, l'autre illisible ou à réparer : le libellé est
+        # vrai et incomplet, et la marque est ce qui le dit.
+        return f"{libelle} {MARQUE['unknown']}" if inconnus or a_voir else libelle
 
     @staticmethod
     def _agents_racine():
@@ -2008,6 +2016,13 @@ class AssistantMenuMixin:
         Un endroit dont nos entrées n'ont pas la forme sûre est signalé avec
         le choix qui le répare : reposer au même endroit réécrit nos entrées,
         puisque la fusion les remplace au lieu de les doubler.
+
+        Un fichier que nos entrées nomment et qui est introuvable l'est aussi :
+        sous la forme sûre, rien ne s'enregistre plus, sans autre signe. Le
+        global se répare en reposant, qui écrit les chemins de CE checkout,
+        affichés pour qu'on ne les pose pas depuis un checkout voué à
+        disparaître ; au dépôt, reposer n'y changerait rien, et la consigne
+        dit quoi installer.
         """
         from script.todo.assistant.agents import journal, pose
 
@@ -2015,6 +2030,7 @@ class AssistantMenuMixin:
         while True:
             etat = pose.etat(racine_depot=self._agents_racine())
             anciennes = pose.anciennes_formes(racine_depot=self._agents_racine())
+            manquants = pose.introuvables(racine_depot=self._agents_racine())
             print(f"{t('Where the telemetry hooks are installed')} :")
             for endroit in (pose.GLOBAL, pose.DEPOT):
                 chemin, actifs = etat[endroit]
@@ -2027,6 +2043,10 @@ class AssistantMenuMixin:
                     )
                     continue
                 marque = MARQUE["ok"] if actifs else MARQUE["no"]
+                if actifs and (endroit in anciennes or endroit in manquants):
+                    # Posé, mais rien ne s'enregistre ou Claude Code bloque :
+                    # le ✅ dirait le contraire des lignes qui suivent.
+                    marque = MARQUE["unknown"]
                 compte = (
                     f"{len(actifs)}/{len(journal.EVENEMENTS)}"
                     if actifs
@@ -2041,6 +2061,35 @@ class AssistantMenuMixin:
                         " goes missing. Rewrite it with"
                     )
                     print(f"    {MARQUE['unknown']} {consigne} [{reparer[endroit]}]")
+                for absent in manquants.get(endroit, ()):
+                    # Seul le script manquant fait sortir la forme antérieure
+                    # en 2 ; un interpréteur introuvable sort en 127.
+                    if endroit in anciennes and pose.SIGNATURE in absent:
+                        texte = t(
+                            "older form with its script missing: Claude Code"
+                            " refuses every tool call and prompt now:"
+                        )
+                        marque = MARQUE["no"]
+                    else:
+                        texte = t("names a missing file, nothing is recorded:")
+                        marque = MARQUE["unknown"]
+                    print(f"    {marque} {texte} {absent}")
+                if endroit in manquants and endroit not in anciennes:
+                    if endroit == pose.GLOBAL:
+                        print(
+                            f"    {MARQUE['unknown']}"
+                            f" {t('Rewrite the hooks with')} [{reparer[endroit]}],"
+                            f" {t('which writes the paths of this checkout:')}"
+                            f" {self._agents_racine()}"
+                        )
+                    else:
+                        consigne = t(
+                            "The repository's hooks name python3 from the PATH"
+                            " and their script from this checkout: install what"
+                            " is missing, or remove those hooks from Assistant ›"
+                            " IA › Telemetry hooks."
+                        )
+                        print(f"    {MARQUE['unknown']} {consigne}")
             print(
                 f"  {t('The log lives under')} {journal.RACINE},"
                 f" {journal.RETENTION_JOURS} {t('days')}"

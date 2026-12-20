@@ -24789,6 +24789,14 @@ TRANSLATIONS = {
         "fr": "forme antérieure au script introuvable : Claude Code refuse dès maintenant chaque appel d'outil et chaque requête :",
         "en": "older form with its script missing: Claude Code refuses every tool call and prompt now:",
     },
+    "Rewrite the hooks with": {
+        "fr": "Réécrire les hooks par",
+        "en": "Rewrite the hooks with",
+    },
+    "which writes the paths of this checkout:": {
+        "fr": "qui écrit les chemins de ce checkout :",
+        "en": "which writes the paths of this checkout:",
+    },
     "Claude Code blocked": {
         "fr": "Claude Code bloqué",
         "en": "Claude Code blocked",

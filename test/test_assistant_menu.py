@@ -545,6 +545,14 @@ class SessionsClaudeCode(unittest.TestCase):
                 "script.todo.assistant.agents.pose.etat",
                 return_value={"global": ("/g", []), "depot": ("/d", [])},
             ),
+            patch(
+                "script.todo.assistant.agents.pose.anciennes_formes",
+                return_value={},
+            ),
+            patch(
+                "script.todo.assistant.agents.pose.introuvables",
+                return_value={},
+            ),
             patch("script.todo.assistant.agents.mcp.declares", return_value=[]),
             patch("click.prompt", side_effect=["0"]),
             patch("script.todo.todo_telemetry.record"),
@@ -581,6 +589,14 @@ class SessionsClaudeCode(unittest.TestCase):
             patch(
                 "script.todo.assistant.agents.pose.etat",
                 return_value={"global": ("/g", []), "depot": ("/d", [])},
+            ),
+            patch(
+                "script.todo.assistant.agents.pose.anciennes_formes",
+                return_value={},
+            ),
+            patch(
+                "script.todo.assistant.agents.pose.introuvables",
+                return_value={},
             ),
             patch("script.todo.assistant.agents.mcp.declares", return_value=[]),
             patch("click.prompt", side_effect=[chiffre, "0"]),
@@ -661,6 +677,14 @@ class SessionsClaudeCode(unittest.TestCase):
             patch(
                 "script.todo.assistant.agents.pose.etat",
                 return_value={"global": ("/g", []), "depot": ("/d", [])},
+            ),
+            patch(
+                "script.todo.assistant.agents.pose.anciennes_formes",
+                return_value={},
+            ),
+            patch(
+                "script.todo.assistant.agents.pose.introuvables",
+                return_value={},
             ),
             patch("script.todo.assistant.agents.mcp.declares", return_value=[]),
             patch("click.prompt", side_effect=[au_dela, "0"]),
@@ -1496,6 +1520,14 @@ class LOuvertureDuMenuNeLanceRien(unittest.TestCase):
                 "script.todo.assistant.agents.pose.etat",
                 return_value={"global": ("/g", []), "depot": ("/d", [])},
             ),
+            patch(
+                "script.todo.assistant.agents.pose.anciennes_formes",
+                return_value={},
+            ),
+            patch(
+                "script.todo.assistant.agents.pose.introuvables",
+                return_value={},
+            ),
             patch("script.todo.assistant.agents.mcp.declares", return_value=[]),
             patch("click.prompt", side_effect=["0"]),
             patch("script.todo.todo_telemetry.record"),
@@ -1504,6 +1536,8 @@ class LOuvertureDuMenuNeLanceRien(unittest.TestCase):
         ):
             TODO().prompt_assistant_ia()
         self.assertEqual(lances, [])
+
+
 class LaSuiteNOuvrePasLeVraiClaude(unittest.TestCase):
     """Le menu des agents calcule cinq comptes, et chacun interroge la machine.
 
@@ -1602,11 +1636,11 @@ class UnReglageIllisibleNEstPasUnReglageSansHooks(unittest.TestCase):
     """Le libellé du menu des hooks, qui est ce qu'on lit d'abord.
 
     Confondre « on n'a pas su relire » avec « aucun posé » invite à en poser
-    un par-dessus : deux blocs de hooks comptent chaque appel d'outil deux
-    fois, et le journal ment sur toute la machine.
+    un par-dessus : deux blocs de hooks écrivent chaque événement deux fois,
+    par deux processus.
     """
 
-    def _libelle(self, global_, depot):
+    def _libelle(self, global_, depot, anciennes=None, manquants=None):
         from script.todo.assistant.agents import pose
         from script.todo.todo import TODO
 
@@ -1614,8 +1648,31 @@ class UnReglageIllisibleNEstPasUnReglageSansHooks(unittest.TestCase):
             pose.GLOBAL: ("/ou/que/ce/soit/settings.json", global_),
             pose.DEPOT: ("/un/depot/.claude/settings.json", depot),
         }
-        with patch.object(pose, "etat", lambda **kw: etat):
+        with (
+            patch.object(pose, "etat", lambda **kw: etat),
+            patch.object(pose, "anciennes_formes", lambda **kw: anciennes or {}),
+            patch.object(pose, "introuvables", lambda **kw: manquants or {}),
+        ):
             return TODO()._agents_hooks_etat()
+
+    def test_a_missing_file_carries_the_mark(self):
+        """Le compte est vrai et rien ne s'enregistre : la marque le dit."""
+        from script.todo.assistant.agents import pose
+        from script.todo.assistant_menu import MARQUE
+
+        libelle = self._libelle(
+            ["PreToolUse"], [], manquants={pose.GLOBAL: ("/disparu/evenement.py",)}
+        )
+        self.assertEqual(libelle, f"{t('global')} {MARQUE['unknown']}")
+
+    def test_an_older_form_carries_the_mark(self):
+        from script.todo.assistant.agents import pose
+        from script.todo.assistant_menu import MARQUE
+
+        libelle = self._libelle(
+            ["PreToolUse"], [], anciennes={pose.GLOBAL: ("PreToolUse",)}
+        )
+        self.assertIn(MARQUE["unknown"], libelle)
 
     def test_an_unreadable_settings_file_says_so(self):
         self.assertEqual(self._libelle(None, []), t("unreadable settings"))
@@ -1646,18 +1703,19 @@ class UneFormeAnterieureDesHooksSeSignale(unittest.TestCase):
     la répare est celui qui pose au même endroit.
     """
 
-    def _ecran(self, anciennes):
+    def _ecran(self, anciennes, manquants=None, depot=()):
         from script.todo.assistant.agents import pose
         from script.todo.todo import TODO
 
         sorti = []
         etat = {
             pose.GLOBAL: ("/g/settings.json", ("PreToolUse",)),
-            pose.DEPOT: ("/un/depot/.claude/settings.json", ()),
+            pose.DEPOT: ("/un/depot/.claude/settings.json", depot),
         }
         with (
             patch.object(pose, "etat", lambda **kw: etat),
             patch.object(pose, "anciennes_formes", lambda **kw: anciennes),
+            patch.object(pose, "introuvables", lambda **kw: manquants or {}),
             patch.object(TODO, "fill_help_info", lambda self, c: ""),
             patch("click.prompt", side_effect=["0"]),
             patch(
@@ -1682,6 +1740,47 @@ class UneFormeAnterieureDesHooksSeSignale(unittest.TestCase):
     def test_a_safe_form_says_nothing(self):
         rendu = self._ecran({})
         self.assertNotIn(t("Older hook form"), rendu)
+        self.assertNotIn(t("names a missing file, nothing is recorded:"), rendu)
+
+    def test_a_missing_global_file_names_it_and_the_rewrite(self):
+        """Sous la forme sûre, rien ne s'enregistre sans autre signe : l'écran
+        nomme le fichier, le choix qui répare et le checkout qu'il écrira."""
+        from script.todo.assistant.agents import pose
+        from script.todo.todo import TODO
+
+        absent = "/disparu/" + pose.RELATIF
+        rendu = self._ecran({}, {pose.GLOBAL: (absent,)})
+        self.assertIn(
+            f"{t('names a missing file, nothing is recorded:')} {absent}", rendu
+        )
+        self.assertIn(f"{t('Rewrite the hooks with')} [1]", rendu)
+        from script.todo.assistant_menu import MARQUE
+
+        self.assertIn(f"{MARQUE['unknown']} /g/settings.json", rendu)
+        self.assertIn(TODO._agents_racine(), rendu)
+
+    def test_an_older_form_without_its_script_is_shown_blocking(self):
+        from script.todo.assistant.agents import pose
+        from script.todo.assistant_menu import MARQUE
+
+        absent = "/disparu/" + pose.RELATIF
+        rendu = self._ecran({pose.GLOBAL: ("PreToolUse",)}, {pose.GLOBAL: (absent,)})
+        bloque = t(
+            "older form with its script missing: Claude Code"
+            " refuses every tool call and prompt now:"
+        )
+        self.assertIn(f"{MARQUE['no']} {bloque} {absent}", rendu)
+        self.assertNotIn(t("Rewrite the hooks with"), rendu)
+
+    def test_a_missing_repository_file_says_what_to_install(self):
+        from script.todo.assistant.agents import pose
+
+        rendu = self._ecran(
+            {}, {pose.DEPOT: ("interprete-absent",)}, depot=("PreToolUse",)
+        )
+        self.assertIn("interprete-absent", rendu)
+        self.assertNotIn(t("Rewrite the hooks with"), rendu)
+        self.assertIn(t("Assistant › IA › Telemetry hooks.").split()[0], rendu)
 
 
 class InstallerUnHarnaisDepuisIA(unittest.TestCase):
@@ -1755,6 +1854,14 @@ class InstallerUnHarnaisDepuisIA(unittest.TestCase):
             patch(
                 "script.todo.assistant.agents.pose.etat",
                 return_value={"global": ("/g", []), "depot": ("/d", [])},
+            ),
+            patch(
+                "script.todo.assistant.agents.pose.anciennes_formes",
+                return_value={},
+            ),
+            patch(
+                "script.todo.assistant.agents.pose.introuvables",
+                return_value={},
             ),
             patch("script.todo.assistant.agents.mcp.declares", return_value=[]),
             patch("click.prompt", side_effect=["0"]),
