@@ -948,7 +948,7 @@ def build_app(pending, principal=None):
                             else f"✅ {t('present')}"
                         )
                     else:
-                        fin = f"❌ {t('gone')}"
+                        fin = f"❌ {t('disappeared')}"
                     table.add_row(
                         item["key"],
                         item["website_id"],

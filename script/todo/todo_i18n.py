@@ -35010,10 +35010,6 @@ TRANSLATIONS = {
         "fr": "Largeur par défaut du volet latéral",
         "en": "Default width of the side pane",
     },
-    "Display": {
-        "fr": "Affichage",
-        "en": "Display",
-    },
     "Escape, h or q closes this help.": {
         "fr": "Échap, h ou q ferme cette aide.",
         "en": "Escape, h or q closes this help.",
@@ -35197,10 +35193,6 @@ TRANSLATIONS = {
     "disappeared": {
         "fr": "disparue",
         "en": "disappeared",
-    },
-    "gone": {
-        "fr": "disparue",
-        "en": "gone",
     },
     "hop": {
         "fr": "palier",
@@ -35926,14 +35918,6 @@ TRANSLATIONS = {
         "fr": "Pas connecté : le navigateur montre la page de connexion",
         "en": "Not logged in: the browser shows the login page",
     },
-    "Check all": {
-        "fr": "Tout cocher",
-        "en": "Check all",
-    },
-    "Uncheck all": {
-        "fr": "Tout décocher",
-        "en": "Uncheck all",
-    },
     "checked": {
         "fr": "cochée(s)",
         "en": "checked",
@@ -35941,10 +35925,6 @@ TRANSLATIONS = {
     "Check or uncheck the migration": {
         "fr": "Cocher ou décocher la migration",
         "en": "Check or uncheck the migration",
-    },
-    "Resume": {
-        "fr": "Reprendre",
-        "en": "Resume",
     },
     "Resume the migration of": {
         "fr": "Reprendre la migration de",
@@ -36025,10 +36005,6 @@ TRANSLATIONS = {
     "was": {
         "fr": "avant",
         "en": "was",
-    },
-    "cut": {
-        "fr": "coupé",
-        "en": "cut",
     },
     "NOT cut": {
         "fr": "NON coupé",
@@ -36253,10 +36229,6 @@ TRANSLATIONS = {
     "Open in CLI": {
         "fr": "Ouvrir en CLI",
         "en": "Open in CLI",
-    },
-    "Output": {
-        "fr": "Sortie",
-        "en": "Output",
     },
     "Answer, Enter = send": {
         "fr": "Réponse, Entrée = envoyer",
@@ -39412,10 +39384,6 @@ TRANSLATIONS = {
         "fr": "Émulateurs",
         "en": "Emulators",
     },
-    "Log": {
-        "fr": "Journal",
-        "en": "Log",
-    },
     "Create": {
         "fr": "Créer",
         "en": "Create",
@@ -39500,10 +39468,6 @@ TRANSLATIONS = {
         "fr": "Ports",
         "en": "Ports",
     },
-    "Module": {
-        "fr": "Module",
-        "en": "Module",
-    },
     "not exported yet: c exports it": {
         "fr": "pas encore exporté : c l'exporte",
         "en": "not exported yet: c exports it",
@@ -39574,10 +39538,6 @@ TRANSLATIONS = {
         "en": "cancel: nothing was stopped, {label} ends on its outcome",
     },
     # Banc d'essai mobile : le journal de chaque run et ses vérifications
-    "Duration": {
-        "fr": "Durée",
-        "en": "Duration",
-    },
     "Run log": {
         "fr": "Journal du run",
         "en": "Run log",
