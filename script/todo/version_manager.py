@@ -74,15 +74,17 @@ def get_odoo_version() -> tuple[list[dict], list[str], str | None]:
     return versions, installed_versions, odoo_installed_version
 
 
-def postgresql_requise(odoo_version) -> int | None:
+def postgresql_requise(odoo_version, catalogue=None) -> int | None:
     """La version majeure MINIMALE de PostgreSQL qu'exige `odoo_version`
     (« 18.0 »), lue dans le champ « postgresql_version » du catalogue.
 
-    None quand l'entrée ne porte pas ce champ, ou qu'aucune entrée ne
-    correspond : l'installeur garde alors son propre plancher. Plusieurs
-    entrées de la même Odoo (deux patchs de Python) rendent la plus exigeante.
+    `catalogue` est le chemin du catalogue, VERSION_DATA_FILE (relatif au
+    répertoire courant) par défaut. None quand l'entrée ne porte pas ce
+    champ, ou qu'aucune entrée ne correspond : l'installeur garde alors son
+    propre plancher. Plusieurs entrées de la même Odoo (deux patchs de
+    Python) rendent la plus exigeante.
     """
-    with open(VERSION_DATA_FILE) as txt:
+    with open(catalogue or VERSION_DATA_FILE) as txt:
         data_version = json.load(txt)
     requises = [
         int(value["postgresql_version"])

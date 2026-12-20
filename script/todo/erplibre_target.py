@@ -75,6 +75,7 @@ from __future__ import annotations
 
 import fnmatch
 import os
+import re
 import shlex
 from dataclasses import dataclass
 
@@ -919,11 +920,37 @@ def _options_exclus(exclus) -> str:
     return " ".join(f"--exclude={shlex.quote(m)}" for m in exclus)
 
 
+def _install_os(cible_make) -> str:
+    """« make install_os », suivi de « PG_VERSION=<n> » quand la version
+    d'Odoo que pose `cible_make` (« install_odoo_18 » → « 18.0 ») exige un
+    PostgreSQL minimal au catalogue (`version_manager.postgresql_requise`).
+
+    install_os lit sinon son plancher dans le `.odoo-version` de l'arbre
+    posé, qui est celui de la SOURCE quand l'arbre arrive par copie : une
+    source sur une Odoo plus ancienne ferait poser un PostgreSQL trop vieux
+    pour la version que la cible installe ensuite. Une cible qui ne nomme pas
+    de version, ou une version sans exigence, garde la commande nue.
+
+    Le catalogue se lit dans le checkout qui porte ce module, quel que soit
+    le répertoire courant."""
+    trouve = re.fullmatch(r"install_odoo_(\d+)", cible_make)
+    if not trouve:
+        return "make install_os"
+    from script.todo.version_manager import VERSION_DATA_FILE, postgresql_requise
+
+    racine = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
+    catalogue = os.path.join(os.path.abspath(racine), VERSION_DATA_FILE)
+    requise = postgresql_requise(f"{trouve.group(1)}.0", catalogue)
+    if requise is None:
+        return "make install_os"
+    return f"make install_os PG_VERSION={requise}"
+
+
 def _installer(cible_make) -> str:
     """Les deux `make` de l'installation, lancés dans l'arbre posé, puis le
     retrait du témoin de pose, qui n'a lieu qu'après leur succès."""
     return (
-        f"make install_os && make {shlex.quote(cible_make)} && "
+        f"{_install_os(cible_make)} && make {shlex.quote(cible_make)} && "
         f"rm -f {shlex.quote(TEMOIN_POSE)}"
     )
 
