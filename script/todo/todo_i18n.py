@@ -24756,6 +24756,67 @@ TRANSLATIONS = {
         "fr": "Skills Odoo pour Claude",
         "en": "Odoo skills for Claude",
     },
+    # La vérification des hooks de télémétrie (healthcheck.verifier_hooks_telemetrie).
+    "Agent telemetry hooks": {
+        "fr": "Hooks de télémétrie des agents",
+        "en": "Agent telemetry hooks",
+    },
+    "older form, which blocks Claude Code once its script goes missing": {
+        "fr": "forme antérieure, qui bloque Claude Code dès que son script disparaît",
+        "en": "older form, which blocks Claude Code once its script goes missing",
+    },
+    "some events have no hook": {
+        "fr": "des événements n'ont pas de hook",
+        "en": "some events have no hook",
+    },
+    "names a missing file, nothing is recorded:": {
+        "fr": "nomme un fichier introuvable, rien n'est enregistré :",
+        "en": "names a missing file, nothing is recorded:",
+    },
+    "Rewrite the telemetry hooks:": {
+        "fr": "Réécrire les hooks de télémétrie :",
+        "en": "Rewrite the telemetry hooks:",
+    },
+    "The hooks are installed again where they are, in the safe form that never blocks Claude Code: only our entries are replaced, the other hooks of the file stay.": {
+        "fr": "Les hooks sont reposés là où ils sont, dans la forme sûre qui ne bloque jamais Claude Code : seules nos entrées sont remplacées, les autres hooks du fichier restent.",
+        "en": "The hooks are installed again where they are, in the safe form that never blocks Claude Code: only our entries are replaced, the other hooks of the file stay.",
+    },
+    "installed in both places: each event of this repository is written twice and starts two hook processes": {
+        "fr": "posés aux deux endroits : chaque événement de ce dépôt est écrit deux fois et lance deux processus de hook",
+        "en": "installed in both places: each event of this repository is written twice and starts two hook processes",
+    },
+    "older form with its script missing: Claude Code refuses every tool call and prompt now:": {
+        "fr": "forme antérieure au script introuvable : Claude Code refuse dès maintenant chaque appel d'outil et chaque requête :",
+        "en": "older form with its script missing: Claude Code refuses every tool call and prompt now:",
+    },
+    "Claude Code blocked": {
+        "fr": "Claude Code bloqué",
+        "en": "Claude Code blocked",
+    },
+    "Remove one of the two from Assistant › IA › Telemetry hooks.": {
+        "fr": "Retirer l'un des deux depuis Assistant › IA › Hooks de télémétrie.",
+        "en": "Remove one of the two from Assistant › IA › Telemetry hooks.",
+    },
+    "Unreadable settings are never rewritten: fix the file by hand.": {
+        "fr": "Des réglages illisibles ne sont jamais réécrits : corriger le fichier à la main.",
+        "en": "Unreadable settings are never rewritten: fix the file by hand.",
+    },
+    "The repository's hooks name python3 from the PATH and their script from this checkout: install what is missing, or remove those hooks from Assistant › IA › Telemetry hooks.": {
+        "fr": "Les hooks du dépôt nomment python3 du PATH et leur script depuis ce checkout : installer ce qui manque, ou retirer ces hooks depuis Assistant › IA › Hooks de télémétrie.",
+        "en": "The repository's hooks name python3 from the PATH and their script from this checkout: install what is missing, or remove those hooks from Assistant › IA › Telemetry hooks.",
+    },
+    "to repair": {
+        "fr": "à réparer",
+        "en": "to repair",
+    },
+    "to check by hand": {
+        "fr": "à vérifier à la main",
+        "en": "to check by hand",
+    },
+    "Telemetry hooks rewritten:": {
+        "fr": "Hooks de télémétrie réécrits :",
+        "en": "Telemetry hooks rewritten:",
+    },
     "references without target in ERPLIBRE.md": {
         "fr": "renvois sans cible dans les ERPLIBRE.md",
         "en": "references without target in ERPLIBRE.md",

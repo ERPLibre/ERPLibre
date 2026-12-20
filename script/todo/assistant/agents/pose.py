@@ -43,6 +43,7 @@ from __future__ import annotations
 import json
 import os
 import shlex
+import shutil
 import tempfile
 
 from script.todo.assistant.agents import journal
@@ -218,10 +219,14 @@ def _ecrire(chemin, donnees) -> None:
 
 
 def _est_le_notre(entree) -> bool:
-    """Vrai si cette entrée de hook est celle que ce dépôt pose."""
-    if not isinstance(entree, dict):
+    """Vrai si cette entrée de hook est celle que ce dépôt pose.
+
+    Une entrée dont `hooks` n'est pas une liste n'est pas la nôtre : elle
+    vient d'un autre, et la lire comme une liste lèverait.
+    """
+    if not isinstance(entree, dict) or not isinstance(entree.get("hooks"), list):
         return False
-    for hook in entree.get("hooks") or ():
+    for hook in entree["hooks"]:
         if isinstance(hook, dict) and SIGNATURE in str(hook.get("command") or ""):
             return True
     return False
@@ -342,6 +347,84 @@ def anciennes_formes(*, racine_depot=None, charger=None) -> dict:
         evenements = a_reecrire(reglages)
         if evenements:
             rapport[endroit] = evenements
+    return rapport
+
+
+def cibles(reglages) -> tuple[tuple[str, str], ...]:
+    """Les couples (interpréteur, script) que nomment NOS entrées, sans doublon.
+
+    Les mots sont lus comme le shell les lirait, guillemets retirés, sans
+    rien développer : `$CLAUDE_PROJECT_DIR` reste écrit tel quel. Le script
+    est le dernier mot qui porte la signature, le `;` qui le suit dans la
+    forme sûre retiré ; l'interpréteur est le mot qui le précède. Une ligne
+    que le shell ne saurait découper est ignorée.
+    """
+    hooks = reglages.get("hooks") if isinstance(reglages, dict) else None
+    if not isinstance(hooks, dict):
+        return ()
+    trouves = []
+    for entrees in hooks.values():
+        for entree in entrees if isinstance(entrees, list) else ():
+            if not _est_le_notre(entree):
+                continue
+            for hook in entree.get("hooks") or ():
+                if not isinstance(hook, dict):
+                    continue
+                try:
+                    mots = [
+                        m.rstrip(";")
+                        for m in shlex.split(str(hook.get("command") or ""))
+                    ]
+                except ValueError:
+                    continue
+                rangs = [i for i, mot in enumerate(mots) if SIGNATURE in mot]
+                if not rangs or rangs[-1] == 0:
+                    continue
+                couple = (mots[rangs[-1] - 1], mots[rangs[-1]])
+                if couple not in trouves:
+                    trouves.append(couple)
+    return tuple(trouves)
+
+
+def _manque(chemin, racine_depot) -> bool:
+    """Vrai si le fichier qu'une commande nomme est introuvable.
+
+    `$CLAUDE_PROJECT_DIR` se lit comme la racine du dépôt, qui est le projet
+    des sessions que mesure le fichier du dépôt, et un chemin relatif part de
+    cette même racine. Un nom nu se cherche dans le PATH, comme le shell le
+    ferait.
+    """
+    racine = racine_depot or os.getcwd()
+    projet = "$CLAUDE_PROJECT_DIR"
+    if chemin.startswith(projet):
+        chemin = racine + chemin[len(projet) :]
+    if os.sep not in chemin:
+        return shutil.which(chemin) is None
+    chemin = os.path.join(racine, os.path.expanduser(chemin))
+    return not os.path.isfile(chemin)
+
+
+def introuvables(*, racine_depot=None, charger=None) -> dict:
+    """{endroit: chemins introuvables}, pour les endroits qui en ont.
+
+    Sous la forme sûre, un interpréteur ou un script qui manque ne bloque
+    rien et n'enregistre plus rien non plus : la télémétrie se tait sans
+    qu'aucun écran le dise. Un fichier illisible n'apparaît pas, comme dans
+    `anciennes_formes`.
+    """
+    charger = charger or _charger
+    rapport = {}
+    for endroit in (GLOBAL, DEPOT):
+        reglages = charger(chemin_de(endroit, racine_depot=racine_depot))
+        if not _forme_attendue(reglages):
+            continue
+        manquants = []
+        for couple in cibles(reglages):
+            for chemin in couple:
+                if chemin not in manquants and _manque(chemin, racine_depot):
+                    manquants.append(chemin)
+        if manquants:
+            rapport[endroit] = tuple(manquants)
     return rapport
 
 

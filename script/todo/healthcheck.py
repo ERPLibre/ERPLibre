@@ -172,6 +172,7 @@ TITRES = {
     "verifier_cache_qemu": "QEMU cache version",
     "verifier_commandes_claude": "Claude commands",
     "verifier_skills_odoo": "Odoo skills for Claude",
+    "verifier_hooks_telemetrie": "Agent telemetry hooks",
     "verifier_journaux": "TODO session logs",
     "verifier_surveillance": "Background watch service",
 }
@@ -199,6 +200,7 @@ ICONES_VERIFICATIONS = {
     "verifier_cache_qemu": "📀",
     "verifier_commandes_claude": "🤖",
     "verifier_skills_odoo": "🧠",
+    "verifier_hooks_telemetrie": "📡",
     "verifier_journaux": "📜",
     "verifier_surveillance": "🔭",
 }
@@ -2471,6 +2473,175 @@ def _installer_skills_odoo(ctx, sortie, lancer=None):
     return fait.returncode == 0
 
 
+TELEMETRIE = "hooks_telemetrie"
+
+# Le nom d'un endroit de pose, clé de traduction, par sa clé dans `pose`.
+_LIBELLES_ENDROITS = {"global": "global", "depot": "repository"}
+
+
+def verifier_hooks_telemetrie(ctx):
+    """Les hooks de télémétrie des agents, aux deux endroits où ils se posent.
+
+    Chaque endroit est lu par `script.todo.assistant.agents.pose`, sans rien
+    écrire. Un endroit qui porte la forme antérieure, une pose partielle ou,
+    pour le global, un interpréteur ou un script introuvable est offert à la
+    résolution « Réécrire les hooks de télémétrie », qui repose au même
+    endroit. La forme antérieure sort en 2 quand son script manque, ce qui
+    bloque chaque appel d'outil et chaque requête des sessions qui lisent le
+    fichier : la forme antérieure au script introuvable est un échec, et non
+    un avertissement. Sous la forme sûre, un fichier introuvable fait
+    seulement taire la télémétrie. Un fichier illisible n'est jamais réécrit,
+    et ce qui manque au hook du dépôt s'installe à la main. Des hooks posés
+    aux deux endroits écrivent deux fois chaque événement de ce dépôt et
+    lancent deux processus, sans fausser le décompte, qui apparie les
+    événements par `tool_use_id` : c'est une information. Aucun hook posé
+    en est une aussi, la télémétrie étant facultative. Sautée sans Claude
+    Code."""
+    from script.todo.assistant.agents import journal, pose
+
+    nom = titre(verifier_hooks_telemetrie)
+    if not claude_code_present():
+        return Resultat(nom, SAUTE, t("Claude Code is not set up"))
+    ctx.noter(
+        f"grep {pose.SIGNATURE} {pose.CHEMINS[pose.GLOBAL]} {pose.CHEMINS[pose.DEPOT]}"
+    )
+    etat = pose.etat(racine_depot=ctx.racine)
+    anciennes = pose.anciennes_formes(racine_depot=ctx.racine)
+    manquants = pose.introuvables(racine_depot=ctx.racine)
+    total = len(journal.EVENEMENTS)
+    details, a_reposer, illisibles, bloquants = [], [], [], []
+    for endroit in (pose.GLOBAL, pose.DEPOT):
+        chemin, actifs = etat[endroit]
+        if actifs is None:
+            illisibles.append(chemin)
+            details.append(f"{chemin} : {t('unreadable settings')}")
+            continue
+        if not actifs:
+            continue
+        details.append(f"{chemin} : {len(actifs)}/{total}")
+        if endroit in anciennes:
+            details.append(
+                f"   {t('older form, which blocks Claude Code once its script goes missing')}"
+            )
+        if len(actifs) < total:
+            details.append(f"   {t('some events have no hook')}")
+        for absent in manquants.get(endroit, ()):
+            # Seul le script manquant fait sortir la forme antérieure en 2 ;
+            # un interpréteur introuvable sort en 127, qui ne bloque rien.
+            if endroit in anciennes and pose.SIGNATURE in absent:
+                bloquants.append(endroit)
+                texte = t(
+                    "older form with its script missing: Claude Code refuses every tool call and prompt now:"
+                )
+            else:
+                texte = t("names a missing file, nothing is recorded:")
+            details.append(f"   {texte} {absent}")
+        # Reposer le global y écrit les chemins de ce checkout, ce qui répare
+        # un fichier introuvable ; celui du dépôt les nomme déjà depuis ce
+        # checkout, et le reposer n'y changerait rien.
+        if (
+            endroit in anciennes
+            or len(actifs) < total
+            or (endroit == pose.GLOBAL and endroit in manquants)
+        ):
+            a_reposer.append(endroit)
+    poses = [e for e in (pose.GLOBAL, pose.DEPOT) if etat[e][1]]
+    resolutions = []
+    if a_reposer:
+        endroits = ", ".join(t(_LIBELLES_ENDROITS[e]) for e in a_reposer)
+        resolutions.append(
+            Resolution(
+                TELEMETRIE,
+                f"📡 {t('Rewrite the telemetry hooks:')} {endroits}",
+                [
+                    t(
+                        "The hooks are installed again where they are, in the safe form that never blocks Claude Code: only our entries are replaced, the other hooks of the file stay."
+                    )
+                ],
+                list(a_reposer),
+            )
+        )
+    if len(poses) == 2:
+        details.append(
+            t(
+                "installed in both places: each event of this repository is written twice and starts two hook processes"
+            )
+        )
+        resolutions.append(
+            Resolution(
+                None,
+                "",
+                [t("Remove one of the two from Assistant › IA › Telemetry hooks.")],
+            )
+        )
+    # Le hook du dépôt nomme `python3` du PATH et le script depuis ce
+    # checkout : ce qui y manque s'installe, aucune pose ne le remplace.
+    absents_depot = [] if pose.DEPOT in a_reposer else manquants.get(pose.DEPOT, ())
+    if absents_depot:
+        resolutions.append(
+            Resolution(
+                None,
+                "",
+                [
+                    t(
+                        "The repository's hooks name python3 from the PATH and their script from this checkout: install what is missing, or remove those hooks from Assistant › IA › Telemetry hooks."
+                    )
+                ]
+                + [f"   {chemin}" for chemin in absents_depot],
+            )
+        )
+    if illisibles:
+        resolutions.append(
+            Resolution(
+                None,
+                "",
+                [t("Unreadable settings are never rewritten: fix the file by hand.")]
+                + [f"   {chemin}" for chemin in illisibles],
+            )
+        )
+    if bloquants:
+        return Resultat(
+            nom, ECHEC, t("Claude Code blocked"), details, resolutions=resolutions
+        )
+    if a_reposer or absents_depot or illisibles:
+        return Resultat(
+            nom,
+            ALERTE,
+            t("to repair") if a_reposer else t("to check by hand"),
+            details,
+            resolutions=resolutions,
+        )
+    if not poses:
+        return Resultat(nom, INFO, t("none installed"))
+    if len(poses) == 2:
+        return Resultat(nom, INFO, t("both"), details, resolutions=resolutions)
+    return Resultat(
+        nom, OK, f"{t(_LIBELLES_ENDROITS[poses[0]])} {total}/{total}", details
+    )
+
+
+def _reposer_hooks_telemetrie(ctx, endroits, sortie, poser=None):
+    """Repose les hooks de télémétrie à chacun des `endroits`, par
+    `pose.poser` par défaut. Rend True si au moins un fichier a été écrit ;
+    un refus de `poser` (fichier devenu illisible) est affiché, et les
+    autres endroits passent quand même."""
+    from script.todo.assistant.agents import pose
+
+    poser = poser or pose.poser
+    change = False
+    for endroit in endroits:
+        try:
+            chemin = poser(endroit, racine_depot=ctx.racine)
+        except OSError as souci:
+            sortie(f"❌ {souci}")
+            continue
+        change = True
+        sortie(f"✅ {t('Telemetry hooks rewritten:')} {chemin}")
+        if endroit == pose.DEPOT:
+            sortie(f"   {t('That file is tracked by git.')}")
+    return change
+
+
 def _poids(octets):
     """Une taille lisible, à l'unité du disque : « 3.2 Mio »."""
     for unite, facteur in (("Gio", 1024**3), ("Mio", 1024**2), ("Kio", 1024)):
@@ -2649,6 +2820,7 @@ VERIFICATIONS = (
     ("environnement", verifier_cache_qemu),
     ("environnement", verifier_commandes_claude),
     ("environnement", verifier_skills_odoo),
+    ("environnement", verifier_hooks_telemetrie),
     ("environnement", verifier_journaux),
     ("environnement", verifier_surveillance),
 )
@@ -2662,6 +2834,7 @@ VERIFICATIONS_IMMEDIATES = (
     verifier_hooks,
     verifier_commandes_claude,
     verifier_skills_odoo,
+    verifier_hooks_telemetrie,
 )
 
 
@@ -2865,6 +3038,8 @@ def executer_resolution(
         return _installer_hooks(ctx, demander, sortie)
     if resolution.cle == SKILLS_ODOO:
         return _installer_skills_odoo(ctx, sortie)
+    if resolution.cle == TELEMETRIE:
+        return _reposer_hooks_telemetrie(ctx, resolution.depots, sortie)
     if resolution.cle == REDEMARRER_POSTGRESQL:
         return _redemarrer_postgresql(ctx, demander, sortie)
     if resolution.cle == CLAUDE:

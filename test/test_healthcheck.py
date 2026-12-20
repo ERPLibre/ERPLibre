@@ -8,6 +8,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import unittest
@@ -2887,6 +2888,185 @@ class TestSkillsOdoo(unittest.TestCase):
     def test_it_is_an_immediate_check_on_the_real_script(self):
         self.assertIn(h.verifier_skills_odoo, h.VERIFICATIONS_IMMEDIATES)
         self.assertTrue((RACINE_DEPOT / h.SCRIPT_SKILLS_ODOO).is_file())
+
+
+class TestHooksTelemetrie(unittest.TestCase):
+    """Les hooks de télémétrie des agents, lus sous un HOME jetable : le vrai
+    ~/.claude n'est jamais lu ni écrit. `exemple.invalid` n'existe nulle
+    part."""
+
+    def setUp(self):
+        from script.todo.assistant.agents import pose
+
+        self.pose = pose
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = os.path.join(tmp.name, "home")
+        os.makedirs(os.path.join(self.home, ".claude"))
+        env = mock.patch.dict(os.environ, {"HOME": self.home})
+        env.start()
+        self.addCleanup(env.stop)
+        present = mock.patch.object(h, "claude_code_present", return_value=True)
+        present.start()
+        self.addCleanup(present.stop)
+        self.racine = os.path.join(tmp.name, "depot")
+        self.script = os.path.join(self.racine, pose.RELATIF)
+        ecrire(self.racine, pose.RELATIF, "")
+
+    def poser(self, endroit, reglages):
+        chemin = self.pose.chemin_de(endroit, racine_depot=self.racine)
+        ecrire(os.path.dirname(chemin), os.path.basename(chemin), reglages)
+
+    def bloc(self, endroit=None, **kw):
+        endroit = endroit or self.pose.GLOBAL
+        if endroit == self.pose.GLOBAL:
+            kw.setdefault("python", sys.executable)
+            kw.setdefault("script", self.script)
+        return json.dumps(self.pose.fusionner({}, self.pose.bloc(endroit, **kw)))
+
+    def ancienne(self):
+        entree = {"hooks": [{"type": "command", "command": f"python3 {self.script}"}]}
+        return json.dumps(
+            {"hooks": {e: [entree] for e in self.pose.journal.EVENEMENTS}}
+        )
+
+    def verifier(self):
+        return h.verifier_hooks_telemetrie(h.Contexte(self.racine))
+
+    def actionnables(self, resultat):
+        return [r for r in resultat.resolutions if r.actionnable]
+
+    def test_without_claude_code_the_check_is_skipped(self):
+        with mock.patch.object(h, "claude_code_present", return_value=False):
+            self.assertEqual(self.verifier().statut, h.SAUTE)
+
+    def test_no_hook_is_only_information(self):
+        resultat = self.verifier()
+        self.assertEqual(resultat.statut, h.INFO)
+        self.assertEqual(resultat.resolutions, [])
+
+    def test_the_safe_form_with_its_files_passes(self):
+        self.poser(self.pose.GLOBAL, self.bloc())
+        resultat = self.verifier()
+        self.assertEqual(resultat.statut, h.OK, resultat.details)
+        self.assertEqual(resultat.resolutions, [])
+
+    def test_the_older_form_is_offered_to_the_rewrite(self):
+        self.poser(self.pose.GLOBAL, self.ancienne())
+        resultat = self.verifier()
+        self.assertEqual(resultat.statut, h.ALERTE)
+        (resolution,) = self.actionnables(resultat)
+        self.assertEqual(resolution.cle, h.TELEMETRIE)
+        self.assertEqual(resolution.depots, [self.pose.GLOBAL])
+
+    def test_the_rewrite_leaves_the_safe_form_and_the_other_hooks(self):
+        reglages = json.loads(self.ancienne())
+        autre = {"hooks": [{"type": "command", "command": "/bin/true"}]}
+        reglages["hooks"]["Stop"] = [autre]
+        reglages["permissions"] = {"allow": ["Bash(ls:*)"]}
+        self.poser(self.pose.GLOBAL, json.dumps(reglages))
+        (resolution,) = self.actionnables(self.verifier())
+        with mock.patch("builtins.print"):
+            self.assertTrue(h.executer_resolution(h.Contexte(self.racine), resolution))
+        chemin = self.pose.chemin_de(self.pose.GLOBAL)
+        with open(chemin) as fh:
+            apres = json.load(fh)
+        self.assertEqual(self.pose.a_reecrire(apres), ())
+        self.assertEqual(apres["hooks"]["Stop"], [autre])
+        self.assertEqual(apres["permissions"], {"allow": ["Bash(ls:*)"]})
+        self.assertEqual(self.verifier().statut, h.OK)
+
+    def test_a_missing_global_script_is_offered_to_the_rewrite(self):
+        self.poser(
+            self.pose.GLOBAL,
+            self.bloc(script="/exemple.invalid/" + self.pose.RELATIF),
+        )
+        resultat = self.verifier()
+        self.assertEqual(resultat.statut, h.ALERTE)
+        (resolution,) = self.actionnables(resultat)
+        self.assertEqual(resolution.depots, [self.pose.GLOBAL])
+        self.assertTrue(any("/exemple.invalid/" in d for d in resultat.details))
+
+    def test_a_partial_install_is_offered_to_the_rewrite(self):
+        reglages = json.loads(self.bloc())
+        reglages["hooks"].pop("SessionEnd")
+        self.poser(self.pose.GLOBAL, json.dumps(reglages))
+        (resolution,) = self.actionnables(self.verifier())
+        self.assertEqual(resolution.depots, [self.pose.GLOBAL])
+
+    def test_a_missing_repository_interpreter_is_left_to_a_human(self):
+        self.poser(
+            self.pose.DEPOT,
+            self.bloc(self.pose.DEPOT, python="interprete-exemple-invalide"),
+        )
+        resultat = self.verifier()
+        self.assertEqual(resultat.statut, h.ALERTE)
+        self.assertEqual(self.actionnables(resultat), [])
+        self.assertTrue(resultat.resolutions)
+
+    def test_both_places_are_information_without_writing(self):
+        """Le journal apparie par `tool_use_id` : un événement écrit deux
+        fois ne compte pas deux appels, d'où une information."""
+        self.poser(self.pose.GLOBAL, self.bloc())
+        self.poser(self.pose.DEPOT, self.bloc(self.pose.DEPOT, python=sys.executable))
+        resultat = self.verifier()
+        self.assertEqual(resultat.statut, h.INFO)
+        self.assertEqual(self.actionnables(resultat), [])
+        self.assertTrue(resultat.resolutions)
+
+    def test_the_older_form_without_its_script_fails(self):
+        """La forme antérieure sort en 2 sur un script introuvable : Claude
+        Code est bloqué, et la réécriture reste offerte."""
+        entree = {
+            "hooks": [
+                {
+                    "type": "command",
+                    "command": f"{sys.executable} /exemple.invalid/{self.pose.RELATIF}",
+                }
+            ]
+        }
+        self.poser(
+            self.pose.GLOBAL,
+            json.dumps({"hooks": {e: [entree] for e in self.pose.journal.EVENEMENTS}}),
+        )
+        resultat = self.verifier()
+        self.assertEqual(resultat.statut, h.ECHEC)
+        (resolution,) = self.actionnables(resultat)
+        self.assertEqual(resolution.depots, [self.pose.GLOBAL])
+
+    def test_the_older_form_with_its_script_only_warns(self):
+        self.poser(self.pose.GLOBAL, self.ancienne())
+        self.assertEqual(self.verifier().statut, h.ALERTE)
+
+    def test_a_foreign_entry_of_another_shape_does_not_raise(self):
+        reglages = json.loads(self.bloc())
+        reglages["hooks"]["Stop"] = [{"hooks": 5}]
+        self.poser(self.pose.GLOBAL, json.dumps(reglages))
+        self.assertEqual(self.verifier().statut, h.OK)
+
+    def test_unreadable_settings_are_never_offered_to_the_rewrite(self):
+        self.poser(self.pose.GLOBAL, "{ pas du json")
+        resultat = self.verifier()
+        self.assertEqual(resultat.statut, h.ALERTE)
+        self.assertEqual(self.actionnables(resultat), [])
+
+    def test_a_refused_rewrite_is_shown_and_changes_nothing(self):
+        def refuser(_endroit, racine_depot=None):
+            raise OSError("refus")
+
+        lu = []
+        self.assertFalse(
+            h._reposer_hooks_telemetrie(
+                h.Contexte(self.racine), [self.pose.GLOBAL], lu.append, poser=refuser
+            )
+        )
+        self.assertEqual(lu, ["❌ refus"])
+
+    def test_the_place_labels_follow_the_installer(self):
+        self.assertEqual(set(h._LIBELLES_ENDROITS), {self.pose.GLOBAL, self.pose.DEPOT})
+
+    def test_it_is_an_immediate_check(self):
+        self.assertIn(h.verifier_hooks_telemetrie, h.VERIFICATIONS_IMMEDIATES)
 
 
 class TestTraductions(unittest.TestCase):

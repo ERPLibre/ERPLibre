@@ -385,6 +385,99 @@ class TestUneFormeAnterieureSeReecrit(unittest.TestCase):
         self.assertEqual(set(rapport), {pose.GLOBAL})
 
 
+class TestUnFichierIntrouvableSeVoit(unittest.TestCase):
+    """Sous la forme sûre, un script ou un interpréteur disparu ne bloque rien
+    et n'enregistre plus rien : `cibles` et `introuvables` le font voir.
+
+    Les chemins vivent dans un dossier temporaire ; `exemple.invalid` n'existe
+    nulle part.
+    """
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.depot = os.path.join(tmp.name, "un depot")
+        self.script = os.path.join(self.depot, pose.RELATIF)
+        os.makedirs(os.path.dirname(self.script))
+        with open(self.script, "w") as fh:
+            fh.write("")
+
+    def _reglages(self, endroit, **kw):
+        return pose.fusionner({}, pose.bloc(endroit, **kw))
+
+    def _introuvables(self, globaux, du_depot=None):
+        fichiers = {
+            pose.chemin_de(pose.GLOBAL): globaux,
+            pose.chemin_de(pose.DEPOT, racine_depot=self.depot): du_depot or {},
+        }
+        return pose.introuvables(racine_depot=self.depot, charger=fichiers.get)
+
+    def test_the_safe_form_gives_its_interpreter_and_script(self):
+        reglages = self._reglages(
+            pose.GLOBAL, python="/py bin/python3", script=self.script
+        )
+        self.assertEqual(pose.cibles(reglages), (("/py bin/python3", self.script),))
+
+    def test_the_old_form_gives_them_too(self):
+        """La forme antérieure ne cite pas ses chemins : celui-ci est sans espace."""
+        script = "/opt/depot/" + pose.RELATIF
+        entree = {
+            "hooks": [{"type": "command", "command": f"/opt/venv/bin/python {script}"}]
+        }
+        reglages = {"hooks": {"SessionEnd": [entree]}}
+        self.assertEqual(pose.cibles(reglages), (("/opt/venv/bin/python", script),))
+
+    def test_a_foreign_hook_is_not_read(self):
+        entree = {"hooks": [{"type": "command", "command": "/bin/true"}]}
+        self.assertEqual(pose.cibles({"hooks": {"Stop": [entree]}}), ())
+
+    def test_present_files_are_not_reported(self):
+        reglages = self._reglages(
+            pose.GLOBAL, python=sys.executable, script=self.script
+        )
+        self.assertEqual(self._introuvables(reglages), {})
+
+    def test_a_missing_script_is_reported(self):
+        absent = "/exemple.invalid/" + pose.RELATIF
+        reglages = self._reglages(pose.GLOBAL, python=sys.executable, script=absent)
+        self.assertEqual(self._introuvables(reglages), {pose.GLOBAL: (absent,)})
+
+    def test_a_missing_interpreter_is_reported(self):
+        reglages = self._reglages(
+            pose.GLOBAL, python="/exemple.invalid/python3", script=self.script
+        )
+        self.assertEqual(
+            self._introuvables(reglages), {pose.GLOBAL: ("/exemple.invalid/python3",)}
+        )
+
+    def test_the_repository_script_is_read_from_the_repository(self):
+        du_depot = self._reglages(pose.DEPOT, python=sys.executable)
+        self.assertEqual(self._introuvables({}, du_depot), {})
+        os.unlink(self.script)
+        self.assertEqual(
+            self._introuvables({}, du_depot),
+            {pose.DEPOT: ("$CLAUDE_PROJECT_DIR/" + pose.RELATIF,)},
+        )
+
+    def test_a_bare_interpreter_is_looked_up_in_the_path(self):
+        reglages = self._reglages(pose.DEPOT, python="interprete-exemple-invalide")
+        self.assertEqual(
+            self._introuvables({}, reglages),
+            {pose.DEPOT: ("interprete-exemple-invalide",)},
+        )
+
+    def test_a_relative_script_is_read_from_the_repository(self):
+        entree = {"hooks": [{"type": "command", "command": f"python3 {pose.RELATIF}"}]}
+        reglages = {"hooks": {"SessionEnd": [entree]}}
+        self.assertEqual(self._introuvables({}, reglages), {})
+
+    def test_an_entry_whose_hooks_is_not_a_list_is_not_ours(self):
+        self.assertEqual(pose.cibles({"hooks": {"Stop": [{"hooks": 5}]}}), ())
+
+    def test_unreadable_settings_are_left_to_the_state(self):
+        self.assertEqual(self._introuvables(None), {})
+
+
 class TestUnFichierQuOnNaPasSuRelire(unittest.TestCase):
     """Écrire par-dessus des réglages illisibles les remplacerait tous.
 

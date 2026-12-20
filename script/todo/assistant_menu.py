@@ -1972,7 +1972,7 @@ class AssistantMenuMixin:
 
         Un fichier de réglages qu'on n'a pas su relire n'est pas un fichier
         sans hooks. Le confondre avec « aucun posé » invite à en poser un
-        par-dessus, et deux blocs de hooks comptent chaque appel d'outil deux
+        par-dessus, et deux blocs de hooks écrivent chaque événement deux
         fois. L'écran de pose le distinguait déjà ; le libellé du menu, qui
         est ce qu'on lit d'abord, non.
         """
@@ -2003,7 +2003,7 @@ class AssistantMenuMixin:
 
         Rien n'est écrit sans que l'écran ait d'abord montré les deux états :
         poser à l'aveugle sur une machine où le dépôt en porte déjà ferait
-        compter deux fois chaque appel d'outil.
+        écrire deux fois chaque événement, par deux processus.
 
         Un endroit dont nos entrées n'ont pas la forme sûre est signalé avec
         le choix qui le répare : reposer au même endroit réécrit nos entrées,
