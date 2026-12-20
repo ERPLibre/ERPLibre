@@ -206,6 +206,16 @@ téléphone et le pair se remet à zéro par la touche r du même onglet :
 elle se recopie du gabarit, qui crée cette conversation, et perd ce qui
 y a été écrit depuis.
 
+L'app du téléphone démarre APRÈS l'Odoo du banc : une app ouverte avant
+lui garde son bus déconnecté, et l'invitation du pair ne lui parvient
+pas. Quand le pair appelle (m6, m7), le script attend donc,
+ATTENTE_INVITATION secondes au plus, la ligne `invite` de l'app, lue
+depuis l'instant d'avant l'appel, avant de faire répondre à la page. Sans
+elle, il raccroche le pair et refuse, avec la commande `am force-stop`
+qui arrête l'app, à rouvrir sur /debug/call-spike en `bench_phone` ; une
+invitation sur un autre canal que celui de l'appel est aussi un refus,
+qui nomme les deux canaux.
+
 ```
 .venv.erplibre/bin/python long_test/mobile_bench_calls_spike.py \\
   --root <checkout du banc> --serial <série> --measure m1 \\
@@ -234,7 +244,8 @@ cibles (ABOVE) ; 1 sur l'échec d'une porte ou d'une condition Bloquante
 absent ou trop ancien pour donner l'`id` de ses connexions,
 téléphone absent, app qui survit à `am force-stop` ou ancienne connexion
 qui ne tombe pas en m5, téléphone pas vu dans l'état de m1 ou qui le
-quitte).
+quitte, invitation du pair que l'app ne reçoit pas sur le canal de
+l'appel).
 """
 
 import argparse
@@ -339,6 +350,9 @@ M5_ARRET = 10
 M6_ATTENTE = 60
 M7_DUREE = 20
 M7_MINIMUM = 800
+#: L'attente, en secondes, de la ligne `invite` de l'app après l'appel du
+#: pair : sans elle, le bus de l'app ne porte pas l'invitation.
+ATTENTE_INVITATION = 15
 
 #: Le retard toléré d'une ligne `stats` du téléphone sur son pas de 10 s.
 STATS_JEU_MS = 1500
@@ -1927,10 +1941,61 @@ class Essai:
         self.dire(t("call connected (phone -> peer)"))
 
     def appel_du_pair(self, genre="voice"):
+        """Le pair appelle le canal, puis l'utilisateur répond à la page,
+        une fois l'invitation vue dans logcat (voir `invitation_recue`)."""
+        depart = self.clock()
         self.pair.run("call", channel_id=self.canal, kind=genre)
+        self.invitation_recue(depart)
         self.faire(t("The phone rings: press « Answer last invite » on the page"))
         self.attendre(t("call connected with audio at the peer"), self.connecte, 60)
         self.dire(t("call connected (peer -> phone, {kind})").format(kind=genre))
+
+    def invitation_recue(self, depart):
+        """Rend quand une ligne `invite` de l'app, reçue à partir de
+        `depart` (pris avant l'appel du pair), porte le canal de l'appel.
+        Attend ATTENTE_INVITATION secondes une ligne `invite` sur ce canal,
+        sans s'arrêter à celle d'un autre canal (l'app note les invitations
+        de tous ses comptes) ; sans elle, raccroche le pair et lève Refus,
+        qui nomme les autres canaux reçus s'il y en a. Une app démarrée avant l'Odoo du banc garde son bus
+        déconnecté : aucune invitation ne lui parvient, et la page n'a rien
+        à répondre."""
+
+        def canaux():
+            return [
+                e.get("channelId")
+                for e in de_genre(self.logcat.evenements(depart), "invite")
+            ]
+
+        try:
+            self.attendre(
+                t("the invitation on the phone"),
+                lambda: self.canal in canaux(),
+                ATTENTE_INVITATION,
+            )
+            return
+        except Echec:
+            recus = canaux()
+        try:
+            self.pair.run("hangup")
+        except Echec:
+            pass
+        if recus:
+            raise Refus(
+                t(
+                    "the phone received the invitation on channel {received},"
+                    " not on the call's channel {channel}: check the account"
+                    " and the channel of the page, then run the measure again"
+                ).format(received=", ".join(str(c) for c in recus), channel=self.canal)
+            )
+        raise Refus(
+            t(
+                "the phone did not receive the invitation within {seconds} s:"
+                " the app probably started before the bench; stop it, open it"
+                " again on /debug/call-spike with the {account} account, then"
+                " run the measure again"
+            ).format(seconds=ATTENTE_INVITATION, account=TELEPHONE)
+            + f"\n  adb -s {self.serial} shell am force-stop {APP}"
+        )
 
     def raccrocher(self):
         self.pair.run("hangup")

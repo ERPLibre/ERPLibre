@@ -35884,6 +35884,18 @@ TRANSLATIONS = {
         "fr": "Le téléphone sonne : appuyer sur « Answer last invite » dans la page",
         "en": "The phone rings: press « Answer last invite » on the page",
     },
+    "the invitation on the phone": {
+        "fr": "l'invitation au téléphone",
+        "en": "the invitation on the phone",
+    },
+    "the phone received the invitation on channel {received}, not on the call's channel {channel}: check the account and the channel of the page, then run the measure again": {
+        "fr": "le téléphone a reçu l'invitation sur le canal {received}, pas sur le canal de l'appel {channel} : vérifiez le compte et le canal de la page, puis relancez la mesure",
+        "en": "the phone received the invitation on channel {received}, not on the call's channel {channel}: check the account and the channel of the page, then run the measure again",
+    },
+    "the phone did not receive the invitation within {seconds} s: the app probably started before the bench; stop it, open it again on /debug/call-spike with the {account} account, then run the measure again": {
+        "fr": "le téléphone n'a pas reçu l'invitation en {seconds} s : l'app a sans doute démarré avant le banc ; arrêtez-la, rouvrez-la sur /debug/call-spike avec le compte {account}, puis relancez la mesure",
+        "en": "the phone did not receive the invitation within {seconds} s: the app probably started before the bench; stop it, open it again on /debug/call-spike with the {account} account, then run the measure again",
+    },
     "Press « Hang up » on the page (if the call is still shown)": {
         "fr": "Appuyer sur « Hang up » dans la page (si l'appel est encore affiché)",
         "en": "Press « Hang up » on the page (if the call is still shown)",

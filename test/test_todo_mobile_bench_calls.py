@@ -70,7 +70,10 @@ Ce que ces tests gardent :
   ligne `pip_mode` active et `pip_action`, n'annonce l'attente de
   `pip_action` qu'en son absence, et compte `videoFramesDecoded` sur les
   lignes `stats` reçues de l'entrée en PiP à `pip_action`, « not
-  measured » sans deux telles lignes ; logcat se lit sans être vidé ;
+  measured » sans deux telles lignes ; l'appel du pair (m6, m7) attend
+  la ligne `invite` de l'app, lue depuis l'instant d'avant l'appel, avant
+  de faire répondre, et sans elle, ou sur un autre canal, raccroche le
+  pair et refuse ; logcat se lit sans être vidé ;
   chaque invite jette d'abord l'entrée frappée pendant l'attente, et
   seulement sur un terminal ; une réponse ni oui ni non affiche un
   rappel et repose la question ; une longue attente avant une question
@@ -3535,12 +3538,17 @@ class TestCallsSpikeGate(unittest.TestCase):
 
     def essai_m6(self, horloge, evenements, invites, reponse="y"):
         """Un Essai de m6 : un pair qui reçoit déjà, un logcat qui rend
-        `evenements` reçus à partir de l'instant demandé, un adb muet.
-        Chaque invite s'ajoute à `invites` ; une question reçoit
-        `reponse`, une consigne Entrée."""
+        `evenements` reçus à partir de l'instant demandé, précédés de
+        l'invitation de l'app sur le canal 4 à l'instant de départ de
+        `horloge`, un adb muet. Chaque invite s'ajoute à `invites` ; une
+        question reçoit `reponse`, une consigne Entrée."""
         pair = mock.Mock()
         pair.run.return_value = {}
         pair.audio.return_value = (50, 0.2, True)
+        evenements = [
+            {"kind": "invite", "channelId": 4, "session": 9, "hote": horloge.t},
+            *evenements,
+        ]
         logcat = mock.Mock()
         logcat.evenements.side_effect = lambda depuis=None: [
             e for e in evenements if depuis is None or e["hote"] >= depuis
@@ -3684,6 +3692,158 @@ class TestCallsSpikeGate(unittest.TestCase):
             {"kind": "stats", "t": 20000, "framesDecoded": 25, "hote": 20.0},
         ]
         self.assertEqual((20, 10.0), self.s.images_decodees(ancien, 0.0, 25.0))
+
+    def essai_appel(self, horloge, invitations, journal):
+        """Un Essai sur le canal 4 dont le pair met une seconde à appeler
+        et reçoit déjà ; le logcat rend les lignes `invite` d'`invitations`,
+        (instant de réception, canal), reçues à partir de l'instant
+        demandé. `journal` reçoit, dans l'ordre, ("call" ou "hangup",
+        instant), ("depuis", instant demandé au logcat) et ("ask", invite) ;
+        une consigne reçoit Entrée."""
+        pair = mock.Mock()
+        pair.audio.return_value = (50, 0.2, True)
+
+        def commande(nom, **_args):
+            journal.append((nom, horloge.t))
+            if nom == "call":
+                horloge.dormir(1.0)
+            return {}
+
+        pair.run.side_effect = commande
+        lignes = [
+            {"kind": "invite", "channelId": canal, "session": 9, "hote": hote}
+            for hote, canal in invitations
+        ]
+
+        def evenements(depuis=None):
+            journal.append(("depuis", depuis))
+            return [e for e in lignes if depuis is None or e["hote"] >= depuis]
+
+        logcat = mock.Mock()
+        logcat.evenements.side_effect = evenements
+
+        def ask(invite):
+            journal.append(("ask", invite))
+            return ""
+
+        return self.s.Essai(
+            pair,
+            logcat,
+            4,
+            "0123456789ABCDEF",
+            run=lambda argv, **_kw: subprocess.CompletedProcess(argv, 0, "", ""),
+            ask=ask,
+            vider=lambda: None,
+            sleep=horloge.dormir,
+            clock=horloge,
+        )
+
+    def test_peer_call_asks_to_answer_once_the_invite_is_seen(self):
+        horloge = Horloge()
+        horloge.t = 100.0
+        journal = []
+        essai = self.essai_appel(horloge, [(103.0, 4)], journal)
+        with mock.patch("builtins.print"):
+            essai.appel_du_pair("voice")
+        commandes = [nom for nom, _t in journal if nom in ("call", "hangup")]
+        self.assertEqual(["call"], commandes)
+        invites = [i for nom, i in journal if nom == "ask"]
+        self.assertEqual(1, len(invites))
+        self.assertIn("Answer last invite", invites[0])
+        self.assertLess(horloge.t, 100.0 + self.s.ATTENTE_INVITATION)
+        self.assertEqual("call connected (peer -> phone, voice)", essai.lignes[-1])
+
+    def test_peer_call_marks_logcat_before_calling(self):
+        """L'invitation reçue pendant la requête d'appel du pair compte :
+        l'instant demandé au logcat est pris avant l'appel."""
+        horloge = Horloge()
+        horloge.t = 100.0
+        journal = []
+        essai = self.essai_appel(horloge, [(100.5, 4)], journal)
+        with mock.patch("builtins.print"):
+            essai.appel_du_pair("video")
+        depuis = [i for nom, i in journal if nom == "depuis"]
+        self.assertTrue(depuis)
+        self.assertEqual({100.0}, set(depuis))
+        self.assertTrue([i for nom, i in journal if nom == "ask"])
+
+    def test_peer_call_refuses_an_invite_on_another_channel(self):
+        horloge = Horloge()
+        journal = []
+        essai = self.essai_appel(horloge, [(2.0, 9)], journal)
+        with (
+            mock.patch("builtins.print"),
+            self.assertRaises(self.s.Refus) as e,
+        ):
+            essai.appel_du_pair("voice")
+        self.assertEqual(
+            "the phone received the invitation on channel 9, not on the call's"
+            " channel 4: check the account and the channel of the page, then run"
+            " the measure again",
+            str(e.exception),
+        )
+        self.assertEqual(
+            ["call", "hangup"],
+            [nom for nom, _t in journal if nom in ("call", "hangup")],
+        )
+        self.assertFalse([i for nom, i in journal if nom == "ask"])
+        self.assertGreaterEqual(horloge.t, self.s.ATTENTE_INVITATION)
+
+    def test_peer_call_waits_past_an_invite_on_another_channel(self):
+        """L'app note les invitations de tous ses comptes : celle d'un autre
+        canal, arrivée d'abord, n'arrête pas l'attente de celle de l'appel."""
+        horloge = Horloge()
+        horloge.t = 100.0
+        journal = []
+        essai = self.essai_appel(horloge, [(101.0, 9), (104.0, 4)], journal)
+        with mock.patch("builtins.print"):
+            essai.appel_du_pair("voice")
+        self.assertEqual(
+            ["call"], [nom for nom, _t in journal if nom in ("call", "hangup")]
+        )
+        self.assertTrue([i for nom, i in journal if nom == "ask"])
+
+    def test_peer_call_without_invite_hangs_up_and_refuses(self):
+        attendu = {
+            "en": (
+                "the phone did not receive the invitation within 15 s: the app"
+                " probably started before the bench; stop it, open it again on"
+                " /debug/call-spike with the bench_phone account, then run the"
+                " measure again"
+            ),
+            "fr": (
+                "le téléphone n'a pas reçu l'invitation en 15 s : l'app a sans"
+                " doute démarré avant le banc ; arrêtez-la, rouvrez-la sur"
+                " /debug/call-spike avec le compte bench_phone, puis relancez la"
+                " mesure"
+            ),
+        }
+        for langue, texte in attendu.items():
+            with self.subTest(langue=langue):
+                _langue(self, langue)
+                horloge = Horloge()
+                journal = []
+                essai = self.essai_appel(horloge, [], journal)
+                with (
+                    mock.patch("builtins.print"),
+                    self.assertRaises(self.s.Refus) as e,
+                ):
+                    essai.appel_du_pair("voice")
+                self.assertEqual(
+                    [
+                        texte,
+                        "  adb -s 0123456789ABCDEF shell am force-stop"
+                        " ca.erplibre.home",
+                    ],
+                    str(e.exception).splitlines(),
+                )
+                self.assertEqual(
+                    ["call", "hangup"],
+                    [nom for nom, _t in journal if nom in ("call", "hangup")],
+                )
+                self.assertFalse([i for nom, i in journal if nom == "ask"])
+                self.assertGreaterEqual(horloge.t, 1.0 + self.s.ATTENTE_INVITATION)
+                self.assertLess(horloge.t, 3.0 + self.s.ATTENTE_INVITATION)
 
     def test_m7_needs_both_sides(self):
         self.assertTrue(self.s.tenu(self.s.verdict_m7("a", 800, (800, 20.0))))
