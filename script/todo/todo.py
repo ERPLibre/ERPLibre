@@ -174,6 +174,7 @@ from script.todo.assistant_menu import AssistantMenuMixin
 from script.todo.call_infra_menu import CallInfraMenuMixin
 from script.todo.container_menu import ContainerMenuMixin
 from script.todo.database_manager import DatabaseManager
+from script.todo.erplibre_target_menu import ErplibreTargetMenuMixin
 from script.todo.format_menu import FormatMenuMixin
 from script.todo.geocoder_menu import GeocoderMenuMixin
 from script.todo.git_fork_menu import GitForkMenuMixin
@@ -303,6 +304,7 @@ class TODO(
     GitForkMenuMixin,
     GitWorktreeMenuMixin,
     InstallUpdateMenuMixin,
+    ErplibreTargetMenuMixin,
     ModuleMenuMixin,
     FormatMenuMixin,
     SealMenuMixin,
@@ -1349,6 +1351,8 @@ class TODO(
         "_llm_search": "Search",
         "_llm_search_remote": "Over SSH",
         "_llm_models": "Models",
+        "_llm_copier_config": "Copy configuration",
+        "_llm_transfert_choix": "Transfer",
         "prompt_install": "Install",
         "prompt_install_update": "Update",
         "prompt_execute_function": "Automation",
@@ -1382,6 +1386,10 @@ class TODO(
         "prompt_execute_update": "Update",
         "prompt_execute_deploy": "Deploy",
         "prompt_execute_deploy_ssh": "SSH",
+        "_deploy_erplibre": "Install ERPLibre",
+        "_deploy_cible": "Target",
+        "_deploy_cible_alias": "SSH",
+        "_deploy_methode": "Method",
         "prompt_execute_qemu_cache": "QEMU cache",
         "prompt_execute_call_infra": "Call infrastructure",
         "prompt_execute_ntfy_mobile": "ntfy mobile",
@@ -1972,10 +1980,18 @@ class TODO(
             )
 
     def prompt_execute_deploy(self):
-        print(f"🤖 {t('Deploy ERPLibre to a local directory!')}")
+        title = t(
+            "Deploy ERPLibre and its services: this machine, a remote host or a VM!"
+        )
+        print(f"🤖 {title}")
         choices = [
+            {"section": t("ERPLibre")},
+            {
+                "prompt_description": t(
+                    "Install ERPLibre - this machine or a host of ~/.ssh/config"
+                )
+            },
             {"section": t("Local")},
-            {"prompt_description": t("Clone ERPLibre locally (git clone)")},
             {"prompt_description": t("Configure sshfs")},
             {"prompt_description": t("SSH port forwarding (open Odoo in the browser)")},
             {"prompt_description": t("Configure a SOCKS proxy over SSH")},
@@ -2007,7 +2023,7 @@ class TODO(
             if status == "0":
                 return False
             elif status == "1":
-                self._deploy_clone_erplibre()
+                self._deploy_erplibre()
             elif status == "2":
                 self._configure_sshfs()
             elif status == "3":
@@ -3079,25 +3095,6 @@ class TODO(
     # ---------------------------------------------------------------- #
     # Déploiement : catalogue (pur) -> collecte (CLI ou TUI) -> exécution
     # ---------------------------------------------------------------- #
-
-    def _deploy_clone_erplibre(self):
-        default_path = os.path.expanduser("~/erplibre")
-        target_path = (
-            input(t("Target directory path (default: ~/erplibre): ")).strip()
-            or default_path
-        )
-        target_path = os.path.expanduser(target_path)
-        if os.path.exists(target_path):
-            print(f"{t('Directory already exists: ')}{target_path}")
-            return
-        print(t("Cloning ERPLibre..."))
-        cmd = f"git clone https://github.com/erplibre/erplibre {target_path}"
-        print(f"{t('Will execute:')} {cmd}")
-        try:
-            self.execute.exec_command_live(cmd, source_erplibre=False)
-            print(f"{t('ERPLibre cloned successfully to: ')}{target_path}")
-        except Exception as e:
-            print(f"{t('Error cloning ERPLibre: ')}{e}")
 
     def _deploy_asterisk_server(self):
         """Installe un serveur VoIP Asterisk, nu et durci.

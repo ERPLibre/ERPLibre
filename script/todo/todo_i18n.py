@@ -1244,33 +1244,77 @@ TRANSLATIONS = {
         "fr": "🚀 Déploiement - Déployer ERPLibre localement",
         "en": "🚀 Deploy - Deploy ERPLibre locally",
     },
-    "Deploy ERPLibre to a local directory!": {
-        "fr": "Déployer ERPLibre dans un répertoire local!",
-        "en": "Deploy ERPLibre to a local directory!",
+    "Deploy ERPLibre and its services: this machine, a remote host or a VM!": {
+        "fr": "Déployer ERPLibre et ses services : cette machine, un hôte distant ou une VM !",
+        "en": "Deploy ERPLibre and its services: this machine, a remote host or a VM!",
     },
-    "Clone ERPLibre locally (git clone)": {
-        "fr": "📥 Cloner ERPLibre localement (git clone)",
-        "en": "📥 Clone ERPLibre locally (git clone)",
+    "ERPLibre": {
+        "fr": "📦 ERPLibre",
+        "en": "📦 ERPLibre",
     },
-    "Target directory path (default: ~/erplibre): ": {
-        "fr": "Chemin du répertoire cible (défaut: ~/erplibre) : ",
-        "en": "Target directory path (default: ~/erplibre): ",
+    "Install ERPLibre - this machine or a host of ~/.ssh/config": {
+        "fr": "🚀 Installer ERPLibre - cette machine ou un hôte de ~/.ssh/config",
+        "en": "🚀 Install ERPLibre - this machine or a host of ~/.ssh/config",
     },
-    "Directory already exists: ": {
-        "fr": "Le répertoire existe déjà : ",
-        "en": "Directory already exists: ",
+    "Clone only, without installing": {
+        "fr": "Cloner seulement, sans installer",
+        "en": "Clone only, without installing",
     },
-    "Cloning ERPLibre...": {
-        "fr": "Clonage d'ERPLibre en cours...",
-        "en": "Cloning ERPLibre...",
+    "The install failed.": {
+        "fr": "L'installation a échoué.",
+        "en": "The install failed.",
     },
-    "ERPLibre cloned successfully to: ": {
-        "fr": "ERPLibre cloné avec succès dans : ",
-        "en": "ERPLibre cloned successfully to: ",
+    "Cloned only — the install remains to run there.": {
+        "fr": "Cloné seulement — l'installation reste à lancer là-bas.",
+        "en": "Cloned only — the install remains to run there.",
     },
-    "Error cloning ERPLibre: ": {
-        "fr": "Erreur lors du clonage d'ERPLibre : ",
-        "en": "Error cloning ERPLibre: ",
+    "This checkout has no .git directory of its own (linked git worktree): its copy would point to a repository of this machine. Clone from git, or copy from the main checkout.": {
+        "fr": "Ce checkout n'a pas de répertoire .git à lui (worktree git lié) : sa copie désignerait un dépôt de cette machine. Clone depuis git, ou copie depuis le checkout principal.",
+        "en": "This checkout has no .git directory of its own (linked git worktree): its copy would point to a repository of this machine. Clone from git, or copy from the main checkout.",
+    },
+    "Not sent by the copy:": {
+        "fr": "Non envoyé par la copie :",
+        "en": "Not sent by the copy:",
+    },
+    "The tree stays there: run this menu again on the same path to resume the install.": {
+        "fr": "L'arbre reste là-bas : relance ce menu sur le même chemin pour reprendre l'installation.",
+        "en": "The tree stays there: run this menu again on the same path to resume the install.",
+    },
+    "A previous deploy stopped before the end of its install — its tree is kept:": {
+        "fr": "Une pose précédente s'est arrêtée avant la fin de son installation — son arbre est gardé :",
+        "en": "A previous deploy stopped before the end of its install — its tree is kept:",
+    },
+    "Type the target path in full to resume the install there:": {
+        "fr": "Tape le chemin de la cible en entier pour y reprendre l'installation :",
+        "en": "Type the target path in full to resume the install there:",
+    },
+    "The path no longer carries an unfinished deploy — nothing was sent:": {
+        "fr": "Le chemin ne porte plus de pose inachevée — rien n'a été envoyé :",
+        "en": "The path no longer carries an unfinished deploy — nothing was sent:",
+    },
+    "No unfinished deploy there anymore, nothing was sent:": {
+        "fr": "Plus de pose inachevée là-bas, rien n'a été envoyé :",
+        "en": "No unfinished deploy there anymore, nothing was sent:",
+    },
+    "The copy cannot go into this checkout itself — nothing was touched:": {
+        "fr": "La copie ne peut pas aller dans ce checkout lui-même — rien n'a été touché :",
+        "en": "The copy cannot go into this checkout itself — nothing was touched:",
+    },
+    "Sent with .git: every branch and the whole history, including what was ever committed under private/.": {
+        "fr": "Envoyé avec .git : toutes les branches et tout l'historique, y compris ce qui a jamais été commité sous private/.",
+        "en": "Sent with .git: every branch and the whole history, including what was ever committed under private/.",
+    },
+    "Sent with .git: .git/config and the remotes it names, whose URLs may embed credentials.": {
+        "fr": "Envoyé avec .git : .git/config et les dépôts distants qu'il nomme, dont les adresses peuvent porter des identifiants.",
+        "en": "Sent with .git: .git/config and the remotes it names, whose URLs may embed credentials.",
+    },
+    "file(s) committed under private/ are in the history of .git and reach the target with it. Clone from git to send none of them.": {
+        "fr": "fichier(s) commité(s) sous private/ sont dans l'historique de .git et arrivent avec lui chez la cible. Clone depuis git pour n'en envoyer aucun.",
+        "en": "file(s) committed under private/ are in the history of .git and reach the target with it. Clone from git to send none of them.",
+    },
+    "To copy this AI configuration there: Assistant › IA › LLM › [7] {label}": {
+        "fr": "Pour y copier cette configuration IA : Assistant › IA › LLM › [7] {label}",
+        "en": "To copy this AI configuration there: Assistant › IA › LLM › [7] {label}",
     },
     "Configure sshfs": {
         "fr": "📁 Configurer sshfs",
@@ -33363,6 +33407,94 @@ TRANSLATIONS = {
         "fr": "📦 Modèles sur un serveur",
         "en": "Models on a server",
     },
+    "Copy this AI configuration to another installation": {
+        "fr": "📤 Copier cette configuration IA vers une autre installation",
+        "en": "📤 Copy this AI configuration to another installation",
+    },
+    "Which part of this AI configuration to copy?": {
+        "fr": "Quelle partie de cette configuration IA copier ?",
+        "en": "Which part of this AI configuration to copy?",
+    },
+    "Type the target path in full to write there:": {
+        "fr": "Tape le chemin de la cible en entier pour y écrire :",
+        "en": "Type the target path in full to write there:",
+    },
+    "No ERPLibre there — nothing was written:": {
+        "fr": "Aucun ERPLibre là — rien n'a été écrit :",
+        "en": "No ERPLibre there — nothing was written:",
+    },
+    "The ERPLibre there is not installed yet — finish its install first:": {
+        "fr": "L'ERPLibre de là-bas n'est pas encore installé — termine d'abord son installation :",
+        "en": "The ERPLibre there is not installed yet — finish its install first:",
+    },
+    "The probe said nothing — nothing was written:": {
+        "fr": "La sonde n'a rien dit — rien n'a été écrit :",
+        "en": "The probe said nothing — nothing was written:",
+    },
+    "The ERPLibre there is too old to receive this configuration (needs 1.8.0) — nothing was written:": {
+        "fr": "L'ERPLibre de là-bas est trop ancien pour recevoir cette configuration (il faut 1.8.0) — rien n'a été écrit :",
+        "en": "The ERPLibre there is too old to receive this configuration (needs 1.8.0) — nothing was written:",
+    },
+    "Copy incomplete — see the ⛔ lines above:": {
+        "fr": "Copie incomplète — voir les lignes ⛔ ci-dessus :",
+        "en": "Copy incomplete — see the ⛔ lines above:",
+    },
+    "the target's private configuration is not in the expected form — nothing was written": {
+        "fr": "la configuration privée de la cible n'a pas la forme attendue — rien n'a été écrit",
+        "en": "the target's private configuration is not in the expected form — nothing was written",
+    },
+    "no error output": {
+        "fr": "aucune sortie d'erreur",
+        "en": "no error output",
+    },
+    "<address>": {
+        "fr": "<adresse>",
+        "en": "<address>",
+    },
+    "This is the installation the configuration comes from — nothing was written.": {
+        "fr": "C'est l'installation d'où vient la configuration — rien n'a été écrit.",
+        "en": "This is the installation the configuration comes from — nothing was written.",
+    },
+    "This is this same installation, reached through another name — nothing was written:": {
+        "fr": "C'est cette même installation, atteinte sous un autre nom — rien n'a été écrit :",
+        "en": "This is this same installation, reached through another name — nothing was written:",
+    },
+    "Servers added:": {
+        "fr": "Serveurs ajoutés :",
+        "en": "Servers added:",
+    },
+    "already there, kept:": {
+        "fr": "déjà là, gardés :",
+        "en": "already there, kept:",
+    },
+    "Servers not written:": {
+        "fr": "Serveurs non écrits :",
+        "en": "Servers not written:",
+    },
+    "already there, kept": {
+        "fr": "déjà là, gardée",
+        "en": "already there, kept",
+    },
+    "missing from the target checkout": {
+        "fr": "absente du checkout de la cible",
+        "en": "missing from the target checkout",
+    },
+    "git identity of the target account": {
+        "fr": "identité git du compte de la cible",
+        "en": "git identity of the target account",
+    },
+    "no git identity on the target, example identity kept": {
+        "fr": "aucune identité git sur la cible, identité d'exemple gardée",
+        "en": "no git identity on the target, example identity kept",
+    },
+    "names added:": {
+        "fr": "noms ajoutés :",
+        "en": "names added:",
+    },
+    "copied from the target checkout when absent there": {
+        "fr": "copiées depuis le checkout de la cible quand elles y manquent",
+        "en": "copied from the target checkout when absent there",
+    },
     "nothing offered here": {
         "fr": "rien d'offert ici",
         "en": "nothing offered here",
@@ -33390,6 +33522,82 @@ TRANSLATIONS = {
     "Pulling — Ctrl+C interrupts": {
         "fr": "Pose en cours — Ctrl+C interrompt",
         "en": "Pulling — Ctrl+C interrupts",
+    },
+    "A path on this machine": {
+        "fr": "Un chemin sur cette machine",
+        "en": "A path on this machine",
+    },
+    "A host of ~/.ssh/config": {
+        "fr": "Un hôte de ~/.ssh/config",
+        "en": "A host of ~/.ssh/config",
+    },
+    "Type a name": {
+        "fr": "Taper un nom",
+        "en": "Type a name",
+    },
+    "Clone from git": {
+        "fr": "Cloner depuis git",
+        "en": "Clone from git",
+    },
+    "Copy this checkout": {
+        "fr": "Copier ce checkout",
+        "en": "Copy this checkout",
+    },
+    "Path on the target": {
+        "fr": "Chemin sur la cible",
+        "en": "Path on the target",
+    },
+    "Branch to clone": {
+        "fr": "Branche à cloner",
+        "en": "Branch to clone",
+    },
+    "Type the target path in full to install there:": {
+        "fr": "Tape le chemin de la cible en entier pour y installer :",
+        "en": "Type the target path in full to install there:",
+    },
+    "Type the target path in full to clone there:": {
+        "fr": "Tape le chemin de la cible en entier pour y cloner :",
+        "en": "Type the target path in full to clone there:",
+    },
+    "An ERPLibre is already there — nothing was touched:": {
+        "fr": "Un ERPLibre est déjà là — rien n'a été touché :",
+        "en": "An ERPLibre is already there — nothing was touched:",
+    },
+    "Something is already there — nothing was touched:": {
+        "fr": "Quelque chose est déjà là — rien n'a été touché :",
+        "en": "Something is already there — nothing was touched:",
+    },
+    "The probe said nothing — the path counts as occupied:": {
+        "fr": "La sonde n'a rien dit — le chemin compte pour occupé :",
+        "en": "The probe said nothing — the path counts as occupied:",
+    },
+    "Transfer": {
+        "fr": "Transfert",
+        "en": "Transfer",
+    },
+    "Choose…": {
+        "fr": "Choisir…",
+        "en": "Choose…",
+    },
+    "points at the target's own loopback": {
+        "fr": "désigne la boucle locale de la cible",
+        "en": "points at the target's own loopback",
+    },
+    "The Claude Code commands": {
+        "fr": "Les commandes Claude Code",
+        "en": "The Claude Code commands",
+    },
+    "The forbidden-names list": {
+        "fr": "La liste des noms interdits",
+        "en": "The forbidden-names list",
+    },
+    "carries client, database and host names; without it no third-party send is allowed": {
+        "fr": "porte des noms de clients, de bases et d'hôtes ; sans elle aucun envoi vers un tiers n'est permis",
+        "en": "carries client, database and host names; without it no third-party send is allowed",
+    },
+    "Not found": {
+        "fr": "Introuvable",
+        "en": "Not found",
     },
     "Model posed.": {
         "fr": "Modèle posé.",
@@ -33450,6 +33658,14 @@ TRANSLATIONS = {
     "A remote provider serves its own models.": {
         "fr": "Un fournisseur distant sert ses propres modèles.",
         "en": "A remote provider serves its own models.",
+    },
+    "Only ~/ is expanded — give a full path.": {
+        "fr": "Seul ~/ est développé — donne un chemin complet.",
+        "en": "Only ~/ is expanded — give a full path.",
+    },
+    "A name cannot begin with a dash.": {
+        "fr": "Un nom ne peut pas commencer par un tiret.",
+        "en": "A name cannot begin with a dash.",
     },
     "The stream stopped before the end.": {
         "fr": "Le flux s'est arrêté avant la fin.",
