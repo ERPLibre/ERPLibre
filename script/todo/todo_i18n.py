@@ -17309,18 +17309,6 @@ TRANSLATIONS = {
         "fr": "Travail sur la base",
         "en": "Working with database",
     },
-    "will copy": {
-        "fr": "va copier",
-        "en": "will copy",
-    },
-    "a file already exists, do you want to": {
-        "fr": "un fichier existe déjà, voulez-vous",
-        "en": "a file already exists, do you want to",
-    },
-    "continue?": {
-        "fr": "continuer ?",
-        "en": "continue?",
-    },
     "Restore the database": {
         "fr": "Restauration de la base",
         "en": "Restore the database",

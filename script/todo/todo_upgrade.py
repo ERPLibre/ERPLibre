@@ -2887,40 +2887,14 @@ class TodoUpgrade:
         print(f"★ {t('Working with database')} '{database_name}'")
 
         if not self.dct_progression.get("state_1_restore_database"):
-            file_name = os.path.basename(self.file_path)
-            image_db_file_path = os.path.join("image_db", file_name)
-            str_will_copy = (
-                f"🤖 {t('will copy')} '{self.file_path}'"
-                f" {t('to')} '{image_db_file_path}'"
-            )
-            if not shutil._samefile(self.file_path, image_db_file_path):
-                do_copy = False
-                if os.path.exists(image_db_file_path):
-                    status_overwrite_image_db = self.ask(
-                        f"{str_will_copy}, "
-                        f"{t('a file already exists, do you want to')}"
-                        f" {t('continue?')} (y/Y) : "
-                    ).strip()
-                    if status_overwrite_image_db.lower() == "y":
-                        do_copy = True
-                        os.remove(image_db_file_path)
-                else:
-                    print(str_will_copy)
-                    do_copy = True
-
-                if do_copy:
-                    shutil.copy(self.file_path, image_db_file_path)
-
-            neutralize_arg = ""
-            if start_version >= 16 and do_neutralize:
-                neutralize_arg = " --neutralize"
-
+            neutralize = start_version >= 16 and do_neutralize
             filestore_json = self.restore_filestore_path(database_name)
             if os.path.exists(filestore_json):
                 os.remove(filestore_json)
             status, cmd_executed = self.todo_upgrade_execute(
-                f"./script/database/db_restore.py --database {database_name} --image {file_name} --ignore_cache{neutralize_arg}"
-                f" --filestore_json {filestore_json}",
+                self.restore_command(
+                    database_name, self.file_path, filestore_json, neutralize
+                ),
                 single_source_odoo=True,
             )
             self.record_restore_filestore(database_name, filestore_json)
@@ -5489,6 +5463,31 @@ class TodoUpgrade:
         lst_done[index] = True
         self.dct_progression["state_4_post_repair_odoo_lst"] = lst_done
         self.write_config()
+
+    @staticmethod
+    def restore_command(database_name, file_path, filestore_json, neutralize):
+        """La ligne shell qui restaure `file_path` dans `database_name`.
+
+        L'archive passe par son chemin absolu, jamais par un nom nu : un
+        nom nu se lit dans image_db/, clone du dépôt public d'images, où
+        une sauvegarde de client n'a pas sa place. Un chemin qui contient
+        « / » est lu tel quel par db_restore.py et n'entre pas en cache.
+        Chaque valeur est citée par shlex.quote, car la ligne passe par
+        bash : une espace ou une apostrophe dans le chemin reste dans
+        l'argument.
+        """
+        cmd = [
+            "./script/database/db_restore.py",
+            "--database",
+            shlex.quote(database_name),
+            "--image",
+            shlex.quote(os.path.abspath(file_path)),
+            "--ignore_cache",
+        ]
+        if neutralize:
+            cmd.append("--neutralize")
+        cmd += ["--filestore_json", shlex.quote(filestore_json)]
+        return " ".join(cmd)
 
     @staticmethod
     def restore_filestore_path(database_name):
