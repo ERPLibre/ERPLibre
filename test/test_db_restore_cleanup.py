@@ -862,6 +862,9 @@ class TestTablesManquantes(BaseImage):
         message = str(sortie.exception)
         self.assertIn("13 table(s)", message)
         self.assertIn("t09 et 3 autres", message)
+        # Le message finit sur le dossier d'extraction, dont le nom tiré au
+        # hasard peut contenir « t10 » : seul le reste est éprouvé.
+        message = message.replace(tempfile.gettempdir(), "")
         self.assertNotIn("t10", message)
 
     def test_toutes_les_tables_presentes_passe(self):
