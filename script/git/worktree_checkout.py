@@ -17,7 +17,10 @@ Un checkout de travail est :
   dans `private/migration/` (script/todo/migration_state.py) ;
 - `private/odoo` et `private/postgresql` liés au principal : les listes de
   modules par base, les rapports, et LE cluster PostgreSQL de migration,
-  dont le port est unique sur la machine.
+  dont le port est unique sur la machine ;
+- les fichiers privés que lit l'outillage (private_files) liés un à un,
+  jamais private/conf, propre à chaque checkout ;
+- image_db/ gardé après chaque synchronisation, comme par `make repo_sync`.
 
 Le fichier MARKER, à la racine du checkout de travail, dit d'où il vient et
 comment il a été fait ; il est ignoré par git.
@@ -28,6 +31,7 @@ sortie : 0 fait, 1 refusé, 2 échec d'une commande.
 
 import argparse
 import contextlib
+import csv
 import datetime
 import fcntl
 import json
@@ -67,6 +71,15 @@ SHARED = (
     os.path.join("private", "odoo"),
     os.path.join("private", "postgresql"),
 )
+# Les fichiers privés que lisent l'outillage et ses gardes : la liste des
+# manifestes privés (git_tool.private_only_paths y trie les dépôts privés hors
+# du generate_config.sh suivi) et les noms interdits (check_comment_hygiene,
+# hook commit-msg). Liés depuis le principal quand il les porte, sans créer
+# de source : un fichier absent garde son sens d'absence.
+PRIVATE_MANIFEST_LIST = os.path.join("private", "default_git_manifest.csv")
+PRIVATE_NAMES = os.path.join("private", "noms_interdits.txt")
+# Propre à chaque checkout : jamais lié, même nommé par la liste.
+PRIVATE_OWN = os.path.join("private", "conf")
 DEFAULT_MANIFEST = "./manifest/git_manifest_erplibre.xml"
 INSTALLED = os.path.join(".repo", "installed_odoo_version.txt")
 STATE_FILE = ".erplibre-state.json"
@@ -436,12 +449,43 @@ def reference_for(principal, reference, miroir):
     return principal
 
 
-def _link_shared(principal, dest):
-    """Lie les SHARED du principal dans dest.
+def private_files(principal):
+    """Les chemins relatifs des fichiers privés à lier depuis principal :
+    PRIVATE_MANIFEST_LIST, chaque « filepath » qu'elle énumère (relatif à
+    la racine), puis PRIVATE_NAMES. Écarte un chemin absolu, qui sort de la
+    racine ou qui tombe sous PRIVATE_OWN ; ne vérifie pas l'existence."""
+    lst = [PRIVATE_MANIFEST_LIST]
+    try:
+        with open(
+            os.path.join(principal, PRIVATE_MANIFEST_LIST), newline=""
+        ) as fichier:
+            lignes = list(csv.DictReader(fichier))
+    except (OSError, csv.Error, UnicodeDecodeError):
+        lignes = []
+    for ligne in lignes:
+        relatif = (ligne.get("filepath") or "").strip()
+        if not relatif or os.path.isabs(relatif):
+            continue
+        relatif = os.path.normpath(relatif)
+        if relatif == os.pardir or relatif.startswith(os.pardir + os.sep):
+            continue
+        if relatif == PRIVATE_OWN or relatif.startswith(PRIVATE_OWN + os.sep):
+            continue
+        if relatif not in lst:
+            lst.append(relatif)
+    lst.append(PRIVATE_NAMES)
+    return lst
 
-    Les dossiers de private/ sont créés dans le principal s'ils manquent :
-    sans lien, un checkout de travail initialiserait son PROPRE cluster de
-    migration, sur le même port que celui du principal.
+
+def _link_shared(principal, dest):
+    """Lie les SHARED et les private_files du principal dans dest ; rend
+    les chemins relatifs des private_files liés.
+
+    Les dossiers SHARED de private/ sont créés dans le principal s'ils
+    manquent : sans lien, un checkout de travail initialiserait son PROPRE
+    cluster de migration, sur le même port que celui du principal. Un
+    fichier privé absent du principal n'est pas lié, et une cible qui
+    existe déjà dans dest (suivie, ou sous un dossier lié) reste telle.
     """
     for relatif in SHARED:
         source = os.path.join(principal, relatif)
@@ -452,6 +496,24 @@ def _link_shared(principal, dest):
             continue
         os.makedirs(os.path.dirname(cible) or dest, exist_ok=True)
         os.symlink(source, cible)
+    lies = []
+    for relatif in private_files(principal):
+        source = os.path.join(principal, relatif)
+        cible = os.path.join(dest, relatif)
+        if not os.path.isfile(source) or os.path.lexists(cible):
+            continue
+        os.makedirs(os.path.dirname(cible), exist_ok=True)
+        os.symlink(source, cible)
+        lies.append(relatif)
+    return lies
+
+
+def _guard_image_db(racine):
+    """Exclut les .zip non suivis du clone image_db/ de racine, comme
+    « make repo_sync » après chaque synchronisation (image_db_guard)."""
+    from script.database import image_db_guard
+
+    image_db_guard.proteger(racine)
 
 
 def create(
@@ -490,11 +552,12 @@ def create(
     locaux = os.path.join(principal, ".repo", "local_manifests")
     if os.path.isdir(locaux):
         shutil.copytree(locaux, os.path.join(dest, ".repo", "local_manifests"))
-    _link_shared(principal, dest)
+    lies = _link_shared(principal, dest)
     write_marker(
         dest,
         {
             "main": principal,
+            "links": lies,
             "name": nom,
             "reference": source_objets,
             "venv": venv,
@@ -532,6 +595,7 @@ def create(
         runner,
     )
     _sync(principal, dest, [], runner)
+    _guard_image_db(dest)
     carry_local_changes(
         principal,
         dest,
@@ -666,6 +730,7 @@ def add_version(version, racine=".", venv=None, runner=subprocess.run):
         racine,
     ).split()
     _sync(principal, racine, lst_chemin, runner)
+    _guard_image_db(racine)
     carry_local_changes(principal, racine, lst_chemin)
     # Dossier d'addons locaux de la version, cité par config.conf
     # (generate_config.sh) : l'installation le crée, le lien non. Sans lui,
@@ -771,6 +836,16 @@ def remove(chemin, principal=None, runner=subprocess.run):
     for relatif in SHARED:
         cible = os.path.join(chemin, relatif)
         if os.path.islink(cible):
+            os.unlink(cible)
+    # Les fichiers privés liés à la création, et ceux que la liste du
+    # principal nomme aujourd'hui. Seul un lien dont le dossier est DANS le
+    # checkout part : un chemin qui passe encore par un lien vers le
+    # principal désignerait un fichier du principal.
+    dedans = os.path.realpath(chemin) + os.sep
+    for relatif in list(marker.get("links") or []) + private_files(principal):
+        cible = os.path.join(chemin, relatif)
+        parent = os.path.realpath(os.path.dirname(cible)) + os.sep
+        if parent.startswith(dedans) and os.path.islink(cible):
             os.unlink(cible)
     for nom in os.listdir(chemin):
         if nom.startswith(".venv.") and os.path.islink(

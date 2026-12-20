@@ -207,6 +207,143 @@ class TestCreate(Base):
         self.assertEqual(wt.main_root(chemin), self.principal)
 
 
+class TestPrivateFiles(Base):
+    """Les fichiers privés que lit l'outillage suivent le checkout."""
+
+    def ecrire(self, relatif, texte="x\n"):
+        chemin = os.path.join(self.principal, relatif)
+        os.makedirs(os.path.dirname(chemin), exist_ok=True)
+        with open(chemin, "w") as fichier:
+            fichier.write(texte)
+
+    def setUp(self):
+        super().setUp()
+        self.ecrire(
+            wt.PRIVATE_MANIFEST_LIST,
+            "filepath,name\n"
+            "private/manifest/projet_fictif.xml,fictif\n"
+            "private/manifest/absent.xml,absent\n"
+            "private/conf/addons_path_private.txt,propre\n"
+            "../hors_racine.xml,hors\n",
+        )
+        self.ecrire(
+            os.path.join("private", "manifest", "projet_fictif.xml"),
+            '<manifest><project name="p.git" path="odoo18.0/addons/p"/>'
+            "</manifest>",
+        )
+        self.ecrire(os.path.join("private", "conf", "addons_path_private.txt"))
+        self.ecrire(wt.PRIVATE_NAMES, "nomfictif\n")
+
+    def test_the_list_its_manifests_and_the_names_are_linked(self):
+        chemin, _ = self.creer()
+        for relatif in (
+            wt.PRIVATE_MANIFEST_LIST,
+            os.path.join("private", "manifest", "projet_fictif.xml"),
+            wt.PRIVATE_NAMES,
+        ):
+            self.assertEqual(
+                os.readlink(os.path.join(chemin, relatif)),
+                os.path.join(self.principal, relatif),
+            )
+        self.assertEqual(
+            wt.read_marker(chemin)["links"],
+            [
+                wt.PRIVATE_MANIFEST_LIST,
+                os.path.join("private", "manifest", "projet_fictif.xml"),
+                wt.PRIVATE_NAMES,
+            ],
+        )
+
+    def test_private_conf_missing_and_outside_files_are_not_linked(self):
+        chemin, _ = self.creer()
+        self.assertFalse(os.path.lexists(os.path.join(chemin, "private", "conf")))
+        self.assertFalse(
+            os.path.lexists(
+                os.path.join(chemin, "private", "manifest", "absent.xml")
+            )
+        )
+        self.assertFalse(
+            os.path.lexists(os.path.join(os.path.dirname(chemin), "hors_racine.xml"))
+        )
+        # Seuls private/odoo et private/postgresql naissent dans le principal.
+        self.assertFalse(
+            os.path.exists(
+                os.path.join(self.principal, "private", "manifest", "absent.xml")
+            )
+        )
+
+    def test_private_only_paths_sees_the_private_repo(self):
+        from script.git.git_tool import GitTool
+
+        chemin, _ = self.creer()
+        self.assertIn(
+            "odoo18.0/addons/p", GitTool().private_only_paths(repo_path=chemin)
+        )
+
+    def test_an_existing_target_is_kept(self):
+        with mock.patch.object(
+            wt, "SHARED", wt.SHARED + (os.path.join("private", "manifest"),)
+        ):
+            chemin, _ = self.creer()
+        # Le dossier lié porte déjà le manifeste : rien de plus n'est lié.
+        self.assertNotIn(
+            os.path.join("private", "manifest", "projet_fictif.xml"),
+            wt.read_marker(chemin)["links"],
+        )
+
+    def test_nothing_is_linked_without_the_files(self):
+        shutil.rmtree(os.path.join(self.principal, "private", "manifest"))
+        os.remove(os.path.join(self.principal, wt.PRIVATE_MANIFEST_LIST))
+        os.remove(os.path.join(self.principal, wt.PRIVATE_NAMES))
+        chemin, _ = self.creer()
+        self.assertEqual(wt.read_marker(chemin)["links"], [])
+        self.assertFalse(
+            os.path.lexists(os.path.join(chemin, wt.PRIVATE_MANIFEST_LIST))
+        )
+
+    def test_remove_unlinks_them_and_keeps_their_targets(self):
+        chemin, _ = self.creer()
+        unlinked = []
+        vrai_unlink = os.unlink
+
+        def noter(cible):
+            unlinked.append(cible)
+            vrai_unlink(cible)
+
+        with mock.patch.object(wt.os, "unlink", side_effect=noter):
+            with mock.patch.object(wt, "_rmtree_force"):
+                with self.assertRaises(wt.Refused):
+                    wt.remove(chemin, runner=Runner())
+        for relatif in (
+            wt.PRIVATE_MANIFEST_LIST,
+            os.path.join("private", "manifest", "projet_fictif.xml"),
+            wt.PRIVATE_NAMES,
+        ):
+            self.assertIn(os.path.join(chemin, relatif), unlinked)
+            self.assertTrue(
+                os.path.isfile(os.path.join(self.principal, relatif))
+            )
+
+
+class TestImageDbGuard(Base):
+    def test_every_sync_guards_image_db(self):
+        with mock.patch.object(wt, "_guard_image_db") as garde:
+            chemin, _ = self.creer()
+            garde.assert_called_once_with(chemin)
+            os.makedirs(os.path.join(chemin, "odoo18.0", "odoo"))
+            wt.add_version("18", racine=chemin, venv="create", runner=Runner())
+        self.assertEqual(garde.call_count, 2)
+        garde.assert_called_with(chemin)
+
+    def test_the_clone_of_the_checkout_excludes_zip(self):
+        racine = os.path.join(self.dossier.name, "checkout")
+        clone = os.path.join(racine, "image_db")
+        subprocess.run(["git", "init", "-q", clone], check=True)
+        wt._guard_image_db(racine)
+        with open(os.path.join(clone, ".git", "info", "exclude")) as fichier:
+            self.assertIn("*.zip", fichier.read().splitlines())
+
+
 class TestAddVersion(Base):
     def setUp(self):
         super().setUp()
