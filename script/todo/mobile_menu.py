@@ -22,7 +22,9 @@ semi-automatique de la carte NFC, lancé à part, où une personne présente
 une carte de test que le scénario réécrit, ses invites affichées au fil de
 l'eau et la touche Entrée lue sur le terminal du TODO ; le rapport
 des usages Gradle dépréciés du projet Android de l'application, chacun
-avec son fichier et sa ligne, à lire avant de monter de version Gradle ;
+avec son fichier et sa ligne, à lire avant de monter de version Gradle,
+et le classement des applications d'un appareil prêt par mémoire vive et
+par processeur (mobile_app_top), relu sur Entrée ;
 le banc d'essai, un écran Textual (mobile_bench_tui) lancé dans son propre
 processus, qui monte un Odoo 18 et un ntfy jetables sur cet ordinateur et
 y fait passer les scénarios ; les émulateurs du poste (mobile_emulator) :
@@ -63,6 +65,7 @@ import click
 
 from script.todo import (
     mobile_adb,
+    mobile_app_top,
     mobile_bench,
     mobile_bench_phone,
     mobile_call_probe,
@@ -263,6 +266,11 @@ class MobileMenuMixin:
                     "Gradle deprecation warnings (before a Gradle upgrade)"
                 )
             },
+            {
+                "prompt_description": t(
+                    "Mobile - RAM and CPU ranking of the phone's apps"
+                )
+            },
             {"section": t("Test bench")},
             {"prompt_description": t("Mobile test bench (TUI)")},
             {"section": t("Emulators")},
@@ -325,36 +333,38 @@ class MobileMenuMixin:
             elif status == "17":
                 self._mobile_gradle_warnings()
             elif status == "18":
-                self._mobile_bench_tui()
+                self._mobile_app_top()
             elif status == "19":
-                self._mobile_emulators_status()
+                self._mobile_bench_tui()
             elif status == "20":
-                self._mobile_emulator_start()
+                self._mobile_emulators_status()
             elif status == "21":
-                self._mobile_emulator_stop()
+                self._mobile_emulator_start()
             elif status == "22":
-                self._mobile_emulator_restart()
+                self._mobile_emulator_stop()
             elif status == "23":
-                self._mobile_emulators_stop_all()
+                self._mobile_emulator_restart()
             elif status == "24":
-                self._mobile_emulator_create()
+                self._mobile_emulators_stop_all()
             elif status == "25":
-                self._mobile_emulator_download_image()
+                self._mobile_emulator_create()
             elif status == "26":
-                self._mobile_emulator_delete()
+                self._mobile_emulator_download_image()
             elif status == "27":
-                self._mobile_emulator_wipe()
+                self._mobile_emulator_delete()
             elif status == "28":
-                self._mobile_emulator_install_app()
+                self._mobile_emulator_wipe()
             elif status == "29":
-                self._mobile_emulator_launch_app()
+                self._mobile_emulator_install_app()
             elif status == "30":
-                self._mobile_emulator_screenshot()
+                self._mobile_emulator_launch_app()
             elif status == "31":
-                self._mobile_emulator_webview()
+                self._mobile_emulator_screenshot()
             elif status == "32":
-                self._mobile_emulator_snapshots()
+                self._mobile_emulator_webview()
             elif status == "33":
+                self._mobile_emulator_snapshots()
+            elif status == "34":
                 self._mobile_emulator_simulate()
             else:
                 print(t("Command not found !"))
@@ -3058,3 +3068,113 @@ class MobileMenuMixin:
         print(f"  {message.format(count=total, files=len(fichiers))}")
         for fichier, n in fichiers:
             print(f"    {n:>4}  {fichier}")
+
+    def _mobile_app_top(self):
+        """Le classement des applications d'un appareil prêt par mémoire
+        vive et par processeur (mobile_app_top.read), relu sur Entrée
+        jusqu'à 0 ; rend la dernière Lecture, ou None quand aucun appareil
+        n'est lu.
+
+        Seuls les appareils prêts sont proposés, le seul d'office ; les
+        autres sont nommés avec le geste qui les rend prêts."""
+        adb = self._mobile_adb()
+        if not adb:
+            return None
+        appareils = mobile_adb.devices(adb)
+        prets = [a for a in appareils if a.pret]
+        if not prets:
+            print(f"  {t('No device ready.')}")
+            self._mobile_advice(appareils)
+            return None
+        self._mobile_advice([a for a in appareils if not a.pret])
+        appareil = self._mobile_choose(prets)
+        if appareil is None:
+            return None
+        while True:
+            lecture = mobile_app_top.read(appareil.serial, adb=adb)
+            self._mobile_app_top_show(lecture)
+            while True:
+                reponse = input(t("Enter: read again, 0: back: ")).strip()
+                if reponse in ("", "0"):
+                    break
+                print(t("Unknown choice: {choice}").format(choice=reponse))
+            if reponse == "0":
+                return lecture
+
+    @staticmethod
+    def _mobile_app_top_table(rangs, entete, cellule):
+        """Les lignes d'un classement : rang, valeur mise en forme par
+        `cellule` et alignée à droite, puis le paquet, suivi de « ×n » quand
+        n processus s'y replient."""
+        valeurs = [cellule(rang.value) for rang in rangs]
+        largeur = max([len(entete)] + [len(v) for v in valeurs])
+        lignes = [["#", entete.rjust(largeur), t("App or process")]]
+        for i, (rang, valeur) in enumerate(zip(rangs, valeurs), 1):
+            nom = rang.package
+            if rang.processes > 1:
+                nom += f" ×{rang.processes}"
+            lignes.append([str(i), valeur.rjust(largeur), nom])
+        for ligne in _colonnes(lignes):
+            print(f"    {ligne}")
+
+    def _mobile_app_top_show(self, lecture):
+        """Les deux classements d'une Lecture, la mémoire en Mo (1024 kB),
+        chacun avec ce qu'il mesure, puis la durée des deux lectures."""
+
+        def mo(kb):
+            return f"{kb / 1024:.1f}"
+
+        print()
+        if lecture.ram:
+            titre = t("RAM by app ({kind}, as Android reports it), top {count}:")
+            print(f"  📊 {titre.format(kind=lecture.ram_kind, count=len(lecture.ram))}")
+            self._mobile_app_top_table(lecture.ram, t("MB"), mo)
+            if lecture.total_ram_kb is not None:
+                message = t(
+                    "Total RAM: {total} MB, used: {used} MB; the processes Android lists: {listed} MB."
+                )
+                utilise = lecture.used_ram_kb
+                print(
+                    "  "
+                    + message.format(
+                        total=mo(lecture.total_ram_kb),
+                        used=mo(utilise) if utilise is not None else "?",
+                        listed=mo(lecture.ram_sum_kb),
+                    )
+                )
+            else:
+                message = t("The processes Android lists: {listed} MB.")
+                print(f"  {message.format(listed=mo(lecture.ram_sum_kb))}")
+        else:
+            print(f"  ⚠ {t('No RAM reading: dumpsys meminfo gave no process list.')}")
+        print()
+        if lecture.cpu_source == "top":
+            titre = t("CPU by app (one top iteration: an instant sample), top {count}:")
+        elif lecture.cpu_source == "cpuinfo":
+            titre = t(
+                "CPU by app (top refused its options: dumpsys cpuinfo, the average of Android's last measurement window), top {count}:"
+            )
+        else:
+            titre = None
+        if titre is None:
+            print(
+                f"  ⚠ {t('No CPU reading: neither top nor dumpsys cpuinfo gave a process list.')}"
+            )
+        elif lecture.cpu:
+            print(f"  ⚙️ {titre.format(count=len(lecture.cpu))}")
+            self._mobile_app_top_table(lecture.cpu, "%CPU", lambda v: f"{v:.1f}")
+            if lecture.cpu_capacity:
+                message = t(
+                    "100 % is one full core; the phone counts {capacity} % in all."
+                )
+                print(f"  {message.format(capacity=lecture.cpu_capacity)}")
+            else:
+                print(f"  {t('100 % is one full core.')}")
+        else:
+            print(f"  {t('No process used the CPU during the sample.')}")
+        if lecture.error:
+            print(f"  ⚠ adb: {lecture.error.splitlines()[0]}")
+        message = t("Read on the phone in {cpu} s for the CPU and {ram} s for the RAM.")
+        print(
+            f"  ⏱ {message.format(cpu=f'{lecture.cpu_s:.1f}', ram=f'{lecture.ram_s:.1f}')}"
+        )

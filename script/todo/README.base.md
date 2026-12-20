@@ -60,13 +60,14 @@ boundary.
 | `system_plan_menu.py`, `system_conf.py`, `system_rapport.py`, `system_sudo.py` | the shared confirm-and-run protocol, the systemd configuration precedence, reports saved under `private/diagnostic/`, the sudo flow of the programs that read as root |
 | `mobile_adb.py`, `mobile_menu.py` | the Mobile menu: Android devices over adb, adb over Wi-Fi set up through the cable or paired without one, phone logs filtered on the Stream Deck or the ERPLibre Home app, copied under `private/mobile/` |
 | `mobile_call_probe.py` | the app checkouts that carry the call probe, read from `git worktree list --porcelain`, the command that builds the bench APK with it, and the check that a bench launch is ignored |
+| `mobile_app_top.py` | the RAM and CPU ranking of a phone's apps, read from `dumpsys meminfo` and `top` (or `dumpsys cpuinfo`), entry [18] of the Mobile menu |
 | `mobile_bench.py` | the test bench's pure core: names, ports, URLs, the Odoo conf and ntfy `server.yml`, `state.json` and `bench.env`, the LAN address choice, the run.py summary parsing |
 | `mobile_bench_server.py` | the bench's PostgreSQL databases, module export, Odoo, the two proxies, ntfy, STUN and the web peer as processes with pidfiles and health checks |
 | `mobile_bench_stun.py` | the bench's STUN responder: RFC 5389 Binding only, over UDP |
 | `mobile_bench_callpeer.py` | the web peer for calls: the real Odoo 18 web client in a headless Chromium per peer, driven by a loopback control server |
-| `mobile_emulator.py` | the computer's Android emulators: SDK and tools, AVDs read from their `.ini` files, running emulators and their process, start and stop, rendering mode and renderer, environment checks, system images, AVD creation, deletion and data wipe, the app on a ready emulator (APK ABIs, launch, screenshot, Play Store WebView page), snapshots and network and battery simulation through the emulator console, entries [19] to [33] of the Mobile menu |
+| `mobile_emulator.py` | the computer's Android emulators: SDK and tools, AVDs read from their `.ini` files, running emulators and their process, start and stop, rendering mode and renderer, environment checks, system images, AVD creation, deletion and data wipe, the app on a ready emulator (APK ABIs, launch, screenshot, Play Store WebView page), snapshots and network and battery simulation through the emulator console, entries [20] to [34] of the Mobile menu |
 | `mobile_bench_phone.py` | the bench on a device: APK variant, CA push, push prerequisites, WebView floor, emulators, scenario runs and their logs |
-| `mobile_bench_control.py`, `mobile_bench_tui.py` | the `Bench` facade and the Textual screen that drives it, entry [18] of the Mobile menu |
+| `mobile_bench_control.py`, `mobile_bench_tui.py` | the `Bench` facade and the Textual screen that drives it, entry [19] of the Mobile menu |
 | `ntfy_mobile.py` | the ntfy accesses and the setup link of the chat push |
 
 The two deployment forms — libvirt here, Proxmox over there — ask the same
@@ -154,9 +155,27 @@ the file by hand. `run.py nfc_card --serial <serial>`
 runs in the terminal, its prompts shown as they come, and its exit code
 gets the same line as the other scenarios.
 
+## RAM and CPU ranking of the phone's apps
+
+`TODO › Execute › Mobile › [18] Mobile - RAM and CPU ranking of the phone's
+apps` takes the only ready device, or asks for one by number, then prints
+two tables of the 15 heaviest apps, each process folded into its package
+(`com.example.app:remote` counts for `com.example.app`). The RAM table, in
+MB, reads the « Total PSS by process » section of `adb shell dumpsys
+meminfo`, else « Total RSS by process », both forms of Android included
+(`123,456K:` and `123456 kB:`), followed by the phone's total and used RAM.
+The CPU table is one iteration of `top -b -n 1 -o
+PID,USER,%CPU,%MEM,RES,NAME`, an instant sample where 100 % is one full
+core; when top refuses these options, `dumpsys cpuinfo` takes over, the
+average of Android's last measurement window. top runs first, so that the
+meminfo walk does not show in the CPU sample; that walk, where Android
+collects the PSS of every process, is the costly part of a reading, and
+the last line gives the time each reading took. Enter reads again, 0 goes
+back.
+
 ## Mobile test bench
 
-`TODO › Execute › Mobile › [18] Mobile test bench (TUI)` opens a Textual
+`TODO › Execute › Mobile › [19] Mobile test bench (TUI)` opens a Textual
 screen in its own process. It runs a disposable server stack on this
 computer for the uiautomator scenarios of the mobile app, which the phone
 reaches over Wi-Fi; a test run needs no confirmation, and a broken state is
@@ -254,7 +273,7 @@ screen starts, the last one is the newest log of that folder.
 
 ## Emulators
 
-`TODO › Execute › Mobile › [19] Emulator status` reads, without starting or
+`TODO › Execute › Mobile › [20] Emulator status` reads, without starting or
 stopping anything, one line per AVD of the AVD directory
 (`$ANDROID_AVD_HOME`, else `~/.android/avd`): API, ABI, Play Store, device
 profile, size on disk; the running ones come first with their adb serial,
@@ -272,7 +291,7 @@ follow — `/dev/kvm`, the SDK, `emulator`, `sdkmanager`, `avdmanager`, adb,
 the host GPU (a `/dev/dri/renderD*` render node), free space under the SDK
 — each failure with the step that fixes it.
 
-`[20] Start an emulator` picks a stopped AVD, asks for a window or headless,
+`[21] Start an emulator` picks a stopped AVD, asks for a window or headless,
 a cold or quick boot and the rendering mode: auto (no `-gpu`, the AVD's
 `hw.gpu.mode` decides), hardware (`-gpu host`, the computer's GPU through
 its OpenGL driver, window only, through XWayland with
@@ -281,15 +300,15 @@ its OpenGL driver, window only, through XWayland with
 (`-gpu swiftshader_indirect`); Enter keeps the AVD's last choice, else
 auto. It starts it detached, its log in
 `private/mobile/emulators/<avd>.log`; a progress line follows the boot, and
-Ctrl+C returns to the menu while it keeps booting. `[21] Stop an emulator`
+Ctrl+C returns to the menu while it keeps booting. `[22] Stop an emulator`
 stops it through its console (`adb emu kill`), waits for its process, then
 sends SIGTERM to that PID only once `ps` shows it still runs that AVD.
-`[22] Restart an emulator` stops it and starts it again with the options of
+`[23] Restart an emulator` stops it and starts it again with the options of
 its last start, rendering mode included, or asks; a remembered hardware
 mode that cannot be used (no window, or Wayland without XWayland) gives
-way to auto, which it says. `[23] Stop all emulators` asks first.
+way to auto, which it says. `[24] Stop all emulators` asks first.
 
-`[24] Create an emulator` imposes no device profile: it copies the
+`[25] Create an emulator` imposes no device profile: it copies the
 reference phone, the only phone ready over USB, otherwise the only one over
 adb Wi-Fi; an emulator never is one. With several phones or none, it lists
 the reachable phones (model, serial reduced to its last 4 characters, link)
@@ -311,10 +330,10 @@ default on Enter; `avdmanager create avd` runs without the terminal, then
 `config.ini` receives the RAM, the data partition and `hw.mainKeys=no`.
 The navigation is set through `cmd overlay` at the first ready start from
 the menu.
-`[25] Download a system image` shows the package id, its size from the
+`[26] Download a system image` shows the package id, its size from the
 sdkmanager cache and the free space, asks, then leaves `sdkmanager` on the
 terminal, which asks for a licence not yet accepted.
-`[26] Delete an emulator` (`avdmanager delete avd`) and `[27] Wipe the data
+`[27] Delete an emulator` (`avdmanager delete avd`) and `[28] Wipe the data
 of an emulator` (`emulator -wipe-data`) only take a stopped AVD, and only
 once its name is typed again; the wipe starts it with its remembered
 rendering mode, with the same fallback to auto. Only `emulator-<port>` serials receive a
@@ -322,28 +341,28 @@ command. A phone only receives the read-only commands that describe it
 (`getprop`, `wm size`, `wm density`) when it is the reference of a creation.
 
 The App on an emulator section works on a ready emulator, the only one
-taken as is. `[28] Install the app on an emulator` installs the debug APK
+taken as is. `[29] Install the app on an emulator` installs the debug APK
 (`mobile/erplibre_home_mobile/android/app/build/outputs/apk/debug/app-debug.apk`)
 with `adb install -r` only, which keeps the app data, once it carries the
 native libraries of the emulator ABI (`lib/x86_64/`), which a build with
 `ALL_ABIS=1` gives; otherwise it says how to build one and offers the
 build. An app signed with another key is never uninstalled.
-`[29] Launch the app on an emulator` runs `am start -n
-ca.erplibre.home/.MainActivity`. `[30] Screenshot of an emulator` saves
+`[30] Launch the app on an emulator` runs `am start -n
+ca.erplibre.home/.MainActivity`. `[31] Screenshot of an emulator` saves
 `private/mobile/screenshots/<avd>-<timestamp>.png` (directory 0700, file
-0600) and prints its path. `[31] WebView of an emulator` shows the WebView
+0600) and prints its path. `[32] WebView of an emulator` shows the WebView
 version against the minimum of the app; on a Play Store image it opens the
 WebView page of the Play Store on the emulator, which asks once for a
 Google account sign-in; without the Play Store the image cannot update its
 WebView, and a `google_apis_playstore` image is the way out.
 
 The Snapshots and simulation section works on a ready emulator too.
-`[32] Snapshots of an emulator` lists the snapshots of its console
+`[33] Snapshots of an emulator` lists the snapshots of its console
 (`adb emu avd snapshot list`) and the one loaded in the session, then
 saves one (`avd snapshot save`) under a name of letters, digits, `_` and
 `-`, loads one (`avd snapshot load`) after a yes, and replaces or deletes
 one (`avd snapshot delete`) only once its name is typed again.
-`[33] Simulate network and battery on an emulator` shows the airplane
+`[34] Simulate network and battery on an emulator` shows the airplane
 mode, Wi-Fi, mobile data, speed, latency, battery level and charger, then
 turns Wi-Fi and mobile data on or off (`svc wifi`, `svc data`), the
 airplane mode on or off (`cmd connectivity airplane-mode`), sets a gsm,
@@ -413,13 +432,14 @@ frontière.
 | `system_plan_menu.py`, `system_conf.py`, `system_rapport.py`, `system_sudo.py` | le protocole commun de confirmation, la priorité des configurations systemd, les rapports sauvés dans `private/diagnostic/`, le flux sudo des programmes qui lisent en root |
 | `mobile_adb.py`, `mobile_menu.py` | le menu Mobile : les appareils Android par adb, adb par Wi-Fi configuré par le câble ou appairé sans câble, les journaux du téléphone filtrés sur le Stream Deck ou l'application ERPLibre Home, copiés dans `private/mobile/` |
 | `mobile_call_probe.py` | les dépôts de l'application qui portent la sonde d'appel, lus dans `git worktree list --porcelain`, la commande qui construit l'APK du banc avec elle, et l'épreuve qui vérifie qu'un lancement du banc est ignoré |
+| `mobile_app_top.py` | le classement RAM et CPU des applications d'un téléphone, lu dans `dumpsys meminfo` et `top` (ou `dumpsys cpuinfo`), l'entrée [18] du menu Mobile |
 | `mobile_bench.py` | le cœur pur du banc d'essai : noms, ports, URL, la conf Odoo et le `server.yml` de ntfy, `state.json` et `bench.env`, le choix de l'adresse LAN, la lecture du résumé de run.py |
 | `mobile_bench_server.py` | les bases PostgreSQL du banc, l'export du module, Odoo, les deux mandataires, ntfy, STUN et le pair web en processus avec pidfiles et vérifications de santé |
 | `mobile_bench_stun.py` | le répondeur STUN du banc : Binding seul (RFC 5389), en UDP |
 | `mobile_bench_callpeer.py` | le pair web d'appel : le vrai client web d'Odoo 18 dans un Chromium sans écran par pair, piloté par un serveur de contrôle sur la boucle locale |
-| `mobile_emulator.py` | les émulateurs Android du poste : SDK et outils, AVD lus dans leurs `.ini`, émulateurs en marche et leur processus, démarrage et arrêt, mode et moteur de rendu, vérifications de l'environnement, images système, création, suppression et effacement des données d'un AVD, l'application sur un émulateur prêt (ABI de l'APK, lancement, capture d'écran, page WebView du Play Store), les instantanés et la simulation du réseau et de la batterie par la console de l'émulateur, les entrées [19] à [33] du menu Mobile |
+| `mobile_emulator.py` | les émulateurs Android du poste : SDK et outils, AVD lus dans leurs `.ini`, émulateurs en marche et leur processus, démarrage et arrêt, mode et moteur de rendu, vérifications de l'environnement, images système, création, suppression et effacement des données d'un AVD, l'application sur un émulateur prêt (ABI de l'APK, lancement, capture d'écran, page WebView du Play Store), les instantanés et la simulation du réseau et de la batterie par la console de l'émulateur, les entrées [20] à [34] du menu Mobile |
 | `mobile_bench_phone.py` | le banc sur un appareil : variante d'APK, envoi de l'autorité, prérequis du push, plancher WebView, émulateurs, passages des scénarios et leurs journaux |
-| `mobile_bench_control.py`, `mobile_bench_tui.py` | la façade `Bench` et l'écran Textual qui la pilote, l'entrée [18] du menu Mobile |
+| `mobile_bench_control.py`, `mobile_bench_tui.py` | la façade `Bench` et l'écran Textual qui la pilote, l'entrée [19] du menu Mobile |
 | `ntfy_mobile.py` | les accès ntfy et le lien de configuration du push du clavardage |
 
 Les deux formulaires de déploiement — libvirt ici, Proxmox ailleurs — posent
@@ -512,9 +532,28 @@ clé sans la demander : pour la garder allumée, écrire `UIA_NFC_CARD=1`
 tourne dans le terminal, ses invites affichées au fil de l'eau, et son
 code de sortie reçoit la même ligne que les autres scénarios.
 
+## Classement RAM et CPU des applis du téléphone
+
+`TODO › Exécution › Mobile › [18] Mobile - Classement RAM et CPU des applis
+du téléphone` prend le seul appareil prêt, ou le demande par son numéro,
+puis affiche deux tableaux des 15 applications les plus lourdes, chaque
+processus replié sur son paquet (`com.example.app:remote` compte pour
+`com.example.app`). Le tableau de la RAM, en Mo, lit la section « Total
+PSS by process » de `adb shell dumpsys meminfo`, sinon « Total RSS by
+process », les deux formes d'Android comprises (`123,456K:` et
+`123456 kB:`), suivi de la RAM totale et utilisée du téléphone. Le
+tableau du CPU est une itération de `top -b -n 1 -o
+PID,USER,%CPU,%MEM,RES,NAME`, un instantané où 100 % vaut un cœur entier ;
+quand top refuse ces options, `dumpsys cpuinfo` prend le relais, la
+moyenne de la dernière fenêtre de mesure d'Android. top passe d'abord,
+pour que le parcours de meminfo ne paraisse pas dans l'instantané du CPU ;
+ce parcours, où Android relève le PSS de chaque processus, est la part
+coûteuse d'une lecture, et la dernière ligne donne la durée de chacune.
+Entrée relit, 0 revient.
+
 ## Banc d'essai mobile
 
-`TODO › Exécution › Mobile › [18] Banc d'essai mobile (TUI)` ouvre un
+`TODO › Exécution › Mobile › [19] Banc d'essai mobile (TUI)` ouvre un
 écran Textual dans son propre processus. Il fait tourner sur cet ordinateur
 une pile de serveurs jetable pour les scénarios uiautomator de
 l'application mobile, que le téléphone joint par le Wi-Fi ; un passage ne
@@ -627,7 +666,7 @@ journal le plus récent de ce dossier.
 
 ## Émulateurs
 
-`TODO › Exécution › Mobile › [19] État des émulateurs` lit, sans rien
+`TODO › Exécution › Mobile › [20] État des émulateurs` lit, sans rien
 démarrer ni arrêter, une ligne par AVD du dossier des AVD
 (`$ANDROID_AVD_HOME`, sinon `~/.android/avd`) : API, ABI, Play Store, profil
 d'appareil, taille sur le disque ; ceux qui tournent viennent d'abord, avec
@@ -648,7 +687,7 @@ l'environnement — `/dev/kvm`, le SDK, `emulator`, `sdkmanager`,
 `/dev/dri/renderD*`), l'espace libre sous le SDK —, chaque échec avec le
 geste qui le corrige.
 
-`[20] Démarrer un émulateur` choisit un AVD arrêté, demande avec fenêtre ou
+`[21] Démarrer un émulateur` choisit un AVD arrêté, demande avec fenêtre ou
 sans, un démarrage à froid ou rapide et le mode de rendu : auto (sans
 `-gpu`, le `hw.gpu.mode` de l'AVD décide), matériel (`-gpu host`, le GPU de
 l'ordinateur par son pilote OpenGL, avec fenêtre seulement, par XWayland
@@ -658,16 +697,16 @@ seulement quand `DISPLAY` est posé) ou logiciel
 sinon auto. Il le lance détaché, son journal dans
 `private/mobile/emulators/<avd>.log` ; une ligne de progression suit le
 démarrage, et Ctrl+C rend la main au menu pendant qu'il continue de
-démarrer. `[21] Arrêter un émulateur` l'arrête par sa console
+démarrer. `[22] Arrêter un émulateur` l'arrête par sa console
 (`adb emu kill`), attend son processus, puis envoie SIGTERM à ce seul PID
-une fois que `ps` montre qu'il porte encore cet AVD. `[22] Redémarrer un
+une fois que `ps` montre qu'il porte encore cet AVD. `[23] Redémarrer un
 émulateur` l'arrête et le relance avec les options de son dernier
 démarrage, mode de rendu compris, ou les demande ; un mode matériel
 retenu qui ne peut pas servir (sans fenêtre, ou Wayland sans XWayland)
-cède la place à auto, ce qu'il dit. `[23] Arrêter tous les émulateurs`
+cède la place à auto, ce qu'il dit. `[24] Arrêter tous les émulateurs`
 demande d'abord.
 
-`[24] Créer un émulateur` n'impose aucun profil d'appareil : il copie le
+`[25] Créer un émulateur` n'impose aucun profil d'appareil : il copie le
 téléphone de référence, le seul prêt en USB, sinon le seul en Wi-Fi adb ;
 un émulateur ne l'est jamais. Avec plusieurs téléphones ou aucun, il liste
 les téléphones joignables (modèle, numéro de série réduit à ses 4 derniers
@@ -690,11 +729,11 @@ partition de données, chacun avec un défaut sur Entrée ; `avdmanager create
 avd` tourne sans le terminal, puis `config.ini` reçoit la mémoire, la
 partition de données et `hw.mainKeys=no`. La navigation se pose par
 `cmd overlay` au premier démarrage prêt lancé par le menu.
-`[25] Télécharger une image système` montre l'identifiant du paquet, sa
+`[26] Télécharger une image système` montre l'identifiant du paquet, sa
 taille d'après le cache de sdkmanager et l'espace libre, demande, puis
 laisse `sdkmanager` au terminal, qui demande une licence pas encore
-acceptée. `[26] Supprimer un émulateur`
-(`avdmanager delete avd`) et `[27] Effacer les données d'un émulateur`
+acceptée. `[27] Supprimer un émulateur`
+(`avdmanager delete avd`) et `[28] Effacer les données d'un émulateur`
 (`emulator -wipe-data`) ne prennent qu'un AVD arrêté, et seulement une fois
 son nom retapé ; l'effacement le lance avec son mode de rendu retenu, avec
 le même repli sur auto. Seuls les numéros de série `emulator-<port>` reçoivent une
@@ -703,18 +742,18 @@ commande. Un téléphone ne reçoit les commandes de lecture qui le décrivent
 création.
 
 La section Application sur un émulateur vise un émulateur prêt, le seul
-pris d'office. `[28] Installer l'application sur un émulateur` installe
+pris d'office. `[29] Installer l'application sur un émulateur` installe
 l'APK de débogage
 (`mobile/erplibre_home_mobile/android/app/build/outputs/apk/debug/app-debug.apk`)
 par `adb install -r` seul, qui garde les données de l'application, une
 fois qu'il porte les bibliothèques natives de l'ABI de l'émulateur
 (`lib/x86_64/`), ce que donne une compilation `ALL_ABIS=1` ; sinon il dit
 comment en compiler un et propose la compilation. Une application signée
-par une autre clé n'est jamais désinstallée. `[29] Lancer l'application
+par une autre clé n'est jamais désinstallée. `[30] Lancer l'application
 sur un émulateur` lance `am start -n ca.erplibre.home/.MainActivity`.
-`[30] Capture d'écran d'un émulateur` enregistre
+`[31] Capture d'écran d'un émulateur` enregistre
 `private/mobile/screenshots/<avd>-<horodatage>.png` (dossier 0700, fichier
-0600) et affiche son chemin. `[31] WebView d'un émulateur` montre la
+0600) et affiche son chemin. `[32] WebView d'un émulateur` montre la
 version de WebView face au minimum de l'application ; sur une image avec
 Play Store, il ouvre sur l'émulateur la page WebView du Play Store, qui
 demande une fois de se connecter à un compte Google ; sans Play Store,
@@ -722,12 +761,12 @@ l'image ne peut pas mettre sa WebView à jour, et une image
 `google_apis_playstore` est l'issue.
 
 La section Instantanés et simulation vise elle aussi un émulateur prêt.
-`[32] Instantanés d'un émulateur` liste les instantanés de sa console
+`[33] Instantanés d'un émulateur` liste les instantanés de sa console
 (`adb emu avd snapshot list`) et celui chargé dans la session, puis en
 enregistre un (`avd snapshot save`) sous un nom de lettres, chiffres, `_`
 et `-`, en charge un (`avd snapshot load`) après un oui, et n'en remplace
 ou n'en supprime un (`avd snapshot delete`) qu'une fois son nom retapé.
-`[33] Simuler réseau et batterie sur un émulateur` montre mode avion,
+`[34] Simuler réseau et batterie sur un émulateur` montre mode avion,
 Wi-Fi, données mobiles, débit, latence, niveau de batterie et chargeur,
 puis allume ou coupe le Wi-Fi et les données (`svc wifi`, `svc data`),
 active ou désactive le mode avion (`cmd connectivity airplane-mode`), pose
