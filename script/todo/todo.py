@@ -2040,6 +2040,17 @@ class TODO(
                         f"({self._pref_label('migration_multiplexer')})"
                     )
                 },
+                {
+                    "prompt_description": (
+                        f"{t('Display while installing Apertus')}  "
+                        f"({self._pref_label('apertus_progress')})"
+                    )
+                },
+                {
+                    "prompt_description": (
+                        f"{t('Chat interface')}  ({self._pref_label('chat_ui')})"
+                    )
+                },
                 {"section": t("Working checkouts")},
                 {
                     "prompt_description": (
@@ -2055,17 +2066,6 @@ class TODO(
                 },
                 {"section": t("Other")},
                 {"prompt_description": t("Fork - Open TODO in a new tab")},
-                {
-                    "prompt_description": (
-                        f"{t('Display while installing Apertus')}  "
-                        f"({self._pref_label('apertus_progress')})"
-                    )
-                },
-                {
-                    "prompt_description": (
-                        f"{t('Chat interface')}  ({self._pref_label('chat_ui')})"
-                    )
-                },
                 {"section": t("Maintenance")},
                 {"prompt_description": t("Reset all preferences")},
             ]
@@ -2088,17 +2088,17 @@ class TODO(
             elif status == "7":
                 self._pref_edit("migration_multiplexer")
             elif status == "8":
-                self._worktree_location_edit()
+                self._pref_edit("apertus_progress")
             elif status == "9":
-                self._pref_edit("worktree_reference")
+                self._pref_edit("chat_ui")
             elif status == "10":
+                self._worktree_location_edit()
+            elif status == "11":
+                self._pref_edit("worktree_reference")
+            elif status == "12":
                 self.execute.exec_command_live(
                     "make todo", source_erplibre=True
                 )
-            elif status == "11":
-                self._pref_edit("apertus_progress")
-            elif status == "12":
-                self._pref_edit("chat_ui")
             elif status == "13":
                 n = todo_prefs.reset()
                 print(f"✅ {t('Preferences reset')} ({n})")
