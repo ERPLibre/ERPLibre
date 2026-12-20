@@ -15851,6 +15851,10 @@ TRANSLATIONS = {
     "Erase": {"fr": "Effacer", "en": "Erase"},
     "recorded runs": {"fr": "runs enregistrés", "en": "recorded runs"},
     "runs erased": {"fr": "runs effacés", "en": "runs erased"},
+    "--test-tags needs Odoo 12 or later.": {
+        "fr": "--test-tags demande Odoo 12 ou plus récent.",
+        "en": "--test-tags needs Odoo 12 or later.",
+    },
     "Cancelled.": {"fr": "Annulé.", "en": "Cancelled."},
     # Database migration - resume menu
     "Migration in progress": {

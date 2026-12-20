@@ -498,6 +498,38 @@ class TestMain(_Cas):
         self.executer.assert_not_called()
 
 
+class TestOdooSansTestTags(_Cas):
+    """« --test-tags » n'existe que depuis Odoo 12 : le filtre ajouté devant
+    --test-file serait refusé par un Odoo plus ancien."""
+
+    def racine(self, version, declare):
+        racine = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, racine, ignore_errors=True)
+        with open(os.path.join(racine, ".odoo-version"), "w") as fichier:
+            fichier.write(version)
+        outils = os.path.join(racine, f"odoo{version}", "odoo", "odoo", "tools")
+        os.makedirs(outils)
+        with open(os.path.join(outils, "config.py"), "w") as fichier:
+            fichier.write('add_option("--test-tags")\n' if declare else "x = 1\n")
+        return racine
+
+    def test_sans_l_option_aucun_filtre_n_est_ajoute(self):
+        config = tm.lire(["demo_mod", "--test-file", "x.py"])
+        options = tm.options_odoo(config, self.racine("11.0", False))
+        self.assertNotIn(f"--test-tags={tm.AUCUN_TAG}", options)
+        self.assertIn("--test-file", options)
+
+    def test_avec_l_option_le_filtre_reste(self):
+        config = tm.lire(["demo_mod", "--test-file", "x.py"])
+        options = tm.options_odoo(config, self.racine("12.0", True))
+        self.assertIn(f"--test-tags={tm.AUCUN_TAG}", options)
+
+    def test_un_coeur_illisible_garde_l_option(self):
+        racine = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, racine, ignore_errors=True)
+        self.assertTrue(tm.option_connue("--test-tags", racine))
+
+
 class TestModulesDisponibles(_Cas):
     def test_les_dossiers_a_manifeste_de_l_addons_path(self):
         racine = tempfile.mkdtemp()
@@ -511,6 +543,17 @@ class TestModulesDisponibles(_Cas):
             fichier.write(f"[options]\naddons_path = a, {racine}/b,absent\n")
         with mock.patch.dict(os.environ, {"ODOO_RC": config}):
             self.assertEqual(tm.modules_disponibles(racine), ["demo_deux", "demo_un"])
+
+    def test_un_module_d_odoo_8_ou_9_porte_openerp(self):
+        racine = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, racine, ignore_errors=True)
+        os.makedirs(os.path.join(racine, "a", "demo_ancien"))
+        open(os.path.join(racine, "a", "demo_ancien", "__openerp__.py"), "w").close()
+        config = os.path.join(racine, "config.conf")
+        with open(config, "w") as fichier:
+            fichier.write("[options]\naddons_path = a\n")
+        with mock.patch.dict(os.environ, {"ODOO_RC": config}):
+            self.assertEqual(tm.modules_disponibles(racine), ["demo_ancien"])
 
     def test_sans_configuration_aucun_module(self):
         racine = tempfile.mkdtemp()

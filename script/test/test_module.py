@@ -151,6 +151,8 @@ AIDE_FICHIER = (
 # Le filtre qui ne sélectionne aucun test : « * » exclu, rien d'inclus
 # que « standard », que l'exclusion retire aussi (odoo/tests/tag_selector.py).
 AUCUN_TAG = "-*"
+# Le manifeste d'un module : « __openerp__.py » jusqu'à Odoo 9.
+MANIFESTES = ("__manifest__.py", "__openerp__.py")
 
 EXEMPLE = (
     f"{PYTHON_ERPLIBRE} {COMMANDE} my_module --db test_my_module"
@@ -320,14 +322,39 @@ def modules_a_installer(config):
     return ",".join(filter(None, (config.module, config.extra)))
 
 
-def options_odoo(config):
-    """Les options de test passées à test.sh, après -d et -u/-i."""
+def option_connue(option, racine=RACINE):
+    """Vrai si l'Odoo actif de `racine` déclare `option`, lu dans son
+    tools/config.py comme le fait odoo_bin.sh (« --test-tags » n'existe que
+    depuis Odoo 12). Vrai aussi quand ce fichier est illisible : rien ne
+    permet alors de refuser l'option."""
+    try:
+        with open(os.path.join(racine, ".odoo-version"), encoding="utf-8") as f:
+            coeur = os.path.join(racine, f"odoo{f.read().strip()}", "odoo")
+    except OSError:
+        return True
+    for paquet in ("openerp", "odoo"):
+        chemin = os.path.join(coeur, paquet, "tools", "config.py")
+        try:
+            with open(chemin, encoding="utf-8", errors="replace") as f:
+                texte = f.read()
+        except OSError:
+            continue
+        return re.search(rf"[\"']{re.escape(option)}[\"']", texte) is not None
+    return True
+
+
+def options_odoo(config, racine=RACINE):
+    """Les options de test passées à test.sh, après -d et -u/-i.
+
+    Sur un Odoo sans « --test-tags » (avant 12), le filtre qui écarte la
+    suite du module devant --test-file n'est pas ajouté : l'option y est
+    refusée, et test.sh y lance alors toute la suite au chargement."""
     options = [f"--log-level={config.log_level}"]
     if config.test_tags:
         options += ["--test-tags", config.test_tags]
     if config.test_file:
         options += ["--test-file", config.test_file]
-        if not config.test_tags:
+        if not config.test_tags and option_connue("--test-tags", racine):
             # --test-enable, qu'ajoute test.sh, vaut « +standard » : toute
             # la suite du module tournerait au chargement, puis celle du
             # fichier, que « load_test_file_py » lance sans filtre.
@@ -427,7 +454,7 @@ def argv_de(config):
 
 def modules_disponibles(racine=RACINE):
     """Les modules de l'addons_path de la configuration d'Odoo, triés : un
-    dossier qui porte un « __manifest__.py ». Vide quand la configuration
+    dossier qui porte un manifeste (MANIFESTES). Vide quand la configuration
     manque ; un chemin relatif se lit depuis `racine`, comme Odoo le lit
     depuis la racine où run.sh le lance."""
     from script.database import pg_connexion
@@ -439,7 +466,7 @@ def modules_disponibles(racine=RACINE):
         if not os.path.isdir(chemin):
             continue
         for nom in os.listdir(chemin):
-            if os.path.isfile(os.path.join(chemin, nom, "__manifest__.py")):
+            if any(os.path.isfile(os.path.join(chemin, nom, m)) for m in MANIFESTES):
                 noms.add(nom)
     return sorted(noms)
 
@@ -642,6 +669,9 @@ def main(argv=None, terminal=None, remplir=None):
             print(t("Cancelled."))
             return EXIT_ANNULE
         print(f"{t('Command:')} {shlex.join([COMMANDE, *argv_de(config)])}")
+    if config.test_tags and not option_connue("--test-tags"):
+        print(f"❌ {t('--test-tags needs Odoo 12 or later.')}", file=sys.stderr)
+        return EXIT_REFUS
     # Depuis la racine : test.sh, run.sh et config.conf s'y trouvent.
     os.chdir(RACINE)
     return executer(config)
